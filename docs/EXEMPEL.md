@@ -144,19 +144,27 @@ fyr. Medan spelet går begär varje frame nästa; världen går i fasta steg om 
 än är, så samma tangenter vid samma tider ger samma spel och samma display list (SPEC-2.1.5), och en
 långsam bild kan inte trycka figuren genom ett golv. Lådorna projiceras från en kamera som följer
 figuren, klipps mot närplanet och ritas som fyllda `PATH`-ytor. Det finns ingen djupbuffert: hela
-lådor ordnas så att de skymda ritas först, vilket är exakt för lådor längs axlarna. Sidan har ingen
-trigonometri alls; kamerans lutning är triangeln 8, 15, 17.
+lådor ordnas så att de skymda ritas först. Det är exakt för lådor längs axlarna som inte går in i
+varandra och inte skymmer varandra i ring, vilket är plattformarna. Resten ordnas enklare: en
+flagga ritas med sin ö, så figuren bakom stången ritas över flaggan; ett mynt eller fyren vars
+låda figurens låda går in i ritas före figuren; och figurens egna delar ordnas efter mittpunktens
+djup, med huvudet sist. Sidan har ingen trigonometri alls; kamerans lutning är triangeln 8, 15, 17.
 
 **Används:** piltangenterna eller WASD springer, mellanslag hoppar (håll in för ett högre hopp; ett
-tryck strax före landningen eller strax efter kanten räknas ändå). Escape pausar. Faller figuren
-börjar den om från senaste flaggan. Mellanslag, Enter eller ett klick startar; vid fyren spelar
+tryck strax före landningen eller strax efter kanten räknas ändå). I luften behåller figuren farten
+från plattformen den lämnade, så ett hopp rakt upp från en plattform som åker landar på den.
+Escape pausar. Faller figuren börjar den om från den flagga den kommit längst till. Mellanslag, Enter eller ett klick startar; vid fyren spelar
 Enter en gång till.
 
 **Capabilities:** inga, och inget sparas. Sidan går därför att köra fullt ut också i begränsat
 läge, till exempel från en adress utan DNS-post.
 
-**Gränser:** en frame kostar omkring 1 M bränsle av budgetens 8 M och ritar högst 163 operationer
-genom hela banan. Vid `BUDGET` ritar sidan mindre: först utan moln, sedan utan fogar och kanter.
-Dold (`VISIBILITY`, `vy_suspend`) pausar spelet. Sidan styrs bara med tangentbord. Banan är prövad
-av en spelare i kod: testet `the_page_can_be_played_to_the_end` tar sig till fyren med alla tolv
-mynt, utan fall, genom sidans egna tangenthändelser.
+**Gränser:** en frame kostar omkring 1 M bränsle av budgetens 8 M. Genom hela banan ritar den
+högst 169 operationer i 1280 × 800 och 203 i det smala fönstret 400 × 700, som ser mer av banan
+på en gång; testet håller dem under 180 och 215. Vid `BUDGET` ritar sidan mindre, först utan
+moln, sedan utan fogar och kanter, och det gäller tills sidan laddas om. Dold (`VISIBILITY`,
+`vy_suspend`) pausar spelet. Sidan styrs bara med tangentbord. Tangenterna läses en gång per
+frame, så samma tryck över bilder av annan längd ger ett annat spel på några hundradels enheter
+när; samma tangenter i samma frames ger samma spel. Banan är prövad av en spelare i kod: testet
+`the_page_can_be_played_to_the_end` tar sig till fyren med alla tolv mynt, utan fall, genom
+sidans egna tangenthändelser. Ingen människa har spelat den.

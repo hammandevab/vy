@@ -17,11 +17,16 @@
 //! - **A 3D world without a 3D API.** Boxes are projected from a camera
 //!   that follows the figure, clipped at the near plane and drawn as
 //!   filled `PATH`s (SPEC-C.1.2). There is no depth buffer: whole boxes
-//!   are put in an order where the hidden come first (`view.rs`), which
-//!   for boxes along the axes is exact.
+//!   are put in an order where the hidden come first (`view.rs`). That is
+//!   exact for boxes along the axes that do not reach into each other and
+//!   do not hide each other in a ring, which is the platforms. What is
+//!   drawn with less care: a flag is drawn with its island, so the figure
+//!   behind the pole is drawn over the flag; a coin or the beacon whose
+//!   box the figure's box reaches into comes before the figure; and the
+//!   figure's own parts go by the depth of their middles, the head last.
 //! - **Less when the host says so.** A `BUDGET` event drops the clouds,
 //!   then the seams and the trim, so the next frames cost less
-//!   (SPEC-5.3.3).
+//!   (SPEC-5.3.3). They do not come back until the page is loaded again.
 //!
 //! Hidden (`VISIBILITY`, `vy_suspend`) the game pauses. The page asks for
 //! no capability and saves nothing.
@@ -684,6 +689,7 @@ impl Page {
         if was {
             self.phase = Phase::Paused;
             self.animating = false;
+            self.world.forget_jump();
         }
         was
     }

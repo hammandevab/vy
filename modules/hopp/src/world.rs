@@ -1,10 +1,12 @@
 //! The world: the level, the figure and the rules.
 //!
-//! Time moves in steps of [`STEP_MS`] whatever the frames are, so the
-//! same keys at the same times give the same run on every machine, and a
-//! slow frame cannot push the figure through a floor (SPEC-5.1.2,
-//! SPEC-2.1.5). A frame's milliseconds are spent in whole steps and the
-//! rest is kept for the next.
+//! Time moves in steps of [`STEP_MS`] whatever the frames are, so a slow
+//! frame cannot push the figure through a floor, and the same keys in the
+//! same frames with the same frame times give the same run on every
+//! machine (SPEC-5.1.2, SPEC-2.1.5). A frame's milliseconds are spent in
+//! whole steps and the rest is kept for the next. The keys are read once
+//! a frame, so the same presses over frames of another length are another
+//! run, by a few hundredths of a unit a second.
 
 use crate::view::{sqrt, Aabb, V3};
 
@@ -41,6 +43,10 @@ pub const THICK: f32 = 0.6;
 const FALL_Y: f32 = -9.0;
 /// A coin is taken when the figure's middle is this near, squared.
 const COIN_REACH2: f32 = 0.75 * 0.75;
+/// The beacon is reached when the figure's feet are this near its middle
+/// across and away, and no higher above the island than its gem.
+pub const BEACON_REACH: f32 = 1.0;
+const BEACON_HIGH: f32 = 2.6;
 /// The furthest a collision moves the figure along one axis in one step;
 /// anything deeper is another axis's to resolve.
 const PUSH_MAX: f32 = 0.25;
@@ -216,6 +222,10 @@ pub struct World {
     pub face: (f32, f32),
     /// The platform it stands on.
     pub ground: Option<u8>,
+    /// The speed of the platform it last stood on, across and away: in the
+    /// air the figure keeps it, so a jump straight up from a platform that
+    /// moves comes down on it.
+    drift: (f32, f32),
     coyote_ms: i32,
     buffer_ms: i32,
     /// On the way up from a jump that letting go of the key cuts short.
@@ -256,6 +266,7 @@ impl World {
             vel: [0.0; 3],
             face: (0.0, 1.0),
             ground: Some(0),
+            drift: (0.0, 0.0),
             coyote_ms: 0,
             buffer_ms: 0,
             rising: false,
@@ -291,6 +302,11 @@ impl World {
         self.buffer_ms = BUFFER_MS;
     }
 
+    /// A press that has not jumped yet is forgotten: the game was paused.
+    pub fn forget_jump(&mut self) {
+        self.buffer_ms = 0;
+    }
+
     /// The platform straight under the figure and how far down its top
     /// is: where the shadow falls.
     pub fn under(&self) -> Option<(usize, f32)> {
@@ -322,13 +338,18 @@ impl World {
     pub fn step(&mut self, input: Input) {
         let was = self.clock_ms;
         self.clock_ms += STEP_MS;
-        // A platform carries what stands on it.
+        // A platform carries what stands on it, and what has left it for
+        // the air keeps the speed it had.
         if let Some(g) = self.ground {
             let slab = &SLABS[usize::from(g)];
             let (a, b) = (offset(slab, was), offset(slab, self.clock_ms));
             for k in 0..3 {
                 self.pos[k] += b[k] - a[k];
             }
+            self.drift = ((b[0] - a[0]) / DT, (b[2] - a[2]) / DT);
+        } else {
+            self.pos[0] += self.drift.0 * DT;
+            self.pos[2] += self.drift.1 * DT;
         }
 
         let (mut ix, mut iz) = (input.x, input.z);
@@ -391,9 +412,12 @@ impl World {
                 self.taken |= 1 << i;
             }
         }
-        if self.ground == Some(GOAL as u8) {
+        // The beacon is reached a step from it, on the ground or in the
+        // air beside its gem: the figure never stands in its pedestal.
+        let up = self.pos[1] - SLABS[GOAL].top;
+        if (-0.1..=BEACON_HIGH).contains(&up) {
             let (dx, dz) = (self.pos[0] - SLABS[GOAL].x, self.pos[2] - SLABS[GOAL].z);
-            if dx * dx + dz * dz < 1.0 {
+            if dx * dx + dz * dz < BEACON_REACH * BEACON_REACH {
                 self.won = true;
             }
         }
@@ -481,7 +505,8 @@ impl World {
                     }
                     self.vel[1] = 0.0;
                     self.ground = Some(i as u8);
-                    if slab.check {
+                    // Further on only: going back does not move the flag back.
+                    if slab.check && i as u8 > self.check {
                         self.check = i as u8;
                     }
                 }
@@ -499,6 +524,7 @@ impl World {
         let b = box_of(i, self.clock_ms);
         self.pos = [SLABS[i].x, b.max[1], SLABS[i].z];
         self.vel = [0.0; 3];
+        self.drift = (0.0, 0.0);
         self.face = (0.0, 1.0);
         self.ground = Some(self.check);
         self.rising = false;

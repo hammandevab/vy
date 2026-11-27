@@ -389,6 +389,120 @@ fn the_world_goes_by_steps_not_frames() {
     assert_eq!(slow.clock_ms, MAX_FRAME_MS);
 }
 
+/// A jump straight up from a platform that moves comes down on it, the
+/// full jump and the short hop, whenever in the platform's round it is
+/// made: in the air the figure keeps the platform's speed (granskning
+/// 0020:1).
+#[test]
+fn a_jump_from_a_moving_platform_lands_on_it() {
+    for (slab, period) in [(5usize, 6000), (14, 6500)] {
+        for hold in [true, false] {
+            for start in (0..period).step_by(100) {
+                let mut w = World::new();
+                // Standing in the middle of the platform when the time comes.
+                w.clock_ms = start - 400;
+                let b = box_of(slab, w.clock_ms);
+                w.pos = [
+                    (b.min[0] + b.max[0]) / 2.0,
+                    b.max[1],
+                    (b.min[2] + b.max[2]) / 2.0,
+                ];
+                steps(&mut w, 100, STILL);
+                assert_eq!(w.ground, Some(slab as u8));
+                w.press_jump();
+                steps(&mut w, 1, Keys { hold, ..STILL });
+                assert!(w.ground.is_none(), "it jumped");
+                let mut n = 0;
+                while w.ground.is_none() {
+                    w.step(Keys { hold, ..STILL });
+                    n += 1;
+                    assert!(
+                        n < 400 && w.falls == 0,
+                        "platform {slab} at {start} ms: it fell"
+                    );
+                }
+                assert_eq!(w.ground, Some(slab as u8), "platform {slab} at {start} ms");
+            }
+        }
+    }
+}
+
+/// The place to start again from only moves forward: back on the first
+/// island after the second, a fall still starts from the second
+/// (granskning 0020:10).
+#[test]
+fn the_flag_does_not_go_back() {
+    let mut w = World::new();
+    w.pos = [0.0, 1.6, 20.4];
+    steps(&mut w, 100, STILL);
+    assert_eq!((w.ground, w.check), (Some(6), 6));
+    w.pos = [0.0, 0.2, 0.0];
+    steps(&mut w, 100, STILL);
+    assert_eq!((w.ground, w.check), (Some(0), 6));
+}
+
+/// Where the reach of things ends: a coin a whole unit away is not taken,
+/// a press a quarter of a second before landing is forgotten, and the
+/// beacon is not reached from further off than its reach, nor in the air
+/// above its gem; a step inside, on the ground or in the air beside the
+/// gem, it is (granskning 0020:5, 0020:9).
+#[test]
+fn reach_has_an_end() {
+    let mut w = World::new();
+    w.pos = [COINS[5][0] + 1.0, 1.4, COINS[5][2]];
+    steps(&mut w, 20, STILL);
+    assert_eq!(w.coins(), 0, "a unit from the coin");
+
+    let mut w = World::new();
+    w.press_jump();
+    let mut jumps = 0;
+    let mut pressed = false;
+    let up = Keys {
+        hold: true,
+        ..STILL
+    };
+    for _ in 0..400 {
+        let was = w.vel[1];
+        w.step(up);
+        if was <= 0.0 && w.vel[1] > JUMP - 1.0 {
+            jumps += 1;
+        }
+        // Falling at 3 a second it is still a quarter of a second up.
+        if !pressed && w.vel[1] < -3.0 {
+            assert!(w.pos[1] > 1.2, "{}", w.pos[1]);
+            w.press_jump();
+            pressed = true;
+        }
+    }
+    assert!(pressed);
+    assert_eq!(
+        (jumps, w.ground),
+        (1, Some(0)),
+        "the early press was forgotten"
+    );
+
+    let g = &SLABS[GOAL];
+    let at = |dx: f32, up: f32| {
+        let mut w = World::new();
+        w.pos = [g.x + dx, g.top + up, g.z];
+        w.step(STILL);
+        w.won
+    };
+    assert!(
+        !at(world::BEACON_REACH + 0.1, 0.0),
+        "further off than its reach"
+    );
+    assert!(
+        at(world::BEACON_REACH - 0.1, 0.0),
+        "a step inside, on the ground"
+    );
+    assert!(
+        at(world::BEACON_REACH - 0.1, 1.5),
+        "in the air beside the gem"
+    );
+    assert!(!at(0.0, 3.0), "in the air above the gem");
+}
+
 /// The level as it is walked: each platform and the one reached from it.
 const ROUTE: [usize; 17] = [0, 1, 2, 3, 4, 5, 6, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
 
@@ -569,6 +683,9 @@ fn the_level_can_be_finished_with_every_coin() {
         "coins missed: {:012b}",
         !w.taken & 0xFFF
     );
+    // At the beacon the figure is a step from it, not in its pedestal.
+    let (dx, dz) = (w.pos[0] - SLABS[GOAL].x, w.pos[2] - SLABS[GOAL].z);
+    assert!((dx * dx + dz * dz).sqrt() > 0.9, "{dx}, {dz}");
     assert!(w.clock_ms < 90_000, "{} ms", w.clock_ms);
     eprintln!("the bot's game: {} ms", w.clock_ms);
 }
@@ -813,8 +930,8 @@ fn play_through(p: &mut Page) -> Vec<(u32, Vec<mock::Op>)> {
 
 /// The bot plays the page to the beacon with every coin and no fall. At
 /// the beacon the page is at rest and says so; Enter plays again. No
-/// frame on the way drew more than a few hundred operations, and nothing
-/// the host refused.
+/// frame on the way drew more than 180 operations, 215 in a narrow window,
+/// and nothing the host refused.
 #[test]
 fn the_page_can_be_played_to_the_end() {
     let mut p = page(1280.0, 800.0);
@@ -826,7 +943,13 @@ fn the_page_can_be_played_to_the_end() {
         "the page's game: {} frames, at most {most} ops",
         frames.len()
     );
-    assert!(most < 420, "{most} ops in a frame");
+    assert!(most <= 180, "{most} ops in a frame");
+    // A narrow window sees more of the level at once.
+    let mut narrow = page(400.0, 700.0);
+    let most = play_through(&mut narrow).iter().map(|f| f.0).max().unwrap();
+    eprintln!("the same in 400 x 700: at most {most} ops");
+    assert!(most <= 215, "{most} ops in a frame of the narrow window");
+    assert_eq!((narrow.phase, narrow.world.coins()), (Phase::Won, 12));
     let asked = requests();
     frame(&mut p, 16);
     assert_eq!(requests(), asked, "at the beacon the page is at rest");
@@ -850,4 +973,94 @@ fn the_same_game_twice_is_the_same_frames() {
     assert!(first.len() > 1000);
     assert_eq!(first.len(), second.len());
     assert!(first == second);
+}
+
+/// The corners of a drawn path: the points of its moves and lines.
+fn corners(bytes: &[u8]) -> Vec<(f32, f32)> {
+    bytes
+        .chunks_exact(9)
+        .filter(|c| c[0] <= 1)
+        .map(|c| {
+            (
+                f32::from_le_bytes(c[1..5].try_into().unwrap()),
+                f32::from_le_bytes(c[5..9].try_into().unwrap()),
+            )
+        })
+        .collect()
+}
+
+/// The page draws in the order `view::order` gives, not in the order it
+/// keeps things: in the first frame the top of the platform beyond the
+/// first island is drawn before the island's top, which is nearer and
+/// has the lower number, and the figure's antenna after both (granskning
+/// 0020:9).
+#[test]
+fn the_page_draws_the_hidden_first() {
+    let mut p = page(1280.0, 800.0);
+    frame(&mut p, 0);
+    let top = Color::rgb(GROUND.top.0, GROUND.top.1, GROUND.top.2).0;
+    mock::with(|h| {
+        let ops = h.frame_ops();
+        // The two platforms near enough to have their colour without fog,
+        // by how far down in the window they reach.
+        let tops: Vec<(usize, f32)> = ops
+            .iter()
+            .enumerate()
+            .filter_map(|(i, o)| match o {
+                mock::Op::Path {
+                    bytes,
+                    color,
+                    stroke_w,
+                } if *color == top && *stroke_w == 0.0 => {
+                    let low = corners(bytes).iter().map(|c| c.1).fold(f32::MIN, f32::max);
+                    Some((i, low))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tops.len(), 2, "{tops:?}");
+        assert!(tops[0].1 < tops[1].1, "the one beyond first: {tops:?}");
+        let antenna = ops
+            .iter()
+            .position(|o| matches!(o, mock::Op::Path { color, stroke_w, .. } if *color == EYE.0 && *stroke_w == 2.0))
+            .unwrap();
+        assert!(
+            antenna > tops[1].0,
+            "the figure after the island it stands on"
+        );
+    });
+}
+
+/// The other keys: the left arrow and S run to the left and towards the
+/// eye, and a press of Space that the pause came before is forgotten
+/// (granskning 0020:9, 0020:10).
+#[test]
+fn the_other_keys() {
+    let mut p = page(800.0, 600.0);
+    press(&mut p, key::SPACE);
+    frame(&mut p, 0);
+    mock::with(|h| h.keys_down.extend([key::LEFT, KEY_S]));
+    for _ in 0..20 {
+        frame(&mut p, 16);
+    }
+    assert!(
+        p.world.pos[0] < -0.5 && p.world.pos[2] < -1.5,
+        "{:?}",
+        p.world.pos
+    );
+    mock::with(|h| h.keys_down.clear());
+    for _ in 0..20 {
+        frame(&mut p, 16);
+    }
+    press(&mut p, key::SPACE);
+    press(&mut p, key::ESCAPE);
+    assert_eq!(p.phase, Phase::Paused);
+    press(&mut p, key::ESCAPE);
+    frame(&mut p, 0);
+    frame(&mut p, 16);
+    frame(&mut p, 16);
+    assert!(
+        p.world.ground.is_some() && p.world.vel[1] == 0.0,
+        "no jump after the pause"
+    );
 }

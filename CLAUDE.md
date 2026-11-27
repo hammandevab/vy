@@ -96,7 +96,7 @@ modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp}  exempelsidorna (docs/EXEMPEL
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
 tools/               spec_trace.py, build_modules.sh, test_modules.sh
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
-docs/EXEMPEL.md      de sex exempelsidorna och hur de körs lokalt
+docs/EXEMPEL.md      de sju exempelsidorna och hur de körs lokalt
 docs/reviews/        granskningssidor, en per PR
 docs/notes/          byggagentens noteringar per gren
 ```
