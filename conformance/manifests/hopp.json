@@ -1,7 +1,7 @@
 {
   "abi": "1.0",
   "name": "Hopp",
-  "summary": "Exempelsida: ett litet plattformsspel i 3D. En robot springer och hoppar över öar i himlen, åker på plattformar som rör sig, kastas upp av en fjäder, tar mynt och når en fyr. Världen går i fasta steg om 4 ms oavsett bildtakt, så samma tangenter vid samma tider ger samma spel och samma display list; lådorna projiceras från en kamera som följer figuren och ritas som fyllda PATH-ytor, de skymda först. Inga capabilities, och inget sparas.",
+  "summary": "Exempelsida: ett litet plattformsspel i 3D. En robot springer och hoppar över öar i himlen, åker på plattformar som rör sig, kastas upp av en fjäder, tar mynt och når en fyr. Världen går i fasta steg om 4 ms oavsett bildtakt, så samma tangenter i samma frames ger samma spel och samma display list; lådorna projiceras från en kamera som följer figuren och ritas som fyllda PATH-ytor, de skymda först. Inga capabilities, och inget sparas.",
   "lang": "sv",
   "memory_max": 64,
   "published": "2026-11-27",

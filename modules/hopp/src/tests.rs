@@ -481,26 +481,39 @@ fn reach_has_an_end() {
         "the early press was forgotten"
     );
 
+    // The beacon: a unit is its reach, on the ground and beside the gem.
     let g = &SLABS[GOAL];
     let at = |dx: f32, up: f32| {
         let mut w = World::new();
         w.pos = [g.x + dx, g.top + up, g.z];
         w.step(STILL);
-        w.won
+        w
     };
-    assert!(
-        !at(world::BEACON_REACH + 0.1, 0.0),
-        "further off than its reach"
-    );
-    assert!(
-        at(world::BEACON_REACH - 0.1, 0.0),
-        "a step inside, on the ground"
-    );
-    assert!(
-        at(world::BEACON_REACH - 0.1, 1.5),
-        "in the air beside the gem"
-    );
-    assert!(!at(0.0, 3.0), "in the air above the gem");
+    assert!(!at(1.1, 0.0).reached, "further off than its reach");
+    assert!(at(0.9, 0.0).won, "a step inside, on the ground");
+    let air = at(0.9, 1.5);
+    assert!(air.reached && !air.won, "beside the gem, not yet down");
+    assert!(!at(0.0, 3.0).reached, "above the gem");
+
+    // Flying in towards the middle it comes straight down where it
+    // reached the beacon, a step from it, and the game is over when it
+    // stands. The keys no longer count.
+    let mut w = World::new();
+    w.pos = [g.x, g.top + 1.2, g.z - 2.0];
+    w.vel = [0.0, 2.0, RUN];
+    w.ground = None;
+    let mut n = 0;
+    while !w.won {
+        if w.reached {
+            w.press_jump();
+        }
+        w.step(AWAY);
+        n += 1;
+        assert!(n < 400, "it never stood: {:?}", w.pos);
+    }
+    assert_eq!(w.ground, Some(GOAL as u8));
+    let off = g.z - w.pos[2];
+    assert!(off > 0.9 && off < 1.0 && w.pos[0] == g.x, "{:?}", w.pos);
 }
 
 /// The level as it is walked: each platform and the one reached from it.
@@ -683,7 +696,8 @@ fn the_level_can_be_finished_with_every_coin() {
         "coins missed: {:012b}",
         !w.taken & 0xFFF
     );
-    // At the beacon the figure is a step from it, not in its pedestal.
+    // At the beacon the figure stands a step from it, not in its pedestal.
+    assert_eq!(w.ground, Some(GOAL as u8));
     let (dx, dz) = (w.pos[0] - SLABS[GOAL].x, w.pos[2] - SLABS[GOAL].z);
     assert!((dx * dx + dz * dz).sqrt() > 0.9, "{dx}, {dz}");
     assert!(w.clock_ms < 90_000, "{} ms", w.clock_ms);

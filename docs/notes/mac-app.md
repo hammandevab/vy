@@ -22,8 +22,8 @@ Mac var en skärmbild utan fönster (`vy-shell --screenshot`). Ingen hade öppna
 
 ## Vad körningarna visade
 
-Tre körningar av `macos-app`: 46033991572 (`820af51`), 46041834222 (`dce0983`) och 46044444972
-(`70a8bc4`). Alla gröna. Skärmbilder och loggar ligger som artefakter på körningarna.
+Fyra körningar av `macos-app`: 46033991572 (`820af51`), 46041834222 (`dce0983`), 46044444972
+(`70a8bc4`) och 46049745196 (`f7d91ec`). Alla gröna. Skärmbilder och loggar ligger som artefakter på körningarna.
 
 | | Apple Silicon, macOS 26.7.2 | Intel, macOS 15.7.9 |
 | --- | --- | --- |
@@ -45,7 +45,8 @@ körningen hölls W dessutom för länge. Skriptet är
 ändrat i två steg. Först (`6c008f9`) släpps W i luften: i tredje körningen (46044444972) stod
 figuren på första plattformen på båda maskinerna, "Mynt 1 av 12 · Tid 0:02 · Fall 0". Sedan,
 efter granskning 0020:6, hålls mellanslag för det fulla hoppet, som har marginal oavsett hur
-väntetiderna faller ut.
+väntetiderna faller ut: i fjärde körningen stod figuren på första plattformen på båda
+maskinerna, "Mynt 1 av 12 · Fall 0", på Intel från en paketfil i begränsat läge.
 
 Startprovet bedömer inte att sidan laddats (0020:7); arbetsflödet kräver därför att servern
 svarar före starten och att dess logg har klientens hämtning av varje sida och modul.

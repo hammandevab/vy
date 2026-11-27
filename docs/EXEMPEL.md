@@ -141,14 +141,14 @@ ritoperationer och tiden sedan förra bilden.
 **Visar:** ett spel som går i bildtakt. Ett litet plattformsspel i 3D: en robot springer och hoppar
 över öar i himlen, åker på plattformar som rör sig, kastas upp av en fjäder, tar mynt och når en
 fyr. Medan spelet går begär varje frame nästa; världen går i fasta steg om 4 ms hur långa bilderna
-än är, så samma tangenter vid samma tider ger samma spel och samma display list (SPEC-2.1.5), och en
+än är, så samma tangenter i samma frames ger samma spel och samma display list (SPEC-2.1.5), och en
 långsam bild kan inte trycka figuren genom ett golv. Lådorna projiceras från en kamera som följer
 figuren, klipps mot närplanet och ritas som fyllda `PATH`-ytor. Det finns ingen djupbuffert: hela
 lådor ordnas så att de skymda ritas först. Det är exakt för lådor längs axlarna som inte går in i
 varandra och inte skymmer varandra i ring, vilket är plattformarna. Resten ordnas enklare: en
-flagga ritas med sin ö, så figuren bakom stången ritas över flaggan; ett mynt eller fyren vars
-låda figurens låda går in i ritas före figuren; och figurens egna delar ordnas efter mittpunktens
-djup, med huvudet sist. Sidan har ingen trigonometri alls; kamerans lutning är triangeln 8, 15, 17.
+flagga ritas med sin ö, så figuren bakom stången ritas över flaggan; ett mynt vars låda figurens
+låda går in i ritas före figuren, och fyren efter den; och figurens egna delar ordnas efter
+mittpunktens djup, med huvudet sist. Sidan har ingen trigonometri alls; kamerans lutning är triangeln 8, 15, 17.
 
 **Används:** piltangenterna eller WASD springer, mellanslag hoppar (håll in för ett högre hopp; ett
 tryck strax före landningen eller strax efter kanten räknas ändå). I luften behåller figuren farten

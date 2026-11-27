@@ -6,8 +6,8 @@
 //!
 //! - **A game loop on `dt_ms`.** While the game runs every frame asks for
 //!   the next (SPEC-5.2.2); the world moves in fixed steps of 4 ms however
-//!   long the frames are (`world.rs`), so the same keys at the same times
-//!   give the same run and the same display lists (SPEC-2.1.5). At rest
+//!   long the frames are (`world.rs`), so the same keys in the same
+//!   frames give the same run and the same display lists (SPEC-2.1.5). At rest
 //!   (before the start, paused, at the beacon) the page asks for nothing
 //!   (SPEC-6.2.2).
 //! - **Held keys and pressed keys.** The arrows or WASD are polled with
@@ -21,9 +21,10 @@
 //!   exact for boxes along the axes that do not reach into each other and
 //!   do not hide each other in a ring, which is the platforms. What is
 //!   drawn with less care: a flag is drawn with its island, so the figure
-//!   behind the pole is drawn over the flag; a coin or the beacon whose
-//!   box the figure's box reaches into comes before the figure; and the
-//!   figure's own parts go by the depth of their middles, the head last.
+//!   behind the pole is drawn over the flag; a coin whose box the
+//!   figure's box reaches into comes before the figure, and the beacon
+//!   after it; and the figure's own parts go by the depth of their
+//!   middles, the head last.
 //! - **Less when the host says so.** A `BUDGET` event drops the clouds,
 //!   then the seams and the trim, so the next frames cost less
 //!   (SPEC-5.3.3). They do not come back until the page is loaded again.

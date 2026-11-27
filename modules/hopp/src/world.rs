@@ -238,7 +238,10 @@ pub struct World {
     pub check: u8,
     /// Times fallen off.
     pub falls: u32,
-    /// The beacon is reached.
+    /// The beacon is reached: the keys no longer count, and the figure
+    /// comes straight down if it was in the air.
+    pub reached: bool,
+    /// The beacon is reached and the figure stands: the game is over.
     pub won: bool,
     /// What the camera looks at; it follows the figure.
     pub cam: V3,
@@ -274,6 +277,7 @@ impl World {
             taken: 0,
             check: 0,
             falls: 0,
+            reached: false,
             won: false,
             cam: pos,
             carry_ms: 0,
@@ -352,6 +356,12 @@ impl World {
             self.pos[2] += self.drift.1 * DT;
         }
 
+        // At the beacon the keys are let go for the figure.
+        let input = if self.reached {
+            Input::default()
+        } else {
+            input
+        };
         let (mut ix, mut iz) = (input.x, input.z);
         if ix != 0.0 && iz != 0.0 {
             ix *= DIAGONAL;
@@ -373,6 +383,9 @@ impl World {
             self.coyote_ms = COYOTE_MS;
         } else if self.coyote_ms > 0 {
             self.coyote_ms -= STEP_MS;
+        }
+        if self.reached {
+            self.buffer_ms = 0;
         }
         if self.buffer_ms > 0 && self.coyote_ms > 0 {
             self.vel[1] = JUMP;
@@ -413,15 +426,23 @@ impl World {
             }
         }
         // The beacon is reached a step from it, on the ground or in the
-        // air beside its gem: the figure never stands in its pedestal.
+        // air beside its gem. There the figure stops going across and
+        // away and comes straight down, so it never stands in the
+        // pedestal, and the game is over when it stands.
         let up = self.pos[1] - SLABS[GOAL].top;
-        if (-0.1..=BEACON_HIGH).contains(&up) {
+        if !self.reached && (-0.1..=BEACON_HIGH).contains(&up) {
             let (dx, dz) = (self.pos[0] - SLABS[GOAL].x, self.pos[2] - SLABS[GOAL].z);
             if dx * dx + dz * dz < BEACON_REACH * BEACON_REACH {
-                self.won = true;
+                self.reached = true;
+                self.vel[0] = 0.0;
+                self.vel[2] = 0.0;
+                self.drift = (0.0, 0.0);
             }
         }
-        if self.pos[1] < FALL_Y {
+        if self.reached && self.ground.is_some() {
+            self.won = true;
+        }
+        if self.pos[1] < FALL_Y && !self.reached {
             self.falls += 1;
             self.respawn();
         }

@@ -30,13 +30,13 @@ robot) och världen (öar i himlen) är sidans egna.
 
 | | |
 | --- | --- |
-| Modulen | 34 359 byte |
+| Modulen | 34 614 byte |
 | En frame i konformansfallen | 0,97–1,26 M bränsle av 8 M (12–16 %) |
 | Rasteriseringen i konformansfallen | 2–16 % av sin budget |
 | 2 400 frames i 800 × 600, 1600 × 1000 och 2560 × 1440 | dyraste 0,99 M bränsle |
 | Ritoperationer per frame genom hela banan | högst 169 i 1280 × 800, 203 i 400 × 700 |
-| Botens spel på världen | 22,7 s till fyren, 12 mynt, 0 fall |
-| Botens spel genom sidan, 60 Hz | 1 363 frames |
+| Botens spel på världen | 23,0 s till fyren, 12 mynt, 0 fall |
+| Botens spel genom sidan, 60 Hz | 1 378 frames |
 
 ## Tester
 
@@ -95,6 +95,16 @@ ingen ring i ritordningen. Det som ändrades efter den:
 
 Inte ändrat: `BUDGET` sänker detaljerna tills sidan laddas om, som referenssidan `game` gör; det
 står nu i texten.
+
+Uppföljningen fann inget fel i de nya reglerna på 5,6 miljoner slumpade steg. Efter den:
+
+- **U2** (en mening sade fel om fyren): ett mynt ritas före figuren, fyren efter. Rättat i
+  `docs/EXEMPEL.md` och i sidans huvudkommentar. Den gamla meningen om "samma tider" stod kvar
+  på tre ställen och är rättad där också, manifestets sammanfattning inräknad.
+- **U1** (vinsten räknades i luften, så spelet kunde sluta med figuren stilla över ön): när fyren
+  är nådd släpper spelet tangenterna, figuren går rakt ned där den nådde den, och spelet är slut
+  när den står. Botens spel slutar nu stående, ett steg från fyren.
+- Testet för fyrens räckvidd använder tal och inte konstanten, så en ändrad räckvidd fäller det.
 
 ## Inte gjort
 
