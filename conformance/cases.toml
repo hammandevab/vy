@@ -1663,3 +1663,78 @@ height = 600
 scale = 1
 shell = true
 address = "vy://conformance.example/chat"
+
+# hopp: exempelsidan Hopp (modules/hopp) – ett plattformsspel i 3D: fasta steg om 4 ms, hållna
+# tangenter (key_down) och tryckta (KEY_DOWN), lådor ritade som fyllda PATH-ytor i en ordning där
+# de skymda kommer först. Efter starten begär sidan en frame per frame, så varje händelse har
+# after_frames och fallet ett tak.
+
+[[case]]
+name = "hopp-1280x800@1"                           # före start: världen, kortet och knappen; sidan begär ingenting
+module = "hopp"
+width = 1280
+height = 800
+scale = 1
+semantic = "hopp"
+
+[[case]]
+name = "hopp-800x600@1-jump"                       # två hopp: över till första plattformen, ett mynt, och i luften mot nästa
+module = "hopp"
+width = 800
+height = 600
+scale = 1
+frames = 100
+semantic = "hopp-jump"
+events = [
+  {kind = "key_down", code = 44},                    # mellanslag: start
+  {kind = "key_up", code = 44, after_frames = 1},
+  {kind = "key_down", code = 82, after_frames = 0},  # pil upp hålls: figuren springer bortåt
+  {kind = "key_down", code = 44, after_frames = 38}, # hopp från första ön, hållet: fullt hopp
+  {kind = "key_up", code = 44, after_frames = 40},   # landat på plattform 1 med myntet
+  {kind = "key_down", code = 44, after_frames = 8},  # hopp vid kanten; 12 frames till: i luften
+]
+
+[[case]]
+name = "hopp-400x700@2-paused"                     # smalt, skala 2: sprungit snett åt höger, sedan Esc
+module = "hopp"
+width = 400
+height = 700
+scale = 2
+frames = 40
+semantic = "hopp-paused"
+events = [
+  {kind = "key_down", code = 44},
+  {kind = "key_up", code = 44, after_frames = 1},
+  {kind = "key_down", code = 82, after_frames = 0},  # pil upp
+  {kind = "key_down", code = 79, after_frames = 0},  # pil höger
+  {kind = "key_down", code = 41, after_frames = 24}, # Esc: paus, kortet med två knappar
+]
+
+[[case]]
+name = "hopp-800x600@1-budget"                     # två BUDGET: först utan moln, sedan utan fogar och kant
+module = "hopp"
+width = 800
+height = 600
+scale = 1
+frames = 40
+events = [
+  {kind = "key_down", code = 44},
+  {kind = "key_up", code = 44, after_frames = 1},
+  {kind = "key_down", code = 7, after_frames = 0},   # D hålls: åt höger
+  {kind = "budget", after_frames = 12},
+  {kind = "budget", after_frames = 2},
+]
+
+[[case]]
+name = "hopp-960x640@1.5-run"                      # skala 1,5: W och A hålls, figuren springer snett bortåt vänster
+module = "hopp"
+width = 960
+height = 640
+scale = 1.5
+frames = 34
+events = [
+  {kind = "key_down", code = 44},
+  {kind = "key_up", code = 44, after_frames = 1},
+  {kind = "key_down", code = 26, after_frames = 0},  # W
+  {kind = "key_down", code = 4, after_frames = 0},   # A
+]
