@@ -25,6 +25,8 @@ mod key {
     pub const DOWN: i32 = 0x51;
     pub const UP: i32 = 0x52;
     pub const Z: i32 = 0x1D;
+    pub const D: i32 = 0x07;
+    pub const SPACE: i32 = 0x2C;
 }
 
 /// The compiled code of the modules these tests start, by name. A test
@@ -1572,5 +1574,37 @@ fn spec_5_3_3_kalkyl_long_texts_keep_the_budget() {
         assert_eq!(cells.len(), 1260);
         assert_eq!(cells[0].text, format!("A1: {}", "W".repeat(200)));
         assert_eq!(cells[1259].text, "L49: WWWWWWWWWWWWWWW…");
+    }
+}
+
+/// SPEC-5.3.3, SPEC-12.2.4: `hopp` through a long run. The game asks for a
+/// frame after every frame, so its cost is every frame's: 2 400 frames in
+/// each of three window sizes, with a jump at every eighth, the figure
+/// running away and at times to the side, off the edge and back from the
+/// start, keep the budget, and the rasterizer keeps its own.
+#[test]
+fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
+    for (width, height) in [(800, 600), (1600, 1000), (2560, 1440)] {
+        let mut page = Page::load("hopp", width, height).on("a run");
+        page.event("the start", kind::KEY_DOWN, key::SPACE, 0, 0, 0);
+        page.event("the start", kind::KEY_UP, key::SPACE, 0, 0, 0);
+        page.event("running away", kind::KEY_DOWN, key::UP, 0, 0, 0);
+        let mut frames = 0;
+        for round in 0..150 {
+            if round % 20 == 10 {
+                page.event("to the side", kind::KEY_DOWN, key::D, 0, 0, 0);
+            } else if round % 20 == 13 {
+                page.event("straight again", kind::KEY_UP, key::D, 0, 0, 0);
+            }
+            page.event("a jump", kind::KEY_DOWN, key::SPACE, 0, 0, 0);
+            frames += page.frames("the jump");
+            page.event("the key let go", kind::KEY_UP, key::SPACE, 0, 0, 0);
+            if round % 25 == 0 {
+                page.raster("some of the run");
+            }
+        }
+        assert!(frames >= 150 * 8, "the game ran: {frames} frames");
+        page.raster("the run");
+        page.report(&format!("at {width} x {height}"));
     }
 }

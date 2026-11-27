@@ -1,6 +1,6 @@
 # Exempelsidor
 
-Sex större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Sju större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
 sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
@@ -13,6 +13,7 @@ sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 | Anteckningar | `skriv` | `ime`, `storage` 16 KB | 61 KB |
 | Block | `block` | `storage` 1 KB | 22 KB |
 | Rymd | `rymd` | inga | 39 KB |
+| Hopp | `hopp` | inga | 34 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -33,7 +34,7 @@ cargo run -p vy-serve -- --dir /tmp/vy-sajt --port 8090 --public-key /tmp/vy-saj
 cargo run -p vy-shell -- vy://localhost:8090/kanban
 ```
 
-Byt `kanban` mot `kalkyl`, `rita`, `skriv`, `block` eller `rymd`. Utan `--public-key` kör servern
+Byt `kanban` mot `kalkyl`, `rita`, `skriv`, `block`, `rymd` eller `hopp`. Utan `--public-key` kör servern
 varje sida i begränsat läge, vilket är ett enkelt sätt att se sidorna utan capabilities. En enskild
 bild utan klient: `cargo run -p vy-cli -- render target/wasm/rymd.wasm --out rymd.png --size 1280x800`.
 
@@ -134,3 +135,28 @@ och begär inga frames), och reglaget väljer 0–800 partiklar. Avläsningen vi
 ritoperationer och tiden sedan förra bilden.
 
 **Capabilities:** inga.
+
+## Hopp (`hopp`)
+
+**Visar:** ett spel som går i bildtakt. Ett litet plattformsspel i 3D: en robot springer och hoppar
+över öar i himlen, åker på plattformar som rör sig, kastas upp av en fjäder, tar mynt och når en
+fyr. Medan spelet går begär varje frame nästa; världen går i fasta steg om 4 ms hur långa bilderna
+än är, så samma tangenter vid samma tider ger samma spel och samma display list (SPEC-2.1.5), och en
+långsam bild kan inte trycka figuren genom ett golv. Lådorna projiceras från en kamera som följer
+figuren, klipps mot närplanet och ritas som fyllda `PATH`-ytor. Det finns ingen djupbuffert: hela
+lådor ordnas så att de skymda ritas först, vilket är exakt för lådor längs axlarna. Sidan har ingen
+trigonometri alls; kamerans lutning är triangeln 8, 15, 17.
+
+**Används:** piltangenterna eller WASD springer, mellanslag hoppar (håll in för ett högre hopp; ett
+tryck strax före landningen eller strax efter kanten räknas ändå). Escape pausar. Faller figuren
+börjar den om från senaste flaggan. Mellanslag, Enter eller ett klick startar; vid fyren spelar
+Enter en gång till.
+
+**Capabilities:** inga, och inget sparas. Sidan går därför att köra fullt ut också i begränsat
+läge, till exempel från en adress utan DNS-post.
+
+**Gränser:** en frame kostar omkring 1 M bränsle av budgetens 8 M och ritar högst 163 operationer
+genom hela banan. Vid `BUDGET` ritar sidan mindre: först utan moln, sedan utan fogar och kanter.
+Dold (`VISIBILITY`, `vy_suspend`) pausar spelet. Sidan styrs bara med tangentbord. Banan är prövad
+av en spelare i kod: testet `the_page_can_be_played_to_the_end` tar sig till fyren med alla tolv
+mynt, utan fall, genom sidans egna tangenthändelser.

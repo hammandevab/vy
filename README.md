@@ -14,8 +14,8 @@ Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i e
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som
 referens och reserv överallt). På Mac är klienten programmet `Vy.app`, för Apple Silicon och
 Intel (`docs/MAC.md`). ABI 1.0 är fryst.
-Under `modules/` finns nitton sidor på `vy-sdk`: tolv referenssidor, Studio och sex större
-exempel (`docs/EXEMPEL.md`); `conformance` jämför över hundra fall mot guldbilderna och håller
+Under `modules/` finns tjugo sidor på `vy-sdk`: tolv referenssidor, Studio och sju större
+exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D; `conformance` jämför över hundra fall mot guldbilderna och håller
 varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
 att låta Claude Code bygga sidan (`docs/DEVELOPING.md`); `docs/SDK.md` är guiden till SDK:t.
 En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASING.md`).
