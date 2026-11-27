@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Vy.app's Info.plist; tools/macos_app.sh writes the version in for @VERSION@.
+  The executable is the client, vy-shell, which also starts itself as each
+  tab's process: one binary in the bundle. No URL scheme is declared: the
+  client does not take a vy:// address from an Apple event yet, and a scheme
+  that only starts the app would promise more than it does.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Vy</string>
+  <key>CFBundleDisplayName</key>
+  <string>Vy</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.hammandevab.vy</string>
+  <key>CFBundleExecutable</key>
+  <string>vy-shell</string>
+  <key>CFBundleIconFile</key>
+  <string>Vy</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>sv</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+</dict>
+</plist>

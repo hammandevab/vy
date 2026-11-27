@@ -1,0 +1,157 @@
+# Vy.app: klienten som macOS-program, universell (Apple Silicon och Intel),
+# byggd och startad på GitHubs Mac-maskiner.
+#
+# Jobbet `app` bygger vy-shell för båda arkitekturerna, slår ihop dem i
+# Vy.app (tools/macos_app.sh, ad hoc-signerad), publicerar referenssajten
+# lokalt och startar sedan appen som en människa gör, genom LaunchServices
+# (tools/macos_smoke.sh): fönsterklienten ska komma upp på en sida från en
+# vy://-adress och från en paketfil, ha sin flikprocess i gång och sluta när
+# den blir ombedd. Skärmen fotograferas två gånger per start. Intel-halvan
+# körs dessutom under Rosetta, utan fönster. Jobbet `intel` laddar ned samma
+# app och startar den på en Intel-Mac.
+#
+# Ingen klickar i fönstret: det här visar att programmet startar och ritar på
+# en Mac, inte att sidorna går att använda där. Bilderna och loggarna ligger
+# kvar som artefakter (`vy-macos-smoke`, `vy-macos-smoke-intel`) och appen som
+# `vy-macos-app`.
+#
+# Körs för hand (workflow_dispatch) och när Mac-paketeringen ändras. Varje
+# action är pinnad på en commit, som i ci.yml.
+name: macos-app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tools/macos_app.sh
+      - tools/macos_smoke.sh
+      - tools/macos/**
+      - .github/workflows/macos-app.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  app:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
+        with:
+          targets: wasm32-unknown-unknown, aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build the client for both architectures
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin -p vy-shell
+          cargo build --release --locked --target x86_64-apple-darwin -p vy-shell
+      - name: Vy.app
+        run: |
+          version=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)
+          [ -n "$version" ] || { echo "::error::no version in Cargo.toml"; exit 1; }
+          tools/macos_app.sh dist "$version" \
+            target/aarch64-apple-darwin/release/vy-shell \
+            target/x86_64-apple-darwin/release/vy-shell
+          archs=$(lipo -archs dist/Vy.app/Contents/MacOS/vy-shell)
+          case "$archs" in
+            *arm64*x86_64* | *x86_64*arm64*) ;;
+            *) echo "::error::Vy.app holds '$archs', not both architectures"; exit 1 ;;
+          esac
+          # ditto keeps the bundle as Finder expects it (symlinks, attributes).
+          ditto -c -k --keepParent dist/Vy.app "dist/Vy-$version-macos.zip"
+          size=$(wc -c < dist/Vy.app/Contents/MacOS/vy-shell | tr -d ' ')
+          echo "::notice title=Vy.app::version $version, $archs, the universal binary is $size bytes"
+          # What Gatekeeper says about an ad hoc signature, for the log.
+          spctl --assess --type execute -vv dist/Vy.app || true
+      - name: The reference site, signed
+        run: |
+          tools/publish_site.sh site
+          cargo build --release --locked -p vy-serve
+      - name: Start the app on a vy:// address and on a package file
+        run: |
+          target/release/vy-serve --dir site --public-key site/dev.key.pub --port 8090 > serve.log 2>&1 &
+          for _ in $(seq 1 40); do
+            curl -fsS -o /dev/null http://localhost:8090/hello && break
+            sleep 0.25
+          done
+          mkdir -p smoke
+          status=0
+          tools/macos_smoke.sh dist/Vy.app vy://localhost:8090/rymd smoke/address-rymd || status=1
+          tools/macos_smoke.sh dist/Vy.app site/widgets.vyp smoke/file-widgets || status=1
+          cp serve.log smoke/
+          exit "$status"
+      - name: The Intel half, under Rosetta
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p smoke
+          if ! arch -x86_64 /usr/bin/true 2> /dev/null; then
+            softwareupdate --install-rosetta --agree-to-license
+          fi
+          arch -x86_64 dist/Vy.app/Contents/MacOS/vy-shell \
+            --screenshot smoke/rosetta-hello.png --size 800x600 site/hello.vyp
+          ls -l smoke/rosetta-hello.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: vy-macos-app
+          path: dist/Vy-*-macos.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: vy-macos-site
+          path: |
+            site/hello.vyp
+            site/rymd.vyp
+            site/widgets.vyp
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: vy-macos-smoke
+          path: smoke/
+          if-no-files-found: warn
+
+  # The same app on an Intel Mac: downloaded, unpacked and started, with a
+  # package file as the page (no server and no toolchain on this machine).
+  intel:
+    needs: app
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vy-macos-app
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vy-macos-site
+          path: site
+      - name: Start the app
+        run: |
+          ditto -x -k dist/Vy-*-macos.zip dist
+          codesign --verify --strict --verbose=2 dist/Vy.app
+          mkdir -p smoke
+          status=0
+          tools/macos_smoke.sh dist/Vy.app site/rymd.vyp smoke/intel-rymd || status=1
+          tools/macos_smoke.sh dist/Vy.app site/widgets.vyp smoke/intel-widgets || status=1
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: vy-macos-smoke-intel
+          path: smoke/
+          if-no-files-found: warn
