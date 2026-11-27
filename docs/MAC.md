@@ -55,14 +55,16 @@ arbetsflödet `macos-app` (`.github/workflows/macos-app.yml`):
 | Flikens sandlådade process startar och lever | ja | ja |
 | En sida från en `vy://`-adress och från en paketfil | ja | paketfil |
 | Animering: två skärmbilder med två sekunder emellan skiljer sig | ja | ja |
+| Tangenter når sidan: ett skript trycker mellanslag och W, spelet Hopp startar och figuren springer | ja | ja |
 | Klienten avslutas när den blir ombedd | ja | ja |
 | Intel-halvan under Rosetta, utan fönster | ja | |
 
 Dessutom kör CI:s vanliga Mac-jobb alla tester och hela konformanssviten på Apple Silicon.
 
-**Inte prövat:** tangentbord och mus i fönstret, en riktig skärm med Retina-upplösning,
-pekplatta och rullning med tröghet, IME, urklipp mot andra program, VoiceOver, flera skärmar,
-och hur det känns.
+**Inte prövat:** musen i fönstret, tangenter utöver dem i tabellen (kortkommandon med Cmd,
+text i fält), en riktig skärm med Retina-upplösning, pekplatta och rullning med tröghet, IME,
+urklipp mot andra program, VoiceOver, flera skärmar, och hur det känns. Vad körningarna visade
+står i `docs/notes/mac-app.md`.
 
 ## Bygga själv
 
