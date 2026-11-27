@@ -2,7 +2,7 @@
 # The release of one target, as .github/workflows/release.yml builds it and as anyone can
 # build it again from the same commit (SPEC-9.7.1, docs/RELEASING.md):
 #
-#   tools/build_release.sh <target> <stage-dir>
+#   tools/build_release.sh <target> <stage-dir> [client]
 #
 # builds vy-cli, vy-dev, vy-publish and vy-serve in one cargo call and vy-shell in a second
 # (features unify within a call, and vy-cli's vy-shell has no window), --release --locked
@@ -12,8 +12,16 @@
 # commit on the same class of machine give the same binaries. studio.vyp is signed with a
 # throwaway key, so it is the same package identity (`vy-publish inspect`), not the same
 # bytes.
+#
+# With `client` as a third argument only vy-shell is built, the same way, and it alone is
+# put in <stage-dir>: the other architecture's half of the universal Vy.app
+# (tools/macos_app.sh).
 set -euo pipefail
-[ $# -eq 2 ] || { echo "usage: tools/build_release.sh <target> <stage-dir>" >&2; exit 2; }
+case "$#:${3:-}" in
+  2: | 3:client) ;;
+  *) echo "usage: tools/build_release.sh <target> <stage-dir> [client]" >&2; exit 2 ;;
+esac
+only_client=${3:-}
 target=$1
 mkdir -p "$2"
 stage=$(cd "$2" && pwd)
@@ -42,11 +50,18 @@ case "$target" in
     export ZERO_AR_DATE=1
     ;;
 esac
+out=${CARGO_TARGET_DIR:-target}/$target/release
+if [ -n "$only_client" ]; then
+  CARGO_ENCODED_RUSTFLAGS=$native_flags \
+    cargo build --release --locked --target "$target" -p vy-shell
+  cp "$out/vy-shell$ext" "$stage/"
+  ls -l "$stage"
+  exit 0
+fi
 CARGO_ENCODED_RUSTFLAGS=$native_flags \
   cargo build --release --locked --target "$target" -p vy-cli -p vy-dev -p vy-publish -p vy-serve
 CARGO_ENCODED_RUSTFLAGS=$native_flags \
   cargo build --release --locked --target "$target" -p vy-shell
-out=${CARGO_TARGET_DIR:-target}/$target/release
 for bin in vy-cli vy-dev vy-publish vy-serve vy-shell; do
   cp "$out/$bin$ext" "$stage/"
 done

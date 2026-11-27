@@ -11,9 +11,10 @@ en GitHub Release:
 | Fil | Innehåll |
 | --- | --- |
 | `vy-<version>-<mål>.zip` | `vy-cli`, `vy-dev`, `vy-publish`, `vy-serve`, `vy-shell`, `studio.vyp` och `LICENSE`, för `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` och `x86_64-pc-windows-msvc` |
-| `vy-site-<version>.zip` | den publika sajtens arton paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
+| `vy-<version>-macos-app.zip` | `Vy.app`: klienten som Mac-program, för Apple Silicon och Intel i en binär (`tools/macos_app.sh`, `docs/MAC.md`) |
+| `vy-site-<version>.zip` | den publika sajtens nitton paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
 | `vy-conformance-<version>.zip` | konformanssviten för andra klienter (`tools/package_conformance.sh`, SPEC-12.1.2) |
-| `SHA256SUMS` | SHA-256 för varje tillgång, i den form `sha256sum -c` läser: plattformszipparna och varje fil i dem, sajt- och konformanszippen (innehållet täcks av zippens egen summa) och `BUILD.md` |
+| `SHA256SUMS` | SHA-256 för varje tillgång, i den form `sha256sum -c` läser: plattformszipparna och varje fil i dem, Mac-appens zip, sajt- och konformanszippen (innehållet täcks av zippens egen summa) och `BUILD.md` |
 | `BUILD.md` | byggreceptet: commit, `SOURCE_DATE_EPOCH`, maskinerna och verktygskedjan per mål, kommandona, och `studio.vyp`:s paketidentitet per mål (ur `tools/BUILD.md.in`) |
 
 ## Reproducerbart bygge (SPEC-9.7.1)
@@ -180,6 +181,15 @@ körbar med `mprotect` utan `MAP_JIT`; de får därför rättigheten
 `com.apple.security.cs.allow-unsigned-executable-memory` ur `tools/macos-entitlements.plist`.
 `vy-serve` signeras utan. En fristående binär kan inte bära en häftad notariseringsbiljett;
 Gatekeeper slår upp den på nätet vid första start.
+
+`Vy.app` (`vy-<version>-macos-app.zip`, se `docs/MAC.md`) görs i samma jobb av klienten för
+Apple Silicon och klienten för Intel, den senare byggd med `tools/build_release.sh
+x86_64-apple-darwin <katalog> client`. Utan Apples secrets får appen en ad hoc-signatur, och
+Gatekeeper frågar vid första starten. Med dem signeras appen med samma identitet, notariseras
+tillsammans med binärerna och får sin biljett häftad (`xcrun stapler`). Appens zip har sin egen
+rad i `SHA256SUMS`; den universella binären i appen är inte byte för byte de två binärerna
+(`lipo` lägger ihop dem och signaturen skrivs om), så ett ombygge jämförs mot binärerna i
+`vy-<version>-aarch64-apple-darwin.zip`, inte mot appen.
 
 **Inget av signeringsstegen är kört**: det finns inga secrets här och ingen Windows- eller
 macOS-maskin. Första releasen med secrets är provet; `codesign --verify` och `signtool verify` i

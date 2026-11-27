@@ -4,7 +4,7 @@
 # fäster allt vid en GitHub Release med genererade noteringar:
 #
 #   vy-<version>-<target>.zip   binärerna, studio.vyp bredvid vy-dev + LICENSE
-#   vy-site-<version>.zip       de arton paketen (ett per utkast i conformance/manifests
+#   vy-site-<version>.zip       de nitton paketen (ett per utkast i conformance/manifests
 #                               utom Studio, som bara körs lokalt av vy-dev), dev.key.pub
 #                               och previews/
 #   vy-conformance-<version>.zip  konformanssviten för andra klienter (SPEC-12.1.2,
@@ -40,6 +40,10 @@
 # notarisering (APPLE_CERTIFICATE_P12_BASE64, APPLE_CERTIFICATE_PASSWORD,
 # APPLE_SIGNING_IDENTITY, APPLE_API_KEY_P8_BASE64, APPLE_API_KEY_ID,
 # APPLE_API_ISSUER_ID). Utan dem blir binärerna osignerade och jobbet grönt.
+#
+# macOS-benet bygger dessutom klienten för Intel och lägger båda i Vy.app
+# (tools/macos_app.sh), som blir vy-<version>-macos-app.zip: ad hoc-signerad
+# utan Apples secrets, annars signerad och notariserad med binärerna.
 name: release
 on:
   push:
@@ -131,6 +135,19 @@ jobs:
       # tools/repro_env.sh (sourced by the script) sets the path remapping and CFLAGS.
       - name: Build (SPEC-9.7.1)
         run: tools/build_release.sh "$TARGET" stage
+      # The other half of the universal Vy.app: the client alone, built the
+      # same way for Intel Macs.
+      - name: The client for Intel Macs
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin
+          tools/build_release.sh x86_64-apple-darwin stage-intel client
+          size=$(wc -c < stage-intel/vy-shell | tr -d ' ')
+          echo "::notice title=SPEC-12.3.1 x86_64-apple-darwin::vy-shell is $size bytes (cap 25000000)"
+          if [ "$size" -gt 25000000 ]; then
+            echo "::error::the Intel vy-shell is $size bytes, over SPEC-12.3.1's 25000000"
+            exit 1
+          fi
       # The client is at most 25 000 000 bytes on every platform (SPEC-12.3.1,
       # decimal MB); every file's size is in the log and the client's in the
       # run summary.
@@ -285,8 +302,15 @@ jobs:
               --keychain "$kc" --sign "$APPLE_SIGNING_IDENTITY" "$f"
             codesign --verify --strict --verbose=2 "$f"
           done
+          # Vy.app with the same identity; it is notarized with the binaries
+          # and, being a bundle, gets its ticket stapled.
+          MACOS_SIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" MACOS_KEYCHAIN="$kc" \
+            tools/macos_app.sh app "$VERSION" stage/vy-shell stage-intel/vy-shell
           printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
-          ditto -c -k --keepParent stage "$RUNNER_TEMP/notarize.zip"
+          mkdir "$RUNNER_TEMP/notarize"
+          ditto stage "$RUNNER_TEMP/notarize/stage"
+          ditto app/Vy.app "$RUNNER_TEMP/notarize/Vy.app"
+          ditto -c -k "$RUNNER_TEMP/notarize" "$RUNNER_TEMP/notarize.zip"
           result=$(xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --wait --timeout 30m \
             --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" \
             --output-format json)
@@ -299,6 +323,26 @@ jobs:
             echo "::error::notarization: $status"
             exit 1
           fi
+          xcrun stapler staple app/Vy.app
+      # Vy.app: the client for both architectures in one application
+      # (tools/macos_app.sh). Unsigned releases get an ad hoc signature here;
+      # with the Developer ID it was made, signed and notarized above.
+      - name: Vy.app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          if [ ! -d app/Vy.app ]; then
+            tools/macos_app.sh app "$VERSION" stage/vy-shell stage-intel/vy-shell
+          fi
+          codesign --verify --strict --verbose=2 app/Vy.app
+          archs=$(lipo -archs app/Vy.app/Contents/MacOS/vy-shell)
+          case "$archs" in
+            *arm64*x86_64* | *x86_64*arm64*) ;;
+            *) echo "::error::Vy.app holds '$archs', not both architectures"; exit 1 ;;
+          esac
+          # ditto keeps the bundle as Finder expects it; its own zip, not
+          # tools/release_files.py's, which is for flat directories.
+          ditto -c -k --keepParent app/Vy.app "vy-$VERSION-macos-app.zip"
+          ls -l "vy-$VERSION-macos-app.zip"
       - name: Zip and hash
         run: |
           "$PY" tools/release_files.py zip stage "$NAME.zip"
@@ -308,6 +352,9 @@ jobs:
             # its unsigned hash is what a rebuild is compared with.
             if [ "$SIGNED" != nej ]; then cat unsigned.sha256; fi
             "$PY" tools/release_files.py sums "" "$NAME.zip"
+            if [ -f "vy-$VERSION-macos-app.zip" ]; then
+              "$PY" tools/release_files.py sums "" "vy-$VERSION-macos-app.zip"
+            fi
           } > "$NAME.sha256"
           cat "$NAME.sha256"
           {

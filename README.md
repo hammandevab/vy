@@ -12,7 +12,8 @@ CSS, ingen JavaScript-motor.
 
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som
-referens och reserv överallt). ABI 1.0 är fryst.
+referens och reserv överallt). På Mac är klienten programmet `Vy.app`, för Apple Silicon och
+Intel (`docs/MAC.md`). ABI 1.0 är fryst.
 Under `modules/` finns nitton sidor på `vy-sdk`: tolv referenssidor, Studio och sex större
 exempel (`docs/EXEMPEL.md`); `conformance` jämför över hundra fall mot guldbilderna och håller
 varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
@@ -36,7 +37,8 @@ En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASI
   sida med tusentals stora hål av olika storlek betalar för det (granskning 0019:1). Mindre
   block kostar lika mycket hur många hål högen än har.
 - Den externa sandlådegranskningen återstår, och Windows och macOS är byggda och testade i CI
-  men inte körda för hand i varje del.
+  men inte körda för hand i varje del. På Mac startar CI appen och fotograferar fönstret
+  (`docs/MAC.md` säger vad det visar och vad det inte visar); ingen människa har använt den.
 
 ```sh
 tools/build_modules.sh                 # modules/* -> target/wasm/*.wasm (före cargo test)

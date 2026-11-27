@@ -10,8 +10,10 @@
 # körs dessutom under Rosetta, utan fönster. Jobbet `intel` laddar ned samma
 # app och startar den på en Intel-Mac.
 #
-# Ingen klickar i fönstret: det här visar att programmet startar och ritar på
-# en Mac, inte att sidorna går att använda där. Bilderna och loggarna ligger
+# Spelet `hopp` startas med tangenter tryckta av ett AppleScript (System
+# Events), där maskinen tillåter det. Annars klickar ingen i fönstret: det här
+# visar att programmet startar och ritar på en Mac, inte att varje sida går
+# att använda där. Bilderna och loggarna ligger
 # kvar som artefakter (`vy-macos-smoke`, `vy-macos-smoke-intel`) och appen som
 # `vy-macos-app`.
 #
@@ -88,6 +90,10 @@ jobs:
           status=0
           tools/macos_smoke.sh dist/Vy.app vy://localhost:8090/rymd smoke/address-rymd || status=1
           tools/macos_smoke.sh dist/Vy.app site/widgets.vyp smoke/file-widgets || status=1
+          # The game, with keys pressed as a person presses them, where the
+          # machine lets a script do that.
+          tools/macos_smoke.sh dist/Vy.app vy://localhost:8090/hopp smoke/address-hopp \
+            tools/macos/hopp-keys.applescript || status=1
           cp serve.log smoke/
           exit "$status"
       - name: The Intel half, under Rosetta
@@ -112,6 +118,7 @@ jobs:
           name: vy-macos-site
           path: |
             site/hello.vyp
+            site/hopp.vyp
             site/rymd.vyp
             site/widgets.vyp
           if-no-files-found: error
@@ -148,6 +155,8 @@ jobs:
           status=0
           tools/macos_smoke.sh dist/Vy.app site/rymd.vyp smoke/intel-rymd || status=1
           tools/macos_smoke.sh dist/Vy.app site/widgets.vyp smoke/intel-widgets || status=1
+          tools/macos_smoke.sh dist/Vy.app site/hopp.vyp smoke/intel-hopp \
+            tools/macos/hopp-keys.applescript || status=1
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}

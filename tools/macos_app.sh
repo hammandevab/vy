@@ -11,8 +11,8 @@
 # Signing. Without MACOS_SIGN_IDENTITY the bundle gets an ad hoc signature,
 # which is what an Apple Silicon Mac needs to run it at all and what seals
 # the bundle's files. It is not a Developer ID: on a Mac that downloaded the
-# app, Gatekeeper asks before the first start (docs/DEVELOPING.md, "Vy på
-# Mac"). With MACOS_SIGN_IDENTITY (and MACOS_KEYCHAIN for the keychain that
+# app, Gatekeeper asks before the first start (docs/MAC.md). With
+# MACOS_SIGN_IDENTITY (and MACOS_KEYCHAIN for the keychain that
 # holds it) the bundle is signed with that identity, the hardened runtime
 # and tools/macos-entitlements.plist, ready for notarization.
 #

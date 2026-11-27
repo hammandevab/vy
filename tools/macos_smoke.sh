@@ -2,7 +2,7 @@
 # Start Vy.app the way a person does, through LaunchServices, on one page, and
 # show that the windowed client came up and stays up:
 #
-#   tools/macos_smoke.sh <Vy.app> <vy://address | page.vyp> <out-prefix>
+#   tools/macos_smoke.sh <Vy.app> <vy://address | page.vyp> <out-prefix> [keys.applescript]
 #
 # It waits for the line the client writes when its window is shown and says
 # how it presents, gives the page a few seconds, and then records what there
@@ -12,11 +12,20 @@
 # It fails when no window comes within a minute, when the client or its tab
 # process is gone after the wait, or when the client does not end when asked.
 #
+# With a fourth argument, that AppleScript is run once the window is up, to
+# press keys as a person does (System Events); the pictures are taken after
+# it. Whether the machine lets a script press keys is its own setting: when
+# it does not, that is written down and the start is judged as without keys.
+#
 # CI's macOS runners have a logged-in desktop; this is what
 # .github/workflows/macos-app.yml runs. Nobody clicks: it is a start, not a
 # test of the pages.
 set -euo pipefail
-[ $# -eq 3 ] || { echo "usage: tools/macos_smoke.sh <Vy.app> <address or file> <out-prefix>" >&2; exit 2; }
+[ $# -eq 3 ] || [ $# -eq 4 ] || {
+  echo "usage: tools/macos_smoke.sh <Vy.app> <address or file> <out-prefix> [keys.applescript]" >&2
+  exit 2
+}
+keys=${4:-}
 app=$(cd "$1" && pwd)
 page=$2
 case "$page" in vy://*) ;; *) page=$(cd "$(dirname "$page")" && pwd)/$(basename "$page") ;; esac
@@ -55,9 +64,18 @@ if [ -z "$shown" ]; then
   exit 1
 fi
 sleep 6
+pressed=""
+if [ -n "$keys" ]; then
+  if osascript "$keys" 2> "$out.keys.err"; then
+    pressed="keys pressed: $(basename "$keys")"
+  else
+    pressed="keys not pressed: $(tr '\n' ' ' < "$out.keys.err")"
+  fi
+fi
 
 {
   echo "page: $page"
+  [ -z "$pressed" ] || echo "$pressed"
   grep "vy-shell: presentation:" "$out.err"
   echo "architectures in the bundle: $(lipo -archs "$bin")"
   echo "this machine: $(uname -m), macOS $(sw_vers -productVersion)"
