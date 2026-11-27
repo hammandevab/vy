@@ -4,7 +4,7 @@
 #
 #   tools/macos_app.sh <out-dir> <version> <vy-shell> [<vy-shell of the other architecture>]
 #
-# <out-dir>/Vy.app is replaced. The bundle is the client alone: the binary
+# <version> is the release's, as 0.3.0 or 0.4.0-rc.1. <out-dir>/Vy.app is replaced. The bundle is the client alone: the binary
 # (it starts itself as each tab's process), tools/macos/Info.plist with the
 # version written in, and the icon made from tools/macos/icon-1024.png.
 #
@@ -30,10 +30,14 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 out=$1
 version=$2
+given=$2
 shift 2
+# A bundle's version is digits and dots; of a pre-release such as 0.4.0-rc.1
+# the app carries what is before the hyphen.
+version=${version%%-*}
 case "$version" in
   '' | *[!0-9.]*)
-    echo "error: version '$version': digits and dots only (CFBundleVersion)" >&2
+    echo "error: version '$given': digits and dots, and at most a suffix after a hyphen" >&2
     exit 1
     ;;
 esac

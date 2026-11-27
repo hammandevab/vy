@@ -23,8 +23,10 @@ Skriv sedan en adress i adressfältet, till exempel `vy://vy-production-d83b.up.
 Från Terminal går det att ge adressen direkt:
 
 ```sh
-open -a Vy --args vy://vy-production-d83b.up.railway.app/hopp
+open -n -a Vy --args vy://vy-production-d83b.up.railway.app/hopp
 ```
+
+(`-n` startar en ny Vy: en Vy som redan är i gång tar inte emot adressen den vägen.)
 
 ## Bra att veta
 
@@ -61,7 +63,10 @@ arbetsflödet `macos-app` (`.github/workflows/macos-app.yml`):
 
 Dessutom kör CI:s vanliga Mac-jobb alla tester och hela konformanssviten på Apple Silicon.
 
-**Inte prövat:** musen i fönstret, tangenter utöver dem i tabellen (kortkommandon med Cmd,
+**Inte prövat:** första starten efter en hämtning (stegen under "Hämta och starta" bygger på
+hur Gatekeeper fungerar, inte på en körning: CI:s app är byggd på samma maskin och bär ingen
+karantänmärkning), macOS 11–14 (appen har gått på 15.7 och 26.7; 11.0 är det lägsta binärerna
+anger), musen i fönstret, tangenter utöver dem i tabellen (kortkommandon med Cmd,
 text i fält), en riktig skärm med Retina-upplösning, pekplatta och rullning med tröghet, IME,
 urklipp mot andra program, VoiceOver, flera skärmar, och hur det känns. Vad körningarna visade
 står i `docs/notes/mac-app.md`.

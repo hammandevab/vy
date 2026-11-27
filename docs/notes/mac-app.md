@@ -22,8 +22,8 @@ Mac var en skärmbild utan fönster (`vy-shell --screenshot`). Ingen hade öppna
 
 ## Vad körningarna visade
 
-Två körningar av `macos-app`: 46033991572 (`820af51`) och 46041834222 (`dce0983`). Båda gröna på
-första försöket. Skärmbilder och loggar ligger som artefakter på körningarna.
+Tre körningar av `macos-app`: 46033991572 (`820af51`), 46041834222 (`dce0983`) och 46044444972
+(`70a8bc4`). Alla gröna. Skärmbilder och loggar ligger som artefakter på körningarna.
 
 | | Apple Silicon, macOS 26.7.2 | Intel, macOS 15.7.9 |
 | --- | --- | --- |
@@ -32,15 +32,23 @@ första försöket. Skärmbilder och loggar ligger som artefakter på körningar
 | Processer efter sex sekunder | klienten och `vy-shell --tab` | samma |
 | Skärmbilden | fönstret med titel, flik, adressfält och sidan; "Vy" i menyraden och ikonen i Dock | samma |
 | Rymd, två bilder med två sekunder emellan | skiljer sig; sidan skriver "Bildtid: 16 ms" | skiljer sig |
-| Hopp med tryckta tangenter | spelet startat, "Mynt 1 av 12 · Tid 0:02 · Fall 0" | tangenterna tryckta |
+| Hopp med tryckta tangenter, andra körningen | "Mynt 1 av 12 · Tid 0:02 · Fall 0", figuren ur bild | "Mynt 0 av 12 · Tid 0:02 · Fall 1", figuren åter vid flaggan |
 | Slutar på SIGTERM | ja | ja |
 | Intel-halvan under Rosetta, `--screenshot` | ja | |
 
 Tangenterna trycks av `osascript` genom System Events, som GitHubs maskiner tillåter. Det visar
 att ett tangenttryck på en Mac når en sida: mellanslag startade spelet, och W, som sidan läser
-som hållen tangent varje frame, fick figuren att springa och ta första myntet. I den körningen
-hölls W för länge, så figuren var på väg ned ur bild när skärmen fotograferades; skriptet är
-ändrat (`6c008f9`): W släpps i luften, så figuren landar på första plattformen och står där.
+som hållen tangent varje frame, fick figuren att springa. Samma skript gav två olika spel på de
+två maskinerna (raden ovan), eftersom väntetiderna i ett skript inte är exakta och hoppet var
+ett kort tryck med liten marginal; meddelandet i `6c008f9` säger fel om Intel-maskinen. I den
+körningen hölls W dessutom för länge. Skriptet är
+ändrat i två steg. Först (`6c008f9`) släpps W i luften: i tredje körningen (46044444972) stod
+figuren på första plattformen på båda maskinerna, "Mynt 1 av 12 · Tid 0:02 · Fall 0". Sedan,
+efter granskning 0020:6, hålls mellanslag för det fulla hoppet, som har marginal oavsett hur
+väntetiderna faller ut.
+
+Startprovet bedömer inte att sidan laddats (0020:7); arbetsflödet kräver därför att servern
+svarar före starten och att dess logg har klientens hämtning av varje sida och modul.
 
 En sida från en paketfil visas i begränsat läge, som väntat utan utgivare att lita på; sidan
 från `vy://localhost` visas utan markering.

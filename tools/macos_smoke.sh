@@ -12,10 +12,16 @@
 # It fails when no window comes within a minute, when the client or its tab
 # process is gone after the wait, or when the client does not end when asked.
 #
+# What it does not judge (granskning 0020:7): that the page loaded. A client
+# that shows an error in its window passes; the caller checks the server's
+# log for the page, and the pictures are there to be looked at. "The two
+# pictures differ" compares the whole screen, the menu bar's clock included.
+#
 # With a fourth argument, that AppleScript is run once the window is up, to
 # press keys as a person does (System Events); the pictures are taken after
 # it. Whether the machine lets a script press keys is its own setting: when
 # it does not, that is written down and the start is judged as without keys.
+# "keys pressed" says that the script ran, not what the page did with them.
 #
 # CI's macOS runners have a logged-in desktop; this is what
 # .github/workflows/macos-app.yml runs. Nobody clicks: it is a start, not a

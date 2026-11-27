@@ -59,7 +59,7 @@ jobs:
           cargo build --release --locked --target x86_64-apple-darwin -p vy-shell
       - name: Vy.app
         run: |
-          version=$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -1)
+          version=$(sed -n 's/^version = "\([0-9.]*\).*/\1/p' Cargo.toml | head -1)
           [ -n "$version" ] || { echo "::error::no version in Cargo.toml"; exit 1; }
           tools/macos_app.sh dist "$version" \
             target/aarch64-apple-darwin/release/vy-shell \
@@ -82,10 +82,12 @@ jobs:
       - name: Start the app on a vy:// address and on a package file
         run: |
           target/release/vy-serve --dir site --public-key site/dev.key.pub --port 8090 > serve.log 2>&1 &
+          up=""
           for _ in $(seq 1 40); do
-            curl -fsS -o /dev/null http://localhost:8090/hello && break
+            if curl -fsS -o /dev/null http://localhost:8090/hello; then up=1; break; fi
             sleep 0.25
           done
+          [ -n "$up" ] || { echo "::error::vy-serve did not answer"; cat serve.log; exit 1; }
           mkdir -p smoke
           status=0
           tools/macos_smoke.sh dist/Vy.app vy://localhost:8090/rymd smoke/address-rymd || status=1
@@ -95,6 +97,18 @@ jobs:
           tools/macos_smoke.sh dist/Vy.app vy://localhost:8090/hopp smoke/address-hopp \
             tools/macos/hopp-keys.applescript || status=1
           cp serve.log smoke/
+          # The client fetched each page and its module: the window showed
+          # the page, not an error (granskning 0020:7).
+          for page in rymd hopp; do
+            if ! grep -q "^GET /$page 200" serve.log; then
+              echo "::error::the client never fetched /$page"
+              status=1
+            fi
+          done
+          if [ "$(grep -c '^GET /_vy/[0-9a-f]* 200' serve.log)" -lt 2 ]; then
+            echo "::error::the client fetched fewer than two modules"
+            status=1
+          fi
           exit "$status"
       - name: The Intel half, under Rosetta
         if: ${{ !cancelled() }}

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Vy.app's Info.plist; tools/macos_app.sh writes the version in for @VERSION@.
+  Vy.app's Info.plist; tools/macos_app.sh writes the version into the two
+  version strings below.
   The executable is the client, vy-shell, which also starts itself as each
   tab's process: one binary in the bundle. No URL scheme is declared: the
   client does not take a vy:// address from an Apple event yet, and a scheme
