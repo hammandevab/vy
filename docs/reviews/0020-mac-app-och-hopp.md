@@ -13,7 +13,10 @@ Två commit kom till medan jag granskade: `6c008f9` (nytt tangentskript) och `70
 öppnat spelets bilder från körning 46041834222 (`dce0983`, det gamla skriptet; `/tmp/mac2/`) och
 46044444972 (`70a8bc4`, det nya; `/tmp/mac3/`).
 
-**Rekommendation.** **Klar efter tre rättelser i text:**
+**Rekommendation.** **Klar efter U2** i uppföljningen sist på sidan: en mening om fyrens
+ritordning är felvänd i två filer. Ändrad efter uppföljningen: de tre rättelserna nedan är
+gjorda i `0f47e9e` och `f7d91ec`, och de nya reglerna höll för 5,6 miljoner egna slumpade steg.
+Den första rekommendationen var **klar efter tre rättelser i text:**
 
 1. Talet 163 stämmer inte (fynd 2).
 2. "Exakt för lådor längs axlarna" behöver sitt förbehåll (fynd 3).
@@ -307,3 +310,113 @@ beskrivning, ingen rättslig bedömning.
 - `docs/notes/hopp.md` och `docs/notes/mac-app.md` i övrigt. Den första säger att `/hopp` ligger
   på den publika sajten och att sajtens nyckel byts vid varje deploy, eftersom Railway saknar
   `VY_KEY`. Det ligger utanför den här granskningen, men ägaren bör läsa det stycket.
+
+## Uppföljning (0f47e9e, f7d91ec)
+
+**Bedömning.** **Klar efter U2**, en mening i två filer. De nya reglerna höll: inget fel hittat i
+farten från plattformen, i fyrens räckvidd eller i flaggan som bara går framåt, varken vid
+läsning eller i 5,6 miljoner egna slumpade steg. Av de tio fynden är sex rättade (1, 2, 3, 4, 6
+och 8, med ägarens val kvar i 1, 3 och 8), tre delvis (5, 7 och 9) och det tionde rättat utom en
+mening. Tre nya fynd: U1 låg (figuren hänger i luften vid fyren), U2 låg och krävs (en felvänd
+mening), U3 notering (ett ryck runt ett hörn, äldre än ändringen).
+
+**Läst.** `git diff 70a8bc4 0f47e9e` för `world.rs`, `lib.rs` och `tests.rs` i sin helhet;
+`git diff 0f47e9e f7d91ec` för Mac-skripten, arbetsflödet och `docs/MAC.md`; texterna som de står
+nu. Det jag försökte fälla:
+
+- **`drift`.** Sätts varje steg figuren står: plattformens fart, och noll på en ö som står
+  still. Den kan alltså inte överleva en landning. I luften läggs den på läget innan väggarna
+  rättas, högst 0,015 per steg ovanpå figurens egna 0,022, långt under `PUSH_MAX`. En vägg
+  nollar den inte: figuren trycks mot väggen tills den fallit förbi, utan att komma in.
+  Nollningen i `respawn` gör ingen skillnad (felet utan den överlever), eftersom figuren står
+  efter omstarten och nästa steg sätter farten ändå. Fjädern rör den inte; i banan nås fjädern
+  bara från en ö som står still.
+- **Fyren.** Cylindern med radie 1,0 ligger helt över ön. Höjdbandet upp till 2,6 täcker allt
+  en figur kan nå (ett hopp ger 1,89), så ingen kan komma in ovanifrån och sjunka ned i sockeln.
+- **Flaggan.** Flaggorna står på öarna 0, 6 och 11, som står still. Omstarten ställer figuren
+  mitt på ön, och vägen vidare därifrån beror inte på något som kan ha gått förlorat. Den som
+  går tillbaka efter ett mynt och faller ställs längst fram igen. Ingen väg att bli strandsatt.
+- **Mac.** `macos_app.sh` tar `given` före `shift`, så en ensam binär går fortfarande.
+  Hämtningskravet finns bara i Apple Silicon-jobbet; Intel-jobbet startar från filer.
+
+**Kört.** Modulens 29 tester går. Egna tillfälliga tester i `tests.rs`, sedan återställd; proven
+ligger i `/tmp/rev20`.
+
+| Prov | Utfall |
+| --- | --- |
+| 8 000 början i luften runt alla plattformar, 2 396 538 steg (förra provet igen) | inget fel: djupast 0,0009 inne i en plattform, `ground` alltid under fötterna, inget igenom |
+| 6 000 början stående på plattform 5 eller 14, 2 397 339 steg | inget fel, samma mått |
+| 3 000 början på sista ön, 795 160 steg | inget fel, samma mått |
+| de 668 vinsterna i proven | närmast fyrens mitt 0,978; ingen i sockeln; 615 i luften, högst 1,87 över ön (U1) |
+| hopp rakt upp från plattformens mitt, var 100:e ms | 0 av 60 och 0 av 65 missar (förut 28 och 20); kort tryck 0 |
+| samma, 0,6 och 0,9 från mitten längs färden | plattform 5: 6 och 15 av 60; plattform 14: 0 och 7 av 65 |
+| gå av plattform 5 i full fart, åt fyra håll | farten över världen är densamma steget före och efter kanten |
+| landa på ö 6 från plattform 5 i full fart, stå, hoppa rakt upp | 0 i sidled: farten följer inte med till en ö som står still |
+| av sidan ut i tomma luften, omstart, hoppa rakt upp | 3,62 i sidled per sekund hela fallet; efter omstarten 0 |
+| hopp vidare från plattformarna med bara "bortåt" hållen | 30 av 60 och 26 av 65 starttider når fram; utan den nya regeln 29 och 24 |
+| operationer per bildruta | 169 vid tre storlekar, 203 vid 400 × 700: som texten nu säger |
+| tangentskriptet mot sidan, W i 300–900 ms före hoppet | faller bara vid 300; landar vid 400–900, med myntet vid 500–700 |
+| mellanslag, Esc, en minut, Esc | inget hopp |
+| 29 avsiktliga fel | se raden för 0020:9 |
+
+Körning 46049745196 av `macos-app` (`f7d91ec`) är grön. Jag hämtade dess artefakter och öppnade
+de två bilderna av Hopp: "Mynt 1 av 12 · Tid 0:03 · Fall 0" och figuren stående på plattform 1,
+på båda maskinerna. `serve.log` har `GET /rymd 200`, `GET /hopp 200` och två modulhämtningar, så
+det nya kravet uppfylldes av riktiga hämtningar.
+
+| Fynd | Bedömning |
+| --- | --- |
+| 0020:1 hoppet på en plattform som rör sig | **Rättat.** Från mitten landar varje hopp (raderna ovan), och hoppen vidare blev inte svårare. Kvar, och rimligt: nära kanten missar ett fullt hopp medan plattformen startar eller stannar, så "landar på den" i `docs/EXEMPEL.md` gäller från mitten. Flaggan på ö 4 är inte satt: ägarens val. |
+| 0020:2 talet 163 | **Rättat.** 169 och 203 i `docs/EXEMPEL.md` och `docs/notes/hopp.md`, omkört; testet kräver nu högst 180 och 215. |
+| 0020:3 "exakt för lådor längs axlarna" | **Rättat**, med förbehållen i `docs/EXEMPEL.md` och `lib.rs`. En av de nya meningarna är felvänd: U2. Flaggan som egen sak i ordningen är inte gjord: ägarens val, och texten säger hur det är. |
+| 0020:4 `docs/MAC.md` | **Rättat.** Första starten efter en hämtning och macOS 11–14 står under "Inte prövat", och Terminal-raden har `-n` med förklaring. |
+| 0020:5 figuren i sockeln | **Delvis.** Ingen vinst i sockeln längre: botens spel slutar 0,99 från mitten. Men figuren står nu still i luften (U1), och ingen guldbild visar "Framme!". |
+| 0020:6 tangentskriptet | **Rättat.** Mellanslag hålls, och marginalen är ±100 ms för myntet mot förut under 50 ms för att alls landa. Fjärde körningen visar myntet och inget fall på båda maskinerna. Noteringen säger vad varje maskin visade, och att `6c008f9` sade fel om Intel. |
+| 0020:7 startprovet utan laddad sida | **Delvis.** Steget fälls om servern inte svarar, och kräver hämtningarna i serverns logg. Det gäller sidorna från adress på Apple Silicon; start från fil och hela Intel-jobbet bedöms som förut, och en sida som trappar efter hämtningen går igenom. Skriptets kommentar säger nu vad det inte bedömer. Jämförelsen av hela skärmen är kvar. |
+| 0020:8 Mac-steget och förhandsversioner | **Rättat** för förhandsversioner: `0.4.0-rc.1` ger appen `0.4.0`, i skriptet och i arbetsflödets `sed` (läst, inte kört). Att Mac-steget vaktar hela releasen är oförändrat: ägarens val. Den signerade vägen är fortfarande inte körd. |
+| 0020:9 testerna | **Delvis, och det jag bad om är gjort.** Av de 23 fel som överlevde körde jag om 19: 6 fälls nu (hoppminnet, mynt på 2,0, kameran, nummerordningen, vänsterpilen, flaggan bakåt) och 13 överlever (coyote-tiden 200 ms, kollisionens inre, styrningen i luften, klippningen, hållet mellanslag, D, skuggan, figurens delar, klicket, och vinsten på långt håll). Av tio nya fel (nio i de nya reglerna och ett för S-tangenten) fälls åtta. De två som överlever är nollningen vid omstart, som inget ändrar, och vinst underifrån, som inte går att nå. Vinsten på långt håll: `BEACON_REACH` 3,0 går igenom, eftersom testet mäter mot konstanten; ett tal i testet låser den. |
+| 0020:10 småsakerna | **(a), (b), (e), (f) rättade**, de två första med test. **(c) delvis:** `world.rs` och "Gränser" i `docs/EXEMPEL.md` säger det rätt, men den gamla meningen står kvar i `lib.rs` rad 9, i första stycket i `docs/EXEMPEL.md` och i manifestets sammanfattning. **(d) ägarens val**, nu utskrivet i `lib.rs` och `docs/EXEMPEL.md`. |
+
+### Nya fynd
+
+U1. **Låg – vid fyren står figuren still i luften.** Nytt i `0f47e9e`: vinsten räknas också i
+    luften, och världen stannar i samma steg. Fall: botens eget spel, och varje spelare som
+    hoppar från sista plattformen mot fyren. Spelet slutar 0,99 framför fyren och 1,76 över ön,
+    med figuren på väg nedåt i 2,6 per sekund, och så står bilden "Framme!" kvar. Den som går
+    fram till fyren vinner på marken. Det är bättre än sockeln, men det syns i spelets sista
+    bild, som fortfarande saknar guldbild. **Åtgärd:** nolla farten i sidled vid vinsten (också
+    den från plattformen) och låt världen gå utan tangenter tills figuren står, och vila först
+    då; den landar i så fall 0,98 från fyrens mitt eller längre ut, utanför sockeln. Lägg till
+    konformansfallet för "Framme!".
+
+U2. **Låg, krävs – den nya meningen säger att fyren ritas före figuren; den ritas efter.**
+    `docs/EXEMPEL.md` ("ett mynt eller fyren vars låda figurens låda går in i ritas före
+    figuren") och huvudkommentaren i `lib.rs`. Sidan lägger mynten före figuren och fyren efter,
+    och det är den ordningen som gäller när lådorna korsar varandra. Ställt på tre platser snett
+    intill fyren: figuren som nummer 2, fyren som nummer 3. För mynt stämmer meningen (11 av 11
+    bildrutor på botens väg). Med den nya räckvidden händer det bara snett framifrån eller
+    bakifrån, 1,00–1,06 från fyrens mitt, och i slutbilden därifrån. **Åtgärd:** "ett mynt ritas
+    före figuren och fyren efter" i båda filerna.
+
+U3. **Notering – ett steg kan flytta figuren 0,26 i sidled runt ett hörn.** Inte nytt:
+    `collide` är densamma som före `0f47e9e`. Jag mätte inte stegens längd i första omgången.
+    Fall: figuren faller bredvid plattform 13 och trycks mot dess bortre sida, 0,24 in från
+    hörnet. I nästa steg står den 0,26 längre ut (x från 5,043 till 5,300), eftersom x rättas
+    före z och allt upp till `PUSH_MAX` räknas som x:s sak. 19 steg av 5,6 miljoner flyttade
+    figuren mer än 0,06; ett vanligt steg är högst 0,04. Figuren kommer aldrig in i något, och
+    den faller redan, men rycket syns. **Åtgärd (ägarens val):** rätta den av x och z där
+    figuren är minst inne, eller ha en mindre gräns i sidled än i höjdled.
+
+### Inte kontrollerat i uppföljningen
+
+- `cargo test --workspace`, konformanssviten och budgettesterna. Att guldbilderna inte ändrades
+  är författarens uppgift.
+- Format, clippy (också wasm32), spec-spårning och modulen körd som wasm.
+- Mac-skripten körda av mig: jag har läst dem och sett den fjärde körningens artefakter. Om det
+  hållna mellanslaget eller skriptets reservväg gav hoppet går inte att se i en bild; myntet
+  visar att figuren hoppade.
+- En förhandsversion genom `release.yml`, och den signerade vägen.
+- Bilden "Framme!" som bild (U1 är kört som tal).
+- Fyra av förra omgångens överlevande fel (hoppminnet vid fall, fjäderns coyote-tid, fallfarten
+  utan tak, ringens reservordning) är inte körda om.
+- `docs/notes/hopp.md` och `docs/notes/mac-app.md` utöver raderna om fynden.
