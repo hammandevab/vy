@@ -1,4 +1,4 @@
-//! The world: the level, the figure and the rules.
+//! The world: the figure on a course and the rules.
 //!
 //! Time moves in steps of [`STEP_MS`] whatever the frames are, so a slow
 //! frame cannot push the figure through a floor, and the same keys in the
@@ -8,7 +8,9 @@
 //! a frame, so the same presses over frames of another length are another
 //! run, by a few hundredths of a unit a second.
 
+use crate::course::{offset, Course, Kind};
 use crate::view::{sqrt, Aabb, V3};
+use alloc::rc::Rc;
 
 /// One step of the world.
 pub const STEP_MS: i32 = 4;
@@ -57,140 +59,6 @@ const SKIN: f32 = 1.0e-3;
 /// The part of the way the figure turns towards where it runs, per step.
 const TURN: f32 = 0.12;
 
-/// What a platform is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// Stands still.
-    Ground,
-    /// Moves there and back.
-    Mover,
-    /// Throws the figure up.
-    Spring,
-    /// The last island, with the beacon.
-    Goal,
-}
-
-/// A platform: where its top's middle is at rest, how wide and deep it
-/// is, and how it moves.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Slab {
-    /// The middle of the top, across.
-    pub x: f32,
-    /// The height of the top.
-    pub top: f32,
-    /// The middle of the top, away.
-    pub z: f32,
-    /// Width, along x.
-    pub w: f32,
-    /// Depth, along z.
-    pub d: f32,
-    /// What it is.
-    pub kind: Kind,
-    /// Landing here makes it the place to start again from.
-    pub check: bool,
-    /// How far it moves from rest, there and back.
-    pub travel: V3,
-    /// The time there and back; 0 for a platform that stands still.
-    pub period_ms: i32,
-}
-
-const fn slab(x: f32, top: f32, z: f32, w: f32, d: f32, kind: Kind, check: bool) -> Slab {
-    Slab {
-        x,
-        top,
-        z,
-        w,
-        d,
-        kind,
-        check,
-        travel: [0.0; 3],
-        period_ms: 0,
-    }
-}
-
-const fn mover(x: f32, top: f32, z: f32, w: f32, d: f32, travel: V3, period_ms: i32) -> Slab {
-    Slab {
-        x,
-        top,
-        z,
-        w,
-        d,
-        kind: Kind::Mover,
-        check: false,
-        travel,
-        period_ms,
-    }
-}
-
-/// The platform with the beacon.
-pub const GOAL: usize = 15;
-
-/// The level, in the order it is walked: every platform is reached from
-/// the one before it, except the side platform 7, which is reached from 6
-/// and left the same way (`ROUTE` in the tests walks it).
-pub const SLABS: [Slab; 16] = [
-    slab(0.0, 0.0, 0.0, 6.0, 6.0, Kind::Ground, true),
-    slab(0.0, 0.0, 5.2, 2.4, 2.4, Kind::Ground, false),
-    slab(0.0, 0.7, 8.4, 2.4, 2.4, Kind::Ground, false),
-    slab(2.9, 1.4, 10.9, 2.2, 2.2, Kind::Ground, false),
-    slab(5.8, 1.4, 13.4, 2.2, 2.2, Kind::Ground, false),
-    mover(5.8, 1.4, 16.6, 2.4, 2.2, [-5.8, 0.0, 0.0], 6000),
-    slab(0.0, 1.4, 20.4, 5.0, 4.0, Kind::Ground, true),
-    slab(4.4, 1.4, 21.0, 1.8, 1.8, Kind::Ground, false),
-    slab(-3.6, 2.1, 23.2, 1.8, 1.8, Kind::Ground, false),
-    slab(-5.8, 2.8, 25.6, 1.8, 1.8, Kind::Ground, false),
-    slab(-3.4, 3.5, 28.0, 1.8, 1.8, Kind::Ground, false),
-    slab(0.2, 3.5, 30.6, 4.4, 3.0, Kind::Ground, true),
-    slab(3.6, 3.5, 31.0, 1.4, 1.4, Kind::Spring, false),
-    slab(3.6, 6.6, 34.4, 2.8, 2.8, Kind::Ground, false),
-    mover(3.6, 6.6, 37.9, 2.4, 2.4, [0.0, 0.0, 4.6], 6500),
-    slab(3.6, 6.6, 47.0, 5.0, 4.4, Kind::Goal, false),
-];
-
-/// The coins: where the middle of each hangs.
-pub const COINS: [V3; 12] = [
-    [0.0, 1.0, 5.2],
-    [0.0, 1.7, 8.4],
-    [2.9, 2.4, 10.9],
-    [5.8, 2.4, 13.4],
-    [4.6, 2.4, 16.6],
-    [0.0, 2.4, 20.4],
-    [4.4, 2.4, 21.0],
-    [-5.8, 3.8, 25.6],
-    [0.2, 4.5, 30.6],
-    [3.6, 7.6, 32.5],
-    [3.6, 7.6, 40.2],
-    [3.6, 7.6, 34.4],
-];
-
-/// How far `slab` is from rest at `clock_ms`: there and back in its
-/// period, eased, with a rest at each end.
-pub fn offset(slab: &Slab, clock_ms: i32) -> V3 {
-    if slab.period_ms == 0 {
-        return [0.0; 3];
-    }
-    let t = clock_ms.rem_euclid(slab.period_ms) as f32 / slab.period_ms as f32;
-    let there = if t < 0.5 { 2.0 * t } else { 2.0 - 2.0 * t };
-    let v = ((there - 0.1) / 0.8).clamp(0.0, 1.0);
-    let eased = v * v * (3.0 - 2.0 * v);
-    [
-        slab.travel[0] * eased,
-        slab.travel[1] * eased,
-        slab.travel[2] * eased,
-    ]
-}
-
-/// The box of platform `i` at `clock_ms`.
-pub fn box_of(i: usize, clock_ms: i32) -> Aabb {
-    let s = &SLABS[i];
-    let o = offset(s, clock_ms);
-    let (x, y, z) = (s.x + o[0], s.top + o[1], s.z + o[2]);
-    Aabb {
-        min: [x - s.w / 2.0, y - THICK, z - s.d / 2.0],
-        max: [x + s.w / 2.0, y, z + s.d / 2.0],
-    }
-}
-
 /// `v` moved towards `to` by at most `by`.
 fn approach(v: f32, to: f32, by: f32) -> f32 {
     if v < to {
@@ -214,6 +82,8 @@ pub struct Input {
 /// The world at one moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
+    /// The course it is played on.
+    pub course: Rc<Course>,
     /// The middle of the figure's feet.
     pub pos: V3,
     /// Its velocity.
@@ -254,17 +124,12 @@ pub struct World {
     pub stride: f32,
 }
 
-impl Default for World {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl World {
-    /// The start: the figure on the first island.
-    pub fn new() -> Self {
+    /// The start: the figure on the first island of `course`.
+    pub fn new(course: Rc<Course>) -> Self {
         let pos = [0.0, 0.0, -1.0];
         Self {
+            course,
             pos,
             vel: [0.0; 3],
             face: (0.0, 1.0),
@@ -315,8 +180,8 @@ impl World {
     /// is: where the shadow falls.
     pub fn under(&self) -> Option<(usize, f32)> {
         let mut best: Option<(usize, f32)> = None;
-        for i in 0..SLABS.len() {
-            let b = box_of(i, self.clock_ms);
+        for i in 0..self.course.slabs.len() {
+            let b = self.course.box_of(i, self.clock_ms);
             let over = self.pos[0] >= b.min[0]
                 && self.pos[0] <= b.max[0]
                 && self.pos[2] >= b.min[2]
@@ -340,12 +205,13 @@ impl World {
 
     /// One step.
     pub fn step(&mut self, input: Input) {
+        let course = self.course.clone();
         let was = self.clock_ms;
         self.clock_ms += STEP_MS;
         // A platform carries what stands on it, and what has left it for
         // the air keeps the speed it had.
         if let Some(g) = self.ground {
-            let slab = &SLABS[usize::from(g)];
+            let slab = &course.slabs[usize::from(g)];
             let (a, b) = (offset(slab, was), offset(slab, self.clock_ms));
             for k in 0..3 {
                 self.pos[k] += b[k] - a[k];
@@ -415,7 +281,7 @@ impl World {
         }
 
         let middle = [self.pos[0], self.pos[1] + TALL / 2.0, self.pos[2]];
-        for (i, coin) in COINS.iter().enumerate() {
+        for (i, coin) in course.coins.iter().enumerate() {
             let d = [
                 coin[0] - middle[0],
                 coin[1] - middle[1],
@@ -429,9 +295,10 @@ impl World {
         // air beside its gem. There the figure stops going across and
         // away and comes straight down, so it never stands in the
         // pedestal, and the game is over when it stands.
-        let up = self.pos[1] - SLABS[GOAL].top;
+        let goal = &course.slabs[course.goal];
+        let up = self.pos[1] - goal.top;
         if !self.reached && (-0.1..=BEACON_HIGH).contains(&up) {
-            let (dx, dz) = (self.pos[0] - SLABS[GOAL].x, self.pos[2] - SLABS[GOAL].z);
+            let (dx, dz) = (self.pos[0] - goal.x, self.pos[2] - goal.z);
             if dx * dx + dz * dz < BEACON_REACH * BEACON_REACH {
                 self.reached = true;
                 self.vel[0] = 0.0;
@@ -487,8 +354,9 @@ impl World {
 
     /// Set the figure right along `axis` against every platform it is in.
     fn collide(&mut self, axis: usize) {
-        for (i, slab) in SLABS.iter().enumerate() {
-            let b = box_of(i, self.clock_ms);
+        let course = self.course.clone();
+        for (i, slab) in course.slabs.iter().enumerate() {
+            let b = course.box_of(i, self.clock_ms);
             let me = self.body();
             // In it: any depth at all along this axis, more than a touch
             // along the other two.
@@ -542,8 +410,9 @@ impl World {
     /// Back on the platform to start again from.
     fn respawn(&mut self) {
         let i = usize::from(self.check);
-        let b = box_of(i, self.clock_ms);
-        self.pos = [SLABS[i].x, b.max[1], SLABS[i].z];
+        let b = self.course.box_of(i, self.clock_ms);
+        let s = &self.course.slabs[i];
+        self.pos = [s.x, b.max[1], s.z];
         self.vel = [0.0; 3];
         self.drift = (0.0, 0.0);
         self.face = (0.0, 1.0);

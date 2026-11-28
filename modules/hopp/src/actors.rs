@@ -1,8 +1,9 @@
 //! What moves in the world: the figure, the coins and the beacon.
 
+use crate::course::Course;
 use crate::gfx::{fog, glass, lit, mix, solid, Pen, Rgb, BACK, BOTTOM, FRONT, RING16, RING8};
 use crate::view::{turn, wave, Aabb, V3};
-use crate::world::{World, COINS, GOAL, SLABS};
+use crate::world::World;
 use vy_sdk::prelude::*;
 
 const BODY: Rgb = (0x19, 0xA7, 0xA0);
@@ -36,8 +37,8 @@ const OUT: [V3; 6] = [
 ];
 
 /// The box of coin `i`.
-pub fn coin_box(i: usize) -> Aabb {
-    let c = COINS[i];
+pub fn coin_box(course: &Course, i: usize) -> Aabb {
+    let c = course.coins[i];
     Aabb {
         min: [c[0] - 0.3, c[1] - 0.4, c[2] - 0.1],
         max: [c[0] + 0.3, c[1] + 0.4, c[2] + 0.1],
@@ -45,8 +46,8 @@ pub fn coin_box(i: usize) -> Aabb {
 }
 
 /// The box of the beacon.
-pub fn beacon_box() -> Aabb {
-    let g = &SLABS[GOAL];
+pub fn beacon_box(course: &Course) -> Aabb {
+    let g = &course.slabs[course.goal];
     Aabb {
         min: [g.x - 0.48, g.top, g.z - 0.48],
         max: [g.x + 0.48, g.top + 2.3, g.z + 0.48],
@@ -55,9 +56,9 @@ pub fn beacon_box() -> Aabb {
 
 /// A coin: a disc that turns, with an edge that shows as it does, a
 /// little up and down.
-pub fn coin(pen: &mut Pen, i: usize, clock_ms: i32) -> Result<(), VyError> {
+pub fn coin(pen: &mut Pen, at: V3, i: usize, clock_ms: i32) -> Result<(), VyError> {
     let spin = clock_ms.wrapping_add(i as i32 * 137);
-    let c = COINS[i];
+    let c = at;
     let bob = (wave(spin, 1600) - 0.5) * 0.16;
     let Some((x, y, depth)) = pen.point([c[0], c[1] + bob, c[2]]) else {
         return Ok(());
@@ -333,7 +334,7 @@ pub fn figure(pen: &mut Pen, world: &World) -> Result<(), VyError> {
 /// The beacon on the last island: two steps and over them a gem with
 /// eight sides that turns, in its light.
 pub fn beacon(pen: &mut Pen, world: &World) -> Result<(), VyError> {
-    let g = &SLABS[GOAL];
+    let g = &world.course.slabs[world.course.goal];
     let (x, y, z) = (g.x, g.top, g.z);
     let clock = world.clock_ms;
     let depth = pen.depth([x, y + 1.0, z]);

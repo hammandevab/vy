@@ -11,12 +11,13 @@
 //! plentiful and small (tiles, flowers, grass, glitter) stops when the
 //! pen is out of room ([`Pen::room`]).
 
+use crate::course::{Course, Kind, Slab, ISLE_THICK};
 use crate::gfx::{
     between, fog, glass, lit, mix, solid, Pen, Rgb, BACK, BOTTOM, FRONT, HAZE, LEFT, RIGHT, RING16,
     RING8, SHADE, TOP,
 };
 use crate::view::{hash, swing, wave, Aabb, TILT_COS, TILT_SIN, V3};
-use crate::world::{Kind, Slab, World, COINS, FALL_Y, SLABS};
+use crate::world::{World, FALL_Y};
 use vy_sdk::math::{floor, round};
 use vy_sdk::prelude::*;
 
@@ -109,121 +110,6 @@ const LIP: f32 = 0.16;
 /// How far in from the edge the top's own colour begins.
 const EDGE: f32 = 0.14;
 
-/// An island that is only there to be seen.
-pub struct Isle {
-    /// Its middle across.
-    pub x: f32,
-    /// The height of its top.
-    pub top: f32,
-    /// Its middle away.
-    pub z: f32,
-    /// Its size across.
-    pub w: f32,
-    /// Its size away.
-    pub d: f32,
-}
-
-const fn isle_at(x: f32, top: f32, z: f32, w: f32, d: f32) -> Isle {
-    Isle { x, top, z, w, d }
-}
-
-/// How thick an island that is only seen is.
-const ISLE_THICK: f32 = 0.6;
-/// The first [`NEAR_ISLES`] are beside the way, where no jump lands on
-/// them (a test measures it); the rest lie far below it.
-pub const NEAR_ISLES: usize = 12;
-/// The islands that are only there to be seen.
-pub const ISLES: [Isle; 24] = [
-    isle_at(-10.0, -1.2, 6.0, 2.6, 2.6),
-    isle_at(10.5, 0.4, 3.5, 2.2, 3.0),
-    isle_at(-10.5, 0.6, 15.0, 3.0, 2.4),
-    isle_at(14.1, 2.4, 20.0, 2.8, 2.8),
-    isle_at(-11.0, 3.8, 33.0, 3.2, 2.6),
-    isle_at(12.5, 4.4, 30.0, 2.0, 2.0),
-    isle_at(-5.6, 5.2, 41.0, 2.6, 2.6),
-    isle_at(12.5, 7.4, 44.0, 3.0, 3.0),
-    isle_at(-9.0, 7.0, 52.0, 3.4, 3.0),
-    isle_at(3.0, 8.4, 58.0, 4.0, 3.0),
-    isle_at(16.0, -2.0, 12.0, 2.0, 2.0),
-    isle_at(-14.0, 1.5, 24.0, 2.4, 2.4),
-    isle_at(-13.0, -10.0, 10.0, 6.0, 5.0),
-    isle_at(9.0, -11.5, 16.0, 7.0, 6.0),
-    isle_at(-4.0, -12.5, 30.0, 8.0, 6.0),
-    isle_at(17.0, -10.5, 34.0, 6.0, 6.0),
-    isle_at(-19.0, -11.0, 40.0, 7.0, 7.0),
-    isle_at(6.0, -13.0, 50.0, 9.0, 7.0),
-    isle_at(-9.0, -10.5, 58.0, 6.0, 5.0),
-    isle_at(20.0, -12.0, 60.0, 8.0, 6.0),
-    isle_at(-22.0, -12.5, 70.0, 8.0, 8.0),
-    isle_at(3.0, -11.0, 74.0, 7.0, 6.0),
-    isle_at(14.0, -13.0, 84.0, 9.0, 8.0),
-    isle_at(-10.0, -12.0, 88.0, 8.0, 6.0),
-];
-
-/// A tree: where it stands, how big it is, whether it is in bloom, the
-/// lowest level it is drawn at, and the island of [`ISLES`] it stands on
-/// when it is not on the way.
-pub struct Tree {
-    /// Its foot.
-    pub at: V3,
-    /// Its size; one is about as tall as the figure and a half.
-    pub size: f32,
-    bloom: bool,
-    /// The lowest level it is drawn at.
-    pub from: u8,
-    isle: u8,
-}
-
-const fn tree_at(at: V3, size: f32, bloom: bool, from: u8, isle: u8) -> Tree {
-    Tree {
-        at,
-        size,
-        bloom,
-        from,
-        isle,
-    }
-}
-
-/// The trees on the way are things of their own in the order of drawing,
-/// for the figure runs around them (and through them: they are not in
-/// the rules). They stand at the far corners, where the figure is seldom
-/// behind them.
-pub const WAY_TREES: usize = 9;
-const ON_THE_WAY: u8 = u8::MAX;
-/// The trees: on the islands of the way (from level 2), on those beside
-/// it (3) and on those far below (4). A tree that is not on the way is
-/// drawn with its island; of two on one island the far one stands first.
-pub const TREES: [Tree; 28] = [
-    tree_at([2.4, 0.0, 2.4], 1.15, false, 2, ON_THE_WAY),
-    tree_at([-2.5, 0.0, 0.6], 0.9, false, 2, ON_THE_WAY),
-    tree_at([2.5, 0.0, -1.0], 0.75, true, 2, ON_THE_WAY),
-    tree_at([2.0, 1.4, 21.9], 1.0, false, 2, ON_THE_WAY),
-    tree_at([-2.05, 1.4, 19.4], 0.7, true, 2, ON_THE_WAY),
-    tree_at([0.4, 3.5, 31.75], 0.85, false, 2, ON_THE_WAY),
-    tree_at([4.6, 6.6, 35.4], 0.7, false, 2, ON_THE_WAY),
-    tree_at([1.6, 6.6, 48.7], 1.1, true, 2, ON_THE_WAY),
-    tree_at([5.6, 6.6, 48.7], 1.1, true, 2, ON_THE_WAY),
-    tree_at([-10.0, -1.2, 6.3], 1.0, false, 3, 0),
-    tree_at([-10.9, 0.6, 15.3], 1.2, true, 3, 2),
-    tree_at([14.4, 2.4, 20.4], 1.1, false, 3, 3),
-    tree_at([-11.3, 3.8, 33.2], 1.0, false, 3, 4),
-    tree_at([12.7, 7.4, 44.3], 1.2, true, 3, 7),
-    tree_at([-9.2, 7.0, 52.3], 1.3, false, 3, 8),
-    tree_at([4.2, 8.4, 58.4], 0.8, true, 3, 9),
-    tree_at([2.4, 8.4, 58.2], 1.2, false, 3, 9),
-    tree_at([-14.0, 1.5, 24.2], 0.9, false, 3, 11),
-    tree_at([-14.0, -10.0, 10.5], 2.0, false, 4, 12),
-    tree_at([10.0, -11.5, 17.0], 2.2, false, 4, 13),
-    tree_at([7.5, -11.5, 15.0], 1.6, true, 4, 13),
-    tree_at([-5.0, -12.5, 31.0], 2.4, false, 4, 14),
-    tree_at([18.0, -10.5, 35.0], 2.0, true, 4, 15),
-    tree_at([-20.0, -11.0, 41.0], 2.2, false, 4, 16),
-    tree_at([7.0, -13.0, 51.0], 2.5, false, 4, 17),
-    tree_at([4.0, -13.0, 49.0], 1.8, true, 4, 17),
-    tree_at([21.0, -12.0, 61.0], 2.2, false, 4, 19),
-    tree_at([3.5, -11.0, 74.5], 2.4, false, 4, 21),
-];
-
 /// What the islands of the way need to know of the game.
 pub struct Stage<'a> {
     /// The game.
@@ -239,9 +125,8 @@ pub fn keel_depth(w: f32, d: f32) -> f32 {
     0.55 + 0.7 * w.min(d)
 }
 
-/// The box of platform `i` with everything that hangs under it.
-pub fn slab_box(i: usize, b: &Aabb) -> Aabb {
-    let s = &SLABS[i];
+/// The box `b` of the platform `s` with everything that hangs under it.
+pub fn slab_box(s: &Slab, b: &Aabb) -> Aabb {
     let under = match s.kind {
         Kind::Ground | Kind::Goal => keel_depth(s.w, s.d),
         Kind::Mover => 1.25,
@@ -253,20 +138,21 @@ pub fn slab_box(i: usize, b: &Aabb) -> Aabb {
     }
 }
 
-/// The slab of island `n` of [`ISLES`], without its rock.
-fn isle_slab(n: usize) -> Aabb {
-    let i = &ISLES[n];
+/// The slab of island `n` of those that are only seen, without its rock.
+fn isle_slab(c: &Course, n: usize) -> Aabb {
+    let i = &c.isles[n];
     Aabb {
         min: [i.x - i.w / 2.0, i.top - ISLE_THICK, i.z - i.d / 2.0],
         max: [i.x + i.w / 2.0, i.top, i.z + i.d / 2.0],
     }
 }
 
-/// The box of island `n` of [`ISLES`], with its rock and its trees.
-pub fn isle_box(n: usize) -> Aabb {
-    let mut b = isle_slab(n);
-    b.min[1] -= keel_depth(ISLES[n].w, ISLES[n].d);
-    for t in &TREES[WAY_TREES..] {
+/// The box of island `n` of those that are only seen, with its rock and
+/// its trees.
+pub fn isle_box(c: &Course, n: usize) -> Aabb {
+    let mut b = isle_slab(c, n);
+    b.min[1] -= keel_depth(c.isles[n].w, c.isles[n].d);
+    for t in &c.trees[c.way_trees..] {
         if usize::from(t.isle) == n {
             b.max[1] = b.max[1].max(t.at[1] + 1.55 * t.size);
         }
@@ -275,8 +161,8 @@ pub fn isle_box(n: usize) -> Aabb {
 }
 
 /// The box of tree `n`.
-pub fn tree_box(n: usize) -> Aabb {
-    let t = &TREES[n];
+pub fn tree_box(c: &Course, n: usize) -> Aabb {
+    let t = &c.trees[n];
     let r = 0.54 * t.size;
     Aabb {
         min: [t.at[0] - r, t.at[1], t.at[2] - r],
@@ -285,14 +171,14 @@ pub fn tree_box(n: usize) -> Aabb {
 }
 
 /// Where the flag of platform `i` stands.
-pub fn flag_foot(i: usize) -> V3 {
-    let s = &SLABS[i];
+pub fn flag_foot(c: &Course, i: usize) -> V3 {
+    let s = &c.slabs[i];
     [s.x - s.w / 2.0 + 0.5, s.top, s.z + s.d / 2.0 - 0.5]
 }
 
 /// The box of the flag of platform `i`.
-pub fn flag_box(i: usize) -> Aabb {
-    let [x, y, z] = flag_foot(i);
+pub fn flag_box(c: &Course, i: usize) -> Aabb {
+    let [x, y, z] = flag_foot(c, i);
     Aabb {
         min: [x - 0.06, y, z - 0.06],
         max: [x + 0.64, y + 1.3, z + 0.06],
@@ -750,9 +636,15 @@ fn sprinkle(
 }
 
 /// The shadows of the trees that stand on a top.
-fn tree_shadows(pen: &mut Pen, within: (f32, f32, f32, f32), y: f32, q: u8) -> Result<(), VyError> {
+fn tree_shadows(
+    pen: &mut Pen,
+    c: &Course,
+    within: (f32, f32, f32, f32),
+    y: f32,
+    q: u8,
+) -> Result<(), VyError> {
     let (x0, x1, z0, z1) = within;
-    for t in &TREES {
+    for t in &c.trees {
         let [x, ty, z] = t.at;
         if t.from <= q && (ty - y).abs() < 0.01 && x > x0 && x < x1 && z > z0 && z < z1 {
             blob(
@@ -778,7 +670,7 @@ fn cast(
 ) -> Result<(), VyError> {
     let (x0, x1, z0, z1) = within;
     if pen.q >= 3 {
-        for (n, c) in COINS.iter().enumerate() {
+        for (n, c) in stage.world.course.coins.iter().enumerate() {
             let over = c[0] > x0 && c[0] < x1 && c[2] > z0 && c[2] < z1;
             if stage.world.taken >> n & 1 == 0 && over && c[1] > y && c[1] - y < 2.0 {
                 blob(pen, (c[0], y, c[2]), 0.2, within, SHADE_SOFT)?;
@@ -801,6 +693,7 @@ fn cast(
 #[allow(clippy::too_many_arguments)]
 fn island(
     pen: &mut Pen,
+    c: &Course,
     b: &Aabb,
     earth: &Earth,
     seed: u32,
@@ -839,12 +732,12 @@ fn island(
         tiles(pen, inner, size, pen.tone(earth.tile, depth))?;
     }
     if q >= 3 {
-        tree_shadows(pen, within, y, q)?;
+        tree_shadows(pen, c, within, y, q)?;
     }
     if let Some((i, stage)) = way {
-        if SLABS[i].kind == Kind::Goal && q >= 2 {
+        if c.slabs[i].kind == Kind::Goal && q >= 2 {
             // A ring around the beacon; it beats once the figure is there.
-            let s = &SLABS[i];
+            let s = &c.slabs[i];
             let beat = if stage.world.reached {
                 0.12 * wave(stage.world.clock_ms, 500)
             } else {
@@ -858,16 +751,11 @@ fn island(
         cast(pen, i, (min[0], max[0], min[2], max[2]), y, stage)?;
     }
     let feet = way.map(|(_, stage)| stage.world.pos);
-    if flowers > 0.0 && grows(way) && px >= 9.0 {
+    if flowers > 0.0 && way.is_none_or(|(i, _)| c.slabs[i].kind == Kind::Ground) && px >= 9.0 {
         let blades = if px >= 16.0 { blades } else { 0.0 };
         sprinkle(pen, inner, seed, (flowers, blades), depth, feet, clock_ms)?;
     }
     Ok(())
-}
-
-/// Grass and flowers grow on earth, not on the last island's stone.
-fn grows(way: Option<(usize, &Stage)>) -> bool {
-    way.is_none_or(|(i, _)| SLABS[i].kind == Kind::Ground)
 }
 
 /// A platform that moves: a plate with arrows that point where it is
@@ -1050,12 +938,13 @@ fn spring(pen: &mut Pen, i: usize, b: &Aabb, stage: &Stage) -> Result<(), VyErro
 
 /// Platform `i` of the way, in its box `b`.
 pub fn slab(pen: &mut Pen, i: usize, b: &Aabb, stage: &Stage) -> Result<(), VyError> {
-    let s = &SLABS[i];
+    let c = &stage.world.course;
+    let s = &c.slabs[i];
     let seed = i as u32 * 31 + 7;
     let clock = stage.world.clock_ms;
     match s.kind {
-        Kind::Ground => island(pen, b, &GRASS, seed, pen.q, Some((i, stage)), clock),
-        Kind::Goal => island(pen, b, &CRYSTAL, seed, pen.q, Some((i, stage)), clock),
+        Kind::Ground => island(pen, c, b, &GRASS, seed, pen.q, Some((i, stage)), clock),
+        Kind::Goal => island(pen, c, b, &CRYSTAL, seed, pen.q, Some((i, stage)), clock),
         Kind::Mover => mover(pen, i, b, s, stage),
         Kind::Spring => spring(pen, i, b, stage),
     }
@@ -1063,10 +952,10 @@ pub fn slab(pen: &mut Pen, i: usize, b: &Aabb, stage: &Stage) -> Result<(), VyEr
 
 /// Island `n` of those that are only seen: one level plainer than the
 /// islands of the way, and the low ones through more air.
-pub fn isle(pen: &mut Pen, n: usize, clock_ms: i32) -> Result<(), VyError> {
+pub fn isle(pen: &mut Pen, c: &Course, n: usize, clock_ms: i32) -> Result<(), VyError> {
     // Those beside the way are a level or two plainer than the way's
     // own, and never have its thick grass; those far below are bare.
-    let q = if ISLES[n].top < LOW {
+    let q = if c.isles[n].top < LOW {
         pen.air = LOW_AIR;
         1
     } else {
@@ -1074,16 +963,17 @@ pub fn isle(pen: &mut Pen, n: usize, clock_ms: i32) -> Result<(), VyError> {
     };
     let mut drawn = island(
         pen,
-        &isle_slab(n),
+        c,
+        &isle_slab(c, n),
         &GRASS,
         n as u32 * 53 + 1009,
         q,
         None,
         clock_ms,
     );
-    for (k, t) in TREES.iter().enumerate().skip(WAY_TREES) {
+    for (k, t) in c.trees.iter().enumerate().skip(c.way_trees) {
         if usize::from(t.isle) == n && t.from <= pen.q {
-            drawn = drawn.and_then(|()| tree(pen, k, clock_ms));
+            drawn = drawn.and_then(|()| tree(pen, c, k, clock_ms));
         }
     }
     pen.air = 0.0;
@@ -1091,8 +981,8 @@ pub fn isle(pen: &mut Pen, n: usize, clock_ms: i32) -> Result<(), VyError> {
 }
 
 /// Tree `n`: a trunk and one to three pieces of crown that sway.
-pub fn tree(pen: &mut Pen, n: usize, clock_ms: i32) -> Result<(), VyError> {
-    let t = &TREES[n];
+pub fn tree(pen: &mut Pen, c: &Course, n: usize, clock_ms: i32) -> Result<(), VyError> {
+    let t = &c.trees[n];
     let (s, [x, y, z]) = (t.size, t.at);
     let depth = pen.depth([x, y + 0.7 * s, z]);
     // How tall the tree is in the window says how much of it is drawn.
@@ -1157,8 +1047,8 @@ pub fn tree(pen: &mut Pen, n: usize, clock_ms: i32) -> Result<(), VyError> {
 
 /// The flag of platform `i`: `on` when it marks the place to start again
 /// from. Its cloth waves.
-pub fn flag(pen: &mut Pen, i: usize, on: bool, clock_ms: i32) -> Result<(), VyError> {
-    let [x, y, z] = flag_foot(i);
+pub fn flag(pen: &mut Pen, c: &Course, i: usize, on: bool, clock_ms: i32) -> Result<(), VyError> {
+    let [x, y, z] = flag_foot(c, i);
     let (Some(a), Some(b)) = (pen.point([x, y, z]), pen.point([x, y + 1.2, z])) else {
         return Ok(());
     };

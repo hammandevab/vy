@@ -51,23 +51,26 @@
 extern crate alloc;
 
 mod actors;
+mod course;
 mod fx;
 mod gfx;
 mod scene;
 mod view;
 mod world;
 
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use course::{Course, Kind};
 use fx::Fx;
 use gfx::Pen;
-use scene::{Stage, ISLES, NEAR_ISLES, TREES, WAY_TREES};
+use scene::Stage;
 use view::{Aabb, Camera, Span, FAR, NEAR, V3};
 use vy_sdk::event::{button, key};
 use vy_sdk::key_down;
 use vy_sdk::prelude::*;
 use vy_sdk::ui::{Button, Input, Palette, Response, Theme};
-use world::{box_of, Kind, World, COINS, GOAL, JUMP, SLABS};
+use world::{World, JUMP};
 
 const KEY_W: i32 = 0x1A;
 const KEY_S: i32 = 0x16;
@@ -318,7 +321,7 @@ impl Page {
     }
 
     fn restart(&mut self) {
-        self.world = World::new();
+        self.world = World::new(self.world.course.clone());
         self.fx = Fx::new();
         self.pop_ms = 0;
         self.phase = Phase::Running;
@@ -354,7 +357,7 @@ impl Page {
         } else if !was.grounded && grounded && w.falls == was.falls {
             self.fx.puff(w.pos, (-was.rising / 14.0).clamp(0.0, 1.0), q);
         }
-        for (n, c) in COINS.iter().enumerate() {
+        for (n, c) in w.course.coins.iter().enumerate() {
             if (w.taken & !was.taken) >> n & 1 == 1 {
                 self.fx.coin(*c, q);
             }
@@ -363,12 +366,12 @@ impl Page {
             self.fx.glow([w.pos[0], w.pos[1] + 0.4, w.pos[2]], q);
         }
         if w.check != was.check {
-            let mut at = scene::flag_foot(usize::from(w.check));
+            let mut at = scene::flag_foot(&w.course, usize::from(w.check));
             at[1] += 1.0;
             self.fx.glow(at, q);
         }
         if w.reached && !was.reached {
-            let g = &SLABS[GOAL];
+            let g = &w.course.slabs[w.course.goal];
             self.fx.paper([g.x, g.top + 1.5, g.z], q);
         }
         if grounded && w.vel[0] * w.vel[0] + w.vel[2] * w.vel[2] > 9.0 {
@@ -376,9 +379,9 @@ impl Page {
         }
         let mut under = [[0.0f32; 3]; 4];
         let mut movers = 0;
-        for (i, s) in SLABS.iter().enumerate() {
+        for (i, s) in w.course.slabs.iter().enumerate() {
             if s.kind == Kind::Mover && movers < under.len() {
-                let b = box_of(i, w.clock_ms);
+                let b = w.course.box_of(i, w.clock_ms);
                 under[movers] = [
                     (b.min[0] + b.max[0]) / 2.0,
                     b.min[1] - 0.8,
@@ -398,6 +401,7 @@ impl Page {
     fn scene(&mut self, f: &mut Frame) -> Result<(u32, u32), VyError> {
         let cam = self.camera();
         let world = &self.world;
+        let c: &Course = &world.course;
         let q = self.q;
         let (w, h) = (self.window.width, self.window.height);
         self.things.clear();
@@ -440,34 +444,34 @@ impl Page {
                 spans.push(span);
             }
         };
-        for i in 0..SLABS.len() {
-            let b = scene::slab_box(i, &box_of(i, world.clock_ms));
+        for (i, s) in c.slabs.iter().enumerate() {
+            let b = scene::slab_box(s, &c.box_of(i, world.clock_ms));
             add(Thing::Slab(i), b, false);
         }
-        for n in 0..ISLES.len() {
-            if q >= if n < NEAR_ISLES { 2 } else { 3 } {
-                add(Thing::Isle(n), scene::isle_box(n), false);
+        for n in 0..c.isles.len() {
+            if q >= if n < c.near_isles { 2 } else { 3 } {
+                add(Thing::Isle(n), scene::isle_box(c, n), false);
             }
         }
-        for (i, s) in SLABS.iter().enumerate() {
+        for (i, s) in c.slabs.iter().enumerate() {
             if s.check {
-                add(Thing::Flag(i), scene::flag_box(i), false);
+                add(Thing::Flag(i), scene::flag_box(c, i), false);
             }
         }
-        for (n, t) in TREES.iter().enumerate().take(WAY_TREES) {
+        for (n, t) in c.trees.iter().enumerate().take(c.way_trees) {
             if t.from <= q {
-                add(Thing::Tree(n), scene::tree_box(n), false);
+                add(Thing::Tree(n), scene::tree_box(c, n), false);
             }
         }
-        for i in 0..COINS.len() {
+        for i in 0..c.coins.len() {
             if world.taken >> i & 1 == 0 {
-                add(Thing::Coin(i), actors::coin_box(i), false);
+                add(Thing::Coin(i), actors::coin_box(c, i), false);
             }
         }
         let mut body = world.body();
         body.max[1] += 0.3;
         add(Thing::Figure, body, true);
-        add(Thing::Beacon, actors::beacon_box(), false);
+        add(Thing::Beacon, actors::beacon_box(c), false);
         view::order(&self.boxes, Some(&self.spans), cam.eye, &mut self.order);
         let stage = Stage {
             world,
@@ -479,14 +483,16 @@ impl Page {
         scene::backdrop(&mut pen, clock)?;
         for &n in &self.order {
             match self.things[usize::from(n)] {
-                Thing::Slab(i) => scene::slab(&mut pen, i, &box_of(i, clock), &stage)?,
+                Thing::Slab(i) => scene::slab(&mut pen, i, &c.box_of(i, clock), &stage)?,
                 // What only the higher levels draw is left out once the
                 // pen draws plainly.
                 Thing::Isle(_) | Thing::Tree(_) if !pen.room() => {}
-                Thing::Isle(n) => scene::isle(&mut pen, n, clock)?,
-                Thing::Flag(i) => scene::flag(&mut pen, i, usize::from(world.check) == i, clock)?,
-                Thing::Tree(n) => scene::tree(&mut pen, n, clock)?,
-                Thing::Coin(i) => actors::coin(&mut pen, i, clock)?,
+                Thing::Isle(n) => scene::isle(&mut pen, c, n, clock)?,
+                Thing::Flag(i) => {
+                    scene::flag(&mut pen, c, i, usize::from(world.check) == i, clock)?;
+                }
+                Thing::Tree(n) => scene::tree(&mut pen, c, n, clock)?,
+                Thing::Coin(i) => actors::coin(&mut pen, c.coins[i], i, clock)?,
                 Thing::Figure => actors::figure(&mut pen, world)?,
                 Thing::Beacon => actors::beacon(&mut pen, world)?,
             }
@@ -502,7 +508,7 @@ impl Page {
             "Mynt ",
             &number(self.world.coins()),
             " av ",
-            &number(COINS.len() as u32),
+            &number(self.world.course.coins.len() as u32),
             " · Tid ",
             &clock(self.world.clock_ms),
             " · Fall ",
@@ -521,7 +527,7 @@ impl Page {
         let short = cat(&[
             &number(self.world.coins()),
             "/",
-            &number(COINS.len() as u32),
+            &number(self.world.course.coins.len() as u32),
             " · ",
             &clock(self.world.clock_ms),
         ]);
@@ -645,7 +651,7 @@ impl App for Page {
                 read: text_style(Font::Sans, 14.0, 500, Color::rgb(0xEA, 0xEE, 0xFF))?,
                 hint: text_style(Font::Sans, 14.0, 400, Color::rgb(0xD5, 0xDB, 0xF5))?,
             },
-            world: World::new(),
+            world: World::new(Rc::new(Course::first())),
             phase: Phase::Ready,
             animating: false,
             q: LEVEL_FIRST,
