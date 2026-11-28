@@ -5,7 +5,7 @@
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 50.24, "h": 21.25, "text": "Hopp"},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 92.240005, "y": 23, "w": 76.23, "h": 17.5, "text": "Mynt 0 av 12 · Tid 0:00 · Fall 0"},
     {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 194, "y": 16, "w": 96, "h": 32, "text": "Grafik 3"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 663, "w": 221.46, "h": 17.5, "text": "Grafik 3 av 5 · 63 bilder/s · 16,0 ms · 642 ritsteg · 32 kB · budget ≈ 34 %"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 663, "w": 221.46, "h": 17.5, "text": "Grafik 3 av 5 · 63 bilder/s · 16,0 ms · 640 ritsteg · 31 kB · budget ≈ 33 %"},
     {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 16, "y": 86, "w": 368, "h": 36, "text": "Paus"},
     {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 36, "y": 134, "w": 328, "h": 17.5, "text": "Mynt 0 av 12 · Tid 0:00 · Fall 0"},
     {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 36, "y": 155.5, "w": 328, "h": 17.5, "text": "Esc eller Enter fortsätter."},
