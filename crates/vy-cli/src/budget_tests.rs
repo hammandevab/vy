@@ -1307,6 +1307,86 @@ fn spec_5_3_3_block_starts_on_any_stored_value() {
     visits("block", "block", &values, false);
 }
 
+/// SPEC-5.3.3, SPEC-5.2.9: `hopp` starts on any stored value. Thirty
+/// bytes that begin with its version and hold five runs, the best first,
+/// are its list; anything else is none: the highest scores there are, a
+/// list cut at every length, another version, runs out of order, a value
+/// of the whole quota, 120 random values and 40 random lists (a visit to
+/// this page is a frame of a whole world, so they are fewer than the
+/// other pages get).
+#[test]
+fn spec_5_3_3_hopp_starts_on_any_stored_value() {
+    let quota = quota_of("hopp", "hopp");
+    let list = |runs: [(u32, u8); 5], cleared: u32| {
+        let mut bytes = vec![1u8];
+        for (score, course) in runs {
+            bytes.extend(score.to_le_bytes());
+            bytes.push(course);
+        }
+        bytes.extend(cleared.to_le_bytes());
+        bytes
+    };
+    let full = list([(u32::MAX, 255); 5], u32::MAX);
+    let mut values: Vec<(String, Vec<u8>)> = vec![
+        ("the highest scores there are".into(), full.clone()),
+        ("an empty value".into(), Vec::new()),
+        ("a quota of 0xFF".into(), vec![0xFF; quota]),
+        ("another version".into(), {
+            let mut other = full.clone();
+            other[0] = 2;
+            other
+        }),
+        (
+            "runs out of order".into(),
+            list([(1, 1), (2, 2), (3, 3), (4, 4), (5, 5)], 0),
+        ),
+        ("a byte too many".into(), {
+            let mut long = full.clone();
+            long.push(0);
+            long
+        }),
+    ];
+    for cut in 1..full.len() {
+        values.push((format!("a list cut at {cut} bytes"), full[..cut].to_vec()));
+    }
+    visits("hopp", "hopp", &values, true);
+    let mut seed = 0x4077_0000_0000_0001u64;
+    values = random_blobs(seed, 120, quota, &[])
+        .into_iter()
+        .enumerate()
+        .map(|(n, blob)| (format!("random value {n} ({} bytes)", blob.len()), blob))
+        .collect();
+    for n in 0..40 {
+        let mut scores = [0u32; 5].map(|_| next(&mut seed) as u32);
+        scores.sort_unstable_by(|a, b| b.cmp(a));
+        let runs = scores.map(|score| (score, next(&mut seed) as u8));
+        values.push((
+            format!("random list {n}"),
+            list(runs, next(&mut seed) as u32),
+        ));
+    }
+    visits("hopp", "hopp", &values, false);
+
+    // The list of the highest scores is one the page reads; one a byte
+    // short is not, nor one with its runs out of order.
+    let says = |value: &[u8], start: &str| {
+        let page = Page::load_with("hopp", 1280, 800, stored("hopp", value)).unwrap();
+        let said = page
+            .rt
+            .semantic_tree()
+            .iter()
+            .any(|n| n.text.starts_with(start));
+        said
+    };
+    assert!(says(&full, "Topplista: 4 294 967 295 (bana 255) · "));
+    assert!(says(&full, "Bana 1 av 24, Ängarna, klarad."));
+    assert!(says(&full[..29], "Topplistan är tom."));
+    assert!(says(
+        &list([(1, 1), (2, 2), (3, 3), (4, 4), (5, 5)], 0),
+        "Topplistan är tom."
+    ));
+}
+
 /// SPEC-5.3.3, SPEC-5.2.9 (granskning 0013): `skriv` on values that are
 /// not the texts of `spec_5_3_3_skriv_starts_on_any_text_it_saved`: 300
 /// random ones, texts cut inside a character, and the whole quota of the
@@ -1611,7 +1691,9 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
     // The highest level also in windows that are low and wide, where the
     // eye sees the most sea and the most of the world at once (granskning
     // 0021:1), and in one standing on its side.
-    let runs: [(u32, i32, &[(u32, u32)]); 10] = [
+    // A course, a level of graphics, and the windows it is run in.
+    type Runs = (u32, i32, &'static [(u32, u32)]);
+    let runs: [Runs; 10] = [
         (
             1,
             5,

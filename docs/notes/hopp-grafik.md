@@ -5,6 +5,9 @@ kraft i klienten. Sidan ritar nu en hel värld och har fem grafiknivåer som gå
 spelar, och en rad som visar vad varje bild kostar. Banan och reglerna är orörda. `docs/notes/hopp.md`
 beskriver spelet; talen under "Mätt" där gäller versionen före den här.
 
+Samma dag blev Hopp ett helt spel med 24 banor: se `docs/notes/hopp-spel.md`. Nivå 5 är glesare
+efter det och talen nedan gäller versionen före.
+
 ## Vad som ritas
 
 - **Kulissen.** Ett hav långt nedanför: band av `RECT` tvärs över fönstret mellan vågkammar som

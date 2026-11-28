@@ -558,9 +558,9 @@ impl Builder {
     /// How much higher the next platform is, from a top at `top`.
     fn rise(&mut self, top: f32) -> f32 {
         let r = self.rng.below(100);
-        let up = if self.hard > 0.6 && r % 3 == 0 {
+        let up = if self.hard > 0.6 && r.is_multiple_of(3) {
             1.3
-        } else if self.hard > 0.3 && r % 2 == 0 {
+        } else if self.hard > 0.3 && r.is_multiple_of(2) {
             1.0
         } else {
             0.7
@@ -731,7 +731,7 @@ impl Builder {
         self.pick([x, top + 1.0, z]);
         self.rests += 1;
         let n = self.c.number;
-        let lanes = if n >= 12 && self.rests % 2 == 0 {
+        let lanes = if n >= 12 && self.rests.is_multiple_of(2) {
             2
         } else if n >= 6 || self.rests % 2 == 1 {
             1
@@ -927,7 +927,7 @@ impl Course {
         let pieces = 8 + u32::from(number) / 2;
         let mut since = 0;
         for k in 0..pieces {
-            if number % 3 == 0 && k == pieces / 2 {
+            if number.is_multiple_of(3) && k == pieces / 2 {
                 b.heart = true;
             }
             if since >= 3 {
