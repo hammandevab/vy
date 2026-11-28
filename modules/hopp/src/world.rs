@@ -58,6 +58,24 @@ const DIAGONAL: f32 = core::f32::consts::FRAC_1_SQRT_2;
 const SKIN: f32 = 1.0e-3;
 /// The part of the way the figure turns towards where it runs, per step.
 const TURN: f32 = 0.12;
+/// The hearts a run starts with, and the most it can hold.
+pub const HEARTS: u8 = 3;
+/// See [`HEARTS`].
+pub const MOST_HEARTS: u8 = 5;
+/// How long after a hit or a fall nothing hurts the figure.
+pub const HURT_MS: i32 = 1400;
+/// The speed up a jump on a foe's head gives, and what a hit throws the
+/// figure back and up with.
+pub const STOMP: f32 = 8.5;
+const THROWN: f32 = 4.6;
+const THROWN_UP: f32 = 6.0;
+/// A foe is jumped on when the figure comes down with its feet in the
+/// foe's upper half; lower than that it is run into.
+const HEAD: f32 = 0.5;
+/// What a coin and a foe are worth.
+pub const COIN_POINTS: u32 = 100;
+/// See [`COIN_POINTS`].
+pub const FOE_POINTS: u32 = 200;
 
 /// `v` moved towards `to` by at most `by`.
 fn approach(v: f32, to: f32, by: f32) -> f32 {
@@ -104,6 +122,20 @@ pub struct World {
     pub clock_ms: i32,
     /// The coins taken, a bit each.
     pub taken: u32,
+    /// The foes jumped on, a bit each.
+    pub slain: u32,
+    /// The hearts picked up, a bit each.
+    pub picked: u8,
+    /// The hearts left: a hit or a fall costs one, and with none left the
+    /// run is over.
+    pub hearts: u8,
+    /// Milliseconds left in which nothing hurts the figure: it was just
+    /// hit or put back.
+    pub hurt_ms: i32,
+    /// Times hit by a foe.
+    pub hits: u32,
+    /// The last heart is gone: the game is over.
+    pub lost: bool,
     /// The platform to start again from.
     pub check: u8,
     /// Times fallen off.
@@ -140,6 +172,12 @@ impl World {
             rising: false,
             clock_ms: 0,
             taken: 0,
+            slain: 0,
+            picked: 0,
+            hearts: HEARTS,
+            hurt_ms: 0,
+            hits: 0,
+            lost: false,
             check: 0,
             falls: 0,
             reached: false,
@@ -163,6 +201,12 @@ impl World {
     /// Coins taken.
     pub fn coins(&self) -> u32 {
         self.taken.count_ones()
+    }
+
+    /// What has been earned on this course so far: the coins and the
+    /// foes.
+    pub fn points(&self) -> u32 {
+        COIN_POINTS * self.coins() + FOE_POINTS * self.slain.count_ones()
     }
 
     /// The jump key went down: remembered for a moment, so a press just
@@ -197,7 +241,7 @@ impl World {
     /// Let `dt_ms` of a frame pass with the keys as `input`.
     pub fn advance(&mut self, dt_ms: i32, input: Input) {
         self.carry_ms += dt_ms.clamp(0, MAX_FRAME_MS);
-        while self.carry_ms >= STEP_MS && !self.won {
+        while self.carry_ms >= STEP_MS && !self.won && !self.lost {
             self.carry_ms -= STEP_MS;
             self.step(input);
         }
@@ -291,6 +335,23 @@ impl World {
                 self.taken |= 1 << i;
             }
         }
+        // A heart is left hanging by a figure that can hold no more.
+        for (i, heart) in course.hearts.iter().enumerate() {
+            let d = [
+                heart[0] - middle[0],
+                heart[1] - middle[1],
+                heart[2] - middle[2],
+            ];
+            let near = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < COIN_REACH2;
+            if near && self.picked >> i & 1 == 0 && self.hearts < MOST_HEARTS {
+                self.picked |= 1 << i;
+                self.hearts += 1;
+            }
+        }
+        self.hurt_ms = (self.hurt_ms - STEP_MS).max(0);
+        if !self.reached {
+            self.meet(&course);
+        }
         // The beacon is reached a step from it, on the ground or in the
         // air beside its gem. There the figure stops going across and
         // away and comes straight down, so it never stands in the
@@ -309,9 +370,19 @@ impl World {
         if self.reached && self.ground.is_some() {
             self.won = true;
         }
-        if self.pos[1] < FALL_Y && !self.reached {
+        // A fall costs a heart, unless the figure was thrown off by a hit
+        // that already cost one.
+        if self.pos[1] < FALL_Y && !self.reached && !self.lost {
             self.falls += 1;
-            self.respawn();
+            if self.hurt_ms == 0 {
+                self.hearts = self.hearts.saturating_sub(1);
+            }
+            if self.hearts == 0 {
+                self.lost = true;
+            } else {
+                self.respawn();
+                self.hurt_ms = HURT_MS;
+            }
         }
 
         // The camera follows: quickly across and away, slowly in height
@@ -334,6 +405,55 @@ impl World {
             }
         }
         self.squash += (1.0 - self.squash) * 0.04;
+    }
+
+    /// The foes the figure is in: one it comes down on is jumped on and
+    /// gone, and the figure goes up again, higher with the jump key just
+    /// pressed; one it runs into, or a spiked one from any side, costs a
+    /// heart and throws it back.
+    fn meet(&mut self, course: &Course) {
+        for (i, mob) in course.mobs.iter().enumerate() {
+            if self.slain >> i & 1 == 1 {
+                continue;
+            }
+            let (me, it) = (self.body(), mob.body(self.clock_ms));
+            if !(0..3).all(|k| me.min[k] < it.max[k] && it.min[k] < me.max[k]) {
+                continue;
+            }
+            let over = self.pos[1] > it.min[1] + HEAD * mob.tall();
+            if mob.soft() && over && self.vel[1] < 0.0 {
+                self.slain |= 1 << i;
+                self.vel[1] = if self.buffer_ms > 0 { JUMP } else { STOMP };
+                self.buffer_ms = 0;
+                self.rising = true;
+                self.ground = None;
+                self.coyote_ms = 0;
+                self.squash = 1.15;
+            } else if self.hurt_ms == 0 {
+                self.hits += 1;
+                self.hearts = self.hearts.saturating_sub(1);
+                if self.hearts == 0 {
+                    self.lost = true;
+                    return;
+                }
+                self.hurt_ms = HURT_MS;
+                // Thrown away from it; straight back when it is right
+                // where the figure is.
+                let at = mob.place(self.clock_ms);
+                let (dx, dz) = (self.pos[0] - at[0], self.pos[2] - at[2]);
+                let len = sqrt(dx * dx + dz * dz);
+                let (nx, nz) = if len > 0.05 {
+                    (dx / len, dz / len)
+                } else {
+                    (-self.face.0, -self.face.1)
+                };
+                self.vel = [nx * THROWN, THROWN_UP, nz * THROWN];
+                self.drift = (0.0, 0.0);
+                self.ground = None;
+                self.rising = false;
+                self.coyote_ms = 0;
+            }
+        }
     }
 
     /// Turn a part of the way towards the unit direction (`x`, `z`).

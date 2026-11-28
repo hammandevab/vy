@@ -7,7 +7,7 @@
 
 use super::*;
 use actors::EYE;
-use course::offset;
+use course::{offset, Foe, Mob};
 use gfx::{fog, solid, Pen, ROOM};
 use view::{clip_near, hides, order, sqrt, turn, TILT_COS, TILT_SIN};
 use vy_sdk::mock;
@@ -614,8 +614,32 @@ fn reach_has_an_end() {
     assert!(off > 0.9 && off < 1.0 && w.pos[0] == g.x, "{:?}", w.pos);
 }
 
-/// The level as it is walked: each platform and the one reached from it.
+/// The first course as it is walked: each platform and the one reached
+/// from it.
 const ROUTE: [usize; 17] = [0, 1, 2, 3, 4, 5, 6, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+
+/// The way a course is walked. A built course is walked in the order of
+/// its platforms.
+fn route(c: &Course) -> Vec<usize> {
+    if c.number == 1 {
+        ROUTE.to_vec()
+    } else {
+        (0..c.slabs.len()).collect()
+    }
+}
+
+/// Every course, built once.
+fn courses() -> &'static [Rc<Course>] {
+    thread_local! {
+        static ALL: &'static [Rc<Course>] = Box::leak(
+            (1..=course::COURSES)
+                .map(|n| Rc::new(Course::build(n)))
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        );
+    }
+    ALL.with(|all| *all)
+}
 
 /// True when the two boxes share more than a touching side.
 fn overlap(a: &Aabb, b: &Aabb) -> bool {
@@ -629,102 +653,166 @@ fn gap(a: &Aabb, b: &Aabb) -> f32 {
     (along(0) * along(0) + along(2) * along(2)).sqrt()
 }
 
-/// Every hop of the route is within a jump with room to spare: at the
-/// moment the two platforms are nearest, the gap is at most three
-/// quarters of what the figure covers in the air before it is back down
-/// at the height of the next platform.
+/// On every course every hop of the route is within a jump with room to
+/// spare: at some moment the gap is at most three quarters of what the
+/// figure covers in the air before it is back down at the height the
+/// next platform then has. A hop is a hop: the two never touch. And no
+/// two platforms are ever over each other, so nothing is in the way
+/// overhead.
 #[test]
 fn every_hop_is_within_reach() {
-    for pair in ROUTE.windows(2) {
-        let (from, to) = (pair[0], pair[1]);
-        let nearest = (0..13_000)
-            .step_by(20)
-            .map(|t| gap(&c1().box_of(from, t), &c1().box_of(to, t)))
-            .fold(f32::MAX, f32::min);
-        let rise = c1().slabs[to].top - c1().slabs[from].top;
-        let speed = if c1().slabs[from].kind == Kind::Spring {
-            world::SPRING
-        } else {
-            JUMP
-        };
-        let under = speed * speed - 2.0 * GRAVITY * rise;
-        assert!(under > 0.0, "{from} to {to}: {rise} up is too high");
-        let air = (speed + under.sqrt()) / GRAVITY;
-        let reach = RUN * air;
-        assert!(
-            nearest > 0.15,
-            "{from} to {to} touch: a hop should be a hop"
-        );
-        assert!(
-            nearest <= 0.75 * reach,
-            "{from} to {to}: a gap of {nearest} against a reach of {reach}"
-        );
-    }
-    // And nothing is in the way overhead on a platform: no two overlap.
-    for a in 0..c1().slabs.len() {
-        for b in a + 1..c1().slabs.len() {
-            for t in (0..13_000).step_by(20) {
-                assert!(
-                    !overlap(&c1().box_of(a, t), &c1().box_of(b, t)),
-                    "{a} and {b} at {t}"
-                );
+    for c in courses() {
+        let n = c.number;
+        for pair in route(c).windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            let speed = if c.slabs[from].kind == Kind::Spring {
+                world::SPRING
+            } else {
+                JUMP
+            };
+            let (mut nearest, mut best) = (f32::MAX, f32::MAX);
+            for t in (0..14_000).step_by(20) {
+                let (a, b) = (c.box_of(from, t), c.box_of(to, t));
+                let g = gap(&a, &b);
+                nearest = nearest.min(g);
+                let reach = course::reach(speed, b.max[1] - a.max[1]);
+                if reach > 0.0 {
+                    best = best.min(g / reach);
+                }
+            }
+            assert!(
+                nearest > 0.15,
+                "course {n}, {from} to {to} touch: a hop should be a hop"
+            );
+            assert!(
+                best <= 0.75,
+                "course {n}, {from} to {to}: the gap is never less than {best} of the reach"
+            );
+        }
+        for a in 0..c.slabs.len() {
+            for b in a + 1..c.slabs.len() {
+                for t in (0..14_000).step_by(40) {
+                    assert!(
+                        !overlap(&c.box_of(a, t), &c.box_of(b, t)),
+                        "course {n}: {a} and {b} at {t}"
+                    );
+                }
             }
         }
     }
 }
 
-/// A player made of code: it walks the route, waits for a platform that
-/// moves to come near, jumps at the edge and holds the key.
-struct Bot {
-    /// The place in `ROUTE` it is heading for.
-    leg: usize,
-}
-
-/// What the bot does now.
+/// What the bot does now, and the time it gives the world for it.
 struct Move {
     keys: Keys,
     jump: bool,
+    dt_ms: i32,
+}
+
+/// The time the world is given for each of the bot's moves.
+#[derive(Clone, Copy, PartialEq)]
+enum Pace {
+    /// A step of the world.
+    Steps,
+    /// Frames as a screen at 60 Hz gives them: 16, 17, 17 ms.
+    Screen,
+    /// Frames of 16 ms, as the conformance suite gives them.
+    Steady,
+}
+
+/// A player made of code. It walks the route: runs to the middle of the
+/// next platform, jumps at the edge and holds the key, and waits in the
+/// middle of where it stands for a platform that moves to come near.
+/// Before it leaves a platform it tries the way to the middle of the
+/// next on a copy of the world, and stays where it is while that way
+/// ends in a fall or a hit: so it waits for a foe to pass, and for a
+/// platform that goes up and down to come within a jump.
+#[derive(Clone)]
+struct Bot {
+    route: Vec<usize>,
+    /// The place in `route` it is heading for.
+    leg: usize,
+    /// The time it gives the world for each move.
+    pace: Pace,
+    /// Moves made.
+    n: u32,
+    /// The way to the next platform has been tried and went well.
+    sure: bool,
+    /// Moves to stay before the way is tried again.
+    hold: u32,
+    /// It is the copy that tries a way: it goes and does not try.
+    trying: bool,
 }
 
 impl Bot {
-    fn play(&mut self, w: &World) -> Move {
+    fn new(c: &Course, pace: Pace) -> Self {
+        Self {
+            route: route(c),
+            leg: 1,
+            pace,
+            n: 0,
+            sure: false,
+            hold: 0,
+            trying: false,
+        }
+    }
+
+    fn dt(&self) -> i32 {
+        match self.pace {
+            Pace::Steps => STEP_MS,
+            Pace::Screen => 16 + i32::from(self.n % 3 != 0),
+            Pace::Steady => 16,
+        }
+    }
+
+    /// The keys that take the figure towards (`x`, `z`).
+    fn towards(w: &World, x: f32, z: f32) -> (f32, f32) {
+        let key = |d: f32| -> f32 {
+            if d > 0.12 {
+                1.0
+            } else if d < -0.12 {
+                -1.0
+            } else {
+                0.0
+            }
+        };
+        (key(x - w.pos[0]), key(z - w.pos[2]))
+    }
+
+    /// What it does when the way ahead is clear; `wait` keeps it in the
+    /// middle of where it stands.
+    fn go(&mut self, w: &World, wait: bool) -> (Keys, bool) {
+        let c = &w.course;
         loop {
             let mut jump = false;
-            let (here, next) = (ROUTE[self.leg - 1], ROUTE[self.leg]);
-            let (hb, nb) = (c1().box_of(here, w.clock_ms), c1().box_of(next, w.clock_ms));
+            let (here, next) = (self.route[self.leg - 1], self.route[self.leg]);
+            let (hb, nb) = (c.box_of(here, w.clock_ms), c.box_of(next, w.clock_ms));
             let middle = |b: &Aabb| ((b.min[0] + b.max[0]) / 2.0, (b.min[2] + b.max[2]) / 2.0);
             let aim = middle(&nb);
             let to = (aim.0 - w.pos[0], aim.1 - w.pos[2]);
             let far = (to.0 * to.0 + to.1 * to.1).sqrt();
             // There: on it and at its middle, or thrown by the spring.
-            let there = if c1().slabs[next].kind == Kind::Spring {
+            let there = if c.slabs[next].kind == Kind::Spring {
                 w.vel[1] > 12.0
             } else {
                 w.ground == Some(next as u8) && far < 0.3
             };
-            if there && self.leg + 1 < ROUTE.len() {
+            if there && self.leg + 1 < self.route.len() {
                 self.leg += 1;
+                self.sure = false;
                 continue;
             }
             let on_here = w.ground == Some(here as u8);
-            // Too far yet: wait in the middle of this one.
-            let wait = on_here && gap(&hb, &nb) > 1.35;
-            let goal = if wait {
+            // A platform that moves is too far yet: wait in the middle
+            // of this one.
+            let moves = c.slabs[here].period_ms != 0 || c.slabs[next].period_ms != 0;
+            let wait = on_here && (wait || moves && gap(&hb, &nb) > 1.35);
+            let (kx, kz) = if wait {
                 let m = middle(&hb);
-                (m.0 - w.pos[0], m.1 - w.pos[2])
+                Self::towards(w, m.0, m.1)
             } else {
-                to
+                Self::towards(w, aim.0, aim.1)
             };
-            let key = |d: f32| -> f32 {
-                if d > 0.12 {
-                    1.0
-                } else if d < -0.12 {
-                    -1.0
-                } else {
-                    0.0
-                }
-            };
-            let (kx, kz) = (key(goal.0), key(goal.1));
             if on_here && !wait && (kx != 0.0 || kz != 0.0) {
                 // A step further the way the keys go is off the edge: jump.
                 let len = (kx * kx + kz * kz).sqrt();
@@ -734,93 +822,178 @@ impl Bot {
                     || ahead.1 < hb.min[2]
                     || ahead.1 > hb.max[2];
             }
-            return Move {
-                keys: Keys {
+            return (
+                Keys {
                     x: kx,
                     z: kz,
                     hold: true,
                 },
                 jump,
-            };
+            );
         }
+    }
+
+    /// The way from here to the middle of the next platform, and past a
+    /// spring to where it throws, on a copy of the world: true when it
+    /// gets there in eight seconds without a fall or a hit.
+    fn tried(&self, w: &World) -> bool {
+        let mut b = self.clone();
+        b.trying = true;
+        let mut w = w.clone();
+        let c = w.course.clone();
+        let spring = c.slabs[self.route[self.leg]].kind == Kind::Spring;
+        let past = (self.leg + usize::from(spring)).min(self.route.len() - 1);
+        let (hearts, falls) = (w.hearts, w.falls);
+        let mut left_ms = 8000;
+        while left_ms > 0 {
+            let m = b.play(&w);
+            if m.jump {
+                w.press_jump();
+            }
+            w.advance(m.dt_ms, m.keys);
+            left_ms -= m.dt_ms;
+            if w.hearts < hearts || w.falls > falls {
+                return false;
+            }
+            if b.leg > past || w.won {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn play(&mut self, w: &World) -> Move {
+        let dt_ms = self.dt();
+        self.n += 1;
+        // Where it stands when the move is made, after any arrival.
+        let _ = self.go(w, false);
+        let here = self.route[self.leg - 1];
+        let unsure = w.ground == Some(here as u8) && !self.sure && !self.trying;
+        if unsure {
+            if self.hold > 0 {
+                self.hold -= 1;
+            } else if self.tried(w) {
+                self.sure = true;
+            } else {
+                self.hold = (48 / dt_ms) as u32;
+            }
+        }
+        let (keys, jump) = self.go(w, unsure && !self.sure);
+        Move { keys, jump, dt_ms }
     }
 }
 
-/// The bot finishes the level on the world alone, step by step: it
-/// reaches the beacon, never falls, and has taken every coin, so every
-/// coin is where the route passes. All the way, the order the boxes are
-/// drawn in never puts one before a box that only it can hide: the level
-/// has no ring of boxes hiding each other from anywhere the camera goes.
+/// The eye of the page over a world.
+fn eye_over(w: &World) -> V3 {
+    [
+        w.cam[0],
+        w.cam[1] + LOOK_UP + EYE_UP,
+        w.cam[2] + LOOK_AHEAD - EYE_BACK,
+    ]
+}
+
+/// Everything the page puts in order on course `c`, in the page's order.
+fn boxes_of(w: &World) -> Vec<Aabb> {
+    let c: &Course = &w.course;
+    let mut boxes: Vec<Aabb> = (0..c.slabs.len())
+        .map(|i| scene::slab_box(&c.slabs[i], &c.box_of(i, w.clock_ms)))
+        .collect();
+    boxes.extend((0..c.isles.len()).map(|n| scene::isle_box(c, n)));
+    boxes.extend(
+        (0..c.slabs.len())
+            .filter(|&i| c.slabs[i].check)
+            .map(|i| scene::flag_box(c, i)),
+    );
+    boxes.extend((0..c.way_trees).map(|n| scene::tree_box(c, n)));
+    boxes.extend((0..c.coins.len()).map(|i| actors::coin_box(c, i)));
+    let mut body = w.body();
+    body.max[1] += 0.3;
+    boxes.push(body);
+    boxes.push(actors::beacon_box(c));
+    boxes
+}
+
+/// The bot finishes every course on the world alone, step by step: it
+/// reaches the beacon, never falls, is never hit, and has taken every
+/// coin and every heart, so each of them is where the route passes; and
+/// it is there before the time that earns no more for speed. On the
+/// first course, all the way, the order the boxes are drawn in never
+/// puts one before a box that only it can hide: that course has no ring
+/// of boxes hiding each other from anywhere the camera goes.
 #[test]
-fn the_level_can_be_finished_with_every_coin() {
-    let mut w = World::new(first());
-    let mut bot = Bot { leg: 1 };
-    let mut out = Vec::new();
-    let mut n = 0;
-    while !w.won {
-        let m = bot.play(&w);
-        if m.jump {
-            w.press_jump();
-        }
-        w.step(m.keys);
-        n += 1;
-        assert!(
-            n < 60_000,
-            "four minutes and not there: leg {} at {:?}",
-            bot.leg,
-            w.pos
-        );
-        assert_eq!(w.falls, 0, "fell on leg {} at step {n}", bot.leg);
-        if n % 40 == 0 {
-            let eye = [
-                w.cam[0],
-                w.cam[1] + LOOK_UP + EYE_UP,
-                w.cam[2] + LOOK_AHEAD - EYE_BACK,
-            ];
-            // Everything the page puts in order, in the page's order.
-            let mut boxes: Vec<Aabb> = (0..c1().slabs.len())
-                .map(|i| scene::slab_box(&c1().slabs[i], &c1().box_of(i, w.clock_ms)))
-                .collect();
-            boxes.extend((0..c1().isles.len()).map(|n| scene::isle_box(c1(), n)));
-            boxes.extend(
-                (0..c1().slabs.len())
-                    .filter(|&i| c1().slabs[i].check)
-                    .map(|i| scene::flag_box(c1(), i)),
+fn every_course_can_be_finished_with_every_coin() {
+    for c in courses() {
+        let n = c.number;
+        let mut w = World::new(c.clone());
+        let mut bot = Bot::new(c, Pace::Steps);
+        let mut out = Vec::new();
+        let mut steps = 0;
+        while !w.won {
+            let m = bot.play(&w);
+            if m.jump {
+                w.press_jump();
+            }
+            w.step(m.keys);
+            steps += 1;
+            assert!(
+                steps < 90_000,
+                "course {n}: six minutes and not there: leg {} of {} at {:?}",
+                bot.leg,
+                bot.route.len(),
+                w.pos
             );
-            boxes.extend((0..c1().way_trees).map(|n| scene::tree_box(c1(), n)));
-            boxes.extend((0..c1().coins.len()).map(|i| actors::coin_box(c1(), i)));
-            let mut body = w.body();
-            body.max[1] += 0.3;
-            boxes.push(body);
-            boxes.push(actors::beacon_box(c1()));
-            order(&boxes, None, eye, &mut out);
-            assert_eq!(out.len(), boxes.len());
-            for (at, &late) in out.iter().enumerate() {
-                for &early in &out[..at] {
-                    let (e, l) = (&boxes[usize::from(early)], &boxes[usize::from(late)]);
-                    assert!(
-                        !(hides(l, e, eye) && !hides(e, l, eye)),
-                        "step {n}: box {early} is drawn before {late}, which it hides"
-                    );
+            assert_eq!(
+                (w.falls, w.hits),
+                (0, 0),
+                "course {n}: fell or was hit on leg {} at step {steps}",
+                bot.leg
+            );
+            if n == 1 && steps % 40 == 0 {
+                let (eye, boxes) = (eye_over(&w), boxes_of(&w));
+                order(&boxes, None, eye, &mut out);
+                assert_eq!(out.len(), boxes.len());
+                for (at, &late) in out.iter().enumerate() {
+                    for &early in &out[..at] {
+                        let (e, l) = (&boxes[usize::from(early)], &boxes[usize::from(late)]);
+                        assert!(
+                            !(hides(l, e, eye) && !hides(e, l, eye)),
+                            "step {steps}: box {early} is drawn before {late}, which it hides"
+                        );
+                    }
                 }
             }
         }
+        assert_eq!(
+            w.coins(),
+            c.coins.len() as u32,
+            "course {n}: coins missed: {:032b}",
+            !w.taken & ((1u64 << c.coins.len()) - 1) as u32
+        );
+        assert_eq!(
+            w.picked.count_ones(),
+            c.hearts.len() as u32,
+            "course {n}: a heart missed"
+        );
+        // At the beacon the figure stands a step from it, not in its pedestal.
+        let g = &c.slabs[c.goal];
+        assert_eq!(w.ground, Some(c.goal as u8));
+        let (dx, dz) = (w.pos[0] - g.x, w.pos[2] - g.z);
+        assert!((dx * dx + dz * dz).sqrt() > 0.9, "{dx}, {dz}");
+        assert!(
+            w.clock_ms < c.par_ms,
+            "course {n}: {} ms against {}",
+            w.clock_ms,
+            c.par_ms
+        );
+        eprintln!(
+            "course {n:2}: {:2} platforms, {:2} coins, {:2} foes, the bot's game {:6} ms of {:6}",
+            c.slabs.len(),
+            c.coins.len(),
+            c.mobs.len(),
+            w.clock_ms,
+            c.par_ms
+        );
     }
-    assert_eq!(
-        w.coins(),
-        c1().coins.len() as u32,
-        "coins missed: {:012b}",
-        !w.taken & 0xFFF
-    );
-    // At the beacon the figure stands a step from it, not in its pedestal.
-    assert_eq!(w.ground, Some(c1().goal as u8));
-    let (dx, dz) = (
-        w.pos[0] - c1().slabs[c1().goal].x,
-        w.pos[2] - c1().slabs[c1().goal].z,
-    );
-    assert!((dx * dx + dz * dz).sqrt() > 0.9, "{dx}, {dz}");
-    assert!(w.clock_ms < 90_000, "{} ms", w.clock_ms);
-    eprintln!("the bot's game: {} ms", w.clock_ms);
 }
 
 fn page(width: f32, height: f32) -> Page {
@@ -1161,7 +1334,7 @@ fn narrow() {
 /// and, of the whole game, the most ops and the most the pen reckoned a
 /// frame to cost.
 fn play_through(p: &mut Page) -> (Vec<Vec<mock::Op>>, u32, u32) {
-    let mut bot = Bot { leg: 1 };
+    let mut bot = Bot::new(&p.world.course, Pace::Screen);
     let mut frames = Vec::new();
     let (mut most, mut dearest) = (0, 0);
     assert!(press(p, key::ENTER));
@@ -1186,8 +1359,7 @@ fn play_through(p: &mut Page) -> (Vec<Vec<mock::Op>>, u32, u32) {
         if m.jump {
             press(p, key::SPACE);
         }
-        // 16, 17, 17 ms: a screen at 60 Hz.
-        most = most.max(frame(p, 16 + i32::from(n % 3 != 0)));
+        most = most.max(frame(p, m.dt_ms));
         dearest = dearest.max(p.meter.cost);
         frames.push(mock::with(|h| h.frame_ops().to_vec()));
         n += 1;
@@ -1807,51 +1979,73 @@ fn airtime(drop: f32, up: f32) -> f32 {
 /// 0021:3). It is falling then, and is put back.
 #[test]
 fn what_is_only_seen_is_out_of_reach() {
-    let boxes: Vec<Aabb> = (0..c1().isles.len())
-        .map(|n| scene::isle_box(c1(), n))
-        .collect();
     let late = world::COYOTE_MS as f32 / 1000.0;
     let mut least = f32::MAX;
-    for (n, isle) in c1().isles.iter().enumerate() {
-        if n >= c1().near_isles {
-            assert!(isle.top < world::FALL_Y, "isle {n}");
-        }
-        for (m, other) in boxes.iter().enumerate().skip(n + 1) {
-            assert!(!overlap(&boxes[n], other), "isles {n} and {m}");
-        }
-        for (i, s) in c1().slabs.iter().enumerate() {
+    for c in courses() {
+        let k = c.number;
+        let boxes: Vec<Aabb> = (0..c.isles.len()).map(|n| scene::isle_box(c, n)).collect();
+        // What a jump can start from: every platform, and the head of
+        // every foe that can be jumped on.
+        let mut from: Vec<(Aabb, Aabb, f32, bool)> = Vec::new();
+        for (i, s) in c.slabs.iter().enumerate() {
             // Wherever the platform is in its time, and as fast as it
             // goes there.
             for t in (0..s.period_ms.max(1)).step_by(20) {
-                let (a, b) = (c1().box_of(i, t), c1().box_of(i, t + 20));
-                let here = scene::slab_box(&c1().slabs[i], &a);
-                assert!(!overlap(&boxes[n], &here), "isle {n} and platform {i}");
-                if n >= c1().near_isles {
-                    continue;
-                }
                 let up = if s.kind == Kind::Spring {
                     world::SPRING
                 } else {
                     JUMP
                 };
-                let air = airtime(s.top - isle.top, up);
+                from.push((c.box_of(i, t), c.box_of(i, t + 20), up, true));
+            }
+        }
+        for m in c.mobs.iter().filter(|m| m.soft()) {
+            for t in (0..m.period_ms).step_by(20) {
+                from.push((m.body(t), m.body(t + 20), JUMP, false));
+            }
+        }
+        for (n, isle) in c.isles.iter().enumerate() {
+            if n >= c.near_isles {
+                assert!(isle.top < world::FALL_Y, "course {k}, isle {n}");
+            }
+            for (m, other) in boxes.iter().enumerate().skip(n + 1) {
+                assert!(!overlap(&boxes[n], other), "course {k}: isles {n} and {m}");
+            }
+            for (i, s) in c.slabs.iter().enumerate() {
+                for t in (0..s.period_ms.max(1)).step_by(20) {
+                    let here = scene::slab_box(s, &c.box_of(i, t));
+                    assert!(
+                        !overlap(&boxes[n], &here),
+                        "course {k}: isle {n} and platform {i}"
+                    );
+                }
+            }
+            if n >= c.near_isles {
+                continue;
+            }
+            for (a, b, up, ground) in &from {
+                let air = airtime(a.max[1] - isle.top, *up);
                 if air == 0.0 {
                     continue;
                 }
                 // In the air the figure keeps the platform's speed and
-                // adds its own, and it was already running while the
-                // late jump was still to come.
-                let air = air + late;
-                let mut from = a;
+                // adds its own, and from the ground it was already
+                // running while the late jump was still to come.
+                // A foe's speed is its own: the figure leaves its head
+                // with what it came with.
+                let air = air + if *ground { late } else { 0.0 };
+                let mut start = *a;
                 for (k, moved) in [(0, b.min[0] - a.min[0]), (2, b.min[2] - a.min[2])] {
-                    from.min[k] += moved / 0.02 * air;
-                    from.max[k] += moved / 0.02 * air;
+                    if *ground {
+                        start.min[k] += moved / 0.02 * air;
+                        start.max[k] += moved / 0.02 * air;
+                    }
                 }
-                let slack = gap(&boxes[n], &from) - RUN * air - 2.0 * HALF;
+                let slack = gap(&boxes[n], &start) - RUN * air - 2.0 * HALF;
                 least = least.min(slack);
                 assert!(
                     slack > 0.25,
-                    "isle {n} is {slack} out of reach of platform {i} at {t} ms"
+                    "course {k}: isle {n} is {slack} out of reach of {a:?}"
                 );
             }
         }
@@ -1864,94 +2058,92 @@ fn what_is_only_seen_is_out_of_reach() {
 /// one first of two; and none where a flag is.
 #[test]
 fn the_trees_stand_on_their_islands() {
-    let on = |t: &course::Tree, b: &Aabb| {
-        (t.at[1] - b.max[1]).abs() < 1.0e-4
-            && t.at[0] > b.min[0] + 0.3
-            && t.at[0] < b.max[0] - 0.3
-            && t.at[2] > b.min[2] + 0.3
-            && t.at[2] < b.max[2] - 0.3
-    };
-    for (n, t) in c1().trees.iter().enumerate() {
-        assert!((2..=4).contains(&t.from), "tree {n}");
-        if n < c1().way_trees {
-            let home = (0..c1().slabs.len())
-                .find(|&i| c1().slabs[i].period_ms == 0 && on(t, &c1().box_of(i, 0)))
-                .unwrap_or_else(|| panic!("tree {n} stands on nothing"));
-            assert!(c1().slabs[home].kind != Kind::Spring);
-            if c1().slabs[home].check {
-                let flag = scene::flag_box(c1(), home);
-                assert!(
-                    !overlap(&scene::tree_box(c1(), n), &flag),
-                    "tree {n} in the flag"
-                );
+    for c in courses() {
+        let on = |t: &course::Tree, b: &Aabb| {
+            (t.at[1] - b.max[1]).abs() < 1.0e-4
+                && t.at[0] > b.min[0] + 0.3
+                && t.at[0] < b.max[0] - 0.3
+                && t.at[2] > b.min[2] + 0.3
+                && t.at[2] < b.max[2] - 0.3
+        };
+        for (n, t) in c.trees.iter().enumerate() {
+            assert!((2..=4).contains(&t.from), "tree {n}");
+            if n < c.way_trees {
+                let home = (0..c.slabs.len())
+                    .find(|&i| c.slabs[i].period_ms == 0 && on(t, &c.box_of(i, 0)))
+                    .unwrap_or_else(|| panic!("tree {n} stands on nothing"));
+                assert!(c.slabs[home].kind != Kind::Spring);
+                if c.slabs[home].check {
+                    let flag = scene::flag_box(c, home);
+                    assert!(
+                        !overlap(&scene::tree_box(c, n), &flag),
+                        "tree {n} in the flag"
+                    );
+                }
+                assert_eq!(t.from, 2);
+                continue;
             }
-            assert_eq!(t.from, 2);
-            continue;
-        }
-        let home = (0..c1().isles.len())
-            .find(|&i| {
-                on(
-                    t,
+            let home = (0..c.isles.len())
+                .find(|&i| {
+                    on(
+                        t,
+                        &Aabb {
+                            min: [
+                                c.isles[i].x - c.isles[i].w / 2.0,
+                                0.0,
+                                c.isles[i].z - c.isles[i].d / 2.0,
+                            ],
+                            max: [
+                                c.isles[i].x + c.isles[i].w / 2.0,
+                                c.isles[i].top,
+                                c.isles[i].z + c.isles[i].d / 2.0,
+                            ],
+                        },
+                    )
+                })
+                .unwrap_or_else(|| panic!("tree {n} stands on nothing"));
+            assert_eq!(t.from, if home < c.near_isles { 3 } else { 4 }, "tree {n}");
+            let b = scene::isle_box(c, home);
+            assert!(
+                b.max[1] >= t.at[1] + 1.5 * t.size,
+                "tree {n} is in its island's box"
+            );
+            if let Some(next) = c.trees.get(n + 1) {
+                let same = on(
+                    next,
                     &Aabb {
                         min: [
-                            c1().isles[i].x - c1().isles[i].w / 2.0,
+                            c.isles[home].x - c.isles[home].w / 2.0,
                             0.0,
-                            c1().isles[i].z - c1().isles[i].d / 2.0,
+                            c.isles[home].z - c.isles[home].d / 2.0,
                         ],
                         max: [
-                            c1().isles[i].x + c1().isles[i].w / 2.0,
-                            c1().isles[i].top,
-                            c1().isles[i].z + c1().isles[i].d / 2.0,
+                            c.isles[home].x + c.isles[home].w / 2.0,
+                            c.isles[home].top,
+                            c.isles[home].z + c.isles[home].d / 2.0,
                         ],
                     },
-                )
-            })
-            .unwrap_or_else(|| panic!("tree {n} stands on nothing"));
-        assert_eq!(
-            t.from,
-            if home < c1().near_isles { 3 } else { 4 },
-            "tree {n}"
-        );
-        let b = scene::isle_box(c1(), home);
-        assert!(
-            b.max[1] >= t.at[1] + 1.5 * t.size,
-            "tree {n} is in its island's box"
-        );
-        if let Some(next) = c1().trees.get(n + 1) {
-            let same = on(
-                next,
-                &Aabb {
-                    min: [
-                        c1().isles[home].x - c1().isles[home].w / 2.0,
-                        0.0,
-                        c1().isles[home].z - c1().isles[home].d / 2.0,
-                    ],
-                    max: [
-                        c1().isles[home].x + c1().isles[home].w / 2.0,
-                        c1().isles[home].top,
-                        c1().isles[home].z + c1().isles[home].d / 2.0,
-                    ],
-                },
-            );
-            assert!(
-                !same || next.at[2] <= t.at[2],
-                "tree {n}: the far one first"
-            );
+                );
+                assert!(
+                    !same || next.at[2] <= t.at[2],
+                    "tree {n}: the far one first"
+                );
+            }
         }
+        // Each island's trees are drawn with it: every tree past the way's
+        // is some island's, and at the highest level all are in a frame.
+        let all = with_pen(5, |pen| {
+            for n in 0..c.isles.len() {
+                scene::isle(pen, c, n, 0).unwrap();
+            }
+        });
+        let bare = with_pen(2, |pen| {
+            for n in 0..c.isles.len() {
+                scene::isle(pen, c, n, 0).unwrap();
+            }
+        });
+        assert!(all.len() > bare.len() + 2 * (c.trees.len() - c.way_trees));
     }
-    // Each island's trees are drawn with it: every tree past the way's
-    // is some island's, and at the highest level all are in a frame.
-    let all = with_pen(5, |pen| {
-        for n in 0..c1().isles.len() {
-            scene::isle(pen, c1(), n, 0).unwrap();
-        }
-    });
-    let bare = with_pen(2, |pen| {
-        for n in 0..c1().isles.len() {
-            scene::isle(pen, c1(), n, 0).unwrap();
-        }
-    });
-    assert!(all.len() > bare.len() + 2 * (c1().trees.len() - c1().way_trees));
 }
 
 /// At rest the picture is at rest: before the start two frames are the
@@ -2246,7 +2438,7 @@ fn bots_script(level: u8) -> Vec<String> {
     // before each new press, as a finger does it.
     let mut held = vec![key::SPACE];
     event(&mut since, "key_down", key::SPACE);
-    let mut bot = Bot { leg: 1 };
+    let mut bot = Bot::new(&p.world.course, Pace::Steady);
     while p.phase == Phase::Running {
         let m = bot.play(&p.world);
         let mut want = vec![key::SPACE];
@@ -2273,7 +2465,7 @@ fn bots_script(level: u8) -> Vec<String> {
             event(&mut since, "key_down", key::SPACE);
             press(&mut p, key::SPACE);
         }
-        frame(&mut p, 16);
+        frame(&mut p, m.dt_ms);
         since += 1;
         assert!(since < 4000, "leg {} at {:?}", bot.leg, p.world.pos);
     }
@@ -2316,4 +2508,299 @@ fn the_conformance_case_is_the_bots_game() {
             .map(|e| format!("  {{{e}}},\n"))
             .collect::<String>()
     );
+}
+
+/// A course is its number: built twice it is the same, and no two are
+/// alike. What the world keeps a bit for fits in its bits. Every
+/// platform after the first lies wholly further away than the one
+/// before it, wherever the two are on their ways, so none is ever over
+/// another; the first is the island the figure starts on and the last
+/// has the beacon. A foe that walks has an island under its feet all
+/// its way and is never in the middle of it, where there is room to
+/// stand; one that hovers is never over an island.
+#[test]
+fn a_course_is_its_number() {
+    for (k, c) in courses().iter().enumerate() {
+        let n = c.number;
+        assert_eq!(usize::from(n), k + 1);
+        assert_eq!(**c, Course::build(n), "course {n} built again");
+        if k > 0 {
+            assert_ne!(c.slabs, courses()[k - 1].slabs, "course {n}");
+        }
+        assert_eq!(c.look, (n - 1) / 6, "course {n}");
+        assert!(c.slabs.len() <= 32 && c.coins.len() <= course::MOST_COINS);
+        assert!(c.mobs.len() <= course::MOST_MOBS && c.hearts.len() <= 8);
+        assert!(c.par_ms > 0);
+        let first = &c.slabs[0];
+        assert_eq!(
+            (first.x, first.top, first.z, first.w, first.d, first.check),
+            (0.0, 0.0, 0.0, 6.0, 6.0, true)
+        );
+        assert_eq!(c.goal, c.slabs.len() - 1);
+        for (i, s) in c.slabs.iter().enumerate() {
+            assert_eq!(s.kind == Kind::Goal, i == c.goal, "course {n}, {i}");
+            assert_eq!(s.kind == Kind::Mover, s.period_ms != 0, "course {n}, {i}");
+            let top = s.top + s.travel[1];
+            assert!(
+                (0.0..=10.5).contains(&s.top) && top <= 10.5,
+                "course {n}, {i}"
+            );
+            assert!(s.x.abs() <= 14.0 && (s.x + s.travel[0]).abs() <= 14.0);
+            if n > 1 && i > 0 {
+                let before = &c.slabs[i - 1];
+                let end = before.z.max(before.z + before.travel[2]) + before.d / 2.0;
+                let start = s.z.min(s.z + s.travel[2]) - s.d / 2.0;
+                assert!(start > end + 0.15, "course {n}: {i} is not past {}", i - 1);
+            }
+        }
+        for (i, m) in c.mobs.iter().enumerate() {
+            for t in (0..m.period_ms).step_by(40) {
+                let b = m.body(t);
+                let under = c.slabs.iter().position(|s| {
+                    s.period_ms == 0
+                        && (s.top - b.min[1]).abs() < 1.0e-4
+                        && b.min[0] >= s.x - s.w / 2.0
+                        && b.max[0] <= s.x + s.w / 2.0
+                        && b.min[2] >= s.z - s.d / 2.0
+                        && b.max[2] <= s.z + s.d / 2.0
+                });
+                if m.kind == Foe::Flyer {
+                    let over = (0..c.slabs.len()).any(|i| gap(&b, &c.box_of(i, t)) == 0.0);
+                    assert!(!over && under.is_none(), "course {n}: foe {i} at {t}");
+                } else {
+                    let s = &c.slabs[under.unwrap_or_else(|| panic!("course {n}: foe {i}"))];
+                    assert!(s.check && s.kind == Kind::Ground, "course {n}: foe {i}");
+                    let off = (b.min[2] - s.z).max(s.z - b.max[2]);
+                    assert!(
+                        off > 2.0 * HALF,
+                        "course {n}: foe {i} is {off} from the middle"
+                    );
+                }
+            }
+        }
+    }
+    // The courses grow: more to walk, and more who walk there.
+    let (early, late) = (&courses()[1], &courses()[23]);
+    assert!(late.slabs.len() > early.slabs.len() + 8);
+    assert!(late.mobs.len() > early.mobs.len() + 4);
+    let foes = |kind: Foe| -> Vec<u8> {
+        courses()
+            .iter()
+            .filter(|c| c.mobs.iter().any(|m| m.kind == kind))
+            .map(|c| c.number)
+            .collect()
+    };
+    let (walkers, spikes, flyers) = (foes(Foe::Walker), foes(Foe::Spike), foes(Foe::Flyer));
+    eprintln!("walkers on {walkers:?}\nspikes on {spikes:?}\nflyers on {flyers:?}");
+    assert_eq!(walkers[0], 2);
+    assert!(spikes[0] >= 5 && spikes.len() >= 8, "{spikes:?}");
+    assert!(flyers[0] >= 9 && flyers.len() >= 6, "{flyers:?}");
+    let hearts: Vec<u8> = courses()
+        .iter()
+        .filter(|c| !c.hearts.is_empty())
+        .map(|c| c.number)
+        .collect();
+    assert_eq!(hearts, [3, 6, 9, 12, 15, 18, 21, 24]);
+}
+
+/// The first course with one foe that stands still.
+fn with_foe(kind: Foe, at: V3) -> Rc<Course> {
+    let mut c = c1().clone();
+    c.mobs.push(Mob {
+        kind,
+        at,
+        travel: [0.0; 3],
+        period_ms: 1000,
+        phase_ms: 0,
+    });
+    Rc::new(c)
+}
+
+/// A foe goes there and back like a platform: at rest when its time
+/// starts, at the far end half its period later, facing the way it goes.
+#[test]
+fn a_foe_goes_there_and_back() {
+    let m = Mob {
+        kind: Foe::Walker,
+        at: [1.0, 2.0, 3.0],
+        travel: [4.0, 0.0, 0.0],
+        period_ms: 4000,
+        phase_ms: 1000,
+    };
+    assert_eq!(m.place(-1000), [1.0, 2.0, 3.0]);
+    assert_eq!(m.place(1000), [5.0, 2.0, 3.0]);
+    assert_eq!(m.place(3000), [1.0, 2.0, 3.0]);
+    assert_eq!((m.heading(0), m.heading(1500)), (1.0, -1.0));
+    let b = m.body(1000);
+    assert_eq!(b.min, [5.0 - m.half(), 2.0, 3.0 - m.half()]);
+    assert_eq!(b.max, [5.0 + m.half(), 2.0 + m.tall(), 3.0 + m.half()]);
+    assert!(m.soft());
+    assert!(!Mob {
+        kind: Foe::Spike,
+        ..m
+    }
+    .soft());
+}
+
+/// Coming down on a foe is the end of it: the figure goes up again, is
+/// not hurt and has earned what a foe is worth. With the jump key
+/// pressed just before, it goes up as high as a jump. A foe that hovers
+/// is jumped on in the air.
+#[test]
+fn a_foe_is_jumped_on() {
+    for (kind, at) in [
+        (Foe::Walker, [0.0, 0.0, 1.0]),
+        (Foe::Flyer, [0.0, 1.2, 1.0]),
+    ] {
+        for pressed in [false, true] {
+            let mut w = World::new(with_foe(kind, at));
+            w.pos = [0.0, at[1] + 1.6, 1.0];
+            w.ground = None;
+            let mut n = 0;
+            while w.slain == 0 {
+                if pressed {
+                    w.press_jump();
+                }
+                w.step(STILL);
+                n += 1;
+                assert!(n < 200, "{kind:?}: never came down on it");
+            }
+            assert!(w.pos[1] > at[1] + 0.25, "{kind:?}: {}", w.pos[1]);
+            assert_eq!(w.vel[1], if pressed { JUMP } else { world::STOMP });
+            assert_eq!(
+                (w.hearts, w.hits, w.points()),
+                (world::HEARTS, 0, world::FOE_POINTS)
+            );
+            // It is gone: the figure comes down where it was and stands.
+            for _ in 0..500 {
+                w.step(STILL);
+            }
+            assert_eq!((w.ground, w.pos[1], w.hits), (Some(0), 0.0, 0));
+        }
+    }
+}
+
+/// Running into a foe costs a heart and throws the figure back and up.
+/// For a moment after that nothing hurts it. The third hit takes the
+/// last heart: the game is over and the world stands still. A foe with
+/// spikes costs a heart from above as well.
+#[test]
+fn a_foe_run_into_costs_a_heart() {
+    let mut w = World::new(with_foe(Foe::Walker, [0.0, 0.0, 1.5]));
+    for hit in 1..=3u32 {
+        let mut n = 0;
+        while w.hits < hit {
+            // Towards it when nothing protects the figure, still otherwise.
+            w.step(if w.hurt_ms > 0 { STILL } else { AWAY });
+            n += 1;
+            assert!(n < 2000, "hit {hit} never came");
+        }
+        assert_eq!(u32::from(w.hearts), 3 - hit);
+        assert_eq!((w.slain, w.falls), (0, 0));
+        if hit < 3 {
+            assert_eq!(w.hurt_ms, world::HURT_MS);
+            assert!(w.vel[2] < -4.0 && w.vel[1] > 5.0, "thrown: {:?}", w.vel);
+            // In it again at once, and not hurt.
+            let mut in_it = w.clone();
+            in_it.pos = [0.0, 0.0, 1.5];
+            in_it.step(STILL);
+            assert_eq!((in_it.hits, in_it.hearts), (hit, w.hearts));
+        }
+    }
+    assert!(w.lost && !w.won);
+    let at = w.clock_ms;
+    w.advance(100, AWAY);
+    assert_eq!(w.clock_ms, at, "the world stands still");
+
+    let mut w = World::new(with_foe(Foe::Spike, [0.0, 0.0, 1.0]));
+    w.pos = [0.0, 1.6, 1.0];
+    w.ground = None;
+    let mut n = 0;
+    while w.hits == 0 {
+        w.step(STILL);
+        n += 1;
+        assert!(n < 200);
+    }
+    assert_eq!((w.slain, w.hearts, w.points()), (0, world::HEARTS - 1, 0));
+}
+
+/// A fall costs a heart and puts the figure back at the flag, where
+/// nothing hurts it for a moment; with the last heart gone it is not put
+/// back. A figure that a hit threw off the island has paid already.
+#[test]
+fn a_fall_costs_a_heart() {
+    let mut w = World::new(first());
+    for fall in 1..=3u32 {
+        w.pos = [9.0, 0.0, 0.0];
+        w.ground = None;
+        w.hurt_ms = 0;
+        let mut n = 0;
+        while w.falls < fall {
+            w.step(STILL);
+            n += 1;
+            assert!(n < 1000);
+        }
+        assert_eq!(u32::from(w.hearts), 3 - fall);
+        if fall < 3 {
+            assert_eq!((w.pos, w.ground), ([0.0, 0.0, 0.0], Some(0)));
+            assert_eq!(w.hurt_ms, world::HURT_MS);
+        }
+    }
+    assert!(w.lost && w.pos[1] < world::FALL_Y);
+
+    let mut w = World::new(first());
+    w.pos = [9.0, world::FALL_Y + 0.5, 0.0];
+    w.ground = None;
+    w.hurt_ms = world::HURT_MS;
+    while w.falls == 0 {
+        w.step(STILL);
+    }
+    assert_eq!((w.hearts, w.lost), (world::HEARTS, false));
+}
+
+/// A heart is picked up by touch and is one more, up to the most the
+/// figure can hold; then it is left hanging.
+#[test]
+fn a_heart_is_picked_up() {
+    let mut c = c1().clone();
+    c.hearts.push([0.0, 0.6, 1.0]);
+    let c = Rc::new(c);
+    let mut w = World::new(c.clone());
+    steps(&mut w, 150, AWAY);
+    assert_eq!((w.hearts, w.picked), (world::HEARTS + 1, 1));
+    // Once only.
+    w.pos = [0.0, 0.0, 1.0];
+    steps(&mut w, 10, STILL);
+    assert_eq!(w.hearts, world::HEARTS + 1);
+
+    let mut w = World::new(c);
+    w.hearts = world::MOST_HEARTS;
+    steps(&mut w, 150, AWAY);
+    assert_eq!((w.hearts, w.picked), (world::MOST_HEARTS, 0));
+}
+
+/// Prints a course: `cargo test dump -- --ignored --nocapture`, with
+/// `COURSE` set to its number.
+#[test]
+#[ignore]
+fn dump() {
+    let n: u8 = std::env::var("COURSE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2);
+    let c = Course::build(n);
+    for (i, s) in c.slabs.iter().enumerate() {
+        eprintln!(
+            "{i:2} {:?} x {:6.2} top {:5.2} z {:6.2} w {:.1} d {:.1} travel {:?} period {} check {}",
+            s.kind, s.x, s.top, s.z, s.w, s.d, s.travel, s.period_ms, s.check
+        );
+    }
+    for m in &c.mobs {
+        eprintln!(
+            "{:?} at {:?} travel {:?} period {}",
+            m.kind, m.at, m.travel, m.period_ms
+        );
+    }
+    eprintln!("coins {:?}", c.coins);
+    eprintln!("hearts {:?}", c.hearts);
 }

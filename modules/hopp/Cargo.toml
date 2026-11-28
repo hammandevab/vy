@@ -24,4 +24,9 @@ strip = true
 [profile.dev]
 panic = "abort"
 
+# The tests play every course many times over: built for speed they take
+# seconds, not minutes.
+[profile.test]
+opt-level = 2
+
 [workspace]
