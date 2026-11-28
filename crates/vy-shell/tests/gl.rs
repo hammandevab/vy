@@ -1179,11 +1179,13 @@ mod imp {
         // Shapes as large as the window (granskning 0021). One that spans
         // a window wider than the 2048 texels the paths' coverage used to
         // be packed into is still the GPU's to draw; and when a frame's
-        // shapes are more coverage than one texture holds, the frame is
-        // drawn all the same (by the CPU path), not with a texture the
-        // card refused.
+        // shapes are more coverage than the pipeline holds for a canvas
+        // (eight canvas heights of rows, or the card's largest texture),
+        // the frame is drawn all the same, by the CPU path, not with a
+        // texture the card refused.
         let mut large = Class::default();
         let mut wide_on_cpu = None;
+        let mut much_on_gpu = None;
         let mut r = Renderer::new(RasterPath::Fast);
         {
             let (w, h) = (2600u32, 240u32);
@@ -1200,6 +1202,9 @@ mod imp {
             let (d, gpu, stats) = compare(ctx, &mut r, &list, w, h, 1.0, &mut t, &none)?;
             let what = format!("40 shapes over {w}x{h}, {} rows of coverage", 40 * (h + 1));
             check("large", &d, &what);
+            if gpu {
+                much_on_gpu = Some(format!("large {what}: drawn by the GPU path"));
+            }
             large.add(d, what, gpu, stats);
         }
         lines.push(large.line("large"));
@@ -1247,8 +1252,75 @@ mod imp {
             }
         }
         lines.push(pages.line("pages"));
+
+        // What this context takes for a frame of `hopp` at each level of
+        // its graphics, in release (granskning 0021:5): the page's own
+        // line says what the page sends, this is what the window's path
+        // does with it. The CPU part is the same on any card; the rest
+        // is this context's (llvmpipe is no GPU). A report, never a
+        // failure.
+        if !cfg!(debug_assertions) {
+            let wasm = std::fs::read(dir.join("hopp.wasm")).map_err(|e| e.to_string())?;
+            let hash = vy_runtime::sha256(&wasm);
+            for (w, h) in [(1280u32, 800u32), (1920, 1080)] {
+                for level in 1..=5 {
+                    let mut rt = Runtime::load(&wasm, &hash, Options::default())
+                        .map_err(|e| e.to_string())?;
+                    rt.init(w, h, 1.0).map_err(|e| e.to_string())?;
+                    let mut list = rt.frame().map_err(|e| e.to_string())?.to_vec();
+                    // The digit of the level, space to start, and a second
+                    // of running away with a jump in it.
+                    let digit = 29 + level;
+                    for (ev, code) in [
+                        (kind::KEY_DOWN, digit),
+                        (kind::KEY_UP, digit),
+                        (kind::KEY_DOWN, 44),
+                        (kind::KEY_UP, 44),
+                        (kind::KEY_DOWN, 82),
+                    ] {
+                        rt.event(ev, code, 0, 0, 0).map_err(|e| e.to_string())?;
+                    }
+                    for n in 0..60 {
+                        if n == 38 {
+                            rt.event(kind::KEY_DOWN, 44, 0, 0, 0)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        if rt.wants_frame() {
+                            list = rt.frame().map_err(|e| e.to_string())?.to_vec();
+                        }
+                    }
+                    let mut r = Renderer::new(RasterPath::Fast);
+                    let (mut wall, mut prep) = (Vec::new(), Vec::new());
+                    let mut stats = vy_render::gl::GlStats::default();
+                    for i in 0..40 {
+                        let (text, images) = rt.raster_parts();
+                        let start = std::time::Instant::now();
+                        r.render_gl(&ctx.gl, &mut ctx.raster, &list, w, h, 1.0, text, images)
+                            .map_err(|e| e.to_string())?;
+                        // SAFETY: the context is current on this thread.
+                        unsafe { glow::HasContext::finish(&ctx.gl) };
+                        if i >= 8 {
+                            wall.push(start.elapsed());
+                            stats = ctx.raster.stats();
+                            prep.push(stats.prepare);
+                        }
+                    }
+                    wall.sort();
+                    prep.sort();
+                    lines.push(format!(
+                        "hopp level {level} {w}x{h}: {} instances; CPU before the GPU P50 {:?}; to glFinish P50 {:?}; {:.1} MB uploaded per frame; drawn by {}",
+                        stats.instances,
+                        prep[16],
+                        wall[16],
+                        stats.upload_bytes as f64 / 1e6,
+                        if r.info().gpu { "GL" } else { "the CPU path" }
+                    ));
+                }
+            }
+        }
         failures.extend(budget);
         failures.extend(wide_on_cpu);
+        failures.extend(much_on_gpu);
 
         // The window's composition (SPEC-9.6.1).
         lines.push(presents_the_page_inside_its_area(ctx, &mut failures)?);

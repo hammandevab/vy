@@ -101,6 +101,11 @@ const ATLAS_SIDE: i32 = 2048;
 /// The least width of the texture a frame's path coverage is packed into;
 /// it is wider when the canvas is.
 const PATHS_SIDE: i32 = 2048;
+/// How many canvas heights of rows the texture of a frame's path coverage
+/// may have. A page that draws a world in perspective with whole faces
+/// behind each other (`hopp`) needs up to five; a frame with more is
+/// drawn by the CPU path.
+const PATHS_CANVASES: i32 = 8;
 /// The atlas position of a glyph whose bitmap is shorter than its
 /// placement says: the reference draws nothing for it, nor does this.
 const NO_BITMAP: (i32, i32) = (-1, -1);
@@ -757,8 +762,15 @@ impl GlRaster {
         // Room for a path as wide as the canvas (its footprint is never
         // wider) with its texel of margin, and at least what the coverage
         // has always been packed into; never more than a texture can be.
+        // And rows for [`PATHS_CANVASES`] canvases of coverage: more than
+        // that in one frame is the CPU path's, so what a page can make
+        // this process rasterize, hold and upload a frame is bounded by
+        // its window and not by the card's largest texture.
         let side = (cw as i32 + 1).max(PATHS_SIDE).min(self.max_texture);
-        let mut paths = PathAtlas::new(side, self.max_texture);
+        let rows = (ch as i32)
+            .saturating_mul(PATHS_CANVASES)
+            .min(self.max_texture);
+        let mut paths = PathAtlas::new(side, rows);
         let mut current: Option<glow::Texture> = None;
         let mut start = 0usize;
         let mut count = 0usize;
@@ -1105,8 +1117,12 @@ impl GlRaster {
     /// `gl` must be current on this thread.
     unsafe fn upload_paths(&mut self, gl: &glow::Context, paths: &PathAtlas) {
         let h = paths.used.max(1);
-        let mut data = paths.data.clone();
-        data.resize((h * paths.w) as usize, 0);
+        // The atlas holds exactly its rows; only an empty one is padded
+        // to the one row a texture must have.
+        let mut data = std::borrow::Cow::Borrowed(paths.data.as_slice());
+        if data.len() != (h * paths.w) as usize {
+            data.to_mut().resize((h * paths.w) as usize, 0);
+        }
         gl.bind_texture(glow::TEXTURE_2D, Some(self.paths));
         gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
         gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
@@ -1119,7 +1135,7 @@ impl GlRaster {
             0,
             glow::RED,
             glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(&data)),
+            glow::PixelUnpackData::Slice(Some(&data[..])),
         );
         self.stats.upload_bytes += data.len();
     }
