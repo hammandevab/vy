@@ -1740,14 +1740,51 @@ events = [
   {kind = "key_down", code = 4, after_frames = 0},   # A
 ]
 
+# Nivå 1, 2, 4 och 5 före start, i samma fönster som fallet hopp-1280x800@1 (nivå 3): tangenten
+# väljer nivån. Träden håller raden nederst, och därmed talen i tabellen i docs/EXEMPEL.md
+# (ritsteg, kB och sidans egen räkning av budgetandelen för varje nivå).
 [[case]]
-name = "hopp-800x600@1-plain"                      # tangenten 1 före start: lägsta nivån, bara öarna över ett slätt hav
+name = "hopp-1280x800@1-level1"                    # bara banans öar över ett slätt hav
 module = "hopp"
-width = 800
-height = 600
+width = 1280
+height = 800
 scale = 1
+semantic = "hopp-level1"
 events = [
   {kind = "key_down", code = 30},
+]
+
+[[case]]
+name = "hopp-1280x800@1-level2"                    # moln, öar vid sidan av banan, träd som block
+module = "hopp"
+width = 1280
+height = 800
+scale = 1
+semantic = "hopp-level2"
+events = [
+  {kind = "key_down", code = 31},
+]
+
+[[case]]
+name = "hopp-1280x800@1-level4"                    # hängande gräs, träd i tre delar, sken kring mynten
+module = "hopp"
+width = 1280
+height = 800
+scale = 1
+semantic = "hopp-level4"
+events = [
+  {kind = "key_down", code = 33},
+]
+
+[[case]]
+name = "hopp-1280x800@1-level5"                    # tätast: det mesta sidan ritar i en bild
+module = "hopp"
+width = 1280
+height = 800
+scale = 1
+semantic = "hopp-level5"
+events = [
+  {kind = "key_down", code = 34},
 ]
 
 # Ett helt spel på högsta nivån: händelserna är tangenterna som boten i modules/hopp/src/tests.rs

@@ -129,22 +129,22 @@ const fn isle_at(x: f32, top: f32, z: f32, w: f32, d: f32) -> Isle {
 
 /// How thick an island that is only seen is.
 const ISLE_THICK: f32 = 0.6;
-/// The first [`NEAR_ISLES`] are beside the way, out of reach of a jump
-/// (a test measures it); the rest lie far below it.
+/// The first [`NEAR_ISLES`] are beside the way, where no jump lands on
+/// them (a test measures it); the rest lie far below it.
 pub const NEAR_ISLES: usize = 12;
 /// The islands that are only there to be seen.
 pub const ISLES: [Isle; 24] = [
-    isle_at(-9.5, -1.2, 6.0, 2.6, 2.6),
+    isle_at(-10.0, -1.2, 6.0, 2.6, 2.6),
     isle_at(10.5, 0.4, 3.5, 2.2, 3.0),
     isle_at(-10.5, 0.6, 15.0, 3.0, 2.4),
-    isle_at(13.0, 2.4, 20.0, 2.8, 2.8),
+    isle_at(14.1, 2.4, 20.0, 2.8, 2.8),
     isle_at(-11.0, 3.8, 33.0, 3.2, 2.6),
     isle_at(12.5, 4.4, 30.0, 2.0, 2.0),
     isle_at(-5.6, 5.2, 41.0, 2.6, 2.6),
     isle_at(12.5, 7.4, 44.0, 3.0, 3.0),
     isle_at(-9.0, 7.0, 52.0, 3.4, 3.0),
     isle_at(3.0, 8.4, 58.0, 4.0, 3.0),
-    isle_at(15.5, -2.0, 12.0, 2.0, 2.0),
+    isle_at(16.0, -2.0, 12.0, 2.0, 2.0),
     isle_at(-14.0, 1.5, 24.0, 2.4, 2.4),
     isle_at(-13.0, -10.0, 10.0, 6.0, 5.0),
     isle_at(9.0, -11.5, 16.0, 7.0, 6.0),
@@ -203,9 +203,9 @@ pub const TREES: [Tree; 28] = [
     tree_at([4.6, 6.6, 35.4], 0.7, false, 2, ON_THE_WAY),
     tree_at([1.6, 6.6, 48.7], 1.1, true, 2, ON_THE_WAY),
     tree_at([5.6, 6.6, 48.7], 1.1, true, 2, ON_THE_WAY),
-    tree_at([-9.5, -1.2, 6.3], 1.0, false, 3, 0),
+    tree_at([-10.0, -1.2, 6.3], 1.0, false, 3, 0),
     tree_at([-10.9, 0.6, 15.3], 1.2, true, 3, 2),
-    tree_at([13.3, 2.4, 20.4], 1.1, false, 3, 3),
+    tree_at([14.4, 2.4, 20.4], 1.1, false, 3, 3),
     tree_at([-11.3, 3.8, 33.2], 1.0, false, 3, 4),
     tree_at([12.7, 7.4, 44.3], 1.2, true, 3, 7),
     tree_at([-9.2, 7.0, 52.3], 1.3, false, 3, 8),
@@ -358,7 +358,10 @@ pub fn backdrop(pen: &mut Pen, clock_ms: i32) -> Result<(), VyError> {
 fn sea(pen: &mut Pen, clock_ms: i32, top: f32) -> Result<(), VyError> {
     let (w, h) = pen.size;
     let cam = pen.cam;
-    let least = [40.0, 20.0, 10.0, 6.0, 3.0][usize::from(pen.q.clamp(1, 5) - 1)];
+    // The thinnest a band may be: in a window higher than 800 as much
+    // more, so a tall window has no more bands than that one.
+    let least =
+        [40.0, 20.0, 10.0, 6.0, 3.0][usize::from(pen.q.clamp(1, 5) - 1)] * (h / 800.0).max(1.0);
     let high = cam.eye[1] - SEA_Y;
     // The row of the window a place on the sea `dz` ahead of the eye is on.
     let row = |dz: f32| {
@@ -413,9 +416,15 @@ fn glints(pen: &mut Pen, clock_ms: i32) -> Result<(), VyError> {
     for j in first..=last {
         let dz = (j as f32 + 0.5) * cell - cam.eye[2];
         let ez = dz * TILT_COS + high * TILT_SIN;
+        // From where a streak would be under two pixels long there is
+        // nothing more to see, and there is only so much room.
+        if 0.9 * cam.focal < 2.0 * ez || !pen.backdrop_room() {
+            return Ok(());
+        }
         let half = (pen.size.0 * 0.5 + 24.0) * ez / cam.focal;
         let from = floor((cam.eye[0] - half) / cell) as i32;
         let to = floor((cam.eye[0] + half) / cell) as i32;
+        pen.walked(to.saturating_sub(from).unsigned_abs() + 1);
         for i in from..=to {
             let n = grid(i, j, 0x51);
             if part(n, 0) > share {
@@ -428,7 +437,7 @@ fn glints(pen: &mut Pen, clock_ms: i32) -> Result<(), VyError> {
             if glow < 0.5 {
                 continue;
             }
-            if !pen.room() {
+            if !pen.backdrop_room() {
                 return Ok(());
             }
             let p = [
@@ -460,16 +469,25 @@ fn clouds(pen: &mut Pen, clock_ms: i32) -> Result<(), VyError> {
     for j in (first..=last).rev() {
         let dz = (j as f32 + 0.5) * CELL - cam.eye[2];
         let ez = (dz * TILT_COS + high * TILT_SIN).max(1.0);
+        // A row whose largest cloud would be under eight pixels wide is
+        // left out, and there is only so much room.
+        if 10.0 * cam.focal < 8.0 * ez {
+            continue;
+        }
+        if !pen.backdrop_room() {
+            return Ok(());
+        }
         let half = pen.size.0 * 0.5 * ez / cam.focal + 12.0;
         let mid = cam.eye[0] - wind;
         let from = floor((mid - half) / CELL) as i32;
         let to = floor((mid + half) / CELL) as i32;
+        pen.walked(to.saturating_sub(from).unsigned_abs() + 1);
         for i in from..=to {
             let n = grid(i, j, 0xC1);
             if part(n, 0) >= share {
                 continue;
             }
-            if !pen.room() {
+            if !pen.backdrop_room() {
                 return Ok(());
             }
             let p = [
@@ -531,7 +549,7 @@ fn keel(
     ];
     let light = |k: f32| SHADE.map(|s| s * k);
     // Two pieces where they can be told apart, one where they cannot.
-    if q >= 3 && m * pen.px(depth) >= 60.0 {
+    if q >= 3 && m * pen.fine(depth) >= 60.0 {
         pen.hexa(&between(low, mid), rock, &light(0.76), depth, 1 << TOP)?;
         pen.hexa(&between(mid, top), rock, &light(0.94), depth, 1 << TOP)?;
     } else {
@@ -544,7 +562,7 @@ fn keel(
 fn walls(pen: &mut Pen, min: V3, max: V3, earth: &Earth, depth: f32, q: u8) -> Result<(), VyError> {
     let skip = 1 << TOP | 1 << BOTTOM;
     // The lip is left out where it would be thinner than two pixels.
-    if q < 2 || LIP * pen.px(depth) < 2.0 {
+    if q < 2 || LIP * pen.fine(depth) < 2.0 {
         return pen.block(min, max, earth.wall, depth, skip);
     }
     let y = max[1] - LIP;
@@ -795,7 +813,7 @@ fn island(
     let depth = pen.depth([(min[0] + max[0]) / 2.0, y, (min[2] + max[2]) / 2.0]);
     keel(pen, min, max, seed, earth.rock, depth, q)?;
     walls(pen, min, max, earth, depth, q)?;
-    let px = pen.px(depth);
+    let px = pen.fine(depth);
     if q >= 4 && px >= 14.0 {
         teeth(pen, min, max, earth.lip, seed, depth, q)?;
     }
@@ -1078,7 +1096,7 @@ pub fn tree(pen: &mut Pen, n: usize, clock_ms: i32) -> Result<(), VyError> {
     let (s, [x, y, z]) = (t.size, t.at);
     let depth = pen.depth([x, y + 0.7 * s, z]);
     // How tall the tree is in the window says how much of it is drawn.
-    let tall = s * pen.px(depth);
+    let tall = s * pen.fine(depth);
     let pieces: u8 = match pen.q {
         0..=2 => 1,
         _ if tall < 20.0 => 1,

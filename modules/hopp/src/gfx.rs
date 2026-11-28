@@ -39,17 +39,23 @@ const FOG_MOST: f32 = 0.62;
 pub const GROW: f32 = 0.7;
 /// What a frame may cost before the pen goes over to drawing plainly,
 /// in units of fuel as the pen reckons them ([`Pen::cost`]). A frame may
-/// cost eight million (SPEC-5.3.3). What is left over this, 1.4 million,
-/// is more than the rest of the frame can cost drawn as level 1 draws it
-/// (a whole frame of level 1 is under a million in any window tried)
-/// with what the reckoning has been seen to miss by (a quarter of a
-/// million) on top. The highest level stays under it in the windows of
-/// screens there are, 3440 by 1440 among them: it is there so that no
-/// window, however wide, makes the page pay more than a frame may cost.
-pub const ROOM: u32 = 6_600_000;
+/// cost eight million (SPEC-5.3.3). What is left over this, 1.1 million,
+/// is what the rest of the frame can cost once the pen draws plainly
+/// (the way's own islands, the coins, the figure and the beacon as level
+/// 1 draws them: 0.7 million at most in any window tried) and what the
+/// reckoning may miss by (0.4 million is what its test allows).
+///
+/// No window has been found where the highest level reaches it. How much
+/// of a thing is drawn goes by how large it would be in a window 800
+/// high ([`Pen::fine`]), so a larger screen costs no more, and the sea's
+/// glitter and the clouds have a share of their own ([`BACKDROP`]); a
+/// frame's cost then stops growing when the window shows the whole
+/// world, at 6.5 million reckoned. The limit is there for the window
+/// nobody tried.
+pub const ROOM: u32 = 6_900_000;
 /// What a frame may cost (`FRAME_BUDGET_FUEL` in the runtime).
 pub const FRAME: u32 = 8_000_000;
-const _: () = assert!(ROOM + 1_400_000 <= FRAME);
+const _: () = assert!(ROOM + 1_100_000 <= FRAME);
 /// What the host charges for a byte it reads or writes for the page
 /// (`FUEL_PER_HOST_BYTE` in the runtime).
 const BYTE: u32 = 32;
@@ -62,11 +68,23 @@ const RECT_BYTES: u32 = 25;
 /// what the runtime charged.
 const FRAME_WORK: u32 = 180_000;
 const RECT_WORK: u32 = 400;
-const PATH_WORK: u32 = 1150;
+const PATH_WORK: u32 = 1050;
 const CMD_WORK: u32 = 100;
 /// The page's work on a shape that turned out to be off the window, so
 /// that nothing of it was sent.
 const MISS_WORK: u32 = 500;
+/// The page's work on a square of the sea's or the clouds' grid that it
+/// looked at, whether anything was drawn there or not.
+const WALK_WORK: u32 = 60;
+/// What the sea's glitter and the clouds may bring a frame's cost to:
+/// they are drawn first, and in a window that is low and wide the eye
+/// sees so much sea that they alone would take the frame.
+pub const BACKDROP: u32 = 1_900_000;
+/// The focal length of a window 800 high, the one the levels were
+/// weighed in. How much of a thing is drawn goes by how large it would be
+/// there ([`Pen::fine`]), so a larger screen gets the same picture
+/// sharper, not a dearer one.
+const FINE_FOCAL: f32 = 856.0;
 
 /// The faces of a solid with eight corners: four corners each, the way
 /// the hands of a clock go seen from outside. Bit 0 of a corner's number
@@ -165,6 +183,8 @@ pub struct Pen<'a> {
     /// charged twice, once as they are read and once in the list) and
     /// the page's own work on them.
     pub cost: u32,
+    /// What the frame may cost before the rest is drawn plainly: [`ROOM`].
+    limit: u32,
     /// How much of the air's colour is laid over what is drawn now, on
     /// top of the fog: what lies far below the eye is seen through more
     /// air than its distance says.
@@ -174,7 +194,7 @@ pub struct Pen<'a> {
 
 impl<'a> Pen<'a> {
     /// A pen for one frame.
-    pub fn new(f: &'a mut Frame, cam: Camera, q: u8, window: Window) -> Self {
+    pub fn new(f: &'a mut Frame, cam: Camera, q: u8, window: Window, limit: u32) -> Self {
         Self {
             f,
             cam,
@@ -183,6 +203,7 @@ impl<'a> Pen<'a> {
             scale: window.scale,
             bytes: 0,
             cost: FRAME_WORK,
+            limit,
             air: 0.0,
             path: Path::new(),
         }
@@ -190,7 +211,18 @@ impl<'a> Pen<'a> {
 
     /// True while there is room for what the picture can do without.
     pub fn room(&self) -> bool {
-        self.cost < ROOM
+        self.cost < self.limit
+    }
+
+    /// True while there is room for more of the glitter and the clouds:
+    /// within their own share, and within the frame's.
+    pub fn backdrop_room(&self) -> bool {
+        self.cost < BACKDROP && self.room()
+    }
+
+    /// Count `squares` of a grid looked at.
+    pub fn walked(&mut self, squares: u32) {
+        self.spend(squares.saturating_mul(WALK_WORK));
     }
 
     /// Count a rectangle sent.
@@ -206,10 +238,10 @@ impl<'a> Pen<'a> {
         self.spend((11 + 18 * cmds) * BYTE + PATH_WORK + cmds * CMD_WORK);
     }
 
-    /// Past [`ROOM`] the rest of the frame is drawn as level 1 draws it.
+    /// Past its limit the rest of the frame is drawn as level 1 draws it.
     fn spend(&mut self, fuel: u32) {
-        self.cost += fuel;
-        if self.cost >= ROOM {
+        self.cost = self.cost.saturating_add(fuel);
+        if self.cost >= self.limit {
             self.q = 1;
         }
     }
@@ -248,6 +280,12 @@ impl<'a> Pen<'a> {
     /// Pixels a unit covers `depth` away.
     pub fn px(&self, depth: f32) -> f32 {
         self.cam.focal / depth
+    }
+
+    /// Pixels a unit `depth` away covers, or would cover in a window 800
+    /// high when that is less: what decides how much of a thing is drawn.
+    pub fn fine(&self, depth: f32) -> f32 {
+        self.cam.focal.min(FINE_FOCAL) / depth
     }
 
     /// A plain rectangle on whole pixels: the cheapest thing there is to
@@ -307,11 +345,10 @@ impl<'a> Pen<'a> {
         Ok(true)
     }
 
-    /// A filled polygon of at most sixteen corners given in the window,
-    /// grown by `grow` pixels from its middle. Nothing is sent for one
+    /// A filled polygon given in the window, grown by `grow` pixels from
+    /// its middle. Nothing is sent for one
     /// that is wholly off the window.
     pub fn poly(&mut self, at: &[(f32, f32)], color: Color, grow: f32) -> Result<(), VyError> {
-        debug_assert!(at.len() <= 16);
         let (w, h) = self.size;
         let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
         let (mut cx, mut cy) = (0.0f32, 0.0f32);
@@ -327,20 +364,24 @@ impl<'a> Pen<'a> {
             self.cost += MISS_WORK;
             return Ok(());
         }
+        // Each corner goes `grow` further from the middle, across and
+        // down: no division, and near enough to outwards.
+        let n = 1.0 / at.len() as f32;
+        (cx, cy) = (cx * n, cy * n);
         self.path.clear();
-        if grow > 0.0 {
-            // Each corner goes `grow` further from the middle, across and
-            // down: no division, and near enough to outwards.
-            let n = 1.0 / at.len() as f32;
-            (cx, cy) = (cx * n, cy * n);
-            let mut grown = [(0.0f32, 0.0f32); 16];
-            for (g, &(x, y)) in grown.iter_mut().zip(at) {
-                *g = (x + grow.copysign(x - cx), y + grow.copysign(y - cy));
+        for (i, &(x, y)) in at.iter().enumerate() {
+            let (x, y) = if grow > 0.0 {
+                (x + grow.copysign(x - cx), y + grow.copysign(y - cy))
+            } else {
+                (x, y)
+            };
+            if i == 0 {
+                self.path.move_to(x, y);
+            } else {
+                self.path.line_to(x, y);
             }
-            self.path.polygon(&grown[..at.len().min(16)]);
-        } else {
-            self.path.polygon(at);
         }
+        self.path.close();
         self.spent_path(at.len() + 1);
         self.f.path(&self.path, color, 0.0)
     }
@@ -520,12 +561,16 @@ impl<'a> Pen<'a> {
             self.cost += MISS_WORK;
             return Ok(());
         }
-        let mut around = [(0.0f32, 0.0f32); 16];
-        for (a, &(c, s)) in around.iter_mut().zip(ring) {
-            *a = (at.0 + c * rx, at.1 + s * ry);
-        }
         self.path.clear();
-        self.path.polygon(&around[..ring.len().min(16)]);
+        for (i, &(c, s)) in ring.iter().enumerate() {
+            let (x, y) = (at.0 + c * rx, at.1 + s * ry);
+            if i == 0 {
+                self.path.move_to(x, y);
+            } else {
+                self.path.line_to(x, y);
+            }
+        }
+        self.path.close();
         self.spent_path(ring.len() + 1);
         self.f.path(&self.path, color, 0.0)
     }

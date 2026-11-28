@@ -62,60 +62,95 @@ dubbla budgeten. Det som tog ned det, i ordning efter verkan:
 - **Räkna inte på det som inte ritas.** För en låda längs axlarna säger ögats plats vilka sidor
   som syns, innan något projiceras. Hörnen projiceras en gång och delas av sidorna. Det som hamnar
   utanför fönstret skickas inte.
-- **Bygg för fart.** `opt-level = 3` i stället för `"s"`: modulen blir 113 320 byte i stället för
-  80 146, och en bild kostar 16–22 % mindre (nivå 5 före start: 5,33 M mot 6,32 M).
-- **`Path::polygon` i SDK:t** skriver en sluten bana i ett anrop. Det gav en procent. `Path::clear`
-  låter sidan använda en buffert för alla banor i en bild.
+- **Bygg för fart.** `opt-level = 3` i stället för `"s"`: modulen blir 112 849 byte i stället för
+  80 575, och en bild på nivå 5 kostar 5,44 M i stället för 6,62 M.
+- **En buffert.** `Path::clear` i SDK:t låter sidan bygga alla banor i en bild i samma `Path`.
 
-Därefter är nivåerna avvägda så att varje steg ungefär dubblar vad sidan skickar upp till den
-fjärde, och den femte ligger på två tredjedelar av budgeten.
+Därefter är nivåerna avvägda så att vad sidan skickar ungefär dubblas för varje steg upp till
+nivå 3 och växer med hälften för nivå 4 och 5.
 
 ## Mätt
 
-Före start i 1280 × 800 (`conformance --stats` på en egen fallfil):
+Före start i 1280 × 800. Ritsteg, kB och sidans räkning står i de semantiska träden för fallen
+`hopp-1280x800@1` och `-level1`, `-level2`, `-level4`, `-level5`; bränslet är `conformance --stats`.
 
 | Nivå | Ritsteg | varav `PATH` | Display list | Bränsle | Sidans egen räkning |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 114 | 101 | 7 kB | 0,67 M (8 %) | 9 % |
-| 2 | 341 | 223 | 16 kB | 1,44 M (18 %) | 18 % |
-| 3 | 672 | 438 | 32 kB | 2,68 M (34 %) | 34 % |
-| 4 | 1 107 | 660 | 49 kB | 3,92 M (49 %) | 51 % |
-| 5 | 1 768 | 897 | 71 kB | 5,33 M (67 %) | 70 % |
+| 1 | 114 | 101 | 7 kB | 0,68 M (8 %) | 9 % |
+| 2 | 341 | 223 | 16 kB | 1,45 M (18 %) | 18 % |
+| 3 | 672 | 438 | 32 kB | 2,73 M (34 %) | 34 % |
+| 4 | 1 107 | 660 | 49 kB | 3,98 M (50 %) | 50 % |
+| 5 | 1 768 | 897 | 71 kB | 5,44 M (68 %) | 70 % |
 
-Dyraste bilden på nivå 5, genom ett spel:
+I bränsle är stegen 2,1, 1,9, 1,5 och 1,4 gånger. Ett kB är 1 000 byte.
+
+Dyraste bilden på nivå 5, riktigt bränsle:
 
 | Fönster | Bränsle | Hur |
 | --- | --- | --- |
-| 1280 × 800 | 5,57 M (70 %) | hela spelet, konformansfallet `hopp-1280x800@1-max`, 1 437 frames |
-| 800 × 600 | 5,10 M | 480 frames, `spec_5_3_3_hopp_keeps_the_budget_through_a_run` |
-| 1920 × 1080 | 5,77 M | samma test |
-| 3440 × 1440 | 6,15 M (77 %) | samma test |
+| 1280 × 800 | 5,68 M (71 %) | hela spelet, konformansfallet `hopp-1280x800@1-max`, 1 437 frames |
+| 800 × 600 | 5,21 M | 722 frames, `spec_5_3_3_hopp_keeps_the_budget_through_a_run` |
+| 1920 × 1080 | 5,73 M | samma test |
+| 3440 × 1440 | 6,05 M (76 %) | samma test |
+| 1080 × 1920 | 5,97 M | samma test |
+| 1920 × 100 | 3,94 M | samma test |
+| 3440 × 200 | 4,66 M | samma test |
+| 7680 × 400 | 5,70 M | samma test |
 
-Rasteriseringen tar 2–17 % av sin egen budget i konformansfallen. Mjukvaruvägen tog på
-byggmaskinen (två kärnor) 1,8, 3,6, 5,3, 6,8 och 7,3 ms per bild på nivå 1 till 5, i 1280 × 800
-mitt i ett hopp (`vy-cli bench --runs 100`, P50). Talen svänger med någon millisekund mellan
-körningar. Modulen är 113 320 byte.
+Och 90 frames från start, mätt med egna fall (`conformance --stats`): 5,64 M i 3840 × 2160, 5,65 M
+i 7680 × 4320, 6,31 M i 5120 × 1440, 6,13 M i 7680 × 600, 5,55 M i 12000 × 400, 4,69 M i
+400 × 2000 och 3,52 M i 320 × 240.
+
+Rasteriseringen tar 2–17 % av sin egen budget i konformansfallen. Modulen är 112 849 byte.
 
 Sent i banan ser ögat färre öar framför sig, och en bild på nivå 5 kostar då 2–3 M. Banan är alltså
 tyngst i början.
 
+Vad klienten gör av bilderna, på byggmaskinen (två kärnor), mitt i ett hopp:
+
+| | 1 | 2 | 3 | 4 | 5 |
+| --- | --- | --- | --- | --- | --- |
+| Mjukvaruvägen, 1280 × 800 (`vy-cli bench --runs 100`, P50) | 1,9 ms | 3,7 ms | 5,1 ms | 6,9 ms | 7,5 ms |
+| GL-vägen före grafikkortet, 1280 × 800 | 1,7 ms | 3,4 ms | 5,5 ms | 6,6 ms | 7,8 ms |
+| GL-vägen före grafikkortet, 1920 × 1080 | 2,4 ms | 5,0 ms | 9,7 ms | 9,2 ms | 9,5 ms |
+| Uppladdad täckning per bild, 1920 × 1080 | 1,7 MB | 3,9 MB | 4,9 MB | 5,5 MB | 5,3 MB |
+
+GL-raderna är från `tests/gl.rs` byggd i release, som skriver ut dem (P50 av 32). "Före
+grafikkortet" är instanser, klipptabell, banornas täckning och GL-anrop: det arbetet görs på
+processorn vilket kort som än sitter i datorn. Resten av GL-vägens tid här är Mesa llvmpipe, en
+grafikdrivrutin i mjukvara, och säger inget om ett riktigt kort. I GL-vägen är nivå 3 till 5
+nästan lika tunga i 1920 × 1080: det som kostar där är ytan banorna täcker, och den är redan på
+nivå 3 omkring tre fönster. Fler små banor lägger lite till.
+
+Klienten ritar som mest en bild var sextonde millisekund (`FRAME_MS`), så en dator som hinner visar
+60–62 bilder/s på alla nivåer.
+
 ## Sidans egen räkning och taket
 
 En sida kan inte se sitt bränsle. Pennan räknar därför själv: 32 per debiterad byte, och för sitt
-eget arbete 180 000 per bild, 400 per rektangel, 1 150 per bana, 100 per kommando och 500 för en
-form som visade sig ligga utanför fönstret. Talen är mätta, inte härledda. Raden nederst visar
-summan som andel av budgeten.
+eget arbete 180 000 per bild, 400 per rektangel, 1 050 per bana, 100 per kommando, 500 för en
+form som visade sig ligga utanför fönstret och 60 för varje ruta den ser på i glittrets och
+molnens rutnät. Talen är mätta, inte härledda. Raden nederst visar summan som andel av budgeten.
 
-`spec_5_3_3_hopp_keeps_the_budget_through_a_run` håller räkningen mot vad runtimen debiterade,
-bild för bild: som mest 2,5 hundradelar av budgeten under och 3,7 över. Testets gränser är 4 och
-5,5.
+`spec_5_3_3_hopp_keeps_the_budget_through_a_run` håller varje bilds räkning mot vad runtimen
+debiterade för den bilden, 722 bilder i vart och ett av nio fall: som mest 2,8 hundradelar av
+budgeten under och 2,6 över. Testets gränser är 4 och 5,5.
 
-När räkningen når 6,6 M ritas resten av bilden som nivå 1 ritar den. Kvar till 8 M är då 1,4 M,
-och en hel bild på nivå 1 kostar under 1 M i varje fönster jag prövat. Nivå 5 når inte dit i
-1920 × 1080 (5,96 M räknat som mest genom ett helt spel), 3440 × 1440 (6,36 M) eller 1080 × 1920
-(6,33 M). I 3000 × 600 gör den det: det närmaste i bilden ritas då kalt, och bilden kostar som mest
-6,8 M räknat. Marginalen i 3440 × 1440 är fyra procent. På en bredare skärm än så kan taket nås i
-enstaka bilder.
+Vad som håller en bild inom budgeten, efter granskning 0021:1:
+
+- **Detaljerna går efter ett fönster 800 högt.** Hur mycket av ett ting som ritas avgörs av hur
+  stort det vore där (`Pen::fine`). En större skärm får samma bild skarpare, inte en dyrare:
+  3840 × 2160 kostar som 1920 × 1080.
+- **Kulissen har en egen del.** Glitter och moln slutar när räkningen når 1,9 M, och rader där
+  de vore mindre än ett par pixlar ritas inte. I ett lågt brett fönster ser ögat annars hur
+  mycket hav som helst.
+- **Världen tar slut.** När fönstret visar allt blir ett bredare inte dyrare: 6,54 M räknat i
+  5120 × 1440 och 6,53 M i 20000 × 1000, genom hela spelet.
+- **Taket.** Når räkningen ändå 6,9 M ritas resten av bilden som nivå 1 ritar, utan öarna och
+  träden som bara syns. Kvar till 8 M är då 1,1 M: resten av en bild på nivå 1 är högst 0,7 M, och
+  räkningens fel ryms i de 0,4 M som blir över (dess test tillåter 0,32 M under). Inget fönster
+  jag har prövat når taket.
+  `a_frame_with_too_little_room_is_finished_plainly` prövar det genom att ge sidan mindre rum.
 
 ## Ritordningen
 
@@ -131,34 +166,43 @@ fyren. Ingen ring.
 
 ## Tester
 
-44 i modulen (29 förut). Nya eller omskrivna:
+46 i modulen (29 förut). Nya eller omskrivna:
 
 - nivåerna: tangenterna 1–5 i båda raderna, en hållen tangent väljer en gång, knappen går runt,
-  varje nivå skickar mer än den före, och pennans räkning av byte stämmer med vad mocken tog emot;
+  varje nivå skickar mer än den före, pennans räkning av byte stämmer med vad mocken tog emot, och
+  raden säger just den andel räkningen ger;
+- vad varje nivå ritar: öar vid sidan, träd och moln från 2; öar nedanför, glitter och korn från
+  3; mer glitter och fler korn för varje nivå över det;
 - `BUDGET` sänker en nivå i taget ned till 1;
-- hela spelet genom sidan på nivå 1, 3 och 5 i två fönster, och på nivå 5 i tre till; samma spel
-  två gånger ger samma display list varje bild, nu på nivå 5;
+- hela spelet genom sidan på nivå 1, 3 och 5 i två fönster; nivå 5 i tio fönster till, från
+  320 × 240 till 20000 × 1000, utan att nå taket; samma spel två gånger ger samma display list
+  varje bild, på nivå 5;
+- med för lite rum ritas bilden färdig kalt: inom rummet och en bild på nivå 1, utan korn, med
+  mindre glitter, med figuren kvar och nivån orörd;
 - havet och himlen fyller fönstret kant i kant på hela pixlar, i tre fönster och skalor, alla
   nivåer;
-- en kropp ritas som de sidor ögat står utanför, och en låda ger samma banor genom den snabba
-  vägen som genom den allmänna;
-- pennan räknar, och ritar kalt efter taket;
-- gnistorna: lika många som nivån säger, samma i varje spel, och de tar slut;
-- öarna som bara syns ligger utom räckhåll från varje plattform vid varje tid, med plattformens
-  fart inräknad, och de låga ligger under där en fallen figur sätts tillbaka;
+- en kropp ritas som de sidor ögat står utanför, en låda ger samma banor genom den snabba vägen
+  som genom den allmänna, och en yta ritas 0,7 pixel större än den är;
+- pennan räknar, också det som hamnade utanför fönstret, och ritar kalt efter taket;
+- gnistorna: lika många som nivån säger, samma i varje spel, de tar slut, och de ritas sist;
+- ett mynt som tas är borta ur nästa bild;
+- ingen landar på en ö som bara syns: det längsta hoppet från varje plattform vid varje tid, med
+  plattformens fart, det sena hoppet efter kanten och figurens bredd inräknade, når inte fram
+  (minst 0,33 enheter till godo); de låga öarna ligger under där en fallen figur sätts tillbaka;
 - träden står på sina öar;
 - en bild i vila är en bild i vila, före start och i paus;
 - raden nederst: 16, 17, 17 ms blir 60 bilder/s och 16,7 ms;
 - `the_conformance_case_is_the_bots_game`: händelserna i `hopp-1280x800@1-max` är botens
   tangenter, och testet skriver ut dem när banan eller boten ändras.
 
-Sju konformansfall (fem förut): `-plain` är nivå 1, och `-max` är ett helt spel på nivå 5 med 126
-tangenthändelser, där varje bild mäts mot budgeten och trädet till slut säger "Framme!" och tolv
-mynt av tolv. Det är första fallet som visar slutet (granskning 0020:5 saknade det).
+Tio konformansfall (fem förut): nivå 1, 2, 4 och 5 före start i samma fönster som nivå 3, och
+`-max`, ett helt spel på nivå 5 med 126 tangenthändelser, där varje bild mäts mot budgeten och
+trädet till slut säger "Framme!" och tolv mynt av tolv. Det är första fallet som visar slutet
+(granskning 0020:5 saknade det).
 
 Skripten i `raster_tests.rs` (vy-cli) och `tests/gl.rs` (vy-shell) trycker nu också 5, så nivå 5
 går genom den snabba mjukvaruvägen och genom GL-vägen mot referensen: 231 sidbilder på GL, den
-sämsta är Hopp med 0,67 % avvikande pixlar (gränsen är 3 %).
+sämsta är Hopp med 0,69 % avvikande pixlar (gränsen är 3 %).
 
 ## Fynd i klienten: stora banor i GL-vägen
 
@@ -173,33 +217,85 @@ gäller bilder som är lagliga men som ingen sida hade skickat förrän nu.
 2. Texturens höjd hade inget tak. En bild med mer täckning än en textur rymmer gav ett GL-fel
    (`GL_INVALID_VALUE`) i stället för att ritas på processorn.
 
-Rättat i ett eget commit: texturen är så bred som fönstret kräver, och når den texturens största
-höjd ritas bilden på processorn. Testet i `tests/gl.rs` (klassen `large`) föll före rättningen med
-just GL-felet och går igenom efter. Det är prövat på Mesa llvmpipe här, inte på ett riktigt
-grafikkort.
+Rättat: texturen är så bred som fönstret kräver, och den får ha rader för åtta fönsterhöjder av
+täckning, dock aldrig mer än kortets största textur. En bild med mer ritas på processorn. Åtta
+räcker för Hopp: jag packade banorna ur varje bild på nivå 5 som GL-vägen gör (ett tillfälligt
+test, inte kvar). Genom botens hela spel blev det som mest 3,2 fönsterhöjder, och när figuren
+springer rakt ut och faller, så att ögat kommer nära stora ytor, 4,7: 10 MB i 1920 × 1080, 17 MB
+i 2560 × 1440 och 38 MB i 3840 × 2160. Taket gör att vad en sida kan få huvudprocessen att
+rasterisera och ladda upp per bild beror på fönstret och inte på kortet. Texturen kopieras inte
+längre en extra gång före uppladdningen.
+
+Testet i `tests/gl.rs` (klassen `large`) har två halvor. Tre ytor över 2600 × 240 ska ritas av
+GL: utan breddändringen föll det med "drawn by the CPU path". Fyrtio ytor över 1100 × 1000 ska bli
+rätt bild och ritas av processorvägen: före rättningen gav det `GL error 0x0501`. Det är prövat på
+Mesa llvmpipe här, inte på ett riktigt grafikkort. Före nästa release bör `spec_11_3_2_gl_path`
+köras på ägarens dator.
+
+En sak att veta om GL-vägen och den här sidan: i 3840 × 2160 kan texturen bli 38 MB för en bild,
+och på ett kort vars största textur är 8 192 ryms den då inte (9 938 rader), så den bilden ritas
+på processorn. Det är inte nytt med rättningen, men Hopp är första sidan som når dit.
 
 ## Prestandagrinden
 
 `vy-cli bench --runs 30` före (modulerna ur `1e4d6f1`) och efter, samma binär, samma maskin, samma
-session. Alla andra moduler är byte för byte desamma som före, trots ändringen i SDK:t. Två rader
-skiljer, båda för att sidan själv är större och ritar mer:
+session. Alla andra moduler är byte för byte desamma som före. Två rader skiljer, båda för att
+sidan själv är större och ritar mer:
 
 | Rad | Före | Efter |
 | --- | --- | --- |
-| `compile.hopp` | 82 ms (34 KB) | 157 ms (111 KB) |
-| `raster.page.hopp` | 2,4 ms (169 opkoder) | 5,7 ms (687 opkoder) |
+| `compile.hopp` | 82 ms (34 KB) | 160 ms (110 KB) |
+| `raster.page.hopp` | 2,4 ms (169 opkoder) | 6,1 ms (687 opkoder) |
+
+Grindens bokstav är ingen regression över 5 %, och de här två raderna är över. Klienten är
+densamma; det som har ändrats är sidan raderna mäter. Det är ett undantag som ägaren behöver godta
+(granskning 0021:7).
 
 Fyra rader till låg över gränsen i efterkörningen (`compile.block`, `raster.ops-2000-cold`,
 `raster.mix-1800-200`, `raster.cards-2000`). De rör varken Hopp eller SDK:t och går på samma binär.
 Omkörda en och en låg alla inom gränsen, så det var maskinen. Rättningen i GL-vägen rör inte
 mjukvaruvägen som `bench` mäter.
 
+## Granskning 0021
+
+Granskaren mätte riktigt bränsle i fönster jag inte hade prövat och lade in 24 avsiktliga fel i
+modulen. Det som ändrades efter den:
+
+- **0021:1** (taket höll inte budgeten i ett lågt brett fönster: 8,4–8,9 M i 1920 × 100,
+  3440 × 200 och 7680 × 400). Glittret ritades först och fick hålla på tills hela rummet var
+  slut, rutorna det gick igenom räknades inte, och efter taket ritades ändå öarna och träden som
+  nivå 1 aldrig ritar. Nu har kulissen en egen del, rutorna räknas, detaljerna går efter ett
+  fönster 800 högt, och efter taket utelämnas det som bara syns. Samma fönster kostar 3,9, 4,7
+  och 5,7 M. Budgettestet i `vy-cli` kör dem med riktigt bränsle.
+- **0021:2** (tre av 24 fel fångades av ingenting, fem bara av guldbilder). Guldfall på nivå 1,
+  2, 4 och 5, och tester för vad varje nivå ritar, ett taget mynt, gnistornas plats i ordningen,
+  ytornas 0,7 pixel, radens andel och vad som utelämnas när rummet är slut. De 24 felen är inte
+  körda om av mig.
+- **0021:3** (testet om öarna räknade inte med det sena hoppet, överhänget och figurens bredd).
+  Det gör det nu, och tre öar är flyttade utåt. Det testet säger är att ingen landar på en ö; en
+  fallande figur kan snudda vid en sida, och det står i testets kommentar.
+- **0021:4** (tre meningar sade mer än underlaget). Testet jämför nu varje bild, inte en per
+  omgång. Meningen om stegen mellan nivåerna säger vad tabellen säger. Stycket om fönster som är
+  för breda är omskrivet efter vad som faktiskt händer. kB är utskrivet som 1 000 byte.
+- **0021:5** (raden mäter sidan, inte klienten). `docs/EXEMPEL.md` säger det nu, och att
+  klienten ritar högst 62 bilder i sekunden. GL-testet skriver i release ut vad fönstrets väg tar
+  för Hopp på varje nivå; talen står ovan. En mätare för klientens egen tid per bild vore en
+  uppgift i klienten.
+- **0021:6** (täckningen hade inget tak i byte; testets andra halva krävde inte processorvägen).
+  Taket på åtta fönsterhöjder, ingen extra kopia, och testet kräver nu processorvägen för den
+  bilden på varje maskin.
+- **0021:7** (`Path::polygon` var ett andra sätt att göra samma sak). Borttagen; pennan använder
+  `move_to`, `line_to` och `close`. `Path::clear` är kvar. Undantaget i prestandagrinden står
+  ovan.
+
 ## Inte gjort
 
 - Ingen människa har sett den nya bilden röra sig. Jag har tittat på stillbilder ur de rasteriserade
-  fallen: alla fem nivåerna, ett hopp, fjädern, ett mynt som tas, fyren. Hur det ser ut och känns
-  i ett fönster, och vilken bildtakt en riktig dator håller på nivå 5, är det ägaren ska pröva.
+  fallen: alla fem nivåerna, ett hopp, fjädern, ett mynt som tas, fyren, och sidan laddad i
+  klienten utan fönster (`vy-shell --screenshot`). Hur det ser ut och känns i ett fönster, och
+  vilken bildtakt en riktig dator håller på nivå 5, är det ägaren ska pröva.
 - Bildtakten i raden är vad värden säger att bilderna tog. Sidan kan inte skilja en långsam klient
-  från en skärm med låg bildfrekvens.
+  från en klocka som går långsamt, och den ser inte vad klienten gör utöver det.
+- GL-vägen är bara körd på en grafikdrivrutin i mjukvara.
 - Träden går att springa igenom, och gnistorna ritas över allt annat, också när de borde skymmas.
 - Nivån sparas inte mellan besök; sidan begär ingen lagring.

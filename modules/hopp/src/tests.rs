@@ -1010,6 +1010,9 @@ fn five_levels() {
             now.0 > was.0 && now.1 > was.1,
             "level {q}: {now:?} after {was:?}"
         );
+        // What the frame is reckoned to cost, in hundredths of the eight
+        // million a frame may cost, to the nearest.
+        let share = (p.meter.cost as f32 / 80_000.0).round() as u32;
         let line = cat(&[
             "Grafik ",
             &number(u32::from(q)),
@@ -1018,14 +1021,11 @@ fn five_levels() {
             " ritsteg · ",
             &number(now.1.div_ceil(1000)),
             " kB · budget ≈ ",
+            &number(share),
+            " %",
         ]);
-        assert!(
-            texts()
-                .iter()
-                .any(|t| t.starts_with(&line) && t.ends_with(" %")),
-            "{line}: {:?}",
-            texts()
-        );
+        assert!(texts().contains(&line), "{line}: {:?}", texts());
+        assert!((5..90).contains(&share), "{share}");
         assert!(texts()
             .iter()
             .any(|t| *t == cat(&["Grafik ", &number(u32::from(q))])));
@@ -1406,7 +1406,7 @@ impl App for Sketch {
             height: 600.0,
             scale: 1.0,
         };
-        let mut pen = Pen::new(f, cam, self.q, window);
+        let mut pen = Pen::new(f, cam, self.q, window, ROOM);
         if let Some(draw) = self.draw.take() {
             draw(&mut pen);
         }
@@ -1492,6 +1492,37 @@ fn a_solid_is_its_faces_towards_the_eye() {
         corners(bytes).iter().any(|c| c.1 > 600.0),
         "it goes on below the window"
     );
+    // A face is drawn a part of a pixel larger than it is, each corner
+    // that much further from the middle across and down, so that it laps
+    // over its neighbours and nothing shows in the seam.
+    let top = [
+        [2.0, 1.0, 2.0],
+        [2.0, 1.0, 3.0],
+        [3.0, 1.0, 3.0],
+        [3.0, 1.0, 2.0],
+    ];
+    let ops = with_pen(3, move |pen| {
+        pen.flat(&top, solid((1, 2, 3)), 0.0).unwrap();
+        assert!(pen.face(&top, solid((1, 2, 3))).unwrap());
+    });
+    let [mock::Op::Path { bytes: exact, .. }, mock::Op::Path { bytes: grown, .. }] = &ops[..]
+    else {
+        panic!("{ops:?}")
+    };
+    let (exact, grown) = (corners(exact), corners(grown));
+    let middle = exact
+        .iter()
+        .fold((0.0, 0.0), |m, c| (m.0 + c.0 / 4.0, m.1 + c.1 / 4.0));
+    for (e, g) in exact.iter().zip(&grown) {
+        let out = (
+            (g.0 - e.0) * (e.0 - middle.0).signum(),
+            (g.1 - e.1) * (e.1 - middle.1).signum(),
+        );
+        assert!(
+            (out.0 - gfx::GROW).abs() < 1.0e-3 && (out.1 - gfx::GROW).abs() < 1.0e-3,
+            "{e:?} became {g:?}"
+        );
+    }
     // The faces skipped are left out.
     let skipped = with_pen(3, |pen| {
         pen.block(
@@ -1624,6 +1655,44 @@ fn the_game_is_seen_in_the_air() {
         }
     }
     assert!(took.is_some_and(|sparks| sparks >= 10), "{took:?}");
+    // The coin is gone from the picture, and the others are not.
+    assert!(!p.things.contains(&Thing::Coin(0)));
+    assert_eq!(
+        p.things
+            .iter()
+            .filter(|t| matches!(t, Thing::Coin(_)))
+            .count()
+            + (0..COINS.len())
+                .filter(|&i| i != 0 && !p.things.contains(&Thing::Coin(i)))
+                .count(),
+        COINS.len() - 1,
+        "every other coin is drawn or out of sight"
+    );
+    assert!(p.things.contains(&Thing::Coin(1)));
+    // The sparks are drawn after everything of the world: after the
+    // figure's antenna, and nothing of the world after them.
+    mock::with(|h| {
+        let world = &h.frame_ops()[..p.meter.ops as usize];
+        let spark = |o: &mock::Op| {
+            matches!(o, mock::Op::Rect { color, .. }
+                if *color == solid(fx::GOLD[0]).0 || *color == solid(fx::GOLD[1]).0)
+        };
+        let first = world.iter().position(spark).expect("sparks in the picture");
+        let antenna = world
+            .iter()
+            .position(|o| {
+                matches!(o, mock::Op::Path { color, stroke_w, .. }
+                    if *color == EYE.0 && *stroke_w == 2.0)
+            })
+            .unwrap();
+        assert!(first > antenna, "the sparks after the figure");
+        assert!(
+            world[first..]
+                .iter()
+                .all(|o| matches!(o, mock::Op::Rect { radius, .. } if *radius == 0.0)),
+            "after the first spark only what is in the air"
+        );
+    });
     // The spring: put the figure over it and let it fall.
     let spring = SLABS.iter().position(|s| s.kind == Kind::Spring).unwrap();
     p.world.pos = [SLABS[spring].x, SLABS[spring].top + 0.4, SLABS[spring].z];
@@ -1689,14 +1758,26 @@ fn airtime(drop: f32, up: f32) -> f32 {
     up / GRAVITY + (2.0 * (apex + drop) / GRAVITY).sqrt()
 }
 
-/// The islands that are only there to be seen are out of reach: from no
-/// platform of the way, with its own speed added when it moves and the
-/// spring's throw from the spring, does a jump land on one beside the
-/// way; and those far below are under where a figure that fell is put
-/// back. They do not reach into each other or into the way's islands.
+/// Nobody lands on an island that is only there to be seen (it has no
+/// floor, so a figure that did would sink through what looks like one):
+/// from no platform of the way, wherever it is in its time, does a jump
+/// come down on the top of an island beside the way. The jump is the
+/// longest there is: full speed, the key held, as late after the edge as
+/// a jump still counts, from a figure standing as far out over the edge
+/// as it can and landing with as little of itself as it can, with the
+/// platform's speed added, and the spring's throw from the spring. A
+/// quarter of a unit is left over. The islands far below are under where
+/// a figure that fell is put back. No island reaches into another or
+/// into the way's.
+///
+/// What this does not say: a figure that falls past an island beside the
+/// way can brush its side or its rock on the way down (granskning
+/// 0021:3). It is falling then, and is put back.
 #[test]
 fn what_is_only_seen_is_out_of_reach() {
     let boxes: Vec<Aabb> = (0..ISLES.len()).map(scene::isle_box).collect();
+    let late = world::COYOTE_MS as f32 / 1000.0;
+    let mut least = f32::MAX;
     for (n, isle) in ISLES.iter().enumerate() {
         if n >= NEAR_ISLES {
             assert!(isle.top < world::FALL_Y, "isle {n}");
@@ -1707,40 +1788,41 @@ fn what_is_only_seen_is_out_of_reach() {
         for (i, s) in SLABS.iter().enumerate() {
             // Wherever the platform is in its time, and as fast as it
             // goes there.
-            let times = (0..s.period_ms.max(1)).step_by(20);
-            for t in times {
+            for t in (0..s.period_ms.max(1)).step_by(20) {
                 let (a, b) = (box_of(i, t), box_of(i, t + 20));
                 let here = scene::slab_box(i, &a);
                 assert!(!overlap(&boxes[n], &here), "isle {n} and platform {i}");
                 if n >= NEAR_ISLES {
                     continue;
                 }
-                // In the air the figure keeps the platform's speed and
-                // adds its own: it comes down within a run's length of
-                // where the platform would have carried it.
                 let up = if s.kind == Kind::Spring {
                     world::SPRING
                 } else {
                     JUMP
                 };
                 let air = airtime(s.top - isle.top, up);
-                let carried = [
-                    (b.min[0] - a.min[0]) / 0.02 * air,
-                    (b.min[2] - a.min[2]) / 0.02 * air,
-                ];
-                let mut from = here;
-                for (k, by) in [(0, carried[0]), (2, carried[1])] {
-                    from.min[k] += by;
-                    from.max[k] += by;
+                if air == 0.0 {
+                    continue;
                 }
-                let (apart, far) = (gap(&boxes[n], &from), RUN * air);
+                // In the air the figure keeps the platform's speed and
+                // adds its own, and it was already running while the
+                // late jump was still to come.
+                let air = air + late;
+                let mut from = a;
+                for (k, moved) in [(0, b.min[0] - a.min[0]), (2, b.min[2] - a.min[2])] {
+                    from.min[k] += moved / 0.02 * air;
+                    from.max[k] += moved / 0.02 * air;
+                }
+                let slack = gap(&boxes[n], &from) - RUN * air - 2.0 * HALF;
+                least = least.min(slack);
                 assert!(
-                    apart > far + 0.5,
-                    "isle {n} is {apart} from platform {i} at {t} ms, a jump is {far}"
+                    slack > 0.25,
+                    "isle {n} is {slack} out of reach of platform {i} at {t} ms"
                 );
             }
         }
     }
+    eprintln!("the island nearest a jump is {least} out of reach");
 }
 
 /// Every tree stands on its island: those of the way on a platform that
@@ -1892,33 +1974,170 @@ fn the_other_keys() {
     );
 }
 
-/// The highest level fits a frame in the windows people have: on a
-/// screen of 1920 by 1080, on a very wide one and on one standing on its
-/// side, no frame of a whole game is reckoned to cost what makes the pen
-/// draw plainly. In a window no screen has, five times as wide as it is
-/// high, the pen does, and the frame still costs less than a frame may:
-/// what is drawn after that is drawn as the lowest level draws it.
+/// The highest level fits a frame in every window: on a screen of 1920
+/// by 1080 and one four times as large, on a very wide one and on one
+/// standing on its side, in a strip a hundred high and in a window no
+/// screen has, no frame of a whole game is reckoned to cost what makes
+/// the pen draw plainly. A larger screen costs what a smaller one of the
+/// same shape does, and from where the window shows the whole world a
+/// wider one costs no more (granskning 0021:1).
 #[test]
 fn the_highest_level_fits_a_frame() {
-    for (w, h) in [(1920.0, 1080.0), (3440.0, 1440.0), (1080.0, 1920.0)] {
+    let mut reckoned = Vec::new();
+    for (w, h) in [
+        (1920.0, 1080.0),
+        (3840.0, 2160.0),
+        (3440.0, 1440.0),
+        (5120.0, 1440.0),
+        (20000.0, 1000.0),
+        (1080.0, 1920.0),
+        (1920.0, 100.0),
+        (3440.0, 200.0),
+        (7680.0, 400.0),
+        (320.0, 240.0),
+    ] {
         let mut p = page(w, h);
         p.set_level(5);
         let (_, most, dearest) = play_through(&mut p);
         eprintln!("level 5 in {w} x {h}: at most {most} ops, {dearest} fuel reckoned");
         assert!(dearest < ROOM, "{w} x {h}: {dearest} of {ROOM}");
         assert_eq!((p.phase, p.q), (Phase::Won, 5));
+        reckoned.push(dearest as f32);
     }
-    let mut p = page(3000.0, 600.0);
-    p.set_level(5);
-    let (_, most, dearest) = play_through(&mut p);
-    eprintln!("level 5 in 3000 x 600: at most {most} ops, {dearest} fuel reckoned");
-    assert!(dearest >= ROOM, "this window is too much: {dearest}");
-    assert!(dearest < gfx::FRAME * 9 / 10, "{dearest}");
-    assert_eq!(
-        (p.phase, p.q),
-        (Phase::Won, 5),
-        "the level is still the highest"
+    assert!(
+        (reckoned[1] / reckoned[0] - 1.0).abs() < 0.01,
+        "four times the pixels, the same cost: {reckoned:?}"
     );
+    assert!(
+        (reckoned[4] / reckoned[3] - 1.0).abs() < 0.01,
+        "the whole world is in the window: {reckoned:?}"
+    );
+}
+
+/// How many streaks of glitter and how many motes the last frame has:
+/// the plain rectangles narrower than the window before the first path,
+/// and the rectangles in the motes' own colour.
+fn in_the_air(p: &Page) -> (usize, usize) {
+    mock::with(|h| {
+        let ops = &h.frame_ops()[..p.meter.ops as usize];
+        let glitter = ops
+            .iter()
+            .take_while(|o| !matches!(o, mock::Op::Path { .. }))
+            .filter(|o| {
+                matches!(o, mock::Op::Rect { w, radius, .. }
+                    if *radius == 0.0 && *w < p.window.width)
+            })
+            .count();
+        let motes = ops
+            .iter()
+            .filter(|o| matches!(o, mock::Op::Rect { color, .. } if *color == solid(fx::MOTE[0]).0))
+            .count();
+        (glitter, motes)
+    })
+}
+
+/// Each level draws what it is said to: the lowest only the way's own
+/// islands over a plain sea; from the second clouds, the islands beside
+/// the way and the trees on the way; from the third the islands far
+/// below, glitter on the water and motes in the air; and more glitter
+/// and more motes at each level above that (granskning 0021:2).
+#[test]
+fn each_level_draws_what_it_says() {
+    let mut was = (0, 0);
+    for q in 1..=5u8 {
+        let mut p = page(1280.0, 800.0);
+        p.set_level(q);
+        frame(&mut p, 0);
+        let beside = p
+            .things
+            .iter()
+            .filter(|t| matches!(t, Thing::Isle(n) if *n < NEAR_ISLES))
+            .count();
+        let below = p
+            .things
+            .iter()
+            .filter(|t| matches!(t, Thing::Isle(n) if *n >= NEAR_ISLES))
+            .count();
+        let trees = p
+            .things
+            .iter()
+            .filter(|t| matches!(t, Thing::Tree(_)))
+            .count();
+        let clouds = mock::with(|h| {
+            h.frame_ops()[..p.meter.ops as usize]
+                .iter()
+                .filter(|o| matches!(o, mock::Op::Rect { radius, .. } if *radius > 0.0))
+                .count()
+        });
+        let (glitter, motes) = in_the_air(&p);
+        eprintln!(
+            "level {q}: {beside} islands beside, {below} below, {trees} trees, {clouds} round rectangles, {glitter} streaks, {motes} motes"
+        );
+        assert_eq!(beside > 3, q >= 2, "level {q}: {beside} beside the way");
+        assert_eq!(below > 3, q >= 3, "level {q}: {below} far below");
+        assert_eq!(trees > 3, q >= 2, "level {q}: {trees} trees");
+        assert_eq!(clouds > 10, q >= 2, "level {q}: {clouds} round rectangles");
+        assert_eq!(glitter > 10, q >= 3, "level {q}: {glitter} streaks");
+        assert_eq!(motes > 5, q >= 3, "level {q}: {motes} motes");
+        if q >= 4 {
+            assert!(glitter > was.0 && motes > was.1, "level {q}");
+        }
+        was = (glitter, motes);
+    }
+}
+
+/// With less room than a frame of the highest level takes, the pen
+/// finishes the frame plainly: what is reckoned stays within the room and
+/// what the lowest level's frame costs, the islands that are only seen
+/// and the trees are left out from there on, and the figure, the bar and
+/// the level are as they were. Nothing is refused.
+#[test]
+fn a_frame_with_too_little_room_is_finished_plainly() {
+    let mut whole = page(1280.0, 800.0);
+    whole.set_level(5);
+    let all = frame(&mut whole, 0);
+    let (all_glitter, all_motes) = in_the_air(&whole);
+    assert!(
+        all_glitter > 50 && all_motes > 20,
+        "{all_glitter}, {all_motes}"
+    );
+    let mut lowest = page(1280.0, 800.0);
+    lowest.set_level(1);
+    frame(&mut lowest, 0);
+    let plain = lowest.meter.cost;
+    for room in [400_000, 1_000_000, 2_500_000, 4_000_000] {
+        let mut p = page(1280.0, 800.0);
+        p.set_level(5);
+        p.room = room;
+        let ops = frame(&mut p, 0);
+        assert!(ops < all, "{ops} of {all} ops with room for {room}");
+        assert!(p.meter.cost >= room, "{} of {room}", p.meter.cost);
+        assert!(
+            p.meter.cost < room + plain,
+            "room {room}: {} reckoned, a plain frame is {plain}",
+            p.meter.cost
+        );
+        assert_eq!(p.q, 5, "the level is the page's, not the frame's");
+        assert!(texts().iter().any(|t| t == "Grafik 5"));
+        // Out of room, nothing more of what is only seen: no island that
+        // is not the way's, no tree, no mote in the air.
+        let (glitter, motes) = in_the_air(&p);
+        assert_eq!(motes, 0, "room {room}");
+        assert!(glitter <= all_glitter, "room {room}");
+        if room <= 400_000 {
+            assert!(
+                glitter < all_glitter / 2,
+                "room {room}: {glitter} of {all_glitter}"
+            );
+        }
+        mock::with(|h| {
+            let antenna = h.frame_ops().iter().any(|o| {
+                matches!(o, mock::Op::Path { color, stroke_w, .. }
+                    if *color == EYE.0 && *stroke_w == 2.0)
+            });
+            assert!(antenna, "the figure is drawn whatever the room");
+        });
+    }
 }
 
 /// The key events of a whole game by the bot through the page at one

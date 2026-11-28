@@ -66,7 +66,7 @@ pub fn coin(pen: &mut Pen, i: usize, clock_ms: i32) -> Result<(), VyError> {
     let (cos, sin) = turn(spin, 2200);
     let wide = cos.abs().max(0.14);
     // Sixteen corners where eight would show.
-    let ring: &[(f32, f32)] = if pen.q >= 4 && r >= 16.0 {
+    let ring: &[(f32, f32)] = if pen.q >= 4 && 0.27 * pen.fine(depth) >= 16.0 {
         &RING16
     } else {
         &RING8

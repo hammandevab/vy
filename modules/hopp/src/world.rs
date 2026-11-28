@@ -30,7 +30,7 @@ const ACCEL_GROUND: f32 = 44.0;
 const ACCEL_AIR: f32 = 24.0;
 const FALL_MAX: f32 = 30.0;
 /// How long after walking off an edge a jump still counts.
-const COYOTE_MS: i32 = 100;
+pub const COYOTE_MS: i32 = 100;
 /// How long before landing a press of the jump key is remembered.
 const BUFFER_MS: i32 = 132;
 /// The figure: half its width and depth, and its height.

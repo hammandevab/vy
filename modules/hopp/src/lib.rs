@@ -30,16 +30,19 @@
 //!   graphics, chosen with the keys 1 to 5 or the button in the bar: from
 //!   bare islands over a plain sea (1) to squares of lawn, flowers, grass
 //!   that sways and parts around the figure's feet, trees, clouds,
-//!   glitter on the water, dust and sparks (5). A level sends about
-//!   twice the display list of the one before up to the fourth, and the
-//!   fifth half as much again: 7, 16, 32, 49 and 71 KB before the start
-//!   in a window of 1280 by 800, for a tenth to two thirds of what a
-//!   frame may cost. So the same game measures what a client does with
-//!   more to draw; a line at the bottom says how many frames a second
-//!   the page gets, what they take, how much it sends and about how much
-//!   of the frame's budget that is. A `BUDGET` event takes the level
-//!   down one step, and a frame that would cost too much in a window
-//!   wider than any screen is finished plainly (`gfx.rs`, SPEC-5.3.3).
+//!   glitter on the water, dust and sparks (5). What the page sends
+//!   about doubles with each level up to the third and grows by half
+//!   for the fourth and the fifth: 7, 16, 32, 49 and 71 kB of display
+//!   list before the start in a window of 1280 by 800, for a tenth to
+//!   two thirds of what a frame may cost. So the same game measures what
+//!   a client does with more to draw; a line at the bottom says how many
+//!   frames a second the page gets, what they take, how much it sends
+//!   and about how much of the frame's budget that is. A `BUDGET` event
+//!   takes the level down one step. No window makes a frame cost more
+//!   than a frame may: how much of a thing is drawn goes by a window 800
+//!   high, the sea's glitter and the clouds have a share of their own,
+//!   and a frame that still would cost too much is finished plainly
+//!   (`gfx.rs`, SPEC-5.3.3).
 //!
 //! Hidden (`VISIBILITY`, `vy_suspend`) the game pauses. The page asks for
 //! no capability and saves nothing.
@@ -201,6 +204,9 @@ struct Page {
     fx: Fx,
     /// Milliseconds the spring has left of its jump out.
     pop_ms: i32,
+    /// What a frame may cost, as the pen reckons, before the rest of it
+    /// is drawn plainly: [`gfx::ROOM`].
+    room: u32,
     meter: Meter,
     main: Button,
     again: Button,
@@ -466,11 +472,14 @@ impl Page {
             pop: self.pop_ms as f32 / POP_MS as f32,
         };
         let clock = world.clock_ms;
-        let mut pen = Pen::new(f, cam, q, self.window);
+        let mut pen = Pen::new(f, cam, q, self.window, self.room);
         scene::backdrop(&mut pen, clock)?;
         for &n in &self.order {
             match self.things[usize::from(n)] {
                 Thing::Slab(i) => scene::slab(&mut pen, i, &box_of(i, clock), &stage)?,
+                // What only the higher levels draw is left out once the
+                // pen draws plainly.
+                Thing::Isle(_) | Thing::Tree(_) if !pen.room() => {}
                 Thing::Isle(n) => scene::isle(&mut pen, n, clock)?,
                 Thing::Flag(i) => scene::flag(&mut pen, i, usize::from(world.check) == i, clock)?,
                 Thing::Tree(n) => scene::tree(&mut pen, n, clock)?,
@@ -639,6 +648,7 @@ impl App for Page {
             q: LEVEL_FIRST,
             fx: Fx::new(),
             pop_ms: 0,
+            room: gfx::ROOM,
             meter: Meter::NEW,
             main: Button::new(ID_MAIN),
             again: Button::secondary(ID_AGAIN),
