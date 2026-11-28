@@ -31,6 +31,8 @@ const PAPER: [Rgb; 6] = [
     (0xFF, 0xB4, 0x54),
     (0xC9, 0xB8, 0xFF),
 ];
+const POP: [Rgb; 3] = [(0xFF, 0xFF, 0xFF), (0xFF, 0xE9, 0x9C), (0xFF, 0xB4, 0x54)];
+const RED: [Rgb; 3] = [(0xFF, 0x4D, 0x6A), (0xFF, 0xB0, 0xBE), (0xFF, 0xFF, 0xFF)];
 /// The colours of the motes in the air; the first is theirs alone, and a
 /// test looks for it.
 pub const MOTE: [Rgb; 2] = [(0xFF, 0xFB, 0xE0), (0xFF, 0xFF, 0xFF)];
@@ -203,6 +205,34 @@ impl Fx {
             drag: 1.6,
         };
         self.burst(at, &kind, &COLD, q);
+    }
+
+    /// What is left of a foe that was jumped on.
+    pub fn pop(&mut self, at: V3, q: u8) {
+        let kind = Burst {
+            count: 16,
+            out: 2.8,
+            up: 2.4,
+            size: 0.1,
+            life_ms: 520,
+            fall: 5.0,
+            drag: 2.0,
+        };
+        self.burst(at, &kind, &POP, q);
+    }
+
+    /// The figure was hit, or a heart was picked up: red either way.
+    pub fn heart(&mut self, at: V3, q: u8) {
+        let kind = Burst {
+            count: 12,
+            out: 2.0,
+            up: 3.0,
+            size: 0.085,
+            life_ms: 640,
+            fall: 6.0,
+            drag: 1.4,
+        };
+        self.burst(at, &kind, &RED, q);
     }
 
     /// Paper in every colour over the beacon.

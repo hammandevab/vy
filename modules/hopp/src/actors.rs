@@ -1,8 +1,9 @@
-//! What moves in the world: the figure, the coins and the beacon.
+//! What moves in the world: the figure, the foes, the coins, the hearts
+//! and the beacon.
 
-use crate::course::Course;
-use crate::gfx::{fog, glass, lit, mix, solid, Pen, Rgb, BACK, BOTTOM, FRONT, RING16, RING8};
-use crate::view::{turn, wave, Aabb, V3};
+use crate::course::{Course, Foe, Mob};
+use crate::gfx::{glass, lit, mix, solid, Pen, Rgb, BACK, BOTTOM, FRONT, RING16, RING8};
+use crate::view::{swing, turn, wave, Aabb, V3};
 use crate::world::World;
 use vy_sdk::prelude::*;
 
@@ -21,6 +22,17 @@ const GOLD_DARK: Rgb = (0xB4, 0x7C, 0x00);
 const GOLD_LIGHT: Rgb = (0xFF, 0xE9, 0x9C);
 const WHITE: Rgb = (0xFF, 0xFF, 0xFF);
 const PEDESTAL: Rgb = (0x6E, 0x5B, 0xB8);
+const WALKER: Rgb = (0xEE, 0x6A, 0x4C);
+const WALKER_DARK: Rgb = (0x8E, 0x32, 0x40);
+const SPIKED: Rgb = (0x4C, 0x50, 0x86);
+const SPIKED_DARK: Rgb = (0x2C, 0x2E, 0x56);
+const SPIKE: Rgb = (0xF4, 0xF6, 0xFF);
+const FLYER: Rgb = (0x8E, 0x6B, 0xE0);
+const WING: Rgb = (0xE8, 0xDE, 0xFF);
+const ANGRY: Rgb = (0xFF, 0xD2, 0x4A);
+/// The colour of a heart; a test looks for it.
+pub const HEART: Rgb = (0xFF, 0x4D, 0x6A);
+const HEART_LIGHT: Rgb = (0xFF, 0xB0, 0xBE);
 
 /// Towards the light: up, to the left and towards the eye. Unit length.
 const LIGHT: V3 = [-0.399_5, 0.799_0, -0.449_4];
@@ -79,27 +91,21 @@ pub fn coin(pen: &mut Pen, at: V3, i: usize, clock_ms: i32) -> Result<(), VyErro
     let thick = 0.2 * r * sin.abs();
     if pen.q >= 3 && thick > 0.5 {
         let side = if cos * sin > 0.0 { thick } else { -thick };
-        pen.round(
-            (x - side, y),
-            r * wide,
-            r,
-            ring,
-            solid(fog(GOLD_DARK, depth)),
-        )?;
+        pen.round((x - side, y), r * wide, r, ring, pen.tone(GOLD_DARK, depth))?;
     }
-    pen.round((x, y), r * wide, r, ring, solid(fog(GOLD_RIM, depth)))?;
+    pen.round((x, y), r * wide, r, ring, pen.tone(GOLD_RIM, depth))?;
     pen.round(
         (x, y),
         r * wide * 0.76,
         r * 0.76,
         ring,
-        solid(fog(GOLD, depth)),
+        pen.tone(GOLD, depth),
     )?;
     if pen.q >= 2 {
         let (a, b) = (0.3 * r * wide, 0.42 * r);
         pen.poly(
             &[(x, y - b), (x + a, y), (x, y + b), (x - a, y)],
-            solid(fog(GOLD_LIGHT, depth)),
+            pen.tone(GOLD_LIGHT, depth),
             0.0,
         )?;
     }
@@ -111,6 +117,284 @@ pub fn coin(pen: &mut Pen, at: V3, i: usize, clock_ms: i32) -> Result<(), VyErro
             let (gx, gy) = (x + 0.42 * r * wide, y - 0.5 * r);
             pen.rect(gx - s, gy - 0.75, 2.0 * s, 1.5, solid(WHITE))?;
             pen.rect(gx - 0.75, gy - s, 1.5, 2.0 * s, solid(WHITE))?;
+        }
+    }
+    Ok(())
+}
+
+/// The box of a foe at `clock_ms`, with what sticks out of it.
+pub fn mob_box(m: &Mob, clock_ms: i32) -> Aabb {
+    let mut b = m.body(clock_ms);
+    match m.kind {
+        Foe::Walker => b.max[1] += 0.08,
+        Foe::Spike => b.max[1] += 0.24,
+        Foe::Flyer => {
+            b.min[0] -= 0.34;
+            b.max[0] += 0.34;
+            b.min[1] -= 0.06;
+            b.max[1] += 0.26;
+        }
+    }
+    b
+}
+
+/// The box of a heart at `at`.
+pub fn heart_box(at: V3) -> Aabb {
+    Aabb {
+        min: [at[0] - 0.32, at[1] - 0.4, at[2] - 0.1],
+        max: [at[0] + 0.32, at[1] + 0.4, at[2] + 0.1],
+    }
+}
+
+/// A heart to pick up: its shape towards the eye, a little up and down.
+pub fn heart(pen: &mut Pen, at: V3, i: usize, clock_ms: i32) -> Result<(), VyError> {
+    let beat = clock_ms.wrapping_add(i as i32 * 311);
+    let bob = (wave(beat, 1400) - 0.5) * 0.14;
+    let Some((x, y, depth)) = pen.point([at[0], at[1] + bob, at[2]]) else {
+        return Ok(());
+    };
+    // It beats: a little larger twice in a row, then still.
+    let t = beat.rem_euclid(1100);
+    let swell = if t < 240 { 0.1 * wave(t, 120) } else { 0.0 };
+    let r = 0.3 * (1.0 + swell) * pen.px(depth);
+    if pen.q >= 4 {
+        pen.round((x, y), r * 1.7, r * 1.7, &RING8, glass(HEART_LIGHT, 0x36))?;
+    }
+    let shape = HEART_SHAPE.map(|(u, v)| (x + u * r, y - v * r));
+    pen.poly(&shape, pen.tone(HEART, depth), 0.0)?;
+    if pen.q >= 3 {
+        let s = 0.2 * r;
+        pen.rect(x - 0.52 * r, y - 0.52 * r, s, s, solid(HEART_LIGHT))?;
+    }
+    Ok(())
+}
+
+/// A heart around its middle, a unit to each side, up being up.
+const HEART_SHAPE: [(f32, f32); 12] = [
+    (0.0, -0.95),
+    (0.55, -0.42),
+    (0.95, 0.08),
+    (0.92, 0.55),
+    (0.58, 0.86),
+    (0.22, 0.78),
+    (0.0, 0.5),
+    (-0.22, 0.78),
+    (-0.58, 0.86),
+    (-0.92, 0.55),
+    (-0.95, 0.08),
+    (-0.55, -0.42),
+];
+
+/// A spike on a foe's back: the sides of it the eye is outside of.
+fn spike(pen: &mut Pen, foot: V3, half: f32, high: f32, depth: f32) -> Result<(), VyError> {
+    let [x, y, z] = foot;
+    let tip = [x, y + high, z];
+    let (l, r, n, f) = (x - half, x + half, z - half, z + half);
+    let sides = [
+        ([[l, y, n], tip, [r, y, n]], 0.9),
+        ([[r, y, n], tip, [r, y, f]], 0.7),
+        ([[l, y, f], tip, [l, y, n]], 0.78),
+        ([[r, y, f], tip, [l, y, f]], 0.6),
+    ];
+    for (side, shade) in sides {
+        pen.face(&side, pen.tone(lit(SPIKE, shade), depth))?;
+    }
+    Ok(())
+}
+
+/// A foe's eyes.
+struct Eyes {
+    /// The side of the foe they are on: how far away.
+    z: f32,
+    /// How high their middle is.
+    y: f32,
+    /// How far from the middle each is.
+    out: f32,
+    /// Half their width and height.
+    size: (f32, f32),
+    /// The way they look, -1 to 1.
+    look: f32,
+    white: Rgb,
+}
+
+/// Two eyes on the side of a foe at `x` that is towards the eye.
+fn eyes(pen: &mut Pen, x: f32, e: &Eyes) -> Result<(), VyError> {
+    let (w, h) = e.size;
+    let quad = |x: f32, w: f32, h: f32, z: f32| {
+        [
+            [x - w, e.y - h, z],
+            [x + w, e.y - h, z],
+            [x + w, e.y + h, z],
+            [x - w, e.y + h, z],
+        ]
+    };
+    for side in [-1.0f32, 1.0] {
+        let x = x + side * e.out;
+        pen.flat(&quad(x, w, h, e.z), solid(e.white), 0.0)?;
+        let p = 0.45 * w;
+        let pupil = quad(x + e.look * (w - p), p, (h * 0.7).min(p * 1.4), e.z - 0.004);
+        pen.flat(&pupil, EYE, 0.0)?;
+    }
+    Ok(())
+}
+
+/// A foe. It looks at the eye, whichever way it goes: the one that
+/// walks on two feet that step, the spiked one low under its spikes,
+/// the one that hovers between two wings that beat. Far off, and at
+/// the lowest level, each is a block in its colour.
+pub fn mob(pen: &mut Pen, m: &Mob, i: usize, clock_ms: i32) -> Result<(), VyError> {
+    let q = pen.q;
+    let clock = clock_ms.wrapping_add(i as i32 * 211);
+    let [x, y, z] = m.place(clock_ms);
+    let (h, tall) = (m.half(), m.tall());
+    let depth = pen.depth([x, y + tall / 2.0, z]);
+    let look = 0.8 * m.heading(clock_ms);
+    let (tint, dark) = match m.kind {
+        Foe::Walker => (WALKER, WALKER_DARK),
+        Foe::Spike => (SPIKED, SPIKED_DARK),
+        Foe::Flyer => (FLYER, WING),
+    };
+    // How tall it is in the window says how much of it is drawn.
+    let seen = tall * pen.fine(depth);
+    if q == 1 || seen < 9.0 {
+        let b = 0.85 * h;
+        pen.block([x - b, y, z - b], [x + b, y + tall, z + b], tint, depth, 0)?;
+        if m.kind == Foe::Spike {
+            spike(pen, [x, y + tall, z], 0.7 * b, 0.24, depth)?;
+        }
+        return Ok(());
+    }
+    let front = z - 0.8 * h - 0.004;
+    match m.kind {
+        Foe::Walker => {
+            // The feet step in turn, and the body rocks over them.
+            let step = swing(clock, 440);
+            let rock = 0.03 * (1.0 - step * step);
+            for side in [-1.0f32, 1.0] {
+                let lift = 0.07 * (side * step).max(0.0);
+                let fx = x + side * 0.17;
+                pen.block(
+                    [fx - 0.1, y + lift, z - 0.16],
+                    [fx + 0.1, y + lift + 0.13, z + 0.14],
+                    dark,
+                    depth,
+                    1 << BOTTOM,
+                )?;
+            }
+            let (low, high) = (y + 0.11 + rock, y + tall + rock);
+            pen.block(
+                [x - 0.9 * h, low, z - 0.8 * h],
+                [x + 0.9 * h, high, z + 0.8 * h],
+                tint,
+                depth,
+                0,
+            )?;
+            if q >= 3 {
+                // A tuft on its head and a lighter belly.
+                pen.block(
+                    [x - 0.07, high, z - 0.07],
+                    [x + 0.07, high + 0.08, z + 0.07],
+                    dark,
+                    depth,
+                    1 << BOTTOM,
+                )?;
+                let belly = [
+                    [x - 0.2, low + 0.02, front],
+                    [x + 0.2, low + 0.02, front],
+                    [x + 0.2, low + 0.14, front],
+                    [x - 0.2, low + 0.14, front],
+                ];
+                pen.flat(&belly, pen.tone(lit(tint, 1.18), depth), 0.0)?;
+            }
+            let e = Eyes {
+                z: front,
+                y: low + 0.3,
+                out: 0.13,
+                size: (0.075, 0.085),
+                look,
+                white: WHITE,
+            };
+            eyes(pen, x, &e)?;
+        }
+        Foe::Spike => {
+            let top = y + tall - 0.2;
+            pen.block(
+                [x - 0.92 * h, y, z - 0.8 * h],
+                [x + 0.92 * h, top, z + 0.8 * h],
+                tint,
+                depth,
+                0,
+            )?;
+            if q >= 3 {
+                // A dark band low on the side that is seen.
+                let band = [
+                    [x - 0.92 * h, y, front],
+                    [x + 0.92 * h, y, front],
+                    [x + 0.92 * h, y + 0.08, front],
+                    [x - 0.92 * h, y + 0.08, front],
+                ];
+                pen.flat(&band, pen.tone(dark, depth), 0.0)?;
+            }
+            // The spikes, the far ones first.
+            if q >= 3 && seen >= 20.0 {
+                for (sx, sz) in [(-0.17, 0.13), (0.17, 0.13), (-0.17, -0.13), (0.17, -0.13)] {
+                    spike(pen, [x + sx, top, z + sz], 0.13, 0.44, depth)?;
+                }
+            } else {
+                spike(pen, [x, top, z], 0.24, 0.44, depth)?;
+            }
+            let e = Eyes {
+                z: front,
+                y: y + 0.22,
+                out: 0.15,
+                size: (0.085, 0.04),
+                look,
+                white: ANGRY,
+            };
+            eyes(pen, x, &e)?;
+        }
+        Foe::Flyer => {
+            let bob = (wave(clock, 900) - 0.5) * 0.08;
+            let (low, high) = (y + 0.04 + bob, y + tall - 0.04 + bob);
+            let mid = (low + high) / 2.0;
+            let flap = swing(clock, 240) * 0.2;
+            // The wings beat: each a plate from the body out, the far
+            // edge up and down.
+            let wing = |side: f32| {
+                let (root, tip) = (x + side * 0.62 * h, x + side * (h + 0.34));
+                [
+                    [root, mid + 0.03, z - 0.14],
+                    [tip, mid + 0.08 + flap, z - 0.1],
+                    [tip, mid + 0.08 + flap, z + 0.16],
+                    [root, mid + 0.03, z + 0.16],
+                ]
+            };
+            let plate = pen.tone(dark, depth);
+            // Seen from above, wings that are down are behind the body.
+            if flap < 0.0 {
+                pen.flat(&wing(-1.0), plate, 0.0)?;
+                pen.flat(&wing(1.0), plate, 0.0)?;
+            }
+            pen.block(
+                [x - 0.66 * h, low, z - 0.6 * h],
+                [x + 0.66 * h, high, z + 0.6 * h],
+                tint,
+                depth,
+                0,
+            )?;
+            if flap >= 0.0 {
+                pen.flat(&wing(-1.0), plate, 0.0)?;
+                pen.flat(&wing(1.0), plate, 0.0)?;
+            }
+            let e = Eyes {
+                z: z - 0.6 * h - 0.004,
+                y: low + 0.19,
+                out: 0.11,
+                size: (0.06, 0.07),
+                look,
+                white: WHITE,
+            };
+            eyes(pen, x, &e)?;
         }
     }
     Ok(())
@@ -168,6 +452,10 @@ impl Limbs<'_, '_> {
 /// The figure: two feet, a body with arms and something on its back, a
 /// head with a face and an antenna.
 pub fn figure(pen: &mut Pen, world: &World) -> Result<(), VyError> {
+    // Just hit or put back, it blinks: seen and not seen by turns.
+    if world.hurt_ms > 0 && world.hurt_ms / 90 % 2 == 0 {
+        return Ok(());
+    }
     let q = pen.q;
     let clock = world.clock_ms;
     let tall = world.squash;
@@ -326,7 +614,7 @@ pub fn figure(pen: &mut Pen, world: &World) -> Result<(), VyError> {
             (b.0, b.1 + r),
             (b.0 - r, b.1),
         ];
-        limbs.pen.poly(&knob, solid(fog(GOLD, b.2)), 0.0)?;
+        limbs.pen.poly(&knob, limbs.pen.tone(GOLD, b.2), 0.0)?;
     }
     Ok(())
 }
@@ -404,7 +692,7 @@ pub fn beacon(pen: &mut Pen, world: &World) -> Result<(), VyError> {
             } else {
                 [a, b, apex]
             };
-            pen.face(&at, solid(fog(tint, far)))?;
+            pen.face(&at, pen.tone(tint, far))?;
         }
     }
     if pen.q >= 5 {

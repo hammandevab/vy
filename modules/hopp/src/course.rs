@@ -353,7 +353,7 @@ const FIRST_TREES: [Tree; 28] = [
 ];
 
 /// One course.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Course {
     /// Its number, from 1.
     pub number: u8,
@@ -380,6 +380,13 @@ pub struct Course {
     pub look: u8,
     /// The time a run that earns no more for its speed takes.
     pub par_ms: i32,
+}
+
+/// A course is said by its number: what is in it is too much to read.
+impl core::fmt::Debug for Course {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Course {}", self.number)
+    }
 }
 
 impl Course {

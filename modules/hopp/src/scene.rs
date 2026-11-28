@@ -13,9 +13,10 @@
 
 use crate::course::{Course, Kind, Slab, ISLE_THICK};
 use crate::gfx::{
-    between, fog, glass, lit, mix, solid, Pen, Rgb, BACK, BOTTOM, FRONT, HAZE, LEFT, RIGHT, RING16,
-    RING8, SHADE, TOP,
+    between, glass, lit, mix, solid, Pen, Rgb, BACK, BOTTOM, FRONT, LEFT, RIGHT, RING16, RING8,
+    SHADE, TOP,
 };
+use crate::look::Earth;
 use crate::view::{hash, swing, wave, Aabb, TILT_COS, TILT_SIN, V3};
 use crate::world::{World, FALL_Y};
 use vy_sdk::math::{floor, round};
@@ -26,20 +27,11 @@ use vy_sdk::prelude::*;
 pub const SEA_Y: f32 = -26.0;
 /// See [`SEA_Y`].
 pub const CLOUD_Y: f32 = -15.0;
-/// The sea's colour under the eye; further off it goes over into the air.
-const SEA: Rgb = (0x2E, 0x8A, 0xD4);
-const SEA_FAR: Rgb = (0x86, 0xC6, 0xF0);
 /// How far off the sea has taken the air's colour, and where it ends.
 const SEA_HAZE_AT: f32 = 240.0;
 const SEA_END: f32 = 700.0;
 /// The waves' crests are this far apart.
 const WAVE: f32 = 3.0;
-const SKY_HIGH: Rgb = (0x74, 0xC4, 0xFF);
-const SKY_LOW: Rgb = (0xDD, 0xF2, 0xFF);
-const SUN: Rgb = (0xFF, 0xF1, 0xB8);
-const CLOUD: Rgb = (0xFF, 0xFF, 0xFF);
-const CLOUD_SHADE: Rgb = (0xD0, 0xE4, 0xF6);
-const GLINT: Rgb = (0xF4, 0xFB, 0xFF);
 /// The air over what lies at the height of the low islands.
 const LOW_AIR: f32 = 0.42;
 /// Islands with their top below this are the low ones: under where a
@@ -52,42 +44,17 @@ const POLE: Rgb = (0x3A, 0x3D, 0x66);
 const FLAG_ON: Rgb = (0xFF, 0x6F, 0xA3);
 const FLAG_OFF: Rgb = (0xF4, 0xF6, 0xFF);
 const BARK: Rgb = (0x8E, 0x5E, 0x48);
-const LEAF_DARK: Rgb = (0x2A, 0x90, 0x6C);
-const LEAF_LIGHT: Rgb = (0x58, 0xC8, 0x92);
-const BLOOM_DARK: Rgb = (0xF0, 0x78, 0xA8);
-const BLOOM_LIGHT: Rgb = (0xFF, 0xB8, 0xD2);
 const PETALS: [Rgb; 4] = [
     (0xFF, 0xFF, 0xFF),
     (0xFF, 0xE0, 0x66),
     (0xFF, 0x9E, 0xC2),
     (0xFF, 0xFF, 0xFF),
 ];
-const BLADES: [Rgb; 2] = [(0x4C, 0xB8, 0x8C), (0x9C, 0xE8, 0xC4)];
 const STEEL: Rgb = (0x5A, 0x5F, 0x80);
 const FLAME: Rgb = (0xFF, 0x9A, 0x3C);
 const FLAME_CORE: Rgb = (0xFF, 0xE9, 0x9C);
 
-/// The colours of an island: the edge of its top, the top, the darker
-/// squares on it, the lip over its sides, the sides, the rock under it.
-pub struct Earth {
-    edge: Rgb,
-    /// The top; a test looks for it.
-    pub top: Rgb,
-    tile: Rgb,
-    lip: Rgb,
-    wall: Rgb,
-    rock: Rgb,
-}
-
-/// The colours of the islands of earth.
-pub const GRASS: Earth = Earth {
-    edge: (0x8E, 0xE2, 0xBE),
-    top: (0x6E, 0xD3, 0xA8),
-    tile: (0x60, 0xC6, 0x9A),
-    lip: (0x3C, 0xA7, 0x7E),
-    wall: (0x6C, 0x70, 0xB2),
-    rock: (0x5E, 0x60, 0x96),
-};
+/// The last island is of another stuff, whatever the course looks like.
 const CRYSTAL: Earth = Earth {
     edge: (0xFF, 0xD7, 0x5E),
     top: (0xC9, 0xB8, 0xFF),
@@ -215,16 +182,20 @@ pub fn backdrop(pen: &mut Pen, clock_ms: i32) -> Result<(), VyError> {
         let n = 2 + 2 * i32::from(pen.q);
         for i in 0..n {
             let (a, b) = (top * i as f32 / n as f32, top * (i + 1) as f32 / n as f32);
-            let c = mix(SKY_HIGH, SKY_LOW, i as f32 / (n - 1) as f32);
+            let c = mix(
+                pen.look.sky_high,
+                pen.look.sky_low,
+                i as f32 / (n - 1) as f32,
+            );
             pen.rect(0.0, a, w, b - a, solid(c))?;
         }
         let r = 0.07 * w.min(h);
         let at = (w * 0.74, top - r * 1.9);
         if pen.q >= 3 {
-            pen.round(at, r * 1.5, r * 1.5, &RING16, glass(SUN, 0x50))?;
-            pen.round(at, r, r, &RING16, solid(SUN))?;
+            pen.round(at, r * 1.5, r * 1.5, &RING16, glass(pen.look.sun, 0x50))?;
+            pen.round(at, r, r, &RING16, solid(pen.look.sun))?;
         } else {
-            pen.round(at, r, r, &RING8, solid(SUN))?;
+            pen.round(at, r, r, &RING8, solid(pen.look.sun))?;
         }
     }
     sea(pen, clock_ms, top)?;
@@ -277,7 +248,7 @@ fn sea(pen: &mut Pen, clock_ms: i32, top: f32) -> Result<(), VyError> {
         let lane = next.div_euclid(step);
         let light = if lane & 1 == 0 { 1.0 } else { 0.93 }
             + 0.035 * swing(clock_ms.wrapping_add(lane.wrapping_mul(613)), 4200);
-        let c = mix(lit(SEA, light), HAZE, t * (2.0 - t));
+        let c = mix(lit(pen.look.sea, light), pen.look.haze, t * (2.0 - t));
         pen.rect(0.0, y, w, below - y, solid(c))?;
         below = y;
         k = next;
@@ -334,7 +305,11 @@ fn glints(pen: &mut Pen, clock_ms: i32) -> Result<(), VyError> {
             let e = cam.to_eye(p);
             let (x, y) = cam.to_window(e);
             let wide = (0.5 + glow) * 0.9 * cam.focal / e[2];
-            let c = mix(GLINT, SEA_FAR, (dz / reach).clamp(0.0, 1.0) * 0.7);
+            let c = mix(
+                pen.look.glint,
+                pen.look.sea_far,
+                (dz / reach).clamp(0.0, 1.0) * 0.7,
+            );
             pen.rect(x - wide / 2.0, y, wide, (wide * 0.14).max(1.0), solid(c))?;
         }
     }
@@ -388,8 +363,8 @@ fn clouds(pen: &mut Pen, clock_ms: i32) -> Result<(), VyError> {
             let (x, y) = cam.to_window(e);
             let s = (5.0 + 5.0 * part(n, 12)) * cam.focal / e[2];
             let t = ((e[2] - 30.0) / 150.0).clamp(0.0, 0.85);
-            let white = solid(mix(CLOUD, HAZE, t));
-            let shade = solid(mix(CLOUD_SHADE, HAZE, t));
+            let white = solid(mix(pen.look.cloud, pen.look.haze, t));
+            let shade = solid(mix(pen.look.cloud_shade, pen.look.haze, t));
             pen.pill(x - 0.50 * s, y - 0.10 * s, s, 0.22 * s, shade)?;
             pen.pill(x - 0.46 * s, y - 0.17 * s, 0.92 * s, 0.22 * s, white)?;
             pen.pill(x - 0.28 * s, y - 0.30 * s, 0.42 * s, 0.20 * s, white)?;
@@ -603,7 +578,7 @@ fn sprinkle(
         p[1] += 0.05;
         pen.speck(p, 0.09, 2.0, petals[(n >> 7 & 3) as usize])?;
     }
-    let greens = BLADES.map(|c| pen.tone(c, depth));
+    let greens = pen.look.blades.map(|c| pen.tone(c, depth));
     for k in 0..(area * blades) as u32 {
         if !pen.room() {
             return Ok(());
@@ -813,7 +788,7 @@ fn mover(pen: &mut Pen, i: usize, b: &Aabb, s: &Slab, stage: &Stage) -> Result<(
     let edge = if pen.q >= 2 { MOVER_EDGE } else { MOVER_TOP };
     if !pen.face(
         &square(min[0], max[0], min[2], max[2], y),
-        solid(fog(edge, depth)),
+        pen.tone(edge, depth),
     )? {
         return Ok(());
     }
@@ -827,7 +802,7 @@ fn mover(pen: &mut Pen, i: usize, b: &Aabb, s: &Slab, stage: &Stage) -> Result<(
                 max[2] - EDGE,
                 y,
             ),
-            solid(fog(MOVER_TOP, depth)),
+            pen.tone(MOVER_TOP, depth),
             0.0,
         )?;
         // Two arrows along the way it goes: out in the first half of its
@@ -847,7 +822,7 @@ fn mover(pen: &mut Pen, i: usize, b: &Aabb, s: &Slab, stage: &Stage) -> Result<(
         for n in 0..2 {
             let beat = wave(clock.wrapping_sub(n * 220), 880);
             let glow = if moving { 0.35 + 0.65 * beat } else { 0.2 };
-            let color = solid(fog(mix(MOVER_TOP, MOVER_MARK, glow), depth));
+            let color = pen.tone(mix(MOVER_TOP, MOVER_MARK, glow), depth);
             let o = (n as f32 - 0.5) * 0.62 * half * way;
             // An arrow head: along, across, in parts of `half`.
             let shape = [
@@ -910,7 +885,7 @@ fn spring(pen: &mut Pen, i: usize, b: &Aabb, stage: &Stage) -> Result<(), VyErro
     )?;
     if !pen.face(
         &square(min[0], max[0], min[2], max[2], y),
-        solid(fog(SPRING_TOP, depth)),
+        pen.tone(SPRING_TOP, depth),
     )? {
         return Ok(());
     }
@@ -924,8 +899,8 @@ fn spring(pen: &mut Pen, i: usize, b: &Aabb, stage: &Stage) -> Result<(), VyErro
                 y,
             )
         };
-        pen.flat(&ring(0.2), solid(fog(SPRING_RING, depth)), 0.0)?;
-        pen.flat(&ring(0.38), solid(fog(SPRING_TOP, depth)), 0.0)?;
+        pen.flat(&ring(0.2), pen.tone(SPRING_RING, depth), 0.0)?;
+        pen.flat(&ring(0.38), pen.tone(SPRING_TOP, depth), 0.0)?;
     }
     cast(
         pen,
@@ -942,8 +917,9 @@ pub fn slab(pen: &mut Pen, i: usize, b: &Aabb, stage: &Stage) -> Result<(), VyEr
     let s = &c.slabs[i];
     let seed = i as u32 * 31 + 7;
     let clock = stage.world.clock_ms;
+    let earth = &pen.look.earth;
     match s.kind {
-        Kind::Ground => island(pen, c, b, &GRASS, seed, pen.q, Some((i, stage)), clock),
+        Kind::Ground => island(pen, c, b, earth, seed, pen.q, Some((i, stage)), clock),
         Kind::Goal => island(pen, c, b, &CRYSTAL, seed, pen.q, Some((i, stage)), clock),
         Kind::Mover => mover(pen, i, b, s, stage),
         Kind::Spring => spring(pen, i, b, stage),
@@ -961,11 +937,12 @@ pub fn isle(pen: &mut Pen, c: &Course, n: usize, clock_ms: i32) -> Result<(), Vy
     } else {
         [1, 1, 2, 2, 2][usize::from(pen.q.clamp(1, 5) - 1)]
     };
+    let earth = &pen.look.earth;
     let mut drawn = island(
         pen,
         c,
         &isle_slab(c, n),
-        &GRASS,
+        earth,
         n as u32 * 53 + 1009,
         q,
         None,
@@ -1003,9 +980,9 @@ pub fn tree(pen: &mut Pen, c: &Course, n: usize, clock_ms: i32) -> Result<(), Vy
         0.0
     };
     let (dark, light) = if t.bloom {
-        (BLOOM_DARK, BLOOM_LIGHT)
+        pen.look.bloom
     } else {
-        (LEAF_DARK, LEAF_LIGHT)
+        pen.look.leaf
     };
     let piece = |pen: &mut Pen, k: u8| {
         let f = f32::from(k) / f32::from(pieces);
@@ -1053,7 +1030,7 @@ pub fn flag(pen: &mut Pen, c: &Course, i: usize, on: bool, clock_ms: i32) -> Res
         return Ok(());
     };
     let width = (0.045 * pen.px(a.2)).max(2.0);
-    pen.line(&[(a.0, a.1), (b.0, b.1)], solid(fog(POLE, a.2)), width)?;
+    pen.line(&[(a.0, a.1), (b.0, b.1)], pen.tone(POLE, a.2), width)?;
     let color = if on { FLAG_ON } else { FLAG_OFF };
     // How far the cloth is lifted `u` of the way out.
     let lift = |u: f32| (wave(clock_ms.wrapping_sub((u * 380.0) as i32), 900) - 0.5) * 0.11 * u;
@@ -1071,10 +1048,10 @@ pub fn flag(pen: &mut Pen, c: &Course, i: usize, on: bool, clock_ms: i32) -> Res
             [x + 0.6, y + 0.86 + t, z],
             [x + 0.3, y + 0.81 + m, z],
         ];
-        pen.flat(&inner, solid(fog(color, a.2)), 0.5)?;
-        pen.flat(&outer, solid(fog(lit(color, 0.9), a.2)), 0.5)?;
+        pen.flat(&inner, pen.tone(color, a.2), 0.5)?;
+        pen.flat(&outer, pen.tone(lit(color, 0.9), a.2), 0.5)?;
         if on && pen.q >= 4 {
-            pen.speck([x, y + 1.26, z], 0.1, 3.0, solid(fog(SUN, a.2)))?;
+            pen.speck([x, y + 1.26, z], 0.1, 3.0, pen.tone(pen.look.sun, a.2))?;
         }
         Ok(())
     } else {
@@ -1085,7 +1062,7 @@ pub fn flag(pen: &mut Pen, c: &Course, i: usize, on: bool, clock_ms: i32) -> Res
                 [x + 0.52, y + 0.98 + t, z],
                 [x, y + 0.76, z],
             ],
-            solid(fog(color, a.2)),
+            pen.tone(color, a.2),
             0.0,
         )
     }

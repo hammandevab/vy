@@ -9,6 +9,7 @@ use super::*;
 use actors::EYE;
 use course::{offset, Foe, Mob};
 use gfx::{fog, solid, Pen, ROOM};
+use look::LOOKS;
 use view::{clip_near, hides, order, sqrt, turn, TILT_COS, TILT_SIN};
 use vy_sdk::mock;
 use world::{Input as Keys, GRAVITY, HALF, JUMP, MAX_FRAME_MS, RUN, STEP_MS};
@@ -996,8 +997,10 @@ fn every_course_can_be_finished_with_every_coin() {
     }
 }
 
+/// A page in a window, with storage granted and nothing kept.
 fn page(width: f32, height: f32) -> Page {
     mock::reset();
+    mock::with(|h| h.caps.storage = true);
     Page::init(
         Window {
             width,
@@ -1046,8 +1049,16 @@ fn at_rest_the_page_asks_for_nothing() {
     let said = texts();
     assert!(said.iter().any(|t| t == "Hopp"));
     assert!(said.iter().any(|t| t.starts_with("Plattformsspel i 3D")));
-    assert!(said.iter().any(|t| t == "Mynt 0 av 12 · Tid 0:00 · Fall 0"));
-    assert!(said.iter().any(|t| t == "Börja"));
+    assert!(said
+        .iter()
+        .any(|t| t == "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"));
+    assert!(said
+        .iter()
+        .any(|t| t == "Bana 1 av 24, Ängarna. Vänster och höger väljer bana."));
+    assert!(said.iter().any(|t| t == "Topplistan är tom."));
+    for button in ["Börja", "Förra", "Nästa"] {
+        assert!(said.iter().any(|t| t == button), "{button}");
+    }
     mock::with(|h| {
         let button = h.sem.iter().find(|n| n.text == "Börja").unwrap();
         assert_eq!(button.id, ID_MAIN);
@@ -1083,7 +1094,7 @@ fn start_run_pause() {
     assert_eq!(requests(), asked, "paused, the page is at rest");
     assert_eq!(p.world, was);
     let said = texts();
-    assert!(said.iter().any(|t| t == "Fortsätt") && said.iter().any(|t| t == "Börja om"));
+    assert!(said.iter().any(|t| t == "Fortsätt") && said.iter().any(|t| t == "Avsluta"));
 
     assert!(press(&mut p, key::ESCAPE));
     assert_eq!(p.phase, Phase::Running);
@@ -1144,15 +1155,18 @@ fn the_keys_of_the_game_come_first() {
     // Enter on the focused pause button pauses.
     assert!(press(&mut p, key::ENTER));
     assert_eq!(p.phase, Phase::Paused);
-    // A press on "Börja om" starts from the beginning.
+    // A press on "Avsluta" ends the run; Enter then goes back to the
+    // start, where the course is as it was before anyone played.
     let l = p.layout();
     assert!(p.event(Event::PointerDown {
-        x: l.again.x + 8.0,
-        y: l.again.y + 8.0,
+        x: l.quit.x + 8.0,
+        y: l.quit.y + 8.0,
         button: button::PRIMARY,
         modifiers: Modifiers::default(),
     }));
-    assert_eq!((p.phase, &p.world), (Phase::Running, &World::new(first())));
+    assert_eq!(p.phase, Phase::Over);
+    assert!(press(&mut p, key::ENTER));
+    assert_eq!((p.phase, &p.world), (Phase::Ready, &World::new(first())));
 }
 
 /// What a frame's world sent, by the page's own ops: its drawing ops
@@ -1308,7 +1322,7 @@ fn narrow() {
     assert!(p.layout().narrow);
     assert!(texts()
         .iter()
-        .any(|t| t == "Mynt 0 av 12 · Tid 0:00 · Fall 0"));
+        .any(|t| t == "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"));
     assert!(texts()
         .iter()
         .any(|t| t.starts_with("Grafik 3 av 5 · ") && t.contains(" ritsteg · ")));
@@ -1318,7 +1332,7 @@ fn narrow() {
                 .iter()
                 .any(|o| matches!(o, mock::Op::Text { text, .. } if wanted(text)))
         };
-        assert!(drawn(&|t| t == "0/12 · 0:00"));
+        assert!(drawn(&|t| t == "B1 · 3 liv · 0"));
         assert!(drawn(
             &|t| t.starts_with("Grafik 3 av 5 · ") && t.ends_with(" steg")
         ));
@@ -1368,11 +1382,12 @@ fn play_through(p: &mut Page) -> (Vec<Vec<mock::Op>>, u32, u32) {
     (frames, most, dearest)
 }
 
-/// The bot plays the page to the beacon with every coin and no fall, at
-/// every level and in a narrow window too. No frame on the way is
-/// reckoned to cost what would make the pen draw plainly, and nothing is
-/// refused by the host. At the beacon the page is at rest and says so,
-/// with paper in the air; Enter plays again.
+/// The bot plays the page to the first beacon with every coin and no
+/// fall, at every level and in a narrow window too. No frame on the way
+/// is reckoned to cost what would make the pen draw plainly, and nothing
+/// is refused by the host. At the beacon the page is at rest and says
+/// what the course earned, with paper in the air; Enter goes on to the
+/// next course with the hearts and the points the run has.
 #[test]
 fn the_page_can_be_played_to_the_end() {
     for (q, most_ops) in [(1u8, 200), (3, 1100), (5, 3000)] {
@@ -1384,7 +1399,7 @@ fn the_page_can_be_played_to_the_end() {
                 "level {q} in {w} x {h}: {} frames, at most {most} ops, {dearest} fuel reckoned",
                 frames.len()
             );
-            assert_eq!((p.phase, p.q), (Phase::Won, q));
+            assert_eq!((p.phase, p.q), (Phase::Cleared, q));
             assert_eq!((p.world.coins(), p.world.falls), (12, 0));
             assert!(most <= most_ops, "{most} ops in a frame");
             assert!(dearest < ROOM, "{dearest} of {ROOM}");
@@ -1408,18 +1423,29 @@ fn the_page_can_be_played_to_the_end() {
         "and so is its picture"
     );
     let said = texts();
-    assert!(said.iter().any(|t| t == "Framme!") && said.iter().any(|t| t == "Spela igen"));
+    assert!(said.iter().any(|t| t == "Bana 1 klar") && said.iter().any(|t| t == "Nästa bana"));
     assert!(said.iter().any(|t| t.starts_with("Mynt 12 av 12 · Tid ")));
+    // Twelve coins, the beacon, every coin, and the seconds under the
+    // course's time.
+    let seconds = (c1().par_ms - p.world.clock_ms) / 1000;
+    assert!(seconds > 15, "{seconds}");
+    let earned = 1200 + 500 + 500 + 10 * seconds as u32;
+    assert_eq!((p.banked, p.score()), (earned, earned));
+    assert!(said
+        .iter()
+        .any(|t| *t == format!("Poäng {}.", points(earned))));
     assert!(
         !press(&mut p, key::SPACE),
-        "Space does not start a new game by mistake"
+        "Space does not go on by mistake"
     );
     assert!(press(&mut p, key::ENTER));
     assert_eq!(
         (p.phase, &p.world),
-        (Phase::Running, &World::new(Rc::new(c1().clone())))
+        (Phase::Running, &World::new(courses()[1].clone()))
     );
-    assert_eq!(p.fx.live(), 0, "a new game has clean air");
+    assert_eq!(p.score(), earned);
+    assert_eq!(p.fx.live(), 0, "a new course has clean air");
+    assert_eq!(p.board.cleared, 1, "the first course is finished");
 }
 
 /// The same keys at the same times give the same display lists, frame
@@ -1469,7 +1495,12 @@ fn the_page_draws_the_hidden_first() {
         // within its edge.
         let top = |i: usize| {
             let s = &c1().slabs[i];
-            solid(fog(scene::GRASS.top, cam.to_eye([s.x, s.top, s.z])[2])).0
+            solid(fog(
+                LOOKS[0].earth.top,
+                cam.to_eye([s.x, s.top, s.z])[2],
+                LOOKS[0].haze,
+            ))
+            .0
         };
         // The first path in that colour around where the middle of the
         // platform's top is in the window.
@@ -1526,6 +1557,7 @@ fn the_sea_and_the_sky_fill_the_window() {
     ] {
         for q in 1..=5u8 {
             mock::reset();
+            mock::with(|h| h.caps.storage = true);
             let mut p = Page::init(
                 Window {
                     width: w,
@@ -1602,7 +1634,7 @@ impl App for Sketch {
             height: 600.0,
             scale: 1.0,
         };
-        let mut pen = Pen::new(f, cam, self.q, window, ROOM);
+        let mut pen = Pen::new(f, cam, self.q, window, ROOM, &LOOKS[0]);
         if let Some(draw) = self.draw.take() {
             draw(&mut pen);
         }
@@ -1620,6 +1652,7 @@ impl App for Sketch {
 /// origin, and what it has sent.
 fn with_pen(q: u8, draw: impl FnOnce(&mut Pen) + 'static) -> Vec<mock::Op> {
     mock::reset();
+    mock::with(|h| h.caps.storage = true);
     let mut sketch = Sketch {
         q,
         draw: Some(Box::new(draw)),
@@ -2234,7 +2267,7 @@ fn the_highest_level_fits_a_frame() {
         let (_, most, dearest) = play_through(&mut p);
         eprintln!("level 5 in {w} x {h}: at most {most} ops, {dearest} fuel reckoned");
         assert!(dearest < ROOM, "{w} x {h}: {dearest} of {ROOM}");
-        assert_eq!((p.phase, p.q), (Phase::Won, 5));
+        assert_eq!((p.phase, p.q), (Phase::Cleared, 5));
         reckoned.push(dearest as f32);
     }
     assert!(
@@ -2407,11 +2440,12 @@ fn a_frame_with_too_little_room_is_finished_plainly() {
     }
 }
 
-/// The key events of a whole game by the bot through the page at one
-/// level, as lines of a conformance case (`conformance/cases.toml`):
-/// what `events = [..]` holds, without the braces. The headless clock
-/// gives every frame 16 ms.
-fn bots_script(level: u8) -> Vec<String> {
+/// The key events of the bot's game on one course through the page at
+/// one level, as lines of a conformance case (`conformance/cases.toml`):
+/// what `events = [..]` holds, without the braces, and the frames the
+/// case runs. The game is the whole course, or its first `most` frames.
+/// The headless clock gives every frame 16 ms.
+fn bots_script(course: u8, level: u8, most: Option<u32>) -> (Vec<String>, u32) {
     let mut p = page(1280.0, 800.0);
     let mut events: Vec<String> = Vec::new();
     // Frames since the last event.
@@ -2429,17 +2463,25 @@ fn bots_script(level: u8) -> Vec<String> {
     event(&mut since, "key_down", digit);
     press(&mut p, digit);
     event(&mut since, "key_up", digit);
+    // The right arrow chooses the course.
+    for _ in 1..course {
+        event(&mut since, "key_down", key::RIGHT);
+        press(&mut p, key::RIGHT);
+        event(&mut since, "key_up", key::RIGHT);
+    }
+    assert_eq!(p.world.course.number, course);
     event(&mut since, "key_down", key::ENTER);
     assert!(press(&mut p, key::ENTER));
     frame(&mut p, 0);
     since += 1;
+    let mut frames = 1;
     event(&mut since, "key_up", key::ENTER);
     // The jump key is held from the start, and let go for a moment
     // before each new press, as a finger does it.
     let mut held = vec![key::SPACE];
     event(&mut since, "key_down", key::SPACE);
     let mut bot = Bot::new(&p.world.course, Pace::Steady);
-    while p.phase == Phase::Running {
+    while p.phase == Phase::Running && most.is_none_or(|most| frames < most) {
         let m = bot.play(&p.world);
         let mut want = vec![key::SPACE];
         for (on, code) in [
@@ -2467,11 +2509,16 @@ fn bots_script(level: u8) -> Vec<String> {
         }
         frame(&mut p, m.dt_ms);
         since += 1;
+        frames += 1;
         assert!(since < 4000, "leg {} at {:?}", bot.leg, p.world.pos);
     }
-    assert_eq!((p.phase, p.q), (Phase::Won, level));
-    assert_eq!((p.world.coins(), p.world.falls), (12, 0));
-    events
+    assert_eq!(p.q, level);
+    assert_eq!((p.world.falls, p.world.hits), (0, 0));
+    if most.is_none() {
+        assert_eq!(p.phase, Phase::Cleared);
+        assert_eq!(p.world.coins(), p.world.course.coins.len() as u32);
+    }
+    (events, frames)
 }
 
 /// The conformance case that plays a whole game at the highest level
@@ -2480,7 +2527,7 @@ fn bots_script(level: u8) -> Vec<String> {
 /// this says what the case's events are to be.
 #[test]
 fn the_conformance_case_is_the_bots_game() {
-    let script = bots_script(5);
+    let (script, _) = bots_script(1, 5, None);
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance/cases.toml");
     let cases = std::fs::read_to_string(path).unwrap();
     let case = cases
@@ -2803,4 +2850,35 @@ fn dump() {
     }
     eprintln!("coins {:?}", c.coins);
     eprintln!("hearts {:?}", c.hearts);
+}
+
+/// Writes cases to look at into `/tmp/hopp/root/conformance/cases.toml`.
+#[test]
+#[ignore]
+fn look() {
+    let mut out = String::new();
+    let mut case = |name: &str, script: (Vec<String>, u32), w: u32, h: u32| {
+        out += &format!(
+            "[[case]]\nname = \"{name}\"\nmodule = \"hopp\"\nsemantic = \"{name}\"\nwidth = {w}\nheight = {h}\nscale = 1\nframes = {}\ncapabilities = [\"storage\"]\nevents = [\n",
+            script.1 + 1
+        );
+        for e in script.0 {
+            out += &format!("  {{{e}}},\n");
+        }
+        out += "]\n\n";
+    };
+    let spec = std::env::var("LOOK").unwrap_or_default();
+    for part in spec.split_whitespace() {
+        let f: Vec<u32> = part.split(',').map(|n| n.parse().unwrap()).collect();
+        let (course, level, most) = (f[0] as u8, f[1] as u8, f[2]);
+        let (w, h) = (*f.get(3).unwrap_or(&1280), *f.get(4).unwrap_or(&800));
+        let most = (most > 0).then_some(most);
+        case(
+            &format!("c{course}-q{level}-f{}", f[2]),
+            bots_script(course, level, most),
+            w,
+            h,
+        );
+    }
+    std::fs::write("/tmp/hopp/root/conformance/cases.toml", out).unwrap();
 }

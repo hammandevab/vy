@@ -20,6 +20,7 @@
 //! draws plainly for the rest of a frame that would cost too much
 //! ([`ROOM`]).
 
+use crate::look::Look;
 use crate::view::{clip_near, Camera, FAR, NEAR, V3};
 use vy_sdk::math::snap;
 use vy_sdk::prelude::*;
@@ -27,8 +28,6 @@ use vy_sdk::prelude::*;
 /// A colour without its opacity.
 pub type Rgb = (u8, u8, u8);
 
-/// What everything fades into with distance: the air over the sea.
-pub const HAZE: Rgb = (0xCB, 0xE9, 0xF8);
 /// Where the fog begins, how far it then takes to reach its most, and
 /// what its most is.
 const FOG_FROM: f32 = 14.0;
@@ -139,10 +138,10 @@ pub fn lit(c: Rgb, shade: f32) -> Rgb {
     (part(c.0), part(c.1), part(c.2))
 }
 
-/// `c` as it looks `depth` away.
-pub fn fog(c: Rgb, depth: f32) -> Rgb {
+/// `c` as it looks `depth` away, through air of the colour `haze`.
+pub fn fog(c: Rgb, depth: f32, haze: Rgb) -> Rgb {
     let t = ((depth - FOG_FROM) / FOG_OVER).clamp(0.0, 1.0) * FOG_MOST;
-    mix(c, HAZE, t)
+    mix(c, haze, t)
 }
 
 /// The eight corners of a box between `min` and `max`.
@@ -175,6 +174,8 @@ pub struct Pen<'a> {
     pub cam: Camera,
     /// How much to draw, 1 to 5.
     pub q: u8,
+    /// The colours of the course.
+    pub look: &'static Look,
     /// The window.
     pub size: (f32, f32),
     /// Physical pixels per logical.
@@ -197,11 +198,19 @@ pub struct Pen<'a> {
 
 impl<'a> Pen<'a> {
     /// A pen for one frame.
-    pub fn new(f: &'a mut Frame, cam: Camera, q: u8, window: Window, limit: u32) -> Self {
+    pub fn new(
+        f: &'a mut Frame,
+        cam: Camera,
+        q: u8,
+        window: Window,
+        limit: u32,
+        look: &'static Look,
+    ) -> Self {
         Self {
             f,
             cam,
             q,
+            look,
             size: (window.width, window.height),
             scale: window.scale,
             bytes: 0,
@@ -272,9 +281,9 @@ impl<'a> Pen<'a> {
 
     /// `c` as it is seen `depth` away through the air there is now.
     pub fn tone(&self, c: Rgb, depth: f32) -> Color {
-        let c = fog(c, depth);
+        let c = fog(c, depth, self.look.haze);
         solid(if self.air > 0.0 {
-            mix(c, HAZE, self.air)
+            mix(c, self.look.haze, self.air)
         } else {
             c
         })
