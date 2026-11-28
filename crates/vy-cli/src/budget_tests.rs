@@ -28,6 +28,8 @@ mod key {
     pub const D: i32 = 0x07;
     pub const SPACE: i32 = 0x2C;
     pub const ONE: i32 = 0x1E;
+    pub const RIGHT: i32 = 0x4F;
+    pub const ENTER: i32 = 0x28;
 }
 
 /// The compiled code of the modules these tests start, by name. A test
@@ -1588,26 +1590,30 @@ fn spec_5_3_3_kalkyl_long_texts_keep_the_budget() {
 }
 
 /// SPEC-5.3.3, SPEC-12.2.4: `hopp` through a long run. The game asks for a
-/// frame after every frame, so its cost is every frame's: 720 frames at
-/// its highest level of graphics in each of seven windows, from a strip
-/// 100 high to a screen on its side, and at its lowest and its middle
-/// level, with a jump at every sixteenth, the figure running away and at
-/// times to the side, off the edge and back from the start, keep the
-/// budget, and the rasterizer keeps its own.
+/// frame after every frame, so its cost is every frame's: 700 frames and
+/// more on its first course at its highest level of graphics in each of
+/// seven windows, from a strip 100 high to a screen on its side, at its
+/// lowest and its middle level, and on three of the courses it builds
+/// from their numbers, the ones that cost the most, with a jump at
+/// every sixteenth, the figure running away and at times to the side,
+/// off the edge and back from the flag until the last heart is gone and
+/// the run starts again, keep the budget, and the rasterizer keeps its
+/// own.
 ///
 /// The page says in its line at the bottom about how much of the budget
 /// its frame took, which it cannot see and so reckons from what it sent
 /// (`modules/hopp/src/gfx.rs`); on that reckoning it draws plainly before
 /// a frame costs too much. Here every frame's line is held against what
 /// the runtime charged for that frame: never more than four hundredths
-/// of the budget under, never more than five and a half over.
+/// of the budget under or over.
 #[test]
 fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
     // The highest level also in windows that are low and wide, where the
     // eye sees the most sea and the most of the world at once (granskning
     // 0021:1), and in one standing on its side.
-    let runs: [(i32, &[(u32, u32)]); 3] = [
+    let runs: [(u32, i32, &[(u32, u32)]); 10] = [
         (
+            1,
             5,
             &[
                 (800, 600),
@@ -1619,13 +1625,25 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
                 (7680, 400),
             ],
         ),
-        (3, &[(1280, 800)]),
-        (1, &[(1280, 800)]),
+        (1, 3, &[(1280, 800)]),
+        (1, 1, &[(1280, 800)]),
+        // The courses built from their numbers have more islands in
+        // sight, and foes: the three that cost the most at the highest
+        // level, and the one that costs the most at the lowest.
+        (3, 5, &[(1280, 800), (3440, 1440)]),
+        (16, 5, &[(1280, 800), (3440, 1440)]),
+        (19, 5, &[(1280, 800), (3440, 1440)]),
+        (23, 1, &[(1280, 800)]),
+        // The page's reckoning was fitted to the runs above. These it
+        // has not seen: other courses, other levels, other windows.
+        (8, 5, &[(1920, 1080)]),
+        (12, 2, &[(1280, 800)]),
+        (24, 4, &[(1280, 800), (2560, 1080)]),
     ];
-    for (level, sizes) in runs {
+    for (course, level, sizes) in runs {
         for &(width, height) in sizes {
             let mut page = Page::load("hopp", width, height).on("a run");
-            let (mut frames, mut under, mut over) = (0, 0.0f64, 0.0f64);
+            let (mut frames, mut under, mut over, mut sum) = (0, 0.0f64, 0.0f64, 0.0f64);
             // An event, then the frames that follow it, one at a time:
             // what the page reckons each cost, in hundredths of the
             // budget, against what it did cost.
@@ -1651,6 +1669,7 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
                     let cost = page.rt.last_frame().fuel as f64 * 100.0 / FRAME_BUDGET_FUEL as f64;
                     under = under.max(cost - said);
                     over = over.max(said - cost);
+                    sum += cost - said;
                 }
             };
             go(
@@ -1667,10 +1686,31 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
                 key::ONE + level - 1,
                 0,
             );
+            for _ in 1..course {
+                go(&mut page, "the course", kind::KEY_DOWN, key::RIGHT, 1);
+                go(&mut page, "the course", kind::KEY_UP, key::RIGHT, 0);
+            }
+            let card = format!("Bana {course} av 24, ");
+            assert!(
+                page.rt
+                    .semantic_tree()
+                    .iter()
+                    .any(|n| n.text.starts_with(&card)),
+                "the course that was chosen"
+            );
             go(&mut page, "the start", kind::KEY_DOWN, key::SPACE, 1);
             go(&mut page, "the start", kind::KEY_UP, key::SPACE, 0);
             go(&mut page, "running away", kind::KEY_DOWN, key::UP, 0);
-            for round in 0..45 {
+            let mut runs = 1;
+            for round in 0..50 {
+                // The last heart is gone: back to the card, and off again.
+                if page.shows("Till start") {
+                    go(&mut page, "to the start", kind::KEY_DOWN, key::ENTER, 1);
+                    go(&mut page, "to the start", kind::KEY_UP, key::ENTER, 0);
+                    go(&mut page, "the start", kind::KEY_DOWN, key::SPACE, 1);
+                    go(&mut page, "the start", kind::KEY_UP, key::SPACE, 0);
+                    runs += 1;
+                }
                 if round % 20 == 10 {
                     go(&mut page, "to the side", kind::KEY_DOWN, key::D, 0);
                 } else if round % 20 == 13 {
@@ -1682,18 +1722,28 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
                     page.raster("some of the run");
                 }
             }
-            assert!(frames >= 45 * 16, "the game ran: {frames} frames");
+            assert!(frames >= 700, "the game ran: {frames} frames");
+            // On the first course the figure runs off the edge until the
+            // last heart is gone; on the others it may stand against an
+            // island instead.
+            assert!(
+                course > 1 || runs >= 2,
+                "the last heart was lost and the run started again"
+            );
             assert!(
                 page.shows(&format!("Grafik {level}")),
                 "the level it was set to is the level it kept"
             );
             page.raster("the run");
-            page.report(&format!("at level {level} in {width} x {height}"));
+            page.report(&format!(
+                "on course {course} at level {level} in {width} x {height}"
+            ));
             eprintln!(
-                "  the page's reckoning over {frames} frames: at most {under:.1} hundredths under, {over:.1} over; raster at most {:.0} %",
+                "  the page's reckoning over {frames} frames: at most {under:.1} hundredths under, {over:.1} over, {:.1} under on average; raster at most {:.0} %",
+                sum / f64::from(frames),
                 page.raster_worst * 100.0
             );
-            assert!(under <= 4.0 && over <= 5.5, "{under} under, {over} over");
+            assert!(under <= 4.0 && over <= 4.0, "{under} under, {over} over");
         }
     }
 }

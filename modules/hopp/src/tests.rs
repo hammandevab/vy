@@ -1000,6 +1000,7 @@ fn every_course_can_be_finished_with_every_coin() {
 /// A page in a window, with storage granted and nothing kept.
 fn page(width: f32, height: f32) -> Page {
     mock::reset();
+    THINGS.with(|most| most.set(0));
     mock::with(|h| h.caps.storage = true);
     Page::init(
         Window {
@@ -1012,8 +1013,15 @@ fn page(width: f32, height: f32) -> Page {
     .unwrap()
 }
 
+thread_local! {
+    /// The most the things of the world cost in a frame since the page
+    /// was made, as the pen reckons.
+    static THINGS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 fn frame(p: &mut Page, dt_ms: i32) -> u32 {
     let ops = mock::run_frame(p, dt_ms).unwrap();
+    THINGS.with(|most| most.set(most.get().max(p.meter.things)));
     mock::with(|h| assert!(h.refusals.is_empty(), "{:?}", h.refusals));
     ops
 }
@@ -2311,16 +2319,16 @@ fn the_highest_level_fits_a_frame() {
 }
 
 /// What is drawn at the lowest level is what the rest of a frame costs
-/// once the pen draws plainly: on no course is it more than the room
-/// that is kept for it, in the bot's whole game, sea and all.
+/// once the pen draws plainly: on no course are the things of the world
+/// more than the room that is kept for them, in the bot's whole game.
 #[test]
 fn the_lowest_level_is_the_plain_rest() {
     let mut most = (0, 0);
     for n in 1..=course::COURSES {
         let mut p = page_on(n, 3440.0, 1440.0);
         p.set_level(1);
-        let (_, _, dearest) = play_through(&mut p);
-        let plain = dearest - gfx::FRAME_WORK;
+        play_through(&mut p);
+        let plain = THINGS.with(|most| most.get());
         assert!(plain <= gfx::PLAIN, "course {n}: {plain} of {}", gfx::PLAIN);
         if plain > most.1 {
             most = (n, plain);

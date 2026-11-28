@@ -197,6 +197,9 @@ struct Meter {
     ops: u32,
     bytes: u32,
     cost: u32,
+    /// What of that cost was the things of the world, without the sea
+    /// and the sky behind them.
+    things: u32,
 }
 
 impl Meter {
@@ -207,6 +210,7 @@ impl Meter {
         ops: 0,
         bytes: 0,
         cost: 0,
+        things: 0,
     };
 
     fn tick(&mut self, dt_ms: i32) {
@@ -624,7 +628,9 @@ impl Page {
             (span[2] >= 0.0 && span[0] <= w && span[3] >= 0.0 && span[1] <= h).then_some(span)
         };
         let (things, boxes, spans) = (&mut self.things, &mut self.boxes, &mut self.spans);
+        let mut looked = 0u32;
         let mut add = |thing: Thing, b: Aabb, always: bool| {
+            looked += 1;
             let span = seen(&b).or(always.then_some([0.0, 0.0, w, h]));
             if let Some(span) = span {
                 things.push(thing);
@@ -679,7 +685,9 @@ impl Page {
         let clock = world.clock_ms;
         let look = &look::LOOKS[usize::from(c.look) % look::LOOKS.len()];
         let mut pen = Pen::new(f, cam, q, self.window, self.room, look);
+        pen.sorted(looked, self.order.len() as u32);
         scene::backdrop(&mut pen, clock)?;
+        let behind = pen.cost;
         for &n in &self.order {
             match self.things[usize::from(n)] {
                 Thing::Slab(i) => scene::slab(&mut pen, i, &c.box_of(i, clock), &stage)?,
@@ -698,6 +706,7 @@ impl Page {
                 Thing::Beacon => actors::beacon(&mut pen, world)?,
             }
         }
+        self.meter.things = pen.cost - behind;
         fx::motes(&mut pen, world.cam, clock)?;
         self.fx.draw(&mut pen)?;
         Ok((pen.bytes, pen.cost))

@@ -67,21 +67,34 @@ const _: () = assert!(ROOM + PLAIN + 400_000 <= FRAME);
 const BYTE: u32 = 32;
 /// The bytes of a `RECT` in the display list (SPEC-C.1.2).
 const RECT_BYTES: u32 = 25;
-/// The page's own work in a frame before it has drawn anything of the
-/// world (the game's steps, the order of drawing, the bar), on a
-/// rectangle, on a path of no commands, and on each command more. They
-/// are measured, not counted: a test holds the sum they give against
-/// what the runtime charged.
-pub const FRAME_WORK: u32 = 180_000;
-const RECT_WORK: u32 = 400;
-const PATH_WORK: u32 = 1050;
+/// The page's own work, which the host does not charge by the byte: in
+/// a frame before it has looked at the world (the game's steps, the
+/// bar), on each box it looks at to see whether it is in the window, on
+/// putting those that are in order (each is held against each, so by
+/// their number squared), on a rectangle, on a path of no commands, and
+/// on each command more. They are measured, not counted: fitted to what
+/// the runtime charged for thirteen thousand frames on five courses at
+/// three levels in windows of every shape, and a test holds the sum
+/// they give against what the runtime charges.
+pub const FRAME_WORK: u32 = 55_000;
+const LOOK_WORK: u32 = 3_800;
+const ORDER_WORK: u32 = 39;
+const RECT_WORK: u32 = 255;
+const PATH_WORK: u32 = 905;
 const CMD_WORK: u32 = 100;
 /// The page's work on a shape that turned out to be off the window, so
 /// that nothing of it was sent.
 const MISS_WORK: u32 = 500;
 /// The page's work on a square of the sea's or the clouds' grid that it
 /// looked at, whether anything was drawn there or not.
-const WALK_WORK: u32 = 60;
+const WALK_WORK: u32 = 154;
+
+/// The page's work on `looked` boxes it looked at, of which it put
+/// `seen` in order.
+pub fn sorting(looked: u32, seen: u32) -> u32 {
+    looked * LOOK_WORK + seen * seen * ORDER_WORK
+}
+
 /// What the sea's glitter and the clouds may bring a frame's cost to:
 /// they are drawn first, and in a window that is low and wide the eye
 /// sees so much sea that they alone would take the frame.
@@ -234,6 +247,11 @@ impl<'a> Pen<'a> {
     /// within their own share, and within the frame's.
     pub fn backdrop_room(&self) -> bool {
         self.cost < BACKDROP && self.room()
+    }
+
+    /// Count the boxes looked at and put in order ([`sorting`]).
+    pub fn sorted(&mut self, looked: u32, seen: u32) {
+        self.spend(sorting(looked, seen));
     }
 
     /// Count `squares` of a grid looked at.
