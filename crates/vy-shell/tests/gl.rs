@@ -367,6 +367,32 @@ mod imp {
         dl.bytes().to_vec()
     }
 
+    /// `count` filled shapes that each reach over the whole of a `w` × `h`
+    /// canvas, corner to corner, in different colours: what a page that
+    /// draws a world in perspective sends when the eye is close to a
+    /// floor (`hopp`).
+    fn spanning_list(w: f32, h: f32, count: u32) -> Vec<u8> {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.rect(0.0, 0.0, w, h, 0.0, 0x2E8A_D4FF).unwrap();
+        for n in 0..count {
+            // Narrower towards the top, and a little less for each one, so
+            // every shape shows under the next.
+            let inset = n as f32 * 3.0;
+            let shape = [
+                PathCmd::MoveTo(0.0, h),
+                PathCmd::LineTo(w, h),
+                PathCmd::LineTo(w - 40.0 - inset, inset),
+                PathCmd::LineTo(40.0 + inset, inset),
+                PathCmd::Close,
+            ];
+            let color = 0x6ED3_A8FF ^ (n.wrapping_mul(0x0123_4500) & 0x3F3F_3F00);
+            dl.path(color, 0.0, &shape).unwrap();
+        }
+        dl.end().unwrap();
+        dl.bytes().to_vec()
+    }
+
     /// A 9 × 7 picture with every kind of alpha, decoded as resource 1.
     fn picture() -> ImageCache {
         let mut img = RgbaImage::new(9, 7);
@@ -395,7 +421,9 @@ mod imp {
         for dy in [2_400, 4_800, -2_400] {
             steps.push((kind::SCROLL, 0, dy, 0, 0));
         }
-        for code in [81, 44] {
+        // Arrow down, the digit 5 (the highest level of graphics of `hopp`:
+        // some two thousand shapes in a frame, most of them paths), space.
+        for code in [81, 34, 44] {
             steps.push((kind::KEY_DOWN, code, 0, 0, 0));
             steps.push((kind::KEY_UP, code, 0, 0, 0));
         }
@@ -1148,6 +1176,34 @@ mod imp {
         }
         lines.push(strokes.line("strokes"));
 
+        // Shapes as large as the window (granskning 0021). One that spans
+        // a window wider than the 2048 texels the paths' coverage used to
+        // be packed into is still the GPU's to draw; and when a frame's
+        // shapes are more coverage than one texture holds, the frame is
+        // drawn all the same (by the CPU path), not with a texture the
+        // card refused.
+        let mut large = Class::default();
+        let mut wide_on_cpu = None;
+        let mut r = Renderer::new(RasterPath::Fast);
+        {
+            let (w, h) = (2600u32, 240u32);
+            let list = spanning_list(w as f32, h as f32, 3);
+            let (d, gpu, stats) = compare(ctx, &mut r, &list, w, h, 1.0, &mut t, &none)?;
+            let what = format!("3 shapes across {w}x{h}");
+            check("large", &d, &what);
+            if !gpu {
+                wide_on_cpu = Some(format!("large {what}: drawn by the CPU path"));
+            }
+            large.add(d, what, gpu, stats);
+            let (w, h) = (1100u32, 1000u32);
+            let list = spanning_list(w as f32, h as f32, 40);
+            let (d, gpu, stats) = compare(ctx, &mut r, &list, w, h, 1.0, &mut t, &none)?;
+            let what = format!("40 shapes over {w}x{h}, {} rows of coverage", 40 * (h + 1));
+            check("large", &d, &what);
+            large.add(d, what, gpu, stats);
+        }
+        lines.push(large.line("large"));
+
         // Every reference page, frame by frame.
         let dir = root().join("target/wasm");
         let mut modules: Vec<PathBuf> = std::fs::read_dir(&dir)
@@ -1192,6 +1248,7 @@ mod imp {
         }
         lines.push(pages.line("pages"));
         failures.extend(budget);
+        failures.extend(wide_on_cpu);
 
         // The window's composition (SPEC-9.6.1).
         lines.push(presents_the_page_inside_its_area(ctx, &mut failures)?);

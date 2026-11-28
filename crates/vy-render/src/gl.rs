@@ -98,6 +98,9 @@ pub struct GlStats {
 const INSTANCE_BYTES: usize = 44;
 /// Side of the glyph atlas.
 const ATLAS_SIDE: i32 = 2048;
+/// The least width of the texture a frame's path coverage is packed into;
+/// it is wider when the canvas is.
+const PATHS_SIDE: i32 = 2048;
 /// The atlas position of a glyph whose bitmap is shorter than its
 /// placement says: the reference draws nothing for it, nor does this.
 const NO_BITMAP: (i32, i32) = (-1, -1);
@@ -751,7 +754,11 @@ impl GlRaster {
         let mut batches: Vec<Batch> = Vec::new();
         let mut clip_table = vec![0.0f32; 8];
         let mut stack: Vec<i32> = Vec::new();
-        let mut paths = PathAtlas::new(self.max_texture.min(2048));
+        // Room for a path as wide as the canvas (its footprint is never
+        // wider) with its texel of margin, and at least what the coverage
+        // has always been packed into; never more than a texture can be.
+        let side = (cw as i32 + 1).max(PATHS_SIDE).min(self.max_texture);
+        let mut paths = PathAtlas::new(side, self.max_texture);
         let mut current: Option<glow::Texture> = None;
         let mut start = 0usize;
         let mut count = 0usize;
@@ -1346,9 +1353,13 @@ struct PathAtlas {
 }
 
 impl PathAtlas {
-    fn new(w: i32) -> Self {
+    /// An empty atlas `w` texels wide that may grow to `max_h` rows: what
+    /// the texture it is uploaded as can be. Past that a frame has more
+    /// path coverage than the GPU path holds, and [`PathAtlas::add`]
+    /// says so (the frame is then the CPU path's).
+    fn new(w: i32, max_h: i32) -> Self {
         Self {
-            shelves: Shelves::new(w, i32::MAX / 2),
+            shelves: Shelves::new(w, max_h),
             data: Vec::new(),
             w,
             used: 0,
