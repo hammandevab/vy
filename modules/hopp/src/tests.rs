@@ -2495,36 +2495,47 @@ fn bots_script(course: u8, level: u8, most: Option<u32>) -> (Vec<String>, u32) {
     let mut events: Vec<String> = Vec::new();
     // Frames since the last event.
     let mut since = 0;
-    let mut event = |since: &mut u32, kind: &str, code: i32| {
+    // An event as the suite delivers it: written down, and given to the
+    // page. Every one is, for what the suite gives the page is all the
+    // case has.
+    let mut send = |p: &mut Page, since: &mut u32, down: bool, code: i32| {
         let after = if events.is_empty() {
             String::new()
         } else {
             format!(", after_frames = {since}")
         };
+        let kind = if down { "key_down" } else { "key_up" };
         events.push(format!("kind = \"{kind}\", code = {code}{after}"));
         *since = 0;
+        let modifiers = Modifiers::default();
+        p.event(if down {
+            Event::KeyDown {
+                code,
+                modifiers,
+                repeat: false,
+            }
+        } else {
+            Event::KeyUp { code, modifiers }
+        });
     };
     let digit = KEY_1 + i32::from(level) - 1;
-    event(&mut since, "key_down", digit);
-    press(&mut p, digit);
-    event(&mut since, "key_up", digit);
+    send(&mut p, &mut since, true, digit);
+    send(&mut p, &mut since, false, digit);
     // The right arrow chooses the course.
     for _ in 1..course {
-        event(&mut since, "key_down", key::RIGHT);
-        press(&mut p, key::RIGHT);
-        event(&mut since, "key_up", key::RIGHT);
+        send(&mut p, &mut since, true, key::RIGHT);
+        send(&mut p, &mut since, false, key::RIGHT);
     }
-    assert_eq!(p.world.course.number, course);
-    event(&mut since, "key_down", key::ENTER);
-    assert!(press(&mut p, key::ENTER));
+    assert_eq!((p.world.course.number, p.q), (course, level));
+    // Space starts the run and is held from then on, let go for a
+    // moment before each jump, as a finger does it.
+    send(&mut p, &mut since, true, key::SPACE);
+    assert_eq!(p.phase, Phase::Running);
+    let mut held = vec![key::SPACE];
+    mock::with(|h| h.keys_down.clone_from(&held));
     frame(&mut p, 0);
     since += 1;
     let mut frames = 1;
-    event(&mut since, "key_up", key::ENTER);
-    // The jump key is held from the start, and let go for a moment
-    // before each new press, as a finger does it.
-    let mut held = vec![key::SPACE];
-    event(&mut since, "key_down", key::SPACE);
     let mut bot = Bot::new(&p.world.course, Pace::Steady);
     while p.phase == Phase::Running && most.is_none_or(|most| frames < most) {
         let m = bot.play(&p.world);
@@ -2540,17 +2551,16 @@ fn bots_script(course: u8, level: u8, most: Option<u32>) -> (Vec<String>, u32) {
             }
         }
         for &code in held.iter().filter(|c| !want.contains(c)) {
-            event(&mut since, "key_up", code);
+            send(&mut p, &mut since, false, code);
         }
         for &code in want.iter().filter(|c| !held.contains(c)) {
-            event(&mut since, "key_down", code);
+            send(&mut p, &mut since, true, code);
         }
         held = want;
         mock::with(|h| h.keys_down.clone_from(&held));
         if m.jump {
-            event(&mut since, "key_up", key::SPACE);
-            event(&mut since, "key_down", key::SPACE);
-            press(&mut p, key::SPACE);
+            send(&mut p, &mut since, false, key::SPACE);
+            send(&mut p, &mut since, true, key::SPACE);
         }
         frame(&mut p, m.dt_ms);
         since += 1;
@@ -2566,40 +2576,75 @@ fn bots_script(course: u8, level: u8, most: Option<u32>) -> (Vec<String>, u32) {
     (events, frames)
 }
 
-/// The conformance case that plays a whole game at the highest level
-/// (`hopp-1280x800@1-max`) is the bot's game: its events are the keys the
-/// bot presses here, frame for frame. When the level or the bot changes,
-/// this says what the case's events are to be.
+/// The conformance cases that are the bot's game: the name of each, its
+/// course, its level of graphics, and how many frames of the game it
+/// runs, the whole course when none is said.
+const BOTS_CASES: [(&str, u8, u8, Option<u32>); 4] = [
+    ("hopp-1280x800@1-max", 1, 5, None),
+    ("hopp-1280x800@1-course3-cleared", 3, 3, None),
+    ("hopp-1280x800@1-course14-foes", 14, 3, Some(330)),
+    ("hopp-1280x800@1-course19-max", 19, 5, None),
+];
+
+/// The conformance cases that play the bot's game are the bot's game:
+/// their events are the keys the bot presses here, frame for frame, and
+/// a case that stops on the way runs as many frames as the game here
+/// did. When a course or the bot changes, this says what the events of
+/// each case are to be; with `HOPP_CASES` set to a directory it writes
+/// them there, a file a case.
 #[test]
-fn the_conformance_case_is_the_bots_game() {
-    let (script, _) = bots_script(1, 5, None);
+fn the_conformance_cases_are_the_bots_games() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance/cases.toml");
     let cases = std::fs::read_to_string(path).unwrap();
-    let case = cases
-        .split("[[case]]")
-        .find(|c| c.contains("name = \"hopp-1280x800@1-max\""))
-        .expect("the case");
-    let (_, events) = case.split_once("events = [").expect("its events");
-    let (events, _) = events.split_once("\n]").expect("their end");
-    let found: Vec<String> = events
-        .lines()
-        .map(|l| l.split('#').next().unwrap_or("").trim())
-        .filter(|l| !l.is_empty())
-        .map(|l| {
-            l.trim_end_matches(',')
-                .trim_start_matches('{')
-                .trim_end_matches('}')
-                .to_string()
-        })
-        .collect();
-    assert!(
-        found == script,
-        "the events of hopp-1280x800@1-max are to be:\n{}",
-        script
-            .iter()
-            .map(|e| format!("  {{{e}}},\n"))
-            .collect::<String>()
-    );
+    let mut wrong = Vec::new();
+    for (name, course, level, most) in BOTS_CASES {
+        let (script, frames) = bots_script(course, level, most);
+        let text: String = script.iter().map(|e| format!("  {{{e}}},\n")).collect();
+        if let Ok(dir) = std::env::var("HOPP_CASES") {
+            std::fs::write(format!("{dir}/{name}.events"), format!("{frames}\n{text}")).unwrap();
+        }
+        let Some(case) = cases
+            .split("[[case]]")
+            .find(|c| c.contains(&format!("name = \"{name}\"")))
+        else {
+            wrong.push(format!("{name}: no such case"));
+            continue;
+        };
+        let (head, events) = case.split_once("events = [").expect("its events");
+        let (events, _) = events.split_once("\n]").expect("their end");
+        let found: Vec<String> = events
+            .lines()
+            .map(|l| l.split('#').next().unwrap_or("").trim())
+            .filter(|l| !l.is_empty())
+            .map(|l| {
+                l.trim_end_matches(',')
+                    .trim_start_matches('{')
+                    .trim_end_matches('}')
+                    .to_string()
+            })
+            .collect();
+        if found != script {
+            wrong.push(format!("the events of {name} are to be:\n{text}"));
+        }
+        // A case that stops on the way stops where the game here did;
+        // a whole course ends by itself, within the frames it is given.
+        let given: u32 = head
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("frames = "))
+            .and_then(|n| n.trim().parse().ok())
+            .expect("its frames");
+        let fits = if most.is_some() {
+            given == frames + 1
+        } else {
+            given > frames + 1
+        };
+        if !fits {
+            wrong.push(format!(
+                "{name}: {given} frames given, the game is {frames}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// A course is its number: built twice it is the same, and no two are
@@ -3322,101 +3367,5 @@ fn a_foe_is_drawn_as_near_as_it_is() {
         // What sticks out of it is inside its box.
         let (b, body) = (actors::mob_box(&foe(4.0), 0), foe(4.0).body(0));
         assert!((0..3).all(|k| b.min[k] <= body.min[k] && b.max[k] >= body.max[k]));
-    }
-}
-
-/// Prints a course: `cargo test dump -- --ignored --nocapture`, with
-/// `COURSE` set to its number.
-#[test]
-#[ignore]
-fn dump() {
-    let n: u8 = std::env::var("COURSE")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(2);
-    let c = Course::build(n);
-    for (i, s) in c.slabs.iter().enumerate() {
-        eprintln!(
-            "{i:2} {:?} x {:6.2} top {:5.2} z {:6.2} w {:.1} d {:.1} travel {:?} period {} check {}",
-            s.kind, s.x, s.top, s.z, s.w, s.d, s.travel, s.period_ms, s.check
-        );
-    }
-    for m in &c.mobs {
-        eprintln!(
-            "{:?} at {:?} travel {:?} period {}",
-            m.kind, m.at, m.travel, m.period_ms
-        );
-    }
-    eprintln!("coins {:?}", c.coins);
-    eprintln!("hearts {:?}", c.hearts);
-}
-
-/// Writes cases to look at into `/tmp/hopp/root/conformance/cases.toml`.
-#[test]
-#[ignore]
-fn look() {
-    let mut out = String::new();
-    let mut case = |name: &str, script: (Vec<String>, u32), w: u32, h: u32| {
-        out += &format!(
-            "[[case]]\nname = \"{name}\"\nmodule = \"hopp\"\nsemantic = \"{name}\"\nwidth = {w}\nheight = {h}\nscale = 1\nframes = {}\ncapabilities = [\"storage\"]\nevents = [\n",
-            script.1 + 1
-        );
-        for e in script.0 {
-            out += &format!("  {{{e}}},\n");
-        }
-        out += "]\n\n";
-    };
-    let spec = std::env::var("LOOK").unwrap_or_default();
-    for part in spec.split_whitespace() {
-        let f: Vec<u32> = part.split(',').map(|n| n.parse().unwrap()).collect();
-        let (course, level, most) = (f[0] as u8, f[1] as u8, f[2]);
-        let (w, h) = (*f.get(3).unwrap_or(&1280), *f.get(4).unwrap_or(&800));
-        let most = (most > 0).then_some(most);
-        case(
-            &format!("c{course}-q{level}-f{}", f[2]),
-            bots_script(course, level, most),
-            w,
-            h,
-        );
-    }
-    std::fs::write("/tmp/hopp/root/conformance/cases.toml", out).unwrap();
-}
-
-/// Prints what the bot's game costs on every course at the highest level.
-#[test]
-#[ignore]
-fn measure() {
-    let q: u8 = std::env::var("Q")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(5);
-    for (w, h) in [(1280.0, 800.0), (3440.0, 1440.0), (7680.0, 1200.0)] {
-        let mut worst = (0, 0);
-        for n in 1..=course::COURSES {
-            let mut p = page_on(n, w, h);
-            p.set_level(q);
-            let (frames, most, dearest) = play_through(&mut p);
-            let (count, things) = (frames.len(), p.things.len());
-            eprintln!("{w} x {h} course {n:2}: {count:4} frames, {most:4} ops, {dearest} reckoned, {things} things at the end");
-            if dearest > worst.1 {
-                worst = (n, dearest);
-            }
-        }
-        eprintln!("{w} x {h}: dearest course {} at {}", worst.0, worst.1);
-        let mut fall = (0, 0, 0);
-        for n in 1..=course::COURSES {
-            for code in [key::LEFT, key::RIGHT, key::UP, key::DOWN] {
-                let mut p = page_on(n, w, h);
-                p.set_level(q);
-                let cost = fall_from_the_start(&mut p, code);
-                if cost > fall.2 {
-                    fall = (n, code, cost);
-                }
-            }
-        }
-        eprintln!(
-            "{w} x {h}: dearest fall on course {} with key {:#x} at {}",
-            fall.0, fall.1, fall.2
-        );
     }
 }

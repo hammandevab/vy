@@ -1,15 +1,20 @@
 {
   "nodes": [
     {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
-    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Plattformsspel i 3D: en liten robot på öar i himlen, över ett hav. Mynt 0 av 12 · Tid 0:00 · Fall 0"},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Plattformsspel i 3D: en liten robot på öar i himlen, över ett hav, och de som går där. Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"},
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 50.24, "h": 21.25, "text": "Hopp"},
-    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 92.240005, "y": 23, "w": 211.63, "h": 17.5, "text": "Mynt 0 av 12 · Tid 0:00 · Fall 0"},
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 92.240005, "y": 23, "w": 340.38, "h": 17.5, "text": "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"},
     {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 1074, "y": 16, "w": 96, "h": 32, "text": "Grafik 5"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 361.5, "h": 17.5, "text": "Grafik 5 av 5 · 1768 ritsteg · 71 kB · budget ≈ 70 %"},
-    {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 420, "y": 86, "w": 440, "h": 36, "text": "Hopp"},
-    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 440, "y": 134, "w": 400, "h": 17.5, "text": "Spring med piltangenterna eller WASD."},
-    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 440, "y": 155.5, "w": 400, "h": 17.5, "text": "Hoppa med mellanslag; håll in för ett högre hopp."},
-    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 440, "y": 177, "w": 400, "h": 17.5, "text": "Grafik: tangenterna 1 till 5, mer att rita för varje steg."},
-    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 555, "y": 244, "w": 170, "h": 36, "text": "Börja"}
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 361.5, "h": 17.5, "text": "Grafik 5 av 5 · 1615 ritsteg · 64 kB · budget ≈ 64 %"},
+    {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 390, "y": 86, "w": 500, "h": 36, "text": "Hopp"},
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 134, "w": 460, "h": 17.5, "text": "Spring med piltangenterna eller WASD."},
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 155.5, "w": 460, "h": 17.5, "text": "Hoppa med mellanslag; håll in för ett högre hopp."},
+    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 177, "w": 460, "h": 17.5, "text": "Hoppa på dem du möter, men inte på dem med taggar."},
+    {"id": 10, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 198.5, "w": 460, "h": 17.5, "text": "Grafik: tangenterna 1 till 5, mer att rita för varje steg."},
+    {"id": 11, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 220, "w": 460, "h": 17.5, "text": "Bana 1 av 24, Ängarna. Vänster och höger väljer bana."},
+    {"id": 12, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 241.5, "w": 460, "h": 17.5, "text": "Topplistan är tom."},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 555, "y": 282, "w": 170, "h": 36, "text": "Börja"},
+    {"id": -14, "parent_id": 1, "role": 4, "role_name": "button", "x": 433, "y": 282, "w": 110, "h": 36, "text": "Förra"},
+    {"id": -15, "parent_id": 1, "role": 4, "role_name": "button", "x": 737, "y": 282, "w": 110, "h": 36, "text": "Nästa"}
   ]
 }
