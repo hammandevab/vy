@@ -38,26 +38,30 @@ const FOG_MOST: f32 = 0.62;
 pub const GROW: f32 = 0.7;
 /// What a frame may cost before the pen goes over to drawing plainly,
 /// in units of fuel as the pen reckons them ([`Pen::cost`]). A frame may
-/// cost eight million (SPEC-5.3.3). What is left over this, 1.1 million,
-/// is what the rest of the frame can cost once the pen draws plainly
-/// (the way's own islands, the coins, the figure and the beacon as level
-/// 1 draws them: 0.7 million at most in any window tried) and what the
-/// reckoning may miss by (0.4 million is what its test allows).
+/// cost eight million (SPEC-5.3.3). What is left over this is what the
+/// rest of the frame can cost once the pen draws plainly ([`PLAIN`]) and
+/// what the reckoning may miss by (0.4 million is what its test allows).
 ///
-/// No window has been found where the highest level reaches it. How much
-/// of a thing is drawn goes by how large it would be in a window 800
-/// high ([`Pen::fine`]), so a larger screen costs no more, and the sea's
-/// glitter and the clouds have a share of their own ([`BACKDROP`]); a
-/// frame's cost then stops growing when the window shows the whole
-/// world: at 6.5 million reckoned through the bot's game, and at 6.8
-/// million when the figure runs off the first island and the eye that
-/// follows it down sees the world from its side (a window 7680 by 1200;
-/// `the_highest_level_fits_a_frame` holds both). The limit is there for
-/// the window nobody tried.
-pub const ROOM: u32 = 6_900_000;
+/// No course and no window has been found where the highest level
+/// reaches it. How much of a thing is drawn goes by how large it would
+/// be in a window 800 high ([`Pen::fine`]), so a larger screen costs no
+/// more; what grows on an island thins out with distance, so a course
+/// with more islands in sight costs little more; and the sea's glitter
+/// and the clouds have a share of their own ([`BACKDROP`]). The dearest
+/// frame of the bot's game on any course is reckoned at 5.5 million in
+/// a window 1280 by 800 and at 6.0 million in one 3440 by 1440, and a
+/// fall from the first island at 6.3 million in a window 7680 by 1200
+/// (`the_highest_level_fits_a_frame`). The limit is there for the
+/// window nobody tried.
+pub const ROOM: u32 = 6_550_000;
+/// The most everything that is drawn at the lowest level costs in a
+/// frame, on any course: the way's islands, the flags, the coins, the
+/// hearts, the foes, the figure and the beacon
+/// (`the_lowest_level_is_the_plain_rest` holds it).
+pub const PLAIN: u32 = 1_050_000;
 /// What a frame may cost (`FRAME_BUDGET_FUEL` in the runtime).
 pub const FRAME: u32 = 8_000_000;
-const _: () = assert!(ROOM + 1_100_000 <= FRAME);
+const _: () = assert!(ROOM + PLAIN + 400_000 <= FRAME);
 /// What the host charges for a byte it reads or writes for the page
 /// (`FUEL_PER_HOST_BYTE` in the runtime).
 const BYTE: u32 = 32;
@@ -68,7 +72,7 @@ const RECT_BYTES: u32 = 25;
 /// rectangle, on a path of no commands, and on each command more. They
 /// are measured, not counted: a test holds the sum they give against
 /// what the runtime charged.
-const FRAME_WORK: u32 = 180_000;
+pub const FRAME_WORK: u32 = 180_000;
 const RECT_WORK: u32 = 400;
 const PATH_WORK: u32 = 1050;
 const CMD_WORK: u32 = 100;
@@ -81,7 +85,7 @@ const WALK_WORK: u32 = 60;
 /// What the sea's glitter and the clouds may bring a frame's cost to:
 /// they are drawn first, and in a window that is low and wide the eye
 /// sees so much sea that they alone would take the frame.
-pub const BACKDROP: u32 = 1_900_000;
+pub const BACKDROP: u32 = 1_600_000;
 /// The focal length of a window 800 high, the one the levels were
 /// weighed in. How much of a thing is drawn goes by how large it would be
 /// there ([`Pen::fine`]), so a larger screen gets the same picture

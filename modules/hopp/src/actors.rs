@@ -22,6 +22,10 @@ const GOLD_DARK: Rgb = (0xB4, 0x7C, 0x00);
 const GOLD_LIGHT: Rgb = (0xFF, 0xE9, 0x9C);
 const WHITE: Rgb = (0xFF, 0xFF, 0xFF);
 const PEDESTAL: Rgb = (0x6E, 0x5B, 0xB8);
+/// How many pixels a coin's half width is in the window where it is
+/// drawn as a disc, and where it is drawn whole.
+const COIN_PLAIN: f32 = 3.5;
+const COIN_WHOLE: f32 = 7.5;
 const WALKER: Rgb = (0xEE, 0x6A, 0x4C);
 const WALKER_DARK: Rgb = (0x8E, 0x32, 0x40);
 const SPIKED: Rgb = (0x4C, 0x50, 0x86);
@@ -78,8 +82,19 @@ pub fn coin(pen: &mut Pen, at: V3, i: usize, clock_ms: i32) -> Result<(), VyErro
     let r = 0.27 * pen.px(depth);
     let (cos, sin) = turn(spin, 2200);
     let wide = cos.abs().max(0.14);
+    // How large it is in the window says how much of it is drawn: far
+    // off a disc, nearer a disc with a rim, near all of it.
+    let seen = 0.27 * pen.fine(depth);
+    if seen < COIN_PLAIN {
+        return pen.round((x, y), r * wide, r, &RING8, pen.tone(GOLD, depth));
+    }
+    if seen < COIN_WHOLE {
+        pen.round((x, y), r * wide, r, &RING8, pen.tone(GOLD_RIM, depth))?;
+        let face = pen.tone(GOLD, depth);
+        return pen.round((x, y), r * wide * 0.76, r * 0.76, &RING8, face);
+    }
     // Sixteen corners where eight would show.
-    let ring: &[(f32, f32)] = if pen.q >= 4 && 0.27 * pen.fine(depth) >= 16.0 {
+    let ring: &[(f32, f32)] = if pen.q >= 4 && seen >= 16.0 {
         &RING16
     } else {
         &RING8

@@ -72,6 +72,10 @@ const SPRING_RING: Rgb = (0xFF, 0xE3, 0xEC);
 const SPRING_BASE: Rgb = (0xB8, 0x44, 0x6F);
 const SPRING_COIL: Rgb = (0xF4, 0xF6, 0xFF);
 
+/// How wide a unit is in the window, in pixels, where an island has all
+/// its flowers and all its grass.
+const FLOWERS_FULL: f32 = 24.0;
+const BLADES_FULL: f32 = 40.0;
 /// How tall the lip of grass over an island's sides is.
 const LIP: f32 = 0.16;
 /// How far in from the edge the top's own colour begins.
@@ -442,7 +446,7 @@ fn teeth(
     depth: f32,
     q: u8,
 ) -> Result<(), VyError> {
-    let pitch = if q >= 5 { 0.45 } else { 1.0 };
+    let pitch = if q >= 5 { 0.6 } else { 1.0 };
     let y = max[1] - LIP;
     let eye = pen.cam.eye;
     // The side: seen or not, which face of a box it is, the axis it runs
@@ -545,7 +549,7 @@ fn lawn(q: u8) -> (f32, f32, f32) {
         2 => (0.0, 0.15, 0.0),
         3 => (1.5, 0.4, 0.6),
         4 => (1.0, 0.8, 1.0),
-        _ => (0.7, 1.3, 2.7),
+        _ => (0.75, 1.1, 2.0),
     }
 }
 
@@ -682,7 +686,7 @@ fn island(
     keel(pen, min, max, seed, earth.rock, depth, q)?;
     walls(pen, min, max, earth, depth, q)?;
     let px = pen.fine(depth);
-    if q >= 4 && px >= 14.0 {
+    if q >= 4 && px >= 20.0 {
         teeth(pen, min, max, earth.lip, seed, depth, q)?;
     }
     let edge = if q >= 2 { earth.edge } else { earth.top };
@@ -703,7 +707,7 @@ fn island(
     let (size, flowers, blades) = lawn(q);
     // Squares, flowers and grass only where a unit is wide enough in the
     // window for them to be seen.
-    if size > 0.0 && size * px >= 9.0 {
+    if size > 0.0 && size * px >= 12.0 {
         tiles(pen, inner, size, pen.tone(earth.tile, depth))?;
     }
     if q >= 3 {
@@ -727,8 +731,16 @@ fn island(
     }
     let feet = way.map(|(_, stage)| stage.world.pos);
     if flowers > 0.0 && way.is_none_or(|(i, _)| c.slabs[i].kind == Kind::Ground) && px >= 9.0 {
-        let blades = if px >= 16.0 { blades } else { 0.0 };
-        sprinkle(pen, inner, seed, (flowers, blades), depth, feet, clock_ms)?;
+        // Thinner the further off: all of it where a unit is `full`
+        // pixels wide in the window, none where it is `from`. So what
+        // grows in a frame goes by what is near, not by how many
+        // islands a course has in sight.
+        let thin = |from: f32, full: f32| ((px - from) / (full - from)).clamp(0.0, 1.0);
+        let grows = (
+            flowers * thin(9.0, FLOWERS_FULL),
+            blades * thin(16.0, BLADES_FULL),
+        );
+        sprinkle(pen, inner, seed, grows, depth, feet, clock_ms)?;
     }
     Ok(())
 }

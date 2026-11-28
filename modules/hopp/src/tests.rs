@@ -1243,9 +1243,9 @@ fn five_levels() {
     eprintln!("bytes charged at levels 1 to 5: {sizes:?}");
     for pair in sizes.windows(2) {
         let ratio = pair[1] as f32 / pair[0] as f32;
-        assert!((1.3..2.8).contains(&ratio), "{sizes:?}");
+        assert!((1.25..2.8).contains(&ratio), "{sizes:?}");
     }
-    assert!(sizes[4] > 9 * sizes[0], "{sizes:?}");
+    assert!(sizes[4] > 8 * sizes[0], "{sizes:?}");
     // The number pad, and a key that is held.
     assert!(press(&mut p, KEY_PAD_1 + 1));
     assert_eq!(p.q, 2);
@@ -1342,16 +1342,17 @@ fn narrow() {
     assert!(l.level.x > l.bar.x + 150.0 && l.level.x + l.level.w < l.pause.x);
 }
 
-/// One finished game through the page, with the frames a 60 Hz screen
-/// gives and nothing but key events and held keys: what the bot sees is
-/// the world, what it does is press keys. Returns what every frame drew
-/// and, of the whole game, the most ops and the most the pen reckoned a
-/// frame to cost.
+/// One course through the page, from the card before it to its beacon,
+/// with the frames a 60 Hz screen gives and nothing but key events and
+/// held keys: what the bot sees is the world, what it does is press
+/// keys. Returns what every frame drew and, of the whole course, the
+/// most ops and the most the pen reckoned a frame to cost.
 fn play_through(p: &mut Page) -> (Vec<Vec<mock::Op>>, u32, u32) {
-    let mut bot = Bot::new(&p.world.course, Pace::Screen);
     let mut frames = Vec::new();
     let (mut most, mut dearest) = (0, 0);
     assert!(press(p, key::ENTER));
+    assert_eq!(p.phase, Phase::Running);
+    let mut bot = Bot::new(&p.world.course, Pace::Screen);
     frame(p, 0);
     let mut n = 0;
     while p.phase == Phase::Running {
@@ -2246,7 +2247,11 @@ fn the_other_keys() {
 /// screen has, no frame of a whole game is reckoned to cost what makes
 /// the pen draw plainly. A larger screen costs what a smaller one of the
 /// same shape does, and from where the window shows the whole world a
-/// wider one costs no more (granskning 0021:1).
+/// wider one costs no more (granskning 0021:1). And so on every course:
+/// through the bot's game in a very wide window, and through a fall
+/// from the first island each way in a window wider than any screen,
+/// where the eye that follows the fall sees the world from its side
+/// (granskning 0021, U1).
 #[test]
 fn the_highest_level_fits_a_frame() {
     let mut reckoned = Vec::new();
@@ -2278,21 +2283,53 @@ fn the_highest_level_fits_a_frame() {
         (reckoned[4] / reckoned[3] - 1.0).abs() < 0.01,
         "the whole world is in the window: {reckoned:?}"
     );
-    // Dearer than anything on the bot's way: off the first island and
-    // down, each way, in windows wider than any screen. The eye that
-    // follows the fall sees the world from its side (granskning 0021, U1).
-    let mut dearest = 0;
-    for (w, h) in [(7680.0, 1200.0), (16384.0, 800.0), (3440.0, 1440.0)] {
+    let (mut game, mut fall) = ((0, 0), (0, 0));
+    for n in 1..=course::COURSES {
+        let mut p = page_on(n, 3440.0, 1440.0);
+        p.set_level(5);
+        let (_, _, dearest) = play_through(&mut p);
+        assert!(dearest < ROOM, "course {n}: {dearest} of {ROOM}");
+        assert_eq!(p.q, 5);
+        if dearest > game.1 {
+            game = (n, dearest);
+        }
         for code in [key::LEFT, key::RIGHT, key::UP, key::DOWN] {
-            let mut p = page(w, h);
+            let mut p = page_on(n, 7680.0, 1200.0);
             p.set_level(5);
             let cost = fall_from_the_start(&mut p, code);
-            assert!(cost < ROOM, "{w} x {h}, key {code:#x}: {cost} of {ROOM}");
+            assert!(cost < ROOM, "course {n}, key {code:#x}: {cost} of {ROOM}");
             assert_eq!((p.phase, p.q), (Phase::Running, 5));
-            dearest = dearest.max(cost);
+            if cost > fall.1 {
+                fall = (n, cost);
+            }
         }
     }
-    eprintln!("level 5, a fall from the start: at most {dearest} fuel reckoned");
+    eprintln!(
+        "level 5 on every course: the bot's game at most {} fuel reckoned (course {}), a fall {} (course {})",
+        game.1, game.0, fall.1, fall.0
+    );
+}
+
+/// What is drawn at the lowest level is what the rest of a frame costs
+/// once the pen draws plainly: on no course is it more than the room
+/// that is kept for it, in the bot's whole game, sea and all.
+#[test]
+fn the_lowest_level_is_the_plain_rest() {
+    let mut most = (0, 0);
+    for n in 1..=course::COURSES {
+        let mut p = page_on(n, 3440.0, 1440.0);
+        p.set_level(1);
+        let (_, _, dearest) = play_through(&mut p);
+        let plain = dearest - gfx::FRAME_WORK;
+        assert!(plain <= gfx::PLAIN, "course {n}: {plain} of {}", gfx::PLAIN);
+        if plain > most.1 {
+            most = (n, plain);
+        }
+    }
+    eprintln!(
+        "level 1: at most {} fuel reckoned (course {})",
+        most.1, most.0
+    );
 }
 
 /// A key held from the start for 220 frames: the figure runs off the
@@ -2826,6 +2863,460 @@ fn a_heart_is_picked_up() {
     assert_eq!((w.hearts, w.picked), (world::MOST_HEARTS, 0));
 }
 
+/// A page with course `course` chosen, by the right arrow.
+fn page_on(course: u8, width: f32, height: f32) -> Page {
+    let mut p = page(width, height);
+    for _ in 1..course {
+        assert!(press(&mut p, key::RIGHT));
+    }
+    assert_eq!((p.pick, p.world.course.number), (course, course));
+    p
+}
+
+/// A press of the primary button in the middle of `r`.
+fn click(p: &mut Page, r: Rect) -> bool {
+    p.event(Event::PointerDown {
+        x: r.x + r.w / 2.0,
+        y: r.y + r.h / 2.0,
+        button: button::PRIMARY,
+        modifiers: Modifiers::default(),
+    })
+}
+
+/// Before a run the arrows and the two buttons choose the course, from
+/// the first to the last and no further; the world behind the card is
+/// the chosen course as nobody has played it, and the card says which
+/// it is and what its land is called. Once the run is on the arrows
+/// are the figure's.
+#[test]
+fn the_course_is_chosen_before_the_run() {
+    let mut p = page(1280.0, 800.0);
+    assert!(press(&mut p, key::LEFT));
+    assert_eq!(p.pick, 1, "there is none before the first");
+    for n in 2..=course::COURSES {
+        assert!(press(&mut p, key::RIGHT));
+        assert_eq!(p.pick, n);
+        assert_eq!(p.world, World::new(courses()[usize::from(n) - 1].clone()));
+        assert_eq!(p.phase, Phase::Ready);
+    }
+    assert!(press(&mut p, key::RIGHT));
+    assert_eq!(p.pick, course::COURSES, "nor after the last");
+    let l = p.layout();
+    assert!(click(&mut p, l.prev));
+    assert_eq!((p.pick, p.world.course.number), (23, 23));
+    let l = p.layout();
+    assert!(click(&mut p, l.next));
+    assert_eq!((p.pick, p.phase), (24, Phase::Ready));
+    for (n, land) in [
+        (1, "Ängarna"),
+        (6, "Ängarna"),
+        (7, "Kvällen"),
+        (13, "Natten"),
+        (24, "Frosten"),
+    ] {
+        let mut p = page_on(n, 1280.0, 800.0);
+        frame(&mut p, 0);
+        let line = format!("Bana {n} av 24, {land}. Vänster och höger väljer bana.");
+        assert!(texts().contains(&line), "{line}: {:?}", texts());
+        assert_eq!(requests(), 0);
+    }
+    let mut p = page_on(5, 1280.0, 800.0);
+    assert!(press(&mut p, key::ENTER));
+    press(&mut p, key::RIGHT);
+    assert_eq!(
+        (p.pick, p.world.course.number, p.phase),
+        (5, 5, Phase::Running)
+    );
+}
+
+/// A run goes on from course to course: at a beacon the card says what
+/// the course earned, Enter goes on to the next with the hearts the
+/// figure has and the points the run has, and the bar counts on. Ended
+/// by the player it takes its place on the list, and Enter goes back
+/// to the card it started from, where the list now is.
+#[test]
+fn a_run_goes_on_from_course_to_course() {
+    let mut p = page_on(3, 1280.0, 800.0);
+    play_through(&mut p);
+    assert_eq!(p.phase, Phase::Cleared);
+    // The third course has a heart, and the bot took it.
+    assert_eq!(p.world.hearts, world::HEARTS + 1);
+    let third = p.banked;
+    let coins = courses()[2].coins.len() as u32;
+    assert_eq!(p.bonus.clear + p.bonus.coins, 1000);
+    assert_eq!(
+        third,
+        100 * coins + 200 * p.world.slain.count_ones() + p.bonus.sum()
+    );
+    let asked = requests();
+    frame(&mut p, 16);
+    let said = texts();
+    assert!(said.iter().any(|t| t == "Bana 3 klar"), "{said:?}");
+    assert!(said.iter().any(|t| *t
+        == format!(
+            "Klarad bana 500 · alla mynt 500 · tid {}",
+            points(p.bonus.time)
+        )));
+    assert_eq!(requests(), asked, "between courses the page is at rest");
+
+    play_through(&mut p);
+    assert_eq!((p.phase, p.world.course.number), (Phase::Cleared, 4));
+    assert_eq!(p.world.hearts, world::HEARTS + 1, "the hearts came along");
+    let fourth = p.banked - third;
+    assert!(fourth > 1500, "{fourth}");
+    assert_eq!(p.board.cleared, 0b1100);
+
+    // Into the fifth, a coin, and the player ends it.
+    assert!(press(&mut p, key::ENTER));
+    frame(&mut p, 0);
+    p.world.taken = 1;
+    frame(&mut p, 16);
+    assert!(texts().iter().any(|t| t.starts_with(&format!(
+        "Bana 5 · Liv 4 · Poäng {} · Mynt 1 av ",
+        points(third + fourth + 100)
+    ))));
+    assert!(press(&mut p, key::ESCAPE));
+    let l = p.layout();
+    assert!(click(&mut p, l.quit));
+    assert_eq!((p.phase, p.place), (Phase::Over, Some(0)));
+    let total = third + fourth + 100;
+    assert_eq!(p.banked, total);
+    frame(&mut p, 16);
+    let said = texts();
+    let list = format!("Topplista: {} (bana 5)", points(total));
+    assert!(said.iter().any(|t| t == "Slut"));
+    assert!(said
+        .iter()
+        .any(|t| *t == format!("Poäng {} · slutade på bana 5.", points(total))));
+    assert!(said.iter().any(|t| t == "Plats 1 på topplistan."));
+    assert!(said.contains(&list), "{said:?}");
+
+    assert!(press(&mut p, key::ENTER));
+    assert_eq!((p.phase, p.pick, p.score()), (Phase::Ready, 3, 0));
+    assert_eq!(p.world, World::new(courses()[2].clone()));
+    frame(&mut p, 0);
+    let said = texts();
+    assert!(said.contains(&list));
+    assert!(said
+        .iter()
+        .any(|t| t == "Bana 3 av 24, Ängarna, klarad. Vänster och höger väljer bana."));
+}
+
+/// The last heart ends the run where it is: the card says how far it
+/// came and what it earned, and the page is at rest. A run that earned
+/// nothing takes no place on the list.
+#[test]
+fn the_last_heart_ends_the_run() {
+    for coins in [0u32, 0b111] {
+        let mut p = page_on(2, 1280.0, 800.0);
+        assert!(press(&mut p, key::ENTER));
+        frame(&mut p, 0);
+        p.world.taken = coins;
+        p.world.hearts = 1;
+        p.world.pos = [9.0, world::FALL_Y + 0.2, 0.0];
+        p.world.ground = None;
+        let mut n = 0;
+        while p.phase == Phase::Running {
+            frame(&mut p, 16);
+            n += 1;
+            assert!(n < 100);
+        }
+        let earned = 100 * coins.count_ones();
+        assert_eq!(
+            (p.phase, p.world.hearts, p.banked),
+            (Phase::Over, 0, earned)
+        );
+        assert_eq!(p.place, (earned > 0).then_some(0));
+        let asked = requests();
+        frame(&mut p, 16);
+        assert_eq!(requests(), asked, "the page is at rest");
+        let said = texts();
+        assert!(said.iter().any(|t| t == "Slut") && said.iter().any(|t| t == "Till start"));
+        assert!(said
+            .iter()
+            .any(|t| *t == format!("Poäng {earned} · slutade på bana 2.")));
+        assert_eq!(
+            said.iter()
+                .any(|t| t == "Inte på topplistan den här gången."),
+            earned == 0
+        );
+        assert_eq!(p.board.runs().len(), usize::from(earned > 0));
+    }
+}
+
+/// The beacon of the last course ends the run too: all the way.
+#[test]
+fn the_last_course_ends_the_run() {
+    let mut p = page_on(course::COURSES, 1280.0, 800.0);
+    let (frames, _, dearest) = play_through(&mut p);
+    assert!(dearest < ROOM, "{dearest}");
+    assert_eq!((p.phase, p.through, p.place), (Phase::Over, true, Some(0)));
+    assert_eq!(p.board.cleared, 1 << 23);
+    assert!(frames.len() > 1000);
+    frame(&mut p, 16);
+    let said = texts();
+    assert!(said.iter().any(|t| t == "Hela vägen!"), "{said:?}");
+    assert!(said
+        .iter()
+        .any(|t| *t == format!("Poäng {} · alla 24 banor klarade.", points(p.banked))));
+    assert!(press(&mut p, key::ENTER));
+    assert_eq!((p.phase, p.pick), (Phase::Ready, course::COURSES));
+}
+
+/// The list is kept: what a run earned is there when the page is made
+/// again, with the courses that were finished. What is kept that this
+/// page did not write is left alone and read as an empty list.
+#[test]
+fn the_list_is_kept() {
+    let mut p = page(1280.0, 800.0);
+    play_through(&mut p);
+    let earned = p.banked;
+    assert!(press(&mut p, key::ENTER));
+    assert!(press(&mut p, key::ESCAPE));
+    let l = p.layout();
+    assert!(click(&mut p, l.quit));
+    assert_eq!(p.phase, Phase::Over);
+    let kept = mock::with(|h| h.state.get(&b"hopp"[..]).cloned()).expect("kept");
+    assert_eq!(kept, p.board.encode());
+    assert_eq!(kept.len(), 30);
+
+    // The same host, a new page.
+    let window = Window {
+        width: 1280.0,
+        height: 800.0,
+        scale: 1.0,
+    };
+    let mut again = Page::init(window, 0).unwrap();
+    assert_eq!(again.board, p.board);
+    assert!(again.board.stored);
+    frame(&mut again, 0);
+    let said = texts();
+    assert!(said.contains(&format!("Topplista: {} (bana 2)", points(earned))));
+    assert!(said
+        .iter()
+        .any(|t| t.starts_with("Bana 1 av 24, Ängarna, klarad.")));
+
+    mock::with(|h| {
+        h.state.insert(b"hopp".to_vec(), vec![9; 30]);
+    });
+    let mut other = Page::init(window, 0).unwrap();
+    assert!(other.board.stored && other.board.runs().is_empty());
+    frame(&mut other, 0);
+    assert!(texts().iter().any(|t| t == "Topplistan är tom."));
+}
+
+/// Refused storage, the page plays the same and says that the list is
+/// not saved; the list is there while the page is, and the host is not
+/// asked again.
+#[test]
+fn without_storage_the_list_lasts_as_long_as_the_page() {
+    mock::reset();
+    let window = Window {
+        width: 1280.0,
+        height: 800.0,
+        scale: 1.0,
+    };
+    let mut p = Page::init(window, 0).unwrap();
+    assert!(!p.board.stored);
+    let refused = |n: usize| mock::with(|h| assert_eq!(h.refusals.len(), n, "{:?}", h.refusals));
+    refused(1);
+    mock::run_frame(&mut p, 0).unwrap();
+    assert!(texts()
+        .iter()
+        .any(|t| t == "Topplistan är tom. Listan sparas inte här."));
+    assert!(press(&mut p, key::ENTER));
+    mock::run_frame(&mut p, 0).unwrap();
+    p.world.taken = 0b11;
+    assert!(press(&mut p, key::ESCAPE));
+    let l = p.layout();
+    assert!(click(&mut p, l.quit));
+    assert_eq!((p.phase, p.place, p.banked), (Phase::Over, Some(0), 200));
+    assert!(press(&mut p, key::ENTER));
+    mock::run_frame(&mut p, 0).unwrap();
+    assert!(texts()
+        .iter()
+        .any(|t| t == "Topplista: 200 (bana 1) Listan sparas inte här."));
+    refused(1);
+}
+
+/// The list holds the five best runs, the best first; a run takes the
+/// place its points give it and the last falls off; of two runs alike
+/// the older stays ahead; a run that earned nothing is not a run. What
+/// is kept is thirty bytes, and anything else, or runs out of order, is
+/// not a list.
+#[test]
+fn the_list_is_the_five_best() {
+    let mut b = Board::decode(&Board::load().encode()).unwrap();
+    assert!(b.runs().is_empty());
+    let run = |score: u32, course: u8| Run { score, course };
+    assert_eq!(b.enter(run(0, 3)), None);
+    assert_eq!(b.enter(run(500, 1)), Some(0));
+    assert_eq!(b.enter(run(900, 2)), Some(0));
+    assert_eq!(b.enter(run(700, 3)), Some(1));
+    assert_eq!(b.enter(run(700, 4)), Some(2), "the older run stays ahead");
+    assert_eq!(b.enter(run(100, 5)), Some(4));
+    assert_eq!(
+        b.enter(run(100, 6)),
+        None,
+        "a full list, and no better than its last"
+    );
+    assert_eq!(b.enter(run(600, 7)), Some(3));
+    let scores: Vec<(u32, u8)> = b.runs().iter().map(|r| (r.score, r.course)).collect();
+    assert_eq!(scores, [(900, 2), (700, 3), (700, 4), (600, 7), (500, 1)]);
+    b.cleared = 0x00A5_0003;
+    let bytes = b.encode();
+    assert_eq!(bytes.len(), 30);
+    assert_eq!(Board::decode(&bytes), Some(b.clone()));
+    assert_eq!(Board::decode(&bytes[..29]), None);
+    let mut other = bytes;
+    other[0] = 2;
+    assert_eq!(Board::decode(&other), None, "another version");
+    let mut mixed = bytes;
+    mixed.swap(1, 6);
+    mixed.swap(2, 7);
+    assert_eq!(Board::decode(&mixed), None, "not the best first");
+}
+
+/// Points are written in threes.
+#[test]
+fn points_are_written_in_threes() {
+    for (n, said) in [
+        (0, "0"),
+        (999, "999"),
+        (1000, "1 000"),
+        (12_400, "12 400"),
+        (1_234_567, "1 234 567"),
+    ] {
+        assert_eq!(points(n), said);
+    }
+}
+
+/// The colours a frame of the page drew with.
+fn colours() -> Vec<u32> {
+    mock::with(|h| {
+        h.frame_ops()
+            .iter()
+            .filter_map(|o| match o {
+                mock::Op::Rect { color, .. } | mock::Op::Path { color, .. } => Some(*color),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+/// Foes and hearts are in the picture until they are gone: a foe that
+/// was jumped on is no longer drawn and leaves specks, and so does a
+/// heart that was picked up. A figure that was just hit is seen and not
+/// seen by turns; its shadow stays.
+#[test]
+fn foes_and_hearts_are_seen_until_they_are_gone() {
+    let mut c = c1().clone();
+    c.mobs.push(Mob {
+        kind: Foe::Walker,
+        at: [1.6, 0.0, 0.5],
+        travel: [0.0; 3],
+        period_ms: 1000,
+        phase_ms: 0,
+    });
+    c.hearts.push([-1.5, 1.0, 0.5]);
+    let c = Rc::new(c);
+    let heart = solid(actors::HEART).0;
+    for q in 1..=5u8 {
+        let mut p = page(1280.0, 800.0);
+        p.set_level(q);
+        p.world = World::new(c.clone());
+        let with = frame(&mut p, 0);
+        assert!(p.things.contains(&Thing::Mob(0)) && p.things.contains(&Thing::Heart(0)));
+        assert!(colours().contains(&heart), "level {q}: the heart");
+        p.world.slain = 1;
+        p.world.picked = 1;
+        let without = frame(&mut p, 0);
+        assert!(without + 2 <= with, "level {q}: {without} ops after {with}");
+        assert!(!p.things.contains(&Thing::Mob(0)) && !p.things.contains(&Thing::Heart(0)));
+        assert!(!colours().contains(&heart));
+    }
+    // In the game: down on the foe, then over to the heart.
+    let mut p = page(1280.0, 800.0);
+    p.world = World::new(c.clone());
+    assert!(press(&mut p, key::ENTER));
+    frame(&mut p, 0);
+    p.world.pos = [1.6, 1.4, 0.5];
+    p.world.ground = None;
+    let mut n = 0;
+    while p.world.slain == 0 {
+        frame(&mut p, 16);
+        n += 1;
+        assert!(n < 60);
+    }
+    assert!(p.fx.live() >= 16, "what is left of it: {}", p.fx.live());
+    assert_eq!(p.score(), world::FOE_POINTS);
+    let before = p.fx.live();
+    p.world.pos = [-1.5, 0.4, 0.5];
+    frame(&mut p, 16);
+    assert_eq!((p.world.hearts, p.world.picked), (world::HEARTS + 1, 1));
+    assert!(p.fx.live() > before);
+
+    // Hit: the antenna is in every other tenth of a second's frames.
+    let mut p = page(1280.0, 800.0);
+    p.world = World::new(c);
+    assert!(press(&mut p, key::ENTER));
+    frame(&mut p, 0);
+    p.world.pos = [1.6, 0.0, 0.5];
+    frame(&mut p, 16);
+    assert_eq!((p.world.hits, p.world.hearts), (1, world::HEARTS - 1));
+    let (mut seen, mut hidden) = (0, 0);
+    while p.world.hurt_ms > 0 {
+        frame(&mut p, 16);
+        let antenna = mock::with(|h| {
+            h.frame_ops().iter().any(|o| {
+                matches!(o, mock::Op::Path { color, stroke_w, .. }
+                    if *color == EYE.0 && *stroke_w == 2.0)
+            })
+        });
+        if antenna {
+            seen += 1;
+        } else {
+            hidden += 1;
+        }
+    }
+    assert!(seen > 20 && hidden > 20, "{seen} seen, {hidden} not");
+}
+
+/// Each foe is more to draw above the first level, and a block in its
+/// colour when it is far off; the spiked one keeps a spike even
+/// then, for that is what tells it from the others.
+#[test]
+fn a_foe_is_drawn_as_near_as_it_is() {
+    for kind in [Foe::Walker, Foe::Spike, Foe::Flyer] {
+        let foe = |z: f32| Mob {
+            kind,
+            at: [0.0, 0.0, z],
+            travel: [0.0; 3],
+            period_ms: 1000,
+            phase_ms: 0,
+        };
+        let drawn = |q: u8, z: f32| {
+            let m = foe(z);
+            with_pen(q, move |pen| actors::mob(pen, &m, 0, 0).unwrap()).len()
+        };
+        let (plain, some, more) = (drawn(1, 4.0), drawn(2, 4.0), drawn(3, 4.0));
+        assert!(
+            plain >= 2 && plain < some && some <= more,
+            "{kind:?}: {plain}, {some}, {more}"
+        );
+        assert_eq!(
+            drawn(5, 70.0),
+            plain,
+            "{kind:?}: far off it is as plain as at the first level"
+        );
+        // The top and the side towards the eye, and three sides of a spike.
+        assert_eq!(plain, if kind == Foe::Spike { 5 } else { 2 }, "{kind:?}");
+        // What sticks out of it is inside its box.
+        let (b, body) = (actors::mob_box(&foe(4.0), 0), foe(4.0).body(0));
+        assert!((0..3).all(|k| b.min[k] <= body.min[k] && b.max[k] >= body.max[k]));
+    }
+}
+
 /// Prints a course: `cargo test dump -- --ignored --nocapture`, with
 /// `COURSE` set to its number.
 #[test]
@@ -2881,4 +3372,43 @@ fn look() {
         );
     }
     std::fs::write("/tmp/hopp/root/conformance/cases.toml", out).unwrap();
+}
+
+/// Prints what the bot's game costs on every course at the highest level.
+#[test]
+#[ignore]
+fn measure() {
+    let q: u8 = std::env::var("Q")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(5);
+    for (w, h) in [(1280.0, 800.0), (3440.0, 1440.0), (7680.0, 1200.0)] {
+        let mut worst = (0, 0);
+        for n in 1..=course::COURSES {
+            let mut p = page_on(n, w, h);
+            p.set_level(q);
+            let (frames, most, dearest) = play_through(&mut p);
+            let (count, things) = (frames.len(), p.things.len());
+            eprintln!("{w} x {h} course {n:2}: {count:4} frames, {most:4} ops, {dearest} reckoned, {things} things at the end");
+            if dearest > worst.1 {
+                worst = (n, dearest);
+            }
+        }
+        eprintln!("{w} x {h}: dearest course {} at {}", worst.0, worst.1);
+        let mut fall = (0, 0, 0);
+        for n in 1..=course::COURSES {
+            for code in [key::LEFT, key::RIGHT, key::UP, key::DOWN] {
+                let mut p = page_on(n, w, h);
+                p.set_level(q);
+                let cost = fall_from_the_start(&mut p, code);
+                if cost > fall.2 {
+                    fall = (n, code, cost);
+                }
+            }
+        }
+        eprintln!(
+            "{w} x {h}: dearest fall on course {} with key {:#x} at {}",
+            fall.0, fall.1, fall.2
+        );
+    }
 }
