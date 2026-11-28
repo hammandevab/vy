@@ -83,6 +83,9 @@ const ID_LEVEL: i32 = -13;
 
 const CARD: Color = Color::rgba(0x10, 0x16, 0x30, 0xC4);
 const BAR: Color = Color::rgba(0x10, 0x16, 0x30, 0x8C);
+/// Behind the readout, which is read while the sea glitters under it:
+/// nothing shows through (granskning 0021, U2).
+const READOUT: Color = Color::rgb(0x10, 0x16, 0x30);
 const PALETTE: Palette = Palette::DARK;
 
 /// The levels of graphics: the page starts in the middle one.
@@ -576,7 +579,7 @@ impl Page {
         let shown = if l.narrow { &short } else { &long };
         let size = text_measure(self.s.read, 0.0, shown)?;
         let pill = Rect::new(12.0, l.window.h - 44.0, size.w + 28.0, 32.0);
-        f.rect(pill, 10.0, BAR)?;
+        f.rect(pill, 10.0, READOUT)?;
         let at = Rect::new(pill.x + 14.0, pill.y + 7.0, size.w, size.h);
         f.text(at.x, at.y, 0.0, self.s.read, shown)?;
         f.sem.node(Role::Text, at, &long)?;

@@ -50,8 +50,11 @@ pub const GROW: f32 = 0.7;
 /// high ([`Pen::fine`]), so a larger screen costs no more, and the sea's
 /// glitter and the clouds have a share of their own ([`BACKDROP`]); a
 /// frame's cost then stops growing when the window shows the whole
-/// world, at 6.5 million reckoned. The limit is there for the window
-/// nobody tried.
+/// world: at 6.5 million reckoned through the bot's game, and at 6.8
+/// million when the figure runs off the first island and the eye that
+/// follows it down sees the world from its side (a window 7680 by 1200;
+/// `the_highest_level_fits_a_frame` holds both). The limit is there for
+/// the window nobody tried.
 pub const ROOM: u32 = 6_900_000;
 /// What a frame may cost (`FRAME_BUDGET_FUEL` in the runtime).
 pub const FRAME: u32 = 8_000_000;

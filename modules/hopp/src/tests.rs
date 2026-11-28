@@ -2012,6 +2012,40 @@ fn the_highest_level_fits_a_frame() {
         (reckoned[4] / reckoned[3] - 1.0).abs() < 0.01,
         "the whole world is in the window: {reckoned:?}"
     );
+    // Dearer than anything on the bot's way: off the first island and
+    // down, each way, in windows wider than any screen. The eye that
+    // follows the fall sees the world from its side (granskning 0021, U1).
+    let mut dearest = 0;
+    for (w, h) in [(7680.0, 1200.0), (16384.0, 800.0), (3440.0, 1440.0)] {
+        for code in [key::LEFT, key::RIGHT, key::UP, key::DOWN] {
+            let mut p = page(w, h);
+            p.set_level(5);
+            let cost = fall_from_the_start(&mut p, code);
+            assert!(cost < ROOM, "{w} x {h}, key {code:#x}: {cost} of {ROOM}");
+            assert_eq!((p.phase, p.q), (Phase::Running, 5));
+            dearest = dearest.max(cost);
+        }
+    }
+    eprintln!("level 5, a fall from the start: at most {dearest} fuel reckoned");
+}
+
+/// A key held from the start for 220 frames: the figure runs off the
+/// first island, falls and starts again. Returns the most the pen
+/// reckoned a frame to cost.
+fn fall_from_the_start(p: &mut Page, code: i32) -> u32 {
+    assert!(press(p, key::ENTER));
+    frame(p, 0);
+    mock::with(|h| {
+        h.keys_down.clear();
+        h.keys_down.push(code);
+    });
+    let mut dearest = 0;
+    for n in 0..220 {
+        frame(p, 16 + i32::from(n % 3 != 0));
+        dearest = dearest.max(p.meter.cost);
+    }
+    assert!(p.world.falls > 0, "key {code:#x} never left the island");
+    dearest
 }
 
 /// How many streaks of glitter and how many motes the last frame has:

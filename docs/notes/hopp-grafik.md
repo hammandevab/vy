@@ -122,8 +122,8 @@ grafikdrivrutin i mjukvara, och säger inget om ett riktigt kort. I GL-vägen ä
 nästan lika tunga i 1920 × 1080: det som kostar där är ytan banorna täcker, och den är redan på
 nivå 3 omkring tre fönster. Fler små banor lägger lite till.
 
-Klienten ritar som mest en bild var sextonde millisekund (`FRAME_MS`), så en dator som hinner visar
-60–62 bilder/s på alla nivåer.
+Klienten ritar som mest en bild var sextonde millisekund (`FRAME_MS`), alltså 62,5 i sekunden. En
+dator som hinner visar 60–63 bilder/s på alla nivåer; raden avrundar 62,5 till 63.
 
 ## Sidans egen räkning och taket
 
@@ -145,11 +145,13 @@ Vad som håller en bild inom budgeten, efter granskning 0021:1:
   de vore mindre än ett par pixlar ritas inte. I ett lågt brett fönster ser ögat annars hur
   mycket hav som helst.
 - **Världen tar slut.** När fönstret visar allt blir ett bredare inte dyrare: 6,54 M räknat i
-  5120 × 1440 och 6,53 M i 20000 × 1000, genom hela spelet.
+  5120 × 1440 och 6,53 M i 20000 × 1000, genom botens hela spel. Ett fall från startön kostar
+  mer (uppföljningen, U1): 6,72 M räknat i 7680 × 1200 i modulens test, 6,81 M i granskarens
+  sökning från alla plattformar.
 - **Taket.** Når räkningen ändå 6,9 M ritas resten av bilden som nivå 1 ritar, utan öarna och
   träden som bara syns. Kvar till 8 M är då 1,1 M: resten av en bild på nivå 1 är högst 0,7 M, och
-  räkningens fel ryms i de 0,4 M som blir över (dess test tillåter 0,32 M under). Inget fönster
-  jag har prövat når taket.
+  räkningens fel ryms i de 0,4 M som blir över (dess test tillåter 0,32 M under). Ingen bild
+  har nått taket, men det dyraste fallet är 0,09 M ifrån.
   `a_frame_with_too_little_room_is_finished_plainly` prövar det genom att ge sidan mindre rum.
 
 ## Ritordningen
@@ -278,7 +280,7 @@ modulen. Det som ändrades efter den:
   omgång. Meningen om stegen mellan nivåerna säger vad tabellen säger. Stycket om fönster som är
   för breda är omskrivet efter vad som faktiskt händer. kB är utskrivet som 1 000 byte.
 - **0021:5** (raden mäter sidan, inte klienten). `docs/EXEMPEL.md` säger det nu, och att
-  klienten ritar högst 62 bilder i sekunden. GL-testet skriver i release ut vad fönstrets väg tar
+  klienten ritar högst 62,5 bilder i sekunden. GL-testet skriver i release ut vad fönstrets väg tar
   för Hopp på varje nivå; talen står ovan. En mätare för klientens egen tid per bild vore en
   uppgift i klienten.
 - **0021:6** (täckningen hade inget tak i byte; testets andra halva krävde inte processorvägen).
@@ -287,6 +289,22 @@ modulen. Det som ändrades efter den:
 - **0021:7** (`Path::polygon` var ett andra sätt att göra samma sak). Borttagen; pennan använder
   `move_to`, `line_to` och `close`. `Path::clear` är kvar. Undantaget i prestandagrinden står
   ovan.
+
+### Uppföljningen
+
+Granskaren mätte om allt efter rättningarna och fann de sju fynden rättade. Två nya, båda låga:
+
+- **U1** (botens spel är inte det dyraste; taket är närmare än texten sade). Ett fall från
+  startön i ett mycket brett fönster kostar 6,81 M, 0,09 M under taket. Texterna och kommentaren
+  vid `ROOM` säger det nu, och `the_highest_level_fits_a_frame` kör fallet åt fyra håll i
+  7680 × 1200, 16384 × 800 och 3440 × 1440 och kräver att räkningen stannar under taket.
+- **U2** (småsaker). Tabellen säger att nivå 2 har enstaka blommor. Bildtakten står som 62,5 i
+  sekunden, och att raden då visar 63. `EXEMPEL.md` säger i ord att nivå 3 till 5 är lika tunga
+  i GL-vägen i 1920 × 1080. Raden nederst har en tät bakgrund, så glittret inte rör sig bakom
+  siffrorna; det ändrar alla tio guldbilderna i ett hörn.
+
+Rättningarna av U1 och U2 är inte granskade av någon annan; alla grindar är körda om på dem,
+utom `bench`, som inte är kört om efter att radens bakgrund blev tät.
 
 ## Inte gjort
 
