@@ -756,6 +756,25 @@ fn spec_c_1_2_path_and_image_encoding() {
             }
         ));
     });
+    // Cleared, the path is empty and builds the next from the start.
+    p.clear();
+    assert!(p.is_empty() && p.bytes().is_empty());
+    p.move_to(9.0, 9.0);
+    assert_eq!((p.len(), p.bytes().len(), p.bytes()[0]), (1, 9, 0));
+    // A polygon is the commands one would write by hand, after what is
+    // there; of no points it is nothing.
+    let mut by_hand = Path::new();
+    by_hand
+        .move_to(9.0, 9.0)
+        .move_to(1.0, 2.0)
+        .line_to(3.0, 4.0)
+        .line_to(-5.5, 6.25)
+        .close();
+    p.polygon(&[(1.0, 2.0), (3.0, 4.0), (-5.5, 6.25)]);
+    assert_eq!(p, by_hand);
+    assert_eq!(p.len(), 5);
+    p.polygon(&[]);
+    assert_eq!(p, by_hand);
 }
 
 /// SPEC-5.2.6..5.2.12: the remaining bindings pass their arguments through
