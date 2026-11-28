@@ -75,26 +75,6 @@ impl Path {
         self
     }
 
-    /// A closed subpath through `at`: the same commands as a `move_to`, a
-    /// `line_to` for each further point and a `close`, with room made for
-    /// all of them at once. For pages that draw many small shapes a frame.
-    pub fn polygon(&mut self, at: &[(f32, f32)]) -> &mut Self {
-        if at.is_empty() {
-            return self;
-        }
-        self.bytes.reserve(9 * (at.len() + 1));
-        let mut kind = 0u8;
-        for &(x, y) in at {
-            let (x, y) = (x.to_le_bytes(), y.to_le_bytes());
-            self.bytes
-                .extend_from_slice(&[kind, x[0], x[1], x[2], x[3], y[0], y[1], y[2], y[3]]);
-            kind = 1;
-        }
-        self.bytes.extend_from_slice(&[3, 0, 0, 0, 0, 0, 0, 0, 0]);
-        self.cmds += at.len() + 1;
-        self
-    }
-
     /// Commands on the wire.
     pub fn len(&self) -> usize {
         self.cmds
