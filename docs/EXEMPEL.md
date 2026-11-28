@@ -13,7 +13,7 @@ sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 | Anteckningar | `skriv` | `ime`, `storage` 16 KB | 61 KB |
 | Block | `block` | `storage` 1 KB | 22 KB |
 | Rymd | `rymd` | inga | 39 KB |
-| Hopp | `hopp` | inga | 34 KB |
+| Hopp | `hopp` | inga | 111 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -138,33 +138,76 @@ ritoperationer och tiden sedan förra bilden.
 
 ## Hopp (`hopp`)
 
-**Visar:** ett spel som går i bildtakt. Ett litet plattformsspel i 3D: en robot springer och hoppar
-över öar i himlen, åker på plattformar som rör sig, kastas upp av en fjäder, tar mynt och når en
-fyr. Medan spelet går begär varje frame nästa; världen går i fasta steg om 4 ms hur långa bilderna
-än är, så samma tangenter i samma frames ger samma spel och samma display list (SPEC-2.1.5), och en
-långsam bild kan inte trycka figuren genom ett golv. Lådorna projiceras från en kamera som följer
-figuren, klipps mot närplanet och ritas som fyllda `PATH`-ytor. Det finns ingen djupbuffert: hela
-lådor ordnas så att de skymda ritas först. Det är exakt för lådor längs axlarna som inte går in i
-varandra och inte skymmer varandra i ring, vilket är plattformarna. Resten ordnas enklare: en
-flagga ritas med sin ö, så figuren bakom stången ritas över flaggan; ett mynt vars låda figurens
-låda går in i ritas före figuren, och fyren efter den; och figurens egna delar ordnas efter
-mittpunktens djup, med huvudet sist. Sidan har ingen trigonometri alls; kamerans lutning är triangeln 8, 15, 17.
+**Visar:** ett spel som går i bildtakt, och hur mycket en sida kan rita i en bild. Ett litet
+plattformsspel i 3D: en robot springer och hoppar över öar i himlen, högt över ett hav, åker på
+plattformar som rör sig, kastas upp av en fjäder, tar mynt och når en fyr. Medan spelet går begär
+varje frame nästa; världen går i fasta steg om 4 ms hur långa bilderna än är, så samma tangenter i
+samma frames ger samma spel och samma display list (SPEC-2.1.5), och en långsam bild kan inte trycka
+figuren genom ett golv.
+
+Kropparna projiceras från en kamera som följer figuren, klipps mot närplanet och ritas som fyllda
+`PATH`-ytor; sidor som vetter bort från ögat ritas inte. Det finns ingen djupbuffert: hela ting
+ordnas så att de skymda ritas först. Det är exakt för lådor längs axlarna som inte går in i varandra
+och inte skymmer varandra i ring, vilket är öarna. Av två ting som går in i varandra (figuren i ett
+träd, vid en flagga eller vid fyren) ritas det vars mitt ligger längst bort först. Figurens egna
+delar ordnas efter mittpunktens djup, med huvudet sist, och det som flyger i luften (damm, gnistor,
+papper) ritas sist av allt. Havet är band av `RECT` tvärs över fönstret, mellan vågkammar som ligger
+stilla i världen och därför kommer emot en när figuren springer. Kamerans lutning är triangeln
+8, 15, 17. Det enda som vrids, mynten och fyrens sten, använder en sinus som sidan räknar själv
+med addition och multiplikation, så bilden blir densamma på varje maskin.
+
+**Grafiknivåer:** fem, valda med tangenterna 1–5 eller knappen "Grafik" i raden överst. Sidan
+börjar på 3. Varje nivå skickar ungefär dubbelt så mycket som den före upp till den fjärde, och
+den femte hälften till. Mätt före start i 1280 × 800:
+
+| Nivå | Vad som kommer till | Ritsteg | Display list | Bränsle av 8 M |
+| --- | --- | --- | --- | --- |
+| 1 | öarna med sin klippa, mynten, figuren, fyren, havet i grova band | 114 | 7 kB | 0,67 M (8 %) |
+| 2 | moln, öar vid sidan av banan, träd som block, gräskant, pilar på plattformarna | 341 | 16 kB | 1,44 M (18 %) |
+| 3 | rutor i gräset, blommor, gräs som vajar, öar långt nedanför, glitter på vattnet, skuggor, damm och gnistor | 672 | 32 kB | 2,68 M (34 %) |
+| 4 | gräs som hänger över kanterna, träd i tre delar, sken kring mynt och fyr, mer av allt | 1 107 | 49 kB | 3,92 M (49 %) |
+| 5 | tätast: över fyra gånger så mycket gräs som nivå 3, finare rutor, flest moln | 1 768 | 71 kB | 5,33 M (67 %) |
+
+Av ritstegen är 101, 223, 438, 660 och 897 `PATH`-ytor; resten är rektanglar (havet, glittret,
+blommorna, dammet) och molnens rundade rektanglar.
+
+Raden nederst visar vad som händer, till exempel `Grafik 5 av 5 · 60 bilder/s · 16,7 ms ·
+1768 ritsteg · 71 kB · budget ≈ 70 %`. Bildtakten är medel över de 32 senaste bilderna av den tid
+värden ger (`dt_ms`). Ritsteg och kB är vad världen skickade i just den bilden. Budgetandelen
+räknar sidan ut själv ur vad den har skickat, eftersom en sida inte kan se sitt bränsle; därför
+står det 70 och inte 67 i exemplet. Testet `spec_5_3_3_hopp_keeps_the_budget_through_a_run` håller
+den mot vad runtimen debiterade: som mest 2,5 hundradelar av budgeten under och 3,7 över i
+mätningen, och gränserna är 4 och 5,5.
 
 **Används:** piltangenterna eller WASD springer, mellanslag hoppar (håll in för ett högre hopp; ett
 tryck strax före landningen eller strax efter kanten räknas ändå). I luften behåller figuren farten
 från plattformen den lämnade, så ett hopp rakt upp från en plattform som åker landar på den.
-Escape pausar. Faller figuren börjar den om från den flagga den kommit längst till. Mellanslag, Enter eller ett klick startar; vid fyren spelar
-Enter en gång till.
+Escape pausar. 1–5 byter grafiknivå när som helst. Faller figuren börjar den om från den flagga
+den kommit längst till. Mellanslag, Enter eller ett klick startar; vid fyren spelar Enter en gång
+till.
 
 **Capabilities:** inga, och inget sparas. Sidan går därför att köra fullt ut också i begränsat
 läge, till exempel från en adress utan DNS-post.
 
-**Gränser:** en frame kostar omkring 1 M bränsle av budgetens 8 M. Genom hela banan ritar den
-högst 169 operationer i 1280 × 800 och 203 i det smala fönstret 400 × 700, som ser mer av banan
-på en gång; testet håller dem under 180 och 215. Vid `BUDGET` ritar sidan mindre, först utan
-moln, sedan utan fogar och kanter, och det gäller tills sidan laddas om. Dold (`VISIBILITY`,
-`vy_suspend`) pausar spelet. Sidan styrs bara med tangentbord. Tangenterna läses en gång per
-frame, så samma tryck över bilder av annan längd ger ett annat spel på några hundradels enheter
-när; samma tangenter i samma frames ger samma spel. Banan är prövad av en spelare i kod: testet
-`the_page_can_be_played_to_the_end` tar sig till fyren med alla tolv mynt, utan fall, genom
-sidans egna tangenthändelser. Ingen människa har spelat den.
+**Gränser:** genom ett helt spel på nivå 5 i 1280 × 800 kostar den dyraste bilden 5,57 M bränsle
+(70 % av budgeten; konformansfallet `hopp-1280x800@1-max`), i 1920 × 1080 5,8 M och i 3440 × 1440
+6,2 M. Vid `BUDGET` går sidan ned en nivå. I ett fönster bredare än någon skärm (prövat:
+3000 × 600) skulle nivå 5 kosta mer än en bild får; där ritar sidan resten av bilden som nivå 1
+när den har räknat till 6,6 M, så det närmaste i bilden blir kalt men bilden håller budgeten.
+Träden och öarna vid sidan av banan finns bara i bilden: figuren springer genom träden, och öarna
+ligger utom räckhåll för ett hopp från varje plattform (`what_is_only_seen_is_out_of_reach`).
+Dold (`VISIBILITY`, `vy_suspend`) pausar spelet, och i vila står bilden stilla. Spelet styrs bara
+med tangentbord. Tangenterna läses en gång per frame, så samma tryck över bilder av annan längd
+ger ett annat spel på några hundradels enheter när; samma tangenter i samma frames ger samma spel.
+Banan är prövad av en spelare i kod: testet `the_page_can_be_played_to_the_end` tar sig till fyren
+med alla tolv mynt, utan fall, genom sidans egna tangenthändelser, på nivå 1, 3 och 5.
+Modulen är byggd för fart och inte för storlek (`opt-level = 3`): 111 KB i stället för 78, och en
+femtedel mindre bränsle per bild (5,33 M mot 6,32 M på nivå 5).
+
+Vad klienten gör av bilderna är det sidan är till för att visa, och det beror på datorn.
+Mjukvaruvägen (den Mac-klienten ritar med) tog på byggmaskinen 1,8, 3,6, 5,3, 6,8 och 7,3 ms per
+bild på nivå 1 till 5, i 1280 × 800 mitt i ett hopp (`vy-cli bench`, P50 av 100; maskinen har två
+kärnor och talen svänger med någon millisekund). I fönstret på Windows och Linux ritar grafikkortet
+rektanglarna, medan varje `PATH`-yta först rasteriseras på processorn; nivå 5 har omkring 900
+sådana per bild. Hur det går i ett riktigt fönster är inte mätt här: ingen människa har spelat
+den här versionen.

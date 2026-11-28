@@ -6,7 +6,9 @@
 //! against the buttons, determinism) against the SDK's mock host.
 
 use super::*;
-use view::{hides, order, sqrt, TILT_COS, TILT_SIN};
+use actors::EYE;
+use gfx::{fog, solid, Pen, ROOM};
+use view::{clip_near, hides, order, sqrt, turn, TILT_COS, TILT_SIN};
 use vy_sdk::mock;
 use world::{offset, Input as Keys, GRAVITY, HALF, JUMP, MAX_FRAME_MS, RUN, STEP_MS};
 
@@ -94,7 +96,7 @@ fn boxes_are_drawn_the_hidden_first() {
     assert!(hides(&below, &floor, eye) && !hides(&floor, &below, eye));
     assert!(hides(&beyond, &floor, eye) && !hides(&floor, &beyond, eye));
     let mut out = Vec::new();
-    order(&[figure, floor, beyond, below], eye, &mut out);
+    order(&[figure, floor, beyond, below], None, eye, &mut out);
     let place = |n: u16| out.iter().position(|&o| o == n).unwrap();
     assert_eq!(out.len(), 4);
     assert!(place(1) < place(0), "the floor before the figure on it");
@@ -111,10 +113,91 @@ fn boxes_are_drawn_the_hidden_first() {
     // beyond: neither can cover the other, and the order is by number.
     let between = [0.0, 0.5, 1.0];
     assert!(hides(&left, &right, between) && hides(&right, &left, between));
-    order(&[left, right], between, &mut out);
+    order(&[left, right], None, between, &mut out);
     assert_eq!(out, [0, 1]);
-    order(&[right, left], between, &mut out);
+    order(&[right, left], None, between, &mut out);
     assert_eq!(out, [0, 1]);
+}
+
+/// More boxes than a word has bits are ordered too, and boxes that do
+/// not meet in the window are not compared: of two that only the window
+/// tells apart, the order is by number.
+#[test]
+fn many_boxes_and_where_they_are_seen() {
+    let eye = [0.0, 6.0, -8.0];
+    // A hundred steps away from the eye, each beyond the one before: the
+    // furthest has the lowest number and must come first all the same.
+    let steps: Vec<Aabb> = (0..100)
+        .map(|n| {
+            let z = 200.0 - 2.0 * n as f32;
+            cube([-1.0, 0.0, z], [1.0, 1.0, z + 1.0])
+        })
+        .collect();
+    let mut out = Vec::new();
+    order(&steps, None, eye, &mut out);
+    assert_eq!(out, (0..100).collect::<Vec<u16>>());
+    let turned: Vec<Aabb> = steps.iter().rev().copied().collect();
+    order(&turned, None, eye, &mut out);
+    assert_eq!(out, (0..100).rev().collect::<Vec<u16>>());
+    // Past the most it sorts, the rest is left out.
+    let many = vec![steps[0]; view::MAX_BOXES + 5];
+    order(&many, None, eye, &mut out);
+    assert_eq!(out.len(), view::MAX_BOXES);
+    // The floor hides the box below it only where they meet in the window.
+    let floor = cube([-3.0, -0.6, -3.0], [3.0, 0.0, 3.0]);
+    let below = cube([-0.3, -3.0, -0.3], [0.3, -2.1, 0.3]);
+    let (here, there) = ([0.0, 0.0, 10.0, 10.0], [20.0, 0.0, 30.0, 10.0]);
+    order(&[floor, below], Some(&[here, here]), eye, &mut out);
+    assert_eq!(out, [1, 0], "they meet: what is below first");
+    order(&[floor, below], Some(&[here, there]), eye, &mut out);
+    assert_eq!(out, [0, 1], "they do not: by number");
+    // Two boxes that reach into each other, which no plane is between:
+    // the one whose middle is further off first, whatever their numbers.
+    let tree = cube([-0.5, 0.0, 1.0], [0.5, 1.5, 2.0]);
+    let (before, behind) = (
+        cube([-0.3, 0.0, 0.6], [0.3, 0.9, 1.2]),
+        cube([-0.3, 0.0, 1.8], [0.3, 0.9, 2.4]),
+    );
+    assert!(!hides(&tree, &before, eye) && !hides(&before, &tree, eye));
+    order(&[before, tree], None, eye, &mut out);
+    assert_eq!(out, [1, 0], "the figure before the tree is drawn after it");
+    order(&[tree, behind], None, eye, &mut out);
+    assert_eq!(out, [1, 0], "the figure behind it first");
+}
+
+/// The cosine and sine the page turns things with are within a part in
+/// five hundred of the real ones, all the way round, and before zero.
+#[test]
+fn a_turn_is_nearly_round() {
+    for t in -400..800 {
+        let (cos, sin) = turn(t, 360);
+        let a = (t as f32).to_radians();
+        assert!((cos - a.cos()).abs() < 2.0e-3, "cos {t}: {cos}");
+        assert!((sin - a.sin()).abs() < 2.0e-3, "sin {t}: {sin}");
+    }
+    assert_eq!(turn(0, 1000), (1.0, 0.0));
+}
+
+/// The corners of a box as the eye sees them, worked out together, are
+/// what the camera gives for each corner alone.
+#[test]
+fn a_box_is_seen_as_its_corners_are() {
+    let cam = Camera {
+        eye: [1.5, 6.0, -8.0],
+        focal: 800.0,
+        centre: (640.0, 416.0),
+    };
+    let (min, max) = ([-3.0, -0.6, 2.0], [2.0, 1.25, 7.5]);
+    let seen = cam.box_to_eye(min, max);
+    for (n, corner) in gfx::corners(min, max).iter().enumerate() {
+        let alone = cam.to_eye(*corner);
+        for k in 0..3 {
+            assert!(
+                (seen[n][k] - alone[k]).abs() < 1.0e-5,
+                "corner {n}: {seen:?}"
+            );
+        }
+    }
 }
 
 fn steps(w: &mut World, n: i32, keys: Keys) {
@@ -676,9 +759,24 @@ fn the_level_can_be_finished_with_every_coin() {
                 w.cam[1] + LOOK_UP + EYE_UP,
                 w.cam[2] + LOOK_AHEAD - EYE_BACK,
             ];
-            let mut boxes: Vec<Aabb> = (0..SLABS.len()).map(|i| box_of(i, w.clock_ms)).collect();
-            boxes.push(w.body());
-            order(&boxes, eye, &mut out);
+            // Everything the page puts in order, in the page's order.
+            let mut boxes: Vec<Aabb> = (0..SLABS.len())
+                .map(|i| scene::slab_box(i, &box_of(i, w.clock_ms)))
+                .collect();
+            boxes.extend((0..ISLES.len()).map(scene::isle_box));
+            boxes.extend(
+                (0..SLABS.len())
+                    .filter(|&i| SLABS[i].check)
+                    .map(scene::flag_box),
+            );
+            boxes.extend((0..WAY_TREES).map(scene::tree_box));
+            boxes.extend((0..COINS.len()).map(actors::coin_box));
+            let mut body = w.body();
+            body.max[1] += 0.3;
+            boxes.push(body);
+            boxes.push(actors::beacon_box());
+            order(&boxes, None, eye, &mut out);
+            assert_eq!(out.len(), boxes.len());
             for (at, &late) in out.iter().enumerate() {
                 for &early in &out[..at] {
                     let (e, l) = (&boxes[usize::from(early)], &boxes[usize::from(late)]);
@@ -863,32 +961,152 @@ fn the_keys_of_the_game_come_first() {
     assert_eq!((p.phase, &p.world), (Phase::Running, &World::new()));
 }
 
-/// When the host says a frame took too long the page draws less: first
-/// without the clouds, then without seams and trim.
+/// What a frame's world sent, by the page's own ops: its drawing ops
+/// (those before the bar and the card), the bytes of display list they
+/// are (SPEC-C.1.2), and what the host charges for them in bytes: a
+/// path's commands twice, once read and once written.
+fn sent(p: &Page) -> (u32, u32, u32) {
+    mock::with(|h| {
+        let (mut bytes, mut charged) = (0, 0);
+        for op in &h.frame_ops()[..p.meter.ops as usize] {
+            match op {
+                mock::Op::Rect { .. } => {
+                    bytes += 25;
+                    charged += 25;
+                }
+                mock::Op::Path { bytes: cmds, .. } => {
+                    bytes += 11 + cmds.len() as u32;
+                    charged += 11 + 2 * cmds.len() as u32;
+                }
+                other => panic!("the world draws rectangles and paths, not {other:?}"),
+            }
+        }
+        (p.meter.ops, bytes, charged)
+    })
+}
+
+/// The five levels: each sends more than the one before, about twice as
+/// much up to the fourth; the keys 1 to 5 choose, in the row over the
+/// letters and on the number pad, at rest and in play, and a held key
+/// chooses once; the button goes round. The page counts what it sends as
+/// the ops say it is, and its line at the bottom says so.
+#[test]
+fn five_levels() {
+    let mut p = page(1280.0, 800.0);
+    frame(&mut p, 0);
+    assert_eq!(p.q, 3, "it starts in the middle");
+    let mut was = (0, 0, 0);
+    let mut sizes = Vec::new();
+    for q in 1..=5u8 {
+        assert!(press(&mut p, KEY_1 + i32::from(q) - 1), "drawn again");
+        assert_eq!(p.q, q);
+        frame(&mut p, 0);
+        let now = sent(&p);
+        assert_eq!(
+            now.1, p.meter.bytes,
+            "level {q}: the pen counts what it sends"
+        );
+        assert!(
+            now.0 > was.0 && now.1 > was.1,
+            "level {q}: {now:?} after {was:?}"
+        );
+        let line = cat(&[
+            "Grafik ",
+            &number(u32::from(q)),
+            " av 5 · ",
+            &number(now.0),
+            " ritsteg · ",
+            &number(now.1.div_ceil(1000)),
+            " kB · budget ≈ ",
+        ]);
+        assert!(
+            texts()
+                .iter()
+                .any(|t| t.starts_with(&line) && t.ends_with(" %")),
+            "{line}: {:?}",
+            texts()
+        );
+        assert!(texts()
+            .iter()
+            .any(|t| *t == cat(&["Grafik ", &number(u32::from(q))])));
+        sizes.push(now.2);
+        was = now;
+    }
+    eprintln!("bytes charged at levels 1 to 5: {sizes:?}");
+    for pair in sizes.windows(2) {
+        let ratio = pair[1] as f32 / pair[0] as f32;
+        assert!((1.3..2.8).contains(&ratio), "{sizes:?}");
+    }
+    assert!(sizes[4] > 9 * sizes[0], "{sizes:?}");
+    // The number pad, and a key that is held.
+    assert!(press(&mut p, KEY_PAD_1 + 1));
+    assert_eq!(p.q, 2);
+    p.event(Event::KeyDown {
+        code: KEY_1 + 4,
+        modifiers: Modifiers::default(),
+        repeat: true,
+    });
+    assert_eq!(p.q, 2, "a held key is one press");
+    // The keys beside them choose nothing.
+    press(&mut p, KEY_1 + 5);
+    press(&mut p, KEY_1 - 1);
+    assert_eq!(p.q, 2);
+    // In play too.
+    press(&mut p, key::SPACE);
+    frame(&mut p, 0);
+    assert!(press(&mut p, KEY_1 + 3));
+    assert_eq!((p.q, p.phase), (4, Phase::Running));
+    // The button: one more each time, and after the last the first.
+    let l = p.layout();
+    let (x, y) = (l.level.x + l.level.w / 2.0, l.level.y + l.level.h / 2.0);
+    for expected in [5, 1, 2] {
+        p.event(Event::PointerDown {
+            x,
+            y,
+            button: button::PRIMARY,
+            modifiers: Modifiers::default(),
+        });
+        p.event(Event::PointerUp {
+            x,
+            y,
+            button: button::PRIMARY,
+            modifiers: Modifiers::default(),
+        });
+        assert_eq!(p.q, expected);
+    }
+    assert_eq!(
+        p.phase,
+        Phase::Running,
+        "the press was the button's, not the game's"
+    );
+}
+
+/// When the host says a frame took too long the page goes down a level,
+/// to the lowest and no further; each draws less than the one before.
 #[test]
 fn a_budget_event_means_less() {
     let mut p = page(1280.0, 800.0);
-    let full = frame(&mut p, 0);
+    press(&mut p, KEY_1 + 4);
     let warn = Event::Budget {
         used_ms: 9,
         allowed_ms: 8,
         last_warning: false,
     };
+    let mut was = frame(&mut p, 0);
+    for q in (1..=4).rev() {
+        assert!(!p.event(warn));
+        assert_eq!(p.q, q);
+        let now = frame(&mut p, 0);
+        assert!(now < was, "level {q}: {now} ops after {was}");
+        was = now;
+    }
     assert!(!p.event(warn));
-    let less = frame(&mut p, 0);
-    assert!(!p.event(warn));
-    let least = frame(&mut p, 0);
-    assert!(!p.event(warn));
-    assert_eq!(frame(&mut p, 0), least, "there is no less than the least");
-    assert!(full > less && less > least, "{full}, {less}, {least}");
-    assert!(
-        least * 2 < full + 40,
-        "seams are half the paths: {least} of {full}"
-    );
+    assert_eq!(p.q, 1);
+    assert_eq!(frame(&mut p, 0), was, "there is no less than the least");
 }
 
 /// A narrow window draws the same world, with the short count in its bar
-/// and the long one in the tree.
+/// and the short line at the bottom, and the long ones in the tree.
 #[test]
 fn narrow() {
     let mut p = page(400.0, 700.0);
@@ -897,20 +1115,34 @@ fn narrow() {
     assert!(texts()
         .iter()
         .any(|t| t == "Mynt 0 av 12 · Tid 0:00 · Fall 0"));
+    assert!(texts()
+        .iter()
+        .any(|t| t.starts_with("Grafik 3 av 5 · ") && t.contains(" ritsteg · ")));
     mock::with(|h| {
-        assert!(h
-            .frame_ops()
-            .iter()
-            .any(|o| matches!(o, mock::Op::Text { text, .. } if text == "0/12 · 0:00")));
+        let drawn = |wanted: &dyn Fn(&str) -> bool| {
+            h.frame_ops()
+                .iter()
+                .any(|o| matches!(o, mock::Op::Text { text, .. } if wanted(text)))
+        };
+        assert!(drawn(&|t| t == "0/12 · 0:00"));
+        assert!(drawn(
+            &|t| t.starts_with("Grafik 3 av 5 · ") && t.ends_with(" steg")
+        ));
     });
+    // The level's button is beside where the pause button is.
+    let l = p.layout();
+    assert!(l.level.x > l.bar.x + 150.0 && l.level.x + l.level.w < l.pause.x);
 }
 
 /// One finished game through the page, with the frames a 60 Hz screen
 /// gives and nothing but key events and held keys: what the bot sees is
-/// the world, what it does is press keys. Returns what every frame drew.
-fn play_through(p: &mut Page) -> Vec<(u32, Vec<mock::Op>)> {
+/// the world, what it does is press keys. Returns what every frame drew
+/// and, of the whole game, the most ops and the most the pen reckoned a
+/// frame to cost.
+fn play_through(p: &mut Page) -> (Vec<Vec<mock::Op>>, u32, u32) {
     let mut bot = Bot { leg: 1 };
     let mut frames = Vec::new();
+    let (mut most, mut dearest) = (0, 0);
     assert!(press(p, key::ENTER));
     frame(p, 0);
     let mut n = 0;
@@ -934,39 +1166,54 @@ fn play_through(p: &mut Page) -> Vec<(u32, Vec<mock::Op>)> {
             press(p, key::SPACE);
         }
         // 16, 17, 17 ms: a screen at 60 Hz.
-        let ops = frame(p, 16 + i32::from(n % 3 != 0));
-        frames.push((ops, mock::with(|h| h.frame_ops().to_vec())));
+        most = most.max(frame(p, 16 + i32::from(n % 3 != 0)));
+        dearest = dearest.max(p.meter.cost);
+        frames.push(mock::with(|h| h.frame_ops().to_vec()));
         n += 1;
         assert!(n < 12_000, "leg {} at {:?}", bot.leg, p.world.pos);
     }
-    frames
+    (frames, most, dearest)
 }
 
-/// The bot plays the page to the beacon with every coin and no fall. At
-/// the beacon the page is at rest and says so; Enter plays again. No
-/// frame on the way drew more than 180 operations, 215 in a narrow window,
-/// and nothing the host refused.
+/// The bot plays the page to the beacon with every coin and no fall, at
+/// every level and in a narrow window too. No frame on the way is
+/// reckoned to cost what would make the pen draw plainly, and nothing is
+/// refused by the host. At the beacon the page is at rest and says so,
+/// with paper in the air; Enter plays again.
 #[test]
 fn the_page_can_be_played_to_the_end() {
+    for (q, most_ops) in [(1u8, 200), (3, 1100), (5, 3000)] {
+        for (w, h) in [(1280.0, 800.0), (400.0, 700.0)] {
+            let mut p = page(w, h);
+            p.set_level(q);
+            let (frames, most, dearest) = play_through(&mut p);
+            eprintln!(
+                "level {q} in {w} x {h}: {} frames, at most {most} ops, {dearest} fuel reckoned",
+                frames.len()
+            );
+            assert_eq!((p.phase, p.q), (Phase::Won, q));
+            assert_eq!((p.world.coins(), p.world.falls), (12, 0));
+            assert!(most <= most_ops, "{most} ops in a frame");
+            assert!(dearest < ROOM, "{dearest} of {ROOM}");
+            assert_eq!(
+                p.fx.live() > 0,
+                q > 1,
+                "paper at the beacon: {}",
+                p.fx.live()
+            );
+        }
+    }
     let mut p = page(1280.0, 800.0);
-    let frames = play_through(&mut p);
-    assert_eq!(p.phase, Phase::Won);
-    assert_eq!((p.world.coins(), p.world.falls), (12, 0));
-    let most = frames.iter().map(|f| f.0).max().unwrap();
-    eprintln!(
-        "the page's game: {} frames, at most {most} ops",
-        frames.len()
-    );
-    assert!(most <= 180, "{most} ops in a frame");
-    // A narrow window sees more of the level at once.
-    let mut narrow = page(400.0, 700.0);
-    let most = play_through(&mut narrow).iter().map(|f| f.0).max().unwrap();
-    eprintln!("the same in 400 x 700: at most {most} ops");
-    assert!(most <= 215, "{most} ops in a frame of the narrow window");
-    assert_eq!((narrow.phase, narrow.world.coins()), (Phase::Won, 12));
+    play_through(&mut p);
     let asked = requests();
-    frame(&mut p, 16);
+    let at_rest = frame(&mut p, 16);
     assert_eq!(requests(), asked, "at the beacon the page is at rest");
+    let first = mock::with(|h| h.frame_ops().to_vec());
+    assert_eq!(frame(&mut p, 16), at_rest);
+    assert!(
+        first == mock::with(|h| h.frame_ops().to_vec()),
+        "and so is its picture"
+    );
     let said = texts();
     assert!(said.iter().any(|t| t == "Framme!") && said.iter().any(|t| t == "Spela igen"));
     assert!(said.iter().any(|t| t.starts_with("Mynt 12 av 12 · Tid ")));
@@ -976,14 +1223,20 @@ fn the_page_can_be_played_to_the_end() {
     );
     assert!(press(&mut p, key::ENTER));
     assert_eq!((p.phase, &p.world), (Phase::Running, &World::new()));
+    assert_eq!(p.fx.live(), 0, "a new game has clean air");
 }
 
 /// The same keys at the same times give the same display lists, frame
-/// for frame, the whole game through (SPEC-2.1.5).
+/// for frame, the whole game through, with everything the highest level
+/// has in the air (SPEC-2.1.5).
 #[test]
 fn the_same_game_twice_is_the_same_frames() {
-    let first = play_through(&mut page(800.0, 600.0));
-    let second = play_through(&mut page(800.0, 600.0));
+    let play = || {
+        let mut p = page(800.0, 600.0);
+        p.set_level(5);
+        play_through(&mut p).0
+    };
+    let (first, second) = (play(), play());
     assert!(first.len() > 1000);
     assert_eq!(first.len(), second.len());
     assert!(first == second);
@@ -1007,42 +1260,602 @@ fn corners(bytes: &[u8]) -> Vec<(f32, f32)> {
 /// keeps things: in the first frame the top of the platform beyond the
 /// first island is drawn before the island's top, which is nearer and
 /// has the lower number, and the figure's antenna after both (granskning
-/// 0020:9).
+/// 0020:9). At every level.
 #[test]
 fn the_page_draws_the_hidden_first() {
+    for q in 1..=5 {
+        let mut p = page(1280.0, 800.0);
+        p.set_level(q);
+        frame(&mut p, 0);
+        let cam = p.camera();
+        // The top of a platform has the colour of grass as far off as its
+        // middle is; at level 1 that is its whole top, above it the part
+        // within its edge.
+        let top = |i: usize| {
+            let s = &SLABS[i];
+            solid(fog(scene::GRASS.top, cam.to_eye([s.x, s.top, s.z])[2])).0
+        };
+        // The first path in that colour around where the middle of the
+        // platform's top is in the window.
+        let middle = |i: usize| {
+            let s = &SLABS[i];
+            cam.to_window(cam.to_eye([s.x, s.top, s.z]))
+        };
+        mock::with(|h| {
+            let ops = h.frame_ops();
+            let first = |i: usize| {
+                let (x, y) = middle(i);
+                ops.iter()
+                    .position(|o| match o {
+                        mock::Op::Path {
+                            bytes,
+                            color,
+                            stroke_w,
+                        } if *color == top(i) && *stroke_w == 0.0 => {
+                            let at = corners(bytes);
+                            at.iter().any(|c| c.0 < x)
+                                && at.iter().any(|c| c.0 > x)
+                                && at.iter().any(|c| c.1 < y)
+                                && at.iter().any(|c| c.1 > y)
+                        }
+                        _ => false,
+                    })
+                    .unwrap()
+            };
+            let (near, beyond) = (first(0), first(1));
+            assert!(beyond < near, "level {q}: the one beyond first");
+            let antenna = ops
+                .iter()
+                .position(|o| {
+                    matches!(o, mock::Op::Path { color, stroke_w, .. }
+                    if *color == EYE.0 && *stroke_w == 2.0)
+                })
+                .unwrap();
+            assert!(antenna > near, "level {q}: the figure after its island");
+        });
+    }
+}
+
+/// The sea is bands across the whole window that meet edge to edge, from
+/// the bottom up to the horizon or the top, and the sky fills the rest:
+/// nothing of the window is left undrawn behind the islands, at any
+/// level, in a wide window and a tall one, at whole pixels and at a
+/// scale and a half.
+#[test]
+fn the_sea_and_the_sky_fill_the_window() {
+    for (w, h, scale) in [
+        (1280.0, 800.0, 1.0),
+        (400.0, 700.0, 2.0),
+        (960.0, 640.0, 1.5),
+    ] {
+        for q in 1..=5u8 {
+            mock::reset();
+            let mut p = Page::init(
+                Window {
+                    width: w,
+                    height: h,
+                    scale,
+                },
+                0,
+            )
+            .unwrap();
+            p.set_level(q);
+            frame(&mut p, 0);
+            mock::with(|h_| {
+                // The bands come first: whole-width rectangles, the sky's
+                // from the top down and then the sea's from the bottom up.
+                let bands: Vec<(f32, f32)> = h_
+                    .frame_ops()
+                    .iter()
+                    .map_while(|o| match o {
+                        mock::Op::Rect {
+                            x,
+                            y,
+                            w: wide,
+                            h: tall,
+                            radius,
+                            color,
+                        } if *x == 0.0 && *wide == w && *radius == 0.0 && color & 0xFF == 0xFF => {
+                            Some((*y, *y + *tall))
+                        }
+                        mock::Op::Path { .. } => Some((-1.0, -1.0)),
+                        _ => None,
+                    })
+                    .filter(|b| b.0 >= 0.0)
+                    .collect();
+                let mut covered: Vec<(f32, f32)> = bands.clone();
+                covered.sort_by(|a, b| a.0.total_cmp(&b.0));
+                assert!(covered.len() >= 4, "{w} x {h} level {q}: {covered:?}");
+                assert_eq!(covered[0].0, 0.0, "from the top");
+                assert_eq!(covered[covered.len() - 1].1, h, "to the bottom");
+                for pair in covered.windows(2) {
+                    assert_eq!(pair[0].1, pair[1].0, "{w} x {h} level {q}: {pair:?}");
+                }
+                for (top, bottom) in &covered {
+                    assert!(bottom > top);
+                    let on_pixel = |v: f32| (v * scale - (v * scale).round()).abs() < 1.0e-3;
+                    assert!(on_pixel(*top) && on_pixel(*bottom), "{top}..{bottom}");
+                }
+            });
+        }
+    }
+}
+
+/// What is drawn with a pen.
+type Drawing = Box<dyn FnOnce(&mut Pen)>;
+
+/// A page that is one drawing with a pen.
+struct Sketch {
+    q: u8,
+    draw: Option<Drawing>,
+}
+
+impl App for Sketch {
+    fn init(_: Window, _: i32) -> Result<Self, VyError> {
+        Err(VyError::Arg)
+    }
+
+    fn frame(&mut self, f: &mut Frame, _: i32) -> Result<(), VyError> {
+        let cam = Camera {
+            eye: [0.0, 5.8, -7.8],
+            focal: 600.0,
+            centre: (400.0, 312.0),
+        };
+        let window = Window {
+            width: 800.0,
+            height: 600.0,
+            scale: 1.0,
+        };
+        let mut pen = Pen::new(f, cam, self.q, window);
+        if let Some(draw) = self.draw.take() {
+            draw(&mut pen);
+        }
+        Ok(())
+    }
+
+    fn event(&mut self, _: Event<'_>) -> bool {
+        false
+    }
+
+    fn resize(&mut self, _: Window) {}
+}
+
+/// A pen on a window of 800 by 600 with the eye behind and above the
+/// origin, and what it has sent.
+fn with_pen(q: u8, draw: impl FnOnce(&mut Pen) + 'static) -> Vec<mock::Op> {
+    mock::reset();
+    let mut sketch = Sketch {
+        q,
+        draw: Some(Box::new(draw)),
+    };
+    mock::run_frame(&mut sketch, 0).unwrap();
+    mock::with(|h| h.frame_ops().to_vec())
+}
+
+/// A box is drawn as the faces the eye is on the outside of: three of a
+/// box below and ahead, two of one straight ahead, one from straight
+/// above, none of one that is behind the eye or off the window. A box
+/// along the axes and the same box as any solid give the same paths.
+#[test]
+fn a_solid_is_its_faces_towards_the_eye() {
+    let count = |min: V3, max: V3| {
+        with_pen(3, move |pen| {
+            pen.block(min, max, (200, 100, 50), 5.0, 0).unwrap()
+        })
+        .len()
+    };
+    assert_eq!(
+        count([2.0, 0.0, 2.0], [3.0, 1.0, 3.0]),
+        3,
+        "top, left, near"
+    );
+    assert_eq!(count([-0.5, 0.0, 2.0], [0.5, 1.0, 3.0]), 2, "top and near");
+    assert_eq!(
+        count([-0.5, 7.0, 2.0], [0.5, 8.0, 3.0]),
+        0,
+        "what is above the eye is above a wide window"
+    );
+    assert_eq!(
+        count([-0.5, 0.0, -30.0], [0.5, 1.0, -29.0]),
+        0,
+        "behind the eye"
+    );
+    assert_eq!(
+        count([60.0, 0.0, 2.0], [61.0, 1.0, 3.0]),
+        0,
+        "off the window"
+    );
+    for (min, max) in [
+        ([2.0, 0.0, 2.0], [3.0, 1.0, 3.0]),
+        ([-4.0, 3.0, 9.0], [-2.5, 7.5, 12.0]),
+        ([-6.0, -3.0, 12.0], [-4.5, -1.0, 14.0]),
+    ] {
+        let tint = (120, 200, 160);
+        let block = with_pen(3, move |pen| pen.block(min, max, tint, 20.0, 0).unwrap());
+        let hexa = with_pen(3, move |pen| {
+            pen.hexa(&gfx::corners(min, max), tint, &gfx::SHADE, 20.0, 0)
+                .unwrap();
+        });
+        assert!(!block.is_empty() && block == hexa, "{min:?}");
+    }
+    // A box that reaches behind the eye is cut at the near plane, not
+    // left out: the floor the eye stands over.
+    let floor = with_pen(3, |pen| {
+        pen.block([-3.0, -0.6, -12.0], [3.0, 0.0, 3.0], (9, 9, 9), 5.0, 0)
+            .unwrap();
+    });
+    assert_eq!(floor.len(), 1);
+    let mock::Op::Path { bytes, .. } = &floor[0] else {
+        panic!("{floor:?}")
+    };
+    assert!(
+        corners(bytes).iter().any(|c| c.1 > 600.0),
+        "it goes on below the window"
+    );
+    // The faces skipped are left out.
+    let skipped = with_pen(3, |pen| {
+        pen.block(
+            [2.0, 0.0, 2.0],
+            [3.0, 1.0, 3.0],
+            (9, 9, 9),
+            5.0,
+            1 << gfx::TOP,
+        )
+        .unwrap();
+    });
+    assert_eq!(skipped.len(), 2);
+}
+
+/// The pen reckons what it sends; past what a frame has room for it
+/// draws as the lowest level does, and what the picture can do without
+/// is left out.
+#[test]
+fn the_pen_keeps_within_a_frame() {
+    with_pen(5, |pen| {
+        assert!(pen.room() && pen.cost > 0 && pen.bytes == 0);
+        let before = pen.cost;
+        pen.rect(10.0, 10.0, 20.0, 20.0, solid((1, 2, 3))).unwrap();
+        assert_eq!(pen.bytes, 25);
+        let rect = pen.cost - before;
+        assert!(
+            rect >= 25 * 32,
+            "what the host charges, and the page's work"
+        );
+        pen.poly(
+            &[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 9.0)],
+            solid((1, 2, 3)),
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(pen.bytes, 25 + 56);
+        let quad = pen.cost - before - rect;
+        assert!(
+            quad >= (56 + 45) * 32,
+            "the commands are charged twice: {quad}"
+        );
+        // Off the window nothing is sent; the work it took to find out is
+        // reckoned, and is less than sending it.
+        let was = (pen.bytes, pen.cost);
+        pen.rect(-50.0, 10.0, 20.0, 20.0, solid((1, 2, 3))).unwrap();
+        pen.poly(
+            &[(900.0, 0.0), (990.0, 0.0), (990.0, 9.0)],
+            solid((1, 2, 3)),
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(pen.bytes, was.0);
+        assert!(pen.cost > was.1 && pen.cost - was.1 < rect + quad - (25 + 101) * 32);
+        assert_eq!(pen.q, 5);
+        while pen.room() {
+            pen.rect(10.0, 10.0, 20.0, 20.0, solid((1, 2, 3))).unwrap();
+        }
+        assert!(pen.cost >= ROOM && pen.cost < ROOM + rect);
+        assert_eq!(pen.q, 1, "the rest of the frame is drawn plainly");
+    });
+}
+
+/// What flies starts the same in every game and ends: a burst is as many
+/// specks as its level says, none at the lowest; they fall, shrink and
+/// are gone; never more at once than there is room for.
+#[test]
+fn specks_come_and_go() {
+    let mut a = Fx::new();
+    assert_eq!(a.live(), 0);
+    a.coin([0.0, 1.0, 0.0], 1);
+    assert_eq!(a.live(), 0, "level 1 has nothing in the air");
+    a.coin([0.0, 1.0, 0.0], 3);
+    assert_eq!(a.live(), 12);
+    a.coin([0.0, 1.0, 0.0], 5);
+    assert_eq!(a.live(), 36);
+    let mut b = Fx::new();
+    b.coin([0.0, 1.0, 0.0], 1);
+    b.coin([0.0, 1.0, 0.0], 3);
+    b.coin([0.0, 1.0, 0.0], 5);
+    let drawn = |fx: &Fx| {
+        let fx = fx.clone();
+        with_pen(3, move |pen| fx.draw(pen).unwrap())
+    };
+    for _ in 0..20 {
+        a.advance(16);
+        b.advance(16);
+        assert!(drawn(&a) == drawn(&b), "the same game, the same specks");
+    }
+    assert!(!drawn(&a).is_empty());
+    for _ in 0..40 {
+        a.advance(16);
+    }
+    assert_eq!(a.live(), 0, "a spark is short-lived");
+    assert!(drawn(&a).is_empty());
+    for _ in 0..10 {
+        a.paper([0.0, 1.0, 0.0], 5);
+    }
+    assert_eq!(a.live(), fx::MOST, "the oldest make room");
+    // A frame's time is at most what the world plays of it.
+    let mut c = Fx::new();
+    c.coin([0.0, 1.0, 0.0], 3);
+    let mut d = Fx::new();
+    d.coin([0.0, 1.0, 0.0], 3);
+    c.advance(5000);
+    d.advance(MAX_FRAME_MS);
+    assert!(drawn(&c) == drawn(&d));
+}
+
+/// What happens in the game is seen in the air: sparks when a coin is
+/// taken, and the spring out after it has thrown; nothing at rest.
+#[test]
+fn the_game_is_seen_in_the_air() {
     let mut p = page(1280.0, 800.0);
     frame(&mut p, 0);
-    let top = Color::rgb(GROUND.top.0, GROUND.top.1, GROUND.top.2).0;
-    mock::with(|h| {
-        let ops = h.frame_ops();
-        // The two platforms near enough to have their colour without fog,
-        // by how far down in the window they reach.
-        let tops: Vec<(usize, f32)> = ops
+    assert_eq!(p.fx.live(), 0);
+    press(&mut p, key::SPACE);
+    frame(&mut p, 0);
+    // Onto the first platform, where a coin is.
+    mock::with(|h| h.keys_down.extend([key::UP, key::SPACE]));
+    let mut took = None;
+    for n in 0..200 {
+        if n == 38 {
+            press(&mut p, key::SPACE);
+        }
+        let before = p.fx.live();
+        frame(&mut p, 16);
+        if p.world.coins() == 1 && took.is_none() {
+            took = Some(p.fx.live() - before.min(p.fx.live()));
+            break;
+        }
+    }
+    assert!(took.is_some_and(|sparks| sparks >= 10), "{took:?}");
+    // The spring: put the figure over it and let it fall.
+    let spring = SLABS.iter().position(|s| s.kind == Kind::Spring).unwrap();
+    p.world.pos = [SLABS[spring].x, SLABS[spring].top + 0.4, SLABS[spring].z];
+    p.world.vel = [0.0; 3];
+    p.world.ground = None;
+    mock::with(|h| h.keys_down.clear());
+    let mut out = 0;
+    for _ in 0..40 {
+        frame(&mut p, 16);
+        out = out.max(p.pop_ms);
+    }
+    assert!(out > POP_MS - 40, "the spring jumped out: {out}");
+    assert_eq!(p.pop_ms, 0, "and went back");
+}
+
+/// The line at the bottom says how the frames have gone: nothing before
+/// the first, then the mean of the last 32, in frames a second and in
+/// milliseconds with a decimal.
+#[test]
+fn the_pace_is_the_mean_of_the_last_frames() {
+    let mut m = Meter::NEW;
+    assert_eq!(m.pace(), None);
+    for n in 0..9 {
+        m.tick(16 + i32::from(n % 3 != 0));
+    }
+    assert_eq!(m.pace(), Some((60, 167)), "16, 17, 17 ms is 60 Hz");
+    for _ in 0..32 {
+        m.tick(7);
+    }
+    assert_eq!(m.pace(), Some((143, 70)), "the old frames are forgotten");
+    m.tick(100_000);
+    m.tick(-5);
+    assert!(m.pace().is_some(), "a frame's time is kept within a byte");
+    // Through the page: after a second of play at 60 Hz.
+    let mut p = page(1280.0, 800.0);
+    frame(&mut p, 0);
+    assert!(
+        texts().iter().all(|t| !t.contains("bilder/s")),
+        "not before the first"
+    );
+    press(&mut p, key::SPACE);
+    frame(&mut p, 5000);
+    for n in 0..60 {
+        frame(&mut p, 16 + i32::from(n % 3 != 0));
+    }
+    assert!(
+        texts()
             .iter()
-            .enumerate()
-            .filter_map(|(i, o)| match o {
-                mock::Op::Path {
-                    bytes,
-                    color,
-                    stroke_w,
-                } if *color == top && *stroke_w == 0.0 => {
-                    let low = corners(bytes).iter().map(|c| c.1).fold(f32::MIN, f32::max);
-                    Some((i, low))
+            .any(|t| t.starts_with("Grafik 3 av 5 · 60 bilder/s · 16,7 ms · ")),
+        "{:?}",
+        texts()
+    );
+}
+
+/// How long the figure is in the air from a platform to something
+/// `drop` lower (higher when below zero), leaving with the speed `up`:
+/// nothing when it cannot get that high.
+fn airtime(drop: f32, up: f32) -> f32 {
+    let apex = up * up / (2.0 * GRAVITY);
+    if drop < -apex {
+        return 0.0;
+    }
+    up / GRAVITY + (2.0 * (apex + drop) / GRAVITY).sqrt()
+}
+
+/// The islands that are only there to be seen are out of reach: from no
+/// platform of the way, with its own speed added when it moves and the
+/// spring's throw from the spring, does a jump land on one beside the
+/// way; and those far below are under where a figure that fell is put
+/// back. They do not reach into each other or into the way's islands.
+#[test]
+fn what_is_only_seen_is_out_of_reach() {
+    let boxes: Vec<Aabb> = (0..ISLES.len()).map(scene::isle_box).collect();
+    for (n, isle) in ISLES.iter().enumerate() {
+        if n >= NEAR_ISLES {
+            assert!(isle.top < world::FALL_Y, "isle {n}");
+        }
+        for (m, other) in boxes.iter().enumerate().skip(n + 1) {
+            assert!(!overlap(&boxes[n], other), "isles {n} and {m}");
+        }
+        for (i, s) in SLABS.iter().enumerate() {
+            // Wherever the platform is in its time, and as fast as it
+            // goes there.
+            let times = (0..s.period_ms.max(1)).step_by(20);
+            for t in times {
+                let (a, b) = (box_of(i, t), box_of(i, t + 20));
+                let here = scene::slab_box(i, &a);
+                assert!(!overlap(&boxes[n], &here), "isle {n} and platform {i}");
+                if n >= NEAR_ISLES {
+                    continue;
                 }
-                _ => None,
+                // In the air the figure keeps the platform's speed and
+                // adds its own: it comes down within a run's length of
+                // where the platform would have carried it.
+                let up = if s.kind == Kind::Spring {
+                    world::SPRING
+                } else {
+                    JUMP
+                };
+                let air = airtime(s.top - isle.top, up);
+                let carried = [
+                    (b.min[0] - a.min[0]) / 0.02 * air,
+                    (b.min[2] - a.min[2]) / 0.02 * air,
+                ];
+                let mut from = here;
+                for (k, by) in [(0, carried[0]), (2, carried[1])] {
+                    from.min[k] += by;
+                    from.max[k] += by;
+                }
+                let (apart, far) = (gap(&boxes[n], &from), RUN * air);
+                assert!(
+                    apart > far + 0.5,
+                    "isle {n} is {apart} from platform {i} at {t} ms, a jump is {far}"
+                );
+            }
+        }
+    }
+}
+
+/// Every tree stands on its island: those of the way on a platform that
+/// stands still, the others on the island they are drawn with, the far
+/// one first of two; and none where a flag is.
+#[test]
+fn the_trees_stand_on_their_islands() {
+    let on = |t: &scene::Tree, b: &Aabb| {
+        (t.at[1] - b.max[1]).abs() < 1.0e-4
+            && t.at[0] > b.min[0] + 0.3
+            && t.at[0] < b.max[0] - 0.3
+            && t.at[2] > b.min[2] + 0.3
+            && t.at[2] < b.max[2] - 0.3
+    };
+    for (n, t) in TREES.iter().enumerate() {
+        assert!((2..=4).contains(&t.from), "tree {n}");
+        if n < WAY_TREES {
+            let home = (0..SLABS.len())
+                .find(|&i| SLABS[i].period_ms == 0 && on(t, &box_of(i, 0)))
+                .unwrap_or_else(|| panic!("tree {n} stands on nothing"));
+            assert!(SLABS[home].kind != Kind::Spring);
+            if SLABS[home].check {
+                let flag = scene::flag_box(home);
+                assert!(!overlap(&scene::tree_box(n), &flag), "tree {n} in the flag");
+            }
+            assert_eq!(t.from, 2);
+            continue;
+        }
+        let home = (0..ISLES.len())
+            .find(|&i| {
+                on(
+                    t,
+                    &Aabb {
+                        min: [
+                            ISLES[i].x - ISLES[i].w / 2.0,
+                            0.0,
+                            ISLES[i].z - ISLES[i].d / 2.0,
+                        ],
+                        max: [
+                            ISLES[i].x + ISLES[i].w / 2.0,
+                            ISLES[i].top,
+                            ISLES[i].z + ISLES[i].d / 2.0,
+                        ],
+                    },
+                )
             })
-            .collect();
-        assert_eq!(tops.len(), 2, "{tops:?}");
-        assert!(tops[0].1 < tops[1].1, "the one beyond first: {tops:?}");
-        let antenna = ops
-            .iter()
-            .position(|o| matches!(o, mock::Op::Path { color, stroke_w, .. } if *color == EYE.0 && *stroke_w == 2.0))
-            .unwrap();
+            .unwrap_or_else(|| panic!("tree {n} stands on nothing"));
+        assert_eq!(t.from, if home < NEAR_ISLES { 3 } else { 4 }, "tree {n}");
+        let b = scene::isle_box(home);
         assert!(
-            antenna > tops[1].0,
-            "the figure after the island it stands on"
+            b.max[1] >= t.at[1] + 1.5 * t.size,
+            "tree {n} is in its island's box"
         );
+        if let Some(next) = TREES.get(n + 1) {
+            let same = on(
+                next,
+                &Aabb {
+                    min: [
+                        ISLES[home].x - ISLES[home].w / 2.0,
+                        0.0,
+                        ISLES[home].z - ISLES[home].d / 2.0,
+                    ],
+                    max: [
+                        ISLES[home].x + ISLES[home].w / 2.0,
+                        ISLES[home].top,
+                        ISLES[home].z + ISLES[home].d / 2.0,
+                    ],
+                },
+            );
+            assert!(
+                !same || next.at[2] <= t.at[2],
+                "tree {n}: the far one first"
+            );
+        }
+    }
+    // Each island's trees are drawn with it: every tree past the way's
+    // is some island's, and at the highest level all are in a frame.
+    let all = with_pen(5, |pen| {
+        for n in 0..ISLES.len() {
+            scene::isle(pen, n, 0).unwrap();
+        }
     });
+    let bare = with_pen(2, |pen| {
+        for n in 0..ISLES.len() {
+            scene::isle(pen, n, 0).unwrap();
+        }
+    });
+    assert!(all.len() > bare.len() + 2 * (TREES.len() - WAY_TREES));
+}
+
+/// At rest the picture is at rest: before the start two frames are the
+/// same ops, whatever time the host says has passed; and so they are
+/// while the game is paused, with grass, flags and water that move in
+/// play.
+#[test]
+fn a_game_at_rest_is_a_picture_at_rest() {
+    let mut p = page(1280.0, 800.0);
+    p.set_level(5);
+    let ops = |p: &mut Page, dt| {
+        frame(p, dt);
+        mock::with(|h| h.frame_ops().to_vec())
+    };
+    let first = ops(&mut p, 0);
+    assert!(first == ops(&mut p, 700));
+    press(&mut p, key::SPACE);
+    mock::with(|h| h.keys_down.push(key::UP));
+    let mut moving = ops(&mut p, 0);
+    for _ in 0..30 {
+        let next = ops(&mut p, 16);
+        assert!(next != moving, "in play every frame is new");
+        moving = next;
+    }
+    press(&mut p, key::ESCAPE);
+    let paused = ops(&mut p, 16);
+    assert!(paused == ops(&mut p, 900));
 }
 
 /// The other keys: the left arrow and S run to the left and towards the
@@ -1076,5 +1889,137 @@ fn the_other_keys() {
     assert!(
         p.world.ground.is_some() && p.world.vel[1] == 0.0,
         "no jump after the pause"
+    );
+}
+
+/// The highest level fits a frame in the windows people have: on a
+/// screen of 1920 by 1080, on a very wide one and on one standing on its
+/// side, no frame of a whole game is reckoned to cost what makes the pen
+/// draw plainly. In a window no screen has, five times as wide as it is
+/// high, the pen does, and the frame still costs less than a frame may:
+/// what is drawn after that is drawn as the lowest level draws it.
+#[test]
+fn the_highest_level_fits_a_frame() {
+    for (w, h) in [(1920.0, 1080.0), (3440.0, 1440.0), (1080.0, 1920.0)] {
+        let mut p = page(w, h);
+        p.set_level(5);
+        let (_, most, dearest) = play_through(&mut p);
+        eprintln!("level 5 in {w} x {h}: at most {most} ops, {dearest} fuel reckoned");
+        assert!(dearest < ROOM, "{w} x {h}: {dearest} of {ROOM}");
+        assert_eq!((p.phase, p.q), (Phase::Won, 5));
+    }
+    let mut p = page(3000.0, 600.0);
+    p.set_level(5);
+    let (_, most, dearest) = play_through(&mut p);
+    eprintln!("level 5 in 3000 x 600: at most {most} ops, {dearest} fuel reckoned");
+    assert!(dearest >= ROOM, "this window is too much: {dearest}");
+    assert!(dearest < gfx::FRAME * 9 / 10, "{dearest}");
+    assert_eq!(
+        (p.phase, p.q),
+        (Phase::Won, 5),
+        "the level is still the highest"
+    );
+}
+
+/// The key events of a whole game by the bot through the page at one
+/// level, as lines of a conformance case (`conformance/cases.toml`):
+/// what `events = [..]` holds, without the braces. The headless clock
+/// gives every frame 16 ms.
+fn bots_script(level: u8) -> Vec<String> {
+    let mut p = page(1280.0, 800.0);
+    let mut events: Vec<String> = Vec::new();
+    // Frames since the last event.
+    let mut since = 0;
+    let mut event = |since: &mut u32, kind: &str, code: i32| {
+        let after = if events.is_empty() {
+            String::new()
+        } else {
+            format!(", after_frames = {since}")
+        };
+        events.push(format!("kind = \"{kind}\", code = {code}{after}"));
+        *since = 0;
+    };
+    let digit = KEY_1 + i32::from(level) - 1;
+    event(&mut since, "key_down", digit);
+    press(&mut p, digit);
+    event(&mut since, "key_up", digit);
+    event(&mut since, "key_down", key::ENTER);
+    assert!(press(&mut p, key::ENTER));
+    frame(&mut p, 0);
+    since += 1;
+    event(&mut since, "key_up", key::ENTER);
+    // The jump key is held from the start, and let go for a moment
+    // before each new press, as a finger does it.
+    let mut held = vec![key::SPACE];
+    event(&mut since, "key_down", key::SPACE);
+    let mut bot = Bot { leg: 1 };
+    while p.phase == Phase::Running {
+        let m = bot.play(&p.world);
+        let mut want = vec![key::SPACE];
+        for (on, code) in [
+            (m.keys.x > 0.0, key::RIGHT),
+            (m.keys.x < 0.0, key::A),
+            (m.keys.z > 0.0, KEY_W),
+            (m.keys.z < 0.0, key::DOWN),
+        ] {
+            if on {
+                want.push(code);
+            }
+        }
+        for &code in held.iter().filter(|c| !want.contains(c)) {
+            event(&mut since, "key_up", code);
+        }
+        for &code in want.iter().filter(|c| !held.contains(c)) {
+            event(&mut since, "key_down", code);
+        }
+        held = want;
+        mock::with(|h| h.keys_down.clone_from(&held));
+        if m.jump {
+            event(&mut since, "key_up", key::SPACE);
+            event(&mut since, "key_down", key::SPACE);
+            press(&mut p, key::SPACE);
+        }
+        frame(&mut p, 16);
+        since += 1;
+        assert!(since < 4000, "leg {} at {:?}", bot.leg, p.world.pos);
+    }
+    assert_eq!((p.phase, p.q), (Phase::Won, level));
+    assert_eq!((p.world.coins(), p.world.falls), (12, 0));
+    events
+}
+
+/// The conformance case that plays a whole game at the highest level
+/// (`hopp-1280x800@1-max`) is the bot's game: its events are the keys the
+/// bot presses here, frame for frame. When the level or the bot changes,
+/// this says what the case's events are to be.
+#[test]
+fn the_conformance_case_is_the_bots_game() {
+    let script = bots_script(5);
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance/cases.toml");
+    let cases = std::fs::read_to_string(path).unwrap();
+    let case = cases
+        .split("[[case]]")
+        .find(|c| c.contains("name = \"hopp-1280x800@1-max\""))
+        .expect("the case");
+    let (_, events) = case.split_once("events = [").expect("its events");
+    let (events, _) = events.split_once("\n]").expect("their end");
+    let found: Vec<String> = events
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            l.trim_end_matches(',')
+                .trim_start_matches('{')
+                .trim_end_matches('}')
+                .to_string()
+        })
+        .collect();
+    assert!(
+        found == script,
+        "the events of hopp-1280x800@1-max are to be:\n{}",
+        script
+            .iter()
+            .map(|e| format!("  {{{e}}},\n"))
+            .collect::<String>()
     );
 }

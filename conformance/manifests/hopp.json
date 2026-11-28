@@ -1,10 +1,10 @@
 {
   "abi": "1.0",
   "name": "Hopp",
-  "summary": "Exempelsida: ett litet plattformsspel i 3D. En robot springer och hoppar över öar i himlen, åker på plattformar som rör sig, kastas upp av en fjäder, tar mynt och når en fyr. Världen går i fasta steg om 4 ms oavsett bildtakt, så samma tangenter i samma frames ger samma spel och samma display list; lådorna projiceras från en kamera som följer figuren och ritas som fyllda PATH-ytor, de skymda först. Inga capabilities, och inget sparas.",
+  "summary": "Exempelsida: ett litet plattformsspel i 3D. En robot springer och hoppar över öar i himlen, högt över ett hav, åker på plattformar som rör sig, kastas upp av en fjäder, tar mynt och når en fyr. Världen går i fasta steg om 4 ms oavsett bildtakt, så samma tangenter i samma frames ger samma spel och samma display list; kropparna projiceras från en kamera som följer figuren och ritas som fyllda PATH-ytor, de skymda först. Fem grafiknivåer (tangenterna 1–5) ritar från hundra till två tusen ytor per bild, och en rad nederst visar bilder per sekund och hur mycket sidan skickar. Inga capabilities, och inget sparas.",
   "lang": "sv",
   "memory_max": 64,
-  "published": "2026-11-27",
+  "published": "2026-11-28",
   "fallback": "# Hopp\n\nEtt litet plattformsspel i 3D: spring med piltangenterna eller WASD, hoppa med mellanslag. Sidan kräver en Vy-klient.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/hopp"
 }

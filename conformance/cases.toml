@@ -1665,9 +1665,10 @@ shell = true
 address = "vy://conformance.example/chat"
 
 # hopp: exempelsidan Hopp (modules/hopp) – ett plattformsspel i 3D: fasta steg om 4 ms, hållna
-# tangenter (key_down) och tryckta (KEY_DOWN), lådor ritade som fyllda PATH-ytor i en ordning där
-# de skymda kommer först. Efter starten begär sidan en frame per frame, så varje händelse har
-# after_frames och fallet ett tak.
+# tangenter (key_down) och tryckta (KEY_DOWN), kroppar ritade som fyllda PATH-ytor i en ordning där
+# de skymda kommer först, över ett hav av RECT-band. Fem grafiknivåer väljs med tangenterna 1–5
+# (kod 30–34) och sidan börjar på 3. Efter starten begär sidan en frame per frame, så varje händelse
+# har after_frames och fallet ett tak.
 
 [[case]]
 name = "hopp-1280x800@1"                           # före start: världen, kortet och knappen; sidan begär ingenting
@@ -1711,7 +1712,7 @@ events = [
 ]
 
 [[case]]
-name = "hopp-800x600@1-budget"                     # två BUDGET: först utan moln, sedan utan fogar och kant
+name = "hopp-800x600@1-budget"                     # två BUDGET: grafiknivån går från 3 till 2 och sedan till 1
 module = "hopp"
 width = 800
 height = 600
@@ -1737,4 +1738,155 @@ events = [
   {kind = "key_up", code = 44, after_frames = 1},
   {kind = "key_down", code = 26, after_frames = 0},  # W
   {kind = "key_down", code = 4, after_frames = 0},   # A
+]
+
+[[case]]
+name = "hopp-800x600@1-plain"                      # tangenten 1 före start: lägsta nivån, bara öarna över ett slätt hav
+module = "hopp"
+width = 800
+height = 600
+scale = 1
+events = [
+  {kind = "key_down", code = 30},
+]
+
+# Ett helt spel på högsta nivån: händelserna är tangenterna som boten i modules/hopp/src/tests.rs
+# trycker, frame för frame (testet the_conformance_case_is_the_bots_game håller dem lika och skriver
+# ut dem när banan eller boten ändras). Varje frame på vägen mäts mot budgeten (SPEC-12.2.4);
+# bilden är fyren med papper i luften, trädet säger "Framme!" och tolv mynt av tolv.
+[[case]]
+name = "hopp-1280x800@1-max"
+module = "hopp"
+width = 1280
+height = 800
+scale = 1
+frames = 1500
+semantic = "hopp-max"
+events = [
+  {kind = "key_down", code = 34},                    # 5: högsta grafiknivån
+  {kind = "key_up", code = 34, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0},  # Enter: start
+  {kind = "key_up", code = 40, after_frames = 1},
+  {kind = "key_down", code = 44, after_frames = 0},  # mellanslag hålls; boten släpper det ett ögonblick före varje hopp
+  {kind = "key_down", code = 26, after_frames = 0},  # W: bortåt
+  {kind = "key_up", code = 44, after_frames = 46},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 26, after_frames = 26},
+  {kind = "key_down", code = 81, after_frames = 3},
+  {kind = "key_up", code = 81, after_frames = 19},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 44, after_frames = 20},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 26, after_frames = 24},
+  {kind = "key_down", code = 81, after_frames = 3},
+  {kind = "key_up", code = 81, after_frames = 18},
+  {kind = "key_down", code = 79, after_frames = 0},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 44, after_frames = 19},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 26, after_frames = 27},
+  {kind = "key_up", code = 79, after_frames = 1},
+  {kind = "key_down", code = 4, after_frames = 4},
+  {kind = "key_down", code = 81, after_frames = 0},
+  {kind = "key_up", code = 4, after_frames = 10},
+  {kind = "key_up", code = 81, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 44, after_frames = 17},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 26, after_frames = 27},
+  {kind = "key_up", code = 79, after_frames = 3},
+  {kind = "key_down", code = 4, after_frames = 3},
+  {kind = "key_down", code = 81, after_frames = 0},
+  {kind = "key_up", code = 81, after_frames = 10},
+  {kind = "key_down", code = 26, after_frames = 6},
+  {kind = "key_up", code = 44, after_frames = 17},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 4, after_frames = 7},
+  {kind = "key_down", code = 79, after_frames = 2},
+  {kind = "key_up", code = 26, after_frames = 25},
+  {kind = "key_down", code = 81, after_frames = 4},
+  {kind = "key_up", code = 79, after_frames = 5},
+  {kind = "key_up", code = 81, after_frames = 6},
+  {kind = "key_down", code = 4, after_frames = 81},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 44, after_frames = 19},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 4, after_frames = 24},
+  {kind = "key_down", code = 79, after_frames = 2},
+  {kind = "key_up", code = 26, after_frames = 17},
+  {kind = "key_down", code = 26, after_frames = 10},
+  {kind = "key_up", code = 26, after_frames = 10},
+  {kind = "key_up", code = 44, after_frames = 20},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 79, after_frames = 24},
+  {kind = "key_down", code = 4, after_frames = 2},
+  {kind = "key_down", code = 81, after_frames = 22},
+  {kind = "key_up", code = 81, after_frames = 12},
+  {kind = "key_up", code = 44, after_frames = 2},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 4, after_frames = 41},
+  {kind = "key_down", code = 4, after_frames = 2},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 44, after_frames = 33},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 26, after_frames = 14},
+  {kind = "key_down", code = 81, after_frames = 5},
+  {kind = "key_up", code = 4, after_frames = 6},
+  {kind = "key_up", code = 81, after_frames = 5},
+  {kind = "key_down", code = 79, after_frames = 0},
+  {kind = "key_up", code = 79, after_frames = 9},
+  {kind = "key_down", code = 4, after_frames = 0},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 44, after_frames = 14},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 4, after_frames = 22},
+  {kind = "key_up", code = 26, after_frames = 3},
+  {kind = "key_down", code = 79, after_frames = 2},
+  {kind = "key_down", code = 81, after_frames = 1},
+  {kind = "key_up", code = 79, after_frames = 10},
+  {kind = "key_up", code = 81, after_frames = 7},
+  {kind = "key_down", code = 79, after_frames = 0},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 44, after_frames = 15},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 79, after_frames = 25},
+  {kind = "key_up", code = 26, after_frames = 5},
+  {kind = "key_down", code = 4, after_frames = 0},
+  {kind = "key_down", code = 81, after_frames = 3},
+  {kind = "key_up", code = 4, after_frames = 8},
+  {kind = "key_up", code = 81, after_frames = 7},
+  {kind = "key_down", code = 79, after_frames = 0},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 44, after_frames = 14},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 26, after_frames = 33},
+  {kind = "key_down", code = 81, after_frames = 5},
+  {kind = "key_up", code = 79, after_frames = 4},
+  {kind = "key_up", code = 81, after_frames = 1},
+  {kind = "key_down", code = 79, after_frames = 0},
+  {kind = "key_down", code = 26, after_frames = 0},
+  {kind = "key_up", code = 26, after_frames = 3},
+  {kind = "key_up", code = 44, after_frames = 20},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 79, after_frames = 16},
+  {kind = "key_down", code = 4, after_frames = 2},
+  {kind = "key_down", code = 26, after_frames = 25},
+  {kind = "key_up", code = 4, after_frames = 1},
+  {kind = "key_down", code = 79, after_frames = 3},
+  {kind = "key_up", code = 79, after_frames = 17},
+  {kind = "key_up", code = 26, after_frames = 27},
+  {kind = "key_down", code = 81, after_frames = 3},
+  {kind = "key_up", code = 81, after_frames = 10},
+  {kind = "key_down", code = 26, after_frames = 149},
+  {kind = "key_up", code = 44, after_frames = 17},
+  {kind = "key_down", code = 44, after_frames = 0},
+  {kind = "key_up", code = 26, after_frames = 25},
+  {kind = "key_down", code = 81, after_frames = 3},
+  {kind = "key_up", code = 81, after_frames = 22},
+  {kind = "key_down", code = 26, after_frames = 3},
+  {kind = "key_up", code = 26, after_frames = 11},
+  {kind = "key_down", code = 26, after_frames = 131},
+  {kind = "key_up", code = 44, after_frames = 13},
+  {kind = "key_down", code = 44, after_frames = 0},
 ]

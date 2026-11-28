@@ -41,8 +41,9 @@ fn script(w: f32, h: f32) -> Vec<(i32, i32, i32, i32, i32)> {
     for dy in [2_400, 2_400, 4_800, -2_400] {
         steps.push((kind::SCROLL, 0, dy, 0, 0));
     }
-    // Arrow down, arrow up, space (USB HID).
-    for code in [81, 82, 44] {
+    // Arrow down, arrow up, the digit 5 (the highest level of graphics of
+    // `hopp`, the page with the most to draw), space (USB HID).
+    for code in [81, 82, 34, 44] {
         steps.push((kind::KEY_DOWN, code, 0, 0, 0));
         steps.push((kind::KEY_UP, code, 0, 0, 0));
     }

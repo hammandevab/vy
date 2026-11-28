@@ -5,6 +5,9 @@ och rättningarna efter granskning 0020. Talen nedan gäller efter rättningarna
 Ägaren bad om ett enkelt 3D-plattformsspel för att pröva flytet i klienten. Figuren (en liten
 robot) och världen (öar i himlen) är sidans egna.
 
+Dagen efter fick sidan en ny bild och fem grafiknivåer: se `docs/notes/hopp-grafik.md`. Talen under
+"Mätt" och antalet tester nedan gäller versionen före det; reglerna och banan är desamma.
+
 ## Varför det ser ut som det gör
 
 - **Fasta steg.** Världen går i steg om 4 ms och en frame spenderar sin tid i hela steg; resten

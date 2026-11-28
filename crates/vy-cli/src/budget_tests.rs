@@ -27,6 +27,7 @@ mod key {
     pub const Z: i32 = 0x1D;
     pub const D: i32 = 0x07;
     pub const SPACE: i32 = 0x2C;
+    pub const ONE: i32 = 0x1E;
 }
 
 /// The compiled code of the modules these tests start, by name. A test
@@ -1578,33 +1579,74 @@ fn spec_5_3_3_kalkyl_long_texts_keep_the_budget() {
 }
 
 /// SPEC-5.3.3, SPEC-12.2.4: `hopp` through a long run. The game asks for a
-/// frame after every frame, so its cost is every frame's: 2 400 frames in
-/// each of three window sizes, with a jump at every eighth, the figure
+/// frame after every frame, so its cost is every frame's: 480 frames at
+/// its highest level of graphics in each of three window sizes, and at
+/// its lowest and its middle one, with a jump at every eighth, the figure
 /// running away and at times to the side, off the edge and back from the
 /// start, keep the budget, and the rasterizer keeps its own.
+///
+/// The page says in its line at the bottom about how much of the budget
+/// its frame took, which it cannot see and so reckons from what it sent
+/// (`modules/hopp/src/gfx.rs`); on that reckoning it draws plainly before
+/// a frame costs too much. Here it is held against what the runtime
+/// charged: never more than four hundredths of the budget under, never
+/// more than five and a half over (measured: 2.5 and 3.7).
 #[test]
 fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
-    for (width, height) in [(800, 600), (1600, 1000), (2560, 1440)] {
-        let mut page = Page::load("hopp", width, height).on("a run");
-        page.event("the start", kind::KEY_DOWN, key::SPACE, 0, 0, 0);
-        page.event("the start", kind::KEY_UP, key::SPACE, 0, 0, 0);
-        page.event("running away", kind::KEY_DOWN, key::UP, 0, 0, 0);
-        let mut frames = 0;
-        for round in 0..150 {
-            if round % 20 == 10 {
-                page.event("to the side", kind::KEY_DOWN, key::D, 0, 0, 0);
-            } else if round % 20 == 13 {
-                page.event("straight again", kind::KEY_UP, key::D, 0, 0, 0);
+    let runs: [(i32, &[(u32, u32)]); 3] = [
+        (5, &[(800, 600), (1920, 1080), (3440, 1440)]),
+        (3, &[(1280, 800)]),
+        (1, &[(1280, 800)]),
+    ];
+    for (level, sizes) in runs {
+        for &(width, height) in sizes {
+            let mut page = Page::load("hopp", width, height).on("a run");
+            page.event("the level", kind::KEY_DOWN, key::ONE + level - 1, 0, 0, 0);
+            page.event("the level", kind::KEY_UP, key::ONE + level - 1, 0, 0, 0);
+            page.event("the start", kind::KEY_DOWN, key::SPACE, 0, 0, 0);
+            page.event("the start", kind::KEY_UP, key::SPACE, 0, 0, 0);
+            page.event("running away", kind::KEY_DOWN, key::UP, 0, 0, 0);
+            let mut frames = 0;
+            let (mut under, mut over) = (0.0f64, 0.0f64);
+            for round in 0..60 {
+                if round % 20 == 10 {
+                    page.event("to the side", kind::KEY_DOWN, key::D, 0, 0, 0);
+                } else if round % 20 == 13 {
+                    page.event("straight again", kind::KEY_UP, key::D, 0, 0, 0);
+                }
+                page.event("a jump", kind::KEY_DOWN, key::SPACE, 0, 0, 0);
+                frames += page.frames("the jump");
+                page.event("the key let go", kind::KEY_UP, key::SPACE, 0, 0, 0);
+                // What the page reckons the last frame cost, in hundredths
+                // of the budget, against what it did cost.
+                let said = page
+                    .rt
+                    .semantic_tree()
+                    .iter()
+                    .find_map(|n| {
+                        let (line, share) = n.text.split_once(" · budget ≈ ")?;
+                        assert!(
+                            line.starts_with(&format!("Grafik {level} av 5 · ")),
+                            "the level it was set to: {line}"
+                        );
+                        share.strip_suffix(" %")?.parse::<f64>().ok()
+                    })
+                    .expect("the line at the bottom");
+                let cost = page.rt.last_frame().fuel as f64 * 100.0 / FRAME_BUDGET_FUEL as f64;
+                under = under.max(cost - said);
+                over = over.max(said - cost);
+                if round % 15 == 0 {
+                    page.raster("some of the run");
+                }
             }
-            page.event("a jump", kind::KEY_DOWN, key::SPACE, 0, 0, 0);
-            frames += page.frames("the jump");
-            page.event("the key let go", kind::KEY_UP, key::SPACE, 0, 0, 0);
-            if round % 25 == 0 {
-                page.raster("some of the run");
-            }
+            assert!(frames >= 60 * 8, "the game ran: {frames} frames");
+            page.raster("the run");
+            page.report(&format!("at level {level} in {width} x {height}"));
+            eprintln!(
+                "  the page's reckoning: at most {under:.1} hundredths under, {over:.1} over; raster at most {:.0} %",
+                page.raster_worst * 100.0
+            );
+            assert!(under <= 4.0 && over <= 5.5, "{under} under, {over} over");
         }
-        assert!(frames >= 150 * 8, "the game ran: {frames} frames");
-        page.raster("the run");
-        page.report(&format!("at {width} x {height}"));
     }
 }

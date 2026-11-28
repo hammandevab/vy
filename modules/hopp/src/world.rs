@@ -40,7 +40,7 @@ pub const TALL: f32 = 0.9;
 /// How thick a platform is.
 pub const THICK: f32 = 0.6;
 /// Below this the figure has fallen off the level.
-const FALL_Y: f32 = -9.0;
+pub const FALL_Y: f32 = -9.0;
 /// A coin is taken when the figure's middle is this near, squared.
 const COIN_REACH2: f32 = 0.75 * 0.75;
 /// The beacon is reached when the figure's feet are this near its middle

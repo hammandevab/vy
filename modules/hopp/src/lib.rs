@@ -14,20 +14,32 @@
 //!   `key_down` each frame; the jump is the `KEY_DOWN` event, remembered
 //!   for a moment so a press just before landing still jumps, and how
 //!   long the key is held decides how high (SPEC-5.2.6).
-//! - **A 3D world without a 3D API.** Boxes are projected from a camera
+//! - **A 3D world without a 3D API.** Solids are projected from a camera
 //!   that follows the figure, clipped at the near plane and drawn as
-//!   filled `PATH`s (SPEC-C.1.2). There is no depth buffer: whole boxes
-//!   are put in an order where the hidden come first (`view.rs`). That is
-//!   exact for boxes along the axes that do not reach into each other and
-//!   do not hide each other in a ring, which is the platforms. What is
-//!   drawn with less care: a flag is drawn with its island, so the figure
-//!   behind the pole is drawn over the flag; a coin whose box the
-//!   figure's box reaches into comes before the figure, and the beacon
-//!   after it; and the figure's own parts go by the depth of their
-//!   middles, the head last.
-//! - **Less when the host says so.** A `BUDGET` event drops the clouds,
-//!   then the seams and the trim, so the next frames cost less
-//!   (SPEC-5.3.3). They do not come back until the page is loaded again.
+//!   filled `PATH`s, the faces turned away left out (`gfx.rs`,
+//!   SPEC-C.1.2). There is no depth buffer: whole things are put in an
+//!   order where the hidden come first (`view.rs`). That is exact for
+//!   boxes along the axes that do not reach into each other and do not
+//!   hide each other in a ring, which is the islands. What is drawn with
+//!   less care: a thing whose box the figure's box reaches into (a coin,
+//!   a tree it runs through, a flag) comes before or after the figure as
+//!   their numbers fall; the figure's own parts go by the depth of their
+//!   middles, the head last; and the specks in the air come after
+//!   everything.
+//! - **A picture that can be made dearer and cheaper.** Five levels of
+//!   graphics, chosen with the keys 1 to 5 or the button in the bar: from
+//!   bare islands over a plain sea (1) to squares of lawn, flowers, grass
+//!   that sways and parts around the figure's feet, trees, clouds,
+//!   glitter on the water, dust and sparks (5). A level sends about
+//!   twice the display list of the one before up to the fourth, and the
+//!   fifth half as much again: 7, 16, 32, 49 and 71 KB before the start
+//!   in a window of 1280 by 800, for a tenth to two thirds of what a
+//!   frame may cost. So the same game measures what a client does with
+//!   more to draw; a line at the bottom says how many frames a second
+//!   the page gets, what they take, how much it sends and about how much
+//!   of the frame's budget that is. A `BUDGET` event takes the level
+//!   down one step, and a frame that would cost too much in a window
+//!   wider than any screen is finished plainly (`gfx.rs`, SPEC-5.3.3).
 //!
 //! Hidden (`VISIBILITY`, `vy_suspend`) the game pauses. The page asks for
 //! no capability and saves nothing.
@@ -35,96 +47,46 @@
 
 extern crate alloc;
 
+mod actors;
+mod fx;
+mod gfx;
+mod scene;
 mod view;
 mod world;
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use view::{clip_near, Aabb, Camera, FAR, NEAR, V3};
+use fx::Fx;
+use gfx::Pen;
+use scene::{Stage, ISLES, NEAR_ISLES, TREES, WAY_TREES};
+use view::{Aabb, Camera, Span, FAR, NEAR, V3};
 use vy_sdk::event::{button, key};
 use vy_sdk::key_down;
-use vy_sdk::math::floor;
 use vy_sdk::prelude::*;
 use vy_sdk::ui::{Button, Input, Palette, Response, Theme};
-use world::{box_of, Kind, World, COINS, GOAL, SLABS};
+use world::{box_of, Kind, World, COINS, GOAL, JUMP, SLABS};
 
 const KEY_W: i32 = 0x1A;
 const KEY_S: i32 = 0x16;
 const KEY_D: i32 = 0x07;
+/// The keys 1 to 5, in the row over the letters and on the number pad.
+const KEY_1: i32 = 0x1E;
+const KEY_PAD_1: i32 = 0x59;
 
 const ID_MAIN: i32 = -10;
 const ID_AGAIN: i32 = -11;
 const ID_PAUSE: i32 = -12;
+const ID_LEVEL: i32 = -13;
 
-type Rgb = (u8, u8, u8);
-
-const SKY: Rgb = (0x8F, 0xD3, 0xFF);
-const SKY_LOW: Color = Color::rgb(0xB4, 0xE2, 0xFF);
-const SKY_LOWEST: Color = Color::rgb(0xD3, 0xEE, 0xFF);
-const CLOUD: Color = Color::rgba(0xFF, 0xFF, 0xFF, 0xD8);
-const SHADOW: Color = Color::rgba(0x10, 0x16, 0x30, 0x48);
 const CARD: Color = Color::rgba(0x10, 0x16, 0x30, 0xC4);
 const BAR: Color = Color::rgba(0x10, 0x16, 0x30, 0x8C);
 const PALETTE: Palette = Palette::DARK;
 
-/// A platform's colours: top, the trim on the top, the side towards the
-/// eye, the sides to the left and right.
-struct Look {
-    top: Rgb,
-    trim: Rgb,
-    front: Rgb,
-    side: Rgb,
-}
-
-const GROUND: Look = Look {
-    top: (0x6E, 0xD3, 0xA8),
-    trim: (0x8A, 0xDF, 0xBB),
-    front: (0x5B, 0x5F, 0x97),
-    side: (0x47, 0x4A, 0x7A),
-};
-const MOVER: Look = Look {
-    top: (0xFF, 0xB4, 0x54),
-    trim: (0xFF, 0xC9, 0x80),
-    front: (0xC7, 0x77, 0x2E),
-    side: (0x9C, 0x5B, 0x22),
-};
-const SPRING: Look = Look {
-    top: (0xFF, 0x6F, 0xA3),
-    trim: (0xFF, 0xD1, 0xE1),
-    front: (0xB8, 0x44, 0x6F),
-    side: (0x8E, 0x30, 0x55),
-};
-const GOAL_LOOK: Look = Look {
-    top: (0xC9, 0xB8, 0xFF),
-    trim: (0xDD, 0xD1, 0xFF),
-    front: (0x6E, 0x5B, 0xB8),
-    side: (0x55, 0x45, 0x94),
-};
-
-const BODY: Rgb = (0x19, 0xA7, 0xA0);
-const HEAD: Rgb = (0xFF, 0xF3, 0xD6);
-const FOOT: Rgb = (0xF2, 0x6B, 0x3A);
-const PACK: Rgb = (0xFF, 0xB4, 0x54);
-const EYE: Color = Color::rgb(0x1B, 0x1B, 0x2F);
-const GOLD: Rgb = (0xFF, 0xC9, 0x3C);
-const GOLD_RIM: Rgb = (0xE0, 0xA1, 0x00);
-const GOLD_LIGHT: Rgb = (0xFF, 0xE9, 0x9C);
-const FLAG_ON: Rgb = (0xFF, 0x6F, 0xA3);
-const FLAG_OFF: Rgb = (0xF4, 0xF6, 0xFF);
-const POLE: Rgb = (0x3A, 0x3D, 0x66);
-const PEDESTAL: Rgb = (0x6E, 0x5B, 0xB8);
-
-/// Towards the light: up, to the left and towards the eye. Unit length.
-const LIGHT: V3 = [-0.399_5, 0.799_0, -0.449_4];
-const AMBIENT: f32 = 0.52;
-const DIRECT: f32 = 0.48;
-/// A face is stroked in its own colour this wide, so two faces that meet
-/// do not show the sky through the seam.
-const SEAM_W: f32 = 1.0;
-/// Where the fog begins and how far it then takes to reach its most.
-const FOG_FROM: f32 = 16.0;
-const FOG_OVER: f32 = 46.0;
-const FOG_MOST: f32 = 0.55;
+/// The levels of graphics: the page starts in the middle one.
+const LEVELS: u8 = 5;
+const LEVEL_FIRST: u8 = 3;
+/// How long the spring stays out after it has thrown.
+const POP_MS: i32 = 320;
 /// The eye: this far behind and above what the camera looks at, which is
 /// a little above and ahead of the figure. 9 back and 4.8 up is the tilt
 /// of 8 in 15 that `view` has.
@@ -132,30 +94,6 @@ const EYE_BACK: f32 = 9.0;
 const EYE_UP: f32 = 4.8;
 const LOOK_UP: f32 = 1.0;
 const LOOK_AHEAD: f32 = 1.2;
-
-/// The corners of an octagon around the origin, radius one.
-const OCTAGON: [(f32, f32); 8] = [
-    (1.0, 0.0),
-    (DIAGONAL, DIAGONAL),
-    (0.0, 1.0),
-    (-DIAGONAL, DIAGONAL),
-    (-1.0, 0.0),
-    (-DIAGONAL, -DIAGONAL),
-    (0.0, -1.0),
-    (DIAGONAL, -DIAGONAL),
-];
-const DIAGONAL: f32 = core::f32::consts::FRAC_1_SQRT_2;
-
-/// The faces of a box: four corners each (bit 0 of a corner's number is
-/// its side across, bit 1 up, bit 2 away) and the way the face looks.
-const FACES: [([usize; 4], V3); 6] = [
-    ([1, 3, 7, 5], [1.0, 0.0, 0.0]),
-    ([0, 4, 6, 2], [-1.0, 0.0, 0.0]),
-    ([2, 6, 7, 3], [0.0, 1.0, 0.0]),
-    ([0, 1, 5, 4], [0.0, -1.0, 0.0]),
-    ([4, 5, 7, 6], [0.0, 0.0, 1.0]),
-    ([0, 2, 3, 1], [0.0, 0.0, -1.0]),
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -171,6 +109,9 @@ enum Phase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Thing {
     Slab(usize),
+    Isle(usize),
+    Flag(usize),
+    Tree(usize),
     Coin(usize),
     Figure,
     Beacon,
@@ -185,14 +126,66 @@ struct Styles {
 
 struct Layout {
     window: Rect,
-    /// The bar with the count, the time and the pause button.
+    /// The bar with the count, the time and the buttons.
     bar: Rect,
     pause: Rect,
+    level: Rect,
     /// The card in the middle when the game is at rest.
     card: Rect,
     main: Rect,
     again: Rect,
     narrow: bool,
+}
+
+/// What the frames have taken of late and what the last one sent.
+struct Meter {
+    /// The `dt_ms` of the last frames that were played, at most 32.
+    dts: [u8; 32],
+    count: u8,
+    at: u8,
+    /// Drawing ops and bytes of display list of the world in the last
+    /// frame, before the bar and the card, and about what the frame cost
+    /// in fuel as the pen reckons it.
+    ops: u32,
+    bytes: u32,
+    cost: u32,
+}
+
+impl Meter {
+    const NEW: Self = Self {
+        dts: [0; 32],
+        count: 0,
+        at: 0,
+        ops: 0,
+        bytes: 0,
+        cost: 0,
+    };
+
+    fn tick(&mut self, dt_ms: i32) {
+        self.dts[usize::from(self.at)] = dt_ms.clamp(0, 255) as u8;
+        self.at = (self.at + 1) % 32;
+        self.count = (self.count + 1).min(32);
+    }
+
+    /// Frames a second and tenths of a millisecond a frame, over the
+    /// frames it remembers; nothing before the first.
+    fn pace(&self) -> Option<(u32, u32)> {
+        let sum: u32 = self.dts.iter().map(|&d| u32::from(d)).sum();
+        let n = u32::from(self.count);
+        (sum > 0).then(|| ((1000 * n + sum / 2) / sum, (sum * 10 + n / 2) / n))
+    }
+}
+
+/// What the page remembers of the world from before a frame's time
+/// passed, to see what happened in it.
+struct Was {
+    grounded: bool,
+    rising: f32,
+    taken: u32,
+    falls: u32,
+    check: u8,
+    reached: bool,
+    pos: V3,
 }
 
 struct Page {
@@ -203,13 +196,19 @@ struct Page {
     phase: Phase,
     /// The last frame asked for the next: `dt_ms` is time to play.
     animating: bool,
-    /// 2 everything, 1 without clouds, 0 also without seams and trim.
-    detail: u8,
+    /// How much is drawn, 1 to [`LEVELS`].
+    q: u8,
+    fx: Fx,
+    /// Milliseconds the spring has left of its jump out.
+    pop_ms: i32,
+    meter: Meter,
     main: Button,
     again: Button,
     pause: Button,
+    level: Button,
     things: Vec<Thing>,
     boxes: Vec<Aabb>,
+    spans: Vec<Span>,
     order: Vec<u16>,
 }
 
@@ -239,387 +238,15 @@ fn clock(ms: i32) -> String {
     s
 }
 
-/// `c` in light `shade`, 0 to 1.
-fn lit(c: Rgb, shade: f32) -> Rgb {
-    let part = |v: u8| (f32::from(v) * shade.clamp(0.0, 1.0)) as u8;
-    (part(c.0), part(c.1), part(c.2))
-}
-
-/// `c` as it looks `depth` away: further off it fades into the sky.
-fn fog(c: Rgb, depth: f32) -> Color {
-    let t = ((depth - FOG_FROM) / FOG_OVER).clamp(0.0, 1.0) * FOG_MOST;
-    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t) as u8;
-    Color::rgb(mix(c.0, SKY.0), mix(c.1, SKY.1), mix(c.2, SKY.2))
-}
-
-/// A wave from 0 up to 1 and back, once in `period` of `t`.
-fn wave(t: i32, period: i32) -> f32 {
-    let p = t.rem_euclid(period) as f32 / period as f32;
-    if p < 0.5 {
-        2.0 * p
-    } else {
-        2.0 - 2.0 * p
-    }
-}
-
-/// What draws the world: the frame, the camera and how much detail.
-struct Pen<'a> {
-    f: &'a mut Frame,
-    cam: Camera,
-    detail: u8,
-    /// The platform the figure's shadow falls on and how far down it is.
-    under: Option<(usize, f32)>,
-}
-
-impl Pen<'_> {
-    /// A flat face with four corners in the world: clipped at the near
-    /// plane, filled, and stroked in its own colour when `seam`.
-    fn quad(&mut self, corners: [V3; 4], color: Color, seam: bool) -> Result<(), VyError> {
-        let eye = corners.map(|c| self.cam.to_eye(c));
-        let mut seen = [[0.0f32; 3]; 6];
-        let n = clip_near(&eye, &mut seen);
-        if n < 3 {
-            return Ok(());
-        }
-        let mut path = Path::new();
-        for (i, e) in seen[..n].iter().enumerate() {
-            let (x, y) = self.cam.to_window(*e);
-            if i == 0 {
-                path.move_to(x, y);
-            } else {
-                path.line_to(x, y);
-            }
-        }
-        path.close();
-        self.f.path(&path, color, 0.0)?;
-        if seam && self.detail >= 1 {
-            self.f.path(&path, color, SEAM_W)?;
-        }
-        Ok(())
-    }
-
-    /// A polygon given in the window.
-    fn shape(&mut self, at: &[(f32, f32)], color: Color) -> Result<(), VyError> {
-        let mut path = Path::new();
-        path.move_to(at[0].0, at[0].1);
-        for &(x, y) in &at[1..] {
-            path.line_to(x, y);
-        }
-        path.close();
-        self.f.path(&path, color, 0.0)
-    }
-
-    /// Where a point of the world is in the window and how far off, or
-    /// nothing when it is too near or too far to draw.
-    fn point(&self, p: V3) -> Option<(f32, f32, f32)> {
-        let e = self.cam.to_eye(p);
-        if e[2] < NEAR || e[2] > FAR {
-            return None;
-        }
-        let (x, y) = self.cam.to_window(e);
-        Some((x, y, e[2]))
-    }
-
-    /// A platform: the sides the eye is on the outside of, the top with
-    /// its trim, the flag of a place to start again from, and the
-    /// figure's shadow when it falls here.
-    fn slab(&mut self, i: usize, b: &Aabb, world: &World) -> Result<(), VyError> {
-        let look = match SLABS[i].kind {
-            Kind::Ground => &GROUND,
-            Kind::Mover => &MOVER,
-            Kind::Spring => &SPRING,
-            Kind::Goal => &GOAL_LOOK,
-        };
-        let eye = self.cam.eye;
-        let ([x0, y0, z0], [x1, y1, z1]) = (b.min, b.max);
-        let middle = [(x0 + x1) / 2.0, y1, (z0 + z1) / 2.0];
-        let depth = self.cam.to_eye(middle)[2];
-        if eye[2] > z1 {
-            let far = [[x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1]];
-            self.quad(far, fog(look.front, depth), true)?;
-        }
-        if eye[0] < x0 {
-            let left = [[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]];
-            self.quad(left, fog(look.side, depth), true)?;
-        }
-        if eye[0] > x1 {
-            let right = [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]];
-            self.quad(right, fog(look.side, depth), true)?;
-        }
-        if eye[2] < z0 {
-            let near = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]];
-            self.quad(near, fog(look.front, depth), true)?;
-        }
-        if eye[1] < y0 {
-            let under = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]];
-            self.quad(under, fog(lit(look.side, 0.7), depth), true)?;
-        }
-        if eye[1] <= y1 {
-            return Ok(());
-        }
-        let top = |inset: f32, lift: f32| {
-            [
-                [x0 + inset, y1 + lift, z0 + inset],
-                [x1 - inset, y1 + lift, z0 + inset],
-                [x1 - inset, y1 + lift, z1 - inset],
-                [x0 + inset, y1 + lift, z1 - inset],
-            ]
-        };
-        self.quad(top(0.0, 0.0), fog(look.top, depth), true)?;
-        if self.detail >= 2 {
-            self.quad(top(0.18, 0.0), fog(look.trim, depth), false)?;
-            if SLABS[i].kind == Kind::Spring {
-                self.quad(top(0.42, 0.0), fog(look.top, depth), false)?;
-            }
-        }
-        if SLABS[i].check {
-            self.flag(
-                [x0 + 0.5, y1, z1 - 0.5],
-                world.check as usize == i,
-                world.clock_ms,
-            )?;
-        }
-        if let Some((under, down)) = self.under {
-            if under == i {
-                self.shadow(world.pos, b, down)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The figure's shadow on the top of `b`, `down` below its feet:
-    /// smaller the higher it is, and never past the platform's edge.
-    fn shadow(&mut self, pos: V3, b: &Aabb, down: f32) -> Result<(), VyError> {
-        let r = 0.34 * (1.0 - (down / 7.0).clamp(0.0, 0.65));
-        let mut at = [(0.0f32, 0.0f32); 8];
-        for (slot, (ox, oz)) in at.iter_mut().zip(OCTAGON) {
-            let p = [
-                (pos[0] + ox * r).clamp(b.min[0], b.max[0]),
-                b.max[1],
-                (pos[2] + oz * r).clamp(b.min[2], b.max[2]),
-            ];
-            let Some((x, y, _)) = self.point(p) else {
-                return Ok(());
-            };
-            *slot = (x, y);
-        }
-        self.shape(&at, SHADOW)
-    }
-
-    /// A flag on a pole standing at `foot`; `on` when it marks the place
-    /// to start again from.
-    fn flag(&mut self, foot: V3, on: bool, clock_ms: i32) -> Result<(), VyError> {
-        let top = [foot[0], foot[1] + 1.15, foot[2]];
-        let (Some(a), Some(b)) = (self.point(foot), self.point(top)) else {
-            return Ok(());
-        };
-        let mut pole = Path::new();
-        pole.move_to(a.0, a.1).line_to(b.0, b.1);
-        self.f.path(&pole, fog(POLE, a.2), 2.0)?;
-        let flutter = (wave(clock_ms, 900) - 0.5) * 0.08;
-        let tip = [foot[0] + 0.5, foot[1] + 0.95 + flutter, foot[2]];
-        let low = [foot[0], foot[1] + 0.75, foot[2]];
-        let (Some(t), Some(l)) = (self.point(tip), self.point(low)) else {
-            return Ok(());
-        };
-        let color = if on { FLAG_ON } else { FLAG_OFF };
-        self.shape(&[(b.0, b.1), (t.0, t.1), (l.0, l.1)], fog(color, a.2))
-    }
-
-    /// A coin: a disc that turns, seen as an octagon that narrows and
-    /// widens, a little up and down.
-    fn coin(&mut self, i: usize, clock_ms: i32) -> Result<(), VyError> {
-        let turn = clock_ms + i as i32 * 137;
-        let c = COINS[i];
-        let bob = (wave(turn, 1600) - 0.5) * 0.16;
-        let Some((x, y, depth)) = self.point([c[0], c[1] + bob, c[2]]) else {
-            return Ok(());
-        };
-        let r = 0.27 * self.cam.focal / depth;
-        let wide = 0.14 + 0.86 * wave(turn, 1100);
-        let ring =
-            |scale: f32| OCTAGON.map(|(ox, oy)| (x + ox * r * wide * scale, y + oy * r * scale));
-        self.shape(&ring(1.0), fog(GOLD_RIM, depth))?;
-        self.shape(&ring(0.74), fog(GOLD, depth))?;
-        if self.detail >= 2 {
-            self.shape(&ring(0.36), fog(GOLD_LIGHT, depth))?;
-        }
-        Ok(())
-    }
-
-    /// A box standing at `base`, turned to face (`face.0`, `face.1`): its
-    /// middle and half its sizes are given in its own space, x to its
-    /// right, z the way it faces. Faces turned away from the eye are left
-    /// out and the others lit by where they look. True when the face it
-    /// looks out of (its +z) is seen.
-    fn part(
-        &mut self,
-        base: V3,
-        face: (f32, f32),
-        middle: V3,
-        half: V3,
-        tint: Rgb,
-    ) -> Result<bool, VyError> {
-        let (fx, fz) = face;
-        let turn = |l: V3| [l[0] * fz + l[2] * fx, l[1], l[2] * fz - l[0] * fx];
-        let mut corners = [[0.0f32; 3]; 8];
-        for (n, corner) in corners.iter_mut().enumerate() {
-            let sign = |bit: usize| if n >> bit & 1 == 1 { 1.0 } else { -1.0 };
-            let local = [
-                middle[0] + sign(0) * half[0],
-                middle[1] + sign(1) * half[1],
-                middle[2] + sign(2) * half[2],
-            ];
-            let w = turn(local);
-            *corner = [base[0] + w[0], base[1] + w[1], base[2] + w[2]];
-        }
-        let eye = self.cam.eye;
-        let mut front = false;
-        for (n, (around, normal)) in FACES.iter().enumerate() {
-            let out = turn(*normal);
-            let c = corners[around[0]];
-            let to = [c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]];
-            if out[0] * to[0] + out[1] * to[1] + out[2] * to[2] >= 0.0 {
-                continue;
-            }
-            front |= n == 4;
-            let light = out[0] * LIGHT[0] + out[1] * LIGHT[1] + out[2] * LIGHT[2];
-            let depth = self.cam.to_eye(c)[2];
-            let color = fog(lit(tint, AMBIENT + DIRECT * light.max(0.0)), depth);
-            self.quad(around.map(|k| corners[k]), color, true)?;
-        }
-        Ok(front)
-    }
-
-    /// The figure: two feet, a body, a head with eyes and an antenna.
-    fn figure(&mut self, world: &World) -> Result<(), VyError> {
-        let base = world.pos;
-        let face = world.face;
-        let tall = world.squash;
-        let wide = 1.0 + (1.0 - tall) * 0.5;
-        // The feet swing while it runs and are tucked in while it is in
-        // the air.
-        let (swing, lift) = if world.ground.is_some() {
-            let speed2 = world.vel[0] * world.vel[0] + world.vel[2] * world.vel[2];
-            let stride = if speed2 > 0.25 {
-                (wave((world.stride * 1000.0) as i32, 1000) - 0.5) * 0.36
-            } else {
-                0.0
-            };
-            (stride, 0.0)
-        } else {
-            (-0.06, 0.07)
-        };
-        let foot = [0.085 * wide, 0.07, 0.13];
-        let feet = [
-            ([-0.13 * wide, 0.07 + lift, swing], foot),
-            ([0.13 * wide, 0.07 + lift, -swing], foot),
-        ];
-        let body = (
-            [0.0, 0.14 + 0.19 * tall, 0.0],
-            [0.24 * wide, 0.19 * tall, 0.2 * wide],
-        );
-        // What it carries on its back shows which way it faces when it is
-        // seen from behind, which is most of the time.
-        let pack = (
-            [0.0, 0.14 + 0.22 * tall, -0.2 * wide - 0.06],
-            [0.15 * wide, 0.13 * tall, 0.06],
-        );
-        // The parts that can cover each other: the furthest first.
-        let mut low = [(feet[0], FOOT), (feet[1], FOOT), (body, BODY), (pack, PACK)];
-        let depth = |m: V3| {
-            let w = [
-                base[0] + m[0] * face.1 + m[2] * face.0,
-                base[1] + m[1],
-                base[2] + m[2] * face.1 - m[0] * face.0,
-            ];
-            self.cam.to_eye(w)[2]
-        };
-        let mut keys = low.map(|((m, _), _)| depth(m));
-        for a in 0..low.len() {
-            for b in a + 1..low.len() {
-                if keys[b] > keys[a] {
-                    keys.swap(a, b);
-                    low.swap(a, b);
-                }
-            }
-        }
-        for ((middle, half), tint) in low {
-            self.part(base, face, middle, half, tint)?;
-        }
-        let head_y = 0.14 + 0.38 * tall + 0.18;
-        let head = [0.21 * wide, 0.18, 0.2 * wide];
-        let seen = self.part(base, face, [0.0, head_y, 0.0], head, HEAD)?;
-        let turn = |l: V3| {
-            [
-                base[0] + l[0] * face.1 + l[2] * face.0,
-                base[1] + l[1],
-                base[2] + l[2] * face.1 - l[0] * face.0,
-            ]
-        };
-        if seen {
-            for side in [-1.0f32, 1.0] {
-                let (x, z) = (side * 0.09 * wide, head[2] + 0.004);
-                let eye = [
-                    turn([x - 0.035, head_y - 0.03, z]),
-                    turn([x + 0.035, head_y - 0.03, z]),
-                    turn([x + 0.035, head_y + 0.09, z]),
-                    turn([x - 0.035, head_y + 0.09, z]),
-                ];
-                self.quad(eye, EYE, false)?;
-            }
-        }
-        let root = turn([0.0, head_y + head[1], 0.0]);
-        let tip = turn([0.0, head_y + head[1] + 0.2, -0.05]);
-        if let (Some(a), Some(b)) = (self.point(root), self.point(tip)) {
-            let mut stalk = Path::new();
-            stalk.move_to(a.0, a.1).line_to(b.0, b.1);
-            self.f.path(&stalk, EYE, 2.0)?;
-            let r = 0.055 * self.cam.focal / b.2;
-            let knob = [
-                (b.0, b.1 - r),
-                (b.0 + r, b.1),
-                (b.0, b.1 + r),
-                (b.0 - r, b.1),
-            ];
-            self.shape(&knob, fog(GOLD, b.2))?;
-        }
-        Ok(())
-    }
-
-    /// The beacon on the last island: a pedestal and a gem that turns
-    /// above it.
-    fn beacon(&mut self, world: &World) -> Result<(), VyError> {
-        let g = &SLABS[GOAL];
-        let base = [g.x, g.top, g.z];
-        self.part(base, (0.0, 1.0), [0.0, 0.2, 0.0], [0.4, 0.2, 0.4], PEDESTAL)?;
-        let bob = (wave(world.clock_ms, 2200) - 0.5) * 0.24;
-        let Some((x, y, depth)) = self.point([g.x, g.top + 1.45 + bob, g.z]) else {
-            return Ok(());
-        };
-        let r = 0.36 * self.cam.focal / depth;
-        let wide = 0.3 + 0.7 * wave(world.clock_ms, 1400);
-        let gem = |s: f32| {
-            [
-                (x, y - 1.35 * r * s),
-                (x + r * wide * s, y),
-                (x, y + 1.35 * r * s),
-                (x - r * wide * s, y),
-            ]
-        };
-        self.shape(&gem(1.0), fog(GOLD, depth))?;
-        self.shape(&gem(0.5), fog(GOLD_LIGHT, depth))
-    }
-}
-
 impl Page {
     fn layout(&self) -> Layout {
         let (w, h) = (self.window.width, self.window.height);
         let narrow = w < 560.0;
         let bar = Rect::new(12.0, 12.0, w - 24.0, 40.0);
         let pause = Rect::new(bar.x + bar.w - 92.0, bar.y + 4.0, 88.0, 32.0);
+        let level = Rect::new(pause.x - 102.0, pause.y, 96.0, 32.0);
         let card_w = (w - 32.0).min(440.0);
-        let card_h = if narrow { 236.0 } else { 204.0 };
+        let card_h = if narrow { 286.0 } else { 232.0 };
         // Under the bar, so the figure in the middle of the window is seen.
         let card = Rect::new((w - card_w) / 2.0, bar.y + bar.h + 16.0, card_w, card_h);
         let button_w = ((card_w - 60.0) / 2.0).min(170.0);
@@ -640,6 +267,7 @@ impl Page {
             window: Rect::new(0.0, 0.0, w, h),
             bar,
             pause,
+            level,
             card,
             main,
             again,
@@ -675,13 +303,15 @@ impl Page {
 
     fn start(&mut self) {
         if self.phase == Phase::Won {
-            self.world = World::new();
+            self.restart();
         }
         self.phase = Phase::Running;
     }
 
     fn restart(&mut self) {
         self.world = World::new();
+        self.fx = Fx::new();
+        self.pop_ms = 0;
         self.phase = Phase::Running;
     }
 
@@ -695,118 +325,163 @@ impl Page {
         was
     }
 
-    fn sky(&self, f: &mut Frame, l: &Layout) -> Result<(), VyError> {
-        let (w, h) = (l.window.w, l.window.h);
-        f.rect(l.window, 0.0, Color::rgb(SKY.0, SKY.1, SKY.2))?;
-        f.rect(Rect::new(0.0, h * 0.5, w, h * 0.5), 0.0, SKY_LOW)?;
-        f.rect(Rect::new(0.0, h * 0.76, w, h * 0.24), 0.0, SKY_LOWEST)?;
-        if self.detail < 2 {
-            return Ok(());
-        }
-        // Clouds: they stand still in the sky, so they drift across the
-        // window as the camera moves, the nearer ones more.
-        const CLOUDS: [(f32, f32, f32, f32); 5] = [
-            (0.08, 0.16, 150.0, 1.0),
-            (0.42, 0.09, 110.0, 0.6),
-            (0.70, 0.22, 170.0, 1.3),
-            (0.93, 0.13, 120.0, 0.8),
-            (0.27, 0.30, 96.0, 0.5),
-        ];
-        let span = w + 240.0;
-        for (x, y, size, near) in CLOUDS {
-            let drift = (self.world.cam[0] * 14.0 + self.world.cam[2] * 3.0) * near;
-            let along = x * span - drift;
-            let left = along - span * floor(along / span) - 200.0;
-            let top = y * h + self.world.cam[1] * 6.0 * near;
-            f.rect(Rect::new(left, top, size, size * 0.3), size * 0.15, CLOUD)?;
-            let puff = Rect::new(
-                left + size * 0.22,
-                top - size * 0.14,
-                size * 0.5,
-                size * 0.34,
-            );
-            f.rect(puff, size * 0.17, CLOUD)?;
-        }
-        Ok(())
+    /// The level of graphics, kept within what there is.
+    fn set_level(&mut self, q: u8) {
+        self.q = q.clamp(1, LEVELS);
     }
 
-    /// The world: every thing the eye can see, the hidden first.
-    fn scene(&mut self, f: &mut Frame) -> Result<(), VyError> {
+    /// What happened in the world while a frame's time passed, shown in
+    /// specks: dust at a jump and a landing, sparks at a coin and at the
+    /// spring, light where the figure is put back and at a flag it
+    /// reached, paper at the beacon.
+    fn react(&mut self, was: &Was, dt_ms: i32) {
+        let (w, q) = (&self.world, self.q);
+        let grounded = w.ground.is_some();
+        if w.vel[1] > JUMP + 2.0 && was.rising <= 0.0 {
+            self.fx.spring(w.pos, q);
+            self.pop_ms = POP_MS;
+        } else if was.grounded && !grounded && w.vel[1] > 3.0 {
+            self.fx.puff(was.pos, 0.0, q);
+        } else if !was.grounded && grounded && w.falls == was.falls {
+            self.fx.puff(w.pos, (-was.rising / 14.0).clamp(0.0, 1.0), q);
+        }
+        for (n, c) in COINS.iter().enumerate() {
+            if (w.taken & !was.taken) >> n & 1 == 1 {
+                self.fx.coin(*c, q);
+            }
+        }
+        if w.falls != was.falls {
+            self.fx.glow([w.pos[0], w.pos[1] + 0.4, w.pos[2]], q);
+        }
+        if w.check != was.check {
+            let mut at = scene::flag_foot(usize::from(w.check));
+            at[1] += 1.0;
+            self.fx.glow(at, q);
+        }
+        if w.reached && !was.reached {
+            let g = &SLABS[GOAL];
+            self.fx.paper([g.x, g.top + 1.5, g.z], q);
+        }
+        if grounded && w.vel[0] * w.vel[0] + w.vel[2] * w.vel[2] > 9.0 {
+            self.fx.run(w.pos, dt_ms, q);
+        }
+        let mut under = [[0.0f32; 3]; 4];
+        let mut movers = 0;
+        for (i, s) in SLABS.iter().enumerate() {
+            if s.kind == Kind::Mover && movers < under.len() {
+                let b = box_of(i, w.clock_ms);
+                under[movers] = [
+                    (b.min[0] + b.max[0]) / 2.0,
+                    b.min[1] - 0.8,
+                    (b.min[2] + b.max[2]) / 2.0,
+                ];
+                movers += 1;
+            }
+        }
+        self.fx.flames(&under[..movers], dt_ms, q);
+        self.fx.advance(dt_ms);
+        self.pop_ms = (self.pop_ms - dt_ms).max(0);
+    }
+
+    /// The world: the sea and the sky, then every thing the eye can see,
+    /// the hidden first, then what is in the air. The bytes of display
+    /// list it took and about what it cost.
+    fn scene(&mut self, f: &mut Frame) -> Result<(u32, u32), VyError> {
         let cam = self.camera();
         let world = &self.world;
+        let q = self.q;
         let (w, h) = (self.window.width, self.window.height);
         self.things.clear();
         self.boxes.clear();
+        self.spans.clear();
         // Seen: some corner of the box is in front of the eye, not all of
         // them too far, and the box is not wholly off one side of the
-        // window.
-        let seen = |b: &Aabb| {
+        // window. Then: where in the window it is, the whole of it when a
+        // corner is behind the eye.
+        let seen = |b: &Aabb| -> Option<Span> {
             let (mut near, mut far) = (f32::MAX, f32::MIN);
-            let (mut left, mut right, mut over, mut under) = (true, true, true, true);
-            for n in 0..8 {
-                let pick = |k: usize| if n >> k & 1 == 1 { b.max[k] } else { b.min[k] };
-                let e = cam.to_eye([pick(0), pick(1), pick(2)]);
+            let mut span = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for e in cam.box_to_eye(b.min, b.max) {
                 near = near.min(e[2]);
                 far = far.max(e[2]);
                 if e[2] >= NEAR {
                     let (x, y) = cam.to_window(e);
-                    left &= x < 0.0;
-                    right &= x > w;
-                    over &= y < 0.0;
-                    under &= y > h;
-                } else {
-                    (left, right, over, under) = (false, false, false, false);
+                    span = [
+                        span[0].min(x),
+                        span[1].min(y),
+                        span[2].max(x),
+                        span[3].max(y),
+                    ];
                 }
             }
-            far >= NEAR && near <= FAR && !(left || right || over || under)
+            if far < NEAR || near > FAR {
+                return None;
+            }
+            if near < NEAR {
+                return Some([0.0, 0.0, w, h]);
+            }
+            (span[2] >= 0.0 && span[0] <= w && span[3] >= 0.0 && span[1] <= h).then_some(span)
+        };
+        let (things, boxes, spans) = (&mut self.things, &mut self.boxes, &mut self.spans);
+        let mut add = |thing: Thing, b: Aabb, always: bool| {
+            let span = seen(&b).or(always.then_some([0.0, 0.0, w, h]));
+            if let Some(span) = span {
+                things.push(thing);
+                boxes.push(b);
+                spans.push(span);
+            }
         };
         for i in 0..SLABS.len() {
-            let b = box_of(i, world.clock_ms);
-            if seen(&b) {
-                self.things.push(Thing::Slab(i));
-                self.boxes.push(b);
+            let b = scene::slab_box(i, &box_of(i, world.clock_ms));
+            add(Thing::Slab(i), b, false);
+        }
+        for n in 0..ISLES.len() {
+            if q >= if n < NEAR_ISLES { 2 } else { 3 } {
+                add(Thing::Isle(n), scene::isle_box(n), false);
             }
         }
-        for (i, c) in COINS.iter().enumerate() {
-            let b = Aabb {
-                min: [c[0] - 0.3, c[1] - 0.4, c[2] - 0.1],
-                max: [c[0] + 0.3, c[1] + 0.4, c[2] + 0.1],
-            };
-            if world.taken >> i & 1 == 0 && seen(&b) {
-                self.things.push(Thing::Coin(i));
-                self.boxes.push(b);
+        for (i, s) in SLABS.iter().enumerate() {
+            if s.check {
+                add(Thing::Flag(i), scene::flag_box(i), false);
+            }
+        }
+        for (n, t) in TREES.iter().enumerate().take(WAY_TREES) {
+            if t.from <= q {
+                add(Thing::Tree(n), scene::tree_box(n), false);
+            }
+        }
+        for i in 0..COINS.len() {
+            if world.taken >> i & 1 == 0 {
+                add(Thing::Coin(i), actors::coin_box(i), false);
             }
         }
         let mut body = world.body();
         body.max[1] += 0.3;
-        self.things.push(Thing::Figure);
-        self.boxes.push(body);
-        let g = &SLABS[GOAL];
-        let beacon = Aabb {
-            min: [g.x - 0.45, g.top, g.z - 0.45],
-            max: [g.x + 0.45, g.top + 2.2, g.z + 0.45],
-        };
-        if seen(&beacon) {
-            self.things.push(Thing::Beacon);
-            self.boxes.push(beacon);
-        }
-        view::order(&self.boxes, cam.eye, &mut self.order);
-        let mut pen = Pen {
-            f,
-            cam,
-            detail: self.detail,
+        add(Thing::Figure, body, true);
+        add(Thing::Beacon, actors::beacon_box(), false);
+        view::order(&self.boxes, Some(&self.spans), cam.eye, &mut self.order);
+        let stage = Stage {
+            world,
             under: world.under(),
+            pop: self.pop_ms as f32 / POP_MS as f32,
         };
+        let clock = world.clock_ms;
+        let mut pen = Pen::new(f, cam, q, self.window);
+        scene::backdrop(&mut pen, clock)?;
         for &n in &self.order {
-            let n = usize::from(n);
-            match self.things[n] {
-                Thing::Slab(i) => pen.slab(i, &self.boxes[n], world)?,
-                Thing::Coin(i) => pen.coin(i, world.clock_ms)?,
-                Thing::Figure => pen.figure(world)?,
-                Thing::Beacon => pen.beacon(world)?,
+            match self.things[usize::from(n)] {
+                Thing::Slab(i) => scene::slab(&mut pen, i, &box_of(i, clock), &stage)?,
+                Thing::Isle(n) => scene::isle(&mut pen, n, clock)?,
+                Thing::Flag(i) => scene::flag(&mut pen, i, usize::from(world.check) == i, clock)?,
+                Thing::Tree(n) => scene::tree(&mut pen, n, clock)?,
+                Thing::Coin(i) => actors::coin(&mut pen, i, clock)?,
+                Thing::Figure => actors::figure(&mut pen, world)?,
+                Thing::Beacon => actors::beacon(&mut pen, world)?,
             }
         }
-        Ok(())
+        fx::motes(&mut pen, world.cam, clock)?;
+        self.fx.draw(&mut pen)?;
+        Ok((pen.bytes, pen.cost))
     }
 
     /// What the game says about itself in words.
@@ -846,9 +521,56 @@ impl Page {
             Rect::new(x, l.bar.y + 11.0, size.w, size.h),
             &status,
         )?;
+        let label = cat(&["Grafik ", &number(u32::from(self.q))]);
+        self.level.draw(f, l.level, &self.theme, &label)?;
         if self.phase == Phase::Running {
             self.pause.draw(f, l.pause, &self.theme, "Paus")?;
         }
+        self.readout(f, l)
+    }
+
+    /// The line at the bottom: the level, how many frames a second the
+    /// page gets and what they take, how much the world sent in this
+    /// frame, and about how much of what a frame may cost that took
+    /// (SPEC-5.3.3; the page cannot see its fuel, so it reckons). A
+    /// narrow window shows the short of it; the node says all of it
+    /// either way.
+    fn readout(&self, f: &mut Frame, l: &Layout) -> Result<(), VyError> {
+        let mut long = cat(&[
+            "Grafik ",
+            &number(u32::from(self.q)),
+            " av ",
+            &number(u32::from(LEVELS)),
+        ]);
+        let mut short = long.clone();
+        if let Some((fps, tenths)) = self.meter.pace() {
+            let fps = number(fps);
+            short.push_str(&cat(&[" · ", &fps, " b/s"]));
+            long.push_str(&cat(&[" · ", &fps, " bilder/s · "]));
+            vy_sdk::num::push_decimal(&mut long, i64::from(tenths), 1, ',');
+            long.push_str(" ms");
+        }
+        let ops = number(self.meter.ops);
+        short.push_str(&cat(&[" · ", &ops, " steg"]));
+        let kb = number(self.meter.bytes.div_ceil(1000));
+        // What the frame cost, as the pen reckons it, of what a frame may.
+        let share = number((self.meter.cost * 100 + gfx::FRAME / 2) / gfx::FRAME);
+        long.push_str(&cat(&[
+            " · ",
+            &ops,
+            " ritsteg · ",
+            &kb,
+            " kB · budget ≈ ",
+            &share,
+            " %",
+        ]));
+        let shown = if l.narrow { &short } else { &long };
+        let size = text_measure(self.s.read, 0.0, shown)?;
+        let pill = Rect::new(12.0, l.window.h - 44.0, size.w + 28.0, 32.0);
+        f.rect(pill, 10.0, BAR)?;
+        let at = Rect::new(pill.x + 14.0, pill.y + 7.0, size.w, size.h);
+        f.text(at.x, at.y, 0.0, self.s.read, shown)?;
+        f.sem.node(Role::Text, at, &long)?;
         Ok(())
     }
 
@@ -881,7 +603,8 @@ impl Page {
         f.text_centred(line, self.s.big, heading)?;
         f.sem.node(Role::Heading, line, heading)?;
         let mut y = c.y + 66.0;
-        for text in &lines {
+        let graphics = String::from("Grafik: tangenterna 1 till 5, mer att rita för varje steg.");
+        for text in lines.iter().chain([&graphics]) {
             let size = f.text(c.x + 20.0, y, c.w - 40.0, self.s.hint, text)?;
             f.sem.node(
                 Role::Text,
@@ -913,12 +636,17 @@ impl App for Page {
             world: World::new(),
             phase: Phase::Ready,
             animating: false,
-            detail: 2,
+            q: LEVEL_FIRST,
+            fx: Fx::new(),
+            pop_ms: 0,
+            meter: Meter::NEW,
             main: Button::new(ID_MAIN),
             again: Button::secondary(ID_AGAIN),
             pause: Button::secondary(ID_PAUSE),
+            level: Button::secondary(ID_LEVEL),
             things: Vec::new(),
             boxes: Vec::new(),
+            spans: Vec::new(),
             order: Vec::new(),
         })
     }
@@ -930,7 +658,19 @@ impl App for Page {
         let ran = core::mem::replace(&mut self.animating, running);
         if running {
             if ran {
+                let w = &self.world;
+                let was = Was {
+                    grounded: w.ground.is_some(),
+                    rising: w.vel[1],
+                    taken: w.taken,
+                    falls: w.falls,
+                    check: w.check,
+                    reached: w.reached,
+                    pos: w.pos,
+                };
                 self.world.advance(dt_ms, Self::held());
+                self.react(&was, dt_ms);
+                self.meter.tick(dt_ms);
             }
             if self.world.won {
                 self.phase = Phase::Won;
@@ -940,11 +680,11 @@ impl App for Page {
             }
         }
         let l = self.layout();
-        self.sky(f, &l)?;
-        self.scene(f)?;
+        (self.meter.bytes, self.meter.cost) = self.scene(f)?;
+        self.meter.ops = f.ops();
         f.group(Role::Main, l.window, "", |f| {
             let seen = cat(&[
-                "Plattformsspel i 3D: en liten robot på öar i himlen. ",
+                "Plattformsspel i 3D: en liten robot på öar i himlen, över ett hav. ",
                 &self.status(),
             ]);
             f.sem.node(Role::Image, l.window, &seen)?;
@@ -964,7 +704,9 @@ impl App for Page {
                 return visible;
             }
             Event::Budget { .. } => {
-                self.detail = self.detail.saturating_sub(1);
+                // A frame cost more than a frame may: one level less, so
+                // the next ones cost about half.
+                self.set_level(self.q.saturating_sub(1));
                 return false;
             }
             _ => {}
@@ -975,12 +717,25 @@ impl App for Page {
             self.main.event(&mut ui, l.main, &t);
             self.again.event(&mut ui, l.again, &t);
             self.pause.event(&mut ui, l.pause, &t);
+            self.level.event(&mut ui, l.level, &t);
             return ui.redraw();
         }
         // The keys of the game come before the buttons: while it runs
-        // Space jumps whatever has the focus.
+        // Space jumps whatever has the focus, and the level is chosen
+        // with 1 to 5 at any time.
         if let Some(Event::KeyDown { code, repeat, .. }) = ui.unhandled() {
+            let digit = [KEY_1, KEY_PAD_1]
+                .into_iter()
+                .find(|first| (*first..*first + i32::from(LEVELS)).contains(&code))
+                .map(|first| (code - first + 1) as u8);
             match (self.phase, code) {
+                _ if digit.is_some() => {
+                    if let (Some(q), false) = (digit, repeat) {
+                        self.set_level(q);
+                    }
+                    ui.take();
+                    ui.set_redraw();
+                }
                 (Phase::Running, key::SPACE) => {
                     if !repeat {
                         self.world.press_jump();
@@ -999,6 +754,11 @@ impl App for Page {
                 }
                 _ => {}
             }
+        }
+        // The button goes round the levels: after the last, the first.
+        if self.level.event(&mut ui, l.level, &t) == Response::Activated {
+            self.set_level(self.q % LEVELS + 1);
+            ui.set_redraw();
         }
         if self.phase == Phase::Running {
             if self.pause.event(&mut ui, l.pause, &t) == Response::Activated {
