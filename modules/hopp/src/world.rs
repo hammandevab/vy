@@ -132,6 +132,8 @@ pub struct World {
     /// Milliseconds left in which nothing hurts the figure: it was just
     /// hit or put back.
     pub hurt_ms: i32,
+    /// It was a hit that gave that time: a fall in it has been paid for.
+    struck: bool,
     /// Times hit by a foe.
     pub hits: u32,
     /// The last heart is gone: the game is over.
@@ -176,6 +178,7 @@ impl World {
             picked: 0,
             hearts: HEARTS,
             hurt_ms: 0,
+            struck: false,
             hits: 0,
             lost: false,
             check: 0,
@@ -371,10 +374,11 @@ impl World {
             self.won = true;
         }
         // A fall costs a heart, unless the figure was thrown off by a hit
-        // that already cost one.
+        // that already cost one. Put back, nothing hurts it for a moment,
+        // but a fall in that moment costs like any other.
         if self.pos[1] < FALL_Y && !self.reached && !self.lost {
             self.falls += 1;
-            if self.hurt_ms == 0 {
+            if !(self.struck && self.hurt_ms > 0) {
                 self.hearts = self.hearts.saturating_sub(1);
             }
             if self.hearts == 0 {
@@ -382,6 +386,7 @@ impl World {
             } else {
                 self.respawn();
                 self.hurt_ms = HURT_MS;
+                self.struck = false;
             }
         }
 
@@ -437,6 +442,7 @@ impl World {
                     return;
                 }
                 self.hurt_ms = HURT_MS;
+                self.struck = true;
                 // Thrown away from it; straight back when it is right
                 // where the figure is.
                 let at = mob.place(self.clock_ms);

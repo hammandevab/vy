@@ -13,7 +13,7 @@ sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 | Anteckningar | `skriv` | `ime`, `storage` 16 KB | 61 KB |
 | Block | `block` | `storage` 1 KB | 22 KB |
 | Rymd | `rymd` | inga | 39 KB |
-| Hopp | `hopp` | `storage` 1 KB | 150 KB |
+| Hopp | `hopp` | `storage` 1 KB | 154 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -158,21 +158,32 @@ Vad som gör en byggd bana möjlig är inte resonerat utan prövat: en spelare i
 till fyren i modulens tester (`every_course_can_be_finished_with_every_coin`), med varje mynt och
 hjärta, utan fall och utan träff, och hinner före banans tid. Innan den lämnar en plattform
 prövar den vägen till nästa på en kopia av världen och står kvar medan den vägen slutar illa; så
-väntar den ut en fiende eller en plattform som går upp och ned. Konformansfallen `-max`,
-`-course3-cleared`, `-course14-foes` och `-course19-max` är samma spelares tangenter, och träden
-håller att mynt, liv och tid blir desamma i sviten som i testet.
+väntar den ut en fiende eller en plattform som går upp och ned. Beviset gäller de bildtider det är
+kört i: världens egna steg om 4 ms, och genom sidan bilder om 16 ms och en skärms 16, 17, 17 ms
+(granskaren körde också jämna bilder om 8 till 33 ms). Vid 40 ms och längre blir spelaren i kod
+stående före en fjäder på bana 23; om en människa klarar det hoppet i 25 bilder per sekund är
+inte prövat.
+
+Konformansfallen `-max`, `-course3-cleared`, `-course14-foes` och `-course19-max` är samma
+spelares tangenter, och testet `the_conformance_cases_are_the_bots_games` läser raden i fallens
+träd och kräver samma mynt, liv, poäng och tid som spelet gav i testet. Där hålls det nativa
+testbygget och den wasm klienten kör ihop; granskaren körde alla 24 banor så och fann dem lika.
 
 **Fiender:** tre, från bana 2. *Den som går* vandrar en ö från sida till sida; ett hopp på den
 tar bort den och ger 200 poäng. *Den taggiga* (från bana 5) vandrar likadant men går inte att
 hoppa på. *Den som svävar* (från bana 9) far fram och tillbaka över ett gap och går att hoppa
 på, vilket också är ett steg upp. Att springa in i en fiende, eller landa på en taggig, kostar ett
 liv och kastar figuren bakåt; i 1,4 sekunder efteråt blinkar den och inget skadar den. Ett fall
-kostar också ett liv. Var en fiende är beror bara på spelets klocka, som för plattformarna.
+kostar också ett liv, utom för den som en träff just kastade av ön: den har redan betalat. Var
+en fiende är beror bara på spelets klocka, som för plattformarna.
 
 **Liv och poäng:** tre liv; var tredje bana har ett hjärta som ger ett till, upp till fem. Liven
 följer med från bana till bana. Ett mynt ger 100, en fiende 200, en klarad bana 500, alla banans
-mynt 500 till, och varje hel sekund under banans tid 10. När sista livet är borta, eller sista
-banan är klarad, tar loppet sin plats bland de fem bästa.
+mynt 500 till, och varje hel sekund under banans tid 10. Loppet står bland de fem bästa från sin
+första fyr, så långt det har kommit, och tar sin egen plats igen när det tjänar mer; det skrivs
+också in när sidan läggs undan mitt i ett lopp. Det är slut när sista livet är borta, när
+spelaren avslutar i en paus eller när sista banan är klarad. "Hela vägen" sägs om ett lopp som
+började på första banan.
 
 **Grafiknivåer:** fem, valda med tangenterna 1–5 eller knappen "Grafik" i raden överst. Sidan
 börjar på 3. Från nivå 1 till 3 dubblas ungefär vad sidan skickar för varje steg; nivå 4 lägger
@@ -203,8 +214,10 @@ debiterar, och för sitt eget arbete en del per bild, per låda den ser efter om
 i kvadrat för ritordningen, per rektangel och per yta. Talen är anpassade mot vad runtimen
 debiterade för 13 000 bilder. Testet `spec_5_3_3_hopp_keeps_the_budget_through_a_run` håller
 varje bilds tal mot vad runtimen debiterade för den bilden, på åtta banor, fem nivåer och fönster
-av alla former: som mest 2,5 hundradelar av budgeten under och 2,5 över i mätningen, och gränsen
-är 4 åt båda håll. Tre av banorna i testet har anpassningen inte sett.
+av alla former; tre av banorna har anpassningen inte sett. Gränsen är 4 hundradelar av budgeten
+under, som är det håll taket lutar sig mot, och 5 över. Granskaren höll raden mot bränslet i
+1,7 miljoner bilder: som mest 2,9 under, och som mest 4,2 över (nivå 2 i en remsa 2560 × 100,
+där nästan allt som ritas är moln; det fönstret står nu i testet).
 
 **Vad raden inte visar.** Ritsteg, kB och budgetandel är desamma på varje dator: de säger vad
 sidan kostar i sandlådan, inte hur hårt datorn arbetar. Det enda tal som beror på datorn är
@@ -214,7 +227,9 @@ avrundar 62,5 till 63. Det nivåerna visar är var den slutar hinna: då sjunker
 se arbetet innan dess får titta på processorlasten utanför klienten medan nivån byts.
 
 **Används:** före ett lopp väljer pil vänster och höger, eller knapparna "Förra" och "Nästa",
-bana; alla 24 går att välja från början. Mellanslag, Enter eller ett klick startar. Piltangenterna
+bana; alla 24 går att välja från början. Mellanslag, Enter eller ett klick startar, också efter
+ett klick på en knapp: bara en knapp som tangentbordet har satt fokus på tar tangenterna för
+sig själv. Piltangenterna
 eller WASD springer, mellanslag hoppar (håll in för ett högre hopp; ett tryck strax före
 landningen eller strax efter kanten räknas ändå). I luften behåller figuren farten från
 plattformen den lämnade, så ett hopp rakt upp från en plattform som åker landar på den. Escape
@@ -225,13 +240,16 @@ helst. Vid fyren går Enter vidare till nästa bana.
 slutade på, och vilka banor som har klarats, 30 byte i allt (`board.rs`). Nekad lagring, som i
 begränsat läge från en adress utan DNS-post, spelas sidan likadant: listan finns så länge sidan
 är öppen, kortet säger "Listan sparas inte här", och värden tillfrågas inte igen. Ett sparat
-värde som inte är en lista sidan har skrivit (fel längd, annan version, lopp i fel ordning) läses
-som en tom lista (`spec_5_3_3_hopp_starts_on_any_stored_value`).
+värde som inte är en lista sidan har skrivit (fel längd, annan version, lopp i fel ordning, en
+bana som inte finns) läses som en tom lista (`spec_5_3_3_hopp_starts_on_any_stored_value`). Två
+flikar med sidan läser listan var för sig och skriver hela: den som sparar sist skriver över.
 
 **Gränser:** på första banan kostar den dyraste bilden i ett helt spel på nivå 5 i 1280 × 800
 5,28 M bränsle (66 % av budgeten; konformansfallet `hopp-1280x800@1-max`), och på bana 19
-5,74 M (72 %; `-course19-max`). Den dyraste bild som mätts med riktigt bränsle är 6,05 M (76 %):
-bana 16 i 3440 × 1440, i testet ovan. En större skärm kostar inte mer än en mindre med samma
+5,74 M (72 %; `-course19-max`). Dyrare än botens spel är ett hopp snett av startön, när ögat som
+följer med ser banan från sidan: 6,03 M på bana 19 i 1280 × 800. Den dyraste bild som mätts med
+riktigt bränsle är 6,32 M (79 %): samma hopp på bana 19 i 7680 × 1600, i granskarens 9 480 egna
+fall (granskning 0022). En större skärm kostar inte mer än en mindre med samma
 form: hur mycket av ett ting som ritas avgörs av hur stort det vore i ett fönster 800 högt. Havets
 glitter och molnen har en egen del av budgeten (1,6 M), eftersom ögat i ett lågt brett fönster ser
 hur mycket hav som helst.
@@ -250,14 +268,16 @@ finns från varje plattform vid varje tid, och från huvudet på varje fiende so
 och kräver en kvarts enhet till godo (minst är 0,33). En figur som faller förbi en ö kan däremot
 snudda vid dess sida på vägen ned. Dold (`VISIBILITY`, `vy_suspend`) pausar spelet, och i vila
 (före start, i paus, mellan banor, efter loppet) står bilden stilla och sidan begär ingenting.
-Spelet styrs bara med tangentbord. Tangenterna läses en gång per frame, så samma tryck över
+Figuren styrs bara med tangentbord; korten och raden överst tar också klick. I ett fönster som
+är för lågt för kortets alla rader visas de sista, och raden överst visar så mycket av
+ställningen som ryms före knappen. Tangenterna läses en gång per frame, så samma tryck över
 bilder av annan längd ger ett annat spel på några hundradels enheter när; samma tangenter i samma
 frames ger samma spel.
 
 Det spelaren i kod inte säger: att en bana är rolig, eller lagom svår för en människa. Den
 väntar hellre än den chansar, och den tar aldrig strid med en fiende den kan gå förbi. Ingen
 människa har spelat banorna. Modulen är byggd för fart och inte för storlek (`opt-level = 3`):
-153 432 byte.
+157 899 byte.
 
 **Vad klienten gör av bilderna** är det sidan är till för att visa, och det beror på datorn. Mätt
 på byggmaskinen (två kärnor), mitt i ett hopp på första banan, nivå 1 till 5:

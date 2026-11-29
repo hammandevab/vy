@@ -75,6 +75,7 @@ use scene::Stage;
 use view::{Aabb, Camera, Span, FAR, NEAR, V3};
 use vy_sdk::event::{button, key};
 use vy_sdk::key_down;
+use vy_sdk::math::floor;
 use vy_sdk::prelude::*;
 use vy_sdk::ui::{Button, Input, Palette, Response, Theme};
 use world::{World, JUMP};
@@ -119,6 +120,15 @@ const LOOK_AHEAD: f32 = 1.2;
 const CLEAR_POINTS: u32 = 500;
 const ALL_COINS_POINTS: u32 = 500;
 const SECOND_POINTS: u32 = 10;
+/// The most a character of the card's lines is wide on average (six
+/// tenths of their size), and how high a row of them is: what the
+/// card's height is reckoned from, so that its lines end over its
+/// buttons however many rows a window breaks them into.
+const CARD_CHAR: f32 = 8.4;
+const CARD_ROW: f32 = 20.0;
+/// What of the card's height is not its lines: its heading over them
+/// and its buttons under them.
+const CARD_FIXED: f32 = 136.0;
 /// The names of the looks six courses share.
 const LANDS: [&str; 4] = ["Ängarna", "Kvällen", "Natten", "Frosten"];
 
@@ -176,8 +186,10 @@ struct Layout {
     bar: Rect,
     pause: Rect,
     level: Rect,
-    /// The card in the middle when the game is at rest.
+    /// The card in the middle when the game is at rest, and how many of
+    /// its first lines a low window leaves out.
     card: Rect,
+    skip: usize,
     main: Rect,
     quit: Rect,
     prev: Rect,
@@ -258,8 +270,19 @@ struct Page {
     bonus: Bonus,
     /// The place the run took on the list when it was over.
     place: Option<usize>,
-    /// The run went all the way: the last course is finished.
+    /// The run went all the way: it began on the first course and the
+    /// last is finished.
     through: bool,
+    /// The course the run began on.
+    began: u8,
+    /// Where on the list the run that is on stands, once it is there: a
+    /// run is entered at every beacon and when the page is put away, and
+    /// takes its own place again as it earns more.
+    entry: Option<usize>,
+    /// The keyboard has put the focus on one of the buttons: Space and
+    /// Enter are that button's. A button that was clicked has the focus
+    /// too, but the keys then do what the card says they do.
+    by_keys: bool,
     board: Board,
     /// The last frame asked for the next: `dt_ms` is time to play.
     animating: bool,
@@ -331,15 +354,29 @@ impl Page {
         let pause = Rect::new(bar.x + bar.w - 92.0, bar.y + 4.0, 88.0, 32.0);
         let level = Rect::new(pause.x - 102.0, pause.y, 96.0, 32.0);
         let card_w = (w - 32.0).min(500.0);
-        // Room for the card's lines, which a narrow window breaks in two.
-        let lines = match self.phase {
-            Phase::Ready => 6.0,
-            Phase::Running | Phase::Paused => 3.0,
-            Phase::Cleared | Phase::Over => 4.0,
-        };
-        let card_h = 132.0 + lines * if narrow { 42.0 } else { 23.0 };
-        // Under the bar, so the figure in the middle of the window is seen.
-        let card = Rect::new((w - card_w) / 2.0, bar.y + bar.h + 16.0, card_w, card_h);
+        // Room for the card's lines, each broken into as many rows as
+        // its length asks for at most: a list of five long runs is
+        // three rows where an empty one is one.
+        let heights: Vec<f32> = self.card_text().map_or(Vec::new(), |(_, lines, _)| {
+            lines
+                .iter()
+                .map(|line| {
+                    let wide = line.chars().count() as f32 * CARD_CHAR;
+                    CARD_ROW * (floor(wide / (card_w - 40.0)) + 1.0) + 4.0
+                })
+                .collect()
+        });
+        // Under the bar, so the figure in the middle of the window is
+        // seen, and within the window: where it is too low for all the
+        // lines the first are left out, for the last say the most.
+        let top = bar.y + bar.h + 16.0;
+        let mut rows: f32 = heights.iter().sum();
+        let mut skip = 0;
+        while skip + 1 < heights.len() && top + CARD_FIXED + rows > h - 8.0 {
+            rows -= heights[skip];
+            skip += 1;
+        }
+        let card = Rect::new((w - card_w) / 2.0, top, card_w, CARD_FIXED + rows);
         let row = card.y + card.h - 56.0;
         let none = Rect::new(0.0, 0.0, 0.0, 0.0);
         let mid = card.x + card.w / 2.0;
@@ -380,6 +417,7 @@ impl Page {
             pause,
             level,
             card,
+            skip,
             main,
             quit,
             prev,
@@ -438,7 +476,11 @@ impl Page {
     /// go to the next course, or back to choose a course.
     fn go(&mut self) {
         match self.phase {
-            Phase::Ready | Phase::Paused => self.phase = Phase::Running,
+            Phase::Ready => {
+                self.began = self.world.course.number;
+                self.phase = Phase::Running;
+            }
+            Phase::Paused => self.phase = Phase::Running,
             Phase::Running => {}
             Phase::Cleared => {
                 let hearts = self.world.hearts;
@@ -449,6 +491,7 @@ impl Page {
                 self.banked = 0;
                 self.place = None;
                 self.through = false;
+                self.entry = None;
                 self.phase = Phase::Ready;
                 self.choose(self.pick);
             }
@@ -471,12 +514,12 @@ impl Page {
         self.banked += w.points() + self.bonus.sum();
         self.board.cleared |= 1 << (c.number - 1);
         if c.number == COURSES {
-            self.through = true;
+            self.through = self.began == 1;
             self.over();
         } else {
             self.phase = Phase::Cleared;
             self.animating = false;
-            self.keep();
+            self.record(self.banked);
         }
     }
 
@@ -489,17 +532,24 @@ impl Page {
 
     /// The run is over: it takes its place on the list.
     fn over(&mut self) {
-        self.place = self.board.enter(Run {
-            score: self.banked,
-            course: self.world.course.number,
-        });
+        self.record(self.banked);
+        self.place = self.entry;
         self.phase = Phase::Over;
         self.animating = false;
-        self.keep();
     }
 
-    /// Keep the list, where it can be kept.
-    fn keep(&mut self) {
+    /// Put the run on the list with what it has earned so far, in place
+    /// of what the list had of it, and keep the list where it can be
+    /// kept. So a run that is never ended (the tab is closed at a
+    /// beacon, the page is put away) is on the list as far as it came.
+    fn record(&mut self, score: u32) {
+        if let Some(place) = self.entry.take() {
+            self.board.remove(place);
+        }
+        self.entry = self.board.enter(Run {
+            score,
+            course: self.world.course.number,
+        });
         if self.board.stored {
             self.board.save();
         }
@@ -733,23 +783,41 @@ impl Page {
 
     fn hud(&self, f: &mut Frame, l: &Layout) -> Result<(), VyError> {
         f.rect(l.bar, 10.0, BAR)?;
-        let title = f.text(l.bar.x + 14.0, l.bar.y + 8.0, 0.0, self.s.title, "Hopp")?;
-        let at = Rect::new(l.bar.x + 14.0, l.bar.y + 8.0, title.w, title.h);
-        f.sem.node(Role::Heading, at, "Hopp")?;
-        // A narrow window has room for the course, the hearts and the
-        // points; the node says all of it either way.
+        // The name, where the bar is wide enough for it.
+        let mut x = l.bar.x + 14.0;
+        if l.window.w >= 480.0 {
+            let title = f.text(x, l.bar.y + 8.0, 0.0, self.s.title, "Hopp")?;
+            let at = Rect::new(x, l.bar.y + 8.0, title.w, title.h);
+            f.sem.node(Role::Heading, at, "Hopp")?;
+            x += title.w + 16.0;
+        }
+        // The count, as much of it as there is room for before the
+        // button: all of it, the course with the hearts and the points,
+        // the hearts and the points, or the points. The node says all of
+        // it either way.
         let status = self.status();
         let w = &self.world;
-        let short = cat(&[
-            "B",
-            &number(u32::from(w.course.number)),
-            " · ",
-            &number(u32::from(w.hearts)),
-            " liv · ",
-            &points(self.score()),
-        ]);
-        let shown = if l.window.w < 800.0 { &short } else { &status };
-        let x = at.x + at.w + 16.0;
+        let hearts = cat(&[&number(u32::from(w.hearts)), " liv · "]);
+        let score = points(self.score());
+        let forms = [
+            status.clone(),
+            cat(&[
+                "B",
+                &number(u32::from(w.course.number)),
+                " · ",
+                &hearts,
+                &score,
+            ]),
+            cat(&[&hearts, &score]),
+        ];
+        let room = l.level.x - 10.0 - x;
+        let mut shown = &score;
+        for form in &forms {
+            if text_measure(self.s.read, 0.0, form)?.w <= room {
+                shown = form;
+                break;
+            }
+        }
         let size = f.text(x, l.bar.y + 11.0, 0.0, self.s.read, shown)?;
         f.sem.node(
             Role::Text,
@@ -761,7 +829,12 @@ impl Page {
         if self.phase == Phase::Running {
             self.pause.draw(f, l.pause, &self.theme, "Paus")?;
         }
-        self.readout(f, l)
+        // The line at the bottom, unless the window is so low that the
+        // card reaches down to where it is.
+        if self.phase == Phase::Running || l.card.y + l.card.h <= l.window.h - 48.0 {
+            self.readout(f, l)?;
+        }
+        Ok(())
     }
 
     /// The line at the bottom: the level, how many frames a second the
@@ -834,13 +907,14 @@ impl Page {
         s
     }
 
-    /// The card over the scene when the game is at rest.
-    fn card(&self, f: &mut Frame, l: &Layout) -> Result<(), VyError> {
+    /// What the card says when the game is at rest: its heading, its
+    /// lines and what its main button does. Nothing while the game runs.
+    fn card_text(&self) -> Option<(String, Vec<String>, &'static str)> {
         let w = &self.world;
         let course = number(u32::from(w.course.number));
         let mut lines: Vec<String> = Vec::new();
         let (heading, main): (String, &str) = match self.phase {
-            Phase::Running => return Ok(()),
+            Phase::Running => return None,
             Phase::Ready => {
                 lines.push(String::from("Spring med piltangenterna eller WASD."));
                 lines.push(String::from(
@@ -852,6 +926,11 @@ impl Page {
                 lines.push(String::from(
                     "Grafik: tangenterna 1 till 5, mer att rita för varje steg.",
                 ));
+                // The list, and last the course: a window too low for
+                // all the lines keeps the last, and a course is chosen
+                // by what that line says.
+                lines.push(self.list());
+                lines.push(String::from("Vänster och höger väljer bana."));
                 let done = self.board.cleared >> (w.course.number - 1) & 1 == 1;
                 lines.push(cat(&[
                     "Bana ",
@@ -860,16 +939,14 @@ impl Page {
                     &number(u32::from(COURSES)),
                     ", ",
                     LANDS[usize::from(w.course.look) % LANDS.len()],
-                    if done { ", klarad" } else { "" },
-                    ". Vänster och höger väljer bana.",
+                    if done { ", klarad." } else { "." },
                 ]));
-                lines.push(self.list());
                 (String::from("Hopp"), "Börja")
             }
             Phase::Paused => {
                 lines.push(self.status());
-                lines.push(String::from("Esc eller Enter fortsätter."));
                 lines.push(String::from("Avsluta räknar poängen och går till start."));
+                lines.push(String::from("Esc eller Enter fortsätter."));
                 (String::from("Paus"), "Fortsätt")
             }
             Phase::Cleared => {
@@ -896,22 +973,25 @@ impl Page {
                 (cat(&["Bana ", &course, " klar"]), "Nästa bana")
             }
             Phase::Over => {
-                lines.push(cat(&[
-                    "Poäng ",
-                    &points(self.banked),
-                    if self.through {
-                        " · alla "
-                    } else {
-                        " · slutade på bana "
-                    },
-                    if self.through {
-                        number(u32::from(COURSES))
-                    } else {
-                        course.clone()
-                    }
-                    .as_str(),
-                    if self.through { " banor klarade." } else { "." },
-                ]));
+                // All the way, the rest of the way from a later course,
+                // or as far as it came.
+                let last = self.world.won && w.course.number == COURSES;
+                let came = if self.through {
+                    cat(&[" · alla ", &course, " banor klarade."])
+                } else if last && self.began == w.course.number {
+                    cat(&[" · bana ", &course, " klarad."])
+                } else if last {
+                    cat(&[
+                        " · bana ",
+                        &number(u32::from(self.began)),
+                        " till ",
+                        &course,
+                        " klarade.",
+                    ])
+                } else {
+                    cat(&[" · slutade på bana ", &course, "."])
+                };
+                lines.push(cat(&["Poäng ", &points(self.banked), &came]));
                 lines.push(match self.place {
                     Some(place) => cat(&["Plats ", &number(place as u32 + 1), " på topplistan."]),
                     None => String::from("Inte på topplistan den här gången."),
@@ -919,10 +999,24 @@ impl Page {
                 lines.push(self.list());
                 lines.push(String::from("Enter går till start."));
                 (
-                    String::from(if self.through { "Hela vägen!" } else { "Slut" }),
+                    String::from(if self.through {
+                        "Hela vägen!"
+                    } else if last {
+                        "Framme!"
+                    } else {
+                        "Slut"
+                    }),
                     "Till start",
                 )
             }
+        };
+        Some((heading, lines, main))
+    }
+
+    /// The card over the scene when the game is at rest.
+    fn card(&self, f: &mut Frame, l: &Layout) -> Result<(), VyError> {
+        let Some((heading, lines, main)) = self.card_text() else {
+            return Ok(());
         };
         let c = l.card;
         f.rect(c, 14.0, CARD)?;
@@ -930,7 +1024,7 @@ impl Page {
         f.text_centred(line, self.s.big, &heading)?;
         f.sem.node(Role::Heading, line, &heading)?;
         let mut y = c.y + 66.0;
-        for text in &lines {
+        for text in &lines[l.skip.min(lines.len())..] {
             let size = f.text(c.x + 20.0, y, c.w - 40.0, self.s.hint, text)?;
             f.sem.node(
                 Role::Text,
@@ -971,6 +1065,9 @@ impl App for Page {
             bonus: Bonus::default(),
             place: None,
             through: false,
+            began: 1,
+            entry: None,
+            by_keys: false,
             board: Board::load(),
             animating: false,
             q: LEVEL_FIRST,
@@ -1056,7 +1153,11 @@ impl App for Page {
             _ => {}
         }
         let mut ui = Input::new(event);
-        if let Event::Focus { .. } = event {
+        if let Event::Focus {
+            gained, keyboard, ..
+        } = event
+        {
+            self.by_keys = gained && keyboard;
             // Every button hears where the focus went, drawn or not.
             self.main.event(&mut ui, l.main, &t);
             self.quit.event(&mut ui, l.quit, &t);
@@ -1094,6 +1195,18 @@ impl App for Page {
                     ui.set_redraw();
                 }
                 (Phase::Paused, key::ESCAPE) if !repeat => {
+                    self.go();
+                    ui.take();
+                    ui.set_redraw();
+                }
+                // At rest Enter does the card's main thing, and so does
+                // Space before a run and in a pause, whichever button
+                // was clicked last: only a button the keyboard has put
+                // the focus on takes them for itself (granskning 0022:1).
+                (Phase::Ready | Phase::Paused, key::SPACE | key::ENTER)
+                | (Phase::Cleared | Phase::Over, key::ENTER)
+                    if !repeat && !self.by_keys =>
+                {
                     self.go();
                     ui.take();
                     ui.set_redraw();
@@ -1173,6 +1286,11 @@ impl App for Page {
 
     fn suspend(&mut self) -> i32 {
         self.pause();
+        // Put away in the middle of a run, the page may not come back:
+        // the run is on the list as far as it has come.
+        if matches!(self.phase, Phase::Paused | Phase::Cleared) {
+            self.record(self.score());
+        }
         0
     }
 }

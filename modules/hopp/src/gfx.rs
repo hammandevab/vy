@@ -48,11 +48,10 @@ pub const GROW: f32 = 0.7;
 /// more; what grows on an island thins out with distance, so a course
 /// with more islands in sight costs little more; and the sea's glitter
 /// and the clouds have a share of their own ([`BACKDROP`]). The dearest
-/// frame of the bot's game on any course is reckoned at 5.5 million in
-/// a window 1280 by 800 and at 6.0 million in one 3440 by 1440, and a
-/// fall from the first island at 6.3 million in a window 7680 by 1200
-/// (`the_highest_level_fits_a_frame`). The limit is there for the
-/// window nobody tried.
+/// frame of the bot's game on any course is reckoned at 6.0 million in
+/// a window 3440 by 1440, and a fall from the first island at 6.1
+/// million in a window 7680 by 1200 (`the_highest_level_fits_a_frame`).
+/// The limit is there for the window nobody tried.
 pub const ROOM: u32 = 6_550_000;
 /// The most everything that is drawn at the lowest level costs in a
 /// frame, on any course: the way's islands, the flags, the coins, the

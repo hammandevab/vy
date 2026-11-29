@@ -1309,7 +1309,8 @@ fn spec_5_3_3_block_starts_on_any_stored_value() {
 
 /// SPEC-5.3.3, SPEC-5.2.9: `hopp` starts on any stored value. Thirty
 /// bytes that begin with its version and hold five runs, the best first,
-/// are its list; anything else is none: the highest scores there are, a
+/// each ended on a course there is, are its list; anything else is
+/// none: the highest scores there are, a
 /// list cut at every length, another version, runs out of order, a value
 /// of the whole quota, 120 random values and 40 random lists (a visit to
 /// this page is a frame of a whole world, so they are fewer than the
@@ -1326,7 +1327,7 @@ fn spec_5_3_3_hopp_starts_on_any_stored_value() {
         bytes.extend(cleared.to_le_bytes());
         bytes
     };
-    let full = list([(u32::MAX, 255); 5], u32::MAX);
+    let full = list([(u32::MAX, 24); 5], u32::MAX);
     let mut values: Vec<(String, Vec<u8>)> = vec![
         ("the highest scores there are".into(), full.clone()),
         ("an empty value".into(), Vec::new()),
@@ -1339,6 +1340,10 @@ fn spec_5_3_3_hopp_starts_on_any_stored_value() {
         (
             "runs out of order".into(),
             list([(1, 1), (2, 2), (3, 3), (4, 4), (5, 5)], 0),
+        ),
+        (
+            "a run on a course there is not".into(),
+            list([(900, 255), (800, 1), (0, 0), (0, 0), (0, 0)], 0),
         ),
         ("a byte too many".into(), {
             let mut long = full.clone();
@@ -1378,8 +1383,12 @@ fn spec_5_3_3_hopp_starts_on_any_stored_value() {
             .any(|n| n.text.starts_with(start));
         said
     };
-    assert!(says(&full, "Topplista: 4 294 967 295 (bana 255) · "));
+    assert!(says(&full, "Topplista: 4 294 967 295 (bana 24) · "));
     assert!(says(&full, "Bana 1 av 24, Ängarna, klarad."));
+    assert!(says(
+        &list([(900, 255), (800, 1), (0, 0), (0, 0), (0, 0)], 0),
+        "Topplistan är tom."
+    ));
     assert!(says(&full[..29], "Topplistan är tom."));
     assert!(says(
         &list([(1, 1), (2, 2), (3, 3), (4, 4), (5, 5)], 0),
@@ -1685,7 +1694,8 @@ fn spec_5_3_3_kalkyl_long_texts_keep_the_budget() {
 /// (`modules/hopp/src/gfx.rs`); on that reckoning it draws plainly before
 /// a frame costs too much. Here every frame's line is held against what
 /// the runtime charged for that frame: never more than four hundredths
-/// of the budget under or over.
+/// of the budget under, which is the side the cap leans on, and never
+/// more than five over.
 #[test]
 fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
     // The highest level also in windows that are low and wide, where the
@@ -1693,7 +1703,7 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
     // 0021:1), and in one standing on its side.
     // A course, a level of graphics, and the windows it is run in.
     type Runs = (u32, i32, &'static [(u32, u32)]);
-    let runs: [Runs; 10] = [
+    let runs: [Runs; 11] = [
         (
             1,
             5,
@@ -1721,6 +1731,9 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
         (8, 5, &[(1920, 1080)]),
         (12, 2, &[(1280, 800)]),
         (24, 4, &[(1280, 800), (2560, 1080)]),
+        // Where the reckoning is furthest over: the second level in a
+        // strip, where what is drawn is mostly clouds (granskning 0022:9).
+        (24, 2, &[(2560, 100)]),
     ];
     for (course, level, sizes) in runs {
         for &(width, height) in sizes {
@@ -1738,16 +1751,21 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
                         break;
                     }
                     frames += 1;
-                    let said = page
-                        .rt
-                        .semantic_tree()
-                        .iter()
-                        .find_map(|n| {
-                            let (line, share) = n.text.split_once(" · budget ≈ ")?;
-                            line.starts_with("Grafik ").then_some(())?;
-                            share.strip_suffix(" %")?.parse::<f64>().ok()
-                        })
-                        .expect("the line at the bottom");
+                    let said = page.rt.semantic_tree().iter().find_map(|n| {
+                        let (line, share) = n.text.split_once(" · budget ≈ ")?;
+                        line.starts_with("Grafik ").then_some(())?;
+                        share.strip_suffix(" %")?.parse::<f64>().ok()
+                    });
+                    // While a card is up in a window so low that the card
+                    // reaches down to the line, the line is not drawn.
+                    let Some(said) = said else {
+                        let card = ["Börja", "Fortsätt", "Nästa bana", "Till start"];
+                        assert!(
+                            height < 480 && card.iter().any(|b| page.shows(b)),
+                            "the line at the bottom"
+                        );
+                        continue;
+                    };
                     let cost = page.rt.last_frame().fuel as f64 * 100.0 / FRAME_BUDGET_FUEL as f64;
                     under = under.max(cost - said);
                     over = over.max(said - cost);
@@ -1825,7 +1843,7 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
                 sum / f64::from(frames),
                 page.raster_worst * 100.0
             );
-            assert!(under <= 4.0 && over <= 4.0, "{under} under, {over} over");
+            assert!(under <= 4.0 && over <= 5.0, "{under} under, {over} over");
         }
     }
 }

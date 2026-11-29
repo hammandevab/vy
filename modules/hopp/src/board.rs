@@ -7,6 +7,7 @@
 //! (SPEC-7.4.3), keeps the list for as long as it runs and says that it
 //! is not saved.
 
+use crate::course::COURSES;
 use vy_sdk::prelude::*;
 use vy_sdk::{state_get, state_put};
 
@@ -86,7 +87,8 @@ impl Board {
     }
 
     /// The list that `bytes` are, when they are one: the right length
-    /// and version, and the runs the best first.
+    /// and version, the runs the best first, each ended on a course
+    /// there is.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.len() != LEN || bytes[0] != VERSION {
             return None;
@@ -103,6 +105,15 @@ impl Board {
             };
         }
         if top.windows(2).any(|pair| pair[0].score < pair[1].score) {
+            return None;
+        }
+        // A run ended on a course there is, and a place nobody has taken
+        // is all zero.
+        let real = |run: &Run| match run.score {
+            0 => run.course == 0,
+            _ => (1..=COURSES).contains(&run.course),
+        };
+        if !top.iter().all(real) {
             return None;
         }
         Some(Self {
@@ -124,6 +135,12 @@ impl Board {
         self.top.copy_within(place..KEEP - 1, place + 1);
         self.top[place] = run;
         Some(place)
+    }
+
+    /// Take the run at `place` off the list: those after it move up.
+    pub fn remove(&mut self, place: usize) {
+        self.top.copy_within(place + 1.., place);
+        self.top[KEEP - 1] = Run::default();
     }
 
     /// The runs that have a score.

@@ -761,7 +761,7 @@ impl Bot {
     fn dt(&self) -> i32 {
         match self.pace {
             Pace::Steps => STEP_MS,
-            Pace::Screen => 16 + i32::from(self.n % 3 != 0),
+            Pace::Screen => 16 + i32::from(!self.n.is_multiple_of(3)),
             Pace::Steady => 16,
         }
     }
@@ -840,6 +840,9 @@ impl Bot {
     fn tried(&self, w: &World) -> bool {
         let mut b = self.clone();
         b.trying = true;
+        // The copy makes this move over again: with the time of this
+        // frame, not of the next (granskning 0022:2).
+        b.n -= 1;
         let mut w = w.clone();
         let c = w.course.clone();
         let spring = c.slabs[self.route[self.leg]].kind == Kind::Spring;
@@ -1060,9 +1063,8 @@ fn at_rest_the_page_asks_for_nothing() {
     assert!(said
         .iter()
         .any(|t| t == "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"));
-    assert!(said
-        .iter()
-        .any(|t| t == "Bana 1 av 24, Ängarna. Vänster och höger väljer bana."));
+    assert!(said.iter().any(|t| t == "Bana 1 av 24, Ängarna."));
+    assert!(said.iter().any(|t| t == "Vänster och höger väljer bana."));
     assert!(said.iter().any(|t| t == "Topplistan är tom."));
     for button in ["Börja", "Förra", "Nästa"] {
         assert!(said.iter().any(|t| t == button), "{button}");
@@ -1388,6 +1390,14 @@ fn play_through(p: &mut Page) -> (Vec<Vec<mock::Op>>, u32, u32) {
         n += 1;
         assert!(n < 12_000, "leg {} at {:?}", bot.leg, p.world.pos);
     }
+    // What the bot tried on its copy is what happened: in these frames
+    // too it never fell and was never hit.
+    assert_eq!(
+        (p.world.falls, p.world.hits),
+        (0, 0),
+        "course {}",
+        p.world.course.number
+    );
     (frames, most, dearest)
 }
 
@@ -2487,10 +2497,12 @@ fn a_frame_with_too_little_room_is_finished_plainly() {
 
 /// The key events of the bot's game on one course through the page at
 /// one level, as lines of a conformance case (`conformance/cases.toml`):
-/// what `events = [..]` holds, without the braces, and the frames the
-/// case runs. The game is the whole course, or its first `most` frames.
+/// what `events = [..]` holds, without the braces, the frames the case
+/// runs, and what the bar says when it stops (the course, the hearts,
+/// the points, the coins and the time). The game is the whole course,
+/// or its first `most` frames.
 /// The headless clock gives every frame 16 ms.
-fn bots_script(course: u8, level: u8, most: Option<u32>) -> (Vec<String>, u32) {
+fn bots_script(course: u8, level: u8, most: Option<u32>) -> (Vec<String>, u32, String) {
     let mut p = page(1280.0, 800.0);
     let mut events: Vec<String> = Vec::new();
     // Frames since the last event.
@@ -2573,7 +2585,7 @@ fn bots_script(course: u8, level: u8, most: Option<u32>) -> (Vec<String>, u32) {
         assert_eq!(p.phase, Phase::Cleared);
         assert_eq!(p.world.coins(), p.world.course.coins.len() as u32);
     }
-    (events, frames)
+    (events, frames, p.status())
 }
 
 /// The conformance cases that are the bot's game: the name of each, its
@@ -2587,18 +2599,19 @@ const BOTS_CASES: [(&str, u8, u8, Option<u32>); 4] = [
 ];
 
 /// The conformance cases that play the bot's game are the bot's game:
-/// their events are the keys the bot presses here, frame for frame, and
-/// a case that stops on the way runs as many frames as the game here
-/// did. When a course or the bot changes, this says what the events of
-/// each case are to be; with `HOPP_CASES` set to a directory it writes
-/// them there, a file a case.
+/// their events are the keys the bot presses here, frame for frame, a
+/// case that stops on the way runs as many frames as the game here did,
+/// and the tree the suite keeps for the case says what the bar says
+/// here when the game stops. When a course or the bot changes, this
+/// says what the events of each case are to be; with `HOPP_CASES` set
+/// to a directory it writes them there, a file a case.
 #[test]
 fn the_conformance_cases_are_the_bots_games() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance/cases.toml");
     let cases = std::fs::read_to_string(path).unwrap();
     let mut wrong = Vec::new();
     for (name, course, level, most) in BOTS_CASES {
-        let (script, frames) = bots_script(course, level, most);
+        let (script, frames, status) = bots_script(course, level, most);
         let text: String = script.iter().map(|e| format!("  {{{e}}},\n")).collect();
         if let Ok(dir) = std::env::var("HOPP_CASES") {
             std::fs::write(format!("{dir}/{name}.events"), format!("{frames}\n{text}")).unwrap();
@@ -2641,6 +2654,25 @@ fn the_conformance_cases_are_the_bots_games() {
         if !fits {
             wrong.push(format!(
                 "{name}: {given} frames given, the game is {frames}"
+            ));
+        }
+        // What the suite's runtime made of the same keys is the same
+        // game: the bar in its tree says what the bar says here, to the
+        // coin, the heart and the second. This is where the build the
+        // tests run and the wasm the client runs are held together.
+        let tree = head
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("semantic = \""))
+            .map(|n| n.trim_end_matches('"'))
+            .expect("its tree");
+        let path = format!(
+            "{}/../../conformance/semantic/{tree}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let said = std::fs::read_to_string(&path).unwrap_or_default();
+        if !said.contains(&format!("\"text\": \"{status}\"")) {
+            wrong.push(format!(
+                "{name}: the tree {tree}.json does not say {status:?}: run the suite with --update and see what changed"
             ));
         }
     }
@@ -2863,36 +2895,62 @@ fn a_foe_run_into_costs_a_heart() {
 
 /// A fall costs a heart and puts the figure back at the flag, where
 /// nothing hurts it for a moment; with the last heart gone it is not put
-/// back. A figure that a hit threw off the island has paid already.
+/// back. A fall in that moment costs like any other: only a figure that
+/// a hit threw off the island has paid already (granskning 0022:7).
 #[test]
 fn a_fall_costs_a_heart() {
     let mut w = World::new(first());
     for fall in 1..=3u32 {
         w.pos = [9.0, 0.0, 0.0];
         w.ground = None;
-        w.hurt_ms = 0;
         let mut n = 0;
         while w.falls < fall {
             w.step(STILL);
             n += 1;
             assert!(n < 1000);
         }
-        assert_eq!(u32::from(w.hearts), 3 - fall);
+        assert_eq!(u32::from(w.hearts), 3 - fall, "fall {fall}");
         if fall < 3 {
             assert_eq!((w.pos, w.ground), ([0.0, 0.0, 0.0], Some(0)));
+            // The next fall starts while this protection still runs.
             assert_eq!(w.hurt_ms, world::HURT_MS);
         }
     }
     assert!(w.lost && w.pos[1] < world::FALL_Y);
 
-    let mut w = World::new(first());
+    // Hit, and off the island before the protection is over: one heart.
+    let mut w = World::new(with_foe(Foe::Walker, [0.0, 0.0, 1.5]));
+    while w.hits == 0 {
+        w.step(AWAY);
+    }
+    assert_eq!((w.hearts, w.hurt_ms), (world::HEARTS - 1, world::HURT_MS));
     w.pos = [9.0, world::FALL_Y + 0.5, 0.0];
-    w.ground = None;
-    w.hurt_ms = world::HURT_MS;
     while w.falls == 0 {
         w.step(STILL);
     }
-    assert_eq!((w.hearts, w.lost), (world::HEARTS, false));
+    assert_eq!((w.hearts, w.lost), (world::HEARTS - 1, false));
+    // Put back, the next fall is its own.
+    w.pos = [9.0, world::FALL_Y + 0.5, 0.0];
+    w.ground = None;
+    while w.falls == 1 {
+        w.step(STILL);
+    }
+    assert_eq!(w.hearts, world::HEARTS - 2);
+}
+
+/// A foe is jumped on from above its middle and run into from below
+/// it: a figure that comes down beside one, with its feet in the foe's
+/// lower half, is hit.
+#[test]
+fn a_foe_is_jumped_on_from_its_upper_half() {
+    for (feet, hit) in [(0.24, true), (0.36, false)] {
+        let mut w = World::new(with_foe(Foe::Walker, [0.0, 0.0, 1.0]));
+        w.pos = [0.0, feet, 1.0];
+        w.vel = [0.0, -2.0, 0.0];
+        w.ground = None;
+        w.step(STILL);
+        assert_eq!((w.hits == 1, w.slain == 0), (hit, hit), "feet at {feet}");
+    }
 }
 
 /// A heart is picked up by touch and is one more, up to the most the
@@ -2969,7 +3027,7 @@ fn the_course_is_chosen_before_the_run() {
     ] {
         let mut p = page_on(n, 1280.0, 800.0);
         frame(&mut p, 0);
-        let line = format!("Bana {n} av 24, {land}. Vänster och höger väljer bana.");
+        let line = format!("Bana {n} av 24, {land}.");
         assert!(texts().contains(&line), "{line}: {:?}", texts());
         assert_eq!(requests(), 0);
     }
@@ -3050,9 +3108,7 @@ fn a_run_goes_on_from_course_to_course() {
     frame(&mut p, 0);
     let said = texts();
     assert!(said.contains(&list));
-    assert!(said
-        .iter()
-        .any(|t| t == "Bana 3 av 24, Ängarna, klarad. Vänster och höger väljer bana."));
+    assert!(said.iter().any(|t| t == "Bana 3 av 24, Ängarna, klarad."));
 }
 
 /// The last heart ends the run where it is: the card says how far it
@@ -3097,23 +3153,228 @@ fn the_last_heart_ends_the_run() {
     }
 }
 
-/// The beacon of the last course ends the run too: all the way.
+/// The beacon of the last course ends the run too. "All the way" is
+/// said of a run that began on the first course, not of one that began
+/// on the last (granskning 0022:5).
 #[test]
 fn the_last_course_ends_the_run() {
     let mut p = page_on(course::COURSES, 1280.0, 800.0);
     let (frames, _, dearest) = play_through(&mut p);
     assert!(dearest < ROOM, "{dearest}");
-    assert_eq!((p.phase, p.through, p.place), (Phase::Over, true, Some(0)));
-    assert_eq!(p.board.cleared, 1 << 23);
+    assert_eq!((p.phase, p.through, p.began), (Phase::Over, false, 24));
+    assert_eq!((p.place, p.board.cleared), (Some(0), 1 << 23));
     assert!(frames.len() > 1000);
     frame(&mut p, 16);
     let said = texts();
-    assert!(said.iter().any(|t| t == "Hela vägen!"), "{said:?}");
+    assert!(said.iter().any(|t| t == "Framme!"), "{said:?}");
     assert!(said
         .iter()
-        .any(|t| *t == format!("Poäng {} · alla 24 banor klarade.", points(p.banked))));
+        .any(|t| *t == format!("Poäng {} · bana 24 klarad.", points(p.banked))));
     assert!(press(&mut p, key::ENTER));
     assert_eq!((p.phase, p.pick), (Phase::Ready, course::COURSES));
+
+    // The same beacon in a run that began on the first course, and in
+    // one that began on the twentieth.
+    for (began, heading, came) in [
+        (1, "Hela vägen!", "alla 24 banor klarade."),
+        (20, "Framme!", "bana 20 till 24 klarade."),
+    ] {
+        let mut p = page_on(course::COURSES, 1280.0, 800.0);
+        assert!(press(&mut p, key::ENTER));
+        frame(&mut p, 0);
+        p.began = began;
+        p.world.won = true;
+        frame(&mut p, 16);
+        assert_eq!((p.phase, p.through), (Phase::Over, began == 1));
+        frame(&mut p, 16);
+        let said = texts();
+        assert!(said.iter().any(|t| t == heading), "{said:?}");
+        assert!(said.iter().any(|t| t.ends_with(came)), "{said:?}");
+    }
+}
+
+/// What a course earns besides its coins and foes: for the beacon
+/// always, for every coin only when none is left, and for each whole
+/// second under the course's time, nothing when the time is out.
+#[test]
+fn a_course_earns_what_it_gave() {
+    let c = &courses()[1];
+    let all = ((1u64 << c.coins.len()) - 1) as u32;
+    for (taken, clock_ms, bonus) in [
+        (all, c.par_ms - 3999, (500, 500, 30)),
+        (all >> 1, c.par_ms - 3999, (500, 0, 30)),
+        (all, c.par_ms + 5000, (500, 500, 0)),
+        (0, c.par_ms + 5000, (500, 0, 0)),
+    ] {
+        let mut p = page_on(2, 1280.0, 800.0);
+        assert!(press(&mut p, key::ENTER));
+        frame(&mut p, 0);
+        p.world.taken = taken;
+        p.world.clock_ms = clock_ms;
+        p.world.won = true;
+        frame(&mut p, 16);
+        assert_eq!(p.phase, Phase::Cleared);
+        assert_eq!((p.bonus.clear, p.bonus.coins, p.bonus.time), bonus);
+        assert_eq!(
+            p.banked,
+            100 * taken.count_ones() + bonus.0 + bonus.1 + bonus.2
+        );
+    }
+}
+
+/// At rest Space and Enter do what the card says whichever button was
+/// clicked last: the host moves the focus to a button that is clicked,
+/// and the keys are still the card's. A button the keyboard has put the
+/// focus on takes them for itself (granskning 0022:1).
+#[test]
+fn the_cards_keys_after_a_click() {
+    let focus = |p: &mut Page, id: i32, keyboard: bool| {
+        p.event(Event::Focus {
+            node: NodeId(id),
+            gained: true,
+            keyboard,
+        })
+    };
+    // "Nästa" clicked, then Space: the run starts, on the second course.
+    for start in [key::SPACE, key::ENTER] {
+        let mut p = page(1280.0, 800.0);
+        let l = p.layout();
+        assert!(click(&mut p, l.next));
+        focus(&mut p, ID_NEXT, false);
+        assert_eq!(p.pick, 2);
+        assert!(press(&mut p, start));
+        assert_eq!(
+            (p.phase, p.world.course.number, p.pick),
+            (Phase::Running, 2, 2)
+        );
+    }
+    // "Grafik" clicked in a pause, then Enter: the game goes on, at the
+    // level the click chose.
+    let mut p = page(1280.0, 800.0);
+    press(&mut p, key::SPACE);
+    frame(&mut p, 0);
+    press(&mut p, key::ESCAPE);
+    let l = p.layout();
+    assert!(click(&mut p, l.level));
+    focus(&mut p, ID_LEVEL, false);
+    assert_eq!((p.phase, p.q), (Phase::Paused, 4));
+    assert!(press(&mut p, key::ENTER));
+    assert_eq!((p.phase, p.q), (Phase::Running, 4));
+    // With the keyboard on "Nästa", Enter is that button's.
+    let mut p = page(1280.0, 800.0);
+    focus(&mut p, ID_NEXT, true);
+    assert!(press(&mut p, key::ENTER));
+    assert_eq!((p.phase, p.pick), (Phase::Ready, 2));
+    assert!(press(&mut p, key::SPACE));
+    assert_eq!((p.phase, p.pick), (Phase::Ready, 3));
+    // And when the focus has left it, the card's again.
+    p.event(Event::Focus {
+        node: NodeId(ID_NEXT),
+        gained: false,
+        keyboard: true,
+    });
+    assert!(press(&mut p, key::SPACE));
+    assert_eq!((p.phase, p.world.course.number), (Phase::Running, 3));
+}
+
+/// A run is on the list from its first beacon, and when the page is put
+/// away in the middle of it: as far as it has come, in one place, which
+/// it takes again as it earns more (granskning 0022:8).
+#[test]
+fn a_run_is_on_the_list_before_it_is_over() {
+    let kept = || {
+        let bytes = mock::with(|h| h.state.get(&b"hopp"[..]).cloned()).expect("kept");
+        Board::decode(&bytes).expect("a list")
+    };
+    let mut p = page_on(2, 1280.0, 800.0);
+    play_through(&mut p);
+    assert_eq!(p.phase, Phase::Cleared);
+    let second = p.banked;
+    let list = kept();
+    assert_eq!(list.cleared, 0b10, "the course is finished in what is kept");
+    assert_eq!(
+        list.runs(),
+        [Run {
+            score: second,
+            course: 2
+        }]
+    );
+
+    // On into the third, two coins, and the page is put away.
+    assert!(press(&mut p, key::ENTER));
+    frame(&mut p, 0);
+    p.world.taken = 0b11;
+    assert_eq!(p.suspend(), 0);
+    assert_eq!(p.phase, Phase::Paused);
+    assert_eq!(
+        kept().runs(),
+        [Run {
+            score: second + 200,
+            course: 3
+        }]
+    );
+    // It comes back and the run ends: still one run, with all of it.
+    p.world.taken = 0b111;
+    let l = p.layout();
+    assert!(click(&mut p, l.quit));
+    assert_eq!((p.phase, p.place), (Phase::Over, Some(0)));
+    assert_eq!(
+        kept().runs(),
+        [Run {
+            score: second + 300,
+            course: 3
+        }]
+    );
+    // The next run is another: the first keeps its place.
+    assert!(press(&mut p, key::ENTER));
+    assert!(press(&mut p, key::ENTER));
+    frame(&mut p, 0);
+    p.world.taken = 1;
+    assert_eq!(p.suspend(), 0);
+    assert_eq!(
+        kept().runs(),
+        [
+            Run {
+                score: second + 300,
+                course: 3
+            },
+            Run {
+                score: 100,
+                course: 2
+            }
+        ]
+    );
+    // Before a run there is nothing to put on the list.
+    let mut p = page(1280.0, 800.0);
+    assert_eq!(p.suspend(), 0);
+    assert!(p.board.runs().is_empty());
+}
+
+/// What is in the air is not drawn once the pen draws plainly: sparks
+/// that are alive cost nothing in a frame with too little room.
+#[test]
+fn specks_wait_when_there_is_no_room() {
+    let gold = solid(fx::GOLD[0]).0;
+    let sparks = |room: u32| {
+        let mut p = page(1280.0, 800.0);
+        p.set_level(5);
+        assert!(press(&mut p, key::ENTER));
+        frame(&mut p, 0);
+        p.fx.coin([0.0, 1.2, 1.0], 5);
+        assert!(p.fx.live() > 8);
+        p.room = room;
+        frame(&mut p, 16);
+        mock::with(|h| {
+            h.frame_ops()[..p.meter.ops as usize]
+                .iter()
+                .filter(
+                    |o| matches!(o, mock::Op::Rect { color, w, .. } if *color == gold && *w < 12.0),
+                )
+                .count()
+        })
+    };
+    assert!(sparks(ROOM) > 3, "{}", sparks(ROOM));
+    assert_eq!(sparks(400_000), 0);
 }
 
 /// The list is kept: what a run earned is there when the page is made
@@ -3228,6 +3489,129 @@ fn the_list_is_the_five_best() {
     mixed.swap(1, 6);
     mixed.swap(2, 7);
     assert_eq!(Board::decode(&mixed), None, "not the best first");
+    for (place, course) in [(0, 0u8), (2, 25), (4, 255)] {
+        let mut nowhere = bytes;
+        nowhere[1 + 5 * place + 4] = course;
+        assert_eq!(Board::decode(&nowhere), None, "a run on course {course}");
+    }
+    // A run taken off: those after it move up.
+    b.remove(1);
+    let scores: Vec<u32> = b.runs().iter().map(|r| r.score).collect();
+    assert_eq!(scores, [900, 700, 600, 500]);
+    assert_eq!(Board::decode(&b.encode()), Some(b));
+}
+
+/// The card holds its lines: in every phase, in a wide window, in
+/// narrow ones and in the smallest the shell gives, with an empty list
+/// and with five runs as long as runs get, every line of the card ends
+/// above its buttons and inside it, the card is in the window, and the
+/// line at the bottom is not on it. A window too low for all the lines
+/// gets the last of them (granskning 0022:6).
+#[test]
+fn the_card_holds_its_lines() {
+    let longest = Run {
+        score: u32::MAX,
+        course: 24,
+    };
+    for (w, h) in [
+        (1280.0, 800.0),
+        (800.0, 600.0),
+        (400.0, 700.0),
+        (340.0, 900.0),
+        (640.0, 360.0),
+        (320.0, 240.0),
+    ] {
+        for full in [false, true] {
+            for phase in [Phase::Ready, Phase::Paused, Phase::Cleared, Phase::Over] {
+                let mut p = page(w, h);
+                if full {
+                    p.board.top = [longest; board::KEEP];
+                    p.board.stored = false;
+                }
+                p.banked = u32::MAX;
+                p.place = Some(4);
+                p.phase = phase;
+                frame(&mut p, 0);
+                let l = p.layout();
+                let (_, lines, _) = p.card_text().unwrap();
+                assert!(l.skip < lines.len(), "the last line is always there");
+                mock::with(|hst| {
+                    for line in &lines[l.skip..] {
+                        // The card's own node: the bar has said the count
+                        // before it.
+                        let node = hst
+                            .sem
+                            .iter()
+                            .rev()
+                            .find(|n| n.text == *line)
+                            .unwrap_or_else(|| panic!("{line}"));
+                        let bottom = node.y + node.h;
+                        assert!(
+                            bottom <= l.main.y - 4.0 && node.x >= l.card.x,
+                            "{w} x {h}, {phase:?}, a full list {full}: {line:?} ends at {bottom}, the buttons are at {}",
+                            l.main.y
+                        );
+                    }
+                });
+                assert!(l.main.y + l.main.h <= l.card.y + l.card.h);
+                assert!(
+                    l.card.y + l.card.h <= h,
+                    "{w} x {h}, {phase:?}: the card is in the window"
+                );
+                // The line at the bottom is not drawn over the card.
+                let readout = mock::with(|hst| {
+                    hst.sem
+                        .iter()
+                        .find(|n| n.text.starts_with("Grafik ") && n.text.contains(" av 5"))
+                        .map(|n| n.y)
+                });
+                assert!(readout.is_none_or(|y| y >= l.card.y + l.card.h));
+            }
+        }
+    }
+}
+
+/// The count in the bar ends before the button beside it, however
+/// narrow the window and however many points: as much of it is shown as
+/// there is room for, down to the points alone (granskning 0022:6).
+#[test]
+fn the_bar_holds_its_count() {
+    let mut forms = std::collections::BTreeSet::new();
+    for w in [320.0, 360.0, 400.0, 480.0, 640.0, 800.0, 1280.0] {
+        for banked in [0u32, 1_400, 12_345_678] {
+            let mut p = page_on(24, w, 700.0);
+            assert!(press(&mut p, key::ENTER));
+            p.banked = banked;
+            frame(&mut p, 0);
+            let l = p.layout();
+            let status = p.status();
+            let score = points(banked);
+            let (x, text) = mock::with(|h| {
+                h.frame_ops()
+                    .iter()
+                    .find_map(|o| match o {
+                        mock::Op::Text { x, y, text, .. }
+                            if *y == l.bar.y + 11.0
+                                && (text.ends_with(&score) || *text == status) =>
+                        {
+                            Some((*x, text.clone()))
+                        }
+                        _ => None,
+                    })
+                    .expect("the count")
+            });
+            let end = x + text.chars().count() as f32 * 14.0 * mock::CHAR_WIDTH_FACTOR;
+            assert!(
+                end <= l.level.x - 2.0,
+                "{w} wide, {banked} points: {text:?} ends at {end}, the button begins at {}",
+                l.level.x
+            );
+            assert!(texts().contains(&status), "the tree says all of it");
+            forms.insert(text.chars().filter(|c| *c == '·').count());
+        }
+    }
+    // All of it, three parts, two parts, and the points alone.
+    assert_eq!(forms.into_iter().collect::<Vec<_>>(), [0, 1, 2, 4]);
 }
 
 /// Points are written in threes.

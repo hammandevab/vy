@@ -2,15 +2,14 @@
   "nodes": [
     {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 400, "h": 700, "text": ""},
     {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 400, "h": 700, "text": "Plattformsspel i 3D: en liten robot på öar i himlen, över ett hav, och de som går där. Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"},
-    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 50.24, "h": 21.25, "text": "Hopp"},
-    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 92.240005, "y": 23, "w": 83.54, "h": 17.5, "text": "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 23, "w": 83.54, "h": 17.5, "text": "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"},
     {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 194, "y": 16, "w": 96, "h": 32, "text": "Grafik 3"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 663, "w": 221.46, "h": 17.5, "text": "Grafik 3 av 5 · 63 bilder/s · 16,0 ms · 592 ritsteg · 29 kB · budget ≈ 33 %"},
-    {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 16, "y": 86, "w": 368, "h": 36, "text": "Paus"},
-    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 36, "y": 134, "w": 328, "h": 35, "text": "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"},
-    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 36, "y": 173, "w": 328, "h": 17.5, "text": "Esc eller Enter fortsätter."},
-    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 36, "y": 194.5, "w": 328, "h": 17.5, "text": "Avsluta räknar poängen och går till start."},
-    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 40, "y": 270, "w": 154, "h": 36, "text": "Fortsätt"},
-    {"id": -11, "parent_id": 1, "role": 4, "role_name": "button", "x": 206, "y": 270, "w": 154, "h": 36, "text": "Avsluta"}
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 663, "w": 221.46, "h": 17.5, "text": "Grafik 3 av 5 · 63 bilder/s · 16,0 ms · 592 ritsteg · 29 kB · budget ≈ 33 %"},
+    {"id": 5, "parent_id": 1, "role": 2, "role_name": "heading", "x": 16, "y": 86, "w": 368, "h": 36, "text": "Paus"},
+    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 36, "y": 134, "w": 328, "h": 35, "text": "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"},
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 36, "y": 173, "w": 328, "h": 17.5, "text": "Avsluta räknar poängen och går till start."},
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 36, "y": 194.5, "w": 328, "h": 17.5, "text": "Esc eller Enter fortsätter."},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 40, "y": 260, "w": 154, "h": 36, "text": "Fortsätt"},
+    {"id": -11, "parent_id": 1, "role": 4, "role_name": "button", "x": 206, "y": 260, "w": 154, "h": 36, "text": "Avsluta"}
   ]
 }

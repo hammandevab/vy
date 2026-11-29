@@ -34,7 +34,8 @@ Förut gick boten rakt på: spring mot nästa plattforms mitt, hoppa vid kanten,
 plattform som rör sig. Nu prövar den vägen till nästa mitt på en kopia av världen innan den lämnar
 där den står, och står kvar medan den vägen slutar i ett fall eller en träff. Det räcker för
 fiender, för plattformar som går upp och ned och för svävare över gap, utan en regel per sak.
-Världen är densamma varje gång, så det som gick bra på kopian går bra på riktigt.
+Världen är densamma varje gång, så det som gick bra på kopian går bra på riktigt, när kopian får
+samma bildtider som loppet. Det fick den inte först: se granskning 0022:2 nedan.
 
 Boten klarar alla 24 banor med varje mynt och hjärta, utan fall och utan träff, på 12 till 42
 sekunder; banans tid (2,5 s per plattform, och 2,5 till för varje som rör sig) är 30 till 85.
@@ -108,7 +109,7 @@ mer än åtta hörn borde kosta, och delen tar säkert upp annat som växer med 
 
 ## Tester
 
-Modulen har 63 tester (46 förut), 19 sekunder. De är byggda med `opt-level = 2`
+Modulen har 70 tester (46 förut; 63 före granskning 0022), 19 sekunder. De är byggda med `opt-level = 2`
 (`[profile.test]`), för de spelar varje bana många gånger. Nya eller omskrivna, i urval:
 
 - `every_course_can_be_finished_with_every_coin`, `every_hop_is_within_reach`,
@@ -130,14 +131,64 @@ Konformansfallen för Hopp är sexton (tio förut).
 
 ## Prestandagrinden
 
-Modulen är 153 432 byte (112 849 förut). `compile.hopp` och `raster.page.hopp` låg redan över
-grindens 5 % efter grafiken (granskning 0021:7), och ägaren har inte svarat på om undantaget
-godtas. Det här gör modulen större igen. `vy-cli bench --compare` är inte kört på den här grenen.
+Modulen är 157 899 byte (112 849 förut). Klientens kod är orörd; det som ändras i `bench` är
+raderna för den här sidan. Jag körde inte `vy-cli bench --compare`; granskaren gjorde det, före
+och efter i samma session (på modulen före rättningarna, 153 432 byte):
+
+| Rad | Före, P50 | Efter, P50 | `--compare` |
+| --- | --- | --- | --- |
+| `compile.hopp` | 117–133 ms | 173–183 ms | regression |
+| `compile-hit.hopp` | 0,54–0,56 ms | 0,74–0,76 ms | ingen |
+| `raster.page.hopp` | 4,31–4,56 ms | 4,57–4,67 ms | ingen |
+
+Kompileringen följer modulens storlek. Grinden faller alltså på `compile.hopp`, av samma skäl som
+i granskning 0021:7, och ägaren har inte svarat på om undantaget godtas. Det är ägarens beslut
+(0022:4).
+
+## Granskning 0022
+
+Granskaren fann inget högt. Alla 24 banor går att klara, native och wasm räknar lika på alla 24,
+och den dyraste bild den fick fram i 9 480 egna fall kostar 6,32 M av 8 M. Det som ändrades efter
+den:
+
+- **0022:1** (efter ett klick på en knapp startade varken mellanslag eller Enter). Värden flyttar
+  fokus till en knapp som klickas, och knappen tog tangenterna. Nu gör mellanslag och Enter vad
+  kortet säger, utom när tangentbordet har satt fokus på en knapp. Test:
+  `the_cards_keys_after_a_click`.
+- **0022:2** (boten träffades på bana 17 i bildtiderna 16, 17, 17 ms, och inget test såg det).
+  Kopian som prövar vägen fick bildtiderna en bild förskjutna. En rad i `Bot::tried` rättar det,
+  och `play_through` kräver nu noll fall och noll träffar på varje bana den spelar.
+- **0022:3** (fem inlagda fel fångades av ingenting). Nya tester: `a_course_earns_what_it_gave`
+  (över banans tid, med mynt kvar), `a_foe_is_jumped_on_from_its_upper_half`,
+  `a_run_is_on_the_list_before_it_is_over` (läser det sparade värdet vid fyren),
+  `specks_wait_when_there_is_no_room`. Testet för botens fall läser nu trädens rad och kräver
+  samma mynt, liv, poäng och tid som det nativa spelet.
+- **0022:4** (prestandagrinden). Se ovan: ägarens beslut.
+- **0022:5** ("alla 24 banor klarade" efter en bana). Sägs nu bara om ett lopp som började på
+  första banan; annars "bana 20 till 24 klarade" eller "bana 24 klarad".
+- **0022:6** (kortet och raden överst i små fönster). Kortets höjd räknas ur radernas längd; i ett
+  fönster som är för lågt visas de sista raderna, och banan står därför sist på startkortet.
+  Raden nederst ritas inte över kortet. Raden överst visar den längsta form av ställningen som
+  ryms före knappen, och sidans namn bara från 480 pixlars bredd. `decode` godtar bara bana 1–24.
+  Tester: `the_card_holds_its_lines` (ned till 320 × 240, med fem lopp om 4 294 967 295 poäng) och
+  `the_bar_holds_its_count`.
+- **0022:7** (ett fall strax efter ett fall var gratis). Fallet är gratis bara när en träff gav
+  skyddet.
+- **0022:8** (ett lopp som inte avslutas fanns inte på listan). Loppet skrivs in vid varje fyr och
+  vid `vy_suspend`, och tar sin egen plats igen. Två flikar skriver fortfarande över varandra;
+  det står i `EXEMPEL.md`.
+- **0022:9** (raden låg över 4 hundradelar för högt på nivå 2 i låga breda fönster). Gränsen är
+  nu skriven som den är mätt: 4 under, 5 över, och granskarens värsta fönster står i testet. Jag
+  passade inte om talen.
+- **0022:10** (text). Kommentaren vid `ROOM`, den dyraste bilden, meningen om kopian, vad träden
+  håller och "bara tangentbord" är rättade. `-course8` har `frames = 2`.
 
 ## Inte gjort
 
 - Ingen människa har spelat banorna. Att boten klarar dem säger att de går att klara, inte att de
   är roliga eller lagom svåra.
+- Spelaren i kod klarar inte bana 23 i bilder om 40 ms eller längre (0022:2). Om en människa gör
+  det är inte prövat.
 - Banorna går bara rakt bortåt med steg åt sidan; ingen vänder eller går i ring.
 - Bana 1 har inga fiender.
 - En fiende kan inte hoppas på av en figur som står still under den, och två fiender möts aldrig:
