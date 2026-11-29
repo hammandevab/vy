@@ -1,0 +1,30 @@
+[package]
+name = "dockor"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy test page: two jointed dummies of up to two thousand flat-shaded polygons each, drawn in software as filled PATH faces, with a readout of what a frame costs"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vy-sdk = { path = "../../crates/vy-sdk" }
+
+# Built for speed, not for size: a frame's cost is counted in instructions
+# (SPEC-5.3.3), and the page exists to find how many faces a frame holds.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+[profile.test]
+opt-level = 2
+
+[workspace]

@@ -2368,3 +2368,143 @@ events = [
   {kind = "key_up", code = 44, after_frames = 16},
   {kind = "key_down", code = 44, after_frames = 0},
 ]
+
+# dockor: testsidan Dockor (modules/dockor) – två ledade dockor i tre dimensioner, femton delar var,
+# 180 till 1 980 plana ytor per docka i sex nivåer. Sidan vrider, projicerar, belyser och sorterar
+# ytorna själv (ordningstabell, de bortersta först) och skickar varje yta som en fylld PATH
+# (SPEC-C.1.2). Allt är en funktion av en klocka som går med dt_ms, så samma frames ger samma
+# display list (SPEC-2.1.5). Sidan rör sig från första bilden och begär varje frame nästa
+# (SPEC-5.2.2), så varje händelse har after_frames och fallen anger `frames`: 1 + summan + de
+# frames som körs efter sista händelsen. Inga capabilities.
+
+[[case]]
+name = "dockor-1280x800@1"                         # första bilden: nivå 4, två dockor om 960 ytor i gard
+module = "dockor"
+width = 1280
+height = 800
+scale = 1
+semantic = "dockor"
+
+[[case]]
+name = "dockor-1280x800@1-level1"                  # glesast: 180 ytor var
+module = "dockor"
+width = 1280
+height = 800
+scale = 1
+frames = 2
+semantic = "dockor-level1"
+events = [
+  {kind = "key_down", code = 30, after_frames = 0},
+]
+
+[[case]]
+name = "dockor-1280x800@1-level2"                  # 360 ytor var
+module = "dockor"
+width = 1280
+height = 800
+scale = 1
+frames = 2
+semantic = "dockor-level2"
+events = [
+  {kind = "key_down", code = 31, after_frames = 0},
+]
+
+[[case]]
+name = "dockor-1280x800@1-level3"                  # 720 ytor var
+module = "dockor"
+width = 1280
+height = 800
+scale = 1
+frames = 2
+semantic = "dockor-level3"
+events = [
+  {kind = "key_down", code = 32, after_frames = 0},
+]
+
+[[case]]
+name = "dockor-1280x800@1-level5"                  # 1 500 ytor var
+module = "dockor"
+width = 1280
+height = 800
+scale = 1
+frames = 2
+semantic = "dockor-level5"
+events = [
+  {kind = "key_down", code = 34, after_frames = 0},
+]
+
+[[case]]
+name = "dockor-1280x800@1-level6"                  # tätast: 1 980 ytor var
+module = "dockor"
+width = 1280
+height = 800
+scale = 1
+frames = 2
+semantic = "dockor-level6"
+events = [
+  {kind = "key_down", code = 35, after_frames = 0},
+]
+
+[[case]]
+name = "dockor-800x600@1-jab"                      # 50 frames: den vänstra dockans raka slag är ute
+module = "dockor"
+width = 800
+height = 600
+scale = 1
+frames = 50
+semantic = "dockor-jab"
+
+[[case]]
+name = "dockor-800x600@1-level6-kick"              # högsta nivån i 236 frames: båda har sparkat, den vänstra har benet ute
+module = "dockor"
+width = 800
+height = 600
+scale = 1
+frames = 236
+semantic = "dockor-level6-kick"
+events = [
+  {kind = "key_down", code = 35, after_frames = 0},
+]
+
+[[case]]
+name = "dockor-400x700@2-paused"                   # smalt, skala 2: den högra sparkar; mellanslag pausar, raden nederst i sin korta form
+module = "dockor"
+width = 400
+height = 700
+scale = 2
+frames = 74
+semantic = "dockor-paused"
+events = [
+  {kind = "key_down", code = 44, after_frames = 72},
+]
+
+[[case]]
+name = "dockor-960x640@1.5-turned"                 # skala 1,5: ögat vridet 30 grader med pil vänster, nivå 5, den högra dockans slag
+module = "dockor"
+width = 960
+height = 640
+scale = 1.5
+frames = 133
+semantic = "dockor-turned"
+events = [
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 34, after_frames = 0},
+]
+
+[[case]]
+name = "dockor-800x600@1-budget"                   # nivå 6 och en BUDGET: nivån går till 5 och raden säger vilken nivå som gick över
+module = "dockor"
+width = 800
+height = 600
+scale = 1
+frames = 6
+semantic = "dockor-budget"
+events = [
+  {kind = "key_down", code = 35, after_frames = 0},
+  {kind = "budget", after_frames = 3},
+]

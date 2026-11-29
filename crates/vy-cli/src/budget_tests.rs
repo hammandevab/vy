@@ -29,6 +29,7 @@ mod key {
     pub const SPACE: i32 = 0x2C;
     pub const ONE: i32 = 0x1E;
     pub const RIGHT: i32 = 0x4F;
+    pub const LEFT: i32 = 0x50;
     pub const ENTER: i32 = 0x28;
 }
 
@@ -1844,4 +1845,104 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
             assert!(under <= 4.0 && over <= 5.0, "{under} under, {over} over");
         }
     }
+}
+
+/// SPEC-5.3.3, SPEC-12.2.4: `dockor`, the page that is there to find
+/// how many faces a frame holds. It asks for a frame after every frame,
+/// so its cost is every frame's: at each of its six levels through more
+/// than five seconds, in which both dummies jab and kick, and at its
+/// highest level in windows of other shapes and with the eye turned as
+/// far as it goes, every frame keeps the budget and the rasterizer its
+/// own. The highest level, two dummies of 1 500 faces, is held under 88
+/// hundredths of the budget: what the page calls the roof has that much
+/// room over it.
+///
+/// The page says in its line at the bottom about how much of the budget
+/// its frame took, which it cannot see and so reckons from what it sent
+/// (`modules/dockor/src/lib.rs`, `Meter::cost`). Every frame's line is
+/// held against what the runtime charged for that frame: within two
+/// hundredths of the budget either way.
+#[test]
+fn spec_5_3_3_dockor_reckons_its_frames() {
+    /// What the line says the frame took, in hundredths of the budget.
+    fn said(page: &Page) -> f64 {
+        page.rt
+            .semantic_tree()
+            .iter()
+            .find_map(|n| {
+                let (line, share) = n.text.split_once(" · budget ≈ ")?;
+                line.starts_with("Nivå ").then_some(())?;
+                share.strip_suffix(" %")?.parse::<f64>().ok()
+            })
+            .expect("the line at the bottom")
+    }
+    // A level, a window, how many times the eye is turned five degrees
+    // to the left, and how many frames.
+    let runs: [(i32, (u32, u32), u32, u32); 12] = [
+        (1, (1280, 800), 0, 330),
+        (2, (1280, 800), 0, 330),
+        (3, (1280, 800), 0, 330),
+        (4, (1280, 800), 0, 330),
+        (5, (1280, 800), 0, 330),
+        (6, (1280, 800), 0, 330),
+        (6, (800, 600), 12, 330),
+        (6, (400, 700), 0, 120),
+        (6, (3440, 1440), 6, 120),
+        (6, (2560, 300), 0, 120),
+        // The smallest page the client's window gives.
+        (6, (320, 196), 0, 120),
+        (4, (320, 196), 12, 120),
+    ];
+    let mut roof = 0;
+    for (level, (width, height), turns, frames) in runs {
+        let mut page = Page::load("dockor", width, height).on("a run");
+        assert!(
+            page.one_frame("init"),
+            "the page moves from its first frame"
+        );
+        page.rt
+            .event(kind::KEY_DOWN, 0x1E + level - 1, 0, 0, 0)
+            .unwrap();
+        for _ in 0..turns {
+            page.rt.event(kind::KEY_DOWN, key::LEFT, 0, 0, 0).unwrap();
+        }
+        let (mut under, mut over, mut sum) = (0.0f64, 0.0f64, 0.0f64);
+        for n in 0..frames {
+            assert!(page.one_frame("the level"), "it asks for every next frame");
+            let cost = page.rt.last_frame().fuel as f64 * 100.0 / FRAME_BUDGET_FUEL as f64;
+            let said = said(&page);
+            under = under.max(cost - said);
+            over = over.max(said - cost);
+            sum += cost - said;
+            if n % 40 == 39 {
+                page.raster("the level");
+            }
+        }
+        assert!(
+            page.shows(&format!("Nivå {level}")),
+            "the level it was set to is the level it kept"
+        );
+        page.report(&format!("at level {level} in {width} x {height}"));
+        eprintln!(
+            "  the page's reckoning over {frames} frames: at most {under:.1} hundredths under, {over:.1} over, {:.1} under on average; raster at most {:.0} %",
+            sum / f64::from(frames),
+            page.raster_worst * 100.0
+        );
+        assert!(under <= 2.0 && over <= 2.0, "{under} under, {over} over");
+        if level == 6 {
+            roof = roof.max(page.worst.0);
+        }
+        // Paused, it asks for nothing.
+        page.rt.event(kind::KEY_DOWN, key::SPACE, 0, 0, 0).unwrap();
+        assert!(page.one_frame("the pause"));
+        assert!(!page.rt.wants_frame(), "at rest the page asks for no frame");
+    }
+    assert!(
+        roof <= FRAME_BUDGET_FUEL * 88 / 100,
+        "the highest level's costliest frame used {roof} fuel"
+    );
+    assert!(
+        roof >= FRAME_BUDGET_FUEL * 78 / 100,
+        "{roof}: the roof is near the budget"
+    );
 }

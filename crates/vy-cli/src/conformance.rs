@@ -1340,8 +1340,8 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             assert_eq!(stats.over_budget(), None);
         }
         assert_eq!(
-            breaches, 2,
-            "game-800x600@1-budget and hopp-800x600@1-budget script their breaches"
+            breaches, 3,
+            "game-800x600@1-budget, hopp-800x600@1-budget and dockor-800x600@1-budget script their breaches"
         );
 
         // A scratch suite with a module that spins as long as its case
