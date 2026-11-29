@@ -1107,7 +1107,9 @@ mod tests {
     /// runs (SPEC §13), and getting it on a compilation-cache hit takes 0 ms
     /// in whole milliseconds, for every reference module. `hello` stands
     /// in for the 300 KB module of the sentence for the cold half: the
-    /// largest reference module is 64 KB (see docs/notes/m5-polish.md).
+    /// reference pages are 64 KB at most (see docs/notes/m5-polish.md),
+    /// and the largest example, `hopp`, 154 KB. The hit is held for all
+    /// of them, and it grows with the module (docs/notes/cache-traff.md).
     /// The hit is measured along the shell's path (SPEC-9.4.2): the main
     /// process's lookup under its own key and the frame it sends, and a
     /// locked-down tab process taking the module from that code

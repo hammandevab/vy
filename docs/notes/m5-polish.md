@@ -40,11 +40,12 @@ deserialiserade.
   fliken svarat; svaret räknas en gång per laddning, bara medan laddningen är obesvarad och bara när
   huvudprocessen slog på cachen för den laddningen. Koden sparas under den nyckeln, vad fliken än
   säger: inget i svaret namnger nyckel, hash eller sökväg.
-- **Posten.** `<data>/cache/code/<hex>.code` (`paths::code_cache_dir`), innehåll `VYCODE01`, SHA-256
-  av koden, koden (`Module::serialize`). Katalogen skapas 0700 och används bara om den ägs av
+- **Posten.** `<data>/cache/code/<hex>.code` (`paths::code_cache_dir`), innehåll `VYCODE02`, kodens
+  längd (8 byte), kodens CRC-32 (4 byte), koden (`Module::serialize`). Före granskning 0023 var
+  det `VYCODE01` och SHA-256 av koden; se `docs/notes/cache-traff.md` för varför det byttes. Katalogen skapas 0700 och används bara om den ägs av
   användaren och varken grupp eller andra får skriva (`dir_is_private`, prövas vid varje läsning och
   skrivning; annars är cachen av). Skrivs till en temporär fil och döps om; läses hel till minnet och
-  kontrolleras mot hashen; en trasig, avhuggen eller för stor fil tas bort vid uppslaget.
+  kontrolleras mot längden och summan; en trasig, avhuggen eller för stor fil tas bort vid uppslaget.
 - **Tak.** Högst 64 MB kod per modul och högst 256 byte kod per byte modul (`MAX_CODE_BYTES`,
   `MAX_CODE_PER_MODULE_BYTE`); samma 64 MB är IPC-ramens tak åt båda håll. Katalogen rymmer 256 MB
   (`COMPILE_CACHE_CAP_BYTES`); över det tas de poster bort som användes för längst sedan (en läsning
@@ -90,8 +91,9 @@ deserialiserade.
   - *Tak.* 64 MB per ram och post, 256 × modulens storlek, 256 MB i katalogen.
   - *Filer utifrån.* Kodramar släpps aldrig igenom till en uppspelande flik och skrivs aldrig i en
     inspelning.
-  - *Katalogen.* Ägarkontroll och läge vid varje läsning och skrivning; atomär skrivning; hash över
-    koden fångar trasiga filer (inte den som kan skriva katalogen).
+  - *Katalogen.* Ägarkontroll och läge vid varje läsning och skrivning; atomär skrivning; längd och
+    CRC-32 över koden fångar trasiga filer (inte den som kan skriva katalogen, vilket hashen före
+    0023 inte heller gjorde).
 - **Kvarstående risk, rakt sagt.** (a) *Beständighet för den modulen.* En sida som en gång brutit
   sig ut ur wasmtime i sin flik kan lämna kod som körs nativt, utan wasm-sandlådan, varje gång
   samma modulbyte laddas igen, också efter omstart, tills posten tas bort eller modulen ändras.
@@ -256,7 +258,7 @@ den ospårade `.cargo/config.toml`. Maskinen delades med en annan agent (last 1,
 | A/B kall kompilering, `widgets` före/efter punkt 4 (3 × 40 körningar) | P50 104–114 → 88–92 ms (median 108 → 90, −17 %); P95 135–152 → 112–126 ms |
 | A/B kall kompilering, `form` | P50 53–58 → 54–57 ms: oförändrat inom bruset |
 
-Träffmätningen är huvudprocessens uppslag (nyckeln ur modulens byte, läsning, hashkontroll) och
+Träffmätningen är huvudprocessens uppslag (nyckeln ur modulens byte, läsning, kontroll av posten) och
 kodning av ramen, plus den tid en riktig, låst flikprocess rapporterar för att ta modulen ur
 koden. Rörets kopiering av koden mellan processerna (0,1–0,5 MB) mäts inte för sig.
 

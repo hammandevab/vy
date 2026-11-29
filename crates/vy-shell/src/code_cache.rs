@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(entries(&code_dir), [key.file_name()]);
         assert_eq!(
             stamp(&code_dir),
-            format!("VYCODE01 {}\n", env!("CARGO_PKG_VERSION")),
+            format!("VYCODE02 {}\n", env!("CARGO_PKG_VERSION")),
             "the directory is this client version's"
         );
 
@@ -672,7 +672,7 @@ mod tests {
         let kept = CodeStore::open_for(&code_dir, old).unwrap();
         kept.put(&old_key, wasm.len(), &good).unwrap();
         assert_eq!(entries(&code_dir), [old_key.file_name()]);
-        assert_eq!(stamp(&code_dir), "VYCODE01 0.0.1\n");
+        assert_eq!(stamp(&code_dir), "VYCODE02 0.0.1\n");
         let load = |sh: &mut Shell| {
             let tab = sh.open_tab(Some(local("hello")));
             settle(sh, 1, TIMEOUT).unwrap();
@@ -686,7 +686,7 @@ mod tests {
         assert!(entries(&code_dir).is_empty(), "emptied at startup");
         assert_eq!(
             stamp(&code_dir),
-            format!("VYCODE01 {}\n", env!("CARGO_PKG_VERSION"))
+            format!("VYCODE02 {}\n", env!("CARGO_PKG_VERSION"))
         );
         assert_eq!(load(&mut sh), Some(false), "compiled");
         assert_eq!(entries(&code_dir), [key.file_name()]);

@@ -13,6 +13,7 @@ vy-render.workspace = true
 wasmparser.workspace = true
 wasmtime.workspace = true
 sha2.workspace = true
+crc32fast.workspace = true
 
 # `geteuid` for the compilation cache's owner check (Unix): the libc crate the
 # tree already has (wasmtime, getrandom, vy-shell), no new crate.

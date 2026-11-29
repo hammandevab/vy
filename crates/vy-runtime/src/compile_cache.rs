@@ -32,8 +32,11 @@
 //! another user owns it, group or others may write it, or it is a link
 //! to a directory somewhere else); entries are written to a temporary
 //! file and renamed, read whole into memory, and checked against the
-//! hash written with them, which catches a torn or damaged file but not
-//! someone who can write the directory. The store reads, evicts and
+//! length and the CRC-32 written with them, which catch a torn or damaged
+//! file but not someone who can write the directory: nothing kept in the
+//! directory could, so the check is the cheapest that finds damage, and
+//! a cache hit does not cost a cryptographic hash over the code
+//! (SPEC-13.1.4). The store reads, evicts and
 //! removes only files that carry its own names ([`is_entry_name`],
 //! [`is_tmp_name`]): whatever else lies in the directory is not its to
 //! touch (granskning 0014:3).
@@ -48,9 +51,10 @@ use std::time::{Duration, Instant, SystemTime};
 use wasmtime::{Engine, Module};
 
 /// First bytes of every entry; the version of this format.
-const MAGIC: &[u8; 8] = b"VYCODE01";
-/// Bytes of an entry before the code: the magic and the code's SHA-256.
-const HEADER_BYTES: usize = MAGIC.len() + 32;
+const MAGIC: &[u8; 8] = b"VYCODE02";
+/// Bytes of an entry before the code: the magic, the code's length as
+/// eight bytes and its CRC-32 (IEEE) as four, both little-endian.
+const HEADER_BYTES: usize = MAGIC.len() + 8 + 4;
 /// Largest total size of a cache directory; past it the entries used
 /// longest ago are removed when a new one is written.
 pub const COMPILE_CACHE_CAP_BYTES: u64 = 256 << 20;
@@ -391,8 +395,9 @@ impl CodeStore {
         &self.dir
     }
 
-    /// The code kept under `key`, read whole and checked against the hash
-    /// written with it; reading it marks the entry as just used. A file
+    /// The code kept under `key`, read whole and checked against the
+    /// length and the CRC-32 written with it; reading it marks the entry
+    /// as just used. A file
     /// that is short, damaged or over the size cap is removed and is a
     /// miss, and so is everything once the directory is not private. A
     /// link under the entry's name is not followed: it is a miss, and the
@@ -430,7 +435,8 @@ impl CodeStore {
             .open(&tmp)
             .and_then(|mut f| {
                 f.write_all(MAGIC)?;
-                f.write_all(&sha256(code))?;
+                f.write_all(&(code.len() as u64).to_le_bytes())?;
+                f.write_all(&crc32fast::hash(code).to_le_bytes())?;
                 f.write_all(code)
             })
             .and_then(|()| std::fs::rename(&tmp, self.dir.join(&key.0)));
@@ -540,8 +546,12 @@ fn read_entry(path: &Path) -> Option<Vec<u8>> {
         return None;
     }
     let rest = bytes.strip_prefix(MAGIC.as_slice())?;
-    let (digest, code) = rest.split_at_checked(32)?;
-    if code.is_empty() || digest != sha256(code) {
+    let (len, rest) = rest.split_at_checked(8)?;
+    let (crc, code) = rest.split_at_checked(4)?;
+    if code.is_empty()
+        || len != (code.len() as u64).to_le_bytes()
+        || crc != crc32fast::hash(code).to_le_bytes()
+    {
         return None;
     }
     bytes.drain(..HEADER_BYTES);

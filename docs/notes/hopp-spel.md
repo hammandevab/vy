@@ -145,6 +145,12 @@ Kompileringen följer modulens storlek. Grinden faller alltså på `compile.hopp
 i granskning 0021:7, och ägaren har inte svarat på om undantaget godtas. Det är ägarens beslut
 (0022:4).
 
+Raden `compile-hit.hopp` höll inte heller, och det såg jag först när grenen låg på `main`:
+CI-jobbet `bench` föll på `spec_13_1_4_compile_time`, 1,07 ms (P95) mot under 1 ms. Granskaren
+hade skrivit att den låg på 0,95–0,97 av 1,00 här. Jag skulle ha tagit det som ett hinder och inte
+som en rad i ett beslut som väntar. Det är rättat i klienten och inte i spelet:
+`docs/notes/cache-traff.md` och granskning 0023.
+
 ## Granskning 0022
 
 Granskaren fann inget högt. Alla 24 banor går att klara, native och wasm räknar lika på alla 24,

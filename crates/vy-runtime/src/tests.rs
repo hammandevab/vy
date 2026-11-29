@@ -3738,23 +3738,54 @@ fn spec_9_4_2_code_store_keeps_bytes_under_module_keys() {
     // misses, and the file is gone.
     let entry = entries(&dir).pop().unwrap();
     let good = std::fs::read(&entry).unwrap();
-    assert_eq!(&good[..8], b"VYCODE01");
-    assert_eq!(good[8..40], sha256(&code));
-    assert_eq!(good[40..], code[..]);
-    let mut flipped = good.clone();
-    let last = flipped.len() - 1;
-    flipped[last] ^= 0x40;
-    for damaged in [
-        flipped,
+    assert_eq!(&good[..8], b"VYCODE02");
+    assert_eq!(good[8..16], (code.len() as u64).to_le_bytes());
+    assert_eq!(good[16..20], crc32fast::hash(&code).to_le_bytes());
+    assert_eq!(good[20..], code[..]);
+    // One bit anywhere: in the magic, the length, the sum, and the
+    // first, a middle and the last byte of the code.
+    let flipped = [0, 9, 17, 20, good.len() / 2, good.len() - 1].map(|at| {
+        let mut bytes = good.clone();
+        bytes[at] ^= 0x40;
+        bytes
+    });
+    // A file with a byte less or a byte more than its header says, and
+    // the same two with a header that gives the new length: then the
+    // sum is not the sum of what is there.
+    let relabel = |mut bytes: Vec<u8>| {
+        let len = (bytes.len() - 20) as u64;
+        bytes[8..16].copy_from_slice(&len.to_le_bytes());
+        bytes
+    };
+    let shorter = good[..good.len() - 1].to_vec();
+    let mut longer = good.clone();
+    longer.push(0);
+    // Zeroes where the code was, as after a write that never reached
+    // the disk.
+    let mut blank = good.clone();
+    blank[20..].fill(0);
+    for damaged in flipped.into_iter().chain([
         good[..good.len() / 2].to_vec(),
-        b"VYCODE01".to_vec(),
-        good[..40].to_vec(),
+        relabel(shorter.clone()),
+        shorter,
+        relabel(longer.clone()),
+        longer,
+        blank,
+        b"VYCODE02".to_vec(),
+        good[..20].to_vec(),
         Vec::new(),
-    ] {
+    ]) {
         std::fs::write(&entry, &damaged).unwrap();
         assert_eq!(store.get(&key), None);
         assert!(!entry.exists(), "a damaged entry is removed");
     }
+    // An entry of the format before this one is not read as one.
+    let mut old = b"VYCODE01".to_vec();
+    old.extend_from_slice(&sha256(&code));
+    old.extend_from_slice(&code);
+    std::fs::write(&entry, &old).unwrap();
+    assert_eq!(store.get(&key), None);
+    assert!(!entry.exists());
     store.put(&key, bytes.len(), &code).unwrap();
     assert_eq!(store.get(&key).as_ref(), Some(&code));
     store.remove(&key);
@@ -3777,8 +3808,9 @@ fn spec_9_4_2_code_store_keeps_bytes_under_module_keys() {
         "a refused put leaves the entry"
     );
     // An entry over the cap that got there some other way is not read.
-    let mut oversized = b"VYCODE01".to_vec();
-    oversized.extend_from_slice(&sha256(&huge));
+    let mut oversized = b"VYCODE02".to_vec();
+    oversized.extend_from_slice(&(huge.len() as u64).to_le_bytes());
+    oversized.extend_from_slice(&crc32fast::hash(&huge).to_le_bytes());
     oversized.extend_from_slice(&huge);
     std::fs::write(&entry, &oversized).unwrap();
     assert_eq!(store.get(&key), None);
@@ -3825,7 +3857,7 @@ fn spec_9_4_2_code_does_not_outlive_its_client_version() {
     // The same directory, an entry under each version's key: each finds
     // its own and nothing of the other's.
     let store = CodeStore::open(&dir).unwrap();
-    assert_eq!(stamp(), format!("VYCODE01 {CLIENT_VERSION}\n"));
+    assert_eq!(stamp(), format!("VYCODE02 {CLIENT_VERSION}\n"));
     store.put(&old_key, bytes.len(), b"kept by 0.0.1").unwrap();
     assert_eq!(store.get(&key), None, "another version's entry is no hit");
     store.put(&key, bytes.len(), &code).unwrap();
@@ -3843,7 +3875,7 @@ fn spec_9_4_2_code_does_not_outlive_its_client_version() {
     let kept = CodeStore::open_for(&other, old).unwrap();
     assert_eq!(
         std::fs::read_to_string(other.join(STAMP_FILE)).unwrap(),
-        "VYCODE01 0.0.1\n"
+        "VYCODE02 0.0.1\n"
     );
     kept.put(&old_key, bytes.len(), &code).unwrap();
     kept.put(&CodeKey::of_client(&[1], old), 1000, &[1; 1000])
@@ -3860,7 +3892,7 @@ fn spec_9_4_2_code_does_not_outlive_its_client_version() {
     assert_eq!(now.size(), 0);
     assert_eq!(
         std::fs::read_to_string(other.join(STAMP_FILE)).unwrap(),
-        format!("VYCODE01 {CLIENT_VERSION}\n")
+        format!("VYCODE02 {CLIENT_VERSION}\n")
     );
     assert!(other.join("README").exists());
     assert_eq!(now.get(&key), None);
@@ -3868,7 +3900,7 @@ fn spec_9_4_2_code_does_not_outlive_its_client_version() {
 
     // No stamp, an empty one, one of another format, one too long to be
     // a stamp: emptied each time.
-    let long = "VYCODE01 ".to_string() + &"9".repeat(4000);
+    let long = "VYCODE02 ".to_string() + &"9".repeat(4000);
     for bad in [
         None,
         Some(""),
@@ -3883,7 +3915,7 @@ fn spec_9_4_2_code_does_not_outlive_its_client_version() {
         assert!(entries(&other).is_empty(), "{bad:?}");
         assert_eq!(
             std::fs::read_to_string(other.join(STAMP_FILE)).unwrap(),
-            format!("VYCODE01 {CLIENT_VERSION}\n")
+            format!("VYCODE02 {CLIENT_VERSION}\n")
         );
         store.put(&key, bytes.len(), &code).unwrap();
         assert_eq!(entries(&other).len(), 1);
@@ -3910,8 +3942,8 @@ fn spec_9_4_2_code_does_not_outlive_its_client_version() {
 fn spec_13_1_4_code_store_evicts_least_recently_used() {
     let dir = cache_dir("lru");
     let entry = |n: u8| (CodeKey::of(&[n]), vec![n; 1000]);
-    // Room for two entries of 1000 bytes and their 40-byte headers.
-    let store = CodeStore::open(&dir).unwrap().with_cap(2 * 1040);
+    // Room for two entries of 1000 bytes and their 20-byte headers.
+    let store = CodeStore::open(&dir).unwrap().with_cap(2 * 1020);
     let age = |key: &CodeKey, secs: u64| {
         let f = std::fs::OpenOptions::new()
             .write(true)
@@ -3925,7 +3957,7 @@ fn spec_13_1_4_code_store_evicts_least_recently_used() {
     let (c, code_c) = entry(3);
     store.put(&a, 1000, &code_a).unwrap();
     store.put(&b, 1000, &code_b).unwrap();
-    assert_eq!(store.size(), 2 * 1040);
+    assert_eq!(store.size(), 2 * 1020);
     // `a` was written an hour ago and `b` half an hour ago; then `a` is read.
     age(&a, 3600);
     age(&b, 1800);
@@ -3945,12 +3977,12 @@ fn spec_13_1_4_code_store_evicts_least_recently_used() {
     assert_eq!(store.get(&b), None, "the least recently used is gone");
     assert_eq!(store.get(&a).as_ref(), Some(&code_a));
     assert_eq!(store.get(&c).as_ref(), Some(&code_c));
-    assert_eq!(store.size(), 2 * 1040);
+    assert_eq!(store.size(), 2 * 1020);
     assert!(!stale.exists() && fresh.exists());
     // An entry larger than the whole cap does not stay.
     let (d, code_d) = (CodeKey::of(&[4]), vec![4; 4000]);
     store.put(&d, 4000, &code_d).unwrap();
-    assert!(store.size() <= 2 * 1040);
+    assert!(store.size() <= 2 * 1020);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4012,7 +4044,7 @@ fn spec_9_4_2_code_store_touches_only_its_own_files() {
 
     // Opened as a directory, turned into a link afterwards.
     let dir = root.join("code");
-    let store = CodeStore::open(&dir).unwrap().with_cap(2 * 1040);
+    let store = CodeStore::open(&dir).unwrap().with_cap(2 * 1020);
     store.put(&key, 1000, &code).unwrap();
     let aside = root.join("code-aside");
     std::fs::rename(&dir, &aside).unwrap();
@@ -4059,13 +4091,13 @@ fn spec_9_4_2_code_store_touches_only_its_own_files() {
         std::fs::write(dir.join(name), b"half").unwrap();
         old(&dir.join(name), 7200);
     }
-    assert_eq!(store.size(), 1040, "only its own entry counts");
+    assert_eq!(store.size(), 1020, "only its own entry counts");
     let (b, c) = (CodeKey::of(&[2]), CodeKey::of(&[3]));
     old(&dir.join(key.file_name()), 3600);
     store.put(&b, 1000, &[2; 1000]).unwrap();
     store.put(&c, 1000, &[3; 1000]).unwrap();
     assert_eq!(store.get(&key), None, "its own oldest entry was evicted");
-    assert_eq!(store.size(), 2 * 1040);
+    assert_eq!(store.size(), 2 * 1020);
     for name in &foreign {
         assert!(
             dir.join(name).exists(),

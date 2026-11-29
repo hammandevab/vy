@@ -37,6 +37,9 @@ wasmparser = "0.220"
 # threads (SPEC-4.2.3), no cache, no parallel compilation, no profiling.
 wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "std"] }
 sha2 = { version = "0.11", default-features = false }
+# CRC-32 for the compilation cache's entries (damage, not tampering); already in the
+# tree through png (flate2) and wasmtime (object).
+crc32fast = "1"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 # Only to name `Script` in cosmic-text's `Fallback` trait; same version cosmic-text uses.
