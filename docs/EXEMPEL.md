@@ -191,11 +191,11 @@ till hälften och nivå 5 en dryg fjärdedel. Mätt på första banan före star
 
 | Nivå | Vad som kommer till | Ritsteg | Display list | Bränsle av 8 M |
 | --- | --- | --- | --- | --- |
-| 1 | öarna med sin klippa, mynten, fienderna som block, figuren, fyren, havet i grova band | 114 | 7 kB | 0,72 M (9 %) |
-| 2 | moln, öar vid sidan av banan, träd som block, gräskant, enstaka blommor, fiendernas ögon och fötter, pilar på plattformarna | 340 | 16 kB | 1,52 M (19 %) |
-| 3 | rutor i gräset, fler blommor, gräs som vajar, öar långt nedanför, glitter på vattnet, skuggor, damm och gnistor | 655 | 31 kB | 2,78 M (35 %) |
-| 4 | gräs som hänger över kanterna, träd i tre delar, sken kring mynt, hjärtan och fyr, mer av allt | 1 080 | 48 kB | 4,02 M (50 %) |
-| 5 | tätast: dubbelt så mycket gräs som nivå 4, finare rutor, flest moln | 1 615 | 64 kB | 5,10 M (64 %) |
+| 1 | öarna med sin klippa, mynten, fienderna som block, figuren, fyren, havet i grova band | 114 | 7 kB | 0,74 M (9 %) |
+| 2 | moln, öar vid sidan av banan, träd som block, gräskant, enstaka blommor, fiendernas ögon och fötter, pilar på plattformarna | 340 | 16 kB | 1,54 M (19 %) |
+| 3 | rutor i gräset, fler blommor, gräs som vajar, öar långt nedanför, glitter på vattnet, skuggor, damm och gnistor | 655 | 31 kB | 2,80 M (35 %) |
+| 4 | gräs som hänger över kanterna, träd i tre delar, sken kring mynt, hjärtan och fyr, mer av allt | 1 080 | 48 kB | 4,04 M (50 %) |
+| 5 | tätast: dubbelt så mycket gräs som nivå 4, finare rutor, flest moln | 1 615 | 64 kB | 5,12 M (64 %) |
 
 Av ritstegen är 101, 222, 424, 636 och 765 `PATH`-ytor; resten är rektanglar (havet, glittret,
 blommorna, dammet) och molnens rundade rektanglar. Ett kB är här 1 000 byte. Konformansfallen
@@ -213,11 +213,15 @@ räknar sidan ut själv, eftersom en sida inte kan se sitt bränsle: 32 per byte
 debiterar, och för sitt eget arbete en del per bild, per låda den ser efter om den syns, per ting
 i kvadrat för ritordningen, per rektangel och per yta. Talen är anpassade mot vad runtimen
 debiterade för 13 000 bilder. Testet `spec_5_3_3_hopp_keeps_the_budget_through_a_run` håller
-varje bilds tal mot vad runtimen debiterade för den bilden, på åtta banor, fem nivåer och fönster
-av alla former; tre av banorna har anpassningen inte sett. Gränsen är 4 hundradelar av budgeten
-under, som är det håll taket lutar sig mot, och 5 över. Granskaren höll raden mot bränslet i
-1,7 miljoner bilder: som mest 2,9 under, och som mest 4,2 över (nivå 2 i en remsa 2560 × 100,
-där nästan allt som ritas är moln; det fönstret står nu i testet).
+varje bilds tal mot vad runtimen debiterade för den bilden, på åtta banor, fem nivåer och elva
+fönster, från 320 × 196, den minsta sida klientens fönster ger, till 7680 × 400 och 3440 × 1440;
+tre av banorna har anpassningen inte sett. Gränsen är 4 hundradelar av budgeten under, som är det
+håll taket lutar sig mot, och 5 över. Granskaren höll raden mot bränslet i 1,7 miljoner bilder
+och sedan i 3 661 remsor: som mest 2,9 under. Över ligger den som mest 4,5 i fönster som klienten
+kan visa (sidan minst 196 hög), så där håller gränsen. I remsor som bara går att ge sidan utan
+fönster håller den inte: 4,9 över i 5120 × 100 och 5,8 i 12000 × 120, på nivå 2, där nästan allt
+som ritas är moln och räkningen tar för mycket för dem. Felet går åt det ofarliga hållet, sidan
+tror att bilden kostar mer än den gör, och talen är inte ompassade efter det.
 
 **Vad raden inte visar.** Ritsteg, kB och budgetandel är desamma på varje dator: de säger vad
 sidan kostar i sandlådan, inte hur hårt datorn arbetar. Det enda tal som beror på datorn är
@@ -268,16 +272,19 @@ finns från varje plattform vid varje tid, och från huvudet på varje fiende so
 och kräver en kvarts enhet till godo (minst är 0,33). En figur som faller förbi en ö kan däremot
 snudda vid dess sida på vägen ned. Dold (`VISIBILITY`, `vy_suspend`) pausar spelet, och i vila
 (före start, i paus, mellan banor, efter loppet) står bilden stilla och sidan begär ingenting.
-Figuren styrs bara med tangentbord; korten och raden överst tar också klick. I ett fönster som
-är för lågt för kortets alla rader visas de sista, och raden överst visar så mycket av
-ställningen som ryms före knappen. Tangenterna läses en gång per frame, så samma tryck över
+Figuren styrs bara med tangentbord; korten och raden överst tar också klick. Kortet är så högt
+som dess rader blir när värden bryter dem. I ett fönster som är för lågt för alla raderna visas
+de sista (poängen står därför sist vid fyren och efter loppet), i det lägsta klienten ger, 196
+pixlar, också utan rubrik, och raden överst visar så mycket av ställningen som ryms före
+knappen. Det som inte ritas finns i det semantiska trädet ändå: kortets rubrik och alla rader,
+raden nederst och sidans namn (SPEC-10.1.1). Tangenterna läses en gång per frame, så samma tryck över
 bilder av annan längd ger ett annat spel på några hundradels enheter när; samma tangenter i samma
 frames ger samma spel.
 
 Det spelaren i kod inte säger: att en bana är rolig, eller lagom svår för en människa. Den
 väntar hellre än den chansar, och den tar aldrig strid med en fiende den kan gå förbi. Ingen
 människa har spelat banorna. Modulen är byggd för fart och inte för storlek (`opt-level = 3`):
-157 899 byte.
+157 222 byte.
 
 **Vad klienten gör av bilderna** är det sidan är till för att visa, och det beror på datorn. Mätt
 på byggmaskinen (två kärnor), mitt i ett hopp på första banan, nivå 1 till 5:

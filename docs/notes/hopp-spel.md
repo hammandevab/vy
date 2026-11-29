@@ -131,7 +131,7 @@ Konformansfallen för Hopp är sexton (tio förut).
 
 ## Prestandagrinden
 
-Modulen är 157 899 byte (112 849 förut). Klientens kod är orörd; det som ändras i `bench` är
+Modulen är 157 222 byte (112 849 förut). Klientens kod är orörd; det som ändras i `bench` är
 raderna för den här sidan. Jag körde inte `vy-cli bench --compare`; granskaren gjorde det, före
 och efter i samma session (på modulen före rättningarna, 153 432 byte):
 
@@ -183,6 +183,36 @@ den:
 - **0022:10** (text). Kommentaren vid `ROOM`, den dyraste bilden, meningen om kopian, vad träden
   håller och "bara tangentbord" är rättade. `-course8` har `frames = 2`.
 
+## Uppföljningen av granskning 0022
+
+Granskaren läste rättningarna och skrev "Klar", med sex låga fynd. De är rättade i samma gren,
+och ingen har granskat de rättningarna:
+
+- **U1** (tangentbordet först och sedan ett klick på samma knapp: tangenterna var knappens).
+  Varje tryck med pekaren ger tangenterna tillbaka till kortet. Vid fyren och efter loppet gör
+  mellanslag ingenting, i stället för att trycka på den knapp som klickades sist: det är
+  hoppets tangent, och spelaren håller den ofta nere när kortet kommer. Test:
+  `the_cards_keys_after_a_click`.
+- **U2** (kortet var högre än sin text). Kortets rader mäts med `text_measure` i kortets bredd,
+  så höjden är rätt både i testernas värd och i klienten. Startkortet i 800 × 600 slutar nu
+  ovanför figuren.
+- **U3** (fel rad kvar i låga fönster, det överhoppade saknades i trädet, knapparna stack ut i
+  det minsta fönstret). Poängraden står sist vid fyren och efter loppet. Rubriken, alla kortets
+  rader, raden nederst och sidans namn är noder också när de inte ritas. I en sida 196 hög
+  ritas kortet utan rubrik och ryms. `the_card_holds_its_lines` går ned till 320 × 196 och läser
+  trädet.
+- **U4** (gränsen 5 över håller inte i extrema remsor). Texten i `EXEMPEL.md` säger nu var den
+  håller (fönster klienten kan visa, 4,5 mätt) och var den inte gör det (4,9 och 5,8 i remsor
+  100 och 120 höga). Den minsta sidan, 320 × 196, står i testet (2,3 över). Molnens del är inte
+  ompassad.
+- **U5** (tre luckor i testerna). Klick på "Grafik" vid fyren och efter loppet och sedan Enter;
+  en träff, väntan tills skyddet är slut, och ett fall som kostar ett liv till; "Avsluta" på
+  bana 24 ger "Slut". Dessutom: en tom plats på listan med en bana läses inte.
+- **U6** (text). Tabellens bränsle är mätt om (0,74, 1,54, 2,80, 4,04 och 5,12 M: trädet har nu
+  fler noder), och raden om tangentbordet är rättad.
+
+Budgettestet läser nu raden nederst ur trädet i varje bild, också där ett kort täcker den.
+
 ## Inte gjort
 
 - Ingen människa har spelat banorna. Att boten klarar dem säger att de går att klara, inte att de
@@ -196,4 +226,4 @@ den:
 - Topplistan har inga namn och ingen tid. På den publika adressen körs sidan i begränsat läge, så
   där sparas listan inte förrän sajten har en betrodd domän.
 - GL-vägen är bara körd på en grafikdrivrutin i mjukvara.
-- Spelet styrs bara med tangentbord.
+- Figuren styrs bara med tangentbord; korten och raden överst tar klick.

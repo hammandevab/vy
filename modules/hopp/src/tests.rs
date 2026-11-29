@@ -2936,6 +2936,20 @@ fn a_fall_costs_a_heart() {
         w.step(STILL);
     }
     assert_eq!(w.hearts, world::HEARTS - 2);
+
+    // Hit, and a fall when the protection is long over: two hearts.
+    let mut w = World::new(with_foe(Foe::Walker, [0.0, 0.0, 1.5]));
+    while w.hits == 0 {
+        w.step(AWAY);
+    }
+    steps(&mut w, world::HURT_MS / STEP_MS + 25, STILL);
+    assert_eq!((w.hurt_ms, w.hits, w.ground), (0, 1, Some(0)));
+    w.pos = [9.0, world::FALL_Y + 0.5, 0.0];
+    w.ground = None;
+    while w.falls == 0 {
+        w.step(STILL);
+    }
+    assert_eq!(w.hearts, world::HEARTS - 2);
 }
 
 /// A foe is jumped on from above its middle and run into from below
@@ -3173,6 +3187,19 @@ fn the_last_course_ends_the_run() {
     assert!(press(&mut p, key::ENTER));
     assert_eq!((p.phase, p.pick), (Phase::Ready, course::COURSES));
 
+    // Ended by the player on the last course, it is not there.
+    let mut p = page_on(course::COURSES, 1280.0, 800.0);
+    assert!(press(&mut p, key::ENTER));
+    frame(&mut p, 0);
+    p.world.taken = 1;
+    press(&mut p, key::ESCAPE);
+    let l = p.layout();
+    assert!(click(&mut p, l.quit));
+    frame(&mut p, 16);
+    let said = texts();
+    assert!(said.iter().any(|t| t == "Slut"), "{said:?}");
+    assert!(said.iter().any(|t| t == "Poäng 100 · slutade på bana 24."));
+
     // The same beacon in a run that began on the first course, and in
     // one that began on the twentieth.
     for (began, heading, came) in [
@@ -3275,6 +3302,47 @@ fn the_cards_keys_after_a_click() {
     });
     assert!(press(&mut p, key::SPACE));
     assert_eq!((p.phase, p.world.course.number), (Phase::Running, 3));
+    // The keyboard on "Nästa" and then a click on it: the host sends no
+    // FOCUS for a click on what has the focus, and the keys are the
+    // card's all the same (granskning 0022, U1).
+    let mut p = page(1280.0, 800.0);
+    focus(&mut p, ID_NEXT, true);
+    let l = p.layout();
+    assert!(click(&mut p, l.next));
+    assert_eq!(p.pick, 2);
+    assert!(press(&mut p, key::SPACE));
+    assert_eq!((p.phase, p.world.course.number), (Phase::Running, 2));
+    // At a beacon and when the run is over, with "Grafik" clicked: Enter
+    // goes on to the next course, and back to the start.
+    let mut p = page(1280.0, 800.0);
+    press(&mut p, key::ENTER);
+    frame(&mut p, 0);
+    p.world.won = true;
+    frame(&mut p, 16);
+    let l = p.layout();
+    assert!(click(&mut p, l.level));
+    focus(&mut p, ID_LEVEL, false);
+    assert_eq!((p.phase, p.q), (Phase::Cleared, 4));
+    // Space is the jump there, not the clicked button's key.
+    press(&mut p, key::SPACE);
+    assert_eq!((p.phase, p.q), (Phase::Cleared, 4));
+    assert!(press(&mut p, key::ENTER));
+    assert_eq!(
+        (p.phase, p.world.course.number, p.q),
+        (Phase::Running, 2, 4)
+    );
+    frame(&mut p, 0);
+    press(&mut p, key::ESCAPE);
+    let l = p.layout();
+    assert!(click(&mut p, l.quit));
+    assert_eq!(p.phase, Phase::Over);
+    let l = p.layout();
+    assert!(click(&mut p, l.level));
+    focus(&mut p, ID_LEVEL, false);
+    press(&mut p, key::SPACE);
+    assert_eq!((p.phase, p.q), (Phase::Over, 5));
+    assert!(press(&mut p, key::ENTER));
+    assert_eq!((p.phase, p.q), (Phase::Ready, 5));
 }
 
 /// A run is on the list from its first beacon, and when the page is put
@@ -3494,6 +3562,13 @@ fn the_list_is_the_five_best() {
         nowhere[1 + 5 * place + 4] = course;
         assert_eq!(Board::decode(&nowhere), None, "a run on course {course}");
     }
+    // A place nobody has taken has no course either.
+    let mut short = Board::decode(&Board::load().encode()).unwrap();
+    short.enter(run(300, 2));
+    let mut odd = short.encode();
+    assert_eq!(Board::decode(&odd), Some(short));
+    odd[1 + 5 * 3 + 4] = 7;
+    assert_eq!(Board::decode(&odd), None, "no points on course 7");
     // A run taken off: those after it move up.
     b.remove(1);
     let scores: Vec<u32> = b.runs().iter().map(|r| r.score).collect();
@@ -3506,7 +3581,8 @@ fn the_list_is_the_five_best() {
 /// and with five runs as long as runs get, every line of the card ends
 /// above its buttons and inside it, the card is in the window, and the
 /// line at the bottom is not on it. A window too low for all the lines
-/// gets the last of them (granskning 0022:6).
+/// gets the last of them, and the lowest no heading; the tree has all
+/// of it either way (granskning 0022:6, U2, U3).
 #[test]
 fn the_card_holds_its_lines() {
     let longest = Run {
@@ -3520,6 +3596,7 @@ fn the_card_holds_its_lines() {
         (340.0, 900.0),
         (640.0, 360.0),
         (320.0, 240.0),
+        (320.0, 196.0),
     ] {
         for full in [false, true] {
             for phase in [Phase::Ready, Phase::Paused, Phase::Cleared, Phase::Over] {
@@ -3558,14 +3635,23 @@ fn the_card_holds_its_lines() {
                     l.card.y + l.card.h <= h,
                     "{w} x {h}, {phase:?}: the card is in the window"
                 );
-                // The line at the bottom is not drawn over the card.
+                // The line at the bottom is not drawn over the card, and
+                // the tree has it, and every line of the card, drawn or not.
                 let readout = mock::with(|hst| {
-                    hst.sem
-                        .iter()
-                        .find(|n| n.text.starts_with("Grafik ") && n.text.contains(" av 5"))
-                        .map(|n| n.y)
+                    hst.frame_ops().iter().find_map(|o| match o {
+                        mock::Op::Text { y, text, .. }
+                            if text.starts_with("Grafik ") && text.contains(" av 5") =>
+                        {
+                            Some(*y)
+                        }
+                        _ => None,
+                    })
                 });
                 assert!(readout.is_none_or(|y| y >= l.card.y + l.card.h));
+                let said = texts();
+                assert!(said.iter().any(|t| t.starts_with("Grafik 3 av 5 · ")));
+                assert!(lines.iter().all(|line| said.contains(line)), "{said:?}");
+                assert!(said.iter().filter(|t| *t == "Hopp").count() >= 1);
             }
         }
     }

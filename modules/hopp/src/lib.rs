@@ -75,7 +75,6 @@ use scene::Stage;
 use view::{Aabb, Camera, Span, FAR, NEAR, V3};
 use vy_sdk::event::{button, key};
 use vy_sdk::key_down;
-use vy_sdk::math::floor;
 use vy_sdk::prelude::*;
 use vy_sdk::ui::{Button, Input, Palette, Response, Theme};
 use world::{World, JUMP};
@@ -120,15 +119,12 @@ const LOOK_AHEAD: f32 = 1.2;
 const CLEAR_POINTS: u32 = 500;
 const ALL_COINS_POINTS: u32 = 500;
 const SECOND_POINTS: u32 = 10;
-/// The most a character of the card's lines is wide on average (six
-/// tenths of their size), and how high a row of them is: what the
-/// card's height is reckoned from, so that its lines end over its
-/// buttons however many rows a window breaks them into.
-const CARD_CHAR: f32 = 8.4;
-const CARD_ROW: f32 = 20.0;
-/// What of the card's height is not its lines: its heading over them
-/// and its buttons under them.
-const CARD_FIXED: f32 = 136.0;
+/// What of the card's height is not its lines: its heading over them,
+/// or the edge alone where a window is too low for a heading, and its
+/// buttons under them.
+const CARD_HEAD: f32 = 66.0;
+const CARD_BARE: f32 = 16.0;
+const CARD_FOOT: f32 = 70.0;
 /// The names of the looks six courses share.
 const LANDS: [&str; 4] = ["Ängarna", "Kvällen", "Natten", "Frosten"];
 
@@ -186,10 +182,12 @@ struct Layout {
     bar: Rect,
     pause: Rect,
     level: Rect,
-    /// The card in the middle when the game is at rest, and how many of
-    /// its first lines a low window leaves out.
+    /// The card in the middle when the game is at rest, how many of
+    /// its first lines a low window leaves out, and how far down in it
+    /// the lines begin: under the heading, or at the edge without one.
     card: Rect,
     skip: usize,
+    head: f32,
     main: Rect,
     quit: Rect,
     prev: Rect,
@@ -354,29 +352,35 @@ impl Page {
         let pause = Rect::new(bar.x + bar.w - 92.0, bar.y + 4.0, 88.0, 32.0);
         let level = Rect::new(pause.x - 102.0, pause.y, 96.0, 32.0);
         let card_w = (w - 32.0).min(500.0);
-        // Room for the card's lines, each broken into as many rows as
-        // its length asks for at most: a list of five long runs is
-        // three rows where an empty one is one.
+        // Room for the card's lines as the host breaks them in the
+        // card's width.
         let heights: Vec<f32> = self.card_text().map_or(Vec::new(), |(_, lines, _)| {
             lines
                 .iter()
                 .map(|line| {
-                    let wide = line.chars().count() as f32 * CARD_CHAR;
-                    CARD_ROW * (floor(wide / (card_w - 40.0)) + 1.0) + 4.0
+                    let high = text_measure(self.s.hint, card_w - 40.0, line).map_or(24.0, |m| m.h);
+                    high + 4.0
                 })
                 .collect()
         });
         // Under the bar, so the figure in the middle of the window is
         // seen, and within the window: where it is too low for all the
-        // lines the first are left out, for the last say the most.
+        // lines the first are left out, for the last say the most, and
+        // where it is too low for the heading over one line, that too.
         let top = bar.y + bar.h + 16.0;
+        let fits = |head: f32, rows: f32| top + head + rows + CARD_FOOT <= h - 8.0;
         let mut rows: f32 = heights.iter().sum();
         let mut skip = 0;
-        while skip + 1 < heights.len() && top + CARD_FIXED + rows > h - 8.0 {
+        while skip + 1 < heights.len() && !fits(CARD_HEAD, rows) {
             rows -= heights[skip];
             skip += 1;
         }
-        let card = Rect::new((w - card_w) / 2.0, top, card_w, CARD_FIXED + rows);
+        let head = if fits(CARD_HEAD, rows) {
+            CARD_HEAD
+        } else {
+            CARD_BARE
+        };
+        let card = Rect::new((w - card_w) / 2.0, top, card_w, head + rows + CARD_FOOT);
         let row = card.y + card.h - 56.0;
         let none = Rect::new(0.0, 0.0, 0.0, 0.0);
         let mid = card.x + card.w / 2.0;
@@ -418,6 +422,7 @@ impl Page {
             level,
             card,
             skip,
+            head,
             main,
             quit,
             prev,
@@ -790,6 +795,9 @@ impl Page {
             let at = Rect::new(x, l.bar.y + 8.0, title.w, title.h);
             f.sem.node(Role::Heading, at, "Hopp")?;
             x += title.w + 16.0;
+        } else {
+            f.sem
+                .node(Role::Heading, Rect::new(x, l.bar.y + 8.0, 0.0, 0.0), "Hopp")?;
         }
         // The count, as much of it as there is room for before the
         // button: all of it, the course with the hearts and the points,
@@ -829,12 +837,11 @@ impl Page {
         if self.phase == Phase::Running {
             self.pause.draw(f, l.pause, &self.theme, "Paus")?;
         }
-        // The line at the bottom, unless the window is so low that the
-        // card reaches down to where it is.
-        if self.phase == Phase::Running || l.card.y + l.card.h <= l.window.h - 48.0 {
-            self.readout(f, l)?;
-        }
-        Ok(())
+        // The line at the bottom is drawn unless the window is so low
+        // that the card reaches down to where it is; the tree has it
+        // either way.
+        let free = self.phase == Phase::Running || l.card.y + l.card.h <= l.window.h - 48.0;
+        self.readout(f, l, free)
     }
 
     /// The line at the bottom: the level, how many frames a second the
@@ -843,7 +850,7 @@ impl Page {
     /// (SPEC-5.3.3; the page cannot see its fuel, so it reckons). A
     /// narrow window shows the short of it; the node says all of it
     /// either way.
-    fn readout(&self, f: &mut Frame, l: &Layout) -> Result<(), VyError> {
+    fn readout(&self, f: &mut Frame, l: &Layout, drawn: bool) -> Result<(), VyError> {
         let mut long = cat(&[
             "Grafik ",
             &number(u32::from(self.q)),
@@ -875,9 +882,11 @@ impl Page {
         let shown = if l.narrow { &short } else { &long };
         let size = text_measure(self.s.read, 0.0, shown)?;
         let pill = Rect::new(12.0, l.window.h - 44.0, size.w + 28.0, 32.0);
-        f.rect(pill, 10.0, READOUT)?;
         let at = Rect::new(pill.x + 14.0, pill.y + 7.0, size.w, size.h);
-        f.text(at.x, at.y, 0.0, self.s.read, shown)?;
+        if drawn {
+            f.rect(pill, 10.0, READOUT)?;
+            f.text(at.x, at.y, 0.0, self.s.read, shown)?;
+        }
         f.sem.node(Role::Text, at, &long)?;
         Ok(())
     }
@@ -968,8 +977,10 @@ impl Page {
                     " · tid ",
                     &points(self.bonus.time),
                 ]));
-                lines.push(cat(&["Poäng ", &points(self.banked), "."]));
+                // The points last: a window too low for all the lines
+                // keeps the last.
                 lines.push(String::from("Enter går vidare."));
+                lines.push(cat(&["Poäng ", &points(self.banked), "."]));
                 (cat(&["Bana ", &course, " klar"]), "Nästa bana")
             }
             Phase::Over => {
@@ -991,13 +1002,13 @@ impl Page {
                 } else {
                     cat(&[" · slutade på bana ", &course, "."])
                 };
-                lines.push(cat(&["Poäng ", &points(self.banked), &came]));
                 lines.push(match self.place {
                     Some(place) => cat(&["Plats ", &number(place as u32 + 1), " på topplistan."]),
                     None => String::from("Inte på topplistan den här gången."),
                 });
                 lines.push(self.list());
                 lines.push(String::from("Enter går till start."));
+                lines.push(cat(&["Poäng ", &points(self.banked), &came]));
                 (
                     String::from(if self.through {
                         "Hela vägen!"
@@ -1020,11 +1031,24 @@ impl Page {
         };
         let c = l.card;
         f.rect(c, 14.0, CARD)?;
-        let line = Rect::new(c.x, c.y + 18.0, c.w, 36.0);
-        f.text_centred(line, self.s.big, &heading)?;
-        f.sem.node(Role::Heading, line, &heading)?;
-        let mut y = c.y + 66.0;
-        for text in &lines[l.skip.min(lines.len())..] {
+        // The tree has the whole card, also what a low window has no
+        // room to draw (SPEC-10.1.1): the heading and the first lines
+        // are then nodes where they would have begun.
+        let mut y = c.y + l.head;
+        if l.head >= CARD_HEAD {
+            let line = Rect::new(c.x, c.y + 18.0, c.w, 36.0);
+            f.text_centred(line, self.s.big, &heading)?;
+            f.sem.node(Role::Heading, line, &heading)?;
+        } else {
+            f.sem
+                .node(Role::Heading, Rect::new(c.x, c.y, c.w, 0.0), &heading)?;
+        }
+        for (n, text) in lines.iter().enumerate() {
+            if n < l.skip {
+                f.sem
+                    .node(Role::Text, Rect::new(c.x + 20.0, y, c.w - 40.0, 0.0), text)?;
+                continue;
+            }
             let size = f.text(c.x + 20.0, y, c.w - 40.0, self.s.hint, text)?;
             f.sem.node(
                 Role::Text,
@@ -1152,6 +1176,12 @@ impl App for Page {
             }
             _ => {}
         }
+        // A press with the pointer is not the keyboard's doing, whatever
+        // has the focus: a button that already had it gets no FOCUS for
+        // the click (granskning 0022, U1).
+        if let Event::PointerDown { .. } = event {
+            self.by_keys = false;
+        }
         let mut ui = Input::new(event);
         if let Event::Focus {
             gained, keyboard, ..
@@ -1210,6 +1240,13 @@ impl App for Page {
                     self.go();
                     ui.take();
                     ui.set_redraw();
+                }
+                // At a beacon and when the run is over Space is the jump
+                // the player may still be pressing: it does nothing, and
+                // not what the button clicked last would do with it
+                // (granskning 0022, U1).
+                (Phase::Cleared | Phase::Over, key::SPACE) if !self.by_keys => {
+                    ui.take();
                 }
                 // Before a run the arrows choose the course.
                 (Phase::Ready, key::LEFT | key::RIGHT) => {

@@ -1732,8 +1732,9 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
         (12, 2, &[(1280, 800)]),
         (24, 4, &[(1280, 800), (2560, 1080)]),
         // Where the reckoning is furthest over: the second level in a
-        // strip, where what is drawn is mostly clouds (granskning 0022:9).
-        (24, 2, &[(2560, 100)]),
+        // strip, where what is drawn is mostly clouds (granskning 0022:9),
+        // and the smallest page the client's window gives.
+        (24, 2, &[(2560, 100), (320, 196)]),
     ];
     for (course, level, sizes) in runs {
         for &(width, height) in sizes {
@@ -1751,21 +1752,18 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
                         break;
                     }
                     frames += 1;
-                    let said = page.rt.semantic_tree().iter().find_map(|n| {
-                        let (line, share) = n.text.split_once(" · budget ≈ ")?;
-                        line.starts_with("Grafik ").then_some(())?;
-                        share.strip_suffix(" %")?.parse::<f64>().ok()
-                    });
-                    // While a card is up in a window so low that the card
-                    // reaches down to the line, the line is not drawn.
-                    let Some(said) = said else {
-                        let card = ["Börja", "Fortsätt", "Nästa bana", "Till start"];
-                        assert!(
-                            height < 480 && card.iter().any(|b| page.shows(b)),
-                            "the line at the bottom"
-                        );
-                        continue;
-                    };
+                    // The tree has the line also where a window is so low
+                    // that a card covers the place where it is drawn.
+                    let said = page
+                        .rt
+                        .semantic_tree()
+                        .iter()
+                        .find_map(|n| {
+                            let (line, share) = n.text.split_once(" · budget ≈ ")?;
+                            line.starts_with("Grafik ").then_some(())?;
+                            share.strip_suffix(" %")?.parse::<f64>().ok()
+                        })
+                        .expect("the line at the bottom");
                     let cost = page.rt.last_frame().fuel as f64 * 100.0 / FRAME_BUDGET_FUEL as f64;
                     under = under.max(cost - said);
                     over = over.max(said - cost);
