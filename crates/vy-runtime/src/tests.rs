@@ -3714,6 +3714,23 @@ fn spec_9_4_2_code_store_keeps_bytes_under_module_keys() {
             && name[..64].bytes().all(|b| b.is_ascii_hexdigit()),
         "a file name and nothing else: {name}"
     );
+    // What the key is made of, in this order: the format's name, so an
+    // entry of another format is never found under it, this build's
+    // engine, the client's version with its length, and the SHA-256 of
+    // the module (granskning 0023:2).
+    {
+        use sha2::{Digest, Sha256};
+        use std::hash::{Hash, Hasher};
+        let mut tag = std::collections::hash_map::DefaultHasher::new();
+        engine().precompile_compatibility_hash().hash(&mut tag);
+        let mut made = Sha256::new();
+        made.update(b"VYCODE02");
+        made.update(tag.finish().to_le_bytes());
+        made.update((CLIENT_VERSION.len() as u64).to_le_bytes());
+        made.update(CLIENT_VERSION.as_bytes());
+        made.update(sha256(&bytes));
+        assert_eq!(name, format!("{}.code", hex(&made.finalize())));
+    }
 
     let code = hosted_load(&bytes, None).take_code().unwrap();
     store.put(&key, bytes.len(), &code).unwrap();
@@ -3773,6 +3790,9 @@ fn spec_9_4_2_code_store_keeps_bytes_under_module_keys() {
         blank,
         b"VYCODE02".to_vec(),
         good[..20].to_vec(),
+        // A header that is true of no code at all: the length of
+        // nothing is 0 and so is its sum.
+        [b"VYCODE02".as_slice(), &[0; 12]].concat(),
         Vec::new(),
     ]) {
         std::fs::write(&entry, &damaged).unwrap();

@@ -109,7 +109,11 @@ deserialiserade.
   Kvar är en utbrytning genom själva kompileringen av modulen, och den som har en sådan modul kan
   servera den var som helst. (d) *Lokal manipulation* av katalogen av samma användare
   ligger utanför modellen. (e) Huvudprocessen har nu en wasmtime-`Engine` (signalhanterare
-  installeras processvitt), utan moduler.
+  installeras processvitt), utan moduler. (f) *En post som skadats av en olyckshändelse* (sedan
+  granskning 0023, då postens SHA-256 byttes mot längd och CRC-32): en ändrad längd, en vänd bit
+  och en skur upp till 32 bitar fångas alltid, annan skada går igenom en gång på 2³². En sådan
+  post som inte dödar fliken och som wasmtime inte avvisar ligger kvar, och sidan kan rita fel,
+  tills cachen rensas eller modulen eller klientens version ändras.
 - **Så rensar användaren cachen.** Ta bort katalogen `cache/code` under klientens katalog
   (`~/.config/vy/cache/code`, `~/Library/Application Support/vy/cache/code`,
   `%APPDATA%\vy\cache\code`, eller under `VY_DATA_DIR`); den skapas igen vid nästa start. Det finns

@@ -3610,8 +3610,15 @@ fn the_card_holds_its_lines() {
                 p.phase = phase;
                 frame(&mut p, 0);
                 let l = p.layout();
-                let (_, lines, _) = p.card_text().unwrap();
+                let (heading, lines, _) = p.card_text().unwrap();
                 assert!(l.skip < lines.len(), "the last line is always there");
+                // At a beacon and when the run is over the last line is
+                // the points: the one a window too low for the others
+                // keeps (granskning 0023:6).
+                if matches!(phase, Phase::Cleared | Phase::Over) {
+                    let last = lines.last().unwrap();
+                    assert!(last.starts_with("Poäng "), "{phase:?}: {last:?}");
+                }
                 mock::with(|hst| {
                     for line in &lines[l.skip..] {
                         // The card's own node: the bar has said the count
@@ -3651,7 +3658,13 @@ fn the_card_holds_its_lines() {
                 let said = texts();
                 assert!(said.iter().any(|t| t.starts_with("Grafik 3 av 5 · ")));
                 assert!(lines.iter().all(|line| said.contains(line)), "{said:?}");
-                assert!(said.iter().filter(|t| *t == "Hopp").count() >= 1);
+                // The page's name in the bar and the card's own heading,
+                // which before a run is the same word.
+                let named = |word: &str| said.iter().filter(|t| *t == word).count();
+                assert!(named("Hopp") >= 1 && named(&heading) >= 1, "{said:?}");
+                if heading == "Hopp" {
+                    assert_eq!(named("Hopp"), 2, "{w} x {h}: the bar's and the card's");
+                }
             }
         }
     }

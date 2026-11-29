@@ -200,8 +200,9 @@ och ingen har granskat de rättningarna:
   hoppets tangent, och spelaren håller den ofta nere när kortet kommer. Test:
   `the_cards_keys_after_a_click`.
 - **U2** (kortet var högre än sin text). Kortets rader mäts med `text_measure` i kortets bredd,
-  så höjden är rätt både i testernas värd och i klienten. Startkortet i 800 × 600 slutar nu
-  ovanför figuren.
+  så höjden är rätt både i testernas värd och i klienten. Startkortet i 800 × 600 slutar nu vid
+  y 354 (förut 392): hela figuren syns, men kortets kant går fyra pixlar in i toppen av dess
+  huvud (granskning 0023:5).
 - **U3** (fel rad kvar i låga fönster, det överhoppade saknades i trädet, knapparna stack ut i
   det minsta fönstret). Poängraden står sist vid fyren och efter loppet. Rubriken, alla kortets
   rader, raden nederst och sidans namn är noder också när de inte ritas. I en sida 196 hög
@@ -218,6 +219,11 @@ och ingen har granskat de rättningarna:
   fler noder), och raden om tangentbordet är rättad.
 
 Budgettestet läser nu raden nederst ur trädet i varje bild, också där ett kort täcker den.
+
+Granskning 0023 läste de här rättningarna i efterhand, när de redan låg på `main`: U1–U6 gör det
+åtgärderna bad om. Av femton inlagda fel överlevde tre modulens tester (kortets rubrik utan nod
+i det lägsta fönstret, och poängraden inte sist); `the_card_holds_its_lines` kräver nu kortets
+egen rubrik i trädet och att sista raden vid fyren och efter loppet är poängen.
 
 ## Inte gjort
 
