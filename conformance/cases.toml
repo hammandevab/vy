@@ -2370,7 +2370,7 @@ events = [
 ]
 
 # dockor: testsidan Dockor (modules/dockor) – två ledade dockor i tre dimensioner, femton delar var,
-# 180 till 1 980 plana ytor per docka i sex nivåer. Sidan vrider, projicerar, belyser och sorterar
+# 180 till 1 500 plana ytor per docka i sex nivåer. Sidan vrider, projicerar, belyser och sorterar
 # ytorna själv (ordningstabell, de bortersta först) och skickar varje yta som en fylld PATH
 # (SPEC-C.1.2). Allt är en funktion av en klocka som går med dt_ms, så samma frames ger samma
 # display list (SPEC-2.1.5). Sidan rör sig från första bilden och begär varje frame nästa
@@ -2422,7 +2422,7 @@ events = [
 ]
 
 [[case]]
-name = "dockor-1280x800@1-level5"                  # 1 500 ytor var
+name = "dockor-1280x800@1-level5"                  # 1 200 ytor var
 module = "dockor"
 width = 1280
 height = 800
@@ -2434,7 +2434,7 @@ events = [
 ]
 
 [[case]]
-name = "dockor-1280x800@1-level6"                  # tätast: 1 980 ytor var
+name = "dockor-1280x800@1-level6"                  # tätast: 1 500 ytor var
 module = "dockor"
 width = 1280
 height = 800
@@ -2479,7 +2479,7 @@ events = [
 ]
 
 [[case]]
-name = "dockor-960x640@1.5-turned"                 # skala 1,5: ögat vridet 30 grader med pil vänster, nivå 5, den högra dockans slag
+name = "dockor-960x640@1.5-turned"                 # skala 1,5: ögat vridet så långt det går, 60 grader med pil vänster, nivå 5, den högra dockans slag
 module = "dockor"
 width = 960
 height = 640
@@ -2493,11 +2493,17 @@ events = [
   {kind = "key_down", code = 80, after_frames = 0},
   {kind = "key_down", code = 80, after_frames = 0},
   {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
+  {kind = "key_down", code = 80, after_frames = 0},
   {kind = "key_down", code = 34, after_frames = 0},
 ]
 
 [[case]]
-name = "dockor-800x600@1-budget"                   # nivå 6 och en BUDGET: nivån går till 5 och raden säger vilken nivå som gick över
+name = "dockor-800x600@1-budget"                   # nivå 6 och en BUDGET: nivån går till 5 och raden säger "nivå 6 över" i sin mellanform, hela meningen i trädet
 module = "dockor"
 width = 800
 height = 600

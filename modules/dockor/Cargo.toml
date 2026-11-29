@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Vy test page: two jointed dummies of up to two thousand flat-shaded polygons each, drawn in software as filled PATH faces, with a readout of what a frame costs"
+description = "Vy test page: two jointed dummies of up to fifteen hundred flat-shaded polygons each, drawn in software as filled PATH faces, with a readout of what a frame costs"
 
 [lib]
 crate-type = ["cdylib"]

@@ -1,7 +1,7 @@
 {
   "abi": "1.0",
   "name": "Dockor",
-  "summary": "Testsida: två ledade dockor i tre dimensioner, ritade i mjukvara, för att mäta hur många ytor en bild rymmer. Varje docka har femton delar och 180 till 1 980 plana ytor i sex nivåer (tangenterna 1–6); sidan vrider, projicerar, belyser och sorterar dem själv och skickar varje yta som en fylld PATH. Dockorna står i gard, gungar, stegar, slår och sparkar ur en enda klocka, så samma tider ger samma display list. En rad nederst visar ytor, ritade ytor, bilder per sekund, ritsteg, kB och ungefärlig andel av frame-budgeten. Inga capabilities.",
+  "summary": "Testsida: två ledade dockor i tre dimensioner, ritade i mjukvara, för att mäta hur många ytor en bild rymmer. Varje docka har femton delar och 180 till 1 500 plana ytor i sex nivåer (tangenterna 1–6); sidan vrider, projicerar, belyser och sorterar dem själv och skickar varje yta som en fylld PATH. Dockorna står i gard, gungar, stegar, slår och sparkar ur en enda klocka, så samma tider ger samma display list. En rad nederst visar ytor, ritade ytor, bilder per sekund, ritsteg, kB och ungefärlig andel av frame-budgeten. Inga capabilities.",
   "lang": "sv",
   "memory_max": 64,
   "published": "2026-11-29",

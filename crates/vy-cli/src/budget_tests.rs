@@ -1860,8 +1860,9 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
 /// The page says in its line at the bottom about how much of the budget
 /// its frame took, which it cannot see and so reckons from what it sent
 /// (`modules/dockor/src/lib.rs`, `Meter::cost`). Every frame's line is
-/// held against what the runtime charged for that frame: within two
-/// hundredths of the budget either way.
+/// held against what the runtime charged for that frame: within a
+/// hundredth and a half of the budget either way (the line is in whole
+/// hundredths, and the most seen is 1.0 under and 0.5 over).
 #[test]
 fn spec_5_3_3_dockor_reckons_its_frames() {
     /// What the line says the frame took, in hundredths of the budget.
@@ -1928,7 +1929,7 @@ fn spec_5_3_3_dockor_reckons_its_frames() {
             sum / f64::from(frames),
             page.raster_worst * 100.0
         );
-        assert!(under <= 2.0 && over <= 2.0, "{under} under, {over} over");
+        assert!(under <= 1.5 && over <= 1.5, "{under} under, {over} over");
         if level == 6 {
             roof = roof.max(page.worst.0);
         }

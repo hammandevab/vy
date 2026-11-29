@@ -14,7 +14,7 @@ sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 | Block | `block` | `storage` 1 KB | 22 KB |
 | Rymd | `rymd` | inga | 39 KB |
 | Hopp | `hopp` | `storage` 1 KB | 154 KB |
-| Dockor | `dockor` | inga | 45 KB |
+| Dockor | `dockor` | inga | 46 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -322,17 +322,18 @@ display list (SPEC-2.1.5).
 | Nivå | Ytor per docka | Ritade, båda | Ritsteg | Display list | Bränsle av 8 M |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 180 | 178 | 197 | 10 kB | 0,87 M (11 %) |
-| 2 | 360 | 357 | 376 | 20 kB | 1,64 M (20 %) |
-| 3 | 720 | 702 | 721 | 38 kB | 3,17 M (40 %) |
-| 4 | 960 | 937 | 956 | 52 kB | 4,26 M (53 %) |
+| 2 | 360 | 357 | 376 | 19 kB | 1,63 M (20 %) |
+| 3 | 720 | 702 | 721 | 38 kB | 3,16 M (40 %) |
+| 4 | 960 | 937 | 956 | 51 kB | 4,26 M (53 %) |
 | 5 | 1 200 | 1 171 | 1 190 | 65 kB | 5,31 M (66 %) |
 | 6 | 1 500 | 1 450 | 1 469 | 80 kB | 6,55 M (82 %) |
 
 Ungefär hälften av ytorna är vända mot ögat och ritas. Den dyraste bilden på nivå 6 genom alla
-rörelser, i sex fönster och med ögat vridet så långt det går, kostar 6,67 M (83 %;
-`spec_5_3_3_dockor_reckons_its_frames` kräver högst 88 %). Rasteriseringen tar 1–6 % av sin
-budget: ytorna är små. Två dockor om 1 980 ytor ryms inte: det mättes under bygget till 8,71 M
-(109 %), och därför slutar nivåerna vid 1 500.
+rörelser, i sex fönster och med ögat vridet så långt det går, kostar 6,66 M (83 %;
+`spec_5_3_3_dockor_reckons_its_frames` kräver högst 88 %). Rasteriseringen tar 1–8 % av sin
+budget: ytorna är små. Två dockor om 1 980 ytor ryms inte som sidan skickar dem: det mättes
+under bygget till 8,71 M (109 %), och därför slutar nivåerna vid 1 500. Det är sidans tak och
+inte formatets; `docs/notes/dockor.md` säger vad som skulle flytta det.
 
 **Vad en yta kostar.** En ritad fyrhörning kostar omkring 4 500 bränsle. Av dem är 3 232 värdens
 avgift: 32 bränsle för varje byte den läser ur sidan och varje byte den skriver till display
@@ -345,19 +346,19 @@ hålls mot ögat), och en ritad yta omkring 1 100 till (ljus och ordning 360, v�
 · 16,0 ms · 1 469 ritsteg · 80 kB · budget ≈ 82 %`. Bildtakten är det enda tal som beror på
 datorn; klienten ritar som mest 62,5 bilder i sekunden, så det nivåerna visar är var datorn
 slutar hinna. Budgetandelen räknar sidan ut själv ur vad den skickade, eftersom en sida inte kan
-se sitt bränsle; testet håller varje bilds tal inom två hundradelar av vad runtimen debiterade
-(som mest 1,0 under och 0,5 över i 2 910 bilder). Ett smalt fönster får radens korta form, och
-trädet har alltid hela.
+se sitt bränsle; testet håller varje bilds tal inom en och en halv hundradel av vad runtimen
+debiterade (som mest 0,9 under och 0,5 över i 2 910 bilder). Ett smalt fönster får en kortare
+form av raden, och trädet har alltid hela.
 
 **Används:** 1–6 eller "Nivå" väljer nivå. Mellanslag eller "Paus" stannar dockorna, och då
 begär sidan inga frames (SPEC-6.2.2). Pil vänster och höger vrider ögat fem grader i taget, som
 mest sextio, och Home vrider tillbaka. Får sidan en `BUDGET`-varning (SPEC-5.3.3) går den ned en
-nivå och raden säger vilken nivå som gick över.
+nivå och raden säger vilken nivå som gick över, i ett smalt fönster som "nivå 6 över".
 
 **Capabilities:** inga.
 
 **Gränser:** dockorna är inte figurer i ett spel. De går inte att styra, träffar inte varandra
 och har ingen kollision; armar och ben går genom varandra när ytorna sorteras fel, vilket syns
 där två delar korsas. Ordningen är per yta efter mittens avstånd, utan z-buffert, så en yta som
-skär en annan ritas helt framför eller helt bakom. Golvet är en matta med kanter, och med ögat
-vridet syns dess hörn.
+skär en annan ritas helt framför eller helt bakom. Golvet är en matta med kanter, mindre än
+cirkeln ögat går runt på, så att inget hörn hamnar bakom ögat; med ögat vridet syns dess hörn.

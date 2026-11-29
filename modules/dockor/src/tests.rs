@@ -73,6 +73,18 @@ fn line() -> String {
         .expect("the line at the bottom")
 }
 
+/// The line at the bottom as it is drawn.
+fn shown() -> String {
+    ops()
+        .into_iter()
+        .rev()
+        .find_map(|op| match op {
+            mock::Op::Text { text, .. } if text.starts_with("Nivå ") => Some(text),
+            _ => None,
+        })
+        .expect("a line is always drawn")
+}
+
 /// The corners of a path's commands: (type, x, y).
 fn commands(bytes: &[u8]) -> Vec<(u8, f32, f32)> {
     bytes
@@ -322,6 +334,21 @@ fn what_faces_the_eye_is_drawn_the_furthest_first() {
                 let share = count.drawn * 100 / count.faces;
                 assert!((44..=54).contains(&share), "{share} % drawn");
                 assert!(drawn.windows(2).all(|w| w[0].bucket <= w[1].bucket));
+                // Every face has the light all have and none more than
+                // full: three tenths of its colour to all of it, the
+                // same in every channel of a grey.
+                for d in &drawn {
+                    let (r, g, b) = (d.rgb >> 16, d.rgb >> 8 & 0xFF, d.rgb & 0xFF);
+                    assert!((60..=200).contains(&r) && r == g && g == b, "{:06x}", d.rgb);
+                }
+                assert!(
+                    drawn.iter().any(|d| d.rgb & 0xFF > 150),
+                    "a face in the light"
+                );
+                assert!(
+                    drawn.iter().any(|d| d.rgb & 0xFF < 80),
+                    "a face in the shade"
+                );
                 assert!(drawn
                     .iter()
                     .all(|d| (1..body::BUCKETS as u16 - 1).contains(&d.bucket)));
@@ -371,8 +398,7 @@ fn faces_at_one_depth_keep_their_order() {
     // Sorting again changes nothing.
     projector.sort();
     assert_eq!(drawn, projector.drawn().copied().collect::<Vec<_>>());
-    // The light is between what every face has and full: no channel is
-    // over its tint or under three tenths of it.
+    // No channel is over its tint.
     for d in &drawn {
         let (r, g, b) = (d.rgb >> 16, d.rgb >> 8 & 0xFF, d.rgb & 0xFF);
         assert!(r <= 1 && g <= 2 && b <= 3, "{:06x}", d.rgb);
@@ -737,6 +763,11 @@ fn a_budget_warning_lowers_the_level() {
         "{}",
         line()
     );
+    assert!(
+        shown().ends_with(" · nivå 6 gick över budgeten"),
+        "{}",
+        shown()
+    );
     assert!(p.event(warn));
     assert_eq!((p.q, p.over), (4, Some(5)));
     press(&mut p, KEY_1 + 2);
@@ -881,15 +912,24 @@ fn the_picture_is_in_the_window() {
 
 /// The bar and the line hold what there is room for, and the tree has
 /// all of it whatever the window: the name, the hint, both buttons and
-/// the whole line.
+/// the whole line. A level that went over the budget is said in the line
+/// that is drawn in every window, not only in the tree (granskning
+/// 0024:6).
 #[test]
 fn the_bar_and_the_line_fit_their_window() {
     let mut forms = std::collections::BTreeSet::new();
     for w in [320.0f32, 400.0, 480.0, 640.0, 800.0, 1024.0, 1280.0] {
-        for q in [1, 6] {
+        for (q, warned) in [(1, false), (6, false), (6, true)] {
             let mut p = page(w, 600.0);
             frame(&mut p, 0);
             press(&mut p, KEY_1 + q - 1);
+            if warned {
+                p.event(Event::Budget {
+                    used_ms: 9,
+                    allowed_ms: 8,
+                    last_warning: false,
+                });
+            }
             frame(&mut p, 16);
             frame(&mut p, 16);
             let l = p.layout();
@@ -903,15 +943,14 @@ fn the_bar_and_the_line_fit_their_window() {
             }
             let whole = line();
             assert!(whole.contains(" bilder/s · ") && whole.contains(" ritsteg · "));
+            assert_eq!(whole.ends_with(" · nivå 6 gick över budgeten"), warned);
             let width = |text: &str, size: f32| {
                 text.chars().count() as f32 * size * mock::CHAR_WIDTH_FACTOR
             };
-            let mut drawn_line = None;
             for op in ops() {
                 if let mock::Op::Text { x, y, text, .. } = op {
                     if text.starts_with("Nivå ") && y > 300.0 {
                         assert!(x + width(&text, 14.0) <= w - 12.0, "{w}: {text:?}");
-                        drawn_line = Some(text.clone());
                     }
                     if text == "Dockor" {
                         assert!(x + width(&text, 17.0) <= l.level.x - 12.0, "{w}: the name");
@@ -921,8 +960,11 @@ fn the_bar_and_the_line_fit_their_window() {
                     }
                 }
             }
-            let drawn_line = drawn_line.expect("a line is always drawn");
-            forms.insert(drawn_line.matches('·').count());
+            let drawn = shown();
+            assert_eq!(drawn.contains(" över"), warned, "{w}: {drawn:?}");
+            if !warned {
+                forms.insert(drawn.matches('·').count());
+            }
             assert!(l.level.x >= l.bar.x && l.pause.x + l.pause.w <= l.bar.x + l.bar.w);
             assert!(l.level.x + l.level.w <= l.pause.x);
         }
@@ -931,4 +973,149 @@ fn the_bar_and_the_line_fit_their_window() {
         forms.len() >= 3,
         "the short, the middle and the whole line: {forms:?}"
     );
+}
+
+/// However the eye is turned, by the keys and by its own sway, the mat
+/// is in front of it: no corner of the floor is nearer the eye's plane
+/// than half a unit, the floor is the same way round, and its far edge
+/// is above its near one in the window (granskning 0024:3).
+#[test]
+fn the_floor_is_before_the_eye() {
+    let most = (YAW_MAX + SWAY) / DEG;
+    let mut way = None;
+    for yaw in -most..=most {
+        let view = View {
+            eye: body::eye(yaw * DEG),
+            focal: 864.0,
+            centre: (640.0, 432.0),
+        };
+        let see = |x: f32, z: f32| view.see([x, 0.0, z]);
+        let corners = [
+            see(-FLOOR_X, FLOOR_NEAR),
+            see(-FLOOR_X, FLOOR_FAR),
+            see(FLOOR_X, FLOOR_FAR),
+            see(FLOOR_X, FLOOR_NEAR),
+        ];
+        let mut area = 0.0;
+        for i in 0..4 {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            assert!(a.2 >= 0.5, "yaw {yaw}: a corner {} from the eye", a.2);
+            assert!(
+                a.0.abs() < 20_000.0 && a.1.abs() < 20_000.0,
+                "yaw {yaw}: {a:?}"
+            );
+            area += a.0 * b.1 - b.0 * a.1;
+        }
+        // The same way round at every turn.
+        assert_eq!(*way.get_or_insert(area > 0.0), area > 0.0, "yaw {yaw}");
+        assert!(area.abs() > 1000.0);
+        assert!(corners[1].1 < corners[0].1 && corners[2].1 < corners[3].1);
+    }
+    // And as the page draws it, turned as far as the keys go while the
+    // sway is at its end: the floor is the first path and the lines the
+    // second, all of it near the window.
+    for (key, quarter) in [(key::LEFT, 1), (key::RIGHT, 3)] {
+        let mut p = page(1280.0, 800.0);
+        for _ in 0..12 {
+            press(&mut p, key);
+        }
+        assert_eq!(p.yaw.abs(), YAW_MAX);
+        p.clock = quarter * SWAY_MS / 4;
+        frame(&mut p, 0);
+        let paths: Vec<mock::Op> = ops()
+            .into_iter()
+            .filter(|o| matches!(o, mock::Op::Path { .. }))
+            .collect();
+        let mock::Op::Path {
+            bytes, stroke_w, ..
+        } = &paths[0]
+        else {
+            unreachable!()
+        };
+        assert_eq!(*stroke_w, 0.0);
+        let floor = commands(bytes);
+        assert_eq!(floor.len(), 5);
+        assert!(floor[..4]
+            .iter()
+            .all(|c| c.1.abs() < 20_000.0 && c.2.abs() < 20_000.0));
+        // The near corners, first and last, are lower in the window
+        // than the far ones.
+        assert!(
+            floor[0].2 > floor[1].2 && floor[3].2 > floor[2].2,
+            "{floor:?}"
+        );
+        let mock::Op::Path {
+            bytes, stroke_w, ..
+        } = &paths[1]
+        else {
+            unreachable!()
+        };
+        assert_eq!(*stroke_w, 1.0);
+        let lines = commands(bytes);
+        // Five lines along the mat and four across, a move and a line
+        // each.
+        assert_eq!(lines.len(), 18);
+        assert!(lines
+            .iter()
+            .all(|c| c.1.abs() < 20_000.0 && c.2.abs() < 20_000.0));
+    }
+}
+
+/// The wall's bands leave no row of pixels between them: each begins on
+/// a whole device pixel and goes down to the bottom of the window, the
+/// next over it (granskning 0024:4).
+#[test]
+fn the_wall_has_no_gaps() {
+    for (w, h, scale) in [
+        (1280.0f32, 800.0f32, 1.0f32),
+        (1280.0, 720.0, 1.0),
+        (960.0, 640.0, 1.5),
+        (320.0, 196.0, 1.0),
+        (400.0, 700.0, 2.0),
+        (1920.0, 1080.0, 1.25),
+    ] {
+        mock::reset();
+        let mut p = Page::init(
+            Window {
+                width: w,
+                height: h,
+                scale,
+            },
+            0,
+        )
+        .unwrap();
+        frame(&mut p, 0);
+        let ops = ops();
+        let mut last = -1.0;
+        for (i, op) in ops[..WALL.len()].iter().enumerate() {
+            let mock::Op::Rect {
+                x,
+                y,
+                w: wide,
+                h: high,
+                radius,
+                color,
+            } = op
+            else {
+                panic!("{op:?}")
+            };
+            assert_eq!((*x, *wide, *radius), (0.0, w, 0.0));
+            assert_eq!(*color, WALL[i].1.as_i32() as u32);
+            let device = y * scale;
+            assert!(
+                (device - device.round()).abs() < 1e-3,
+                "{h} at {scale}: a band begins at {y}"
+            );
+            assert!(
+                (y + high - h).abs() < 1e-3,
+                "{h}: a band ends at {}",
+                y + high
+            );
+            assert!(*y > last, "the bands go down the window");
+            last = *y;
+            if i == 0 {
+                assert_eq!(*y, 0.0);
+            }
+        }
+    }
 }

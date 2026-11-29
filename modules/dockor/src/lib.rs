@@ -35,6 +35,7 @@ mod body;
 use alloc::string::String;
 use body::{Cloth, Count, Mesh, Pose, Projector, Stand, View, BONES, DEG, DUMMIES, PARTS, TURN};
 use vy_sdk::event::key;
+use vy_sdk::math::snap;
 use vy_sdk::prelude::*;
 use vy_sdk::ui::{Button, Input, Palette, Response, Theme};
 
@@ -98,10 +99,12 @@ const KEY_TURN: i32 = 5 * DEG;
 /// The eye stays on the side of the room it began on: sixty degrees.
 const YAW_MAX: i32 = 60 * DEG;
 
-/// The floor: how far it reaches to each side, towards the eye and away
-/// from it, and how far apart its boards' lines are.
-const FLOOR_X: f32 = 3.2;
-const FLOOR_NEAR: f32 = -1.5;
+/// The floor is a mat: how far it reaches to each side, towards the eye
+/// and away from it, and how far apart its lines are. Its near corners
+/// are nearer the middle of the room than the eye ever is, so however
+/// the eye is turned they are in front of it (granskning 0024:3).
+const FLOOR_X: f32 = 2.4;
+const FLOOR_NEAR: f32 = -1.4;
 const FLOOR_FAR: f32 = 2.4;
 const BOARD: f32 = 0.8;
 
@@ -222,7 +225,7 @@ fn cat(parts: &[&str]) -> String {
     s
 }
 
-/// `n` in decimal, in threes: `1 980`.
+/// `n` in decimal, in threes: `1 500`.
 fn number(n: u32) -> String {
     let mut digits = String::new();
     vy_sdk::num::push_int(&mut digits, i64::from(n));
@@ -309,12 +312,16 @@ impl Page {
         view: &View,
         stands: &[Stand; DUMMIES],
     ) -> Result<(), VyError> {
-        for (i, &(from, color)) in WALL.iter().enumerate() {
-            let top = l.window.h * from as f32 / 100.0;
-            let end = WALL
-                .get(i + 1)
-                .map_or(l.window.h, |next| l.window.h * next.0 as f32 / 100.0);
-            f.rect(Rect::new(0.0, top, l.window.w, end - top), 0.0, color)?;
+        // Each band goes from its top, on a whole device pixel, down to
+        // the bottom of the window, the next one over it: no row between
+        // two bands is covered by neither (granskning 0024:4).
+        for &(from, color) in &WALL {
+            let top = snap(l.window.h * from as f32 / 100.0, self.window.scale);
+            f.rect(
+                Rect::new(0.0, top, l.window.w, l.window.h - top),
+                0.0,
+                color,
+            )?;
             self.meter.bytes += 25;
             self.meter.copied += 25;
         }
@@ -343,15 +350,15 @@ impl Page {
             let (x, y) = corner(b.0, b.1);
             path.line_to(x, y);
         };
-        let mut x = -FLOOR_X + BOARD;
-        while x < FLOOR_X {
-            line(&mut self.path, (x, FLOOR_NEAR), (x, FLOOR_FAR));
-            x += BOARD;
-        }
-        let mut z = FLOOR_NEAR + BOARD - 0.1;
-        while z < FLOOR_FAR {
-            line(&mut self.path, (-FLOOR_X, z), (FLOOR_X, z));
-            z += BOARD;
+        // A line at every whole number of boards from the middle.
+        for k in -8..=8 {
+            let at = k as f32 * BOARD;
+            if at.abs() < FLOOR_X {
+                line(&mut self.path, (at, FLOOR_NEAR), (at, FLOOR_FAR));
+            }
+            if at > FLOOR_NEAR && at < FLOOR_FAR {
+                line(&mut self.path, (-FLOOR_X, at), (FLOOR_X, at));
+            }
         }
         self.send(f, BOARDS, 1.0)?;
         // A shadow under each: twelve corners on the floor around the
@@ -468,8 +475,14 @@ impl Page {
         let drawn = number(self.meter.faces.drawn);
         let cost = self.meter.cost();
         let share = number((cost.saturating_mul(100) / (FRAME / 100) + 50) / 100);
-        let over = self.over.map_or(String::new(), |q| {
-            cat(&[" · nivå ", &number(u32::from(q)), " gick över budgeten"])
+        // A level a `BUDGET` warning took the page down from is said in
+        // every form of the line: it is what the page is there to show.
+        let (over, over_short) = self.over.map_or((String::new(), String::new()), |q| {
+            let q = number(u32::from(q));
+            (
+                cat(&[" · nivå ", &q, " gick över budgeten"]),
+                cat(&[" · nivå ", &q, " över"]),
+            )
         });
         let mut long = cat(&[
             "Nivå ",
@@ -503,11 +516,13 @@ impl Page {
             " %",
             &over,
         ]));
-        mid.push_str(&cat(&[" · budget ≈ ", &share, " %"]));
+        mid.push_str(&cat(&[" · budget ≈ ", &share, " %", &over_short]));
+        short.push_str(&over_short);
+        let bare = cat(&["Nivå ", &q]);
         let room = l.window.w - 24.0 - 28.0;
-        let mut shown = &short;
+        let mut shown = &bare;
         let mut size = text_measure(self.s.read, 0.0, shown)?;
-        for form in [&long, &mid] {
+        for form in [&long, &mid, &short] {
             let wide = text_measure(self.s.read, 0.0, form)?;
             if wide.w <= room {
                 (shown, size) = (form, wide);
