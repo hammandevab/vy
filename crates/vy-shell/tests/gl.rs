@@ -652,6 +652,17 @@ mod imp {
         page: &mut PageState,
         what: &str,
     ) -> Result<RgbaImage, String> {
+        composed_with(ctx, shell, page, what).map(|(image, _)| image)
+    }
+
+    /// [`composed`], and what the composition said of the page if it
+    /// drew it (`vy_shell::pace`).
+    fn composed_with(
+        ctx: &mut GlContext,
+        shell: &mut Shell,
+        page: &mut PageState,
+        what: &str,
+    ) -> Result<(RgbaImage, Option<vy_shell::pace::PageDraw>), String> {
         shell.set_page_layer(true);
         let (w, h) = (shell.frame().width, shell.frame().height);
         // Every row of the frame is sent: this is not the frame the
@@ -685,7 +696,7 @@ mod imp {
                 "{what}: the page was drawn again for the same list"
             ));
         }
-        Ok(window(ctx, w, h))
+        Ok((window(ctx, w, h), drew))
     }
 
     /// Composite `shell`'s window with GL and on the CPU and compare:
@@ -826,12 +837,31 @@ mod imp {
                 ));
             }
         };
-        let got = composed(ctx, &mut shell, &mut page, "the blue tab")?;
+        // A page composited for the first time is drawn, by the GPU, on
+        // a canvas the size of the page area, and the composition says
+        // so: it is what the window's frame times are made of.
+        let drawn_by_gpu = |drew: Option<vy_shell::pace::PageDraw>,
+                            what: &str,
+                            failures: &mut Vec<String>| {
+            let told = drew.is_some_and(|d| {
+                d.by == vy_shell::pace::Drawer::Gpu
+                    && (i64::from(d.width), i64::from(d.height)) == (area.2, area.3)
+                    && d.instances >= 1
+            });
+            if !told {
+                failures.push(format!(
+                    "{what}: the composition says the page was drawn as {drew:?}, the page area is {area:?}"
+                ));
+            }
+        };
+        let (got, drew) = composed_with(ctx, &mut shell, &mut page, "the blue tab")?;
         expect(&got, BLUE, "the blue tab", failures);
+        drawn_by_gpu(drew, "the blue tab", failures);
         shell.switch_tab(false);
         settle(&mut shell, 2, timeout)?;
-        let got = composed(ctx, &mut shell, &mut page, "the red tab")?;
+        let (got, drew) = composed_with(ctx, &mut shell, &mut page, "the red tab")?;
         expect(&got, RED, "the red tab", failures);
+        drawn_by_gpu(drew, "the red tab", failures);
         if shell.active_tab() != Some(red) || page.shown().is_none() {
             return Err("the red tab is not the one shown".into());
         }

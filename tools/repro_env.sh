@@ -15,6 +15,11 @@
 #            there to embed a path; see docs/RELEASING.md)
 #   SOURCE_DATE_EPOCH
 #            the commit's time unless already set: the timestamp of every zip entry
+#   VY_BUILD_COMMIT
+#            the first twelve characters of the commit's id unless already set: vy-shell
+#            reads it when it is compiled and names it beside its version in devtools
+#            ("Bildtid"). Empty outside a git checkout: the client then names its version
+#            alone, and is not the same bytes as a build that knew its commit.
 #   MSYS2_ENV_CONV_EXCL
 #            Git Bash on Windows rewrites what looks like a POSIX path in the environment
 #            of a native program: `=/vy`, `=/cargo`, `=/target` and the `/Brepro` that
@@ -73,3 +78,11 @@ if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
   SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2> /dev/null || echo 315532800)
 fi
 export SOURCE_DATE_EPOCH
+
+# The commit the client is built from, for the line "klient:" in devtools' "Bildtid". Cut
+# from the full id and not asked for with --short, whose length depends on what else the
+# repository holds: the same commit gives the same value in any checkout of it.
+if [ -z "${VY_BUILD_COMMIT:-}" ]; then
+  VY_BUILD_COMMIT=$(git rev-parse HEAD 2> /dev/null | cut -c1-12 || true)
+fi
+export VY_BUILD_COMMIT

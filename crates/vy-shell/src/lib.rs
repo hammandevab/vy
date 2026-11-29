@@ -2135,19 +2135,23 @@ mod tests {
         shell.shutdown();
     }
 
-    /// Devtools show what the window's frames took (`pace`): the lines
-    /// stand in the "Display list" pane, and the panel is drawn again
-    /// when they change, which is once in [`crate::pace::REFRESH`]
-    /// frames and only while that pane shows, so that looking at the
-    /// numbers does not add to them. This is where the frame rate and
-    /// the time to draw are read on a machine with a GPU.
+    /// Devtools show what the window's frames took (`pace`), in a pane of
+    /// its own, "Bildtid": the panel is drawn again when the lines
+    /// change, which is once in [`crate::pace::REFRESH`] frames and only
+    /// while that pane shows, so that looking at the numbers adds one
+    /// redraw of the panel a second to them. Beside the times stand the
+    /// window in physical pixels, the screen, this client and the path
+    /// that draws, every line short enough for the panel to show whole.
+    /// This is where the frame rate and the time to draw are read on a
+    /// machine with a GPU (granskning 0025).
     #[test]
     fn devtools_show_what_the_windows_frames_took() {
         use crate::devtools::Pane;
-        use crate::pace::{Sample, REFRESH};
+        use crate::pace::{Sample, LINE, REFRESH};
         use crate::shell::hid;
         use std::time::Duration;
-        let mut shell = headless_shell(None, 900.0, 600.0, 1.0).unwrap();
+        // A window of 900 × 600 logical pixels at scale 2.
+        let mut shell = headless_shell(None, 900.0, 600.0, 2.0).unwrap();
         shell.open_tab(Some(local("hello")));
         settle(&mut shell, 1, TIMEOUT).unwrap();
         let sample = Sample {
@@ -2155,6 +2159,9 @@ mod tests {
             draw: Duration::from_micros(2_000),
             show: Duration::from_micros(1_000),
             page: None,
+        };
+        let texts = |shell: &crate::shell::Shell| -> Vec<String> {
+            shell.devtools_lines().into_iter().map(|l| l.text).collect()
         };
         // Closed, a frame taken in asks for nothing to be drawn.
         shell.frame();
@@ -2167,48 +2174,86 @@ mod tests {
         assert!(shell.key(hid::F12, true, 0, false));
         settle(&mut shell, 1, TIMEOUT).unwrap();
         shell.frame();
+        // The pane the panel opens on lists the ops and says nothing of
+        // the frames: it changes with every frame of a page that moves.
         assert_eq!(shell.devtools_pane(), Some(Pane::DisplayList));
-        let texts = |shell: &crate::shell::Shell| -> Vec<String> {
-            shell.devtools_lines().into_iter().map(|l| l.text).collect()
-        };
-        assert!(texts(&shell).contains(&"Bildtid i fönstret, 1 bild:".to_string()));
-        // The frames until the lines are made again change nothing in
-        // the panel; the frame that makes them has it drawn.
-        for _ in 0..REFRESH - 1 {
-            shell.presented(sample);
-            assert!(!shell.needs_redraw());
-        }
-        shell.presented(sample);
-        assert!(shell.needs_redraw());
-        let lines = texts(&shell);
-        let at = lines
-            .iter()
-            .position(|l| l.starts_with("Bildtid i fönstret, "))
-            .unwrap();
-        assert_eq!(
-            lines[at..at + 4],
-            [
-                format!("Bildtid i fönstret, {} bilder:", REFRESH + 1),
-                "  mellan bilder: medel 16,0 ms (63 bilder/s), P50 16,0, P95 16,0".to_string(),
-                "  rita: P50 2,0 ms, P95 2,0".to_string(),
-                "  visa: P50 1,0 ms, P95 1,0".to_string(),
-            ]
-        );
-        // Then the window the frames were drawn in; a headless shell has
-        // no path of the window's to name.
-        assert_eq!(lines[at + 4], "  fönstret: 900 × 600 px, skala 1,00");
-        assert_eq!(lines[at + 5], "");
-        assert!(lines[0].ends_with(" byte"), "the counts are still first");
-        // Another pane does not show them, and is not drawn again for
-        // them.
-        shell.frame();
-        shell.set_devtools_pane(Pane::Log);
-        shell.frame();
+        assert!(!texts(&shell).iter().any(|l| l.contains("Bildtid")));
         for _ in 0..2 * REFRESH {
             shell.presented(sample);
-            assert!(!shell.needs_redraw());
+            assert!(!shell.needs_redraw(), "the meter draws no other pane again");
         }
-        assert!(!texts(&shell).iter().any(|l| l.starts_with("Bildtid")));
+        // Its own pane, the last of the tabs.
+        assert_eq!(Pane::ALL.last(), Some(&Pane::Pace));
+        assert_eq!(Pane::Pace.label(), "Bildtid");
+        shell.set_devtools_pane(Pane::Pace);
+        shell.frame();
+        // The frames until the lines are made again change nothing in
+        // the panel; the frame that makes them has it drawn.
+        let before = texts(&shell);
+        let mut redraws = 0;
+        for _ in 0..REFRESH {
+            shell.presented(sample);
+            if shell.needs_redraw() {
+                redraws += 1;
+                shell.frame();
+            }
+        }
+        assert_eq!(redraws, 1, "once in {REFRESH} frames");
+        shell.set_screen(Some(59_940));
+        shell.set_raster_path(
+            "raster: OpenGL 4.6 (A card with a long name/PCIe/SSE2; 4.6.0 driver 1.2.3), the fast software path for what it does not draw and if it fails".into(),
+        );
+        let lines = texts(&shell);
+        assert_ne!(lines, before);
+        assert_eq!(
+            lines[..7],
+            [
+                format!("Bildtid i fönstret, {} bilder", crate::pace::KEPT),
+                "mellan bilder: medel 16,0 ms (63 bilder/s)".to_string(),
+                "  P50 16,0 ms, P95 16,0 ms".to_string(),
+                "rita: P50 2,0 ms, P95 2,0 ms".to_string(),
+                "visa: P50 1,0 ms, P95 1,0 ms".to_string(),
+                // Physical pixels, not the logical 900 × 600.
+                "fönstret: 1800 × 1200 px, skala 2,00".to_string(),
+                "skärmen: 59,9 Hz".to_string(),
+            ]
+        );
+        // The version, and the commit where the build names one.
+        let client = format!("klient: Vy {}", vy_runtime::CLIENT_VERSION);
+        assert!(
+            lines[7] == client || lines[7].starts_with(&format!("{client} (")),
+            "{}",
+            lines[7]
+        );
+        assert_eq!(
+            lines[8..],
+            [
+                "raster: OpenGL 4.6 (A card with a long name/PCIe/SSE2; 4.6.0",
+                "  driver 1.2.3), the fast software path for what it does not",
+                "  draw and if it fails",
+            ]
+        );
+        assert!(lines.iter().all(|l| l.chars().count() <= LINE), "{lines:?}");
+        assert!(shell.devtools_lines()[0].strong, "the heading");
+        // Without a screen's rate the line is left out.
+        shell.set_screen(None);
+        assert!(!texts(&shell).iter().any(|l| l.starts_with("skärmen")));
+        shell.shutdown();
+
+        // Before the window has shown a frame the pane says so.
+        let mut shell = headless_shell(None, 900.0, 600.0, 1.0).unwrap();
+        shell.open_tab(Some(local("hello")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        shell.key(hid::F12, true, 0, false);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        shell.set_devtools_pane(Pane::Pace);
+        assert_eq!(
+            texts(&shell),
+            [
+                "Bildtid i fönstret",
+                "Fönstret har inte visat någon bild ännu."
+            ]
+        );
         shell.shutdown();
     }
 

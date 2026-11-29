@@ -54,6 +54,11 @@ umask, klocka eller tidszon.
   utom under MSVC, där `build_release.sh` i stället länkar med `/Brepro` (MSVC:s länkare skriver
   annars tiden i PE-huvudet).
 - `SOURCE_DATE_EPOCH`: commitens tid, om den inte redan är satt.
+- `VY_BUILD_COMMIT`: de tolv första tecknen i commitens id, om den inte redan är satt. Klienten
+  läser den när den kompileras och visar den bredvid sin version i devtools ("Bildtid"). Samma
+  commit ger samma värde i varje git-arbetskopia. Utanför en git-arbetskopia (ett källarkiv) blir
+  den tom, och klienten blir då inte samma byte som releasen: sätt den själv ur `commit` i
+  `BUILD.md`.
 - `MSYS2_ENV_CONV_EXCL`: `CARGO_ENCODED_RUSTFLAGS` och `CFLAGS`, efter det som redan stod där. Git
   Bash på Windows skriver annars om det som ser ut som en POSIX-sökväg i miljön till ett nativt
   program: `/Brepro` och ommappningens mål `/vy`, `/cargo` och `/target` skulle bli sökvägar under

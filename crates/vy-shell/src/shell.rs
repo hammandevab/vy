@@ -42,6 +42,11 @@ use vy_runtime::{Capabilities, Link, RandomSource, SemNode};
 /// Milliseconds between frames of an animating page, and the headless
 /// clock's step per tick.
 pub const FRAME_MS: i64 = 16;
+/// The commit this client was built from, when the build says
+/// (`VY_BUILD_COMMIT`, set by `tools/repro_env.sh`): devtools' "Bildtid"
+/// pane names it beside the version, since a release and a build of a
+/// later commit carry the same version.
+const BUILD_COMMIT: Option<&str> = option_env!("VY_BUILD_COMMIT");
 /// Font scale steps (Ctrl+Plus/Minus).
 const ZOOM_STEPS: [f32; 9] = [0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
 /// Log lines kept per tab.
@@ -563,8 +568,10 @@ pub struct Shell {
     layer: Option<LayerPlace>,
     /// The window's raster path, for the tabs' logs (devtools).
     raster_line: Option<String>,
-    /// What the window's last frames took (devtools, "Display list").
+    /// What the window's last frames took (devtools, "Bildtid"), and the
+    /// screen's refresh rate when the window knows it.
     pace: crate::pace::Meter,
+    screen_mhz: Option<u32>,
     /// The chrome as last rasterized: its list and pixels, reused while
     /// the list is the same (a page frame changes nothing in it).
     chrome_cache: Option<(Vec<u8>, u32, u32, RgbaImage)>,
@@ -648,6 +655,7 @@ impl Shell {
             layer: None,
             raster_line: None,
             pace: crate::pace::Meter::default(),
+            screen_mhz: None,
             chrome_cache: None,
             pointer: (-1.0, -1.0),
             in_page: false,
@@ -2392,24 +2400,30 @@ impl Shell {
     }
 
     /// The window presented a frame, and what that took: kept for
-    /// devtools, whose "Display list" pane shows what the last frames
-    /// took. The pane is drawn again when its lines change, which is
-    /// once in [`crate::pace::REFRESH`] frames, so that looking at the
-    /// numbers does not change them.
+    /// devtools, whose "Bildtid" pane shows what the last frames took.
+    /// The pane is drawn again when its lines change, which is once in
+    /// [`crate::pace::REFRESH`] frames, so that looking at the numbers
+    /// adds a redraw of the panel a second to them and not one a frame.
     pub fn presented(&mut self, sample: crate::pace::Sample) {
-        let shown = self
-            .devtools
-            .as_ref()
-            .is_some_and(|d| d.pane == Pane::DisplayList);
+        let shown = self.devtools.as_ref().is_some_and(|d| d.pane == Pane::Pace);
         if self.pace.add(sample) && shown {
             self.frame_dirty = true;
         }
     }
 
+    /// The refresh rate of the screen the window is on, in thousandths
+    /// of a hertz, when the window system says: a driver that waits for
+    /// the screen shows no more frames a second than that ("Bildtid").
+    pub fn set_screen(&mut self, millihertz: Option<u32>) {
+        self.screen_mhz = millihertz;
+    }
+
     /// What the window's last frames took, with the window they were
-    /// drawn in and the path that draws it: all a reader needs to say
-    /// why a page gets the frames a second it gets. Nothing before the
-    /// window has presented a frame, as in a headless shell.
+    /// drawn in, the screen, this client and the path that draws: all a
+    /// reader of a photograph of the pane needs to say why a page gets
+    /// the frames a second it gets. Every line is short enough for the
+    /// panel to show whole. Nothing before the window has presented a
+    /// frame, as in a headless shell.
     fn pace_lines(&self) -> Vec<String> {
         let mut lines = self.pace.lines().to_vec();
         if lines.is_empty() {
@@ -2418,12 +2432,22 @@ impl Shell {
         let (w, h) = physical(self.width, self.height, self.scale);
         let scale = (self.scale * 100.0).round() as u32;
         lines.push(format!(
-            "  fönstret: {w} × {h} px, skala {},{:02}",
+            "fönstret: {w} × {h} px, skala {},{:02}",
             scale / 100,
             scale % 100
         ));
+        if let Some(mhz) = self.screen_mhz {
+            let tenths = (mhz + 50) / 100;
+            lines.push(format!("skärmen: {},{} Hz", tenths / 10, tenths % 10));
+        }
+        lines.push(match BUILD_COMMIT {
+            Some(commit) if !commit.is_empty() => {
+                format!("klient: Vy {} ({commit})", vy_runtime::CLIENT_VERSION)
+            }
+            _ => format!("klient: Vy {}", vy_runtime::CLIENT_VERSION),
+        });
         if let Some(path) = &self.raster_line {
-            lines.push(format!("  väg: {path}"));
+            lines.extend(crate::pace::wrap(path));
         }
         lines
     }
@@ -3552,8 +3576,8 @@ impl Shell {
             Pane::DisplayList => devtools::display_list_lines(
                 tab.map_or(&[][..], |t| &t.display_list),
                 d.selected_op,
-                &self.pace_lines(),
             ),
+            Pane::Pace => devtools::pace_lines(&self.pace_lines()),
             Pane::Semantic => {
                 devtools::tree_lines(tab.map_or(&[][..], |t| &t.sem), tab.and_then(|t| t.focus))
             }

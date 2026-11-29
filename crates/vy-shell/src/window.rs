@@ -237,6 +237,14 @@ impl App {
     }
 }
 
+/// The refresh rate of the screen `window` is on, in thousandths of a
+/// hertz, when the window system says (devtools, "Bildtid").
+fn screen_of(window: &Window) -> Option<u32> {
+    window
+        .current_monitor()
+        .and_then(|m| m.refresh_rate_millihertz())
+}
+
 impl App {
     /// Leave the GL path for the CPU path, for good: the shell draws the
     /// page into its frame again and `softbuffer` presents it. When the
@@ -401,6 +409,7 @@ impl ApplicationHandler<UserEvent> for App {
                 shell.open_tab(Some(s));
             }
         }
+        shell.set_screen(screen_of(&window));
         self.shell = Some(shell);
         self.window = Some(window);
         self.settle(el);
@@ -451,6 +460,9 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             WindowEvent::Resized(PhysicalSize { width, height }) => {
+                if let Some(window) = &self.window {
+                    shell.set_screen(screen_of(window));
+                }
                 if let Some(g) = &self.gpu {
                     gpu::resize(g, width, height);
                 }
@@ -460,7 +472,16 @@ impl ApplicationHandler<UserEvent> for App {
                     scale as f32,
                 );
             }
+            // The window may be on another screen now.
+            WindowEvent::Moved(_) => {
+                if let Some(window) = &self.window {
+                    shell.set_screen(screen_of(window));
+                }
+            }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                if let Some(window) = &self.window {
+                    shell.set_screen(screen_of(window));
+                }
                 let size = self.window.as_ref().map(|w| w.inner_size());
                 if let Some(size) = size {
                     if let Some(g) = &self.gpu {
