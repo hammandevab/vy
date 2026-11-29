@@ -7,10 +7,10 @@
     {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 594, "y": 16, "w": 96, "h": 32, "text": "Grafik 3"},
     {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 563, "w": 510.04, "h": 17.5, "text": "Grafik 3 av 5 · 63 bilder/s · 16,0 ms · 239 ritsteg · 10 kB · budget ≈ 13 %"},
     {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 150, "y": 86, "w": 500, "h": 36, "text": "Slut"},
-    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 170, "y": 134, "w": 460, "h": 17.5, "text": "Poäng 100 · slutade på bana 1."},
-    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 170, "y": 155.5, "w": 460, "h": 17.5, "text": "Plats 1 på topplistan."},
-    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 170, "y": 177, "w": 460, "h": 17.5, "text": "Topplista: 100 (bana 1)"},
-    {"id": 10, "parent_id": 1, "role": 1, "role_name": "text", "x": 170, "y": 198.5, "w": 460, "h": 17.5, "text": "Enter går till start."},
-    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 315, "y": 244, "w": 170, "h": 36, "text": "Till start"}
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 170, "y": 134, "w": 460, "h": 17.5, "text": "Plats 1 på topplistan."},
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 170, "y": 155.5, "w": 460, "h": 17.5, "text": "Topplista: 100 (bana 1)"},
+    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 170, "y": 177, "w": 460, "h": 17.5, "text": "Enter går till start."},
+    {"id": 10, "parent_id": 1, "role": 1, "role_name": "text", "x": 170, "y": 198.5, "w": 460, "h": 17.5, "text": "Poäng 100 · slutade på bana 1."},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 315, "y": 234, "w": 170, "h": 36, "text": "Till start"}
   ]
 }

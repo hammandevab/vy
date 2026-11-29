@@ -14,8 +14,8 @@
     {"id": 11, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 220, "w": 460, "h": 17.5, "text": "Topplistan är tom."},
     {"id": 12, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 241.5, "w": 460, "h": 17.5, "text": "Vänster och höger väljer bana."},
     {"id": 13, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 263, "w": 460, "h": 17.5, "text": "Bana 8 av 24, Kvällen."},
-    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 555, "y": 336, "w": 170, "h": 36, "text": "Börja"},
-    {"id": -14, "parent_id": 1, "role": 4, "role_name": "button", "x": 433, "y": 336, "w": 110, "h": 36, "text": "Förra"},
-    {"id": -15, "parent_id": 1, "role": 4, "role_name": "button", "x": 737, "y": 336, "w": 110, "h": 36, "text": "Nästa"}
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 555, "y": 298.5, "w": 170, "h": 36, "text": "Börja"},
+    {"id": -14, "parent_id": 1, "role": 4, "role_name": "button", "x": 433, "y": 298.5, "w": 110, "h": 36, "text": "Förra"},
+    {"id": -15, "parent_id": 1, "role": 4, "role_name": "button", "x": 737, "y": 298.5, "w": 110, "h": 36, "text": "Nästa"}
   ]
 }

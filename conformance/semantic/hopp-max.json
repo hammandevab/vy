@@ -9,8 +9,8 @@
     {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 390, "y": 86, "w": 500, "h": 36, "text": "Bana 1 klar"},
     {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 134, "w": 460, "h": 17.5, "text": "Mynt 12 av 12 · Tid 0:22 · Liv 3"},
     {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 155.5, "w": 460, "h": 17.5, "text": "Klarad bana 500 · alla mynt 500 · tid 220"},
-    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 177, "w": 460, "h": 17.5, "text": "Poäng 2 420."},
-    {"id": 10, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 198.5, "w": 460, "h": 17.5, "text": "Enter går vidare."},
-    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 555, "y": 244, "w": 170, "h": 36, "text": "Nästa bana"}
+    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 177, "w": 460, "h": 17.5, "text": "Enter går vidare."},
+    {"id": 10, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 198.5, "w": 460, "h": 17.5, "text": "Poäng 2 420."},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 555, "y": 234, "w": 170, "h": 36, "text": "Nästa bana"}
   ]
 }
