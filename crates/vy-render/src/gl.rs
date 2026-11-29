@@ -136,17 +136,18 @@ const KIND_FILL: i32 = 5;
 const EDGES_PER_ROW: usize = 1024;
 /// How much filling the shader does for one frame: the edges it walks
 /// for a pixel, summed over the frame's polygons (a polygon's edges for
-/// every pixel of its footprint), per pixel of canvas. Thirty-two
-/// quadrilaterals as large as the canvas, one behind the other; a world
-/// of faces in perspective is 2 to 10 (`hopp` in play at 2560 × 1080)
-/// or 2 (`dockor`).
-/// Past it a polygon is drawn from coverage like any other path, which
-/// has its own bound ([`PATHS_CANVASES`]): what a page can make the card
-/// do for a frame is bounded by its window, as what it can make the CPU
-/// do is.
-const FILL_EDGES_PER_PIXEL: u64 = 128;
-/// The side of the canvas the fills are checked on when the pipeline is
-/// built ([`GlRaster::check_fills`]).
+/// every pixel of its footprint), per pixel of canvas. Eight
+/// quadrilaterals as large as the canvas, one behind the other. A world
+/// of faces in perspective is 2 to 11 (`hopp` in play at 2560 × 1080)
+/// or 2 (`dockor`): this is three times the most a page here has
+/// needed, and not measured on any card (granskning 0026:2). Past it a
+/// polygon is drawn from coverage like any other path, which has its
+/// own bound ([`PATHS_CANVASES`]): what a page can make the card do for
+/// a frame is bounded by its window, as what it can make the CPU do is.
+const FILL_EDGES_PER_PIXEL: u64 = 32;
+/// The side of the square canvas the fills are checked on when the
+/// pipeline is built ([`GlRaster::check_fills`]); the strips of the
+/// check are as long as the largest canvas the fill takes.
 const CHECK_SIDE: u32 = 64;
 
 const VERTEX: &str = r#"
@@ -222,21 +223,23 @@ float clipped(vec2 p, int k) {
 // edges start at `first` in the edge table: `fill::coverage` in
 // `fill.rs`, statement for statement. An edge is (x at its first
 // sub-row in 16.16, its step a sub-row, first sub-row, last sub-row).
+// MAX_EDGES and EDGES_PER_ROW are defined ahead of this source from the
+// constants the table is built with.
 int fill(ivec2 px, int first, int count) {
-    ivec4 e[16];
-    for (int i = 0; i < 16; i++) {
+    ivec4 e[MAX_EDGES];
+    for (int i = 0; i < MAX_EDGES; i++) {
         if (i >= count) {
             break;
         }
         int at = first + i;
-        e[i] = texelFetch(u_edges, ivec2(at % 1024, at / 1024), 0);
+        e[i] = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
     }
     int alpha = 0;
     for (int k = 0; k < 4; k++) {
         int sy = px.y * 4 + k;
         int start = 2147483647;
         int stop = -2147483647;
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < MAX_EDGES; i++) {
             if (i >= count) {
                 break;
             }
@@ -547,6 +550,10 @@ struct Built {
     coverage_paths: usize,
 }
 
+/// A polygon of the fill check: the canvas's width and height, the
+/// polygon's points on it, and where in the edge table its edges go.
+type CheckCase<'a> = (u32, u32, &'a [(f32, f32)], usize);
+
 /// What [`GlRaster::check_fills`] found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FillCheck {
@@ -672,12 +679,16 @@ fn gl_error(gl: &glow::Context, what: &str) -> Result<(), GlError> {
 
 impl GlRaster {
     /// Build the pipeline on `gl`, which must be current on this thread
-    /// and speak OpenGL 3.3 or later, or OpenGL ES 3.0 or later.
+    /// and speak OpenGL 3.3 or later, or OpenGL ES 3.0 or later. With
+    /// `fills` the shader fills polygons from their edges if its fill
+    /// passes the check ([`GlRaster::verify_fills`]); without, nothing
+    /// of the fill is drawn, the check included, and every path gets its
+    /// coverage from the CPU.
     ///
     /// # Safety
     /// `gl` must be a valid context, current on the calling thread, for
     /// this and every later call with it.
-    pub unsafe fn new(gl: &glow::Context) -> Result<Self, GlError> {
+    pub unsafe fn new(gl: &glow::Context, fills: bool) -> Result<Self, GlError> {
         let v = gl.version();
         let ok = if v.is_embedded {
             (v.major, v.minor) >= (3, 0)
@@ -702,7 +713,14 @@ impl GlRaster {
         } else {
             "#version 330 core\n"
         };
-        let program = program(gl, header, VERTEX, FRAGMENT)?;
+        // The shader walks as many edges, in rows as long, as the table
+        // is built with.
+        let with_table = format!(
+            "{header}#define MAX_EDGES {}\n#define EDGES_PER_ROW {}\n",
+            fill::MAX_EDGES,
+            EDGES_PER_ROW
+        );
+        let program = program(gl, &with_table, VERTEX, FRAGMENT)?;
         let blit = program_blit(gl, header)?;
         let vao = gl.create_vertex_array().map_err(GlError::Setup)?;
         let vbo = gl.create_buffer().map_err(GlError::Setup)?;
@@ -753,14 +771,29 @@ impl GlRaster {
             instances: Vec::new(),
             points: Vec::new(),
         };
-        // The shader's fill is integer arithmetic that must give the
-        // reference's bytes, and nothing but this context can say whether
-        // its driver does it so: a few polygons are drawn and read back
-        // before any page is. A driver that fails keeps the pipeline and
-        // gets its polygons from coverage textures, as every path was
-        // before the shader filled any.
-        let failed = match made.check_fills(gl, 0) {
-            Ok(c) if c.differing == 0 && c.polygons > 0 => None,
+        if fills {
+            // Whatever it finds, the pipeline is built.
+            let _ = made.verify_fills(gl, 0);
+        } else {
+            made.fills = false;
+        }
+        Ok(made)
+    }
+
+    /// Check the shader's fill ([`GlRaster::check_fills`]) and turn it
+    /// on or off by what the check finds: `Err` says why it is off. The
+    /// fill is integer arithmetic that must give the reference's bytes,
+    /// and nothing but this context can say whether its driver does it
+    /// so; a driver that fails keeps the pipeline and gets its polygons
+    /// from coverage textures, as every path was before the shader
+    /// filled any. Run when the pipeline is built, before any page is
+    /// drawn; run later it removes the page drawn last.
+    ///
+    /// `skew` is added to the coverage the check expects: 0, but for a
+    /// test of what a failed check leads to.
+    pub fn verify_fills(&mut self, gl: &glow::Context, skew: u8) -> Result<(), &str> {
+        let failed = match self.check_fills_against(gl, 0, skew) {
+            Ok(c) if c.differing == 0 => None,
             Ok(c) => Some(format!(
                 "{} of {} pixels differ{}",
                 c.differing,
@@ -770,12 +803,20 @@ impl GlRaster {
             Err(e) => Some(e.to_string()),
         };
         // An error the check raised is the check's, not the pipeline's.
-        while gl.get_error() != glow::NO_ERROR {}
-        if failed.is_some() {
-            made.fills = false;
-            made.fills_failed = failed;
+        // A context that goes on reporting one is lost, and says so to
+        // the first frame.
+        for _ in 0..64 {
+            // SAFETY: `gl` is current (the contract of `new`).
+            if unsafe { gl.get_error() } == glow::NO_ERROR {
+                break;
+            }
         }
-        Ok(made)
+        self.fills = failed.is_none();
+        self.fills_failed = failed;
+        match &self.fills_failed {
+            Some(why) => Err(why),
+            None => Ok(()),
+        }
     }
 
     /// Whether the shader fills polygons from their edges: `Err` with
@@ -797,33 +838,114 @@ impl GlRaster {
         self.fills = on && self.fills_failed.is_none();
     }
 
-    /// Draw polygons with the shader's fill, one at a time on a small
-    /// canvas of its own, and compare every pixel with the reference's
-    /// coverage as [`crate::fill`] computes it: black on the white page,
-    /// so a pixel is 255 less its coverage. Six fixed polygons (inside
-    /// the canvas, across its edges, far larger than it, thinner than a
-    /// pixel), then `extra` generated ones. Leaves no page behind.
+    /// Draw polygons with the shader's fill, one at a time on a canvas
+    /// of its own, and compare every pixel with the reference's coverage
+    /// as [`crate::fill`] computes it: black on the white page, so a
+    /// pixel is 255 less its coverage.
+    ///
+    /// The fixed polygons are chosen for what a driver could get wrong
+    /// (granskning 0026:1). On a square of 64 pixels: inside the canvas,
+    /// across its edges, far larger than it, thinner than a pixel, on
+    /// eighths of a pixel (where an x rounded the wrong way shows), and
+    /// one of sixteen edges, as many as the shader walks. On strips as
+    /// long as the largest canvas the fill takes, one across and one
+    /// down: an x and a sub-row with every bit they can have. Two of
+    /// them name edges on later rows of the table, one across the end
+    /// of a row. Every one must be the shader's to draw. Then `extra`
+    /// generated ones, on the same canvases.
+    ///
+    /// Leaves no page behind: run after a page was drawn, the window
+    /// shows none until the next is.
     pub fn check_fills(&mut self, gl: &glow::Context, extra: u32) -> Result<FillCheck, GlError> {
+        self.check_fills_against(gl, extra, 0)
+    }
+
+    /// [`GlRaster::check_fills`] with `skew` added to the coverage the
+    /// check expects.
+    fn check_fills_against(
+        &mut self,
+        gl: &glow::Context,
+        extra: u32,
+        skew: u8,
+    ) -> Result<FillCheck, GlError> {
         let side = CHECK_SIDE;
-        let fixed: [&[(f32, f32)]; 6] = [
-            &[(3.3, 2.1), (57.9, 11.4), (20.6, 60.2)],
-            &[(10.25, 8.5), (50.75, 8.5), (50.75, 40.125), (10.25, 40.125)],
-            &[(5.0, 5.0), (60.0, 58.0), (60.4, 58.3), (5.4, 5.3)],
-            &[(-20.0, -9.5), (40.5, 12.0), (30.0, 80.0), (-8.0, 50.0)],
-            &[
-                (-900.0, -700.0),
-                (1200.0, -650.0),
-                (1000.0, 900.0),
-                (-800.0, 950.0),
-            ],
-            &[
-                (32.0, 1.5),
-                (58.0, 16.0),
-                (58.0, 48.0),
-                (32.0, 62.5),
-                (6.0, 48.0),
-                (6.0, 16.0),
-            ],
+        let long = fill::MAX_SIDE.min(self.max_texture.max(2) as u32);
+        let l = long as f32;
+        let sixteen: Vec<(f32, f32)> = (0..fill::MAX_EDGES)
+            .map(|i| {
+                let a = (i as f32 + 0.3) / fill::MAX_EDGES as f32 * std::f32::consts::TAU;
+                (32.0 + 28.0 * a.cos(), 32.0 + 30.0 * a.sin())
+            })
+            .collect();
+        let fixed: [CheckCase; 11] = [
+            (side, side, &[(3.3, 2.1), (57.9, 11.4), (20.6, 60.2)], 0),
+            (
+                side,
+                side,
+                &[(10.25, 8.5), (50.75, 8.5), (50.75, 40.125), (10.25, 40.125)],
+                0,
+            ),
+            (
+                side,
+                side,
+                &[
+                    (10.125, 8.375),
+                    (50.625, 8.375),
+                    (50.625, 40.125),
+                    (10.125, 40.125),
+                ],
+                EDGES_PER_ROW + 7,
+            ),
+            (
+                side,
+                side,
+                &[(5.0, 5.0), (60.0, 58.0), (60.4, 58.3), (5.4, 5.3)],
+                0,
+            ),
+            (
+                side,
+                side,
+                &[(-20.0, -9.5), (40.5, 12.0), (30.0, 80.0), (-8.0, 50.0)],
+                0,
+            ),
+            (
+                side,
+                side,
+                &[
+                    (-900.0, -700.0),
+                    (1200.0, -650.0),
+                    (1000.0, 900.0),
+                    (-800.0, 950.0),
+                ],
+                0,
+            ),
+            (
+                side,
+                side,
+                &[
+                    (32.0, 1.5),
+                    (58.0, 16.0),
+                    (58.0, 48.0),
+                    (32.0, 62.5),
+                    (6.0, 48.0),
+                    (6.0, 16.0),
+                ],
+                0,
+            ),
+            (side, side, &sixteen, 3 * EDGES_PER_ROW - 5),
+            (
+                long,
+                2,
+                &[(l - 30.3, 0.2), (l - 0.7, 0.4), (l - 12.1, 1.9)],
+                0,
+            ),
+            (long, 2, &[(0.3, 0.1), (l - 0.4, 0.7), (l * 0.5, 1.9)], 0),
+            (
+                2,
+                long,
+                &[(0.2, l - 30.3), (1.9, l - 12.1), (0.4, l - 0.7)],
+                0,
+            ),
         ];
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
         let mut unit = move || {
@@ -833,19 +955,32 @@ impl GlRaster {
             (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
         };
         let mut found = FillCheck::default();
-        let mut points: Vec<(f32, f32)> = Vec::new();
         let on = std::mem::replace(&mut self.fills, true);
-        let mut run = |this: &mut Self, points: &[(f32, f32)]| -> Result<(), GlError> {
-            let mut edges = Vec::new();
-            if fill::polygon_edges(points, (side, side), &mut edges).is_none_or(|n| n == 0) {
-                return Ok(());
-            }
+        // Draw one polygon and compare; `false` when it is not the
+        // shader's to draw.
+        let mut run = |this: &mut Self,
+                       (w, h): (u32, u32),
+                       points: &[(f32, f32)],
+                       first: usize|
+         -> Result<bool, GlError> {
+            // The edges before the polygon's own are none of its.
+            let none = Edge {
+                x: 0,
+                dx: 0,
+                first_y: 0,
+                last_y: 0,
+                winding: 1,
+            };
+            let mut edges = vec![none; first];
+            let Some(n) = fill::polygon_edges(points, (w, h), &mut edges).filter(|n| *n > 0) else {
+                return Ok(false);
+            };
             this.instances.clear();
             push(
                 &mut this.instances,
                 &Inst {
-                    quad: [0, 0, side as i16, side as i16],
-                    shape: [0.0, edges.len() as f32, 0.0, 0.0],
+                    quad: [0, 0, w as i16, h as i16],
+                    shape: [first as f32, n as f32, 0.0, 0.0],
                     extra: [0.0; 2],
                     color: 0x0000_00FF,
                     kind: KIND_FILL,
@@ -861,44 +996,57 @@ impl GlRaster {
                 coverage_paths: 0,
             };
             // SAFETY: `gl` is current (the contract of `new`).
-            unsafe { this.draw_built(gl, side, side, &built)? };
+            unsafe { this.draw_built(gl, w, h, &built)? };
             gl_error(gl, "fill check")?;
             let Some(img) = this.read_page(gl) else {
                 return Err(GlError::Draw("fill check: no page".into()));
             };
             found.polygons += 1;
-            for y in 0..side {
-                for x in 0..side {
-                    let at = ((y * side + x) * 4) as usize;
-                    let want = 255 - fill::coverage(&built.edges, x as i32, y as i32);
+            for y in 0..h {
+                for x in 0..w {
+                    let at = ((y * w + x) * 4) as usize;
+                    let cover = fill::coverage(&built.edges[first..], x as i32, y as i32);
+                    let want = 255 - cover.saturating_add(skew);
                     found.pixels += 1;
                     if img.data[at..at + 4] != [want, want, want, 255] {
                         found.differing += 1;
                         if found.first.is_none() {
                             found.first = Some(format!(
-                                "({x}, {y}) of {points:?}: {:?}, not {want}",
+                                "({x}, {y}) of {points:?} on {w}x{h}: {:?}, not {want}",
                                 &img.data[at..at + 4]
                             ));
                         }
                     }
                 }
             }
-            Ok(())
+            Ok(true)
         };
         let mut result = Ok(());
-        for p in fixed {
-            result = result.and_then(|()| run(self, p));
+        for (w, h, points, first) in fixed {
+            result = result.and_then(|()| match run(self, (w, h), points, first)? {
+                true => Ok(()),
+                false => Err(GlError::Draw(format!(
+                    "fill check: {points:?} on {w}x{h} is not the shader's to draw"
+                ))),
+            });
         }
+        let mut points: Vec<(f32, f32)> = Vec::new();
         for i in 0..extra {
-            // Convex: points on an ellipse in order of angle, the
-            // ellipse anywhere on or about the canvas.
+            // Convex: points on an ellipse in order of angle. Half on
+            // the square, the ellipse anywhere on or about it; a
+            // quarter on each strip, anywhere along it and out past
+            // its far end.
+            let (w, h) = [(side, side), (side, side), (long, 3), (3, long)][(i % 4) as usize];
             let n = 3 + (unit() * 3.0) as usize;
-            let (rx, ry) = (0.3 + unit() * 70.0, 0.3 + unit() * 70.0);
-            let reach = if i % 2 == 0 { 0.0 } else { 40.0 };
-            let (cx, cy) = (
-                -reach + unit() * (side as f32 + 2.0 * reach),
-                -reach + unit() * (side as f32 + 2.0 * reach),
-            );
+            let reach = if i % 8 < 4 { 0.0 } else { 40.0 };
+            let along = |unit: &mut dyn FnMut() -> f32, len: u32| {
+                -reach + unit() * (len as f32 + 2.0 * reach)
+            };
+            let radius = |unit: &mut dyn FnMut() -> f32, len: u32| {
+                0.3 + unit() * if len == long { 300.0 } else { 70.0 }
+            };
+            let (rx, ry) = (radius(&mut unit, w), radius(&mut unit, h));
+            let (cx, cy) = (along(&mut unit, w), along(&mut unit, h));
             let mut angles: Vec<f32> = (0..n).map(|_| unit() * std::f32::consts::TAU).collect();
             angles.sort_by(f32::total_cmp);
             points.clear();
@@ -909,13 +1057,20 @@ impl GlRaster {
             );
             if i % 3 == 0 {
                 for p in &mut points {
-                    *p = ((p.0 * 4.0).round() / 4.0, (p.1 * 4.0).round() / 4.0);
+                    *p = ((p.0 * 8.0).round() / 8.0, (p.1 * 8.0).round() / 8.0);
                 }
             }
-            result = result.and_then(|()| run(self, &points));
+            // One in five names edges further into the table.
+            let first = if i % 5 == 0 {
+                (i as usize * 37) % (3 * EDGES_PER_ROW)
+            } else {
+                0
+            };
+            result = result.and_then(|()| run(self, (w, h), &points, first).map(|_| ()));
         }
         self.fills = on;
         self.instances.clear();
+        self.stats = GlStats::default();
         if let Some(p) = self.page.take() {
             // SAFETY: as above; the page is this check's own.
             unsafe {

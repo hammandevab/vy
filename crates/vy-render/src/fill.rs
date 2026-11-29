@@ -41,7 +41,15 @@ pub(crate) const MAX_EDGES: usize = 16;
 /// The largest canvas side tiny-skia fills in one piece, and the largest
 /// coordinate its anti-aliased filler takes before it falls back to the
 /// aliased one (`rect_overflows_short_shift`).
-const MAX_SIDE: u32 = 8191;
+pub(crate) const MAX_SIDE: u32 = 8191;
+
+/// The largest coordinate of a polygon this module takes, in pixels.
+/// tiny-skia shifts the rows of a path's bounds two bits up in an `i32`:
+/// from 2^29 pixels the shift wraps and the reference draws nothing
+/// (granskning 0026:4). A display list carries at most 2^24 logical
+/// pixels, so this is a scale of eight away, and a polygon beyond it
+/// keeps its coverage texture.
+const MAX_COORDINATE: f32 = 134_217_728.0;
 
 /// A line edge as tiny-skia walks it: active on the sub-rows
 /// `first_y..=last_y`, at `x` (16.16, in quarters of a pixel) on the
@@ -261,7 +269,9 @@ pub(crate) fn polygon_edges(
     }
     let mut b = (points[0].0, points[0].1, points[0].0, points[0].1);
     for p in points {
-        if !p.0.is_finite() || !p.1.is_finite() {
+        // Not finite, or further out than the reference's own
+        // arithmetic holds: not this module's.
+        if !(p.0.abs() <= MAX_COORDINATE && p.1.abs() <= MAX_COORDINATE) {
             return None;
         }
         b = (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1));
@@ -778,6 +788,176 @@ mod tests {
             })
             .collect();
         assert_eq!(same(&sixteen, 100, 100), Ok(Some(16)));
+        // And of seventeen: not.
+        let seventeen: Vec<(f32, f32)> = (0..17)
+            .map(|i| {
+                let a = (i as f32 + 0.3) / 17.0 * std::f32::consts::TAU;
+                (50.0 + 40.0 * a.cos(), 50.0 + 43.0 * a.sin())
+            })
+            .collect();
+        assert_eq!(same(&seventeen, 100, 100), Ok(None));
+        assert_eq!(MAX_EDGES, 16);
+    }
+
+    /// Edges so flat that their slope does not fit the 16.16 number
+    /// tiny-skia keeps it in and is clamped (`fdot16::div`): a line that
+    /// crosses one sub-row's centre within a few 1/256 of a pixel while
+    /// it runs hundreds of pixels across (granskning 0026:5).
+    #[test]
+    fn edges_too_flat_for_their_slope_are_the_references_bytes() {
+        let _serial = crate::tests::serial();
+        let mut g = Gen(0x4847_0026_0008_4242);
+        let (mut clamped, mut taken) = (0, 0);
+        for case in 0..3000 {
+            let (w, h) = [(600u32, 6u32), (2000, 5), (300, 3), (1024, 2)][case % 4];
+            let (wf, hf) = (w as f32, h as f32);
+            let centre =
+                g.below(u64::from(h)) as f32 + [0.125f32, 0.375, 0.625, 0.875][case / 4 % 4];
+            let near = |g: &mut Gen| {
+                [
+                    0.0f32,
+                    1.0 / 256.0,
+                    2.0 / 256.0,
+                    3.0 / 256.0,
+                    1.0 / 512.0,
+                    5.0 / 256.0,
+                ][g.below(6) as usize]
+            };
+            let a = (g.between(-0.2 * wf, 1.2 * wf), centre - near(&mut g));
+            let b = (g.between(-0.2 * wf, 1.2 * wf), centre + near(&mut g));
+            let side = if g.below(2) == 0 { -1.0 } else { 1.0 };
+            let c = (
+                g.between(-0.2 * wf, 1.2 * wf),
+                centre + side * g.between(0.2, hf),
+            );
+            let points = [a, b, c];
+            let mut edges = Vec::new();
+            let n = polygon_edges(&points, (w, h), &mut edges);
+            if edges.iter().any(|e| e.dx == i32::MAX || e.dx == i32::MIN) {
+                clamped += 1;
+                taken += usize::from(n.is_some_and(|n| n > 0));
+            }
+            match same(&points, w, h) {
+                // A triangle is convex: never refused.
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("case {case} refused: {points:?} on {w}x{h}"),
+                Err(e) => panic!("case {case}: {e}"),
+            }
+        }
+        assert!(
+            clamped > 50 && taken > 50,
+            "{clamped} with a clamped slope, {taken} taken"
+        );
+    }
+
+    /// The whole chain: a display list of one black polygon on the white
+    /// canvas, drawn by the reference at a scale. Every pixel is 255 less
+    /// the coverage this module computes from the same list: what the
+    /// shader fills with is what `vy_render::render` fills with, not
+    /// only what tiny-skia's mask holds (granskning 0026).
+    #[test]
+    fn the_reference_renderer_draws_the_models_coverage() {
+        use vy_dl::DisplayList;
+        let _serial = crate::tests::serial();
+        let mut g = Gen(0x6000_0026_0007_7777);
+        let mut text = crate::TextEngine::new();
+        let images = crate::ImageCache::empty(0);
+        let (mut drawn, mut points, mut edges) = (0, Vec::new(), Vec::new());
+        for case in 0..600 {
+            let (w, h) = [(48u32, 40u32), (33, 57), (96, 24)][case % 3];
+            let scale = [1.0f32, 1.25, 1.5, 2.0, 3.0, 0.75][case / 3 % 6];
+            let (lw, lh) = (w as f32 / scale, h as f32 / scale);
+            let n = 3 + g.below(4) as usize;
+            let reach = if case % 2 == 0 { 0.0 } else { 0.6 };
+            let (rx, ry) = (g.between(0.5, lw * 0.8), g.between(0.5, lh * 0.8));
+            let logical = convex(
+                &mut g,
+                g_between(lw, reach, case as u64),
+                g_between(lh, reach, case as u64 + 7),
+                rx,
+                ry,
+                n,
+            );
+            let mut cmds = vec![PathCmd::MoveTo(logical[0].0, logical[0].1)];
+            cmds.extend(logical[1..].iter().map(|p| PathCmd::LineTo(p.0, p.1)));
+            if case % 4 < 2 {
+                cmds.push(PathCmd::Close);
+            }
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.path(0x0000_00FF, 0.0, &cmds).unwrap();
+            dl.end().unwrap();
+            let got = crate::render(dl.bytes(), w, h, scale, &mut text, &images).unwrap();
+            assert!(polygon_points(&cmds, scale, &mut points));
+            edges.clear();
+            let taken = polygon_edges(&points, (w, h), &mut edges)
+                .unwrap_or_else(|| panic!("case {case} refused: {points:?}"));
+            drawn += usize::from(taken > 0);
+            for y in 0..h {
+                for x in 0..w {
+                    let at = ((y * w + x) * 4) as usize;
+                    let want = 255 - coverage(&edges, x as i32, y as i32);
+                    assert!(
+                        got.image.data[at..at + 4] == [want, want, want, 255],
+                        "case {case}, pixel ({x}, {y}): {:?}, not {want}; {cmds:?} on {w}x{h}@{scale}",
+                        &got.image.data[at..at + 4]
+                    );
+                }
+            }
+        }
+        assert!(drawn > 400, "{drawn} drawn");
+    }
+
+    /// Where a polygon's centre goes along a side of `len`: on it, or up
+    /// to `reach` of it outside.
+    fn g_between(len: f32, reach: f32, salt: u64) -> f32 {
+        let mut g = Gen(0x9E37_79B9_7F4A_7C15 ^ salt.wrapping_mul(0x2545_F491_4F6C_DD1D));
+        g.between(-reach * len, (1.0 + reach) * len)
+    }
+
+    /// From 2^27 pixels out a polygon is not taken: at 2^29 the
+    /// reference's own arithmetic wraps and it draws nothing of a
+    /// polygon that covers the canvas (granskning 0026:4).
+    #[test]
+    fn a_polygon_beyond_the_references_arithmetic_is_refused() {
+        let over = |x: f32, y: f32| [(-50.0f32, -5.0f32), (90.0, -5.0), (x, y)];
+        // Up to the limit: taken, and the reference's bytes.
+        for far in [1.0e6f32, 16_777_216.0, 134_217_728.0] {
+            assert!(
+                matches!(same(&over(20.0, far), 16, 16), Ok(Some(n)) if n > 0),
+                "{far}"
+            );
+            assert!(
+                matches!(same(&over(-far, 30.0), 16, 16), Ok(Some(n)) if n > 0),
+                "{far}"
+            );
+        }
+        let mut edges = Vec::new();
+        for far in [
+            134_217_744.0f32,
+            536_870_912.0,
+            1.0e9,
+            3.0e38,
+            f32::INFINITY,
+            f32::NAN,
+        ] {
+            for p in [
+                over(20.0, far),
+                over(far, 20.0),
+                over(20.0, -far),
+                over(-far, 20.0),
+            ] {
+                assert_eq!(polygon_edges(&p, (16, 16), &mut edges), None, "{p:?}");
+                assert!(edges.is_empty());
+            }
+        }
+        // What the limit keeps out: at 2^29 the reference draws nothing
+        // where the edges say the canvas is covered.
+        let wrapped = reference(&over(20.0, 536_870_912.0), 16, 16);
+        assert!(wrapped.iter().all(|a| *a == 0));
+        assert!(reference(&over(20.0, 134_217_728.0), 16, 16)
+            .iter()
+            .all(|a| *a == 255));
     }
 
     /// A polygon the reference draws nothing of has no edges: wholly off

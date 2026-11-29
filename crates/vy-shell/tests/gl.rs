@@ -1401,16 +1401,18 @@ mod imp {
         }
         // And the fill alone, exactly: polygons drawn one at a time,
         // black on white, every pixel the byte `vy_render::fill` computes
-        // for it (the check the pipeline runs on six when it is built).
+        // for it. The check the pipeline runs when it is built, with 800
+        // generated polygons after its own eleven: on a square, and on
+        // strips as long as the largest canvas the fill takes.
         let exact = ctx
             .raster
-            .check_fills(&ctx.gl, 600)
+            .check_fills(&ctx.gl, 800)
             .map_err(|e| format!("the fill check: {e}"))?;
         lines.push(format!(
             "fill       {} polygons alone, {} pixels: {} not the reference's byte",
             exact.polygons, exact.pixels, exact.differing
         ));
-        if exact.differing != 0 || exact.polygons < 400 {
+        if exact.differing != 0 || exact.polygons < 500 {
             fill_failures.push(format!(
                 "the shader's fill: {} of {} pixels of {} polygons are not the reference's byte{}",
                 exact.differing,
@@ -1420,6 +1422,45 @@ mod imp {
                     .first
                     .map(|f| format!(", first {f}"))
                     .unwrap_or_default()
+            ));
+        }
+        // A context whose fill fails the check (here: the check is told
+        // to expect every pixel a level off): the fill is off and says
+        // why, it stays off when asked for, and polygons are drawn from
+        // coverage. Checked again without the skew it is on again
+        // (granskning 0026:5).
+        {
+            let failed = ctx.raster.verify_fills(&ctx.gl, 1).map_err(str::to_string);
+            let said = match &failed {
+                Err(why) => why.contains("pixels differ, first"),
+                Ok(()) => false,
+            };
+            ctx.raster.set_fills(true);
+            let still = ctx.raster.fills().map_err(str::to_string);
+            let list = polygon_list(&mut g, 320.0, 200.0);
+            let mut r = Renderer::new(RasterPath::Fast);
+            let drawn = compare(ctx, &mut r, &list, 320, 200, 1.0, &mut t, &none);
+            let again = ctx.raster.verify_fills(&ctx.gl, 0).map_err(str::to_string);
+            let (d, gpu, stats) = drawn?;
+            check("polygons", &d, "after a failed check");
+            if !said
+                || still.as_ref().err() != failed.as_ref().err()
+                || !gpu
+                || stats.fills != 0
+                || stats.coverage_paths == 0
+                || again.is_err()
+                || ctx.raster.fills() != Ok(true)
+            {
+                fill_failures.push(format!(
+                    "a failed fill check: it said {failed:?}; asked for, the fill is {still:?}; a list was drawn on GL: {gpu}, {} polygons by the shader, {} from coverage; checked again: {again:?}, and the fill is {:?}",
+                    stats.fills,
+                    stats.coverage_paths,
+                    ctx.raster.fills()
+                ));
+            }
+            lines.push(format!(
+                "fill       a failed check turns the fill off ({} paths from coverage), a passed one on again",
+                stats.coverage_paths
             ));
         }
 
@@ -1456,23 +1497,32 @@ mod imp {
             }
             large.add(d, what, gpu, stats);
             let (w, h) = (1100u32, 1000u32);
-            // Forty faces as large as the canvas, of two slanted edges
-            // each: with the shader's fill forty polygons and a few
-            // kilobytes, and the GPU's; from coverage more than the
-            // pipeline holds, and the CPU path's. Six-sided ones: twenty
-            // are within what the shader fills for one frame; of sixty
-            // it fills the first twenty-odd, and the others are again
-            // more coverage than the pipeline holds.
-            let cases: &[(u32, bool, Option<usize>)] = if fills {
+            // Faces as large as the canvas, of two slanted edges each
+            // (the shader walks a polygon's edges for every pixel of its
+            // footprint, and thirty-two a pixel of canvas in one frame).
+            // Twelve are all the shader's: twelve polygons and a few
+            // kilobytes. Of twenty it fills the first sixteen, and the
+            // other four come from coverage. Of forty the rest are more
+            // coverage than the pipeline holds, with the fill or
+            // without: the CPU path's. And five of six edges are the
+            // shader's.
+            #[derive(Clone, Copy)]
+            enum Want {
+                Shader,
+                Both,
+                Cpu,
+            }
+            let cases: &[(u32, bool, Want)] = if fills {
                 &[
-                    (40, false, Some(40)),
-                    (20, true, Some(20)),
-                    (60, true, None),
+                    (12, false, Want::Shader),
+                    (20, false, Want::Both),
+                    (5, true, Want::Shader),
+                    (40, false, Want::Cpu),
                 ]
             } else {
-                &[(40, false, None)]
+                &[(40, false, Want::Cpu)]
             };
-            for &(count, six, on_gpu) in cases {
+            for &(count, six, want) in cases {
                 let list = if six {
                     spanning_hexagons(w as f32, h as f32, count)
                 } else {
@@ -1490,13 +1540,18 @@ mod imp {
                     if six { "hexagons" } else { "shapes" }
                 );
                 check("large", &d, &what);
-                let ok = match on_gpu {
-                    Some(n) => {
+                let n = count as usize;
+                let ok = match want {
+                    Want::Shader => {
                         gpu && stats.fills == n
                             && stats.coverage_paths == 0
                             && stats.upload_bytes < 100_000
                     }
-                    None => !gpu,
+                    Want::Both => {
+                        gpu && (15..=17).contains(&stats.fills)
+                            && stats.fills + stats.coverage_paths == n
+                    }
+                    Want::Cpu => !gpu,
                 };
                 if !ok {
                     much_on_gpu = Some(format!(

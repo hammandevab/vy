@@ -262,7 +262,7 @@ impl GlContext {
         // the reference's bytes when the pipeline was built.
         let fills = match self.raster.fills() {
             Ok(true) => "polygons filled by the shader".to_string(),
-            Ok(false) => "polygons from coverage made on the CPU (VY_NO_GPU_FILL)".to_string(),
+            Ok(false) => "polygons from coverage made on the CPU (the shader's fill is off)".to_string(),
             Err(why) => format!(
                 "polygons from coverage made on the CPU, the shader's fill having failed its check: {why}"
             ),
@@ -415,13 +415,13 @@ fn context(window: &Window, config: &Config) -> Result<GlContext, String> {
     };
     // SAFETY: `gl` is current on this thread and stays so: the window's
     // loop is the only thread that draws.
-    let mut raster = unsafe { GlRaster::new(&gl) }.map_err(|e| e.to_string())?;
-    // The way round a driver whose fill passes the check and still draws
-    // polygons wrong: every path from coverage rasterized on the CPU, as
-    // before the shader filled any.
-    if std::env::var_os("VY_NO_GPU_FILL").is_some() {
-        raster.set_fills(false);
-    }
+    // `VY_NO_GPU_FILL` is the way round a driver whose fill passes the
+    // check and still draws polygons wrong, or that does not survive the
+    // check: nothing of the fill is drawn, the check included, and every
+    // path gets its coverage from the CPU, as before the shader filled
+    // any.
+    let fills = std::env::var_os("VY_NO_GPU_FILL").is_none();
+    let raster = unsafe { GlRaster::new(&gl, fills) }.map_err(|e| e.to_string())?;
     // The driver's word on a lost context, where the context has the
     // query (never asked for by name alone: a loader may hand out a
     // function the context does not support).

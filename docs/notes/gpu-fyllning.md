@@ -1,7 +1,8 @@
 # Fyllda polygoner ritas av grafikkortet
 
 Gren `gpu-fill`. Skrivet av byggagenten. Bara klienten ändras: ingen mening i `SPEC.md`,
-ingenting i ABI 1.0, ingen sida.
+ingenting i ABI 1.0, ingen sida. Granskad i `docs/reviews/0026-gpu-fyllning.md`; det som står
+här är läget efter rättningarna av 0026:1–0026:5, och de rättningarna är inte granskade om.
 
 ## Varför
 
@@ -46,20 +47,35 @@ ritar något av (helt utanför duken, utan bredd eller höjd, eller ett hörn so
 än till första delradens mitt) blir ingen instans alls.
 
 **Gräns för shaderns arbete.** Shadern går igenom polygonens kanter för varje pixel i dess
-fotavtryck. Summan av det över en bilds polygoner får vara högst 128 kanter per pixel av duken
-(`FILL_EDGES_PER_PIXEL`): trettiotvå fyrhörningar stora som duken, bakom varandra. Mätt i
-2560 × 1080: Hopp i spel på nivå 5 ligger mellan 2 och 10, Dockor på nivå 6 kring 2. Över
-gränsen ritas polygonen ur täckning som förut,
-och den vägen har sin egen gräns (åtta dukar, sedan ritar processorvägen bilden). Rasterbudgeten
+fotavtryck. Summan av det över en bilds polygoner får vara högst 32 kanter per pixel av duken
+(`FILL_EDGES_PER_PIXEL`): åtta fyrhörningar stora som duken, bakom varandra. Mätt i
+2560 × 1080: Hopp i spel på nivå 5 ligger mellan 2 och 11, Dockor på nivå 6 kring 2. Gränsen
+är alltså tre gånger det mesta en sida här har behövt. Den är inte mätt på något grafikkort
+(granskning 0026:2); första versionen hade 128, som på en grafikdrivrutin i mjukvara kostade
+0,5 s per bild i 1280 × 800. Över gränsen ritas polygonen ur täckning som förut, och den vägen
+har sin egen gräns (åtta dukar, sedan ritar processorvägen bilden). Rasterbudgeten
 (SPEC-5.3.3) gäller som förut: GL-vägen ritar bara de opkoder referensen hinner med.
 
+**Gräns för koordinater.** En polygon med en koordinat över 2²⁷ pixlar tas inte. Vid 2²⁹ slår
+tiny-skias egen radräkning om, och referensen ritar då ingenting av en polygon som täcker
+duken (granskning 0026:4). En display list bär högst 2²⁴ logiska pixlar, så det ligger en
+skala om åtta bort.
+
 **Prov vid start.** Shaderns räkning måste ge referensens byte, och bara drivrutinen kan visa
-att den gör det. När pipelinen byggs ritas sex polygoner (inne på duken, över dess kanter,
-mycket större än duken, tunnare än en pixel) på en duk om 64 × 64 och läses tillbaka; varje
-pixel jämförs med `fill::coverage`. Skiljer sig en enda stängs fyllningen av för den kontexten
+att den gör det. När pipelinen byggs ritas elva polygoner, en i taget, och läses tillbaka;
+varje pixel jämförs med `fill::coverage`. De är valda efter vad en drivrutin kan räkna fel på
+(granskning 0026:1):
+
+- på en duk om 64 × 64: inne på duken, över dess kanter, mycket större än duken, tunnare än en
+  pixel, på åttondels pixlar (där ett x avrundat åt fel håll syns) och en med sexton kanter;
+- på remsor så långa som den största duk fyllningen tar (8 191 pixlar), en liggande och en
+  stående: x och delrader med alla bitar de kan ha;
+- två av dem pekar ut kanter på tabellens senare rader, en över ett radslut.
+
+Alla elva måste gå att rita. Skiljer sig en enda pixel stängs fyllningen av för den kontexten
 och polygonerna ritas ur täckning som i v0.3.1. Raden `raster:` i loggen och i devtools flik
 "Bildtid" säger vilket: "polygons filled by the shader", eller varför inte.
-`VY_NO_GPU_FILL=1` i miljön stänger av fyllningen för hand.
+`VY_NO_GPU_FILL=1` i miljön stänger av fyllningen för hand, och då ritas inte heller provet.
 
 **Devtools.** "Bildtid" har två rader till: `polygoner fyllda av kortet` och `banor räknade av
 processorn`, medianer per bild.
@@ -82,7 +98,8 @@ om en pixel med ett fotavtryck på 1 988 × 358 pixlar. Den kostar 0,7 MB och de
 `tests/gl.rs`s sätt: 1,2–7,9 ms före, 0,4–1,4 ms efter.
 
 **På en grafikdrivrutin i mjukvara blir det inte snabbare.** Där kör processorn shadern, och
-det är dyrare än tiny-skia. Samma mätning (`to glFinish`, P50, Mesa llvmpipe), före och efter:
+det är inte billigare än tiny-skia. Samma mätning (`to glFinish`, P50, Mesa llvmpipe), före
+och efter:
 
 | | 1 | 2 | 3 | 4 | 5 |
 | --- | --- | --- | --- | --- | --- |
@@ -91,20 +108,34 @@ det är dyrare än tiny-skia. Samma mätning (`to glFinish`, P50, Mesa llvmpipe)
 | 1920 × 1080, före | 26,3 ms | 37,9 ms | 51,6 ms | 54,5 ms | 59,8 ms |
 | 1920 × 1080, efter | 26,6 ms | 41,6 ms | 59,0 ms | 66,7 ms | 69,4 ms |
 
-Upp till 16 % långsammare alltså, för den som kör GL-vägen utan grafikkort. Det är ett fynd
-för sig: på en mjukvaru-GL är klientens egen mjukvaruväg snabbare än GL-vägen, före och efter
-(granskning 0025 mätte 63 mot 41 bilder/s). Klienten borde välja mjukvaruvägen själv där. Det
-är inte gjort här.
+I den här mätningen är det 1–22 % långsammare. Granskaren mätte om i samma binär och samma
+session och fick mellan 7 % snabbare och 7 % långsammare. Säkert är bara att det inte blir
+snabbare där. Det hör till ett fynd för sig: på en mjukvaru-GL är klientens egen mjukvaruväg
+snabbare än GL-vägen, före och efter (granskning 0025 mätte 63 mot 41 bilder/s). Klienten
+borde välja mjukvaruvägen själv där. Det är inte gjort här.
 
 ## Bevis
 
 - **Modellen mot tiny-skia, byte för byte** (`fill.rs`, i `cargo test`): 4 000 konvexa
   polygoner på duken, 4 000 över dukens kanter, 6 000 godtyckliga polygoner (konvexa eller
   inte, självkorsande eller inte: antingen avvisade eller rätt), 1 500 rektanglar, flisor och
-  jättar. Varje pixel på duken jämförs med `Mask::fill_path`. Inga konvexa avvisas. Punkterna
-  skalas bit för bit som referensen skalar dem (2 000 fall, sju skalor).
-- **Shadern mot modellen, byte för byte** (`tests/gl.rs`, Mesa llvmpipe): 442 polygoner ritade
-  en i taget, 1 810 432 pixlar, 0 som inte är referensens byte.
+  jättar, och 3 000 trianglar med en kant så flack att dess lutning inte ryms i tiny-skias tal
+  och kläms. Varje pixel på duken jämförs med `Mask::fill_path`. Inga konvexa avvisas.
+  Punkterna skalas bit för bit som referensen skalar dem (2 000 fall, sju skalor).
+- **Modellen mot referensrenderaren** (`fill.rs`): 600 display lists med en svart polygon på
+  vit duk, sex skalor, ritade av `vy_render::render`: varje pixel är 255 minus modellens
+  täckning.
+- **Granskarens sonder** (granskning 0026, inte i repot): 1,8 miljoner polygoner valda för att
+  vara elaka, 1,4 miljoner tagna, 3,7 miljarder pixlar, 0 avvikande.
+- **Shadern mot modellen, byte för byte** (`tests/gl.rs`, Mesa llvmpipe): provets elva och 800
+  genererade polygoner, 591 med något på duken, 8 252 585 pixlar, 0 som inte är referensens
+  byte. Granskaren körde samma test i en OpenGL ES 3.2-kontext från Mesa: grönt, samma tal.
+- **Provet fäller det det ska** (inlagda fel i shadern, ett i taget, se commit-meddelandet
+  för utfallet): x avrundat med 32767, x utan bitarna över 2²⁵, och bara kanttabellens första
+  rad läst. De tre gick igenom det första provet.
+- **Ett underkänt prov** (`tests/gl.rs`): provet får ett facit som är en nivå fel; fyllningen
+  stängs av och säger varför, förblir av när den begärs, polygonerna ritas ur täckning, och
+  ett godkänt prov slår på den igen.
 - **Bilden mot referensen** (SPEC-11.3.2): en ny klass `polygons`, 60 listor av konvexa
   polygoner under klipp och över dukens kanter: 0,022 % av pixlarna mer än 2 nivåer ifrån med
   shaderns fyllning, 0,023 % när samma listor ritas ur täckning; 3,1 MB mot 47,2 MB till
@@ -113,41 +144,53 @@ för sig: på en mjukvaru-GL är klientens egen mjukvaruväg snabbare än GL-vä
   pixlarna skiljer sig alls, 0,101 % med mer än 2, största avvikelse 40, värsta bild 0,624 %
   (hopp 800 × 600). Samma tal till tre decimaler som i v0.3.1 (`d7d0d6c`, kört här i samma
   session). `frame_2000`, `random`, `strokes` och fönstrets komposition är också oförändrade.
-- **Gränserna** (klassen `large`): fyrtio ytor stora som duken ritas av kortet med shaderns
-  fyllning, 53 kB; tjugo sexhörningar likaså; sextio sexhörningar är mer än shadern fyller och
-  mer täckning än pipelinen rymmer, och ritas av processorvägen. Utan fyllningen gäller
-  täckningens gräns som förut.
+- **Gränserna** (klassen `large`, 1 100 × 1 000): tolv ytor stora som duken ritas av shadern;
+  av tjugo ritar den sexton och fyra kommer ur täckning; fyrtio är mer täckning än pipelinen
+  rymmer och ritas av processorvägen, med fyllningen eller utan; fem sexhörningar är shaderns.
+- **Storlek** (granskarens bygge av första versionen): klienten 24 725 440 byte, 274 560 under
+  taket i SPEC-12.3.1.
 
 ## Hot och risk
 
 - **En sida som vill sänka klienten** får inget nytt verktyg som inte är begränsat:
-  rasterbudgeten stoppar listan som förut, shaderns arbete har sin gräns, kanttabellen har en
-  (texturens största sida), och varje polygon kostar högst sexton texlar. Före ändringen kunde
-  en sida få huvudprocessen att rasterisera och ladda upp åtta dukar täckning per bild; nu
-  kostar samma polygoner några kilobyte.
-- **En drivrutin som räknar fel** fångas av provet vid start, om felet syns på de sex
+  rasterbudgeten stoppar listan som förut och shaderns arbete har sin gräns. Stora polygoner
+  kostar nu några kilobyte i stället för en duk täckning var (53 kB för fyrtio över duken).
+  Många små kostar mer i kanter än de gjorde i täckning: granskaren mätte 65 000
+  sextonhörningar om sju pixlar till 19,5 MB per bild mot 7,0 MB förut, och 65 000 trianglar
+  till 6,0 mot 6,0. Taket är sexton kanter per opkod och 65 536 opkoder per lista: 16,8 MB per
+  bild. Huvudprocessens eget arbete blev i granskarens värsta fall mindre än förut (44 mot
+  174 ms). En lika dyr lista utan polygoner fanns redan i v0.3.1 (32 klipp i varandra).
+- **En drivrutin som räknar fel** fångas av provet vid start, om felet syns på de elva
   polygonerna. Ett fel som bara syns på andra former fångas inte; `VY_NO_GPU_FILL` är vägen
-  runt.
+  runt, också för en drivrutin som inte tål provet.
 - **Avvikelse från referensen**: toleransen i SPEC-11.3.2 är orörd och testet är detsamma.
   Skillnaden mot förr är att täckningen för en polygon som klipps av dukens kant nu räknas som
   referensen räknar den (klippt mot duken) och inte mot opkodens fotavtryck.
 
 ## Inte prövat
 
-- **Inget grafikkort har kört shadern.** Allt GL här är Mesa llvmpipe. GLSL lovar att heltal
-  räknas i 32 bitar med omslag och att `>>` behåller tecknet; provet vid start är till för den
-  drivrutin som inte håller det.
-- **OpenGL ES-vägen** (`#version 300 es`, med `precision highp isampler2D`) är inte körd: ingen
-  maskin här eller i CI ger en ES-kontext.
-- Hur mycket fragmentarbetet kostar på ett svagt, inbyggt grafikkort i ett stort fönster. Det
-  är fyra delrader gånger polygonens kanter per pixel i dess fotavtryck.
+- **Inget grafikkort har kört shadern.** Allt GL här och hos granskaren är Mesa llvmpipe.
+  GLSL lovar att heltal räknas i 32 bitar; provet vid start är till för den drivrutin som
+  inte håller det.
+- **Gränsen för shaderns arbete** är inte mätt på något kort, varken vad 32 kanter per pixel
+  kostar eller om det är för snålt för en sida som behöver mer.
+- **OpenGL ES-vägen** (`#version 300 es`) har jag inte kört. Granskaren fick en ES-kontext av
+  Mesa genom att be om ES först, och GL-testet var grönt. Inget steg i CI gör det.
+- Vad provet vid start kostar på ett kort: elva små ritningar och elva avläsningar innan
+  första bilden.
 - Windows och macOS byggs av CI. macOS har ingen GL-väg och berörs inte.
 - Prestandagrinden (`bench --compare`) mäter mjukvaruvägarna, som inte är rörda: `fill.rs`
   byggs bara med GL-vägen.
+- Rättningarna efter granskningen är inte granskade om.
 
 ## Kvar
 
 - Streck ritas ur täckning (Dockors rutnät ovan).
 - `Shell::compose` kopierar fönstrets hela ram och nollställer sidans yta i varje bild av
   sidan: 3,0 ms per bild i 2560 × 1080 här, mätt i samma körningar (`docs/notes/bildtid.md`).
-- Mjukvaruvägen på en mjukvaru-GL (ovan).
+- Klienten väljer inte mjukvaruvägen på en mjukvaru-GL (ovan). Där är 32 klipp i varandra
+  också dyra: 0,4 s per bild i 1280 × 800 (granskning 0026:6), i v0.3.1 likaså.
+- Ett steg i CI som kör GL-testet i en ES-kontext.
+- Fotavtrycket för en opkod räknas i `f32`. Med en koordinat nära ±2²⁴ tappar det bråkdelen,
+  och referensen ritar då pixlar utanför det GL-vägen ritar (granskning 0026:6). Så var det
+  före ändringen också.
