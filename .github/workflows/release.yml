@@ -4,7 +4,7 @@
 # fäster allt vid en GitHub Release med genererade noteringar:
 #
 #   vy-<version>-<target>.zip   binärerna, studio.vyp bredvid vy-dev + LICENSE
-#   vy-site-<version>.zip       de nitton paketen (ett per utkast i conformance/manifests
+#   vy-site-<version>.zip       de tjugo paketen (ett per utkast i conformance/manifests
 #                               utom Studio, som bara körs lokalt av vy-dev), dev.key.pub
 #                               och previews/
 #   vy-conformance-<version>.zip  konformanssviten för andra klienter (SPEC-12.1.2,

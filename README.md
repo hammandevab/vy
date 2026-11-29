@@ -8,7 +8,7 @@ CSS, ingen JavaScript-motor.
 - `CLAUDE.md` – arbetsbeskrivning för agenterna som bygger klienten.
 - `crates/` – klienten i Rust. `modules/` – referensmoduler. `conformance/` – guldbilder.
 
-## Status: v0.3.0
+## Status: v0.3.1
 
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som
@@ -19,6 +19,7 @@ exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D och en testsida f
 varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
 att låta Claude Code bygga sidan (`docs/DEVELOPING.md`); `docs/SDK.md` är guiden till SDK:t.
 En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASING.md`).
+Vad v0.3.1 har som v0.3.0 saknar, och vad som inte är prövat: `docs/notes/v0.3.1.md`.
 
 Öppet (se `CLAUDE.md`, milstolparna, och `docs/notes/m5-slut.md`):
 
