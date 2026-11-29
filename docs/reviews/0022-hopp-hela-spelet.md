@@ -28,8 +28,12 @@ Obs: i `/home/claude/vy` ligger ändringar som inte är incheckade i `modules/ho
 `tests.rs` (kortets höjd räknas ur radernas längd; testet `the_card_holds_its_lines`). De är
 varken granskade eller mätta här; allt nedan gäller `d2f4beb`.
 
-**Rekommendation.** **Klar efter 0022:1, 0022:2, 0022:5 och texträttningarna i 0022:10**;
-testerna i 0022:3 bör följa med (fem korta), och 0022:4 är ägarens beslut. Det stora håller:
+**Rekommendation.** **Klar.** Ändrad efter uppföljningen sist på sidan: 0022:1, 0022:2, 0022:3,
+0022:5, 0022:6, 0022:7, 0022:8 och 0022:10 är rättade i `b766047`, 0022:9 delvis. Kvar är ägarens
+beslut i 0022:4 (prestandagrinden) och sex små fynd som inte hindrar (U1–U6). Ingen har ännu
+sett bilden röra sig, och ingen människa har spelat. Den första rekommendationen var **klar
+efter 0022:1, 0022:2, 0022:5 och texträttningarna i 0022:10**; testerna i 0022:3 bör följa med
+(fem korta), och 0022:4 är ägarens beslut. Det stora håller:
 alla 24 banor går att klara, native och wasm räknar lika på alla 24, ingen bild jag fick fram
 kostar över 6,32 M av 8 M, och takets räkning håller när jag tvingar fram det. Det som brister:
 
@@ -294,3 +298,177 @@ Träden håller vad sviten gav; ingen jämför dem med testet (0022:3).
 - Vad `vy_event` kostar när pilen hålls före start (en bana byggs per tryck); runtimen mäter
   bara bilder.
 - Två flikar mot samma lista (0022:8), och de oincheckade ändringarna i `/home/claude/vy`.
+
+## Uppföljning
+
+Av `b766047` (rättningarna) och `b251e76` (guldbilderna) ovanpå `d2f4beb`; `e35f062` är den här
+sidan som den skrevs. Arbetskopian flyttad till `b251e76` och modulen byggd om: 157 899 byte, byte
+för byte den i `target/wasm/`. Samma arbetssätt som ovan: egna konformansfall i riktiga runtimen,
+egna tester i modulen, fel inlagda ett i taget; arbetskopian är återställd. Nytt i
+`/tmp/review22-tools`: `gen_ui2u.py`, `ui_check_u.py`, `gen_strip2.py` till `gen_strip4.py`,
+`mutate_u.py`, testerna `r22u_*` i `scratch.rs`, resultat i `out/u_*.txt` och
+`out/mutants-u.txt`; `gen_ui.py` och `gen_ui3.py` skriver nu till `root-uiu` och `root-ui3u`.
+
+Grindarna: modulens 70 tester (70 av 70, 17 s), `cargo fmt --check`, wasm32-clippy och nu också
+nativ clippy rena; de sexton fallen diff 0,000 % mot de incheckade guldbilderna (dyraste bild
+5 740 831); de två `vy-cli`-testerna gröna; `tools/spec_trace.py` 143 av 143. Utanför
+`modules/hopp`, `conformance`, `docs` och `budget_tests.rs` är inget ändrat.
+
+**0022:1 – rättat, med en lucka kvar (U1).** Mina fall om igen i riktiga runtimen
+(`gen_ui2u.py`, `root-ui2u`): `flow-next-click-space` och `flow-next-click-enter` ger nu "Bana 2"
+med knappen "Paus", alltså ett lopp på den valda banan; två klick på "Nästa" och mellanslag ger
+bana 3 i lopp; ett klick på "Grafik" och mellanslag ger nivå 4 och ett lopp. I pausen fortsätter
+Enter och mellanslag efter ett klick på "Grafik"; vid fyren går Enter vidare och på slutkortet
+till start. Det som ska vara kvar är kvar: Tab till "Avsluta" och Enter avslutar loppet
+(`pause-tab3-quit-enter`: "Slut"), Tab till "Nästa" och Enter byter bana, Tab till "Paus" under
+loppet och Enter pausar, och nästa Enter fortsätter. Mellanslag hoppar under loppet vad som än
+har fokus. Ingen tangent gör två saker i något av de 41 fallen.
+
+**0022:2 – rättat.** `r22_play_through_all`: inga fall och inga träffar på någon av de 24 banorna
+i 16, 17, 17 ms. `play_through` kräver det nu själv, och utan raden `b.n -= 1` faller två tester
+(inlagt fel). Gränsen vid 40 ms står i `EXEMPEL.md` och i noteringarna som den är: inte prövad
+med en människa.
+
+**0022:3 – rättat.** De fem fel som ingenting fångade fångas nu av modulens tester: tidsbonusen
+utan golv och alla-mynt-bonus trots mynt kvar (`a_course_earns_what_it_gave`), hopp räknat från
+fötterna (`a_foe_is_jumped_on_from_its_upper_half`), inget skrivet vid fyren
+(`a_run_is_on_the_list_before_it_is_over`), gnistor efter taket
+(`specks_wait_when_there_is_no_room`). Testet för botens fall läser träden: jag ändrade liv, mynt,
+poäng och tid i `hopp-course19-max.json`, en i taget, och testet föll varje gång. Därför fångas
+också "en fiende ger 100" nu av modulens tester. De fem andra som bara bilderna såg ser
+fortfarande bara bilderna (och `vy-cli`-testet för de två talen i räkningen); det räcker. 27 nya
+fel riktade mot den nya koden: 22 fångas av modulens tester, resten står i U5.
+
+**0022:4 – ägarens beslut, oförändrat.** Noteringarna återger min tabell. Med modulen som den är
+nu (157 899 byte), två omgångar om 100: `compile.hopp` P50 176–199 ms mot 118–121 före grenen,
+regression båda gångerna; `compile-hit.hopp` P50 0,80–0,81 ms och P95 0,95–0,97 av budgetens
+1,00; `raster.page.hopp` 4,55–5,22 ms.
+
+**0022:5 – rättat.** `det-c24` i riktiga runtimen: "Framme!" och "Poäng 3 880 · bana 24 klarad."
+Nativt (`r22u_began`): från bana 23 "bana 23 till 24 klarade.", ett lopp som började på bana 1
+"Hela vägen!" och "alla 24 banor klarade.", och den som avslutar på bana 24 får "Slut" och
+"slutade på bana 24.".
+
+**0022:6 – rättat i sak; resterna står i U2 och U3.** 475 egna bilder (`gen_ui.py`: 19 fönster,
+från 320 × 196 och 2560 × 100 till 1280 × 800, fyra kort, sju sparade listor; `ui_check_u.py`):
+ingen rad når knapparna i något fall, inte heller med fem lopp om 4 294 967 295 poäng; raden
+nederst ritas aldrig över kortet; knapparna ligger inom fönstret från 240 pixlars höjd. Raden
+överst (`bar-c24-*`, tolv bredder från 320 till 800): ställningen slutar minst 12 pixlar före
+knappen i alla, och under 480 ritas inte sidans namn. En sparad lista med bana 255 läses som tom
+(`ui-ready-1280x800@1-max255`).
+
+**0022:7 – rättat.** `r22_free_fall_chain`: tangenten mot ögat hållen vid första banans andra
+flagga ger tre fall och slut (förut 46 fall för ett liv). `r22u_struck`: av 395 andra fall från
+en flagga är inget gratis utan en träff (tio var betalda av en träff på vägen). Vid kanten med en
+taggig bakom sig: träff 3 → 2, fallet 0,96 s senare gratis, nästa fall 2 → 1, nästa slut. En
+träff, 1,6 s stilla och sedan ett fall kostar. Inget nytt att utnyttja: efter fallet som en träff
+betalade ger skyddet inte fler gratis fall.
+
+**0022:8 – rättat.** `keep-cleared-reinit` säger nu "Topplista: 2 060 (bana 2)" efter att fliken
+lagts undan vid fyren och öppnats igen. Försök att ha sönder det, nativt (`r22u_record`,
+`out/u_record.txt`) och i runtimen (`gen_ui3.py`, `root-ui3u`): en full lista där loppet går in på
+plats 4 vid första fyren och plats 3 vid nästa (en post, de andra orörda); tre `vy_suspend` i rad
+i en paus, två på slutkortet och en på startkortet (ingen dubblett, inget skrivet för ett lopp
+som inte finns); ett andra lopp i samma sida som går om det första (det första står kvar); lika
+poäng som två äldre lopp (står sist av de tre); en full lista av bättre lopp (inget ändras);
+inget tjänat (inte på listan, "Inte på topplistan den här gången."); nekad lagring (listan i
+minnet, värden tillfrågas inte igen); platsen på slutkortet stämmer med listan. Två flikar skriver
+fortfarande över varandra; det står nu i `EXEMPEL.md`.
+
+**0022:9 – delvis; se U4.** Gränsen är flyttad till 4 under och 5 över och mitt värsta fönster
+står i testet (4,2 över där, 2,8 över i medel).
+
+**0022:10 – rättat.** Kommentaren vid `ROOM`, den dyraste bilden (6,32 M; med den nya modulen
+6 321 094 i samma fall), meningen om kopian, vad träden håller och "bara tangentbord" i
+`EXEMPEL.md` stämmer nu; `-course8` har `frames = 2`; nativ clippy är ren. Tre småsaker i U6.
+
+### Nya fynd
+
+**U1 – Låg. Tangentbordet först och sedan musen på samma knapp: tangenterna är fortfarande
+knappens.** `by_keys` ändras bara av `FOCUS`, och värden skickar ingen när ett klick träffar den
+nod som redan har fokus. `hole-tab4-next-click-space`: Tab fyra gånger (fokus på "Nästa"), ett
+klick på "Nästa" (bana 2), mellanslag: "Bana 3 av 24" och kortet kvar. Likadant med "Grafik"
+(`hole-tab1-level-click-level-space`: nivå 5, inget lopp) och vid fyren
+(`cleared-tab-level-click-level-enter`: Enter går inte vidare). Nativt: `r22u_keys`. Ett klick på
+en annan knapp eller på bilden ger tangenterna tillbaka till kortet (prövat). Smått i samma kod:
+vid fyren och på slutkortet, där mellanslag inte är kortets tangent, trycker mellanslag den
+knapp som klickades sist (`cleared-click-level-space`: nivå 4 blir 5).
+**Åtgärd:** `self.by_keys = false` vid varje `PointerDown`, och ett test med Tab, klick, mellanslag.
+
+**U2 – Låg. Kortet är högre än sin text: det täcker figuren i 800 × 600 och gömmer rader som
+skulle rymmas.** `CARD_CHAR` 8,4 är mockens bredd per tecken. Klientens typsnitt ger 6,7 för
+löpande text (51 tecken på 340 pixlar i raden överst) och omkring 7,9 för siffror, och en rad är
+17,5 hög mot `CARD_ROW` 20. För listan med de längsta talen träffar uppskattningen (tre rader);
+för allt annat är den för stor. Mellan sista raden och knapparna är det 55 pixlar på startkortet
+i 1280 × 800 och 800 × 600, där 18 vore exakt, och 48–100 i smala fönster. Två följder: i
+800 × 600 slutar startkortet vid y 392 (förut 338) och täcker figurens huvud, mot vad
+kommentaren i `layout` säger (guldbilden `hopp-800x600@1-unsaved.png`); och i 320 × 480 visas 5
+av startkortets 7 rader medan 100 pixlar står tomma över knapparna (`ui-ready-320x480@1-real`).
+`the_card_holds_its_lines` kan inte se det: i mocken är uppskattningen exakt.
+**Åtgärd:** mät raderna med `text_measure` i kortets bredd (sidan gör det redan för raden
+överst), eller sätt `CARD_CHAR` efter klientens typsnitt (7,9 håller för siffror) och `CARD_ROW`
+17,5.
+
+**U3 – Låg. I låga fönster blir fel rad kvar, det överhoppade finns inte i trädet, och i skalets
+minsta fönster sticker knapparna ut.** (a) Raderna hoppas över uppifrån. På startkortet blir
+banans rad kvar, vilket är rätt. På slutkortet och vid fyren blir "Enter går till start." och
+"Enter går vidare." kvar, och poängen, platsen och vad banan gav försvinner (104 av 475 fall har
+en enda rad, till exempel `ui-over-1280x260@1-real`). (b) Det som inte ritas registreras inte
+heller: de överhoppade raderna, raden nederst (borta i vila i 218 av 475 fall, bland dem hälften
+av fallen i 640 × 360) och sidans namn under 480 pixlar saknas i det semantiska trädet, fast
+raden överst lämnar hela ställningen i sin nod. SPEC-10.1.1 låter trädet vara helt också för det
+som inte syns. (c) Kortet behöver 228 pixlar. Skalets minsta fönster är 320 × 240 och
+adressfältet tar 44, så sidan får 196: knapparna ligger vid 172–208, 12 pixlar under kanten
+(`ui-*-320x196@1-*`; de syns och går att klicka). I 320 × 240 med en lista går kortets nederkant
+8 pixlar ut. Testet går ned till 320 × 240.
+**Åtgärd:** låt poängraden stå sist på slutkortet och vid fyren; registrera noderna också för det
+som inte ritas; lägg 320 × 196 i testet.
+
+**U4 – Låg. 0022:9: den nya gränsen är satt där min mätning råkade sluta, och den håller inte
+längre bort.** Jag mätte bilden efter start på nivå 2 och 3 i 3 661 remsor (`gen_strip2.py` till
+`gen_strip4.py`). I samma höjd som testets fönster: 4,86 över i 5120 × 100 på bana 22 (raden säger
+27 %, bilden kostade 22,1 %). I bredare och lägre remsor: 5,75 i 12000 × 120, 5,37 i 7000 × 30;
+18 av 441 fall över 5. I fönster klienten kan visa (sidan minst 196 hög; 196 fall upp till 10240
+brett) är det som mest 4,48, så där håller 5. Under är oförändrat: som mest 2,4 i 97 824 bilder
+om igen (`r22_gap_bot` på bana 3, 16, 22 och 24), 2,94 förut. Är det ett ärligt sätt att avgöra
+saken? Riktningen är ofarlig, sidan tror att bilden kostar mer än den gör, och texten säger rakt
+ut att talen inte är ompassade. Det som inte stämmer är "som mest 4,2 över" och "fönster av alla
+former" bredvid en gräns på 5. Och felet är inte brus: i testets egen remsa ligger räkningen 2,8
+över i medel, vilket en ompassning av molnens del skulle ta bort.
+**Åtgärd:** passa om det som molnen kostar; eller håll bara "under" som gräns, säg att "över"
+gäller fönster som klienten kan visa (4,5 mätt), och skriv 4,9 och 5,8 för remsorna.
+
+**U5 – Låg. Tre luckor i de nya testerna.** Av de 27 nya felen fångas fem av ingenting
+(`mutate_u.py`, `out/mutants-u.txt`):
+
+| Fel | Vad det säger |
+| --- | --- |
+| kortets tangenter gäller inte vid fyren och på slutkortet | 0022:1 är prövat på startkortet och i pausen, inte på de två andra korten |
+| ett fall är gratis hur långt efter en träff som helst (`!self.struck`) | inget test faller efter att skyddet gått ut |
+| "Framme!" också när loppet avslutas på bana 24 (`last` utan `won`) | inget test avslutar på sista banan |
+| `decode` godtar en tom plats med bana | ofarligt: ett värde sidan aldrig skriver |
+| `by_keys` står kvar när fokus lämnar knappen | likvärdigt: regeln sist i `event` gör då samma sak som den nya grenen |
+
+**Åtgärd:** tre korta tester: klick på "Grafik" vid fyren och på slutkortet, sedan Enter; träff,
+1,5 s, fall, ett liv till borta; "Avsluta" på bana 24 ger "Slut".
+
+**U6 – Låg (text).** (a) Nivåtabellen i `EXEMPEL.md`: kortets bilder kostar nu 12 000 mer (raden
+överst mäter sina former), så bränslet är 0,73, 1,53, 2,79, 4,03 och 5,11 M; tabellen har de
+gamla talen, en enhet lägre i sista siffran. (b) "som mest 4,2 över" (U4). (c) `hopp-spel.md` har
+kvar "Spelet styrs bara med tangentbord." under "Inte gjort".
+
+### Det som höll, och det jag inte prövade
+
+- Native och wasm räknar lika också med de nya reglerna: botens skript för alla 24 banor (samma
+  tangenter som förut, bild för bild) ger samma slutrader, och de 117 stoppen mitt i loppen
+  likaså.
+- Budgeten: de 144 tyngsta fallen ur sökningen från starten om igen, dyraste bild 6 321 094
+  (3 749 mer än förut, samma fall); botens spel på fyra banor bild för bild (48 spel) som mest
+  6 134 000, raden som mest 2,4 under och 3,9 över där.
+- Guldbilderna, öppnade: `hopp-1280x800@1`, `-course8`, `-paused` och `-unsaved`. Korten har sina
+  rader i den nya ordningen, raden överst i det smala fönstret är "B1 · 3 liv · 0" utan sidans
+  namn, inget är ritat över något annat. Det enda att anmärka är U2.
+- Inte prövat: hela svepet om 9 480 fall är inte kört om (bara de tyngsta, remsorna och korten);
+  `cargo test --workspace` och arbetsytans clippy; GL och fönstret; en lång lista utan lagring i
+  klientens typsnitt (går inte att förinställa; bara i mocken); två flikar. Ingen har sett bilden
+  röra sig, och ingen människa har spelat.
