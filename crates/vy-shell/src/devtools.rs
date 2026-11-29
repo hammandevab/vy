@@ -288,9 +288,15 @@ pub fn op_rect(display_list: &[u8], n: usize, text: &mut TextEngine) -> Option<R
     }
 }
 
-/// The "Display list" pane: totals, counts and bytes per opcode, then
-/// every op (up to [`MAX_LINES`]), the selected one strong.
-pub fn display_list_lines(display_list: &[u8], selected: Option<usize>) -> Vec<Line> {
+/// The "Display list" pane: totals, counts and bytes per opcode, what
+/// the window's last frames took (`pace`, the lines of
+/// [`crate::pace::Meter`]; none in a headless shell), then every op (up
+/// to [`MAX_LINES`]), the selected one strong.
+pub fn display_list_lines(
+    display_list: &[u8],
+    selected: Option<usize>,
+    pace: &[String],
+) -> Vec<Line> {
     let ops = ops(display_list);
     let mut out = vec![Line::strong(format!(
         "{} opkoder, {} byte",
@@ -311,6 +317,10 @@ pub fn display_list_lines(display_list: &[u8], selected: Option<usize>) -> Vec<L
         out.push(Line::plain(format!("  {name}: {n} st, {bytes} byte")));
     }
     out.push(Line::plain(""));
+    if !pace.is_empty() {
+        out.extend(pace.iter().map(Line::plain));
+        out.push(Line::plain(""));
+    }
     for (i, o) in ops.iter().enumerate().take(MAX_LINES) {
         let mut line = Line::button(
             format!("#{i} {} {} ({} B)", o.name, o.detail, o.bytes),
@@ -527,7 +537,7 @@ mod tests {
             bytes.len(),
             "every byte but END"
         );
-        let lines = display_list_lines(&bytes, Some(2));
+        let lines = display_list_lines(&bytes, Some(2), &[]);
         assert_eq!(lines[0].text, format!("5 opkoder, {} byte", bytes.len()));
         assert!(lines.iter().any(|l| l.text == "  RECT: 2 st, 50 byte"));
         let text_line = lines
@@ -544,9 +554,25 @@ mod tests {
         assert_eq!((r.x, r.y), (5.0, 6.0));
         assert!(r.w > 10.0 && r.h > 10.0);
         assert_eq!(op_rect(&bytes, 99, &mut engine), None);
-        assert!(display_list_lines(b"garbage", None)[0]
+        assert!(display_list_lines(b"garbage", None, &[])[0]
             .text
             .starts_with("0 opkoder"));
+        // What the window's frames took stands between the counts and
+        // the ops, as it was given.
+        let pace = [
+            String::from("Bildtid i fönstret, 2 bilder:"),
+            String::from("  rita: P50 1,0 ms, P95 1,0"),
+        ];
+        let with = display_list_lines(&bytes, Some(2), &pace);
+        assert_eq!(with.len(), lines.len() + 3);
+        let at = with.iter().position(|l| l.text == pace[0]).unwrap();
+        assert_eq!(with[at + 1].text, pace[1]);
+        assert_eq!(
+            (with[at - 1].text.as_str(), with[at + 2].text.as_str()),
+            ("", "")
+        );
+        assert!(with[at].command.is_none() && !with[at].strong);
+        assert!(with[at + 3].text.starts_with("#0 RECT"));
     }
 
     /// SPEC-11.4.1, SPEC-10.1.1: the "Semantik" pane shows the tree with

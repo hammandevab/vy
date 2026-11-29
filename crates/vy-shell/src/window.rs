@@ -21,6 +21,7 @@
 use crate::compose::to_xrgb;
 use crate::external::SystemOpener;
 use crate::keymap::{hid_code, modifier_bits};
+use crate::pace;
 use crate::page::Source;
 use crate::paths::{data_dir, scratch_dir};
 use crate::shell::{Config, Cursor, Shell, Waker, FRAME_MS};
@@ -73,6 +74,9 @@ struct App {
     modifiers: ModifiersState,
     held: Vec<i32>,
     next_tick: Instant,
+    /// When the last frame was shown, for the time between frames
+    /// (`pace`).
+    last_shown: Option<Instant>,
     title: String,
     cursor: Cursor,
     ime_allowed: bool,
@@ -174,9 +178,20 @@ impl App {
     /// handed to the window system as damage; a frame that changed
     /// nothing is presented whole, for an expose.
     fn present(&mut self, el: &ActiveEventLoop) {
+        let started = Instant::now();
         if let (Some(g), Some(shell)) = (self.gpu.as_mut(), self.shell.as_mut()) {
             match gpu::present(g, shell, &mut self.presented, &mut self.gpu_page) {
-                Ok(()) => return,
+                Ok((drawn, page)) => {
+                    let shown = Instant::now();
+                    shell.presented(pace::Sample {
+                        since: self.last_shown.map(|at| shown - at),
+                        draw: drawn - started,
+                        show: shown - drawn,
+                        page,
+                    });
+                    self.last_shown = Some(shown);
+                    return;
+                }
                 Err(e) => self.leave_gpu(el, e),
             }
         }
@@ -204,10 +219,21 @@ impl App {
             Some(a) => to_xrgb_area(frame, &mut buffer, a),
             None => {}
         }
+        let drawn = Instant::now();
         let _ = match changed.and_then(Area::rect) {
             Some(rect) => buffer.present_with_damage(&[rect]),
             None => buffer.present(),
         };
+        // On this path the shell draws the page into its own frame: the
+        // time is in `draw`, and there is nothing to say of a GPU.
+        let shown = Instant::now();
+        shell.presented(pace::Sample {
+            since: self.last_shown.map(|at| shown - at),
+            draw: drawn - started,
+            show: shown - drawn,
+            page: None,
+        });
+        self.last_shown = Some(shown);
     }
 }
 
@@ -668,7 +694,9 @@ fn to_xrgb_area(img: &RgbaImage, out: &mut [u32], area: Area) {
 #[cfg(all(feature = "gl", not(target_os = "macos")))]
 mod gpu {
     use super::Presented;
+    use crate::pace::PageDraw;
     use crate::shell::Shell;
+    use std::time::Instant;
     use winit::event_loop::ActiveEventLoop;
     use winit::window::{Window, WindowAttributes};
 
@@ -710,16 +738,21 @@ mod gpu {
     /// is a page's display list, in the main process (SPEC-9.1.2), and
     /// the CPU path, whose own last link is guarded the same way, draws
     /// it from then on.
+    /// `Ok`: when the last GL call of the drawing was issued, before
+    /// the swap, and how the page was drawn if it was drawn again
+    /// (`pace`).
     pub fn present(
         g: &mut Gpu,
         shell: &mut Shell,
         presented: &mut Presented,
         page: &mut Page,
-    ) -> Result<(), String> {
+    ) -> Result<(Instant, Option<PageDraw>), String> {
         crate::gl::guarded("drawing", || {
             let changed = presented.update(shell.frame()).map(|a| (a.y0, a.y1));
-            g.compose(shell, changed, page).map_err(|e| e.to_string())?;
-            g.swap().map_err(|e| e.to_string())
+            let drew = g.compose(shell, changed, page).map_err(|e| e.to_string())?;
+            let drawn = Instant::now();
+            g.swap().map_err(|e| e.to_string())?;
+            Ok((drawn, drew))
         })
     }
 }
@@ -728,7 +761,9 @@ mod gpu {
 #[cfg(not(all(feature = "gl", not(target_os = "macos"))))]
 mod gpu {
     use super::Presented;
+    use crate::pace::PageDraw;
     use crate::shell::Shell;
+    use std::time::Instant;
     use winit::event_loop::ActiveEventLoop;
     use winit::window::{Window, WindowAttributes};
 
@@ -757,7 +792,7 @@ mod gpu {
         _: &mut Shell,
         _: &mut Presented,
         _: &mut Page,
-    ) -> Result<(), String> {
+    ) -> Result<(Instant, Option<PageDraw>), String> {
         match *g {}
     }
 }
@@ -797,6 +832,7 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         modifiers: ModifiersState::empty(),
         held: Vec::new(),
         next_tick: Instant::now(),
+        last_shown: None,
         title: String::new(),
         cursor: Cursor::Arrow,
         ime_allowed: false,

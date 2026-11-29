@@ -28,6 +28,7 @@ pub mod ipc;
 pub mod keymap;
 pub mod markdown;
 pub mod netlimit;
+pub mod pace;
 pub mod page;
 pub mod paths;
 pub mod process;
@@ -2131,6 +2132,83 @@ mod tests {
         shell.pointer_move(close.x + 4.0, close.y + 4.0);
         shell.pointer_button(button::PRIMARY, true);
         assert!(!shell.find_open());
+        shell.shutdown();
+    }
+
+    /// Devtools show what the window's frames took (`pace`): the lines
+    /// stand in the "Display list" pane, and the panel is drawn again
+    /// when they change, which is once in [`crate::pace::REFRESH`]
+    /// frames and only while that pane shows, so that looking at the
+    /// numbers does not add to them. This is where the frame rate and
+    /// the time to draw are read on a machine with a GPU.
+    #[test]
+    fn devtools_show_what_the_windows_frames_took() {
+        use crate::devtools::Pane;
+        use crate::pace::{Sample, REFRESH};
+        use crate::shell::hid;
+        use std::time::Duration;
+        let mut shell = headless_shell(None, 900.0, 600.0, 1.0).unwrap();
+        shell.open_tab(Some(local("hello")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let sample = Sample {
+            since: Some(Duration::from_millis(16)),
+            draw: Duration::from_micros(2_000),
+            show: Duration::from_micros(1_000),
+            page: None,
+        };
+        // Closed, a frame taken in asks for nothing to be drawn.
+        shell.frame();
+        assert!(!shell.needs_redraw());
+        shell.presented(Sample {
+            since: None,
+            ..sample
+        });
+        assert!(!shell.needs_redraw());
+        assert!(shell.key(hid::F12, true, 0, false));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        shell.frame();
+        assert_eq!(shell.devtools_pane(), Some(Pane::DisplayList));
+        let texts = |shell: &crate::shell::Shell| -> Vec<String> {
+            shell.devtools_lines().into_iter().map(|l| l.text).collect()
+        };
+        assert!(texts(&shell).contains(&"Bildtid i fönstret, 1 bild:".to_string()));
+        // The frames until the lines are made again change nothing in
+        // the panel; the frame that makes them has it drawn.
+        for _ in 0..REFRESH - 1 {
+            shell.presented(sample);
+            assert!(!shell.needs_redraw());
+        }
+        shell.presented(sample);
+        assert!(shell.needs_redraw());
+        let lines = texts(&shell);
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with("Bildtid i fönstret, "))
+            .unwrap();
+        assert_eq!(
+            lines[at..at + 4],
+            [
+                format!("Bildtid i fönstret, {} bilder:", REFRESH + 1),
+                "  mellan bilder: medel 16,0 ms (63 bilder/s), P50 16,0, P95 16,0".to_string(),
+                "  rita: P50 2,0 ms, P95 2,0".to_string(),
+                "  visa: P50 1,0 ms, P95 1,0".to_string(),
+            ]
+        );
+        // Then the window the frames were drawn in; a headless shell has
+        // no path of the window's to name.
+        assert_eq!(lines[at + 4], "  fönstret: 900 × 600 px, skala 1,00");
+        assert_eq!(lines[at + 5], "");
+        assert!(lines[0].ends_with(" byte"), "the counts are still first");
+        // Another pane does not show them, and is not drawn again for
+        // them.
+        shell.frame();
+        shell.set_devtools_pane(Pane::Log);
+        shell.frame();
+        for _ in 0..2 * REFRESH {
+            shell.presented(sample);
+            assert!(!shell.needs_redraw());
+        }
+        assert!(!texts(&shell).iter().any(|l| l.starts_with("Bildtid")));
         shell.shutdown();
     }
 

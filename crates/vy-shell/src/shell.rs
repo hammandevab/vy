@@ -563,6 +563,8 @@ pub struct Shell {
     layer: Option<LayerPlace>,
     /// The window's raster path, for the tabs' logs (devtools).
     raster_line: Option<String>,
+    /// What the window's last frames took (devtools, "Display list").
+    pace: crate::pace::Meter,
     /// The chrome as last rasterized: its list and pixels, reused while
     /// the list is the same (a page frame changes nothing in it).
     chrome_cache: Option<(Vec<u8>, u32, u32, RgbaImage)>,
@@ -645,6 +647,7 @@ impl Shell {
             page_layer: false,
             layer: None,
             raster_line: None,
+            pace: crate::pace::Meter::default(),
             chrome_cache: None,
             pointer: (-1.0, -1.0),
             in_page: false,
@@ -2388,6 +2391,43 @@ impl Shell {
         }
     }
 
+    /// The window presented a frame, and what that took: kept for
+    /// devtools, whose "Display list" pane shows what the last frames
+    /// took. The pane is drawn again when its lines change, which is
+    /// once in [`crate::pace::REFRESH`] frames, so that looking at the
+    /// numbers does not change them.
+    pub fn presented(&mut self, sample: crate::pace::Sample) {
+        let shown = self
+            .devtools
+            .as_ref()
+            .is_some_and(|d| d.pane == Pane::DisplayList);
+        if self.pace.add(sample) && shown {
+            self.frame_dirty = true;
+        }
+    }
+
+    /// What the window's last frames took, with the window they were
+    /// drawn in and the path that draws it: all a reader needs to say
+    /// why a page gets the frames a second it gets. Nothing before the
+    /// window has presented a frame, as in a headless shell.
+    fn pace_lines(&self) -> Vec<String> {
+        let mut lines = self.pace.lines().to_vec();
+        if lines.is_empty() {
+            return lines;
+        }
+        let (w, h) = physical(self.width, self.height, self.scale);
+        let scale = (self.scale * 100.0).round() as u32;
+        lines.push(format!(
+            "  fönstret: {w} × {h} px, skala {},{:02}",
+            scale / 100,
+            scale % 100
+        ));
+        if let Some(path) = &self.raster_line {
+            lines.push(format!("  väg: {path}"));
+        }
+        lines
+    }
+
     /// The page of [`Shell::page_layer`] could not be drawn: its display
     /// list is refused, as the reference refuses it. Logged in the tab as
     /// when the shell draws the page itself; the window shows no page.
@@ -3512,6 +3552,7 @@ impl Shell {
             Pane::DisplayList => devtools::display_list_lines(
                 tab.map_or(&[][..], |t| &t.display_list),
                 d.selected_op,
+                &self.pace_lines(),
             ),
             Pane::Semantic => {
                 devtools::tree_lines(tab.map_or(&[][..], |t| &t.sem), tab.and_then(|t| t.focus))

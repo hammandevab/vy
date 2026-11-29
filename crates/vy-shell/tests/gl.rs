@@ -656,8 +656,35 @@ mod imp {
         let (w, h) = (shell.frame().width, shell.frame().height);
         // Every row of the frame is sent: this is not the frame the
         // context composited last.
-        ctx.compose(shell, Some((0, h)), page)
+        let drew = ctx
+            .compose(shell, Some((0, h)), page)
             .map_err(|e| format!("{what}: {e}"))?;
+        // What the composition says of a page it drew, for the window's
+        // frame times (`vy_shell::pace`): the canvas, what went to the
+        // GPU and who drew it; and a page is drawn once for a list.
+        if let Some(d) = drew {
+            let whole = d.width as usize * d.height as usize * 4;
+            let told = d.width > 0
+                && d.height > 0
+                && d.took >= d.build
+                && match d.by {
+                    vy_shell::pace::Drawer::Gpu => d.instances > 0 && d.upload_bytes > 0,
+                    vy_shell::pace::Drawer::CpuUploaded => {
+                        d.instances == 0 && d.upload_bytes == whole
+                    }
+                };
+            if !told {
+                return Err(format!("{what}: the page's drawing is reported as {d:?}"));
+            }
+        }
+        let again = ctx
+            .compose(shell, None, page)
+            .map_err(|e| format!("{what}: {e}"))?;
+        if again.is_some() {
+            return Err(format!(
+                "{what}: the page was drawn again for the same list"
+            ));
+        }
         Ok(window(ctx, w, h))
     }
 

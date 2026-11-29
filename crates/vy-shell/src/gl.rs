@@ -18,6 +18,7 @@
 //! a panic anywhere in the setup, ours or a library's ([`guarded`];
 //! granskning 0011:1).
 
+use crate::pace::{Drawer, PageDraw};
 use crate::shell::Shell;
 use glow::HasContext;
 use glutin::config::{Config, ConfigTemplateBuilder, GlConfig};
@@ -140,22 +141,25 @@ impl GlContext {
     /// framebuffer holds then is an earlier picture, perhaps another
     /// tab's (granskning 0011:3). `changed` is the rows of the frame (top
     /// down, `y0..y1`) that differ from the last one composited here.
-    /// `Err`: leave the GL path.
+    /// `Ok` says how the page was drawn when it was drawn here, for the
+    /// window's frame times ([`crate::pace`]). `Err`: leave the GL path.
     pub fn compose(
         &mut self,
         shell: &mut Shell,
         changed: Option<(u32, u32)>,
         page: &mut PageState,
-    ) -> Result<(), GlError> {
+    ) -> Result<Option<PageDraw>, GlError> {
         self.alive()?;
         shell.frame();
         let mut at = None;
         let mut report = None;
         let mut refused = None;
+        let mut drawn = None;
         if let Some(layer) = shell.page_layer() {
             let p = layer.place;
             if page.version != Some(layer.version) {
                 let before = layer.raster.path();
+                let started = std::time::Instant::now();
                 page.shows = match layer.raster.render_gl(
                     &self.gl,
                     &mut self.raster,
@@ -168,6 +172,30 @@ impl GlContext {
                 ) {
                     Ok(r) => {
                         report = Some((p.tab, r, before));
+                        // A frame the pipeline does not draw was drawn
+                        // by the CPU path and its picture uploaded.
+                        let stats = self.raster.stats();
+                        drawn = Some(if layer.raster.info().gpu {
+                            PageDraw {
+                                by: Drawer::Gpu,
+                                width: p.width,
+                                height: p.height,
+                                upload_bytes: stats.upload_bytes,
+                                instances: stats.instances,
+                                took: started.elapsed(),
+                                build: stats.build,
+                            }
+                        } else {
+                            PageDraw {
+                                by: Drawer::CpuUploaded,
+                                width: p.width,
+                                height: p.height,
+                                upload_bytes: p.width as usize * p.height as usize * 4,
+                                instances: 0,
+                                took: started.elapsed(),
+                                build: std::time::Duration::ZERO,
+                            }
+                        });
                         true
                     }
                     // A list the reference refuses too: nothing to show,
@@ -194,7 +222,8 @@ impl GlContext {
         if let Some((tab, why)) = refused {
             shell.page_not_drawn(tab, &why);
         }
-        self.raster.present(&self.gl, shell.frame(), changed, at)
+        self.raster.present(&self.gl, shell.frame(), changed, at)?;
+        Ok(drawn)
     }
 
     /// `Err` when the driver says the context was lost to a graphics
