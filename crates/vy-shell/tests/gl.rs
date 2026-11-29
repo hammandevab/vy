@@ -367,6 +367,68 @@ mod imp {
         dl.bytes().to_vec()
     }
 
+    /// Filled polygons the way a page draws a world of faces (`hopp`,
+    /// `dockor`): convex, of three to six corners, small and large, on
+    /// the canvas and across its edges, opaque and not, some under plain
+    /// and rounded clips. Every one is the shader's to fill.
+    fn polygon_list(g: &mut Gen, w: f32, h: f32) -> Vec<u8> {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.rect(0.0, 0.0, w, h, 0.0, g.color() | 0xFF).unwrap();
+        let mut depth = 0;
+        for _ in 0..(30 + g.below(50)) {
+            match g.below(12) {
+                0 if depth < 3 => {
+                    let radius = if g.below(2) == 0 { 0.0 } else { g.length(12.0) };
+                    let (x, y) = (g.coord(w), g.coord(h));
+                    dl.clip_push(x, y, g.length(w), g.length(h), radius)
+                        .unwrap();
+                    depth += 1;
+                }
+                1 if depth > 0 => {
+                    dl.clip_pop().unwrap();
+                    depth -= 1;
+                }
+                _ => {
+                    let n = 3 + g.below(4) as usize;
+                    // One in six is as large as the canvas.
+                    let big = g.below(6) == 0;
+                    let (rx, ry) = if big {
+                        (g.length(w), g.length(h))
+                    } else {
+                        (g.length(w / 6.0), g.length(h / 6.0))
+                    };
+                    let (cx, cy) = (g.coord(w), g.coord(h));
+                    let mut angles: Vec<f32> =
+                        (0..n).map(|_| g.below(6283) as f32 / 1000.0).collect();
+                    angles.sort_by(f32::total_cmp);
+                    let mut cmds: Vec<PathCmd> = angles
+                        .iter()
+                        .enumerate()
+                        .map(|(i, a)| {
+                            let (x, y) = (cx + rx * a.cos(), cy + ry * a.sin());
+                            if i == 0 {
+                                PathCmd::MoveTo(x, y)
+                            } else {
+                                PathCmd::LineTo(x, y)
+                            }
+                        })
+                        .collect();
+                    // A page closes its faces, or leaves it to the fill.
+                    if g.below(2) == 0 {
+                        cmds.push(PathCmd::Close);
+                    }
+                    dl.path(g.color(), 0.0, &cmds).unwrap();
+                }
+            }
+        }
+        for _ in 0..depth {
+            dl.clip_pop().unwrap();
+        }
+        dl.end().unwrap();
+        dl.bytes().to_vec()
+    }
+
     /// `count` filled shapes that each reach over the whole of a `w` × `h`
     /// canvas, corner to corner, in different colours: what a page that
     /// draws a world in perspective sends when the eye is close to a
@@ -387,6 +449,32 @@ mod imp {
                 PathCmd::Close,
             ];
             let color = 0x6ED3_A8FF ^ (n.wrapping_mul(0x0123_4500) & 0x3F3F_3F00);
+            dl.path(color, 0.0, &shape).unwrap();
+        }
+        dl.end().unwrap();
+        dl.bytes().to_vec()
+    }
+
+    /// `count` six-sided faces over the whole of a `w` × `h` canvas, each
+    /// a little inside the one before: six edges for the shader to walk
+    /// for every pixel of the canvas.
+    fn spanning_hexagons(w: f32, h: f32, count: u32) -> Vec<u8> {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.rect(0.0, 0.0, w, h, 0.0, 0x2E8A_D4FF).unwrap();
+        for n in 0..count {
+            let i = n as f32 * 2.0;
+            // A corner up and one down: no side lies along a row, so
+            // all six are edges.
+            let shape = [
+                PathCmd::MoveTo(w / 2.0, i),
+                PathCmd::LineTo(w - i, h * 0.25),
+                PathCmd::LineTo(w - i, h * 0.75),
+                PathCmd::LineTo(w / 2.0, h - i),
+                PathCmd::LineTo(i, h * 0.75),
+                PathCmd::LineTo(i, h * 0.25),
+            ];
+            let color = 0xD98A_3CFF ^ (n.wrapping_mul(0x0123_4500) & 0x3F3F_3F00);
             dl.path(color, 0.0, &shape).unwrap();
         }
         dl.end().unwrap();
@@ -679,9 +767,15 @@ mod imp {
                 && d.height > 0
                 && d.took >= d.build
                 && match d.by {
-                    vy_shell::pace::Drawer::Gpu => d.instances > 0 && d.upload_bytes > 0,
+                    vy_shell::pace::Drawer::Gpu => {
+                        d.instances > 0
+                            && d.upload_bytes > 0
+                            && d.fills + d.coverage_paths <= d.instances
+                    }
                     vy_shell::pace::Drawer::CpuUploaded => {
-                        d.instances == 0 && d.upload_bytes == whole
+                        d.instances == 0
+                            && d.upload_bytes == whole
+                            && d.fills + d.coverage_paths == 0
                     }
                 };
             if !told {
@@ -1110,6 +1204,13 @@ mod imp {
         if let Err(e) = ctx.alive() {
             failures.push(format!("a live context is reported lost: {e}"));
         }
+        // The shader fills polygons on this context: its fill gave the
+        // reference's bytes when the pipeline was built.
+        match ctx.raster.fills() {
+            Ok(true) => {}
+            Ok(false) => failures.push("the shader's fill is off".into()),
+            Err(why) => failures.push(format!("the shader's fill failed its check: {why}")),
+        }
         let mut budget = None;
         let mut check = |class: &str, d: &Diff, what: &str| {
             if d.share() > DIFFERING_SHARE {
@@ -1233,6 +1334,95 @@ mod imp {
         }
         lines.push(strokes.line("strokes"));
 
+        // Filled polygons, which the shader fills from their edges with
+        // the reference's own scan conversion (`vy_render::fill`): no
+        // coverage is rasterized on the CPU for them. Each list is drawn
+        // again with the fill turned off, every polygon from a coverage
+        // texture as before the shader filled any: the shader's picture
+        // is no further from the reference than that one.
+        let mut fill_failures: Vec<String> = Vec::new();
+        let mut polygons = Class::default();
+        let mut from_coverage = Class::default();
+        let mut g = Gen(0x5DEE_CE66_D1CE_4E5B);
+        let mut r = Renderer::new(RasterPath::Fast);
+        let mut r_off = Renderer::new(RasterPath::Fast);
+        let (mut bytes_on, mut bytes_off) = (0usize, 0usize);
+        for case in 0..60 {
+            let (w, h) = [(320u32, 200u32), (257, 129), (160, 300), (640, 400)][case % 4];
+            let scale = [1.0f32, 1.5, 2.0][(case / 4) % 3];
+            let list = polygon_list(&mut g, w as f32 / scale, h as f32 / scale);
+            let (d, gpu, stats) = compare(ctx, &mut r, &list, w, h, scale, &mut t, &none)?;
+            let what = format!("case {case} {w}x{h}@{scale}");
+            check("polygons", &d, &what);
+            if !gpu || stats.fills == 0 || stats.coverage_paths != 0 {
+                fill_failures.push(format!(
+                    "polygons {what}: {} polygons filled by the shader, {} paths from coverage (on GL: {gpu})",
+                    stats.fills, stats.coverage_paths
+                ));
+            }
+            bytes_on += stats.upload_bytes;
+            let filled = stats.fills;
+            polygons.add(d, what.clone(), gpu, stats);
+            ctx.raster.set_fills(false);
+            let off = compare(ctx, &mut r_off, &list, w, h, scale, &mut t, &none);
+            ctx.raster.set_fills(true);
+            let (d, gpu, stats) = off?;
+            // Coverage is made for every polygon the shader filled, and
+            // for one it had nothing to draw of.
+            if !gpu || stats.fills != 0 || stats.coverage_paths < filled {
+                fill_failures.push(format!(
+                    "polygons {what}, the fill off: {} polygons filled by the shader, {} paths from coverage, {filled} with the fill on (on GL: {gpu})",
+                    stats.fills, stats.coverage_paths
+                ));
+            }
+            bytes_off += stats.upload_bytes;
+            from_coverage.add(d, what, gpu, stats);
+        }
+        lines.push(polygons.line("polygons"));
+        lines.push(from_coverage.line("(coverage)"));
+        lines.push(format!(
+            "polygons   handed to the GPU: {:.1} MB with the shader's fill, {:.1} MB as coverage",
+            bytes_on as f64 / 1e6,
+            bytes_off as f64 / 1e6
+        ));
+        // Coverage clipped to an op's footprint is now and then a level
+        // nearer the reference by chance; one pixel in ten thousand is
+        // allowed for that.
+        if polygons.sum.over > from_coverage.sum.over + polygons.sum.pixels / 10_000 {
+            fill_failures.push(format!(
+                "polygons: {} pixels differ by more than {CHANNEL_DELTA} with the shader's fill, {} from coverage",
+                polygons.sum.over, from_coverage.sum.over
+            ));
+        }
+        if bytes_on * 4 > bytes_off {
+            fill_failures.push(format!(
+                "polygons: {bytes_on} bytes handed to the GPU with the shader's fill, {bytes_off} as coverage"
+            ));
+        }
+        // And the fill alone, exactly: polygons drawn one at a time,
+        // black on white, every pixel the byte `vy_render::fill` computes
+        // for it (the check the pipeline runs on six when it is built).
+        let exact = ctx
+            .raster
+            .check_fills(&ctx.gl, 600)
+            .map_err(|e| format!("the fill check: {e}"))?;
+        lines.push(format!(
+            "fill       {} polygons alone, {} pixels: {} not the reference's byte",
+            exact.polygons, exact.pixels, exact.differing
+        ));
+        if exact.differing != 0 || exact.polygons < 400 {
+            fill_failures.push(format!(
+                "the shader's fill: {} of {} pixels of {} polygons are not the reference's byte{}",
+                exact.differing,
+                exact.pixels,
+                exact.polygons,
+                exact
+                    .first
+                    .map(|f| format!(", first {f}"))
+                    .unwrap_or_default()
+            ));
+        }
+
         // Shapes as large as the window (granskning 0021). One that spans
         // a window wider than the 2048 texels the paths' coverage used to
         // be packed into is still the GPU's to draw; and when a frame's
@@ -1243,27 +1433,81 @@ mod imp {
         let mut large = Class::default();
         let mut wide_on_cpu = None;
         let mut much_on_gpu = None;
-        let mut r = Renderer::new(RasterPath::Fast);
-        {
+        // The shapes are polygons, and the shader fills them: with its
+        // fill there is no coverage to hold, and both frames are the
+        // GPU's. The limits of coverage are tried with the fill off.
+        for fills in [true, false] {
+            ctx.raster.set_fills(fills);
+            let mut r = Renderer::new(RasterPath::Fast);
+            let how = if fills { "" } else { ", from coverage" };
             let (w, h) = (2600u32, 240u32);
             let list = spanning_list(w as f32, h as f32, 3);
-            let (d, gpu, stats) = compare(ctx, &mut r, &list, w, h, 1.0, &mut t, &none)?;
-            let what = format!("3 shapes across {w}x{h}");
+            let (d, gpu, stats) = match compare(ctx, &mut r, &list, w, h, 1.0, &mut t, &none) {
+                Ok(v) => v,
+                Err(e) => {
+                    ctx.raster.set_fills(true);
+                    return Err(e);
+                }
+            };
+            let what = format!("3 shapes across {w}x{h}{how}");
             check("large", &d, &what);
             if !gpu {
                 wide_on_cpu = Some(format!("large {what}: drawn by the CPU path"));
             }
             large.add(d, what, gpu, stats);
             let (w, h) = (1100u32, 1000u32);
-            let list = spanning_list(w as f32, h as f32, 40);
-            let (d, gpu, stats) = compare(ctx, &mut r, &list, w, h, 1.0, &mut t, &none)?;
-            let what = format!("40 shapes over {w}x{h}, {} rows of coverage", 40 * (h + 1));
-            check("large", &d, &what);
-            if gpu {
-                much_on_gpu = Some(format!("large {what}: drawn by the GPU path"));
+            // Forty faces as large as the canvas, of two slanted edges
+            // each: with the shader's fill forty polygons and a few
+            // kilobytes, and the GPU's; from coverage more than the
+            // pipeline holds, and the CPU path's. Six-sided ones: twenty
+            // are within what the shader fills for one frame; of sixty
+            // it fills the first twenty-odd, and the others are again
+            // more coverage than the pipeline holds.
+            let cases: &[(u32, bool, Option<usize>)] = if fills {
+                &[
+                    (40, false, Some(40)),
+                    (20, true, Some(20)),
+                    (60, true, None),
+                ]
+            } else {
+                &[(40, false, None)]
+            };
+            for &(count, six, on_gpu) in cases {
+                let list = if six {
+                    spanning_hexagons(w as f32, h as f32, count)
+                } else {
+                    spanning_list(w as f32, h as f32, count)
+                };
+                let (d, gpu, stats) = match compare(ctx, &mut r, &list, w, h, 1.0, &mut t, &none) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        ctx.raster.set_fills(true);
+                        return Err(e);
+                    }
+                };
+                let what = format!(
+                    "{count} {} over {w}x{h}{how}",
+                    if six { "hexagons" } else { "shapes" }
+                );
+                check("large", &d, &what);
+                let ok = match on_gpu {
+                    Some(n) => {
+                        gpu && stats.fills == n
+                            && stats.coverage_paths == 0
+                            && stats.upload_bytes < 100_000
+                    }
+                    None => !gpu,
+                };
+                if !ok {
+                    much_on_gpu = Some(format!(
+                        "large {what}: on GL: {gpu}, {} polygons filled by the shader, {} paths from coverage, {} bytes handed over",
+                        stats.fills, stats.coverage_paths, stats.upload_bytes
+                    ));
+                }
+                large.add(d, what, gpu, stats);
             }
-            large.add(d, what, gpu, stats);
         }
+        ctx.raster.set_fills(true);
         lines.push(large.line("large"));
 
         // Every reference page, frame by frame.
@@ -1378,6 +1622,7 @@ mod imp {
         failures.extend(budget);
         failures.extend(wide_on_cpu);
         failures.extend(much_on_gpu);
+        failures.extend(fill_failures);
 
         // The window's composition (SPEC-9.6.1).
         lines.push(presents_the_page_inside_its_area(ctx, &mut failures)?);

@@ -293,16 +293,19 @@ på byggmaskinen (två kärnor), mitt i ett hopp på första banan, nivå 1 till
 | | 1 | 2 | 3 | 4 | 5 |
 | --- | --- | --- | --- | --- | --- |
 | Mjukvaruvägen, 1280 × 800 (`vy-cli bench`, P50 av 100) | 1,4 ms | 2,8 ms | 4,3 ms | 5,8 ms | 6,6 ms |
-| GL-vägens arbete på processorn, 1280 × 800 | 1,3 ms | 3,5 ms | 4,8 ms | 5,0 ms | 5,6 ms |
-| GL-vägens arbete på processorn, 1920 × 1080 | 1,8 ms | 3,6 ms | 6,2 ms | 9,4 ms | 8,7 ms |
+| GL-vägens arbete på processorn, 1280 × 800 | 0,4 ms | 0,5 ms | 0,6 ms | 0,8 ms | 1,0 ms |
+| GL-vägens arbete på processorn, 1920 × 1080 | 0,4 ms | 0,5 ms | 1,0 ms | 1,4 ms | 1,3 ms |
 
 Mjukvaruvägen är den Mac-klienten ritar med. I fönstret på Windows och Linux ritar grafikkortet
-rektanglarna, medan varje `PATH`-yta först rasteriseras på processorn och skickas till kortet som
-en textur: upp till 5,4 MB per bild för Hopp i de här fönstren, och det växer med fönstrets yta.
-Det är den delen tabellens två nedre rader mäter (`tests/gl.rs` i release; resten av GL-vägens tid
-här är en grafikdrivrutin i mjukvara och säger inget om ett grafikkort). Talen svänger med någon
-millisekund mellan körningar. I 1920 × 1080 är nivå 4 och 5 lika tunga i den vägen: det som kostar där är ytan banorna
-täcker, och fler små banor lägger lite till. I mjukvaruvägen växer arbetet med varje nivå. Hur det går i ett riktigt fönster är inte mätt här.
+rektanglarna, och sedan `docs/notes/gpu-fyllning.md` också de fyllda polygonerna: klienten
+räknar ut varje polygons kanter (några heltal per kant) och shadern fyller den. De två nedre
+raderna är det arbete som blir kvar på processorn (`tests/gl.rs` i release; resten av GL-vägens
+tid här är en grafikdrivrutin i mjukvara och säger inget om ett grafikkort), och 0,3–0,5 MB går
+till kortet per bild. Före ändringen rasteriserades varje `PATH`-yta på processorn och skickades
+som en textur: 1,2–5,4 ms och 1,0–3,5 MB i 1280 × 800, 1,7–7,9 ms och 1,7–5,4 MB i
+1920 × 1080 (mätt på samma sätt i samma session, med shaderns fyllning avstängd). I
+mjukvaruvägen växer arbetet med varje nivå.
+Hur det går i ett riktigt fönster är inte mätt här.
 
 ## Dockor (`dockor`)
 

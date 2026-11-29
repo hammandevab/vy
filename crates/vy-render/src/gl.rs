@@ -22,8 +22,15 @@
 //!   fetched texel for texel at the reference's integer positions.
 //! - **Images**: one texture per decoded resource, sampled nearest with
 //!   the reference's mapping.
-//! - **Paths**: rasterized on the CPU by tiny-skia into coverage, packed
-//!   into a per-frame R8 texture.
+//! - **Filled polygons**: a path that is one contour of lines, with two
+//!   edges across every sub-row (any convex polygon), is filled by the
+//!   shader from a table of its edges (an integer texture): the
+//!   reference's own scan conversion done for the fragment's pixel, to
+//!   the same byte of coverage ([`crate::fill`]). Nothing of it is
+//!   rasterized on the CPU.
+//! - **Other paths** (curves, strokes, several contours): rasterized on
+//!   the CPU by tiny-skia into coverage, packed into a per-frame R8
+//!   texture.
 //!
 //! The result is the reference's picture within the tolerance of
 //! SPEC-11.3.2 (anti-aliased edges and float blending), never byte for
@@ -32,6 +39,7 @@
 //! larger than the textures, a full atlas) is drawn by the CPU path and
 //! uploaded instead.
 
+use crate::fill::{self, Edge};
 use crate::image::{ImageCache, RgbaImage};
 use crate::raster::{self, Pixels};
 use crate::renderer::Resolved;
@@ -78,11 +86,15 @@ pub struct GlStats {
     pub instances: usize,
     /// Draw calls (one, plus one per change of image texture).
     pub draws: usize,
-    /// Bytes handed to the GPU: instances, clip table, paths, new glyphs
-    /// and new images.
+    /// Bytes handed to the GPU: instances, clip table, edge table, path
+    /// coverage, new glyphs and new images.
     pub upload_bytes: usize,
     /// Glyph bitmaps added to the atlas.
     pub new_glyphs: usize,
+    /// Filled polygons the shader drew from their edges.
+    pub fills: usize,
+    /// Paths drawn from coverage rasterized on the CPU.
+    pub coverage_paths: usize,
     /// CPU time from the resolved frame to the last GL call issued:
     /// building the instances, the clip table and the paths, and the
     /// calls themselves (not the GPU's work; a software GL does its
@@ -119,6 +131,23 @@ const KIND_RRECT: i32 = 1;
 const KIND_GLYPH: i32 = 2;
 const KIND_IMAGE: i32 = 3;
 const KIND_PATH: i32 = 4;
+const KIND_FILL: i32 = 5;
+/// Edges per row of the edge table's texture (one RGBA32I texel each).
+const EDGES_PER_ROW: usize = 1024;
+/// How much filling the shader does for one frame: the edges it walks
+/// for a pixel, summed over the frame's polygons (a polygon's edges for
+/// every pixel of its footprint), per pixel of canvas. Thirty-two
+/// quadrilaterals as large as the canvas, one behind the other; a world
+/// of faces in perspective is 2 to 10 (`hopp` in play at 2560 × 1080)
+/// or 2 (`dockor`).
+/// Past it a polygon is drawn from coverage like any other path, which
+/// has its own bound ([`PATHS_CANVASES`]): what a page can make the card
+/// do for a frame is bounded by its window, as what it can make the CPU
+/// do is.
+const FILL_EDGES_PER_PIXEL: u64 = 128;
+/// The side of the canvas the fills are checked on when the pipeline is
+/// built ([`GlRaster::check_fills`]).
+const CHECK_SIDE: u32 = 64;
 
 const VERTEX: &str = r#"
 layout(location = 0) in ivec4 a_quad;
@@ -147,6 +176,7 @@ uniform sampler2D u_atlas;
 uniform sampler2D u_paths;
 uniform highp sampler2D u_clips;
 uniform sampler2D u_image;
+uniform highp isampler2D u_edges;
 uniform float u_height;
 flat in vec4 v_shape;
 flat in vec2 v_extra;
@@ -188,6 +218,57 @@ float clipped(vec2 p, int k) {
     return cov;
 }
 
+// The coverage, 0 to 255, of pixel `px` by the polygon whose `count`
+// edges start at `first` in the edge table: `fill::coverage` in
+// `fill.rs`, statement for statement. An edge is (x at its first
+// sub-row in 16.16, its step a sub-row, first sub-row, last sub-row).
+int fill(ivec2 px, int first, int count) {
+    ivec4 e[16];
+    for (int i = 0; i < 16; i++) {
+        if (i >= count) {
+            break;
+        }
+        int at = first + i;
+        e[i] = texelFetch(u_edges, ivec2(at % 1024, at / 1024), 0);
+    }
+    int alpha = 0;
+    for (int k = 0; k < 4; k++) {
+        int sy = px.y * 4 + k;
+        int start = 2147483647;
+        int stop = -2147483647;
+        for (int i = 0; i < 16; i++) {
+            if (i >= count) {
+                break;
+            }
+            if (e[i].z <= sy && sy <= e[i].w) {
+                int x = (e[i].x + e[i].y * (sy - e[i].z) + 32768) >> 16;
+                start = min(start, x);
+                stop = max(stop, x);
+            }
+        }
+        if (stop <= start) {
+            continue;
+        }
+        int whole = 64 - (((sy & 3) + 1) >> 2);
+        int fb = start & 3;
+        int fe = stop & 3;
+        int first_px = start >> 2;
+        int last_px = stop >> 2;
+        if (first_px == last_px) {
+            if (px.x == first_px) {
+                alpha += (fe - fb) * 16;
+            }
+        } else if (px.x == first_px) {
+            alpha += fb == 0 ? whole : (4 - fb) * 16;
+        } else if (px.x > first_px && px.x < last_px) {
+            alpha += whole;
+        } else if (px.x == last_px) {
+            alpha += fe * 16;
+        }
+    }
+    return clamp(alpha, 0, 255);
+}
+
 void main() {
     vec2 p = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
     ivec2 px = ivec2(floor(p));
@@ -215,9 +296,11 @@ void main() {
         int sy = clamp(int(floor((p.y - v_shape.y) / v_shape.w)), 0, sz.y - 1);
         ivec4 t = ivec4(texelFetch(u_image, ivec2(sx, sy), 0) * 255.0 + 0.5);
         o = vec4(vec3((t.rgb * t.a + 127) / 255), float(t.a)) / 255.0;
-    } else {
+    } else if (kind == 4) {
         float g = texelFetch(u_paths, ivec2(v_shape.xy) + px - ivec2(v_extra.xy), 0).r;
         o = pm * g;
+    } else {
+        o = pm * (float(fill(px, int(v_shape.x), int(v_shape.y))) / 255.0);
     }
     o_color = o * clipped(p, v_misc.y);
 }
@@ -432,6 +515,11 @@ pub struct GlRaster {
     atlas: Atlas,
     paths: glow::Texture,
     clips: glow::Texture,
+    edges: glow::Texture,
+    /// Whether the shader fills polygons from their edges, and when it
+    /// does not because its fill failed the check, why.
+    fills: bool,
+    fills_failed: Option<String>,
     images: HashMap<(u64, u16), (glow::Texture, u64)>,
     page: Option<Page>,
     overlay: Option<Overlay>,
@@ -440,6 +528,36 @@ pub struct GlRaster {
     stats: GlStats,
     version: String,
     instances: Vec<u8>,
+    points: Vec<(f32, f32)>,
+}
+
+/// A frame built for drawing: the instances are in `GlRaster::instances`.
+struct Built {
+    /// The draw calls, each of one image texture.
+    batches: Vec<Batch>,
+    /// Every `CLIP_PUSH` of the frame, eight floats each.
+    clip_table: Vec<f32>,
+    /// The coverage of the paths the shader does not fill.
+    paths: PathAtlas,
+    /// The edges of the polygons it fills.
+    edges: Vec<Edge>,
+    /// How many polygons the shader fills, and how many paths have
+    /// coverage in `paths`.
+    fills: usize,
+    coverage_paths: usize,
+}
+
+/// What [`GlRaster::check_fills`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FillCheck {
+    /// Polygons drawn and compared.
+    pub polygons: usize,
+    /// Pixels compared.
+    pub pixels: u64,
+    /// Pixels where the framebuffer is not the reference's byte.
+    pub differing: u64,
+    /// The first such pixel, for the log.
+    pub first: Option<String>,
 }
 
 /// One instance being built.
@@ -580,7 +698,7 @@ impl GlRaster {
             )));
         }
         let header = if v.is_embedded {
-            "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+            "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp isampler2D;\n"
         } else {
             "#version 330 core\n"
         };
@@ -604,9 +722,10 @@ impl GlRaster {
         );
         let paths = texture(gl)?;
         let clips = texture(gl)?;
+        let edges = texture(gl)?;
         let max_texture = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE);
         gl_error(gl, "setup")?;
-        Ok(Self {
+        let mut made = Self {
             program,
             blit,
             vao,
@@ -621,6 +740,9 @@ impl GlRaster {
             },
             paths,
             clips,
+            edges,
+            fills: true,
+            fills_failed: None,
             images: HashMap::new(),
             page: None,
             overlay: None,
@@ -629,7 +751,179 @@ impl GlRaster {
             stats: GlStats::default(),
             version,
             instances: Vec::new(),
-        })
+            points: Vec::new(),
+        };
+        // The shader's fill is integer arithmetic that must give the
+        // reference's bytes, and nothing but this context can say whether
+        // its driver does it so: a few polygons are drawn and read back
+        // before any page is. A driver that fails keeps the pipeline and
+        // gets its polygons from coverage textures, as every path was
+        // before the shader filled any.
+        let failed = match made.check_fills(gl, 0) {
+            Ok(c) if c.differing == 0 && c.polygons > 0 => None,
+            Ok(c) => Some(format!(
+                "{} of {} pixels differ{}",
+                c.differing,
+                c.pixels,
+                c.first.map(|f| format!(", first {f}")).unwrap_or_default()
+            )),
+            Err(e) => Some(e.to_string()),
+        };
+        // An error the check raised is the check's, not the pipeline's.
+        while gl.get_error() != glow::NO_ERROR {}
+        if failed.is_some() {
+            made.fills = false;
+            made.fills_failed = failed;
+        }
+        Ok(made)
+    }
+
+    /// Whether the shader fills polygons from their edges: `Err` with
+    /// what the check at start found when it does not because its fill
+    /// is not the reference's on this context, `Ok(false)` when it was
+    /// turned off ([`GlRaster::set_fills`]).
+    pub fn fills(&self) -> Result<bool, &str> {
+        match &self.fills_failed {
+            Some(why) => Err(why),
+            None => Ok(self.fills),
+        }
+    }
+
+    /// Fill polygons in the shader, or draw every path from coverage
+    /// rasterized on the CPU (what the equivalence tests compare the
+    /// shader's fill with). A context whose fill failed the check stays
+    /// off.
+    pub fn set_fills(&mut self, on: bool) {
+        self.fills = on && self.fills_failed.is_none();
+    }
+
+    /// Draw polygons with the shader's fill, one at a time on a small
+    /// canvas of its own, and compare every pixel with the reference's
+    /// coverage as [`crate::fill`] computes it: black on the white page,
+    /// so a pixel is 255 less its coverage. Six fixed polygons (inside
+    /// the canvas, across its edges, far larger than it, thinner than a
+    /// pixel), then `extra` generated ones. Leaves no page behind.
+    pub fn check_fills(&mut self, gl: &glow::Context, extra: u32) -> Result<FillCheck, GlError> {
+        let side = CHECK_SIDE;
+        let fixed: [&[(f32, f32)]; 6] = [
+            &[(3.3, 2.1), (57.9, 11.4), (20.6, 60.2)],
+            &[(10.25, 8.5), (50.75, 8.5), (50.75, 40.125), (10.25, 40.125)],
+            &[(5.0, 5.0), (60.0, 58.0), (60.4, 58.3), (5.4, 5.3)],
+            &[(-20.0, -9.5), (40.5, 12.0), (30.0, 80.0), (-8.0, 50.0)],
+            &[
+                (-900.0, -700.0),
+                (1200.0, -650.0),
+                (1000.0, 900.0),
+                (-800.0, 950.0),
+            ],
+            &[
+                (32.0, 1.5),
+                (58.0, 16.0),
+                (58.0, 48.0),
+                (32.0, 62.5),
+                (6.0, 48.0),
+                (6.0, 16.0),
+            ],
+        ];
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut unit = move || {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
+        };
+        let mut found = FillCheck::default();
+        let mut points: Vec<(f32, f32)> = Vec::new();
+        let on = std::mem::replace(&mut self.fills, true);
+        let mut run = |this: &mut Self, points: &[(f32, f32)]| -> Result<(), GlError> {
+            let mut edges = Vec::new();
+            if fill::polygon_edges(points, (side, side), &mut edges).is_none_or(|n| n == 0) {
+                return Ok(());
+            }
+            this.instances.clear();
+            push(
+                &mut this.instances,
+                &Inst {
+                    quad: [0, 0, side as i16, side as i16],
+                    shape: [0.0, edges.len() as f32, 0.0, 0.0],
+                    extra: [0.0; 2],
+                    color: 0x0000_00FF,
+                    kind: KIND_FILL,
+                    clip: 0,
+                },
+            );
+            let built = Built {
+                batches: vec![(0, 1, None)],
+                clip_table: vec![0.0; 8],
+                paths: PathAtlas::new(1, 1),
+                edges,
+                fills: 1,
+                coverage_paths: 0,
+            };
+            // SAFETY: `gl` is current (the contract of `new`).
+            unsafe { this.draw_built(gl, side, side, &built)? };
+            gl_error(gl, "fill check")?;
+            let Some(img) = this.read_page(gl) else {
+                return Err(GlError::Draw("fill check: no page".into()));
+            };
+            found.polygons += 1;
+            for y in 0..side {
+                for x in 0..side {
+                    let at = ((y * side + x) * 4) as usize;
+                    let want = 255 - fill::coverage(&built.edges, x as i32, y as i32);
+                    found.pixels += 1;
+                    if img.data[at..at + 4] != [want, want, want, 255] {
+                        found.differing += 1;
+                        if found.first.is_none() {
+                            found.first = Some(format!(
+                                "({x}, {y}) of {points:?}: {:?}, not {want}",
+                                &img.data[at..at + 4]
+                            ));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        };
+        let mut result = Ok(());
+        for p in fixed {
+            result = result.and_then(|()| run(self, p));
+        }
+        for i in 0..extra {
+            // Convex: points on an ellipse in order of angle, the
+            // ellipse anywhere on or about the canvas.
+            let n = 3 + (unit() * 3.0) as usize;
+            let (rx, ry) = (0.3 + unit() * 70.0, 0.3 + unit() * 70.0);
+            let reach = if i % 2 == 0 { 0.0 } else { 40.0 };
+            let (cx, cy) = (
+                -reach + unit() * (side as f32 + 2.0 * reach),
+                -reach + unit() * (side as f32 + 2.0 * reach),
+            );
+            let mut angles: Vec<f32> = (0..n).map(|_| unit() * std::f32::consts::TAU).collect();
+            angles.sort_by(f32::total_cmp);
+            points.clear();
+            points.extend(
+                angles
+                    .iter()
+                    .map(|a| (cx + rx * a.cos(), cy + ry * a.sin())),
+            );
+            if i % 3 == 0 {
+                for p in &mut points {
+                    *p = ((p.0 * 4.0).round() / 4.0, (p.1 * 4.0).round() / 4.0);
+                }
+            }
+            result = result.and_then(|()| run(self, &points));
+        }
+        self.fills = on;
+        self.instances.clear();
+        if let Some(p) = self.page.take() {
+            // SAFETY: as above; the page is this check's own.
+            unsafe {
+                gl.delete_framebuffer(p.fbo);
+                gl.delete_texture(p.tex);
+            }
+        }
+        result.map(|()| found)
     }
 
     /// The context's API, version and renderer, for the log.
@@ -664,65 +958,14 @@ impl GlRaster {
             self.atlas.clear();
             built = self.build(gl, f, glyphs, keys, images)?;
         }
-        let Some((batches, clip_table, path_atlas)) = built else {
+        let Some(built) = built else {
             return Err(GlError::Unsupported("more glyphs than the atlas holds"));
         };
         self.stats.build = started.elapsed();
-        // SAFETY: `gl` is current (the contract of `new`), and every
-        // slice handed over is as long as the size given with it.
-        unsafe {
-            self.ensure_page(gl, w, h)?;
-            self.upload_atlas(gl);
-            self.upload_clips(gl, &clip_table);
-            self.upload_paths(gl, &path_atlas);
-            let page = self.page.as_ref().expect("made above");
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(page.fbo));
-            gl.viewport(0, 0, w as i32, h as i32);
-            gl.disable(glow::SCISSOR_TEST);
-            gl.disable(glow::DEPTH_TEST);
-            gl.clear_color(1.0, 1.0, 1.0, 1.0);
-            gl.clear(glow::COLOR_BUFFER_BIT);
-            gl.enable(glow::BLEND);
-            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
-            gl.use_program(Some(self.program));
-            let loc = |n: &str| gl.get_uniform_location(self.program, n);
-            gl.uniform_2_f32(loc("u_size").as_ref(), w as f32, h as f32);
-            gl.uniform_1_f32(loc("u_height").as_ref(), h as f32);
-            for (unit, name, tex) in [
-                (0, "u_atlas", self.atlas.tex),
-                (1, "u_paths", self.paths),
-                (2, "u_clips", self.clips),
-            ] {
-                gl.active_texture(glow::TEXTURE0 + unit);
-                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-                gl.uniform_1_i32(loc(name).as_ref(), unit as i32);
-            }
-            gl.uniform_1_i32(loc("u_image").as_ref(), 3);
-            gl.bind_vertex_array(Some(self.vao));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
-            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &self.instances, glow::STREAM_DRAW);
-            self.stats.upload_bytes += self.instances.len();
-            self.stats.instances = self.instances.len() / INSTANCE_BYTES;
-            for (start, count, image) in batches {
-                gl.active_texture(glow::TEXTURE3);
-                gl.bind_texture(glow::TEXTURE_2D, image);
-                let base = (start * INSTANCE_BYTES) as i32;
-                let stride = INSTANCE_BYTES as i32;
-                for loc in 0..5 {
-                    gl.enable_vertex_attrib_array(loc);
-                    gl.vertex_attrib_divisor(loc, 1);
-                }
-                gl.vertex_attrib_pointer_i32(0, 4, glow::SHORT, stride, base);
-                gl.vertex_attrib_pointer_f32(1, 4, glow::FLOAT, false, stride, base + 8);
-                gl.vertex_attrib_pointer_f32(2, 2, glow::FLOAT, false, stride, base + 24);
-                gl.vertex_attrib_pointer_f32(3, 4, glow::UNSIGNED_BYTE, true, stride, base + 32);
-                gl.vertex_attrib_pointer_i32(4, 2, glow::UNSIGNED_INT, stride, base + 36);
-                gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, count as i32);
-                self.stats.draws += 1;
-            }
-            gl.bind_vertex_array(None);
-            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-        }
+        self.stats.fills = built.fills;
+        self.stats.coverage_paths = built.coverage_paths;
+        // SAFETY: `gl` is current (the contract of `new`).
+        unsafe { self.draw_built(gl, w, h, &built)? };
         self.stats.prepare = started.elapsed();
         gl_error(gl, "page")?;
         // Images not drawn for a while go.
@@ -741,10 +984,79 @@ impl GlRaster {
         Ok(())
     }
 
+    /// Draw what was built (the instances in `self.instances`) into the
+    /// page framebuffer at `w` × `h`, on white.
+    ///
+    /// # Safety
+    /// `gl` must be current on this thread.
+    unsafe fn draw_built(
+        &mut self,
+        gl: &glow::Context,
+        w: u32,
+        h: u32,
+        built: &Built,
+    ) -> Result<(), GlError> {
+        // Every slice handed over is as long as the size given with it.
+        self.ensure_page(gl, w, h)?;
+        self.upload_atlas(gl);
+        self.upload_clips(gl, &built.clip_table);
+        self.upload_paths(gl, &built.paths);
+        self.upload_edges(gl, &built.edges);
+        let page = self.page.as_ref().expect("made above");
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(page.fbo));
+        gl.viewport(0, 0, w as i32, h as i32);
+        gl.disable(glow::SCISSOR_TEST);
+        gl.disable(glow::DEPTH_TEST);
+        gl.clear_color(1.0, 1.0, 1.0, 1.0);
+        gl.clear(glow::COLOR_BUFFER_BIT);
+        gl.enable(glow::BLEND);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.use_program(Some(self.program));
+        let loc = |n: &str| gl.get_uniform_location(self.program, n);
+        gl.uniform_2_f32(loc("u_size").as_ref(), w as f32, h as f32);
+        gl.uniform_1_f32(loc("u_height").as_ref(), h as f32);
+        for (unit, name, tex) in [
+            (0, "u_atlas", self.atlas.tex),
+            (1, "u_paths", self.paths),
+            (2, "u_clips", self.clips),
+            (4, "u_edges", self.edges),
+        ] {
+            gl.active_texture(glow::TEXTURE0 + unit);
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.uniform_1_i32(loc(name).as_ref(), unit as i32);
+        }
+        gl.uniform_1_i32(loc("u_image").as_ref(), 3);
+        gl.bind_vertex_array(Some(self.vao));
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
+        gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &self.instances, glow::STREAM_DRAW);
+        self.stats.upload_bytes += self.instances.len();
+        self.stats.instances = self.instances.len() / INSTANCE_BYTES;
+        for &(start, count, image) in &built.batches {
+            gl.active_texture(glow::TEXTURE3);
+            gl.bind_texture(glow::TEXTURE_2D, image);
+            let base = (start * INSTANCE_BYTES) as i32;
+            let stride = INSTANCE_BYTES as i32;
+            for loc in 0..5 {
+                gl.enable_vertex_attrib_array(loc);
+                gl.vertex_attrib_divisor(loc, 1);
+            }
+            gl.vertex_attrib_pointer_i32(0, 4, glow::SHORT, stride, base);
+            gl.vertex_attrib_pointer_f32(1, 4, glow::FLOAT, false, stride, base + 8);
+            gl.vertex_attrib_pointer_f32(2, 2, glow::FLOAT, false, stride, base + 24);
+            gl.vertex_attrib_pointer_f32(3, 4, glow::UNSIGNED_BYTE, true, stride, base + 32);
+            gl.vertex_attrib_pointer_i32(4, 2, glow::UNSIGNED_INT, stride, base + 36);
+            gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, count as i32);
+            self.stats.draws += 1;
+        }
+        gl.bind_vertex_array(None);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        Ok(())
+    }
+
     /// The instances of a frame, in batches of one image texture each,
-    /// with the clip table and the path coverage; `None` when the atlas
-    /// is full.
-    #[allow(clippy::type_complexity)]
+    /// with the clip table, the edges of the polygons the shader fills
+    /// and the coverage of the other paths; `None` when the atlas is
+    /// full.
     fn build(
         &mut self,
         gl: &glow::Context,
@@ -752,7 +1064,7 @@ impl GlRaster {
         glyphs: &[SwashImage],
         keys: &[CacheKey],
         images: &ImageCache,
-    ) -> Result<Option<(Vec<Batch>, Vec<f32>, PathAtlas)>, GlError> {
+    ) -> Result<Option<Built>, GlError> {
         let s = f.scale;
         let (cw, ch) = (f.size.width(), f.size.height());
         self.instances.clear();
@@ -771,6 +1083,13 @@ impl GlRaster {
             .saturating_mul(PATHS_CANVASES)
             .min(self.max_texture);
         let mut paths = PathAtlas::new(side, rows);
+        // The edge table is a texture too, and an instance names its
+        // first edge in a float.
+        let mut edges: Vec<Edge> = Vec::new();
+        let most_edges = (EDGES_PER_ROW * self.max_texture.max(1) as usize).min(1 << 24);
+        let (mut fills, mut coverage_paths) = (0, 0);
+        let fill_room = u64::from(cw) * u64::from(ch) * FILL_EDGES_PER_PIXEL;
+        let mut fill_work = 0u64;
         let mut current: Option<glow::Texture> = None;
         let mut start = 0usize;
         let mut count = 0usize;
@@ -941,20 +1260,67 @@ impl GlRaster {
                             stroke_w,
                             cmds,
                         } => {
-                            let Some((ax, ay)) = paths.add(cmds, *stroke_w, s, &fp)? else {
-                                continue;
+                            // A polygon the shader fills from its edges,
+                            // or one the reference draws nothing of.
+                            let first = edges.len();
+                            let ours = if self.fills
+                                && *stroke_w <= 0.0
+                                && first + fill::MAX_EDGES <= most_edges
+                                && fill::polygon_points(cmds, s, &mut self.points)
+                            {
+                                fill::polygon_edges(&self.points, (cw, ch), &mut edges)
+                            } else {
+                                None
                             };
-                            push(
-                                &mut self.instances,
-                                &Inst {
-                                    quad: quad(&fp),
-                                    shape: [ax as f32, ay as f32, 0.0, 0.0],
-                                    extra: [fp.x0 as f32, fp.y0 as f32],
-                                    color: *color,
-                                    kind: KIND_PATH,
-                                    clip,
-                                },
-                            );
+                            // What the shader walks for it: its edges
+                            // for every pixel of its footprint.
+                            let ours = match ours {
+                                Some(n) if n > 0 => {
+                                    let work = fp.area().saturating_mul(n as u64);
+                                    if fill_work.saturating_add(work) > fill_room {
+                                        edges.truncate(first);
+                                        None
+                                    } else {
+                                        fill_work += work;
+                                        Some(n)
+                                    }
+                                }
+                                other => other,
+                            };
+                            match ours {
+                                Some(0) => continue,
+                                Some(n) => {
+                                    fills += 1;
+                                    push(
+                                        &mut self.instances,
+                                        &Inst {
+                                            quad: quad(&fp),
+                                            shape: [first as f32, n as f32, 0.0, 0.0],
+                                            extra: [0.0; 2],
+                                            color: *color,
+                                            kind: KIND_FILL,
+                                            clip,
+                                        },
+                                    );
+                                }
+                                None => {
+                                    let Some((ax, ay)) = paths.add(cmds, *stroke_w, s, &fp)? else {
+                                        continue;
+                                    };
+                                    coverage_paths += 1;
+                                    push(
+                                        &mut self.instances,
+                                        &Inst {
+                                            quad: quad(&fp),
+                                            shape: [ax as f32, ay as f32, 0.0, 0.0],
+                                            extra: [fp.x0 as f32, fp.y0 as f32],
+                                            color: *color,
+                                            kind: KIND_PATH,
+                                            clip,
+                                        },
+                                    );
+                                }
+                            }
                         }
                         Op::ClipPush { .. } | Op::ClipPop => unreachable!("handled above"),
                     }
@@ -974,7 +1340,14 @@ impl GlRaster {
             }
         }
         batches.push((start, count, current));
-        Ok(Some((batches, clip_table, paths)))
+        Ok(Some(Built {
+            batches,
+            clip_table,
+            paths,
+            edges,
+            fills,
+            coverage_paths,
+        }))
     }
 
     /// The texture of decoded image `id`, uploaded on first use.
@@ -1108,6 +1481,38 @@ impl GlRaster {
             glow::FLOAT,
             glow::PixelUnpackData::Slice(Some(&bytes)),
         );
+        self.stats.upload_bytes += bytes.len();
+    }
+
+    /// Send the edge table: one RGBA32I texel per edge (x, step, first
+    /// sub-row, last sub-row), whole rows.
+    ///
+    /// # Safety
+    /// `gl` must be current on this thread.
+    unsafe fn upload_edges(&mut self, gl: &glow::Context, edges: &[Edge]) {
+        let rows = edges.len().div_ceil(EDGES_PER_ROW).max(1);
+        let mut bytes: Vec<u8> = Vec::with_capacity(rows * EDGES_PER_ROW * 16);
+        for e in edges {
+            for v in [e.x, e.dx, e.first_y, e.last_y] {
+                bytes.extend_from_slice(&v.to_ne_bytes());
+            }
+        }
+        bytes.resize(rows * EDGES_PER_ROW * 16, 0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(self.edges));
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+        gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA32I as i32,
+            EDGES_PER_ROW as i32,
+            rows as i32,
+            0,
+            glow::RGBA_INTEGER,
+            glow::INT,
+            glow::PixelUnpackData::Slice(Some(&bytes)),
+        );
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
         self.stats.upload_bytes += bytes.len();
     }
 

@@ -54,12 +54,17 @@ pub struct PageDraw {
     pub upload_bytes: usize,
     /// Quads drawn, when the GPU drew it.
     pub instances: usize,
+    /// Of them, filled polygons the GPU drew from their edges.
+    pub fills: usize,
+    /// Of them, paths drawn from coverage the CPU rasterized.
+    pub coverage_paths: usize,
     /// CPU time drawing the page, all of it: its text runs resolved,
     /// what the GPU is handed built, and the GL calls issued; or the CPU
     /// path's picture drawn and uploaded.
     pub took: Duration,
     /// Of `took` when the GPU drew it, building what was handed over:
-    /// instances, the clip table and the paths' coverage, which the CPU
+    /// instances, the clip table, the edges of the polygons the shader
+    /// fills, and the coverage of the other paths, which the CPU
     /// rasterizes.
     pub build: Duration,
 }
@@ -233,6 +238,12 @@ impl Meter {
         if !on_gpu.is_empty() {
             let (instances, _) = spread(on_gpu.iter().map(|p| p.instances).collect());
             out.push(format!("  instanser: {instances} (P50)"));
+            // Who works out the edges of the page's paths: the GPU for a
+            // polygon it fills itself, the CPU for the rest.
+            let (fills, _) = spread(on_gpu.iter().map(|p| p.fills).collect());
+            let (coverage, _) = spread(on_gpu.iter().map(|p| p.coverage_paths).collect());
+            out.push(format!("  polygoner fyllda av kortet: {fills} (P50)"));
+            out.push(format!("  banor räknade av processorn: {coverage} (P50)"));
         }
         out
     }
@@ -258,6 +269,8 @@ mod tests {
             height: 1000 + n as u32,
             upload_bytes: 5_400_000 + 1000 * n as usize,
             instances: 1600 + n as usize,
+            fills: 1500 + n as usize,
+            coverage_paths: 40 + (n % 3) as usize,
             took: Duration::from_micros(12_000 + 10 * n),
             build: Duration::from_micros(9_000 + 10 * n),
         }
@@ -313,6 +326,8 @@ mod tests {
                 "  varav bygga instanser och banor: P50 9,3 ms",
                 "till grafikkortet: 5430 kB per bild (P50)",
                 "  instanser: 1631 (P50)",
+                "  polygoner fyllda av kortet: 1531 (P50)",
+                "  banor räknade av processorn: 41 (P50)",
             ]
         );
         assert!(m.lines().iter().all(|l| l.chars().count() <= LINE));

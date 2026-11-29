@@ -8,6 +8,8 @@
 #![deny(missing_docs)]
 
 pub mod bench;
+#[cfg(any(feature = "gl", test))]
+mod fill;
 #[cfg(feature = "gl")]
 pub mod gl;
 pub mod image;

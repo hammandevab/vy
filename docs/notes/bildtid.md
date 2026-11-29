@@ -28,9 +28,11 @@ sidan: 2120 × 1003 px
   grafikkortet ritade 118 bilder
   processorn ritade 2 bilder
 rita sidan: P50 12,3 ms, P95 12,6 ms
-  varav bygga instanser och banor: P50 9,3 ms
-till grafikkortet: 5401 kB per bild (P50)
-  instanser: 1603 (P50)
+  varav bygga instanser och banor: P50 0,3 ms
+till grafikkortet: 515 kB per bild (P50)
+  instanser: 1889 (P50)
+  polygoner fyllda av kortet: 755 (P50)
+  banor räknade av processorn: 4 (P50)
 fönstret: 2560 × 1080 px, skala 1,00
 skärmen: 60,0 Hz
 klient: Vy 0.3.1 (0123456789ab)
@@ -59,6 +61,10 @@ raster: OpenGL 4.6 (…), the fast software path for what it
   "Bygga" är den del där banornas täckning rasteriseras, och det görs på processorn: en `PATH`
   ritas inte av grafikkortet i den här klienten. Raden saknas när processorn ritade allt.
 - **till grafikkortet** och **instanser** är medianen över de bilder där sidan ritades.
+- **polygoner fyllda av kortet** och **banor räknade av processorn** (sedan
+  `docs/notes/gpu-fyllning.md`) säger vem som räknar ut kanterna på sidans banor: shadern för
+  en fylld polygon, processorn för kurvor och streck, vars täckning går till kortet som en
+  textur. Raden `raster:` säger om shaderns fyllning är på.
 - **fönstret**, **skärmen**, **klient** och **raster** säger fönstrets storlek i fysiska
   pixlar, skärmens takt (när fönstersystemet säger den), klientens version och commit, och
   vilken väg som ritar. Commiten kommer ur `VY_BUILD_COMMIT`, som `tools/repro_env.sh` sätter
