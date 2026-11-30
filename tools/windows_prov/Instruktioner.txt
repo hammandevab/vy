@@ -1,0 +1,31 @@
+Vy – provbygge för Windows
+==========================
+
+Det här är inte en release. Det är ett provbygge med ABI 1.1 (sprites), som inte
+är fryst än. Det byggs om varje gång något ändras på main.
+
+Så här provar du
+----------------
+1. Packa upp zip-filen till en mapp, till exempel på skrivbordet.
+2. Dubbelklicka på "Visa sprites.cmd".
+3. Om Windows säger "Windows skyddade datorn": klicka på "Mer information"
+   och sedan "Kör ändå". Programmet är inte signerat, därför frågar Windows.
+4. Ett svart fönster och ett Vy-fönster öppnas. Vy-fönstret visar sidan
+   sprites. Jämför den med bilden du fick: samma rutor, samma pilar, samma
+   brickor. Inga glipor mellan brickorna, ingen pil som pekar fel.
+5. Stäng Vy-fönstret. Det svarta fönstret säger då vem som ritade sidan:
+   grafikkortet eller processorn.
+
+Det som är intressant
+---------------------
+- Om det svarta fönstret säger GRAFIKKORTET RITADE SPRITES har ditt
+  grafikkort klarat provet som ingen riktig dator har kört förut.
+- Om det säger något annat ska sidan ändå se rätt ut, men då vill jag veta
+  vad som står på raden under, eller få filen vy-logg.txt.
+- Om sidan ser annorlunda ut än bilden: ta en skärmbild.
+
+I mappen
+--------
+vy-shell.exe       Vy-klienten
+sprites.vyp        referenssidan sprites, som ett paket
+Visa sprites.cmd   öppnar sidan och sparar loggen i vy-logg.txt

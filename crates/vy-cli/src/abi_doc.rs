@@ -565,8 +565,9 @@ mod tests {
     /// released. While this build carries ABI 1.1 and its listing is not
     /// pinned to a digest as the 1.0 listing is, the status line of
     /// `SPEC.md` says that 1.1 is under work, in the very words the
-    /// release workflow refuses to release on and the Mac workflow names
-    /// its test build by; and both workflows look for those words.
+    /// release workflow refuses to release on and the Mac and Windows
+    /// workflows name their test builds by; and all three look for those
+    /// words.
     ///
     /// The owner's decision to freeze 1.1 is a `spec:` commit that changes
     /// the status line; in the same commit this test gives way to one that
@@ -591,7 +592,7 @@ mod tests {
             .nth(1)
             .expect("appendix D");
         assert!(appendix.contains("ingen klient släpps med `abi_version()` 101 före det"));
-        for workflow in ["release.yml", "macos-app.yml"] {
+        for workflow in ["release.yml", "macos-app.yml", "windows-prov.yml"] {
             let text = fs::read_to_string(root.join(".github/workflows").join(workflow)).unwrap();
             assert!(
                 text.contains(&format!("grep -q '{WORDS}' SPEC.md")),

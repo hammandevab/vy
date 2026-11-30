@@ -1,0 +1,92 @@
+# Ett provbygge för Windows: klienten och referenssidan sprites i en mapp, med
+# en .cmd som öppnar sidan, sparar klientens logg och säger på svenska vem som
+# ritade den, grafikkortet eller processorn (tools/windows_prov/).
+#
+# Det är till för att pröva GL-vägen på en riktig dator med ett riktigt
+# grafikkort, vilket ingen maskin i CI har: självprovet för sprites
+# (vy_render::gl, SPEC-D.3.2) körs när fönstret öppnas och loggraden säger hur
+# det gick.
+#
+# Medan SPEC.md säger att en ABI-version är under arbete heter artefakten
+# vy-windows-prov-ofryst-abi: ett provbygge och ingen release (release.yml
+# vägrar en, docs/RELEASING.md). Binären är inte kodsignerad.
+#
+# Körs för hand (workflow_dispatch) och vid varje push till main. Varje action
+# är pinnad på en commit, som i ci.yml.
+name: windows-prov
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-prov-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prov:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: abi
+        run: |
+          if grep -q 'under arbete (bilaga' SPEC.md; then
+            echo "::warning::SPEC.md: an ABI version is under work; this build is not a release, and its artifact is named vy-windows-prov-ofryst-abi"
+            echo "artifact=vy-windows-prov-ofryst-abi" >> "$GITHUB_OUTPUT"
+          else
+            echo "artifact=vy-windows-prov" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build the client, the publisher and the modules
+        run: |
+          cargo build --release --locked -p vy-shell -p vy-publish
+          tools/build_modules.sh
+      # The page as a package, so that its picture goes with it. Signed with
+      # a key made here and thrown away: a local file opens in restricted
+      # mode whoever signed it (SPEC-7.4.3), and the page asks for nothing.
+      - name: The folder
+        run: |
+          mkdir -p stage
+          key="$RUNNER_TEMP/prov.key"
+          target/release/vy-publish.exe keygen --out "$key" > /dev/null
+          target/release/vy-publish.exe build --manifest conformance/manifests/sprites.json \
+            --module target/wasm/sprites.wasm --key "$key" --out stage/sprites.vyp
+          rm -f "$key"
+          cp target/release/vy-shell.exe stage/
+          cp "tools/windows_prov/Visa sprites.cmd" tools/windows_prov/Instruktioner.txt stage/
+          # cmd.exe reads a batch file with CRLF (.gitattributes).
+          if ! grep -q $'\r$' "stage/Visa sprites.cmd"; then
+            echo "::error::Visa sprites.cmd was checked out without CRLF"
+            exit 1
+          fi
+          ls -l stage
+      # The package opens in the client on this machine: the first frame,
+      # headless, with the reference raster.
+      - name: The page opens
+        run: |
+          stage/vy-shell.exe --screenshot sprites.png --size 800x600 stage/sprites.vyp
+          [ -s sprites.png ] || { echo "::error::no screenshot"; exit 1; }
+          echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.abi.outputs.artifact }}
+          path: stage/
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-prov-skarmbild
+          path: sprites.png
+          retention-days: 30
