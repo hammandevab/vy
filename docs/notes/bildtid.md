@@ -129,7 +129,8 @@ Ett bifynd från granskningen: också med devtools stängt tar `Shell::frame` 2,
 växer med fönstrets yta. Läst i koden efteråt, inte mätt uppdelat: för varje bild av sidan
 bygger `Shell::compose` ramens ritlista, kopierar den sparade ramen (hela fönstret, 11 MB i
 2560 × 1080) och nollställer sidans yta i kopian. Det är inte åtgärdat här. En rättning rör
-vilka rader av ramen som skickas till grafikkortet och ska ha ett eget test.
+vilka rader av ramen som skickas till grafikkortet och ska ha ett eget test. (Den finns nu:
+`docs/notes/ram-i-fred.md`.)
 
 ## Tester
 

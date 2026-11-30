@@ -560,6 +560,14 @@ pub struct Shell {
     layout: Layout,
     frame: RgbaImage,
     frame_dirty: bool,
+    /// Set when `frame` is nothing but the chrome with the page's area
+    /// left clear for the window to draw the page under (the GL path),
+    /// to that area: a new frame of the page then changes no pixel of
+    /// `frame`, and `compose` leaves it as it is.
+    frame_plain: Option<(i64, i64, i64, i64)>,
+    /// Counts the compositions that may have changed `frame`
+    /// ([`Shell::frame_serial`]).
+    frame_serial: u64,
     /// True when the window draws the page itself (the GL path): the
     /// composited frame leaves the page area transparent, and
     /// [`Shell::page_layer`] says what to draw there.
@@ -651,6 +659,8 @@ impl Shell {
             layout: Layout::default(),
             frame: RgbaImage::new(1, 1),
             frame_dirty: true,
+            frame_plain: None,
+            frame_serial: 0,
             page_layer: false,
             layer: None,
             raster_line: None,
@@ -2476,11 +2486,79 @@ impl Shell {
         &self.frame
     }
 
+    /// A number that is the same for two calls of [`Shell::frame`] only
+    /// when the frame they returned is the same, pixel for pixel: the
+    /// window need not compare two frames of one number to know that
+    /// nothing changed. (Two frames of different numbers may be equal.)
+    pub fn frame_serial(&self) -> u64 {
+        self.frame_serial
+    }
+
+    /// The frame composited from nothing kept: what [`Shell::frame`]
+    /// must be, whatever it reused (tests).
+    #[cfg(test)]
+    pub(crate) fn composited_afresh(&mut self) -> RgbaImage {
+        self.chrome_cache = None;
+        self.frame_plain = None;
+        self.compose();
+        self.frame_dirty = false;
+        self.frame.clone()
+    }
+
+    /// Where the page went in the last layered composition (tests).
+    #[cfg(test)]
+    pub(crate) fn layer(&self) -> Option<LayerPlace> {
+        self.layer
+    }
+
+    /// Where the active page goes when the window draws it under the
+    /// frame, and nothing else is drawn in or over its area: no
+    /// selection, no find bar or matches, no devtools, no question, no
+    /// link's address. `None` when the page is drawn into the frame (the
+    /// CPU path), when no page shows, and when any of those does.
+    fn plain_layer(&self) -> Option<LayerPlace> {
+        if !self.page_layer
+            || self.find.is_some()
+            || self.devtools.is_some()
+            || self.layout.devtools.is_some()
+            || self.hover.is_some()
+        {
+            return None;
+        }
+        let tab = self.tabs.get(self.active)?;
+        if tab.state != State::Running
+            || tab.under_min
+            || tab.display_list.is_empty()
+            || !tab.selection.is_empty()
+            || tab.question().is_some()
+        {
+            return None;
+        }
+        Some(layer_place(self.layout.page, tab.id, tab.zoom, self.scale))
+    }
+
     fn compose(&mut self) {
         let (chrome_dl, layout) = self.draw_chrome();
         self.layout = layout;
         let (pw, ph) = physical(self.width, self.height, self.scale);
         let none = ImageCache::empty(0);
+        // A page that moves under chrome that stands still, with nothing
+        // drawn over it: the frame is the chrome with the page's area
+        // clear, as it already is. Copying the chrome and clearing the
+        // area again for every frame of the page was most of what this
+        // function cost in a large window (docs/notes/bildtid.md).
+        let same_chrome = matches!(&self.chrome_cache,
+            Some((dl, w, h, _)) if *dl == chrome_dl && (*w, *h) == (pw, ph));
+        if same_chrome {
+            if let Some(place) = self.plain_layer() {
+                if self.frame_plain == Some(place.clip) {
+                    self.layer = Some(place);
+                    return;
+                }
+            }
+        }
+        self.frame_serial += 1;
+        self.frame_plain = None;
         // The chrome is rasterized again only when its list changed: a
         // page frame alone reuses the cached pixels.
         let cached = match &self.chrome_cache {
@@ -2555,14 +2633,12 @@ impl Shell {
                         // below blend onto it premultiplied, and the window
                         // puts the frame over the page it draws.
                         clear(&mut self.frame, clip);
-                        self.layer = Some(LayerPlace {
-                            tab: tab.id,
-                            width: ppw,
-                            height: pph,
-                            scale: s,
-                            at: (px, py),
-                            clip,
-                        });
+                        let place = layer_place(page, tab.id, tab.zoom, scale);
+                        debug_assert_eq!(
+                            (place.width, place.height, place.scale, place.at, place.clip),
+                            (ppw, pph, s, (px, py), clip)
+                        );
+                        self.layer = Some(place);
                     } else {
                         blit(&mut self.frame, tab.raster.image(), px, py, Some(clip));
                     }
@@ -2723,6 +2799,9 @@ impl Shell {
                 blend(&mut self.frame, &r.image, x, y);
             }
         }
+        // Nothing was drawn in or over the page's area: the next frame
+        // of the page finds the frame as it should be.
+        self.frame_plain = self.plain_layer().map(|place| place.clip);
     }
 
     // ---- ticks -----------------------------------------------------------
@@ -4350,6 +4429,30 @@ fn find_tab(tabs: &mut [Tab], id: TabId) -> Option<&mut Tab> {
 }
 
 /// The page area's logical size and scale for a tab at `zoom`.
+/// Where the page of `tab` at `zoom` goes in a layered composition of a
+/// window at `scale` whose page area is `page`.
+fn layer_place(page: Rect, tab: TabId, zoom: f32, scale: f32) -> LayerPlace {
+    let (lw, lh, s) = page_size(page, zoom, scale);
+    let (width, height) = physical(lw as f32, lh as f32, s);
+    let at = (
+        (page.x * scale).round() as i64,
+        (page.y * scale).round() as i64,
+    );
+    LayerPlace {
+        tab,
+        width,
+        height,
+        scale: s,
+        at,
+        clip: (
+            at.0,
+            at.1,
+            (page.w * scale).round() as i64,
+            (page.h * scale).round() as i64,
+        ),
+    }
+}
+
 /// Where the page went in a layered composition.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayerPlace {

@@ -188,6 +188,7 @@ borde välja mjukvaruvägen själv där. Det är inte gjort här.
 - Streck ritas ur täckning (Dockors rutnät ovan).
 - `Shell::compose` kopierar fönstrets hela ram och nollställer sidans yta i varje bild av
   sidan: 3,0 ms per bild i 2560 × 1080 här, mätt i samma körningar (`docs/notes/bildtid.md`).
+  Rättat i `docs/notes/ram-i-fred.md`.
 - Klienten väljer inte mjukvaruvägen på en mjukvaru-GL (ovan). Där är 32 klipp i varandra
   också dyra: 0,4 s per bild i 1280 × 800 (granskning 0026:6), i v0.3.1 likaså.
 - Ett steg i CI som kör GL-testet i en ES-kontext.

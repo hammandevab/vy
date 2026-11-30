@@ -198,6 +198,9 @@ impl App {
         let (Some(shell), Some(surface)) = (self.shell.as_mut(), self.surface.as_mut()) else {
             return;
         };
+        // Composited first: the count is of the frame as it is now.
+        shell.frame();
+        let serial = shell.frame_serial();
         let frame = shell.frame();
         let (Some(w), Some(h)) = (NonZeroU32::new(frame.width), NonZeroU32::new(frame.height))
         else {
@@ -213,7 +216,7 @@ impl App {
         if buffer.len() != (frame.width * frame.height) as usize {
             return;
         }
-        let changed = self.presented.update(frame);
+        let changed = self.presented.update_counted(serial, frame);
         match self.presented.stale(buffer.age(), frame) {
             Some(a) if a == Area::whole(frame) => to_xrgb(frame, &mut buffer),
             Some(a) => to_xrgb_area(frame, &mut buffer, a),
@@ -570,6 +573,9 @@ impl ApplicationHandler<UserEvent> for App {
 #[derive(Default)]
 struct Presented {
     last: Option<RgbaImage>,
+    /// The shell's count for `last` ([`Shell::frame_serial`]), when it
+    /// was recorded with one.
+    serial: Option<u64>,
     /// Newest last: the rectangle that changed in each present (`None`:
     /// nothing changed), at most [`Presented::HISTORY`].
     changes: VecDeque<Option<Area>>,
@@ -616,10 +622,37 @@ impl Area {
 impl Presented {
     const HISTORY: usize = 3;
 
+    /// [`Presented::update`] for a frame the shell counts as `serial`:
+    /// the frame of the count recorded last is that frame, pixel for
+    /// pixel, and is not compared with it. In a large window the
+    /// comparison is tens of megabytes read for every frame of a page
+    /// that moves under a frame that stands still (the GL path; on the
+    /// CPU path the page is in the frame, and its every frame has a new
+    /// count).
+    fn update_counted(&mut self, serial: u64, frame: &RgbaImage) -> Option<Area> {
+        let same = self.serial == Some(serial)
+            && self
+                .last
+                .as_ref()
+                .is_some_and(|l| (l.width, l.height) == (frame.width, frame.height));
+        if same {
+            debug_assert!(self.last.as_ref().is_some_and(|l| l.data == frame.data));
+            if self.changes.len() == Self::HISTORY {
+                self.changes.pop_front();
+            }
+            self.changes.push_back(None);
+            return None;
+        }
+        let changed = self.update(frame);
+        self.serial = Some(serial);
+        changed
+    }
+
     /// Record `frame` as presented and return what changed since the last
     /// present: the whole frame when there was none or its size differs,
     /// `None` when every pixel is the same.
     fn update(&mut self, frame: &RgbaImage) -> Option<Area> {
+        self.serial = None;
         let changed = match &self.last {
             Some(last) if (last.width, last.height) == (frame.width, frame.height) => {
                 changed_area(last, frame)
@@ -769,7 +802,12 @@ mod gpu {
         page: &mut Page,
     ) -> Result<(Instant, Option<PageDraw>), String> {
         crate::gl::guarded("drawing", || {
-            let changed = presented.update(shell.frame()).map(|a| (a.y0, a.y1));
+            // Composited first: the count is of the frame as it is now.
+            shell.frame();
+            let serial = shell.frame_serial();
+            let changed = presented
+                .update_counted(serial, shell.frame())
+                .map(|a| (a.y0, a.y1));
             let drew = g.compose(shell, changed, page).map_err(|e| e.to_string())?;
             let drawn = Instant::now();
             g.swap().map_err(|e| e.to_string())?;
@@ -947,6 +985,47 @@ mod tests {
             "{why}"
         );
         shell.shutdown();
+    }
+
+    /// A frame the shell counts as the one presented last is not
+    /// compared with it: nothing changed, and the history says so. A new
+    /// count is compared as ever, and may find nothing changed too.
+    #[test]
+    fn a_frame_of_the_same_count_is_not_compared() {
+        let mut a = RgbaImage::new(8, 6);
+        a.data.fill(200);
+        let mut b = a.clone();
+        b.data[(2 * 8 + 3) * 4] = 7;
+        let mut p = Presented::default();
+        assert_eq!(p.update_counted(4, &a), Some(Area::whole(&a)));
+        assert_eq!(p.update_counted(4, &a), None);
+        assert_eq!(
+            p.update_counted(5, &a),
+            None,
+            "another count, the same pixels"
+        );
+        assert_eq!(p.update_counted(5, &a), None);
+        let changed = p.update_counted(6, &b).expect("a pixel changed");
+        assert_eq!(
+            (changed.x0, changed.y0, changed.x1, changed.y1),
+            (3, 2, 4, 3)
+        );
+        // A buffer two presents old lacks that change, one a present old
+        // lacks nothing after another frame of the same count.
+        assert_eq!(p.update_counted(6, &b), None);
+        assert_eq!(p.stale(1, &b), None);
+        assert_eq!(p.stale(2, &b), Some(changed));
+        // A frame recorded without a count is compared with the next.
+        assert_eq!(p.update(&a).map(|c| (c.x0, c.y0)), Some((3, 2)));
+        assert_eq!(
+            p.update_counted(6, &a),
+            None,
+            "compared: the count is not kept"
+        );
+        assert_eq!(p.update_counted(6, &a), None);
+        // Another size is a whole new frame whatever its count.
+        let c = RgbaImage::new(4, 4);
+        assert_eq!(p.update_counted(6, &c), Some(Area::whole(&c)));
     }
 
     /// SPEC-13.2.2, SPEC-9.6.1: the window converts and sends what changed

@@ -2135,6 +2135,118 @@ mod tests {
         shell.shutdown();
     }
 
+    /// A page that moves under chrome that stands still, drawn by the
+    /// window under the frame (the GL path): the frame is not composited
+    /// again for the page's frames, and says so with its count, so that
+    /// the window neither copies nor compares a window of pixels for each
+    /// of them (docs/notes/bildtid.md: 3 ms a frame at 2560 × 1080).
+    /// Whatever is drawn over the page (devtools, the find bar) or
+    /// changes the chrome composites it again, and when it is gone the
+    /// frame is the plain one once more: at every step the frame is the
+    /// one composited from nothing kept.
+    #[test]
+    fn a_moving_page_leaves_the_frame_as_it_is() {
+        use crate::shell::hid;
+        let mut shell = headless_shell(None, 900.0, 600.0, 1.5).unwrap();
+        shell.set_page_layer(true);
+        shell.open_tab(Some(local("hopp")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        // In play: the page asks for a frame after every frame.
+        for key in [44, 82] {
+            shell.key(key, true, 0, false);
+            settle(&mut shell, 1, TIMEOUT).unwrap();
+        }
+        let tab = shell.active_tab().unwrap();
+        let same = |shell: &mut crate::shell::Shell, what: &str| {
+            let got = shell.frame().clone();
+            let layer = shell.layer();
+            let want = shell.composited_afresh();
+            assert!(
+                (got.width, got.height) == (want.width, want.height) && got.data == want.data,
+                "{what}: the frame is not the one composited afresh"
+            );
+            assert_eq!(layer, shell.layer(), "{what}: where the page goes");
+        };
+        // The page's frames, one after the other.
+        let moving = |shell: &mut crate::shell::Shell, what: &str| {
+            shell.frame();
+            let serial = shell.frame_serial();
+            let before = shell.frame().clone();
+            for _ in 0..4 {
+                let at = shell.tab_frames(tab);
+                settle(shell, 1, TIMEOUT).unwrap();
+                assert!(shell.tab_frames(tab) > at, "{what}: the page moves");
+                assert!(shell.needs_redraw(), "{what}: a page frame is shown");
+                let got = shell.frame();
+                assert!(got.data == before.data, "{what}: the frame changed");
+                assert_eq!(shell.frame_serial(), serial, "{what}: composited again");
+                assert!(shell.layer().is_some(), "{what}: the page has a place");
+            }
+            same(shell, what);
+            // Composited afresh it has a new count, as any composition.
+            assert_ne!(shell.frame_serial(), serial);
+        };
+        moving(&mut shell, "the page alone");
+        // Devtools over the page: every frame is composited, as before.
+        assert!(shell.key(hid::F12, true, 0, false));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let serial = shell.frame_serial();
+        same(&mut shell, "devtools open");
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        shell.frame();
+        assert_ne!(shell.frame_serial(), serial, "devtools open: composited");
+        same(&mut shell, "devtools open, the next frame");
+        assert!(shell.key(hid::F12, true, 0, false));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same(&mut shell, "devtools closed");
+        moving(&mut shell, "after devtools");
+        // The find bar.
+        shell.open_find();
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same(&mut shell, "the find bar open");
+        shell.close_find();
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same(&mut shell, "the find bar closed");
+        moving(&mut shell, "after the find bar");
+        // Zoom moves no pixel of the frame and gives the page a new canvas.
+        let before = shell.layer().unwrap();
+        shell.zoom_step(1);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same(&mut shell, "zoomed");
+        let after = shell.layer().unwrap();
+        assert_eq!(before.clip, after.clip);
+        assert_ne!((before.width, before.scale), (after.width, after.scale));
+        moving(&mut shell, "zoomed");
+        // The CPU path draws the page into the frame: every frame of the
+        // page is a new frame. And back under the frame it is left alone
+        // again.
+        shell.set_page_layer(false);
+        shell.frame();
+        assert!(shell.layer().is_none());
+        for _ in 0..3 {
+            let (serial, at) = (shell.frame_serial(), shell.tab_frames(tab));
+            settle(&mut shell, 1, TIMEOUT).unwrap();
+            assert!(shell.tab_frames(tab) > at, "the page moves");
+            shell.frame();
+            assert_ne!(shell.frame_serial(), serial, "the page is in the frame");
+        }
+        shell.set_page_layer(true);
+        moving(&mut shell, "under the frame again");
+        // A new size, and another tab and back.
+        shell.resize(700.0, 500.0, 1.5);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same(&mut shell, "resized");
+        moving(&mut shell, "resized");
+        shell.open_tab(Some(local("hello")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same(&mut shell, "another tab");
+        shell.switch_tab(false);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        // (The page pauses when its tab is left: no frames to count.)
+        same(&mut shell, "back again");
+        shell.shutdown();
+    }
+
     /// Devtools show what the window's frames took (`pace`), in a pane of
     /// its own, "Bildtid": the panel is drawn again when the lines
     /// change, which is once in [`crate::pace::REFRESH`] frames and only
