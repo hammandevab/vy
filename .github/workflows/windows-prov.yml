@@ -67,8 +67,9 @@ jobs:
           rm -f "$key"
           cp target/release/vy-shell.exe stage/
           cp "tools/windows_prov/Visa sprites.cmd" tools/windows_prov/Instruktioner.txt stage/
-          # cmd.exe reads a batch file with CRLF (.gitattributes).
-          if ! grep -q $'\r$' "stage/Visa sprites.cmd"; then
+          # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
+          # grep: on Windows it drops the CR before it looks (grep -U).
+          if ! od -An -c "stage/Visa sprites.cmd" | grep -q '\\r'; then
             echo "::error::Visa sprites.cmd was checked out without CRLF"
             exit 1
           fi
