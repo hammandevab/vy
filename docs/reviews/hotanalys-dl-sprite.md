@@ -1,8 +1,8 @@
 # Hotanalys: `dl_sprite` och `SPRITE` (ABI 1.1)
 
 Skriven av byggagenten före någon kod, som CLAUDE.md kräver för en ny ABI-import, och rättad efter
-granskning 0029. Normativ text: `SPEC.md` bilaga D och SPEC-4.3.3–4. Varje test som nämns här finns
-som ignorerat skal tills importen är byggd.
+granskning 0029 och 0030. Normativ text: `SPEC.md` bilaga D och SPEC-4.3.3–4. Importen är byggd,
+och testerna som nämns här finns och är gröna.
 
 ## Vad
 
@@ -63,15 +63,17 @@ det finns mer än en minor-version.
    Skuggaren prövar sin heltalsräkning mot processorns när fönstret öppnas, som den gör för
    polygoner, och lämnar annars över till mjukvaruvägen.
 5. En modul får bara importera det som finns i den version manifestet anger (SPEC-4.3.4).
-   Klienten avvisar annars modulen före laddning, och `vy-publish` vägrar bygga paketet.
+   Klienten avvisar annars modulen före laddning, och `vy-publish build` och `vy-dev build`
+   vägrar bygga paketet och säger vad manifestet ska säga.
 6. En klient avvisar ett paket som anger en nyare minor-version än dess egen, visar sidans
    `fallback` och säger vilken version sidan kräver (SPEC-4.3.3). De klienter som redan är
    släppta prövar bara major-versionen, men avvisar modulen ändå, i ABI-kontrollen, med felet
    "unknown import vy::dl_sprite". Har sidan en `fallback` visar de den utan att säga varför;
    det går inte att rätta i efterhand.
 
-Kvar att känna till: en bild i fullt fönster kostar en fjärdedel av rasterbudgeten (vikten 16
-av 64 lager), och det gäller sprites också: tre hela lager ryms, det fjärde gör det inte.
+Kvar att känna till: i ett fönster om en megapixel eller mer kostar en bild i fullt fönster en
+fjärdedel av rasterbudgeten (vikten 16 av 64 lager), och det gäller sprites också: tre hela
+lager ryms, det fjärde gör det inte. I mindre fönster ryms fler (fyra i 1280 × 800).
 Bränslet räcker till omkring 8 900 sprites per bild före sidans eget arbete. Det är gränser
 för sidan, inte hot, och vikten står inte i specen; den prövas mot mätning.
 
@@ -79,20 +81,22 @@ för sidan, inte hot, och vikten står inte i specen; den prövas mot mätning.
 
 | Hot | Test | Var |
 | --- | --- | --- |
-| 1 | `spec_d_2_2_dl_sprite_refuses_what_it_cannot_draw`: rektanglar på och över varje kant, negativa tal, noll, tal vars låga 16 bitar ser rätt ut, summor som slår runt, varje okänd bit i `flags`; rätt kod i rätt ordning och oförändrad lista | `vy-runtime`; samma ordning i SDK:ts mock, `spec_d_2_1_sprite_binding` |
+| 1 | `spec_d_2_2_dl_sprite_refuses_what_it_cannot_draw`: rektanglar på och över varje kant, negativa tal, noll, tal vars låga 16 bitar ser rätt ut, summor som slår runt, varje okänd bit i `flags`; rätt kod i rätt ordning och oförändrad lista | `vy-runtime`; samma villkor och ordning i SDK:ts värd för nativa tester, anropad förbi de typade anropen, `spec_d_2_1_sprite_binding` |
 | 2 | `spec_d_3_4_a_sprite_the_list_lies_about_draws_nothing`: handskrivna listor med rektangel utanför bilden, tomma rektanglar, okända bitar, bild som saknas eller inte är avkodad; ingen pixel ändras och inget debiteras utöver postens plats | `vy-render` |
-| 2 | samma listor i GL-testet: ingen instans läggs till, alltså ingen hämtad pixel | `vy-shell/tests/gl.rs` |
+| 2 | samma listor i GL-testet: ingen instans läggs till, alltså ingen hämtad pixel; en sprite bortom skuggarens heltal lämnas till mjukvaruvägen | `vy-shell/tests/gl.rs` |
 | 2 | fuzzmålet `display_list` ritar listan det avkodat mot en liten bild | `fuzz/` |
 | 3 | `sprites_are_charged_for_what_shows`: sprites tills rasterbudgeten tar slut stannar där lika många `IMAGE` stannar; en källa om 1024 × 1024 kostar som en om 8 × 8; oändliga och enorma mål ritar ingenting eller klipps | `vy-render` |
-| 4 | `spec_d_3_2_a_sprite_takes_the_pixels_the_rule_says`: slumpade källor (också långt in i stora ark), mål, skalor och klipp mot en modell som räknar regeln rakt av; brickor intill varandra utan söm och utan överlapp | `vy-render` |
+| 4 | `spec_d_3_2_a_sprite_takes_the_pixels_the_rule_says`: slumpade källor (också långt in i stora ark), mål och skalor mot en modell som räknar regeln rakt av, varje pixel på duken | `vy-render` |
+| 4 | `spec_d_3_2_sprite_placement_in_integers`: avrundningen av en negativ halva och ordningen i `(x + w)·s`, med tal räknade utanför koden; `spec_d_3_2_the_witnesses_draw_the_same_in_m3` håller den andra rastreraren till samma fall | `vy-render` |
+| 4 | `spec_d_3_2_tiles_meet_without_seam_or_overlap`: brickor intill varandra täcker varje pixel exakt en gång | `vy-render` |
 | 4 | `spec_d_3_3_a_mirrored_sprite_reads_its_source_backwards`: mot den speglade källan, för alla fyra kombinationer | `vy-render` |
-| 4 | fönstrets mjukvaruväg och M3-rastreraren mot referensen byte för byte i de slumpade listorna, där en redigering byter ruta eller spegling på stället | `vy-render` (`renderer.rs`, `raster.rs`) |
-| 4 | klassen `sprite` i GL-testet: samma pixlar som referensen, inte bara inom SPEC-11.3.2; självprovet vid start fäller en skuggare som räknar fel | `vy-shell/tests/gl.rs` |
+| 4 | fönstrets mjukvaruväg och M3-rastreraren mot referensen byte för byte i de slumpade listorna, under klipp och med genomskinliga källor, där en redigering byter ruta eller spegling på stället, en av dem i taget | `vy-render` (`renderer.rs`, `raster.rs`) |
+| 4 | klasserna `sprites =` och `sprite` i GL-testet: samma pixlar som referensen, inte bara inom SPEC-11.3.2; självprovet körs när rastreraren skapas och går förbi 2^31 i täljaren, där en division med tecken eller i flyttal ger andra pixlar | `vy-shell/tests/gl.rs` |
 | 4 | guldbilder för referenssidan `sprites` | `conformance/` |
 | 5 | `spec_4_3_4_a_module_imports_only_what_its_abi_has`: en modul som anger 1.0 och importerar `dl_sprite` avvisas; samma modul med 1.1 går | `vy-runtime` |
-| 5 | `spec_4_3_4_the_client_holds_a_module_to_its_manifest` och `spec_4_3_4_build_refuses_a_module_newer_than_its_draft` | `vy-shell`, `vy-publish` |
+| 5 | `spec_4_3_4_the_client_holds_a_module_to_its_manifest`, `spec_4_3_4_build_refuses_a_module_newer_than_its_draft` och `spec_4_3_4_the_dev_build_holds_the_module_to_its_draft` | `vy-shell`, `vy-publish`, `vy-dev` |
 | 6 | `spec_4_3_3_a_page_for_a_newer_client_shows_its_fallback_and_says_so`; `spec_4_3_3_a_newer_minor_is_refused` (paketet är fortfarande ett paket, så att `fallback` finns att visa) | `vy-shell`, `vy-manifest` |
-| – | `spec_d_1_1_abi_1_1_only_adds` och `spec_5_3_5_abi_listing_is_frozen`, som låser `docs/ABI-1.0.md` till sin SHA-256 så att filen inte kan genereras om | `vy-abi`, `vy-cli` |
+| – | `spec_d_1_1_abi_1_1_only_adds` och `spec_5_3_5_abi_listing_is_frozen`, som låser `docs/ABI-1.0.md` till sin SHA-256 så att filen inte kan genereras om; `an_abi_that_is_not_frozen_is_not_released` binder statusraden i `SPEC.md` till spärrarna i arbetsflödena | `vy-abi`, `vy-cli` |
 
 ## Det som inte är prövat
 

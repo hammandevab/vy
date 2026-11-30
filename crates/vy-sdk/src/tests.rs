@@ -1656,4 +1656,51 @@ fn spec_d_2_1_sprite_binding() {
     // SAFETY: no pointers.
     let outside = unsafe { crate::raw::dl_sprite(0.0, 0.0, 1.0, 1.0, 3, 0, 0, 1, 1, 4) };
     assert_eq!(outside, err::E_DL_STATE);
+
+    // Past the typed calls, which cannot say these: the host of a page's
+    // native tests refuses what the client's host refuses, in the order
+    // of SPEC-D.2.2 (granskning 0030:7).
+    let raw = |id: i32, src: [i32; 4], flags: i32| {
+        // SAFETY: no pointers.
+        unsafe {
+            crate::raw::dl_sprite(
+                0.0, 0.0, 8.0, 8.0, id, src[0], src[1], src[2], src[3], flags,
+            )
+        }
+    };
+    let whole = [0, 0, 64, 48];
+    let f = Frame::begin();
+    assert_eq!(raw(3, whole, 3), err::OK);
+    // Flags: only bits 0 and 1.
+    for flags in [4, 8, 0x100, 0x1_0003, -1, i32::MIN] {
+        assert_eq!(raw(3, whole, flags), err::E_ARG, "flags {flags:#x}");
+    }
+    // The rectangle, in 64 bits: nothing wraps into range.
+    for src in [
+        [-1, 0, 1, 1],
+        [0, 0, 0, 1],
+        [1, 0, i32::MAX, 1],
+        [65536, 0, 64, 48],
+    ] {
+        assert_eq!(raw(3, src, 0), err::E_ARG, "{src:?}");
+    }
+    // The resource before the rectangle and the flags.
+    for id in [0, -1, 65536 + 3, i32::MAX] {
+        for (src, flags) in [(whole, 0), ([0, 0, 0, 0], 4), ([-1, 0, 1, 1], 0)] {
+            assert_eq!(raw(id, src, flags), err::E_RESOURCE, "id {id} {src:?}");
+        }
+    }
+    mock::with(|h| {
+        assert_eq!(h.frame_ops().len(), 1, "the refused calls drew nothing");
+        // The call outside a frame, then these.
+        assert_eq!(h.refusals.len(), 1 + 6 + 4 + 12);
+    });
+    // Every sprite counts towards the 65 536 opcodes of a frame, and a
+    // full list is said before anything else is looked at (SPEC-6.1.6).
+    for _ in 1..vy_abi::limits::MAX_OPS_PER_FRAME {
+        assert_eq!(raw(3, whole, 0), err::OK);
+    }
+    assert_eq!(raw(3, whole, 0), err::E_DL_FULL);
+    assert_eq!(raw(0, [0, 0, 0, 0], 4), err::E_DL_FULL);
+    drop(f);
 }

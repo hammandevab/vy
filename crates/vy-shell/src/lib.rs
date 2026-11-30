@@ -4476,6 +4476,25 @@ mod tests {
         assert_eq!(shell.tab_status(tab), "running");
         assert!(!has(&shown(&mut shell), "nyare Vy"));
 
+        // The client's own version, rejected for another reason (an
+        // import that is none of the ABI's): the fallback alone, with no
+        // word of a newer client.
+        let foreign = idle_module(r#"(import "vy" "no_such_import" (func))"#);
+        let page = page_declaring(
+            &dir,
+            "samma-avvisad",
+            &foreign,
+            Some(&own),
+            Some("# Avvisad\\n\\nReservtexten."),
+        );
+        let tab = shell.open_tab(Some(page));
+        until(&mut shell, |s| rejected(s, tab));
+        let view = shown(&mut shell);
+        assert!(
+            has(&view, "Reservtexten") && !has(&view, "nyare Vy"),
+            "{view:?}"
+        );
+
         // Rejected for what it imports, not for its version: the fallback
         // alone.
         let page = page_declaring(

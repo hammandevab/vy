@@ -128,7 +128,7 @@ impl fmt::Display for Error {
                 hex(expected),
                 hex(actual)
             ),
-            Self::Abi(r) => write!(f, "module violates ABI 1.0:\n{r}"),
+            Self::Abi(r) => write!(f, "module refused by the ABI check:\n{r}"),
             Self::MemoryMax(p) => write!(f, "memory_max {p} pages is out of range (SPEC-8.1.3)"),
             Self::Instantiate(s) => write!(f, "cannot instantiate module: {s}"),
             Self::InitFailed(c) => write!(f, "vy_init returned {c}"),

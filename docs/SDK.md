@@ -161,7 +161,9 @@ f.sprite(Rect::new(x, y, 48.0, 48.0), ARK, Source::cell(2, 0, 16, 16), Mirror::X
 - **Hela bilden** ritas med `Frame::image` och `Fit::Stretch`; `sprite` är för delarna.
 - **Ingen toning och ingen rotation.** En figur som ska blinka rött har en röd ruta i arket.
 - **Budget:** en sprite kostar 28 byte i listan och rasterbudget för sin yta på skärmen, som en
-  bild: tre lager som täcker hela fönstret ryms i en frame, ett fjärde gör det inte.
+  bild. I ett fönster om en megapixel eller mer ryms tre lager som täcker hela fönstret i en
+  frame, ett fjärde gör det inte; i ett mindre fönster ryms fler (fyra i 1280 × 800, åtta i
+  800 × 600).
 
 En sida som anropar `sprite` skriver `"abi": "1.1"` i manifestet. `vy-dev build` och
 `vy-publish build` vägrar annars och säger varför, och en klient som bara har ABI 1.0 visar

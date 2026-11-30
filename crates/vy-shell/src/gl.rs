@@ -320,8 +320,14 @@ impl GlContext {
                 "polygons from coverage made on the CPU, the shader's fill having failed its check: {why}"
             ),
         };
+        // And who draws sprites: the shader, where its integers gave the
+        // reference's pixels when the pipeline was built.
+        let sprites = match self.raster.sprites() {
+            Ok(n) => format!("sprites drawn by the shader ({n} checked)"),
+            Err(why) => format!("sprites left to the software path: {why}"),
+        };
         format!(
-            "raster: {}, {fills}, the fast software path for what it does not draw and if it fails; a context lost to a graphics reset is {}",
+            "raster: {}, {fills}, {sprites}, the fast software path for what it does not draw and if it fails; a context lost to a graphics reset is {}",
             self.raster.version(),
             if self.notices_loss() {
                 "noticed"

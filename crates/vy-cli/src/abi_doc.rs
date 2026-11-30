@@ -411,8 +411,9 @@ pub fn abi_listing() -> String {
 pub const PATH_1_1: &str = "docs/ABI-1.1.md";
 
 /// What ABI 1.1 adds to the frozen listing, as Markdown: byte for byte what
-/// `docs/ABI-1.1.md` holds (SPEC-D.1.1). Unlike 1.0 it is not frozen until
-/// a client carrying 1.1 is released.
+/// `docs/ABI-1.1.md` holds (SPEC-D.1.1). Unlike 1.0 it is not frozen: the
+/// owner freezes it with a `spec:` commit, and no client is released
+/// before that (`tests::an_abi_that_is_not_frozen_is_not_released`).
 pub fn abi_1_1_listing() -> String {
     let mut out = String::new();
     let w = &mut out;
@@ -422,8 +423,8 @@ pub fn abi_1_1_listing() -> String {
         w,
         "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.1`; testet `spec_d_1_1_abi_1_1_listing` \\\n\
          i `vy-cli` fallerar när filen avviker från konstanterna. Allt i `docs/ABI-1.0.md` gäller \\\n\
-         oförändrat; det här är bara det 1.1 lägger till (SPEC.md bilaga D). **Inte fryst** förrän \\\n\
-         en klient med 1.1 är släppt."
+         oförändrat; det här är bara det 1.1 lägger till (SPEC.md bilaga D). **Inte fryst**: \\\n\
+         bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient släpps före det."
     );
     let _ = writeln!(w);
     let _ = writeln!(
@@ -558,5 +559,45 @@ mod tests {
             "{PATH_1_1} differs from what vy-abi generates; regenerate it with \\\n\
              `cargo run -p vy-cli -- abi-dump 1.1 > {PATH_1_1}` and review the diff"
         );
+    }
+
+    /// SPEC-5.3.5, SPEC bilaga D: an ABI version that is not frozen is not
+    /// released. While this build carries ABI 1.1 and its listing is not
+    /// pinned to a digest as the 1.0 listing is, the status line of
+    /// `SPEC.md` says that 1.1 is under work, in the very words the
+    /// release workflow refuses to release on and the Mac workflow names
+    /// its test build by; and both workflows look for those words.
+    ///
+    /// The owner's decision to freeze 1.1 is a `spec:` commit that changes
+    /// the status line; in the same commit this test gives way to one that
+    /// pins `docs/ABI-1.1.md` to its SHA-256.
+    #[test]
+    fn an_abi_that_is_not_frozen_is_not_released() {
+        const WORDS: &str = "under arbete (bilaga";
+        assert_eq!(vy_abi::ABI_MINOR, 1, "written for ABI 1.1");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let spec = fs::read_to_string(root.join("SPEC.md")).unwrap();
+        let status = spec
+            .lines()
+            .find(|l| l.starts_with("Version "))
+            .expect("the status line of SPEC.md");
+        assert!(
+            status.contains("ABI 1.1 under arbete (bilaga D), inte fryst")
+                && status.contains(WORDS),
+            "{status}"
+        );
+        let appendix = spec
+            .split("## Bilaga D: ABI 1.1")
+            .nth(1)
+            .expect("appendix D");
+        assert!(appendix.contains("ingen klient släpps med `abi_version()` 101 före det"));
+        for workflow in ["release.yml", "macos-app.yml"] {
+            let text = fs::read_to_string(root.join(".github/workflows").join(workflow)).unwrap();
+            assert!(
+                text.contains(&format!("grep -q '{WORDS}' SPEC.md")),
+                "{workflow} does not look for the status line's words"
+            );
+        }
+        assert!(abi_1_1_listing().contains("**Inte fryst**"));
     }
 }

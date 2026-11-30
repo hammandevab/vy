@@ -4462,7 +4462,15 @@ fn spec_d_2_2_dl_sprite_refuses_what_it_cannot_draw() {
     // The resource: E_RESOURCE, before the rectangle and the flags are
     // looked at.
     for id in [0, 2, 3, -1, 65536 + 1, max, min] {
-        for (src, flags) in [([0, 0, 13, 11], 0), ([0, 0, 99, 99], 4)] {
+        for (src, flags) in [
+            ([0, 0, 13, 11], 0),
+            ([0, 0, 99, 99], 4),
+            // What needs no image to be seen wrong is still not looked
+            // at first.
+            ([0, 0, 0, 0], 0),
+            ([-1, 0, 1, 1], 0),
+            ([0, 0, 1, -1], 3),
+        ] {
             let (status, dl) = sprite_call(&mut rt, 0, id, src, flags);
             assert_eq!((status, dl.len()), (err::E_RESOURCE, 1), "id {id}");
             assert_eq!(host_logs(&rt).last().unwrap(), "dl_sprite: E_RESOURCE");

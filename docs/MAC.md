@@ -5,8 +5,10 @@ Linux, för både Apple Silicon och Intel i en och samma app, och kräver macOS 
 
 ## Hämta och starta
 
-1. Hämta `vy-<version>-macos-app.zip` från releasen (eller artefakten `vy-macos-app` från
-   arbetsflödet `macos-app` på GitHub) och packa upp den.
+1. Hämta `vy-<version>-macos-app.zip` från releasen och packa upp den. (Arbetsflödet
+   `macos-app` på GitHub lägger också appen som artefakt, byggd från `main`. Det är ett
+   provbygge och ingen release. Heter artefakten `vy-macos-app-ofryst-abi` bär appen en
+   ABI-version som inte är fryst: sidor gjorda för den kan sluta gå i nästa bygge.)
 2. Dra `Vy.app` till mappen Program.
 3. Första starten frågar macOS om lov, eftersom appen inte är signerad med ett Developer ID
    (se nedan). På macOS 15 och senare: öppna appen, stäng varningen, gå till

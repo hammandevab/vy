@@ -2520,6 +2520,53 @@ pub(crate) mod tests {
         }
     }
 
+    /// SPEC-D.3.2: the M3 rasterizer, which computes the rule on its own,
+    /// draws the witnesses of the placement test as this one does: the
+    /// negative edge on half a sixteenth (column 44 of 64 in pixel column
+    /// 1, not 45) and the three right edges that the other order of the
+    /// sum would put a sixteenth off. The random lists reach such edges
+    /// too seldom to hold either renderer to them (granskning 0030).
+    #[test]
+    fn spec_d_3_2_the_witnesses_draw_the_same_in_m3() {
+        // 64 columns, no two alike.
+        let mut sheet = RgbaImage::new(64, 2);
+        for (i, p) in sheet.data.chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(&[
+                (i % 64 * 4) as u8,
+                (i % 64 * 9) as u8,
+                (i / 64 * 200) as u8,
+                255,
+            ]);
+        }
+        let mut images = ImageCache::empty(1);
+        assert!(images.set_decoded(1, sheet.clone()));
+        for (x, w, scale) in [
+            (-12.875f32, 20.0f32, 1.25f32),
+            (35.156, 3.669, 1.25),
+            (172.275, 32.2, 1.25),
+            (155.415, 40.46, 1.75),
+        ] {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.sprite(x, 1.0, w, 6.0, 1, [0, 0, 64, 2], 0).unwrap();
+            dl.sprite(x + w, 9.0, w, 6.0, 1, [0, 0, 64, 2], 1).unwrap();
+            dl.end().unwrap();
+            same_as_m3(dl.bytes(), 420, 30, scale, &images);
+        }
+        // And the first of them by hand, in this renderer: pixel column 1
+        // takes column 44.
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.sprite(-12.875, 0.0, 20.0, 4.0, 1, [0, 0, 64, 2], 0)
+            .unwrap();
+        dl.end().unwrap();
+        let mut text = TextEngine::new();
+        let img = render(dl.bytes(), 16, 4, 1.25, &mut text, &images)
+            .unwrap()
+            .image;
+        assert_eq!(img.pixel(1, 0).unwrap(), sheet.pixel(44, 0).unwrap());
+    }
+
     /// A small PNG with every kind of alpha.
     pub(crate) fn test_picture() -> Vec<u8> {
         let mut img = RgbaImage::new(9, 7);
@@ -2594,7 +2641,18 @@ pub(crate) mod tests {
                         3 => id = 2,
                         _ => {}
                     }
-                    let (x, y) = (g.coord(w), g.coord(h));
+                    // Now and then an edge on half a sixteenth of a pixel,
+                    // left of and above the canvas too: where the rounding
+                    // of SPEC-D.3.2 (a half towards plus infinity) shows.
+                    let half = |g: &mut Gen, max: f32| {
+                        let odd = (1 + 2 * g.below(2 * max as u64 + 40)) as f32;
+                        let part = [32.0, 64.0][g.below(2) as usize];
+                        odd / part - 12.0
+                    };
+                    let (x, y) = match g.below(4) {
+                        0 => (half(g, w), half(g, h)),
+                        _ => (g.coord(w), g.coord(h)),
+                    };
                     dl.sprite(x, y, g.length(w), g.length(h), id, src, flags)
                         .unwrap();
                 }

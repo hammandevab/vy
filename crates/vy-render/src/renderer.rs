@@ -1117,12 +1117,22 @@ mod tests {
                 Op::Text { text, .. } => text.extend_from_slice(b" 42"),
                 Op::Image { x, .. } | Op::ClipPush { x, .. } => *x += 1.5,
                 Op::Sprite { flags, src, .. } => {
-                    // Mirrored the other way, or another column of the
-                    // source: the same footprint with other pixels in it.
-                    if src[2] > 1 && *flags & 2 == 0 {
-                        src[2] -= 1;
+                    // A figure that changes cell where it stands, or turns
+                    // round: the same footprint with other pixels in it.
+                    // One of the two at a time, so that a comparison that
+                    // looks at only the other does not pass (granskning
+                    // 0030:6).
+                    if g.below(2) == 0 {
+                        // The next column of the picture (9 wide), or the
+                        // one before at its edge.
+                        src[0] = if src[0] + src[2] < 9 {
+                            src[0] + 1
+                        } else {
+                            src[0].saturating_sub(1)
+                        };
+                    } else {
+                        *flags ^= 1 << g.below(2);
                     }
-                    *flags ^= 1;
                 }
                 Op::ClipPop => {}
             },

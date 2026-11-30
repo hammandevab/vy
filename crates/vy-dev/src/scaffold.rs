@@ -573,7 +573,8 @@ filverktygen når bara den här katalogen. Avsluta med två meningar om vad du �
 ## Klart när
 
 - `cargo build --release --target wasm32-unknown-unknown` går utan varningar.
-- `vy-cli check-abi` slutar med `ABI 1.0: OK`.
+- `vy-cli check-abi` slutar med `ABI 1.0: OK`. Ritar sidan sprites (`Frame::sprite`) står det
+  `ABI 1.1: OK`, och då ska `manifest.json` säga `"abi": "1.1"`; `vy-dev build` vägrar annars.
 - `vy-cli render` skriver bilden utan fel i loggen (raderna på stderr), och bilden visar det
   uppdraget bad om, i både 800x600 och 400x700.
 - `semantic.json` har en nod för varje synlig text och kontroll.

@@ -14,7 +14,7 @@ Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i e
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som
 referens och reserv överallt). På Mac är klienten programmet `Vy.app`, för Apple Silicon och
 Intel (`docs/MAC.md`). ABI 1.0 är fryst. ABI 1.1, som lägger till `dl_sprite` (en del av en
-bild till en rektangel, med spegling), är byggd på `main` men inte fryst och inte släppt
+bild till en rektangel, med spegling), är byggd men inte fryst och finns inte i någon release
 (`docs/notes/abi-1.1.md`).
 Under `modules/` finns tjugotvå sidor på `vy-sdk`: tretton referenssidor, Studio och åtta större
 exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D och en testsida för hur många ytor en bild rymmer; `conformance` jämför över hundra fall mot guldbilderna och håller

@@ -1651,8 +1651,15 @@ mod imp {
         // it: a list of opaque sprites on an opaque page is the
         // reference's bytes on this context, not only within the
         // tolerance. With translucent pixels and clips it is within it.
-        if let Err(why) = ctx.raster.sprites() {
-            fill_failures.push(format!("the shader's sprites failed their check: {why}"));
+        // The check ran when the pipeline was built, with its 23 sprites,
+        // and found them the reference's; until it has, sprites are the
+        // software path's (granskning 0030:4).
+        match ctx.raster.sprites() {
+            Ok(n) if n >= 23 => {}
+            Ok(n) => fill_failures.push(format!("the sprite check drew only {n} sprites")),
+            Err(why) => {
+                fill_failures.push(format!("the shader's sprites failed their check: {why}"))
+            }
         }
         let (opaque, soft) = (sprite_sheet(false), sprite_sheet(true));
         let mut sprites = Class::default();
@@ -1695,10 +1702,33 @@ mod imp {
             .raster
             .check_sprites(&ctx.gl, 600)
             .map_err(|e| format!("the sprite check: {e}"))?;
+        // What the check at start costs a window that opens: the 23 fixed
+        // sprites, drawn and read back.
+        let started = std::time::Instant::now();
+        let at_start = ctx
+            .raster
+            .verify_sprites(&ctx.gl, 0)
+            .map_err(str::to_string);
+        let took = started.elapsed();
         lines.push(format!(
-            "sprite     {} sprites alone, {} pixels: {} not the reference's",
-            alone.polygons, alone.pixels, alone.differing
+            "sprite     {} sprites alone, {} pixels: {} not the reference's; the largest numerator {} ({:.2} x 2^31); the check at start takes {took:.1?} here",
+            alone.polygons,
+            alone.pixels,
+            alone.differing,
+            alone.largest,
+            alone.largest as f64 / (1u64 << 31) as f64
         ));
+        if at_start.is_err() {
+            fill_failures.push(format!("the sprite check, run again: {at_start:?}"));
+        }
+        // The check goes where a signed division, or one in floats, goes
+        // wrong: past 2^31, on strips as long as the largest canvas.
+        if alone.largest <= 1 << 31 {
+            fill_failures.push(format!(
+                "the sprite check's largest numerator is {}, not past 2^31: its strips are too short on this context",
+                alone.largest
+            ));
+        }
         if alone.differing != 0 || alone.polygons < 400 {
             fill_failures.push(format!(
                 "the shader's sprites: {} of {} pixels of {} sprites are not the reference's{}",
@@ -1772,6 +1802,27 @@ mod imp {
                 ));
             }
         }
+        // A sprite beyond the shader's integers: 2^24 logical pixels wide
+        // at scale 4 is 2^30 sixteenths, the first span the shader's
+        // unsigned 32 bits do not hold a numerator for. The frame is left
+        // to the software path and is the reference's bytes; one sixteenth
+        // of a logical pixel narrower, the shader draws it, the same.
+        for (w, on_gl) in [(16_777_216.0f32, false), (16_777_215.0, true)] {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.rect(0.0, 0.0, 80.0, 50.0, 0.0, 0x1E2A_44FF).unwrap();
+            dl.sprite(-8_000_000.0, 5.0, w, 30.0, 1, [0, 0, 64, 48], 1)
+                .unwrap();
+            dl.end().unwrap();
+            let mut r = Renderer::new(RasterPath::Fast);
+            let (d, gpu, _) = compare(ctx, &mut r, dl.bytes(), 320, 200, 4.0, &mut t, &opaque)?;
+            if gpu != on_gl || d.any != 0 {
+                fill_failures.push(format!(
+                    "a sprite {w} wide at scale 4: on GL {gpu} (expected {on_gl}), {} pixels off the reference",
+                    d.any
+                ));
+            }
+        }
         // A context whose sprites fail the check (here: the check is told
         // to expect every pixel a level off): it says why, a frame with a
         // sprite is left to the software path and is the reference's
@@ -1786,7 +1837,7 @@ mod imp {
             let list = sprite_list(&mut g, 320.0, 200.0, true);
             let mut r = Renderer::new(RasterPath::Fast);
             let off = compare(ctx, &mut r, &list, 320, 200, 1.0, &mut t, &opaque);
-            let still = ctx.raster.sprites().map_err(str::to_string);
+            let still = ctx.raster.sprites().map(|_| ()).map_err(str::to_string);
             let again = ctx
                 .raster
                 .verify_sprites(&ctx.gl, 0)

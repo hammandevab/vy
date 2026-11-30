@@ -15,7 +15,8 @@
 # visar att programmet startar och ritar på en Mac, inte att varje sida går
 # att använda där. Bilderna och loggarna ligger
 # kvar som artefakter (`vy-macos-smoke`, `vy-macos-smoke-intel`) och appen som
-# `vy-macos-app`.
+# `vy-macos-app`, eller `vy-macos-app-ofryst-abi` medan `SPEC.md` säger att en
+# ABI-version är under arbete: då är appen ett provbygge och ingen release.
 #
 # Körs för hand (workflow_dispatch) och när Mac-paketeringen ändras. Varje
 # action är pinnad på en commit, som i ci.yml.
@@ -44,11 +45,25 @@ env:
 jobs:
   app:
     runs-on: macos-latest
+    outputs:
+      artifact: ${{ steps.abi.outputs.artifact }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # While SPEC.md says an ABI version is under work, the app built here
+      # carries an ABI that is not frozen. It is a build to try the Mac
+      # packaging with, not a release (release.yml refuses one, see
+      # docs/RELEASING.md), and its artifact says so in its name.
+      - id: abi
+        run: |
+          if grep -q 'under arbete (bilaga' SPEC.md; then
+            echo "::warning::SPEC.md: an ABI version is under work; this app is not a release, and its artifact is named vy-macos-app-ofryst-abi"
+            echo "artifact=vy-macos-app-ofryst-abi" >> "$GITHUB_OUTPUT"
+          else
+            echo "artifact=vy-macos-app" >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
         with:
           targets: wasm32-unknown-unknown, aarch64-apple-darwin, x86_64-apple-darwin
@@ -123,7 +138,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
-          name: vy-macos-app
+          name: ${{ steps.abi.outputs.artifact }}
           path: dist/Vy-*-macos.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -155,7 +170,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: vy-macos-app
+          name: ${{ needs.app.outputs.artifact }}
           path: dist
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

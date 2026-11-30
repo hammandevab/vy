@@ -198,6 +198,10 @@ fn run(
     // 3. The draft against the module and its resources, signed.
     log.line("$ vy-publish build --manifest manifest.json");
     let draft = project.draft()?;
+    if let Err(why) = held_to_draft(report, draft.abi) {
+        log.line(&format!("error: {why}"));
+        bail!("{why}");
+    }
     let resources = vy_publish::load_resources(&project.manifest_path(), &draft, &[])
         .map_err(|e| anyhow!("{e}"))?;
     let package = vy_publish::build(&draft, module, resources, key).map_err(|e| anyhow!("{e}"))?;
@@ -215,6 +219,42 @@ fn run(
         package.identity()
     ));
     Ok(package)
+}
+
+/// What `manifest.json` says of the ABI against the module and this tool
+/// (SPEC-4.3.3, SPEC-4.3.4): `Err`, with what to write in the manifest,
+/// when the module imports what a later minor version added than the
+/// draft declares, and when the draft declares a minor version this
+/// `vy-dev` does not have. A client refuses such a page, and so does
+/// `vy-publish build`; the dev build fails rather than serve a package
+/// nothing shows.
+pub fn held_to_draft(
+    mut report: vy_runtime::AbiReport,
+    declared: vy_manifest::AbiVersion,
+) -> std::result::Result<(), String> {
+    let own = vy_manifest::AbiVersion::CURRENT;
+    if declared.major != own.major {
+        // The manifest's own check says so (SPEC-4.3.1).
+        return Ok(());
+    }
+    if !declared.runs_on(own) {
+        return Err(format!(
+            "manifest.json says \"abi\": \"{declared}\", and this vy-dev has ABI {own}: a newer \
+             vy-dev builds the page (SPEC-4.3.3)"
+        ));
+    }
+    let needed = report.abi_minor_needed();
+    report.problems.clear();
+    report.newer_than(declared.minor);
+    if report.problems.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{}: write \"abi\": \"{}.{needed}\" in manifest.json. A client without that version \
+         shows the page's fallback.",
+        report.problems.join("; "),
+        own.major
+    ))
 }
 
 /// Run the publish-time frame check (`vy_publish::check_frames`,
@@ -356,5 +396,52 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
         assert_eq!(std::fs::read_dir(dir.join("a")).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-4.3.4, SPEC-4.3.3: the build holds the module to the version
+    /// `manifest.json` declares. A module that imports `dl_sprite` under a
+    /// draft that says 1.0 fails the build, and the error names the
+    /// import, both versions and what to write; under 1.1 it builds; a
+    /// module of 1.0 imports builds under either; and a draft that
+    /// declares a minor version this tool does not have fails too.
+    #[test]
+    fn spec_4_3_4_the_dev_build_holds_the_module_to_its_draft() {
+        use vy_manifest::AbiVersion;
+        let report = |imports: &[&str]| vy_runtime::AbiReport {
+            imports: imports.iter().map(|s| s.to_string()).collect(),
+            ..vy_runtime::AbiReport::default()
+        };
+        let v = |minor| AbiVersion { major: 1, minor };
+        let own = AbiVersion::CURRENT;
+        assert_eq!(own, v(1), "ABI 1.1 is what this test was written for");
+        let sprite = ["dl_begin", "dl_sprite", "dl_end"];
+        let plain = ["dl_begin", "dl_image", "dl_end"];
+
+        let why = held_to_draft(report(&sprite), v(0)).unwrap_err();
+        assert_eq!(
+            why,
+            "import vy::dl_sprite is ABI 1.1 but the manifest declares 1.0 (SPEC-4.3.4): \
+             write \"abi\": \"1.1\" in manifest.json. A client without that version shows \
+             the page's fallback."
+        );
+        assert_eq!(held_to_draft(report(&sprite), v(1)), Ok(()));
+        assert_eq!(held_to_draft(report(&plain), v(0)), Ok(()));
+        assert_eq!(held_to_draft(report(&plain), v(1)), Ok(()));
+        // A problem the ABI check already had is not this check's.
+        let mut broken = report(&plain);
+        broken
+            .problems
+            .push("unknown import vy::nothing (SPEC-5.2)".into());
+        assert_eq!(held_to_draft(broken, v(0)), Ok(()));
+
+        let newer = held_to_draft(report(&plain), v(own.minor + 1)).unwrap_err();
+        assert!(
+            newer.contains("\"abi\": \"1.2\"") && newer.contains("this vy-dev has ABI 1.1"),
+            "{newer}"
+        );
+        assert!(newer.contains("SPEC-4.3.3"), "{newer}");
+        // Another major is the manifest check's to refuse (SPEC-4.3.1).
+        let two = AbiVersion { major: 2, minor: 0 };
+        assert_eq!(held_to_draft(report(&sprite), two), Ok(()));
     }
 }

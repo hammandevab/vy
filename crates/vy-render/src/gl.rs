@@ -558,10 +558,12 @@ pub struct GlRaster {
     /// does not because its fill failed the check, why.
     fills: bool,
     fills_failed: Option<String>,
-    /// What the sprite check found when the shader's integers are not
-    /// the reference's ([`GlRaster::verify_sprites`]): sprites are then
-    /// left to the CPU.
-    sprites_failed: Option<String>,
+    /// What the sprite check found ([`GlRaster::verify_sprites`]): how
+    /// many sprites it drew when every pixel was the reference's, or what
+    /// was not. `None` until it has run. Unless it is `Some(Ok(_))`,
+    /// sprites are left to the CPU: nothing is drawn by integers nobody
+    /// has checked on this context.
+    sprites: Option<Result<usize, String>>,
     images: HashMap<(u64, u16), (glow::Texture, u64)>,
     page: Option<Page>,
     overlay: Option<Overlay>,
@@ -604,6 +606,9 @@ pub struct FillCheck {
     pub differing: u64,
     /// The first such pixel, for the log.
     pub first: Option<String>,
+    /// The largest numerator of a quotient the shader was given (the
+    /// sprite check's; 0 for the fill check).
+    pub largest: u64,
 }
 
 /// One instance being built.
@@ -812,7 +817,7 @@ impl GlRaster {
             edges,
             fills: true,
             fills_failed: None,
-            sprites_failed: None,
+            sprites: None,
             images: HashMap::new(),
             page: None,
             overlay: None,
@@ -883,15 +888,15 @@ impl GlRaster {
     /// `skew` is added to the red the check expects: 0, but for a test of
     /// what a failed check leads to.
     pub fn verify_sprites(&mut self, gl: &glow::Context, skew: u8) -> Result<(), &str> {
-        let failed = match self.check_sprites_against(gl, 0, skew) {
-            Ok(c) if c.differing == 0 => None,
-            Ok(c) => Some(format!(
+        let found = match self.check_sprites_against(gl, 0, skew) {
+            Ok(c) if c.differing == 0 => Ok(c.polygons),
+            Ok(c) => Err(format!(
                 "{} of {} pixels differ{}",
                 c.differing,
                 c.pixels,
                 c.first.map(|f| format!(", first {f}")).unwrap_or_default()
             )),
-            Err(e) => Some(e.to_string()),
+            Err(e) => Err(e.to_string()),
         };
         for _ in 0..64 {
             // SAFETY: `gl` is current (the contract of `new`).
@@ -899,19 +904,19 @@ impl GlRaster {
                 break;
             }
         }
-        self.sprites_failed = failed;
-        match &self.sprites_failed {
-            Some(why) => Err(why),
-            None => Ok(()),
-        }
+        self.sprites = Some(found);
+        self.sprites().map(|_| ())
     }
 
-    /// `Err` with what the check at start found when this context's
-    /// sprites are not the reference's and are left to the CPU.
-    pub fn sprites(&self) -> Result<(), &str> {
-        match &self.sprites_failed {
-            Some(why) => Err(why),
-            None => Ok(()),
+    /// How many sprites the check drew and found the reference's on this
+    /// context, which then draws sprites with its shader; `Err` with what
+    /// the check found when it did not, or that it has not run: sprites
+    /// are then left to the CPU.
+    pub fn sprites(&self) -> Result<usize, &str> {
+        match &self.sprites {
+            Some(Ok(n)) => Ok(*n),
+            Some(Err(why)) => Err(why),
+            None => Err("the sprite check has not run"),
         }
     }
 
@@ -927,10 +932,15 @@ impl GlRaster {
     /// lands on a whole number; enlarged until a source pixel is wider
     /// than the canvas; shrunk until most source pixels are skipped; with
     /// its left edge millions of pixels off; in each mirroring. On strips
-    /// as long as the largest canvas the fill takes, from a sheet as wide
-    /// as the textures allow: there the numerator passes 2^31, and a
-    /// division done in floats, or in signed integers, is wrong. Then
-    /// `extra` generated ones on the same canvases.
+    /// as long as the largest canvas there is (16 384 pixels, where the
+    /// textures allow), across and down, from sheets as large as the
+    /// textures allow: the last three draw a sprite 64 million pixels
+    /// long, where the numerator of the quotient passes 2^31 on the far
+    /// third of the strip and a division in signed integers, or in
+    /// floats, gives other pixels (granskning 0030:4). `largest` in the
+    /// result is the largest numerator there was, so that a test can ask
+    /// that the check went that far. Then `extra` generated ones on the
+    /// same canvases.
     ///
     /// Leaves no page behind, as [`GlRaster::check_fills`].
     pub fn check_sprites(&mut self, gl: &glow::Context, extra: u32) -> Result<FillCheck, GlError> {
@@ -944,7 +954,7 @@ impl GlRaster {
         skew: u8,
     ) -> Result<FillCheck, GlError> {
         let side = CHECK_SIDE;
-        let long = fill::MAX_SIDE.min(self.max_texture.max(2) as u32);
+        let long = raster::MAX_CANVAS_SIDE_PX.min(self.max_texture.max(2) as u32);
         let l = long as f32;
         let wide = (self.max_texture.clamp(2, 8192)) as u32;
         // Pixel (x, y) is (x, x >> 8 | y << 5, y, 255): opaque, and no two
@@ -957,7 +967,7 @@ impl GlRaster {
             }
             img
         };
-        let sheets = [sheet(37, 5), sheet(wide, 3)];
+        let sheets = [sheet(37, 5), sheet(wide, 3), sheet(3, wide)];
         let mut textures = Vec::new();
         for img in &sheets {
             // SAFETY: `gl` is current (the contract of `new`); the data is
@@ -1002,6 +1012,10 @@ impl GlRaster {
             };
             let q = p.pixels();
             let (across, down) = (p.walk_x(q.x0, source.w), p.walk_y(q.y0, source.h));
+            for (walk, pixels) in [(across, q.x1 - q.x0), (down, q.y1 - q.y0)] {
+                let numerator = walk.rest + i64::from(pixels - 1) * walk.step;
+                found.largest = found.largest.max(numerator as u64);
+            }
             if across.span >= SPRITE_MAX_SPAN || down.span >= SPRITE_MAX_SPAN {
                 return Err(GlError::Draw(format!(
                     "sprite check: {dest:?} x{scale} is beyond the shader's integers"
@@ -1083,9 +1097,10 @@ impl GlRaster {
         };
         let all = [0, 0, 37, 5];
         let across = [0, 0, wide as u16, 3];
+        let down = [0, 0, 3, wide as u16];
         // (canvas, sheet, destination, scale, source, flags, table row)
         type Case = ((u32, u32), usize, [f32; 4], f32, [u16; 4], u8, usize);
-        let fixed: [Case; 20] = [
+        let fixed: [Case; 23] = [
             ((side, side), 0, [3.0, 4.0, 37.0, 5.0], 1.0, all, 0, 0),
             ((side, side), 0, [2.0, 3.0, 37.0, 5.0], 1.5, all, 0, 0),
             ((side, side), 0, [1.0, 1.0, 37.0, 5.0], 1.25, all, 1, 0),
@@ -1194,6 +1209,36 @@ impl GlRaster {
                 0,
             ),
             ((2, long), 0, [0.0, 0.2, 2.0, l - 0.9], 1.0, all, 2, 0),
+            // 64 million pixels long, from 240 000 pixels left of the
+            // strip: the quotient's rest starts at 0.72 of the span and
+            // the numerator passes 2^31 from pixel 10 760 on.
+            (
+                (long, 2),
+                1,
+                [-60_000.0, 0.0, 16_000_000.0, 2.0],
+                4.0,
+                across,
+                0,
+                0,
+            ),
+            (
+                (long, 2),
+                1,
+                [-60_000.0, 0.0, 16_000_000.0, 2.0],
+                1.0,
+                across,
+                1,
+                0,
+            ),
+            (
+                (2, long),
+                2,
+                [0.0, -60_000.0, 2.0, 16_000_000.0],
+                4.0,
+                down,
+                2,
+                0,
+            ),
         ];
         let mut result = Ok(());
         for (canvas, which, dest, scale, src, flags, first) in fixed {
@@ -1215,7 +1260,7 @@ impl GlRaster {
         };
         for i in 0..extra {
             let canvas = [(side, side), (side, side), (long, 3), (3, long)][(i % 4) as usize];
-            let which = (i % 2) as usize;
+            let which = (i % 3) as usize;
             let (iw, ih) = (sheets[which].width, sheets[which].height);
             let sx = (unit() * iw as f32) as u32;
             let sy = (unit() * ih as f32) as u32;
@@ -1833,9 +1878,9 @@ impl GlRaster {
                             let Some(q) = p.pixels().intersect(&fp) else {
                                 continue;
                             };
-                            if self.sprites_failed.is_some() {
+                            if !matches!(self.sprites, Some(Ok(_))) {
                                 return Err(GlError::Unsupported(
-                                    "a sprite, on a context whose integers are not the reference's",
+                                    "a sprite, on a context whose integers are not known to be the reference's",
                                 ));
                             }
                             let across = p.walk_x(q.x0, source.w);

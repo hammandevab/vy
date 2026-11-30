@@ -4495,7 +4495,6 @@ fn retire_process(
     reaper.retire(conn, deadline);
 }
 
-/// The tab with `id` among `tabs`.
 /// What a page made for a later minor ABI version than this client's says
 /// in place of itself (SPEC-4.3.3): which version it needs and which this
 /// client has.
@@ -4508,6 +4507,7 @@ fn needs_newer_client(abi: vy_manifest::AbiVersion) -> String {
     )
 }
 
+/// The tab with `id` among `tabs`.
 fn find_tab(tabs: &mut [Tab], id: TabId) -> Option<&mut Tab> {
     tabs.iter_mut().find(|t| t.id == id)
 }
