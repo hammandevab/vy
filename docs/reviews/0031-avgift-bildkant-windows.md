@@ -52,8 +52,10 @@ Ingen sandlåda och ingen capability berörs.
 bestämd version. Nyckeln skapas och raderas på byggmaskinen, och artefakten innehåller bara de
 fyra filerna. Hur stor en lista kan bli: se fynd 2.
 
-**Rekommendation.** **Merge** av del 2–5. Fynd 1–6 bör rättas efteråt, och fynd 3 innan ägaren
-provar på Windows. Del 1 ligger redan på `main` (fynd 8).
+**Rekommendation.** **Merge** av del 2–5 tillsammans med rättningarna i `1d97582` och `c4f759b`
+(se Uppföljning nedan). Fynd 1–6 är rättade. Ge inte ägaren det nya bygget förrän `windows-prov`
+har körts grönt en gång med de nya stegen; det har det inte än. Del 1 ligger redan på `main`
+(fynd 8).
 
 ## Fynd
 
@@ -135,3 +137,74 @@ provar på Windows. Del 1 ligger redan på `main` (fynd 8).
 
 **Inte prövat.** `.cmd`-filen på Windows, GL-vägen på ett riktigt grafikkort, SmartScreens ord på
 svenska, macOS. Jag har inte kört `vy-dev build`, och ingen nyckel har skrivits.
+
+## Uppföljning: rättningarna i 1d97582 och c4f759b
+
+Granskat på `c4f759b`, i samma arbetskopia, som var ren efteråt. Inga beroenden och inga
+ABI-listningar är ändrade. `spec_trace`: 152 av 152.
+
+**Rekommendationen ändras inte i sak: merge.** Men de nya stegen i Windows-arbetsflödet har aldrig
+körts. `main` står fortfarande på `c64e784`, och ingen körning av `windows-prov` finns för
+`c4f759b`. Låt det gå grönt en gång innan ägaren får bygget.
+
+1. **Bildkanten – rättat.** Vittnet 300 × 200 ritas nu från bildpunkt 0. Toleransen är rätt
+   vald: den kan aldrig ta bort en marginal som är menad.
+   - **Varför den räcker.** Ovanför 1 024 bildpunkter tar den bort högst en knappt hundradel av
+     en källpixel, eftersom bilder är högst 8 192 bildpunkter breda. Under 1 024 tar den bort högst
+     en tusendels bildpunkt på skärmen.
+   - **Notering: testerna håller den inte uppåt.** Med toleransen satt till 0,99 bildpunkter, eller
+     till 1 % av rutan, var alla fyra bildtester gröna. Med 1 % var också alla 133
+     konformansfall gröna, utan en enda avvikande bildpunkt. Bara testet med en marginal på 2
+     bildpunkter sätter en gräns.
+   - **Förslag.** Ett test med en menad marginal strax över toleransen i en stor ruta.
+2. **En bild håller högst 32 MB – rättat.**
+   - **Mutanter som fälls.** Jag tog bort byte-gränsen, slutade reservera plats för `END`, gav
+     klipp-pop storlek 0 och gav sprite 27 byte. Alla fyra fälls av `spec_9_3_2_list_bytes_limit`.
+     Testet över tolv händelser i runtimen är grönt.
+   - **Notering: kurvor saknas i testet.** Att räkna banans kommandon i stället för de som hamnar
+     i listan överlever. Det gäller bara `quadTo`, som testet inte har; koden är rätt.
+   - **Spec-meningen håller.**
+     - Den stämmer med SPEC-6.1.6.
+     - Den stämmer med 16 MB-regeln för text: all text en bild får ta upp blir högst omkring
+       19 MB.
+     - Ingen sida som sköter sig kommer nära gränsen: en bild inom budgeten skriver högst 1 MB,
+       ett enskilt anrop högst 8 MB.
+     - Ett nekat `CLIP_POP` ställer inte till något. Det är den minsta opkoden, och `END` har
+       redan sin plats, så inget kan ritas efter det under fel klipp. `dl_end` säger då
+       `E_DL_CLIP`, som det gjorde redan vid taket på 65 536 opkoder.
+   - **Notering: ordningen i bilaga D.** `dl_sprite` prövar 32 MB-gränsen sist, efter `E_RESOURCE`
+     och `E_ARG`. SPEC-D.2.2 nämner inte villkoret alls. Skriv in var det står medan bilagan
+     fortfarande får ändras.
+   - **Notering: "åtta anrop".** Anteckningen säger att en bild kunde nå 64 MB med åtta anrop. För
+     banor, som betalas två gånger, är det sexton.
+3. **Startfilen – rättat i filen, men inte kört på Windows.**
+   - **Filen.** "GL failed" läses nu först, och varje `findstr` söker en sträng med `/i`.
+   - **Testet som binder strängarna fungerar.** När jag döpte om en sträng i `.cmd`-filen fälldes
+     det.
+   - **Vad jag har kunnat läsa mig till.** `shell: cmd` kör skriptet som en batchfil, och
+     `--no-such-flag` skriver bara användningstexten och avslutar utan fönster
+     (`main.rs:73-74`). Steget visar alltså att stderr hamnar i filen. Att `cmd` väntar visar det
+     bara svagt, eftersom programmet avslutar direkt.
+   - **pwsh-steget bör fungera.** Domarna är rena ASCII, så teckentabellen spelar ingen roll, och
+     det som skickas in räcker för `pause`.
+   - **Sökningen efter `VCRUNTIME140`.** Den fångar en dynamisk länkning, eftersom
+     importtabellen har namnet i klartext. Ett falskt larm skulle fälla bygget högt, inte tyst.
+4. **Provbygget byggs bara för hand eller när det självt ändras, och sparas i 14 dagar – rättat.**
+5. **Klippen i avgiftstestet – rättat.** När klippen fick 32 igen fälldes
+   `spec_5_3_3_drawing_costs_a_quarter` (`tests.rs:906`).
+6. **De gamla talen – nästan rättat.** Ett nytt fel har kommit in. Hopps testkommentar säger att
+   andelen håller glittret i både 5 120 och 20 000 i bredd. Anteckningen säger att glittret i
+   5120 × 1440 ritas tills andelen är slut. I 5120 × 1440 gäller det inte: utan taket blev det
+   samma 2 451 ritsteg och 3 471 085 bränsle. Taket tar i 1920 × 100 (2 460 utan, 2 421 med),
+   3440 × 200, 7680 × 400 och 20 000 × 1 000. **Notering.**
+7. **M3-rastreraren – delvis rättat.** Det nya testet fälls om hela rättningen tas bort ur
+   `raster_reference.rs`. Om bara den del som kom i `c4f759b` tas bort är alla fyra bildtester
+   ändå gröna. Testets bild med `contain` (207 × 9, y från 5,0) har inte den andra axelns kant
+   mitt på en bildpunkt. Med vittnet 300 × 200 från 0,5 skulle testet fånga det. **Notering.**
+8. **Ny notering – releasen behöver fortfarande Microsofts körtid.** `+crt-static` finns bara i
+   `windows-prov.yml`. `build_release.sh` och `release.yml` länkar fortfarande `VCRUNTIME140.dll`
+   dynamiskt. Provbygget är alltså inte längre byggt som releasen, och en release startar inte på
+   en dator utan Visual C++-paketet.
+
+Fortfarande inte prövat: `.cmd`-filen och de nya arbetsflödesstegen på Windows, och GL-vägen på
+ett riktigt grafikkort.
