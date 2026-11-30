@@ -75,19 +75,19 @@ pub struct GlContext {
 /// `glGetGraphicsResetStatus`: no arguments, a status.
 type ResetStatus = unsafe extern "system" fn() -> u32;
 
-/// What a status of `glGetGraphicsResetStatus` says happened to the
-/// context; `None` for a context that is whole.
-/// The software rasterizer a GL renderer's name (or the whole line of
-/// `GlRaster::version`) says it is: a driver that draws on the CPU. Its
-/// fragments are run by the same processor as the client's own software
-/// path, which is made for this picture and draws it sooner (granskning
-/// 0025: 63 frames a second against 41 on Mesa's llvmpipe; granskning
-/// 0026:2: a list that costs it half a second a frame). `None` for
-/// anything else: a name not known here is taken for a card.
+/// The software rasterizer a GL renderer's name (`GL_RENDERER`) says it
+/// is: a driver that draws on the CPU. Its fragments are run by the
+/// same processor as the client's own software path, which is made for
+/// this picture and draws it sooner (granskning 0028: 1.9 to 7.3 times
+/// sooner a frame on Mesa's llvmpipe, in eight cases of eight). `None`
+/// for anything else: a name not known here is taken for a card.
 pub fn software_renderer(name: &str) -> Option<&'static str> {
-    // As the drivers write them: Mesa's two, Mesa's old one, Google's
-    // (alone and under ANGLE), Windows's WARP as GL and as Direct3D
-    // under ANGLE, Windows's GL 1.1 without a driver, and Apple's.
+    // As the drivers write them: Mesa's two, Mesa's old one, Google's,
+    // Windows's WARP, Windows's GL 1.1 without a driver, and Apple's.
+    // Only Mesa's are read off a machine (granskning 0028); the last
+    // three cannot reach this today (no GL path on macOS, no context
+    // without OpenGL 3.3, and the client asks for WGL and EGL, not
+    // ANGLE) and are here for the day they can.
     const KNOWN: [&str; 8] = [
         "llvmpipe",
         "softpipe",
@@ -104,6 +104,22 @@ pub fn software_renderer(name: &str) -> Option<&'static str> {
         .find(|k| lower.contains(&k.to_ascii_lowercase()))
 }
 
+/// Why a GL context that was opened is left for the client's own
+/// software path, in words for the log; `None` to draw with it. A
+/// context drawn by the CPU (`software`: [`software_renderer`]) is left
+/// unless the user keeps it (`VY_GL_SOFTWARE` set: the GL path tried
+/// without a card).
+pub fn left_for_the_cpu(software: Option<&str>, keep: bool) -> Option<String> {
+    match software {
+        Some(name) if !keep => Some(format!(
+            "drawn by the CPU: {name}; VY_GL_SOFTWARE=1 keeps it"
+        )),
+        _ => None,
+    }
+}
+
+/// What a status of `glGetGraphicsResetStatus` says happened to the
+/// context; `None` for a context that is whole.
 fn reset_reason(status: u32) -> Option<&'static str> {
     match status {
         glow::NO_ERROR => None,
@@ -284,11 +300,13 @@ impl GlContext {
     }
 
     /// The name of the software renderer when this context's drawing is
-    /// done by the CPU ([`software_renderer`]): then the client's own
-    /// software path draws the same picture sooner, and the window takes
-    /// it.
+    /// done by the CPU ([`software_renderer`] of its `GL_RENDERER`): then
+    /// the client's own software path draws the same picture sooner, and
+    /// the window takes it.
     pub fn software(&self) -> Option<&'static str> {
-        software_renderer(self.raster.version())
+        // SAFETY: the context is current on this thread (the window's).
+        let renderer = unsafe { glow::HasContext::get_parameter_string(&self.gl, glow::RENDERER) };
+        software_renderer(&renderer)
     }
 
     /// One line for the log.
@@ -493,51 +511,6 @@ fn context(window: &Window, config: &Config) -> Result<GlContext, String> {
 
 #[cfg(test)]
 mod tests {
-    /// A GL whose drawing is done by the CPU is known by its name, and a
-    /// card is not taken for one: names as drivers report them.
-    #[test]
-    fn a_software_gl_is_known_by_its_name() {
-        use super::software_renderer;
-        for (name, software) in [
-            ("llvmpipe (LLVM 20.1.2, 256 bits)", Some("llvmpipe")),
-            (
-                "OpenGL 4.5 (llvmpipe (LLVM 20.1.2, 256 bits); 4.5 (Core Profile) Mesa 25.2.8)",
-                Some("llvmpipe"),
-            ),
-            ("softpipe", Some("softpipe")),
-            ("Software Rasterizer", Some("Software Rasterizer")),
-            ("Mesa X11 swrast", Some("swrast")),
-            (
-                "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
-                Some("SwiftShader"),
-            ),
-            (
-                "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)",
-                Some("Microsoft Basic Render Driver"),
-            ),
-            ("GDI Generic", Some("GDI Generic")),
-            ("Apple Software Renderer", Some("Apple Software Renderer")),
-            ("LLVMPIPE", Some("llvmpipe")),
-            ("NVIDIA GeForce RTX 3060/PCIe/SSE2", None),
-            (
-                "OpenGL 4.6 (NVIDIA GeForce RTX 3060/PCIe/SSE2; 4.6.0 NVIDIA 566.14)",
-                None,
-            ),
-            ("Mesa Intel(R) UHD Graphics 620 (KBL GT2)", None),
-            (
-                "OpenGL 4.6 (Mesa Intel(R) Xe Graphics (TGL GT2); 4.6 (Core Profile) Mesa 24.0.9)",
-                None,
-            ),
-            ("AMD Radeon RX 580 Series (radeonsi, polaris10, LLVM 17.0.6, DRM 3.57)", None),
-            ("Intel(R) Iris(R) Xe Graphics", None),
-            ("Apple M2", None),
-            ("ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)", None),
-            ("", None),
-        ] {
-            assert_eq!(software_renderer(name), software, "{name}");
-        }
-    }
-
     use super::*;
 
     /// SPEC-11.3.2 (granskning 0011:1): the GPU path hands over to the
@@ -578,6 +551,64 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(why, "the GL drawing panicked: index out of bounds");
+    }
+
+    /// A GL whose drawing is done by the CPU is known by its name, and a
+    /// card is not taken for one: names as drivers report them.
+    #[test]
+    fn a_software_gl_is_known_by_its_name() {
+        for (name, software) in [
+            ("llvmpipe (LLVM 20.1.2, 256 bits)", Some("llvmpipe")),
+            (
+                "OpenGL 4.5 (llvmpipe (LLVM 20.1.2, 256 bits); 4.5 (Core Profile) Mesa 25.2.8)",
+                Some("llvmpipe"),
+            ),
+            ("softpipe", Some("softpipe")),
+            ("Software Rasterizer", Some("Software Rasterizer")),
+            ("Mesa X11 swrast", Some("swrast")),
+            (
+                "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+                Some("SwiftShader"),
+            ),
+            (
+                "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                Some("Microsoft Basic Render Driver"),
+            ),
+            ("GDI Generic", Some("GDI Generic")),
+            ("Apple Software Renderer", Some("Apple Software Renderer")),
+            ("LLVMPIPE", Some("llvmpipe")),
+            ("NVIDIA GeForce RTX 3060/PCIe/SSE2", None),
+            (
+                "OpenGL 4.6 (NVIDIA GeForce RTX 3060/PCIe/SSE2; 4.6.0 NVIDIA 566.14)",
+                None,
+            ),
+            ("Mesa Intel(R) UHD Graphics 620 (KBL GT2)", None),
+            (
+                "OpenGL 4.6 (Mesa Intel(R) Xe Graphics (TGL GT2); 4.6 (Core Profile) Mesa 24.0.9)",
+                None,
+            ),
+            ("AMD Radeon RX 580 Series (radeonsi, polaris10, LLVM 17.0.6, DRM 3.57)", None),
+            ("Intel(R) Iris(R) Xe Graphics", None),
+            ("Apple M2", None),
+            ("ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)", None),
+            ("", None),
+        ] {
+            assert_eq!(software_renderer(name), software, "{name}");
+        }
+    }
+
+    /// A context drawn by the CPU is left for the client's own software
+    /// path unless it is kept, and the log gets the reason; a card's is
+    /// used either way.
+    #[test]
+    fn a_software_gl_is_left_unless_kept() {
+        assert_eq!(
+            left_for_the_cpu(Some("llvmpipe"), false).as_deref(),
+            Some("drawn by the CPU: llvmpipe; VY_GL_SOFTWARE=1 keeps it")
+        );
+        assert_eq!(left_for_the_cpu(Some("llvmpipe"), true), None);
+        assert_eq!(left_for_the_cpu(None, false), None);
+        assert_eq!(left_for_the_cpu(None, true), None);
     }
 
     /// SPEC-11.3.2 (granskning 0011:5): the GPU path hands over to the

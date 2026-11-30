@@ -322,8 +322,8 @@ impl ApplicationHandler<UserEvent> for App {
             .with_title("Vy")
             .with_inner_size(LogicalSize::new(1024.0, 720.0))
             .with_min_inner_size(LogicalSize::new(320.0, 240.0));
-        let (window, gpu) = match gpu::open(el, attributes) {
-            Ok((w, g)) => (Rc::new(w), g),
+        let (window, gpu, no_gl) = match gpu::open(el, attributes) {
+            Ok((w, g, why)) => (Rc::new(w), g, why),
             Err(e) => {
                 eprintln!("vy-shell: cannot open a window: {e}");
                 el.exit();
@@ -336,9 +336,19 @@ impl ApplicationHandler<UserEvent> for App {
             self.proxy.clone(),
         ));
         window.set_visible(true);
+        // Why GL does not draw, where there was a reason, first in the
+        // line that every tab's log and devtools' "Bildtid" show: a
+        // release build on Windows has no stderr to say it on
+        // (granskning 0028:1).
         let raster_line = match &gpu {
             Some(g) => gpu::describe(g),
-            None => vy_render::Renderer::new(vy_render::RasterPath::Fast).describe(),
+            None => {
+                let cpu = vy_render::Renderer::new(vy_render::RasterPath::Fast).describe();
+                match &no_gl {
+                    Some(why) => format!("GL not used ({why}); {cpu}"),
+                    None => cpu,
+                }
+            }
         };
         eprintln!(
             "vy-shell: presentation: {}; {raster_line}",
@@ -755,36 +765,35 @@ mod gpu {
     /// What the page framebuffer holds.
     pub type Page = crate::gl::PageState;
 
-    /// The window, with a GL context when one can be made.
+    /// The window, with a GL context when one can be made and is a
+    /// card's; without one, why (for the log).
     pub fn open(
         el: &ActiveEventLoop,
         attributes: WindowAttributes,
-    ) -> Result<(Window, Option<Gpu>), String> {
+    ) -> Result<(Window, Option<Gpu>, Option<String>), String> {
         match crate::gl::open(el, attributes.clone()) {
             // A GL drawn by the CPU: the client's own software path
             // draws the same picture sooner on the same processor
-            // (`gl::software_renderer`). `VY_GL_SOFTWARE` keeps the GL
-            // path all the same, to try it without a card.
-            Ok((w, g)) => match g
-                .software()
-                .filter(|_| std::env::var_os("VY_GL_SOFTWARE").is_none())
-            {
-                Some(name) => {
-                    eprintln!(
-                        "vy-shell: the GL here is drawn by the CPU ({name}); the CPU path, which is faster (VY_GL_SOFTWARE=1 keeps GL)"
-                    );
-                    drop(g);
-                    Ok((w, None))
+            // (`gl::left_for_the_cpu`).
+            Ok((w, g)) => {
+                let keep = std::env::var_os("VY_GL_SOFTWARE").is_some();
+                match crate::gl::left_for_the_cpu(g.software(), keep) {
+                    Some(why) => {
+                        eprintln!("vy-shell: GL not used ({why}); the CPU path");
+                        drop(g);
+                        Ok((w, None, Some(why)))
+                    }
+                    None => Ok((w, Some(g), None)),
                 }
-                None => Ok((w, Some(g))),
-            },
+            }
             Err(no) => {
                 eprintln!("vy-shell: no GL ({}); the CPU path", no.why);
+                let why = Some(no.why.clone());
                 match no.window {
-                    Some(w) => Ok((w, None)),
+                    Some(w) => Ok((w, None, why)),
                     None => el
                         .create_window(attributes)
-                        .map(|w| (w, None))
+                        .map(|w| (w, None, why))
                         .map_err(|e| e.to_string()),
                 }
             }
@@ -843,9 +852,9 @@ mod gpu {
     pub fn open(
         el: &ActiveEventLoop,
         attributes: WindowAttributes,
-    ) -> Result<(Window, Option<Gpu>), String> {
+    ) -> Result<(Window, Option<Gpu>, Option<String>), String> {
         el.create_window(attributes)
-            .map(|w| (w, None))
+            .map(|w| (w, None, None))
             .map_err(|e| e.to_string())
     }
 

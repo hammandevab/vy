@@ -337,7 +337,9 @@ lämnad vid varje kontext- eller skuggningsfel, med raden i loggen och devtools.
 med), WGL på Windows; OpenGL 3.3 core, annars OpenGL ES 3.0. **macOS byggs utan GL** (glutin är
 inte ett beroende där) och ritar med CPU-vägen: OpenGL är avskrivet på macOS, kan inte prövas här,
 och glutins CGL kräver ett fönster även för testet. Mesa llvmpipe här ger OpenGL 4.5 core.
-`VY_NO_GL=1` i miljön stänger av GL-vägen.
+`VY_NO_GL=1` i miljön stänger av GL-vägen. (Senare: `VY_GL_SOFTWARE=1` behåller GL-vägen på en
+GL som processorn ritar, som klienten annars lämnar, `docs/notes/mjukvaru-gl.md`; och
+`VY_NO_GPU_FILL=1` stänger av shaderns fyllning av polygoner, `docs/notes/gpu-fyllning.md`.)
 
 **Pipeline** (`crates/vy-render/src/gl.rs`, funktionen `gl`; beroendet `glow`). Samma upplösning
 som CPU-vägen (`Renderer::resolve`: textkörningar och den torra passen med referensens rapport och

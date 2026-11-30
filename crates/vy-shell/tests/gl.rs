@@ -1204,6 +1204,16 @@ mod imp {
         if let Err(e) = ctx.alive() {
             failures.push(format!("a live context is reported lost: {e}"));
         }
+        // A context that says it is Mesa's llvmpipe is known for a
+        // software renderer by the name it gives itself (the window
+        // leaves such a GL for the client's own software path; this
+        // test draws on it all the same).
+        if ctx.raster.version().contains("llvmpipe") && ctx.software() != Some("llvmpipe") {
+            failures.push(format!(
+                "llvmpipe is not known for a software renderer: {:?}",
+                ctx.software()
+            ));
+        }
         // The shader fills polygons on this context: its fill gave the
         // reference's bytes when the pipeline was built.
         match ctx.raster.fills() {
