@@ -212,7 +212,7 @@ Nya rader: referenssidan `sprites` rasteriseras i mjukvara på 1,6–1,7 ms i me
 - Vikten 16 i rasterbudgeten är inte mätt mot vad en sprite faktiskt kostar att rita.
 - Ingen sida utom referenssidan använder sprites. Hopp är inte ombyggt.
 - Ingen släppt klient har fått en modul med `dl_sprite`. Bygget från `main` före den här grenen
-  (24c3dd5, tolv commits efter v0.3.1, ABI 1.0) avvisar referenssidans modul med `unknown import
+  (24c3dd5, fyra commits efter v0.3.2, ABI 1.0) avvisar referenssidans modul med `unknown import
   vy::dl_sprite (SPEC-5.2)`, och dagens kod gör detsamma för ett manifest som säger 1.0. Den
   släppta binären själv är inte körd mot en sådan modul.
 - **Självprovet kostar tid när fönstret öppnas**: 112 ms på llvmpipe i felsökningsbygge. Vad det
