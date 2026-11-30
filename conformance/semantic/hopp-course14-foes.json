@@ -6,6 +6,6 @@
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 92.240005, "y": 23, "w": 367.1, "h": 17.5, "text": "Bana 14 · Liv 3 · Poäng 400 · Mynt 4 av 17 · Tid 0:05"},
     {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 1074, "y": 16, "w": 96, "h": 32, "text": "Grafik 3"},
     {"id": -12, "parent_id": 1, "role": 4, "role_name": "button", "x": 1176, "y": 16, "w": 88, "h": 32, "text": "Paus"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 510.04, "h": 17.5, "text": "Grafik 3 av 5 · 63 bilder/s · 16,0 ms · 690 ritsteg · 32 kB · budget ≈ 36 %"}
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 510.04, "h": 17.5, "text": "Grafik 3 av 5 · 63 bilder/s · 16,0 ms · 690 ritsteg · 32 kB · budget ≈ 21 %"}
   ]
 }

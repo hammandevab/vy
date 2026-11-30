@@ -6,6 +6,6 @@
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 108.78, "y": 24, "w": 326.35, "h": 16.25, "text": "1–6 väljer nivå · mellanslag pausar · pilarna vrider"},
     {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 1080, "y": 16, "w": 82, "h": 32, "text": "Nivå 2"},
     {"id": -11, "parent_id": 1, "role": 4, "role_name": "button", "x": 1168, "y": 16, "w": 96, "h": 32, "text": "Paus"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 687.05, "h": 17.5, "text": "Nivå 2 av 6 · 2 × 360 ytor · 357 ritade · 63 bilder/s · 16,0 ms · 376 ritsteg · 19 kB · budget ≈ 20 %"}
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 687.05, "h": 17.5, "text": "Nivå 2 av 6 · 2 × 360 ytor · 357 ritade · 63 bilder/s · 16,0 ms · 376 ritsteg · 19 kB · budget ≈ 10 %"}
   ]
 }

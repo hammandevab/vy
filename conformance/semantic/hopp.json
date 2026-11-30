@@ -5,7 +5,7 @@
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 50.24, "h": 21.25, "text": "Hopp"},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 92.240005, "y": 23, "w": 340.38, "h": 17.5, "text": "Bana 1 · Liv 3 · Poäng 0 · Mynt 0 av 12 · Tid 0:00"},
     {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 1074, "y": 16, "w": 96, "h": 32, "text": "Grafik 3"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 352.59, "h": 17.5, "text": "Grafik 3 av 5 · 655 ritsteg · 31 kB · budget ≈ 35 %"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 352.59, "h": 17.5, "text": "Grafik 3 av 5 · 655 ritsteg · 31 kB · budget ≈ 20 %"},
     {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 390, "y": 86, "w": 500, "h": 36, "text": "Hopp"},
     {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 134, "w": 460, "h": 17.5, "text": "Spring med piltangenterna eller WASD."},
     {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 155.5, "w": 460, "h": 17.5, "text": "Hoppa med mellanslag; håll in för ett högre hopp."},
