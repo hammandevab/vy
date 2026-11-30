@@ -70,8 +70,10 @@ pub const FUEL_PER_HOST_BYTE: u64 = 32;
 /// 8 ns of logical time at this rate (`docs/notes/avgift-per-byte.md`).
 /// A full display list of 65 536 fixed-size opcodes (SPEC-6.1.6, about
 /// 1.6 MB) costs 13 million: over the soft budget, under
-/// [`CALL_HARD_LIMIT_FUEL`]. Rasterizing is paid for in pixels, by a
-/// budget of its own (SPEC-5.3.3).
+/// [`CALL_HARD_LIMIT_FUEL`]. One call can write 8 MB at this rate; a
+/// frame's list, which may gather ops over several calls, holds at most
+/// 32 MB (`vy_dl::MAX_LIST_BYTES`, SPEC-9.3.2). Rasterizing is paid for in
+/// pixels, by a budget of its own (SPEC-5.3.3).
 pub const FUEL_PER_DRAW_BYTE: u64 = 8;
 /// Soft budget for one `vy_frame`: 8 ms of logical time (SPEC-5.3.3).
 pub const FRAME_BUDGET_FUEL: u64 = limits::FRAME_BUDGET_MS as u64 * FUEL_PER_MS;

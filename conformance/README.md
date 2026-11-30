@@ -109,8 +109,9 @@ does (SPEC-12.2.2), and, when the case names a tree, the JSON equals
 `conformance/semantic/<semantic>.json` exactly. A case also fails when one of its frames is over
 the 8 ms budget of SPEC-5.3.3, or when rasterizing its image stops at that budget, unless the case
 scripts a `budget` event (SPEC-12.2.4). This project's host measures a frame in fuel, 8 000 000 a
-frame: about one unit per wasm instruction and 32 per byte of text, path or node it handles in an
-import; `vy-cli conformance --stats` prints the costliest frame of every case. Another client holds
+frame: about one unit per wasm instruction, 32 per byte of text it shapes or of anything else it
+copies for the page in an import, and 8 per byte a drawing call reads from the page or writes to
+the display list; `vy-cli conformance --stats` prints the costliest frame of every case. Another client holds
 the frames to its own measure of 8 ms. A page whose tree has `textbox` nodes must belong to
 a draft that requests `ime` (SPEC-10.4.2). Shell cases (`shell = true`) compare the whole window
 with this client's chrome; another client skips them or supplies its own goldens for them.

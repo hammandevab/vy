@@ -9,16 +9,22 @@
 #
 # Medan SPEC.md säger att en ABI-version är under arbete heter artefakten
 # vy-windows-prov-ofryst-abi: ett provbygge och ingen release (release.yml
-# vägrar en, docs/RELEASING.md). Binären är inte kodsignerad.
+# vägrar en, docs/RELEASING.md). Binären är inte kodsignerad. Den länkar
+# C-körtiden statiskt, så att den startar också på en dator utan Microsofts
+# Visual C++-paket (granskning 0031:3).
 #
-# Körs för hand (workflow_dispatch) och vid varje push till main. Varje action
-# är pinnad på en commit, som i ci.yml.
+# Körs för hand (workflow_dispatch) och när provbygget självt ändras, som
+# macos-app.yml, och sparas i 14 dagar (granskning 0031:4). Varje action är
+# pinnad på en commit, som i ci.yml.
 name: windows-prov
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - tools/windows_prov/**
+      - .github/workflows/windows-prov.yml
 
 permissions:
   contents: read
@@ -50,10 +56,17 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Build the client, the publisher and the modules
+      - name: Build the client and the publisher, the C runtime linked in
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: |
           cargo build --release --locked -p vy-shell -p vy-publish
-          tools/build_modules.sh
+          if grep -qai 'vcruntime140' target/release/vy-shell.exe; then
+            echo "::error::vy-shell.exe still names VCRUNTIME140.dll"
+            exit 1
+          fi
+      - name: Build the modules
+        run: tools/build_modules.sh
       # The page as a package, so that its picture goes with it. Signed with
       # a key made here and thrown away: a local file opens in restricted
       # mode whoever signed it (SPEC-7.4.3), and the page asks for nothing.
@@ -81,13 +94,55 @@ jobs:
           stage/vy-shell.exe --screenshot sprites.png --size 800x600 stage/sprites.vyp
           [ -s sprites.png ] || { echo "::error::no screenshot"; exit 1; }
           echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
+      # What the .cmd leans on, as cmd.exe runs a batch file: a windowed
+      # vy-shell.exe writes to a stderr redirected to a file, and the batch
+      # file waits for it to end before it reads the file.
+      - name: A windowed vy-shell.exe writes to a redirected stderr, and the batch file waits
+        shell: cmd
+        run: |
+          stage\vy-shell.exe --no-such-flag 2> probe.txt
+          findstr /i /c:"usage" probe.txt || (type probe.txt & exit /b 1)
+      # The .cmd's verdict for each kind of log, read from a log it is
+      # handed (VY_PROV_LOGG) instead of one from a window.
+      - name: What the .cmd says for each log
+        shell: pwsh
+        run: |
+          $verdicts = @(
+            'GRAFIKKORTET RITADE SPRITES.',
+            'GRAFIKKORTET SLUTADE RITA.',
+            'PROCESSORN RITADE SPRITES, INTE GRAFIKKORTET.',
+            'PROCESSORN RITADE HELA SIDAN.',
+            'Vy skrev ingenting'
+          )
+          $cases = @(
+            @{ want = 0; log = @('vy-shell: presentation: OpenGL; raster: GL, polygons filled by the shader, sprites drawn by the shader (23 checked), the fast software path') },
+            @{ want = 1; log = @('vy-shell: presentation: OpenGL; raster: GL, polygons filled by the shader, sprites drawn by the shader (23 checked), the fast software path', 'vy-shell: GL failed (context lost); presenting on the CPU') },
+            @{ want = 2; log = @('vy-shell: presentation: OpenGL; raster: GL, polygons filled by the shader, sprites left to the software path: the check found a pixel off, the fast software path') },
+            @{ want = 3; log = @('vy-shell: presentation: softbuffer, damage only; GL not used (no context); raster: the fast software path') },
+            @{ want = 4; log = @('') }
+          )
+          $log = Join-Path $env:RUNNER_TEMP 'vy-logg.txt'
+          foreach ($c in $cases) {
+            Set-Content -Path $log -Value $c.log -Encoding ascii
+            $env:VY_PROV_LOGG = $log
+            $out = ('' | & '.\stage\Visa sprites.cmd' 2>&1 | Out-String)
+            for ($i = 0; $i -lt $verdicts.Count; $i++) {
+              $said = $out.Contains($verdicts[$i])
+              if ($said -ne ($i -eq $c.want)) {
+                Write-Output $out
+                Write-Error "case $($c.want): verdict '$($verdicts[$i])' said: $said"
+                exit 1
+              }
+            }
+          }
+          Write-Output 'the five logs give the five verdicts'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.abi.outputs.artifact }}
           path: stage/
-          retention-days: 30
+          retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-prov-skarmbild
           path: sprites.png
-          retention-days: 30
+          retention-days: 14

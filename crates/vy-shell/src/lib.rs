@@ -53,6 +53,44 @@ mod tests {
     use vy_abi::{button, event, key};
     use vy_manifest::{Draft, Empty, SigningKey};
 
+    /// The Windows test build's `.cmd` (`tools/windows_prov/`) tells the
+    /// owner who drew the page by searching the client's log for its own
+    /// lines: every string it searches for is one the window or the GL
+    /// path prints, so a reworded line cannot leave it searching for
+    /// nothing (granskning 0031:3).
+    #[test]
+    fn the_windows_test_build_looks_for_lines_the_client_prints() {
+        let cmd =
+            std::fs::read_to_string(root().join("tools/windows_prov/Visa sprites.cmd")).unwrap();
+        let printed = [
+            "crates/vy-shell/src/window.rs",
+            "crates/vy-shell/src/gl.rs",
+            "crates/vy-render/src/gl.rs",
+        ]
+        .map(|p| std::fs::read_to_string(root().join(p)).unwrap())
+        .concat();
+        let sought: Vec<&str> = cmd
+            .split("/c:\"")
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap())
+            .collect();
+        assert!(sought.len() >= 8, "{sought:?}");
+        for s in &sought {
+            assert!(
+                printed.contains(s),
+                "the .cmd looks for {s:?}, which the client never prints"
+            );
+        }
+        for verdict in [
+            "sprites drawn by the shader",
+            "sprites left to the software path",
+            "GL failed",
+            "presentation:",
+        ] {
+            assert!(sought.contains(&verdict), "{verdict}");
+        }
+    }
+
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")

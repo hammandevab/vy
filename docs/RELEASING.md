@@ -97,7 +97,9 @@ generalrepetition (`dry_run`) bygger ändå, med en varning. I dag gäller det A
 `docs/notes/abi-1.1.md`). Under tiden finns provbyggen att hämta som artefakter i Actions, med
 namn som säger att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
 `vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och sidan `sprites` med en `.cmd` som
-öppnar den och säger om grafikkortet ritade den).
+öppnar den och säger om grafikkortet ritade den). Båda byggs för hand eller när paketeringen ändras,
+inte vid varje push, och artefakterna finns kvar i 14 dagar: de syns för den som är inloggad på
+GitHub, eftersom repot är publikt.
 
 1. Sätt `version` under `[workspace.package]` i `Cargo.toml` till den nya versionen och kör grindarna
    (låsfilerna följer med: `Cargo.lock` och `modules/*/Cargo.lock`, som `build_modules.sh` läser

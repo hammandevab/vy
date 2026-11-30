@@ -1,11 +1,14 @@
 //! The pen: colours, and flat faces from the world into the window.
 //!
-//! What a frame costs is mostly what it sends. The host charges fuel for
-//! every byte it reads from the page and every byte it writes to the
-//! display list (SPEC-5.3.3): 800 units for a rectangle, 3 232 for a path
+//! What a frame costs is much of it what it sends. The host charges fuel
+//! for every byte it reads from the page and every byte it writes to the
+//! display list (SPEC-5.3.3): 200 units for a rectangle, 808 for a path
 //! with four corners, whose commands are read and then written, and
-//! 5 536 for one with eight. The page's own work on a shape is about half
-//! of that again. So the pen spends shapes with care. A face is one
+//! 1 384 for one with eight. That is a quarter of what it was while a
+//! byte cost 32, when the page was drawn; the page's own work on a shape
+//! is now a little more than the host's charge, 255 for a rectangle and
+//! about 1 400 for a path with four corners. So the pen spends shapes
+//! with care. A face is one
 //! filled path and no more: instead of stroking it in its own colour to
 //! hide the seam towards its neighbour, as the first version of the page
 //! did, the pen grows it by a part of a pixel, which costs a few

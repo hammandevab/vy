@@ -133,7 +133,7 @@ pub enum Op {
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
 ///
 /// Every method that can fail returns the ABI status code from `vy_abi::err`.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct DisplayList {
     buf: Vec<u8>,
     ops: u32,
@@ -201,11 +201,16 @@ impl DisplayList {
         self.text_bytes
     }
 
-    fn gate(&mut self) -> Result<(), i32> {
+    /// An op of `size` bytes may be written: the list is open, holds fewer
+    /// than 65 536 ops (SPEC-6.1.6), and has room for it and its `END`
+    /// (SPEC-9.3.2).
+    fn gate(&mut self, size: usize) -> Result<(), i32> {
         if !self.open {
             return Err(err::E_DL_STATE);
         }
-        if self.ops >= limits::MAX_OPS_PER_FRAME {
+        if self.ops >= limits::MAX_OPS_PER_FRAME
+            || self.buf.len().saturating_add(size).saturating_add(1) > MAX_LIST_BYTES
+        {
             return Err(err::E_DL_FULL);
         }
         Ok(())
@@ -233,7 +238,7 @@ impl DisplayList {
         radius: f32,
         color: u32,
     ) -> Result<(), i32> {
-        self.gate()?;
+        self.gate(25)?;
         self.buf.push(op::RECT);
         for v in [x, y, w, h, radius] {
             self.f(v);
@@ -252,7 +257,7 @@ impl DisplayList {
         style_id: u16,
         text: &[u8],
     ) -> Result<(), i32> {
-        self.gate()?;
+        self.gate(17 + text.len())?;
         let len = u16::try_from(text.len()).map_err(|_| err::E_ARG)?;
         self.buf.push(op::TEXT);
         for v in [x, y, max_w] {
@@ -276,7 +281,7 @@ impl DisplayList {
         resource_id: u16,
         fit: Fit,
     ) -> Result<(), i32> {
-        self.gate()?;
+        self.gate(20)?;
         self.buf.push(op::IMAGE);
         for v in [x, y, w, h] {
             self.f(v);
@@ -302,7 +307,7 @@ impl DisplayList {
         src: [u16; 4],
         flags: u8,
     ) -> Result<(), i32> {
-        self.gate()?;
+        self.gate(28)?;
         self.buf.push(op::SPRITE);
         for v in [x, y, w, h] {
             self.f(v);
@@ -318,7 +323,6 @@ impl DisplayList {
 
     /// `PATH`. `QuadTo` occupies two commands on the wire (SPEC-C.1.2).
     pub fn path(&mut self, color: u32, stroke_w: f32, cmds: &[PathCmd]) -> Result<(), i32> {
-        self.gate()?;
         let wire_count: usize = cmds
             .iter()
             .map(|c| {
@@ -329,6 +333,7 @@ impl DisplayList {
                 }
             })
             .sum();
+        self.gate(11 + PATH_CMD_BYTES * wire_count)?;
         let n = u16::try_from(wire_count).map_err(|_| err::E_ARG)?;
         self.buf.push(op::PATH);
         self.u32(color);
@@ -368,7 +373,7 @@ impl DisplayList {
     /// `CLIP_PUSH` with corner `radius` (SPEC-5.2.3). Depth above 32 is
     /// `E_DL_CLIP` (SPEC-6.1.4).
     pub fn clip_push(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32) -> Result<(), i32> {
-        self.gate()?;
+        self.gate(21)?;
         if self.clip_depth >= limits::MAX_CLIP_DEPTH {
             return Err(err::E_DL_CLIP);
         }
@@ -383,7 +388,7 @@ impl DisplayList {
 
     /// `CLIP_POP`. Pop without push is `E_DL_CLIP` (SPEC-6.1.4).
     pub fn clip_pop(&mut self) -> Result<(), i32> {
-        self.gate()?;
+        self.gate(1)?;
         if self.clip_depth == 0 {
             return Err(err::E_DL_CLIP);
         }
@@ -447,6 +452,15 @@ impl<'a> Cursor<'a> {
 
 /// Size of one path command on the wire (SPEC-C.1.2).
 pub const PATH_CMD_BYTES: usize = 9;
+
+/// The most bytes a frame's display list holds, its `END` included
+/// (SPEC-9.3.2): an op that would take it past this is `E_DL_FULL` and
+/// writes nothing. Fuel bounds what one call writes, not a frame: a list
+/// opened in `vy_event` stays open across calls, each with its own fuel.
+/// This bounds what the main process decodes for a frame without a budget
+/// of its own (granskning 0031:2). A page within its budget writes about
+/// a megabyte at most.
+pub const MAX_LIST_BYTES: usize = 32 << 20;
 
 /// Decode a sequence of 9-byte path commands (SPEC-C.1.2): the payload of a
 /// `PATH` op and also the buffer a module hands to `dl_path`.
@@ -746,6 +760,75 @@ mod tests {
         }
         assert_eq!(dl.op_count(), 65_536);
         assert_eq!(dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0), Err(err::E_DL_FULL));
+    }
+
+    /// SPEC-9.3.2: a list holds at most 32 MB, its `END` included. The op
+    /// that would take it past is `E_DL_FULL` and writes nothing, a smaller
+    /// one that fits is written, and every op's size is the one `gate` is
+    /// told: each kind fills the list to the last byte it may.
+    #[test]
+    fn spec_9_3_2_list_bytes_limit() {
+        let longest: Vec<PathCmd> = vec![PathCmd::MoveTo(0.0, 0.0); u16::MAX as usize];
+        let path_bytes = 11 + PATH_CMD_BYTES * longest.len();
+        let mut dl = open();
+        let fit = (MAX_LIST_BYTES - 1) / path_bytes;
+        for _ in 0..fit {
+            dl.path(0, 0.0, &longest).unwrap();
+        }
+        assert_eq!(dl.bytes().len(), fit * path_bytes);
+        let before = dl.bytes().len();
+        assert_eq!(dl.path(0, 0.0, &longest), Err(err::E_DL_FULL));
+        assert_eq!(dl.bytes().len(), before, "nothing written");
+        assert_eq!(dl.op_count() as usize, fit);
+        // Each kind of op exactly at the edge: with as much room as it
+        // takes it is written and the END still fits, the list then
+        // holding 32 MB to the byte; with one byte less it is E_DL_FULL
+        // and nothing is written. Text runs bring the room to the edge.
+        let room = |dl: &DisplayList| MAX_LIST_BYTES - 1 - dl.bytes().len();
+        let to_room = |dl: &mut DisplayList, t: usize| loop {
+            let over = room(dl) - t;
+            if over == 0 {
+                break;
+            }
+            assert!(over >= 17, "{over}");
+            let mut len = (over - 17).min(usize::from(u16::MAX));
+            if (1..17).contains(&(over - 17 - len)) {
+                len -= 17;
+            }
+            dl.text(0.0, 0.0, 1.0, 1, &vec![b'x'; len]).unwrap();
+        };
+        // One clip pushed, so that a pop has one to pop.
+        dl.clip_push(0.0, 0.0, 1.0, 1.0, 0.0).unwrap();
+        type Write = fn(&mut DisplayList) -> Result<(), i32>;
+        let kinds: [(usize, Write); 7] = [
+            (25, |d| d.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0)),
+            (17 + 3, |d| d.text(0.0, 0.0, 1.0, 1, b"hej")),
+            (20, |d| d.image(0.0, 0.0, 1.0, 1.0, 1, Fit::Cover)),
+            (28, |d| d.sprite(0.0, 0.0, 1.0, 1.0, 1, [0, 0, 1, 1], 0)),
+            (21, |d| d.clip_push(0.0, 0.0, 1.0, 1.0, 0.0)),
+            (1, |d| d.clip_pop()),
+            (11 + 18, |d| {
+                d.path(
+                    0,
+                    0.0,
+                    &[PathCmd::MoveTo(0.0, 0.0), PathCmd::LineTo(1.0, 1.0)],
+                )
+            }),
+        ];
+        for (size, write) in kinds {
+            let mut fits = dl.clone();
+            to_room(&mut fits, size);
+            write(&mut fits).unwrap();
+            assert_eq!(room(&fits), 0, "{size}");
+            fits.end().ok();
+            assert_eq!(fits.bytes().len(), MAX_LIST_BYTES, "{size}");
+
+            let mut over = dl.clone();
+            to_room(&mut over, size - 1);
+            let before = over.bytes().len();
+            assert_eq!(write(&mut over), Err(err::E_DL_FULL), "{size}");
+            assert_eq!(over.bytes().len(), before, "{size}: nothing written");
+        }
     }
 
     /// SPEC-9.3.1, SPEC-C.1.1: a text run longer than the `len: u16` field is

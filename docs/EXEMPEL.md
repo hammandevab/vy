@@ -335,7 +335,7 @@ display list (SPEC-2.1.5).
 | 6 | 1 500 | 1 450 | 1 469 | 80 kB | 3,12 M (39 %) |
 
 Ungefär hälften av ytorna är vända mot ögat och ritas. Den dyraste bilden på nivå 6 genom alla
-rörelser, i sex fönster och med ögat vridet så långt det går, kostar 3,18 M (40 %;
+rörelser, i sex fönster och med ögat vridet så långt det går, kostar 3,20 M (40 %;
 `spec_5_3_3_dockor_reckons_its_frames` kräver 35–45 %). Rasteriseringen tar 1–8 % av sin
 budget: ytorna är små. Nivåerna slutar vid 1 500 för att två dockor om 1 980 ytor inte rymdes
 när sidan byggdes: 8,71 M (109 %), medan värden tog 32 bränsle per byte av display listen. Sedan

@@ -1020,21 +1020,25 @@ pub(crate) fn place(
         fit::STRETCH => (sx, sy),
         _ => return None,
     };
-    // An axis scaled by its own ratio spans the destination exactly.
-    // `iw * (dw / iw)` can come out a hair short of `dw` in `f32`, and the
-    // region drawn then began a hair inside `dx`: with that edge on a pixel
-    // centre the first column was lost, and two stretched images side by
-    // side showed a seam (granskning 0029:9).
-    let span = |d: f32, len: f32, own: f32, k: f32, n: f32| {
-        if k == own {
+    // An axis whose drawn extent comes out within rounding of the
+    // destination spans it exactly: both axes for `stretch`, and for
+    // `cover` and `contain` the axis the scale comes from, or both when the
+    // image has the box's shape. `iw * k` in `f32` can come out a hair
+    // short of `dw`, and the region drawn then began a hair inside `dx`:
+    // with that edge on a pixel centre the first column was lost, and two
+    // stretched images side by side showed a seam (granskning 0029:9,
+    // 0031:1). Rounding is eight units in the last place of the extent, and
+    // at least a thousandth of a pixel: no margin that small is meant.
+    let span = |d: f32, len: f32, n: f32, k: f32| {
+        let r = n * k;
+        if (len - r).abs() <= (len * 8.0 * f32::EPSILON).max(1.0 / 1024.0) {
             (d, len)
         } else {
-            let r = n * k;
             (d + (len - r) / 2.0, r)
         }
     };
-    let (rx, rw) = span(dx, dw, sx, kx, iw);
-    let (ry, rh) = span(dy, dh, sy, ky, ih);
+    let (rx, rw) = span(dx, dw, iw, kx);
+    let (ry, rh) = span(dy, dh, ih, ky);
     // Visible span: destination ∩ drawn region ∩ canvas. A pixel is filled
     // when its centre lies in the half-open span.
     let x0 = dx.max(rx).max(0.0);
@@ -2475,6 +2479,104 @@ pub(crate) mod tests {
             lost > 0,
             "the sweep holds cases the old reckoning got wrong"
         );
+
+        // An image in a box of its own shape, the box's height worked out
+        // by the page in `f32`: the two ratios differ in the last place,
+        // and the scale `contain` and `cover` take is either. Both axes
+        // span the box (granskning 0031:1: a 300 × 200 image in 100 by
+        // 100 · 200 / 300 from 0.5 lost its first column).
+        let p = place(
+            fit::CONTAIN as u8,
+            300,
+            200,
+            0.5,
+            0.5,
+            100.0,
+            100.0 * 200.0 / 300.0,
+            400,
+            400,
+        )
+        .unwrap();
+        assert_eq!((p.px0, p.px1), (0, 100));
+        for (n, m) in [
+            (300u32, 200u32),
+            (207, 9),
+            (16, 9),
+            (640, 480),
+            (1920, 1080),
+            (3, 7),
+            (1000, 999),
+        ] {
+            for len in [
+                1.0f32, 7.0, 53.0, 99.5, 100.0, 160.25, 211.0, 337.75, 1234.5,
+            ] {
+                for d in [0.5f32, 3.0, 10.5, 17.25, 100.5] {
+                    let tall = len * m as f32 / n as f32;
+                    for mode in [fit::CONTAIN, fit::COVER, fit::STRETCH] {
+                        let Some(p) = place(mode as u8, n, m, d, d, len, tall, 4096, 4096) else {
+                            continue;
+                        };
+                        assert_eq!(
+                            (p.px0, p.px1, p.py0, p.py1),
+                            (first(d), first(d + len), first(d), first(d + tall)),
+                            "fit {mode}: {n} x {m} in {len} x {tall} from {d}"
+                        );
+                    }
+                }
+            }
+        }
+        // A margin that is meant is kept: an image a little narrower than
+        // its box is centred in it.
+        let p = place(
+            fit::CONTAIN as u8,
+            98,
+            100,
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            400,
+            400,
+        )
+        .unwrap();
+        assert_eq!((p.px0, p.px1, p.py0, p.py1), (1, 99, 0, 100));
+    }
+
+    /// SPEC-5.2.3, SPEC-2.1.5: the M3 rasterizer draws a stretched image
+    /// whose left edge is on a pixel centre as this one does, first column
+    /// and all; the random lists reach such an edge too seldom to hold
+    /// either renderer to it (granskning 0031:7).
+    #[test]
+    fn spec_5_2_3_an_image_on_a_pixel_centre_draws_the_same_in_m3() {
+        // 207 columns, no two alike in their first channels.
+        let mut picture = RgbaImage::new(207, 3);
+        for (i, p) in picture.data.chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(&[
+                (i % 207) as u8,
+                (i % 207 / 2) as u8,
+                (i / 207 * 90) as u8,
+                255,
+            ]);
+        }
+        let mut images = ImageCache::empty(1);
+        assert!(images.set_decoded(1, picture.clone()));
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        // 53 px from 0.5, and boxes whose edges land on pixel centres at
+        // 1.25 and 1.5; and 207 × 9 contained in a box of its own shape.
+        dl.image(0.5, 0.0, 53.0, 3.0, 1, Fit::Stretch).unwrap();
+        dl.image(60.4, 0.0, 42.4, 3.0, 1, Fit::Stretch).unwrap();
+        dl.image(0.5, 5.0, 100.0, 100.0 * 9.0 / 207.0, 1, Fit::Contain)
+            .unwrap();
+        dl.end().unwrap();
+        for scale in [1.0, 1.25, 1.5] {
+            same_as_m3(dl.bytes(), 160, 12, scale, &images);
+        }
+        let mut text = TextEngine::new();
+        let img = render(dl.bytes(), 60, 3, 1.0, &mut text, &images)
+            .unwrap()
+            .image;
+        assert_eq!(img.pixel(0, 1).unwrap(), picture.pixel(0, 1).unwrap());
     }
 
     /// SPEC-D.3.2: a sprite's edges and pixels, and what the GL path makes

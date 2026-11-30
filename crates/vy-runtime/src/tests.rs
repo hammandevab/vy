@@ -810,8 +810,8 @@ fn host_work_module() -> Vec<u8> {
 }
 
 /// A module that draws, in frame `n`: nothing (0), a rectangle (1), a
-/// path of four commands (2), the text "Vy-sida" (3), or all three (4),
-/// between `dl_begin` and `dl_end`.
+/// path of four commands (2), the text "Vy-sida" (3), all three (4), or a
+/// clip pushed and popped (5), between `dl_begin` and `dl_end`.
 fn charged_drawing_module() -> Vec<u8> {
     // move, line, line, close: 9 bytes each (SPEC-C.1.2).
     let mut path = Vec::new();
@@ -834,6 +834,8 @@ fn charged_drawing_module() -> Vec<u8> {
             (import "vy" "dl_path" (func $dl_path (param i32 i32 i32 f32) (result i32)))
             (import "vy" "dl_text" (func $dl_text (param f32 f32 f32 i32 i32 i32) (result i64)))
             (import "vy" "text_style" (func $text_style (param i32 f32 i32 i32) (result i32)))
+            (import "vy" "dl_clip_push" (func $dl_clip_push (param f32 f32 f32 f32 f32) (result i32)))
+            (import "vy" "dl_clip_pop" (func $dl_clip_pop (result i32)))
             (memory (export "memory") 1)
             (global $style (mut i32) (i32.const 0))
             (data (i32.const 0) "{path}")
@@ -849,6 +851,9 @@ fn charged_drawing_module() -> Vec<u8> {
                     (drop (call $dl_path (i32.const 0) (i32.const 36) (i32.const -1) (f32.const 0)))))
                 (if (i32.or (i32.eq (local.get 0) (i32.const 3)) (i32.eq (local.get 0) (i32.const 4))) (then
                     (drop (call $dl_text (f32.const 0) (f32.const 0) (f32.const 0) (global.get $style) (i32.const 64) (i32.const 7)))))
+                (if (i32.eq (local.get 0) (i32.const 5)) (then
+                    (drop (call $dl_clip_push (f32.const 0) (f32.const 0) (f32.const 4) (f32.const 4) (f32.const 1)))
+                    (drop (call $dl_clip_pop))))
                 (drop (call $dl_end))
                 i32.const 0)
             (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
@@ -862,8 +867,9 @@ fn charged_drawing_module() -> Vec<u8> {
 /// module or writes to the display list is charged at
 /// `FUEL_PER_DRAW_BYTE`, a quarter of `FUEL_PER_HOST_BYTE`: the `END` of
 /// every list, a `RECT`'s 25 bytes, a `PATH`'s commands as read (36) and
-/// as written (11 + 36). Text that `dl_text` shapes is host work at the
-/// full rate; only its `TEXT` op (17 bytes and the text) is drawing.
+/// as written (11 + 36), a clip's push and pop. Text that `dl_text`
+/// shapes is host work at the full rate; only its `TEXT` op (17 bytes and
+/// the text) is drawing.
 #[test]
 fn spec_5_3_3_drawing_costs_a_quarter() {
     assert_eq!(FUEL_PER_HOST_BYTE, 4 * FUEL_PER_DRAW_BYTE);
@@ -888,9 +894,25 @@ fn spec_5_3_3_drawing_costs_a_quarter() {
         7 * FUEL_PER_HOST_BYTE + (rect + path + text + end) * FUEL_PER_DRAW_BYTE,
         "all three"
     );
-    // A four-cornered face as `dockor` and `hopp` send one costs 664 fuel
-    // in host work, where it cost 2 656.
+    // The clip's ops, as `vy_dl` writes them.
+    let clip = {
+        let mut dl = vy_dl::DisplayList::new();
+        dl.begin().unwrap();
+        dl.clip_push(0.0, 0.0, 4.0, 4.0, 1.0).unwrap();
+        dl.clip_pop().unwrap();
+        dl.bytes().len() as u64
+    };
+    assert!(clip > 2, "{clip}");
+    assert_eq!(
+        charged(5),
+        (clip + end) * FUEL_PER_DRAW_BYTE,
+        "CLIP_PUSH, CLIP_POP"
+    );
+    // The path here is a triangle: 664 fuel of host work, where it cost
+    // 2 656. A four-cornered face as `dockor` and `hopp` send one (five
+    // commands: 45 bytes in, 56 out) is 808, where it was 3 232.
     assert_eq!(path * FUEL_PER_DRAW_BYTE, 664);
+    assert_eq!((45 + 56) * FUEL_PER_DRAW_BYTE, 808);
 }
 
 /// SPEC-5.3.3, SPEC-9.3.1: host work inside imports is charged to the frame
@@ -1676,6 +1698,78 @@ fn frame_caps_module() -> Vec<u8> {
             (func (export "vy_suspend") (result i32) i32.const 0)
             (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
     ))
+}
+
+/// A module whose event of kind 0 opens a list when its `b` is 1 and adds
+/// `a` paths of 65 535 commands (zeros: `MoveTo(0, 0)`), and whose frame
+/// draws nothing of its own: the host closes the list left open.
+fn long_list_module() -> Vec<u8> {
+    wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "dl_path" (func $dl_path (param i32 i32 i32 f32) (result i32)))
+            (memory (export "memory") 10)
+            (global $last (mut i32) (i32.const 0))
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (local $i i32)
+                (if (i32.eq (local.get 2) (i32.const 1)) (then (drop (call $dl_begin))))
+                (local.set $i (local.get 1))
+                (block (loop
+                    (br_if 1 (i32.eqz (local.get $i)))
+                    (global.set $last (call $dl_path (i32.const 0) (i32.const {len}) (i32.const -1) (f32.const 0)))
+                    (local.set $i (i32.sub (local.get $i) (i32.const 1)))
+                    (br 0)))
+                (global.get $last))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        len = limits::MAX_PATH_BYTES,
+    ))
+}
+
+/// SPEC-9.3.2: a frame's display list holds at most 32 MB, also when it
+/// is gathered over several calls, each with fuel of its own: a list
+/// opened in an event and added to by the next ones is held there, every
+/// path past it is E_DL_FULL, and the host closes the list at the frame
+/// with what fits and its END (granskning 0031:2).
+#[test]
+fn spec_9_3_2_a_frames_list_is_at_most_32_mb() {
+    let mut rt = load(&long_list_module());
+    rt.init(10, 10, 1.0).unwrap();
+    let path_op = 11 + limits::MAX_PATH_BYTES as usize;
+    let fit = (vy_dl::MAX_LIST_BYTES - 1) / path_op;
+    // Five of the longest paths an event: 47 million fuel, under the hard
+    // limit of a call.
+    let per_event = 5;
+    let mut events = 0;
+    while events * per_event <= fit {
+        rt.event(0, per_event as i32, i32::from(events == 0), 0, 0)
+            .unwrap();
+        assert!(!rt.is_suspended());
+        events += 1;
+    }
+    assert_eq!(rt.last_event_result(), err::E_DL_FULL);
+    let refused = events * per_event - fit;
+    assert_eq!(
+        host_logs(&rt),
+        vec!["dl_path: E_DL_FULL"; refused],
+        "every path past the edge, and nothing else"
+    );
+    rt.frame_with_dt(0).unwrap();
+    assert!(
+        host_logs(&rt)
+            .iter()
+            .any(|l| l.contains("list closed by host")),
+        "{:?}",
+        host_logs(&rt).last()
+    );
+    let list = rt.display_list();
+    assert!(list.len() <= vy_dl::MAX_LIST_BYTES, "{}", list.len());
+    assert_eq!(list.len(), fit * path_op + 1, "the paths that fit and END");
+    assert_eq!(vy_dl::decode(list).unwrap().len(), fit);
 }
 
 /// SPEC-9.3.1, SPEC-10.1.1: per frame the semantic tree holds at most 65 536

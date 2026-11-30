@@ -1,7 +1,9 @@
-//! The M3 rasterizer, kept byte for byte as it drew the goldens, for the
-//! tests only: `raster.rs` must give the same pixels and the same
-//! [`RasterReport`] for every list (SPEC-2.1.5, SPEC-13.2.1). Nothing here
-//! is used outside `#[cfg(test)]`.
+//! The M3 rasterizer, kept as it drew the goldens, for the tests only:
+//! `raster.rs` must give the same pixels and the same [`RasterReport`] for
+//! every list (SPEC-2.1.5, SPEC-13.2.1). Nothing here is used outside
+//! `#[cfg(test)]`. Two changes since M3, each made in both renderers: the
+//! sprites of ABI 1.1 (SPEC appendix D), and an image's edge on a pixel
+//! centre (`place`, granskning 0029:9 and 0031:1), which changed no golden.
 #![allow(dead_code)]
 
 use crate::image::{ImageCache, RgbaImage};
@@ -571,21 +573,25 @@ fn place(
         fit::STRETCH => (sx, sy),
         _ => return None,
     };
-    // An axis scaled by its own ratio spans the destination exactly.
-    // `iw * (dw / iw)` can come out a hair short of `dw` in `f32`, and the
-    // region drawn then began a hair inside `dx`: with that edge on a pixel
-    // centre the first column was lost, and two stretched images side by
-    // side showed a seam (granskning 0029:9).
-    let span = |d: f32, len: f32, own: f32, k: f32, n: f32| {
-        if k == own {
+    // An axis whose drawn extent comes out within rounding of the
+    // destination spans it exactly: both axes for `stretch`, and for
+    // `cover` and `contain` the axis the scale comes from, or both when the
+    // image has the box's shape. `iw * k` in `f32` can come out a hair
+    // short of `dw`, and the region drawn then began a hair inside `dx`:
+    // with that edge on a pixel centre the first column was lost, and two
+    // stretched images side by side showed a seam (granskning 0029:9,
+    // 0031:1). Rounding is eight units in the last place of the extent, and
+    // at least a thousandth of a pixel: no margin that small is meant.
+    let span = |d: f32, len: f32, n: f32, k: f32| {
+        let r = n * k;
+        if (len - r).abs() <= (len * 8.0 * f32::EPSILON).max(1.0 / 1024.0) {
             (d, len)
         } else {
-            let r = n * k;
             (d + (len - r) / 2.0, r)
         }
     };
-    let (rx, rw) = span(dx, dw, sx, kx, iw);
-    let (ry, rh) = span(dy, dh, sy, ky, ih);
+    let (rx, rw) = span(dx, dw, iw, kx);
+    let (ry, rh) = span(dy, dh, ih, ky);
     // Visible span: destination ∩ drawn region ∩ canvas. A pixel is filled
     // when its centre lies in the half-open span.
     let x0 = dx.max(rx).max(0.0);
