@@ -150,6 +150,7 @@ glittret säger var dess del håller emot.
 Visual C++-paket. Provbygget gör det inte längre. Att ändra releasebygget rör de reproducerbara
 byggena och görs i ett eget steg.
 
-Det granskaren inte kunde pröva, och inte heller byggagenten: startfilen och GL-vägen på ägarens
-dator.
+Det granskaren inte kunde pröva, och inte heller byggagenten, var startfilen och GL-vägen på
+ägarens dator. Ägaren har sedan kört provbygget: startfilen sade att grafikkortet ritade sprites,
+och klientens rad bekräftar det (NVIDIA GeForce RTX 2080 Ti, `docs/notes/abi-1.1.md`).
 

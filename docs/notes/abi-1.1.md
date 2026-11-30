@@ -211,9 +211,12 @@ Nya rader: referenssidan `sprites` rasteriseras i mjukvara på 1,6–1,7 ms i me
 
 ## Det som inte är prövat
 
-- **Inget riktigt grafikkort har kört det här**, bara llvmpipe. Heltalsräkningen är vald för att
-  inte bero på kortets flyttal, och självprovet finns för kort som ändå räknar fel, men ingetdera
-  har mött ett kort.
+- **Ett riktigt grafikkort har kört det här, ett enda.** Ägaren körde provbygget för Windows
+  (`windows-prov.yml`, commit 5ad912d) den 30 november 2026 på ett NVIDIA GeForce RTX 2080 Ti med
+  drivrutin 560.94 (OpenGL 3.3). Klientens rad: `sprites drawn by the shader (23 checked)`, och
+  polygonerna fylldes också av skuggaren. Självprovets 23 sprites, med täljare förbi 2^31, gav
+  alltså samma bildpunkter som processorn, och sidan såg ut som facit. Inga andra kort, inget
+  från AMD eller Intel och ingen Mac är prövade.
 - Ingen utanför projektet har läst hotanalysen.
 - Ett ark större än kortets största textur har inget eget test för `SPRITE`.
 - Vikten 16 i rasterbudgeten är inte mätt mot vad en sprite faktiskt kostar att rita.
