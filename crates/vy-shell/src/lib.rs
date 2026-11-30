@@ -2135,6 +2135,257 @@ mod tests {
         shell.shutdown();
     }
 
+    /// The shell's frame is the frame composited from nothing kept, and
+    /// the page's place the same: whatever [`crate::shell::Shell::frame`]
+    /// left as it was, it was right to.
+    fn same_as_afresh(shell: &mut crate::shell::Shell, what: &str) {
+        let got = shell.frame().clone();
+        let layer = shell.layer();
+        let (want, want_layer) = shell.composited_afresh();
+        assert_eq!(
+            (got.width, got.height),
+            (want.width, want.height),
+            "{what}: the frame's size"
+        );
+        let differing = got
+            .data
+            .chunks_exact(4)
+            .zip(want.data.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(
+            differing, 0,
+            "{what}: pixels of the frame that are not those composited afresh"
+        );
+        assert_eq!(layer, want_layer, "{what}: where the page goes");
+    }
+
+    /// `n` frames of a page that moves, the frame checked after each.
+    fn frames_as_afresh(
+        shell: &mut crate::shell::Shell,
+        tab: crate::process::TabId,
+        n: usize,
+        what: &str,
+    ) {
+        for _ in 0..n {
+            let at = shell.tab_frames(tab);
+            settle(shell, 1, TIMEOUT).unwrap();
+            assert!(shell.tab_frames(tab) > at, "{what}: the page moves");
+            same_as_afresh(shell, what);
+        }
+    }
+
+    /// What the client draws over a page that is drawn under the frame
+    /// (the GL path) is in the frame when it appears and out of it when
+    /// it goes, while the page moves: the selection, a question about a
+    /// capability and the one about the page's storage, and the address
+    /// of a link under the pointer. None of them is in the chrome's
+    /// list, so on that path nothing but the shell's own account of them
+    /// tells a frame to composite from one to leave alone (granskning
+    /// 0027:1): a question left on the screen after it was answered
+    /// would have the next answer given to another question. And the
+    /// page's place follows the tab shown, a page that stops has none,
+    /// and a window of the same size at another scale is another frame.
+    #[test]
+    fn what_is_drawn_over_a_moving_page_is_in_the_frame() {
+        let play = |shell: &mut crate::shell::Shell| {
+            for key in [44, 82] {
+                shell.key(key, true, 0, false);
+                settle(shell, 1, TIMEOUT).unwrap();
+            }
+        };
+        // A question at the start, the page in play under it; denied.
+        let mut shell = headless_shell(None, 900.0, 600.0, 1.5).unwrap();
+        shell.set_page_layer(true);
+        let tab = shell.open_tab_loaded(trusted_page("hopp", &["clipboard"]));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.pending_ask(), Some("clipboard"));
+        same_as_afresh(&mut shell, "asked at the start");
+        play(&mut shell);
+        frames_as_afresh(&mut shell, tab, 3, "asked, in play");
+        shell.answer_ask(false);
+        assert_eq!(shell.pending_ask(), None);
+        same_as_afresh(&mut shell, "denied");
+        frames_as_afresh(&mut shell, tab, 3, "denied");
+        // The question about the page's storage, asked over the page in
+        // play, and denied; and asked again at once after a denial.
+        shell.ask_clear_storage();
+        assert!(shell.question().is_some());
+        same_as_afresh(&mut shell, "the storage question");
+        frames_as_afresh(&mut shell, tab, 2, "the storage question");
+        shell.answer_ask(false);
+        assert!(shell.question().is_none());
+        same_as_afresh(&mut shell, "the storage question denied");
+        frames_as_afresh(&mut shell, tab, 2, "the storage question denied");
+        shell.ask_clear_storage();
+        frames_as_afresh(&mut shell, tab, 1, "asked again");
+        shell.answer_ask(false);
+        shell.ask_clear_storage();
+        same_as_afresh(&mut shell, "denied and asked at once");
+        shell.answer_ask(false);
+        frames_as_afresh(&mut shell, tab, 2, "denied in the end");
+        // The selection: everything, cleared, and both before a frame.
+        assert!(shell.select_all(), "hopp has text to select");
+        same_as_afresh(&mut shell, "all selected");
+        frames_as_afresh(&mut shell, tab, 3, "all selected");
+        shell.clear_selection();
+        same_as_afresh(&mut shell, "the selection cleared");
+        frames_as_afresh(&mut shell, tab, 2, "the selection cleared");
+        assert!(shell.select_all());
+        shell.clear_selection();
+        frames_as_afresh(&mut shell, tab, 2, "selected and cleared at once");
+        // The address of a link under the pointer. The page has no
+        // links: its tab is made to say it has one, as a tab may.
+        let page = shell.layout().page;
+        shell.pointer_move(page.x + 50.0, page.y + 50.0);
+        frames_as_afresh(&mut shell, tab, 1, "the pointer over the page");
+        let links = |shell: &mut crate::shell::Shell, links: Vec<vy_runtime::Link>| {
+            let generation = shell.tab_generation(tab);
+            shell.handle(Incoming::Tab(
+                tab,
+                generation,
+                Inbound::Message(ToShell::Links(links)),
+            ));
+        };
+        links(
+            &mut shell,
+            vec![vy_runtime::Link {
+                id: 1,
+                x: 0.0,
+                y: 0.0,
+                w: 300.0,
+                h: 200.0,
+                url: "https://example.org/a/long/address".into(),
+            }],
+        );
+        assert_eq!(shell.cursor(), Cursor::Hand, "over the link");
+        same_as_afresh(&mut shell, "a link under the pointer");
+        frames_as_afresh(&mut shell, tab, 3, "a link under the pointer");
+        shell.pointer_move(page.x + 400.0, page.y + 300.0);
+        assert_ne!(shell.cursor(), Cursor::Hand);
+        same_as_afresh(&mut shell, "off the link");
+        frames_as_afresh(&mut shell, tab, 2, "off the link");
+        shell.pointer_move(page.x + 50.0, page.y + 50.0);
+        same_as_afresh(&mut shell, "over the link again");
+        shell.pointer_leave();
+        same_as_afresh(&mut shell, "the pointer left the window");
+        links(&mut shell, Vec::new());
+        frames_as_afresh(&mut shell, tab, 2, "no links");
+        // The same size at another scale is another frame.
+        shell.resize(900.0, 600.0, 2.0);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same_as_afresh(&mut shell, "scale 2");
+        frames_as_afresh(&mut shell, tab, 2, "scale 2");
+        shell.resize(900.0, 600.0, 1.5);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        frames_as_afresh(&mut shell, tab, 2, "scale 1.5 again");
+        // The same physical size at a scale a little off: the chrome is
+        // drawn at that scale (granskning 0027:4).
+        shell.resize(900.0, 600.0, 1.5004);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same_as_afresh(&mut shell, "scale 1.5004");
+        shell.resize(900.0, 600.0, 1.5);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        frames_as_afresh(&mut shell, tab, 2, "scale 1.5 after 1.5004");
+        // Two tabs of the same page: the one shown is closed, and the
+        // page's place is the other's.
+        let other = shell.open_tab(Some(local("hopp")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        play(&mut shell);
+        frames_as_afresh(&mut shell, other, 2, "a second tab of the page");
+        assert_eq!(shell.layer().map(|l| l.tab), Some(other));
+        // Closed and the same page opened again before a frame is
+        // taken: the chrome is what it was, and the place is the new
+        // tab's.
+        shell.close_tab(other);
+        let again = shell.open_tab(Some(local("hopp")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        play(&mut shell);
+        frames_as_afresh(&mut shell, again, 2, "the page opened again");
+        assert_eq!(shell.layer().map(|l| l.tab), Some(again));
+        shell.close_tab(again);
+        assert_eq!(shell.active_tab(), Some(tab));
+        same_as_afresh(&mut shell, "the tab shown closed");
+        assert_eq!(shell.layer().map(|l| l.tab), Some(tab));
+        // A tab that sends an empty list has no place (a tab process
+        // runs the page's code: the shell takes what it says), also
+        // when the window asks for the frame again with nothing changed.
+        shell.key(key::ESCAPE, true, 0, false);
+        settle(&mut shell, 2, TIMEOUT).unwrap();
+        let generation = shell.tab_generation(tab);
+        shell.handle(Incoming::Tab(
+            tab,
+            generation,
+            Inbound::Message(ToShell::Frame {
+                display_list: Vec::new(),
+                styles: Vec::new(),
+                wants_more: false,
+                over_budget: false,
+            }),
+        ));
+        same_as_afresh(&mut shell, "an empty list");
+        assert_eq!(shell.layer(), None);
+        shell.resize(900.0, 600.0, 1.5);
+        same_as_afresh(&mut shell, "an empty list, asked again");
+        assert_eq!(shell.layer(), None);
+        // A page that stops has none either: nothing of it is drawn,
+        // though the list it sent last is still there.
+        let tab = shell.open_tab(Some(local("hopp")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        play(&mut shell);
+        frames_as_afresh(&mut shell, tab, 2, "a page that will stop");
+        let generation = shell.tab_generation(tab);
+        shell.handle(Incoming::Tab(
+            tab,
+            generation,
+            Inbound::Message(ToShell::Stopped {
+                reason: "prov".into(),
+            }),
+        ));
+        same_as_afresh(&mut shell, "stopped");
+        assert_eq!(shell.layer(), None);
+        shell.resize(900.0, 600.0, 1.5);
+        same_as_afresh(&mut shell, "stopped, asked again");
+        assert_eq!(shell.layer(), None);
+        shell.shutdown();
+
+        // The address of a real link, on a page that stands still.
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        shell.set_page_layer(true);
+        let tab = shell.open_tab(Some(local("document")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same_as_afresh(&mut shell, "document");
+        let page = shell.layout().page;
+        let link = shell
+            .tab_links(tab)
+            .into_iter()
+            .find(|l| l.x >= 0.0 && l.y >= 0.0 && l.x + l.w <= page.w && l.y + l.h <= page.h)
+            .expect("a link in view");
+        let over = (
+            page.x + link.x + link.w / 2.0,
+            page.y + link.y + link.h / 2.0,
+        );
+        shell.pointer_move(over.0, over.1);
+        assert_eq!(shell.cursor(), Cursor::Hand);
+        same_as_afresh(&mut shell, "over a link of the document");
+        shell.pointer_move(page.x + page.w - 2.0, page.bottom() - 2.0);
+        same_as_afresh(&mut shell, "off the link of the document");
+        shell.pointer_move(over.0, over.1);
+        shell.pointer_move(page.x + page.w - 2.0, page.bottom() - 2.0);
+        same_as_afresh(&mut shell, "on and off at once");
+        // A window under the page's least size shows the manifest's
+        // fallback, and the page has no place, asked once or again.
+        assert!(shell.layer().is_some());
+        shell.resize(200.0, 150.0, 1.0);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        same_as_afresh(&mut shell, "under the least size");
+        assert_eq!(shell.layer(), None);
+        shell.resize(200.0, 150.0, 1.0);
+        same_as_afresh(&mut shell, "under the least size, asked again");
+        assert_eq!(shell.layer(), None);
+        shell.shutdown();
+    }
+
     /// A page that moves under chrome that stands still, drawn by the
     /// window under the frame (the GL path): the frame is not composited
     /// again for the page's frames, and says so with its count, so that
@@ -2157,16 +2408,7 @@ mod tests {
             settle(&mut shell, 1, TIMEOUT).unwrap();
         }
         let tab = shell.active_tab().unwrap();
-        let same = |shell: &mut crate::shell::Shell, what: &str| {
-            let got = shell.frame().clone();
-            let layer = shell.layer();
-            let want = shell.composited_afresh();
-            assert!(
-                (got.width, got.height) == (want.width, want.height) && got.data == want.data,
-                "{what}: the frame is not the one composited afresh"
-            );
-            assert_eq!(layer, shell.layer(), "{what}: where the page goes");
-        };
+        let same = |shell: &mut crate::shell::Shell, what: &str| same_as_afresh(shell, what);
         // The page's frames, one after the other.
         let moving = |shell: &mut crate::shell::Shell, what: &str| {
             shell.frame();
@@ -2183,8 +2425,6 @@ mod tests {
                 assert!(shell.layer().is_some(), "{what}: the page has a place");
             }
             same(shell, what);
-            // Composited afresh it has a new count, as any composition.
-            assert_ne!(shell.frame_serial(), serial);
         };
         moving(&mut shell, "the page alone");
         // Devtools over the page: every frame is composited, as before.

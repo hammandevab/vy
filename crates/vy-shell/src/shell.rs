@@ -582,7 +582,7 @@ pub struct Shell {
     screen_mhz: Option<u32>,
     /// The chrome as last rasterized: its list and pixels, reused while
     /// the list is the same (a page frame changes nothing in it).
-    chrome_cache: Option<(Vec<u8>, u32, u32, RgbaImage)>,
+    chrome_cache: Option<(Vec<u8>, u32, u32, u32, RgbaImage)>,
     pointer: (f32, f32),
     in_page: bool,
     buttons: i32,
@@ -2494,15 +2494,58 @@ impl Shell {
         self.frame_serial
     }
 
-    /// The frame composited from nothing kept: what [`Shell::frame`]
-    /// must be, whatever it reused (tests).
-    #[cfg(test)]
-    pub(crate) fn composited_afresh(&mut self) -> RgbaImage {
-        self.chrome_cache = None;
+    /// The composited frame with its count ([`Shell::frame_serial`]):
+    /// the count of the frame returned, whatever was composited to give
+    /// it.
+    pub fn frame_counted(&mut self) -> (u64, &RgbaImage) {
+        self.frame();
+        (self.frame_serial, &self.frame)
+    }
+
+    /// In a debug build a frame left alone is composited all the way as
+    /// well, to see that it is the frame: what is drawn over the page and
+    /// not known to [`Shell::plain_layer`] then fails every test that has
+    /// the page under the frame, and not only a test written for it
+    /// (granskning 0027:1). The frame, its count and the page's place are
+    /// left as they were.
+    #[cfg(debug_assertions)]
+    fn assert_left_alone(&mut self) {
+        let kept = std::mem::replace(&mut self.frame, RgbaImage::new(1, 1));
+        let (serial, layer) = (self.frame_serial, self.layer);
         self.frame_plain = None;
         self.compose();
-        self.frame_dirty = false;
-        self.frame.clone()
+        assert!(
+            (kept.width, kept.height) == (self.frame.width, self.frame.height)
+                && kept.data == self.frame.data,
+            "the frame left alone is not the frame composited"
+        );
+        assert_eq!(layer, self.layer, "the page's place in a frame left alone");
+        self.frame = kept;
+        self.frame_serial = serial;
+    }
+
+    /// The frame composited from nothing kept, and where the page goes
+    /// in it: what [`Shell::frame`] and the page's place must be,
+    /// whatever was reused. Everything kept is put back, so asking
+    /// changes nothing of what is asked about (tests).
+    #[cfg(test)]
+    pub(crate) fn composited_afresh(&mut self) -> (RgbaImage, Option<LayerPlace>) {
+        let chrome = self.chrome_cache.take();
+        let frame = std::mem::replace(&mut self.frame, RgbaImage::new(1, 1));
+        let (plain, serial, layer, dirty) = (
+            self.frame_plain.take(),
+            self.frame_serial,
+            self.layer,
+            self.frame_dirty,
+        );
+        self.compose();
+        let fresh = (std::mem::replace(&mut self.frame, frame), self.layer);
+        self.chrome_cache = chrome;
+        self.frame_plain = plain;
+        self.frame_serial = serial;
+        self.layer = layer;
+        self.frame_dirty = dirty;
+        fresh
     }
 
     /// Where the page went in the last layered composition (tests).
@@ -2547,12 +2590,18 @@ impl Shell {
         // clear, as it already is. Copying the chrome and clearing the
         // area again for every frame of the page was most of what this
         // function cost in a large window (docs/notes/bildtid.md).
+        // The chrome's pixels are its list at a size and a scale: the
+        // same physical size at another scale is other pixels
+        // (granskning 0027:4).
+        let key = (pw, ph, self.scale.to_bits());
         let same_chrome = matches!(&self.chrome_cache,
-            Some((dl, w, h, _)) if *dl == chrome_dl && (*w, *h) == (pw, ph));
+            Some((dl, w, h, s, _)) if *dl == chrome_dl && (*w, *h, *s) == key);
         if same_chrome {
             if let Some(place) = self.plain_layer() {
                 if self.frame_plain == Some(place.clip) {
                     self.layer = Some(place);
+                    #[cfg(debug_assertions)]
+                    self.assert_left_alone();
                     return;
                 }
             }
@@ -2562,7 +2611,7 @@ impl Shell {
         // The chrome is rasterized again only when its list changed: a
         // page frame alone reuses the cached pixels.
         let cached = match &self.chrome_cache {
-            Some((dl, w, h, img)) if *dl == chrome_dl && (*w, *h) == (pw, ph) => Some(img.clone()),
+            Some((_, _, _, _, img)) if same_chrome => Some(img.clone()),
             _ => None,
         };
         self.frame = match cached {
@@ -2579,7 +2628,7 @@ impl Shell {
                     Ok(r) => r.image,
                     Err(_) => RgbaImage::new(pw, ph),
                 };
-                self.chrome_cache = Some((chrome_dl, pw, ph, img.clone()));
+                self.chrome_cache = Some((chrome_dl, key.0, key.1, key.2, img.clone()));
                 img
             }
         };
@@ -4428,7 +4477,6 @@ fn find_tab(tabs: &mut [Tab], id: TabId) -> Option<&mut Tab> {
     tabs.iter_mut().find(|t| t.id == id)
 }
 
-/// The page area's logical size and scale for a tab at `zoom`.
 /// Where the page of `tab` at `zoom` goes in a layered composition of a
 /// window at `scale` whose page area is `page`.
 fn layer_place(page: Rect, tab: TabId, zoom: f32, scale: f32) -> LayerPlace {
@@ -4520,6 +4568,7 @@ fn note_raster_change(tab: &mut Tab, before: RasterPath) {
     }
 }
 
+/// The page area's logical size and scale for a tab at `zoom`.
 fn page_size(page: Rect, zoom: f32, scale: f32) -> (u32, u32, f32) {
     (
         (page.w / zoom).round().max(1.0) as u32,

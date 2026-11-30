@@ -198,10 +198,7 @@ impl App {
         let (Some(shell), Some(surface)) = (self.shell.as_mut(), self.surface.as_mut()) else {
             return;
         };
-        // Composited first: the count is of the frame as it is now.
-        shell.frame();
-        let serial = shell.frame_serial();
-        let frame = shell.frame();
+        let (serial, frame) = shell.frame_counted();
         let (Some(w), Some(h)) = (NonZeroU32::new(frame.width), NonZeroU32::new(frame.height))
         else {
             return;
@@ -802,11 +799,9 @@ mod gpu {
         page: &mut Page,
     ) -> Result<(Instant, Option<PageDraw>), String> {
         crate::gl::guarded("drawing", || {
-            // Composited first: the count is of the frame as it is now.
-            shell.frame();
-            let serial = shell.frame_serial();
+            let (serial, frame) = shell.frame_counted();
             let changed = presented
-                .update_counted(serial, shell.frame())
+                .update_counted(serial, frame)
                 .map(|a| (a.y0, a.y1));
             let drew = g.compose(shell, changed, page).map_err(|e| e.to_string())?;
             let drawn = Instant::now();
@@ -1015,17 +1010,30 @@ mod tests {
         assert_eq!(p.update_counted(6, &b), None);
         assert_eq!(p.stale(1, &b), None);
         assert_eq!(p.stale(2, &b), Some(changed));
-        // A frame recorded without a count is compared with the next.
+        // A frame recorded without a count is compared with the next,
+        // whatever that one's count: the count recorded before is not
+        // kept for it.
         assert_eq!(p.update(&a).map(|c| (c.x0, c.y0)), Some((3, 2)));
         assert_eq!(
-            p.update_counted(6, &a),
-            None,
-            "compared: the count is not kept"
+            p.update_counted(6, &b).map(|c| (c.x0, c.y0)),
+            Some((3, 2)),
+            "compared, and found changed"
         );
-        assert_eq!(p.update_counted(6, &a), None);
+        assert_eq!(p.update_counted(6, &b), None);
         // Another size is a whole new frame whatever its count.
         let c = RgbaImage::new(4, 4);
         assert_eq!(p.update_counted(6, &c), Some(Area::whole(&c)));
+        // The count is kept with the frame it was recorded for, and not
+        // with one recorded without.
+        assert_eq!(p.serial, Some(6));
+        assert_eq!(
+            p.update_counted(7, &c),
+            None,
+            "another count, the same pixels"
+        );
+        assert_eq!(p.serial, Some(7));
+        assert_eq!(p.update(&c), None);
+        assert_eq!(p.serial, None);
     }
 
     /// SPEC-13.2.2, SPEC-9.6.1: the window converts and sends what changed
