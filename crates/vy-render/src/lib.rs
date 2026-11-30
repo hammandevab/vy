@@ -1075,30 +1075,36 @@ mod tests {
         );
     }
 
-    /// SPEC-D.3.2: a SPRITE draws, byte for byte, what IMAGE with `fit` 2
-    /// draws of an image that is the source rectangle alone, for random
-    /// sources, destinations, scales and clips, in the reference and in
-    /// the window's software path; no pixel outside the source rectangle
-    /// changes the result.
+    /// SPEC-D.3.2: a SPRITE draws the pixels the rule gives and takes each
+    /// from the source pixel the rule gives, in integers: edges rounded to
+    /// sixteenths of a physical pixel, a pixel drawn when its centre lies
+    /// within them, column `sx + floor((16 px + 8 - L) sw / (R - L))` and
+    /// the row likewise. Against a model that computes the rule as written,
+    /// for random sources (far into large sheets too), destinations, scales
+    /// and clips; tiles side by side leave no seam and do not overlap; no
+    /// pixel outside the source rectangle changes the result.
     #[test]
     #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
-    fn spec_d_3_2_a_sprite_is_the_image_of_its_source() {
+    fn spec_d_3_2_a_sprite_takes_the_pixels_the_rule_says() {
         unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
     }
 
-    /// SPEC-D.3.3: a mirrored SPRITE draws what an unmirrored one draws
-    /// of the mirrored source, for all four combinations; a destination
-    /// with `w <= 0` or `h <= 0` draws nothing.
+    /// SPEC-D.3.3: a mirrored SPRITE takes the source rectangle's columns
+    /// (bit 0) or rows (bit 1) in reverse order and draws the same pixels
+    /// of the destination: what an unmirrored one draws of a picture that
+    /// is the source rectangle turned, for the three mirrorings; a
+    /// destination with `w <= 0` or `h <= 0` draws nothing.
     #[test]
     #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
-    fn spec_d_3_3_a_mirrored_sprite_is_the_mirrored_source() {
+    fn spec_d_3_3_a_mirrored_sprite_reads_its_source_backwards() {
         unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
     }
 
     /// SPEC-D.3.4: a SPRITE in a list that did not come through
-    /// `dl_sprite` (source rectangle outside the image, unknown flag
-    /// bits, an image that is missing or not decoded) changes no pixel
-    /// and reads none.
+    /// `dl_sprite` (an empty source rectangle or one outside the image
+    /// the renderer holds, unknown flag bits, an image that is missing or
+    /// not decoded, coordinates that are not finite or beyond 2^24)
+    /// changes no pixel and costs no more than its place in the list.
     #[test]
     #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_d_3_4_a_sprite_the_list_lies_about_draws_nothing() {

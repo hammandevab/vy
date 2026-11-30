@@ -88,3 +88,12 @@ fn conformance_stats_prints_the_costliest_frame() {
     assert!(out.status.success());
     assert_eq!(String::from_utf8(out.stdout).unwrap().lines().count(), 1);
 }
+
+/// SPEC-4.3.4: `check-abi` prints the lowest ABI version the module
+/// needs, and judges a module that has no manifest by the client's own
+/// version.
+#[test]
+#[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+fn spec_4_3_4_check_abi_says_what_the_module_needs() {
+    unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+}

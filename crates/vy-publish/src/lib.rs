@@ -453,4 +453,13 @@ mod tests {
         let mild = build(&draft(), slow_after_resize(1_000), vec![], &key).unwrap();
         assert_eq!(check_frames(&mild).unwrap().len(), 2);
     }
+
+    /// SPEC-4.3.4: `build` refuses a package whose module imports what a
+    /// later minor version added than its draft declares, and names the
+    /// import and both versions.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_4_3_4_build_refuses_a_module_newer_than_its_draft() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
 }

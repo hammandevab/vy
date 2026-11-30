@@ -4348,4 +4348,24 @@ mod tests {
         assert!(shell.tab_frames(game) > frames_before);
         shell.shutdown();
     }
+
+    /// SPEC-4.3.3, SPEC-8.3.1: a package whose manifest declares a later
+    /// minor version than the client's is not loaded; the client shows its
+    /// `fallback` and, with or without one, which ABI version the page
+    /// needs and which the client has.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_4_3_3_a_page_for_a_newer_client_shows_its_fallback_and_says_so() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
+
+    /// SPEC-4.3.4: the client holds a module to the version its manifest
+    /// declares: a package that says 1.0 and imports `dl_sprite` is
+    /// rejected, the same package saying 1.1 runs, and a module opened
+    /// with no manifest may use all the client has.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_4_3_4_the_client_holds_a_module_to_its_manifest() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
 }

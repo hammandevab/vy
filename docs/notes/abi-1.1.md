@@ -14,14 +14,16 @@ Skrivet av byggagenten. Ersätter förslaget som låg här förut (`abi-1.1-fors
 ## Vad som står i specen nu
 
 `SPEC.md` bilaga D och SPEC-4.3.3–4, med hotanalysen i `docs/reviews/hotanalys-dl-sprite.md`.
-Bilagan är inte fryst: den fryses när den första klienten med 1.1 släpps.
+Bilagan är inte fryst. Den fryses genom ett `spec:`-commit när ägaren säger till, och **ingen
+klient släpps med ABI 1.1 före det**: en release är det som gör en opkod omöjlig att ta tillbaka.
 
 - `dl_sprite(x, y, w, h, resource_id, sx, sy, sw, sh, flags)`, import nummer 33.
 - `SPRITE`, opkod 0x09, 28 byte. 0x07 och 0x08 är reserverade sedan frysningen och används inte.
-- Ritregeln är en likhet i stället för en formel: en sprite ritar samma pixlar som `IMAGE` med
-  `fit` 2 ritar av en bild som bara är källrektangeln, och en speglad sprite samma pixlar som en
-  ospeglad ritar av den speglade källan. Det går att pröva byte för byte utan att lita på att en
-  formel är rätt avskriven.
+- Ritregeln är heltal (SPEC-D.3.2). Målets kanter avrundas till sextondels pixlar, en pixel
+  ritas när dess mitt ligger i målet, och källpixeln är en heltalskvot. Inget flyttal avgör
+  vilken pixel som väljs, så processorn och grafikkortet kan inte välja olika, och två brickor
+  intill varandra delar exakt samma kant.
+- Spegling är samma regel med källans kolumner eller rader i omvänd ordning (SPEC-D.3.3).
 - Två versionsregler, som behövs första gången det finns två minor-versioner: en klient avvisar
   ett paket som kräver en nyare minor än den själv har, och en modul får bara importera det som
   finns i den version manifestet anger.
@@ -35,8 +37,12 @@ Varje ny mening har ett ignorerat test. `cargo test --workspace -- --ignored` vi
 - **Spegling bara genom `flags`.** En negativ bredd ritar ingenting, som för `IMAGE`. Två sätt
   att säga samma sak vore ett alias (princip 1).
 - **En sprite som inte kan ritas ritar ingenting**, inte den grå platshållaren som `IMAGE` har.
-  En platshållare visar var ett foto ska hamna; för en figur med genomskinlig bakgrund vore den
-  en blinkande låda.
+  En sådan sprite kommer bara ur en lista som ljuger, eller ur en bild som huvudprocessen inte
+  fick plats med; en fylld låda där en figur med genomskinlig bakgrund skulle stå är längre
+  från det rätta än ingenting.
+- **Hela bilden ritas med `dl_image`.** `dl_sprite` med hela bilden som källa går, men det
+  kanoniska sättet att rita en hel bild är `dl_image` med `fit` 2 (princip 1), och SDK:ts
+  dokumentation säger det.
 - **Felens ordning är bestämd** (SPEC-D.2.2), så att en sida ser samma kod i varje klient.
 - **Manifestet säger versionen, verktyget prövar den.** `vy-publish` och `vy-dev` ska vägra
   bygga ett paket vars modul importerar något nyare än utkastet anger, hellre än att räkna ut
@@ -48,7 +54,8 @@ Förslaget sade att en opkod med trianglar skulle ge 1,7–2,3 gånger fler ytor
 kom ur `docs/notes/dockor.md` och gällde ett annat format än det förslaget beskrev: en lista av
 hörn som ytorna delar, med index. Formatet i förslaget, trianglar med tre egna hörn och en
 färg, är 28 byte per triangel in till klienten och lika många ut. En fyrhörning blir två
-trianglar, 112 byte, mot 101 för dagens `PATH` (45 in, 56 ut). Det ger ingenting.
+trianglar, 112 byte, mot 101 för dagens `PATH` (45 in, 56 ut). Det ger ingenting för
+fyrhörningar, som är vad sidorna ritar; en ensam triangel blir 56 byte mot 83.
 
 Tre vägar, lagda fram för ägaren:
 
@@ -66,9 +73,38 @@ Tre vägar, lagda fram för ägaren:
 Byggagenten rekommenderar 3 och att `MESH` stryks ur 1.1. Inget av det är byggt och avgiften är
 inte ändrad.
 
+## Granskning 0029 och vad den ändrade
+
+En oberoende agent läste spec-ändringen innan något byggdes (`docs/reviews/0029-abi-1.1-spec.md`).
+Tre fynd skulle rättas före bygget, och är det:
+
+1. **Ritregeln sade inte "en källpixel, ingen filtrering".** Den första lydelsen sade bara "samma
+   pixlar som `IMAGE` med `fit` 2", och ingen mening säger hur `IMAGE` väljer pixel. Regeln står
+   nu själv, i heltal. Det löser två saker till som granskaren hittade: grafikkort lovar inte att
+   en division i flyttal avrundas rätt, och `IMAGE` med `fit` 2 kan tappa första kolumnen när
+   kanten ligger mitt i en pixel, vilket brickor intill varandra hade visat som en söm. Felet i
+   `IMAGE` finns kvar och är inte rört här.
+2. **`fallback` visades inte för en sida som kräver nyare klient.** Det gör den nu, med en rad
+   ovanför som säger vilken version sidan kräver. Ett paket för en nyare minor är fortfarande
+   ett giltigt paket; det är modulen som avvisas.
+3. **Vakten för frysningen av 1.0 gick att runda** genom att generera om `docs/ABI-1.0.md`.
+   Filens SHA-256 är nu låst i testet.
+
+Övriga fynd: villkoren för `E_ARG` och `E_RESOURCE` är utskrivna, spegling är omskriven så att
+den inte kan läsas som en annan del av arket, vad som gäller utan manifest står i SPEC-4.3.4,
+och hotanalysen har fått de hot och tester som saknades.
+
+## Det som väntar på ägaren
+
+- **Frysningen av 1.1** och därmed nästa release (se ovan).
+- **`MESH`** (se ovan).
+- **Felet i `IMAGE` med `fit` 2** (granskning 0029:9): rätta det ändrar pixlar i en redan släppt
+  opkod, om än bara i en kantkolumn. Det är inte ABI, men det är ägarens bild.
+
 ## Det som inte är gjort
 
-- `dl_sprite` är inte byggd. `ABI_MINOR` är fortfarande 0 och klienten svarar 100.
+- I spec-commiten är `dl_sprite` inte byggd: `ABI_MINOR` är 0 och klienten svarar 100. Bygget
+  kommer i commiten efter.
 - Ingen utanför projektet har läst hotanalysen.
 - SPEC §15 säger att `fallback` som hel sida utan modul "kommer i 1.1". Det gäller formatet och
   inte ABI:t, och berörs inte av bilaga D; meningen är orörd.

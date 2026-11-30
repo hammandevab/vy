@@ -1463,8 +1463,9 @@ mod tests {
     }
 
     /// SPEC-4.3.3: a manifest whose minor version is newer than the
-    /// client's is refused before loading, and the error names the
-    /// version the page needs.
+    /// client's does not run on it and is a package all the same: it
+    /// validates, so that the client that refuses its module still has
+    /// its `fallback` to show (SPEC-8.3.1).
     #[test]
     #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_4_3_3_a_newer_minor_is_refused() {

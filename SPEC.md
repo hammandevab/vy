@@ -1,6 +1,6 @@
 # Vy – specifikation 1.0
 
-Version 1.0-rc · 2026-11-05 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 under arbete (bilaga D), inte fryst
+Version 1.0-rc · 2026-11-30 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 under arbete (bilaga D), inte fryst
 
 Varje normativ mening har ett id på formen `SPEC-<avsnitt>.<del>.<löpnummer>`. Ett id ändras aldrig;
 en mening som utgår behåller sitt id med texten *utgått*. Varje id ska refereras av minst ett test
@@ -53,8 +53,8 @@ kontraktet: ABI 1.0, manifestet, capabilities och konformanssviten.
 - **[SPEC-4.2.5]** Modulen har ingen wasm-startfunktion; en modul med `start` avvisas av ABI-kontrollen eftersom den vore en ingång utanför de sex exporterna.
 - **[SPEC-4.3.1]** Manifestet anger ABI-version som `"MAJOR.MINOR"`; en modul med okänd major-version avvisas före laddning.
 - **[SPEC-4.3.2]** Minor-versioner är bakåtkompatibla: en 1.x-klient kör varje 1.y-modul där y ≤ x.
-- **[SPEC-4.3.3]** En klient avvisar före laddning ett paket vars manifest anger en högre minor-version än klientens egen, och felet säger vilken version sidan kräver.
-- **[SPEC-4.3.4]** En modul importerar bara funktioner som finns i den ABI-version manifestet anger; en modul som importerar en funktion ur en senare minor-version avvisas före laddning.
+- **[SPEC-4.3.3]** En klient avvisar före laddning ett paket vars manifest anger en högre minor-version än klientens egen; den visar då sidans `fallback` som för en avvisad modul (SPEC-8.3.1) och, med eller utan `fallback`, vilken ABI-version sidan kräver och vilken klienten har.
+- **[SPEC-4.3.4]** En modul importerar bara funktioner som finns i den ABI-version manifestet anger; en modul som importerar en funktion ur en senare minor-version avvisas före laddning. Utan manifest prövas modulen mot klientens egen version, och `check-abi` skriver ut den lägsta version modulen kräver.
 - **[SPEC-4.4.1]** Paketet levereras som zstd-komprimerad tar-ström med medietypen `application/vy-package+zstd`.
 - **[SPEC-4.5.1]** Resurser refereras med heltalsindex; index 0 är alltid modulen själv.
 
@@ -368,9 +368,10 @@ little-endian. Koordinater `f32` i logiska pixlar, färger `u32` som `0xRRGGBBAA
 ## Bilaga D: ABI 1.1
 
 Tillägg till ABI 1.0 enligt SPEC-5.3.5: nya nummer, inga ändrade. §5, bilaga A och bilaga C står orörda och
-gäller fullt ut i en 1.1-klient. Bilagan gäller ABI:ts minor-version, inte specens. Hotanalys:
-`docs/reviews/hotanalys-dl-sprite.md`. ABI 1.1 är under arbete och fryses, som 1.0, när den första klienten
-som bär den släpps; till dess får bilagan ändras.
+gäller fullt ut i en 1.1-klient. Bilagan gäller ABI:ts minor-version, den som står i manifestets `abi`; det
+§15–17 lovar "i 1.1" gäller specens version och står inte här. Hotanalys:
+`docs/reviews/hotanalys-dl-sprite.md`. ABI 1.1 är under arbete: bilagan får ändras tills den fryses, vilket
+sker genom ett `spec:`-commit på ägarens beslut, och ingen klient släpps med `abi_version()` 101 före det.
 
 ### D.1 Version
 
@@ -382,8 +383,8 @@ som bär den släpps; till dess får bilagan ändras.
 | --- | --- | --- | --- |
 | 33 | `dl_sprite(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | 1.1 |
 
-- **[SPEC-D.2.1]** `dl_sprite` är import nummer 33 med signaturen ovan: den lägger en `SPRITE` (SPEC-D.3.1) i den öppna listan, kräver ingen capability, och avkodar och cachar bilden som `dl_image` (SPEC-6.5.1).
-- **[SPEC-D.2.2]** `dl_sprite` prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` utan öppen lista; `E_DL_FULL` när listan redan har 65 536 opkoder; `E_RESOURCE` på samma villkor som `dl_image`; `E_ARG` när källrektangeln inte ligger helt inom bilden (`sx ≥ 0`, `sy ≥ 0`, `sw ≥ 1`, `sh ≥ 1`, `sx + sw` högst bildens bredd, `sy + sh` högst bildens höjd) eller när `flags` har någon annan bit än 0 och 1 satt. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-D.2.1]** `dl_sprite` är ny i 1.1 med signaturen ovan, den trettiotredje importen i förteckningen (en import känns igen på sitt namn): den lägger en `SPRITE` (SPEC-D.3.1) i den öppna listan, kräver ingen capability, och avkodar och cachar bilden som `dl_image` (SPEC-6.5.1).
+- **[SPEC-D.2.2]** `dl_sprite` prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` utan öppen lista; `E_DL_FULL` när listan redan har 65 536 opkoder; `E_RESOURCE` när `resource_id` inte är en resurs i paketet (0 är modulen själv, SPEC-4.5.1) eller bilden inte går att avkoda eller avviker från manifestets mått (SPEC-6.5.1); `E_ARG` när källrektangeln inte ligger helt inom bilden, det vill säga om inte `sx ≥ 0`, `sy ≥ 0`, `sw ≥ 1`, `sh ≥ 1`, `sw` är högst bildens bredd och `sx` högst bredden minus `sw`, `sh` är högst bildens höjd och `sy` högst höjden minus `sh`, eller när `flags` har någon annan bit än 0 och 1 satt. Ett anrop som returnerar ett fel lägger ingenting i listan.
 
 ### D.3 Opkoder
 
@@ -392,6 +393,6 @@ som bär den släpps; till dess får bilagan ändras.
 | 0x09 | `SPRITE` | x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; flags: u8 | 28 | 1.1 |
 
 - **[SPEC-D.3.1]** `SPRITE` är opkod 0x09 med fälten ovan i den ordningen, little-endian, 28 byte med opkoden; den skapas bara av `dl_sprite`, och 0x07 och 0x08 förblir reserverade.
-- **[SPEC-D.3.2]** `SPRITE` ritar källrektangeln `(sx, sy, sw, sh)`, räknad i bildens egna pixlar från övre vänstra hörnet, över målrektangeln `(x, y, w, h)`: samma pixlar som `IMAGE` med `fit` 2 ritar av en bild som består av enbart källrektangeln, så att ingen pixel utanför källrektangeln påverkar resultatet.
-- **[SPEC-D.3.3]** `flags` bit 0 speglar vågrätt och bit 1 lodrätt: en speglad `SPRITE` ritar samma pixlar som en ospeglad ritar av den speglade källrektangeln i samma målrektangel. Spegling uttrycks bara så; en målrektangel med `w ≤ 0` eller `h ≤ 0` ritar ingenting.
-- **[SPEC-D.3.4]** Den som ritar litar inte på listan: en `SPRITE` vars bild saknas eller inte är avkodad, vars källrektangel inte ligger helt inom bilden, eller vars `flags` har en okänd bit satt, ritar ingenting och läser ingen pixel.
+- **[SPEC-D.3.2]** `SPRITE` ritar källrektangeln `(sx, sy, sw, sh)`, räknad i bildens egna pixlar från övre vänstra hörnet, över målrektangeln med närmaste granne och utan filtrering, och urvalet räknas i heltal: kanterna `x·s`, `(x + w)·s`, `y·s` och `(y + h)·s`, räknade i `f32` i den ordningen med skalan `s`, avrundas var för sig till närmaste sextondels fysiska pixel (halva uppåt) och ger heltalen `L`, `R`, `T` och `B`; den fysiska pixeln `(px, py)` ritas när `L ≤ 16·px + 8 < R` och `T ≤ 16·py + 8 < B`, och får då färgen av exakt en källpixel, den i kolumn `sx + ⌊(16·px + 8 − L) · sw / (R − L)⌋` och rad `sy + ⌊(16·py + 8 − T) · sh / (B − T)⌋`, lagd över det som redan är ritat med bildens egen alfa. Ingen pixel utanför källrektangeln påverkar resultatet.
+- **[SPEC-D.3.3]** `flags` bit 0 speglar vågrätt och bit 1 lodrätt: med bit 0 satt tas källrektangelns kolumner i omvänd ordning, kolumn `sx + sw − 1 − k` där SPEC-D.3.2 ger `sx + k`, och med bit 1 satt raderna, rad `sy + sh − 1 − k` där den ger `sy + k`; målrektangeln och vilka pixlar som ritas är desamma. Spegling uttrycks bara så: en målrektangel med `w ≤ 0` eller `h ≤ 0` har inga pixlar enligt SPEC-D.3.2 och ritar ingenting.
+- **[SPEC-D.3.4]** Den som ritar litar inte på listan: en `SPRITE` ritar ingenting, och hämtar ingen pixel ur någon bild, när bilden saknas eller inte är avkodad hos den som ritar, när `sw` eller `sh` är 0 eller `sx + sw` eller `sy + sh` är större än den bildens bredd respektive höjd, när `flags` har en annan bit än 0 och 1 satt, eller när `x`, `y`, `w` eller `h` inte är ett ändligt tal med belopp högst 2^24.
