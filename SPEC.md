@@ -1,6 +1,6 @@
 # Vy – specifikation 1.0
 
-Version 1.0-rc · 2026-11-05 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig)
+Version 1.0-rc · 2026-11-05 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 under arbete (bilaga D), inte fryst
 
 Varje normativ mening har ett id på formen `SPEC-<avsnitt>.<del>.<löpnummer>`. Ett id ändras aldrig;
 en mening som utgår behåller sitt id med texten *utgått*. Varje id ska refereras av minst ett test
@@ -53,6 +53,8 @@ kontraktet: ABI 1.0, manifestet, capabilities och konformanssviten.
 - **[SPEC-4.2.5]** Modulen har ingen wasm-startfunktion; en modul med `start` avvisas av ABI-kontrollen eftersom den vore en ingång utanför de sex exporterna.
 - **[SPEC-4.3.1]** Manifestet anger ABI-version som `"MAJOR.MINOR"`; en modul med okänd major-version avvisas före laddning.
 - **[SPEC-4.3.2]** Minor-versioner är bakåtkompatibla: en 1.x-klient kör varje 1.y-modul där y ≤ x.
+- **[SPEC-4.3.3]** En klient avvisar före laddning ett paket vars manifest anger en högre minor-version än klientens egen, och felet säger vilken version sidan kräver.
+- **[SPEC-4.3.4]** En modul importerar bara funktioner som finns i den ABI-version manifestet anger; en modul som importerar en funktion ur en senare minor-version avvisas före laddning.
 - **[SPEC-4.4.1]** Paketet levereras som zstd-komprimerad tar-ström med medietypen `application/vy-package+zstd`.
 - **[SPEC-4.5.1]** Resurser refereras med heltalsindex; index 0 är alltid modulen själv.
 
@@ -362,3 +364,34 @@ little-endian. Koordinater `f32` i logiska pixlar, färger `u32` som `0xRRGGBBAA
 - **[SPEC-C.1.1]** Opkoderna ovan med angivna fältordningar och storlekar är display list-formatet i 1.0; 0x07 och 0x08 är reserverade och förekommer aldrig i en 1.x-lista; linjer ritas med `dl_path`.
 - **[SPEC-C.1.2]** Path-kommandon är 9 byte: `u8` typ (0 moveTo, 1 lineTo, 2 quadTo, 3 close) följt av två `f32`; `quadTo` följs av ett extra kommando med kontrollpunkten.
 - **[SPEC-C.1.3]** *utgått* (gällde `SHADOW`, som inte finns i 1.0).
+
+## Bilaga D: ABI 1.1
+
+Tillägg till ABI 1.0 enligt SPEC-5.3.5: nya nummer, inga ändrade. §5, bilaga A och bilaga C står orörda och
+gäller fullt ut i en 1.1-klient. Bilagan gäller ABI:ts minor-version, inte specens. Hotanalys:
+`docs/reviews/hotanalys-dl-sprite.md`. ABI 1.1 är under arbete och fryses, som 1.0, när den första klienten
+som bär den släpps; till dess får bilagan ändras.
+
+### D.1 Version
+
+- **[SPEC-D.1.1]** ABI 1.1 är ABI 1.0 med tilläggen i den här bilagan: en 1.1-klient returnerar 101 från `abi_version()` och ger `abi_minor` 1 till `vy_init`, och ingen signatur, opkod eller kod ur 1.0 är ändrad eller borttagen.
+
+### D.2 Importer
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 33 | `dl_sprite(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | 1.1 |
+
+- **[SPEC-D.2.1]** `dl_sprite` är import nummer 33 med signaturen ovan: den lägger en `SPRITE` (SPEC-D.3.1) i den öppna listan, kräver ingen capability, och avkodar och cachar bilden som `dl_image` (SPEC-6.5.1).
+- **[SPEC-D.2.2]** `dl_sprite` prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` utan öppen lista; `E_DL_FULL` när listan redan har 65 536 opkoder; `E_RESOURCE` på samma villkor som `dl_image`; `E_ARG` när källrektangeln inte ligger helt inom bilden (`sx ≥ 0`, `sy ≥ 0`, `sw ≥ 1`, `sh ≥ 1`, `sx + sw` högst bildens bredd, `sy + sh` högst bildens höjd) eller när `flags` har någon annan bit än 0 och 1 satt. Ett anrop som returnerar ett fel lägger ingenting i listan.
+
+### D.3 Opkoder
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x09 | `SPRITE` | x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; flags: u8 | 28 | 1.1 |
+
+- **[SPEC-D.3.1]** `SPRITE` är opkod 0x09 med fälten ovan i den ordningen, little-endian, 28 byte med opkoden; den skapas bara av `dl_sprite`, och 0x07 och 0x08 förblir reserverade.
+- **[SPEC-D.3.2]** `SPRITE` ritar källrektangeln `(sx, sy, sw, sh)`, räknad i bildens egna pixlar från övre vänstra hörnet, över målrektangeln `(x, y, w, h)`: samma pixlar som `IMAGE` med `fit` 2 ritar av en bild som består av enbart källrektangeln, så att ingen pixel utanför källrektangeln påverkar resultatet.
+- **[SPEC-D.3.3]** `flags` bit 0 speglar vågrätt och bit 1 lodrätt: en speglad `SPRITE` ritar samma pixlar som en ospeglad ritar av den speglade källrektangeln i samma målrektangel. Spegling uttrycks bara så; en målrektangel med `w ≤ 0` eller `h ≤ 0` ritar ingenting.
+- **[SPEC-D.3.4]** Den som ritar litar inte på listan: en `SPRITE` vars bild saknas eller inte är avkodad, vars källrektangel inte ligger helt inom bilden, eller vars `flags` har en okänd bit satt, ritar ingenting och läser ingen pixel.

@@ -4183,3 +4183,32 @@ fn spec_5_3_3_an_aborted_call_is_recognised_by_its_text() {
         assert!(!Error::is_over_budget(text), "{text}");
     }
 }
+
+/// SPEC-4.3.4: a module whose manifest says 1.0 and that imports
+/// `dl_sprite` is refused before loading; the same module under a
+/// manifest that says 1.1 loads.
+#[test]
+#[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
+    unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+}
+
+/// SPEC-D.2.1: `dl_sprite` appends one SPRITE to the open list, needs
+/// no capability, and decodes the image at first use as `dl_image`
+/// does (SPEC-6.5.1).
+#[test]
+#[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+fn spec_d_2_1_dl_sprite_appends_a_sprite() {
+    unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+}
+
+/// SPEC-D.2.2: `E_DL_STATE`, `E_DL_FULL`, `E_RESOURCE` and `E_ARG` in
+/// that order; source rectangles on and past every edge, negative
+/// values, zero sizes, values past 65 535, sums that would wrap and
+/// every unknown flag bit are `E_ARG`, and a refused call leaves the
+/// list as it was.
+#[test]
+#[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+fn spec_d_2_2_dl_sprite_refuses_what_it_cannot_draw() {
+    unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+}

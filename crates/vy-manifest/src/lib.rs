@@ -1461,4 +1461,13 @@ mod tests {
             assert_eq!(Manifest::decode(&m.encode().unwrap()).unwrap(), m, "{n}");
         }
     }
+
+    /// SPEC-4.3.3: a manifest whose minor version is newer than the
+    /// client's is refused before loading, and the error names the
+    /// version the page needs.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_4_3_3_a_newer_minor_is_refused() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
 }

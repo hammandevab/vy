@@ -1508,4 +1508,21 @@ mod tests {
         ];
         assert!(!defined.contains(&0x07) && !defined.contains(&0x08));
     }
+
+    /// SPEC-D.1.1: ABI 1.1 answers 101 and minor 1, and every import,
+    /// opcode and code of 1.0 is still there with the same signature and
+    /// number.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_d_1_1_abi_1_1_only_adds() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
+
+    /// SPEC-D.2.1: `dl_sprite` is import 33 with four `f32` and six `i32`
+    /// parameters and an `i32` result, and it is the only import 1.1 adds.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_d_2_1_dl_sprite_signature() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
 }

@@ -1074,4 +1074,43 @@ mod tests {
             "2 000 rounded cards",
         );
     }
+
+    /// SPEC-D.3.2: a SPRITE draws, byte for byte, what IMAGE with `fit` 2
+    /// draws of an image that is the source rectangle alone, for random
+    /// sources, destinations, scales and clips, in the reference and in
+    /// the window's software path; no pixel outside the source rectangle
+    /// changes the result.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_d_3_2_a_sprite_is_the_image_of_its_source() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
+
+    /// SPEC-D.3.3: a mirrored SPRITE draws what an unmirrored one draws
+    /// of the mirrored source, for all four combinations; a destination
+    /// with `w <= 0` or `h <= 0` draws nothing.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_d_3_3_a_mirrored_sprite_is_the_mirrored_source() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
+
+    /// SPEC-D.3.4: a SPRITE in a list that did not come through
+    /// `dl_sprite` (source rectangle outside the image, unknown flag
+    /// bits, an image that is missing or not decoded) changes no pixel
+    /// and reads none.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_d_3_4_a_sprite_the_list_lies_about_draws_nothing() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
+
+    /// SPEC-5.3.3: a SPRITE is charged to the raster budget for the part
+    /// of its destination that shows, whatever the size of its source,
+    /// and drawing stops where the same IMAGEs would stop it.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn sprites_are_charged_for_what_shows() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
 }

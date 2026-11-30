@@ -3,6 +3,10 @@
 En sida per PR, skriven av en agent som **inte** skrev koden. Människan läser den här sidan,
 aldrig koden. Filnamn: `<PR-nummer>-<slug>.md`. Max en skärm.
 
+En hotanalys för en ny ABI-import (CLAUDE.md) ligger här som `hotanalys-<import>.md`, skriven av den
+som föreslår importen, före koden, med rubrikerna *Vad*, *Vem kan missbruka*, *Hur begränsas det*,
+*Test som bevisar begränsningen*.
+
 ```markdown
 # PR #12 – vy-dl: klippstack
 

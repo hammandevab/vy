@@ -723,4 +723,13 @@ mod tests {
         assert_eq!(decode(&dl.bytes()[..10]), Err(DecodeError::Truncated));
         assert_eq!(decode(&[0x42, 0xFF]), Err(DecodeError::UnknownOp(0, 0x42)));
     }
+
+    /// SPEC-D.3.1: SPRITE is opcode 0x09, 28 bytes with its fields in
+    /// order, and round-trips through the decoder; 0x07 and 0x08 are
+    /// still unknown opcodes.
+    #[test]
+    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
+    fn spec_d_3_1_sprite_on_the_wire() {
+        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    }
 }
