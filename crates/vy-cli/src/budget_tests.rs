@@ -1854,9 +1854,10 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
 /// than five seconds, in which both dummies jab and kick, and at its
 /// highest level in windows of other shapes and with the eye turned as
 /// far as it goes, every frame keeps the budget and the rasterizer its
-/// own. The highest level, two dummies of 1 500 faces, is held under 88
-/// hundredths of the budget: what the page calls the roof has that much
-/// room over it.
+/// own. The highest level, two dummies of 1 500 faces, is held between
+/// 35 and 45 hundredths of the budget: it was 78 to 88 while a byte of
+/// the display list cost 32, and at 8 (`vy_runtime::FUEL_PER_DRAW_BYTE`)
+/// the same faces leave more than half the frame free.
 ///
 /// The page says in its line at the bottom about how much of the budget
 /// its frame took, which it cannot see and so reckons from what it sent
@@ -1940,11 +1941,11 @@ fn spec_5_3_3_dockor_reckons_its_frames() {
         assert!(!page.rt.wants_frame(), "at rest the page asks for no frame");
     }
     assert!(
-        roof <= FRAME_BUDGET_FUEL * 88 / 100,
+        roof <= FRAME_BUDGET_FUEL * 45 / 100,
         "the highest level's costliest frame used {roof} fuel"
     );
     assert!(
-        roof >= FRAME_BUDGET_FUEL * 78 / 100,
-        "{roof}: the roof is near the budget"
+        roof >= FRAME_BUDGET_FUEL * 35 / 100,
+        "{roof}: the highest level costs what the fee for drawing makes it"
     );
 }

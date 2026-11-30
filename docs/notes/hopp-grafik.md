@@ -35,8 +35,10 @@ vilar (SPEC-6.2.2), och samma tangenter i samma frames ger samma display list (S
 
 ## Vad en bild kostar
 
-Det som styrde arbetet var vad värden tar betalt för. Den debiterar 32 bränsle per byte den läser
-från sidan och per byte den skriver till display list (`FUEL_PER_HOST_BYTE`). En banas kommandon
+Det som styrde arbetet var vad värden tar betalt för. Den debiterade 32 bränsle per byte den läser
+från sidan och per byte den skriver till display list (`FUEL_PER_HOST_BYTE`). Sedan den 30
+november 2026 är det 8 (`FUEL_PER_DRAW_BYTE`, `docs/notes/avgift-per-byte.md`), och de debiterade
+talen i tabellen är en fjärdedel; resten av anteckningen gäller avgiften 32. En banas kommandon
 läses först och skrivs sedan, så de räknas två gånger:
 
 | Form | Byte i listan | Debiterat |

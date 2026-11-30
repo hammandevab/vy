@@ -839,12 +839,15 @@ fn the_page_counts_what_it_sends() {
             said.ends_with(&cat(&[" · budget ≈ ", &number(share), " %"])),
             "{said}"
         );
-        assert!(cost > copied * 32 && cost < FRAME);
+        assert!(cost > copied * 8 && cost < FRAME);
     }
 }
 
 /// The highest level is within what a frame may cost by the page's own
-/// reckoning, whatever the dummies do and wherever the eye is.
+/// reckoning, whatever the dummies do and wherever the eye is. It took
+/// 78 to 88 hundredths of the frame while a byte of the display list
+/// cost 32; at 8 it takes about 40, and the levels still stop at 1 500
+/// faces a dummy (`docs/notes/avgift-per-byte.md`).
 #[test]
 fn the_highest_level_is_within_a_frame() {
     let mut most = 0;
@@ -858,10 +861,10 @@ fn the_highest_level_is_within_a_frame() {
             most = most.max(p.meter.cost());
         }
     }
-    assert!(most <= FRAME * 88 / 100, "{most}");
+    assert!(most <= FRAME * 45 / 100, "{most}");
     assert!(
-        most >= FRAME * 78 / 100,
-        "{most}: the highest level is near the roof"
+        most >= FRAME * 35 / 100,
+        "{most}: the highest level is where the reckoning puts it"
     );
 }
 

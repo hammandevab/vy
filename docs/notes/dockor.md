@@ -4,6 +4,11 @@ Gren `dockor`. Skrivet av byggagenten. Frågan kom från ägaren: hur långt gå
 om nästa sida är ett fightingspel i tre dimensioner? Svaret behövde siffror, så sidan `dockor` är
 en testsida som mäter dem. Hur den används och nivåtabellen står i `docs/EXEMPEL.md`.
 
+**Efter den 30 november 2026:** den tredje vägen nedan är gången. Värden tar 8 bränsle per byte
+av display listen i stället för 32, och nivå 6 kostar 3,12 M (39 %) i stället för 6,55 M. Talen i
+den här anteckningen är från när avgiften var 32; de nya står i `docs/notes/avgift-per-byte.md`
+och i `docs/EXEMPEL.md`. Nivåerna är inte utökade.
+
 ## Vad som är byggt
 
 `modules/dockor`: två dockor med femton delar var. En del är en tunna av plana ytor (en solfjäder
@@ -73,7 +78,7 @@ de skulle ge mest.
    fortfarande gör för varje yta). Delade hörn går inte ihop med att sidan växer varje yta en
    halv pixel: värden måste då rita grannytor utan söm, och det är ett nytt sätt att
    rasterisera, inte bara en opkod. Det är en spec-ändring med hotanalys.
-3. **Avgiften per byte.** `FUEL_PER_HOST_BYTE` är 32 och är en konvention i `vy-runtime`
+3. **Avgiften per byte** (gjord den 30 november 2026). `FUEL_PER_HOST_BYTE` var 32 och är en konvention i `vy-runtime`
    (`lib.rs`), inte ett tal i specen: kommentaren säger att den är vald så att fyra textkörningar
    på 64 KB spränger budgeten, och SPEC-5.3.3 säger bara att kopiering debiteras. För `dl_path`
    är värdens arbete en kopia, och den debiteras som textformning. Med 8 per byte för display

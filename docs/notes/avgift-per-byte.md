@@ -1,0 +1,91 @@
+# Avgiften per byte för ritkommandon
+
+Skrivet av byggagenten. Ägaren sade ja den 30 november 2026 till väg 3 i `docs/notes/abi-1.1.md`:
+ingen `MESH` i ABI 1.1, sänk i stället vad värden tar betalt för display listens byte.
+
+## Vad som ändrades
+
+`vy-runtime` har nu två avgifter i stället för en:
+
+- **`FUEL_PER_DRAW_BYTE` = 8** för det ett `dl_*`-anrop läser ur sidan och skriver till display
+  list: varje opkods byte, och för `dl_path` dessutom kommandona sidan lämnar.
+- **`FUEL_PER_HOST_BYTE` = 32**, som förut, för allt annat: text som formas (`dl_text`,
+  `text_measure`, `text_caret`) och det som kopieras eller tas fram åt sidan (`log`, `sem_node`,
+  `link_register`, `navigate`, `random`, urklipp, lagring, hämtning).
+
+Ett `dl_text` betalar alltså 32 per byte för formningen och 8 per byte för sin `TEXT`-opkod.
+
+Specen är inte ändrad. SPEC-5.3.3 säger att värdens arbete i importer debiteras budgeten, inte
+vad det kostar; talet har alltid varit en konvention i `vy-runtime`. ABI:t är inte heller ändrat.
+
+Hopp och Dockor räknar själva ut vad en bild kostar, eftersom en sida inte kan se sitt bränsle.
+Båda har fått 8 i sin räkning, och testerna i `vy-cli` som håller deras räkning mot runtimen är
+gröna: Dockors rad ligger som mest 1,0 hundradel av budgeten under och 0,6 över vad runtimen
+debiterade, i 2 910 bilder; Hopps inom testets gränser.
+
+## Varför 8
+
+Mätt på byggmaskinen, i releasebygge, för fyrhörningar som Dockor och Hopp skickar dem:
+
+| Steg | Tid per byte |
+| --- | --- |
+| flikprocessen: läsa kommandona, pröva dem, koda opkoden | 0,53 ns |
+| huvudprocessen: avkoda listan | 0,55 ns |
+
+Bränslet räknar en miljon enheter per millisekund, alltså en per nanosekund. 32 per byte var
+omkring 30 gånger vad arbetet tar; 8 är omkring 7 gånger. Att forma text är dyrare per byte och
+ligger kvar på 32. Rasteriseringen betalas för sig, i ritade bildpunkter (SPEC-5.3.3), och berörs
+inte. Talet är fortfarande en konvention med marginal, inte en mätning av en viss dator.
+
+## Vad det gör
+
+En fyrhörning är 45 byte kommandon in och 56 byte opkod ut. Avgiften för den var 3 232 bränsle
+och är nu 808. Med sidans eget arbete, omkring 1 100 per ritad yta, kostar en ritad yta omkring
+1 900 bränsle i stället för 4 500: drygt dubbelt så många ytor ryms i en bild, räknat i bränsle.
+
+Dockor, bilden efter att nivån valts i 1280 × 800 (konformansfallen):
+
+| Nivå | Ytor per docka | Förut | Nu |
+| --- | --- | --- | --- |
+| 1 | 180 | 0,87 M (11 %) | 0,45 M (6 %) |
+| 2 | 360 | 1,63 M (20 %) | 0,81 M (10 %) |
+| 3 | 720 | 3,16 M (40 %) | 1,53 M (19 %) |
+| 4 | 960 | 4,26 M (53 %) | 2,05 M (26 %) |
+| 5 | 1 200 | 5,31 M (66 %) | 2,54 M (32 %) |
+| 6 | 1 500 | 6,55 M (82 %) | 3,12 M (39 %) |
+
+Den dyraste bilden på nivå 6 genom alla rörelser och fönster är 3,18 M (40 %), mot 6,66 M.
+
+Hopp, den dyraste bilden i ett helt spel på nivå 5 i 1280 × 800: 2,84 M (36 %) på bana 1, mot
+5,28 M, och 3,21 M (40 %) på bana 19, mot 5,74 M.
+
+## Vad det inte gör
+
+- **Sidorna ritar inte mer av sig själva.** Dockors nivåer slutar fortfarande vid 1 500 ytor per
+  docka, och Hopp når aldrig sin gräns. Nivåer med fler ytor är ett eget steg.
+- **Undantaget är Hopps hav i låga, breda fönster.** Glittret och molnen har en egen del av
+  budgeten, och i ett fönster som 1920 × 100 eller 5120 × 1440 ritades de tills den delen var
+  slut. Nu räcker den till mer: som mest 2 421 ritsteg i 1920 × 100 mot 1 500, och 2 451 mot
+  1 791 i 5120 × 1440. Inget konformansfall har ett sådant fönster, så ingen guldbild ändrades av
+  det.
+- **Rasteriseringen blir inte billigare.** Dockor nivå 6 rasteriserades på 7,1 ms i
+  mjukvaruvägen när det mättes (`docs/notes/dockor.md`); dubbelt så många ytor vore uträknat
+  11–12 ms av bildens 16. Det är där gränsen går nu, inte i bränslet. GL-vägen är inte mätt för
+  sidan.
+- **Äldre klienter tar fortfarande 32.** En sida byggd för att rymmas med 8 kan gå över budgeten
+  i v0.3.2 och tidigare. Hopp och Dockor skickar samma bilder som förut i de fönster
+  konformansfallen har, så där kostar de i en gammal klient vad de alltid gjort; bara siffran på
+  raden nederst skiljer, eftersom den räknas med 8.
+
+## Prövat
+
+- `spec_5_3_3_drawing_costs_a_quarter` i `vy-runtime`: vad `END`, `RECT`, `PATH`, `TEXT` och alla
+  tre i samma bild kostar, byte för byte, och att formningen fortfarande kostar 32.
+- Testerna som räknade med 32 för display listens byte räknar med `FUEL_PER_DRAW_BYTE`; de för
+  formning och kopior är orörda.
+- Hopps och Dockors egna tester läser avgiften ur sidans konstant i stället för att skriva 32.
+  Två av Hopps tester hade gränser som bara stämde när byten var dyr; de är omskrivna så att de
+  prövar samma sak oavsett avgift (rummen i `a_frame_with_too_little_room_is_finished_plainly`
+  räknas ur vad hela bilden kostar).
+- 26 guldbilder och 25 semantiska träd för Hopp och Dockor är gjorda om. Det enda som skiljer är
+  budgetandelen på raden nederst och därmed radens bredd; varje ritsteg i övrigt är detsamma.

@@ -809,10 +809,96 @@ fn host_work_module() -> Vec<u8> {
     ))
 }
 
+/// A module that draws, in frame `n`: nothing (0), a rectangle (1), a
+/// path of four commands (2), the text "Vy-sida" (3), or all three (4),
+/// between `dl_begin` and `dl_end`.
+fn charged_drawing_module() -> Vec<u8> {
+    // move, line, line, close: 9 bytes each (SPEC-C.1.2).
+    let mut path = Vec::new();
+    for (op, x, y) in [
+        (0u8, 1.0f32, 1.0f32),
+        (1, 9.0, 1.0),
+        (1, 5.0, 8.0),
+        (3, 0.0, 0.0),
+    ] {
+        path.push(op);
+        path.extend_from_slice(&x.to_le_bytes());
+        path.extend_from_slice(&y.to_le_bytes());
+    }
+    let path: String = path.iter().map(|b| format!("\\{b:02x}")).collect();
+    wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "dl_rect" (func $dl_rect (param f32 f32 f32 f32 f32 i32) (result i32)))
+            (import "vy" "dl_path" (func $dl_path (param i32 i32 i32 f32) (result i32)))
+            (import "vy" "dl_text" (func $dl_text (param f32 f32 f32 i32 i32 i32) (result i64)))
+            (import "vy" "text_style" (func $text_style (param i32 f32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (global $style (mut i32) (i32.const 0))
+            (data (i32.const 0) "{path}")
+            (data (i32.const 64) "Vy-sida")
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                (global.set $style (call $text_style (i32.const -1) (f32.const 16) (i32.const 400) (i32.const 0)))
+                i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32)
+                (drop (call $dl_begin))
+                (if (i32.or (i32.eq (local.get 0) (i32.const 1)) (i32.eq (local.get 0) (i32.const 4))) (then
+                    (drop (call $dl_rect (f32.const 0) (f32.const 0) (f32.const 4) (f32.const 4) (f32.const 0) (i32.const -1)))))
+                (if (i32.or (i32.eq (local.get 0) (i32.const 2)) (i32.eq (local.get 0) (i32.const 4))) (then
+                    (drop (call $dl_path (i32.const 0) (i32.const 36) (i32.const -1) (f32.const 0)))))
+                (if (i32.or (i32.eq (local.get 0) (i32.const 3)) (i32.eq (local.get 0) (i32.const 4))) (then
+                    (drop (call $dl_text (f32.const 0) (f32.const 0) (f32.const 0) (global.get $style) (i32.const 64) (i32.const 7)))))
+                (drop (call $dl_end))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ))
+}
+
+/// SPEC-5.3.3: what drawing costs. Every byte a `dl_*` call reads from the
+/// module or writes to the display list is charged at
+/// `FUEL_PER_DRAW_BYTE`, a quarter of `FUEL_PER_HOST_BYTE`: the `END` of
+/// every list, a `RECT`'s 25 bytes, a `PATH`'s commands as read (36) and
+/// as written (11 + 36). Text that `dl_text` shapes is host work at the
+/// full rate; only its `TEXT` op (17 bytes and the text) is drawing.
+#[test]
+fn spec_5_3_3_drawing_costs_a_quarter() {
+    assert_eq!(FUEL_PER_HOST_BYTE, 4 * FUEL_PER_DRAW_BYTE);
+    let mut rt = load(&charged_drawing_module());
+    rt.init(64, 64, 1.0).unwrap();
+    let mut charged = |n: i32| {
+        rt.frame_with_dt(n).unwrap();
+        assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
+        rt.last_frame().host_fuel
+    };
+    let (end, rect, path, text) = (1, 25, 36 + 11 + 36, 17 + 7);
+    assert_eq!(charged(0), end * FUEL_PER_DRAW_BYTE, "END");
+    assert_eq!(charged(1), (rect + end) * FUEL_PER_DRAW_BYTE, "RECT");
+    assert_eq!(charged(2), (path + end) * FUEL_PER_DRAW_BYTE, "PATH");
+    assert_eq!(
+        charged(3),
+        7 * FUEL_PER_HOST_BYTE + (text + end) * FUEL_PER_DRAW_BYTE,
+        "TEXT: shaped at the host rate, the op at the draw rate"
+    );
+    assert_eq!(
+        charged(4),
+        7 * FUEL_PER_HOST_BYTE + (rect + path + text + end) * FUEL_PER_DRAW_BYTE,
+        "all three"
+    );
+    // A four-cornered face as `dockor` and `hopp` send one costs 664 fuel
+    // in host work, where it cost 2 656.
+    assert_eq!(path * FUEL_PER_DRAW_BYTE, 664);
+}
+
 /// SPEC-5.3.3, SPEC-9.3.1: host work inside imports is charged to the frame
 /// budget at FUEL_PER_HOST_BYTE, so a frame of a few wasm instructions that
 /// shapes four 64 KB runs breaches the 8 ms budget and gets KIND_BUDGET; a
-/// large enough charge exhausts the hard limit and aborts the frame.
+/// large enough charge exhausts the hard limit and aborts the frame. The
+/// display list's bytes are a quarter of the price (`FUEL_PER_DRAW_BYTE`):
+/// what is charged for drawing is in `spec_5_3_3_drawing_costs_a_quarter`.
 #[test]
 fn spec_5_3_3_host_work_costs_fuel() {
     let per_measure = u64::from(limits::MAX_TEXT_BYTES) * FUEL_PER_HOST_BYTE;
@@ -1496,7 +1582,7 @@ fn spec_9_3_1_byte_caps_per_call() {
                     assert_eq!(stats.ops_reported, err::E_ARG, "case {case}");
                 }
                 // A refused call is free; cases 2 and 5 also pay for dl_end's END byte.
-                let end = u64::from(matches!(case, 2 | 5)) * FUEL_PER_HOST_BYTE;
+                let end = u64::from(matches!(case, 2 | 5)) * FUEL_PER_DRAW_BYTE;
                 assert_eq!(stats.host_fuel, end, "case {case}: a refused call is free");
             } else {
                 assert_eq!(new.len(), 1, "case {case}: {new:?}");
@@ -1540,9 +1626,9 @@ fn spec_9_3_1_byte_caps_per_call() {
     );
     assert_eq!(
         stats.host_fuel,
-        FUEL_PER_HOST_BYTE
-            * (u64::from(limits::MAX_LOG_BYTES) + 2 * u64::from(limits::MAX_TEXT_BYTES) + 17 + 1),
-        "log bytes, shaped bytes, TEXT op bytes, END"
+        FUEL_PER_HOST_BYTE * (u64::from(limits::MAX_LOG_BYTES) + u64::from(limits::MAX_TEXT_BYTES))
+            + FUEL_PER_DRAW_BYTE * (u64::from(limits::MAX_TEXT_BYTES) + 17 + 1),
+        "log bytes and shaped bytes at the host rate, TEXT op bytes and END at the draw rate"
     );
 }
 
@@ -2734,7 +2820,7 @@ fn spec_5_2_3_dl_image_fit_and_resources() {
         assert_eq!(rt.image_cache().decodes(), 1);
         assert_eq!(
             rt.last_frame().host_fuel,
-            (20 + 1) * FUEL_PER_HOST_BYTE,
+            (20 + 1) * FUEL_PER_DRAW_BYTE,
             "only the IMAGE op and END are charged, decoding is not"
         );
     }
@@ -4338,7 +4424,7 @@ fn spec_d_2_1_dl_sprite_appends_a_sprite() {
         );
         assert_eq!(
             rt.last_frame().host_fuel,
-            (28 + 1) * FUEL_PER_HOST_BYTE,
+            (28 + 1) * FUEL_PER_DRAW_BYTE,
             "only the SPRITE op and END are charged, decoding is not"
         );
     }

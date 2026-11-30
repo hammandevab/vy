@@ -1797,7 +1797,7 @@ fn the_pen_keeps_within_a_frame() {
         assert_eq!(pen.bytes, 25);
         let rect = pen.cost - before;
         assert!(
-            rect >= 25 * 32,
+            rect >= 25 * gfx::BYTE,
             "what the host charges, and the page's work"
         );
         pen.poly(
@@ -1809,7 +1809,7 @@ fn the_pen_keeps_within_a_frame() {
         assert_eq!(pen.bytes, 25 + 56);
         let quad = pen.cost - before - rect;
         assert!(
-            quad >= (56 + 45) * 32,
+            quad >= (56 + 45) * gfx::BYTE,
             "the commands are charged twice: {quad}"
         );
         // Off the window nothing is sent; the work it took to find out is
@@ -1823,7 +1823,7 @@ fn the_pen_keeps_within_a_frame() {
         )
         .unwrap();
         assert_eq!(pen.bytes, was.0);
-        assert!(pen.cost > was.1 && pen.cost - was.1 < rect + quad - (25 + 101) * 32);
+        assert!(pen.cost > was.1 && pen.cost - was.1 < rect + quad - (25 + 101) * gfx::BYTE);
         assert_eq!(pen.q, 5);
         while pen.room() {
             pen.rect(10.0, 10.0, 20.0, 20.0, solid((1, 2, 3))).unwrap();
@@ -2265,7 +2265,10 @@ fn the_other_keys() {
 /// screen has, no frame of a whole game is reckoned to cost what makes
 /// the pen draw plainly. A larger screen costs what a smaller one of the
 /// same shape does, and from where the window shows the whole world a
-/// wider one costs no more (granskning 0021:1). And so on every course:
+/// wider one costs little more (granskning 0021:1): only the glitter on
+/// the sea that it also shows, which since the fee for drawing came down
+/// to 8 a byte is no longer held at its share there ([`gfx::BACKDROP`]),
+/// two hundredths more at 20 000 wide. And so on every course:
 /// through the bot's game in a very wide window, and through a fall
 /// from the first island each way in a window wider than any screen,
 /// where the eye that follows the fall sees the world from its side
@@ -2298,7 +2301,7 @@ fn the_highest_level_fits_a_frame() {
         "four times the pixels, the same cost: {reckoned:?}"
     );
     assert!(
-        (reckoned[4] / reckoned[3] - 1.0).abs() < 0.01,
+        (reckoned[4] / reckoned[3] - 1.0).abs() < 0.025,
         "the whole world is in the window: {reckoned:?}"
     );
     let (mut game, mut fall) = ((0, 0), (0, 0));
@@ -2460,7 +2463,11 @@ fn a_frame_with_too_little_room_is_finished_plainly() {
     lowest.set_level(1);
     frame(&mut lowest, 0);
     let plain = lowest.meter.cost;
-    for room in [400_000, 1_000_000, 2_500_000, 4_000_000] {
+    // Rooms up to nine tenths of what the whole frame is reckoned at, so
+    // that each of them cuts it short whatever a byte costs.
+    let full = whole.meter.cost;
+    assert!(full > 2_000_000, "{full}");
+    for room in [400_000, 1_000_000, full / 2, full * 9 / 10] {
         let mut p = page(1280.0, 800.0);
         p.set_level(5);
         p.room = room;

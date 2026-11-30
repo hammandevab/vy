@@ -14,14 +14,16 @@
 //!   nothing is copied. The semantic tree and the display list together hold
 //!   at most `MAX_FRAME_TEXT_BYTES` of text per frame.
 //! - **Host work costs fuel.** Every byte the host shapes, encodes, copies or
-//!   generates on the module's behalf is charged at
-//!   [`crate::FUEL_PER_HOST_BYTE`] against the same fuel that pays for wasm
-//!   instructions, so expensive imports cannot bypass the 8 ms budget
-//!   (SPEC-5.3.3). Decoding a package resource is the exception: a one-time
-//!   cost bounded by the manifest, charged to nobody (SPEC-6.5.1).
+//!   generates on the module's behalf is charged against the same fuel that
+//!   pays for wasm instructions, so expensive imports cannot bypass the 8 ms
+//!   budget (SPEC-5.3.3): at [`crate::FUEL_PER_DRAW_BYTE`] what a `dl_*`
+//!   call reads and writes for the display list, at
+//!   [`crate::FUEL_PER_HOST_BYTE`] everything else. Decoding a package
+//!   resource is the exception: a one-time cost bounded by the manifest,
+//!   charged to nobody (SPEC-6.5.1).
 
 use crate::rng::Rng;
-use crate::{ClockSource, Transport, FUEL_PER_HOST_BYTE};
+use crate::{ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE};
 use std::collections::{BTreeMap, HashSet};
 use vy_abi::{cap, err, fit, level, limits, method, sprite, ABI_VERSION};
 use vy_dl::DisplayList;
@@ -549,7 +551,16 @@ impl Host {
     }
 
     fn charge(&mut self, bytes: usize) {
-        let fuel = (bytes as u64).saturating_mul(FUEL_PER_HOST_BYTE);
+        self.owe((bytes as u64).saturating_mul(FUEL_PER_HOST_BYTE));
+    }
+
+    /// Owe fuel for `bytes` a `dl_*` call read or wrote for the display
+    /// list (see [`crate::FUEL_PER_DRAW_BYTE`]).
+    fn charge_draw(&mut self, bytes: usize) {
+        self.owe((bytes as u64).saturating_mul(FUEL_PER_DRAW_BYTE));
+    }
+
+    fn owe(&mut self, fuel: u64) {
         self.pending_fuel = self.pending_fuel.saturating_add(fuel);
         self.host_fuel = self.host_fuel.saturating_add(fuel);
     }
@@ -760,7 +771,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     Ok(()) => err::OK,
                     Err(code) => host.refuse("dl_end", &code.into()),
                 };
-                host.charge(host.dl.bytes().len().saturating_sub(before));
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 code
             })
         },
@@ -782,7 +793,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     Ok(()) => err::OK,
                     Err(code) => host.refuse("dl_rect", &code.into()),
                 };
-                host.charge(host.dl.bytes().len().saturating_sub(before));
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 code
             })
         },
@@ -821,7 +832,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     // Width and height packed like `text_measure` (SPEC-5.2.4, SPEC-5.2.5).
                     Ok(pack_x100(size.w, size.h))
                 })();
-                host.charge(host.dl.bytes().len().saturating_sub(before));
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 match result {
                     Ok(packed) => packed,
                     Err(fault) => i64::from(host.refuse("dl_text", &fault)),
@@ -877,7 +888,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     Ok(()) => err::OK,
                     Err(fault) => host.refuse("dl_image", &fault),
                 };
-                host.charge(host.dl.bytes().len().saturating_sub(before));
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 code
             })
         },
@@ -940,7 +951,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     Ok(()) => err::OK,
                     Err(fault) => host.refuse("dl_sprite", &fault),
                 };
-                host.charge(host.dl.bytes().len().saturating_sub(before));
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 code
             })
         },
@@ -961,13 +972,13 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         return Err(Fault::Code(err::E_DL_STATE));
                     }
                     let bytes = slice(data, ptr, len, "path", limits::MAX_PATH_BYTES)?;
-                    host.charge(bytes.len());
+                    host.charge_draw(bytes.len());
                     let cmds =
                         vy_dl::decode_path_cmds(bytes).map_err(|_| Fault::Code(err::E_ARG))?;
                     host.dl.path(color as u32, stroke_w, &cmds)?;
                     Ok(())
                 })();
-                host.charge(host.dl.bytes().len().saturating_sub(before));
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 match result {
                     Ok(()) => err::OK,
                     Err(fault) => host.refuse("dl_path", &fault),
@@ -991,7 +1002,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     Ok(()) => err::OK,
                     Err(code) => host.refuse("dl_clip_push", &code.into()),
                 };
-                host.charge(host.dl.bytes().len().saturating_sub(before));
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 code
             })
         },
@@ -1006,7 +1017,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     Ok(()) => err::OK,
                     Err(code) => host.refuse("dl_clip_pop", &code.into()),
                 };
-                host.charge(host.dl.bytes().len().saturating_sub(before));
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 code
             })
         },

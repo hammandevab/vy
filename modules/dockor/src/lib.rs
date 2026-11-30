@@ -109,14 +109,16 @@ const FLOOR_FAR: f32 = 2.4;
 const BOARD: f32 = 0.8;
 
 /// What a frame costs in fuel, as the page reckons it (SPEC-5.3.3): the
-/// host charges 32 for every byte it copies out of the page and for
-/// every byte it writes to the display list, and the page's own work is
+/// host charges 8 for every byte of a path it copies out of the page and
+/// for every byte it writes to the display list (`FUEL_PER_DRAW_BYTE` in
+/// the runtime; 32 before the fee for drawing was set apart from the fee
+/// for shaping text), and the page's own work is
 /// so much a frame, a face looked at (its corners turned, and the face
 /// held against the eye) and a face drawn (lit, sorted, grown, and its
 /// path built). Fitted to what the runtime charged for 900 frames;
 /// `vy-cli`'s test `spec_5_3_3_dockor_reckons_its_frames` holds it there.
 pub const FRAME: u32 = 8_000_000;
-const BYTE: u32 = 32;
+const BYTE: u32 = 8;
 const FRAME_WORK: u32 = 85_000;
 const LOOK_WORK: u32 = 90;
 const DRAW_WORK: u32 = 1_116;

@@ -208,10 +208,11 @@ ett fönster 800 högt, inget där den är 16, och mynt långt bort ritas som en
 bilds kostnad på vad som är nära, inte på hur många öar en bana har i sikte.
 
 Raden nederst visar vad som händer, till exempel `Grafik 5 av 5 · 63 bilder/s · 16,0 ms ·
-1615 ritsteg · 64 kB · budget ≈ 64 %`. Bildtakten är medel över de 32 senaste bilderna av den tid
+1615 ritsteg · 64 kB · budget ≈ 35 %`. Bildtakten är medel över de 32 senaste bilderna av den tid
 värden ger (`dt_ms`). Ritsteg och kB är vad världen skickade i just den bilden. Budgetandelen
-räknar sidan ut själv, eftersom en sida inte kan se sitt bränsle: 32 per byte som värden
-debiterar, och för sitt eget arbete en del per bild, per låda den ser efter om den syns, per ting
+räknar sidan ut själv, eftersom en sida inte kan se sitt bränsle: 8 per byte av display listen
+som värden debiterar (32 före den 30 november 2026, `docs/notes/avgift-per-byte.md`), och för
+sitt eget arbete en del per bild, per låda den ser efter om den syns, per ting
 i kvadrat för ritordningen, per rektangel och per yta. Talen är anpassade mot vad runtimen
 debiterade för 13 000 bilder. Testet `spec_5_3_3_hopp_keeps_the_budget_through_a_run` håller
 varje bilds tal mot vad runtimen debiterade för den bilden, på åtta banor, fem nivåer och elva
@@ -250,22 +251,24 @@ bana som inte finns) läses som en tom lista (`spec_5_3_3_hopp_starts_on_any_sto
 flikar med sidan läser listan var för sig och skriver hela: den som sparar sist skriver över.
 
 **Gränser:** på första banan kostar den dyraste bilden i ett helt spel på nivå 5 i 1280 × 800
-5,28 M bränsle (66 % av budgeten; konformansfallet `hopp-1280x800@1-max`), och på bana 19
-5,74 M (72 %; `-course19-max`). Dyrare än botens spel är ett hopp snett av startön, när ögat som
-följer med ser banan från sidan: 6,03 M på bana 19 i 1280 × 800. Den dyraste bild som mätts med
-riktigt bränsle är 6,32 M (79 %): samma hopp på bana 19 i 7680 × 1600, i granskarens 9 480 egna
-fall (granskning 0022). En större skärm kostar inte mer än en mindre med samma
+2,84 M bränsle (36 % av budgeten; konformansfallet `hopp-1280x800@1-max`), och på bana 19
+3,21 M (40 %; `-course19-max`). Före den 30 november 2026, när värden tog 32 i stället för 8 per
+byte av display listen, var talen 5,28 M (66 %) och 5,74 M (72 %), och de dyraste bilderna som
+mättes då var ett hopp snett av startön, när ögat som följer med ser banan från sidan: 6,03 M på
+bana 19 i 1280 × 800, och 6,32 M (79 %) för samma hopp i 7680 × 1600 i granskarens 9 480 egna
+fall (granskning 0022). De är inte mätta om med den nya avgiften. En större skärm kostar inte mer än en mindre med samma
 form: hur mycket av ett ting som ritas avgörs av hur stort det vore i ett fönster 800 högt. Havets
 glitter och molnen har en egen del av budgeten (1,6 M), eftersom ögat i ett lågt brett fönster ser
 hur mycket hav som helst.
 
 Sidans egen räkning är det som håller en bild inom budgeten. Når den 6,55 M ritas resten av
 bilden som nivå 1 ritar, utan öarna och träden som bara syns. Det som ritas på nivå 1 kostar som
-mest 0,94 M (bana 23; `the_lowest_level_is_the_plain_rest` kräver högst 1,05 M), och räkningens
-fel får vara 0,4 M: 6,55 + 1,05 + 0,4 = 8,0. Ingen bana når taket på nivå 5:
-`the_highest_level_fits_a_frame` spelar varje bana i 3440 × 1440 (som mest 5,99 M räknat, bana 3)
-och låter figuren falla från startön åt fyra håll på varje bana i 7680 × 1200, där ögat som
-följer fallet ser världen från sidan (som mest 6,11 M). Vid `BUDGET` går sidan ned en nivå.
+mest 0,44 M (bana 23; `the_lowest_level_is_the_plain_rest` kräver högst 1,05 M, gränsen från när
+en byte kostade 32), och räkningens fel får vara 0,4 M: 6,55 + 1,05 + 0,4 = 8,0. Ingen bana når
+taket på nivå 5: `the_highest_level_fits_a_frame` spelar varje bana i 3440 × 1440 (som mest
+3,45 M räknat, bana 19) och låter figuren falla från startön åt fyra håll på varje bana i
+7680 × 1200, där ögat som följer fallet ser världen från sidan (som mest 3,78 M). Vid `BUDGET`
+går sidan ned en nivå.
 
 Träden och öarna vid sidan av banan finns bara i bilden. Figuren springer genom träden. Ingen
 landar på öarna: `what_is_only_seen_is_out_of_reach` räknar på varje bana det längsta hopp som
@@ -324,33 +327,35 @@ display list (SPEC-2.1.5).
 
 | Nivå | Ytor per docka | Ritade, båda | Ritsteg | Display list | Bränsle av 8 M |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 180 | 178 | 197 | 10 kB | 0,87 M (11 %) |
-| 2 | 360 | 357 | 376 | 19 kB | 1,63 M (20 %) |
-| 3 | 720 | 702 | 721 | 38 kB | 3,16 M (40 %) |
-| 4 | 960 | 937 | 956 | 51 kB | 4,26 M (53 %) |
-| 5 | 1 200 | 1 171 | 1 190 | 65 kB | 5,31 M (66 %) |
-| 6 | 1 500 | 1 450 | 1 469 | 80 kB | 6,55 M (82 %) |
+| 1 | 180 | 178 | 197 | 10 kB | 0,45 M (6 %) |
+| 2 | 360 | 357 | 376 | 19 kB | 0,81 M (10 %) |
+| 3 | 720 | 702 | 721 | 38 kB | 1,53 M (19 %) |
+| 4 | 960 | 937 | 956 | 51 kB | 2,05 M (26 %) |
+| 5 | 1 200 | 1 171 | 1 190 | 65 kB | 2,54 M (32 %) |
+| 6 | 1 500 | 1 450 | 1 469 | 80 kB | 3,12 M (39 %) |
 
 Ungefär hälften av ytorna är vända mot ögat och ritas. Den dyraste bilden på nivå 6 genom alla
-rörelser, i sex fönster och med ögat vridet så långt det går, kostar 6,66 M (83 %;
-`spec_5_3_3_dockor_reckons_its_frames` kräver högst 88 %). Rasteriseringen tar 1–8 % av sin
-budget: ytorna är små. Två dockor om 1 980 ytor ryms inte som sidan skickar dem: det mättes
-under bygget till 8,71 M (109 %), och därför slutar nivåerna vid 1 500. Det är sidans tak och
-inte formatets; `docs/notes/dockor.md` säger vad som skulle flytta det.
+rörelser, i sex fönster och med ögat vridet så långt det går, kostar 3,18 M (40 %;
+`spec_5_3_3_dockor_reckons_its_frames` kräver 35–45 %). Rasteriseringen tar 1–8 % av sin
+budget: ytorna är små. Nivåerna slutar vid 1 500 för att två dockor om 1 980 ytor inte rymdes
+när sidan byggdes: 8,71 M (109 %), medan värden tog 32 bränsle per byte av display listen. Sedan
+den 30 november 2026 tar den 8, och samma bilder kostar ungefär hälften
+(`docs/notes/avgift-per-byte.md`). Nivåer med fler ytor är inte byggda; rasteriseringen är nästa
+gräns (`docs/notes/dockor.md`).
 
-**Vad en yta kostar.** En ritad fyrhörning kostar omkring 4 500 bränsle. Av dem är 3 232 värdens
-avgift: 32 bränsle för varje byte den läser ur sidan och varje byte den skriver till display
-listen, och en fyrhörning är 45 byte kommandon in och 56 byte ut. På nivå 6 är avgiften 71 % av
-bilden. Resten är sidans eget arbete: att se på en yta kostar omkring 90 (hörnen vrids, ytan
+**Vad en yta kostar.** En ritad fyrhörning kostar omkring 1 900 bränsle. Av dem är 808 värdens
+avgift: 8 bränsle för varje byte den läser ur sidan och varje byte den skriver till display
+listen, och en fyrhörning är 45 byte kommandon in och 56 byte ut. På nivå 6 är avgiften omkring
+38 % av bilden (71 % när avgiften var 32 och en yta kostade 4 500). Resten är sidans eget arbete: att se på en yta kostar omkring 90 (hörnen vrids, ytan
 hålls mot ögat), och en ritad yta omkring 1 100 till (ljus och ordning 360, växa 300, bygga
 `PATH` 380).
 
 **Raden nederst** visar till exempel `Nivå 6 av 6 · 2 × 1 500 ytor · 1 450 ritade · 63 bilder/s
-· 16,0 ms · 1 469 ritsteg · 80 kB · budget ≈ 82 %`. Bildtakten är det enda tal som beror på
+· 16,0 ms · 1 469 ritsteg · 80 kB · budget ≈ 39 %`. Bildtakten är det enda tal som beror på
 datorn; klienten ritar som mest 62,5 bilder i sekunden, så det nivåerna visar är var datorn
 slutar hinna. Budgetandelen räknar sidan ut själv ur vad den skickade, eftersom en sida inte kan
 se sitt bränsle; testet håller varje bilds tal inom en och en halv hundradel av vad runtimen
-debiterade (som mest 0,9 under och 0,5 över i 2 910 bilder). Ett smalt fönster får en kortare
+debiterade (som mest 1,0 under och 0,6 över i 2 910 bilder). Ett smalt fönster får en kortare
 form av raden, och trädet har alltid hela.
 
 **Används:** 1–6 eller "Nivå" väljer nivå. Mellanslag eller "Paus" stannar dockorna, och då

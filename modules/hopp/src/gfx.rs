@@ -48,22 +48,27 @@ pub const GROW: f32 = 0.7;
 /// more; what grows on an island thins out with distance, so a course
 /// with more islands in sight costs little more; and the sea's glitter
 /// and the clouds have a share of their own ([`BACKDROP`]). The dearest
-/// frame of the bot's game on any course is reckoned at 6.0 million in
-/// a window 3440 by 1440, and a fall from the first island at 6.1
-/// million in a window 7680 by 1200 (`the_highest_level_fits_a_frame`).
-/// The limit is there for the window nobody tried.
+/// frame of the bot's game on any course is reckoned at 3.4 million in
+/// a window 3440 by 1440, and a fall from the first island at 3.8
+/// million in a window 7680 by 1200 (`the_highest_level_fits_a_frame`);
+/// 6.0 and 6.1 million while a byte of the display list cost 32. The
+/// limit is there for the window nobody tried.
 pub const ROOM: u32 = 6_550_000;
 /// The most everything that is drawn at the lowest level costs in a
 /// frame, on any course: the way's islands, the flags, the coins, the
 /// hearts, the foes, the figure and the beacon
-/// (`the_lowest_level_is_the_plain_rest` holds it).
+/// (`the_lowest_level_is_the_plain_rest` holds it). It was found while a
+/// byte cost 32; at 8 the dearest is 0.44 million (course 23), and the
+/// bound is left where it was since no frame comes near [`ROOM`].
 pub const PLAIN: u32 = 1_050_000;
 /// What a frame may cost (`FRAME_BUDGET_FUEL` in the runtime).
 pub const FRAME: u32 = 8_000_000;
 const _: () = assert!(ROOM + PLAIN + 400_000 <= FRAME);
-/// What the host charges for a byte it reads or writes for the page
-/// (`FUEL_PER_HOST_BYTE` in the runtime).
-const BYTE: u32 = 32;
+/// What the host charges for a byte of the display list it reads from the
+/// page or writes for it (`FUEL_PER_DRAW_BYTE` in the runtime): 8 since
+/// the fee for drawing was set apart from the fee for shaping text, 32
+/// before (`docs/notes/avgift-per-byte.md`).
+pub(crate) const BYTE: u32 = 8;
 /// The bytes of a `RECT` in the display list (SPEC-C.1.2).
 const RECT_BYTES: u32 = 25;
 /// The page's own work, which the host does not charge by the byte: in

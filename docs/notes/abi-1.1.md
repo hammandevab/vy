@@ -9,7 +9,7 @@ Skrivet av byggagenten. Ersätter förslaget som låg här förut (`abi-1.1-fors
   frågade om inte en sådan sak lägger räkning i klienten som ska ligga i sidan, och det gör den.
   Fältet är struket: klienten väljer en källpixel per målpixel och gör inget med den.
 - **Ljud är inte med.** Det blir 1.2, efter en genomgång med ägaren.
-- **`MESH` väntar på besked.** Se nedan.
+- **`MESH` är inte med.** Ägaren valde att sänka avgiften per byte i stället, se nedan.
 
 ## Vad som står i specen nu
 
@@ -71,8 +71,8 @@ Tre vägar, lagda fram för ägaren:
    och talen i budgettesterna, och det är en av frågorna som redan väntar på ägaren
    (`FUEL_PER_HOST_BYTE`).
 
-Byggagenten rekommenderar 3 och att `MESH` stryks ur 1.1. Inget av det är byggt och avgiften är
-inte ändrad.
+Ägaren valde 3 den 30 november 2026. `MESH` är struken ur 1.1, och värden tar 8 bränsle per byte
+av display listen i stället för 32 (`docs/notes/avgift-per-byte.md`).
 
 ## Granskning 0029 och vad den ändrade
 
@@ -84,7 +84,7 @@ Tre fynd skulle rättas före bygget, och är det:
    nu själv, i heltal. Det löser två saker till som granskaren hittade: grafikkort lovar inte att
    en division i flyttal avrundas rätt, och `IMAGE` med `fit` 2 kan tappa första kolumnen när
    kanten ligger mitt i en pixel, vilket brickor intill varandra hade visat som en söm. Felet i
-   `IMAGE` finns kvar och är inte rört här.
+   `IMAGE` fanns kvar efter granskningen och är rättat sedan, se nedan.
 2. **`fallback` visades inte för en sida som kräver nyare klient.** Det gör den nu, med en rad
    ovanför som säger vilken version sidan kräver. Ett paket för en nyare minor är fortfarande
    ett giltigt paket; det är modulen som avvisas.
@@ -124,10 +124,17 @@ före sammanslagning:
 
 ## Det som väntar på ägaren
 
-- **Frysningen av 1.1** och därmed nästa release (se ovan).
-- **`MESH`** (se ovan).
-- **Felet i `IMAGE` med `fit` 2** (granskning 0029:9): rätta det ändrar pixlar i en redan släppt
-  opkod, om än bara i en kantkolumn. Det är inte ABI, men det är ägarens bild.
+- **Frysningen av 1.1** och därmed nästa release (se ovan). Ägaren vill pröva sprites på sin egen
+  dator först; provbygget för Windows (`windows-prov.yml`) finns för det.
+
+Avgjort den 30 november 2026:
+
+- **`MESH`**: struken, avgiften sänkt i stället (se ovan).
+- **Felet i `IMAGE` med `fit` 2** (granskning 0029:9) är rättat. En axel som skalas med sin egen
+  kvot täcker nu exakt målrutan, i referensen, i mjukvaruvägen, i GL-vägen (som tar samma
+  placering) och i M3-rastreraren. Testet `spec_5_2_3_an_image_fills_its_destination` prövar
+  granskarens vittne och ett svep över bredder och kanter, och fälls av den gamla räkningen.
+  Ingen guldbild ändrades: inget konformansfall har en bildkant mitt på en pixel.
 
 ## Vad som är byggt
 
@@ -221,7 +228,5 @@ Nya rader: referenssidan `sprites` rasteriseras i mjukvara på 1,6–1,7 ms i me
 - **Gamla inspelningar (`.vyrec`) går inte att spela upp** i en klient byggd härifrån:
   meddelandet `Load` har fått ett fält (manifestets minor). Inspelningar är ett felsökningsverktyg
   och inget format som specen lovar, men den som har sparat en får göra om den.
-- Referenssidans guldbilder innehåller en `IMAGE` med `fit` 2 (hela arket överst). Rättas felet i
-  `IMAGE` (0029:9) kan de bilderna ändras i en kantkolumn och får då göras om.
 - SPEC §15 säger att `fallback` som hel sida utan modul "kommer i 1.1". Det gäller specens
   version och inte ABI:t, och berörs inte av bilaga D; meningen är orörd.

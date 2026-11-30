@@ -29,9 +29,9 @@ use vy_runtime::{Link, RandomSource, SemNode};
 pub const MAX_FRAME_BYTES: u32 = vy_render::MAX_IMAGE_CACHE_BYTES as u32 + (1 << 20);
 
 /// Largest display list in one [`ToShell::Frame`]. A runtime that keeps
-/// its budget copies at most a couple of megabytes out of the module per
-/// call (`vy_runtime::CALL_HARD_LIMIT_FUEL` / `FUEL_PER_HOST_BYTE`), so a
-/// list beyond this did not come from one (SPEC-9.3.2).
+/// its budget writes at most eight megabytes of it per call
+/// (`vy_runtime::CALL_HARD_LIMIT_FUEL` / `FUEL_PER_DRAW_BYTE`), so a list
+/// beyond this did not come from one (SPEC-9.3.2).
 pub const MAX_DISPLAY_LIST_BYTES: usize = 64 << 20;
 /// Largest text in a log line, an error or a stop reason from the tab:
 /// a module's `log` is 4 KB (SPEC-9.3.2) and the host's own lines carry
