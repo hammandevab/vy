@@ -190,7 +190,8 @@ borde välja mjukvaruvägen själv där. Det är inte gjort här.
   sidan: 3,0 ms per bild i 2560 × 1080 här, mätt i samma körningar (`docs/notes/bildtid.md`).
   Rättat i `docs/notes/ram-i-fred.md`.
 - Klienten väljer inte mjukvaruvägen på en mjukvaru-GL (ovan). Där är 32 klipp i varandra
-  också dyra: 0,4 s per bild i 1280 × 800 (granskning 0026:6), i v0.3.1 likaså.
+  också dyra: 0,4 s per bild i 1280 × 800 (granskning 0026:6), i v0.3.1 likaså. Rättat i
+  `docs/notes/mjukvaru-gl.md`.
 - Ett steg i CI som kör GL-testet i en ES-kontext.
 - Fotavtrycket för en opkod räknas i `f32`. Med en koordinat nära ±2²⁴ tappar det bråkdelen,
   och referensen ritar då pixlar utanför det GL-vägen ritar (granskning 0026:6). Så var det

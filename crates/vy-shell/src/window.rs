@@ -761,7 +761,23 @@ mod gpu {
         attributes: WindowAttributes,
     ) -> Result<(Window, Option<Gpu>), String> {
         match crate::gl::open(el, attributes.clone()) {
-            Ok((w, g)) => Ok((w, Some(g))),
+            // A GL drawn by the CPU: the client's own software path
+            // draws the same picture sooner on the same processor
+            // (`gl::software_renderer`). `VY_GL_SOFTWARE` keeps the GL
+            // path all the same, to try it without a card.
+            Ok((w, g)) => match g
+                .software()
+                .filter(|_| std::env::var_os("VY_GL_SOFTWARE").is_none())
+            {
+                Some(name) => {
+                    eprintln!(
+                        "vy-shell: the GL here is drawn by the CPU ({name}); the CPU path, which is faster (VY_GL_SOFTWARE=1 keeps GL)"
+                    );
+                    drop(g);
+                    Ok((w, None))
+                }
+                None => Ok((w, Some(g))),
+            },
             Err(no) => {
                 eprintln!("vy-shell: no GL ({}); the CPU path", no.why);
                 match no.window {
