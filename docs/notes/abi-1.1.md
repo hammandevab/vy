@@ -28,7 +28,8 @@ klient släpps med ABI 1.1 före det**: en release är det som gör en opkod om�
   ett paket som kräver en nyare minor än den själv har, och en modul får bara importera det som
   finns i den version manifestet anger.
 
-Varje ny mening har ett ignorerat test. `cargo test --workspace -- --ignored` visar dem.
+Varje ny mening har minst ett test som körs (`tools/spec_trace.py`: 152 av 152). De tre
+ignorerade testerna i `cargo test --workspace -- --ignored` är de gamla; inget av dem gäller 1.1.
 
 ## Val som gjordes på vägen
 
@@ -94,6 +95,33 @@ Tre fynd skulle rättas före bygget, och är det:
 den inte kan läsas som en annan del av arket, vad som gäller utan manifest står i SPEC-4.3.4,
 och hotanalysen har fått de hot och tester som saknades.
 
+## Granskning 0030 och vad den ändrade
+
+En annan oberoende agent läste bygget (`docs/reviews/0030-dl-sprite.md`) och prövade testerna med
+mutanter: små avsiktliga fel i koden, för att se om något test märker dem. Två fynd skulle rättas
+före sammanslagning:
+
+1. **`vy-dev build` vägrade inte en modul som var nyare än sitt utkast**, fast dokumentationen
+   sade det. Den som byggde en sida med `dl_sprite` och `"abi": "1.0"` i manifestet fick ett paket
+   som varje klient sedan avvisade. Nu fälls bygget med en rad som säger vad manifestet ska säga.
+2. **Prestandagrinden var inte körd.** Den är körd nu, se nedan.
+
+Övrigt som rättades:
+
+- **Självprovet nådde aldrig talen där det kan gå fel.** Skuggaren räknar med 32 bitar utan
+  tecken; en skuggare som räknade med tecken hade gett andra pixlar först när täljaren gick förbi
+  2^31, och provet nådde 57 % av det. Remsorna är nu dukens fulla 16 384 pixlar och tre fall går
+  till 1,34 gånger 2^31.
+- **Ett kort vars prov inte har körts räknas som oprövat**, och klientens loggrad säger om
+  skuggaren ritar sprites och hur många provet prövade.
+- **Femton mutanter överlevde.** Tre är likvärdiga med koden de ändrar. De övriga tolv fälls nu
+  av skärpta tester; de tio som går att köra om utan granskarens arbetskatalog är körda om.
+- **Mac-bygget kunde lämna ut en klient med 1.1 förbi spärren** som en artefakt i ett arbetsflöde.
+  Artefakten heter `vy-macos-app-ofryst-abi` så länge statusraden säger "under arbete", och ett
+  test binder statusradens ord till spärrarna i `release.yml` och `macos-app.yml`.
+
+**Rättningarna efter 0030 är inte granskade av någon annan än den som skrev dem.**
+
 ## Det som väntar på ägaren
 
 - **Frysningen av 1.1** och därmed nästa release (se ovan).
@@ -110,15 +138,15 @@ och hotanalysen har fått de hot och tester som saknades.
 - `vy-render`: regeln i heltal i referensen och i fönstrets mjukvaruväg (samma kod), en egen
   rak avskrift av regeln i M3-rastreraren som de jämförs med, och i GL-vägen. Skuggaren räknar
   med 32 bitars heltal utan tecken och får det den behöver ur samma heltalstabell som
-  polygonernas kanter. När fönstret öppnas ritar den tjugo sprites och jämför med processorn;
-  stämmer det inte lämnas sprites till mjukvaruvägen.
+  polygonernas kanter. När fönstret öppnas ritar den 23 fasta sprites och jämför med processorn;
+  stämmer det inte, eller har provet inte körts, lämnas sprites till mjukvaruvägen.
 - `vy-shell`: manifestets version följer med till flikprocessen; en sida för en nyare klient
   visar sin `fallback` med en rad ovanför; devtools listar `SPRITE`.
 - `vy-sdk`: `Frame::sprite`, `Source`, `Mirror`, och värden för nativa tester prövar
   källrektanglar mot `image_sizes`. En sida som inte anropar `sprite` importerar inte
   `dl_sprite` och är fortfarande en 1.0-modul.
-- `vy-cli check-abi` skriver vilken version modulen kräver; `vy-publish` och `vy-dev` vägrar
-  bygga en modul som är nyare än sitt utkast.
+- `vy-cli check-abi` skriver vilken version modulen kräver; `vy-publish build` och `vy-dev build`
+  vägrar bygga en modul som är nyare än sitt utkast (det senare först efter granskning 0030).
 - `modules/sprites`: referenssida 13 med fem guldbilder. Den publiceras **inte** på den publika
   sajten förrän en klient med 1.1 är släppt (`tools/publish_site.sh` hoppar över den).
 - Fuzzmålet för listor ritar numera det det avkodar, mot en liten bild.
@@ -129,14 +157,50 @@ GL-testet på llvmpipe (Mesa 25.2.8), i felsökningsbygge:
 
 | | resultat |
 | --- | --- |
-| 50 listor med ogenomskinliga sprites på en ogenomskinlig sida, 1 869 instanser | ingen pixel skiljer sig från referensen |
-| 480 sprites ritade en och en (de 20 fasta och 460 genererade), 6 749 506 pixlar | ingen pixel skiljer sig |
+| 50 listor med ogenomskinliga sprites på en ogenomskinlig sida | ingen pixel skiljer sig från referensen |
+| 485 sprites ritade en och en (självprovets 23 fasta och de 462 av 600 genererade som hamnade på duken), 12 697 600 pixlar | ingen pixel skiljer sig; största täljaren 1,34 gånger 2^31 |
 | 50 listor med genomskinliga sprites under raka och rundade klipp | 0,19 % av pixlarna mer än 2 nivåer ifrån, som mest 33; gränsen är 3 % och 64 (SPEC-11.3.2) |
 | sprites som listan ljuger om | ingen instans, samma sida |
 | självprovet tillsagt att vänta sig fel | sprites ritas av processorn, byte för byte referensen; rätt igen efter ett nytt prov |
 
 Skillnaderna i tredje raden är kantutjämningen i rundade klipp och avrundningen i blandningen,
 desamma som för rektanglar; vilken källpixel som väljs skiljer sig aldrig.
+
+## Prestandagrinden
+
+Mätt på byggmaskinen (2 kärnor, delad), releasebyggen av `main` före grenen (24c3dd5) och av
+grenen efter rättningarna (a037935), körda omväxlande i samma session. Maskinen brusar: samma
+binär mot sig själv, en körning mot en annan, hamnar över grindens gräns (5 % plus 0,5 ms) på
+femton av rasterraderna i 3–11 av 30 jämförelser. Därför är varje rad körd flera gånger med
+vardera binären, och det som jämförs är den bästa körningen av varje.
+
+| rader | körningar per binär | ändring, bästa mot bästa |
+| --- | --- | --- |
+| rasterisering, 27 rader | 6 | −2,5 % till +3,8 %, utom `raster.page.widgets` +5,6 % |
+| `widgets`, `kalkyl`, `kanban` ensamma | 12 | −0,6 %, −0,8 %, +1,7 % |
+| kall kompilering, 21 rader | 5 | −4,1 % till +2,4 %; summan −1,0 % |
+| cacheträff, första bild, inmatning, rullning, 27 rader | 8 | −6,5 % till +5,5 % |
+| flikprocessens kallstart | 24 | +2,3 % (medianen +1,9 %) |
+
+Ingen rad är över grindens gräns. Två rader är över 5 % i sig: `raster.page.widgets`, som inte
+ritar någon bild och vars väg genom rastreraren är oförändrad, och som mätt ensam tolv gånger
+inte skiljer sig (−0,6 %); och `compile-hit.text`, 0,155 mot 0,163 ms, åtta mikrosekunder.
+`Op` är 40 byte före och efter. Slutsats: ingen regression som går att skilja från bruset.
+
+Grindens eget kommando, en körning mot en rapport (`bench --compare`), gav två rader:
+
+- `compile.skriv` 119,6 ms mot 112,4. Över fem körningar av vardera är bästa 111,9 mot 111,4.
+  Brus.
+- `compile.sprites` 21,0 ms mot 0,14. Ingen regression utan ett fel i bänken: den gamla binären
+  avvisar modulen på 0,14 ms, och bänken tidtar `Runtime::load` utan att se efter om den
+  lyckades. **Bänken bör hoppa över en modul klienten avvisar**; det är inte rättat här, och
+  det kommer tillbaka varje gång ABI:t får en ny import och före mäts mot efter.
+
+Hur grinden ska döma brus är en fråga som redan väntar på ägaren. Det här är samma fråga: på
+den här maskinen går en enda körning mot en enda inte att lita på åt något håll.
+
+Nya rader: referenssidan `sprites` rasteriseras i mjukvara på 1,6–1,7 ms i median (94 opkoder,
+800 × 600), modulen kompileras kallt på 20 ms (9 KB) och hämtas ur cachen på 0,1–0,2 ms.
 
 ## Det som inte är prövat
 
@@ -147,5 +211,17 @@ desamma som för rektanglar; vilken källpixel som väljs skiljer sig aldrig.
 - Ett ark större än kortets största textur har inget eget test för `SPRITE`.
 - Vikten 16 i rasterbudgeten är inte mätt mot vad en sprite faktiskt kostar att rita.
 - Ingen sida utom referenssidan använder sprites. Hopp är inte ombyggt.
+- Ingen släppt klient har fått en modul med `dl_sprite`. Bygget från `main` före den här grenen
+  (24c3dd5, tolv commits efter v0.3.1, ABI 1.0) avvisar referenssidans modul med `unknown import
+  vy::dl_sprite (SPEC-5.2)`, och dagens kod gör detsamma för ett manifest som säger 1.0. Den
+  släppta binären själv är inte körd mot en sådan modul.
+- **Självprovet kostar tid när fönstret öppnas**: 112 ms på llvmpipe i felsökningsbygge. Vad det
+  kostar på ett riktigt kort i releasebygge är inte mätt. En dator som kör GL i mjukvara betalar
+  provet och lämnar sedan ändå GL-vägen.
+- **Gamla inspelningar (`.vyrec`) går inte att spela upp** i en klient byggd härifrån:
+  meddelandet `Load` har fått ett fält (manifestets minor). Inspelningar är ett felsökningsverktyg
+  och inget format som specen lovar, men den som har sparat en får göra om den.
+- Referenssidans guldbilder innehåller en `IMAGE` med `fit` 2 (hela arket överst). Rättas felet i
+  `IMAGE` (0029:9) kan de bilderna ändras i en kantkolumn och får då göras om.
 - SPEC §15 säger att `fallback` som hel sida utan modul "kommer i 1.1". Det gäller specens
   version och inte ABI:t, och berörs inte av bilaga D; meningen är orörd.
