@@ -25,6 +25,10 @@ Vad v0.3.2 har som v0.3.1 saknar, och vad som inte är prövat: `docs/notes/v0.3
 Öppet (se `CLAUDE.md`, milstolparna, och `docs/notes/m5-slut.md`):
 
 - SPEC-13.2.1 och SPEC-13.1.1 mäts på en riktig dator med GPU.
+- Inget grafikkort har kört GL-vägen: rättningen för breda fönster (v0.3.1), shaderns fyllning av
+  polygoner och ramen som lämnas i fred (v0.3.2) är prövade på en grafikdrivrutin i mjukvara.
+  Shadern prövar sig själv vid start och klienten går tillbaka till det gamla sättet om den
+  inte ger referensens byte (`docs/notes/gpu-fyllning.md`).
 - Första kompileringen av en sida tar längre än SPEC-13.1.4 ger; cachen gör återbesöken gratis.
 - Prestandagrinden (5 %, SPEC-12.2.3) håller bara på en och samma maskin; CI rapporterar utan
   att fälla.
