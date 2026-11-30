@@ -290,6 +290,7 @@ impl<T: IpcTransport> TabLoop<T> {
         self.storage_sent = 0;
         self.copy_gesture_armed = false;
         let options = Options {
+            abi_minor: req.abi_minor,
             memory_max_pages: req.memory_max_pages,
             capabilities: unpack_capabilities(req.capabilities),
             resources: req
@@ -596,6 +597,7 @@ mod tests {
         LoadRequest {
             sha256: vy_runtime::sha256(&wasm),
             wasm,
+            abi_minor: vy_abi::ABI_MINOR,
             memory_max_pages: 64,
             capabilities,
             resources: Vec::new(),

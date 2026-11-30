@@ -17,11 +17,12 @@ fn style() -> StyleId {
     text_style(Font::Sans, 16.0, 400, Color::rgb(0, 0, 0)).unwrap()
 }
 
-/// SPEC-5.2.1..5.2.13, SPEC-2.1.3: the SDK binds every import of namespace
-/// `vy` exactly once and binds nothing the ABI does not have.
+/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-2.1.3: the SDK binds every import of
+/// namespace `vy` exactly once, the 32 of 1.0 and `dl_sprite` of 1.1, and
+/// binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 32] = [
+    const BOUND: [&str; 33] = [
         "abi_version",
         "log",
         "request_frame",
@@ -54,8 +55,12 @@ fn spec_5_2_all_imports_bound() {
         "clipboard_read",
         "clipboard_write",
         "sem_node",
+        "dl_sprite",
     ];
-    assert_eq!(BOUND.len(), vy_abi::IMPORTS.len());
+    assert_eq!(BOUND.len(), vy_abi::imports().count());
+    for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
+        assert_eq!(sig.name, name, "in the ABI's order");
+    }
     for name in BOUND {
         assert!(vy_abi::import(name).is_some(), "{name} is not an import");
     }
@@ -65,6 +70,8 @@ fn spec_5_2_all_imports_bound() {
     let _: unsafe fn() -> i32 = crate::raw::dl_begin;
     let _: unsafe fn(f32, f32, f32, i32, *const u8, i32) -> i64 = crate::raw::dl_text;
     let _: unsafe fn(f32, f32, f32, f32, i32, i32) -> i32 = crate::raw::dl_image;
+    type SpriteFn = unsafe fn(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32;
+    let _: SpriteFn = crate::raw::dl_sprite;
     let _: unsafe fn(i32, f32, *const u8, i32) -> i64 = crate::raw::text_measure;
     type SemNodeFn = unsafe fn(i32, i32, i32, f32, f32, f32, f32, *const u8, i32) -> i32;
     let _: SemNodeFn = crate::raw::sem_node;
@@ -1512,4 +1519,141 @@ fn spec_5_2_4_text_centred() {
             ]
         );
     });
+}
+
+/// SPEC-D.2.1, SPEC-D.2.2, SPEC-D.3.3: `Frame::sprite` passes the
+/// destination, the resource, the source rectangle and the mirroring
+/// through as `dl_sprite`'s arguments, with the flags 0 to 3; `Source::cell`
+/// is the cell of a grid; the host's refusals come back as errors and add
+/// nothing to the frame, in the host's order: no image behind id 0 before
+/// the rectangle is looked at, and a rectangle outside the sheet is `Arg`.
+#[test]
+fn spec_d_2_1_sprite_binding() {
+    mock::reset();
+    mock::with(|h| {
+        h.image_sizes.insert(3, (64, 48));
+    });
+    assert_eq!(
+        Source::cell(3, 2, 16, 16),
+        Source {
+            x: 48,
+            y: 32,
+            w: 16,
+            h: 16
+        }
+    );
+    // A cell past what a `u16` holds is off every sheet, not wrapped
+    // round onto another cell.
+    assert_eq!(
+        Source::cell(4096, 5000, 16, 16),
+        Source {
+            x: u16::MAX,
+            y: u16::MAX,
+            w: 16,
+            h: 16
+        }
+    );
+    assert_eq!(Mirror::default(), Mirror::None);
+    let r = Rect::new(10.5, 20.0, 32.0, 32.0);
+    let mut f = Frame::begin();
+    for (k, mirror) in [Mirror::None, Mirror::X, Mirror::Y, Mirror::Both]
+        .into_iter()
+        .enumerate()
+    {
+        f.sprite(r, ResourceId(3), Source::cell(k as u16, 2, 16, 16), mirror)
+            .unwrap();
+    }
+    // The whole sheet, and its last pixel.
+    let whole = Source {
+        x: 0,
+        y: 0,
+        w: 64,
+        h: 48,
+    };
+    f.sprite(r, ResourceId(3), whole, Mirror::None).unwrap();
+    f.sprite(r, ResourceId(3), Source::cell(63, 47, 1, 1), Mirror::None)
+        .unwrap();
+    // Outside it: one column too many, one row too far down, nothing at all.
+    for src in [
+        Source { w: 65, ..whole },
+        Source { y: 1, ..whole },
+        Source::cell(4, 0, 16, 16),
+        Source { w: 0, ..whole },
+        Source { h: 0, ..whole },
+    ] {
+        assert_eq!(
+            f.sprite(r, ResourceId(3), src, Mirror::None),
+            Err(VyError::Arg),
+            "{src:?}"
+        );
+    }
+    assert_eq!(
+        f.sprite(r, ResourceId(0), Source { w: 65, ..whole }, Mirror::X),
+        Err(VyError::Resource)
+    );
+    assert_eq!(
+        f.sprite(
+            r,
+            ResourceId(9),
+            Source::cell(4096, 0, 16, 16),
+            Mirror::None
+        ),
+        Err(VyError::Arg)
+    );
+    // A sheet the test gave no size is as large as an image can be.
+    let far = Source {
+        x: 8191,
+        y: 8191,
+        w: 1,
+        h: 1,
+    };
+    f.sprite(r, ResourceId(9), far, Mirror::Both).unwrap();
+    assert_eq!(
+        f.sprite(r, ResourceId(9), Source { w: 2, ..far }, Mirror::None),
+        Err(VyError::Arg)
+    );
+    assert_eq!(f.end(), Ok(7));
+    mock::with(|h| {
+        let ops = h.frame_ops();
+        assert_eq!(ops.len(), 7);
+        for (k, op) in ops[..4].iter().enumerate() {
+            assert_eq!(
+                *op,
+                Op::Sprite {
+                    x: 10.5,
+                    y: 20.0,
+                    w: 32.0,
+                    h: 32.0,
+                    resource_id: 3,
+                    src: [k as i32 * 16, 32, 16, 16],
+                    flags: k as i32,
+                }
+            );
+        }
+        assert!(matches!(
+            ops[6],
+            Op::Sprite {
+                resource_id: 9,
+                flags: 3,
+                ..
+            }
+        ));
+        assert_eq!(
+            h.refusals,
+            [
+                "dl_sprite: E_ARG",
+                "dl_sprite: E_ARG",
+                "dl_sprite: E_ARG",
+                "dl_sprite: E_ARG",
+                "dl_sprite: E_ARG",
+                "dl_sprite: E_ARG",
+                "dl_sprite: E_ARG",
+            ]
+        );
+    });
+    // Outside a frame the host refuses, as for every `dl_*` (SPEC-5.3.2).
+    mock::with(|h| h.refusals.clear());
+    // SAFETY: no pointers.
+    let outside = unsafe { crate::raw::dl_sprite(0.0, 0.0, 1.0, 1.0, 3, 0, 0, 1, 1, 4) };
+    assert_eq!(outside, err::E_DL_STATE);
 }

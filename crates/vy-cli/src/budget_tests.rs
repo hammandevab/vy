@@ -92,6 +92,7 @@ impl Page {
             .into_iter()
             .filter(|n| draft.capabilities.requests(n));
         let options = Options {
+            abi_minor: draft.abi.minor,
             memory_max_pages: draft.memory_max,
             capabilities: Capabilities::from_names(granted).unwrap(),
             clipboard: Some(Vec::new()),

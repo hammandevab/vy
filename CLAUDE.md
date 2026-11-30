@@ -14,12 +14,17 @@ och körs i en sandbox. Ingen HTML, ingen CSS, ingen JavaScript-motor.
    En klient som passerar sviten är en Vy-klient. Inget annat krävs eller räcker.
 3. **Koden** – får skrivas om helt så länge 1 och 2 är gröna.
 
-## ABI 1.0 är fryst
+## ABI 1.0 är fryst, ABI 1.1 är under arbete
 
 Sedan M2 gäller SPEC-5.3.5: inget i SPEC §5, bilaga A eller bilaga C får ändras. `docs/ABI-1.0.md`
 genereras ur `vy-abi` och ett test fäller bygget om listningen glider. En ny import, event-typ eller
 opkod är en 1.x-utökning med nytt nummer, egen hotanalys i `docs/reviews/` och ett `spec:`-commit;
 en ändrad signatur är 2.0. Allt annat (SDK, verktyg, klient, server) får ändras fritt.
+
+ABI 1.1 (SPEC bilaga D: `dl_sprite` och `SPRITE`) är byggd men inte fryst: bilagan får ändras
+tills ägaren beslutar att frysa den, med ett `spec:`-commit som ändrar statusraden i `SPEC.md`.
+**Ingen klient släpps före det** (`release.yml` vägrar); `docs/ABI-1.1.md` genereras ur `vy-abi`
+som 1.0-listningen, och `docs/ABI-1.0.md` är låst till sin SHA-256.
 
 ## Sex principer (SPEC §2) – när två kolliderar vinner den som står högre
 
@@ -92,6 +97,7 @@ crates/vy-dev        new, build, serve – projektmallen och utvecklingsservern 
 modules/hello        referensmodul 0 – text och en rektangel
 modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt genom vy-dev
 modules/widgets      referenssida 12 – alla komponenter i vy_sdk::ui
+modules/sprites      referenssida 13 – dl_sprite (ABI 1.1): ett ark i delar, speglat och skalat
 modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor}  exempelsidorna (docs/EXEMPEL.md)
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
 tools/               spec_trace.py, build_modules.sh, test_modules.sh

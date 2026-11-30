@@ -1,8 +1,11 @@
-//! The 32 imports of namespace `vy` (SPEC-5.2.1..5.2.13), untyped.
+//! The imports of namespace `vy`, untyped: the 32 of ABI 1.0
+//! (SPEC-5.2.1..5.2.13) and `dl_sprite` of 1.1 (SPEC-D.2.1). A module
+//! imports only what it calls, so a page that draws no sprite is still a
+//! 1.0 module (SPEC-4.3.4).
 //!
 //! On `wasm32-unknown-unknown` these are the real imports; natively they
 //! dispatch to [`crate::mock::MockHost`] on the current thread. The signatures
-//! are exactly `vy_abi::IMPORTS`; `tests::spec_5_2_raw_signatures` keeps the
+//! are exactly `vy_abi::imports()`; `tests::spec_5_2_all_imports_bound` keeps the
 //! native copy honest. Every function is `unsafe` on both targets because the
 //! pointer arguments must be valid for `len` bytes.
 
@@ -19,6 +22,18 @@ mod ffi {
         pub fn dl_rect(x: f32, y: f32, w: f32, h: f32, radius: f32, color: i32) -> i32;
         pub fn dl_text(x: f32, y: f32, w: f32, style_id: i32, ptr: *const u8, len: i32) -> i64;
         pub fn dl_image(x: f32, y: f32, w: f32, h: f32, resource_id: i32, fit: i32) -> i32;
+        pub fn dl_sprite(
+            x: f32,
+            y: f32,
+            w: f32,
+            h: f32,
+            resource_id: i32,
+            sx: i32,
+            sy: i32,
+            sw: i32,
+            sh: i32,
+            flags: i32,
+        ) -> i32;
         pub fn dl_path(ptr: *const u8, len: i32, color: i32, stroke_w: f32) -> i32;
         pub fn dl_clip_push(x: f32, y: f32, w: f32, h: f32, radius: f32) -> i32;
         pub fn dl_clip_pop() -> i32;
@@ -123,6 +138,21 @@ mod ffi {
     }
     pub unsafe fn dl_image(x: f32, y: f32, w: f32, h: f32, resource_id: i32, fit: i32) -> i32 {
         with(|m| m.dl_image(x, y, w, h, resource_id, fit))
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn dl_sprite(
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: i32,
+        sx: i32,
+        sy: i32,
+        sw: i32,
+        sh: i32,
+        flags: i32,
+    ) -> i32 {
+        with(|m| m.dl_sprite(x, y, w, h, resource_id, [sx, sy, sw, sh], flags))
     }
     pub unsafe fn dl_path(ptr: *const u8, len: i32, color: i32, stroke_w: f32) -> i32 {
         let b = bytes(ptr, len);

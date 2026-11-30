@@ -101,10 +101,51 @@ och hotanalysen har fått de hot och tester som saknades.
 - **Felet i `IMAGE` med `fit` 2** (granskning 0029:9): rätta det ändrar pixlar i en redan släppt
   opkod, om än bara i en kantkolumn. Det är inte ABI, men det är ägarens bild.
 
-## Det som inte är gjort
+## Vad som är byggt
 
-- I spec-commiten är `dl_sprite` inte byggd: `ABI_MINOR` är 0 och klienten svarar 100. Bygget
-  kommer i commiten efter.
+- `vy-abi`: `ABI_MINOR` är 1 och klienten svarar 101. Tabellerna för 1.0 är orörda och 1.1 har
+  egna (`IMPORTS_1_1`, `op::ADDED_1_1`); `docs/ABI-1.1.md` genereras ur dem.
+- `vy-dl`: opkoden och dess avkodning. `vy-runtime`: `dl_sprite` med felen i specens ordning,
+  och en modul hålls till den version manifestet anger.
+- `vy-render`: regeln i heltal i referensen och i fönstrets mjukvaruväg (samma kod), en egen
+  rak avskrift av regeln i M3-rastreraren som de jämförs med, och i GL-vägen. Skuggaren räknar
+  med 32 bitars heltal utan tecken och får det den behöver ur samma heltalstabell som
+  polygonernas kanter. När fönstret öppnas ritar den tjugo sprites och jämför med processorn;
+  stämmer det inte lämnas sprites till mjukvaruvägen.
+- `vy-shell`: manifestets version följer med till flikprocessen; en sida för en nyare klient
+  visar sin `fallback` med en rad ovanför; devtools listar `SPRITE`.
+- `vy-sdk`: `Frame::sprite`, `Source`, `Mirror`, och värden för nativa tester prövar
+  källrektanglar mot `image_sizes`. En sida som inte anropar `sprite` importerar inte
+  `dl_sprite` och är fortfarande en 1.0-modul.
+- `vy-cli check-abi` skriver vilken version modulen kräver; `vy-publish` och `vy-dev` vägrar
+  bygga en modul som är nyare än sitt utkast.
+- `modules/sprites`: referenssida 13 med fem guldbilder. Den publiceras **inte** på den publika
+  sajten förrän en klient med 1.1 är släppt (`tools/publish_site.sh` hoppar över den).
+- Fuzzmålet för listor ritar numera det det avkodar, mot en liten bild.
+
+## Mätt
+
+GL-testet på llvmpipe (Mesa 25.2.8), i felsökningsbygge:
+
+| | resultat |
+| --- | --- |
+| 50 listor med ogenomskinliga sprites på en ogenomskinlig sida, 1 869 instanser | ingen pixel skiljer sig från referensen |
+| 480 sprites ritade en och en (de 20 fasta och 460 genererade), 6 749 506 pixlar | ingen pixel skiljer sig |
+| 50 listor med genomskinliga sprites under raka och rundade klipp | 0,19 % av pixlarna mer än 2 nivåer ifrån, som mest 33; gränsen är 3 % och 64 (SPEC-11.3.2) |
+| sprites som listan ljuger om | ingen instans, samma sida |
+| självprovet tillsagt att vänta sig fel | sprites ritas av processorn, byte för byte referensen; rätt igen efter ett nytt prov |
+
+Skillnaderna i tredje raden är kantutjämningen i rundade klipp och avrundningen i blandningen,
+desamma som för rektanglar; vilken källpixel som väljs skiljer sig aldrig.
+
+## Det som inte är prövat
+
+- **Inget riktigt grafikkort har kört det här**, bara llvmpipe. Heltalsräkningen är vald för att
+  inte bero på kortets flyttal, och självprovet finns för kort som ändå räknar fel, men ingetdera
+  har mött ett kort.
 - Ingen utanför projektet har läst hotanalysen.
-- SPEC §15 säger att `fallback` som hel sida utan modul "kommer i 1.1". Det gäller formatet och
-  inte ABI:t, och berörs inte av bilaga D; meningen är orörd.
+- Ett ark större än kortets största textur har inget eget test för `SPRITE`.
+- Vikten 16 i rasterbudgeten är inte mätt mot vad en sprite faktiskt kostar att rita.
+- Ingen sida utom referenssidan använder sprites. Hopp är inte ombyggt.
+- SPEC §15 säger att `fallback` som hel sida utan modul "kommer i 1.1". Det gäller specens
+  version och inte ABI:t, och berörs inte av bilaga D; meningen är orörd.

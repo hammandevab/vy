@@ -157,6 +157,7 @@ fn studio_runs_a_mission_through_the_client_path() {
 
     // Run it as the shell would.
     let options = vy_runtime::Options {
+        abi_minor: manifest.abi.minor,
         memory_max_pages: manifest.memory_max,
         capabilities: Capabilities::from_names(["ime", "net", "storage"]).unwrap(),
         net_origins: vec![own.clone()],

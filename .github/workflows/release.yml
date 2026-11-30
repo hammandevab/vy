@@ -5,7 +5,8 @@
 #
 #   vy-<version>-<target>.zip   binärerna, studio.vyp bredvid vy-dev + LICENSE
 #   vy-site-<version>.zip       de tjugo paketen (ett per utkast i conformance/manifests
-#                               utom Studio, som bara körs lokalt av vy-dev), dev.key.pub
+#                               utom Studio, som bara körs lokalt av vy-dev, och sprites,
+#                               som väntar på en klient med ABI 1.1), dev.key.pub
 #                               och previews/
 #   vy-conformance-<version>.zip  konformanssviten för andra klienter (SPEC-12.1.2,
 #                               tools/package_conformance.sh)
@@ -97,6 +98,23 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      # A release is what makes an ABI impossible to take back (SPEC-5.3.5).
+      # While SPEC.md says a minor version is under work, no client is
+      # released: its appendix is frozen first, by a `spec:` commit on the
+      # owner's decision (SPEC bilaga D, docs/RELEASING.md). A rehearsal
+      # builds all the same.
+      - name: No release of an ABI that is not frozen
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if grep -q 'under arbete (bilaga' SPEC.md; then
+            if [ "$DRY_RUN" = true ]; then
+              echo "::warning::SPEC.md: an ABI version is under work; this rehearsal builds, a release would be refused"
+            else
+              echo "::error::SPEC.md says an ABI version is under work: freeze it with a spec: commit on the owner's decision before releasing (docs/RELEASING.md)"
+              exit 1
+            fi
+          fi
 
   binaries:
     needs: version

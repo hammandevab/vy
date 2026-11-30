@@ -63,6 +63,7 @@ fn tab_start(exe: &Path, wasm: &[u8]) -> Duration {
     let request = LoadRequest {
         sha256: vy_runtime::sha256(wasm),
         wasm: wasm.to_vec(),
+        abi_minor: vy_abi::ABI_MINOR,
         memory_max_pages: 64,
         capabilities: 0,
         resources: Vec::new(),

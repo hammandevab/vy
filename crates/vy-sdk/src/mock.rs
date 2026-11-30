@@ -16,7 +16,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use vy_abi::{err, fit, level, limits, ABI_VERSION};
+use vy_abi::{err, fit, level, limits, sprite, ABI_VERSION};
 
 /// Width of one character relative to the font size in the mock's text model.
 pub const CHAR_WIDTH_FACTOR: f32 = 0.6;
@@ -97,6 +97,23 @@ pub enum Op {
     },
     /// `dl_clip_pop`.
     ClipPop,
+    /// `dl_sprite` (ABI 1.1).
+    Sprite {
+        /// Left of the destination.
+        x: f32,
+        /// Top of the destination.
+        y: f32,
+        /// Width of the destination.
+        w: f32,
+        /// Height of the destination.
+        h: f32,
+        /// Resource id.
+        resource_id: i32,
+        /// Source rectangle: left, top, width, height in the image's pixels.
+        src: [i32; 4],
+        /// Bit 0 mirrors horizontally, bit 1 vertically.
+        flags: i32,
+    },
 }
 
 /// One `sem_node` call as the mock recorded it.
@@ -185,6 +202,13 @@ pub struct MockHost {
     /// host delivered: `clipboard_write` then succeeds without capability
     /// `clipboard` (SPEC-8.2.4). Set it with [`as_copy_gesture`].
     pub copy_gesture: bool,
+    /// The size in pixels of the package's images by resource id, for
+    /// `dl_sprite`: a source rectangle that reaches outside a size given
+    /// here is `E_ARG`, as in the host (SPEC-D.2.2). An id with no size
+    /// here is taken to be as large as an image can be, 8192 × 8192, so
+    /// a test that wants its rectangles checked says how large the
+    /// sheet is.
+    pub image_sizes: BTreeMap<i32, (u32, u32)>,
     /// Bytes of text handed to `text_measure`, `text_caret` and `dl_text`
     /// so far. The host charges a frame for every byte it shapes
     /// (SPEC-5.3.3), so a test can bound what a layout costs: the mock
@@ -472,6 +496,49 @@ impl MockHost {
             h,
             resource_id,
             fit: f,
+        });
+        err::OK
+    }
+
+    /// `dl_sprite`, refusing in the order of SPEC-D.2.2.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn dl_sprite(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: i32,
+        src: [i32; 4],
+        flags: i32,
+    ) -> i32 {
+        if let Err(c) = self.gate("dl_sprite") {
+            return c;
+        }
+        if resource_id <= 0 || resource_id > i32::from(u16::MAX) {
+            self.refuse("dl_sprite", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let side = i64::from(limits::MAX_IMAGE_SIDE_PX);
+        let (iw, ih) = self
+            .image_sizes
+            .get(&resource_id)
+            .map_or((side, side), |&(w, h)| (i64::from(w), i64::from(h)));
+        let [sx, sy, sw, sh] = src.map(i64::from);
+        let within = sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih;
+        if !within || flags & !sprite::KNOWN != 0 {
+            self.refuse("dl_sprite", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Sprite {
+            x,
+            y,
+            w,
+            h,
+            resource_id,
+            src,
+            flags,
         });
         err::OK
     }

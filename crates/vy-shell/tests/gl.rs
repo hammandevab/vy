@@ -493,6 +493,77 @@ mod imp {
         c
     }
 
+    /// A sheet of 64 x 48 pixels, no two alike: opaque, or with every
+    /// kind of alpha.
+    fn sprite_sheet(soft: bool) -> ImageCache {
+        let mut img = RgbaImage::new(64, 48);
+        for (i, p) in img.data.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i % 64, i / 64);
+            let a = if soft {
+                [255u8, 255, 0, 128, 1, 254, 77][i % 7]
+            } else {
+                255
+            };
+            p.copy_from_slice(&[(x * 4 + 1) as u8, (y * 5 + 2) as u8, (i * 37) as u8, a]);
+        }
+        let mut c = ImageCache::empty(1);
+        assert!(c.set_decoded(1, img));
+        c
+    }
+
+    /// A list of sprites over a `w` x `h` window: any source rectangle of
+    /// the sheet in any mirroring, at whole pixels and at fractions, from
+    /// a pixel across to larger than the window. `plain` keeps to what
+    /// has one answer in both renderers, an opaque page with no clips;
+    /// otherwise the page is translucent rectangles and the sprites sit
+    /// under plain and rounded clips.
+    fn sprite_list(g: &mut Gen, w: f32, h: f32, plain: bool) -> Vec<u8> {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.rect(0.0, 0.0, w, h, 0.0, 0x1E2A_44FF).unwrap();
+        let mut depth = 0;
+        for _ in 0..(20 + g.below(40)) {
+            match g.below(12) {
+                0 if !plain && depth < 6 => {
+                    let radius = if g.below(2) == 0 { 0.0 } else { g.length(18.0) };
+                    let (x, y) = (g.coord(w), g.coord(h));
+                    dl.clip_push(x, y, g.length(w), g.length(h), radius)
+                        .unwrap();
+                    depth += 1;
+                }
+                1 if depth > 0 => {
+                    dl.clip_pop().unwrap();
+                    depth -= 1;
+                }
+                2 if !plain => {
+                    let (x, y) = (g.coord(w), g.coord(h));
+                    dl.rect(x, y, g.length(w), g.length(h), 0.0, g.color())
+                        .unwrap();
+                }
+                _ => {
+                    let (sx, sy) = (g.below(64) as u16, g.below(48) as u16);
+                    let sw = 1 + g.below(64 - u64::from(sx)) as u16;
+                    let sh = 1 + g.below(48 - u64::from(sy)) as u16;
+                    let (x, y) = (g.coord(w), g.coord(h));
+                    let (dw, dh) = match g.below(5) {
+                        // A figure at its own size, or twice it.
+                        0 => (f32::from(sw), f32::from(sh)),
+                        1 => (f32::from(sw) * 2.0, f32::from(sh) * 2.0),
+                        2 => (g.length(w * 3.0), g.length(h * 3.0)),
+                        _ => (g.length(w), g.length(h)),
+                    };
+                    dl.sprite(x, y, dw, dh, 1, [sx, sy, sw, sh], g.below(4) as u8)
+                        .unwrap();
+                }
+            }
+        }
+        for _ in 0..depth {
+            dl.clip_pop().unwrap();
+        }
+        dl.end().unwrap();
+        dl.bytes().to_vec()
+    }
+
     /// The user's script of vy-cli's page test (`raster_tests.rs`).
     fn script(w: f32, h: f32) -> Vec<(i32, i32, i32, i32, i32)> {
         let at = |fx: f32, fy: f32| ((w * fx * 100.0) as i32, (h * fy * 100.0) as i32);
@@ -1574,6 +1645,170 @@ mod imp {
         }
         ctx.raster.set_fills(true);
         lines.push(large.line("large"));
+
+        // Sprites (ABI 1.1, SPEC-D.3.2). The shader takes the source pixel
+        // the reference takes, by the same integers and with no float in
+        // it: a list of opaque sprites on an opaque page is the
+        // reference's bytes on this context, not only within the
+        // tolerance. With translucent pixels and clips it is within it.
+        if let Err(why) = ctx.raster.sprites() {
+            fill_failures.push(format!("the shader's sprites failed their check: {why}"));
+        }
+        let (opaque, soft) = (sprite_sheet(false), sprite_sheet(true));
+        let mut sprites = Class::default();
+        let mut exact = Class::default();
+        for case in 0..100 {
+            let (w, h) = [(320u32, 200u32), (257, 129), (480, 300), (350, 220)][case % 4];
+            let scale = [1.0f32, 1.5, 2.0, 1.25, 1.75][(case / 4) % 5];
+            let plain = case % 2 == 0;
+            let list = sprite_list(&mut g, w as f32 / scale, h as f32 / scale, plain);
+            let mut r = Renderer::new(RasterPath::Fast);
+            let sheet = if plain { &opaque } else { &soft };
+            let (d, gpu, stats) = compare(ctx, &mut r, &list, w, h, scale, &mut t, sheet)?;
+            let what = format!("case {case} {w}x{h}@{scale}");
+            check("sprites", &d, &what);
+            // On an opaque page with no clip, the page and most of the
+            // sprites are instances; under clips few of them may be.
+            if !gpu || (plain && stats.instances < 10) {
+                fill_failures.push(format!(
+                    "sprites {what}: {} instances, on GL: {gpu}",
+                    stats.instances
+                ));
+            }
+            if plain {
+                if d.any != 0 {
+                    fill_failures.push(format!(
+                        "sprites {what}: {} pixels are not the reference's bytes, one at {:?} by {} levels",
+                        d.any, d.max_at, d.max
+                    ));
+                }
+                exact.add(d, what, gpu, stats);
+            } else {
+                sprites.add(d, what, gpu, stats);
+            }
+        }
+        lines.push(exact.line("sprites ="));
+        lines.push(sprites.line("sprites"));
+        // The sprites alone, exactly: the check the pipeline runs when it
+        // is built, with 600 generated sprites after its own twenty.
+        let alone = ctx
+            .raster
+            .check_sprites(&ctx.gl, 600)
+            .map_err(|e| format!("the sprite check: {e}"))?;
+        lines.push(format!(
+            "sprite     {} sprites alone, {} pixels: {} not the reference's",
+            alone.polygons, alone.pixels, alone.differing
+        ));
+        if alone.differing != 0 || alone.polygons < 400 {
+            fill_failures.push(format!(
+                "the shader's sprites: {} of {} pixels of {} sprites are not the reference's{}",
+                alone.differing,
+                alone.pixels,
+                alone.polygons,
+                alone
+                    .first
+                    .map(|f| format!(", first {f}"))
+                    .unwrap_or_default()
+            ));
+        }
+        // Sprites the list lies about (SPEC-D.3.4): a source rectangle off
+        // the sheet or empty, flags that mean nothing, an image that is
+        // not there. Nothing is drawn for them and no instance is made of
+        // them, so no texel is named, let alone fetched.
+        {
+            let list = |lies: bool| {
+                let mut dl = DisplayList::new();
+                dl.begin().unwrap();
+                dl.rect(0.0, 0.0, 320.0, 200.0, 0.0, 0x1E2A_44FF).unwrap();
+                dl.sprite(10.0, 10.0, 64.0, 48.0, 1, [0, 0, 64, 48], 0)
+                    .unwrap();
+                if lies {
+                    for (k, (id, src, flags)) in [
+                        (1u16, [0u16, 0, 65, 48], 0u8),
+                        (1, [0, 0, 64, 49], 0),
+                        (1, [1, 0, 64, 48], 1),
+                        (1, [0, 1, 64, 48], 2),
+                        (1, [64, 0, 1, 1], 0),
+                        (1, [0, 0, 0, 48], 0),
+                        (1, [0, 0, 64, 0], 3),
+                        (1, [u16::MAX; 4], 0),
+                        (1, [0, 0, 64, 48], 4),
+                        (1, [0, 0, 64, 48], 0x83),
+                        (2, [0, 0, 64, 48], 0),
+                        (0, [0, 0, 1, 1], 0),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        dl.sprite(20.0 + k as f32 * 9.5, 70.0, 80.0, 60.0, id, src, flags)
+                            .unwrap();
+                    }
+                    dl.sprite(f32::NAN, 0.0, 9.0, 9.0, 1, [0, 0, 64, 48], 0)
+                        .unwrap();
+                    dl.sprite(0.0, 0.0, f32::INFINITY, 9.0, 1, [0, 0, 64, 48], 0)
+                        .unwrap();
+                }
+                dl.end().unwrap();
+                dl.bytes().to_vec()
+            };
+            let mut r = Renderer::new(RasterPath::Fast);
+            let honest = compare(ctx, &mut r, &list(false), 320, 200, 1.0, &mut t, &opaque)?;
+            let before = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
+            let mut r = Renderer::new(RasterPath::Fast);
+            let lying = compare(ctx, &mut r, &list(true), 320, 200, 1.0, &mut t, &opaque)?;
+            let after = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
+            if honest.2.instances != 2
+                || lying.2.instances != 2
+                || !lying.1
+                || lying.0.any != 0
+                || before != after
+            {
+                fill_failures.push(format!(
+                    "sprites the list lies about: {} instances with them and {} without, {} pixels off the reference, the same page: {}",
+                    lying.2.instances,
+                    honest.2.instances,
+                    lying.0.any,
+                    before == after
+                ));
+            }
+        }
+        // A context whose sprites fail the check (here: the check is told
+        // to expect every pixel a level off): it says why, a frame with a
+        // sprite is left to the software path and is the reference's
+        // bytes, and checked again without the skew the shader draws them
+        // again.
+        {
+            let failed = ctx
+                .raster
+                .verify_sprites(&ctx.gl, 1)
+                .map_err(str::to_string);
+            let said = matches!(&failed, Err(why) if why.contains("pixels differ, first"));
+            let list = sprite_list(&mut g, 320.0, 200.0, true);
+            let mut r = Renderer::new(RasterPath::Fast);
+            let off = compare(ctx, &mut r, &list, 320, 200, 1.0, &mut t, &opaque);
+            let still = ctx.raster.sprites().map_err(str::to_string);
+            let again = ctx
+                .raster
+                .verify_sprites(&ctx.gl, 0)
+                .map_err(str::to_string);
+            let mut r = Renderer::new(RasterPath::Fast);
+            let on = compare(ctx, &mut r, &list, 320, 200, 1.0, &mut t, &opaque);
+            let (off, on) = (off?, on?);
+            if !said
+                || still != failed
+                || off.1
+                || off.0.any != 0
+                || again.is_err()
+                || ctx.raster.sprites().is_err()
+                || !on.1
+                || on.0.any != 0
+            {
+                fill_failures.push(format!(
+                    "a failed sprite check: said {failed:?}, then {still:?}; the frame on GL: {}, {} pixels off; checked again {again:?}; then on GL: {}, {} pixels off",
+                    off.1, off.0.any, on.1, on.0.any
+                ));
+            }
+        }
 
         // Every reference page, frame by frame.
         let dir = root().join("target/wasm");

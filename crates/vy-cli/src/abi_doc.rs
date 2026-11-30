@@ -9,7 +9,8 @@
 
 use std::fmt::Write;
 use vy_abi::{
-    button, cap, err, event, font, key, level, limits, method, modifier, op, role, weight, Sig,
+    button, cap, err, event, font, key, level, limits, method, modifier, op, role, sprite, weight,
+    Sig,
 };
 
 /// Path of the listing relative to the repository root.
@@ -44,13 +45,9 @@ pub fn abi_listing() -> String {
          SPEC-C.1.1). Normativ text och motiveringar står i `SPEC.md`; detta är registret."
     );
     let _ = writeln!(w);
-    let _ = writeln!(
-        w,
-        "- ABI-version: {}.{} (`abi_version()` returnerar {}).",
-        vy_abi::ABI_MAJOR,
-        vy_abi::ABI_MINOR,
-        vy_abi::ABI_VERSION
-    );
+    // The listing is of 1.0 whatever minor version this build carries: a
+    // 1.0 client answers 100 (SPEC-5.2.1), a 1.1 client 101 (SPEC-D.1.1).
+    let _ = writeln!(w, "- ABI-version: 1.0 (`abi_version()` returnerar 100).");
     let _ = writeln!(
         w,
         "- Importnamnrymd: `{}` (SPEC-4.2.2). Exporterat minne: `memory` (SPEC-4.2.1).",
@@ -409,6 +406,81 @@ pub fn abi_listing() -> String {
     out
 }
 
+/// Path of the listing of what ABI 1.1 adds, relative to the repository
+/// root.
+pub const PATH_1_1: &str = "docs/ABI-1.1.md";
+
+/// What ABI 1.1 adds to the frozen listing, as Markdown: byte for byte what
+/// `docs/ABI-1.1.md` holds (SPEC-D.1.1). Unlike 1.0 it is not frozen until
+/// a client carrying 1.1 is released.
+pub fn abi_1_1_listing() -> String {
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.1 – tillägg till 1.0");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.1`; testet `spec_d_1_1_abi_1_1_listing` \\\n\
+         i `vy-cli` fallerar när filen avviker från konstanterna. Allt i `docs/ABI-1.0.md` gäller \\\n\
+         oförändrat; det här är bara det 1.1 lägger till (SPEC.md bilaga D). **Inte fryst** förrän \\\n\
+         en klient med 1.1 är släppt."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: {}.{} (`abi_version()` returnerar {}; `vy_init` får `abi_minor` {}).",
+        vy_abi::ABI_MAJOR,
+        vy_abi::ABI_MINOR,
+        vy_abi::ABI_VERSION,
+        vy_abi::ABI_MINOR
+    );
+    let _ = writeln!(w);
+
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_1.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    for (i, s) in vy_abi::IMPORTS_1_1.iter().enumerate() {
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | display list (SPEC-D.2.1) |",
+            vy_abi::IMPORTS.len() + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+
+    let _ = writeln!(w, "## Display list-opkoder");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Op | Namn | Fält | Byte |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    for o in op::ADDED_1_1 {
+        let _ = writeln!(
+            w,
+            "| {:#04X} | `{}` | {} | {} |",
+            o.code, o.name, o.fields, o.bytes
+        );
+    }
+    let _ = writeln!(w);
+
+    let _ = writeln!(w, "## Argumentvärden");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Argument | Värde | Betydelse |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let _ = writeln!(
+        w,
+        "| `dl_sprite.flags` | {} | spegla vågrätt (SPEC-D.3.3) |",
+        sprite::MIRROR_X
+    );
+    let _ = writeln!(
+        w,
+        "| `dl_sprite.flags` | {} | spegla lodrätt (SPEC-D.3.3) |",
+        sprite::MIRROR_Y
+    );
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -444,6 +516,47 @@ mod tests {
             committed == listing,
             "{PATH} differs from what vy-abi generates; regenerate it with \\\n\
              `cargo run -p vy-cli -- abi-dump > {PATH}` and review the diff (SPEC-5.3.5)"
+        );
+        // And the file is the one that was frozen: its bytes are pinned, so
+        // that a change to the 1.0 tables cannot be made green by
+        // generating the listing anew (granskning 0029:3). ABI 1.1 adds
+        // tables of its own (SPEC-D.1.1) and leaves this one alone.
+        let digest: String = vy_runtime::sha256(committed.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            digest, "641abd66f6368e887ae472b67889d1324be3775ad5ff3ffc866ce1bb99543e70",
+            "{PATH} is not the listing ABI 1.0 was frozen with (SPEC-5.3.5)"
+        );
+    }
+
+    /// SPEC-D.1.1: the committed listing of what 1.1 adds is exactly what
+    /// `vy-abi` generates; regenerate with
+    /// `cargo run -p vy-cli -- abi-dump 1.1 > docs/ABI-1.1.md`. The frozen
+    /// 1.0 listing does not mention any of it.
+    #[test]
+    fn spec_d_1_1_abi_1_1_listing() {
+        let listing = abi_1_1_listing();
+        assert!(listing.contains("`abi_version()` returnerar 101"));
+        assert!(listing.contains("| 33 | `dl_sprite(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32) -> i32` |"));
+        assert!(listing.contains("| 0x09 | `SPRITE` |"));
+        let frozen = abi_listing();
+        assert!(frozen.contains("`abi_version()` returnerar 100"));
+        assert!(!frozen.contains("dl_sprite") && !frozen.contains("SPRITE"));
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_1);
+        let committed = fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "{}: {e}; run `cargo run -p vy-cli -- abi-dump 1.1 > {PATH_1_1}`",
+                path.display()
+            )
+        });
+        assert!(
+            committed == listing,
+            "{PATH_1_1} differs from what vy-abi generates; regenerate it with \\\n\
+             `cargo run -p vy-cli -- abi-dump 1.1 > {PATH_1_1}` and review the diff"
         );
     }
 }

@@ -108,6 +108,26 @@ pub enum Op {
     },
     /// Pop the last clip rectangle.
     ClipPop,
+    /// Part of an image resource, since ABI 1.1 (SPEC-D.3.1). The fields
+    /// are what the list holds: whoever draws checks them against the
+    /// image it has (SPEC-D.3.4).
+    Sprite {
+        /// Left of the destination.
+        x: f32,
+        /// Top of the destination.
+        y: f32,
+        /// Width of the destination.
+        w: f32,
+        /// Height of the destination.
+        h: f32,
+        /// Resource index.
+        resource_id: u16,
+        /// The source rectangle in the image's own pixels: left, top,
+        /// width, height.
+        src: [u16; 4],
+        /// Bit 0 mirrors horizontally, bit 1 vertically (SPEC-D.3.3).
+        flags: u8,
+    },
 }
 
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
@@ -263,6 +283,35 @@ impl DisplayList {
         }
         self.u16(resource_id);
         self.buf.push(fit as u8);
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `SPRITE` (SPEC-D.3.1): the source rectangle `src` (left, top, width,
+    /// height in the image's own pixels) of `resource_id` over the
+    /// destination. Written as given; `dl_sprite` is what refuses a
+    /// rectangle outside the image and unknown flags (SPEC-D.2.2).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sprite(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: u16,
+        src: [u16; 4],
+        flags: u8,
+    ) -> Result<(), i32> {
+        self.gate()?;
+        self.buf.push(op::SPRITE);
+        for v in [x, y, w, h] {
+            self.f(v);
+        }
+        self.u16(resource_id);
+        for v in src {
+            self.u16(v);
+        }
+        self.buf.push(flags);
         self.ops += 1;
         Ok(())
     }
@@ -474,6 +523,15 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 h: c.f32()?,
                 resource_id: c.u16()?,
                 fit: c.u8()?,
+            }),
+            op::SPRITE => out.push(Op::Sprite {
+                x: c.f32()?,
+                y: c.f32()?,
+                w: c.f32()?,
+                h: c.f32()?,
+                resource_id: c.u16()?,
+                src: [c.u16()?, c.u16()?, c.u16()?, c.u16()?],
+                flags: c.u8()?,
             }),
             op::PATH => {
                 let color = c.u32()?;
@@ -725,11 +783,60 @@ mod tests {
     }
 
     /// SPEC-D.3.1: SPRITE is opcode 0x09, 28 bytes with its fields in
-    /// order, and round-trips through the decoder; 0x07 and 0x08 are
+    /// order, little-endian, and round-trips through the decoder, whatever
+    /// the fields hold; cut short it is refused, and 0x07 and 0x08 are
     /// still unknown opcodes.
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_d_3_1_sprite_on_the_wire() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let mut dl = open();
+        dl.sprite(1.5, -2.0, 64.0, 32.0, 0x0102, [3, 4, 0x2000, 0x1FFF], 0b11)
+            .unwrap();
+        assert_eq!(dl.op_count(), 1);
+        let bytes = dl.bytes().to_vec();
+        assert_eq!(bytes.len(), 28);
+        let mut want = vec![0x09];
+        for v in [1.5f32, -2.0, 64.0, 32.0] {
+            want.extend_from_slice(&v.to_le_bytes());
+        }
+        want.extend_from_slice(&[0x02, 0x01]);
+        for v in [3u16, 4, 0x2000, 0x1FFF] {
+            want.extend_from_slice(&v.to_le_bytes());
+        }
+        want.push(0b11);
+        assert_eq!(bytes, want);
+        dl.end().unwrap();
+        let sprite = Op::Sprite {
+            x: 1.5,
+            y: -2.0,
+            w: 64.0,
+            h: 32.0,
+            resource_id: 0x0102,
+            src: [3, 4, 0x2000, 0x1FFF],
+            flags: 0b11,
+        };
+        assert_eq!(decode(dl.bytes()), Ok(vec![sprite]));
+        // Every field value decodes: the decoder judges nothing
+        // (SPEC-D.3.4 is the renderer's).
+        let mut wild = vec![0x09];
+        wild.extend_from_slice(&[0xFF; 27]);
+        wild.push(vy_abi::op::END);
+        assert!(matches!(
+            decode(&wild).as_deref(),
+            Ok([Op::Sprite {
+                resource_id: 0xFFFF,
+                src: [0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF],
+                flags: 0xFF,
+                ..
+            }])
+        ));
+        for cut in 1..28 {
+            assert_eq!(decode(&bytes[..cut]), Err(DecodeError::Truncated), "{cut}");
+        }
+        for reserved in vy_abi::op::RESERVED {
+            assert_eq!(
+                decode(&[reserved, vy_abi::op::END]),
+                Err(DecodeError::UnknownOp(0, reserved))
+            );
+        }
     }
 }

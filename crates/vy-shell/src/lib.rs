@@ -3547,6 +3547,7 @@ mod tests {
         let mut load = crate::ipc::LoadRequest {
             sha256: vy_runtime::sha256(&wasm),
             wasm,
+            abi_minor: vy_abi::ABI_MINOR,
             memory_max_pages: 64,
             capabilities: 0,
             resources: Vec::new(),
@@ -4349,23 +4350,199 @@ mod tests {
         shell.shutdown();
     }
 
+    /// A module that does nothing, importing `imports`.
+    fn idle_module(imports: &str) -> Vec<u8> {
+        wat::parse_str(format!(
+            r#"(module
+                {imports}
+                (memory (export "memory") 1)
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+        ))
+        .unwrap()
+    }
+
+    const SPRITE_IMPORT: &str = r#"(import "vy" "dl_sprite"
+        (func (param f32 f32 f32 f32 i32 i32 i32 i32 i32 i32) (result i32)))"#;
+
+    /// `wasm` as a local page in `dir`, with a draft that declares `abi`
+    /// and has `fallback`, or with no manifest at all.
+    fn page_declaring(
+        dir: &Path,
+        name: &str,
+        wasm: &[u8],
+        abi: Option<&str>,
+        fallback: Option<&str>,
+    ) -> Source {
+        let path = dir.join(format!("{name}.wasm"));
+        std::fs::write(&path, wasm).unwrap();
+        let draft = abi.map(|abi| {
+            let fallback = fallback
+                .map(|f| format!(r#", "fallback": "{f}""#))
+                .unwrap_or_default();
+            let draft = dir.join(format!("{name}.json"));
+            std::fs::write(
+                &draft,
+                format!(
+                    r#"{{"abi": "{abi}", "name": "{name}", "summary": "En testsida.",
+                        "lang": "sv", "memory_max": 16, "published": "2026-11-30"{fallback}}}"#
+                ),
+            )
+            .unwrap();
+            draft
+        });
+        Source::File { path, draft }
+    }
+
     /// SPEC-4.3.3, SPEC-8.3.1: a package whose manifest declares a later
-    /// minor version than the client's is not loaded; the client shows its
-    /// `fallback` and, with or without one, which ABI version the page
-    /// needs and which the client has.
+    /// minor version than the client's is not loaded: the tab is rejected
+    /// with both versions in the reason. With a `fallback` the client
+    /// shows it, under a line that says the page is made for a newer
+    /// client and names the two versions; without one the same is said as
+    /// the error. The client's own minor version runs, and a module
+    /// rejected for another reason shows its fallback with no such line.
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_4_3_3_a_page_for_a_newer_client_shows_its_fallback_and_says_so() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let dir = std::env::temp_dir().join(format!("vy-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let idle = idle_module("");
+        let own = format!("{}.{}", vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR);
+        let newer = format!("{}.{}", vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR + 1);
+        let shown = |shell: &mut crate::shell::Shell| texts(&shell.chrome_display_list());
+        let has = |texts: &[String], part: &str| texts.iter().any(|t| t.contains(part));
+        let rejected = |s: &crate::shell::Shell, tab| s.tab_status(tab).starts_with("rejected");
+        let says =
+            format!("Sidan är gjord för en nyare Vy (ABI {newer}; den här klienten har {own})");
+        let reason = format!(
+            "the manifest declares ABI {newer}; this client has {own} and the page needs a newer one (SPEC-4.3.3)"
+        );
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+
+        // With a fallback: the fallback, and why it is what is shown.
+        let page = page_declaring(
+            &dir,
+            "nyare",
+            &idle,
+            Some(&newer),
+            Some("# Nyare\\n\\nReservtexten."),
+        );
+        let tab = shell.open_tab(Some(page));
+        until(&mut shell, |s| rejected(s, tab));
+        assert!(
+            shell.tab_status(tab).contains(&reason),
+            "{}",
+            shell.tab_status(tab)
+        );
+        let view = shown(&mut shell);
+        for part in [says.as_str(), "Reservtexten"] {
+            assert!(has(&view, part), "{part}: {view:?}");
+        }
+        assert!(!has(&view, "Modulen avvisades"), "{view:?}");
+        let note = view.iter().position(|t| t.contains(&says)).unwrap();
+        let fallback = view
+            .iter()
+            .position(|t| t.contains("Reservtexten"))
+            .unwrap();
+        assert!(
+            note < fallback,
+            "the line stands above the fallback: {view:?}"
+        );
+
+        // Without one: the same said as the error.
+        let page = page_declaring(&dir, "nyare-utan", &idle, Some(&newer), None);
+        let tab = shell.open_tab(Some(page));
+        until(&mut shell, |s| rejected(s, tab));
+        let view = shown(&mut shell);
+        for part in ["Sidan kräver en nyare Vy", reason.as_str()] {
+            assert!(has(&view, part), "{part}: {view:?}");
+        }
+        assert!(!has(&view, "Modulen avvisades"), "{view:?}");
+
+        // The client's own version runs.
+        let page = page_declaring(
+            &dir,
+            "samma",
+            &idle,
+            Some(&own),
+            Some("# Samma\\n\\nReserv."),
+        );
+        let tab = shell.open_tab(Some(page));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        assert!(!has(&shown(&mut shell), "nyare Vy"));
+
+        // Rejected for what it imports, not for its version: the fallback
+        // alone.
+        let page = page_declaring(
+            &dir,
+            "ljuger",
+            &idle_module(SPRITE_IMPORT),
+            Some("1.0"),
+            Some("# Ljuger\\n\\nReservtexten."),
+        );
+        let tab = shell.open_tab(Some(page));
+        until(&mut shell, |s| rejected(s, tab));
+        let view = shown(&mut shell);
+        assert!(
+            has(&view, "Reservtexten") && !has(&view, "nyare Vy"),
+            "{view:?}"
+        );
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// SPEC-4.3.4: the client holds a module to the version its manifest
-    /// declares: a package that says 1.0 and imports `dl_sprite` is
-    /// rejected, the same package saying 1.1 runs, and a module opened
-    /// with no manifest may use all the client has.
+    /// declares: a page that says 1.0 and imports `dl_sprite` is rejected
+    /// and the reason names the import and both versions; the same module
+    /// under a manifest that says 1.1 runs; and a module opened with no
+    /// manifest may use all the client has.
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_4_3_4_the_client_holds_a_module_to_its_manifest() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let dir = std::env::temp_dir().join(format!("vy-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sprite = idle_module(SPRITE_IMPORT);
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+
+        let tab = shell.open_tab(Some(page_declaring(
+            &dir,
+            "ett-noll",
+            &sprite,
+            Some("1.0"),
+            None,
+        )));
+        until(&mut shell, |s| s.tab_status(tab).starts_with("rejected"));
+        assert!(
+            shell.tab_status(tab).contains(
+                "import vy::dl_sprite is ABI 1.1 but the manifest declares 1.0 (SPEC-4.3.4)"
+            ),
+            "{}",
+            shell.tab_status(tab)
+        );
+        let view = texts(&shell.chrome_display_list());
+        assert!(
+            view.iter().any(|t| t.contains("Modulen avvisades")),
+            "{view:?}"
+        );
+
+        for (name, abi) in [("ett-ett", Some("1.1")), ("utan-manifest", None)] {
+            let tab = shell.open_tab(Some(page_declaring(&dir, name, &sprite, abi, None)));
+            settle(&mut shell, 1, TIMEOUT).unwrap();
+            assert_eq!(shell.tab_status(tab), "running", "{name}");
+        }
+        // A page of 1.0 imports runs whichever of the two it declares.
+        let plain = idle_module("");
+        for (name, abi) in [("noll-noll", "1.0"), ("noll-ett", "1.1")] {
+            let tab = shell.open_tab(Some(page_declaring(&dir, name, &plain, Some(abi), None)));
+            settle(&mut shell, 1, TIMEOUT).unwrap();
+            assert_eq!(shell.tab_status(tab), "running", "{name}");
+        }
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

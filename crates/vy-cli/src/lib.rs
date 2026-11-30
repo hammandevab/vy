@@ -278,6 +278,10 @@ pub struct RenderRequest<'a> {
     /// always runs (init is a window change); each later one only while the
     /// module wants a frame (SPEC-6.2.1), so a static page stops after one.
     pub frames: u32,
+    /// The minor ABI version the manifest declares, which the module's
+    /// imports are held to (SPEC-4.3.4); the client's own for a module
+    /// rendered with no manifest.
+    pub abi_minor: u32,
     /// `memory_max` in pages (SPEC-4.2.4).
     pub memory_max_pages: u32,
     /// Capabilities the headless host grants (SPEC-8.2.1); none by default.
@@ -317,6 +321,7 @@ impl<'a> RenderRequest<'a> {
             height,
             scale: 1.0,
             frames: 1,
+            abi_minor: vy_abi::ABI_MINOR,
             memory_max_pages: vy_runtime::DEFAULT_MEMORY_MAX_PAGES,
             capabilities: Capabilities::default(),
             resources: &[],
@@ -451,6 +456,7 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
     let hash = vy_runtime::sha256(req.wasm);
     let load = |storage: Storage| -> Result<Runtime> {
         let options = Options {
+            abi_minor: req.abi_minor,
             memory_max_pages: req.memory_max_pages,
             capabilities: req.capabilities,
             resources: req.resources.to_vec(),

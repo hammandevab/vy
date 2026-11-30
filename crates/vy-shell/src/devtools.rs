@@ -251,6 +251,22 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 detail: String::new(),
                 rect: None,
             },
+            vy_dl::Op::Sprite {
+                x,
+                y,
+                w,
+                h,
+                resource_id,
+                src: [sx, sy, sw, sh],
+                flags,
+            } => OpInfo {
+                name: "SPRITE",
+                bytes: 28,
+                detail: format!(
+                    "{x:.0},{y:.0} {w:.0}×{h:.0} resurs {resource_id} källa {sx},{sy} {sw}×{sh} spegling {flags}"
+                ),
+                rect: Some(Rect::new(x, y, w, h)),
+            },
         })
         .collect()
 }

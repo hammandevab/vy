@@ -373,6 +373,10 @@ pub struct LoadRequest {
     pub wasm: Vec<u8>,
     /// Its SHA-256 as the manifest states it (SPEC-9.4.1).
     pub sha256: [u8; 32],
+    /// The minor ABI version the manifest declares (SPEC-4.3.1): the tab
+    /// process refuses a module that imports what a later one added, and
+    /// a minor it does not have itself (SPEC-4.3.3, SPEC-4.3.4).
+    pub abi_minor: u32,
     /// `memory_max` in pages (SPEC-4.2.4).
     pub memory_max_pages: u32,
     /// Granted capability ids (`vy_abi::cap`), one bit each: bit `id - 1`.
@@ -764,6 +768,7 @@ impl ToTab {
                 let mut w = Writer::new(T_LOAD);
                 w.bytes(&l.wasm);
                 w.0.extend_from_slice(&l.sha256);
+                w.u32(l.abi_minor);
                 w.u32(l.memory_max_pages);
                 w.u8(l.capabilities);
                 w.u32(l.resources.len() as u32);
@@ -888,6 +893,7 @@ impl ToTab {
                 let wasm = r.bytes()?.to_vec();
                 let mut sha256 = [0u8; 32];
                 sha256.copy_from_slice(r.take(32)?);
+                let abi_minor = r.u32()?;
                 let memory_max_pages = r.u32()?;
                 let capabilities = r.u8()?;
                 let n = r.count("resources")?;
@@ -917,6 +923,7 @@ impl ToTab {
                 Self::Load(Box::new(LoadRequest {
                     wasm,
                     sha256,
+                    abi_minor,
                     memory_max_pages,
                     capabilities,
                     resources,
@@ -1326,6 +1333,7 @@ mod tests {
         LoadRequest {
             wasm: vec![0, 0x61, 0x73, 0x6d],
             sha256: [7; 32],
+            abi_minor: 1,
             memory_max_pages: 64,
             capabilities: 0b10_0011,
             resources: vec![(vec![1, 2, 3], Some((320, 200))), (vec![], None)],

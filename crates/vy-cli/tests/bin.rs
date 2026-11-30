@@ -89,11 +89,52 @@ fn conformance_stats_prints_the_costliest_frame() {
     assert_eq!(String::from_utf8(out.stdout).unwrap().lines().count(), 1);
 }
 
-/// SPEC-4.3.4: `check-abi` prints the lowest ABI version the module
-/// needs, and judges a module that has no manifest by the client's own
-/// version.
+/// SPEC-4.3.4: `check-abi` prints the lowest ABI version the module needs,
+/// 1.0 for a module of 1.0 imports and 1.1 for one that imports
+/// `dl_sprite`, and judges a module, which comes with no manifest, by the
+/// client's own version: both pass.
 #[test]
-#[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
 fn spec_4_3_4_check_abi_says_what_the_module_needs() {
-    unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    let module = |imports: &str| {
+        let wat = format!(
+            r#"(module
+                {imports}
+                (memory (export "memory") 1)
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+        );
+        wat::parse_str(wat).unwrap()
+    };
+    let dir = std::env::temp_dir().join(format!("vy-check-abi-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, imports, says) in [
+        (
+            "one-zero.wasm",
+            r#"(import "vy" "dl_image" (func (param f32 f32 f32 f32 i32 i32) (result i32)))"#,
+            "ABI 1.0: OK",
+        ),
+        (
+            "one-one.wasm",
+            r#"(import "vy" "dl_image" (func (param f32 f32 f32 f32 i32 i32) (result i32)))
+               (import "vy" "dl_sprite"
+                   (func (param f32 f32 f32 f32 i32 i32 i32 i32 i32 i32) (result i32)))"#,
+            "ABI 1.1: OK",
+        ),
+    ] {
+        let path = dir.join(name);
+        std::fs::write(&path, module(imports)).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_vy-cli"))
+            .arg("check-abi")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(out.status.success(), "{name}: {text}");
+        assert_eq!(text.lines().last(), Some(says), "{name}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

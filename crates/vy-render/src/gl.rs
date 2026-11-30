@@ -132,6 +132,19 @@ const KIND_GLYPH: i32 = 2;
 const KIND_IMAGE: i32 = 3;
 const KIND_PATH: i32 = 4;
 const KIND_FILL: i32 = 5;
+/// Part of an image (SPEC-D.3.1): `shape.x` names three rows of the
+/// integer table (the edge table's texture): how the source column goes
+/// across the quad, how the row goes down it ([`raster::SpriteWalk`]:
+/// first, rest, span, step), and the quad's first pixel with the source
+/// rectangle's corner in the image; `extra.x` is the flags. No float
+/// chooses a texel (SPEC-D.3.2).
+const KIND_SPRITE: i32 = 6;
+/// The largest span, in sixteenths of a pixel, of a sprite the shader
+/// draws: with it the numerator of its quotient, a rest below the span
+/// and at most 16 384 steps of at most 16 × 8192, stays within the 32
+/// bits of a `uint`. A sprite larger than this (67 million pixels across)
+/// is left to the CPU.
+const SPRITE_MAX_SPAN: i64 = 1 << 30;
 /// Edges per row of the edge table's texture (one RGBA32I texel each).
 const EDGES_PER_ROW: usize = 1024;
 /// How much filling the shader does for one frame: the edges it walks
@@ -302,6 +315,28 @@ void main() {
     } else if (kind == 4) {
         float g = texelFetch(u_paths, ivec2(v_shape.xy) + px - ivec2(v_extra.xy), 0).r;
         o = pm * g;
+    } else if (kind == 6) {
+        // SPEC-D.3.2 in the integers the CPU has: the column is a quotient
+        // that goes up by `step` a pixel from the quad's first, the row
+        // likewise; from the other end when mirrored. Unsigned, as the
+        // numerator passes 2^31.
+        int at = int(v_shape.x);
+        ivec4 across = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
+        at += 1;
+        ivec4 down = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
+        at += 1;
+        ivec4 from = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
+        int flags = int(v_extra.x);
+        int sx = across.x + int((uint(across.y) + uint(px.x - from.x) * uint(across.w)) / uint(across.z));
+        int sy = down.x + int((uint(down.y) + uint(px.y - from.y) * uint(down.w)) / uint(down.z));
+        if ((flags & 1) != 0) {
+            sx = (across.w >> 4) - 1 - sx;
+        }
+        if ((flags & 2) != 0) {
+            sy = (down.w >> 4) - 1 - sy;
+        }
+        ivec4 t = ivec4(texelFetch(u_image, from.zw + ivec2(sx, sy), 0) * 255.0 + 0.5);
+        o = vec4(vec3((t.rgb * t.a + 127) / 255), float(t.a)) / 255.0;
     } else {
         o = pm * (float(fill(px, int(v_shape.x), int(v_shape.y))) / 255.0);
     }
@@ -523,6 +558,10 @@ pub struct GlRaster {
     /// does not because its fill failed the check, why.
     fills: bool,
     fills_failed: Option<String>,
+    /// What the sprite check found when the shader's integers are not
+    /// the reference's ([`GlRaster::verify_sprites`]): sprites are then
+    /// left to the CPU.
+    sprites_failed: Option<String>,
     images: HashMap<(u64, u16), (glow::Texture, u64)>,
     page: Option<Page>,
     overlay: Option<Overlay>,
@@ -667,6 +706,18 @@ unsafe fn texture(gl: &glow::Context) -> Result<glow::Texture, GlError> {
     Ok(t)
 }
 
+/// Four integers as a row of the integer table (the edge table, whose
+/// rows the fill reads as edges): what a sprite's instance names.
+fn ints(a: i64, b: i64, c: i64, d: i64) -> Edge {
+    Edge {
+        x: a as i32,
+        dx: b as i32,
+        first_y: c as i32,
+        last_y: d as i32,
+        winding: 0,
+    }
+}
+
 fn gl_error(gl: &glow::Context, what: &str) -> Result<(), GlError> {
     // SAFETY: the callers hold `gl` current.
     let e = unsafe { gl.get_error() };
@@ -761,6 +812,7 @@ impl GlRaster {
             edges,
             fills: true,
             fills_failed: None,
+            sprites_failed: None,
             images: HashMap::new(),
             page: None,
             overlay: None,
@@ -777,6 +829,7 @@ impl GlRaster {
         } else {
             made.fills = false;
         }
+        let _ = made.verify_sprites(gl, 0);
         Ok(made)
     }
 
@@ -817,6 +870,384 @@ impl GlRaster {
             Some(why) => Err(why),
             None => Ok(()),
         }
+    }
+
+    /// Check the shader's sprites ([`GlRaster::check_sprites`]) and keep
+    /// what the check finds: after an `Err`, a frame that draws a sprite
+    /// is [`GlError::Unsupported`] and the software path draws it. Which
+    /// source pixel a sprite's pixel takes is a quotient of 32-bit
+    /// unsigned integers (SPEC-D.3.2), and nothing but this context can
+    /// say whether its driver divides them exactly. Run when the pipeline
+    /// is built, before any page is drawn.
+    ///
+    /// `skew` is added to the red the check expects: 0, but for a test of
+    /// what a failed check leads to.
+    pub fn verify_sprites(&mut self, gl: &glow::Context, skew: u8) -> Result<(), &str> {
+        let failed = match self.check_sprites_against(gl, 0, skew) {
+            Ok(c) if c.differing == 0 => None,
+            Ok(c) => Some(format!(
+                "{} of {} pixels differ{}",
+                c.differing,
+                c.pixels,
+                c.first.map(|f| format!(", first {f}")).unwrap_or_default()
+            )),
+            Err(e) => Some(e.to_string()),
+        };
+        for _ in 0..64 {
+            // SAFETY: `gl` is current (the contract of `new`).
+            if unsafe { gl.get_error() } == glow::NO_ERROR {
+                break;
+            }
+        }
+        self.sprites_failed = failed;
+        match &self.sprites_failed {
+            Some(why) => Err(why),
+            None => Ok(()),
+        }
+    }
+
+    /// `Err` with what the check at start found when this context's
+    /// sprites are not the reference's and are left to the CPU.
+    pub fn sprites(&self) -> Result<(), &str> {
+        match &self.sprites_failed {
+            Some(why) => Err(why),
+            None => Ok(()),
+        }
+    }
+
+    /// Draw sprites with the shader, one at a time on a canvas of its
+    /// own, and compare every pixel with the source pixel
+    /// [`raster::SpritePlace`] gives it: the sheet's pixels are opaque
+    /// and each says where it is, so a pixel taken from one column or row
+    /// off shows.
+    ///
+    /// The fixed sprites are chosen for what a driver's integers could
+    /// get wrong. On a square of 64 pixels: at whole pixels and at the
+    /// fractions a scale of 1.25 to 1.75 gives, where a float's quotient
+    /// lands on a whole number; enlarged until a source pixel is wider
+    /// than the canvas; shrunk until most source pixels are skipped; with
+    /// its left edge millions of pixels off; in each mirroring. On strips
+    /// as long as the largest canvas the fill takes, from a sheet as wide
+    /// as the textures allow: there the numerator passes 2^31, and a
+    /// division done in floats, or in signed integers, is wrong. Then
+    /// `extra` generated ones on the same canvases.
+    ///
+    /// Leaves no page behind, as [`GlRaster::check_fills`].
+    pub fn check_sprites(&mut self, gl: &glow::Context, extra: u32) -> Result<FillCheck, GlError> {
+        self.check_sprites_against(gl, extra, 0)
+    }
+
+    fn check_sprites_against(
+        &mut self,
+        gl: &glow::Context,
+        extra: u32,
+        skew: u8,
+    ) -> Result<FillCheck, GlError> {
+        let side = CHECK_SIDE;
+        let long = fill::MAX_SIDE.min(self.max_texture.max(2) as u32);
+        let l = long as f32;
+        let wide = (self.max_texture.clamp(2, 8192)) as u32;
+        // Pixel (x, y) is (x, x >> 8 | y << 5, y, 255): opaque, and no two
+        // alike within a sheet.
+        let sheet = |w: u32, h: u32| {
+            let mut img = RgbaImage::new(w, h);
+            for (i, px) in img.data.chunks_exact_mut(4).enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                px.copy_from_slice(&[x as u8, ((x >> 8) | (y << 5)) as u8, y as u8, 255]);
+            }
+            img
+        };
+        let sheets = [sheet(37, 5), sheet(wide, 3)];
+        let mut textures = Vec::new();
+        for img in &sheets {
+            // SAFETY: `gl` is current (the contract of `new`); the data is
+            // width × height × 4 bytes (`RgbaImage`).
+            textures.push(unsafe {
+                let t = texture(gl)?;
+                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+                gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGBA8 as i32,
+                    img.width as i32,
+                    img.height as i32,
+                    0,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(&img.data)),
+                );
+                t
+            });
+        }
+        let mut found = FillCheck::default();
+        // Draw one sprite and compare; `false` when no pixel of it is on
+        // the canvas.
+        let mut run = |this: &mut Self,
+                       (w, h): (u32, u32),
+                       which: usize,
+                       dest: [f32; 4],
+                       scale: f32,
+                       src: [u16; 4],
+                       flags: u8,
+                       first: usize|
+         -> Result<bool, GlError> {
+            let img = &sheets[which];
+            let source = raster::Source::part(img, src, flags).ok_or_else(|| {
+                GlError::Draw(format!("sprite check: {src:?} is not on its sheet"))
+            })?;
+            let [x, y, dw, dh] = dest;
+            let Some(p) = raster::SpritePlace::new(x, y, dw, dh, scale, w, h) else {
+                return Ok(false);
+            };
+            let q = p.pixels();
+            let (across, down) = (p.walk_x(q.x0, source.w), p.walk_y(q.y0, source.h));
+            if across.span >= SPRITE_MAX_SPAN || down.span >= SPRITE_MAX_SPAN {
+                return Err(GlError::Draw(format!(
+                    "sprite check: {dest:?} x{scale} is beyond the shader's integers"
+                )));
+            }
+            let mut edges = vec![ints(0, 0, 1, 0); first];
+            edges.push(ints(across.first, across.rest, across.span, across.step));
+            edges.push(ints(down.first, down.rest, down.span, down.step));
+            edges.push(ints(
+                i64::from(q.x0),
+                i64::from(q.y0),
+                i64::from(source.x0),
+                i64::from(source.y0),
+            ));
+            this.instances.clear();
+            push(
+                &mut this.instances,
+                &Inst {
+                    quad: quad(&q),
+                    shape: [first as f32, 0.0, 0.0, 0.0],
+                    extra: [f32::from(flags), 0.0],
+                    color: 0,
+                    kind: KIND_SPRITE,
+                    clip: 0,
+                },
+            );
+            let built = Built {
+                batches: vec![(0, 1, Some(textures[which]))],
+                clip_table: vec![0.0; 8],
+                paths: PathAtlas::new(1, 1),
+                edges,
+                fills: 0,
+                coverage_paths: 0,
+            };
+            // SAFETY: `gl` is current (the contract of `new`).
+            unsafe { this.draw_built(gl, w, h, &built)? };
+            gl_error(gl, "sprite check")?;
+            let Some(page) = this.read_page(gl) else {
+                return Err(GlError::Draw("sprite check: no page".into()));
+            };
+            found.polygons += 1;
+            for py in 0..h {
+                for px in 0..w {
+                    let at = ((py * w + px) * 4) as usize;
+                    let inside =
+                        (q.x0..q.x1).contains(&(px as i32)) && (q.y0..q.y1).contains(&(py as i32));
+                    let want = if inside {
+                        let (mut i, mut j) = (
+                            p.column(px as i32, source.w) as u32,
+                            p.row(py as i32, source.h) as u32,
+                        );
+                        if source.mirror_x {
+                            i = source.w - 1 - i;
+                        }
+                        if source.mirror_y {
+                            j = source.h - 1 - j;
+                        }
+                        let mut t = img
+                            .pixel(source.x0 + i, source.y0 + j)
+                            .unwrap_or([0, 0, 0, 0]);
+                        t[0] = t[0].wrapping_add(skew);
+                        t
+                    } else {
+                        [255; 4]
+                    };
+                    found.pixels += 1;
+                    if page.data[at..at + 4] != want {
+                        found.differing += 1;
+                        if found.first.is_none() {
+                            found.first = Some(format!(
+                                "({px}, {py}) of {src:?} over {dest:?} x{scale} on {w}x{h}: {:?}, not {want:?}",
+                                &page.data[at..at + 4]
+                            ));
+                        }
+                    }
+                }
+            }
+            Ok(true)
+        };
+        let all = [0, 0, 37, 5];
+        let across = [0, 0, wide as u16, 3];
+        // (canvas, sheet, destination, scale, source, flags, table row)
+        type Case = ((u32, u32), usize, [f32; 4], f32, [u16; 4], u8, usize);
+        let fixed: [Case; 20] = [
+            ((side, side), 0, [3.0, 4.0, 37.0, 5.0], 1.0, all, 0, 0),
+            ((side, side), 0, [2.0, 3.0, 37.0, 5.0], 1.5, all, 0, 0),
+            ((side, side), 0, [1.0, 1.0, 37.0, 5.0], 1.25, all, 1, 0),
+            (
+                (side, side),
+                0,
+                [0.0, 2.0, 37.0, 5.0],
+                1.75,
+                all,
+                2,
+                EDGES_PER_ROW - 1,
+            ),
+            ((side, side), 0, [0.5, 0.25, 30.0, 40.0], 1.5, all, 3, 0),
+            (
+                (side, side),
+                0,
+                [-3.3, -2.7, 71.1, 68.9],
+                1.0,
+                [5, 1, 30, 3],
+                0,
+                0,
+            ),
+            (
+                (side, side),
+                0,
+                [10.2, 20.6, 9.7, 3.1],
+                2.0,
+                [1, 1, 35, 4],
+                1,
+                0,
+            ),
+            ((side, side), 0, [0.0, 0.0, 5.0, 2.0], 1.0, all, 0, 0),
+            (
+                (side, side),
+                0,
+                [-900.0, -700.0, 2100.0, 1650.0],
+                1.0,
+                all,
+                3,
+                0,
+            ),
+            (
+                (side, side),
+                0,
+                [-3_000_000.3, -2.0, 6_000_000.9, 70.0],
+                1.0,
+                all,
+                0,
+                0,
+            ),
+            (
+                (side, side),
+                0,
+                [-1.0, -5_000_000.6, 70.0, 10_000_001.3],
+                3.0,
+                all,
+                2,
+                0,
+            ),
+            (
+                (side, side),
+                0,
+                [-16_000_000.0, 0.0, 16_777_216.0, 64.0],
+                3.0,
+                all,
+                1,
+                0,
+            ),
+            (
+                (side, side),
+                1,
+                [0.0, 0.0, 64.0, 64.0],
+                1.0,
+                across,
+                0,
+                3 * EDGES_PER_ROW - 2,
+            ),
+            (
+                (side, side),
+                1,
+                [-8000.5, 1.0, 8192.0, 3.0],
+                1.0,
+                across,
+                0,
+                0,
+            ),
+            ((long, 2), 1, [0.0, 0.0, l, 2.0], 1.0, across, 0, 0),
+            ((long, 2), 1, [0.3, 0.0, l - 0.7, 2.0], 1.0, across, 1, 0),
+            ((long, 2), 1, [-0.4, 0.0, l * 0.75, 3.0], 1.5, across, 0, 0),
+            (
+                (long, 2),
+                1,
+                [-9_000_000.0, 0.0, 9_100_000.0, 2.0],
+                1.0,
+                across,
+                0,
+                0,
+            ),
+            (
+                (long, 2),
+                1,
+                [-3.0, -1.0, 16_000_000.0, 3.0],
+                4.0,
+                across,
+                1,
+                0,
+            ),
+            ((2, long), 0, [0.0, 0.2, 2.0, l - 0.9], 1.0, all, 2, 0),
+        ];
+        let mut result = Ok(());
+        for (canvas, which, dest, scale, src, flags, first) in fixed {
+            result = result.and_then(|()| {
+                match run(self, canvas, which, dest, scale, src, flags, first)? {
+                    true => Ok(()),
+                    false => Err(GlError::Draw(format!(
+                        "sprite check: {dest:?} x{scale} is not on its canvas"
+                    ))),
+                }
+            });
+        }
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut unit = move || {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
+        };
+        for i in 0..extra {
+            let canvas = [(side, side), (side, side), (long, 3), (3, long)][(i % 4) as usize];
+            let which = (i % 2) as usize;
+            let (iw, ih) = (sheets[which].width, sheets[which].height);
+            let sx = (unit() * iw as f32) as u32;
+            let sy = (unit() * ih as f32) as u32;
+            let sw = 1 + (unit() * (iw - sx) as f32) as u32;
+            let sh = 1 + (unit() * (ih - sy) as f32) as u32;
+            let src = [sx, sy, sw.min(iw - sx), sh.min(ih - sy)].map(|v| v as u16);
+            let scale = [1.0, 1.25, 1.5, 1.75, 2.0, 0.9, 3.0, 1.1][(unit() * 8.0) as usize % 8];
+            let reach = if i % 3 == 0 { 3000.0 } else { 30.0 };
+            let (cw, ch) = (canvas.0 as f32 / scale, canvas.1 as f32 / scale);
+            let x = -reach * unit() + unit() * cw * 0.5;
+            let y = -reach * unit() + unit() * ch * 0.5;
+            let dw = 0.5 + unit() * (cw + 2.0 * reach);
+            let dh = 0.5 + unit() * (ch + 2.0 * reach);
+            let flags = (unit() * 4.0) as u8 % 4;
+            result = result.and_then(|()| {
+                run(self, canvas, which, [x, y, dw, dh], scale, src, flags, 0).map(|_| ())
+            });
+        }
+        self.instances.clear();
+        self.stats = GlStats::default();
+        // SAFETY: `gl` is current (the contract of `new`); the textures and
+        // the page are this check's own.
+        unsafe {
+            for t in textures {
+                gl.delete_texture(t);
+            }
+            if let Some(p) = self.page.take() {
+                gl.delete_framebuffer(p.fbo);
+                gl.delete_texture(p.tex);
+            }
+        }
+        result.map(|()| found)
     }
 
     /// Whether the shader fills polygons from their edges: `Err` with
@@ -1375,6 +1806,70 @@ impl GlRaster {
                                 );
                             }
                         },
+                        Op::Sprite {
+                            x,
+                            y,
+                            w,
+                            h,
+                            resource_id,
+                            src,
+                            flags,
+                        } => {
+                            // One the software pass could not draw left no
+                            // footprint and never comes here; the image and
+                            // the rectangle are asked for again all the
+                            // same, as this is where the texels are named
+                            // (SPEC-D.3.4).
+                            let Ok(img) = images.get(*resource_id) else {
+                                continue;
+                            };
+                            let Some(source) = raster::Source::part(img, *src, *flags) else {
+                                continue;
+                            };
+                            let Some(p) = raster::SpritePlace::new(*x, *y, *w, *h, s, cw, ch)
+                            else {
+                                continue;
+                            };
+                            let Some(q) = p.pixels().intersect(&fp) else {
+                                continue;
+                            };
+                            if self.sprites_failed.is_some() {
+                                return Err(GlError::Unsupported(
+                                    "a sprite, on a context whose integers are not the reference's",
+                                ));
+                            }
+                            let across = p.walk_x(q.x0, source.w);
+                            let down = p.walk_y(q.y0, source.h);
+                            if across.span >= SPRITE_MAX_SPAN
+                                || down.span >= SPRITE_MAX_SPAN
+                                || edges.len() + 3 > most_edges
+                            {
+                                return Err(GlError::Unsupported(
+                                    "a sprite beyond the shader's integers",
+                                ));
+                            }
+                            let first = edges.len();
+                            edges.push(ints(across.first, across.rest, across.span, across.step));
+                            edges.push(ints(down.first, down.rest, down.span, down.step));
+                            edges.push(ints(
+                                i64::from(q.x0),
+                                i64::from(q.y0),
+                                i64::from(source.x0),
+                                i64::from(source.y0),
+                            ));
+                            image_tex = Some(self.image(gl, images, *resource_id, img)?);
+                            push(
+                                &mut self.instances,
+                                &Inst {
+                                    quad: quad(&q),
+                                    shape: [first as f32, 0.0, 0.0, 0.0],
+                                    extra: [f32::from(*flags), 0.0],
+                                    color: 0,
+                                    kind: KIND_SPRITE,
+                                    clip,
+                                },
+                            );
+                        }
                         Op::Text { .. } => {
                             let Some(Some(t)) = f.text_ops.get(i) else {
                                 continue;

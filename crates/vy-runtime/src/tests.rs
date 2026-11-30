@@ -44,8 +44,8 @@ fn host_logs(rt: &Runtime) -> Vec<String> {
         .collect()
 }
 
-/// SPEC-5.2.1..5.2.13: every import in `vy_abi::IMPORTS` is linked with its exact signature,
-/// and nothing else is (SPEC-2.1.3).
+/// SPEC-5.2.1..5.2.13, SPEC-D.2.1: every import of the ABI, the 32 of 1.0 and what 1.1 adds,
+/// is linked with its exact signature, and nothing else is (SPEC-2.1.3).
 #[test]
 fn spec_5_2_all_imports_linked() {
     let mut linker: Linker<Host> = Linker::new(engine());
@@ -53,7 +53,7 @@ fn spec_5_2_all_imports_linked() {
     let limits = StoreLimitsBuilder::new().build();
     let mut store = Store::new(engine(), Host::new(limits, Options::default()));
     let mut linked = 0;
-    for sig in vy_abi::IMPORTS {
+    for (sig, _) in vy_abi::imports() {
         let ext = linker
             .get(&mut store, vy_abi::IMPORT_MODULE, sig.name)
             .unwrap_or_else(|e| panic!("import {} not linked: {e}", sig.name));
@@ -81,8 +81,9 @@ fn spec_5_2_all_imports_linked() {
         );
         linked += 1;
     }
-    assert_eq!(linked, vy_abi::IMPORTS.len());
-    assert_eq!(linker.iter(&mut store).count(), vy_abi::IMPORTS.len());
+    assert_eq!(linked, vy_abi::IMPORTS.len() + vy_abi::IMPORTS_1_1.len());
+    assert_eq!(linked, 33);
+    assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
 /// SPEC-5.2.2, SPEC-6.2.1: a frame is wanted only after request_frame, an event
@@ -4184,31 +4185,315 @@ fn spec_5_3_3_an_aborted_call_is_recognised_by_its_text() {
     }
 }
 
+/// A module that calls `dl_sprite` once a frame with a fixed destination
+/// and with the resource id, source rectangle and flags the test has
+/// set through events (kind 1000: `sx, sy, sw, sh`; kind 1001: id, flags),
+/// and returns the status. `dt_ms` 0 calls it inside a list of its own,
+/// 1 outside any list, and 2 in a list that already holds 65 536 opcodes.
+fn sprite_module() -> Vec<u8> {
+    wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "dl_clip_push" (func $dl_clip_push (param f32 f32 f32 f32 f32) (result i32)))
+            (import "vy" "dl_clip_pop" (func $dl_clip_pop (result i32)))
+            (import "vy" "dl_sprite" (func $dl_sprite
+                (param f32 f32 f32 f32 i32 i32 i32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (global $id (mut i32) (i32.const 1))
+            (global $flags (mut i32) (i32.const 0))
+            (global $sx (mut i32) (i32.const 0))
+            (global $sy (mut i32) (i32.const 0))
+            (global $sw (mut i32) (i32.const 1))
+            (global $sh (mut i32) (i32.const 1))
+            {INIT_OK}
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.eq (local.get 0) (i32.const 1000)) (then
+                    (global.set $sx (local.get 1))
+                    (global.set $sy (local.get 2))
+                    (global.set $sw (local.get 3))
+                    (global.set $sh (local.get 4))))
+                (if (i32.eq (local.get 0) (i32.const 1001)) (then
+                    (global.set $id (local.get 1))
+                    (global.set $flags (local.get 2))))
+                i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32)
+                (local $r i32) (local $i i32)
+                (if (i32.ne (local.get 0) (i32.const 1)) (then (drop (call $dl_begin))))
+                (if (i32.eq (local.get 0) (i32.const 2)) (then
+                    (loop $more
+                        (drop (call $dl_clip_push
+                            (f32.const 0) (f32.const 0) (f32.const 9) (f32.const 9) (f32.const 0)))
+                        (drop (call $dl_clip_pop))
+                        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                        (br_if $more (i32.lt_u (local.get $i) (i32.const 32768))))))
+                (local.set $r (call $dl_sprite
+                    (f32.const 1.5) (f32.const 2) (f32.const 30) (f32.const 20)
+                    (global.get $id)
+                    (global.get $sx) (global.get $sy) (global.get $sw) (global.get $sh)
+                    (global.get $flags)))
+                (if (i32.ne (local.get 0) (i32.const 1)) (then (drop (call $dl_end))))
+                local.get $r)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+    ))
+}
+
+/// A 13 x 11 picture, a file that is no image, and nothing behind id 3.
+fn sprite_options() -> Options {
+    let mut picture = vy_render::RgbaImage::new(13, 11);
+    for (i, p) in picture.data.chunks_exact_mut(4).enumerate() {
+        p.copy_from_slice(&[(i % 13 * 19) as u8, (i / 13 * 23) as u8, i as u8, 255]);
+    }
+    Options {
+        resources: vec![
+            vy_render::Resource::with_size(picture.encode_png().unwrap(), 13, 11),
+            vy_render::Resource::new(b"not an image".to_vec()),
+        ],
+        ..Options::default()
+    }
+}
+
+/// One frame of the sprite module with these arguments: the status
+/// `dl_sprite` gave and the list the frame left.
+fn sprite_call(rt: &mut Runtime, dt: i32, id: i32, src: [i32; 4], flags: i32) -> (i32, Vec<u8>) {
+    rt.event(1000, src[0], src[1], src[2], src[3]).unwrap();
+    rt.event(1001, id, flags, 0, 0).unwrap();
+    let dl = rt.frame_with_dt(dt).unwrap().to_vec();
+    (rt.last_frame().ops_reported, dl)
+}
+
 /// SPEC-4.3.4: a module whose manifest says 1.0 and that imports
-/// `dl_sprite` is refused before loading; the same module under a
-/// manifest that says 1.1 loads.
+/// `dl_sprite` is refused before loading, and the refusal names the import
+/// and both versions; the same module under a manifest that says 1.1
+/// loads, and a module of 1.0 imports loads under either. SPEC-4.3.3: a
+/// manifest that declares a minor version this client does not have is
+/// refused whatever the module imports.
 #[test]
-#[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
 fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
-    unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    let sprite = sprite_module();
+    let image = image_module();
+    assert_eq!(check_abi_bytes(&sprite).unwrap().abi_minor_needed(), 1);
+    assert_eq!(check_abi_bytes(&image).unwrap().abi_minor_needed(), 0);
+    let load = |bytes: &[u8], abi_minor: u32| {
+        let options = Options {
+            abi_minor,
+            ..Options::default()
+        };
+        Runtime::load(bytes, &sha256(bytes), options).map(|_| ())
+    };
+    assert_eq!(Options::default().abi_minor, vy_abi::ABI_MINOR);
+    assert!(load(&sprite, 1).is_ok());
+    assert!(load(&image, 0).is_ok() && load(&image, 1).is_ok());
+    match load(&sprite, 0) {
+        Err(Error::Abi(report)) => assert_eq!(
+            report.problems,
+            ["import vy::dl_sprite is ABI 1.1 but the manifest declares 1.0 (SPEC-4.3.4)"]
+        ),
+        other => panic!("a 1.0 module importing dl_sprite: {other:?}"),
+    }
+    for bytes in [&sprite, &image] {
+        match load(bytes, 2) {
+            Err(Error::Abi(report)) => assert_eq!(
+                report.problems,
+                ["the manifest declares ABI 1.2; this client has 1.1 and the page needs a newer one (SPEC-4.3.3)"]
+            ),
+            other => panic!("a manifest newer than the client: {other:?}"),
+        }
+    }
 }
 
-/// SPEC-D.2.1: `dl_sprite` appends one SPRITE to the open list, needs
-/// no capability, and decodes the image at first use as `dl_image`
-/// does (SPEC-6.5.1).
+/// SPEC-D.2.1: `dl_sprite` appends one SPRITE to the open list with the
+/// fields it was given, needs no capability, decodes the image at its
+/// first use and only then, as `dl_image` does (SPEC-6.5.1), and charges
+/// the frame for the opcode's bytes alone; the op reaches the pixels
+/// through the runtime's image cache.
 #[test]
-#[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
 fn spec_d_2_1_dl_sprite_appends_a_sprite() {
-    unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    let bytes = sprite_module();
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), sprite_options()).unwrap();
+    rt.init(40, 30, 1.0).unwrap();
+    assert_eq!(rt.image_cache().decodes(), 0, "nothing decoded before use");
+    for (src, flags) in [([2, 3, 4, 5], 0), ([0, 0, 13, 11], 3), ([12, 10, 1, 1], 1)] {
+        let (status, dl) = sprite_call(&mut rt, 0, 1, src, flags);
+        assert_eq!(status, err::OK);
+        assert_eq!(dl.len(), 28 + 1, "one SPRITE and END");
+        assert_eq!(
+            vy_dl::decode(&dl).unwrap(),
+            [vy_dl::Op::Sprite {
+                x: 1.5,
+                y: 2.0,
+                w: 30.0,
+                h: 20.0,
+                resource_id: 1,
+                src: src.map(|v| v as u16),
+                flags: flags as u8,
+            }]
+        );
+        assert_eq!(
+            rt.image_cache().decodes(),
+            1,
+            "decoded once, at the first call"
+        );
+        assert_eq!(
+            rt.last_frame().host_fuel,
+            (28 + 1) * FUEL_PER_HOST_BYTE,
+            "only the SPRITE op and END are charged, decoding is not"
+        );
+    }
+    assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
+    // The last list: the picture's bottom right pixel over the destination.
+    let img = vy_render::render(
+        rt.display_list(),
+        40,
+        30,
+        1.0,
+        &mut TextEngine::new(),
+        rt.image_cache(),
+    )
+    .unwrap()
+    .image;
+    let corner = [(142 % 13 * 19) as u8, (142 / 13 * 23) as u8, 142, 255];
+    assert_eq!(img.pixel(10, 10).unwrap(), corner);
+    assert_eq!(
+        img.pixel(1, 10).unwrap(),
+        corner,
+        "the pixel whose centre is the left edge"
+    );
+    assert_eq!(
+        img.pixel(0, 10).unwrap(),
+        [255; 4],
+        "left of the destination"
+    );
 }
 
-/// SPEC-D.2.2: `E_DL_STATE`, `E_DL_FULL`, `E_RESOURCE` and `E_ARG` in
-/// that order; source rectangles on and past every edge, negative
-/// values, zero sizes, values past 65 535, sums that would wrap and
-/// every unknown flag bit are `E_ARG`, and a refused call leaves the
-/// list as it was.
+/// SPEC-D.2.2: `dl_sprite` answers `E_DL_STATE`, `E_DL_FULL`, `E_RESOURCE`
+/// and `E_ARG` in that order, whatever else is wrong with the call. Source
+/// rectangles on every edge of the image are fine and past any edge are
+/// `E_ARG`, as are negative values, empty rectangles, values whose low 16
+/// bits alone would look right, sums that would wrap in 32 bits, and
+/// every flag bit but 0 and 1. A refused call leaves the list as it was
+/// and is logged (SPEC-6.1.6).
 #[test]
-#[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
 fn spec_d_2_2_dl_sprite_refuses_what_it_cannot_draw() {
-    unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+    let bytes = sprite_module();
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), sprite_options()).unwrap();
+    rt.init(40, 30, 1.0).unwrap();
+    let sprites = |dl: &[u8]| {
+        vy_dl::decode(dl)
+            .unwrap()
+            .iter()
+            .filter(|op| matches!(op, vy_dl::Op::Sprite { .. }))
+            .count()
+    };
+    let (max, min) = (i32::MAX, i32::MIN);
+
+    // On the image, edge to edge: fine.
+    for (src, flags) in [
+        ([0, 0, 13, 11], 0),
+        ([12, 10, 1, 1], 3),
+        ([0, 10, 13, 1], 1),
+        ([12, 0, 1, 11], 2),
+        ([5, 5, 8, 6], 0),
+    ] {
+        let (status, dl) = sprite_call(&mut rt, 0, 1, src, flags);
+        assert_eq!(
+            (status, sprites(&dl)),
+            (err::OK, 1),
+            "{src:?} flags {flags}"
+        );
+    }
+    assert!(host_logs(&rt).is_empty());
+
+    // The source rectangle: E_ARG.
+    let rectangles = [
+        [0, 0, 14, 11],
+        [0, 0, 13, 12],
+        [1, 0, 13, 11],
+        [0, 1, 13, 11],
+        [13, 0, 1, 1],
+        [0, 11, 1, 1],
+        [-1, 0, 1, 1],
+        [0, -1, 1, 1],
+        [-1, -1, 14, 12],
+        [0, 0, 0, 11],
+        [0, 0, 13, 0],
+        [0, 0, -1, 11],
+        [0, 0, 13, -11],
+        [5, 5, 9, 1],
+        [5, 5, 1, 7],
+        // The low 16 bits alone are a rectangle on the image.
+        [65536, 0, 13, 11],
+        [0, 65536, 13, 11],
+        [0, 0, 65536 + 13, 11],
+        [0, 0, 13, 65536 + 11],
+        // Sums that wrap in 32 bits.
+        [max, 0, 1, 1],
+        [0, max, 1, 1],
+        [1, 0, max, 1],
+        [0, 1, 1, max],
+        [max, max, max, max],
+        [min, 0, 13, 11],
+        [0, 0, min, 11],
+        [min, min, min, min],
+    ];
+    for src in rectangles {
+        for flags in [0, 3] {
+            let before = host_logs(&rt).len();
+            let (status, dl) = sprite_call(&mut rt, 0, 1, src, flags);
+            assert_eq!(
+                (status, dl.len()),
+                (err::E_ARG, 1),
+                "{src:?}: an empty list"
+            );
+            assert_eq!(host_logs(&rt)[before..], ["dl_sprite: E_ARG"], "{src:?}");
+        }
+    }
+
+    // The flags: only bits 0 and 1 mean anything.
+    let mut flags: Vec<i32> = (2..32).map(|bit| 1 << bit).collect();
+    flags.extend([4 | 3, 0x100, 0x101, 0x1_0000, -1, max, min | 1]);
+    for f in flags {
+        let (status, dl) = sprite_call(&mut rt, 0, 1, [0, 0, 13, 11], f);
+        assert_eq!((status, dl.len()), (err::E_ARG, 1), "flags {f:#x}");
+    }
+
+    // The resource: E_RESOURCE, before the rectangle and the flags are
+    // looked at.
+    for id in [0, 2, 3, -1, 65536 + 1, max, min] {
+        for (src, flags) in [([0, 0, 13, 11], 0), ([0, 0, 99, 99], 4)] {
+            let (status, dl) = sprite_call(&mut rt, 0, id, src, flags);
+            assert_eq!((status, dl.len()), (err::E_RESOURCE, 1), "id {id}");
+            assert_eq!(host_logs(&rt).last().unwrap(), "dl_sprite: E_RESOURCE");
+        }
+    }
+
+    // A full list: E_DL_FULL before the resource is looked at, and the
+    // list keeps its 65 536 opcodes and no sprite.
+    for (id, src, flags) in [(1, [0, 0, 13, 11], 0), (0, [0, 0, 99, 99], 4)] {
+        let (status, dl) = sprite_call(&mut rt, 2, id, src, flags);
+        assert_eq!(status, err::E_DL_FULL, "id {id}");
+        assert_eq!(vy_dl::decode(&dl).unwrap().len(), 65_536);
+        assert_eq!(sprites(&dl), 0);
+        assert_eq!(host_logs(&rt).last().unwrap(), "dl_sprite: E_DL_FULL");
+        // 65 536 opcodes are more than a frame's budget, and two such
+        // frames in a row would suspend the page (SPEC-5.3.3): one that
+        // fits in between.
+        assert_eq!(sprite_call(&mut rt, 0, 1, [0, 0, 1, 1], 0).0, err::OK);
+    }
+
+    // No open list: E_DL_STATE before anything else.
+    for (id, src, flags) in [(1, [0, 0, 13, 11], 0), (0, [0, 0, 99, 99], 4)] {
+        let before = rt.display_list().to_vec();
+        let (status, dl) = sprite_call(&mut rt, 1, id, src, flags);
+        assert_eq!(status, err::E_DL_STATE, "id {id}");
+        assert_eq!(dl, before, "the frame made no list");
+        assert_eq!(host_logs(&rt).last().unwrap(), "dl_sprite: E_DL_STATE");
+    }
+    assert_eq!(
+        rt.image_cache().decodes(),
+        2,
+        "the picture and the file that is none"
+    );
 }

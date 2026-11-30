@@ -1480,7 +1480,7 @@ impl Shell {
                 RandomSource::ChaCha20(keybytes),
             )
         };
-        let (net_origins, storage_quota_bytes, memory_max_pages) = match &page.manifest {
+        let (net_origins, storage_quota_bytes, memory_max_pages, abi_minor) = match &page.manifest {
             Some(m) => (
                 m.capabilities
                     .net
@@ -1493,11 +1493,18 @@ impl Shell {
                     .map(|s| u64::from(s.quota_kb) * 1024)
                     .unwrap_or(vy_runtime::DEFAULT_STORAGE_QUOTA_BYTES),
                 m.memory_max,
+                // What the tab process holds the module to (SPEC-4.3.4),
+                // and refuses outright when it is newer than the client
+                // (SPEC-4.3.3).
+                m.abi.minor,
             ),
             None => (
                 Vec::new(),
                 vy_runtime::DEFAULT_STORAGE_QUOTA_BYTES,
                 vy_runtime::DEFAULT_MEMORY_MAX_PAGES,
+                // A module opened with no manifest declares nothing: it
+                // may use all this client has.
+                vy_abi::ABI_MINOR,
             ),
         };
         let generation = self.tab(id).map_or(0, |t| t.generation);
@@ -1559,6 +1566,7 @@ impl Shell {
                 let request = LoadRequest {
                     wasm: page.wasm,
                     sha256: page.sha256,
+                    abi_minor,
                     memory_max_pages,
                     capabilities: pack_capabilities(tab.capabilities()),
                     resources: page.resources,
@@ -2297,13 +2305,28 @@ impl Shell {
                     }
                 }
                 State::Rejected(reason) => {
+                    // A page made for a later minor version than this
+                    // client has (SPEC-4.3.3) says so, above its fallback
+                    // or as the error's title: the reader should know that
+                    // a newer client would show the page itself.
+                    let newer = t.manifest.as_ref().map(|m| m.abi).filter(|abi| {
+                        abi.major == vy_abi::ABI_MAJOR && abi.minor > vy_abi::ABI_MINOR
+                    });
                     if let Some(fb) = t.manifest.as_ref().and_then(|m| m.fallback.as_deref()) {
-                        blocks = markdown::parse(fb);
+                        let mut shown = markdown::parse(fb);
+                        if let Some(abi) = newer {
+                            shown.insert(0, Block::Paragraph(needs_newer_client(abi)));
+                        }
+                        blocks = shown;
                         PageView::Fallback(&blocks)
                     } else {
                         detail = reason.clone();
                         PageView::Error {
-                            title: "Modulen avvisades",
+                            title: if newer.is_some() {
+                                "Sidan kräver en nyare Vy"
+                            } else {
+                                "Modulen avvisades"
+                            },
                             detail: &detail,
                             external: None,
                         }
@@ -4473,6 +4496,18 @@ fn retire_process(
 }
 
 /// The tab with `id` among `tabs`.
+/// What a page made for a later minor ABI version than this client's says
+/// in place of itself (SPEC-4.3.3): which version it needs and which this
+/// client has.
+fn needs_newer_client(abi: vy_manifest::AbiVersion) -> String {
+    format!(
+        "Sidan är gjord för en nyare Vy (ABI {abi}; den här klienten har {}.{}). \
+         En nyare klient visar sidan själv; det här är vad den visar i stället.",
+        vy_abi::ABI_MAJOR,
+        vy_abi::ABI_MINOR
+    )
+}
+
 fn find_tab(tabs: &mut [Tab], id: TabId) -> Option<&mut Tab> {
     tabs.iter_mut().find(|t| t.id == id)
 }

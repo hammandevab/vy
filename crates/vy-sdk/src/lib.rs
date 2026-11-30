@@ -46,7 +46,7 @@ pub use api::{
 pub use app::{App, Window};
 pub use error::VyError;
 pub use event::{Capability, Event, Modifiers};
-pub use frame::{Fit, Frame, Path};
+pub use frame::{Fit, Frame, Mirror, Path, Source};
 pub use sem::{NodeId, Role, Sem};
 
 /// Fixed-point helper: the ABI carries lengths as integers × 100.
@@ -189,7 +189,7 @@ pub mod prelude {
     pub use crate::app::{App, Window};
     pub use crate::error::VyError;
     pub use crate::event::{Capability, Event, Modifiers};
-    pub use crate::frame::{Fit, Frame, Path};
+    pub use crate::frame::{Fit, Frame, Mirror, Path, Source};
     pub use crate::sem::{NodeId, Role, Sem};
     pub use crate::{Color, Font, Rect, ResourceId, Size, StyleId};
 }

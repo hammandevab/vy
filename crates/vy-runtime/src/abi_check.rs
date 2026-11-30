@@ -34,6 +34,32 @@ pub struct AbiReport {
 }
 
 impl AbiReport {
+    /// The lowest minor ABI version that has every import the module
+    /// makes from namespace `vy`: what its manifest must declare at least
+    /// (SPEC-4.3.4). Imports the ABI does not know count for nothing here;
+    /// they are problems already.
+    pub fn abi_minor_needed(&self) -> u32 {
+        self.imports
+            .iter()
+            .filter_map(|name| vy_abi::import_since(name))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Add a problem for every import that a minor version later than
+    /// `declared` added (SPEC-4.3.4).
+    pub fn newer_than(&mut self, declared: u32) {
+        for name in &self.imports {
+            if let Some(since) = vy_abi::import_since(name).filter(|&m| m > declared) {
+                self.problems.push(format!(
+                    "import vy::{name} is ABI {major}.{since} but the manifest declares \
+                     {major}.{declared} (SPEC-4.3.4)",
+                    major = vy_abi::ABI_MAJOR
+                ));
+            }
+        }
+    }
+
     /// True when no problems were found.
     pub fn ok(&self) -> bool {
         self.problems.is_empty()
@@ -52,10 +78,13 @@ impl std::fmt::Display for AbiReport {
         for w in &self.warnings {
             writeln!(f, "warning: {w}")?;
         }
+        // The lowest version that has every import the module makes: what
+        // its manifest has to say, at least (SPEC-4.3.4).
+        let abi = format!("ABI {}.{}", vy_abi::ABI_MAJOR, self.abi_minor_needed());
         if self.problems.is_empty() {
-            writeln!(f, "ABI 1.0: OK")
+            writeln!(f, "{abi}: OK")
         } else {
-            writeln!(f, "ABI 1.0: {} problem(s)", self.problems.len())?;
+            writeln!(f, "{abi}: {} problem(s)", self.problems.len())?;
             for p in &self.problems {
                 writeln!(f, "  - {p}")?;
             }

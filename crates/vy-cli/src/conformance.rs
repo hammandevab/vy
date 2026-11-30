@@ -1101,6 +1101,7 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         height: case.height,
         scale: case.scale,
         frames: case.frames,
+        abi_minor: manifest.abi.minor,
         memory_max_pages: manifest.memory_max,
         capabilities: case.capabilities,
         resources: &resources,

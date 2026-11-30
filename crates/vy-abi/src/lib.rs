@@ -7,8 +7,8 @@
 
 /// ABI major version.
 pub const ABI_MAJOR: u32 = 1;
-/// ABI minor version.
-pub const ABI_MINOR: u32 = 0;
+/// ABI minor version: 1 since the additions of SPEC appendix D (SPEC-D.1.1).
+pub const ABI_MINOR: u32 = 1;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -346,6 +346,17 @@ pub mod fit {
     pub const MAX: i32 = 2;
 }
 
+/// `flags` of `dl_sprite` and `SPRITE` (SPEC-D.3.3), since ABI 1.1.
+pub mod sprite {
+    /// Bit 0: mirror horizontally, left for right.
+    pub const MIRROR_X: i32 = 1;
+    /// Bit 1: mirror vertically, top for bottom.
+    pub const MIRROR_Y: i32 = 2;
+    /// Every bit that means something; any other bit set is `E_ARG`
+    /// (SPEC-D.2.2).
+    pub const KNOWN: i32 = MIRROR_X | MIRROR_Y;
+}
+
 /// Capability ids as delivered in `KIND_CAPABILITY` events (SPEC-A.4.1,
 /// SPEC-A.2.1), in the order of SPEC-8.2.1.
 pub mod cap {
@@ -584,6 +595,9 @@ pub mod op {
     pub const CLIP_POP: u8 = 0x06;
     // 0x07 (`LINE`) and 0x08 (`SHADOW`) were withdrawn before the freeze and
     // stay reserved: no import produced them (SPEC-C.1.1, SPEC-C.1.3).
+    /// Part of an image, since ABI 1.1: x, y, w, h: f32; resource_id: u16;
+    /// sx, sy, sw, sh: u16; flags: u8 (SPEC-D.3.1).
+    pub const SPRITE: u8 = 0x09;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -649,6 +663,14 @@ pub mod op {
 
     /// Opcode bytes that are reserved and never appear in a 1.x list.
     pub const RESERVED: [u8; 2] = [0x07, 0x08];
+
+    /// The opcodes ABI 1.1 adds to [`ALL`] (SPEC-D.3.1).
+    pub const ADDED_1_1: [Desc; 1] = [Desc {
+        code: SPRITE,
+        name: "SPRITE",
+        fields: "x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; flags: u8",
+        bytes: "28",
+    }];
 }
 
 /// Hard limits enforced by the host (SPEC-6.1.4, SPEC-6.1.6, SPEC-9.3.1).
@@ -794,7 +816,9 @@ pub const EXPORTS: &[Sig] = &[
     },
 ];
 
-/// Every import the host provides in namespace `vy` (SPEC-5.2.1..5.2.13).
+/// The 32 imports of ABI 1.0 in namespace `vy` (SPEC-5.2.1..5.2.13): frozen,
+/// and what `docs/ABI-1.0.md` lists. A later minor version adds a table of
+/// its own ([`IMPORTS_1_1`]); [`imports`] gives them all.
 pub const IMPORTS: &[Sig] = &[
     // lifecycle (SPEC-5.2.1)
     Sig {
@@ -1002,9 +1026,33 @@ pub const IMPORTS: &[Sig] = &[
     },
 ];
 
-/// Look up an import signature by name.
+/// The imports ABI 1.1 adds, numbered on from the 32 of 1.0: the first is
+/// import 33 (SPEC-D.2.1).
+pub const IMPORTS_1_1: &[Sig] = &[Sig {
+    name: "dl_sprite",
+    params: &[F32, F32, F32, F32, I32, I32, I32, I32, I32, I32],
+    result: Some(I32),
+    args: "x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32",
+}];
+
+/// Every import of this ABI in number order, each with the minor version
+/// that added it.
+pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
+    IMPORTS
+        .iter()
+        .map(|s| (s, 0))
+        .chain(IMPORTS_1_1.iter().map(|s| (s, 1)))
+}
+
+/// Look up an import signature by name, in any minor version.
 pub fn import(name: &str) -> Option<&'static Sig> {
-    IMPORTS.iter().find(|s| s.name == name)
+    imports().map(|(s, _)| s).find(|s| s.name == name)
+}
+
+/// The minor version that added import `name` (SPEC-4.3.4): a module
+/// whose manifest declares an older one may not import it.
+pub fn import_since(name: &str) -> Option<u32> {
+    imports().find(|(s, _)| s.name == name).map(|(_, m)| m)
 }
 
 /// Look up an export signature by name.
@@ -1092,7 +1140,7 @@ mod tests {
     /// SPEC-5.2.1: abi_version encodes MAJOR*100+MINOR.
     #[test]
     fn spec_5_2_1_abi_version_encoding() {
-        assert_eq!(ABI_VERSION, 100);
+        assert_eq!(ABI_VERSION, 101);
         assert!(import("abi_version").is_some());
         assert!(import("log").is_some());
         assert!(import("request_frame").is_some());
@@ -1511,18 +1559,71 @@ mod tests {
 
     /// SPEC-D.1.1: ABI 1.1 answers 101 and minor 1, and every import,
     /// opcode and code of 1.0 is still there with the same signature and
-    /// number.
+    /// number: the tables of 1.0 are untouched and 1.1 only appends.
+    /// `docs/ABI-1.0.md`, generated from the 1.0 tables alone, is the byte
+    /// for byte check (`spec_5_3_5_abi_listing_is_frozen` in `vy-cli`).
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_d_1_1_abi_1_1_only_adds() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 1, 101));
+        assert_eq!(IMPORTS.len(), 32);
+        let all: [(&Sig, u32); 33] = {
+            let mut it = imports();
+            core::array::from_fn(|_| it.next().unwrap())
+        };
+        assert_eq!(imports().count(), 33);
+        for (i, (sig, minor)) in all.iter().enumerate() {
+            if i < 32 {
+                assert_eq!((**sig, *minor), (IMPORTS[i], 0), "import {}", i + 1);
+            } else {
+                assert_eq!(*minor, 1, "{}", sig.name);
+                assert!(IMPORTS.iter().all(|s| s.name != sig.name), "{}", sig.name);
+            }
+            assert_eq!(import(sig.name), Some(*sig));
+            assert_eq!(import_since(sig.name), Some(*minor));
+        }
+        assert_eq!(import_since("dl_image"), Some(0));
+        assert_eq!(import_since("no_such_import"), None);
+        // The opcodes of 1.0 keep their bytes; what 1.1 adds takes new ones,
+        // never a reserved one.
+        assert_eq!(
+            op::ALL.map(|o| o.code),
+            [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0xFF]
+        );
+        for added in op::ADDED_1_1 {
+            assert!(op::ALL
+                .iter()
+                .all(|o| o.code != added.code && o.name != added.name));
+            assert!(!op::RESERVED.contains(&added.code), "{}", added.name);
+        }
     }
 
     /// SPEC-D.2.1: `dl_sprite` is import 33 with four `f32` and six `i32`
     /// parameters and an `i32` result, and it is the only import 1.1 adds.
+    /// SPEC-D.3.1, SPEC-D.3.3: its opcode is 0x09 and its flags are bits 0
+    /// and 1.
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_d_2_1_dl_sprite_signature() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        assert_eq!(IMPORTS_1_1.len(), 1);
+        let (sig, minor) = imports().nth(32).unwrap();
+        assert_eq!((sig.name, minor), ("dl_sprite", 1));
+        assert_eq!(
+            sig.params,
+            [F32, F32, F32, F32, I32, I32, I32, I32, I32, I32]
+        );
+        assert_eq!(sig.result, Some(I32));
+        assert_eq!(
+            sig.args,
+            "x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32"
+        );
+        assert_eq!(sig.args.split(", ").count(), sig.params.len());
+        assert_eq!(op::SPRITE, 0x09);
+        assert_eq!(
+            op::ADDED_1_1.map(|o| (o.code, o.name, o.bytes)),
+            [(0x09, "SPRITE", "28")]
+        );
+        assert_eq!(
+            (sprite::MIRROR_X, sprite::MIRROR_Y, sprite::KNOWN),
+            (1, 2, 3)
+        );
     }
 }

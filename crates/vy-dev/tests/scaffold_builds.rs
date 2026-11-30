@@ -79,6 +79,7 @@ fn start(project: &Path, wasm: &[u8]) -> vy_runtime::Runtime {
     let problems = manifest.validate(wasm, &[] as &[Vec<u8>]);
     assert!(problems.is_empty(), "{problems:?}");
     let options = vy_runtime::Options {
+        abi_minor: manifest.abi.minor,
         memory_max_pages: manifest.memory_max,
         capabilities: vy_runtime::Capabilities::from_names(["ime"]).unwrap(),
         ..vy_runtime::Options::default()

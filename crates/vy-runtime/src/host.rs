@@ -23,7 +23,7 @@
 use crate::rng::Rng;
 use crate::{ClockSource, Transport, FUEL_PER_HOST_BYTE};
 use std::collections::{BTreeMap, HashSet};
-use vy_abi::{cap, err, fit, level, limits, method, ABI_VERSION};
+use vy_abi::{cap, err, fit, level, limits, method, sprite, ABI_VERSION};
 use vy_dl::DisplayList;
 use vy_render::{pack_x100, ImageCache, TextEngine};
 use wasmtime::{Caller, Linker, Memory, StoreLimits, Trap};
@@ -403,6 +403,7 @@ impl Host {
             fetch: canned,
             net_origins,
             clipboard,
+            abi_minor: _,
             memory_max_pages: _,
             compile_cache: _,
             clock,
@@ -696,7 +697,7 @@ fn style_u16(style_id: i32) -> Result<u16, Fault> {
 
 /// Define every import of namespace `vy` (SPEC-5.2.1..5.2.13).
 ///
-/// The names and signatures are exactly `vy_abi::IMPORTS`; wasmtime checks the
+/// The names and signatures are exactly `vy_abi::imports()`; wasmtime checks the
 /// signatures when a module is instantiated, and `tests::spec_5_2_all_imports_linked`
 /// checks that nothing is missing.
 pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
@@ -875,6 +876,69 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                 let code = match result {
                     Ok(()) => err::OK,
                     Err(fault) => host.refuse("dl_image", &fault),
+                };
+                host.charge(host.dl.bytes().len().saturating_sub(before));
+                code
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_sprite",
+        |mut c: Caller<'_, Host>,
+         x: f32,
+         y: f32,
+         w: f32,
+         h: f32,
+         resource_id: i32,
+         sx: i32,
+         sy: i32,
+         sw: i32,
+         sh: i32,
+         flags: i32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| {
+                let before = host.dl.bytes().len();
+                let result = (|| {
+                    // Tried in the order SPEC-D.2.2 gives, so that a page
+                    // sees the same code from every client.
+                    if !host.dl.is_open() {
+                        return Err(Fault::Code(err::E_DL_STATE));
+                    }
+                    if host.dl.op_count() >= limits::MAX_OPS_PER_FRAME {
+                        return Err(Fault::Code(err::E_DL_FULL));
+                    }
+                    // As `dl_image`: index 0 is the module itself
+                    // (SPEC-4.5.1), and the image is decoded at its first
+                    // use, outside the frame budget (SPEC-6.5.1).
+                    let id = match u16::try_from(resource_id) {
+                        Ok(id) if id > 0 && usize::from(id) <= host.images.resource_count() => id,
+                        _ => return Err(Fault::Code(err::E_RESOURCE)),
+                    };
+                    host.images.ensure(id);
+                    let (iw, ih) = match host.images.get(id) {
+                        Ok(img) => (i64::from(img.width), i64::from(img.height)),
+                        Err(e) => {
+                            host.host_log(format!("dl_sprite: resource {id}: {e}"));
+                            return Err(Fault::Code(e.code()));
+                        }
+                    };
+                    // In 64 bits no sum of two `i32` wraps. A rectangle
+                    // within the image fits `u16`: no side is over 8192.
+                    let (sx, sy, sw, sh) =
+                        (i64::from(sx), i64::from(sy), i64::from(sw), i64::from(sh));
+                    let within =
+                        sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih;
+                    if !within || flags & !sprite::KNOWN != 0 {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    let src = [sx as u16, sy as u16, sw as u16, sh as u16];
+                    host.dl.sprite(x, y, w, h, id, src, flags as u8)?;
+                    Ok(())
+                })();
+                let code = match result {
+                    Ok(()) => err::OK,
+                    Err(fault) => host.refuse("dl_sprite", &fault),
                 };
                 host.charge(host.dl.bytes().len().saturating_sub(before));
                 code

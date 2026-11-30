@@ -29,6 +29,51 @@ pub enum Fit {
     Stretch = 2,
 }
 
+/// A rectangle of an image in the image's own pixels, from its top left
+/// corner: what [`Frame::sprite`] draws from (SPEC-D.3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Source {
+    /// Left.
+    pub x: u16,
+    /// Top.
+    pub y: u16,
+    /// Width, at least 1.
+    pub w: u16,
+    /// Height, at least 1.
+    pub h: u16,
+}
+
+impl Source {
+    /// The cell in column `col` and row `row` of a sheet laid out as a
+    /// grid of `w` × `h` cells, counted from 0 at the top left. A cell
+    /// further out than a `u16` reaches is given the last value it has,
+    /// which is on no image (none is over 8192 pixels a side), so drawing
+    /// it is `Arg` rather than some other cell.
+    pub const fn cell(col: u16, row: u16, w: u16, h: u16) -> Self {
+        Self {
+            x: col.saturating_mul(w),
+            y: row.saturating_mul(h),
+            w,
+            h,
+        }
+    }
+}
+
+/// How [`Frame::sprite`] mirrors its source (SPEC-D.3.3). The only way to
+/// mirror: a rectangle with a negative width draws nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mirror {
+    /// As the image is.
+    #[default]
+    None = 0,
+    /// Left for right.
+    X = 1,
+    /// Top for bottom.
+    Y = 2,
+    /// Both: the source turned half a turn.
+    Both = 3,
+}
+
 /// A path for [`Frame::path`], encoded as the 9-byte commands of SPEC-C.1.2.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Path {
@@ -215,6 +260,44 @@ impl Frame {
         }
         // SAFETY: no pointers.
         check(unsafe { raw::dl_image(r.x, r.y, r.w, r.h, i32::from(id.0), fit as i32) })?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_sprite`: draw the rectangle `src` of image `id` stretched over
+    /// `r`, each pixel of `r` taking the colour of one pixel of `src`
+    /// (SPEC-D.3.2), mirrored as `mirror` says. A rectangle that reaches
+    /// outside the image is `Arg` and nothing is drawn (SPEC-D.2.2).
+    ///
+    /// This is ABI 1.1: a page that calls it says `"abi": "1.1"` in its
+    /// manifest (SPEC-4.3.4), and a client older than that shows the
+    /// manifest's `fallback` instead of the page.
+    pub fn sprite(
+        &mut self,
+        r: Rect,
+        id: ResourceId,
+        src: Source,
+        mirror: Mirror,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        if id.0 == 0 {
+            return Err(VyError::Resource);
+        }
+        // SAFETY: no pointers.
+        check(unsafe {
+            raw::dl_sprite(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                i32::from(id.0),
+                i32::from(src.x),
+                i32::from(src.y),
+                i32::from(src.w),
+                i32::from(src.h),
+                mirror as i32,
+            )
+        })?;
         self.ops += 1;
         Ok(())
     }

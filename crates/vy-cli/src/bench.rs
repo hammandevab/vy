@@ -278,6 +278,7 @@ pub(crate) fn cache_hit_times(exe: &Path, wasm: &[u8], runs: usize) -> Result<Ve
             let request = LoadRequest {
                 sha256: vy_runtime::sha256(wasm),
                 wasm: wasm.to_vec(),
+                abi_minor: vy_abi::ABI_MINOR,
                 memory_max_pages: vy_runtime::DEFAULT_MEMORY_MAX_PAGES,
                 capabilities: 0,
                 resources: Vec::new(),
@@ -484,6 +485,7 @@ fn drive_case(root: &Path, case: &conformance::Case) -> Result<Driven> {
         height: case.height,
         scale: case.scale,
         frames: case.frames,
+        abi_minor: manifest.abi.minor,
         memory_max_pages: manifest.memory_max,
         capabilities: case.capabilities,
         resources: &resources,
@@ -661,6 +663,7 @@ fn tab_cold_start(exe: &Path, wasm: &[u8], runs: usize) -> Result<Row> {
         let request = LoadRequest {
             sha256: vy_runtime::sha256(wasm),
             wasm: wasm.to_vec(),
+            abi_minor: vy_abi::ABI_MINOR,
             memory_max_pages: 64,
             capabilities: 0,
             resources: Vec::new(),

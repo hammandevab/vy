@@ -793,6 +793,34 @@ fn op_eq(a: &Op, b: &Op) -> bool {
             },
         ) => f(x, x2) && f(y, y2) && f(w, w2) && f(h, h2) && f(radius, r2),
         (Op::ClipPop, Op::ClipPop) => true,
+        (
+            Op::Sprite {
+                x,
+                y,
+                w,
+                h,
+                resource_id,
+                src,
+                flags,
+            },
+            Op::Sprite {
+                x: x2,
+                y: y2,
+                w: w2,
+                h: h2,
+                resource_id: r2,
+                src: s2,
+                flags: f2,
+            },
+        ) => {
+            f(x, x2)
+                && f(y, y2)
+                && f(w, w2)
+                && f(h, h2)
+                && resource_id == r2
+                && src == s2
+                && flags == f2
+        }
         _ => false,
     }
 }
@@ -1060,6 +1088,17 @@ mod tests {
                     dl.clip_push(*x, *y, *w, *h, *radius).unwrap()
                 }
                 Op::ClipPop => dl.clip_pop().unwrap(),
+                Op::Sprite {
+                    x,
+                    y,
+                    w,
+                    h,
+                    resource_id,
+                    src,
+                    flags,
+                } => dl
+                    .sprite(*x, *y, *w, *h, *resource_id, *src, *flags)
+                    .unwrap(),
             }
         }
         dl.end().unwrap();
@@ -1077,10 +1116,21 @@ mod tests {
                 Op::Rect { color, .. } | Op::Path { color, .. } => *color = g.color(),
                 Op::Text { text, .. } => text.extend_from_slice(b" 42"),
                 Op::Image { x, .. } | Op::ClipPush { x, .. } => *x += 1.5,
+                Op::Sprite { flags, src, .. } => {
+                    // Mirrored the other way, or another column of the
+                    // source: the same footprint with other pixels in it.
+                    if src[2] > 1 && *flags & 2 == 0 {
+                        src[2] -= 1;
+                    }
+                    *flags ^= 1;
+                }
                 Op::ClipPop => {}
             },
             2 if i < n => match &mut ops[i] {
-                Op::Rect { x, y, .. } | Op::Text { x, y, .. } | Op::Image { x, y, .. } => {
+                Op::Rect { x, y, .. }
+                | Op::Text { x, y, .. }
+                | Op::Image { x, y, .. }
+                | Op::Sprite { x, y, .. } => {
                     *x += g.coord(20.0) - 10.0;
                     *y += 0.5;
                 }

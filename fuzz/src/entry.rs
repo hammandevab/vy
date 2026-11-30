@@ -42,10 +42,35 @@ pub fn manifest(data: &[u8]) {
     }
 }
 
-/// Display list decoding (SPEC-6.1.3, bilaga C), path commands included.
+/// Display list decoding (SPEC-6.1.3, bilaga C and D), path commands
+/// included, and a list that decodes drawn: the main process rasterizes
+/// what a tab process sends it (SPEC-9.1.2), so whatever the fields of a
+/// decoded list say, drawing it must neither panic nor read outside an
+/// image. A `SPRITE` whose source rectangle is off its image, empty, or
+/// under unknown flags is among what a mutated list holds (SPEC-D.3.4);
+/// resource 1 is a small picture, every other id has none.
 pub fn display_list(data: &[u8]) {
-    let _ = vy_dl::decode(data);
     let _ = vy_dl::decode_path_cmds(data);
+    if vy_dl::decode(data).is_err() {
+        return;
+    }
+    std::thread_local! {
+        static DRAWING: std::cell::RefCell<(vy_render::TextEngine, vy_render::ImageCache)> = {
+            let mut picture = vy_render::RgbaImage::new(9, 7);
+            for (i, p) in picture.data.chunks_exact_mut(4).enumerate() {
+                p.copy_from_slice(&[i as u8, (i * 7) as u8, (i * 31) as u8, (i * 53) as u8]);
+            }
+            let mut images = vy_render::ImageCache::empty(1);
+            assert!(images.set_decoded(1, picture));
+            std::cell::RefCell::new((vy_render::TextEngine::new(), images))
+        };
+    }
+    DRAWING.with(|d| {
+        let (text, images) = &mut *d.borrow_mut();
+        // A canvas at a scale that puts edges on fractions of a pixel. The
+        // raster budget bounds the work (SPEC-5.3.3).
+        let _ = vy_render::render(data, 96, 64, 1.5, text, images);
+    });
 }
 
 /// IPC messages between shell and tab (SPEC-11.2.1): both directions,

@@ -587,7 +587,7 @@ mod tests {
         for bad in ["1", "1.0.0", "01.0", "1.00", "v1.0", "1. 0", ""] {
             assert!(bad.parse::<AbiVersion>().is_err(), "{bad:?}");
         }
-        assert_eq!("1.0".parse::<AbiVersion>().unwrap(), AbiVersion::CURRENT);
+        assert_eq!("1.1".parse::<AbiVersion>().unwrap(), AbiVersion::CURRENT);
     }
 
     /// SPEC-4.3.2: a 1.y module runs on a 1.x client when y <= x.
@@ -1463,12 +1463,36 @@ mod tests {
     }
 
     /// SPEC-4.3.3: a manifest whose minor version is newer than the
-    /// client's does not run on it and is a package all the same: it
-    /// validates, so that the client that refuses its module still has
-    /// its `fallback` to show (SPEC-8.3.1).
+    /// client's does not run on it, and is a package all the same: it
+    /// validates, so that the client that refuses its module (the runtime
+    /// does, `spec_4_3_4_a_module_imports_only_what_its_abi_has`) still has
+    /// its name and its `fallback` to show (SPEC-8.3.1), and a server
+    /// older than the page still serves it. A newer major is not one
+    /// (SPEC-4.3.1).
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_4_3_3_a_newer_minor_is_refused() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let (mut m, wasm) = hello();
+        let none = Vec::<Vec<u8>>::new();
+        let own = AbiVersion::CURRENT;
+        assert_eq!((own.major, own.minor), (1, vy_abi::ABI_MINOR));
+        for minor in 0..=own.minor {
+            m.abi = AbiVersion { major: 1, minor };
+            assert!(m.abi.runs_on(own), "1.{minor}");
+            assert_eq!(m.validate(&wasm, &none), [], "1.{minor}");
+        }
+        // Up to the nine digits the text form has (`parse_canonical_u32`).
+        for minor in [own.minor + 1, own.minor + 2, 99, 999_999_999] {
+            m.abi = AbiVersion { major: 1, minor };
+            assert!(!m.abi.runs_on(own), "1.{minor}");
+            assert_eq!(m.validate(&wasm, &none), [], "1.{minor} is still a package");
+            let again = Manifest::decode(&m.encode().unwrap()).unwrap();
+            assert_eq!(again.abi, m.abi);
+            assert_eq!(again.abi.to_string(), format!("1.{minor}"));
+        }
+        m.abi = AbiVersion {
+            major: 2,
+            minor: own.minor + 5,
+        };
+        assert_eq!(m.validate(&wasm, &none), [Problem::AbiMajor { found: 2 }]);
     }
 }

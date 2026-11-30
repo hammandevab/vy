@@ -1,0 +1,13 @@
+{
+  "abi": "1.1",
+  "name": "Sprites",
+  "summary": "Referensmodul 13: dl_sprite (ABI 1.1). Ett ark med tolv rutor ritat i delar: speglat, förstorat, förminskat och lagt som brickor kant i kant. Arket är ritat av ett skript i modulens katalog.",
+  "lang": "sv",
+  "memory_max": 64,
+  "published": "2026-11-30",
+  "resources": [
+    {"path": "../../modules/sprites/res/ark.png", "mime": "image/png", "w": 64, "h": 48}
+  ],
+  "fallback": "# Sprites\n\nSidan ritar delar av en bild med `dl_sprite`, som kom med ABI 1.1. Den kräver en Vy-klient som har den.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/sprites"
+}

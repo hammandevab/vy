@@ -49,6 +49,7 @@ fn first_frame(fetched: &vy_proto::Fetched) -> Vec<u8> {
         })
         .collect();
     let options = vy_runtime::Options {
+        abi_minor: manifest.abi.minor,
         memory_max_pages: manifest.memory_max,
         capabilities: Capabilities::from_names(granted).unwrap(),
         resources,

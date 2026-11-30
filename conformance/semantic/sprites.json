@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 24, "y": 16, "w": 752, "h": 30, "text": "Sprites"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 24, "y": 50, "w": 752, "h": 15, "text": "Ett ark med tolv rutor, ritat i delar: speglat, förstorat, förminskat och lagt som brickor."},
+    {"id": 4, "parent_id": 1, "role": 10, "role_name": "image", "x": 24, "y": 77, "w": 192, "h": 144, "text": "Arket: tolv rutor om 16 × 16 pixlar, var och en med en pil åt höger"},
+    {"id": 5, "parent_id": 1, "role": 10, "role_name": "image", "x": 240, "y": 77, "w": 64, "h": 64, "text": "Första rutan som den är: pilen pekar åt höger"},
+    {"id": 6, "parent_id": 1, "role": 10, "role_name": "image", "x": 316, "y": 77, "w": 64, "h": 64, "text": "Första rutan speglad vågrätt: pilen pekar åt vänster"},
+    {"id": 7, "parent_id": 1, "role": 10, "role_name": "image", "x": 392, "y": 77, "w": 64, "h": 64, "text": "Första rutan speglad lodrätt: pricken är nere till vänster"},
+    {"id": 8, "parent_id": 1, "role": 10, "role_name": "image", "x": 468, "y": 77, "w": 64, "h": 64, "text": "Första rutan speglad åt båda hållen"}
+  ]
+}

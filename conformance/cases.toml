@@ -2514,3 +2514,63 @@ events = [
   {kind = "key_down", code = 35, after_frames = 0},
   {kind = "budget", after_frames = 3},
 ]
+
+# sprites: referensmodul 13 (modules/sprites) – dl_sprite, ABI 1.1 (SPEC bilaga D). Ett ark med
+# tolv rutor om 16 × 16 pixlar ritat i delar: en ruta i sina fyra speglingar, en ruta förstorad,
+# förminskad och sträckt, alla rutor över ett mörkt band (två rader av arket är genomskinliga),
+# ett golv av brickor kant i kant, arket under ett rundat klipp och en ruta som sticker ut över
+# fönstrets kant. Manifestutkastet anger "abi": "1.1" (SPEC-4.3.4). Sidan är lagd för 800 logiska
+# pixlar på bredden och krymper i ett smalare fönster, så i 400-fallen hamnar varje kant på en
+# bråkdel av en pixel; vid skala 1,5 gör brickornas kanter det också. Källpixeln är en
+# heltalskvot (SPEC-D.3.2), så bilderna är desamma på varje maskin.
+
+[[case]]
+name = "sprites-800x600@1"
+module = "sprites"
+width = 800
+height = 600
+scale = 1
+semantic = "sprites"
+resources = [
+  {path = "modules/sprites/res/ark.png", w = 64, h = 48},
+]
+
+[[case]]
+name = "sprites-800x600@1.5"
+module = "sprites"
+width = 800
+height = 600
+scale = 1.5
+resources = [
+  {path = "modules/sprites/res/ark.png", w = 64, h = 48},
+]
+
+[[case]]
+name = "sprites-400x700@2"
+module = "sprites"
+width = 400
+height = 700
+scale = 2
+resources = [
+  {path = "modules/sprites/res/ark.png", w = 64, h = 48},
+]
+
+[[case]]
+name = "sprites-400x700@1"
+module = "sprites"
+width = 400
+height = 700
+scale = 1
+resources = [
+  {path = "modules/sprites/res/ark.png", w = 64, h = 48},
+]
+
+[[case]]
+name = "sprites-1280x800@1"
+module = "sprites"
+width = 1280
+height = 800
+scale = 1
+resources = [
+  {path = "modules/sprites/res/ark.png", w = 64, h = 48},
+]

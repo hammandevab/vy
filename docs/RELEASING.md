@@ -12,7 +12,7 @@ en GitHub Release:
 | --- | --- |
 | `vy-<version>-<mål>.zip` | `vy-cli`, `vy-dev`, `vy-publish`, `vy-serve`, `vy-shell`, `studio.vyp` och `LICENSE`, för `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` och `x86_64-pc-windows-msvc` |
 | `vy-<version>-macos-app.zip` | `Vy.app`: klienten som Mac-program, för Apple Silicon och Intel i en binär (`tools/macos_app.sh`, `docs/MAC.md`) |
-| `vy-site-<version>.zip` | den publika sajtens tjugo paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
+| `vy-site-<version>.zip` | den publika sajtens tjugo paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt, och `sprites`, som väntar på en klient med ABI 1.1), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
 | `vy-conformance-<version>.zip` | konformanssviten för andra klienter (`tools/package_conformance.sh`, SPEC-12.1.2) |
 | `SHA256SUMS` | SHA-256 för varje tillgång, i den form `sha256sum -c` läser: plattformszipparna och varje fil i dem, Mac-appens zip, sajt- och konformanszippen (innehållet täcks av zippens egen summa) och `BUILD.md` |
 | `BUILD.md` | byggreceptet: commit, `SOURCE_DATE_EPOCH`, maskinerna och verktygskedjan per mål, kommandona, och `studio.vyp`:s paketidentitet per mål (ur `tools/BUILD.md.in`) |
@@ -88,6 +88,13 @@ stage/vy-publish inspect stage/studio.vyp                                       
 ```
 
 ## Släppa en version
+
+**Först: är ABI:t fryst?** En release är det som gör en import eller opkod omöjlig att ta
+tillbaka (SPEC-5.3.5). Så länge statusraden överst i `SPEC.md` säger att en ABI-version är
+"under arbete" släpps ingen klient: bilagan fryses först, genom ett `spec:`-commit på ägarens
+beslut som ändrar statusraden. Jobbet `version` i `release.yml` vägrar annars; en
+generalrepetition (`dry_run`) bygger ändå, med en varning. I dag gäller det ABI 1.1 (bilaga D,
+`docs/notes/abi-1.1.md`).
 
 1. Sätt `version` under `[workspace.package]` i `Cargo.toml` till den nya versionen och kör grindarna
    (låsfilerna följer med: `Cargo.lock` och `modules/*/Cargo.lock`, som `build_modules.sh` läser

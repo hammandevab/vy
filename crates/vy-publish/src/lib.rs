@@ -255,6 +255,9 @@ pub fn check_frames(package: &Package) -> Result<Vec<FrameCost>, BuildError> {
         })
         .collect();
     let options = vy_runtime::Options {
+        // The module is held to the version its draft declares
+        // (SPEC-4.3.4): a page that draws a sprite says "1.1".
+        abi_minor: manifest.abi.minor,
         memory_max_pages: manifest.memory_max,
         resources,
         ..vy_runtime::Options::default()
@@ -454,12 +457,51 @@ mod tests {
         assert_eq!(check_frames(&mild).unwrap().len(), 2);
     }
 
-    /// SPEC-4.3.4: `build` refuses a package whose module imports what a
-    /// later minor version added than its draft declares, and names the
-    /// import and both versions.
+    /// SPEC-4.3.4: the build's check refuses a package whose module
+    /// imports what a later minor version added than its draft declares,
+    /// and names the import and both versions, so the author knows what to
+    /// write in the draft; with `"abi": "1.1"` the same module builds and
+    /// runs, and a module of 1.0 imports does under either.
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_4_3_4_build_refuses_a_module_newer_than_its_draft() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let key = SigningKey::from_seed(&SEED);
+        let sprite = wat::parse_str(
+            r#"(module
+                (import "vy" "dl_sprite"
+                    (func (param f32 f32 f32 f32 i32 i32 i32 i32 i32 i32) (result i32)))
+                (memory (export "memory") 2)
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        )
+        .unwrap();
+        let declaring = |abi: &str| {
+            let json = include_str!("../../../conformance/manifests/hello.json");
+            assert!(json.contains(r#""abi": "1.0""#));
+            Draft::from_json(&json.replace(r#""abi": "1.0""#, &format!(r#""abi": "{abi}""#)))
+                .unwrap()
+        };
+        // The package itself is well formed either way: it is what the
+        // module does that the draft has wrong.
+        let old = build(&declaring("1.0"), sprite.clone(), vec![], &key).unwrap();
+        match check_frames(&old) {
+            Err(BuildError::Run(why)) => assert!(
+                why.contains(
+                    "import vy::dl_sprite is ABI 1.1 but the manifest declares 1.0 (SPEC-4.3.4)"
+                ),
+                "{why}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        let new = build(&declaring("1.1"), sprite, vec![], &key).unwrap();
+        assert_eq!(new.manifest.abi.to_string(), "1.1");
+        assert!(check_frames(&new).is_ok());
+        for abi in ["1.0", "1.1"] {
+            let plain = build(&declaring(abi), module(), vec![], &key).unwrap();
+            assert!(check_frames(&plain).is_ok(), "{abi}");
+        }
     }
 }

@@ -354,6 +354,41 @@ fn write_seeds() {
     write("manifest", "log-entry.cbor", &log.entries[0].encode());
     write("manifest", "vy-log.txt", log.text().as_bytes());
 
+    // Sprites (ABI 1.1): the reference page's list, drawn with its sheet,
+    // and a list of sprites that lie about their source (SPEC-D.3.4):
+    // mutated, they are what the renderer must not trust.
+    {
+        let wasm = module("sprites");
+        let sheet = std::fs::read(root().join("modules/sprites/res/ark.png")).unwrap();
+        let options = vy_runtime::Options {
+            resources: vec![vy_render::Resource::with_size(sheet, 64, 48)],
+            ..vy_runtime::Options::default()
+        };
+        let mut rt = vy_runtime::Runtime::load(&wasm, &vy_runtime::sha256(&wasm), options).unwrap();
+        rt.init(400, 300, 1.0).unwrap();
+        write("display_list", "sprites.dl", rt.frame().unwrap());
+        let mut dl = vy_dl::DisplayList::new();
+        dl.begin().unwrap();
+        dl.clip_push(2.0, 2.0, 50.0, 40.0, 6.0).unwrap();
+        for (id, src, flags) in [
+            (1u16, [0u16, 0, 9, 7], 0u8),
+            (1, [8, 6, 1, 1], 3),
+            (1, [0, 0, 10, 7], 0),
+            (1, [9, 0, 1, 1], 1),
+            (1, [0, 0, 0, 0], 2),
+            (1, [u16::MAX; 4], 0xFF),
+            (2, [0, 0, 9, 7], 0),
+            (0, [0, 0, 1, 1], 4),
+        ] {
+            dl.sprite(1.5, 2.25, 40.0, 30.5, id, src, flags).unwrap();
+        }
+        dl.sprite(f32::NAN, 0.0, f32::INFINITY, -1.0, 1, [0, 0, 9, 7], 0)
+            .unwrap();
+        dl.clip_pop().unwrap();
+        dl.end().unwrap();
+        write("display_list", "sprite-lies.dl", dl.bytes());
+    }
+
     // Display lists as the reference modules draw them, and IPC frames.
     use vy_shell::ipc::{ToShell, ToTab};
     for name in ["hello", "shop", "text", "dashboard"] {

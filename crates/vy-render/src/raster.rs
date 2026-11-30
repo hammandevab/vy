@@ -42,7 +42,7 @@ use cosmic_text::{SwashContent, SwashImage};
 use tiny_skia::{
     Color, FillRule, IntSize, Mask, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, Transform,
 };
-use vy_abi::fit;
+use vy_abi::{fit, sprite};
 use vy_dl::{DecodeError, Op, PathCmd};
 
 /// Colour of the placeholder drawn for an `IMAGE` whose resource is not in
@@ -784,6 +784,210 @@ impl Placement {
     }
 }
 
+/// The pixels an op draws from: all of an image for `IMAGE`, the source
+/// rectangle for `SPRITE`, read in order or mirrored (SPEC-D.3.3). Columns
+/// and rows are counted within the part.
+pub(crate) struct Source<'a> {
+    pub(crate) img: &'a RgbaImage,
+    /// Left of the part in the image.
+    pub(crate) x0: u32,
+    /// Top of the part in the image.
+    pub(crate) y0: u32,
+    /// Width of the part, at least 1.
+    pub(crate) w: u32,
+    /// Height of the part, at least 1.
+    pub(crate) h: u32,
+    /// Column `i` of the part is image column `x0 + w - 1 - i`.
+    pub(crate) mirror_x: bool,
+    /// Row `j` of the part is image row `y0 + h - 1 - j`.
+    pub(crate) mirror_y: bool,
+}
+
+impl<'a> Source<'a> {
+    pub(crate) fn whole(img: &'a RgbaImage) -> Self {
+        Self {
+            img,
+            x0: 0,
+            y0: 0,
+            w: img.width,
+            h: img.height,
+            mirror_x: false,
+            mirror_y: false,
+        }
+    }
+
+    /// The source rectangle `src` (left, top, width, height) of `img`
+    /// under `flags`, or `None` for what `dl_sprite` would have refused:
+    /// an empty rectangle, one reaching outside the image, or a flag bit
+    /// that means nothing. Whoever draws asks here and draws nothing on
+    /// `None` (SPEC-D.3.4): the list is the tab process's word, the image
+    /// is what this process holds.
+    pub(crate) fn part(img: &'a RgbaImage, src: [u16; 4], flags: u8) -> Option<Self> {
+        let [x0, y0, w, h] = src.map(u32::from);
+        let flags = i32::from(flags);
+        if flags & !sprite::KNOWN != 0
+            || w == 0
+            || h == 0
+            || x0 + w > img.width
+            || y0 + h > img.height
+        {
+            return None;
+        }
+        Some(Self {
+            img,
+            x0,
+            y0,
+            w,
+            h,
+            mirror_x: flags & sprite::MIRROR_X != 0,
+            mirror_y: flags & sprite::MIRROR_Y != 0,
+        })
+    }
+
+    /// The image's pixels behind row `j` of the part, `j < h`.
+    #[inline]
+    fn row(&self, j: usize) -> &'a [u8] {
+        let j = if self.mirror_y {
+            self.h as usize - 1 - j
+        } else {
+            j
+        };
+        let stride = self.img.width as usize * 4;
+        &self.img.data[(self.y0 as usize + j) * stride..][..stride]
+    }
+
+    /// The image column of column `i` of the part, `i < w`.
+    #[inline]
+    fn column(&self, i: usize) -> usize {
+        self.x0 as usize
+            + if self.mirror_x {
+                self.w as usize - 1 - i
+            } else {
+                i
+            }
+    }
+}
+
+/// Where a `SPRITE` lands, in the integers of SPEC-D.3.2: its edges in
+/// sixteenths of a physical pixel and the pixels of the canvas whose
+/// centres lie within them. Which source pixel a pixel takes is a
+/// quotient of integers, so the CPU and a shader cannot disagree about
+/// it, and two tiles side by side share the very edge between them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpritePlace {
+    /// Left, right, top and bottom edge, in sixteenths.
+    l: i64,
+    r: i64,
+    t: i64,
+    b: i64,
+    /// Pixel columns `px0..px1` on the canvas.
+    pub(crate) px0: i32,
+    /// See `px0`.
+    pub(crate) px1: i32,
+    /// Pixel rows `py0..py1` on the canvas.
+    pub(crate) py0: i32,
+    /// See `py0`.
+    pub(crate) py1: i32,
+}
+
+/// One axis of a sprite as a shader walks it from pixel `from`: pixel
+/// `from + k` takes index `first + (rest + k * step) / span` of the source
+/// rectangle, in integers ([`SpritePlace::walk_x`]).
+#[cfg(any(test, feature = "gl"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SpriteWalk {
+    pub(crate) first: i64,
+    pub(crate) rest: i64,
+    pub(crate) step: i64,
+    pub(crate) span: i64,
+}
+
+impl SpritePlace {
+    /// An edge in sixteenths of a physical pixel: to the nearest, halves
+    /// up. `None` for one that is no number, or so far off that the
+    /// arithmetic after it would not fit.
+    fn sixteenths(v: f32) -> Option<i64> {
+        const FAR: f32 = 2_147_483_648.0;
+        (v.is_finite() && v.abs() <= FAR).then(|| (f64::from(v) * 16.0 + 0.5).floor() as i64)
+    }
+
+    /// The destination `(x, y, w, h)` at scale `s` on a `cw` × `ch`
+    /// canvas; `None` when no pixel's centre lies in it.
+    pub(crate) fn new(x: f32, y: f32, w: f32, h: f32, s: f32, cw: u32, ch: u32) -> Option<Self> {
+        // In `f32` and in this order, as the rule has it: a tile whose `x`
+        // is its neighbour's `x + w` gets the same number for the edge
+        // between them, whatever the scale.
+        let (l, r) = (Self::sixteenths(x * s)?, Self::sixteenths((x + w) * s)?);
+        let (t, b) = (Self::sixteenths(y * s)?, Self::sixteenths((y + h) * s)?);
+        if r <= l || b <= t {
+            return None;
+        }
+        // The first pixel whose centre, 16 px + 8, is at or past an edge.
+        let first =
+            |edge: i64, side: u32| (edge + 7).div_euclid(16).clamp(0, i64::from(side)) as i32;
+        let (px0, px1) = (first(l, cw), first(r, cw));
+        let (py0, py1) = (first(t, ch), first(b, ch));
+        (px1 > px0 && py1 > py0).then_some(Self {
+            l,
+            r,
+            t,
+            b,
+            px0,
+            px1,
+            py0,
+            py1,
+        })
+    }
+
+    /// The pixels it covers.
+    pub(crate) fn pixels(&self) -> Pixels {
+        Pixels {
+            x0: self.px0,
+            y0: self.py0,
+            x1: self.px1,
+            y1: self.py1,
+        }
+    }
+
+    /// The column of a source rectangle `sw` wide that pixel column `px`
+    /// takes, `px0 <= px < px1`: at least 0 and less than `sw`, as the
+    /// centre lies at or past the left edge and before the right one.
+    #[inline]
+    pub(crate) fn column(&self, px: i32, sw: u32) -> usize {
+        ((16 * i64::from(px) + 8 - self.l) * i64::from(sw) / (self.r - self.l)) as usize
+    }
+
+    /// The row of a source rectangle `sh` high that pixel row `py` takes.
+    #[inline]
+    pub(crate) fn row(&self, py: i32, sh: u32) -> usize {
+        ((16 * i64::from(py) + 8 - self.t) * i64::from(sh) / (self.b - self.t)) as usize
+    }
+
+    /// [`SpritePlace::column`] from pixel column `from` on, as a quotient
+    /// and what is left of it.
+    #[cfg(any(test, feature = "gl"))]
+    pub(crate) fn walk_x(&self, from: i32, sw: u32) -> SpriteWalk {
+        Self::walk(16 * i64::from(from) + 8 - self.l, self.r - self.l, sw)
+    }
+
+    /// [`SpritePlace::row`] from pixel row `from` on.
+    #[cfg(any(test, feature = "gl"))]
+    pub(crate) fn walk_y(&self, from: i32, sh: u32) -> SpriteWalk {
+        Self::walk(16 * i64::from(from) + 8 - self.t, self.b - self.t, sh)
+    }
+
+    #[cfg(any(test, feature = "gl"))]
+    fn walk(offset: i64, span: i64, n: u32) -> SpriteWalk {
+        let at = offset * i64::from(n);
+        SpriteWalk {
+            first: at.div_euclid(span),
+            rest: at.rem_euclid(span),
+            step: 16 * i64::from(n),
+            span,
+        }
+    }
+}
+
 /// Fit a `iw` × `ih` image into the physical rectangle `(dx, dy, dw, dh)`
 /// (SPEC-5.2.3: 0 cover, 1 contain, 2 stretch), limited to a `cw` × `ch`
 /// canvas. `None` when nothing is visible or `fit` is unknown.
@@ -1309,9 +1513,73 @@ impl Canvas<'_> {
         };
         // Nearest-neighbour sampling in integer and IEEE-754 arithmetic, so
         // the same list gives the same pixels on every machine
-        // (SPEC-2.1.5), composited as `draw_pixmap` composites the sampled
-        // pixmap. Each pixel is sampled on its own, so cutting the region to
-        // a plain clip, or to the pass's region, changes nothing in it.
+        // (SPEC-2.1.5).
+        let (iw, ih) = (i64::from(img.width), i64::from(img.height));
+        self.composite(
+            &Source::whole(img),
+            all,
+            |px| (((px as f32 + 0.5 - p.rx) / p.kx).floor() as i64).clamp(0, iw - 1) as usize,
+            |py| (((py as f32 + 0.5 - p.ry) / p.ky).floor() as i64).clamp(0, ih - 1) as usize,
+        )
+    }
+
+    /// `SPRITE`: the source rectangle over the destination, each pixel
+    /// from the one source pixel SPEC-D.3.2 gives it. One that cannot be
+    /// drawn (no decoded image behind the id, a rectangle outside it,
+    /// unknown flags) draws nothing, fetches no pixel and leaves no
+    /// footprint (SPEC-D.3.4).
+    #[allow(clippy::too_many_arguments)]
+    fn sprite(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: u16,
+        src: [u16; 4],
+        flags: u8,
+    ) -> Result<(), Exhausted> {
+        let images = self.images;
+        let Ok(img) = images.get(resource_id) else {
+            return Ok(());
+        };
+        let Some(source) = Source::part(img, src, flags) else {
+            return Ok(());
+        };
+        let (cw, ch) = (self.pixmap.width(), self.pixmap.height());
+        let Some(p) = SpritePlace::new(x, y, w, h, self.scale, cw, ch) else {
+            return Ok(());
+        };
+        let all = p.pixels();
+        let Some(visible) = self.clip.bounds().and_then(|b| all.intersect(&b)) else {
+            return Ok(());
+        };
+        self.footprint = Some(visible);
+        // What an `IMAGE` over the same pixels costs (SPEC-5.3.3).
+        self.budget
+            .charge(all.area().saturating_mul(PIPELINE_WEIGHT))?;
+        self.composite(
+            &source,
+            all,
+            |px| p.column(px, source.w),
+            |py| p.row(py, source.h),
+        )
+    }
+
+    /// Lay `src` over the pixels `all` of the canvas, composited as
+    /// `draw_pixmap` composites a sampled pixmap: pixel column `px` takes
+    /// column `column(px)` of `src` and pixel row `py` its row `row(py)`,
+    /// both counted within it. Each pixel is sampled on its own, so
+    /// cutting the region to a plain clip, or to the pass's region,
+    /// changes nothing in it.
+    fn composite(
+        &mut self,
+        src: &Source<'_>,
+        all: Pixels,
+        column: impl Fn(i32) -> usize,
+        row: impl Fn(i32) -> usize,
+    ) -> Result<(), Exhausted> {
+        let cw = self.pixmap.width();
         let (region, masked) = match self.through(None, true)? {
             Through::Canvas => (Some(all), false),
             Through::Pixels(b) => (all.intersect(&b), false),
@@ -1329,20 +1597,14 @@ impl Canvas<'_> {
             None
         };
         let data = self.pixmap.data_mut();
-        let (iw, ih) = (i64::from(img.width), i64::from(img.height));
         // The source column of a pixel depends on its x alone: computed
         // once per column, with the same expression as per pixel.
         let columns = &mut self.columns;
         columns.clear();
-        columns.extend((region.x0..region.x1).map(|px| {
-            let sx = ((px as f32 + 0.5 - p.rx) / p.kx).floor() as i64;
-            sx.clamp(0, iw - 1) as usize
-        }));
+        columns.extend((region.x0..region.x1).map(|px| src.column(column(px))));
         for py in region.y0..region.y1 {
-            let sy = ((py as f32 + 0.5 - p.ry) / p.ky).floor() as i64;
-            let sy = sy.clamp(0, ih - 1) as usize;
-            let src_row = &img.data[sy * img.width as usize * 4..][..img.width as usize * 4];
-            let row = py as usize * cw as usize;
+            let src_row = src.row(row(py));
+            let at = py as usize * cw as usize;
             for (px, &sx) in (region.x0..region.x1).zip(columns.iter()) {
                 let q = &src_row[sx * 4..sx * 4 + 4];
                 let a = u32::from(q[3]);
@@ -1352,7 +1614,7 @@ impl Canvas<'_> {
                     ((u32::from(q[2]) * a + 127) / 255) as u8,
                     q[3],
                 ];
-                let i = row + px as usize;
+                let i = at + px as usize;
                 let m = mask.map_or(255, |m| m[i]);
                 over_highp(&mut data[i * 4..i * 4 + 4], src, m);
             }
@@ -1687,6 +1949,17 @@ impl<'a> Canvas<'a> {
                     resource_id,
                     fit,
                 } if sane(&[*x, *y, *w, *h]) => self.image(*x, *y, *w, *h, *resource_id, *fit),
+                Op::Sprite {
+                    x,
+                    y,
+                    w,
+                    h,
+                    resource_id,
+                    src,
+                    flags,
+                } if sane(&[*x, *y, *w, *h]) => {
+                    self.sprite(*x, *y, *w, *h, *resource_id, *src, *flags)
+                }
                 Op::Path {
                     color,
                     stroke_w,
@@ -1700,7 +1973,11 @@ impl<'a> Canvas<'a> {
                     self.clip.pop();
                     Ok(())
                 }
-                Op::Rect { .. } | Op::Text { .. } | Op::Image { .. } | Op::Path { .. } => Ok(()),
+                Op::Rect { .. }
+                | Op::Text { .. }
+                | Op::Image { .. }
+                | Op::Path { .. }
+                | Op::Sprite { .. } => Ok(()),
             };
             if drawn.is_err() {
                 truncated = true;
@@ -2115,6 +2392,105 @@ pub(crate) mod tests {
         }
     }
 
+    /// SPEC-D.3.2: a sprite's edges and pixels, and what the GL path makes
+    /// of them. The edges are sixteenths to the nearest, halves up; the
+    /// pixels are those whose centres lie within; the column and the row
+    /// are below the source's size and never go back; and the walk a
+    /// shader is given from any pixel (first, rest, step, span) gives the
+    /// same column and row as the rule, with every number it adds up
+    /// within 32 unsigned bits while the span is below 2^30.
+    #[test]
+    fn spec_d_3_2_sprite_placement_in_integers() {
+        let at = |x: f32, w: f32, s: f32| SpritePlace::new(x, 0.0, w, 1.0, s, 64, 4);
+        // 16 logical pixels at 1.5: 24 physical, from 3 to 27.
+        let p = at(2.0, 16.0, 1.5).unwrap();
+        assert_eq!((p.l, p.r, p.px0, p.px1), (48, 432, 3, 27));
+        assert_eq!(
+            (3..12).map(|px| p.column(px, 16)).collect::<Vec<_>>(),
+            [0, 1, 1, 2, 3, 3, 4, 5, 5]
+        );
+        // A centre on the left edge is in, one on the right edge is out.
+        let p = at(0.5, 2.0, 1.0).unwrap();
+        assert_eq!((p.l, p.r, p.px0, p.px1), (8, 40, 0, 2));
+        // Halves go up: 1/32 of a pixel is a sixteenth, just under it none.
+        assert_eq!(at(0.03125, 4.0, 1.0).unwrap().l, 1);
+        assert_eq!(at(0.031, 4.0, 1.0).unwrap().l, 0);
+        assert_eq!(at(-0.03125, 4.0, 1.0).unwrap().l, 0);
+        assert_eq!(at(-0.0313, 4.0, 1.0).unwrap().l, -1);
+        // Nothing: no width, a width the other way, off the canvas, a
+        // sliver between two centres, and what is no number.
+        for (x, w) in [
+            (5.0, 0.0),
+            (5.0, -3.0),
+            (64.0, 9.0),
+            (-9.0, 9.0),
+            (0.6, 0.3),
+            (f32::NAN, 4.0),
+            (0.0, f32::INFINITY),
+            (f32::NEG_INFINITY, f32::INFINITY),
+            (3.0e38, 3.0e38),
+        ] {
+            assert!(at(x, w, 1.0).is_none(), "{x} {w}");
+        }
+        assert!(SpritePlace::new(0.0, 5.0, 4.0, 0.0, 1.0, 64, 4).is_none());
+
+        let mut g = Gen(0x5EED_3A1C);
+        for case in 0..4000 {
+            let s = [1.0, 1.25, 1.5, 1.75, 2.0, 0.75, 3.0, 1.1][g.below(8) as usize];
+            let (cw, ch) = (1 + g.below(16_384) as u32, 1 + g.below(64) as u32);
+            let far = [1.0, 1.0, 100.0, 100_000.0][g.below(4) as usize];
+            let x = (g.coord(cw as f32) - 10.0) * far;
+            let y = g.coord(ch as f32);
+            let w = g.length(cw as f32 * 1.5) * far;
+            let h = g.length(ch as f32 * 1.5);
+            let (sw, sh) = (1 + g.below(8192) as u32, 1 + g.below(8192) as u32);
+            let Some(p) = SpritePlace::new(x, y, w, h, s, cw, ch) else {
+                continue;
+            };
+            assert!(
+                0 <= p.px0 && p.px0 < p.px1 && p.px1 <= cw as i32,
+                "case {case}"
+            );
+            assert!(
+                0 <= p.py0 && p.py0 < p.py1 && p.py1 <= ch as i32,
+                "case {case}"
+            );
+            let centre = |px: i32| 16 * i64::from(px) + 8;
+            assert!(
+                p.l <= centre(p.px0) && centre(p.px1 - 1) < p.r,
+                "case {case}"
+            );
+            assert!(p.px0 == 0 || centre(p.px0 - 1) < p.l, "case {case}");
+            assert!(p.px1 == cw as i32 || centre(p.px1) >= p.r, "case {case}");
+            let from = p.px0 + g.below((p.px1 - p.px0) as u64) as i32;
+            let walk = p.walk_x(from, sw);
+            assert_eq!(walk.span, p.r - p.l);
+            assert!(0 <= walk.rest && walk.rest < walk.span && walk.step == 16 * i64::from(sw));
+            let mut last = 0;
+            for px in from..p.px1 {
+                let column = p.column(px, sw);
+                assert!(column < sw as usize && column >= last, "case {case}");
+                last = column;
+                let sum = walk.rest + i64::from(px - from) * walk.step;
+                if walk.span < 1 << 30 {
+                    assert!(sum < 1 << 32, "case {case}: {sum}");
+                }
+                assert_eq!(
+                    (walk.first + sum / walk.span) as usize,
+                    column,
+                    "case {case}: pixel {px} from {from}"
+                );
+            }
+            let from = p.py0 + g.below((p.py1 - p.py0) as u64) as i32;
+            let walk = p.walk_y(from, sh);
+            for py in from..p.py1 {
+                let sum = walk.rest + i64::from(py - from) * walk.step;
+                assert_eq!((walk.first + sum / walk.span) as usize, p.row(py, sh));
+                assert!(p.row(py, sh) < sh as usize);
+            }
+        }
+    }
+
     /// A small PNG with every kind of alpha.
     pub(crate) fn test_picture() -> Vec<u8> {
         let mut img = RgbaImage::new(9, 7);
@@ -2128,7 +2504,9 @@ pub(crate) mod tests {
     /// A random list over a `w` × `h` logical window: rectangles (whole
     /// pixels, halves and anything, plain and rounded, opaque, translucent
     /// and invisible), nested plain and rounded clips with their pops,
-    /// text in three styles, images in three fits, filled and stroked paths.
+    /// text in three styles, images in three fits, filled and stroked paths,
+    /// and sprites: any source rectangle of the picture in any mirroring,
+    /// and now and then one the list lies about (SPEC-D.3.4).
     pub(crate) fn random_list(g: &mut Gen, styles: &[u16], w: f32, h: f32) -> Vec<u8> {
         const TEXTS: [&str; 4] = [
             "Vy ritar text",
@@ -2140,7 +2518,7 @@ pub(crate) mod tests {
         dl.begin().unwrap();
         let mut depth = 0;
         for _ in 0..(5 + g.below(50)) {
-            match g.below(20) {
+            match g.below(23) {
                 0..=6 => {
                     let radius = if g.below(5) < 3 { 0.0 } else { g.length(14.0) };
                     let (x, y) = (g.coord(w), g.coord(h));
@@ -2169,6 +2547,27 @@ pub(crate) mod tests {
                     let fit = [Fit::Cover, Fit::Contain, Fit::Stretch][g.below(3) as usize];
                     let (x, y) = (g.coord(w), g.coord(h));
                     dl.image(x, y, g.length(w), g.length(h), 1, fit).unwrap();
+                }
+                20..=22 => {
+                    // The picture is 9 x 7 (`test_picture`).
+                    let (sx, sy) = (g.below(9) as u16, g.below(7) as u16);
+                    let (sw, sh) = (
+                        1 + g.below(9 - u64::from(sx)),
+                        1 + g.below(7 - u64::from(sy)),
+                    );
+                    let mut src = [sx, sy, sw as u16, sh as u16];
+                    let mut flags = g.below(4) as u8;
+                    let mut id = 1;
+                    match g.below(24) {
+                        0 => src[2] += 9,
+                        1 => src[3] = 0,
+                        2 => flags |= 4 << g.below(6),
+                        3 => id = 2,
+                        _ => {}
+                    }
+                    let (x, y) = (g.coord(w), g.coord(h));
+                    dl.sprite(x, y, g.length(w), g.length(h), id, src, flags)
+                        .unwrap();
                 }
                 17 => {
                     let stroke = if g.below(2) == 0 { 0.0 } else { 1.5 };

@@ -1075,48 +1075,620 @@ mod tests {
         );
     }
 
+    /// A picture where no pixel is like its neighbours and every kind of
+    /// alpha occurs, so that a sprite reading one texel off shows.
+    fn sheet(w: u32, h: u32) -> RgbaImage {
+        let mut img = RgbaImage::new(w, h);
+        for (i, p) in img.data.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            let a = [255u8, 255, 0, 128, 1, 254, 77][i % 7];
+            p.copy_from_slice(&[(x * 17 + 3) as u8, (y * 23 + 5) as u8, (i * 91) as u8, a]);
+        }
+        img
+    }
+
+    /// The source rectangle `src` of `img` as an image of its own, mirrored
+    /// as `flags` say: what SPEC-D.3.2 and SPEC-D.3.3 define a sprite by.
+    fn source_alone(img: &RgbaImage, src: [u16; 4], flags: u8) -> RgbaImage {
+        let [sx, sy, sw, sh] = src.map(u32::from);
+        let mut out = RgbaImage::new(sw, sh);
+        for y in 0..sh {
+            for x in 0..sw {
+                let from_x = sx + if flags & 1 != 0 { sw - 1 - x } else { x };
+                let from_y = sy + if flags & 2 != 0 { sh - 1 - y } else { y };
+                let i = ((from_y * img.width + from_x) * 4) as usize;
+                let o = ((y * sw + x) * 4) as usize;
+                out.data[o..o + 4].copy_from_slice(&img.data[i..i + 4]);
+            }
+        }
+        out
+    }
+
+    /// A cache whose resource 1 is `img`, decoded.
+    fn cache_of(img: RgbaImage) -> ImageCache {
+        let mut cache = ImageCache::empty(1);
+        assert!(cache.set_decoded(1, img));
+        cache
+    }
+
+    /// One drawing in a random setting: a destination that may be at any
+    /// fraction, tiny, larger than the canvas or partly off it, over a
+    /// backdrop, sometimes under a plain or a rounded clip.
+    struct Setting {
+        size: (u32, u32),
+        scale: f32,
+        dest: [f32; 4],
+        clip: Option<[f32; 5]>,
+        back: u32,
+    }
+
+    impl Setting {
+        fn random(g: &mut crate::raster::tests::Gen) -> Self {
+            let scale = [1.0, 1.5, 2.0, 0.75][g.below(4) as usize];
+            let size = (40 + g.below(40) as u32, 30 + g.below(30) as u32);
+            let (lw, lh) = (size.0 as f32 / scale, size.1 as f32 / scale);
+            let dest = [
+                g.coord(lw),
+                g.coord(lh),
+                g.length(lw * 1.5),
+                g.length(lh * 1.5),
+            ];
+            let clip = match g.below(4) {
+                0 => Some([g.coord(lw), g.coord(lh), g.length(lw), g.length(lh), 0.0]),
+                1 => Some([
+                    g.coord(lw),
+                    g.coord(lh),
+                    g.length(lw),
+                    g.length(lh),
+                    g.length(9.0),
+                ]),
+                _ => None,
+            };
+            Setting {
+                size,
+                scale,
+                dest,
+                clip,
+                back: g.color(),
+            }
+        }
+
+        /// The list: backdrop, clip, whatever `draw` adds at the
+        /// destination, pop.
+        fn list(&self, draw: impl Fn(&mut DisplayList, [f32; 4])) -> Vec<u8> {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            let (lw, lh) = (
+                self.size.0 as f32 / self.scale,
+                self.size.1 as f32 / self.scale,
+            );
+            dl.rect(0.0, 0.0, lw, lh / 2.0, 0.0, self.back).unwrap();
+            if let Some([x, y, w, h, r]) = self.clip {
+                dl.clip_push(x, y, w, h, r).unwrap();
+            }
+            draw(&mut dl, self.dest);
+            if self.clip.is_some() {
+                dl.clip_pop().unwrap();
+            }
+            dl.end().unwrap();
+            dl.bytes().to_vec()
+        }
+
+        fn render(&self, list: &[u8], t: &mut TextEngine, images: &ImageCache) -> Rendered {
+            raster::render(list, self.size.0, self.size.1, self.scale, t, images).unwrap()
+        }
+    }
+
+    /// A random source rectangle of a `w` x `h` image.
+    fn random_source(g: &mut crate::raster::tests::Gen, w: u16, h: u16) -> [u16; 4] {
+        let (sx, sy) = (g.below(u64::from(w)) as u16, g.below(u64::from(h)) as u16);
+        let sw = 1 + g.below(u64::from(w - sx)) as u16;
+        let sh = 1 + g.below(u64::from(h - sy)) as u16;
+        [sx, sy, sw, sh]
+    }
+
+    /// A sheet whose every pixel is opaque and says where it is: column in
+    /// red and the low bits of blue, row in green and the high bits.
+    fn addressed(w: u32, h: u32) -> RgbaImage {
+        assert!(w <= 4096 * 2 && h <= 4096);
+        let mut img = RgbaImage::new(w, h);
+        for (i, p) in img.data.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            p.copy_from_slice(&[x as u8, y as u8, ((x >> 8) | (y >> 8) << 5) as u8, 255]);
+        }
+        img
+    }
+
+    /// SPEC-D.3.2 computed as it is written, in 128 bits and with the
+    /// rounding spelled another way than the renderer spells it: the
+    /// edges of `dest` at scale `s` in sixteenths, and for a pixel the
+    /// index (column or row) of the source rectangle it takes, `None`
+    /// when its centre is not within the edges.
+    fn rule_edges(from: f32, len: f32, s: f32) -> (i128, i128) {
+        // floor(16 v + 1/2) = floor((floor(32 v) + 1) / 2).
+        let sixteenths = |v: f32| ((f64::from(v) * 32.0).floor() as i128 + 1).div_euclid(2);
+        (sixteenths(from * s), sixteenths((from + len) * s))
+    }
+
+    fn rule_index(p: u32, (near, far): (i128, i128), n: u16) -> Option<u16> {
+        let centre = 16 * i128::from(p) + 8;
+        (near <= centre && centre < far)
+            .then(|| ((centre - near) * i128::from(n)).div_euclid(far - near) as u16)
+    }
+
     /// SPEC-D.3.2: a SPRITE draws the pixels the rule gives and takes each
     /// from the source pixel the rule gives, in integers: edges rounded to
     /// sixteenths of a physical pixel, a pixel drawn when its centre lies
     /// within them, column `sx + floor((16 px + 8 - L) sw / (R - L))` and
-    /// the row likewise. Against a model that computes the rule as written,
-    /// for random sources (far into large sheets too), destinations, scales
-    /// and clips; tiles side by side leave no seam and do not overlap; no
-    /// pixel outside the source rectangle changes the result.
+    /// the row likewise. Every pixel of the canvas against a model that
+    /// computes the rule as written, for random sources (far into a large
+    /// sheet too), destinations and scales; the raster budget is charged
+    /// for the pixels the rule gives; no pixel outside the source
+    /// rectangle changes the result. This is the reference
+    /// (`raster::render`); the window's path and the M3 rasterizer, which
+    /// computes the rule on its own, are held to it byte for byte by the
+    /// random lists of `renderer.rs` and `raster.rs`, under clips and
+    /// with translucent sources.
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_d_3_2_a_sprite_takes_the_pixels_the_rule_says() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let _serial = serial();
+        let mut t = TextEngine::new();
+        let mut g = crate::raster::tests::Gen(0x5EED_0D32);
+        let sheets = [addressed(13, 11), addressed(5003, 7), addressed(3, 2500)];
+        let caches = sheets.clone().map(cache_of);
+        let mut drawn = 0;
+        for case in 0..900 {
+            let which = case % 3;
+            let (sheet, cache) = (&sheets[which], &caches[which]);
+            let scale = [1.0, 1.25, 1.5, 1.75, 2.0, 0.75, 3.0, 1.1][g.below(8) as usize];
+            let (cw, ch) = (40 + g.below(40) as u32, 30 + g.below(30) as u32);
+            let (lw, lh) = (cw as f32 / scale, ch as f32 / scale);
+            let src = random_source(&mut g, sheet.width as u16, sheet.height as u16);
+            // Whole pixels, halves, quarters and anything, now and then
+            // far larger than the canvas.
+            let stretch = if g.below(6) == 0 { 40.0 } else { 1.5 };
+            let (x, y) = (g.coord(lw), g.coord(lh));
+            let (w, h) = (g.length(lw * stretch), g.length(lh * stretch));
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.sprite(x, y, w, h, 1, src, 0).unwrap();
+            dl.end().unwrap();
+            let got = raster::render(dl.bytes(), cw, ch, scale, &mut t, cache).unwrap();
+
+            let (across, down) = (rule_edges(x, w, scale), rule_edges(y, h, scale));
+            let mut covered = 0u64;
+            for py in 0..ch {
+                for px in 0..cw {
+                    let want = match (rule_index(px, across, src[2]), rule_index(py, down, src[3]))
+                    {
+                        (Some(i), Some(j)) => {
+                            covered += 1;
+                            assert!(i < src[2] && j < src[3]);
+                            sheet
+                                .pixel(u32::from(src[0] + i), u32::from(src[1] + j))
+                                .unwrap()
+                        }
+                        _ => [255; 4],
+                    };
+                    assert_eq!(
+                        got.image.pixel(px, py).unwrap(),
+                        want,
+                        "case {case}: pixel ({px}, {py}) of {src:?} over ({x}, {y}, {w}, {h}) x{scale}"
+                    );
+                }
+            }
+            assert_eq!(
+                got.report.units,
+                OP_UNITS + covered * PIPELINE_WEIGHT,
+                "case {case}: {covered} pixels"
+            );
+            drawn += u32::from(covered > 0);
+
+            // Every pixel outside the source rectangle turned inside out.
+            if which == 0 {
+                let mut other = sheet.clone();
+                for (i, px) in other.data.chunks_exact_mut(4).enumerate() {
+                    let (x, y) = ((i % 13) as u16, (i / 13) as u16);
+                    let inside =
+                        x >= src[0] && x < src[0] + src[2] && y >= src[1] && y < src[1] + src[3];
+                    if !inside {
+                        px.iter_mut().for_each(|b| *b = !*b);
+                    }
+                }
+                let again = raster::render(dl.bytes(), cw, ch, scale, &mut t, &cache_of(other));
+                assert!(
+                    again.unwrap().image == got.image,
+                    "case {case}: {src:?} read a pixel outside its source"
+                );
+            }
+        }
+        assert!(drawn > 450, "only {drawn} of 900 sprites showed");
+    }
+
+    /// SPEC-D.3.2: the edge between two tiles is one number. Tiles laid
+    /// side by side, each at the `x + w` of the one before, cover every
+    /// pixel from the first tile's left edge to the last one's right edge
+    /// exactly once, at any position, width and scale: no seam where the
+    /// page shows through and no pixel drawn twice. Down a column too.
+    #[test]
+    fn spec_d_3_2_tiles_meet_without_seam_or_overlap() {
+        let _serial = serial();
+        let mut t = TextEngine::new();
+        // One translucent pixel: twice over white is darker than once.
+        let mut one = RgbaImage::new(1, 1);
+        one.data.copy_from_slice(&[0, 0, 0, 128]);
+        let cache = cache_of(one);
+        let mut g = crate::raster::tests::Gen(0x5EED_711E);
+        let mut seams_possible = 0;
+        for case in 0..400 {
+            let scale = [1.0, 1.25, 1.5, 1.75, 2.0, 1.1, 2.2, 0.9][g.below(8) as usize];
+            let tile = [16.0, 8.0, 12.3, 7.77, 3.1, 20.5, 1.0, 0.7][g.below(8) as usize];
+            let start = g.coord(20.0) + [0.0, 0.5, 0.3, 0.123][g.below(4) as usize];
+            let (cw, ch) = (220u32, 6u32);
+            let down = case % 2 == 1;
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            let mut at = start;
+            let mut edges = Vec::new();
+            for _ in 0..24 {
+                edges.push(rule_edges(at, tile, scale));
+                if down {
+                    dl.sprite(0.0, at, 6.0, tile, 1, [0, 0, 1, 1], 0).unwrap();
+                } else {
+                    dl.sprite(at, 0.0, tile, 6.0, 1, [0, 0, 1, 1], 0).unwrap();
+                }
+                at += tile;
+            }
+            dl.end().unwrap();
+            let (w, h) = if down { (ch, cw) } else { (cw, ch) };
+            let img = raster::render(dl.bytes(), w, h, scale, &mut t, &cache)
+                .unwrap()
+                .image;
+            // The rule says the same of the edges: each tile ends where
+            // the next begins.
+            for pair in edges.windows(2) {
+                assert_eq!(
+                    pair[0].1, pair[1].0,
+                    "case {case}: {tile} at {start} x{scale}"
+                );
+            }
+            let (first, last) = (edges[0].0, edges[23].1);
+            let once = [127, 127, 127, 255];
+            for p in 0..cw {
+                let centre = 16 * i128::from(p) + 8;
+                let want = if first <= centre && centre < last {
+                    once
+                } else {
+                    [255; 4]
+                };
+                let got = if down {
+                    img.pixel(2, p).unwrap()
+                } else {
+                    img.pixel(p, 2).unwrap()
+                };
+                assert_eq!(
+                    got, want,
+                    "case {case}: pixel {p} of tiles {tile} wide from {start} x{scale}"
+                );
+            }
+            // A scale and a width that put edges at fractions of a pixel:
+            // where a seam would be if the edges were two numbers.
+            seams_possible += u32::from(edges.iter().any(|e| e.0.rem_euclid(16) != 0));
+        }
+        assert!(seams_possible > 200, "{seams_possible}");
     }
 
     /// SPEC-D.3.3: a mirrored SPRITE takes the source rectangle's columns
     /// (bit 0) or rows (bit 1) in reverse order and draws the same pixels
-    /// of the destination: what an unmirrored one draws of a picture that
-    /// is the source rectangle turned, for the three mirrorings; a
-    /// destination with `w <= 0` or `h <= 0` draws nothing.
+    /// of the destination: byte for byte what an unmirrored one draws of
+    /// a picture that is the source rectangle turned, for the three
+    /// mirrorings, under clips and with a translucent source; a
+    /// destination with `w <= 0` or `h <= 0` draws nothing in any of them,
+    /// so the flags are the only way to mirror.
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_d_3_3_a_mirrored_sprite_reads_its_source_backwards() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let _serial = serial();
+        let mut t = TextEngine::new();
+        // By hand first: red | blue over green | grey, two pixels each way.
+        let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        let (green, grey) = ([0, 255, 0, 255], [9, 9, 9, 255]);
+        let mut four = RgbaImage::new(2, 2);
+        for (p, c) in four.data.chunks_exact_mut(4).zip([red, blue, green, grey]) {
+            p.copy_from_slice(&c);
+        }
+        let four = cache_of(four);
+        for (flags, want) in [
+            (0u8, [red, blue, green, grey]),
+            (1, [blue, red, grey, green]),
+            (2, [green, grey, red, blue]),
+            (3, [grey, green, blue, red]),
+        ] {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.sprite(0.0, 0.0, 4.0, 4.0, 1, [0, 0, 2, 2], flags)
+                .unwrap();
+            dl.end().unwrap();
+            let img = raster::render(dl.bytes(), 4, 4, 1.0, &mut t, &four)
+                .unwrap()
+                .image;
+            let px = |x, y| img.pixel(x, y).unwrap();
+            assert_eq!(
+                [px(0, 0), px(3, 0), px(0, 3), px(3, 3)],
+                want,
+                "flags {flags}"
+            );
+            assert_eq!(
+                [px(1, 1), px(2, 1), px(1, 2), px(2, 2)],
+                want,
+                "flags {flags}"
+            );
+        }
+
+        let picture = sheet(13, 11);
+        let whole = cache_of(picture.clone());
+        let none = ImageCache::empty(1);
+        let mut g = crate::raster::tests::Gen(0x5EED_0D33);
+        let mut differs = 0;
+        for case in 0..450 {
+            let at = Setting::random(&mut g);
+            let src = random_source(&mut g, 13, 11);
+            let flags = 1 + (case % 3) as u8;
+            let mirrored =
+                at.list(|dl, [x, y, w, h]| dl.sprite(x, y, w, h, 1, src, flags).unwrap());
+            let plain = at.list(|dl, [x, y, w, h]| {
+                dl.sprite(x, y, w, h, 1, [0, 0, src[2], src[3]], 0).unwrap();
+            });
+            let unmirrored = at.list(|dl, [x, y, w, h]| dl.sprite(x, y, w, h, 1, src, 0).unwrap());
+            let turned = cache_of(source_alone(&picture, src, flags));
+            let a = at.render(&mirrored, &mut t, &whole);
+            let b = at.render(&plain, &mut t, &turned);
+            assert_eq!(a.report, b.report, "case {case}");
+            assert!(
+                a.image == b.image,
+                "case {case}: {src:?} flags {flags} at {:?} x{}",
+                at.dest,
+                at.scale
+            );
+            // The same pixels of the destination, whatever is in them: the
+            // cost is that of the unmirrored one.
+            let c = at.render(&unmirrored, &mut t, &whole);
+            assert_eq!(a.report, c.report, "case {case}");
+            differs += u32::from(a.image != c.image);
+
+            // No width or no height, whatever the flags: nothing.
+            let (w, h) = [
+                (0.0, 5.0),
+                (-7.5, 5.0),
+                (5.0, 0.0),
+                (5.0, -3.0),
+                (-2.0, -2.0),
+            ][case % 5];
+            let empty = at.list(|dl, [x, y, _, _]| {
+                dl.sprite(x, y, w, h, 1, src, (case % 4) as u8).unwrap();
+            });
+            let shown = at.render(&empty, &mut t, &whole);
+            let blank = at.render(&empty, &mut t, &none);
+            assert!(
+                shown.image == blank.image && shown.report == blank.report,
+                "case {case}: a {w} x {h} sprite drew something"
+            );
+        }
+        assert!(differs > 100, "mirroring changed {differs} of 450 pictures");
     }
 
     /// SPEC-D.3.4: a SPRITE in a list that did not come through
-    /// `dl_sprite` (an empty source rectangle or one outside the image
-    /// the renderer holds, unknown flag bits, an image that is missing or
-    /// not decoded, coordinates that are not finite or beyond 2^24)
-    /// changes no pixel and costs no more than its place in the list.
+    /// `dl_sprite` changes no pixel, costs no more than its place in the
+    /// list, and does not bring the renderer down: a source rectangle that
+    /// is empty or reaches outside the image by one pixel or by all a
+    /// `u16` holds, every unknown flag bit, an id with no image, id 0, and
+    /// an image that is not decoded or failed to decode. (That it reads no
+    /// pixel is what the bounds checks of a debug build would say if it
+    /// did; the drawn result cannot show it.)
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn spec_d_3_4_a_sprite_the_list_lies_about_draws_nothing() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let _serial = serial();
+        let mut t = TextEngine::new();
+        let picture = sheet(13, 11);
+        let whole = cache_of(picture.clone());
+        let mut lies: Vec<(u16, [u16; 4], u8)> = vec![
+            (1, [0, 0, 14, 11], 0),
+            (1, [0, 0, 13, 12], 0),
+            (1, [1, 0, 13, 11], 0),
+            (1, [0, 1, 13, 11], 0),
+            (1, [13, 0, 1, 1], 0),
+            (1, [0, 11, 1, 1], 0),
+            (1, [0, 0, 0, 11], 0),
+            (1, [0, 0, 13, 0], 0),
+            (1, [0, 0, 0, 0], 3),
+            (1, [u16::MAX, 0, 1, 1], 0),
+            (1, [0, u16::MAX, 1, 1], 0),
+            (1, [1, 1, u16::MAX, 1], 1),
+            (1, [1, 1, 1, u16::MAX], 2),
+            (1, [u16::MAX; 4], 0xFF),
+            (0, [0, 0, 13, 11], 0),
+            (2, [0, 0, 13, 11], 0),
+            (u16::MAX, [0, 0, 1, 1], 0),
+        ];
+        for bit in 2..8 {
+            lies.push((1, [0, 0, 13, 11], 1 << bit));
+            lies.push((1, [2, 3, 4, 5], (1 << bit) | 3));
+        }
+        let list = |sprites: &[(u16, [u16; 4], u8)]| {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.rect(0.0, 0.0, 30.0, 40.0, 0.0, 0x2244_66C0).unwrap();
+            dl.clip_push(4.0, 4.0, 50.0, 30.0, 6.0).unwrap();
+            for (k, &(id, src, flags)) in sprites.iter().enumerate() {
+                dl.sprite(k as f32 * 1.5, 3.25, 40.0, 30.0, id, src, flags)
+                    .unwrap();
+            }
+            dl.clip_pop().unwrap();
+            dl.rect(40.0, 20.0, 20.0, 20.0, 0.0, 0xAA00_00FF).unwrap();
+            dl.end().unwrap();
+            dl.bytes().to_vec()
+        };
+        for scale in [1.0, 1.5] {
+            let (w, h) = ((60.0 * scale) as u32, (40.0 * scale) as u32);
+            let without = raster::render(&list(&[]), w, h, scale, &mut t, &whole).unwrap();
+            let with = raster::render(&list(&lies), w, h, scale, &mut t, &whole).unwrap();
+            assert!(with.image == without.image, "a lie was drawn at x{scale}");
+            assert!(!with.report.truncated);
+            assert_eq!(with.report.ops_done, without.report.ops_done + lies.len());
+            assert_eq!(
+                with.report.units,
+                without.report.units + lies.len() as u64 * OP_UNITS,
+                "a sprite that draws nothing costs its place in the list and no pixels"
+            );
+            // One at a time too, so that no lie hides behind another.
+            for lie in &lies {
+                let one = raster::render(&list(&[*lie]), w, h, scale, &mut t, &whole).unwrap();
+                assert!(one.image == without.image, "{lie:?} at x{scale}");
+            }
+            // The same honest sprite does draw, so the comparison means something.
+            let honest =
+                raster::render(&list(&[(1, [2, 3, 4, 5], 3)]), w, h, scale, &mut t, &whole);
+            assert!(honest.unwrap().image != without.image);
+        }
+
+        // An image that is in the package but not decoded, one that failed
+        // to decode, and no image at all behind the id: nothing either, and
+        // no placeholder as IMAGE has.
+        let honest = list(&[(1, [0, 0, 13, 11], 0), (1, [2, 3, 4, 5], 1)]);
+        let without = raster::render(&list(&[]), 60, 40, 1.0, &mut t, &whole).unwrap();
+        let undecoded = ImageCache::from_bytes(vec![picture.encode_png().unwrap()]);
+        let mut failed = ImageCache::from_bytes(vec![b"not a png".to_vec()]);
+        assert!(failed.decode(1).is_err());
+        for (what, cache) in [
+            ("undecoded", &undecoded),
+            ("failed", &failed),
+            ("empty", &ImageCache::empty(1)),
+            ("no resources", &ImageCache::from_bytes(Vec::new())),
+        ] {
+            let got = raster::render(&honest, 60, 40, 1.0, &mut t, cache).unwrap();
+            assert!(got.image == without.image, "{what}");
+            assert_eq!(
+                got.report.units,
+                without.report.units + 2 * OP_UNITS,
+                "{what}"
+            );
+        }
     }
 
     /// SPEC-5.3.3: a SPRITE is charged to the raster budget for the part
-    /// of its destination that shows, whatever the size of its source,
-    /// and drawing stops where the same IMAGEs would stop it.
+    /// of its destination that is on the canvas, as an IMAGE is, whatever
+    /// the size of its source; drawing stops where the same IMAGEs would
+    /// stop it; a destination with a coordinate that is not finite, or
+    /// beyond the 2^24 every op is held to, draws nothing, and an enormous
+    /// one within that is cut to the canvas before anything is drawn.
     #[test]
-    #[ignore = "ABI 1.1 (SPEC appendix D): not built yet"]
     fn sprites_are_charged_for_what_shows() {
-        unimplemented!("ABI 1.1 (SPEC appendix D): not built yet");
+        let _serial = serial();
+        let mut t = TextEngine::new();
+        let small = cache_of(sheet(8, 8));
+        let large = cache_of(sheet(1024, 1024));
+        let list = |ops: &dyn Fn(&mut DisplayList)| {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            ops(&mut dl);
+            dl.end().unwrap();
+            dl.bytes().to_vec()
+        };
+        let render = |bytes: &[u8], t: &mut TextEngine, images: &ImageCache| {
+            raster::render(bytes, 256, 256, 1.0, t, images).unwrap()
+        };
+
+        // One sprite: its place in the list and 16 units a pixel on the
+        // canvas, whether the source is 8 x 8 or 1024 x 1024, a corner of
+        // it or all of it.
+        let pixel = PIPELINE_WEIGHT;
+        for (x, y, w, h, on_canvas) in [
+            (0.0, 0.0, 256.0, 256.0, 256 * 256),
+            (10.0, 20.0, 30.0, 40.0, 30 * 40),
+            (-100.0, -50.0, 200.0, 100.0, 100 * 50),
+            (200.0, 200.0, 500.0, 500.0, 56 * 56),
+            (-1000.0, -1000.0, 5000.0, 5000.0, 256 * 256),
+            (0.0, 0.0, 1.0e7, 1.0e7, 256 * 256),
+            (-1.0e7, -1.0e7, 1.6e7, 1.6e7, 256 * 256),
+            (300.0, 10.0, 20.0, 20.0, 0),
+            (10.0, -40.0, 20.0, 20.0, 0),
+        ] {
+            let mut units = Vec::new();
+            for (cache, src) in [
+                (&small, [0, 0, 8, 8]),
+                (&small, [3, 3, 1, 1]),
+                (&large, [0, 0, 1024, 1024]),
+                (&large, [1000, 1000, 24, 24]),
+            ] {
+                let bytes = list(&|dl| dl.sprite(x, y, w, h, 1, src, 1).unwrap());
+                let r = render(&bytes, &mut t, cache).report;
+                assert!(!r.truncated);
+                units.push(r.units);
+            }
+            assert_eq!(
+                units,
+                [OP_UNITS + on_canvas * pixel; 4],
+                "{w} x {h} at ({x}, {y})"
+            );
+        }
+
+        // A clip does not make a sprite cheaper, as it does not an image:
+        // the same units as the IMAGE of the same destination.
+        let clipped = |sprite: bool| {
+            list(&|dl| {
+                dl.clip_push(100.0, 100.0, 10.0, 10.0, 0.0).unwrap();
+                if sprite {
+                    dl.sprite(0.0, 0.0, 256.0, 256.0, 1, [0, 0, 8, 8], 0)
+                        .unwrap();
+                } else {
+                    dl.image(0.0, 0.0, 256.0, 256.0, 1, Fit::Stretch).unwrap();
+                }
+                dl.clip_pop().unwrap();
+            })
+        };
+        assert_eq!(
+            render(&clipped(true), &mut t, &small).report,
+            render(&clipped(false), &mut t, &small).report
+        );
+
+        // Full-canvas sprites until the budget ends: as many as images,
+        // and the rectangle after them is never drawn.
+        let many = |sprite: bool| {
+            list(&|dl| {
+                for _ in 0..80 {
+                    if sprite {
+                        dl.sprite(0.0, 0.0, 256.0, 256.0, 1, [1, 1, 6, 6], 2)
+                            .unwrap();
+                    } else {
+                        dl.image(0.0, 0.0, 256.0, 256.0, 1, Fit::Stretch).unwrap();
+                    }
+                }
+                dl.rect(200.0, 200.0, 56.0, 56.0, 0.0, 0x00FF_00FF).unwrap();
+            })
+        };
+        let sprites = render(&many(true), &mut t, &small);
+        let images = render(&many(false), &mut t, &small);
+        assert_eq!(sprites.report, images.report);
+        assert!(sprites.report.truncated);
+        let each = OP_UNITS + 256 * 256 * pixel;
+        assert_eq!(sprites.report.budget, RASTER_BUDGET_UNITS);
+        assert_eq!(sprites.report.ops_done as u64, RASTER_BUDGET_UNITS / each);
+        assert_eq!(sprites.report.ops_done, 63);
+        assert_ne!(sprites.image.pixel(230, 230).unwrap(), [0, 255, 0, 255]);
+
+        // Not a rectangle at all: skipped like any op with such
+        // coordinates, at the cost of its place in the list.
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 3.0e38, 1.0e9] {
+            for k in 0..4 {
+                let mut d = [10.0, 10.0, 50.0, 50.0];
+                d[k] = bad;
+                let bytes = list(&|dl| {
+                    dl.sprite(d[0], d[1], d[2], d[3], 1, [0, 0, 8, 8], 0)
+                        .unwrap();
+                });
+                let r = render(&bytes, &mut t, &small);
+                assert_eq!(r.report.units, OP_UNITS, "{d:?}");
+                assert!(r.image.data.iter().all(|&b| b == 255), "{d:?}");
+            }
+        }
     }
 }

@@ -873,6 +873,102 @@ impl Canvas<'_> {
         Ok(())
     }
 
+    /// `SPRITE`, as SPEC-D.3.2 to D.3.4 are written and with nothing
+    /// clever: every column and row of the canvas is asked whether its
+    /// centre lies within the edges, and each that does takes its source
+    /// pixel by the quotient the rule gives. The sampled pixels are
+    /// composited as an `IMAGE`'s are.
+    #[allow(clippy::too_many_arguments)]
+    fn sprite(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: u16,
+        src: [u16; 4],
+        flags: u8,
+    ) -> Result<(), Exhausted> {
+        let Ok(img) = self.images.get(resource_id) else {
+            return Ok(());
+        };
+        let [sx, sy, sw, sh] = src.map(i64::from);
+        let (iw, ih) = (i64::from(img.width), i64::from(img.height));
+        if flags > 3 || sw == 0 || sh == 0 || sx + sw > iw || sy + sh > ih {
+            return Ok(());
+        }
+        let s = self.scale;
+        let edge = |v: f32| -> Option<i64> {
+            (v.is_finite() && v.abs() <= 2_147_483_648.0)
+                .then(|| (f64::from(v) * 16.0 + 0.5).floor() as i64)
+        };
+        let (Some(l), Some(r), Some(t), Some(b)) = (
+            edge(x * s),
+            edge((x + w) * s),
+            edge(y * s),
+            edge((y + h) * s),
+        ) else {
+            return Ok(());
+        };
+        // (pixel, index within the source rectangle) for every pixel of
+        // one axis whose centre lies within `from..to`.
+        let axis = |side: u32, from: i64, to: i64, n: i64, mirror: bool| -> Vec<(i32, i64)> {
+            (0..i64::from(side))
+                .filter(|p| from <= 16 * p + 8 && 16 * p + 8 < to)
+                .map(|p| {
+                    let k = (16 * p + 8 - from) * n / (to - from);
+                    (p as i32, if mirror { n - 1 - k } else { k })
+                })
+                .collect()
+        };
+        let columns = axis(self.pixmap.width(), l, r, sw, flags & 1 != 0);
+        let rows = axis(self.pixmap.height(), t, b, sh, flags & 2 != 0);
+        let (Some(&(px0, _)), Some(&(py0, _))) = (columns.first(), rows.first()) else {
+            return Ok(());
+        };
+        let own = Pixels {
+            x0: px0,
+            y0: py0,
+            x1: px0 + columns.len() as i32,
+            y1: py0 + rows.len() as i32,
+        };
+        if self.clip.bounds().and_then(|c| own.intersect(&c)).is_none() {
+            return Ok(());
+        }
+        self.budget
+            .charge(own.area().saturating_mul(PIPELINE_WEIGHT))?;
+        let mask = self.clip.mask(&mut self.budget)?;
+        let Some(size) = IntSize::from_wh(columns.len() as u32, rows.len() as u32) else {
+            return Ok(());
+        };
+        let mut out = Vec::with_capacity(columns.len() * rows.len() * 4);
+        for &(_, j) in &rows {
+            for &(_, i) in &columns {
+                let at = (((sy + j) * iw + sx + i) * 4) as usize;
+                let q = &img.data[at..at + 4];
+                let a = u32::from(q[3]);
+                out.extend_from_slice(&[
+                    ((u32::from(q[0]) * a + 127) / 255) as u8,
+                    ((u32::from(q[1]) * a + 127) / 255) as u8,
+                    ((u32::from(q[2]) * a + 127) / 255) as u8,
+                    q[3],
+                ]);
+            }
+        }
+        let Some(sampled) = Pixmap::from_vec(out, size) else {
+            return Ok(());
+        };
+        self.pixmap.draw_pixmap(
+            px0,
+            py0,
+            sampled.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            mask,
+        );
+        Ok(())
+    }
+
     fn clip_push(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32) {
         if !sane(&[x, y, w, h, radius]) {
             self.clip.push(ClipShape {
@@ -1063,6 +1159,17 @@ pub fn render(
                 resource_id,
                 fit,
             } if sane(&[*x, *y, *w, *h]) => canvas.image(*x, *y, *w, *h, *resource_id, *fit),
+            Op::Sprite {
+                x,
+                y,
+                w,
+                h,
+                resource_id,
+                src,
+                flags,
+            } if sane(&[*x, *y, *w, *h]) => {
+                canvas.sprite(*x, *y, *w, *h, *resource_id, *src, *flags)
+            }
             Op::Path {
                 color,
                 stroke_w,
@@ -1076,7 +1183,11 @@ pub fn render(
                 canvas.clip.pop();
                 Ok(())
             }
-            Op::Rect { .. } | Op::Text { .. } | Op::Image { .. } | Op::Path { .. } => Ok(()),
+            Op::Rect { .. }
+            | Op::Text { .. }
+            | Op::Image { .. }
+            | Op::Path { .. }
+            | Op::Sprite { .. } => Ok(()),
         };
         if drawn.is_err() {
             truncated = true;

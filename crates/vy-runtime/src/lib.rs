@@ -30,7 +30,7 @@ use host::Host;
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::sync::OnceLock;
-use vy_abi::{err, event, key, level, limits, modifier, role, ABI_MINOR};
+use vy_abi::{err, event, key, level, limits, modifier, role, ABI_MAJOR, ABI_MINOR};
 use vy_render::{ImageCache, TextEngine};
 use wasmtime::{Config, Engine, Instance, Linker, Store, StoreLimitsBuilder, Trap, TypedFunc};
 
@@ -188,6 +188,12 @@ pub enum Transport {
 /// Per-instance settings that come from the manifest and the policy.
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// The minor ABI version the package's manifest declares
+    /// (SPEC-4.3.1). The module may import nothing a later minor version
+    /// added (SPEC-4.3.4), and a manifest that declares a later one than
+    /// this client's own is refused (SPEC-4.3.3). The default is the
+    /// client's own, for a module loaded with no manifest to say.
+    pub abi_minor: u32,
     /// Largest linear memory in wasm pages (SPEC-4.2.4, SPEC-8.1.3).
     pub memory_max_pages: u32,
     /// Granted capabilities (SPEC-8.2.*).
@@ -239,6 +245,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            abi_minor: ABI_MINOR,
             memory_max_pages: DEFAULT_MEMORY_MAX_PAGES,
             capabilities: Capabilities::default(),
             resources: Vec::new(),
@@ -301,7 +308,12 @@ fn engine() -> &'static Engine {
 
 /// Check `wasm` against its expected SHA-256, before the bytes are even
 /// parsed (SPEC-9.4.1), and against the ABI (SPEC-4.2.*, SPEC-5.*).
-fn verify(wasm: &[u8], expected_sha256: &[u8; 32]) -> Result<AbiReport, Error> {
+///
+/// `abi_minor` is the minor version the manifest declares: one this client
+/// does not have is refused (SPEC-4.3.3), and so is a module that imports
+/// what a later minor version added (SPEC-4.3.4), so that a manifest's
+/// version is the truth about its module.
+fn verify(wasm: &[u8], expected_sha256: &[u8; 32], abi_minor: u32) -> Result<AbiReport, Error> {
     let actual = sha256(wasm);
     if &actual != expected_sha256 {
         return Err(Error::HashMismatch {
@@ -309,7 +321,14 @@ fn verify(wasm: &[u8], expected_sha256: &[u8; 32]) -> Result<AbiReport, Error> {
             actual,
         });
     }
-    let report = check_abi_bytes(wasm)?;
+    let mut report = check_abi_bytes(wasm)?;
+    if abi_minor > ABI_MINOR {
+        report.problems.push(format!(
+            "the manifest declares ABI {ABI_MAJOR}.{abi_minor}; this client has \
+             {ABI_MAJOR}.{ABI_MINOR} and the page needs a newer one (SPEC-4.3.3)"
+        ));
+    }
+    report.newer_than(abi_minor);
     if !report.ok() {
         return Err(Error::Abi(Box::new(report)));
     }
@@ -362,7 +381,7 @@ impl Runtime {
         expected_sha256: &[u8; 32],
         mut options: Options,
     ) -> Result<Self, Error> {
-        let report = verify(wasm, expected_sha256)?;
+        let report = verify(wasm, expected_sha256, options.abi_minor)?;
         let pages = options.memory_max_pages;
         if pages == 0 || pages > limits::MAX_MEMORY_PAGES {
             return Err(Error::MemoryMax(pages));

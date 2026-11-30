@@ -147,6 +147,7 @@ fn spec_9_1_3_recording_and_replay_are_sandboxed() {
     let load = ToTab::Load(Box::new(LoadRequest {
         sha256: vy_runtime::sha256(&wasm),
         wasm,
+        abi_minor: vy_abi::ABI_MINOR,
         memory_max_pages: 64,
         capabilities: 0,
         resources: Vec::new(),

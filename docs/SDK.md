@@ -135,6 +135,43 @@ policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) be
   Värden skriver det sparade till disk inom ett par sekunder, och när fliken göms, laddas om eller
   stängs. Läs alltid tillbaka som indata (avsnitt 9, "Sparad data är indata").
 
+### Sprites: en del av en bild (ABI 1.1)
+
+`Frame::image` ritar en hel bild i en rektangel. `Frame::sprite` ritar en **del** av en bild, så
+att en figurs alla rutor kan ligga i ett ark i stället för i en fil var:
+
+```rust
+const ARK: ResourceId = ResourceId(1);
+
+// Rutan i kolumn 2, rad 0 i ett ark med rutor om 16 × 16 pixlar, ritad 48 × 48 på sidan,
+// spegelvänd så att figuren tittar åt vänster.
+f.sprite(Rect::new(x, y, 48.0, 48.0), ARK, Source::cell(2, 0, 16, 16), Mirror::X)?;
+```
+
+- **Källan** (`Source`) räknas i bildens egna pixlar från övre vänstra hörnet. En rektangel som
+  sticker ut över bilden ger `VyError::Arg` och ritar ingenting.
+- **Ingen filtrering.** Varje pixel på sidan får färgen av exakt en pixel i källan. Pixelgrafik
+  förblir skarp i varje skala; ett foto som ska förminskas mjukt ska vara förminskat i filen.
+- **Spegling** är `Mirror::None`, `X`, `Y` eller `Both`. Det är det enda sättet: en rektangel med
+  negativ bredd ritar ingenting.
+- **Brickor kant i kant:** låt nästa brickas `x` vara föregåendes `x + w`, med samma `w`
+  (`x += w` i en slinga). Då är kanten mellan dem ett och samma tal i klienten, och det blir
+  varken glipa eller överlapp, i vilken skala som helst. Räknar du i stället ut varje `x` för
+  sig (`x0 + i as f32 * w`) kan två grannar hamna en sextondels pixel isär.
+- **Hela bilden** ritas med `Frame::image` och `Fit::Stretch`; `sprite` är för delarna.
+- **Ingen toning och ingen rotation.** En figur som ska blinka rött har en röd ruta i arket.
+- **Budget:** en sprite kostar 28 byte i listan och rasterbudget för sin yta på skärmen, som en
+  bild: tre lager som täcker hela fönstret ryms i en frame, ett fjärde gör det inte.
+
+En sida som anropar `sprite` skriver `"abi": "1.1"` i manifestet. `vy-dev build` och
+`vy-publish build` vägrar annars och säger varför, och en klient som bara har ABI 1.0 visar
+manifestets `fallback` i stället för sidan. `vy-cli check-abi` skriver ut vilken version en
+modul kräver. I ett test säger du hur stort arket är, så prövar SDK:ts värd källrektanglarna som
+klienten gör: `mock::with(|h| { h.image_sizes.insert(1, (64, 48)); })`. `modules/sprites` är en
+hel sida som exempel.
+
+ABI 1.1 är inte fryst och finns inte i någon släppt klient än (`docs/notes/abi-1.1.md`).
+
 ## 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).
