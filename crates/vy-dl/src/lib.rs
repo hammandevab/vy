@@ -201,16 +201,22 @@ impl DisplayList {
         self.text_bytes
     }
 
-    /// An op of `size` bytes may be written: the list is open, holds fewer
-    /// than 65 536 ops (SPEC-6.1.6), and has room for it and its `END`
-    /// (SPEC-9.3.2).
+    /// True when the list has room for one more op of `size` bytes: it
+    /// holds fewer than 65 536 ops (SPEC-6.1.6), and that op and the `END`
+    /// after it fit in 32 MB (SPEC-9.3.2). `dl_sprite` asks before it
+    /// looks at the resource, in the order SPEC-D.2.2 gives.
+    pub fn has_room(&self, size: usize) -> bool {
+        self.ops < limits::MAX_OPS_PER_FRAME
+            && self.buf.len().saturating_add(size).saturating_add(1) <= MAX_LIST_BYTES
+    }
+
+    /// An op of `size` bytes may be written: the list is open and has room
+    /// for it.
     fn gate(&mut self, size: usize) -> Result<(), i32> {
         if !self.open {
             return Err(err::E_DL_STATE);
         }
-        if self.ops >= limits::MAX_OPS_PER_FRAME
-            || self.buf.len().saturating_add(size).saturating_add(1) > MAX_LIST_BYTES
-        {
+        if !self.has_room(size) {
             return Err(err::E_DL_FULL);
         }
         Ok(())
@@ -307,7 +313,7 @@ impl DisplayList {
         src: [u16; 4],
         flags: u8,
     ) -> Result<(), i32> {
-        self.gate(28)?;
+        self.gate(SPRITE_BYTES)?;
         self.buf.push(op::SPRITE);
         for v in [x, y, w, h] {
             self.f(v);
@@ -461,6 +467,9 @@ pub const PATH_CMD_BYTES: usize = 9;
 /// of its own (granskning 0031:2). A page within its budget writes about
 /// a megabyte at most.
 pub const MAX_LIST_BYTES: usize = 32 << 20;
+
+/// Bytes of a `SPRITE` op on the wire (SPEC-D.3.1).
+pub const SPRITE_BYTES: usize = 28;
 
 /// Decode a sequence of 9-byte path commands (SPEC-C.1.2): the payload of a
 /// `PATH` op and also the buffer a module hands to `dl_path`.
@@ -804,14 +813,23 @@ mod tests {
             (25, |d| d.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0)),
             (17 + 3, |d| d.text(0.0, 0.0, 1.0, 1, b"hej")),
             (20, |d| d.image(0.0, 0.0, 1.0, 1.0, 1, Fit::Cover)),
-            (28, |d| d.sprite(0.0, 0.0, 1.0, 1.0, 1, [0, 0, 1, 1], 0)),
+            (SPRITE_BYTES, |d| {
+                d.sprite(0.0, 0.0, 1.0, 1.0, 1, [0, 0, 1, 1], 0)
+            }),
             (21, |d| d.clip_push(0.0, 0.0, 1.0, 1.0, 0.0)),
             (1, |d| d.clip_pop()),
-            (11 + 18, |d| {
+            // A quadTo is two commands on the wire: 11 + 3 · 9.
+            (11 + 27, |d| {
                 d.path(
                     0,
                     0.0,
-                    &[PathCmd::MoveTo(0.0, 0.0), PathCmd::LineTo(1.0, 1.0)],
+                    &[
+                        PathCmd::MoveTo(0.0, 0.0),
+                        PathCmd::QuadTo {
+                            ctrl: (1.0, 0.0),
+                            to: (1.0, 1.0),
+                        },
+                    ],
                 )
             }),
         ];
@@ -825,6 +843,7 @@ mod tests {
 
             let mut over = dl.clone();
             to_room(&mut over, size - 1);
+            assert!(!over.has_room(size) && over.has_room(size - 1), "{size}");
             let before = over.bytes().len();
             assert_eq!(write(&mut over), Err(err::E_DL_FULL), "{size}");
             assert_eq!(over.bytes().len(), before, "{size}: nothing written");

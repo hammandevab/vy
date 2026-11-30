@@ -63,12 +63,12 @@ Hopp, den dyraste bilden i ett helt spel på nivå 5 i 1280 × 800: 2,84 M (36 %
 
 - **Sidorna ritar inte mer av sig själva.** Dockors nivåer slutar fortfarande vid 1 500 ytor per
   docka, och Hopp når aldrig sin gräns. Nivåer med fler ytor är ett eget steg.
-- **Undantaget är Hopps hav i låga, breda fönster.** Glittret och molnen har en egen del av
-  budgeten, och i fönster som 1920 × 100 eller 5120 × 1440 ritas de tills den delen är slut. Nu
-  räcker den delen till mer: som mest 2 421 ritsteg i 1920 × 100 mot 1 500, och 2 451 mot 1 791 i
-  5120 × 1440. I 20 000 × 1 000 håller delen fortfarande emot (granskaren tog bort den och fick
-  7 834 ritsteg och 6,80 M). Inget konformansfall har ett sådant fönster, så ingen guldbild
-  ändrades av det.
+- **Undantaget är Hopps hav i breda fönster.** Glittret och molnen har en egen del av budgeten
+  och ritas tills den är slut. Nu räcker den delen till mer. I 5120 × 1440 når glittret den inte
+  längre alls: 2 451 ritsteg mot 1 791. I 1920 × 100, 3440 × 200, 7680 × 400 och 20 000 × 1 000
+  håller den fortfarande emot, men längre fram: som mest 2 421 ritsteg i 1920 × 100 mot 1 500
+  (granskaren tog bort delen och fick 2 460 där, och 7 834 ritsteg och 6,80 M i 20 000 × 1 000).
+  Inget konformansfall har ett sådant fönster, så ingen guldbild ändrades av det.
 - **Rasteriseringen blir inte billigare.** Dockor nivå 6 rasteriserades på 7,1 ms i
   mjukvaruvägen när det mättes (`docs/notes/dockor.md`); dubbelt så många ytor vore uträknat
   11–12 ms av bildens 16. Det är där gränsen går nu, inte i bränslet. GL-vägen är inte mätt för
@@ -124,7 +124,7 @@ borde rättas är rättat:
    Ingen guldbild ändrades.
 2. **Avgiften begränsar ett anrop, inte en bild.** En lista som öppnas i `vy_event` står öppen över
    flera anrop med var sin budget, och med 8 per byte kunde en bild nå skalets tak på 64 MB med
-   åtta anrop. SPEC-9.3.2 säger nu att en bilds display list är högst 32 MB; ett ritsteg som
+   åtta anrop, eller sexton med banor, vars byte debiteras både in och ut. SPEC-9.3.2 säger nu att en bilds display list är högst 32 MB; ett ritsteg som
    skulle gå förbi det är `E_DL_FULL`, och skalets tak är detsamma. Ingen sida som håller sin
    budget kommer i närheten: en bild inom 8 ms skriver omkring en megabyte.
 3. **Startfilen i provbygget** kunde säga att grafikkortet ritade fast klienten sedan gick över
@@ -138,6 +138,17 @@ borde rättas är rättat:
 5. **Klipp** prövas nu också i testet av vad ritande kostar.
 6. **Gamla tal** i `conformance/README.md`, Hopps moduldokumentation och en testkommentar är
    rättade, och den dyraste bilden på Dockors nivå 6 är 3,20 M.
+
+Granskaren läste sedan rättningarna (uppföljningen på granskningssidan). Det som återstod är
+också gjort: `dl_sprite` frågar om listan har plats före resursen, i den ordning SPEC-D.2.2 ger;
+testerna för bildkanten fälls nu också om toleransen görs för stor eller om bara den senare delen
+av rättningen i M3-rastreraren tas bort; testet vid 32 MB har en `quadTo`; och meningen om
+glittret säger var dess del håller emot.
+
+**Öppet:** den släppta klienten för Windows länkar fortfarande C-körtiden dynamiskt
+(`release.yml`, `tools/build_release.sh`), så den startar inte på en dator utan Microsofts
+Visual C++-paket. Provbygget gör det inte längre. Att ändra releasebygget rör de reproducerbara
+byggena och görs i ett eget steg.
 
 Det granskaren inte kunde pröva, och inte heller byggagenten: startfilen och GL-vägen på ägarens
 dator.

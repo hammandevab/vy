@@ -916,7 +916,10 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     if !host.dl.is_open() {
                         return Err(Fault::Code(err::E_DL_STATE));
                     }
-                    if host.dl.op_count() >= limits::MAX_OPS_PER_FRAME {
+                    // No room for the op: too many ops (SPEC-6.1.6) or too
+                    // many bytes (SPEC-9.3.2), before the resource is
+                    // looked at (granskning 0031, uppföljning).
+                    if !host.dl.has_room(vy_dl::SPRITE_BYTES) {
                         return Err(Fault::Code(err::E_DL_FULL));
                     }
                     // As `dl_image`: index 0 is the module itself

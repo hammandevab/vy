@@ -2540,6 +2540,22 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!((p.px0, p.px1, p.py0, p.py1), (1, 99, 0, 100));
+        // Even when it is a hundredth of a pixel: that bounds what counts
+        // as rounding from above (granskning 0031, uppföljning 1).
+        let p = place(
+            fit::CONTAIN as u8,
+            9_999,
+            10_000,
+            0.5,
+            0.0,
+            100.0,
+            100.0,
+            400,
+            400,
+        )
+        .unwrap();
+        assert!((p.rx - 0.505).abs() < 1.0e-4, "{}", p.rx);
+        assert_eq!((p.px0, p.px1), (1, 100), "a margin of 0.01 px is kept");
     }
 
     /// SPEC-5.2.3, SPEC-2.1.5: the M3 rasterizer draws a stretched image
@@ -2548,7 +2564,8 @@ pub(crate) mod tests {
     /// either renderer to it (granskning 0031:7).
     #[test]
     fn spec_5_2_3_an_image_on_a_pixel_centre_draws_the_same_in_m3() {
-        // 207 columns, no two alike in their first channels.
+        // 207 × 3, no two columns alike in their first channels; and
+        // 300 × 200.
         let mut picture = RgbaImage::new(207, 3);
         for (i, p) in picture.data.chunks_exact_mut(4).enumerate() {
             p.copy_from_slice(&[
@@ -2558,25 +2575,39 @@ pub(crate) mod tests {
                 255,
             ]);
         }
-        let mut images = ImageCache::empty(1);
+        let mut wide = RgbaImage::new(300, 200);
+        for (i, p) in wide.data.chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(&[(i % 300) as u8, (i / 300) as u8, (i % 7 * 30) as u8, 255]);
+        }
+        let mut images = ImageCache::empty(2);
         assert!(images.set_decoded(1, picture.clone()));
+        assert!(images.set_decoded(2, wide.clone()));
         let mut dl = DisplayList::new();
         dl.begin().unwrap();
-        // 53 px from 0.5, and boxes whose edges land on pixel centres at
-        // 1.25 and 1.5; and 207 × 9 contained in a box of its own shape.
-        dl.image(0.5, 0.0, 53.0, 3.0, 1, Fit::Stretch).unwrap();
-        dl.image(60.4, 0.0, 42.4, 3.0, 1, Fit::Stretch).unwrap();
-        dl.image(0.5, 5.0, 100.0, 100.0 * 9.0 / 207.0, 1, Fit::Contain)
+        // The review's witness, 300 × 200 contained in 100 by
+        // 100 · 200 / 300 from 0.5 on both axes, near the corner where a
+        // shift of a millionth of a pixel survives `f32` (granskning 0031,
+        // uppföljning 7); 53 px from 0.5, and boxes whose edges land on
+        // pixel centres at 1.25 and 1.5; and 207 × 3 contained in a box of
+        // its own shape.
+        dl.image(0.5, 0.5, 100.0, 100.0 * 200.0 / 300.0, 2, Fit::Contain)
+            .unwrap();
+        dl.image(0.5, 70.0, 53.0, 3.0, 1, Fit::Stretch).unwrap();
+        dl.image(60.4, 70.0, 42.4, 3.0, 1, Fit::Stretch).unwrap();
+        dl.image(0.5, 75.5, 100.0, 100.0 * 3.0 / 207.0, 1, Fit::Contain)
             .unwrap();
         dl.end().unwrap();
         for scale in [1.0, 1.25, 1.5] {
-            same_as_m3(dl.bytes(), 160, 12, scale, &images);
+            same_as_m3(dl.bytes(), 220, 80, scale, &images);
         }
         let mut text = TextEngine::new();
-        let img = render(dl.bytes(), 60, 3, 1.0, &mut text, &images)
+        let img = render(dl.bytes(), 220, 80, 1.0, &mut text, &images)
             .unwrap()
             .image;
-        assert_eq!(img.pixel(0, 1).unwrap(), picture.pixel(0, 1).unwrap());
+        // The first column of each, and of the witness its first row too.
+        assert_eq!(img.pixel(0, 0).unwrap(), wide.pixel(0, 0).unwrap());
+        assert_eq!(img.pixel(0, 70).unwrap(), picture.pixel(0, 0).unwrap());
+        assert_eq!(img.pixel(0, 75).unwrap(), picture.pixel(0, 0).unwrap());
     }
 
     /// SPEC-D.3.2: a sprite's edges and pixels, and what the GL path makes

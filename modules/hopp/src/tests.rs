@@ -2266,10 +2266,10 @@ fn the_other_keys() {
 /// the pen draw plainly. A larger screen costs what a smaller one of the
 /// same shape does, and from where the window shows the whole world a
 /// wider one costs little more (granskning 0021:1): only the glitter on
-/// the sea that it also shows. Its share holds it in both windows
-/// ([`gfx::BACKDROP`]), but since the fee for drawing came down to 8 a
-/// byte the share holds more of it, and the windows come within two
-/// hundredths of each other rather than one. And so on every course:
+/// the sea that it also shows. Since the fee for drawing came down to 8 a
+/// byte its share ([`gfx::BACKDROP`]) holds it at 20 000 wide but no
+/// longer at 5 120, and the two windows come within two hundredths of
+/// each other rather than one. And so on every course:
 /// through the bot's game in a very wide window, and through a fall
 /// from the first island each way in a window wider than any screen,
 /// where the eye that follows the fall sees the world from its side

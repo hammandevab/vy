@@ -1701,25 +1701,34 @@ fn frame_caps_module() -> Vec<u8> {
 }
 
 /// A module whose event of kind 0 opens a list when its `b` is 1 and adds
-/// `a` paths of 65 535 commands (zeros: `MoveTo(0, 0)`), and whose frame
-/// draws nothing of its own: the host closes the list left open.
+/// `a` paths of 65 535 commands (zeros: `MoveTo(0, 0)`), whose event of
+/// kind 1 adds `a` rectangles, whose event of kind 2 draws a sprite of a
+/// resource it does not have, and whose frame draws nothing of its own:
+/// the host closes the list left open.
 fn long_list_module() -> Vec<u8> {
     wasm(&format!(
         r#"(module
             (import "vy" "dl_begin" (func $dl_begin (result i32)))
             (import "vy" "dl_end" (func $dl_end (result i32)))
             (import "vy" "dl_path" (func $dl_path (param i32 i32 i32 f32) (result i32)))
+            (import "vy" "dl_rect" (func $dl_rect (param f32 f32 f32 f32 f32 i32) (result i32)))
+            (import "vy" "dl_sprite" (func $dl_sprite (param f32 f32 f32 f32 i32 i32 i32 i32 i32 i32) (result i32)))
             (memory (export "memory") 10)
             (global $last (mut i32) (i32.const 0))
             {INIT_OK}
             (func (export "vy_frame") (param i32) (result i32) i32.const 0)
             (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
                 (local $i i32)
+                (if (i32.eq (local.get 0) (i32.const 2)) (then
+                    (return (call $dl_sprite (f32.const 0) (f32.const 0) (f32.const 1) (f32.const 1)
+                        (i32.const 99) (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 1) (i32.const 0)))))
                 (if (i32.eq (local.get 2) (i32.const 1)) (then (drop (call $dl_begin))))
                 (local.set $i (local.get 1))
                 (block (loop
                     (br_if 1 (i32.eqz (local.get $i)))
-                    (global.set $last (call $dl_path (i32.const 0) (i32.const {len}) (i32.const -1) (f32.const 0)))
+                    (if (i32.eqz (local.get 0))
+                        (then (global.set $last (call $dl_path (i32.const 0) (i32.const {len}) (i32.const -1) (f32.const 0))))
+                        (else (global.set $last (call $dl_rect (f32.const 0) (f32.const 0) (f32.const 1) (f32.const 1) (f32.const 0) (i32.const -1)))))
                     (local.set $i (i32.sub (local.get $i) (i32.const 1)))
                     (br 0)))
                 (global.get $last))
@@ -1758,6 +1767,15 @@ fn spec_9_3_2_a_frames_list_is_at_most_32_mb() {
         vec!["dl_path: E_DL_FULL"; refused],
         "every path past the edge, and nothing else"
     );
+    // Rectangles fill what is left to less than a sprite's 28 bytes; a
+    // sprite of a resource the page does not have is then E_DL_FULL, not
+    // E_RESOURCE: room comes first (SPEC-D.2.2).
+    let room = vy_dl::MAX_LIST_BYTES - 1 - rt.display_list().len();
+    let rects = room / 25;
+    rt.event(1, rects as i32, 0, 0, 0).unwrap();
+    assert_eq!(rt.last_event_result(), err::OK);
+    rt.event(2, 0, 0, 0, 0).unwrap();
+    assert_eq!(rt.last_event_result(), err::E_DL_FULL);
     rt.frame_with_dt(0).unwrap();
     assert!(
         host_logs(&rt)
@@ -1768,8 +1786,12 @@ fn spec_9_3_2_a_frames_list_is_at_most_32_mb() {
     );
     let list = rt.display_list();
     assert!(list.len() <= vy_dl::MAX_LIST_BYTES, "{}", list.len());
-    assert_eq!(list.len(), fit * path_op + 1, "the paths that fit and END");
-    assert_eq!(vy_dl::decode(list).unwrap().len(), fit);
+    assert_eq!(
+        list.len(),
+        fit * path_op + rects * 25 + 1,
+        "the paths and rectangles that fit, and END"
+    );
+    assert_eq!(vy_dl::decode(list).unwrap().len(), fit + rects);
 }
 
 /// SPEC-9.3.1, SPEC-10.1.1: per frame the semantic tree holds at most 65 536
