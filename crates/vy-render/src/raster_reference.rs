@@ -558,20 +558,34 @@ fn place(
         return None;
     }
     let (iw, ih) = (iw as f32, ih as f32);
+    let (sx, sy) = (dw / iw, dh / ih);
     let (kx, ky) = match i32::from(fit_mode) {
         fit::COVER => {
-            let k = (dw / iw).max(dh / ih);
+            let k = sx.max(sy);
             (k, k)
         }
         fit::CONTAIN => {
-            let k = (dw / iw).min(dh / ih);
+            let k = sx.min(sy);
             (k, k)
         }
-        fit::STRETCH => (dw / iw, dh / ih),
+        fit::STRETCH => (sx, sy),
         _ => return None,
     };
-    let (rw, rh) = (iw * kx, ih * ky);
-    let (rx, ry) = (dx + (dw - rw) / 2.0, dy + (dh - rh) / 2.0);
+    // An axis scaled by its own ratio spans the destination exactly.
+    // `iw * (dw / iw)` can come out a hair short of `dw` in `f32`, and the
+    // region drawn then began a hair inside `dx`: with that edge on a pixel
+    // centre the first column was lost, and two stretched images side by
+    // side showed a seam (granskning 0029:9).
+    let span = |d: f32, len: f32, own: f32, k: f32, n: f32| {
+        if k == own {
+            (d, len)
+        } else {
+            let r = n * k;
+            (d + (len - r) / 2.0, r)
+        }
+    };
+    let (rx, rw) = span(dx, dw, sx, kx, iw);
+    let (ry, rh) = span(dy, dh, sy, ky, ih);
     // Visible span: destination ∩ drawn region ∩ canvas. A pixel is filled
     // when its centre lies in the half-open span.
     let x0 = dx.max(rx).max(0.0);

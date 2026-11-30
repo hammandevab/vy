@@ -1007,20 +1007,34 @@ pub(crate) fn place(
         return None;
     }
     let (iw, ih) = (iw as f32, ih as f32);
+    let (sx, sy) = (dw / iw, dh / ih);
     let (kx, ky) = match i32::from(fit_mode) {
         fit::COVER => {
-            let k = (dw / iw).max(dh / ih);
+            let k = sx.max(sy);
             (k, k)
         }
         fit::CONTAIN => {
-            let k = (dw / iw).min(dh / ih);
+            let k = sx.min(sy);
             (k, k)
         }
-        fit::STRETCH => (dw / iw, dh / ih),
+        fit::STRETCH => (sx, sy),
         _ => return None,
     };
-    let (rw, rh) = (iw * kx, ih * ky);
-    let (rx, ry) = (dx + (dw - rw) / 2.0, dy + (dh - rh) / 2.0);
+    // An axis scaled by its own ratio spans the destination exactly.
+    // `iw * (dw / iw)` can come out a hair short of `dw` in `f32`, and the
+    // region drawn then began a hair inside `dx`: with that edge on a pixel
+    // centre the first column was lost, and two stretched images side by
+    // side showed a seam (granskning 0029:9).
+    let span = |d: f32, len: f32, own: f32, k: f32, n: f32| {
+        if k == own {
+            (d, len)
+        } else {
+            let r = n * k;
+            (d + (len - r) / 2.0, r)
+        }
+    };
+    let (rx, rw) = span(dx, dw, sx, kx, iw);
+    let (ry, rh) = span(dy, dh, sy, ky, ih);
     // Visible span: destination ∩ drawn region ∩ canvas. A pixel is filled
     // when its centre lies in the half-open span.
     let x0 = dx.max(rx).max(0.0);
@@ -2390,6 +2404,77 @@ pub(crate) mod tests {
                 _ => rgb | (1 + self.below(254)) as u32,
             }
         }
+    }
+
+    /// SPEC-5.2.3: `stretch` fills the destination, and `cover` and
+    /// `contain` fill it along the axis their scale comes from. A pixel is
+    /// drawn when its centre lies in the destination, so the first column
+    /// is the one whose centre is at or past the left edge, whatever the
+    /// image's width (granskning 0029:9: `iw * (dw / iw)` in `f32` can come
+    /// out short of `dw`, and with the edge on a pixel centre that column
+    /// was lost). Swept over widths, heights and edges on and off pixel
+    /// centres; and the witness the review found, 207 columns onto 53
+    /// pixels from 0.5, is one where the old reckoning lost it.
+    #[test]
+    fn spec_5_2_3_an_image_fills_its_destination() {
+        // The first pixel whose centre is at or past `e`, as `place` cuts.
+        let first = |e: f32| (e - 0.5).ceil() as i32;
+        let old_first = |n: u32, d: f32, len: f32| {
+            let r = n as f32 * (len / n as f32);
+            first(d.max(d + (len - r) / 2.0))
+        };
+        assert_eq!(old_first(207, 0.5, 53.0), 1, "the witness lost column 0");
+        let p = place(fit::STRETCH as u8, 207, 9, 0.5, 0.0, 53.0, 9.0, 400, 400).unwrap();
+        assert_eq!((p.px0, p.px1), (0, 53));
+        let mut lost = 0;
+        for n in 1..=300u32 {
+            for len in [1.0f32, 7.0, 53.0, 99.5, 160.25, 211.0, 337.75] {
+                for d in [0.5f32, 3.0, 10.5, 17.25, 100.5] {
+                    lost += usize::from(old_first(n, d, len) != first(d));
+                    // Stretched, along both axes.
+                    let p = place(fit::STRETCH as u8, n, n, d, d, len, len, 1024, 1024).unwrap();
+                    let want = (first(d), first(d + len).min(1024));
+                    assert_eq!((p.px0, p.px1), want, "{n} onto {len} from {d}");
+                    assert_eq!((p.py0, p.py1), want, "{n} onto {len} from {d}");
+                    // Contained in a box taller than the image's shape:
+                    // the width is the scale's, the height centred.
+                    let p = place(fit::CONTAIN as u8, n, n, d, 0.0, len, 4.0 * len, 1024, 1024)
+                        .unwrap();
+                    assert_eq!((p.px0, p.px1), want, "contain {n} onto {len} from {d}");
+                    // Covering a box wider than the image's shape: the
+                    // width is the scale's, the height cut by the box.
+                    let p = place(
+                        fit::COVER as u8,
+                        n,
+                        n,
+                        d,
+                        0.0,
+                        len,
+                        (len / 4.0).max(1.0),
+                        1024,
+                        1024,
+                    )
+                    .unwrap();
+                    assert_eq!((p.px0, p.px1), want, "cover {n} onto {len} from {d}");
+                    // Where no column is narrower than a pixel, the first
+                    // pixel takes the first column and the last the last:
+                    // the scale is the destination's.
+                    let column = |px: i32| ((px as f32 + 0.5 - p.rx) / p.kx).floor() as i64;
+                    if len >= n as f32 {
+                        assert_eq!(column(p.px0).clamp(0, i64::from(n) - 1), 0);
+                        assert_eq!(
+                            column(p.px1 - 1).clamp(0, i64::from(n) - 1),
+                            i64::from(n) - 1,
+                            "cover {n} onto {len} from {d}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            lost > 0,
+            "the sweep holds cases the old reckoning got wrong"
+        );
     }
 
     /// SPEC-D.3.2: a sprite's edges and pixels, and what the GL path makes
