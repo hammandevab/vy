@@ -2417,6 +2417,35 @@ pub(crate) mod tests {
         assert_eq!(at(0.031, 4.0, 1.0).unwrap().l, 0);
         assert_eq!(at(-0.03125, 4.0, 1.0).unwrap().l, 0);
         assert_eq!(at(-0.0313, 4.0, 1.0).unwrap().l, -1);
+        // A half goes towards plus infinity, for a negative edge too
+        // (SPEC-D.3.2: floor(16 v + 1/2), not away from zero): the edge at
+        // -257.5 sixteenths is -257, and with it pixel column 1 takes
+        // source column 44 of 64, not 45.
+        let p = at(-12.875, 20.0, 1.25).unwrap();
+        assert_eq!((p.l, p.r, p.px0, p.px1), (-257, 143, 0, 9));
+        assert_eq!(p.column(1, 64), 44);
+        // The right edge is (x + w) s, the sum rounded to `f32` and then
+        // the product: the number a neighbour at `x + w` has for its left
+        // edge. Not x s + w s, which differs here by a sixteenth, and in
+        // the first of them by the pixel column 48. The numbers are
+        // computed apart from this code (granskning 0030:3).
+        for (x, w, s, l, r, columns) in [
+            (35.156, 3.669, 1.25, 703, 776, (44, 48)),
+            (172.275, 32.2, 1.25, 3446, 4089, (215, 256)),
+            (155.415, 40.46, 1.75, 4352, 5485, (272, 343)),
+        ] {
+            let p = SpritePlace::new(x, 0.0, w, 1.0, s, 512, 4).unwrap();
+            assert_eq!((p.l, p.r, (p.px0, p.px1)), (l, r, columns), "{x} {w} {s}");
+            let next = SpritePlace::new(x + w, 0.0, w, 1.0, s, 512, 4).unwrap();
+            assert_eq!(next.l, r, "the neighbour's left edge");
+        }
+        // An edge past 2^31 physical pixels is no edge (SPEC-D.3.4): at a
+        // scale over 64 a coordinate within 2^24 reaches it.
+        assert!(at(-16_777_216.0, 16_777_300.0, 128.0).is_some());
+        assert!(at(-16_777_216.0, 16_777_300.0, 129.0).is_none());
+        assert!(at(-9.0, 16_777_216.0, 128.0).is_some());
+        assert!(at(-9.0, 16_777_216.0, 129.0).is_none());
+        assert!(at(-3.0e9, 6.0e9, 1.0).is_none());
         // Nothing: no width, a width the other way, off the canvas, a
         // sliver between two centres, and what is no number.
         for (x, w) in [
