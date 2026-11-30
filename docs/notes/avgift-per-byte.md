@@ -77,6 +77,25 @@ Hopp, den dyraste bilden i ett helt spel på nivå 5 i 1280 × 800: 2,84 M (36 %
   konformansfallen har, så där kostar de i en gammal klient vad de alltid gjort; bara siffran på
   raden nederst skiljer, eftersom den räknas med 8.
 
+## Prestandagrinden
+
+Releasebyggen före (a037935, samma kod som `main` före ändringen) och efter (1d78066), körda
+omväxlande i samma session på byggmaskinen: rasterisering, cacheträffar, flikens kallstart,
+första bild, inmatning och rullning fem gånger var, kall kompilering två gånger var. Bästa
+körningen mot bästa:
+
+| rader | ändring |
+| --- | --- |
+| rasterisering, 28 rader | −3,5 % till +1,8 % |
+| kall kompilering, 22 rader | −3,4 % till +4,3 % |
+| flikens kallstart, första bild, inmatning, rullning | −1,8 % till +0,3 % |
+| cacheträffar, 22 rader | −19 % till +8,7 % |
+
+Ingen rad är över grindens gräns (5 % plus 0,5 ms). Raderna för cacheträffar ligger på
+0,1–0,3 ms, där tio mikrosekunder är fem procent; vägen dit är inte ändrad. Bänken mäter inte
+vad en bild kostar i bränsle, så den säger inget om själva avgiften; det gör konformansfallen
+ovan.
+
 ## Prövat
 
 - `spec_5_3_3_drawing_costs_a_quarter` i `vy-runtime`: vad `END`, `RECT`, `PATH`, `TEXT` och alla
