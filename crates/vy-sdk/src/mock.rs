@@ -16,7 +16,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use vy_abi::{err, fit, level, limits, sprite, ABI_VERSION};
+use vy_abi::{err, fit, level, limits, m3, sprite, ABI_VERSION};
 
 /// Width of one character relative to the font size in the mock's text model.
 pub const CHAR_WIDTH_FACTOR: f32 = 0.6;
@@ -97,6 +97,16 @@ pub enum Op {
     },
     /// `dl_clip_pop`.
     ClipPop,
+    /// `dl_scene` (ABI 1.1): the 43 values of `SCENE` (SPEC-D.6.1).
+    Scene([f32; 43]),
+    /// `dl_mesh` (ABI 1.1): the model's id and the 72 bytes it read
+    /// (SPEC-D.5.4).
+    Mesh {
+        /// The model's id.
+        model: i32,
+        /// Matrix, image, tint, gloss and flags as the module wrote them.
+        args: [u8; 72],
+    },
     /// `dl_sprite` (ABI 1.1).
     Sprite {
         /// Left of the destination.
@@ -214,6 +224,10 @@ pub struct MockHost {
     /// (SPEC-5.3.3), so a test can bound what a layout costs: the mock
     /// counts no fuel, but text measured over and over shows here.
     pub text_bytes: u64,
+    /// Living 3D models by id, with their `len` and triangles
+    /// (SPEC-D.4.4, SPEC-D.5.1).
+    pub models: BTreeMap<i32, (u64, u64)>,
+    last_model: i32,
     dl_open: bool,
     op_count: u32,
     clip_depth: u32,
@@ -540,6 +554,178 @@ impl MockHost {
             src,
             flags,
         });
+        err::OK
+    }
+
+    /// The ops of the open list since its `dl_begin`.
+    fn list(&self) -> &[Op] {
+        let start = self
+            .ops
+            .iter()
+            .rposition(|o| matches!(o, Op::Begin))
+            .map_or(0, |i| i + 1);
+        &self.ops[start..]
+    }
+
+    /// `m3_model`, refusing in the order of SPEC-D.5.1.
+    pub(crate) fn m3_model(&mut self, b: &[u8], len: i32) -> i32 {
+        let max = m3::MAX_MODEL_BYTES as i64;
+        if i64::from(len) < i64::from(m3::MODEL_HEADER_BYTES)
+            || i64::from(len) > max
+            || b.len() != len as usize
+        {
+            self.refuse("m3_model", err::E_ARG);
+            return err::E_ARG;
+        }
+        let word =
+            |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) as usize;
+        let (n, k) = (word(0), word(4));
+        let shaped = (1..=m3::MAX_VERTICES as usize).contains(&n)
+            && k.is_multiple_of(3)
+            && (3..=m3::MAX_INDICES as usize).contains(&k)
+            && b.len() == 8 + 36 * n + 2 * k;
+        let values = shaped
+            && (0..n).all(|i| {
+                let at = 8 + 36 * i;
+                (0..8).all(|j| {
+                    let v = f32::from_le_bytes([
+                        b[at + 4 * j],
+                        b[at + 4 * j + 1],
+                        b[at + 4 * j + 2],
+                        b[at + 4 * j + 3],
+                    ]);
+                    v.is_finite() && v.abs() <= m3::MAX_MAGNITUDE
+                }) && b[at + 35] == 0
+            })
+            && (0..k).all(|i| {
+                let at = 8 + 36 * n + 2 * i;
+                usize::from(u16::from_le_bytes([b[at], b[at + 1]])) < n
+            });
+        if !values {
+            self.refuse("m3_model", err::E_ARG);
+            return err::E_ARG;
+        }
+        let bytes: u64 = self.models.values().map(|m| m.0).sum();
+        if self.models.len() as u32 >= m3::MAX_MODELS
+            || bytes + b.len() as u64 > m3::MAX_MODELS_BYTES
+        {
+            self.refuse("m3_model", err::E_QUOTA);
+            return err::E_QUOTA;
+        }
+        self.last_model += 1;
+        self.models
+            .insert(self.last_model, (b.len() as u64, (k / 3) as u64));
+        self.last_model
+    }
+
+    /// `m3_drop` (SPEC-D.5.2).
+    pub(crate) fn m3_drop(&mut self, model: i32) -> i32 {
+        if self.models.remove(&model).is_some() {
+            err::OK
+        } else {
+            self.refuse("m3_drop", err::E_ARG);
+            err::E_ARG
+        }
+    }
+
+    /// `dl_scene`, refusing in the order of SPEC-D.5.3.
+    pub(crate) fn dl_scene(&mut self, b: &[u8]) -> i32 {
+        if !self.dl_open || self.op_count != 0 {
+            self.refuse("dl_scene", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_scene", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::SCENE_ARG_BYTES as usize {
+            self.refuse("dl_scene", err::E_ARG);
+            return err::E_ARG;
+        }
+        let v: [f32; 43] = core::array::from_fn(|i| {
+            f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+        });
+        let colour = |at: usize, most: f32| (0..3).all(|j| (0.0..=most).contains(&v[at + j]));
+        let valid = v
+            .iter()
+            .all(|x| x.is_finite() && x.abs() <= m3::MAX_MAGNITUDE)
+            && v[12] > 0.0
+            && 0.0 < v[15]
+            && v[15] < v[16]
+            && (17..20).any(|i| v[i] != 0.0)
+            && [20, 23, 26, 29].iter().all(|&at| colour(at, 2.0))
+            && colour(40, 1.0)
+            && 0.0 <= v[32]
+            && v[32] < v[33]
+            && (0.0..=1.0).contains(&v[34])
+            && v[38] > 0.0
+            && v[39] > 0.0;
+        if !valid {
+            self.refuse("dl_scene", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Scene(v));
+        err::OK
+    }
+
+    /// `dl_mesh`, refusing in the order of SPEC-D.5.4.
+    pub(crate) fn dl_mesh(&mut self, model: i32, b: &[u8]) -> i32 {
+        let layer = self.list();
+        let in_layer = matches!(layer.first(), Some(Op::Scene(_)))
+            && layer[1..].iter().all(|o| matches!(o, Op::Mesh { .. }));
+        if !self.dl_open || !in_layer {
+            self.refuse("dl_mesh", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let meshes = layer.len() as u32 - 1;
+        let tris: u64 = layer[1..]
+            .iter()
+            .map(|o| match o {
+                Op::Mesh { model, .. } => self.models.get(model).map_or(0, |m| m.1),
+                _ => 0,
+            })
+            .sum();
+        let this = self.models.get(&model).map_or(0, |m| m.1);
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || meshes >= m3::MAX_MESHES
+            || tris + this > m3::MAX_TRIANGLES
+        {
+            self.refuse("dl_mesh", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::MESH_ARG_BYTES as usize || !self.models.contains_key(&model) {
+            self.refuse("dl_mesh", err::E_ARG);
+            return err::E_ARG;
+        }
+        let f = |i: usize| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let word =
+            |i: usize| i32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let (image, flags) = (word(12), word(17));
+        if image != 0 {
+            if image < 0 || image > i32::from(u16::MAX) {
+                self.refuse("dl_mesh", err::E_RESOURCE);
+                return err::E_RESOURCE;
+            }
+            if let Some(&(w, h)) = self.image_sizes.get(&image) {
+                if w != h || !w.is_power_of_two() || w > m3::MAX_IMAGE_SIDE {
+                    self.refuse("dl_mesh", err::E_ARG);
+                    return err::E_ARG;
+                }
+            }
+        }
+        let valid = (0..12).all(|i| f(i).is_finite() && f(i).abs() <= m3::MAX_MAGNITUDE)
+            && (13..16).all(|i| (0.0..=2.0).contains(&f(i)))
+            && (0.0..=1.0).contains(&f(16))
+            && (0..=m3::KNOWN).contains(&flags);
+        if !valid {
+            self.refuse("dl_mesh", err::E_ARG);
+            return err::E_ARG;
+        }
+        let mut args = [0u8; 72];
+        args.copy_from_slice(b);
+        self.op_count += 1;
+        self.ops.push(Op::Mesh { model, args });
         err::OK
     }
 

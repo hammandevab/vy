@@ -18,11 +18,12 @@ fn style() -> StyleId {
 }
 
 /// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-2.1.3: the SDK binds every import of
-/// namespace `vy` exactly once, the 32 of 1.0 and `dl_sprite` of 1.1, and
-/// binds nothing the ABI does not have.
+/// namespace `vy` exactly once, the 32 of 1.0 and the five of 1.1
+/// (`dl_sprite` and the 3D layer's, SPEC-D.5.1–D.5.4), and binds nothing
+/// the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 33] = [
+    const BOUND: [&str; 37] = [
         "abi_version",
         "log",
         "request_frame",
@@ -56,6 +57,10 @@ fn spec_5_2_all_imports_bound() {
         "clipboard_write",
         "sem_node",
         "dl_sprite",
+        "m3_model",
+        "m3_drop",
+        "dl_scene",
+        "dl_mesh",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -68,6 +73,10 @@ fn spec_5_2_all_imports_bound() {
     // every fallible import returns its status).
     let _: unsafe fn(i32, *const u8, i32) -> i32 = crate::raw::log;
     let _: unsafe fn() -> i32 = crate::raw::dl_begin;
+    let _: unsafe fn(*const u8, i32) -> i32 = crate::raw::m3_model;
+    let _: unsafe fn(i32) -> i32 = crate::raw::m3_drop;
+    let _: unsafe fn(*const u8) -> i32 = crate::raw::dl_scene;
+    let _: unsafe fn(i32, *const u8) -> i32 = crate::raw::dl_mesh;
     let _: unsafe fn(f32, f32, f32, i32, *const u8, i32) -> i64 = crate::raw::dl_text;
     let _: unsafe fn(f32, f32, f32, f32, i32, i32) -> i32 = crate::raw::dl_image;
     type SpriteFn = unsafe fn(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32;
@@ -1703,4 +1712,73 @@ fn spec_d_2_1_sprite_binding() {
     assert_eq!(raw(3, whole, 0), err::E_DL_FULL);
     assert_eq!(raw(0, [0, 0, 0, 0], 4), err::E_DL_FULL);
     drop(f);
+}
+
+/// SPEC-D.4.2, SPEC-D.5.1–D.5.4: the 3D layer through the SDK, as the
+/// host would take it: a model uploaded gets id 1, the scene is first and
+/// the meshes follow it, and the mock refuses what the host refuses.
+#[test]
+fn spec_d_5_1_the_3d_layer_through_the_sdk() {
+    use crate::m3::{self, Mesh, Model, Scene};
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0], [255, 0, 0])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0], [0, 255, 0])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 1.0], [0, 0, 255])
+        .unwrap();
+    model.triangle(a, b, c);
+    assert_eq!(model.to_bytes().len(), 8 + 3 * 36 + 6);
+    let id = m3::upload(&model).unwrap();
+    assert_eq!(id.get(), 1);
+    let mut broken = model.clone();
+    broken.indices[2] = 3;
+    assert_eq!(m3::upload(&broken), Err(VyError::Arg));
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    };
+    let mut f = Frame::begin();
+    assert_eq!(
+        f.mesh(id, &Mesh::new(Mesh::IDENTITY)),
+        Err(VyError::DlState),
+        "no scene yet"
+    );
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    let mut bad = Mesh::new(Mesh::IDENTITY);
+    bad.gloss = 2.0;
+    assert_eq!(f.mesh(id, &bad), Err(VyError::Arg));
+    f.rect(Rect::new(0.0, 0.0, 1.0, 1.0), 0.0, Color(0xFFFF_FFFF))
+        .unwrap();
+    assert_eq!(
+        f.mesh(id, &Mesh::new(Mesh::IDENTITY)),
+        Err(VyError::DlState),
+        "after a rect"
+    );
+    assert_eq!(f.scene(&scene), Err(VyError::DlState));
+    let ops = crate::mock::with(|h| h.frame_ops().to_vec());
+    assert!(matches!(ops[0], crate::mock::Op::Scene(v) if v[12] == 100.0));
+    assert!(matches!(ops[1], crate::mock::Op::Mesh { model: 1, .. }));
+    m3::drop_model(id).unwrap();
+    assert_eq!(m3::drop_model(id), Err(VyError::Arg));
 }

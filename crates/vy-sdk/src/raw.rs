@@ -1,7 +1,8 @@
 //! The imports of namespace `vy`, untyped: the 32 of ABI 1.0
-//! (SPEC-5.2.1..5.2.13) and `dl_sprite` of 1.1 (SPEC-D.2.1). A module
-//! imports only what it calls, so a page that draws no sprite is still a
-//! 1.0 module (SPEC-4.3.4).
+//! (SPEC-5.2.1..5.2.13), and `dl_sprite` and the 3D layer's four of 1.1
+//! (SPEC-D.2.1, SPEC-D.5.1–D.5.4). A module imports only what it calls,
+//! so a page that draws no sprite and no 3D layer is still a 1.0 module
+//! (SPEC-4.3.4).
 //!
 //! On `wasm32-unknown-unknown` these are the real imports; natively they
 //! dispatch to [`crate::mock::MockHost`] on the current thread. The signatures
@@ -37,6 +38,10 @@ mod ffi {
         pub fn dl_path(ptr: *const u8, len: i32, color: i32, stroke_w: f32) -> i32;
         pub fn dl_clip_push(x: f32, y: f32, w: f32, h: f32, radius: f32) -> i32;
         pub fn dl_clip_pop() -> i32;
+        pub fn m3_model(ptr: *const u8, len: i32) -> i32;
+        pub fn m3_drop(model: i32) -> i32;
+        pub fn dl_scene(ptr: *const u8) -> i32;
+        pub fn dl_mesh(model: i32, ptr: *const u8) -> i32;
         pub fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32;
         pub fn text_measure(style_id: i32, max_w: f32, ptr: *const u8, len: i32) -> i64;
         pub fn text_caret(style_id: i32, ptr: *const u8, len: i32, byte_offset: i32) -> i64;
@@ -163,6 +168,21 @@ mod ffi {
     }
     pub unsafe fn dl_clip_pop() -> i32 {
         with(|m| m.dl_clip_pop())
+    }
+    pub unsafe fn m3_model(ptr: *const u8, len: i32) -> i32 {
+        let b = bytes(ptr, len);
+        with(|m| m.m3_model(b, len))
+    }
+    pub unsafe fn m3_drop(model: i32) -> i32 {
+        with(|m| m.m3_drop(model))
+    }
+    pub unsafe fn dl_scene(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::SCENE_ARG_BYTES as i32);
+        with(|m| m.dl_scene(b))
+    }
+    pub unsafe fn dl_mesh(model: i32, ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::MESH_ARG_BYTES as i32);
+        with(|m| m.dl_mesh(model, b))
     }
     pub unsafe fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32 {
         with(|m| m.text_style(font_resource_id, size_px, weight, color))

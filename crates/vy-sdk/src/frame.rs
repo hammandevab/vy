@@ -302,6 +302,30 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_scene`: the 3D layer's scene (SPEC-D.5.3), first in the list:
+    /// after any other op it is `DlState` (SPEC-D.4.2). ABI 1.1.
+    pub fn scene(&mut self, scene: &crate::m3::Scene) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::scene(scene)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_mesh`: draws `model` in the 3D layer (SPEC-D.5.4), right after
+    /// the scene or another mesh (SPEC-D.4.2). At most 4 096 a frame and a
+    /// million triangles, past which it is `DlFull` (SPEC-D.4.3); each
+    /// triangle costs 8 fuel (SPEC-D.4.5). ABI 1.1.
+    pub fn mesh(
+        &mut self,
+        model: crate::m3::ModelId,
+        mesh: &crate::m3::Mesh,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::mesh(model, mesh)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_path`: fill (`stroke_w == 0`) or stroke a path.
     pub fn path(&mut self, path: &Path, color: Color, stroke_w: f32) -> Result<(), VyError> {
         self.slot()?;
