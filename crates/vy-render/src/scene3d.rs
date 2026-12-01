@@ -1355,6 +1355,26 @@ mod tests {
         );
     }
 
+    /// SPEC-D.4.1, SPEC-D.7.1: a triangle that reaches behind `near` is
+    /// charged the box round the polygon clipping leaves of it (review
+    /// 0035, finding 3): here the corners (37.3, 16), (48, 16), (16, -16)
+    /// and (16, -5.3), whose box in the 32 x 32 window is columns 16 to 31
+    /// and rows 0 to 16.
+    #[test]
+    fn spec_d_4_1_a_clipped_triangle_is_charged_its_polygon() {
+        let mut images = ImageCache::empty(0);
+        let tri = model(
+            vec![[0.0, 0.0, 0.25], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]],
+            vec![[0.0; 2]; 3],
+            vec![0, 1, 2],
+        );
+        images.models.add(tri).unwrap();
+        let bytes = list_of(&scene(), &[mesh(1, m3::UNLIT)], |_| {});
+        let ops = vy_dl::decode(&bytes).unwrap();
+        let c = charge(&layer(&ops, &images).unwrap(), 32, 32, 1.0, u64::MAX);
+        assert_eq!(c.units, 2 * OP_UNITS + 16 * 17);
+    }
+
     /// SPEC-D.4.1: the meshes that fit are drawn; the first that does not,
     /// everything after it and the list's 2D ops are not, and the frame is
     /// reported as over its budget.
@@ -1490,7 +1510,9 @@ mod tests {
 
     /// SPEC-D.7.3: λ from the derivatives. A quad 8 pixels wide that
     /// repeats a 2 x 2 image 8 times has ρ = 2, λ = 1: the 1 x 1 size, the
-    /// rounded mean of the four texels.
+    /// rounded mean of the four texels. The quad lies a quarter pixel off,
+    /// so that pixel (16, 16)'s middle is a texel's middle and λ = 0 would
+    /// give that texel's red (review 0035, finding 3).
     #[test]
     fn spec_d_7_3_lambda_picks_the_smaller_size() {
         let img = RgbaImage {
@@ -1501,9 +1523,17 @@ mod tests {
             ],
         };
         let quad_of = |repeat: f32| {
-            let e = 0.125;
+            // Window columns and rows 12.25 to 20.25; u and v grow right
+            // and down, so the middle of pixel (16, 16) is at (4.25, 4.25)
+            // for 8 repeats: texel (8.0, 8.0) after the half-texel shift.
+            let (lo, hi) = (-3.75 / 32.0, 4.25 / 32.0);
             model(
-                vec![[-e, -e, 1.0], [e, -e, 1.0], [e, e, 1.0], [-e, e, 1.0]],
+                vec![
+                    [lo, -lo, 1.0],
+                    [hi, -lo, 1.0],
+                    [hi, -hi, 1.0],
+                    [lo, -hi, 1.0],
+                ],
                 vec![[0.0, 0.0], [repeat, 0.0], [repeat, repeat], [0.0, repeat]],
                 vec![0, 1, 2, 0, 2, 3],
             )
@@ -1552,6 +1582,13 @@ mod tests {
         wide.matrix = [2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         let img = draw_list(&scene(), vec![slant], &[wide], |_| {});
         assert_eq!(img.pixel(16, 16), Some([178, 178, 178, 255]));
+        // Mirrored along x the determinant is negative: the cofactors turn
+        // the normal away from the sun and the sign turns it back, so the
+        // wall is lit as before (191), not by the sky alone (64).
+        let mut mirrored = mesh(1, 0);
+        mirrored.matrix = [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let img = draw_list(&scene(), vec![wall(5.0, [255; 3])], &[mirrored], |_| {});
+        assert_eq!(img.pixel(16, 16), Some([191, 191, 191, 255]));
     }
 
     /// SPEC-D.7.5: with the sun straight above the map's right is the
