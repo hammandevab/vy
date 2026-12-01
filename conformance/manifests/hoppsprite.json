@@ -1,0 +1,16 @@
+{
+  "abi": "1.1",
+  "name": "Hopp med sprites",
+  "summary": "Exempelsida: Hopp med sprites (ABI 1.1). Samma spel som Hopp, 24 banor med öar i himlen, plattformar, fjädrar, mynt, hjärtan, fiender och en fyr, men roboten, fienderna, mynten och hjärtana ritas med dl_sprite ur tre ark i stället för som fyllda PATH-ytor. Arken är Hopps egna kroppar, förrenderade av ett skript i modulens katalog från kamerans lutning: roboten från fem håll i sex lägen (åt vänster speglad), fienderna i steg och vingslag, myntet i åtta steg av ett halvt varv. Öarna, havet, träden, flaggorna och fyren ritas som i Hopp. Begär storage för topplistan; utan den gäller listan så länge sidan är öppen.",
+  "lang": "sv",
+  "memory_max": 64,
+  "published": "2026-12-01",
+  "capabilities": {"storage": {"quota_kb": 1}},
+  "resources": [
+    {"path": "../../modules/hoppsprite/res/figur.png", "mime": "image/png", "w": 480, "h": 480},
+    {"path": "../../modules/hoppsprite/res/fiender.png", "mime": "image/png", "w": 448, "h": 216},
+    {"path": "../../modules/hoppsprite/res/ting.png", "mime": "image/png", "w": 432, "h": 48}
+  ],
+  "fallback": "# Hopp med sprites\n\nPlattformsspelet Hopp, med figurer ritade som sprites. Sidan kräver en Vy-klient med ABI 1.1.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/hoppsprite"
+}

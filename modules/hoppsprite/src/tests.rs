@@ -6,13 +6,34 @@
 //! against the buttons, determinism) against the SDK's mock host.
 
 use super::*;
-use actors::EYE;
 use course::{offset, Foe, Mob};
 use gfx::{fog, solid, Pen, ROOM};
 use look::LOOKS;
 use view::{clip_near, hides, order, sqrt, turn, TILT_COS, TILT_SIN};
 use vy_sdk::mock;
 use world::{Input as Keys, GRAVITY, HALF, JUMP, MAX_FRAME_MS, RUN, STEP_MS};
+
+/// The test host told how large the three sheets are, so that it holds
+/// every source rectangle the page sends to them (SPEC-D.2.2).
+fn sheets() {
+    mock::with(|h| {
+        for (n, size) in sprites::SHEETS.iter().enumerate() {
+            h.image_sizes.insert(n as i32 + 1, *size);
+        }
+    });
+}
+
+/// A sprite of the figure's sheet: the figure drawn.
+fn is_figure(o: &mock::Op) -> bool {
+    matches!(o, mock::Op::Sprite { resource_id, .. } if *resource_id == i32::from(sprites::FIGURE_SHEET.0))
+}
+
+/// A sprite of the heart's cell.
+fn is_heart(o: &mock::Op) -> bool {
+    matches!(o, mock::Op::Sprite { resource_id, src, .. }
+        if *resource_id == i32::from(sprites::THING_SHEET.0)
+            && src[0] == i32::from(sprites::HEART_CELL) * i32::from(sprites::THING.size.0))
+}
 
 /// The first course, the one made by hand.
 fn c1() -> &'static Course {
@@ -1003,6 +1024,7 @@ fn every_course_can_be_finished_with_every_coin() {
 /// A page in a window, with storage granted and nothing kept.
 fn page(width: f32, height: f32) -> Page {
     mock::reset();
+    sheets();
     THINGS.with(|most| most.set(0));
     mock::with(|h| h.caps.storage = true);
     Page::init(
@@ -1181,8 +1203,8 @@ fn the_keys_of_the_game_come_first() {
 
 /// What a frame's world sent, by the page's own ops: its drawing ops
 /// (those before the bar and the card), the bytes of display list they
-/// are (SPEC-C.1.2), and what the host charges for them in bytes: a
-/// path's commands twice, once read and once written.
+/// are (SPEC-C.1.2, SPEC-D.3.1), and what the host charges for them in
+/// bytes: a path's commands twice, once read and once written.
 fn sent(p: &Page) -> (u32, u32, u32) {
     mock::with(|h| {
         let (mut bytes, mut charged) = (0, 0);
@@ -1196,7 +1218,11 @@ fn sent(p: &Page) -> (u32, u32, u32) {
                     bytes += 11 + cmds.len() as u32;
                     charged += 11 + 2 * cmds.len() as u32;
                 }
-                other => panic!("the world draws rectangles and paths, not {other:?}"),
+                mock::Op::Sprite { .. } => {
+                    bytes += 28;
+                    charged += 28;
+                }
+                other => panic!("the world draws rectangles, paths and sprites, not {other:?}"),
             }
         }
         (p.meter.ops, bytes, charged)
@@ -1204,7 +1230,9 @@ fn sent(p: &Page) -> (u32, u32, u32) {
 }
 
 /// The five levels: each sends more than the one before, about twice as
-/// much up to the fourth; the keys 1 to 5 choose, in the row over the
+/// much up to the fourth (from the first to the second nearly three
+/// times: the figure and the foes are a sprite each at every level, so
+/// the first sends less than in `hopp`); the keys 1 to 5 choose, in the row over the
 /// letters and on the number pad, at rest and in play, and a held key
 /// chooses once; the button goes round. The page counts what it sends as
 /// the ops say it is, and its line at the bottom says so.
@@ -1253,7 +1281,7 @@ fn five_levels() {
     eprintln!("bytes charged at levels 1 to 5: {sizes:?}");
     for pair in sizes.windows(2) {
         let ratio = pair[1] as f32 / pair[0] as f32;
-        assert!((1.25..2.8).contains(&ratio), "{sizes:?}");
+        assert!((1.25..3.0).contains(&ratio), "{sizes:?}");
     }
     assert!(sizes[4] > 8 * sizes[0], "{sizes:?}");
     // The number pad, and a key that is held.
@@ -1550,13 +1578,7 @@ fn the_page_draws_the_hidden_first() {
             };
             let (near, beyond) = (first(0), first(1));
             assert!(beyond < near, "level {q}: the one beyond first");
-            let antenna = ops
-                .iter()
-                .position(|o| {
-                    matches!(o, mock::Op::Path { color, stroke_w, .. }
-                    if *color == EYE.0 && *stroke_w == 2.0)
-                })
-                .unwrap();
+            let antenna = ops.iter().position(is_figure).unwrap();
             assert!(antenna > near, "level {q}: the figure after its island");
         });
     }
@@ -1576,6 +1598,7 @@ fn the_sea_and_the_sky_fill_the_window() {
     ] {
         for q in 1..=5u8 {
             mock::reset();
+            sheets();
             mock::with(|h| h.caps.storage = true);
             let mut p = Page::init(
                 Window {
@@ -1632,6 +1655,15 @@ fn the_sea_and_the_sky_fill_the_window() {
 type Drawing = Box<dyn FnOnce(&mut Pen)>;
 
 /// A page that is one drawing with a pen.
+/// The eye [`with_pen`] draws with.
+fn with_cam() -> Camera {
+    Camera {
+        eye: [0.0, 5.8, -7.8],
+        focal: 600.0,
+        centre: (400.0, 312.0),
+    }
+}
+
 struct Sketch {
     q: u8,
     draw: Option<Drawing>,
@@ -1643,11 +1675,7 @@ impl App for Sketch {
     }
 
     fn frame(&mut self, f: &mut Frame, _: i32) -> Result<(), VyError> {
-        let cam = Camera {
-            eye: [0.0, 5.8, -7.8],
-            focal: 600.0,
-            centre: (400.0, 312.0),
-        };
+        let cam = with_cam();
         let window = Window {
             width: 800.0,
             height: 600.0,
@@ -1671,6 +1699,7 @@ impl App for Sketch {
 /// origin, and what it has sent.
 fn with_pen(q: u8, draw: impl FnOnce(&mut Pen) + 'static) -> Vec<mock::Op> {
     mock::reset();
+    sheets();
     mock::with(|h| h.caps.storage = true);
     let mut sketch = Sketch {
         q,
@@ -1926,13 +1955,7 @@ fn the_game_is_seen_in_the_air() {
                 if *color == solid(fx::GOLD[0]).0 || *color == solid(fx::GOLD[1]).0)
         };
         let first = world.iter().position(spark).expect("sparks in the picture");
-        let antenna = world
-            .iter()
-            .position(|o| {
-                matches!(o, mock::Op::Path { color, stroke_w, .. }
-                    if *color == EYE.0 && *stroke_w == 2.0)
-            })
-            .unwrap();
+        let antenna = world.iter().position(is_figure).unwrap();
         assert!(first > antenna, "the sparks after the figure");
         assert!(
             world[first..]
@@ -2494,10 +2517,7 @@ fn a_frame_with_too_little_room_is_finished_plainly() {
             );
         }
         mock::with(|h| {
-            let antenna = h.frame_ops().iter().any(|o| {
-                matches!(o, mock::Op::Path { color, stroke_w, .. }
-                    if *color == EYE.0 && *stroke_w == 2.0)
-            });
+            let antenna = h.frame_ops().iter().any(is_figure);
             assert!(antenna, "the figure is drawn whatever the room");
         });
     }
@@ -2600,10 +2620,10 @@ fn bots_script(course: u8, level: u8, most: Option<u32>) -> (Vec<String>, u32, S
 /// course, its level of graphics, and how many frames of the game it
 /// runs, the whole course when none is said.
 const BOTS_CASES: [(&str, u8, u8, Option<u32>); 4] = [
-    ("hopp-1280x800@1-max", 1, 5, None),
-    ("hopp-1280x800@1-course3-cleared", 3, 3, None),
-    ("hopp-1280x800@1-course14-foes", 14, 3, Some(330)),
-    ("hopp-1280x800@1-course19-max", 19, 5, None),
+    ("hoppsprite-1280x800@1-max", 1, 5, None),
+    ("hoppsprite-1280x800@1-course3-cleared", 3, 3, None),
+    ("hoppsprite-1280x800@1-course14-foes", 14, 3, Some(330)),
+    ("hoppsprite-1280x800@1-course19-max", 19, 5, None),
 ];
 
 /// The conformance cases that play the bot's game are the bot's game:
@@ -3359,7 +3379,7 @@ fn the_cards_keys_after_a_click() {
 #[test]
 fn a_run_is_on_the_list_before_it_is_over() {
     let kept = || {
-        let bytes = mock::with(|h| h.state.get(&b"hopp"[..]).cloned()).expect("kept");
+        let bytes = mock::with(|h| h.state.get(&b"hoppsprite"[..]).cloned()).expect("kept");
         Board::decode(&bytes).expect("a list")
     };
     let mut p = page_on(2, 1280.0, 800.0);
@@ -3466,7 +3486,7 @@ fn the_list_is_kept() {
     let l = p.layout();
     assert!(click(&mut p, l.quit));
     assert_eq!(p.phase, Phase::Over);
-    let kept = mock::with(|h| h.state.get(&b"hopp"[..]).cloned()).expect("kept");
+    let kept = mock::with(|h| h.state.get(&b"hoppsprite"[..]).cloned()).expect("kept");
     assert_eq!(kept, p.board.encode());
     assert_eq!(kept.len(), 30);
 
@@ -3487,7 +3507,7 @@ fn the_list_is_kept() {
         .any(|t| t.starts_with("Bana 1 av 24, Ängarna, klarad.")));
 
     mock::with(|h| {
-        h.state.insert(b"hopp".to_vec(), vec![9; 30]);
+        h.state.insert(b"hoppsprite".to_vec(), vec![9; 30]);
     });
     let mut other = Page::init(window, 0).unwrap();
     assert!(other.board.stored && other.board.runs().is_empty());
@@ -3501,6 +3521,7 @@ fn the_list_is_kept() {
 #[test]
 fn without_storage_the_list_lasts_as_long_as_the_page() {
     mock::reset();
+    sheets();
     let window = Window {
         width: 1280.0,
         height: 800.0,
@@ -3667,11 +3688,12 @@ fn the_card_holds_its_lines() {
                 assert!(said.iter().any(|t| t.starts_with("Grafik 3 av 5 · ")));
                 assert!(lines.iter().all(|line| said.contains(line)), "{said:?}");
                 // The page's name in the bar and the card's own heading,
-                // which before a run is the same word.
+                // which before a run is the name of this copy.
                 let named = |word: &str| said.iter().filter(|t| *t == word).count();
                 assert!(named("Hopp") >= 1 && named(&heading) >= 1, "{said:?}");
-                if heading == "Hopp" {
-                    assert_eq!(named("Hopp"), 2, "{w} x {h}: the bar's and the card's");
+                if heading == "Hopp med sprites" {
+                    // The bar is `hopp`'s; the card says which page this is.
+                    assert_eq!(named("Hopp"), 1, "{w} x {h}: the bar's");
                 }
             }
         }
@@ -3735,19 +3757,6 @@ fn points_are_written_in_threes() {
     }
 }
 
-/// The colours a frame of the page drew with.
-fn colours() -> Vec<u32> {
-    mock::with(|h| {
-        h.frame_ops()
-            .iter()
-            .filter_map(|o| match o {
-                mock::Op::Rect { color, .. } | mock::Op::Path { color, .. } => Some(*color),
-                _ => None,
-            })
-            .collect()
-    })
-}
-
 /// Foes and hearts are in the picture until they are gone: a foe that
 /// was jumped on is no longer drawn and leaves specks, and so does a
 /// heart that was picked up. A figure that was just hit is seen and not
@@ -3764,20 +3773,20 @@ fn foes_and_hearts_are_seen_until_they_are_gone() {
     });
     c.hearts.push([-1.5, 1.0, 0.5]);
     let c = Rc::new(c);
-    let heart = solid(actors::HEART).0;
+    let heart = || mock::with(|h| h.frame_ops().iter().any(is_heart));
     for q in 1..=5u8 {
         let mut p = page(1280.0, 800.0);
         p.set_level(q);
         p.world = World::new(c.clone());
         let with = frame(&mut p, 0);
         assert!(p.things.contains(&Thing::Mob(0)) && p.things.contains(&Thing::Heart(0)));
-        assert!(colours().contains(&heart), "level {q}: the heart");
+        assert!(heart(), "level {q}: the heart");
         p.world.slain = 1;
         p.world.picked = 1;
         let without = frame(&mut p, 0);
         assert!(without + 2 <= with, "level {q}: {without} ops after {with}");
         assert!(!p.things.contains(&Thing::Mob(0)) && !p.things.contains(&Thing::Heart(0)));
-        assert!(!colours().contains(&heart));
+        assert!(!heart());
     }
     // In the game: down on the foe, then over to the heart.
     let mut p = page(1280.0, 800.0);
@@ -3811,12 +3820,7 @@ fn foes_and_hearts_are_seen_until_they_are_gone() {
     let (mut seen, mut hidden) = (0, 0);
     while p.world.hurt_ms > 0 {
         frame(&mut p, 16);
-        let antenna = mock::with(|h| {
-            h.frame_ops().iter().any(|o| {
-                matches!(o, mock::Op::Path { color, stroke_w, .. }
-                    if *color == EYE.0 && *stroke_w == 2.0)
-            })
-        });
+        let antenna = mock::with(|h| h.frame_ops().iter().any(is_figure));
         if antenna {
             seen += 1;
         } else {
@@ -3826,37 +3830,137 @@ fn foes_and_hearts_are_seen_until_they_are_gone() {
     assert!(seen > 20 && hidden > 20, "{seen} seen, {hidden} not");
 }
 
-/// Each foe is more to draw above the first level, and a block in its
-/// colour when it is far off; the spiked one keeps a spike even
-/// then, for that is what tells it from the others.
+/// The figure is one sprite: the row for the side it is seen from (the
+/// left is the right mirrored), the column for the step it is in
+/// (standing, the four steps of a run by the swing of its feet, in the
+/// air), its anchor where it stands, as large as a unit is there, and
+/// squashed as `hopp` squashes it when it lands. Hit, it blinks.
 #[test]
-fn a_foe_is_drawn_as_near_as_it_is() {
-    for kind in [Foe::Walker, Foe::Spike, Foe::Flyer] {
-        let foe = |z: f32| Mob {
+fn the_figure_is_one_sprite() {
+    let d = core::f32::consts::FRAC_1_SQRT_2;
+    let cam = with_cam();
+    let sides = [
+        ((0.0, 1.0), 0, false),
+        ((d, d), 1, false),
+        ((1.0, 0.0), 2, false),
+        ((d, -d), 3, false),
+        ((0.0, -1.0), 4, false),
+        ((-d, -d), 3, true),
+        ((-1.0, 0.0), 2, true),
+        ((-d, d), 1, true),
+    ];
+    // Standing; running at four points of a stride, whose wave of 0,
+    // 0.34, 0.8 and 1 gives the feet a swing of -0.18, -0.06, 0.11 and
+    // 0.18 (`hopp`'s reckoning); in the air.
+    let steps: [(bool, f32, f32, u16); 6] = [
+        (true, 0.0, 0.0, sprites::STAND),
+        (true, 3.0, 0.0, 1),
+        (true, 3.0, 0.17, 2),
+        (true, 3.0, 0.4, 3),
+        (true, 3.0, 0.5, 4),
+        (false, 3.0, 0.5, sprites::AIR),
+    ];
+    for (face, row, mirror) in sides {
+        for (grounded, speed, stride, col) in steps {
+            for squash in [1.0f32, 0.8] {
+                let mut w = World::new(first());
+                w.pos = [0.5, 0.2, 1.0];
+                w.face = face;
+                w.vel = [speed * face.0, 0.0, speed * face.1];
+                w.stride = stride;
+                w.ground = if grounded { w.ground.or(Some(0)) } else { None };
+                w.squash = squash;
+                w.hurt_ms = 0;
+                let ops = with_pen(3, move |pen| actors::figure(pen, &w).unwrap());
+                assert_eq!(ops.len(), 1, "{ops:?}");
+                let mock::Op::Sprite {
+                    x,
+                    y,
+                    w: sw,
+                    h: sh,
+                    resource_id,
+                    src,
+                    flags,
+                } = ops[0]
+                else {
+                    panic!("{ops:?}");
+                };
+                let what = std::format!("facing {face:?}, step {col}, squash {squash}");
+                assert_eq!(resource_id, i32::from(sprites::FIGURE_SHEET.0));
+                assert_eq!(src, [i32::from(col) * 80, row * 96, 80, 96], "{what}");
+                assert_eq!(flags, i32::from(mirror), "{what}");
+                let e = cam.to_eye([0.5, 0.2, 1.0]);
+                let (px, py) = cam.to_window(e);
+                let k = cam.focal / e[2] / sprites::UNIT;
+                let (kx, ky) = (k * (1.0 + (1.0 - squash) * 0.5), k * squash);
+                assert!(
+                    (sw - 80.0 * kx).abs() < 1.0e-3 && (sh - 96.0 * ky).abs() < 1.0e-3,
+                    "{what}"
+                );
+                assert!(
+                    (x + 40.0 * kx - px).abs() < 1.0e-3 && (y + 80.0 * ky - py).abs() < 1.0e-3,
+                    "{what}"
+                );
+            }
+        }
+    }
+    // Hit, it is drawn in every other tenth of a second.
+    let mut w = World::new(first());
+    w.pos = [0.5, 0.2, 1.0];
+    let blink = |hurt: i32| {
+        let mut w = w.clone();
+        w.hurt_ms = hurt;
+        with_pen(3, move |pen| actors::figure(pen, &w).unwrap()).len()
+    };
+    assert_eq!((blink(0), blink(90), blink(180), blink(270)), (1, 1, 0, 1));
+    w.hurt_ms = 0;
+}
+
+/// A foe is one sprite at every level and every distance: the row of its
+/// kind, looking the way it heads (the sheet has it looking to the right,
+/// so heading left is the same cell mirrored), standing where it stands,
+/// as large as a unit is there. What sticks out of it is inside its box.
+#[test]
+fn a_foe_is_one_sprite() {
+    for (kind, row) in [(Foe::Walker, 0), (Foe::Spike, 1), (Foe::Flyer, 2)] {
+        let foe = |z: f32, phase_ms: i32| Mob {
             kind,
             at: [0.0, 0.0, z],
-            travel: [0.0; 3],
+            travel: [1.0, 0.0, 0.0],
             period_ms: 1000,
-            phase_ms: 0,
+            phase_ms,
         };
-        let drawn = |q: u8, z: f32| {
-            let m = foe(z);
-            with_pen(q, move |pen| actors::mob(pen, &m, 0, 0).unwrap()).len()
-        };
-        let (plain, some, more) = (drawn(1, 4.0), drawn(2, 4.0), drawn(3, 4.0));
-        assert!(
-            plain >= 2 && plain < some && some <= more,
-            "{kind:?}: {plain}, {some}, {more}"
-        );
-        assert_eq!(
-            drawn(5, 70.0),
-            plain,
-            "{kind:?}: far off it is as plain as at the first level"
-        );
-        // The top and the side towards the eye, and three sides of a spike.
-        assert_eq!(plain, if kind == Foe::Spike { 5 } else { 2 }, "{kind:?}");
-        // What sticks out of it is inside its box.
-        let (b, body) = (actors::mob_box(&foe(4.0), 0), foe(4.0).body(0));
+        for q in 1..=5u8 {
+            for (z, phase) in [(4.0, 0), (4.0, 600), (70.0, 0)] {
+                let m = foe(z, phase);
+                let ops = with_pen(q, move |pen| actors::mob(pen, &m, 0, 0).unwrap());
+                assert_eq!(ops.len(), 1, "{kind:?} at level {q}, {z} away: {ops:?}");
+                let mock::Op::Sprite {
+                    resource_id,
+                    src,
+                    flags,
+                    w,
+                    h,
+                    ..
+                } = ops[0]
+                else {
+                    panic!("{ops:?}");
+                };
+                assert_eq!(resource_id, i32::from(sprites::FOE_SHEET.0));
+                assert_eq!(src[1], row * i32::from(sprites::FOE.size.1), "{kind:?}");
+                let left = foe(z, phase).heading(0) < 0.0;
+                assert_eq!(flags, i32::from(left), "{kind:?} heading left: {left}");
+                // As large as a unit is where it stands.
+                let cam = with_cam();
+                let depth = cam.to_eye(foe(z, phase).place(0))[2];
+                let k = cam.focal / depth / sprites::UNIT;
+                // (The one that flies bobs, a little nearer or further.)
+                assert!((w - k * 112.0).abs() < 1.0e-2 * w && (h - k * 72.0).abs() < 1.0e-2 * h);
+            }
+        }
+        // Heading both ways in a period.
+        assert!(foe(4.0, 0).heading(0) != foe(4.0, 600).heading(0));
+        let (b, body) = (actors::mob_box(&foe(4.0, 0), 0), foe(4.0, 0).body(0));
         assert!((0..3).all(|k| b.min[k] <= body.min[k] && b.max[k] >= body.max[k]));
     }
 }

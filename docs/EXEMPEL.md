@@ -1,6 +1,6 @@
 # Exempelsidor
 
-Åtta större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Nio större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
 sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
@@ -15,6 +15,7 @@ sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 | Rymd | `rymd` | inga | 39 KB |
 | Hopp | `hopp` | `storage` 1 KB | 154 KB |
 | Dockor | `dockor` | inga | 46 KB |
+| Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 32 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -38,6 +39,16 @@ cargo run -p vy-shell -- vy://localhost:8090/kanban
 Byt `kanban` mot `kalkyl`, `rita`, `skriv`, `block`, `rymd`, `hopp` eller `dockor`. Utan `--public-key` kör servern
 varje sida i begränsat läge, vilket är ett enkelt sätt att se sidorna utan capabilities. En enskild
 bild utan klient: `cargo run -p vy-cli -- render target/wasm/rymd.wasm --out rymd.png --size 1280x800`.
+
+Sidor som kräver ABI 1.1 (`hoppsprite` och referenssidan `sprites`) hoppar skriptet över tills en
+klient med 1.1 är släppt. Bygg paketet själv och öppna det som en fil:
+
+```sh
+cargo run -p vy-publish -- keygen --out /tmp/prov.key
+cargo run -p vy-publish -- build --manifest conformance/manifests/hoppsprite.json \
+  --module target/wasm/hoppsprite.wasm --key /tmp/prov.key --out /tmp/hoppsprite.vyp
+cargo run -p vy-shell -- /tmp/hoppsprite.vyp
+```
 
 ## Tavlan (`kanban`)
 
@@ -370,3 +381,48 @@ och har ingen kollision; armar och ben går genom varandra när ytorna sorteras 
 där två delar korsas. Ordningen är per yta efter mittens avstånd, utan z-buffert, så en yta som
 skär en annan ritas helt framför eller helt bakom. Golvet är en matta med kanter, mindre än
 cirkeln ögat går runt på, så att inget hörn hamnar bakom ögat; med ögat vridet syns dess hörn.
+
+## Hopp med sprites (`hoppsprite`)
+
+**Visar:** sprites (ABI 1.1, `dl_sprite`, SPEC bilaga D) i ett riktigt spel. Sidan är en kopia
+av Hopp där roboten, fienderna, mynten och hjärtana ritas som sprites i stället för som fyllda
+`PATH`-ytor. Allt annat är Hopps: banorna, fysiken, kameran, öarna, havet, träden, flaggorna,
+fyren, nivåerna, raden nederst och topplistan, som sparas under en egen nyckel. Hopp själv är
+orörd.
+
+**Bilderna** är Hopps egna kroppar. Skriptet `modules/hoppsprite/res/generate.py` bygger dem av
+samma lådor i samma färger, belysta av samma ljus, och ritar dem en gång från kamerans lutning
+till tre ark som utkastet listar som resurs 1–3:
+
+- `figur.png`: roboten från fem håll (bakifrån, snett bakifrån, från sidan, snett framifrån,
+  framifrån) i sex lägen (stilla, fyra steg i ett språng, i luften). De tre hållen åt vänster är
+  samma bilder speglade.
+- `fiender.png`: den som går i fyra steg, den med taggar, den som flyger i fyra vingslag, alla
+  tittande åt höger. Åt vänster är speglat.
+- `ting.png`: myntet i åtta steg av ett halvt varv, och hjärtat.
+
+En enhet av världen är 72 pixlar i arken. Sidan väljer ruta efter hur saken vänder sig och vilket
+steg den är i (`sprites.rs`), och lägger den där saken står, så stor som en enhet är där
+(`actors.rs`). Landar roboten trycks bilden ihop som Hopp trycker ihop kroppen, och träffad blinkar
+den.
+
+**Vad det kostar:** en sprite är 28 byte i listan, och sidan räknar den till 624 bränsle med sitt
+eget arbete, där Hopps robot var ett tjugotal ytor. Sidan räknar själv ut vad en bild kostar, som Hopp, och
+`spec_5_3_3_hoppsprite_keeps_the_budget_through_a_run` håller räkningen mot runtimen i samma
+körningar och med samma gränser som för Hopp: som mest 1,6 hundradelar av budgeten under och 4,2
+över. Den dyraste bilden i de körningarna är 3,1 M bränsle (39 %).
+
+**Skillnader mot Hopp:** sprites har ingen dimma, så ett mynt långt bort lyser lika klart som ett
+nära. Nivåerna ändrar inte figurerna: de är samma bild på varje nivå, där Hopp ritade dem enklare
+på låga nivåer och långt bort. Glöden kring mynt och hjärtan på nivå 4 och 5, antennens puls,
+ryggens lampa som slår och ögon som blinkar finns inte; det skulle vara fler bilder. Sett snett
+från sidan av kameran är en sprite platt, där Hopps lådor vrider sig med perspektivet.
+
+**Används:** som Hopp. Sidan kräver en klient med ABI 1.1, så den finns inte på den publika sajten
+förrän en sådan är släppt; lokalt går den att köra som de andra, och provbygget för Windows
+(`windows-prov.yml`) har den med en egen `.cmd`.
+
+**Capabilities:** `storage` (1 KB) för topplistan, under nyckeln `hoppsprite`.
+
+**Fall:** Hopps sexton med samma händelser, och de som spelar en bana är samma bots spel.
+

@@ -22,10 +22,10 @@
 # itself with the run's origin and key patched in (docs/DEVELOPING.md); it is
 # not part of the public site.
 #
-# conformance/manifests/sprites.json is skipped too, for now: the page needs
-# `dl_sprite` (ABI 1.1, SPEC appendix D), which no released client has and
-# which is not frozen. It joins the site with the release that carries 1.1
-# (docs/notes/abi-1.1.md).
+# A draft whose page needs an ABI newer than 1.0 is skipped too, for now:
+# `sprites` and `hoppsprite` need `dl_sprite` (ABI 1.1, SPEC appendix D),
+# which no released client has and which is not frozen. They join the site
+# with the release that carries 1.1 (docs/notes/abi-1.1.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -114,8 +114,9 @@ for draft in conformance/manifests/*.json; do
   name=$(basename "$draft" .json)
   # Local-only, see the header.
   [ "$name" = studio ] && continue
-  # Not before a client with ABI 1.1 is released, see the header.
-  [ "$name" = sprites ] && continue
+  # Not before a client with a newer ABI is released, see the header.
+  abi=$(tr -d '\n\r' < "$draft" | sed -n 's/.*"abi" *: *"\([0-9.]*\)".*/\1/p')
+  [ "$abi" = 1.0 ] || continue
   module=target/wasm/$name.wasm
   report=$("$bin/vy-publish" build --manifest "$draft" --module "$module" --key "$key" --out "$out/$name.vyp")
   printf '%s\n' "$report"

@@ -14,7 +14,8 @@ use vy_sdk::{state_get, state_put};
 /// The runs the list holds.
 pub const KEEP: usize = 5;
 /// The key the list is kept under.
-const STORE: &str = "hopp";
+/// Not `hopp`'s: the two pages keep a list each.
+const STORE: &str = "hoppsprite";
 /// The first byte of what is kept: what the rest means.
 const VERSION: u8 = 1;
 const LEN: usize = 1 + 5 * KEEP + 4;
@@ -48,7 +49,7 @@ impl Board {
             Ok(LEN) => (Self::decode(&bytes), true),
             Ok(_) | Err(VyError::Resource) => (None, true),
             Err(e) => {
-                let _ = log(Level::Info, "hopp: no storage:");
+                let _ = log(Level::Info, "hoppsprite: no storage:");
                 let _ = log(Level::Info, e.name());
                 (None, false)
             }
@@ -66,7 +67,7 @@ impl Board {
     pub fn save(&mut self) {
         let result = state_put(STORE, &self.encode());
         if let Err(e) = result {
-            let _ = log(Level::Warn, "hopp: state_put refused:");
+            let _ = log(Level::Warn, "hoppsprite: state_put refused:");
             let _ = log(Level::Warn, e.name());
         }
         self.stored = result.is_ok();

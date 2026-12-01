@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use vy_abi::{button, event as kind, modifier, role};
 use vy_manifest::Draft;
 use vy_runtime::{
-    Capabilities, CompileCache, Options, Runtime, SemNode, Storage, FRAME_BUDGET_FUEL,
+    Capabilities, CompileCache, Options, Resource, Runtime, SemNode, Storage, FRAME_BUDGET_FUEL,
 };
 
 /// USB HID usage ids of the keys the fields take (SPEC-A.2.1).
@@ -85,15 +85,28 @@ impl Page {
         let path = root.join(format!("target/wasm/{name}.wasm"));
         let wasm = fs::read(&path)
             .unwrap_or_else(|e| panic!("{}: {e}\nrun tools/build_modules.sh", path.display()));
-        let draft =
-            fs::read_to_string(root.join(format!("conformance/manifests/{name}.json"))).unwrap();
+        let drafts = root.join("conformance/manifests");
+        let draft = fs::read_to_string(drafts.join(format!("{name}.json"))).unwrap();
         let draft = Draft::from_json(&draft).unwrap();
+        // The package's resources in the draft's order (SPEC-4.5.1), with
+        // the sizes it gives them (SPEC-8.1.2): the sprite sheets of
+        // `hoppsprite`.
+        let resources = draft
+            .resources
+            .iter()
+            .map(|r| Resource {
+                bytes: fs::read(drafts.join(&r.path))
+                    .unwrap_or_else(|e| panic!("{name}: {}: {e}", r.path)),
+                pixels: r.w.zip(r.h),
+            })
+            .collect();
         let granted = vy_abi::cap::NAMES
             .into_iter()
             .filter(|n| draft.capabilities.requests(n));
         let options = Options {
             abi_minor: draft.abi.minor,
             memory_max_pages: draft.memory_max,
+            resources,
             capabilities: Capabilities::from_names(granted).unwrap(),
             clipboard: Some(Vec::new()),
             storage_quota_bytes: draft
@@ -1700,6 +1713,20 @@ fn spec_5_3_3_kalkyl_long_texts_keep_the_budget() {
 /// more than five over.
 #[test]
 fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
+    hopp_keeps_the_budget_through_a_run("hopp");
+}
+
+/// SPEC-5.3.3, SPEC-12.2.4, SPEC-D.2.1: `hoppsprite`, the same game with
+/// its figure, foes, coins and hearts drawn as sprites, through the same
+/// runs, keeps the budget, and its own reckoning of what a sprite costs
+/// holds against what the runtime charged, within the same bounds as
+/// `hopp`'s.
+#[test]
+fn spec_5_3_3_hoppsprite_keeps_the_budget_through_a_run() {
+    hopp_keeps_the_budget_through_a_run("hoppsprite");
+}
+
+fn hopp_keeps_the_budget_through_a_run(name: &'static str) {
     // The highest level also in windows that are low and wide, where the
     // eye sees the most sea and the most of the world at once (granskning
     // 0021:1), and in one standing on its side.
@@ -1740,7 +1767,7 @@ fn spec_5_3_3_hopp_keeps_the_budget_through_a_run() {
     ];
     for (course, level, sizes) in runs {
         for &(width, height) in sizes {
-            let mut page = Page::load("hopp", width, height).on("a run");
+            let mut page = Page::load(name, width, height).on("a run");
             let (mut frames, mut under, mut over, mut sum) = (0, 0.0f64, 0.0f64, 0.0f64);
             // An event, then the frames that follow it, one at a time:
             // what the page reckons each cost, in hundredths of the

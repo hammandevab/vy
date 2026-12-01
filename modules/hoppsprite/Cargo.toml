@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Vy example page: a small 3D platform game drawn in software, with fixed-step physics, moving platforms, coins, a following camera and five levels of graphics"
+description = "Vy example page: the 3D platform game hopp with its figure, foes, coins and hearts drawn as sprites (ABI 1.1)"
 
 [lib]
 crate-type = ["cdylib"]

@@ -1,4 +1,13 @@
-//! Vy example page `hopp` ("Hopp"): a platform game in 3D.
+//! Vy example page `hoppsprite` ("Hopp med sprites"): the page `hopp`,
+//! a platform game in 3D, with its figure, its foes, its coins and its
+//! hearts drawn as sprites (ABI 1.1, `dl_sprite`) instead of as filled
+//! paths. The pictures are `hopp`'s own bodies, rendered once from the
+//! camera's tilt by `res/generate.py` into three sheets the draft lists
+//! as its resources; `sprites.rs` chooses the cell and `actors.rs` lays
+//! it where the thing stands. The rest is `hopp` as it was copied on
+//! 1 December 2026, and what follows is its description.
+//!
+//! `hopp`: a platform game in 3D.
 //!
 //! A little robot runs and jumps over islands in the sky, rides platforms
 //! that move, is thrown up by springs, takes coins, jumps on those who
@@ -61,6 +70,7 @@ mod fx;
 mod gfx;
 mod look;
 mod scene;
+mod sprites;
 mod view;
 mod world;
 
@@ -950,7 +960,7 @@ impl Page {
                     LANDS[usize::from(w.course.look) % LANDS.len()],
                     if done { ", klarad." } else { "." },
                 ]));
-                (String::from("Hopp"), "Börja")
+                (String::from("Hopp med sprites"), "Börja")
             }
             Phase::Paused => {
                 lines.push(self.status());

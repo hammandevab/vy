@@ -24,6 +24,7 @@
 //! ([`ROOM`]).
 
 use crate::look::Look;
+use crate::sprites::Cell;
 use crate::view::{clip_near, Camera, FAR, NEAR, V3};
 use vy_sdk::math::snap;
 use vy_sdk::prelude::*;
@@ -83,15 +84,31 @@ const RECT_BYTES: u32 = 25;
 /// the runtime charged for thirteen thousand frames on five courses at
 /// three levels in windows of every shape, and a test holds the sum
 /// they give against what the runtime charges.
+///
+/// In this copy a path's work is less than in `hopp`: the figure, the
+/// foes and the coins were the paths that took the most working out
+/// (lit faces of turned boxes, rings), and they are sprites here. With
+/// `hopp`'s 905 the page reckoned a frame at the highest level about 0.8
+/// hundredths of the budget dearer than `hopp`'s reckoning is of its own
+/// frames, at the middle level 0.5 and at the lowest 0.2, in step with
+/// how many paths each draws. With 840 the runs of `vy-cli`'s
+/// `spec_5_3_3_hoppsprite_keeps_the_budget_through_a_run` are reckoned
+/// between 3.1 hundredths dearer and 0.1 cheaper on average, where
+/// `hopp`'s are between 3.1 dearer and 0.5 cheaper. A sprite is reckoned as what the host charges for its
+/// 28 bytes and [`SPRITE_WORK`] for choosing and placing its cell.
 pub const FRAME_WORK: u32 = 55_000;
 const LOOK_WORK: u32 = 3_800;
 const ORDER_WORK: u32 = 39;
 const RECT_WORK: u32 = 255;
-const PATH_WORK: u32 = 905;
+const PATH_WORK: u32 = 840;
 const CMD_WORK: u32 = 100;
 /// The page's work on a shape that turned out to be off the window, so
 /// that nothing of it was sent.
 const MISS_WORK: u32 = 500;
+/// The bytes of a `SPRITE` in the display list (SPEC-D.3.1).
+const SPRITE_BYTES: u32 = 28;
+/// The page's own work on a sprite: choosing its cell and placing it.
+const SPRITE_WORK: u32 = 400;
 /// The page's work on a square of the sea's or the clouds' grid that it
 /// looked at, whether anything was drawn there or not.
 const WALK_WORK: u32 = 154;
@@ -272,6 +289,12 @@ impl<'a> Pen<'a> {
         self.spend(RECT_BYTES * BYTE + RECT_WORK);
     }
 
+    /// Count a sprite sent.
+    fn spent_sprite(&mut self) {
+        self.bytes += SPRITE_BYTES;
+        self.spend(SPRITE_BYTES * BYTE + SPRITE_WORK);
+    }
+
     /// Count a path of `cmds` commands sent.
     fn spent_path(&mut self, cmds: usize) {
         let cmds = cmds as u32;
@@ -327,6 +350,41 @@ impl<'a> Pen<'a> {
     /// high when that is less: what decides how much of a thing is drawn.
     pub fn fine(&self, depth: f32) -> f32 {
         self.cam.focal.min(FINE_FOCAL) / depth
+    }
+
+    /// A cell of a sheet laid over the window (SPEC-D.2.1): its anchor
+    /// at `at`, `k.0` window pixels to a pixel of the sheet across and
+    /// `k.1` down, mirrored or not. One wholly outside the window is not
+    /// sent; the work it took to find out is reckoned.
+    pub fn sprite(
+        &mut self,
+        at: (f32, f32),
+        k: (f32, f32),
+        sheet: ResourceId,
+        cell: Cell,
+        src: Source,
+        mirror: bool,
+    ) -> Result<(), VyError> {
+        let (cw, ch) = (f32::from(cell.size.0), f32::from(cell.size.1));
+        let (w, h) = (cw * k.0, ch * k.1);
+        let ax = if mirror {
+            cw - cell.anchor.0
+        } else {
+            cell.anchor.0
+        };
+        let (x, y) = (at.0 - ax * k.0, at.1 - cell.anchor.1 * k.1);
+        if !(w > 0.0 && h > 0.0)
+            || x + w <= 0.0
+            || y + h <= 0.0
+            || x >= self.size.0
+            || y >= self.size.1
+        {
+            self.cost += MISS_WORK;
+            return Ok(());
+        }
+        self.spent_sprite();
+        let mirror = if mirror { Mirror::X } else { Mirror::None };
+        self.f.sprite(Rect::new(x, y, w, h), sheet, src, mirror)
     }
 
     /// A plain rectangle on whole pixels: the cheapest thing there is to

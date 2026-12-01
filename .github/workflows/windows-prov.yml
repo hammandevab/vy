@@ -1,6 +1,7 @@
-# Ett provbygge för Windows: klienten och referenssidan sprites i en mapp, med
-# en .cmd som öppnar sidan, sparar klientens logg och säger på svenska vem som
-# ritade den, grafikkortet eller processorn (tools/windows_prov/).
+# Ett provbygge för Windows: klienten, referenssidan sprites och exempelsidan
+# Hopp med sprites i en mapp, med en .cmd för varje (tools/windows_prov/). Den
+# för referenssidan sparar klientens logg och säger på svenska vem som ritade
+# sidan, grafikkortet eller processorn.
 #
 # Det är till för att pröva GL-vägen på en riktig dator med ett riktigt
 # grafikkort, vilket ingen maskin i CI har: självprovet för sprites
@@ -75,24 +76,30 @@ jobs:
           mkdir -p stage
           key="$RUNNER_TEMP/prov.key"
           target/release/vy-publish.exe keygen --out "$key" > /dev/null
-          target/release/vy-publish.exe build --manifest conformance/manifests/sprites.json \
-            --module target/wasm/sprites.wasm --key "$key" --out stage/sprites.vyp
+          for page in sprites hoppsprite; do
+            target/release/vy-publish.exe build --manifest "conformance/manifests/$page.json" \
+              --module "target/wasm/$page.wasm" --key "$key" --out "stage/$page.vyp"
+          done
           rm -f "$key"
           cp target/release/vy-shell.exe stage/
-          cp "tools/windows_prov/Visa sprites.cmd" tools/windows_prov/Instruktioner.txt stage/
+          cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
+            tools/windows_prov/Instruktioner.txt stage/
           # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
           # grep: on Windows it drops the CR before it looks (grep -U).
-          if ! od -An -c "stage/Visa sprites.cmd" | grep -q '\\r'; then
-            echo "::error::Visa sprites.cmd was checked out without CRLF"
-            exit 1
-          fi
+          for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd"; do
+            if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
+              echo "::error::$cmd was checked out without CRLF"
+              exit 1
+            fi
+          done
           ls -l stage
       # The package opens in the client on this machine: the first frame,
       # headless, with the reference raster.
       - name: The page opens
         run: |
           stage/vy-shell.exe --screenshot sprites.png --size 800x600 stage/sprites.vyp
-          [ -s sprites.png ] || { echo "::error::no screenshot"; exit 1; }
+          stage/vy-shell.exe --screenshot hoppsprite.png --size 1280x800 stage/hoppsprite.vyp
+          [ -s sprites.png ] && [ -s hoppsprite.png ] || { echo "::error::no screenshot"; exit 1; }
           echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
       # What the .cmd leans on, as cmd.exe runs a batch file: a windowed
       # vy-shell.exe writes to a stderr redirected to a file, and the batch
@@ -144,5 +151,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-prov-skarmbild
-          path: sprites.png
+          path: |
+            sprites.png
+            hoppsprite.png
           retention-days: 14

@@ -24,8 +24,20 @@ Det som är intressant
   vad som står på raden under, eller få filen vy-logg.txt.
 - Om sidan ser annorlunda ut än bilden: ta en skärmbild.
 
+Hopp med sprites
+----------------
+Dubbelklicka på "Spela Hopp med sprites.cmd". Det är samma spel som Hopp,
+men roboten, fienderna, mynten och hjärtana är sprites: bilder av samma
+kroppar, ritade från fem håll och i flera steg. Öarna, havet och träden
+ritas som förut. Den vanliga Hopp är orörd.
+
+Topplistan sparas inte här, eftersom sidan öppnas som en fil och inte från
+en adress. Spelet fungerar ändå.
+
 I mappen
 --------
-vy-shell.exe       Vy-klienten
-sprites.vyp        referenssidan sprites, som ett paket
-Visa sprites.cmd   öppnar sidan och sparar loggen i vy-logg.txt
+vy-shell.exe                  Vy-klienten
+sprites.vyp                   referenssidan sprites, som ett paket
+hoppsprite.vyp                Hopp med sprites, som ett paket
+Visa sprites.cmd              öppnar referenssidan och sparar loggen i vy-logg.txt
+Spela Hopp med sprites.cmd    öppnar Hopp med sprites
