@@ -3833,9 +3833,8 @@ fn foes_and_hearts_are_seen_until_they_are_gone() {
 /// The figure is one sprite: the row for the side it is seen from (each
 /// of the eight drawn, none mirrored), the column for the step it is in
 /// (standing, the four steps of a run by the swing of its feet, in the
-/// air), its anchor where it stands, as large as a unit is there, and
-/// squashed as `hopp` squashes it when it lands, in its body. Hit, it
-/// blinks.
+/// air), its anchor where it stands, as large as a unit is at its middle,
+/// and as low as `hopp` makes it when it lands. Hit, it blinks.
 #[test]
 fn the_figure_is_one_sprite() {
     let d = core::f32::consts::FRAC_1_SQRT_2;
@@ -3892,7 +3891,9 @@ fn the_figure_is_one_sprite() {
                 assert_eq!(flags, 0, "{what}: drawn, not mirrored");
                 let e = cam.to_eye([0.5, 0.2, 1.0]);
                 let (px, py) = cam.to_window(e);
-                let k = cam.focal / e[2] / sprites::UNIT;
+                // As large as a unit is at its middle, its anchor at its feet.
+                let middle = cam.to_eye([0.5, 0.2 + sprites::MIDDLE, 1.0]);
+                let k = cam.focal / middle[2] / sprites::UNIT;
                 let (kx, ky) = (
                     k * (1.0 + (1.0 - squash) * 0.5),
                     k * sprites::squashed(squash),

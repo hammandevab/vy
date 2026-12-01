@@ -118,14 +118,15 @@ pub fn mob(pen: &mut Pen, m: &Mob, i: usize, clock_ms: i32) -> Result<(), VyErro
 }
 
 /// The figure: the side it is seen from and the step it is in, standing
-/// where it stands, as large as a unit is there, squashed as it lands as
-/// `hopp` squashes it, in its body ([`sprites::squashed`]). Just hit or
-/// put back, it blinks: seen and not seen by turns.
+/// where it stands, as large as a unit is at its middle, and as it lands
+/// as much lower as `hopp`'s, which loses height in its body only
+/// ([`sprites::squashed`]; here the whole picture is pressed down to that
+/// height). Just hit or put back, it blinks: seen and not seen by turns.
 pub fn figure(pen: &mut Pen, world: &World) -> Result<(), VyError> {
     if world.hurt_ms > 0 && world.hurt_ms / 90 % 2 == 0 {
         return Ok(());
     }
-    let Some((x, y, depth)) = pen.point(world.pos) else {
+    let Some((x, y, _)) = pen.point(world.pos) else {
         return Ok(());
     };
     let tall = world.squash;
@@ -140,7 +141,10 @@ pub fn figure(pen: &mut Pen, world: &World) -> Result<(), VyError> {
         sprites::STAND
     };
     let row = sprites::side(world.face);
-    let k = pen.px(depth) / sprites::UNIT;
+    // As large as a unit is at the middle of the figure, not at its feet:
+    // its head is nearer the eye than its feet are (granskning 0032:11).
+    let mid = [world.pos[0], world.pos[1] + sprites::MIDDLE, world.pos[2]];
+    let k = pen.px(pen.depth(mid)) / sprites::UNIT;
     let src = sprites::source(FIGURE, col, row);
     pen.sprite(
         (x, y),

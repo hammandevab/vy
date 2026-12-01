@@ -22,7 +22,10 @@ Skrivet av byggagenten. Ägaren ville se sprites i ett riktigt spel, men inte at
   står längre bort.
 - Fienderna är skuggade per sida som Hopps `Pen::block` skuggar sina lådor, inte belysta som
   roboten. De syns bara framifrån, så speglingen åt vänster ändrar inte ljuset.
-- Landar roboten blir bara kroppen lägre, som i Hopp (`sprites::squashed`).
+- Landar roboten blir den lika mycket lägre som i Hopp, där bara kroppen krymper; bilden trycks
+  ihop till den höjden (`sprites::squashed`), så huvud och fötter blir också något lägre.
+- Roboten är så stor som en enhet är 0,6 enheter över fötterna, inte vid fötterna: huvudet är
+  närmare ögat än fötterna (granskning 0032:11).
 - Saknas ett ark (modulen körd utan sitt utkast) ritas ingenting för den spriten, och resten av
   bilden ritas.
 - Sidans egen räkning av vad en bild kostar har fått en post för sprites (28 byte och 400 i eget
@@ -84,8 +87,14 @@ före sammanslagning; det som borde rättas är rättat:
    myntet som vrider sig åt fel håll, en fiende 0,9 % för stor, och ett ark ritat med roboten
    vänd åt andra hållet. Alla fem fälls nu av ett test.
 
-Av noteringarna är också gjort: roboten trycks ihop i kroppen som i Hopp och inte i hela bilden;
-den ses lika brant som kameran ser den; ett ark som saknas tar inte resten av bilden med sig;
+Av noteringarna är också gjort: roboten blir lika mycket lägre som i Hopp när den landar; den ses
+lika brant som kameran ser den och är så stor som en enhet är vid dess mitt; ett ark som saknas tar inte resten av bilden med sig;
 skriptet för sajten tål tabbar i utkastet; skriptet säger vilka bibliotek det kördes med och har
 inte kvar död kod; texterna som nämnde vilka sidor sajten hoppar över är rättade.
+
+Granskaren läste rättningarna (uppföljningen på granskningssidan): fynd 1–3 rättade, de fem
+mutanterna fälls. Två nya noteringar, båda gjorda efteråt: roboten var omkring 5 % mindre än
+Hopps, eftersom skalan togs vid fötterna, och inget test band arkens nummer till utkastets
+ordning, så ett ark med fel nummer hade bara gett en sprite som inte ritas. Det sista prövas nu i
+`the_sheets_are_what_the_script_made`.
 

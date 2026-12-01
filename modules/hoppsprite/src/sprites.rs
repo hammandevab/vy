@@ -52,6 +52,10 @@ pub const THING: Cell = Cell {
     anchor: (24.0, 24.0),
 };
 
+/// How far above its feet the figure is measured: a unit is as large in
+/// the window as it is there, about the middle of its height.
+pub const MIDDLE: f32 = 0.6;
+
 /// The figure's poses, the columns of its sheet: standing, four steps of
 /// a run as the swing of the feet, and in the air.
 pub const STAND: u16 = 0;
@@ -272,6 +276,39 @@ mod tests {
             assert_eq!((be(16), be(20)), size, "{name}");
         }
         assert_eq!(SHEETS[0], (6 * 80, u32::from(SIDES) * 96));
+        // The ids are the draft's order of its resources (SPEC-4.5.1), and
+        // the sizes it gives are these: a sheet numbered wrong would draw
+        // nothing, which the test host would not see (granskning 0032:12).
+        let draft = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../conformance/manifests/hoppsprite.json"),
+        )
+        .unwrap();
+        let listed: Vec<&str> = draft
+            .split("\"path\": \"")
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap())
+            .collect();
+        let sheets = [
+            (FIGURE_SHEET, "figur.png"),
+            (FOE_SHEET, "fiender.png"),
+            (THING_SHEET, "ting.png"),
+        ];
+        assert_eq!(listed.len(), sheets.len(), "{listed:?}");
+        for (n, (id, file)) in sheets.iter().enumerate() {
+            assert_eq!(usize::from(id.0), n + 1, "{file}");
+            assert!(
+                listed[n].ends_with(&std::format!("res/{file}")),
+                "{listed:?}"
+            );
+            let size = SHEETS[n];
+            let declared = std::format!("\"w\": {}, \"h\": {}", size.0, size.1);
+            let entry = draft.split("\"path\": \"").nth(n + 1).unwrap();
+            assert!(
+                entry.split('}').next().unwrap().contains(&declared),
+                "{file}: {declared}"
+            );
+        }
         assert_eq!(SHEETS[1], (4 * 112, 3 * 72));
         assert_eq!(SHEETS[2], ((u32::from(COIN_TURNS) + 1) * 48, 48));
     }

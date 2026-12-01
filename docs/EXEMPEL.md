@@ -404,8 +404,8 @@ resurs 1–3:
 
 En enhet av världen är 72 pixlar i arken. Sidan väljer ruta efter hur saken vänder sig och vilket
 steg den är i (`sprites.rs`), och lägger den där saken står, så stor som en enhet är där
-(`actors.rs`). Landar roboten trycks den ihop som i Hopp, där fötterna, huvudet och antennen
-behåller sin höjd och bara kroppen blir lägre, och träffad blinkar den.
+(`actors.rs`). Landar roboten blir den lika mycket lägre som i Hopp, där bara kroppen krymper;
+här trycks hela bilden ihop till den höjden. Träffad blinkar den.
 
 **Vad det kostar:** en sprite är 28 byte i listan, och sidan räknar den till 624 bränsle med sitt
 eget arbete, där Hopps robot var ett tjugotal ytor. Sidan räknar själv ut vad en bild kostar, som Hopp, och
