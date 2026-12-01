@@ -80,6 +80,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ut"
           xvfb-run -a -s "-screen 0 1600x1200x24" target/debug/vy-3d-prov --check --limit 0.0001 \
             --scene "$RUNNER_TEMP/scen/scen.bin" --facit ../../../docs/3d-lager/facit --out "$RUNNER_TEMP/ut"
+      # Vy's own reference in software (vy_render, SPEC-D.7.7) draws the
+      # facit as a GPU may: at most 0.5 % of pixels more than 16 of 255 off.
+      - name: Vy's reference draws the facit
+        run: |
+          cargo build --release --locked
+          target/release/vy-3d-prov --reference --limit 0.005 \
+            --scene "$RUNNER_TEMP/scen/scen.bin" --facit ../../../docs/3d-lager/facit --out "$RUNNER_TEMP/ut"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

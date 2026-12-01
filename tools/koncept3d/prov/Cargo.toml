@@ -17,6 +17,11 @@ glutin-winit = { version = "=0.5.0", default-features = false, features = ["egl"
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 raw-window-handle = "=0.6.2"
 png = "=0.18.1"
+# --reference: the scene drawn by Vy's own reference (SPEC-D.7.7), from the
+# repository, to compare with the facit and with this GPU.
+vy-abi = { path = "../../../crates/vy-abi" }
+vy-dl = { path = "../../../crates/vy-dl" }
+vy-render = { path = "../../../crates/vy-render" }
 
 [profile.release]
 codegen-units = 1

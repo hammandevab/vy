@@ -8,6 +8,7 @@
 //! whether the frames look like the facit.
 
 mod layer;
+mod reference;
 mod scene;
 
 use std::f32::consts::PI;
@@ -55,6 +56,7 @@ struct Options {
     frames: usize,
     warmup: usize,
     limit: f64,
+    reference: bool,
 }
 
 fn options() -> Result<Options, String> {
@@ -67,6 +69,7 @@ fn options() -> Result<Options, String> {
         frames: 300,
         warmup: 30,
         limit: LOOK_LIMIT,
+        reference: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -79,6 +82,7 @@ fn options() -> Result<Options, String> {
             "--warmup" => o.warmup = value()?.parse().map_err(|e| format!("--warmup: {e}"))?,
             "--limit" => o.limit = value()?.parse().map_err(|e| format!("--limit: {e}"))?,
             "--check" => o.check = true,
+            "--reference" => o.reference = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -683,6 +687,55 @@ fn main() {
             .join(", ")
     );
     app.say(line);
+    if app.opts.reference {
+        // Vy's own reference in software (SPEC-D.7.7), against the facit:
+        // no window, no GPU.
+        let (w, h) = app.scene.size;
+        let mut alike = true;
+        let mut lines = vec![format!(
+            "Vy's reference (vy_render, SPEC-D.7) compared with the facit; alike when at most \
+             {:.3} % of pixels differ by more than {LOOK_STEP} of 255:",
+            app.opts.limit * 100.0
+        )];
+        for (i, name) in ["hopp", "nara"].iter().enumerate() {
+            let start = Instant::now();
+            let ours = match reference::draw(&app.scene, i, w, h) {
+                Ok(rgb) => rgb,
+                Err(e) => {
+                    app.say(format!("FAILED: {e}"));
+                    app.write_report();
+                    std::process::exit(2);
+                }
+            };
+            let took = start.elapsed().as_secs_f64();
+            let path = app.opts.out.join(format!("vy-bild-{name}.png"));
+            let facit = read_png(&app.opts.facit.join(format!("{name}.png")));
+            let (Ok(()), Ok((_, _, facit))) = (write_png(&path, w, h, &ours), facit) else {
+                app.say("FAILED: could not write or read the images".into());
+                std::process::exit(2);
+            };
+            let d = diff(&ours, &facit);
+            let ok = d.over[1] <= app.opts.limit;
+            alike &= ok;
+            lines.push(format!(
+                "  {name}.png: {:.2} % differ at all, {:.3} % by more than 8, {:.3} % by more than \
+                 16, {:.3} % by more than 32; mean {:.2}. {} ({:.1} s, {})",
+                d.any * 100.0,
+                d.over[0] * 100.0,
+                d.over[1] * 100.0,
+                d.over[2] * 100.0,
+                d.mean,
+                if ok { "Alike." } else { "NOT alike." },
+                took,
+                path.display()
+            ));
+        }
+        for l in lines {
+            app.say(l);
+        }
+        app.write_report();
+        std::process::exit(if alike { 0 } else { 1 });
+    }
     let el = match EventLoop::new() {
         Ok(el) => el,
         Err(e) => {
