@@ -2391,7 +2391,7 @@ scale = 1
 semantic = "hoppsprite"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2403,7 +2403,7 @@ width = 800
 height = 600
 scale = 1
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2419,7 +2419,7 @@ frames = 100
 semantic = "hoppsprite-jump"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2442,7 +2442,7 @@ frames = 420
 semantic = "hoppsprite-over"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2466,7 +2466,7 @@ frames = 40
 semantic = "hoppsprite-paused"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2487,7 +2487,7 @@ scale = 1
 frames = 40
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2508,7 +2508,7 @@ scale = 1.5
 frames = 34
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2533,7 +2533,7 @@ scale = 1
 semantic = "hoppsprite-level1"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2550,7 +2550,7 @@ scale = 1
 semantic = "hoppsprite-level2"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2567,7 +2567,7 @@ scale = 1
 semantic = "hoppsprite-level4"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2584,7 +2584,7 @@ scale = 1
 semantic = "hoppsprite-level5"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2605,7 +2605,7 @@ frames = 2
 semantic = "hoppsprite-course8"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2645,7 +2645,7 @@ frames = 1600
 semantic = "hoppsprite-max"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2788,7 +2788,7 @@ frames = 1300
 semantic = "hoppsprite-course3-cleared"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2893,7 +2893,7 @@ frames = 331
 semantic = "hoppsprite-course14-foes"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]
@@ -2969,7 +2969,7 @@ frames = 1700
 semantic = "hoppsprite-course19-max"
 capabilities = ["storage"]
 resources = [
-  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 480},
+  {path = "modules/hoppsprite/res/figur.png", w = 480, h = 768},
   {path = "modules/hoppsprite/res/fiender.png", w = 448, h = 216},
   {path = "modules/hoppsprite/res/ting.png", w = 432, h = 48},
 ]

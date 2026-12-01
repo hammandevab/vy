@@ -15,7 +15,7 @@ sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 | Rymd | `rymd` | inga | 39 KB |
 | Hopp | `hopp` | `storage` 1 KB | 154 KB |
 | Dockor | `dockor` | inga | 46 KB |
-| Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 32 KB |
+| Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -391,20 +391,21 @@ fyren, nivåerna, raden nederst och topplistan, som sparas under en egen nyckel.
 orörd.
 
 **Bilderna** är Hopps egna kroppar. Skriptet `modules/hoppsprite/res/generate.py` bygger dem av
-samma lådor i samma färger, belysta av samma ljus, och ritar dem en gång från kamerans lutning
-till tre ark som utkastet listar som resurs 1–3:
+samma lådor i samma färger och ljus och ritar dem en gång till tre ark som utkastet listar som
+resurs 1–3:
 
-- `figur.png`: roboten från fem håll (bakifrån, snett bakifrån, från sidan, snett framifrån,
-  framifrån) i sex lägen (stilla, fyra steg i ett språng, i luften). De tre hållen åt vänster är
-  samma bilder speglade.
+- `figur.png`: roboten från åtta håll, ett åttondels varv i taget, i sex lägen (stilla, fyra steg
+  i ett språng, i luften). Varje håll är ritat för sig, så att ljuset faller på den som i Hopp,
+  och sett så brant som kameran ser figuren.
 - `fiender.png`: den som går i fyra steg, den med taggar, den som flyger i fyra vingslag, alla
-  tittande åt höger. Åt vänster är speglat.
+  tittande åt höger och skuggade per sida som Hopp skuggar sina lådor. Åt vänster är speglat;
+  de syns bara framifrån, så ljuset blir detsamma.
 - `ting.png`: myntet i åtta steg av ett halvt varv, och hjärtat.
 
 En enhet av världen är 72 pixlar i arken. Sidan väljer ruta efter hur saken vänder sig och vilket
 steg den är i (`sprites.rs`), och lägger den där saken står, så stor som en enhet är där
-(`actors.rs`). Landar roboten trycks bilden ihop som Hopp trycker ihop kroppen, och träffad blinkar
-den.
+(`actors.rs`). Landar roboten trycks den ihop som i Hopp, där fötterna, huvudet och antennen
+behåller sin höjd och bara kroppen blir lägre, och träffad blinkar den.
 
 **Vad det kostar:** en sprite är 28 byte i listan, och sidan räknar den till 624 bränsle med sitt
 eget arbete, där Hopps robot var ett tjugotal ytor. Sidan räknar själv ut vad en bild kostar, som Hopp, och
@@ -414,9 +415,11 @@ körningar och med samma gränser som för Hopp: som mest 1,6 hundradelar av bud
 
 **Skillnader mot Hopp:** sprites har ingen dimma, så ett mynt långt bort lyser lika klart som ett
 nära. Nivåerna ändrar inte figurerna: de är samma bild på varje nivå, där Hopp ritade dem enklare
-på låga nivåer och långt bort. Glöden kring mynt och hjärtan på nivå 4 och 5, antennens puls,
-ryggens lampa som slår och ögon som blinkar finns inte; det skulle vara fler bilder. Sett snett
-från sidan av kameran är en sprite platt, där Hopps lådor vrider sig med perspektivet.
+på låga nivåer och långt bort. Glöden kring mynt och hjärtan på nivå 4 och 5, antennens puls och
+ögon som blinkar finns inte, och ryggens lampa lyser men slår inte; det skulle vara fler bilder.
+Sett snett från sidan av kameran är en sprite platt, där Hopps lådor vrider sig med perspektivet.
+Arken är ritade för ungefär skala 1: i ett fönster med skala 2 förstoras de omkring två och en
+halv gång, och kanterna blir trappsteg.
 
 **Används:** som Hopp. Sidan kräver en klient med ABI 1.1, så den finns inte på den publika sajten
 förrän en sådan är släppt; lokalt går den att köra som de andra, och provbygget för Windows

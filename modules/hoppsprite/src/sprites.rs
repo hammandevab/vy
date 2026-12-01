@@ -13,7 +13,7 @@
 
 use vy_sdk::prelude::*;
 
-/// The figure from five sides in six poses (`res/figur.png`): resource 1.
+/// The figure from eight sides in six poses (`res/figur.png`): resource 1.
 pub const FIGURE_SHEET: ResourceId = ResourceId(1);
 /// The foes, one kind a row (`res/fiender.png`): resource 2.
 pub const FOE_SHEET: ResourceId = ResourceId(2);
@@ -22,7 +22,7 @@ pub const THING_SHEET: ResourceId = ResourceId(3);
 /// The sheets' sizes, as the draft gives them (SPEC-8.1.2); the tests
 /// tell the test host and hold the PNGs to them.
 #[cfg(test)]
-pub const SHEETS: [(u32, u32); 3] = [(480, 480), (448, 216), (432, 48)];
+pub const SHEETS: [(u32, u32); 3] = [(480, 768), (448, 216), (432, 48)];
 
 /// Pixels of a sheet a unit of the world is.
 pub const UNIT: f32 = 72.0;
@@ -39,7 +39,7 @@ pub struct Cell {
 /// A figure's cell.
 pub const FIGURE: Cell = Cell {
     size: (80, 96),
-    anchor: (40.0, 80.0),
+    anchor: (40.0, 77.0),
 };
 /// A foe's cell.
 pub const FOE: Cell = Cell {
@@ -59,11 +59,12 @@ pub const STAND: u16 = 0;
 pub const RUN_SWINGS: [f32; 4] = [-0.18, -0.06, 0.06, 0.18];
 /// See [`STAND`].
 pub const AIR: u16 = 5;
-/// The sides the figure is seen from, the rows of its sheet: from
-/// behind, behind and to the right, from the right, in front and to the
-/// right, from in front. The sides to the left are these mirrored.
+/// The sides the figure is seen from, the rows of its sheet: facing away
+/// from the eye, then each eighth of a turn to the right. Every side is
+/// drawn, not mirrored: the light comes from the left, so a side to the
+/// left mirrored would be lit from the right (granskning 0032:1).
 #[cfg(test)]
-pub const SIDES: u16 = 5;
+pub const SIDES: u16 = 8;
 /// The walker's steps, columns of row 0 of the foes' sheet, as the swing
 /// `hopp` gives its feet.
 pub const WALKER_STEPS: [f32; 4] = [1.0, 0.38, -0.38, -1.0];
@@ -79,27 +80,41 @@ pub const HEART_CELL: u16 = 8;
 /// next begins.
 const TAN_EIGHTH: f32 = 0.414_213_57;
 
-/// The row of the figure's sheet for a figure facing `(fx, fz)`, and
-/// whether it is mirrored: facing away from the eye is row 0, towards it
-/// row 4, to the right row 2; to the left is the right mirrored. Without
+/// The row of the figure's sheet for a figure facing `(fx, fz)`: facing
+/// away from the eye is row 0, to the right 2, towards the eye 4, to the
+/// left 6, and the rows between are the eighths between. Without
 /// trigonometry, as the rest of the page.
-pub fn side(face: (f32, f32)) -> (u16, bool) {
+pub fn side(face: (f32, f32)) -> u16 {
     let (fx, fz) = face;
     let (ax, az) = (fx.abs(), fz.abs());
-    let row = if ax <= az * TAN_EIGHTH {
+    if ax <= az * TAN_EIGHTH {
         if fz >= 0.0 {
             0
         } else {
             4
         }
     } else if az <= ax * TAN_EIGHTH {
-        2
-    } else if fz >= 0.0 {
-        1
+        if fx >= 0.0 {
+            2
+        } else {
+            6
+        }
     } else {
-        3
-    };
-    (row, fx < 0.0 && row != 0 && row != 4)
+        match (fx > 0.0, fz > 0.0) {
+            (true, true) => 1,
+            (true, false) => 3,
+            (false, false) => 5,
+            (false, true) => 7,
+        }
+    }
+}
+
+/// How tall the figure is against its height standing, squashed to
+/// `tall` as it lands: Hopp squashes the body and keeps the feet, the
+/// head and the antenna (`figure` in `hopp`'s `actors.rs`), so of the
+/// figure's 1.135 units only the body's 0.38 shrink.
+pub fn squashed(tall: f32) -> f32 {
+    (0.755 + 0.38 * tall) / 1.135
 }
 
 /// The column nearest `v` among `steps`.
@@ -148,29 +163,46 @@ mod tests {
 
     extern crate std;
 
-    /// The eight ways the figure can face, and what is drawn for each:
-    /// facing away is seen from behind, towards the eye from in front,
-    /// and the left is the right mirrored.
+    /// The eight ways the figure can face, and the row drawn for each:
+    /// facing away is row 0, and each eighth of a turn to the right the
+    /// next; and the row for any way it faces is the nearest eighth.
     #[test]
     fn the_side_the_figure_is_seen_from() {
         let d = core::f32::consts::FRAC_1_SQRT_2;
         let cases = [
-            ((0.0, 1.0), (0, false)),
-            ((d, d), (1, false)),
-            ((1.0, 0.0), (2, false)),
-            ((d, -d), (3, false)),
-            ((0.0, -1.0), (4, false)),
-            ((-d, -d), (3, true)),
-            ((-1.0, 0.0), (2, true)),
-            ((-d, d), (1, true)),
+            ((0.0, 1.0), 0),
+            ((d, d), 1),
+            ((1.0, 0.0), 2),
+            ((d, -d), 3),
+            ((0.0, -1.0), 4),
+            ((-d, -d), 5),
+            ((-1.0, 0.0), 6),
+            ((-d, d), 7),
         ];
         for (face, want) in cases {
             assert_eq!(side(face), want, "{face:?}");
         }
-        // Every row is one of the sheet's.
-        for n in 0..360 {
-            let a = n as f32 * core::f32::consts::PI / 180.0;
-            assert!(side((a.sin(), a.cos())).0 < SIDES);
+        for n in 0..3600 {
+            let deg = n as f32 / 10.0;
+            let a = deg * core::f32::consts::PI / 180.0;
+            let nearest = ((deg + 22.5) / 45.0) as u16 % SIDES;
+            // Within a hair of an edge either side will do.
+            let edge = ((deg + 22.5) % 45.0).min(45.0 - (deg + 22.5) % 45.0) < 0.01;
+            if !edge {
+                assert_eq!(side((a.sin(), a.cos())), nearest, "{deg} degrees");
+            }
+        }
+    }
+
+    /// Squashed, the figure loses height only in its body, as in `hopp`.
+    #[test]
+    fn the_figure_squashes_as_hopp_does() {
+        assert_eq!(squashed(1.0), 1.0);
+        // Hopp's head top with the antenna: 0.14 + 0.38 t + 0.36 + 0.255.
+        for t in [0.6f32, 0.75, 0.9] {
+            let hopp = (0.14 + 0.38 * t + 0.36 + 0.255) / 1.135;
+            assert!((squashed(t) - hopp).abs() < 1.0e-6);
+            assert!(squashed(t) > t, "less than the whole image would");
         }
     }
 
@@ -219,8 +251,8 @@ mod tests {
         assert_eq!(value("THING_CELL"), pair(THING));
         assert_eq!(value("ANCHOR_THING"), anchor(THING));
         assert_eq!(value("COIN_TURNS"), std::format!("{COIN_TURNS}"));
-        assert_eq!(value("SIDES"), "[0, 45, 90, 135, 180]");
-        assert_eq!(SIDES, 5);
+        assert_eq!(value("SIDES"), "[0, 45, 90, 135, 180, 225, 270, 315]");
+        assert_eq!(SIDES, 8);
         let list = |v: &[f32]| {
             let parts: Vec<String> = v.iter().map(|x| std::format!("{x:?}")).collect();
             std::format!("[{}]", parts.join(", "))
@@ -239,7 +271,7 @@ mod tests {
                 |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
             assert_eq!((be(16), be(20)), size, "{name}");
         }
-        assert_eq!(SHEETS[0], (6 * 80, 5 * 96));
+        assert_eq!(SHEETS[0], (6 * 80, u32::from(SIDES) * 96));
         assert_eq!(SHEETS[1], (4 * 112, 3 * 72));
         assert_eq!(SHEETS[2], ((u32::from(COIN_TURNS) + 1) * 48, 48));
     }

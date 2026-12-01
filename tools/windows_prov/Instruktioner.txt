@@ -28,7 +28,7 @@ Hopp med sprites
 ----------------
 Dubbelklicka på "Spela Hopp med sprites.cmd". Det är samma spel som Hopp,
 men roboten, fienderna, mynten och hjärtana är sprites: bilder av samma
-kroppar, ritade från fem håll och i flera steg. Öarna, havet och träden
+kroppar, ritade från åtta håll och i flera steg. Öarna, havet och träden
 ritas som förut. Den vanliga Hopp är orörd.
 
 Topplistan sparas inte här, eftersom sidan öppnas som en fil och inte från

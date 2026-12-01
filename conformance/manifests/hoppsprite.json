@@ -7,7 +7,7 @@
   "published": "2026-12-01",
   "capabilities": {"storage": {"quota_kb": 1}},
   "resources": [
-    {"path": "../../modules/hoppsprite/res/figur.png", "mime": "image/png", "w": 480, "h": 480},
+    {"path": "../../modules/hoppsprite/res/figur.png", "mime": "image/png", "w": 480, "h": 768},
     {"path": "../../modules/hoppsprite/res/fiender.png", "mime": "image/png", "w": 448, "h": 216},
     {"path": "../../modules/hoppsprite/res/ting.png", "mime": "image/png", "w": 432, "h": 48}
   ],

@@ -118,8 +118,9 @@ pub fn mob(pen: &mut Pen, m: &Mob, i: usize, clock_ms: i32) -> Result<(), VyErro
 }
 
 /// The figure: the side it is seen from and the step it is in, standing
-/// where it stands, as large as a unit is there, squashed as it lands.
-/// Just hit or put back, it blinks: seen and not seen by turns.
+/// where it stands, as large as a unit is there, squashed as it lands as
+/// `hopp` squashes it, in its body ([`sprites::squashed`]). Just hit or
+/// put back, it blinks: seen and not seen by turns.
 pub fn figure(pen: &mut Pen, world: &World) -> Result<(), VyError> {
     if world.hurt_ms > 0 && world.hurt_ms / 90 % 2 == 0 {
         return Ok(());
@@ -138,16 +139,16 @@ pub fn figure(pen: &mut Pen, world: &World) -> Result<(), VyError> {
     } else {
         sprites::STAND
     };
-    let (row, mirror) = sprites::side(world.face);
+    let row = sprites::side(world.face);
     let k = pen.px(depth) / sprites::UNIT;
     let src = sprites::source(FIGURE, col, row);
     pen.sprite(
         (x, y),
-        (k * wide, k * tall),
+        (k * wide, k * sprites::squashed(tall)),
         sprites::FIGURE_SHEET,
         FIGURE,
         src,
-        mirror,
+        false,
     )
 }
 

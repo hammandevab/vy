@@ -7,13 +7,19 @@ same bodies Hopp draws, made of the same boxes in the same colours and lit by
 the same light (`modules/hopp/src/actors.rs`), rendered here once from the
 camera's tilt and kept as pictures:
 
-- figur.png: the robot from five sides (rows: from behind, behind and to the
-  right, from the right, in front and to the right, from in front; the three
-  sides to the left are these mirrored) in six poses (columns: standing, four
-  steps of a run, in the air). Cells of 80 x 96.
+- figur.png: the robot from eight sides (rows: facing away from the eye, then
+  each eighth of a turn to the right: away and right, right, towards and
+  right, towards, towards and left, left, away and left) in six poses
+  (columns: standing, four steps of a run, in the air). Each side is drawn,
+  not mirrored, so the light falls on it as it does in Hopp (granskning
+  0032:1). Seen from where the eye sees the figure: Hopp's camera looks down
+  5.8 and back 7.8 at the point it follows, steeper than its own tilt
+  (granskning 0032, notering). Cells of 80 x 96.
 - fiender.png: the one that walks (four steps), the spiked one, and the one
   that flies (four beats of its wings), all looking to the right; to the left
-  is mirrored. Cells of 112 x 72, one kind a row.
+  is mirrored. Their boxes are shaded by face as Hopp's `Pen::block` shades
+  them (`SHADE` in gfx.rs), not lit as the robot is. Seen from the camera's
+  tilt. Cells of 112 x 72, one kind a row.
 - ting.png: a coin turning in eight steps through half a turn, and a heart.
   Cells of 48 x 48.
 
@@ -25,7 +31,8 @@ the heart): see ANCHOR_* below and `sprites.rs` in the module, which must agree.
 Drawn four times as large and averaged down, colours weighed by coverage, so
 the edges are soft and carry no dark fringe. The committed files are the source
 of truth; this script documents how they were made and regenerates them byte
-for byte with the same Pillow, NumPy and zlib:
+for byte with the same Pillow, NumPy and zlib (made with Pillow 12.3.0, NumPy
+2.5.3 and zlib-ng 1.3.1):
 
     python3 modules/hoppsprite/res/generate.py
 """
@@ -39,8 +46,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SS = 4
 UNIT = 72.0
 
-# The camera's tilt (view.rs): 8, 15, 17.
-TILT_SIN, TILT_COS = 8.0 / 17.0, 15.0 / 17.0
+# The camera's tilt (view.rs): 8, 15, 17. The foes, coins and hearts are seen
+# from it.
+TILT = (8.0 / 17.0, 15.0 / 17.0)
+# Where the eye sees the figure from: the camera sits LOOK_UP + EYE_UP above
+# the point it follows and EYE_BACK - LOOK_AHEAD behind it (lib.rs).
+_UP, _BACK = 1.0 + 4.8, 9.0 - 1.2
+FIGURE_PITCH = (_UP / math.hypot(_UP, _BACK), _BACK / math.hypot(_UP, _BACK))
 LIGHT = (-0.3995, 0.7990, -0.4494)
 AMBIENT, DIRECT = 0.52, 0.48
 
@@ -69,7 +81,7 @@ HEART = (0xFF, 0x4D, 0x6A)
 HEART_LIGHT = (0xFF, 0xB0, 0xBE)
 
 FIGURE_CELL = (80, 96)
-ANCHOR_FIGURE = (40, 80)
+ANCHOR_FIGURE = (40, 77)
 FOE_CELL = (112, 72)
 ANCHOR_FOE = (56, 60)
 THING_CELL = (48, 48)
@@ -77,8 +89,12 @@ ANCHOR_THING = (24, 24)
 
 # The poses of the figure: (swing of the feet, in the air).
 POSES = [(0.0, False), (-0.18, False), (-0.06, False), (0.06, False), (0.18, False), (-0.06, True)]
-# The five sides, as the angle the figure faces, from facing away.
-SIDES = [0, 45, 90, 135, 180]
+# The eight sides, as the angle the figure faces, from facing away.
+SIDES = [0, 45, 90, 135, 180, 225, 270, 315]
+# How lit each face of a box along the axes is, in the order of FACES below
+# (-x, +x, -y, +y, -z, +z): Hopp's SHADE (gfx.rs) is right 0.62, left 0.74,
+# top 1.0, bottom 0.42, far 0.5, near 0.84.
+SHADE = [0.74, 0.62, 0.42, 1.0, 0.84, 0.5]
 WALKER_STEPS = [1.0, 0.38, -0.38, -1.0]
 FLAPS = [-0.2, -0.07, 0.07, 0.2]
 COIN_TURNS = 8
@@ -92,22 +108,25 @@ def mix(a, b, t):
     return tuple(int(round(x + (y - x) * t)) for x, y in zip(a, b))
 
 
-def to_eye(p):
+def to_eye(p, pitch):
+    s, c = pitch
     x, y, z = p
-    return (x, y * TILT_COS + z * TILT_SIN, z * TILT_COS - y * TILT_SIN)
+    return (x, y * c + z * s, z * c - y * s)
 
 
 class Cell:
-    """One cell, drawn SS times as large: colour and coverage apart."""
+    """One cell, drawn SS times as large: colour and coverage apart, seen
+    from `pitch` (sine and cosine of how far the eye looks down)."""
 
-    def __init__(self, size, anchor):
+    def __init__(self, size, anchor, pitch):
         self.w, self.h = size
         self.anchor = anchor
+        self.pitch = pitch
         self.img = Image.new("RGBA", (self.w * SS, self.h * SS), (0, 0, 0, 0))
         self.draw = ImageDraw.Draw(self.img)
 
     def at(self, p):
-        e = to_eye(p)
+        e = to_eye(p, self.pitch)
         return ((self.anchor[0] + e[0] * UNIT) * SS, (self.anchor[1] - e[1] * UNIT) * SS)
 
     def poly3(self, pts, color):
@@ -164,13 +183,15 @@ class Body:
         return (o[0] * self.fz + o[2] * self.fx, o[1], o[2] * self.fz - o[0] * self.fx)
 
     def depth(self, l):
-        return to_eye(self.place(l))[2]
+        return to_eye(self.place(l), self.cell.pitch)[2]
 
     def seen(self, o):
         """True when the face whose way out is `o` is towards the eye."""
-        return to_eye(self.turn(o))[2] < 0.0
+        return to_eye(self.turn(o), self.cell.pitch)[2] < 0.0
 
-    def box(self, middle, half, tint, lit_by_light=True, shade=None):
+    def box(self, middle, half, tint, shade=None):
+        """A box, lit by the light as Hopp's figure is, or with `shade` a
+        shade for each face as Hopp's blocks are."""
         corners = []
         for n in range(8):
             s = [1.0 if n >> b & 1 else -1.0 for b in range(3)]
@@ -181,12 +202,10 @@ class Body:
                 continue
             if shade is not None:
                 color = lit(tint, shade[idx])
-            elif lit_by_light:
+            else:
                 out = self.turn(o)
                 towards = out[0] * LIGHT[0] + out[1] * LIGHT[1] + out[2] * LIGHT[2]
                 color = lit(tint, AMBIENT + DIRECT * max(towards, 0.0))
-            else:
-                color = tint
             self.cell.poly3([corners[i] for i in quad], color)
             drawn.add(o)
         return drawn
@@ -196,7 +215,7 @@ class Body:
 
 
 def figure(side_deg, swing, air):
-    cell = Cell(FIGURE_CELL, ANCHOR_FIGURE)
+    cell = Cell(FIGURE_CELL, ANCHOR_FIGURE, FIGURE_PITCH)
     t = math.radians(side_deg)
     body = Body(cell, (math.sin(t), math.cos(t)))
     lift = 0.07 if air else 0.0
@@ -262,14 +281,15 @@ def eyes(body, x, z, y, out, size, look, white):
         body.mark([(px - p, y - ph, zz), (px + p, y - ph, zz), (px + p, y + ph, zz), (px - p, y + ph, zz)], DARK)
 
 
-def block(body, lo, hi, tint, skip_bottom=False):
+def block(body, lo, hi, tint):
+    """A foe's box, shaded by face as `Pen::block` shades it."""
     middle = [(a + b) / 2.0 for a, b in zip(lo, hi)]
     half = [(b - a) / 2.0 for a, b in zip(lo, hi)]
-    body.box(middle, half, tint)
+    body.box(middle, half, tint, shade=SHADE)
 
 
 def walker(step):
-    cell = Cell(FOE_CELL, ANCHOR_FOE)
+    cell = Cell(FOE_CELL, ANCHOR_FOE, TILT)
     body = Body(cell, (0.0, 1.0))
     h, tall = 0.34, 0.6
     rock = 0.03 * (1.0 - step * step)
@@ -293,19 +313,20 @@ def spike(body, foot, half, high):
     x, y, z = foot
     tip = (x, y + high, z)
     l, r, n, f = x - half, x + half, z - half, z + half
+    # The far side first: seen from above every side shows, and each nearer
+    # one covers what it hides of those before it.
     sides = [
-        ([(r, y, f), tip, (l, y, f)], 0.6, (0, 0, 1)),
-        ([(l, y, f), tip, (l, y, n)], 0.78, (-1, 0, 0)),
-        ([(r, y, n), tip, (r, y, f)], 0.7, (1, 0, 0)),
-        ([(l, y, n), tip, (r, y, n)], 0.9, (0, 0, -1)),
+        ([(r, y, f), tip, (l, y, f)], 0.6),
+        ([(l, y, f), tip, (l, y, n)], 0.78),
+        ([(r, y, n), tip, (r, y, f)], 0.7),
+        ([(l, y, n), tip, (r, y, n)], 0.9),
     ]
-    for tri, shade, out in sides:
-        if body.seen(out) or out[1] == 0:
-            body.cell.poly3(tri, lit(SPIKE, shade))
+    for tri, shade in sides:
+        body.cell.poly3(tri, lit(SPIKE, shade))
 
 
 def spiked():
-    cell = Cell(FOE_CELL, ANCHOR_FOE)
+    cell = Cell(FOE_CELL, ANCHOR_FOE, TILT)
     body = Body(cell, (0.0, 1.0))
     h, tall = 0.38, 0.56
     top = tall - 0.2
@@ -319,7 +340,7 @@ def spiked():
 
 
 def flyer(flap):
-    cell = Cell(FOE_CELL, ANCHOR_FOE)
+    cell = Cell(FOE_CELL, ANCHOR_FOE, TILT)
     body = Body(cell, (0.0, 1.0))
     h, tall = 0.38, 0.42
     low, high = 0.04, tall - 0.04
@@ -341,7 +362,7 @@ def flyer(flap):
 
 
 def coin(turn):
-    cell = Cell(THING_CELL, ANCHOR_THING)
+    cell = Cell(THING_CELL, ANCHOR_THING, TILT)
     a = math.pi * turn / COIN_TURNS
     cos, sin = math.cos(a), math.sin(a)
     r = 0.27 * UNIT
@@ -370,7 +391,7 @@ HEART_SHAPE = [
 
 
 def heart():
-    cell = Cell(THING_CELL, ANCHOR_THING)
+    cell = Cell(THING_CELL, ANCHOR_THING, TILT)
     r = 0.3 * UNIT
     cell.poly2([(u * r, -v * r) for u, v in HEART_SHAPE], HEART)
     s = 0.2 * r

@@ -597,6 +597,89 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Instant;
 
+    /// `hoppsprite`'s robot faces the way the page thinks it does
+    /// (granskning 0032:3): its sheet, decoded, has the lit eyes only in
+    /// the rows where it faces the eye, to the right of the cell's middle
+    /// where it turns to the right (row 3) and to the left where it turns
+    /// to the left (row 5); and its pack (the only orange of its hue)
+    /// behind it, on the left of the cell where it faces right (row 2)
+    /// and on the right where it faces left (row 6). A sheet drawn the
+    /// other way round, or with rows in another order, fails here even
+    /// if the goldens were made again from it.
+    #[test]
+    fn hoppsprite_faces_the_way_its_rows_say() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let png = std::fs::read(root.join("modules/hoppsprite/res/figur.png")).unwrap();
+        let sheet = vy_render::RgbaImage::decode_png(&png).unwrap();
+        assert_eq!((sheet.width, sheet.height), (480, 768));
+        // The mean x, from the cell's middle, and the count of the pixels
+        // of the standing pose in `row` that `is` says yes to.
+        let find = |row: u32, is: &dyn Fn([u8; 4]) -> bool| {
+            let (mut n, mut sum) = (0u32, 0i64);
+            for y in row * 96..(row + 1) * 96 {
+                for x in 0..80 {
+                    let p = sheet.pixel(x, y).unwrap();
+                    if p[3] == 255 && is(p) {
+                        n += 1;
+                        sum += i64::from(x) - 40;
+                    }
+                }
+            }
+            (
+                n,
+                if n > 0 {
+                    sum as f64 / f64::from(n)
+                } else {
+                    0.0
+                },
+            )
+        };
+        let eye = |p: [u8; 4]| {
+            let lit = [0x8A_u8, 0xF7, 0xE8];
+            (0..3).all(|i| p[i].abs_diff(lit[i]) <= 6)
+        };
+        // Hue 28 to 40 degrees, well saturated: the pack, lit or not.
+        let pack = |p: [u8; 4]| {
+            let (r, g, b) = (f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
+            if !(r > g && g > b) || r - b < 0.5 * r {
+                return false;
+            }
+            let hue = 60.0 * (g - b) / (r - b);
+            (28.0..=40.0).contains(&hue)
+        };
+        for row in [0, 1, 2, 6, 7] {
+            assert_eq!(
+                find(row, &eye).0,
+                0,
+                "row {row} faces away or aside: no eyes"
+            );
+        }
+        let (front, middle) = find(4, &eye);
+        assert!(
+            front > 10 && middle.abs() < 2.0,
+            "row 4: {front} at {middle}"
+        );
+        let (n, right) = find(3, &eye);
+        assert!(n > 10 && right > 3.0, "row 3, turned right: {n} at {right}");
+        let (n, left) = find(5, &eye);
+        assert!(n > 10 && left < -3.0, "row 5, turned left: {n} at {left}");
+        let (n, behind) = find(2, &pack);
+        assert!(
+            n > 20 && behind < -5.0,
+            "row 2, facing right: pack at {behind}"
+        );
+        let (n, behind) = find(6, &pack);
+        assert!(
+            n > 20 && behind > 5.0,
+            "row 6, facing left: pack at {behind}"
+        );
+        let (n, behind) = find(0, &pack);
+        assert!(
+            n > 50 && behind.abs() < 2.0,
+            "row 0, facing away: {n} at {behind}"
+        );
+    }
+
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")

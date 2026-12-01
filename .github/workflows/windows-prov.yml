@@ -68,9 +68,11 @@ jobs:
           fi
       - name: Build the modules
         run: tools/build_modules.sh
-      # The page as a package, so that its picture goes with it. Signed with
-      # a key made here and thrown away: a local file opens in restricted
-      # mode whoever signed it (SPEC-7.4.3), and the page asks for nothing.
+      # The pages as packages, so that their pictures go with them. Signed
+      # with a key made here and thrown away: a local file opens in
+      # restricted mode whoever signed it (SPEC-7.4.3). The reference page
+      # asks for nothing; Hopp med sprites asks for storage, is refused it
+      # as a local file, and keeps its list only while it runs.
       - name: The folder
         run: |
           mkdir -p stage

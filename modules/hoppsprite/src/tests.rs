@@ -1281,7 +1281,7 @@ fn five_levels() {
     eprintln!("bytes charged at levels 1 to 5: {sizes:?}");
     for pair in sizes.windows(2) {
         let ratio = pair[1] as f32 / pair[0] as f32;
-        assert!((1.25..3.0).contains(&ratio), "{sizes:?}");
+        assert!((1.25..2.85).contains(&ratio), "{sizes:?}");
     }
     assert!(sizes[4] > 8 * sizes[0], "{sizes:?}");
     // The number pad, and a key that is held.
@@ -3830,24 +3830,25 @@ fn foes_and_hearts_are_seen_until_they_are_gone() {
     assert!(seen > 20 && hidden > 20, "{seen} seen, {hidden} not");
 }
 
-/// The figure is one sprite: the row for the side it is seen from (the
-/// left is the right mirrored), the column for the step it is in
+/// The figure is one sprite: the row for the side it is seen from (each
+/// of the eight drawn, none mirrored), the column for the step it is in
 /// (standing, the four steps of a run by the swing of its feet, in the
 /// air), its anchor where it stands, as large as a unit is there, and
-/// squashed as `hopp` squashes it when it lands. Hit, it blinks.
+/// squashed as `hopp` squashes it when it lands, in its body. Hit, it
+/// blinks.
 #[test]
 fn the_figure_is_one_sprite() {
     let d = core::f32::consts::FRAC_1_SQRT_2;
     let cam = with_cam();
     let sides = [
-        ((0.0, 1.0), 0, false),
-        ((d, d), 1, false),
-        ((1.0, 0.0), 2, false),
-        ((d, -d), 3, false),
-        ((0.0, -1.0), 4, false),
-        ((-d, -d), 3, true),
-        ((-1.0, 0.0), 2, true),
-        ((-d, d), 1, true),
+        ((0.0, 1.0), 0),
+        ((d, d), 1),
+        ((1.0, 0.0), 2),
+        ((d, -d), 3),
+        ((0.0, -1.0), 4),
+        ((-d, -d), 5),
+        ((-1.0, 0.0), 6),
+        ((-d, d), 7),
     ];
     // Standing; running at four points of a stride, whose wave of 0,
     // 0.34, 0.8 and 1 gives the feet a swing of -0.18, -0.06, 0.11 and
@@ -3860,7 +3861,7 @@ fn the_figure_is_one_sprite() {
         (true, 3.0, 0.5, 4),
         (false, 3.0, 0.5, sprites::AIR),
     ];
-    for (face, row, mirror) in sides {
+    for (face, row) in sides {
         for (grounded, speed, stride, col) in steps {
             for squash in [1.0f32, 0.8] {
                 let mut w = World::new(first());
@@ -3888,17 +3889,20 @@ fn the_figure_is_one_sprite() {
                 let what = std::format!("facing {face:?}, step {col}, squash {squash}");
                 assert_eq!(resource_id, i32::from(sprites::FIGURE_SHEET.0));
                 assert_eq!(src, [i32::from(col) * 80, row * 96, 80, 96], "{what}");
-                assert_eq!(flags, i32::from(mirror), "{what}");
+                assert_eq!(flags, 0, "{what}: drawn, not mirrored");
                 let e = cam.to_eye([0.5, 0.2, 1.0]);
                 let (px, py) = cam.to_window(e);
                 let k = cam.focal / e[2] / sprites::UNIT;
-                let (kx, ky) = (k * (1.0 + (1.0 - squash) * 0.5), k * squash);
+                let (kx, ky) = (
+                    k * (1.0 + (1.0 - squash) * 0.5),
+                    k * sprites::squashed(squash),
+                );
                 assert!(
                     (sw - 80.0 * kx).abs() < 1.0e-3 && (sh - 96.0 * ky).abs() < 1.0e-3,
                     "{what}"
                 );
                 assert!(
-                    (x + 40.0 * kx - px).abs() < 1.0e-3 && (y + 80.0 * ky - py).abs() < 1.0e-3,
+                    (x + 40.0 * kx - px).abs() < 1.0e-3 && (y + 77.0 * ky - py).abs() < 1.0e-3,
                     "{what}"
                 );
             }
@@ -3914,6 +3918,40 @@ fn the_figure_is_one_sprite() {
     };
     assert_eq!((blink(0), blink(90), blink(180), blink(270)), (1, 1, 0, 1));
     w.hurt_ms = 0;
+}
+
+/// A coin is one sprite: the step of its turn as `hopp` turns it, a
+/// sixteenth of a turn to a step and the same again half a turn on, so
+/// that it turns the way `hopp`'s does; and a heart is the last cell.
+#[test]
+fn a_coin_turns_as_hopp_turns_it() {
+    let cell = |draw: fn(&mut Pen)| {
+        let ops = with_pen(3, draw);
+        assert_eq!(ops.len(), 1, "{ops:?}");
+        let mock::Op::Sprite {
+            resource_id,
+            src,
+            flags,
+            ..
+        } = ops[0]
+        else {
+            panic!("{ops:?}");
+        };
+        assert_eq!((resource_id, flags), (i32::from(sprites::THING_SHEET.0), 0));
+        src[0] / 48
+    };
+    // A turn is 2200 ms; 137.5 is a sixteenth.
+    let steps = [
+        cell(|pen| actors::coin(pen, [0.0, 1.0, 4.0], 0, 0).unwrap()),
+        cell(|pen| actors::coin(pen, [0.0, 1.0, 4.0], 0, 138).unwrap()),
+        cell(|pen| actors::coin(pen, [0.0, 1.0, 4.0], 0, 275).unwrap()),
+        cell(|pen| actors::coin(pen, [0.0, 1.0, 4.0], 0, 550).unwrap()),
+        cell(|pen| actors::coin(pen, [0.0, 1.0, 4.0], 0, 962).unwrap()),
+        cell(|pen| actors::coin(pen, [0.0, 1.0, 4.0], 0, 1238).unwrap()),
+    ];
+    assert_eq!(steps, [0, 1, 2, 4, 7, 1]);
+    let heart = cell(|pen| actors::heart(pen, [0.0, 1.0, 4.0], 0, 600).unwrap());
+    assert_eq!(heart, i32::from(sprites::HEART_CELL));
 }
 
 /// A foe is one sprite at every level and every distance: the row of its
@@ -3936,12 +3974,13 @@ fn a_foe_is_one_sprite() {
                 let ops = with_pen(q, move |pen| actors::mob(pen, &m, 0, 0).unwrap());
                 assert_eq!(ops.len(), 1, "{kind:?} at level {q}, {z} away: {ops:?}");
                 let mock::Op::Sprite {
+                    x,
+                    y,
                     resource_id,
                     src,
                     flags,
                     w,
                     h,
-                    ..
                 } = ops[0]
                 else {
                     panic!("{ops:?}");
@@ -3950,14 +3989,47 @@ fn a_foe_is_one_sprite() {
                 assert_eq!(src[1], row * i32::from(sprites::FOE.size.1), "{kind:?}");
                 let left = foe(z, phase).heading(0) < 0.0;
                 assert_eq!(flags, i32::from(left), "{kind:?} heading left: {left}");
-                // As large as a unit is where it stands.
+                // Its anchor where it stands, the one that flies where it
+                // bobs to (at time 0, its lowest), as large as a unit is
+                // there.
                 let cam = with_cam();
-                let depth = cam.to_eye(foe(z, phase).place(0))[2];
-                let k = cam.focal / depth / sprites::UNIT;
-                // (The one that flies bobs, a little nearer or further.)
-                assert!((w - k * 112.0).abs() < 1.0e-2 * w && (h - k * 72.0).abs() < 1.0e-2 * h);
+                let mut at = foe(z, phase).place(0);
+                if kind == Foe::Flyer {
+                    at[1] += (view::wave(0, 900) - 0.5) * 0.08;
+                }
+                let e = cam.to_eye(at);
+                let (px, py) = cam.to_window(e);
+                let k = cam.focal / e[2] / sprites::UNIT;
+                let what = std::format!("{kind:?} at level {q}, {z} away");
+                assert!(
+                    (w - k * 112.0).abs() < 1.0e-3 && (h - k * 72.0).abs() < 1.0e-3,
+                    "{what}"
+                );
+                assert!(
+                    (x + 56.0 * k - px).abs() < 1.0e-3 && (y + 60.0 * k - py).abs() < 1.0e-3,
+                    "{what}"
+                );
             }
         }
+        // The step it is in: the walker's feet and the flyer's wings swing
+        // as `hopp` swings them, from one end at time 0 to the other half a
+        // period on; the spiked one has one picture.
+        let step = |clock: i32| {
+            let m = foe(4.0, 0);
+            let ops = with_pen(3, move |pen| actors::mob(pen, &m, 0, clock).unwrap());
+            let mock::Op::Sprite { src, .. } = ops[0] else {
+                panic!("{ops:?}");
+            };
+            src[0] / i32::from(sprites::FOE.size.0)
+        };
+        let ends = match kind {
+            // swing -1 then 1: the last of WALKER_STEPS, then the first.
+            Foe::Walker => (step(0), step(220), (3, 0)),
+            Foe::Spike => (step(0), step(220), (0, 0)),
+            // swing -1 then 1, times 0.2: the first of FLAPS, then the last.
+            Foe::Flyer => (step(0), step(120), (0, 3)),
+        };
+        assert_eq!((ends.0, ends.1), ends.2, "{kind:?}");
         // Heading both ways in a period.
         assert!(foe(4.0, 0).heading(0) != foe(4.0, 600).heading(0));
         let (b, body) = (actors::mob_box(&foe(4.0, 0), 0), foe(4.0, 0).body(0));

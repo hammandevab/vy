@@ -384,7 +384,13 @@ impl<'a> Pen<'a> {
         }
         self.spent_sprite();
         let mirror = if mirror { Mirror::X } else { Mirror::None };
-        self.f.sprite(Rect::new(x, y, w, h), sheet, src, mirror)
+        match self.f.sprite(Rect::new(x, y, w, h), sheet, src, mirror) {
+            // A sheet the package does not have, as when the module runs
+            // without its draft: nothing is drawn for it, and the rest of
+            // the frame is (granskning 0032, notering).
+            Err(VyError::Resource) => Ok(()),
+            other => other,
+        }
     }
 
     /// A plain rectangle on whole pixels: the cheapest thing there is to

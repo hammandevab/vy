@@ -12,7 +12,7 @@ en GitHub Release:
 | --- | --- |
 | `vy-<version>-<mål>.zip` | `vy-cli`, `vy-dev`, `vy-publish`, `vy-serve`, `vy-shell`, `studio.vyp` och `LICENSE`, för `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` och `x86_64-pc-windows-msvc` |
 | `vy-<version>-macos-app.zip` | `Vy.app`: klienten som Mac-program, för Apple Silicon och Intel i en binär (`tools/macos_app.sh`, `docs/MAC.md`) |
-| `vy-site-<version>.zip` | den publika sajtens tjugo paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt, och `sprites`, som väntar på en klient med ABI 1.1), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
+| `vy-site-<version>.zip` | den publika sajtens tjugo paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt, och sidorna som kräver ABI 1.1, `sprites` och `hoppsprite`, som väntar på en klient med 1.1), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
 | `vy-conformance-<version>.zip` | konformanssviten för andra klienter (`tools/package_conformance.sh`, SPEC-12.1.2) |
 | `SHA256SUMS` | SHA-256 för varje tillgång, i den form `sha256sum -c` läser: plattformszipparna och varje fil i dem, Mac-appens zip, sajt- och konformanszippen (innehållet täcks av zippens egen summa) och `BUILD.md` |
 | `BUILD.md` | byggreceptet: commit, `SOURCE_DATE_EPOCH`, maskinerna och verktygskedjan per mål, kommandona, och `studio.vyp`:s paketidentitet per mål (ur `tools/BUILD.md.in`) |

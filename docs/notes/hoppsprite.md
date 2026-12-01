@@ -10,13 +10,21 @@ Skrivet av byggagenten. Ägaren ville se sprites i ett riktigt spel, men inte at
   50ae696), med ett eget crate-namn. `modules/hopp` är inte rörd.
 - Roboten, fienderna, mynten och hjärtana ritas som `SPRITE` (`actors.rs`, `sprites.rs`).
   Öarna, havet, träden, flaggorna, fyren, raden och korten är Hopps.
-- Bilderna förrenderas av `res/generate.py` ur Hopps egna lådor, färger och ljus, från kamerans
-  lutning (sinus 8/17), fyra gånger så stora och nedräknade med färgen vägd efter täckning, så
-  att kanterna är mjuka utan mörk kant. Tre ark: `figur.png` 480 × 480, `fiender.png` 448 × 216,
-  `ting.png` 432 × 48, sammanlagt 32 KB.
+- Bilderna förrenderas av `res/generate.py` ur Hopps egna lådor, färger och ljus, fyra gånger så
+  stora och nedräknade med färgen vägd efter täckning, så att kanterna är mjuka utan mörk kant.
+  Tre ark: `figur.png` 480 × 768, `fiender.png` 448 × 216, `ting.png` 432 × 48, sammanlagt 50 KB.
 - Kameran i Hopp vrider sig aldrig, så hållet roboten ses ifrån är bara hållet den vänder sig åt.
-  Fem håll räcker; de tre åt vänster är speglingar. Valet görs utan trigonometri, som resten av
-  sidan (`sprites::side`).
+  Alla åtta håll är ritade, inget speglat: ljuset kommer från vänster, och en spegling av höger
+  sida hade varit belyst från höger. Valet görs utan trigonometri, som resten av sidan
+  (`sprites::side`).
+- Roboten är ritad sedd så brant som kameran ser den, 5,8 ned och 7,8 bakåt (omkring 37 grader),
+  och inte från kamerans egen lutning (28 grader), som fienderna, mynten och hjärtat, som oftast
+  står längre bort.
+- Fienderna är skuggade per sida som Hopps `Pen::block` skuggar sina lådor, inte belysta som
+  roboten. De syns bara framifrån, så speglingen åt vänster ändrar inte ljuset.
+- Landar roboten blir bara kroppen lägre, som i Hopp (`sprites::squashed`).
+- Saknas ett ark (modulen körd utan sitt utkast) ritas ingenting för den spriten, och resten av
+  bilden ritas.
 - Sidans egen räkning av vad en bild kostar har fått en post för sprites (28 byte och 400 i eget
   arbete) och ett nytt värde för en ytas arbete, 840 i stället för 905. Hopps 905 var anpassat
   till ytor där robotens och myntens räknades in, och de var dyrare att räkna ut än öarnas. Med
@@ -30,14 +38,17 @@ Skrivet av byggagenten. Ägaren ville se sprites i ett riktigt spel, men inte at
 
 ## Prövat
 
-- Modulens 74 tester. Hopps tester gäller i kopian med fyra ändringar: att roboten syns prövas
+- Modulens 76 tester. Hopps tester gäller i kopian med fyra ändringar: att roboten syns prövas
   med dess sprite i stället för antennens linje; hjärtat likaså; testet av hur mycket en fiende
   ritas på varje nivå har ersatts av ett som prövar att en fiende är en sprite med rätt rad, rätt
-  spegling och rätt storlek; nivåernas förhållande får vara upp till 3 från nivå 1 till 2 i
-  stället för 2,8, eftersom nivå 1 skickar mindre när roboten är en sprite.
+  spegling, rätt storlek och plats och rätt steg; nivåernas förhållande får vara upp till 2,85
+  från nivå 1 till 2 i stället för 2,8 (det är 2,806), eftersom nivå 1 skickar mindre när
+  roboten är en sprite.
 - Nya tester: robotens sprite för åtta håll, sex steg, ihoptryckt och blinkande; fiendernas;
-  valet av håll och myntets steg; och att talen i `sprites.rs` är skriptets och att PNG-filerna
-  är så stora som utkastet säger.
+  myntets steg som Hopp vrider det; valet av håll; och att talen i `sprites.rs` är skriptets och
+  att PNG-filerna är så stora som utkastet säger. I `vy-cli` avkodas robotens ark och prövas så
+  att varje rad vänder sig åt det håll sidan tror: ögonen bara i raderna som vänder sig mot ögat,
+  ryggsäcken bakom.
 - 16 konformansfall, Hopps fall med samma händelser. Testet som håller botens spel till fallen
   gäller också kopian.
 - `vy-cli`: `spec_5_3_3_hoppsprite_keeps_the_budget_through_a_run`, Hopps långa körning för
@@ -52,8 +63,29 @@ Skrivet av byggagenten. Ägaren ville se sprites i ett riktigt spel, men inte at
   har inte spelat sidan än.
 - Sprites har ingen dimma, och figurerna ritas likadant på varje nivå och på varje avstånd, där
   Hopp ritade dem enklare långt bort och på låga nivåer. Glöden kring mynt och hjärtan, antennens
-  puls, ryggens lampa och ögon som blinkar finns inte.
+  puls och ögon som blinkar finns inte, och ryggens lampa lyser men slår inte.
 - En sprite är platt. Långt ut i ett brett fönster ser kameran figurerna lite från sidan, men
   bilden är ritad rakt framifrån kameran; Hopps lådor vred sig med perspektivet.
+- Arken är ritade för ungefär skala 1. Vid skala 2 förstoras de omkring två och en halv gång och
+  kanterna blir trappsteg; ark i dubbel storlek vore ett nästa steg.
 - Ingen prestandamätning i ett fönster. Rasteriseringen av en sprite i mjukvaruvägen väger 16
   per pixel, som en bild; GL-vägen ritar dem i skuggaren.
+
+## Granskning 0032 och vad den ändrade
+
+En oberoende agent granskade kopian (`docs/reviews/0032-hopp-med-sprites.md`). Inget måste rättas
+före sammanslagning; det som borde rättas är rättat:
+
+1. **Roboten var belyst från fel håll snett åt vänster**, eftersom de hållen var speglingar. Alla
+   åtta håll är nu ritade.
+2. **Fienderna var omkring 12 % mörkare än i Hopp**: skriptet belyste dem som roboten. De skuggas
+   nu som Hopps lådor.
+3. **Fem fel skulle inga tester ha sett**: fiendens steg baklänges, en fiende en pixel för lågt,
+   myntet som vrider sig åt fel håll, en fiende 0,9 % för stor, och ett ark ritat med roboten
+   vänd åt andra hållet. Alla fem fälls nu av ett test.
+
+Av noteringarna är också gjort: roboten trycks ihop i kroppen som i Hopp och inte i hela bilden;
+den ses lika brant som kameran ser den; ett ark som saknas tar inte resten av bilden med sig;
+skriptet för sajten tål tabbar i utkastet; skriptet säger vilka bibliotek det kördes med och har
+inte kvar död kod; texterna som nämnde vilka sidor sajten hoppar över är rättade.
+

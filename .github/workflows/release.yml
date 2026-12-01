@@ -5,8 +5,8 @@
 #
 #   vy-<version>-<target>.zip   binärerna, studio.vyp bredvid vy-dev + LICENSE
 #   vy-site-<version>.zip       de tjugo paketen (ett per utkast i conformance/manifests
-#                               utom Studio, som bara körs lokalt av vy-dev, och sprites,
-#                               som väntar på en klient med ABI 1.1), dev.key.pub
+#                               utom Studio, som bara körs lokalt av vy-dev, och sidorna
+#                               som kräver ABI 1.1, sprites och hoppsprite), dev.key.pub
 #                               och previews/
 #   vy-conformance-<version>.zip  konformanssviten för andra klienter (SPEC-12.1.2,
 #                               tools/package_conformance.sh)

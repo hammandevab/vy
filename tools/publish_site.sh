@@ -115,7 +115,7 @@ for draft in conformance/manifests/*.json; do
   # Local-only, see the header.
   [ "$name" = studio ] && continue
   # Not before a client with a newer ABI is released, see the header.
-  abi=$(tr -d '\n\r' < "$draft" | sed -n 's/.*"abi" *: *"\([0-9.]*\)".*/\1/p')
+  abi=$(tr -d '\n\r' < "$draft" | sed -n 's/.*"abi"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p')
   [ "$abi" = 1.0 ] || continue
   module=target/wasm/$name.wasm
   report=$("$bin/vy-publish" build --manifest "$draft" --module "$module" --key "$key" --out "$out/$name.vyp")
