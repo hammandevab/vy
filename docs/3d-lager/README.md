@@ -1,6 +1,6 @@
 # 3D-lagret – förslag med facit
 
-**Status:** ett förslag. Det står inte i `SPEC.md`, och inget av det finns i klienten. Ägaren
+**Status:** ett förslag, som ägaren den 1 december 2026 har bett om att få byggt. Det står inte i `SPEC.md`, och inget av det finns i klienten. Ägaren
 har sett konceptbilderna (1 december 2026) och bett om två saker: att bilderna sparas som facit,
 så att lagret ser ut så här om det byggs, och ett prov som visar hur snabbt ett riktigt
 grafikkort ritar scenen och om det ritar samma bild.
@@ -28,7 +28,8 @@ och CLAUDE.md säger att de inte ändras utan ägarens ja.
 Facit ritades om två gånger efter att ägaren hade sett bilderna första gången, för att följa
 reglerna exakt: hörnens färger i 8 bitar (regel 1) och bildernas mindre storlekar gjorda av
 klienten (regel 2). Mot de bilder ägaren såg skiljer 41 % respektive 37 % av bildpunkterna, nästan
-alla med 1–3 av 255. Högst 0,0002 % skiljer mer än 16. Ägaren har fått de nya bilderna.
+alla med 1–3 av 255. Högst 0,0002 % skiljer mer än 16. Ägaren har sett de nya bilderna och sagt
+ja till dem den 1 december 2026 ("Det ser bra ut nu!").
 
 När lagret byggs ritas Hopps första bana genom lagret i två konformansfall, `hopp3d-1280x800@1`
 och `hopp3d-1280x800@1-nara`. I dem är sidans display list tom, så att fallen ritar lagret
