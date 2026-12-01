@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Plattformsspel i 3D: en liten robot på öar i himlen, över ett hav, och de som går där. Bana 8 · Liv 3 · Poäng 0 · Mynt 0 av 15 · Tid 0:00"},
+    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 50.24, "h": 21.25, "text": "Hopp"},
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 92.240005, "y": 23, "w": 340.38, "h": 17.5, "text": "Bana 8 · Liv 3 · Poäng 0 · Mynt 0 av 15 · Tid 0:00"},
+    {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 1074, "y": 16, "w": 96, "h": 32, "text": "Grafik 3"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 763, "w": 352.59, "h": 17.5, "text": "Grafik 3 av 5 · 591 ritsteg · 26 kB · budget ≈ 18 %"},
+    {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 390, "y": 86, "w": 500, "h": 36, "text": "Hopp med sprites"},
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 134, "w": 460, "h": 17.5, "text": "Spring med piltangenterna eller WASD."},
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 155.5, "w": 460, "h": 17.5, "text": "Hoppa med mellanslag; håll in för ett högre hopp."},
+    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 177, "w": 460, "h": 17.5, "text": "Hoppa på dem du möter, men inte på dem med taggar."},
+    {"id": 10, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 198.5, "w": 460, "h": 17.5, "text": "Grafik: tangenterna 1 till 5, mer att rita för varje steg."},
+    {"id": 11, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 220, "w": 460, "h": 17.5, "text": "Topplistan är tom."},
+    {"id": 12, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 241.5, "w": 460, "h": 17.5, "text": "Vänster och höger väljer bana."},
+    {"id": 13, "parent_id": 1, "role": 1, "role_name": "text", "x": 410, "y": 263, "w": 460, "h": 17.5, "text": "Bana 8 av 24, Kvällen."},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 555, "y": 298.5, "w": 170, "h": 36, "text": "Börja"},
+    {"id": -14, "parent_id": 1, "role": 4, "role_name": "button", "x": 433, "y": 298.5, "w": 110, "h": 36, "text": "Förra"},
+    {"id": -15, "parent_id": 1, "role": 4, "role_name": "button", "x": 737, "y": 298.5, "w": 110, "h": 36, "text": "Nästa"}
+  ]
+}
