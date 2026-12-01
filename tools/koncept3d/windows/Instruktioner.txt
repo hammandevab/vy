@@ -1,0 +1,38 @@
+Vy – 3D-provet
+==============
+
+Det här är inte Vy. Det är ett litet program som ritar förslaget till ett
+3D-lager (docs/3d-lager i projektet) med ditt grafikkort. Det svarar på två
+frågor innan något byggs:
+
+1. Hur snabbt ritar ditt grafikkort scenen?
+2. Ritar ditt grafikkort samma bild som facit?
+
+Så här gör du
+-------------
+1. Packa upp zip-filen till en mapp, till exempel på skrivbordet.
+2. Dubbelklicka på "Starta 3D-provet.cmd".
+3. Om Windows säger "Windows skyddade datorn": klicka på "Mer information"
+   och sedan "Kör ändå". Programmet är inte signerat, därför frågar Windows.
+4. Ett fönster öppnas. Först mäter det i några sekunder; titeln säger hur
+   långt det har kommit. Sedan visar det scenen, och kameran glider fram och
+   tillbaka mellan Hopps vy och närbilden. Tryck Esc för att stänga.
+5. Skicka filen rapport.txt till Claude. Bilderna din-bild-hopp.png och
+   din-bild-nara.png är det ditt grafikkort ritade; skicka gärna med dem.
+
+Vad rapporten säger
+-------------------
+Rapporten är på engelska, som Vys loggrader.
+
+- GPU: vilket grafikkort och vilken drivrutin som ritade.
+- Compared with the facit: hur många bildpunkter som skiljer från facit.
+  "Looks the same" betyder att högst 0,5 % av punkterna skiljer mer än lite.
+- Time per frame on the GPU: hur många millisekunder grafikkortet behövde för
+  en bild, i två storlekar. Vy har 8 ms för en hel bild av en sida.
+- FAILED: provet kunde inte rita. Raden säger varför.
+
+Mappen
+------
+- vy-3d-prov.exe: programmet.
+- scen.bin: scenen, samma modeller och bilder som facit.
+- facit: de två bilderna du har sett, som ditt grafikkorts bilder jämförs med.

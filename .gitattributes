@@ -11,3 +11,5 @@
 # Utom filerna i Windows-provbygget, som en människa öppnar i Windows: en
 # .cmd läses av cmd.exe, som vill ha CRLF (tools/windows_prov/).
 tools/windows_prov/* text eol=crlf
+# Och 3D-provets (tools/koncept3d/windows/).
+tools/koncept3d/windows/* text eol=crlf

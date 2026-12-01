@@ -7,3 +7,6 @@
 # tools/publish_site.sh: utdata och nycklar lämnar aldrig maskinen
 /deploy
 *.key
+# tools/koncept3d: Pythons cache och provets egna bygge
+__pycache__/
+/tools/koncept3d/prov/target

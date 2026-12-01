@@ -1,0 +1,148 @@
+# 3D-provet (docs/3d-lager, tools/koncept3d): förslaget till ett 3D-lager på
+# ett riktigt grafikkort. Inget här är en del av klienten.
+#
+# scene    skriver scen.bin ur tools/koncept3d/scen.py: samma modeller, bilder
+#          och kameror som facit.
+# linux    formaterar, lintar och kör provet under Xvfb med Mesa llvmpipe, som
+#          ritade facit: bilderna ska se ut som docs/3d-lager/facit.
+# windows  bygger provet med C-körtiden statiskt länkad och lägger det i en mapp
+#          med scenen, facit och en .cmd (tools/koncept3d/windows). Maskinen har
+#          inget grafikkort med OpenGL 3.3; provet ska ändå skriva en rapport
+#          som säger det, och inte hänga.
+#
+# Körs för hand (workflow_dispatch) och när provet eller facit ändras, och
+# sparas i 14 dagar, som windows-prov.yml. Varje action är pinnad på en commit.
+name: koncept3d
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tools/koncept3d/**
+      - docs/3d-lager/**
+      - .github/workflows/koncept3d.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: koncept3d-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  scene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: The scene
+        run: |
+          python3 -m pip install --break-system-packages --quiet numpy==2.5.3
+          python3 tools/koncept3d/scen.py scen.bin
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: koncept3d-scen
+          path: scen.bin
+          retention-days: 1
+
+  linux:
+    needs: scene
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/koncept3d/prov
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: tools/koncept3d/prov -> target
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: koncept3d-scen
+          path: ${{ runner.temp }}/scen
+      - name: Install Mesa and Xvfb
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libegl-mesa0 libxkbcommon0 libxkbcommon-x11-0 xvfb
+      - name: Format and lint
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: The frames look like the facit (llvmpipe)
+        run: |
+          cargo build --locked
+          mkdir -p "$RUNNER_TEMP/ut"
+          xvfb-run -a -s "-screen 0 1600x1200x24" target/debug/vy-3d-prov --check \
+            --scene "$RUNNER_TEMP/scen/scen.bin" --facit ../../../docs/3d-lager/facit --out "$RUNNER_TEMP/ut"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: koncept3d-linux
+          path: ${{ runner.temp }}/ut/
+          retention-days: 14
+
+  windows:
+    needs: scene
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: tools/koncept3d/prov -> target
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: koncept3d-scen
+          path: scen
+      - name: Build the test, the C runtime linked in
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cd tools/koncept3d/prov
+          cargo build --release --locked
+          if grep -qai 'vcruntime140' target/release/vy-3d-prov.exe; then
+            echo "::error::vy-3d-prov.exe still names VCRUNTIME140.dll"
+            exit 1
+          fi
+      - name: The folder
+        run: |
+          mkdir -p stage/facit
+          cp tools/koncept3d/prov/target/release/vy-3d-prov.exe scen/scen.bin stage/
+          cp docs/3d-lager/facit/hopp.png docs/3d-lager/facit/nara.png stage/facit/
+          cp "tools/koncept3d/windows/Starta 3D-provet.cmd" tools/koncept3d/windows/Instruktioner.txt stage/
+          # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
+          # grep: on Windows it drops the CR before it looks.
+          if ! od -An -c "stage/Starta 3D-provet.cmd" | grep -q '\\r'; then
+            echo "::error::the .cmd was checked out without CRLF"
+            exit 1
+          fi
+          ls -l stage stage/facit
+      # This machine has no OpenGL 3.3: the test says so in its report and
+      # ends. Where it has one after all, it compares with the facit and ends.
+      - name: The test ends with a report on this machine
+        working-directory: stage
+        run: |
+          set +e
+          timeout 300 ./vy-3d-prov.exe --check
+          code=$?
+          set -e
+          cat rapport.txt
+          if [ "$code" -gt 2 ] || ! grep -Eq 'FAILED|Compared with the facit' rapport.txt; then
+            echo "::error::exit code $code"
+            exit 1
+          fi
+          said=$(grep -E 'FAILED|GPU' -m1 rapport.txt || true)
+          rm -f rapport.txt din-bild-*.png
+          echo "::notice title=koncept3d::$(wc -c < vy-3d-prov.exe | tr -d ' ') bytes vy-3d-prov.exe; on the runner: $said"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vy-3d-prov
+          path: stage/
+          retention-days: 14

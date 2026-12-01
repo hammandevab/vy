@@ -1,0 +1,23 @@
+[package]
+name = "vy-3d-prov"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "The 3D layer proposal of docs/3d-lager on a real GPU: the facit's frames compared, frames timed, the scene shown"
+
+# Not part of the client's workspace: nothing here is in Vy (CLAUDE.md: lägg
+# inget i klienten). The versions are the ones vy-shell already builds.
+[workspace]
+
+[dependencies]
+glow = "=0.17.0"
+glutin = { version = "=0.32.3", default-features = false, features = ["egl", "x11", "wayland", "wgl"] }
+glutin-winit = { version = "=0.5.0", default-features = false, features = ["egl", "x11", "wayland", "wgl"] }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+raw-window-handle = "=0.6.2"
+png = "=0.18.1"
+
+[profile.release]
+codegen-units = 1
+strip = true
