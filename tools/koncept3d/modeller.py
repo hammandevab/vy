@@ -733,6 +733,8 @@ def sky_dome(eye, fog_most):
 
 
 def build(world_path, view="hopp"):
+    if view not in ("hopp", "near"):
+        raise ValueError(f"unknown view {view!r}: hopp or near")
     w = json.load(open(world_path))
     clock = w["clock"]
     tex = textures()

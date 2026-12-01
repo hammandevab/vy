@@ -44,3 +44,5 @@ xvfb-run -a target/release/vy-3d-prov --check --scene /tmp/scen.bin --facit ../.
 
 Utan `--check` mäter provet också tiden per bild och visar sedan scenen tills man trycker Esc.
 `--frames` och `--warmup` väljer hur många bilder som mäts och hur många som ritas först.
+`--limit` väljer hur stor andel av bildpunkterna som får skilja mer än 16 av 255 från facit:
+0,005 (0,5 %) om inget anges, 0,0001 i CI.

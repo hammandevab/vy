@@ -110,8 +110,8 @@ Grafikprogrammen ligger i `tools/koncept3d/shaders/`. Facit och provet använder
   figuren vänt sig: samma delar, en annan matris.
 - Sidan har förbakat mörkare gräs under träden, mörkare klippa längre ned och kronornas toning.
 - Himlen är en olyst kupol. Dess färg är uträknad så att den blir Hopps toning efter dimman,
-  nästan: den följer höjden över horisonten och inte raderna i fönstret, och blått blir 251 och
-  inte 255 högst upp. Hopps sol finns inte med. Himlen syns bara i närbilden.
+  nästan: den följer höjden över horisonten och inte raderna i fönstret, och blått blir 251 i
+  stället för 255. Hopps sol finns inte med. I Hopps vy syns himlen bara i de översta raderna.
 - Havet är ett nät kring ögat. I ett spel flyttas det med ögat genom sin matris.
 
 ## 3D-provet
