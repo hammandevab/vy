@@ -27,8 +27,15 @@ släpps samtidigt. Efter det kommer ljud och multiplayer.
   - Per lista: högst 4 096 `MESH` och 1 000 000 trianglar (regel 11).
   - Per sida: högst 64 MiB modeller och 4 096 levande modeller.
   - Bilder i ett material ska vara kvadratiska, med sidor som är 2-potenser och högst 1024.
+- **Taket för arbetet (granskning 0034, fynd 2).** Lagret räknas mot rasteriseringens budget före
+  listans 2D-del (SPEC-D.4.1): en enhet per pixel i rutan kring varje klippt triangel i fönstret,
+  och per texel i rutan i skuggkartan när den kastar skugga. Den första `MESH` som inte ryms ritas
+  inte, inte heller något efter den. `scene3d::charge` räknar, och samma räkning ska GL-vägen
+  använda i steg 8, så att båda ritar samma `MESH`. Facit kostar 35,5 miljoner enheter i Hopps vy
+  och 40,2 miljoner i den nära, av 67,1 miljoner i 1280 × 800.
 - **Avgift.**
-  - `m3_model` kostar 1 bränsle per byte. Det är att läsa och pröva en gång.
+  - `m3_model` kostar 4 bränsle per byte när den läser byten: fliken och huvudprocessen läser och
+    prövar var sin gång, 0,47 ns per byte, och marginalen är ungefär två gånger.
   - `dl_mesh` kostar som andra `dl_*`: opkodens byte gånger 8, och därtill 8 per triangel i modellen.
   - 8 per triangel är RTX 2080 Ti:s 0,77 ns per triangel gånger tio. Det är provisoriskt, tills
     referensmaskinen är mätt.
@@ -75,7 +82,12 @@ Varje steg får grindarna och en granskningssida.
         punkterna skiljer mer än 16. Det tar 0,9–1,0 s i release.
       - Provmönstret är det speglade (6, 14), (14, 10), (2, 6), (10, 2). D3D:s mönster föll med
         0,73–0,87 %.
-- [ ] 5 vy-sdk
+- [x] 5 vy-sdk: `vy_sdk::m3` (`Model`, `upload`, `drop_model`, `Scene`, `Mesh`), `Frame::scene` och
+      `Frame::mesh`, och mocken.
+- [x] 5b Taket för arbetet och det D.7 inte sade (granskning 0034, fynd 2, 3, 6 och 8):
+      `scene3d::charge`, `draw` av det som ryms, kofaktormatrisen, ingen skuggkarta utan något som
+      kastar och tar emot, modellbyten för 4 bränsle, `gate()` som inte avslutar 3D-delen för ett
+      nekat anrop. Referensen ligger kvar på 0,010 % och 0,020 % från facit.
 - [ ] 6 modules/hopp3d
 - [ ] 7 konformans
 - [ ] 8 GL och IPC

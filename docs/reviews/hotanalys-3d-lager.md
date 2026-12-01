@@ -7,7 +7,7 @@ finns i `docs/3d-lager/README.md`.
 
 Testerna som nämns här är backloggen. Ett test som ännu inte kan köras är ignorerat med ett skäl,
 och den här sidan säger vilket test som ska bevisa varje begränsning. Granskning 0034 rättade
-testnamnen och påståendet om arbetets tak (punkt 3).
+testnamnen och påståendet om arbetets tak (punkt 3), och taket finns sedan granskning 0035.
 
 ## Vad
 
@@ -63,14 +63,19 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
    - Byten kostar bränsle, och varje triangel 8. En frame med en miljon trianglar kostar alltså
      8 miljoner, hela budgeten (SPEC-5.3.3).
    - Skuggkartan är alltid 2048 × 2048, och proverna är fyra per pixel i fönstret.
-   - **Arbetet att rita har ännu inget tak (granskning 0034, fynd 2).** Avgiften räknar trianglar,
-     men arbetet är trianglar gånger pixlar. En miljon trianglar över hela fönstret tar timmar i
-     referensen, och en tom `SCENE` kostar 36–147 ms. Taket kommer som SPEC-D.4.6 innan
-     huvudprocessen får modeller (steg 8 i `docs/notes/3d-lager.md`):
-     - lagret räknas mot rasteriseringens budget i SPEC-5.3.3, före listans övriga opkoder;
-     - varje triangel kostar en enhet per pixel i sin ruta i fönstret, och per texel i sin ruta i
-       skuggkartan när den kastar skugga;
-     - det som inte ryms ritas inte och levereras som `KIND_BUDGET`.
+   - **Arbetet att rita har ett tak i pixlar (SPEC-D.4.1).** Avgiften räknar trianglar, men arbetet
+     är trianglar gånger pixlar: utan tak tog en miljon trianglar över hela fönstret timmar i
+     referensen (granskning 0034, fynd 2).
+     - Lagret räknas mot rasteriseringens budget i SPEC-5.3.3, före listans övriga opkoder.
+     - Varje triangel kostar en enhet per pixel i rutan kring sin klippta polygon i fönstret, och
+       per texel i sin ruta i skuggkartan när den kastar skugga. Referensens arbete för en triangel
+       är högst rutans pixlar gånger fyra prover, och lika många texlar i kartan.
+     - Den första `MESH` som inte ryms ritas inte, inte heller något efter den, och överskridandet
+       levereras som `KIND_BUDGET`.
+     - Räkningen själv är linjär i trianglarna (fliken har redan betalat 8 bränsle per triangel för
+       den), och den slutar vid den första `MESH` som inte ryms.
+     - En lista utan `MESH` som ritas allokerar bara duken, och skuggkartan görs bara när något
+       både kastar och tar emot skugga.
    - Trianglar klipps mot `near` och `far` innan de projiceras (SPEC-D.7.1), så ingen punkt delas
      med noll eller hamnar oändligt långt bort.
 4. **Inget som inte är ändligt når grafikkortet.** Varje tal i en modell, en `SCENE` och en `MESH` är
@@ -96,7 +101,7 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
 | --- | --- |
 | 1 | `spec_d_5_1_m3_model_gives_ids_and_refuses_what_is_not_a_model` och `spec_d_5_4_dl_mesh_refuses_a_bad_model_or_image` (vy-runtime), `spec_d_5_1_m3_model_refuses_what_is_not_a_model` (vy-render) |
 | 2 | `spec_d_6_3_the_drawer_trusts_no_list` (vy-render) och `a_forged_model_is_refused_by_the_main_process` (vy-shell, ignorerat tills huvudprocessen får modeller i steg 8) |
-| 3 | `spec_d_4_3_a_list_holds_at_most_4096_meshes_and_a_million_triangles` (vy-dl), `spec_d_4_4_an_instance_holds_at_most_4096_models_and_64_mib` (vy-render) och `spec_d_4_5_models_bytes_and_triangles_are_charged` (vy-runtime); taket för arbetet får sitt test med SPEC-D.4.6 |
+| 3 | `spec_d_4_3_a_list_holds_at_most_4096_meshes_and_a_million_triangles` (vy-dl), `spec_d_4_4_an_instance_holds_at_most_4096_models_and_64_mib` (vy-render) och `spec_d_4_5_models_bytes_and_triangles_are_charged` (vy-runtime); för arbetets tak `spec_d_4_1_the_layer_is_charged_by_its_boxes`, `spec_d_4_1_what_does_not_fit_is_cut_and_reported` och `spec_d_4_1_a_million_triangles_over_the_window_draw_nothing` (vy-render) |
 | 4 | `spec_d_6_1_scene_values_are_checked` och `spec_d_5_4_mesh_values_are_checked` (vy-dl), `spec_d_7_1_triangles_are_clipped_before_they_are_projected` (vy-render) |
 | 5 | `the_3d_layer_draws_the_facit` (vy-cli, ignorerat tills Hopp 3D har sina konformansfall) och referensens jämförelse med facit i `.github/workflows/koncept3d.yml` |
 | 6 | `spec_d_5_2_a_dropped_id_never_comes_back` (vy-runtime och vy-render) |

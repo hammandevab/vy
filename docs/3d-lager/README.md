@@ -97,7 +97,8 @@ Grafikprogrammen ligger i `tools/koncept3d/shaders/`. Facit och provet använder
 9. **Dimma**: `t = clamp((djup − början) / (full − början)) × mest`, och färgen blandas mot
    dimmans färg med `t`. Djupet är avståndet längs synlinjen, som i Hopp.
 10. **Ordning**: 3D-lagret ritas först och display listen (text, knappar, raden) ovanpå.
-11. **Gränser i förslaget**: högst 1 000 000 trianglar och 4 096 ritningar per bild.
+11. **Gränser i förslaget**: högst 1 000 000 trianglar och 4 096 ritningar per bild. I `SPEC.md`
+    räknas lagret dessutom mot bildens budget i pixlar (SPEC-D.4.1); facit ryms med god marginal.
 
 ## Det som inte finns
 
