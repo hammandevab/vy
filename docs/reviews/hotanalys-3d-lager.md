@@ -1,0 +1,95 @@
+# Hotanalys: 3D-lagret (ABI 1.1)
+
+Byggagenten skrev den före koden, som CLAUDE.md kräver för en ny ABI-import. Den täcker fyra
+importer, `m3_model`, `m3_drop`, `dl_scene` och `dl_mesh`, och två opkoder, `SCENE` (0x0A, 173 byte)
+och `MESH` (0x0B, 72 byte). Normativ text finns i `SPEC.md` bilaga D.4–D.7. Förslaget och facit
+finns i `docs/3d-lager/README.md`.
+
+Testerna som nämns här är backloggen. De är ignorerade tills koden finns, och den här sidan säger
+vilket test som ska bevisa varje begränsning.
+
+## Vad
+
+En sida laddar upp modeller ur sitt eget minne. Varje frame ritar den dem med en kamera, en sol,
+dimma och en skuggkarta, under sidans vanliga ritning. Klienten ritar med fasta regler (SPEC-D.7).
+Sidan kan inte skicka egna grafikprogram, läsa pixlar eller välja något grafikkortet kan utöver
+reglerna.
+
+- **`m3_model`** kopierar upp till 8 + 36 · 65 536 + 2 · 3 000 000 byte (8,4 MB) ur modulens minne,
+  prövar dem och ger ett id. Huvudprocessen får samma byte en gång.
+- **`m3_drop`** släpper ett id.
+- **`dl_scene` och `dl_mesh`** läser 172 respektive 72 byte och lägger en opkod i listan.
+
+Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är paketets egna, som för
+`dl_image`. Det enda sidan får tillbaka är statuskoder och modellernas id.
+
+## Vem kan missbruka
+
+1. **En sida som vill få klienten att läsa fel minne.** Ett index utanför modellens hörn, en
+   modell vars `len` inte stämmer med `n` och `k`, eller ett id som inte finns.
+2. **En övertagen flikprocess.** Den kan skriva vilka byte som helst i en `SCENE`, en `MESH` eller
+   en modell som går till huvudprocessen, förbi kontrollerna i importerna (SPEC-9.1.2).
+3. **En sida som vill få klienten att arbeta eller minnas för mycket.**
+   - många eller stora modeller;
+   - många `MESH` per frame;
+   - modeller som aldrig släpps;
+   - enorma eller oändliga koordinater;
+   - matriser som gör trianglar stora som himlen;
+   - en skuggkarta och fyra prover per pixel i ett stort fönster.
+4. **En sida som vill krascha grafikkortets drivrutin.** NaN och oändligheter i hörn och matriser,
+   degenererade trianglar, eller ett djup som ligger utanför det kortet räknar med.
+5. **Olika bild i olika klienter.** Grafikkort räknar flyttal på olika sätt och väljer olika
+   storlekar av en bild. Ett mått på tillåten skillnad behövs, annars betyder guldbilderna inget.
+6. **En sida som vill se något den inte ska.** Läsa andra flikars modeller, eller räkna ut något
+   om datorn ur hur lång tid lagret tar.
+7. **En sida som ljuger om sin version.** En modul som säger 1.0 och importerar `m3_model`.
+
+## Hur begränsas det
+
+1. **Allt prövas innan det används.** `m3_model` prövar `len` mot `n` och `k` och varje index mot
+   `n`. Varje läge, normal och bildkoordinat ska vara ett ändligt tal med belopp högst 2^20
+   (SPEC-D.5.1). `dl_mesh` prövar att id:t är levande och att bilden finns och har rätt form
+   (SPEC-D.5.4). Ett fel kopierar och lägger ingenting.
+2. **Huvudprocessen litar inte på fliken** (SPEC-D.6.3).
+   - Den prövar varje modell den får som `m3_model` gör.
+   - Den ritar inte ett lager vars `SCENE` och `MESH` står fel, är för många eller har ett värde
+     utanför reglerna.
+   - Den ritar inte en `MESH` vars modell eller bild saknas eller har fel form.
+   - Avkodningen av listan prövar varje fält.
+3. **Gränser per frame och per instans** (SPEC-D.4.3–D.4.5).
+   - Per frame: högst 4 096 `MESH` och 1 000 000 trianglar.
+   - Per instans: högst 4 096 levande modeller och 64 MiB modeller.
+   - Byten kostar bränsle, och varje triangel 8. En frame med en miljon trianglar kostar alltså
+     8 miljoner, hela budgeten (SPEC-5.3.3).
+   - Skuggkartan är alltid 2048 × 2048, och proverna är fyra per pixel i fönstret. Arbetet växer
+     med trianglarna och fönstret, och båda har tak.
+   - Trianglar klipps mot `near` och `far` innan de projiceras (SPEC-D.7.1), så ingen punkt delas
+     med noll eller hamnar oändligt långt bort.
+4. **Inget som inte är ändligt når grafikkortet.** Varje tal i en modell, en `SCENE` och en `MESH` är
+   ändligt med belopp högst 2^20 (SPEC-D.5.1, D.6.1, D.5.4).
+   - Grafikprogrammen är klientens egna och fasta.
+   - Djupet ligger mellan `near` och `far`.
+   - Färger kläms till 0–1 (SPEC-D.7.6).
+   - En degenererad triangel täcker inga prover.
+5. **Referensen och ett mått** (SPEC-D.7.7). Mjukvaran i `vy-render` ritar exakt efter reglerna,
+   och guldbilderna kommer därifrån. Ett grafikkort får skilja högst 0,5 % av pixlarna med mer än
+   16 av 255. Måttet är facits: ägarens RTX 2080 Ti låg på 0,001 %.
+6. **Inget går tillbaka till sidan.**
+   - Id:n gäller bara i instansen.
+   - Huvudprocessen håller varje fliks modeller för sig.
+   - Sidan får ingen tid för ritningen, och inga pixlar.
+   - Avgiften räknas per byte och triangel, inte med en klocka (SPEC-2.1.5).
+7. **Versionen.** Importerna finns från 1.1, och en modul som säger 1.0 och importerar dem nekas
+   (SPEC-4.3.4).
+
+## Test som bevisar begränsningen
+
+| Begränsning | Test |
+| --- | --- |
+| 1 | `spec_d_5_1_m3_model_refuses_what_is_not_a_model` och `spec_d_5_4_dl_mesh_refuses_a_bad_model_or_image` (vy-runtime) |
+| 2 | `spec_d_6_3_the_drawer_trusts_no_list` (vy-render) och `a_forged_model_is_refused_by_the_main_process` (vy-shell) |
+| 3 | `spec_d_4_3_a_list_holds_at_most_4096_meshes`, `spec_d_4_4_an_instance_holds_at_most_64_mib_of_models` och `spec_d_4_5_triangles_are_charged` (vy-runtime) |
+| 4 | `spec_d_6_1_scene_values_are_checked` (vy-dl) och `spec_d_7_1_triangles_are_clipped_before_they_are_projected` (vy-render) |
+| 5 | `spec_d_7_7_the_reference_draws_the_facit` (vy-render) och `the_3d_layer_draws_the_facit` (vy-cli) |
+| 6 | `spec_d_5_2_a_dropped_id_never_comes_back` (vy-runtime) |
+| 7 | `spec_4_3_4_*` gäller också de nya importerna, genom `vy_abi::import_since` |
