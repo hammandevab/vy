@@ -127,11 +127,40 @@ Grafikprogrammen ligger i `tools/koncept3d/shaders/`. Facit och provet använder
 `.github/workflows/koncept3d.yml` bygger provet för Windows som en zip-fil med en `.cmd`. I CI
 körs provet under Xvfb med llvmpipe och måste rita samma bilder som facit.
 
+## Mätt på ett riktigt grafikkort
+
+Ägaren körde 3D-provet den 1 december 2026 på sin dator: NVIDIA GeForce RTX 2080 Ti, drivrutin
+560.94, OpenGL 3.3.
+
+**Samma bild.** Kortet ritar facit så att det inte syns någon skillnad.
+
+| Bild | skiljer alls | mer än 8 | mer än 16 | medel |
+| --- | --- | --- | --- | --- |
+| `hopp.png` | 23,68 % | 0,006 % | 0,001 % | 0,11 av 255 |
+| `nara.png` | 28,03 % | 0,006 % | 0,001 % | 0,13 av 255 |
+
+En fjärdedel av punkterna skiljer, nästan alla med 1 av 255. Det beror på att kortet räknar
+flyttal lite annorlunda än llvmpipe. Gränsen för ett riktigt kort är 0,5 %, och kortet ligger på
+0,001 %.
+
+**Tid per bild på kortet** (`GL_TIME_ELAPSED`, 300 bilder efter 30):
+
+| | median | 95 % under | långsammast |
+| --- | --- | --- | --- |
+| Hopps kamera, 1280 × 800 | 0,58 ms | 0,63 ms | 1,70 ms |
+| Närbilden, 1280 × 800 | 0,48 ms | 0,62 ms | 14,96 ms |
+| Hopps kamera, 2560 × 1600 | 0,78 ms | 0,87 ms | 1,49 ms |
+| Närbilden, 2560 × 1600 | 0,87 ms | 1,40 ms | 13,32 ms |
+
+I båda närbildsmätningarna tog en enstaka bild 13–15 ms. Varför är inte känt. Det kan vara
+drivrutinen eller Windows som tog kortet en stund, men det är inte prövat. Det går inte heller
+att säga om det händer igen.
+
 ## Det som är osäkert
 
-- Om olika grafikkort ritar samma bild. Kanterna i multisamplingen och skuggornas kanter kan
-  skilja. 3D-provet mäter hur mycket.
-- Hur snabbt det går. 3D-provet mäter det på den dator det körs på. Ingen sådan siffra finns
-  här än.
+- Hur snabbt det går på Vys referensdator, en bärbar dator från 2020 med inbyggd grafik
+  (SPEC §13). Ett RTX 2080 Ti är många gånger snabbare. Hur många gånger är inte mätt.
+- Hur lagrets tid ska räknas mot sidans budget på 8 ms (SPEC-5.3.3). Det är inte bestämt.
+- Om kort från AMD och Intel ritar samma bild. Bara NVIDIA och llvmpipe är prövade.
 - Hur det ser ut med figurer som en människa har gjort i ett 3D-program. Facit är vad en
   agent räknar fram.
