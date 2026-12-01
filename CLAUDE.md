@@ -53,7 +53,7 @@ som 1.0-listningen, och `docs/ABI-1.0.md` är låst till sin SHA-256.
   (`docs/notes/hoppsprite.md`).
 - **3D-lagret har facit.** Bilderna i `docs/3d-lager/facit/` är det ägaren har sett och ändras inte
   utan hans uttryckliga ja (`the_3d_facit_is_pinned`). Lagret är ett förslag; byggs det är det klart
-  först när `koncept_3d_lagret_ritar_facit` är grön.
+  först när `the_3d_layer_draws_the_facit` är grön.
 
 ## Grindar som varje PR måste passera
 

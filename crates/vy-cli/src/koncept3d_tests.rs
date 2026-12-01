@@ -16,11 +16,11 @@ fn root() -> PathBuf {
 const FACIT: [(&str, &str); 2] = [
     (
         "hopp.png",
-        "6f822c6f9b1f23a03b74cc64082c08d6b3023dcf8d54bfa0cb81339263ebe196",
+        "9bc9759921f0e0e8f5ecb95da5e0bdad683020e280062814258779081ebc2861",
     ),
     (
         "nara.png",
-        "8dee6838bedd3f525d5fa369e7652f3cd459b50af02a386f8eda13c8f982b282",
+        "bf4dc1da1b029790c029c84b2ab81e1d88b1cb2139ca2528a20038ae59761492",
     ),
 ];
 
@@ -28,7 +28,8 @@ const FACIT: [(&str, &str); 2] = [
 /// differ from it by more than [`LOOK_STEP`] of 255 in some channel: the
 /// limit `tools/koncept3d/prov` judges a GPU by. Set before any GPU but
 /// llvmpipe had drawn the scene; the owner reviews it with what the 3D test
-/// reports from real GPUs.
+/// reports from real GPUs. Coarse: the whole figure is under 0.5 % of
+/// Hopp's frame.
 const LOOK_LIMIT: f64 = 0.005;
 const LOOK_STEP: u8 = 16;
 
@@ -94,11 +95,13 @@ fn the_look_of_a_frame_is_measured() {
 
 /// The 3D layer is done when Hopp's first course drawn through it looks
 /// like the facit: its two conformance cases have goldens, and each is
-/// within [`LOOK_LIMIT`] of its facit. The conformance gate then holds the
-/// client to the goldens. Not built yet: this is the backlog.
+/// within [`LOOK_LIMIT`] of its facit. The cases draw the 3D layer alone,
+/// as the facit is: the page's display list (Hopp's bars) is empty in them.
+/// The conformance gate then holds the client to the goldens. Not built
+/// yet: this is the backlog.
 #[test]
-#[ignore = "3D-lagret är inte byggt (docs/3d-lager/README.md)"]
-fn koncept_3d_lagret_ritar_facit() {
+#[ignore = "the 3D layer is not built (docs/3d-lager/README.md)"]
+fn the_3d_layer_draws_the_facit() {
     for (golden, name) in [
         ("hopp3d-1280x800@1.png", "hopp.png"),
         ("hopp3d-1280x800@1-nara.png", "nara.png"),

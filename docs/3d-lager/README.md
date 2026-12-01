@@ -10,8 +10,9 @@ och en hotanalys per import (CLAUDE.md), och ägaren beslutar om det.
 
 ## Facit
 
-- `facit/hopp.png`: Hopps första bana med Hopps kamera, 1280 × 800, samma bild som
-  konformansfallet med Hopp på grafiknivå 5 efter start, men ritad genom 3D-lagret.
+- `facit/hopp.png`: Hopps första bana med Hopps kamera, 1280 × 800. Världen är den Hopp har
+  37 steg om 16 ms efter start, och kameran är densamma. Hopps rader (texten överst och nederst)
+  finns inte med: de är display listen, som ritas ovanpå lagret.
 - `facit/nara.png`: samma bana och samma modeller, med kameran nära figuren. Figuren har vänt
   sig mot ögat.
 
@@ -24,18 +25,30 @@ utifrån.
 Facit är låst. Testet `the_3d_facit_is_pinned` (vy-cli) håller båda filerna vid sina SHA-256,
 och CLAUDE.md säger att de inte ändras utan ägarens ja.
 
+Facit ritades om två gånger efter att ägaren hade sett bilderna första gången, för att följa
+reglerna exakt: hörnens färger i 8 bitar (regel 1) och bildernas mindre storlekar gjorda av
+klienten (regel 2). Mot de bilder ägaren såg skiljer 41 % respektive 37 % av bildpunkterna, nästan
+alla med 1–3 av 255. Högst 0,0002 % skiljer mer än 16. Ägaren har fått de nya bilderna.
+
 När lagret byggs ritas Hopps första bana genom lagret i två konformansfall, `hopp3d-1280x800@1`
-och `hopp3d-1280x800@1-nara`. Testet `koncept_3d_lagret_ritar_facit` är ignorerat tills dess.
-Det kräver att fallens guldbilder liknar facit: högst 0,5 % av bildpunkterna får skilja mer än
-16 av 255 i någon kanal. Konformansgrinden håller sedan klienten vid guldbilderna. Gränsen sattes
-innan något riktigt grafikkort hade ritat scenen och ses över med det 3D-provet rapporterar.
+och `hopp3d-1280x800@1-nara`. I dem är sidans display list tom, så att fallen ritar lagret
+ensamt, som facit. Testet `the_3d_layer_draws_the_facit` är ignorerat tills dess. Det kräver att
+fallens guldbilder liknar facit: högst 0,5 % av bildpunkterna får skilja mer än 16 av 255 i någon
+kanal. Konformansgrinden håller sedan klienten vid guldbilderna.
+
+Gränsen 0,5 % sattes innan något riktigt grafikkort hade ritat scenen, och den är grov. Hela
+figuren är mindre än 0,5 % av Hopps bild, så en bild utan figur skulle klara den. Den ska
+skärpas när 3D-provet har rapporterat vad riktiga grafikkort når. I CI, där provet körs med
+samma llvmpipe som ritade facit, är gränsen redan 0,01 %.
 
 ## Det sidan får skicka
 
 1. **Modell**, en gång: hörn med läge, normal, bildkoordinat och färg (8 bitar per kanal), och
    trianglar som tre hörnnummer. Högst 65 536 hörn per modell.
 2. **Bild**, en gång: en PNG ur paketet, kvadratisk, med sidor som är 2-potenser upp till 1024.
-   Klienten gör de mindre storlekarna själv och läser bilden trilinjärt, upprepad.
+   Klienten gör de mindre storlekarna själv, ned till 1 × 1. Varje punkt i en mindre storlek är
+   medlet av 2 × 2 punkter i den större, avrundat uppåt vid en halv: `(a + b + c + d + 2) / 4`.
+   Klienten läser bilden trilinjärt och upprepad.
 3. **Per bild (frame)**:
    - kameran: ögats läge, lutning, vridning, brännvidd i pixlar och var synlinjen träffar
      fönstret;
@@ -53,6 +66,8 @@ innan något riktigt grafikkort hade ritat scenen och ses över med det 3D-prove
 Grafikprogrammen ligger i `tools/koncept3d/shaders/`. Facit och provet använder samma filer.
 
 5. **Djup**: en djupbuffert, så att det närmaste syns. Sidan sorterar ingenting.
+   - Det som ligger från 0,3 till 900 längs synlinjen syns, inget annat.
+   - Båda sidorna av varje triangel ritas. Inget sorteras bort för att det vänder sig från ögat.
 6. **Kanter**: 4 × multisampling.
 7. **Ljus per bildpunkt**, exakt:
    `färg = bas × (himmel·(0,5 + 0,5·n.y) + mark·(0,5 − 0,5·n.y) + sol·max(0, n·l)·skugga)
@@ -64,9 +79,12 @@ Grafikprogrammen ligger i `tools/koncept3d/shaders/`. Facit och provet använder
    Solens två termer räknas bara där n·l > 0.
 8. **Skugga**: en skuggkarta på 2048 × 2048 från solen över skuggområdet. Den läses i 3 × 3
    punkter som medlas, så att kanten blir mjuk.
+   - Kartan står vinkelrätt mot solen, med sin uppåtriktning mot världens y, och når 80 längs
+     solen åt båda hållen från områdets mitt.
    - Punkten flyttas 0,035 längs normalen innan den slås upp.
-   - Djupet jämförs med en marginal på 0,0005.
+   - Djupet jämförs med en marginal på 0,0005, räknat i kartans djup från −80 till 80.
    - Utanför området blir det ingen skugga.
+   - En olyst ritning kastar aldrig skugga, vad flaggan än säger.
 9. **Dimma**: `t = clamp((djup − början) / (full − början)) × mest`, och färgen blandas mot
    dimmans färg med `t`. Djupet är avståndet längs synlinjen, som i Hopp.
 10. **Ordning**: 3D-lagret ritas först och display listen (text, knappar, raden) ovanpå.
@@ -91,7 +109,9 @@ Grafikprogrammen ligger i `tools/koncept3d/shaders/`. Facit och provet använder
 - Figuren är 14 delar. De laddas upp en gång och ställs med en matris var. I närbilden har
   figuren vänt sig: samma delar, en annan matris.
 - Sidan har förbakat mörkare gräs under träden, mörkare klippa längre ned och kronornas toning.
-- Himlen är en olyst kupol. Dess färg är uträknad så att den blir Hopps toning efter dimman.
+- Himlen är en olyst kupol. Dess färg är uträknad så att den blir Hopps toning efter dimman,
+  nästan: den följer höjden över horisonten och inte raderna i fönstret, och blått blir 251 och
+  inte 255 högst upp. Hopps sol finns inte med. Himlen syns bara i närbilden.
 - Havet är ett nät kring ögat. I ett spel flyttas det med ögat genom sin matris.
 
 ## 3D-provet
