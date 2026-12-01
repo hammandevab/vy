@@ -304,8 +304,6 @@ pub struct DisplayList {
     open: bool,
     /// The list has a `SCENE` (SPEC-D.4.2).
     scene: bool,
-    /// Its last op is a `SCENE` or a `MESH`: one more `MESH` may follow.
-    in_layer: bool,
     /// `MESH` in the list and the triangles of their models (SPEC-D.4.3).
     meshes: u32,
     triangles: u64,
@@ -331,7 +329,6 @@ impl DisplayList {
         self.text_bytes = 0;
         self.open = true;
         self.scene = false;
-        self.in_layer = false;
         self.meshes = 0;
         self.triangles = 0;
         Ok(())
@@ -384,8 +381,9 @@ impl DisplayList {
     }
 
     /// An op of `size` bytes other than `SCENE` and `MESH` may be written:
-    /// the list is open and has room for it. It ends the list's 3D part
-    /// (SPEC-D.4.2).
+    /// the list is open and has room for it. Once it is written the list's
+    /// 3D part has ended (SPEC-D.4.2); a call refused here writes nothing
+    /// and ends nothing.
     fn gate(&mut self, size: usize) -> Result<(), i32> {
         if !self.open {
             return Err(err::E_DL_STATE);
@@ -393,8 +391,13 @@ impl DisplayList {
         if !self.has_room(size) {
             return Err(err::E_DL_FULL);
         }
-        self.in_layer = false;
         Ok(())
+    }
+
+    /// The list's last op is its `SCENE` or a `MESH`: every op in it is one
+    /// of them (SPEC-D.4.2).
+    fn in_layer(&self) -> bool {
+        self.scene && self.ops == self.meshes + 1
     }
 
     /// `dl_scene` may write its op, as SPEC-D.5.3 tries it: the list is
@@ -415,7 +418,7 @@ impl DisplayList {
     /// `MESH` after it (SPEC-D.4.2), then has room for the op, one more
     /// `MESH` and the triangles (SPEC-D.4.3).
     pub fn may_mesh(&self, triangles: u64) -> Result<(), i32> {
-        if !self.open || !self.scene || !self.in_layer {
+        if !self.open || !self.in_layer() {
             return Err(err::E_DL_STATE);
         }
         if !self.has_room(MESH_BYTES)
@@ -437,7 +440,6 @@ impl DisplayList {
         }
         self.ops += 1;
         self.scene = true;
-        self.in_layer = true;
         Ok(())
     }
 
@@ -1359,6 +1361,11 @@ mod tests {
         dl.begin().unwrap();
         dl.scene(&scene).unwrap();
         dl.mesh(&mesh(2), 1).unwrap();
+        // A 2D call that is refused writes nothing, so the last op is still
+        // a MESH and another may follow (review 0034, finding 8).
+        assert_eq!(dl.clip_pop(), Err(err::E_DL_CLIP));
+        dl.mesh(&mesh(3), 1).unwrap();
+        assert_eq!(dl.op_count(), 3);
     }
 
     /// SPEC-D.4.3: at most 4 096 `MESH` and a million triangles a list.

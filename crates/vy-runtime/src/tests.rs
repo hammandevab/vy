@@ -4981,7 +4981,7 @@ fn spec_d_5_4_dl_mesh_refuses_a_bad_model_or_image() {
 /// their bytes at the draw rate, and a `MESH` 8 a triangle more.
 #[test]
 fn spec_d_4_5_models_bytes_and_triangles_are_charged() {
-    assert_eq!((FUEL_PER_MODEL_BYTE, FUEL_PER_TRIANGLE), (1, 8));
+    assert_eq!((FUEL_PER_MODEL_BYTE, FUEL_PER_TRIANGLE), (4, 8));
     let mut rt = load(&m3_module());
     rt.init(64, 64, 1.0).unwrap();
     let ops = (vy_dl::SCENE_BYTES + vy_dl::MESH_BYTES + 1) as u64 * FUEL_PER_DRAW_BYTE;
@@ -4989,13 +4989,24 @@ fn spec_d_4_5_models_bytes_and_triangles_are_charged() {
     assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
     assert_eq!(
         rt.last_frame().host_fuel,
-        model_bytes(1).len() as u64 + ops + FUEL_PER_TRIANGLE
+        4 * model_bytes(1).len() as u64 + ops + FUEL_PER_TRIANGLE
     );
     rt.frame_with_dt(512).unwrap();
     assert_eq!(
         rt.last_frame().host_fuel,
-        model_bytes(2).len() as u64 + ops + 2 * FUEL_PER_TRIANGLE
+        4 * model_bytes(2).len() as u64 + ops + 2 * FUEL_PER_TRIANGLE
     );
+    // Bytes that are read and are not a model are charged; bytes refused
+    // before they are read (outside memory) are not. Neither frame gets a
+    // MESH, since the id is an error.
+    let scene_only = (vy_dl::SCENE_BYTES + 1) as u64 * FUEL_PER_DRAW_BYTE;
+    rt.frame_with_dt(1).unwrap();
+    assert_eq!(
+        rt.last_frame().host_fuel,
+        4 * model_bytes(2).len() as u64 + scene_only
+    );
+    rt.frame_with_dt(65_500).unwrap();
+    assert_eq!(rt.last_frame().host_fuel, scene_only);
     let dl = vy_dl::decode(rt.frame_with_dt(0).unwrap()).unwrap();
     assert!(matches!(dl[..], [vy_dl::Op::Scene(_), vy_dl::Op::Mesh(m)] if m.model == 3));
 }

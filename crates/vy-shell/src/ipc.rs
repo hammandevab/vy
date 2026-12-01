@@ -1941,4 +1941,17 @@ mod tests {
             "a frame cut short is an error, not an end"
         );
     }
+
+    /// SPEC-D.6.3, the threat analysis of the 3D layer
+    /// (`docs/reviews/hotanalys-3d-lager.md`, limit 2): a model a tab sends
+    /// is tried by the main process as `m3_model` tries it, and one that is
+    /// not a model, or that would take the tab past its quota
+    /// (SPEC-D.4.4), is refused and never drawn. The main process gets no
+    /// models yet (`docs/notes/3d-lager.md`, step 8): there is no
+    /// `ToShell::Model` to forge.
+    #[test]
+    #[ignore = "the main process gets no models before step 8 (docs/notes/3d-lager.md)"]
+    fn a_forged_model_is_refused_by_the_main_process() {
+        unimplemented!("ToShell::Model and ToShell::ModelDrop come with step 8")
+    }
 }

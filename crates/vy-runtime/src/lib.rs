@@ -76,10 +76,13 @@ pub const FUEL_PER_HOST_BYTE: u64 = 32;
 /// pixels, by a budget of its own (SPEC-5.3.3).
 pub const FUEL_PER_DRAW_BYTE: u64 = 8;
 /// Fuel charged per byte of a model `m3_model` reads (SPEC-D.4.5): the
-/// host reads, checks and copies each once, and the main process does the
-/// same, about the work [`FUEL_PER_DRAW_BYTE`] charges at an eighth of the
-/// rate, since a model is read once and drawn many times.
-pub const FUEL_PER_MODEL_BYTE: u64 = 1;
+/// host reads, checks and copies each once, at 0.47 ns a byte for the
+/// largest model on the build machine (review 0034, finding 6), and the
+/// main process does the same again. Four fuel, 4 ns of logical time, is
+/// about twice that work, half the margin [`FUEL_PER_DRAW_BYTE`] has, since
+/// a model is read once and drawn many times. A call refused before it
+/// reads the bytes costs nothing.
+pub const FUEL_PER_MODEL_BYTE: u64 = 4;
 /// Fuel charged per triangle of the model a `dl_mesh` draws (SPEC-D.4.5):
 /// provisional, ten times the 0.77 ns a triangle took for the facit on
 /// the owner's RTX 2080 Ti (`docs/3d-lager/README.md`), until the

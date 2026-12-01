@@ -107,6 +107,14 @@ pub fn draw(scene: &Scene, view: usize, width: u32, height: u32) -> Result<Vec<u
     let mut text = vy_render::TextEngine::new();
     let drawn = vy_render::raster::render(dl.bytes(), width, height, 1.0, &mut text, &images)
         .map_err(|e| format!("render: {e:?}"))?;
+    // The layer is charged against the frame's raster budget (SPEC-D.4.1):
+    // the facit fits, with room for a page's 2D ops over it.
+    if drawn.report.truncated {
+        return Err(format!(
+            "the layer took more than the raster budget: {} of {} units",
+            drawn.report.units, drawn.report.budget
+        ));
+    }
     Ok(drawn
         .image
         .data

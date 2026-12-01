@@ -1925,6 +1925,12 @@ impl<'a> Canvas<'a> {
         let mut ops_done = 0;
         let mut truncated = false;
         for (i, op) in ops.iter().enumerate().take(stop) {
+            // The 3D layer was charged and drawn before the canvas
+            // (SPEC-D.4.1); its ops draw nothing here and cost nothing more.
+            if matches!(op, Op::Scene(_) | Op::Mesh(_)) {
+                ops_done += 1;
+                continue;
+            }
             if self.budget.exhausted() || self.budget.charge(OP_UNITS).is_err() {
                 truncated = true;
                 break;
@@ -2057,14 +2063,20 @@ pub fn render(
 ) -> Result<Rendered, RenderError> {
     let ops = vy_dl::decode(display_list).map_err(RenderError::Decode)?;
     let size = check_size(width, height, scale)?;
+    let budget = raster_budget_units(width, height);
     // Opaque white, premultiplied: every byte 255; or the 3D layer, which
-    // is opaque too, under the list's other ops (SPEC-D.4.1).
-    let start = match crate::scene3d::layer(&ops, images) {
-        Some(layer) => crate::scene3d::draw(&layer, width, height, scale),
-        None => vec![255; width as usize * height as usize * 4],
+    // is opaque too, under the list's other ops and charged before them
+    // (SPEC-D.4.1): the meshes that fit are drawn, and when one does not
+    // nothing after it in the list is.
+    let (start, layer_units, cut) = match crate::scene3d::layer(&ops, images) {
+        Some(layer) => {
+            let charge = crate::scene3d::charge(&layer, width, height, scale, budget);
+            let start = crate::scene3d::draw(&layer, width, height, scale, charge.meshes);
+            (start, charge.units, charge.cut)
+        }
+        None => (vec![255; width as usize * height as usize * 4], 0, None),
     };
     let pixmap = Pixmap::from_vec(start, size).ok_or(RenderError::BadSize)?;
-    let budget = raster_budget_units(width, height);
     let mut canvas = Canvas::new(
         pixmap,
         scale,
@@ -2074,7 +2086,11 @@ pub fn render(
         true,
         whole(width, height),
     );
-    let (ops_done, truncated) = canvas.run(&ops, ops.len(), None, None);
+    canvas.budget.used = layer_units;
+    let (ops_done, truncated) = match cut {
+        Some(at) => (at, true),
+        None => canvas.run(&ops, ops.len(), None, None),
+    };
     // The canvas starts opaque and every op blends source over it, so every
     // pixel stays opaque and demultiplying would change nothing.
     let data = canvas.pixmap.take();

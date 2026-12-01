@@ -5,12 +5,18 @@
 //! Every quantity is an `f32`, as a GPU has it, except the edge functions
 //! that decide which samples a triangle covers and the matrices of the
 //! sun's shadow map, which are `f64`.
+//!
+//! The layer is charged against the frame's raster budget before it is
+//! drawn (SPEC-D.4.1): [`charge`] says how many of its meshes fit, and
+//! [`draw`] draws those. The work of drawing a mesh is bounded by what it
+//! is charged: a triangle's box in the window, and in the shadow map.
 
 use std::sync::Arc;
 
 use vy_abi::m3;
 use vy_dl::{Mesh, Op, Scene};
 
+use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
 
 /// Where a pixel's four samples are, from its upper left corner, as GL's
@@ -49,7 +55,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     }
     let mut meshes = Vec::with_capacity(count);
     let mut triangles = 0u64;
-    for op in &ops[1..=count] {
+    for (at, op) in ops.iter().enumerate().take(count + 1).skip(1) {
         let Op::Mesh(mesh) = op else { unreachable!() };
         let Some(model) = images.models.get(mesh.model) else {
             continue;
@@ -71,7 +77,12 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                 _ => continue,
             },
         };
-        meshes.push((mesh, model, image));
+        meshes.push(Drawn {
+            mesh,
+            model,
+            image,
+            at,
+        });
     }
     if triangles > m3::MAX_TRIANGLES {
         return None;
@@ -79,10 +90,151 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     Some(Layer { scene, meshes })
 }
 
-/// A list's layer: its scene and the meshes that are drawn.
+/// A list's layer: its scene and the meshes that may be drawn.
 pub struct Layer<'a> {
     scene: &'a Scene,
-    meshes: Vec<(&'a Mesh, &'a Arc<Model>, Option<&'a RgbaImage>)>,
+    meshes: Vec<Drawn<'a>>,
+}
+
+/// A `MESH` the drawer has the model and image of (SPEC-D.6.3).
+struct Drawn<'a> {
+    mesh: &'a Mesh,
+    model: &'a Arc<Model>,
+    image: Option<&'a RgbaImage>,
+    /// Its index in the list.
+    at: usize,
+}
+
+impl Drawn<'_> {
+    /// It is drawn into the shadow map (SPEC-D.7.5).
+    fn casts(&self) -> bool {
+        let f = i32::from(self.mesh.flags);
+        f & m3::UNLIT == 0 && f & m3::CASTS != 0
+    }
+
+    /// It looks the shadow map up.
+    fn receives(&self) -> bool {
+        let f = i32::from(self.mesh.flags);
+        f & m3::UNLIT == 0 && f & m3::RECEIVES != 0
+    }
+}
+
+/// What a layer is charged against the raster budget (SPEC-D.4.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Charge {
+    /// The layer's first `meshes` meshes fit and are drawn.
+    pub meshes: usize,
+    /// Units charged for them and the `SCENE`.
+    pub units: u64,
+    /// The list index of the first `MESH` that did not fit, when one did
+    /// not: it and everything after it in the list is not drawn.
+    pub cut: Option<usize>,
+}
+
+/// Where a point in the eye lands in the window, in physical pixels
+/// (SPEC-D.7.1).
+fn to_window(sc: &Scene, scale: f32, e: [f32; 3]) -> [f64; 2] {
+    [
+        f64::from(scale * (sc.centre[0] + sc.focal * e[0] / e[2])),
+        f64::from(scale * (sc.centre[1] - sc.focal * e[1] / e[2])),
+    ]
+}
+
+/// Where a point in the sun's view lands in the shadow map, in texels
+/// counted upwards from its lower edge (SPEC-D.7.5).
+fn to_map(v: [f32; 3]) -> [f64; 2] {
+    let side = SHADOW as f32;
+    [
+        f64::from((v[0] * 0.5 + 0.5) * side),
+        f64::from((v[1] * 0.5 + 0.5) * side),
+    ]
+}
+
+/// The pixels of the box round `p` in a `w` x `h` window (SPEC-D.4.1).
+fn box_units(p: &[[f64; 2]], w: usize, h: usize) -> u64 {
+    let (x0, x1, y0, y1) = bounds(p, w, h);
+    (x1.saturating_sub(x0) as u64) * (y1.saturating_sub(y0) as u64)
+}
+
+fn lerp3(a: &[f32; 3], b: &[f32; 3], t: f32) -> [f32; 3] {
+    core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+/// The units of the boxes round the polygons that clipping `tri` to
+/// `lo ≤ z ≤ hi` gives, placed by `place` in a `w` x `h` raster.
+fn tri_units(
+    tri: [[f32; 3]; 3],
+    lo: f32,
+    hi: f32,
+    place: impl Fn([f32; 3]) -> [f64; 2],
+    w: usize,
+    h: usize,
+) -> u64 {
+    if tri.iter().all(|v| v[2] >= lo && v[2] <= hi) {
+        return box_units(&tri.map(&place), w, h);
+    }
+    let poly = clip(tri.to_vec(), |v| v[2], lo, hi, lerp3);
+    if poly.len() < 3 {
+        return 0;
+    }
+    let p: Vec<[f64; 2]> = poly.into_iter().map(place).collect();
+    box_units(&p, w, h)
+}
+
+/// What `layer` is charged in a `w` x `h` window at scale `scale` with
+/// `budget` units, and how many of its meshes fit (SPEC-D.4.1): per `MESH`
+/// a unit per pixel of the box in the window round each polygon that
+/// clipping one of its triangles gives, and when it casts a shadow a unit
+/// per texel of the box round it in the shadow map, and [`OP_UNITS`] for
+/// it as for any op. The meshes are taken in order while they fit.
+pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge {
+    let (w, h) = (w as usize, h as usize);
+    let sc = layer.scene;
+    let sun = Sun::new(sc);
+    let mut used = OP_UNITS;
+    let mut eye = Vec::new();
+    let mut light = Vec::new();
+    for (k, d) in layer.meshes.iter().enumerate() {
+        let mut units = OP_UNITS;
+        let casts = d.casts();
+        eye.clear();
+        light.clear();
+        for &p in &d.model.positions {
+            let world = apply(&d.mesh.matrix, p);
+            eye.push(apply(&sc.view, world));
+            if casts {
+                light.push(sun.apply(world));
+            }
+        }
+        for t in d.model.indices.chunks_exact(3) {
+            let at = |v: &[[f32; 3]]| [v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]];
+            units = units.saturating_add(tri_units(
+                at(&eye),
+                sc.near,
+                sc.far,
+                |e| to_window(sc, scale, e),
+                w,
+                h,
+            ));
+            if casts {
+                units =
+                    units.saturating_add(tri_units(at(&light), -1.0, 1.0, to_map, SHADOW, SHADOW));
+            }
+        }
+        if used.saturating_add(units) > budget {
+            return Charge {
+                meshes: k,
+                units: used,
+                cut: Some(d.at),
+            };
+        }
+        used += units;
+    }
+    Charge {
+        meshes: layer.meshes.len(),
+        units: used,
+        cut: None,
+    }
 }
 
 /// An image and its smaller sizes (SPEC-D.7.3), RGB, each side a power of
@@ -127,7 +279,9 @@ impl Mips {
         let (x, y) = (u * *side as f32 - 0.5, v * *side as f32 - 0.5);
         let (fx, fy) = (x.floor(), y.floor());
         let (ax, ay) = (x - fx, y - fy);
-        let (x0, y0) = (fx as i64, fy as i64);
+        // Wrapped first, so that a neighbour of a huge coordinate does not
+        // overflow (review 0034, finding 8).
+        let (x0, y0) = ((fx as i64).rem_euclid(n), (fy as i64).rem_euclid(n));
         let at = |xx: i64, yy: i64| {
             let t = texels[(yy.rem_euclid(n) * n + xx.rem_euclid(n)) as usize];
             [f32::from(t[0]), f32::from(t[1]), f32::from(t[2])]
@@ -185,7 +339,10 @@ fn apply(m: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
     })
 }
 
-/// The inverse transpose of the upper 3 x 3 of `m` (SPEC-D.7.4).
+/// The cofactor matrix of the upper 3 x 3 of `m`, negated when its
+/// determinant is negative: its inverse transpose times the determinant's
+/// magnitude, which is defined for every matrix (SPEC-D.7.4). The normal is
+/// normalised after it, so only its direction matters.
 fn normal_matrix(m: &[f32; 12]) -> [[f32; 3]; 3] {
     let a = |r: usize, c: usize| f64::from(m[4 * r + c]);
     let cof = |r: usize, c: usize| {
@@ -194,7 +351,8 @@ fn normal_matrix(m: &[f32; 12]) -> [[f32; 3]; 3] {
         a(r1, c1) * a(r2, c2) - a(r1, c2) * a(r2, c1)
     };
     let det = a(0, 0) * cof(0, 0) + a(0, 1) * cof(0, 1) + a(0, 2) * cof(0, 2);
-    core::array::from_fn(|r| core::array::from_fn(|c| (cof(r, c) / det) as f32))
+    let sign = if det < 0.0 { -1.0 } else { 1.0 };
+    core::array::from_fn(|r| core::array::from_fn(|c| (sign * cof(r, c)) as f32))
 }
 
 /// The sun's view (SPEC-D.7.5): world to the shadow map's [-1, 1]^3.
@@ -357,16 +515,13 @@ struct ShadowMap {
 }
 
 impl ShadowMap {
-    fn draw(layer: &Layer, sun: &Sun) -> Self {
+    /// The map of `meshes`, the layer's meshes that are drawn.
+    fn draw(meshes: &[Drawn], sun: &Sun) -> Self {
         let mut map = ShadowMap {
             depth: vec![1.0; SHADOW * SHADOW],
         };
-        let side = SHADOW as f32;
-        for (mesh, model, _) in &layer.meshes {
-            let f = i32::from(mesh.flags);
-            if f & m3::UNLIT != 0 || f & m3::CASTS == 0 {
-                continue;
-            }
+        for d in meshes.iter().filter(|d| d.casts()) {
+            let (mesh, model) = (d.mesh, d.model);
             let light: Vec<[f32; 3]> = model
                 .positions
                 .iter()
@@ -388,12 +543,7 @@ impl ShadowMap {
                 for k in 1..poly.len().saturating_sub(1) {
                     let tri = [poly[0], poly[k], poly[k + 1]];
                     // The map counts rows upwards from y = -1, as GL does.
-                    let win: [[f64; 2]; 3] = tri.map(|v| {
-                        [
-                            f64::from((v[0] * 0.5 + 0.5) * side),
-                            f64::from((v[1] * 0.5 + 0.5) * side),
-                        ]
-                    });
+                    let win: [[f64; 2]; 3] = tri.map(to_map);
                     let Some(edges) = Edges::new(win) else {
                         continue;
                     };
@@ -448,7 +598,7 @@ impl ShadowMap {
 
 /// The pixels a triangle's box covers in a window of `w` x `h`: columns
 /// `x0..x1`, rows `y0..y1`.
-fn bounds(p: &[[f64; 2]; 3], w: usize, h: usize) -> (usize, usize, usize, usize) {
+fn bounds(p: &[[f64; 2]], w: usize, h: usize) -> (usize, usize, usize, usize) {
     let min = |i: usize| p.iter().map(|v| v[i]).fold(f64::INFINITY, f64::min);
     let max = |i: usize| p.iter().map(|v| v[i]).fold(f64::NEG_INFINITY, f64::max);
     let clamp = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize;
@@ -490,16 +640,29 @@ impl Plane {
     }
 }
 
-/// Draws a list's layer into `w` x `h` physical pixels at scale `scale`:
-/// opaque RGBA, the canvas the list's other ops are drawn on.
-pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32) -> Vec<u8> {
+/// Draws the first `meshes` meshes of a list's layer, those that fit in
+/// the budget ([`charge`]), into `w` x `h` physical pixels at scale
+/// `scale`: opaque RGBA, the canvas the list's other ops are drawn on.
+/// Nothing but the canvas is made when no mesh is drawn, and no shadow
+/// map when none casts or none receives a shadow, which would change
+/// nothing.
+pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8> {
     let (w, h) = (w as usize, h as usize);
     let sc = layer.scene;
     let clear = sc.clear.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let drawn = &layer.meshes[..meshes.min(layer.meshes.len())];
+    if drawn.is_empty() {
+        let mut out = vec![255u8; w * h * 4];
+        for o in out.chunks_exact_mut(4) {
+            o[..3].copy_from_slice(&clear);
+        }
+        return out;
+    }
     let mut colour = vec![clear; w * h * 4];
     let mut depth = vec![f32::INFINITY; w * h * 4];
     let sun = Sun::new(sc);
-    let shadows = ShadowMap::draw(layer, &sun);
+    let shadows = (drawn.iter().any(|d| d.casts()) && drawn.iter().any(|d| d.receives()))
+        .then(|| ShadowMap::draw(drawn, &sun));
     let l = norm3(sc.sun_dir);
     let v = &sc.view;
     // The eye in the world: -R^T t of the view matrix.
@@ -515,15 +678,16 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32) -> Vec<u8> {
     let margin = 0.0005f32;
     // Each image's smaller sizes, made once a frame (SPEC-D.7.3).
     let mut mips: Vec<(*const RgbaImage, Mips)> = Vec::new();
-    for (_, _, image) in &layer.meshes {
-        if let Some(img) = image {
-            if !mips.iter().any(|(k, _)| std::ptr::eq(*k, *img)) {
-                mips.push((*img as *const RgbaImage, Mips::new(img)));
+    for d in drawn {
+        if let Some(img) = d.image {
+            if !mips.iter().any(|(k, _)| std::ptr::eq(*k, img)) {
+                mips.push((img as *const RgbaImage, Mips::new(img)));
             }
         }
     }
-    for (mesh, model, image) in &layer.meshes {
-        let tex: Option<&Mips> = image.and_then(|img| {
+    for d in drawn {
+        let (mesh, model) = (d.mesh, d.model);
+        let tex: Option<&Mips> = d.image.and_then(|img| {
             mips.iter()
                 .find(|(k, _)| std::ptr::eq(*k, img))
                 .map(|(_, m)| m)
@@ -557,13 +721,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32) -> Vec<u8> {
             let poly = clip(poly, |v| v.eye[2], near, far, lerp_vtx);
             for k in 1..poly.len().saturating_sub(1) {
                 let tri = [poly[0], poly[k], poly[k + 1]];
-                let win: [[f64; 2]; 3] = tri.map(|p| {
-                    let (ex, ey, ez) = (p.eye[0], p.eye[1], p.eye[2]);
-                    [
-                        f64::from(scale * (sc.centre[0] + sc.focal * ex / ez)),
-                        f64::from(scale * (sc.centre[1] - sc.focal * ey / ez)),
-                    ]
-                });
+                let win: [[f64; 2]; 3] = tri.map(|p| to_window(sc, scale, p.eye));
                 let Some(edges) = Edges::new(win) else {
                     continue;
                 };
@@ -649,7 +807,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32) -> Vec<u8> {
                             let hv = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
                             let nl = dot3(n, l);
                             let s = if nl > 0.0 {
-                                if receives {
+                                if let (true, Some(shadows)) = (receives, &shadows) {
                                     let p = [
                                         pos[0] + n[0] * offset,
                                         pos[1] + n[1] * offset,
@@ -1128,5 +1286,363 @@ mod tests {
             Some([0, 0, 0, 255]),
             "an unknown flag: not drawn"
         );
+    }
+
+    /// The bytes of a list of `scene` and `meshes`, then `after`, as
+    /// `dl_scene` and `dl_mesh` write them.
+    fn list_of(scene: &Scene, meshes: &[Mesh], after: impl Fn(&mut DisplayList)) -> Vec<u8> {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(scene).unwrap();
+        for m in meshes {
+            dl.mesh(m, 2).unwrap();
+        }
+        after(&mut dl);
+        dl.end().unwrap();
+        dl.bytes().to_vec()
+    }
+
+    /// A model of the triangles `indices` over `positions`, white, facing
+    /// the eye, with image coordinates `uvs`.
+    fn model(positions: Vec<[f32; 3]>, uvs: Vec<[f32; 2]>, indices: Vec<u16>) -> Model {
+        let n = positions.len();
+        Model {
+            normals: vec![[0.0, 0.0, -1.0]; n],
+            colors: vec![[255; 3]; n],
+            len: (8 + 36 * n + 2 * indices.len()) as u64,
+            positions,
+            uvs,
+            indices,
+        }
+    }
+
+    /// SPEC-D.4.1: a mesh costs the pixels of its triangles' boxes in the
+    /// window, and when it casts a shadow their texels in the shadow map,
+    /// besides its op; a mesh that does not fit is not drawn.
+    #[test]
+    fn spec_d_4_1_the_layer_is_charged_by_its_boxes() {
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255; 3])).unwrap();
+        let charged = |flags: i32, budget: u64| {
+            let bytes = list_of(&scene(), &[mesh(1, flags)], |_| {});
+            let ops = vy_dl::decode(&bytes).unwrap();
+            charge(&layer(&ops, &images).unwrap(), 32, 32, 1.0, budget)
+        };
+        // Both triangles reach past the 32 x 32 window: each box is all of it.
+        let plain = charged(m3::UNLIT, u64::MAX);
+        assert_eq!(
+            plain,
+            Charge {
+                meshes: 1,
+                units: 2 * OP_UNITS + 2 * 32 * 32,
+                cut: None
+            }
+        );
+        // Casting, each box in the shadow map too: the wall's ±9 in a map of
+        // ±10 round its middle is texels 102 to 1946, 1 845 a side.
+        let casting = charged(m3::CASTS, u64::MAX);
+        assert_eq!(casting.units, plain.units + 2 * 1845 * 1845);
+        // An unlit mesh casts nothing, whatever its flags say.
+        assert_eq!(charged(m3::UNLIT | m3::CASTS, u64::MAX), plain);
+        // A budget one unit short: the mesh does not fit and nothing is drawn.
+        assert_eq!(
+            charged(m3::UNLIT, plain.units - 1),
+            Charge {
+                meshes: 0,
+                units: OP_UNITS,
+                cut: Some(1)
+            }
+        );
+    }
+
+    /// SPEC-D.4.1: the meshes that fit are drawn; the first that does not,
+    /// everything after it and the list's 2D ops are not, and the frame is
+    /// reported as over its budget.
+    #[test]
+    fn spec_d_4_1_what_does_not_fit_is_cut_and_reported() {
+        // Twelve casting walls, each nearer than the one before and in a
+        // colour of its own, then a white rect over the window. A wall costs
+        // its op, 2 · 1 024 pixels and 2 · 1 845² texels; the budget of a
+        // 32 x 32 window, 64 Mi units, holds nine.
+        let mut images = ImageCache::empty(0);
+        for k in 0..12u8 {
+            let rgb = [k * 20, 0, 255 - k * 20];
+            images
+                .models
+                .add(wall(9.0 - 0.5 * f32::from(k), rgb))
+                .unwrap();
+        }
+        let meshes: Vec<Mesh> = (1..=12).map(|id| mesh(id, m3::CASTS)).collect();
+        let bytes = list_of(&scene(), &meshes, |dl| {
+            dl.rect(0.0, 0.0, 32.0, 32.0, 0.0, 0xFFFF_FFFF).unwrap();
+        });
+        let each = OP_UNITS + 2 * 32 * 32 + 2 * 1845 * 1845;
+        let budget = crate::raster_budget_units(32, 32);
+        assert_eq!((budget - OP_UNITS) / each, 9);
+        let out =
+            crate::raster::render(&bytes, 32, 32, 1.0, &mut TextEngine::new(), &images).unwrap();
+        assert!(out.report.truncated);
+        assert_eq!(out.report.ops_done, 10, "the tenth MESH, op 10, is cut");
+        assert_eq!(out.report.units, OP_UNITS + 9 * each);
+        // The ninth wall is the nearest drawn, lit by sky, ground and sun
+        // (0.75 of its colour); neither the tenth nor the rect is drawn.
+        assert_eq!(out.image.pixel(16, 16), Some([120, 0, 71, 255]));
+    }
+
+    /// SPEC-D.4.1, review 0034 finding 2: a million triangles that each
+    /// cover the whole window cost hours in the reference without the
+    /// budget. Their first mesh alone is a thousand boxes of 1280 x 800,
+    /// more than the budget holds, so the layer draws nothing and the
+    /// frame is done at once.
+    #[test]
+    fn spec_d_4_1_a_million_triangles_over_the_window_draw_nothing() {
+        let big = model(
+            vec![
+                [-1.0e4, -1.0e4, 5.0],
+                [1.0e4, -1.0e4, 5.0],
+                [0.0, 1.0e4, 5.0],
+            ],
+            vec![[0.0; 2]; 3],
+            (0..1000).flat_map(|_| [0u16, 1, 2]).collect(),
+        );
+        let mut images = ImageCache::empty(0);
+        images.models.add(big).unwrap();
+        let mut sc = scene();
+        sc.focal = 800.0;
+        sc.centre = [640.0, 400.0];
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&sc).unwrap();
+        for _ in 0..1000 {
+            dl.mesh(&mesh(1, m3::UNLIT), 1000).unwrap();
+        }
+        dl.end().unwrap();
+        let out =
+            crate::raster::render(dl.bytes(), 1280, 800, 1.0, &mut TextEngine::new(), &images)
+                .unwrap();
+        assert!(out.report.truncated);
+        assert_eq!((out.report.ops_done, out.report.units), (1, OP_UNITS));
+        assert!(out.image.data.chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
+    }
+
+    /// SPEC-D.4.3, SPEC-D.6.3: a list past the limits gets no layer, even
+    /// when a forged tab writes it byte by byte.
+    #[test]
+    fn spec_d_4_3_a_list_past_the_limits_gets_no_layer() {
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255; 3])).unwrap();
+        let mesh_op = list_of(&scene(), &[mesh(1, m3::UNLIT)], |_| {})
+            [vy_dl::SCENE_BYTES..vy_dl::SCENE_BYTES + vy_dl::MESH_BYTES]
+            .to_vec();
+        let forged = |meshes: usize| {
+            let mut b = list_of(&scene(), &[], |_| {});
+            b.pop();
+            for _ in 0..meshes {
+                b.extend_from_slice(&mesh_op);
+            }
+            b.push(vy_abi::op::END);
+            b
+        };
+        let ops = vy_dl::decode(&forged(m3::MAX_MESHES as usize)).unwrap();
+        assert!(layer(&ops, &images).is_some());
+        let ops = vy_dl::decode(&forged(m3::MAX_MESHES as usize + 1)).unwrap();
+        assert!(layer(&ops, &images).is_none(), "4 097 MESH");
+        let mut images = ImageCache::empty(0);
+        let tris = model(
+            vec![[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [0.0, 1.0, 5.0]],
+            vec![[0.0; 2]; 3],
+            (0..1000).flat_map(|_| [0u16, 1, 2]).collect(),
+        );
+        images.models.add(tris).unwrap();
+        let ops = vy_dl::decode(&forged(1000)).unwrap();
+        assert!(layer(&ops, &images).is_some());
+        let ops = vy_dl::decode(&forged(1001)).unwrap();
+        assert!(layer(&ops, &images).is_none(), "1 001 000 triangles");
+    }
+
+    /// SPEC-D.7.2: GL's depth, and at the same depth the triangle drawn
+    /// first keeps the sample; each sample is rounded before the mean.
+    #[test]
+    fn spec_d_7_2_a_tie_keeps_the_first_and_samples_are_rounded() {
+        let tie = draw_list(
+            &scene(),
+            vec![wall(5.0, [255, 0, 0]), wall(5.0, [0, 255, 0])],
+            &[mesh(1, m3::UNLIT), mesh(2, m3::UNLIT)],
+            |_| {},
+        );
+        assert_eq!(tie.pixel(16, 16), Some([255, 0, 0, 255]));
+        // An edge along 2x + y = 1.25 from pixel (16, 16)'s corner covers one
+        // of its samples, the one at (2, 6) sixteenths; D3D's pattern, the
+        // same mirrored, would cover two. One white sample of four on black:
+        // (255 + 2) / 4 = 64.
+        let sliver = model(
+            vec![
+                [0.625 / 32.0, 0.0, 1.0],
+                [0.0, -1.25 / 32.0, 1.0],
+                [-1.25, 1.25, 1.0],
+            ],
+            vec![[0.0; 2]; 3],
+            vec![0, 1, 2],
+        );
+        let img = draw_list(&scene(), vec![sliver], &[mesh(1, m3::UNLIT)], |_| {});
+        assert_eq!(img.pixel(16, 16), Some([64, 64, 64, 255]));
+    }
+
+    /// SPEC-D.7.3: λ from the derivatives. A quad 8 pixels wide that
+    /// repeats a 2 x 2 image 8 times has ρ = 2, λ = 1: the 1 x 1 size, the
+    /// rounded mean of the four texels.
+    #[test]
+    fn spec_d_7_3_lambda_picks_the_smaller_size() {
+        let img = RgbaImage {
+            width: 2,
+            height: 2,
+            data: vec![
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+            ],
+        };
+        let quad_of = |repeat: f32| {
+            let e = 0.125;
+            model(
+                vec![[-e, -e, 1.0], [e, -e, 1.0], [e, e, 1.0], [-e, e, 1.0]],
+                vec![[0.0, 0.0], [repeat, 0.0], [repeat, repeat], [0.0, repeat]],
+                vec![0, 1, 2, 0, 2, 3],
+            )
+        };
+        let drawn = |repeat: f32| {
+            let mut images = ImageCache::empty(2);
+            assert!(images.set_decoded(1, img.clone()));
+            images.models.add(quad_of(repeat)).unwrap();
+            let mut m = mesh(1, m3::UNLIT);
+            m.image = 1;
+            let bytes = list_of(&scene(), &[m], |_| {});
+            crate::raster::render(&bytes, 32, 32, 1.0, &mut TextEngine::new(), &images)
+                .unwrap()
+                .image
+        };
+        assert_eq!(drawn(8.0).pixel(16, 16), Some([128, 128, 128, 255]));
+        assert_ne!(drawn(1.0).pixel(16, 16), Some([128, 128, 128, 255]));
+    }
+
+    /// SPEC-D.7.4: the normal goes through the cofactor matrix. A wall
+    /// flattened to its plane by a matrix of determinant 0 is lit as the
+    /// wall is, not black; and a plane stretched along x gets the normal
+    /// of the inverse transpose.
+    #[test]
+    fn spec_d_7_4_the_normal_goes_through_the_cofactors() {
+        let mut flat = mesh(1, 0);
+        flat.matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0];
+        let img = draw_list(&scene(), vec![wall(0.0, [255; 3])], &[flat], |_| {});
+        assert_eq!(img.pixel(16, 16), Some([191, 191, 191, 255]));
+        // The plane x + z = 2.5, normal (-1, 0, -1), stretched twice along
+        // x: x/2 + z = 2.5, whose normal is (-1, 0, -2) normalised. Lit by
+        // the sun behind the eye: 0.25 + 0.5 · 2/√5 = 0.6972 → 178. The
+        // stretch itself would give 121, and no transform 154.
+        let mut slant = quad(
+            [
+                [-5.0, -9.0, 7.5],
+                [5.0, -9.0, -2.5],
+                [5.0, 9.0, -2.5],
+                [-5.0, 9.0, 7.5],
+            ],
+            [-1.0, 0.0, -1.0],
+            [255; 3],
+        );
+        slant.len = 8 + 4 * 36 + 12;
+        let mut wide = mesh(1, 0);
+        wide.matrix = [2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let img = draw_list(&scene(), vec![slant], &[wide], |_| {});
+        assert_eq!(img.pixel(16, 16), Some([178, 178, 178, 255]));
+    }
+
+    /// SPEC-D.7.5: with the sun straight above the map's right is the
+    /// world's x, and a lid throws its shadow straight down.
+    #[test]
+    fn spec_d_7_5_a_sun_straight_above_casts_straight_down() {
+        let mut sc = scene();
+        sc.sun_dir = [0.0, 1.0, 0.0];
+        // The eye 10 above the floor, looking straight down (as in
+        // `spec_d_7_5_the_sun_casts_shadows`).
+        sc.view = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 10.0];
+        let floor = quad(
+            [
+                [-9.0, 0.0, -9.0],
+                [9.0, 0.0, -9.0],
+                [9.0, 0.0, 9.0],
+                [-9.0, 0.0, 9.0],
+            ],
+            [0.0, 1.0, 0.0],
+            [255; 3],
+        );
+        // A lid 2 above the floor from x = 3 to 5: in the window from column
+        // 28 on, its shadow on the floor from column 25.6 on.
+        let lid = quad(
+            [
+                [3.0, 2.0, -1.0],
+                [5.0, 2.0, -1.0],
+                [5.0, 2.0, 1.0],
+                [3.0, 2.0, 1.0],
+            ],
+            [0.0, 1.0, 0.0],
+            [255; 3],
+        );
+        let img = draw_list(
+            &sc,
+            vec![floor, lid],
+            &[mesh(1, m3::RECEIVES), mesh(2, m3::CASTS)],
+            |_| {},
+        );
+        // Lit, sky and sun: 0.75 → 191; in the shadow, the sky alone: 64.
+        assert_eq!(img.pixel(22, 16), Some([191, 191, 191, 255]));
+        assert_eq!(img.pixel(26, 16), Some([64, 64, 64, 255]));
+    }
+
+    /// SPEC-D.7.5: `S` is the share of the 3 x 3 texels round the point's
+    /// texel that are not nearer the sun, a neighbour outside the map
+    /// taken from the nearest texel in it.
+    #[test]
+    fn spec_d_7_5_a_share_of_nine_texels() {
+        let at = |x: usize, y: usize| {
+            [
+                (x as f32 + 0.5) / SHADOW as f32,
+                (y as f32 + 0.5) / SHADOW as f32,
+                0.5,
+            ]
+        };
+        let mut map = ShadowMap {
+            depth: vec![1.0; SHADOW * SHADOW],
+        };
+        for y in 0..SHADOW {
+            map.depth[y * SHADOW + 1024] = 0.0;
+        }
+        assert_eq!(map.lit(at(1023, 500), 0.0005), 6.0 / 9.0);
+        assert_eq!(map.lit(at(1000, 500), 0.0005), 1.0);
+        let mut map = ShadowMap {
+            depth: vec![1.0; SHADOW * SHADOW],
+        };
+        map.depth[0] = 0.0;
+        // Four of the nine neighbours of texel (0, 0) are it.
+        assert_eq!(map.lit(at(0, 0), 0.0005), 5.0 / 9.0);
+    }
+
+    /// Review 0034, finding 8: an image coordinate far out, or not a
+    /// number, wraps without overflowing.
+    #[test]
+    fn a_huge_image_coordinate_wraps() {
+        let img = RgbaImage {
+            width: 2,
+            height: 2,
+            data: vec![9; 16],
+        };
+        let mips = Mips::new(&img);
+        assert_eq!(mips.sample(1.0e30, -1.0e30, 0.0), [9.0 / 255.0; 3]);
+        // Not a number gives not a number, which is drawn black; what
+        // matters is that it does not panic in a debug build.
+        for (u, v) in [
+            (f32::NAN, 0.5),
+            (f32::INFINITY, 0.0),
+            (0.5, f32::NEG_INFINITY),
+        ] {
+            let _ = mips.sample(u, v, 0.0);
+        }
     }
 }
