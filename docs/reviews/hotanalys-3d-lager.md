@@ -5,8 +5,9 @@ importer, `m3_model`, `m3_drop`, `dl_scene` och `dl_mesh`, och två opkoder, `SC
 och `MESH` (0x0B, 72 byte). Normativ text finns i `SPEC.md` bilaga D.4–D.7. Förslaget och facit
 finns i `docs/3d-lager/README.md`.
 
-Testerna som nämns här är backloggen. De är ignorerade tills koden finns, och den här sidan säger
-vilket test som ska bevisa varje begränsning.
+Testerna som nämns här är backloggen. Ett test som ännu inte kan köras är ignorerat med ett skäl,
+och den här sidan säger vilket test som ska bevisa varje begränsning. Granskning 0034 rättade
+testnamnen och påståendet om arbetets tak (punkt 3).
 
 ## Vad
 
@@ -61,8 +62,15 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
    - Per instans: högst 4 096 levande modeller och 64 MiB modeller.
    - Byten kostar bränsle, och varje triangel 8. En frame med en miljon trianglar kostar alltså
      8 miljoner, hela budgeten (SPEC-5.3.3).
-   - Skuggkartan är alltid 2048 × 2048, och proverna är fyra per pixel i fönstret. Arbetet växer
-     med trianglarna och fönstret, och båda har tak.
+   - Skuggkartan är alltid 2048 × 2048, och proverna är fyra per pixel i fönstret.
+   - **Arbetet att rita har ännu inget tak (granskning 0034, fynd 2).** Avgiften räknar trianglar,
+     men arbetet är trianglar gånger pixlar. En miljon trianglar över hela fönstret tar timmar i
+     referensen, och en tom `SCENE` kostar 36–147 ms. Taket kommer som SPEC-D.4.6 innan
+     huvudprocessen får modeller (steg 8 i `docs/notes/3d-lager.md`):
+     - lagret räknas mot rasteriseringens budget i SPEC-5.3.3, före listans övriga opkoder;
+     - varje triangel kostar en enhet per pixel i sin ruta i fönstret, och per texel i sin ruta i
+       skuggkartan när den kastar skugga;
+     - det som inte ryms ritas inte och levereras som `KIND_BUDGET`.
    - Trianglar klipps mot `near` och `far` innan de projiceras (SPEC-D.7.1), så ingen punkt delas
      med noll eller hamnar oändligt långt bort.
 4. **Inget som inte är ändligt når grafikkortet.** Varje tal i en modell, en `SCENE` och en `MESH` är
@@ -86,10 +94,10 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
 
 | Begränsning | Test |
 | --- | --- |
-| 1 | `spec_d_5_1_m3_model_refuses_what_is_not_a_model` och `spec_d_5_4_dl_mesh_refuses_a_bad_model_or_image` (vy-runtime) |
-| 2 | `spec_d_6_3_the_drawer_trusts_no_list` (vy-render) och `a_forged_model_is_refused_by_the_main_process` (vy-shell) |
-| 3 | `spec_d_4_3_a_list_holds_at_most_4096_meshes`, `spec_d_4_4_an_instance_holds_at_most_64_mib_of_models` och `spec_d_4_5_triangles_are_charged` (vy-runtime) |
-| 4 | `spec_d_6_1_scene_values_are_checked` (vy-dl) och `spec_d_7_1_triangles_are_clipped_before_they_are_projected` (vy-render) |
-| 5 | `spec_d_7_7_the_reference_draws_the_facit` (vy-render) och `the_3d_layer_draws_the_facit` (vy-cli) |
-| 6 | `spec_d_5_2_a_dropped_id_never_comes_back` (vy-runtime) |
+| 1 | `spec_d_5_1_m3_model_gives_ids_and_refuses_what_is_not_a_model` och `spec_d_5_4_dl_mesh_refuses_a_bad_model_or_image` (vy-runtime), `spec_d_5_1_m3_model_refuses_what_is_not_a_model` (vy-render) |
+| 2 | `spec_d_6_3_the_drawer_trusts_no_list` (vy-render) och `a_forged_model_is_refused_by_the_main_process` (vy-shell, ignorerat tills huvudprocessen får modeller i steg 8) |
+| 3 | `spec_d_4_3_a_list_holds_at_most_4096_meshes_and_a_million_triangles` (vy-dl), `spec_d_4_4_an_instance_holds_at_most_4096_models_and_64_mib` (vy-render) och `spec_d_4_5_models_bytes_and_triangles_are_charged` (vy-runtime); taket för arbetet får sitt test med SPEC-D.4.6 |
+| 4 | `spec_d_6_1_scene_values_are_checked` och `spec_d_5_4_mesh_values_are_checked` (vy-dl), `spec_d_7_1_triangles_are_clipped_before_they_are_projected` (vy-render) |
+| 5 | `the_3d_layer_draws_the_facit` (vy-cli, ignorerat tills Hopp 3D har sina konformansfall) och referensens jämförelse med facit i `.github/workflows/koncept3d.yml` |
+| 6 | `spec_d_5_2_a_dropped_id_never_comes_back` (vy-runtime och vy-render) |
 | 7 | `spec_4_3_4_*` gäller också de nya importerna, genom `vy_abi::import_since` |

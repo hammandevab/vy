@@ -1,12 +1,16 @@
 # 3D-lagret – förslag med facit
 
-**Status:** ett förslag, som ägaren den 1 december 2026 har bett om att få byggt. Det står inte i `SPEC.md`, och inget av det finns i klienten. Ägaren
-har sett konceptbilderna (1 december 2026) och bett om två saker: att bilderna sparas som facit,
-så att lagret ser ut så här om det byggs, och ett prov som visar hur snabbt ett riktigt
-grafikkort ritar scenen och om det ritar samma bild.
+**Status:** under bygge i ABI 1.1, som inte är fryst. Reglerna står som normativ text i `SPEC.md`
+bilaga D.4–D.7, med hotanalysen `docs/reviews/hotanalys-3d-lager.md`. Kärnan finns i vy-abi, vy-dl,
+vy-runtime, vy-render (referensen i mjukvara) och vy-sdk. Kvar är taket för lagrets arbete,
+Hopp 3D, konformansfallen, GL-vägen och huvudprocessens modeller (`docs/notes/3d-lager.md`).
+Ägaren har sett konceptbilderna (1 december 2026) och bett om två saker: att bilderna sparas som
+facit, så att lagret ser ut så här när det byggs, och ett prov som visar hur snabbt ett riktigt
+grafikkort ritar scenen och om det ritar samma bild. Han har sagt ja till båda, och till att
+lagret byggs i 1.1 bredvid sprites. Frysningen av 1.1 beslutar han.
 
-Om förslaget blir av blir det en ny ABI-version med egna importer. Det kräver ett `spec:`-commit
-och en hotanalys per import (CLAUDE.md), och ägaren beslutar om det.
+Där den här sidan och `SPEC.md` skiljer sig gäller `SPEC.md`. Sidan beskriver facit: talen nedan
+är de facit ritades med.
 
 ## Facit
 
@@ -67,7 +71,8 @@ samma llvmpipe som ritade facit, är gränsen redan 0,01 %.
 Grafikprogrammen ligger i `tools/koncept3d/shaders/`. Facit och provet använder samma filer.
 
 5. **Djup**: en djupbuffert, så att det närmaste syns. Sidan sorterar ingenting.
-   - Det som ligger från 0,3 till 900 längs synlinjen syns, inget annat.
+   - Det som ligger från 0,3 till 900 längs synlinjen syns, inget annat. I `SPEC.md` väljer sidan
+     de två talen själv (`near` och `far` i `SCENE`); facit använder 0,3 och 900.
    - Båda sidorna av varje triangel ritas. Inget sorteras bort för att det vänder sig från ögat.
 6. **Kanter**: 4 × multisampling.
 7. **Ljus per bildpunkt**, exakt:
@@ -81,8 +86,11 @@ Grafikprogrammen ligger i `tools/koncept3d/shaders/`. Facit och provet använder
 8. **Skugga**: en skuggkarta på 2048 × 2048 från solen över skuggområdet. Den läses i 3 × 3
    punkter som medlas, så att kanten blir mjuk.
    - Kartan står vinkelrätt mot solen, med sin uppåtriktning mot världens y, och når 80 längs
-     solen åt båda hållen från områdets mitt.
-   - Punkten flyttas 0,035 längs normalen innan den slås upp.
+     solen åt båda hållen från områdets mitt. I `SPEC.md` väljer sidan räckvidden
+     (`shadow_reach`); facit använder 80.
+   - Punkten flyttas 0,035 längs normalen innan den slås upp. Talet är avrundat:
+     SPEC-D.7.5 säger `2,8 · shadow_r / 2048`, vilket blir 0,0355 för facits radie 26, och det är
+     det referensen och provet använder.
    - Djupet jämförs med en marginal på 0,0005, räknat i kartans djup från −80 till 80.
    - Utanför området blir det ingen skugga.
    - En olyst ritning kastar aldrig skugga, vad flaggan än säger.
