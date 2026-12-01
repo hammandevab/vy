@@ -98,3 +98,25 @@ Hopps, eftersom skalan togs vid fötterna, och inget test band arkens nummer til
 ordning, så ett ark med fel nummer hade bara gett en sprite som inte ritas. Det sista prövas nu i
 `the_sheets_are_what_the_script_made`.
 
+
+## Ägarens omdöme, 1 december 2026
+
+Ägaren spelade kopian på sin dator och tycker att Hopp är mycket snyggare: figurerna i kopian
+smälter ut, ser vridna ut mot världen och är inte lika skarpa. Han vill ha kvar Hopp som det är,
+vad som än händer med sprites.
+
+Det stämmer med hur bilderna görs. En sprite ritades en gång, i en storlek och från en vinkel, och
+skalas sedan om varje bild efter avståndet och fönstrets skala; kanterna, som redan är mjuka i
+arket, blir suddiga när bilden förminskas och trappiga när den förstoras. Ljuset och vinkeln är
+inbakade, så roboten ses inte exakt som marken under den. Hopp ritar varje yta på nytt i den
+storlek och från den vinkel kameran har just då.
+
+Följder:
+
+- `modules/hopp` ändras inte i utseende eller känsla utan ägarens ja (regeln står i `CLAUDE.md`).
+  Sedan v0.3.2 skiljer sig Hopp bara i budgetsiffran på raden nederst, som blev lägre när
+  avgiften per byte sänktes.
+- Kopian ligger kvar som det enda riktiga provet av `SPRITE` i ett spel. Den ändrar inget i Hopp.
+- Provet säger att sprites passar figurer som ritas i en fast storlek, som platt pixelgrafik i
+  hela multipler, och inte figurer som växer och krymper med avståndet. Det är underlag för
+  ägarens beslut om att låsa ABI 1.1, inte ett beslut.

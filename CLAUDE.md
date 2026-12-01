@@ -48,6 +48,9 @@ som 1.0-listningen, och `docs/ABI-1.0.md` är låst till sin SHA-256.
   på 200 rader, och vad det drar in transitivt.
 - **Ingen ny ABI-import utan hotanalys** – en sida i `docs/reviews/` med rubrikerna
   *Vad*, *Vem kan missbruka*, *Hur begränsas det*, *Test som bevisar begränsningen*.
+- **Hopp är ägarens spel.** Ändra inte hur `modules/hopp` ser ut eller känns utan ägarens uttryckliga
+  ja; prova en idé i en kopia, som `modules/hoppsprite`. Ägaren har spelat båda och föredrar Hopp
+  (`docs/notes/hoppsprite.md`).
 
 ## Grindar som varje PR måste passera
 
