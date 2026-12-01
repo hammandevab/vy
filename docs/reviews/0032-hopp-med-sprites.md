@@ -61,9 +61,8 @@ en Retina-skärm (fynd 6).
 **Hotbild.** Oförändrad. Ingen ny import och ingen ny capability. Sidan läser bara sina tre
 egna resurser.
 
-**Rekommendation.** **Merge.** Inget måste rättas först. Rätta gärna fynd 1 och 2 innan du
-spelar. Båda sitter i bildskriptet och kostar några rader och två rader till i arket. Annars blir
-din första bild av sprites sämre än Hopp av skäl som inte har med sprites att göra.
+**Rekommendation.** **Merge** av `50ae696..ecc5b9d`. Fynd 1–3 är rättade i `17f8cf7` och
+`ecc5b9d`, se Uppföljning nedan. Det som återstår är noteringar.
 
 ## Fynd
 
@@ -158,3 +157,79 @@ din första bild av sprites sämre än Hopp av skäl som inte har med sprites at
 - Windows-flödet. Jag har inte kört det. Jag har bara läst det och kontrollerat radslut och
   filnamn.
 - Hur skriptet beter sig med andra versioner av Pillow, NumPy eller zlib.
+
+## Uppföljning: rättningarna i 17f8cf7 och ecc5b9d
+
+Kört i `/tmp/review32` på `ecc5b9d`. Det här ingår i rättningarna:
+
+- **Bara sidan och testkod är ändrad.** Klienten, `SPEC.md` och Hopp har 0 ändrade rader. I
+  `vy-cli` är det bara testmodulen. `ecc5b9d` ändrar bara de 16 guldbilderna; träden är
+  desamma.
+- **Arken och modulen byggs om exakt.** Skriptet ger arken byte för byte. Min wasm har samma
+  SHA-256 som byggagentens.
+- **Allt är grönt.** Modulens 76 tester, de 16 fallen med 0,000 % avvikelse och `spec_trace`
+  (152 av 152) är gröna.
+- **Budgeten är oförändrad.** Dyraste bild 3,10 M, 1,6 under och 4,2 över, rasteriseringen 11 %.
+  I konformansen är det 2,81 M (35 %) och 14 %.
+
+1. **Rättat.** Raderna 5–7 är egna bilder.
+   - Varje rad i arket är byte för byte skriptets egen bild av det hållet.
+   - I alla fyra snedhållen ligger huvudets ljusa sida till vänster, som i resten av världen.
+   - I `hoppsprite-960x640@1.5-run` är huvudets högra halva nu mörk (136, 130, 114), som i Hopp.
+2. **Rättat.** Fienderna har nu Hopps färger exakt: gångaren (199, 89, 63) och (238, 106, 76),
+   taggfienden (63, 67, 112) och den som flyger (119, 89, 188). Skriptets ordning för `SHADE`
+   motsvarar Hopps sida för sida.
+3. **Rättat.** Alla fem mutanter som klarade sig fälls nu.
+   - **I modulen** fälls gångarens steg baklänges, myntet åt fel håll, fienden en bildpunkt för
+     lågt och fienderna 0,9 % för stora.
+   - **I `vy-cli`** fäller `hoppsprite_faces_the_way_its_rows_say` ett ark ritat spegelvänt och
+     ett ark med raderna ett steg förskjutna.
+   - **Två nya mutanter fälls också:** vingslagen baklänges och den gamla ihoptryckningen.
+   - Om luckan som är kvar, se fynd 12.
+4. **Rättat i höjd.** Roboten blir nu exakt lika låg som i Hopp, med formeln
+   (0,755 + 0,38·tall)/1,135. Men hela bilden trycks ihop jämnt: vid 0,7 blir huvud och fötter
+   omkring 10 % lägre. Texterna säger att "bara kroppen blir lägre", vilket är lite för mycket
+   sagt.
+5. **Delvis.** Robotens form stämmer nu bättre med Hopps, men den har blivit lite mindre.
+   - **Formen.** Huvudets ovansida är 20 bildpunkter hög mot Hopps 19; förut var den 15.
+     Underkanten ligger på 517 mot Hopps 516; förut låg den 6 bildpunkter för högt.
+   - **Men toppen ligger nu lägre.** Huvudets topp är 4 bildpunkter lägre än Hopps: 472 mot 468
+     i startbilden och 547 mot 543 i `run`.
+   - Se fynd 11.
+6. **Inte rättat, men beskrivet.** Trappstegen vid skala 2 står nu i `EXEMPEL.md` och i
+   anteckningen.
+7. **Rättat.** En sprite som värden nekar med `Resource` ger nu ingenting, och resten av bilden
+   ritas. Men se fynd 12.
+8. **Rättat.** Tabbar läses rätt, och bara `sprites` och `hoppsprite` hoppas över. Skriptet säger
+   fortfarande inte vilka den hoppar över.
+9. **Rättat.** Texterna i `RELEASING.md`, `release.yml`, `windows-prov.yml` och om lampan är
+   rättade. Skriptet nämner sina biblioteksversioner, och den döda koden är borta.
+10. **Rättat.** Gränsen i `five_levels` är 2,85; kvoten är 2,806.
+
+**Ankaret är detsamma överallt.** Skriptet och `sprites.rs` säger båda (40, 77). Ett test håller
+dem lika, och robotens test räknar med 77. Den lägsta bildpunkten i någon av de 48 rutorna ligger
+på rad 92 av 96, och den högsta på rad 8.
+
+**Nya fynd:**
+
+11. **Notering – Roboten är nu omkring 5 % mindre än Hopps.** Huvudet är 38 bildpunkter brett mot
+    40. Toppen ligger 4 bildpunkter lägre och fötterna 1–2 högre.
+    - **Varför.** Skalan tas vid fötterna, men huvudet står närmare ögat och blir därför större
+      i Hopp, omkring 3,5 %. Dessutom saknar bilden den sträckning på 1,1 % som perspektivet ger
+      när roboten ses snett nedifrån bildens mitt.
+    - **Förut** dolde den flackare vinkeln felet vid toppen.
+    - **Förslag.** Ta skalan på ungefär 0,6 enheter över fötterna, men behåll ankaret vid
+      fötterna.
+12. **Notering – Att `Resource` sväljs kan dölja ett felnumrerat ark.**
+    - **Mutanten.** Jag satte `FOE_SHEET` till `ResourceId(4)`. Den klarar alla 76 tester i
+      modulen, eftersom testvärden tar emot vilket positivt nummer som helst.
+    - **Bara två fall fäller den.** `course14-foes` fäller den med 0,319 % och `course8` på sitt
+      semantiska träd. Förut stannade bilden, och då hade alla fall fällt den.
+    - **Det märks ändå i loggen.** Värden skriver varje nekad sprite i sin logg.
+    - **Sidan räknar fel.** Sidan räknar kostnaden för en sprite också när den nekas, eftersom
+      `spent_sprite` anropas före anropet.
+    - **Fel storlek fångas redan.** Ett ark vars storlek inte stämmer stoppas av paketets
+      kontroll, oavsett.
+    - **Förslag.** Ett test som håller de tre `*_SHEET` mot ordningen av resurserna i utkastet.
+
+**Rekommendation efter uppföljningen:** **Merge.**
