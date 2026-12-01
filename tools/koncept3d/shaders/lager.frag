@@ -23,7 +23,7 @@ in vec3 v_col;
 in float v_depth;
 out vec4 f_color;
 
-// Regel 8: skuggkartan läst i 3 x 3 punkter och medlad; utanför området ingen skugga.
+// Rule 8: the shadow map read at 3 x 3 points and averaged; outside the area, no shadow.
 float shadow(vec3 n) {
     vec3 s = (u_light * vec4(v_world + n * 0.035, 1.0)).xyz * 0.5 + 0.5;
     if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0 || s.z > 1.0 || s.z < 0.0) {
@@ -51,7 +51,7 @@ void main() {
     if (u_unlit) {
         c = base;
     } else {
-        // Regel 7.
+        // Rule 7.
         vec3 l = normalize(u_sun_dir);
         vec3 v = normalize(u_eye - v_world);
         vec3 h = normalize(l + v);
@@ -63,7 +63,7 @@ void main() {
             c += u_sun * u_gloss * pow(max(dot(n, h), 0.0), 8.0 + 120.0 * u_gloss) * sh;
         }
     }
-    // Regel 9.
+    // Rule 9.
     float t = clamp((v_depth - u_fog_start) / (u_fog_full - u_fog_start), 0.0, 1.0) * u_fog_most;
     c = mix(c, u_fog, t);
     f_color = vec4(clamp(c, 0.0, 1.0), 1.0);

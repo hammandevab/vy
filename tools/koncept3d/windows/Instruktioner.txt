@@ -27,8 +27,12 @@ Rapporten är på engelska, som Vys loggrader.
 - GPU: vilket grafikkort och vilken drivrutin som ritade.
 - Compared with the facit: hur många bildpunkter som skiljer från facit.
   "Looks the same" betyder att högst 0,5 % av punkterna skiljer mer än lite.
-- Time per frame on the GPU: hur många millisekunder grafikkortet behövde för
-  en bild, i två storlekar. Vy har 8 ms för en hel bild av en sida.
+- Time per frame on the GPU: hur många millisekunder ditt grafikkort behövde
+  för 3D-lagrets del av en bild, i två storlekar. Talet gäller ditt kort, som
+  är mycket snabbare än Vys referensdator (en bärbar dator från 2020 med
+  inbyggd grafik). Det säger alltså inte om lagret ryms i Vys budget.
+- "frames a second in this test's own loop": hur många bilder provet hann
+  rita per sekund, med processorns del. Det är provets egen slinga, inte Vy.
 - FAILED: provet kunde inte rita. Raden säger varför.
 
 Mappen

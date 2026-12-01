@@ -14,6 +14,15 @@ Konceptet och provet för 3D-lagret, ett förslag. Förslaget, reglerna och faci
 | `prov/` | 3D-provet i Rust (OpenGL 3.3 core): jämför med facit, mäter tiden, visar scenen |
 | `windows/` | `.cmd` och instruktioner till Windows-paketet |
 
+## Beroenden
+
+- `rendera.py` behöver Python med NumPy, Pillow och moderngl. moderngl ger OpenGL från Python,
+  så att facit ritas med samma grafikprogram som provet. Det behövs bara för att rita om facit;
+  CI behöver det inte.
+- `scen.py` och `modeller.py` behöver bara NumPy.
+- `prov/` har en egen `Cargo.lock` och samma versioner av glow, glutin, glutin-winit, winit,
+  raw-window-handle och png som vy-shell redan bygger. Det drar inte in något nytt.
+
 ## Så görs facit om
 
 Facit är låst (CLAUDE.md, `the_3d_facit_is_pinned`), men kan göras om för att pröva att det går.

@@ -1,7 +1,9 @@
 //! The 3D layer of docs/3d-lager, in OpenGL 3.3 core: the shaders of
 //! `tools/koncept3d/shaders` (the facit was drawn with the same files), a
-//! 2048 x 2048 shadow map, a depth buffer and 4 x multisampling. Nothing
-//! else is switched on.
+//! 2048 x 2048 shadow map reaching 80 either way along the sun, a depth
+//! buffer seeing from 0.3 to 900, both sides of every triangle, 4 x
+//! multisampling, and images whose smaller sizes are made here. Nothing else
+//! is switched on; an unlit draw casts no shadow.
 
 use glow::HasContext;
 
@@ -74,6 +76,32 @@ unsafe fn compile(gl: &glow::Context, vert: &str, frag: &str) -> Result<glow::Pr
         return Err(format!("link: {}", gl.get_program_info_log(program)));
     }
     Ok(program)
+}
+
+/// Rule 2: an image and its smaller sizes down to 1 x 1, made here and not
+/// by the driver: each pixel the mean of 2 x 2 in the size above, rounded
+/// half up (`modeller.mip_levels` makes the facit's the same way).
+fn mip_levels(side: u32, rgb: &[u8]) -> Vec<(u32, Vec<u8>)> {
+    let mut out = vec![(side, rgb.to_vec())];
+    while out.last().unwrap().0 > 1 {
+        let (s, prev) = out.last().unwrap();
+        let (s, h) = (*s as usize, *s as usize / 2);
+        let mut next = vec![0u8; h * h * 3];
+        for y in 0..h {
+            for x in 0..h {
+                for c in 0..3 {
+                    let at = |yy: usize, xx: usize| u16::from(prev[(yy * s + xx) * 3 + c]);
+                    let sum = at(2 * y, 2 * x)
+                        + at(2 * y + 1, 2 * x)
+                        + at(2 * y, 2 * x + 1)
+                        + at(2 * y + 1, 2 * x + 1);
+                    next[(y * h + x) * 3 + c] = ((sum + 2) / 4) as u8;
+                }
+            }
+        }
+        out.push((h as u32, next));
+    }
+    out
 }
 
 /// A row-major 4 x 4 matrix as GL wants it, column by column.
@@ -310,19 +338,19 @@ impl Layer {
         for img in &scene.images {
             let t = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(t));
-            let side = img.side as i32;
-            gl.tex_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                glow::RGB8 as i32,
-                side,
-                side,
-                0,
-                glow::RGB,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(&img.rgb)),
-            );
-            gl.generate_mipmap(glow::TEXTURE_2D);
+            for (level, (side, rgb)) in mip_levels(img.side, &img.rgb).iter().enumerate() {
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    level as i32,
+                    glow::RGB8 as i32,
+                    *side as i32,
+                    *side as i32,
+                    0,
+                    glow::RGB,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(rgb)),
+                );
+            }
             gl.tex_parameter_i32(
                 glow::TEXTURE_2D,
                 glow::TEXTURE_MIN_FILTER,

@@ -1,9 +1,10 @@
-"""Det en Vy-sida skulle räkna ut själv: modellerna, bilderna och listan av ritningar
-för en bild av Hopps första bana, i 3D-lagret (REGLER.md).
+"""What a Vy page would work out itself: the models, the images and the list of draws
+of one frame of Hopp's first course, in the 3D layer of docs/3d-lager/README.md.
 
-Allt kommer ur världen som Hopp själv har (world.json, utskriven ur en kopia av
-modules/hopp) och ur Hopps färger (look.rs, actors.rs, scene.rs). Inget är hämtat
-utifrån och inget är målat för hand: varje modell och bild räknas fram här.
+Everything comes from the world Hopp has (world.json, written from a copy of
+modules/hopp) and from Hopp's colours (look.rs, actors.rs, scene.rs). Nothing is
+fetched from elsewhere and nothing is painted by hand: every model and image is
+worked out here.
 """
 
 import json
@@ -11,7 +12,7 @@ import math
 
 import numpy as np
 
-# Hopps färger för första banan (look.rs: ängarna om dagen) och figurens (actors.rs).
+# Hopp's colours for the first course (look.rs: the meadows by day) and the figure's (actors.rs).
 def rgb(c):
     return np.array([c[0] / 255.0, c[1] / 255.0, c[2] / 255.0], np.float32)
 
@@ -55,11 +56,11 @@ SPRING_BASE = rgb((0xB8, 0x44, 0x6F))
 SPRING_COIL = rgb((0xF4, 0xF6, 0xFF))
 
 SEA_Y = -26.0  # scene.rs
-TREE_FEET = []  # (x, y, z, storlek): fylls i av build, så att gräset under träden blir mörkare
+TREE_FEET = []  # (x, y, z, size): filled in by build, so that the grass under the trees is darker
 ISLE_THICK = 0.6  # course.rs
 
 
-# ---------------------------------------------------------------- brus
+# ---------------------------------------------------------------- noise
 
 def _hash(ix, iy, iz, seed):
     h = (ix * 374761393 + iy * 668265263 + iz * 1440662683 + seed * 2246822519) & 0xFFFFFFFF
@@ -69,7 +70,7 @@ def _hash(ix, iy, iz, seed):
 
 
 def vnoise(p, seed):
-    """Värdebrus 0–1 i tre dimensioner, `p` (N, 3)."""
+    """Value noise from 0 to 1 in three dimensions, `p` (N, 3)."""
     p = np.asarray(p, np.float64)
     i = np.floor(p).astype(np.int64)
     f = p - i
@@ -97,7 +98,7 @@ def fbm(p, seed, octaves=4):
 
 
 def tex_noise(size, cells, seed, octaves=5):
-    """Brus 0–1 som går runt i båda led: en bild som kan upprepas."""
+    """Noise from 0 to 1 that wraps both ways: an image that can repeat."""
     rng = np.random.default_rng(seed)
     out = np.zeros((size, size))
     amp, total = 1.0, 0.0
@@ -117,12 +118,23 @@ def tex_noise(size, cells, seed, octaves=5):
     return out / total
 
 
-# ---------------------------------------------------------------- bilder
+# ---------------------------------------------------------------- images
+
+def mip_levels(img):
+    """Rule 2: an image's smaller sizes down to 1 x 1, each pixel the mean of 2 x 2 in
+    the size above, rounded half up. `img` is (side, side, 3) uint8."""
+    out = [img]
+    while out[-1].shape[0] > 1:
+        a = out[-1].astype(np.uint16)
+        s = a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]
+        out.append(((s + 2) // 4).astype(np.uint8))
+    return out
+
 
 def textures():
-    """Bilderna sidan har i sitt paket: PNG, sidor som är 2-potenser."""
+    """The images the page has in its package: PNG, sides that are powers of two."""
     t = {}
-    # Gräs: fläckar och korta strån, ljust så att hörnens färg bär tonen.
+    # Grass: patches and short blades, light, so that the vertices' colour carries the tone.
     n = tex_noise(256, 4, 11)
     fine = tex_noise(256, 32, 12, 3)
     g = 0.86 + 0.10 * n + 0.06 * (fine - 0.5)
@@ -133,22 +145,22 @@ def textures():
         shade = rng.choice([-0.10, 0.07])
         for k in range(length):
             g[(y - k) % 256, (x + (k // 3)) % 256] += shade * (1 - k / length)
-    t["gras"] = np.clip(np.stack([g, g, g], -1), 0, 1)
-    # Sten: lager på tvären och brus.
+    t["grass"] = np.clip(np.stack([g, g, g], -1), 0, 1)
+    # Rock: layers across, and noise.
     n = tex_noise(256, 4, 21)
     strata = 0.5 + 0.5 * np.sin((np.arange(256)[:, None] / 256 * 2 * np.pi * 7) + 2.5 * tex_noise(256, 3, 23))
     r = 0.78 + 0.12 * n + 0.08 * strata + 0.05 * (tex_noise(256, 32, 24, 2) - 0.5)
-    t["sten"] = np.clip(np.stack([r, r, r], -1), 0, 1)
-    # Bark: ränder på längden.
+    t["rock"] = np.clip(np.stack([r, r, r], -1), 0, 1)
+    # Bark: stripes along.
     n = tex_noise(128, 4, 31)
     lines = 0.5 + 0.5 * np.sin(np.arange(128)[None, :] / 128 * 2 * np.pi * 10 + 3 * tex_noise(128, 2, 32))
     b = 0.75 + 0.12 * n + 0.13 * lines
     t["bark"] = np.clip(np.stack([b, b, b], -1).repeat(1, 0), 0, 1)
-    # Löv: små fläckar.
+    # Leaves: small patches.
     n = tex_noise(256, 16, 41, 4)
     l = 0.80 + 0.22 * n
-    t["lov"] = np.clip(np.stack([l, l, l], -1), 0, 1)
-    # Den rörliga plattformens ovansida: kant, yta och två pilar, i Hopps färger.
+    t["leaves"] = np.clip(np.stack([l, l, l], -1), 0, 1)
+    # The top of the moving platform: edge, surface and two arrows, in Hopp's colours.
     s = 256
     img = np.zeros((s, s, 3))
     yy, xx = np.mgrid[0:s, 0:s] / s
@@ -159,14 +171,14 @@ def textures():
         o = 0.5 + k * 0.62 * 0.36
         a = (xx - o) / 0.36
         c = (yy - 0.5) / 0.36
-        # pilhuvudet från scene.rs, längs x
+        # the arrow head of scene.rs, along x
         arrow = (np.abs(c) <= 0.62) & (a <= 0.34 - 0.4 * np.abs(c) / 0.62 + 0.0) & (a >= 0.06 - 0.4 * np.abs(c) / 0.62)
         img[arrow & inner] = MOVER_MARK
-    t["pilar"] = img
+    t["arrows"] = img
     return {k: np.clip(v, 0, 1).astype(np.float32) for k, v in t.items()}
 
 
-# ---------------------------------------------------------------- modeller
+# ---------------------------------------------------------------- models
 
 class Mesh:
     def __init__(self):
@@ -194,7 +206,7 @@ class Mesh:
         N = np.concatenate([p[1] for p in self.parts])
         UV = np.concatenate([p[2] for p in self.parts])
         C = np.concatenate([p[3] for p in self.parts])
-        # Regel 1: hörnets färg är 8 bitar per kanal.
+        # Rule 1: a vertex's colour is 8 bits a channel.
         C = np.round(np.clip(C, 0.0, 1.0) * 255.0) / 255.0
         I = np.concatenate([p[4] for p in self.parts])
         V = np.concatenate([P, N, UV, C, np.ones((len(P), 1), np.float32)], 1).astype(np.float32)
@@ -223,7 +235,7 @@ def axis_coords(h, r, k=4, step=None):
 
 
 def rounded_box(half, r, color_fn, steps=(None, None, None), uv_scale=1.0, faces=range(6), k=4):
-    """En låda med rundade kanter, i sitt eget läge (mitten i origo)."""
+    """A box with rounded edges, in its own place (its middle at the origin)."""
     half = np.asarray(half, np.float64)
     r = min(r, *(half * 0.999))
     coords = [axis_coords(half[a], r, k, steps[a]) for a in range(3)]
@@ -258,10 +270,10 @@ def moved(mesh, offset):
 
 
 def lathe(profile, segments, color, axis="y", uv_v=None):
-    """Ett varv runt en axel av profilen [(r, h), ...]."""
+    """The profile [(r, h), ...] turned once about an axis."""
     prof = np.asarray(profile, np.float64)
     ang = np.linspace(0, 2 * np.pi, segments + 1)
-    # profilens normaler i (r, h)-planet
+    # the profile's normals in the (r, h) plane
     d = np.gradient(prof, axis=0)
     pn = np.stack([d[:, 1], -d[:, 0]], 1)
     pn /= np.maximum(np.linalg.norm(pn, axis=1, keepdims=True), 1e-9)
@@ -320,14 +332,14 @@ def sphere(r, sub, color, squash=(1, 1, 1)):
     return m
 
 
-# ---------------------------------------------------------------- öarna
+# ---------------------------------------------------------------- islands
 
 def keel_depth(w, d):
     return 0.55 + 0.7 * min(w, d)
 
 
 def island(cx, cz, w, d, top, thick, keel, seed, tiles=True, fine=True):
-    """Ön: grästopp och sidor (en rundad låda), och klippan under."""
+    """An island: grass top and sides (a rounded box), and the rock under it."""
     hw, hd, ht = w / 2, d / 2, thick / 2
     centre = np.array([cx, top - ht, cz])
     tile = w / max(1, round(w / 1.5))
@@ -343,10 +355,10 @@ def island(cx, cz, w, d, top, thick, keel, seed, tiles=True, fine=True):
         wob = fbm(np.stack([x * 0.7, z * 0.7, np.full(len(P), seed * 0.37)], 1), seed + 3)
         base = base * (0.96 + 0.08 * wob[:, None])
         e = np.clip((0.17 - edge_dist) / 0.05, 0, 1)[:, None]
-        down = (np.clip((0.92 - N[:, 1]) / 0.5, 0, 1) * 0.7)[:, None]  # rundningen ned mot sidan
+        down = (np.clip((0.92 - N[:, 1]) / 0.5, 0, 1) * 0.7)[:, None]  # the rounding down to the side
         col = base * (1 - e) + EDGE * e
         col = col * (1 - down) + LIP * down
-        # förbakat: mörkare under träden (sidan räknar ut det en gång)
+        # baked: darker under the trees (the page works it out once)
         y = P[:, 1] + centre[1]
         occl = np.ones(len(P))
         for tx_, ty_, tz_, ts_ in TREE_FEET:
@@ -365,7 +377,7 @@ def island(cx, cz, w, d, top, thick, keel, seed, tiles=True, fine=True):
         wall = WALL * (0.84 + 0.16 * np.clip((y - (top - thick)) / thick, 0, 1))[:, None]
         return LIP * (1 - soft) + wall * soft * 1.0 + 0 * lip[:, None]
 
-    # nära ögat tätt, långt bort glest: sidan väljer själv hur fint den delar sina modeller
+    # dense near the eye, sparse far off: the page chooses how finely it divides its models
     ts, ss = ((0.1, 0.06, 0.1), (0.12, 0.06, 0.12)) if fine else ((0.3, 0.3, 0.3), (0.3, 0.15, 0.3))
     top_m = rounded_box((hw, ht, hd), 0.07, top_colour, steps=ts, uv_scale=0.5, faces=[2], k=4 if fine else 2)
     side_m = rounded_box((hw, ht, hd), 0.07, side_colour, steps=ss, uv_scale=0.6, faces=[0, 1, 3, 4, 5], k=4 if fine else 2)
@@ -375,27 +387,27 @@ def island(cx, cz, w, d, top, thick, keel, seed, tiles=True, fine=True):
 
 
 def keel_mesh(cx, cz, hw, hd, y0, depth, seed):
-    """Klippan under en ö: från öns kant ned till en spets som lutar, med brus."""
+    """The rock under an island: from the island's edge down to a leaning tip, with noise."""
     rings, segs = 18, 64
     m_size = min(hw, hd) * 2
     rng = np.random.default_rng(seed)
     lean = (rng.random(2) - 0.5) * 0.25 * m_size
     ang = np.linspace(0, 2 * np.pi, segs + 1)
     ca, sa = np.cos(ang), np.sin(ang)
-    # en rundad rektangel som kontur
+    # a rounded rectangle as the outline
     px = np.sign(ca) * np.abs(ca) ** 0.5
     pz = np.sign(sa) * np.abs(sa) ** 0.5
     P = []
     for k in range(rings + 1):
         t = k / rings
-        # bred först, sedan smal: Hopps två stycken, men mjukt
+        # wide first, then narrow: Hopp's two pieces, but smooth
         f = (1 - t) ** 1.25 * (1 - 0.18 * math.sin(t * math.pi) ** 2) * 0.96
         y = y0 + 0.03 - depth * (t ** 0.92)
         x = cx + lean[0] * t + px * hw * f
         z = cz + lean[1] * t + pz * hd * f
         P.append(np.stack([x, np.full_like(x, y), z], 1))
     P = np.concatenate(P)
-    # brus utåt, mer längre ned
+    # noise outwards, more further down
     q = np.stack([P[:, 0] * 1.6, P[:, 1] * 1.6, P[:, 2] * 1.6], 1)
     n1 = fbm(q, seed + 7, 4) - 0.5
     radial = np.stack([P[:, 0] - cx, np.zeros(len(P)), P[:, 2] - cz], 1)
@@ -405,12 +417,12 @@ def keel_mesh(cx, cz, hw, hd, y0, depth, seed):
     amp = (0.10 + 0.45 * tt) * min(1.2, 0.35 * m_size)
     P = P + radial * (n1 * amp)[:, None] * (rl > 1e-6)
     P[:, 1] += (fbm(q * 0.7, seed + 9, 3) - 0.5) * 0.25 * tt
-    # spetsen samlas i en punkt
+    # the tip gathers in one point
     tip = P[-(segs + 1):].mean(0)
     P[-(segs + 1):] = tip
     I = grid_indices(rings + 1, segs + 1)
     N = vertex_normals(P, I)
-    # utåt: normalen ska peka bort från mitten
+    # outwards: the normal points away from the middle
     out = P - np.array([cx, P[:, 1].mean(), cz])
     flip = (N * out).sum(1) < 0
     if flip.mean() > 0.5:
@@ -434,7 +446,7 @@ def vertex_normals(P, I):
 
 
 def grass(cx, cz, w, d, top, density, seed):
-    """Strån och blommor på en ötopp."""
+    """Blades of grass and flowers on an island's top."""
     rng = np.random.default_rng(seed)
     area = w * d
     n = int(area * density)
@@ -458,7 +470,7 @@ def grass(cx, cz, w, d, top, density, seed):
     N[...] = (0, 1, 0)
     m = Mesh()
     m.add(P.reshape(-1, 3), N.reshape(-1, 3), np.zeros((n * 3, 2)), C.reshape(-1, 3), np.arange(n * 3).reshape(-1, 3))
-    # blommor: fyra blad runt en mitt, platta, som Hopps prickar
+    # flowers: four petals round a middle, flat, like Hopp's specks
     k = int(area * min(density, 160) / 70)
     fx = cx + (rng.random(k) - 0.5) * (w - 0.3)
     fz = cz + (rng.random(k) - 0.5) * (d - 0.3)
@@ -476,16 +488,16 @@ def grass(cx, cz, w, d, top, density, seed):
         Cc = np.repeat(pick[i][None], 5, 0)
         Cc[0] = np.array([1.0, 0.8, 0.3])
         m.add(Pp, np.tile([0, 1, 0], (5, 1)), np.zeros((5, 2)), Cc, [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1]])
-        # stjälk
+        # stalk
         s = np.array([[fx[i] - 0.004, top, fz[i]], [fx[i] + 0.004, top, fz[i]], [fx[i], y, fz[i]]])
         m.add(s, np.tile([0, 1, 0], (3, 1)), np.zeros((3, 2)), np.repeat(BLADES[0][None], 3, 0), [[0, 1, 2]])
     return m
 
 
-# ---------------------------------------------------------------- träd, figur, mynt, flaggor
+# ---------------------------------------------------------------- trees, figure, coins, flags
 
 def tree_models(size, bloom, seed):
-    """Stam och krona i trädets eget läge (foten i origo)."""
+    """Trunk and crown in the tree's own place (its foot at the origin)."""
     s = size
     trunk = lathe([(0.0, 0.0), (0.085 * s, 0.0), (0.075 * s, 0.3 * s), (0.06 * s, 0.62 * s), (0.0, 0.62 * s)], 12, BARK, uv_v=2.0)
     dark, light = BLOOM if bloom else LEAF
@@ -512,7 +524,7 @@ def tree_models(size, bloom, seed):
 
 
 def robot(pos):
-    """Hopps figur stående, med delarna ur actors.rs, som rundade lådor."""
+    """Hopp's figure standing, with the parts of actors.rs, as rounded boxes."""
     parts = {}
 
     def box(name, centre, half, colour, r=0.035):
@@ -521,35 +533,35 @@ def robot(pos):
 
     tall = 1.0
     body_y = 0.14 + 0.19 * tall
-    box("fot_v", [-0.13, 0.07, 0], [0.085, 0.07, 0.13], FOOT, 0.04)
-    box("fot_h", [0.13, 0.07, 0], [0.085, 0.07, 0.13], FOOT, 0.04)
-    box("kropp", [0, body_y, 0], [0.24, 0.19, 0.2], BODY, 0.05)
-    box("balte", [0, body_y - 0.02, 0], [0.247, 0.03, 0.207], BELT, 0.02)
-    box("packning", [0, 0.14 + 0.22, -0.26], [0.15, 0.13, 0.06], PACK, 0.035)
-    box("arm_v", [-0.295, body_y + 0.02, 0], [0.05, 0.12, 0.06], BODY, 0.04)
-    box("arm_h", [0.295, body_y + 0.02, 0], [0.05, 0.12, 0.06], BODY, 0.04)
+    box("foot_l", [-0.13, 0.07, 0], [0.085, 0.07, 0.13], FOOT, 0.04)
+    box("foot_r", [0.13, 0.07, 0], [0.085, 0.07, 0.13], FOOT, 0.04)
+    box("body", [0, body_y, 0], [0.24, 0.19, 0.2], BODY, 0.05)
+    box("belt", [0, body_y - 0.02, 0], [0.247, 0.03, 0.207], BELT, 0.02)
+    box("pack", [0, 0.14 + 0.22, -0.26], [0.15, 0.13, 0.06], PACK, 0.035)
+    box("arm_l", [-0.295, body_y + 0.02, 0], [0.05, 0.12, 0.06], BODY, 0.04)
+    box("arm_r", [0.295, body_y + 0.02, 0], [0.05, 0.12, 0.06], BODY, 0.04)
     head_y = 0.14 + 0.38 * tall + 0.18
-    box("huvud", [0, head_y, 0], [0.21, 0.18, 0.2], HEAD, 0.06)
-    box("visir", [0, head_y + 0.02, 0.17], [0.16, 0.09, 0.04], DARK, 0.03)
+    box("head", [0, head_y, 0], [0.21, 0.18, 0.2], HEAD, 0.06)
+    box("visor", [0, head_y + 0.02, 0.17], [0.16, 0.09, 0.04], DARK, 0.03)
     glow = {}
-    for side, name in ((-1, "oga_v"), (1, "oga_h")):
+    for side, name in ((-1, "eye_l"), (1, "eye_r")):
         m = rounded_box([0.032, 0.05, 0.01], 0.008, lambda P, N, f: np.repeat(EYE_LIT[None], len(P), 0), k=2)
         glow[name] = moved(m, np.asarray(pos) + np.array([side * 0.08, head_y + 0.025, 0.21]))
     lamp = rounded_box([0.045, 0.045, 0.008], 0.01, lambda P, N, f: np.repeat(GOLD_LIGHT[None], len(P), 0), k=2)
-    glow["lampa"] = moved(lamp, np.asarray(pos) + np.array([0, 0.39, -0.325]))
-    # antennen: ett tunt rör och en knopp som lyser
+    glow["lamp"] = moved(lamp, np.asarray(pos) + np.array([0, 0.39, -0.325]))
+    # the antenna: a thin tube and a knob that glows
     top = head_y + 0.18
     stick = lathe([(0.0, 0.0), (0.012, 0.0), (0.012, 0.2), (0.0, 0.2)], 8, DARK)
-    # luta röret bakåt: från (0, top, 0) till (0, top+0.2, -0.05)
+    # lean the tube back: from (0, top, 0) to (0, top+0.2, -0.05)
     a = math.atan2(-0.05, 0.2)
     R = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]], np.float32)
     s2 = Mesh()
     for P, N, UV, C, I in stick.parts:
         s2.parts.append(((P @ R.T) + np.asarray(pos, np.float32) + np.array([0, top, 0], np.float32), N @ R.T, UV, C, I))
     s2.n = stick.n
-    parts["antenn"] = s2
+    parts["antenna"] = s2
     knob = sphere(0.05, 2, GOLD)
-    glow["knopp"] = moved(knob, np.asarray(pos) + np.array([0, top + 0.2, -0.05]))
+    glow["knob"] = moved(knob, np.asarray(pos) + np.array([0, top + 0.2, -0.05]))
     return parts, glow
 
 
@@ -573,7 +585,7 @@ def flag(foot, on, clock):
     ball = moved(sphere(0.05, 1, POLE), (0, 1.32, 0))
     pole.extend(ball)
     pole = moved(pole, foot)
-    # tyget: ett nät som vågar, med två sidor
+    # the cloth: a waving mesh, with two sides
     nu, nv = 16, 8
     u = np.linspace(0, 1, nu)
     v = np.linspace(0, 1, nv)
@@ -595,8 +607,8 @@ def flag(foot, on, clock):
 
 
 def mover(mn, mx):
-    """Den rörliga plattformen ur scene.rs: stål, en orange kant, ovansidan med pilar,
-    munstycket under och lågan."""
+    """The moving platform of scene.rs: steel, an orange rim, the top with arrows,
+    the nozzle under it and the flame."""
     cx, cz = (mn[0] + mx[0]) / 2, (mn[2] + mx[2]) / 2
     w, d = mx[0] - mn[0], mx[2] - mn[2]
     y = mx[1]
@@ -605,7 +617,7 @@ def mover(mn, mx):
     steel = moved(rounded_box((w / 2, (y - 0.2 - mn[1]) / 2, d / 2), 0.05, one(STEEL), steps=(0.2, 0.2, 0.2)), (cx, (mn[1] + y - 0.2) / 2, cz))
     rim = moved(rounded_box((w / 2 + 0.01, 0.1, d / 2 + 0.01), 0.05, one(MOVER_RIM), steps=(0.2, 0.1, 0.2), faces=[0, 1, 3, 4, 5]), (cx, y - 0.1, cz))
     topm = moved(rounded_box((w / 2 + 0.01, 0.1, d / 2 + 0.01), 0.05, one(np.array([1, 1, 1], np.float32)), steps=(0.1, 0.1, 0.1), faces=[2], uv_scale=1.0), (cx, y - 0.1, cz))
-    # bilden täcker ovansidan precis en gång
+    # the image covers the top exactly once
     for i, (P, N, UV, C, I) in enumerate(topm.parts):
         UV = np.stack([(P[:, 0] - (cx - w / 2)) / w, (P[:, 2] - (cz - d / 2)) / d], 1).astype(np.float32)
         topm.parts[i] = (P, N, UV, C, I)
@@ -668,15 +680,15 @@ def cloud(at, size, seed, sub=2):
         b = sphere(r, sub, colour, squash=(1.0, 0.62, 0.8))
         for P, N, UV, C, I in b.parts:
             P = P + off
-            P[:, 1] = np.maximum(P[:, 1], 0.0)  # platt undersida
+            P[:, 1] = np.maximum(P[:, 1], 0.0)  # flat underside
             m.parts.append((P.astype(np.float32), N, UV, C, I + m.n))
         m.n += b.n
     return moved(m, at)
 
 
 def sea(eye):
-    """Havet: ett nät kring ögat, tätt nära och glest långt bort, med vågor i hörnen.
-    Färgen mot diset långt bort räknas in i hörnen, som Hopp gör med sina band."""
+    """The sea: a mesh round the eye, dense near and sparse far off, with waves in its
+    vertices. The colour towards the haze far off is in the vertices, as Hopp does with its bands."""
     K, S = 130, 256
     r = 700.0 * (np.linspace(0, 1, K + 1) ** 2.4)
     a = np.linspace(0, 2 * np.pi, S + 1)
@@ -705,11 +717,11 @@ def sea(eye):
     return m
 
 
-# ---------------------------------------------------------------- bilden
+# ---------------------------------------------------------------- the frame
 
 def sky_dome(eye, fog_most):
-    """Himlen: en stor kupol kring ögat, olyst, med Hopps toning. Dimman (regel 9) lägger
-    `fog_most` dis över den, så färgen räknas fram så att resultatet blir Hopps."""
+    """The sky: a large unlit dome round the eye, with Hopp's gradient. The fog (rule 9)
+    lays `fog_most` of haze over it, so the colour is worked out to come out as Hopp's."""
     high, low = rgb((0x74, 0xC4, 0xFF)), rgb((0xDD, 0xF2, 0xFF))
     m = sphere(850.0, 3, lambda P, N: np.zeros((len(P), 3), np.float32))
     for i, (P, N, UV, C, I) in enumerate(m.parts):
@@ -724,11 +736,11 @@ def build(world_path, view="hopp"):
     w = json.load(open(world_path))
     clock = w["clock"]
     tex = textures()
-    draws = []  # (namn, mesh, matris 3x4, material)
+    draws = []  # (name, mesh, 3 x 4 matrix, material)
     I34 = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], np.float32)
 
     def draw(name, mesh, mat, matrix=I34):
-        # Regel 1: högst 65 536 hörn per modell; en större delas i flera.
+        # Rule 1: at most 65 536 vertices a model; a larger one is split.
         chunk, k, offset = Mesh(), 0, 0
         for part in mesh.parts:
             P, N, UV, C, I = part
@@ -759,11 +771,11 @@ def build(world_path, view="hopp"):
             blades.extend(grass(cx, cz, wd, dp, mx[1], 500 if i == 0 else 160, 200 + i))
         elif s["kind"] == "mover":
             body, topm, flame = mover(mn, mx)
-            draw(f"plattform {i}", body, dict(gloss=0.35))
-            draw(f"plattform {i} ovansida", topm, dict(texture="pilar", gloss=0.2))
-            draw(f"låga {i}", flame, dict(unlit=True, shadow=False))
+            draw(f"platform {i}", body, dict(gloss=0.35))
+            draw(f"platform {i} top", topm, dict(texture="arrows", gloss=0.2))
+            draw(f"flame {i}", flame, dict(unlit=True, shadow=False))
         elif s["kind"] == "spring":
-            draw(f"fjäder {i}", spring(mn, mx), dict(gloss=0.4))
+            draw(f"spring {i}", spring(mn, mx), dict(gloss=0.4))
     for n, isle in enumerate(w["isles"]):
         keel = keel_depth(isle["w"], isle["d"])
         t, sd, rk = island(isle["x"], isle["z"], isle["w"], isle["d"], isle["top"], ISLE_THICK, keel, 300 + n, fine=isle["near"])
@@ -772,56 +784,56 @@ def build(world_path, view="hopp"):
         rocks.extend(rk)
         if isle["near"]:
             blades.extend(grass(isle["x"], isle["z"], isle["w"], isle["d"], isle["top"], 45, 400 + n))
-    draw("öarnas ovansidor", tops, dict(texture="gras", gloss=0.04))
-    draw("öarnas sidor", sides, dict(texture="sten", gloss=0.08))
-    draw("klipporna", rocks, dict(texture="sten", gloss=0.1))
-    draw("gräs och blommor", blades, dict(gloss=0.0))
+    draw("island tops", tops, dict(texture="grass", gloss=0.04))
+    draw("island sides", sides, dict(texture="rock", gloss=0.08))
+    draw("rocks", rocks, dict(texture="rock", gloss=0.1))
+    draw("grass and flowers", blades, dict(gloss=0.0))
 
     for n, t in enumerate(w["trees"]):
         trunk, crown = tree_models(t["size"], t["bloom"], 500 + n)
         at = t["at"]
         M = np.array([[1, 0, 0, at[0]], [0, 1, 0, at[1]], [0, 0, 1, at[2]]], np.float32)
-        draw(f"träd {n} stam", trunk, dict(texture="bark", gloss=0.05), M)
-        draw(f"träd {n} krona", crown, dict(texture="lov", gloss=0.12), M)
+        draw(f"tree {n} trunk", trunk, dict(texture="bark", gloss=0.05), M)
+        draw(f"tree {n} crown", crown, dict(texture="leaves", gloss=0.12), M)
 
-    # Figuren laddas upp en gång i sitt eget läge och ställs med en matris per del,
-    # så som den skulle röras när den springer.
+    # The figure is uploaded once in its own place and posed with a matrix a part,
+    # as it would move when it runs.
     parts, glow = robot([0.0, 0.0, 0.0])
     pos = w["figure"]["pos"]
-    turn = math.pi if view == "nara" else 0.0  # närbilden: figuren har vänt sig mot ögat
+    turn = math.pi if view == "near" else 0.0  # the close view: the figure has turned to the eye
     Mr = np.array([[math.cos(turn), 0, math.sin(turn), pos[0]], [0, 1, 0, pos[1]], [-math.sin(turn), 0, math.cos(turn), pos[2]]], np.float32)
-    gloss = dict(huvud=0.45, visir=0.9, kropp=0.5, balte=0.3, packning=0.4, arm_v=0.5, arm_h=0.5, fot_v=0.3, fot_h=0.3, antenn=0.4)
+    gloss = dict(head=0.45, visor=0.9, body=0.5, belt=0.3, pack=0.4, arm_l=0.5, arm_r=0.5, foot_l=0.3, foot_r=0.3, antenna=0.4)
     for name, m in parts.items():
-        draw(f"figuren: {name}", m, dict(gloss=gloss.get(name, 0.3)), Mr)
+        draw(f"figure: {name}", m, dict(gloss=gloss.get(name, 0.3)), Mr)
     for name, m in glow.items():
-        draw(f"figuren: {name}", m, dict(unlit=True), Mr)
+        draw(f"figure: {name}", m, dict(unlit=True), Mr)
 
     for n, c in enumerate(w["coins"]):
-        draw(f"mynt {n}", coin(c, 0.45 * math.sin(n * 1.7)), dict(gloss=0.85, tint=(1.25, 1.25, 1.25)))
+        draw(f"coin {n}", coin(c, 0.45 * math.sin(n * 1.7)), dict(gloss=0.85, tint=(1.25, 1.25, 1.25)))
 
     for i, s in enumerate(w["slabs"]):
         if s["check"]:
             mn, mx = s["min"], s["max"]
             foot = [mn[0] + 0.5, mx[1], mx[2] - 0.5]
             pole, cloth = flag(foot, i == 0, clock)
-            draw(f"flagga {i} stång", pole, dict(gloss=0.3))
-            draw(f"flagga {i} tyg", cloth, dict(gloss=0.1))
+            draw(f"flag {i} pole", pole, dict(gloss=0.3))
+            draw(f"flag {i} cloth", cloth, dict(gloss=0.1))
 
     g = w["slabs"][w["goal"]]
     steps, gem = beacon(g, clock)
-    draw("fyren", steps, dict(gloss=0.2))
-    draw("fyrens sten", gem, dict(gloss=0.9))
+    draw("beacon", steps, dict(gloss=0.2))
+    draw("beacon gem", gem, dict(gloss=0.9))
 
     clouds = Mesh()
     for c in w["clouds"]:
         dz = c["at"][2] - w["eye"][2]
         clouds.extend(cloud(c["at"], c["size"], c["seed"], 2 if dz < 45 else 1))
-    draw("molnen", clouds, dict(gloss=0.0, receive=False))
-    draw("havet", sea(w["eye"]), dict(gloss=0.55, shadow=False, receive=False))
-    draw("himlen", sky_dome(w["eye"], 0.62), dict(unlit=True, shadow=False))
+    draw("clouds", clouds, dict(gloss=0.0, receive=False))
+    draw("sea", sea(w["eye"]), dict(gloss=0.55, shadow=False, receive=False))
+    draw("sky", sky_dome(w["eye"], 0.62), dict(unlit=True, shadow=False))
 
     eye, tilt, yaw = w["eye"], w["tilt"], 0.0
-    if view == "nara":
+    if view == "near":
         eye, tilt, yaw = [0.8, 1.15, -3.7], [0.208, 0.978], -0.288
     frame = dict(
         size=w["size"], eye=eye, focal=w["focal"], centre=w["centre"], tilt=tilt, yaw=yaw,

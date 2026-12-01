@@ -1,19 +1,19 @@
-"""Skriver scen.bin: samma modeller, bilder, ritningar och kameror som facit, för
-3D-provet (prov/). Formatet läses av prov/src/scene.rs; allt är little-endian.
+"""Writes scen.bin: the models, images, draws and cameras of the facit, for the 3D
+test (prov/). prov/src/scene.rs reads it; everything is little-endian.
 
     b"VY3DSCEN", u32 1
-    u32 bredd, u32 höjd, f32 brännvidd, f32 centrum x, f32 centrum y
-    två kameror (Hopps, närbilden): f32 öga[3], f32 lutning sin, cos, f32 vridning
-    f32 sol riktning[3], sol[3], himmel[3], mark[3], dimma färg[3], början, full, mest
-    f32 skuggområde mitt[3], radie, f32 bakgrund[3], f32 figurens fot[3]
-    u32 antal bilder; var och en: u8 namnlängd, namn, u32 sida, sida*sida*3 byte RGB
-    u32 antal ritningar; var och en: u16 namnlängd, namn, u32 hörn, u32 index,
-        f32 matris[12] (3 x 4, rad för rad), i32 bild (-1: ingen), f32 färgton[3],
-        f32 glans, u32 flaggor (1 olyst, 2 kastar skugga, 4 tar emot skugga, 8 figuren),
-        hörn * 12 f32 (läge, normal, bildkoordinat, färg), index u32
+    u32 width, u32 height, f32 focal length, f32 centre x, f32 centre y
+    two cameras (Hopp's, the close view): f32 eye[3], f32 tilt sin, cos, f32 yaw
+    f32 sun direction[3], sun[3], sky[3], ground[3], fog colour[3], start, full, most
+    f32 shadow area centre[3], radius, f32 clear[3], f32 the figure's foot[3]
+    u32 images; each: u8 name length, name, u32 side, side*side*3 bytes RGB
+    u32 draws; each: u16 name length, name, u32 vertices, u32 indices,
+        f32 matrix[12] (3 x 4, row by row), i32 image (-1: none), f32 tint[3],
+        f32 gloss, u32 flags (1 unlit, 2 casts a shadow, 4 receives shadows, 8 figure),
+        vertices * 12 f32 (position, normal, image coordinate, colour), indices u32
 
-Figurens delar har matrisen för Hopps kamera; provet vrider dem själv i närbilden,
-som modeller.py gör (en halv varv kring foten).
+The figure's parts have the matrix of Hopp's camera; the test turns them itself in the
+close view, as modeller.py does (half a turn about the foot).
 """
 
 import os
@@ -34,7 +34,7 @@ def f32(*v):
 def write(out):
     world = os.path.join(HERE, "world.json")
     frame, draws, textures = modeller.build(world, "hopp")
-    near, _, _ = modeller.build(world, "nara")
+    near, _, _ = modeller.build(world, "near")
     b = bytearray(b"VY3DSCEN") + struct.pack("<I", 1)
     b += struct.pack("<II", int(frame["size"][0]), int(frame["size"][1]))
     b += f32(frame["focal"], *frame["centre"])
@@ -60,7 +60,7 @@ def write(out):
         assert len(V) <= 65536, name
         flags = (1 if mat.get("unlit") else 0) | (2 if mat.get("shadow", True) and not mat.get("unlit") else 0)
         flags |= 4 if mat.get("receive", True) else 0
-        flags |= 8 if name.startswith("figuren:") else 0
+        flags |= 8 if name.startswith("figure:") else 0
         tex = names.index(mat["texture"]) if mat.get("texture") else -1
         nm = name.encode()
         b += struct.pack("<H", len(nm)) + nm

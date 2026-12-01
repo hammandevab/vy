@@ -36,10 +36,12 @@ use winit::window::{Window, WindowId};
 use layer::{Layer, Target, View};
 use scene::Scene;
 
-/// A frame looks like the facit when at most this share of its pixels
-/// differ from it by more than [`LOOK_STEP`] of 255 in some channel. Set
-/// before any GPU but llvmpipe had drawn the scene: what an NVIDIA, AMD or
-/// Intel GPU reaches is what this program is for.
+/// By default a frame looks like the facit when at most this share of its
+/// pixels differ from it by more than [`LOOK_STEP`] of 255 in some channel
+/// (`--limit` sets another; CI, on llvmpipe as the facit, a far smaller
+/// one). Set before any GPU but llvmpipe had drawn the scene: what an
+/// NVIDIA, AMD or Intel GPU reaches is what this program is for. Coarse:
+/// the whole figure is under 0.5 % of Hopp's frame.
 const LOOK_LIMIT: f64 = 0.005;
 const LOOK_STEP: u8 = 16;
 /// Frames drawn between two looks at the window while timing.
@@ -52,6 +54,7 @@ struct Options {
     check: bool,
     frames: usize,
     warmup: usize,
+    limit: f64,
 }
 
 fn options() -> Result<Options, String> {
@@ -63,6 +66,7 @@ fn options() -> Result<Options, String> {
         check: false,
         frames: 300,
         warmup: 30,
+        limit: LOOK_LIMIT,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -73,6 +77,7 @@ fn options() -> Result<Options, String> {
             "--out" => o.out = value()?.into(),
             "--frames" => o.frames = value()?.parse().map_err(|e| format!("--frames: {e}"))?,
             "--warmup" => o.warmup = value()?.parse().map_err(|e| format!("--warmup: {e}"))?,
+            "--limit" => o.limit = value()?.parse().map_err(|e| format!("--limit: {e}"))?,
             "--check" => o.check = true,
             other => return Err(format!("unknown argument {other}")),
         }
@@ -354,8 +359,8 @@ impl App {
         let (w, h) = (self.scene.size.0 as i32, self.scene.size.1 as i32);
         let mut lines = vec![format!(
             "Compared with the facit (docs/3d-lager/facit, drawn by Mesa llvmpipe); a frame looks \
-             like it when at most {:.1} % of its pixels differ by more than {LOOK_STEP} of 255:",
-            LOOK_LIMIT * 100.0
+             like it when at most {:.3} % of its pixels differ by more than {LOOK_STEP} of 255:",
+            self.opts.limit * 100.0
         )];
         let mut alike = true;
         for (i, name) in ["hopp", "nara"].iter().enumerate() {
@@ -374,7 +379,7 @@ impl App {
                 return Err(format!("facit {name}.png is {fw} x {fh}, not {w} x {h}"));
             }
             let d = diff(&rgb, &facit);
-            let ok = d.over[1] <= LOOK_LIMIT;
+            let ok = d.over[1] <= self.opts.limit;
             alike &= ok;
             lines.push(format!(
                 "  {name}.png: {:.2} % of pixels differ at all, {:.3} % by more than 8, {:.3} % by \
@@ -392,6 +397,8 @@ impl App {
             self.say(l);
         }
         self.looks_alike = alike;
+        // Written now, so that the comparison is kept whatever the timing does.
+        self.write_report();
         Ok(())
     }
 
@@ -473,7 +480,7 @@ impl App {
         let run = &RUNS[t.run];
         let line = format!(
             "  {}, {} x {}: median {:.2} ms, 95 % under {:.2} ms, slowest {:.2} ms; \
-             {:.0} frames a second with the CPU's part",
+             {:.0} frames a second in this test's own loop (CPU and GPU, not Vy's path)",
             run.label,
             run.size.0,
             run.size.1,
@@ -483,12 +490,15 @@ impl App {
             self.opts.frames as f64 / t.wall.max(1e-9),
         );
         self.say(line);
+        self.write_report();
         if t.run + 1 < RUNS.len() {
             self.start_run(t.run + 1)
         } else {
             self.say(
-                "Vy's budget for a whole frame of a page is 8 ms (SPEC-12.2.4); the times above \
-                 are the 3D layer's part, measured by the GPU (GL_TIME_ELAPSED)."
+                "Vy gives a page 8 ms of logical time a frame on its reference machine, a 2020 \
+                 laptop with integrated graphics (SPEC-5.3.3, SPEC section 13). This GPU is not \
+                 that machine, and how the 3D layer would be charged is not decided: the times \
+                 above are what this GPU took for the 3D layer's part (GL_TIME_ELAPSED)."
                     .into(),
             );
             self.write_report();
@@ -637,7 +647,9 @@ fn main() {
     {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("{e}");
+            let text = format!("Vy 3D layer test (docs/3d-lager)\nFAILED: the scene: {e}\n");
+            eprint!("{text}");
+            let _ = fs::write(opts.out.join("rapport.txt"), text);
             std::process::exit(2);
         }
     };
@@ -681,6 +693,7 @@ fn main() {
     };
     if let Err(e) = el.run_app(&mut app) {
         app.say(format!("FAILED: {e}"));
+        app.write_report();
         app.exit_code = 2;
     }
     // The layer's GL objects go with the context.

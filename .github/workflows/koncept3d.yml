@@ -67,16 +67,18 @@ jobs:
           name: koncept3d-scen
           path: ${{ runner.temp }}/scen
       - name: Install Mesa and Xvfb
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libegl-mesa0 libxkbcommon0 libxkbcommon-x11-0 xvfb
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libegl-mesa0 libxkbcommon0 libxkbcommon-x11-0 libx11-6 libx11-xcb1 libxcursor1 libxrandr2 libxi6 xvfb
       - name: Format and lint
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
+      # The same renderer as the facit's, so the limit is far below the
+      # 0.5 % a GPU is judged by: 0.01 % of pixels more than 16 of 255 off.
       - name: The frames look like the facit (llvmpipe)
         run: |
           cargo build --locked
           mkdir -p "$RUNNER_TEMP/ut"
-          xvfb-run -a -s "-screen 0 1600x1200x24" target/debug/vy-3d-prov --check \
+          xvfb-run -a -s "-screen 0 1600x1200x24" target/debug/vy-3d-prov --check --limit 0.0001 \
             --scene "$RUNNER_TEMP/scen/scen.bin" --facit ../../../docs/3d-lager/facit --out "$RUNNER_TEMP/ut"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

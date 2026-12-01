@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Skriver world.json: Hopps första bana, som sidan ser den i en bild, ur en kopia av
-# modules/hopp i en tillfällig mapp. modules/hopp rörs inte (CLAUDE.md: Hopp är ägarens spel).
+# Writes world.json: Hopp's first course as the page sees it in one frame, from a copy of
+# modules/hopp in a temporary folder. modules/hopp is not touched (CLAUDE.md: Hopp is the
+# owner's game).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -9,7 +10,7 @@ trap 'rm -rf "$work"' EXIT
 cp -r "$root/modules/hopp" "$work/hopp"
 cd "$work/hopp"
 rm -rf target
-# Biblioteket som rlib med sina moduler synliga, och SDK:n från förrådet.
+# The library as an rlib with its modules visible, and the SDK from the repository.
 sed -i 's#crate-type = \["cdylib"\]#crate-type = ["rlib"]#' Cargo.toml
 sed -i "s#path = \"../../crates/vy-sdk\"#path = \"$root/crates/vy-sdk\"#" Cargo.toml
 sed -i 's/^mod \([a-z]*\);/pub mod \1;/' src/lib.rs

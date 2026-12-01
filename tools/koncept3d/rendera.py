@@ -1,8 +1,8 @@
-"""3D-lagret som REGLER.md beskriver, i OpenGL, och inget mer.
+"""The 3D layer of docs/3d-lager/README.md in OpenGL, and nothing more: draws the facit.
 
-Grafikprogrammen nedan är klientens egna och fasta: regel 7 (ljuset), 8 (skuggan) och
-9 (dimman) står i dem rad för rad. Sidan (modeller.py) skickar bara modeller, bilder,
-matriser, material och värdena för en bild.
+The shaders in shaders/ are the client's own and fixed: rules 7 (light), 8 (shadow) and
+9 (fog) are in them line by line. The page (modeller.py) sends only models, images,
+matrices, materials and the values of a frame.
 """
 
 import os
@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def shader(name):
-    """Grafikprogrammen ligger i shaders/, så att provet för Windows har exakt samma."""
+    """The shaders are files in shaders/, so that the test for Windows has exactly the same."""
     with open(os.path.join(HERE, "shaders", name), encoding="utf-8") as f:
         return f.read()
 
@@ -44,7 +44,7 @@ def main(world, out, stats_out, view="hopp"):
     ctx = moderngl.create_standalone_context(backend="egl")
     renderer = ctx.info["GL_RENDERER"]
 
-    # Kameran som i Hopp: lutad ned med sinus 8/17, brännvidd och centrum i pixlar.
+    # The camera as in Hopp: tilted down by sine 8/17, focal length and centre in pixels.
     sin, cos = frame["tilt"]
     eye = np.array(frame["eye"], np.float32)
     yaw = frame.get("yaw", 0.0)
@@ -61,7 +61,7 @@ def main(world, out, stats_out, view="hopp"):
         [0, 0, 1, 0],
     ], np.float32)
 
-    # Solens skuggkarta över skuggområdet.
+    # The sun's shadow map over the shadow area (rule 8): 80 either way along the sun.
     l = np.array(frame["sun_dir"], np.float64)
     l /= np.linalg.norm(l)
     fwd = -l
@@ -86,7 +86,11 @@ def main(world, out, stats_out, view="hopp"):
         assert w == h and w & (w - 1) == 0 and w <= 1024, name
         data = (img * 255 + 0.5).astype(np.uint8)
         t = ctx.texture((w, h), 3, data.tobytes())
+        # Rule 2: the client makes the smaller sizes itself, each pixel the rounded
+        # mean of 2 x 2 in the size above, not the driver.
         t.build_mipmaps()
+        for level, smaller in enumerate(modeller.mip_levels(data)[1:], start=1):
+            t.write(smaller.tobytes(), level=level)
         t.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
         t.repeat_x = t.repeat_y = True
         t.anisotropy = 1.0
@@ -97,7 +101,7 @@ def main(world, out, stats_out, view="hopp"):
     tris = verts = 0
     for name, mesh, M, mat in draws:
         V, I = mesh.arrays()
-        assert len(V) <= 65536, name  # regel 1
+        assert len(V) <= 65536, name  # rule 1
         vbo = ctx.buffer(V.tobytes())
         ibo = ctx.buffer(I.tobytes())
         vao = ctx.vertex_array(prog, [(vbo, "3f 3f 2f 4f", "in_pos", "in_norm", "in_uv", "in_col")], ibo)
@@ -109,7 +113,7 @@ def main(world, out, stats_out, view="hopp"):
         verts += len(V)
 
     start = time.perf_counter()
-    # Skuggan.
+    # The shadow map; an unlit draw casts none (rule 4).
     shadow_tex = ctx.depth_texture((SHADOW_SIZE, SHADOW_SIZE))
     shadow_tex.compare_func = ""
     shadow_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
@@ -126,7 +130,7 @@ def main(world, out, stats_out, view="hopp"):
             svao.render()
             casters += 1
 
-    # Bilden, med 4 x multisampling.
+    # The frame, 4 x multisampled (rule 6), both sides of every triangle drawn (rule 5).
     color = ctx.renderbuffer((W, H), 4, samples=4)
     depth = ctx.depth_renderbuffer((W, H), samples=4)
     fbo = ctx.framebuffer(color_attachments=[color], depth_attachment=depth)
@@ -183,11 +187,11 @@ def main(world, out, stats_out, view="hopp"):
 
 
 if __name__ == "__main__":
-    # Utan argument: facit för båda vyerna, i docs/3d-lager/facit.
+    # Without arguments: the facit of both views, in docs/3d-lager/facit.
     if len(sys.argv) == 1:
         facit = os.path.join(HERE, "..", "..", "docs", "3d-lager", "facit")
         world = os.path.join(HERE, "world.json")
         main(world, os.path.join(facit, "hopp.png"), None, "hopp")
-        main(world, os.path.join(facit, "nara.png"), None, "nara")
+        main(world, os.path.join(facit, "nara.png"), None, "near")
     else:
         main(sys.argv[1], sys.argv[2], sys.argv[3], *(sys.argv[4:5]))
