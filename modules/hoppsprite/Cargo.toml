@@ -1,0 +1,32 @@
+[package]
+name = "hoppsprite"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy example page: a small 3D platform game drawn in software, with fixed-step physics, moving platforms, coins, a following camera and five levels of graphics"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vy-sdk = { path = "../../crates/vy-sdk" }
+
+# Built for speed, not for size: a frame's cost is counted in instructions
+# (SPEC-5.3.3), and at level 5 this build runs a fifth fewer than "s" does.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+# The tests play every course many times over: built for speed they take
+# seconds, not minutes.
+[profile.test]
+opt-level = 2
+
+[workspace]
