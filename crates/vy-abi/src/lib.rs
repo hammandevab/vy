@@ -357,6 +357,52 @@ pub mod sprite {
     pub const KNOWN: i32 = MIRROR_X | MIRROR_Y;
 }
 
+/// The 3D layer, since ABI 1.1 (SPEC appendix D.4–D.7).
+pub mod m3 {
+    /// `flags` bit 0 of `dl_mesh` and `MESH`: drawn as its colour, without
+    /// light or shadow, but with fog (SPEC-D.6.2, SPEC-D.7.4).
+    pub const UNLIT: i32 = 1;
+    /// Bit 1: casts a shadow (SPEC-D.7.5).
+    pub const CASTS: i32 = 2;
+    /// Bit 2: receives shadows (SPEC-D.7.5).
+    pub const RECEIVES: i32 = 4;
+    /// Every bit that means something; any other bit set is `E_ARG`
+    /// (SPEC-D.5.4).
+    pub const KNOWN: i32 = UNLIT | CASTS | RECEIVES;
+    /// Bytes of a model's header: `n: u32`, `k: u32` (SPEC-D.5.1).
+    pub const MODEL_HEADER_BYTES: u32 = 8;
+    /// Bytes of a vertex: position, normal, image coordinate (`f32`) and
+    /// colour (`u8` r, g, b, 0) (SPEC-D.5.1).
+    pub const VERTEX_BYTES: u32 = 36;
+    /// Most vertices in a model (SPEC-D.5.1).
+    pub const MAX_VERTICES: u32 = 65_536;
+    /// Most indices in a model (SPEC-D.5.1).
+    pub const MAX_INDICES: u32 = 3_000_000;
+    /// Largest `len` of `m3_model`: a call over it copies nothing (SPEC-D.5.1).
+    pub const MAX_MODEL_BYTES: u32 =
+        MODEL_HEADER_BYTES + VERTEX_BYTES * MAX_VERTICES + 2 * MAX_INDICES;
+    /// Largest magnitude of a position, normal, image coordinate, matrix
+    /// entry or scene value (SPEC-D.5.1, SPEC-D.5.4, SPEC-D.6.1): 2^20.
+    pub const MAX_MAGNITUDE: f32 = 1_048_576.0;
+    /// Most living models of an instance (SPEC-D.4.4).
+    pub const MAX_MODELS: u32 = 4096;
+    /// Most bytes of living models of an instance, as the sum of their
+    /// `len` (SPEC-D.4.4): 64 MiB.
+    pub const MAX_MODELS_BYTES: u64 = 64 << 20;
+    /// Most `MESH` in a list (SPEC-D.4.3).
+    pub const MAX_MESHES: u32 = 4096;
+    /// Most triangles of the models of a list's `MESH` (SPEC-D.4.3).
+    pub const MAX_TRIANGLES: u64 = 1_000_000;
+    /// Bytes `dl_scene` reads: the 43 `f32` of `SCENE` (SPEC-D.5.3).
+    pub const SCENE_ARG_BYTES: u32 = 172;
+    /// Bytes `dl_mesh` reads (SPEC-D.5.4).
+    pub const MESH_ARG_BYTES: u32 = 72;
+    /// Largest side of an image in a material (SPEC-D.5.4).
+    pub const MAX_IMAGE_SIDE: u32 = 1024;
+    /// The shadow map's side in texels (SPEC-D.7.5).
+    pub const SHADOW_MAP_SIDE: u32 = 2048;
+}
+
 /// Capability ids as delivered in `KIND_CAPABILITY` events (SPEC-A.4.1,
 /// SPEC-A.2.1), in the order of SPEC-8.2.1.
 pub mod cap {
@@ -598,6 +644,11 @@ pub mod op {
     /// Part of an image, since ABI 1.1: x, y, w, h: f32; resource_id: u16;
     /// sx, sy, sw, sh: u16; flags: u8 (SPEC-D.3.1).
     pub const SPRITE: u8 = 0x09;
+    /// The 3D layer's scene, since ABI 1.1: 43 `f32` (SPEC-D.6.1).
+    pub const SCENE: u8 = 0x0A;
+    /// A model drawn in the 3D layer, since ABI 1.1: model: u32;
+    /// m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8 (SPEC-D.6.2).
+    pub const MESH: u8 = 0x0B;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -664,13 +715,30 @@ pub mod op {
     /// Opcode bytes that are reserved and never appear in a 1.x list.
     pub const RESERVED: [u8; 2] = [0x07, 0x08];
 
-    /// The opcodes ABI 1.1 adds to [`ALL`] (SPEC-D.3.1).
-    pub const ADDED_1_1: [Desc; 1] = [Desc {
-        code: SPRITE,
-        name: "SPRITE",
-        fields: "x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; flags: u8",
-        bytes: "28",
-    }];
+    /// The opcodes ABI 1.1 adds to [`ALL`] (SPEC-D.3.1, SPEC-D.6.1,
+    /// SPEC-D.6.2).
+    pub const ADDED_1_1: [Desc; 3] = [
+        Desc {
+            code: SPRITE,
+            name: "SPRITE",
+            fields: "x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; flags: u8",
+            bytes: "28",
+        },
+        Desc {
+            code: SCENE,
+            name: "SCENE",
+            fields: "view[12], focal, cx, cy, near, far, sun_dir[3], sun[3], sky[3], ground[3], \
+                     fog[3], fog_start, fog_full, fog_most, shadow_c[3], shadow_r, shadow_reach, \
+                     clear[3]: f32",
+            bytes: "173",
+        },
+        Desc {
+            code: MESH,
+            name: "MESH",
+            fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8",
+            bytes: "72",
+        },
+    ];
 }
 
 /// Hard limits enforced by the host (SPEC-6.1.4, SPEC-6.1.6, SPEC-9.3.1).
@@ -1028,12 +1096,39 @@ pub const IMPORTS: &[Sig] = &[
 
 /// The imports ABI 1.1 adds, numbered on from the 32 of 1.0: the first is
 /// import 33 (SPEC-D.2.1).
-pub const IMPORTS_1_1: &[Sig] = &[Sig {
-    name: "dl_sprite",
-    params: &[F32, F32, F32, F32, I32, I32, I32, I32, I32, I32],
-    result: Some(I32),
-    args: "x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32",
-}];
+pub const IMPORTS_1_1: &[Sig] = &[
+    Sig {
+        name: "dl_sprite",
+        params: &[F32, F32, F32, F32, I32, I32, I32, I32, I32, I32],
+        result: Some(I32),
+        args: "x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32",
+    },
+    // the 3D layer (SPEC-D.5.1–D.5.4)
+    Sig {
+        name: "m3_model",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, len: i32",
+    },
+    Sig {
+        name: "m3_drop",
+        params: &[I32],
+        result: Some(I32),
+        args: "model: i32",
+    },
+    Sig {
+        name: "dl_scene",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_mesh",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "model: i32, ptr: i32",
+    },
+];
 
 /// Every import of this ABI in number order, each with the minor version
 /// that added it.
@@ -1566,11 +1661,11 @@ mod tests {
     fn spec_d_1_1_abi_1_1_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 1, 101));
         assert_eq!(IMPORTS.len(), 32);
-        let all: [(&Sig, u32); 33] = {
+        let all: [(&Sig, u32); 37] = {
             let mut it = imports();
             core::array::from_fn(|_| it.next().unwrap())
         };
-        assert_eq!(imports().count(), 33);
+        assert_eq!(imports().count(), 37);
         for (i, (sig, minor)) in all.iter().enumerate() {
             if i < 32 {
                 assert_eq!((**sig, *minor), (IMPORTS[i], 0), "import {}", i + 1);
@@ -1598,12 +1693,12 @@ mod tests {
     }
 
     /// SPEC-D.2.1: `dl_sprite` is import 33 with four `f32` and six `i32`
-    /// parameters and an `i32` result, and it is the only import 1.1 adds.
+    /// parameters and an `i32` result, the first import 1.1 adds.
     /// SPEC-D.3.1, SPEC-D.3.3: its opcode is 0x09 and its flags are bits 0
     /// and 1.
     #[test]
     fn spec_d_2_1_dl_sprite_signature() {
-        assert_eq!(IMPORTS_1_1.len(), 1);
+        assert_eq!(IMPORTS_1_1.len(), 5);
         let (sig, minor) = imports().nth(32).unwrap();
         assert_eq!((sig.name, minor), ("dl_sprite", 1));
         assert_eq!(
@@ -1618,12 +1713,60 @@ mod tests {
         assert_eq!(sig.args.split(", ").count(), sig.params.len());
         assert_eq!(op::SPRITE, 0x09);
         assert_eq!(
-            op::ADDED_1_1.map(|o| (o.code, o.name, o.bytes)),
-            [(0x09, "SPRITE", "28")]
+            (
+                op::ADDED_1_1[0].code,
+                op::ADDED_1_1[0].name,
+                op::ADDED_1_1[0].bytes
+            ),
+            (0x09, "SPRITE", "28")
         );
         assert_eq!(
             (sprite::MIRROR_X, sprite::MIRROR_Y, sprite::KNOWN),
             (1, 2, 3)
         );
+    }
+
+    /// SPEC-D.5.1–D.5.4: the 3D layer's imports are 34 to 37, in that
+    /// order, with these signatures. SPEC-D.6.1, SPEC-D.6.2: `SCENE` is
+    /// 0x0A, 173 bytes, and `MESH` 0x0B, 72 bytes, and what the calls read
+    /// is each opcode less its first byte (`MESH` reads its `image` and
+    /// `flags` as `i32`: two and three bytes more, one less for `u16`).
+    #[test]
+    fn spec_d_5_1_the_3d_imports_and_opcodes() {
+        assert_eq!(imports().count(), 37);
+        let named: [(&str, &[Ty], &str); 4] = {
+            let mut it = imports().skip(33).map(|(s, minor)| {
+                assert_eq!((minor, s.result), (1, Some(I32)), "{}", s.name);
+                (s.name, s.params, s.args)
+            });
+            core::array::from_fn(|_| it.next().unwrap())
+        };
+        assert_eq!(
+            named,
+            [
+                ("m3_model", &[I32, I32][..], "ptr: i32, len: i32"),
+                ("m3_drop", &[I32][..], "model: i32"),
+                ("dl_scene", &[I32][..], "ptr: i32"),
+                ("dl_mesh", &[I32, I32][..], "model: i32, ptr: i32"),
+            ]
+        );
+        assert_eq!((op::SCENE, op::MESH), (0x0A, 0x0B));
+        assert_eq!(
+            op::ADDED_1_1.map(|o| (o.code, o.name, o.bytes)),
+            [
+                (0x09, "SPRITE", "28"),
+                (0x0A, "SCENE", "173"),
+                (0x0B, "MESH", "72")
+            ]
+        );
+        assert_eq!(1 + m3::SCENE_ARG_BYTES, 173);
+        assert_eq!(1 + 4 + 48 + 2 + 12 + 4 + 1, 72);
+        assert_eq!(48 + 4 + 12 + 4 + 4, m3::MESH_ARG_BYTES);
+        assert_eq!(
+            (m3::UNLIT, m3::CASTS, m3::RECEIVES, m3::KNOWN),
+            (1, 2, 4, 7)
+        );
+        assert_eq!(m3::MAX_MODEL_BYTES, 8 + 36 * 65_536 + 6_000_000);
+        assert_eq!(m3::MAX_MAGNITUDE, (1u32 << 20) as f32);
     }
 }

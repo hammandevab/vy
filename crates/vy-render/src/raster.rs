@@ -1996,6 +1996,9 @@ impl<'a> Canvas<'a> {
                 | Op::Image { .. }
                 | Op::Path { .. }
                 | Op::Sprite { .. } => Ok(()),
+                // The 3D layer is drawn under the list, before it
+                // (SPEC-D.4.1): no footprint, nothing in this pass.
+                Op::Scene(_) | Op::Mesh(_) => Ok(()),
             };
             if drawn.is_err() {
                 truncated = true;
@@ -2054,9 +2057,13 @@ pub fn render(
 ) -> Result<Rendered, RenderError> {
     let ops = vy_dl::decode(display_list).map_err(RenderError::Decode)?;
     let size = check_size(width, height, scale)?;
-    // Opaque white, premultiplied: every byte 255.
-    let pixmap = Pixmap::from_vec(vec![255; width as usize * height as usize * 4], size)
-        .ok_or(RenderError::BadSize)?;
+    // Opaque white, premultiplied: every byte 255; or the 3D layer, which
+    // is opaque too, under the list's other ops (SPEC-D.4.1).
+    let start = match crate::scene3d::layer(&ops, images) {
+        Some(layer) => crate::scene3d::draw(&layer, width, height, scale),
+        None => vec![255; width as usize * height as usize * 4],
+    };
+    let pixmap = Pixmap::from_vec(start, size).ok_or(RenderError::BadSize)?;
     let budget = raster_budget_units(width, height);
     let mut canvas = Canvas::new(
         pixmap,

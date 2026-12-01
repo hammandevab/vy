@@ -23,9 +23,12 @@
 //!   charged to nobody (SPEC-6.5.1).
 
 use crate::rng::Rng;
-use crate::{ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE};
+use crate::{
+    ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE, FUEL_PER_MODEL_BYTE,
+    FUEL_PER_TRIANGLE,
+};
 use std::collections::{BTreeMap, HashSet};
-use vy_abi::{cap, err, fit, level, limits, method, sprite, ABI_VERSION};
+use vy_abi::{cap, err, fit, level, limits, m3, method, sprite, ABI_VERSION};
 use vy_dl::DisplayList;
 use vy_render::{pack_x100, ImageCache, TextEngine};
 use wasmtime::{Caller, Linker, Memory, StoreLimits, Trap};
@@ -956,6 +959,157 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                 };
                 host.charge_draw(host.dl.bytes().len().saturating_sub(before));
                 code
+            })
+        },
+    )?;
+    // The 3D layer (SPEC appendix D.4–D.7).
+    linker.func_wrap(
+        m,
+        "m3_model",
+        |mut c: Caller<'_, Host>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                // Tried in the order SPEC-D.5.1 gives: the length before
+                // any copy, then the bytes, then the quota.
+                let result = (|| {
+                    let bytes = slice(data, ptr, len, "model", m3::MAX_MODEL_BYTES)?;
+                    if bytes.len() < m3::MODEL_HEADER_BYTES as usize {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.owe((bytes.len() as u64).saturating_mul(FUEL_PER_MODEL_BYTE));
+                    let model = vy_render::Model::parse(bytes)?;
+                    Ok(host.images.models.add(model)?)
+                })();
+                match result {
+                    Ok(id) => id as i32,
+                    Err(fault) => host.refuse("m3_model", &fault),
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "m3_drop",
+        |mut c: Caller<'_, Host>, model: i32| -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| {
+                let living = u32::try_from(model).is_ok_and(|id| host.images.models.drop_model(id));
+                if living {
+                    err::OK
+                } else {
+                    host.refuse("m3_drop", &Fault::Code(err::E_ARG))
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_scene",
+        |mut c: Caller<'_, Host>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let before = host.dl.bytes().len();
+                // SPEC-D.5.3: the list's state and room, then the bytes and
+                // their values.
+                let result = (|| {
+                    host.dl.may_scene()?;
+                    let bytes = slice(
+                        data,
+                        ptr,
+                        m3::SCENE_ARG_BYTES as i32,
+                        "scene",
+                        m3::SCENE_ARG_BYTES,
+                    )?;
+                    let values: [f32; vy_dl::SCENE_VALUES] = core::array::from_fn(|i| {
+                        f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap())
+                    });
+                    let scene = vy_dl::Scene::from_values(&values);
+                    if !scene.is_valid() {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.dl.scene(&scene)?;
+                    Ok(())
+                })();
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+                match result {
+                    Ok(()) => err::OK,
+                    Err(fault) => host.refuse("dl_scene", &fault),
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_mesh",
+        |mut c: Caller<'_, Host>, model: i32, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let before = host.dl.bytes().len();
+                let mut triangles = 0;
+                // Tried in the order SPEC-D.5.4 gives.
+                let result = (|| {
+                    let living = u32::try_from(model)
+                        .ok()
+                        .and_then(|id| host.images.models.get(id));
+                    triangles = living.map_or(0, |m| m.triangles());
+                    host.dl.may_mesh(triangles)?;
+                    let bytes = slice(
+                        data,
+                        ptr,
+                        m3::MESH_ARG_BYTES as i32,
+                        "mesh",
+                        m3::MESH_ARG_BYTES,
+                    )?;
+                    if living.is_none() {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    let f =
+                        |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let word =
+                        |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let (image, flags) = (word(12), word(17));
+                    let image = match image {
+                        0 => 0,
+                        id => {
+                            // As `dl_image` (SPEC-6.5.1): decoded at first
+                            // use, outside the frame budget.
+                            let id = match u16::try_from(id) {
+                                Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+                                _ => return Err(Fault::Code(err::E_RESOURCE)),
+                            };
+                            host.images.ensure(id);
+                            let side = match host.images.get(id) {
+                                Ok(img) => (img.width == img.height).then_some(img.width),
+                                Err(e) => {
+                                    host.host_log(format!("dl_mesh: resource {id}: {e}"));
+                                    return Err(Fault::Code(e.code()));
+                                }
+                            };
+                            if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE)
+                            {
+                                return Err(Fault::Code(err::E_ARG));
+                            }
+                            id
+                        }
+                    };
+                    let mesh = vy_dl::Mesh {
+                        model: model as u32,
+                        matrix: core::array::from_fn(f),
+                        image,
+                        tint: [f(13), f(14), f(15)],
+                        gloss: f(16),
+                        flags: u8::try_from(flags).unwrap_or(u8::MAX),
+                    };
+                    if !(0..=m3::KNOWN).contains(&flags) || !mesh.values_valid() {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.dl.mesh(&mesh, triangles)?;
+                    Ok(())
+                })();
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+                match result {
+                    Ok(()) => {
+                        host.owe(triangles.saturating_mul(FUEL_PER_TRIANGLE));
+                        err::OK
+                    }
+                    Err(fault) => host.refuse("dl_mesh", &fault),
+                }
             })
         },
     )?;

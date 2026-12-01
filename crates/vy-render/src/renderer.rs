@@ -275,6 +275,17 @@ impl Renderer {
                 };
                 Ok(r.report)
             }
+            // A list with a 3D layer is drawn whole by the reference, the
+            // layer under the rest (SPEC-D.4.1): the layer changes every
+            // pixel it covers whenever the eye or the sun moves, so there
+            // is no damage to track, and the next frame is drawn whole too.
+            RasterPath::Fast if display_list.first() == Some(&vy_abi::op::SCENE) => {
+                self.path = RasterPath::Reference;
+                let r = self.render(display_list, width, height, scale, text, images);
+                self.path = RasterPath::Fast;
+                self.last = None;
+                r
+            }
             RasterPath::Fast => {
                 let fast = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     self.render_fast(display_list, width, height, scale, text, images, true)
@@ -312,6 +323,9 @@ impl Renderer {
         text: &mut TextEngine,
         images: &ImageCache,
     ) -> Result<RasterReport, RenderError> {
+        if display_list.first() == Some(&vy_abi::op::SCENE) {
+            return self.render(display_list, width, height, scale, text, images);
+        }
         self.render_fast(display_list, width, height, scale, text, images, false)
     }
 
@@ -420,6 +434,15 @@ impl Renderer {
         images: &ImageCache,
     ) -> Result<RasterReport, crate::gl::GlError> {
         use crate::gl::GlError;
+        // The 3D layer is drawn by the CPU's reference and uploaded until
+        // the GL pipeline draws it itself (SPEC-D.7.7).
+        if display_list.first() == Some(&vy_abi::op::SCENE) {
+            let report = self
+                .render(display_list, width, height, scale, text, images)
+                .map_err(GlError::Render)?;
+            target.upload_page(gl, &self.image)?;
+            return Ok(report);
+        }
         let f = self
             .resolve(display_list, width, height, scale, text, images)
             .map_err(GlError::Render)?;
@@ -1099,6 +1122,8 @@ mod tests {
                 } => dl
                     .sprite(*x, *y, *w, *h, *resource_id, *src, *flags)
                     .unwrap(),
+                Op::Scene(sc) => dl.scene(sc).unwrap(),
+                Op::Mesh(m) => dl.mesh(m, 1).unwrap(),
             }
         }
         dl.end().unwrap();
@@ -1134,7 +1159,7 @@ mod tests {
                         *flags ^= 1 << g.below(2);
                     }
                 }
-                Op::ClipPop => {}
+                Op::ClipPop | Op::Scene(_) | Op::Mesh(_) => {}
             },
             2 if i < n => match &mut ops[i] {
                 Op::Rect { x, y, .. }
@@ -1149,7 +1174,7 @@ mod tests {
                     *w *= 0.75;
                 }
                 Op::Path { stroke_w, .. } => *stroke_w = if *stroke_w > 0.0 { 0.0 } else { 1.5 },
-                Op::ClipPop => {}
+                Op::ClipPop | Op::Scene(_) | Op::Mesh(_) => {}
             },
             3 if i < n && !matches!(ops[i], Op::ClipPush { .. } | Op::ClipPop) => {
                 ops.remove(i);

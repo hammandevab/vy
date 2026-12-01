@@ -75,6 +75,17 @@ pub const FUEL_PER_HOST_BYTE: u64 = 32;
 /// 32 MB (`vy_dl::MAX_LIST_BYTES`, SPEC-9.3.2). Rasterizing is paid for in
 /// pixels, by a budget of its own (SPEC-5.3.3).
 pub const FUEL_PER_DRAW_BYTE: u64 = 8;
+/// Fuel charged per byte of a model `m3_model` reads (SPEC-D.4.5): the
+/// host reads, checks and copies each once, and the main process does the
+/// same, about the work [`FUEL_PER_DRAW_BYTE`] charges at an eighth of the
+/// rate, since a model is read once and drawn many times.
+pub const FUEL_PER_MODEL_BYTE: u64 = 1;
+/// Fuel charged per triangle of the model a `dl_mesh` draws (SPEC-D.4.5):
+/// provisional, ten times the 0.77 ns a triangle took for the facit on
+/// the owner's RTX 2080 Ti (`docs/3d-lager/README.md`), until the
+/// reference machine is measured. A list's million triangles (SPEC-D.4.3)
+/// cost the whole budget.
+pub const FUEL_PER_TRIANGLE: u64 = 8;
 /// Soft budget for one `vy_frame`: 8 ms of logical time (SPEC-5.3.3).
 pub const FRAME_BUDGET_FUEL: u64 = limits::FRAME_BUDGET_MS as u64 * FUEL_PER_MS;
 /// Hard limit at which a call into the module is aborted: eight budgets.

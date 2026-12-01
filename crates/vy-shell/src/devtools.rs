@@ -196,6 +196,24 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Scene(sc) => OpInfo {
+                name: "SCENE",
+                bytes: vy_dl::SCENE_BYTES,
+                detail: format!(
+                    "fokal {:.0} dimma {:.0}–{:.0} skugga r{:.0}",
+                    sc.focal, sc.fog_start, sc.fog_full, sc.shadow_radius
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Mesh(m) => OpInfo {
+                name: "MESH",
+                bytes: vy_dl::MESH_BYTES,
+                detail: format!(
+                    "modell {} bild {} glans {:.2} flaggor {}",
+                    m.model, m.image, m.gloss, m.flags
+                ),
+                rect: None,
+            },
             vy_dl::Op::Image {
                 x,
                 y,

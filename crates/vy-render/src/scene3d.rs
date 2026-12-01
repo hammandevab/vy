@@ -1,0 +1,1132 @@
+//! The 3D layer in software (SPEC appendix D.7): the reference. A list
+//! whose first op is a valid `SCENE` gets the layer drawn under it, in
+//! the whole window, before its other ops (SPEC-D.4.1).
+//!
+//! Every quantity is an `f32`, as a GPU has it, except the edge functions
+//! that decide which samples a triangle covers and the matrices of the
+//! sun's shadow map, which are `f64`.
+
+use std::sync::Arc;
+
+use vy_abi::m3;
+use vy_dl::{Mesh, Op, Scene};
+
+use crate::{ImageCache, Model, RgbaImage};
+
+/// Where a pixel's four samples are, from its upper left corner, as GL's
+/// standard 4 x pattern lies in a window counted downwards (SPEC-D.7.2).
+pub const SAMPLES: [(f32, f32); 4] = [
+    (6.0 / 16.0, 14.0 / 16.0),
+    (14.0 / 16.0, 10.0 / 16.0),
+    (2.0 / 16.0, 6.0 / 16.0),
+    (10.0 / 16.0, 2.0 / 16.0),
+];
+
+const SHADOW: usize = m3::SHADOW_MAP_SIDE as usize;
+
+/// The layer of a list, as SPEC-D.4.2, D.4.3 and D.6.1 allow one: its
+/// `SCENE` and the `MESH` right after it whose model and image the drawer
+/// has. `None` when the list has no `SCENE`, or one that is not first or
+/// not valid, or more `MESH` or triangles than allowed, or a `SCENE` or
+/// `MESH` anywhere after its 3D part (SPEC-D.6.3).
+pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
+    let Some(Op::Scene(scene)) = ops.first() else {
+        return None;
+    };
+    if !scene.is_valid() {
+        return None;
+    }
+    let count = ops[1..]
+        .iter()
+        .take_while(|op| matches!(op, Op::Mesh(_)))
+        .count();
+    if ops[1 + count..]
+        .iter()
+        .any(|op| matches!(op, Op::Scene(_) | Op::Mesh(_)))
+        || count > m3::MAX_MESHES as usize
+    {
+        return None;
+    }
+    let mut meshes = Vec::with_capacity(count);
+    let mut triangles = 0u64;
+    for op in &ops[1..=count] {
+        let Op::Mesh(mesh) = op else { unreachable!() };
+        let Some(model) = images.models.get(mesh.model) else {
+            continue;
+        };
+        triangles += model.triangles();
+        if !mesh.values_valid() {
+            continue;
+        }
+        let image = match mesh.image {
+            0 => None,
+            id => match images.get(id) {
+                Ok(img)
+                    if img.width == img.height
+                        && img.width.is_power_of_two()
+                        && img.width <= m3::MAX_IMAGE_SIDE =>
+                {
+                    Some(img)
+                }
+                _ => continue,
+            },
+        };
+        meshes.push((mesh, model, image));
+    }
+    if triangles > m3::MAX_TRIANGLES {
+        return None;
+    }
+    Some(Layer { scene, meshes })
+}
+
+/// A list's layer: its scene and the meshes that are drawn.
+pub struct Layer<'a> {
+    scene: &'a Scene,
+    meshes: Vec<(&'a Mesh, &'a Arc<Model>, Option<&'a RgbaImage>)>,
+}
+
+/// An image and its smaller sizes (SPEC-D.7.3), RGB, each side a power of
+/// two down to 1.
+struct Mips {
+    levels: Vec<(usize, Vec<[u8; 3]>)>,
+}
+
+impl Mips {
+    fn new(img: &RgbaImage) -> Self {
+        let side = img.width as usize;
+        let base: Vec<[u8; 3]> = img
+            .data
+            .chunks_exact(4)
+            .map(|p| [p[0], p[1], p[2]])
+            .collect();
+        let mut levels = vec![(side, base)];
+        while levels.last().unwrap().0 > 1 {
+            let (s, prev) = levels.last().unwrap();
+            let (s, h) = (*s, *s / 2);
+            let mut next = vec![[0u8; 3]; h * h];
+            for y in 0..h {
+                for x in 0..h {
+                    for c in 0..3 {
+                        let at = |yy: usize, xx: usize| u16::from(prev[yy * s + xx][c]);
+                        let sum = at(2 * y, 2 * x)
+                            + at(2 * y + 1, 2 * x)
+                            + at(2 * y, 2 * x + 1)
+                            + at(2 * y + 1, 2 * x + 1);
+                        next[y * h + x][c] = ((sum + 2) / 4) as u8;
+                    }
+                }
+            }
+            levels.push((h, next));
+        }
+        Mips { levels }
+    }
+
+    fn bilinear(&self, level: usize, u: f32, v: f32) -> [f32; 3] {
+        let (side, texels) = &self.levels[level];
+        let n = *side as i64;
+        let (x, y) = (u * *side as f32 - 0.5, v * *side as f32 - 0.5);
+        let (fx, fy) = (x.floor(), y.floor());
+        let (ax, ay) = (x - fx, y - fy);
+        let (x0, y0) = (fx as i64, fy as i64);
+        let at = |xx: i64, yy: i64| {
+            let t = texels[(yy.rem_euclid(n) * n + xx.rem_euclid(n)) as usize];
+            [f32::from(t[0]), f32::from(t[1]), f32::from(t[2])]
+        };
+        let (a, b, c, d) = (
+            at(x0, y0),
+            at(x0 + 1, y0),
+            at(x0, y0 + 1),
+            at(x0 + 1, y0 + 1),
+        );
+        core::array::from_fn(|i| {
+            let top = a[i] + (b[i] - a[i]) * ax;
+            let bottom = c[i] + (d[i] - c[i]) * ax;
+            (top + (bottom - top) * ay) / 255.0
+        })
+    }
+
+    /// Trilinear, repeated, at level of detail `lambda` (SPEC-D.7.3).
+    fn sample(&self, u: f32, v: f32, lambda: f32) -> [f32; 3] {
+        let top = (self.levels.len() - 1) as f32;
+        if lambda <= 0.0 || !lambda.is_finite() && lambda < 0.0 {
+            return self.bilinear(0, u, v);
+        }
+        let lambda = lambda.min(top);
+        let d1 = lambda.floor();
+        if d1 >= top {
+            return self.bilinear(top as usize, u, v);
+        }
+        let t = lambda - d1;
+        let (a, b) = (
+            self.bilinear(d1 as usize, u, v),
+            self.bilinear(d1 as usize + 1, u, v),
+        );
+        core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+    }
+}
+
+fn norm3(v: [f32; 3]) -> [f32; 3] {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if l > 0.0 {
+        [v[0] / l, v[1] / l, v[2] / l]
+    } else {
+        v
+    }
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// `m · (p, 1)` for a 3 x 4 matrix, row by row.
+fn apply(m: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
+    core::array::from_fn(|r| {
+        m[4 * r] * p[0] + m[4 * r + 1] * p[1] + m[4 * r + 2] * p[2] + m[4 * r + 3]
+    })
+}
+
+/// The inverse transpose of the upper 3 x 3 of `m` (SPEC-D.7.4).
+fn normal_matrix(m: &[f32; 12]) -> [[f32; 3]; 3] {
+    let a = |r: usize, c: usize| f64::from(m[4 * r + c]);
+    let cof = |r: usize, c: usize| {
+        let (r1, r2) = ((r + 1) % 3, (r + 2) % 3);
+        let (c1, c2) = ((c + 1) % 3, (c + 2) % 3);
+        a(r1, c1) * a(r2, c2) - a(r1, c2) * a(r2, c1)
+    };
+    let det = a(0, 0) * cof(0, 0) + a(0, 1) * cof(0, 1) + a(0, 2) * cof(0, 2);
+    core::array::from_fn(|r| core::array::from_fn(|c| (cof(r, c) / det) as f32))
+}
+
+/// The sun's view (SPEC-D.7.5): world to the shadow map's [-1, 1]^3.
+struct Sun {
+    rows: [[f32; 4]; 3],
+}
+
+impl Sun {
+    fn new(scene: &Scene) -> Self {
+        let l = scene.sun_dir.map(f64::from);
+        let len = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
+        let fwd = [-l[0] / len, -l[1] / len, -l[2] / len];
+        let cross = |a: [f64; 3], b: [f64; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let mut right = cross(fwd, [0.0, 1.0, 0.0]);
+        let rl = (right[0] * right[0] + right[1] * right[1] + right[2] * right[2]).sqrt();
+        if rl > 0.0 {
+            right = right.map(|v| v / rl);
+        } else {
+            // The sun straight above or below: any right will do.
+            right = [1.0, 0.0, 0.0];
+        }
+        let up = cross(right, fwd);
+        let c = scene.shadow_centre.map(f64::from);
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let row = |v: [f64; 3], s: f64| {
+            [
+                (v[0] / s) as f32,
+                (v[1] / s) as f32,
+                (v[2] / s) as f32,
+                (-dot(v, c) / s) as f32,
+            ]
+        };
+        let (r, reach) = (
+            f64::from(scene.shadow_radius),
+            f64::from(scene.shadow_reach),
+        );
+        Sun {
+            rows: [row(right, r), row(up, r), row(fwd, reach)],
+        }
+    }
+
+    fn apply(&self, p: [f32; 3]) -> [f32; 3] {
+        core::array::from_fn(|i| {
+            let r = &self.rows[i];
+            r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]
+        })
+    }
+}
+
+/// A clipped vertex: its position in the window and what is interpolated.
+#[derive(Clone, Copy)]
+struct Vtx {
+    /// The eye's position of it, before projection.
+    eye: [f32; 3],
+    world: [f32; 3],
+    normal: [f32; 3],
+    uv: [f32; 2],
+    color: [f32; 3],
+}
+
+fn lerp_vtx(a: &Vtx, b: &Vtx, t: f32) -> Vtx {
+    let l3 = |x: [f32; 3], y: [f32; 3]| core::array::from_fn(|i| x[i] + (y[i] - x[i]) * t);
+    Vtx {
+        eye: l3(a.eye, b.eye),
+        world: l3(a.world, b.world),
+        normal: l3(a.normal, b.normal),
+        uv: [
+            a.uv[0] + (b.uv[0] - a.uv[0]) * t,
+            a.uv[1] + (b.uv[1] - a.uv[1]) * t,
+        ],
+        color: l3(a.color, b.color),
+    }
+}
+
+/// Clips a polygon to `lo ≤ key(v) ≤ hi` (Sutherland–Hodgman).
+fn clip<T: Copy>(
+    poly: Vec<T>,
+    key: impl Fn(&T) -> f32,
+    lo: f32,
+    hi: f32,
+    lerp: impl Fn(&T, &T, f32) -> T,
+) -> Vec<T> {
+    let mut poly = poly;
+    for (bound, keep_above) in [(lo, true), (hi, false)] {
+        if poly.is_empty() {
+            break;
+        }
+        let inside = |v: &T| {
+            if keep_above {
+                key(v) >= bound
+            } else {
+                key(v) <= bound
+            }
+        };
+        let mut out = Vec::with_capacity(poly.len() + 2);
+        for i in 0..poly.len() {
+            let (a, b) = (&poly[i], &poly[(i + 1) % poly.len()]);
+            let (ia, ib) = (inside(a), inside(b));
+            if ia {
+                out.push(*a);
+            }
+            if ia != ib {
+                let t = (bound - key(a)) / (key(b) - key(a));
+                out.push(lerp(a, b, t));
+            }
+        }
+        poly = out;
+    }
+    poly
+}
+
+/// Edge function setup of a triangle in the window: the samples it covers
+/// by the top-left rule (SPEC-D.7.2), in `f64`.
+struct Edges {
+    e: [[f64; 3]; 3],
+    /// Whether a sample exactly on edge `i` is covered.
+    on: [bool; 3],
+}
+
+impl Edges {
+    fn new(p: [[f64; 2]; 3]) -> Option<Self> {
+        let area =
+            (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+        if area == 0.0 || !area.is_finite() {
+            return None;
+        }
+        let s = area.signum();
+        let mut e = [[0.0; 3]; 3];
+        let mut on = [false; 3];
+        for i in 0..3 {
+            let (a, b) = (p[(i + 1) % 3], p[(i + 2) % 3]);
+            // E(x, y) = s · ((b - a) × (q - a)), positive inside.
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            e[i] = [-dy * s, dx * s, (dy * a[0] - dx * a[1]) * s];
+            // In a window counted downwards: a top edge is level with the
+            // inside below it, a left edge has the inside to its right.
+            let (ex, ey) = (e[i][0], e[i][1]);
+            on[i] = (ey > 0.0 && ex == 0.0) || ex > 0.0;
+        }
+        Some(Edges { e, on })
+    }
+
+    fn covers(&self, x: f64, y: f64) -> bool {
+        (0..3).all(|i| {
+            let v = self.e[i][0] * x + self.e[i][1] * y + self.e[i][2];
+            v > 0.0 || (v == 0.0 && self.on[i])
+        })
+    }
+}
+
+/// The shadow map: the nearest depth per texel, `[0, 1]` along the sun.
+struct ShadowMap {
+    depth: Vec<f32>,
+}
+
+impl ShadowMap {
+    fn draw(layer: &Layer, sun: &Sun) -> Self {
+        let mut map = ShadowMap {
+            depth: vec![1.0; SHADOW * SHADOW],
+        };
+        let side = SHADOW as f32;
+        for (mesh, model, _) in &layer.meshes {
+            let f = i32::from(mesh.flags);
+            if f & m3::UNLIT != 0 || f & m3::CASTS == 0 {
+                continue;
+            }
+            let light: Vec<[f32; 3]> = model
+                .positions
+                .iter()
+                .map(|&p| sun.apply(apply(&mesh.matrix, p)))
+                .collect();
+            for t in model.indices.chunks_exact(3) {
+                let poly = vec![
+                    light[t[0] as usize],
+                    light[t[1] as usize],
+                    light[t[2] as usize],
+                ];
+                let poly = clip(
+                    poly,
+                    |v| v[2],
+                    -1.0,
+                    1.0,
+                    |a, b, t| core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t),
+                );
+                for k in 1..poly.len().saturating_sub(1) {
+                    let tri = [poly[0], poly[k], poly[k + 1]];
+                    // The map counts rows upwards from y = -1, as GL does.
+                    let win: [[f64; 2]; 3] = tri.map(|v| {
+                        [
+                            f64::from((v[0] * 0.5 + 0.5) * side),
+                            f64::from((v[1] * 0.5 + 0.5) * side),
+                        ]
+                    });
+                    let Some(edges) = Edges::new(win) else {
+                        continue;
+                    };
+                    let depth = tri.map(|v| v[2] * 0.5 + 0.5);
+                    let (x0, x1, y0, y1) = bounds(&win, SHADOW, SHADOW);
+                    let plane = Plane::new(&win, depth);
+                    for y in y0..y1 {
+                        for x in x0..x1 {
+                            let (sx, sy) = (x as f64 + 0.5, y as f64 + 0.5);
+                            if !edges.covers(sx, sy) {
+                                continue;
+                            }
+                            let d = plane.at(sx, sy);
+                            let slot = &mut map.depth[y * SHADOW + x];
+                            if d < *slot {
+                                *slot = d;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        map
+    }
+
+    /// SPEC-D.7.5: the share of the 3 x 3 texels round `s` that are not
+    /// nearer the sun than it, less the margin.
+    fn lit(&self, s: [f32; 3], margin: f32) -> f32 {
+        if !(0.0..=1.0).contains(&s[0])
+            || !(0.0..=1.0).contains(&s[1])
+            || !(0.0..=1.0).contains(&s[2])
+        {
+            return 1.0;
+        }
+        let side = SHADOW as i64;
+        let (x, y) = (
+            (s[0] * SHADOW as f32).floor() as i64,
+            (s[1] * SHADOW as f32).floor() as i64,
+        );
+        let mut lit = 0.0;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (qx, qy) = ((x + dx).clamp(0, side - 1), (y + dy).clamp(0, side - 1));
+                if s[2] - margin <= self.depth[(qy * side + qx) as usize] {
+                    lit += 1.0;
+                }
+            }
+        }
+        lit / 9.0
+    }
+}
+
+/// The pixels a triangle's box covers in a window of `w` x `h`: columns
+/// `x0..x1`, rows `y0..y1`.
+fn bounds(p: &[[f64; 2]; 3], w: usize, h: usize) -> (usize, usize, usize, usize) {
+    let min = |i: usize| p.iter().map(|v| v[i]).fold(f64::INFINITY, f64::min);
+    let max = |i: usize| p.iter().map(|v| v[i]).fold(f64::NEG_INFINITY, f64::max);
+    let clamp = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize;
+    (
+        clamp(min(0).floor(), w),
+        clamp(max(0).ceil() + 1.0, w),
+        clamp(min(1).floor(), h),
+        clamp(max(1).ceil() + 1.0, h),
+    )
+}
+
+/// A quantity that is affine in the window: `a·x + b·y + c`.
+#[derive(Clone, Copy)]
+struct Plane {
+    a: f32,
+    b: f32,
+    c: f32,
+}
+
+impl Plane {
+    fn new(p: &[[f64; 2]; 3], v: [f32; 3]) -> Self {
+        let (x0, y0) = (p[0][0], p[0][1]);
+        let (x1, y1) = (p[1][0] - x0, p[1][1] - y0);
+        let (x2, y2) = (p[2][0] - x0, p[2][1] - y0);
+        let det = x1 * y2 - x2 * y1;
+        let (d1, d2) = (f64::from(v[1] - v[0]), f64::from(v[2] - v[0]));
+        let a = (d1 * y2 - d2 * y1) / det;
+        let b = (x1 * d2 - x2 * d1) / det;
+        let c = f64::from(v[0]) - a * x0 - b * y0;
+        Plane {
+            a: a as f32,
+            b: b as f32,
+            c: c as f32,
+        }
+    }
+
+    fn at(&self, x: f64, y: f64) -> f32 {
+        (f64::from(self.a) * x + f64::from(self.b) * y + f64::from(self.c)) as f32
+    }
+}
+
+/// Draws a list's layer into `w` x `h` physical pixels at scale `scale`:
+/// opaque RGBA, the canvas the list's other ops are drawn on.
+pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let sc = layer.scene;
+    let clear = sc.clear.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let mut colour = vec![clear; w * h * 4];
+    let mut depth = vec![f32::INFINITY; w * h * 4];
+    let sun = Sun::new(sc);
+    let shadows = ShadowMap::draw(layer, &sun);
+    let l = norm3(sc.sun_dir);
+    let v = &sc.view;
+    // The eye in the world: -R^T t of the view matrix.
+    let eye_world: [f32; 3] = {
+        let r = |i: usize, j: usize| f64::from(v[4 * i + j]);
+        let t = [f64::from(v[3]), f64::from(v[7]), f64::from(v[11])];
+        core::array::from_fn(|j| (-(r(0, j) * t[0] + r(1, j) * t[1] + r(2, j) * t[2])) as f32)
+    };
+    let (near, far) = (sc.near, sc.far);
+    let za = (far + near) / (far - near);
+    let zb = -2.0 * far * near / (far - near);
+    let offset = 2.8 * sc.shadow_radius / SHADOW as f32;
+    let margin = 0.0005f32;
+    // Each image's smaller sizes, made once a frame (SPEC-D.7.3).
+    let mut mips: Vec<(*const RgbaImage, Mips)> = Vec::new();
+    for (_, _, image) in &layer.meshes {
+        if let Some(img) = image {
+            if !mips.iter().any(|(k, _)| std::ptr::eq(*k, *img)) {
+                mips.push((*img as *const RgbaImage, Mips::new(img)));
+            }
+        }
+    }
+    for (mesh, model, image) in &layer.meshes {
+        let tex: Option<&Mips> = image.and_then(|img| {
+            mips.iter()
+                .find(|(k, _)| std::ptr::eq(*k, img))
+                .map(|(_, m)| m)
+        });
+        let flags = i32::from(mesh.flags);
+        let unlit = flags & m3::UNLIT != 0;
+        let receives = flags & m3::RECEIVES != 0;
+        let nm = normal_matrix(&mesh.matrix);
+        let verts: Vec<Vtx> = (0..model.positions.len())
+            .map(|i| {
+                let world = apply(&mesh.matrix, model.positions[i]);
+                let n = model.normals[i];
+                Vtx {
+                    eye: apply(v, world),
+                    world,
+                    normal: core::array::from_fn(|r| {
+                        nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]
+                    }),
+                    uv: model.uvs[i],
+                    color: model.colors[i].map(|c| f32::from(c) / 255.0),
+                }
+            })
+            .collect();
+        let side = tex.map_or(1.0, |t| t.levels[0].0 as f32);
+        for t in model.indices.chunks_exact(3) {
+            let poly = vec![
+                verts[t[0] as usize],
+                verts[t[1] as usize],
+                verts[t[2] as usize],
+            ];
+            let poly = clip(poly, |v| v.eye[2], near, far, lerp_vtx);
+            for k in 1..poly.len().saturating_sub(1) {
+                let tri = [poly[0], poly[k], poly[k + 1]];
+                let win: [[f64; 2]; 3] = tri.map(|p| {
+                    let (ex, ey, ez) = (p.eye[0], p.eye[1], p.eye[2]);
+                    [
+                        f64::from(scale * (sc.centre[0] + sc.focal * ex / ez)),
+                        f64::from(scale * (sc.centre[1] - sc.focal * ey / ez)),
+                    ]
+                });
+                let Some(edges) = Edges::new(win) else {
+                    continue;
+                };
+                let (x0, x1, y0, y1) = bounds(&win, w, h);
+                if x0 >= x1 || y0 >= y1 {
+                    continue;
+                }
+                let inv_w = tri.map(|p| 1.0 / p.eye[2]);
+                let zp = Plane::new(&win, tri.map(|p| (za * p.eye[2] + zb) / p.eye[2]));
+                let wp = Plane::new(&win, inv_w);
+                let over = |f: &dyn Fn(&Vtx) -> f32| {
+                    Plane::new(
+                        &win,
+                        [
+                            f(&tri[0]) * inv_w[0],
+                            f(&tri[1]) * inv_w[1],
+                            f(&tri[2]) * inv_w[2],
+                        ],
+                    )
+                };
+                let world: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.world[i]));
+                let normal: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.normal[i]));
+                let color: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.color[i]));
+                let uv: [Plane; 2] = core::array::from_fn(|i| over(&|p| p.uv[i]));
+                let ez = over(&|p| p.eye[2]);
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let mut wins = [false; 4];
+                        let base = (y * w + x) * 4;
+                        for (s, &(ox, oy)) in SAMPLES.iter().enumerate() {
+                            let (sx, sy) = (x as f64 + f64::from(ox), y as f64 + f64::from(oy));
+                            if edges.covers(sx, sy) {
+                                let z = zp.at(sx, sy);
+                                if z < depth[base + s] {
+                                    wins[s] = true;
+                                }
+                            }
+                        }
+                        if !wins.iter().any(|&b| b) {
+                            continue;
+                        }
+                        let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+                        let iw = wp.at(cx, cy);
+                        let get = |p: &Plane| p.at(cx, cy) / iw;
+                        let base_rgb = {
+                            let c: [f32; 3] = core::array::from_fn(|i| get(&color[i]));
+                            let t = match tex {
+                                Some(m) => {
+                                    let (u, vv) = (get(&uv[0]), get(&uv[1]));
+                                    // d(a/w ÷ 1/w): the derivative of a
+                                    // perspective interpolant at the centre.
+                                    let d = |p: &Plane, dx: bool| {
+                                        let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
+                                        (pa * iw - p.at(cx, cy) * wa) / (iw * iw)
+                                    };
+                                    let (dudx, dvdx) =
+                                        (d(&uv[0], true) * side, d(&uv[1], true) * side);
+                                    let (dudy, dvdy) =
+                                        (d(&uv[0], false) * side, d(&uv[1], false) * side);
+                                    let rho = (dudx * dudx + dvdx * dvdx)
+                                        .sqrt()
+                                        .max((dudy * dudy + dvdy * dvdy).sqrt());
+                                    m.sample(u, vv, rho.log2())
+                                }
+                                None => [1.0; 3],
+                            };
+                            [
+                                c[0] * t[0] * mesh.tint[0],
+                                c[1] * t[1] * mesh.tint[1],
+                                c[2] * t[2] * mesh.tint[2],
+                            ]
+                        };
+                        let pos: [f32; 3] = core::array::from_fn(|i| get(&world[i]));
+                        let mut c = if unlit {
+                            base_rgb
+                        } else {
+                            let n = norm3(core::array::from_fn(|i| get(&normal[i])));
+                            let vdir = norm3([
+                                eye_world[0] - pos[0],
+                                eye_world[1] - pos[1],
+                                eye_world[2] - pos[2],
+                            ]);
+                            let hv = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
+                            let nl = dot3(n, l);
+                            let s = if nl > 0.0 {
+                                if receives {
+                                    let p = [
+                                        pos[0] + n[0] * offset,
+                                        pos[1] + n[1] * offset,
+                                        pos[2] + n[2] * offset,
+                                    ];
+                                    let q = sun.apply(p).map(|v| v * 0.5 + 0.5);
+                                    shadows.lit(q, margin)
+                                } else {
+                                    1.0
+                                }
+                            } else {
+                                0.0
+                            };
+                            let up = 0.5 + 0.5 * n[1];
+                            let down = 0.5 - 0.5 * n[1];
+                            let mut c: [f32; 3] = core::array::from_fn(|i| {
+                                base_rgb[i]
+                                    * (sc.sky[i] * up
+                                        + sc.ground[i] * down
+                                        + sc.sun[i] * nl.max(0.0) * s)
+                            });
+                            if nl > 0.0 {
+                                let spec = mesh.gloss
+                                    * dot3(n, hv).max(0.0).powf(8.0 + 120.0 * mesh.gloss)
+                                    * s;
+                                for i in 0..3 {
+                                    c[i] += sc.sun[i] * spec;
+                                }
+                            }
+                            c
+                        };
+                        let d = get(&ez);
+                        let t = ((d - sc.fog_start) / (sc.fog_full - sc.fog_start)).clamp(0.0, 1.0)
+                            * sc.fog_most;
+                        for i in 0..3 {
+                            c[i] += (sc.fog[i] - c[i]) * t;
+                        }
+                        let out = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                        for s in 0..4 {
+                            if wins[s] {
+                                // The depth again: `wins` was decided before
+                                // shading, and nothing else wrote in between.
+                                let (ox, oy) = SAMPLES[s];
+                                depth[base + s] =
+                                    zp.at(x as f64 + f64::from(ox), y as f64 + f64::from(oy));
+                                colour[base + s] = out;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = vec![255u8; w * h * 4];
+    for (px, o) in out.chunks_exact_mut(4).enumerate() {
+        for c in 0..3 {
+            let sum: u16 = (0..4).map(|s| u16::from(colour[px * 4 + s][c])).sum();
+            o[c] = ((sum + 2) / 4) as u8;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Model, TextEngine};
+    use vy_dl::DisplayList;
+
+    /// A quad of two triangles from four corners, one colour, normal `n`.
+    fn quad(corners: [[f32; 3]; 4], n: [f32; 3], rgb: [u8; 3]) -> Model {
+        Model {
+            positions: corners.to_vec(),
+            normals: vec![n; 4],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            colors: vec![rgb; 4],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            len: 8 + 4 * 36 + 12,
+        }
+    }
+
+    /// An eye at the origin looking along +z, 32 x 32 pixels, focal 32:
+    /// the window spans x and y from -0.5 to 0.5 at distance 1. Grey sky
+    /// and ground, a white sun from behind the eye, no fog.
+    fn scene() -> Scene {
+        Scene {
+            view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            focal: 32.0,
+            centre: [16.0, 16.0],
+            near: 0.5,
+            far: 100.0,
+            sun_dir: [0.0, 0.0, -1.0],
+            sun: [0.5, 0.5, 0.5],
+            sky: [0.25, 0.25, 0.25],
+            ground: [0.25, 0.25, 0.25],
+            fog: [0.0, 0.0, 1.0],
+            fog_start: 50.0,
+            fog_full: 60.0,
+            fog_most: 0.0,
+            shadow_centre: [0.0, 0.0, 5.0],
+            shadow_radius: 10.0,
+            shadow_reach: 20.0,
+            clear: [0.0, 0.0, 0.0],
+        }
+    }
+
+    fn mesh(model: u32, flags: i32) -> Mesh {
+        Mesh {
+            model,
+            matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            image: 0,
+            tint: [1.0; 3],
+            gloss: 0.0,
+            flags: flags as u8,
+        }
+    }
+
+    /// The reference's picture of `scene` with `models` drawn by `meshes`,
+    /// then `after` (2D ops) on top.
+    fn draw_list(
+        scene: &Scene,
+        models: Vec<Model>,
+        meshes: &[Mesh],
+        after: impl Fn(&mut DisplayList),
+    ) -> RgbaImage {
+        let mut images = ImageCache::empty(0);
+        for m in models {
+            images.models.add(m).unwrap();
+        }
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(scene).unwrap();
+        for m in meshes {
+            dl.mesh(m, 2).unwrap();
+        }
+        after(&mut dl);
+        dl.end().unwrap();
+        crate::raster::render(dl.bytes(), 32, 32, 1.0, &mut TextEngine::new(), &images)
+            .unwrap()
+            .image
+    }
+
+    /// A wall facing the eye at distance `z`, covering the window.
+    fn wall(z: f32, rgb: [u8; 3]) -> Model {
+        quad(
+            [
+                [-9.0, -9.0, z],
+                [9.0, -9.0, z],
+                [9.0, 9.0, z],
+                [-9.0, 9.0, z],
+            ],
+            [0.0, 0.0, -1.0],
+            rgb,
+        )
+    }
+
+    /// SPEC-D.7.4: a white wall facing a sun behind the eye is lit by sky
+    /// and ground half each and the sun fully: 0.25 + 0.5 = 0.75; unlit,
+    /// it is its own colour.
+    #[test]
+    fn spec_d_7_4_light_is_the_rule() {
+        let lit = draw_list(
+            &scene(),
+            vec![wall(5.0, [255; 3])],
+            &[mesh(1, m3::RECEIVES)],
+            |_| {},
+        );
+        assert_eq!(lit.pixel(16, 16), Some([191, 191, 191, 255]));
+        let unlit = draw_list(
+            &scene(),
+            vec![wall(5.0, [200, 100, 50])],
+            &[mesh(1, m3::UNLIT)],
+            |_| {},
+        );
+        assert_eq!(unlit.pixel(3, 29), Some([200, 100, 50, 255]));
+        // Glossy, the sun's highlight adds where the half vector meets the
+        // normal: at the window's middle n·h = 1 and it adds sun · gloss.
+        let mut glossy = mesh(1, 0);
+        glossy.gloss = 0.5;
+        let g = draw_list(&scene(), vec![wall(5.0, [128; 3])], &[glossy], |_| {});
+        // At the centre of pixel (16, 16) the wall is at (1/64, -1/64) · 5:
+        // n·h is a little under 1, to the power 8 + 60.
+        let p = [5.0 / 64.0, -5.0 / 64.0, 5.0f64];
+        let len = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        let v = p.map(|c| -c / len);
+        let hl = (v[0] * v[0] + v[1] * v[1] + (v[2] - 1.0) * (v[2] - 1.0)).sqrt();
+        let nh = -(v[2] - 1.0) / hl;
+        let want = (128.0 / 255.0 * 0.75 + 0.5 * 0.5 * nh.powi(68)) * 255.0;
+        assert_eq!(want.round(), 159.0, "{want}");
+        let got = f64::from(g.pixel(16, 16).unwrap()[0]);
+        assert!((got - want).abs() <= 0.5 + 1e-3, "{got} {want}");
+    }
+
+    /// SPEC-D.7.6: the fog by distance along the line of sight.
+    #[test]
+    fn spec_d_7_6_fog_by_distance() {
+        let mut sc = scene();
+        sc.fog_start = 0.0;
+        sc.fog_full = 10.0;
+        sc.fog_most = 0.5;
+        let img = draw_list(
+            &sc,
+            vec![wall(5.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            |_| {},
+        );
+        // t = 5/10 · 0.5 = 0.25 of blue over white: (0.75, 0.75, 1).
+        assert_eq!(img.pixel(16, 16), Some([191, 191, 255, 255]));
+    }
+
+    /// SPEC-D.7.1: a triangle behind the eye draws nothing, one beyond
+    /// `far` nothing, one through the near plane what is in front of it;
+    /// nothing is divided by zero.
+    #[test]
+    fn spec_d_7_1_triangles_are_clipped_before_they_are_projected() {
+        let behind = draw_list(
+            &scene(),
+            vec![wall(-5.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            |_| {},
+        );
+        assert!(behind.data.chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
+        let beyond = draw_list(
+            &scene(),
+            vec![wall(200.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            |_| {},
+        );
+        assert!(beyond.data.chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
+        // A floor from behind the eye to far ahead, below it: through the
+        // eye's plane z = 0, where a division would blow up.
+        let floor = quad(
+            [
+                [-50.0, -1.0, -50.0],
+                [50.0, -1.0, -50.0],
+                [50.0, -1.0, 50.0],
+                [-50.0, -1.0, 50.0],
+            ],
+            [0.0, 1.0, 0.0],
+            [255; 3],
+        );
+        let img = draw_list(&scene(), vec![floor], &[mesh(1, m3::UNLIT)], |_| {});
+        assert_eq!(
+            img.pixel(16, 31),
+            Some([255, 255, 255, 255]),
+            "the floor below"
+        );
+        assert_eq!(img.pixel(16, 0), Some([0, 0, 0, 255]), "the sky above");
+    }
+
+    /// SPEC-D.7.2: an edge across a pixel covers the samples on its side:
+    /// a wall whose left edge lies 0.3 into column 20 covers three of its
+    /// four samples (at 6, 14 and 10 sixteenths), and the pixel is the
+    /// mean, rounded.
+    #[test]
+    fn spec_d_7_2_four_samples_a_pixel() {
+        // x = 20.3 in the window is 4.3/32 at distance 1: at z = 5, 0.671875.
+        let x = 4.3 / 32.0 * 5.0;
+        let right = quad(
+            [
+                [x, -9.0, 5.0],
+                [9.0, -9.0, 5.0],
+                [9.0, 9.0, 5.0],
+                [x, 9.0, 5.0],
+            ],
+            [0.0, 0.0, -1.0],
+            [255; 3],
+        );
+        let img = draw_list(&scene(), vec![right], &[mesh(1, m3::UNLIT)], |_| {});
+        assert_eq!(
+            img.pixel(20, 16),
+            Some([191, 191, 191, 255]),
+            "(3 · 255 + 0 + 2) / 4"
+        );
+        assert_eq!(img.pixel(19, 16), Some([0, 0, 0, 255]));
+        assert_eq!(img.pixel(21, 16), Some([255, 255, 255, 255]));
+        // The nearer of two walls wins, whichever comes first.
+        let near_first = draw_list(
+            &scene(),
+            vec![wall(5.0, [255, 0, 0]), wall(7.0, [0, 255, 0])],
+            &[mesh(1, m3::UNLIT), mesh(2, m3::UNLIT)],
+            |_| {},
+        );
+        let far_first = draw_list(
+            &scene(),
+            vec![wall(7.0, [0, 255, 0]), wall(5.0, [255, 0, 0])],
+            &[mesh(1, m3::UNLIT), mesh(2, m3::UNLIT)],
+            |_| {},
+        );
+        assert_eq!(near_first.pixel(16, 16), Some([255, 0, 0, 255]));
+        assert_eq!(far_first, near_first);
+    }
+
+    /// SPEC-D.7.3: each smaller size is the rounded mean of 2 x 2.
+    #[test]
+    fn spec_d_7_3_smaller_sizes_are_rounded_means() {
+        let img = RgbaImage {
+            width: 2,
+            height: 2,
+            data: vec![
+                0, 10, 255, 255, 1, 11, 255, 255, 2, 12, 255, 255, 3, 12, 254, 255,
+            ],
+        };
+        let mips = Mips::new(&img);
+        assert_eq!(mips.levels.len(), 2);
+        // (0+1+2+3+2)/4 = 2, (10+11+12+12+2)/4 = 11, (255·3+254+2)/4 = 255.
+        assert_eq!(mips.levels[1].1, vec![[2, 11, 255]]);
+        // Magnified, level 0; minified past the last level, the last.
+        assert_eq!(mips.sample(0.25, 0.25, -1.0), [0.0, 10.0 / 255.0, 1.0]);
+        assert_eq!(mips.sample(0.5, 0.5, 5.0), [2.0 / 255.0, 11.0 / 255.0, 1.0]);
+    }
+
+    /// SPEC-D.7.5: a lid between the sun and a floor shades the floor
+    /// beside it, where the slanting sun throws its shadow; not a floor
+    /// that does not receive shadows, and an unlit lid casts none.
+    #[test]
+    fn spec_d_7_5_the_sun_casts_shadows() {
+        let mut sc = scene();
+        // The sun up and to the right: a lid 2 above the floor throws its
+        // shadow 2 to the left of it.
+        sc.sun_dir = [1.0, 1.0, 0.0];
+        // The eye 10 above the floor, looking straight down, x to the right
+        // and z up the window.
+        sc.view = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 10.0];
+        let floor = quad(
+            [
+                [-9.0, 0.0, -9.0],
+                [9.0, 0.0, -9.0],
+                [9.0, 0.0, 9.0],
+                [-9.0, 0.0, 9.0],
+            ],
+            [0.0, 1.0, 0.0],
+            [255; 3],
+        );
+        let lid = quad(
+            [
+                [-1.0, 2.0, -1.0],
+                [1.0, 2.0, -1.0],
+                [1.0, 2.0, 1.0],
+                [-1.0, 2.0, 1.0],
+            ],
+            [0.0, 1.0, 0.0],
+            [255; 3],
+        );
+        let both = |floor_flags: i32, lid_flags: i32| {
+            draw_list(
+                &sc,
+                vec![floor.clone(), lid.clone()],
+                &[mesh(1, floor_flags), mesh(2, lid_flags)],
+                |_| {},
+            )
+        };
+        // Lit, the floor is sky + sun · cos 45°: 0.25 + 0.5 · 0.7071 →
+        // 154; in shadow, the sky alone: 64. Column 9 is 2 to the left.
+        let shaded = both(m3::RECEIVES, m3::CASTS);
+        assert_eq!(
+            shaded.pixel(2, 16),
+            Some([154, 154, 154, 255]),
+            "the floor far from the lid"
+        );
+        assert_eq!(
+            shaded.pixel(9, 16),
+            Some([64, 64, 64, 255]),
+            "in the lid's shadow"
+        );
+        assert_eq!(
+            shaded.pixel(16, 16),
+            Some([154, 154, 154, 255]),
+            "the lid, lit itself"
+        );
+        let ignored = both(0, m3::CASTS);
+        assert_eq!(
+            ignored.pixel(9, 16),
+            Some([154, 154, 154, 255]),
+            "a floor that receives none"
+        );
+        let unlit = both(m3::RECEIVES, m3::CASTS | m3::UNLIT);
+        assert_eq!(
+            unlit.pixel(9, 16),
+            Some([154, 154, 154, 255]),
+            "an unlit lid casts none"
+        );
+        let no_cast = both(m3::RECEIVES, 0);
+        assert_eq!(
+            no_cast.pixel(9, 16),
+            Some([154, 154, 154, 255]),
+            "a lid that casts none"
+        );
+    }
+
+    /// SPEC-D.4.1: the list's 2D ops are drawn over the layer.
+    #[test]
+    fn spec_d_4_1_the_list_is_drawn_over_the_layer() {
+        let img = draw_list(
+            &scene(),
+            vec![wall(5.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            |dl| {
+                dl.rect(0.0, 0.0, 8.0, 8.0, 0.0, 0xFF00_00FF).unwrap();
+            },
+        );
+        assert_eq!(img.pixel(2, 2), Some([255, 0, 0, 255]));
+        assert_eq!(img.pixel(20, 20), Some([255, 255, 255, 255]));
+    }
+
+    /// SPEC-D.6.3: whoever draws trusts no list: no layer for a `SCENE`
+    /// that is not valid or a `MESH` after a 2D op; a `MESH` whose model
+    /// is missing draws nothing and the rest does.
+    #[test]
+    fn spec_d_6_3_the_drawer_trusts_no_list() {
+        let white_canvas = |img: &RgbaImage| img.data.iter().all(|&b| b == 255);
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255, 0, 0])).unwrap();
+        let render = |bytes: &[u8]| {
+            crate::raster::render(bytes, 32, 32, 1.0, &mut TextEngine::new(), &images)
+                .unwrap()
+                .image
+        };
+        // A list as a forged tab could send it, byte by byte.
+        let list = |ops: &[Vec<u8>]| {
+            let mut b: Vec<u8> = ops.concat();
+            b.push(vy_abi::op::END);
+            b
+        };
+        let scene_op = |s: &Scene| {
+            let mut b = vec![vy_abi::op::SCENE];
+            for v in s.values() {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            b
+        };
+        let mesh_op = |m: &Mesh| {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.scene(&scene()).unwrap();
+            dl.mesh(m, 1).unwrap();
+            dl.bytes()[vy_dl::SCENE_BYTES..].to_vec()
+        };
+        let rect = {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0xFFFF_FFFF).unwrap();
+            dl.bytes().to_vec()
+        };
+        let good = render(&list(&[scene_op(&scene()), mesh_op(&mesh(1, m3::UNLIT))]));
+        assert_eq!(good.pixel(16, 16), Some([255, 0, 0, 255]));
+        let mut bad = scene();
+        bad.focal = -1.0;
+        assert!(white_canvas(&render(&list(&[
+            scene_op(&bad),
+            mesh_op(&mesh(1, m3::UNLIT))
+        ]))));
+        assert!(white_canvas(&render(&list(&[
+            scene_op(&scene()),
+            rect.clone(),
+            mesh_op(&mesh(1, m3::UNLIT))
+        ]))));
+        assert!(white_canvas(&render(&list(&[
+            rect.clone(),
+            scene_op(&scene())
+        ]))));
+        let missing = render(&list(&[
+            scene_op(&scene()),
+            mesh_op(&mesh(9, m3::UNLIT)),
+            mesh_op(&mesh(1, m3::UNLIT)),
+        ]));
+        assert_eq!(
+            missing, good,
+            "the missing model draws nothing, the next draws"
+        );
+        let mut flags = mesh(1, m3::UNLIT);
+        flags.flags = 8;
+        let unknown = render(&list(&[scene_op(&scene()), mesh_op(&flags)]));
+        assert_eq!(
+            unknown.pixel(16, 16),
+            Some([0, 0, 0, 255]),
+            "an unknown flag: not drawn"
+        );
+    }
+}

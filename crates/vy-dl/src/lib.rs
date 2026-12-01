@@ -128,6 +128,168 @@ pub enum Op {
         /// Bit 0 mirrors horizontally, bit 1 vertically (SPEC-D.3.3).
         flags: u8,
     },
+    /// The 3D layer's scene, since ABI 1.1 (SPEC-D.6.1).
+    Scene(Scene),
+    /// A model drawn in the 3D layer, since ABI 1.1 (SPEC-D.6.2).
+    Mesh(Mesh),
+}
+
+/// The fields of `SCENE` (SPEC-D.6.1): 43 `f32`, in this order on the wire.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scene {
+    /// World to eye, 3 x 4, row by row.
+    pub view: [f32; 12],
+    /// Logical pixels a unit at distance 1 covers.
+    pub focal: f32,
+    /// Where the line of sight meets the window, in logical pixels.
+    pub centre: [f32; 2],
+    /// What the eye sees along its line of sight: from `near` to `far`.
+    pub near: f32,
+    /// See `near`.
+    pub far: f32,
+    /// Towards the sun.
+    pub sun_dir: [f32; 3],
+    /// The sun's colour.
+    pub sun: [f32; 3],
+    /// Light from above.
+    pub sky: [f32; 3],
+    /// Light from below.
+    pub ground: [f32; 3],
+    /// The fog's colour.
+    pub fog: [f32; 3],
+    /// Where the fog starts along the line of sight.
+    pub fog_start: f32,
+    /// Where it is full.
+    pub fog_full: f32,
+    /// How much full is, 0 to 1.
+    pub fog_most: f32,
+    /// The middle of the shadow map's area.
+    pub shadow_centre: [f32; 3],
+    /// Half its side.
+    pub shadow_radius: f32,
+    /// How far it reaches along the sun either way.
+    pub shadow_reach: f32,
+    /// What samples no triangle covers get.
+    pub clear: [f32; 3],
+}
+
+/// Values of `SCENE` on the wire (SPEC-D.6.1).
+pub const SCENE_VALUES: usize = 43;
+/// Bytes of a `SCENE` op on the wire (SPEC-D.6.1).
+pub const SCENE_BYTES: usize = 1 + 4 * SCENE_VALUES;
+/// Bytes of a `MESH` op on the wire (SPEC-D.6.2).
+pub const MESH_BYTES: usize = 72;
+
+fn within(v: f32) -> bool {
+    v.is_finite() && v.abs() <= vy_abi::m3::MAX_MAGNITUDE
+}
+
+fn colour(c: [f32; 3], most: f32) -> bool {
+    c.iter().all(|&v| (0.0..=most).contains(&v))
+}
+
+impl Scene {
+    /// The 43 values in their order on the wire.
+    pub fn values(&self) -> [f32; SCENE_VALUES] {
+        let mut v = [0.0; SCENE_VALUES];
+        let mut i = 0;
+        let mut put = |xs: &[f32]| {
+            v[i..i + xs.len()].copy_from_slice(xs);
+            i += xs.len();
+        };
+        put(&self.view);
+        put(&[self.focal]);
+        put(&self.centre);
+        put(&[self.near, self.far]);
+        put(&self.sun_dir);
+        put(&self.sun);
+        put(&self.sky);
+        put(&self.ground);
+        put(&self.fog);
+        put(&[self.fog_start, self.fog_full, self.fog_most]);
+        put(&self.shadow_centre);
+        put(&[self.shadow_radius, self.shadow_reach]);
+        put(&self.clear);
+        v
+    }
+
+    /// A scene from its 43 values in their order on the wire.
+    pub fn from_values(v: &[f32; SCENE_VALUES]) -> Self {
+        let a3 = |i: usize| [v[i], v[i + 1], v[i + 2]];
+        let mut view = [0.0; 12];
+        view.copy_from_slice(&v[..12]);
+        Self {
+            view,
+            focal: v[12],
+            centre: [v[13], v[14]],
+            near: v[15],
+            far: v[16],
+            sun_dir: a3(17),
+            sun: a3(20),
+            sky: a3(23),
+            ground: a3(26),
+            fog: a3(29),
+            fog_start: v[32],
+            fog_full: v[33],
+            fog_most: v[34],
+            shadow_centre: a3(35),
+            shadow_radius: v[38],
+            shadow_reach: v[39],
+            clear: a3(40),
+        }
+    }
+
+    /// True when every value is as SPEC-D.6.1 requires: finite with a
+    /// magnitude of at most 2^20, a positive focal length, `0 < near <
+    /// far`, a sun direction that is not zero, colours in 0–2 (`clear` in
+    /// 0–1), `0 ≤ fog_start < fog_full`, `0 ≤ fog_most ≤ 1`, and a shadow
+    /// area with a positive radius and reach.
+    pub fn is_valid(&self) -> bool {
+        self.values().iter().all(|&v| within(v))
+            && self.focal > 0.0
+            && 0.0 < self.near
+            && self.near < self.far
+            && self.sun_dir.iter().any(|&v| v != 0.0)
+            && [self.sun, self.sky, self.ground, self.fog]
+                .iter()
+                .all(|&c| colour(c, 2.0))
+            && colour(self.clear, 1.0)
+            && 0.0 <= self.fog_start
+            && self.fog_start < self.fog_full
+            && (0.0..=1.0).contains(&self.fog_most)
+            && self.shadow_radius > 0.0
+            && self.shadow_reach > 0.0
+    }
+}
+
+/// The fields of `MESH` (SPEC-D.6.2).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mesh {
+    /// The model's id (SPEC-D.5.1).
+    pub model: u32,
+    /// Model to world, 3 x 4, row by row.
+    pub matrix: [f32; 12],
+    /// The image's resource id; 0 for none.
+    pub image: u16,
+    /// Multiplies the colour, per channel, 0–2.
+    pub tint: [f32; 3],
+    /// 0–1.
+    pub gloss: f32,
+    /// `vy_abi::m3::UNLIT`, `CASTS`, `RECEIVES`.
+    pub flags: u8,
+}
+
+impl Mesh {
+    /// True when the values are as SPEC-D.5.4 requires: a finite matrix
+    /// with magnitudes of at most 2^20, a tint in 0–2, a gloss in 0–1 and
+    /// no unknown flag. Whether the model and the image exist is for
+    /// whoever has them to say.
+    pub fn values_valid(&self) -> bool {
+        self.matrix.iter().all(|&v| within(v))
+            && colour(self.tint, 2.0)
+            && (0.0..=1.0).contains(&self.gloss)
+            && i32::from(self.flags) & !vy_abi::m3::KNOWN == 0
+    }
 }
 
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
@@ -140,6 +302,13 @@ pub struct DisplayList {
     clip_depth: u32,
     text_bytes: usize,
     open: bool,
+    /// The list has a `SCENE` (SPEC-D.4.2).
+    scene: bool,
+    /// Its last op is a `SCENE` or a `MESH`: one more `MESH` may follow.
+    in_layer: bool,
+    /// `MESH` in the list and the triangles of their models (SPEC-D.4.3).
+    meshes: u32,
+    triangles: u64,
 }
 
 impl DisplayList {
@@ -161,6 +330,10 @@ impl DisplayList {
         self.clip_depth = 0;
         self.text_bytes = 0;
         self.open = true;
+        self.scene = false;
+        self.in_layer = false;
+        self.meshes = 0;
+        self.triangles = 0;
         Ok(())
     }
 
@@ -210,8 +383,9 @@ impl DisplayList {
             && self.buf.len().saturating_add(size).saturating_add(1) <= MAX_LIST_BYTES
     }
 
-    /// An op of `size` bytes may be written: the list is open and has room
-    /// for it.
+    /// An op of `size` bytes other than `SCENE` and `MESH` may be written:
+    /// the list is open and has room for it. It ends the list's 3D part
+    /// (SPEC-D.4.2).
     fn gate(&mut self, size: usize) -> Result<(), i32> {
         if !self.open {
             return Err(err::E_DL_STATE);
@@ -219,6 +393,72 @@ impl DisplayList {
         if !self.has_room(size) {
             return Err(err::E_DL_FULL);
         }
+        self.in_layer = false;
+        Ok(())
+    }
+
+    /// `dl_scene` may write its op, as SPEC-D.5.3 tries it: the list is
+    /// open and empty (SPEC-D.4.2), then has room. The values are the
+    /// caller's to check, after this.
+    pub fn may_scene(&self) -> Result<(), i32> {
+        if !self.open || self.ops != 0 {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(SCENE_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `dl_mesh` may write a `MESH` for a model of `triangles` triangles,
+    /// as SPEC-D.5.4 tries it: the list is open with a `SCENE` and only
+    /// `MESH` after it (SPEC-D.4.2), then has room for the op, one more
+    /// `MESH` and the triangles (SPEC-D.4.3).
+    pub fn may_mesh(&self, triangles: u64) -> Result<(), i32> {
+        if !self.open || !self.scene || !self.in_layer {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(MESH_BYTES)
+            || self.meshes >= vy_abi::m3::MAX_MESHES
+            || self.triangles.saturating_add(triangles) > vy_abi::m3::MAX_TRIANGLES
+        {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `SCENE` (SPEC-D.6.1), after [`DisplayList::may_scene`] and the
+    /// caller's check of the values.
+    pub fn scene(&mut self, scene: &Scene) -> Result<(), i32> {
+        self.may_scene()?;
+        self.buf.push(op::SCENE);
+        for v in scene.values() {
+            self.f(v);
+        }
+        self.ops += 1;
+        self.scene = true;
+        self.in_layer = true;
+        Ok(())
+    }
+
+    /// `MESH` (SPEC-D.6.2) for a model of `triangles` triangles, after
+    /// [`DisplayList::may_mesh`] and the caller's checks.
+    pub fn mesh(&mut self, mesh: &Mesh, triangles: u64) -> Result<(), i32> {
+        self.may_mesh(triangles)?;
+        self.buf.push(op::MESH);
+        self.u32(mesh.model);
+        for v in mesh.matrix {
+            self.f(v);
+        }
+        self.u16(mesh.image);
+        for v in mesh.tint {
+            self.f(v);
+        }
+        self.f(mesh.gloss);
+        self.buf.push(mesh.flags);
+        self.ops += 1;
+        self.meshes += 1;
+        self.triangles += triangles;
         Ok(())
     }
 
@@ -547,6 +787,28 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 resource_id: c.u16()?,
                 fit: c.u8()?,
             }),
+            op::SCENE => {
+                let mut v = [0.0; SCENE_VALUES];
+                for x in &mut v {
+                    *x = c.f32()?;
+                }
+                out.push(Op::Scene(Scene::from_values(&v)));
+            }
+            op::MESH => {
+                let model = c.u32()?;
+                let mut matrix = [0.0; 12];
+                for x in &mut matrix {
+                    *x = c.f32()?;
+                }
+                out.push(Op::Mesh(Mesh {
+                    model,
+                    matrix,
+                    image: c.u16()?,
+                    tint: [c.f32()?, c.f32()?, c.f32()?],
+                    gloss: c.f32()?,
+                    flags: c.u8()?,
+                }));
+            }
             op::SPRITE => out.push(Op::Sprite {
                 x: c.f32()?,
                 y: c.f32()?,
@@ -940,5 +1202,182 @@ mod tests {
                 Err(DecodeError::UnknownOp(0, reserved))
             );
         }
+    }
+
+    /// A scene as Hopp's camera sees it in the facit: valid by SPEC-D.6.1.
+    fn hopp_scene() -> Scene {
+        Scene {
+            view: [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                15.0 / 17.0,
+                8.0 / 17.0,
+                -1.0,
+                0.0,
+                -8.0 / 17.0,
+                15.0 / 17.0,
+                10.0,
+            ],
+            focal: 856.0,
+            centre: [640.0, 416.0],
+            near: 0.3,
+            far: 900.0,
+            sun_dir: [-0.45, 1.0, -0.55],
+            sun: [0.72, 0.69, 0.62],
+            sky: [0.52, 0.56, 0.62],
+            ground: [0.40, 0.44, 0.54],
+            fog: [0.8, 0.91, 0.97],
+            fog_start: 14.0,
+            fog_full: 66.0,
+            fog_most: 0.62,
+            shadow_centre: [0.0, 0.0, 12.0],
+            shadow_radius: 26.0,
+            shadow_reach: 80.0,
+            clear: [0.8, 0.91, 0.97],
+        }
+    }
+
+    fn mesh(model: u32) -> Mesh {
+        Mesh {
+            model,
+            matrix: [1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -1.0],
+            image: 3,
+            tint: [1.25, 1.0, 0.5],
+            gloss: 0.85,
+            flags: (vy_abi::m3::CASTS | vy_abi::m3::RECEIVES) as u8,
+        }
+    }
+
+    /// SPEC-D.6.1, SPEC-D.6.2: `SCENE` is 0x0A and 173 bytes with its 43
+    /// values in order, `MESH` 0x0B and 72 bytes, and both decode to what
+    /// was written.
+    #[test]
+    fn spec_d_6_1_scene_and_mesh_on_the_wire() {
+        let mut dl = open();
+        let scene = hopp_scene();
+        dl.scene(&scene).unwrap();
+        assert_eq!(dl.bytes().len(), SCENE_BYTES);
+        assert_eq!((dl.bytes()[0], SCENE_BYTES), (op::SCENE, 173));
+        assert_eq!(&dl.bytes()[1..5], 1.0f32.to_le_bytes());
+        assert_eq!(&dl.bytes()[169..173], scene.clear[2].to_le_bytes());
+        dl.mesh(&mesh(7), 12).unwrap();
+        assert_eq!(dl.bytes().len(), SCENE_BYTES + MESH_BYTES);
+        let m = &dl.bytes()[SCENE_BYTES..];
+        assert_eq!((m[0], &m[1..5]), (op::MESH, &7u32.to_le_bytes()[..]));
+        assert_eq!(&m[53..55], 3u16.to_le_bytes());
+        assert_eq!(m[71], 6);
+        dl.end().unwrap();
+        assert_eq!(
+            decode(dl.bytes()).unwrap(),
+            [Op::Scene(scene), Op::Mesh(mesh(7))]
+        );
+        assert_eq!(Scene::from_values(&scene.values()), scene);
+    }
+
+    /// SPEC-D.6.1: what a scene's values must be, one rule at a time.
+    #[test]
+    fn spec_d_6_1_scene_values_are_checked() {
+        assert!(hopp_scene().is_valid());
+        let broken: [fn(&mut Scene); 16] = [
+            |s| s.view[3] = f32::NAN,
+            |s| s.view[0] = f32::INFINITY,
+            |s| s.view[11] = 2.0e6,
+            |s| s.focal = 0.0,
+            |s| s.near = 0.0,
+            |s| s.far = s.near,
+            |s| s.sun_dir = [0.0; 3],
+            |s| s.sun[1] = 2.5,
+            |s| s.ground[0] = -0.1,
+            |s| s.clear[2] = 1.01,
+            |s| s.fog_start = -1.0,
+            |s| s.fog_full = s.fog_start,
+            |s| s.fog_most = 1.5,
+            |s| s.shadow_radius = 0.0,
+            |s| s.shadow_reach = -1.0,
+            |s| s.shadow_centre[1] = f32::NEG_INFINITY,
+        ];
+        for (i, b) in broken.iter().enumerate() {
+            let mut s = hopp_scene();
+            b(&mut s);
+            assert!(!s.is_valid(), "rule {i}");
+        }
+        // Colours up to 2 are light, not paint: a sun at 2 is valid.
+        let mut s = hopp_scene();
+        s.sun = [2.0; 3];
+        assert!(s.is_valid());
+    }
+
+    /// SPEC-D.5.4: a mesh's own values; the model and the image are for
+    /// whoever has them.
+    #[test]
+    fn spec_d_5_4_mesh_values_are_checked() {
+        assert!(mesh(1).values_valid());
+        let broken: [fn(&mut Mesh); 6] = [
+            |m| m.matrix[3] = f32::NAN,
+            |m| m.matrix[0] = 1.0e7,
+            |m| m.tint[0] = 2.01,
+            |m| m.tint[2] = -0.01,
+            |m| m.gloss = 1.5,
+            |m| m.flags = 8,
+        ];
+        for (i, b) in broken.iter().enumerate() {
+            let mut m = mesh(1);
+            b(&mut m);
+            assert!(!m.values_valid(), "rule {i}");
+        }
+    }
+
+    /// SPEC-D.4.2: the 3D part is a `SCENE` first and the `MESH` right
+    /// after it; one `SCENE` a list; nothing written when refused.
+    #[test]
+    fn spec_d_4_2_the_3d_part_comes_first() {
+        let scene = hopp_scene();
+        // No list: E_DL_STATE.
+        let mut dl = DisplayList::new();
+        assert_eq!(dl.scene(&scene), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1), Err(err::E_DL_STATE));
+        // A MESH without a SCENE.
+        let mut dl = open();
+        assert_eq!(dl.mesh(&mesh(1), 1), Err(err::E_DL_STATE));
+        // A SCENE after another op.
+        dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
+        assert_eq!(dl.scene(&scene), Err(err::E_DL_STATE));
+        // A second SCENE, and a MESH after a 2D op.
+        let mut dl = open();
+        dl.scene(&scene).unwrap();
+        dl.mesh(&mesh(1), 1).unwrap();
+        assert_eq!(dl.scene(&scene), Err(err::E_DL_STATE));
+        dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
+        let before = dl.bytes().len();
+        assert_eq!(dl.mesh(&mesh(1), 1), Err(err::E_DL_STATE));
+        assert_eq!((dl.bytes().len(), dl.op_count()), (before, 3));
+        // A new list starts over.
+        dl.end().unwrap();
+        dl.begin().unwrap();
+        dl.scene(&scene).unwrap();
+        dl.mesh(&mesh(2), 1).unwrap();
+    }
+
+    /// SPEC-D.4.3: at most 4 096 `MESH` and a million triangles a list.
+    #[test]
+    fn spec_d_4_3_a_list_holds_at_most_4096_meshes_and_a_million_triangles() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        for _ in 0..vy_abi::m3::MAX_MESHES {
+            dl.mesh(&mesh(1), 1).unwrap();
+        }
+        assert_eq!(dl.mesh(&mesh(1), 1), Err(err::E_DL_FULL));
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 999_990).unwrap();
+        dl.mesh(&mesh(2), 10).unwrap();
+        let before = dl.bytes().len();
+        assert_eq!(dl.mesh(&mesh(3), 1), Err(err::E_DL_FULL));
+        assert_eq!(dl.bytes().len(), before);
+        // After the 3D part, 2D ops are counted as before.
+        dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
     }
 }

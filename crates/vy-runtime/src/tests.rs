@@ -82,7 +82,7 @@ fn spec_5_2_all_imports_linked() {
         linked += 1;
     }
     assert_eq!(linked, vy_abi::IMPORTS.len() + vy_abi::IMPORTS_1_1.len());
-    assert_eq!(linked, 33);
+    assert_eq!(linked, 37);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -4706,4 +4706,296 @@ fn spec_d_2_2_dl_sprite_refuses_what_it_cannot_draw() {
         2,
         "the picture and the file that is none"
     );
+}
+
+/// The bytes of a model `m3_model` reads (SPEC-D.5.1): `tris` triangles
+/// of a fan.
+fn model_bytes(tris: usize) -> Vec<u8> {
+    let n = tris + 2;
+    let mut model = vy_render::Model {
+        positions: (0..n).map(|i| [i as f32, (i % 2) as f32, 0.0]).collect(),
+        normals: vec![[0.0, 0.0, -1.0]; n],
+        uvs: vec![[0.0, 0.0]; n],
+        colors: vec![[0x6E, 0xD3, 0xA8]; n],
+        indices: (0..tris)
+            .flat_map(|t| [0, t as u16 + 1, t as u16 + 2])
+            .collect(),
+        len: 0,
+    };
+    model.len = (8 + 36 * n + 6 * tris) as u64;
+    model.to_bytes()
+}
+
+/// The 43 values of a valid scene (SPEC-D.6.1), as `dl_scene` reads them.
+fn scene_bytes() -> Vec<u8> {
+    let scene = vy_dl::Scene {
+        view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0],
+        focal: 100.0,
+        centre: [32.0, 32.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [-0.45, 1.0, -0.55],
+        sun: [0.72, 0.69, 0.62],
+        sky: [0.52, 0.56, 0.62],
+        ground: [0.40, 0.44, 0.54],
+        fog: [0.8, 0.9, 1.0],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.62,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 26.0,
+        shadow_reach: 80.0,
+        clear: [0.8, 0.9, 1.0],
+    };
+    scene
+        .values()
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect()
+}
+
+/// What `dl_mesh` reads (SPEC-D.5.4): the identity, `image`, a tint, a
+/// gloss and `flags`.
+fn mesh_bytes(image: i32, flags: i32) -> Vec<u8> {
+    let mut b = Vec::new();
+    for v in [
+        1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+    ] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&image.to_le_bytes());
+    for v in [1.0f32, 1.0, 1.0, 0.5] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&flags.to_le_bytes());
+    b
+}
+
+fn wat_data(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("\\{b:02x}")).collect()
+}
+
+/// A module that calls one 3D import an event, with the event's `a` and
+/// `b` as arguments, and returns what it returned (kind 0 `m3_model`, 1
+/// `m3_drop`, 2 `dl_begin`, 3 `dl_scene`, 4 `dl_mesh`, 5 `dl_end`, 6
+/// `dl_rect`, 7 stores byte `b` at `a`). Its memory holds a triangle at 0,
+/// a model of two triangles at 512, a scene at 1024 and the arguments of
+/// a mesh without an image at 2048, with image 99 at 2304 and with image
+/// 1 at 2560. Its frame `dt` draws the model at `dt` (0 or 512) with the
+/// scene and the first mesh.
+fn m3_module() -> Vec<u8> {
+    let (one, two) = (model_bytes(1), model_bytes(2));
+    wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "dl_rect" (func $dl_rect (param f32 f32 f32 f32 f32 i32) (result i32)))
+            (import "vy" "m3_model" (func $m3_model (param i32 i32) (result i32)))
+            (import "vy" "m3_drop" (func $m3_drop (param i32) (result i32)))
+            (import "vy" "dl_scene" (func $dl_scene (param i32) (result i32)))
+            (import "vy" "dl_mesh" (func $dl_mesh (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 0) "{one}")
+            (data (i32.const 512) "{two}")
+            (data (i32.const 1024) "{scene}")
+            (data (i32.const 2048) "{mesh}")
+            (data (i32.const 2304) "{mesh99}")
+            (data (i32.const 2560) "{mesh1}")
+            {INIT_OK}
+            (func (export "vy_frame") (param $dt i32) (result i32)
+                (local $id i32)
+                (local.set $id (call $m3_model (local.get $dt)
+                    (select (i32.const {one_len}) (i32.const {two_len}) (i32.eqz (local.get $dt)))))
+                (drop (call $dl_begin))
+                (drop (call $dl_scene (i32.const 1024)))
+                (drop (call $dl_mesh (local.get $id) (i32.const 2048)))
+                (drop (call $dl_end))
+                (i32.const 2))
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.eq (local.get 0) (i32.const 0)) (then (return (call $m3_model (local.get 1) (local.get 2)))))
+                (if (i32.eq (local.get 0) (i32.const 1)) (then (return (call $m3_drop (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 2)) (then (return (call $dl_begin))))
+                (if (i32.eq (local.get 0) (i32.const 3)) (then (return (call $dl_scene (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 4)) (then (return (call $dl_mesh (local.get 1) (local.get 2)))))
+                (if (i32.eq (local.get 0) (i32.const 5)) (then (return (call $dl_end))))
+                (if (i32.eq (local.get 0) (i32.const 6)) (then (return
+                    (call $dl_rect (f32.const 0) (f32.const 0) (f32.const 1) (f32.const 1) (f32.const 0) (i32.const -1)))))
+                (i32.store8 (local.get 1) (local.get 2))
+                (i32.const 0))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        one = wat_data(&one),
+        two = wat_data(&two),
+        scene = wat_data(&scene_bytes()),
+        mesh = wat_data(&mesh_bytes(0, 7)),
+        mesh99 = wat_data(&mesh_bytes(99, 7)),
+        mesh1 = wat_data(&mesh_bytes(1, 7)),
+        one_len = one.len(),
+        two_len = two.len(),
+    ))
+}
+
+/// One call into `m3_module`: what it returned.
+fn m3_call(rt: &mut Runtime, kind: i32, a: i32, b: i32) -> i32 {
+    rt.event(kind, a, b, 0, 0).unwrap();
+    rt.last_event_result()
+}
+
+/// SPEC-D.5.1: a model gets the ids 1, 2, ...; a `len` over the largest
+/// copies nothing; bytes outside memory and bytes that are not a model
+/// are `E_ARG`.
+#[test]
+fn spec_d_5_1_m3_model_gives_ids_and_refuses_what_is_not_a_model() {
+    let mut rt = load(&m3_module());
+    rt.init(64, 64, 1.0).unwrap();
+    let one = model_bytes(1).len() as i32;
+    assert_eq!(m3_call(&mut rt, 0, 0, one), 1);
+    assert_eq!(m3_call(&mut rt, 0, 512, model_bytes(2).len() as i32), 2);
+    assert_eq!(m3_call(&mut rt, 0, 0, one - 1), err::E_ARG);
+    assert_eq!(m3_call(&mut rt, 0, 0, 7), err::E_ARG);
+    assert_eq!(
+        m3_call(&mut rt, 0, 65_530, one),
+        err::E_ARG,
+        "outside memory"
+    );
+    assert_eq!(
+        m3_call(&mut rt, 0, 0, vy_abi::m3::MAX_MODEL_BYTES as i32 + 1),
+        err::E_ARG
+    );
+    assert!(
+        host_logs(&rt).iter().any(|l| l.contains("model")),
+        "{:?}",
+        host_logs(&rt)
+    );
+    // The triangle's last index pointed past its vertices.
+    m3_call(&mut rt, 7, one - 2, 3);
+    assert_eq!(m3_call(&mut rt, 0, 0, one), err::E_ARG);
+    m3_call(&mut rt, 7, one - 2, 2);
+    assert_eq!(m3_call(&mut rt, 0, 0, one), 3, "ids go on after a refusal");
+}
+
+/// SPEC-D.5.2: a living model is dropped once; its id is never living
+/// again, and a mesh of it is `E_ARG`.
+#[test]
+fn spec_d_5_2_a_dropped_id_never_comes_back() {
+    let mut rt = load(&m3_module());
+    rt.init(64, 64, 1.0).unwrap();
+    let one = model_bytes(1).len() as i32;
+    assert_eq!(m3_call(&mut rt, 0, 0, one), 1);
+    assert_eq!(m3_call(&mut rt, 1, 1, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 1, 1, 0), err::E_ARG);
+    assert_eq!(m3_call(&mut rt, 1, -1, 0), err::E_ARG);
+    assert_eq!(m3_call(&mut rt, 0, 0, one), 2);
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 3, 1024, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 4, 1, 2048), err::E_ARG);
+    assert_eq!(m3_call(&mut rt, 4, 2, 2048), err::OK);
+}
+
+/// SPEC-D.5.3, SPEC-D.4.2: `dl_scene` wants an open, empty list, then
+/// bytes in memory with valid values; a refused call writes nothing.
+#[test]
+fn spec_d_5_3_dl_scene_is_tried_in_order() {
+    let mut rt = load(&m3_module());
+    rt.init(64, 64, 1.0).unwrap();
+    assert_eq!(m3_call(&mut rt, 3, 1024, 0), err::E_DL_STATE, "no list");
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 3, 65_500, 0), err::E_ARG, "outside memory");
+    // focal (value 12) set to zero: its first byte is 0 already.
+    for at in 1024 + 4 * 12..1024 + 4 * 13 {
+        m3_call(&mut rt, 7, at, 0);
+    }
+    assert_eq!(m3_call(&mut rt, 3, 1024, 0), err::E_ARG, "focal 0");
+    let focal = 100.0f32.to_le_bytes();
+    for (i, b) in focal.iter().enumerate() {
+        m3_call(&mut rt, 7, 1024 + 48 + i as i32, i32::from(*b));
+    }
+    assert_eq!(m3_call(&mut rt, 3, 1024, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 3, 1024, 0),
+        err::E_DL_STATE,
+        "a second SCENE"
+    );
+    assert_eq!(m3_call(&mut rt, 5, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 6, 0, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 3, 1024, 0),
+        err::E_DL_STATE,
+        "after a RECT"
+    );
+}
+
+/// SPEC-D.5.4, SPEC-D.4.2: `dl_mesh` wants a `SCENE` and only `MESH`
+/// before it, then bytes in memory and a living model, then an image
+/// that is in the package, then valid values.
+#[test]
+fn spec_d_5_4_dl_mesh_refuses_a_bad_model_or_image() {
+    let tile = png(4, 4, [255, 255, 255, 255]);
+    let wide = png(4, 2, [255, 255, 255, 255]);
+    let odd = png(3, 3, [255, 255, 255, 255]);
+    let opts = Options {
+        resources: vec![
+            vy_render::Resource::new(tile),
+            vy_render::Resource::new(wide),
+            vy_render::Resource::new(odd),
+        ],
+        ..Options::default()
+    };
+    let bytes = m3_module();
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), opts).unwrap();
+    rt.init(64, 64, 1.0).unwrap();
+    let one = model_bytes(1).len() as i32;
+    assert_eq!(m3_call(&mut rt, 0, 0, one), 1);
+    assert_eq!(m3_call(&mut rt, 4, 1, 2048), err::E_DL_STATE, "no list");
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 4, 1, 2048), err::E_DL_STATE, "no SCENE");
+    assert_eq!(m3_call(&mut rt, 3, 1024, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 4, 1, 65_500), err::E_ARG, "outside memory");
+    assert_eq!(m3_call(&mut rt, 4, 9, 2048), err::E_ARG, "no such model");
+    assert_eq!(m3_call(&mut rt, 4, 1, 2304), err::E_RESOURCE, "image 99");
+    assert_eq!(m3_call(&mut rt, 4, 1, 2560), err::OK, "a 4 x 4 image");
+    // Image 2 is 4 x 2, image 3 is 3 x 3: not square, not a power of two.
+    for image in [2u8, 3] {
+        m3_call(&mut rt, 7, 2560 + 48, i32::from(image));
+        assert_eq!(m3_call(&mut rt, 4, 1, 2560), err::E_ARG, "image {image}");
+    }
+    // An unknown flag, then a gloss over 1.
+    m3_call(&mut rt, 7, 2560 + 48, 1);
+    m3_call(&mut rt, 7, 2560 + 68, 8);
+    assert_eq!(m3_call(&mut rt, 4, 1, 2560), err::E_ARG, "flag 8");
+    m3_call(&mut rt, 7, 2560 + 68, 7);
+    m3_call(&mut rt, 7, 2560 + 67, 0x40);
+    assert_eq!(m3_call(&mut rt, 4, 1, 2560), err::E_ARG, "gloss 2");
+    assert_eq!(m3_call(&mut rt, 4, 1, 2048), err::OK);
+    assert_eq!(m3_call(&mut rt, 6, 0, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 4, 1, 2048),
+        err::E_DL_STATE,
+        "after a RECT"
+    );
+}
+
+/// SPEC-D.4.5: a model costs a fuel a byte; a `SCENE` and a `MESH` cost
+/// their bytes at the draw rate, and a `MESH` 8 a triangle more.
+#[test]
+fn spec_d_4_5_models_bytes_and_triangles_are_charged() {
+    assert_eq!((FUEL_PER_MODEL_BYTE, FUEL_PER_TRIANGLE), (1, 8));
+    let mut rt = load(&m3_module());
+    rt.init(64, 64, 1.0).unwrap();
+    let ops = (vy_dl::SCENE_BYTES + vy_dl::MESH_BYTES + 1) as u64 * FUEL_PER_DRAW_BYTE;
+    rt.frame_with_dt(0).unwrap();
+    assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
+    assert_eq!(
+        rt.last_frame().host_fuel,
+        model_bytes(1).len() as u64 + ops + FUEL_PER_TRIANGLE
+    );
+    rt.frame_with_dt(512).unwrap();
+    assert_eq!(
+        rt.last_frame().host_fuel,
+        model_bytes(2).len() as u64 + ops + 2 * FUEL_PER_TRIANGLE
+    );
+    let dl = vy_dl::decode(&rt.frame_with_dt(0).unwrap().to_vec()).unwrap();
+    assert!(matches!(dl[..], [vy_dl::Op::Scene(_), vy_dl::Op::Mesh(m)] if m.model == 3));
 }

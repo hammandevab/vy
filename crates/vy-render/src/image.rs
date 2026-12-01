@@ -323,6 +323,9 @@ pub struct ImageCache {
     decodes: u32,
     generation: u64,
     id: u64,
+    /// The page's 3D models (SPEC-D.4.4), held with its images: both are
+    /// what whoever draws the page's lists has of it.
+    pub models: crate::Models,
 }
 
 /// The source of [`ImageCache::generation`]: unique across every cache
@@ -342,6 +345,7 @@ impl ImageCache {
             decodes: 0,
             generation: next_generation(),
             id: next_generation(),
+            models: crate::Models::default(),
         }
     }
 
@@ -363,6 +367,7 @@ impl ImageCache {
             decodes: 0,
             generation: next_generation(),
             id: next_generation(),
+            models: crate::Models::default(),
         }
     }
 
