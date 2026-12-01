@@ -442,9 +442,14 @@ pub fn abi_1_1_listing() -> String {
     let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
     let _ = writeln!(w, "| --- | --- | --- | --- |");
     for (i, s) in vy_abi::IMPORTS_1_1.iter().enumerate() {
+        let group = match s.name {
+            "dl_sprite" => "display list (SPEC-D.2.1)",
+            n if n.starts_with("m3_") => "3D-lagrets modeller (SPEC-D.5.1)",
+            _ => "display list, 3D-lagret (SPEC-D.4.2)",
+        };
         let _ = writeln!(
             w,
-            "| {} | {} | `{}` | display list (SPEC-D.2.1) |",
+            "| {} | {} | `{}` | {group} |",
             vy_abi::IMPORTS.len() + i + 1,
             signature(s),
             wasm_types(s)
@@ -542,6 +547,8 @@ mod tests {
         assert!(listing.contains("`abi_version()` returnerar 101"));
         assert!(listing.contains("| 33 | `dl_sprite(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32) -> i32` |"));
         assert!(listing.contains("| 0x09 | `SPRITE` |"));
+        assert!(listing.contains("| `(i32, i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.1) |"));
+        assert!(listing.contains("| `(i32, i32) -> i32` | display list, 3D-lagret (SPEC-D.4.2) |"));
         let frozen = abi_listing();
         assert!(frozen.contains("`abi_version()` returnerar 100"));
         assert!(!frozen.contains("dl_sprite") && !frozen.contains("SPRITE"));

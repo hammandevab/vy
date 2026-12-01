@@ -12,10 +12,10 @@ bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient sl
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
 | 33 | `dl_sprite(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | display list (SPEC-D.2.1) |
-| 34 | `m3_model(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | display list (SPEC-D.2.1) |
-| 35 | `m3_drop(model: i32) -> i32` | `(i32) -> i32` | display list (SPEC-D.2.1) |
-| 36 | `dl_scene(ptr: i32) -> i32` | `(i32) -> i32` | display list (SPEC-D.2.1) |
-| 37 | `dl_mesh(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | display list (SPEC-D.2.1) |
+| 34 | `m3_model(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.1) |
+| 35 | `m3_drop(model: i32) -> i32` | `(i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.1) |
+| 36 | `dl_scene(ptr: i32) -> i32` | `(i32) -> i32` | display list, 3D-lagret (SPEC-D.4.2) |
+| 37 | `dl_mesh(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | display list, 3D-lagret (SPEC-D.4.2) |
 
 ## Display list-opkoder
 
