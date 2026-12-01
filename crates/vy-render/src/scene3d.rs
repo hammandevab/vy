@@ -675,8 +675,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32) -> Vec<u8> {
                                 let spec = mesh.gloss
                                     * dot3(n, hv).max(0.0).powf(8.0 + 120.0 * mesh.gloss)
                                     * s;
-                                for i in 0..3 {
-                                    c[i] += sc.sun[i] * spec;
+                                for (ci, sun) in c.iter_mut().zip(sc.sun) {
+                                    *ci += sun * spec;
                                 }
                             }
                             c
@@ -684,8 +684,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32) -> Vec<u8> {
                         let d = get(&ez);
                         let t = ((d - sc.fog_start) / (sc.fog_full - sc.fog_start)).clamp(0.0, 1.0)
                             * sc.fog_most;
-                        for i in 0..3 {
-                            c[i] += (sc.fog[i] - c[i]) * t;
+                        for (ci, fog) in c.iter_mut().zip(sc.fog) {
+                            *ci += (fog - *ci) * t;
                         }
                         let out = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                         for s in 0..4 {

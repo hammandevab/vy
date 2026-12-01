@@ -216,7 +216,8 @@ mod tests {
             |b: &mut Vec<u8>, at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
         let set_f32 =
             |b: &mut Vec<u8>, at: usize, v: f32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
-        let broken: Vec<Box<dyn Fn(&mut Vec<u8>)>> = vec![
+        type Break = Box<dyn Fn(&mut Vec<u8>)>;
+        let broken: Vec<Break> = vec![
             Box::new(|b| b.truncate(7)),
             Box::new(|b| b.push(0)),
             Box::new(move |b| set_u32(b, 0, 0)),

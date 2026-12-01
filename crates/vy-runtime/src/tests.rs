@@ -4996,6 +4996,6 @@ fn spec_d_4_5_models_bytes_and_triangles_are_charged() {
         rt.last_frame().host_fuel,
         model_bytes(2).len() as u64 + ops + 2 * FUEL_PER_TRIANGLE
     );
-    let dl = vy_dl::decode(&rt.frame_with_dt(0).unwrap().to_vec()).unwrap();
+    let dl = vy_dl::decode(rt.frame_with_dt(0).unwrap()).unwrap();
     assert!(matches!(dl[..], [vy_dl::Op::Scene(_), vy_dl::Op::Mesh(m)] if m.model == 3));
 }
