@@ -172,6 +172,24 @@ modul kräver. I ett test säger du hur stort arket är, så prövar SDK:ts vär
 klienten gör: `mock::with(|h| { h.image_sizes.insert(1, (64, 48)); })`. `modules/sprites` är en
 hel sida som exempel.
 
+### 3D-lagret: modeller, en scen och ritningar (ABI 1.1)
+
+`vy_sdk::m3` ritar ett 3D-lager under resten av listan (SPEC bilaga D.4–D.7). En modell laddas
+upp en gång med `m3::upload` och ritas sedan varje frame med `Frame::scene` först i listan och
+en `Frame::mesh` per ritning, med en matris som placerar den. Klienten har djupbuffert, fyra
+prover per pixel, ljus, solens skuggor och dimma; sidan sorterar ingenting.
+
+- **Uppladdningen kostar 4 bränsle per byte** av modellen, och en hörna är 36 byte. En stor värld
+  laddas därför upp **över flera frames**, inte i `vy_init`: där gäller bara gränsen per anrop
+  (64 miljoner bränsle), och en värld om 20 MB kostar 80 miljoner. Bygg och ladda upp en bit per
+  frame och rita världen när den är klar, som `modules/hopp3d` gör.
+- **Varje triangel kostar 8 bränsle** när den ritas, så en frame med 700 000 trianglar har ungefär
+  2 ms kvar för resten av sidan. Rita inte det ögat inte ser.
+- **Lagret räknas också mot bildens budget i pixlar** (SPEC-D.4.1). Det som inte ryms ritas inte,
+  och bilden räknas som för dyr.
+- **Det som rör sig får en ny matris**, inte en ny modell. Ladda upp en modell igen bara när dess
+  form ändras, och släpp den gamla med `m3::drop_model`.
+
 ABI 1.1 är inte fryst och finns inte i någon släppt klient än (`docs/notes/abi-1.1.md`).
 
 ## 5. Determinism

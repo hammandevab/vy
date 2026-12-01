@@ -88,6 +88,16 @@ Varje steg får grindarna och en granskningssida.
       `scene3d::charge`, `draw` av det som ryms, kofaktormatrisen, ingen skuggkarta utan något som
       kastar och tar emot, modellbyten för 4 bränsle, `gate()` som inte avslutar 3D-delen för ett
       nekat anrop. Referensen ligger kvar på 0,010 % och 0,020 % från facit.
+- [ ] 8a Före steg 8, ur granskning 0035:
+      - hörnen räknas: högst 1 000 000 hörn per lista i SPEC-D.4.3 (fynd 1);
+      - ägaren avgör vad fönstret utan grafikkort gör med lagret; taket är sekunder i referensen
+        (fynd 2);
+      - `charge` tar 45–48 ms för facit i huvudprocessen; den behöver bli snabbare för GL-vägen
+        (fynd 4);
+      - bildens mindre storlekar sparas mellan bilderna, och buffertarna allokeras en gång
+        (fynd 5);
+      - tester för det som ännu inte är låst: GL:s djup mot linjärt, avrundning per prov,
+        skuggkartans prov i texelns mitt, solen rakt ovanför (fynd 3).
 - [ ] 6 modules/hopp3d
 - [ ] 7 konformans
 - [ ] 8 GL och IPC

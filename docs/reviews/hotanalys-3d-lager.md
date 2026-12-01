@@ -68,8 +68,18 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
      referensen (granskning 0034, fynd 2).
      - Lagret räknas mot rasteriseringens budget i SPEC-5.3.3, före listans övriga opkoder.
      - Varje triangel kostar en enhet per pixel i rutan kring sin klippta polygon i fönstret, och
-       per texel i sin ruta i skuggkartan när den kastar skugga. Referensens arbete för en triangel
-       är högst rutans pixlar gånger fyra prover, och lika många texlar i kartan.
+       per texel i sin ruta i skuggkartan när den kastar skugga.
+     - **Vad taket håller (granskning 0035, fynd 2).** Det gör arbetet ändligt, men inte litet. En
+       enhet i 2D är ungefär 0,77 ns i referensen; en enhet i lagret är 18–228 ns, eftersom varje
+       pixel i rutan prövas mot fyra prover och kan ljussättas, läsa bild och skuggkarta. En lista
+       strax under budgeten tar därför upp till 15 s per bild i referensen. För ett grafikkort är
+       samma budget några millisekunder. Vad fönstret gör med lagret utan grafikkort avgör ägaren
+       före steg 8.
+     - **Ett hål till steg 8 (granskning 0035, fynd 1): hörnen räknas inte.** En modell kan ha
+       65 536 hörn och en triangel; 4 096 sådana tar 5,6 s per bild i referensen för nästan ingen
+       budget. Förslaget är högst 1 000 000 hörn per lista i SPEC-D.4.3 (facit har 507 153).
+     - Arbete som inte räknas alls: bildens mindre storlekar görs om varje bild, och buffertarna
+       för fyra prover per pixel kostar 8 ms i 1280 × 800 och 87 ms i 4K. Båda rättas till steg 8.
      - Den första `MESH` som inte ryms ritas inte, inte heller något efter den, och överskridandet
        levereras som `KIND_BUDGET`.
      - Räkningen själv är linjär i trianglarna (fliken har redan betalat 8 bränsle per triangel för
