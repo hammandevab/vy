@@ -51,6 +51,9 @@ som 1.0-listningen, och `docs/ABI-1.0.md` är låst till sin SHA-256.
 - **Hopp är ägarens spel.** Ändra inte hur `modules/hopp` ser ut eller känns utan ägarens uttryckliga
   ja; prova en idé i en kopia, som `modules/hoppsprite`. Ägaren har spelat båda och föredrar Hopp
   (`docs/notes/hoppsprite.md`).
+- **3D-lagret har facit.** Bilderna i `docs/3d-lager/facit/` är det ägaren har sett och ändras inte
+  utan hans uttryckliga ja (`the_3d_facit_is_pinned`). Lagret är ett förslag; byggs det är det klart
+  först när `koncept_3d_lagret_ritar_facit` är grön.
 
 ## Grindar som varje PR måste passera
 
@@ -104,8 +107,10 @@ modules/sprites      referenssida 13 – dl_sprite (ABI 1.1): ett ark i delar, s
 modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite}  exempelsidorna (docs/EXEMPEL.md)
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
 tools/               spec_trace.py, build_modules.sh, test_modules.sh
+tools/koncept3d      konceptet och 3D-provet för förslaget till 3D-lager; inte en del av klienten
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
 docs/EXEMPEL.md      de nio exempelsidorna och hur de körs lokalt
+docs/3d-lager/       förslaget till ett 3D-lager, med regler och facit
 docs/reviews/        granskningssidor, en per PR
 docs/notes/          byggagentens noteringar per gren
 ```
