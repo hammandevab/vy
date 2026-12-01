@@ -10,8 +10,8 @@
 #          inget grafikkort med OpenGL 3.3; provet ska ändå skriva en rapport
 #          som säger det, och inte hänga.
 #
-# Körs för hand (workflow_dispatch) och när provet eller facit ändras, och
-# sparas i 14 dagar, som windows-prov.yml. Varje action är pinnad på en commit.
+# Körs för hand (workflow_dispatch) och när provet, facit eller det provet
+# bygger på i klienten (vy-abi, vy-dl, vy-render) ändras, och sparas i 14 dagar, som windows-prov.yml. Varje action är pinnad på en commit.
 name: koncept3d
 
 on:
@@ -21,6 +21,9 @@ on:
     paths:
       - tools/koncept3d/**
       - docs/3d-lager/**
+      - crates/vy-abi/**
+      - crates/vy-dl/**
+      - crates/vy-render/**
       - .github/workflows/koncept3d.yml
 
 permissions:
@@ -81,11 +84,13 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1200x24" target/debug/vy-3d-prov --check --limit 0.0001 \
             --scene "$RUNNER_TEMP/scen/scen.bin" --facit ../../../docs/3d-lager/facit --out "$RUNNER_TEMP/ut"
       # Vy's own reference in software (vy_render, SPEC-D.7.7) draws the
-      # facit as a GPU may: at most 0.5 % of pixels more than 16 of 255 off.
+      # facit far closer than the 0.5 % a GPU may differ by: it is at 0.010
+      # and 0.020 % of pixels more than 16 of 255 off, so a change to it
+      # that moves it past 0.05 % fails here (review 0034, finding 4).
       - name: Vy's reference draws the facit
         run: |
           cargo build --release --locked
-          target/release/vy-3d-prov --reference --limit 0.005 \
+          target/release/vy-3d-prov --reference --limit 0.0005 \
             --scene "$RUNNER_TEMP/scen/scen.bin" --facit ../../../docs/3d-lager/facit --out "$RUNNER_TEMP/ut"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
