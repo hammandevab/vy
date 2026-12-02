@@ -257,8 +257,8 @@ impl Scene {
             && 0.0 <= self.fog_start
             && self.fog_start < self.fog_full
             && (0.0..=1.0).contains(&self.fog_most)
-            && self.shadow_radius > 0.0
-            && self.shadow_reach > 0.0
+            && self.shadow_radius >= vy_abi::m3::MIN_SHADOW_SIZE
+            && self.shadow_reach >= vy_abi::m3::MIN_SHADOW_SIZE
     }
 }
 
@@ -1290,7 +1290,7 @@ mod tests {
     #[test]
     fn spec_d_6_1_scene_values_are_checked() {
         assert!(hopp_scene().is_valid());
-        let broken: [fn(&mut Scene); 16] = [
+        let broken: [fn(&mut Scene); 18] = [
             |s| s.view[3] = f32::NAN,
             |s| s.view[0] = f32::INFINITY,
             |s| s.view[11] = 2.0e6,
@@ -1307,6 +1307,10 @@ mod tests {
             |s| s.shadow_radius = 0.0,
             |s| s.shadow_reach = -1.0,
             |s| s.shadow_centre[1] = f32::NEG_INFINITY,
+            // Under 2^-20, down to subnormal: the sun's view would divide
+            // by them into infinities (granskning 0037, fynd 5).
+            |s| s.shadow_radius = 1.0e-7,
+            |s| s.shadow_reach = 1.0e-40,
         ];
         for (i, b) in broken.iter().enumerate() {
             let mut s = hopp_scene();
@@ -1316,6 +1320,10 @@ mod tests {
         // Colours up to 2 are light, not paint: a sun at 2 is valid.
         let mut s = hopp_scene();
         s.sun = [2.0; 3];
+        assert!(s.is_valid());
+        // The least shadow area is valid.
+        s.shadow_radius = vy_abi::m3::MIN_SHADOW_SIZE;
+        s.shadow_reach = vy_abi::m3::MIN_SHADOW_SIZE;
         assert!(s.is_valid());
     }
 

@@ -395,6 +395,9 @@ pub mod m3 {
     pub const MAX_TRIANGLES: u64 = 1_000_000;
     /// Most vertices of the models of a list's `MESH` (SPEC-D.4.3).
     pub const MAX_LIST_VERTICES: u64 = 1_000_000;
+    /// Least `shadow_r` and `shadow_reach` of a `SCENE`, 2^-20
+    /// (SPEC-D.6.1): the sun's view divides by them.
+    pub const MIN_SHADOW_SIZE: f32 = 1.0 / 1_048_576.0;
     /// Bytes `dl_scene` reads: the 43 `f32` of `SCENE` (SPEC-D.5.3).
     pub const SCENE_ARG_BYTES: u32 = 172;
     /// Bytes `dl_mesh` reads (SPEC-D.5.4).

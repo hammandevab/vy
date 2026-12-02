@@ -658,8 +658,8 @@ impl MockHost {
             && 0.0 <= v[32]
             && v[32] < v[33]
             && (0.0..=1.0).contains(&v[34])
-            && v[38] > 0.0
-            && v[39] > 0.0;
+            && v[38] >= m3::MIN_SHADOW_SIZE
+            && v[39] >= m3::MIN_SHADOW_SIZE;
         if !valid {
             self.refuse("dl_scene", err::E_ARG);
             return err::E_ARG;
