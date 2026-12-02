@@ -443,32 +443,39 @@ facit, översatt till Rust: samma slump, samma brus och samma ordning, så att f
 samma 755 415 trianglar som i facit, på 1,2 · 10⁻⁷ när. De fem bilderna i `modules/hopp3d/res/`
 skriver `tools/koncept3d/bilder.py` ur samma skript.
 
-**Bygget:** en bana byggs i bitar, en ö, en rad gräs, ett träd eller en fiendes del i taget. Varje
-bit har en uppskattad kostnad, och en frame bygger bitar tills ungefär 7 miljoner bränsle är
-använt. En frame som bygger ritar ingen värld, bara dis och raden, som säger "bygger NN %". En bana
-tar omkring 440–580 frames, sju till tio sekunder.
+**Bygget:** en bana byggs i bitar, rader av en ö, en bit gräs, ett träd eller en fiendes del i
+taget, det som ligger närmast figuren först: först figurens egen ö, sedan det runt omkring, havet
+och molnen, och sist det längst bort. Varje bit har en uppskattad kostnad, mätt mot vad den tog,
+och världen ritas medan den byggs, så långt den har kommit. Spelet kan börja när det som ligger
+närmast är byggt, efter omkring 95–140 frames (under två och en halv sekund), och resten byggs
+medan man spelar, inom det varje frame har kvar. Då ritas världen inom en mindre andel än när den
+är hel, havet, himlen och molnen sist bort, och raden säger "bygger NN %". En bana är hel efter
+omkring 470–700 frames. Rader och gräs laddas upp som en modell per sida eller ö.
 
 **Ritandet:** varje frame lägger en `SCENE` och en `MESH` per del som syns. Sidan sållar bort det
 som är utanför bilden och inte kastar skugga in i den. Det som ritas får kosta högst 4,9 miljoner
 bränsle, 8 per triangel och 820 per `MESH`. Är det mer lämnas det minst viktiga bort, och av det
-det längst bort först: gräset, sedan molnen, sedan öar och träd vid sidan av vägen. En flagga nära
-figuren får ny duk 15 gånger i sekunden, en i taget, och en frame som gör en duk bygger inget nytt
-moln.
+det längst bort först: gräset, sedan molnen, sedan öar och träd vid sidan av vägen. Det som spelet
+bara ser på avstånd byggs enklare än i facit: träden och berget under öarna långt ut, havet, och
+molnen mer än 60 enheter framför ögat, som byggs om finare när de kommer närmare. Då ryms hela
+facits vy, gräset och molnhavet med. En flagga nära figuren får ny duk 15 gånger i sekunden, en i
+taget, och en frame som gör en duk bygger inget nytt moln.
 
 **Vad det kostar:** `spec_5_3_3_hopp3d_keeps_the_budget_through_a_run` kör bana 24 i 3440 × 1440,
-bana 16 med fiender, bana 22 i 1920 × 1080 och första banan i en remsa 100 hög. Den dyraste framen
-är en byggframe, 7,0 miljoner bränsle (88 %); när banan är byggd kostar en frame som mest omkring
-83 %. Sidans egen räkning i raden ligger som mest 8 hundradelar av budgeten under och 7 över det
-runtimen tog, när banan är byggd.
+bana 16 med fiender, bana 22 i 1920 × 1080 och första banan i en remsa 100 hög, och
+`spec_5_3_3_hopp3d_builds_as_it_runs_within_the_budget` startar banorna 24, 16 och 1 direkt. Den
+dyraste framen kostar 6,9 miljoner bränsle (86 %), en frame när banan är byggd; en frame som bygger
+kostar som mest omkring 84 %. Sidans egen räkning i raden ligger som mest 3 hundradelar av
+budgeten under och 5 över det runtimen tog, när banan är byggd.
 
 **Fotolägen:** F visar facits bild från Hopps vy och N den nära bilden, båda av första banan 37
 steg efter start. Esc går tillbaka; andra tangenter och klick gör ingenting i ett fotoläge. I ett fotoläge ritas allt, utan sållning och utan tak, och
 sidans display list har bara 3D-lagret, som facit. `the_3d_layer_draws_the_facit` håller de två
 fallen inom 0,5 % av bilderna i `docs/3d-lager/facit/`.
 
-**Skillnader mot Hopp:** banan tar några sekunder att bygga innan den kan spelas, och att byta bana
-bygger om den. Nivåerna 1–5 styr vad som ritas: gräset finns på nivå 5, molnen från nivå 4 och
-skuggorna från nivå 3.
+**Skillnader mot Hopp:** banan tar ett par sekunder att bygga innan den kan spelas, och att byta
+bana bygger om den; långt bort fylls den på medan man spelar de första sekunderna. Nivåerna 1–5
+styr vad som ritas: gräset finns på nivå 5, molnen från nivå 4 och skuggorna från nivå 3.
 
 **Används:** som Hopp. Sidan kräver en klient med ABI 1.1, så den finns inte på den publika sajten
 förrän en sådan är släppt. Fönstret ritar världen på grafikkortet. Ett fönster utan grafikkort,

@@ -54,6 +54,8 @@ const SHADOW_REACH: f32 = 80.0;
 const CELL: f32 = 15.0;
 const CLOUD_Y: f32 = -15.0;
 const CLOUD_SHARE: f32 = 0.55;
+/// How far ahead of the eye the game's clouds are built plainly.
+const CLOUD_PLAIN_FROM: f64 = 60.0;
 /// What a game frame spends at most on what it draws, in fuel: 8 a
 /// triangle (SPEC-D.4.5) and [`MESH_FUEL`] a mesh. The rest of the frame's
 /// 8 million is the game, the bar, looking through every model for what is
@@ -76,11 +78,68 @@ const CLOTH_FUEL: u64 = 800_000;
 fn m3_most() -> u32 {
     1_000_000
 }
-/// What building may take of a frame, as `cost` reckons it: about a
-/// fuel each. A frame that builds draws no world.
-const BUILD_BUDGET: u64 = 7_000_000;
-/// What a task is planned to cost at most, about.
-const TASK_BUDGET: u64 = 4_500_000;
+/// What building runs of what the build reckons it costs, in percent, by
+/// kind: measured with the fuel of 2 559 frames of courses 1, 8, 16, 19
+/// and 24, fitted to what each kind was reckoned, and a tenth added; the
+/// clouds and the cloth with 2 158 frames of the game, where a cloud ran
+/// 0.91 of what it was reckoned and a flag's cloth 0.37 million. The sky
+/// and a flag's pole are small and dearer than reckoned for it. The
+/// rock's steps are scaled where they are reckoned (`Three::work`).
+fn fuel_share(task: Task) -> u64 {
+    match task {
+        Task::Sky | Task::Flag(_) => 350,
+        Task::Sea(_) => 66,
+        Task::Rows(..) => 82,
+        Task::Rock(_) => 100,
+        Task::Mover(..) => 72,
+        Task::Spring(..) => 69,
+        Task::Grass(_) => 58,
+        Task::Tree(..) => 80,
+        Task::Part(_) => 70,
+        Task::Coin | Task::Heart => 100,
+        Task::Foe(..) => 73,
+        Task::Beacon(_) => 75,
+        Task::Clouds => 100,
+        Task::Cloth => 50,
+    }
+}
+/// A step of rings of rock and its last step, in percent, as
+/// [`fuel_share`].
+const ROCK_RING_SHARE: u64 = 68;
+const ROCK_LAST_SHARE: u64 = 147;
+/// What the frame that starts a course may build: planning it takes the
+/// rest, up to 1.5 million on course 24.
+const START_BUDGET: u64 = 2_500_000;
+/// What a task is planned to cost at most, about: in a photo as the facit
+/// was built, in the game smaller, so that a frame's share is filled
+/// better.
+fn task_budget(photo: bool) -> u64 {
+    if photo {
+        4_500_000
+    } else {
+        2_000_000
+    }
+}
+/// What a frame may spend drawing the world while it is built, at most:
+/// before the run the near part of it, under two hundred thousand
+/// triangles; in the run some 150 000, the farthest left out until the
+/// world is whole, so that every step of the build fits what is left of
+/// the frame.
+pub const PREVIEW_FUEL: u64 = 1_600_000;
+pub const RUN_BUILD_FUEL: u64 = 1_400_000;
+/// The sea's bands as a key's span (`plan`).
+const SEA_BANDS_I32: i32 = SEA_BANDS as i32;
+/// The game may start once what is within this is built, in tenths of a
+/// unit from where the figure starts, and the sea and the clouds: the
+/// figure's platform and what is round it; the rest comes in as it runs.
+const READY_NEAR: i32 = 120;
+/// How many tasks ahead a frame of the run looks for one that fits what
+/// it has left.
+const LOOK_AHEAD: usize = 16;
+/// The grass is built after the rest of what is as near, and the near
+/// grass after the sea: it is the most work for the least, and the first
+/// left out of a full frame.
+const GRASS_LATER: i32 = 300;
 /// New clouds a frame may build while the game runs: one, plainly made, so
 /// that the frame stays within its budget.
 const CLOUDS_A_FRAME: usize = 1;
@@ -239,7 +298,8 @@ enum Task {
     /// A foe's part: its kind in [`FOES`] and the part.
     Foe(u8, u8),
     Flag(u16),
-    Beacon,
+    /// A part of the beacon: its two steps, then its gem.
+    Beacon(u8),
     /// A photo's clouds, a few at a time.
     Clouds,
     /// The flags' cloth as it is at the world's clock.
@@ -251,18 +311,74 @@ enum Task {
 /// (4, SPEC-D.4.5, and the copies on the way).
 const FUEL_FACE_VERTEX: u64 = 4_800;
 const FUEL_ROCK_VERTEX: u64 = 8_500;
+/// The rock's last step per vertex: the tip and the normals.
+const FUEL_FINISH_VERTEX: u64 = 700;
 const FUEL_SEA_VERTEX: u64 = 4_600;
 const FUEL_VERTEX: u64 = 2_000;
 const FUEL_BYTE: u64 = 12;
-/// Rings of rock a task places at most.
-const ROCK_RINGS: usize = 5;
+/// Rings of rock a task places at most: in a photo as the facit was built,
+/// fewer in the game.
+fn rock_rings(photo: bool) -> usize {
+    if photo {
+        5
+    } else {
+        3
+    }
+}
 
 /// The sea is built in this many bands from the eye outwards.
 const SEA_BANDS: u8 = 52;
-/// Blades of grass a task builds at most.
-const GRASS_CHUNK: usize = 1_000;
-/// A photo's clouds a task builds at most.
-const CLOUD_CHUNK: usize = 1;
+/// Blades of grass a task builds at most: in a photo as the facit was
+/// built, fewer in the game.
+fn grass_chunk(photo: bool) -> usize {
+    if photo {
+        1_000
+    } else {
+        500
+    }
+}
+/// Clouds a task builds at most: a photo's one at a time, as the facit
+/// was built; the game's plainer ones a few at a time.
+fn cloud_chunk(photo: bool) -> usize {
+    if photo {
+        1
+    } else {
+        3
+    }
+}
+/// What a cloud a task builds is reckoned to cost: a photo's finest, a
+/// game's at most 378 vertices.
+fn cloud_fuel(photo: bool) -> u64 {
+    (FUEL_VERTEX + 48 * FUEL_BYTE) * if photo { 1_400 } else { 400 }
+}
+
+/// Rows of a face or chunks of an island's grass, built and kept to go up
+/// as one model (`Three::pend`): a model costs each frame to look at and
+/// to draw, so a course has about one a face and not one a task.
+struct Pending {
+    key: (Land, u8),
+    mesh: Mesh,
+    material: m3::Mesh,
+    from: u8,
+    rank: u8,
+}
+
+/// What [`Three::pend`] keeps at most before it uploads: about 2.3 million
+/// to go up, which fits what a frame of the run has left.
+const MERGE_MOST: usize = 4_000;
+
+/// What [`Three::draw`] draws of a world that is being built, and at most
+/// for how much fuel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Partial {
+    /// Before the run: nothing moves.
+    Card(u64),
+    /// In the run.
+    Run(u64),
+    /// In the run, a frame that leaves room for a dear step of the build:
+    /// no cloth is waved and no cloud built in it.
+    Quiet(u64),
+}
 
 /// The world in 3D.
 pub struct Three {
@@ -275,6 +391,9 @@ pub struct Three {
     /// What is left to build, and how far it has come.
     tasks: Vec<(Task, u64)>,
     at: usize,
+    /// The game may run once the first this many tasks are done: what is
+    /// near where it starts (`READY_NEAR`).
+    near: usize,
     /// The figure's parts as built: middle and half size, for posing.
     parts: Vec<(V3, V3)>,
     /// How the parts of each kind of foe move: walker, spiked, flyer.
@@ -287,6 +406,10 @@ pub struct Three {
     clouds: Vec<((i32, i32), usize, Item)>,
     /// The grass of an island while it is built, chunk by chunk.
     grass: Option<models::Grass>,
+    /// Rows or grass built and not yet uploaded (`Three::pend`), and
+    /// whether they are to go up before the next task.
+    pending: Option<Pending>,
+    flush_due: bool,
     /// The rock under an island while it is built.
     keel: Option<models::Keel>,
     /// The trees' feet, for the shade under them, read once a course.
@@ -297,6 +420,12 @@ pub struct Three {
     pub dropped: u32,
     /// What the last frame's building cost, about, in fuel.
     pub spent: u64,
+    /// What the last frame's drawing cost besides what it drew, about: a
+    /// cloth waved or a cloud built in the run.
+    pub extra: u64,
+    /// Steps that cost more than they were reckoned to (tests).
+    #[cfg(test)]
+    pub overshoot: Vec<(std::string::String, u64, u64)>,
 }
 
 impl Three {
@@ -309,17 +438,23 @@ impl Three {
             items: Vec::new(),
             tasks: Vec::new(),
             at: 0,
+            near: 0,
             parts: Vec::new(),
             foe_moves: Default::default(),
             cloth: Vec::new(),
             cloth_at: i32::MIN,
             clouds: Vec::new(),
             grass: None,
+            pending: None,
+            flush_due: false,
             keel: None,
             feet: Vec::new(),
             drawn: 0,
             dropped: 0,
             spent: 0,
+            extra: 0,
+            #[cfg(test)]
+            overshoot: Vec::new(),
         }
     }
 
@@ -339,9 +474,20 @@ impl Three {
         models.len()
     }
 
+    /// The course that is being built or is built: 0 for none.
+    pub fn course(&self) -> u8 {
+        self.course
+    }
+
     /// Everything of the course is built.
     pub fn ready(&self) -> bool {
-        self.course != 0 && self.at >= self.tasks.len()
+        self.course != 0 && self.at >= self.tasks.len() && self.pending.is_none()
+    }
+
+    /// What is near where the game starts is built: it may run, and the
+    /// rest is built as it does, within what each frame leaves.
+    pub fn playable(&self) -> bool {
+        self.course != 0 && self.at >= self.near
     }
 
     /// How far the building has come, 0–1, by what it costs.
@@ -367,6 +513,8 @@ impl Three {
             let _ = m3::drop_model(model);
         }
         self.grass = None;
+        self.pending = None;
+        self.flush_due = false;
         self.keel = None;
     }
 
@@ -377,7 +525,7 @@ impl Three {
         self.photo = photo;
         self.look = usize::from(course.look) % LOOKS.len();
         self.pal = palette(&LOOKS[self.look]);
-        self.tasks = plan(course, photo.is_some());
+        (self.tasks, self.near) = plan(course, photo.is_some());
         self.at = 0;
         self.feet = course
             .trees
@@ -386,16 +534,29 @@ impl Three {
             .collect();
     }
 
-    /// Builds for `world`'s course (or the photo's) until the frame's share
-    /// is spent: true when something was built. `eye` is the game's.
-    pub fn build(&mut self, world: &World, eye: V3, photo: Option<Photo>) -> Result<bool, VyError> {
+    /// Builds for `world`'s course (or the photo's) until `budget` is
+    /// spent, as `cost` reckons it: true when something was built. `eye`
+    /// is the game's. The first task is done however dear it is, unless
+    /// `strict`: then nothing that is reckoned to go past `budget` is.
+    pub fn build(
+        &mut self,
+        world: &World,
+        eye: V3,
+        photo: Option<Photo>,
+        budget: u64,
+        strict: bool,
+    ) -> Result<bool, VyError> {
         let course = &*world.course;
-        if self.course != course.number {
+        let mut budget = budget;
+        if self.course != course.number || self.photo.is_some() != photo.is_some() {
+            // A photo is built as the facit, the game plainer far off
+            // (`Three::plain`): the one's models are not the other's.
+            // Planning the course takes a share of the frame.
             self.start(course, photo);
+            budget = budget.min(START_BUDGET);
         } else if self.photo != photo {
-            // The same course with or without the photo: the same models,
-            // but the photo's clouds are the facit's, built at once, and
-            // the game's come as the eye moves.
+            // The one photo or the other: the same models, but each has
+            // the facit's clouds of its own, built at once.
             self.photo = photo;
             for (_, _, it) in self.clouds.drain(..) {
                 let _ = m3::drop_model(it.model);
@@ -404,10 +565,8 @@ impl Three {
                 let _ = m3::drop_model(it.model);
             }
             if photo.is_some() {
-                self.tasks.push((
-                    Task::Clouds,
-                    (FUEL_VERTEX + 48 * FUEL_BYTE) * 1_400 * CLOUD_CHUNK as u64,
-                ));
+                self.tasks
+                    .push((Task::Clouds, cloud_fuel(true) * cloud_chunk(true) as u64));
                 let flags = course.slabs.iter().filter(|s| s.check).count() as u64;
                 self.tasks.push((Task::Cloth, CLOTH_FUEL * flags));
             }
@@ -417,19 +576,161 @@ impl Three {
             return Ok(false);
         }
         let mut spent = 0u64;
-        while self.at < self.tasks.len() {
-            let (task, est) = self.tasks[self.at];
-            if spent > 0 && spent + est > BUILD_BUDGET {
-                break;
+        let upload_share = fuel_share(Task::Rows(Land::Slab(0), 0, 0, 0));
+        while self.at < self.tasks.len() || self.flush_due {
+            if self.flush_due {
+                // What is pended goes up, a step of its own.
+                let est = self.pended() as u64 * 48 * FUEL_BYTE * upload_share / 100;
+                if (strict || spent > 0) && spent + est > budget {
+                    break;
+                }
+                spent += (self.flush()? * upload_share / 100).max(1);
+                continue;
+            }
+            let (task, planned) = self.tasks[self.at];
+            let est = self.est(course, task, planned);
+            if (strict || spent > 0) && spent + est > budget {
+                // One of the next few that fits goes first, when none is
+                // half done: the order stays near first, and a frame is
+                // filled better. Not past what the game waits for.
+                if !strict || self.keel.is_some() || self.grass.is_some() {
+                    break;
+                }
+                let end = if self.at < self.near {
+                    self.near
+                } else {
+                    self.tasks.len()
+                };
+                let next = (self.at + 1..end.min(self.at + LOOK_AHEAD)).find(|&j| {
+                    let (t, p) = self.tasks[j];
+                    spent + self.est(course, t, p) <= budget
+                });
+                match next {
+                    Some(j) => self.tasks.swap(self.at, j),
+                    None => break,
+                }
+                continue;
             }
             let (cost, done) = self.run(task, world, eye)?;
-            spent += cost.max(1);
+            #[cfg(test)]
+            if cost * fuel_share(task) / 100 > est {
+                self.overshoot
+                    .push((format!("{task:?}"), est, cost * fuel_share(task) / 100));
+            }
+            spent += (cost * fuel_share(task) / 100).max(1);
             if done {
                 self.at += 1;
             }
         }
+        if self.at >= self.tasks.len() && self.pending.is_some() && !self.flush_due {
+            // Whole, but rows were left pended after a step of another
+            // face went first: they go up next.
+            self.flush_due = true;
+        }
         self.spent = spent;
         Ok(true)
+    }
+
+    /// What the next step of building `course` is reckoned to cost: 0 when
+    /// it is built.
+    pub fn next_cost(&self, course: &Course) -> u64 {
+        let upload = self.pended() as u64 * 48 * FUEL_BYTE;
+        if self.flush_due {
+            return upload * fuel_share(Task::Rows(Land::Slab(0), 0, 0, 0)) / 100;
+        }
+        match self.tasks.get(self.at) {
+            Some(&(task, planned)) if self.course == course.number => {
+                self.est(course, task, planned)
+            }
+            _ => 0,
+        }
+    }
+
+    /// What the next step of `task` is reckoned to cost: a rock's step of
+    /// rings or its last; otherwise what the plan has (`planned`).
+    fn est(&self, course: &Course, task: Task, planned: u64) -> u64 {
+        match task {
+            Task::Rock(land) => {
+                let (rings, segs) = match &self.keel {
+                    Some(k) => k.grid(),
+                    None => models::keel_grid(keel_detail(course, land, self.plain())),
+                };
+                let (step, last) = rock_steps(rings, segs, self.photo.is_some());
+                if self.keel.as_ref().is_some_and(|k| k.rings_done()) {
+                    last * ROCK_LAST_SHARE / 100
+                } else {
+                    step * ROCK_RING_SHARE / 100
+                }
+            }
+            // Rows or grass of another face or island upload what is
+            // pended first.
+            Task::Rows(land, f, ..) => self.with_pended((land, f), task, planned),
+            Task::Grass(land) => self.with_pended((land, u8::MAX), task, planned),
+            _ => planned * fuel_share(task) / 100,
+        }
+    }
+
+    /// Keeps `mesh`, rows of a face or a chunk of grass (`key`), to go up
+    /// with what comes after it of the same: as one model, in a step of
+    /// its own (`Three::build`), when it is `whole` or holds
+    /// [`MERGE_MOST`] vertices; at once when something else is pended
+    /// first. What uploading cost, about.
+    #[allow(clippy::too_many_arguments)]
+    fn pend(
+        &mut self,
+        key: (Land, u8),
+        mesh: Mesh,
+        material: m3::Mesh,
+        from: u8,
+        rank: u8,
+        whole: bool,
+    ) -> Result<u64, VyError> {
+        let mut cost = 0;
+        if self.pending.as_ref().is_some_and(|p| p.key != key) {
+            cost += self.flush()?;
+        }
+        match &mut self.pending {
+            Some(p) => p.mesh.extend(mesh),
+            None => {
+                self.pending = Some(Pending {
+                    key,
+                    mesh,
+                    material,
+                    from,
+                    rank,
+                })
+            }
+        }
+        if whole || self.pended() >= MERGE_MOST {
+            self.flush_due = true;
+        }
+        Ok(cost)
+    }
+
+    /// Uploads what is pended (`Three::pend`): what it cost, about.
+    fn flush(&mut self) -> Result<u64, VyError> {
+        self.flush_due = false;
+        match self.pending.take() {
+            Some(p) if p.mesh.vertices() > 0 => {
+                self.keep(p.mesh, p.material, Pose::Still, p.from, p.rank)
+            }
+            _ => Ok(0),
+        }
+    }
+
+    /// What `task`, which pends with `key`, is reckoned to cost: what is
+    /// pended of something else goes up first.
+    fn with_pended(&self, key: (Land, u8), task: Task, planned: u64) -> u64 {
+        let first = match &self.pending {
+            Some(p) if p.key != key => self.pended() as u64 * 48 * FUEL_BYTE,
+            _ => 0,
+        };
+        (planned + first) * fuel_share(task) / 100
+    }
+
+    /// Vertices pended and not yet uploaded.
+    fn pended(&self) -> usize {
+        self.pending.as_ref().map_or(0, |p| p.mesh.vertices())
     }
 
     /// Uploads `mesh` as one model or, past 65 536 vertices, several, and
@@ -496,6 +797,16 @@ impl Three {
         }
     }
 
+    /// How finely the game builds what it only sees far off: the facit's
+    /// detail in a photo, plainly in the game.
+    fn plain(&self) -> models::Detail {
+        if self.photo.is_some() {
+            models::Detail::Facit
+        } else {
+            models::Detail::Plain
+        }
+    }
+
     /// Does `task`: about what it cost, and whether it is done (the grass
     /// and a photo's clouds take several). The trees' feet are lent to it
     /// and come back whatever it does.
@@ -535,7 +846,7 @@ impl Three {
                 cost += self.keep(sky, m, Pose::Eye(eye0), 1, 0)?;
             }
             Task::Sea(k) => {
-                let band = models::sea_band(&pal, e0, k, SEA_BANDS);
+                let band = models::sea_band_at(&pal, e0, k, SEA_BANDS, self.plain());
                 if band.vertices() == 0 {
                     return Ok((0, true));
                 }
@@ -555,23 +866,31 @@ impl Three {
                     material(Some(ROCK), 0.08)
                 };
                 let (from, rank) = level(land);
-                cost += self.keep(mesh, m, Pose::Still, from, rank)?;
+                let whole = usize::from(u1) + 1 >= isle.grid(usize::from(f)).0;
+                cost += self.pend((land, f), mesh, m, from, rank, whole)?;
             }
             Task::Rock(land) => {
+                let detail = keel_detail(course, land, self.plain());
                 let keel = match self.keel.take() {
                     Some(k) => Some(k),
-                    None => self.island(course, land).keel(),
+                    None => self.island(course, land).keel().map(|k| k.at(detail)),
                 };
                 if let Some(mut keel) = keel {
                     if keel.rings_done() {
                         let rock = keel.finish(&pal);
-                        cost += FUEL_ROCK_VERTEX * rock.vertices() as u64 / 3;
+                        let mut last = FUEL_FINISH_VERTEX * rock.vertices() as u64;
                         let (from, rank) = level(land);
-                        cost +=
+                        last +=
                             self.keep(rock, material(Some(ROCK), 0.1), Pose::Still, from, rank)?;
+                        cost += last * ROCK_LAST_SHARE / 100;
                     } else {
-                        keel.rings(ROCK_RINGS);
-                        cost += FUEL_ROCK_VERTEX * 2 / 3 * (ROCK_RINGS * 65) as u64;
+                        let (rings, segs) = models::keel_grid(detail);
+                        let most = rock_rings(self.photo.is_some());
+                        keel.rings(most);
+                        cost += FUEL_ROCK_VERTEX
+                            * (most.min(rings + 1) * (segs + 1)) as u64
+                            * ROCK_RING_SHARE
+                            / 100;
                         self.keel = Some(keel);
                         done = false;
                     }
@@ -634,10 +953,11 @@ impl Three {
                     },
                 };
                 let mut g = g;
-                let (mesh, work, finished) = g.step(GRASS_CHUNK);
+                let (mesh, work, finished) = g.step(grass_chunk(self.photo.is_some()));
                 cost += work;
-                if mesh.vertices() > 0 {
-                    cost += self.keep(mesh, material(None, 0.0), Pose::Still, 5, 5)?;
+                if mesh.vertices() > 0 || finished {
+                    let grass = (land, u8::MAX);
+                    cost += self.pend(grass, mesh, material(None, 0.0), 5, 5, finished)?;
                 }
                 if !finished {
                     self.grass = Some(g);
@@ -646,12 +966,13 @@ impl Three {
             }
             Task::Tree(n, part) => {
                 let t = &course.trees[usize::from(n)];
-                let mesh = models::tree_part(
+                let mesh = models::tree_part_at(
                     &pal,
                     d(t.size),
                     t.bloom,
                     500 + i64::from(n),
                     usize::from(part),
+                    tree_detail(course, usize::from(n), self.plain()),
                 );
                 cost += FUEL_VERTEX * mesh.vertices() as u64;
                 let on_way = usize::from(n) < course.way_trees;
@@ -749,16 +1070,21 @@ impl Three {
                 cost += FUEL_VERTEX * pole.vertices() as u64;
                 cost += self.keep(pole, material(None, 0.3), Pose::Still, 1, 0)?;
             }
-            Task::Beacon => {
-                let b = course.box_of(course.goal, 0);
-                let (steps, _) = models::beacon(d3(b.min), d3(b.max), 0.0);
-                let gem = models::gem();
-                cost += FUEL_VERTEX * (steps.vertices() + gem.vertices()) as u64;
-                cost += self.keep(steps, material(None, 0.2), Pose::Still, 1, 0)?;
-                cost += self.keep(gem, material(None, 0.9), Pose::Gem, 1, 0)?;
+            Task::Beacon(part) => {
+                if part < 2 {
+                    let b = course.box_of(course.goal, 0);
+                    let step = models::beacon_step(d3(b.min), d3(b.max), usize::from(part));
+                    cost += FUEL_VERTEX * step.vertices() as u64;
+                    cost += self.keep(step, material(None, 0.2), Pose::Still, 1, 0)?;
+                } else {
+                    let gem = models::gem();
+                    cost += FUEL_VERTEX * gem.vertices() as u64;
+                    cost += self.keep(gem, material(None, 0.9), Pose::Gem, 1, 0)?;
+                }
             }
             Task::Clouds => {
-                let (c, left) = self.clouds_for(world, eye, CLOUD_CHUNK)?;
+                let chunk = cloud_chunk(self.photo.is_some());
+                let (c, left) = self.clouds_for(world, eye, chunk)?;
                 cost += c;
                 done = left == 0;
             }
@@ -775,13 +1101,12 @@ impl Three {
     fn clouds_for(&mut self, world: &World, eye: V3, most: usize) -> Result<(u64, usize), VyError> {
         let want = cloud_cells(world.clock_ms, eye, self.photo.is_some());
         let mut cost = 0;
-        // Let go of those no longer seen, and of those built too plainly
-        // for how near they now are.
+        // Let go of those no longer seen. One built at another detail than
+        // it now wants stays until its new model is built.
         let mut k = 0;
         while k < self.clouds.len() {
-            let (cell, sub, it) = self.clouds[k];
-            let keep = want.iter().any(|c| c.cell == cell && c.sub == sub);
-            if keep {
+            let (cell, _, it) = self.clouds[k];
+            if want.iter().any(|c| c.cell == cell) {
                 k += 1;
             } else {
                 let _ = m3::drop_model(it.model);
@@ -791,12 +1116,17 @@ impl Three {
         let mut built = 0;
         let mut left = 0;
         for c in &want {
-            if self.clouds.iter().any(|(cell, _, _)| *cell == c.cell) {
+            let had = self.clouds.iter().position(|(cell, _, _)| *cell == c.cell);
+            if had.is_some_and(|k| self.clouds[k].1 == c.sub) {
                 continue;
             }
             if built >= most {
                 left += 1;
                 continue;
+            }
+            if let Some(k) = had {
+                let _ = m3::drop_model(self.clouds[k].2.model);
+                self.clouds.swap_remove(k);
             }
             let mesh = models::cloud(&self.pal, [0.0; 3], d(c.size), u64::from(c.seed), c.sub);
             cost += FUEL_VERTEX * mesh.vertices() as u64;
@@ -825,7 +1155,12 @@ impl Three {
 
     /// Draws the world as `world` has it, seen from `eye`, in a window of
     /// `w` x `h` logical pixels, at level `q`: the 3D layer, first in the
-    /// list. Nothing when it is not built yet.
+    /// list. Nothing when it is not built yet; or, with `partial`, what is
+    /// built of the game's course so far, for at most its fuel as
+    /// [`draw_fuel`] reckons it, the sea, the sky and the clouds kept the
+    /// longest and the nearest of the rest. Before the run nothing moves,
+    /// so no cloth is waved and no cloud built for it; in the run they are,
+    /// and [`Three::extra`] says what they cost.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -835,15 +1170,21 @@ impl Three {
         w: f32,
         h: f32,
         q: u8,
+        partial: Option<Partial>,
     ) -> Result<usize, VyError> {
-        if !self.ready() {
+        let previewing = partial.is_some() && self.photo.is_none() && !self.items.is_empty();
+        self.extra = 0;
+        if !self.ready() && !previewing {
+            self.drawn = 0;
             return Ok(0);
         }
         let photo = self.photo;
         // A photo is the facit: everything, at the highest level.
         let q = if photo.is_some() { 5 } else { q };
         let course = &*world.course;
-        if photo.is_none() {
+        let alive =
+            photo.is_none() && !matches!(partial, Some(Partial::Card(_) | Partial::Quiet(_)));
+        if alive {
             // The flags as they wave, and the clouds the eye now sees: a
             // new cloth fifteen times a second is enough to look waving,
             // and a frame that makes one makes no cloud.
@@ -851,11 +1192,14 @@ impl Three {
             let mut waved = false;
             if step != self.cloth_at || self.cloth.is_empty() {
                 self.cloth_at = step;
-                waved = self.wave_flags(world, course, step)? > 0;
+                let made = self.wave_flags(world, course, step)?;
+                waved = made > 0;
+                self.extra += CLOTH_FUEL * made as u64 * fuel_share(Task::Cloth) / 100;
             }
             if q >= 4 {
                 let most = if waved { 0 } else { CLOUDS_A_FRAME };
-                self.clouds_for(world, eye.at, most)?;
+                let (c, _) = self.clouds_for(world, eye.at, most)?;
+                self.extra += c * fuel_share(Task::Clouds) / 100;
             } else if !self.clouds.is_empty() {
                 for (_, _, it) in self.clouds.drain(..) {
                     let _ = m3::drop_model(it.model);
@@ -956,20 +1300,37 @@ impl Three {
         let mut total: u32 = seen.iter().map(|e| e.2).sum();
         let mut fuel: u64 = seen.iter().map(|e| draw_fuel(e.2)).sum();
         self.dropped = 0;
+        let cap = match partial {
+            Some(Partial::Card(cap) | Partial::Run(cap) | Partial::Quiet(cap)) if previewing => cap,
+            _ => DRAW_FUEL,
+        };
         let fits = |total: u32, fuel: u64| match photo {
             Some(_) => total <= m3_most(),
-            None => fuel <= DRAW_FUEL,
+            None => fuel <= cap,
         };
-        let mut rank = 5;
+        // While the course is built, rank 0 may go too, the farthest first,
+        // and last of all the sea, the sky and the clouds: what is drawn of
+        // it stays within its share of the frame, in the sky.
+        let order = |it: &Item| -> i32 {
+            if !previewing {
+                i32::from(it.rank)
+            } else if matches!(it.pose, Pose::Eye(_) | Pose::Cloud(_)) {
+                0
+            } else {
+                i32::from(it.rank) + 1
+            }
+        };
+        let last = if previewing { -1 } else { 0 };
+        let mut rank: i32 = if previewing { 6 } else { 5 };
         let mut gone: Vec<(u32, u16)> = Vec::new();
-        while !fits(total, fuel) && rank > 0 {
+        while !fits(total, fuel) && rank > last {
             // Of a rank, the farthest from the eye go first: grass near the
             // figure stays when the far grass is left out.
             gone.clear();
             gone.extend(
                 seen.iter()
                     .enumerate()
-                    .filter(|e| e.1 .0.rank == rank)
+                    .filter(|e| order(e.1 .0) == rank)
                     .map(|(i, e)| {
                         let m = &e.3;
                         let c = e.0.centre;
@@ -1203,30 +1564,52 @@ impl Default for Three {
 /// costs: the sky and the sea, the platforms and their grass, the islands
 /// only seen, the trees, the figure, the coins, the hearts, the foes, the
 /// flags, the beacon, and in a photo the clouds.
-fn plan(course: &Course, photo: bool) -> Vec<(Task, u64)> {
-    let mut out = Vec::new();
+fn plan(course: &Course, photo: bool) -> (Vec<(Task, u64)>, usize) {
+    // Each task with how far from where the figure starts it is, in
+    // tenths, what is behind it twice as far as what is ahead: the game
+    // builds the near first, and draws what it has while it builds
+    // (`Three::draw` with a cap), so that the world comes in from the
+    // figure outwards. A photo keeps the facit's order.
+    let mut out: Vec<(i32, Task, u64)> = Vec::new();
+    let detail = if photo {
+        models::Detail::Facit
+    } else {
+        models::Detail::Plain
+    };
+    let z0 = course.slabs.first().map_or(0.0, |s| s.z);
+    let far = |z: f32| {
+        let dz = z - z0;
+        (if dz < 0.0 { -2.0 * dz } else { dz } * 10.0) as i32
+    };
     let bytes = |vertices: u64| vertices * 48 * FUEL_BYTE;
-    out.push((Task::Sky, (FUEL_VERTEX + 48 * FUEL_BYTE) * 642));
+    out.push((-30, Task::Sky, (FUEL_VERTEX + 48 * FUEL_BYTE) * 642));
     // Each band is `step` rows of quads; the last bands of SEA_BANDS may
-    // have none.
-    let step = 130u64.div_ceil(u64::from(SEA_BANDS));
-    let band = (step + 1) * 257;
-    for k in 0..130u64.div_ceil(step) as u8 {
-        out.push((Task::Sea(k), FUEL_SEA_VERTEX * band + bytes(band)));
+    // have none. The sea is far below the islands and in the haze: after
+    // what is near, from the eye outwards, and before the game may start.
+    let (rings, segs) = models::sea_grid(detail);
+    let step = (rings as u64).div_ceil(u64::from(SEA_BANDS));
+    let band = (step + 1) * (segs as u64 + 1);
+    for k in 0..(rings as u64).div_ceil(step) as u8 {
+        out.push((
+            READY_NEAR - SEA_BANDS_I32 + i32::from(k),
+            Task::Sea(k),
+            FUEL_SEA_VERTEX * band + bytes(band),
+        ));
     }
     // A chunk of grass: its blades, or the chances drawn before them, or
     // a share of the flowers; the task comes back until the grass is done.
-    let grass =
-        |w: f32, d: f32, density: f32| ((w * d * density) as u64).min(GRASS_CHUNK as u64) * 3_500;
-    let island = |out: &mut Vec<(Task, u64)>, land: Land, isle: models::Island| {
+    let chunk = grass_chunk(photo) as u64;
+    let grass = |w: f32, d: f32, density: f32| ((w * d * density) as u64).min(chunk) * 3_500;
+    let island = |out: &mut Vec<(i32, Task, u64)>, key: i32, land: Land, isle: models::Island| {
         for f in models::ISLAND_FACES {
             let (nu, nv) = isle.grid(f);
             let per_row = (FUEL_FACE_VERTEX + 48 * FUEL_BYTE) * nv as u64;
-            let rows = (TASK_BUDGET / per_row).max(2) as usize;
+            let rows = (task_budget(photo) / per_row).max(2) as usize;
             let mut u0 = 0;
             while u0 + 1 < nu {
                 let u1 = (u0 + rows - 1).min(nu - 1);
                 out.push((
+                    key,
                     Task::Rows(land, f as u8, u0 as u16, u1 as u16),
                     per_row * (u1 - u0 + 1) as u64,
                 ));
@@ -1234,28 +1617,45 @@ fn plan(course: &Course, photo: bool) -> Vec<(Task, u64)> {
             }
         }
         // The rock's last step, normals and colours, is its dearest.
+        let (rings, segs) = models::keel_grid(keel_detail(course, land, detail));
         out.push((
+            key,
             Task::Rock(land),
-            FUEL_ROCK_VERTEX * 19 * 65 / 3 + 19 * 65 * 48 * FUEL_BYTE,
+            // A step of rings or the last: the dearer, as `Three::est`
+            // reckons them.
+            rock_steps(rings, segs, photo)
+                .0
+                .max(rock_steps(rings, segs, photo).1),
         ));
     };
     let three = Three::new();
     for (i, s) in course.slabs.iter().enumerate() {
         let i16 = i as u16;
+        // The figure's own platform first of all.
+        let key = if i == 0 { -10 } else { far(s.z) };
         match s.kind {
             Kind::Ground | Kind::Goal => island(
                 &mut out,
+                key,
                 Land::Slab(i16),
                 three.island(course, Land::Slab(i16)),
             ),
             Kind::Mover => {
-                for k in 0..5 {
-                    out.push((Task::Mover(i16, k), (FUEL_VERTEX + 48 * FUEL_BYTE) * 900));
+                for (k, vertices) in MOVER_VERTICES.into_iter().enumerate() {
+                    out.push((
+                        key,
+                        Task::Mover(i16, k as u8),
+                        (FUEL_VERTEX + 48 * FUEL_BYTE) * vertices,
+                    ));
                 }
             }
             Kind::Spring => {
-                for k in 0..3 {
-                    out.push((Task::Spring(i16, k), (FUEL_VERTEX + 48 * FUEL_BYTE) * 900));
+                for (k, vertices) in SPRING_VERTICES.into_iter().enumerate() {
+                    out.push((
+                        key,
+                        Task::Spring(i16, k as u8),
+                        (FUEL_VERTEX + 48 * FUEL_BYTE) * vertices,
+                    ));
                 }
             }
         }
@@ -1263,63 +1663,162 @@ fn plan(course: &Course, photo: bool) -> Vec<(Task, u64)> {
     for (i, s) in course.slabs.iter().enumerate() {
         if matches!(s.kind, Kind::Ground | Kind::Goal) {
             let density = if i == 0 { 500.0 } else { 160.0 };
-            out.push((Task::Grass(Land::Slab(i as u16)), grass(s.w, s.d, density)));
+            out.push((
+                far(s.z) + GRASS_LATER,
+                Task::Grass(Land::Slab(i as u16)),
+                grass(s.w, s.d, density),
+            ));
         }
     }
     for (n, isle) in course.isles.iter().enumerate() {
         island(
             &mut out,
+            far(isle.z),
             Land::Isle(n as u16),
             three.island(course, Land::Isle(n as u16)),
         );
         if n < course.near_isles {
             out.push((
+                far(isle.z) + GRASS_LATER,
                 Task::Grass(Land::Isle(n as u16)),
                 grass(isle.w, isle.d, 45.0),
             ));
         }
     }
     for n in 0..course.trees.len() {
-        for k in 0..4 {
+        let parts = match tree_detail(course, n, detail) {
+            models::Detail::Facit => TREE_VERTICES,
+            models::Detail::Plain => PLAIN_TREE_VERTICES,
+        };
+        for (k, vertices) in parts.into_iter().enumerate() {
             out.push((
-                Task::Tree(n as u16, k),
-                (FUEL_VERTEX + 48 * FUEL_BYTE) * 1_200,
+                far(course.trees[n].at[2]),
+                Task::Tree(n as u16, k as u8),
+                (FUEL_VERTEX + 48 * FUEL_BYTE) * vertices,
             ));
         }
     }
-    for k in 0..14u8 {
-        out.push((Task::Part(k), (FUEL_VERTEX + 48 * FUEL_BYTE) * 900));
+    for (k, vertices) in ROBOT_VERTICES.into_iter().enumerate() {
+        out.push((
+            -20,
+            Task::Part(k as u8),
+            (FUEL_VERTEX + 48 * FUEL_BYTE) * vertices,
+        ));
     }
-    out.push((Task::Coin, (FUEL_VERTEX + 48 * FUEL_BYTE) * 400));
-    out.push((Task::Heart, (FUEL_VERTEX + 48 * FUEL_BYTE) * 100));
-    // A foe's part is a rounded block of some hundred vertices.
+    out.push((-20, Task::Coin, (FUEL_VERTEX + 48 * FUEL_BYTE) * 400));
+    out.push((-20, Task::Heart, (FUEL_VERTEX + 48 * FUEL_BYTE) * 475));
+    // A foe's part is a rounded block of some hundred vertices; its kind
+    // is built where its first foe is.
     for (kind_at, &kind) in FOES.iter().enumerate() {
-        if course.mobs.iter().any(|m| m.kind == kind) {
+        let near = course
+            .mobs
+            .iter()
+            .filter(|m| m.kind == kind)
+            .map(|m| far(m.at[2]))
+            .min();
+        if let Some(key) = near {
             for k in 0..foes::parts(kind).len() {
                 out.push((
+                    key,
                     Task::Foe(kind_at as u8, k as u8),
-                    (FUEL_VERTEX + 48 * FUEL_BYTE) * 600,
+                    (FUEL_VERTEX + 48 * FUEL_BYTE) * FOE_VERTICES,
                 ));
             }
         }
     }
     for (i, s) in course.slabs.iter().enumerate() {
         if s.check {
-            out.push((Task::Flag(i as u16), (FUEL_VERTEX + 48 * FUEL_BYTE) * 300));
+            out.push((
+                far(s.z),
+                Task::Flag(i as u16),
+                (FUEL_VERTEX + 48 * FUEL_BYTE) * 300,
+            ));
         }
     }
-    out.push((Task::Beacon, (FUEL_VERTEX + 48 * FUEL_BYTE) * 1_000));
-    // The clouds the eye sees at the start (in a photo the facit's), and
-    // the flags' cloth: built before the first frame is drawn, so that it
-    // has only the game to do.
-    let _ = photo;
+    // Each step is a rounded box of about a thousand vertices.
+    let goal = course.slabs.get(course.goal).map_or(0, |s| far(s.z));
+    for part in 0..3 {
+        let vertices = if part < 2 { 1_050 } else { 40 };
+        out.push((
+            goal,
+            Task::Beacon(part),
+            (FUEL_VERTEX + 48 * FUEL_BYTE) * vertices,
+        ));
+    }
+    // The clouds the eye sees at the start (in a photo the facit's): with
+    // the sea, before the game may start, so that it starts in the sky.
     out.push((
+        READY_NEAR,
         Task::Clouds,
-        (FUEL_VERTEX + 48 * FUEL_BYTE) * 1_400 * CLOUD_CHUNK as u64,
+        cloud_fuel(photo) * cloud_chunk(photo) as u64,
     ));
+    // The flags' cloth with the nearest flag.
     let flags = course.slabs.iter().filter(|s| s.check).count() as u64;
-    out.push((Task::Cloth, CLOTH_FUEL * flags));
-    out
+    let first_flag = course
+        .slabs
+        .iter()
+        .filter(|s| s.check)
+        .map(|s| far(s.z))
+        .min()
+        .unwrap_or(i32::MAX);
+    out.push((first_flag, Task::Cloth, CLOTH_FUEL * flags));
+    let near = if photo {
+        out.len()
+    } else {
+        // Stable: tasks the same distance off keep their order, the rows
+        // of an island before its rock.
+        out.sort_by_key(|t| t.0);
+        out.iter().take_while(|t| t.0 <= READY_NEAR).count()
+    };
+    (
+        out.into_iter().map(|(_, task, est)| (task, est)).collect(),
+        near,
+    )
+}
+
+/// What the parts of the figure, a tree, a moving platform, a spring and
+/// a foe are reckoned as, in vertices: the most any of the 24 courses has,
+/// and a twentieth added (`no_step_costs_more_than_it_is_reckoned`).
+const ROBOT_VERTICES: [u64; 14] = [
+    945, 945, 1_950, 1_670, 1_100, 900, 900, 1_670, 985, 900, 900, 900, 900, 900,
+];
+const TREE_VERTICES: [u64; 4] = [1_200, 1_500, 1_270, 1_200];
+const PLAIN_TREE_VERTICES: [u64; 4] = [200, 335, 280, 225];
+const MOVER_VERTICES: [u64; 5] = [1_890, 1_340, 900, 1_140, 900];
+const SPRING_VERTICES: [u64; 3] = [2_020, 1_300, 1_800];
+const FOE_VERTICES: u64 = 1_270;
+
+/// What a keel of `rings` and `segs` is reckoned to cost: a step of rings
+/// placed and shaded, and the last step, the tip, the normals and the
+/// upload.
+fn rock_steps(rings: usize, segs: usize, photo: bool) -> (u64, u64) {
+    let most = rock_rings(photo).min(rings + 1);
+    let vertices = ((rings + 1) * (segs + 1)) as u64;
+    (
+        FUEL_ROCK_VERTEX * (most * (segs + 1)) as u64,
+        (FUEL_FINISH_VERTEX + 48 * FUEL_BYTE) * vertices,
+    )
+}
+
+/// How finely the keel of `land` is built when the game builds plainly
+/// (`plain`): plainly under the islands far off, which the game never
+/// comes near, as the facit elsewhere.
+fn keel_detail(course: &Course, land: Land, plain: models::Detail) -> models::Detail {
+    match land {
+        Land::Isle(n) if usize::from(n) >= course.near_isles => plain,
+        _ => models::Detail::Facit,
+    }
+}
+
+/// How finely tree `n` of `course` is built when the game builds plainly
+/// (`plain`): plainly on the islands far off, as the facit elsewhere.
+fn tree_detail(course: &Course, n: usize, plain: models::Detail) -> models::Detail {
+    let t = &course.trees[n];
+    if n >= course.way_trees && usize::from(t.isle) >= course.near_isles {
+        plain
+    } else {
+        models::Detail::Facit
+    }
 }
 
 /// The figure's parts as `models::robot` builds them, in its order: the
@@ -1847,11 +2346,20 @@ fn cloud_cells(clock_ms: i32, eye: V3, fine: bool) -> Vec<CloudAt> {
                 (j as f32 + 0.2 + 0.6 * part(n, 24)) * CELL,
             ];
             let size = 5.0 + 5.0 * part(n, 12);
-            // How near, as the script read it (only a photo asks).
-            let sub = if fine && d(at[2]) - d(eye[2]) < 45.0 {
-                2
-            } else {
+            // How near, as the script read it: in a photo the near ones
+            // finer; in the game those far off plainer, 20 triangles a
+            // puff, which is as round as a puff a few pixels high looks.
+            let ahead = d(at[2]) - d(eye[2]);
+            let sub = if fine {
+                if ahead < 45.0 {
+                    2
+                } else {
+                    1
+                }
+            } else if ahead < CLOUD_PLAIN_FROM {
                 1
+            } else {
+                0
             };
             out.push(CloudAt {
                 cell: (i, j),
@@ -1873,6 +2381,16 @@ pub fn facit_clouds(clock_ms: i32, eye: V3) -> Vec<(V3, f32, u32)> {
     cloud_cells(clock_ms, eye, true)
         .into_iter()
         .map(|c| ([c.at[0] + wind, c.at[1], c.at[2]], c.size, c.seed))
+        .collect()
+}
+
+/// The details the game's clouds seen from `eye` are built with: plain
+/// from [`CLOUD_PLAIN_FROM`] ahead, finer nearer; with how far ahead.
+#[cfg(test)]
+pub fn game_cloud_details(eye: V3) -> Vec<(f64, usize)> {
+    cloud_cells(0, eye, false)
+        .into_iter()
+        .map(|c| (d(c.at[2]) - d(eye[2]), c.sub))
         .collect()
 }
 

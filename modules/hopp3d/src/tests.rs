@@ -164,3 +164,130 @@ fn a_photo_takes_only_esc_f_and_n() {
         (None, Phase::Ready, 3)
     );
 }
+
+/// Built in the game, the trees and the rock under the islands far off
+/// are plainer than the facit's, and the far clouds too: the whole of the
+/// facit's view fits what a game frame draws. A photo is built as the
+/// facit, model for model (`the_photo_draws_the_facits_triangles`).
+#[test]
+fn far_off_the_game_builds_plainer() {
+    let far_trees = |p: &Page| {
+        p.three
+            .census()
+            .iter()
+            .filter(|c| c.0 == "At from 4 rank 3")
+            .map(|c| c.1)
+            .sum::<u32>()
+    };
+    let mut p = page(1280.0, 800.0);
+    run(&mut p, 5_000);
+    assert!(p.three.ready());
+    let game = far_trees(&p);
+    press(&mut p, KEY_F);
+    run(&mut p, 5_000);
+    assert!(p.three.ready());
+    let photo = far_trees(&p);
+    assert!(
+        game > 0 && game * 5 < photo,
+        "the far trees: {game} triangles in the game, {photo} in the photo"
+    );
+    for (ahead, sub) in three::game_cloud_details([0.0, 3.0, -8.0]) {
+        assert_eq!(sub, usize::from(ahead < 60.0), "a cloud {ahead} ahead");
+    }
+}
+
+/// The world is drawn while it is built, the figure's platform first, and
+/// the run may start before it is whole: it starts once what is near is
+/// built, the rest is built as it runs, and no frame of the run that
+/// builds goes more than a twentieth past what the page reckons a frame
+/// that builds may run (a step is reckoned before it runs and again
+/// after, and the two differ a little; the runtime's fuel is held in
+/// `vy-cli`'s budget tests).
+#[test]
+fn the_world_comes_in_from_the_figure_and_the_run_starts_before_it_is_whole() {
+    let mut p = page(1280.0, 800.0);
+    for _ in 0..12 {
+        mock::run_frame(&mut p, 16).unwrap();
+    }
+    let meshes = mock::with(|h| {
+        h.frame_ops()
+            .iter()
+            .filter(|o| matches!(o, mock::Op::Mesh { .. }))
+            .count()
+    });
+    assert!(!p.three.ready() && meshes > 0 && p.three.drawn > 0);
+    press(&mut p, key::SPACE);
+    mock::with(|h| h.keys_down.push(key::UP));
+    let (mut started, mut whole) = (None, None);
+    for n in 0..3_000u32 {
+        mock::run_frame(&mut p, 16).unwrap();
+        mock::with(|h| assert!(h.refusals.is_empty(), "{:?}", h.refusals));
+        let building = !p.three.ready();
+        if started.is_none() && p.world.clock_ms > 0 {
+            started = Some(n);
+        }
+        if building && started.is_some() {
+            assert!(
+                u64::from(p.meter.cost) <= BUILD_FRAME * 21 / 20,
+                "frame {n}: {} reckoned",
+                p.meter.cost
+            );
+        }
+        if !building {
+            whole = Some(n);
+            break;
+        }
+    }
+    mock::with(|h| h.keys_down.clear());
+    let (started, whole) = (started.expect("the run started"), whole.expect("built"));
+    assert!(
+        started < 300 && started < whole,
+        "the run started at frame {started}, the world was whole at {whole}"
+    );
+}
+
+/// No step of building any course costs more than it is reckoned to
+/// before it runs, so that a frame of the run, which builds only what it
+/// reckons fits, keeps within what it has left.
+#[test]
+fn no_step_costs_more_than_it_is_reckoned() {
+    let mut p = page(1280.0, 800.0);
+    for number in 1..=crate::course::COURSES {
+        p.choose(number);
+        run(&mut p, 5_000);
+        assert!(p.three.ready(), "course {number}");
+        assert!(
+            p.three.overshoot.is_empty(),
+            "course {number}: {:?}",
+            p.three.overshoot
+        );
+    }
+}
+
+/// Every course, started at once and run, is built whole while it runs,
+/// within a few hundred frames: no step is left that never fits what a
+/// frame of the run has left.
+#[test]
+fn every_course_started_at_once_is_built_while_it_runs() {
+    for number in 1..=crate::course::COURSES {
+        let mut p = page(1280.0, 800.0);
+        p.choose(number);
+        press(&mut p, key::SPACE);
+        mock::with(|h| h.keys_down.push(key::UP));
+        let mut frames = 0;
+        while !p.three.ready() && frames < 2_000 {
+            if p.phase != Phase::Running {
+                // Fallen and over, or cleared: on again.
+                press(&mut p, key::ENTER);
+                press(&mut p, key::SPACE);
+            }
+            mock::run_frame(&mut p, 16).unwrap();
+            frames += 1;
+        }
+        mock::with(|h| h.keys_down.clear());
+        assert!(
+            p.three.ready(),
+            "course {number}: not whole after {frames} frames"
+        );
+    }
+}

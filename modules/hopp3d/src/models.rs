@@ -1017,8 +1017,21 @@ pub struct Keel {
     seed: i64,
     lean: [f64; 2],
     m_size: f64,
+    rings: usize,
+    segs: usize,
     p: Vec<[f64; 3]>,
-    q: Vec<[f64; 3]>,
+    /// Each vertex's shade, worked out with its ring: the noise is most
+    /// of the work, and the last step stays small.
+    shade: Vec<f64>,
+}
+
+/// A keel's rings and segments at `detail`: plainly, a quarter of the
+/// facit's vertices.
+pub fn keel_grid(detail: Detail) -> (usize, usize) {
+    match detail {
+        Detail::Facit => (KEEL_RINGS, KEEL_SEGS),
+        Detail::Plain => (9, 32),
+    }
 }
 
 impl Keel {
@@ -1037,19 +1050,33 @@ impl Keel {
             seed,
             lean: [(r[0] - 0.5) * 0.25 * m_size, (r[1] - 0.5) * 0.25 * m_size],
             m_size,
+            rings: KEEL_RINGS,
+            segs: KEEL_SEGS,
             p: Vec::new(),
-            q: Vec::new(),
+            shade: Vec::new(),
         }
+    }
+
+    /// The keel built at `detail`: plainly, a quarter of the vertices on
+    /// the same rock.
+    pub fn at(mut self, detail: Detail) -> Self {
+        (self.rings, self.segs) = keel_grid(detail);
+        self
+    }
+
+    /// Its rings and segments.
+    pub fn grid(&self) -> (usize, usize) {
+        (self.rings, self.segs)
     }
 
     /// Every ring is placed.
     pub fn rings_done(&self) -> bool {
-        self.p.len() >= (KEEL_RINGS + 1) * (KEEL_SEGS + 1)
+        self.p.len() >= (self.rings + 1) * (self.segs + 1)
     }
 
     /// Places up to `most` more rings, with the noise outwards and down.
     pub fn rings(&mut self, most: usize) {
-        let (rings, segs) = (KEEL_RINGS, KEEL_SEGS);
+        let (rings, segs) = (self.rings, self.segs);
         let (cx, cz, hw, hd, seed) = (self.cx, self.cz, self.hw, self.hd, self.seed);
         let ang = linspace(0.0, 2.0 * core::f64::consts::PI, segs + 1);
         let sgn = |v: f64| {
@@ -1097,18 +1124,19 @@ impl Keel {
                 }
                 let qq = [q[0] * 0.7, q[1] * 0.7, q[2] * 0.7];
                 v[1] += (fbm(qq, seed + 9, 3) - 0.5) * 0.25 * tt;
+                let q2 = [q[0] * 2.0, q[1] * 2.0, q[2] * 2.0];
+                self.shade
+                    .push(0.92 - 0.30 * tt + 0.10 * (fbm(q2, seed + 11, 3) - 0.5));
                 self.p.push(v);
-                self.q.push(q);
             }
         }
     }
 
     /// The tip, the normals, the colours: the rock's mesh.
     pub fn finish(mut self, pal: &Palette) -> Mesh {
-        let (rings, segs) = (KEEL_RINGS, KEEL_SEGS);
-        let (cx, cz, seed) = (self.cx, self.cz, self.seed);
+        let (rings, segs) = (self.rings, self.segs);
+        let (cx, cz) = (self.cx, self.cz);
         let ang = linspace(0.0, 2.0 * core::f64::consts::PI, segs + 1);
-        let tts = linspace(0.0, 1.0, rings + 1);
         let p = &mut self.p;
         let last = p.len() - (segs + 1);
         let mut tip = [0.0; 3];
@@ -1137,14 +1165,10 @@ impl Keel {
             }
         }
         let rock = f64c(pal.rock);
-        let mut c: Vec<[f32; 3]> = (0..p.len())
-            .map(|i| {
-                let q = self.q[i];
-                let qq = [q[0] * 2.0, q[1] * 2.0, q[2] * 2.0];
-                let shade =
-                    0.92 - 0.30 * tts[i / (segs + 1)] + 0.10 * (fbm(qq, seed + 11, 3) - 0.5);
-                f3(rock.map(|r| r * shade))
-            })
+        let mut c: Vec<[f32; 3]> = self
+            .shade
+            .iter()
+            .map(|&shade| f3(rock.map(|r| r * shade)))
             .collect();
         for cc in c.iter_mut().take(segs + 1) {
             *cc = scale3(pal.wall, 0.82);
@@ -1282,8 +1306,32 @@ pub fn grass(
 /// Part `k` of a tree in its own place (its foot at the origin): the
 /// trunk, then the crown's three tiers. A tier's turn is the script's
 /// chance for it, drawn in the same order.
+#[cfg(test)]
 pub fn tree_part(pal: &Palette, size: f64, bloom: bool, seed: i64, k: usize) -> Mesh {
+    tree_part_at(pal, size, bloom, seed, k, Detail::Facit)
+}
+
+/// How finely a model is built: as the facit has it, or plainly, for
+/// what the game only ever sees far off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    Facit,
+    Plain,
+}
+
+/// [`tree_part`] at `detail`: a plain tree has a trunk of six sides and
+/// crown tiers with two steps round a corner and a third of the rows,
+/// about a ninth of the triangles, the same shape and colours.
+pub fn tree_part_at(
+    pal: &Palette,
+    size: f64,
+    bloom: bool,
+    seed: i64,
+    k: usize,
+    detail: Detail,
+) -> Mesh {
     let s = size;
+    let plain_tree = detail == Detail::Plain;
     if k == 0 {
         return lathe(
             &[
@@ -1293,7 +1341,7 @@ pub fn tree_part(pal: &Palette, size: f64, bloom: bool, seed: i64, k: usize) -> 
                 (0.06 * s, 0.62 * s),
                 (0.0, 0.62 * s),
             ],
-            12,
+            if plain_tree { 6 } else { 12 },
             &plain(rgb(BARK)),
             false,
             Some(2.0),
@@ -1323,8 +1371,20 @@ pub fn tree_part(pal: &Palette, size: f64, bloom: bool, seed: i64, k: usize) -> 
     };
     let half = [hw * s, (y1 - y0) * s / 2.0, hw * s];
     let r = half[0].min(half[1]).min(half[2]) * 0.62;
-    let st = Some(0.09 * s);
-    let part = rounded_box(half, r, &colour, [st, st, st], 1.6, &[0, 1, 2, 3, 4, 5], 4);
+    let (st, round) = if plain_tree {
+        (Some(0.3 * s), 2)
+    } else {
+        (Some(0.09 * s), 4)
+    };
+    let part = rounded_box(
+        half,
+        r,
+        &colour,
+        [st, st, st],
+        1.6,
+        &[0, 1, 2, 3, 4, 5],
+        round,
+    );
     turned(
         part,
         yaw_matrix(yaw),
@@ -1689,34 +1749,37 @@ pub fn spring(mn: [f64; 3], mx: [f64; 3]) -> Mesh {
     base
 }
 
-pub fn beacon(mn: [f64; 3], mx: [f64; 3], clock: f64) -> (Mesh, Mesh) {
+/// Step `k` of the beacon on the goal from `mn` to `mx`: the wide one
+/// below, the narrow one above.
+pub fn beacon_step(mn: [f64; 3], mx: [f64; 3], k: usize) -> Mesh {
     let (cx, cz) = ((mn[0] + mx[0]) / 2.0, (mn[2] + mx[2]) / 2.0);
     let y = mx[1];
     let all = [0, 1, 2, 3, 4, 5];
-    let mut steps = moved(
+    let (half, colour, up) = if k == 0 {
+        (0.48, rgb(PEDESTAL), 0.12)
+    } else {
+        (0.34, scale3(rgb(PEDESTAL), 1.1), 0.36)
+    };
+    moved(
         rounded_box(
-            [0.48, 0.12, 0.48],
+            [half, 0.12, half],
             0.04,
-            &one(rgb(PEDESTAL)),
+            &one(colour),
             [Some(0.2), Some(0.1), Some(0.2)],
             1.0,
             &all,
             4,
         ),
-        [cx, y + 0.12, cz],
-    );
-    steps.extend(moved(
-        rounded_box(
-            [0.34, 0.12, 0.34],
-            0.04,
-            &one(scale3(rgb(PEDESTAL), 1.1)),
-            [Some(0.2), Some(0.1), Some(0.2)],
-            1.0,
-            &all,
-            4,
-        ),
-        [cx, y + 0.36, cz],
-    ));
+        [cx, y + up, cz],
+    )
+}
+
+#[cfg(test)]
+pub fn beacon(mn: [f64; 3], mx: [f64; 3], clock: f64) -> (Mesh, Mesh) {
+    let (cx, cz) = ((mn[0] + mx[0]) / 2.0, (mn[2] + mx[2]) / 2.0);
+    let y = mx[1];
+    let mut steps = beacon_step(mn, mx, 0);
+    steps.extend(beacon_step(mn, mx, 1));
     let gem = lathe(
         &[(0.0, 0.5), (0.3, 0.0), (0.0, -0.5)],
         8,
@@ -1863,10 +1926,21 @@ pub fn colour_byte(c: f32) -> u8 {
 // ------------------------------------------------------------ for the game
 
 /// The sea's band `k` of `bands`, from the eye outwards: rows of
-/// [`sea`] from `k · step` to `(k + 1) · step`, the row between two bands
-/// in both, so that the bands together are the sea vertex for vertex.
-pub fn sea_band(pal: &Palette, eye: [f64; 3], k: u8, bands: u8) -> Mesh {
-    let (kk, ss) = (130usize, 256usize);
+/// The sea's rings and segments at `detail`: the facit's 130 and 256, or
+/// 104 and 192 plainly, 60 % of the vertices; the rings near the eye stay
+/// finer than the waves are long.
+pub fn sea_grid(detail: Detail) -> (usize, usize) {
+    match detail {
+        Detail::Facit => (130, 256),
+        Detail::Plain => (104, 192),
+    }
+}
+
+/// Band `k` of `bands` of [`sea`] at `detail`: its rings from `k · step`
+/// to `(k + 1) · step`, the row between two bands in both, so that the
+/// bands together are the sea vertex for vertex.
+pub fn sea_band_at(pal: &Palette, eye: [f64; 3], k: u8, bands: u8, detail: Detail) -> Mesh {
+    let (kk, ss) = sea_grid(detail);
     let step = kk.div_ceil(usize::from(bands));
     let (r0, r1) = (usize::from(k) * step, ((usize::from(k) + 1) * step).min(kk));
     if r0 >= kk {

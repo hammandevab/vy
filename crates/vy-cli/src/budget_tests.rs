@@ -1993,6 +1993,67 @@ fn spec_5_3_3_hopp3d_keeps_the_budget_through_a_run() {
     }
 }
 
+/// SPEC-5.3.3: `hopp3d` started at once. The page draws a course while
+/// it builds it, the near first, and the run starts once what is near the
+/// figure is built; the rest is built as the game runs, within what each
+/// frame leaves (`BUILD_FRAME` in `modules/hopp3d`). On the course with
+/// the most models, one with foes and the first, in a wide window and a
+/// usual one, every frame from the first keeps the budget, the run starts
+/// before the course is whole, and it is whole before long.
+#[test]
+fn spec_5_3_3_hopp3d_builds_as_it_runs_within_the_budget() {
+    for (course, width, height) in [(24, 3440, 1440), (16, 1280, 800), (1, 1280, 800)] {
+        let mut page = Page::load("hopp3d", width, height).on("a start at once");
+        let mut go = |page: &mut Page, what: &str, kind: i32, code: i32| {
+            page.rt
+                .event(kind, code, 0, 0, 0)
+                .unwrap_or_else(|e| panic!("{}: {what}: {e}", page.name));
+        };
+        for _ in 1..course {
+            go(&mut page, "the course", kind::KEY_DOWN, key::RIGHT);
+            go(&mut page, "the course", kind::KEY_UP, key::RIGHT);
+        }
+        go(&mut page, "the start", kind::KEY_DOWN, key::SPACE);
+        go(&mut page, "the start", kind::KEY_UP, key::SPACE);
+        go(&mut page, "running away", kind::KEY_DOWN, key::UP);
+        let line = |page: &Page| {
+            page.rt
+                .semantic_tree()
+                .iter()
+                .find(|n| n.text.starts_with("Grafik ") && n.text.contains(" · budget ≈ "))
+                .map(|n| n.text.clone())
+                .unwrap_or_default()
+        };
+        let (mut started, mut whole) = (None, None);
+        for n in 0..2_000u32 {
+            if n % 40 == 39 {
+                go(&mut page, "a jump", kind::KEY_DOWN, key::SPACE);
+            } else if n % 40 == 0 {
+                go(&mut page, "the key let go", kind::KEY_UP, key::SPACE);
+            }
+            assert!(page.one_frame("a frame of the start"), "frame {n}");
+            let l = line(&page);
+            if started.is_none() && l.contains(" bilder/s") {
+                started = Some(n);
+            }
+            if !l.contains(" · bygger ") && started.is_some() {
+                whole = Some(n);
+                break;
+            }
+        }
+        let started = started.expect("the run started");
+        let whole = whole.expect("the course was built");
+        eprintln!(
+            "  course {course} in {width} x {height}: the run started at frame {started}, the course whole at {whole}; the dearest frame {:.1} % of the budget",
+            page.worst.0 as f64 * 100.0 / FRAME_BUDGET_FUEL as f64
+        );
+        assert!(
+            started < 300 && started < whole && whole < 1_500,
+            "{started}, {whole}"
+        );
+    }
+}
+
 /// SPEC-5.3.3, SPEC-12.2.4: `dockor`, the page that is there to find
 /// how many faces a frame holds. It asks for a frame after every frame,
 /// so its cost is every frame's: at each of its six levels through more

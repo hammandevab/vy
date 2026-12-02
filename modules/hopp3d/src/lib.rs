@@ -13,9 +13,13 @@
 //!   grass, the trees, the figure, the coins, the sea and the sky are
 //!   `tools/koncept3d/modeller.py` in Rust (`models.rs`), from the same
 //!   numbers and the same chances, so that the page draws the facit the
-//!   owner has seen (`docs/3d-lager/facit`). They are built a few at a time
-//!   while the course is shown hazy (`three.rs`), each frame's share well
-//!   under the budget.
+//!   owner has seen (`docs/3d-lager/facit`). They are built a few at a
+//!   time (`three.rs`), the nearest to the figure first, and drawn as they
+//!   come. The run may start once what is near the figure is built, after
+//!   some hundred frames; the rest is built as it runs, within what each
+//!   frame leaves. What the game only sees far off, the trees and the rock
+//!   of the islands far out, the sea and the clouds far ahead, is built
+//!   plainer than the facit, so that the facit's whole view fits a frame.
 //! - **Poses, not new models.** What moves is drawn with a matrix: the
 //!   platforms that move, the coins that turn, the figure's parts as Hopp
 //!   moves them, the foes, the clouds in the wind, the sea and the sky
@@ -88,6 +92,16 @@ const FRAME_FUEL: u32 = 8_000_000;
 /// What a frame costs besides the world it draws or builds: the game, the
 /// bar and the card, measured on courses 1, 16 and 19.
 const FRAME_BASE: u64 = 690_000;
+/// What a frame that builds may run in all, as the page reckons it:
+/// building, what it draws of the world, and the rest of the frame. The
+/// building is reckoned by what each kind ran, measured
+/// (`three::fuel_share`); on courses 1, 8, 16, 19 and 24, started at once
+/// and run, the dearest frame that built ran 6.7 million (84 %).
+const BUILD_FRAME: u64 = 6_100_000;
+/// A step of the build dearer than this gets a quiet frame in the run
+/// (`three::Partial::Quiet`): what a frame of the run has left when it
+/// also waves the cloth, about.
+const QUIET_FROM: u64 = 1_800_000;
 /// Looking at a model for whether it is seen, measured.
 const LOOK_FUEL: u64 = 490;
 /// The level of graphics the page starts on.
@@ -521,29 +535,72 @@ impl Page {
         self.q = q.clamp(1, LEVELS);
     }
 
-    /// The world in the 3D layer, first in the list; while it is being
-    /// built, the haze of the course's look and a frame more asked for.
-    /// The bytes of display list it took and about what it cost.
+    /// The world in the 3D layer, first in the list. While the game's
+    /// course is being built, what is built of it so far, the nearest
+    /// first, within [`three::PREVIEW_FUEL`], and what is left of the
+    /// frame's share builds more; a photo's is the haze of its look until
+    /// it is whole. A frame more is asked for while it builds. The bytes
+    /// of display list it took and about what it cost.
     fn scene(&mut self, f: &mut Frame) -> Result<(u32, u32), VyError> {
         let game = self.eye();
-        let built = self.three.build(&self.world, game.at, self.photo)?;
+        let building = !self.three.ready() || self.three.course() != self.world.course.number;
+        if building && self.photo.is_none() && self.three.course() == self.world.course.number {
+            // Before the run, what is built so far within a small share;
+            // in the run, the world within a smaller share than when it is
+            // whole, so that each step of what is left fits what remains.
+            let running = self.phase == Phase::Running && self.three.playable();
+            // A dear step next: a quiet frame, with no cloth waved and no
+            // cloud built, leaves it room.
+            let dear = self.three.next_cost(&self.world.course) > QUIET_FROM;
+            let partial = match (running, dear) {
+                (false, _) => three::Partial::Card(three::PREVIEW_FUEL),
+                (true, false) => three::Partial::Run(three::RUN_BUILD_FUEL),
+                (true, true) => three::Partial::Quiet(three::RUN_BUILD_FUEL),
+            };
+            let meshes = self.three.draw(
+                f,
+                &self.world,
+                &game,
+                self.window.width,
+                self.window.height,
+                self.q,
+                Some(partial),
+            )?;
+            if meshes == 0 {
+                // Nothing of it in view yet: the haze of its look.
+                self.haze(f)?;
+            }
+            let drawn = 8 * u64::from(self.three.drawn)
+                + three::MESH_FUEL * meshes as u64
+                + LOOK_FUEL * self.three.count() as u64
+                + self.three.extra;
+            // What the frame may still run. In the run nothing goes past
+            // it.
+            let left = BUILD_FRAME.saturating_sub(FRAME_BASE + drawn);
+            self.three
+                .build(&self.world, game.at, self.photo, left, running)?;
+            request_frame();
+            self.meter.triangles = self.three.drawn;
+            let cost = drawn + self.three.spent + FRAME_BASE;
+            let bytes = if meshes > 0 { 173 + meshes * 72 } else { 26 };
+            return Ok((bytes as u32, cost.min(u64::from(u32::MAX)) as u32));
+        }
+        let built = self.three.build(
+            &self.world,
+            game.at,
+            self.photo,
+            BUILD_FRAME - FRAME_BASE,
+            false,
+        )?;
         if built {
             request_frame();
         }
         // A frame that built draws no world, so that it stays within its
         // budget; the next one draws it.
         if built || !self.three.ready() {
-            let look = &look::LOOKS[usize::from(self.world.course.look) % look::LOOKS.len()];
-            let (r, g, b) = look.haze;
-            f.rect(
-                Rect::new(0.0, 0.0, self.window.width, self.window.height),
-                0.0,
-                Color::rgb(r, g, b),
-            )?;
+            self.haze(f)?;
             self.meter.triangles = 0;
-            // What the page reckons its building cost, which it does
-            // without the instructions it ran, measured: two thirds.
-            let cost = self.three.spent * 2 / 3 + FRAME_BASE;
+            let cost = self.three.spent + FRAME_BASE;
             return Ok((26, cost.min(u64::from(u32::MAX)) as u32));
         }
         let eye = match self.photo {
@@ -557,18 +614,33 @@ impl Page {
             self.window.width,
             self.window.height,
             self.q,
+            None,
         )?;
         let triangles = self.three.drawn;
         self.meter.triangles = triangles;
         // A SCENE is 173 bytes and a MESH 72 (SPEC-D.6.1, SPEC-D.6.2).
         let bytes = (173 + meshes * 72) as u32;
         // What the frame cost, about: what is drawn, the look at every
-        // model for what is seen, and the rest of the frame (measured).
+        // model for what is seen, a cloth waved or a cloud built, and the
+        // rest of the frame (measured).
         let cost = 8 * u64::from(triangles)
             + three::MESH_FUEL * meshes as u64
             + LOOK_FUEL * self.three.count() as u64
+            + self.three.extra
             + FRAME_BASE;
         Ok((bytes, cost.min(u64::from(u32::MAX)) as u32))
+    }
+
+    /// The haze of the course's look over the window, where no world is
+    /// drawn yet.
+    fn haze(&self, f: &mut Frame) -> Result<(), VyError> {
+        let look = &look::LOOKS[usize::from(self.world.course.look) % look::LOOKS.len()];
+        let (r, g, b) = look.haze;
+        f.rect(
+            Rect::new(0.0, 0.0, self.window.width, self.window.height),
+            0.0,
+            Color::rgb(r, g, b),
+        )
     }
 
     /// One of the facit's photos (`docs/3d-lager/facit`): the first course
@@ -946,8 +1018,8 @@ impl App for Page {
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         // `dt_ms` is time to play only when the last frame asked for this
         // one; after a rest it is the time the page stood still.
-        // While the course is being built the world waits.
-        let running = self.phase == Phase::Running && self.three.ready();
+        // The world waits until what is near the figure is built.
+        let running = self.phase == Phase::Running && self.three.playable();
         let ran = core::mem::replace(&mut self.animating, running);
         if running {
             if ran {
