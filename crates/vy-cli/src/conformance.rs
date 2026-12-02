@@ -1978,7 +1978,8 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         module_dirs.sort();
         assert_eq!(modules, module_dirs, "every module has a case");
         for m in &modules {
-            let first = cases.iter().find(|c| &c.module == m).unwrap();
+            // A shell case lists no resources: it takes the manifest's.
+            let first = cases.iter().find(|c| &c.module == m && !c.shell).unwrap();
             let package =
                 load_case_package(&root(), first).unwrap_or_else(|e| panic!("{m}: {e:#}"));
             assert_eq!(package.manifest.resources.len(), first.resources.len());
