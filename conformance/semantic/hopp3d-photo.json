@@ -1,0 +1,6 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Fotoläge: den första banan i Vys 3D-lager från Hopps vy, som facit visar den. Esc går tillbaka."}
+  ]
+}

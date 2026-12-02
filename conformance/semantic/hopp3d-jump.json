@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 800, "h": 600, "text": "Plattformsspel i Vys 3D-lager: en liten robot på öar i himlen, över ett hav, och de som går där. Bana 1 · Liv 3 · Poäng 100 · Mynt 1 av 12 · Tid 0:01"},
+    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 82.1, "h": 21.25, "text": "Hopp 3D"},
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 124.1, "y": 23, "w": 358.2, "h": 17.5, "text": "Bana 1 · Liv 3 · Poäng 100 · Mynt 1 av 12 · Tid 0:01"},
+    {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 594, "y": 16, "w": 96, "h": 32, "text": "Grafik 5"},
+    {"id": -12, "parent_id": 1, "role": 4, "role_name": "button", "x": 696, "y": 16, "w": 88, "h": 32, "text": "Paus"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 26, "y": 563, "w": 567.92, "h": 17.5, "text": "Grafik 5 av 5 · 63 bilder/s · 16,0 ms · 566 tusen trianglar · 34 kB · budget ≈ 74 %"}
+  ]
+}
