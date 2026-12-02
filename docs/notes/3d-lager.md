@@ -92,12 +92,14 @@ Varje steg får grindarna och en granskningssida.
       - hörnen räknas: högst 1 000 000 hörn per lista i SPEC-D.4.3 (fynd 1), i listan, runtimen,
         referensen och mocken;
       - fönstret utan grafikkort: se "Steg 8" nedan (fynd 2);
-      - `charge` är fem gånger snabbare med samma resultat (fynd 4);
+      - `charge` är fyra till fem gånger snabbare med samma resultat (fynd 4);
       - bildens mindre storlekar görs en gång och sparas med bilden, och referensens buffertar
         används om mellan bilderna (fynd 5);
       - tester: `spec_d_7_2_depth_is_the_projections_not_linear` och
-        `spec_d_7_5_a_texel_is_taken_at_its_centre`; avrundningen per prov och solen rakt
-        ovanför hade redan tester (fynd 3).
+        `spec_d_7_5_a_texel_is_taken_at_its_centre`, som också låser solen rakt ovanför (fynd
+        3). Avrundningen per prov fick sitt test först i granskning 0037, fynd 5:
+        `spec_d_7_2_each_sample_is_rounded_before_the_mean`, där två prover på 100,6 ger 51 och
+        medelvärdet före avrundningen skulle ge 50.
 - [x] 6 modules/hopp3d: se "Hopp 3D" nedan.
 - [x] 7 konformans: fyra fall och guldbilder. `the_3d_layer_draws_the_facit` är grön.
 - [x] 8 GL och IPC: se "Steg 8" nedan.
@@ -155,7 +157,10 @@ Varje steg får grindarna och en granskningssida.
   shaders, anpassade till reglerna: skuggkarta 2048 × 2048 i 32 bitar, fyra prover per pixel,
   bildernas mindre storlekar som referensen gör dem, och samma förskjutning och marginal för
   skuggan. Sedan ritas listans 2D-del ovanpå, och redovisningen börjar där lagret slutade.
-  Modellernas buffertar och bilderna sparas mellan bilderna och släpps när modellen släpps.
+  Modellernas buffertar och bilderna sparas mellan bilderna. En modell som sidan släpper släpps
+  direkt; allt annat åldras med varje bild som fönstret ritar av en sida, med lager eller utan, och
+  släpps efter 600 bilder utan att ha ritats. Multisamplingen släpps vid första bilden utan lager
+  (granskning 0037, fynd 2). Kvar på kortet blir bara programmen och skuggkartan, 16 MiB.
 - **Mätt med Mesa llvmpipe** (`spec_11_3_2_gl_path`): facits två bilder 0,007 % och 0,010 % av
   pixlarna mer än 16 från referensen, en bild ur spelet 0,005 %, startkortet i skala 2 0,002 %.
   Gränsen är 0,5 % (SPEC-D.7.7). Budgetrapporten är referensens.
@@ -163,7 +168,22 @@ Varje steg får grindarna och en granskningssida.
   anropar annars en funktion för varje) och räknar modellerna på flera trådar. Facits bild tar
   12 ms och en bild ur spelet 7,7 ms på två kärnor, mot 48,7 och 39,4 ms förut, med samma
   resultat. På ägarens dator med fler kärnor bör det bli några få ms.
-- **Fönstret utan grafikkort** ritar lagret med referensen, som förut: rätt bild, men omkring en
-  bild per sekund för en sida som Hopp 3D. Byggagenten rekommenderade det till ägaren den
-  2 december; han har inte svarat än. Alternativet är att visa sidan utan lagret och en rad om
-  att den kräver grafikkort.
+- **Fönstret utan grafikkort** (ägarens beslut den 2 december, SPEC-D.7.8). Förut hade
+  huvudprocessen inga modeller, och lagret var bara bakgrundsfärgen. Med modellerna där skulle
+  referensen rita hela världen i fönstrets tråd: omkring en bild per sekund för Hopp 3D, och upp
+  till 15 s för en sida strax under budgeten. Nu ritar ett fönster utan grafikkort lagret bara när
+  det debiteras högst lika många enheter som fönstret har pixlar. Med 18–228 ns per enhet i
+  referensen (granskning 0035, fynd 2) är det 20–230 ms för en bild i 1280 × 800.
+  Annars fylls lagrets yta med `clear`, 2D-delen ritas ovanpå, och adressfältet säger "3D: behöver
+  grafikkort"; flikens logg säger det en gång per sida. Budgetrapporten är densamma som när lagret
+  ritas, så sidan märker ingen skillnad. Headless och konformansen ritar alltid lagret.
+  - Det gäller macOS, som saknar GL-väg, och Windows och Linux utan grafikkort. Ett fönster vars
+    GL inte kan rita lagret (för gammal version, eller en duk större än texturerna) gör likadant.
+  - Hopp 3D:s värld i 800 × 600 är tyngre än gränsen och visas alltså inte utan grafikkort
+    (`spec_d_7_8_the_window_leaves_a_heavy_world_out_and_says_so`).
+- **Minnet i huvudprocessen** (granskning 0037, fynd 3).
+  - Bildernas mindre storlekar sparas utan en kopia av bilden själv: de är en fjärdedel av
+    bildens byte. De räknas inte mot `MAX_IMAGE_CACHE_BYTES`, så en flik har högst 1,25 gånger
+    gränsen i bilder.
+  - Referensens provbuffertar sparas till nästa bild bara upp till 1920 × 1200, 64 MB. Större
+    fönster får nya buffertar varje bild och släpper dem efteråt.

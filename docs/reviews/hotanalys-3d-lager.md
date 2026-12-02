@@ -73,14 +73,25 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
        enhet i 2D är ungefär 0,77 ns i referensen; en enhet i lagret är 18–228 ns, eftersom varje
        pixel i rutan prövas mot fyra prover och kan ljussättas, läsa bild och skuggkarta. En lista
        strax under budgeten tar därför upp till 15 s per bild i referensen. För ett grafikkort är
-       samma budget några millisekunder. Vad fönstret gör med lagret utan grafikkort avgör ägaren
-       före steg 8.
+       samma budget några millisekunder.
+     - **Ett fönster utan grafikkort ritar bara lätt 3D (SPEC-D.7.8, ägarens beslut).** Där ritas
+       lagret bara när det debiteras högst lika många enheter som fönstret har pixlar: 20–230 ms
+       för en bild i 1280 × 800. Ett tyngre lager lämnas bort: ytan får `clear`, 2D-delen ritas, och
+       adressfältet säger att sidan behöver ett grafikkort. En sida kan alltså inte frysa
+       fönstret med 3D. Den kan bara göra sin egen värld osynlig.
      - **Hörnen räknas (granskning 0035, fynd 1).** En modell kan ha 65 536 hörn och en
        triangel; 4 096 sådana var 268 miljoner hörn att flytta för nästan ingen budget, 5,6 s per
        bild i referensen. Nu har en lista högst 1 000 000 hörn (SPEC-D.4.3; facit har 507 153), och
        en `dl_mesh` som skulle gå över ger `E_DL_FULL`.
-     - Arbete som inte räknas alls: bildens mindre storlekar görs om varje bild, och buffertarna
-       för fyra prover per pixel kostar 8 ms i 1280 × 800 och 87 ms i 4K. Båda rättas till steg 8.
+     - Arbete och minne som inte räknas i budgeten:
+       - Bildens mindre storlekar görs en gång och sparas med bilden. De är en fjärdedel av
+         bildens byte och räknas inte mot cachens gräns, så en flik har högst 1,25 gånger
+         `MAX_IMAGE_CACHE_BYTES` i bilder.
+       - Buffertarna för fyra prover per pixel sparas mellan bilderna upp till 1920 × 1200
+         (64 MB). Ett större fönster får nya varje bild, 87 ms i 4K, och släpper dem efteråt.
+       - På grafikkortet åldras modellerna, bilderna och multisamplingen med varje bild fönstret
+         ritar, med lager eller utan. En sida som inte längre visas släpps efter 600 bilder, och
+         multisamplingen vid första bilden utan lager (granskning 0037, fynd 2).
      - Den första `MESH` som inte ryms ritas inte, inte heller något efter den, och överskridandet
        levereras som `KIND_BUDGET`.
      - Räkningen själv är linjär i hörnen och trianglarna, som båda har tak (fliken har redan
@@ -93,6 +104,10 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
      med noll eller hamnar oändligt långt bort.
 4. **Inget som inte är ändligt når grafikkortet.** Varje tal i en modell, en `SCENE` och en `MESH` är
    ändligt med belopp högst 2^20 (SPEC-D.5.1, D.6.1, D.5.4).
+   - `shadow_r` och `shadow_reach` är dessutom minst 2^-20 (SPEC-D.6.1). Ett subnormalt värde var
+     giltigt och gav ±∞ i solens matris, som gick till grafikkortet, och NaN i debiteringen
+     (granskning 0037, fynd 5 och 6). `focal` och `near` multipliceras bara, så små värden ger
+     inga oändliga tal.
    - Grafikprogrammen är klientens egna och fasta.
    - Djupet ligger mellan `near` och `far`.
    - Färger kläms till 0–1 (SPEC-D.7.6).
