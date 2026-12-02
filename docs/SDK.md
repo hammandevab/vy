@@ -184,7 +184,8 @@ djupbuffert, fyra prover per pixel, ljus, solens skuggor och dimma; sidan sorter
   (64 miljoner bränsle), och en värld om 20 MB kostar 80 miljoner. Bygg och ladda upp en bit per
   frame och rita världen när den är klar, som `modules/hopp3d` gör.
 - **Varje triangel kostar 8 bränsle** när den ritas, så en frame med 700 000 trianglar har ungefär
-  2 ms kvar för resten av sidan. Rita inte det ögat inte ser.
+  2 ms kvar för resten av sidan. Rita inte det ögat inte ser. En lista har högst 4 096 `mesh`,
+  1 000 000 trianglar och 1 000 000 hörn; den som går över får `DlFull` (SPEC-D.4.3).
 - **Lagret räknas också mot bildens budget i pixlar** (SPEC-D.4.1). Det som inte ryms ritas inte,
   och bilden räknas som för dyr.
 - **`m3::upload` tar modellens byte** som SPEC-D.5.1 lägger dem: `Model::to_bytes`, eller byte

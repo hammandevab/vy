@@ -58,7 +58,7 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
    - Den ritar inte en `MESH` vars modell eller bild saknas eller har fel form.
    - Avkodningen av listan prövar varje fält.
 3. **Gränser per frame och per instans** (SPEC-D.4.3–D.4.5).
-   - Per frame: högst 4 096 `MESH` och 1 000 000 trianglar.
+   - Per frame: högst 4 096 `MESH`, 1 000 000 trianglar och 1 000 000 hörn.
    - Per instans: högst 4 096 levande modeller och 64 MiB modeller.
    - Byten kostar bränsle, och varje triangel 8. En frame med en miljon trianglar kostar alltså
      8 miljoner, hela budgeten (SPEC-5.3.3).
@@ -75,15 +75,18 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
        strax under budgeten tar därför upp till 15 s per bild i referensen. För ett grafikkort är
        samma budget några millisekunder. Vad fönstret gör med lagret utan grafikkort avgör ägaren
        före steg 8.
-     - **Ett hål till steg 8 (granskning 0035, fynd 1): hörnen räknas inte.** En modell kan ha
-       65 536 hörn och en triangel; 4 096 sådana tar 5,6 s per bild i referensen för nästan ingen
-       budget. Förslaget är högst 1 000 000 hörn per lista i SPEC-D.4.3 (facit har 507 153).
+     - **Hörnen räknas (granskning 0035, fynd 1).** En modell kan ha 65 536 hörn och en
+       triangel; 4 096 sådana var 268 miljoner hörn att flytta för nästan ingen budget, 5,6 s per
+       bild i referensen. Nu har en lista högst 1 000 000 hörn (SPEC-D.4.3; facit har 507 153), och
+       en `dl_mesh` som skulle gå över ger `E_DL_FULL`.
      - Arbete som inte räknas alls: bildens mindre storlekar görs om varje bild, och buffertarna
        för fyra prover per pixel kostar 8 ms i 1280 × 800 och 87 ms i 4K. Båda rättas till steg 8.
      - Den första `MESH` som inte ryms ritas inte, inte heller något efter den, och överskridandet
        levereras som `KIND_BUDGET`.
-     - Räkningen själv är linjär i trianglarna (fliken har redan betalat 8 bränsle per triangel för
-       den), och den slutar vid den första `MESH` som inte ryms.
+     - Räkningen själv är linjär i hörnen och trianglarna, som båda har tak (fliken har redan
+       betalat 8 bränsle per triangel för den). Huvudprocessen gör den varje bild: varje hörn
+       placeras en gång, och modellerna räknas på flera trådar. En bild ur Hopp 3D tar 7–12 ms
+       på två kärnor.
      - En lista utan `MESH` som ritas allokerar bara duken, och skuggkartan görs bara när något
        både kastar och tar emot skugga.
    - Trianglar klipps mot `near` och `far` innan de projiceras (SPEC-D.7.1), så ingen punkt delas

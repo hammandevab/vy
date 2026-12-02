@@ -88,19 +88,19 @@ Varje steg får grindarna och en granskningssida.
       `scene3d::charge`, `draw` av det som ryms, kofaktormatrisen, ingen skuggkarta utan något som
       kastar och tar emot, modellbyten för 4 bränsle, `gate()` som inte avslutar 3D-delen för ett
       nekat anrop. Referensen ligger kvar på 0,010 % och 0,020 % från facit.
-- [ ] 8a Före steg 8, ur granskning 0035:
-      - hörnen räknas: högst 1 000 000 hörn per lista i SPEC-D.4.3 (fynd 1);
-      - ägaren avgör vad fönstret utan grafikkort gör med lagret; taket är sekunder i referensen
-        (fynd 2);
-      - `charge` tar 45–48 ms för facit i huvudprocessen; den behöver bli snabbare för GL-vägen
-        (fynd 4);
-      - bildens mindre storlekar sparas mellan bilderna, och buffertarna allokeras en gång
-        (fynd 5);
-      - tester för det som ännu inte är låst: GL:s djup mot linjärt, avrundning per prov,
-        skuggkartans prov i texelns mitt, solen rakt ovanför (fynd 3).
+- [x] 8a Före steg 8, ur granskning 0035:
+      - hörnen räknas: högst 1 000 000 hörn per lista i SPEC-D.4.3 (fynd 1), i listan, runtimen,
+        referensen och mocken;
+      - fönstret utan grafikkort: se "Steg 8" nedan (fynd 2);
+      - `charge` är fem gånger snabbare med samma resultat (fynd 4);
+      - bildens mindre storlekar görs en gång och sparas med bilden, och referensens buffertar
+        används om mellan bilderna (fynd 5);
+      - tester: `spec_d_7_2_depth_is_the_projections_not_linear` och
+        `spec_d_7_5_a_texel_is_taken_at_its_centre`; avrundningen per prov och solen rakt
+        ovanför hade redan tester (fynd 3).
 - [x] 6 modules/hopp3d: se "Hopp 3D" nedan.
 - [x] 7 konformans: fyra fall och guldbilder. `the_3d_layer_draws_the_facit` är grön.
-- [ ] 8 GL och IPC
+- [x] 8 GL och IPC: se "Steg 8" nedan.
 - [ ] 9 Windows
 
 ## Hopp 3D (steg 6 och 7)
@@ -143,3 +143,27 @@ Varje steg får grindarna och en granskningssida.
   `Model` först. Det finns ett sätt: en `Model` laddas upp med `m3::upload(&model.to_bytes())`
   (granskning 0036, fynd 5). `Model::to_bytes` skriver i en buffert av rätt storlek, och
   `Mesh`s 72 byte ligger på stacken.
+
+## Steg 8: fönstret ritar lagret
+
+- **Modellerna till huvudprocessen.** Fliken skickar `ToShell::Model` med modellens byte en gång,
+  före den första frame som kan rita den, och `ToShell::ModelDrop` när den släppts; de släppta
+  först. Huvudprocessen prövar varje modell igen och håller fliken till kvoten
+  (`ipc::accept_model`). Skalfallet `shell-hopp3d-800x600@1` kör Hopp 3D genom båda processerna.
+- **GL-vägen** (`vy-render/src/gl3d.rs`). Referensen avgör vad som ritas: `scene3d::layer` vilka
+  `MESH` det finns och `scene3d::charge` hur många som ryms. Grafikkortet ritar dem med facits
+  shaders, anpassade till reglerna: skuggkarta 2048 × 2048 i 32 bitar, fyra prover per pixel,
+  bildernas mindre storlekar som referensen gör dem, och samma förskjutning och marginal för
+  skuggan. Sedan ritas listans 2D-del ovanpå, och redovisningen börjar där lagret slutade.
+  Modellernas buffertar och bilderna sparas mellan bilderna och släpps när modellen släpps.
+- **Mätt med Mesa llvmpipe** (`spec_11_3_2_gl_path`): facits två bilder 0,007 % och 0,010 % av
+  pixlarna mer än 16 från referensen, en bild ur spelet 0,005 %, startkortet i skala 2 0,002 %.
+  Gränsen är 0,5 % (SPEC-D.7.7). Budgetrapporten är referensens.
+- **`charge`** placerar varje hörn en gång, räknar golv och tak på heltal (en dator utan SSE 4.1
+  anropar annars en funktion för varje) och räknar modellerna på flera trådar. Facits bild tar
+  12 ms och en bild ur spelet 7,7 ms på två kärnor, mot 48,7 och 39,4 ms förut, med samma
+  resultat. På ägarens dator med fler kärnor bör det bli några få ms.
+- **Fönstret utan grafikkort** ritar lagret med referensen, som förut: rätt bild, men omkring en
+  bild per sekund för en sida som Hopp 3D. Byggagenten rekommenderade det till ägaren den
+  2 december; han har inte svarat än. Alternativet är att visa sidan utan lagret och en rad om
+  att den kräver grafikkort.
