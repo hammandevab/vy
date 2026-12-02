@@ -348,7 +348,7 @@ impl Renderer {
             footprints,
             size,
             scale,
-        } = self.resolve(display_list, width, height, scale, text, images)?;
+        } = self.resolve(display_list, width, height, scale, text, images, 0)?;
         let parents = parents(&ops);
         let canvas = raster::whole(width, height);
         let same_canvas = self.last.as_ref().is_some_and(|l| {
@@ -434,17 +434,58 @@ impl Renderer {
         images: &ImageCache,
     ) -> Result<RasterReport, crate::gl::GlError> {
         use crate::gl::GlError;
-        // The 3D layer is drawn by the CPU's reference and uploaded until
-        // the GL pipeline draws it itself (SPEC-D.7.7).
+        // The 3D layer: charged as the reference charges it (SPEC-D.4.1),
+        // the meshes that fit drawn on the GPU (SPEC-D.7.7), and the list's
+        // 2D part over them. A context that cannot draw the layer has the
+        // CPU's reference draw the frame, uploaded.
+        let mut start = 0;
         if display_list.first() == Some(&vy_abi::op::SCENE) {
-            let report = self
-                .render(display_list, width, height, scale, text, images)
-                .map_err(GlError::Render)?;
-            target.upload_page(gl, &self.image)?;
-            return Ok(report);
+            let ops = vy_dl::decode(display_list)
+                .map_err(|e| GlError::Render(crate::RenderError::Decode(e)))?;
+            raster::check_size(width, height, scale).map_err(GlError::Render)?;
+            let budget = raster::raster_budget_units(width, height);
+            let drawn = match crate::scene3d::layer(&ops, images) {
+                Some(layer) => {
+                    let charge = crate::scene3d::charge(&layer, width, height, scale, budget);
+                    match target.draw_layer(gl, &layer, charge.meshes, width, height, scale, images)
+                    {
+                        Ok(()) => Some(charge),
+                        Err(GlError::Unsupported(_)) => None,
+                        Err(e) => return Err(e),
+                    }
+                }
+                None => None,
+            };
+            let Some(charge) = drawn else {
+                let report = self
+                    .render(display_list, width, height, scale, text, images)
+                    .map_err(GlError::Render)?;
+                target.upload_page(gl, &self.image)?;
+                return Ok(report);
+            };
+            if let Some(cut) = charge.cut {
+                // A mesh that did not fit: nothing after it is drawn, and
+                // the page is the layer.
+                target.end_layer();
+                let report = RasterReport {
+                    truncated: true,
+                    ops_done: cut,
+                    units: charge.units,
+                    budget,
+                };
+                self.report = report;
+                self.info = FrameInfo {
+                    redrawn: Some([0, 0, width, height]),
+                    full: true,
+                    bands: 0,
+                    gpu: true,
+                };
+                return Ok(report);
+            }
+            start = charge.units;
         }
         let f = self
-            .resolve(display_list, width, height, scale, text, images)
+            .resolve(display_list, width, height, scale, text, images, start)
             .map_err(GlError::Render)?;
         match target.draw_page(gl, &f, &self.runs.images, &self.runs.keys, images) {
             Ok(()) => {
@@ -470,6 +511,7 @@ impl Renderer {
 
     /// Steps 1 and 2 of the module docs: the list decoded, its text runs
     /// resolved (from the cache or laid out now) and the dry pass run.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn resolve(
         &mut self,
         display_list: &[u8],
@@ -478,6 +520,7 @@ impl Renderer {
         scale: f32,
         text: &mut TextEngine,
         images: &ImageCache,
+        start: u64,
     ) -> Result<Resolved, RenderError> {
         let ops = vy_dl::decode(display_list).map_err(RenderError::Decode)?;
         let size = raster::check_size(width, height, scale)?;
@@ -515,6 +558,7 @@ impl Renderer {
             &text_ops,
             &self.runs.images,
             images,
+            start,
         )?;
         Ok(Resolved {
             ops,
@@ -1123,7 +1167,7 @@ mod tests {
                     .sprite(*x, *y, *w, *h, *resource_id, *src, *flags)
                     .unwrap(),
                 Op::Scene(sc) => dl.scene(sc).unwrap(),
-                Op::Mesh(m) => dl.mesh(m, 1).unwrap(),
+                Op::Mesh(m) => dl.mesh(m, 1, 3).unwrap(),
             }
         }
         dl.end().unwrap();

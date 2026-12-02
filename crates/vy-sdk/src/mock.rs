@@ -224,9 +224,9 @@ pub struct MockHost {
     /// (SPEC-5.3.3), so a test can bound what a layout costs: the mock
     /// counts no fuel, but text measured over and over shows here.
     pub text_bytes: u64,
-    /// Living 3D models by id, with their `len` and triangles
-    /// (SPEC-D.4.4, SPEC-D.5.1).
-    pub models: BTreeMap<i32, (u64, u64)>,
+    /// Living 3D models by id, with their `len`, triangles and vertices
+    /// (SPEC-D.4.3, SPEC-D.4.4, SPEC-D.5.1).
+    pub models: BTreeMap<i32, (u64, u64, u64)>,
     last_model: i32,
     dl_open: bool,
     op_count: u32,
@@ -614,7 +614,7 @@ impl MockHost {
         }
         self.last_model += 1;
         self.models
-            .insert(self.last_model, (b.len() as u64, (k / 3) as u64));
+            .insert(self.last_model, (b.len() as u64, (k / 3) as u64, n as u64));
         self.last_model
     }
 
@@ -679,17 +679,20 @@ impl MockHost {
             return err::E_DL_STATE;
         }
         let meshes = layer.len() as u32 - 1;
-        let tris: u64 = layer[1..]
-            .iter()
-            .map(|o| match o {
-                Op::Mesh { model, .. } => self.models.get(model).map_or(0, |m| m.1),
-                _ => 0,
-            })
-            .sum();
-        let this = self.models.get(&model).map_or(0, |m| m.1);
+        let (mut tris, mut verts) = (0u64, 0u64);
+        for o in &layer[1..] {
+            if let Op::Mesh { model, .. } = o {
+                if let Some(m) = self.models.get(model) {
+                    tris += m.1;
+                    verts += m.2;
+                }
+            }
+        }
+        let this = self.models.get(&model).copied().unwrap_or((0, 0, 0));
         if self.op_count >= limits::MAX_OPS_PER_FRAME
             || meshes >= m3::MAX_MESHES
-            || tris + this > m3::MAX_TRIANGLES
+            || tris + this.1 > m3::MAX_TRIANGLES
+            || verts + this.2 > m3::MAX_LIST_VERTICES
         {
             self.refuse("dl_mesh", err::E_DL_FULL);
             return err::E_DL_FULL;

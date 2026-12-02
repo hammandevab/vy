@@ -393,6 +393,8 @@ pub mod m3 {
     pub const MAX_MESHES: u32 = 4096;
     /// Most triangles of the models of a list's `MESH` (SPEC-D.4.3).
     pub const MAX_TRIANGLES: u64 = 1_000_000;
+    /// Most vertices of the models of a list's `MESH` (SPEC-D.4.3).
+    pub const MAX_LIST_VERTICES: u64 = 1_000_000;
     /// Bytes `dl_scene` reads: the 43 `f32` of `SCENE` (SPEC-D.5.3).
     pub const SCENE_ARG_BYTES: u32 = 172;
     /// Bytes `dl_mesh` reads (SPEC-D.5.4).

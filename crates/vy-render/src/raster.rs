@@ -1926,8 +1926,12 @@ impl<'a> Canvas<'a> {
         let mut truncated = false;
         for (i, op) in ops.iter().enumerate().take(stop) {
             // The 3D layer was charged and drawn before the canvas
-            // (SPEC-D.4.1); its ops draw nothing here and cost nothing more.
+            // (SPEC-D.4.1); its ops draw nothing here, cost nothing more and
+            // have no footprint.
             if matches!(op, Op::Scene(_) | Op::Mesh(_)) {
+                if let Some(r) = record.as_deref_mut() {
+                    r.push(None);
+                }
                 ops_done += 1;
                 continue;
             }
@@ -2111,9 +2115,11 @@ pub fn render(
 }
 
 /// The accounting pass of [`crate::Renderer`]: everything [`render`]
-/// charges, in the same order, and nothing drawn. Returns the report the
+/// charges, in the same order, and nothing drawn, after `start` units of a
+/// 3D layer drawn under the list (0 without one). Returns the report the
 /// reference would give and every finished op's footprint (`None` for an
 /// op that can change no pixel); the list after a truncation has none.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dry_pass(
     ops: &[Op],
     width: u32,
@@ -2122,6 +2128,7 @@ pub(crate) fn dry_pass(
     text_ops: &[Option<TextOp>],
     glyph_images: &[SwashImage],
     images: &ImageCache,
+    start: u64,
 ) -> Result<(RasterReport, Vec<Option<Pixels>>), RenderError> {
     let size = check_size(width, height, scale)?;
     // Never written: the pages of a zeroed allocation stay unmapped.
@@ -2136,6 +2143,9 @@ pub(crate) fn dry_pass(
         false,
         whole(width, height),
     );
+    // What the 3D layer was charged before the list's 2D part, as
+    // [`render`] charges it (SPEC-D.4.1).
+    canvas.budget.used = start;
     let mut footprints = Vec::with_capacity(ops.len());
     let (ops_done, truncated) = canvas.run(ops, ops.len(), None, Some(&mut footprints));
     let report = RasterReport {

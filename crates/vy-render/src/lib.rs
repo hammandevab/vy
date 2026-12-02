@@ -12,6 +12,8 @@ pub mod bench;
 mod fill;
 #[cfg(feature = "gl")]
 pub mod gl;
+#[cfg(feature = "gl")]
+mod gl3d;
 pub mod image;
 pub mod model;
 pub mod raster;

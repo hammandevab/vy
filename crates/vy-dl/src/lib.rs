@@ -304,9 +304,11 @@ pub struct DisplayList {
     open: bool,
     /// The list has a `SCENE` (SPEC-D.4.2).
     scene: bool,
-    /// `MESH` in the list and the triangles of their models (SPEC-D.4.3).
+    /// `MESH` in the list and the triangles and vertices of their models
+    /// (SPEC-D.4.3).
     meshes: u32,
     triangles: u64,
+    vertices: u64,
 }
 
 impl DisplayList {
@@ -331,6 +333,7 @@ impl DisplayList {
         self.scene = false;
         self.meshes = 0;
         self.triangles = 0;
+        self.vertices = 0;
         Ok(())
     }
 
@@ -413,17 +416,19 @@ impl DisplayList {
         Ok(())
     }
 
-    /// `dl_mesh` may write a `MESH` for a model of `triangles` triangles,
-    /// as SPEC-D.5.4 tries it: the list is open with a `SCENE` and only
-    /// `MESH` after it (SPEC-D.4.2), then has room for the op, one more
-    /// `MESH` and the triangles (SPEC-D.4.3).
-    pub fn may_mesh(&self, triangles: u64) -> Result<(), i32> {
+    /// `dl_mesh` may write a `MESH` for a model of `triangles` triangles
+    /// and `vertices` vertices, as SPEC-D.5.4 tries it: the list is open
+    /// with a `SCENE` and only `MESH` after it (SPEC-D.4.2), then has room
+    /// for the op, one more `MESH`, the triangles and the vertices
+    /// (SPEC-D.4.3).
+    pub fn may_mesh(&self, triangles: u64, vertices: u64) -> Result<(), i32> {
         if !self.open || !self.in_layer() {
             return Err(err::E_DL_STATE);
         }
         if !self.has_room(MESH_BYTES)
             || self.meshes >= vy_abi::m3::MAX_MESHES
             || self.triangles.saturating_add(triangles) > vy_abi::m3::MAX_TRIANGLES
+            || self.vertices.saturating_add(vertices) > vy_abi::m3::MAX_LIST_VERTICES
         {
             return Err(err::E_DL_FULL);
         }
@@ -443,10 +448,11 @@ impl DisplayList {
         Ok(())
     }
 
-    /// `MESH` (SPEC-D.6.2) for a model of `triangles` triangles, after
-    /// [`DisplayList::may_mesh`] and the caller's checks.
-    pub fn mesh(&mut self, mesh: &Mesh, triangles: u64) -> Result<(), i32> {
-        self.may_mesh(triangles)?;
+    /// `MESH` (SPEC-D.6.2) for a model of `triangles` triangles and
+    /// `vertices` vertices, after [`DisplayList::may_mesh`] and the
+    /// caller's checks.
+    pub fn mesh(&mut self, mesh: &Mesh, triangles: u64, vertices: u64) -> Result<(), i32> {
+        self.may_mesh(triangles, vertices)?;
         self.buf.push(op::MESH);
         self.u32(mesh.model);
         for v in mesh.matrix {
@@ -461,6 +467,7 @@ impl DisplayList {
         self.ops += 1;
         self.meshes += 1;
         self.triangles += triangles;
+        self.vertices += vertices;
         Ok(())
     }
 
@@ -1265,7 +1272,7 @@ mod tests {
         assert_eq!((dl.bytes()[0], SCENE_BYTES), (op::SCENE, 173));
         assert_eq!(&dl.bytes()[1..5], 1.0f32.to_le_bytes());
         assert_eq!(&dl.bytes()[169..173], scene.clear[2].to_le_bytes());
-        dl.mesh(&mesh(7), 12).unwrap();
+        dl.mesh(&mesh(7), 12, 3).unwrap();
         assert_eq!(dl.bytes().len(), SCENE_BYTES + MESH_BYTES);
         let m = &dl.bytes()[SCENE_BYTES..];
         assert_eq!((m[0], &m[1..5]), (op::MESH, &7u32.to_le_bytes()[..]));
@@ -1340,51 +1347,62 @@ mod tests {
         // No list: E_DL_STATE.
         let mut dl = DisplayList::new();
         assert_eq!(dl.scene(&scene), Err(err::E_DL_STATE));
-        assert_eq!(dl.mesh(&mesh(1), 1), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
         // A MESH without a SCENE.
         let mut dl = open();
-        assert_eq!(dl.mesh(&mesh(1), 1), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
         // A SCENE after another op.
         dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
         assert_eq!(dl.scene(&scene), Err(err::E_DL_STATE));
         // A second SCENE, and a MESH after a 2D op.
         let mut dl = open();
         dl.scene(&scene).unwrap();
-        dl.mesh(&mesh(1), 1).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
         assert_eq!(dl.scene(&scene), Err(err::E_DL_STATE));
         dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
         let before = dl.bytes().len();
-        assert_eq!(dl.mesh(&mesh(1), 1), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
         assert_eq!((dl.bytes().len(), dl.op_count()), (before, 3));
         // A new list starts over.
         dl.end().unwrap();
         dl.begin().unwrap();
         dl.scene(&scene).unwrap();
-        dl.mesh(&mesh(2), 1).unwrap();
+        dl.mesh(&mesh(2), 1, 3).unwrap();
         // A 2D call that is refused writes nothing, so the last op is still
         // a MESH and another may follow (review 0034, finding 8).
         assert_eq!(dl.clip_pop(), Err(err::E_DL_CLIP));
-        dl.mesh(&mesh(3), 1).unwrap();
+        dl.mesh(&mesh(3), 1, 3).unwrap();
         assert_eq!(dl.op_count(), 3);
     }
 
-    /// SPEC-D.4.3: at most 4 096 `MESH` and a million triangles a list.
+    /// SPEC-D.4.3: at most 4 096 `MESH`, a million triangles and a
+    /// million vertices a list.
     #[test]
     fn spec_d_4_3_a_list_holds_at_most_4096_meshes_and_a_million_triangles() {
         let mut dl = open();
         dl.scene(&hopp_scene()).unwrap();
         for _ in 0..vy_abi::m3::MAX_MESHES {
-            dl.mesh(&mesh(1), 1).unwrap();
+            dl.mesh(&mesh(1), 1, 3).unwrap();
         }
-        assert_eq!(dl.mesh(&mesh(1), 1), Err(err::E_DL_FULL));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_FULL));
         let mut dl = open();
         dl.scene(&hopp_scene()).unwrap();
-        dl.mesh(&mesh(1), 999_990).unwrap();
-        dl.mesh(&mesh(2), 10).unwrap();
+        dl.mesh(&mesh(1), 999_990, 3).unwrap();
+        dl.mesh(&mesh(2), 10, 3).unwrap();
         let before = dl.bytes().len();
-        assert_eq!(dl.mesh(&mesh(3), 1), Err(err::E_DL_FULL));
+        assert_eq!(dl.mesh(&mesh(3), 1, 3), Err(err::E_DL_FULL));
         assert_eq!(dl.bytes().len(), before);
         // After the 3D part, 2D ops are counted as before.
         dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
+        // Vertices: a model of one triangle and 65 536 vertices is as
+        // much work for the vertices as one of many triangles.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 999_990).unwrap();
+        dl.mesh(&mesh(2), 1, 10).unwrap();
+        let before = dl.bytes().len();
+        assert_eq!(dl.mesh(&mesh(3), 1, 1), Err(err::E_DL_FULL));
+        assert_eq!(dl.bytes().len(), before);
+        assert_eq!(dl.may_mesh(1, 0), Ok(()));
     }
 }

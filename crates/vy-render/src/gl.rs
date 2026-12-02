@@ -573,6 +573,15 @@ pub struct GlRaster {
     version: String,
     instances: Vec<u8>,
     points: Vec<(f32, f32)>,
+    /// The `#version` and precision lines every program starts with.
+    header: &'static str,
+    /// The 3D layer's programs and buffers, made the first time a frame
+    /// has a layer; `Err` when this context cannot draw it, and the CPU's
+    /// reference draws it instead.
+    layer3d: Option<Result<crate::gl3d::Gl3d, String>>,
+    /// The page's framebuffer holds the 3D layer: the list's 2D part is
+    /// drawn over it, not over white.
+    over_layer: bool,
 }
 
 /// A frame built for drawing: the instances are in `GlRaster::instances`.
@@ -827,6 +836,9 @@ impl GlRaster {
             version,
             instances: Vec::new(),
             points: Vec::new(),
+            header,
+            layer3d: None,
+            over_layer: false,
         };
         if fills {
             // Whatever it finds, the pipeline is built.
@@ -1568,6 +1580,64 @@ impl GlRaster {
     }
 
     /// Draw a resolved frame into the page framebuffer.
+    /// Draws the first `meshes` meshes of `layer` (SPEC-D.7.7) into the
+    /// page's framebuffer, `w` x `h` physical pixels at `scale`, and has
+    /// the next [`GlRaster::draw_page`] draw over it.
+    /// `Unsupported` when this context cannot draw the layer: the caller
+    /// draws the frame on the CPU.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_layer(
+        &mut self,
+        gl: &glow::Context,
+        layer: &crate::scene3d::Layer,
+        meshes: usize,
+        w: u32,
+        h: u32,
+        scale: f32,
+        images: &ImageCache,
+    ) -> Result<(), GlError> {
+        if w as i32 > self.max_texture || h as i32 > self.max_texture {
+            return Err(GlError::Unsupported("a canvas larger than the textures"));
+        }
+        if self.layer3d.is_none() {
+            // SAFETY: `gl` is current (the contract of `new`).
+            self.layer3d =
+                Some(unsafe { crate::gl3d::Gl3d::new(gl, self.header) }.map_err(|e| e.to_string()));
+        }
+        // SAFETY: as above.
+        unsafe { self.ensure_page(gl, w, h)? };
+        let page = self.page.as_ref().expect("made above").fbo;
+        let Some(Ok(l3)) = self.layer3d.as_mut() else {
+            return Err(GlError::Unsupported("the 3D layer on this context"));
+        };
+        // SAFETY: as above; `page` is a framebuffer of `w` x `h`.
+        match unsafe { l3.draw(gl, page, w, h, scale, layer, meshes, images) } {
+            Ok(()) => {}
+            Err(GlError::Setup(why)) => {
+                // This context cannot: the CPU draws the layer from now on.
+                self.layer3d = Some(Err(why));
+                return Err(GlError::Unsupported("the 3D layer on this context"));
+            }
+            Err(e) => return Err(e),
+        }
+        gl_error(gl, "3D layer")?;
+        self.over_layer = true;
+        Ok(())
+    }
+
+    /// The page's framebuffer holds the layer and nothing is drawn over it.
+    pub(crate) fn end_layer(&mut self) {
+        self.over_layer = false;
+    }
+
+    /// Why the 3D layer is not drawn on this context, once it was tried.
+    pub fn layer3d_failed(&self) -> Option<&str> {
+        match &self.layer3d {
+            Some(Err(why)) => Some(why),
+            _ => None,
+        }
+    }
+
     pub(crate) fn draw_page(
         &mut self,
         gl: &glow::Context,
@@ -1576,6 +1646,9 @@ impl GlRaster {
         keys: &[CacheKey],
         images: &ImageCache,
     ) -> Result<(), GlError> {
+        // Taken here, so that a frame that fails before it is drawn leaves
+        // the next one drawn over white.
+        let over_layer = std::mem::replace(&mut self.over_layer, false);
         let (w, h) = (f.size.width(), f.size.height());
         if w as i32 > self.max_texture || h as i32 > self.max_texture {
             return Err(GlError::Unsupported("a canvas larger than the textures"));
@@ -1595,8 +1668,11 @@ impl GlRaster {
         self.stats.build = started.elapsed();
         self.stats.fills = built.fills;
         self.stats.coverage_paths = built.coverage_paths;
+        self.over_layer = over_layer;
         // SAFETY: `gl` is current (the contract of `new`).
-        unsafe { self.draw_built(gl, w, h, &built)? };
+        let drawn = unsafe { self.draw_built(gl, w, h, &built) };
+        self.over_layer = false;
+        drawn?;
         self.stats.prepare = started.elapsed();
         gl_error(gl, "page")?;
         // Images not drawn for a while go.
@@ -1638,8 +1714,10 @@ impl GlRaster {
         gl.viewport(0, 0, w as i32, h as i32);
         gl.disable(glow::SCISSOR_TEST);
         gl.disable(glow::DEPTH_TEST);
-        gl.clear_color(1.0, 1.0, 1.0, 1.0);
-        gl.clear(glow::COLOR_BUFFER_BIT);
+        if !self.over_layer {
+            gl.clear_color(1.0, 1.0, 1.0, 1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+        }
         gl.enable(glow::BLEND);
         gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
         gl.use_program(Some(self.program));

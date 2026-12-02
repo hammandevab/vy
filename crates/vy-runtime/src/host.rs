@@ -1048,7 +1048,8 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         .ok()
                         .and_then(|id| host.images.models.get(id));
                     triangles = living.map_or(0, |m| m.triangles());
-                    host.dl.may_mesh(triangles)?;
+                    let vertices = living.map_or(0, |m| m.positions.len() as u64);
+                    host.dl.may_mesh(triangles, vertices)?;
                     let bytes = slice(
                         data,
                         ptr,
@@ -1099,7 +1100,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     if !(0..=m3::KNOWN).contains(&flags) || !mesh.values_valid() {
                         return Err(Fault::Code(err::E_ARG));
                     }
-                    host.dl.mesh(&mesh, triangles)?;
+                    host.dl.mesh(&mesh, triangles, vertices)?;
                     Ok(())
                 })();
                 host.charge_draw(host.dl.bytes().len().saturating_sub(before));

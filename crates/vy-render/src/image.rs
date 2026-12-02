@@ -326,6 +326,9 @@ pub struct ImageCache {
     /// The page's 3D models (SPEC-D.4.4), held with its images: both are
     /// what whoever draws the page's lists has of it.
     pub models: crate::Models,
+    /// Each image's smaller sizes for the 3D layer (SPEC-D.7.3), made the
+    /// first time a mesh draws it and kept with it.
+    mips: Vec<std::sync::OnceLock<crate::scene3d::Mips>>,
 }
 
 /// The source of [`ImageCache::generation`]: unique across every cache
@@ -340,6 +343,9 @@ impl ImageCache {
     /// Cache over the package's resources, nothing decoded yet.
     pub fn new(resources: Vec<Resource>) -> Self {
         Self {
+            mips: (0..resources.len())
+                .map(|_| std::sync::OnceLock::new())
+                .collect(),
             slots: resources.into_iter().map(Slot::Raw).collect(),
             decoded_bytes: 0,
             decodes: 0,
@@ -368,6 +374,7 @@ impl ImageCache {
             generation: next_generation(),
             id: next_generation(),
             models: crate::Models::default(),
+            mips: (0..count).map(|_| std::sync::OnceLock::new()).collect(),
         }
     }
 
@@ -479,6 +486,20 @@ impl ImageCache {
             Some(Slot::Failed(e)) => Err(e.clone()),
             Some(Slot::Raw(_)) | None => Err(ImageError::Unknown),
         }
+    }
+
+    /// Resource `id`'s smaller sizes for the 3D layer (SPEC-D.7.3), made
+    /// the first time they are asked for; `None` when it is not decoded.
+    pub(crate) fn mips(&self, id: u16) -> Option<&crate::scene3d::Mips> {
+        let i = Self::index(id)?;
+        let Some(Slot::Ready(img)) = self.slots.get(i) else {
+            return None;
+        };
+        Some(
+            self.mips
+                .get(i)?
+                .get_or_init(|| crate::scene3d::Mips::new(img)),
+        )
     }
 
     /// Decode on first use and return the image (SPEC-6.5.1): `ensure` then `get`.

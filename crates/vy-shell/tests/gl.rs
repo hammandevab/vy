@@ -1259,6 +1259,170 @@ mod imp {
         failures: Vec<String>,
     }
 
+    /// SPEC-D.7.7: the 3D layer drawn on this context against the
+    /// reference, as `hopp3d` draws it. At most this share of a frame's
+    /// pixels may differ by more than [`LAYER_STEP`] in some channel.
+    const LAYER_SHARE: f64 = 0.005;
+    /// See [`LAYER_SHARE`].
+    const LAYER_STEP: u8 = 16;
+
+    /// SPEC-D.7.7 and SPEC-D.4.1 on this context: `hopp3d`'s two photos of
+    /// the facit, a frame of the game with the bar and the card over the
+    /// world, and the start card at scale 2, each drawn by `render_gl` and
+    /// by the reference: the same budget report, the layer drawn on the
+    /// GPU, and at most [`LAYER_SHARE`] of the pixels more than
+    /// [`LAYER_STEP`] off.
+    fn draws_the_3d_layer(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let root = root();
+        let wasm = std::fs::read(root.join("target/wasm/hopp3d.wasm"))
+            .map_err(|e| format!("hopp3d.wasm: {e} (run tools/build_modules.sh)"))?;
+        let hash = vy_runtime::sha256(&wasm);
+        let resources = |()| -> Result<Vec<vy_render::Resource>, String> {
+            [
+                ("grass", 256),
+                ("rock", 256),
+                ("bark", 128),
+                ("leaves", 256),
+                ("arrows", 256),
+            ]
+            .iter()
+            .map(|(name, side)| {
+                let path = root.join(format!("modules/hopp3d/res/{name}.png"));
+                let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                Ok(vy_render::Resource::with_size(bytes, *side, *side))
+            })
+            .collect()
+        };
+        let load = |w: u32, h: u32, scale: f32| -> Result<Runtime, String> {
+            let options = Options {
+                abi_minor: 1,
+                memory_max_pages: 512,
+                resources: resources(())?,
+                ..Options::default()
+            };
+            let mut rt = Runtime::load(&wasm, &hash, options).map_err(|e| e.to_string())?;
+            rt.init(w, h, scale).map_err(|e| e.to_string())?;
+            Ok(rt)
+        };
+        // Frames while the page asks for them, at most `most`: the last list.
+        let frames = |rt: &mut Runtime, most: u32| -> Result<Vec<u8>, String> {
+            let mut list = Vec::new();
+            for _ in 0..most {
+                if !rt.wants_frame() {
+                    break;
+                }
+                list = rt.frame().map_err(|e| e.to_string())?.to_vec();
+            }
+            Ok(list)
+        };
+        let key = |rt: &mut Runtime, code: i32| -> Result<(), String> {
+            rt.event(kind::KEY_DOWN, code, 0, 0, 0)
+                .map_err(|e| e.to_string())?;
+            rt.event(kind::KEY_UP, code, 0, 0, 0)
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        };
+        let mut lines = Vec::new();
+        let mut check = |rt: &mut Runtime,
+                         list: &[u8],
+                         w: u32,
+                         h: u32,
+                         scale: f32,
+                         what: &str|
+         -> Result<(), String> {
+            let (pw, ph) = (
+                (w as f32 * scale).round() as u32,
+                (h as f32 * scale).round() as u32,
+            );
+            let (text, images) = rt.raster_parts();
+            let want =
+                vy_render::render(list, pw, ph, scale, text, images).map_err(|e| e.to_string())?;
+            let mut r = Renderer::new(RasterPath::Fast);
+            let started = std::time::Instant::now();
+            let report = r
+                .render_gl(&ctx.gl, &mut ctx.raster, list, pw, ph, scale, text, images)
+                .map_err(|e| e.to_string())?;
+            // SAFETY: the context is current on this thread.
+            unsafe { glow::HasContext::finish(&ctx.gl) };
+            let took = started.elapsed();
+            let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
+            if report != want.report {
+                failures.push(format!(
+                    "hopp3d {what}: the GL path's budget report {report:?} is not the reference's {:?}",
+                    want.report
+                ));
+            }
+            if !r.info().gpu {
+                failures.push(format!(
+                    "hopp3d {what}: the layer was drawn by the CPU ({:?})",
+                    ctx.raster.layer3d_failed()
+                ));
+            }
+            let over = got
+                .data
+                .chunks_exact(4)
+                .zip(want.image.data.chunks_exact(4))
+                .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > LAYER_STEP))
+                .count() as f64
+                / f64::from(pw * ph);
+            if over > LAYER_SHARE {
+                failures.push(format!(
+                    "hopp3d {what}: {:.3} % of pixels differ by more than {LAYER_STEP} (at most {:.1} %)",
+                    over * 100.0,
+                    LAYER_SHARE * 100.0
+                ));
+            }
+            if let Some(dir) = std::env::var_os("VY_GL_DUMP") {
+                let dir = PathBuf::from(dir);
+                let name = what.replace(' ', "-");
+                std::fs::write(
+                    dir.join(format!("hopp3d-{name}-gl.png")),
+                    got.encode_png().unwrap(),
+                )
+                .unwrap();
+                std::fs::write(
+                    dir.join(format!("hopp3d-{name}-ref.png")),
+                    want.image.encode_png().unwrap(),
+                )
+                .unwrap();
+            }
+            lines.push(format!(
+                "{what}: {:.3} % of pixels more than {LAYER_STEP} off, {took:?} to glFinish",
+                over * 100.0
+            ));
+            Ok(())
+        };
+        // The facit's two photos (F and N), and back.
+        let mut rt = load(1280, 800, 1.0)?;
+        for (code, what) in [(0x09, "photo"), (0x11, "photo near")] {
+            key(&mut rt, code)?;
+            let list = frames(&mut rt, 2_000)?;
+            check(&mut rt, &list, 1280, 800, 1.0, what)?;
+        }
+        key(&mut rt, 0x29)?;
+        // The game: started, running away with a jump, the bar over it.
+        frames(&mut rt, 2_000)?;
+        key(&mut rt, 44)?;
+        rt.event(kind::KEY_DOWN, 82, 0, 0, 0)
+            .map_err(|e| e.to_string())?;
+        let mut list = Vec::new();
+        for n in 0..50 {
+            if n == 30 {
+                key(&mut rt, 44)?;
+            }
+            list = rt.frame().map_err(|e| e.to_string())?.to_vec();
+        }
+        check(&mut rt, &list, 1280, 800, 1.0, "running")?;
+        // The start card at scale 2.
+        let mut rt = load(640, 400, 2.0)?;
+        let list = frames(&mut rt, 2_000)?;
+        check(&mut rt, &list, 640, 400, 2.0, "card at scale 2")?;
+        Ok(format!("hopp3d: {}", lines.join("; ")))
+    }
+
     fn run(ctx: &mut GlContext) -> Result<Outcome, String> {
         let mut lines = vec![format!(
             "GL: {}; a context lost to a graphics reset is {}",
@@ -1979,6 +2143,7 @@ mod imp {
         lines.push(presents_the_page_inside_its_area(ctx, &mut failures)?);
         lines.push(composes_the_shell_window(ctx, &mut failures)?);
         lines.push(shows_no_page_for_a_refused_list(ctx, &mut failures)?);
+        lines.push(draws_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {
             failures.push(format!("after all of it the context is reported lost: {e}"));
         }

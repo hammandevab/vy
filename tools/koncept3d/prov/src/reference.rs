@@ -100,7 +100,7 @@ pub fn draw(scene: &Scene, view: usize, width: u32, height: u32) -> Result<Vec<u
         if !mesh.values_valid() {
             return Err(format!("{}: not valid by SPEC-D.5.4", d.name));
         }
-        dl.mesh(&mesh, triangles)
+        dl.mesh(&mesh, triangles, n as u64)
             .map_err(|e| format!("dl_mesh {}: {e}", d.name))?;
     }
     dl.end().map_err(|e| format!("dl_end: {e}"))?;
