@@ -17,9 +17,13 @@
 //!   time (`three.rs`), the nearest to the figure first, and drawn as they
 //!   come. The run may start once what is near the figure is built, after
 //!   some hundred frames; the rest is built as it runs, within what each
-//!   frame leaves. What the game only sees far off, the trees and the rock
-//!   of the islands far out, the sea and the clouds far ahead, is built
-//!   plainer than the facit, so that the facit's whole view fits a frame.
+//!   frame leaves, the farthest left out of the frame first, and once it
+//!   is whole the frame grows to its whole share over some forty frames.
+//!   What the game only sees far off, the trees and the rock of the
+//!   islands far out, the sea and the clouds far ahead, is built plainer
+//!   than the facit, so that more of its view fits a frame: all of it on
+//!   the first course. Between the game and a photo of the first course
+//!   only what is built at another detail is built again.
 //! - **Poses, not new models.** What moves is drawn with a matrix: the
 //!   platforms that move, the coins that turn, the figure's parts as Hopp
 //!   moves them, the foes, the clouds in the wind, the sea and the sky
@@ -102,6 +106,11 @@ const BUILD_FRAME: u64 = 6_100_000;
 /// (`three::Partial::Quiet`): what a frame of the run has left when it
 /// also waves the cloth, about.
 const QUIET_FROM: u64 = 1_800_000;
+/// Frames of the run in a row with nothing built, after which a quiet
+/// frame draws only what leaves the next step room, and what it keeps
+/// over besides.
+const STALL_FRAMES: u32 = 30;
+const STALL_MARGIN: u64 = 200_000;
 /// Looking at a model for whether it is seen, measured.
 const LOOK_FUEL: u64 = 490;
 /// The level of graphics the page starts on.
@@ -550,12 +559,18 @@ impl Page {
             // whole, so that each step of what is left fits what remains.
             let running = self.phase == Phase::Running && self.three.playable();
             // A dear step next: a quiet frame, with no cloth waved and no
-            // cloud built, leaves it room.
-            let dear = self.three.next_cost(&self.world.course) > QUIET_FROM;
-            let partial = match (running, dear) {
-                (false, _) => three::Partial::Card(three::PREVIEW_FUEL),
-                (true, false) => three::Partial::Run(three::RUN_BUILD_FUEL),
-                (true, true) => three::Partial::Quiet(three::RUN_BUILD_FUEL),
+            // cloud built, leaves it room. Should nothing have fitted for
+            // a while, a quiet frame draws so little that it does.
+            let next = self.three.next_cost(&self.world.course);
+            let stuck = self.three.stalled >= STALL_FRAMES;
+            let room = BUILD_FRAME
+                .saturating_sub(FRAME_BASE + LOOK_FUEL * self.three.count() as u64 + next)
+                .saturating_sub(STALL_MARGIN);
+            let partial = match (running, next > QUIET_FROM, stuck) {
+                (false, ..) => three::Partial::Card(three::PREVIEW_FUEL),
+                (true, _, true) => three::Partial::Quiet(three::RUN_BUILD_FUEL.min(room)),
+                (true, false, false) => three::Partial::Run(three::RUN_BUILD_FUEL),
+                (true, true, false) => three::Partial::Quiet(three::RUN_BUILD_FUEL),
             };
             let meshes = self.three.draw(
                 f,
@@ -618,6 +633,10 @@ impl Page {
         )?;
         let triangles = self.three.drawn;
         self.meter.triangles = triangles;
+        if !self.three.settled() {
+            // Just whole: the world grows to its share over some frames.
+            request_frame();
+        }
         // A SCENE is 173 bytes and a MESH 72 (SPEC-D.6.1, SPEC-D.6.2).
         let bytes = (173 + meshes * 72) as u32;
         // What the frame cost, about: what is drawn, the look at every

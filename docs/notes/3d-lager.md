@@ -214,7 +214,7 @@ Varje steg får grindarna och en granskningssida.
   - GL-testet kör Hopp 3D genom skalet som fönstret gör: grafikkortet ritar lagret, raden sägs en
     gång och `charge` är tidtagen.
 
-## Efter ägarens provkörning: världen syns direkt, och facits vy får plats
+## Efter ägarens provkörning: världen syns direkt, och mer av facits vy får plats
 
 Ägaren spelade Windows-paketet den 2 december: "i början på varje bana så är det vitt i 5 sekunder"
 och "ingen bakgrundsgrafik". Båda stämde. Banan byggdes i 438 frames med bara dis på skärmen, och
@@ -227,31 +227,57 @@ lämnades bort.
   - Berget under öarna långt ut: 9 ringar och 32 segment i stället för 18 och 64.
   - Havet: 104 ringar och 192 segment i stället för 130 och 256.
   - Molnen mer än 60 enheter framför ögat: 20 trianglar per puff. Ett moln som kommer närmare
-    byggs om finare, och det gamla ligger kvar tills det nya finns.
+    byggs om finare, i diset, och det gamla ligger kvar tills det nya finns.
+  - `far_off_the_game_builds_plainer` håller alla fyra: havet och berget högst 70 % av facits
+    trianglar, träden en femtedel, och molnens gräns vid 60.
   - Kortet före start i 800 × 600 drar 522 000 trianglar med gräs och molnhav, mot 565 000 utan
-    dem förut, och en bild ur spelet 558 000.
-- **Det närmaste först.** Uppgifterna sorteras efter avstånd från figuren: först figurens ö,
-  sedan det runt omkring inom 12 enheter, havet och molnen. Sedan kan spelet börja, efter 95–135
-  frames. Resten byggs medan man spelar, i den ordningen, och gräset sist av det som är lika nära.
+    dem förut, och en bild ur spelet 559 000.
+  - Hela facits vy ryms på första banan. På 11 av 24 banor lämnas fortfarande upp till 143 000
+    trianglar bort vid start i 1280 × 800, mest gräs långt bort; på bana 16 och 19 även träd vid
+    sidan av vägen (upp till 74 000 trianglar) och några moln (16 000).
+- **Det närmaste först.** Uppgifterna sorteras efter avstånd från figuren längs banan (bara z: en
+  ö långt åt sidan vid startens z räknas som nära), det bakom dubbelt så långt. Först figurens ö,
+  sedan havet, från ögat och utåt, så att diset blir blått hav från omkring frame 30 och är det
+  helt vid frame 60. Sedan det
+  runt omkring inom 12 enheter och molnen. Då kan spelet börja, efter 92–137 frames över alla 24
+  banor. Resten byggs medan man spelar, i den ordningen, och gräset sist av det som är lika nära.
+  `the_world_comes_in_from_the_figure_and_the_run_starts_before_it_is_whole` håller att figurens
+  ö byggs först och att spelet börjar före frame 300.
 - **Världen ritas medan den byggs** (`three::Partial`). Före start ritas det som finns inom 1,6
-  miljoner bränsle, i spelet inom 1,4 miljoner. Det närmaste behålls, och havet, himlen och molnen
-  sist av allt, så att spelet börjar i himlen. Bygget får det som är kvar av en frame på 6,1
-  miljoner som sidan räknar den.
+  miljoner bränsle, i spelet inom 1,4 miljoner. Av allt lämnas det längst bort bort först, gräset
+  före resten, och havet, himlen och molnen sist, så att det nära figuren står kvar och spelet
+  börjar i himlen. När banan är hel växer andelen till hela under 45 frames (`EASE_FRAMES`), så
+  att det som saknades kommer in efter hand; testet ovan håller att ingen frame ritar 100 000
+  trianglar fler än den före. Bygget får det som är kvar av en frame på 6,1 miljoner som sidan
+  räknar den, och i spelet går ingen frame över det.
 - **Bygget räknas i bränsle.** Varje slags uppgift har en andel av sin gamla uppskattning, mätt
   mot runtimens bränsle i 2 559 frames (`three::fuel_share`). Delar som figurens, trädens,
-  plattformarnas och fiendernas räknas med det flesta hörn någon av de 24 banorna ger dem, och
-  `no_step_costs_more_than_it_is_reckoned` håller att ingen uppgift kostar mer än den räknas till.
-  I spelet bygger en frame bara det den räknar med att det ryms. Den tittar upp till 16 uppgifter
-  fram efter en som ryms, och en dyr uppgift får en tyst frame utan flaggduk och nytt moln.
-  `every_course_started_at_once_is_built_while_it_runs` håller att varje bana blir hel.
+  plattformarnas och fiendernas räknas med det flesta hörn någon av de 24 banorna ger dem.
+  `no_step_costs_more_than_it_is_reckoned` och `every_course_started_at_once_is_built_while_it_runs`
+  håller att ingen uppgift kostar mer än den räknas till, i ett bygge före start och i ett bygge
+  medan man spelar.
+- **Bygget kan inte stå still.** I spelet bygger en frame bara det den räknar med att det ryms. Den
+  prövar de 16 uppgifter som följer efter en som inte ryms, och en dyr uppgift får en tyst frame
+  utan flaggduk och nytt moln. Har inget fått plats på 30 frames ritar en tyst frame så lite att
+  den dyraste gör det (`STALL_FRAMES`). `no_step_of_the_run_is_too_dear_for_a_frame` håller att
+  varje uppgift efter start ryms i en sådan frame med minst en halv miljon över, på alla 24 banor.
+- **Mellan spelet och ett foto** byggs bara det om som har en annan detaljnivå på första banan:
+  havet, berget och träden långt ut, molnen och duken. F tar fotot på under 150 frames och Esc
+  banan tillbaka på under 60 (`the_photo_and_the_game_share_what_they_can`); förut byggdes hela
+  banan om, och F visade dis i 450 frames.
 - **Färre modeller.** Rader av en sida och bitar av en ös gräs laddas upp som en modell när sidan
   eller gräset är klart, eller vid 4 000 hörn, i ett eget steg. Kortet före start har 37 kB
   display list, omkring 510 `MESH`.
 - **Berget skuggas med sina ringar.** Bergets färg räknas när ringen läggs, samma tal som förut,
   så att sista steget blir litet nog för en frame i spelet.
-- **Mätt med runtimen** (vy-cli:s budgettester och en sond utanför repot). Spelet kan börja efter
-  93–131 frames på banorna 1, 8, 16, 19 och 24, och banan är hel efter 473–693. Ingen frame gick
-  över budgeten. Den dyraste frame som byggde tog 6,74 miljoner (84 %), den dyraste i spelet 6,86
-  miljoner (86 %).
-- **Det som syns de första sekunderna.** Medan resten byggs ritas omkring 150 000 trianglar. Öar
-  långt bort kommer till efter hand, men havet och molnen finns från start.
+- **Mätt med runtimen** (vy-cli:s budgettester, som börjar om när figuren har fallit för många
+  gånger). Spelet började efter 96, 118 och 125 frames på banorna 24, 16 och 1, och banan var hel
+  efter 697, 614 och 478. Av de frames som byggde efter start var 1–2 per bana i vila bakom ett
+  kort, resten i spelet. Ingen frame gick över budgeten. Den dyraste frame som byggde tog 84 %,
+  den dyraste i spelet 6,86 miljoner (86 %).
+- **Det som syns de första sekunderna.** Medan resten byggs ritas omkring 157 000 trianglar: ön
+  man står på och det runt omkring med träden, havet och molnen. Öarna längre fram längs vägen
+  kommer till efter hand och är alla med efter omkring 8–12 sekunder. Havet växer som en skiva
+  från ögat under omkring 30 frames. En ö visar sin ovansida några frames innan väggar och berg
+  kommer. Granskaren såg som mest 9 tysta frames i följd (bana 24), och då står flaggan still i
+  150 ms.

@@ -107,8 +107,10 @@ fn fuel_share(task: Task) -> u64 {
 /// [`fuel_share`].
 const ROCK_RING_SHARE: u64 = 68;
 const ROCK_LAST_SHARE: u64 = 147;
-/// What the frame that starts a course may build: planning it takes the
-/// rest, up to 1.5 million on course 24.
+/// What the frame that starts a course may build after its first task:
+/// the sky is built however dear, so the limit keeps only a second task
+/// out of that frame, which planning the course shares (up to 1.5
+/// million on course 24).
 const START_BUDGET: u64 = 2_500_000;
 /// What a task is planned to cost at most, about: in a photo as the facit
 /// was built, in the game smaller, so that a frame's share is filled
@@ -127,14 +129,12 @@ fn task_budget(photo: bool) -> u64 {
 /// the frame.
 pub const PREVIEW_FUEL: u64 = 1_600_000;
 pub const RUN_BUILD_FUEL: u64 = 1_400_000;
-/// The sea's bands as a key's span (`plan`).
-const SEA_BANDS_I32: i32 = SEA_BANDS as i32;
 /// The game may start once what is within this is built, in tenths of a
 /// unit from where the figure starts, and the sea and the clouds: the
 /// figure's platform and what is round it; the rest comes in as it runs.
 const READY_NEAR: i32 = 120;
-/// How many tasks ahead a frame of the run looks for one that fits what
-/// it has left.
+/// How many tasks after the one that does not fit a frame of the run
+/// looks at for one that does.
 const LOOK_AHEAD: usize = 16;
 /// The grass is built after the rest of what is as near, and the near
 /// grass after the sea: it is the most work for the least, and the first
@@ -265,6 +265,10 @@ struct Item {
     from: u8,
     /// Too many triangles: the highest rank goes first; 0 never.
     rank: u8,
+    /// Built at the game's detail or the facit's, which differ
+    /// (`Three::depends`): built again when the first course goes between
+    /// the game and a photo.
+    dep: bool,
 }
 
 /// An island to build: a platform of the way, or one only seen.
@@ -328,14 +332,10 @@ fn rock_rings(photo: bool) -> usize {
 
 /// The sea is built in this many bands from the eye outwards.
 const SEA_BANDS: u8 = 52;
-/// Blades of grass a task builds at most: in a photo as the facit was
-/// built, fewer in the game.
-fn grass_chunk(photo: bool) -> usize {
-    if photo {
-        1_000
-    } else {
-        500
-    }
+/// Blades of grass a task builds at most, in a photo and in the game alike,
+/// so that the game's grass is the photo's.
+fn grass_chunk(_photo: bool) -> usize {
+    1_000
 }
 /// Clouds a task builds at most: a photo's one at a time, as the facit
 /// was built; the game's plainer ones a few at a time.
@@ -362,6 +362,10 @@ struct Pending {
     from: u8,
     rank: u8,
 }
+
+/// Frames in which the share of a game frame grows to the whole once the
+/// course is whole: three quarters of a second.
+pub const EASE_FRAMES: u32 = 45;
 
 /// What [`Three::pend`] keeps at most before it uploads: about 2.3 million
 /// to go up, which fits what a frame of the run has left.
@@ -410,6 +414,14 @@ pub struct Three {
     /// whether they are to go up before the next task.
     pending: Option<Pending>,
     flush_due: bool,
+    /// Whether the task now built is one of [`depends`].
+    dep_now: bool,
+    /// Frames of the run in a row in which nothing could be built.
+    pub stalled: u32,
+    /// Game frames drawn since the course was whole, up to [`EASE_FRAMES`],
+    /// and the share drawn while it was built.
+    eased: u32,
+    last_cap: u64,
     /// The rock under an island while it is built.
     keel: Option<models::Keel>,
     /// The trees' feet, for the shade under them, read once a course.
@@ -447,6 +459,10 @@ impl Three {
             grass: None,
             pending: None,
             flush_due: false,
+            dep_now: false,
+            stalled: 0,
+            eased: 0,
+            last_cap: RUN_BUILD_FUEL,
             keel: None,
             feet: Vec::new(),
             drawn: 0,
@@ -484,6 +500,12 @@ impl Three {
         self.course != 0 && self.at >= self.tasks.len() && self.pending.is_none()
     }
 
+    /// The course is whole and its world has grown to its whole share
+    /// (`EASE_FRAMES`): the page may stop asking for frames.
+    pub fn settled(&self) -> bool {
+        self.ready() && (self.photo.is_some() || self.eased >= EASE_FRAMES)
+    }
+
     /// What is near where the game starts is built: it may run, and the
     /// rest is built as it does, within what each frame leaves.
     pub fn playable(&self) -> bool {
@@ -518,6 +540,43 @@ impl Three {
         self.keel = None;
     }
 
+    /// Lets go of what [`depends`] on the detail, and of the clouds and the
+    /// cloth, and plans them again at the detail `self.photo` asks for:
+    /// the rest of the course stays as it is built.
+    fn respan(&mut self, course: &Course) {
+        let mut gone: Vec<ModelId> = Vec::new();
+        self.items.retain(|it| {
+            if it.dep {
+                gone.push(it.model);
+            }
+            !it.dep
+        });
+        gone.extend(self.clouds.drain(..).map(|(_, _, it)| it.model));
+        gone.extend(self.cloth.drain(..).map(|(_, it)| it.model));
+        gone.sort_unstable();
+        gone.dedup();
+        for model in gone {
+            let _ = m3::drop_model(model);
+        }
+        let (tasks, _) = plan(course, self.photo.is_some());
+        self.tasks = tasks
+            .into_iter()
+            .filter(|&(t, _)| depends(course, t) || matches!(t, Task::Clouds | Task::Cloth))
+            .collect();
+        self.at = 0;
+        // The game may start again as soon as the sea is back.
+        self.near = self
+            .tasks
+            .iter()
+            .take_while(|(t, _)| matches!(t, Task::Sea(_)))
+            .count();
+        if self.photo.is_some() {
+            self.near = self.tasks.len();
+        }
+        self.stalled = 0;
+        self.eased = 0;
+    }
+
     /// Starts over for `course`, or for a photo of the first.
     fn start(&mut self, course: &Course, photo: Option<Photo>) {
         self.clear();
@@ -527,6 +586,8 @@ impl Three {
         self.pal = palette(&LOOKS[self.look]);
         (self.tasks, self.near) = plan(course, photo.is_some());
         self.at = 0;
+        self.stalled = 0;
+        self.eased = 0;
         self.feet = course
             .trees
             .iter()
@@ -548,12 +609,17 @@ impl Three {
     ) -> Result<bool, VyError> {
         let course = &*world.course;
         let mut budget = budget;
-        if self.course != course.number || self.photo.is_some() != photo.is_some() {
-            // A photo is built as the facit, the game plainer far off
-            // (`Three::plain`): the one's models are not the other's.
+        let swap = self.photo.is_some() != photo.is_some();
+        if self.course != course.number || swap && !self.ready() {
             // Planning the course takes a share of the frame.
             self.start(course, photo);
             budget = budget.min(START_BUDGET);
+        } else if swap {
+            // The same course, whole, between the game and a photo: only
+            // what is built at another detail is built again
+            // (`depends`), and the clouds and the cloth.
+            self.photo = photo;
+            self.respan(course);
         } else if self.photo != photo {
             // The one photo or the other: the same models, but each has
             // the facit's clouds of its own, built at once.
@@ -596,12 +662,10 @@ impl Three {
                 if !strict || self.keel.is_some() || self.grass.is_some() {
                     break;
                 }
-                let end = if self.at < self.near {
-                    self.near
-                } else {
-                    self.tasks.len()
-                };
-                let next = (self.at + 1..end.min(self.at + LOOK_AHEAD)).find(|&j| {
+                // A strict build is the run's, so what the game waits
+                // for is done (`playable`).
+                let end = self.tasks.len().min(self.at + 1 + LOOK_AHEAD);
+                let next = (self.at + 1..end).find(|&j| {
                     let (t, p) = self.tasks[j];
                     spent + self.est(course, t, p) <= budget
                 });
@@ -621,6 +685,11 @@ impl Three {
             if done {
                 self.at += 1;
             }
+        }
+        if strict && spent == 0 && !self.ready() {
+            self.stalled += 1;
+        } else {
+            self.stalled = 0;
         }
         if self.at >= self.tasks.len() && self.pending.is_some() && !self.flush_due {
             // Whole, but rows were left pended after a step of another
@@ -757,6 +826,7 @@ impl Three {
                 pose,
                 from,
                 rank,
+                dep: self.dep_now,
             });
         }
         Ok(cost)
@@ -811,6 +881,7 @@ impl Three {
     /// and a photo's clouds take several). The trees' feet are lent to it
     /// and come back whatever it does.
     fn run(&mut self, task: Task, world: &World, eye: V3) -> Result<(u64, bool), VyError> {
+        self.dep_now = depends(&world.course, task);
         let feet = core::mem::take(&mut self.feet);
         let done = self.work(task, world, eye, &feet);
         self.feet = feet;
@@ -1146,6 +1217,7 @@ impl Three {
                     pose: Pose::Cloud(c.at),
                     from: 4,
                     rank: 4,
+                    dep: false,
                 },
             ));
             built += 1;
@@ -1300,28 +1372,45 @@ impl Three {
         let mut total: u32 = seen.iter().map(|e| e.2).sum();
         let mut fuel: u64 = seen.iter().map(|e| draw_fuel(e.2)).sum();
         self.dropped = 0;
+        // Just whole: the share grows to the whole in [`EASE_FRAMES`]
+        // frames, so that what was left out comes in by and by.
+        let easing = !previewing && photo.is_none() && self.eased < EASE_FRAMES;
         let cap = match partial {
-            Some(Partial::Card(cap) | Partial::Run(cap) | Partial::Quiet(cap)) if previewing => cap,
+            Some(Partial::Card(cap) | Partial::Run(cap) | Partial::Quiet(cap)) if previewing => {
+                self.last_cap = cap;
+                self.eased = 0;
+                cap
+            }
+            _ if easing => {
+                self.eased += 1;
+                let from = self.last_cap.min(DRAW_FUEL);
+                from + (DRAW_FUEL - from) * u64::from(self.eased) / u64::from(EASE_FRAMES)
+            }
             _ => DRAW_FUEL,
         };
         let fits = |total: u32, fuel: u64| match photo {
             Some(_) => total <= m3_most(),
             None => fuel <= cap,
         };
-        // While the course is built, rank 0 may go too, the farthest first,
-        // and last of all the sea, the sky and the clouds: what is drawn of
-        // it stays within its share of the frame, in the sky.
+        // While the course is built or eases in: the grass first, then
+        // whatever is farthest, of every rank, and last of all the sea,
+        // the sky and the clouds, so that what is near the figure stays
+        // and the world is in the sky. Otherwise by rank, the farthest
+        // first in each.
+        let by_distance = previewing || easing;
         let order = |it: &Item| -> i32 {
-            if !previewing {
+            if !by_distance {
                 i32::from(it.rank)
             } else if matches!(it.pose, Pose::Eye(_) | Pose::Cloud(_)) {
                 0
+            } else if it.rank == 5 {
+                2
             } else {
-                i32::from(it.rank) + 1
+                1
             }
         };
-        let last = if previewing { -1 } else { 0 };
-        let mut rank: i32 = if previewing { 6 } else { 5 };
+        let last = if by_distance { -1 } else { 0 };
+        let mut rank: i32 = if by_distance { 2 } else { 5 };
         let mut gone: Vec<(u32, u16)> = Vec::new();
         while !fits(total, fuel) && rank > last {
             // Of a rank, the farthest from the eye go first: grass near the
@@ -1547,6 +1636,7 @@ impl Three {
                     pose: Pose::Still,
                     from: 1,
                     rank: 0,
+                    dep: false,
                 },
             ));
         }
@@ -1565,8 +1655,27 @@ impl Default for Three {
 /// only seen, the trees, the figure, the coins, the hearts, the foes, the
 /// flags, the beacon, and in a photo the clouds.
 fn plan(course: &Course, photo: bool) -> (Vec<(Task, u64)>, usize) {
-    // Each task with how far from where the figure starts it is, in
-    // tenths, what is behind it twice as far as what is ahead: the game
+    let mut out = keyed(course, photo);
+    let near = if photo {
+        out.len()
+    } else {
+        // Stable: tasks the same distance off keep their order, the rows
+        // of an island before its rock.
+        out.sort_by_key(|t| t.0);
+        out.iter().take_while(|t| t.0 <= READY_NEAR).count()
+    };
+    (
+        out.into_iter().map(|(_, task, est)| (task, est)).collect(),
+        near,
+    )
+}
+
+/// The tasks of [`plan`] in the facit's order, each with its key and about
+/// what it costs.
+fn keyed(course: &Course, photo: bool) -> Vec<(i32, Task, u64)> {
+    // Each task with how far from where the figure starts it is along the
+    // course (z alone: an island off to the side at the start is near),
+    // in tenths, what is behind it twice as far as what is ahead: the game
     // builds the near first, and draws what it has while it builds
     // (`Three::draw` with a cap), so that the world comes in from the
     // figure outwards. A photo keeps the facit's order.
@@ -1584,14 +1693,15 @@ fn plan(course: &Course, photo: bool) -> (Vec<(Task, u64)>, usize) {
     let bytes = |vertices: u64| vertices * 48 * FUEL_BYTE;
     out.push((-30, Task::Sky, (FUEL_VERTEX + 48 * FUEL_BYTE) * 642));
     // Each band is `step` rows of quads; the last bands of SEA_BANDS may
-    // have none. The sea is far below the islands and in the haze: after
-    // what is near, from the eye outwards, and before the game may start.
+    // have none. The sea is most of what the eye sees below the islands:
+    // right after the figure's platform, from the eye outwards, with what
+    // is nearest it, so that the haze is blue sea within half a second.
     let (rings, segs) = models::sea_grid(detail);
     let step = (rings as u64).div_ceil(u64::from(SEA_BANDS));
     let band = (step + 1) * (segs as u64 + 1);
     for k in 0..(rings as u64).div_ceil(step) as u8 {
         out.push((
-            READY_NEAR - SEA_BANDS_I32 + i32::from(k),
+            -9 + i32::from(k) / 2,
             Task::Sea(k),
             FUEL_SEA_VERTEX * band + bytes(band),
         ));
@@ -1762,18 +1872,7 @@ fn plan(course: &Course, photo: bool) -> (Vec<(Task, u64)>, usize) {
         .min()
         .unwrap_or(i32::MAX);
     out.push((first_flag, Task::Cloth, CLOTH_FUEL * flags));
-    let near = if photo {
-        out.len()
-    } else {
-        // Stable: tasks the same distance off keep their order, the rows
-        // of an island before its rock.
-        out.sort_by_key(|t| t.0);
-        out.iter().take_while(|t| t.0 <= READY_NEAR).count()
-    };
-    (
-        out.into_iter().map(|(_, task, est)| (task, est)).collect(),
-        near,
-    )
+    out
 }
 
 /// What the parts of the figure, a tree, a moving platform, a spring and
@@ -1798,6 +1897,18 @@ fn rock_steps(rings: usize, segs: usize, photo: bool) -> (u64, u64) {
         FUEL_ROCK_VERTEX * (most * (segs + 1)) as u64,
         (FUEL_FINISH_VERTEX + 48 * FUEL_BYTE) * vertices,
     )
+}
+
+/// Whether `task` of `course` is built at another detail in the game than
+/// in a photo: the sea, and the rock and the trees of the islands far off.
+fn depends(course: &Course, task: Task) -> bool {
+    let plain = models::Detail::Plain;
+    match task {
+        Task::Sea(_) => true,
+        Task::Rock(land) => keel_detail(course, land, plain) == plain,
+        Task::Tree(n, _) => tree_detail(course, usize::from(n), plain) == plain,
+        _ => false,
+    }
 }
 
 /// How finely the keel of `land` is built when the game builds plainly
@@ -2437,7 +2548,62 @@ fn start_eye(_course: &Course) -> V3 {
 
 #[cfg(test)]
 impl Three {
+    /// The game's tasks for `course` that are within what it waits for
+    /// (`READY_NEAR`), and how many there are (tests).
+    pub fn near_tasks(course: &Course) -> std::vec::Vec<std::string::String> {
+        let mut near: std::vec::Vec<_> = keyed(course, false)
+            .into_iter()
+            .filter(|t| t.0 <= READY_NEAR)
+            .map(|(_, t, _)| format!("{t:?}"))
+            .collect();
+        near.sort();
+        near
+    }
+
+    /// The tasks done so far, in the order they were done (tests).
+    pub fn done(&self) -> std::vec::Vec<std::string::String> {
+        self.tasks[..self.at.min(self.tasks.len())]
+            .iter()
+            .map(|(t, _)| format!("{t:?}"))
+            .collect()
+    }
+
+    /// The dearest step left once the game may start, as it is reckoned
+    /// before it runs: a rock's step of rings or its last, whichever is
+    /// dearer (tests).
+    pub fn dearest_after_near(&self, course: &Course) -> u64 {
+        self.tasks[self.near.min(self.tasks.len())..]
+            .iter()
+            .map(|&(t, p)| match t {
+                Task::Rock(land) => {
+                    let detail = keel_detail(course, land, self.plain());
+                    let (rings, segs) = models::keel_grid(detail);
+                    let (step, last) = rock_steps(rings, segs, self.photo.is_some());
+                    (step * ROCK_RING_SHARE / 100).max(last * ROCK_LAST_SHARE / 100)
+                }
+                _ => p * fuel_share(t) / 100,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
     /// Triangles of what is built, by kind of pose and level: for tests.
+    /// The triangles of what is built at another detail in the game and
+    /// in a photo (`depends`): the sea, the rock of the islands far off
+    /// and their trees (tests).
+    pub fn plain_parts(&self) -> (u32, u32, u32) {
+        let mut out = (0, 0, 0);
+        for it in self.items.iter().filter(|it| it.dep) {
+            match it.pose {
+                Pose::Eye(_) => out.0 += it.triangles,
+                Pose::Still => out.1 += it.triangles,
+                Pose::At(_) => out.2 += it.triangles,
+                _ => {}
+            }
+        }
+        out
+    }
+
     pub fn census(&self) -> std::vec::Vec<(std::string::String, u32, usize)> {
         let mut out: std::vec::Vec<(std::string::String, u32, usize)> = std::vec::Vec::new();
         for it in self.items.iter().chain(self.clouds.iter().map(|c| &c.2)) {

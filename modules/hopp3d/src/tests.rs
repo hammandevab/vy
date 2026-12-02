@@ -166,9 +166,10 @@ fn a_photo_takes_only_esc_f_and_n() {
 }
 
 /// Built in the game, the trees and the rock under the islands far off
-/// are plainer than the facit's, and the far clouds too: the whole of the
-/// facit's view fits what a game frame draws. A photo is built as the
-/// facit, model for model (`the_photo_draws_the_facits_triangles`).
+/// are plainer than the facit's, and the sea and the far clouds too: on
+/// the first course the whole of the facit's view fits what a game frame
+/// draws. A photo is built as the facit, model for model
+/// (`the_photo_draws_the_facits_triangles`).
 #[test]
 fn far_off_the_game_builds_plainer() {
     let far_trees = |p: &Page| {
@@ -191,6 +192,29 @@ fn far_off_the_game_builds_plainer() {
         game > 0 && game * 5 < photo,
         "the far trees: {game} triangles in the game, {photo} in the photo"
     );
+    let photo_parts = p.three.plain_parts();
+    press(&mut p, key::ESCAPE);
+    run(&mut p, 5_000);
+    assert!(p.three.ready());
+    let game_parts = p.three.plain_parts();
+    let (sea, rock, trees) = (
+        (game_parts.0, photo_parts.0),
+        (game_parts.1, photo_parts.1),
+        (game_parts.2, photo_parts.2),
+    );
+    assert!(
+        sea.0 > 0 && sea.0 * 10 <= sea.1 * 7,
+        "the sea: {} triangles in the game, {} in the photo",
+        sea.0,
+        sea.1
+    );
+    assert!(
+        rock.0 > 0 && rock.0 * 10 <= rock.1 * 7,
+        "the rock far off: {} triangles in the game, {} in the photo",
+        rock.0,
+        rock.1
+    );
+    assert!(trees.0 * 5 < trees.1, "the trees far off: {trees:?}");
     for (ahead, sub) in three::game_cloud_details([0.0, 3.0, -8.0]) {
         assert_eq!(sub, usize::from(ahead < 60.0), "a cloud {ahead} ahead");
     }
@@ -199,10 +223,10 @@ fn far_off_the_game_builds_plainer() {
 /// The world is drawn while it is built, the figure's platform first, and
 /// the run may start before it is whole: it starts once what is near is
 /// built, the rest is built as it runs, and no frame of the run that
-/// builds goes more than a twentieth past what the page reckons a frame
-/// that builds may run (a step is reckoned before it runs and again
-/// after, and the two differ a little; the runtime's fuel is held in
-/// `vy-cli`'s budget tests).
+/// builds goes past what the page reckons a frame that builds may run.
+/// While it is built and when it grows to its whole share, what is near
+/// the figure stays drawn and no frame draws a hundred thousand
+/// triangles more than the frame before.
 #[test]
 fn the_world_comes_in_from_the_figure_and_the_run_starts_before_it_is_whole() {
     let mut p = page(1280.0, 800.0);
@@ -216,34 +240,95 @@ fn the_world_comes_in_from_the_figure_and_the_run_starts_before_it_is_whole() {
             .count()
     });
     assert!(!p.three.ready() && meshes > 0 && p.three.drawn > 0);
+    let first_rows = p.three.done().into_iter().find(|t| t.starts_with("Rows"));
+    assert!(
+        first_rows.as_deref().is_some_and(|t| t.contains("Slab(0)")),
+        "the figure's platform first: {first_rows:?}"
+    );
     press(&mut p, key::SPACE);
-    mock::with(|h| h.keys_down.push(key::UP));
-    let (mut started, mut whole) = (None, None);
+    let (mut started, mut whole, mut last) = (None, None, p.three.drawn);
     for n in 0..3_000u32 {
+        let playable = p.three.playable();
         mock::run_frame(&mut p, 16).unwrap();
         mock::with(|h| assert!(h.refusals.is_empty(), "{:?}", h.refusals));
-        let building = !p.three.ready();
+        if !playable && p.three.playable() {
+            // What the game waits for is all that is near, and it is done
+            // first: the first so many tasks done are those.
+            let near = three::Three::near_tasks(&p.world.course);
+            let mut first = p.three.done();
+            first.truncate(near.len());
+            first.sort();
+            assert_eq!(first, near, "frame {n}: what is near first");
+        }
         if started.is_none() && p.world.clock_ms > 0 {
             started = Some(n);
         }
-        if building && started.is_some() {
+        if started.is_some() && !p.three.ready() {
             assert!(
-                u64::from(p.meter.cost) <= BUILD_FRAME * 21 / 20,
+                u64::from(p.meter.cost) <= BUILD_FRAME,
                 "frame {n}: {} reckoned",
                 p.meter.cost
             );
         }
-        if !building {
+        assert!(
+            p.three.drawn <= last + 100_000,
+            "frame {n}: {} triangles after {last}",
+            p.three.drawn
+        );
+        last = p.three.drawn;
+        if p.three.settled() {
             whole = Some(n);
             break;
         }
     }
-    mock::with(|h| h.keys_down.clear());
     let (started, whole) = (started.expect("the run started"), whole.expect("built"));
     assert!(
         started < 300 && started < whole,
         "the run started at frame {started}, the world was whole at {whole}"
     );
+    assert!(p.three.overshoot.is_empty(), "{:?}", p.three.overshoot);
+}
+
+/// The first course goes between the game and a photo without being built
+/// all over: only what is built at another detail is (the sea, and the
+/// rock and the trees far off), so F shows the facit's frame and Esc the
+/// course again within some tens of frames.
+#[test]
+fn the_photo_and_the_game_share_what_they_can() {
+    let mut p = page(1280.0, 800.0);
+    run(&mut p, 5_000);
+    assert!(p.three.ready());
+    press(&mut p, KEY_F);
+    let frames = run(&mut p, 5_000);
+    assert!(p.three.ready() && frames < 150, "F took {frames} frames");
+    assert_eq!(p.three.drawn, 755_415);
+    press(&mut p, key::ESCAPE);
+    let mut n = 0;
+    while !p.three.playable() && n < 200 {
+        mock::run_frame(&mut p, 16).unwrap();
+        n += 1;
+    }
+    assert!(n < 60, "Esc took {n} frames to the course");
+    run(&mut p, 5_000);
+    assert!(p.three.settled());
+}
+
+/// No step left once the run may start is so dear that a frame of the
+/// run that draws only what leaves it room could not take it, on any
+/// course with all its models: the build of the run cannot stand still.
+#[test]
+fn no_step_of_the_run_is_too_dear_for_a_frame() {
+    let mut p = page(1280.0, 800.0);
+    for number in 1..=crate::course::COURSES {
+        p.choose(number);
+        run(&mut p, 5_000);
+        let dearest = p.three.dearest_after_near(&p.world.course);
+        let left = BUILD_FRAME - FRAME_BASE - LOOK_FUEL * p.three.count() as u64;
+        assert!(
+            dearest + STALL_MARGIN + 500_000 <= left,
+            "course {number}: a step of {dearest} with {left} left"
+        );
+    }
 }
 
 /// No step of building any course costs more than it is reckoned to

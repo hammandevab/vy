@@ -1999,12 +1999,15 @@ fn spec_5_3_3_hopp3d_keeps_the_budget_through_a_run() {
 /// frame leaves (`BUILD_FRAME` in `modules/hopp3d`). On the course with
 /// the most models, one with foes and the first, in a wide window and a
 /// usual one, every frame from the first keeps the budget, the run starts
-/// before the course is whole, and it is whole before long.
+/// before the course is whole, and it is whole before long. The figure
+/// that falls once too often goes on again at once, so that the frames
+/// that build are the run's: at most one in twenty is at rest behind a
+/// card (granskning 0039:4).
 #[test]
 fn spec_5_3_3_hopp3d_builds_as_it_runs_within_the_budget() {
     for (course, width, height) in [(24, 3440, 1440), (16, 1280, 800), (1, 1280, 800)] {
         let mut page = Page::load("hopp3d", width, height).on("a start at once");
-        let mut go = |page: &mut Page, what: &str, kind: i32, code: i32| {
+        let go = |page: &mut Page, what: &str, kind: i32, code: i32| {
             page.rt
                 .event(kind, code, 0, 0, 0)
                 .unwrap_or_else(|e| panic!("{}: {what}: {e}", page.name));
@@ -2024,7 +2027,17 @@ fn spec_5_3_3_hopp3d_builds_as_it_runs_within_the_budget() {
                 .map(|n| n.text.clone())
                 .unwrap_or_default()
         };
+        // A card in the tree: the run is over, the course is cleared or
+        // the game is paused, and the frame is not one of the run.
+        let card = |page: &Page| {
+            page.rt.semantic_tree().iter().any(|n| {
+                n.text == "Enter går till start."
+                    || n.text == "Enter går vidare."
+                    || n.text == "Esc eller Enter fortsätter."
+            })
+        };
         let (mut started, mut whole) = (None, None);
+        let (mut built_running, mut built_resting, mut again) = (0u32, 0u32, 0u32);
         for n in 0..2_000u32 {
             if n % 40 == 39 {
                 go(&mut page, "a jump", kind::KEY_DOWN, key::SPACE);
@@ -2040,16 +2053,35 @@ fn spec_5_3_3_hopp3d_builds_as_it_runs_within_the_budget() {
                 whole = Some(n);
                 break;
             }
+            if started.is_none() {
+                continue;
+            }
+            if card(&page) {
+                // Fallen once too often, or at the beacon: on again at
+                // once, so that the course is built while it is run.
+                built_resting += 1;
+                again += 1;
+                for code in [key::ENTER, key::SPACE] {
+                    go(&mut page, "on again", kind::KEY_DOWN, code);
+                    go(&mut page, "on again", kind::KEY_UP, code);
+                }
+            } else {
+                built_running += 1;
+            }
         }
         let started = started.expect("the run started");
         let whole = whole.expect("the course was built");
         eprintln!(
-            "  course {course} in {width} x {height}: the run started at frame {started}, the course whole at {whole}; the dearest frame {:.1} % of the budget",
+            "  course {course} in {width} x {height}: the run started at frame {started}, the course whole at {whole}, {built_running} frames built running and {built_resting} at rest ({again} times on again); the dearest frame {:.1} % of the budget",
             page.worst.0 as f64 * 100.0 / FRAME_BUDGET_FUEL as f64
         );
         assert!(
             started < 300 && started < whole && whole < 1_500,
             "{started}, {whole}"
+        );
+        assert!(
+            built_resting * 20 <= built_running,
+            "{built_running} frames built running, {built_resting} at rest"
         );
     }
 }

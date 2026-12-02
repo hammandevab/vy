@@ -444,13 +444,16 @@ samma 755 415 trianglar som i facit, på 1,2 · 10⁻⁷ när. De fem bilderna i
 skriver `tools/koncept3d/bilder.py` ur samma skript.
 
 **Bygget:** en bana byggs i bitar, rader av en ö, en bit gräs, ett träd eller en fiendes del i
-taget, det som ligger närmast figuren först: först figurens egen ö, sedan det runt omkring, havet
-och molnen, och sist det längst bort. Varje bit har en uppskattad kostnad, mätt mot vad den tog,
-och världen ritas medan den byggs, så långt den har kommit. Spelet kan börja när det som ligger
-närmast är byggt, efter omkring 95–140 frames (under två och en halv sekund), och resten byggs
-medan man spelar, inom det varje frame har kvar. Då ritas världen inom en mindre andel än när den
-är hel, havet, himlen och molnen sist bort, och raden säger "bygger NN %". En bana är hel efter
-omkring 470–700 frames. Rader och gräs laddas upp som en modell per sida eller ö.
+taget, det som ligger närmast figuren längs banan först: först figurens egen ö, sedan havet, så
+att diset är blått hav inom en sekund, sedan det runt omkring och molnen, och sist det längst
+bort. Varje bit har en uppskattad kostnad, mätt mot vad den tog, och världen ritas medan den
+byggs, så långt den har kommit. Spelet kan börja när det som ligger närmast är byggt, efter
+92–137 frames (omkring två sekunder), och resten byggs medan man spelar, inom det varje frame har
+kvar. Då ritas världen inom en mindre andel än när den är hel: det längst bort lämnas bort först,
+havet, himlen och molnen sist, och raden säger "bygger NN %". En bana är hel efter omkring
+480–700 frames, och då växer världen in till sin hela andel under 45 frames. Rader och gräs
+laddas upp som en modell per sida eller ö. Mellan spelet och ett foto av första banan byggs bara
+det om som har en annan detaljnivå: havet, och berget och träden långt ut.
 
 **Ritandet:** varje frame lägger en `SCENE` och en `MESH` per del som syns. Sidan sållar bort det
 som är utanför bilden och inte kastar skugga in i den. Det som ritas får kosta högst 4,9 miljoner
@@ -458,14 +461,17 @@ bränsle, 8 per triangel och 820 per `MESH`. Är det mer lämnas det minst vikti
 det längst bort först: gräset, sedan molnen, sedan öar och träd vid sidan av vägen. Det som spelet
 bara ser på avstånd byggs enklare än i facit: träden och berget under öarna långt ut, havet, och
 molnen mer än 60 enheter framför ögat, som byggs om finare när de kommer närmare. Då ryms hela
-facits vy, gräset och molnhavet med. En flagga nära figuren får ny duk 15 gånger i sekunden, en i
-taget, och en frame som gör en duk bygger inget nytt moln.
+facits vy på första banan, gräset och molnhavet med. På 11 av de 24 banorna lämnas fortfarande
+upp till 143 000 trianglar bort vid start i 1280 × 800: mest gräs långt bort, och på bana 16 och
+19 även träd vid sidan av vägen och några moln. En flagga nära figuren får ny duk 15 gånger i
+sekunden, en i taget, och en frame som gör en duk bygger inget nytt moln.
 
 **Vad det kostar:** `spec_5_3_3_hopp3d_keeps_the_budget_through_a_run` kör bana 24 i 3440 × 1440,
 bana 16 med fiender, bana 22 i 1920 × 1080 och första banan i en remsa 100 hög, och
-`spec_5_3_3_hopp3d_builds_as_it_runs_within_the_budget` startar banorna 24, 16 och 1 direkt. Den
-dyraste framen kostar 6,9 miljoner bränsle (86 %), en frame när banan är byggd; en frame som bygger
-kostar som mest omkring 84 %. Sidans egen räkning i raden ligger som mest 3 hundradelar av
+`spec_5_3_3_hopp3d_builds_as_it_runs_within_the_budget` startar banorna 24, 16 och 1 direkt och
+börjar om när figuren har fallit för många gånger, så att det som byggs byggs medan man spelar.
+Den dyraste framen kostar 6,9 miljoner bränsle (86 %), en frame när banan är byggd; en frame som
+bygger kostar som mest omkring 84 %. Sidans egen räkning i raden ligger som mest 3 hundradelar av
 budgeten under och 5 över det runtimen tog, när banan är byggd.
 
 **Fotolägen:** F visar facits bild från Hopps vy och N den nära bilden, båda av första banan 37

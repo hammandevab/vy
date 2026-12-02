@@ -1925,7 +1925,6 @@ pub fn colour_byte(c: f32) -> u8 {
 
 // ------------------------------------------------------------ for the game
 
-/// The sea's band `k` of `bands`, from the eye outwards: rows of
 /// The sea's rings and segments at `detail`: the facit's 130 and 256, or
 /// 104 and 192 plainly, 60 % of the vertices; the rings near the eye stay
 /// finer than the waves are long.
