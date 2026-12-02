@@ -2065,6 +2065,23 @@ pub fn render(
     text: &mut TextEngine,
     images: &ImageCache,
 ) -> Result<Rendered, RenderError> {
+    render_limited(display_list, width, height, scale, text, images, None).map(|(r, _)| r)
+}
+
+/// [`render`], but a 3D layer charged more than `limit` units is left out
+/// (SPEC-D.7.8): its area is the scene's clear colour, and the rest of the
+/// list is drawn and reported as if it had been drawn. True when it was
+/// left out. A window without a GPU draws with the window's pixels as the
+/// limit; `None` draws every layer, as headless rendering does.
+pub fn render_limited(
+    display_list: &[u8],
+    width: u32,
+    height: u32,
+    scale: f32,
+    text: &mut TextEngine,
+    images: &ImageCache,
+    limit: Option<u64>,
+) -> Result<(Rendered, bool), RenderError> {
     let ops = vy_dl::decode(display_list).map_err(RenderError::Decode)?;
     let size = check_size(width, height, scale)?;
     let budget = raster_budget_units(width, height);
@@ -2072,10 +2089,14 @@ pub fn render(
     // is opaque too, under the list's other ops and charged before them
     // (SPEC-D.4.1): the meshes that fit are drawn, and when one does not
     // nothing after it in the list is.
+    let mut left_out = false;
     let (start, layer_units, cut) = match crate::scene3d::layer(&ops, images) {
         Some(layer) => {
             let charge = crate::scene3d::charge(&layer, width, height, scale, budget);
-            let start = crate::scene3d::draw(&layer, width, height, scale, charge.meshes);
+            left_out = limit.is_some_and(|l| charge.units > l);
+            // Left out: drawn with none of its meshes, the clear colour.
+            let meshes = if left_out { 0 } else { charge.meshes };
+            let start = crate::scene3d::draw(&layer, width, height, scale, meshes);
             (start, charge.units, charge.cut)
         }
         None => (vec![255; width as usize * height as usize * 4], 0, None),
@@ -2099,19 +2120,22 @@ pub fn render(
     // pixel stays opaque and demultiplying would change nothing.
     let data = canvas.pixmap.take();
     debug_assert!(data.chunks_exact(4).all(|p| p[3] == 255));
-    Ok(Rendered {
-        image: RgbaImage {
-            width,
-            height,
-            data,
+    Ok((
+        Rendered {
+            image: RgbaImage {
+                width,
+                height,
+                data,
+            },
+            report: RasterReport {
+                truncated,
+                ops_done,
+                units: canvas.budget.used,
+                budget,
+            },
         },
-        report: RasterReport {
-            truncated,
-            ops_done,
-            units: canvas.budget.used,
-            budget,
-        },
-    })
+        left_out,
+    ))
 }
 
 /// The accounting pass of [`crate::Renderer`]: everything [`render`]

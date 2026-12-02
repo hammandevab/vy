@@ -4977,6 +4977,69 @@ fn spec_d_5_4_dl_mesh_refuses_a_bad_model_or_image() {
     );
 }
 
+/// SPEC-D.4.3: the host counts a list's vertices: a model of one
+/// triangle and 1 800 vertices fits 555 times in a list of a million
+/// vertices (999 000), and the 556th `MESH` is `E_DL_FULL`, with 555
+/// triangles and meshes far under their limits (granskning 0037, fynd 4).
+#[test]
+fn spec_d_4_3_dl_mesh_counts_the_lists_vertices() {
+    let n = 1_800usize;
+    let mut model = vy_render::Model {
+        positions: (0..n).map(|i| [i as f32, (i % 2) as f32, 0.0]).collect(),
+        normals: vec![[0.0, 0.0, -1.0]; n],
+        uvs: vec![[0.0, 0.0]; n],
+        colors: vec![[0x6E, 0xD3, 0xA8]; n],
+        indices: vec![0, 1, 2],
+        len: 0,
+    };
+    model.len = (8 + 36 * n + 6) as u64;
+    let bytes = model.to_bytes();
+    assert!(bytes.len() < 65_536);
+    let module = wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "m3_model" (func $m3_model (param i32 i32) (result i32)))
+            (import "vy" "dl_scene" (func $dl_scene (param i32) (result i32)))
+            (import "vy" "dl_mesh" (func $dl_mesh (param i32 i32) (result i32)))
+            (memory (export "memory") 2)
+            (data (i32.const 0) "{model}")
+            (data (i32.const 65536) "{scene}")
+            (data (i32.const 66048) "{mesh}")
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) (i32.const 0))
+            (func (export "vy_event") (param $k i32) (param $a i32) (param $b i32) (param i32 i32) (result i32)
+                (local $n i32) (local $r i32)
+                (if (i32.eq (local.get $k) (i32.const 0)) (then (return (call $m3_model (i32.const 0) (i32.const {len})))))
+                (if (i32.eq (local.get $k) (i32.const 2)) (then (return (call $dl_begin))))
+                (if (i32.eq (local.get $k) (i32.const 3)) (then (return (call $dl_scene (i32.const 65536)))))
+                ;; Kind 4: up to b meshes of model a; how many were taken,
+                ;; then what the first refused one returned, in kind 5.
+                (block $done
+                    (loop $more
+                        (local.set $r (call $dl_mesh (local.get $a) (i32.const 66048)))
+                        (br_if $done (i32.ne (local.get $r) (i32.const 0)))
+                        (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                        (br_if $more (i32.lt_u (local.get $n) (local.get $b)))))
+                (if (i32.eq (local.get $k) (i32.const 5)) (then (return (local.get $r))))
+                (local.get $n))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        model = wat_data(&bytes),
+        scene = wat_data(&scene_bytes()),
+        mesh = wat_data(&mesh_bytes(0, 7)),
+        len = bytes.len(),
+    ));
+    let mut rt = load(&module);
+    rt.init(64, 64, 1.0).unwrap();
+    let id = m3_call(&mut rt, 0, 0, 0);
+    assert_eq!(id, 1, "{:?}", host_logs(&rt));
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 3, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 4, id, 1_000), 555, "{:?}", host_logs(&rt));
+    assert_eq!(m3_call(&mut rt, 5, id, 1), err::E_DL_FULL);
+}
+
 /// SPEC-D.4.5: a model costs a fuel a byte; a `SCENE` and a `MESH` cost
 /// their bytes at the draw rate, and a `MESH` 8 a triangle more.
 #[test]

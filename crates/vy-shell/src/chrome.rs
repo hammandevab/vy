@@ -179,6 +179,10 @@ impl Ask<'_> {
     }
 }
 
+/// The marker of a page whose 3D world is left out for want of a GPU
+/// (SPEC-D.7.8).
+pub const NEEDS_GPU: &str = "3D: behöver grafikkort";
+
 /// Everything the chrome draws from.
 #[derive(Clone, Debug)]
 pub struct View<'a> {
@@ -208,6 +212,9 @@ pub struct View<'a> {
     pub sandbox: Option<&'a str>,
     /// The page has no semantic tree (SPEC-10.4.1).
     pub inaccessible: bool,
+    /// The page's 3D layer was left out of its last frame for want of a
+    /// GPU (SPEC-D.7.8): the marker [`NEEDS_GPU`].
+    pub needs_gpu: bool,
     /// The page is loading (the bar under the address row).
     pub loading: bool,
     /// Capabilities requested by the page: name and whether granted (SPEC-9.2.1).
@@ -519,6 +526,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         if view.inaccessible {
             others += pill_w(text, styles.small_muted, "otillgänglig");
         }
+        if view.needs_gpu {
+            others += pill_w(text, styles.small_restricted, NEEDS_GPU);
+        }
         for (name, granted) in view.badges {
             let style = if *granted {
                 styles.small_badge
@@ -573,6 +583,15 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             styles.small_muted,
             BADGE_OFF_BG,
             "otillgänglig",
+        );
+    }
+    if view.needs_gpu {
+        mark(
+            &mut dl,
+            text,
+            styles.small_restricted,
+            RESTRICTED_BG,
+            NEEDS_GPU,
         );
     }
     for (name, granted) in view.badges.iter().rev() {
@@ -1069,6 +1088,7 @@ mod tests {
             restriction: None,
             sandbox: None,
             inaccessible: false,
+            needs_gpu: false,
             loading: false,
             badges: &[],
             ask: None,
@@ -1297,6 +1317,36 @@ mod tests {
         assert!(!texts(&v, &mut text)
             .iter()
             .any(|t| t.starts_with("begränsat")));
+    }
+
+    /// SPEC-D.7.8: a page whose 3D world was left out for want of a GPU
+    /// has its marker in the address field.
+    #[test]
+    fn spec_d_7_8_the_chrome_says_the_page_needs_a_gpu() {
+        let mut text = TextEngine::new();
+        let styles = Styles::register(&mut text);
+        let tabs = vec![TabInfo {
+            id: 1,
+            title: "Hopp 3D".into(),
+            loading: false,
+        }];
+        let mut address = AddressField::new();
+        address.set_committed("vy://hopp3d.example/");
+        let shows = |v: &View<'_>, text: &mut TextEngine| {
+            vy_dl::decode(&draw(v, text, &styles).0)
+                .unwrap()
+                .iter()
+                .any(
+                    |op| matches!(op, vy_dl::Op::Text { text, .. } if text == NEEDS_GPU.as_bytes()),
+                )
+        };
+        let mut v = view(&tabs, &address);
+        assert!(!shows(&v, &mut text));
+        v.needs_gpu = true;
+        assert!(shows(&v, &mut text));
+        v.restricted = true;
+        v.width = 560.0;
+        assert!(shows(&v, &mut text), "beside the restricted marker");
     }
 
     /// SPEC-9.1.3: a sandbox that is not whole has its marker in the

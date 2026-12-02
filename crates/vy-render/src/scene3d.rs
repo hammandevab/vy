@@ -392,53 +392,91 @@ fn mesh_units(
     units
 }
 
-/// An image and its smaller sizes (SPEC-D.7.3), RGB, each side a power of
-/// two down to 1.
+/// An image's smaller sizes (SPEC-D.7.3), RGB, each side a power of two
+/// down to 1. The image itself is level 0 and is not copied, so that they
+/// add a quarter of its bytes to the image cache (granskning 0037, fynd 3).
 pub(crate) struct Mips {
-    pub(crate) levels: Vec<(usize, Vec<[u8; 3]>)>,
+    /// Levels 1 and down: side and texels.
+    pub(crate) smaller: Vec<(usize, Vec<[u8; 3]>)>,
 }
 
 impl Mips {
     pub(crate) fn new(img: &RgbaImage) -> Self {
-        let side = img.width as usize;
-        let base: Vec<[u8; 3]> = img
-            .data
-            .chunks_exact(4)
-            .map(|p| [p[0], p[1], p[2]])
-            .collect();
-        let mut levels = vec![(side, base)];
-        while levels.last().unwrap().0 > 1 {
-            let (s, prev) = levels.last().unwrap();
-            let (s, h) = (*s, *s / 2);
+        let mut smaller: Vec<(usize, Vec<[u8; 3]>)> = Vec::new();
+        let mut s = img.width as usize;
+        while s > 1 {
+            let h = s / 2;
             let mut next = vec![[0u8; 3]; h * h];
-            for y in 0..h {
-                for x in 0..h {
-                    for c in 0..3 {
-                        let at = |yy: usize, xx: usize| u16::from(prev[yy * s + xx][c]);
-                        let sum = at(2 * y, 2 * x)
-                            + at(2 * y + 1, 2 * x)
-                            + at(2 * y, 2 * x + 1)
-                            + at(2 * y + 1, 2 * x + 1);
-                        next[y * h + x][c] = ((sum + 2) / 4) as u8;
+            {
+                // The size above: the image itself first.
+                let at = |yy: usize, xx: usize, c: usize| -> u16 {
+                    match smaller.last() {
+                        Some((_, t)) => u16::from(t[yy * s + xx][c]),
+                        None => u16::from(img.data[(yy * s + xx) * 4 + c]),
+                    }
+                };
+                for y in 0..h {
+                    for x in 0..h {
+                        next[y * h + x] = core::array::from_fn(|c| {
+                            let sum = at(2 * y, 2 * x, c)
+                                + at(2 * y + 1, 2 * x, c)
+                                + at(2 * y, 2 * x + 1, c)
+                                + at(2 * y + 1, 2 * x + 1, c);
+                            ((sum + 2) / 4) as u8
+                        });
                     }
                 }
             }
-            levels.push((h, next));
+            smaller.push((h, next));
+            s = h;
         }
-        Mips { levels }
+        Mips { smaller }
+    }
+}
+
+/// An image with its smaller sizes, as the 3D layer samples it.
+#[derive(Clone, Copy)]
+pub(crate) struct Texels<'a> {
+    pub(crate) base: &'a RgbaImage,
+    pub(crate) mips: &'a Mips,
+}
+
+impl Texels<'_> {
+    /// How many sizes there are, the image's own included.
+    pub(crate) fn levels(&self) -> usize {
+        1 + self.mips.smaller.len()
+    }
+
+    /// The side of size `level`.
+    pub(crate) fn side(&self, level: usize) -> usize {
+        match level {
+            0 => self.base.width as usize,
+            l => self.mips.smaller[l - 1].0,
+        }
+    }
+
+    /// Texel `i` of size `level`, row by row.
+    fn texel(&self, level: usize, i: usize) -> [u8; 3] {
+        match level {
+            0 => {
+                let p = &self.base.data[i * 4..i * 4 + 3];
+                [p[0], p[1], p[2]]
+            }
+            l => self.mips.smaller[l - 1].1[i],
+        }
     }
 
     fn bilinear(&self, level: usize, u: f32, v: f32) -> [f32; 3] {
-        let (side, texels) = &self.levels[level];
-        let n = *side as i64;
-        let (x, y) = (u * *side as f32 - 0.5, v * *side as f32 - 0.5);
+        let side = self.side(level);
+        let n = side as i64;
+        let (x, y) = (u * side as f32 - 0.5, v * side as f32 - 0.5);
         let (fx, fy) = (x.floor(), y.floor());
         let (ax, ay) = (x - fx, y - fy);
         // Wrapped first, so that a neighbour of a huge coordinate does not
         // overflow (review 0034, finding 8).
         let (x0, y0) = ((fx as i64).rem_euclid(n), (fy as i64).rem_euclid(n));
         let at = |xx: i64, yy: i64| {
-            let t = texels[(yy.rem_euclid(n) * n + xx.rem_euclid(n)) as usize];
+            let t = self.texel(level, (yy.rem_euclid(n) * n + xx.rem_euclid(n)) as usize);
             [f32::from(t[0]), f32::from(t[1]), f32::from(t[2])]
         };
         let (a, b, c, d) = (
@@ -456,7 +494,7 @@ impl Mips {
 
     /// Trilinear, repeated, at level of detail `lambda` (SPEC-D.7.3).
     fn sample(&self, u: f32, v: f32, lambda: f32) -> [f32; 3] {
-        let top = (self.levels.len() - 1) as f32;
+        let top = (self.levels() - 1) as f32;
         if lambda <= 0.0 || !lambda.is_finite() && lambda < 0.0 {
             return self.bilinear(0, u, v);
         }
@@ -853,7 +891,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         let (mesh, model) = (d.mesh, d.model);
         // The image's smaller sizes, made the first time it is drawn and
         // kept with it (SPEC-D.7.3).
-        let tex: Option<&Mips> = d.image.and(layer.images.mips(mesh.image));
+        let tex: Option<Texels<'_>> = d.image.and(layer.images.mips(mesh.image));
         let flags = i32::from(mesh.flags);
         let unlit = flags & m3::UNLIT != 0;
         let receives = flags & m3::RECEIVES != 0;
@@ -873,7 +911,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                 }
             })
             .collect();
-        let side = tex.map_or(1.0, |t| t.levels[0].0 as f32);
+        let side = tex.map_or(1.0, |t| t.side(0) as f32);
         for t in model.indices.chunks_exact(3) {
             let poly = vec![
                 verts[t[0] as usize],
@@ -1030,13 +1068,22 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
             o[c] = ((sum + 2) / 4) as u8;
         }
     }
-    SAMPLE_BUFFERS.with(|b| *b.borrow_mut() = (colour, depth));
+    if w * h <= KEEP_SAMPLES_UP_TO {
+        SAMPLE_BUFFERS.with(|b| *b.borrow_mut() = (colour, depth));
+    }
     out
 }
 
+/// The largest window, in pixels, whose sample buffers [`draw`] keeps for
+/// the next frame: 1920 x 1200, 64 MB on the thread. A larger one has
+/// them made every frame and let go after it, so that one frame of a 4K
+/// window does not leave 230 MB on a thread that may never draw a layer
+/// again (granskning 0037, fynd 3).
+pub(crate) const KEEP_SAMPLES_UP_TO: usize = 1920 * 1200;
+
 thread_local! {
     /// [`draw`]'s buffers of the samples, kept for the next frame on this
-    /// thread.
+    /// thread, up to [`KEEP_SAMPLES_UP_TO`].
     static SAMPLE_BUFFERS: std::cell::RefCell<(Vec<[u8; 3]>, Vec<f32>)> =
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
@@ -1324,10 +1371,14 @@ mod tests {
                 0, 10, 255, 255, 1, 11, 255, 255, 2, 12, 255, 255, 3, 12, 254, 255,
             ],
         };
-        let mips = Mips::new(&img);
-        assert_eq!(mips.levels.len(), 2);
+        let smaller = Mips::new(&img);
+        let mips = Texels {
+            base: &img,
+            mips: &smaller,
+        };
+        assert_eq!(mips.levels(), 2);
         // (0+1+2+3+2)/4 = 2, (10+11+12+12+2)/4 = 11, (255·3+254+2)/4 = 255.
-        assert_eq!(mips.levels[1].1, vec![[2, 11, 255]]);
+        assert_eq!(smaller.smaller, vec![(1, vec![[2, 11, 255]])]);
         // Magnified, level 0; minified past the last level, the last.
         assert_eq!(mips.sample(0.25, 0.25, -1.0), [0.0, 10.0 / 255.0, 1.0]);
         assert_eq!(mips.sample(0.5, 0.5, 5.0), [2.0 / 255.0, 11.0 / 255.0, 1.0]);
@@ -1999,7 +2050,11 @@ mod tests {
             height: 2,
             data: vec![9; 16],
         };
-        let mips = Mips::new(&img);
+        let smaller = Mips::new(&img);
+        let mips = Texels {
+            base: &img,
+            mips: &smaller,
+        };
         assert_eq!(mips.sample(1.0e30, -1.0e30, 0.0), [9.0 / 255.0; 3]);
         // Not a number gives not a number, which is drawn black; what
         // matters is that it does not panic in a debug build.
@@ -2010,5 +2065,119 @@ mod tests {
         ] {
             let _ = mips.sample(u, v, 0.0);
         }
+    }
+
+    /// SPEC-D.7.2: each sample is rounded before the four are averaged.
+    /// A wall whose unlit colour is 100.6 covers two samples of pixel
+    /// (20, 16), the edge at window x 20.5: rounded first, (101 + 101 + 2)
+    /// / 4 = 51; the mean of the values rounded would be 50 (granskning
+    /// 0037, fynd 5).
+    #[test]
+    fn spec_d_7_2_each_sample_is_rounded_before_the_mean() {
+        let x = 4.5 / 32.0;
+        let half = quad(
+            [
+                [x, -9.0, 1.0],
+                [9.0, -9.0, 1.0],
+                [9.0, 9.0, 1.0],
+                [x, 9.0, 1.0],
+            ],
+            [0.0, 0.0, -1.0],
+            [255; 3],
+        );
+        let mut m = mesh(1, m3::UNLIT);
+        m.tint = [100.6 / 255.0; 3];
+        let img = draw_list(&scene(), vec![half], &[m], |_| {});
+        assert_eq!(img.pixel(22, 16), Some([101, 101, 101, 255]), "whole");
+        assert_eq!(img.pixel(18, 16), Some([0, 0, 0, 255]), "outside");
+        assert_eq!(img.pixel(20, 16), Some([51, 51, 51, 255]), "two of four");
+    }
+
+    /// SPEC-D.7.8: a window without a GPU draws a layer charged no more
+    /// units than it has pixels and leaves a heavier one out: its area is
+    /// the clear colour, the list's 2D part is drawn over it, and the
+    /// report is the one with the layer drawn. Headless rendering draws
+    /// every layer.
+    #[test]
+    fn spec_d_7_8_a_window_without_a_gpu_leaves_a_heavy_layer_out() {
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255, 0, 0])).unwrap();
+        let mut sc = scene();
+        sc.clear = [0.0, 0.0, 1.0];
+        let list = list_of(&sc, &[mesh(1, m3::UNLIT)], |dl| {
+            dl.rect(0.0, 0.0, 8.0, 8.0, 0.0, 0x00FF_00FF).unwrap();
+        });
+        let ops = vy_dl::decode(&list).unwrap();
+        let units = charge(
+            &layer(&ops, &images).unwrap(),
+            32,
+            32,
+            1.0,
+            crate::raster::raster_budget_units(32, 32),
+        )
+        .units;
+        assert!(units > 32 * 32, "a wall over the window is heavy: {units}");
+        let mut text = TextEngine::new();
+        let drawn = crate::raster::render(&list, 32, 32, 1.0, &mut text, &images).unwrap();
+        assert_eq!(drawn.image.pixel(20, 20), Some([255, 0, 0, 255]));
+        let limited = |limit| {
+            crate::raster::render_limited(
+                &list,
+                32,
+                32,
+                1.0,
+                &mut TextEngine::new(),
+                &images,
+                limit,
+            )
+            .unwrap()
+        };
+        // Light enough: drawn, the same picture.
+        let (r, left_out) = limited(Some(units));
+        assert!(!left_out);
+        assert_eq!((r.image, r.report), (drawn.image.clone(), drawn.report));
+        // One unit too heavy: left out, the 2D part drawn, the same report.
+        let (r, left_out) = limited(Some(units - 1));
+        assert!(left_out);
+        assert_eq!(r.report, drawn.report);
+        assert_eq!(r.image.pixel(20, 20), Some([0, 0, 255, 255]), "clear");
+        assert_eq!(r.image.pixel(2, 2), Some([0, 255, 0, 255]), "the 2D part");
+        // The renderer of a window: its pixels are the limit, on both
+        // paths; headless, the layer is drawn.
+        for path in [crate::RasterPath::Reference, crate::RasterPath::Fast] {
+            let mut renderer = crate::Renderer::new(path);
+            renderer
+                .render(&list, 32, 32, 1.0, &mut text, &images)
+                .unwrap();
+            assert!(!renderer.info().layer_left_out);
+            assert_eq!(renderer.image().pixel(20, 20), Some([255, 0, 0, 255]));
+            renderer.set_light_layers_only(true);
+            let report = renderer
+                .render(&list, 32, 32, 1.0, &mut text, &images)
+                .unwrap();
+            assert!(renderer.info().layer_left_out, "{path:?}");
+            assert_eq!(report, drawn.report);
+            assert_eq!(renderer.image().pixel(20, 20), Some([0, 0, 255, 255]));
+        }
+        // A small quad in the middle is light: drawn in the window too.
+        let mut small = ImageCache::empty(0);
+        let e = 2.0 / 32.0;
+        small
+            .models
+            .add(quad(
+                [[-e, -e, 1.0], [e, -e, 1.0], [e, e, 1.0], [-e, e, 1.0]],
+                [0.0, 0.0, -1.0],
+                [255, 0, 0],
+            ))
+            .unwrap();
+        let light = list_of(&sc, &[mesh(1, m3::UNLIT)], |_| {});
+        let mut renderer = crate::Renderer::new(crate::RasterPath::Fast);
+        renderer.set_light_layers_only(true);
+        renderer
+            .render(&light, 32, 32, 1.0, &mut text, &small)
+            .unwrap();
+        assert!(!renderer.info().layer_left_out);
+        assert!(renderer.report().units <= 32 * 32);
+        assert_eq!(renderer.image().pixel(16, 16), Some([255, 0, 0, 255]));
     }
 }

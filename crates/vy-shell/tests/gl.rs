@@ -1423,6 +1423,232 @@ mod imp {
         Ok(format!("hopp3d: {}", lines.join("; ")))
     }
 
+    /// Two hundred walls over a 640 x 400 window, each a little nearer,
+    /// half of them lit, and a rectangle after them: half again the
+    /// frame's budget (SPEC-D.4.1).
+    fn walls() -> (Vec<u8>, ImageCache) {
+        let mut images = ImageCache::empty(0);
+        images
+            .models
+            .add(vy_render::Model {
+                positions: vec![
+                    [-9.0, -9.0, 0.0],
+                    [9.0, -9.0, 0.0],
+                    [9.0, 9.0, 0.0],
+                    [-9.0, 9.0, 0.0],
+                ],
+                normals: vec![[0.0, 0.0, -1.0]; 4],
+                uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+                colors: vec![[200, 120, 60]; 4],
+                indices: vec![0, 1, 2, 0, 2, 3],
+                len: 8 + 4 * 36 + 12,
+            })
+            .unwrap();
+        let scene = vy_dl::Scene {
+            view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            focal: 320.0,
+            centre: [320.0, 200.0],
+            near: 0.5,
+            far: 100.0,
+            sun_dir: [0.3, 0.6, -1.0],
+            sun: [0.6, 0.6, 0.55],
+            sky: [0.3, 0.32, 0.36],
+            ground: [0.2, 0.2, 0.22],
+            fog: [0.8, 0.85, 0.9],
+            fog_start: 30.0,
+            fog_full: 60.0,
+            fog_most: 0.5,
+            shadow_centre: [0.0, 0.0, 10.0],
+            shadow_radius: 10.0,
+            shadow_reach: 20.0,
+            clear: [0.1, 0.1, 0.1],
+        };
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&scene).unwrap();
+        for i in 0..200u8 {
+            let t = f32::from(i) / 200.0;
+            let mesh = vy_dl::Mesh {
+                model: 1,
+                matrix: [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    8.0 - f32::from(i) * 0.02,
+                ],
+                image: 0,
+                tint: [t, 0.6, 1.0 - t],
+                gloss: 0.0,
+                flags: if i % 2 == 0 {
+                    vy_abi::m3::UNLIT as u8
+                } else {
+                    0
+                },
+            };
+            dl.mesh(&mesh, 2, 4).unwrap();
+        }
+        dl.rect(10.0, 10.0, 40.0, 40.0, 0.0, 0xFFFF_FFFF).unwrap();
+        dl.end().unwrap();
+        (dl.bytes().to_vec(), images)
+    }
+
+    /// Granskning 0037, fynd 4: a layer the budget cuts (SPEC-D.4.1) is
+    /// cut on the GPU where the reference cuts it: [`walls`] drawn by
+    /// `render_gl` and by the reference give the same report, the cut
+    /// one, and the same picture within [`LAYER_SHARE`] of the pixels.
+    fn draws_a_layer_cut_by_the_budget(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (w, h) = (640, 400);
+        let (list, images) = walls();
+        let mut text = TextEngine::new();
+        let want =
+            vy_render::render(&list, w, h, 1.0, &mut text, &images).map_err(|e| e.to_string())?;
+        if !want.report.truncated {
+            failures.push(format!(
+                "two hundred walls fit in the budget: {:?}",
+                want.report
+            ));
+        }
+        let mut r = Renderer::new(RasterPath::Fast);
+        let report = r
+            .render_gl(
+                &ctx.gl,
+                &mut ctx.raster,
+                &list,
+                w,
+                h,
+                1.0,
+                &mut text,
+                &images,
+            )
+            .map_err(|e| e.to_string())?;
+        let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
+        if report != want.report {
+            failures.push(format!(
+                "cut walls: the GL path's report {report:?} is not the reference's {:?}",
+                want.report
+            ));
+        }
+        if !r.info().gpu {
+            failures.push("cut walls: drawn by the CPU".into());
+        }
+        let over = got
+            .data
+            .chunks_exact(4)
+            .zip(want.image.data.chunks_exact(4))
+            .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > LAYER_STEP))
+            .count() as f64
+            / f64::from(w * h);
+        if over > LAYER_SHARE {
+            failures.push(format!(
+                "cut walls: {:.3} % of pixels differ by more than {LAYER_STEP}",
+                over * 100.0
+            ));
+        }
+        Ok(format!(
+            "cut walls: {} of {} ops drawn, {:.3} % of pixels off",
+            want.report.ops_done,
+            vy_dl::decode(&list).map_or(0, |o| o.len()),
+            over * 100.0
+        ))
+    }
+
+    /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
+    /// with a layer or without: a frame without one lets go of the
+    /// multisampled frame at once, and 600 such frames let go of every
+    /// model and image; a layer drawn after that has them made again.
+    fn lets_go_of_the_layers_buffers(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (list, images) = walls();
+        let mut text = TextEngine::new();
+        let mut r = Renderer::new(RasterPath::Fast);
+        r.render_gl(
+            &ctx.gl,
+            &mut ctx.raster,
+            &list,
+            640,
+            400,
+            1.0,
+            &mut text,
+            &images,
+        )
+        .map_err(|e| e.to_string())?;
+        let Some(held) = ctx.raster.layer3d_held() else {
+            failures.push(format!(
+                "no 3D layer on this context: {:?}",
+                ctx.raster.layer3d_failed()
+            ));
+            return Ok("buffers: no 3D layer".into());
+        };
+        let after_layer = held;
+        if !(held.0 >= 1 && held.2) {
+            failures.push(format!("after a layer: {held:?} held"));
+        }
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.rect(0.0, 0.0, 8.0, 8.0, 0.0, 0xFF00_00FF).unwrap();
+        dl.end().unwrap();
+        let flat = dl.bytes().to_vec();
+        let none = ImageCache::empty(0);
+        let mut draw_flat = |ctx: &mut GlContext| -> Result<(), String> {
+            r.render_gl(
+                &ctx.gl,
+                &mut ctx.raster,
+                &flat,
+                64,
+                64,
+                1.0,
+                &mut text,
+                &none,
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+        };
+        draw_flat(ctx)?;
+        let one = ctx.raster.layer3d_held().unwrap_or_default();
+        if one.2 {
+            failures.push("a frame without a layer keeps the multisampled frame".into());
+        }
+        for _ in 0..600 {
+            draw_flat(ctx)?;
+        }
+        let gone = ctx.raster.layer3d_held().unwrap_or_default();
+        if gone != (0, 0, false) {
+            failures.push(format!("600 frames without a layer leave {gone:?} held"));
+        }
+        let mut r = Renderer::new(RasterPath::Fast);
+        r.render_gl(
+            &ctx.gl,
+            &mut ctx.raster,
+            &list,
+            640,
+            400,
+            1.0,
+            &mut text,
+            &images,
+        )
+        .map_err(|e| e.to_string())?;
+        let again = ctx.raster.layer3d_held().unwrap_or_default();
+        if !(again.0 == 1 && again.2) {
+            failures.push(format!("a layer after them: {again:?} held"));
+        }
+        Ok(format!(
+            "buffers: {after_layer:?} after a layer, {one:?} after a frame without, {gone:?} after 600 more"
+        ))
+    }
+
     fn run(ctx: &mut GlContext) -> Result<Outcome, String> {
         let mut lines = vec![format!(
             "GL: {}; a context lost to a graphics reset is {}",
@@ -2144,6 +2370,8 @@ mod imp {
         lines.push(composes_the_shell_window(ctx, &mut failures)?);
         lines.push(shows_no_page_for_a_refused_list(ctx, &mut failures)?);
         lines.push(draws_the_3d_layer(ctx, &mut failures)?);
+        lines.push(draws_a_layer_cut_by_the_budget(ctx, &mut failures)?);
+        lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {
             failures.push(format!("after all of it the context is reported lost: {e}"));
         }

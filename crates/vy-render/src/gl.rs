@@ -1625,9 +1625,25 @@ impl GlRaster {
         Ok(())
     }
 
-    /// The page's framebuffer holds the layer and nothing is drawn over it.
-    pub(crate) fn end_layer(&mut self) {
-        self.over_layer = false;
+    /// The page's framebuffer holds the layer and nothing is drawn over it:
+    /// a page frame for the layer's buffers too ([`Gl3d::page_drawn`]).
+    ///
+    /// [`Gl3d::page_drawn`]: crate::gl3d::Gl3d::page_drawn
+    pub(crate) fn end_layer(&mut self, gl: &glow::Context) {
+        let layer = std::mem::replace(&mut self.over_layer, false);
+        if let Some(Ok(l3)) = self.layer3d.as_mut() {
+            // SAFETY: `gl` is current (the contract of `new`).
+            unsafe { l3.page_drawn(gl, layer) };
+        }
+    }
+
+    /// How many models and images of the 3D layer have buffers on this
+    /// context, and whether its multisampled frame is held.
+    pub fn layer3d_held(&self) -> Option<(usize, usize, bool)> {
+        match &self.layer3d {
+            Some(Ok(l3)) => Some(l3.held()),
+            _ => None,
+        }
     }
 
     /// Why the 3D layer is not drawn on this context, once it was tried.
@@ -1649,6 +1665,10 @@ impl GlRaster {
         // Taken here, so that a frame that fails before it is drawn leaves
         // the next one drawn over white.
         let over_layer = std::mem::replace(&mut self.over_layer, false);
+        if let Some(Ok(l3)) = self.layer3d.as_mut() {
+            // SAFETY: `gl` is current (the contract of `new`).
+            unsafe { l3.page_drawn(gl, over_layer) };
+        }
         let (w, h) = (f.size.width(), f.size.height());
         if w as i32 > self.max_texture || h as i32 > self.max_texture {
             return Err(GlError::Unsupported("a canvas larger than the textures"));

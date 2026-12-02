@@ -95,6 +95,9 @@ pub struct FrameInfo {
     pub bands: usize,
     /// True when the frame was drawn by the GL path (`gl` feature).
     pub gpu: bool,
+    /// True when the list's 3D layer was left out, as a window without a
+    /// GPU leaves out a heavy one (SPEC-D.7.8): the page needs a GPU.
+    pub layer_left_out: bool,
 }
 
 /// A rasterizer that keeps its last frame (see the module docs).
@@ -110,6 +113,9 @@ pub struct Renderer {
     pub(crate) runs: RunCache,
     /// Why the fast path was given up for the reference, if it was.
     fell_back: Option<String>,
+    /// A window without a GPU: a 3D layer charged more units than the
+    /// window has pixels is left out (SPEC-D.7.8).
+    light_layers_only: bool,
 }
 
 /// A frame resolved for drawing (steps 1 and 2 of the module docs): what
@@ -171,6 +177,7 @@ impl Renderer {
             last: None,
             runs: RunCache::default(),
             fell_back: None,
+            light_layers_only: false,
         }
     }
 
@@ -225,6 +232,14 @@ impl Renderer {
         self.info
     }
 
+    /// Draw a 3D layer only when it is light, as a window without a GPU
+    /// does (SPEC-D.7.8): one charged more units than the window has
+    /// pixels is left out, and [`FrameInfo::layer_left_out`] says so.
+    /// Headless rendering never sets this.
+    pub fn set_light_layers_only(&mut self, on: bool) {
+        self.light_layers_only = on;
+    }
+
     /// Forget the last frame: the next one is drawn whole.
     pub fn invalidate(&mut self) {
         self.last = None;
@@ -255,9 +270,12 @@ impl Renderer {
                     if FAIL_REFERENCE.with(|f| f.get()) {
                         panic!("the reference path was asked to fail");
                     }
-                    raster::render(display_list, width, height, scale, text, images)
+                    let limit = self
+                        .light_layers_only
+                        .then(|| u64::from(width) * u64::from(height));
+                    raster::render_limited(display_list, width, height, scale, text, images, limit)
                 }));
-                let r = match drawn {
+                let (r, layer_left_out) = match drawn {
                     Ok(r) => r?,
                     Err(e) => {
                         self.last = None;
@@ -272,6 +290,7 @@ impl Renderer {
                     full: true,
                     bands: 1,
                     gpu: false,
+                    layer_left_out,
                 };
                 Ok(r.report)
             }
@@ -400,6 +419,7 @@ impl Renderer {
             full,
             bands,
             gpu: false,
+            layer_left_out: false,
         };
         self.last = (!report.truncated).then(|| Record {
             width,
@@ -437,9 +457,22 @@ impl Renderer {
         // The 3D layer: charged as the reference charges it (SPEC-D.4.1),
         // the meshes that fit drawn on the GPU (SPEC-D.7.7), and the list's
         // 2D part over them. A context that cannot draw the layer has the
-        // CPU's reference draw the frame, uploaded.
+        // CPU draw the frame, uploaded, as a window without a GPU draws it
+        // (SPEC-D.7.8); one that has already failed is not charged first.
         let mut start = 0;
         if display_list.first() == Some(&vy_abi::op::SCENE) {
+            if target.layer3d_failed().is_some() {
+                return self.render_uploaded(
+                    gl,
+                    target,
+                    display_list,
+                    width,
+                    height,
+                    scale,
+                    text,
+                    images,
+                );
+            }
             let ops = vy_dl::decode(display_list)
                 .map_err(|e| GlError::Render(crate::RenderError::Decode(e)))?;
             raster::check_size(width, height, scale).map_err(GlError::Render)?;
@@ -457,16 +490,21 @@ impl Renderer {
                 None => None,
             };
             let Some(charge) = drawn else {
-                let report = self
-                    .render(display_list, width, height, scale, text, images)
-                    .map_err(GlError::Render)?;
-                target.upload_page(gl, &self.image)?;
-                return Ok(report);
+                return self.render_uploaded(
+                    gl,
+                    target,
+                    display_list,
+                    width,
+                    height,
+                    scale,
+                    text,
+                    images,
+                );
             };
             if let Some(cut) = charge.cut {
                 // A mesh that did not fit: nothing after it is drawn, and
                 // the page is the layer.
-                target.end_layer();
+                target.end_layer(gl);
                 let report = RasterReport {
                     truncated: true,
                     ops_done: cut,
@@ -479,14 +517,21 @@ impl Renderer {
                     full: true,
                     bands: 0,
                     gpu: true,
+                    layer_left_out: false,
                 };
                 return Ok(report);
             }
             start = charge.units;
         }
-        let f = self
-            .resolve(display_list, width, height, scale, text, images, start)
-            .map_err(GlError::Render)?;
+        let f = match self.resolve(display_list, width, height, scale, text, images, start) {
+            Ok(f) => f,
+            Err(e) => {
+                // Nothing is drawn over the layer this frame: the next one
+                // starts over white.
+                target.end_layer(gl);
+                return Err(GlError::Render(e));
+            }
+        };
         match target.draw_page(gl, &f, &self.runs.images, &self.runs.keys, images) {
             Ok(()) => {
                 self.report = f.report;
@@ -495,18 +540,39 @@ impl Renderer {
                     full: true,
                     bands: 0,
                     gpu: true,
+                    layer_left_out: false,
                 };
                 Ok(f.report)
             }
             Err(GlError::Unsupported(_)) => {
-                let report = self
-                    .render(display_list, width, height, scale, text, images)
-                    .map_err(GlError::Render)?;
-                target.upload_page(gl, &self.image)?;
-                Ok(report)
+                self.render_uploaded(gl, target, display_list, width, height, scale, text, images)
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// The frame drawn on the CPU and uploaded to `target`'s page. The
+    /// window draws it without a GPU, so a heavy 3D layer is left out
+    /// (SPEC-D.7.8).
+    #[cfg(feature = "gl")]
+    #[allow(clippy::too_many_arguments)]
+    fn render_uploaded(
+        &mut self,
+        gl: &glow::Context,
+        target: &mut crate::gl::GlRaster,
+        display_list: &[u8],
+        width: u32,
+        height: u32,
+        scale: f32,
+        text: &mut TextEngine,
+        images: &ImageCache,
+    ) -> Result<RasterReport, crate::gl::GlError> {
+        let was = std::mem::replace(&mut self.light_layers_only, true);
+        let drawn = self.render(display_list, width, height, scale, text, images);
+        self.light_layers_only = was;
+        let report = drawn.map_err(crate::gl::GlError::Render)?;
+        target.upload_page(gl, &self.image)?;
+        Ok(report)
     }
 
     /// Steps 1 and 2 of the module docs: the list decoded, its text runs

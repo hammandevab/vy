@@ -220,6 +220,7 @@ mod tests {
             restriction: None,
             sandbox: None,
             inaccessible: true,
+            needs_gpu: false,
             loading: false,
             badges: &[],
             ask: None,
@@ -693,6 +694,98 @@ mod tests {
             vec![("net", false), ("ime", false)]
         );
         assert_eq!(shell.pending_ask(), None);
+        shell.shutdown();
+    }
+
+    /// SPEC-D.7.8: a window draws a page's 3D world without a GPU only
+    /// when it is light. Hopp 3D's world at 800 x 600 is charged more than
+    /// the window's pixels: the window leaves it out, its chrome says so
+    /// from the next frame on, and the tab's log says so once; a headless
+    /// shell draws it and says nothing.
+    #[test]
+    fn spec_d_7_8_the_window_leaves_a_heavy_world_out_and_says_so() {
+        let shows = |shell: &mut crate::shell::Shell| {
+            vy_dl::decode(&shell.chrome_display_list())
+                .unwrap()
+                .iter()
+                .any(|op| matches!(op, vy_dl::Op::Text { text, .. } if text == crate::chrome::NEEDS_GPU.as_bytes()))
+        };
+        for window in [false, true] {
+            let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+            shell.set_light_layers(window);
+            let tab = shell.open_tab(Some(local("hopp3d")));
+            settle(&mut shell, 1000, TIMEOUT).unwrap();
+            let list = shell.tab_display_list(tab);
+            assert_eq!(list.first(), Some(&vy_abi::op::SCENE), "a world");
+            shell.frame();
+            assert_eq!(shell.needs_redraw(), window, "the marker's frame");
+            shell.frame();
+            assert!(!shell.needs_redraw());
+            assert_eq!(shows(&mut shell), window);
+            let said = shell
+                .tab_logs(tab)
+                .iter()
+                .filter(|l| l.contains("SPEC-D.7.8"))
+                .count();
+            assert_eq!(said, usize::from(window), "{:?}", shell.tab_logs(tab));
+            shell.shutdown();
+        }
+    }
+
+    /// SPEC-D.4.4: a tab's model reaches the main process through
+    /// `ipc::accept_model`: a forged one is refused and said in the tab's
+    /// log, a good one lives there until the tab drops it (granskning
+    /// 0037, fynd 4).
+    #[test]
+    fn spec_d_4_4_the_main_process_takes_a_tabs_model_through_accept_model() {
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab(Some(local("hello")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let inject = |shell: &mut crate::shell::Shell, m: ToShell| {
+            let generation = shell.tab_generation(tab);
+            shell.handle(Incoming::Tab(tab, generation, Inbound::Message(m)));
+        };
+        let model = |index: u16| {
+            let mut b = Vec::new();
+            b.extend_from_slice(&3u32.to_le_bytes());
+            b.extend_from_slice(&3u32.to_le_bytes());
+            for p in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+                for v in p.iter().chain(&[0.0, 0.0, -1.0, 0.0, 0.0]) {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                b.extend_from_slice(&[0x6E, 0xD3, 0xA8, 0]);
+            }
+            for i in [0, 1, index] {
+                b.extend_from_slice(&i.to_le_bytes());
+            }
+            b
+        };
+        inject(
+            &mut shell,
+            ToShell::Model {
+                id: 1,
+                bytes: model(3),
+            },
+        );
+        assert!(shell.tab_models(tab).is_empty());
+        assert!(
+            shell
+                .tab_logs(tab)
+                .iter()
+                .any(|l| l.contains("model 1 from the tab refused")),
+            "{:?}",
+            shell.tab_logs(tab)
+        );
+        inject(
+            &mut shell,
+            ToShell::Model {
+                id: 1,
+                bytes: model(2),
+            },
+        );
+        assert_eq!(shell.tab_models(tab), vec![1]);
+        inject(&mut shell, ToShell::ModelDrop { id: 1 });
+        assert!(shell.tab_models(tab).is_empty());
         shell.shutdown();
     }
 

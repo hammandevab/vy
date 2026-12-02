@@ -409,6 +409,7 @@ impl ApplicationHandler<UserEvent> for App {
         };
         shell.set_raster_path(raster_line);
         shell.set_page_layer(gpu.is_some());
+        shell.set_light_layers(true);
         self.gpu = gpu;
         let sources = std::mem::take(&mut self.initial);
         if sources.is_empty() {

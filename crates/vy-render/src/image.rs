@@ -327,7 +327,11 @@ pub struct ImageCache {
     /// what whoever draws the page's lists has of it.
     pub models: crate::Models,
     /// Each image's smaller sizes for the 3D layer (SPEC-D.7.3), made the
-    /// first time a mesh draws it and kept with it.
+    /// first time a mesh draws it and kept with it. They are not counted
+    /// in [`MAX_IMAGE_CACHE_BYTES`]: at most a quarter of the image's
+    /// decoded bytes (three bytes a texel, a third of its pixels), so a
+    /// page's images with all their smaller sizes stay under 1.25 times
+    /// the limit.
     mips: Vec<std::sync::OnceLock<crate::scene3d::Mips>>,
 }
 
@@ -490,16 +494,18 @@ impl ImageCache {
 
     /// Resource `id`'s smaller sizes for the 3D layer (SPEC-D.7.3), made
     /// the first time they are asked for; `None` when it is not decoded.
-    pub(crate) fn mips(&self, id: u16) -> Option<&crate::scene3d::Mips> {
+    pub(crate) fn mips(&self, id: u16) -> Option<crate::scene3d::Texels<'_>> {
         let i = Self::index(id)?;
         let Some(Slot::Ready(img)) = self.slots.get(i) else {
             return None;
         };
-        Some(
-            self.mips
+        Some(crate::scene3d::Texels {
+            base: img,
+            mips: self
+                .mips
                 .get(i)?
                 .get_or_init(|| crate::scene3d::Mips::new(img)),
-        )
+        })
     }
 
     /// Decode on first use and return the image (SPEC-6.5.1): `ensure` then `get`.

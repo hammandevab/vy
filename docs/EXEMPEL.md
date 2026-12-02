@@ -471,8 +471,10 @@ bygger om den. Nivåerna 1–5 styr vad som ritas: gräset finns på nivå 5, mo
 skuggorna från nivå 3.
 
 **Används:** som Hopp. Sidan kräver en klient med ABI 1.1, så den finns inte på den publika sajten
-förrän en sådan är släppt. Fönstret ritar inte 3D-lagret än (steg 8 i `docs/notes/3d-lager.md`);
-tills dess ritar bara konformansen och `vy-cli render` världen, med bilderna som resurser i
+förrän en sådan är släppt. Fönstret ritar världen på grafikkortet. Ett fönster utan grafikkort,
+som Vy på macOS i dag, ritar bara en värld som är lätt (SPEC-D.7.8). Hopp 3D:s värld är tyngre än
+så: där syns himlen, raden och korten utan världen, och adressfältet säger "3D: behöver
+grafikkort". `vy-cli render` och konformansen ritar alltid världen, med bilderna som resurser i
 utkastets ordning:
 
 ```sh

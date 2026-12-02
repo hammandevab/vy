@@ -33,8 +33,9 @@ use crate::ImageCache;
 
 const SIDE: i32 = m3::SHADOW_MAP_SIDE as i32;
 
-/// Frames a model or an image of another page may go unused before its
-/// buffers are let go.
+/// Page frames a model or an image may go undrawn before its buffers are
+/// let go. The frames are every page frame the window draws, with a layer
+/// or without (granskning 0037, fynd 2).
 const TTL_FRAMES: u64 = 600;
 
 const VERTEX: &str = r#"
@@ -471,18 +472,32 @@ impl Gl3d {
         gl.bind_texture(glow::TEXTURE_2D, Some(t));
         gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
         gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
-        for (level, (side, texels)) in mips.levels.iter().enumerate() {
-            let rgb: Vec<u8> = texels.iter().flatten().copied().collect();
+        // Every size RGBA, as the image itself is kept: a texture's sizes
+        // share one format. The shader takes the colour, not the alpha.
+        for level in 0..mips.levels() {
+            let side = mips.side(level);
+            let rgba: Vec<u8>;
+            let data = match level {
+                0 => &mips.base.data[..],
+                l => {
+                    rgba = mips.mips.smaller[l - 1]
+                        .1
+                        .iter()
+                        .flat_map(|t| [t[0], t[1], t[2], 255])
+                        .collect();
+                    &rgba[..]
+                }
+            };
             gl.tex_image_2d(
                 glow::TEXTURE_2D,
                 level as i32,
-                glow::RGB8 as i32,
-                *side as i32,
-                *side as i32,
+                glow::RGBA8 as i32,
+                side as i32,
+                side as i32,
                 0,
-                glow::RGB,
+                glow::RGBA,
                 glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(&rgb)),
+                glow::PixelUnpackData::Slice(Some(data)),
             );
         }
         for (k, v) in [
@@ -496,7 +511,7 @@ impl Gl3d {
         gl.tex_parameter_i32(
             glow::TEXTURE_2D,
             glow::TEXTURE_MAX_LEVEL,
-            (mips.levels.len() - 1) as i32,
+            (mips.levels() - 1) as i32,
         );
         self.images.insert((cache, id), (t, frame));
         Ok(t)
@@ -521,7 +536,6 @@ impl Gl3d {
         meshes: usize,
         images: &ImageCache,
     ) -> Result<(), GlError> {
-        self.frame += 1;
         let cache = images.id();
         let sc = layer.scene;
         let drawn = &layer.meshes[..meshes.min(layer.meshes.len())];
@@ -645,34 +659,60 @@ impl Gl3d {
         Ok(())
     }
 
-    /// Lets go of the buffers of models no longer living in `images`, and
-    /// of models and images of other pages not drawn for a while.
+    /// Lets go of the buffers of models no longer living in `images`.
     unsafe fn let_go(&mut self, gl: &glow::Context, cache: u64, images: &ImageCache) {
-        let frame = self.frame;
         let gone: Vec<(u64, u32)> = self
             .models
-            .iter()
-            .filter(|((c, id), g)| {
-                if *c == cache {
-                    images.models.get(*id).is_none()
-                } else {
-                    frame - g.used > TTL_FRAMES
-                }
-            })
-            .map(|(k, _)| *k)
+            .keys()
+            .filter(|(c, id)| *c == cache && images.models.get(*id).is_none())
+            .copied()
             .collect();
         for k in gone {
-            if let Some(g) = self.models.remove(&k) {
-                gl.delete_vertex_array(g.vao);
-                for b in g.buffers {
-                    gl.delete_buffer(b);
+            self.drop_model(gl, k);
+        }
+    }
+
+    unsafe fn drop_model(&mut self, gl: &glow::Context, k: (u64, u32)) {
+        if let Some(g) = self.models.remove(&k) {
+            gl.delete_vertex_array(g.vao);
+            for b in g.buffers {
+                gl.delete_buffer(b);
+            }
+        }
+    }
+
+    /// A page frame was drawn, over a layer or not (`layer`). Models and
+    /// images not drawn for [`TTL_FRAMES`] of them are let go, whichever
+    /// page they are of, and the multisampled frame as soon as a frame has
+    /// no layer: a window that has left a 3D page keeps only the programs
+    /// and the shadow map (granskning 0037, fynd 2).
+    ///
+    /// # Safety
+    /// `gl` must be current on this thread.
+    pub(crate) unsafe fn page_drawn(&mut self, gl: &glow::Context, layer: bool) {
+        self.frame += 1;
+        if !layer {
+            if let Some(m) = self.msaa.take() {
+                gl.delete_framebuffer(m.fbo);
+                for b in m.buffers {
+                    gl.delete_renderbuffer(b);
                 }
             }
+        }
+        let frame = self.frame;
+        let stale: Vec<(u64, u32)> = self
+            .models
+            .iter()
+            .filter(|(_, g)| frame - g.used > TTL_FRAMES)
+            .map(|(k, _)| *k)
+            .collect();
+        for k in stale {
+            self.drop_model(gl, k);
         }
         let stale: Vec<(u64, u16)> = self
             .images
             .iter()
-            .filter(|((c, _), (_, used))| *c != cache && frame - used > TTL_FRAMES)
+            .filter(|(_, (_, used))| frame - used > TTL_FRAMES)
             .map(|(k, _)| *k)
             .collect();
         for k in stale {
@@ -680,5 +720,11 @@ impl Gl3d {
                 gl.delete_texture(t);
             }
         }
+    }
+
+    /// How many models and images have buffers, and whether the
+    /// multisampled frame is held: for the tests.
+    pub(crate) fn held(&self) -> (usize, usize, bool) {
+        (self.models.len(), self.images.len(), self.msaa.is_some())
     }
 }

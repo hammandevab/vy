@@ -201,6 +201,11 @@ struct Tab {
     links: Vec<Link>,
     sem: Vec<SemNode>,
     has_tree: Option<bool>,
+    /// The page's last frame was drawn without its 3D layer, for want of
+    /// a GPU (SPEC-D.7.8): the chrome says so.
+    layer_left_out: bool,
+    /// The tab's log has said so, once a page.
+    layer_left_out_logged: bool,
     loaded: bool,
     /// The page of the tab's process was loaded and its `vy_init`
     /// returned: only then is the storage the process answers with the
@@ -319,6 +324,8 @@ impl Tab {
             links: Vec::new(),
             sem: Vec::new(),
             has_tree: None,
+            layer_left_out: false,
+            layer_left_out_logged: false,
             loaded: false,
             started: false,
             tick_pending: false,
@@ -560,6 +567,9 @@ pub struct Shell {
     layout: Layout,
     frame: RgbaImage,
     frame_dirty: bool,
+    /// What the frame says changed while it was composited (the chrome is
+    /// drawn before the page): the next [`Shell::frame`] composites again.
+    compose_again: bool,
     /// Set when `frame` is nothing but the chrome with the page's area
     /// left clear for the window to draw the page under (the GL path),
     /// to that area: a new frame of the page then changes no pixel of
@@ -572,6 +582,10 @@ pub struct Shell {
     /// composited frame leaves the page area transparent, and
     /// [`Shell::page_layer`] says what to draw there.
     page_layer: bool,
+    /// The pages are drawn in a window, which draws a 3D layer without a
+    /// GPU only when it is light (SPEC-D.7.8); headless, every layer is
+    /// drawn.
+    light_layers: bool,
     /// Where the page went in the last composition, in layer mode.
     layer: Option<LayerPlace>,
     /// The window's raster path, for the tabs' logs (devtools).
@@ -659,9 +673,11 @@ impl Shell {
             layout: Layout::default(),
             frame: RgbaImage::new(1, 1),
             frame_dirty: true,
+            compose_again: false,
             frame_plain: None,
             frame_serial: 0,
             page_layer: false,
+            light_layers: false,
             layer: None,
             raster_line: None,
             pace: crate::pace::Meter::default(),
@@ -860,6 +876,14 @@ impl Shell {
     pub fn tab_logs(&self, id: TabId) -> Vec<String> {
         self.tab(id)
             .map(|t| t.logs.iter().map(|(_, l)| l.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// The ids of the models living in a tab's main-process copy (tests).
+    #[cfg(test)]
+    pub(crate) fn tab_models(&self, id: TabId) -> Vec<u32> {
+        self.tab(id)
+            .map(|t| t.images.models.ids().collect())
             .unwrap_or_default()
     }
 
@@ -1190,6 +1214,8 @@ impl Shell {
             tab.links.clear();
             tab.sem.clear();
             tab.has_tree = None;
+            tab.layer_left_out = false;
+            tab.layer_left_out_logged = false;
             tab.loaded = false;
             tab.started = false;
             tab.tick_pending = false;
@@ -2373,6 +2399,7 @@ impl Shell {
                 .and_then(crate::sandbox::Report::marker),
             inaccessible: tab
                 .is_some_and(|t| t.state == State::Running && t.has_tree == Some(false)),
+            needs_gpu: tab.is_some_and(|t| t.state == State::Running && t.layer_left_out),
             loading: tab.is_some_and(|t| t.state == State::Loading),
             badges: &badges,
             ask: tab.and_then(Tab::question),
@@ -2396,6 +2423,14 @@ impl Shell {
                 tab.rendered = None;
             }
         }
+    }
+
+    /// The shell draws for a window (SPEC-D.7.8): a page's 3D layer drawn
+    /// without a GPU is drawn only when it is light, and the chrome says
+    /// when it is left out. Headless shells, the conformance suite's
+    /// among them, leave this off and draw every layer.
+    pub fn set_light_layers(&mut self, on: bool) {
+        self.light_layers = on;
     }
 
     /// The window's raster path, one line: logged in every open tab now
@@ -2438,6 +2473,11 @@ impl Shell {
             return;
         };
         note_raster_change(tab, before);
+        if note_layer_left_out(tab) {
+            // The chrome was drawn before the page: the next frame shows
+            // the marker.
+            self.frame_dirty = true;
+        }
         if report.truncated {
             tab.send(&ToTab::Raster {
                 truncated: report.truncated,
@@ -2520,7 +2560,7 @@ impl Shell {
     pub fn frame(&mut self) -> &RgbaImage {
         if self.frame_dirty {
             self.compose();
-            self.frame_dirty = false;
+            self.frame_dirty = std::mem::take(&mut self.compose_again);
         }
         &self.frame
     }
@@ -2676,6 +2716,8 @@ impl Shell {
         let mut raster_due = None;
         self.layer = None;
         let layered = self.page_layer;
+        let light = self.light_layers;
+        let mut left_out_changed = false;
         if let Some(tab) = self.tabs.get_mut(self.active) {
             if tab.state == State::Running && !tab.under_min && !tab.display_list.is_empty() {
                 let (lw, lh, s) = page_size(page, tab.zoom, scale);
@@ -2687,6 +2729,7 @@ impl Shell {
                     // its cost (`page_drawn`).
                 } else if fresh {
                     let before = tab.raster.path();
+                    tab.raster.set_light_layers_only(light);
                     match tab.raster.render(
                         &tab.display_list,
                         ppw,
@@ -2700,6 +2743,7 @@ impl Shell {
                                 raster_due = Some(report);
                             }
                             tab.rendered = Some((ppw, pph, s));
+                            left_out_changed = note_layer_left_out(tab);
                         }
                         Err(e) => tab.log(format!("[host] display list not rendered: {e}")),
                     }
@@ -2822,6 +2866,9 @@ impl Shell {
                     budget: report.budget,
                 });
             }
+        }
+        if left_out_changed {
+            self.compose_again = true;
         }
         // The capability question over the top of the page area, after
         // the page: the page is where it would be without the question.
@@ -4612,6 +4659,21 @@ fn stop_explanation(reason: &str, saves: bool) -> Option<&'static str> {
 }
 
 /// Log a change of the tab's raster path (the fast path gave up).
+/// Whether the page's last frame left its 3D layer out (SPEC-D.7.8), kept
+/// for the chrome and said once a page in the tab's log. True when that
+/// changed, and the chrome with it.
+fn note_layer_left_out(tab: &mut Tab) -> bool {
+    let left_out = tab.raster.info().layer_left_out;
+    if left_out && !tab.layer_left_out_logged {
+        tab.layer_left_out_logged = true;
+        tab.log(format!(
+            "[host] the page's 3D world is left out of frames too heavy to draw without a GPU (SPEC-D.7.8); the chrome says \"{}\"",
+            chrome::NEEDS_GPU
+        ));
+    }
+    std::mem::replace(&mut tab.layer_left_out, left_out) != left_out
+}
+
 fn note_raster_change(tab: &mut Tab, before: RasterPath) {
     if tab.raster.path() != before {
         let line = format!("[host] {}", tab.raster.describe());

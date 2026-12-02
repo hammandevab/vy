@@ -1714,6 +1714,50 @@ fn spec_d_2_1_sprite_binding() {
     drop(f);
 }
 
+/// SPEC-D.4.3: the mock counts a list's vertices as the host does: a
+/// model of one triangle and 2 000 vertices fits 500 times in a list of a
+/// million vertices, and the 501st `MESH` is `E_DL_FULL` (granskning 0037,
+/// fynd 4).
+#[test]
+fn spec_d_4_3_the_mock_counts_a_lists_vertices() {
+    use crate::m3::{self, Mesh, Model, Scene};
+    crate::mock::reset();
+    let mut model = Model::new();
+    for i in 0..2_000 {
+        model
+            .vertex([i as f32, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+            .unwrap();
+    }
+    model.triangle(0, 1, 2);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    for i in 0..500 {
+        f.mesh(id, &Mesh::new(Mesh::IDENTITY))
+            .unwrap_or_else(|e| panic!("mesh {i}: {e:?}"));
+    }
+    assert_eq!(f.mesh(id, &Mesh::new(Mesh::IDENTITY)), Err(VyError::DlFull));
+}
+
 /// SPEC-D.4.2, SPEC-D.5.1–D.5.4: the 3D layer through the SDK, as the
 /// host would take it: a model uploaded gets id 1, the scene is first and
 /// the meshes follow it, and the mock refuses what the host refuses.
