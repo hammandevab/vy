@@ -3371,3 +3371,93 @@ scale = 1
 resources = [
   {path = "modules/sprites/res/ark.png", w = 64, h = 48},
 ]
+
+# hopp3d: exempelsidan Hopp 3D (modules/hopp3d) – Hopp ritad genom 3D-lagret (ABI 1.1, SPEC bilaga D)
+# med modeller som sidan räknar fram själv. Sidan bygger banan över flera frames inom en del av
+# bränslebudgeten (en frame som bygger ritar dis och poängraden) och ritar sedan en SCENE och en
+# MESH per del. Tangenten F (kod 9) tar facits bild från Hopps vy, N (kod 17) den nära bilden; i en
+# bild är sidans display list tom utom 3D-lagret, och the_3d_layer_draws_the_facit håller de två
+# guldbilderna mot docs/3d-lager/facit/. Manifestet begär storage (topplistan) och de fem bilderna
+# i modules/hopp3d/res/, skrivna av tools/koncept3d/bilder.py.
+
+[[case]]
+name = "hopp3d-1280x800@1"                         # facits bild från Hopps vy: första banan efter 37 steg, allt med
+module = "hopp3d"
+width = 1280
+height = 800
+scale = 1
+frames = 1000
+semantic = "hopp3d-photo"
+capabilities = ["storage"]
+resources = [
+  {path = "modules/hopp3d/res/grass.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/rock.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/bark.png", w = 128, h = 128},
+  {path = "modules/hopp3d/res/leaves.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/arrows.png", w = 256, h = 256},
+]
+events = [
+  {kind = "key_down", code = 9, after_frames = 0},   # F: bilden byggs från första framen
+]
+
+[[case]]
+name = "hopp3d-1280x800@1-nara"                    # facits nära bild: roboten i gräset vid flaggan
+module = "hopp3d"
+width = 1280
+height = 800
+scale = 1
+frames = 1000
+semantic = "hopp3d-photo-nara"
+capabilities = ["storage"]
+resources = [
+  {path = "modules/hopp3d/res/grass.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/rock.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/bark.png", w = 128, h = 128},
+  {path = "modules/hopp3d/res/leaves.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/arrows.png", w = 256, h = 256},
+]
+events = [
+  {kind = "key_down", code = 17, after_frames = 0},  # N
+]
+
+[[case]]
+name = "hopp3d-800x600@1"                          # före start: banan byggd, kortet med banval; sidan begär sedan ingenting
+module = "hopp3d"
+width = 800
+height = 600
+scale = 1
+frames = 1000
+semantic = "hopp3d"
+capabilities = ["storage"]
+resources = [
+  {path = "modules/hopp3d/res/grass.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/rock.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/bark.png", w = 128, h = 128},
+  {path = "modules/hopp3d/res/leaves.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/arrows.png", w = 256, h = 256},
+]
+
+[[case]]
+name = "hopp3d-800x600@1-jump"                     # två hopp som i Hopps fall: över till första plattformen, ett mynt, och i luften mot nästa
+module = "hopp3d"
+width = 800
+height = 600
+scale = 1
+frames = 537                                       # 438 frames bygger banan, sedan 99 som Hopps fall
+semantic = "hopp3d-jump"
+capabilities = ["storage"]
+resources = [
+  {path = "modules/hopp3d/res/grass.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/rock.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/bark.png", w = 128, h = 128},
+  {path = "modules/hopp3d/res/leaves.png", w = 256, h = 256},
+  {path = "modules/hopp3d/res/arrows.png", w = 256, h = 256},
+]
+events = [
+  {kind = "key_down", code = 44, after_frames = 1000}, # mellanslag när banan är byggd och sidan väntar: start
+  {kind = "key_up", code = 44, after_frames = 1},
+  {kind = "key_down", code = 82, after_frames = 0},    # pil upp hålls: figuren springer bortåt
+  {kind = "key_down", code = 44, after_frames = 38},   # hopp från första ön, hållet: fullt hopp
+  {kind = "key_up", code = 44, after_frames = 40},     # landat på plattform 1 med myntet
+  {kind = "key_down", code = 44, after_frames = 8},    # hopp vid kanten; 12 frames till: i luften
+]

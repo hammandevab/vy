@@ -1,0 +1,35 @@
+[package]
+name = "hopp3d"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy example page: Hopp drawn with the 3D layer of ABI 1.1, with models the page works out itself and the facit's photos"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vy-sdk = { path = "../../crates/vy-sdk" }
+# sin, cos, exp, pow and the like in f64 without std, as the script that drew
+# the facit has them (models.rs).
+libm = "=0.2.16"
+
+# Built for speed, not for size: a frame's cost is counted in instructions
+# (SPEC-5.3.3), and at level 5 this build runs a fifth fewer than "s" does.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+# The tests play every course many times over: built for speed they take
+# seconds, not minutes.
+[profile.test]
+opt-level = 2
+
+[workspace]

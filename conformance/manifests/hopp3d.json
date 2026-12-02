@@ -1,0 +1,18 @@
+{
+  "abi": "1.1",
+  "name": "Hopp 3D",
+  "summary": "Exempelsida: Hopp ritad genom 3D-lagret (ABI 1.1). Samma spel som Hopp, 24 banor med öar i himlen, plattformar, fjädrar, mynt, hjärtan, fiender och en fyr, men världen är modeller med ljus, skuggor, texturer och dis som klienten rasteriserar: öar av gräs och sten, träd, flaggor som vajar, moln och ett hav. Sidan räknar fram modellerna själv och bygger banan över några sekunder inom en del av varje frames budget, och ritar sedan en SCENE och en MESH per del. Tangenten F visar facits bild från Hopps vy och N den nära bilden; Esc går tillbaka. Begär storage för topplistan; utan den gäller listan så länge sidan är öppen.",
+  "lang": "sv",
+  "memory_max": 512,
+  "published": "2026-12-01",
+  "capabilities": {"storage": {"quota_kb": 1}},
+  "resources": [
+    {"path": "../../modules/hopp3d/res/grass.png", "mime": "image/png", "w": 256, "h": 256},
+    {"path": "../../modules/hopp3d/res/rock.png", "mime": "image/png", "w": 256, "h": 256},
+    {"path": "../../modules/hopp3d/res/bark.png", "mime": "image/png", "w": 128, "h": 128},
+    {"path": "../../modules/hopp3d/res/leaves.png", "mime": "image/png", "w": 256, "h": 256},
+    {"path": "../../modules/hopp3d/res/arrows.png", "mime": "image/png", "w": 256, "h": 256}
+  ],
+  "fallback": "# Hopp 3D\n\nHopp ritad genom 3D-lagret: spring med piltangenterna eller WASD, hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.1.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/hopp3d"
+}

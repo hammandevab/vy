@@ -98,7 +98,41 @@ Varje steg får grindarna och en granskningssida.
         (fynd 5);
       - tester för det som ännu inte är låst: GL:s djup mot linjärt, avrundning per prov,
         skuggkartans prov i texelns mitt, solen rakt ovanför (fynd 3).
-- [ ] 6 modules/hopp3d
-- [ ] 7 konformans
+- [x] 6 modules/hopp3d: se "Hopp 3D" nedan.
+- [x] 7 konformans: fyra fall och guldbilder. `the_3d_layer_draws_the_facit` är grön.
 - [ ] 8 GL och IPC
 - [ ] 9 Windows
+
+## Hopp 3D (steg 6 och 7)
+
+- **Modellerna** är `modeller.py` i Rust (`modules/hopp3d/src/models.rs`). Första banan blir exakt
+  facits 106 ritningar och 755 415 trianglar; mot `scen.bin` skiljer lägen högst 1,2 · 10⁻⁷ och
+  färger inte alls. `the_models_are_the_scripts` jämför hörn för hörn mot `scen.bin` (ignorerat,
+  eftersom `scen.py` kräver numpy) och `the_facits_frame_adds_up` räknar efter summorna. Slumpen
+  är numpys PCG64 och bruset skriptets, steg för steg.
+- **Beroende:** `libm` 0.2.16 för sin, cos, exp, pow, atan2, sqrt och floor i `f64` utan `std`.
+  Det finns redan i arbetsytans lås och drar inte in något. Att skriva det själv vore inte 200
+  rader: det är facits flyttal, och de måste bli bit för bit desamma som skriptets. På wasm32
+  utan `std` är libm:s sqrt och floor mjukvara (instruktionerna kräver nightly), så sidan undviker
+  dem i det den gör varje frame.
+- **Bygget** är uppgifter med uppskattad kostnad (`three::plan`). En frame kör uppgifter tills
+  ungefär 7 miljoner bränsle är uppskattat, och ritar då ingen värld. En uppgift som ensam är
+  större än det körs ensam, och det fanns en: alla fiender i en uppgift tog 18 miljoner på bana 16
+  och 19. Nu är en fiendes del en uppgift. Banorna tar 438–581 frames.
+- **Taket i spelet** är 4,9 miljoner bränsle för det som ritas: 8 per triangel och 820 per `MESH`
+  (`three::DRAW_FUEL`, `MESH_FUEL`). Först var taket 560 000 trianglar och en hel rang åt gången
+  lämnades bort, vilket på de flesta banor tog bort allt gräs. Nu lämnas det längst bort av den
+  högsta rangen bort först. Resten av framen är spelet, raden, en blick på varje modell (490
+  bränsle styck) och en ny duk eller ett nytt moln, aldrig båda.
+- **Mätt** med `fuelprobe` och `spec_5_3_3_hopp3d_keeps_the_budget_through_a_run`: den dyraste
+  framen i spelet är 7,0 miljoner (88 %), på bana 24 i 3440 × 1440. En byggframe är som mest 89 %.
+  Raden räknar framens kostnad ur det sidan ritade och räknade, och ligger inom 8 hundradelar.
+- **Fallen:**
+  - `hopp3d-1280x800@1` och `-nara` är facits två bilder, tangenterna F och N;
+  - `hopp3d-800x600@1` är kortet före start när banan är byggd;
+  - `hopp3d-800x600@1-jump` är Hopps två hopp.
+  Fotolägena ligger på 0,010 % och 0,020 % från facit, samma som `tools/koncept3d/prov
+  --reference`.
+- **SDK:** `m3::upload_bytes` laddar upp en modell som sidan redan har skrivit som byte, så att
+  Hopp 3D slipper bygga en `Model` först. `Model::to_bytes` skriver i en buffert av rätt storlek, och
+  `Mesh`s 72 byte ligger på stacken.

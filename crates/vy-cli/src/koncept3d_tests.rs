@@ -97,10 +97,9 @@ fn the_look_of_a_frame_is_measured() {
 /// like the facit: its two conformance cases have goldens, and each is
 /// within [`LOOK_LIMIT`] of its facit. The cases draw the 3D layer alone,
 /// as the facit is: the page's display list (Hopp's bars) is empty in them.
-/// The conformance gate then holds the client to the goldens. Not built
-/// yet: this is the backlog.
+/// The conformance gate then holds the client to the goldens, which
+/// `modules/hopp3d` draws with the keys F and N.
 #[test]
-#[ignore = "the 3D layer is not built (docs/3d-lager/README.md)"]
 fn the_3d_layer_draws_the_facit() {
     for (golden, name) in [
         ("hopp3d-1280x800@1.png", "hopp.png"),

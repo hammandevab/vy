@@ -1875,6 +1875,120 @@ fn hopp_keeps_the_budget_through_a_run(name: &'static str) {
     }
 }
 
+/// SPEC-5.3.3, SPEC-12.2.4, SPEC-D.4.1: `hopp3d`, Hopp drawn through the
+/// 3D layer, through runs on the courses with the most models, with foes,
+/// in a wide window, a full screen and a strip: it builds a course over
+/// some hundred frames within a share of the budget, and then draws as
+/// much as fits in its share ([`DRAW_FUEL`] in `modules/hopp3d`), and a
+/// new cloud or a flag's cloth on top. Every frame keeps the budget, the
+/// rasterizer keeps its own, and once the course is built the page's
+/// reckoning in its line (which it makes from what it drew and counted,
+/// measured) is never more than ten hundredths of the budget under what
+/// the runtime charged, nor eight over.
+#[test]
+fn spec_5_3_3_hopp3d_keeps_the_budget_through_a_run() {
+    let runs: [(u32, u32, u32); 4] = [
+        // The most models of any course, wide: the most to look through
+        // and the most in view.
+        (24, 3440, 1440),
+        // Foes, which are built a part at a time.
+        (16, 1280, 800),
+        (22, 1920, 1080),
+        // A strip, where most of what is seen is far.
+        (1, 1920, 100),
+    ];
+    for (course, width, height) in runs {
+        let mut page = Page::load("hopp3d", width, height).on("a run");
+        let (mut frames, mut drawn, mut under, mut over) = (0u32, 0u32, 0.0f64, 0.0f64);
+        let mut go = |page: &mut Page, what: &str, kind: i32, code: i32, most: u32| {
+            page.rt
+                .event(kind, code, 0, 0, 0)
+                .unwrap_or_else(|e| panic!("{}: {what}: {e}", page.name));
+            for _ in 0..most {
+                if !page.one_frame(what) {
+                    break;
+                }
+                frames += 1;
+                let line = page
+                    .rt
+                    .semantic_tree()
+                    .iter()
+                    .find(|n| n.text.starts_with("Grafik ") && n.text.contains(" · budget ≈ "))
+                    .map(|n| n.text.clone())
+                    .expect("the line at the bottom");
+                // Only a frame that drew the world: a building frame says
+                // so, and draws no triangles.
+                let triangles = line
+                    .split(" · ")
+                    .find_map(|p| p.strip_suffix(" tusen trianglar")?.parse::<u32>().ok())
+                    .unwrap_or(0);
+                if line.contains(" · bygger ") || triangles == 0 {
+                    continue;
+                }
+                let said = line
+                    .split_once(" · budget ≈ ")
+                    .and_then(|(_, s)| s.strip_suffix(" %"))
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .expect("the page's reckoning");
+                let cost = page.rt.last_frame().fuel as f64 * 100.0 / FRAME_BUDGET_FUEL as f64;
+                under = under.max(cost - said);
+                over = over.max(said - cost);
+                drawn += 1;
+            }
+        };
+        for _ in 1..course {
+            go(&mut page, "the course", kind::KEY_DOWN, key::RIGHT, 1);
+            go(&mut page, "the course", kind::KEY_UP, key::RIGHT, 0);
+        }
+        // The course is built: the page asks for no more frames.
+        let mut building = 0;
+        while building < 2_000 && page.one_frame("building") {
+            building += 1;
+        }
+        let card = format!("Bana {course} av 24, ");
+        assert!(
+            page.rt
+                .semantic_tree()
+                .iter()
+                .any(|n| n.text.starts_with(&card)),
+            "the course that was chosen"
+        );
+        assert!(
+            !page.rt.wants_frame(),
+            "built within 2 000 frames: {building}"
+        );
+        go(&mut page, "the start", kind::KEY_DOWN, key::SPACE, 1);
+        go(&mut page, "the start", kind::KEY_UP, key::SPACE, 0);
+        go(&mut page, "running away", kind::KEY_DOWN, key::UP, 0);
+        for round in 0..20 {
+            if page.shows("Till start") {
+                go(&mut page, "to the start", kind::KEY_DOWN, key::ENTER, 1);
+                go(&mut page, "to the start", kind::KEY_UP, key::ENTER, 0);
+                go(&mut page, "the start", kind::KEY_DOWN, key::SPACE, 1);
+                go(&mut page, "the start", kind::KEY_UP, key::SPACE, 0);
+            }
+            if round % 10 == 5 {
+                go(&mut page, "to the side", kind::KEY_DOWN, key::D, 0);
+            } else if round % 10 == 8 {
+                go(&mut page, "straight again", kind::KEY_UP, key::D, 0);
+            }
+            go(&mut page, "a jump", kind::KEY_DOWN, key::SPACE, 8);
+            go(&mut page, "the key let go", kind::KEY_UP, key::SPACE, 8);
+        }
+        assert!(
+            drawn >= 250,
+            "the game ran: {drawn} frames drawn of {frames}"
+        );
+        page.raster("the run");
+        page.report(&format!("on course {course} in {width} x {height}"));
+        eprintln!(
+            "  the page's reckoning over {drawn} frames drawn: at most {under:.1} hundredths under, {over:.1} over; raster {:.0} %",
+            page.raster_worst * 100.0
+        );
+        assert!(under <= 10.0 && over <= 8.0, "{under} under, {over} over");
+    }
+}
+
 /// SPEC-5.3.3, SPEC-12.2.4: `dockor`, the page that is there to find
 /// how many faces a frame holds. It asks for a frame after every frame,
 /// so its cost is every frame's: at each of its six levels through more

@@ -23,8 +23,9 @@
 # not part of the public site.
 #
 # A draft whose page needs an ABI newer than 1.0 is skipped too, for now:
-# `sprites` and `hoppsprite` need `dl_sprite` (ABI 1.1, SPEC appendix D),
-# which no released client has and which is not frozen. They join the site
+# `sprites` and `hoppsprite` need `dl_sprite` and `hopp3d` the 3D layer
+# (ABI 1.1, SPEC appendix D), which no released client has and which is not
+# frozen. They join the site
 # with the release that carries 1.1 (docs/notes/abi-1.1.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."

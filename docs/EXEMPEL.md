@@ -1,6 +1,6 @@
 # Exempelsidor
 
-Nio större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Tio större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
 sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
@@ -16,6 +16,7 @@ sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 | Hopp | `hopp` | `storage` 1 KB | 154 KB |
 | Dockor | `dockor` | inga | 46 KB |
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
+| Hopp 3D | `hopp3d` | `storage` 1 KB | 257 KB och fem bilder om 106 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -40,7 +41,7 @@ Byt `kanban` mot `kalkyl`, `rita`, `skriv`, `block`, `rymd`, `hopp` eller `docko
 varje sida i begränsat läge, vilket är ett enkelt sätt att se sidorna utan capabilities. En enskild
 bild utan klient: `cargo run -p vy-cli -- render target/wasm/rymd.wasm --out rymd.png --size 1280x800`.
 
-Sidor som kräver ABI 1.1 (`hoppsprite` och referenssidan `sprites`) hoppar skriptet över tills en
+Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d` och referenssidan `sprites`) hoppar skriptet över tills en
 klient med 1.1 är släppt. Bygg paketet själv och öppna det som en fil:
 
 ```sh
@@ -429,3 +430,49 @@ förrän en sådan är släppt; lokalt går den att köra som de andra, och prov
 
 **Fall:** Hopps sexton med samma händelser, och de som spelar en bana är samma bots spel.
 
+## Hopp 3D (`hopp3d`)
+
+**Visar:** 3D-lagret (ABI 1.1, `m3_model`, `dl_scene` och `dl_mesh`, SPEC bilaga D) i ett riktigt
+spel. Sidan är en kopia av Hopp där världen är modeller som klienten ritar med ljus, skuggor,
+texturer och dis: öar med gräs och sten, träd, flaggor som vajar, moln, ett hav, fiender, mynt,
+hjärtan och fyren. Banorna, fysiken, kameran, nivåerna, raden nederst och topplistan är Hopps;
+topplistan sparas under en egen nyckel. Hopp själv är orörd.
+
+**Modellerna** räknar sidan fram själv. De är `tools/koncept3d/modeller.py`, skriptet som ritade
+facit, översatt till Rust: samma slump, samma brus och samma ordning, så att första banan blir
+samma 755 415 trianglar som i facit, på 1,2 · 10⁻⁷ när. De fem bilderna i `modules/hopp3d/res/`
+skriver `tools/koncept3d/bilder.py` ur samma skript.
+
+**Bygget:** en bana byggs i bitar, en ö, en rad gräs, ett träd eller en fiendes del i taget. Varje
+bit har en uppskattad kostnad, och en frame bygger bitar tills ungefär 7 miljoner bränsle är
+använt. En frame som bygger ritar ingen värld, bara dis och raden, som säger "bygger NN %". En bana
+tar 438–581 frames, sju till tio sekunder.
+
+**Ritandet:** varje frame lägger en `SCENE` och en `MESH` per del som syns. Sidan sållar bort det
+som är utanför bilden och inte kastar skugga in i den. Det som ritas får kosta högst 4,9 miljoner
+bränsle, 8 per triangel och 820 per `MESH`. Är det mer lämnas det minst viktiga bort, och av det
+det längst bort först: gräset, sedan molnen, sedan öar och träd vid sidan av vägen. En flagga nära
+figuren får ny duk 15 gånger i sekunden, en i taget, och en frame som gör en duk bygger inget nytt
+moln.
+
+**Vad det kostar:** `spec_5_3_3_hopp3d_keeps_the_budget_through_a_run` kör bana 24 i 3440 × 1440,
+bana 16 med fiender, bana 22 i 1920 × 1080 och första banan i en remsa 100 hög. Den dyraste framen
+är 7,0 miljoner bränsle (88 %). Sidans egen räkning i raden ligger som mest 8 hundradelar av
+budgeten under och 7 över det runtimen tog, när banan är byggd.
+
+**Fotolägen:** F visar facits bild från Hopps vy och N den nära bilden, båda av första banan 37
+steg efter start. Esc går tillbaka. I ett fotoläge ritas allt, utan sållning och utan tak, och
+sidans display list har bara 3D-lagret, som facit. `the_3d_layer_draws_the_facit` håller de två
+fallen inom 0,5 % av bilderna i `docs/3d-lager/facit/`.
+
+**Skillnader mot Hopp:** banan tar några sekunder att bygga innan den kan spelas, och att byta bana
+bygger om den. Nivåerna 1–5 styr vad som ritas: gräset finns på nivå 5, molnen från nivå 4 och
+skuggorna från nivå 3.
+
+**Används:** som Hopp. Sidan kräver en klient med ABI 1.1, så den finns inte på den publika sajten
+förrän en sådan är släppt; lokalt går den att köra som `hoppsprite` ovan.
+
+**Capabilities:** `storage` (1 KB) för topplistan, under nyckeln `hopp3d`.
+
+**Fall:** fyra. De två fotolägena, kortet före start när banan är byggd, och Hopps två hopp över
+till första plattformen med myntet.
