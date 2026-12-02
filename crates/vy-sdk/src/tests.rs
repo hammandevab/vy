@@ -1732,12 +1732,24 @@ fn spec_d_5_1_the_3d_layer_through_the_sdk() {
         .vertex([0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 1.0], [0, 0, 255])
         .unwrap();
     model.triangle(a, b, c);
-    assert_eq!(model.to_bytes().len(), 8 + 3 * 36 + 6);
+    let bytes = model.to_bytes();
+    assert_eq!(bytes.len(), 8 + 3 * 36 + 6);
+    // n, k, then the second vertex: x = 1.0, its colour, a 0, and the
+    // indices 0, 1, 2.
+    assert_eq!(&bytes[..8], &[3, 0, 0, 0, 3, 0, 0, 0]);
+    assert_eq!(&bytes[44..48], &1.0f32.to_le_bytes());
+    assert_eq!(&bytes[76..80], &[0, 255, 0, 0]);
+    assert_eq!(&bytes[116..], &[0, 0, 1, 0, 2, 0]);
     let id = m3::upload(&model).unwrap();
     assert_eq!(id.get(), 1);
     let mut broken = model.clone();
     broken.indices[2] = 3;
     assert_eq!(m3::upload(&broken), Err(VyError::Arg));
+    // The same bytes written by the page itself.
+    let again = m3::upload_bytes(&bytes).unwrap();
+    assert_eq!(again.get(), 2);
+    assert_eq!(m3::drop_model(again), Ok(()));
+    assert_eq!(m3::upload_bytes(&bytes[..10]), Err(VyError::Arg));
     let scene = Scene {
         view: Mesh::IDENTITY,
         focal: 100.0,

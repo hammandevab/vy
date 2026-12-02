@@ -75,35 +75,50 @@ impl Model {
         self.indices.len() / 3
     }
 
-    /// The bytes `m3_model` reads (SPEC-D.5.1).
+    /// The bytes `m3_model` reads (SPEC-D.5.1). Written into a buffer of
+    /// the right size, a vertex's 36 bytes at a time: a page counts its
+    /// fuel, and pushing byte by byte costs several times as much.
     pub fn to_bytes(&self) -> Vec<u8> {
         let n = self.positions.len();
-        let mut out = Vec::with_capacity(8 + 36 * n + 2 * self.indices.len());
-        out.extend_from_slice(&(n as u32).to_le_bytes());
-        out.extend_from_slice(&(self.indices.len() as u32).to_le_bytes());
-        for i in 0..n {
-            for v in self.positions[i]
-                .iter()
-                .chain(&self.normals[i])
-                .chain(&self.uvs[i])
-            {
-                out.extend_from_slice(&v.to_le_bytes());
+        let k = self.indices.len();
+        let mut out = alloc::vec![0u8; 8 + 36 * n + 2 * k];
+        let (head, rest) = out.split_at_mut(8);
+        head[..4].copy_from_slice(&(n as u32).to_le_bytes());
+        head[4..].copy_from_slice(&(k as u32).to_le_bytes());
+        let (vertices, indices) = rest.split_at_mut(36 * n);
+        for (i, dst) in vertices.chunks_exact_mut(36).enumerate() {
+            let floats = [
+                self.positions[i][0],
+                self.positions[i][1],
+                self.positions[i][2],
+                self.normals[i][0],
+                self.normals[i][1],
+                self.normals[i][2],
+                self.uvs[i][0],
+                self.uvs[i][1],
+            ];
+            for (d, v) in dst[..32].chunks_exact_mut(4).zip(floats) {
+                d.copy_from_slice(&v.to_le_bytes());
             }
-            out.extend_from_slice(&self.colors[i]);
-            out.push(0);
+            dst[32..35].copy_from_slice(&self.colors[i]);
         }
-        for i in &self.indices {
-            out.extend_from_slice(&i.to_le_bytes());
+        for (d, i) in indices.chunks_exact_mut(2).zip(&self.indices) {
+            d.copy_from_slice(&i.to_le_bytes());
         }
         out
     }
 }
 
-/// `m3_model`: uploads `model` and returns its id. `Arg` for what is not
-/// a model (SPEC-D.5.1), `Quota` past 4 096 living models or 64 MiB
-/// (SPEC-D.4.4). Costs a fuel a byte (SPEC-D.4.5).
+/// `m3_model` for a [`Model`]: [`upload_bytes`] of [`Model::to_bytes`].
 pub fn upload(model: &Model) -> Result<ModelId, VyError> {
-    let bytes = model.to_bytes();
+    upload_bytes(&model.to_bytes())
+}
+
+/// `m3_model`: uploads a model laid out as SPEC-D.5.1 says, which a page
+/// may write itself, and returns its id. `Arg` for what is not a model,
+/// `Quota` past 4 096 living models or 64 MiB (SPEC-D.4.4). Costs 4 fuel a
+/// byte (SPEC-D.4.5).
+pub fn upload_bytes(bytes: &[u8]) -> Result<ModelId, VyError> {
     if bytes.len() > m3::MAX_MODEL_BYTES as usize {
         return Err(VyError::Arg);
     }
@@ -223,20 +238,36 @@ impl Mesh {
         }
     }
 
-    fn bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(m3::MESH_ARG_BYTES as usize);
-        for v in self.matrix {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        out.extend_from_slice(&self.image.map_or(0, |r| i32::from(r.0)).to_le_bytes());
-        for v in self.tint {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        out.extend_from_slice(&self.gloss.to_le_bytes());
+    /// The 72 bytes `dl_mesh` reads, on the stack: a page draws hundreds
+    /// a frame and counts its fuel.
+    fn bytes(&self) -> [u8; m3::MESH_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::MESH_ARG_BYTES as usize];
         let flags = (if self.unlit { m3::UNLIT } else { 0 })
             | (if self.casts { m3::CASTS } else { 0 })
             | (if self.receives { m3::RECEIVES } else { 0 });
-        out.extend_from_slice(&flags.to_le_bytes());
+        let words: [[u8; 4]; 18] = [
+            self.matrix[0].to_le_bytes(),
+            self.matrix[1].to_le_bytes(),
+            self.matrix[2].to_le_bytes(),
+            self.matrix[3].to_le_bytes(),
+            self.matrix[4].to_le_bytes(),
+            self.matrix[5].to_le_bytes(),
+            self.matrix[6].to_le_bytes(),
+            self.matrix[7].to_le_bytes(),
+            self.matrix[8].to_le_bytes(),
+            self.matrix[9].to_le_bytes(),
+            self.matrix[10].to_le_bytes(),
+            self.matrix[11].to_le_bytes(),
+            self.image.map_or(0, |r| i32::from(r.0)).to_le_bytes(),
+            self.tint[0].to_le_bytes(),
+            self.tint[1].to_le_bytes(),
+            self.tint[2].to_le_bytes(),
+            self.gloss.to_le_bytes(),
+            flags.to_le_bytes(),
+        ];
+        for (d, w) in out.chunks_exact_mut(4).zip(words) {
+            d.copy_from_slice(&w);
+        }
         out
     }
 }

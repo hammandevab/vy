@@ -187,6 +187,9 @@ prover per pixel, ljus, solens skuggor och dimma; sidan sorterar ingenting.
   2 ms kvar för resten av sidan. Rita inte det ögat inte ser.
 - **Lagret räknas också mot bildens budget i pixlar** (SPEC-D.4.1). Det som inte ryms ritas inte,
   och bilden räknas som för dyr.
+- **En sida som skriver modellens byte själv** (SPEC-D.5.1) laddar upp dem med
+  `m3::upload_bytes`; `m3::upload` gör samma sak med en `Model`. Att skriva byten direkt sparar
+  en kopia, vilket märks när en värld om miljontals hörn byggs inom budget.
 - **Det som rör sig får en ny matris**, inte en ny modell. Ladda upp en modell igen bara när dess
   form ändras, och släpp den gamla med `m3::drop_model`.
 
