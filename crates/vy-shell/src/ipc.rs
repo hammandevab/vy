@@ -574,6 +574,22 @@ pub enum ToShell {
         /// The pixels.
         image: RgbaImage,
     },
+    /// A model `m3_model` made living (SPEC-D.5.1), in the format it
+    /// read; sent once, before the first frame that draws it. The main
+    /// process tries it again ([`accept_model`]).
+    Model {
+        /// The model's id.
+        id: u32,
+        /// The model as SPEC-D.5.1 lays it out.
+        bytes: Vec<u8>,
+    },
+    /// The model is no longer living (`m3_drop`, SPEC-D.5.2); sent before
+    /// the models made after it, so that the main process holds no more
+    /// than the tab does.
+    ModelDrop {
+        /// The model's id.
+        id: u32,
+    },
     /// The links of the last frame (SPEC-5.2.10); sent when they change.
     Links(Vec<Link>),
     /// The semantic tree of the last frame (SPEC-10.1.1); sent when it changes.
@@ -684,6 +700,8 @@ const S_SANDBOX: u8 = 78;
 const S_CODE: u8 = 79;
 const S_STORAGE_SNAPSHOT: u8 = 80;
 const S_STORAGE_UNCHANGED: u8 = 81;
+const S_MODEL: u8 = 82;
+const S_MODEL_DROP: u8 = 83;
 
 fn put_random(w: &mut Writer, r: RandomSource) {
     match r {
@@ -998,6 +1016,21 @@ impl ToTab {
     }
 }
 
+/// A model a tab sent, tried as `m3_model` tries it (SPEC-D.5.1) and held
+/// to the tab's quota (SPEC-D.4.4): a tab that is not what it should be
+/// cannot make the main process hold, or draw, what the tab could not.
+/// `Err` says why it was refused; nothing is kept then.
+pub fn accept_model(
+    models: &mut vy_render::Models,
+    id: u32,
+    bytes: &[u8],
+) -> Result<(), &'static str> {
+    let model = vy_render::Model::parse(bytes).map_err(|_| "not a model (SPEC-D.5.1)")?;
+    models
+        .insert(id, std::sync::Arc::new(model))
+        .map_err(|_| "not a new id, or past the quota (SPEC-D.4.4)")
+}
+
 impl ToShell {
     /// The frame body: tag and payload.
     pub fn encode(&self) -> Vec<u8> {
@@ -1035,6 +1068,17 @@ impl ToShell {
                 w.u32(image.width);
                 w.u32(image.height);
                 w.bytes(&image.data);
+                w.finish()
+            }
+            Self::Model { id, bytes } => {
+                let mut w = Writer::new(S_MODEL);
+                w.u32(*id);
+                w.bytes(bytes);
+                w.finish()
+            }
+            Self::ModelDrop { id } => {
+                let mut w = Writer::new(S_MODEL_DROP);
+                w.u32(*id);
                 w.finish()
             }
             Self::Links(links) => {
@@ -1304,6 +1348,13 @@ impl ToShell {
             S_STOPPED => Self::Stopped {
                 reason: r.str_max(MAX_MESSAGE_TEXT_BYTES, "reason")?.to_string(),
             },
+            S_MODEL => Self::Model {
+                id: r.u32()?,
+                bytes: r
+                    .bytes_max(vy_abi::m3::MAX_MODEL_BYTES as usize, "model")?
+                    .to_vec(),
+            },
+            S_MODEL_DROP => Self::ModelDrop { id: r.u32()? },
             S_CODE => {
                 let cached = r.bool()?;
                 let micros = r.u32()?;
@@ -1438,6 +1489,11 @@ mod tests {
                     data: vec![1, 2, 3, 4, 5, 6, 7, 8],
                 },
             },
+            ToShell::Model {
+                id: 7,
+                bytes: vec![1, 2, 3],
+            },
+            ToShell::ModelDrop { id: 7 },
             ToShell::Links(vec![Link {
                 id: 1,
                 x: 1.5,
@@ -1520,7 +1576,7 @@ mod tests {
             shell_tags.insert(body[0]);
         }
         assert_eq!(tab_tags.len(), 16, "every ToTab variant is covered");
-        assert_eq!(shell_tags.len(), 18, "every ToShell variant is covered");
+        assert_eq!(shell_tags.len(), 20, "every ToShell variant is covered");
         assert!(tab_tags.is_disjoint(&shell_tags));
         // Over a byte stream: lengths first, little-endian.
         let mut pipe = Vec::new();
@@ -1711,6 +1767,10 @@ mod tests {
                 id: 1,
                 image: RgbaImage::new(limits::MAX_IMAGE_SIDE_PX, 1),
             },
+            ToShell::Model {
+                id: u32::MAX,
+                bytes: vec![0; vy_abi::m3::MAX_MODEL_BYTES as usize],
+            },
             ToShell::Sandbox(crate::sandbox::Report {
                 layers: vec!["l".repeat(MAX_SANDBOX_LINE_BYTES); MAX_SANDBOX_LINES],
                 warnings: vec!["w".repeat(MAX_SANDBOX_LINE_BYTES); MAX_SANDBOX_LINES],
@@ -1848,6 +1908,13 @@ mod tests {
                 "image side",
             ),
             (
+                ToShell::Model {
+                    id: 1,
+                    bytes: vec![0; vy_abi::m3::MAX_MODEL_BYTES as usize + 1],
+                },
+                "model",
+            ),
+            (
                 ToShell::Sandbox(crate::sandbox::Report {
                     layers: vec!["l".into(); MAX_SANDBOX_LINES + 1],
                     warnings: vec![],
@@ -1946,12 +2013,44 @@ mod tests {
     /// (`docs/reviews/hotanalys-3d-lager.md`, limit 2): a model a tab sends
     /// is tried by the main process as `m3_model` tries it, and one that is
     /// not a model, or that would take the tab past its quota
-    /// (SPEC-D.4.4), is refused and never drawn. The main process gets no
-    /// models yet (`docs/notes/3d-lager.md`, step 8): there is no
-    /// `ToShell::Model` to forge.
+    /// (SPEC-D.4.4), is refused and never drawn: it is not living there, and
+    /// a `MESH` that names a model that is not living draws nothing
+    /// (`vy_render::scene3d::layer`).
     #[test]
-    #[ignore = "the main process gets no models before step 8 (docs/notes/3d-lager.md)"]
     fn a_forged_model_is_refused_by_the_main_process() {
-        unimplemented!("ToShell::Model and ToShell::ModelDrop come with step 8")
+        let mut models = vy_render::Models::default();
+        let model = |index: u16| {
+            let mut b = Vec::new();
+            b.extend_from_slice(&3u32.to_le_bytes());
+            b.extend_from_slice(&3u32.to_le_bytes());
+            for p in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+                for v in p.iter().chain(&[0.0, 0.0, -1.0, 0.0, 0.0]) {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                b.extend_from_slice(&[0x6E, 0xD3, 0xA8, 0]);
+            }
+            for i in [0, 1, index] {
+                b.extend_from_slice(&i.to_le_bytes());
+            }
+            b
+        };
+        // An index past the vertices: not a model.
+        assert!(accept_model(&mut models, 1, &model(3)).is_err());
+        assert!(models.get(1).is_none());
+        assert!(accept_model(&mut models, 1, &model(2)).is_ok());
+        assert_eq!(models.len(), 1);
+        // An id given before, or one that is not new: refused.
+        assert!(accept_model(&mut models, 1, &model(2)).is_err());
+        assert_eq!(models.len(), 1);
+        // The quota: 4 096 living models.
+        for id in 2..=vy_abi::m3::MAX_MODELS {
+            assert!(accept_model(&mut models, id, &model(2)).is_ok(), "{id}");
+        }
+        let past = vy_abi::m3::MAX_MODELS + 1;
+        assert!(accept_model(&mut models, past, &model(2)).is_err());
+        assert!(models.get(past).is_none());
+        // Let go of one, and there is room again.
+        assert!(models.drop_model(5));
+        assert!(accept_model(&mut models, past + 1, &model(2)).is_ok());
     }
 }

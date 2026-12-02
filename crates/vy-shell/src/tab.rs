@@ -30,6 +30,8 @@ pub struct TabLoop<T: IpcTransport> {
     stopped: bool,
     styles_sent: usize,
     images_sent: Vec<bool>,
+    /// The models the shell holds: those sent and not let go since.
+    models_sent: std::collections::BTreeSet<u32>,
     logs_sent: usize,
     last_links: Vec<vy_runtime::Link>,
     last_sem: Vec<vy_runtime::SemNode>,
@@ -78,6 +80,7 @@ impl<T: IpcTransport> TabLoop<T> {
             stopped: false,
             styles_sent: 0,
             images_sent: Vec::new(),
+            models_sent: std::collections::BTreeSet::new(),
             logs_sent: 0,
             last_links: Vec::new(),
             last_sem: Vec::new(),
@@ -282,6 +285,7 @@ impl<T: IpcTransport> TabLoop<T> {
         self.stopped = false;
         self.styles_sent = 0;
         self.images_sent = vec![false; req.resources.len() + 1];
+        self.models_sent.clear();
         self.logs_sent = 0;
         self.last_links.clear();
         self.last_sem.clear();
@@ -394,6 +398,7 @@ impl<T: IpcTransport> TabLoop<T> {
                 // the shell can take `Frame` as the end of the tick's answer.
                 self.after_call()?;
                 self.send_new_images()?;
+                self.send_model_changes()?;
                 self.send_tree_and_links()?;
                 self.send(&ToShell::Frame {
                     display_list,
@@ -456,6 +461,36 @@ impl<T: IpcTransport> TabLoop<T> {
         for (id, image) in ready {
             self.images_sent[usize::from(id)] = true;
             self.send(&ToShell::Image { id, image })?;
+        }
+        Ok(())
+    }
+
+    /// The models let go and made since the last frame (SPEC-D.5.1,
+    /// SPEC-D.5.2): those let go first, so that the shell never holds more
+    /// than the page does, then the new ones in the order of their ids.
+    fn send_model_changes(&mut self) -> io::Result<()> {
+        let Some(rt) = self.rt.as_ref() else {
+            return Ok(());
+        };
+        let models = &rt.image_cache().models;
+        let gone: Vec<u32> = self
+            .models_sent
+            .iter()
+            .copied()
+            .filter(|&id| models.get(id).is_none())
+            .collect();
+        let new: Vec<(u32, Vec<u8>)> = models
+            .ids()
+            .filter(|id| !self.models_sent.contains(id))
+            .filter_map(|id| Some((id, models.get(id)?.to_bytes())))
+            .collect();
+        for id in gone {
+            self.models_sent.remove(&id);
+            self.send(&ToShell::ModelDrop { id })?;
+        }
+        for (id, bytes) in new {
+            self.models_sent.insert(id);
+            self.send(&ToShell::Model { id, bytes })?;
         }
         Ok(())
     }

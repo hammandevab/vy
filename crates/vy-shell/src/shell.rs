@@ -1688,6 +1688,22 @@ impl Shell {
                     tab.rendered = None;
                 }
             }
+            ToShell::Model { id: model, bytes } => {
+                if let Some(tab) = self.tab_mut(id) {
+                    if let Err(why) =
+                        crate::ipc::accept_model(&mut tab.images.models, model, &bytes)
+                    {
+                        tab.log(format!("[host] model {model} from the tab refused: {why}"));
+                    }
+                    tab.rendered = None;
+                }
+            }
+            ToShell::ModelDrop { id: model } => {
+                if let Some(tab) = self.tab_mut(id) {
+                    tab.images.models.drop_model(model);
+                    tab.rendered = None;
+                }
+            }
             ToShell::Links(links) => {
                 if let Some(tab) = self.tab_mut(id) {
                     tab.links = links;

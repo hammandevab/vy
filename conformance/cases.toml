@@ -1656,6 +1656,15 @@ scale = 1
 shell = true
 
 [[case]]
+name = "shell-hopp3d-800x600@1"                 # 3D-lagret genom skalet: modellerna går från flikprocessen till huvudprocessen (SPEC-D.6.3)
+module = "hopp3d"
+width = 800
+height = 600
+scale = 1
+frames = 1000                                   # tills banan är byggd och sidan inte begär mer
+shell = true
+
+[[case]]
 name = "shell-chat-800x600@1-ask"              # signerad sida på en annan origin än manifestets net-origin:
 module = "chat"                                # frågan om `net` ligger över sidytan utan att flytta den (SPEC-8.2.3)
 width = 800
