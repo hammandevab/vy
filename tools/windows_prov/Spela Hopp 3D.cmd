@@ -1,0 +1,75 @@
+@echo off
+chcp 65001 >nul
+rem Provbygget för Windows (.github/workflows/windows-prov.yml): öppnar
+rem exempelsidan Hopp 3D (modules/hopp3d) i Vy, sparar klientens logg
+rem bredvid och säger sedan vem som ritade 3D-lagret och hur lång tid
+rem bilderna tog.
+rem
+rem Med VY_PROV_LOGG satt till en befintlig logg startas inte Vy: då läses
+rem den loggen. Så prövar arbetsflödet besluten nedan utan fönster.
+rem Strängarna som söks är klientens egna rader (crates/vy-shell/src/
+rem shell.rs, window.rs och gl.rs), och ett test i vy-shell håller dem dit.
+rem Varje findstr söker en sträng: flera strängar av olika längd i samma
+rem anrop kan missas av findstr.
+cd /d "%~dp0"
+if defined VY_PROV_LOGG (
+  set "LOGG=%VY_PROV_LOGG%"
+  goto bedom
+)
+set "LOGG=%~dp0vy-logg-hopp3d.txt"
+
+echo Vy öppnas med Hopp 3D. Först byggs banan, det tar några sekunder.
+echo Stäng fönstret när du har spelat klart.
+echo.
+"%~dp0vy-shell.exe" "%~dp0hopp3d.vyp" 2> "%LOGG%"
+
+:bedom
+echo.
+echo ------------------------------------------------------------------
+findstr /i /c:"GL failed" "%LOGG%" >nul && goto slutade
+findstr /i /c:"3D layer drawn by the GPU" "%LOGG%" >nul && goto kortet
+findstr /i /c:"3D layer left out" "%LOGG%" >nul && goto utelamnat
+findstr /i /c:"3D layer drawn by the CPU" "%LOGG%" >nul && goto processorn
+goto ingen_rad
+
+:kortet
+echo GRAFIKKORTET RITADE 3D-LAGRET.
+echo Världen ritades av grafikkortet, som den ska.
+goto slut
+
+:slutade
+echo GRAFIKKORTET SLUTADE RITA.
+echo Vy började med grafikkortet men gick under tiden över till
+echo processorn, som bara ritar en lätt värld. Skälet står i loggen.
+goto slut
+
+:utelamnat
+echo 3D-LAGRET VISADES INTE.
+echo Vy ritade utan grafikkort, och världen är för tung för processorn.
+echo Då visas sidan utan världen, och adressfältet säger att den behöver
+echo ett grafikkort. Skälet till att grafikkortet inte användes står i loggen.
+goto slut
+
+:processorn
+echo PROCESSORN RITADE 3D-LAGRET.
+echo Vy ritade utan grafikkort, och världen var lätt nog för processorn.
+goto slut
+
+:ingen_rad
+echo Vy skrev ingenting om 3D-lagret. Kanske öppnades inget fönster, eller
+echo så stängdes det innan banan var byggd.
+
+:slut
+echo.
+echo Raderna ur loggen:
+findstr /i /c:"presentation:" "%LOGG%"
+findstr /i /c:"GL failed" "%LOGG%"
+findstr /i /c:"GL not used" "%LOGG%"
+findstr /i /c:"no GL" "%LOGG%"
+findstr /i /c:"3D layer on the GPU:" "%LOGG%"
+echo ------------------------------------------------------------------
+echo Hela loggen ligger i vy-logg-hopp3d.txt i samma mapp. Skicka gärna
+echo raden som börjar med "3D layer on the GPU", den säger hur lång tid
+echo varje bild tog.
+echo.
+pause

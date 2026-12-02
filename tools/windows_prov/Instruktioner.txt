@@ -1,8 +1,9 @@
 Vy – provbygge för Windows
 ==========================
 
-Det här är inte en release. Det är ett provbygge med ABI 1.1 (sprites), som inte
-är fryst än. Det byggs om varje gång något ändras på main.
+Det här är inte en release. Det är ett provbygge med ABI 1.1 (sprites och
+3D-lagret), som inte är fryst än. Det byggs om varje gång provbygget ändras på
+main.
 
 Så här provar du
 ----------------
@@ -34,10 +35,32 @@ ritas som förut. Den vanliga Hopp är orörd.
 Topplistan sparas inte här, eftersom sidan öppnas som en fil och inte från
 en adress. Spelet fungerar ändå.
 
+Hopp 3D
+-------
+Dubbelklicka på "Spela Hopp 3D.cmd". Det är Hopp där världen är 3D: öar med
+gräs och sten, träd, hav, moln, fiender och skuggor, som grafikkortet ritar.
+Först byggs banan, det tar några sekunder, och raden nederst säger
+"bygger NN %". Sedan spelar du som i Hopp. F visar bilden du fick förut,
+N den nära bilden, och Esc går tillbaka.
+
+När du stänger Vy-fönstret säger det svarta fönstret vem som ritade världen:
+- GRAFIKKORTET RITADE 3D-LAGRET är det som ska hända.
+- 3D-LAGRET VISADES INTE betyder att Vy inte fick använda grafikkortet. Då
+  visas sidan utan världen, och adressfältet säger "3D: behöver grafikkort".
+  Skicka filen vy-logg-hopp3d.txt till mig.
+
+Det svarta fönstret visar också en rad som börjar med "3D layer on the GPU".
+Den säger hur lång tid bilderna tog för Vy på din dator. Skicka den raden
+till mig, eller en skärmbild av det svarta fönstret.
+
+Topplistan sparas inte här, av samma skäl som i Hopp med sprites.
+
 I mappen
 --------
 vy-shell.exe                  Vy-klienten
 sprites.vyp                   referenssidan sprites, som ett paket
 hoppsprite.vyp                Hopp med sprites, som ett paket
+hopp3d.vyp                    Hopp 3D, som ett paket
 Visa sprites.cmd              öppnar referenssidan och sparar loggen i vy-logg.txt
 Spela Hopp med sprites.cmd    öppnar Hopp med sprites
+Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d.txt

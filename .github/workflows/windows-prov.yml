@@ -1,7 +1,9 @@
-# Ett provbygge för Windows: klienten, referenssidan sprites och exempelsidan
-# Hopp med sprites i en mapp, med en .cmd för varje (tools/windows_prov/). Den
-# för referenssidan sparar klientens logg och säger på svenska vem som ritade
-# sidan, grafikkortet eller processorn.
+# Ett provbygge för Windows: klienten, referenssidan sprites och exempelsidorna
+# Hopp med sprites och Hopp 3D i en mapp, med en .cmd för varje
+# (tools/windows_prov/). Den för referenssidan sparar klientens logg och säger
+# på svenska vem som ritade sidan, grafikkortet eller processorn; den för
+# Hopp 3D vem som ritade 3D-lagret (SPEC-D.7.7, SPEC-D.7.8) och hur lång tid
+# bilderna tog i fönstrets tråd.
 #
 # Det är till för att pröva GL-vägen på en riktig dator med ett riktigt
 # grafikkort, vilket ingen maskin i CI har: självprovet för sprites
@@ -78,17 +80,17 @@ jobs:
           mkdir -p stage
           key="$RUNNER_TEMP/prov.key"
           target/release/vy-publish.exe keygen --out "$key" > /dev/null
-          for page in sprites hoppsprite; do
+          for page in sprites hoppsprite hopp3d; do
             target/release/vy-publish.exe build --manifest "conformance/manifests/$page.json" \
               --module "target/wasm/$page.wasm" --key "$key" --out "stage/$page.vyp"
           done
           rm -f "$key"
           cp target/release/vy-shell.exe stage/
           cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
-            tools/windows_prov/Instruktioner.txt stage/
+            "tools/windows_prov/Spela Hopp 3D.cmd" tools/windows_prov/Instruktioner.txt stage/
           # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
           # grep: on Windows it drops the CR before it looks (grep -U).
-          for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd"; do
+          for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd"; do
             if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
               echo "::error::$cmd was checked out without CRLF"
               exit 1
@@ -96,12 +98,17 @@ jobs:
           done
           ls -l stage
       # The package opens in the client on this machine: the first frame,
-      # headless, with the reference raster.
+      # headless, with the reference raster. Hopp 3D after 1 000 ticks,
+      # when its first course is built and the world shows: headless, the
+      # layer is always drawn (SPEC-D.7.8).
       - name: The page opens
         run: |
           stage/vy-shell.exe --screenshot sprites.png --size 800x600 stage/sprites.vyp
           stage/vy-shell.exe --screenshot hoppsprite.png --size 1280x800 stage/hoppsprite.vyp
-          [ -s sprites.png ] && [ -s hoppsprite.png ] || { echo "::error::no screenshot"; exit 1; }
+          stage/vy-shell.exe --screenshot hopp3d.png --size 1280x800 --ticks 1000 stage/hopp3d.vyp
+          for png in sprites.png hoppsprite.png hopp3d.png; do
+            [ -s "$png" ] || { echo "::error::no screenshot $png"; exit 1; }
+          done
           echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
       # What the .cmd leans on, as cmd.exe runs a batch file: a windowed
       # vy-shell.exe writes to a stderr redirected to a file, and the batch
@@ -145,6 +152,39 @@ jobs:
             }
           }
           Write-Output 'the five logs give the five verdicts'
+      # The same for Hopp 3D's .cmd: who drew the 3D layer.
+      - name: What the Hopp 3D .cmd says for each log
+        shell: pwsh
+        run: |
+          $verdicts = @(
+            'GRAFIKKORTET SLUTADE RITA.',
+            'GRAFIKKORTET RITADE 3D-LAGRET.',
+            '3D-LAGRET VISADES INTE.',
+            'PROCESSORN RITADE 3D-LAGRET.',
+            'Vy skrev ingenting'
+          )
+          $cases = @(
+            @{ want = 0; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: GL failed (context lost); presenting on the CPU') },
+            @{ want = 1; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: 3D layer on the GPU: 100 frames, median 3.1 ms, 95 % within 4.0 ms, slowest 9.0 ms in the window''s thread') },
+            @{ want = 2; log = @('vy-shell: presentation: softbuffer, damage only; GL not used (no context); raster: the fast software path', 'vy-shell: 3D layer left out, too heavy to draw without a GPU (SPEC-D.7.8)') },
+            @{ want = 3; log = @('vy-shell: 3D layer drawn by the CPU') },
+            @{ want = 4; log = @('') }
+          )
+          $log = Join-Path $env:RUNNER_TEMP 'vy-logg-hopp3d.txt'
+          foreach ($c in $cases) {
+            Set-Content -Path $log -Value $c.log -Encoding ascii
+            $env:VY_PROV_LOGG = $log
+            $out = ('' | & '.\stage\Spela Hopp 3D.cmd' 2>&1 | Out-String)
+            for ($i = 0; $i -lt $verdicts.Count; $i++) {
+              $said = $out.Contains($verdicts[$i])
+              if ($said -ne ($i -eq $c.want)) {
+                Write-Output $out
+                Write-Error "case $($c.want): verdict '$($verdicts[$i])' said: $said"
+                exit 1
+              }
+            }
+          }
+          Write-Output 'the five logs give the five verdicts'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.abi.outputs.artifact }}
@@ -156,4 +196,5 @@ jobs:
           path: |
             sprites.png
             hoppsprite.png
+            hopp3d.png
           retention-days: 14

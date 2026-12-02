@@ -110,6 +110,30 @@ pub enum Incoming {
     Load(Done),
 }
 
+/// Who drew the 3D layer of the page the window drew last (SPEC-D.7.7,
+/// SPEC-D.7.8): the window says each once on stderr
+/// ([`Shell::take_layer_line`]), and the Windows test build reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerDrawer {
+    /// The GPU.
+    Gpu,
+    /// The CPU's reference.
+    Cpu,
+    /// Nobody: too heavy to draw without a GPU (SPEC-D.7.8).
+    LeftOut,
+}
+
+impl LayerDrawer {
+    /// The window's line for it.
+    pub fn line(self) -> &'static str {
+        match self {
+            Self::Gpu => "3D layer drawn by the GPU",
+            Self::Cpu => "3D layer drawn by the CPU",
+            Self::LeftOut => "3D layer left out, too heavy to draw without a GPU (SPEC-D.7.8)",
+        }
+    }
+}
+
 /// How the shell is set up.
 pub struct Config {
     /// The executable started as a tab process; `None` runs tabs on
@@ -586,6 +610,11 @@ pub struct Shell {
     /// GPU only when it is light (SPEC-D.7.8); headless, every layer is
     /// drawn.
     light_layers: bool,
+    /// Who drew the 3D layer of the last page frame drawn; `None` when
+    /// it had none.
+    layer_drawer: Option<LayerDrawer>,
+    /// Which of [`LayerDrawer`]'s lines the window has said.
+    layer_said: [bool; 3],
     /// Where the page went in the last composition, in layer mode.
     layer: Option<LayerPlace>,
     /// The window's raster path, for the tabs' logs (devtools).
@@ -678,6 +707,8 @@ impl Shell {
             frame_serial: 0,
             page_layer: false,
             light_layers: false,
+            layer_drawer: None,
+            layer_said: [false; 3],
             layer: None,
             raster_line: None,
             pace: crate::pace::Meter::default(),
@@ -2433,6 +2464,23 @@ impl Shell {
         self.light_layers = on;
     }
 
+    /// Who drew the 3D layer of the last page frame drawn, when it had
+    /// one.
+    pub fn layer_drawer(&self) -> Option<LayerDrawer> {
+        self.layer_drawer
+    }
+
+    /// The line for who drew the last page frame's 3D layer, once for
+    /// each of them: for the window's stderr.
+    pub fn take_layer_line(&mut self) -> Option<&'static str> {
+        let d = self.layer_drawer?;
+        let said = &mut self.layer_said[d as usize];
+        if std::mem::replace(said, true) {
+            return None;
+        }
+        Some(d.line())
+    }
+
     /// The window's raster path, one line: logged in every open tab now
     /// and in every tab opened later (devtools, *Logg*).
     pub fn set_raster_path(&mut self, line: String) {
@@ -2473,6 +2521,7 @@ impl Shell {
             return;
         };
         note_raster_change(tab, before);
+        self.layer_drawer = layer_drawer_of(tab);
         if note_layer_left_out(tab) {
             // The chrome was drawn before the page: the next frame shows
             // the marker.
@@ -2744,6 +2793,7 @@ impl Shell {
                             }
                             tab.rendered = Some((ppw, pph, s));
                             left_out_changed = note_layer_left_out(tab);
+                            self.layer_drawer = layer_drawer_of(tab);
                         }
                         Err(e) => tab.log(format!("[host] display list not rendered: {e}")),
                     }
@@ -4659,6 +4709,21 @@ fn stop_explanation(reason: &str, saves: bool) -> Option<&'static str> {
 }
 
 /// Log a change of the tab's raster path (the fast path gave up).
+/// Who drew the 3D layer of the tab's last frame, when its list has one.
+fn layer_drawer_of(tab: &Tab) -> Option<LayerDrawer> {
+    if tab.display_list.first() != Some(&vy_abi::op::SCENE) {
+        return None;
+    }
+    let info = tab.raster.info();
+    Some(if info.layer_left_out {
+        LayerDrawer::LeftOut
+    } else if info.gpu {
+        LayerDrawer::Gpu
+    } else {
+        LayerDrawer::Cpu
+    })
+}
+
 /// Whether the page's last frame left its 3D layer out (SPEC-D.7.8), kept
 /// for the chrome and said once a page in the tab's log. True when that
 /// changed, and the chrome with it.

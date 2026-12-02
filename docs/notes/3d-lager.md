@@ -103,7 +103,7 @@ Varje steg får grindarna och en granskningssida.
 - [x] 6 modules/hopp3d: se "Hopp 3D" nedan.
 - [x] 7 konformans: fyra fall och guldbilder. `the_3d_layer_draws_the_facit` är grön.
 - [x] 8 GL och IPC: se "Steg 8" nedan.
-- [ ] 9 Windows
+- [x] 9 Windows: se "Steg 9" nedan.
 
 ## Hopp 3D (steg 6 och 7)
 
@@ -187,3 +187,17 @@ Varje steg får grindarna och en granskningssida.
     gränsen i bilder.
   - Referensens provbuffertar sparas till nästa bild bara upp till 1920 × 1200, 64 MB. Större
     fönster får nya buffertar varje bild och släpper dem efteråt.
+
+## Steg 9: provbygget för Windows
+
+- **Hopp 3D i provbygget.** `windows-prov.yml` bygger `hopp3d.vyp` med de fem bilderna, och
+  `Spela Hopp 3D.cmd` öppnar det. När fönstret stängs säger det svarta fönstret vem som ritade
+  3D-lagret: grafikkortet, processorn, eller ingen (SPEC-D.7.8).
+- **Klientens rader.** Fönstret skriver en rad på stderr första gången grafikkortet, processorn
+  eller ingen ritar ett lager (`Shell::take_layer_line`). När fönstret stängs skriver det vad
+  grafikkortets bilder med ett lager tog i fönstrets tråd: antal, median, 95 % och den
+  långsammaste. Det är `charge`, GL-anropen och 2D-delen, inte grafikkortets egen tid. Raden ger
+  ägarens mätning av `charge` (granskning 0037, fynd 8) och en del av M3:s prestandagrind.
+- **Prövat i CI.** Arbetsflödet tar en skärmbild av Hopp 3D efter 1 000 tick, headless, och
+  prövar `.cmd`-filens fem utslag mot fem loggar. `the_windows_test_build_looks_for_lines_the_client_prints`
+  håller strängarna som `.cmd`-filen söker till rader som klienten skriver.

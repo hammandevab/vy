@@ -77,6 +77,9 @@ struct App {
     /// When the last frame was shown, for the time between frames
     /// (`pace`).
     last_shown: Option<Instant>,
+    /// What each page frame the GPU drew with a 3D layer took in this
+    /// thread, in microseconds: said when the window closes.
+    layer_frames: Vec<u32>,
     title: String,
     cursor: Cursor,
     ime_allowed: bool,
@@ -182,6 +185,15 @@ impl App {
         if let (Some(g), Some(shell)) = (self.gpu.as_mut(), self.shell.as_mut()) {
             match gpu::present(g, shell, &mut self.presented, &mut self.gpu_page) {
                 Ok((drawn, page)) => {
+                    if let Some(p) = &page {
+                        if shell.layer_drawer() == Some(crate::shell::LayerDrawer::Gpu) {
+                            self.layer_frames
+                                .push(p.took.as_micros().min(u128::from(u32::MAX)) as u32);
+                        }
+                    }
+                    if let Some(line) = shell.take_layer_line() {
+                        eprintln!("vy-shell: {line}");
+                    }
                     let shown = Instant::now();
                     shell.presented(pace::Sample {
                         since: self.last_shown.map(|at| shown - at),
@@ -226,6 +238,9 @@ impl App {
         };
         // On this path the shell draws the page into its own frame: the
         // time is in `draw`, and there is nothing to say of a GPU.
+        if let Some(line) = shell.take_layer_line() {
+            eprintln!("vy-shell: {line}");
+        }
         let shown = Instant::now();
         shell.presented(pace::Sample {
             since: self.last_shown.map(|at| shown - at),
@@ -913,16 +928,51 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         held: Vec::new(),
         next_tick: Instant::now(),
         last_shown: None,
+        layer_frames: Vec::new(),
         title: String::new(),
         cursor: Cursor::Arrow,
         ime_allowed: false,
     };
-    event_loop.run_app(&mut app).map_err(|e| e.to_string())
+    let ran = event_loop.run_app(&mut app).map_err(|e| e.to_string());
+    if let Some(line) = layer_times(&mut app.layer_frames) {
+        eprintln!("vy-shell: {line}");
+    }
+    ran
+}
+
+/// What the GPU's page frames with a 3D layer took in the window's
+/// thread (the layer's charge, the GL calls and the 2D part), in a line;
+/// `None` when there were none. The Windows test build shows it.
+fn layer_times(micros: &mut [u32]) -> Option<String> {
+    if micros.is_empty() {
+        return None;
+    }
+    micros.sort_unstable();
+    let at = |share: usize| micros[(micros.len() - 1) * share / 100];
+    let ms = |us: u32| format!("{:.1}", f64::from(us) / 1000.0);
+    Some(format!(
+        "3D layer on the GPU: {} frames, median {} ms, 95 % within {} ms, slowest {} ms in the window's thread",
+        micros.len(),
+        ms(at(50)),
+        ms(at(95)),
+        ms(at(100))
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The line the Windows test build shows of the GPU's 3D frames.
+    #[test]
+    fn the_3d_frames_are_said_in_a_line() {
+        assert_eq!(layer_times(&mut []), None);
+        let mut us: Vec<u32> = (1..=100).rev().map(|n| n * 1000).collect();
+        assert_eq!(
+            layer_times(&mut us).unwrap(),
+            "3D layer on the GPU: 100 frames, median 50.0 ms, 95 % within 95.0 ms, slowest 100.0 ms in the window's thread"
+        );
+    }
 
     fn frame(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> RgbaImage {
         let mut img = RgbaImage::new(w, h);
