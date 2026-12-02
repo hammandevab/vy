@@ -87,7 +87,8 @@ fn the_look_of_a_frame_is_measured() {
     assert_eq!(differ_by_more_than(&hopp, &hopp, LOOK_STEP), 0.0);
     let mut off = hopp.clone();
     // Every pixel a step off in red, and one in two hundred far off: alike
-    // by the first, not by the second.
+    // by the first, not by the second. One in two hundred is a GPU's limit
+    // and ten times a golden's.
     for (i, px) in off.data.chunks_exact_mut(4).enumerate() {
         px[0] = if i % 200 == 0 {
             px[0] ^ 0x80
@@ -96,7 +97,7 @@ fn the_look_of_a_frame_is_measured() {
         };
     }
     let d = differ_by_more_than(&hopp, &off, LOOK_STEP);
-    assert!((d - 0.005).abs() < 0.0005 && d > 0.0, "{d}");
+    assert!((d - LOOK_LIMIT).abs() < 0.0005 && d > GOLDEN_LIMIT, "{d}");
     assert!(differ_by_more_than(&hopp, &near, LOOK_STEP) > 0.5);
 }
 
