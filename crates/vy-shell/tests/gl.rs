@@ -1649,6 +1649,51 @@ mod imp {
         ))
     }
 
+    /// Granskning 0038, fynd 3: Hopp 3D in a shell as the window composes
+    /// it, a window's shell (`set_light_layers`): the GPU draws the
+    /// layer, the shell says so in the line the window prints once, and
+    /// the layer's charge was timed for the window's line of frame times.
+    fn says_the_gpu_drew_the_3d_layer(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        use vy_shell::shell::LayerDrawer;
+        let exe = PathBuf::from(env!("CARGO_BIN_EXE_vy-shell"));
+        let mut shell = headless_shell(Some(exe), 800.0, 600.0, 1.0).map_err(|e| e.to_string())?;
+        shell.set_light_layers(true);
+        shell.open_tab(Some(Source::File {
+            path: root().join("target/wasm/hopp3d.wasm"),
+            draft: Some(root().join("conformance/manifests/hopp3d.json")),
+        }));
+        settle(&mut shell, 1000, std::time::Duration::from_secs(120))?;
+        let mut page = PageState::default();
+        let (_, drew) = composed_with(ctx, &mut shell, &mut page, "hopp3d in a window")?;
+        let drawer = shell.layer_drawer();
+        let charge = shell.layer_charge();
+        let line = shell.take_layer_line();
+        if drew.is_none() {
+            failures.push("hopp3d in a window: no page was drawn".into());
+        }
+        if drawer != Some(LayerDrawer::Gpu) {
+            failures.push(format!(
+                "hopp3d in a window: the layer was drawn by {drawer:?}"
+            ));
+        }
+        if line != Some("3D layer drawn by the GPU") {
+            failures.push(format!("hopp3d in a window: the window's line is {line:?}"));
+        }
+        if shell.take_layer_line().is_some() {
+            failures.push("hopp3d in a window: the line is said twice".into());
+        }
+        if charge.is_none() {
+            failures.push("hopp3d in a window: the layer's charge was not timed".into());
+        }
+        shell.shutdown();
+        Ok(format!(
+            "hopp3d in a window: {drawer:?}, its charge {charge:?} (a debug build)"
+        ))
+    }
+
     fn run(ctx: &mut GlContext) -> Result<Outcome, String> {
         let mut lines = vec![format!(
             "GL: {}; a context lost to a graphics reset is {}",
@@ -2372,6 +2417,7 @@ mod imp {
         lines.push(draws_the_3d_layer(ctx, &mut failures)?);
         lines.push(draws_a_layer_cut_by_the_budget(ctx, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
+        lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {
             failures.push(format!("after all of it the context is reported lost: {e}"));
         }

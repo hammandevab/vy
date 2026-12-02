@@ -45,13 +45,23 @@ N den nära bilden, och Esc går tillbaka.
 
 När du stänger Vy-fönstret säger det svarta fönstret vem som ritade världen:
 - GRAFIKKORTET RITADE 3D-LAGRET är det som ska hända.
-- 3D-LAGRET VISADES INTE betyder att Vy inte fick använda grafikkortet. Då
-  visas sidan utan världen, och adressfältet säger "3D: behöver grafikkort".
-  Skicka filen vy-logg-hopp3d.txt till mig.
+- GRAFIKKORTET KLARADE INTE 3D-LAGRET: kortet ritade sidan men inte
+  världen.
+- GRAFIKKORTET SLUTADE RITA: Vy började med kortet men gick över till
+  processorn medan du spelade.
+- 3D-LAGRET VISADES INTE: Vy använde inte grafikkortet alls.
+- PROCESSORN RITADE 3D-LAGRET: Vy använde inte grafikkortet, men världen var
+  lätt nog för processorn.
+- Vy skrev ingenting: fönstret öppnades inte, eller stängdes innan banan var
+  byggd.
+I alla fall utom det första visas världen bara ibland eller inte alls, och
+adressfältet kan säga "3D: behöver grafikkort". Skicka då filen
+vy-logg-hopp3d.txt till mig.
 
 Det svarta fönstret visar också en rad som börjar med "3D layer on the GPU".
-Den säger hur lång tid bilderna tog för Vy på din dator. Skicka den raden
-till mig, eller en skärmbild av det svarta fönstret.
+Den säger hur lång tid bilderna tog för Vy på din dator, i Vys egen tråd,
+inte grafikkortets tid. Skicka den raden till mig, eller en skärmbild av det
+svarta fönstret.
 
 Topplistan sparas inte här, av samma skäl som i Hopp med sprites.
 

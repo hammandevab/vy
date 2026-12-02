@@ -158,6 +158,7 @@ jobs:
         run: |
           $verdicts = @(
             'GRAFIKKORTET SLUTADE RITA.',
+            'GRAFIKKORTET KLARADE INTE 3D-LAGRET.',
             'GRAFIKKORTET RITADE 3D-LAGRET.',
             '3D-LAGRET VISADES INTE.',
             'PROCESSORN RITADE 3D-LAGRET.',
@@ -165,10 +166,11 @@ jobs:
           )
           $cases = @(
             @{ want = 0; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: GL failed (context lost); presenting on the CPU') },
-            @{ want = 1; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: 3D layer on the GPU: 100 frames, median 3.1 ms, 95 % within 4.0 ms, slowest 9.0 ms in the window''s thread') },
-            @{ want = 2; log = @('vy-shell: presentation: softbuffer, damage only; GL not used (no context); raster: the fast software path', 'vy-shell: 3D layer left out, too heavy to draw without a GPU (SPEC-D.7.8)') },
-            @{ want = 3; log = @('vy-shell: 3D layer drawn by the CPU') },
-            @{ want = 4; log = @('') }
+            @{ want = 1; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: GL cannot draw the 3D layer (no 4 x multisampled framebuffer: 0x8CD6); the CPU draws it only when it is light (SPEC-D.7.8)', 'vy-shell: 3D layer left out, too heavy to draw without a GPU (SPEC-D.7.8)') },
+            @{ want = 2; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: 3D layer on the GPU: 100 frames after the first; charge median 1.1 ms, 95 % within 1.9 ms; the whole page median 2.3 ms, 95 % within 3.0 ms, slowest 9.0 ms; the first frame 412.0 ms, shaders and uploads included; in the window''s thread, not the GPU''s own time') },
+            @{ want = 3; log = @('vy-shell: presentation: softbuffer, damage only; GL not used (no context); raster: the fast software path', 'vy-shell: 3D layer left out, too heavy to draw without a GPU (SPEC-D.7.8)') },
+            @{ want = 4; log = @('vy-shell: 3D layer drawn by the CPU') },
+            @{ want = 5; log = @('') }
           )
           $log = Join-Path $env:RUNNER_TEMP 'vy-logg-hopp3d.txt'
           foreach ($c in $cases) {
@@ -184,7 +186,7 @@ jobs:
               }
             }
           }
-          Write-Output 'the five logs give the five verdicts'
+          Write-Output 'the six logs give the six verdicts'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.abi.outputs.artifact }}

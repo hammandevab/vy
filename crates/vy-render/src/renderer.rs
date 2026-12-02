@@ -95,9 +95,11 @@ pub struct FrameInfo {
     pub bands: usize,
     /// True when the frame was drawn by the GL path (`gl` feature).
     pub gpu: bool,
-    /// True when the list's 3D layer was left out, as a window without a
-    /// GPU leaves out a heavy one (SPEC-D.7.8): the page needs a GPU.
-    pub layer_left_out: bool,
+    /// What became of the list's 3D layer.
+    pub layer: crate::LayerFate,
+    /// What charging the layer took ([`crate::scene3d::charge`]), on the
+    /// GL path; `None` on the CPU's.
+    pub layer_charge: Option<std::time::Duration>,
 }
 
 /// A rasterizer that keeps its last frame (see the module docs).
@@ -234,7 +236,7 @@ impl Renderer {
 
     /// Draw a 3D layer only when it is light, as a window without a GPU
     /// does (SPEC-D.7.8): one charged more units than the window has
-    /// pixels is left out, and [`FrameInfo::layer_left_out`] says so.
+    /// pixels is left out, and [`FrameInfo::layer`] says so.
     /// Headless rendering never sets this.
     pub fn set_light_layers_only(&mut self, on: bool) {
         self.light_layers_only = on;
@@ -275,7 +277,7 @@ impl Renderer {
                         .then(|| u64::from(width) * u64::from(height));
                     raster::render_limited(display_list, width, height, scale, text, images, limit)
                 }));
-                let (r, layer_left_out) = match drawn {
+                let (r, layer) = match drawn {
                     Ok(r) => r?,
                     Err(e) => {
                         self.last = None;
@@ -290,7 +292,8 @@ impl Renderer {
                     full: true,
                     bands: 1,
                     gpu: false,
-                    layer_left_out,
+                    layer,
+                    layer_charge: None,
                 };
                 Ok(r.report)
             }
@@ -419,7 +422,8 @@ impl Renderer {
             full,
             bands,
             gpu: false,
-            layer_left_out: false,
+            layer: crate::LayerFate::None,
+            layer_charge: None,
         };
         self.last = (!report.truncated).then(|| Record {
             width,
@@ -460,6 +464,7 @@ impl Renderer {
         // CPU draw the frame, uploaded, as a window without a GPU draws it
         // (SPEC-D.7.8); one that has already failed is not charged first.
         let mut start = 0;
+        let mut charge_took = None;
         if display_list.first() == Some(&vy_abi::op::SCENE) {
             if target.layer3d_failed().is_some() {
                 return self.render_uploaded(
@@ -479,7 +484,9 @@ impl Renderer {
             let budget = raster::raster_budget_units(width, height);
             let drawn = match crate::scene3d::layer(&ops, images) {
                 Some(layer) => {
+                    let started = std::time::Instant::now();
                     let charge = crate::scene3d::charge(&layer, width, height, scale, budget);
+                    charge_took = Some(started.elapsed());
                     match target.draw_layer(gl, &layer, charge.meshes, width, height, scale, images)
                     {
                         Ok(()) => Some(charge),
@@ -517,7 +524,8 @@ impl Renderer {
                     full: true,
                     bands: 0,
                     gpu: true,
-                    layer_left_out: false,
+                    layer: crate::LayerFate::Drawn,
+                    layer_charge: charge_took,
                 };
                 return Ok(report);
             }
@@ -540,7 +548,12 @@ impl Renderer {
                     full: true,
                     bands: 0,
                     gpu: true,
-                    layer_left_out: false,
+                    layer: if charge_took.is_some() {
+                        crate::LayerFate::Drawn
+                    } else {
+                        crate::LayerFate::None
+                    },
+                    layer_charge: charge_took,
                 };
                 Ok(f.report)
             }

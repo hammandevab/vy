@@ -2068,11 +2068,25 @@ pub fn render(
     render_limited(display_list, width, height, scale, text, images, None).map(|(r, _)| r)
 }
 
+/// What became of a list's 3D layer in a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayerFate {
+    /// The list has no layer that can be drawn: none, or one that breaks
+    /// SPEC-D.6.3, which nobody draws.
+    #[default]
+    None,
+    /// Drawn, all of it or as much as fits in the budget (SPEC-D.4.1).
+    Drawn,
+    /// Left out, as a window without a GPU leaves out a heavy one
+    /// (SPEC-D.7.8): the page needs a GPU.
+    LeftOut,
+}
+
 /// [`render`], but a 3D layer charged more than `limit` units is left out
 /// (SPEC-D.7.8): its area is the scene's clear colour, and the rest of the
-/// list is drawn and reported as if it had been drawn. True when it was
-/// left out. A window without a GPU draws with the window's pixels as the
-/// limit; `None` draws every layer, as headless rendering does.
+/// list is drawn and reported as if it had been drawn. A window without a
+/// GPU draws with the window's pixels as the limit; `None` draws every
+/// layer, as headless rendering does.
 pub fn render_limited(
     display_list: &[u8],
     width: u32,
@@ -2081,7 +2095,7 @@ pub fn render_limited(
     text: &mut TextEngine,
     images: &ImageCache,
     limit: Option<u64>,
-) -> Result<(Rendered, bool), RenderError> {
+) -> Result<(Rendered, LayerFate), RenderError> {
     let ops = vy_dl::decode(display_list).map_err(RenderError::Decode)?;
     let size = check_size(width, height, scale)?;
     let budget = raster_budget_units(width, height);
@@ -2089,11 +2103,16 @@ pub fn render_limited(
     // is opaque too, under the list's other ops and charged before them
     // (SPEC-D.4.1): the meshes that fit are drawn, and when one does not
     // nothing after it in the list is.
-    let mut left_out = false;
+    let mut fate = LayerFate::None;
     let (start, layer_units, cut) = match crate::scene3d::layer(&ops, images) {
         Some(layer) => {
             let charge = crate::scene3d::charge(&layer, width, height, scale, budget);
-            left_out = limit.is_some_and(|l| charge.units > l);
+            let left_out = limit.is_some_and(|l| charge.units > l);
+            fate = if left_out {
+                LayerFate::LeftOut
+            } else {
+                LayerFate::Drawn
+            };
             // Left out: drawn with none of its meshes, the clear colour.
             let meshes = if left_out { 0 } else { charge.meshes };
             let start = crate::scene3d::draw(&layer, width, height, scale, meshes);
@@ -2134,7 +2153,7 @@ pub fn render_limited(
                 budget,
             },
         },
-        left_out,
+        fate,
     ))
 }
 

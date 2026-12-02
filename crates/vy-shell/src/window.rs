@@ -78,8 +78,9 @@ struct App {
     /// (`pace`).
     last_shown: Option<Instant>,
     /// What each page frame the GPU drew with a 3D layer took in this
-    /// thread, in microseconds: said when the window closes.
-    layer_frames: Vec<u32>,
+    /// thread, and its charge of the layer, in microseconds, in the order
+    /// they were drawn: said when the window closes.
+    layer_frames: Vec<(u32, u32)>,
     title: String,
     cursor: Cursor,
     ime_allowed: bool,
@@ -187,8 +188,11 @@ impl App {
                 Ok((drawn, page)) => {
                     if let Some(p) = &page {
                         if shell.layer_drawer() == Some(crate::shell::LayerDrawer::Gpu) {
+                            let us = |d: std::time::Duration| {
+                                d.as_micros().min(u128::from(u32::MAX)) as u32
+                            };
                             self.layer_frames
-                                .push(p.took.as_micros().min(u128::from(u32::MAX)) as u32);
+                                .push((us(p.took), us(shell.layer_charge().unwrap_or_default())));
                         }
                     }
                     if let Some(line) = shell.take_layer_line() {
@@ -934,28 +938,48 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         ime_allowed: false,
     };
     let ran = event_loop.run_app(&mut app).map_err(|e| e.to_string());
-    if let Some(line) = layer_times(&mut app.layer_frames) {
+    if let Some(line) = layer_times(&app.layer_frames) {
         eprintln!("vy-shell: {line}");
     }
     ran
 }
 
 /// What the GPU's page frames with a 3D layer took in the window's
-/// thread (the layer's charge, the GL calls and the 2D part), in a line;
-/// `None` when there were none. The Windows test build shows it.
-fn layer_times(micros: &mut [u32]) -> Option<String> {
-    if micros.is_empty() {
-        return None;
-    }
-    micros.sort_unstable();
-    let at = |share: usize| micros[(micros.len() - 1) * share / 100];
+/// thread, in a line: the layer's charge on its own, and the whole page
+/// frame (the charge, the GL calls and the 2D part). Not the GPU's own
+/// time, which the GL test measures with `GL_TIME_ELAPSED`. The first
+/// frame compiles the shaders and uploads the models, and is said apart.
+/// `frames` are (whole, charge) in microseconds in the order drawn;
+/// `None` when there were none. The Windows test build shows the line.
+fn layer_times(frames: &[(u32, u32)]) -> Option<String> {
+    let (&(first, _), rest) = frames.split_first()?;
     let ms = |us: u32| format!("{:.1}", f64::from(us) / 1000.0);
+    let first = format!(
+        "the first frame {} ms, shaders and uploads included",
+        ms(first)
+    );
+    let tail = "in the window's thread, not the GPU's own time";
+    if rest.is_empty() {
+        return Some(format!("3D layer on the GPU: 1 frame, {first}; {tail}"));
+    }
+    let sorted = |of: fn(&(u32, u32)) -> u32| {
+        let mut v: Vec<u32> = rest.iter().map(of).collect();
+        v.sort_unstable();
+        v
+    };
+    let (whole, charge) = (sorted(|f| f.0), sorted(|f| f.1));
+    // The nearest rank: the smallest value at least `p` % of them are at
+    // or under.
+    let rank = |v: &[u32], p: usize| v[(v.len() * p).div_ceil(100).max(1) - 1];
     Some(format!(
-        "3D layer on the GPU: {} frames, median {} ms, 95 % within {} ms, slowest {} ms in the window's thread",
-        micros.len(),
-        ms(at(50)),
-        ms(at(95)),
-        ms(at(100))
+        "3D layer on the GPU: {} frames after the first; charge median {} ms, 95 % within {} ms; \
+         the whole page median {} ms, 95 % within {} ms, slowest {} ms; {first}; {tail}",
+        rest.len(),
+        ms(rank(&charge, 50)),
+        ms(rank(&charge, 95)),
+        ms(rank(&whole, 50)),
+        ms(rank(&whole, 95)),
+        ms(rank(&whole, 100)),
     ))
 }
 
@@ -963,15 +987,29 @@ fn layer_times(micros: &mut [u32]) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// The line the Windows test build shows of the GPU's 3D frames.
+    /// The line the Windows test build shows of the GPU's 3D frames: the
+    /// first apart, then the nearest ranks of the rest.
     #[test]
     fn the_3d_frames_are_said_in_a_line() {
-        assert_eq!(layer_times(&mut []), None);
-        let mut us: Vec<u32> = (1..=100).rev().map(|n| n * 1000).collect();
+        assert_eq!(layer_times(&[]), None);
         assert_eq!(
-            layer_times(&mut us).unwrap(),
-            "3D layer on the GPU: 100 frames, median 50.0 ms, 95 % within 95.0 ms, slowest 100.0 ms in the window's thread"
+            layer_times(&[(412_000, 9_000)]).unwrap(),
+            "3D layer on the GPU: 1 frame, the first frame 412.0 ms, shaders and uploads included; \
+             in the window's thread, not the GPU's own time"
         );
+        let mut frames = vec![(500_000, 30_000)];
+        frames.extend((1..=100).rev().map(|n| (n * 1000, n * 100)));
+        assert_eq!(
+            layer_times(&frames).unwrap(),
+            "3D layer on the GPU: 100 frames after the first; charge median 5.0 ms, 95 % within 9.5 ms; \
+             the whole page median 50.0 ms, 95 % within 95.0 ms, slowest 100.0 ms; \
+             the first frame 500.0 ms, shaders and uploads included; in the window's thread, not the GPU's own time"
+        );
+        // Ten frames: 95 % of them are within the slowest.
+        let ten: Vec<(u32, u32)> = (0..=10).map(|n| (n * 1000, n * 100)).collect();
+        assert!(layer_times(&ten)
+            .unwrap()
+            .contains("95 % within 10.0 ms, slowest 10.0 ms"));
     }
 
     fn frame(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> RgbaImage {

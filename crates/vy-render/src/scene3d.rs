@@ -2133,12 +2133,12 @@ mod tests {
             .unwrap()
         };
         // Light enough: drawn, the same picture.
-        let (r, left_out) = limited(Some(units));
-        assert!(!left_out);
+        let (r, fate) = limited(Some(units));
+        assert_eq!(fate, crate::LayerFate::Drawn);
         assert_eq!((r.image, r.report), (drawn.image.clone(), drawn.report));
         // One unit too heavy: left out, the 2D part drawn, the same report.
-        let (r, left_out) = limited(Some(units - 1));
-        assert!(left_out);
+        let (r, fate) = limited(Some(units - 1));
+        assert_eq!(fate, crate::LayerFate::LeftOut);
         assert_eq!(r.report, drawn.report);
         assert_eq!(r.image.pixel(20, 20), Some([0, 0, 255, 255]), "clear");
         assert_eq!(r.image.pixel(2, 2), Some([0, 255, 0, 255]), "the 2D part");
@@ -2149,13 +2149,13 @@ mod tests {
             renderer
                 .render(&list, 32, 32, 1.0, &mut text, &images)
                 .unwrap();
-            assert!(!renderer.info().layer_left_out);
+            assert_eq!(renderer.info().layer, crate::LayerFate::Drawn);
             assert_eq!(renderer.image().pixel(20, 20), Some([255, 0, 0, 255]));
             renderer.set_light_layers_only(true);
             let report = renderer
                 .render(&list, 32, 32, 1.0, &mut text, &images)
                 .unwrap();
-            assert!(renderer.info().layer_left_out, "{path:?}");
+            assert_eq!(renderer.info().layer, crate::LayerFate::LeftOut, "{path:?}");
             assert_eq!(report, drawn.report);
             assert_eq!(renderer.image().pixel(20, 20), Some([0, 0, 255, 255]));
         }
@@ -2176,8 +2176,26 @@ mod tests {
         renderer
             .render(&light, 32, 32, 1.0, &mut text, &small)
             .unwrap();
-        assert!(!renderer.info().layer_left_out);
+        assert_eq!(renderer.info().layer, crate::LayerFate::Drawn);
         assert!(renderer.report().units <= 32 * 32);
         assert_eq!(renderer.image().pixel(16, 16), Some([255, 0, 0, 255]));
+        // A list without a layer, and one whose SCENE breaks SPEC-D.6.1,
+        // which nobody draws (SPEC-D.6.3): no layer, drawn or left out.
+        let flat = {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.rect(0.0, 0.0, 8.0, 8.0, 0.0, 0x00FF_00FF).unwrap();
+            dl.end().unwrap();
+            dl.bytes().to_vec()
+        };
+        let mut broken = light.clone();
+        // focal, the 13th value after the opcode, made 0.
+        broken[1 + 4 * 12..1 + 4 * 13].copy_from_slice(&0.0f32.to_le_bytes());
+        for list in [&flat, &broken] {
+            renderer
+                .render(list, 32, 32, 1.0, &mut text, &small)
+                .unwrap();
+            assert_eq!(renderer.info().layer, crate::LayerFate::None);
+        }
     }
 }

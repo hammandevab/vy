@@ -70,6 +70,8 @@ pub struct GlContext {
     /// True when the context reports a graphics reset by being lost
     /// (made with reset notification, and the driver agreed).
     notified: bool,
+    /// The window has said why this context does not draw the 3D layer.
+    layer3d_told: bool,
 }
 
 /// `glGetGraphicsResetStatus`: no arguments, a status.
@@ -198,6 +200,7 @@ impl GlContext {
         let mut report = None;
         let mut refused = None;
         let mut drawn = None;
+        let mut no_layer3d = None;
         if let Some(layer) = shell.page_layer() {
             let p = layer.place;
             if page.version != Some(layer.version) {
@@ -215,6 +218,11 @@ impl GlContext {
                 ) {
                     Ok(r) => {
                         report = Some((p.tab, r, before));
+                        if let Some(why) = self.raster.layer3d_failed() {
+                            if !std::mem::replace(&mut self.layer3d_told, true) {
+                                no_layer3d = Some((p.tab, why.to_string()));
+                            }
+                        }
                         // A frame the pipeline does not draw was drawn
                         // by the CPU path and its picture uploaded.
                         let stats = self.raster.stats();
@@ -265,6 +273,16 @@ impl GlContext {
         }
         if let Some((tab, r, before)) = report {
             shell.page_drawn(tab, r, before);
+        }
+        // Said once, here and in the tab's log: the GPU draws the page but
+        // not its 3D layer, which the CPU then draws only when it is light
+        // (SPEC-D.7.8). The Windows test build looks for the line.
+        if let Some((tab, why)) = no_layer3d {
+            let line = format!(
+                "GL cannot draw the 3D layer ({why}); the CPU draws it only when it is light (SPEC-D.7.8)"
+            );
+            eprintln!("vy-shell: {line}");
+            shell.log_host(tab, &line);
         }
         if let Some((tab, why)) = refused {
             shell.page_not_drawn(tab, &why);
@@ -512,6 +530,7 @@ fn context(window: &Window, config: &Config) -> Result<GlContext, String> {
         surface,
         reset_status,
         notified,
+        layer3d_told: false,
     })
 }
 

@@ -66,7 +66,15 @@ mod tests {
             "crates/vy-shell/src/shell.rs",
             "crates/vy-render/src/gl.rs",
         ]
-        .map(|p| std::fs::read_to_string(root().join(p)).unwrap())
+        .map(|p| {
+            // The code the client runs: neither its tests nor comments.
+            let s = std::fs::read_to_string(root().join(p)).unwrap();
+            let code = s.split("#[cfg(test)]\nmod tests").next().unwrap();
+            code.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
         .concat();
         for (file, least, verdicts) in [
             (
@@ -84,6 +92,7 @@ mod tests {
                 5,
                 &[
                     "GL failed",
+                    "GL cannot draw the 3D layer",
                     "3D layer drawn by the GPU",
                     "3D layer left out",
                     "3D layer drawn by the CPU",

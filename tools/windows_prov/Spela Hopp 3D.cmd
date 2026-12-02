@@ -8,7 +8,8 @@ rem
 rem Med VY_PROV_LOGG satt till en befintlig logg startas inte Vy: då läses
 rem den loggen. Så prövar arbetsflödet besluten nedan utan fönster.
 rem Strängarna som söks är klientens egna rader (crates/vy-shell/src/
-rem shell.rs, window.rs och gl.rs), och ett test i vy-shell håller dem dit.
+rem shell.rs, window.rs och gl.rs, och crates/vy-render/src/gl.rs), och
+rem ett test i vy-shell håller dem dit.
 rem Varje findstr söker en sträng: flera strängar av olika längd i samma
 rem anrop kan missas av findstr.
 cd /d "%~dp0"
@@ -27,6 +28,7 @@ echo.
 echo.
 echo ------------------------------------------------------------------
 findstr /i /c:"GL failed" "%LOGG%" >nul && goto slutade
+findstr /i /c:"GL cannot draw the 3D layer" "%LOGG%" >nul && goto klarade_inte
 findstr /i /c:"3D layer drawn by the GPU" "%LOGG%" >nul && goto kortet
 findstr /i /c:"3D layer left out" "%LOGG%" >nul && goto utelamnat
 findstr /i /c:"3D layer drawn by the CPU" "%LOGG%" >nul && goto processorn
@@ -41,6 +43,13 @@ goto slut
 echo GRAFIKKORTET SLUTADE RITA.
 echo Vy började med grafikkortet men gick under tiden över till
 echo processorn, som bara ritar en lätt värld. Skälet står i loggen.
+goto slut
+
+:klarade_inte
+echo GRAFIKKORTET KLARADE INTE 3D-LAGRET.
+echo Grafikkortet ritade sidan, men kunde inte rita världen. Då ritar
+echo processorn världen bara när den är lätt; annars visas sidan utan den.
+echo Skälet står i loggen, på raden som börjar med "GL cannot draw".
 goto slut
 
 :utelamnat
@@ -64,6 +73,7 @@ echo.
 echo Raderna ur loggen:
 findstr /i /c:"presentation:" "%LOGG%"
 findstr /i /c:"GL failed" "%LOGG%"
+findstr /i /c:"GL cannot draw the 3D layer" "%LOGG%"
 findstr /i /c:"GL not used" "%LOGG%"
 findstr /i /c:"no GL" "%LOGG%"
 findstr /i /c:"3D layer on the GPU:" "%LOGG%"

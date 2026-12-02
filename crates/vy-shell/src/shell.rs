@@ -615,6 +615,8 @@ pub struct Shell {
     layer_drawer: Option<LayerDrawer>,
     /// Which of [`LayerDrawer`]'s lines the window has said.
     layer_said: [bool; 3],
+    /// What charging that layer took on the GL path.
+    layer_charge: Option<std::time::Duration>,
     /// Where the page went in the last composition, in layer mode.
     layer: Option<LayerPlace>,
     /// The window's raster path, for the tabs' logs (devtools).
@@ -709,6 +711,7 @@ impl Shell {
             light_layers: false,
             layer_drawer: None,
             layer_said: [false; 3],
+            layer_charge: None,
             layer: None,
             raster_line: None,
             pace: crate::pace::Meter::default(),
@@ -2470,6 +2473,19 @@ impl Shell {
         self.layer_drawer
     }
 
+    /// What charging the last page frame's 3D layer took, when the GL
+    /// path drew it ([`vy_render::FrameInfo::layer_charge`]).
+    pub fn layer_charge(&self) -> Option<std::time::Duration> {
+        self.layer_charge
+    }
+
+    /// A line in a tab's log, from the window's part of the host.
+    pub fn log_host(&mut self, tab: TabId, line: &str) {
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab) {
+            tab.log(format!("[host] {line}"));
+        }
+    }
+
     /// The line for who drew the last page frame's 3D layer, once for
     /// each of them: for the window's stderr.
     pub fn take_layer_line(&mut self) -> Option<&'static str> {
@@ -2522,6 +2538,7 @@ impl Shell {
         };
         note_raster_change(tab, before);
         self.layer_drawer = layer_drawer_of(tab);
+        self.layer_charge = tab.raster.info().layer_charge;
         if note_layer_left_out(tab) {
             // The chrome was drawn before the page: the next frame shows
             // the marker.
@@ -2794,6 +2811,7 @@ impl Shell {
                             tab.rendered = Some((ppw, pph, s));
                             left_out_changed = note_layer_left_out(tab);
                             self.layer_drawer = layer_drawer_of(tab);
+                            self.layer_charge = None;
                         }
                         Err(e) => tab.log(format!("[host] display list not rendered: {e}")),
                     }
@@ -4708,27 +4726,23 @@ fn stop_explanation(reason: &str, saves: bool) -> Option<&'static str> {
     }
 }
 
-/// Log a change of the tab's raster path (the fast path gave up).
-/// Who drew the 3D layer of the tab's last frame, when its list has one.
+/// Who drew the 3D layer of the tab's last frame, when it had one that
+/// was drawn or left out.
 fn layer_drawer_of(tab: &Tab) -> Option<LayerDrawer> {
-    if tab.display_list.first() != Some(&vy_abi::op::SCENE) {
-        return None;
-    }
     let info = tab.raster.info();
-    Some(if info.layer_left_out {
-        LayerDrawer::LeftOut
-    } else if info.gpu {
-        LayerDrawer::Gpu
-    } else {
-        LayerDrawer::Cpu
-    })
+    match info.layer {
+        vy_render::LayerFate::None => None,
+        vy_render::LayerFate::LeftOut => Some(LayerDrawer::LeftOut),
+        vy_render::LayerFate::Drawn if info.gpu => Some(LayerDrawer::Gpu),
+        vy_render::LayerFate::Drawn => Some(LayerDrawer::Cpu),
+    }
 }
 
 /// Whether the page's last frame left its 3D layer out (SPEC-D.7.8), kept
 /// for the chrome and said once a page in the tab's log. True when that
 /// changed, and the chrome with it.
 fn note_layer_left_out(tab: &mut Tab) -> bool {
-    let left_out = tab.raster.info().layer_left_out;
+    let left_out = tab.raster.info().layer == vy_render::LayerFate::LeftOut;
     if left_out && !tab.layer_left_out_logged {
         tab.layer_left_out_logged = true;
         tab.log(format!(
@@ -4739,6 +4753,7 @@ fn note_layer_left_out(tab: &mut Tab) -> bool {
     std::mem::replace(&mut tab.layer_left_out, left_out) != left_out
 }
 
+/// Log a change of the tab's raster path (the fast path gave up).
 fn note_raster_change(tab: &mut Tab, before: RasterPath) {
     if tab.raster.path() != before {
         let line = format!("[host] {}", tab.raster.describe());
