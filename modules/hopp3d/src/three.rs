@@ -328,6 +328,17 @@ impl Three {
         self.items.len() + self.clouds.len() + self.cloth.len()
     }
 
+    /// The models the page holds: shared ones once.
+    #[cfg(test)]
+    pub fn living(&self) -> usize {
+        let mut models: Vec<ModelId> = self.items.iter().map(|it| it.model).collect();
+        models.extend(self.cloth.iter().map(|(_, it)| it.model));
+        models.extend(self.clouds.iter().map(|(_, _, it)| it.model));
+        models.sort_unstable();
+        models.dedup();
+        models.len()
+    }
+
     /// Everything of the course is built.
     pub fn ready(&self) -> bool {
         self.course != 0 && self.at >= self.tasks.len()
@@ -345,14 +356,15 @@ impl Three {
 
     /// Lets every model go.
     fn clear(&mut self) {
-        for it in self.items.drain(..) {
-            let _ = m3::drop_model(it.model);
-        }
-        for (_, it) in self.cloth.drain(..) {
-            let _ = m3::drop_model(it.model);
-        }
-        for (_, _, it) in self.clouds.drain(..) {
-            let _ = m3::drop_model(it.model);
+        // The coins, the hearts and each foe's parts share a model: each
+        // model is let go once (granskning 0036:3).
+        let mut models: Vec<ModelId> = self.items.drain(..).map(|it| it.model).collect();
+        models.extend(self.cloth.drain(..).map(|(_, it)| it.model));
+        models.extend(self.clouds.drain(..).map(|(_, _, it)| it.model));
+        models.sort_unstable();
+        models.dedup();
+        for model in models {
+            let _ = m3::drop_model(model);
         }
         self.grass = None;
         self.keel = None;
@@ -485,11 +497,24 @@ impl Three {
     }
 
     /// Does `task`: about what it cost, and whether it is done (the grass
-    /// and a photo's clouds take several).
+    /// and a photo's clouds take several). The trees' feet are lent to it
+    /// and come back whatever it does.
     fn run(&mut self, task: Task, world: &World, eye: V3) -> Result<(u64, bool), VyError> {
+        let feet = core::mem::take(&mut self.feet);
+        let done = self.work(task, world, eye, &feet);
+        self.feet = feet;
+        done
+    }
+
+    fn work(
+        &mut self,
+        task: Task,
+        world: &World,
+        eye: V3,
+        feet: &[models::Foot],
+    ) -> Result<(u64, bool), VyError> {
         let course = &*world.course;
         let pal = self.pal;
-        let feet = core::mem::take(&mut self.feet);
         // The eye the sea and the sky are built round: where it starts.
         let eye0 = start_eye(course);
         let e0 = d3(eye0);
@@ -512,7 +537,6 @@ impl Three {
             Task::Sea(k) => {
                 let band = models::sea_band(&pal, e0, k, SEA_BANDS);
                 if band.vertices() == 0 {
-                    self.feet = feet;
                     return Ok((0, true));
                 }
                 cost += FUEL_SEA_VERTEX * band.vertices() as u64;
@@ -523,13 +547,7 @@ impl Three {
             }
             Task::Rows(land, f, u0, u1) => {
                 let isle = self.island(course, land);
-                let mesh = isle.rows(
-                    &pal,
-                    &feet,
-                    usize::from(f),
-                    usize::from(u0),
-                    usize::from(u1),
-                );
+                let mesh = isle.rows(&pal, feet, usize::from(f), usize::from(u0), usize::from(u1));
                 cost += FUEL_FACE_VERTEX * mesh.vertices() as u64;
                 let m = if f == 2 {
                     material(Some(GRASS), 0.04)
@@ -749,7 +767,6 @@ impl Three {
                 cost += CLOTH_FUEL * made as u64;
             }
         }
-        self.feet = feet;
         Ok((cost, done))
     }
 
@@ -1473,7 +1490,7 @@ fn split(mesh: Mesh) -> Vec<Mesh> {
     let mut chunk = Mesh::default();
     let mut n = 0;
     for part in mesh.parts {
-        if n + part.p.len() > 65_536 {
+        if n > 0 && n + part.p.len() > 65_536 {
             out.push(core::mem::take(&mut chunk));
             n = 0;
         }
@@ -1580,7 +1597,7 @@ fn upload(mesh: &Mesh) -> Result<(ModelId, u32, V3, f32, u64), VyError> {
     // The farthest corner of the box: a sphere round all of it.
     let e: V3 = core::array::from_fn(|a| (hi[a] - lo[a]) / 2.0);
     let radius = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
-    let id = m3::upload_bytes(&bytes)?;
+    let id = m3::upload(&bytes)?;
     Ok((id, (k / 3) as u32, centre, radius, bytes.len() as u64))
 }
 

@@ -1881,7 +1881,8 @@ fn hopp_keeps_the_budget_through_a_run(name: &'static str) {
 /// some hundred frames within a share of the budget, and then draws as
 /// much as fits in its share ([`DRAW_FUEL`] in `modules/hopp3d`), and a
 /// new cloud or a flag's cloth on top. Every frame keeps the budget, the
-/// rasterizer keeps its own, and once the course is built the page's
+/// rasterizer keeps its own in the middle of the run and at its end, and
+/// once the course is built the page's
 /// reckoning in its line (which it makes from what it drew and counted,
 /// measured) is never more than ten hundredths of the budget under what
 /// the runtime charged, nor eight over.
@@ -1974,6 +1975,9 @@ fn spec_5_3_3_hopp3d_keeps_the_budget_through_a_run() {
             }
             go(&mut page, "a jump", kind::KEY_DOWN, key::SPACE, 8);
             go(&mut page, "the key let go", kind::KEY_UP, key::SPACE, 8);
+            if round == 10 {
+                page.raster("some of the run");
+            }
         }
         assert!(
             drawn >= 250,

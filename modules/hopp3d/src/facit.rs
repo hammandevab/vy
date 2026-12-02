@@ -527,10 +527,12 @@ mod tests {
 
     /// The page's models of the facit's frame are the script's, draw for
     /// draw and vertex for vertex: the same names, sizes, matrices,
-    /// materials and indices, positions and image coordinates within
-    /// 10⁻⁵ of their size, normals within 10⁻⁴, colours within a step of
-    /// 255. The script's frame is `scen.bin`, which `tools/koncept3d/scen.py`
-    /// writes with numpy:
+    /// materials, indices and colours, positions and image coordinates
+    /// within 10⁻⁵ of their size, normals within 10⁻⁴. These are the models
+    /// as [`build`] assembles them whole; the page builds the same ones in
+    /// pieces, and `the_photo_draws_the_facits_triangles` holds what those
+    /// add up to. The script's frame is `scen.bin`, which
+    /// `tools/koncept3d/scen.py` writes with numpy:
     ///
     /// ```sh
     /// python3 tools/koncept3d/scen.py /tmp/scen.bin
@@ -612,7 +614,7 @@ mod tests {
                     worst[0] = worst[0].max(pos);
                     worst[1] = worst[1].max(normal);
                     assert!(
-                        pos <= 1e-5 && normal <= 1e-4 && colour <= 1.0,
+                        pos <= 1e-5 && normal <= 1e-4 && colour == 0.0,
                         "{name}: vertex {v}: {a:?} against {b:?}"
                     );
                 }

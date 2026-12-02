@@ -175,9 +175,9 @@ hel sida som exempel.
 ### 3D-lagret: modeller, en scen och ritningar (ABI 1.1)
 
 `vy_sdk::m3` ritar ett 3D-lager under resten av listan (SPEC bilaga D.4–D.7). En modell laddas
-upp en gång med `m3::upload` och ritas sedan varje frame med `Frame::scene` först i listan och
-en `Frame::mesh` per ritning, med en matris som placerar den. Klienten har djupbuffert, fyra
-prover per pixel, ljus, solens skuggor och dimma; sidan sorterar ingenting.
+upp en gång med `m3::upload(&model.to_bytes())` och ritas sedan varje frame med `Frame::scene`
+först i listan och en `Frame::mesh` per ritning, med en matris som placerar den. Klienten har
+djupbuffert, fyra prover per pixel, ljus, solens skuggor och dimma; sidan sorterar ingenting.
 
 - **Uppladdningen kostar 4 bränsle per byte** av modellen, och en hörna är 36 byte. En stor värld
   laddas därför upp **över flera frames**, inte i `vy_init`: där gäller bara gränsen per anrop
@@ -187,9 +187,9 @@ prover per pixel, ljus, solens skuggor och dimma; sidan sorterar ingenting.
   2 ms kvar för resten av sidan. Rita inte det ögat inte ser.
 - **Lagret räknas också mot bildens budget i pixlar** (SPEC-D.4.1). Det som inte ryms ritas inte,
   och bilden räknas som för dyr.
-- **En sida som skriver modellens byte själv** (SPEC-D.5.1) laddar upp dem med
-  `m3::upload_bytes`; `m3::upload` gör samma sak med en `Model`. Att skriva byten direkt sparar
-  en kopia, vilket märks när en värld om miljontals hörn byggs inom budget.
+- **`m3::upload` tar modellens byte** som SPEC-D.5.1 lägger dem: `Model::to_bytes`, eller byte
+  som sidan skriver själv. Att skriva dem direkt sparar en kopia, vilket märks när en värld om
+  miljontals hörn byggs inom budget, som i `modules/hopp3d`.
 - **Det som rör sig får en ny matris**, inte en ny modell. Ladda upp en modell igen bara när dess
   form ändras, och släpp den gamla med `m3::drop_model`.
 

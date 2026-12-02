@@ -90,8 +90,8 @@ const FRAME_FUEL: u32 = 8_000_000;
 const FRAME_BASE: u64 = 690_000;
 /// Looking at a model for whether it is seen, measured.
 const LOOK_FUEL: u64 = 490;
+/// The level of graphics the page starts on.
 const LEVEL_FIRST: u8 = 5;
-/// How long the spring stays out after it has thrown.
 /// The eye: this far behind and above what the camera looks at, which is
 /// a little above and ahead of the figure. 9 back and 4.8 up is the tilt
 /// of 8 in 15 that `view` has.
@@ -411,6 +411,7 @@ impl Page {
 
     /// Choose the course a run starts on: it is shown behind the card.
     fn choose(&mut self, pick: u8) {
+        self.photo = None;
         self.pick = pick.clamp(1, COURSES);
         self.enter(self.pick, world::HEARTS);
     }
@@ -424,6 +425,7 @@ impl Page {
     /// The main thing of the card: start the run, go on after a pause,
     /// go to the next course, or back to choose a course.
     fn go(&mut self) {
+        self.photo = None;
         match self.phase {
             Phase::Ready => {
                 self.began = self.world.course.number;
@@ -1007,6 +1009,38 @@ impl App for Page {
             }
             _ => {}
         }
+        // A photo is a still of the first course, drawn whole: only Esc,
+        // which goes back, and F and N, which change it, do anything. A
+        // course or a run under it would draw a world with nothing left
+        // out, which no frame's budget holds (granskning 0036:1).
+        if let Some(shown) = self.photo {
+            if let Event::KeyDown {
+                code,
+                repeat: false,
+                ..
+            } = event
+            {
+                match code {
+                    key::ESCAPE => {
+                        self.choose(self.pick);
+                        return true;
+                    }
+                    KEY_F | KEY_N => {
+                        let photo = if code == KEY_F {
+                            Photo::Hopp
+                        } else {
+                            Photo::Near
+                        };
+                        if photo != shown {
+                            self.photo(photo);
+                        }
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+            return false;
+        }
         // A press with the pointer is not the keyboard's doing, whatever
         // has the focus: a button that already had it gets no FOCUS for
         // the click (granskning 0022, U1).
@@ -1079,20 +1113,14 @@ impl App for Page {
                 (Phase::Cleared | Phase::Over, key::SPACE) if !self.by_keys => {
                     ui.take();
                 }
-                // Before a run F and N show the facit's photos, and Esc
-                // goes back from them.
+                // Before a run F and N show the facit's photos (Esc goes
+                // back from them, above).
                 (Phase::Ready, KEY_F | KEY_N) if !repeat => {
                     self.photo(if code == KEY_F {
                         Photo::Hopp
                     } else {
                         Photo::Near
                     });
-                    ui.take();
-                    ui.set_redraw();
-                }
-                (Phase::Ready, key::ESCAPE) if self.photo.is_some() => {
-                    self.photo = None;
-                    self.choose(self.pick);
                     ui.take();
                     ui.set_redraw();
                 }

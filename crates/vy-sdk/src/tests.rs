@@ -1740,16 +1740,16 @@ fn spec_d_5_1_the_3d_layer_through_the_sdk() {
     assert_eq!(&bytes[44..48], &1.0f32.to_le_bytes());
     assert_eq!(&bytes[76..80], &[0, 255, 0, 0]);
     assert_eq!(&bytes[116..], &[0, 0, 1, 0, 2, 0]);
-    let id = m3::upload(&model).unwrap();
+    let id = m3::upload(&bytes).unwrap();
     assert_eq!(id.get(), 1);
     let mut broken = model.clone();
     broken.indices[2] = 3;
-    assert_eq!(m3::upload(&broken), Err(VyError::Arg));
-    // The same bytes written by the page itself.
-    let again = m3::upload_bytes(&bytes).unwrap();
+    assert_eq!(m3::upload(&broken.to_bytes()), Err(VyError::Arg));
+    // The same bytes again: a model of its own.
+    let again = m3::upload(&bytes).unwrap();
     assert_eq!(again.get(), 2);
     assert_eq!(m3::drop_model(again), Ok(()));
-    assert_eq!(m3::upload_bytes(&bytes[..10]), Err(VyError::Arg));
+    assert_eq!(m3::upload(&bytes[..10]), Err(VyError::Arg));
     let scene = Scene {
         view: Mesh::IDENTITY,
         focal: 100.0,

@@ -33,6 +33,13 @@ const FACIT: [(&str, &str); 2] = [
 const LOOK_LIMIT: f64 = 0.005;
 const LOOK_STEP: u8 = 16;
 
+/// The conformance goldens are drawn by Vy's reference in software
+/// (SPEC-D.7.7), which is at 0.010 and 0.020 % of the facit; they are
+/// held to the limit `koncept3d.yml` holds the reference to, a tenth of
+/// [`LOOK_LIMIT`], so that a golden without the figure fails (granskning
+/// 0036:2).
+const GOLDEN_LIMIT: f64 = 0.0005;
+
 /// The share of pixels of `a` and `b` that differ by more than `step` in
 /// some colour channel; 1 when their sizes differ.
 fn differ_by_more_than(a: &RgbaImage, b: &RgbaImage, step: u8) -> f64 {
@@ -95,7 +102,7 @@ fn the_look_of_a_frame_is_measured() {
 
 /// The 3D layer is done when Hopp's first course drawn through it looks
 /// like the facit: its two conformance cases have goldens, and each is
-/// within [`LOOK_LIMIT`] of its facit. The cases draw the 3D layer alone,
+/// within [`GOLDEN_LIMIT`] of its facit. The cases draw the 3D layer alone,
 /// as the facit is: the page's display list (Hopp's bars) is empty in them.
 /// The conformance gate then holds the client to the goldens, which
 /// `modules/hopp3d` draws with the keys F and N.
@@ -111,11 +118,11 @@ fn the_3d_layer_draws_the_facit() {
         let ours = RgbaImage::decode_png(&bytes).unwrap();
         let d = differ_by_more_than(&ours, &facit(name), LOOK_STEP);
         assert!(
-            d <= LOOK_LIMIT,
+            d <= GOLDEN_LIMIT,
             "{golden}: {:.3} % of pixels differ from docs/3d-lager/facit/{name} by more than \
-             {LOOK_STEP} (at most {:.1} %)",
+             {LOOK_STEP} (at most {:.2} %)",
             d * 100.0,
-            LOOK_LIMIT * 100.0
+            GOLDEN_LIMIT * 100.0
         );
     }
 }

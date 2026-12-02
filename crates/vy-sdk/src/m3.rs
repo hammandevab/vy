@@ -109,16 +109,12 @@ impl Model {
     }
 }
 
-/// `m3_model` for a [`Model`]: [`upload_bytes`] of [`Model::to_bytes`].
-pub fn upload(model: &Model) -> Result<ModelId, VyError> {
-    upload_bytes(&model.to_bytes())
-}
-
-/// `m3_model`: uploads a model laid out as SPEC-D.5.1 says, which a page
-/// may write itself, and returns its id. `Arg` for what is not a model,
-/// `Quota` past 4 096 living models or 64 MiB (SPEC-D.4.4). Costs 4 fuel a
-/// byte (SPEC-D.4.5).
-pub fn upload_bytes(bytes: &[u8]) -> Result<ModelId, VyError> {
+/// `m3_model`: uploads a model laid out as SPEC-D.5.1 says and returns
+/// its id. The bytes are [`Model::to_bytes`], or what a page that builds
+/// a large world writes itself without a [`Model`] in between. `Arg` for
+/// what is not a model, `Quota` past 4 096 living models or 64 MiB
+/// (SPEC-D.4.4). Costs 4 fuel a byte (SPEC-D.4.5).
+pub fn upload(bytes: &[u8]) -> Result<ModelId, VyError> {
     if bytes.len() > m3::MAX_MODEL_BYTES as usize {
         return Err(VyError::Arg);
     }

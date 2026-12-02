@@ -55,13 +55,16 @@ fn the_photo_draws_the_facits_triangles() {
     std::println!("built and drawn in {frames} frames");
 }
 
-/// Every course is built, and its first frame at the highest level draws
-/// at most the game's share ([`three::DRAW_FUEL`]), with every model
-/// within the limits of a list and an instance (SPEC-D.4.3, SPEC-D.4.4).
+/// Every course is built, one after the other on the same page, and its
+/// first frame at the highest level draws at most the game's share
+/// ([`three::DRAW_FUEL`]), with every model within the limits of a list
+/// and an instance (SPEC-D.4.3, SPEC-D.4.4). The models of the course
+/// before are let go, each once: `run` holds that the host refused
+/// nothing, and the host holds as many as the page does.
 #[test]
 fn every_course_is_built_and_drawn_within_the_limits() {
+    let mut p = page(1280.0, 800.0);
     for number in 1..=crate::course::COURSES {
-        let mut p = page(1280.0, 800.0);
         p.choose(number);
         let frames = run(&mut p, 5_000);
         assert!(p.three.ready(), "course {number}: built in {frames} frames");
@@ -77,14 +80,15 @@ fn every_course_is_built_and_drawn_within_the_limits() {
             "course {number}: {} triangles in {meshes} meshes",
             p.three.drawn
         );
+        let living = mock::with(|h| h.models.len());
+        assert!(living < 4_096, "course {number}: {living} models");
+        assert_eq!(living, p.three.living(), "course {number}");
         std::println!(
             "course {number}: {frames} frames, {} models, {} triangles in {meshes} meshes, {} left out",
             p.three.count(),
             p.three.drawn,
             p.three.dropped
         );
-        let living = mock::with(|h| h.models.len());
-        assert!(living < 4_096, "course {number}: {living} models");
     }
 }
 
@@ -125,4 +129,38 @@ fn the_photo_draws_the_same_twice() {
             > 50
     );
     assert_eq!(first, second);
+}
+
+/// A photo is a still of the first course: the arrows, Space, Enter and a
+/// click do nothing under it, so that no course or run is drawn whole,
+/// with nothing left out (granskning 0036:1). F and N change it, and Esc
+/// goes back to the course that was chosen.
+#[test]
+fn a_photo_takes_only_esc_f_and_n() {
+    let mut p = page(1280.0, 800.0);
+    press(&mut p, key::RIGHT);
+    press(&mut p, key::RIGHT);
+    assert_eq!(p.pick, 3);
+    assert!(press(&mut p, KEY_F));
+    for code in [key::RIGHT, key::LEFT, key::SPACE, key::ENTER, KEY_1] {
+        assert!(!press(&mut p, code), "key {code:#x}");
+    }
+    let click = Event::PointerDown {
+        x: 640.0,
+        y: 400.0,
+        button: button::PRIMARY,
+        modifiers: Modifiers::default(),
+    };
+    assert!(!p.event(click));
+    assert_eq!(
+        (p.photo, p.phase, p.pick, p.world.course.number),
+        (Some(Photo::Hopp), Phase::Ready, 3, 1)
+    );
+    assert!(press(&mut p, KEY_N));
+    assert_eq!(p.photo, Some(Photo::Near));
+    assert!(press(&mut p, key::ESCAPE));
+    assert_eq!(
+        (p.photo, p.phase, p.world.course.number),
+        (None, Phase::Ready, 3)
+    );
 }
