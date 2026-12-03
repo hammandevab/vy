@@ -1,5 +1,6 @@
-//! The courses: five places, what stands still in each, what moves and
-//! what makes it move, where the two meet and where they are going.
+//! The courses: fifteen places, what stands still in each, what moves and
+//! what makes it move, who walks about there, where the two meet and
+//! where they are going.
 //!
 //! A course runs away from the eye along z, level or upwards: what is
 //! behind the dogs is then never in the way of the eye. A dog jumps 1.7
@@ -11,13 +12,15 @@
 //! The places are on the ground, each its own: a garden with a stream
 //! and a pond, a harbour of piers at sunset, a house whose floor belongs
 //! to the cleaning robots, the roofs of a town at night, and a mountain
-//! in snow.
+//! in snow. Then ten more (`more`), where someone lives: a park, a
+//! beach, a farm, a fairground, a forest, a mine, a bay in winter, a
+//! railway station, a factory, and the workshop of the largest robot.
 
 use crate::math::{Aabb, V3};
 use alloc::vec::Vec;
 
 /// How many courses there are.
-pub const COURSES: u8 = 5;
+pub const COURSES: u8 = 15;
 /// The wires a course may have: a button and what it moves share one,
 /// and are painted in its colour.
 pub const CHANNELS: usize = 5;
@@ -71,6 +74,21 @@ pub enum Skin {
     Roof,
     /// Snow on rock.
     Snow,
+    Sand,
+    /// Bales of straw.
+    Hay,
+    /// Trodden earth: a farmyard, a path in a forest.
+    Dirt,
+    /// The rock of a mine.
+    Rock,
+    /// A floe.
+    Ice,
+    /// Gravel with rails on it.
+    Track,
+    /// The floor of a factory.
+    Metal,
+    /// A belt that runs: its top carries what stands on it.
+    Belt,
     /// A floor in one dog's colour: it carries that dog and is air to
     /// the other.
     Only(Who),
@@ -111,6 +129,8 @@ pub enum Kind {
     /// A cleaning robot: a dog that touches it while it runs is back at
     /// the meeting place. Stopped, it is something to stand on.
     Robot,
+    /// A barrier that comes up out of the floor, too high to climb.
+    Barrier,
 }
 
 /// Something that moves between two places.
@@ -161,12 +181,71 @@ pub enum Harm {
     Thorns,
     /// A stove that is on, its top at the top of the zone.
     Heat,
+    /// Molten rock, its top at the top of the zone.
+    Lava,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Zone {
     pub at: Aabb,
     pub harm: Harm,
+}
+
+/// Who walks about in a course. A dog that touches one from the side is
+/// back at the meeting place; a dog that comes down on one from above
+/// has squashed it, and bounces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MobKind {
+    /// Goes between its `a` and its `b`, or sleeps where it is.
+    Walker,
+    /// Runs after the dog that comes into its yard, whose corners are
+    /// its `a` and its `b`.
+    Chaser,
+    /// Too tall to jump onto from the ground: from the other's head.
+    Tall,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mob {
+    pub kind: MobKind,
+    /// The middle of its feet at the two ends of its walk.
+    pub a: V3,
+    pub b: V3,
+    pub speed: f32,
+    /// It wears this dog's scarf: only that dog squashes it, and the
+    /// other bounces off it.
+    pub only: Option<Who>,
+    /// It sleeps out of sight until the boss has been hit this often.
+    pub wakes: u8,
+}
+
+/// A block whose top runs: what stands on it is carried along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Belt {
+    pub block: u16,
+    /// Units a second along x and z.
+    pub vel: [f32; 2],
+    /// It stands still while this wire is on.
+    pub stop: Option<u8>,
+}
+
+/// The largest robot, in its yard. It runs at the dog it finds on its
+/// floor; run into a barrier it is dazed and can be stood on, and what
+/// then comes down on the button on its top, from the other's head, is a
+/// hit. Three hits and it is done.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Boss {
+    /// Where it waits: the middle of its underside.
+    pub home: V3,
+    /// The floor it keeps to.
+    pub yard: Aabb,
+    /// The barriers (movers) that stop it before its first and its
+    /// second hit; each is broken by the run that ends in it.
+    pub traps: [u16; 2],
+    /// The wire that cuts its power before the third.
+    pub cut: u8,
+    /// The wire it lets go of when it is done: what holds the way out.
+    pub done: u8,
 }
 
 /// Something to look at that nobody reaches.
@@ -186,6 +265,8 @@ pub enum PropKind {
     Peak,
     /// A window on a wall of a room, facing the middle of it.
     Window,
+    /// A striped tent or a parasol, `size` wide.
+    Tent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -206,6 +287,10 @@ pub enum Sky {
     Night,
     /// A bright day over snow.
     Snow,
+    /// Under trees when the sun is nearly down.
+    Dusk,
+    /// Lamps far apart under rock.
+    Cave,
 }
 
 /// What lies under everything, as far as the eye sees: a pond, the sea,
@@ -238,6 +323,12 @@ pub struct Course {
     pub props: Vec<Prop>,
     /// Below this a dog has fallen.
     pub floor: f32,
+    pub mobs: Vec<Mob>,
+    /// The colours of those who walk about here: the walkers, the
+    /// chasers and the tall.
+    pub critter: [[u8; 3]; 3],
+    pub belts: Vec<Belt>,
+    pub boss: Option<Boss>,
 }
 
 /// From and to along an axis.
@@ -261,6 +352,10 @@ impl Course {
             hints: Vec::new(),
             props: Vec::new(),
             floor,
+            mobs: Vec::new(),
+            critter: [[0x9A, 0x6E, 0x4C]; 3],
+            belts: Vec::new(),
+            boss: None,
         }
     }
 
@@ -360,6 +455,59 @@ impl Course {
         });
     }
 
+    /// A barrier `high` over `x` and `z`, down in the floor at `floor`
+    /// until its wire is on. Its number among the movers.
+    fn barrier(&mut self, channel: u8, x: Span, z: Span, floor: f32, high: f32) -> u16 {
+        self.movers.push(Mover {
+            size: [x.1 - x.0, high, z.1 - z.0],
+            a: [x.0, floor - high - 0.03, z.0],
+            b: [x.0, floor, z.0],
+            out: 7.0,
+            back: 7.0,
+            drive: Drive::Hold(channel),
+            kind: Kind::Barrier,
+        });
+        (self.movers.len() - 1) as u16
+    }
+
+    /// One who walks between (`from`, `z0`) and (`to`, `z1`) on ground at
+    /// `y`; with no speed it sleeps at the first.
+    fn mob(&mut self, kind: MobKind, a: (f32, f32), b: (f32, f32), y: f32, speed: f32) {
+        self.mobs.push(Mob {
+            kind,
+            a: [a.0, y, a.1],
+            b: [b.0, y, b.1],
+            speed,
+            only: None,
+            wakes: 0,
+        });
+    }
+
+    /// The last one put in wears `who`'s scarf.
+    fn scarf(&mut self, who: Who) {
+        if let Some(m) = self.mobs.last_mut() {
+            m.only = Some(who);
+        }
+    }
+
+    /// The last one put in sleeps until the boss has been hit `hits`
+    /// times.
+    fn wakes(&mut self, hits: u8) {
+        if let Some(m) = self.mobs.last_mut() {
+            m.wakes = hits;
+        }
+    }
+
+    /// The last block put in is a belt that runs at `vel`, and stands
+    /// while the wire `stop` is on.
+    fn belt(&mut self, vel: [f32; 2], stop: Option<u8>) {
+        self.belts.push(Belt {
+            block: (self.blocks.len() - 1) as u16,
+            vel,
+            stop,
+        });
+    }
+
     fn spot(&mut self, x: f32, z: f32, y: f32) {
         self.spots.push([x, y, z]);
     }
@@ -413,6 +561,16 @@ impl Course {
             3 => house(),
             4 => roofs(),
             5 => mountain(),
+            6 => more::park(),
+            7 => more::beach(),
+            8 => more::farm(),
+            9 => more::fair(),
+            10 => more::forest(),
+            11 => more::mine(),
+            12 => more::bay(),
+            13 => more::station(),
+            14 => more::factory(),
+            15 => more::workshop(),
             _ => garden(),
         }
     }
@@ -430,6 +588,10 @@ const YELLOW: u8 = 0;
 const CYAN: u8 = 1;
 const PINK: u8 = 2;
 const LIME: u8 = 3;
+/// The wire nobody stands on: what the boss holds shut.
+const WHITE: u8 = 4;
+
+mod more;
 
 /// 1, a garden: a stream to jump, a pond with a bridge that a button
 /// holds out, a terrace too high for one and a lift, and two buttons

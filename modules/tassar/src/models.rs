@@ -2,7 +2,7 @@
 //! stands around. The page works them out itself, of boxes with rounded
 //! edges, slabs, discs and cones, with a colour at every corner.
 
-use crate::course::{Kind, Mover, Who};
+use crate::course::{Kind, MobKind, Mover, Who};
 use crate::math::{
     self, chance, cos, mul, place, shift, sin, sqrt, turn, turn_x, turn_z, Aabb, M34, V3,
 };
@@ -400,6 +400,17 @@ pub fn mover(m: &Mover, trim: Rgb) -> Model {
                 b.side(&inner, 1, true, STONE[0]);
             }
         }
+        Kind::Barrier => {
+            // Steel in warning stripes, a rim in the wire's colour.
+            banded(
+                &mut b,
+                &at,
+                (0.18, trim),
+                [[0xF2, 0xC2, 0x3C], [0x2E, 0x30, 0x3C]],
+                0.34,
+            );
+            b.side(&at, 1, true, trim);
+        }
         Kind::Robot => {
             let mid = [0.5 * m.size[0], 0.0, 0.5 * m.size[2]];
             let r = 0.5 * m.size[0];
@@ -458,6 +469,209 @@ fn chequered_planks(b: &mut Build, at: &Aabb) {
             WOOD[n % 2],
         );
     }
+}
+
+// ----- Those who walk about -----
+
+/// One who walks about, its feet on the origin and its nose towards +z,
+/// in white and greys for the page to tint with the colour of the place.
+pub fn critter(kind: MobKind) -> Model {
+    let mut b = Build::new();
+    let light: Rgb = [0xFF, 0xFF, 0xFF];
+    let dark: Rgb = [0x8C, 0x8C, 0x8C];
+    let foot: Rgb = [0x5A, 0x5A, 0x5A];
+    match kind {
+        MobKind::Walker => {
+            // Low and round, spines on its back, four feet.
+            b.round([0.0, 0.44, 0.0], [0.44, 0.34, 0.5], 0.33, |p, _| {
+                if p[1] < -0.1 {
+                    dark
+                } else {
+                    light
+                }
+            });
+            for (x, z) in [
+                (0.0, -0.3),
+                (-0.22, -0.12),
+                (0.22, -0.12),
+                (0.0, 0.02),
+                (-0.2, 0.16),
+                (0.2, 0.16),
+            ] {
+                let lean = shift([x, 0.66, z]);
+                b.with(mul(&lean, &turn_x(-0.5)), |b| {
+                    b.cone([0.0; 3], 0.11, 0.3, 6, dark, foot);
+                });
+            }
+            for (x, z) in [(-0.26, 0.28), (0.26, 0.28), (-0.26, -0.28), (0.26, -0.28)] {
+                b.disc([x, 0.0, z], 0.12, 0.14, 8, foot, foot);
+            }
+        }
+        MobKind::Chaser => {
+            // An egg on two feet, a crest and a tail.
+            b.round([0.0, 0.52, 0.0], [0.4, 0.42, 0.44], 0.38, |p, _| {
+                if p[1] < -0.12 {
+                    dark
+                } else {
+                    light
+                }
+            });
+            for x in [-0.14f32, 0.0, 0.14] {
+                b.cone([x, 0.88, -0.05], 0.09, 0.26, 6, dark, foot);
+            }
+            b.with(mul(&shift([0.0, 0.5, -0.4]), &turn_x(-1.0)), |b| {
+                b.cone([0.0; 3], 0.16, 0.36, 6, light, dark);
+            });
+            for x in [-0.2f32, 0.2] {
+                b.disc([x, 0.0, 0.08], 0.13, 0.12, 8, foot, foot);
+            }
+        }
+        MobKind::Tall => {
+            // Three lumps on each other, and two arms.
+            b.round([0.0, 0.56, 0.0], [0.6, 0.56, 0.6], 0.5, |_, _| light);
+            b.round([0.0, 1.38, 0.0], [0.47, 0.44, 0.47], 0.4, |_, _| light);
+            b.round([0.0, 1.98, 0.0], [0.36, 0.32, 0.36], 0.3, |_, _| light);
+            for side in [-1.0f32, 1.0] {
+                b.with(
+                    mul(&shift([side * 0.4, 1.5, 0.0]), &turn_z(-side * 0.9)),
+                    |b| {
+                        b.disc([0.0; 3], 0.05, 0.62, 5, foot, foot);
+                    },
+                );
+            }
+        }
+    }
+    b.model
+}
+
+/// The face of one who walks about: its eyes and its nose, in their own
+/// colours.
+pub fn critter_face(kind: MobKind) -> Model {
+    let mut b = Build::new();
+    let (y, z, apart, size) = match kind {
+        MobKind::Walker => (0.5, 0.44, 0.17, 0.085),
+        MobKind::Chaser => (0.66, 0.38, 0.15, 0.08),
+        MobKind::Tall => (2.04, 0.31, 0.14, 0.075),
+    };
+    for side in [-1.0f32, 1.0] {
+        b.lump([side * apart, y, z], [size; 3], [0xFF, 0xFF, 0xFF]);
+        b.lump(
+            [side * apart, y - 0.005, z + size * 0.62],
+            [size * 0.55; 3],
+            [0x1A, 0x18, 0x1E],
+        );
+    }
+    match kind {
+        MobKind::Walker => b.lump([0.0, 0.4, 0.52], [0.07, 0.06, 0.07], [0x2A, 0x22, 0x26]),
+        MobKind::Chaser => {
+            b.with(mul(&shift([0.0, 0.54, 0.38]), &turn_x(1.5)), |b| {
+                b.cone(
+                    [0.0; 3],
+                    0.1,
+                    0.26,
+                    6,
+                    [0xF4, 0x9A, 0x2A],
+                    [0xE0, 0x7C, 0x1C],
+                );
+            });
+        }
+        MobKind::Tall => {
+            b.with(mul(&shift([0.0, 1.94, 0.32]), &turn_x(1.5)), |b| {
+                b.cone(
+                    [0.0; 3],
+                    0.07,
+                    0.32,
+                    6,
+                    [0xF4, 0x8A, 0x2A],
+                    [0xE0, 0x6C, 0x1C],
+                );
+            });
+            for y in [1.2f32, 1.42, 1.64] {
+                b.lump([0.0, y, 0.45], [0.055; 3], [0x2A, 0x22, 0x26]);
+            }
+        }
+    }
+    b.model
+}
+
+/// The hat of one that is a dog's own: white, for the page to tint with
+/// the dog's colour. It stands on the origin.
+pub fn hat() -> Model {
+    let mut b = Build::new();
+    b.disc([0.0; 3], 0.3, 0.05, 12, [0xFF; 3], [0xE0; 3]);
+    b.cone([0.0, 0.05, 0.0], 0.2, 0.42, 10, [0xFF; 3], [0xFF; 3]);
+    b.lump([0.0, 0.5, 0.0], [0.07; 3], [0xFF; 3]);
+    b.model
+}
+
+// ----- The boss -----
+
+/// The largest robot, its underside on the origin and its front towards
+/// +z; 2.48 tall, and the button makes it 2.6.
+pub fn boss() -> Model {
+    let mut b = Build::new();
+    let r = crate::world::BOSS_HALF;
+    let (black, steel, pale): (Rgb, Rgb, Rgb) =
+        ([0x26, 0x28, 0x34], [0x6E, 0x74, 0x8C], [0x9A, 0xA0, 0xB6]);
+    b.disc([0.0, 0.06, 0.0], r, 0.42, 24, black, black);
+    b.disc(
+        [0.0, 0.48, 0.0],
+        r * 0.95,
+        1.1,
+        24,
+        steel,
+        [0x58, 0x5E, 0x76],
+    );
+    b.disc([0.0, 1.58, 0.0], r * 0.86, 0.5, 24, pale, steel);
+    b.disc(
+        [0.0, 2.08, 0.0],
+        r * 0.7,
+        0.4,
+        24,
+        steel,
+        [0x58, 0x5E, 0x76],
+    );
+    // A bumper at its front, in warning stripes, and a mouth.
+    for (n, a) in [-0.6f32, -0.36, -0.12, 0.12, 0.36, 0.6]
+        .into_iter()
+        .enumerate()
+    {
+        let c = if n % 2 == 0 {
+            [0xF2, 0xC2, 0x3C]
+        } else {
+            [0x2E, 0x30, 0x3C]
+        };
+        b.with(turn_y_about(a), |b| {
+            let plate = Aabb {
+                min: [-0.17, 0.5, r * 0.95 - 0.02],
+                max: [0.17, 0.82, r * 0.95 + 0.07],
+            };
+            b.slab(&plate, c, c, c);
+        });
+    }
+    let mouth = Aabb {
+        min: [-0.55, 0.14, r - 0.02],
+        max: [0.55, 0.34, r + 0.05],
+    };
+    b.slab(
+        &mouth,
+        [0x10, 0x10, 0x16],
+        [0x10, 0x10, 0x16],
+        [0x10, 0x10, 0x16],
+    );
+    b.model
+}
+
+fn turn_y_about(a: f32) -> M34 {
+    math::turn_y(a)
+}
+
+/// The button on top of the boss: white, for the page to tint. Its
+/// underside is on the origin.
+pub fn boss_button() -> Model {
+    let mut b = Build::new();
+    b.disc([0.0; 3], 0.62, 0.12, 20, [0xFF; 3], [0xD0; 3]);
+    b.model
 }
 
 /// The lamp on a robot: white, for the page to tint red or green.

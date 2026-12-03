@@ -1,7 +1,7 @@
 {
   "abi": "1.1",
   "name": "Tassar",
-  "summary": "Exempelsida: ett samarbetsspel för två vid samma tangentbord, ritat genom 3D-lagret (ABI 1.1). Hundarna Kex (WASD och mellanslag) och Lakrits (piltangenterna och höger Ctrl) går på bakbenen genom fem hinderbanor som ingen klarar ensam: knappar i marken håller ut broar, kör hissar och stoppar städrobotar för kompisen, en hund kan stå på den andras huvud, och vissa golv bär bara den ena. Den som ramlar börjar om på senaste mötesplatsen. Sidan räknar fram sina modeller själv och begär ingenting.",
+  "summary": "Exempelsida: ett samarbetsspel för två vid samma tangentbord, ritat genom 3D-lagret (ABI 1.1). Hundarna Kex (WASD och mellanslag) och Lakrits (piltangenterna och höger Ctrl) går på bakbenen genom femton hinderbanor som ingen klarar ensam: knappar i marken håller ut broar, kör hissar och stoppar städrobotar för kompisen, en hund kan stå på den andras huvud, och vissa golv bär bara den ena. Från bana 6 bor det någon i banorna: de som går där tar man uppifrån, de höga bara från kompisens huvud, och den sista banan har en boss som tål tre träffar. Den som ramlar börjar om på senaste mötesplatsen. Sidan räknar fram sina modeller själv och begär ingenting.",
   "lang": "sv",
   "memory_max": 256,
   "published": "2026-12-03",

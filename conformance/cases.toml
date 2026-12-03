@@ -3477,8 +3477,8 @@ events = [
 # Sidan räknar fram sina modeller över de första bildrutorna och begär sedan en ny frame hela
 # tiden utom i paus: hundarna väntar, viftar på svansen och spelar. Varje fall har därför ett
 # bestämt antal frames, och varje händelse säger hur många frames som går före den (utan
-# after_frames körs frames så länge sidan begär dem). Fem banor på fem platser; högerpil (79)
-# före start väljer nästa.
+# after_frames körs frames så länge sidan begär dem). Femton banor på femton platser; högerpil
+# (79) före start väljer nästa. Från bana 6 bor det någon i banorna, och den sista har en boss.
 
 [[case]]
 name = "tassar-800x600@1"                          # före start: trädgården byggd på 17 frames, kortet med reglerna, hundarna väntar under det
@@ -3564,4 +3564,219 @@ events = [
   {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
   {kind = "key_down", code = 41, after_frames = 20},  # Esc: paus
   {kind = "key_up", code = 41, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-parken"                    # bana 6 i spel: igelkottarna på gräsmattan, och bortom bäcken den som sover på den gula knappen
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-parken"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-stranden"                  # bana 7 i spel: sanden, parasollerna, krabban och den orange luftmadrassen
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-stranden"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-bondgarden"                # bana 8 i spel: gårdsplanen i kvällssol, gåsen vid den gula knappen och ladan
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-bondgarden"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-tivolit"                   # bana 9 i spel: radiobilarna, tälten och husen som lyser runt tivolit om natten
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-tivolit"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-skogen"                    # bana 10 i spel: granarna i skymningen och en stock i var färg över bäcken
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-skogen"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-gruvan"                    # bana 11 i spel: gången i berget, lamporna, mullvaden och hissen
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-gruvan"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-vinterviken"               # bana 12 i spel: sälungarna i snön och isflaket
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-vinterviken"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-stationen"                 # bana 13 i spel: perrongen, spåren och tågen om natten
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-stationen"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-fabriken"                  # bana 14 i spel: hallen, bandet som går åt fel håll och den gula knappen
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-fabriken"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-verkstaden"                # bana 15 i spel: balkongen, och längst in Storsugaren som väntar
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 48
+semantic = "tassar-verkstaden"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
 ]

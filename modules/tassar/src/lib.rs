@@ -17,6 +17,11 @@
 //!   works out its models, a few a frame, and then sends a `SCENE` and a
 //!   `MESH` for every thing where it is. The game goes in steps of 4 ms
 //!   whatever the frames take (`world`).
+//! - Ten of the fifteen courses have those who walk about: touched from
+//!   the side they send a dog back, come down on from above they are
+//!   squashed; some are too tall for that except from the other's head,
+//!   and some are one dog's own. The last course has the largest robot,
+//!   which takes three hits.
 //! - It keeps nothing: no capability, and the best times live as long as
 //!   the page.
 #![cfg_attr(not(test), no_std)]
@@ -276,7 +281,34 @@ impl Page {
             &clock(w.time_ms),
             " · Fall ",
             &number(w.falls),
+            if w.boss.is_some() {
+                " · Storsugaren "
+            } else {
+                ""
+            },
+            &w.boss.map_or(String::new(), |b| {
+                cat(&[&number(u32::from(b.hits)), " av 3"])
+            }),
         ])
+    }
+
+    /// The line for the boss's yard, once the two are near it: what to
+    /// do about it now.
+    fn boss_hint(&self, front: f32) -> Option<&'static str> {
+        let (def, b) = self.world.course.boss.zip(self.world.boss)?;
+        if front < def.yard.min[2] - 5.0 {
+            return None;
+        }
+        let stunned = b.mood == world::Mood::Stunned;
+        Some(match (b.mood, b.hits, stunned) {
+            (world::Mood::Done, _, _) => "Storsugaren står still. Vägen till kojan är öppen!",
+            (_, 0, false) => "Storsugaren kör på den som står på golvet. Lura den: en hund håller en knapp vid väggen, gul eller turkos, så att dess spärr åker upp. Den andra ställer sig på golvet bakom spärren.",
+            (_, 0, true) => "Den är yr! Upp på kompisens huvud och hoppa ner på knappen på dess tak.",
+            (_, 1, false) => "En gång till, med spärren på andra sidan: den första är trasig. Akta er för småttingarna på golvet!",
+            (_, 1, true) => "Den är yr! Knappen på taket är blå: Lakrits upp på Kex huvud och ner på knappen.",
+            (_, _, false) => "Spärrarna är trasiga. Bryt strömmen: en hund på var rosa knapp. Sedan har ni bråttom!",
+            (_, _, true) => "Strömmen är bruten! Knappen på taket är orange: Kex upp på Lakrits huvud och ner på knappen.",
+        })
     }
 
     fn hud(&self, f: &mut Frame, l: &Layout) -> Result<(), VyError> {
@@ -336,7 +368,10 @@ impl Page {
         // The line is for where the one in front is: what is to be
         // done there is done by the two of them.
         let front = self.world.dogs[0].pos[2].max(self.world.dogs[1].pos[2]);
-        let Some(text) = self.world.course.hint_at(front) else {
+        let Some(text) = self
+            .boss_hint(front)
+            .or_else(|| self.world.course.hint_at(front))
+        else {
             return Ok(());
         };
         let room = (l.window.w - 48.0).min(680.0);

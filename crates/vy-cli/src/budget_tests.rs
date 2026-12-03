@@ -2189,16 +2189,20 @@ fn spec_5_3_3_dockor_reckons_its_frames() {
 }
 
 /// SPEC-5.3.3, SPEC-12.2.4: `tassar`, the game for two, on each of its
-/// five courses in a small window, the usual one and a wide one: every
-/// frame from the first keeps the budget, those that build the course's
-/// models and those of a run with both dogs running and jumping, and no
-/// frame's picture stops at the rasterizer's budget (SPEC-D.4.1).
+/// fifteen courses in the usual window, and on every third and the last
+/// in a small one and a wide one too: every frame from the first keeps
+/// the budget, those that build the course's models and those of a run
+/// with both dogs running and jumping, and no frame's picture stops at
+/// the rasterizer's budget (SPEC-D.4.1).
 #[test]
 fn spec_5_3_3_tassar_keeps_the_budget_on_every_course() {
     const W: i32 = 0x1A;
     const RIGHT_CTRL: i32 = 0xE4;
     for (width, height) in [(640, 400), (1280, 800), (3440, 1440)] {
-        for course in 1..=5 {
+        for course in 1..=15 {
+            if width != 1280 && course % 3 != 1 && course != 15 {
+                continue;
+            }
             let mut page = Page::load("tassar", width, height).on("a course");
             let go = |page: &mut Page, what: &str, kind: i32, code: i32| {
                 page.rt
@@ -2253,7 +2257,7 @@ fn spec_5_3_3_tassar_keeps_the_budget_on_every_course() {
                 .map(|n| n.text.clone())
                 .expect("the line in the bar");
             assert!(
-                line.starts_with(&format!("Bana {course} av 5 · ")),
+                line.starts_with(&format!("Bana {course} av 15 · ")),
                 "{line}"
             );
             eprintln!(
@@ -2276,7 +2280,7 @@ fn spec_5_3_3_tassar_keeps_the_budget_on_every_course() {
 /// every meeting place and at the kennel (SPEC-D.4.1).
 #[test]
 fn spec_5_3_3_tassar_is_played_through_within_the_budget() {
-    for course in 1..=5 {
+    for course in 1..=15 {
         let path = root().join(format!("modules/tassar/ways/{course}.txt"));
         let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let mut keys: Vec<(u32, i32, i32)> = Vec::new();

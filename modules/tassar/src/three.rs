@@ -3,11 +3,11 @@
 //! every thing where it is now. One eye holds both dogs: it looks at the
 //! middle of them and backs away as they part.
 
-use crate::course::{Course, Drive, Kind, Skin, Sky, Who};
+use crate::course::{Course, Drive, Kind, MobKind, Skin, Sky, Who};
 use crate::math::{add, mul, shift, sin, sized, sqrt, turn_x, turn_y, turn_z, IDENTITY, M34, V3};
 use crate::models::{self, joint, Part, Rgb, PARTS, WIRES};
 use crate::scenery;
-use crate::world::{Dog, World, SPEED, SPOT};
+use crate::world::{Dog, Mood, World, BOSS_BUTTON, BOSS_TALL, SPEED, SPOT};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use vy_sdk::m3::{self, Mesh, ModelId};
@@ -15,9 +15,10 @@ use vy_sdk::prelude::*;
 
 /// A frame that builds goes on to the next model until it has built
 /// this many corners, and no model has more than [`MODEL_MOST`]: a frame
-/// builds under 4 500. A corner costs about 800 fuel to work out and
-/// upload (SPEC-D.4.5), measured, so the dearest frame that builds is
-/// under half of a frame's 8 million (SPEC-5.3.3).
+/// builds under 4 500. A corner costs about 1 300 fuel to work out and
+/// upload (SPEC-D.4.5) in the module as it is built, for size; the
+/// dearest frame that builds was measured at 5.6 million of a frame's 8
+/// (SPEC-5.3.3).
 pub const CORNERS_A_FRAME: usize = 2_000;
 /// The most corners a model has (`no_model_is_more_than_a_frame_builds`).
 pub const MODEL_MOST: usize = 2_500;
@@ -90,6 +91,25 @@ const fn light(sky: Sky) -> Light {
             haze: [0.86, 0.91, 0.97],
             fog: (30.0, 140.0, 0.8),
         },
+        // The sun nearly down behind the trees: long light from the
+        // right, green in the shade.
+        Sky::Dusk => Light {
+            sun_dir: [0.8, 0.45, -0.4],
+            sun: [0.84, 0.60, 0.36],
+            sky: [0.40, 0.50, 0.48],
+            ground: [0.30, 0.38, 0.34],
+            haze: [0.56, 0.66, 0.56],
+            fog: (22.0, 90.0, 0.85),
+        },
+        // Lamps on the props of a mine, and dark beyond them.
+        Sky::Cave => Light {
+            sun_dir: [0.2, 1.0, -0.3],
+            sun: [0.56, 0.46, 0.34],
+            sky: [0.44, 0.40, 0.42],
+            ground: [0.34, 0.28, 0.28],
+            haze: [0.09, 0.07, 0.09],
+            fog: (18.0, 70.0, 0.9),
+        },
     }
 }
 
@@ -107,6 +127,13 @@ pub enum Key {
     Kennel,
     Lamp,
     Dog(u8, Part),
+    /// One who walks about, by its kind; its face; the hat of a dog's
+    /// own.
+    Critter(u8),
+    CritterFace(u8),
+    Hat,
+    Boss,
+    BossButton,
     Block(u16),
     Mover(u16),
     Zone(u16),
@@ -120,10 +147,21 @@ impl Key {
     fn of_course(self) -> bool {
         matches!(
             self,
-            Key::Block(_) | Key::Mover(_) | Key::Zone(_) | Key::Prop(_) | Key::Glow
+            Key::Block(_)
+                | Key::Mover(_)
+                | Key::Zone(_)
+                | Key::Prop(_)
+                | Key::Glow
+                | Key::Critter(_)
+                | Key::CritterFace(_)
+                | Key::Hat
+                | Key::Boss
+                | Key::BossButton
         )
     }
 }
+
+const MOB_KINDS: [MobKind; 3] = [MobKind::Walker, MobKind::Chaser, MobKind::Tall];
 
 fn tint(c: Rgb) -> V3 {
     c.map(|v| f32::from(v) / 255.0)
@@ -212,6 +250,21 @@ impl Three {
             for part in PARTS {
                 keys.push(Key::Dog(who, part));
             }
+        }
+        // Who walks about here, and the boss: only where there are any,
+        // so a course without them builds what it always built.
+        for kind in MOB_KINDS {
+            if course.mobs.iter().any(|m| m.kind == kind) {
+                keys.push(Key::Critter(kind as u8));
+                keys.push(Key::CritterFace(kind as u8));
+            }
+        }
+        if course.mobs.iter().any(|m| m.only.is_some()) {
+            keys.push(Key::Hat);
+        }
+        if course.boss.is_some() {
+            keys.push(Key::Boss);
+            keys.push(Key::BossButton);
         }
         keys.extend((0..course.blocks.len()).map(|i| Key::Block(i as u16)));
         keys.extend((0..course.movers.len()).map(|i| Key::Mover(i as u16)));
@@ -387,10 +440,15 @@ impl Three {
             // map more than all the rest (SPEC-D.4.1), for shadows
             // nobody sees.
             let block = &course.blocks[i];
-            if matches!(block.skin, Skin::Parquet | Skin::Plaster | Skin::Hedge)
-                || block.at.max[1] - block.at.min[1] > 8.0
+            if matches!(
+                block.skin,
+                Skin::Parquet | Skin::Plaster | Skin::Hedge | Skin::Rock
+            ) || block.at.max[1] - block.at.min[1] > 8.0
             {
                 mesh.casts = false;
+            }
+            if block.skin == Skin::Ice {
+                mesh.gloss = 0.5;
             }
             if matches!(course.blocks[i].skin, Skin::Only(_)) {
                 mesh.gloss = 0.35;
@@ -409,7 +467,7 @@ impl Three {
                     mesh.casts = false;
                 }
                 // A stove that is on is its own light.
-                crate::course::Harm::Heat => {
+                crate::course::Harm::Heat | crate::course::Harm::Lava => {
                     mesh.unlit = true;
                     mesh.casts = false;
                 }
@@ -435,6 +493,108 @@ impl Three {
                 };
                 self.mesh(f, Key::Lamp, &glow(shift(at), c))?;
             }
+        }
+
+        // A lamp at each end of a belt: red while it runs.
+        for belt in &course.belts {
+            let at = &course.blocks[usize::from(belt.block)].at;
+            let c = if world.belt(belt.block).is_some() {
+                let blink = 0.75 + 0.25 * sin(clock * 0.012);
+                [1.0 * blink, 0.16, 0.14]
+            } else {
+                [0.3, 0.95, 0.4]
+            };
+            for (x, z) in [(at.min[0], at.min[2]), (at.max[0], at.max[2])] {
+                self.mesh(f, Key::Lamp, &glow(shift([x, at.max[1] + 0.1, z]), c))?;
+            }
+        }
+
+        // Those who walk about: they waddle, and one that is squashed
+        // is flat for a moment.
+        for (k, (m, c)) in course.mobs.iter().zip(&world.mobs).enumerate() {
+            if m.wakes > world.hits() || (!c.alive && c.gone_ms > 260) {
+                continue;
+            }
+            let phase = clock * 0.011 + k as f32 * 2.1;
+            let (rock, flat) = if !c.alive {
+                (0.0, 0.16)
+            } else if m.speed > 0.0 {
+                (0.09 * sin(phase), 1.0 + 0.04 * sin(phase * 2.0))
+            } else {
+                // Asleep: it breathes.
+                (0.0, 1.0 + 0.05 * sin(clock * 0.0025 + k as f32))
+            };
+            let wide = if c.alive { 1.0 } else { 1.35 };
+            let at = mul(
+                &shift(c.pos),
+                &mul(
+                    &turn_y(c.face),
+                    &mul(&turn_z(rock), &sized([wide, flat, wide])),
+                ),
+            );
+            let body = Mesh {
+                tint: tint(course.critter[m.kind as usize % 3]),
+                ..Mesh::new(at)
+            };
+            self.mesh(f, Key::Critter(m.kind as u8), &body)?;
+            self.mesh(f, Key::CritterFace(m.kind as u8), &Mesh::new(at))?;
+            if let Some(who) = m.only {
+                let top = crate::world::mob_size(m.kind).1 - 0.04;
+                let hat = Mesh {
+                    tint: tint(models::colour(who)),
+                    ..Mesh::new(mul(&at, &shift([0.0, top, -0.02])))
+                };
+                self.mesh(f, Key::Hat, &hat)?;
+            }
+        }
+
+        // The boss: its lamps say what it is doing, and its button whose
+        // it is.
+        if let Some(b) = world.boss {
+            let wobble = match b.mood {
+                Mood::Aim => 0.03 * sin(clock * 0.09),
+                Mood::Stunned => 0.07 * sin(clock * 0.012),
+                Mood::Hit => 0.16 * sin(clock * 0.05),
+                Mood::Done => 0.14,
+                _ => 0.0,
+            };
+            let at = mul(&shift(b.pos), &mul(&turn_y(b.face), &turn_z(wobble)));
+            let dim = if b.mood == Mood::Done { 0.5 } else { 1.0 };
+            let body = Mesh {
+                tint: [dim; 3],
+                ..Mesh::new(at)
+            };
+            self.mesh(f, Key::Boss, &body)?;
+            let blink = |rate: f32| 0.6 + 0.4 * sin(clock * rate);
+            let lamp = match b.mood {
+                Mood::Wait | Mood::Return => [0.85, 0.16, 0.14],
+                Mood::Aim => {
+                    let v = blink(0.03);
+                    [1.0 * v, 0.85 * v, 0.2]
+                }
+                Mood::Charge => [1.0, 0.1, 0.08],
+                Mood::Dazed => [1.0, 0.55, 0.15],
+                Mood::Stunned => [0.3, 0.95, 0.4],
+                Mood::Hit => [1.0, 1.0, 1.0],
+                Mood::Done => [0.12, 0.12, 0.14],
+            };
+            for side in [-0.42f32, 0.42] {
+                let eye = mul(
+                    &at,
+                    &mul(&shift([side, 1.84, 1.02]), &sized([2.2, 2.2, 1.6])),
+                );
+                self.mesh(f, Key::Lamp, &glow(eye, lamp))?;
+            }
+            // The button on its top: white is anyone's.
+            let whose = BOSS_BUTTON[usize::from(b.hits).min(2)];
+            let mut c = whose.map_or([1.0; 3], |who| tint(models::colour(who)));
+            if b.mood == Mood::Stunned && sin(clock * 0.02) > 0.3 {
+                c = c.map(|v| (v * 1.25).min(1.0));
+            } else if b.mood != Mood::Stunned {
+                c = c.map(|v| v * 0.55);
+            }
+            let button = mul(&at, &shift([0.0, BOSS_TALL - 0.12, 0.0]));
+            self.mesh(f, Key::BossButton, &glow(button, c))?;
         }
 
         // The buttons: down under a dog, and blinking while their wire
@@ -642,7 +802,15 @@ pub fn make(key: Key, course: &Course) -> m3::Model {
         Key::Kennel => models::kennel(),
         Key::Lamp => models::lamp(),
         Key::Dog(who, part) => models::dog(Who::BOTH[usize::from(who) % 2], part),
-        Key::Block(i) => scenery::block(&course.blocks[usize::from(i)]),
+        Key::Critter(kind) => models::critter(MOB_KINDS[usize::from(kind) % 3]),
+        Key::CritterFace(kind) => models::critter_face(MOB_KINDS[usize::from(kind) % 3]),
+        Key::Hat => models::hat(),
+        Key::Boss => models::boss(),
+        Key::BossButton => models::boss_button(),
+        Key::Block(i) => {
+            let belt = course.belts.iter().find(|b| b.block == i).map(|b| b.vel);
+            scenery::block(&course.blocks[usize::from(i)], belt)
+        }
         Key::Mover(i) => {
             let m = &course.movers[usize::from(i)];
             let trim = match m.drive {

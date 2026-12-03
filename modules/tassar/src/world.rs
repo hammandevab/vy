@@ -2,11 +2,12 @@
 //!
 //! The world goes in steps of 4 ms whatever the frames take, so the same
 //! keys at the same times give the same game. In a step the wires read
-//! their buttons, the movers move and carry what stands on them, and
-//! then the dogs: the one that is stood on first, so that the one on its
-//! head goes along.
+//! their buttons, the movers move and carry what stands on them, those
+//! who walk about take their step and so does the boss, and then the
+//! dogs: the one that is stood on first, so that the one on its head
+//! goes along.
 
-use crate::course::{Course, Drive, Kind, Skin, Who, CHANNELS};
+use crate::course::{Course, Drive, Kind, MobKind, Skin, Who, CHANNELS};
 use crate::math::{add, approach, heading, scale, sqrt, sub, Aabb, SKIN, V3};
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -56,6 +57,46 @@ const STRIDE: f32 = 3.4;
 const THROW_MIN: f32 = 6.0;
 /// Between the hops of two that have reached the kennel.
 const CHEER_MS: i32 = 760;
+/// How fast a dog goes up from what it has come down on: 1 up with the
+/// key held, a hop without. From the top of the low ones (0.8) that is
+/// not up to where the tall ones are squashed from (2.3 less
+/// `FROM_ABOVE`).
+const BOUNCE: f32 = 8.0;
+/// Feet this far under the top of one who walks about still came from
+/// above.
+const FROM_ABOVE: f32 = 0.35;
+/// A chaser sees a dog this far outside its yard.
+const CHASER_SEES: f32 = 1.5;
+
+/// Half the width of one who walks about, and how tall it is.
+pub const fn mob_size(kind: MobKind) -> (f32, f32) {
+    match kind {
+        MobKind::Walker => (0.45, 0.8),
+        MobKind::Chaser => (0.45, 0.95),
+        // Taller than a dog jumps: 1.72.
+        MobKind::Tall => (0.6, 2.3),
+    }
+}
+
+/// Half the width of the boss, and how tall: a dog gets up 2 by itself.
+pub const BOSS_HALF: f32 = 1.3;
+pub const BOSS_TALL: f32 = 2.6;
+/// It looks at its dog this long, then runs this fast.
+const AIM_MS: i32 = 1_500;
+const CHARGE: f32 = 10.0;
+/// Run into a wall it stands this long; into a barrier, this long, and
+/// can be stood on.
+const DAZE_MS: i32 = 800;
+pub const STUN_MS: i32 = 7_000;
+/// After a hit it throws off what stands on it and is harmless a while.
+const HIT_MS: i32 = 1_200;
+/// Back to where it waits.
+const HOMEWARD: f32 = 3.5;
+/// A dog whose feet are this near its floor is on it.
+const ON_FLOOR: f32 = 0.15;
+/// Who may press the button on its top for each hit: anyone, then each
+/// in turn.
+pub const BOSS_BUTTON: [Option<Who>; 3] = [None, Some(Who::Lakrits), Some(Who::Kex)];
 
 /// What a dog stands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +106,8 @@ pub enum Ground {
     Mover(u16),
     /// The other dog's head.
     Friend,
+    /// The top of the boss.
+    Boss,
 }
 
 /// The keys of one dog.
@@ -152,6 +195,76 @@ pub struct Moving {
     pub live: bool,
 }
 
+/// One who walks about, as it is now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Critter {
+    /// The middle of its feet.
+    pub pos: V3,
+    pub face: f32,
+    /// Not squashed yet; and since it was.
+    pub alive: bool,
+    pub gone_ms: i32,
+    /// A chaser that has a dog to run after.
+    pub chasing: bool,
+    t: f32,
+    dir: f32,
+    rest_ms: i32,
+}
+
+/// What the boss is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mood {
+    /// At home, nobody on its floor.
+    Wait,
+    /// Turning to the dog on its floor.
+    Aim,
+    Charge,
+    /// Run into a wall.
+    Dazed,
+    /// Run into a barrier, or its power cut: harmless, and its button
+    /// can be pressed.
+    Stunned,
+    /// Just hit: it throws off what stands on it.
+    Hit,
+    /// On its way home.
+    Return,
+    /// Hit three times.
+    Done,
+}
+
+impl Mood {
+    /// A dog that touches it now is back at the meeting place.
+    pub fn harms(self) -> bool {
+        !matches!(self, Mood::Stunned | Mood::Hit | Mood::Done)
+    }
+}
+
+/// The boss as it is now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BossNow {
+    /// The middle of its underside.
+    pub pos: V3,
+    pub face: f32,
+    pub mood: Mood,
+    /// How long it has been in its mood.
+    pub ms: i32,
+    pub hits: u8,
+    /// Per barrier: a run that ended in it and in a hit has broken it.
+    pub broken: [bool; 2],
+    dir: [f32; 2],
+    /// The barrier it has run into.
+    trap: Option<usize>,
+    /// It is stunned by its power being cut, for as long as it is.
+    by_cut: bool,
+}
+
+fn boss_body(pos: V3) -> Aabb {
+    Aabb {
+        min: [pos[0] - BOSS_HALF, pos[1], pos[2] - BOSS_HALF],
+        max: [pos[0] + BOSS_HALF, pos[1] + BOSS_TALL, pos[2] + BOSS_HALF],
+    }
+}
+
 /// A wire as it is now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Chan {
@@ -186,6 +299,10 @@ pub struct World {
     pub clock_ms: i32,
     pub time_ms: i32,
     pub won: bool,
+    /// Those who walk about, and how many have been squashed.
+    pub mobs: Vec<Critter>,
+    pub squashed: u32,
+    pub boss: Option<BossNow>,
     carry_ms: i32,
     /// Per dog: the jump key went down since the last step.
     jump: [bool; 2],
@@ -214,7 +331,43 @@ impl World {
                 only: None,
                 ground: Ground::Mover(i as u16),
             }))
+            // The boss last.
+            .chain(course.boss.iter().map(|b| Solid {
+                at: boss_body(b.home),
+                only: None,
+                ground: Ground::Boss,
+            }))
             .collect();
+        let mobs = course
+            .mobs
+            .iter()
+            .map(|m| Critter {
+                pos: m.a,
+                // One that stands or sleeps where it is looks at the eye.
+                face: if m.a == m.b || m.speed <= 0.0 || m.kind == MobKind::Chaser {
+                    core::f32::consts::PI
+                } else {
+                    heading(m.b[0] - m.a[0], m.b[2] - m.a[2])
+                },
+                alive: true,
+                gone_ms: 0,
+                chasing: false,
+                t: 0.0,
+                dir: 1.0,
+                rest_ms: 0,
+            })
+            .collect();
+        let boss = course.boss.map(|b| BossNow {
+            pos: b.home,
+            face: core::f32::consts::PI,
+            mood: Mood::Wait,
+            ms: 0,
+            hits: 0,
+            broken: [false; 2],
+            dir: [0.0; 2],
+            trap: None,
+            by_cut: false,
+        });
         let movers = course
             .movers
             .iter()
@@ -244,6 +397,9 @@ impl World {
             clock_ms: 0,
             time_ms: 0,
             won: false,
+            mobs,
+            squashed: 0,
+            boss,
             carry_ms: 0,
             jump: [false; 2],
             solids,
@@ -309,6 +465,8 @@ impl World {
         }
         self.wires(&course);
         self.move_movers(&course);
+        self.move_mobs(&course);
+        self.move_boss(&course);
         let order = if self.dogs[0].ground == Ground::Friend {
             [1, 0]
         } else {
@@ -346,6 +504,30 @@ impl World {
             chan.on = now || chan.linger_ms > 0;
             chan.latched |= chan.on;
         }
+        // What the boss held shut it lets go of when it is done.
+        if let (Some(def), Some(b)) = (course.boss, self.boss) {
+            if b.mood == Mood::Done {
+                let chan = &mut self.chan[usize::from(def.done)];
+                chan.on = true;
+                chan.latched = true;
+            }
+        }
+    }
+
+    /// How fast the top of block `i` runs along x and z, when it is a
+    /// belt that runs.
+    pub fn belt(&self, i: u16) -> Option<[f32; 2]> {
+        self.course
+            .belts
+            .iter()
+            .find(|b| b.block == i)
+            .filter(|b| !b.stop.is_some_and(|c| self.chan[usize::from(c)].on))
+            .map(|b| b.vel)
+    }
+
+    /// The boss has been hit this often; 0 where there is none.
+    pub fn hits(&self) -> u8 {
+        self.boss.map_or(0, |b| b.hits)
     }
 
     /// How long the wire stays on with no dog on its buttons, of its
@@ -376,10 +558,15 @@ impl World {
             match m.drive {
                 Drive::Hold(c) | Drive::Latch(c) => {
                     let chan = self.chan[usize::from(c)];
-                    let on = match m.drive {
-                        Drive::Hold(_) => chan.on,
-                        _ => chan.latched,
-                    };
+                    // A barrier the boss has broken stays down.
+                    let broken = course.boss.zip(self.boss).is_some_and(|(def, b)| {
+                        (0..2).any(|n| usize::from(def.traps[n]) == k && b.broken[n])
+                    });
+                    let on = !broken
+                        && match m.drive {
+                            Drive::Hold(_) => chan.on,
+                            _ => chan.latched,
+                        };
                     let (to, speed) = if on { (1.0, m.out) } else { (0.0, m.back) };
                     s.t = approach(s.t, to, speed * DT / len);
                 }
@@ -433,6 +620,218 @@ impl World {
         }
     }
 
+    /// Those who walk about take their step.
+    fn move_mobs(&mut self, course: &Course) {
+        let hits = self.hits();
+        for (k, m) in course.mobs.iter().enumerate() {
+            let c = &mut self.mobs[k];
+            if !c.alive {
+                c.gone_ms += STEP_MS;
+                continue;
+            }
+            if m.wakes > hits {
+                continue;
+            }
+            match m.kind {
+                MobKind::Walker | MobKind::Tall => {
+                    let way = sub(m.b, m.a);
+                    let len = sqrt(way[0] * way[0] + way[2] * way[2]);
+                    if m.speed <= 0.0 || len < 1e-3 {
+                        continue;
+                    }
+                    if c.rest_ms > 0 {
+                        c.rest_ms -= STEP_MS;
+                        continue;
+                    }
+                    c.t += c.dir * m.speed * DT / len;
+                    if c.t >= 1.0 {
+                        c.t = 1.0;
+                        c.dir = -1.0;
+                        c.rest_ms = 250;
+                    } else if c.t <= 0.0 {
+                        c.t = 0.0;
+                        c.dir = 1.0;
+                        c.rest_ms = 250;
+                    }
+                    c.pos = add(m.a, scale(way, c.t));
+                    c.face = heading(way[0] * c.dir, way[2] * c.dir);
+                }
+                MobKind::Chaser => {
+                    let lo = [m.a[0].min(m.b[0]), m.a[2].min(m.b[2])];
+                    let hi = [m.a[0].max(m.b[0]), m.a[2].max(m.b[2])];
+                    // The nearest dog on its ground, in its yard or
+                    // just outside: it runs at that one as far as the
+                    // yard goes, and home to the middle with none.
+                    let mut to = [0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1])];
+                    let mut best = f32::MAX;
+                    c.chasing = false;
+                    for d in &self.dogs {
+                        let seen = (d.pos[1] - c.pos[1]).abs() < 1.2
+                            && d.pos[0] > lo[0] - CHASER_SEES
+                            && d.pos[0] < hi[0] + CHASER_SEES
+                            && d.pos[2] > lo[1] - CHASER_SEES
+                            && d.pos[2] < hi[1] + CHASER_SEES;
+                        let (dx, dz) = (d.pos[0] - c.pos[0], d.pos[2] - c.pos[2]);
+                        let far = dx * dx + dz * dz;
+                        if seen && far < best {
+                            best = far;
+                            to = [d.pos[0].clamp(lo[0], hi[0]), d.pos[2].clamp(lo[1], hi[1])];
+                            c.chasing = true;
+                        }
+                    }
+                    let (dx, dz) = (to[0] - c.pos[0], to[1] - c.pos[2]);
+                    let far = sqrt(dx * dx + dz * dz);
+                    if far > 0.02 {
+                        let step = (m.speed * DT).min(far) / far;
+                        c.pos[0] += dx * step;
+                        c.pos[2] += dz * step;
+                        c.face = heading(dx, dz);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The boss takes its step.
+    fn move_boss(&mut self, course: &Course) {
+        let (Some(def), Some(mut b)) = (course.boss, self.boss) else {
+            return;
+        };
+        b.ms += STEP_MS;
+        let floor = def.home[1];
+        // The dog on its floor that is nearest to it.
+        let mut prey: Option<V3> = None;
+        let mut best = f32::MAX;
+        for d in &self.dogs {
+            let on_floor = d.pos[1] < floor + ON_FLOOR
+                && d.pos[0] > def.yard.min[0]
+                && d.pos[0] < def.yard.max[0]
+                && d.pos[2] > def.yard.min[2]
+                && d.pos[2] < def.yard.max[2];
+            let (dx, dz) = (d.pos[0] - b.pos[0], d.pos[2] - b.pos[2]);
+            if on_floor && dx * dx + dz * dz < best {
+                best = dx * dx + dz * dz;
+                prey = Some(d.pos);
+            }
+        }
+        let cut = b.hits >= 2 && self.chan[usize::from(def.cut)].on;
+        let to = |b: &mut BossNow, mood: Mood| {
+            b.mood = mood;
+            b.ms = 0;
+        };
+        if cut && b.mood.harms() {
+            b.by_cut = true;
+            to(&mut b, Mood::Stunned);
+        }
+        match b.mood {
+            Mood::Wait => {
+                if prey.is_some() {
+                    to(&mut b, Mood::Aim);
+                }
+            }
+            Mood::Aim => match prey {
+                None => to(&mut b, Mood::Wait),
+                Some(p) => {
+                    let (dx, dz) = (p[0] - b.pos[0], p[2] - b.pos[2]);
+                    b.face = turn_towards(b.face, heading(dx, dz), 6.0 * DT);
+                    if b.ms >= AIM_MS {
+                        let far = sqrt(dx * dx + dz * dz).max(1e-3);
+                        b.dir = [dx / far, dz / far];
+                        b.face = heading(dx, dz);
+                        to(&mut b, Mood::Charge);
+                    }
+                }
+            },
+            Mood::Charge => {
+                b.pos[0] += b.dir[0] * CHARGE * DT;
+                b.pos[2] += b.dir[1] * CHARGE * DT;
+                let body = boss_body(b.pos);
+                for n in 0..2 {
+                    let k = usize::from(def.traps[n]);
+                    let (m, s) = (&course.movers[k], &self.movers[k]);
+                    let up = Aabb {
+                        min: s.pos,
+                        max: add(s.pos, m.size),
+                    };
+                    if !b.broken[n] && s.t > 0.5 && body.overlaps(&up) {
+                        b.pos[0] -= b.dir[0] * CHARGE * DT;
+                        b.pos[2] -= b.dir[1] * CHARGE * DT;
+                        b.trap = Some(n);
+                        b.by_cut = false;
+                        to(&mut b, Mood::Stunned);
+                    }
+                }
+                // The walls of its yard.
+                let lo = [def.yard.min[0] + BOSS_HALF, def.yard.min[2] + BOSS_HALF];
+                let hi = [def.yard.max[0] - BOSS_HALF, def.yard.max[2] - BOSS_HALF];
+                let held = [b.pos[0].clamp(lo[0], hi[0]), b.pos[2].clamp(lo[1], hi[1])];
+                if b.mood == Mood::Charge && (held[0] != b.pos[0] || held[1] != b.pos[2]) {
+                    b.pos[0] = held[0];
+                    b.pos[2] = held[1];
+                    to(&mut b, Mood::Dazed);
+                }
+            }
+            Mood::Dazed => {
+                if b.ms >= DAZE_MS {
+                    to(&mut b, Mood::Return);
+                }
+            }
+            Mood::Stunned => {
+                let rider = (0..2).find(|&i| self.dogs[i].ground == Ground::Boss);
+                let want = BOSS_BUTTON[usize::from(b.hits).min(2)];
+                let pressed = rider.is_some_and(|i| want.is_none_or(|w| w == Who::BOTH[i]));
+                if pressed {
+                    b.hits += 1;
+                    if let Some(n) = b.trap.take() {
+                        b.broken[n] = true;
+                    }
+                    if b.hits >= 3 {
+                        to(&mut b, Mood::Done);
+                    } else {
+                        to(&mut b, Mood::Hit);
+                        // What stands on it is thrown off, towards the
+                        // eye.
+                        for d in &mut self.dogs {
+                            if d.ground == Ground::Boss {
+                                d.vel[1] = 9.5;
+                                d.drift = [0.0, -4.0];
+                                d.ground = Ground::Air;
+                                d.jumping = false;
+                                d.coyote_ms = 0;
+                                d.air_ms = 0;
+                            }
+                        }
+                    }
+                } else if (b.by_cut && !cut) || (!b.by_cut && b.ms >= STUN_MS) {
+                    b.trap = None;
+                    to(&mut b, Mood::Return);
+                }
+            }
+            Mood::Hit => {
+                if b.ms >= HIT_MS {
+                    to(&mut b, Mood::Return);
+                }
+            }
+            Mood::Return => {
+                let (dx, dz) = (def.home[0] - b.pos[0], def.home[2] - b.pos[2]);
+                let far = sqrt(dx * dx + dz * dz);
+                if far <= HOMEWARD * DT {
+                    b.pos = def.home;
+                    to(&mut b, Mood::Wait);
+                } else {
+                    b.pos[0] += dx / far * HOMEWARD * DT;
+                    b.pos[2] += dz / far * HOMEWARD * DT;
+                    b.face = turn_towards(b.face, heading(dx, dz), 6.0 * DT);
+                }
+            }
+            Mood::Done => {}
+        }
+        if let Some(solid) = self.solids.last_mut() {
+            solid.at = boss_body(b.pos);
+        }
+        self.boss = Some(b);
+    }
+
     fn step_dog(&mut self, i: usize, input: Input, course: &Course) {
         let friend = self.dogs[1 - i];
         let who = Who::BOTH[i];
@@ -445,6 +844,11 @@ impl World {
         let mut carry = core::mem::take(&mut d.carried);
         if d.ground == Ground::Friend {
             carry = add(carry, friend.moved);
+        }
+        if let Ground::Block(k) = d.ground {
+            if let Some(v) = self.belt(k) {
+                carry = add(carry, [v[0] * DT, 0.0, v[1] * DT]);
+            }
         }
         d.pos = add(d.pos, carry);
         if !self.unstick(who, &mut d) {
@@ -506,6 +910,8 @@ impl World {
                         let v = self.movers[usize::from(k)].vel;
                         [v[0], v[2]]
                     }
+                    // A jump from a belt that runs does not outrun it.
+                    Ground::Block(k) => self.belt(k).unwrap_or([0.0; 2]),
                     _ => [0.0; 2],
                 };
                 d.ground = Ground::Air;
@@ -551,6 +957,7 @@ impl World {
 
         // Up or down: onto what is under it, the other's head too.
         let before = d.pos[1];
+        let falling = d.vel[1] <= 0.0;
         d.pos[1] += d.vel[1] * DT;
         let was = d.ground;
         d.ground = Ground::Air;
@@ -602,7 +1009,42 @@ impl World {
             }
         }
 
-        // The void, the water and the thorns, and the robots that run.
+        // Those who walk about: squashed from above, and not to be
+        // touched from the side.
+        let mut bitten = false;
+        let hits = self.hits();
+        for (k, m) in course.mobs.iter().enumerate() {
+            let c = self.mobs[k];
+            if !c.alive || m.wakes > hits {
+                continue;
+            }
+            let (half, tall) = mob_size(m.kind);
+            let at = Aabb {
+                min: [c.pos[0] - half, c.pos[1], c.pos[2] - half],
+                max: [c.pos[0] + half, c.pos[1] + tall, c.pos[2] + half],
+            };
+            if !body(d.pos).overlaps(&at) {
+                continue;
+            }
+            if was == Ground::Air && falling && before >= at.max[1] - FROM_ABOVE {
+                if m.only.is_none_or(|only| only == who) {
+                    self.mobs[k].alive = false;
+                    self.mobs[k].gone_ms = 0;
+                    self.squashed += 1;
+                }
+                d.pos[1] = at.max[1];
+                d.vel[1] = BOUNCE;
+                d.jumping = true;
+                d.ground = Ground::Air;
+                d.coyote_ms = 0;
+                d.air_ms = 0;
+            } else {
+                bitten = true;
+            }
+        }
+
+        // The void, the water and the thorns, the robots that run, and
+        // the boss when it is not dazed.
         let b = body(d.pos);
         let wide = Aabb {
             min: sub(b.min, [0.05; 3]),
@@ -616,8 +1058,11 @@ impl World {
                         min: s.pos,
                         max: add(s.pos, m.size),
                     })
-            });
-        if d.pos[1] < course.floor || hurt {
+            })
+            || self
+                .boss
+                .is_some_and(|boss| boss.mood.harms() && wide.overlaps(&boss_body(boss.pos)));
+        if d.pos[1] < course.floor || hurt || bitten {
             self.fall(i);
             return;
         }
@@ -727,6 +1172,22 @@ impl World {
         }
         if !self.won && self.both_at(course.goal, GOAL) {
             self.won = true;
+        }
+    }
+}
+
+#[cfg(test)]
+impl World {
+    /// The boss as after `hits` hits, dazed at `pos` as by a barrier
+    /// (tests).
+    pub fn daze_boss(&mut self, hits: u8, pos: V3) {
+        if let Some(b) = &mut self.boss {
+            b.hits = hits;
+            b.pos = pos;
+            b.mood = Mood::Stunned;
+            b.ms = 0;
+            b.by_cut = false;
+            b.trap = None;
         }
     }
 }

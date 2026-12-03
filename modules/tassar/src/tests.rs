@@ -4,10 +4,10 @@
 
 use super::*;
 use crate::bot::{self, Do, Stage};
-use crate::course::{Block, Drive, Kind, Skin, Who, CHANNELS, COURSES};
+use crate::course::{Block, Drive, Kind, MobKind, Skin, Who, CHANNELS, COURSES};
 use crate::math::{add, Aabb, V3};
 use crate::three::{self, Three};
-use crate::world::{Ground, Input as Keys, LEASH, TALL};
+use crate::world::{mob_size, Ground, Input as Keys, Mood, BOSS_TALL, LEASH, STUN_MS, TALL};
 use std::println;
 use vy_sdk::mock;
 
@@ -161,11 +161,23 @@ impl Stage for Through {
     }
 }
 
+/// The courses a test goes through: all of them, or the one `TASSAR_ONLY`
+/// names while a course is being built.
+fn courses() -> std::vec::Vec<u8> {
+    match std::env::var("TASSAR_ONLY")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        Some(only) => std::vec![only],
+        None => (1..=COURSES).collect(),
+    }
+}
+
 /// Every course can be finished by two who work together, without a
 /// fall.
 #[test]
 fn every_course_can_be_finished_together() {
-    for number in 1..=COURSES {
+    for number in courses() {
         let mut stage = Direct::on(number);
         if let Err(e) = bot::play(&mut stage, bot::way(number)) {
             panic!("course {number}: {e}");
@@ -240,7 +252,7 @@ fn what_two_do_together_one_cannot_do_alone() {
     println!("alone, a dog jumps a gap of {gap:.2} and gets up a ledge of {ledge:.2}");
     assert!((4.2..4.9).contains(&gap), "{gap}");
     assert!((1.9..2.1).contains(&ledge), "{ledge}");
-    for number in 1..=COURSES {
+    for number in courses() {
         let course = Course::build(number);
         for block in &course.blocks {
             if let Skin::Only(_) = block.skin {
@@ -283,7 +295,7 @@ fn what_two_do_together_one_cannot_do_alone() {
 /// no farther: the pond takes it.
 #[test]
 fn nothing_is_out_before_its_button_is_held() {
-    for number in 1..=COURSES {
+    for number in courses() {
         let mut stage = Direct::on(number);
         for _ in 0..200 {
             stage.frame([Keys::default(); 2], [false; 2]);
@@ -456,7 +468,7 @@ fn eye_on(world: &mut World, a: V3, b: V3) -> V3 {
 /// the button, or the dog that stands on it.
 #[test]
 fn every_button_is_seen_when_it_is_needed() {
-    for number in 1..=COURSES {
+    for number in courses() {
         let course = Rc::new(Course::build(number));
         let mut world = World::new(course.clone());
         for plate in &course.plates {
@@ -495,7 +507,7 @@ fn every_button_is_seen_when_it_is_needed() {
 /// taller than itself, as behind a sofa.
 #[test]
 fn nowhere_to_stand_is_a_hidden_pit() {
-    for number in 1..=COURSES {
+    for number in courses() {
         let course = Rc::new(Course::build(number));
         let mut world = World::new(course.clone());
         let mut stood = 0;
@@ -814,7 +826,7 @@ fn the_keys_are_a_dog_each() {
 /// `TASSAR_RECORD=1 cargo test` writes the files anew.
 #[test]
 fn every_course_played_through_the_page_ends_on_its_card() {
-    for number in 1..=COURSES {
+    for number in courses() {
         let mut stage = Through::on(number);
         if let Err(e) = bot::play(&mut stage, bot::way(number)) {
             panic!("course {number}: {e}");
@@ -863,7 +875,7 @@ fn every_course_played_through_the_page_ends_on_its_card() {
 #[test]
 fn every_course_is_built_and_drawn() {
     let mut p = page(1280.0, 800.0);
-    for number in 1..=COURSES {
+    for number in courses() {
         p.choose(number);
         let mut frames = 0;
         while !p.three.ready(&p.world.course) {
@@ -897,7 +909,7 @@ fn every_course_is_built_and_drawn() {
 #[test]
 fn no_model_is_more_than_a_frame_builds() {
     let mut most = (0, std::string::String::new());
-    for number in 1..=COURSES {
+    for number in courses() {
         let course = Course::build(number);
         for key in Three::keys(&course) {
             let corners = three::make(key, &course).vertices();
@@ -913,9 +925,10 @@ fn no_model_is_more_than_a_frame_builds() {
     println!("the largest model: {} corners ({})", most.0, most.1);
     // A frame that builds goes on until it has built CORNERS_A_FRAME, so
     // at most one corner less than that and a whole model more; at the
-    // 1 000 fuel a corner that the dearest frames cost, measured, that is
-    // well within a frame's 8 million (SPEC-5.3.3).
-    const { assert!((three::CORNERS_A_FRAME + three::MODEL_MOST) * 1_000 < 5_000_000) };
+    // 1 500 fuel a corner that the dearest frames cost, measured in the
+    // module as it is built, that is within a frame's 8 million
+    // (SPEC-5.3.3).
+    const { assert!((three::CORNERS_A_FRAME + three::MODEL_MOST) * 1_500 < 8_000_000) };
 }
 
 /// Esc stops the game and the world with it, Esc again goes on; R takes
@@ -950,4 +963,374 @@ fn a_pause_stops_the_world_and_r_takes_both_back() {
     let start = p.world.course.spots[0];
     assert!(back.iter().all(|d| (d[2] - start[2]).abs() < 0.5));
     assert_eq!(p.world.falls, 0);
+}
+
+/// Dog `dog` put at `pos` in the air, and both standing still.
+fn put(stage: &mut Direct, dog: usize, pos: V3) {
+    let d = &mut stage.0.dogs[dog];
+    d.pos = pos;
+    d.vel = [0.0; 3];
+    d.ground = Ground::Air;
+}
+
+fn stand(stage: &mut Direct, frames: u32) {
+    for _ in 0..frames {
+        stage.frame([Keys::default(); 2], [false; 2]);
+    }
+}
+
+/// Dog `dog` runs along +z from where it is and jumps once it has
+/// passed `from`, the key held, for `frames` frames.
+fn run_and_jump(stage: &mut Direct, dog: usize, from: f32, frames: u32) {
+    let mut jumped = false;
+    for _ in 0..frames {
+        let now = !jumped && stage.0.dogs[dog].pos[2] >= from && stage.0.dogs[dog].grounded();
+        jumped |= now;
+        let mut keys = [Keys::default(); 2];
+        keys[dog] = Keys {
+            x: 0.0,
+            z: 1.0,
+            hold: true,
+        };
+        let mut jump = [false; 2];
+        jump[dog] = now;
+        stage.frame(keys, jump);
+    }
+}
+
+/// Those who walk about (the park's hedgehogs): a dog that walks into
+/// one is back at the meeting place and the hedgehog walks on; a dog
+/// that comes down on one has squashed it, and goes up again.
+#[test]
+fn one_who_walks_is_squashed_from_above_and_not_touched_from_the_side() {
+    let mut stage = Direct::on(6);
+    stand(&mut stage, 20);
+    let at = stage.0.mobs[0].pos;
+    put(&mut stage, 0, [at[0] + 1.6, 0.0, at[2]]);
+    let mut frames = 0;
+    while stage.0.falls == 0 {
+        let keys = Keys {
+            x: -1.0,
+            z: 0.0,
+            hold: false,
+        };
+        stage.frame([keys, Keys::default()], [false; 2]);
+        frames += 1;
+        assert!(frames < 120, "walked into it and nothing happened");
+    }
+    assert!(stage.0.mobs[0].alive && stage.0.squashed == 0);
+
+    let mut stage = Direct::on(6);
+    stand(&mut stage, 20);
+    let at = stage.0.mobs[1].pos;
+    let way = stage.0.course.mobs[1];
+    // Above where it will be when the dog has come down.
+    let ahead = if way.b[0] > way.a[0] { 0.9 } else { -0.9 };
+    put(&mut stage, 0, [at[0] + ahead, 3.0, at[2]]);
+    let mut up = false;
+    for _ in 0..60 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+        let d = stage.0.dogs[0];
+        up |= !stage.0.mobs[1].alive && d.vel[1] > 3.0 && !d.grounded();
+    }
+    assert!(!stage.0.mobs[1].alive, "came down on it and it walks on");
+    assert!(up, "the dog did not go up again");
+    assert_eq!((stage.0.squashed, stage.0.falls), (1, 0));
+}
+
+/// One in a dog's hat is that dog's: the other bounces off it and it
+/// sleeps on, on a button that then nobody can stand on (the park).
+#[test]
+fn one_in_a_hat_is_that_dogs_own() {
+    let mut stage = Direct::on(6);
+    let course = stage.0.course.clone();
+    let k = 2;
+    assert_eq!(course.mobs[k].only, Some(Who::Lakrits));
+    let at = course.mobs[k].a;
+    assert!(
+        course.plates.iter().any(|p| p.at == at),
+        "it sleeps on a button"
+    );
+    put(&mut stage, 0, [at[0], 2.5, at[2]]);
+    let mut bounced = false;
+    for _ in 0..40 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+        bounced |= stage.0.dogs[0].vel[1] > 3.0;
+    }
+    assert!(bounced && stage.0.mobs[k].alive, "Kex is not to wake it");
+    // Kex walks onto the button it sleeps on.
+    put(&mut stage, 0, [at[0] + 1.5, 0.0, at[2]]);
+    for _ in 0..80 {
+        let keys = Keys {
+            x: -1.0,
+            z: 0.0,
+            hold: false,
+        };
+        stage.frame([keys, Keys::default()], [false; 2]);
+    }
+    assert_eq!(stage.0.falls, 1, "the button is not to be stood on");
+    assert!(!stage.0.chan[usize::from(course.plates[0].channel)].latched);
+    put(&mut stage, 1, [at[0], 2.5, at[2]]);
+    stand(&mut stage, 40);
+    assert!(!stage.0.mobs[k].alive, "Lakrits wakes it");
+    assert_eq!(stage.0.falls, 1);
+}
+
+/// The tall are not reached from the ground: a dog alone runs at the
+/// farm's scarecrow and jumps from every place a jump may be made from,
+/// and never squashes it. (From the other's head it does:
+/// `every_course_can_be_finished_together`.) And a bounce off a low one
+/// is not a way up either: it ends below where a tall one is squashed
+/// from.
+#[test]
+fn the_tall_are_reached_only_from_the_others_head() {
+    let course = Course::build(8);
+    let k = course
+        .mobs
+        .iter()
+        .position(|m| m.kind == MobKind::Tall)
+        .unwrap();
+    let at = course.mobs[k].a;
+    for n in 0..60 {
+        let mut stage = Direct::on(8);
+        put(&mut stage, 0, [at[0], at[1], at[2] - 7.0]);
+        put(&mut stage, 1, [at[0] + 3.0, at[1], at[2] - 9.0]);
+        run_and_jump(&mut stage, 0, at[2] - 5.0 + 0.08 * n as f32, 150);
+        assert!(stage.0.mobs[k].alive, "squashed alone, jumping from {n}");
+    }
+    // Up from a low one: 1 up at most, from 0.8.
+    let (low, tall) = (mob_size(MobKind::Walker).1, mob_size(MobKind::Tall).1);
+    let mut stage = Direct::on(6);
+    stand(&mut stage, 20);
+    let m = stage.0.mobs[0].pos;
+    put(&mut stage, 0, [m[0] + 0.7, 3.0, m[2]]);
+    let mut top = 0.0f32;
+    let mut squashed = false;
+    for _ in 0..80 {
+        let hold = Keys {
+            x: 0.0,
+            z: 0.0,
+            hold: true,
+        };
+        stage.frame([hold, Keys::default()], [false; 2]);
+        squashed |= !stage.0.mobs[0].alive;
+        if squashed {
+            top = top.max(stage.0.dogs[0].pos[1]);
+        }
+    }
+    assert!(squashed && top > low + 0.6, "{top}");
+    assert!(top < tall - 0.35 - 0.1, "a bounce reaches {top}");
+}
+
+/// A chaser runs at the dog in its yard and no further than the yard
+/// goes (the farm's goose).
+#[test]
+fn a_chaser_keeps_to_its_yard() {
+    let mut stage = Direct::on(8);
+    let m = stage.0.course.mobs[0];
+    assert_eq!(m.kind, MobKind::Chaser);
+    let (near, far) = (m.a[2].min(m.b[2]), m.a[2].max(m.b[2]));
+    let mid = 0.5 * (m.a[0] + m.b[0]);
+    stand(&mut stage, 200);
+    assert!(!stage.0.mobs[0].chasing, "nobody is near it");
+    // Just outside its yard: it comes to the edge and no nearer.
+    put(&mut stage, 0, [mid, 0.0, near - 1.1]);
+    for _ in 0..300 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+        let c = stage.0.mobs[0];
+        assert!(
+            c.pos[2] >= near - 1e-3 && c.pos[2] <= far + 1e-3,
+            "{:?}",
+            c.pos
+        );
+    }
+    assert!(stage.0.mobs[0].chasing);
+    assert!(
+        (stage.0.mobs[0].pos[2] - near).abs() < 0.03,
+        "{:?} {:?}",
+        stage.0.mobs[0].pos,
+        stage.0.dogs[0].pos
+    );
+    assert_eq!(stage.0.falls, 0);
+    // In its yard: it gets the one who stands there.
+    put(&mut stage, 0, [mid, 0.0, far - 0.5]);
+    stand(&mut stage, 200);
+    assert_eq!(stage.0.falls, 1);
+}
+
+/// A belt that runs is not got up by one dog, running or jumping; with
+/// the other on its button it stands, and is a floor (the factory). And
+/// the ones that run sideways carry what stands on them off the edge.
+#[test]
+fn a_belt_that_runs_is_not_outrun() {
+    let mut stage = Direct::on(14);
+    let mut far = 0.0f32;
+    for _ in 0..900 {
+        let d = stage.0.dogs[0];
+        let keys = Keys {
+            x: if d.pos[0] > 0.2 {
+                -1.0
+            } else if d.pos[0] < -0.2 {
+                1.0
+            } else {
+                0.0
+            },
+            z: 1.0,
+            hold: true,
+        };
+        // Every jump there is to make.
+        stage.frame([keys, Keys::default()], [d.grounded(), false]);
+        far = far.max(stage.0.dogs[0].pos[2]);
+    }
+    assert!(far > 8.5 && far < 13.0, "alone it got to {far}");
+    assert_eq!(stage.0.falls, 0);
+    let mut stage = Direct::on(14);
+    bot::play(
+        &mut stage,
+        &[
+            Do::Go(1, -3.5, 5.5),
+            Do::Go(0, 0.0, 7.0),
+            Do::Go(0, 0.0, 18.5),
+        ],
+    )
+    .unwrap();
+    // Sideways.
+    let mut stage = Direct::on(14);
+    put(&mut stage, 0, [0.0, 0.0, 33.5]);
+    put(&mut stage, 1, [0.0, 0.0, 28.0]);
+    stand(&mut stage, 30);
+    assert!(stage.0.dogs[0].pos[0] > 1.5, "{:?}", stage.0.dogs[0].pos);
+    stand(&mut stage, 200);
+    assert_eq!(stage.0.falls, 1);
+}
+
+/// The boss alone: it runs at the dog on its floor, into the wall when
+/// no barrier is up, and that is no way to its button; its top is not
+/// reached by one dog from the floor or from the ledge; dazed, it wakes
+/// again; and the button for the second hit is Lakrits's.
+#[test]
+fn the_boss_takes_two() {
+    let def = Course::build(15).boss.unwrap();
+    let home = def.home;
+    // A dog on its floor and no barrier: into the wall, and home again.
+    let mut stage = Direct::on(15);
+    put(&mut stage, 0, [-4.6, 0.0, 34.2]);
+    let mut moods = std::vec::Vec::new();
+    for _ in 0..700 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+        let mood = stage.0.boss.unwrap().mood;
+        if moods.last() != Some(&mood) {
+            moods.push(mood);
+        }
+    }
+    assert_eq!(
+        moods[..5],
+        [
+            Mood::Aim,
+            Mood::Charge,
+            Mood::Dazed,
+            Mood::Return,
+            Mood::Wait
+        ],
+        "{moods:?}"
+    );
+    assert_eq!(stage.0.falls, 1, "it ran over the one who stood there");
+    assert_eq!(stage.0.hits(), 0);
+
+    // Dazed in the middle of its floor, and dazed against the ledge:
+    // one dog, every jump.
+    for (pos, start, run) in [
+        (home, [0.0, 0.0, home[2] - 7.0], [0.0, 1.0]),
+        (
+            [def.yard.min[0] + 1.3, 0.0, 40.0],
+            [def.yard.min[0] - 2.6, 0.3, 40.0],
+            [1.0, 0.0],
+        ),
+    ] {
+        for n in 0..60 {
+            let mut stage = Direct::on(15);
+            stage.0.daze_boss(0, pos);
+            put(&mut stage, 0, start);
+            put(&mut stage, 1, [9.0, 0.3, 40.0]);
+            let from = 0.06 * n as f32;
+            let mut jumped = false;
+            for _ in 0..110 {
+                let d = stage.0.dogs[0];
+                let gone = (d.pos[0] - start[0]).abs() + (d.pos[2] - start[2]).abs();
+                let now = !jumped && gone >= from && d.grounded();
+                jumped |= now;
+                let keys = Keys {
+                    x: run[0],
+                    z: run[1],
+                    hold: true,
+                };
+                stage.frame([keys, Keys::default()], [now, false]);
+                assert_ne!(stage.0.dogs[0].ground, Ground::Boss, "alone, from {n}");
+            }
+            assert_eq!(stage.0.hits(), 0);
+        }
+    }
+
+    // Dazed, it wakes again, and nothing is broken.
+    let mut stage = Direct::on(15);
+    stage.0.daze_boss(0, [0.0, 0.0, 40.0]);
+    stand(&mut stage, STUN_MS as u32 / 16 - 10);
+    assert_eq!(stage.0.boss.unwrap().mood, Mood::Stunned);
+    stand(&mut stage, 30);
+    let b = stage.0.boss.unwrap();
+    assert_eq!((b.mood, b.hits, b.broken), (Mood::Return, 0, [false; 2]));
+
+    // The second button is Lakrits's: Kex on it does nothing.
+    let mut stage = Direct::on(15);
+    stage.0.daze_boss(1, home);
+    put(&mut stage, 0, [home[0], BOSS_TALL + 0.3, home[2]]);
+    stand(&mut stage, 60);
+    assert_eq!(stage.0.dogs[0].ground, Ground::Boss);
+    assert_eq!(stage.0.hits(), 1);
+    put(&mut stage, 0, [9.0, 0.3, 46.0]);
+    put(&mut stage, 1, [home[0], BOSS_TALL + 0.3, home[2]]);
+    stand(&mut stage, 30);
+    let b = stage.0.boss.unwrap();
+    assert_eq!((b.hits, b.mood), (2, Mood::Hit));
+    assert!(!stage.0.dogs[1].grounded(), "it throws off the one on it");
+}
+
+/// The boss's little ones sleep until its first hit, and what it holds
+/// shut opens at the third and not before (the whole fight is
+/// `every_course_can_be_finished_together`).
+#[test]
+fn the_boss_holds_the_way_out_until_it_is_done() {
+    let course = Course::build(15);
+    let def = course.boss.unwrap();
+    assert!(course.mobs.iter().all(|m| m.wakes == 1));
+    let gate = course
+        .movers
+        .iter()
+        .position(|m| m.drive == Drive::Latch(def.done))
+        .unwrap();
+    // Before a hit: a dog where one of them will walk is not touched,
+    // on the ledge side of its line where the boss does not look.
+    let mut stage = Direct::on(15);
+    let at = course.mobs[0].a;
+    put(&mut stage, 0, [at[0], 0.0, at[2]]);
+    stand(&mut stage, 60);
+    assert_eq!(stage.0.falls, 0);
+    for hits in 0..3u8 {
+        let mut stage = Direct::on(15);
+        stage.0.daze_boss(hits, def.home);
+        stand(&mut stage, 100);
+        assert_eq!(stage.0.movers[gate].t, 0.0, "open after {hits} hits");
+    }
+    let mut stage = Direct::on(15);
+    stage.0.daze_boss(2, def.home);
+    put(&mut stage, 0, [def.home[0], BOSS_TALL + 0.3, def.home[2]]);
+    stand(&mut stage, 200);
+    assert_eq!(stage.0.boss.unwrap().mood, Mood::Done);
+    assert_eq!(stage.0.movers[gate].t, 1.0);
+    // Awake after the first hit: the same place is not to be stood on.
+    let mut stage = Direct::on(15);
+    stage.0.daze_boss(1, def.home);
+    put(&mut stage, 0, [at[0], 0.0, at[2]]);
+    stand(&mut stage, 60);
+    assert_eq!(stage.0.falls, 1);
 }
