@@ -95,6 +95,19 @@ glow = "0.17"
 glutin = { version = "0.32", default-features = false, features = ["egl", "x11", "wayland", "wgl"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["egl", "x11", "wayland", "wgl"] }
 
+# vy-render is optimized in debug builds too. Unoptimized, the 3D layer's
+# CPU path made one test the longest step of the gates: a picture of Tassar
+# at 640 x 400 took 1.8 s to draw, with this 0.3 s, and the pictures are the
+# same byte for byte (docs/reviews/0041-vy-render-optimerad-i-debug.md).
+# Only `opt-level` is set and only for this crate, so debug assertions and
+# overflow checks stay on here as in the rest of a debug build, and the
+# release profile is not touched. The price is 4-10 s more to build
+# vy-render after a change in it, and a debugger steps worse there;
+# `--config 'profile.dev.package.vy-render.opt-level=0'` turns it off for
+# one run.
+[profile.dev.package.vy-render]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
