@@ -85,9 +85,12 @@ fem hinderbanor. Ingen kommer fram ensam.
 Före start väljer vänster och höger pil bana: Trädgården, Hamnen, Huset,
 Taken och Fjället.
 
-Höger Ctrl är spelets tangent. Medan den hålls ner gör Vy inga
-kortkommandon, så Ctrl+W stänger inte fliken när den ena hoppar och den
-andra springer framåt. Med vänster Ctrl fungerar kortkommandona som vanligt.
+Höger Ctrl är spelets tangent. Medan den hålls ner stänger Ctrl+W inte
+fliken, så inget händer när den ena hoppar och den andra springer framåt.
+Med vänster Ctrl fungerar kortkommandona som vanligt.
+
+Spelet behöver grafikkortet, som Hopp 3D. Om du bara ser raden överst och
+texten nederst men ingen värld, skicka filen vy-logg-tassar.txt till mig.
 
 I mappen
 --------

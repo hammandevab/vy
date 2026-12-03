@@ -13,10 +13,14 @@ use alloc::vec::Vec;
 use vy_sdk::m3::{self, Mesh, ModelId};
 use vy_sdk::prelude::*;
 
-/// What a frame that builds may build, in corners: a corner costs about
-/// 600 fuel to work out and upload (SPEC-D.4.5), measured, so this is a
-/// third of a frame's 8 million (SPEC-5.3.3).
-const CORNERS_A_FRAME: usize = 2_000;
+/// A frame that builds goes on to the next model until it has built
+/// this many corners, and no model has more than [`MODEL_MOST`]: a frame
+/// builds under 4 500. A corner costs about 800 fuel to work out and
+/// upload (SPEC-D.4.5), measured, so the dearest frame that builds is
+/// under half of a frame's 8 million (SPEC-5.3.3).
+pub const CORNERS_A_FRAME: usize = 2_000;
+/// The most corners a model has (`no_model_is_more_than_a_frame_builds`).
+pub const MODEL_MOST: usize = 2_500;
 
 /// The eye looks down by this much: 8, 15, 17 is a right triangle.
 const TILT: (f32, f32) = (8.0 / 17.0, 15.0 / 17.0);
@@ -256,6 +260,7 @@ impl Three {
             if model.vertices() == 0 {
                 continue;
             }
+            debug_assert!(model.vertices() <= MODEL_MOST, "{key:?}");
             corners += model.vertices();
             let id = m3::upload(&model.to_bytes())?;
             self.models.insert(key, (id, model.triangles() as u32));
@@ -398,9 +403,17 @@ impl Three {
         }
         for (i, zone) in course.zones.iter().enumerate() {
             let mut mesh = solid(IDENTITY);
-            if zone.harm == crate::course::Harm::Water {
-                mesh.gloss = course.under.gloss;
-                mesh.casts = false;
+            match zone.harm {
+                crate::course::Harm::Water => {
+                    mesh.gloss = course.under.gloss.max(0.5);
+                    mesh.casts = false;
+                }
+                // A stove that is on is its own light.
+                crate::course::Harm::Heat => {
+                    mesh.unlit = true;
+                    mesh.casts = false;
+                }
+                crate::course::Harm::Thorns => {}
             }
             self.mesh(f, Key::Zone(i as u16), &mesh)?;
         }
@@ -435,9 +448,12 @@ impl Three {
                 c = c.map(|v| v * 0.45);
             }
             let down = if world.pressed[p] { -0.09 } else { 0.0 };
+            // A button is its own light: its colour is its wire's in
+            // any light, at sunset and at night too.
             let cap = Mesh {
                 tint: c,
-                gloss: 0.3,
+                unlit: true,
+                casts: false,
                 ..Mesh::new(shift(add(plate.at, [0.0, down, 0.0])))
             };
             self.mesh(f, Key::PlateCap, &cap)?;
@@ -637,11 +653,20 @@ pub fn make(key: Key, course: &Course) -> m3::Model {
             };
             models::mover(m, trim)
         }
-        Key::Zone(i) => scenery::zone(
-            &course.zones[usize::from(i)],
-            course.under.colour,
-            seed + u32::from(i) * 17,
-        ),
+        Key::Zone(i) => {
+            // Water in a sink is water-coloured, whatever lies under
+            // the house.
+            let water = if course.under.gloss > 0.3 {
+                course.under.colour
+            } else {
+                [0x4A, 0xA8, 0xE0]
+            };
+            scenery::zone(
+                &course.zones[usize::from(i)],
+                water,
+                seed + u32::from(i) * 17,
+            )
+        }
         Key::Prop(i) => scenery::prop(&course.props[usize::from(i)], seed + u32::from(i) * 19),
         Key::Glow => scenery::glow(course),
     }

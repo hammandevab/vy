@@ -3434,24 +3434,27 @@ impl Shell {
             _ => {}
         }
         let alt = modifiers & modifier::ALT != 0;
-        // The right Ctrl key by itself is the page's while the page has
-        // the keyboard: a key like any other, and no chord with it is a
-        // shortcut. A game for two at one keyboard has one player's hand
-        // on it and the other's on W, A, S and D, and Ctrl+W would close
-        // the tab under them. The left Ctrl, both together, and a Ctrl
-        // the shell never saw go down make shortcuts as ever, and so
-        // does the right one where text is typed: in the address field,
-        // the find field and a field of the page.
-        let typing = self.address.focused() || self.find_focused() || self.focus_in_field();
-        let right_alone = self.ctrl_keys == (false, true) && !typing;
         // Ctrl with Alt is AltGr on Windows and X11 (a character, not a
         // shortcut: AltGr+0 is `}` and AltGr+`+` is `\` on a Swedish
         // keyboard); Meta is Cmd on macOS.
-        let ctrl = modifiers & modifier::CTRL != 0 && !alt && !right_alone
-            || modifiers & modifier::META != 0;
+        let ctrl = modifiers & modifier::CTRL != 0 && !alt || modifiers & modifier::META != 0;
+        // The right Ctrl key by itself is the page's while the page has
+        // the keyboard: a game for two at one keyboard has one player's
+        // jump on it and the other's hand on W, A, S and D, and Ctrl+W
+        // would close the tab under them. With it alone held, the shell's
+        // own commands are off: the tabs, the address and find fields,
+        // the zoom, and select all (A is a key of the game). Copy, cut
+        // and paste are a Ctrl's whichever it is (SPEC-8.2.4): none of
+        // them is a key of the game. The left Ctrl, both together, and a
+        // Ctrl the shell never saw go down make every shortcut as ever,
+        // and so does the right one where text is typed: in the address
+        // field, the find field and a field of the page.
+        let typing = self.address.focused() || self.find_focused() || self.focus_in_field();
+        let right_alone = self.ctrl_keys == (false, true) && !typing;
+        let command = ctrl && (!right_alone || modifiers & modifier::META != 0);
         let shift = modifiers & modifier::SHIFT != 0;
         if down {
-            match (code, ctrl, alt) {
+            match (code, command, alt) {
                 (hid::L, true, _) => {
                     self.blur_find();
                     self.address.focus_all();
@@ -3531,7 +3534,7 @@ impl Shell {
                 // Select all: every text node of the page (SPEC-10.2.2),
                 // unless a field has focus (its own select-all), or the
                 // page has no text.
-                hid::A if !self.focus_in_field() && self.select_all() => return true,
+                hid::A if command && !self.focus_in_field() && self.select_all() => return true,
                 // Copy or cut: the host's selection when there is one
                 // (SPEC-10.2.2; text in the page cannot be cut, so Ctrl+X
                 // copies it), else a copy gesture for the page (SPEC-8.2.4).

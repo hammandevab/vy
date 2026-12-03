@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::bot::{self, Do, Stage};
-use crate::course::{Drive, Kind, Skin, Who, CHANNELS, COURSES};
+use crate::course::{Block, Drive, Kind, Skin, Who, CHANNELS, COURSES};
+use crate::math::{add, Aabb, V3};
 use crate::three::{self, Three};
 use crate::world::{Ground, Input as Keys, LEASH, TALL};
 use std::println;
@@ -61,12 +62,54 @@ fn frame(p: &mut Page) {
     mock::with(|h| assert!(h.refusals.is_empty(), "{:?}", h.refusals));
 }
 
-/// The page, played with the keys of a keyboard.
-struct Through(Page);
+/// The page, played with the keys of a keyboard. What goes down and up
+/// is written down with the frame it came before.
+struct Through {
+    page: Page,
+    frames: u32,
+    held: std::vec::Vec<i32>,
+    log: std::vec::Vec<(u32, bool, i32)>,
+}
+
+impl Through {
+    /// The page on course `number`, built and started.
+    fn on(number: u8) -> Self {
+        let mut page = page(1280.0, 800.0);
+        page.choose(number);
+        while !page.three.ready(&page.world.course) {
+            frame(&mut page);
+        }
+        press(&mut page, key::ENTER);
+        assert_eq!(page.phase, Phase::Running);
+        Through {
+            page,
+            frames: 0,
+            held: std::vec::Vec::new(),
+            log: std::vec::Vec::new(),
+        }
+    }
+
+    /// What was pressed, as lines of `frame d|u code`, and how many
+    /// frames it took: the keys let go at the end.
+    fn written(mut self) -> std::string::String {
+        for code in core::mem::take(&mut self.held) {
+            self.log.push((self.frames, false, code));
+        }
+        let mut out = std::string::String::new();
+        for (at, down, code) in &self.log {
+            out.push_str(&std::format!(
+                "{at} {} {code}\n",
+                if *down { 'd' } else { 'u' }
+            ));
+        }
+        out.push_str(&std::format!("end {}\n", self.frames));
+        out
+    }
+}
 
 impl Stage for Through {
     fn world(&self) -> &World {
-        &self.0.world
+        &self.page.world
     }
 
     fn frame(&mut self, keys: [Keys; 2], jump: [bool; 2]) {
@@ -92,13 +135,29 @@ impl Stage for Through {
                 down.push(hop);
             }
         }
-        mock::with(|h| h.keys_down = down);
-        for (pressed, set) in jump.into_iter().zip(sets) {
-            if pressed {
-                press(&mut self.0, set.4);
+        for code in &self.held {
+            if !down.contains(code) {
+                self.log.push((self.frames, false, *code));
             }
         }
-        frame(&mut self.0);
+        for code in &down {
+            // A jump key that goes down again while it is held is a
+            // press of its own.
+            let hop = sets.iter().zip(jump).any(|(s, j)| j && s.4 == *code);
+            if !self.held.contains(code) || hop {
+                self.log.push((self.frames, true, *code));
+            }
+        }
+        mock::with(|h| h.keys_down = down.clone());
+        for (pressed, set) in jump.into_iter().zip(sets) {
+            if pressed {
+                assert!(down.contains(&set.4), "a jump is held");
+                press(&mut self.page, set.4);
+            }
+        }
+        self.held = down;
+        frame(&mut self.page);
+        self.frames += 1;
     }
 }
 
@@ -123,42 +182,356 @@ fn every_course_can_be_finished_together() {
     }
 }
 
-/// No course can be finished by one: with the other left standing at
-/// the start, a dog that follows the way of either gets nowhere near
-/// the kennel, whichever of the two it is.
+/// A dog alone on a bare course of two blocks, a `gap` between them and
+/// the second `ledge` higher: it runs at the second and jumps, from
+/// every place a jump may be made from. True when one of the jumps took
+/// it there.
+fn alone(gap: f32, ledge: f32) -> bool {
+    let block = |z: (f32, f32), top: f32| Block {
+        at: Aabb {
+            min: [-3.0, -1.0, z.0],
+            max: [3.0, top, z.1],
+        },
+        skin: Skin::Stone,
+    };
+    let blocks = std::vec![block((-12.0, 0.0), 0.0), block((gap, gap + 12.0), ledge)];
+    (0..48).any(|n| {
+        let from = -1.9 + 0.06 * n as f32;
+        let course = Course::bare(blocks.clone(), [0.0, 0.0, -6.0]);
+        let mut stage = Direct(World::new(Rc::new(course)));
+        let mut jumped = false;
+        for _ in 0..200 {
+            let now = !jumped && stage.0.dogs[0].pos[2] >= from;
+            jumped |= now;
+            let run = Keys {
+                x: 0.0,
+                z: 1.0,
+                hold: true,
+            };
+            stage.frame([run, Keys::default()], [now, false]);
+        }
+        let dog = stage.0.dogs[0];
+        stage.0.falls == 0 && dog.grounded() && dog.pos[2] > gap && dog.pos[1] == ledge
+    })
+}
+
+/// The largest of `from`..`to` that `can` do, to within a hundredth.
+fn most(mut from: f32, mut to: f32, can: impl Fn(f32) -> bool) -> f32 {
+    assert!(can(from) && !can(to));
+    while to - from > 0.01 {
+        let mid = 0.5 * (from + to);
+        if can(mid) {
+            from = mid;
+        } else {
+            to = mid;
+        }
+    }
+    from
+}
+
+/// What two must do together is more than one can do alone, measured in
+/// the game: a dog by itself jumps a gap of about 4.5 and gets up a
+/// ledge of about 2, and every bridge that a button holds out, every
+/// floor that carries only one, and every lift is for more than that.
 #[test]
-fn no_course_can_be_finished_by_one() {
+fn what_two_do_together_one_cannot_do_alone() {
+    let gap = most(2.0, 8.0, |g| alone(g, 0.0));
+    let ledge = most(1.0, 4.0, |h| alone(0.0, h));
+    println!("alone, a dog jumps a gap of {gap:.2} and gets up a ledge of {ledge:.2}");
+    assert!((4.2..4.9).contains(&gap), "{gap}");
+    assert!((1.9..2.1).contains(&ledge), "{ledge}");
     for number in 1..=COURSES {
-        for alone in 0..2 {
-            let mut stage = Direct::on(number);
-            // The way of both, with the other dog's steps left out and
-            // this one doing its own and, where the way only says the
-            // other's, those too.
-            let way: std::vec::Vec<Do> = bot::way(number)
-                .iter()
-                .filter_map(|step| match *step {
-                    Do::Go(_, x, z) => Some(Do::Go(alone, x, z)),
-                    Do::Hop(_, x, z) => Some(Do::Hop(alone, x, z)),
-                    Do::Leap(_, x, z, at) => Some(Do::Leap(alone, x, z, at)),
-                    Do::Bound(_, x, z) => Some(Do::Bound(alone, x, z)),
-                    Do::Both(kex, lakrits) => {
-                        let (x, z) = if alone == 0 { kex } else { lakrits };
-                        Some(Do::Go(alone, x, z))
-                    }
-                    Do::Wait(n) => Some(Do::Wait(n)),
-                    Do::Await(..) => None,
-                })
-                .collect();
+        let course = Course::build(number);
+        for block in &course.blocks {
+            if let Skin::Only(_) = block.skin {
+                let long =
+                    (block.at.max[0] - block.at.min[0]).max(block.at.max[2] - block.at.min[2]);
+                assert!(
+                    long > gap + 0.5,
+                    "course {number}: a floor for one, {long} long"
+                );
+            }
+        }
+        for m in &course.movers {
+            let way: std::vec::Vec<f32> = (0..3).map(|k| (m.b[k] - m.a[k]).abs()).collect();
+            match m.kind {
+                // A bridge over a gap comes out by its own length; one
+                // that comes out less is a step.
+                Kind::Bridge if way[0].max(way[2]) >= 4.0 => {
+                    let long = if way[2] >= way[0] {
+                        m.size[2]
+                    } else {
+                        m.size[0]
+                    };
+                    assert!(long > gap + 0.5, "course {number}: a bridge {long} long");
+                }
+                Kind::Lift => {
+                    let up = way[1] + m.size[1];
+                    assert!(up > ledge + 0.3, "course {number}: a lift up {up}");
+                }
+                Kind::Thrower => {
+                    assert!(way[1] + 2.0 > ledge + 0.3, "course {number}: a thrower");
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Nothing a button moves is out before its button is held, on any
+/// course; and in the garden a dog by itself gets over the stream and
+/// no farther: the pond takes it.
+#[test]
+fn nothing_is_out_before_its_button_is_held() {
+    for number in 1..=COURSES {
+        let mut stage = Direct::on(number);
+        for _ in 0..200 {
+            stage.frame([Keys::default(); 2], [false; 2]);
+        }
+        let course = stage.0.course.clone();
+        for (m, s) in course.movers.iter().zip(&stage.0.movers) {
+            if matches!(m.drive, Drive::Hold(_) | Drive::Latch(_)) {
+                assert_eq!(s.t, 0.0, "course {number}: {m:?}");
+            }
+        }
+    }
+    let mut stage = Direct::on(1);
+    let way = [
+        Do::Leap(0, -1.0, 12.5, 8.3),
+        Do::Go(0, 0.0, 15.0),
+        Do::Go(0, 0.0, 27.0),
+    ];
+    let got = bot::play(&mut stage, &way);
+    assert!(got.is_err() && stage.0.falls == 1, "{got:?}");
+}
+
+/// The harbour's raft comes back too fast for the one who sent it to
+/// catch it on its way and get over alone: whenever it leaves the
+/// button and wherever it jumps from the raft, it ends in the sea.
+#[test]
+fn the_raft_is_not_caught_by_the_one_who_sent_it() {
+    for wait in [0, 4, 8, 16, 30, 60] {
+        for from in [11.6, 12.2, 12.8, 13.4, 14.0] {
+            let mut stage = Direct::on(2);
+            let way = [
+                Do::Go(0, 2.8, 7.5),
+                Do::Wait(170),
+                Do::Go(0, 1.2, 7.5),
+                Do::Wait(wait),
+                Do::Leap(0, 0.0, from - 0.2, 9.7),
+                Do::Leap(0, 0.0, 20.5, from),
+            ];
             let _ = bot::play(&mut stage, &way);
-            let world = &stage.0;
-            let goal = world.course.goal;
-            let dog = world.dogs[alone].pos;
-            assert!(!world.won, "course {number}: dog {alone} won alone");
+            let dog = stage.0.dogs[0];
             assert!(
-                goal[2] - dog[2] > 20.0 || world.falls > 0,
-                "course {number}: dog {alone} got to {dog:?} alone, the kennel is at {goal:?}"
+                dog.pos[2] < 19.0,
+                "waiting {wait} and jumping at {from}, Kex got over alone: {:?}",
+                dog.pos
             );
         }
+    }
+}
+
+/// The kennel wants both, and so does a meeting place; one on the
+/// other's head is there with the one who stands.
+#[test]
+fn the_kennel_and_the_meeting_places_want_both() {
+    let mut stage = Direct::on(1);
+    let goal = stage.0.course.goal;
+    stage.0.dogs[0].pos = goal;
+    for _ in 0..40 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+    }
+    assert!(!stage.0.won, "one dog at the kennel is not enough");
+    stage.0.dogs[1].pos = [goal[0], goal[1] + TALL + 0.2, goal[2]];
+    for _ in 0..40 {
+        if stage.0.won {
+            break;
+        }
+        stage.frame([Keys::default(); 2], [false; 2]);
+    }
+    assert_eq!(stage.0.dogs[1].ground, Ground::Friend);
+    assert!(stage.0.won, "two are, one on the other's head");
+
+    let mut stage = Direct::on(4);
+    let spot = stage.0.course.spots[1];
+    stage.0.dogs[0].pos = spot;
+    stage.0.dogs[1].pos = [spot[0] + 3.5, spot[1], spot[2] + 1.0];
+    for _ in 0..40 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+    }
+    assert_eq!(stage.0.spot, 0, "one dog at a meeting place is not enough");
+    stage.0.dogs[1].pos = [spot[0], spot[1] + TALL + 0.2, spot[2]];
+    for _ in 0..40 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+    }
+    assert_eq!(stage.0.spot, 1);
+}
+
+/// A lift that comes down on a dog stops on its head and waits there:
+/// the dog is neither thrown aside nor sent to the meeting place.
+#[test]
+fn what_comes_down_waits_on_a_dogs_head() {
+    let mut stage = Direct::on(1);
+    let course = stage.0.course.clone();
+    let (k, lift) = course
+        .movers
+        .iter()
+        .enumerate()
+        .find(|(_, m)| m.kind == Kind::Lift)
+        .unwrap();
+    let Drive::Hold(channel) = lift.drive else {
+        unreachable!()
+    };
+    let plate = course.plates.iter().find(|p| p.channel == channel).unwrap();
+    stage.0.dogs[1].pos = plate.at;
+    for _ in 0..120 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+    }
+    assert_eq!(stage.0.movers[k].t, 1.0, "the lift is up");
+    // Kex goes in under it, and Lakrits leaves the button.
+    let under = [lift.a[0] + 1.0, lift.a[1], lift.a[2] + 1.0];
+    stage.0.dogs[0].pos = under;
+    stage.0.dogs[1].pos = add(plate.at, [3.0, 0.0, 0.0]);
+    for _ in 0..120 {
+        stage.frame([Keys::default(); 2], [false; 2]);
+    }
+    let dog = stage.0.dogs[0];
+    let slab = stage.0.movers[k];
+    assert_eq!(stage.0.falls, 0);
+    assert_eq!((dog.pos[0], dog.pos[2]), (under[0], under[2]), "not moved");
+    assert!(
+        (slab.pos[1] - (under[1] + TALL)).abs() < 0.05,
+        "it rests on the head: {slab:?}"
+    );
+    // Kex walks out, and it comes down.
+    for _ in 0..120 {
+        let keys = [
+            Keys {
+                x: -1.0,
+                z: 0.0,
+                hold: false,
+            },
+            Keys::default(),
+        ];
+        stage.frame(keys, [false; 2]);
+    }
+    assert_eq!(stage.0.movers[k].t, 0.0);
+    assert_eq!(stage.0.falls, 0);
+}
+
+/// A segment from `a` to `b` goes through the box.
+fn crosses(a: V3, b: V3, bx: &Aabb) -> bool {
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for k in 0..3 {
+        let d = b[k] - a[k];
+        if d.abs() < 1e-9 {
+            if a[k] <= bx.min[k] || a[k] >= bx.max[k] {
+                return false;
+            }
+            continue;
+        }
+        let (u, v) = ((bx.min[k] - a[k]) / d, (bx.max[k] - a[k]) / d);
+        t0 = t0.max(u.min(v));
+        t1 = t1.min(u.max(v));
+        if t0 >= t1 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Where the eye is with the two at `a` and `b`.
+fn eye_on(world: &mut World, a: V3, b: V3) -> V3 {
+    world.dogs[0].pos = a;
+    world.dogs[1].pos = b;
+    let mut three = Three::new();
+    three.follow(world, 0, true, false);
+    three.eye(1280.0, 800.0).at
+}
+
+/// Every button is seen from the eye when it is needed: with one dog on
+/// it and the other beside it, on another button of the same wire, or
+/// at a meeting place within the leash. No block is between the eye and
+/// the button, or the dog that stands on it.
+#[test]
+fn every_button_is_seen_when_it_is_needed() {
+    for number in 1..=COURSES {
+        let course = Rc::new(Course::build(number));
+        let mut world = World::new(course.clone());
+        for plate in &course.plates {
+            let mut others = std::vec![add(plate.at, [1.2, 0.0, 0.0])];
+            others.extend(
+                course
+                    .plates
+                    .iter()
+                    .filter(|p| p.channel == plate.channel && p.at != plate.at)
+                    .map(|p| p.at),
+            );
+            others.extend(course.spots.iter().copied());
+            for other in others {
+                let (dx, dz) = (other[0] - plate.at[0], other[2] - plate.at[2]);
+                if (dx * dx + dz * dz).sqrt() > LEASH {
+                    continue;
+                }
+                let eye = eye_on(&mut world, plate.at, other);
+                for up in [0.12, 1.2] {
+                    let to = add(plate.at, [0.0, up, 0.0]);
+                    let hidden = course.blocks.iter().find(|b| crosses(eye, to, &b.at));
+                    assert!(
+                        hidden.is_none(),
+                        "course {number}: the button at {:?} is hidden by {hidden:?} with the other dog at {other:?}",
+                        plate.at
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Nowhere a dog can stand is a pit that hides it: on every block of
+/// every course, a pace apart, a dog that stands there and does not
+/// fall is seen by the eye, or is behind something no more than a head
+/// taller than itself, as behind a sofa.
+#[test]
+fn nowhere_to_stand_is_a_hidden_pit() {
+    for number in 1..=COURSES {
+        let course = Rc::new(Course::build(number));
+        let mut world = World::new(course.clone());
+        let mut stood = 0;
+        for ground in &course.blocks {
+            let top = ground.at.max[1];
+            let mut x = ground.at.min[0] + 0.5;
+            while x < ground.at.max[0] {
+                let mut z = ground.at.min[2] + 0.5;
+                while z < ground.at.max[2] {
+                    let pos = [x, top, z];
+                    z += 1.0;
+                    let body = Aabb {
+                        min: [pos[0] - 0.34, pos[1] + 0.01, pos[2] - 0.34],
+                        max: [pos[0] + 0.34, pos[1] + TALL, pos[2] + 0.34],
+                    };
+                    // Inside something else, or where it falls.
+                    if course.blocks.iter().any(|b| body.overlaps(&b.at))
+                        || course.zones.iter().any(|zone| body.overlaps(&zone.at))
+                        || top < course.floor
+                    {
+                        continue;
+                    }
+                    stood += 1;
+                    let eye = eye_on(&mut world, pos, pos);
+                    let head = add(pos, [0.0, 1.2, 0.0]);
+                    if let Some(before) = course.blocks.iter().find(|b| crosses(eye, head, &b.at)) {
+                        assert!(
+                            before.at.max[1] - top <= 2.35,
+                            "course {number}: a dog at {pos:?} is hidden behind {before:?}"
+                        );
+                    }
+                }
+                x += 1.0;
+            }
+        }
+        assert!(stood > 300, "course {number}: {stood} places");
     }
 }
 
@@ -368,66 +741,120 @@ fn a_dog_rides_on_the_others_head() {
 }
 
 /// W, A, S, D and Space are Kex's and nobody else's; the arrows and
-/// right Ctrl are Lakrits's.
+/// right Ctrl are Lakrits's. Each key moves its dog its own way and
+/// leaves the other standing, and no other key moves or lifts either.
 #[test]
 fn the_keys_are_a_dog_each() {
-    for (keys, hop, dog) in [
-        ([KEY_W, KEY_D], key::SPACE, 0),
-        ([key::UP, key::RIGHT], KEY_RIGHT_CTRL, 1),
-    ] {
+    let after = |keys: &[i32], hop: Option<i32>| {
         let mut p = page(1280.0, 800.0);
         press(&mut p, key::ENTER);
-        for _ in 0..20 {
+        for _ in 0..30 {
             frame(&mut p);
         }
         let before = p.world.dogs.map(|d| d.pos);
         mock::with(|h| h.keys_down = keys.to_vec());
-        assert!(!press(&mut p, hop) || p.phase == Phase::Running);
-        let mut highest = 0.0f32;
-        for _ in 0..30 {
-            frame(&mut p);
-            highest = highest.max(p.world.dogs[dog].pos[1]);
+        if let Some(hop) = hop {
+            mock::with(|h| h.keys_down.push(hop));
+            press(&mut p, hop);
         }
-        let after = p.world.dogs.map(|d| d.pos);
+        let mut high = [0.0f32; 2];
+        for _ in 0..20 {
+            frame(&mut p);
+            for (high, dog) in high.iter_mut().zip(&p.world.dogs) {
+                *high = high.max(dog.pos[1]);
+            }
+        }
+        assert_eq!(p.phase, Phase::Running);
+        let now = p.world.dogs.map(|d| d.pos);
+        let moved: [[f32; 2]; 2] =
+            core::array::from_fn(|d| [now[d][0] - before[d][0], now[d][2] - before[d][2]]);
+        (moved, high)
+    };
+    let still = [0.0f32; 2];
+    for (dog, keys, hop) in [
+        (0, [KEY_D, KEY_A, KEY_W, KEY_S], key::SPACE),
+        (
+            1,
+            [key::RIGHT, key::LEFT, key::UP, key::DOWN],
+            KEY_RIGHT_CTRL,
+        ),
+    ] {
         let other = 1 - dog;
-        assert!(after[dog][0] > before[dog][0] + 1.0 && after[dog][2] > before[dog][2] + 1.0);
-        assert!(highest > 0.25, "dog {dog} jumped {highest}");
-        assert_eq!(after[other], before[other], "dog {other} stood still");
+        for (code, way) in
+            keys.into_iter()
+                .zip([[1.0f32, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]])
+        {
+            let (moved, high) = after(&[code], None);
+            let along = moved[dog][0] * way[0] + moved[dog][1] * way[1];
+            let across = moved[dog][0] * way[1] + moved[dog][1] * way[0];
+            assert!(along > 1.0 && across == 0.0, "key {code:#x}: {moved:?}");
+            assert_eq!(moved[other], still, "key {code:#x} moved the other dog");
+            assert_eq!(high, [0.0; 2], "key {code:#x} lifted a dog");
+        }
+        let (moved, high) = after(&[], Some(hop));
+        assert!(
+            high[dog] > 0.5 && high[other] == 0.0,
+            "key {hop:#x}: {high:?}"
+        );
+        assert_eq!(moved, [still; 2]);
+    }
+    // Left Ctrl, right Shift, Q and the number pad's 0 are nobody's.
+    for code in [0xE0, 0xE5, 0x14, 0x62] {
+        let (moved, high) = after(&[code], Some(code));
+        assert_eq!((moved, high), ([still; 2], [0.0; 2]), "key {code:#x}");
     }
 }
 
-/// The garden played through the page with the keys of a keyboard: both
-/// at the kennel, the card says so with the time, the bones and the
-/// falls, and Enter goes on to the harbour.
+/// Every course played through the page with the keys of a keyboard:
+/// both at the kennel, and the card says so with the time, the bones and
+/// the falls. What was pressed, frame by frame, is the file in `ways/`,
+/// which `vy-cli`'s budget test plays to the built module: the game that
+/// is published is finished by the same keys, on another machine (wasm)
+/// than the one that wrote them down.
+/// `TASSAR_RECORD=1 cargo test` writes the files anew.
 #[test]
-fn a_course_played_through_the_page_ends_on_its_card() {
-    let mut p = page(1280.0, 800.0);
-    press(&mut p, key::ENTER);
-    assert_eq!(p.phase, Phase::Running);
-    let mut stage = Through(p);
-    bot::play(&mut stage, bot::way(1)).unwrap();
-    let mut p = stage.0;
-    mock::with(|h| h.keys_down.clear());
-    for _ in 0..3 {
-        frame(&mut p);
+fn every_course_played_through_the_page_ends_on_its_card() {
+    for number in 1..=COURSES {
+        let mut stage = Through::on(number);
+        if let Err(e) = bot::play(&mut stage, bot::way(number)) {
+            panic!("course {number}: {e}");
+        }
+        mock::with(|h| h.keys_down.clear());
+        frame(&mut stage.page);
+        assert_eq!(stage.page.phase, Phase::Cleared, "course {number}");
+        assert!(stage.page.best[usize::from(number - 1)].is_some());
+        let texts: std::vec::Vec<std::string::String> =
+            mock::with(|h| h.sem.iter().map(|n| n.text.clone()).collect());
+        assert!(texts.iter().any(|t| t == "Framme!"), "{texts:?}");
+        let name = stage.page.world.course.name;
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with(&std::format!("{name} på "))
+                    && t.ends_with("ben och 0 fall.")),
+            "{texts:?}"
+        );
+        if number == 1 {
+            // Space and right Ctrl are still the jumps in the players'
+            // hands: they do nothing on the card, and Enter goes on.
+            let p = &mut stage.page;
+            press(p, key::SPACE);
+            press(p, KEY_RIGHT_CTRL);
+            assert_eq!(p.phase, Phase::Cleared);
+            press(p, key::ENTER);
+            assert_eq!((p.phase, p.world.course.number), (Phase::Running, 2));
+        }
+        let written = stage.written();
+        let path = std::format!("{}/ways/{number}.txt", env!("CARGO_MANIFEST_DIR"));
+        if std::env::var("TASSAR_RECORD").is_ok() {
+            std::fs::write(&path, &written).unwrap();
+        }
+        let kept = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            kept == written,
+            "{path} is not what the players press now: TASSAR_RECORD=1 cargo test"
+        );
     }
-    assert_eq!(p.phase, Phase::Cleared);
-    assert!(p.best[0].is_some());
-    let texts: std::vec::Vec<std::string::String> =
-        mock::with(|h| h.sem.iter().map(|n| n.text.clone()).collect());
-    assert!(texts.iter().any(|t| t == "Framme!"), "{texts:?}");
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.starts_with("Trädgården på 0:") && t.ends_with("ben och 0 fall.")),
-        "{texts:?}"
-    );
-    // Space and right Ctrl are still the jumps in the players' hands.
-    press(&mut p, key::SPACE);
-    press(&mut p, KEY_RIGHT_CTRL);
-    assert_eq!(p.phase, Phase::Cleared);
-    press(&mut p, key::ENTER);
-    assert_eq!((p.phase, p.world.course.number), (Phase::Running, 2));
 }
 
 /// Every course is built in a few frames, one after the other on the
@@ -484,6 +911,11 @@ fn no_model_is_more_than_a_frame_builds() {
         }
     }
     println!("the largest model: {} corners ({})", most.0, most.1);
+    // A frame that builds goes on until it has built CORNERS_A_FRAME, so
+    // at most one corner less than that and a whole model more; at the
+    // 1 000 fuel a corner that the dearest frames cost, measured, that is
+    // well within a frame's 8 million (SPEC-5.3.3).
+    const { assert!((three::CORNERS_A_FRAME + three::MODEL_MOST) * 1_000 < 5_000_000) };
 }
 
 /// Esc stops the game and the world with it, Esc again goes on; R takes

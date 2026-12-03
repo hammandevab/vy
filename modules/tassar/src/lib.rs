@@ -333,7 +333,10 @@ impl Page {
         if self.phase != Phase::Running {
             return Ok(());
         }
-        let Some(text) = self.world.course.hint_at(self.world.middle()[2]) else {
+        // The line is for where the one in front is: what is to be
+        // done there is done by the two of them.
+        let front = self.world.dogs[0].pos[2].max(self.world.dogs[1].pos[2]);
+        let Some(text) = self.world.course.hint_at(front) else {
             return Ok(());
         };
         let room = (l.window.w - 48.0).min(680.0);
@@ -554,11 +557,13 @@ impl App for Page {
         let l = self.layout();
         self.three.draw(f, &self.world, l.window.w, l.window.h)?;
         f.group(Role::Main, l.window, "", |f| {
-            let seen = cat(&[
-                "Samarbetsspel för två i Vys 3D-lager: hundarna Kex, ljus med orange halsduk, och Lakrits, mörk med blå, går på bakbenen genom en hinderbana som ingen av dem klarar ensam. ",
-                &self.status(),
-            ]);
-            f.sem.node(Role::Image, l.window, &seen)?;
+            // What the picture is; what goes on in it is in the bar and
+            // in the line at the bottom.
+            f.sem.node(
+                Role::Image,
+                l.window,
+                "Samarbetsspel för två i Vys 3D-lager: hundarna Kex, ljus med orange halsduk, och Lakrits, mörk med blå, går på bakbenen genom en hinderbana som ingen av dem klarar ensam.",
+            )?;
             self.tags(f, &l)?;
             self.hud(f, &l)?;
             self.hint(f, &l)?;

@@ -190,6 +190,36 @@ pub fn zone(zone: &Zone, water: Rgb, seed: u32) -> Model {
             b.side(&zone.at, 1, true, water);
             b.model
         }
+        // A stove: black glass, and its rings glowing.
+        Harm::Heat => {
+            let mut b = Build::new();
+            let at = &zone.at;
+            chequered(&mut b, at, [[0x26, 0x26, 0x2E], [0x2C, 0x2C, 0x36]], 3.0);
+            let y = at.max[1];
+            for x in cuts(at.min[0] + 1.0, at.max[0] - 1.0, 2.4).windows(2) {
+                for z in cuts(at.min[2] + 0.6, at.max[2] - 0.6, 2.4).windows(2) {
+                    let (cx, cz) = (0.5 * (x[0] + x[1]), 0.5 * (z[0] + z[1]));
+                    let r = 0.42 * (x[1] - x[0]).min(z[1] - z[0]);
+                    b.disc(
+                        [cx, y, cz],
+                        r,
+                        0.012,
+                        14,
+                        [0xFF, 0x5A, 0x2A],
+                        [0xFF, 0x5A, 0x2A],
+                    );
+                    b.disc(
+                        [cx, y + 0.012, cz],
+                        r * 0.62,
+                        0.004,
+                        14,
+                        [0xFF, 0x9A, 0x3A],
+                        [0xFF, 0x9A, 0x3A],
+                    );
+                }
+            }
+            b.model
+        }
     }
 }
 

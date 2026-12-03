@@ -292,11 +292,6 @@ impl World {
         }
     }
 
-    /// The middle of the two, where the eye looks.
-    pub fn middle(&self) -> V3 {
-        scale(add(self.dogs[0].pos, self.dogs[1].pos), 0.5)
-    }
-
     fn step(&mut self, mut input: [Input; 2]) {
         let course = self.course.clone();
         self.clock_ms += STEP_MS;
@@ -396,7 +391,25 @@ impl World {
                     }
                 }
             }
-            s.pos = add(m.a, scale(way, s.t));
+            let mut next = add(m.a, scale(way, s.t));
+            if next[1] < before[1] {
+                // What comes down stops on the head of a dog under it,
+                // and waits there until the dog has gone.
+                let slab = Aabb {
+                    min: next,
+                    max: add(next, m.size),
+                };
+                let under = self.dogs.iter().any(|d| {
+                    d.ground != Ground::Mover(k as u16)
+                        && d.pos[1] + TALL <= before[1] + 0.05
+                        && body(d.pos).overlaps(&slab)
+                });
+                if under {
+                    s.t = was;
+                    next = before;
+                }
+            }
+            s.pos = next;
             let delta = sub(s.pos, before);
             s.vel = scale(delta, 1.0 / DT);
             let thrown = was < 1.0 && s.t >= 1.0 && m.out >= THROW_MIN && way[1] > 0.0;
@@ -676,11 +689,18 @@ impl World {
         }
     }
 
-    /// Both dogs stand within `reach` of `at`.
+    /// Both dogs stand within `reach` of `at`: on the ground there, or
+    /// one of them on the head of the other who does.
     fn both_at(&self, at: V3, reach: f32) -> bool {
         self.dogs.iter().all(|d| {
             let (dx, dz) = (d.pos[0] - at[0], d.pos[2] - at[2]);
-            d.grounded() && dx * dx + dz * dz <= reach * reach && (d.pos[1] - at[1]).abs() <= 0.3
+            let up = d.pos[1] - at[1];
+            let height = if d.ground == Ground::Friend {
+                (up - TALL).abs() <= 0.3
+            } else {
+                up.abs() <= 0.3
+            };
+            d.grounded() && dx * dx + dz * dz <= reach * reach && height
         })
     }
 

@@ -159,6 +159,8 @@ pub enum Harm {
     /// Water up to the top of the zone.
     Water,
     Thorns,
+    /// A stove that is on, its top at the top of the zone.
+    Heat,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -330,14 +332,14 @@ impl Course {
     }
 
     /// Planks three by three that go along z from `from` to `to`, their
-    /// top just under `top`.
-    fn ferry(&mut self, drive: Drive, from: f32, to: f32, top: f32) {
+    /// top just under `top`, and come `back` at that speed.
+    fn ferry(&mut self, drive: Drive, from: f32, to: f32, top: f32, back: f32) {
         self.movers.push(Mover {
             size: [3.0, 0.35, 3.0],
             a: [-1.5, top - 0.39, from],
             b: [-1.5, top - 0.39, to],
             out: 2.6,
-            back: 2.6,
+            back,
             drive,
             kind: Kind::Ferry,
         });
@@ -386,6 +388,22 @@ impl Course {
             at: [x, y, z],
             size,
         });
+    }
+
+    /// A course of `blocks` alone, the two starting at `start`: for
+    /// measuring what a dog can do (tests).
+    #[cfg(test)]
+    pub fn bare(blocks: Vec<Block>, start: V3) -> Course {
+        let under = Under {
+            y: -20.0,
+            colour: [0; 3],
+            gloss: 0.0,
+        };
+        let mut c = Course::new(1, "", Sky::Day, under, -6.0);
+        c.blocks = blocks;
+        c.spots.push(start);
+        c.goal = [0.0, -100.0, 0.0];
+        c
     }
 
     /// Course `number`, 1 to [`COURSES`]; the first for any other.
@@ -472,7 +490,7 @@ fn garden() -> Course {
     c.hint(
         37.0,
         41.5,
-        "Den blå knappen kör hissen. Hjälp upp den som blev kvar där nere.",
+        "Den turkosa knappen kör hissen. Hjälp upp den som blev kvar där nere.",
     );
     // Two buttons, a dog on each, and the bridge over the basin stays
     // out. Roses along the hedge.
@@ -539,18 +557,19 @@ fn harbour() -> Course {
     c.ground(Skin::Wood, pier, (-12.0, 10.0), 0.0);
     c.spot(0.0, 2.5, 0.0);
     // The raft: at the far pier while a green button is held, and back
-    // when it is let up.
-    c.ferry(Drive::Hold(LIME), 10.3, 15.7, 0.0);
+    // when it is let up, fast: the one who let the button up does not
+    // catch it on its way and get over alone.
+    c.ferry(Drive::Hold(LIME), 10.3, 15.7, 0.0, 6.0);
     c.plate(LIME, 2.8, 7.5, 0.0);
     c.bone(0.0, 13.0, 0.0);
     c.bone(0.0, 17.0, 0.0);
     c.hint(
         -99.0,
-        11.0,
+        18.8,
         "Flotten går över medan någon står på en grön knapp, och kommer tillbaka när knappen släpps.",
     );
     c.hint(
-        11.0,
+        18.8,
         22.5,
         "Nu är en av er över. Släpp knappen så kommer flotten tillbaka, och skicka över den igen från andra sidan.",
     );
@@ -592,7 +611,7 @@ fn harbour() -> Course {
     c.hint(
         38.5,
         52.0,
-        "Vindbryggan ligger kvar en liten stund efter att knappen släppts. Den som höll den får springa!",
+        "Vindbryggan ligger kvar en liten stund efter att den turkosa knappen släppts. Den som höll den får springa!",
     );
     c.ground(Skin::Stone, quay, (52.0, 66.0), 4.2);
     c.block(Skin::Crate, (-6.0, -3.6), (60.0, 65.0), (4.2, 6.4));
@@ -641,12 +660,14 @@ fn house() -> Course {
         );
     }
     c.plate(YELLOW, -3.0, 7.8, 0.0);
-    c.plate(YELLOW, 3.0, 23.4, 0.0);
+    // The far button at the mouth of the passage, where the eye sees it
+    // between the bookcases.
+    c.plate(YELLOW, 0.0, 21.5, 0.0);
     c.bone(0.0, 15.0, 0.6);
     c.hint(
         -99.0,
         20.5,
-        "Dammsugarna städar gången. En gul knapp stannar dem: lampan blir grön, och då går de att kliva på.",
+        "Dammsugarna städar gången. En gul knapp stannar dem: lampan blir grön, och då går de att hoppa upp på.",
     );
     c.spot(0.0, 26.5, 0.0);
     c.hint(
@@ -657,7 +678,7 @@ fn house() -> Course {
     // The floor is the robots': over the pouf, the sofa and the chest.
     c.block(Skin::Cloth, (-1.4, 1.4), (29.5, 32.0), (0.0, 1.4));
     c.block(Skin::Cloth, (-4.0, 4.0), (33.0, 36.5), (0.0, 2.0));
-    c.block(Skin::Cloth, (-5.0, -4.0), (33.0, 36.5), (0.0, 3.0));
+    c.block(Skin::Cloth, (-5.0, -4.0), (33.0, 36.5), (0.0, 2.3));
     c.block(Skin::Wood, (-2.2, 2.2), (38.9, 44.0), (0.0, 2.0));
     c.robot(
         Drive::Loop { rest_ms: 400 },
@@ -699,7 +720,7 @@ fn house() -> Course {
     c.hint(
         41.0,
         48.5,
-        "Köksbänken är hög. Upp via kompisens huvud, och den blå knappen drar ut en låda att kliva på.",
+        "Köksbänken är hög. Upp via kompisens huvud, och den turkosa knappen drar ut en låda att kliva på.",
     );
     // The sink.
     c.block(Skin::Stone, room, (51.0, 53.4), (0.0, 3.8));
@@ -707,7 +728,10 @@ fn house() -> Course {
     c.block(Skin::Counter, room, (53.4, 63.0), (0.0, 4.6));
     c.bone(0.0, 52.2, 4.9);
     c.hint(48.5, 54.5, "Hoppa över diskhon. Den är full.");
-    // Two buttons, and the cutting board slides out to the shelf.
+    // Two buttons, and the cutting board slides out to the shelf, over
+    // the stove, which is on.
+    c.block(Skin::Stone, room, (63.0, 69.0), (0.0, 4.0));
+    c.zone(Harm::Heat, room, (63.0, 69.0), (4.0, 4.3));
     c.wires[usize::from(PINK)].all = true;
     c.plate(PINK, -3.5, 56.0, 4.6);
     c.plate(PINK, 3.5, 56.0, 4.6);
@@ -721,7 +745,7 @@ fn house() -> Course {
     c.hint(
         54.5,
         64.0,
-        "De rosa knapparna vill ha en hund var, på samma gång.",
+        "Spisen är på. De rosa knapparna vill ha en hund var, på samma gång: då åker skärbrädan ut över den.",
     );
     c.block(Skin::Wood, room, (69.0, 84.0), (0.0, 4.6));
     c.goal = [0.0, 4.6, 74.0];
@@ -762,7 +786,9 @@ fn roofs() -> Course {
         "Den orange ljusbron bär bara Kex. Lakrits: hoppa upp på Kex huvud och åk med över.",
     );
     c.ground(Skin::Roof, roof, (19.0, 31.0), 0.0);
-    c.spot(0.0, 25.0, 0.0);
+    // A meeting place right where a bridge ends: the two come there
+    // together, one on the other's head, and it is theirs at once.
+    c.spot(0.0, 21.0, 0.0);
     c.block(
         Skin::Only(Who::Lakrits),
         (-1.2, 1.2),
@@ -776,7 +802,7 @@ fn roofs() -> Course {
         "Den blå bron bär bara Lakrits. Nu är det Kex som får åka.",
     );
     c.ground(Skin::Roof, (-8.0, 8.0), (38.0, 50.0), 0.0);
-    c.spot(0.0, 43.0, 0.0);
+    c.spot(0.0, 40.0, 0.0);
     // A way each, to a roof each.
     c.block(
         Skin::Only(Who::Kex),
@@ -870,15 +896,16 @@ fn mountain() -> Course {
     c.hint(
         -99.0,
         17.0,
-        "Ni kan det här nu: upp via kompisens huvud, och den blå knappen skjuter ut ett trappsteg av is.",
+        "Ni kan det här nu: upp via kompisens huvud, och den turkosa knappen skjuter ut ett trappsteg av is.",
     );
     // A bridge of each colour, and a rock between them to change on.
     c.block(Skin::Only(Who::Kex), (-1.2, 1.2), (22.0, 28.0), (2.3, 2.6));
-    c.ground(Skin::Snow, (-1.6, 1.6), (28.0, 31.0), 2.6);
+    c.ground(Skin::Snow, (-1.9, 1.9), (28.0, 31.4), 2.6);
+    c.spot(0.0, 29.7, 2.6);
     c.block(
         Skin::Only(Who::Lakrits),
         (-1.2, 1.2),
-        (31.0, 37.0),
+        (31.4, 37.0),
         (2.3, 2.6),
     );
     c.bone(0.0, 25.0, 2.6);
@@ -886,12 +913,12 @@ fn mountain() -> Course {
     c.hint(
         17.0,
         37.0,
-        "Först bär Kex, sedan Lakrits. Byt plats på klippan mittemellan.",
+        "Först bär Kex, sedan Lakrits. Byt plats på klippan mittemellan: den är en mötesplats.",
     );
     c.ground(Skin::Snow, path, (37.0, 49.0), 2.6);
-    c.spot(0.0, 41.0, 2.6);
+    c.spot(0.0, 38.9, 2.6);
     // The cable car over the ravine goes by itself.
-    c.ferry(Drive::Loop { rest_ms: 1_400 }, 49.3, 60.7, 2.6);
+    c.ferry(Drive::Loop { rest_ms: 1_400 }, 49.3, 60.7, 2.6, 2.6);
     c.bone(0.0, 53.0, 2.6);
     c.bone(0.0, 59.0, 2.6);
     c.hint(

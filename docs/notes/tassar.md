@@ -6,8 +6,8 @@ höger Ctrl, allt i 3D, med knappar som den ena står på för att den andra ska
 
 ## Vad som byggdes
 
-- `modules/tassar`: spelet, fem banor, 13 egna tester. Manifestutkast, sex konformansfall och
-  ett budgettest i `vy-cli`.
+- `modules/tassar`: spelet, fem banor, 19 egna tester. Manifestutkast, sex konformansfall och
+  två budgettester i `vy-cli`, varav det ena spelar varje bana till slut i den byggda modulen.
 - `vy-shell`: höger Ctrl ensam är sidans tangent medan sidan har tangentbordet.
 - Provbygget för Windows har Tassar med en egen `.cmd`.
 
@@ -23,20 +23,24 @@ höger Ctrl, allt i 3D, med knappar som den ena står på för att den andra ska
   Hopp 3D. Ägaren sade ifrån samma dag: banorna ska inte se ut som Hopp 3D. Världen gjordes om
   till fem platser med egen mark, eget ljus och egna färger. Spelets regler och banornas mått
   behölls.
-- **Mötesplatsen kräver båda.** En mötesplats gäller först när båda står på den samtidigt. Då
-  kan ingen hamna på en plats den andra inte kan nå, och R tar båda dit om någon ändå fastnar.
+- **Mötesplatsen kräver båda.** En mötesplats gäller först när båda är på den samtidigt; den som
+  åker på den andras huvud räknas. Efter varje bro som bara bär den ena ligger en mötesplats där
+  bron slutar, så att de två tar den i samma steg som de kommer över. R tar båda till senaste
+  mötesplatsen om någon ändå fastnar.
 - **Ingen lagring.** Sidan begär ingenting. Bästa tiderna finns bara i minnet. Sparade tider är
   ett eget steg, med tester för vad sidan gör med ett sparat värde den inte själv skrivit.
 - **Inga bilder.** Modellerna har bara färg i hörnen. Det höll modulen liten och bygget kort.
 
 ## Mått
 
-- Modulen: 187 773 byte.
-- Störst modell: 2 488 hörn (en häck). Testet `no_model_is_more_than_a_frame_builds` håller 2 500.
+- Modulen: 188 316 byte.
+- Störst modell: 2 488 hörn (trädgårdens första terrass). Testet
+  `no_model_is_more_than_a_frame_builds` håller 2 500.
 - Bygget: 17 bildrutor för trädgården med hundarna, 4–7 för de andra. Dyraste bildruta 45 % av
   budgeten.
 - En bildruta i spel: omkring 0,5 M bränsle, 25 000–38 000 trianglar.
-- Rasteriseringens budget: högst 37 %.
+- Rasteriseringens budget: högst 47 %, vid trädgårdens mötesplats.
+- En ensam hund hoppar ett gap på 4,62 och tar en kant på 2,00, mätt i spelet.
 
 ## Det som kostade
 
@@ -50,6 +54,18 @@ höger Ctrl, allt i 3D, med knappar som den ena står på för att den andra ska
 - **Konformansfall för en sida som aldrig vilar.** Kortet före start begär en ny bildruta hela
   tiden. Utan `after_frames` kör sviten bildrutor så länge sidan begär dem, så varje händelse i
   fallen säger hur många bildrutor som går före den.
+
+## Efter granskning 0040
+
+- **Gropen i huset** mellan köksbänken och hyllan är nu en spis som är på.
+- **Husets bortre gula knapp** ligger i gångens mynning, där ögat ser den mellan bokhyllorna, och
+  raden nederst följer den hund som är längst fram.
+- **Höger Ctrl** stänger bara av skalets egna kommandon; kopiera, klipp ut och klistra in är kvar.
+- **Flotten** går hem på en sekund, så den som skickade den hinner inte ikapp.
+- **En hiss som kommer ner** stannar på huvudet på den som står under.
+- **Fjällets klippa** mellan broarna är en mötesplats.
+- **Testet om en ensam hund** är ersatt av mätningar i spelet, och varje bana spelas till slut i
+  den byggda modulen.
 
 ## Inte gjort
 

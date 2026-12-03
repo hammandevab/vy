@@ -2,7 +2,8 @@
 
 Elva större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
-sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
+sida är en egen crate med `vy-sdk` som beroende (Hopp 3D och Tassar har också `libm`), har sitt
+manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
 
 | Sida | Modul | Capabilities | Storlek |
@@ -520,20 +521,23 @@ Esc är paus, R tar båda till senaste mötesplatsen, och före start väljer v�
 **Det två gör för varandra:**
 
 - **Knappar i marken.** En knapp är på medan en hund står på den. Knappen och det den styr har
-  samma färg. En bro åker ut, en hiss går upp, en flotte går över eller dammsugarna stannar.
+  samma färg, och knappen lyser i den färgen i alla ljus. En bro åker ut, en hiss går upp, en
+  flotte går över eller dammsugarna stannar.
 - **Dubbelknappar** (rosa) vill ha en hund var samtidigt, och det de öppnar står sedan kvar.
 - **Tidsknappen** i hamnen håller vindbryggan nere 1,6 sekunder efter att den släppts, och
   blinkar medan tiden går.
-- **Kompisens huvud** går att stå på. Därifrån nås en kant som är 2,6 hög; ett hopp räcker till
-  1,7. Den som står på huvudet följer med dit den andra går.
+- **Kompisens huvud** går att stå på, och den som står där följer med dit den andra går. Ett
+  hopp når 1,7 och en hund tar sig ensam upp på en kant som är 2,0. Kanterna för två är 2,6.
 - **Golv i en hunds färg** bär bara den hunden. Den andra faller igenom, men kan åka på huvudet.
 - **Språngbrädan och gejsern** skjuter upp den som står på dem när den andra trampar på knappen.
 - **Dammsugarna** i huset skickar den som rör dem till mötesplatsen. En knapp stannar dem, och
-  då går de att kliva på.
+  då går de att hoppa upp på.
 
-Ingen åker ut. Den som ramlar kommer ner på senaste mötesplatsen, mattan där båda har stått
-samtidigt. Banan är klar när båda står på mattan framför kojan. Ett koppel håller hundarna inom
-18 enheter från varandra, så att det enda ögat rymmer båda; ögat backar när de går isär.
+Ingen åker ut. Den som ramlar kommer ner på senaste mötesplatsen, mattan där båda har varit
+samtidigt; den som åker på den andras huvud räknas som där. Banan är klar när båda är på mattan
+framför kojan. Ett koppel håller hundarna inom 18 enheter från varandra, så att det enda ögat
+rymmer båda; ögat backar när de går isär. En hiss som kommer ner på en hund stannar på dess
+huvud och väntar.
 
 **De fem platserna** ligger på marken, var och en med sitt ljus och sina färger
 (`modules/tassar/src/course.rs`, `scenery.rs`):
@@ -542,26 +546,31 @@ samtidigt. Banan är klar när båda står på mattan framför kojan. Ett koppel
 | --- | --- | --- |
 | 1 | Trädgården, dag | bäck att hoppa, damm med bro som en knapp håller ut, terrass via kompisens huvud och hiss, dubbelknappar |
 | 2 | Hamnen, kväll | flotte som den ena skickar över åt den andra, språngbräda upp på kajen, vindbrygga på tid |
-| 3 | Huset, lampljus | gång där tre dammsugare städar tills en knapp stannar dem, vägen över möblerna, en låda som trappsteg, diskho |
+| 3 | Huset, lampljus | gång där tre dammsugare städar tills en knapp stannar dem, vägen över möblerna, en låda som trappsteg, diskho, och en spis som är på |
 | 4 | Taken, natt | ljusbroar som bara bär den ena, sedan en väg var till var sitt tak där var och en håller ut den andras bro |
 | 5 | Fjället, snö | allt en gång till: issteg, en bro i var färg med byte på klippan emellan, linbana, gejser |
+
+Vindbryggan, linbanan och de två vägarna på taken kräver inte två. Allt annat i tabellen gör det.
 
 **Spelet** går i steg om 4 ms oavsett vad bildrutorna tar, så samma tangenter ger samma spel
 (`world.rs`). Världen är lådor längs axlarna: block, det som rör sig, och den andra hundens huvud.
 
 **Modellerna** räknar sidan fram själv, utan bilder: lådor i band och rutor, rundade lådor,
-skivor och koner med färg i hörnen. Högst 2 000 hörn byggs per bildruta. Trädgården med hundarna
-är byggd på 17 bildrutor, de andra banorna på 4–7. En bildruta ritar 57–71 `MESH` med
+skivor och koner med färg i hörnen. En bildruta som bygger tar nästa modell tills den har byggt
+2 000 hörn, och ingen modell har fler än 2 500, så en bildruta bygger under 4 500. Trädgården med
+hundarna är byggd på 17 bildrutor, de andra banorna på 4–7. En bildruta ritar 57–72 `MESH` med
 25 000–38 000 trianglar.
 
-**Budgeten** (`spec_5_3_3_tassar_keeps_the_budget_on_every_course`, alla fem banor i 640 × 400,
-1280 × 800 och 3440 × 1440):
+**Budgeten.** `spec_5_3_3_tassar_is_played_through_within_the_budget` spelar varje bana från
+start till kortet vid kojan i den byggda modulen, i 1280 × 800, med tangenterna i
+`modules/tassar/ways/`. `spec_5_3_3_tassar_keeps_the_budget_on_every_course` kör alla banor i
+640 × 400, 1280 × 800 och 3440 × 1440.
 
 | | Av budgeten |
 | --- | --- |
 | Dyraste bildruta som bygger | 45 % (3,6 M bränsle) |
-| En bildruta i spel | omkring 6 % (0,5 M) |
-| Dyraste bild för rasteriseringen (SPEC-D.4.1) | 37 % (trädgården i 1280 × 800) |
+| En bildruta i spel | 4–6 % (0,35–0,5 M) |
+| Dyraste bild för rasteriseringen (SPEC-D.4.1) | 47 % (trädgårdens mötesplats) |
 
 Lagret debiteras efter rutan kring varje triangel, i fönstret och i skuggkartan. En lång smal
 triangel som ligger snett har en ruta många gånger sin egen yta. Därför är långa väggar delade i
@@ -569,15 +578,25 @@ längder om tre enheter, och häckar, rummets väggar och det som går djupt ner
 På en dator utan grafikkort är världen för tung för processorn, och fönstret visar sidan utan den
 (SPEC-D.7.8), som för Hopp 3D.
 
-**Höger Ctrl är sidans tangent.** I `vy-shell` gör höger Ctrl ensam inga kortkommandon medan
-sidan har tangentbordet. Annars hade Ctrl+W stängt fliken när den ena hoppar och den andra
-springer framåt. Vänster Ctrl, båda tillsammans och höger Ctrl i adressfältet, sökfältet eller
-ett textfält på sidan fungerar som förut (`the_right_ctrl_key_alone_is_the_pages`).
+**Höger Ctrl är sidans tangent.** I `vy-shell` stänger höger Ctrl ensam av skalets egna
+kommandon medan sidan har tangentbordet: flikar, adressfält, sök, zoom och markera allt. Annars
+hade Ctrl+W stängt fliken när den ena hoppar och den andra springer framåt. Kopiera, klipp ut och
+klistra in fungerar med vilken Ctrl som helst (SPEC-8.2.4). Vänster Ctrl, båda tillsammans och
+höger Ctrl i adressfältet, sökfältet eller ett textfält på sidan fungerar som förut
+(`the_right_ctrl_key_alone_is_the_pages`).
 
 **Testerna** (`modules/tassar/src/tests.rs`) spelar varje bana med två styrda spelare som kan
-vägen (`bot.rs`): alla fem går att klara tillsammans utan fall, och ingen av dem går att klara av
-en ensam hund som följer samma väg. Trädgården spelas också genom sidan med tangenterna, fram
-till kortet "Framme!". Övriga tester håller att knapparna gör det de säger, att ett färgat golv
-bara bär sin hund, att en dammsugare är farlig tills den är stannad, att kopplet håller, att
-tangenterna är en hund var, att samma tangenter ger samma spel till sista biten, och att varje
-bana byggs och ritas utan att något nekas.
+vägen (`bot.rs`), i världen och genom sidan med tangenterna, fram till kortet "Framme!".
+Tangenterna de trycker ligger i `ways/`, och `vy-cli` spelar upp dem mot den byggda modulen: den
+kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner dem.
+
+- **En ensam hund** hoppar ett gap på 4,6 och tar en kant på 2,0, mätt i spelet. Varje bro som
+  en knapp håller ut, varje golv för en och varje hiss är till för mer än så.
+- **Ingenting ligger ute** innan dess knapp hålls, och flotten hinner hem före den som skickade
+  den.
+- **Kojan och mötesplatserna** vill ha båda.
+- **Varje knapp syns** från ögat när den behövs, och ingenstans där en hund kan stå är en grop
+  som gömmer den.
+- **Övrigt:** ledningarna gör det de säger, ett färgat golv bär bara sin hund, en dammsugare är
+  farlig tills den är stannad, kopplet håller, varje tangent styr sin hund och ingen annan, och
+  varje bana byggs och ritas utan att något nekas.

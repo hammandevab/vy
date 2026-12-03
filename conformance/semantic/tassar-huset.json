@@ -1,10 +1,10 @@
 {
   "nodes": [
     {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
-    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 800, "h": 600, "text": "Samarbetsspel för två i Vys 3D-lager: hundarna Kex, ljus med orange halsduk, och Lakrits, mörk med blå, går på bakbenen genom en hinderbana som ingen av dem klarar ensam. Bana 3 av 5 · Huset · Ben 0 av 4 · Tid 0:00 · Fall 0"},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 800, "h": 600, "text": "Samarbetsspel för två i Vys 3D-lager: hundarna Kex, ljus med orange halsduk, och Lakrits, mörk med blå, går på bakbenen genom en hinderbana som ingen av dem klarar ensam."},
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 60.97, "h": 21.25, "text": "Tassar"},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 102.97, "y": 23, "w": 346.25, "h": 17.5, "text": "Bana 3 av 5 · Huset · Ben 0 av 4 · Tid 0:00 · Fall 0"},
     {"id": -12, "parent_id": 1, "role": 4, "role_name": "button", "x": 696, "y": 16, "w": 88, "h": 32, "text": "Paus"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 73.10501, "y": 528.5, "w": 653.79, "h": 53.5, "text": "Dammsugarna städar gången. En gul knapp stannar dem: lampan blir grön, och då går de att kliva på."}
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 73.10501, "y": 528.5, "w": 653.79, "h": 53.5, "text": "Dammsugarna städar gången. En gul knapp stannar dem: lampan blir grön, och då går de att hoppa upp på."}
   ]
 }

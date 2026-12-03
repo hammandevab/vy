@@ -3547,12 +3547,13 @@ mod tests {
 
     /// The right Ctrl key by itself is the page's while the page has the
     /// keyboard: Tassar has one player's jump on it and the other's hand
-    /// on W, A, S and D. Held, it makes no chord a shortcut: W does not
-    /// close the tab, T opens none, L and F leave the fields alone, the
-    /// zoom stays, and every one of the keys goes to the page. The left
-    /// Ctrl, both together, a Ctrl the shell never saw go down, and the
-    /// right one while the address field has the keyboard make shortcuts
-    /// as ever.
+    /// on W, A, S and D. Held, it turns the shell's own commands off: W
+    /// does not close the tab, T opens none, L and F leave the fields
+    /// alone, the zoom stays, A selects nothing, and every one of the
+    /// keys goes to the page. Copy is still a Ctrl's whichever it is
+    /// (SPEC-8.2.4). The left Ctrl, both together, a Ctrl the shell never
+    /// saw go down, and the right one while the address field has the
+    /// keyboard make every shortcut as ever.
     #[test]
     fn the_right_ctrl_key_alone_is_the_pages() {
         use crate::shell::hid;
@@ -3573,7 +3574,6 @@ mod tests {
             hid::T,
             hid::L,
             hid::F,
-            hid::V,
             hid::EQUAL,
             hid::MINUS,
             hid::DIGIT0,
@@ -3585,6 +3585,19 @@ mod tests {
         assert_eq!(shell.active_tab(), Some(tab));
         assert_eq!(shell.zoom(), 1.0);
         assert!(!shell.address().focused());
+        assert!(shell.selected_text().is_empty(), "A selected nothing");
+        // Copy is a Ctrl's whichever it is: with the page's text selected
+        // (by the left Ctrl), the right one and C copy it.
+        shell.key(hid::CTRL_RIGHT, false, 0, false);
+        shell.key(hid::CTRL_LEFT, true, CTRL, false);
+        assert!(shell.key(hid::A, true, CTRL, false), "select all");
+        shell.key(hid::CTRL_LEFT, false, 0, false);
+        assert!(shell.selected_text().contains("Tassar"));
+        shell.key(hid::CTRL_RIGHT, true, CTRL, false);
+        assert!(shell.key(hid::C, true, CTRL, false), "the shell's copy");
+        assert!(shell.clipboard_text().is_some_and(|t| t.contains("Tassar")));
+        shell.key(key::ESCAPE, true, CTRL, false);
+        assert!(shell.selected_text().is_empty());
         // With the left one too, a chord is a shortcut again.
         shell.key(hid::CTRL_LEFT, true, CTRL, false);
         assert!(shell.key(hid::EQUAL, true, CTRL, false));

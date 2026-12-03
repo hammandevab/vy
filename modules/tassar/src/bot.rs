@@ -228,10 +228,9 @@ pub fn way(number: u8) -> &'static [Do] {
             Go(0, -3.0, 7.8),
             Go(1, 0.0, 9.4),
             Bound(1, 0.0, 21.5),
-            Go(1, 3.0, 23.4),
             Go(0, 0.0, 7.8),
             Go(0, 0.0, 9.4),
-            Bound(0, 0.0, 21.5),
+            Bound(0, 0.0, 23.4),
             Go(0, -0.7, 26.5),
             Go(1, 0.7, 26.5),
             // Over the furniture: Kex to the end of the chest.

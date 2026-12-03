@@ -2237,7 +2237,11 @@ fn spec_5_3_3_tassar_keeps_the_budget_on_every_course() {
                     }
                 }
                 assert!(page.one_frame("a frame of the run"), "frame {n}");
-                if n == 90 {
+                // The wide window's budget is five times the usual one's
+                // and its picture costs no more: the small ones are the
+                // ones to look at (`…_is_played_through_…` looks at the
+                // usual one all the way).
+                if n == 90 && width < 3_000 {
                     raster = raster.max(page.raster("a frame of the run"));
                 }
             }
@@ -2259,5 +2263,92 @@ fn spec_5_3_3_tassar_keeps_the_budget_on_every_course() {
                 raster * 100.0
             );
         }
+    }
+}
+
+/// SPEC-5.3.3, SPEC-12.2.4, SPEC-2.1.5: `tassar` played through, every
+/// course from its start to the card at the kennel, by the keys in
+/// `modules/tassar/ways/`: what the module's own two players pressed,
+/// frame by frame, when they played the page natively. The built module
+/// is finished by the same keys, so the game is the same game in wasm as
+/// on the machine that wrote them down; every frame of it keeps the
+/// budget; and the picture is within the rasterizer's all the way, at
+/// every meeting place and at the kennel (SPEC-D.4.1).
+#[test]
+fn spec_5_3_3_tassar_is_played_through_within_the_budget() {
+    for course in 1..=5 {
+        let path = root().join(format!("modules/tassar/ways/{course}.txt"));
+        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let mut keys: Vec<(u32, i32, i32)> = Vec::new();
+        let mut end = 0u32;
+        for line in text.lines() {
+            let parts: Vec<&str> = line.split(' ').collect();
+            match parts[..] {
+                ["end", n] => end = n.parse().unwrap(),
+                [at, "d", code] => {
+                    keys.push((at.parse().unwrap(), kind::KEY_DOWN, code.parse().unwrap()))
+                }
+                [at, "u", code] => {
+                    keys.push((at.parse().unwrap(), kind::KEY_UP, code.parse().unwrap()))
+                }
+                _ => panic!("{}: {line}", path.display()),
+            }
+        }
+        assert!(end > 1_000 && !keys.is_empty(), "{}", path.display());
+        let mut page = Page::load("tassar", 1280, 800).on("a course played through");
+        let go = |page: &mut Page, what: &str, kind: i32, code: i32| {
+            page.rt
+                .event(kind, code, 0, 0, 0)
+                .unwrap_or_else(|e| panic!("{}: {what}: {e}", page.name));
+        };
+        // The course is chosen and built before it is started, as it was
+        // when the keys were written down.
+        for _ in 1..course {
+            go(&mut page, "the course", kind::KEY_DOWN, key::RIGHT);
+            go(&mut page, "the course", kind::KEY_UP, key::RIGHT);
+        }
+        for _ in 0..40 {
+            assert!(page.one_frame("the course"));
+        }
+        go(&mut page, "the start", kind::KEY_DOWN, key::ENTER);
+        go(&mut page, "the start", kind::KEY_UP, key::ENTER);
+        let (mut raster, mut dearest_at) = (0.0f64, 0u32);
+        let mut next = 0;
+        for f in 0..end + 3 {
+            while next < keys.len() && keys[next].0 <= f {
+                go(&mut page, "a key of the way", keys[next].1, keys[next].2);
+                next += 1;
+            }
+            assert!(page.one_frame("a frame of the way"), "frame {f}");
+            // A picture now and then: every sixth second, and the last.
+            if (f > 0 && f % 375 == 0) || f == end {
+                let share = page.raster("a frame of the way");
+                if share > raster {
+                    (raster, dearest_at) = (share, f);
+                }
+            }
+        }
+        let texts: Vec<String> = page
+            .rt
+            .semantic_tree()
+            .iter()
+            .map(|n| n.text.clone())
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == "Framme!"),
+            "course {course}: the built module did not get to the kennel by the keys in {}: {texts:?}",
+            path.display()
+        );
+        let line = texts
+            .iter()
+            .find(|t| t.ends_with(" fall.") && t.contains(" ben och "))
+            .cloned()
+            .unwrap_or_default();
+        eprintln!(
+            "  tassar course {course} in {end} frames: {line} The dearest frame {:.1} % of the budget ({}), the dearest picture {:.0} % of the rasterizer's (frame {dearest_at})",
+            page.worst.0 as f64 * 100.0 / FRAME_BUDGET_FUEL as f64,
+            page.worst.1,
+            raster * 100.0
+        );
     }
 }
