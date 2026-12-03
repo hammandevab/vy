@@ -3545,6 +3545,70 @@ mod tests {
         shell.shutdown();
     }
 
+    /// The right Ctrl key by itself is the page's while the page has the
+    /// keyboard: Tassar has one player's jump on it and the other's hand
+    /// on W, A, S and D. Held, it makes no chord a shortcut: W does not
+    /// close the tab, T opens none, L and F leave the fields alone, the
+    /// zoom stays, and every one of the keys goes to the page. The left
+    /// Ctrl, both together, a Ctrl the shell never saw go down, and the
+    /// right one while the address field has the keyboard make shortcuts
+    /// as ever.
+    #[test]
+    fn the_right_ctrl_key_alone_is_the_pages() {
+        use crate::shell::hid;
+        use vy_abi::modifier::CTRL;
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab(Some(local("tassar")));
+        settle(&mut shell, 12, TIMEOUT).unwrap();
+        // The game runs, and Lakrits's jump is held.
+        shell.key(key::ENTER, true, 0, false);
+        shell.key(key::ENTER, false, 0, false);
+        assert!(
+            !shell.key(hid::CTRL_RIGHT, true, CTRL, false),
+            "to the page"
+        );
+        for code in [
+            hid::W,
+            hid::A,
+            hid::T,
+            hid::L,
+            hid::F,
+            hid::V,
+            hid::EQUAL,
+            hid::MINUS,
+            hid::DIGIT0,
+        ] {
+            assert!(!shell.key(code, true, CTRL, false), "key {code:#x} down");
+            assert!(!shell.key(code, false, CTRL, false), "key {code:#x} up");
+        }
+        assert_eq!(shell.tab_ids(), vec![tab], "no tab closed, none opened");
+        assert_eq!(shell.active_tab(), Some(tab));
+        assert_eq!(shell.zoom(), 1.0);
+        assert!(!shell.address().focused());
+        // With the left one too, a chord is a shortcut again.
+        shell.key(hid::CTRL_LEFT, true, CTRL, false);
+        assert!(shell.key(hid::EQUAL, true, CTRL, false));
+        assert_eq!(shell.zoom(), 1.1);
+        shell.key(hid::CTRL_LEFT, false, CTRL, false);
+        assert!(
+            !shell.key(hid::DIGIT0, true, CTRL, false),
+            "right alone again"
+        );
+        assert_eq!(shell.zoom(), 1.1);
+        // Let up, and a Ctrl the shell did not see go down: a shortcut.
+        shell.key(hid::CTRL_RIGHT, false, 0, false);
+        assert!(shell.key(hid::DIGIT0, true, CTRL, false));
+        assert_eq!(shell.zoom(), 1.0);
+        // In the address field the right Ctrl is a Ctrl like the other.
+        shell.key(hid::L, true, CTRL, false);
+        assert!(shell.address().focused());
+        shell.key(hid::L, false, 0, false);
+        shell.key(hid::CTRL_RIGHT, true, CTRL, false);
+        assert!(shell.key(hid::T, true, CTRL, false));
+        assert_eq!(shell.tab_ids().len(), 2, "Ctrl+T in the address field");
+        shell.shutdown();
+    }
+
     /// SPEC-9.6.1: the address bar is the client's: a page that paints
     /// far outside its area (a rectangle from -10 000 to +10 000) colours
     /// the page area only; the chrome keeps its own pixels and draws the

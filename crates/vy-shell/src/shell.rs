@@ -632,6 +632,9 @@ pub struct Shell {
     in_page: bool,
     buttons: i32,
     modifiers: i32,
+    /// The left and the right Ctrl key are held, as far as the shell has
+    /// seen them go down and up.
+    ctrl_keys: (bool, bool),
     hover: Option<String>,
     clock_headless: i64,
     started: Instant,
@@ -721,6 +724,7 @@ impl Shell {
             in_page: false,
             buttons: 0,
             modifiers: 0,
+            ctrl_keys: (false, false),
             hover: None,
             clock_headless: 0,
             started: Instant::now(),
@@ -3421,11 +3425,30 @@ impl Shell {
     /// consumed it; otherwise it went to the page.
     pub fn key(&mut self, code: i32, down: bool, modifiers: i32, repeat: bool) -> bool {
         self.modifiers = modifiers;
+        match code {
+            hid::CTRL_LEFT => self.ctrl_keys.0 = down,
+            hid::CTRL_RIGHT => self.ctrl_keys.1 = down,
+            // A Ctrl key let up while the window was away: no Ctrl is
+            // held now, whatever the shell saw go down.
+            _ if modifiers & modifier::CTRL == 0 => self.ctrl_keys = (false, false),
+            _ => {}
+        }
         let alt = modifiers & modifier::ALT != 0;
+        // The right Ctrl key by itself is the page's while the page has
+        // the keyboard: a key like any other, and no chord with it is a
+        // shortcut. A game for two at one keyboard has one player's hand
+        // on it and the other's on W, A, S and D, and Ctrl+W would close
+        // the tab under them. The left Ctrl, both together, and a Ctrl
+        // the shell never saw go down make shortcuts as ever, and so
+        // does the right one where text is typed: in the address field,
+        // the find field and a field of the page.
+        let typing = self.address.focused() || self.find_focused() || self.focus_in_field();
+        let right_alone = self.ctrl_keys == (false, true) && !typing;
         // Ctrl with Alt is AltGr on Windows and X11 (a character, not a
         // shortcut: AltGr+0 is `}` and AltGr+`+` is `\` on a Swedish
         // keyboard); Meta is Cmd on macOS.
-        let ctrl = modifiers & modifier::CTRL != 0 && !alt || modifiers & modifier::META != 0;
+        let ctrl = modifiers & modifier::CTRL != 0 && !alt && !right_alone
+            || modifiers & modifier::META != 0;
         let shift = modifiers & modifier::SHIFT != 0;
         if down {
             match (code, ctrl, alt) {
@@ -4787,6 +4810,10 @@ fn x100(v: f32) -> i32 {
 /// USB HID usage codes the shell's own shortcuts use (`vy_abi::key` has
 /// Tab, Enter and Escape).
 pub mod hid {
+    /// Left Ctrl.
+    pub const CTRL_LEFT: i32 = 0xE0;
+    /// Right Ctrl.
+    pub const CTRL_RIGHT: i32 = 0xE4;
     /// A.
     pub const A: i32 = 0x04;
     /// C.
