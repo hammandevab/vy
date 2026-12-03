@@ -1315,6 +1315,22 @@ impl Canvas<'_> {
         Ok(())
     }
 
+    /// The path builder, empty, to build one path with; whoever draws the
+    /// path gives its memory back (`Path::clear`). What stays behind until
+    /// then is a new builder and not `PathBuilder::default()`: the derived
+    /// default does not begin a path with the `moveTo` that
+    /// `PathBuilder::new()` does. So after something that was built and
+    /// not drawn (a path off the canvas, a path of one point, a rounded
+    /// rectangle with no width or height) the next path that began with a
+    /// line or a curve had no first point: tiny-skia's stroker and edge
+    /// builder stopped on it, and the pass that measures each op for the
+    /// window's fast path measured it short. The M3 rasterizer and the GL
+    /// path build every path from `PathBuilder::new()`: such a path
+    /// begins at (0, 0), here too.
+    fn take_builder(&mut self) -> PathBuilder {
+        std::mem::replace(&mut self.builder, PathBuilder::new())
+    }
+
     fn stroke(&mut self, path: &Path, rgba: u32, width: f32, units: u64) -> Result<(), Exhausted> {
         self.budget.charge(units)?;
         let t = self.transform();
@@ -1349,7 +1365,7 @@ impl Canvas<'_> {
         if radius <= 0.0 {
             return self.plain_rect(x, y, w, h, rgba, &visible);
         }
-        let builder = std::mem::take(&mut self.builder);
+        let builder = self.take_builder();
         if let Some(path) = rounded_rect(builder, x, y, w, h, radius) {
             self.fill(path, rgba, visible.area())?;
         }
@@ -1388,7 +1404,7 @@ impl Canvas<'_> {
                 self.fill_whole(&p, rgba);
                 return Ok(());
             }
-            let mut pb = std::mem::take(&mut self.builder);
+            let mut pb = self.take_builder();
             pb.push_rect(r);
             if let Some(path) = pb.finish() {
                 self.fill_physical(path, &paint(rgba), None);
@@ -1409,7 +1425,7 @@ impl Canvas<'_> {
         };
         self.budget
             .charge(visible.area().saturating_mul(PIPELINE_WEIGHT))?;
-        let mut pb = std::mem::take(&mut self.builder);
+        let mut pb = self.take_builder();
         pb.push_rect(c);
         let Some(path) = pb.finish() else {
             return Ok(());
@@ -1430,7 +1446,7 @@ impl Canvas<'_> {
     }
 
     fn path(&mut self, cmds: &[PathCmd], rgba: u32, stroke_w: f32) -> Result<(), Exhausted> {
-        let mut pb = std::mem::take(&mut self.builder);
+        let mut pb = self.take_builder();
         for c in cmds {
             match *c {
                 PathCmd::MoveTo(x, y) => pb.move_to(x, y),
@@ -3045,6 +3061,149 @@ pub(crate) mod tests {
             let scale = [1.0f32, 2.0, 1.5, 0.75][(case / 3) % 4];
             let bytes = random_list(&mut g, &styles, w as f32 / scale, h as f32 / scale);
             same_as_m3(&bytes, w, h, scale, &images);
+        }
+    }
+
+    /// SPEC-11.3.2, SPEC-2.1.5: a path is drawn the same whatever was
+    /// built before it, by `render`, by the M3 rasterizer and by the
+    /// window's renderer in one band and in four. One that begins with a
+    /// line or a curve begins at (0, 0), which is what the code does and
+    /// no sentence of the spec says (SPEC-C.1.2 gives the coding only;
+    /// review 0042:3). Right after something that was built and never
+    /// drawn (a path off the canvas, a path of one point, a rounded
+    /// rectangle with no width) it used to have no first point at all:
+    /// `render` stopped in tiny-skia, filled in any build and stroked in
+    /// a debug one, and the window measured the op short and drew it cut.
+    /// The nightly fuzzer found the first of these
+    /// (`fuzz/artifacts/display_list/curve-first-after-a-path-not-drawn`).
+    #[test]
+    fn a_path_without_a_move_to_begins_at_the_origin() {
+        use crate::renderer::{RasterPath, Renderer};
+        #[derive(Clone, Copy)]
+        enum Before {
+            Path(&'static [PathCmd]),
+            /// Seen, on half a pixel, and no shape (review 0042:1).
+            RoundOfNoWidth,
+        }
+        const CURVE_FIRST: &[PathCmd] = &[
+            PathCmd::QuadTo {
+                ctrl: (30.0, 4.0),
+                to: (40.0, 30.0),
+            },
+            PathCmd::LineTo(10.0, 34.0),
+        ];
+        const LINE_FIRST: &[PathCmd] = &[
+            PathCmd::LineTo(44.0, 12.0),
+            PathCmd::LineTo(20.0, 36.0),
+            PathCmd::Close,
+            PathCmd::QuadTo {
+                ctrl: (50.0, 30.0),
+                to: (56.0, 8.0),
+            },
+        ];
+        const CURVE_FROM_THE_ORIGIN: &[PathCmd] = &[
+            PathCmd::MoveTo(0.0, 0.0),
+            PathCmd::QuadTo {
+                ctrl: (30.0, 4.0),
+                to: (40.0, 30.0),
+            },
+            PathCmd::LineTo(10.0, 34.0),
+        ];
+        const OFF_CANVAS: &[PathCmd] = &[
+            PathCmd::MoveTo(500.0, 500.0),
+            PathCmd::LineTo(600.0, 520.0),
+            PathCmd::LineTo(550.0, 600.0),
+        ];
+        const ONE_POINT: &[PathCmd] = &[PathCmd::MoveTo(5.0, 5.0)];
+        let _serial = crate::tests::serial();
+        let images = ImageCache::empty(0);
+        let list = |before: &[Before], cmds: &[PathCmd], stroke: f32| {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.rect(0.0, 0.0, 64.0, 44.0, 0.0, 0xFFFF_FFFF).unwrap();
+            for b in before {
+                match *b {
+                    Before::Path(p) => dl.path(0x1144_88FF, stroke, p).unwrap(),
+                    Before::RoundOfNoWidth => {
+                        dl.rect(10.5, 5.0, 0.0, 10.0, 3.0, 0x1144_88FF).unwrap()
+                    }
+                }
+            }
+            dl.path(0xD64B_2FFF, stroke, cmds).unwrap();
+            dl.end().unwrap();
+            dl.bytes().to_vec()
+        };
+        // The picture and the report of `render`, which the M3 rasterizer
+        // and the window's renderer must give too.
+        let draw = |bytes: &[u8], w: u32, h: u32, scale: f32, what: &str| {
+            same_as_m3(bytes, w, h, scale, &images);
+            let mut text = TextEngine::new();
+            let want = render(bytes, w, h, scale, &mut text, &images).unwrap();
+            for bands in [1, 4] {
+                let mut window = Renderer::with_bands(bands);
+                // Twice: a frame drawn whole, and the same frame again.
+                for frame in 0..2 {
+                    let report = window
+                        .render(bytes, w, h, scale, &mut text, &images)
+                        .unwrap_or_else(|e| panic!("{what}, {bands} band(s): {e:?}"));
+                    assert_eq!(
+                        window.path(),
+                        RasterPath::Fast,
+                        "{what}, {bands} band(s): {:?}",
+                        window.fell_back()
+                    );
+                    assert_eq!(report, want.report, "{what}, {bands} band(s)");
+                    assert!(
+                        window.image().data == want.image.data,
+                        "{what}, {bands} band(s), frame {frame}: the window draws another picture"
+                    );
+                }
+            }
+            want.image.data
+        };
+        let befores: [&[Before]; 5] = [
+            &[Before::Path(OFF_CANVAS)],
+            &[Before::Path(ONE_POINT)],
+            &[Before::RoundOfNoWidth],
+            &[
+                Before::Path(OFF_CANVAS),
+                Before::Path(ONE_POINT),
+                Before::Path(OFF_CANVAS),
+            ],
+            &[Before::RoundOfNoWidth, Before::Path(OFF_CANVAS)],
+        ];
+        for (w, h, scale) in [(64u32, 44u32, 1.0f32), (96, 66, 1.5), (128, 88, 2.0)] {
+            for stroke in [0.0, 2.0] {
+                let what = |name: &str| format!("{name}, {w}x{h}@{scale}, stroke {stroke}");
+                let blank = draw(&list(&[], OFF_CANVAS, stroke), w, h, scale, &what("blank"));
+                for (name, cmds) in [("curve first", CURVE_FIRST), ("line first", LINE_FIRST)] {
+                    let want = draw(&list(&[], cmds, stroke), w, h, scale, &what(name));
+                    assert!(want != blank, "{}: the path draws something", what(name));
+                    for (k, before) in befores.iter().enumerate() {
+                        let name = what(&format!("{name} after what is not drawn ({k})"));
+                        let got = draw(&list(before, cmds, stroke), w, h, scale, &name);
+                        assert!(got == want, "{name}: another picture than alone");
+                    }
+                }
+                // And (0, 0) is where it begins.
+                assert!(
+                    draw(
+                        &list(&[Before::Path(OFF_CANVAS)], CURVE_FIRST, stroke),
+                        w,
+                        h,
+                        scale,
+                        &what("curve first")
+                    ) == draw(
+                        &list(&[], CURVE_FROM_THE_ORIGIN, stroke),
+                        w,
+                        h,
+                        scale,
+                        &what("curve from the origin")
+                    ),
+                    "{}: begins at the origin",
+                    what("curve first")
+                );
+            }
         }
     }
 
