@@ -85,10 +85,8 @@ femton hinderbanor. Ingen kommer fram ensam.
   på dem uppifrån. De höga når man bara från kompisens huvud. Har någon en
   hatt i en hunds färg kan bara den hunden ta den.
 - Bana 15 är en boss, Storsugaren. Raden nederst säger vad ni ska göra.
-- Före start väljer vänster och höger pil bana.
-
-Före start väljer vänster och höger pil bana: Trädgården, Hamnen, Huset,
-Taken och Fjället.
+- Före start väljer vänster och höger pil bana, vilken som helst av de
+  femton.
 
 Höger Ctrl är spelets tangent. Medan den hålls ner stänger Ctrl+W inte
 fliken, så inget händer när den ena hoppar och den andra springer framåt.
