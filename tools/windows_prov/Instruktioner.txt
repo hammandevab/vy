@@ -69,7 +69,7 @@ Tassar
 ------
 Dubbelklicka på "Spela Tassar.cmd". Det är ett spel för två vid samma
 tangentbord: två hundar som går på bakbenen och hjälper varandra genom
-fem hinderbanor. Ingen kommer fram ensam.
+femton hinderbanor. Ingen kommer fram ensam.
 
   Kex (ljus, orange halsduk):    W A S D och mellanslag
   Lakrits (mörk, blå halsduk):   piltangenterna och höger Ctrl
@@ -81,6 +81,11 @@ fem hinderbanor. Ingen kommer fram ensam.
 - Den som ramlar börjar om på senaste mötesplatsen: mattan där båda har
   stått samtidigt. R tar båda dit. Esc är paus.
 - Banan är klar när båda står på mattan framför kojan.
+- Från bana 6 bor det någon i banorna. Nudda dem inte från sidan: hoppa ner
+  på dem uppifrån. De höga når man bara från kompisens huvud. Har någon en
+  hatt i en hunds färg kan bara den hunden ta den.
+- Bana 15 är en boss, Storsugaren. Raden nederst säger vad ni ska göra.
+- Före start väljer vänster och höger pil bana.
 
 Före start väljer vänster och höger pil bana: Trädgården, Hamnen, Huset,
 Taken och Fjället.
