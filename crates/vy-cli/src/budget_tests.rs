@@ -2187,3 +2187,77 @@ fn spec_5_3_3_dockor_reckons_its_frames() {
         "{roof}: the highest level costs what the fee for drawing makes it"
     );
 }
+
+/// SPEC-5.3.3, SPEC-12.2.4: `tassar`, the game for two, on each of its
+/// five courses in a small window, the usual one and a wide one: every
+/// frame from the first keeps the budget, those that build the course's
+/// models and those of a run with both dogs running and jumping, and no
+/// frame's picture stops at the rasterizer's budget (SPEC-D.4.1).
+#[test]
+fn spec_5_3_3_tassar_keeps_the_budget_on_every_course() {
+    const W: i32 = 0x1A;
+    const RIGHT_CTRL: i32 = 0xE4;
+    for (width, height) in [(640, 400), (1280, 800), (3440, 1440)] {
+        for course in 1..=5 {
+            let mut page = Page::load("tassar", width, height).on("a course");
+            let go = |page: &mut Page, what: &str, kind: i32, code: i32| {
+                page.rt
+                    .event(kind, code, 0, 0, 0)
+                    .unwrap_or_else(|e| panic!("{}: {what}: {e}", page.name));
+            };
+            let mut raster = 0.0f64;
+            // The first course is built, then the one chosen.
+            for _ in 0..30 {
+                assert!(page.one_frame("the start"), "the card asks for frames");
+            }
+            for _ in 1..course {
+                go(&mut page, "the course", kind::KEY_DOWN, key::RIGHT);
+                go(&mut page, "the course", kind::KEY_UP, key::RIGHT);
+            }
+            for _ in 0..30 {
+                assert!(page.one_frame("the course"));
+            }
+            // A picture is rasterized where it is dearest to: the card
+            // in the usual window, and once in every run.
+            if width == 1280 {
+                raster = raster.max(page.raster("the card"));
+            }
+            go(&mut page, "the start", kind::KEY_DOWN, key::ENTER);
+            go(&mut page, "the start", kind::KEY_UP, key::ENTER);
+            // Both run away from the eye and jump now and then, each in
+            // its own time; one that falls comes down and runs again.
+            go(&mut page, "Kex runs", kind::KEY_DOWN, W);
+            go(&mut page, "Lakrits runs", kind::KEY_DOWN, key::UP);
+            for n in 0..300u32 {
+                for (code, beat, off) in [(key::SPACE, 50, 0), (RIGHT_CTRL, 70, 20)] {
+                    if n % beat == off {
+                        go(&mut page, "a jump", kind::KEY_DOWN, code);
+                    } else if n % beat == off + 12 {
+                        go(&mut page, "the key let go", kind::KEY_UP, code);
+                    }
+                }
+                assert!(page.one_frame("a frame of the run"), "frame {n}");
+                if n == 90 {
+                    raster = raster.max(page.raster("a frame of the run"));
+                }
+            }
+            let line = page
+                .rt
+                .semantic_tree()
+                .iter()
+                .find(|n| n.text.starts_with("Bana ") && n.text.contains(" · Fall "))
+                .map(|n| n.text.clone())
+                .expect("the line in the bar");
+            assert!(
+                line.starts_with(&format!("Bana {course} av 5 · ")),
+                "{line}"
+            );
+            eprintln!(
+                "  tassar {width} x {height}, {line}: the dearest frame {:.1} % of the budget ({}), the dearest picture {:.0} % of the rasterizer's",
+                page.worst.0 as f64 * 100.0 / FRAME_BUDGET_FUEL as f64,
+                page.worst.1,
+                raster * 100.0
+            );
+        }
+    }
+}

@@ -3470,3 +3470,98 @@ events = [
   {kind = "key_up", code = 44, after_frames = 40},     # landat på plattform 1 med myntet
   {kind = "key_down", code = 44, after_frames = 8},    # hopp vid kanten; 12 frames till: i luften
 ]
+
+# tassar: exempelsidan Tassar (modules/tassar) – ett samarbetsspel för två vid samma tangentbord,
+# ritat genom 3D-lagret (ABI 1.1, SPEC bilaga D). Kex styrs med WASD (26, 4, 22, 7) och hoppar med
+# mellanslag (44); Lakrits styrs med pilarna (82, 80, 81, 79) och hoppar med höger Ctrl (228).
+# Sidan räknar fram sina modeller över de första bildrutorna och begär sedan en ny frame hela
+# tiden utom i paus: hundarna väntar, viftar på svansen och spelar. Varje fall har därför ett
+# bestämt antal frames, och varje händelse säger hur många frames som går före den (utan
+# after_frames körs frames så länge sidan begär dem). Fem banor på fem platser; högerpil (79)
+# före start väljer nästa.
+
+[[case]]
+name = "tassar-800x600@1"                          # före start: trädgården byggd på 17 frames, kortet med reglerna, hundarna väntar under det
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 24
+semantic = "tassar"
+
+[[case]]
+name = "tassar-1280x800@1-tradgarden"              # i spel: båda springer bortåt, Kex är över bäcken och Lakrits i luften över den
+module = "tassar"
+width = 1280
+height = 800
+scale = 1
+frames = 112
+semantic = "tassar-tradgarden"
+events = [
+  {kind = "key_down", code = 40, after_frames = 24},  # Enter: start
+  {kind = "key_up", code = 40, after_frames = 0},
+  {kind = "key_down", code = 26, after_frames = 2},   # W hålls: Kex springer bortåt
+  {kind = "key_down", code = 82, after_frames = 0},                     # pil upp hålls: Lakrits också
+  {kind = "key_down", code = 44, after_frames = 62},  # mellanslag hålls: Kex hoppar vid bäcken
+  {kind = "key_down", code = 228, after_frames = 12}, # höger Ctrl hålls: Lakrits hoppar strax efter
+]
+
+[[case]]
+name = "tassar-800x600@1-hamnen"                   # bana 2 i spel: bryggan, flotten och den gröna knappen i kvällssol
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 40
+semantic = "tassar-hamnen"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-huset"                    # bana 3 i spel: rummet, bokhyllorna och dammsugarna i gången
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 40
+semantic = "tassar-huset"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-taken"                    # bana 4 i spel: taken om natten, fönstren som lyser och den orange ljusbron
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 40
+semantic = "tassar-taken"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+]
+
+[[case]]
+name = "tassar-800x600@1-fjallet"                  # bana 5 i spel, och sedan paus: kortet över snön, och sidan begär ingenting mer
+module = "tassar"
+width = 800
+height = 600
+scale = 1
+frames = 50
+semantic = "tassar-fjallet-paus"
+events = [
+  {kind = "key_down", code = 79, after_frames = 24}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 79, after_frames = 0}, {kind = "key_up", code = 79, after_frames = 0},
+  {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
+  {kind = "key_down", code = 41, after_frames = 20},  # Esc: paus
+  {kind = "key_up", code = 41, after_frames = 0},
+]

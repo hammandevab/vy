@@ -1,0 +1,749 @@
+//! The game: two dogs, what they stand on and what their buttons move.
+//!
+//! The world goes in steps of 4 ms whatever the frames take, so the same
+//! keys at the same times give the same game. In a step the wires read
+//! their buttons, the movers move and carry what stands on them, and
+//! then the dogs: the one that is stood on first, so that the one on its
+//! head goes along.
+
+use crate::course::{Course, Drive, Kind, Skin, Who, CHANNELS};
+use crate::math::{add, approach, heading, scale, sqrt, sub, Aabb, SKIN, V3};
+use alloc::rc::Rc;
+use alloc::vec::Vec;
+
+/// One step of the world.
+pub const STEP_MS: i32 = 4;
+const DT: f32 = STEP_MS as f32 / 1000.0;
+/// The most of a frame's time the world makes up for: a frame that took
+/// longer was the page standing still.
+const MAX_FRAME_MS: i32 = 100;
+
+/// Half the width of a dog, and how tall it is: its head is something
+/// for the other to stand on.
+pub const HALF: f32 = 0.34;
+pub const TALL: f32 = 1.45;
+/// Running, units a second, and how fast a dog gets there.
+pub const SPEED: f32 = 5.2;
+const ACCEL_GROUND: f32 = 46.0;
+const ACCEL_AIR: f32 = 24.0;
+const GRAVITY: f32 = 32.0;
+/// A jump: 1.72 high with the key held, 0.3 with a tap.
+const JUMP: f32 = 10.5;
+const JUMP_CUT: f32 = 4.5;
+const FALL_MAX: f32 = 26.0;
+/// A jump still counts this long after the ground is gone, and a press
+/// this long before it comes.
+const COYOTE_MS: i32 = 100;
+const BUFFER_MS: i32 = 130;
+/// A step this high is walked up.
+const STEP_UP: f32 = 0.3;
+/// How far apart the two may go: the eye must hold them both.
+pub const LEASH: f32 = 18.0;
+/// How near the middles of two dogs must be for one to stand on the
+/// other's head.
+const HEAD: f32 = 0.66;
+/// Half the side of a button, and of what counts as standing on it.
+pub const PLATE: f32 = 0.8;
+/// How near a meeting place and the mat at the kennel a dog must be.
+pub const SPOT: f32 = 1.9;
+pub const GOAL: f32 = 2.1;
+/// A dog turns this fast towards where it runs, radians a second.
+const TURN: f32 = 14.0;
+/// The legs' swing in radians for each unit run.
+const STRIDE: f32 = 3.4;
+/// A mover that stops after going up at least this fast lets go of what
+/// stands on it.
+const THROW_MIN: f32 = 6.0;
+/// Between the hops of two that have reached the kennel.
+const CHEER_MS: i32 = 760;
+
+/// What a dog stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+    Air,
+    Block(u16),
+    Mover(u16),
+    /// The other dog's head.
+    Friend,
+}
+
+/// The keys of one dog.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Input {
+    /// -1 to 1: left to right, and towards the eye to away from it.
+    pub x: f32,
+    pub z: f32,
+    /// The jump key is held: the jump goes all the way up.
+    pub hold: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dog {
+    /// The middle of its feet.
+    pub pos: V3,
+    pub vel: V3,
+    /// Where it looks: 0 is away from the eye, a quarter turn is right.
+    pub face: f32,
+    pub ground: Ground,
+    /// How far through their swing the legs are, in radians.
+    pub stride: f32,
+    /// How fast it runs over the ground, for the legs.
+    pub speed: f32,
+    /// Since it last left the ground, landed, and was put in the world.
+    pub air_ms: i32,
+    pub land_ms: i32,
+    pub spawn_ms: i32,
+    coyote_ms: i32,
+    buffer_ms: i32,
+    /// Going up by its own jump: letting the key go cuts it short.
+    jumping: bool,
+    /// The speed of what it jumped from, kept in the air.
+    drift: [f32; 2],
+    /// What a mover under it moved in this step.
+    carried: V3,
+    /// How far it moved in its last step, for the one on its head.
+    moved: V3,
+}
+
+impl Dog {
+    fn at(pos: V3) -> Dog {
+        Dog {
+            pos,
+            vel: [0.0; 3],
+            face: 0.0,
+            ground: Ground::Air,
+            stride: 0.0,
+            speed: 0.0,
+            air_ms: 0,
+            land_ms: 1_000,
+            spawn_ms: 0,
+            coyote_ms: 0,
+            buffer_ms: 0,
+            jumping: false,
+            drift: [0.0; 2],
+            carried: [0.0; 3],
+            moved: [0.0; 3],
+        }
+    }
+
+    pub fn grounded(&self) -> bool {
+        self.ground != Ground::Air
+    }
+}
+
+fn body(pos: V3) -> Aabb {
+    Aabb {
+        min: [pos[0] - HALF, pos[1], pos[2] - HALF],
+        max: [pos[0] + HALF, pos[1] + TALL, pos[2] + HALF],
+    }
+}
+
+/// A mover as it is now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moving {
+    /// Its corner with the smallest coordinates.
+    pub pos: V3,
+    pub vel: V3,
+    /// How far from `a` to `b` it is, 0 to 1.
+    pub t: f32,
+    dir: f32,
+    rest_ms: i32,
+    /// A robot that runs: it is not to be touched.
+    pub live: bool,
+}
+
+/// A wire as it is now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Chan {
+    pub on: bool,
+    /// It has been on.
+    pub latched: bool,
+    linger_ms: i32,
+}
+
+struct Solid {
+    at: Aabb,
+    only: Option<Who>,
+    ground: Ground,
+}
+
+pub struct World {
+    pub course: Rc<Course>,
+    pub dogs: [Dog; 2],
+    pub movers: Vec<Moving>,
+    /// Per button: a dog stands on it.
+    pub pressed: Vec<bool>,
+    pub chan: [Chan; CHANNELS],
+    /// The meeting place the two start again from.
+    pub spot: usize,
+    /// When they last got a new one, on the world's clock.
+    pub spot_ms: i32,
+    /// Per bone: taken.
+    pub bones: Vec<bool>,
+    pub taken: u32,
+    pub falls: u32,
+    /// The world's clock, and the time of the run: it stops at the kennel.
+    pub clock_ms: i32,
+    pub time_ms: i32,
+    pub won: bool,
+    carry_ms: i32,
+    /// Per dog: the jump key went down since the last step.
+    jump: [bool; 2],
+    solids: Vec<Solid>,
+}
+
+impl World {
+    pub fn new(course: Rc<Course>) -> World {
+        let solids = course
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| Solid {
+                at: b.at,
+                only: match b.skin {
+                    Skin::Only(who) => Some(who),
+                    _ => None,
+                },
+                ground: Ground::Block(i as u16),
+            })
+            .chain(course.movers.iter().enumerate().map(|(i, m)| Solid {
+                at: Aabb {
+                    min: m.a,
+                    max: add(m.a, m.size),
+                },
+                only: None,
+                ground: Ground::Mover(i as u16),
+            }))
+            .collect();
+        let movers = course
+            .movers
+            .iter()
+            .map(|m| Moving {
+                pos: m.a,
+                vel: [0.0; 3],
+                t: 0.0,
+                dir: 1.0,
+                rest_ms: 0,
+                live: m.kind == Kind::Robot,
+            })
+            .collect();
+        let start = course.spots[0];
+        let mut world = World {
+            dogs: [
+                Dog::at(add(start, [-1.0, 0.0, 0.0])),
+                Dog::at(add(start, [1.0, 0.0, 0.0])),
+            ],
+            movers,
+            pressed: alloc::vec![false; course.plates.len()],
+            chan: [Chan::default(); CHANNELS],
+            spot: 0,
+            spot_ms: -10_000,
+            bones: alloc::vec![false; course.bones.len()],
+            taken: 0,
+            falls: 0,
+            clock_ms: 0,
+            time_ms: 0,
+            won: false,
+            carry_ms: 0,
+            jump: [false; 2],
+            solids,
+            course,
+        };
+        // Both stand before the first frame.
+        world.step([Input::default(); 2]);
+        world.clock_ms = 0;
+        world.time_ms = 0;
+        world
+    }
+
+    /// The jump key of dog `who` went down.
+    pub fn press_jump(&mut self, who: usize) {
+        self.jump[who] = true;
+    }
+
+    /// Let `dt_ms` of a frame pass with the keys as `input`.
+    pub fn advance(&mut self, dt_ms: i32, input: [Input; 2]) {
+        self.carry_ms += dt_ms.clamp(0, MAX_FRAME_MS);
+        while self.carry_ms >= STEP_MS {
+            self.carry_ms -= STEP_MS;
+            self.step(input);
+        }
+    }
+
+    /// Both dogs back to the meeting place: for when one of them cannot
+    /// get on. It is no fall.
+    pub fn regroup(&mut self) {
+        self.drop_in(0);
+        self.drop_in(1);
+    }
+
+    /// Both dogs to the next meeting place, or (`last`) to just before
+    /// the mat at the kennel: only for looking at a course.
+    #[cfg(feature = "peek")]
+    pub fn peek(&mut self, last: bool) {
+        if last {
+            let goal = self.course.goal;
+            for (i, side) in [-0.8, 0.8].into_iter().enumerate() {
+                self.dogs[i] = Dog::at(add(goal, [side, 0.5, -3.4]));
+            }
+        } else {
+            self.spot = (self.spot + 1) % self.course.spots.len();
+            self.regroup();
+        }
+    }
+
+    /// The middle of the two, where the eye looks.
+    pub fn middle(&self) -> V3 {
+        scale(add(self.dogs[0].pos, self.dogs[1].pos), 0.5)
+    }
+
+    fn step(&mut self, mut input: [Input; 2]) {
+        let course = self.course.clone();
+        self.clock_ms += STEP_MS;
+        if self.won {
+            // At the kennel the keys are let go, and the two hop in turn.
+            input = [Input::default(); 2];
+            let beat = self.clock_ms / CHEER_MS;
+            let turn = (beat % 2) as usize;
+            input[turn].hold = true;
+            if beat != (self.clock_ms - STEP_MS) / CHEER_MS {
+                self.jump[turn] = true;
+            }
+        } else {
+            self.time_ms += STEP_MS;
+        }
+        self.wires(&course);
+        self.move_movers(&course);
+        let order = if self.dogs[0].ground == Ground::Friend {
+            [1, 0]
+        } else {
+            [0, 1]
+        };
+        for i in order {
+            self.step_dog(i, input[i], &course);
+        }
+        self.jump = [false; 2];
+        self.buttons(&course);
+        self.gather(&course);
+    }
+
+    /// The wires read their buttons, as the last step left them.
+    fn wires(&mut self, course: &Course) {
+        for (c, chan) in self.chan.iter_mut().enumerate() {
+            let (mut plates, mut down) = (0, 0);
+            for (p, plate) in course.plates.iter().enumerate() {
+                if usize::from(plate.channel) == c {
+                    plates += 1;
+                    down += u32::from(self.pressed[p]);
+                }
+            }
+            let wire = course.wires[c];
+            let now = if wire.all {
+                plates > 0 && down == plates
+            } else {
+                down > 0
+            };
+            if now {
+                chan.linger_ms = wire.linger_ms;
+            } else if chan.linger_ms > 0 {
+                chan.linger_ms -= STEP_MS;
+            }
+            chan.on = now || chan.linger_ms > 0;
+            chan.latched |= chan.on;
+        }
+    }
+
+    /// How long the wire stays on with no dog on its buttons, of its
+    /// whole time: 0 when it is off or held.
+    pub fn lingering(&self, channel: usize) -> f32 {
+        let whole = self.course.wires[channel].linger_ms;
+        let held = self
+            .course
+            .plates
+            .iter()
+            .zip(&self.pressed)
+            .any(|(p, down)| usize::from(p.channel) == channel && *down);
+        if whole == 0 || held {
+            0.0
+        } else {
+            self.chan[channel].linger_ms as f32 / whole as f32
+        }
+    }
+
+    fn move_movers(&mut self, course: &Course) {
+        let blocks = course.blocks.len();
+        for (k, m) in course.movers.iter().enumerate() {
+            let s = &mut self.movers[k];
+            let before = s.pos;
+            let way = sub(m.b, m.a);
+            let len = sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).max(1e-3);
+            let was = s.t;
+            match m.drive {
+                Drive::Hold(c) | Drive::Latch(c) => {
+                    let chan = self.chan[usize::from(c)];
+                    let on = match m.drive {
+                        Drive::Hold(_) => chan.on,
+                        _ => chan.latched,
+                    };
+                    let (to, speed) = if on { (1.0, m.out) } else { (0.0, m.back) };
+                    s.t = approach(s.t, to, speed * DT / len);
+                }
+                Drive::Loop { rest_ms } => swing(s, m.out * DT / len, rest_ms),
+                Drive::Unless(c) => {
+                    s.live = !self.chan[usize::from(c)].on;
+                    if s.live {
+                        swing(s, m.out * DT / len, 300);
+                    }
+                }
+            }
+            s.pos = add(m.a, scale(way, s.t));
+            let delta = sub(s.pos, before);
+            s.vel = scale(delta, 1.0 / DT);
+            let thrown = was < 1.0 && s.t >= 1.0 && m.out >= THROW_MIN && way[1] > 0.0;
+            for dog in &mut self.dogs {
+                if dog.ground == Ground::Mover(k as u16) {
+                    dog.carried = add(dog.carried, delta);
+                    if thrown {
+                        // It stops, and what stood on it goes on up.
+                        dog.vel[1] = m.out;
+                        dog.ground = Ground::Air;
+                        dog.jumping = false;
+                        dog.coyote_ms = 0;
+                        dog.air_ms = 0;
+                    }
+                }
+            }
+            self.solids[blocks + k].at = Aabb {
+                min: s.pos,
+                max: add(s.pos, m.size),
+            };
+        }
+    }
+
+    fn step_dog(&mut self, i: usize, input: Input, course: &Course) {
+        let friend = self.dogs[1 - i];
+        let who = Who::BOTH[i];
+        let mut d = self.dogs[i];
+        let start = d.pos;
+        d.spawn_ms += STEP_MS;
+        d.land_ms += STEP_MS;
+
+        // What it stands on moved, and took it along.
+        let mut carry = core::mem::take(&mut d.carried);
+        if d.ground == Ground::Friend {
+            carry = add(carry, friend.moved);
+        }
+        d.pos = add(d.pos, carry);
+        if !self.unstick(who, &mut d) {
+            // Squeezed between two things: back to the meeting place.
+            self.fall(i);
+            return;
+        }
+
+        // The keys: a run, held back at the end of the leash.
+        let (mut ix, mut iz) = (input.x, input.z);
+        if ix != 0.0 && iz != 0.0 {
+            ix *= core::f32::consts::FRAC_1_SQRT_2;
+            iz *= core::f32::consts::FRAC_1_SQRT_2;
+        }
+        let mut want = [ix * SPEED, iz * SPEED];
+        let (dx, dz) = (d.pos[0] - friend.pos[0], d.pos[2] - friend.pos[2]);
+        let apart = sqrt(dx * dx + dz * dz);
+        if apart > LEASH {
+            let (ax, az) = (dx / apart, dz / apart);
+            let away = want[0] * ax + want[1] * az;
+            if away > 0.0 {
+                want[0] -= ax * away;
+                want[1] -= az * away;
+            }
+        }
+        let grounded = d.grounded();
+        let accel = DT * if grounded { ACCEL_GROUND } else { ACCEL_AIR };
+        d.vel[0] = approach(d.vel[0], want[0], accel);
+        d.vel[2] = approach(d.vel[2], want[1], accel);
+        d.speed = sqrt(d.vel[0] * d.vel[0] + d.vel[2] * d.vel[2]);
+        if d.speed > 0.5 {
+            d.face = turn_towards(d.face, heading(d.vel[0], d.vel[2]), TURN * DT);
+        }
+        if grounded {
+            d.stride += d.speed * DT * STRIDE;
+            if d.stride > core::f32::consts::TAU {
+                d.stride -= core::f32::consts::TAU;
+            }
+            d.air_ms = 0;
+            d.coyote_ms = COYOTE_MS;
+        } else {
+            d.air_ms += STEP_MS;
+            d.coyote_ms -= STEP_MS;
+        }
+
+        // The jump.
+        if self.jump[i] {
+            d.buffer_ms = BUFFER_MS;
+        }
+        if d.buffer_ms > 0 {
+            d.buffer_ms -= STEP_MS;
+            if d.coyote_ms > 0 {
+                d.vel[1] = JUMP;
+                d.jumping = true;
+                d.coyote_ms = 0;
+                d.buffer_ms = 0;
+                d.drift = match d.ground {
+                    Ground::Mover(k) => {
+                        let v = self.movers[usize::from(k)].vel;
+                        [v[0], v[2]]
+                    }
+                    _ => [0.0; 2],
+                };
+                d.ground = Ground::Air;
+                d.air_ms = 0;
+            }
+        }
+        if d.jumping && !input.hold && d.vel[1] > JUMP_CUT {
+            d.vel[1] = JUMP_CUT;
+        }
+        if d.vel[1] <= 0.0 {
+            d.jumping = false;
+        }
+        d.vel[1] = (d.vel[1] - GRAVITY * DT).max(-FALL_MAX);
+
+        // Sideways and away, stopped by what is in the way, up a low step.
+        for axis in [0, 2] {
+            let drift = if d.grounded() { 0.0 } else { d.drift[axis / 2] };
+            let step = (d.vel[axis] + drift) * DT;
+            if step == 0.0 {
+                continue;
+            }
+            d.pos[axis] += step;
+            for _ in 0..2 {
+                for s in &self.solids {
+                    if s.only.is_some_and(|only| only != who) || !body(d.pos).overlaps(&s.at) {
+                        continue;
+                    }
+                    let rise = s.at.max[1] - d.pos[1];
+                    if rise <= STEP_UP && (d.grounded() || d.vel[1] <= 0.0) {
+                        d.pos[1] = s.at.max[1];
+                        continue;
+                    }
+                    d.pos[axis] = if step > 0.0 {
+                        s.at.min[axis] - HALF
+                    } else {
+                        s.at.max[axis] + HALF
+                    };
+                    d.vel[axis] = 0.0;
+                    d.drift[axis / 2] = 0.0;
+                }
+            }
+        }
+
+        // Up or down: onto what is under it, the other's head too.
+        let before = d.pos[1];
+        d.pos[1] += d.vel[1] * DT;
+        let was = d.ground;
+        d.ground = Ground::Air;
+        if d.vel[1] <= 0.0 {
+            let mut under: Option<(f32, Ground)> = None;
+            let mut try_top = |top: f32, ground: Ground| {
+                if top >= d.pos[1] && top <= before + 0.05 && under.is_none_or(|(t, _)| top > t) {
+                    under = Some((top, ground));
+                }
+            };
+            let b = body(d.pos);
+            for s in &self.solids {
+                if s.only.is_some_and(|only| only != who) {
+                    continue;
+                }
+                let over = (0..3)
+                    .step_by(2)
+                    .all(|k| b.min[k] < s.at.max[k] - SKIN && b.max[k] > s.at.min[k] + SKIN);
+                if over {
+                    try_top(s.at.max[1], s.ground);
+                }
+            }
+            // The other's head, unless the other stands on this one's.
+            if friend.ground != Ground::Friend
+                && (d.pos[0] - friend.pos[0]).abs() < HEAD
+                && (d.pos[2] - friend.pos[2]).abs() < HEAD
+            {
+                try_top(friend.pos[1] + TALL, Ground::Friend);
+            }
+            if let Some((top, ground)) = under {
+                d.pos[1] = top;
+                d.vel[1] = 0.0;
+                d.drift = [0.0; 2];
+                d.jumping = false;
+                if was == Ground::Air && d.air_ms > 120 {
+                    d.land_ms = 0;
+                }
+                d.ground = ground;
+            }
+        } else {
+            for s in &self.solids {
+                if s.only.is_some_and(|only| only != who) {
+                    continue;
+                }
+                if body(d.pos).overlaps(&s.at) && s.at.min[1] >= before + TALL - 0.05 {
+                    d.pos[1] = s.at.min[1] - TALL;
+                    d.vel[1] = 0.0;
+                }
+            }
+        }
+
+        // The void, the water and the thorns, and the robots that run.
+        let b = body(d.pos);
+        let wide = Aabb {
+            min: sub(b.min, [0.05; 3]),
+            max: add(b.max, [0.05; 3]),
+        };
+        let hurt = course.zones.iter().any(|z| b.overlaps(&z.at))
+            || course.movers.iter().zip(&self.movers).any(|(m, s)| {
+                m.kind == Kind::Robot
+                    && s.live
+                    && wide.overlaps(&Aabb {
+                        min: s.pos,
+                        max: add(s.pos, m.size),
+                    })
+            });
+        if d.pos[1] < course.floor || hurt {
+            self.fall(i);
+            return;
+        }
+        d.moved = sub(d.pos, start);
+        self.dogs[i] = d;
+    }
+
+    /// Out of what has moved into the dog: up onto it when that is a low
+    /// step, else the nearest way out sideways. False when there is none.
+    fn unstick(&self, who: Who, d: &mut Dog) -> bool {
+        for _ in 0..4 {
+            let b = body(d.pos);
+            let Some(s) = self
+                .solids
+                .iter()
+                .find(|s| !s.only.is_some_and(|only| only != who) && b.overlaps(&s.at))
+            else {
+                return true;
+            };
+            let up = s.at.max[1] - d.pos[1];
+            let outs = [
+                (s.at.max[0] - b.min[0], 0, 1.0),
+                (b.max[0] - s.at.min[0], 0, -1.0),
+                (s.at.max[2] - b.min[2], 2, 1.0),
+                (b.max[2] - s.at.min[2], 2, -1.0),
+            ];
+            let mut least = outs[0];
+            for out in outs {
+                if out.0 < least.0 {
+                    least = out;
+                }
+            }
+            if up <= 0.5 && up <= least.0 {
+                d.pos[1] = s.at.max[1];
+                d.vel[1] = d.vel[1].max(0.0);
+            } else {
+                d.pos[least.1] += least.2 * least.0;
+            }
+        }
+        let b = body(d.pos);
+        !self
+            .solids
+            .iter()
+            .any(|s| !s.only.is_some_and(|only| only != who) && b.overlaps(&s.at))
+    }
+
+    fn fall(&mut self, i: usize) {
+        self.falls += 1;
+        self.drop_in(i);
+    }
+
+    /// Dog `i` comes down at the meeting place, on its own side of it.
+    fn drop_in(&mut self, i: usize) {
+        let spot = self.course.spots[self.spot];
+        let side = if i == 0 { -0.75 } else { 0.75 };
+        let face = self.dogs[i].face;
+        self.dogs[i] = Dog::at(add(spot, [side, 2.4, 0.0]));
+        self.dogs[i].face = face;
+    }
+
+    fn buttons(&mut self, course: &Course) {
+        for (p, plate) in course.plates.iter().enumerate() {
+            self.pressed[p] = self.dogs.iter().any(|d| {
+                d.grounded()
+                    && (d.pos[0] - plate.at[0]).abs() <= PLATE
+                    && (d.pos[2] - plate.at[2]).abs() <= PLATE
+                    && (d.pos[1] - plate.at[1]).abs() <= 0.25
+            });
+        }
+    }
+
+    /// Both dogs stand within `reach` of `at`.
+    fn both_at(&self, at: V3, reach: f32) -> bool {
+        self.dogs.iter().all(|d| {
+            let (dx, dz) = (d.pos[0] - at[0], d.pos[2] - at[2]);
+            d.grounded() && dx * dx + dz * dz <= reach * reach && (d.pos[1] - at[1]).abs() <= 0.3
+        })
+    }
+
+    /// Bones, a meeting place, the kennel.
+    fn gather(&mut self, course: &Course) {
+        for (k, bone) in course.bones.iter().enumerate() {
+            if self.bones[k] || self.won {
+                continue;
+            }
+            let near = self.dogs.iter().any(|d| {
+                let v = sub(add(d.pos, [0.0, 0.75, 0.0]), *bone);
+                v[0] * v[0] + v[1] * v[1] + v[2] * v[2] < 0.95 * 0.95
+            });
+            if near {
+                self.bones[k] = true;
+                self.taken += 1;
+            }
+        }
+        for (k, spot) in course.spots.iter().enumerate() {
+            if k != self.spot && k > 0 && self.both_at(*spot, SPOT) {
+                self.spot = k;
+                self.spot_ms = self.clock_ms;
+            }
+        }
+        if !self.won && self.both_at(course.goal, GOAL) {
+            self.won = true;
+        }
+    }
+}
+
+/// A mover that goes back and forth takes a step, and rests at its ends.
+fn swing(s: &mut Moving, step: f32, rest_ms: i32) {
+    if s.rest_ms > 0 {
+        s.rest_ms -= STEP_MS;
+        return;
+    }
+    s.t += s.dir * step;
+    if s.t >= 1.0 {
+        s.t = 1.0;
+        s.dir = -1.0;
+        s.rest_ms = rest_ms;
+    } else if s.t <= 0.0 {
+        s.t = 0.0;
+        s.dir = 1.0;
+        s.rest_ms = rest_ms;
+    }
+}
+
+/// The angle `from` turned towards `to` the short way, by at most `step`.
+fn turn_towards(from: f32, to: f32, step: f32) -> f32 {
+    use core::f32::consts::{PI, TAU};
+    let mut diff = to - from;
+    while diff > PI {
+        diff -= TAU;
+    }
+    while diff < -PI {
+        diff += TAU;
+    }
+    let mut a = from + diff.clamp(-step, step);
+    if a > PI {
+        a -= TAU;
+    } else if a < -PI {
+        a += TAU;
+    }
+    a
+}

@@ -1,0 +1,40 @@
+[package]
+name = "tassar"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy example page: Tassar, a game for two at one keyboard, two dogs on their hind legs who get each other through obstacle courses, drawn with the 3D layer of ABI 1.1"
+
+[lib]
+crate-type = ["cdylib"]
+
+# A build for looking at the courses while making them, never the one
+# that is published: P puts both dogs at the next meeting place, O in
+# front of the kennel.
+[features]
+peek = []
+
+[dependencies]
+vy-sdk = { path = "../../crates/vy-sdk" }
+# sin, cos, atan2 and the square root in f32 without std, the same on every
+# machine: the game turns its dogs and swings their legs with them.
+libm = "=0.2.16"
+
+# Built for speed, not for size: a frame's cost is counted in instructions
+# (SPEC-5.3.3).
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+# The tests play every course through: built for speed they take seconds.
+[profile.test]
+opt-level = 2
+
+[workspace]

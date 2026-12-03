@@ -1,0 +1,661 @@
+//! The world in the 3D layer (SPEC appendix D): the models are built and
+//! uploaded a few a frame, then each frame is a `SCENE` and a `MESH` for
+//! every thing where it is now. One eye holds both dogs: it looks at the
+//! middle of them and backs away as they part.
+
+use crate::course::{Course, Drive, Kind, Skin, Sky, Who};
+use crate::math::{add, mul, shift, sin, sized, sqrt, turn_x, turn_y, turn_z, IDENTITY, M34, V3};
+use crate::models::{self, joint, Part, Rgb, PARTS, WIRES};
+use crate::scenery;
+use crate::world::{Dog, World, SPEED, SPOT};
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use vy_sdk::m3::{self, Mesh, ModelId};
+use vy_sdk::prelude::*;
+
+/// What a frame that builds may build, in corners: a corner costs about
+/// 600 fuel to work out and upload (SPEC-D.4.5), measured, so this is a
+/// third of a frame's 8 million (SPEC-5.3.3).
+const CORNERS_A_FRAME: usize = 2_000;
+
+/// The eye looks down by this much: 8, 15, 17 is a right triangle.
+const TILT: (f32, f32) = (8.0 / 17.0, 15.0 / 17.0);
+/// How far from what it looks at the eye is with the two side by side,
+/// and how much farther for each unit they are apart.
+const EYE_NEAR: f32 = 13.5;
+const EYE_SPREAD: f32 = 0.55;
+/// What it looks at: this far above and beyond the middle of the two.
+const LOOK_UP: f32 = 1.0;
+const LOOK_AHEAD: f32 = 1.6;
+const NEAR: f32 = 0.3;
+const FAR: f32 = 900.0;
+
+struct Light {
+    sun_dir: V3,
+    sun: V3,
+    sky: V3,
+    ground: V3,
+    haze: V3,
+    /// Where the haze begins, where it is full, and how much it is then.
+    fog: (f32, f32, f32),
+}
+
+const fn light(sky: Sky) -> Light {
+    match sky {
+        Sky::Day => Light {
+            sun_dir: [-0.45, 1.0, -0.55],
+            sun: [0.74, 0.70, 0.62],
+            sky: [0.52, 0.56, 0.62],
+            ground: [0.40, 0.44, 0.54],
+            haze: [0.80, 0.91, 0.97],
+            fog: (30.0, 150.0, 0.6),
+        },
+        // The sun low and to the left, warm.
+        Sky::Evening => Light {
+            sun_dir: [-0.85, 0.5, -0.35],
+            sun: [0.90, 0.62, 0.42],
+            sky: [0.52, 0.44, 0.60],
+            ground: [0.46, 0.36, 0.40],
+            haze: [0.98, 0.74, 0.62],
+            fog: (24.0, 130.0, 0.75),
+        },
+        // Lamps in the ceiling: warm, and soft from every side.
+        Sky::Indoor => Light {
+            sun_dir: [0.3, 1.0, -0.35],
+            sun: [0.54, 0.50, 0.44],
+            sky: [0.54, 0.52, 0.50],
+            ground: [0.40, 0.36, 0.33],
+            haze: [0.20, 0.16, 0.17],
+            fog: (40.0, 140.0, 0.5),
+        },
+        // A moon high up, and the town's own light from below.
+        Sky::Night => Light {
+            sun_dir: [-0.3, 1.0, 0.35],
+            sun: [0.46, 0.50, 0.70],
+            sky: [0.36, 0.40, 0.62],
+            ground: [0.24, 0.22, 0.40],
+            haze: [0.11, 0.13, 0.30],
+            fog: (30.0, 110.0, 0.85),
+        },
+        // A white sun, and much light from the snow below.
+        Sky::Snow => Light {
+            sun_dir: [-0.5, 0.9, -0.45],
+            sun: [0.52, 0.51, 0.48],
+            sky: [0.50, 0.55, 0.64],
+            ground: [0.44, 0.48, 0.58],
+            haze: [0.86, 0.91, 0.97],
+            fog: (30.0, 140.0, 0.8),
+        },
+    }
+}
+
+/// A model the page has: the same for every course, or one course's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Key {
+    Under,
+    PlateFrame,
+    PlateCap,
+    Bone,
+    Mat,
+    GoalMat,
+    Pole,
+    Pennant,
+    Kennel,
+    Lamp,
+    Dog(u8, Part),
+    Block(u16),
+    Mover(u16),
+    Zone(u16),
+    Prop(u16),
+    /// What gives light in the course.
+    Glow,
+}
+
+impl Key {
+    /// It is one course's, and goes when another is entered.
+    fn of_course(self) -> bool {
+        matches!(
+            self,
+            Key::Block(_) | Key::Mover(_) | Key::Zone(_) | Key::Prop(_) | Key::Glow
+        )
+    }
+}
+
+fn tint(c: Rgb) -> V3 {
+    c.map(|v| f32::from(v) / 255.0)
+}
+
+/// The eye as `SCENE` has it (SPEC-D.6.1).
+pub struct Eye {
+    pub at: V3,
+    pub focal: f32,
+    pub centre: [f32; 2],
+}
+
+impl Eye {
+    /// World to eye: tilted down about x, not turned.
+    fn view(&self) -> M34 {
+        let (s, c) = TILT;
+        let r = [[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]];
+        let e = self.at;
+        let t: V3 = core::array::from_fn(|i| -(r[i][0] * e[0] + r[i][1] * e[1] + r[i][2] * e[2]));
+        [
+            r[0][0], r[0][1], r[0][2], t[0], r[1][0], r[1][1], r[1][2], t[1], r[2][0], r[2][1],
+            r[2][2], t[2],
+        ]
+    }
+
+    /// Where in the window the point `p` of the world is seen, if it is
+    /// in front of the eye (SPEC-D.7.1).
+    pub fn project(&self, p: V3) -> Option<(f32, f32)> {
+        let e = crate::math::place(&self.view(), p);
+        (e[2] > NEAR).then(|| {
+            (
+                self.centre[0] + self.focal * e[0] / e[2],
+                self.centre[1] - self.focal * e[1] / e[2],
+            )
+        })
+    }
+}
+
+pub struct Three {
+    models: BTreeMap<Key, (ModelId, u32)>,
+    /// What is still to build, the last first.
+    queue: Vec<Key>,
+    /// The course the models are of; 0 before the first.
+    course: u8,
+    /// What the eye looks at, how far apart it takes the two to be, and
+    /// the ground each dog last stood on.
+    look: V3,
+    spread: f32,
+    ground: [f32; 2],
+    /// How far down in the window the eye has let the two sink, 0 to 1:
+    /// all the way while a card is up over them.
+    low: f32,
+    /// Triangles in the last frame.
+    pub triangles: u32,
+}
+
+impl Three {
+    pub fn new() -> Three {
+        Three {
+            models: BTreeMap::new(),
+            queue: Vec::new(),
+            course: 0,
+            look: [0.0; 3],
+            spread: 0.0,
+            ground: [0.0; 2],
+            low: 1.0,
+            triangles: 0,
+        }
+    }
+
+    /// Every model `course` needs, in the order they are built.
+    pub fn keys(course: &Course) -> Vec<Key> {
+        let mut keys = alloc::vec![
+            Key::Under,
+            Key::PlateFrame,
+            Key::PlateCap,
+            Key::Bone,
+            Key::Mat,
+            Key::GoalMat,
+            Key::Pole,
+            Key::Pennant,
+            Key::Kennel,
+            Key::Lamp,
+        ];
+        for who in 0..2 {
+            for part in PARTS {
+                keys.push(Key::Dog(who, part));
+            }
+        }
+        keys.extend((0..course.blocks.len()).map(|i| Key::Block(i as u16)));
+        keys.extend((0..course.movers.len()).map(|i| Key::Mover(i as u16)));
+        keys.extend((0..course.zones.len()).map(|i| Key::Zone(i as u16)));
+        keys.extend((0..course.props.len()).map(|i| Key::Prop(i as u16)));
+        keys.push(Key::Glow);
+        keys
+    }
+
+    /// Enters `course`: the last one's models go, and its own are lined
+    /// up, with the dogs and the rest the first time.
+    fn enter(&mut self, course: &Course) -> Result<(), VyError> {
+        let gone: Vec<Key> = self
+            .models
+            .keys()
+            .copied()
+            .filter(|k| k.of_course())
+            .collect();
+        for key in gone {
+            if let Some((id, _)) = self.models.remove(&key) {
+                m3::drop_model(id)?;
+            }
+        }
+        self.course = course.number;
+        let mut queue = Self::keys(course);
+        queue.retain(|k| !self.models.contains_key(k));
+        queue.reverse();
+        self.queue = queue;
+        Ok(())
+    }
+
+    /// Builds what a frame may of what `course` needs. True when
+    /// everything is built.
+    pub fn build(&mut self, course: &Course) -> Result<bool, VyError> {
+        if self.course != course.number {
+            self.enter(course)?;
+        }
+        let mut corners = 0;
+        while corners < CORNERS_A_FRAME {
+            let Some(key) = self.queue.pop() else {
+                break;
+            };
+            let model = make(key, course);
+            // What a course has none of is no model: a window is light
+            // only, and not every place has lamps.
+            if model.vertices() == 0 {
+                continue;
+            }
+            corners += model.vertices();
+            let id = m3::upload(&model.to_bytes())?;
+            self.models.insert(key, (id, model.triangles() as u32));
+        }
+        Ok(self.queue.is_empty())
+    }
+
+    /// The eye follows the two: `dt_ms` of a frame has passed, or the
+    /// course has just been entered (`at_once`). With a card up (`card`)
+    /// it lets them sink in the window, to under the card.
+    pub fn follow(&mut self, world: &World, dt_ms: i32, at_once: bool, card: bool) {
+        let low = if card { 1.0 } else { 0.0 };
+        if at_once {
+            self.low = low;
+        } else {
+            self.low = crate::math::approach(self.low, low, dt_ms.clamp(0, 100) as f32 / 350.0);
+        }
+        for (i, d) in world.dogs.iter().enumerate() {
+            // The eye goes with the ground under a dog, not with its
+            // jumps or its falls.
+            if d.grounded() || at_once {
+                self.ground[i] = d.pos[1];
+            }
+        }
+        let (a, b) = (world.dogs[0].pos, world.dogs[1].pos);
+        let to = [
+            0.5 * (a[0] + b[0]),
+            0.5 * (self.ground[0] + self.ground[1]),
+            0.5 * (a[2] + b[2]),
+        ];
+        // What parts them sideways counts for more: the window is wider
+        // than it is deep, but the eye sees less of the width far away.
+        let spread = ((a[0] - b[0]).abs() * 0.45).max((a[2] - b[2]).abs());
+        if at_once {
+            self.look = to;
+            self.spread = spread;
+            return;
+        }
+        let ease = |rate: f32| 1.0 - libm::expf(-rate * dt_ms.clamp(0, 100) as f32 / 1000.0);
+        for (k, to) in to.into_iter().enumerate() {
+            self.look[k] += (to - self.look[k]) * ease(if k == 1 { 3.0 } else { 7.0 });
+        }
+        self.spread += (spread - self.spread) * ease(3.5);
+    }
+
+    /// The eye in a window of `w` x `h`.
+    pub fn eye(&self, w: f32, h: f32) -> Eye {
+        let away = EYE_NEAR + EYE_SPREAD * self.spread;
+        Eye {
+            at: [
+                self.look[0],
+                self.look[1] + LOOK_UP + away * TILT.0,
+                self.look[2] + LOOK_AHEAD - away * TILT.1,
+            ],
+            focal: 1.07 * h.min(w * 0.85),
+            centre: [w / 2.0, h * (0.52 + 0.27 * self.low)],
+        }
+    }
+
+    fn mesh(&mut self, f: &mut Frame, key: Key, mesh: &Mesh) -> Result<(), VyError> {
+        if let Some(&(id, triangles)) = self.models.get(&key) {
+            f.mesh(id, mesh)?;
+            self.triangles += triangles;
+        }
+        Ok(())
+    }
+
+    /// The frame's 3D layer: the scene, and everything where it is.
+    pub fn draw(&mut self, f: &mut Frame, world: &World, w: f32, h: f32) -> Result<(), VyError> {
+        let course = world.course.clone();
+        let eye = self.eye(w, h);
+        let light = light(course.sky);
+        let away = EYE_NEAR + EYE_SPREAD * self.spread;
+        self.triangles = 0;
+        f.scene(&m3::Scene {
+            view: eye.view(),
+            focal: eye.focal,
+            centre: eye.centre,
+            near: NEAR,
+            far: FAR,
+            sun_dir: light.sun_dir,
+            sun: light.sun,
+            sky: light.sky,
+            ground: light.ground,
+            fog: light.haze,
+            fog_start: light.fog.0,
+            fog_full: light.fog.1,
+            fog_most: light.fog.2,
+            shadow_centre: [self.look[0], self.look[1], self.look[2] + 3.0],
+            shadow_radius: 13.0 + 0.9 * away,
+            shadow_reach: 70.0,
+            clear: light.haze,
+        })?;
+        let clock = world.clock_ms as f32;
+        let solid = |m: M34| Mesh::new(m);
+        let glow = |m: M34, c: V3| Mesh {
+            tint: c,
+            unlit: true,
+            casts: false,
+            receives: false,
+            ..Mesh::new(m)
+        };
+
+        // What lies under it all: the pond, the sea, the street.
+        let under = Mesh {
+            tint: tint(course.under.colour),
+            gloss: course.under.gloss,
+            casts: false,
+            ..Mesh::new(mul(
+                &shift([eye.at[0], course.under.y, eye.at[2] + 300.0]),
+                &sized([700.0, 1.0, 700.0]),
+            ))
+        };
+        self.mesh(f, Key::Under, &under)?;
+
+        // What stands still. At night a floor of light is its own
+        // light.
+        for i in 0..course.blocks.len() {
+            let mut mesh = solid(IDENTITY);
+            // The floor and the walls of a room cast no shadow: the
+            // light there comes from the ceiling. Nor does the hedge
+            // round a garden or what goes far down, a house in a town
+            // or a mountainside: their long walls would cost the shadow
+            // map more than all the rest (SPEC-D.4.1), for shadows
+            // nobody sees.
+            let block = &course.blocks[i];
+            if matches!(block.skin, Skin::Parquet | Skin::Plaster | Skin::Hedge)
+                || block.at.max[1] - block.at.min[1] > 8.0
+            {
+                mesh.casts = false;
+            }
+            if matches!(course.blocks[i].skin, Skin::Only(_)) {
+                mesh.gloss = 0.35;
+                if course.sky == Sky::Night {
+                    mesh.unlit = true;
+                    mesh.casts = false;
+                }
+            }
+            self.mesh(f, Key::Block(i as u16), &mesh)?;
+        }
+        for (i, zone) in course.zones.iter().enumerate() {
+            let mut mesh = solid(IDENTITY);
+            if zone.harm == crate::course::Harm::Water {
+                mesh.gloss = course.under.gloss;
+                mesh.casts = false;
+            }
+            self.mesh(f, Key::Zone(i as u16), &mesh)?;
+        }
+        for i in 0..course.props.len() {
+            self.mesh(f, Key::Prop(i as u16), &solid(IDENTITY))?;
+        }
+        self.mesh(f, Key::Glow, &glow(IDENTITY, [1.0; 3]))?;
+
+        // What moves, and the lamps of the robots: red while they run.
+        for (i, (m, s)) in course.movers.iter().zip(&world.movers).enumerate() {
+            self.mesh(f, Key::Mover(i as u16), &solid(shift(s.pos)))?;
+            if m.kind == Kind::Robot {
+                let at = add(s.pos, [0.5 * m.size[0], 0.5, 0.5 * m.size[2]]);
+                let c = if s.live {
+                    let blink = 0.75 + 0.25 * sin(clock * 0.012);
+                    [1.0 * blink, 0.16, 0.14]
+                } else {
+                    [0.3, 0.95, 0.4]
+                };
+                self.mesh(f, Key::Lamp, &glow(shift(at), c))?;
+            }
+        }
+
+        // The buttons: down under a dog, and blinking while their wire
+        // runs out.
+        for (p, plate) in course.plates.iter().enumerate() {
+            self.mesh(f, Key::PlateFrame, &solid(shift(plate.at)))?;
+            let channel = usize::from(plate.channel);
+            let mut c = tint(WIRES[channel % WIRES.len()]);
+            let running_out = world.lingering(channel);
+            if running_out > 0.0 && sin(clock * (0.012 + 0.03 * (1.0 - running_out))) > 0.0 {
+                c = c.map(|v| v * 0.45);
+            }
+            let down = if world.pressed[p] { -0.09 } else { 0.0 };
+            let cap = Mesh {
+                tint: c,
+                gloss: 0.3,
+                ..Mesh::new(shift(add(plate.at, [0.0, down, 0.0])))
+            };
+            self.mesh(f, Key::PlateCap, &cap)?;
+        }
+
+        // The bones that are left turn and bob.
+        for (k, bone) in course.bones.iter().enumerate() {
+            if world.bones[k] {
+                continue;
+            }
+            let phase = clock * 0.003 + k as f32 * 1.7;
+            let at = add(*bone, [0.0, 0.12 * sin(phase), 0.0]);
+            let m = mul(&shift(at), &mul(&turn_y(phase * 0.8), &turn_z(0.5)));
+            let mesh = Mesh {
+                gloss: 0.4,
+                ..Mesh::new(m)
+            };
+            self.mesh(f, Key::Bone, &mesh)?;
+        }
+
+        // The meeting places, the pennant up on the one that counts.
+        for (k, spot) in course.spots.iter().enumerate().skip(1) {
+            self.mesh(f, Key::Mat, &solid(shift(*spot)))?;
+            let pole = add(*spot, [-SPOT * 0.8, 0.0, SPOT * 0.55]);
+            self.mesh(f, Key::Pole, &solid(shift(pole)))?;
+            let up = if k == world.spot {
+                ((world.clock_ms - world.spot_ms) as f32 / 500.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let wave = 0.25 * sin(clock * 0.006 + k as f32);
+            let m = mul(
+                &shift(add(pole, [0.0, 0.5 + 1.3 * up, 0.0])),
+                &turn_y(wave * up),
+            );
+            let c = if k == world.spot {
+                [0.35, 0.9, 0.45]
+            } else {
+                [0.75, 0.76, 0.82]
+            };
+            let flag = Mesh {
+                tint: c,
+                casts: false,
+                ..Mesh::new(m)
+            };
+            self.mesh(f, Key::Pennant, &flag)?;
+        }
+        self.mesh(f, Key::GoalMat, &solid(shift(course.goal)))?;
+        self.mesh(
+            f,
+            Key::Kennel,
+            &solid(shift(add(course.goal, [0.0, 0.0, 3.3]))),
+        )?;
+
+        for who in Who::BOTH {
+            self.dog(f, world, who)?;
+        }
+        Ok(())
+    }
+
+    /// A dog in its parts: the legs and arms swing as it runs, it leans
+    /// into the run, throws its arms up in a jump and wags its tail.
+    fn dog(&mut self, f: &mut Frame, world: &World, who: Who) -> Result<(), VyError> {
+        let d: &Dog = &world.dogs[who.index()];
+        let friend = &world.dogs[1 - who.index()];
+        let clock = world.clock_ms as f32 + 400.0 * who.index() as f32;
+        let run = (d.speed / SPEED).min(1.0);
+        let air = !d.grounded();
+        let swing = sin(d.stride) * 0.95 * run;
+        // A landing squashes it for a moment.
+        let squash = if d.land_ms < 150 {
+            1.0 - 0.16 * (1.0 - d.land_ms as f32 / 150.0)
+        } else {
+            1.0 + 0.012 * sin(clock * 0.004)
+        };
+        let wide = 1.0 / sqrt(squash);
+        let bob = if air {
+            0.0
+        } else {
+            0.05 * run * sin(d.stride * 2.0).abs()
+        };
+        let lean = if air {
+            (-d.vel[1] * 0.012).clamp(-0.2, 0.25)
+        } else {
+            0.2 * run
+        };
+        let base = mul(
+            &shift(add(d.pos, [0.0, bob, 0.0])),
+            &mul(
+                &turn_y(d.face),
+                &mul(&turn_x(lean), &sized([wide, squash, wide])),
+            ),
+        );
+        let key = |part| Key::Dog(who.index() as u8, part);
+        self.mesh(f, key(Part::Torso), &Mesh::new(base))?;
+
+        // The head stays level, and at rest looks at the other one.
+        let mut look = 0.0;
+        if run < 0.15 && !air {
+            let to = crate::math::heading(friend.pos[0] - d.pos[0], friend.pos[2] - d.pos[2]);
+            let mut turn = to - d.face;
+            while turn > core::f32::consts::PI {
+                turn -= core::f32::consts::TAU;
+            }
+            while turn < -core::f32::consts::PI {
+                turn += core::f32::consts::TAU;
+            }
+            look = turn.clamp(-1.0, 1.0);
+        }
+        let head = mul(
+            &base,
+            &mul(
+                &shift(joint(Part::Head)),
+                &mul(
+                    &turn_y(look),
+                    &turn_x(-0.7 * lean + 0.04 * sin(clock * 0.004)),
+                ),
+            ),
+        );
+        self.mesh(f, key(Part::Head), &Mesh::new(head))?;
+
+        for side in [-1.0f32, 1.0] {
+            let at = |part: Part| {
+                let j = joint(part);
+                shift([side * j[0], j[1], j[2]])
+            };
+            // The legs: a stride on the ground, tucked on the way up,
+            // running on air on the way down.
+            let leg = if air {
+                if d.vel[1] > 0.0 {
+                    0.45 + side * 0.25
+                } else {
+                    side * 0.6 * sin(clock * 0.02)
+                }
+            } else {
+                -side * swing
+            };
+            self.mesh(
+                f,
+                key(Part::Leg),
+                &Mesh::new(mul(&base, &mul(&at(Part::Leg), &turn_x(leg)))),
+            )?;
+            // The arms: against the legs on the ground, up in the air.
+            let (swing_arm, out) = if air {
+                if d.vel[1] > 0.0 {
+                    (0.0, 2.55)
+                } else {
+                    (0.0, 1.9 + 0.35 * sin(clock * 0.03 + side))
+                }
+            } else {
+                (side * swing * 0.9, 0.14)
+            };
+            self.mesh(
+                f,
+                key(Part::Arm),
+                &Mesh::new(mul(
+                    &base,
+                    &mul(
+                        &at(Part::Arm),
+                        &mul(&turn_x(swing_arm), &turn_z(side * out)),
+                    ),
+                )),
+            )?;
+        }
+        // The tail wags, faster with the other one near.
+        let (dx, dz) = (friend.pos[0] - d.pos[0], friend.pos[2] - d.pos[2]);
+        let near = dx * dx + dz * dz < 9.0;
+        let wag = sin(clock * if near { 0.022 } else { 0.009 }) * if near { 0.7 } else { 0.4 };
+        let tail = mul(&base, &mul(&shift(joint(Part::Tail)), &turn_y(wag)));
+        self.mesh(f, key(Part::Tail), &Mesh::new(tail))
+    }
+}
+
+/// The model of `key` in `course`.
+pub fn make(key: Key, course: &Course) -> m3::Model {
+    let seed = u32::from(course.number) * 7_919;
+    match key {
+        Key::Under => models::under(),
+        Key::PlateFrame => models::plate_frame(),
+        Key::PlateCap => models::plate_cap(),
+        Key::Bone => models::bone(),
+        Key::Mat => models::mat(SPOT - 0.15, [0xF6, 0xEE, 0xDE]),
+        Key::GoalMat => models::mat(crate::world::GOAL - 0.1, [0xF8, 0xCC, 0x4E]),
+        Key::Pole => models::pole(),
+        Key::Pennant => models::pennant(),
+        Key::Kennel => models::kennel(),
+        Key::Lamp => models::lamp(),
+        Key::Dog(who, part) => models::dog(Who::BOTH[usize::from(who) % 2], part),
+        Key::Block(i) => scenery::block(&course.blocks[usize::from(i)]),
+        Key::Mover(i) => {
+            let m = &course.movers[usize::from(i)];
+            let trim = match m.drive {
+                Drive::Hold(c) | Drive::Latch(c) | Drive::Unless(c) => {
+                    WIRES[usize::from(c) % WIRES.len()]
+                }
+                Drive::Loop { .. } => [0xF4, 0xEE, 0xE0],
+            };
+            models::mover(m, trim)
+        }
+        Key::Zone(i) => scenery::zone(
+            &course.zones[usize::from(i)],
+            course.under.colour,
+            seed + u32::from(i) * 17,
+        ),
+        Key::Prop(i) => scenery::prop(&course.props[usize::from(i)], seed + u32::from(i) * 19),
+        Key::Glow => scenery::glow(course),
+    }
+}
+
+#[cfg(test)]
+impl Three {
+    /// Every model `course` needs is built (tests).
+    pub fn ready(&self, course: &Course) -> bool {
+        self.course == course.number && self.queue.is_empty()
+    }
+
+    /// How many models the page has (tests).
+    pub fn count(&self) -> usize {
+        self.models.len()
+    }
+}
