@@ -215,7 +215,7 @@ pub(super) fn farm() -> Course {
     c.bone(3.5, 8.0, 0.0);
     c.hint(
         -99.0,
-        12.5,
+        10.9,
         "Gåsen vaktar den gula knappen och jagar den som kommer nära. Hoppa ner på den! Knappen håller sedan ut bron över diket.",
     );
     c.bridge(
@@ -230,9 +230,9 @@ pub(super) fn farm() -> Course {
     c.scarf(Who::Lakrits);
     c.plate(YELLOW, 2.8, 24.0, 0.0);
     c.hint(
-        12.5,
+        10.9,
         28.0,
-        "Gåsen på andra sidan har blå hatt: bara Lakrits kan ta den. Vem ska gå över först?",
+        "Gåsen på andra sidan har blå hatt: bara Lakrits kan ta den. Lakrits går över bron först.",
     );
     c.spot(0.0, 30.0, 0.0);
     // Between the bales stands the scarecrow.
@@ -705,12 +705,12 @@ pub(super) fn station() -> Course {
     );
     c.ground(Skin::Stone, wide, (10.0, 14.0), 0.0);
     c.bone(5.0, 12.0, 0.0);
-    // Goods wagons across the track, out past the platform's edges:
-    // they roll apart while a yellow button is held, one on each
-    // platform.
+    // Goods wagons across the track, 2 out past the platform's edges
+    // (further than a jump goes out and in again): they roll apart
+    // while a yellow button is held, one on each platform.
     c.ground(Skin::Track, wide, (14.0, 17.0), -0.25);
-    c.wagon(YELLOW, (-9.6, 0.0), (14.6, 16.4), -0.25, -3.0);
-    c.wagon(YELLOW, (0.0, 9.6), (14.6, 16.4), -0.25, 3.0);
+    c.wagon(YELLOW, (-11.0, 0.0), (14.6, 16.4), -0.25, -3.0);
+    c.wagon(YELLOW, (0.0, 11.0), (14.6, 16.4), -0.25, 3.0);
     // The buttons are so far out that the one who held one does not
     // get through before the wagons have closed.
     c.plate(YELLOW, -6.0, 12.0, 0.0);
@@ -729,8 +729,8 @@ pub(super) fn station() -> Course {
     c.plate(CYAN, -3.0, 27.2, 0.0);
     c.bone(4.0, 26.0, 0.0);
     c.ground(Skin::Track, wide, (30.0, 33.0), -0.25);
-    c.wagon(CYAN, (-9.6, 0.0), (30.6, 32.4), -0.25, -3.0);
-    c.wagon(CYAN, (0.0, 9.6), (30.6, 32.4), -0.25, 3.0);
+    c.wagon(CYAN, (-11.0, 0.0), (30.6, 32.4), -0.25, -3.0);
+    c.wagon(CYAN, (0.0, 11.0), (30.6, 32.4), -0.25, 3.0);
     c.hint(
         18.0,
         33.5,

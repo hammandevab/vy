@@ -1048,6 +1048,13 @@ impl World {
             }
         }
 
+        // What leaves a belt that runs takes its speed along, jumped or
+        // not: else the belt is got up along its edge, off it and on
+        // again.
+        if was != Ground::Air && d.ground == Ground::Air {
+            d.drift = d.belt;
+        }
+
         // Those who walk about: squashed from above, and not to be
         // touched from the side.
         let mut bitten = false;

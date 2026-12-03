@@ -24,7 +24,7 @@ libm = "=0.2.16"
 # Built for size. With fifteen courses the module was 276 189 bytes built for
 # speed (opt-level 3), and what a compilation-cache hit costs grows with the
 # module (SPEC-13.1.4, docs/notes/cache-traff.md): built for size it is
-# 190 996, against 188 316 with five. The price is counted in instructions
+# 191 033, against 188 316 with five. The price is counted in instructions
 # (SPEC-5.3.3): a frame of play costs 0.33-0.59 million of fuel instead of
 # 0.28-0.52, and the dearest frame that builds models 5.6 million of a
 # frame's 8 instead of 4.2 (docs/notes/tassar-15.md).

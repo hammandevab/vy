@@ -1253,14 +1253,16 @@ fn the_boss_takes_two() {
         }
     }
     assert_eq!(
-        moods[..5],
-        [
-            Mood::Aim,
-            Mood::Charge,
-            Mood::Dazed,
-            Mood::Return,
-            Mood::Wait
-        ],
+        moods.get(..5),
+        Some(
+            &[
+                Mood::Aim,
+                Mood::Charge,
+                Mood::Dazed,
+                Mood::Return,
+                Mood::Wait
+            ][..]
+        ),
         "{moods:?}"
     );
     assert_eq!(stage.0.falls, 1, "it ran over the one who stood there");
@@ -1304,23 +1306,39 @@ fn the_boss_takes_two() {
     let mut stage = Direct::on(15);
     stage.0.daze_boss(0, [0.0, 0.0, 40.0]);
     stand(&mut stage, STUN_MS as u32 / 16 - 10);
-    assert_eq!(stage.0.boss.unwrap().mood, Mood::Stunned);
+    assert_eq!(
+        stage.0.boss.unwrap().mood,
+        Mood::Stunned,
+        "it woke before its time"
+    );
     stand(&mut stage, 30);
     let b = stage.0.boss.unwrap();
-    assert_eq!((b.mood, b.hits, b.broken), (Mood::Return, 0, [false; 2]));
+    assert_eq!(
+        (b.mood, b.hits, b.broken),
+        (Mood::Return, 0, [false; 2]),
+        "it wakes, goes home, and nothing is hit or broken"
+    );
 
     // The second button is Lakrits's: Kex on it does nothing.
     let mut stage = Direct::on(15);
     stage.0.daze_boss(1, home);
     put(&mut stage, 0, [home[0], BOSS_TALL + 0.3, home[2]]);
     stand(&mut stage, 60);
-    assert_eq!(stage.0.dogs[0].ground, Ground::Boss);
-    assert_eq!(stage.0.hits(), 1);
+    assert_eq!(stage.0.dogs[0].ground, Ground::Boss, "Kex stands on it");
+    assert_eq!(
+        stage.0.hits(),
+        1,
+        "the second button is Lakrits's: Kex on it is no hit"
+    );
     put(&mut stage, 0, [9.0, 0.3, 46.0]);
     put(&mut stage, 1, [home[0], BOSS_TALL + 0.3, home[2]]);
     stand(&mut stage, 30);
     let b = stage.0.boss.unwrap();
-    assert_eq!((b.hits, b.mood), (2, Mood::Hit));
+    assert_eq!(
+        (b.hits, b.mood),
+        (2, Mood::Hit),
+        "Lakrits on it is the second hit"
+    );
     assert!(!stage.0.dogs[1].grounded(), "it throws off the one on it");
 }
 
@@ -1409,27 +1427,31 @@ fn where_one_got_through_alone() {
         .find(|at| at.min[0] < -5.5 && at.max[0] > -5.5 && at.min[2] < 20.0 && at.max[2] > 20.0)
         .unwrap()
         .max[0];
-    for n in 0..80 {
-        let mut stage = Direct::on(10);
-        put(&mut stage, 0, [edge - 2.0, 0.0, 20.0]);
-        let from = edge - 1.0 + 0.02 * n as f32;
-        let (mut jumped, mut over) = (false, false);
-        for _ in 0..150 {
-            let d = stage.0.dogs[0];
-            let now = !jumped && d.pos[0] >= from;
-            jumped |= now;
-            let keys = Keys {
-                x: if stage.0.falls == 0 { 1.0 } else { 0.0 },
-                z: 0.0,
-                hold: true,
-            };
-            stage.frame([keys, Keys::default()], [now, false]);
-            over |= stage.0.falls == 0 && stage.0.dogs[0].grounded() && d.pos[0] > 0.0;
+    for row in 0..9 {
+        // Along the whole clearing, its far end too.
+        let z = 17.4 + 1.025 * row as f32;
+        for n in 0..80 {
+            let mut stage = Direct::on(10);
+            put(&mut stage, 0, [edge - 2.0, 0.0, z]);
+            let from = edge - 1.0 + 0.02 * n as f32;
+            let (mut jumped, mut over) = (false, false);
+            for _ in 0..150 {
+                let d = stage.0.dogs[0];
+                let now = !jumped && d.pos[0] >= from;
+                jumped |= now;
+                let keys = Keys {
+                    x: if stage.0.falls == 0 { 1.0 } else { 0.0 },
+                    z: 0.0,
+                    hold: true,
+                };
+                stage.frame([keys, Keys::default()], [now, false]);
+                over |= stage.0.falls == 0 && stage.0.dogs[0].grounded() && d.pos[0] > 0.0;
+            }
+            assert!(
+                !over && stage.0.falls == 1,
+                "over the brook between the clearings at z {z}, from {from}"
+            );
         }
-        assert!(
-            !over && stage.0.falls == 1,
-            "over the brook between the clearings from {from}"
-        );
     }
 
     // The station: at the wagons, every jump; then with the signal.
@@ -1515,9 +1537,15 @@ fn where_one_got_through_alone() {
     stand(&mut stage, 60);
     put(&mut stage, 0, [-3.0, 0.0, 25.0]);
     stand(&mut stage, 150);
-    assert_eq!(stage.0.movers[wagons[2]].t, 1.0, "2.4 s after");
+    assert_eq!(
+        stage.0.movers[wagons[2]].t, 1.0,
+        "the last wagons are to stand apart 2.4 s after their button"
+    );
     stand(&mut stage, 80);
-    assert!(stage.0.movers[wagons[2]].t < 1.0, "3.7 s after");
+    assert!(
+        stage.0.movers[wagons[2]].t < 1.0,
+        "the last wagons still stand apart 3.7 s after their button"
+    );
 }
 
 /// The boss, what the fight rests on. A barrier stops it only when it
@@ -1538,7 +1566,11 @@ fn the_boss_and_its_barriers() {
         let m = &course.movers[usize::from(k)];
         assert_eq!(m.kind, Kind::Barrier);
         // Higher than a dog gets up on alone (1.72 and a step of 0.3).
-        assert!(m.size[1] >= 2.2, "too high to climb");
+        assert!(
+            m.size[1] >= 2.2,
+            "a barrier {} high is not too high to climb",
+            m.size[1]
+        );
     }
     let moods = |stage: &mut Direct, frames: u32| {
         let mut seen = std::vec::Vec::new();
@@ -1561,7 +1593,10 @@ fn the_boss_and_its_barriers() {
     }
     put(&mut stage, 1, yellow);
     let seen = moods(&mut stage, 200);
-    assert!(!seen.contains(&Mood::Stunned), "{seen:?}");
+    assert!(
+        !seen.contains(&Mood::Stunned),
+        "stopped by a barrier that came up after it began to run, or by a wall: {seen:?}"
+    );
     // Half up when the run begins: it runs on.
     let mut stage = Direct::on(15);
     put(&mut stage, 0, [-4.6, 0.0, 34.2]);
@@ -1577,7 +1612,7 @@ fn the_boss_and_its_barriers() {
     let seen = moods(&mut stage, 200);
     assert!(
         seen.contains(&Mood::Charge) && !seen.contains(&Mood::Stunned),
-        "{seen:?}"
+        "stopped by a barrier that was half up when it began to run: {seen:?}"
     );
     // Up before: it stops there, dazed.
     let mut stage = Direct::on(15);
@@ -1585,8 +1620,41 @@ fn the_boss_and_its_barriers() {
     stand(&mut stage, 40);
     put(&mut stage, 0, [-4.6, 0.0, 34.2]);
     let seen = moods(&mut stage, 200);
-    assert_eq!(seen, [Mood::Aim, Mood::Charge, Mood::Stunned], "{seen:?}");
-    assert_eq!(stage.0.falls, 0);
+    assert_eq!(
+        seen,
+        [Mood::Aim, Mood::Charge, Mood::Stunned],
+        "a barrier that was up before it ran is to stop it"
+    );
+    assert_eq!(stage.0.falls, 0, "nobody was touched");
+    // Dazed for nine seconds.
+    let dazed = stage.0.boss.unwrap().ms;
+    stand(&mut stage, (8_500 - dazed) as u32 / 16);
+    assert_eq!(
+        stage.0.boss.unwrap().mood,
+        Mood::Stunned,
+        "it is to be dazed still, 8.5 s after it ran into the barrier"
+    );
+    stand(&mut stage, 1_000 / 16);
+    assert_ne!(
+        stage.0.boss.unwrap().mood,
+        Mood::Stunned,
+        "it is to be awake, 9.5 s after it ran into the barrier"
+    );
+    // And the next run is its own: the barrier that was up for the last
+    // one and comes up only during this one does not stop it.
+    put(&mut stage, 1, [yellow[0], 0.3, yellow[2] + 3.0]);
+    let mut frames = 0;
+    while stage.0.boss.unwrap().mood != Mood::Charge {
+        stage.frame([Keys::default(); 2], [false; 2]);
+        frames += 1;
+        assert!(frames < 2_000, "it does not run again");
+    }
+    put(&mut stage, 1, yellow);
+    let seen = moods(&mut stage, 200);
+    assert!(
+        !seen.contains(&Mood::Stunned),
+        "stopped by a barrier that was up for the run before: {seen:?}"
+    );
 
     // On the barrier's place when it comes up, and down onto it when it
     // is up: back to the balcony.
@@ -1602,9 +1670,17 @@ fn the_boss_and_its_barriers() {
         // its floor.
         stage.0.daze_boss(0, home);
         put(&mut stage, 1, yellow);
-        stand(&mut stage, 90);
+        let mut lifted = 0.0f32;
+        for _ in 0..90 {
+            stage.frame([Keys::default(); 2], [false; 2]);
+            if stage.0.falls == 0 && !from_above {
+                lifted = lifted.max(stage.0.dogs[0].pos[1]);
+            }
+        }
         assert_eq!(stage.0.falls, 1, "stood on a barrier that is up");
-        assert_eq!(stage.0.hits(), 0);
+        assert_eq!(stage.0.hits(), 0, "a hit from a barrier");
+        // Nor is it a lift: the one on its place is not taken up first.
+        assert!(lifted < 0.3, "the barrier lifted a dog to {lifted}");
     }
 
     // The fight to its first hit: that barrier is broken and stays down.
@@ -1612,7 +1688,11 @@ fn the_boss_and_its_barriers() {
     let way = bot::way(15);
     let first = way.iter().position(|d| *d == Do::Boss(Mood::Hit)).unwrap();
     bot::play(&mut stage, &way[..=first]).unwrap();
-    assert_eq!(stage.0.boss.unwrap().broken, [true, false]);
+    assert_eq!(
+        stage.0.boss.unwrap().broken,
+        [true, false],
+        "the barrier that brought the hit is broken, the other is not"
+    );
     put(&mut stage, 0, yellow);
     put(&mut stage, 1, [yellow[0], 0.3, yellow[2] - 4.0]);
     stand(&mut stage, 60);
@@ -1643,25 +1723,45 @@ fn the_boss_and_its_barriers() {
     stage.0.daze_boss(1, home);
     put(&mut stage, 0, [home[0] - 0.5, BOSS_TALL + 0.2, home[2]]);
     stand(&mut stage, 40);
-    assert_eq!((stage.0.hits(), stage.0.dogs[0].ground), (1, Ground::Boss));
+    assert_eq!(
+        (stage.0.hits(), stage.0.dogs[0].ground),
+        (1, Ground::Boss),
+        "the second button is Lakrits's: Kex on it is no hit"
+    );
     put(&mut stage, 1, [home[0] + 0.5, BOSS_TALL + 0.2, home[2]]);
     stand(&mut stage, 40);
-    assert_eq!(stage.0.hits(), 2);
+    assert_eq!(
+        stage.0.hits(),
+        2,
+        "Lakrits beside Kex on it is the second hit"
+    );
     // The third is Kex's, and Lakrits beside Kex on it is no hindrance.
     let mut stage = Direct::on(15);
     stage.0.daze_boss(2, home);
     put(&mut stage, 1, [home[0] - 0.5, BOSS_TALL + 0.2, home[2]]);
     stand(&mut stage, 40);
-    assert_eq!((stage.0.hits(), stage.0.dogs[1].ground), (2, Ground::Boss));
+    assert_eq!(
+        (stage.0.hits(), stage.0.dogs[1].ground),
+        (2, Ground::Boss),
+        "the third button is Kex's: Lakrits on it is no hit"
+    );
     put(&mut stage, 0, [home[0] + 0.5, BOSS_TALL + 0.2, home[2]]);
     stand(&mut stage, 40);
-    assert_eq!(stage.0.boss.unwrap().mood, Mood::Done);
+    assert_eq!(
+        stage.0.boss.unwrap().mood,
+        Mood::Done,
+        "Kex beside Lakrits on it is the third hit"
+    );
 
     // The one on the ledge it leaves alone.
     let mut stage = Direct::on(15);
     put(&mut stage, 0, [def.yard.min[0] - 1.5, 0.3, 40.0]);
     put(&mut stage, 1, [def.yard.max[0] + 1.5, 0.3, 40.0]);
-    assert_eq!(moods(&mut stage, 300), [Mood::Wait]);
+    assert_eq!(
+        moods(&mut stage, 300),
+        [Mood::Wait],
+        "it went for one on the ledge"
+    );
 
     // The pink buttons before two hits: nothing. After: its power is
     // gone while they are held and twelve seconds more.
@@ -1671,24 +1771,40 @@ fn the_boss_and_its_barriers() {
         .filter(|p| p.channel == def.cut)
         .map(|p| p.at)
         .collect();
-    assert_eq!(pink.len(), 2);
+    assert_eq!(pink.len(), 2, "pink buttons");
     for hits in 0..3u8 {
         let mut stage = Direct::on(15);
         stage.0.daze_boss(hits, home);
         stand(&mut stage, STUN_MS as u32 / 16 + 30);
-        assert_eq!(stage.0.boss.unwrap().mood, Mood::Wait);
+        assert_eq!(
+            stage.0.boss.unwrap().mood,
+            Mood::Wait,
+            "awake again at home"
+        );
         put(&mut stage, 0, pink[0]);
         put(&mut stage, 1, pink[1]);
         stand(&mut stage, 60);
         let cut = stage.0.boss.unwrap().mood == Mood::Stunned;
-        assert_eq!(cut, hits == 2, "after {hits} hits");
+        assert_eq!(
+            cut,
+            hits == 2,
+            "the pink buttons cut its power after {hits} hits"
+        );
         if cut {
             put(&mut stage, 0, add(pink[0], [0.0, 0.0, -3.0]));
             put(&mut stage, 1, add(pink[1], [0.0, 0.0, -3.0]));
             stand(&mut stage, 11_500 / 16);
-            assert_eq!(stage.0.boss.unwrap().mood, Mood::Stunned, "11.5 s");
+            assert_eq!(
+                stage.0.boss.unwrap().mood,
+                Mood::Stunned,
+                "its power is to be gone still, 11.5 s after the pink buttons"
+            );
             stand(&mut stage, 1_500 / 16);
-            assert_ne!(stage.0.boss.unwrap().mood, Mood::Stunned, "13 s");
+            assert_ne!(
+                stage.0.boss.unwrap().mood,
+                Mood::Stunned,
+                "its power is to be back, 13 s after the pink buttons"
+            );
         }
     }
 }
@@ -1793,6 +1909,27 @@ fn the_tall_are_not_got_past_alone() {
             .position(|m| m.kind == MobKind::Tall)
             .unwrap();
         let at = course.mobs[k].a;
+        // The gate: on each side a block within less than a dog of it,
+        // higher than a dog gets up alone, and 4 long or more, so that
+        // the way round it is longer than a jump.
+        for side in [-1.0f32, 1.0] {
+            let beside = course.blocks.iter().map(|b| b.at).find(|b| {
+                let gap = if side > 0.0 {
+                    b.min[0] - (at[0] + 0.6)
+                } else {
+                    (at[0] - 0.6) - b.max[0]
+                };
+                (0.0..0.68).contains(&gap)
+                    && b.min[2] < at[2]
+                    && b.max[2] > at[2]
+                    && b.max[1] >= at[1] + 2.3
+            });
+            assert!(
+                beside.is_some_and(|b| b.max[2] - b.min[2] >= 4.0),
+                "course {number}: the gate on side {side} is {:?}",
+                beside
+            );
+        }
         let (mut starts, mut stood) = (0, 0);
         let mut x = -wide;
         while x <= wide {
@@ -1900,4 +2037,258 @@ fn a_wall_at_the_grounds_edge_is_not_hung_on() {
     // The one who did not turn out far enough is stopped by the hay's
     // end; the others have been outside it, and fell.
     assert!(fell >= 6, "{fell} fell");
+}
+
+/// Nor is the belt got up along its side edge without a jump: off the
+/// edge and on again before the fall is more than a step up, with keys
+/// that change every frame (the second review of 0043 got over so, 32
+/// times off and on). What leaves a belt that runs takes its speed
+/// along, jumped or not.
+#[test]
+fn a_belt_is_not_got_up_along_its_edge() {
+    for vt in [0.2f32, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0] {
+        for vin in [0.0f32, 0.3, 0.6, 1.0, 9.0] {
+            for edge in [2.34f32, 2.30, 2.25] {
+                let mut stage = Direct::on(14);
+                put(&mut stage, 0, [1.2, 0.0, 7.0]);
+                let mut first_jump = false;
+                let mut far = 0.0f32;
+                for _ in 0..1200 {
+                    let d = stage.0.dogs[0];
+                    if stage.0.falls > 0 {
+                        break;
+                    }
+                    assert!(!stage.0.pressed.iter().any(|p| *p), "a button is held");
+                    let out = d.vel[0];
+                    let mut keys = Keys {
+                        x: 0.0,
+                        z: 1.0,
+                        hold: true,
+                    };
+                    let mut jump = false;
+                    if !first_jump {
+                        keys.x = if 2.2 - d.pos[0] > 0.1 { 1.0 } else { 0.0 };
+                        if d.grounded() && d.pos[2] >= 8.25 {
+                            jump = true;
+                            first_jump = true;
+                        }
+                    } else if d.grounded() {
+                        let near = edge - d.pos[0] <= 0.1;
+                        keys.x = if out < if near { vt } else { 2.0 } {
+                            1.0
+                        } else {
+                            0.0
+                        };
+                    } else {
+                        keys.x = if -out < vin { -1.0 } else { 0.0 };
+                    }
+                    stage.frame([keys, Keys::default()], [jump, false]);
+                    let d = stage.0.dogs[0];
+                    if stage.0.falls == 0 && d.grounded() {
+                        far = far.max(d.pos[2]);
+                    }
+                }
+                assert!(
+                    far < 13.0,
+                    "along the belt's edge to {far} (out below {vt}, in below {vin}, edge {edge})"
+                );
+            }
+        }
+    }
+}
+
+/// Nor are the station's wagons got round by a jump out past their end
+/// and in again: they reach further past the platform's edge than a
+/// jump goes out and back (the second review of 0043 got round them
+/// when they ended at the edge, and nearly when they reached 0.6 past).
+#[test]
+fn the_wagons_are_not_jumped_round() {
+    let course = Course::build(13);
+    let wagon = course
+        .movers
+        .iter()
+        .filter(|m| m.kind == Kind::Wagon)
+        .map(|m| Aabb {
+            min: m.a,
+            max: add(m.a, m.size),
+        })
+        .find(|at| at.max[0] > 5.0)
+        .unwrap();
+    let (edge, near) = (9.0, wagon.min[2]);
+    assert!(
+        wagon.max[0] >= edge + 2.0,
+        "the wagons end {} past the platform's edge",
+        wagon.max[0] - edge
+    );
+    for zi in 0..15 {
+        // From as near the wagon as a dog stands, and further back.
+        let from = near - 0.36 - 0.12 * zi as f32;
+        for x0 in [edge - 0.4, edge, edge + 0.3] {
+            for late in 0..=5u32 {
+                for out in 0..=5u32 {
+                    for along in (0..=36u32).step_by(6) {
+                        let mut stage = Direct::on(13);
+                        put(&mut stage, 0, [x0, 0.0, from]);
+                        put(&mut stage, 1, [1.5, 0.0, 11.0]);
+                        let (mut jumped, mut off, mut air) = (false, 0u32, 0u32);
+                        let mut far = 0.0f32;
+                        for f in 0..110 {
+                            let d = stage.0.dogs[0];
+                            if stage.0.falls > 0 {
+                                break;
+                            }
+                            let mut keys = Keys {
+                                x: 1.0,
+                                z: 1.0,
+                                hold: true,
+                            };
+                            let mut jump = false;
+                            if f < 2 {
+                                keys = Keys::default();
+                            } else if !jumped {
+                                // Off the edge, and the jump this late
+                                // after it.
+                                if !d.grounded() {
+                                    jump = off >= late;
+                                    jumped = jump;
+                                    off += 1;
+                                }
+                            } else {
+                                keys.x = if air < out {
+                                    1.0
+                                } else if air < out + along {
+                                    0.0
+                                } else {
+                                    -1.0
+                                };
+                                air += 1;
+                            }
+                            stage.frame([keys, Keys::default()], [jump, false]);
+                            let d = stage.0.dogs[0];
+                            if stage.0.falls == 0 && d.grounded() {
+                                far = far.max(d.pos[2]);
+                            }
+                        }
+                        assert!(
+                            far < wagon.max[2],
+                            "round the wagons' end to {far}: from {x0}, {from}, the jump {late} late, out {out}, along {along}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A step up is undone on every side: on a bare block with a wall on
+/// each of its edges, a dog put outside any wall and pressing in falls.
+/// And a step of 0.3 with room to stand on is still walked up, along
+/// either axis.
+#[test]
+fn a_step_up_is_the_same_on_every_side() {
+    let block = |x: (f32, f32), z: (f32, f32), y: (f32, f32)| Block {
+        at: Aabb {
+            min: [x.0, y.0, z.0],
+            max: [x.1, y.1, z.1],
+        },
+        skin: Skin::Stone,
+    };
+    let walled = std::vec![
+        block((-3.0, 3.0), (-3.0, 3.0), (-1.0, 0.0)),
+        block((2.0, 3.0), (-3.0, 3.0), (0.0, 3.0)),
+        block((-3.0, -2.0), (-3.0, 3.0), (0.0, 3.0)),
+        block((-3.0, 3.0), (2.0, 3.0), (0.0, 3.0)),
+        block((-3.0, 3.0), (-3.0, -2.0), (0.0, 3.0)),
+    ];
+    for (x, z) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        for along in [0.0f32, 1.0, -1.0] {
+            let course = Course::bare(walled.clone(), [0.0, 0.0, 0.0]);
+            let mut stage = Direct(World::new(Rc::new(course)));
+            // Outside the wall on that side, a little above the ground's
+            // top, pressing in and along.
+            put(&mut stage, 0, [3.4 * x + 0.5 * z, 0.2, 3.4 * z + 0.5 * x]);
+            let keys = Keys {
+                x: -x + along * z,
+                z: -z + along * x,
+                hold: true,
+            };
+            let mut low = 0.0f32;
+            for _ in 0..60 {
+                stage.frame([keys, Keys::default()], [false; 2]);
+                if stage.0.falls == 0 {
+                    low = low.min(stage.0.dogs[0].pos[1]);
+                }
+            }
+            assert!(
+                stage.0.falls == 1 && low < -1.0,
+                "hung outside the wall on side {x}, {z} (along {along}): {low}"
+            );
+        }
+    }
+    for (x, z) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        for (room, up) in [(0.5f32, true), (0.0, false)] {
+            // A floor, a step of 0.3 beside it, and a wall `room` in
+            // on the step.
+            let span = |from: f32, to: f32, side: f32| {
+                if side > 0.0 {
+                    (from, to)
+                } else if side < 0.0 {
+                    (-to, -from)
+                } else {
+                    (-3.0, 3.0)
+                }
+            };
+            let blocks = std::vec![
+                block((-9.0, 9.0), (-9.0, 9.0), (-1.0, 0.0)),
+                block(span(3.0, 9.0, x), span(3.0, 9.0, z), (0.0, 0.3)),
+                block(
+                    span(3.0 + room, 9.0, x),
+                    span(3.0 + room, 9.0, z),
+                    (0.3, 3.0)
+                ),
+            ];
+            let course = Course::bare(blocks, [0.0, 0.0, 0.0]);
+            let mut stage = Direct(World::new(Rc::new(course)));
+            put(&mut stage, 0, [0.0, 0.0, 0.0]);
+            let keys = Keys { x, z, hold: true };
+            for _ in 0..80 {
+                stage.frame([keys, Keys::default()], [false; 2]);
+            }
+            let d = stage.0.dogs[0];
+            assert_eq!(
+                d.grounded() && d.pos[1] == 0.3,
+                up,
+                "a step of 0.3 with {room} to stand on, towards {x}, {z}: {:?}",
+                d.pos
+            );
+        }
+    }
+}
+
+/// Where a hat decides who goes first, the line at the bottom says so
+/// before anyone has gone: at the last place before the crossing it
+/// names the dog whose hat waits on the far side (the beach's raft, the
+/// farm's bridge, the factory's belt).
+#[test]
+fn the_lines_say_who_goes_first() {
+    for (number, before) in [(7u8, 48.0f32), (8, 11.5), (14, 7.0)] {
+        let course = Course::build(number);
+        let who = course
+            .mobs
+            .iter()
+            .filter(|m| m.a[2].min(m.b[2]) > before)
+            .find_map(|m| m.only)
+            .unwrap_or_else(|| panic!("course {number}: nobody in a hat beyond {before}"));
+        let (name, other) = match who {
+            Who::Kex => ("Kex", "Lakrits"),
+            Who::Lakrits => ("Lakrits", "Kex"),
+        };
+        let line = course.hint_at(before).unwrap_or("");
+        // The last "först" of the line is the one about the dogs.
+        let first = line.rfind("först").map(|at| &line[..at]);
+        assert!(
+            first.is_some_and(|text| text.rfind(name) > text.rfind(other)),
+            "course {number}: the one in the hat is {name}'s, and the line says: {line}"
+        );
+    }
 }
