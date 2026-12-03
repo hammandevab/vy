@@ -34,7 +34,7 @@ och en bana som är en boss med full mekanik.
 | Bossen är | 2,6; från kompisens huvud når ett hopp 3,17 |
 | Kanten längs bossens väggar är | 0,3, så att den går att kliva upp på; därifrån når en ensam hund 2,02 |
 | Spärrarna är | 2,2 höga uppe; den som står på en spärr som är uppe är tillbaka på mötesplatsen |
-| Godsvagnarna är | 2,4 höga på ett spår som ligger 0,25 ner: toppen är 2,15 över perrongen, en ensam hund når 2,02 |
+| Godsvagnarna är | 2,4 höga på ett spår som ligger 0,25 ner: toppen är 2,15 över perrongen, en ensam hund når 2,02. De når 2 ut förbi perrongkanten; med 0,4 gick de att hoppa runt |
 | Porten kring snögubben är | 1,2 bred som den själv, 2,3 hög, 4 lång och når 1 utanför isens kant: vägen runt är 1 ut, 4,7 fram och 1 in, ett hopp tar 4,62 |
 | Skogens gläntor ligger | 6 isär; ett hopp tar 4,62 |
 
@@ -51,7 +51,7 @@ rött för Hopp 3D på 280 842 byte. Mätt på bana 1–15, samma kod:
 | s | 188 400 | 0,33–0,59 M | 4,3–5,6 M |
 | z | 160 460 | (bana 2: 0,48 M) | (bana 2: 6,1 M) |
 
-Tabellen är mätt före granskning 0043. Jag valde `s`: modulen är nu 190 996 byte (189 122 före
+Tabellen är mätt före granskning 0043. Jag valde `s`: modulen är nu 191 033 byte (189 122 före
 granskningens ändringar, 188 316 med fem banor), och dyraste bildrutan är 70 % av budgetens
 8 miljoner i stället för 53 %. Modulens eget test tillåter en bildruta som bygger 6,75 miljoner
 (84 %), mot 4,5 förut: marginalen där är köpt för storleken, och det är `vy-cli`-testet som
@@ -64,7 +64,7 @@ sin värld efter bränsle, inte efter antal, så dess bilder vid ett visst bildr
 
 ## Vad testerna håller
 
-Modulens egna tester är 32 (19 före de tio banorna, 26 när de granskades). De nya står i `docs/EXEMPEL.md` under Testerna. Alla
+Modulens egna tester är 36 (19 före de tio banorna, 26 vid första granskningen, 32 vid andra). De nya står i `docs/EXEMPEL.md` under Testerna. Alla
 tester som gick igenom fem banor går nu igenom femton, också de två som håller att varje knapp
 syns och att ingen plats att stå på är en gömd grop.
 
@@ -81,7 +81,7 @@ den byggda modulen, och `spec_5_3_3_tassar_keeps_the_budget_on_every_course` kö
 | 10 Skogen | 3 557 | 0:56 | 55 % | 21 % |
 | 11 Gruvan | 2 945 | 0:47 | 70 % | 26 % |
 | 12 Vinterviken | 2 441 | 0:39 | 57 % | 23 % |
-| 13 Stationen | 1 462 | 0:23 | 59 % | 70 % |
+| 13 Stationen | 1 462 | 0:23 | 59 % | 72 % |
 | 14 Fabriken | 2 390 | 0:38 | 55 % | 29 % |
 | 15 Verkstaden | 3 608 | 0:57 | 55 % | 26 % |
 
@@ -123,11 +123,30 @@ bandet med ett trickhopp (`docs/reviews/0043-tassar-femton-banor.md`). Det som �
   sov. Granskaren fann den inte; det nya testet gjorde det.
 - **Raderna** på stranden och i fabriken säger nu vem som går först innan någon har gått.
 
+## Efter den andra granskningen
+
+Den andra granskaren fann att rättelserna höll för allt den första kom igenom, och fyra saker
+till (`docs/reviews/0043-tassar-femton-banor.md`). Det som ändrades:
+
+- **Bandet** togs fortfarande ensam av en maskin: av bandets sidokant och på igen 32 gånger,
+  med tangentbyten varje bildruta. Nu tar den som lämnar ett band som går bandets fart med sig,
+  också utan hopp. Granskarens recept är ett test, `a_belt_is_not_got_up_along_its_edge`.
+- **Vagnarnas ändar** höll med 0,1 i marginal mot ett hopp ut runt änden och in igen, och inget
+  test hoppade. Vagnarna når nu 2 utanför perrongkanten i stället för 0,6, och
+  `the_wagons_are_not_jumped_round` hoppar runt dem. Samma test finner en väg när vagnarna
+  slutar 0, 0,2 eller 0,4 utanför kanten.
+- **Sju fel som testerna släppte igenom** fälls nu: en spärr på väg upp lyfter ingen; en spärr
+  som var uppe förra gången räknas inte den här; yr i nio sekunder; steget upp ångras åt alla
+  håll; gläntorna prövas längs hela sin längd; strandens, gårdens och fabrikens rader läses av
+  ett test.
+- **Gårdens rad** säger nu att Lakrits går över bron först, och kommer innan någon står på bron.
+- **Testernas rader** säger i ord vad som är fel, också de som förut bara skrev två värden.
+
 ## Medvetna fel
 
-De tio felen från första omgången skrevs aldrig ner. De här
-30 lades in ett i taget efter granskningen, och alla fälls av ett test som säger vad som är fel
-(inte bara av att de inspelade tangenterna slutar stämma):
+De tio felen från första omgången skrevs aldrig ner. De här 47 lades in ett i taget, mina 32
+och den andra granskarens 12 med tre till för det som ändrades sist. Alla fälls av ett test
+som säger vad som är fel (inte bara av att de inspelade tangenterna slutar stämma). Mina 32:
 
 | Fel | Fälls av |
 | --- | --- |
@@ -155,11 +174,31 @@ De tio felen från första omgången skrevs aldrig ner. De här
 | höbalarna lämnar en väg vid kanten | samma |
 | trollets gång är bredare än trollet | samma |
 | gläntorna ligger 4,4 isär | `where_one_got_through_alone` |
-| vagnarna slutar vid perrongkanten | samma |
+| vagnarna slutar före, vid eller 0,6 utanför perrongkanten | `the_wagons_are_not_jumped_round` |
 | vagnarna är 1,9 höga | samma |
 | vagnarna stänger långsamt | samma |
 | de gula knapparna ligger 3 från mitten | samma |
 | de sista vagnarna står isär 6 s | samma |
+
+Den andra granskarens tolv, och tre till:
+
+| Fel | Fälls av |
+| --- | --- |
+| en spärr på väg upp går att stå på | `the_boss_and_its_barriers` |
+| en spärr som var uppe vid förra körningen räknas | samma |
+| yr i 7 s | samma |
+| andra takknappen är vems som helst | samma |
+| gula ledningen på stationen är på 2,6 s efter knappen | `where_one_got_through_alone` |
+| en glipa på 0,75 mellan vagnarna | samma |
+| gläntorna är 1,8 isär i bortre änden | samma |
+| portens ena isblock är 1,6 långt | `the_tall_are_not_got_past_alone` |
+| steget upp ångras bara i sidled | `a_step_up_is_the_same_on_every_side` |
+| ett hopp senare än 48 ms efter bandets kant har ingen bandfart | `a_belt_that_runs_is_not_outrun` |
+| den som går av ett band tar ingen fart med sig | `a_belt_is_not_got_up_along_its_edge` |
+| strandens rad säger inte vem som åker först | `the_lines_say_who_goes_first` |
+| fabrikens rad säger fel hund | samma |
+| gårdens rad säger fel hund | samma |
+| gårdens rad kommer först när någon står på bron | samma |
 
 ## Inte gjort
 
@@ -168,7 +207,7 @@ De tio felen från första omgången skrevs aldrig ner. De här
   tagit en igelkott möter den alltså inte igen.
 - **Bossen har ingen egen musik eller scen** när den är besegrad: den står still, lutar och
   släcker lamporna, och bron åker ut.
-- **Stationens bild** är den dyraste för rasteriseringen, 70 % av budgeten (63 % före
+- **Stationens bild** är den dyraste för rasteriseringen, 72 % av budgeten (63 % före
   godsvagnarna). Jag har inte letat efter varför den är dyrare än de andra.
 - **Två hopp på varandra** når 4,83: den som hoppar från kompisens huvud när kompisen är högst
   upp. Det fanns före de tio banorna och kräver fortfarande två, men det går förbi gungbrädan

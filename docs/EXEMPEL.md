@@ -533,8 +533,8 @@ Esc är paus, R tar båda till senaste mötesplatsen, och före start väljer v�
 - **Språngbrädan och gejsern** skjuter upp den som står på dem när den andra trampar på knappen.
 - **Dammsugarna** i huset skickar den som rör dem till mötesplatsen. En knapp stannar dem, och
   då går de att hoppa upp på.
-- **Rullbanden** i fabriken går fortare än en hund springer, och ett hopp från ett band som går
-  tar bandets fart med sig. Det första står still medan någon står på dess knapp. De sista två
+- **Rullbanden** i fabriken går fortare än en hund springer, och den som lämnar ett band som
+  går, med ett hopp eller över kanten, tar bandets fart med sig. Det första står still medan någon står på dess knapp. De sista två
   har en rosa knapp var: den hålls bara av den som springer på stället.
 
 **De som bor i banorna** (från bana 6). En regel för alla: den som nuddar en från sidan är
@@ -548,7 +548,7 @@ igen. Den som är tagen är borta resten av banan.
   in på deras gård, men aldrig utanför den. Den som står på en knapp i gården kan inte fly.
 - **De höga** (fågelskrämman, stentrollet, snögubben) är 2,3 höga. Ett hopp når 1,7, och en
   studs från en liten når 1,8: de höga tar man från kompisens huvud. Var och en står i en port
-  som är lika bred som den själv, mellan höbalar, berg eller isblock.
+  som inte lämnar plats för en hund bredvid, mellan höbalar, berg eller isblock.
 - **Hatt i en hunds färg** betyder att bara den hunden kan ta den. Den andra studsar bara. Det
   avgör ofta vem som måste gå först.
 
@@ -609,7 +609,7 @@ hundarna är byggd på 17 bildrutor, de andra banorna på 4–10. En bildruta ri
 
 **Modulen är byggd för storlek** (`opt-level = "s"`). Med femton banor var den 276 189 byte
 byggd för fart, och vad en träff i kompileringscachen kostar växer med modulen (SPEC-13.1.4):
-byggd för storlek är den 190 996 byte (186 KB), mot 188 316 med fem banor. Det kostar bränsle,
+byggd för storlek är den 191 033 byte (186 KB), mot 188 316 med fem banor. Det kostar bränsle,
 se tabellen, och ingenting i bilderna eller i spelet: samma tangenter ger samma spel.
 
 **Budgeten.** `spec_5_3_3_tassar_is_played_through_within_the_budget` spelar varje bana från
@@ -621,7 +621,7 @@ start till kortet vid kojan i den byggda modulen, i 1280 × 800, med tangenterna
 | --- | --- |
 | Dyraste bildruta som bygger | 70 % (5,6 M bränsle, gruvan) |
 | En bildruta i spel | 4–7 % (0,33–0,59 M) |
-| Dyraste bild för rasteriseringen (SPEC-D.4.1) | 70 % (stationen) |
+| Dyraste bild för rasteriseringen (SPEC-D.4.1) | 72 % (stationen) |
 
 Lagret debiteras efter rutan kring varje triangel, i fönstret och i skuggkartan. En lång smal
 triangel som ligger snett har en ruta många gånger sin egen yta. Därför är långa väggar delade i
@@ -654,23 +654,30 @@ kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner d
 - **Hattarna** sitter på dem som raderna nederst säger, i varje bana. Knappen någon i hatt
   sover på trycks inte av den andra hunden, var på knappen den än ställs och från vilket håll
   den än går in (sju knappar, 1 089 platser var).
-- **Banden:** en ensam hund kommer aldrig upp för bandet som går, springande eller hoppande,
-  och inte heller genom att kliva av bandets kant och hoppa innan fallet.
+- **Banden:** en ensam hund kommer inte upp för bandet som går: inte springande, inte
+  hoppande, inte genom att kliva av bandets kant och hoppa innan fallet, och inte längs kanten,
+  av och på igen med tangentbyten varje bildruta (120 inställningar av det receptet). Testerna
+  är uppräknade försök, inte bevis.
 - **De höga kommer ingen förbi ensam:** från varje plats framför fågelskrämman, stentrollet och
   snögubben går en hund rakt fram, hoppar, och hoppar ut runt portens utsida och in igen, och
   kommer aldrig förbi.
 - **En vägg vid markens kant går inte att hänga på.** Den som hoppar ut förbi höbalarnas ände
   och trycker sig in mot deras utsida faller. Före rättelsen hängde hunden kvar där och gick
   längs väggen: ett steg upp på 0,3 togs också när väggen genast knuffade av hunden igen.
+  Regeln är densamma åt alla fyra håll, och ett steg på 0,3 med plats att stå på tas som förut.
 - **Där en granskning kom igenom ensam** (0043): skogens gläntor ligger längre isär än något
-  hopp från kanten; stationens godsvagnar går inte att hoppa över, gå runt längs perrongkanten
-  eller hinna igenom för den som höll knappen, och de stänger om den som står kvar emellan.
+  hopp från kanten, längs hela gläntan; stationens godsvagnar går inte att hoppa över, gå runt
+  längs perrongkanten, hoppa runt (de når 2 utanför kanten) eller hinna igenom för den som höll
+  knappen, och de stänger om den som står kvar emellan.
+- **Raderna säger vem som går först** innan någon har gått: vid flotten, bron och bandet
+  nämner raden den hund vars hatt väntar på andra sidan.
 - **Bossen:** utan spärr kör den in i väggen och hem igen; en ensam hund kommer aldrig upp på
   den, från golvet eller från kanten vid väggen; yr vaknar den igen och inget är trasigt; den
   andra knappen är Lakrits; de små sover till första träffen; bron till kojan ligger inne till
   den tredje.
-- **Bossens spärrar:** en spärr stoppar den bara om den var helt uppe innan den började köra;
-  den som står på en spärr som är uppe börjar om; en spärr som gett en träff är trasig och
+- **Bossens spärrar:** en spärr stoppar den bara om den var helt uppe innan den började köra,
+  den här gången; den som står på en spärrs plats när den kommer upp börjar om utan att lyftas;
+  yr är den i nio sekunder; en spärr som gett en träff är trasig och
   kommer inte upp igen; knappen på taket räknas bara medan den är yr; den andra är Lakrits och
   den tredje Kex, också när den andra hunden står bredvid; på väg hem är den farlig; den som
   står på kanten lämnar den; strömmen bryts först efter två träffar och är borta i tolv
