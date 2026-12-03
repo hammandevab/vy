@@ -17,7 +17,7 @@ manifestutkast i
 | Hopp | `hopp` | `storage` 1 KB | 154 KB |
 | Dockor | `dockor` | inga | 46 KB |
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
-| Hopp 3D | `hopp3d` | `storage` 1 KB | 257 KB och fem bilder om 88 KB |
+| Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 183 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
