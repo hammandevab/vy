@@ -1,6 +1,6 @@
 # Exempelsidor
 
-Tio större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Elva större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
 sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
@@ -17,6 +17,7 @@ sida är en egen crate med bara `vy-sdk` som beroende, har sitt manifestutkast i
 | Dockor | `dockor` | inga | 46 KB |
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 257 KB och fem bilder om 88 KB |
+| Tassar | `tassar` | inga | 183 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -501,3 +502,82 @@ cargo run -p vy-cli -- render target/wasm/hopp3d.wasm --out hopp3d.png --size 80
 
 **Fall:** fyra. De två fotolägena, kortet före start när banan är byggd, och Hopps två hopp över
 till första plattformen med myntet.
+
+## Tassar (`tassar`)
+
+Ett samarbetsspel för två vid samma tangentbord, ritat genom 3D-lagret (ABI 1.1, SPEC bilaga D).
+Två hundar går på bakbenen genom fem hinderbanor som ingen av dem klarar ensam. Sidan begär
+ingenting och sparar ingenting: bästa tiderna lever så länge sidan är öppen.
+
+| | Springa | Hoppa |
+| --- | --- | --- |
+| **Kex**, ljus med orange halsduk | W, A, S, D | mellanslag |
+| **Lakrits**, mörk med blå halsduk | piltangenterna | höger Ctrl |
+
+Esc är paus, R tar båda till senaste mötesplatsen, och före start väljer vänster och höger pil
+(eller A och D) bana. Hoppet blir högre ju längre tangenten hålls.
+
+**Det två gör för varandra:**
+
+- **Knappar i marken.** En knapp är på medan en hund står på den. Knappen och det den styr har
+  samma färg. En bro åker ut, en hiss går upp, en flotte går över eller dammsugarna stannar.
+- **Dubbelknappar** (rosa) vill ha en hund var samtidigt, och det de öppnar står sedan kvar.
+- **Tidsknappen** i hamnen håller vindbryggan nere 1,6 sekunder efter att den släppts, och
+  blinkar medan tiden går.
+- **Kompisens huvud** går att stå på. Därifrån nås en kant som är 2,6 hög; ett hopp räcker till
+  1,7. Den som står på huvudet följer med dit den andra går.
+- **Golv i en hunds färg** bär bara den hunden. Den andra faller igenom, men kan åka på huvudet.
+- **Språngbrädan och gejsern** skjuter upp den som står på dem när den andra trampar på knappen.
+- **Dammsugarna** i huset skickar den som rör dem till mötesplatsen. En knapp stannar dem, och
+  då går de att kliva på.
+
+Ingen åker ut. Den som ramlar kommer ner på senaste mötesplatsen, mattan där båda har stått
+samtidigt. Banan är klar när båda står på mattan framför kojan. Ett koppel håller hundarna inom
+18 enheter från varandra, så att det enda ögat rymmer båda; ögat backar när de går isär.
+
+**De fem platserna** ligger på marken, var och en med sitt ljus och sina färger
+(`modules/tassar/src/course.rs`, `scenery.rs`):
+
+| | Plats | Det nya där |
+| --- | --- | --- |
+| 1 | Trädgården, dag | bäck att hoppa, damm med bro som en knapp håller ut, terrass via kompisens huvud och hiss, dubbelknappar |
+| 2 | Hamnen, kväll | flotte som den ena skickar över åt den andra, språngbräda upp på kajen, vindbrygga på tid |
+| 3 | Huset, lampljus | gång där tre dammsugare städar tills en knapp stannar dem, vägen över möblerna, en låda som trappsteg, diskho |
+| 4 | Taken, natt | ljusbroar som bara bär den ena, sedan en väg var till var sitt tak där var och en håller ut den andras bro |
+| 5 | Fjället, snö | allt en gång till: issteg, en bro i var färg med byte på klippan emellan, linbana, gejser |
+
+**Spelet** går i steg om 4 ms oavsett vad bildrutorna tar, så samma tangenter ger samma spel
+(`world.rs`). Världen är lådor längs axlarna: block, det som rör sig, och den andra hundens huvud.
+
+**Modellerna** räknar sidan fram själv, utan bilder: lådor i band och rutor, rundade lådor,
+skivor och koner med färg i hörnen. Högst 2 000 hörn byggs per bildruta. Trädgården med hundarna
+är byggd på 17 bildrutor, de andra banorna på 4–7. En bildruta ritar 57–71 `MESH` med
+25 000–38 000 trianglar.
+
+**Budgeten** (`spec_5_3_3_tassar_keeps_the_budget_on_every_course`, alla fem banor i 640 × 400,
+1280 × 800 och 3440 × 1440):
+
+| | Av budgeten |
+| --- | --- |
+| Dyraste bildruta som bygger | 45 % (3,6 M bränsle) |
+| En bildruta i spel | omkring 6 % (0,5 M) |
+| Dyraste bild för rasteriseringen (SPEC-D.4.1) | 37 % (trädgården i 1280 × 800) |
+
+Lagret debiteras efter rutan kring varje triangel, i fönstret och i skuggkartan. En lång smal
+triangel som ligger snett har en ruta många gånger sin egen yta. Därför är långa väggar delade i
+längder om tre enheter, och häckar, rummets väggar och det som går djupt ner kastar ingen skugga.
+På en dator utan grafikkort är världen för tung för processorn, och fönstret visar sidan utan den
+(SPEC-D.7.8), som för Hopp 3D.
+
+**Höger Ctrl är sidans tangent.** I `vy-shell` gör höger Ctrl ensam inga kortkommandon medan
+sidan har tangentbordet. Annars hade Ctrl+W stängt fliken när den ena hoppar och den andra
+springer framåt. Vänster Ctrl, båda tillsammans och höger Ctrl i adressfältet, sökfältet eller
+ett textfält på sidan fungerar som förut (`the_right_ctrl_key_alone_is_the_pages`).
+
+**Testerna** (`modules/tassar/src/tests.rs`) spelar varje bana med två styrda spelare som kan
+vägen (`bot.rs`): alla fem går att klara tillsammans utan fall, och ingen av dem går att klara av
+en ensam hund som följer samma väg. Trädgården spelas också genom sidan med tangenterna, fram
+till kortet "Framme!". Övriga tester håller att knapparna gör det de säger, att ett färgat golv
+bara bär sin hund, att en dammsugare är farlig tills den är stannad, att kopplet håller, att
+tangenterna är en hund var, att samma tangenter ger samma spel till sista biten, och att varje
+bana byggs och ritas utan att något nekas.

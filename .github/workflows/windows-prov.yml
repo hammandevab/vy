@@ -1,5 +1,5 @@
 # Ett provbygge för Windows: klienten, referenssidan sprites och exempelsidorna
-# Hopp med sprites och Hopp 3D i en mapp, med en .cmd för varje
+# Hopp med sprites, Hopp 3D och Tassar i en mapp, med en .cmd för varje
 # (tools/windows_prov/). Den för referenssidan sparar klientens logg och säger
 # på svenska vem som ritade sidan, grafikkortet eller processorn; den för
 # Hopp 3D vem som ritade 3D-lagret (SPEC-D.7.7, SPEC-D.7.8) och hur lång tid
@@ -80,17 +80,18 @@ jobs:
           mkdir -p stage
           key="$RUNNER_TEMP/prov.key"
           target/release/vy-publish.exe keygen --out "$key" > /dev/null
-          for page in sprites hoppsprite hopp3d; do
+          for page in sprites hoppsprite hopp3d tassar; do
             target/release/vy-publish.exe build --manifest "conformance/manifests/$page.json" \
               --module "target/wasm/$page.wasm" --key "$key" --out "stage/$page.vyp"
           done
           rm -f "$key"
           cp target/release/vy-shell.exe stage/
           cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
-            "tools/windows_prov/Spela Hopp 3D.cmd" tools/windows_prov/Instruktioner.txt stage/
+            "tools/windows_prov/Spela Hopp 3D.cmd" "tools/windows_prov/Spela Tassar.cmd" \
+            tools/windows_prov/Instruktioner.txt stage/
           # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
           # grep: on Windows it drops the CR before it looks (grep -U).
-          for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd"; do
+          for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd" "Spela Tassar.cmd"; do
             if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
               echo "::error::$cmd was checked out without CRLF"
               exit 1
@@ -100,13 +101,15 @@ jobs:
       # The package opens in the client on this machine: the first frame,
       # headless, with the reference raster. Hopp 3D after 1 000 ticks,
       # when its first course is built and the world shows: headless, the
-      # layer is always drawn (SPEC-D.7.8).
+      # layer is always drawn (SPEC-D.7.8). Tassar after 30, when its
+      # garden is built; its card never stops asking for frames.
       - name: The page opens
         run: |
           stage/vy-shell.exe --screenshot sprites.png --size 800x600 stage/sprites.vyp
           stage/vy-shell.exe --screenshot hoppsprite.png --size 1280x800 stage/hoppsprite.vyp
           stage/vy-shell.exe --screenshot hopp3d.png --size 1280x800 --ticks 1000 stage/hopp3d.vyp
-          for png in sprites.png hoppsprite.png hopp3d.png; do
+          stage/vy-shell.exe --screenshot tassar.png --size 1280x800 --ticks 30 stage/tassar.vyp
+          for png in sprites.png hoppsprite.png hopp3d.png tassar.png; do
             [ -s "$png" ] || { echo "::error::no screenshot $png"; exit 1; }
           done
           echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
@@ -199,4 +202,5 @@ jobs:
             sprites.png
             hoppsprite.png
             hopp3d.png
+            tassar.png
           retention-days: 14

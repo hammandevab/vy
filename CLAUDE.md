@@ -104,12 +104,12 @@ modules/hello        referensmodul 0 – text och en rektangel
 modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt genom vy-dev
 modules/widgets      referenssida 12 – alla komponenter i vy_sdk::ui
 modules/sprites      referenssida 13 – dl_sprite (ABI 1.1): ett ark i delar, speglat och skalat
-modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite,hopp3d}  exempelsidorna (docs/EXEMPEL.md)
+modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite,hopp3d,tassar}  exempelsidorna (docs/EXEMPEL.md)
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
 tools/               spec_trace.py, build_modules.sh, test_modules.sh
 tools/koncept3d      konceptet och 3D-provet för förslaget till 3D-lager; inte en del av klienten
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
-docs/EXEMPEL.md      de tio exempelsidorna och hur de körs lokalt
+docs/EXEMPEL.md      de elva exempelsidorna och hur de körs lokalt
 docs/3d-lager/       förslaget till ett 3D-lager, med regler och facit
 docs/reviews/        granskningssidor, en per PR
 docs/notes/          byggagentens noteringar per gren

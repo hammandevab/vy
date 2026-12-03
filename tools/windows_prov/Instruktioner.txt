@@ -65,12 +65,38 @@ svarta fönstret.
 
 Topplistan sparas inte här, av samma skäl som i Hopp med sprites.
 
+Tassar
+------
+Dubbelklicka på "Spela Tassar.cmd". Det är ett spel för två vid samma
+tangentbord: två hundar som går på bakbenen och hjälper varandra genom
+fem hinderbanor. Ingen kommer fram ensam.
+
+  Kex (ljus, orange halsduk):    W A S D och mellanslag
+  Lakrits (mörk, blå halsduk):   piltangenterna och höger Ctrl
+
+- En knapp i marken är på medan en hund står på den. Då åker en bro ut, en
+  hiss går upp eller dammsugarna stannar, för kompisen.
+- En hund kan stå på den andras huvud, och når då högre.
+- Golv i en hunds färg bär bara den hunden. Den andra får åka på huvudet.
+- Den som ramlar börjar om på senaste mötesplatsen: mattan där båda har
+  stått samtidigt. R tar båda dit. Esc är paus.
+- Banan är klar när båda står på mattan framför kojan.
+
+Före start väljer vänster och höger pil bana: Trädgården, Hamnen, Huset,
+Taken och Fjället.
+
+Höger Ctrl är spelets tangent. Medan den hålls ner gör Vy inga
+kortkommandon, så Ctrl+W stänger inte fliken när den ena hoppar och den
+andra springer framåt. Med vänster Ctrl fungerar kortkommandona som vanligt.
+
 I mappen
 --------
 vy-shell.exe                  Vy-klienten
 sprites.vyp                   referenssidan sprites, som ett paket
 hoppsprite.vyp                Hopp med sprites, som ett paket
 hopp3d.vyp                    Hopp 3D, som ett paket
+tassar.vyp                    Tassar, som ett paket
 Visa sprites.cmd              öppnar referenssidan och sparar loggen i vy-logg.txt
 Spela Hopp med sprites.cmd    öppnar Hopp med sprites
 Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d.txt
+Spela Tassar.cmd              öppnar Tassar och sparar loggen i vy-logg-tassar.txt
