@@ -129,8 +129,12 @@ pub enum Kind {
     /// A cleaning robot: a dog that touches it while it runs is back at
     /// the meeting place. Stopped, it is something to stand on.
     Robot,
-    /// A barrier that comes up out of the floor, too high to climb.
+    /// A barrier that comes up out of the floor, too high to climb, and
+    /// not to be stood on while it is up.
     Barrier,
+    /// A goods wagon on its track: it stands in the way, and rolls
+    /// aside while its signal is on.
+    Wagon,
 }
 
 /// Something that moves between two places.
@@ -462,12 +466,27 @@ impl Course {
             size: [x.1 - x.0, high, z.1 - z.0],
             a: [x.0, floor - high - 0.03, z.0],
             b: [x.0, floor, z.0],
-            out: 7.0,
-            back: 7.0,
+            // Slower than what throws (`world::THROW_MIN`).
+            out: 5.0,
+            back: 5.0,
             drive: Drive::Hold(channel),
             kind: Kind::Barrier,
         });
         (self.movers.len() - 1) as u16
+    }
+
+    /// A wagon over `x` and `z` standing on a track at `top`, which rolls
+    /// `aside` along x while the wire is on, and back slower.
+    fn wagon(&mut self, channel: u8, x: Span, z: Span, top: f32, aside: f32) {
+        self.movers.push(Mover {
+            size: [x.1 - x.0, 2.4, z.1 - z.0],
+            a: [x.0, top, z.0],
+            b: [x.0 + aside, top, z.0],
+            out: 5.0,
+            back: 3.0,
+            drive: Drive::Hold(channel),
+            kind: Kind::Wagon,
+        });
     }
 
     /// One who walks between (`from`, `z0`) and (`to`, `z1`) on ground at

@@ -5,6 +5,6 @@
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 60.97, "h": 21.25, "text": "Tassar"},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 102.97, "y": 23, "w": 382.25, "h": 17.5, "text": "Bana 14 av 15 · Fabriken · Ben 0 av 1 · Tid 0:00 · Fall 0"},
     {"id": -12, "parent_id": 1, "role": 4, "role_name": "button", "x": 696, "y": 16, "w": 88, "h": 32, "text": "Paus"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 65.640015, "y": 528.5, "w": 668.72, "h": 53.5, "text": "Bandet går åt fel håll, fortare än en hund springer. Det står still medan någon står på den gula knappen. Lampan är röd när det går."}
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 61.545013, "y": 509.75, "w": 676.91, "h": 72.25, "text": "Bandet går åt fel håll, fortare än en hund springer. Det står still medan någon står på den gula knappen. På andra sidan väntar en sorterare med orange hatt, som bara Kex kan ta: Kex går först."}
   ]
 }

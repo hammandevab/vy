@@ -302,7 +302,7 @@ impl Page {
         let stunned = b.mood == world::Mood::Stunned;
         Some(match (b.mood, b.hits, stunned) {
             (world::Mood::Done, _, _) => "Storsugaren står still. Vägen till kojan är öppen!",
-            (_, 0, false) => "Storsugaren kör på den som står på golvet. Lura den: en hund håller en knapp vid väggen, gul eller turkos, så att dess spärr åker upp. Den andra ställer sig på golvet bakom spärren.",
+            (_, 0, false) => "Storsugaren kör på den som står på golvet. Lura den: en hund håller en knapp vid väggen, gul eller turkos, så att dess spärr är uppe innan den kör. Den andra ställer sig på golvet bakom spärren.",
             (_, 0, true) => "Den är yr! Upp på kompisens huvud och hoppa ner på knappen på dess tak.",
             (_, 1, false) => "En gång till, med spärren på andra sidan: den första är trasig. Akta er för småttingarna på golvet!",
             (_, 1, true) => "Den är yr! Knappen på taket är blå: Lakrits upp på Kex huvud och ner på knappen.",

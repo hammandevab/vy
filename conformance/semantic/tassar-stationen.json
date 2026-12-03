@@ -5,6 +5,6 @@
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 26, "y": 20, "w": 60.97, "h": 21.25, "text": "Tassar"},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 102.97, "y": 23, "w": 390.53, "h": 17.5, "text": "Bana 13 av 15 · Stationen · Ben 0 av 2 · Tid 0:00 · Fall 0"},
     {"id": -12, "parent_id": 1, "role": 4, "role_name": "button", "x": 696, "y": 16, "w": 88, "h": 32, "text": "Paus"},
-    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 65.225006, "y": 528.5, "w": 669.55, "h": 53.5, "text": "Tåget går fram och tillbaka och stannar inte. Vänta tills det är på väg bort, och spring över spåret bakom det."}
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 82.29999, "y": 528.5, "w": 635.4, "h": 53.5, "text": "Trallorna går fram och tillbaka och stannar inte. Vänta tills de är på väg bort, och spring över spåret bakom dem."}
   ]
 }

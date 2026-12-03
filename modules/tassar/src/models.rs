@@ -411,6 +411,31 @@ pub fn mover(m: &Mover, trim: Rgb) -> Model {
             );
             b.side(&at, 1, true, trim);
         }
+        Kind::Wagon => {
+            // A goods wagon: wheels in the dark, a body of boards, a band
+            // in its signal's colour and a grey roof.
+            let (wheels, roof) = (0.3, 0.2);
+            let part = |y0: f32, y1: f32, inset: f32| Aabb {
+                min: [inset, y0, inset],
+                max: [m.size[0] - inset, y1, m.size[2] - inset],
+            };
+            let dark = [0x26, 0x26, 0x2E];
+            b.slab(&part(0.0, wheels, 0.2), dark, dark, dark);
+            banded(
+                &mut b,
+                &part(wheels, m.size[1] - roof, 0.0),
+                (0.22, trim),
+                [[0xA8, 0x4A, 0x3C], [0x98, 0x40, 0x34]],
+                0.36,
+            );
+            let grey = [0x8E, 0x92, 0xA4];
+            b.slab(
+                &part(m.size[1] - roof, m.size[1], -0.08),
+                grey,
+                shade(grey, 0.8),
+                shade(grey, 0.7),
+            );
+        }
         Kind::Robot => {
             let mid = [0.5 * m.size[0], 0.0, 0.5 * m.size[2]];
             let r = 0.5 * m.size[0];

@@ -167,7 +167,7 @@ pub(super) fn beach() -> Course {
     c.hint(
         37.5,
         56.0,
-        "Måsen jagar den som kommer nära, och den som står på den gröna knappen kan inte springa undan. Ta måsen först. Sedan flotten: en åker, en håller knappen.",
+        "Måsen jagar den som kommer nära, och den som står på den gröna knappen kan inte springa undan. Ta måsen först. På knappen på andra sidan sover en krabba med blå hatt, så Lakrits får åka flotten först.",
     );
     c.ground(Skin::Wood, pier, (58.0, 72.0), 0.0);
     c.plate(LIME, -2.8, 60.5, 0.0);
@@ -176,7 +176,7 @@ pub(super) fn beach() -> Course {
     c.hint(
         56.0,
         62.0,
-        "På knappen här sover en krabba med blå hatt. Bara Lakrits kan väcka den, så Lakrits får åka först.",
+        "Väck krabban med blå hatt, Lakrits, och skicka sedan över flotten till Kex från knappen den sov på.",
     );
     c.goal = [0.0, 0.0, 66.0];
     c.hint(62.0, 999.0, "Kojan! Ställ er båda på mattan framför den.");
@@ -405,31 +405,32 @@ pub(super) fn forest() -> Course {
     };
     let mut c = Course::new(10, "Skogen", Sky::Dusk, brook, -1.6);
     c.critter = [[0x9E, 0x8A, 0x7C], [0xE0, 0x7A, 0x34], [0x9E, 0x8A, 0x7C]];
-    let wide = (-8.0, 8.0);
+    let wide = (-9.0, 9.0);
     c.ground(Skin::Dirt, wide, (-12.0, 10.0), 0.0);
     c.spot(0.0, 2.5, 0.0);
     c.block(
         Skin::Only(Who::Kex),
-        (-5.0, -3.0),
+        (-6.5, -4.5),
         (10.0, 17.0),
         (-0.3, 0.0),
     );
     c.block(
         Skin::Only(Who::Lakrits),
-        (3.0, 5.0),
+        (4.5, 6.5),
         (10.0, 17.0),
         (-0.3, 0.0),
     );
-    c.ground(Skin::Grass, (-7.0, -1.5), (17.0, 26.0), 0.0);
-    c.ground(Skin::Grass, (1.5, 7.0), (17.0, 26.0), 0.0);
-    c.plate(CYAN, -4.0, 23.0, 0.0);
-    c.mob(MobKind::Walker, (-4.0, 23.0), (-4.0, 23.0), 0.0, 0.0);
+    // The clearings are further apart than a dog jumps.
+    c.ground(Skin::Grass, (-8.0, -3.0), (17.0, 26.0), 0.0);
+    c.ground(Skin::Grass, (3.0, 8.0), (17.0, 26.0), 0.0);
+    c.plate(CYAN, -5.5, 23.0, 0.0);
+    c.mob(MobKind::Walker, (-5.5, 23.0), (-5.5, 23.0), 0.0, 0.0);
     c.scarf(Who::Lakrits);
-    c.plate(YELLOW, 4.0, 23.0, 0.0);
-    c.mob(MobKind::Walker, (4.0, 23.0), (4.0, 23.0), 0.0, 0.0);
+    c.plate(YELLOW, 5.5, 23.0, 0.0);
+    c.mob(MobKind::Walker, (5.5, 23.0), (5.5, 23.0), 0.0, 0.0);
     c.scarf(Who::Kex);
-    c.bone(-4.0, 13.5, 0.0);
-    c.bone(4.0, 13.5, 0.0);
+    c.bone(-5.5, 13.5, 0.0);
+    c.bone(5.5, 13.5, 0.0);
     c.hint(
         -99.0,
         26.5,
@@ -438,21 +439,21 @@ pub(super) fn forest() -> Course {
     // From each clearing a bridge that the other's button holds out.
     c.bridge(
         Drive::Hold(YELLOW),
-        (-5.2, -2.8),
+        (-6.7, -4.3),
         (26.0, 32.0),
         0.0,
         [0.0, 0.0, -6.0],
     );
     c.bridge(
         Drive::Hold(CYAN),
-        (2.8, 5.2),
+        (4.3, 6.7),
         (26.0, 32.0),
         0.0,
         [0.0, 0.0, -6.0],
     );
     c.ground(Skin::Grass, wide, (32.0, 50.0), 0.0);
-    c.plate(YELLOW, -4.0, 33.6, 0.0);
-    c.plate(CYAN, 4.0, 33.6, 0.0);
+    c.plate(YELLOW, -5.5, 33.6, 0.0);
+    c.plate(CYAN, 5.5, 33.6, 0.0);
     c.hint(
         26.5,
         38.5,
@@ -484,11 +485,11 @@ pub(super) fn forest() -> Course {
         .into_iter()
         .enumerate()
     {
-        let far = 10.5 + (n % 3) as f32 * 1.4;
+        let far = 11.5 + (n % 3) as f32 * 1.4;
         c.prop(PropKind::Pine, -far, -0.6, z, 2.8 + 0.4 * (n % 2) as f32);
         c.prop(PropKind::Pine, far + 0.8, -0.6, z + 3.5, 3.0);
     }
-    c.prop(PropKind::Tree, 0.0, -0.6, 21.5, 3.2);
+    c.prop(PropKind::Tree, 0.0, -0.6, 21.5, 3.6);
     c.prop(PropKind::Pine, -5.0, 0.0, 67.0, 2.6);
     c.prop(PropKind::Pine, 5.5, 0.0, 68.0, 3.0);
     c
@@ -614,14 +615,18 @@ pub(super) fn bay() -> Course {
     );
     c.ground(Skin::Ice, (-4.0, 4.0), (22.0, 30.0), 0.0);
     c.spot(0.0, 25.5, 0.0);
-    // The narrow ice, and the snowman on it.
+    // The narrow ice, and the snowman in a gate of ice on it. The gate
+    // is as wide as the snowman, higher than a dog gets up alone, and
+    // further round (1 out, 4 along, 1 back) than a dog jumps.
     c.ground(Skin::Ice, (-1.2, 1.2), (30.0, 40.0), 0.0);
+    c.block(Skin::Ice, (-2.2, -0.6), (32.0, 36.0), (-0.6, 2.3));
+    c.block(Skin::Ice, (0.6, 2.2), (32.0, 36.0), (-0.6, 2.3));
     c.mob(MobKind::Tall, (0.0, 34.0), (0.0, 34.0), 0.0, 0.0);
     c.bone(0.0, 37.0, 0.0);
     c.hint(
         26.0,
         40.5,
-        "Snögubben står i vägen, och den är för hög att hoppa på från isen. Ställ er på varandra: den översta når upp.",
+        "Snögubben står i porten mellan isblocken, och den är för hög att hoppa på från isen. Ställ er på varandra: den översta når upp.",
     );
     c.ground(Skin::Snow, wide, (40.0, 58.0), 0.0);
     c.spot(0.0, 43.5, 0.0);
@@ -667,37 +672,15 @@ pub(super) fn bay() -> Course {
     c
 }
 
-/// A train of `cars` robots along a track, the first at `first` (x and
-/// z), `gap` between their middles, each going `run` to the right and
-/// back.
-fn train(
-    c: &mut Course,
-    drive: Drive,
-    cars: u32,
-    first: (f32, f32),
-    gap: f32,
-    run: f32,
-    speed: f32,
-) {
-    for n in 0..cars {
-        let from = first.0 + gap * n as f32;
-        c.robot(
-            drive,
-            [from, -0.25, first.1],
-            [from + run, -0.25, first.1],
-            speed,
-        );
-    }
-}
-
 /// 13, a railway station at night: a train that goes back and forth,
-/// to get past behind; a long one that stands only while its signal is
-/// held and a moment after; and one more, whose signal the station cat
-/// keeps.
+/// to get past behind; goods wagons across the next track, which roll
+/// apart while their signal is held, one button on each platform; and
+/// wagons once more, whose signal the station cat keeps and which stay
+/// apart a moment after it is let go.
 pub(super) fn station() -> Course {
     let ballast = Under {
-        y: -1.5,
-        colour: [0x20, 0x1E, 0x26],
+        y: -0.6,
+        colour: [0x2A, 0x28, 0x32],
         gloss: 0.0,
     };
     let mut c = Course::new(13, "Stationen", Sky::Night, ballast, -3.0);
@@ -706,54 +689,52 @@ pub(super) fn station() -> Course {
     c.ground(Skin::Stone, wide, (-12.0, 7.0), 0.0);
     c.spot(0.0, 2.5, 0.0);
     c.ground(Skin::Track, wide, (7.0, 10.0), -0.25);
-    train(
-        &mut c,
-        Drive::Loop { rest_ms: 600 },
-        3,
-        (-7.5, 8.5),
-        1.6,
-        10.8,
-        4.0,
-    );
+    for n in 0..3 {
+        let from = -7.5 + 1.6 * n as f32;
+        c.robot(
+            Drive::Loop { rest_ms: 600 },
+            [from, -0.25, 8.5],
+            [from + 10.8, -0.25, 8.5],
+            4.0,
+        );
+    }
     c.hint(
         -99.0,
         10.5,
-        "Tåget går fram och tillbaka och stannar inte. Vänta tills det är på väg bort, och spring över spåret bakom det.",
+        "Trallorna går fram och tillbaka och stannar inte. Vänta tills de är på väg bort, och spring över spåret bakom dem.",
     );
     c.ground(Skin::Stone, wide, (10.0, 14.0), 0.0);
-    c.bone(4.0, 12.0, 0.0);
-    // The long train stands while its signal is held, and a moment
-    // after.
+    c.bone(5.0, 12.0, 0.0);
+    // Goods wagons across the track, out past the platform's edges:
+    // they roll apart while a yellow button is held, one on each
+    // platform.
     c.ground(Skin::Track, wide, (14.0, 17.0), -0.25);
-    train(
-        &mut c,
-        Drive::Unless(YELLOW),
-        6,
-        (-7.4, 15.5),
-        2.6,
-        2.0,
-        3.0,
-    );
-    c.wires[usize::from(YELLOW)].linger_ms = 2_600;
-    c.plate(YELLOW, -3.0, 12.0, 0.0);
+    c.wagon(YELLOW, (-9.6, 0.0), (14.6, 16.4), -0.25, -3.0);
+    c.wagon(YELLOW, (0.0, 9.6), (14.6, 16.4), -0.25, 3.0);
+    // The buttons are so far out that the one who held one does not
+    // get through before the wagons have closed.
+    c.plate(YELLOW, -6.0, 12.0, 0.0);
+    c.plate(YELLOW, 6.0, 19.0, 0.0);
     c.hint(
         10.5,
         18.0,
-        "Det långa tåget står still medan någon står på den gula knappen, och en liten stund efter. Hoppa över vagnarna. Den som höll knappen får springa!",
+        "Godsvagnarna står i vägen. De rullar isär medan någon står på en gul knapp, och ihop igen när den släpps. Det finns en knapp på var perrong.",
     );
     c.ground(Skin::Stone, wide, (17.0, 30.0), 0.0);
-    c.spot(0.0, 21.5, 0.0);
-    // One more, and the station cat by its signal.
-    c.mob(MobKind::Chaser, (-6.0, 24.6), (0.0, 29.4), 0.0, 3.2);
+    c.spot(0.0, 22.5, 0.0);
+    // Once more: the station cat by the signal, and the wagons stay
+    // apart a moment after it is let go.
+    c.mob(MobKind::Chaser, (-6.0, 24.9), (0.0, 29.4), 0.0, 3.2);
     c.wires[usize::from(CYAN)].linger_ms = 2_600;
-    c.plate(CYAN, -3.0, 27.0, 0.0);
+    c.plate(CYAN, -3.0, 27.2, 0.0);
     c.bone(4.0, 26.0, 0.0);
     c.ground(Skin::Track, wide, (30.0, 33.0), -0.25);
-    train(&mut c, Drive::Unless(CYAN), 6, (-7.4, 31.5), 2.6, 2.0, 3.0);
+    c.wagon(CYAN, (-9.6, 0.0), (30.6, 32.4), -0.25, -3.0);
+    c.wagon(CYAN, (0.0, 9.6), (30.6, 32.4), -0.25, 3.0);
     c.hint(
         18.0,
         33.5,
-        "Stationskatten vaktar den turkosa knappen. Ta den först. Sedan som förut: en håller, en hoppar över, och den som höll får springa.",
+        "Stationskatten vaktar den turkosa knappen. Ta den först. De här vagnarna står isär en liten stund efter att knappen släppts: den som höll den får springa!",
     );
     c.ground(Skin::Stone, wide, (33.0, 50.0), 0.0);
     c.goal = [0.0, 0.0, 40.5];
@@ -804,7 +785,7 @@ pub(super) fn factory() -> Course {
     c.hint(
         -99.0,
         18.0,
-        "Bandet går åt fel håll, fortare än en hund springer. Det står still medan någon står på den gula knappen. Lampan är röd när det går.",
+        "Bandet går åt fel håll, fortare än en hund springer. Det står still medan någon står på den gula knappen. På andra sidan väntar en sorterare med orange hatt, som bara Kex kan ta: Kex går först.",
     );
     c.block(Skin::Metal, wide, (18.0, 32.0), floor);
     c.plate(YELLOW, 3.5, 20.8, 0.0);
@@ -814,7 +795,7 @@ pub(super) fn factory() -> Course {
     c.hint(
         18.0,
         28.5,
-        "Sorteraren vid knappen här har orange hatt: bara Kex kan ta den. Vem ska gå över först?",
+        "Ta sorteraren med orange hatt, Kex, och ställ dig sedan på den gula knappen här, så står bandet still för Lakrits.",
     );
     c.spot(0.0, 27.5, 0.0);
     // Two belts that run sideways, towards the edge.
@@ -897,7 +878,7 @@ pub(super) fn workshop() -> Course {
     c.plate(YELLOW, -8.5, 36.0, 0.3);
     c.plate(CYAN, 8.5, 36.0, 0.3);
     c.wires[usize::from(PINK)].all = true;
-    c.wires[usize::from(PINK)].linger_ms = 9_000;
+    c.wires[usize::from(PINK)].linger_ms = 12_000;
     c.plate(PINK, -8.5, 47.0, 0.3);
     c.plate(PINK, 8.5, 47.0, 0.3);
     c.mob(MobKind::Walker, (-5.0, 31.2), (5.0, 31.2), 0.0, 2.2);

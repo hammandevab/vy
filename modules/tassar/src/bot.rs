@@ -585,35 +585,35 @@ pub fn way(number: u8) -> &'static [Do] {
         10 => &[
             // Lakrits rides Kex to Kex's clearing and wakes the one in
             // the blue hat; and back.
-            Go(0, -4.0, 9.3),
-            Go(1, -4.0, 7.4),
-            Hop(1, -4.0, 9.3),
-            Go(0, -4.0, 19.0),
+            Go(0, -5.5, 9.3),
+            Go(1, -5.5, 7.4),
+            Hop(1, -5.5, 9.3),
+            Go(0, -5.5, 19.0),
             Stomp(1, 0),
-            Go(0, -4.0, 18.0),
-            Go(1, -4.0, 20.0),
-            Hop(1, -4.0, 18.0),
-            Go(0, -4.0, 9.0),
+            Go(0, -5.5, 18.0),
+            Go(1, -5.5, 20.0),
+            Hop(1, -5.5, 18.0),
+            Go(0, -5.5, 9.0),
             // Kex rides Lakrits to the other, for the one in the orange
             // hat; and back.
-            Go(1, 4.0, 9.3),
-            Go(0, 4.0, 7.4),
-            Hop(0, 4.0, 9.3),
-            Go(1, 4.0, 19.0),
+            Go(1, 5.5, 9.3),
+            Go(0, 5.5, 7.4),
+            Hop(0, 5.5, 9.3),
+            Go(1, 5.5, 19.0),
             Stomp(0, 1),
-            Go(1, 4.0, 18.0),
-            Go(0, 4.0, 20.0),
-            Hop(0, 4.0, 18.0),
-            Go(1, 4.0, 9.0),
+            Go(1, 5.5, 18.0),
+            Go(0, 5.5, 20.0),
+            Hop(0, 5.5, 18.0),
+            Go(1, 5.5, 9.0),
             // A clearing each. Kex holds out Lakrits's bridge, and
             // Lakrits holds out Kex's from the far side.
-            Go(0, -4.0, 9.0),
-            Both((-4.0, 23.0), (4.0, 19.0)),
+            Go(0, -5.5, 9.0),
+            Both((-5.5, 23.0), (5.5, 19.0)),
             Wait(90),
-            Go(1, 4.0, 33.6),
-            Go(1, -4.0, 33.6),
+            Go(1, 5.5, 33.6),
+            Go(1, -5.5, 33.6),
             Wait(90),
-            Go(0, -4.0, 34.8),
+            Go(0, -5.5, 34.8),
             Go(0, -0.7, 37.5),
             Go(1, 0.7, 37.5),
             // A fox each, a button each.
@@ -699,26 +699,29 @@ pub fn way(number: u8) -> &'static [Do] {
             Go(1, -0.7, 69.5),
         ],
         13 => &[
-            // Behind the train when it has just turned back.
+            // Behind the trolleys when they have just turned back.
             Both((-6.8, 5.6), (-5.6, 5.6)),
             Await(0, true),
             Both((-6.8, 11.6), (-5.6, 11.6)),
-            // Kex holds the signal, Lakrits goes over the cars, and Kex
-            // runs.
+            // Kex holds the wagons apart, Lakrits goes through and holds
+            // them from the far platform.
             Go(1, 0.6, 12.6),
-            Go(0, -3.0, 12.0),
-            Wait(20),
-            Bound(1, 0.6, 18.8),
-            Bound(0, -0.6, 18.8),
-            Go(0, -0.7, 21.5),
-            Go(1, 0.7, 21.5),
-            // The cat, and the last train the same way.
+            Go(0, -6.0, 12.0),
+            Wait(50),
+            Go(1, 0.6, 18.6),
+            Go(1, 6.0, 19.0),
+            Go(0, -0.6, 12.6),
+            Go(0, -0.6, 18.6),
+            Go(0, -0.7, 22.5),
+            Go(1, 0.7, 22.5),
+            // The cat; Kex holds the signal, Lakrits goes through, and
+            // Kex runs.
             Stomp(0, 0),
-            Go(1, 0.6, 28.6),
-            Go(0, -3.0, 27.0),
-            Wait(20),
-            Bound(1, 0.6, 34.8),
-            Bound(0, -0.6, 34.8),
+            Go(1, 0.6, 28.8),
+            Go(0, -3.0, 27.2),
+            Wait(50),
+            Go(1, 0.6, 34.8),
+            Go(0, -0.6, 34.8),
             Go(0, -0.7, 40.5),
             Go(1, 0.7, 40.5),
         ],

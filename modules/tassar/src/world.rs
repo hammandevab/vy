@@ -71,7 +71,9 @@ const CHASER_SEES: f32 = 1.5;
 /// Half the width of one who walks about, and how tall it is.
 pub const fn mob_size(kind: MobKind) -> (f32, f32) {
     match kind {
-        MobKind::Walker => (0.45, 0.8),
+        // With a dog's half (0.34) wider than a button's (`PLATE`): the
+        // button one sleeps on is not stood on beside it.
+        MobKind::Walker => (0.5, 0.8),
         MobKind::Chaser => (0.45, 0.95),
         // Taller than a dog jumps: 1.72.
         MobKind::Tall => (0.6, 2.3),
@@ -87,7 +89,7 @@ const CHARGE: f32 = 10.0;
 /// Run into a wall it stands this long; into a barrier, this long, and
 /// can be stood on.
 const DAZE_MS: i32 = 800;
-pub const STUN_MS: i32 = 7_000;
+pub const STUN_MS: i32 = 9_000;
 /// After a hit it throws off what stands on it and is harmless a while.
 const HIT_MS: i32 = 1_200;
 /// Back to where it waits.
@@ -142,6 +144,9 @@ pub struct Dog {
     jumping: bool,
     /// The speed of what it jumped from, kept in the air.
     drift: [f32; 2],
+    /// The speed of the belt it last stood on: a jump just after
+    /// stepping off its edge takes that along too.
+    belt: [f32; 2],
     /// What a mover under it moved in this step.
     carried: V3,
     /// How far it moved in its last step, for the one on its head.
@@ -164,6 +169,7 @@ impl Dog {
             buffer_ms: 0,
             jumping: false,
             drift: [0.0; 2],
+            belt: [0.0; 2],
             carried: [0.0; 3],
             moved: [0.0; 3],
         }
@@ -251,6 +257,9 @@ pub struct BossNow {
     pub hits: u8,
     /// Per barrier: a run that ended in it and in a hit has broken it.
     pub broken: [bool; 2],
+    /// Per barrier: it was up when this run began. One that comes up
+    /// while the boss runs does not stop it.
+    armed: [bool; 2],
     dir: [f32; 2],
     /// The barrier it has run into.
     trap: Option<usize>,
@@ -364,6 +373,7 @@ impl World {
             ms: 0,
             hits: 0,
             broken: [false; 2],
+            armed: [false; 2],
             dir: [0.0; 2],
             trap: None,
             by_cut: false,
@@ -738,6 +748,10 @@ impl World {
                         let far = sqrt(dx * dx + dz * dz).max(1e-3);
                         b.dir = [dx / far, dz / far];
                         b.face = heading(dx, dz);
+                        for n in 0..2 {
+                            let up = self.movers[usize::from(def.traps[n])].t >= 1.0;
+                            b.armed[n] = up && !b.broken[n];
+                        }
                         to(&mut b, Mood::Charge);
                     }
                 }
@@ -753,7 +767,7 @@ impl World {
                         min: s.pos,
                         max: add(s.pos, m.size),
                     };
-                    if !b.broken[n] && s.t > 0.5 && body.overlaps(&up) {
+                    if b.armed[n] && s.t > 0.5 && body.overlaps(&up) {
                         b.pos[0] -= b.dir[0] * CHARGE * DT;
                         b.pos[2] -= b.dir[1] * CHARGE * DT;
                         b.trap = Some(n);
@@ -777,9 +791,12 @@ impl World {
                 }
             }
             Mood::Stunned => {
-                let rider = (0..2).find(|&i| self.dogs[i].ground == Ground::Boss);
+                // The button is pressed by the one whose it is, whoever
+                // else stands there.
                 let want = BOSS_BUTTON[usize::from(b.hits).min(2)];
-                let pressed = rider.is_some_and(|i| want.is_none_or(|w| w == Who::BOTH[i]));
+                let pressed = (0..2).any(|i| {
+                    self.dogs[i].ground == Ground::Boss && want.is_none_or(|w| w == Who::BOTH[i])
+                });
                 if pressed {
                     b.hits += 1;
                     if let Some(n) = b.trap.take() {
@@ -845,10 +862,13 @@ impl World {
         if d.ground == Ground::Friend {
             carry = add(carry, friend.moved);
         }
-        if let Ground::Block(k) = d.ground {
-            if let Some(v) = self.belt(k) {
-                carry = add(carry, [v[0] * DT, 0.0, v[1] * DT]);
+        match d.ground {
+            Ground::Block(k) => {
+                d.belt = self.belt(k).unwrap_or([0.0; 2]);
+                carry = add(carry, [d.belt[0] * DT, 0.0, d.belt[1] * DT]);
             }
+            Ground::Air => {}
+            _ => d.belt = [0.0; 2],
         }
         d.pos = add(d.pos, carry);
         if !self.unstick(who, &mut d) {
@@ -910,8 +930,10 @@ impl World {
                         let v = self.movers[usize::from(k)].vel;
                         [v[0], v[2]]
                     }
-                    // A jump from a belt that runs does not outrun it.
+                    // A jump from a belt that runs does not outrun it,
+                    // nor one made just after stepping off its edge.
                     Ground::Block(k) => self.belt(k).unwrap_or([0.0; 2]),
+                    Ground::Air => d.belt,
                     _ => [0.0; 2],
                 };
                 d.ground = Ground::Air;
@@ -934,6 +956,7 @@ impl World {
                 continue;
             }
             d.pos[axis] += step;
+            let low = d.pos[1];
             for _ in 0..2 {
                 for s in &self.solids {
                     if s.only.is_some_and(|only| only != who) || !body(d.pos).overlaps(&s.at) {
@@ -951,6 +974,22 @@ impl World {
                     };
                     d.vel[axis] = 0.0;
                     d.drift[axis / 2] = 0.0;
+                }
+            }
+            // A step up that something on the step pushed it off again
+            // is not taken: else a dog pressed against a wall that
+            // stands at the ground's edge hangs there and goes along it.
+            if d.pos[1] > low {
+                let b = body(d.pos);
+                let on_it = self.solids.iter().any(|s| {
+                    s.only.is_none_or(|only| only == who)
+                        && s.at.max[1] == d.pos[1]
+                        && (0..3)
+                            .step_by(2)
+                            .all(|k| b.min[k] < s.at.max[k] - SKIN && b.max[k] > s.at.min[k] + SKIN)
+                });
+                if !on_it {
+                    d.pos[1] = low;
                 }
             }
         }
@@ -1061,7 +1100,11 @@ impl World {
             })
             || self
                 .boss
-                .is_some_and(|boss| boss.mood.harms() && wide.overlaps(&boss_body(boss.pos)));
+                .is_some_and(|boss| boss.mood.harms() && wide.overlaps(&boss_body(boss.pos)))
+            // A barrier that is up is not to be stood on.
+            || matches!(d.ground, Ground::Mover(k)
+                if course.movers[usize::from(k)].kind == Kind::Barrier
+                    && self.movers[usize::from(k)].t > 0.02);
         if d.pos[1] < course.floor || hurt || bitten {
             self.fall(i);
             return;
@@ -1188,6 +1231,15 @@ impl World {
             b.ms = 0;
             b.by_cut = false;
             b.trap = None;
+        }
+    }
+
+    /// The boss in `mood` at `pos`, from now (tests).
+    pub fn boss_in(&mut self, mood: Mood, pos: V3) {
+        if let Some(b) = &mut self.boss {
+            b.pos = pos;
+            b.mood = mood;
+            b.ms = 0;
         }
     }
 }
