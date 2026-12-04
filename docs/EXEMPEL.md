@@ -43,8 +43,9 @@ Byt `kanban` mot `kalkyl`, `rita`, `skriv`, `block`, `rymd`, `hopp` eller `docko
 varje sida i begränsat läge, vilket är ett enkelt sätt att se sidorna utan capabilities. En enskild
 bild utan klient: `cargo run -p vy-cli -- render target/wasm/rymd.wasm --out rymd.png --size 1280x800`.
 
-Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d` och referenssidan `sprites`) hoppar skriptet över tills en
-klient med 1.1 är släppt. Bygg paketet själv och öppna det som en fil:
+Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d`, `tassar` och referenssidan `sprites`) hoppar skriptet
+över tills en klient med 1.1 är släppt, om de inte är namngivna i `VY_SITE_AHEAD` (den publika
+servern namnger Tassar, se nedan). Bygg paketet själv och öppna det som en fil:
 
 ```sh
 cargo run -p vy-publish -- keygen --out /tmp/prov.key
@@ -524,7 +525,8 @@ fast ABI 1.1 inte är fryst och ingen släppt klient har den: ägaren lade den d
 2026 för att prova den som en sida hämtas på riktigt. Den öppnas med ett bygge från `main`
 (provbygget för Windows har en `.cmd` för det). En släppt klient (v0.3.x) kör ingenting av
 sidan: den avvisar modulen för importerna den inte har (SPEC-5.2) och visar sidans reservtext,
-som säger att sidan kräver ABI 1.1. De andra sidorna som kräver 1.1 ligger inte där
+som säger att sidan kräver ABI 1.1 och att den inte är släppt än. De andra sidorna som kräver
+1.1 ligger inte där
 (`docs/notes/tassar-pa-servern.md`).
 
 **Det två gör för varandra:**

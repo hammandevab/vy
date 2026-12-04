@@ -5,6 +5,6 @@
   "lang": "sv",
   "memory_max": 256,
   "published": "2026-12-03",
-  "fallback": "# Tassar\n\nEtt samarbetsspel för två vid samma tangentbord: Kex springer med WASD och hoppar med mellanslag, Lakrits springer med piltangenterna och hoppar med höger Ctrl. Sidan kräver en Vy-klient med ABI 1.1.",
+  "fallback": "# Tassar\n\nEtt samarbetsspel för två vid samma tangentbord: Kex springer med WASD och hoppar med mellanslag, Lakrits springer med piltangenterna och hoppar med höger Ctrl. Sidan kräver en Vy-klient med ABI 1.1, som inte är släppt än: i dag öppnas den bara av ett provbygge.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/tassar"
 }

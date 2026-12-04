@@ -397,25 +397,191 @@ fn a_page_ahead_of_its_release_is_on_a_site_only_where_named() {
     assert!(first.contains("\nframes = 24\n"), "{first}");
 
     // Where it is named: the public server's image, and nowhere else.
+    // The list is the owner's (docs/notes/tassar-pa-servern.md): a page
+    // more or less on the public server is a change of this line too.
     let docker = std::fs::read_to_string(root().join("Dockerfile")).unwrap();
     let published: Vec<&str> = docker
         .lines()
-        .filter(|l| !l.trim_start().starts_with('#') && l.contains("tools/publish_site.sh"))
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#') && l.contains("tools/publish_site.sh"))
         .collect();
     assert_eq!(published.len(), 1, "{published:?}");
-    assert!(
-        published[0]
-            .trim_start()
-            .starts_with("VY_SITE_AHEAD=tassar tools/publish_site.sh /srv "),
-        "the public server's site: {}",
-        published[0]
+    let (ahead, rest) = published[0]
+        .strip_prefix("VY_SITE_AHEAD=")
+        .and_then(|l| l.split_once(" tools/publish_site.sh"))
+        .unwrap_or_else(|| panic!("the public server's site: {}", published[0]));
+    let ahead: Vec<&str> = ahead.trim_matches('"').split(' ').collect();
+    assert_eq!(
+        ahead,
+        ["tassar"],
+        "the pages on the public server ahead of their release"
     );
+    // And the step fails when the script does.
+    assert_eq!(rest, " /srv $key; \\", "{}", published[0]);
     for name in ["release.yml", "macos-app.yml"] {
         assert!(
             !code(&workflow(name)).contains("VY_SITE_AHEAD"),
             "{name} names a page ahead of its release"
         );
     }
+
+    // The Windows test build opens it at the public server's address, the
+    // one docs/MAC.md gives for Hopp.
+    let mac = std::fs::read_to_string(root().join("docs/MAC.md")).unwrap();
+    let (_, host) = mac.split_once("vy://").unwrap();
+    let (host, _) = host.split_once("/hopp").unwrap();
+    let cmd =
+        std::fs::read_to_string(root().join("tools/windows_prov/Spela Tassar via servern.cmd"))
+            .unwrap();
+    assert!(
+        cmd.contains(&format!("vy-shell.exe\" \"vy://{host}/tassar\" 2>")),
+        "the .cmd does not open vy://{host}/tassar"
+    );
+}
+
+/// What `tools/publish_site.sh --list` prints is what a run publishes:
+/// the script itself, run in a directory of its own against stand-ins for
+/// `vy-publish` and `vy-cli` that write down what they are asked for.
+/// Unnamed it builds the twenty; with Tassar named, Tassar too, its
+/// preview at frame 24 and every other at the first; and a wrong name
+/// stops it before a tool is called (granskning 0044:1).
+#[test]
+fn the_site_script_publishes_what_it_lists() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("vy-site-script-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for sub in [
+        "tools",
+        "conformance/manifests",
+        "target/release",
+        "target/wasm",
+    ] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    std::fs::copy(
+        root().join("tools/publish_site.sh"),
+        dir.join("tools/publish_site.sh"),
+    )
+    .unwrap();
+    for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "json") {
+            std::fs::copy(
+                &path,
+                dir.join("conformance/manifests")
+                    .join(path.file_name().unwrap()),
+            )
+            .unwrap();
+        }
+    }
+    std::fs::write(dir.join("target/wasm/hello.wasm"), b"").unwrap();
+    // `vy-publish`: a key, a public key, and for `build` an empty package
+    // and the line the script reads the number of resources from.
+    let publish = r#"#!/bin/sh
+echo "vy-publish $*" >> "$(dirname "$0")/asked.log"
+case "$1" in
+  keygen) printf k > "$3" ;;
+  pubkey) printf p > "$5" ;;
+  build)
+    n=$(tr -d '\n\r' < "$3" | { grep -o '{[^{}]*"path"[^{}]*}' || true; } | wc -l | tr -d ' ')
+    : > "$9"
+    echo "module:   1 bytes, $n resources, package 1 bytes -> $9"
+    ;;
+esac
+"#;
+    let render = r#"#!/bin/sh
+echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
+: > "$4"
+"#;
+    for (name, text) in [("vy-publish", publish), ("vy-cli", render)] {
+        let path = dir.join("target/release").join(name);
+        std::fs::write(&path, text).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let asked = dir.join("target/release/asked.log");
+
+    let site = |ahead: Option<&str>, out: &str| {
+        let _ = std::fs::remove_file(&asked);
+        let mut bash = Command::new("bash");
+        bash.args(["tools/publish_site.sh", out])
+            .env("VY_SITE_PREBUILT", "1")
+            .env_remove("VY_SITE_AHEAD")
+            .current_dir(&dir);
+        if let Some(ahead) = ahead {
+            bash.env("VY_SITE_AHEAD", ahead);
+        }
+        let done = bash.output().unwrap();
+        let log = std::fs::read_to_string(&asked).unwrap_or_default();
+        let mut packages: Vec<String> = std::fs::read_dir(dir.join(out))
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .filter_map(|f| f.strip_suffix(".vyp").map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        packages.sort();
+        (done.status.success(), packages, log)
+    };
+    let listed = |ahead: Option<&str>| {
+        let mut bash = Command::new("bash");
+        bash.args(["tools/publish_site.sh", "--list"])
+            .env_remove("VY_SITE_AHEAD")
+            .current_dir(&dir);
+        if let Some(ahead) = ahead {
+            bash.env("VY_SITE_AHEAD", ahead);
+        }
+        let out = run("tools/publish_site.sh --list", &mut bash);
+        out.lines().map(str::to_string).collect::<Vec<_>>()
+    };
+    // The frames each preview was asked for, by page.
+    let previews = |log: &str| -> Vec<(String, Option<String>)> {
+        log.lines()
+            .filter(|l| l.starts_with("vy-cli render "))
+            .map(|l| {
+                let words: Vec<&str> = l.split(' ').collect();
+                let page = words[2]
+                    .strip_prefix("target/wasm/")
+                    .and_then(|w| w.strip_suffix(".wasm"))
+                    .unwrap_or_else(|| panic!("{l}"));
+                let frames = words
+                    .iter()
+                    .position(|w| *w == "--frames")
+                    .map(|i| words[i + 1].to_string());
+                (page.to_string(), frames)
+            })
+            .collect()
+    };
+
+    let (ok, packages, log) = site(None, "out-plain");
+    assert!(ok, "{log}");
+    assert_eq!(packages, listed(None), "unnamed: built and listed");
+    assert_eq!(packages.len(), 20);
+    let shots = previews(&log);
+    assert_eq!(shots.len(), 20, "a preview of each");
+    assert!(
+        shots.iter().all(|(_, frames)| frames.is_none()),
+        "unnamed, every preview is the first frame: {shots:?}"
+    );
+
+    let (ok, packages, log) = site(Some("tassar"), "out-tassar");
+    assert!(ok, "{log}");
+    assert_eq!(packages, listed(Some("tassar")), "named: built and listed");
+    assert!(packages.contains(&"tassar".to_string()) && packages.len() == 21);
+    for (page, frames) in previews(&log) {
+        let want = (page == "tassar").then(|| "24".to_string());
+        assert_eq!(frames, want, "the frame of the preview of {page}");
+    }
+    assert_eq!(previews(&log).len(), 21, "a preview of each");
+
+    // A wrong name: nothing is asked of any tool and nothing is written.
+    for wrong in ["tasar", "*", "tassar hello"] {
+        let (ok, packages, log) = site(Some(wrong), "out-wrong");
+        assert!(!ok, "VY_SITE_AHEAD={wrong} was taken");
+        assert!(packages.is_empty() && log.is_empty(), "{wrong}: {log}");
+        assert!(!dir.join("out-wrong").exists(), "{wrong}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// SPEC-9.7.1 (granskning 0012:5): `SHA256SUMS` has a line for every

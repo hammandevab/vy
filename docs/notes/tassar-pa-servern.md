@@ -29,12 +29,15 @@ medan bilaga D är under arbete.
   `vy://vy-production-d83b.up.railway.app/tassar`.
 
 De andra tre sidorna som kräver 1.1 (`sprites`, `hoppsprite`, `hopp3d`) ligger inte på servern.
-Ägaren bad om Tassar. De läggs till genom att skriva deras namn efter `tassar` i `Dockerfile`.
+Ägaren bad om Tassar. Fler läggs till med citattecken i `Dockerfile`,
+`VY_SITE_AHEAD="tassar hopp3d"`, och i samma commit i testet, som namnger listan.
 
 ## Vad det betyder
 
 - **Den som har en släppt klient** (v0.3.x, ABI 1.0) och öppnar adressen får sidans reservtext,
-  som säger att sidan kräver ABI 1.1. Ingenting av sidan körs: klienten avvisar modulen före
+  som säger att sidan kräver ABI 1.1 och att den inte är släppt än. Meningen om att den inte är
+  släppt ska strykas ur `conformance/manifests/tassar.json` när en klient med 1.1 släpps
+  (`docs/RELEASING.md`). Ingenting av sidan körs: klienten avvisar modulen före
   laddning, eftersom den importerar `m3_model`, `m3_drop`, `dl_scene` och `dl_mesh`, som 1.0
   inte har (`unknown import`, SPEC-5.2, och reservtexten enligt SPEC-8.3.1). De släppta
   klienterna läser manifestets version men prövar den inte; raden om vilken version sidan
@@ -43,12 +46,15 @@ De andra tre sidorna som kräver 1.1 (`sprites`, `hoppsprite`, `hopp3d`) ligger 
 - **Servern visar Tassar** bland de andra sidorna i sin lista för webbläsare, med
   förhandsvisningen och reservtexten.
 - **Sidan byggs om vid varje deploy**, ur samma commit som servern. Ändras bilaga D före
-  frysningen följer sidan med. Ett provbygge av klienten som är äldre än ändringen kan då sluta
-  kunna öppna den, och får bytas mot ett nytt.
+  frysningen följer sidan med, och provbygge och server måste då höra ihop: ett äldre provbygge
+  kan avvisa serverns sida, och ett nyare bygge från en gren kan avvisa den. Klienten säger då
+  bara att modulen avvisas, inte att versionerna skiljer sig, för båda säger 1.1. Ur mappen
+  fungerar sidan alltid, eftersom paketet där är byggt tillsammans med klienten.
 - **Adressfältet visar "begränsat läge"** för alla sidor på den här servern: nyckeln kan inte
   publiceras i DNS under `railway.app` (`docs/notes/m4-security.md`). Tassar begär inga
   rättigheter och märker ingen skillnad.
-- **Ta bort den igen:** stryk `VY_SITE_AHEAD=tassar` i `Dockerfile` och pusha.
+- **Ta bort den igen:** stryk `VY_SITE_AHEAD=tassar` i `Dockerfile` och namnet i testet, i
+  samma commit, och pusha.
 
 ## Prövat här
 
@@ -60,6 +66,10 @@ De andra tre sidorna som kräver 1.1 (`sprites`, `hoppsprite`, `hopp3d`) ligger 
 - `a_page_ahead_of_its_release_is_on_a_site_only_where_named` i `vy-cli` håller regeln:
   vilka namn som publiceras med och utan variabeln, att fel namn vägras, och att bara
   `Dockerfile` nämner Tassar.
+- `the_site_script_publishes_what_it_lists` kör hela skriptet mot låtsasverktyg som skriver upp
+  vad de blir ombedda om: det som byggs är just namnen i listan, Tassars bild tas vid bildruta
+  24 och de andras vid den första, och ett fel namn stoppar skriptet innan något verktyg anropas
+  (granskning 0044:1).
 
 ## Inte prövat här
 

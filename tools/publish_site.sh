@@ -71,6 +71,8 @@ site_names() {
     fi
     printf '%s\n' "$name"
   done
+  # The names as they are written: `*` is a wrong name, not the files here.
+  set -f
   for name in ${VY_SITE_AHEAD:-}; do
     case "$named" in
       *" $name "*) ;;
@@ -80,6 +82,7 @@ site_names() {
         ;;
     esac
   done
+  set +f
 }
 
 # The frame a page's preview is taken at. Tassar has built its garden at
