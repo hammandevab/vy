@@ -1462,6 +1462,53 @@ mod tests {
         }
     }
 
+    /// SPEC-4.3.3, SPEC-8.1.2: the promise of a fallback and a line about
+    /// the versions holds for a manifest the client can read. A manifest
+    /// for a newer minor that has a field or a capability this client
+    /// does not know is invalid, before any version is compared: there is
+    /// then no manifest to take the `fallback` from. (A client that reads
+    /// `abi`, `name` and `fallback` out of such a manifest all the same is
+    /// not built; `vy-shell` has the ignored test for it.)
+    #[test]
+    fn spec_4_3_3_a_newer_manifest_the_client_cannot_read_is_invalid() {
+        let (mut m, _) = hello();
+        m.abi = AbiVersion {
+            major: 1,
+            minor: vy_abi::ABI_MINOR + 1,
+        };
+        m.fallback = Some("Reservtexten.".into());
+        let encoded = m.encode().unwrap();
+        let read = Manifest::decode(&encoded).expect("known fields: it is read");
+        assert!(!read.abi.runs_on(AbiVersion::CURRENT));
+        assert_eq!(read.fallback.as_deref(), Some("Reservtexten."));
+        // The same manifest with a capability a later version might add.
+        let capability = {
+            let mut enc = Enc::new(Vec::new());
+            enc.map(1).unwrap().str("audio").unwrap().map(0).unwrap();
+            enc.into_writer()
+        };
+        let mut e = entries(&encoded);
+        match e.iter().position(|(k, _)| k == "capabilities") {
+            Some(i) => e[i].1 = capability,
+            None => e.push(("capabilities".into(), capability)),
+        }
+        e.sort_by_key(|a| encode_key(&a.0));
+        assert_eq!(
+            Manifest::decode(&rebuild(&e)),
+            Err(Error::UnknownField("capabilities.audio".into())),
+            "a newer manifest with an unknown capability"
+        );
+        // And with a field of its own.
+        let mut e = entries(&encoded);
+        e.push(("sound".into(), vec![0x01]));
+        e.sort_by_key(|a| encode_key(&a.0));
+        assert_eq!(
+            Manifest::decode(&rebuild(&e)),
+            Err(Error::UnknownField("sound".into())),
+            "a newer manifest with an unknown field"
+        );
+    }
+
     /// SPEC-4.3.3: a manifest whose minor version is newer than the
     /// client's does not run on it, and is a package all the same: it
     /// validates, so that the client that refuses its module (the runtime

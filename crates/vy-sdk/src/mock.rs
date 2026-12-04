@@ -608,6 +608,7 @@ impl MockHost {
         let bytes: u64 = self.models.values().map(|m| m.0).sum();
         if self.models.len() as u32 >= m3::MAX_MODELS
             || bytes + b.len() as u64 > m3::MAX_MODELS_BYTES
+            || self.last_model == i32::MAX
         {
             self.refuse("m3_model", err::E_QUOTA);
             return err::E_QUOTA;
@@ -650,7 +651,7 @@ impl MockHost {
             .iter()
             .all(|x| x.is_finite() && x.abs() <= m3::MAX_MAGNITUDE)
             && v[12] > 0.0
-            && 0.0 < v[15]
+            && m3::MIN_NEAR <= v[15]
             && v[15] < v[16]
             && (17..20).any(|i| v[i] != 0.0)
             && [20, 23, 26, 29].iter().all(|&at| colour(at, 2.0))

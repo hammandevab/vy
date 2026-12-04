@@ -179,14 +179,16 @@ upp en gång med `m3::upload(&model.to_bytes())` och ritas sedan varje frame med
 först i listan och en `Frame::mesh` per ritning, med en matris som placerar den. Klienten har
 djupbuffert, fyra prover per pixel, ljus, solens skuggor och dimma; sidan sorterar ingenting.
 
-- **Uppladdningen kostar 4 bränsle per byte** av modellen, och en hörna är 36 byte. En stor värld
+- **Uppladdningen kostar 4 bränsle per byte** av modellen i Vys klient, och en hörna är 36 byte. En stor värld
   laddas därför upp **över flera frames**, inte i `vy_init`: där gäller bara gränsen per anrop
   (64 miljoner bränsle), och en värld om 20 MB kostar 80 miljoner. Bygg och ladda upp en bit per
   frame och rita världen när den är klar, som `modules/hopp3d` gör.
 - **Varje triangel kostar 8 bränsle** när den ritas, så en frame med 700 000 trianglar har ungefär
-  2 ms kvar för resten av sidan. Rita inte det ögat inte ser. En lista har högst 4 096 `mesh`,
+  2 ms kvar för resten av sidan. Rita inte det ögat inte ser. Att uppladdning och trianglar
+  debiteras står i specen (SPEC-D.4.5); hur mycket är klientens eget mått och kan ändras. En lista har högst 4 096 `mesh`,
   1 000 000 trianglar och 1 000 000 hörn; den som går över får `DlFull` (SPEC-D.4.3).
-- **Lagret räknas också mot bildens budget i pixlar** (SPEC-D.4.1). Det som inte ryms ritas inte,
+- **Lagret räknas också mot bildens budget i pixlar** (SPEC-D.4.1; hur klienten räknar står i
+  SPEC-9.3.3). Det som inte ryms ritas inte,
   och bilden räknas som för dyr.
 - **`m3::upload` tar modellens byte** som SPEC-D.5.1 lägger dem: `Model::to_bytes`, eller byte
   som sidan skriver själv. Att skriva dem direkt sparar en kopia, vilket märks när en värld om

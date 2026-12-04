@@ -74,7 +74,7 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
        pixel i rutan prövas mot fyra prover och kan ljussättas, läsa bild och skuggkarta. En lista
        strax under budgeten tar därför upp till 15 s per bild i referensen. För ett grafikkort är
        samma budget några millisekunder.
-     - **Ett fönster utan grafikkort ritar bara lätt 3D (SPEC-D.7.8, ägarens beslut).** Där ritas
+     - **Ett fönster utan grafikkort ritar bara lätt 3D (SPEC-11.3.4, förut SPEC-D.7.8; ägarens beslut).** Där ritas
        lagret bara när det debiteras högst lika många enheter som fönstret har pixlar: 20–230 ms
        för en bild i 1280 × 800. Ett tyngre lager lämnas bort: ytan får `clear`, 2D-delen ritas, och
        adressfältet säger att sidan behöver ett grafikkort. En sida kan alltså inte frysa
@@ -112,7 +112,7 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
    - Djupet ligger mellan `near` och `far`.
    - Färger kläms till 0–1 (SPEC-D.7.6).
    - En degenererad triangel täcker inga prover.
-5. **Referensen och ett mått** (SPEC-D.7.7). Mjukvaran i `vy-render` ritar exakt efter reglerna,
+5. **Referensen och ett mått** (SPEC-D.7.7 och SPEC-11.3.3). Mjukvaran i `vy-render` ritar exakt efter reglerna,
    och guldbilderna kommer därifrån. Ett grafikkort får skilja högst 0,5 % av pixlarna med mer än
    16 av 255. Måttet är facits: ägarens RTX 2080 Ti låg på 0,001 %.
 6. **Inget går tillbaka till sidan.**

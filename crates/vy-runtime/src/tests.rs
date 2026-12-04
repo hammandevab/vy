@@ -3090,6 +3090,46 @@ fn spec_8_2_1_capabilities_from_names() {
     }
 }
 
+/// SPEC-D.1.1: a 1.1 client tells every page that it is one. `vy_init`
+/// gets `abi_minor` 1 and `abi_version()` returns 101, whatever minor
+/// version the page's manifest declares: the client's own, not the page's.
+#[test]
+fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "abi_version" (func $abi_version (result i32)))
+            (memory (export "memory") 1)
+            (global $minor (mut i32) (i32.const -1))
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                (global.set $minor (local.get 0))
+                (i32.const 0))
+            (func (export "vy_frame") (param i32) (result i32)
+                (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
+            {STUBS})"#
+    ));
+    for declared in [0, 1] {
+        let opts = Options {
+            abi_minor: declared,
+            ..Options::default()
+        };
+        let mut rt = Runtime::load(&bytes, &sha256(&bytes), opts).unwrap();
+        rt.init(10, 10, 1.0).unwrap();
+        rt.frame_with_dt(0).unwrap();
+        assert_eq!(
+            rt.last_frame().ops_reported,
+            1,
+            "a page that declares 1.{declared} was given another abi_minor"
+        );
+        rt.frame_with_dt(1).unwrap();
+        assert_eq!(
+            rt.last_frame().ops_reported,
+            101,
+            "abi_version() for a page that declares 1.{declared}"
+        );
+    }
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (1, 101));
+}
+
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
 #[test]
 fn spec_5_2_1_exit() {
@@ -4452,6 +4492,8 @@ fn sprite_options() -> Options {
         resources: vec![
             vy_render::Resource::with_size(picture.encode_png().unwrap(), 13, 11),
             vy_render::Resource::new(b"not an image".to_vec()),
+            // The same picture under a manifest that says it is 12 wide.
+            vy_render::Resource::with_size(picture.encode_png().unwrap(), 12, 11),
         ],
         ..Options::default()
     }
@@ -4662,10 +4704,13 @@ fn spec_d_2_2_dl_sprite_refuses_what_it_cannot_draw() {
     }
 
     // The resource: E_RESOURCE, before the rectangle and the flags are
-    // looked at.
-    for id in [0, 2, 3, -1, 65536 + 1, max, min] {
+    // looked at. 0 is the module, 2 is no image, 3 is an image of another
+    // size than its manifest says, and the rest are not in the package.
+    for id in [0, 2, 3, 4, -1, 65536 + 1, max, min] {
         for (src, flags) in [
             ([0, 0, 13, 11], 0),
+            // On the picture whichever of its two sizes is believed.
+            ([0, 0, 1, 1], 0),
             ([0, 0, 99, 99], 4),
             // What needs no image to be seen wrong is still not looked
             // at first.
@@ -4703,8 +4748,8 @@ fn spec_d_2_2_dl_sprite_refuses_what_it_cannot_draw() {
     }
     assert_eq!(
         rt.image_cache().decodes(),
-        2,
-        "the picture and the file that is none"
+        3,
+        "the picture, the file that is none and the picture of another size"
     );
 }
 
@@ -4977,6 +5022,91 @@ fn spec_d_5_4_dl_mesh_refuses_a_bad_model_or_image() {
     );
 }
 
+/// SPEC-D.5.1, SPEC-D.5.3, SPEC-D.5.4: "in this order, the first that
+/// holds". A call with two faults at once returns the one that comes
+/// first in the sentence, so that a page sees the same code in every
+/// client: the list's state before anything else, its room before the
+/// arguments, the model before the image, the image before the values;
+/// and for `m3_model` the bytes before the quota.
+#[test]
+fn spec_d_5_two_faults_at_once_give_the_first_in_the_order() {
+    let bytes = m3_module();
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), Options::default()).unwrap();
+    rt.init(64, 64, 1.0).unwrap();
+    let one = model_bytes(1).len() as i32;
+    assert_eq!(m3_call(&mut rt, 0, 0, one), 1);
+
+    // No list, and bytes outside memory.
+    assert_eq!(
+        m3_call(&mut rt, 3, 65_500, 0),
+        err::E_DL_STATE,
+        "dl_scene: the list's state comes before the bytes"
+    );
+    assert_eq!(
+        m3_call(&mut rt, 4, 9, 65_500),
+        err::E_DL_STATE,
+        "dl_mesh: the list's state comes before the model and the bytes"
+    );
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 3, 1024, 0), err::OK);
+    // A second SCENE, and bytes outside memory.
+    assert_eq!(
+        m3_call(&mut rt, 3, 65_500, 0),
+        err::E_DL_STATE,
+        "dl_scene: a second SCENE comes before the bytes"
+    );
+    // A model that is not living, and an image that is not in the package.
+    assert_eq!(
+        m3_call(&mut rt, 4, 9, 2304),
+        err::E_ARG,
+        "dl_mesh: the model comes before the image"
+    );
+    // An image that is not in the package, and a flag nobody knows.
+    m3_call(&mut rt, 7, 2304 + 68, 8);
+    assert_eq!(
+        m3_call(&mut rt, 4, 1, 2304),
+        err::E_RESOURCE,
+        "dl_mesh: the image comes before the values"
+    );
+    // A list with all the MESH it may have, and then a model that is not
+    // living, and bytes outside memory.
+    for n in 0..vy_abi::m3::MAX_MESHES {
+        assert_eq!(m3_call(&mut rt, 4, 1, 2048), err::OK, "mesh {n}");
+    }
+    assert_eq!(
+        m3_call(&mut rt, 4, 9, 2048),
+        err::E_DL_FULL,
+        "dl_mesh: the list's room comes before the model"
+    );
+    assert_eq!(
+        m3_call(&mut rt, 4, 1, 65_500),
+        err::E_DL_FULL,
+        "dl_mesh: the list's room comes before the bytes"
+    );
+    assert_eq!(m3_call(&mut rt, 5, 0, 0), err::OK);
+
+    // All the models an instance may hold, and then bytes that are not a
+    // model: the bytes are tried before the quota.
+    for n in 1..vy_abi::m3::MAX_MODELS as i32 {
+        assert_eq!(m3_call(&mut rt, 0, 0, one), n + 1);
+    }
+    assert_eq!(
+        m3_call(&mut rt, 0, 0, one),
+        err::E_QUOTA,
+        "the instance holds all it may"
+    );
+    assert_eq!(
+        m3_call(&mut rt, 0, 0, one - 1),
+        err::E_ARG,
+        "m3_model: the bytes come before the quota"
+    );
+    assert_eq!(
+        m3_call(&mut rt, 0, 65_530, one),
+        err::E_ARG,
+        "m3_model: bytes outside memory come before the quota"
+    );
+}
+
 /// SPEC-D.4.3: the host counts a list's vertices: a model of one
 /// triangle and 1 800 vertices fits 555 times in a list of a million
 /// vertices (999 000), and the 556th `MESH` is `E_DL_FULL`, with 555
@@ -5040,8 +5170,9 @@ fn spec_d_4_3_dl_mesh_counts_the_lists_vertices() {
     assert_eq!(m3_call(&mut rt, 5, id, 1), err::E_DL_FULL);
 }
 
-/// SPEC-D.4.5: a model costs a fuel a byte; a `SCENE` and a `MESH` cost
-/// their bytes at the draw rate, and a `MESH` 8 a triangle more.
+/// SPEC-D.4.5: a model is charged by the byte; a `SCENE` and a `MESH`
+/// their bytes at the draw rate, and a `MESH` by the triangle more. How
+/// much is this client's own (4 a byte, 8 a triangle).
 #[test]
 fn spec_d_4_5_models_bytes_and_triangles_are_charged() {
     assert_eq!((FUEL_PER_MODEL_BYTE, FUEL_PER_TRIANGLE), (4, 8));

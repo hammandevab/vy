@@ -314,7 +314,8 @@ impl Frame {
     /// `dl_mesh`: draws `model` in the 3D layer (SPEC-D.5.4), right after
     /// the scene or another mesh (SPEC-D.4.2). At most 4 096 a frame, a
     /// million triangles and a million vertices, past which it is `DlFull`
-    /// (SPEC-D.4.3); each triangle costs 8 fuel (SPEC-D.4.5). ABI 1.1.
+    /// (SPEC-D.4.3); each triangle is charged for (SPEC-D.4.5: how much
+    /// is the client's own, 8 fuel in Vy's). ABI 1.1.
     pub fn mesh(
         &mut self,
         model: crate::m3::ModelId,

@@ -116,7 +116,7 @@ pub struct Renderer {
     /// Why the fast path was given up for the reference, if it was.
     fell_back: Option<String>,
     /// A window without a GPU: a 3D layer charged more units than the
-    /// window has pixels is left out (SPEC-D.7.8).
+    /// window has pixels is left out (SPEC-11.3.4).
     light_layers_only: bool,
 }
 
@@ -235,7 +235,7 @@ impl Renderer {
     }
 
     /// Draw a 3D layer only when it is light, as a window without a GPU
-    /// does (SPEC-D.7.8): one charged more units than the window has
+    /// does (SPEC-11.3.4): one charged more units than the window has
     /// pixels is left out, and [`FrameInfo::layer`] says so.
     /// Headless rendering never sets this.
     pub fn set_light_layers_only(&mut self, on: bool) {
@@ -462,7 +462,7 @@ impl Renderer {
         // the meshes that fit drawn on the GPU (SPEC-D.7.7), and the list's
         // 2D part over them. A context that cannot draw the layer has the
         // CPU draw the frame, uploaded, as a window without a GPU draws it
-        // (SPEC-D.7.8); one that has already failed is not charged first.
+        // (SPEC-11.3.4); one that has already failed is not charged first.
         let mut start = 0;
         let mut charge_took = None;
         if display_list.first() == Some(&vy_abi::op::SCENE) {
@@ -566,7 +566,7 @@ impl Renderer {
 
     /// The frame drawn on the CPU and uploaded to `target`'s page. The
     /// window draws it without a GPU, so a heavy 3D layer is left out
-    /// (SPEC-D.7.8).
+    /// (SPEC-11.3.4).
     #[cfg(feature = "gl")]
     #[allow(clippy::too_many_arguments)]
     fn render_uploaded(

@@ -9,8 +9,8 @@
 
 use std::fmt::Write;
 use vy_abi::{
-    button, cap, err, event, font, key, level, limits, method, modifier, op, role, sprite, weight,
-    Sig,
+    button, cap, err, event, font, key, level, limits, m3, method, modifier, op, role, sprite,
+    weight, Sig,
 };
 
 /// Path of the listing relative to the repository root.
@@ -444,8 +444,11 @@ pub fn abi_1_1_listing() -> String {
     for (i, s) in vy_abi::IMPORTS_1_1.iter().enumerate() {
         let group = match s.name {
             "dl_sprite" => "display list (SPEC-D.2.1)",
-            n if n.starts_with("m3_") => "3D-lagrets modeller (SPEC-D.5.1)",
-            _ => "display list, 3D-lagret (SPEC-D.4.2)",
+            "m3_model" => "3D-lagrets modeller (SPEC-D.5.1)",
+            "m3_drop" => "3D-lagrets modeller (SPEC-D.5.2)",
+            "dl_scene" => "display list, 3D-lagret (SPEC-D.5.3)",
+            "dl_mesh" => "display list, 3D-lagret (SPEC-D.5.4)",
+            other => unreachable!("an import of 1.1 without a group: {other}"),
         };
         let _ = writeln!(
             w,
@@ -484,6 +487,112 @@ pub fn abi_1_1_listing() -> String {
         "| `dl_sprite.flags` | {} | spegla lodrätt (SPEC-D.3.3) |",
         sprite::MIRROR_Y
     );
+    for (bit, means) in [
+        (m3::UNLIT, "`olyst`: utan ljus och skugga (SPEC-D.7.4)"),
+        (m3::CASTS, "kastar skugga (SPEC-D.7.5)"),
+        (m3::RECEIVES, "tar emot skugga (SPEC-D.7.5)"),
+    ] {
+        let _ = writeln!(w, "| `dl_mesh.flags` | {bit} | {means} |");
+    }
+    let _ = writeln!(w);
+
+    // What the 3D layer's imports read and how much there may be: with
+    // these in the listing, the digest that freezes it notices when one
+    // of them changes (granskning före frysningen, sprites, bör 3).
+    let _ = writeln!(w, "## Gränser (`vy_abi::m3`)");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Konstant | Värde | Betydelse |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let rows: [(&str, String, &str); 17] = [
+        (
+            "MODEL_HEADER_BYTES",
+            m3::MODEL_HEADER_BYTES.to_string(),
+            "en modells huvud: `n`, `k` (SPEC-D.5.1)",
+        ),
+        (
+            "VERTEX_BYTES",
+            m3::VERTEX_BYTES.to_string(),
+            "ett hörn (SPEC-D.5.1)",
+        ),
+        (
+            "MAX_VERTICES",
+            m3::MAX_VERTICES.to_string(),
+            "hörn i en modell (SPEC-D.5.1)",
+        ),
+        (
+            "MAX_INDICES",
+            m3::MAX_INDICES.to_string(),
+            "index i en modell (SPEC-D.5.1)",
+        ),
+        (
+            "MAX_MODEL_BYTES",
+            m3::MAX_MODEL_BYTES.to_string(),
+            "största `len` till `m3_model` (SPEC-D.5.1)",
+        ),
+        (
+            "MAX_MAGNITUDE",
+            format!("{}", m3::MAX_MAGNITUDE),
+            "största belopp av ett läge, en normal, en bildkoordinat, ett matristal eller ett scenvärde: 2^20 (SPEC-D.5.1, SPEC-D.5.4, SPEC-D.6.1)",
+        ),
+        (
+            "LAST_MODEL_ID",
+            m3::LAST_MODEL_ID.to_string(),
+            "det sista id `m3_model` ger: 2^31 − 1 (SPEC-D.5.1)",
+        ),
+        (
+            "MAX_MODELS",
+            m3::MAX_MODELS.to_string(),
+            "levande modeller i en instans (SPEC-D.4.4)",
+        ),
+        (
+            "MAX_MODELS_BYTES",
+            m3::MAX_MODELS_BYTES.to_string(),
+            "byte av levande modeller i en instans (SPEC-D.4.4)",
+        ),
+        (
+            "MAX_MESHES",
+            m3::MAX_MESHES.to_string(),
+            "`MESH` i en lista (SPEC-D.4.3)",
+        ),
+        (
+            "MAX_TRIANGLES",
+            m3::MAX_TRIANGLES.to_string(),
+            "trianglar i en listas modeller (SPEC-D.4.3)",
+        ),
+        (
+            "MAX_LIST_VERTICES",
+            m3::MAX_LIST_VERTICES.to_string(),
+            "hörn i en listas modeller (SPEC-D.4.3)",
+        ),
+        (
+            "SCENE_ARG_BYTES",
+            m3::SCENE_ARG_BYTES.to_string(),
+            "byte `dl_scene` läser (SPEC-D.5.3)",
+        ),
+        (
+            "MESH_ARG_BYTES",
+            m3::MESH_ARG_BYTES.to_string(),
+            "byte `dl_mesh` läser (SPEC-D.5.4)",
+        ),
+        (
+            "MAX_IMAGE_SIDE",
+            m3::MAX_IMAGE_SIDE.to_string(),
+            "största sida av en bild på en `MESH` (SPEC-D.5.4)",
+        ),
+        (
+            "MIN_NEAR, MIN_SHADOW_SIZE",
+            format!("{:e}", m3::MIN_NEAR),
+            "minsta `near`, `shadow_r` och `shadow_reach`: 2^-20 (SPEC-D.6.1)",
+        ),
+        (
+            "SHADOW_MAP_SIDE",
+            m3::SHADOW_MAP_SIDE.to_string(),
+            "skuggkartans sida i texlar (SPEC-D.7.5)",
+        ),
+    ];
+    for (name, value, means) in rows {
+        let _ = writeln!(w, "| `{name}` | {value} | {means} |");
+    }
     out
 }
 
@@ -548,7 +657,35 @@ mod tests {
         assert!(listing.contains("| 33 | `dl_sprite(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32) -> i32` |"));
         assert!(listing.contains("| 0x09 | `SPRITE` |"));
         assert!(listing.contains("| `(i32, i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.1) |"));
-        assert!(listing.contains("| `(i32, i32) -> i32` | display list, 3D-lagret (SPEC-D.4.2) |"));
+        assert!(listing.contains("| `(i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.2) |"));
+        assert!(listing.contains("| `(i32) -> i32` | display list, 3D-lagret (SPEC-D.5.3) |"));
+        assert!(listing.contains("| `(i32, i32) -> i32` | display list, 3D-lagret (SPEC-D.5.4) |"));
+        // What a digest of the listing has to notice (granskning före
+        // frysningen, sprites, bör 3): the flags of a `MESH`, what the
+        // imports read, and every limit of SPEC-D.4 to D.6.
+        for row in [
+            "| `dl_mesh.flags` | 1 | `olyst`",
+            "| `dl_mesh.flags` | 2 | kastar skugga",
+            "| `dl_mesh.flags` | 4 | tar emot skugga",
+            "| `MAX_VERTICES` | 65536 |",
+            "| `MAX_INDICES` | 3000000 |",
+            "| `MAX_MODEL_BYTES` | 8359304 |",
+            "| `MAX_MAGNITUDE` | 1048576 |",
+            "| `LAST_MODEL_ID` | 2147483647 |",
+            "| `MAX_MODELS` | 4096 |",
+            "| `MAX_MODELS_BYTES` | 67108864 |",
+            "| `MAX_MESHES` | 4096 |",
+            "| `MAX_TRIANGLES` | 1000000 |",
+            "| `MAX_LIST_VERTICES` | 1000000 |",
+            "| `SCENE_ARG_BYTES` | 172 |",
+            "| `MESH_ARG_BYTES` | 72 |",
+            "| `MAX_IMAGE_SIDE` | 1024 |",
+            "| `MIN_NEAR, MIN_SHADOW_SIZE` | 9.536743e-7 |",
+            "| `SHADOW_MAP_SIDE` | 2048 |",
+        ] {
+            assert!(listing.contains(row), "the listing lacks: {row}");
+        }
+        assert_eq!(m3::MIN_NEAR, m3::MIN_SHADOW_SIZE);
         let frozen = abi_listing();
         assert!(frozen.contains("`abi_version()` returnerar 100"));
         assert!(!frozen.contains("dl_sprite") && !frozen.contains("SPRITE"));

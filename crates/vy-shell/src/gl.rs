@@ -276,10 +276,10 @@ impl GlContext {
         }
         // Said once, here and in the tab's log: the GPU draws the page but
         // not its 3D layer, which the CPU then draws only when it is light
-        // (SPEC-D.7.8). The Windows test build looks for the line.
+        // (SPEC-11.3.4). The Windows test build looks for the line.
         if let Some((tab, why)) = no_layer3d {
             let line = format!(
-                "GL cannot draw the 3D layer ({why}); the CPU draws it only when it is light (SPEC-D.7.8)"
+                "GL cannot draw the 3D layer ({why}); the CPU draws it only when it is light (SPEC-11.3.4)"
             );
             eprintln!("vy-shell: {line}");
             shell.log_host(tab, &line);

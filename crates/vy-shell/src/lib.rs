@@ -726,13 +726,13 @@ mod tests {
         shell.shutdown();
     }
 
-    /// SPEC-D.7.8: a window draws a page's 3D world without a GPU only
+    /// SPEC-11.3.4: a window draws a page's 3D world without a GPU only
     /// when it is light. Hopp 3D's world at 800 x 600 is charged more than
     /// the window's pixels: the window leaves it out, its chrome says so
     /// from the next frame on, and the tab's log says so once; a headless
     /// shell draws it and says nothing.
     #[test]
-    fn spec_d_7_8_the_window_leaves_a_heavy_world_out_and_says_so() {
+    fn spec_11_3_4_the_window_leaves_a_heavy_world_out_and_says_so() {
         let shows = |shell: &mut crate::shell::Shell| {
             vy_dl::decode(&shell.chrome_display_list())
                 .unwrap()
@@ -754,7 +754,7 @@ mod tests {
             let said = shell
                 .tab_logs(tab)
                 .iter()
-                .filter(|l| l.contains("SPEC-D.7.8"))
+                .filter(|l| l.contains("SPEC-11.3.4"))
                 .count();
             assert_eq!(said, usize::from(window), "{:?}", shell.tab_logs(tab));
             // The window's line on stderr, once.
@@ -4643,6 +4643,49 @@ mod tests {
             draft
         });
         Source::File { path, draft }
+    }
+
+    /// SPEC-4.3.3, what is not built: a page for a newer client whose
+    /// manifest has something this client does not know (here a
+    /// capability a later version might add) says that it is made for a
+    /// newer client, as one with known fields does. Today it is an
+    /// invalid manifest (SPEC-8.1.2), and the spec says so; the client
+    /// would have to read `abi`, `name` and `fallback` out of a manifest
+    /// it cannot otherwise read.
+    #[test]
+    #[ignore = "SPEC-4.3.3: a newer manifest with a field this client does not know is shown as invalid, not as a page for a newer client; reading abi, name and fallback out of such a manifest is not built"]
+    fn spec_4_3_3_a_newer_page_with_what_this_client_does_not_know_says_so_too() {
+        let dir = std::env::temp_dir().join(format!("vy-newer-unknown-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let newer = format!("{}.{}", vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR + 1);
+        let page = page_declaring(
+            &dir,
+            "nyare-med-ljud",
+            &idle_module(""),
+            Some(&newer),
+            Some("# Nyare\n\nReservtexten."),
+        );
+        let Source::File {
+            draft: Some(draft), ..
+        } = &page
+        else {
+            unreachable!()
+        };
+        let text = std::fs::read_to_string(draft).unwrap();
+        std::fs::write(
+            draft,
+            text.replacen("\"abi\":", "\"capabilities\": {\"audio\": {}}, \"abi\":", 1),
+        )
+        .unwrap();
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab(Some(page));
+        until(&mut shell, |s| s.tab_status(tab).starts_with("rejected"));
+        let view = texts(&shell.chrome_display_list());
+        for part in ["Sidan är gjord för en nyare Vy", "Reservtexten"] {
+            assert!(view.iter().any(|t| t.contains(part)), "{part}: {view:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// SPEC-4.3.3, SPEC-8.3.1: a package whose manifest declares a later

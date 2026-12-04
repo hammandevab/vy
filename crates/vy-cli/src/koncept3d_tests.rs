@@ -34,7 +34,7 @@ const LOOK_LIMIT: f64 = 0.005;
 const LOOK_STEP: u8 = 16;
 
 /// The conformance goldens are drawn by Vy's reference in software
-/// (SPEC-D.7.7), which is at 0.010 and 0.020 % of the facit; they are
+/// (SPEC-11.3.3), which is at 0.010 and 0.020 % of the facit; they are
 /// held to the limit `koncept3d.yml` holds the reference to, a tenth of
 /// [`LOOK_LIMIT`], so that a golden without the figure fails (granskning
 /// 0036:2).

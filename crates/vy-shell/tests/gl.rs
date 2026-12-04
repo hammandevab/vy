@@ -1259,14 +1259,14 @@ mod imp {
         failures: Vec<String>,
     }
 
-    /// SPEC-D.7.7: the 3D layer drawn on this context against the
+    /// SPEC-11.3.3: the 3D layer drawn on this context against the
     /// reference, as `hopp3d` draws it. At most this share of a frame's
     /// pixels may differ by more than [`LAYER_STEP`] in some channel.
     const LAYER_SHARE: f64 = 0.005;
     /// See [`LAYER_SHARE`].
     const LAYER_STEP: u8 = 16;
 
-    /// SPEC-D.7.7 and SPEC-D.4.1 on this context: `hopp3d`'s two photos of
+    /// SPEC-11.3.3 and SPEC-D.4.1 on this context: `hopp3d`'s two photos of
     /// the facit, a frame of the game with the bar and the card over the
     /// world, and the start card at scale 2, each drawn by `render_gl` and
     /// by the reference: the same budget report, the layer drawn on the

@@ -19,7 +19,7 @@
 //!
 //! What the GPU does not draw as the reference does (the edges of a
 //! triangle, a sample's colour rounded before the resolve, depth in 24 or
-//! 32 bits) is within SPEC-D.7.7's tolerance; `vy-shell`'s GL tests hold
+//! 32 bits) is within SPEC-11.3.3's tolerance; `vy-shell`'s GL tests hold
 //! the GPU to it.
 
 use std::collections::HashMap;

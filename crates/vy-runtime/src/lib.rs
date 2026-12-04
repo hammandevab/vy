@@ -75,7 +75,8 @@ pub const FUEL_PER_HOST_BYTE: u64 = 32;
 /// 32 MB (`vy_dl::MAX_LIST_BYTES`, SPEC-9.3.2). Rasterizing is paid for in
 /// pixels, by a budget of its own (SPEC-5.3.3).
 pub const FUEL_PER_DRAW_BYTE: u64 = 8;
-/// Fuel charged per byte of a model `m3_model` reads (SPEC-D.4.5): the
+/// Fuel charged per byte of a model `m3_model` reads. That it is charged
+/// is SPEC-D.4.5; how much is this client's own and not ABI. The
 /// host reads, checks and copies each once, at 0.47 ns a byte for the
 /// largest model on the build machine (review 0034, finding 6), and the
 /// main process does the same again. Four fuel, 4 ns of logical time, is
@@ -83,11 +84,13 @@ pub const FUEL_PER_DRAW_BYTE: u64 = 8;
 /// a model is read once and drawn many times. A call refused before it
 /// reads the bytes costs nothing.
 pub const FUEL_PER_MODEL_BYTE: u64 = 4;
-/// Fuel charged per triangle of the model a `dl_mesh` draws (SPEC-D.4.5):
-/// provisional, ten times the 0.77 ns a triangle took for the facit on
-/// the owner's RTX 2080 Ti (`docs/3d-lager/README.md`), until the
-/// reference machine is measured. A list's million triangles (SPEC-D.4.3)
-/// cost the whole budget.
+/// Fuel charged per triangle of the model a `dl_mesh` puts in the list.
+/// That it is charged is SPEC-D.4.5; how much is this client's own and
+/// not ABI, so that it can follow a measurement: ten times the 0.77 ns a
+/// triangle took for the facit on the owner's RTX 2080 Ti
+/// (`docs/3d-lager/README.md`); the reference machine (SPEC §13) is not
+/// measured. A list's million triangles (SPEC-D.4.3) cost the whole
+/// budget.
 pub const FUEL_PER_TRIANGLE: u64 = 8;
 /// Soft budget for one `vy_frame`: 8 ms of logical time (SPEC-5.3.3).
 pub const FRAME_BUDGET_FUEL: u64 = limits::FRAME_BUDGET_MS as u64 * FUEL_PER_MS;

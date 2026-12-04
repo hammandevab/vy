@@ -488,7 +488,7 @@ styr vad som ritas: gräset finns på nivå 5, molnen från nivå 4 och skuggorn
 
 **Används:** som Hopp. Sidan kräver en klient med ABI 1.1, så den finns inte på den publika sajten
 förrän en sådan är släppt. Fönstret ritar världen på grafikkortet. Ett fönster utan grafikkort,
-som Vy på macOS i dag, ritar bara en värld som är lätt (SPEC-D.7.8). Hopp 3D:s värld är tyngre än
+som Vy på macOS i dag, ritar bara en värld som är lätt (SPEC-11.3.4). Hopp 3D:s värld är tyngre än
 så: där syns himlen, raden och korten utan världen, och adressfältet säger "3D: behöver
 grafikkort". `vy-cli render` och konformansen ritar alltid världen, med bilderna som resurser i
 utkastets ordning:
@@ -637,7 +637,7 @@ Lagret debiteras efter rutan kring varje triangel, i fönstret och i skuggkartan
 triangel som ligger snett har en ruta många gånger sin egen yta. Därför är långa väggar delade i
 längder om tre enheter, och häckar, rummets väggar och det som går djupt ner kastar ingen skugga.
 På en dator utan grafikkort är världen för tung för processorn, och fönstret visar sidan utan den
-(SPEC-D.7.8), som för Hopp 3D.
+(SPEC-11.3.4), som för Hopp 3D.
 
 **Höger Ctrl är sidans tangent.** I `vy-shell` stänger höger Ctrl ensam av skalets egna
 kommandon medan sidan har tangentbordet: flikar, adressfält, sök, zoom och markera allt. Annars

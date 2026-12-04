@@ -1,9 +1,10 @@
 # 3D-lagret – förslag med facit
 
-**Status:** under bygge i ABI 1.1, som inte är fryst. Reglerna står som normativ text i `SPEC.md`
-bilaga D.4–D.7, med hotanalysen `docs/reviews/hotanalys-3d-lager.md`. Kärnan finns i vy-abi, vy-dl,
-vy-runtime, vy-render (referensen i mjukvara) och vy-sdk. Kvar är taket för lagrets arbete,
-Hopp 3D, konformansfallen, GL-vägen och huvudprocessens modeller (`docs/notes/3d-lager.md`).
+**Status:** byggt, i ABI 1.1. Reglerna står som normativ text i `SPEC.md` bilaga D.4–D.7, med
+hotanalysen `docs/reviews/hotanalys-3d-lager.md`. Lagret finns i vy-abi, vy-dl, vy-runtime,
+vy-render (referensen i mjukvara och grafikkortets väg), vy-shell och vy-sdk, och sidorna Hopp 3D
+och Tassar ritar genom det (`docs/notes/3d-lager.md`). Den här sidan är bakgrunden: förslaget
+som det såg ut och facit. Den är inte normativ.
 Ägaren har sett konceptbilderna (1 december 2026) och bett om två saker: att bilderna sparas som
 facit, så att lagret ser ut så här när det byggs, och ett prov som visar hur snabbt ett riktigt
 grafikkort ritar scenen och om det ritar samma bild. Han har sagt ja till båda, och till att
@@ -44,7 +45,8 @@ kanal. Konformansgrinden håller sedan klienten vid guldbilderna.
 Gränsen 0,5 % sattes innan något riktigt grafikkort hade ritat scenen, och den är grov. Hela
 figuren är mindre än 0,5 % av Hopps bild, så en bild utan figur skulle klara den. Den ska
 skärpas när 3D-provet har rapporterat vad riktiga grafikkort når. I CI, där provet körs med
-samma llvmpipe som ritade facit, är gränsen redan 0,01 %.
+samma llvmpipe som ritade facit, är gränsen redan 0,01 %. Talet står sedan den 4 december 2026
+i SPEC-11.3.3, utanför bilaga D, så att det kan skärpas också efter att ABI 1.1 har frysts.
 
 ## Det sidan får skicka
 
@@ -170,7 +172,9 @@ att säga om det händer igen.
 
 - Hur snabbt det går på Vys referensdator, en bärbar dator från 2020 med inbyggd grafik
   (SPEC §13). Ett RTX 2080 Ti är många gånger snabbare. Hur många gånger är inte mätt.
-- Hur lagrets tid ska räknas mot sidans budget på 8 ms (SPEC-5.3.3). Det är inte bestämt.
+- Hur lagrets tid ska räknas mot sidans budget på 8 ms (SPEC-5.3.3). Hur klienten räknar i dag
+  står i SPEC-9.3.3 (bildens budget) och i `vy-runtime` (avgifterna). Båda är klientens egna
+  mått och inte en del av ABI:t, så att de kan följa en mätning på referensdatorn.
 - Om kort från AMD och Intel ritar samma bild. Bara NVIDIA och llvmpipe är prövade.
 - Hur det ser ut med figurer som en människa har gjort i ett 3D-program. Facit är vad en
   agent räknar fram.

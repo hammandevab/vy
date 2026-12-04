@@ -113,7 +113,8 @@ impl Model {
 /// its id. The bytes are [`Model::to_bytes`], or what a page that builds
 /// a large world writes itself without a [`Model`] in between. `Arg` for
 /// what is not a model, `Quota` past 4 096 living models or 64 MiB
-/// (SPEC-D.4.4). Costs 4 fuel a byte (SPEC-D.4.5).
+/// (SPEC-D.4.4). Charged by the byte (SPEC-D.4.5: how much is the
+/// client's own, 4 fuel in Vy's).
 pub fn upload(bytes: &[u8]) -> Result<ModelId, VyError> {
     if bytes.len() > m3::MAX_MODEL_BYTES as usize {
         return Err(VyError::Arg);

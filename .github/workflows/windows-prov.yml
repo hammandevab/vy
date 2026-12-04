@@ -2,7 +2,7 @@
 # Hopp med sprites, Hopp 3D och Tassar i en mapp, med en .cmd för varje
 # (tools/windows_prov/), och en som öppnar Tassar från den publika servern. Den för referenssidan sparar klientens logg och säger
 # på svenska vem som ritade sidan, grafikkortet eller processorn; den för
-# Hopp 3D vem som ritade 3D-lagret (SPEC-D.7.7, SPEC-D.7.8) och hur lång tid
+# Hopp 3D vem som ritade 3D-lagret (SPEC-11.3.3, SPEC-11.3.4) och hur lång tid
 # bilderna tog i fönstrets tråd.
 #
 # Det är till för att pröva GL-vägen på en riktig dator med ett riktigt
@@ -103,7 +103,7 @@ jobs:
       # The package opens in the client on this machine: the first frame,
       # headless, with the reference raster. Hopp 3D after 1 000 ticks,
       # when its first course is built and the world shows: headless, the
-      # layer is always drawn (SPEC-D.7.8). Tassar after 30, when its
+      # layer is always drawn (SPEC-11.3.4). Tassar after 30, when its
       # garden is built; its card never stops asking for frames.
       - name: The page opens
         run: |
@@ -171,9 +171,9 @@ jobs:
           )
           $cases = @(
             @{ want = 0; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: GL failed (context lost); presenting on the CPU') },
-            @{ want = 1; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: GL cannot draw the 3D layer (no 4 x multisampled framebuffer: 0x8CD6); the CPU draws it only when it is light (SPEC-D.7.8)', 'vy-shell: 3D layer left out, too heavy to draw without a GPU (SPEC-D.7.8)') },
+            @{ want = 1; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: GL cannot draw the 3D layer (no 4 x multisampled framebuffer: 0x8CD6); the CPU draws it only when it is light (SPEC-11.3.4)', 'vy-shell: 3D layer left out, too heavy to draw without a GPU (SPEC-11.3.4)') },
             @{ want = 2; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: 3D layer on the GPU: 100 frames after the first; charge median 1.1 ms, 95 % within 1.9 ms; the whole page median 2.3 ms, 95 % within 3.0 ms, slowest 9.0 ms; the first frame 412.0 ms, shaders and uploads included; in the window''s thread, not the GPU''s own time') },
-            @{ want = 3; log = @('vy-shell: presentation: softbuffer, damage only; GL not used (no context); raster: the fast software path', 'vy-shell: 3D layer left out, too heavy to draw without a GPU (SPEC-D.7.8)') },
+            @{ want = 3; log = @('vy-shell: presentation: softbuffer, damage only; GL not used (no context); raster: the fast software path', 'vy-shell: 3D layer left out, too heavy to draw without a GPU (SPEC-11.3.4)') },
             @{ want = 4; log = @('vy-shell: 3D layer drawn by the CPU') },
             @{ want = 5; log = @('') }
           )

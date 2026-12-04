@@ -2094,12 +2094,12 @@ pub enum LayerFate {
     /// Drawn, all of it or as much as fits in the budget (SPEC-D.4.1).
     Drawn,
     /// Left out, as a window without a GPU leaves out a heavy one
-    /// (SPEC-D.7.8): the page needs a GPU.
+    /// (SPEC-11.3.4): the page needs a GPU.
     LeftOut,
 }
 
 /// [`render`], but a 3D layer charged more than `limit` units is left out
-/// (SPEC-D.7.8): its area is the scene's clear colour, and the rest of the
+/// (SPEC-11.3.4): its area is the scene's clear colour, and the rest of the
 /// list is drawn and reported as if it had been drawn. A window without a
 /// GPU draws with the window's pixels as the limit; `None` draws every
 /// layer, as headless rendering does.
@@ -2828,6 +2828,36 @@ pub(crate) mod tests {
                 assert!(p.row(py, sh) < sh as usize);
             }
         }
+    }
+
+    /// SPEC-D.3.2: from the edges on, everything is counted exactly in
+    /// integers, not in `f32`. Far out, where an `f32` no longer holds
+    /// sixteenths, the edge is still the floor of the exact number: for a
+    /// sprite from -687 879.125, 689 123.5625 wide at scale 1.5, the left
+    /// edge is -16 509 099 sixteenths (in `f32` arithmetic it comes out
+    /// as -16 509 098), and with it pixel column 352 takes column 8180 of
+    /// a source 8192 wide, not 8179. The product behind that column does
+    /// not fit in 32 bits (granskning före frysningen, sprites, bör 1;
+    /// the numbers are worked out outside this code).
+    #[test]
+    fn spec_d_3_2_the_integers_are_exact_far_out() {
+        // Both are sums an `f32` holds exactly: 23 and 24 bits.
+        let (x, w) = (-(687_879.0f32 + 0.125), 689_123.0f32 + 0.5625);
+        assert_eq!(
+            (f64::from(x), f64::from(w)),
+            (-687_879.125, 689_123.562_5),
+            "the witness's numbers"
+        );
+        let p = SpritePlace::new(x, 0.0, w, 1.0, 1.5, 2048, 4).unwrap();
+        assert_eq!((p.l, p.r), (-16_509_099, 29_867), "the edges, exactly");
+        assert_eq!((p.px0, p.px1), (0, 1867));
+        assert_eq!(p.column(352, 8192), 8180, "the column of pixel 352");
+        let product = (16 * 352 + 8 - p.l) * 8192;
+        assert_eq!(product, 135_288_741_888);
+        assert!(product > i64::from(u32::MAX), "it would fit in 32 bits");
+        // The walk a shader is given agrees.
+        let walk = p.walk_x(352, 8192);
+        assert_eq!(walk.first, 8180);
     }
 
     /// SPEC-D.3.2: the M3 rasterizer, which computes the rule on its own,

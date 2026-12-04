@@ -398,6 +398,13 @@ pub mod m3 {
     /// Least `shadow_r` and `shadow_reach` of a `SCENE`, 2^-20
     /// (SPEC-D.6.1): the sun's view divides by them.
     pub const MIN_SHADOW_SIZE: f32 = 1.0 / 1_048_576.0;
+    /// Least `near` of a `SCENE`, 2^-20 (SPEC-D.6.1): the window divides
+    /// by a depth that is at least `near`, and with this floor and
+    /// [`MAX_MAGNITUDE`] no point lands at infinity.
+    pub const MIN_NEAR: f32 = 1.0 / 1_048_576.0;
+    /// The last id `m3_model` gives, 2^31 - 1 (SPEC-D.5.1): an id is
+    /// returned as an `i32`, and a greater one would read as an error.
+    pub const LAST_MODEL_ID: u32 = i32::MAX as u32;
     /// Bytes `dl_scene` reads: the 43 `f32` of `SCENE` (SPEC-D.5.3).
     pub const SCENE_ARG_BYTES: u32 = 172;
     /// Bytes `dl_mesh` reads (SPEC-D.5.4).

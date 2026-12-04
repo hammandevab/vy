@@ -168,7 +168,7 @@ Varje steg får grindarna och en granskningssida.
   anropar annars en funktion för varje) och räknar modellerna på flera trådar. Facits bild tar
   12 ms och en bild ur spelet 7,7 ms på två kärnor, mot 48,7 och 39,4 ms förut, med samma
   resultat. På ägarens dator med fler kärnor bör det bli några få ms.
-- **Fönstret utan grafikkort** (ägarens beslut den 2 december, SPEC-D.7.8). Förut hade
+- **Fönstret utan grafikkort** (ägarens beslut den 2 december; meningen var då SPEC-D.7.8 och är sedan den 4 december SPEC-11.3.4). Förut hade
   huvudprocessen inga modeller, och lagret var bara bakgrundsfärgen. Med modellerna där skulle
   referensen rita hela världen i fönstrets tråd: omkring en bild per sekund för Hopp 3D, och upp
   till 15 s för en sida strax under budgeten. Nu ritar ett fönster utan grafikkort lagret bara när
@@ -180,7 +180,7 @@ Varje steg får grindarna och en granskningssida.
   - Det gäller macOS, som saknar GL-väg, och Windows och Linux utan grafikkort. Ett fönster vars
     GL inte kan rita lagret (för gammal version, eller en duk större än texturerna) gör likadant.
   - Hopp 3D:s värld i 800 × 600 är tyngre än gränsen och visas alltså inte utan grafikkort
-    (`spec_d_7_8_the_window_leaves_a_heavy_world_out_and_says_so`).
+    (`spec_11_3_4_the_window_leaves_a_heavy_world_out_and_says_so`).
 - **Minnet i huvudprocessen** (granskning 0037, fynd 3).
   - Bildernas mindre storlekar sparas utan en kopia av bilden själv: de är en fjärdedel av
     bildens byte. De räknas inte mot `MAX_IMAGE_CACHE_BYTES`, så en flik har högst 1,25 gånger
@@ -192,7 +192,7 @@ Varje steg får grindarna och en granskningssida.
 
 - **Hopp 3D i provbygget.** `windows-prov.yml` bygger `hopp3d.vyp` med de fem bilderna, och
   `Spela Hopp 3D.cmd` öppnar det. När fönstret stängs säger det svarta fönstret vem som ritade
-  3D-lagret: grafikkortet, processorn, eller ingen (SPEC-D.7.8).
+  3D-lagret: grafikkortet, processorn, eller ingen (SPEC-11.3.4).
 - **Klientens rader.**
   - Fönstret skriver en rad på stderr första gången grafikkortet, processorn eller ingen ritar
     ett lager (`Shell::take_layer_line`). Ett lager som ingen ritar, för att listan bryter mot

@@ -126,7 +126,7 @@ impl Drawn<'_> {
     }
 }
 
-/// What a layer is charged against the raster budget (SPEC-D.4.1).
+/// What a layer is charged against the raster budget (SPEC-9.3.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Charge {
     /// The layer's first `meshes` meshes fit and are drawn.
@@ -157,7 +157,7 @@ fn to_map(v: [f32; 3]) -> [f64; 2] {
     ]
 }
 
-/// The pixels of the box round `p` in a `w` x `h` window (SPEC-D.4.1).
+/// The pixels of the box round `p` in a `w` x `h` window (SPEC-9.3.3).
 fn box_units(p: &[[f64; 2]], w: usize, h: usize) -> u64 {
     let (x0, x1, y0, y1) = bounds(p, w, h);
     (x1.saturating_sub(x0) as u64) * (y1.saturating_sub(y0) as u64)
@@ -189,7 +189,8 @@ fn tri_units(
 }
 
 /// What `layer` is charged in a `w` x `h` window at scale `scale` with
-/// `budget` units, and how many of its meshes fit (SPEC-D.4.1): per `MESH`
+/// `budget` units, and how many of its meshes fit (SPEC-D.4.1, by the
+/// client's own measure, SPEC-9.3.3): per `MESH`
 /// a unit per pixel of the box in the window round each polygon that
 /// clipping one of its triangles gives, and when it casts a shadow a unit
 /// per texel of the box round it in the shadow map, and [`OP_UNITS`] for
@@ -1097,7 +1098,7 @@ mod tests {
     /// [`bounds`]'s: at integers and halves, just off them, far out on
     /// both sides and at the window's edges.
     #[test]
-    fn spec_d_4_1_a_points_box_is_the_bounds_of_it() {
+    fn spec_9_3_3_a_points_box_is_the_bounds_of_it() {
         let mut values = vec![
             0.0,
             -0.0,
@@ -1607,11 +1608,11 @@ mod tests {
         }
     }
 
-    /// SPEC-D.4.1: a mesh costs the pixels of its triangles' boxes in the
+    /// SPEC-9.3.3: a mesh costs the pixels of its triangles' boxes in the
     /// window, and when it casts a shadow their texels in the shadow map,
     /// besides its op; a mesh that does not fit is not drawn.
     #[test]
-    fn spec_d_4_1_the_layer_is_charged_by_its_boxes() {
+    fn spec_9_3_3_the_layer_is_charged_by_its_boxes() {
         let mut images = ImageCache::empty(0);
         images.models.add(wall(5.0, [255; 3])).unwrap();
         let charged = |flags: i32, budget: u64| {
@@ -1646,13 +1647,13 @@ mod tests {
         );
     }
 
-    /// SPEC-D.4.1, SPEC-D.7.1: a triangle that reaches behind `near` is
+    /// SPEC-9.3.3, SPEC-D.7.1: a triangle that reaches behind `near` is
     /// charged the box round the polygon clipping leaves of it (review
     /// 0035, finding 3): here the corners (37.3, 16), (48, 16), (16, -16)
     /// and (16, -5.3), whose box in the 32 x 32 window is columns 16 to 31
     /// and rows 0 to 16.
     #[test]
-    fn spec_d_4_1_a_clipped_triangle_is_charged_its_polygon() {
+    fn spec_9_3_3_a_clipped_triangle_is_charged_its_polygon() {
         let mut images = ImageCache::empty(0);
         let tri = model(
             vec![[0.0, 0.0, 0.25], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]],
@@ -1700,7 +1701,7 @@ mod tests {
         assert_eq!(out.image.pixel(16, 16), Some([120, 0, 71, 255]));
     }
 
-    /// SPEC-D.4.1, review 0034 finding 2: a million triangles that each
+    /// SPEC-D.4.1, SPEC-9.3.3, review 0034 finding 2: a million triangles that each
     /// cover the whole window cost hours in the reference without the
     /// budget. Their first mesh alone is a thousand boxes of 1280 x 800,
     /// more than the budget holds, so the layer draws nothing and the
@@ -1856,6 +1857,289 @@ mod tests {
         };
         assert_eq!(drawn(8.0).pixel(16, 16), Some([128, 128, 128, 255]));
         assert_ne!(drawn(1.0).pixel(16, 16), Some([128, 128, 128, 255]));
+    }
+
+    /// SPEC-D.7.3: which way the picture lies. A 32 x 32 image over the
+    /// 32 x 32 window, one point a pixel: `(u, v) = (0, 0)` is the upper
+    /// left corner of the image's upper left point, `u` grows to the right
+    /// and `v` downwards, and a point's middle is at its half, so pixel
+    /// `(i, j)` is exactly point `(i, j)`. The image's alpha is not read;
+    /// and with no image the mesh is its own colour, as under a white one.
+    #[test]
+    fn spec_d_7_3_the_picture_lies_from_its_upper_left_and_has_no_alpha() {
+        let mut data = Vec::new();
+        for j in 0..32u32 {
+            for i in 0..32u32 {
+                // Red by the column, green by the row, and an alpha that
+                // would show if it were read.
+                data.extend([(i * 8) as u8, (j * 8) as u8, 77, ((i + j) * 4) as u8]);
+            }
+        }
+        let img = RgbaImage {
+            width: 32,
+            height: 32,
+            data,
+        };
+        // The window's corners at distance 1, upper left first.
+        let over = model(
+            vec![
+                [-0.5, 0.5, 1.0],
+                [0.5, 0.5, 1.0],
+                [0.5, -0.5, 1.0],
+                [-0.5, -0.5, 1.0],
+            ],
+            vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            vec![0, 1, 2, 0, 2, 3],
+        );
+        let drawn = |image: u16| {
+            let mut images = ImageCache::empty(2);
+            assert!(images.set_decoded(1, img.clone()));
+            images.models.add(over.clone()).unwrap();
+            let mut m = mesh(1, m3::UNLIT);
+            m.image = image;
+            let bytes = list_of(&scene(), &[m], |_| {});
+            crate::raster::render(&bytes, 32, 32, 1.0, &mut TextEngine::new(), &images)
+                .unwrap()
+                .image
+        };
+        let with = drawn(1);
+        for (i, j) in [(0u32, 0u32), (31, 0), (0, 31), (31, 31), (5, 20), (20, 5)] {
+            assert_eq!(
+                with.pixel(i, j),
+                Some([(i * 8) as u8, (j * 8) as u8, 77, 255]),
+                "pixel ({i}, {j}) is not point ({i}, {j}) of the image"
+            );
+        }
+        assert_eq!(
+            drawn(0).pixel(5, 20),
+            Some([255, 255, 255, 255]),
+            "a mesh without an image is not its own colour"
+        );
+    }
+
+    /// SPEC-D.7.4: the sky lights what faces up and the ground what faces
+    /// down, half each what faces the horizon. With the sun dark, a white
+    /// floor is the sky's colour, a white ceiling the ground's, and a
+    /// white wall the mean of the two.
+    #[test]
+    fn spec_d_7_4_the_sky_is_above_and_the_ground_below() {
+        let mut sc = scene();
+        sc.sun = [0.0; 3];
+        sc.sky = [0.6, 0.4, 0.2];
+        sc.ground = [0.12, 0.32, 0.52];
+        // A floor one below the eye and a ceiling one above, from 2 to 8
+        // ahead, and a wall across at 9.
+        let level = |y: f32, n: [f32; 3]| {
+            quad(
+                [[-9.0, y, 2.0], [9.0, y, 2.0], [9.0, y, 8.0], [-9.0, y, 8.0]],
+                n,
+                [255; 3],
+            )
+        };
+        let img = draw_list(
+            &sc,
+            vec![
+                level(-1.0, [0.0, 1.0, 0.0]),
+                level(1.0, [0.0, -1.0, 0.0]),
+                wall(9.0, [255; 3]),
+            ],
+            &[mesh(1, 0), mesh(2, 0), mesh(3, 0)],
+            |_| {},
+        );
+        // A row 8.5 pixels under the middle sees the floor at 32 / 8.5 =
+        // 3.8 ahead, and the same over it the ceiling; the middle the wall.
+        assert_eq!(
+            img.pixel(16, 24),
+            Some([153, 102, 51, 255]),
+            "a floor is lit by the sky alone"
+        );
+        assert_eq!(
+            img.pixel(16, 7),
+            Some([31, 82, 133, 255]),
+            "a ceiling is lit by the ground alone"
+        );
+        assert_eq!(
+            img.pixel(16, 16),
+            Some([92, 92, 92, 255]),
+            "a wall is lit by half of each"
+        );
+    }
+
+    /// SPEC-D.7.4: where the eye is. The highlight is taken halfway
+    /// between the sun and the direction from the point to the eye, and
+    /// the eye is at -Rᵀ·t of `view` = [R | t]: for a view that turns the
+    /// world a quarter and doubles it, that is not where the lines of
+    /// sight meet, and the rule is the formula. The wall faces a sun
+    /// behind the eye; twelve pixels right of the middle the highlight is
+    /// what the formula gives, far from what the meeting point would.
+    #[test]
+    fn spec_d_7_4_the_eye_is_where_the_formula_says() {
+        let mut sc = scene();
+        // e = 2·R·p + t, with R turning world x into the line of sight
+        // and world z into the eye's left, and t four ahead.
+        sc.view = [0.0, 0.0, -2.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0, 4.0];
+        sc.sun_dir = [-1.0, 0.0, 0.0];
+        // A wall across world x = 0.5, at 5 along the line of sight.
+        let across = quad(
+            [
+                [0.5, -9.0, 9.0],
+                [0.5, -9.0, -9.0],
+                [0.5, 9.0, -9.0],
+                [0.5, 9.0, 9.0],
+            ],
+            [-1.0, 0.0, 0.0],
+            [128; 3],
+        );
+        let mut glossy = mesh(1, 0);
+        glossy.gloss = 1.0;
+        let img = draw_list(&sc, vec![across], &[glossy], |_| {});
+        // The middle of pixel (28, 16): 12.5 right and half a pixel down.
+        let e = [5.0 * 12.5 / 32.0, -5.0 * 0.5 / 32.0, 5.0f64];
+        let p = [(e[2] - 4.0) / 2.0, e[1] / 2.0, -e[0] / 2.0];
+        let colour = |eye: [f64; 3]| {
+            let v = [eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]];
+            let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            let h = [v[0] / len - 1.0, v[1] / len, v[2] / len];
+            let hl = (h[0] * h[0] + h[1] * h[1] + h[2] * h[2]).sqrt();
+            let nh = -h[0] / hl;
+            (128.0 / 255.0 * 0.75 + 0.5 * nh.powi(128)) * 255.0
+        };
+        // -Rᵀ·t with R the view's first three columns: (-8, 0, 0). The
+        // lines of sight meet at (-2, 0, 0).
+        let (want, meeting) = (colour([-8.0, 0.0, 0.0]), colour([-2.0, 0.0, 0.0]));
+        assert!((want - meeting).abs() > 50.0, "{want} {meeting}");
+        let got = f64::from(img.pixel(28, 16).unwrap()[0]);
+        assert!(
+            (got - want).abs() <= 1.0,
+            "the highlight is {got}; the eye at -Rᵀ·t gives {want}, the meeting point {meeting}"
+        );
+    }
+
+    /// SPEC-D.7.6: the fog is by depth along the line of sight, not by
+    /// distance from the eye. A wall across at 5 is at the same depth in
+    /// every pixel, and with fog from 0 to 10 it is half fog everywhere:
+    /// in the corner, where it is 5.8 from the eye, as in the middle.
+    #[test]
+    fn spec_d_7_6_fog_is_by_depth_not_by_distance() {
+        let mut sc = scene();
+        sc.fog_start = 0.0;
+        sc.fog_full = 10.0;
+        sc.fog_most = 1.0;
+        let img = draw_list(
+            &sc,
+            vec![wall(5.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            |_| {},
+        );
+        for at in [(16, 16), (1, 1), (30, 2), (2, 30)] {
+            assert_eq!(
+                img.pixel(at.0, at.1),
+                Some([128, 128, 255, 255]),
+                "the fog at {at:?}"
+            );
+        }
+    }
+
+    /// SPEC-D.7.3: between two sizes the picture is blended by what is
+    /// left of λ. A 2 x 2 image drawn at one and a half points a pixel
+    /// has λ = log2 1.5 = 0.585: 0.415 of the image itself and 0.585 of
+    /// its 1 x 1 size, the grey mean of its four points. The middle of
+    /// pixel (16, 16) is the middle of the white point, and that of
+    /// (17, 16) halfway between the blue and the white.
+    #[test]
+    fn spec_d_7_3_two_sizes_are_blended_by_the_rest_of_lambda() {
+        let img = RgbaImage {
+            width: 2,
+            height: 2,
+            data: vec![
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+            ],
+        };
+        // u · 2 = 1.5 · x + 0.75 over the window's 32 columns, v likewise.
+        let (lo, hi) = (0.375, (1.5 * 32.0 + 0.75) / 2.0);
+        let over = model(
+            vec![
+                [-0.5, 0.5, 1.0],
+                [0.5, 0.5, 1.0],
+                [0.5, -0.5, 1.0],
+                [-0.5, -0.5, 1.0],
+            ],
+            vec![[lo, lo], [hi, lo], [hi, hi], [lo, hi]],
+            vec![0, 1, 2, 0, 2, 3],
+        );
+        let mut images = ImageCache::empty(2);
+        assert!(images.set_decoded(1, img));
+        images.models.add(over).unwrap();
+        let mut m = mesh(1, m3::UNLIT);
+        m.image = 1;
+        let bytes = list_of(&scene(), &[m], |_| {});
+        let drawn = crate::raster::render(&bytes, 32, 32, 1.0, &mut TextEngine::new(), &images)
+            .unwrap()
+            .image;
+        let rest = 1.5f64.log2();
+        let blend = |own: f64| (own + (128.0 - own) * rest).round() as u8;
+        assert_eq!((blend(255.0), blend(127.5)), (181, 128));
+        assert_eq!(
+            drawn.pixel(16, 16),
+            Some([181, 181, 181, 255]),
+            "the white point, and 0.585 of the grey size"
+        );
+        assert_eq!(
+            drawn.pixel(17, 16),
+            Some([128, 128, 181, 255]),
+            "between the blue and the white point, and 0.585 of the grey size"
+        );
+    }
+
+    /// SPEC-D.7.5: the two numbers of the shadow. A point is moved 2.8
+    /// texels of the map along its normal before it is looked up, and is
+    /// lit when it is at most `shadow_reach` / 1000 behind what the map
+    /// holds. Under a sun straight above, a floor that casts and receives
+    /// is not in its own shadow, and a sheet just over it shades it only
+    /// from higher up than the two together: with a radius of 10 and a
+    /// reach of 20 that is 0.0137 + 0.02, with 40 and 2 it is 0.0547 +
+    /// 0.002. The eye is under the floor and sees its underside, which is
+    /// lit as its normal says.
+    #[test]
+    fn spec_d_7_5_the_offset_and_the_margin_of_the_shadow() {
+        let level = |y: f32| {
+            quad(
+                [[-9.0, y, 2.0], [9.0, y, 2.0], [9.0, y, 8.0], [-9.0, y, 8.0]],
+                [0.0, 1.0, 0.0],
+                [255; 3],
+            )
+        };
+        let floor_under = |radius: f32, reach: f32, over: f32| {
+            let mut sc = scene();
+            sc.sun_dir = [0.0, 1.0, 0.0];
+            sc.shadow_centre = [0.0, 1.0, 5.0];
+            sc.shadow_radius = radius;
+            sc.shadow_reach = reach;
+            let img = draw_list(
+                &sc,
+                vec![level(1.0), level(1.0 + over)],
+                &[mesh(1, m3::CASTS | m3::RECEIVES), mesh(2, m3::CASTS)],
+                |_| {},
+            );
+            img.pixel(16, 7).unwrap()
+        };
+        // Sky on what faces up, and the sun: 0.25 + 0.5; without it 0.25.
+        let (lit, shaded) = ([191, 191, 191, 255], [64, 64, 64, 255]);
+        for (radius, reach, under, past) in [(10.0, 20.0, 0.031, 0.036), (40.0, 2.0, 0.054, 0.059)]
+        {
+            let at = 2.8 * radius / 2048.0 + reach / 1000.0;
+            assert!(under < at && at < past, "{at}");
+            assert_eq!(
+                floor_under(radius, reach, under),
+                lit,
+                "radius {radius}, reach {reach}: a sheet {under} over the floor shades it"
+            );
+            assert_eq!(
+                floor_under(radius, reach, past),
+                shaded,
+                "radius {radius}, reach {reach}: a sheet {past} over the floor does not shade it"
+            );
+        }
     }
 
     /// SPEC-D.7.4: the normal goes through the cofactor matrix. A wall
@@ -2093,13 +2377,13 @@ mod tests {
         assert_eq!(img.pixel(20, 16), Some([51, 51, 51, 255]), "two of four");
     }
 
-    /// SPEC-D.7.8: a window without a GPU draws a layer charged no more
+    /// SPEC-11.3.4: a window without a GPU draws a layer charged no more
     /// units than it has pixels and leaves a heavier one out: its area is
     /// the clear colour, the list's 2D part is drawn over it, and the
     /// report is the one with the layer drawn. Headless rendering draws
     /// every layer.
     #[test]
-    fn spec_d_7_8_a_window_without_a_gpu_leaves_a_heavy_layer_out() {
+    fn spec_11_3_4_a_window_without_a_gpu_leaves_a_heavy_layer_out() {
         let mut images = ImageCache::empty(0);
         images.models.add(wall(5.0, [255, 0, 0])).unwrap();
         let mut sc = scene();

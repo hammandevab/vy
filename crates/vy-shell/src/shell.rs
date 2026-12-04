@@ -111,7 +111,7 @@ pub enum Incoming {
 }
 
 /// Who drew the 3D layer of the page the window drew last (SPEC-D.7.7,
-/// SPEC-D.7.8): the window says each once on stderr
+/// SPEC-11.3.4): the window says each once on stderr
 /// ([`Shell::take_layer_line`]), and the Windows test build reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayerDrawer {
@@ -119,7 +119,7 @@ pub enum LayerDrawer {
     Gpu,
     /// The CPU's reference.
     Cpu,
-    /// Nobody: too heavy to draw without a GPU (SPEC-D.7.8).
+    /// Nobody: too heavy to draw without a GPU (SPEC-11.3.4).
     LeftOut,
 }
 
@@ -129,7 +129,7 @@ impl LayerDrawer {
         match self {
             Self::Gpu => "3D layer drawn by the GPU",
             Self::Cpu => "3D layer drawn by the CPU",
-            Self::LeftOut => "3D layer left out, too heavy to draw without a GPU (SPEC-D.7.8)",
+            Self::LeftOut => "3D layer left out, too heavy to draw without a GPU (SPEC-11.3.4)",
         }
     }
 }
@@ -226,7 +226,7 @@ struct Tab {
     sem: Vec<SemNode>,
     has_tree: Option<bool>,
     /// The page's last frame was drawn without its 3D layer, for want of
-    /// a GPU (SPEC-D.7.8): the chrome says so.
+    /// a GPU (SPEC-11.3.4): the chrome says so.
     layer_left_out: bool,
     /// The tab's log has said so, once a page.
     layer_left_out_logged: bool,
@@ -607,7 +607,7 @@ pub struct Shell {
     /// [`Shell::page_layer`] says what to draw there.
     page_layer: bool,
     /// The pages are drawn in a window, which draws a 3D layer without a
-    /// GPU only when it is light (SPEC-D.7.8); headless, every layer is
+    /// GPU only when it is light (SPEC-11.3.4); headless, every layer is
     /// drawn.
     light_layers: bool,
     /// Who drew the 3D layer of the last page frame drawn; `None` when
@@ -2463,7 +2463,7 @@ impl Shell {
         }
     }
 
-    /// The shell draws for a window (SPEC-D.7.8): a page's 3D layer drawn
+    /// The shell draws for a window (SPEC-11.3.4): a page's 3D layer drawn
     /// without a GPU is drawn only when it is light, and the chrome says
     /// when it is left out. Headless shells, the conformance suite's
     /// among them, leave this off and draw every layer.
@@ -4764,7 +4764,7 @@ fn layer_drawer_of(tab: &Tab) -> Option<LayerDrawer> {
     }
 }
 
-/// Whether the page's last frame left its 3D layer out (SPEC-D.7.8), kept
+/// Whether the page's last frame left its 3D layer out (SPEC-11.3.4), kept
 /// for the chrome and said once a page in the tab's log. True when that
 /// changed, and the chrome with it.
 fn note_layer_left_out(tab: &mut Tab) -> bool {
@@ -4772,7 +4772,7 @@ fn note_layer_left_out(tab: &mut Tab) -> bool {
     if left_out && !tab.layer_left_out_logged {
         tab.layer_left_out_logged = true;
         tab.log(format!(
-            "[host] the page's 3D world is left out of frames too heavy to draw without a GPU (SPEC-D.7.8); the chrome says \"{}\"",
+            "[host] the page's 3D world is left out of frames too heavy to draw without a GPU (SPEC-11.3.4); the chrome says \"{}\"",
             chrome::NEEDS_GPU
         ));
     }

@@ -13,9 +13,9 @@ bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient sl
 | --- | --- | --- | --- |
 | 33 | `dl_sprite(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | display list (SPEC-D.2.1) |
 | 34 | `m3_model(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.1) |
-| 35 | `m3_drop(model: i32) -> i32` | `(i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.1) |
-| 36 | `dl_scene(ptr: i32) -> i32` | `(i32) -> i32` | display list, 3D-lagret (SPEC-D.4.2) |
-| 37 | `dl_mesh(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | display list, 3D-lagret (SPEC-D.4.2) |
+| 35 | `m3_drop(model: i32) -> i32` | `(i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.2) |
+| 36 | `dl_scene(ptr: i32) -> i32` | `(i32) -> i32` | display list, 3D-lagret (SPEC-D.5.3) |
+| 37 | `dl_mesh(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | display list, 3D-lagret (SPEC-D.5.4) |
 
 ## Display list-opkoder
 
@@ -31,3 +31,28 @@ bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient sl
 | --- | --- | --- |
 | `dl_sprite.flags` | 1 | spegla vågrätt (SPEC-D.3.3) |
 | `dl_sprite.flags` | 2 | spegla lodrätt (SPEC-D.3.3) |
+| `dl_mesh.flags` | 1 | `olyst`: utan ljus och skugga (SPEC-D.7.4) |
+| `dl_mesh.flags` | 2 | kastar skugga (SPEC-D.7.5) |
+| `dl_mesh.flags` | 4 | tar emot skugga (SPEC-D.7.5) |
+
+## Gränser (`vy_abi::m3`)
+
+| Konstant | Värde | Betydelse |
+| --- | --- | --- |
+| `MODEL_HEADER_BYTES` | 8 | en modells huvud: `n`, `k` (SPEC-D.5.1) |
+| `VERTEX_BYTES` | 36 | ett hörn (SPEC-D.5.1) |
+| `MAX_VERTICES` | 65536 | hörn i en modell (SPEC-D.5.1) |
+| `MAX_INDICES` | 3000000 | index i en modell (SPEC-D.5.1) |
+| `MAX_MODEL_BYTES` | 8359304 | största `len` till `m3_model` (SPEC-D.5.1) |
+| `MAX_MAGNITUDE` | 1048576 | största belopp av ett läge, en normal, en bildkoordinat, ett matristal eller ett scenvärde: 2^20 (SPEC-D.5.1, SPEC-D.5.4, SPEC-D.6.1) |
+| `LAST_MODEL_ID` | 2147483647 | det sista id `m3_model` ger: 2^31 − 1 (SPEC-D.5.1) |
+| `MAX_MODELS` | 4096 | levande modeller i en instans (SPEC-D.4.4) |
+| `MAX_MODELS_BYTES` | 67108864 | byte av levande modeller i en instans (SPEC-D.4.4) |
+| `MAX_MESHES` | 4096 | `MESH` i en lista (SPEC-D.4.3) |
+| `MAX_TRIANGLES` | 1000000 | trianglar i en listas modeller (SPEC-D.4.3) |
+| `MAX_LIST_VERTICES` | 1000000 | hörn i en listas modeller (SPEC-D.4.3) |
+| `SCENE_ARG_BYTES` | 172 | byte `dl_scene` läser (SPEC-D.5.3) |
+| `MESH_ARG_BYTES` | 72 | byte `dl_mesh` läser (SPEC-D.5.4) |
+| `MAX_IMAGE_SIDE` | 1024 | största sida av en bild på en `MESH` (SPEC-D.5.4) |
+| `MIN_NEAR, MIN_SHADOW_SIZE` | 9.536743e-7 | minsta `near`, `shadow_r` och `shadow_reach`: 2^-20 (SPEC-D.6.1) |
+| `SHADOW_MAP_SIDE` | 2048 | skuggkartans sida i texlar (SPEC-D.7.5) |

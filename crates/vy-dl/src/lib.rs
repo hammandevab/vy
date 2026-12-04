@@ -240,14 +240,14 @@ impl Scene {
     }
 
     /// True when every value is as SPEC-D.6.1 requires: finite with a
-    /// magnitude of at most 2^20, a positive focal length, `0 < near <
+    /// magnitude of at most 2^20, a positive focal length, `2^-20 ≤ near <
     /// far`, a sun direction that is not zero, colours in 0–2 (`clear` in
     /// 0–1), `0 ≤ fog_start < fog_full`, `0 ≤ fog_most ≤ 1`, and a shadow
     /// area with a positive radius and reach.
     pub fn is_valid(&self) -> bool {
         self.values().iter().all(|&v| within(v))
             && self.focal > 0.0
-            && 0.0 < self.near
+            && vy_abi::m3::MIN_NEAR <= self.near
             && self.near < self.far
             && self.sun_dir.iter().any(|&v| v != 0.0)
             && [self.sun, self.sky, self.ground, self.fog]
@@ -1290,12 +1290,16 @@ mod tests {
     #[test]
     fn spec_d_6_1_scene_values_are_checked() {
         assert!(hopp_scene().is_valid());
-        let broken: [fn(&mut Scene); 18] = [
+        let broken: [fn(&mut Scene); 20] = [
             |s| s.view[3] = f32::NAN,
             |s| s.view[0] = f32::INFINITY,
             |s| s.view[11] = 2.0e6,
             |s| s.focal = 0.0,
             |s| s.near = 0.0,
+            // Under 2^-20: the window would divide by it (granskning
+            // före frysningen, 3D-lagret, punkt 10).
+            |s| s.near = 0.9 / 1_048_576.0,
+            |s| s.near = 1.0e-38,
             |s| s.far = s.near,
             |s| s.sun_dir = [0.0; 3],
             |s| s.sun[1] = 2.5,
@@ -1324,6 +1328,9 @@ mod tests {
         // The least shadow area is valid.
         s.shadow_radius = vy_abi::m3::MIN_SHADOW_SIZE;
         s.shadow_reach = vy_abi::m3::MIN_SHADOW_SIZE;
+        assert!(s.is_valid());
+        // And the least near.
+        s.near = vy_abi::m3::MIN_NEAR;
         assert!(s.is_valid());
     }
 

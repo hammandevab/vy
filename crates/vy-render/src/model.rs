@@ -121,11 +121,12 @@ pub struct Models {
 
 impl Models {
     /// Makes `model` living with the next id, as `m3_model` does, or
-    /// `E_QUOTA` when the instance would hold more than SPEC-D.4.4 allows.
+    /// `E_QUOTA` when the instance would hold more than SPEC-D.4.4 allows
+    /// or has been given its last id (SPEC-D.5.1).
     pub fn add(&mut self, model: Model) -> Result<u32, i32> {
         if self.live.len() as u32 >= m3::MAX_MODELS
             || self.bytes.saturating_add(model.len) > m3::MAX_MODELS_BYTES
-            || self.last == u32::MAX
+            || self.last >= m3::LAST_MODEL_ID
         {
             return Err(err::E_QUOTA);
         }
@@ -141,6 +142,7 @@ impl Models {
     /// what it should be cannot make the main process hold more.
     pub fn insert(&mut self, id: u32, model: Arc<Model>) -> Result<(), i32> {
         if id <= self.last
+            || id > m3::LAST_MODEL_ID
             || self.live.len() as u32 >= m3::MAX_MODELS
             || self.bytes.saturating_add(model.len) > m3::MAX_MODELS_BYTES
         {
@@ -285,5 +287,40 @@ mod tests {
         fits.len = 4 << 20;
         assert!(models.add(fits).is_ok());
         assert_eq!(models.bytes(), 64 << 20);
+    }
+
+    /// SPEC-D.5.1: the last id is 2^31 - 1, so that no id reads as an
+    /// error code when `m3_model` returns it as an `i32`; after it the
+    /// instance gets `E_QUOTA`, whatever it has dropped. And the main
+    /// process takes no id past it from a tab.
+    #[test]
+    fn spec_d_5_1_the_last_id_is_the_greatest_that_is_not_negative() {
+        assert_eq!(m3::LAST_MODEL_ID, 2_147_483_647);
+        let mut models = Models::default();
+        // As far as an instance gets by uploading and dropping.
+        models
+            .insert(m3::LAST_MODEL_ID - 1, Arc::new(triangle()))
+            .unwrap();
+        let last = models.add(triangle()).unwrap();
+        assert_eq!(last, m3::LAST_MODEL_ID);
+        assert!(last as i32 > 0, "the id {last} reads as an error code");
+        assert_eq!(
+            models.add(triangle()),
+            Err(err::E_QUOTA),
+            "an id past 2^31 - 1 was given"
+        );
+        assert!(models.drop_model(last));
+        assert_eq!(
+            models.add(triangle()),
+            Err(err::E_QUOTA),
+            "ids are not given again after the last"
+        );
+        let mut main = Models::default();
+        assert_eq!(
+            main.insert(m3::LAST_MODEL_ID + 1, Arc::new(triangle())),
+            Err(err::E_QUOTA),
+            "the main process took an id no instance is given"
+        );
+        assert!(main.insert(m3::LAST_MODEL_ID, Arc::new(triangle())).is_ok());
     }
 }

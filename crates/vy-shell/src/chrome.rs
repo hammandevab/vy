@@ -180,7 +180,7 @@ impl Ask<'_> {
 }
 
 /// The marker of a page whose 3D world is left out for want of a GPU
-/// (SPEC-D.7.8).
+/// (SPEC-11.3.4).
 pub const NEEDS_GPU: &str = "3D: behöver grafikkort";
 
 /// Everything the chrome draws from.
@@ -213,7 +213,7 @@ pub struct View<'a> {
     /// The page has no semantic tree (SPEC-10.4.1).
     pub inaccessible: bool,
     /// The page's 3D layer was left out of its last frame for want of a
-    /// GPU (SPEC-D.7.8): the marker [`NEEDS_GPU`].
+    /// GPU (SPEC-11.3.4): the marker [`NEEDS_GPU`].
     pub needs_gpu: bool,
     /// The page is loading (the bar under the address row).
     pub loading: bool,
@@ -1319,10 +1319,10 @@ mod tests {
             .any(|t| t.starts_with("begränsat")));
     }
 
-    /// SPEC-D.7.8: a page whose 3D world was left out for want of a GPU
+    /// SPEC-11.3.4: a page whose 3D world was left out for want of a GPU
     /// has its marker in the address field.
     #[test]
-    fn spec_d_7_8_the_chrome_says_the_page_needs_a_gpu() {
+    fn spec_11_3_4_the_chrome_says_the_page_needs_a_gpu() {
         let mut text = TextEngine::new();
         let styles = Styles::register(&mut text);
         let tabs = vec![TabInfo {

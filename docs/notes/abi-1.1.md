@@ -9,7 +9,9 @@ Skrivet av byggagenten. Ersätter förslaget som låg här förut (`abi-1.1-fors
   frågade om inte en sådan sak lägger räkning i klienten som ska ligga i sidan, och det gör den.
   Fältet är struket: klienten väljer en källpixel per målpixel och gör inget med den.
 - **Ljud är inte med.** Det blir 1.2, efter en genomgång med ägaren.
-- **`MESH` är inte med.** Ägaren valde att sänka avgiften per byte i stället, se nedan.
+- **Förslagets `MESH` är inte med:** en opkod för trianglar i 2D. Ägaren valde att sänka avgiften
+  per byte i stället, se nedan. Den `MESH` som står i bilaga D i dag (SPEC-D.6.2) är en annan sak:
+  3D-lagrets, som kom senare (`docs/notes/3d-lager.md`).
 
 ## Vad som står i specen nu
 
@@ -28,8 +30,9 @@ klient släpps med ABI 1.1 före det**: en release är det som gör en opkod om�
   ett paket som kräver en nyare minor än den själv har, och en modul får bara importera det som
   finns i den version manifestet anger.
 
-Varje ny mening har minst ett test som körs (`tools/spec_trace.py`: 152 av 152). De tre
-ignorerade testerna i `cargo test --workspace -- --ignored` är de gamla; inget av dem gäller 1.1.
+Varje ny mening har minst ett test som körs (`tools/spec_trace.py`: 152 av 152 när det här
+skrevs, före 3D-lagret). De tre ignorerade testerna i `cargo test --workspace -- --ignored` var de
+gamla; inget av dem gällde 1.1. Läget inför frysningen står i `docs/notes/frysning-1.1.md`.
 
 ## Val som gjordes på vägen
 
