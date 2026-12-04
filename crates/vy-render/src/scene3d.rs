@@ -20,13 +20,14 @@ use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
 
 /// Where a pixel's four samples are, from its upper left corner, as GL's
-/// standard 4 x pattern lies in a window counted downwards (SPEC-D.7.2).
-pub const SAMPLES: [(f32, f32); 4] = [
-    (6.0 / 16.0, 14.0 / 16.0),
-    (14.0 / 16.0, 10.0 / 16.0),
-    (2.0 / 16.0, 6.0 / 16.0),
-    (10.0 / 16.0, 2.0 / 16.0),
-];
+/// standard 4 x pattern lies in a window counted downwards (SPEC-D.7.2):
+/// `vy_abi::m3::SAMPLES`, in pixels.
+pub const SAMPLES: [(f32, f32); 4] = [sample(0), sample(1), sample(2), sample(3)];
+
+const fn sample(i: usize) -> (f32, f32) {
+    let (x, y) = m3::SAMPLES[i];
+    (x as f32 / 16.0, y as f32 / 16.0)
+}
 
 const SHADOW: usize = m3::SHADOW_MAP_SIDE as usize;
 
@@ -522,6 +523,23 @@ fn norm3(v: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// `l` of SPEC-D.7.4: `sun_dir` normed. SPEC-D.6.1 lets `sun_dir` be any
+/// vector but zero, also one so short that its squared length is nothing
+/// in an `f32`; such a one is first made longer by a power of two, which
+/// changes no bit of its direction (granskning 0045, fynd 11). A vector of
+/// ordinary length is normed as before, bit for bit.
+pub(crate) fn sun_direction(d: [f32; 3]) -> [f32; 3] {
+    // 2^-40 and 2^100: the squares of what is left are well inside an f32.
+    const SHORT: f32 = 1.0 / 1_099_511_627_776.0;
+    const LONGER: f32 = 1_267_650_600_228_229_401_496_703_205_376.0;
+    let most = d[0].abs().max(d[1].abs()).max(d[2].abs());
+    if most < SHORT {
+        norm3(d.map(|v| v * LONGER))
+    } else {
+        norm3(d)
+    }
+}
+
 fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -557,14 +575,17 @@ pub(crate) fn eye_in_world(v: &[f32; 12]) -> [f32; 3] {
 }
 
 /// How far along the normal a point is moved before the shadow map is
-/// looked up, for a shadow area of `radius` (SPEC-D.7.5): 2.8 texels.
+/// looked up, for a shadow area of `radius` (SPEC-D.7.5): 2.8 times the
+/// radius over the map's side, which is 1.4 of the map's texels, since
+/// the map is two radii wide.
 pub(crate) fn shadow_offset(radius: f32) -> f32 {
-    2.8 * radius / SHADOW as f32
+    m3::SHADOW_OFFSET * radius / SHADOW as f32
 }
 
 /// The margin a point may be behind the shadow map's depth and still be
-/// lit (SPEC-D.7.5).
-pub(crate) const SHADOW_MARGIN: f32 = 0.0005;
+/// lit (SPEC-D.7.5): `shadow_reach` / 1000 in the world, which is half of
+/// a thousandth of the map's depth, since the map is two reaches deep.
+pub(crate) const SHADOW_MARGIN: f32 = 1.0 / m3::SHADOW_MARGIN_DIVISOR / 2.0;
 
 /// The sun's view (SPEC-D.7.5): world to the shadow map's [-1, 1]^3.
 pub(crate) struct Sun {
@@ -794,16 +815,18 @@ impl ShadowMap {
             (s[0] * SHADOW as f32).floor() as i64,
             (s[1] * SHADOW as f32).floor() as i64,
         );
+        // The 3 x 3 texels round the point's own.
+        let reach = i64::from(m3::SHADOW_TAPS) / 2;
         let mut lit = 0.0;
-        for dy in -1..=1 {
-            for dx in -1..=1 {
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
                 let (qx, qy) = ((x + dx).clamp(0, side - 1), (y + dy).clamp(0, side - 1));
                 if s[2] - margin <= self.depth[(qy * side + qx) as usize] {
                     lit += 1.0;
                 }
             }
         }
-        lit / 9.0
+        lit / (m3::SHADOW_TAPS * m3::SHADOW_TAPS) as f32
     }
 }
 
@@ -880,7 +903,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let sun = Sun::new(sc);
     let shadows = (drawn.iter().any(|d| d.casts()) && drawn.iter().any(|d| d.receives()))
         .then(|| ShadowMap::draw(drawn, &sun));
-    let l = norm3(sc.sun_dir);
+    let l = sun_direction(sc.sun_dir);
     let v = &sc.view;
     let eye_world = eye_in_world(v);
     let (near, far) = (sc.near, sc.far);
@@ -1032,7 +1055,9 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             });
                             if nl > 0.0 {
                                 let spec = mesh.gloss
-                                    * dot3(n, hv).max(0.0).powf(8.0 + 120.0 * mesh.gloss)
+                                    * dot3(n, hv).max(0.0).powf(
+                                        m3::GLOSS_EXPONENT.0 + m3::GLOSS_EXPONENT.1 * mesh.gloss,
+                                    )
                                     * s;
                                 for (ci, sun) in c.iter_mut().zip(sc.sun) {
                                     *ci += sun * spec;
@@ -1963,6 +1988,154 @@ mod tests {
             Some([92, 92, 92, 255]),
             "a wall is lit by half of each"
         );
+        // And in between by the height of the normal as it is, not by a
+        // step or a curve: a wall whose normal leans three in five up is
+        // lit 0.8 by the sky and 0.2 by the ground, and one that leans
+        // as much down the other way round.
+        for (ny, want) in [(0.6, [129, 98, 67, 255]), (-0.6, [55, 86, 116, 255])] {
+            let leaning = quad(
+                [
+                    [-9.0, -9.0, 9.0],
+                    [9.0, -9.0, 9.0],
+                    [9.0, 9.0, 9.0],
+                    [-9.0, 9.0, 9.0],
+                ],
+                [0.0, ny, -0.8],
+                [255; 3],
+            );
+            let img = draw_list(&sc, vec![leaning], &[mesh(1, 0)], |_| {});
+            assert_eq!(img.pixel(16, 16), Some(want), "a normal {ny} up");
+        }
+    }
+
+    /// SPEC-D.7.4: `l` is `sun_dir` normed, however short it is. A sun
+    /// direction too short for its squared length to be anything in an
+    /// `f32` lights the floor as the same direction of length one does,
+    /// to the byte; and so do a long one and a slanted one (granskning
+    /// 0045, fynd 11).
+    #[test]
+    fn spec_d_7_4_a_short_sun_is_still_a_direction() {
+        let floor = quad(
+            [
+                [-9.0, -1.0, 2.0],
+                [9.0, -1.0, 2.0],
+                [9.0, -1.0, 8.0],
+                [-9.0, -1.0, 8.0],
+            ],
+            [0.0, 1.0, 0.0],
+            [200, 150, 100],
+        );
+        let lit_by = |sun_dir: [f32; 3]| {
+            let mut sc = scene();
+            sc.sun_dir = sun_dir;
+            let mut m = mesh(1, 0);
+            m.gloss = 0.5;
+            draw_list(&sc, vec![floor.clone()], &[m], |_| {})
+        };
+        for (unit, same) in [
+            (
+                [0.0, 1.0, 0.0],
+                vec![[0.0, 1e-30, 0.0], [0.0, 1e-40, 0.0], [0.0, 1e6, 0.0]],
+            ),
+            (
+                [0.6, 0.8, 0.0],
+                vec![[3e-31, 4e-31, 0.0], [3e-40, 4e-40, 0.0], [3e5, 4e5, 0.0]],
+            ),
+        ] {
+            let want = lit_by(unit);
+            assert_ne!(
+                want.pixel(16, 24),
+                lit_by([0.0, -1.0, 0.0]).pixel(16, 24),
+                "the sun lights the floor"
+            );
+            for d in same {
+                let got = lit_by(d);
+                let off = got
+                    .data
+                    .iter()
+                    .zip(&want.data)
+                    .map(|(a, b)| a.abs_diff(*b))
+                    .max();
+                assert!(
+                    off <= Some(1),
+                    "sun_dir {d:?} is off by {off:?} from {unit:?}"
+                );
+            }
+        }
+        // A direction of ordinary length is normed as it always was.
+        for d in [[0.0f32, 0.0, -1.0], [0.3, 0.8, 0.5], [-2.0, 7.0, 0.25]] {
+            assert_eq!(sun_direction(d), norm3(d));
+        }
+        assert_eq!(sun_direction([0.0, 1e-40, 0.0]), [0.0, 1.0, 0.0]);
+        assert_eq!(sun_direction([0.0, 0.0, -1e-30]), [0.0, 0.0, -1.0]);
+    }
+
+    /// SPEC-D.7.3: `ρ` is the greatest of the two lengths, not the least.
+    /// A 4 x 4 image of black and white columns drawn just under four of
+    /// its points to a pixel across and one to a pixel down has λ = log2
+    /// 3.875 = 1.95, its 2 x 2 and 1 x 1 sizes, which are both grey all
+    /// over; by the lesser length it would be read as it is, in black
+    /// and white, at a place in the image that drifts from pixel to
+    /// pixel.
+    #[test]
+    fn spec_d_7_3_the_size_follows_the_greater_stretch() {
+        let img = RgbaImage {
+            width: 4,
+            height: 4,
+            data: (0..16)
+                .flat_map(|i| if i % 2 == 0 { [0, 0, 0, 255] } else { [255; 4] })
+                .collect(),
+        };
+        // u goes 31 times round the image over the 32 pixels across, v a
+        // quarter round for every pixel down.
+        let over = model(
+            vec![
+                [-0.5, 0.5, 1.0],
+                [0.5, 0.5, 1.0],
+                [0.5, -0.5, 1.0],
+                [-0.5, -0.5, 1.0],
+            ],
+            vec![[0.0, 0.0], [31.0, 0.0], [31.0, 8.0], [0.0, 8.0]],
+            vec![0, 1, 2, 0, 2, 3],
+        );
+        let mut images = ImageCache::empty(2);
+        assert!(images.set_decoded(1, img));
+        images.models.add(over).unwrap();
+        let mut m = mesh(1, m3::UNLIT);
+        m.image = 1;
+        let bytes = list_of(&scene(), &[m], |_| {});
+        let drawn = crate::raster::render(&bytes, 32, 32, 1.0, &mut TextEngine::new(), &images)
+            .unwrap()
+            .image;
+        for x in 0..32 {
+            assert_eq!(
+                drawn.pixel(x, 16),
+                Some([128, 128, 128, 255]),
+                "pixel {x} of row 16 is not of the image's smaller sizes"
+            );
+        }
+    }
+
+    /// SPEC-D.7.2, SPEC-D.7.5: the numbers of the rules are the ones of
+    /// `vy_abi::m3`, which the listing of ABI 1.1 holds, and they come
+    /// out as the rules have them: the four samples, a point moved 2.8
+    /// radii over the map's side, and a margin of a thousandth of the
+    /// reach, which is half a thousandth of the map's depth.
+    #[test]
+    fn spec_d_7_5_the_numbers_are_the_abis() {
+        assert_eq!(
+            SAMPLES,
+            [
+                (6.0 / 16.0, 14.0 / 16.0),
+                (14.0 / 16.0, 10.0 / 16.0),
+                (2.0 / 16.0, 6.0 / 16.0),
+                (10.0 / 16.0, 2.0 / 16.0),
+            ]
+        );
+        assert_eq!(SHADOW, 2048);
+        assert_eq!(shadow_offset(2048.0), 2.8);
+        assert_eq!(shadow_offset(10.0), 2.8 * 10.0 / 2048.0);
+        assert_eq!(SHADOW_MARGIN, 0.0005);
     }
 
     /// SPEC-D.7.4: where the eye is. The highlight is taken halfway
@@ -2092,7 +2265,7 @@ mod tests {
     }
 
     /// SPEC-D.7.5: the two numbers of the shadow. A point is moved 2.8
-    /// texels of the map along its normal before it is looked up, and is
+    /// radii over the map's side along its normal before it is looked up, and is
     /// lit when it is at most `shadow_reach` / 1000 behind what the map
     /// holds. Under a sun straight above, a floor that casts and receives
     /// is not in its own shadow, and a sheet just over it shades it only
@@ -2378,10 +2551,11 @@ mod tests {
     }
 
     /// SPEC-11.3.4: a window without a GPU draws a layer charged no more
-    /// units than it has pixels and leaves a heavier one out: its area is
-    /// the clear colour, the list's 2D part is drawn over it, and the
-    /// report is the one with the layer drawn. Headless rendering draws
-    /// every layer.
+    /// units than it has pixels and leaves a heavier one out. SPEC-D.7.8,
+    /// what the appendix lets it do and what a page then sees: the
+    /// layer's area is the clear colour, the list's 2D part is drawn over
+    /// it, and the report is the one with the layer drawn. Headless
+    /// rendering draws every layer.
     #[test]
     fn spec_11_3_4_a_window_without_a_gpu_leaves_a_heavy_layer_out() {
         let mut images = ImageCache::empty(0);

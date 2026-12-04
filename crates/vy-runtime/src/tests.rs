@@ -5170,11 +5170,15 @@ fn spec_d_4_3_dl_mesh_counts_the_lists_vertices() {
     assert_eq!(m3_call(&mut rt, 5, id, 1), err::E_DL_FULL);
 }
 
-/// SPEC-D.4.5: a model is charged by the byte; a `SCENE` and a `MESH`
-/// their bytes at the draw rate, and a `MESH` by the triangle more. How
-/// much is this client's own (4 a byte, 8 a triangle).
+/// SPEC-9.3.4: what this client charges the 3D imports. A model is
+/// charged by the byte; a `SCENE` and a `MESH` their bytes at the draw
+/// rate, and a `dl_mesh` that lays its `MESH` in the list by the triangle
+/// more: one that is refused is charged no triangle, though its model is
+/// living. How much is this client's own too (4 a byte, 8 a triangle).
+/// SPEC-D.4.5, the one thing of it a page can build on: bytes that
+/// `m3_model` refuses before it reads them are not charged.
 #[test]
-fn spec_d_4_5_models_bytes_and_triangles_are_charged() {
+fn spec_9_3_4_what_the_3d_imports_are_charged() {
     assert_eq!((FUEL_PER_MODEL_BYTE, FUEL_PER_TRIANGLE), (4, 8));
     let mut rt = load(&m3_module());
     rt.init(64, 64, 1.0).unwrap();
@@ -5203,4 +5207,17 @@ fn spec_d_4_5_models_bytes_and_triangles_are_charged() {
     assert_eq!(rt.last_frame().host_fuel, scene_only);
     let dl = vy_dl::decode(rt.frame_with_dt(0).unwrap()).unwrap();
     assert!(matches!(dl[..], [vy_dl::Op::Scene(_), vy_dl::Op::Mesh(m)] if m.model == 3));
+    // A flag nobody knows in what the frame's `dl_mesh` reads: the model
+    // of the frame is living and has a triangle, the `MESH` is refused,
+    // and no triangle is charged.
+    let refusals = host_logs(&rt).len();
+    rt.event(7, 2048 + 68, 8, 0, 0).unwrap();
+    let dl = vy_dl::decode(rt.frame_with_dt(0).unwrap()).unwrap();
+    assert!(matches!(dl[..], [vy_dl::Op::Scene(_)]), "{dl:?}");
+    assert_eq!(host_logs(&rt)[refusals..], ["dl_mesh: E_ARG"]);
+    assert_eq!(
+        rt.last_frame().host_fuel,
+        4 * model_bytes(1).len() as u64 + scene_only,
+        "a dl_mesh that lays no MESH is charged no triangle"
+    );
 }

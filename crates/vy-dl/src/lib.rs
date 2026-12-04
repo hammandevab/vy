@@ -252,7 +252,7 @@ impl Scene {
             && self.sun_dir.iter().any(|&v| v != 0.0)
             && [self.sun, self.sky, self.ground, self.fog]
                 .iter()
-                .all(|&c| colour(c, 2.0))
+                .all(|&c| colour(c, vy_abi::m3::MAX_COLOUR))
             && colour(self.clear, 1.0)
             && 0.0 <= self.fog_start
             && self.fog_start < self.fog_full
@@ -286,7 +286,7 @@ impl Mesh {
     /// whoever has them to say.
     pub fn values_valid(&self) -> bool {
         self.matrix.iter().all(|&v| within(v))
-            && colour(self.tint, 2.0)
+            && colour(self.tint, vy_abi::m3::MAX_COLOUR)
             && (0.0..=1.0).contains(&self.gloss)
             && i32::from(self.flags) & !vy_abi::m3::KNOWN == 0
     }

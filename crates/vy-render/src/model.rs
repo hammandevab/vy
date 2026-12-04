@@ -81,7 +81,7 @@ impl Model {
         Ok(model)
     }
 
-    /// Its triangles, as SPEC-D.4.3 and SPEC-D.4.5 count them.
+    /// Its triangles, as SPEC-D.4.3 and SPEC-9.3.4 count them.
     pub fn triangles(&self) -> u64 {
         self.indices.len() as u64 / 3
     }

@@ -355,6 +355,12 @@ pub mod sprite {
     /// Every bit that means something; any other bit set is `E_ARG`
     /// (SPEC-D.2.2).
     pub const KNOWN: i32 = MIRROR_X | MIRROR_Y;
+    /// Largest magnitude of `x`, `y`, `w` and `h` of a `SPRITE` that is
+    /// drawn (SPEC-D.3.4): 2^24.
+    pub const MAX_MAGNITUDE: f32 = 16_777_216.0;
+    /// Largest magnitude of an edge of the destination in physical pixels
+    /// of a `SPRITE` that is drawn (SPEC-D.3.4): 2^31.
+    pub const MAX_EDGE: f32 = 2_147_483_648.0;
 }
 
 /// The 3D layer, since ABI 1.1 (SPEC appendix D.4–D.7).
@@ -369,6 +375,15 @@ pub mod m3 {
     /// Every bit that means something; any other bit set is `E_ARG`
     /// (SPEC-D.5.4).
     pub const KNOWN: i32 = UNLIT | CASTS | RECEIVES;
+    /// What `m3_model` reads at `ptr`, little-endian (SPEC-D.5.1): the
+    /// header, `n` vertices of [`VERTEX_FIELDS`] and `k` indices.
+    pub const MODEL_FIELDS: &str = "n: u32; k: u32; n × hörn; k × index: u16";
+    /// The fields of a vertex in a model, in order (SPEC-D.5.1): position,
+    /// normal, image coordinate and colour, and a byte that is 0.
+    pub const VERTEX_FIELDS: &str = "x, y, z, nx, ny, nz, u, v: f32; r, g, b, 0: u8";
+    /// What `dl_mesh` reads at `ptr`, little-endian (SPEC-D.5.4): as the
+    /// fields of `MESH` after the model, but `image` and `flags` are `i32`.
+    pub const MESH_ARG_FIELDS: &str = "m[12]: f32; image: i32; tint[3], gloss: f32; flags: i32";
     /// Bytes of a model's header: `n: u32`, `k: u32` (SPEC-D.5.1).
     pub const MODEL_HEADER_BYTES: u32 = 8;
     /// Bytes of a vertex: position, normal, image coordinate (`f32`) and
@@ -411,8 +426,27 @@ pub mod m3 {
     pub const MESH_ARG_BYTES: u32 = 72;
     /// Largest side of an image in a material (SPEC-D.5.4).
     pub const MAX_IMAGE_SIDE: u32 = 1024;
+    /// Largest channel of a `MESH`'s `tint` and of a `SCENE`'s `sun`,
+    /// `sky`, `ground` and `fog` (SPEC-D.5.4, SPEC-D.6.1); `clear`, `gloss`
+    /// and `fog_most` are at most 1.
+    pub const MAX_COLOUR: f32 = 2.0;
+    /// Where a pixel's four samples are, in sixteenths of a pixel from its
+    /// upper left corner (SPEC-D.7.2).
+    pub const SAMPLES: [(u8, u8); 4] = [(6, 14), (14, 10), (2, 6), (10, 2)];
+    /// The exponent of the highlight is the first plus the second times
+    /// `gloss` (SPEC-D.7.4).
+    pub const GLOSS_EXPONENT: (f32, f32) = (8.0, 120.0);
     /// The shadow map's side in texels (SPEC-D.7.5).
     pub const SHADOW_MAP_SIDE: u32 = 2048;
+    /// A point is moved this times `shadow_r` / [`SHADOW_MAP_SIDE`] along
+    /// its normal before it is looked up in the shadow map (SPEC-D.7.5).
+    pub const SHADOW_OFFSET: f32 = 2.8;
+    /// A texel shades a point that is more than `shadow_reach` divided by
+    /// this behind it (SPEC-D.7.5).
+    pub const SHADOW_MARGIN_DIVISOR: f32 = 1000.0;
+    /// The side of the square of texels a point's shadow is the share of
+    /// (SPEC-D.7.5): 3 × 3.
+    pub const SHADOW_TAPS: u32 = 3;
 }
 
 /// Capability ids as delivered in `KIND_CAPABILITY` events (SPEC-A.4.1,
@@ -1702,6 +1736,76 @@ mod tests {
                 .all(|o| o.code != added.code && o.name != added.name));
             assert!(!op::RESERVED.contains(&added.code), "{}", added.name);
         }
+    }
+
+    /// SPEC-D.5.1, SPEC-D.5.3, SPEC-D.5.4, SPEC-D.6.1, SPEC-D.6.2: the
+    /// fields a page writes into its memory add up to the bytes the
+    /// imports read: a vertex to 36, what `dl_mesh` reads to 72, and what
+    /// `dl_scene` reads, the fields of `SCENE`, to 172. `MESH` holds the
+    /// same values as `dl_mesh` reads, with the model's id first and
+    /// `image` and `flags` narrowed.
+    #[test]
+    fn spec_d_5_1_what_a_page_writes_adds_up() {
+        // "a, b[3]: f32; c: u8" as its bytes.
+        fn bytes(fields: &str) -> u32 {
+            fields
+                .split(';')
+                .map(|group| {
+                    let (names, ty) = group.rsplit_once(':').expect(group);
+                    let size = match ty.trim() {
+                        "f32" | "u32" | "i32" => 4,
+                        "u16" => 2,
+                        "u8" => 1,
+                        other => panic!("{other}"),
+                    };
+                    let count: u32 = names
+                        .split(',')
+                        .map(|name| match name.trim().split_once('[') {
+                            Some((_, n)) => n.trim_end_matches(']').parse().expect(name),
+                            None => 1,
+                        })
+                        .sum();
+                    count * size
+                })
+                .sum()
+        }
+        assert_eq!(bytes(m3::VERTEX_FIELDS), m3::VERTEX_BYTES);
+        assert_eq!(bytes(m3::MESH_ARG_FIELDS), m3::MESH_ARG_BYTES);
+        let [sprite, scene, mesh] = op::ADDED_1_1;
+        assert_eq!(1 + bytes(sprite.fields), 28);
+        assert_eq!(bytes(scene.fields), m3::SCENE_ARG_BYTES);
+        assert_eq!(1 + bytes(scene.fields), 173);
+        assert_eq!(1 + bytes(mesh.fields), 72);
+        assert_eq!(
+            (sprite.bytes, scene.bytes, mesh.bytes),
+            ("28", "173", "72"),
+            "the tables say what the fields add up to"
+        );
+        assert!(m3::MODEL_FIELDS.starts_with("n: u32; k: u32;"));
+        assert_eq!(m3::MODEL_HEADER_BYTES, 8);
+        assert_eq!(
+            mesh.fields.replace("model: u32; ", ""),
+            m3::MESH_ARG_FIELDS
+                .replace("image: i32", "image: u16")
+                .replace("flags: i32", "flags: u8")
+        );
+    }
+
+    /// SPEC-D.3.4, SPEC-D.5.4, SPEC-D.6.1, SPEC-D.7.2, SPEC-D.7.4,
+    /// SPEC-D.7.5: the numbers of the frozen rules, as the appendix has
+    /// them. They are here so that the listing holds them and its digest
+    /// notices a change; the renderer takes them from here.
+    #[test]
+    fn spec_d_7_5_the_numbers_of_the_rules() {
+        assert_eq!(sprite::MAX_MAGNITUDE, (1u32 << 24) as f32);
+        assert_eq!(sprite::MAX_EDGE, 2f32.powi(31));
+        assert_eq!(m3::MAX_COLOUR, 2.0);
+        assert_eq!(m3::SAMPLES, [(6, 14), (14, 10), (2, 6), (10, 2)]);
+        assert_eq!(m3::GLOSS_EXPONENT, (8.0, 120.0));
+        assert_eq!(m3::SHADOW_MAP_SIDE, 2048);
+        assert_eq!(m3::SHADOW_OFFSET, 2.8);
+        assert_eq!(m3::SHADOW_MARGIN_DIVISOR, 1000.0);
+        assert_eq!(m3::SHADOW_TAPS, 3);
     }
 
     /// SPEC-D.2.1: `dl_sprite` is import 33 with four `f32` and six `i32`

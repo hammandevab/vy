@@ -907,7 +907,7 @@ impl SpritePlace {
     /// up. `None` for one that is no number, or so far off that the
     /// arithmetic after it would not fit.
     fn sixteenths(v: f32) -> Option<i64> {
-        const FAR: f32 = 2_147_483_648.0;
+        const FAR: f32 = vy_abi::sprite::MAX_EDGE;
         (v.is_finite() && v.abs() <= FAR).then(|| (f64::from(v) * 16.0 + 0.5).floor() as i64)
     }
 
@@ -2756,6 +2756,10 @@ pub(crate) mod tests {
         assert!(at(-9.0, 16_777_216.0, 128.0).is_some());
         assert!(at(-9.0, 16_777_216.0, 129.0).is_none());
         assert!(at(-3.0e9, 6.0e9, 1.0).is_none());
+        // The two limits are the ones the listing of ABI 1.1 holds: the
+        // renderer's limit for every op is the sprite's frozen one.
+        assert_eq!(MAX_MAGNITUDE, vy_abi::sprite::MAX_MAGNITUDE);
+        assert_eq!(vy_abi::sprite::MAX_EDGE, 2_147_483_648.0);
         // Nothing: no width, a width the other way, off the canvas, a
         // sliver between two centres, and what is no number.
         for (x, w) in [

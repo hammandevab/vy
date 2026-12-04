@@ -591,9 +591,7 @@ impl Gl3d {
         gl.uniform_matrix_4_f32_slice(at("u_view").as_ref(), false, &mat4(&sc.view));
         gl.uniform_matrix_4_f32_slice(at("u_proj").as_ref(), false, &projection(sc, w, h, scale));
         gl.uniform_matrix_4_f32_slice(at("u_light").as_ref(), false, &light);
-        let l = sc.sun_dir;
-        let len = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
-        v3("u_sun_dir", if len > 0.0 { l.map(|x| x / len) } else { l });
+        v3("u_sun_dir", scene3d::sun_direction(sc.sun_dir));
         v3("u_sun", sc.sun);
         v3("u_sky", sc.sky);
         v3("u_ground", sc.ground);
@@ -726,5 +724,38 @@ impl Gl3d {
     /// multisampled frame is held: for the tests.
     pub(crate) fn held(&self) -> (usize, usize, bool) {
         (self.models.len(), self.images.len(), self.msaa.is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SPEC-D.7.4, SPEC-D.7.5: the numbers of the frozen rules that the
+    /// graphics card's program holds itself, and is not handed, are the
+    /// ones of `vy_abi::m3`: the exponent of the highlight, and the 3 x 3
+    /// texels of the shadow and their ninth. (The offset and the margin
+    /// are handed to it, from the reference's own; the four samples are
+    /// GL's, and `vy-shell`'s GL tests hold the picture to the
+    /// reference's.)
+    #[test]
+    fn spec_d_7_5_the_program_has_the_numbers_of_the_rules() {
+        let (base, by_gloss) = m3::GLOSS_EXPONENT;
+        assert!(
+            FRAGMENT.contains(&format!("{base:.1} + {by_gloss:.1} * u_gloss")),
+            "the exponent of the highlight"
+        );
+        let reach = m3::SHADOW_TAPS / 2;
+        for axis in ["dy", "dx"] {
+            assert!(
+                FRAGMENT.contains(&format!(
+                    "for (int {axis} = -{reach}; {axis} <= {reach}; {axis}++)"
+                )),
+                "the texels round the point, along {axis}"
+            );
+        }
+        let texels = (m3::SHADOW_TAPS * m3::SHADOW_TAPS) as f32;
+        assert!(FRAGMENT.contains(&format!("return lit / {texels:.1};")));
+        assert_eq!(SIDE, 2048);
     }
 }

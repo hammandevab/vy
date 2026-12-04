@@ -1758,6 +1758,70 @@ fn spec_d_4_3_the_mock_counts_a_lists_vertices() {
     assert_eq!(f.mesh(id, &Mesh::new(Mesh::IDENTITY)), Err(VyError::DlFull));
 }
 
+/// SPEC-D.5.1, SPEC-D.6.1: the mock holds a page to the two limits the
+/// host got before the freeze. The last id an instance is given is
+/// 2^31 − 1, so that an id is never a negative number, and after it
+/// `m3_model` is `E_QUOTA`; and a scene's `near` is at least 2^-20.
+#[test]
+fn spec_d_5_1_the_mock_has_the_hosts_last_id_and_least_near() {
+    use crate::m3::{self, Mesh, Model, Scene};
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let bytes = model.to_bytes();
+    crate::mock::with(|h| h.last_model = i32::MAX - 1);
+    let last = m3::upload(&bytes).unwrap();
+    assert_eq!(last.get(), vy_abi::m3::LAST_MODEL_ID);
+    assert_eq!(i32::try_from(last.get()), Ok(i32::MAX));
+    assert_eq!(
+        m3::upload(&bytes),
+        Err(VyError::Quota),
+        "an id past the last"
+    );
+    // Dropping the last frees no id: an id never comes back.
+    m3::drop_model(last).unwrap();
+    assert_eq!(m3::upload(&bytes), Err(VyError::Quota));
+
+    let scene = |near: f32| Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    };
+    let floor = vy_abi::m3::MIN_NEAR;
+    assert_eq!(floor, 1.0 / 1_048_576.0);
+    for under in [floor * 0.999, floor / 2.0, 1e-38, 0.0, -1.0] {
+        let mut f = Frame::begin();
+        assert_eq!(f.scene(&scene(under)), Err(VyError::Arg), "near {under}");
+        assert!(crate::mock::with(|h| h.frame_ops().is_empty()));
+        f.end().unwrap();
+    }
+    let mut f = Frame::begin();
+    f.scene(&scene(floor)).unwrap();
+}
+
 /// SPEC-D.4.2, SPEC-D.5.1–D.5.4: the 3D layer through the SDK, as the
 /// host would take it: a model uploaded gets id 1, the scene is first and
 /// the meshes follow it, and the mock refuses what the host refuses.

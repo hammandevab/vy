@@ -227,7 +227,9 @@ pub struct MockHost {
     /// Living 3D models by id, with their `len`, triangles and vertices
     /// (SPEC-D.4.3, SPEC-D.4.4, SPEC-D.5.1).
     pub models: BTreeMap<i32, (u64, u64, u64)>,
-    last_model: i32,
+    /// The id the last model was given; the next gets one more, and
+    /// after 2^31 − 1 there is none (SPEC-D.5.1).
+    pub last_model: i32,
     dl_open: bool,
     op_count: u32,
     clip_depth: u32,
@@ -654,7 +656,9 @@ impl MockHost {
             && m3::MIN_NEAR <= v[15]
             && v[15] < v[16]
             && (17..20).any(|i| v[i] != 0.0)
-            && [20, 23, 26, 29].iter().all(|&at| colour(at, 2.0))
+            && [20, 23, 26, 29]
+                .iter()
+                .all(|&at| colour(at, m3::MAX_COLOUR))
             && colour(40, 1.0)
             && 0.0 <= v[32]
             && v[32] < v[33]

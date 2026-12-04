@@ -106,8 +106,12 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
    ändligt med belopp högst 2^20 (SPEC-D.5.1, D.6.1, D.5.4).
    - `shadow_r` och `shadow_reach` är dessutom minst 2^-20 (SPEC-D.6.1). Ett subnormalt värde var
      giltigt och gav ±∞ i solens matris, som gick till grafikkortet, och NaN i debiteringen
-     (granskning 0037, fynd 5 och 6). `focal` och `near` multipliceras bara, så små värden ger
-     inga oändliga tal.
+     (granskning 0037, fynd 5 och 6).
+   - `near` är också minst 2^-20 (SPEC-D.6.1, sedan den 4 december 2026). Fönstrets x och y delas
+     med ett djup som kan vara `near`, och med `near` = 1e-38 hamnade ett hörn oändligt långt bort
+     (granskningen före frysningen; det som stod här förut, att `near` bara multipliceras, var
+     fel). Med golvet ligger varje hörn under 2^108 i fönstret, och ett `f32` rymmer 2^127.
+     `focal` multipliceras bara.
    - Grafikprogrammen är klientens egna och fasta.
    - Djupet ligger mellan `near` och `far`.
    - Färger kläms till 0–1 (SPEC-D.7.6).

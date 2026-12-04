@@ -496,14 +496,47 @@ pub fn abi_1_1_listing() -> String {
     }
     let _ = writeln!(w);
 
+    // What a page writes into its own memory for the imports to read:
+    // the bytes are the page's, so their order is as frozen as an
+    // opcode's (granskning 0045, fynd 7).
+    let _ = writeln!(w, "## Det sidan lägger i minnet");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Läses av | Fält, little-endian | Byte |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let _ = writeln!(
+        w,
+        "| `m3_model` (SPEC-D.5.1) | {} | {} + {}·n + 2·k |",
+        m3::MODEL_FIELDS,
+        m3::MODEL_HEADER_BYTES,
+        m3::VERTEX_BYTES
+    );
+    let _ = writeln!(
+        w,
+        "| ett hörn (SPEC-D.5.1) | {} | {} |",
+        m3::VERTEX_FIELDS,
+        m3::VERTEX_BYTES
+    );
+    let _ = writeln!(
+        w,
+        "| `dl_scene` (SPEC-D.5.3) | fälten i `SCENE` efter opkoden | {} |",
+        m3::SCENE_ARG_BYTES
+    );
+    let _ = writeln!(
+        w,
+        "| `dl_mesh` (SPEC-D.5.4) | {} | {} |",
+        m3::MESH_ARG_FIELDS,
+        m3::MESH_ARG_BYTES
+    );
+    let _ = writeln!(w);
+
     // What the 3D layer's imports read and how much there may be: with
     // these in the listing, the digest that freezes it notices when one
     // of them changes (granskning före frysningen, sprites, bör 3).
-    let _ = writeln!(w, "## Gränser (`vy_abi::m3`)");
+    let _ = writeln!(w, "## Gränser (`vy_abi::m3`, `vy_abi::sprite`)");
     let _ = writeln!(w);
     let _ = writeln!(w, "| Konstant | Värde | Betydelse |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 17] = [
+    let rows: [(&str, String, &str); 19] = [
         (
             "MODEL_HEADER_BYTES",
             m3::MODEL_HEADER_BYTES.to_string(),
@@ -580,17 +613,76 @@ pub fn abi_1_1_listing() -> String {
             "största sida av en bild på en `MESH` (SPEC-D.5.4)",
         ),
         (
+            "MAX_COLOUR",
+            format!("{}", m3::MAX_COLOUR),
+            "största kanal i `tint`, `sun`, `sky`, `ground` och `fog`; `clear`, `gloss` och `fog_most` är högst 1 (SPEC-D.5.4, SPEC-D.6.1)",
+        ),
+        (
             "MIN_NEAR, MIN_SHADOW_SIZE",
             format!("{:e}", m3::MIN_NEAR),
             "minsta `near`, `shadow_r` och `shadow_reach`: 2^-20 (SPEC-D.6.1)",
+        ),
+        (
+            "sprite::MAX_MAGNITUDE",
+            format!("{}", f64::from(sprite::MAX_MAGNITUDE)),
+            "största belopp av `x`, `y`, `w` och `h` i en `SPRITE` som ritas: 2^24 (SPEC-D.3.4)",
+        ),
+        (
+            "sprite::MAX_EDGE",
+            format!("{}", f64::from(sprite::MAX_EDGE)),
+            "största belopp av en kant i fysiska pixlar i en `SPRITE` som ritas: 2^31 (SPEC-D.3.4)",
+        ),
+    ];
+    for (name, value, means) in rows {
+        let _ = writeln!(w, "| `{name}` | {value} | {means} |");
+    }
+    let _ = writeln!(w);
+
+    // The numbers of the drawing rules. The rules themselves are the
+    // text of SPEC-D.7; with their numbers here, the digest of this
+    // listing notices when one changes in the code.
+    let _ = writeln!(w, "## Ritreglernas tal (`vy_abi::m3`, SPEC-D.7)");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Konstant | Värde | Betydelse |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let samples = m3::SAMPLES
+        .iter()
+        .map(|(x, y)| format!("({x}, {y})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let rules: [(&str, String, &str); 6] = [
+        (
+            "SAMPLES",
+            samples,
+            "en pixels fyra prover, i sextondels pixlar från övre vänstra hörnet (SPEC-D.7.2)",
+        ),
+        (
+            "GLOSS_EXPONENT",
+            format!("{} + {} · gloss", m3::GLOSS_EXPONENT.0, m3::GLOSS_EXPONENT.1),
+            "blänkets exponent (SPEC-D.7.4)",
         ),
         (
             "SHADOW_MAP_SIDE",
             m3::SHADOW_MAP_SIDE.to_string(),
             "skuggkartans sida i texlar (SPEC-D.7.5)",
         ),
+        (
+            "SHADOW_OFFSET",
+            format!("{}", m3::SHADOW_OFFSET),
+            "punkten flyttas så många `shadow_r / SHADOW_MAP_SIDE` längs normalen (SPEC-D.7.5)",
+        ),
+        (
+            "SHADOW_MARGIN_DIVISOR",
+            format!("{}", m3::SHADOW_MARGIN_DIVISOR),
+            "en texel skuggar en punkt som ligger mer än `shadow_reach` delat med talet bakom den (SPEC-D.7.5)",
+        ),
+        (
+            "SHADOW_TAPS",
+            format!("{0} × {0}", m3::SHADOW_TAPS),
+            "texlarna kring punkten som skuggan är andelen av (SPEC-D.7.5)",
+        ),
     ];
-    for (name, value, means) in rows {
+    for (name, value, means) in rules {
         let _ = writeln!(w, "| `{name}` | {value} | {means} |");
     }
     out
@@ -682,6 +774,20 @@ mod tests {
             "| `MAX_IMAGE_SIDE` | 1024 |",
             "| `MIN_NEAR, MIN_SHADOW_SIZE` | 9.536743e-7 |",
             "| `SHADOW_MAP_SIDE` | 2048 |",
+            // What the page itself writes, the rest of the limits and the
+            // numbers of the drawing rules (granskning 0045, fynd 7).
+            "| `m3_model` (SPEC-D.5.1) | n: u32; k: u32; n × hörn; k × index: u16 | 8 + 36·n + 2·k |",
+            "| ett hörn (SPEC-D.5.1) | x, y, z, nx, ny, nz, u, v: f32; r, g, b, 0: u8 | 36 |",
+            "| `dl_scene` (SPEC-D.5.3) | fälten i `SCENE` efter opkoden | 172 |",
+            "| `dl_mesh` (SPEC-D.5.4) | m[12]: f32; image: i32; tint[3], gloss: f32; flags: i32 | 72 |",
+            "| `MAX_COLOUR` | 2 |",
+            "| `sprite::MAX_MAGNITUDE` | 16777216 |",
+            "| `sprite::MAX_EDGE` | 2147483648 |",
+            "| `SAMPLES` | (6, 14), (14, 10), (2, 6), (10, 2) |",
+            "| `GLOSS_EXPONENT` | 8 + 120 · gloss |",
+            "| `SHADOW_OFFSET` | 2.8 |",
+            "| `SHADOW_MARGIN_DIVISOR` | 1000 |",
+            "| `SHADOW_TAPS` | 3 × 3 |",
         ] {
             assert!(listing.contains(row), "the listing lacks: {row}");
         }

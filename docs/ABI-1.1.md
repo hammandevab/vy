@@ -35,7 +35,16 @@ bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient sl
 | `dl_mesh.flags` | 2 | kastar skugga (SPEC-D.7.5) |
 | `dl_mesh.flags` | 4 | tar emot skugga (SPEC-D.7.5) |
 
-## Gränser (`vy_abi::m3`)
+## Det sidan lägger i minnet
+
+| Läses av | Fält, little-endian | Byte |
+| --- | --- | --- |
+| `m3_model` (SPEC-D.5.1) | n: u32; k: u32; n × hörn; k × index: u16 | 8 + 36·n + 2·k |
+| ett hörn (SPEC-D.5.1) | x, y, z, nx, ny, nz, u, v: f32; r, g, b, 0: u8 | 36 |
+| `dl_scene` (SPEC-D.5.3) | fälten i `SCENE` efter opkoden | 172 |
+| `dl_mesh` (SPEC-D.5.4) | m[12]: f32; image: i32; tint[3], gloss: f32; flags: i32 | 72 |
+
+## Gränser (`vy_abi::m3`, `vy_abi::sprite`)
 
 | Konstant | Värde | Betydelse |
 | --- | --- | --- |
@@ -54,5 +63,18 @@ bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient sl
 | `SCENE_ARG_BYTES` | 172 | byte `dl_scene` läser (SPEC-D.5.3) |
 | `MESH_ARG_BYTES` | 72 | byte `dl_mesh` läser (SPEC-D.5.4) |
 | `MAX_IMAGE_SIDE` | 1024 | största sida av en bild på en `MESH` (SPEC-D.5.4) |
+| `MAX_COLOUR` | 2 | största kanal i `tint`, `sun`, `sky`, `ground` och `fog`; `clear`, `gloss` och `fog_most` är högst 1 (SPEC-D.5.4, SPEC-D.6.1) |
 | `MIN_NEAR, MIN_SHADOW_SIZE` | 9.536743e-7 | minsta `near`, `shadow_r` och `shadow_reach`: 2^-20 (SPEC-D.6.1) |
+| `sprite::MAX_MAGNITUDE` | 16777216 | största belopp av `x`, `y`, `w` och `h` i en `SPRITE` som ritas: 2^24 (SPEC-D.3.4) |
+| `sprite::MAX_EDGE` | 2147483648 | största belopp av en kant i fysiska pixlar i en `SPRITE` som ritas: 2^31 (SPEC-D.3.4) |
+
+## Ritreglernas tal (`vy_abi::m3`, SPEC-D.7)
+
+| Konstant | Värde | Betydelse |
+| --- | --- | --- |
+| `SAMPLES` | (6, 14), (14, 10), (2, 6), (10, 2) | en pixels fyra prover, i sextondels pixlar från övre vänstra hörnet (SPEC-D.7.2) |
+| `GLOSS_EXPONENT` | 8 + 120 · gloss | blänkets exponent (SPEC-D.7.4) |
 | `SHADOW_MAP_SIDE` | 2048 | skuggkartans sida i texlar (SPEC-D.7.5) |
+| `SHADOW_OFFSET` | 2.8 | punkten flyttas så många `shadow_r / SHADOW_MAP_SIDE` längs normalen (SPEC-D.7.5) |
+| `SHADOW_MARGIN_DIVISOR` | 1000 | en texel skuggar en punkt som ligger mer än `shadow_reach` delat med talet bakom den (SPEC-D.7.5) |
+| `SHADOW_TAPS` | 3 × 3 | texlarna kring punkten som skuggan är andelen av (SPEC-D.7.5) |
