@@ -1726,6 +1726,54 @@ mod tests {
         assert_eq!(out.image.pixel(16, 16), Some([120, 0, 71, 255]));
     }
 
+    /// SPEC-D.7.8, SPEC-D.4.1: a layer that is left out is left out as if
+    /// it had been drawn. When its meshes do not fit the budget the list
+    /// is cut at the same op, drawn or not: a window that leaves the layer
+    /// out shows the clear colour and nothing of the list's 2D part, and
+    /// reports what headless rendering reports (granskning 0045, U1).
+    #[test]
+    fn spec_d_7_8_a_layer_past_the_budget_is_cut_the_same_when_left_out() {
+        // The twelve walls and the rect of the test above, over blue.
+        let mut images = ImageCache::empty(0);
+        for k in 0..12u8 {
+            let rgb = [k * 20, 0, 255 - k * 20];
+            images
+                .models
+                .add(wall(9.0 - 0.5 * f32::from(k), rgb))
+                .unwrap();
+        }
+        let meshes: Vec<Mesh> = (1..=12).map(|id| mesh(id, m3::CASTS)).collect();
+        let mut sc = scene();
+        sc.clear = [0.0, 0.0, 1.0];
+        let bytes = list_of(&sc, &meshes, |dl| {
+            dl.rect(0.0, 0.0, 32.0, 32.0, 0.0, 0xFFFF_FFFF).unwrap();
+        });
+        let drawn =
+            crate::raster::render(&bytes, 32, 32, 1.0, &mut TextEngine::new(), &images).unwrap();
+        assert!(drawn.report.truncated);
+        assert_eq!(drawn.report.ops_done, 10, "the tenth MESH is cut");
+        // The limit of a window of these pixels.
+        let (left, fate) = crate::raster::render_limited(
+            &bytes,
+            32,
+            32,
+            1.0,
+            &mut TextEngine::new(),
+            &images,
+            Some(32 * 32),
+        )
+        .unwrap();
+        assert_eq!(fate, crate::LayerFate::LeftOut);
+        assert_eq!(left.report, drawn.report, "the same report");
+        assert!(
+            left.image
+                .data
+                .chunks_exact(4)
+                .all(|p| p == [0, 0, 255, 255]),
+            "the clear colour all over: no wall, and no rect after the cut"
+        );
+    }
+
     /// SPEC-D.4.1, SPEC-9.3.3, review 0034 finding 2: a million triangles that each
     /// cover the whole window cost hours in the reference without the
     /// budget. Their first mesh alone is a thousand boxes of 1280 x 800,
@@ -2086,33 +2134,43 @@ mod tests {
                 .flat_map(|i| if i % 2 == 0 { [0, 0, 0, 255] } else { [255; 4] })
                 .collect(),
         };
-        // u goes 31 times round the image over the 32 pixels across, v a
-        // quarter round for every pixel down.
-        let over = model(
-            vec![
-                [-0.5, 0.5, 1.0],
-                [0.5, 0.5, 1.0],
-                [0.5, -0.5, 1.0],
-                [-0.5, -0.5, 1.0],
-            ],
-            vec![[0.0, 0.0], [31.0, 0.0], [31.0, 8.0], [0.0, 8.0]],
-            vec![0, 1, 2, 0, 2, 3],
-        );
-        let mut images = ImageCache::empty(2);
-        assert!(images.set_decoded(1, img));
-        images.models.add(over).unwrap();
-        let mut m = mesh(1, m3::UNLIT);
-        m.image = 1;
-        let bytes = list_of(&scene(), &[m], |_| {});
-        let drawn = crate::raster::render(&bytes, 32, 32, 1.0, &mut TextEngine::new(), &images)
-            .unwrap()
-            .image;
-        for x in 0..32 {
-            assert_eq!(
-                drawn.pixel(x, 16),
-                Some([128, 128, 128, 255]),
-                "pixel {x} of row 16 is not of the image's smaller sizes"
+        // First u goes 31 times round the image over the 32 pixels
+        // across and v a quarter round for every pixel down: the greater
+        // length is the one along the window's x. Then the other way
+        // round, u a quarter round for every pixel across and v 31 times
+        // round over the 32 pixels down: the greater is the one along y,
+        // and by the one along x alone the columns would be read as they
+        // are (granskning 0045, U6).
+        for (name, uvs) in [
+            ("across", [[0.0, 0.0], [31.0, 0.0], [31.0, 8.0], [0.0, 8.0]]),
+            ("down", [[0.0, 0.0], [8.0, 0.0], [8.0, 31.0], [0.0, 31.0]]),
+        ] {
+            let over = model(
+                vec![
+                    [-0.5, 0.5, 1.0],
+                    [0.5, 0.5, 1.0],
+                    [0.5, -0.5, 1.0],
+                    [-0.5, -0.5, 1.0],
+                ],
+                uvs.to_vec(),
+                vec![0, 1, 2, 0, 2, 3],
             );
+            let mut images = ImageCache::empty(2);
+            assert!(images.set_decoded(1, img.clone()));
+            images.models.add(over).unwrap();
+            let mut m = mesh(1, m3::UNLIT);
+            m.image = 1;
+            let bytes = list_of(&scene(), &[m], |_| {});
+            let drawn = crate::raster::render(&bytes, 32, 32, 1.0, &mut TextEngine::new(), &images)
+                .unwrap()
+                .image;
+            for x in 0..32 {
+                assert_eq!(
+                    drawn.pixel(x, 16),
+                    Some([128, 128, 128, 255]),
+                    "stretched {name}: pixel {x} of row 16 is not of the image's smaller sizes"
+                );
+            }
         }
     }
 

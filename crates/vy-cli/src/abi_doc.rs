@@ -590,12 +590,12 @@ pub fn abi_1_1_listing() -> String {
         (
             "MAX_TRIANGLES",
             m3::MAX_TRIANGLES.to_string(),
-            "trianglar i en listas modeller (SPEC-D.4.3)",
+            "trianglar i en listas modeller, räknade en gång för varje `MESH` (SPEC-D.4.3)",
         ),
         (
             "MAX_LIST_VERTICES",
             m3::MAX_LIST_VERTICES.to_string(),
-            "hörn i en listas modeller (SPEC-D.4.3)",
+            "hörn i en listas modeller, räknade en gång för varje `MESH` (SPEC-D.4.3)",
         ),
         (
             "SCENE_ARG_BYTES",

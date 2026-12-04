@@ -348,6 +348,154 @@ måste byta.
 **Kvar till ägaren:** fynd 2 (mäta på inbyggd grafik eller frysa utan att veta) och fynd 4 (om
 v0.4.0 ska vänta på en klient som läser nyare manifest).
 
+## Uppföljning
+
+Granskad: `5359c56` (`spec:`) och `3cdbc50` (`vy:`) ovanpå `0a105a7`, gren `abi-1.1`. Jag skrev inte
+koden och har inte ändrat något i arbetskopian. Medan jag läste kom `3eb50b0` (`docs:`, den här
+sidan med de två granskningarna sist) på grenen; ur den har jag bara läst att de står där, hela.
+
+**Läst.** Hela diffen i båda commits: `SPEC.md`, `vy-abi`, `vy-dl`, `vy-render` (`scene3d.rs`,
+`gl3d.rs`, `raster.rs`, `model.rs`), `vy-runtime`, `vy-sdk`, `abi_doc.rs`, listningen och
+hotanalysen. Den nya noteringen i sin helhet och "Efter granskningen" ovan. Byggagentens skript
+och utskrift för de 17 inlagda felen, och filen för felet i grafikkortets program. Mot koden en
+gång till: `raster.rs:2106–2175`, `renderer.rs:441–589`, och i `scene3d.rs` `Texels::sample`,
+`sun_direction`, `ShadowMap::lit` och `draw`; i `gl3d.rs` texturerna, ramarna och hörnens färg.
+Grindloggen för `3cdbc50` och utskrifterna för spårningen, konformansen och GL.
+
+**Kört.** Bara läsande `git`-kommandon. **Inga tester.** Ett av mina kommandon innehöll
+`git ls-remote`, som hade gått ut på nätet; det kördes aldrig, men efter det fick skalet frågor om
+godkännande som ingen svarade på. Jag har därför inte kört `cargo`, inte kört om felet "lesser
+stretch" och inte `--features gl`. Det som sägs om tester nedan är läst och räknat. Grindarna är byggagentens: alla
+steg OK på `3cdbc50`, 176 av 176 id, 170 konformansfall med 0,000 %, Hopp 3D på grafikkortets väg
+under Mesa 0,003–0,010 %.
+
+| Fynd | Utfall |
+| --- | --- |
+| 1. D.7.8 och undantaget | **Delvis.** D.7.8 finns igen som en rätt att lämna lagret oritat, och D.4.1 nämner undantaget. Den nya lydelsen har två brister: U1 och U2. |
+| 3. D.4.5 och avgiftens form | **Rättat.** D.4.5 lovar bara det en sida kan bygga på, och formen står i SPEC-9.3.4. Stämmer med `host.rs:973–981` (ingen avgift före läsningen). Testet prövar nu en nekad `dl_mesh` vars modell lever. |
+| 5. "Referensen" | **Rättat.** Referensen är reglerna i inledningen till D.7, i D.7.7 och i SPEC-11.3.3, och måttet jämför med mjukvaruvägens bild. |
+| 6. D.4.3 | **Rättat** i texten. Listningens två rader har kvar den gamla lydelsen (U3). |
+| 7. Listningen | **Rättat.** Det sidan skriver, gränserna ur D.3.4 och ritreglernas tal står där, och referensen tar talen ur `vy_abi`. |
+| 9. Tester som saknades | **Rättat.** Båda testerna håller det de säger (lästa; byggagentens fel fälldes av dem). |
+| 10. Hotanalysen och hänvisningarna | **Rättat.** Hotanalysen är rättad, och granskningarna står i `3eb50b0`. |
+| 11. Kort `sun_dir` | **Rättat**, i båda vägarna genom samma funktion. En vektor av vanlig längd normeras som förut. |
+| 12, två delar | **Rättat.** Meningen om λ är det `sample` gör, också vid 0, vid den minsta storleken och för ±∞. `b / 255` stämmer för båda vägarna (se nedan). |
+| 15, delarna | **Rättat.** |
+| 2, 4, 8 | **Kvar**, med avsikt: ägarens (2, 4) och frysningens commit (8). |
+
+**De tre frågorna om texten och koden.**
+- *Fryser D.7.8 för mycket eller för lite?* De tre följderna (`clear`, övriga opkoder, samma
+  redovisning) är rätt saker att frysa: samma redovisning är det som gör att sidan inte märker
+  något. Men den andra följden är fel i ett fall (U1), och rätten gäller ett för snävt fönster
+  (U2). Sista meningen om headless är överflödig men ofarlig: rätten gäller bara fönster.
+- *λ.* Exakt som koden (`scene3d.rs:498–514`): `λ ≤ 0` ger storlek 0, också för −∞; `λ` klämd till
+  den minsta storlekens nummer ger den; däremellan `a + (b − a) · (λ − ⌊λ⌋)` med `b` den mindre.
+- *`b / 255` utan sRGB.* Sant i mjukvaran (`scene3d.rs:493`, hörnets färg `/ 255.0`). På
+  grafikkortet: texturerna är `RGBA8` (`gl3d.rs:494`), ramen med fyra prover är `RGBA8` (`:357`),
+  hörnets färg är normerade byte (`:437–439`), och ordet sRGB förekommer inte i `gl3d.rs`,
+  `vy-render/src/gl.rs` eller `vy-shell/src`. Läst, inte prövat på ett riktigt fönster.
+
+**Ändrade flytten av talen någon bit i det referensen ritar?** Nej, så långt läsning räcker.
+`1.0 / 1000.0 / 2.0` är samma `f32` som `0.0005` (delningen med 2 är exakt), provernas lägen är
+exakta sextondelar, förskjutningen räknas i samma ordning, 3 × 3 ger samma slinga och samma 9,0,
+och exponenten räknas i samma ordning. Tester håller de tre första till likhet. Konformansen visar
+0,000 % för alla tjugo fall med 3D; den utskriften skulle inte visa upp till fem pixlar av en
+miljon, så "bit för bit" vilar på läsningen och likhetstesterna, inte på den.
+
+### Nya fynd
+
+**U1 (måste rättas före frysningen). SPEC-D.7.8 säger att listans övriga opkoder ritas. Klienten
+ritar dem inte när lagret inte ryms i budgeten.**
+- *Vad.* "Lagrets yta fylls då med `clear`, listans övriga opkoder ritas, och budgeten räknas och
+  redovisas för sidan som om lagret hade ritats." När en `MESH` inte ryms i budgeten ritas inget
+  efter den (SPEC-D.4.1), och det gäller också när lagret lämnas oritat (`raster.rs:2150–2153`).
+  Ett lager som är tyngre än hela budgeten, i ett fönster utan grafikkort, ger alltså `clear` och
+  ingen 2D-del. Det är rätt mot "som om lagret hade ritats" och fel mot "övriga opkoder ritas".
+- *Varför.* Meningen fryses. En klient som följer den ritar 2D-delen där Vy inte gör det. Sidan
+  märker inget, användaren gör det. Tassar ligger på 72 % av budgeten, så fallet är inte långsökt.
+  Inget test prövar det.
+- *Förslag.* Se U2: en lydelse för båda.
+
+**U2 (bör rättas före frysningen). "Ett fönster som ritar utan grafikkort" täcker inte tydligt ett
+fönster vars grafikkort inte kan rita lagret.** Klienten lämnar ett tungt lager oritat också då:
+utan ram med fyra prover, med en duk större än kortets texturer, eller när GL har gett upp
+(`renderer.rs:469–509`; loggraden "GL cannot draw the 3D layer …; the CPU draws it only when it is
+light"). Läst strängt har det fönstret ingen rätt enligt D.7.8, och D.4.1 gäller. Förslag:
+
+> **[SPEC-D.7.8]** Ett fönster som inte ritar lagret på ett grafikkort får lämna det oritat när det
+> är för tungt för processorn. Lagrets yta fylls då med `clear`, och allt annat sker som om lagret
+> hade ritats: listans övriga opkoder ritas eller kapas som SPEC-D.4.1 säger, och budgeten räknas
+> och redovisas för sidan likadant. *(resten som i dag)*
+
+och samma ord i parentesen i D.4.1 och i SPEC-11.3.4.
+
+**U3 (bör rättas före låsningen). Listningen säger fortfarande "trianglar i en listas modeller".**
+Raderna `MAX_TRIANGLES` och `MAX_LIST_VERTICES` har lydelsen som D.4.3 just blev av med. Lägg till
+"räknade en gång för varje `MESH`"; efter låsningen är filen fast.
+
+**U4 (bör avgöras i frysningens commit). Inledningen till D.7 har inget nummer.** Den säger att
+reglerna är skrivna i reella tal och inte föreskriver någon ordning, och räknas här till det som
+fryses. Den förberedda SPEC-D.1.2 (se U5) fryser "numrerad mening" och "tabell", och kontrollsummorna
+likaså. Då är inledningen, och rubrikstycket i D.4, varken frysta eller bevakade. Ge inledningens
+regel ett nummer, eller låt D.1.2 gälla all text i bilagan.
+
+**U5 (till kännedom). Det finns redan en förberedd gren.** `frysning-1.1`, i arbetskatalogen
+`/tmp/frys/wt`, ligger ovanpå `3cdbc50` med `spec: ABI 1.1 är fryst` ("På ägarens beslut"),
+låsningen av listningen, `release: v0.4.0` och två `wip`. Ingen uppströmsgren och ingen tagg
+v0.4.0. Jag har inte granskat den, bara läst raderna för D.1.2. Rättas U1–U3 måste den göras om:
+dess SHA-256 och kontrollsummor gäller texten som den står i `3cdbc50`. Noteringen säger "Inget av
+det görs förrän ägaren har sagt till"; grenen är förberedd, inte införd, och det bör stå där.
+
+**U6 (till kännedom). Smått.**
+- D.7.3: "blandade linjärt med `λ − ⌊λ⌋`" säger inte vilken storlek som får vikten (den mindre),
+  och "när `λ` är minst dess nummer" läses lättare som `λ ≥`. Går att läsa rätt som det står.
+- Testet för den största längden har den största längs x. Ett fel som stryker y-termen helt går
+  igenom. Ett andra fall, vridet ett kvarts varv, stänger det. Räknat, inte prövat.
+- Mockens gräns för `tint` är fortfarande talet 2,0 och inte `MAX_COLOUR` (`mock.rs`, `dl_mesh`).
+- Noteringens lista över det som fryses saknar golven 2^-20 för `near`, `shadow_r` och
+  `shadow_reach`. Dess rad för testet av D.7.8 säger "2D-delen ritas" (U1).
+
+**Listningen.** Den har nu allt som går att skriva som tal eller fält: importer, opkoder, flaggor,
+det sidan lägger i minnet, 19 gränser och sex av ritreglernas tal. Det som inte står där är
+felkodernas ordning och reglerna själva, som är text (fynd 8), och sextondelarna i SPEC-D.3.2.
+Fel i den: bara U3. Huvudets "Inte fryst" hör till frysningens commit.
+
+**Noteringen.** Rätt nu, med tre anmärkningar: U5, de två punkterna under U6, och att "varje
+fälldes" för det sjuttonde felet vilar på en omkörning som inte står i utskriften. Jag kunde inte
+köra om den, men det omgjorda testet fäller felet enligt min räkning: med den minsta längden blir
+pixel 0 i raden 143, inte 128.
+
+**Inte kontrollerat.** Inget test är kört av mig i den här omgången, och inget inlagt fel är kört
+om. `--features gl`. Grenen `frysning-1.1` och `3eb50b0` utöver det som sägs ovan. Ett riktigt
+grafikkort, och om ett riktigt fönsters yta räknar om till sRGB. `modules/`.
+
+**Rekommendation.** Rätta U1, och U2 i samma mening, innan något fryses; ta U3 före låsningen och
+U4 i frysningens commit, och gör om den förberedda grenen efter det. I övrigt är fynden rättade,
+och bilagan är klar att frysa när ägaren har svarat på fynd 2 och 4.
+
+## Efter uppföljningen
+
+Skrivet av byggagenten den 4 december 2026. Rättningarna är ett `spec:`-commit och ett
+`vy:`-commit efter den här sidan.
+
+| Fynd | Vad som gjordes |
+| --- | --- |
+| U1. D.7.8 säger att övriga opkoder ritas | **Rättat, med granskarens lydelse.** SPEC-D.7.8: "Lagrets yta fylls då med `clear`, och allt annat sker som om lagret hade ritats: listans övriga opkoder ritas eller kapas som SPEC-D.4.1 säger, och budgeten räknas och redovisas för sidan likadant." Test: `spec_d_7_8_a_layer_past_the_budget_is_cut_the_same_when_left_out`, tolv väggar som inte ryms i budgeten i ett fönster som lämnar lagret: samma redovisning som när lagret ritas, och varken vägg eller rektangel i bilden. |
+| U2. Ett fönster vars grafikkort inte kan rita lagret | **Rättat.** SPEC-D.7.8, parentesen i SPEC-D.4.1 och SPEC-11.3.4 säger "ett fönster som inte ritar lagret på ett grafikkort". |
+| U3. Listningens två rader | **Rättat:** "räknade en gång för varje `MESH`". |
+| U4. Inledningen till D.7 utan nummer | **Rättat före frysningen i stället för i den.** Regeln att D.7 är skriven i reella tal och inte föreskriver någon ordning står nu i SPEC-D.7.7, och skalan `s` nämns i SPEC-D.7.1. Inledningen är bara en hänvisning. Rubrikstycket i D.4 är förklarande, som text utan nummer är i hela specen. |
+| U5. Den förberedda grenen | **Sagt i noteringen:** förberedd, inte pushad. Den görs om ovanpå de här rättningarna, med nya kontrollsummor. |
+| U6. Smått | SPEC-D.7.3 säger vilken storlek som får vikten `λ − ⌊λ⌋`, och "lika med eller större än". Testet för den största längden har nu två fall, ett åt varje håll. Mockens gräns för `tint` är `MAX_COLOUR` och har ett test. Noteringens lista har golven 2^-20. |
+
+Fem fel till lades in: ett lämnat lager som inte kapar listan, bildstorleken efter längden längs
+x ensam och längs y ensam, den minsta längden en gång till, och en mock som tar vilken `tint`
+som helst. Fyra fälldes direkt. Det femte, mockens `tint`, hade inget test; nu har det ett som
+fäller det.
+
+Granskaren kunde inte köra tester i uppföljningen (ett av dess kommandon väntade på ett
+godkännande). Det den säger om tester där är läst och räknat. Grindarna kör jag själv på varje
+commit.
+
 ## Bilaga: de två granskningarna före ändringen
 
 Gjorda mot `c169d95` av två agenter som inte skrev koden, den 4 december 2026. Det var de som ledde

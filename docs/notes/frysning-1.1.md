@@ -17,8 +17,8 @@ statusraden i `SPEC.md` säger fortfarande "under arbete", och `release.yml` vä
 Två agenter som inte skrev koden läste bilagan mot klienten, den ena D.1–D.3 och
 versionsreglerna, den andra 3D-lagret (D.4–D.7). Båda svarade samma sak: frys, men rätta först.
 En tredje granskade rättningarna (granskning 0045) och fann ett fel till som måste bort och fyra
-saker som borde rättas medan texten gick att ändra. Alla tre texterna står hela i
-`docs/reviews/0045-infor-frysningen.md`.
+saker som borde rättas medan texten gick att ändra, och sedan i en uppföljning ett fel i just
+den mening som hade rättats. Alla texterna står hela i `docs/reviews/0045-infor-frysningen.md`.
 
 De fann tre slags fel:
 
@@ -45,14 +45,18 @@ för hur lagret ritas (SPEC-D.7.1–D.7.6).
 | Vad en `MESH` kostar i rasteriseringens budget | SPEC-D.4.1 | SPEC-9.3.3 | vad sidan märker när budgeten tar slut |
 | Avgiften: per byte, per triangel, 4 och 8 | SPEC-D.4.5 | SPEC-9.3.4 och koden | att avgiften är klientens egen, och att byte som nekas olästa inte debiteras |
 | Hur nära reglerna ett grafikkort ska rita, 0,5 % | SPEC-D.7.7 | SPEC-11.3.3 | att reglerna är referensen |
-| När ett fönster utan grafikkort lämnar bort ett lager | SPEC-D.7.8 | SPEC-11.3.4 | att det får göra det, och att sidan då inte märker något (SPEC-D.7.8) |
+| När ett fönster som inte ritar lagret på ett grafikkort lämnar bort det | SPEC-D.7.8 | SPEC-11.3.4 | att det får göra det, och att sidan då inte märker något (SPEC-D.7.8) |
 
 En sida märker ingen av de fyra: den får samma svar och samma redovisning. Klienten beter sig
 som förut.
 
-Den sista raden gjordes först fel. Meningen flyttades och numret ströks, så att bilagan sade
-utan förbehåll att lagret alltid ritas, och ett nummer som äldre granskningar använder blev
-ledigt. Granskning 0045 fann det (fynd 1). SPEC-D.7.8 finns nu kvar, med det som ska frysas.
+Den sista raden gjordes fel två gånger. Först flyttades meningen och numret ströks, så att
+bilagan sade utan förbehåll att lagret alltid ritas, och ett nummer som äldre granskningar
+använder blev ledigt (granskning 0045, fynd 1). Sedan kom SPEC-D.7.8 tillbaka med orden "listans
+övriga opkoder ritas", och det gör klienten inte alltid: ryms lagret inte i budgeten kapas
+listan där, vare sig lagret ritas eller lämnas (uppföljningen, U1). Nu säger meningen att allt
+utom lagrets yta sker som om lagret hade ritats, och att rätten gäller varje fönster som inte
+ritar lagret på ett grafikkort, också ett vars kort inte kan (U2).
 
 ## Vad som ändrades i klienten
 
@@ -94,7 +98,7 @@ frysningen: en ändring av något av dem i koden fäller då bygget.
 | SPEC-D.6.1 | `spec_d_6_1_scene_values_are_checked` | `near` under 2^-20 nekas |
 | SPEC-D.7.3 | `spec_d_7_3_the_picture_lies_from_its_upper_left_and_has_no_alpha` | bildens riktning, punktens mitt, alfa, vit utan bild |
 | SPEC-D.7.3 | `spec_d_7_3_two_sizes_are_blended_by_the_rest_of_lambda` | blandningen mellan två storlekar |
-| SPEC-D.7.3 | `spec_d_7_3_the_size_follows_the_greater_stretch` | den största av de två längderna väljer storlek |
+| SPEC-D.7.3 | `spec_d_7_3_the_size_follows_the_greater_stretch` | den största av de två längderna väljer storlek, åt båda hållen |
 | SPEC-D.7.4 | `spec_d_7_4_the_sky_is_above_and_the_ground_below` | himmel och mark med olika färg, också för en lutande normal |
 | SPEC-D.7.4 | `spec_d_7_4_the_eye_is_where_the_formula_says` | ögat i −Rᵀ·t för en `view` som inte är en ren vridning |
 | SPEC-D.7.4 | `spec_d_7_4_a_short_sun_is_still_a_direction` | en mycket kort `sun_dir` |
@@ -102,11 +106,13 @@ frysningen: en ändring av något av dem i koden fäller då bygget.
 | SPEC-D.7.2, D.7.5 | `spec_d_7_5_the_numbers_are_the_abis`, `spec_d_7_5_the_numbers_of_the_rules`, `spec_d_7_5_the_program_has_the_numbers_of_the_rules` | reglernas tal är `vy-abi`s, exakt, i referensen och i grafikkortets program |
 | SPEC-D.7.6 | `spec_d_7_6_fog_is_by_depth_not_by_distance` | dimman räknas på djupet, också i bildens hörn |
 | SPEC-D.7.8, 11.3.4 | `spec_11_3_4_a_window_without_a_gpu_leaves_a_heavy_layer_out` | lagret lämnas, 2D-delen ritas, samma redovisning |
+| SPEC-D.7.8, D.4.1 | `spec_d_7_8_a_layer_past_the_budget_is_cut_the_same_when_left_out` | ett lager som inte ryms i budgeten kapar listan också när det lämnas |
 
 Två ändrade meningar har inget eget test: SPEC-D.7.2 (en halva avrundas uppåt) och SPEC-D.7.5
 (vad en överkant är i skuggkartan). Båda rör bara exakta lika-lägen.
 
-**Fyrtiofyra fel lades in i klienten med flit**, ett i taget, i två omgångar, och varje fälldes:
+**Fyrtionio fel lades in i klienten med flit**, ett i taget, i tre omgångar, och varje fälldes
+till slut:
 
 - Första omgången, 27: skuggans två tal åt båda hållen, dimma på avstånd, blandningen åt fel håll
   och ingen blandning, bilden upp och ned och en halv punkt fel, alfa som vikt, grå i stället för
@@ -122,8 +128,13 @@ Två ändrade meningar har inget eget test: SPEC-D.7.2 (en halva avrundas uppåt
   fälldes av GL-testerna mot Hopp 3D:s bilder (2–48 % av pixlarna skilde mer än 16 nivåer,
   gränsen är 0,5 %).
 
-Ett av mina egna nya tester höll inte första gången: testet för den största längden ritade en
-bild som blev grå också med felet inlagt. Det är omgjort.
+- Tredje omgången, 5, efter uppföljningen: ett lämnat lager som inte kapar listan, bildstorleken
+  efter längden längs x ensam och längs y ensam, den minsta längden en gång till, och en mock
+  som tar vilken `tint` som helst.
+
+Två gånger höll mina egna tester inte första gången. Testet för den största längden ritade en
+bild som blev grå också med felet inlagt, och är omgjort. Mockens gräns för `tint` hade inget
+test alls, och har fått ett.
 
 `tools/spec_trace.py`: 176 av 176.
 
@@ -178,6 +189,7 @@ Varje tal i bilagan. De som en sida kan stöta emot:
 - En lista har högst 4 096 `MESH`, och deras modeller, räknade en gång per `MESH`, högst
   1 000 000 trianglar och 1 000 000 hörn.
 - En instans har högst 4 096 levande modeller om sammanlagt 64 MiB, och får högst 2^31 − 1 id.
+- `near`, `shadow_r` och `shadow_reach` är minst 2^-20.
 - `tint` och ljusets färger är högst 2; `gloss`, `clear` och `fog_most` högst 1.
 - En lista har en `SCENE`, först i listan, över hela fönstret. Delad skärm, en andra kamera
   eller 2D under 3D kräver en ny opkod.
@@ -205,4 +217,5 @@ numrerad mening om att 1.1 är fryst (SPEC-D.1.2). I commiten efter:
   mening fäller bygget (granskning 0045, fynd 8);
 - `CLAUDE.md`, README och guiderna säger att 1.1 är fryst, och sajten får sidorna för 1.1.
 
-Sedan blir versionen 0.4.0. Inget av det görs förrän ägaren har sagt till.
+Sedan blir versionen 0.4.0. Det är förberett på en gren som inte är pushad, och inget av det
+görs förrän ägaren har sagt till.

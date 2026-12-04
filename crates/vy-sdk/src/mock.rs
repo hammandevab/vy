@@ -723,7 +723,7 @@ impl MockHost {
             }
         }
         let valid = (0..12).all(|i| f(i).is_finite() && f(i).abs() <= m3::MAX_MAGNITUDE)
-            && (13..16).all(|i| (0.0..=2.0).contains(&f(i)))
+            && (13..16).all(|i| (0.0..=m3::MAX_COLOUR).contains(&f(i)))
             && (0.0..=1.0).contains(&f(16))
             && (0..=m3::KNOWN).contains(&flags);
         if !valid {

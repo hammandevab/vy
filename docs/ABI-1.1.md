@@ -58,8 +58,8 @@ bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient sl
 | `MAX_MODELS` | 4096 | levande modeller i en instans (SPEC-D.4.4) |
 | `MAX_MODELS_BYTES` | 67108864 | byte av levande modeller i en instans (SPEC-D.4.4) |
 | `MAX_MESHES` | 4096 | `MESH` i en lista (SPEC-D.4.3) |
-| `MAX_TRIANGLES` | 1000000 | trianglar i en listas modeller (SPEC-D.4.3) |
-| `MAX_LIST_VERTICES` | 1000000 | hörn i en listas modeller (SPEC-D.4.3) |
+| `MAX_TRIANGLES` | 1000000 | trianglar i en listas modeller, räknade en gång för varje `MESH` (SPEC-D.4.3) |
+| `MAX_LIST_VERTICES` | 1000000 | hörn i en listas modeller, räknade en gång för varje `MESH` (SPEC-D.4.3) |
 | `SCENE_ARG_BYTES` | 172 | byte `dl_scene` läser (SPEC-D.5.3) |
 | `MESH_ARG_BYTES` | 72 | byte `dl_mesh` läser (SPEC-D.5.4) |
 | `MAX_IMAGE_SIDE` | 1024 | största sida av en bild på en `MESH` (SPEC-D.5.4) |

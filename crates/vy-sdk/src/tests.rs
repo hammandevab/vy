@@ -1888,6 +1888,14 @@ fn spec_d_5_1_the_3d_layer_through_the_sdk() {
     let mut bad = Mesh::new(Mesh::IDENTITY);
     bad.gloss = 2.0;
     assert_eq!(f.mesh(id, &bad), Err(VyError::Arg));
+    // A tint is at most 2 a channel (SPEC-D.5.4), as in the host.
+    let mut tinted = Mesh::new(Mesh::IDENTITY);
+    tinted.tint = [vy_abi::m3::MAX_COLOUR, 0.0, 1.0];
+    f.mesh(id, &tinted).unwrap();
+    tinted.tint = [1.0, 2.001, 1.0];
+    assert_eq!(f.mesh(id, &tinted), Err(VyError::Arg));
+    tinted.tint = [1.0, 1.0, -0.001];
+    assert_eq!(f.mesh(id, &tinted), Err(VyError::Arg));
     f.rect(Rect::new(0.0, 0.0, 1.0, 1.0), 0.0, Color(0xFFFF_FFFF))
         .unwrap();
     assert_eq!(
