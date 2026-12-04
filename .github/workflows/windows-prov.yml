@@ -1,6 +1,6 @@
 # Ett provbygge för Windows: klienten, referenssidan sprites och exempelsidorna
 # Hopp med sprites, Hopp 3D och Tassar i en mapp, med en .cmd för varje
-# (tools/windows_prov/). Den för referenssidan sparar klientens logg och säger
+# (tools/windows_prov/), och en som öppnar Tassar från den publika servern. Den för referenssidan sparar klientens logg och säger
 # på svenska vem som ritade sidan, grafikkortet eller processorn; den för
 # Hopp 3D vem som ritade 3D-lagret (SPEC-D.7.7, SPEC-D.7.8) och hur lång tid
 # bilderna tog i fönstrets tråd.
@@ -88,10 +88,12 @@ jobs:
           cp target/release/vy-shell.exe stage/
           cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
             "tools/windows_prov/Spela Hopp 3D.cmd" "tools/windows_prov/Spela Tassar.cmd" \
+            "tools/windows_prov/Spela Tassar via servern.cmd" \
             tools/windows_prov/Instruktioner.txt stage/
           # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
           # grep: on Windows it drops the CR before it looks (grep -U).
-          for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd" "Spela Tassar.cmd"; do
+          for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd" "Spela Tassar.cmd" \
+            "Spela Tassar via servern.cmd"; do
             if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
               echo "::error::$cmd was checked out without CRLF"
               exit 1

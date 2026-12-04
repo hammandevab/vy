@@ -519,6 +519,14 @@ bästa tiderna lever så länge sidan är öppen.
 Esc är paus, R tar båda till senaste mötesplatsen, och före start väljer vänster och höger pil
 (eller A och D) bana. Hoppet blir högre ju längre tangenten hålls.
 
+**På servern.** Tassar ligger på den publika servern, `vy://vy-production-d83b.up.railway.app/tassar`,
+fast ABI 1.1 inte är fryst och ingen släppt klient har den: ägaren lade den där den 4 december
+2026 för att prova den som en sida hämtas på riktigt. Den öppnas med ett bygge från `main`
+(provbygget för Windows har en `.cmd` för det). En släppt klient (v0.3.x) kör ingenting av
+sidan: den avvisar modulen för importerna den inte har (SPEC-5.2) och visar sidans reservtext,
+som säger att sidan kräver ABI 1.1. De andra sidorna som kräver 1.1 ligger inte där
+(`docs/notes/tassar-pa-servern.md`).
+
 **Det två gör för varandra:**
 
 - **Knappar i marken.** En knapp är på medan en hund står på den. Knappen och det den styr har

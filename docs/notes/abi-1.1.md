@@ -155,7 +155,8 @@ Avgjort den 30 november 2026:
 - `vy-cli check-abi` skriver vilken version modulen kräver; `vy-publish build` och `vy-dev build`
   vägrar bygga en modul som är nyare än sitt utkast (det senare först efter granskning 0030).
 - `modules/sprites`: referenssida 13 med fem guldbilder. Den publiceras **inte** på den publika
-  sajten förrän en klient med 1.1 är släppt (`tools/publish_site.sh` hoppar över den).
+  sajten förrän en klient med 1.1 är släppt (`tools/publish_site.sh` hoppar över den). Tassar
+  är undantaget sedan den 4 december 2026, på ägarens ord: `docs/notes/tassar-pa-servern.md`.
 - Fuzzmålet för listor ritar numera det det avkodar, mot en liten bild.
 
 ## Mätt

@@ -15,7 +15,9 @@
 #
 # Previews are the first frame at 1280x800, scale 1, with the draft's resources
 # in order (SPEC-4.5.1) and the capabilities it requests; `vy-cli render` is
-# deterministic, so the PNG is the same on every machine (SPEC-11.3.1).
+# deterministic, so the PNG is the same on every machine (SPEC-11.3.1). A page
+# that builds its world over its first frames is drawn at a later one
+# (`preview_frames`): at the first, Tassar is two buttons over open water.
 #
 # conformance/manifests/studio.json is skipped: Studio is local-only. It talks
 # to the dev API of a running `vy-dev serve` on loopback, which `vy-dev` serves
@@ -27,16 +29,78 @@
 # (ABI 1.1, SPEC appendix D), which no released client has and which is not
 # frozen. They join the site
 # with the release that carries 1.1 (docs/notes/abi-1.1.md).
+#
+# Unless the draft is named in VY_SITE_AHEAD (names separated by spaces): the
+# pages the owner has put on a site ahead of that release, to be tried there
+# with a test build of the client. A released client (v0.3.x) rejects such a
+# page's module before any of it runs, for the imports it does not have
+# (SPEC-5.2), and shows the page's fallback (SPEC-8.3.1); a client built since
+# SPEC-4.3.3 also says which version the page needs. The Dockerfile
+# names them for the public server; the release's site names none. A name
+# that is not a draft with a newer ABI is an error, so a misspelt one does
+# not publish a site without the page.
+#
+#   tools/publish_site.sh --list      the names this run would publish
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
   echo "usage: tools/publish_site.sh <out-dir> [key]" >&2
+  echo "       tools/publish_site.sh --list" >&2
   exit 2
 }
+
+# The names of the drafts this run publishes, one per line in the order they
+# are published; on stderr, which are left out for their ABI.
+site_names() {
+  local ahead=" ${VY_SITE_AHEAD:-} " named=" " draft name abi
+  for draft in conformance/manifests/*.json; do
+    name=$(basename "$draft" .json)
+    # Local-only, see the header.
+    [ "$name" = studio ] && continue
+    abi=$(tr -d '\n\r' < "$draft" | sed -n 's/.*"abi"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p')
+    if [ "$abi" != 1.0 ]; then
+      case "$ahead" in
+        *" $name "*) named="$named$name " ;;
+        *)
+          # Not before a client with a newer ABI is released, see the header.
+          echo "not on the site: $name needs ABI ${abi:-?}" >&2
+          continue
+          ;;
+      esac
+    fi
+    printf '%s\n' "$name"
+  done
+  for name in ${VY_SITE_AHEAD:-}; do
+    case "$named" in
+      *" $name "*) ;;
+      *)
+        echo "error: VY_SITE_AHEAD names $name, which is not a draft that needs an ABI newer than 1.0" >&2
+        return 1
+        ;;
+    esac
+  done
+}
+
+# The frame a page's preview is taken at. Tassar has built its garden at
+# frame 17, and frame 24 is what its first conformance case draws
+# (conformance/cases.toml).
+preview_frames() {
+  case "$1" in
+    tassar) echo 24 ;;
+    *) echo 1 ;;
+  esac
+}
+
+if [ $# -eq 1 ] && [ "$1" = --list ]; then
+  site_names
+  exit
+fi
 [ $# -ge 1 ] && [ $# -le 2 ] || usage
 out=$1
 key=${2:-}
+# Before the builds, so that a wrong name fails in a second.
+names=$(site_names)
 
 # Resource lines "path<TAB>w<TAB>h" of a draft in order; w and h are empty for
 # a resource that is not an image. A draft is JSON where every resource is one
@@ -111,13 +175,8 @@ mkdir -p "$out/previews"
 "$bin/vy-publish" pubkey --key "$key" --out "$out/dev.key.pub"
 
 count=0
-for draft in conformance/manifests/*.json; do
-  name=$(basename "$draft" .json)
-  # Local-only, see the header.
-  [ "$name" = studio ] && continue
-  # Not before a client with a newer ABI is released, see the header.
-  abi=$(tr -d '\n\r' < "$draft" | sed -n 's/.*"abi"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p')
-  [ "$abi" = 1.0 ] || continue
+for name in $names; do
+  draft=conformance/manifests/$name.json
   module=target/wasm/$name.wasm
   report=$("$bin/vy-publish" build --manifest "$draft" --module "$module" --key "$key" --out "$out/$name.vyp")
   printf '%s\n' "$report"
@@ -139,6 +198,10 @@ for draft in conformance/manifests/*.json; do
   caps=$(draft_capabilities "$draft")
   if [ -n "$caps" ]; then
     args+=(--grant "$caps")
+  fi
+  frames=$(preview_frames "$name")
+  if [ "$frames" -gt 1 ]; then
+    args+=(--frames "$frames")
   fi
   # Module and host log lines go to stderr; shown only when the render fails.
   if ! "$bin/vy-cli" render "$module" --out "$out/previews/$name.png" --size 1280x800 --scale 1 \

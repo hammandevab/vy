@@ -295,6 +295,129 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
     assert!(checked >= 25, "{checked} actions checked");
 }
 
+/// A page that needs an ABI newer than the released clients have is on a
+/// site only where it is named: `tools/publish_site.sh` leaves such
+/// drafts out, and says which, unless `VY_SITE_AHEAD` names them, and it
+/// refuses a name that is not such a draft before it builds anything.
+/// The image of the public server names Tassar, on the owner's word; the
+/// release's site and the Mac app's name none.
+#[test]
+fn a_page_ahead_of_its_release_is_on_a_site_only_where_named() {
+    let list = |ahead: Option<&str>| {
+        let mut bash = Command::new("bash");
+        bash.args(["tools/publish_site.sh", "--list"])
+            .env_remove("VY_SITE_AHEAD")
+            .current_dir(root());
+        if let Some(ahead) = ahead {
+            bash.env("VY_SITE_AHEAD", ahead);
+        }
+        let out = bash.output().unwrap();
+        let names: Vec<String> = String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        (
+            out.status.success(),
+            names,
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    // The drafts, by whether a released client opens them.
+    let (mut released, mut newer) = (Vec::new(), Vec::new());
+    for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        let draft = std::fs::read_to_string(&path).unwrap();
+        if name == "studio" {
+            continue;
+        }
+        if draft.contains("\"abi\": \"1.0\"") {
+            released.push(name);
+        } else {
+            newer.push(name);
+        }
+    }
+    released.sort();
+    newer.sort();
+    assert_eq!(released.len(), 20, "{released:?}");
+    assert_eq!(newer, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
+
+    let (ok, names, said) = list(None);
+    assert!(ok, "{said}");
+    assert_eq!(
+        names, released,
+        "unnamed, a site holds what a released client opens"
+    );
+    for name in &newer {
+        assert!(
+            said.contains(&format!("not on the site: {name} needs ABI 1.1")),
+            "it does not say that {name} is left out: {said}"
+        );
+    }
+
+    let (ok, names, said) = list(Some("tassar"));
+    assert!(ok, "{said}");
+    let mut with_tassar = released.clone();
+    with_tassar.push("tassar".to_owned());
+    with_tassar.sort();
+    assert_eq!(
+        names, with_tassar,
+        "named, Tassar is on the site and nothing else is"
+    );
+    assert!(!said.contains("tassar needs"), "{said}");
+
+    // A name that is not a draft with a newer ABI is refused: misspelt,
+    // a page every client opens, or the one that is only run locally.
+    for wrong in ["tasar", "hello", "studio", "tassar hello"] {
+        let (ok, _, said) = list(Some(wrong));
+        assert!(!ok, "VY_SITE_AHEAD={wrong} was taken");
+        assert!(
+            said.contains("error: VY_SITE_AHEAD names"),
+            "{wrong}: {said}"
+        );
+    }
+    // And before anything is built.
+    let script = std::fs::read_to_string(root().join("tools/publish_site.sh")).unwrap();
+    let (before, _) = script.split_once("cargo build").unwrap();
+    assert!(
+        before.contains("\nnames=$(site_names)\n"),
+        "the names are not read before the builds"
+    );
+
+    // Tassar's preview is taken when its world is built, at the frame
+    // its first conformance case draws, and not at the first.
+    assert!(
+        script.contains("    tassar) echo 24 ;;\n"),
+        "Tassar's preview is not taken at frame 24"
+    );
+    let cases = std::fs::read_to_string(root().join("conformance/cases.toml")).unwrap();
+    let (_, first) = cases.split_once("name = \"tassar-800x600@1\"").unwrap();
+    let (first, _) = first.split_once("[[case]]").unwrap();
+    assert!(first.contains("\nframes = 24\n"), "{first}");
+
+    // Where it is named: the public server's image, and nowhere else.
+    let docker = std::fs::read_to_string(root().join("Dockerfile")).unwrap();
+    let published: Vec<&str> = docker
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#') && l.contains("tools/publish_site.sh"))
+        .collect();
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert!(
+        published[0]
+            .trim_start()
+            .starts_with("VY_SITE_AHEAD=tassar tools/publish_site.sh /srv "),
+        "the public server's site: {}",
+        published[0]
+    );
+    for name in ["release.yml", "macos-app.yml"] {
+        assert!(
+            !code(&workflow(name)).contains("VY_SITE_AHEAD"),
+            "{name} names a page ahead of its release"
+        );
+    }
+}
+
 /// SPEC-9.7.1 (granskning 0012:5): `SHA256SUMS` has a line for every
 /// file a release attaches. `BUILD.md` is written first and summed with
 /// the site and conformance zips; the platform zips and the files in

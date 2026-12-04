@@ -95,6 +95,18 @@ Med vänster Ctrl fungerar kortkommandona som vanligt.
 Spelet behöver grafikkortet, som Hopp 3D. Om du bara ser raden överst och
 texten nederst men ingen värld, skicka filen vy-logg-tassar.txt till mig.
 
+Tassar från servern
+-------------------
+Dubbelklicka på "Spela Tassar via servern.cmd". Då hämtas spelet från
+Vy-servern på internet i stället för ur mappen, så som en Vy-sida är tänkt
+att hämtas: över en krypterad förbindelse, som ett signerat paket. Det är
+samma spel, och det kräver internet.
+
+I adressfältet står "begränsat läge". Det betyder att sidan inte får be om
+några rättigheter. Tassar ber inte om några, så spelet märker ingen skillnad.
+
+Om sidan inte kommer fram, skicka filen vy-logg-tassar-servern.txt till mig.
+
 I mappen
 --------
 vy-shell.exe                  Vy-klienten
@@ -106,3 +118,5 @@ Visa sprites.cmd              öppnar referenssidan och sparar loggen i vy-logg.
 Spela Hopp med sprites.cmd    öppnar Hopp med sprites
 Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d.txt
 Spela Tassar.cmd              öppnar Tassar och sparar loggen i vy-logg-tassar.txt
+Spela Tassar via servern.cmd  öppnar Tassar från servern och sparar loggen i
+                              vy-logg-tassar-servern.txt
