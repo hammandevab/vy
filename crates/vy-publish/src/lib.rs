@@ -42,6 +42,8 @@ pub enum BuildError {
     },
     /// The module could not be loaded or started for the publish-time run.
     Run(String),
+    /// The page cannot be given the origin of its site ([`set_origin`]).
+    Origin(String),
 }
 
 impl fmt::Display for BuildError {
@@ -69,6 +71,7 @@ impl fmt::Display for BuildError {
                 budget / vy_runtime::FUEL_PER_MS
             ),
             Self::Run(e) => write!(f, "the module does not run: {e}"),
+            Self::Origin(e) => write!(f, "--origin: {e}"),
         }
     }
 }
@@ -86,6 +89,60 @@ fn io_err(path: &Path, error: std::io::Error) -> BuildError {
         path: path.to_path_buf(),
         error,
     }
+}
+
+/// What starts the block a page keeps the origin of its site in.
+pub const ORIGIN_MARKER: &[u8] = b"VY-SITE-ORIGIN ";
+/// Length of the block, marker included.
+pub const ORIGIN_LEN: usize = 128;
+
+/// Fit a page to the site it is published on. A page is not told where it
+/// was fetched from, and may only reach the origins its manifest names
+/// (SPEC-5.2.8), so a page that talks to its own server carries its
+/// site's origin with it: in a block of [`ORIGIN_LEN`] bytes in its
+/// module that starts with [`ORIGIN_MARKER`], and as the one origin of
+/// its `net` request, which a client then grants without asking
+/// (SPEC-8.2.3).
+///
+/// `origin` is written over what follows the marker, padded with spaces,
+/// so the module keeps its size and layout, and replaces whatever origins
+/// the draft named. The block must be in the module exactly once and the
+/// draft must ask for `net`: a page without them is not one that talks to
+/// its server, and giving it an origin is a mistake.
+pub fn set_origin(draft: &mut Draft, module: &mut [u8], origin: &str) -> Result<(), BuildError> {
+    let bad = |why: String| Err(BuildError::Origin(why));
+    if vy_runtime::origin_of(origin).as_deref() != Some(origin) {
+        return bad(format!(
+            "{origin:?} is not an origin: https://<host>[:port], or http:// to localhost, in lower case and with nothing after it"
+        ));
+    }
+    let room = ORIGIN_LEN - ORIGIN_MARKER.len();
+    if origin.len() > room || origin.bytes().any(|b| !(0x21..0x7f).contains(&b)) {
+        return bad(format!("{origin:?} does not fit the origin block"));
+    }
+    let Some(net) = draft.capabilities.net.as_mut() else {
+        return bad("the manifest does not ask for net".into());
+    };
+    let at: Vec<usize> = module
+        .windows(ORIGIN_MARKER.len())
+        .enumerate()
+        .filter(|(_, w)| *w == ORIGIN_MARKER)
+        .map(|(i, _)| i)
+        .collect();
+    let [start] = at[..] else {
+        return bad(format!(
+            "the module's origin block occurs {} times, not once",
+            at.len()
+        ));
+    };
+    let block = start + ORIGIN_MARKER.len();
+    let Some(bytes) = module.get_mut(block..block + room) else {
+        return bad("the module's origin block is cut short".into());
+    };
+    bytes.fill(b' ');
+    bytes[..origin.len()].copy_from_slice(origin.as_bytes());
+    net.origins = vec![origin.to_string()];
+    Ok(())
 }
 
 /// Fill the draft, sign it with `key` and check the result against the
@@ -503,5 +560,144 @@ mod tests {
             let plain = build(&declaring(abi), module(), vec![], &key).unwrap();
             assert!(check_frames(&plain).is_ok(), "{abi}");
         }
+    }
+
+    /// What stands before the first origin block in [`with_block`].
+    const LEAD: &[u8] = b"\0asm....";
+
+    /// The origin block as a page has it, somewhere in a module's bytes.
+    fn with_block(times: usize) -> Vec<u8> {
+        let mut block = [b' '; ORIGIN_LEN];
+        let written = b"VY-SITE-ORIGIN http://localhost:8080";
+        block[..written.len()].copy_from_slice(written);
+        let mut bytes = LEAD.to_vec();
+        for _ in 0..times {
+            bytes.extend_from_slice(&block);
+            bytes.extend_from_slice(b"code");
+        }
+        bytes
+    }
+
+    fn net_draft() -> Draft {
+        Draft::from_json(
+            r#"{"abi": "1.0", "name": "n", "summary": "s", "lang": "sv", "memory_max": 16,
+                "published": "2026-12-05",
+                "capabilities": {"net": {"origins": ["http://localhost:8080", "https://old.example"]}}}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_page_is_fitted_to_its_site_by_its_origin_block_and_its_net_request() {
+        let mut module = with_block(1);
+        let before = module.clone();
+        let mut d = net_draft();
+        set_origin(&mut d, &mut module, "https://vy.example").unwrap();
+        // The module is as long as it was and differs only in the block.
+        assert_eq!(module.len(), before.len());
+        let lead = LEAD.len();
+        let at = lead + ORIGIN_MARKER.len();
+        assert_eq!(&module[..at], &before[..at]);
+        assert_eq!(&module[lead + ORIGIN_LEN..], &before[lead + ORIGIN_LEN..]);
+        let block = std::str::from_utf8(&module[lead..lead + ORIGIN_LEN]).unwrap();
+        assert_eq!(block.trim_end(), "VY-SITE-ORIGIN https://vy.example");
+        assert_eq!(block.len(), ORIGIN_LEN);
+        // The one origin the page may reach is its own, so it is granted
+        // without asking (SPEC-8.2.3).
+        assert_eq!(
+            d.capabilities.net.as_ref().unwrap().origins,
+            ["https://vy.example"]
+        );
+        // A shorter origin over a longer one leaves nothing of the longer.
+        set_origin(&mut d, &mut module, "http://localhost:9").unwrap();
+        let block = std::str::from_utf8(&module[lead..lead + ORIGIN_LEN]).unwrap();
+        assert_eq!(block.trim_end(), "VY-SITE-ORIGIN http://localhost:9");
+    }
+
+    #[test]
+    fn only_a_page_that_talks_to_its_server_is_given_an_origin() {
+        let why = |draft: &mut Draft, module: &mut [u8], origin: &str| -> String {
+            match set_origin(draft, module, origin) {
+                Err(BuildError::Origin(why)) => why,
+                other => panic!("{other:?}"),
+            }
+        };
+        let mut d = net_draft();
+        for (times, word) in [(0, "occurs 0 times"), (2, "occurs 2 times")] {
+            let mut module = with_block(times);
+            let before = module.clone();
+            assert!(why(&mut d, &mut module, "https://vy.example").contains(word));
+            assert_eq!(module, before);
+        }
+        assert_eq!(d, net_draft());
+        // What is not an origin, or would not fit, or is not all there.
+        let mut module = with_block(1);
+        for bad in [
+            "vy.example",
+            "https://vy.example/",
+            "https://vy.example/path",
+            "https://VY.example",
+            "http://vy.example",
+            "ftp://vy.example",
+            "https://",
+            "",
+        ] {
+            assert!(
+                why(&mut d, &mut module, bad).contains("is not an origin"),
+                "{bad}"
+            );
+        }
+        let long = format!("https://{}.example", "a".repeat(120));
+        assert!(why(&mut d, &mut module, &long).contains("does not fit"));
+        let mut cut = with_block(1);
+        cut.truncate(LEAD.len() + 40);
+        assert!(why(&mut d, &mut cut, "https://vy.example").contains("cut short"));
+        assert_eq!(module, with_block(1));
+        // A page that asks for no net has no server to talk to.
+        let mut no_net = draft();
+        assert!(
+            why(&mut no_net, &mut module, "https://vy.example").contains("does not ask for net")
+        );
+        assert_eq!(module, with_block(1));
+    }
+
+    /// Arena is such a page: its module, as `tools/build_modules.sh`
+    /// builds it, has the block once and is still a page's module when
+    /// the origin has been written.
+    #[test]
+    fn arena_is_fitted_to_a_site() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = root.join("target/wasm/arena.wasm");
+        let mut module = std::fs::read(&path)
+            .unwrap_or_else(|e| panic!("{}: {e} (run tools/build_modules.sh)", path.display()));
+        let json = std::fs::read_to_string(root.join("conformance/manifests/arena.json")).unwrap();
+        let mut d = Draft::from_json(&json).unwrap();
+        assert_eq!(
+            d.capabilities.net.as_ref().unwrap().origins,
+            ["http://localhost:8080"],
+            "the draft is for a server on this machine until it is published"
+        );
+        let built = module.clone();
+        let origin = "https://vy-production-d83b.up.railway.app";
+        set_origin(&mut d, &mut module, origin).unwrap();
+        // Nothing but the block has changed.
+        let block = built
+            .windows(ORIGIN_MARKER.len())
+            .position(|w| w == ORIGIN_MARKER)
+            .unwrap();
+        let inside = block + ORIGIN_MARKER.len()..block + ORIGIN_LEN;
+        let differ: Vec<usize> = (0..built.len())
+            .filter(|&i| built[i] != module[i])
+            .collect();
+        assert!(!differ.is_empty() && differ.iter().all(|i| inside.contains(i)));
+        let key = SigningKey::from_seed(&SEED);
+        let package = build(&d, module, Vec::new(), &key).unwrap();
+        assert_eq!(
+            package.manifest.capabilities.net.as_ref().unwrap().origins,
+            [origin]
+        );
+        let text = String::from_utf8_lossy(&package.module);
+        assert!(text.contains("VY-SITE-ORIGIN https://vy-production-d83b.up.railway.app "));
+        assert!(!text.contains("VY-SITE-ORIGIN http://localhost"));
     }
 }

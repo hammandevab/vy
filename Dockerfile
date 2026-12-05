@@ -34,6 +34,13 @@ RUN rustup show && cargo --version && rustc --print sysroot && ls "$(rustc --pri
 RUN cargo build --release --locked --target x86_64-unknown-linux-musl -p vy-serve
 RUN cargo build --release --locked -p vy-cli -p vy-publish
 ARG VY_KEY=
+# Sajtens origin, för sidor som talar med sin egen server (Arena): en sida får inte veta
+# var den hämtades, så origin skrivs in när paketet signeras (tools/publish_site.sh).
+# Railway ger tjänstens publika värdnamn som RAILWAY_PUBLIC_DOMAIN också till bygget;
+# VY_SITE_ORIGIN, om den är satt, gäller före. Utan båda blir det http://localhost:8080,
+# som passar `docker run -p 8080:8080`.
+ARG VY_SITE_ORIGIN=
+ARG RAILWAY_PUBLIC_DOMAIN=
 # Sajten har varje utkast vars ABI en släppt klient har (tools/publish_site.sh):
 # sedan v0.4.0 också sidorna för ABI 1.1. En äldre klient (v0.3.x) avvisar en
 # sådan sidas modul innan något körs, för importerna den inte har (SPEC-5.2),
@@ -44,7 +51,8 @@ RUN set -eu; \
         umask 077; mkdir -p /tmp/key; printf '%s\n' "$VY_KEY" > /tmp/key/dev.key; \
         key=/tmp/key/dev.key; \
     fi; \
-    tools/publish_site.sh /srv $key; \
+    origin="${VY_SITE_ORIGIN:-${RAILWAY_PUBLIC_DOMAIN:+https://$RAILWAY_PUBLIC_DOMAIN}}"; \
+    VY_SITE_ORIGIN="$origin" tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key
 
 FROM scratch

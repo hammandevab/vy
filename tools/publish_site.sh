@@ -38,6 +38,13 @@
 # so a misspelt one does not publish a site without the page. Tassar was on
 # the public server this way before v0.4.0 (docs/notes/tassar-pa-servern.md).
 #
+# A page that talks to its own server (Arena, docs/multiplayer/README.md) is fitted to the
+# site: a page is not told where it was fetched from, so the origin in VY_SITE_ORIGIN
+# (default http://localhost:8080, where `vy-serve` listens when nothing else is said) is
+# written into its module and its manifest by `vy-publish build --origin`. Such a page is
+# known by the origin block in its module. Its room module, target/rooms/<name>.wasm, is put
+# beside its package as <out-dir>/<name>.room.wasm, where `vy-serve` looks for it.
+#
 #   tools/publish_site.sh --list      the names this run would publish
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -98,6 +105,10 @@ preview_frames() {
   case "$1" in
     tassar) echo 24 ;;
     hopp3d) echo 1000 ;;
+    # Arena hands over a model a frame and asks for a room when it has all
+    # seven: at frame 6 the arena is there, and the page has not yet been
+    # told that there is no server to reach when a preview is drawn.
+    arena) echo 6 ;;
     *) echo 1 ;;
   esac
 }
@@ -183,13 +194,23 @@ fi
 
 mkdir -p "$out/previews"
 "$bin/vy-publish" pubkey --key "$key" --out "$out/dev.key.pub"
+origin=${VY_SITE_ORIGIN:-http://localhost:8080}
 
 count=0
 for name in $names; do
   draft=conformance/manifests/$name.json
   module=target/wasm/$name.wasm
-  report=$("$bin/vy-publish" build --manifest "$draft" --module "$module" --key "$key" --out "$out/$name.vyp")
+  fit=()
+  if grep -a -q 'VY-SITE-ORIGIN ' "$module"; then
+    fit=(--origin "$origin")
+  fi
+  # ${fit[@]+...}: an empty array is unset to the bash 3.2 of a Mac.
+  report=$("$bin/vy-publish" build --manifest "$draft" --module "$module" --key "$key" --out "$out/$name.vyp" ${fit[@]+"${fit[@]}"})
   printf '%s\n' "$report"
+  if [ -f "target/rooms/$name.wasm" ]; then
+    cp "target/rooms/$name.wasm" "$out/$name.room.wasm"
+    echo "room:     $out/$name.room.wasm"
+  fi
   built=$(printf '%s\n' "$report" | sed -n 's/.*, \([0-9][0-9]*\) resources,.*/\1/p')
 
   args=()

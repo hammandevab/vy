@@ -15,7 +15,7 @@ fn usage() -> ExitCode {
         "usage:\n  \
          vy-publish keygen --out <dev.key>\n  \
          vy-publish pubkey --key <dev.key> [--out <dev.key.pub>]\n  \
-         vy-publish build --manifest <draft.json> --module <module.wasm> --key <dev.key> --out <page.vyp> [--resource <file>]... [--allow-slow]\n  \
+         vy-publish build --manifest <draft.json> --module <module.wasm> --key <dev.key> --out <page.vyp> [--resource <file>]... [--origin <origin>] [--allow-slow]\n  \
          vy-publish inspect <page.vyp> [--public-key <dev.key.pub>]\n  \
          vy-publish log-append --log <site>/vy-log --host <host[:port]> --public-key <dev.key.pub> [--published YYYY-MM-DD]"
     );
@@ -136,7 +136,7 @@ fn cmd_pubkey(args: &[String]) -> Result<ExitCode, String> {
 fn cmd_build(args: &[String]) -> Result<ExitCode, String> {
     let a = Args::parse_with(
         args,
-        &["manifest", "module", "key", "out", "resource"],
+        &["manifest", "module", "key", "out", "resource", "origin"],
         &["allow-slow"],
     )?;
     let (Some(manifest), Some(module), Some(key), Some(out)) = (
@@ -149,8 +149,14 @@ fn cmd_build(args: &[String]) -> Result<ExitCode, String> {
     };
     let manifest_path = Path::new(manifest);
     let json = std::fs::read_to_string(manifest_path).map_err(|e| format!("{manifest}: {e}"))?;
-    let draft = vy_manifest::Draft::from_json(&json).map_err(|e| format!("{manifest}: {e}"))?;
-    let wasm = std::fs::read(module).map_err(|e| format!("{module}: {e}"))?;
+    let mut draft = vy_manifest::Draft::from_json(&json).map_err(|e| format!("{manifest}: {e}"))?;
+    let mut wasm = std::fs::read(module).map_err(|e| format!("{module}: {e}"))?;
+    // A page that talks to its own server is fitted to the site it is
+    // published on (`set_origin`).
+    if let Some(origin) = a.value("origin") {
+        vy_publish::set_origin(&mut draft, &mut wasm, origin).map_err(|e| e.to_string())?;
+        println!("origin:   {origin}");
+    }
     let resources =
         load_resources(manifest_path, &draft, &a.values("resource")).map_err(|e| e.to_string())?;
     let key = read_key(Path::new(key)).map_err(|e| e.to_string())?;

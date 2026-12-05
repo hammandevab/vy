@@ -296,7 +296,7 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 }
 
 /// A site holds the pages a released client opens: every draft but
-/// Studio, since v0.4.0 the four for ABI 1.1 too (SPEC-D.1.2).
+/// Studio, since v0.4.0 those for ABI 1.1 too (SPEC-D.1.2).
 /// `tools/publish_site.sh` leaves out a draft that needs an ABI no
 /// released client has unless `VY_SITE_AHEAD` names it, and refuses a
 /// name that is not such a draft before it builds anything; today there
@@ -343,7 +343,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     }
     second.sort();
     assert_eq!(first.len(), 20, "{first:?}");
-    assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
+    assert_eq!(
+        second,
+        ["arena", "hopp3d", "hoppsprite", "sprites", "tassar"]
+    );
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
         (1, 1),
@@ -403,7 +406,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         .map(str::trim)
         .filter(|l| !l.starts_with('#') && l.contains("tools/publish_site.sh"))
         .collect();
-    assert_eq!(published, ["tools/publish_site.sh /srv $key; \\"]);
+    assert_eq!(
+        published,
+        ["VY_SITE_ORIGIN=\"$origin\" tools/publish_site.sh /srv $key; \\"]
+    );
     assert!(!docker.contains("VY_SITE_AHEAD="), "the image names a page");
     for name in ["release.yml", "macos-app.yml"] {
         assert!(
@@ -429,8 +435,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
 /// What `tools/publish_site.sh --list` prints is what a run publishes:
 /// the script itself, run in a directory of its own against stand-ins for
 /// `vy-publish` and `vy-cli` that write down what they are asked for.
-/// It builds the twenty-four, Tassar's preview at frame 24, Hopp 3D's at
-/// 1000 and every other at the first. A draft for an ABI no released
+/// It builds the twenty-five, Tassar's preview at frame 24, Hopp 3D's at
+/// 1000, Arena's at 6 and every other at the first. Arena, the page with
+/// a server of its own, is fitted to the site's origin and gets its room
+/// module beside its package; no other page does. A draft for an ABI no released
 /// client has (here one made up for 1.2) is left out unless it is named,
 /// and a wrong name stops the script before a tool is called (granskning
 /// 0044:1).
@@ -444,6 +452,7 @@ fn the_site_script_publishes_what_it_lists() {
         "conformance/manifests",
         "target/release",
         "target/wasm",
+        "target/rooms",
     ] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
@@ -464,6 +473,14 @@ fn the_site_script_publishes_what_it_lists() {
         }
     }
     std::fs::write(dir.join("target/wasm/hello.wasm"), b"").unwrap();
+    // A page with a server of its own: the origin block in its module,
+    // and a room module.
+    std::fs::write(
+        dir.join("target/wasm/arena.wasm"),
+        b"\0asm..VY-SITE-ORIGIN http://localhost:8080   ..",
+    )
+    .unwrap();
+    std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
     // A page ahead of its release: hello under a manifest that says 1.2.
     let hello = std::fs::read_to_string(dir.join("conformance/manifests/hello.json")).unwrap();
     assert!(hello.contains("\"abi\": \"1.0\""));
@@ -503,7 +520,12 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         bash.args(["tools/publish_site.sh", out])
             .env("VY_SITE_PREBUILT", "1")
             .env_remove("VY_SITE_AHEAD")
+            .env_remove("VY_SITE_ORIGIN")
             .current_dir(&dir);
+        // The second site is one on the net.
+        if out == "out-ahead" {
+            bash.env("VY_SITE_ORIGIN", "https://vy.example");
+        }
         if let Some(ahead) = ahead {
             bash.env("VY_SITE_AHEAD", ahead);
         }
@@ -554,29 +576,70 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let want = |page: &str| match page {
         "tassar" => Some("24".to_string()),
         "hopp3d" => Some("1000".to_string()),
+        "arena" => Some("6".to_string()),
         _ => None,
+    };
+    // The origin each package was built for, by page: only a page with
+    // the origin block is given one.
+    let origins = |log: &str| -> Vec<(String, String)> {
+        log.lines()
+            .filter(|l| l.starts_with("vy-publish build ") && l.contains(" --origin "))
+            .map(|l| {
+                let words: Vec<&str> = l.split(' ').collect();
+                let at = |flag: &str| words[words.iter().position(|w| *w == flag).unwrap() + 1];
+                let page = at("--module")
+                    .strip_prefix("target/wasm/")
+                    .and_then(|w| w.strip_suffix(".wasm"))
+                    .unwrap();
+                (page.to_string(), at("--origin").to_string())
+            })
+            .collect()
+    };
+    let room_modules = |out: &str| -> Vec<String> {
+        let mut all: Vec<String> = std::fs::read_dir(dir.join(out))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|f| f.ends_with(".room.wasm"))
+            .collect();
+        all.sort();
+        all
     };
 
     let (ok, packages, log) = site(None, "out-plain");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
-    assert_eq!(packages.len(), 24);
+    assert_eq!(packages.len(), 25);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
-    let shots = previews(&log);
-    assert_eq!(shots.len(), 24, "a preview of each");
-    for (page, frames) in shots {
-        assert_eq!(frames, want(&page), "the frame of the preview of {page}");
-    }
-
-    let (ok, packages, log) = site(Some("framtid"), "out-ahead");
-    assert!(ok, "{log}");
-    assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
-    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 25);
     let shots = previews(&log);
     assert_eq!(shots.len(), 25, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
+    // With nothing said, a site is for the server `vy-serve` starts here.
+    assert_eq!(
+        origins(&log),
+        [("arena".to_string(), "http://localhost:8080".to_string())]
+    );
+    assert_eq!(room_modules("out-plain"), ["arena.room.wasm"]);
+    assert_eq!(
+        std::fs::read(dir.join("out-plain/arena.room.wasm")).unwrap(),
+        b"the rules"
+    );
+
+    let (ok, packages, log) = site(Some("framtid"), "out-ahead");
+    assert!(ok, "{log}");
+    assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 26);
+    let shots = previews(&log);
+    assert_eq!(shots.len(), 26, "a preview of each");
+    for (page, frames) in shots {
+        assert_eq!(frames, want(&page), "the frame of the preview of {page}");
+    }
+    assert_eq!(
+        origins(&log),
+        [("arena".to_string(), "https://vy.example".to_string())]
+    );
+    assert_eq!(room_modules("out-ahead"), ["arena.room.wasm"]);
 
     // A wrong name: nothing is asked of any tool and nothing is written.
     // Tassar is a wrong name too, since its ABI is released.
