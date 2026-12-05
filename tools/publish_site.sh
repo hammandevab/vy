@@ -207,14 +207,16 @@ for name in $names; do
   if grep -a -q 'VY-SITE-ORIGIN ' "$module"; then
     fit=(--origin "$origin")
   fi
+  # Before the page's package is written: a page is not left in the site
+  # without the rules it asks for.
+  if [ -d "modules/$name/room" ] && [ ! -f "target/rooms/$name.wasm" ]; then
+    echo "error: modules/$name/room is not built: no target/rooms/$name.wasm (tools/build_modules.sh)" >&2
+    exit 1
+  fi
   # ${fit[@]+...}: an empty array is unset to the bash 3.2 of a Mac.
   report=$("$bin/vy-publish" build --manifest "$draft" --module "$module" --key "$key" --out "$out/$name.vyp" ${fit[@]+"${fit[@]}"})
   printf '%s\n' "$report"
   if [ -d "modules/$name/room" ]; then
-    if [ ! -f "target/rooms/$name.wasm" ]; then
-      echo "error: modules/$name/room is not built: no target/rooms/$name.wasm (tools/build_modules.sh)" >&2
-      exit 1
-    fi
     cp "target/rooms/$name.wasm" "$out/$name.room.wasm"
     echo "room:     $out/$name.room.wasm"
   fi

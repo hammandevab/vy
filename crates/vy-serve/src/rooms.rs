@@ -117,6 +117,17 @@ impl Hosted {
         max_body(&self.limits)
     }
 
+    /// Write why rooms have failed since this was last done, wherever
+    /// they did: in this request, on the way to another room, or when
+    /// the quiet ones were swept. How many.
+    fn log_failures(rooms: &mut Rooms) -> usize {
+        let failures = rooms.take_failures();
+        for (page, why) in &failures {
+            eprintln!("room of {page} failed: {why}");
+        }
+        failures.len()
+    }
+
     /// Answer a request under [`ROOM_PREFIX`]: `rest` is the path after
     /// the prefix. `has_page` says whether the site has a package of
     /// that name.
@@ -145,6 +156,7 @@ impl Hosted {
                 return text(404, "the page has no rooms");
             };
             rooms.sweep(now);
+            Self::log_failures(rooms);
             let census = rooms.census();
             return text(
                 200,
@@ -180,6 +192,7 @@ impl Hosted {
             "leave" => rooms.leave(now, page, body).map(|()| Vec::new()),
             _ => return text(404, "not found"),
         };
+        let logged = Self::log_failures(rooms);
         match answer {
             Ok(bytes) => {
                 self.answered.fetch_add(1, Ordering::Relaxed);
@@ -187,7 +200,8 @@ impl Hosted {
                     .header("Cache-Control", "no-store")
             }
             Err(refusal) => {
-                if let Refusal::Broken(why) = &refusal {
+                // A room that could not be opened at all closed none.
+                if let (Refusal::Broken(why), 0) = (&refusal, logged) {
                     eprintln!("room of {page} failed: {why}");
                 }
                 // Why a room failed is the operator's to read, in the log.

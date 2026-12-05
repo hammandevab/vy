@@ -707,7 +707,7 @@ kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner d
 Ett spel för två till tio spelare i ett rum på servern: figurerna springer mellan väggar och
 skjuter på varandra medan en ring krymper, och den som står kvar sist vinner rundan. En match är
 fem rundor. WASD eller piltangenterna springer, pekaren siktar och knappen skjuter; B lägger till
-en bot och N tar bort en (en bot som står kvar i en pågående runda tas inte bort). Bakgrunden,
+en bot och N tar bort en (men inte en bot som står kvar i en pågående runda). Bakgrunden,
 protokollet och vad som är ägarens beslut står i `docs/multiplayer/README.md`.
 
 Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:

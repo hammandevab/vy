@@ -27,6 +27,8 @@ struct Server {
     refuse_next: Option<i32>,
     /// The next question is answered with bytes that are no answer.
     garble_next: bool,
+    /// This many of the next requests are lost on the way.
+    lose_next: u32,
     /// Askings for a bot more or a bot fewer that reached the room.
     bot_asks: u32,
 }
@@ -45,6 +47,7 @@ impl Server {
             joins: 0,
             refuse_next: None,
             garble_next: false,
+            lose_next: 0,
             bot_asks: 0,
         }
     }
@@ -54,6 +57,10 @@ impl Server {
     fn answer(&mut self, url: &str, body: &[u8], at: i64) -> Option<(i32, Vec<u8>)> {
         self.questions += 1;
         if self.lose_every != 0 && self.questions.is_multiple_of(self.lose_every) {
+            return None;
+        }
+        if self.lose_next > 0 {
+            self.lose_next -= 1;
             return None;
         }
         let now = at - self.opened;
@@ -86,9 +93,7 @@ impl Server {
                 else {
                     return Some((410, Vec::new()));
                 };
-                if core::mem::take(&mut self.garble_next) {
-                    return Some((200, b"no answer of the room's".to_vec()));
-                }
+                let garble = core::mem::take(&mut self.garble_next);
                 let room = &mut self.room;
                 let bot_asks = &mut self.bot_asks;
                 let have = wire::read_ask(&body[16..], |input| {
@@ -98,6 +103,11 @@ impl Server {
                     ));
                     room.input(slot, input)
                 });
+                if garble {
+                    // The room took the question; what comes back is not
+                    // an answer the page can read.
+                    return Some((200, b"no answer of the room's".to_vec()));
+                }
                 let mut view = [0u8; wire::MAX_VIEW];
                 let n = wire::write_view(&self.room, slot as u8, have, &mut view);
                 (200, view[..n].to_vec())
@@ -872,15 +882,97 @@ fn nothing_said_once_is_lost_with_a_question() {
     }
     assert!(play.server.questions > 40, "{}", play.server.questions);
 
-    // An answer that cannot be read is no answer either: the bot it
-    // was to bring is asked for again.
+    // An answer that cannot be read came from a room that took the
+    // question: the bot is not asked for a second time (uppföljningen,
+    // U5: a page that could read no answer asked for a bot in every
+    // question).
     let mut play = Play::new(20, 20);
     play.frames(90);
-    play.server.garble_next = true;
+    let asked = mock::with(|h| h.last_fetch);
     play.page.client.bots(1);
-    play.frames(30);
+    // The next question the page asks is the one for the bot.
+    while mock::with(|h| h.last_fetch) == asked {
+        play.frame();
+    }
+    play.server.garble_next = true;
+    play.frames(60);
     assert!(!play.server.garble_next);
+    assert_eq!(play.server.bot_asks, 1);
     assert_eq!(play.server.room.present(), 2);
+}
+
+#[test]
+fn a_click_is_not_made_while_the_page_is_hidden() {
+    // A short click goes with a question that is lost, and the tab is
+    // hidden before the page knows. When it is shown again nothing is
+    // fired that the player did not ask for then, and the time the page
+    // was hidden is not taken for the network's (uppföljningen, U5).
+    let mut play = Play::new(20, 20);
+    play.frames(90);
+    play.page.client.bots(1);
+    play.frames(400);
+    assert_eq!(play.server.room.phase, arena_rules::Phase::Play);
+    let m = Modifiers::default();
+    let (x, y) = (800.0, 250.0);
+    play.page.event(Event::PointerMove {
+        x,
+        y,
+        buttons: 0,
+        modifiers: m,
+    });
+    play.keys(&[KEY_D]);
+    play.frames(20);
+    let lead = play.page.client.lead;
+    let asked = mock::with(|h| h.last_fetch);
+    play.page.event(Event::PointerDown {
+        x,
+        y,
+        button: button::PRIMARY,
+        modifiers: m,
+    });
+    play.page.event(Event::PointerUp {
+        x,
+        y,
+        button: button::PRIMARY,
+        modifiers: m,
+    });
+    // The next question the page asks is the one with the click (it asks
+    // one at a time), and that one never arrives.
+    while mock::with(|h| h.last_fetch) == asked {
+        play.frame();
+    }
+    play.server.lose_next = 1;
+    // Hidden: the host lets go of the keys (SPEC-5.2.6).
+    play.keys(&[]);
+    assert!(!play.page.event(Event::Visibility { visible: false }));
+    let now = play.now();
+    play.leaving(now);
+    let fired = |play: &Play| {
+        play.server.room.shots[..play.server.room.n_shots]
+            .iter()
+            .filter(|s| usize::from(s.owner) == play.slot())
+            .count()
+    };
+    let mut seen = 0;
+    for _ in 0..60 {
+        play.pass(16);
+        seen = seen.max(fired(&play));
+    }
+    assert_eq!(play.server.lose_next, 0, "the click's question was lost");
+    assert!(play.page.event(Event::Visibility { visible: true }));
+    for _ in 0..90 {
+        play.frame();
+        seen = seen.max(fired(&play));
+    }
+    assert_eq!(seen, 0, "a shot was fired behind the player's back");
+    let me = play.server.room.fig[play.slot()];
+    assert!(!me.trigger && me.want == (0, 0), "{me:?}");
+    assert!(
+        play.page.client.lead <= lead + 10,
+        "{} ms of lead before, {} after",
+        lead,
+        play.page.client.lead
+    );
 }
 
 #[test]

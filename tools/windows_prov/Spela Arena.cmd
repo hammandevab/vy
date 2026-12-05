@@ -68,5 +68,9 @@ rem stället för att öppna ett fönster.
 exit /b %ERRORLEVEL%
 
 :starta
+echo Servern startas.
+rem STARTAD läses av arbetsflödet som bygger provbygget, för att se att
+rem servern startas första gången och inte den andra.
+set STARTAD=1
 start "Vy-server Arena" /min "%~dp0vy-serve.exe" --dir "%~dp0arena-sajt" --port %PORT% --bind 127.0.0.1 --host-name 127.0.0.1:%PORT% --public-key "%~dp0arena-sajt\dev.key.pub" --quiet
 exit /b 0

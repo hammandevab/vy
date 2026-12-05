@@ -102,8 +102,9 @@ Biljetten är slump från servern och står i kroppen, aldrig i adressen. `404` 
 `400` en kropp som inte är en begäran eller är längre än spelet tar emot, `410` en biljett som inte
 gäller längre (sidan ber då om ett nytt rum), `503` fullt, `429` för många frågor och `500` ett
 rum vars modul föll. En kropp får vara högst 537 byte och ska ha sin längd uppgiven: en längre
-får `413`, en utan längd `411` och en som väntar på klartecken (`Expect`) `417`, alla utan att
-läsas. `GET /_vy/room/<namn>` säger i klartext hur många rum och spelare servern har, hur många
+får `413`, en utan längd `411`, en som väntar på klartecken (`Expect`) `417` och en begäran med
+`Connection: upgrade` `400`. Servern läser aldrig en kropp som inte redan är mottagen i sin
+helhet (högst 1 024 byte); allt annat avvisas oläst. `GET /_vy/room/<namn>` säger i klartext hur många rum och spelare servern har, hur många
 begäranden den har svarat på och vilken adress sidan är signerad att nå, eller varför sidans
 regelmodul avvisades. En fråga som får svar skrivs inte i serverns logg.
 
@@ -151,8 +152,10 @@ millisekunder). Ett rum där alla står still kostar en händelse var trettionde
 - Den som kommer in under nedräkningen är med i rundan; den som kommer in mitt i en runda ser på
   tills nästa börjar. En bot lämnar sin plats åt en spelare när rummet är fullt.
 - B lägger till en bot och N tar bort en, så att en ensam spelare kan prova. Bottarna spelas av
-  reglerna, med rummets egen slump. En bot som står kvar i en pågående runda tas inte bort (det
-  vore ett sätt att avgöra rundan med en tangent); N tar då en som redan är ute, eller ingen.
+  reglerna, med rummets egen slump. N tar inte bort en bot som står kvar i en pågående runda
+  (det vore ett sätt att avgöra rundan med en tangent), utan en som redan är ute, eller ingen.
+  En spelare som kommer in i ett fullt rum får en bots plats, helst en som är ute; står alla
+  kvar får den sistas plats ändå.
 - Den som lämnar rummet tar sina skott med sig, och den som sedan får platsen ärver ingenting.
 - Figurerna och världen är egna.
 
@@ -171,6 +174,9 @@ tangentbordet (`modules/arena/src/client.rs`):
 - När fliken döljs ritar sidan inte och frågar inte. Det sista den gör är att säga till rummet
   att figuren står still och att avtryckaren är släppt. Kommer spelaren tillbaka inom tio
   sekunder är den kvar i rummet; annars har rummet släppt den, och sidan ber om ett nytt.
+  Avskedet hörs efter frågan som kan vara på väg bara för att klienten v0.4.0 sänder en fliks
+  anrop i den ordning de ställdes. Den dag en fliks anrop görs samtidigt (tänkt till 0.5.0)
+  ska frågorna numreras, så att rummet kan kasta en som kommer för sent.
 
 ## ABI 1.2
 

@@ -987,6 +987,29 @@ fn a_bot_that_stands_in_a_round_is_not_taken_out_of_it() {
     // The last bot stands, and stays.
     s.input(0, Input::RemoveBot);
     assert!(s.fig[1].present);
+
+    // A player who comes in to a full room gets a bot's place, and
+    // rather that of one that is out of the round than of one that
+    // stands in it.
+    let mut s = room(1, 8);
+    for _ in 0..9 {
+        s.input(0, Input::AddBot);
+    }
+    s.advance(COUNTDOWN);
+    assert_eq!(s.phase, Phase::Play);
+    assert_eq!(s.present(), 10);
+    s.fig[4].hp = 0;
+    s.fig[4].hp_t = s.t;
+    s.tick();
+    assert!(!s.fig[4].alive && s.phase == Phase::Play);
+    assert_eq!(s.join(b"Ny"), Some(4));
+    // With every bot standing, the last one's all the same: a player is
+    // not kept out.
+    let standing = (0..SLOTS)
+        .filter(|&i| s.fig[i].bot && s.fig[i].alive && s.fig[i].in_round)
+        .count();
+    assert_eq!(standing, 8);
+    assert_eq!(s.join(b"En till"), Some(9));
 }
 
 #[test]

@@ -406,6 +406,7 @@ impl Site {
     /// (see `serve_one`), counted as the refusal it is.
     pub fn refuse_unread(&self, status: u16) -> Reply {
         let why = match status {
+            400 => "a room request is no upgrade",
             411 => "length required",
             417 => "expectation failed",
             _ => "body too large",
@@ -1014,18 +1015,30 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool) {
     // holds the limit under what is read ahead.
     let room = request.method() == &tiny_http::Method::Post
         && request.url().starts_with(rooms::ROOM_PREFIX);
-    let mut body = Vec::new();
+    let upgrade = request.headers().iter().any(|h| {
+        h.field.equiv("Connection") && h.value.as_str().to_ascii_lowercase().contains("upgrade")
+    });
     let mut unread = None;
     if room && request.last_on_connection() {
         unread = Some(match request.body_length() {
+            // The whole connection, handed over: a room has none to give.
+            _ if upgrade => 400,
             // Chunked: of no stated length.
             None => 411,
             Some(n) if n > site.max_body().min(READ_AHEAD) => 413,
             // Sent only after a go-ahead (`Expect: 100-continue`).
             Some(_) => 417,
         });
-    } else if room {
-        let _ = request.as_reader().read_to_end(&mut body);
+    }
+    let mut body = Vec::new();
+    if room && unread.is_none() {
+        use std::io::Read;
+        // In memory already. The cap is for the day that is not so:
+        // nothing is ever read from a connection without one.
+        let _ = request
+            .as_reader()
+            .take(READ_AHEAD as u64 + 1)
+            .read_to_end(&mut body);
     }
     let header = |name: &'static str| -> Option<String> {
         request

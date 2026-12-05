@@ -428,6 +428,9 @@ pub struct Rooms {
     next_id: u64,
     swept: u64,
     broken: u64,
+    /// Why rooms have failed since [`Rooms::take_failures`] was last
+    /// called: the page and the reason, for the operator's log.
+    failures: Vec<(String, String)>,
     peak: Arc<AtomicU64>,
 }
 
@@ -458,6 +461,7 @@ impl Rooms {
             next_id: 1,
             swept: 0,
             broken: 0,
+            failures: Vec::new(),
             peak: Arc::default(),
         })
     }
@@ -509,12 +513,25 @@ impl Rooms {
         }
     }
 
-    fn close_broken(&mut self, index: usize) {
+    fn close_broken(&mut self, index: usize, why: &str) {
         let room = self.rooms.swap_remove(index);
         for p in &room.players {
             self.tickets.remove(&p.ticket);
         }
         self.broken += 1;
+        // Kept for whoever runs the server, wherever the room failed: a
+        // failure in a sweep or on the way to another room is nobody's
+        // answer. No more than a log can use is kept.
+        if self.failures.len() < 64 {
+            self.failures.push((room.page, why.to_string()));
+        }
+    }
+
+    /// Why rooms have failed since this was last called, oldest first:
+    /// the page and the reason. For the operator's log; a player is told
+    /// only that its room failed.
+    pub fn take_failures(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.failures)
     }
 
     /// Let go of the players who have been away too long and the rooms
@@ -546,7 +563,7 @@ impl Rooms {
                 continue;
             }
             let clock = room.clock(now);
-            let mut failed = false;
+            let mut failed = None;
             let mut k = 0;
             while k < room.players.len() {
                 if !idle(&room.players[k]) {
@@ -555,12 +572,14 @@ impl Rooms {
                 }
                 let gone = room.players.swap_remove(k);
                 self.tickets.remove(&gone.ticket);
-                failed |= room.machine.leave(clock, gone.slot).is_err();
+                if let Err(why) = room.machine.leave(clock, gone.slot) {
+                    failed = Some(why);
+                    break;
+                }
             }
-            if failed {
-                self.close_broken(i);
-            } else {
-                i += 1;
+            match failed {
+                Some(why) => self.close_broken(i, &why),
+                None => i += 1,
             }
         }
     }
@@ -628,7 +647,7 @@ impl Rooms {
             // Longer than the module takes: a no to whoever asked.
             Ok(None) => return Err(Refusal::Malformed),
             Err(why) => {
-                self.close_broken(index);
+                self.close_broken(index, &why);
                 return Err(Refusal::Broken(why));
             }
         };
@@ -636,8 +655,9 @@ impl Rooms {
             return Ok(None);
         }
         if slot > 255 || room.players.iter().any(|p| p.slot == slot) {
-            self.close_broken(index);
-            return Err(Refusal::Broken(format!("room_join gave the place {slot}")));
+            let why = format!("room_join gave the place {slot}");
+            self.close_broken(index, &why);
+            return Err(Refusal::Broken(why));
         }
         let mut ticket = [0u8; TICKET];
         loop {
@@ -772,14 +792,19 @@ impl Rooms {
             return Err(Refusal::TooOften);
         }
         p.allowance -= 1000;
-        p.seen = now;
         let slot = p.slot;
         match room.machine.sync(clock, slot, payload, limits.view_bytes) {
-            Ok(Some(view)) => Ok(view),
+            Ok(Some(view)) => {
+                // A sign of life is a question the module took, with the
+                // clock: one it had no room for moved nothing, and a
+                // player that sends only such has gone quiet.
+                room.players[player].seen = now;
+                Ok(view)
+            }
             // Longer than the module takes: a no to whoever asked.
             Ok(None) => Err(Refusal::Malformed),
             Err(why) => {
-                self.close_broken(index);
+                self.close_broken(index, &why);
                 Err(Refusal::Broken(why))
             }
         }
@@ -797,7 +822,7 @@ impl Rooms {
         let gone = room.players.swap_remove(player);
         self.tickets.remove(&gone.ticket);
         if let Err(why) = room.machine.leave(clock, gone.slot) {
-            self.close_broken(index);
+            self.close_broken(index, &why);
             return Err(Refusal::Broken(why));
         }
         if self.rooms[index].players.is_empty() {

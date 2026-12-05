@@ -966,7 +966,15 @@ impl State {
         let i = match self.free_slot() {
             Some(i) => i,
             None => {
-                let i = self.fig.iter().rposition(|f| f.bot)?;
+                // A bot gives up its place, and rather one that does not
+                // stand in a round than one that does.
+                let playing = self.phase == Phase::Play;
+                let standing = |f: &Figure| playing && f.alive && f.in_round;
+                let i = self
+                    .fig
+                    .iter()
+                    .rposition(|f| f.bot && !standing(f))
+                    .or_else(|| self.fig.iter().rposition(|f| f.bot))?;
                 self.unseat(i);
                 i
             }

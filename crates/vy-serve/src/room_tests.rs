@@ -431,6 +431,11 @@ fn a_body_that_never_comes_holds_no_worker() {
         "Transfer-Encoding: chunked\r\n",
         // Short enough, and waiting for a go-ahead.
         "Content-Length: 300\r\nExpect: 100-continue\r\n",
+        // The whole connection for a body, with a length and without
+        // (granskning 0047, uppföljningen, U1).
+        "Connection: upgrade\r\n",
+        "Connection: Upgrade\r\nUpgrade: websocket\r\nContent-Length: 300\r\n",
+        "Connection: keep-alive, upgrade\r\nContent-Length: 4000\r\n",
     ] {
         for _ in 0..16 {
             let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -461,6 +466,33 @@ fn a_body_that_never_comes_holds_no_worker() {
         told("Content-Length: 300\r\nExpect: 100-continue\r\n"),
         (vec![417], true)
     );
+    assert_eq!(told("Connection: upgrade\r\n"), (vec![400], true));
+    assert_eq!(
+        told("Connection: Upgrade\r\nUpgrade: websocket\r\nContent-Length: 300\r\n"),
+        (vec![400], true)
+    );
+    // Whatever such a connection goes on to send is read by nobody: a
+    // megabyte after the head, and the answer is the same and the server
+    // as it was.
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    write!(
+        stream,
+        "POST /_vy/room/hello/sync HTTP/1.1\r\nHost: x\r\nConnection: upgrade\r\n\r\n"
+    )
+    .unwrap();
+    let chunk = [7u8; 4096];
+    for _ in 0..256 {
+        if stream.write_all(&chunk).is_err() {
+            break;
+        }
+    }
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+    assert_eq!(statuses(&String::from_utf8_lossy(&answer)), [400]);
+    assert_eq!(over_tcp(port, "POST", "/_vy/room/hello/join", &[0]).0, 200);
     drop(held);
     handle.stop();
     let _ = std::fs::remove_dir_all(&dir);
@@ -546,5 +578,44 @@ fn a_site_without_rooms_builds_none() {
     assert!(site.pages_with_rooms().is_empty());
     assert_eq!(get(&site, "/_vy/room/hello", "*/*").status, 404);
     assert_eq!(post(&site, "/_vy/room/hello/join", &[0]).status, 404);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_first_line_in_a_version_the_server_does_not_speak_is_answered_and_let_go() {
+    // Granskning 0047, uppföljningen, U3: the library answered such a
+    // line through a writer that waited for itself, and the thread stood
+    // there for ever with the connection's descriptors. Each is answered
+    // 505 and closed, and a few hundred later the server has the threads
+    // it had.
+    let (dir, _, _) = site_dir();
+    let handle = start(config(&dir), false).unwrap();
+    let port = handle.port();
+    let threads = || -> Option<usize> {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        let line = status.lines().find(|l| l.starts_with("Threads:"))?;
+        line.split_whitespace().nth(1)?.parse().ok()
+    };
+    assert_eq!(over_tcp(port, "GET", "/hello", b"").0, 200);
+    let before = threads();
+    for version in ["HTTP/2.0", "HTTP/3.0"] {
+        for _ in 0..150 {
+            let request = format!("GET /hello {version}\r\nHost: x\r\n\r\n");
+            let (answer, closed) = raw(port, request.as_bytes(), 5_000);
+            assert!(answer.starts_with("HTTP/1.1 505 "), "{version}: {answer}");
+            assert!(closed, "{version}");
+        }
+    }
+    assert_eq!(over_tcp(port, "GET", "/hello", b"").0, 200);
+    // Where a process can count its threads (Linux): none is left behind.
+    // The library keeps a few idle for a while, and other tests of this
+    // binary run beside this one.
+    if let (Some(before), Some(after)) = (before, threads()) {
+        assert!(
+            after < before + 100,
+            "{before} threads before, {after} after"
+        );
+    }
+    handle.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }

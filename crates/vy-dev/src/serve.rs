@@ -561,6 +561,15 @@ fn serve_studio(site: &Site, dev: &Arc<Dev>, mut request: tiny_http::Request, lo
             .as_reader()
             .take(dev::MAX_BODY_BYTES as u64 + 1)
             .read_to_end(&mut body);
+        // What is left of a body that was too long is read and thrown
+        // away, up to a few megabytes: the HTTP library no longer does
+        // (vendor/tiny_http/VY.md), and a page that is still sending
+        // when the connection ends gets a broken connection in place of
+        // the answer that says why. This server listens on this machine
+        // only, to the one page that has its token.
+        if body.len() > dev::MAX_BODY_BYTES {
+            let _ = std::io::copy(&mut request.as_reader().take(4 << 20), &mut std::io::sink());
+        }
     }
     let api = ApiRequest {
         method: info.method.clone(),

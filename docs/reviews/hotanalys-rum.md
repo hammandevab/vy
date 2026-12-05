@@ -6,8 +6,10 @@ tar emot något annat än en begäran om en fil, så de får en ändå. Bakgrund
 `docs/multiplayer/README.md`. Testerna som nämns finns och är gröna.
 
 Granskning 0047 fann fem ställen där den här sidan lovade mer än koden höll (en moduls tabell, det
-dyraste anropet, en kropp som stängde ett rum, serverns HTTP-bibliotek och CI). De är rättade i
-koden och i texten nedan; vad som ändrades står i granskningssidan under "Efter granskningen".
+dyraste anropet, en kropp som stängde ett rum, serverns HTTP-bibliotek och CI), och uppföljningen
+tre till (en begäran med `Connection: upgrade`, ett livstecken som inte var något, och en tråd
+som aldrig släpptes). De är rättade i koden och i texten nedan; vad som ändrades står i
+granskningssidan under "Efter granskningen" och "Efter uppföljningen".
 
 ## Vad
 
@@ -54,8 +56,11 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
    får `410` vid nästa fråga och kan öppna ett nytt, andra rum märker ingenting, och servern
    står kvar.
 
-   Ett rum är aldrig mer än tio sekunder efter när det anropas: en spelare som har varit tyst så
-   länge räknas som borta, och ett rum där alla har tystnat släpps utan att modulen anropas. Det
+   Ett rum är aldrig mer än tio sekunder efter när det anropas (och en kvarts sekund till,
+   eftersom servern sopar högst fyra gånger i sekunden): en spelare som har varit tyst så länge
+   räknas som borta, och ett rum där alla har tystnat släpps utan att modulen anropas. Ett
+   livstecken är en fråga som modulen har tagit emot, med klockan; en fråga som modulen inte
+   hade plats för räknas inte, så ingen håller sig kvar i ett rum vars klocka står still. Det
    dyraste riktiga anropet är därför tio sekunder i ett rum med tio figurer. Genom tio minuters
    matcher, ikappräknade tio sekunder i taget, kostade det som mest 24 miljoner bränsle, en
    fjärdedel av taket.
@@ -74,16 +79,20 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 
    **En kropp läses bara om den redan är läst.** HTTP-biblioteket (`tiny_http`) läser en kropp på
    högst 1 024 byte med uppgiven längd på anslutningens egen tråd, innan en av serverns fyra
-   arbetare ser begäran. En rumsbegäran med en sådan kropp tas emot. Varje annan avvisas oläst:
-   för lång (`413`), utan uppgiven längd (`411`) eller sänd först efter klartecken (`417`), och
-   anslutningen stängs efter svaret, så att det olästa inte tas för en ny begäran. En arbetare
-   väntar därför aldrig på en kropp. Biblioteket läste förut ut resten av en kropp i en buffert
+   arbetare ser begäran. En rumsbegäran med en sådan kropp tas emot (och är den längre än 537
+   byte får den `413`). Varje annan avvisas oläst: uppgiven längd över 1 024 byte (`413`), ingen
+   uppgiven längd (`411`), sänd först efter klartecken (`417`) eller med `Connection: upgrade`,
+   där kroppen vore hela anslutningen (`400`). Anslutningen stängs efter svaret, så att det
+   olästa inte tas för en ny begäran. En arbetare väntar därför aldrig på en kropp, och ingenting
+   läses ur en anslutning utan tak. Biblioteket läste förut ut resten av en kropp i en buffert
    lika stor som den uppgivna längden, så att en enda begäran som uppgav en petabyte avbröt
    processen; det är rättat i en kopia av biblioteket (`vendor/tiny_http/VY.md`).
 
    **Det som inte begränsas, i HTTP-lagret:** biblioteket har inga tidsgränser. En anslutning som
    tiger kostar en tråd tills andra sidan stänger den, och en klient som begär ett paket och inte
-   läser svaret håller en av de fyra arbetarna så länge den vill. Det gällde servern också före
+   läser svaret håller en av de fyra arbetarna så länge den vill. (En anslutning vars första rad
+   sade `HTTP/2.0` kostade förut en tråd för alltid, också efter att den stängts; det är rättat
+   i kopian av biblioteket.) Det gällde servern också före
    rummen. På den publika servern står Railways mellanserver framför och äger anslutningarna mot
    nätet; den som kör `vy-serve` direkt mot nätet har inte det skyddet. Ett eget HTTP-lager med
    tidsgränser hör till arbetet med kanalen i ABI 1.2.
@@ -96,8 +105,9 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 4. **Biljetter.** En spelare får 16 byte från operativsystemets slump när den kommer in, och
    visar dem i kroppen till varje fråga. Biljetten står aldrig i adressen, så den hamnar inte i
    serverns logg. En biljett gäller en spelare på en sida: mot en annan sidas rum är den ingen
-   biljett. Kan operativsystemet inte ge slump stannar servern hellre än att dela ut en biljett
-   som går att gissa.
+   biljett. Kan operativsystemet inte ge slump när servern startar går den upp utan rum och
+   säger varför på statusraden; tar slumpen slut senare avbryts servern hellre än att dela ut en
+   biljett som går att gissa.
 
    **Det som inte skyddas:** `http://` till `localhost` är okrypterat, som allt mot loopback
    (SPEC-7.1.3). På en riktig adress är det TLS (SPEC-7.1.3), som för sidan själv.
@@ -116,8 +126,10 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
    sekunden), utan räknas på statusraden. Statusraden har antal, och vilka adresser sidan är
    signerad att nå (det står redan i sidans manifest). Varför ett rum stängdes (en fälla med
    adresser i modulen) skrivs i serverns logg och inte till den som frågade, som får "the room
-   failed". Varför en rumsmodul avvisades när servern startade visas däremot på statusraden:
-   det är ett fel i operatörens egen katalog, och texten säger vilken regel modulen bröt.
+   failed". Det gäller var rummet än föll: i den begäran som fick felet, på vägen till ett annat
+   rum eller när de tysta sopades. Varför en rumsmodul avvisades när servern startade visas
+   däremot på statusraden: det är ett fel i operatörens egen katalog, och texten säger vilken
+   regel modulen bröt.
 8. **Samma anrop, samma svar.** Utan importer har modulen bara sina argument. Arenas rumsmodul,
    körd av värden, ger byte för byte samma svar som reglerna körda direkt, genom fyra minuters
    spel med bottar.
@@ -132,7 +144,8 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 | 1 en modul som ger samma plats två gånger, eller en omöjlig | `a_module_that_gives_a_place_twice_or_none_that_fits_loses_its_room` |
 | 1 det dyraste riktiga anropet | `the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget` (vy-room, `tests/arena.rs`) |
 | 1 ett övergivet rum räknas inte ikapp | `a_room_nobody_asks_about_is_let_go_without_a_call_into_its_module`, `an_arena_room_left_for_minutes_is_let_go_and_not_counted_as_failed` |
-| 1 ett rum som faller hindrar inte nästa spelare | `whoever_asks_for_any_room_is_not_stopped_by_one_that_fails` |
+| 1 en fråga som modulen inte tog är inget livstecken | `a_question_too_long_for_the_module_is_no_sign_of_life` (`tests/arena.rs`) |
+| 1 ett rum som faller hindrar inte nästa spelare, och operatören får veta varför det föll | `whoever_asks_for_any_room_is_not_stopped_by_one_that_fails` |
 | 1 servern står kvar, och säger inte hur rummet föll | `a_room_that_fails_says_so_without_saying_how`, `a_room_module_that_is_refused_leaves_the_page_and_the_server_standing` (vy-serve) |
 | 2 importer och andra exporter | `a_module_with_an_import_is_not_a_room_module`, `a_room_module_has_exactly_the_six_functions_and_its_memory` |
 | 3 rum och spelare | `a_server_has_only_so_many_rooms_and_a_room_only_so_many_players` |
@@ -140,7 +153,8 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 | 3 tystnad och ålder | `a_player_that_stops_asking_has_left_and_an_empty_room_is_closed`, `a_room_is_closed_when_it_is_too_old` |
 | 3 kroppens längd | `what_is_not_a_room_request_is_refused_as_what_it_is`, `arena_is_played_over_a_socket`, `a_room_body_is_one_that_was_read_ahead` (vy-serve) |
 | 3 en uppgiven längd som ingen kan läsa, och en som inte är ett tal | `a_request_that_declares_a_petabyte_does_not_stop_the_server` (vy-serve) |
-| 3 en kropp som aldrig kommer | `a_body_that_never_comes_holds_no_worker` (vy-serve) |
+| 3 en kropp som aldrig kommer, och en anslutning som lämnas över hel | `a_body_that_never_comes_holds_no_worker` (vy-serve) |
+| 3 en första rad i en version servern inte talar | `a_first_line_in_a_version_the_server_does_not_speak_is_answered_and_let_go` (vy-serve) |
 | 4 biljetter | `a_ticket_speaks_for_one_player_on_one_page` |
 | 5 servern bestämmer | reglernas egna tester (`modules/arena/rules`): `a_wall_stops_a_shot`, `four_hits_put_a_figure_out_and_the_other_wins_the_round`, `a_full_room_gives_a_bot_s_place_to_a_player_and_then_is_full` |
 | 6 kroppen | `no_answer_is_longer_than_its_buffer_and_no_bytes_break_the_reader`, `a_question_is_read_as_it_was_written` |

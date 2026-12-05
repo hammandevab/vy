@@ -767,6 +767,13 @@ fn whoever_asks_for_any_room_is_not_stopped_by_one_that_fails() {
     );
     let census = rooms.census();
     assert_eq!((census.rooms, census.players, census.broken), (1, 1, 1));
+    // Nobody was told that the first room failed, so whoever runs the
+    // server is: once, with the page and the reason.
+    let failures = rooms.take_failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0].0, "p");
+    assert!(failures[0].1.contains("room_join"), "{failures:?}");
+    assert!(rooms.take_failures().is_empty());
     // By name there is no next room to try: the failure is said.
     seat(&rooms.join(3, "p", &asking("named", b"")).unwrap());
     assert!(matches!(

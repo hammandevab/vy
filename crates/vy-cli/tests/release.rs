@@ -696,6 +696,10 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, _, _) = site(None, "out-unbuilt");
     assert!(!ok, "a site was published without Arena's room module");
     assert!(!dir.join("out-unbuilt/arena.room.wasm").exists());
+    assert!(
+        !dir.join("out-unbuilt/arena.vyp").exists(),
+        "the page was published without its rules"
+    );
     std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
 
     // A wrong name: nothing is asked of any tool and nothing is written.

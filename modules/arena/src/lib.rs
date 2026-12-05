@@ -320,8 +320,10 @@ impl Page {
         let n = self.client.ask(now, &mut body[16..]);
         let url = cat(&[&self.origin, ROOMS, "sync"]);
         *asked = now;
-        if let Ok(request) = fetch_begin(Method::Post, &url, &body[..16 + n]) {
-            *flying = Some((request, now));
+        match fetch_begin(Method::Post, &url, &body[..16 + n]) {
+            Ok(request) => *flying = Some((request, now)),
+            // Never sent: what it carried is still to be said.
+            Err(_) => self.client.unanswered(),
         }
     }
 
@@ -368,17 +370,24 @@ impl Page {
             }
             Link::In { flying, heard, .. } if flying.is_some_and(|(r, _)| r.0 == request) => {
                 let sent = flying.take().map_or(now, |(_, at)| at);
-                if status == 200 && self.client.answer(&body, sent, now) {
-                    *heard = now;
+                if status == 200 {
+                    if self.client.answer(&body, sent, now) {
+                        *heard = now;
+                    } else {
+                        // The room took the question; its answer cannot
+                        // be read (rules of another version, say). What
+                        // was said is not said again, and a room that
+                        // stays unreadable is given up in time.
+                        self.client.said();
+                    }
                 } else if status == 410 {
                     // The room does not know the player any more.
                     self.client.forget();
                     self.link = Link::Out { again: now };
                 } else {
-                    // No answer from the room, or none that can be read:
-                    // the next question is asked as usual, with what this
-                    // one carried, and a room that stays quiet is given
-                    // up in time.
+                    // No answer from the room: the next question is asked
+                    // as usual, with what this one carried, and a room
+                    // that stays quiet is given up in time.
                     self.client.unanswered();
                 }
             }

@@ -250,10 +250,17 @@ impl Client {
     /// that may be on its way; nothing in it is said only once.
     pub fn parting(&mut self, local: i64, out: &mut [u8]) -> usize {
         self.set_move((0, 0), local);
+        // The answer that confirms this comes when the page is shown
+        // again: the time in between says nothing of the network.
+        if let Some(last) = self.asked.last_mut() {
+            last.1 = 0;
+        }
         self.trigger = false;
         // A click the room has not heard of is not made behind the
-        // player's back.
+        // player's back: neither one that waits for a question nor one
+        // that went with a question that may yet be lost.
         self.pulled = false;
+        self.carried.0 = false;
         let inputs = [
             Input::Move {
                 seq: self.seq,
@@ -266,6 +273,12 @@ impl Client {
         ];
         let have = if self.live { self.rev } else { 0 };
         wire::write_ask(have, &inputs, out)
+    }
+
+    /// The room took the question on its way, though what it answered
+    /// cannot be read: what the question carried has been said.
+    pub fn said(&mut self) {
+        self.carried = (false, 0);
     }
 
     /// The question on its way got no answer from the room: what it

@@ -271,3 +271,61 @@ fn an_arena_room_left_for_minutes_is_let_go_and_not_counted_as_failed() {
         census.peak_fuel
     );
 }
+
+#[test]
+fn a_question_too_long_for_the_module_is_no_sign_of_life() {
+    // Granskning 0047, uppföljningen, U2: a question the module has no
+    // room for moves nothing in the room. Counted as a sign of life it
+    // kept the player in and the room's clock still, and the next
+    // question it took had minutes to catch up. One player and nine bots;
+    // the player sends 300 bytes every nine seconds for three minutes
+    // and then an ordinary question.
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let ada = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
+    let ticket = &ada[..TICKET];
+    let mut ask = [0u8; wire::MAX_ASK];
+    let n = wire::write_ask(0, &[Input::AddBot; 9], &mut ask);
+    rooms
+        .sync(10, "arena", &[ticket, &ask[..n]].concat())
+        .unwrap();
+    let usual = rooms.census().peak_fuel;
+    let long = [ticket, &[b'x'; 300][..]].concat();
+    let mut said = Vec::new();
+    for k in 1..=20u64 {
+        said.push(rooms.sync(k * 9_000, "arena", &long));
+    }
+    // The first is refused for what it is; by the second the player has
+    // been quiet for longer than a room waits, and the room is let go.
+    assert_eq!(said[0], Err(vy_room::Refusal::Malformed));
+    assert!(said[1..].iter().all(|a| *a == Err(vy_room::Refusal::Gone)));
+    let n = wire::write_ask(0, &[], &mut ask);
+    assert_eq!(
+        rooms.sync(181_000, "arena", &[ticket, &ask[..n]].concat()),
+        Err(vy_room::Refusal::Gone)
+    );
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (0, 0, 0));
+    assert_eq!(census.peak_fuel, usual, "nothing was caught up");
+    assert!(rooms.take_failures().is_empty());
+
+    // With someone else in the room who asks, the room goes on, the
+    // sender of long questions is said to have left after ten seconds,
+    // and no call catches up more than that.
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let ada = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
+    let bo = rooms.join(0, "arena", &join_body(b"Bo")).unwrap();
+    let long = [&ada[..TICKET], &[b'x'; 300][..]].concat();
+    let plain = [&bo[..TICKET], &ask[..n]].concat();
+    for k in 1..=60u64 {
+        let _ = rooms.sync(k * 3_000, "arena", &long);
+        rooms.sync(k * 3_000 + 1, "arena", &plain).unwrap();
+    }
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (1, 1, 0));
+    assert_eq!(
+        rooms.sync(181_000, "arena", &long),
+        Err(vy_room::Refusal::Gone)
+    );
+}
