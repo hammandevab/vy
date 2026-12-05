@@ -1,0 +1,35 @@
+[package]
+name = "arena"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy example page: Arena, a game for two to ten in one room on a server. The room decides everything; the page draws it through the 3D layer of ABI 1.1"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vy-sdk = { path = "../../crates/vy-sdk" }
+arena-rules = { path = "rules" }
+# sin, cos, atan2 and the square root in f32 without std, the same on every
+# machine: the page turns its figures and its camera with them.
+libm = "=0.2.16"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+# The rules' tests play whole matches a millisecond at a time.
+[profile.test]
+opt-level = 2
+
+# The page, its rules and the room module that runs the rules on a server.
+[workspace]
+members = ["rules", "room"]

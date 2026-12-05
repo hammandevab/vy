@@ -1,0 +1,13 @@
+[package]
+name = "arena-room"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Arena's room module: the rules behind the six exports a room server calls. It imports nothing"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+arena-rules = { path = "../rules" }
