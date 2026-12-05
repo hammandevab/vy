@@ -127,6 +127,45 @@ jobs:
             conformance/semantic/*.json.new
           if-no-files-found: ignore
 
+  # The public server's image, as Railway builds it from the Dockerfile:
+  # vy-serve as a static binary with the room host in it (nothing else
+  # builds it for musl), the site with every page, and Arena's rooms
+  # answering (docs/multiplayer/README.md). A push to main is what Railway
+  # deploys, so this runs before it on the pull request.
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the image
+        run: docker build --build-arg VY_SITE_ORIGIN=http://localhost:8080 -t vy-serve .
+      - name: The server starts, and has rooms for Arena
+        run: |
+          docker run -d --name vy -p 8080:8080 -e VY_HOST_NAME=localhost:8080 vy-serve
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8080/_vy/room/arena > status.txt 2> /dev/null && break
+            sleep 1
+          done
+          docker logs vy
+          cat status.txt
+          grep -q "rooms on this server: 0 of" status.txt
+          docker logs vy 2>&1 | grep -q "rooms for: arena"
+      # A player by hand: in with a name, and a question with the ticket and
+      # no revision. The answer is a world: version 1, a place, and "fresh".
+      - name: A room takes a player and answers
+        run: |
+          printf '\0Prov' | curl -fsS -X POST --data-binary @- -o join.bin http://localhost:8080/_vy/room/arena/join
+          [ "$(wc -c < join.bin)" -eq 22 ] || { echo "::error::join answered $(wc -c < join.bin) bytes"; exit 1; }
+          { head -c 16 join.bin; printf '\0\0\0\0'; } \
+            | curl -fsS -X POST --data-binary @- -o view.bin http://localhost:8080/_vy/room/arena/sync
+          head="$(head -c 3 view.bin | od -An -tu1 | tr -s ' ')"
+          [ "$head" = " 1 0 1" ] || { echo "::error::the answer begins$head"; exit 1; }
+          curl -fsS http://localhost:8080/_vy/room/arena | grep -q "players on this server: 1"
+          # The page itself is served as ever, to a browser and to a client.
+          curl -fsS -o /dev/null http://localhost:8080/arena
+          curl -fsS -H 'Accept: application/vy-package+zstd' -o arena.vyp http://localhost:8080/arena
+          [ -s arena.vyp ]
+
   # SPEC §13 in release (a debug build only reports the budgets), then the
   # SPEC-12.2.3 gate: no row's P50 more than 5 % plus a noise floor over the
   # committed baseline of this runner class (conformance/bench/ubuntu.json,

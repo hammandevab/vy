@@ -1023,3 +1023,48 @@ fn no_answer_is_longer_than_its_buffer_and_no_bytes_break_the_reader() {
         let _ = wire::read_ask(&ask, |_| {});
     }
 }
+
+#[test]
+fn no_question_however_wrong_breaks_a_room() {
+    // Whatever bytes a player sends are read as far as they make sense
+    // and acted on: the extremes of every number, at every phase.
+    let mut dice = Dice(77);
+    let mut s = room(2, 77);
+    for _ in 0..4 {
+        s.input(0, Input::AddBot);
+    }
+    let mut now = 0;
+    let mut acted = 0u32;
+    for round in 0..6_000 {
+        now += dice.between(0, 40);
+        s.advance(now);
+        let mut ask = [0u8; 64];
+        for b in ask.iter_mut() {
+            *b = match dice.below(4) {
+                0 => 0x00,
+                1 => 0x80,
+                2 => 0xFF,
+                _ => dice.below(256) as u8,
+            };
+        }
+        // Most begin with something a room understands.
+        if round % 3 != 0 {
+            ask[4] = dice.between(1, 5) as u8;
+        }
+        let who = dice.below(3) as usize;
+        wire::read_ask(&ask[..dice.between(0, 64) as usize], |input| {
+            acted += 1;
+            s.input(who, input)
+        });
+        let mut view = [0u8; wire::MAX_VIEW];
+        let n = wire::write_view(&s, who as u8, 0, &mut view);
+        let mut w = World::new();
+        assert!(wire::read_view(&view[..n], &mut w).is_some());
+        // Nobody is anywhere but on the floor, whatever was asked.
+        for f in s.fig.iter().filter(|f| f.present) {
+            assert!(geo::free(f.pos(s.t), FIGURE), "{:?}", f.pos(s.t));
+        }
+    }
+    assert!(acted > 2_000, "{acted}");
+    assert!(s.hap_seq > 20, "a game went on all the while");
+}

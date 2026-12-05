@@ -120,3 +120,25 @@ Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d
 Spela Tassar.cmd              öppnar Tassar och sparar loggen i vy-logg-tassar.txt
 Spela Tassar via servern.cmd  öppnar Tassar från servern och sparar loggen i
                               vy-logg-tassar-servern.txt
+
+Arena
+-----
+Dubbelklicka på "Spela Arena.cmd". Arena är ett spel för flera: figurerna
+springer mellan väggar och skjuter på varandra medan en ring krymper, och den
+som står kvar sist vinner rundan. En match är fem rundor.
+
+Spelet räknas på en server, inte i Vy. Här startar en liten server på din
+egen dator (ett litet fönster som heter "Vy-server Arena") och Vy öppnas mot
+den. Ingenting lämnar datorn.
+
+- W A S D eller piltangenterna springer, pekaren siktar, vänster musknapp
+  skjuter.
+- Tryck B för att lägga till en bot och N för att ta bort en. Med en bot
+  eller fler börjar en runda.
+- Dubbelklicka på "Spela Arena.cmd" en gång till för att få ett fönster
+  till: en spelare till i samma rum.
+- Stäng fönstret "Vy-server Arena" när du har spelat klart.
+
+Det jag vill veta: känns figuren som att den lyder tangenterna direkt? Hackar
+något? Står det "Servern svarar inte" någon gång? Skicka gärna filen
+vy-logg-arena.txt om något ser fel ut.

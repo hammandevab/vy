@@ -108,18 +108,21 @@ crates/vy-render     rasterisering (mjukvara som referens, OpenGL i fönstret), 
 crates/vy-shell      fönster, flikar, adressfält (rörs ej före M3)
 crates/vy-cli        headless: render, check-abi, conformance, bench
 crates/vy-publish    keygen, build, inspect – utkast + modul + resurser till signerat paket
-crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv
+crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, och rum under /_vy/room/
+crates/vy-room       rum för sidor med flera spelare: en sidas regelmodul (wasm utan importer) körd med bränsle och minnestak
 crates/vy-dev        new, build, serve – projektmallen och utvecklingsservern för Studio
 modules/hello        referensmodul 0 – text och en rektangel
 modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt genom vy-dev
 modules/widgets      referenssida 12 – alla komponenter i vy_sdk::ui
 modules/sprites      referenssida 13 – dl_sprite (ABI 1.1): ett ark i delar, speglat och skalat
-modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite,hopp3d,tassar}  exempelsidorna (docs/EXEMPEL.md)
+modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite,hopp3d,tassar,arena}  exempelsidorna (docs/EXEMPEL.md)
+modules/arena/{rules,room}  Arenas regler utan tick och dess regelmodul för servern (target/rooms/arena.wasm)
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
 tools/               spec_trace.py, build_modules.sh, test_modules.sh
 tools/koncept3d      konceptet och 3D-provet som 3D-lagret byggdes efter; inte en del av klienten
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
-docs/EXEMPEL.md      de elva exempelsidorna och hur de körs lokalt
+docs/EXEMPEL.md      de tolv exempelsidorna och hur de körs lokalt
+docs/multiplayer/    rum och en motor utan tick: vad som är byggt, och vad ABI 1.2 ska få
 docs/3d-lager/       bakgrunden till 3D-lagret: förslaget som det såg ut, och facit
 docs/reviews/        granskningssidor, en per PR
 docs/notes/          byggagentens noteringar per gren

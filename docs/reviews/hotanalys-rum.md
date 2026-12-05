@@ -1,0 +1,120 @@
+# Hotanalys: rum (`vy-room` och `/_vy/room/` i `vy-serve`)
+
+Skriven av byggagenten. CLAUDE.md kräver en hotanalys för en ny ABI-import; rummen är ingen
+import och ändrar ingenting i klienten eller ABI:t, men de är första gången `vy-serve` kör kod och
+tar emot något annat än en begäran om en fil, så de får en ändå. Bakgrunden står i
+`docs/multiplayer/README.md`. Testerna som nämns finns och är gröna.
+
+## Vad
+
+En sida som har en rumsmodul bredvid sitt paket (`<namn>.room.wasm` bredvid `<namn>.vyp`) har rum
+under `/_vy/room/<namn>/`: `join`, `sync` och `leave`, alla `POST` med en liten binär kropp, och
+`GET /_vy/room/<namn>` som svarar i klartext hur många rum och spelare som finns.
+
+Rumsmodulen är WebAssembly utan en enda import, med sex exporter. `vy-room` kör den med wasmtime,
+en instans per rum, och anropar den bara när en begäran kommer. Tiden (millisekunder sedan rummet
+öppnades) följer med varje anrop och ett frö med det första. Det som går in i modulen är byte från
+en spelare; det som kommer ut är byte till samma spelare.
+
+Det nya som kommer in i servern: kod som den kör (modulen, som operatören själv har lagt i
+katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: modulens svar.
+
+## Vem kan missbruka
+
+1. **En rumsmodul som gör fel eller vill illa.** Operatören väljer själv vad som ligger i
+   katalogen, men modulen är någon annans kod (sidans utgivare), och ett fel i den ska inte kunna
+   ta servern: en evig loop, minne utan slut, ett svar som pekar utanför modulens minne, ett svar
+   på flera gigabyte, en fälla.
+2. **En rumsmodul som vill nå något utanför sig själv**: klockan, slumpen, filer, nätet, andra
+   sidors rum, serverns nycklar.
+3. **Vem som helst på nätet som vill få servern att arbeta eller minnas för mycket.** Rummen är
+   öppna utan klient: `curl` räcker. Många rum, många spelare, frågor utan uppehåll, stora
+   kroppar, en spelare som kommer in och aldrig frågar igen.
+4. **En spelare som vill tala för en annan**: gissa eller läsa en annans biljett, eller använda
+   sin egen biljett mot en annan sidas rum.
+5. **En spelare som vill fuska i spelet**: skicka en plats i stället för en tangent, skjuta
+   oftare än reglerna medger, röra sig genom väggar.
+6. **En spelare som vill ta sönder ett rum för de andra**: en kropp som får modulen att fälla.
+7. **Den som läser serverns logg eller statusrad.**
+8. **Olika svar på olika servrar.** Sidan kan inte se det, men den som vill granska ett rum, eller
+   flytta ett spel till en annan server, kan.
+
+## Hur begränsas det
+
+1. **Bränsle, minnestak och kontroll av varje svar.** Varje anrop in i modulen får 100 miljoner
+   bränsle (ungefär en instruktion per enhet); tar det slut avbryts anropet. Rummets minne får
+   bli högst 16 MiB; växer modulen över det fälls den. Ett svar får vara högst 64 KiB och ska
+   ligga inom modulens minne. En startfunktion körs på samma budget. Modulen själv får vara högst
+   4 MiB. Händer något av detta stängs **det rummet**: dess spelare får `410` vid nästa fråga och
+   kan öppna ett nytt, andra rum märker ingenting, och servern står kvar. Det dyraste riktiga
+   anropet är ett rum med tio figurer som ingen har frågat om på tio sekunder: 16 miljoner
+   bränsle, en sjättedel av taket.
+2. **Inga importer.** En modul med en import avvisas när servern startar, vilken importen än är
+   (en funktion, ett minne, en global), och en modul får bara exportera de sex funktionerna och
+   sitt minne. Wasmtime ger en modul utan importer ingenting att anropa: den har sitt minne och
+   sina argument. Motorn är inställd som en fliks (ingen relaxed SIMD, kanoniska NaN), så att
+   inget i modulen kan bero på maskinen.
+3. **Tak på allt som räknas.** Högst 64 rum på servern och 16 spelare i ett rum (en modul får ta
+   färre). En kropp läses till högst 1 049 byte, och en längre avvisas med `413` innan modulen
+   ser den. En spelare får ställa 120 frågor i sekunden och har högst en sekunds frågor sparade;
+   fler ger `429`. En spelare som inte har frågat på tio sekunder räknas som borta och modulen
+   får veta det; ett rum utan spelare stängs, och ett rum stängs efter sex timmar. Servern har
+   ingen tråd och ingen timer för rum: ett rum som ingen frågar om räknas inte, och det sopas
+   bort vid någon annans begäran.
+
+   **Det som inte begränsas:** taken gäller servern, inte den som frågar. Den som vill kan hålla
+   alla 64 rum upptagna med 64 låtsasspelare som frågar var tionde sekund, och då får ingen annan
+   ett nytt rum (`503`). Servern arbetar inte hårdare för det, men tjänsten är nekad. En gräns
+   per avsändare kräver att servern litar på en adress som en mellanserver sätter
+   (`X-Forwarded-For` hos Railway) och är inte byggd.
+4. **Biljetter.** En spelare får 16 byte från operativsystemets slump när den kommer in, och
+   visar dem i kroppen till varje fråga. Biljetten står aldrig i adressen, så den hamnar inte i
+   serverns logg. En biljett gäller en spelare på en sida: mot en annan sidas rum är den ingen
+   biljett. Kan operativsystemet inte ge slump stannar servern hellre än att dela ut en biljett
+   som går att gissa.
+
+   **Det som inte skyddas:** `http://` till `localhost` är okrypterat, som allt mot loopback
+   (SPEC-7.1.3). På en riktig adress är det TLS (SPEC-7.1.3), som för sidan själv.
+5. **Servern bestämmer allt.** Det en spelare kan skicka är vilken väg den vill gå, vart den
+   siktar och om den håller i avtryckaren. Var figuren är, om ett skott träffar och hur ofta den
+   får skjuta räknar reglerna, på servern. En spelare kan skicka sina tangenter med en maskin i
+   stället för med händerna; det hindrar ingenting här.
+6. **Kroppen är indata.** Reglerna läser en fråga byte för byte och slutar vid det första de inte
+   förstår; ingen kropp får dem att fälla (`no_answer_is_longer_than_its_buffer_and_no_bytes_break_the_reader`
+   i `modules/arena/rules`). Skulle en modul ändå fälla är det punkt 1: rummet stängs, inget annat.
+7. **Loggen och statusraden säger lite.** Loggen har metod, adress, status och längd, som för
+   allt annat. Statusraden har antal. Varför ett rum stängdes (en fälla med adresser i modulen)
+   skrivs i serverns logg och inte till den som frågade, som får "the room failed".
+8. **Samma anrop, samma svar.** Utan importer har modulen bara sina argument. Arenas rumsmodul,
+   körd av värden, ger byte för byte samma svar som reglerna körda direkt, genom fyra minuters
+   spel med bottar.
+
+## Test som bevisar begränsningen
+
+| Hot | Test |
+| --- | --- |
+| 1 evig loop, minne utan slut, för långt svar, svar utanför minnet, fälla | `a_module_that_misbehaves_loses_its_room_and_nothing_else` (vy-room) |
+| 1 startfunktion | `a_start_function_runs_on_a_budget_too` |
+| 1 för stor modul, för mycket minne från början | `a_module_larger_than_allowed_or_wanting_more_memory_is_refused` |
+| 1 en modul som ger samma plats två gånger, eller en omöjlig | `a_module_that_gives_a_place_twice_or_none_that_fits_loses_its_room` |
+| 1 det dyraste riktiga anropet | `the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget` (vy-room, `tests/arena.rs`) |
+| 1 servern står kvar, och säger inte hur rummet föll | `a_room_that_fails_says_so_without_saying_how`, `a_room_module_that_is_refused_leaves_the_page_and_the_server_standing` (vy-serve) |
+| 2 importer och andra exporter | `a_module_with_an_import_is_not_a_room_module`, `a_room_module_has_exactly_the_six_functions_and_its_memory` |
+| 3 rum och spelare | `a_server_has_only_so_many_rooms_and_a_room_only_so_many_players` |
+| 3 frågor | `a_player_may_ask_only_so_often` |
+| 3 tystnad och ålder | `a_player_that_stops_asking_has_left_and_an_empty_room_is_closed`, `a_room_is_closed_when_it_is_too_old` |
+| 3 kroppens längd | `what_is_not_a_room_request_is_refused_as_what_it_is`, `arena_is_played_over_a_socket` (vy-serve) |
+| 4 biljetter | `a_ticket_speaks_for_one_player_on_one_page` |
+| 5 servern bestämmer | reglernas egna tester (`modules/arena/rules`): `a_wall_stops_a_shot`, `four_hits_put_a_figure_out_and_the_other_wins_the_round`, `a_full_room_gives_a_bot_s_place_to_a_player_and_then_is_full` |
+| 6 kroppen | `no_answer_is_longer_than_its_buffer_and_no_bytes_break_the_reader`, `a_question_is_read_as_it_was_written` |
+| 8 samma svar | `the_same_requests_give_the_same_answers`, `the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes` |
+
+## Vad som inte är prövat
+
+- Rummen har inte körts på den publika servern. Bilden byggs i CI (jobbet `server`), och där tar
+  ett rum en spelare och svarar.
+- Ingen har försökt överbelasta dem utifrån.
+- Wasmtime är samma motor som flikarna kör sidor i, men här i serverns process och inte i en
+  instängd flikprocess. Ett fel i wasmtime som tar en modul ur sin sandlåda når serverns process.
+  Servern har ingen signeringsnyckel (bara den publika följer med i bilden), så det som finns att
+  nå är paketen, som är offentliga, och andra rum.

@@ -16,9 +16,10 @@ referens och reserv överallt). På Mac är klienten programmet `Vy.app`, för A
 Intel (`docs/MAC.md`). ABI 1.0 och ABI 1.1 är frysta. 1.1 lägger till sprites (`dl_sprite`: en del
 av en bild till en rektangel, med spegling) och ett 3D-lager (modeller, en scen, ljus, skuggor och
 dimma), och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`).
-Under `modules/` finns tjugofem sidor på `vy-sdk`: tretton referenssidor, Studio och elva större
-exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D och ett samarbetsspel för två;
-`conformance` jämför 170 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
+Under `modules/` finns tjugosex sidor på `vy-sdk`: tretton referenssidor, Studio och tolv större
+exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D, ett samarbetsspel för två och
+Arena, ett spel för två till tio som räknas i ett rum på servern (`docs/multiplayer/README.md`);
+`conformance` jämför 173 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
 att låta Claude Code bygga sidan (`docs/DEVELOPING.md`); `docs/SDK.md` är guiden till SDK:t.
 En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASING.md`).
 Vad v0.4.0 har som v0.3.2 saknar, och vad som inte är prövat: `docs/notes/v0.4.0.md`

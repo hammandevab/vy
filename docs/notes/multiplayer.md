@@ -1,0 +1,90 @@
+# Multiplayer, första steget
+
+Byggagentens noteringar för grenen `multiplayer`. Bakgrunden och vad som är ägarens beslut står i
+`docs/multiplayer/README.md`, hotanalysen i `docs/reviews/hotanalys-rum.md`.
+
+## Vad som kom till
+
+| Del | Var | Vad |
+| --- | --- | --- |
+| Regler utan tick | `modules/arena/rules` | världen på ett rutnät av millisekunder, räknad bara där något ändras |
+| Regelmodul | `modules/arena/room` | reglerna bakom sex exporter, utan importer; 32 KB |
+| Rum | `crates/vy-room` | kör en regelmodul med bränsle och minnestak, bara när en spelare frågar |
+| Vägar | `crates/vy-serve` (`rooms.rs`) | `POST /_vy/room/<namn>/join`, `sync`, `leave`; `GET /_vy/room/<namn>` |
+| Sidan | `modules/arena` | ritar rummet genom 3D-lagret, frågar med `fetch_begin`; 63 KB |
+| Publicering | `vy-publish build --origin`, `tools/publish_site.sh`, `Dockerfile` | sajtens origin i sidan, regelmodulen bredvid paketet |
+| Mock | `vy_sdk::mock` | håller en sidas anrop öppna så att ett test kan svara |
+| Konformans | `vy-cli conformance` | ett inspelat svar får vara byte (`hex`) |
+| Provbygge | `tools/windows_prov`, `windows-prov.yml` | Arena med en egen liten server på datorn |
+| CI | `ci.yml`, jobbet `server` | bygger serverns bild som Railway gör och låter ett rum ta en spelare |
+
+Ingenting i klienten är ändrat, och ingen rad i `SPEC.md`.
+
+## Det som inte gick som jag sa
+
+Jag sa till ägaren att Arena skulle gå att spela med klienten han har. Det gör den, men inte från
+den publika Railway-adressen: där körs varje sida i begränsat läge, eftersom nyckeln inte kan stå i
+DNS under `railway.app` (`docs/notes/tassar-pa-servern.md`), och i begränsat läge beviljas ingen
+capability (SPEC-7.4.3). Arena behöver `net`. Jag kände till det begränsade läget och såg inte vad
+det betydde förrän sidan var byggd. Ägaren har fått veta, med de två vägarna för spel över nätet
+(en egen adress med DNS-post, eller en ändrad regel) och provbygget som väg att spela nu.
+
+## Mått
+
+Mätt i den här miljön, debugbyggen där inget annat sägs.
+
+| Vad | Tal |
+| --- | --- |
+| En sekund av ett rum med tio figurer mitt i en runda | omkring 1,6 miljoner bränsle |
+| Det dyraste anropet i fyra minuters spel, frågat var 3–43 ms | 0,57 miljoner bränsle |
+| Tio sekunder ikapp på en gång, tio figurer | 16,1 miljoner bränsle (taket är 100) |
+| Svarstid för `sync` mot `vy-serve` på samma maskin (debug), 1 400 frågor | median 0,8 ms, sämst 14 ms |
+| Ett svar med världen, åtta figurer och tre skott | 655 byte |
+| Ett svar när inget har ändrats | 13 byte |
+| Motorns tick mot millisekunder, nio figurer i 500 sekunder | under en fjärdedel |
+
+Motorn och definitionen jämförs i `the_engine_and_the_definition_agree_…`: 6 spel om en minut med
+bara spelare, 4 om drygt åtta minuter med sju bottar, 3 där rummet frågas var 1–12 ms.
+
+## Planterade fel
+
+Arton fel planterades i motorn, ett i taget (ett tick för sent för var och en av händelserna, en
+term bort ur var och en av sökningarna). Sexton fångades. De två som inte fångades ändrade inget
+utfall, och båda ledde till något:
+
+- Ringens skarv ett tick för sent: ticket vid skarven körs ändå, och det ser själv efter. Lämnat.
+- "Steget längs x blir fritt" medan figuren glider längs y: det kan aldrig inträffa före att hela
+  steget blir fritt, för platsen steget leder till är den som hela steget ledde till ett steg
+  tidigare, och den var inte fri. Termen togs bort, och testet med slumpade väggar håller att
+  regeln aldrig går från att glida åt ena hållet till att glida åt det andra.
+
+## Val jag gjorde
+
+- **Regelmodul i wasm från början**, inte regler inbyggda i servern. Det kostade en värd
+  (`vy-room`, 600 rader) men servern förblev allmän, och samma kontrakt gäller nästa spel.
+- **Regelmodulen är en fil bredvid paketet**, inte en resurs i det. Ett manifestfält som pekar ut
+  den avvisas av v0.4.0 (SPEC-4.3.3), och en resurs utan fält skulle bara vara en överenskommelse.
+  Operatören lägger filen där; att binda den till signaturen är ägarens beslut.
+- **Ingen tråd och ingen timer i servern.** Reglerna räknar ikapp när någon frågar. Det gör rummen
+  lätta att prova (klockan är ett argument) och ett rum som ingen frågar om gratis.
+- **Heltal.** 64 000 enheter på en meter och ett helt antal enheter per millisekund, så att var
+  något är efter `k` steg är exakt och sökningarna har ett enda svar.
+- **Figurer går igenom varandra.** Ingen krock mellan figurer i det här steget.
+- **Skott hinner inte ändra sig.** Ett skott har sitt steg från början; väggarna står still, så
+  var det tar slut är känt när det avfyras.
+- **Bottarna är med flit inte bra.** De siktar inom 0,6 meter och en tiondel av avståndet och
+  bestämmer sig ett par gånger i sekunden. En runda mellan åtta bottar tar ändå bara 15–30
+  sekunder; hur fort spelet ska gå får ägaren säga när han har spelat.
+
+## Inte gjort, inte prövat
+
+- **Ingen människa har spelat.** Hur det känns över ett riktigt nät vet ingen. Sidans tester kör
+  den mot reglerna genom ett låtsasnät med upp till 140 ms fram och åter och tappade frågor.
+- **Den publika servern har inga spelare.** Bilden byggs och provas i CI; på Railway får sidan
+  inte nå servern (ovan).
+- **Rum med kod.** Servern tar en rumskod; sidan har inget fält att skriva den i och ber alltid om
+  "vilket rum som helst".
+- **Namn.** Sidan drar ett djur och ett tal åt spelaren.
+- **Mac.** 3D-lagret visas inte på Mac än, så inte Arena heller.
+- **En gräns per avsändare** för rummen finns inte (hotanalysen, punkt 3).
+- **ABI 1.2** (kanal och muslåsning) och Arena i förstaperson är nästa steg.

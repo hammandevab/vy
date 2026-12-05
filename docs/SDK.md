@@ -119,6 +119,14 @@ policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) be
   `ResourceId(i + 1)` (SPEC-4.5.1).
 - `memory_max` är i wasm-sidor à 64 KB och minst modulens initiala minne plus en (SPEC-8.1.3);
   `vy-cli check-abi` säger modulens.
+- **En sida som talar med sin egen server** behöver sajtens origin, och en sida får inte veta var
+  den hämtades. Ge den ett block om 128 byte som börjar med `VY-SITE-ORIGIN ` följt av en origin
+  att falla tillbaka på (`http://localhost:8080`) och mellanslag, läs det med
+  `core::ptr::read_volatile` så att kompilatorn inte viker in det i koden, och skriv samma origin
+  i utkastets `net`. `vy-publish build --origin https://din.sajt` skriver sajtens origin över
+  blocket och gör den till manifestets enda `net`-origin, som beviljas utan fråga.
+  `modules/arena/src/lib.rs` (`ORIGIN`) är ett exempel. I begränsat läge (SPEC-7.4.3) beviljas
+  ingenting, inte heller det: sidan ska säga att den inte når sin server.
 - **Lagring** är nycklar och värden i byte, per origin. Läs i `init`, skriv när något ändrats:
 
   ```rust
@@ -480,6 +488,12 @@ trädet och `h.frame_ops()` för display listen, `h.caps.ime = true` för att be
 `mock::as_copy_gesture(|| …)` för en händelse under kopieringsgesten. Mockens text är fast: varje
 tecken är 0,6 × storleken brett och en rad 1,25 × storleken hög. Pixlar kommer bara från
 `vy-cli render`.
+
+Med `h.caps.net = true` håller mocken sidans anrop öppna i `h.fetches` (id, metod, adress och
+kropp) utan att göra något anrop. Testet svarar själv: `h.answer_fetch(id, bytes)` ger svaret som
+`fetch_read` sedan lämnar ut, och `sida.event(Event::FetchDone { request: id, status: 200, bytes })`
+säger till sidan att det har kommit. Så provas en sida mot en låtsasserver som är sen eller tappar
+svar (`modules/arena/src/tests.rs`).
 
 Mocken äger inget fokus. Flytta det som värden gör vid Tab: först
 `Event::Focus { node: gamla, gained: false, .. }`, sedan `gained: true` för den nya noden. Annars

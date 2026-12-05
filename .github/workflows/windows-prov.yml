@@ -1,6 +1,9 @@
 # Ett provbygge för Windows: klienten, referenssidan sprites och exempelsidorna
 # Hopp med sprites, Hopp 3D och Tassar i en mapp, med en .cmd för varje
-# (tools/windows_prov/), och en som öppnar Tassar från den publika servern. Den för referenssidan sparar klientens logg och säger
+# (tools/windows_prov/), och en som öppnar Tassar från den publika servern.
+# Arena, som räknas på en server (docs/multiplayer/README.md), har servern
+# med sig: vy-serve.exe och en sajt med sidan och dess rumsmodul, på en port
+# som är byggets egen. Den för referenssidan sparar klientens logg och säger
 # på svenska vem som ritade sidan, grafikkortet eller processorn; den för
 # Hopp 3D vem som ritade 3D-lagret (SPEC-11.3.3, SPEC-11.3.4) och hur lång tid
 # bilderna tog i fönstrets tråd.
@@ -63,7 +66,7 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: |
-          cargo build --release --locked -p vy-shell -p vy-publish
+          cargo build --release --locked -p vy-shell -p vy-publish -p vy-serve
           if grep -qai 'vcruntime140' target/release/vy-shell.exe; then
             echo "::error::vy-shell.exe still names VCRUNTIME140.dll"
             exit 1
@@ -84,16 +87,31 @@ jobs:
             target/release/vy-publish.exe build --manifest "conformance/manifests/$page.json" \
               --module "target/wasm/$page.wasm" --key "$key" --out "stage/$page.vyp"
           done
+          # Arena talar med sin server, så den öppnas från en adress och
+          # inte som en fil: en sajt för vy-serve på den här datorn, där
+          # ingen DNS-post krävs (SPEC-7.4.5). Porten är byggets egen, så
+          # att klienten inte har en annan nyckel pinnad för adressen från
+          # ett tidigare provbygge (SPEC-7.4.2): varje bygge signerar med
+          # en ny nyckel.
+          port=$((20000 + GITHUB_RUN_NUMBER % 20000))
+          mkdir -p stage/arena-sajt
+          target/release/vy-publish.exe build --manifest conformance/manifests/arena.json \
+            --module target/wasm/arena.wasm --key "$key" --out stage/arena-sajt/arena.vyp \
+            --origin "http://localhost:$port"
+          target/release/vy-publish.exe pubkey --key "$key" --out stage/arena-sajt/dev.key.pub > /dev/null
+          cp target/rooms/arena.wasm stage/arena-sajt/arena.room.wasm
+          printf '%s\r\n' "$port" > stage/arena-sajt/port.txt
           rm -f "$key"
-          cp target/release/vy-shell.exe stage/
+          cp target/release/vy-shell.exe target/release/vy-serve.exe stage/
           cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
             "tools/windows_prov/Spela Hopp 3D.cmd" "tools/windows_prov/Spela Tassar.cmd" \
             "tools/windows_prov/Spela Tassar via servern.cmd" \
+            "tools/windows_prov/Spela Arena.cmd" \
             tools/windows_prov/Instruktioner.txt stage/
           # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
           # grep: on Windows it drops the CR before it looks (grep -U).
           for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd" "Spela Tassar.cmd" \
-            "Spela Tassar via servern.cmd"; do
+            "Spela Tassar via servern.cmd" "Spela Arena.cmd"; do
             if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
               echo "::error::$cmd was checked out without CRLF"
               exit 1
@@ -115,6 +133,24 @@ jobs:
             [ -s "$png" ] || { echo "::error::no screenshot $png"; exit 1; }
           done
           echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
+      # Arena from its own server on this machine, as the .cmd starts it:
+      # the client fetches the page, the page asks for a room and then
+      # asks the room, and the server's log says that it did.
+      - name: Arena opens from its server and comes in to a room
+        run: |
+          port=$(tr -d '\r\n' < stage/arena-sajt/port.txt)
+          stage/vy-serve.exe --dir stage/arena-sajt --port "$port" --bind 127.0.0.1 \
+            --host-name "localhost:$port" --public-key stage/arena-sajt/dev.key.pub > serve.log 2>&1 &
+          server=$!
+          sleep 2
+          grep -q "rooms for: arena" serve.log || { cat serve.log; echo "::error::the server has no rooms for arena"; exit 1; }
+          curl -fsS "http://localhost:$port/_vy/room/arena"
+          stage/vy-shell.exe --screenshot arena.png --size 1280x800 --ticks 6000 "vy://localhost:$port/arena"
+          [ -s arena.png ] || { echo "::error::no screenshot arena.png"; exit 1; }
+          kill "$server" || true
+          grep -q "POST /_vy/room/arena/join 200" serve.log || { cat serve.log; echo "::error::the page did not come in to a room"; exit 1; }
+          grep -q "POST /_vy/room/arena/sync 200" serve.log || { cat serve.log; echo "::error::the page did not ask its room"; exit 1; }
+          echo "::notice title=windows-prov::Arena came in to a room on localhost:$port and asked it $(grep -c 'sync 200' serve.log) times"
       # What the .cmd leans on, as cmd.exe runs a batch file: a windowed
       # vy-shell.exe writes to a stderr redirected to a file, and the batch
       # file waits for it to end before it reads the file.
@@ -205,4 +241,5 @@ jobs:
             hoppsprite.png
             hopp3d.png
             tassar.png
+            arena.png
           retention-days: 14

@@ -1,135 +1,174 @@
-# Multiplayer – förslag: rum och en motor utan tick
+# Multiplayer: rum och en motor utan tick
 
-**Status:** förslag under bygge. Sidan är inte normativ och ingenting i ABI:t ändras: ABI 1.0 och
-1.1 är frysta och rörs inte, och klienten v0.4.0 räcker för att spela. Rummen är ett koncept i
-servern, som `tools/koncept3d` var för 3D-lagret; vad som ska bli normativ text avgör ägaren när han
-har spelat (sist på sidan).
+**Status:** byggt som ett första steg, och inte normativt. Ingenting i ABI:t är ändrat: ABI 1.0
+och 1.1 är frysta och orörda, och klienten v0.4.0 spelar Arena som den är. Rummen finns i
+`crates/vy-room` och `vy-serve`, reglerna och sidan i `modules/arena`, hotanalysen i
+`docs/reviews/hotanalys-rum.md` och byggagentens noteringar i `docs/notes/multiplayer.md`. Vad som
+ska bli normativ text avgör ägaren när han har spelat (sist på sidan).
 
 Ägaren bad den 5 december 2026 om multiplayer först: all beräkning på servern, en motor utan tick,
-och ett arenaspel i 3D för 2–10 spelare på en server med flera rundor per match.
+och ett arenaspel i 3D för 2–10 spelare på en server med flera rundor per match. Samma dag sa han
+ja till att ABI 1.2 byggs ("Men bygg abi 1.2 också då!").
 
-## Läget i dag
+## Det viktigaste att veta först
 
-- En sidas modul körs hos spelaren, i flikens sandbox. Servern (`vy-serve`) lämnar ut signerade
-  paket och räknar ingenting. Multiplayer är första gången något i Vy räknas på en server.
+**Arena går inte att spela från den publika Railway-adressen med dagens regler.** En sida får
+rättigheter först när klienten litar på utgivarens nyckel, och vid första besöket ska nyckeln stå
+både på servern och i DNS (SPEC-7.4.2, SPEC-7.4.5). Under `railway.app` går det inte att lägga en
+DNS-post, så varje sida därifrån körs i begränsat läge, utan rättigheter (SPEC-7.4.3). Arena
+behöver `net` för att nå sin server. Det finns tre vägar:
+
+- **På den egna datorn.** `localhost` har inget DNS och är undantaget. Provbygget för Windows har
+  Arena med en liten server (`Spela Arena.cmd`), och `docs/EXEMPEL.md` säger hur det körs ur
+  repot.
+- **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`.
+  Det fungerar med dagens klient och ändrar ingenting i specen.
+- **Ändra regeln**, så att en sida får nå sin egen origin också i begränsat läge. Det är en
+  ändring i säkerhetsmodellen (SPEC-7.4.3, SPEC-8.2.3) och kräver en ny klient.
+
+Valet mellan de två sista är ägarens.
+
+## Läget före
+
+- En sidas modul körs hos spelaren, i flikens sandbox. Servern lämnade ut signerade paket och
+  räknade ingenting.
 - En sida når nätet bara genom `fetch_begin` (SPEC-5.2.7): en fråga och ett svar, och hela svaret
   buffras innan sidan får det. Det finns ingen kanal där servern skickar själv.
 - Klienten v0.4.0 gör en fliks anrop ett i taget, i den ordning sidan ställde dem
   (`crates/vy-shell/src/page.rs`, `spawn_request_worker`). En fråga som servern håller kvar
-  spärrar alltså nästa. Specen säger 64 samtidiga anrop som gräns (SPEC-9.3.1) men lovar inte att
-  de görs samtidigt.
-- Det finns ingen muslåsning och ingen relativ musrörelse: pekaren kommer som en plats i fönstret
-  (`POINTER_MOVE`). Förstaperson med fri mus går inte.
+  spärrar alltså nästa.
+- Det finns ingen muslåsning och ingen relativ musrörelse: pekaren kommer som en plats i fönstret.
+  Förstaperson med fri mus går inte.
 - En sida får inte veta sin egen adress, och `net` gäller de origins manifestet räknar upp
-  (SPEC-5.2.8). En sida som talar med sin egen server får därför sin origin inskriven när paketet
-  publiceras, i manifestet och i modulen, som Studio får sin av `vy-dev`.
-- Gränser som spelar in: 30 s för ett helt anrop, 256 MB nät per minut och flik, 8 ms per frame.
+  (SPEC-5.2.8).
 
-## Förslaget i korthet
+## Vad som är byggt
 
-1. **Rum.** `vy-serve` får rum: ett rum är en omgång av en sidas spel med sina spelare. Servern
-   håller rummen i minnet och lämnar ut dem under `/_vy/room/<sida>/`.
+1. **Rum.** `vy-serve` ger en sida rum när `<namn>.room.wasm` ligger bredvid `<namn>.vyp`.
+   Servern håller rummen i minnet och lämnar ut dem under `/_vy/room/<namn>/`.
 2. **Regelmodul.** Spelets regler är en egen WebAssembly-modul utan en enda import. Servern kör
    den instängd, med bränsle och minnestak. Servern har inget spel inbyggt: nästa spel är en ny
    regelmodul bredvid sitt paket, inte en ny server.
 3. **Utan tick.** Servern anropar regelmodulen bara när en spelare frågar, och skickar med vad
    klockan är. Reglerna räknar då fram exakt vad som har hänt sedan sist. Ingen tråd, ingen
-   timer, ingenting per sekund: ett rum som ingen frågar kostar ingenting.
-4. **Fråga och svar.** Sidan skickar sina knapptryck och får rummets läge i samma anrop, ett anrop
-   i taget, så ofta svaren hinner komma (som mest ett per frame). Det är vad v0.4.0 kan. Läget
-   beskriver rörelse, inte platser: "härifrån, så här fort, från den här tidpunkten". Sidan ritar
-   mellan svaren utan att gissa.
+   timer: ett rum som ingen frågar om kostar ingenting.
+4. **Fråga och svar.** Sidan skickar vad spelaren vill och får rummets läge i samma anrop, ett
+   anrop i taget, så ofta svaren hinner komma och som mest ett per frame. Det är vad v0.4.0 kan.
+   Läget beskriver rörelse, inte platser: "härifrån, så här fort, från den här tidpunkten". Sidan
+   ritar mellan svaren utan att gissa.
+5. **Sajtens origin i sidan.** `vy-publish build --origin` skriver sajtens origin i sidans modul
+   och gör den till manifestets enda `net`-origin, som en klient som litar på sidan beviljar utan
+   att fråga (SPEC-8.2.3).
 
 ## Regelmodulen
 
 En regelmodul är WebAssembly core utan importer, med minnet exporterat som `memory` och de här
-funktionerna. `now` är millisekunder sedan rummet öppnades, och varje anrop har ett `now` som inte
-är mindre än det förra.
+funktionerna, och inga andra. `now` är millisekunder sedan rummet öppnades, och varje anrop har
+ett `now` som inte är mindre än det förra.
 
 | Export | Betydelse |
 | --- | --- |
 | `room_abi() -> i32` | kontraktets version, 1 |
-| `room_alloc(len: i32) -> i32` | en buffert i modulens minne som värden skriver en fråga i |
+| `room_alloc(len: i32) -> i32` | en buffert i modulens minne som värden skriver en fråga i, eller 0 |
 | `room_open(seed: i64)` | rummet öppnas; `seed` är rummets enda slump, från serverns slumpkälla |
-| `room_join(now: i64, ptr: i32, len: i32) -> i32` | en spelare kommer in; svaret är spelarens plats (0 och uppåt) eller negativt när rummet är fullt |
+| `room_join(now: i64, ptr: i32, len: i32) -> i32` | en spelare kommer in; svaret är spelarens plats (0–255) eller negativt när rummet är fullt |
 | `room_leave(now: i64, slot: i32)` | spelaren på platsen lämnar |
-| `room_sync(now: i64, slot: i32, ptr: i32, len: i32) -> i64` | spelarens fråga (dess byte är spelets egna); svaret är `ptr << 32 \| len` till läget som spelaren ska få |
+| `room_sync(now: i64, slot: i32, ptr: i32, len: i32) -> i64` | spelarens fråga (dess byte är spelets egna); svaret är `ptr << 32 \| len` till det spelaren ska få |
 
 Utan importer kan modulen inte nå klocka, slump, nät, disk eller någon annan sida. Allt den vet
 kommer genom anropen. Samma följd av anrop ger därför samma svar, byte för byte, på vilken server
-som helst (princip 5), och ett rum kan spelas upp igen ur sin logg.
+som helst (princip 5). Testet `the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes`
+håller Arenas modul, körd av värden, mot reglerna körda direkt.
 
 ## Protokollet mellan sida och server
 
-Tre anrop, alla `POST` med binär kropp, under `/_vy/room/<sida>/`:
+Tre anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 
 | Väg | Kropp | Svar |
 | --- | --- | --- |
-| `join` | rumskod (0–8 tecken, tom = första öppna rum) och det spelet vill veta om spelaren | biljett (16 byte), plats, rumskod |
-| `sync` | biljett och spelets fråga | spelets läge |
+| `join` | rumskodens längd, rumskoden (0–8 bokstäver och siffror; ingen = fullaste öppna rum med plats, eller ett nytt) och det spelet vill veta om spelaren | biljett (16 byte), plats, rumskodens längd, rumskoden |
+| `sync` | biljett och spelets fråga | spelets svar |
 | `leave` | biljett | tomt |
 
-Biljetten är slump från servern och står i kroppen, aldrig i adressen. En spelare som inte har
-frågat på tio sekunder räknas som borta. Ett tomt rum stängs.
+Biljetten är slump från servern och står i kroppen, aldrig i adressen. `404` är en sida utan rum,
+`400` en kropp som inte är en begäran, `410` en biljett som inte gäller längre (sidan ber då om ett
+nytt rum), `503` fullt, `429` för många frågor, `413` en för lång kropp och `500` ett rum vars
+modul föll. `GET /_vy/room/<namn>` säger i klartext hur många rum och spelare servern har, eller
+varför sidans regelmodul avvisades.
+
+Gränserna står i hotanalysen: 64 rum, 16 spelare i ett rum, 120 frågor i sekunden per spelare,
+tio sekunders tystnad innan en spelare räknas som borta, 100 miljoner bränsle per anrop.
 
 ## Utan tick: hur reglerna räknar
 
 Tiden är hela millisekunder. Reglerna är skrivna som om världen stegades en millisekund i taget:
-varje figur tar sitt steg, varje skott sitt, ringen krymper sin bit, och sedan prövas träffar och
-skada. Det är definitionen, och den finns som kod (stegaren) bara i testerna.
+varje figur tar sitt steg, ringen ser vem som är utanför, varje skott tar sitt steg och träffar
+eller tar slut, den som inte har någon kraft kvar är ute, den som håller i avtryckaren skjuter,
+fasen går vidare och bottarna bestämmer sig. Det är definitionen (`State::tick`).
 
 Motorn stegar inte. Mellan två händelser rör sig allt rätlinjigt, så motorn räknar ut den första
-millisekund där något ändras: en figur når en vägg eller släpper den, ett skott når en figur, en
-vägg eller sitt längsta håll, en figur går över ringens kant, någons kraft tar slut, en fas är
-över. Dit hoppar den, gör ändringen och räknar nästa. Allt är heltal, så svaret är exakt.
+millisekund där något kan ändras: en figur når en vägg eller släpper den, ett skott når en figur,
+en vägg eller sitt längsta håll, en figur går över ringens kant, någons kraft tar slut, en fas är
+över. Dit hoppar den (`State::advance`), kör det enda ticket och räknar nästa. Allt är heltal
+(64 000 enheter på en meter, ett helt antal enheter per millisekund), så var något är efter `k`
+steg är `a + k · s` exakt, och "första steget där …" har ett enda svar.
 
-Testet som bär påståendet: motorn och stegaren får samma slumpade knapptryck och ska ha samma
-läge i varje jämförd millisekund, byte för byte.
+Testerna som bär påståendet: motorn och definitionen får samma slumpade knapptryck och ska ha
+samma läge i varje jämförd millisekund, fält för fält, genom hela matcher med bottar
+(`the_engine_and_the_definition_agree_…`). Varje sökning framåt hålls dessutom mot att ta stegen
+ett i taget, också bland slumpade väggar som rör vid varandra.
+
+Vad det kostar: en sekund av ett rum med tio figurer mitt i en runda kostar omkring 1,6 miljoner
+bränsle, ett par millisekunder av en processorkärna. Ett rum där alla står still kostar en
+händelse var trettionde sekund.
 
 ## Arena
 
-- 2–10 spelare i ett rum, sedda snett uppifrån. WASD springer, pekaren siktar, knappen skjuter.
-- En ring krymper i steg mot en punkt som slumpas för varje runda. Utanför ringen tar kraften
-  slut. Den som står kvar sist vinner rundan.
+- 2–10 spelare i ett rum, sedda snett uppifrån. WASD eller piltangenterna springer, pekaren
+  siktar, knappen skjuter. Fyra träffar tar ut en figur.
+- En ring krymper i fyra steg mot en punkt som slumpas för varje runda, från 46 meter till
+  ingenting på 70 sekunder. Utanför ringen tar kraften slut. Den som står kvar sist vinner rundan;
+  faller de sista samtidigt vinner ingen.
 - En match är fem rundor. Flest vunna rundor vinner matchen, och en ny börjar.
-- Den som kommer in mitt i en runda ser på tills nästa börjar. Bottar kan läggas till, så att en
-  ensam spelare kan prova.
+- Den som kommer in under nedräkningen är med i rundan; den som kommer in mitt i en runda ser på
+  tills nästa börjar. En bot lämnar sin plats åt en spelare när rummet är fullt.
+- B lägger till en bot och N tar bort en, så att en ensam spelare kan prova. Bottarna spelas av
+  reglerna, med rummets egen slump.
 - Figurerna och världen är egna.
 
-Servern bestämmer allt. Sidan ritar läget, och för den egna figuren räknar den dessutom rörelsen
-själv med samma regler direkt när en tangent trycks, och rättar sig efter servern när svaret
-kommer. Annars skulle figuren börja röra sig först när svaret har kommit.
+Servern bestämmer allt. Sidan ritar läget, och tre saker gör att det känns som ett spel vid
+tangentbordet (`modules/arena/src/client.rs`):
+
+- Den egna figuren går när tangenten trycks, med samma gångregel som rummet, och ritas så långt
+  före rummet som tangenterna tar på sig att nå dit. När svaret kommer flyttas den dit rummet har
+  den, över 90 millisekunder.
+- En annans figur som visar sig ha svängt glider över på sin nya bana i stället för att hoppa.
+- Det spelaren håller nere skickas som ett läge, inte som knapptryck: varje fråga säger det
+  rummet inte har fått veta än, så en fråga som tappas på vägen kostar bara tid.
 
 ## ABI 1.2
 
-Ägaren har sagt ja till att ABI 1.2 byggs (5 december 2026, "Men bygg abi 1.2 också då!"). Den får
-två delar, var och en med egen hotanalys i `docs/reviews/` före koden och egna meningar i en ny
-bilaga E:
+Ägaren har sagt ja till att ABI 1.2 byggs. Den får två delar, var och en med egen hotanalys i
+`docs/reviews/` före koden och egna meningar i en ny bilaga E:
 
 - **En kanal** där servern skickar själv: sidan öppnar den mot en origin i sin `net`-lista, och
   meddelanden kommer som händelser. Med den behöver sidan inte fråga.
 - **Muslåsning**: pekaren hålls kvar i fönstret och sidan får musens rörelse i stället för dess
   plats, så att man kan titta runt. Det ger en Arena i förstaperson.
 
-1.2 byggs efter spelets första form, så att kanalen formas av vad spelet behövde. Reglerna och
-rummen är desamma för båda sidorna. 1.2 är under arbete tills ägaren fryser bilagan, och ingen
-klient släpps före det (CLAUDE.md); under tiden provas den med ett testbygge.
+1.2 byggs efter det här steget, så att kanalen formas av vad spelet behövde. Reglerna och rummen
+är desamma för båda sidorna. 1.2 är under arbete tills ägaren fryser bilagan, och ingen klient
+släpps före det (CLAUDE.md); under tiden provas den med ett testbygge.
 
 ## Vad som är ägarens beslut
 
+- **Hur Arena ska nås över nätet**: en egen adress med DNS-post, eller en ändrad regel för
+  begränsat läge (överst på sidan).
 - **Frysningen av 1.2**, och därmed nästa släpp (0.5.0).
 - **Normativ text för rummen.** Om rummen ska in i `SPEC.md` som en egen del, och om regelmodulen
   ska bindas till paketets signatur med ett fält i manifestet (v0.4.0 avvisar ett manifest med ett
-  fält den inte känner, SPEC-4.3.3).
+  fält den inte känner, SPEC-4.3.3). I dag är regelmodulen en fil bredvid paketet som operatören
+  har lagt där.
 
 Två förbättringar av klienten som var tänkta som 0.4.1 följer med i 0.5.0: att ett nyare manifest
 läses milt, och att en fliks anrop görs samtidigt i stället för i kö.
-
-## Ordning
-
-1. Reglerna (`modules/arena/rules`), med stegaren som facit.
-2. Rummen (`crates/vy-room`) och vägarna i `vy-serve`, med hotanalys.
-3. Sidan (`modules/arena`), sedd snett uppifrån, för ABI 1.1.
-4. Ut på den publika servern.
-5. ABI 1.2: hotanalyser, bilaga E, klienten, SDK:t.
-6. Arena i förstaperson, för ABI 1.2.
