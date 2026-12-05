@@ -313,12 +313,24 @@ fn parse_resource(entry: &str, line: usize) -> Result<CaseResource> {
     })
 }
 
-/// One canned response from `{url, status, body}`.
+/// Bytes from pairs of hexadecimal digits.
+fn parse_hex(hex: &str, line: usize) -> Result<Vec<u8>> {
+    let digit = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let byte = |pair: &[u8]| Some(digit(pair[0])? << 4 | digit(*pair.get(1)?)?);
+    hex.as_bytes()
+        .chunks(2)
+        .map(byte)
+        .collect::<Option<Vec<u8>>>()
+        .ok_or_else(|| anyhow!("line {line}: hex is pairs of hexadecimal digits"))
+}
+
+/// One canned response from `{url, status, body}`, the body as text, or
+/// `{url, status, hex}`, the body as bytes in hexadecimal.
 fn parse_fetch(table: &str, line: usize) -> Result<CannedResponse> {
     let pairs = parse_table(table, line)?;
     let get = |key: &str| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v);
     for (k, _) in &pairs {
-        if !["url", "status", "body"].contains(&k.as_str()) {
+        if !["url", "status", "body", "hex"].contains(&k.as_str()) {
             bail!("line {line}: fetch has no key {k:?}");
         }
     }
@@ -329,10 +341,12 @@ fn parse_fetch(table: &str, line: usize) -> Result<CannedResponse> {
     let status = get("status").map_or(Ok(200), |v| v.int("status", line))?;
     let status =
         i32::try_from(status).with_context(|| format!("line {line}: status out of range"))?;
-    let body = get("body")
-        .map_or(Ok(""), |v| v.str("body", line))?
-        .as_bytes()
-        .to_vec();
+    let body = match (get("body"), get("hex")) {
+        (Some(text), None) => text.str("body", line)?.as_bytes().to_vec(),
+        (None, Some(hex)) => parse_hex(hex.str("hex", line)?, line)?,
+        (None, None) => Vec::new(),
+        _ => bail!("line {line}: fetch has body or hex, not both"),
+    };
     Ok(CannedResponse { url, status, body })
 }
 
@@ -354,16 +368,7 @@ fn parse_state(table: &str, line: usize) -> Result<(Vec<u8>, Vec<u8>)> {
     }
     let value = match (get("value"), get("hex")) {
         (Some(text), None) => text.str("value", line)?.as_bytes().to_vec(),
-        (None, Some(hex)) => {
-            let hex = hex.str("hex", line)?;
-            let digit = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
-            let byte = |pair: &[u8]| Some(digit(pair[0])? << 4 | digit(*pair.get(1)?)?);
-            hex.as_bytes()
-                .chunks(2)
-                .map(byte)
-                .collect::<Option<Vec<u8>>>()
-                .ok_or_else(|| anyhow!("line {line}: hex is pairs of hexadecimal digits"))?
-        }
+        (None, Some(hex)) => parse_hex(hex.str("hex", line)?, line)?,
         _ => bail!("line {line}: state needs value or hex, one of them"),
     };
     Ok((key.as_bytes().to_vec(), value))
@@ -1631,7 +1636,7 @@ events = [                                      # comment after the bracket
   {kind = "suspend"}, {kind = "reinit"}, {kind = "fetch_done"},
 ]
 resources = ["modules/shop/assets/01.png", {path = "modules/shop/assets/02.png", w = 240, h = 240}]
-fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"}, {url = "https://chat.example/x"}]
+fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"}, {url = "https://chat.example/x"}, {url = "https://chat.example/b", hex = "00ff7f"}]
 "#;
         let cases = parse_cases(text).unwrap();
         assert_eq!(cases.len(), 1);
@@ -1650,6 +1655,11 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
                     url: "https://chat.example/x".into(),
                     status: 200,
                     body: Vec::new()
+                },
+                CannedResponse {
+                    url: "https://chat.example/b".into(),
+                    status: 200,
+                    body: vec![0x00, 0xFF, 0x7F]
                 }
             ]
         );
@@ -1746,6 +1756,9 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
             "fetch = [{status = 200}]",
             "fetch = [{url = \"x\", foo = 1}]",
             "fetch = [{url = \"x\", status = \"ok\"}]",
+            "fetch = [{url = \"x\", body = \"a\", hex = \"00\"}]",
+            "fetch = [{url = \"x\", hex = \"0\"}]",
+            "fetch = [{url = \"x\", hex = \"zz\"}]",
             "fetch = \"x\"",
             "capabilities = [\"file\"]",
             "capabilities = \"ime\"",
