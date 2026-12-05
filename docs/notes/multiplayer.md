@@ -104,3 +104,18 @@ De två av mina arton som inte fångades ändrade inget utfall, och båda ledde 
 - **Mac.** 3D-lagret visas inte på Mac än, så inte Arena heller.
 - **En gräns per avsändare** för rummen finns inte (hotanalysen, punkt 3).
 - **ABI 1.2** (kanal och muslåsning) och Arena i förstaperson är nästa steg.
+
+## Efter pushen till main
+
+Grenen lades på `main` den 5 december 2026 (`a0dcec4`), efter granskning 0047 och dess
+uppföljning. Railway byggde och lade ut den. Det jag såg på den publika servern efteråt:
+
+- `/arena` svarar med sidans reservtext i en webbläsare, och sidan står i sajtens lista.
+- Arenas manifest har `https://vy-production-d83b.up.railway.app` som enda `net`-origin. Railway
+  ger alltså bygget sitt värdnamn (`RAILWAY_PUBLIC_DOMAIN`), vilket ingen hade kunnat pröva förut.
+- `/_vy/room/arena` svarar `404`, "the page has no rooms": bygget lämnade rummen utanför,
+  eftersom adressen ligger under `up.railway.app` (`Dockerfile`).
+
+Provbygget för Windows från `main` gick igenom hos GitHub: `Spela Arena.cmd` startade servern
+första gången och inte den andra, och båda fönstren kom in i rum.
+
