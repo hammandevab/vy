@@ -8,7 +8,8 @@ Linux, för både Apple Silicon och Intel i en och samma app, och kräver macOS 
 1. Hämta `vy-<version>-macos-app.zip` från releasen och packa upp den. (Arbetsflödet
    `macos-app` på GitHub lägger också appen som artefakt, byggd från `main`. Det är ett
    provbygge och ingen release. Heter artefakten `vy-macos-app-ofryst-abi` bär appen en
-   ABI-version som inte är fryst: sidor gjorda för den kan sluta gå i nästa bygge.)
+   ABI-version som inte är fryst: sidor gjorda för den kan sluta gå i nästa bygge. I dag är
+   ingen version under arbete, och artefakten heter `vy-macos-app`.)
 2. Dra `Vy.app` till mappen Program.
 3. Första starten frågar macOS om lov, eftersom appen inte är signerad med ett Developer ID
    (se nedan). På macOS 15 och senare: öppna appen, stäng varningen, gå till
@@ -35,7 +36,9 @@ open -n -a Vy --args vy://vy-production-d83b.up.railway.app/hopp
 - **Kortkommandon.** Cmd gör det Ctrl gör på Windows och Linux: Cmd+L till adressfältet, Cmd+T ny
   flik, Cmd+W stänger fliken, Cmd+C och Cmd+V kopierar och klistrar in.
 - **Ritning.** På Mac ritar klienten med mjukvara (samma rasterisering som är formatets referens),
-  inte med OpenGL som på Windows och Linux.
+  inte med OpenGL som på Windows och Linux. Ett 3D-lager (ABI 1.1) ritas därför bara när det är
+  lätt (SPEC-11.3.4). Hopp 3D:s och Tassars världar är tyngre än så: där visas sidans rader och
+  knappar utan världen, och adressfältet säger "3D: behöver grafikkort".
 - **Var saker sparas.** `~/Library/Application Support/vy`: pinnade nycklar, sidors lagring,
   beviljade rättigheter och kompileringscachen. Ta bort mappen för att börja om från början.
 - **`vy://`-länkar i en webbläsare öppnar inte appen.** Appen anmäler inget adresschema, eftersom

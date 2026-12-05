@@ -295,14 +295,16 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
     assert!(checked >= 25, "{checked} actions checked");
 }
 
-/// A page that needs an ABI newer than the released clients have is on a
-/// site only where it is named: `tools/publish_site.sh` leaves such
-/// drafts out, and says which, unless `VY_SITE_AHEAD` names them, and it
-/// refuses a name that is not such a draft before it builds anything.
-/// The image of the public server names Tassar, on the owner's word; the
-/// release's site and the Mac app's name none.
+/// A site holds the pages a released client opens: every draft but
+/// Studio, since v0.4.0 the four for ABI 1.1 too (SPEC-D.1.2).
+/// `tools/publish_site.sh` leaves out a draft that needs an ABI no
+/// released client has unless `VY_SITE_AHEAD` names it, and refuses a
+/// name that is not such a draft before it builds anything; today there
+/// is no such draft, so every name is refused, and neither the public
+/// server's image nor a workflow names one. (How a page ahead of its
+/// release is published is tried in `the_site_script_publishes_what_it_lists`.)
 #[test]
-fn a_page_ahead_of_its_release_is_on_a_site_only_where_named() {
+fn a_site_holds_the_pages_a_released_client_opens() {
     let list = |ahead: Option<&str>| {
         let mut bash = Command::new("bash");
         bash.args(["tools/publish_site.sh", "--list"])
@@ -323,8 +325,8 @@ fn a_page_ahead_of_its_release_is_on_a_site_only_where_named() {
             String::from_utf8(out.stderr).unwrap(),
         )
     };
-    // The drafts, by whether a released client opens them.
-    let (mut released, mut newer) = (Vec::new(), Vec::new());
+    // The drafts, by the ABI they need.
+    let (mut first, mut second) = (Vec::new(), Vec::new());
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
@@ -333,43 +335,32 @@ fn a_page_ahead_of_its_release_is_on_a_site_only_where_named() {
             continue;
         }
         if draft.contains("\"abi\": \"1.0\"") {
-            released.push(name);
+            first.push(name);
         } else {
-            newer.push(name);
+            assert!(draft.contains("\"abi\": \"1.1\""), "{name}");
+            second.push(name);
         }
     }
-    released.sort();
-    newer.sort();
-    assert_eq!(released.len(), 20, "{released:?}");
-    assert_eq!(newer, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
+    second.sort();
+    assert_eq!(first.len(), 20, "{first:?}");
+    assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
+    assert_eq!(
+        (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
+        (1, 1),
+        "a client with a newer ABI: its pages join the site with its release"
+    );
+    let mut all = [first, second.iter().map(|s| s.to_string()).collect()].concat();
+    all.sort();
 
     let (ok, names, said) = list(None);
     assert!(ok, "{said}");
-    assert_eq!(
-        names, released,
-        "unnamed, a site holds what a released client opens"
-    );
-    for name in &newer {
-        assert!(
-            said.contains(&format!("not on the site: {name} needs ABI 1.1")),
-            "it does not say that {name} is left out: {said}"
-        );
-    }
+    assert_eq!(names, all, "a site holds what a released client opens");
+    assert!(!said.contains("not on the site"), "{said}");
 
-    let (ok, names, said) = list(Some("tassar"));
-    assert!(ok, "{said}");
-    let mut with_tassar = released.clone();
-    with_tassar.push("tassar".to_owned());
-    with_tassar.sort();
-    assert_eq!(
-        names, with_tassar,
-        "named, Tassar is on the site and nothing else is"
-    );
-    assert!(!said.contains("tassar needs"), "{said}");
-
-    // A name that is not a draft with a newer ABI is refused: misspelt,
-    // a page every client opens, or the one that is only run locally.
-    for wrong in ["tasar", "hello", "studio", "tassar hello"] {
+    // No draft is ahead of its release, so no name is taken: not one of
+    // the pages for 1.1, not a misspelt one, not a page every client
+    // opens and not the one that is only run locally.
+    for wrong in ["tassar", "tasar", "hello", "studio", "hopp3d hello"] {
         let (ok, _, said) = list(Some(wrong));
         assert!(!ok, "VY_SITE_AHEAD={wrong} was taken");
         assert!(
@@ -385,39 +376,35 @@ fn a_page_ahead_of_its_release_is_on_a_site_only_where_named() {
         "the names are not read before the builds"
     );
 
-    // Tassar's preview is taken when its world is built, at the frame
-    // its first conformance case draws, and not at the first.
-    assert!(
-        script.contains("    tassar) echo 24 ;;\n"),
-        "Tassar's preview is not taken at frame 24"
-    );
+    // A preview is taken when the page's world is built, at the frame a
+    // conformance case of the page draws, and not at the first: Tassar's
+    // at 24 and Hopp 3D's at the 1000 its cases run at most.
     let cases = std::fs::read_to_string(root().join("conformance/cases.toml")).unwrap();
-    let (_, first) = cases.split_once("name = \"tassar-800x600@1\"").unwrap();
-    let (first, _) = first.split_once("[[case]]").unwrap();
-    assert!(first.contains("\nframes = 24\n"), "{first}");
+    for (page, case, frames) in [
+        ("tassar", "tassar-800x600@1", 24),
+        ("hopp3d", "hopp3d-1280x800@1", 1000),
+    ] {
+        assert!(
+            script.contains(&format!("    {page}) echo {frames} ;;\n")),
+            "the preview of {page} is not taken at frame {frames}"
+        );
+        let (_, first) = cases
+            .split_once(&format!("name = \"{case}\""))
+            .unwrap_or_else(|| panic!("{case}"));
+        let (first, _) = first.split_once("[[case]]").unwrap();
+        assert!(first.contains(&format!("\nframes = {frames}\n")), "{first}");
+    }
 
-    // Where it is named: the public server's image, and nowhere else.
-    // The list is the owner's (docs/notes/tassar-pa-servern.md): a page
-    // more or less on the public server is a change of this line too.
+    // The public server's image names no page ahead of a release, and
+    // the step fails when the script does; nor does a workflow.
     let docker = std::fs::read_to_string(root().join("Dockerfile")).unwrap();
     let published: Vec<&str> = docker
         .lines()
         .map(str::trim)
         .filter(|l| !l.starts_with('#') && l.contains("tools/publish_site.sh"))
         .collect();
-    assert_eq!(published.len(), 1, "{published:?}");
-    let (ahead, rest) = published[0]
-        .strip_prefix("VY_SITE_AHEAD=")
-        .and_then(|l| l.split_once(" tools/publish_site.sh"))
-        .unwrap_or_else(|| panic!("the public server's site: {}", published[0]));
-    let ahead: Vec<&str> = ahead.trim_matches('"').split(' ').collect();
-    assert_eq!(
-        ahead,
-        ["tassar"],
-        "the pages on the public server ahead of their release"
-    );
-    // And the step fails when the script does.
-    assert_eq!(rest, " /srv $key; \\", "{}", published[0]);
+    assert_eq!(published, ["tools/publish_site.sh /srv $key; \\"]);
+    assert!(!docker.contains("VY_SITE_AHEAD="), "the image names a page");
     for name in ["release.yml", "macos-app.yml"] {
         assert!(
             !code(&workflow(name)).contains("VY_SITE_AHEAD"),
@@ -442,9 +429,11 @@ fn a_page_ahead_of_its_release_is_on_a_site_only_where_named() {
 /// What `tools/publish_site.sh --list` prints is what a run publishes:
 /// the script itself, run in a directory of its own against stand-ins for
 /// `vy-publish` and `vy-cli` that write down what they are asked for.
-/// Unnamed it builds the twenty; with Tassar named, Tassar too, its
-/// preview at frame 24 and every other at the first; and a wrong name
-/// stops it before a tool is called (granskning 0044:1).
+/// It builds the twenty-four, Tassar's preview at frame 24, Hopp 3D's at
+/// 1000 and every other at the first. A draft for an ABI no released
+/// client has (here one made up for 1.2) is left out unless it is named,
+/// and a wrong name stops the script before a tool is called (granskning
+/// 0044:1).
 #[test]
 fn the_site_script_publishes_what_it_lists() {
     use std::os::unix::fs::PermissionsExt;
@@ -475,6 +464,14 @@ fn the_site_script_publishes_what_it_lists() {
         }
     }
     std::fs::write(dir.join("target/wasm/hello.wasm"), b"").unwrap();
+    // A page ahead of its release: hello under a manifest that says 1.2.
+    let hello = std::fs::read_to_string(dir.join("conformance/manifests/hello.json")).unwrap();
+    assert!(hello.contains("\"abi\": \"1.0\""));
+    std::fs::write(
+        dir.join("conformance/manifests/framtid.json"),
+        hello.replace("\"abi\": \"1.0\"", "\"abi\": \"1.2\""),
+    )
+    .unwrap();
     // `vy-publish`: a key, a public key, and for `build` an empty package
     // and the line the script reads the number of resources from.
     let publish = r#"#!/bin/sh
@@ -553,29 +550,37 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
             .collect()
     };
 
+    // The frame each page's preview is to be taken at.
+    let want = |page: &str| match page {
+        "tassar" => Some("24".to_string()),
+        "hopp3d" => Some("1000".to_string()),
+        _ => None,
+    };
+
     let (ok, packages, log) = site(None, "out-plain");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
-    assert_eq!(packages.len(), 20);
+    assert_eq!(packages.len(), 24);
+    assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 20, "a preview of each");
-    assert!(
-        shots.iter().all(|(_, frames)| frames.is_none()),
-        "unnamed, every preview is the first frame: {shots:?}"
-    );
-
-    let (ok, packages, log) = site(Some("tassar"), "out-tassar");
-    assert!(ok, "{log}");
-    assert_eq!(packages, listed(Some("tassar")), "named: built and listed");
-    assert!(packages.contains(&"tassar".to_string()) && packages.len() == 21);
-    for (page, frames) in previews(&log) {
-        let want = (page == "tassar").then(|| "24".to_string());
-        assert_eq!(frames, want, "the frame of the preview of {page}");
+    assert_eq!(shots.len(), 24, "a preview of each");
+    for (page, frames) in shots {
+        assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
-    assert_eq!(previews(&log).len(), 21, "a preview of each");
+
+    let (ok, packages, log) = site(Some("framtid"), "out-ahead");
+    assert!(ok, "{log}");
+    assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 25);
+    let shots = previews(&log);
+    assert_eq!(shots.len(), 25, "a preview of each");
+    for (page, frames) in shots {
+        assert_eq!(frames, want(&page), "the frame of the preview of {page}");
+    }
 
     // A wrong name: nothing is asked of any tool and nothing is written.
-    for wrong in ["tasar", "*", "tassar hello"] {
+    // Tassar is a wrong name too, since its ABI is released.
+    for wrong in ["framtida", "*", "framtid hello", "tassar"] {
         let (ok, packages, log) = site(Some(wrong), "out-wrong");
         assert!(!ok, "VY_SITE_AHEAD={wrong} was taken");
         assert!(packages.is_empty() && log.is_empty(), "{wrong}: {log}");

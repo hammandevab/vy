@@ -1,9 +1,9 @@
 Vy – provbygge för Windows
 ==========================
 
-Det här är inte en release. Det är ett provbygge med ABI 1.1 (sprites och
-3D-lagret), som inte är fryst än. Det byggs om varje gång provbygget ändras på
-main.
+Det här är inte en release. Det är ett provbygge från main, och det byggs om
+varje gång provbygget ändras. Sidorna här använder ABI 1.1 (sprites och
+3D-lagret), som är fryst och finns i den släppta klienten från version 0.4.0.
 
 Så här provar du
 ----------------

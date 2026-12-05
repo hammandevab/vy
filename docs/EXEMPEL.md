@@ -43,9 +43,9 @@ Byt `kanban` mot `kalkyl`, `rita`, `skriv`, `block`, `rymd`, `hopp` eller `docko
 varje sida i begränsat läge, vilket är ett enkelt sätt att se sidorna utan capabilities. En enskild
 bild utan klient: `cargo run -p vy-cli -- render target/wasm/rymd.wasm --out rymd.png --size 1280x800`.
 
-Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d`, `tassar` och referenssidan `sprites`) hoppar skriptet
-över tills en klient med 1.1 är släppt, om de inte är namngivna i `VY_SITE_AHEAD` (den publika
-servern namnger Tassar, se nedan). Bygg paketet själv och öppna det som en fil:
+Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d`, `tassar` och referenssidan `sprites`) är med på
+sajten sedan v0.4.0, den första klient som har 1.1. En äldre klient visar deras reservtext. Ett
+paket går också att bygga själv och öppna som en fil:
 
 ```sh
 cargo run -p vy-publish -- keygen --out /tmp/prov.key
@@ -425,8 +425,8 @@ Sett snett från sidan av kameran är en sprite platt, där Hopps lådor vrider 
 Arken är ritade för ungefär skala 1: i ett fönster med skala 2 förstoras de omkring två och en
 halv gång, och kanterna blir trappsteg.
 
-**Används:** som Hopp. Sidan kräver en klient med ABI 1.1, så den finns inte på den publika sajten
-förrän en sådan är släppt; lokalt går den att köra som de andra, och provbygget för Windows
+**Används:** som Hopp. Sidan kräver en klient med ABI 1.1 (v0.4.0 eller senare) och finns på den
+publika sajten; lokalt går den att köra som de andra, och provbygget för Windows
 (`windows-prov.yml`) har den med en egen `.cmd`.
 
 **Capabilities:** `storage` (1 KB) för topplistan, under nyckeln `hoppsprite`.
@@ -486,8 +486,8 @@ fallen inom 0,5 % av bilderna i `docs/3d-lager/facit/`.
 bana bygger om den; långt bort fylls den på medan man spelar de första sekunderna. Nivåerna 1–5
 styr vad som ritas: gräset finns på nivå 5, molnen från nivå 4 och skuggorna från nivå 3.
 
-**Används:** som Hopp. Sidan kräver en klient med ABI 1.1, så den finns inte på den publika sajten
-förrän en sådan är släppt. Fönstret ritar världen på grafikkortet. Ett fönster utan grafikkort,
+**Används:** som Hopp. Sidan kräver en klient med ABI 1.1 (v0.4.0 eller senare) och finns på den
+publika sajten. Fönstret ritar världen på grafikkortet. Ett fönster utan grafikkort,
 som Vy på macOS i dag, ritar bara en värld som är lätt (SPEC-11.3.4). Hopp 3D:s värld är tyngre än
 så: där syns himlen, raden och korten utan världen, och adressfältet säger "3D: behöver
 grafikkort". `vy-cli render` och konformansen ritar alltid världen, med bilderna som resurser i
@@ -521,13 +521,11 @@ Esc är paus, R tar båda till senaste mötesplatsen, och före start väljer v�
 (eller A och D) bana. Hoppet blir högre ju längre tangenten hålls.
 
 **På servern.** Tassar ligger på den publika servern, `vy://vy-production-d83b.up.railway.app/tassar`,
-fast ABI 1.1 inte är fryst och ingen släppt klient har den: ägaren lade den där den 4 december
-2026 för att prova den som en sida hämtas på riktigt. Den öppnas med ett bygge från `main`
-(provbygget för Windows har en `.cmd` för det). En släppt klient (v0.3.x) kör ingenting av
-sidan: den avvisar modulen för importerna den inte har (SPEC-5.2) och visar sidans reservtext,
-som säger att sidan kräver ABI 1.1 och att den inte är släppt än. De andra sidorna som kräver
-1.1 ligger inte där
-(`docs/notes/tassar-pa-servern.md`).
+och öppnas med v0.4.0 eller senare. Ägaren lade den där den 4 december 2026, före frysningen av
+ABI 1.1, för att prova den som en sida hämtas på riktigt (`docs/notes/tassar-pa-servern.md`);
+sedan v0.4.0 ligger alla sidor för 1.1 där. En äldre klient (v0.3.x) kör ingenting av sidan: den
+avvisar modulen för importerna den inte har (SPEC-5.2) och visar sidans reservtext, som säger att
+sidan kräver ABI 1.1.
 
 **Det två gör för varandra:**
 

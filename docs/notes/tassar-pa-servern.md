@@ -81,3 +81,10 @@ De andra tre sidorna som kräver 1.1 (`sprites`, `hoppsprite`, `hopp3d`) ligger 
 - **Vad en släppt binär visar** för adressen är läst i koden vid `v0.3.2`
   (`vy-runtime/src/abi_check.rs` och `vy-shell/src/shell.rs`), inte kört med den släppta
   binären.
+
+## Efter frysningen
+
+Sedan v0.4.0 är ABI 1.1 fryst och släppt, och sajten har alla fyra sidorna för 1.1.
+`Dockerfile` sätter inte längre `VY_SITE_AHEAD`, och Tassars reservtext säger inte längre att
+klienten inte är släppt. Variabeln finns kvar i `tools/publish_site.sh` för nästa sida som ska
+upp på en sajt före sin release.

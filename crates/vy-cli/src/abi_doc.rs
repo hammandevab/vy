@@ -410,10 +410,10 @@ pub fn abi_listing() -> String {
 /// root.
 pub const PATH_1_1: &str = "docs/ABI-1.1.md";
 
-/// What ABI 1.1 adds to the frozen listing, as Markdown: byte for byte what
-/// `docs/ABI-1.1.md` holds (SPEC-D.1.1). Unlike 1.0 it is not frozen: the
-/// owner freezes it with a `spec:` commit, and no client is released
-/// before that (`tests::an_abi_that_is_not_frozen_is_not_released`).
+/// What ABI 1.1 adds to the 1.0 listing, as Markdown: byte for byte what
+/// `docs/ABI-1.1.md` holds (SPEC-D.1.1). Frozen since v0.4.0 (SPEC-D.1.2):
+/// the file is pinned to its digest as the 1.0 listing is
+/// (`tests::spec_d_1_2_abi_1_1_listing_is_frozen`).
 pub fn abi_1_1_listing() -> String {
     let mut out = String::new();
     let w = &mut out;
@@ -421,10 +421,11 @@ pub fn abi_1_1_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(
         w,
-        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.1`; testet `spec_d_1_1_abi_1_1_listing` \\\n\
-         i `vy-cli` fallerar när filen avviker från konstanterna. Allt i `docs/ABI-1.0.md` gäller \\\n\
-         oförändrat; det här är bara det 1.1 lägger till (SPEC.md bilaga D). **Inte fryst**: \\\n\
-         bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient släpps före det."
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.1`; testet \\\n\
+         `spec_d_1_2_abi_1_1_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \\\n\
+         konstanterna. Allt i `docs/ABI-1.0.md` gäller oförändrat; det här är det 1.1 lägger till, \\\n\
+         och varje signatur, nummer, fält, gräns och tal här ändras aldrig inom 1.x (SPEC-D.1.2). \\\n\
+         Normativ text står i `SPEC.md` bilaga D; detta är registret."
     );
     let _ = writeln!(w);
     let _ = writeln!(
@@ -721,8 +722,9 @@ mod tests {
         });
         assert!(
             committed == listing,
-            "{PATH} differs from what vy-abi generates; regenerate it with \\\n\
-             `cargo run -p vy-cli -- abi-dump > {PATH}` and review the diff (SPEC-5.3.5)"
+            "{PATH} differs from what vy-abi generates. The listing is frozen (SPEC-5.3.5): \
+             what is wrong is the change to vy-abi, not the file. `cargo run -p vy-cli -- \
+             abi-dump` prints what vy-abi gives now"
         );
         // And the file is the one that was frozen: its bytes are pinned, so
         // that a change to the 1.0 tables cannot be made green by
@@ -739,9 +741,9 @@ mod tests {
     }
 
     /// SPEC-D.1.1: the committed listing of what 1.1 adds is exactly what
-    /// `vy-abi` generates; regenerate with
-    /// `cargo run -p vy-cli -- abi-dump 1.1 > docs/ABI-1.1.md`. The frozen
-    /// 1.0 listing does not mention any of it.
+    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.1` prints
+    /// it); the file is frozen and is not written anew (SPEC-D.1.2). The
+    /// frozen 1.0 listing does not mention any of it.
     #[test]
     fn spec_d_1_1_abi_1_1_listing() {
         let listing = abi_1_1_listing();
@@ -806,42 +808,225 @@ mod tests {
         });
         assert!(
             committed == listing,
-            "{PATH_1_1} differs from what vy-abi generates; regenerate it with \\\n\
-             `cargo run -p vy-cli -- abi-dump 1.1 > {PATH_1_1}` and review the diff"
+            "{PATH_1_1} differs from what vy-abi generates. The listing is frozen \
+             (SPEC-D.1.2): what is wrong is the change to vy-abi, not the file. `cargo run -p \
+             vy-cli -- abi-dump 1.1` prints what vy-abi gives now"
         );
     }
 
-    /// SPEC-5.3.5, SPEC bilaga D: an ABI version that is not frozen is not
-    /// released. While this build carries ABI 1.1 and its listing is not
-    /// pinned to a digest as the 1.0 listing is, the status line of
-    /// `SPEC.md` says that 1.1 is under work, in the very words the
-    /// release workflow refuses to release on and the Mac and Windows
-    /// workflows name their test builds by; and all three look for those
-    /// words.
-    ///
-    /// The owner's decision to freeze 1.1 is a `spec:` commit that changes
-    /// the status line; in the same commit this test gives way to one that
-    /// pins `docs/ABI-1.1.md` to its SHA-256.
+    /// SPEC-D.1.2: ABI 1.1 is frozen. The committed listing is the one it
+    /// was frozen with: its bytes are pinned as the 1.0 listing's are
+    /// (SPEC-5.3.5), so that a change to the 1.1 tables of `vy-abi` cannot
+    /// be made green by generating the listing anew. `SPEC.md` says that
+    /// the appendix is frozen, in its status line and in the appendix.
     #[test]
-    fn an_abi_that_is_not_frozen_is_not_released() {
-        const WORDS: &str = "under arbete (bilaga";
-        assert_eq!(vy_abi::ABI_MINOR, 1, "written for ABI 1.1");
+    fn spec_d_1_2_abi_1_1_listing_is_frozen() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let committed = fs::read_to_string(root.join(PATH_1_1)).unwrap();
+        assert!(
+            committed == abi_1_1_listing(),
+            "{PATH_1_1} differs from what vy-abi generates: ABI 1.1 is frozen, and a change \
+             to its tables is a change nobody may make (SPEC-D.1.2)"
+        );
+        let digest: String = vy_runtime::sha256(committed.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            digest, "f46b08539c5dcb01ee0f4a97ca1d844a7bb79d7ddab8fbbeed6211338c0dc3a6",
+            "{PATH_1_1} is not the listing ABI 1.1 was frozen with (SPEC-D.1.2)"
+        );
         let spec = fs::read_to_string(root.join("SPEC.md")).unwrap();
         let status = spec
             .lines()
             .find(|l| l.starts_with("Version "))
             .expect("the status line of SPEC.md");
         assert!(
-            status.contains("ABI 1.1 under arbete (bilaga D), inte fryst")
-                && status.contains(WORDS),
+            status.contains("ABI 1.1 fryst sedan v") && status.contains("(SPEC-D.1.2 gäller"),
             "{status}"
         );
         let appendix = spec
             .split("## Bilaga D: ABI 1.1")
             .nth(1)
             .expect("appendix D");
-        assert!(appendix.contains("ingen klient släpps med `abi_version()` 101 före det"));
+        assert!(appendix.contains("Bilagan fryses med den första klient som släpps"));
+        assert!(appendix.contains(
+            "- **[SPEC-D.1.2]** ABI 1.1 fryses när den första klient som har den släpps. \
+             Efter det ändras ingenting i den här bilagan inom 1.x"
+        ));
+    }
+
+    /// The frozen parts of `SPEC.md`, each text under its key: a part
+    /// whole, every line of it in order from its heading to its last
+    /// line that is not empty, under `DEL-<part>`; a numbered sentence under its id, with its whole
+    /// line as the text; and the table rows of a part under
+    /// `TABELLER-<part>`. The part is what is frozen (granskning 0046,
+    /// fynd 2); the sentences and the tables say which of it has changed.
+    fn frozen_text(spec: &str) -> Vec<(String, String)> {
+        const PARTS: [(&str, &str); 4] = [
+            ("## 5. ABI", "5"),
+            ("## Bilaga A: ABI-konstanter", "A"),
+            ("## Bilaga C: display list-opkoder", "C"),
+            ("## Bilaga D: ABI 1.1", "D"),
+        ];
+        let mut out = Vec::new();
+        for (heading, part) in PARTS {
+            let mut lines = spec.lines().skip_while(|l| *l != heading);
+            assert_eq!(lines.next(), Some(heading), "SPEC.md has no such part");
+            let mut whole = format!("{heading}\n");
+            let mut tables = String::new();
+            for line in lines.take_while(|l| !l.starts_with("## ")) {
+                whole.push_str(line.trim_end());
+                whole.push('\n');
+                if let Some(rest) = line.strip_prefix("- **[") {
+                    let id = rest.split(']').next().unwrap_or_default();
+                    assert!(id.starts_with("SPEC-"), "{line}");
+                    out.push((id.to_string(), line.trim_end().to_string()));
+                } else if line.starts_with('|') {
+                    tables.push_str(line.trim_end());
+                    tables.push('\n');
+                }
+            }
+            if !tables.is_empty() {
+                out.push((format!("TABELLER-{part}"), tables));
+            }
+            // The empty lines after a part belong to what comes after it:
+            // an appendix added after this one does not change this one
+            // (granskning 0046, U1).
+            while whole.ends_with("\n\n") {
+                whole.pop();
+            }
+            out.push((format!("DEL-{part}"), whole));
+        }
+        out
+    }
+
+    /// SPEC-5.3.5, SPEC-D.1.2: the frozen text is the text that was
+    /// frozen. `docs/SPEC-fryst.txt` holds a digest of each frozen part
+    /// whole, §5 and appendices A and C (ABI 1.0) and appendix D (ABI
+    /// 1.1), and of every numbered sentence and the tables in them. A
+    /// line that has changed, come or gone, with or without a number,
+    /// fails here: nobody may change a frozen part, and the listings only
+    /// hold the tables (granskning 0045, fynd 8; 0046, fynd 2). What a
+    /// later minor version adds stands in an appendix of its own.
+    ///
+    /// The frozen text leans on sentences outside it, which may change
+    /// but have to stay and be about the same thing (fynd 14): every
+    /// sentence it refers to exists.
+    #[test]
+    fn spec_d_1_2_the_frozen_text_is_as_it_was_frozen() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let spec = fs::read_to_string(root.join("SPEC.md")).unwrap();
+        let file = fs::read_to_string(root.join("docs/SPEC-fryst.txt")).unwrap();
+        let pinned: Vec<(&str, &str)> = file
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| l.split_once(' ').expect("a key and a digest"))
+            .collect();
+        let text = frozen_text(&spec);
+        let digest = |t: &str| -> String {
+            vy_runtime::sha256(t.as_bytes())[..8]
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        let mut wrong = Vec::new();
+        for (key, t) in &text {
+            let now = digest(t);
+            let was: Vec<&str> = pinned
+                .iter()
+                .filter(|(k, _)| k == key)
+                .map(|(_, d)| *d)
+                .collect();
+            match was[..] {
+                [d] if d == now => {}
+                [_] => wrong.push(format!(
+                    "{key} is not as it was frozen: nothing in a frozen part is ever changed \
+                     (SPEC-5.3.5, SPEC-D.1.2)"
+                )),
+                [] => wrong.push(format!(
+                    "{key} is new in a frozen part: what a later minor version adds stands \
+                     in an appendix of its own (SPEC-D.1.2)"
+                )),
+                _ => wrong.push(format!("{key} stands twice in docs/SPEC-fryst.txt")),
+            }
+        }
+        for (key, _) in &pinned {
+            if !text.iter().any(|(k, _)| k == key) {
+                wrong.push(format!(
+                    "{key} is gone from SPEC.md: a frozen sentence keeps its id and its text"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        // The four parts are pinned whole, so no line of them can go with
+        // its line in the file: the file is the one of the freeze. For ABI
+        // 1.0 it has 33 sentences, the tables of appendices A and C, and
+        // three parts, which the text of v0.3.0 gives too.
+        for part in ["DEL-5", "DEL-A", "DEL-C", "DEL-D"] {
+            assert!(
+                pinned.iter().any(|(k, _)| *k == part),
+                "{part} is not pinned"
+            );
+        }
+        assert_eq!(pinned.len(), 68, "the keys of the freeze");
+        assert!(pinned.iter().any(|(k, _)| *k == "SPEC-D.1.2"));
+        assert!(pinned.iter().any(|(k, _)| *k == "SPEC-5.3.5"));
+
+        // The files the frozen text names exist: it can never name others.
+        for (key, t) in &text {
+            if !key.starts_with("DEL-") {
+                continue;
+            }
+            for name in t.split('`').skip(1).step_by(2) {
+                if name.starts_with("docs/") {
+                    assert!(
+                        root.join(name).is_file(),
+                        "{key} names {name}, which is not there"
+                    );
+                }
+            }
+        }
+
+        // What the frozen text refers to exists.
+        let ids: Vec<&str> = spec
+            .lines()
+            .filter_map(|l| l.strip_prefix("- **["))
+            .filter_map(|rest| rest.split(']').next())
+            .collect();
+        for (key, t) in &text {
+            for (at, _) in t.match_indices("SPEC-") {
+                let id: String = t[at..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.'))
+                    .collect();
+                let id = id.trim_end_matches('.');
+                assert!(
+                    ids.contains(&id),
+                    "{key} refers to {id}, which SPEC.md does not have"
+                );
+            }
+        }
+    }
+
+    /// SPEC-5.3.5, SPEC-D.1.2: an ABI version that is not frozen is not
+    /// released. A minor version under work is said to be so in the
+    /// status line of `SPEC.md`, in the very words the release workflow
+    /// refuses to release on and the Mac and Windows workflows name their
+    /// test builds by; all three look for those words.
+    ///
+    /// The line has the words exactly when this build carries a minor
+    /// version that is not frozen. Today it carries 1.1, which is frozen
+    /// and has its listing pinned (`spec_d_1_2_abi_1_1_listing_is_frozen`),
+    /// so the line does not have them. A build with `ABI_MINOR` 2 fails
+    /// here until the line has them, and `FROZEN_MINOR` is raised only
+    /// in the commit that freezes that version and pins its listing.
+    #[test]
+    fn an_abi_under_work_is_not_released() {
+        const WORDS: &str = "under arbete (bilaga";
+        /// The highest minor version of ABI 1 that is frozen.
+        const FROZEN_MINOR: u32 = 1;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for workflow in ["release.yml", "macos-app.yml", "windows-prov.yml"] {
             let text = fs::read_to_string(root.join(".github/workflows").join(workflow)).unwrap();
             assert!(
@@ -849,6 +1034,23 @@ mod tests {
                 "{workflow} does not look for the status line's words"
             );
         }
-        assert!(abi_1_1_listing().contains("**Inte fryst**"));
+        let spec = fs::read_to_string(root.join("SPEC.md")).unwrap();
+        let status = spec
+            .lines()
+            .find(|l| l.starts_with("Version "))
+            .expect("the status line of SPEC.md");
+        let under_work = vy_abi::ABI_MINOR > FROZEN_MINOR;
+        assert_eq!(
+            status.contains(WORDS),
+            under_work,
+            "this build carries ABI 1.{}, and 1.{FROZEN_MINOR} is the highest that is frozen: \
+             the status line has the words `{WORDS}` exactly while a version is under work: \
+             {status}",
+            vy_abi::ABI_MINOR
+        );
+        assert!(
+            status.contains(&format!("ABI 1.{FROZEN_MINOR} fryst sedan v")),
+            "{status}"
+        );
     }
 }

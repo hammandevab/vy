@@ -12,7 +12,7 @@ en GitHub Release:
 | --- | --- |
 | `vy-<version>-<mål>.zip` | `vy-cli`, `vy-dev`, `vy-publish`, `vy-serve`, `vy-shell`, `studio.vyp` och `LICENSE`, för `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` och `x86_64-pc-windows-msvc` |
 | `vy-<version>-macos-app.zip` | `Vy.app`: klienten som Mac-program, för Apple Silicon och Intel i en binär (`tools/macos_app.sh`, `docs/MAC.md`) |
-| `vy-site-<version>.zip` | den publika sajtens tjugo paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt, och sidorna som kräver ABI 1.1, `sprites`, `hoppsprite`, `hopp3d` och `tassar`, som väntar på en klient med 1.1; den publika servern har Tassar före det, genom `VY_SITE_AHEAD` i `Dockerfile`, men releasens sajt har den inte; när en klient med 1.1 släpps stryks meningen "som inte är släppt än" ur reservtexten i `conformance/manifests/tassar.json`), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
+| `vy-site-<version>.zip` | den publika sajtens tjugofyra paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt; ett utkast för en ABI som ingen släppt klient har hoppas över, om det inte namnges i `VY_SITE_AHEAD`), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
 | `vy-conformance-<version>.zip` | konformanssviten för andra klienter (`tools/package_conformance.sh`, SPEC-12.1.2) |
 | `SHA256SUMS` | SHA-256 för varje tillgång, i den form `sha256sum -c` läser: plattformszipparna och varje fil i dem, Mac-appens zip, sajt- och konformanszippen (innehållet täcks av zippens egen summa) och `BUILD.md` |
 | `BUILD.md` | byggreceptet: commit, `SOURCE_DATE_EPOCH`, maskinerna och verktygskedjan per mål, kommandona, och `studio.vyp`:s paketidentitet per mål (ur `tools/BUILD.md.in`) |
@@ -90,14 +90,16 @@ stage/vy-publish inspect stage/studio.vyp                                       
 ## Släppa en version
 
 **Först: är ABI:t fryst?** En release är det som gör en import eller opkod omöjlig att ta
-tillbaka (SPEC-5.3.5). Så länge statusraden överst i `SPEC.md` säger att en ABI-version är
-"under arbete" släpps ingen klient: bilagan fryses först, genom ett `spec:`-commit på ägarens
-beslut som ändrar statusraden. Jobbet `version` i `release.yml` vägrar annars; en
-generalrepetition (`dry_run`) bygger ändå, med en varning. I dag gäller det ABI 1.1 (bilaga D,
-`docs/notes/abi-1.1.md`). Under tiden finns provbyggen att hämta som artefakter i Actions, med
-namn som säger att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
-`vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och sidan `sprites` med en `.cmd` som
-öppnar den och säger om grafikkortet ritade den). Båda byggs för hand eller när paketeringen ändras,
+tillbaka (SPEC-5.3.5, SPEC-D.1.2). Så länge statusraden överst i `SPEC.md` säger att en
+ABI-version är "under arbete" släpps ingen klient: bilagan fryses först, genom ett `spec:`-commit
+på ägarens beslut som ändrar statusraden. Jobbet `version` i `release.yml` vägrar annars; en
+generalrepetition (`dry_run`) bygger ändå, med en varning. I dag är ingen version under arbete:
+ABI 1.0 och 1.1 är frysta, och 1.1 släpptes med v0.4.0 (`docs/notes/frysning-1.1.md`). Medan en
+version är under arbete finns provbyggen att hämta som artefakter i Actions, med namn som säger
+att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
+`vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och några sidor med var sin `.cmd` som
+öppnar sidan och säger om grafikkortet ritade den); annars heter de `vy-macos-app` och
+`vy-windows-prov`. Båda byggs för hand eller när paketeringen ändras,
 inte vid varje push, och artefakterna finns kvar i 14 dagar: de syns för den som är inloggad på
 GitHub, eftersom repot är publikt.
 

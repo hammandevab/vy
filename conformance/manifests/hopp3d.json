@@ -13,6 +13,6 @@
     {"path": "../../modules/hopp3d/res/leaves.png", "mime": "image/png", "w": 256, "h": 256},
     {"path": "../../modules/hopp3d/res/arrows.png", "mime": "image/png", "w": 256, "h": 256}
   ],
-  "fallback": "# Hopp 3D\n\nHopp ritad genom 3D-lagret: spring med piltangenterna eller WASD, hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.1.",
+  "fallback": "# Hopp 3D\n\nHopp ritad genom 3D-lagret: spring med piltangenterna eller WASD, hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.1 (Vy 0.4.0 eller senare). Världen ritas av grafikkortet på Windows och Linux; på Mac visas den inte än.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/hopp3d"
 }

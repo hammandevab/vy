@@ -8,6 +8,6 @@
   "resources": [
     {"path": "../../modules/sprites/res/ark.png", "mime": "image/png", "w": 64, "h": 48}
   ],
-  "fallback": "# Sprites\n\nSidan ritar delar av en bild med `dl_sprite`, som kom med ABI 1.1. Den kräver en Vy-klient som har den.",
+  "fallback": "# Sprites\n\nSidan ritar delar av en bild med `dl_sprite`, som kom med ABI 1.1. Den kräver en Vy-klient som har den (Vy 0.4.0 eller senare).",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/sprites"
 }

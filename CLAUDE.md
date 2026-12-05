@@ -14,17 +14,27 @@ och körs i en sandbox. Ingen HTML, ingen CSS, ingen JavaScript-motor.
    En klient som passerar sviten är en Vy-klient. Inget annat krävs eller räcker.
 3. **Koden** – får skrivas om helt så länge 1 och 2 är gröna.
 
-## ABI 1.0 är fryst, ABI 1.1 är under arbete
+## ABI 1.0 och ABI 1.1 är frysta
 
 Sedan M2 gäller SPEC-5.3.5: inget i SPEC §5, bilaga A eller bilaga C får ändras. `docs/ABI-1.0.md`
 genereras ur `vy-abi` och ett test fäller bygget om listningen glider. En ny import, event-typ eller
 opkod är en 1.x-utökning med nytt nummer, egen hotanalys i `docs/reviews/` och ett `spec:`-commit;
 en ändrad signatur är 2.0. Allt annat (SDK, verktyg, klient, server) får ändras fritt.
 
-ABI 1.1 (SPEC bilaga D: `dl_sprite` och `SPRITE`) är byggd men inte fryst: bilagan får ändras
-tills ägaren beslutar att frysa den, med ett `spec:`-commit som ändrar statusraden i `SPEC.md`.
-**Ingen klient släpps före det** (`release.yml` vägrar); `docs/ABI-1.1.md` genereras ur `vy-abi`
-som 1.0-listningen, och `docs/ABI-1.0.md` är låst till sin SHA-256.
+Sedan v0.4.0 gäller SPEC-D.1.2 för ABI 1.1 (SPEC bilaga D: sprites och 3D-lagret, fem importer
+och tre opkoder): inget i bilagan får ändras. `docs/ABI-1.1.md`
+genereras ur `vy-abi` som 1.0-listningen, och båda är låsta till sin SHA-256. Klientens egna mått
+för 3D-lagret står utanför bilagan och får ändras (SPEC-9.3.3, SPEC-9.3.4, SPEC-11.3.3,
+SPEC-11.3.4), men de meningarna ska finnas kvar: bilagan hänvisar till dem.
+
+Det frysta (§5, bilaga A, C och D) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
+i sin helhet och för varje numrerad mening och tabell, och ett test som fäller bygget när en rad i
+en fryst del ändras, kommer till eller försvinner. Ändra aldrig en rad i den filen. Det en senare
+minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D.
+
+En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilaga, med ett
+`spec:`-commit som ändrar statusraden i `SPEC.md`. **Ingen klient släpps före det**
+(`release.yml` vägrar när statusraden säger "under arbete").
 
 ## Sex principer (SPEC §2) – när två kolliderar vinner den som står högre
 
@@ -52,8 +62,8 @@ som 1.0-listningen, och `docs/ABI-1.0.md` är låst till sin SHA-256.
   ja; prova en idé i en kopia, som `modules/hoppsprite`. Ägaren har spelat båda och föredrar Hopp
   (`docs/notes/hoppsprite.md`).
 - **3D-lagret har facit.** Bilderna i `docs/3d-lager/facit/` är det ägaren har sett och ändras inte
-  utan hans uttryckliga ja (`the_3d_facit_is_pinned`). Lagret är ett förslag; byggs det är det klart
-  först när `the_3d_layer_draws_the_facit` är grön.
+  utan hans uttryckliga ja (`the_3d_facit_is_pinned`). Lagret är byggt och fryst (SPEC bilaga
+  D.4–D.7); en ny väg att rita det är klar först när `the_3d_layer_draws_the_facit` är grön.
 
 ## Grindar som varje PR måste passera
 
@@ -107,10 +117,10 @@ modules/sprites      referenssida 13 – dl_sprite (ABI 1.1): ett ark i delar, s
 modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite,hopp3d,tassar}  exempelsidorna (docs/EXEMPEL.md)
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
 tools/               spec_trace.py, build_modules.sh, test_modules.sh
-tools/koncept3d      konceptet och 3D-provet för förslaget till 3D-lager; inte en del av klienten
+tools/koncept3d      konceptet och 3D-provet som 3D-lagret byggdes efter; inte en del av klienten
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
 docs/EXEMPEL.md      de elva exempelsidorna och hur de körs lokalt
-docs/3d-lager/       förslaget till ett 3D-lager, med regler och facit
+docs/3d-lager/       bakgrunden till 3D-lagret: förslaget som det såg ut, och facit
 docs/reviews/        granskningssidor, en per PR
 docs/notes/          byggagentens noteringar per gren
 ```

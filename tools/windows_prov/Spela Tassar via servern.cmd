@@ -3,9 +3,9 @@ chcp 65001 >nul
 rem Provbygget för Windows (.github/workflows/windows-prov.yml): öppnar
 rem exempelsidan Tassar (modules/tassar) från den publika servern i stället
 rem för ur mappen, så som en Vy-sida hämtas: över HTTPS, som ett signerat
-rem paket. Sidan ligger på servern före releasen med ABI 1.1 (VY_SITE_AHEAD i
-rem Dockerfile). Klientens logg hamnar i vy-logg-tassar-servern.txt i samma
-rem mapp.
+rem paket. Sidan ligger på servern sedan den 4 december 2026
+rem (docs/notes/tassar-pa-servern.md). Klientens logg hamnar i
+rem vy-logg-tassar-servern.txt i samma mapp.
 cd /d "%~dp0"
 echo Vy öppnas med Tassar, hämtad från servern. Det kräver internet.
 echo.

@@ -34,19 +34,17 @@ RUN rustup show && cargo --version && rustc --print sysroot && ls "$(rustc --pri
 RUN cargo build --release --locked --target x86_64-unknown-linux-musl -p vy-serve
 RUN cargo build --release --locked -p vy-cli -p vy-publish
 ARG VY_KEY=
-# Tassar kräver ABI 1.1, som inte är fryst och som ingen släppt klient har.
-# Den ligger ändå på den här servern, på ägarens ord den 4 december 2026,
-# för att provas där med ett provbygge av klienten (VY_SITE_AHEAD i
-# tools/publish_site.sh). En släppt klient (v0.3.x) avvisar modulen innan
-# något körs, för importerna den inte har (SPEC-5.2), och visar sidans
-# reservtext (SPEC-8.3.1).
+# Sajten har varje utkast vars ABI en släppt klient har (tools/publish_site.sh):
+# sedan v0.4.0 också sidorna för ABI 1.1. En äldre klient (v0.3.x) avvisar en
+# sådan sidas modul innan något körs, för importerna den inte har (SPEC-5.2),
+# och visar sidans reservtext (SPEC-8.3.1).
 RUN set -eu; \
     key=""; \
     if [ -n "$VY_KEY" ]; then \
         umask 077; mkdir -p /tmp/key; printf '%s\n' "$VY_KEY" > /tmp/key/dev.key; \
         key=/tmp/key/dev.key; \
     fi; \
-    VY_SITE_AHEAD=tassar tools/publish_site.sh /srv $key; \
+    tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key
 
 FROM scratch

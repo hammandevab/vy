@@ -1,9 +1,10 @@
 # Vy ABI 1.1 – tillägg till 1.0
 
-Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.1`; testet `spec_d_1_1_abi_1_1_listing` \
-i `vy-cli` fallerar när filen avviker från konstanterna. Allt i `docs/ABI-1.0.md` gäller \
-oförändrat; det här är bara det 1.1 lägger till (SPEC.md bilaga D). **Inte fryst**: \
-bilagan fryses genom ett `spec:`-commit på ägarens beslut, och ingen klient släpps före det.
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.1`; testet \
+`spec_d_1_2_abi_1_1_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md` gäller oförändrat; det här är det 1.1 lägger till, \
+och varje signatur, nummer, fält, gräns och tal här ändras aldrig inom 1.x (SPEC-D.1.2). \
+Normativ text står i `SPEC.md` bilaga D; detta är registret.
 
 - ABI-version: 1.1 (`abi_version()` returnerar 101; `vy_init` får `abi_minor` 1).
 

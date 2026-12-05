@@ -9,8 +9,7 @@ släppa en klient som har den. En frysning går inte att ta tillbaka. Efter den 
 bilagan bara få tillägg under nya nummer, aldrig rättas. Därför lästes bilagan en gång till
 innan något frystes.
 
-Den här noteringen gäller arbetet **före** frysningen. Ingenting är fryst av det som står här:
-statusraden i `SPEC.md` säger fortfarande "under arbete", och `release.yml` vägrar en release.
+Den här noteringen gäller arbetet **före** frysningen. Vad frysningen själv ändrade står sist.
 
 ## Tre granskningar
 
@@ -204,18 +203,43 @@ för de sidor som finns.
 Bilagan hänvisar till meningar som inte fryses: SPEC-4.5.1, 6.1.6, 6.3.1, 6.5.1, 9.3.2, 9.3.3,
 9.3.4, 11.3.3 och 11.3.4. De får ändras, men måste finnas kvar och handla om samma sak.
 
-## Efter det här
+## Frysningen
 
-Frysningen själv är ett eget `spec:`-commit: statusraden, stycket i bilagans huvud och en
-numrerad mening om att 1.1 är fryst (SPEC-D.1.2). I commiten efter:
+Gjord på ägarens beslut, i tre commits efter den här noteringens arbete:
 
-- listningens huvud säger "fryst", och `docs/ABI-1.1.md` låses till sin SHA-256, som
-  1.0-listningen;
-- testet `an_abi_that_is_not_frozen_is_not_released`, som i dag kräver orden "under arbete",
-  ersätts; de tre arbetsflödena letar fortfarande efter orden, för nästa minor-version;
-- ett test håller varje numrerad mening i det frysta till en kontrollsumma, så att en ändrad
-  mening fäller bygget (granskning 0045, fynd 8);
-- `CLAUDE.md`, README och guiderna säger att 1.1 är fryst, och sajten får sidorna för 1.1.
+1. **`spec: ABI 1.1 är fryst`.** Statusraden säger "ABI 1.1 fryst sedan v0.4.0", stycket i
+   bilagans huvud som sade att bilagan får ändras är ersatt, och SPEC-D.1.2 säger att ingenting
+   i bilagan ändras inom 1.x efter att den första klienten med ABI 1.1 är släppt. Meningen
+   nämner ingen version: det gör statusraden, som går att rätta om releasen måste göras om
+   under ett annat nummer (granskning 0046, fynd 1). Det en senare minor-version lägger till
+   får en egen bilaga.
+2. **Låsningen.**
+   - `docs/ABI-1.1.md` säger att den är fryst och är låst till sin SHA-256 av
+     `spec_d_1_2_abi_1_1_listing_is_frozen`, som 1.0-listningen.
+   - `docs/SPEC-fryst.txt` har en kontrollsumma för varje fryst del i sin helhet, §5, bilaga A
+     och C (ABI 1.0) och bilaga D, och för varje numrerad mening och tabell i dem. Testet
+     `spec_d_1_2_the_frozen_text_is_as_it_was_frozen` fäller bygget när en rad i en fryst del
+     ändras, kommer till eller försvinner, med eller utan nummer, och prövar att varje mening
+     det frysta hänvisar till finns (granskning 0045, fynd 8 och 14; 0046, fynd 2). Texten för
+     ABI 1.0 är byte för byte den i v0.3.0 och v0.3.2.
+   - Testet som krävde orden "under arbete" i statusraden är ersatt av
+     `an_abi_under_work_is_not_released`: statusraden har orden precis när bygget bär en
+     minor-version som inte är fryst. De tre arbetsflödena letar fortfarande efter dem, och ett
+     bygge med ABI 1.2 faller tills orden står där (granskning 0046, fynd 7).
+   - Sajten har sidorna för 1.1, tjugofyra sidor, och `Dockerfile` namnger ingen sida före sin
+     release. Hopp 3D:s förhandsbild tas när banan är byggd.
+   - `CLAUDE.md`, README, guiderna och provbyggets texter säger att 1.1 är fryst.
+3. **`release: v0.4.0`** (`docs/notes/v0.4.0.md`).
 
-Sedan blir versionen 0.4.0. Det är förberett på en gren som inte är pushad, och inget av det
-görs förrän ägaren har sagt till.
+Det som står under "Vad som inte är gjort" ovan gäller fortfarande. Till det kommer två saker
+ur granskning 0046: en mycket kort normal ger fel ljus i klienten (fynd 11; texten är rätt), och
+fyra ställen där texten tiger och som bara kan fyllas under nya nummer i en senare version
+(fynd 13), till exempel vad `dl_mesh` svarar när klientens bildminne är fullt.
+
+Det som en sida aldrig kan räkna med att få ändrat, utöver talen ovan (granskning 0046):
+
+- Ryms lagret inte i bildens budget ritas inte heller sidans 2D-del.
+- En sida får aldrig veta att dess värld inte visas, till exempel på en Mac.
+- En `SCENE` per bild, först, över hela fönstret; en sol; båda sidor av varje triangel; ingen
+  genomskinlighet.
+- Sprites: närmaste granne och spegling, inget mer.

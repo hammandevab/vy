@@ -196,7 +196,9 @@ djupbuffert, fyra prover per pixel, ljus, solens skuggor och dimma; sidan sorter
 - **Det som rör sig får en ny matris**, inte en ny modell. Ladda upp en modell igen bara när dess
   form ändras, och släpp den gamla med `m3::drop_model`.
 
-ABI 1.1 är inte fryst och finns inte i någon släppt klient än (`docs/notes/abi-1.1.md`).
+ABI 1.1 är fryst och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`). En sida som
+använder sprites eller 3D-lagret skriver `"abi": "1.1"` i sitt manifest; en äldre klient visar då
+sidans `fallback`, så skriv där vad sidan kräver.
 
 ## 5. Determinism
 

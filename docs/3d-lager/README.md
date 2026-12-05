@@ -1,6 +1,6 @@
 # 3D-lagret – förslag med facit
 
-**Status:** byggt, i ABI 1.1. Reglerna står som normativ text i `SPEC.md` bilaga D.4–D.7, med
+**Status:** byggt, i ABI 1.1, som är fryst sedan v0.4.0 (SPEC-D.1.2). Reglerna står som normativ text i `SPEC.md` bilaga D.4–D.7, med
 hotanalysen `docs/reviews/hotanalys-3d-lager.md`. Lagret finns i vy-abi, vy-dl, vy-runtime,
 vy-render (referensen i mjukvara och grafikkortets väg), vy-shell och vy-sdk, och sidorna Hopp 3D
 och Tassar ritar genom det (`docs/notes/3d-lager.md`). Den här sidan är bakgrunden: förslaget

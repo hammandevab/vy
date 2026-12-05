@@ -17,28 +17,26 @@
 # in order (SPEC-4.5.1) and the capabilities it requests; `vy-cli render` is
 # deterministic, so the PNG is the same on every machine (SPEC-11.3.1). A page
 # that builds its world over its first frames is drawn at a later one
-# (`preview_frames`): at the first, Tassar is two buttons over open water.
+# (`preview_frames`): at the first, Tassar is two buttons over open water and
+# Hopp 3D a haze.
 #
 # conformance/manifests/studio.json is skipped: Studio is local-only. It talks
 # to the dev API of a running `vy-dev serve` on loopback, which `vy-dev` serves
 # itself with the run's origin and key patched in (docs/DEVELOPING.md); it is
 # not part of the public site.
 #
-# A draft whose page needs an ABI newer than 1.0 is skipped too, for now:
-# `sprites` and `hoppsprite` need `dl_sprite`, `hopp3d` and `tassar` the 3D layer
-# (ABI 1.1, SPEC appendix D), which no released client has and which is not
-# frozen. They join the site
-# with the release that carries 1.1 (docs/notes/abi-1.1.md).
+# A draft whose page needs an ABI that no released client has is skipped too
+# (`released` below; today every draft is for 1.0 or 1.1, and both are
+# released, so none is). It joins the site with the release that carries its
+# ABI.
 #
 # Unless the draft is named in VY_SITE_AHEAD (names separated by spaces): the
 # pages the owner has put on a site ahead of that release, to be tried there
-# with a test build of the client. A released client (v0.3.x) rejects such a
-# page's module before any of it runs, for the imports it does not have
-# (SPEC-5.2), and shows the page's fallback (SPEC-8.3.1); a client built since
-# SPEC-4.3.3 also says which version the page needs. The Dockerfile
-# names them for the public server; the release's site names none. A name
-# that is not a draft with a newer ABI is an error, so a misspelt one does
-# not publish a site without the page.
+# with a test build of the client. A released client rejects such a page
+# before any of it runs and shows the page's fallback (SPEC-4.3.3,
+# SPEC-8.3.1). A name that is not a draft with an unreleased ABI is an error,
+# so a misspelt one does not publish a site without the page. Tassar was on
+# the public server this way before v0.4.0 (docs/notes/tassar-pa-servern.md).
 #
 #   tools/publish_site.sh --list      the names this run would publish
 set -euo pipefail
@@ -50,6 +48,9 @@ usage() {
   exit 2
 }
 
+# The ABI versions a released client has: 1.1 since v0.4.0 (SPEC-D.1.2).
+released=" 1.0 1.1 "
+
 # The names of the drafts this run publishes, one per line in the order they
 # are published; on stderr, which are left out for their ABI.
 site_names() {
@@ -59,16 +60,19 @@ site_names() {
     # Local-only, see the header.
     [ "$name" = studio ] && continue
     abi=$(tr -d '\n\r' < "$draft" | sed -n 's/.*"abi"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p')
-    if [ "$abi" != 1.0 ]; then
-      case "$ahead" in
-        *" $name "*) named="$named$name " ;;
-        *)
-          # Not before a client with a newer ABI is released, see the header.
-          echo "not on the site: $name needs ABI ${abi:-?}" >&2
-          continue
-          ;;
-      esac
-    fi
+    case "$released" in
+      *" $abi "*) ;;
+      *)
+        case "$ahead" in
+          *" $name "*) named="$named$name " ;;
+          *)
+            # Not before a client with its ABI is released, see the header.
+            echo "not on the site: $name needs ABI ${abi:-?}" >&2
+            continue
+            ;;
+        esac
+        ;;
+    esac
     printf '%s\n' "$name"
   done
   # The names as they are written: `*` is a wrong name, not the files here.
@@ -77,7 +81,7 @@ site_names() {
     case "$named" in
       *" $name "*) ;;
       *)
-        echo "error: VY_SITE_AHEAD names $name, which is not a draft that needs an ABI newer than 1.0" >&2
+        echo "error: VY_SITE_AHEAD names $name, which is not a draft that needs an ABI no released client has" >&2
         return 1
         ;;
     esac
@@ -87,10 +91,13 @@ site_names() {
 
 # The frame a page's preview is taken at. Tassar has built its garden at
 # frame 17, and frame 24 is what its first conformance case draws
-# (conformance/cases.toml).
+# (conformance/cases.toml). Hopp 3D builds its first course over 571 frames
+# and then needs no more: 1000 is the most the render runs, as in the page's
+# conformance cases.
 preview_frames() {
   case "$1" in
     tassar) echo 24 ;;
+    hopp3d) echo 1000 ;;
     *) echo 1 ;;
   esac
 }

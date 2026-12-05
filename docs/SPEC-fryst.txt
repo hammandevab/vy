@@ -1,0 +1,77 @@
+# Den frysta texten i SPEC.md: §5, bilaga A och bilaga C (ABI 1.0, SPEC-5.3.5) och bilaga D
+# (ABI 1.1, SPEC-D.1.2). En rad per nyckel: nyckeln och de första 16 hexsiffrorna av SHA-256
+# för dess text. DEL-<del> är hela delen, varje rad i ordning från rubriken till delens sista
+# rad som inte är tom; ett id är den numrerade meningens rad; TABELLER-<del> är tabellraderna
+# i delen.
+#
+# Testet spec_d_1_2_the_frozen_text_is_as_it_was_frozen i vy-cli fäller bygget när något i en
+# fryst del har ändrats, kommit till eller försvunnit. Det frysta ändras aldrig: ändra ingen
+# rad här. Det en senare minor-version lägger till står i en egen bilaga.
+SPEC-5.1.1 265d97bd2f7f0fd3
+SPEC-5.1.2 9511d60514150031
+SPEC-5.1.3 5801e596e672b081
+SPEC-5.1.4 71ffd126a5f24775
+SPEC-5.1.5 ab1e840e21996a6d
+SPEC-5.1.6 42366334b435912a
+SPEC-5.2.1 6cf15816b952437c
+SPEC-5.2.2 ffe1cf9331fa13c8
+SPEC-5.2.3 d40986c504bd752b
+SPEC-5.2.4 e0d1e0de782d2248
+SPEC-5.2.5 0b0b88bd8af25504
+SPEC-5.2.6 f0bdc541b4f9bf87
+SPEC-5.2.7 cc197a95c03064d0
+SPEC-5.2.8 242f51f9d42ce511
+SPEC-5.2.9 0dce964efed0f4d9
+SPEC-5.2.10 aa25cf68090be214
+SPEC-5.2.11 e341b8a5f217dae8
+SPEC-5.2.12 da3c7892e22090fe
+SPEC-5.2.13 179cf4d0e0353d39
+SPEC-5.3.1 97ac43e0e961fa1a
+SPEC-5.3.2 0ece078f6684a408
+SPEC-5.3.3 0c3145c9097ae2f6
+SPEC-5.3.4 e264d86890e2943d
+SPEC-5.3.5 f60418dba00e386d
+DEL-5 92f6d9eefc412eda
+SPEC-A.1.1 7fe701dbdf0e2326
+SPEC-A.2.1 cf74fae40d8fb8ba
+SPEC-A.2.2 b31c2bc241970db8
+SPEC-A.3.1 60e3ea50f028a371
+SPEC-A.4.1 536ce39d14b02c79
+SPEC-A.5.1 6f503a6cf5e967da
+TABELLER-A 034d5e13d81c8238
+DEL-A 5ba7f30c39b45760
+SPEC-C.1.1 0d55a36364a0ac04
+SPEC-C.1.2 46f09922192e72bd
+SPEC-C.1.3 a4ec95933175ef67
+TABELLER-C fcae4393febca99c
+DEL-C e9feec759a927922
+SPEC-D.1.1 a90ef30400960ced
+SPEC-D.1.2 ea477f2bfe223d9a
+SPEC-D.2.1 e9efd3bd2fd98357
+SPEC-D.2.2 06edaeb1e476ac24
+SPEC-D.3.1 c1118e59cbac2350
+SPEC-D.3.2 c4506aa3df3342db
+SPEC-D.3.3 3f8073606557d535
+SPEC-D.3.4 9127786501717998
+SPEC-D.4.1 d27f6ea7da37c14a
+SPEC-D.4.2 eb7f4725835ef411
+SPEC-D.4.3 a413c9f6e2f06955
+SPEC-D.4.4 ddf6fb86aa01c00c
+SPEC-D.4.5 f02445a01bee3bed
+SPEC-D.5.1 4e27aca0741eaf10
+SPEC-D.5.2 04eed170e2ddc8f4
+SPEC-D.5.3 9e73e5a812284ee0
+SPEC-D.5.4 9c00286ab991c88c
+SPEC-D.6.1 fc97dcca0b2a0635
+SPEC-D.6.2 3d6e57a05ed4371d
+SPEC-D.6.3 7162dcf2fcd55ac2
+SPEC-D.7.1 13242fc241662581
+SPEC-D.7.2 973362108e7708e2
+SPEC-D.7.3 ca3cb272dcad0351
+SPEC-D.7.4 6423ea60b4f683c7
+SPEC-D.7.5 052dc3b5a0c9f6ab
+SPEC-D.7.6 89c74d319ab20ad5
+SPEC-D.7.7 56205b0d87c11f23
+SPEC-D.7.8 629247586cb5b051
+TABELLER-D 98087b2039c3634f
+DEL-D daf82bee703266aa
