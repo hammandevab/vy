@@ -334,9 +334,15 @@ fn arena_is_played_over_a_socket() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Send `request` on a new connection and read until the server closes
-/// it or says nothing for `quiet` milliseconds: what came, and whether
-/// the server closed.
+/// Send `request` on a new connection and read until the server ends
+/// the connection or says nothing for `quiet` milliseconds: what came,
+/// and whether the server ended it.
+///
+/// A server that closes with bytes of the client's unread ends the
+/// connection with a reset, and what a client then gets of the answer
+/// differs: on Linux all of it, on Windows sometimes none. A test that
+/// sends more than the server reads asks only that the connection ended
+/// and that nothing was answered that should not have been.
 fn raw(port: u16, request: &[u8], quiet: u64) -> (String, bool) {
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
@@ -345,14 +351,24 @@ fn raw(port: u16, request: &[u8], quiet: u64) -> (String, bool) {
     stream.write_all(request).unwrap();
     let mut got = Vec::new();
     let mut buf = [0u8; 4096];
-    let closed = loop {
+    let ended = loop {
         match stream.read(&mut buf) {
             Ok(0) => break true,
             Ok(n) => got.extend_from_slice(&buf[..n]),
-            Err(_) => break false,
+            // Quiet for too long: the server holds the connection open.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break false
+            }
+            // Reset: ended.
+            Err(_) => break true,
         }
     };
-    (String::from_utf8_lossy(&got).into_owned(), closed)
+    (String::from_utf8_lossy(&got).into_owned(), ended)
 }
 
 fn statuses(answers: &str) -> Vec<u16> {
@@ -380,8 +396,8 @@ fn a_request_that_declares_a_petabyte_does_not_stop_the_server() {
         ("GET /_vy/room/hello", 200),
     ] {
         for length in ["1000000000000000", "18446744073709551615", "1025"] {
-            let request =
-                format!("{line} HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\nabc");
+            // Nothing of the body is sent: the answer comes whole.
+            let request = format!("{line} HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n");
             let (answer, closed) = raw(port, request.as_bytes(), 2_000);
             assert_eq!(statuses(&answer), [status], "{line} with {length}");
             // What was not read is taken for nothing: the connection ends
@@ -397,7 +413,11 @@ fn a_request_that_declares_a_petabyte_does_not_stop_the_server() {
         "POST /_vy/room/hello/sync HTTP/1.1\r\nHost: x\r\nContent-Length: 2000\r\n\r\n{smuggled}"
     );
     let (answer, closed) = raw(port, request.as_bytes(), 2_000);
-    assert_eq!((statuses(&answer), closed), (vec![413], true));
+    assert!(closed, "{answer}");
+    assert!(
+        matches!(statuses(&answer)[..], [] | [413]),
+        "the body was answered as a request: {answer}"
+    );
     // Nor is what follows a length that is no number: where that body
     // ends is not known, and the connection ends unanswered.
     for length in ["99999999999999999999999", "12abc", "-1", ""] {
@@ -489,9 +509,14 @@ fn a_body_that_never_comes_holds_no_worker() {
             break;
         }
     }
+    // The answer, or a reset in its place (see `raw`): nothing else.
     let mut answer = Vec::new();
     let _ = stream.read_to_end(&mut answer);
-    assert_eq!(statuses(&String::from_utf8_lossy(&answer)), [400]);
+    assert!(
+        matches!(statuses(&String::from_utf8_lossy(&answer))[..], [] | [400]),
+        "{}",
+        String::from_utf8_lossy(&answer)
+    );
     assert_eq!(over_tcp(port, "POST", "/_vy/room/hello/join", &[0]).0, 200);
     drop(held);
     handle.stop();
