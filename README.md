@@ -8,29 +8,34 @@ CSS, ingen JavaScript-motor.
 - `CLAUDE.md` – arbetsbeskrivning för agenterna som bygger klienten.
 - `crates/` – klienten i Rust. `modules/` – referensmoduler. `conformance/` – guldbilder.
 
-## Status: v0.3.2
+## Status: v0.4.0
 
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som
 referens och reserv överallt). På Mac är klienten programmet `Vy.app`, för Apple Silicon och
-Intel (`docs/MAC.md`). ABI 1.0 är fryst. ABI 1.1, som lägger till `dl_sprite` (en del av en
-bild till en rektangel, med spegling), är byggd men inte fryst och finns inte i någon release
-(`docs/notes/abi-1.1.md`).
-Under `modules/` finns tjugotvå sidor på `vy-sdk`: tretton referenssidor, Studio och åtta större
-exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D och en testsida för hur många ytor en bild rymmer; `conformance` jämför över hundra fall mot guldbilderna och håller
-varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
+Intel (`docs/MAC.md`). ABI 1.0 och ABI 1.1 är frysta. 1.1 lägger till sprites (`dl_sprite`: en del
+av en bild till en rektangel, med spegling) och ett 3D-lager (modeller, en scen, ljus, skuggor och
+dimma), och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`).
+Under `modules/` finns tjugofem sidor på `vy-sdk`: tretton referenssidor, Studio och elva större
+exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D och ett samarbetsspel för två;
+`conformance` jämför 170 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
 att låta Claude Code bygga sidan (`docs/DEVELOPING.md`); `docs/SDK.md` är guiden till SDK:t.
 En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASING.md`).
-Vad v0.3.2 har som v0.3.1 saknar, och vad som inte är prövat: `docs/notes/v0.3.2.md`
-(och `docs/notes/v0.3.1.md` för steget före).
+Vad v0.4.0 har som v0.3.2 saknar, och vad som inte är prövat: `docs/notes/v0.4.0.md`
+(och `docs/notes/v0.3.2.md` för steget före).
 
 Öppet (se `CLAUDE.md`, milstolparna, och `docs/notes/m5-slut.md`):
 
 - SPEC-13.2.1 och SPEC-13.1.1 mäts på en riktig dator med GPU.
-- Inget grafikkort har kört GL-vägen: rättningen för breda fönster (v0.3.1), shaderns fyllning av
-  polygoner och ramen som lämnas i fred (v0.3.2) är prövade på en grafikdrivrutin i mjukvara.
-  Shadern prövar sig själv vid start och klienten går tillbaka till det gamla sättet om den
+- GL-vägen är körd på ett enda riktigt grafikkort, ägarens RTX 2080 Ti: där ritade shadern sprites
+  och fyllde polygoner som referensen (`docs/notes/abi-1.1.md`), 3D-provet, som står utanför
+  klienten, ritade facit (`docs/3d-lager/README.md`), och ägaren såg Hopp 3D:s värld i provbygget
+  för Windows (`docs/notes/3d-lager.md`). I grindarna prövas klientens väg för 3D-lagret på en
+  grafikdrivrutin i mjukvara. Inget kort från AMD eller Intel och ingen inbyggd grafik är
+  prövad. Shadern prövar sig själv vid start och klienten går tillbaka till processorn om den
   inte ger referensens byte (`docs/notes/gpu-fyllning.md`).
+- På Mac ritar klienten utan grafikkort, och ett tungt 3D-lager lämnas då bort (SPEC-11.3.4):
+  Hopp 3D:s och Tassars världar visas inte där.
 - Första kompileringen av en sida tar längre än SPEC-13.1.4 ger; cachen gör återbesöken gratis.
 - Prestandagrinden (5 %, SPEC-12.2.3) håller bara på en och samma maskin; CI rapporterar utan
   att fälla.
