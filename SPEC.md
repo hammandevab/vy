@@ -1,6 +1,6 @@
 # Vy – specifikation 1.0
 
-Version 1.0-rc · 2026-11-30 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 under arbete (bilaga D), inte fryst
+Version 1.0-rc · 2026-11-30 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 fryst sedan v0.4.0 (SPEC-D.1.2 gäller: bilaga D ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version)
 
 Varje normativ mening har ett id på formen `SPEC-<avsnitt>.<del>.<löpnummer>`. Ett id ändras aldrig;
 en mening som utgår behåller sitt id med texten *utgått*. Varje id ska refereras av minst ett test
@@ -382,12 +382,14 @@ little-endian. Koordinater `f32` i logiska pixlar, färger `u32` som `0xRRGGBBAA
 Tillägg till ABI 1.0 enligt SPEC-5.3.5: nya nummer, inga ändrade. §5, bilaga A och bilaga C står orörda och
 gäller fullt ut i en 1.1-klient. Bilagan gäller ABI:ts minor-version, den som står i manifestets `abi`; det
 §15–17 lovar "i 1.1" gäller specens version och står inte här. Hotanalys:
-`docs/reviews/hotanalys-dl-sprite.md` och, för 3D-lagret (D.4–D.7), `docs/reviews/hotanalys-3d-lager.md`. ABI 1.1 är under arbete: bilagan får ändras tills den fryses, vilket
-sker genom ett `spec:`-commit på ägarens beslut, och ingen klient släpps med `abi_version()` 101 före det.
+`docs/reviews/hotanalys-dl-sprite.md` och, för 3D-lagret (D.4–D.7), `docs/reviews/hotanalys-3d-lager.md`.
+Bilagan fryses med den första klient som släpps med `abi_version()` 101 (SPEC-D.1.2); statusraden överst
+säger vilken release det är.
 
 ### D.1 Version
 
 - **[SPEC-D.1.1]** ABI 1.1 är ABI 1.0 med tilläggen i den här bilagan: en 1.1-klient returnerar 101 från `abi_version()` och ger `abi_minor` 1 till `vy_init`, och ingen signatur, opkod eller kod ur 1.0 är ändrad eller borttagen.
+- **[SPEC-D.1.2]** ABI 1.1 fryses när den första klient som har den släpps. Efter det ändras ingenting i den här bilagan inom 1.x, liksom §5, bilaga A och bilaga C inte ändras sedan ABI 1.0 frystes (SPEC-5.3.5); det som kommer till i en senare minor-version får nya nummer i en bilaga för den versionen.
 
 ### D.2 Importer
 
