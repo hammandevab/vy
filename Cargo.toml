@@ -15,8 +15,9 @@ members = [
     "crates/vy-room",
     "crates/vy-dev",
 ]
-# modules/* byggs separat för wasm32 (tools/build_modules.sh)
-exclude = ["modules"]
+# modules/* byggs separat för wasm32 (tools/build_modules.sh); vendor/* är andras kod
+# (se [patch.crates-io] sist i filen)
+exclude = ["modules", "vendor"]
 
 [workspace.package]
 version = "0.4.0"
@@ -176,3 +177,8 @@ x11rb = { opt-level = "s" }
 x11rb-protocol = { opt-level = "s" }
 xkbcommon-dl = { opt-level = "s" }
 xkeysym = { opt-level = "s" }
+
+# tiny_http 0.12.0 med en rättning: en begäran som uppgav en orimlig Content-Length avbröt
+# processen (vendor/tiny_http/VY.md, granskning 0047 fynd 8 a).
+[patch.crates-io]
+tiny_http = { path = "vendor/tiny_http" }

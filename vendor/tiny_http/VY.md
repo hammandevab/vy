@@ -1,0 +1,62 @@
+# tiny_http 0.12.0, med en rättning
+
+Det här är `tiny_http` 0.12.0 som den ligger på crates.io (`src/`, `Cargo.toml`, licenserna och
+`README.md`; inga tester, exempel eller mätningar), med ändringarna nedan. Roten på arbetsytan pekar
+hit med `[patch.crates-io]`, så `vy-serve` och `vy-dev` bygger med den här kopian. Varje ändrat
+ställe i koden börjar med `Vy`.
+
+## Varför
+
+När en begäran släpptes läste biblioteket ut det som var kvar av dess kropp, i en buffert lika stor
+som det som återstod av den uppgivna `Content-Length` (`EqualReader::drop`). Två följder, båda
+funna av granskning 0047 (fynd 8):
+
+- En enda begäran som uppgav en petabyte fick processen att be om en petabyte och avbrytas, vilken
+  metod och adress den än hade. Det gällde `vy-serve` sedan M3.
+- En begäran som uppgav en megabyte och sedan teg höll tråden som hade svarat på den. `vy-serve`
+  har fyra sådana trådar.
+
+## Ändringen
+
+**Det en hanterare lämnar oläst av en kropp läses inte, och anslutningen tar ingen begäran efter
+den.** Regeln avgörs när begäran byggs, av det biblioteket redan vet:
+
+- En kropp på högst 1 024 byte med uppgiven längd läser biblioteket som förut i sin helhet på
+  anslutningens egen tråd, innan begäran lämnas över. För den är ingenting ändrat.
+- Varje annan kropp (längre, utan uppgiven längd, eller sänd först efter `Expect: 100-continue`)
+  ligger kvar på anslutningen åt hanteraren. En sådan begäran är den sista på sin anslutning, och
+  svaret säger det med `Connection: close`.
+
+I koden:
+
+1. `src/util/equal_reader.rs`: `Drop` är borttagen. Inget läses när läsaren släpps.
+2. `src/request.rs`: fältet `last_on_connection`, satt där kroppen lämnas kvar; metoden
+   `Request::last_on_connection()`; svaret får `Connection: close` (`Response::closing` i
+   `src/response.rs`, eftersom `add_header` inte tar emot det huvudet).
+3. `src/client.rs`: en begäran som är den sista sätter `no_more_requests`, samma väg som en
+   begäran med `Connection: close` redan går.
+4. `src/request.rs`: en `Content-Length` som inte är ett tal avslutar anslutningen. Förut togs den
+   för ingen längd alls, och kroppen för nästa begäran.
+5. `src/lib.rs`: `#![allow(warnings)]`. Koden är någon annans och tre år gammal; vad en nyare
+   kompilator har att säga om den är inte det här projektets sak att rätta.
+
+Vad det kostar: en klient som sänder en kropp över 1 024 byte får öppna en ny anslutning till
+nästa begäran. I `vy-serve` har ingen giltig begäran en så lång kropp. I `vy-dev` gäller det ett
+långt uppdrag till agenten, på den egna datorn.
+
+## Test
+
+`vy-serve`, `room_tests.rs`: `a_request_that_declares_a_petabyte_does_not_stop_the_server` (med den
+gamla `Drop` tillbaka avbryts testprocessen), `a_body_that_never_comes_holds_no_worker` (med den
+gamla hänger servern) och `a_room_body_is_one_that_was_read_ahead`.
+
+## Vad som inte är rättat
+
+Biblioteket har inga tidsgränser. En anslutning som tiger kostar en tråd tills den stängs av den
+andra sidan, och en klient som inte läser sitt svar håller tråden som skriver det. Det står i
+`docs/reviews/hotanalys-rum.md`.
+
+## När kopian kan tas bort
+
+När `vy-serve` har ett eget HTTP-lager (kanalen i ABI 1.2 kräver anslutningar som lever länge och
+tidsgränser som `tiny_http` inte har), eller när en version av `tiny_http` utan felen finns.
