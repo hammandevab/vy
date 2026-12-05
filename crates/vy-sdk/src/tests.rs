@@ -1910,3 +1910,65 @@ fn spec_d_5_1_the_3d_layer_through_the_sdk() {
     m3::drop_model(id).unwrap();
     assert_eq!(m3::drop_model(id), Err(VyError::Arg));
 }
+
+/// The mock holds a page's requests open when `net` is granted: a test
+/// reads what the page asked, gives the answer, and the page reads it as
+/// it would from the host (SPEC-5.2.7).
+#[test]
+fn spec_5_2_7_the_mock_holds_requests_for_a_test_to_answer() {
+    mock::reset();
+    assert_eq!(
+        api::fetch_begin(api::Method::Post, "https://x/a", b"q"),
+        Err(VyError::Denied)
+    );
+    mock::with(|h| {
+        h.refusals.clear();
+        h.caps.net = true;
+    });
+    let first = api::fetch_begin(api::Method::Post, "https://x/a", b"one").unwrap();
+    let second = api::fetch_begin(api::Method::Get, "https://x/b", b"").unwrap();
+    assert_ne!(first, second);
+    mock::with(|h| {
+        assert_eq!(h.fetches.len(), 2);
+        assert_eq!(h.fetches[0].id, first.0);
+        assert_eq!(
+            (
+                h.fetches[0].method,
+                h.fetches[0].url.as_str(),
+                &h.fetches[0].body[..]
+            ),
+            (vy_abi::method::POST, "https://x/a", &b"one"[..])
+        );
+        assert_eq!(h.fetches[1].method, vy_abi::method::GET);
+    });
+    // Nothing to read before the answer, and no such request is `Arg`.
+    assert_eq!(api::fetch_poll(first), Ok(0));
+    let mut buf = [0u8; 4];
+    assert_eq!(api::fetch_read(first, &mut buf), Err(VyError::Arg));
+    assert_eq!(api::fetch_poll(api::Request(99)), Err(VyError::Arg));
+    assert!(!mock::with(|h| h.answer_fetch(99, Vec::new())));
+
+    assert!(mock::with(|h| h.answer_fetch(first.0, b"answer".to_vec())));
+    assert_eq!(api::fetch_poll(first), Ok(1));
+    assert_eq!(api::fetch_read(first, &mut buf), Ok(4));
+    assert_eq!(&buf, b"answ");
+    assert_eq!(api::fetch_read(first, &mut buf), Ok(2));
+    assert_eq!(&buf[..2], b"er");
+    // The 0 at the end closes the request.
+    assert_eq!(api::fetch_read(first, &mut buf), Ok(0));
+    assert_eq!(api::fetch_read(first, &mut buf), Err(VyError::Arg));
+    assert_eq!(api::fetch_cancel(second), Ok(()));
+    assert_eq!(api::fetch_cancel(second), Err(VyError::Arg));
+    mock::with(|h| {
+        assert!(h.fetches.is_empty());
+        assert!(h.refusals.is_empty(), "{:?}", h.refusals);
+    });
+    // 64 at once, and then no more (SPEC-9.3.1).
+    for _ in 0..limits::MAX_OPEN_FETCHES {
+        api::fetch_begin(api::Method::Get, "https://x/", b"").unwrap();
+    }
+    assert_eq!(
+        api::fetch_begin(api::Method::Get, "https://x/", b""),
+        Err(VyError::Rate)
+    );
+}

@@ -173,6 +173,23 @@ pub struct Caps {
     pub ime: bool,
 }
 
+/// A request a page has open with `fetch_begin` (SPEC-5.2.7).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fetch {
+    /// The request id `fetch_begin` returned.
+    pub id: i32,
+    /// `vy_abi::method`.
+    pub method: i32,
+    /// The URL as the page gave it.
+    pub url: String,
+    /// The request body.
+    pub body: Vec<u8>,
+    /// The response body, once the test has given one
+    /// ([`MockHost::answer_fetch`]); `fetch_read` hands it out from here.
+    pub answer: Option<Vec<u8>>,
+    read: usize,
+}
+
 /// The recording host. Fields are public so tests can inspect and preset them.
 #[derive(Debug, Default)]
 pub struct MockHost {
@@ -206,6 +223,13 @@ pub struct MockHost {
     pub state: BTreeMap<Vec<u8>, Vec<u8>>,
     /// Clipboard behind `clipboard_*` when `caps.clipboard`.
     pub clipboard: String,
+    /// The requests the page has open when `caps.net`, oldest first. The
+    /// mock makes no request: a test reads what the page asked, gives the
+    /// answer with [`MockHost::answer_fetch`] and delivers
+    /// `Event::FetchDone` to the page itself. No origin is checked.
+    pub fetches: Vec<Fetch>,
+    /// The id the last request was given.
+    pub last_fetch: i32,
     /// Granted capabilities.
     pub caps: Caps,
     /// True while the page handles the `KEY_DOWN` for Ctrl+C or Ctrl+X the
@@ -868,24 +892,88 @@ impl MockHost {
         }
     }
 
-    pub(crate) fn fetch_begin(&mut self, _method: i32, _url: &[u8], _body: &[u8]) -> i32 {
-        self.refuse("fetch_begin", err::E_DENIED);
-        err::E_DENIED
+    /// Give the open request `id` its response body, for `fetch_read`.
+    /// False when the page has no such request open.
+    pub fn answer_fetch(&mut self, id: i32, body: Vec<u8>) -> bool {
+        match self.fetches.iter_mut().find(|f| f.id == id) {
+            Some(f) => {
+                f.answer = Some(body);
+                f.read = 0;
+                true
+            }
+            None => false,
+        }
     }
 
-    pub(crate) fn fetch_poll(&mut self, _req: i32) -> i32 {
-        self.refuse("fetch_poll", err::E_DENIED);
-        err::E_DENIED
+    pub(crate) fn fetch_begin(&mut self, method: i32, url: &[u8], body: &[u8]) -> i32 {
+        if !self.caps.net {
+            self.refuse("fetch_begin", err::E_DENIED);
+            return err::E_DENIED;
+        }
+        if !(0..=3).contains(&method) {
+            self.refuse("fetch_begin", err::E_ARG);
+            return err::E_ARG;
+        }
+        if self.fetches.len() >= vy_abi::limits::MAX_OPEN_FETCHES as usize {
+            return err::E_RATE;
+        }
+        self.last_fetch += 1;
+        self.fetches.push(Fetch {
+            id: self.last_fetch,
+            method,
+            url: String::from_utf8_lossy(url).into_owned(),
+            body: body.to_vec(),
+            answer: None,
+            read: 0,
+        });
+        self.last_fetch
     }
 
-    pub(crate) fn fetch_read(&mut self, _req: i32, _dst: &mut [u8]) -> i32 {
-        self.refuse("fetch_read", err::E_DENIED);
-        err::E_DENIED
+    pub(crate) fn fetch_poll(&mut self, req: i32) -> i32 {
+        if !self.caps.net {
+            self.refuse("fetch_poll", err::E_DENIED);
+            return err::E_DENIED;
+        }
+        match self.fetches.iter().find(|f| f.id == req) {
+            Some(f) => i32::from(f.answer.is_some()),
+            None => err::E_ARG,
+        }
     }
 
-    pub(crate) fn fetch_cancel(&mut self, _req: i32) -> i32 {
-        self.refuse("fetch_cancel", err::E_DENIED);
-        err::E_DENIED
+    pub(crate) fn fetch_read(&mut self, req: i32, dst: &mut [u8]) -> i32 {
+        if !self.caps.net {
+            self.refuse("fetch_read", err::E_DENIED);
+            return err::E_DENIED;
+        }
+        let Some(i) = self.fetches.iter().position(|f| f.id == req) else {
+            return err::E_ARG;
+        };
+        let f = &mut self.fetches[i];
+        let Some(answer) = &f.answer else {
+            return err::E_ARG;
+        };
+        let n = (answer.len() - f.read).min(dst.len());
+        dst[..n].copy_from_slice(&answer[f.read..f.read + n]);
+        f.read += n;
+        if n == 0 {
+            // The end of the body closes the request (SPEC-5.2.7).
+            self.fetches.remove(i);
+        }
+        n as i32
+    }
+
+    pub(crate) fn fetch_cancel(&mut self, req: i32) -> i32 {
+        if !self.caps.net {
+            self.refuse("fetch_cancel", err::E_DENIED);
+            return err::E_DENIED;
+        }
+        match self.fetches.iter().position(|f| f.id == req) {
+            Some(i) => {
+                self.fetches.remove(i);
+                err::OK
+            }
+            None => err::E_ARG,
+        }
     }
 
     pub(crate) fn state_put(&mut self, key: &[u8], val: &[u8]) -> i32 {
