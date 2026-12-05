@@ -137,3 +137,26 @@ skulle det.
 De här rättningarna är inte lästa av någon granskare. De är små, och var och en har ett test som
 faller när felet läggs tillbaka (prövat för U1, U3 och de tre i U5).
 
+## Grindar och körningar
+
+Skrivet sist, när allt hade gått. Commiten som lägger till det här stycket ändrar bara den här sidan.
+
+| Vad | Commit | Utfall |
+| --- | --- | --- |
+| Grindarna här (format, spårning, moduler, ABI-kontroll, varje pakets tester, modulernas tester, konformansen med 173 fall, clippy, GL) | `92ae876` | 24 steg av 24 gröna |
+| | `548fd4c` | 24 av 24 |
+| | `6d1cbe8` | 24 av 24 |
+| CI hos GitHub (`gates`, `platform` på Mac och Windows, `server`, `bench`, `repro` på tre plattformar, `size`) | `92ae876` | grönt |
+| | `548fd4c` | `platform (windows-latest)` rött på ett test som krävde för mycket (ovan); körningen avbröts när nästa commit kom |
+| | `6d1cbe8` | grönt i varje jobb |
+| `windows-prov` hos GitHub | `92ae876` | grönt: Arena kom in i ett rum från sin server på Windows |
+| | `548fd4c` | grönt, med det strängare provet av `Spela Arena.cmd` |
+| | `6d1cbe8` | grönt: servern startades första gången och inte den andra, två loggar, 72 besvarade begäranden för det första fönstret och 130 för det andra |
+
+Jobbet `server` byggde bilden som Railway bygger den, med en adress där rummen följer med: ett
+rum tog en spelare, och de två begäranden som servern ska avvisa olästa fick 413 och 411.
+
+**Inte prövat:** ingen människa har spelat Arena. Railways eget bygge sker först när grenen
+ligger på `main`; där ska byggloggen säga att rummen lämnas utanför, och `/_vy/room/arena` svara
+att sidan inte har några rum.
+
