@@ -3,6 +3,7 @@
     {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
     {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Arena: ett spel för två till tio i ett rum på servern, sett snett uppifrån. Figurerna springer mellan väggar och skjuter på varandra medan en ring krymper; den som står kvar sist vinner rundan."},
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 16, "y": 8, "w": 80, "h": 24, "text": "Arena"},
-    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 1071.51, "y": 11, "w": 192.49, "h": 20, "text": "Sidan får inte nå sin server."}
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 1071.51, "y": 11, "w": 192.49, "h": 20, "text": "Sidan får inte nå sin server."},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 430, "y": 326, "w": 420, "h": 148, "text": "Arena går inte att spela härifrån. Sidan får inte nå sin server. Så blir det när adressen inte har bekräftat sin nyckel, eller när sidan har nekats nät. Från en egen server går det: docs/EXEMPEL.md."}
   ]
 }
