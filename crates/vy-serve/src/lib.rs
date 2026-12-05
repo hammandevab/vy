@@ -63,6 +63,9 @@ pub const PACKAGE_EXTENSION: &str = "vyp";
 /// Worker threads taking connections.
 pub const WORKERS: usize = 4;
 
+mod rooms;
+pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
+
 /// Server settings.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -101,6 +104,8 @@ pub enum Error {
     KeyFile(String),
     /// The socket could not be bound.
     Bind(String),
+    /// Rooms cannot be had at all (no randomness, no engine).
+    Rooms(String),
 }
 
 impl fmt::Display for Error {
@@ -109,6 +114,7 @@ impl fmt::Display for Error {
             Self::Io(e) => write!(f, "{e}"),
             Self::KeyFile(e) => write!(f, "public key file: {e}"),
             Self::Bind(e) => write!(f, "cannot bind: {e}"),
+            Self::Rooms(e) => write!(f, "rooms: {e}"),
         }
     }
 }
@@ -132,6 +138,8 @@ pub struct Stats {
     pub index: AtomicU64,
     /// Preview images served.
     pub previews: AtomicU64,
+    /// Room requests answered (docs/multiplayer/README.md).
+    pub rooms: AtomicU64,
     /// 304 answers.
     pub not_modified: AtomicU64,
     /// 404 answers.
@@ -157,6 +165,8 @@ pub struct StatsSnapshot {
     pub index: u64,
     /// Preview images served.
     pub previews: u64,
+    /// Room requests answered.
+    pub rooms: u64,
     /// 304 answers.
     pub not_modified: u64,
     /// 404 answers.
@@ -177,6 +187,7 @@ impl Stats {
             keys: get(&self.keys),
             index: get(&self.index),
             previews: get(&self.previews),
+            rooms: get(&self.rooms),
             not_modified: get(&self.not_modified),
             not_found: get(&self.not_found),
             rejected: get(&self.rejected),
@@ -199,6 +210,9 @@ pub struct RequestInfo {
     /// links when no host name was configured (SPEC-7.1.1: the address a
     /// browser reached us on is the address a Vy client uses).
     pub host: Option<String>,
+    /// The body of a `POST`, as far as it was read: at most one byte more
+    /// than a room request may have ([`Site::max_body`]).
+    pub body: Vec<u8>,
 }
 
 /// What the router decided.
@@ -246,6 +260,7 @@ impl Reply {
             (200, Counted::Keys) => &stats.keys,
             (200, Counted::Index) => &stats.index,
             (200, Counted::Preview) => &stats.previews,
+            (200, Counted::Room) => &stats.rooms,
             _ => &stats.rejected,
         };
         counter.fetch_add(1, Ordering::Relaxed);
@@ -261,6 +276,7 @@ enum Counted {
     Keys,
     Index,
     Preview,
+    Room,
     None,
 }
 
@@ -292,6 +308,8 @@ pub struct Site {
     loaded: Mutex<HashMap<String, Arc<Loaded>>>,
     blobs: Mutex<HashMap<Hash, Blob>>,
     stats: Stats,
+    rooms: rooms::Hosted,
+    refused_rooms: Mutex<Vec<(String, String)>>,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -375,9 +393,36 @@ impl Site {
             loaded: Mutex::new(HashMap::new()),
             blobs: Mutex::new(HashMap::new()),
             stats: Stats::default(),
+            rooms: rooms::Hosted::new().map_err(Error::Rooms)?,
+            refused_rooms: Mutex::new(Vec::new()),
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
+    }
+
+    /// The most bytes of a request body the router looks at; a server
+    /// reads one more, so that a longer body is seen to be too long.
+    pub fn max_body(&self) -> usize {
+        self.rooms.max_body()
+    }
+
+    /// The pages that have rooms: a room module beside their package
+    /// that the server took (docs/multiplayer/README.md).
+    pub fn pages_with_rooms(&self) -> Vec<String> {
+        // A room module beside no package is nobody's.
+        self.rooms
+            .pages()
+            .into_iter()
+            .filter(|page| self.load(page).is_some())
+            .collect()
+    }
+
+    /// The pages whose room module was refused when the directory was
+    /// read, with the reason, for the operator's log.
+    pub fn refused_room_modules(&self) -> Vec<(String, String)> {
+        let mut all = self.refused_rooms.lock().unwrap().clone();
+        all.sort();
+        all
     }
 
     fn scan(&self, dir: &Path, prefix: &str) -> Result<(), Error> {
@@ -394,6 +439,17 @@ impl Site {
                 }
             } else if let Some(stem) = name.strip_suffix(&format!(".{PACKAGE_EXTENSION}")) {
                 let _ = self.load(&format!("{prefix}{stem}"));
+            } else if let Some(stem) = name.strip_suffix(&format!(".{ROOM_EXTENSION}")) {
+                // A page's room module. One that is refused does not stop
+                // the server: the page is served, without rooms, and
+                // `GET /_vy/room/<name>` says why.
+                let page = format!("{prefix}{stem}");
+                let added = std::fs::read(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|wasm| self.rooms.add(&page, &wasm));
+                if let Err(why) = added {
+                    self.refused_rooms.lock().unwrap().push((page, why));
+                }
             }
         }
         Ok(())
@@ -570,6 +626,17 @@ impl Site {
     }
 
     fn route(&self, req: &RequestInfo) -> (Reply, Counted) {
+        let path = req.url.split('?').next().unwrap_or("/");
+        if let Some(rest) = path.strip_prefix(ROOM_PREFIX) {
+            let has_page = |name: &str| {
+                package_name(&format!("/{name}"))
+                    .is_some_and(|n| n == name && self.load(&n).is_some())
+            };
+            return (
+                self.rooms.reply(&req.method, rest, &req.body, has_page),
+                Counted::Room,
+            );
+        }
         if req.method != "GET" && req.method != "HEAD" {
             return (
                 Reply::new(
@@ -902,7 +969,15 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
     })
 }
 
-fn serve_one(site: &Site, request: tiny_http::Request, log: bool) {
+fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool) {
+    // Only a room request has a body anyone reads, and it is small: one
+    // byte more than the most is read, so that too much is seen as such.
+    let mut body = Vec::new();
+    if request.method() == &tiny_http::Method::Post {
+        use std::io::Read;
+        let most = site.max_body() as u64 + 1;
+        let _ = request.as_reader().take(most).read_to_end(&mut body);
+    }
     let header = |name: &'static str| -> Option<String> {
         request
             .headers()
@@ -916,6 +991,7 @@ fn serve_one(site: &Site, request: tiny_http::Request, log: bool) {
         accept: header("Accept"),
         if_none_match: header("If-None-Match"),
         host: header("X-Forwarded-Host").or_else(|| header("Host")),
+        body,
     };
     let reply = site.reply(&info);
     if log {
@@ -936,6 +1012,9 @@ fn serve_one(site: &Site, request: tiny_http::Request, log: bool) {
     }
     let _ = request.respond(response);
 }
+
+#[cfg(test)]
+mod room_tests;
 
 #[cfg(test)]
 mod tests {
@@ -973,7 +1052,7 @@ mod tests {
 
     /// A directory with `hello.vyp`, `docs/intro.vyp`, `docs/index.json`,
     /// a preview for `hello` only, and a key file.
-    fn site_dir() -> (PathBuf, Package, SigningKey) {
+    pub(crate) fn site_dir() -> (PathBuf, Package, SigningKey) {
         let dir = std::env::temp_dir().join(format!(
             "vy-serve-test-{}-{}",
             std::process::id(),
@@ -1006,17 +1085,18 @@ mod tests {
         (dir, package, key)
     }
 
-    fn get(site: &Site, url: &str, accept: &str) -> Reply {
+    pub(crate) fn get(site: &Site, url: &str, accept: &str) -> Reply {
         site.reply(&RequestInfo {
             method: "GET".into(),
             url: url.into(),
             accept: Some(accept.into()),
             if_none_match: None,
             host: None,
+            body: Vec::new(),
         })
     }
 
-    fn config(dir: &Path) -> Config {
+    pub(crate) fn config(dir: &Path) -> Config {
         Config {
             public_key_file: Some(dir.join("dev.key.pub")),
             host_name: Some("vy.example".into()),
@@ -1069,6 +1149,7 @@ mod tests {
             accept: Some(both.into()),
             if_none_match: Some(etag),
             host: None,
+            body: Vec::new(),
         });
         assert_eq!(same.status, 304);
         assert!(same.body.is_empty());
@@ -1079,6 +1160,7 @@ mod tests {
             accept: Some(both.into()),
             if_none_match: None,
             host: None,
+            body: Vec::new(),
         });
         assert_eq!(head.status, 200);
         assert!(head.body.is_empty());
@@ -1152,6 +1234,7 @@ mod tests {
                 accept: Some("text/html".into()),
                 if_none_match: None,
                 host: host.map(str::to_string),
+                body: Vec::new(),
             });
             String::from_utf8(r.body).unwrap()
         };
@@ -1207,6 +1290,7 @@ mod tests {
             accept: Some("text/html".into()),
             if_none_match: None,
             host: None,
+            body: Vec::new(),
         });
         assert_eq!((head.status, head.body.len()), (200, 0));
         let both = "application/vy-package+zstd, application/vy-manifest+cbor";
@@ -1253,6 +1337,7 @@ mod tests {
             accept: None,
             if_none_match: Some(etag),
             host: None,
+            body: Vec::new(),
         });
         assert_eq!((same.status, same.body.len()), (304, 0));
 
@@ -1326,6 +1411,7 @@ mod tests {
             accept: None,
             if_none_match: None,
             host: None,
+            body: Vec::new(),
         });
         assert_eq!(post.status, 405);
         // Without a key file the route is 404.
@@ -1380,6 +1466,7 @@ mod tests {
             accept: None,
             if_none_match: None,
             host: Some("sajt.example:8443".into()),
+            body: Vec::new(),
         });
         assert!(String::from_utf8(r.body)
             .unwrap()

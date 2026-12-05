@@ -1,0 +1,649 @@
+use super::*;
+use std::sync::{Arc, Mutex};
+
+/// A room module that says what it was called with. It takes three
+/// players. A question's first byte can make it misbehave: 0xF0 never
+/// returns, 0xF1 grows its memory without end, 0xF2 answers more bytes
+/// than there are, 0xF3 points outside its memory, 0xF4 traps.
+const ECHO: &str = r#"(module
+  (memory (export "memory") 1)
+  (global $players (mut i32) (i32.const 0))
+  (global $leaves (mut i32) (i32.const 0))
+  (global $left (mut i32) (i32.const -1))
+  (global $seed (mut i64) (i64.const 0))
+  (func (export "room_abi") (result i32) (i32.const 1))
+  (func (export "room_alloc") (param i32) (result i32)
+    (if (result i32) (i32.gt_u (local.get 0) (i32.const 512))
+      (then (i32.const 0)) (else (i32.const 1024))))
+  (func (export "room_open") (param i64) (global.set $seed (local.get 0)))
+  (func (export "room_join") (param i64 i32 i32) (result i32)
+    (if (result i32) (i32.ge_u (global.get $players) (i32.const 3))
+      (then (i32.const -1))
+      (else
+        (global.set $players (i32.add (global.get $players) (i32.const 1)))
+        (i32.sub (global.get $players) (i32.const 1)))))
+  (func (export "room_leave") (param i64 i32)
+    (global.set $left (local.get 1))
+    (global.set $leaves (i32.add (global.get $leaves) (i32.const 1))))
+  (func (export "room_sync") (param $now i64) (param $slot i32) (param $ptr i32) (param $len i32) (result i64)
+    (local $cmd i32)
+    (if (local.get $len) (then (local.set $cmd (i32.load8_u (local.get $ptr)))))
+    (if (i32.eq (local.get $cmd) (i32.const 0xF0)) (then (loop $l (br $l))))
+    (if (i32.eq (local.get $cmd) (i32.const 0xF1))
+      (then (loop $l (drop (memory.grow (i32.const 64))) (br $l))))
+    (if (i32.eq (local.get $cmd) (i32.const 0xF2))
+      (then (return (i64.or (i64.shl (i64.const 2048) (i64.const 32)) (i64.const 70000)))))
+    (if (i32.eq (local.get $cmd) (i32.const 0xF3))
+      (then (return (i64.or (i64.shl (i64.const 65530) (i64.const 32)) (i64.const 16)))))
+    (if (i32.eq (local.get $cmd) (i32.const 0xF4)) (then (unreachable)))
+    (i64.store (i32.const 2048) (local.get $now))
+    (i64.store (i32.const 2056) (global.get $seed))
+    (i32.store (i32.const 2064) (local.get $slot))
+    (i32.store (i32.const 2068) (global.get $leaves))
+    (i32.store (i32.const 2072) (global.get $left))
+    (i32.store (i32.const 2076) (local.get $len))
+    (i32.store (i32.const 2080) (local.get $cmd))
+    (i64.or (i64.shl (i64.const 2048) (i64.const 32)) (i64.const 36))))"#;
+
+fn echo() -> Vec<u8> {
+    wat::parse_str(ECHO).unwrap()
+}
+
+/// Bytes that count up: the same every run, and every draw different.
+fn counting() -> Random {
+    let mut n = 0u64;
+    Box::new(move |out: &mut [u8]| {
+        n += 1;
+        for (i, b) in out.iter_mut().enumerate() {
+            *b = (n.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (8 * (i % 8))) as u8 ^ i as u8;
+        }
+    })
+}
+
+fn rooms_with(limits: Limits) -> Rooms {
+    let mut rooms = Rooms::new(limits, counting()).unwrap();
+    rooms.add_module("echo", &echo()).unwrap();
+    rooms
+}
+
+fn rooms() -> Rooms {
+    rooms_with(Limits::default())
+}
+
+/// A join body: the code, then what the module is to know.
+fn asking(code: &str, payload: &[u8]) -> Vec<u8> {
+    let mut body = vec![code.len() as u8];
+    body.extend_from_slice(code.as_bytes());
+    body.extend_from_slice(payload);
+    body
+}
+
+struct Seat {
+    ticket: Vec<u8>,
+    slot: u8,
+    code: String,
+}
+
+fn seat(answer: &[u8]) -> Seat {
+    let n = answer[TICKET + 1] as usize;
+    assert_eq!(answer.len(), TICKET + 2 + n);
+    Seat {
+        ticket: answer[..TICKET].to_vec(),
+        slot: answer[TICKET],
+        code: String::from_utf8(answer[TICKET + 2..].to_vec()).unwrap(),
+    }
+}
+
+fn with(ticket: &[u8], payload: &[u8]) -> Vec<u8> {
+    [ticket, payload].concat()
+}
+
+/// What the echo module answered.
+#[derive(Debug, PartialEq, Eq)]
+struct Echo {
+    now: i64,
+    seed: u64,
+    slot: i32,
+    leaves: i32,
+    left: i32,
+    len: i32,
+    cmd: i32,
+}
+
+fn heard(view: &[u8]) -> Echo {
+    let i32_at = |at: usize| i32::from_le_bytes(view[at..at + 4].try_into().unwrap());
+    assert_eq!(view.len(), 36);
+    Echo {
+        now: i64::from_le_bytes(view[..8].try_into().unwrap()),
+        seed: u64::from_le_bytes(view[8..16].try_into().unwrap()),
+        slot: i32_at(16),
+        leaves: i32_at(20),
+        left: i32_at(24),
+        len: i32_at(28),
+        cmd: i32_at(32),
+    }
+}
+
+#[test]
+fn a_module_with_an_import_is_not_a_room_module() {
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    let with_import = ECHO.replace(
+        "(memory (export \"memory\") 1)",
+        "(import \"vy\" \"now_ms\" (func (result i64))) (memory (export \"memory\") 1)",
+    );
+    let why = rooms
+        .add_module("p", &wat::parse_str(with_import).unwrap())
+        .unwrap_err();
+    assert!(why.0.contains("imports vy.now_ms"), "{why}");
+    // Not a function either: a memory or a global from outside is a way in.
+    let with_global = ECHO.replace(
+        "(memory (export \"memory\") 1)",
+        "(import \"env\" \"g\" (global i32)) (memory (export \"memory\") 1)",
+    );
+    assert!(rooms
+        .add_module("p", &wat::parse_str(with_global).unwrap())
+        .is_err());
+    assert!(!rooms.has("p"));
+}
+
+#[test]
+fn a_room_module_has_exactly_the_six_functions_and_its_memory() {
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    let refused = |rooms: &mut Rooms, wat: String| -> String {
+        rooms
+            .add_module("p", &wat::parse_str(wat).unwrap())
+            .unwrap_err()
+            .0
+    };
+    for (name, _, _) in EXPORTS {
+        let without = ECHO.replace(&format!("(export \"{name}\")"), "");
+        let why = refused(&mut rooms, without);
+        assert!(why.contains(&format!("does not export {name}")), "{why}");
+    }
+    let why = refused(&mut rooms, ECHO.replace("(export \"memory\")", ""));
+    assert!(why.contains("memory"), "{why}");
+    let why = refused(
+        &mut rooms,
+        ECHO.replace(
+            "(func (export \"room_open\") (param i64)",
+            "(func (export \"room_open\") (param i32)",
+        )
+        .replace("(global.set $seed (local.get 0))", ""),
+    );
+    assert!(why.contains("room_open has the wrong type"), "{why}");
+    let why = refused(
+        &mut rooms,
+        ECHO.replace(
+            "(func (export \"room_abi\")",
+            "(func (export \"extra\")) (func (export \"room_abi\")",
+        ),
+    );
+    assert!(why.contains("exports the function extra"), "{why}");
+    let why = refused(
+        &mut rooms,
+        ECHO.replace(
+            "(global $players (mut i32) (i32.const 0))",
+            "(global $players (export \"players\") (mut i32) (i32.const 0))",
+        ),
+    );
+    assert!(why.contains("exports players"), "{why}");
+    let why = refused(
+        &mut rooms,
+        ECHO.replace("(result i32) (i32.const 1))", "(result i32) (i32.const 2))"),
+    );
+    assert!(why.contains("room_abi answers 2"), "{why}");
+    assert!(rooms.add_module("p", b"not wasm").is_err());
+    assert!(!rooms.has("p"));
+    rooms.add_module("p", &echo()).unwrap();
+    rooms.add_module("a/b", &echo()).unwrap();
+    assert!(rooms.has("p"));
+    assert_eq!(rooms.pages(), ["a/b", "p"]);
+}
+
+#[test]
+fn a_module_larger_than_allowed_or_wanting_more_memory_is_refused() {
+    let mut rooms = Rooms::new(
+        Limits {
+            module_bytes: 100,
+            ..Limits::default()
+        },
+        counting(),
+    )
+    .unwrap();
+    assert!(rooms
+        .add_module("p", &echo())
+        .unwrap_err()
+        .0
+        .contains("at most 100"));
+    let mut rooms = Rooms::new(
+        Limits {
+            memory_bytes: 3 * 65536,
+            ..Limits::default()
+        },
+        counting(),
+    )
+    .unwrap();
+    let big = ECHO.replace(
+        "(memory (export \"memory\") 1)",
+        "(memory (export \"memory\") 4)",
+    );
+    assert!(rooms
+        .add_module("p", &wat::parse_str(big).unwrap())
+        .is_err());
+    rooms.add_module("p", &echo()).unwrap();
+}
+
+#[test]
+fn a_start_function_runs_on_a_budget_too() {
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    let spinning = ECHO.replace(
+        "(func (export \"room_abi\")",
+        "(func $spin (loop $l (br $l))) (start $spin) (func (export \"room_abi\")",
+    );
+    let why = rooms
+        .add_module("p", &wat::parse_str(spinning).unwrap())
+        .unwrap_err();
+    assert!(why.0.contains("fuel"), "{why}");
+}
+
+#[test]
+fn whoever_asks_for_any_room_gets_the_fullest_with_a_place() {
+    let mut rooms = rooms();
+    assert_eq!(
+        rooms.join(0, "nope", &asking("", b"")),
+        Err(Refusal::NoRooms)
+    );
+    let a = seat(&rooms.join(1_000, "echo", &asking("", b"A")).unwrap());
+    assert_eq!(a.slot, 0);
+    assert_eq!(a.code.len(), 4);
+    assert!(a.code.bytes().all(|c| c.is_ascii_uppercase()));
+    let b = seat(&rooms.join(1_500, "echo", &asking("", b"B")).unwrap());
+    let c = seat(&rooms.join(1_600, "echo", &asking("", b"C")).unwrap());
+    assert_eq!((b.slot, c.slot), (1, 2));
+    assert_eq!((&b.code, &c.code), (&a.code, &a.code));
+    assert_ne!(a.ticket, b.ticket);
+    assert_eq!(
+        rooms.census(),
+        Census {
+            rooms: 1,
+            players: 3,
+            broken: 0,
+            ..rooms.census()
+        }
+    );
+    // The module takes three: the fourth gets a room of its own.
+    let d = seat(&rooms.join(1_700, "echo", &asking("", b"D")).unwrap());
+    assert_eq!(d.slot, 0);
+    assert_ne!(d.code, a.code);
+    assert_eq!(rooms.census().rooms, 2);
+    // A room's clock starts when it opens, and each room has a seed of its own.
+    let in_a = heard(&rooms.sync(2_000, "echo", &with(&a.ticket, b"")).unwrap());
+    let in_d = heard(&rooms.sync(2_000, "echo", &with(&d.ticket, b"")).unwrap());
+    assert_eq!((in_a.now, in_d.now), (1_000, 300));
+    assert_ne!(in_a.seed, in_d.seed);
+    assert_eq!((in_a.slot, in_d.slot), (0, 0));
+}
+
+#[test]
+fn a_code_names_a_room_and_opens_it_when_it_is_not_there() {
+    let mut rooms = rooms();
+    // Letters and digits only, of any case; eight at most.
+    assert_eq!(
+        rooms.join(0, "echo", &asking("a b", b"")),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!(
+        rooms.join(0, "echo", &asking("ABCDEFGHI", b"")),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!(rooms.join(0, "echo", &[]), Err(Refusal::Malformed));
+    assert_eq!(rooms.join(0, "echo", &[5, b'A']), Err(Refusal::Malformed));
+    assert_eq!(
+        rooms.join(0, "echo", &asking("kväll7", b"")),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!((rooms.census().rooms, rooms.census().players), (0, 0));
+    let a = seat(&rooms.join(0, "echo", &asking("fredag7", b"")).unwrap());
+    let b = seat(&rooms.join(5, "echo", &asking("FREDAG7", b"")).unwrap());
+    assert_eq!((a.code.as_str(), b.code.as_str()), ("FREDAG7", "FREDAG7"));
+    assert_eq!((a.slot, b.slot), (0, 1));
+    // Whoever asks for any room is not put in one that was asked for by name.
+    let c = seat(&rooms.join(6, "echo", &asking("", b"")).unwrap());
+    assert_ne!(c.code, "FREDAG7");
+    // A named room that is full is full.
+    seat(&rooms.join(7, "echo", &asking("fredag7", b"")).unwrap());
+    assert_eq!(
+        rooms.join(8, "echo", &asking("fredag7", b"")),
+        Err(Refusal::Full)
+    );
+}
+
+#[test]
+fn a_ticket_speaks_for_one_player_on_one_page() {
+    let mut rooms = rooms();
+    rooms.add_module("other", &echo()).unwrap();
+    let a = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    let b = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    assert_eq!(
+        heard(&rooms.sync(1, "echo", &with(&a.ticket, b"")).unwrap()).slot,
+        0
+    );
+    assert_eq!(
+        heard(&rooms.sync(1, "echo", &with(&b.ticket, b"")).unwrap()).slot,
+        1
+    );
+    let mut forged = a.ticket.clone();
+    forged[3] ^= 1;
+    assert_eq!(
+        rooms.sync(1, "echo", &with(&forged, b"")),
+        Err(Refusal::Gone)
+    );
+    assert_eq!(
+        rooms.sync(1, "other", &with(&a.ticket, b"")),
+        Err(Refusal::Gone)
+    );
+    assert_eq!(
+        rooms.sync(1, "nope", &with(&a.ticket, b"")),
+        Err(Refusal::NoRooms)
+    );
+    assert_eq!(
+        rooms.sync(1, "echo", &a.ticket[..15]),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!(
+        rooms.leave(1, "echo", &a.ticket[..15]),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!(rooms.leave(1, "other", &a.ticket), Err(Refusal::Gone));
+    // What the page says reaches the module, up to the limit.
+    let said = heard(&rooms.sync(2, "echo", &with(&a.ticket, &[7, 8, 9])).unwrap());
+    assert_eq!((said.len, said.cmd), (3, 7));
+    let long = vec![1u8; rooms.limits().ask_bytes + 1];
+    assert_eq!(
+        rooms.sync(2, "echo", &with(&a.ticket, &long)),
+        Err(Refusal::Malformed)
+    );
+    // The module's own limit on a question is the room's failure, not the server's.
+    let longer_than_the_module_takes = vec![1u8; 600];
+    assert!(matches!(
+        rooms.sync(3, "echo", &with(&a.ticket, &longer_than_the_module_takes)),
+        Err(Refusal::Broken(_))
+    ));
+}
+
+#[test]
+fn leaving_tells_the_module_and_the_last_to_leave_closes_the_room() {
+    let mut rooms = rooms();
+    let a = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    let b = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    assert_eq!(rooms.leave(40, "echo", &a.ticket), Ok(()));
+    let after = heard(&rooms.sync(50, "echo", &with(&b.ticket, b"")).unwrap());
+    assert_eq!((after.leaves, after.left), (1, 0));
+    assert_eq!(
+        rooms.sync(60, "echo", &with(&a.ticket, b"")),
+        Err(Refusal::Gone)
+    );
+    assert_eq!(rooms.leave(60, "echo", &a.ticket), Err(Refusal::Gone));
+    assert_eq!(rooms.census().players, 1);
+    assert_eq!(rooms.leave(70, "echo", &b.ticket), Ok(()));
+    assert_eq!((rooms.census().rooms, rooms.census().players), (0, 0));
+}
+
+#[test]
+fn a_player_that_stops_asking_has_left_and_an_empty_room_is_closed() {
+    let mut rooms = rooms();
+    let idle = rooms.limits().idle_ms;
+    let a = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    let b = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    // b keeps asking, a does not.
+    let mut now = 0;
+    while now <= idle {
+        now += 1_000;
+        let heard = heard(&rooms.sync(now, "echo", &with(&b.ticket, b"")).unwrap());
+        // At the first request after its time is up, the module is told.
+        assert_eq!(heard.leaves, i32::from(now > idle), "at {now}");
+    }
+    assert_eq!(
+        rooms.sync(now, "echo", &with(&a.ticket, b"")),
+        Err(Refusal::Gone)
+    );
+    assert_eq!(rooms.census().players, 1);
+    // Nobody asks about this room any more: somebody else's request, to
+    // another page even, sweeps it away.
+    rooms.add_module("other", &echo()).unwrap();
+    let later = now + idle + 1;
+    seat(&rooms.join(later, "other", &asking("", b"")).unwrap());
+    assert_eq!(
+        rooms.census(),
+        Census {
+            rooms: 1,
+            players: 1,
+            broken: 0,
+            ..rooms.census()
+        }
+    );
+    assert_eq!(
+        rooms.sync(later, "echo", &with(&b.ticket, b"")),
+        Err(Refusal::Gone)
+    );
+}
+
+#[test]
+fn a_room_is_closed_when_it_is_too_old() {
+    let mut rooms = rooms_with(Limits {
+        age_ms: 60_000,
+        ..Limits::default()
+    });
+    let a = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    let mut now = 0;
+    while now < 60_000 {
+        now += 5_000;
+        assert!(rooms.sync(now, "echo", &with(&a.ticket, b"")).is_ok());
+    }
+    assert_eq!(
+        rooms.sync(now + 1_000, "echo", &with(&a.ticket, b"")),
+        Err(Refusal::Gone)
+    );
+    assert_eq!((rooms.census().rooms, rooms.census().players), (0, 0));
+}
+
+#[test]
+fn a_player_may_ask_only_so_often() {
+    let mut rooms = rooms_with(Limits {
+        asks_per_second: 50,
+        ..Limits::default()
+    });
+    let a = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    let b = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    // A second's worth at once, and then no more.
+    for _ in 0..50 {
+        assert!(rooms.sync(0, "echo", &with(&a.ticket, b"")).is_ok());
+    }
+    assert_eq!(
+        rooms.sync(0, "echo", &with(&a.ticket, b"")),
+        Err(Refusal::TooOften)
+    );
+    // One player's hurry is not another's.
+    assert!(rooms.sync(0, "echo", &with(&b.ticket, b"")).is_ok());
+    // 20 ms earn one request at 50 a second.
+    assert_eq!(
+        rooms.sync(19, "echo", &with(&a.ticket, b"")),
+        Err(Refusal::TooOften)
+    );
+    assert!(rooms.sync(20, "echo", &with(&a.ticket, b"")).is_ok());
+    assert_eq!(
+        rooms.sync(20, "echo", &with(&a.ticket, b"")),
+        Err(Refusal::TooOften)
+    );
+    // A pause never saves up more than a second's worth.
+    for _ in 0..50 {
+        assert!(rooms.sync(9_000, "echo", &with(&a.ticket, b"")).is_ok());
+    }
+    assert_eq!(
+        rooms.sync(9_000, "echo", &with(&a.ticket, b"")),
+        Err(Refusal::TooOften)
+    );
+    // A refused request is not asking: it does not keep the player in.
+    let mut rooms = rooms_with(Limits {
+        asks_per_second: 1,
+        ..Limits::default()
+    });
+    let a = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    assert!(rooms.sync(0, "echo", &with(&a.ticket, b"")).is_ok());
+    for now in (100..=10_500).step_by(100) {
+        let _ = rooms.sync(now, "echo", &with(&a.ticket, b""));
+    }
+    assert_eq!(
+        rooms.census().players,
+        1,
+        "one request a second is let through"
+    );
+}
+
+#[test]
+fn a_module_that_misbehaves_loses_its_room_and_nothing_else() {
+    for (cmd, word) in [
+        (0xF0u8, "fuel"),
+        (0xF1, "room_sync"),
+        (0xF2, "70000 bytes"),
+        (0xF3, "outside the memory"),
+        (0xF4, "room_sync"),
+    ] {
+        let mut rooms = rooms_with(Limits {
+            fuel: 5_000_000,
+            ..Limits::default()
+        });
+        let a = seat(&rooms.join(0, "echo", &asking("bad", b"")).unwrap());
+        let b = seat(&rooms.join(0, "echo", &asking("bad", b"")).unwrap());
+        let c = seat(&rooms.join(0, "echo", &asking("good", b"")).unwrap());
+        match rooms.sync(1, "echo", &with(&a.ticket, &[cmd])) {
+            Err(Refusal::Broken(why)) => assert!(why.contains(word), "{cmd:#x}: {why}"),
+            other => panic!("{cmd:#x}: {other:?}"),
+        }
+        // The room is gone with everyone in it; the other room is as it was.
+        assert_eq!(
+            rooms.sync(2, "echo", &with(&a.ticket, b"")),
+            Err(Refusal::Gone)
+        );
+        assert_eq!(
+            rooms.sync(2, "echo", &with(&b.ticket, b"")),
+            Err(Refusal::Gone)
+        );
+        assert_eq!(
+            heard(&rooms.sync(2, "echo", &with(&c.ticket, b"")).unwrap()).slot,
+            0
+        );
+        assert_eq!(
+            rooms.census(),
+            Census {
+                rooms: 1,
+                players: 1,
+                broken: 1,
+                ..rooms.census()
+            }
+        );
+        // And the page can open a new room at once.
+        assert!(rooms.join(3, "echo", &asking("bad", b"")).is_ok());
+    }
+}
+
+#[test]
+fn a_module_that_gives_a_place_twice_or_none_that_fits_loses_its_room() {
+    let with_place = |place: &str| {
+        let wat = ECHO.replace("(i32.sub (global.get $players) (i32.const 1))", place);
+        let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+        rooms
+            .add_module("p", &wat::parse_str(wat).unwrap())
+            .unwrap();
+        rooms
+    };
+    // The same place for everyone: the second to come in is refused, and
+    // the first loses its room with it.
+    let mut rooms = with_place("(i32.const 0)");
+    let a = seat(&rooms.join(0, "p", &asking("x", b"")).unwrap());
+    assert!(matches!(
+        rooms.join(0, "p", &asking("x", b"")),
+        Err(Refusal::Broken(_))
+    ));
+    assert_eq!(
+        rooms.sync(1, "p", &with(&a.ticket, b"")),
+        Err(Refusal::Gone)
+    );
+    assert_eq!(
+        rooms.census(),
+        Census {
+            rooms: 0,
+            players: 0,
+            broken: 1,
+            ..rooms.census()
+        }
+    );
+    // A place no answer can carry.
+    let mut rooms = with_place("(i32.const 300)");
+    match rooms.join(0, "p", &asking("x", b"")) {
+        Err(Refusal::Broken(why)) => assert!(why.contains("300"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(rooms.census().rooms, 0);
+}
+
+#[test]
+fn a_server_has_only_so_many_rooms_and_a_room_only_so_many_players() {
+    let mut rooms = rooms_with(Limits {
+        rooms: 3,
+        players: 2,
+        ..Limits::default()
+    });
+    // Two to a room here, though the module would take three.
+    let a = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    let b = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    let c = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    assert_eq!((&a.code, c.slot), (&b.code, 0));
+    assert_ne!(a.code, c.code);
+    seat(&rooms.join(0, "echo", &asking("third", b"")).unwrap());
+    assert_eq!(rooms.census().rooms, 3);
+    assert_eq!(
+        rooms.join(0, "echo", &asking("fourth", b"")),
+        Err(Refusal::Full)
+    );
+    // The one with a place still takes a player, and then all is full.
+    seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    assert_eq!(rooms.join(0, "echo", &asking("", b"")), Err(Refusal::Full));
+}
+
+#[test]
+fn the_same_requests_give_the_same_answers() {
+    let log: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+    let run = |log: &Arc<Mutex<Vec<Vec<u8>>>>| {
+        let mut rooms = rooms();
+        let said = |r: Result<Vec<u8>, Refusal>| log.lock().unwrap().push(r.unwrap());
+        let a = rooms.join(10, "echo", &asking("", b"A")).unwrap();
+        let b = rooms.join(20, "echo", &asking("", b"B")).unwrap();
+        said(Ok(a.clone()));
+        said(Ok(b.clone()));
+        for now in [30u64, 31, 500, 9_000] {
+            said(rooms.sync(now, "echo", &with(&a[..TICKET], &[(now % 7) as u8])));
+            said(rooms.sync(now, "echo", &with(&b[..TICKET], b"")));
+        }
+    };
+    run(&log);
+    let first = std::mem::take(&mut *log.lock().unwrap());
+    run(&log);
+    assert_eq!(first, *log.lock().unwrap());
+    assert_eq!(first.len(), 10);
+}
+
+#[test]
+fn every_refusal_has_a_status() {
+    for (refusal, status) in [
+        (Refusal::NoRooms, 404),
+        (Refusal::Malformed, 400),
+        (Refusal::Gone, 410),
+        (Refusal::Full, 503),
+        (Refusal::TooOften, 429),
+        (Refusal::Broken("x".into()), 500),
+    ] {
+        assert_eq!(refusal.status(), status);
+        assert!(!refusal.to_string().is_empty());
+    }
+}

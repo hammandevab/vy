@@ -12,10 +12,16 @@ path = "src/main.rs"
 
 [dependencies]
 vy-manifest.workspace = true
+vy-room.workspace = true
 tiny_http.workspace = true
+# Tickets and seeds for rooms; the crate the tree already has (vy-publish,
+# vy-shell, ring).
+getrandom.workspace = true
 
 [dev-dependencies]
 vy-publish.workspace = true
 vy-proto.workspace = true
 vy-runtime.workspace = true
 wat.workspace = true
+# The rules of Arena, to read what its room module answers (room_tests.rs).
+arena-rules = { path = "../../modules/arena/rules" }

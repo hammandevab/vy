@@ -199,6 +199,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "arena-rules"
+version = "0.1.0"
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3363,6 +3367,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-room"
+version = "0.4.0"
+dependencies = [
+ "arena-rules",
+ "wasmtime",
+ "wat",
+]
+
+[[package]]
 name = "vy-runtime"
 version = "0.4.0"
 dependencies = [
@@ -3388,10 +3401,13 @@ dependencies = [
 name = "vy-serve"
 version = "0.4.0"
 dependencies = [
+ "arena-rules",
+ "getrandom 0.2.17",
  "tiny_http",
  "vy-manifest",
  "vy-proto",
  "vy-publish",
+ "vy-room",
  "vy-runtime",
  "wat",
 ]

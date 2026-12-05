@@ -12,6 +12,7 @@ members = [
     "crates/vy-cli",
     "crates/vy-publish",
     "crates/vy-serve",
+    "crates/vy-room",
     "crates/vy-dev",
 ]
 # modules/* byggs separat för wasm32 (tools/build_modules.sh)
@@ -30,6 +31,7 @@ vy-dl = { path = "crates/vy-dl" }
 vy-manifest = { path = "crates/vy-manifest" }
 vy-render = { path = "crates/vy-render" }
 vy-runtime = { path = "crates/vy-runtime" }
+vy-room = { path = "crates/vy-room" }
 vy-sdk = { path = "crates/vy-sdk" }
 anyhow = "1"
 wasmparser = "0.220"

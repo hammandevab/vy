@@ -1,0 +1,15 @@
+[package]
+name = "vy-room"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Rooms for multiplayer pages: a page's room module, WebAssembly without imports, run with fuel and a memory cap, only when a player asks"
+
+[dependencies]
+wasmtime.workspace = true
+
+[dev-dependencies]
+wat.workspace = true
+# The rules of Arena, to hold its room module against (tests/arena.rs).
+arena-rules = { path = "../../modules/arena/rules" }

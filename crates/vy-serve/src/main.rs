@@ -75,6 +75,16 @@ fn main() -> ExitCode {
     for p in packages {
         eprintln!("  /{p}");
     }
+    // Pages with a room module beside their package have rooms
+    // (docs/multiplayer/README.md); one whose module was refused is
+    // served without, and the reason is also at /_vy/room/<page>.
+    let rooms = handle.site().pages_with_rooms();
+    if !rooms.is_empty() {
+        eprintln!("rooms for: {}", rooms.join(", "));
+    }
+    for (page, why) in handle.site().refused_room_modules() {
+        eprintln!("warning: {page}.{}: {why}", vy_serve::ROOM_EXTENSION);
+    }
     // The DNS half of the trust chain (SPEC-7.4.2, SPEC-7.4.5) is the
     // operator's to publish; without it every first visit is restricted.
     let host = config
