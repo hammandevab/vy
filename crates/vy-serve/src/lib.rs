@@ -104,8 +104,6 @@ pub enum Error {
     KeyFile(String),
     /// The socket could not be bound.
     Bind(String),
-    /// Rooms cannot be had at all (no randomness, no engine).
-    Rooms(String),
 }
 
 impl fmt::Display for Error {
@@ -114,7 +112,6 @@ impl fmt::Display for Error {
             Self::Io(e) => write!(f, "{e}"),
             Self::KeyFile(e) => write!(f, "public key file: {e}"),
             Self::Bind(e) => write!(f, "cannot bind: {e}"),
-            Self::Rooms(e) => write!(f, "rooms: {e}"),
         }
     }
 }
@@ -210,8 +207,8 @@ pub struct RequestInfo {
     /// links when no host name was configured (SPEC-7.1.1: the address a
     /// browser reached us on is the address a Vy client uses).
     pub host: Option<String>,
-    /// The body of a `POST`, as far as it was read: at most one byte more
-    /// than a room request may have ([`Site::max_body`]).
+    /// The body of a request for a room, when it is one a server reads
+    /// (see `serve_one`); empty for every other request.
     pub body: Vec<u8>,
 }
 
@@ -393,17 +390,34 @@ impl Site {
             loaded: Mutex::new(HashMap::new()),
             blobs: Mutex::new(HashMap::new()),
             stats: Stats::default(),
-            rooms: rooms::Hosted::new().map_err(Error::Rooms)?,
+            rooms: rooms::Hosted::new(),
             refused_rooms: Mutex::new(Vec::new()),
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
     }
 
-    /// The most bytes of a request body the router looks at; a server
-    /// reads one more, so that a longer body is seen to be too long.
+    /// The most bytes a room request's body may have.
     pub fn max_body(&self) -> usize {
         self.rooms.max_body()
+    }
+
+    /// The answer to a room request whose body the server does not read
+    /// (see `serve_one`), counted as the refusal it is.
+    pub fn refuse_unread(&self, status: u16) -> Reply {
+        let why = match status {
+            411 => "length required",
+            417 => "expectation failed",
+            _ => "body too large",
+        };
+        let reply = Reply::new(
+            status,
+            format!("{why}\n").into_bytes(),
+            "text/plain; charset=utf-8",
+        )
+        .header("Cache-Control", "no-store");
+        reply.count(Counted::Room, &self.stats);
+        reply
     }
 
     /// The pages that have rooms: a room module beside their package
@@ -415,6 +429,17 @@ impl Site {
             .into_iter()
             .filter(|page| self.load(page).is_some())
             .collect()
+    }
+
+    /// The origins `page` was signed to reach (its manifest's `net`), for
+    /// an operator to compare with the address the server is reached at:
+    /// a page with rooms finds them only if that address is among them.
+    pub fn page_reaches(&self, page: &str) -> String {
+        self.load(page)
+            .and_then(|page| page.manifest.capabilities.net.clone())
+            .map(|net| net.origins.join(" "))
+            .filter(|origins| !origins.is_empty())
+            .unwrap_or_else(|| "no address".into())
     }
 
     /// The pages whose room module was refused when the directory was
@@ -632,10 +657,17 @@ impl Site {
                 package_name(&format!("/{name}"))
                     .is_some_and(|n| n == name && self.load(&n).is_some())
             };
-            return (
-                self.rooms.reply(&req.method, rest, &req.body, has_page),
-                Counted::Room,
-            );
+            let mut reply = self.rooms.reply(&req.method, rest, &req.body, has_page);
+            // The status page also says where the page was signed to
+            // reach: unless this server's address is there, the page
+            // never finds its rooms (tools/publish_site.sh).
+            if reply.status == 200 && req.method != "POST" {
+                let origins = self.page_reaches(rest);
+                reply
+                    .body
+                    .extend_from_slice(format!("the page may reach: {origins}\n").as_bytes());
+            }
+            return (reply, Counted::Room);
         }
         if req.method != "GET" && req.method != "HEAD" {
             return (
@@ -969,14 +1001,31 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
     })
 }
 
+/// The longest body `tiny_http` has read whole, on the connection's own
+/// thread, before it hands a request to a worker.
+const READ_AHEAD: usize = 1024;
+
 fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool) {
-    // Only a room request has a body anyone reads, and it is small: one
-    // byte more than the most is read, so that too much is seen as such.
+    // Only a request for a room has a body anyone reads, and a worker
+    // never waits for one: it takes a body that is already in memory and
+    // refuses every other without reading it. Such a request is the last
+    // on its connection (vendor/tiny_http/VY.md), so what is left unread
+    // is taken for nothing. `a_room_body_is_one_that_was_read_ahead`
+    // holds the limit under what is read ahead.
+    let room = request.method() == &tiny_http::Method::Post
+        && request.url().starts_with(rooms::ROOM_PREFIX);
     let mut body = Vec::new();
-    if request.method() == &tiny_http::Method::Post {
-        use std::io::Read;
-        let most = site.max_body() as u64 + 1;
-        let _ = request.as_reader().take(most).read_to_end(&mut body);
+    let mut unread = None;
+    if room && request.last_on_connection() {
+        unread = Some(match request.body_length() {
+            // Chunked: of no stated length.
+            None => 411,
+            Some(n) if n > site.max_body().min(READ_AHEAD) => 413,
+            // Sent only after a go-ahead (`Expect: 100-continue`).
+            Some(_) => 417,
+        });
+    } else if room {
+        let _ = request.as_reader().read_to_end(&mut body);
     }
     let header = |name: &'static str| -> Option<String> {
         request
@@ -993,8 +1042,13 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool) {
         host: header("X-Forwarded-Host").or_else(|| header("Host")),
         body,
     };
-    let reply = site.reply(&info);
-    if log {
+    let reply = match unread {
+        Some(status) => site.refuse_unread(status),
+        None => site.reply(&info),
+    };
+    // A player asks many times a second: an answered question is counted
+    // (the room's status page shows how many), not written.
+    if log && !(room && reply.status == 200) {
         eprintln!(
             "{} {} {} {}",
             info.method,

@@ -91,6 +91,9 @@ pub struct Client {
     pulled: bool,
     /// Bots to ask for (more than nothing) or to send away (less).
     bots: i32,
+    /// What the question on its way carries that is said only once: a
+    /// pull of the trigger, and bots. Said again if the question is lost.
+    carried: (bool, i32),
 
     /// How far from its course each of the others' figures is drawn.
     slip: [(f32, f32); SLOTS],
@@ -135,6 +138,7 @@ impl Client {
             trigger: false,
             pulled: false,
             bots: 0,
+            carried: (false, 0),
             slip: [(0.0, 0.0); SLOTS],
             seen_hap: 0,
             flashes: Vec::new(),
@@ -226,6 +230,7 @@ impl Client {
             inputs.push(Input::Aim(self.aim.0, self.aim.1));
             self.aim_sent = local;
         }
+        self.carried = (self.pulled, self.bots);
         self.pulled = false;
         while self.bots != 0 {
             inputs.push(if self.bots > 0 {
@@ -237,6 +242,38 @@ impl Client {
         }
         let have = if self.live { self.rev } else { 0 };
         wire::write_ask(have, &inputs, out)
+    }
+
+    /// The page is being hidden and asks no more until it is shown
+    /// again: the last thing its room is told is that the figure stands
+    /// still and that the trigger is let go. Written beside the question
+    /// that may be on its way; nothing in it is said only once.
+    pub fn parting(&mut self, local: i64, out: &mut [u8]) -> usize {
+        self.set_move((0, 0), local);
+        self.trigger = false;
+        // A click the room has not heard of is not made behind the
+        // player's back.
+        self.pulled = false;
+        let inputs = [
+            Input::Move {
+                seq: self.seq,
+                d: (0, 0),
+            },
+            Input::Trigger {
+                on: false,
+                aim: self.aim,
+            },
+        ];
+        let have = if self.live { self.rev } else { 0 };
+        wire::write_ask(have, &inputs, out)
+    }
+
+    /// The question on its way got no answer from the room: what it
+    /// carried that is said only once is to be said again.
+    pub fn unanswered(&mut self) {
+        let (pulled, bots) = core::mem::take(&mut self.carried);
+        self.pulled |= pulled;
+        self.bots += bots;
     }
 
     /// The room has been lost: what is known of it is forgotten.
@@ -273,6 +310,7 @@ impl Client {
         let Some(head) = wire::read_view(bytes, &mut self.world) else {
             return false;
         };
+        self.carried = (false, 0);
         self.you = head.you;
         self.rev = head.rev;
         self.live |= head.fresh;
@@ -281,7 +319,11 @@ impl Client {
         // getting; the quicker the answer, the better it is known when.
         let rtt = (got - sent).max(0);
         let offset = head.now - (sent + got) / 2;
-        if !self.synced || rtt <= self.rtt || (offset - self.offset).abs() > 250 {
+        // An answer says when the room answered to within half the time
+        // it took. Two that differ by more than both can be wrong mean a
+        // clock that has moved; a slow answer alone does not.
+        let apart = (offset - self.offset).abs() > 250 + (rtt + self.rtt) / 2;
+        if !self.synced || rtt <= self.rtt || apart {
             self.offset = offset;
             self.rtt = rtt;
             self.synced = true;

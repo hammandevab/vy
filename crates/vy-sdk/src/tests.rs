@@ -1952,6 +1952,14 @@ fn spec_5_2_7_the_mock_holds_requests_for_a_test_to_answer() {
     assert_eq!(api::fetch_poll(first), Ok(1));
     assert_eq!(api::fetch_read(first, &mut buf), Ok(4));
     assert_eq!(&buf, b"answ");
+    // No buffer is no read: refused as the host refuses it, and the
+    // request stays open.
+    assert_eq!(api::fetch_read(first, &mut []), Err(VyError::Arg));
+    mock::with(|h| {
+        assert_eq!(h.refusals, ["fetch_read: E_ARG"]);
+        h.refusals.clear();
+        assert_eq!(h.fetches.len(), 2);
+    });
     assert_eq!(api::fetch_read(first, &mut buf), Ok(2));
     assert_eq!(&buf[..2], b"er");
     // The 0 at the end closes the request.
@@ -1971,4 +1979,8 @@ fn spec_5_2_7_the_mock_holds_requests_for_a_test_to_answer() {
         api::fetch_begin(api::Method::Get, "https://x/", b""),
         Err(VyError::Rate)
     );
+    // A page that leaves requests open until there are too many is told
+    // so by the mock as by the host: a test that looks at the refusals
+    // sees it.
+    mock::with(|h| assert_eq!(h.refusals, ["fetch_begin: E_RATE"]));
 }

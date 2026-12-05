@@ -37,8 +37,10 @@ ARG VY_KEY=
 # Sajtens origin, för sidor som talar med sin egen server (Arena): en sida får inte veta
 # var den hämtades, så origin skrivs in när paketet signeras (tools/publish_site.sh).
 # Railway ger tjänstens publika värdnamn som RAILWAY_PUBLIC_DOMAIN också till bygget;
-# VY_SITE_ORIGIN, om den är satt, gäller före. Utan båda blir det http://localhost:8080,
-# som passar `docker run -p 8080:8080`.
+# VY_SITE_ORIGIN, om den är satt, gäller före (en egen domän sätts där, med https://).
+# Utan båda blir det http://localhost:8080, som passar `docker run -p 8080:8080` och
+# ingenting annat: bygget skriver vilken origin det blev, och servern visar den på
+# /_vy/room/<sida>.
 ARG VY_SITE_ORIGIN=
 ARG RAILWAY_PUBLIC_DOMAIN=
 # Sajten har varje utkast vars ABI en släppt klient har (tools/publish_site.sh):
@@ -52,6 +54,11 @@ RUN set -eu; \
         key=/tmp/key/dev.key; \
     fi; \
     origin="${VY_SITE_ORIGIN:-${RAILWAY_PUBLIC_DOMAIN:+https://$RAILWAY_PUBLIC_DOMAIN}}"; \
+    if [ -n "$origin" ]; then \
+        echo "site origin: $origin"; \
+    else \
+        echo "site origin: none given (VY_SITE_ORIGIN, RAILWAY_PUBLIC_DOMAIN). A page with a server of its own is signed for http://localhost:8080 and reaches it only from a server on the visitor's own machine."; \
+    fi; \
     VY_SITE_ORIGIN="$origin" tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key
 

@@ -39,7 +39,7 @@ use vy_sdk::api::Request;
 use vy_sdk::event::button;
 use vy_sdk::prelude::*;
 use vy_sdk::ui::{Button, Input, Palette, Response, Theme};
-use vy_sdk::{fetch_begin, fetch_read, key_down, now_ms, random, Method};
+use vy_sdk::{fetch_begin, fetch_cancel, fetch_read, key_down, now_ms, random, Method};
 
 const KEY_A: i32 = 0x04;
 const KEY_B: i32 = 0x05;
@@ -67,6 +67,10 @@ const QUIET_MS: i64 = 2_500;
 const LOST_MS: i64 = 12_000;
 /// While nothing can happen, the page asks this seldom.
 const IDLE_ASK_MS: i64 = 120;
+/// And never more often than this, however fast the screen: a server lets
+/// a player ask 120 times a second (`vy_room::Limits`), and a frame of a
+/// fast screen is 4 ms.
+const LEAST_ASK_MS: i64 = 12;
 
 /// Length of the block the page's origin is written in.
 pub const ORIGIN_LEN: usize = 128;
@@ -200,6 +204,8 @@ pub struct Page {
     code: String,
     /// Why the page is not in a room, when it has been told.
     trouble: Option<&'static str>,
+    /// The page may not use the net at all, and says what that means.
+    denied: bool,
     pointer: Option<(f32, f32)>,
     more: Button,
     fewer: Button,
@@ -248,13 +254,35 @@ impl Page {
         body.extend_from_slice(self.name.as_bytes());
         let url = cat(&[&self.origin, ROOMS, "join"]);
         self.link = match fetch_begin(Method::Post, &url, &body) {
-            Ok(request) => Link::Joining { request },
+            Ok(request) => {
+                self.denied = false;
+                Link::Joining { request }
+            }
             Err(e) => {
                 let _ = log(Level::Warn, &cat(&["arena: join refused: ", e.name()]));
                 self.trouble = Some("Sidan får inte nå sin server.");
+                self.denied = e == VyError::Denied;
                 Link::Out { again: now + 5_000 }
             }
         };
+    }
+
+    /// The page is hidden and draws no more, so it asks no more: its
+    /// room is told that the figure stands still and that the trigger is
+    /// let go. The tab sends its requests in the order they were made, so
+    /// this one is heard after the question that may be on its way.
+    fn part(&mut self, now: i64) {
+        self.client.set_trigger(false);
+        let Link::In { ticket, .. } = &self.link else {
+            return;
+        };
+        let mut body = [0u8; 16 + wire::MAX_ASK];
+        body[..16].copy_from_slice(ticket);
+        let n = self.client.parting(now, &mut body[16..]);
+        let url = cat(&[&self.origin, ROOMS, "sync"]);
+        // Its answer is read to its end like any other and says nothing
+        // the next question's does not.
+        let _ = fetch_begin(Method::Post, &url, &body[..16 + n]);
     }
 
     /// Send the next question if none is on its way and it is time.
@@ -281,6 +309,9 @@ impl Page {
         // answers come.
         let calm = !self.client.live
             || (self.client.world.phase == Phase::Lobby && self.client.world.n_fig <= 1);
+        if now - *asked < LEAST_ASK_MS {
+            return;
+        }
         if calm && !self.client.pressing() && now - *asked < IDLE_ASK_MS {
             return;
         }
@@ -296,14 +327,19 @@ impl Page {
 
     /// An answer to a request of the page's came.
     fn answered(&mut self, request: i32, status: i32, now: i64) {
+        // Whatever came of it, the request is read to its end or let go:
+        // one that is left open counts against the 64 a page may have
+        // (SPEC-5.2.7), and a page that fails 64 times would ask no more.
         let mut body = Vec::new();
-        if status >= 0 {
-            let mut chunk = [0u8; 1024];
-            while let Ok(n) = fetch_read(Request(request), &mut chunk) {
-                if n == 0 {
+        let mut chunk = [0u8; 1024];
+        loop {
+            match fetch_read(Request(request), &mut chunk) {
+                Ok(0) => break,
+                Ok(n) => body.extend_from_slice(&chunk[..n]),
+                Err(_) => {
+                    let _ = fetch_cancel(Request(request));
                     break;
                 }
-                body.extend_from_slice(&chunk[..n]);
             }
         }
         match &mut self.link {
@@ -338,9 +374,13 @@ impl Page {
                     // The room does not know the player any more.
                     self.client.forget();
                     self.link = Link::Out { again: now };
+                } else {
+                    // No answer from the room, or none that can be read:
+                    // the next question is asked as usual, with what this
+                    // one carried, and a room that stays quiet is given
+                    // up in time.
+                    self.client.unanswered();
                 }
-                // Anything else: the next question is asked as usual, and
-                // a room that stays quiet is given up in time.
             }
             _ => {}
         }
@@ -514,6 +554,39 @@ impl Page {
         }
     }
 
+    /// A page that may not use the net cannot be played, and a visitor
+    /// is told why in words that need no manual: mostly the address has
+    /// not confirmed its key (SPEC-7.4.3), as on a shared host name.
+    fn say_denied(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
+        const TITLE: &str = "Arena går inte att spela härifrån";
+        const LINES: [&str; 4] = [
+            "Sidan får inte nå sin server. Så blir det när",
+            "adressen inte har bekräftat sin nyckel, eller",
+            "när sidan har nekats nät.",
+            "Från en egen server går det: docs/EXEMPEL.md.",
+        ];
+        let w = (ww - 24.0).min(420.0);
+        let h = 148.0;
+        let panel = Rect::new((ww - w) / 2.0, (wh - h) / 2.0, w, h);
+        f.rect(panel, 12.0, BAR)?;
+        f.sem.node(
+            Role::Text,
+            panel,
+            "Arena går inte att spela härifrån. Sidan får inte nå sin server. Så blir det när adressen inte har bekräftat sin nyckel, eller när sidan har nekats nät. Från en egen server går det: docs/EXEMPEL.md.",
+        )?;
+        f.text_centred(
+            Rect::new(panel.x, panel.y + 14.0, w, 28.0),
+            self.s.title,
+            TITLE,
+        )?;
+        for (i, line) in LINES.iter().enumerate() {
+            // The last line stands a little apart: it is the way out.
+            let y = panel.y + 50.0 + i as f32 * 20.0 + if i == 3 { 8.0 } else { 0.0 };
+            f.text_centred(Rect::new(panel.x, y, w, 20.0), self.s.small, line)?;
+        }
+        Ok(())
+    }
+
     fn hud(&self, f: &mut Frame, l: &Layout, eye: &three::Eye, now: i64) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
@@ -533,6 +606,9 @@ impl Page {
         )?;
         f.text(ww - size.w - 16.0, 12.0, 0.0, self.s.small, &status)?;
         if !c.live {
+            if self.denied {
+                self.say_denied(f, ww, wh)?;
+            }
             return Ok(());
         }
         let headline = self.headline(now);
@@ -709,6 +785,7 @@ impl App for Page {
             three: Three::new(),
             client: Client::new(),
             link: Link::Out { again: 0 },
+            denied: false,
             origin: origin(),
             name: a_name(),
             code: String::new(),
@@ -781,7 +858,7 @@ impl App for Page {
             }
             Event::Visibility { visible } => {
                 if !visible {
-                    self.client.set_trigger(false);
+                    self.part(now_ms());
                 }
                 return visible;
             }

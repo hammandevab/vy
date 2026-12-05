@@ -22,6 +22,13 @@ struct Server {
     lose_every: u32,
     questions: u32,
     joins: u32,
+    /// The next question to the room is answered with this status and
+    /// not looked at, as a server that has had enough of a player does.
+    refuse_next: Option<i32>,
+    /// The next question is answered with bytes that are no answer.
+    garble_next: bool,
+    /// Askings for a bot more or a bot fewer that reached the room.
+    bot_asks: u32,
 }
 
 impl Server {
@@ -36,6 +43,9 @@ impl Server {
             lose_every: 0,
             questions: 0,
             joins: 0,
+            refuse_next: None,
+            garble_next: false,
+            bot_asks: 0,
         }
     }
 
@@ -69,12 +79,25 @@ impl Server {
                 (200, answer)
             }
             "sync" => {
+                if let Some(status) = self.refuse_next.take() {
+                    return Some((status, b"too many requests\n".to_vec()));
+                }
                 let Some(&(_, slot)) = self.tickets.iter().find(|(t, _)| t[..] == body[..16])
                 else {
                     return Some((410, Vec::new()));
                 };
+                if core::mem::take(&mut self.garble_next) {
+                    return Some((200, b"no answer of the room's".to_vec()));
+                }
                 let room = &mut self.room;
-                let have = wire::read_ask(&body[16..], |input| room.input(slot, input));
+                let bot_asks = &mut self.bot_asks;
+                let have = wire::read_ask(&body[16..], |input| {
+                    *bot_asks += u32::from(matches!(
+                        input,
+                        arena_rules::Input::AddBot | arena_rules::Input::RemoveBot
+                    ));
+                    room.input(slot, input)
+                });
                 let mut view = [0u8; wire::MAX_VIEW];
                 let n = wire::write_view(&self.room, slot as u8, have, &mut view);
                 (200, view[..n].to_vec())
@@ -130,8 +153,33 @@ impl Play {
 
     /// One frame of 16 ms: the network first, then the page.
     fn frame(&mut self) {
+        self.tick(16);
+    }
+
+    /// One frame of `ms`.
+    fn tick(&mut self, ms: i32) {
+        let now = self.pass(ms);
+        mock::run_frame(&mut self.page, ms).unwrap();
+        mock::with(|h| assert!(h.refusals.is_empty(), "{:?}", h.refusals));
+        // The page has one question on its way at most, and leaves no
+        // request open behind it.
+        assert!(mock::with(|h| h.fetches.len()) <= 1, "requests left open");
+        self.leaving(now);
+    }
+
+    /// What the page has asked and the network has not yet seen leaves
+    /// at `now`.
+    fn leaving(&mut self, now: i64) {
+        for id in mock::with(|h| h.fetches.iter().map(|f| f.id).collect::<Vec<i32>>()) {
+            self.sent.entry(id).or_insert(now);
+        }
+    }
+
+    /// `ms` pass and the network does its work; no frame is drawn, as
+    /// none is for a page that is hidden. The mock's clock afterwards.
+    fn pass(&mut self, ms: i32) -> i64 {
         let now = mock::with(|h| {
-            h.now_ms += 16;
+            h.now_ms += i64::from(ms);
             h.now_ms
         });
         // Questions the page has asked.
@@ -167,24 +215,17 @@ impl Play {
                 continue;
             }
             let (_, id, status, answer) = self.coming.remove(k);
+            // A request that failed has no body, and stays open with the
+            // host until the page reads its end or lets go of it, as any other.
             let bytes = answer.len() as i32;
-            if status >= 0 {
-                assert!(mock::with(|h| h.answer_fetch(id, answer)));
-            } else {
-                mock::with(|h| h.fetches.retain(|f| f.id != id));
-            }
+            assert!(mock::with(|h| h.answer_fetch(id, answer)));
             self.page.event(Event::FetchDone {
                 request: id,
                 status,
                 bytes,
             });
         }
-        mock::run_frame(&mut self.page, 16).unwrap();
-        mock::with(|h| assert!(h.refusals.is_empty(), "{:?}", h.refusals));
-        // What the page asked in this frame leaves now.
-        for id in mock::with(|h| h.fetches.iter().map(|f| f.id).collect::<Vec<i32>>()) {
-            self.sent.entry(id).or_insert(now);
-        }
+        now
     }
 
     fn frames(&mut self, n: u32) {
@@ -724,4 +765,248 @@ fn numbers_and_names_are_written_as_they_should() {
         assert!(animal.len() + 3 <= arena_rules::NAME, "{animal}");
     }
     let _ = vec![0u8; 1];
+}
+
+#[test]
+fn a_fast_screen_asks_no_more_often_than_a_server_allows() {
+    // A server lets a player ask 120 times a second (vy_room::Limits).
+    // On a screen of 240 frames a second and a server on the same
+    // machine, a question a frame would be twice that.
+    for ms in [4, 7, 16] {
+        let mut play = Play::new(0, 0);
+        for _ in 0..(1_500 / ms) {
+            play.tick(ms);
+        }
+        play.page.client.bots(1);
+        for _ in 0..((COUNTDOWN + 500) / i64::from(ms)) {
+            play.tick(ms);
+        }
+        assert_eq!(play.page.client.world.phase, Phase::Play);
+        let before = play.server.questions;
+        for _ in 0..(1_000 / ms) {
+            play.tick(ms);
+        }
+        let asked = play.server.questions - before;
+        assert!(
+            (40..=90).contains(&asked),
+            "{asked} questions a second at {ms} ms a frame"
+        );
+    }
+}
+
+#[test]
+fn what_a_refused_question_carried_is_asked_again() {
+    let mut play = Play::new(20, 20);
+    play.frames(90);
+    let (x, y) = (800.0, 250.0);
+    let m = Modifiers::default();
+    play.page.event(Event::PointerMove {
+        x,
+        y,
+        buttons: 0,
+        modifiers: m,
+    });
+    // The server refuses the next question, the one that carries a short
+    // click: a click is said once only.
+    play.server.refuse_next = Some(429);
+    play.page.event(Event::PointerDown {
+        x,
+        y,
+        button: button::PRIMARY,
+        modifiers: m,
+    });
+    play.page.event(Event::PointerUp {
+        x,
+        y,
+        button: button::PRIMARY,
+        modifiers: m,
+    });
+    let mut fired = 0;
+    let mut last = 0;
+    for _ in 0..60 {
+        play.frame();
+        let shots = &play.server.room.shots[..play.server.room.n_shots];
+        if let Some(s) = shots.last().filter(|s| s.id != last) {
+            last = s.id;
+            fired += 1;
+        }
+    }
+    assert_eq!(play.server.refuse_next, None, "the question was refused");
+    assert_eq!(fired, 1, "the click was one shot all the same");
+    assert!(!play.server.room.fig[play.slot()].trigger);
+    // And so is the asking for a bot.
+    play.server.refuse_next = Some(503);
+    play.page.client.bots(1);
+    play.frames(30);
+    assert_eq!(play.server.refuse_next, None);
+    assert_eq!(play.server.room.present(), 2, "the bot came all the same");
+}
+
+#[test]
+fn nothing_said_once_is_lost_with_a_question() {
+    // Every third question never arrives, and the player presses B nine
+    // times and then N nine times, twice over: each pressing reaches the
+    // room, once (granskning 0047, fynd 7: before, four of five did).
+    let mut play = Play::new(20, 20);
+    play.server.lose_every = 3;
+    play.frames(120);
+    assert!(play.says("Rum PROV"));
+    for turn in 1..=2 {
+        for more in [1, -1] {
+            for _ in 0..9 {
+                play.page.client.bots(more);
+                play.frames(7);
+            }
+            play.frames(40);
+            assert_eq!(
+                play.server.bot_asks,
+                (turn - 1) * 18 + if more > 0 { 9 } else { 18 },
+                "turn {turn}"
+            );
+            // Nine more fill the room. (How many nine fewer take away
+            // depends on who stands in a round by then.)
+            if more > 0 {
+                assert_eq!(play.server.room.present(), 10, "turn {turn}");
+            }
+        }
+    }
+    assert!(play.server.questions > 40, "{}", play.server.questions);
+
+    // An answer that cannot be read is no answer either: the bot it
+    // was to bring is asked for again.
+    let mut play = Play::new(20, 20);
+    play.frames(90);
+    play.server.garble_next = true;
+    play.page.client.bots(1);
+    play.frames(30);
+    assert!(!play.server.garble_next);
+    assert_eq!(play.server.room.present(), 2);
+}
+
+#[test]
+fn a_page_that_is_hidden_tells_its_room_to_stand_still() {
+    // A key and the button are down when the tab is hidden. No frame is
+    // drawn after that and no question asked, so the room is told then:
+    // the figure stops and lets go of the trigger (granskning 0047,
+    // fynd 12: before, it ran on and fired until the room let go of it).
+    for (up, down) in [(20, 20), (150, 60)] {
+        let mut play = Play::new(up, down);
+        play.frames(90);
+        play.page.client.bots(1);
+        play.frames(400);
+        assert_eq!(play.server.room.phase, arena_rules::Phase::Play);
+        let m = Modifiers::default();
+        play.page.event(Event::PointerMove {
+            x: 900.0,
+            y: 300.0,
+            buttons: 0,
+            modifiers: m,
+        });
+        play.page.event(Event::PointerDown {
+            x: 900.0,
+            y: 300.0,
+            button: button::PRIMARY,
+            modifiers: m,
+        });
+        play.keys(&[KEY_D]);
+        play.frames(30);
+        let me = play.server.room.fig[play.slot()];
+        assert!(me.trigger && me.want.0 > 0 && me.want.1 == 0, "{me:?}");
+
+        assert!(!play.page.event(Event::Visibility { visible: false }));
+        let now = play.now();
+        play.leaving(now);
+        // Beside the question that may be on its way, and no more.
+        assert!(mock::with(|h| h.fetches.len()) <= 2);
+        for _ in 0..40 {
+            play.pass(16);
+        }
+        let me = play.server.room.fig[play.slot()];
+        assert!(!me.trigger && me.want == (0, 0), "{me:?}");
+        // Every request was read to its end.
+        assert_eq!(mock::with(|h| h.fetches.len()), 0);
+
+        // Shown again within the time a room waits: the page goes on in
+        // its room, and the keys are what they are then.
+        play.keys(&[]);
+        assert!(play.page.event(Event::Visibility { visible: true }));
+        let joins = play.server.joins;
+        play.frames(60);
+        assert_eq!(play.server.joins, joins);
+        assert!(play.says("Rum PROV"));
+        let me = play.server.room.fig[play.slot()];
+        assert!(!me.trigger && me.want == (0, 0), "{me:?}");
+    }
+}
+
+#[test]
+fn one_slow_answer_does_not_move_the_room_s_clock() {
+    let mut play = Play::new(20, 20);
+    play.frames(120);
+    let wrong = |play: &Play| {
+        let truly = play.now() - play.server.opened;
+        (play.page.client.room_now(play.now()) - truly).abs()
+    };
+    assert!(wrong(&play) <= 8, "{}", wrong(&play));
+    // One answer takes a second and a half to come back. Taken at its
+    // word it would put the room's clock 740 ms off.
+    let asked = play.server.questions;
+    play.down = 1_500;
+    while play.server.questions == asked {
+        play.frame();
+    }
+    play.down = 20;
+    let mut worst = 0;
+    for _ in 0..200 {
+        play.frame();
+        worst = worst.max(wrong(&play));
+    }
+    assert!(worst <= 60, "the clock was {worst} ms off");
+    assert!(wrong(&play) <= 10, "and is {} ms off", wrong(&play));
+}
+
+#[test]
+fn a_page_that_may_not_use_the_net_says_what_that_means() {
+    mock::reset();
+    mock::with(|h| h.now_ms = 5_000_000);
+    let mut page = Page::init(
+        Window {
+            width: 800.0,
+            height: 600.0,
+            scale: 1.0,
+        },
+        1,
+    )
+    .unwrap();
+    for _ in 0..12 {
+        mock::with(|h| h.now_ms += 16);
+        mock::run_frame(&mut page, 16).unwrap();
+    }
+    let texts: Vec<String> = mock::with(|h| h.sem.iter().map(|n| n.text.clone()).collect());
+    assert!(
+        texts.iter().any(|t| t == "Sidan får inte nå sin server."),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("Arena går inte att spela härifrån.")
+                && t.contains("bekräftat sin nyckel")),
+        "{texts:?}"
+    );
+    // The host refused the page the net, and nothing else of what it
+    // asked: the words are drawn inside the window, however narrow.
+    mock::with(|h| {
+        assert_eq!(h.refusals, ["fetch_begin: E_DENIED"]);
+        h.refusals.clear();
+    });
+    for width in [800.0, 360.0] {
+        page.resize(Window {
+            width,
+            height: 600.0,
+            scale: 1.0,
+        });
+        mock::run_frame(&mut page, 16).unwrap();
+        mock::with(|h| assert!(h.refusals.is_empty(), "{:?}", h.refusals));
+    }
 }

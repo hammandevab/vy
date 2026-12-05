@@ -4,9 +4,11 @@ use std::sync::{Arc, Mutex};
 /// A room module that says what it was called with. It takes three
 /// players. A question's first byte can make it misbehave: 0xF0 never
 /// returns, 0xF1 grows its memory without end, 0xF2 answers more bytes
-/// than there are, 0xF3 points outside its memory, 0xF4 traps.
+/// than there are, 0xF3 points outside its memory, 0xF4 traps, 0xF5
+/// grows its table without end.
 const ECHO: &str = r#"(module
   (memory (export "memory") 1)
+  (table $t 1 funcref)
   (global $players (mut i32) (i32.const 0))
   (global $leaves (mut i32) (i32.const 0))
   (global $left (mut i32) (i32.const -1))
@@ -36,6 +38,8 @@ const ECHO: &str = r#"(module
     (if (i32.eq (local.get $cmd) (i32.const 0xF3))
       (then (return (i64.or (i64.shl (i64.const 65530) (i64.const 32)) (i64.const 16)))))
     (if (i32.eq (local.get $cmd) (i32.const 0xF4)) (then (unreachable)))
+    (if (i32.eq (local.get $cmd) (i32.const 0xF5))
+      (then (loop $l (drop (table.grow $t (ref.null func) (i32.const 4096))) (br $l))))
     (i64.store (i32.const 2048) (local.get $now))
     (i64.store (i32.const 2056) (global.get $seed))
     (i32.store (i32.const 2064) (local.get $slot))
@@ -363,12 +367,52 @@ fn a_ticket_speaks_for_one_player_on_one_page() {
         rooms.sync(2, "echo", &with(&a.ticket, &long)),
         Err(Refusal::Malformed)
     );
-    // The module's own limit on a question is the room's failure, not the server's.
-    let longer_than_the_module_takes = vec![1u8; 600];
-    assert!(matches!(
-        rooms.sync(3, "echo", &with(&a.ticket, &longer_than_the_module_takes)),
-        Err(Refusal::Broken(_))
-    ));
+}
+
+#[test]
+fn a_question_longer_than_the_module_takes_is_refused_and_the_room_stands() {
+    // The server would take 1 024 bytes; the module takes 512. What is in
+    // between is a no to whoever sent it, with or without a ticket, and
+    // nothing to anyone else: a room is not closed by what a player sends.
+    let mut rooms = rooms_with(Limits {
+        ask_bytes: 1024,
+        ..Limits::default()
+    });
+    let a = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    let b = seat(&rooms.join(0, "echo", &asking("", b"")).unwrap());
+    for len in [513, 600, 1024] {
+        let long = vec![1u8; len];
+        assert_eq!(
+            rooms.sync(3, "echo", &with(&a.ticket, &long)),
+            Err(Refusal::Malformed),
+            "{len} bytes with a ticket"
+        );
+        // Into the room the others are in, and into one that would be new.
+        for code in ["", "new"] {
+            assert_eq!(
+                rooms.join(3, "echo", &asking(code, &long)),
+                Err(Refusal::Malformed),
+                "{len} bytes to come in to {code:?}"
+            );
+        }
+    }
+    assert_eq!(
+        heard(
+            &rooms
+                .sync(4, "echo", &with(&a.ticket, &[1u8; 512]))
+                .unwrap()
+        )
+        .len,
+        512
+    );
+    assert_eq!(
+        heard(&rooms.sync(4, "echo", &with(&b.ticket, b"")).unwrap()).slot,
+        1
+    );
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (1, 2, 0));
+    // By default the server takes no more than half a kilobyte.
+    assert_eq!(Limits::default().ask_bytes, 512);
 }
 
 #[test]
@@ -508,6 +552,7 @@ fn a_module_that_misbehaves_loses_its_room_and_nothing_else() {
         (0xF2, "70000 bytes"),
         (0xF3, "outside the memory"),
         (0xF4, "room_sync"),
+        (0xF5, "room_sync"),
     ] {
         let mut rooms = rooms_with(Limits {
             fuel: 5_000_000,
@@ -646,4 +691,86 @@ fn every_refusal_has_a_status() {
         assert_eq!(refusal.status(), status);
         assert!(!refusal.to_string().is_empty());
     }
+}
+
+#[test]
+fn a_room_nobody_asks_about_is_let_go_without_a_call_into_its_module() {
+    // A module that counts on being told when its players leave: here it
+    // traps when it is, so a call would show as a room that failed.
+    let traps_on_leave = ECHO.replace(
+        "(global.set $left (local.get 1))",
+        "(unreachable) (global.set $left (local.get 1))",
+    );
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms
+        .add_module("p", &wat::parse_str(traps_on_leave).unwrap())
+        .unwrap();
+    rooms.add_module("other", &echo()).unwrap();
+    let idle = rooms.limits().idle_ms;
+    seat(&rooms.join(0, "p", &asking("", b"")).unwrap());
+    seat(&rooms.join(0, "p", &asking("", b"")).unwrap());
+    // Two minutes later somebody asks about another page.
+    seat(&rooms.join(120_000, "other", &asking("", b"")).unwrap());
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (1, 1, 0));
+    // The same for a room that has had its time, whoever is still asking.
+    let mut rooms = Rooms::new(
+        Limits {
+            age_ms: 30_000,
+            ..Limits::default()
+        },
+        counting(),
+    )
+    .unwrap();
+    rooms
+        .add_module(
+            "p",
+            &wat::parse_str(ECHO.replace("(global.set $left (local.get 1))", "(unreachable)"))
+                .unwrap(),
+        )
+        .unwrap();
+    let a = seat(&rooms.join(0, "p", &asking("", b"")).unwrap());
+    let mut now = 0;
+    while now <= 30_000 {
+        now += idle / 2;
+        let _ = rooms.sync(now, "p", &with(&a.ticket, b""));
+    }
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (0, 0, 0));
+}
+
+#[test]
+fn whoever_asks_for_any_room_is_not_stopped_by_one_that_fails() {
+    // A module that fails when its second player comes in.
+    let fails = ECHO.replace(
+        "(func (export \"room_join\") (param i64 i32 i32) (result i32)",
+        "(func (export \"room_join\") (param i64 i32 i32) (result i32)
+           (if (i32.eq (global.get $players) (i32.const 1)) (then (unreachable)))",
+    );
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms
+        .add_module("p", &wat::parse_str(fails).unwrap())
+        .unwrap();
+    let a = seat(&rooms.join(0, "p", &asking("", b"")).unwrap());
+    // The second is put in a room of its own: the first room failed
+    // taking it and is closed, with the first player in it.
+    let b = seat(&rooms.join(1, "p", &asking("", b"")).unwrap());
+    assert_eq!(b.slot, 0);
+    assert_ne!(b.code, a.code);
+    assert_eq!(
+        rooms.sync(2, "p", &with(&a.ticket, b"")),
+        Err(Refusal::Gone)
+    );
+    assert_eq!(
+        heard(&rooms.sync(2, "p", &with(&b.ticket, b"")).unwrap()).slot,
+        0
+    );
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (1, 1, 1));
+    // By name there is no next room to try: the failure is said.
+    seat(&rooms.join(3, "p", &asking("named", b"")).unwrap());
+    assert!(matches!(
+        rooms.join(4, "p", &asking("named", b"")),
+        Err(Refusal::Broken(_))
+    ));
 }

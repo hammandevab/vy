@@ -15,6 +15,7 @@
 
 use crate::Reply;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 use vy_room::{Limits, Refusal, Rooms};
@@ -24,7 +25,7 @@ pub const ROOM_PREFIX: &str = "/_vy/room/";
 /// What a room module's file name ends with, after the page's name and a dot.
 pub const ROOM_EXTENSION: &str = "room.wasm";
 
-/// The most bytes of a request body that are read: a ticket and what a
+/// The most bytes a room request's body may have: a ticket and what a
 /// page may say to its module.
 pub fn max_body(limits: &Limits) -> usize {
     vy_room::TICKET + 1 + vy_room::MAX_CODE + limits.ask_bytes
@@ -32,11 +33,15 @@ pub fn max_body(limits: &Limits) -> usize {
 
 /// A site's rooms.
 pub(crate) struct Hosted {
-    rooms: Mutex<Rooms>,
+    /// Nothing until the first room module is added: a site without
+    /// rooms builds no engine and asks for no randomness.
+    rooms: Mutex<Option<Rooms>>,
     /// Pages whose room module was refused, and why.
     refused: Mutex<HashMap<String, String>>,
     started: Instant,
-    max_body: usize,
+    limits: Limits,
+    /// Requests to come in, to ask and to leave that were answered.
+    answered: AtomicU64,
 }
 
 fn text(status: u16, body: &str) -> Reply {
@@ -49,8 +54,26 @@ fn text(status: u16, body: &str) -> Reply {
 }
 
 impl Hosted {
-    /// No rooms yet. Tickets and seeds come from the operating system.
-    pub(crate) fn new() -> Result<Hosted, String> {
+    /// No rooms yet.
+    pub(crate) fn new() -> Hosted {
+        Hosted {
+            rooms: Mutex::new(None),
+            refused: Mutex::new(HashMap::new()),
+            started: Instant::now(),
+            limits: Limits::default(),
+            answered: AtomicU64::new(0),
+        }
+    }
+
+    fn rooms(&self) -> std::sync::MutexGuard<'_, Option<Rooms>> {
+        // A request that panicked with the lock held must not take every
+        // later one with it: the rooms are as that request left them.
+        self.rooms.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The rooms of a site that has some. Tickets and seeds come from the
+    /// operating system.
+    fn open(limits: Limits) -> Result<Rooms, String> {
         let mut probe = [0u8; 8];
         getrandom::getrandom(&mut probe).map_err(|e| format!("no randomness: {e}"))?;
         let random = Box::new(|out: &mut [u8]| {
@@ -60,45 +83,38 @@ impl Hosted {
                 std::process::abort();
             }
         });
-        let limits = Limits::default();
-        let rooms = Rooms::new(limits, random).map_err(|e| e.to_string())?;
-        Ok(Hosted {
-            rooms: Mutex::new(rooms),
-            refused: Mutex::new(HashMap::new()),
-            started: Instant::now(),
-            max_body: max_body(&limits),
-        })
-    }
-
-    fn rooms(&self) -> std::sync::MutexGuard<'_, Rooms> {
-        // A request that panicked with the lock held must not take every
-        // later one with it: the rooms are as that request left them.
-        self.rooms.lock().unwrap_or_else(|e| e.into_inner())
+        Rooms::new(limits, random).map_err(|e| e.to_string())
     }
 
     /// Let `page` have rooms run by `wasm`. A module that is refused is
     /// remembered with the reason.
     pub(crate) fn add(&self, page: &str, wasm: &[u8]) -> Result<(), String> {
-        match self.rooms().add_module(page, wasm) {
-            Ok(()) => Ok(()),
-            Err(why) => {
-                self.refused
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(page.to_string(), why.0.clone());
-                Err(why.0)
-            }
+        let mut rooms = self.rooms();
+        let added = match rooms.as_mut() {
+            Some(rooms) => rooms.add_module(page, wasm).map_err(|why| why.0),
+            None => Self::open(self.limits).and_then(|mut new| {
+                new.add_module(page, wasm).map_err(|why| why.0)?;
+                *rooms = Some(new);
+                Ok(())
+            }),
+        };
+        if let Err(why) = &added {
+            self.refused
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(page.to_string(), why.clone());
         }
+        added
     }
 
     /// The pages that have rooms, in order.
     pub(crate) fn pages(&self) -> Vec<String> {
-        self.rooms().pages()
+        self.rooms().as_ref().map(Rooms::pages).unwrap_or_default()
     }
 
-    /// The most bytes of a body worth reading.
+    /// The most bytes a room request's body may have.
     pub(crate) fn max_body(&self) -> usize {
-        self.max_body
+        max_body(&self.limits)
     }
 
     /// Answer a request under [`ROOM_PREFIX`]: `rest` is the path after
@@ -125,19 +141,20 @@ impl Hosted {
                 return text(500, &format!("room module refused: {why}"));
             }
             let mut rooms = self.rooms();
-            if !rooms.has(rest) {
+            let Some(rooms) = rooms.as_mut().filter(|rooms| rooms.has(rest)) else {
                 return text(404, "the page has no rooms");
-            }
+            };
             rooms.sweep(now);
             let census = rooms.census();
             return text(
                 200,
                 &format!(
-                    "rooms on this server: {} of {}\nplayers on this server: {}\nrooms that failed: {}",
+                    "rooms on this server: {} of {}\nplayers on this server: {}\nrooms that failed: {}\nrequests answered: {}",
                     census.rooms,
                     rooms.limits().rooms,
                     census.players,
-                    census.broken
+                    census.broken,
+                    self.answered.load(Ordering::Relaxed)
                 ),
             );
         }
@@ -150,10 +167,13 @@ impl Hosted {
         if !has_page(page) {
             return text(404, "not found");
         }
-        if body.len() > self.max_body {
+        if body.len() > self.max_body() {
             return text(413, "body too large");
         }
         let mut rooms = self.rooms();
+        let Some(rooms) = rooms.as_mut() else {
+            return text(404, "the page has no rooms");
+        };
         let answer = match verb {
             "join" => rooms.join(now, page, body),
             "sync" => rooms.sync(now, page, body),
@@ -161,8 +181,11 @@ impl Hosted {
             _ => return text(404, "not found"),
         };
         match answer {
-            Ok(bytes) => Reply::new(200, bytes, "application/octet-stream")
-                .header("Cache-Control", "no-store"),
+            Ok(bytes) => {
+                self.answered.fetch_add(1, Ordering::Relaxed);
+                Reply::new(200, bytes, "application/octet-stream")
+                    .header("Cache-Control", "no-store")
+            }
             Err(refusal) => {
                 if let Refusal::Broken(why) = &refusal {
                     eprintln!("room of {page} failed: {why}");

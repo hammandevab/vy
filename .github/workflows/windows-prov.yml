@@ -89,7 +89,9 @@ jobs:
           done
           # Arena talar med sin server, så den öppnas från en adress och
           # inte som en fil: en sajt för vy-serve på den här datorn, där
-          # ingen DNS-post krävs (SPEC-7.4.5). Porten är byggets egen, så
+          # ingen DNS-post krävs (SPEC-7.4.5). Adressen är 127.0.0.1, där
+          # servern lyssnar; localhost kan Windows slå upp till ::1.
+          # Porten är byggets egen, så
           # att klienten inte har en annan nyckel pinnad för adressen från
           # ett tidigare provbygge (SPEC-7.4.2): varje bygge signerar med
           # en ny nyckel.
@@ -97,7 +99,7 @@ jobs:
           mkdir -p stage/arena-sajt
           target/release/vy-publish.exe build --manifest conformance/manifests/arena.json \
             --module target/wasm/arena.wasm --key "$key" --out stage/arena-sajt/arena.vyp \
-            --origin "http://localhost:$port"
+            --origin "http://127.0.0.1:$port"
           target/release/vy-publish.exe pubkey --key "$key" --out stage/arena-sajt/dev.key.pub > /dev/null
           cp target/rooms/arena.wasm stage/arena-sajt/arena.room.wasm
           printf '%s\r\n' "$port" > stage/arena-sajt/port.txt
@@ -135,22 +137,66 @@ jobs:
           echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
       # Arena from its own server on this machine, as the .cmd starts it:
       # the client fetches the page, the page asks for a room and then
-      # asks the room, and the server's log says that it did.
+      # asks the room. The server writes no line for a question it answers
+      # (a player asks many times a second); its status page counts them.
       - name: Arena opens from its server and comes in to a room
         run: |
           port=$(tr -d '\r\n' < stage/arena-sajt/port.txt)
           stage/vy-serve.exe --dir stage/arena-sajt --port "$port" --bind 127.0.0.1 \
-            --host-name "localhost:$port" --public-key stage/arena-sajt/dev.key.pub > serve.log 2>&1 &
+            --host-name "127.0.0.1:$port" --public-key stage/arena-sajt/dev.key.pub > serve.log 2>&1 &
           server=$!
-          sleep 2
+          for _ in $(seq 20); do
+            curl -fsS -o /dev/null "http://127.0.0.1:$port/_vy/room/arena" && break
+            sleep 1
+          done
           grep -q "rooms for: arena" serve.log || { cat serve.log; echo "::error::the server has no rooms for arena"; exit 1; }
-          curl -fsS "http://localhost:$port/_vy/room/arena"
-          stage/vy-shell.exe --screenshot arena.png --size 1280x800 --ticks 6000 "vy://localhost:$port/arena"
+          curl -fsS "http://127.0.0.1:$port/_vy/room/arena"
+          stage/vy-shell.exe --screenshot arena.png --size 1280x800 --ticks 6000 "vy://127.0.0.1:$port/arena"
           [ -s arena.png ] || { echo "::error::no screenshot arena.png"; exit 1; }
+          status=$(curl -fsS "http://127.0.0.1:$port/_vy/room/arena")
           kill "$server" || true
-          grep -q "POST /_vy/room/arena/join 200" serve.log || { cat serve.log; echo "::error::the page did not come in to a room"; exit 1; }
-          grep -q "POST /_vy/room/arena/sync 200" serve.log || { cat serve.log; echo "::error::the page did not ask its room"; exit 1; }
-          echo "::notice title=windows-prov::Arena came in to a room on localhost:$port and asked it $(grep -c 'sync 200' serve.log) times"
+          printf '%s\n' "$status"
+          answered=$(printf '%s\n' "$status" | tr -d '\r' | sed -n 's/^requests answered: //p')
+          # One to come in and at least one question.
+          [ "${answered:-0}" -ge 2 ] || { cat serve.log; echo "::error::the page did not come in to a room and ask it"; exit 1; }
+          echo "::notice title=windows-prov::Arena came in to a room on 127.0.0.1:$port: the server answered $answered requests"
+      # "Spela Arena.cmd" itself, as cmd.exe runs it, twice. The first time
+      # no server is there: the file starts one, waits for it and opens the
+      # page. The second time the first window's log is held open, as a
+      # first window holds it: the file finds the server, starts no other,
+      # and writes a log of its own. VY_PROV_ARGS makes the client take a
+      # picture and end instead of opening a window.
+      - name: Spela Arena.cmd starts one server and gives each window its log
+        shell: cmd
+        run: |
+          cd stage
+          set /p PORT=<arena-sajt\port.txt
+          taskkill /im vy-serve.exe /f >nul 2>&1
+          set VY_PROV_ARGS=--screenshot ..\arena-fonster-1.png --size 1280x800 --ticks 600
+          call "Spela Arena.cmd"
+          if errorlevel 1 (echo ::error::the first window failed & type vy-logg-arena.txt & exit /b 1)
+          if not exist ..\arena-fonster-1.png (echo ::error::no picture from the first window & exit /b 1)
+          if not exist vy-logg-arena.txt (echo ::error::no log from the first window & exit /b 1)
+          start "" /b cmd /c "ping -n 60 127.0.0.1 2>vy-logg-arena.txt >nul" >nul 2>&1
+          ping -n 3 127.0.0.1 >nul
+          set VY_PROV_ARGS=--screenshot ..\arena-fonster-2.png --size 1280x800 --ticks 600
+          call "Spela Arena.cmd"
+          if errorlevel 1 (echo ::error::the second window failed & type vy-logg-arena-2.txt & exit /b 1)
+          if not exist ..\arena-fonster-2.png (echo ::error::no picture from the second window & exit /b 1)
+          if not exist vy-logg-arena-2.txt (echo ::error::the second window has no log of its own & exit /b 1)
+          set SERVERS=0
+          for /f %%n in ('tasklist /fi "imagename eq vy-serve.exe" /nh ^| find /c "vy-serve.exe"') do set SERVERS=%%n
+          if not "%SERVERS%"=="1" (echo ::error::%SERVERS% servers are running and not one & exit /b 1)
+          curl.exe -fsS http://127.0.0.1:%PORT%/_vy/room/arena > ..\arena-status.txt
+          if errorlevel 1 (echo ::error::the server the file started does not answer & exit /b 1)
+          type ..\arena-status.txt
+          taskkill /im vy-serve.exe /f >nul
+          taskkill /im ping.exe /f >nul 2>&1
+          ping -n 2 127.0.0.1 >nul
+          del vy-logg-arena.txt vy-logg-arena-2.txt 2>nul
+          findstr /r /c:"requests answered: [2-9]" /c:"requests answered: [1-9][0-9]" ..\arena-status.txt >nul
+          if errorlevel 1 (echo ::error::two windows came in to no room & exit /b 1)
+          echo ::notice title=windows-prov::Spela Arena.cmd twice: one server, two logs, two windows in a room
       # What the .cmd leans on, as cmd.exe runs a batch file: a windowed
       # vy-shell.exe writes to a stderr redirected to a file, and the batch
       # file waits for it to end before it reads the file.
@@ -242,4 +288,6 @@ jobs:
             hopp3d.png
             tassar.png
             arena.png
+            arena-fonster-1.png
+            arena-fonster-2.png
           retention-days: 14

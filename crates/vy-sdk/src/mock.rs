@@ -331,16 +331,8 @@ impl MockHost {
     }
 
     fn refuse(&mut self, name: &str, code: i32) {
-        let n = match code {
-            err::E_DENIED => "E_DENIED",
-            err::E_ARG => "E_ARG",
-            err::E_DL_STATE => "E_DL_STATE",
-            err::E_DL_FULL => "E_DL_FULL",
-            err::E_DL_CLIP => "E_DL_CLIP",
-            err::E_RESOURCE => "E_RESOURCE",
-            err::E_STYLE => "E_STYLE",
-            _ => "E_UNKNOWN",
-        };
+        // Every code by the name the SDK gives it.
+        let n = crate::error::VyError::from_code(code).map_or("OK", crate::error::VyError::name);
         self.refusals.push(alloc::format!("{name}: {n}"));
     }
 
@@ -915,6 +907,7 @@ impl MockHost {
             return err::E_ARG;
         }
         if self.fetches.len() >= vy_abi::limits::MAX_OPEN_FETCHES as usize {
+            self.refuse("fetch_begin", err::E_RATE);
             return err::E_RATE;
         }
         self.last_fetch += 1;
@@ -952,6 +945,13 @@ impl MockHost {
         let Some(answer) = &f.answer else {
             return err::E_ARG;
         };
+        if dst.is_empty() {
+            // As the host: nothing can be read into no buffer, and the
+            // request stays open (it is the read that returns 0 at the
+            // end of the body that closes it).
+            self.refuse("fetch_read", err::E_ARG);
+            return err::E_ARG;
+        }
         let n = (answer.len() - f.read).min(dst.len());
         dst[..n].copy_from_slice(&answer[f.read..f.read + n]);
         f.read += n;

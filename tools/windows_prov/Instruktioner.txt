@@ -134,11 +134,13 @@ den. Ingenting lämnar datorn.
 - W A S D eller piltangenterna springer, pekaren siktar, vänster musknapp
   skjuter.
 - Tryck B för att lägga till en bot och N för att ta bort en. Med en bot
-  eller fler börjar en runda.
+  eller fler börjar en runda. En bot som står kvar i en pågående runda tas
+  inte bort; N tar då den som redan är ute, eller ingen.
 - Dubbelklicka på "Spela Arena.cmd" en gång till för att få ett fönster
-  till: en spelare till i samma rum.
+  till: en spelare till i samma rum. Servern startas bara första gången.
 - Stäng fönstret "Vy-server Arena" när du har spelat klart.
 
 Det jag vill veta: känns figuren som att den lyder tangenterna direkt? Hackar
 något? Står det "Servern svarar inte" någon gång? Skicka gärna filen
-vy-logg-arena.txt om något ser fel ut.
+vy-logg-arena.txt om något ser fel ut (det andra fönstrets logg heter
+vy-logg-arena-2.txt).

@@ -82,6 +82,12 @@ fn main() -> ExitCode {
     if !rooms.is_empty() {
         eprintln!("rooms for: {}", rooms.join(", "));
     }
+    // A page finds its rooms only at an address it was signed to reach
+    // (`vy-publish build --origin`): said here, to be compared with the
+    // address this server is reached at.
+    for page in &rooms {
+        eprintln!("{page} may reach: {}", handle.site().page_reaches(page));
+    }
     for (page, why) in handle.site().refused_room_modules() {
         eprintln!("warning: {page}.{}: {why}", vy_serve::ROOM_EXTENSION);
     }

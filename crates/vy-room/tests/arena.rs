@@ -153,10 +153,9 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
     println!("the dearest call: {} fuel", census.peak_fuel);
 }
 
-/// One player and nine bots; the player's page asks, stays away for
-/// `gap` ms, asks, stays away as long again and asks. What the dearest
-/// call cost.
-fn caught_up(gap: u64, limits: Limits) -> u64 {
+/// One player and nine bots; the player's page asks every `gap` ms and
+/// no oftener, `calls` times. What the dearest call cost, and when.
+fn caught_up(gap: u64, limits: Limits, calls: u64) -> (u64, u64) {
     let mut rooms = Rooms::new(limits, counting()).unwrap();
     rooms.add_module("arena", &module()).unwrap();
     let answer = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
@@ -166,30 +165,109 @@ fn caught_up(gap: u64, limits: Limits) -> u64 {
     rooms
         .sync(10, "arena", &[ticket, &ask[..n]].concat())
         .unwrap();
-    // Into the first round, where the most happens.
-    let start = gap;
     let n = wire::write_ask(0, &[], &mut ask);
-    rooms
-        .sync(start, "arena", &[ticket, &ask[..n]].concat())
-        .unwrap();
-    let answer = rooms
-        .sync(start + gap, "arena", &[ticket, &ask[..n]].concat())
-        .unwrap();
-    let mut world = wire::World::new();
-    let head = wire::read_view(&answer, &mut world).unwrap();
-    assert_eq!(head.now, (start + gap) as i64);
-    assert_eq!(world.n_fig, 10);
-    // The dearest call so far is one of the two that caught up `gap` ms.
-    rooms.census().peak_fuel
+    let (mut dearest, mut when) = (0, 0);
+    for call in 1..=calls {
+        let before = rooms.census().peak_fuel;
+        let answer = rooms
+            .sync(call * gap, "arena", &[ticket, &ask[..n]].concat())
+            .unwrap();
+        let mut world = wire::World::new();
+        let head = wire::read_view(&answer, &mut world).unwrap();
+        assert_eq!(head.now, (call * gap) as i64);
+        assert_eq!(world.n_fig, 10);
+        // The peak is the dearest call so far: it moves when this call
+        // was dearer than every one before it.
+        let peak = rooms.census().peak_fuel;
+        if peak > before && call > 1 {
+            (dearest, when) = (peak, call * gap);
+        }
+    }
+    assert_eq!(rooms.census().broken, 0);
+    (dearest.max(rooms.census().peak_fuel), when)
 }
 
 #[test]
 fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
-    // A player that has not asked for `idle_ms` has left, so no call
-    // catches up more than that. A full room of bots at it all the while
-    // is the most there is to catch up.
+    // A room is never more behind than `idle_ms`: a player that has not
+    // asked for that long has left, and a room whose players have all
+    // gone quiet is let go without a call. A full room of bots at it all
+    // the while is the most there is to catch up, and here it is caught
+    // up that much at a time through ten minutes of matches.
     let limits = Limits::default();
-    let spent = caught_up(limits.idle_ms, limits);
-    println!("{} ms at once: {spent} fuel", limits.idle_ms);
-    assert!(spent < limits.fuel / 4, "{spent} of {}", limits.fuel);
+    let (spent, when) = caught_up(limits.idle_ms, limits, 60);
+    println!(
+        "{} ms at once: at most {spent} fuel, at {when} ms",
+        limits.idle_ms
+    );
+    assert!(spent < limits.fuel / 3, "{spent} of {}", limits.fuel);
+}
+
+#[test]
+fn nothing_a_player_sends_closes_an_arena_room() {
+    // The server takes more than Arena's module does (512 bytes against
+    // 256). What is in between, in a name or in a question, with a ticket
+    // or without, is refused to whoever sent it; the room and the others
+    // in it are as they were (granskning 0047, fynd 2).
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let ada = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
+    let bo = rooms.join(0, "arena", &join_body(b"Bo")).unwrap();
+    let mut ask = [0u8; wire::MAX_ASK];
+    let n = wire::write_ask(0, &[], &mut ask);
+    let question = [&ada[..TICKET], &ask[..n]].concat();
+    let before = rooms.sync(100, "arena", &question).unwrap();
+    for len in [257usize, 300, 512] {
+        let long = vec![b'x'; len];
+        assert_eq!(
+            rooms.join(200, "arena", &join_body(&long)),
+            Err(vy_room::Refusal::Malformed),
+            "a name of {len} bytes"
+        );
+        assert_eq!(
+            rooms.sync(200, "arena", &[&bo[..TICKET], &long[..]].concat()),
+            Err(vy_room::Refusal::Malformed),
+            "a question of {len} bytes"
+        );
+    }
+    // The longest the module takes is taken.
+    assert!(rooms
+        .sync(
+            300,
+            "arena",
+            &[&bo[..TICKET], &[0u8; wire::MAX_ASK][..]].concat()
+        )
+        .is_ok());
+    let after = rooms.sync(400, "arena", &question).unwrap();
+    let (mut then, mut now) = (wire::World::new(), wire::World::new());
+    wire::read_view(&before, &mut then).unwrap();
+    wire::read_view(&after, &mut now).unwrap();
+    assert_eq!((then.n_fig, now.n_fig), (2, 2));
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (1, 2, 0));
+}
+
+#[test]
+fn an_arena_room_left_for_minutes_is_let_go_and_not_counted_as_failed() {
+    // One player and nine bots, and then the tab is closed. The next
+    // request to the server comes five minutes later (granskning 0047,
+    // fynd 6): the room is let go without being caught up.
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let ada = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
+    let mut ask = [0u8; wire::MAX_ASK];
+    let n = wire::write_ask(0, &[Input::AddBot; 9], &mut ask);
+    rooms
+        .sync(10, "arena", &[&ada[..TICKET], &ask[..n]].concat())
+        .unwrap();
+    let dearest = rooms.census().peak_fuel;
+    let bo = rooms.join(300_000, "arena", &join_body(b"Bo")).unwrap();
+    assert_eq!(bo[TICKET], 0, "a room of its own");
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (1, 1, 0));
+    assert!(
+        census.peak_fuel < dearest + 1_000_000,
+        "five minutes were not caught up: {} fuel",
+        census.peak_fuel
+    );
 }

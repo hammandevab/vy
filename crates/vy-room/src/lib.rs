@@ -64,6 +64,9 @@ pub struct Limits {
     pub module_bytes: usize,
     /// Bytes of a room's memory.
     pub memory_bytes: usize,
+    /// Entries of a room's table: memory of the server's that the cap on
+    /// the module's own memory does not count.
+    pub table_entries: usize,
     /// Fuel for one call into a module: about one unit per instruction.
     pub fuel: u64,
     /// Bytes of what a player sends the module in one request.
@@ -85,8 +88,9 @@ impl Default for Limits {
             players: 16,
             module_bytes: 4 << 20,
             memory_bytes: 16 << 20,
+            table_entries: 1 << 16,
             fuel: 100_000_000,
-            ask_bytes: 1024,
+            ask_bytes: 512,
             view_bytes: 64 << 10,
             idle_ms: 10_000,
             age_ms: 6 * 60 * 60 * 1000,
@@ -228,6 +232,7 @@ impl Machine {
     ) -> Result<Self, String> {
         let store_limits = StoreLimitsBuilder::new()
             .memory_size(limits.memory_bytes)
+            .table_elements(limits.table_entries)
             .instances(1)
             .memories(1)
             .tables(1)
@@ -291,10 +296,12 @@ impl Machine {
     }
 
     /// Write `bytes` where the module says a question of that length goes.
-    /// The address and length to pass on.
-    fn give(&mut self, bytes: &[u8]) -> Result<(i32, i32), String> {
+    /// The address and length to pass on; `None` when the module has no
+    /// room for a question that long. That is the module's answer to
+    /// whoever asked, not a fault of the room's.
+    fn give(&mut self, bytes: &[u8]) -> Result<Option<(i32, i32)>, String> {
         if bytes.is_empty() {
-            return Ok((0, 0));
+            return Ok(Some((0, 0)));
         }
         let len = i32::try_from(bytes.len()).map_err(|_| "too long")?;
         self.refuel()?;
@@ -303,23 +310,27 @@ impl Machine {
             .call(&mut self.store, len)
             .map_err(|e| format!("room_alloc: {e:#}"))?;
         if ptr == 0 {
-            return Err(format!("room_alloc gives no room for {len} bytes"));
+            return Ok(None);
         }
         self.memory
             .write(&mut self.store, ptr as u32 as usize, bytes)
             .map_err(|_| format!("room_alloc points outside the memory ({ptr})"))?;
-        Ok((ptr, len))
+        Ok(Some((ptr, len)))
     }
 
-    fn join(&mut self, now: i64, payload: &[u8]) -> Result<i32, String> {
-        let (ptr, len) = self.give(payload)?;
+    /// The place the module gives; `None` when what the player sent is
+    /// longer than the module takes.
+    fn join(&mut self, now: i64, payload: &[u8]) -> Result<Option<i32>, String> {
+        let Some((ptr, len)) = self.give(payload)? else {
+            return Ok(None);
+        };
         self.refuel()?;
         let slot = self
             .join
             .call(&mut self.store, (now, ptr, len))
             .map_err(|e| format!("room_join: {e:#}"))?;
         self.spent();
-        Ok(slot)
+        Ok(Some(slot))
     }
 
     fn leave(&mut self, now: i64, slot: i32) -> Result<(), String> {
@@ -331,14 +342,18 @@ impl Machine {
         Ok(())
     }
 
+    /// The module's answer; `None` when what the player sent is longer
+    /// than the module takes.
     fn sync(
         &mut self,
         now: i64,
         slot: i32,
         payload: &[u8],
         most: usize,
-    ) -> Result<Vec<u8>, String> {
-        let (ptr, len) = self.give(payload)?;
+    ) -> Result<Option<Vec<u8>>, String> {
+        let Some((ptr, len)) = self.give(payload)? else {
+            return Ok(None);
+        };
         self.refuel()?;
         let at = self
             .sync
@@ -353,7 +368,7 @@ impl Machine {
         self.memory
             .read(&self.store, ptr, &mut view)
             .map_err(|_| format!("room_sync points outside the memory ({ptr}, {len})"))?;
-        Ok(view)
+        Ok(Some(view))
     }
 }
 
@@ -505,20 +520,36 @@ impl Rooms {
     /// Let go of the players who have been away too long and the rooms
     /// that are empty or too old. Called by every request, and does its
     /// work at most four times a second.
+    ///
+    /// A room where nobody has asked for the idle time, or that has had
+    /// its time, is let go without a call into its module: there is
+    /// nobody to tell, and the call would have to catch up all the time
+    /// nobody asked. A player is said to have left only in a room where
+    /// someone else still asks, and that room is at most the idle time
+    /// behind.
     pub fn sweep(&mut self, now: u64) {
         if now < self.swept + 250 && now >= self.swept {
             return;
         }
         self.swept = now;
         let limits = self.limits;
+        let idle = |p: &Player| now.saturating_sub(p.seen) > limits.idle_ms;
         let mut i = 0;
         while i < self.rooms.len() {
             let room = &mut self.rooms[i];
+            let old = now.saturating_sub(room.opened) > limits.age_ms;
+            if old || room.players.iter().all(idle) {
+                let room = self.rooms.swap_remove(i);
+                for p in &room.players {
+                    self.tickets.remove(&p.ticket);
+                }
+                continue;
+            }
             let clock = room.clock(now);
             let mut failed = false;
             let mut k = 0;
             while k < room.players.len() {
-                if now.saturating_sub(room.players[k].seen) <= limits.idle_ms {
+                if !idle(&room.players[k]) {
                     k += 1;
                     continue;
                 }
@@ -528,11 +559,6 @@ impl Rooms {
             }
             if failed {
                 self.close_broken(i);
-            } else if room.players.is_empty() || now.saturating_sub(room.opened) > limits.age_ms {
-                let room = self.rooms.swap_remove(i);
-                for p in &room.players {
-                    self.tickets.remove(&p.ticket);
-                }
             } else {
                 i += 1;
             }
@@ -598,7 +624,9 @@ impl Rooms {
         }
         let clock = room.clock(now);
         let slot = match room.machine.join(clock, payload) {
-            Ok(slot) => slot,
+            Ok(Some(slot)) => slot,
+            // Longer than the module takes: a no to whoever asked.
+            Ok(None) => return Err(Refusal::Malformed),
             Err(why) => {
                 self.close_broken(index);
                 return Err(Refusal::Broken(why));
@@ -665,28 +693,41 @@ impl Rooms {
                 let Some(index) = self.rooms.iter().position(|r| r.id == id) else {
                     continue;
                 };
-                if let Some(answer) = self.seat(now, index, payload)? {
-                    return Ok(answer);
+                match self.seat(now, index, payload) {
+                    Ok(Some(answer)) => return Ok(answer),
+                    // Full, or it failed and is closed: the next one.
+                    Ok(None) | Err(Refusal::Broken(_)) => continue,
+                    Err(other) => return Err(other),
                 }
             }
             let code = self.new_code(page);
             let index = self.open_room(now, page, code, true)?;
-            return self.seat(now, index, payload)?.ok_or(Refusal::Full);
+            return self.seat_in_new(now, index, payload);
         }
-        let index = match self
+        match self
             .rooms
             .iter()
             .position(|r| r.page == page && r.code == code)
         {
-            Some(index) => index,
-            None => self.open_room(now, page, code, false)?,
-        };
-        let seated = self.seat(now, index, payload)?;
-        if seated.is_none() && self.rooms.get(index).is_some_and(|r| r.players.is_empty()) {
-            // A room opened for a player its module would not have.
-            self.rooms.swap_remove(index);
+            Some(index) => self.seat(now, index, payload)?.ok_or(Refusal::Full),
+            None => {
+                let index = self.open_room(now, page, code, false)?;
+                self.seat_in_new(now, index, payload)
+            }
         }
-        seated.ok_or(Refusal::Full)
+    }
+
+    /// Seat a player in the room just opened at `index`. A room opened
+    /// for a player it did not take is not kept.
+    fn seat_in_new(&mut self, now: u64, index: usize, payload: &[u8]) -> Result<Vec<u8>, Refusal> {
+        let id = self.rooms[index].id;
+        let seated = self.seat(now, index, payload);
+        if !matches!(seated, Ok(Some(_))) {
+            if let Some(i) = self.rooms.iter().position(|r| r.id == id) {
+                self.rooms.swap_remove(i);
+            }
+        }
+        seated?.ok_or(Refusal::Full)
     }
 
     /// The room and the player a ticket is for.
@@ -734,7 +775,9 @@ impl Rooms {
         p.seen = now;
         let slot = p.slot;
         match room.machine.sync(clock, slot, payload, limits.view_bytes) {
-            Ok(view) => Ok(view),
+            Ok(Some(view)) => Ok(view),
+            // Longer than the module takes: a no to whoever asked.
+            Ok(None) => Err(Refusal::Malformed),
             Err(why) => {
                 self.close_broken(index);
                 Err(Refusal::Broken(why))

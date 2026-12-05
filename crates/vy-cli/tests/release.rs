@@ -410,6 +410,52 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         published,
         ["VY_SITE_ORIGIN=\"$origin\" tools/publish_site.sh /srv $key; \\"]
     );
+    // The origin the image's site is built for: the one given, else the
+    // host name Railway gives the build, else none, and then the build
+    // says so (granskning 0047, fynd 11). The Dockerfile's own line, run
+    // by sh.
+    let line = docker
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("origin="))
+        .expect("the Dockerfile sets origin")
+        .trim_end_matches('\\')
+        .trim()
+        .to_string();
+    for (given, railway, want) in [
+        (None, None, ""),
+        (None, Some("vy.up.railway.app"), "https://vy.up.railway.app"),
+        (
+            Some(""),
+            Some("vy.up.railway.app"),
+            "https://vy.up.railway.app",
+        ),
+        (
+            Some("https://vy.example"),
+            Some("vy.up.railway.app"),
+            "https://vy.example",
+        ),
+        (Some("http://localhost:8099"), None, "http://localhost:8099"),
+        (Some(""), Some(""), ""),
+    ] {
+        let mut sh = Command::new("sh");
+        sh.args(["-eu", "-c", &format!("{line} printf %s \"$origin\"")])
+            .env_remove("VY_SITE_ORIGIN")
+            .env_remove("RAILWAY_PUBLIC_DOMAIN");
+        // An ARG without a value is an empty variable in the RUN.
+        sh.env("VY_SITE_ORIGIN", given.unwrap_or(""));
+        sh.env("RAILWAY_PUBLIC_DOMAIN", railway.unwrap_or(""));
+        assert_eq!(
+            run("the Dockerfile's origin", &mut sh),
+            want,
+            "{given:?} {railway:?}"
+        );
+    }
+    assert!(
+        docker.contains("echo \"site origin: $origin\"")
+            && docker.contains("echo \"site origin: none given"),
+        "the build does not say which origin it took"
+    );
     assert!(!docker.contains("VY_SITE_AHEAD="), "the image names a page");
     for name in ["release.yml", "macos-app.yml"] {
         assert!(
@@ -453,6 +499,7 @@ fn the_site_script_publishes_what_it_lists() {
         "target/release",
         "target/wasm",
         "target/rooms",
+        "modules/arena/room",
     ] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
@@ -481,6 +528,8 @@ fn the_site_script_publishes_what_it_lists() {
     )
     .unwrap();
     std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
+    // Left behind by a page that has no room module any more.
+    std::fs::write(dir.join("target/rooms/hello.wasm"), b"old rules").unwrap();
     // A page ahead of its release: hello under a manifest that says 1.2.
     let hello = std::fs::read_to_string(dir.join("conformance/manifests/hello.json")).unwrap();
     assert!(hello.contains("\"abi\": \"1.0\""));
@@ -640,6 +689,14 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         [("arena".to_string(), "https://vy.example".to_string())]
     );
     assert_eq!(room_modules("out-ahead"), ["arena.room.wasm"]);
+
+    // A room module that is not built stops the script: a page is not
+    // published without the rules it asks for.
+    std::fs::remove_file(dir.join("target/rooms/arena.wasm")).unwrap();
+    let (ok, _, _) = site(None, "out-unbuilt");
+    assert!(!ok, "a site was published without Arena's room module");
+    assert!(!dir.join("out-unbuilt/arena.room.wasm").exists());
+    std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
 
     // A wrong name: nothing is asked of any tool and nothing is written.
     // Tassar is a wrong name too, since its ABI is released.

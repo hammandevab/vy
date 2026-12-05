@@ -885,6 +885,108 @@ fn names_are_cleaned() {
     let mut s = room(0, 1);
     let i = s.join(&[0xFF]).unwrap();
     assert_eq!(&s.fig[i].name[..s.fig[i].name_len as usize], b"Spelare");
+    // A long name is a name, wherever a character of it happens to
+    // fall: what comes before bytes that are no text is kept.
+    let long = "ååååååååååååååååååååååååå";
+    for cut in 1..long.len() {
+        let n = wire::clean_name(&long.as_bytes()[..cut], &mut out);
+        assert_eq!(n, (cut / 2).min(NAME / 2) * 2, "cut at {cut}");
+    }
+    let n = wire::clean_name(b"Ada\xFFLovelace", &mut out);
+    assert_eq!(&out[..n], b"Ada");
+    let i = s.join(&long.as_bytes()[..23]).unwrap();
+    assert_eq!(
+        &s.fig[i].name[..s.fig[i].name_len as usize],
+        "åååååå".as_bytes()
+    );
+}
+
+#[test]
+fn who_leaves_takes_its_shots_and_its_mark_along() {
+    // 0 has hit 1 three times and has a fourth shot in the air when it
+    // leaves, and someone else comes in at its place. The shot is gone,
+    // and whoever puts 1 out now, the newcomer did not.
+    let mut s = room(3, 5);
+    s.advance(COUNTDOWN);
+    let now = s.t;
+    for (i, x) in [(0usize, -22), (1, -18), (2, 20)] {
+        s.fig[i].p = (x * M, -22 * M);
+        s.fig[i].t = now;
+    }
+    s.input(
+        0,
+        Input::Trigger {
+            on: true,
+            aim: (1, 0),
+        },
+    );
+    let flight = i64::from((4 * M - REACH) / SHOT_SPEED) + 1;
+    s.advance(now + 1 + 2 * COOLDOWN + flight);
+    assert_eq!(s.fig[1].hp, FULL - 3 * DAMAGE);
+    assert_eq!(s.fig[1].last_hit, 0);
+    // The fourth is fired and on its way.
+    s.advance(now + 1 + 3 * COOLDOWN + 1);
+    assert_eq!(s.n_shots, 1);
+    s.leave(0);
+    assert_eq!(s.n_shots, 0);
+    assert_eq!(s.fig[1].last_hit, NOBODY);
+    assert_eq!(s.join(b"Ny"), Some(0));
+    s.advance(now + 1 + 3 * COOLDOWN + flight + 50);
+    assert!(s.fig[1].alive);
+    assert_eq!(s.fig[1].hp, FULL - 3 * DAMAGE);
+    assert_eq!(s.fig[0].outs, 0);
+    // The same for a bot that is taken away, and for one that gives its
+    // place to a player.
+    let mut s = room(1, 6);
+    for _ in 0..9 {
+        s.input(0, Input::AddBot);
+    }
+    s.advance(COUNTDOWN + 3_000);
+    assert_eq!(s.phase, Phase::Play);
+    assert!(s.n_shots > 0, "the bots are at it");
+    let gone = s.join(b"Ny").unwrap();
+    assert!(s.shots[..s.n_shots]
+        .iter()
+        .all(|shot| usize::from(shot.owner) != gone));
+    assert!(s.fig.iter().all(|f| usize::from(f.last_hit) != gone));
+}
+
+#[test]
+fn a_bot_that_stands_in_a_round_is_not_taken_out_of_it() {
+    let mut s = room(1, 7);
+    s.input(0, Input::AddBot);
+    s.input(0, Input::AddBot);
+    assert_eq!(s.present(), 3);
+    // Before the round, a bot goes when it is asked to.
+    s.input(0, Input::RemoveBot);
+    assert_eq!(s.present(), 2);
+    s.input(0, Input::AddBot);
+    s.advance(COUNTDOWN);
+    assert_eq!(s.phase, Phase::Play);
+    // In it, the two that stand stay: taking one away would be a way to
+    // decide the round.
+    let before = s.clone();
+    s.input(0, Input::RemoveBot);
+    assert_eq!(s.present(), 3);
+    assert_eq!(s.fig, before.fig);
+    // One that came in to watch goes first.
+    s.input(0, Input::AddBot);
+    assert_eq!(s.present(), 4);
+    s.input(0, Input::RemoveBot);
+    assert_eq!(s.present(), 3);
+    assert!(s.fig[1].bot && s.fig[2].bot && !s.fig[3].present);
+    // And one that has been put out.
+    s.fig[2].hp = 0;
+    s.fig[2].hp_t = s.t;
+    // By the definition: the engine was not told of a change made by hand.
+    s.tick();
+    assert!(!s.fig[2].alive);
+    assert_eq!(s.phase, Phase::Play, "two still stand");
+    s.input(0, Input::RemoveBot);
+    assert!(!s.fig[2].present && s.fig[1].present);
+    // The last bot stands, and stays.
+    s.input(0, Input::RemoveBot);
+    assert!(s.fig[1].present);
 }
 
 #[test]

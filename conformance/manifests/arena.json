@@ -1,11 +1,11 @@
 {
   "abi": "1.1",
   "name": "Arena",
-  "summary": "Exempelsida: ett spel för två till tio spelare i ett rum på servern, ritat genom 3D-lagret (ABI 1.1). Figurerna springer mellan väggar (WASD eller piltangenterna), siktar med pekaren och skjuter med knappen medan en ring krymper; den som står kvar sist vinner rundan, och en match är fem rundor. Rummets regler körs på servern, i en egen modul utan importer, och räknas bara när en spelare frågar. B lägger till en bot, så att en ensam spelare kan prova.",
+  "summary": "Exempelsida: ett spel för två till tio spelare i ett rum på servern, ritat genom 3D-lagret (ABI 1.1). Figurerna springer mellan väggar (WASD eller piltangenterna), siktar med pekaren och skjuter med knappen medan en ring krymper; den som står kvar sist vinner rundan, och en match är fem rundor. Rummets regler körs på servern, i en egen modul utan importer, och räknas bara när en spelare frågar. B lägger till en bot, så att en ensam spelare kan prova. Sidan måste få nå sin server: från en adress som inte har bekräftat sin nyckel (begränsat läge) går spelet inte att spela, och sidan säger det.",
   "lang": "sv",
   "memory_max": 128,
   "published": "2026-12-05",
   "capabilities": {"net": {"origins": ["http://localhost:8080"]}},
-  "fallback": "# Arena\n\nEtt spel för två till tio spelare i ett rum på servern: spring med WASD, sikta med pekaren, skjut med knappen. Ringen krymper, och den som står kvar sist vinner rundan. Sidan kräver en Vy-klient med ABI 1.1 (Vy 0.4.0 eller senare). Världen ritas av grafikkortet på Windows och Linux; på Mac visas den inte än.",
+  "fallback": "# Arena\n\nEtt spel för två till tio spelare i ett rum på servern: spring med WASD, sikta med pekaren, skjut med knappen. Ringen krymper, och den som står kvar sist vinner rundan. Sidan kräver en Vy-klient med ABI 1.1 (Vy 0.4.0 eller senare). Världen ritas av grafikkortet på Windows och Linux; på Mac visas den inte än. Spelet räknas på sidans server, och sidan når den bara från en adress som har bekräftat sin nyckel; från andra adresser går det inte att spela.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/arena"
 }

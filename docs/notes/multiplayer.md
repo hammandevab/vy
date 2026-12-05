@@ -11,12 +11,13 @@ Byggagentens noteringar för grenen `multiplayer`. Bakgrunden och vad som är ä
 | Regelmodul | `modules/arena/room` | reglerna bakom sex exporter, utan importer; 32 KB |
 | Rum | `crates/vy-room` | kör en regelmodul med bränsle och minnestak, bara när en spelare frågar |
 | Vägar | `crates/vy-serve` (`rooms.rs`) | `POST /_vy/room/<namn>/join`, `sync`, `leave`; `GET /_vy/room/<namn>` |
-| Sidan | `modules/arena` | ritar rummet genom 3D-lagret, frågar med `fetch_begin`; 63 KB |
+| Sidan | `modules/arena` | ritar rummet genom 3D-lagret, frågar med `fetch_begin`; 64 KB |
 | Publicering | `vy-publish build --origin`, `tools/publish_site.sh`, `Dockerfile` | sajtens origin i sidan, regelmodulen bredvid paketet |
 | Mock | `vy_sdk::mock` | håller en sidas anrop öppna så att ett test kan svara |
 | Konformans | `vy-cli conformance` | ett inspelat svar får vara byte (`hex`) |
 | Provbygge | `tools/windows_prov`, `windows-prov.yml` | Arena med en egen liten server på datorn |
 | CI | `ci.yml`, jobbet `server` | bygger serverns bild som Railway gör och låter ett rum ta en spelare |
+| HTTP-biblioteket | `vendor/tiny_http` | en kopia av `tiny_http` 0.12.0 med en rättning (`VY.md` där), efter granskning 0047 |
 
 Ingenting i klienten är ändrat, och ingen rad i `SPEC.md`.
 
@@ -37,7 +38,7 @@ Mätt i den här miljön, debugbyggen där inget annat sägs.
 | --- | --- |
 | En sekund av ett rum med tio figurer mitt i en runda | omkring 1,6 miljoner bränsle |
 | Det dyraste anropet i fyra minuters spel, frågat var 3–43 ms | 0,57 miljoner bränsle |
-| Tio sekunder ikapp på en gång, tio figurer | 16,1 miljoner bränsle (taket är 100) |
+| Tio sekunder ikapp på en gång, tio figurer, genom tio minuters matcher | som mest 24 miljoner bränsle (taket är 100); 16,1 i första rundan |
 | Svarstid för `sync` mot `vy-serve` på samma maskin (debug), 1 400 frågor | median 0,8 ms, sämst 14 ms |
 | Ett svar med världen, åtta figurer och tre skott | 655 byte |
 | Ett svar när inget har ändrats | 13 byte |
@@ -48,9 +49,15 @@ bara spelare, 4 om drygt åtta minuter med sju bottar, 3 där rummet frågas var
 
 ## Planterade fel
 
-Arton fel planterades i motorn, ett i taget (ett tick för sent för var och en av händelserna, en
-term bort ur var och en av sökningarna). Sexton fångades. De två som inte fångades ändrade inget
-utfall, och båda ledde till något:
+Jag planterade arton fel i motorn, ett i taget (ett tick för sent för var och en av händelserna,
+en term bort ur var och en av sökningarna), och mina tester fångade sexton. Det är min egen
+räkning och ingen annan har upprepat den. Granskaren planterade tjugofyra egna: mina tre
+jämförande tester fångade nitton, och tre av de fem som gick igenom var verkliga fel (ett skott
+som når en enhet för kort, ett skott som snuddar mellan första och andra steget, en figur som
+snuddar ringens kant ett enda steg). Koden hade inte de felen, men mina tester hade inte sett
+dem. Granskarens tester ligger nu i `modules/arena/rules/src/review.rs` och fångar alla tre.
+
+De två av mina arton som inte fångades ändrade inget utfall, och båda ledde till något:
 
 - Ringens skarv ett tick för sent: ticket vid skarven körs ändå, och det ser själv efter. Lämnat.
 - "Steget längs x blir fritt" medan figuren glider längs y: det kan aldrig inträffa före att hela
@@ -61,7 +68,10 @@ utfall, och båda ledde till något:
 ## Val jag gjorde
 
 - **Regelmodul i wasm från början**, inte regler inbyggda i servern. Det kostade en värd
-  (`vy-room`, 600 rader) men servern förblev allmän, och samma kontrakt gäller nästa spel.
+  (`vy-room`, drygt 800 rader) men servern förblev allmän, och samma kontrakt gäller nästa spel.
+  Det betyder också att `vy-serve` nu länkar `wasmtime` med dess kompilator: en statisk
+  filserver har fått en motor i sig. Motiveringen står i granskningssidan 0047. En sajt utan
+  rum bygger ingen motor (`a_site_without_rooms_builds_none`).
 - **Regelmodulen är en fil bredvid paketet**, inte en resurs i det. Ett manifestfält som pekar ut
   den avvisas av v0.4.0 (SPEC-4.3.3), och en resurs utan fält skulle bara vara en överenskommelse.
   Operatören lägger filen där; att binda den till signaturen är ägarens beslut.
@@ -80,8 +90,13 @@ utfall, och båda ledde till något:
 
 - **Ingen människa har spelat.** Hur det känns över ett riktigt nät vet ingen. Sidans tester kör
   den mot reglerna genom ett låtsasnät med upp till 140 ms fram och åter och tappade frågor.
-- **Den publika servern har inga spelare.** Bilden byggs och provas i CI; på Railway får sidan
-  inte nå servern (ovan).
+- **Den publika servern har inga spelare.** Jobbet `server` i CI bygger bilden och provar ett
+  rum; på Railway får sidan inte nå servern (ovan), och säger det nu själv.
+- **Tidsgränser i HTTP-lagret** finns inte (hotanalysen, punkt 3): en anslutning som tiger kostar
+  en tråd. Ett eget HTTP-lager hör till arbetet med kanalen i ABI 1.2.
+- **Exakt en gång.** Det som sägs en gång (ett klick, B, N) sägs igen när en fråga inte får svar.
+  Gick svaret förlorat och inte frågan får rummet det två gånger. Att numrera sådant så att
+  rummet känner igen en upprepning är inte gjort.
 - **Rum med kod.** Servern tar en rumskod; sidan har inget fält att skriva den i och ber alltid om
   "vilket rum som helst".
 - **Namn.** Sidan drar ett djur och ett tal åt spelaren.

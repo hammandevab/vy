@@ -42,8 +42,11 @@
 # site: a page is not told where it was fetched from, so the origin in VY_SITE_ORIGIN
 # (default http://localhost:8080, where `vy-serve` listens when nothing else is said) is
 # written into its module and its manifest by `vy-publish build --origin`. Such a page is
-# known by the origin block in its module. Its room module, target/rooms/<name>.wasm, is put
-# beside its package as <out-dir>/<name>.room.wasm, where `vy-serve` looks for it.
+# known by the origin block in its module. A page with a room module (modules/<name>/room)
+# gets it, built as target/rooms/<name>.wasm, beside its package as
+# <out-dir>/<name>.room.wasm, where `vy-serve` looks for it; one that is not built stops the
+# script, and a file left in target/rooms by a module that has no room any more is not
+# published.
 #
 #   tools/publish_site.sh --list      the names this run would publish
 set -euo pipefail
@@ -207,7 +210,11 @@ for name in $names; do
   # ${fit[@]+...}: an empty array is unset to the bash 3.2 of a Mac.
   report=$("$bin/vy-publish" build --manifest "$draft" --module "$module" --key "$key" --out "$out/$name.vyp" ${fit[@]+"${fit[@]}"})
   printf '%s\n' "$report"
-  if [ -f "target/rooms/$name.wasm" ]; then
+  if [ -d "modules/$name/room" ]; then
+    if [ ! -f "target/rooms/$name.wasm" ]; then
+      echo "error: modules/$name/room is not built: no target/rooms/$name.wasm (tools/build_modules.sh)" >&2
+      exit 1
+    fi
     cp "target/rooms/$name.wasm" "$out/$name.room.wasm"
     echo "room:     $out/$name.room.wasm"
   fi

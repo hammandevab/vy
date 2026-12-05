@@ -36,11 +36,13 @@ pub mod flag {
 }
 
 /// A name as the room keeps it: at most [`NAME`] bytes of letters,
-/// digits, spaces and a few signs, whole characters only. The count of
-/// bytes written to `out`.
+/// digits, spaces and a few signs, whole characters only. What follows
+/// bytes that are no text is not part of the name. The count of bytes
+/// written to `out`.
 pub fn clean_name(name: &[u8], out: &mut [u8; NAME]) -> usize {
-    let Ok(text) = core::str::from_utf8(name) else {
-        return 0;
+    let text = match core::str::from_utf8(name) {
+        Ok(text) => text,
+        Err(e) => core::str::from_utf8(&name[..e.valid_up_to()]).unwrap_or(""),
     };
     let mut n = 0;
     for c in text.trim().chars() {

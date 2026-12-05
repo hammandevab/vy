@@ -78,6 +78,13 @@ fn a_page_with_a_room_module_beside_it_has_rooms() {
         "{}",
         text(&status)
     );
+    // The page of the test was signed to reach nothing.
+    assert!(
+        text(&status).ends_with("requests answered: 0\nthe page may reach: no address\n"),
+        "{}",
+        text(&status)
+    );
+    assert_eq!(site.page_reaches("hello"), "no address");
     assert_eq!(status.get("Cache-Control"), Some("no-store"));
 
     // In, a question, and out.
@@ -232,6 +239,10 @@ fn a_room_that_fails_says_so_without_saying_how() {
 /// One request over a new connection: the status and the body.
 fn over_tcp(port: u16, method: &str, path: &str, body: &[u8]) -> (u16, Vec<u8>) {
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    // A server that does not answer fails the test; it does not hang it.
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
     write!(
         stream,
         "{method} {path} HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -310,7 +321,7 @@ fn arena_is_played_over_a_socket() {
     assert!(!again.fresh, "nothing has changed in a countdown");
     assert_eq!(view.len(), 13);
 
-    // A request that is too long is refused before it is read to the end.
+    // A request that is too long is refused.
     let long = vec![0u8; handle.site().max_body() + 100];
     assert_eq!(
         over_tcp(port, "POST", &format!("{base}/sync"), &long).0,
@@ -320,5 +331,220 @@ fn arena_is_played_over_a_socket() {
     assert_eq!(over_tcp(port, "GET", &base, b"").0, 200);
     assert!(handle.stats().rooms >= 5);
     handle.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Send `request` on a new connection and read until the server closes
+/// it or says nothing for `quiet` milliseconds: what came, and whether
+/// the server closed.
+fn raw(port: u16, request: &[u8], quiet: u64) -> (String, bool) {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_millis(quiet)))
+        .unwrap();
+    stream.write_all(request).unwrap();
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    let closed = loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break true,
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+            Err(_) => break false,
+        }
+    };
+    (String::from_utf8_lossy(&got).into_owned(), closed)
+}
+
+fn statuses(answers: &str) -> Vec<u16> {
+    answers
+        .split("HTTP/1.1 ")
+        .skip(1)
+        .map(|part| part[..3].parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_request_that_declares_a_petabyte_does_not_stop_the_server() {
+    // Granskning 0047, fynd 8 a: the library read what was left of a body
+    // into a buffer of the declared length, and a process that asks for a
+    // petabyte is aborted. Whatever the method and the address.
+    let (dir, _, _) = site_dir();
+    std::fs::write(dir.join("hello.room.wasm"), small()).unwrap();
+    let handle = start(config(&dir), false).unwrap();
+    let port = handle.port();
+    for (line, status) in [
+        ("POST /_vy/room/hello/sync", 413),
+        ("POST /_vy/room/hello/join", 413),
+        ("POST /hello", 405),
+        ("GET /hello", 200),
+        ("GET /_vy/room/hello", 200),
+    ] {
+        for length in ["1000000000000000", "18446744073709551615", "1025"] {
+            let request =
+                format!("{line} HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\nabc");
+            let (answer, closed) = raw(port, request.as_bytes(), 2_000);
+            assert_eq!(statuses(&answer), [status], "{line} with {length}");
+            // What was not read is taken for nothing: the connection ends
+            // there, and the client is told.
+            assert!(closed, "{line} with {length}");
+            assert!(answer.contains("Connection: close"), "{answer}");
+        }
+    }
+    // The body that was declared and never read is no request: these
+    // bytes would have been one.
+    let smuggled = "GET /hello HTTP/1.1\r\nHost: x\r\n\r\n";
+    let request = format!(
+        "POST /_vy/room/hello/sync HTTP/1.1\r\nHost: x\r\nContent-Length: 2000\r\n\r\n{smuggled}"
+    );
+    let (answer, closed) = raw(port, request.as_bytes(), 2_000);
+    assert_eq!((statuses(&answer), closed), (vec![413], true));
+    // Nor is what follows a length that is no number: where that body
+    // ends is not known, and the connection ends unanswered.
+    for length in ["99999999999999999999999", "12abc", "-1", ""] {
+        let request = format!(
+            "POST /_vy/room/hello/join HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n{smuggled}"
+        );
+        let (answer, closed) = raw(port, request.as_bytes(), 2_000);
+        assert_eq!((statuses(&answer), closed), (vec![], true), "{length:?}");
+    }
+    assert_eq!(over_tcp(port, "GET", "/_vy/room/hello", b"").0, 200);
+    handle.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_body_that_never_comes_holds_no_worker() {
+    // Granskning 0047, fynd 8 b: four bodies that were declared and never
+    // sent held the four workers. Here there are sixteen of every kind,
+    // all left open, and the server answers the next request.
+    let (dir, _, _) = site_dir();
+    std::fs::write(dir.join("hello.room.wasm"), small()).unwrap();
+    let handle = start(config(&dir), false).unwrap();
+    let port = handle.port();
+    let mut held = Vec::new();
+    for head in [
+        // Longer than a room request may be.
+        "Content-Length: 4000\r\n",
+        // Short enough, and not there.
+        "Content-Length: 300\r\n",
+        // Of no stated length.
+        "Transfer-Encoding: chunked\r\n",
+        // Short enough, and waiting for a go-ahead.
+        "Content-Length: 300\r\nExpect: 100-continue\r\n",
+    ] {
+        for _ in 0..16 {
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(
+                stream,
+                "POST /_vy/room/hello/sync HTTP/1.1\r\nHost: x\r\n{head}\r\n"
+            )
+            .unwrap();
+            held.push(stream);
+        }
+    }
+    let begun = std::time::Instant::now();
+    for _ in 0..8 {
+        assert_eq!(over_tcp(port, "POST", "/_vy/room/hello/join", &[0]).0, 200);
+        assert_eq!(over_tcp(port, "GET", "/hello", b"").0, 200);
+    }
+    assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
+    // What each of them is told, where the server can tell without the
+    // body: too long, no length, and no go-ahead.
+    let told = |head: &str| {
+        let request = format!("POST /_vy/room/hello/sync HTTP/1.1\r\nHost: x\r\n{head}\r\n");
+        let (answer, closed) = raw(port, request.as_bytes(), 2_000);
+        (statuses(&answer), closed)
+    };
+    assert_eq!(told("Content-Length: 4000\r\n"), (vec![413], true));
+    assert_eq!(told("Transfer-Encoding: chunked\r\n"), (vec![411], true));
+    assert_eq!(
+        told("Content-Length: 300\r\nExpect: 100-continue\r\n"),
+        (vec![417], true)
+    );
+    drop(held);
+    handle.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_room_body_is_one_that_was_read_ahead() {
+    // The longest body a room request may have is one the library has
+    // read before a worker sees the request, so a worker never waits for
+    // a body.
+    let (dir, _, _) = site_dir();
+    std::fs::write(dir.join("hello.room.wasm"), small()).unwrap();
+    let handle = start(config(&dir), false).unwrap();
+    let port = handle.port();
+    let most = handle.site().max_body();
+    assert!(most <= crate::READ_AHEAD, "{most}");
+    assert_eq!(most, 537);
+
+    // A player's requests go over one connection, one after another, and
+    // the longest question there is goes with them.
+    let join = [0u8];
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let mut exchange = |path: &str, body: &[u8]| -> (u16, Vec<u8>, String) {
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        stream.write_all(body).unwrap();
+        let mut got = Vec::new();
+        let mut byte = [0u8; 1];
+        while !got.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            got.push(byte[0]);
+        }
+        let head = String::from_utf8(got).unwrap();
+        let length: usize = head
+            .lines()
+            .find_map(|l| l.strip_prefix("Content-Length: "))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let mut body = vec![0u8; length];
+        stream.read_exact(&mut body).unwrap();
+        (head[9..12].parse().unwrap(), body, head)
+    };
+    let (status, seat, head) = exchange("/_vy/room/hello/join", &join);
+    assert_eq!(status, 200);
+    assert!(!head.contains("Connection: close"), "{head}");
+    let ticket = &seat[..vy_room::TICKET];
+    let longest = [ticket, &vec![7u8; vy_room::Limits::default().ask_bytes][..]].concat();
+    assert_eq!(longest.len(), most - 1 - vy_room::MAX_CODE);
+    for _ in 0..3 {
+        let (status, answer, _) = exchange("/_vy/room/hello/sync", &longest);
+        assert_eq!(status, 200);
+        assert_eq!(answer[4..8], 512u32.to_le_bytes());
+    }
+    // One byte more than a question may have, and as many as a request
+    // may have at all: refused by what they are, on the same connection.
+    let (status, _, _) = exchange("/_vy/room/hello/sync", &[&longest[..], &[7u8]].concat());
+    assert_eq!(status, 400);
+    let (status, _, _) = exchange("/_vy/room/hello/sync", &vec![7u8; most + 1]);
+    assert_eq!(status, 413);
+    let (status, _, _) = exchange("/_vy/room/hello/sync", &[ticket, &[1u8][..]].concat());
+    assert_eq!(status, 200);
+
+    // The status page counts what was answered: one to come in and four
+    // questions.
+    let status = String::from_utf8(over_tcp(port, "GET", "/_vy/room/hello", b"").1).unwrap();
+    assert!(status.contains("requests answered: 5"), "{status}");
+    handle.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_site_without_rooms_builds_none() {
+    let (dir, _, _) = site_dir();
+    let site = Site::open(&config(&dir)).unwrap();
+    assert!(site.pages_with_rooms().is_empty());
+    assert_eq!(get(&site, "/_vy/room/hello", "*/*").status, 404);
+    assert_eq!(post(&site, "/_vy/room/hello/join", &[0]).status, 404);
     let _ = std::fs::remove_dir_all(&dir);
 }

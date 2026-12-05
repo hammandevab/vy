@@ -111,6 +111,7 @@ crates/vy-publish    keygen, build, inspect – utkast + modul + resurser till s
 crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, och rum under /_vy/room/
 crates/vy-room       rum för sidor med flera spelare: en sidas regelmodul (wasm utan importer) körd med bränsle och minnestak
 crates/vy-dev        new, build, serve – projektmallen och utvecklingsservern för Studio
+vendor/tiny_http     tiny_http 0.12.0 med en rättning (VY.md där); byggs in genom [patch.crates-io]
 modules/hello        referensmodul 0 – text och en rektangel
 modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt genom vy-dev
 modules/widgets      referenssida 12 – alla komponenter i vy_sdk::ui

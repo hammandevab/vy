@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server | 63 KB, och en regelmodul om 32 KB på servern |
+| Arena | `arena` | `net` mot sin egen server | 64 KB, och en regelmodul om 32 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -48,8 +48,8 @@ Arena räknas på servern och öppnas därför alltid från en adress, aldrig so
 `tools/publish_site.sh` lägger dess regelmodul bredvid paketet och skriver sajtens origin i sidan:
 `http://localhost:8080` om inget annat sägs, så kör servern på port 8080, eller sätt
 `VY_SITE_ORIGIN=http://localhost:8090` när sajten byggs. Servern säger `rooms for: arena` när den
-startar, och `http://localhost:8080/_vy/room/arena` visar i en webbläsare hur många rum och
-spelare den har.
+startar och vilken adress sidan är signerad att nå, och `http://localhost:8080/_vy/room/arena`
+visar i en webbläsare hur många rum och spelare den har.
 
 Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d`, `tassar`, `arena` och referenssidan `sprites`) är med på
 sajten sedan v0.4.0, den första klient som har 1.1. En äldre klient visar deras reservtext. Ett
@@ -707,8 +707,8 @@ kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner d
 Ett spel för två till tio spelare i ett rum på servern: figurerna springer mellan väggar och
 skjuter på varandra medan en ring krymper, och den som står kvar sist vinner rundan. En match är
 fem rundor. WASD eller piltangenterna springer, pekaren siktar och knappen skjuter; B lägger till
-en bot och N tar bort en. Bakgrunden, protokollet och vad som är ägarens beslut står i
-`docs/multiplayer/README.md`.
+en bot och N tar bort en (en bot som står kvar i en pågående runda tas inte bort). Bakgrunden,
+protokollet och vad som är ägarens beslut står i `docs/multiplayer/README.md`.
 
 Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
 
@@ -725,16 +725,19 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
 
 **Från en adress, och med rätten att nå servern.** Sidan behöver `net` mot sin egen origin. På
 `localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS körs den i
-begränsat läge och säger "Sidan får inte nå sin server." (SPEC-7.4.3); så är det på den publika
-Railway-adressen i dag.
+begränsat läge (SPEC-7.4.3) och säger då mitt i fönstret att Arena inte går att spela härifrån
+och varför; så är det på den publika Railway-adressen i dag.
 
 **Vad sidan gör mellan svaren.** Ett svar säger var varje sak var och hur den rör sig, så sidan
 ritar vilket ögonblick som helst efter det. Den egna figuren går direkt när tangenten trycks, med
 rummets gångregel, och rättas mot svaret; andras figurer glider över på en ny bana. Det spelaren
-håller nere skickas som ett läge, så en fråga som tappas kostar bara tid.
+håller nere skickas som ett läge, så en fråga som tappas kostar bara tid; det som sägs en enda
+gång (ett kort klick, B, N) sägs igen om frågan inte fick svar. När fliken döljs säger sidan
+till rummet att figuren står still.
 
-**Konformansfallen** har ingen server. Ett visar sidan utan (arenan på håll och raden som säger
-det), två visar ett ögonblick ur en match med serverns svar inspelade ur reglerna själva:
+**Konformansfallen** har ingen server. Ett visar sidan utan (arenan på håll och rutan som säger
+att den inte går att spela därifrån), två visar ett ögonblick ur en match med serverns svar
+inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 74 62000 7)` skriver ut dem.
 
 **Inte prövat:** hur spelet känns över ett riktigt nät. Sidans tester kör den mot reglerna genom

@@ -432,6 +432,8 @@ fn request_info(request: &tiny_http::Request) -> RequestInfo {
         accept: header("Accept"),
         if_none_match: header("If-None-Match"),
         host: header("Host"),
+        // The development server has no rooms: a body is never read.
+        body: Vec::new(),
     }
 }
 

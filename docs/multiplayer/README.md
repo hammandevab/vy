@@ -22,11 +22,19 @@ behöver `net` för att nå sin server. Det finns tre vägar:
   Arena med en liten server (`Spela Arena.cmd`), och `docs/EXEMPEL.md` säger hur det körs ur
   repot.
 - **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`.
-  Det fungerar med dagens klient och ändrar ingenting i specen.
+  Det fungerar med dagens klient och ändrar ingenting i specen. Sajten ska då byggas för den
+  adressen: sätt `VY_SITE_ORIGIN=https://<värd>` som byggvariabel hos Railway (annars signeras
+  Arena för Railways eget värdnamn, och sidan når inte sin server från den nya adressen), och
+  `VY_HOST_NAME=<värd>` för länkarna. `GET /_vy/room/arena` på servern visar vilken adress sidan
+  är signerad att nå.
 - **Ändra regeln**, så att en sida får nå sin egen origin också i begränsat läge. Det är en
   ändring i säkerhetsmodellen (SPEC-7.4.3, SPEC-8.2.3) och kräver en ny klient.
 
 Valet mellan de två sista är ägarens.
+
+Sidan säger det själv: en Arena som inte får använda nätet visar "Arena går inte att spela
+härifrån" och varför, i stället för att bara stå och ansluta. På den publika sajten ligger sidan
+kvar med den texten, och sammanfattningen i dess manifest säger detsamma.
 
 ## Läget före
 
@@ -91,13 +99,19 @@ Tre anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 | `leave` | biljett | tomt |
 
 Biljetten är slump från servern och står i kroppen, aldrig i adressen. `404` är en sida utan rum,
-`400` en kropp som inte är en begäran, `410` en biljett som inte gäller längre (sidan ber då om ett
-nytt rum), `503` fullt, `429` för många frågor, `413` en för lång kropp och `500` ett rum vars
-modul föll. `GET /_vy/room/<namn>` säger i klartext hur många rum och spelare servern har, eller
-varför sidans regelmodul avvisades.
+`400` en kropp som inte är en begäran eller är längre än spelet tar emot, `410` en biljett som inte
+gäller längre (sidan ber då om ett nytt rum), `503` fullt, `429` för många frågor och `500` ett
+rum vars modul föll. En kropp får vara högst 537 byte och ska ha sin längd uppgiven: en längre
+får `413`, en utan längd `411` och en som väntar på klartecken (`Expect`) `417`, alla utan att
+läsas. `GET /_vy/room/<namn>` säger i klartext hur många rum och spelare servern har, hur många
+begäranden den har svarat på och vilken adress sidan är signerad att nå, eller varför sidans
+regelmodul avvisades. En fråga som får svar skrivs inte i serverns logg.
 
 Gränserna står i hotanalysen: 64 rum, 16 spelare i ett rum, 120 frågor i sekunden per spelare,
 tio sekunders tystnad innan en spelare räknas som borta, 100 miljoner bränsle per anrop.
+
+En regelmodul läses när servern startar. Byts ett pakets regler ska servern startas om; annars
+kör den de gamla reglerna mot den nya sidan.
 
 ## Utan tick: hur reglerna räknar
 
@@ -116,11 +130,15 @@ steg är `a + k · s` exakt, och "första steget där …" har ett enda svar.
 Testerna som bär påståendet: motorn och definitionen får samma slumpade knapptryck och ska ha
 samma läge i varje jämförd millisekund, fält för fält, genom hela matcher med bottar
 (`the_engine_and_the_definition_agree_…`). Varje sökning framåt hålls dessutom mot att ta stegen
-ett i taget, också bland slumpade väggar som rör vid varandra.
+ett i taget, också bland slumpade väggar som rör vid varandra. Granskaren av PR #47 skrev egna
+tester som går längre (`modules/arena/rules/src/review.rs`): varje millisekund som motorn hoppar
+över körs med definitionen och ska inte ändra något, spelarna jagar varandra med avsikt, och
+det som bara snuddar (ett skott, ringens kant) prövas för sig. Tre fel som granskaren planterade
+i motorn gick igenom författarens tester och fångas av dem.
 
 Vad det kostar: en sekund av ett rum med tio figurer mitt i en runda kostar omkring 1,6 miljoner
-bränsle, ett par millisekunder av en processorkärna. Ett rum där alla står still kostar en
-händelse var trettionde sekund.
+bränsle, under en millisekund av en processorkärna (hela taket på 100 miljoner tog granskaren 19
+millisekunder). Ett rum där alla står still kostar en händelse var trettionde sekund.
 
 ## Arena
 
@@ -133,7 +151,9 @@ händelse var trettionde sekund.
 - Den som kommer in under nedräkningen är med i rundan; den som kommer in mitt i en runda ser på
   tills nästa börjar. En bot lämnar sin plats åt en spelare när rummet är fullt.
 - B lägger till en bot och N tar bort en, så att en ensam spelare kan prova. Bottarna spelas av
-  reglerna, med rummets egen slump.
+  reglerna, med rummets egen slump. En bot som står kvar i en pågående runda tas inte bort (det
+  vore ett sätt att avgöra rundan med en tangent); N tar då en som redan är ute, eller ingen.
+- Den som lämnar rummet tar sina skott med sig, och den som sedan får platsen ärver ingenting.
 - Figurerna och världen är egna.
 
 Servern bestämmer allt. Sidan ritar läget, och tre saker gör att det känns som ett spel vid
@@ -144,7 +164,13 @@ tangentbordet (`modules/arena/src/client.rs`):
   den, över 90 millisekunder.
 - En annans figur som visar sig ha svängt glider över på sin nya bana i stället för att hoppa.
 - Det spelaren håller nere skickas som ett läge, inte som knapptryck: varje fråga säger det
-  rummet inte har fått veta än, så en fråga som tappas på vägen kostar bara tid.
+  rummet inte har fått veta än, så en fråga som tappas på vägen kostar bara tid. Det som sägs en
+  enda gång (ett kort klick, B och N) minns sidan tills frågan har fått svar, och säger det igen
+  om den inte fick något. Var det svaret och inte frågan som gick förlorat kan rummet då få det
+  två gånger: en bot för mycket, eller en avtryckare som hålls ett ögonblick längre.
+- När fliken döljs ritar sidan inte och frågar inte. Det sista den gör är att säga till rummet
+  att figuren står still och att avtryckaren är släppt. Kommer spelaren tillbaka inom tio
+  sekunder är den kvar i rummet; annars har rummet släppt den, och sidan ber om ett nytt.
 
 ## ABI 1.2
 

@@ -85,7 +85,9 @@ pub extern "C" fn room_open(seed: i64) {
 pub extern "C" fn room_join(now: i64, ptr: i32, len: i32) -> i32 {
     let room = room();
     room.state.advance(now);
-    let mut name = [0u8; arena_rules::NAME * 2];
+    // The name as it was given: the rules keep as much of it as a name
+    // may have, in whole characters.
+    let mut name = [0u8; wire::MAX_ASK];
     let given = asked(room, ptr, len);
     let n = given.len().min(name.len());
     name[..n].copy_from_slice(&given[..n]);

@@ -24,6 +24,8 @@ pub mod geo;
 pub mod wire;
 
 #[cfg(test)]
+mod review;
+#[cfg(test)]
 mod tests;
 
 use geo::{Mode, FIGURE, M, P, SHOT};
@@ -937,8 +939,24 @@ impl State {
         self.dirty = true;
     }
 
+    /// The figure at `i` is gone, and what it did goes with it: its shots
+    /// in the air, and the mark it left on whoever it hit last. Whoever
+    /// has the place next fired none of them.
     fn unseat(&mut self, i: usize) {
         self.fig[i] = Figure::EMPTY;
+        let mut s = 0;
+        while s < self.n_shots {
+            if usize::from(self.shots[s].owner) == i {
+                self.drop_shot(s);
+            } else {
+                s += 1;
+            }
+        }
+        for f in &mut self.fig {
+            if usize::from(f.last_hit) == i {
+                f.last_hit = NOBODY;
+            }
+        }
         self.dirty = true;
     }
 
@@ -1021,7 +1039,11 @@ impl State {
                 }
             }
             Input::RemoveBot => {
-                if let Some(b) = self.fig.iter().rposition(|f| f.bot) {
+                // One that stands in a round is not taken out of it by a
+                // key: that would be a way to decide the round.
+                let playing = self.phase == Phase::Play;
+                let standing = |f: &Figure| playing && f.alive && f.in_round;
+                if let Some(b) = self.fig.iter().rposition(|f| f.bot && !standing(f)) {
                     self.unseat(b);
                     self.settle();
                 }
