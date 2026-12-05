@@ -227,15 +227,26 @@ impl Iterator for ClientConnection {
 
             // checking HTTP version
             if *rq.http_version() > (1, 1) {
-                let writer = self.sink.next().unwrap();
+                // Vy (vendor/tiny_http/VY.md): upstream wrote this answer
+                // through the writer that comes after the request's own,
+                // which waits for the request's to be let go, in this
+                // same thread: the thread stood there for ever, with the
+                // connection's two descriptors, for every connection
+                // whose first line said HTTP/2.0. The request answers
+                // itself, and the connection ends.
                 let response = Response::from_string(
                     "This server only supports HTTP versions 1.0 and 1.1".to_owned(),
                 )
                 .with_status_code(StatusCode(505));
-                response
-                    .raw_print(writer, HTTPVersion(1, 1), &[], false, None)
-                    .ok();
-                continue;
+                {
+                    use std::io::Write;
+                    let mut writer = rq.into_writer();
+                    response
+                        .raw_print(&mut writer, HTTPVersion(1, 1), &[], false, None)
+                        .ok();
+                    writer.flush().ok();
+                }
+                return None;
             }
 
             // updating the status of the connection

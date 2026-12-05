@@ -1,7 +1,8 @@
 # tiny_http 0.12.0, med en rättning
 
 Det här är `tiny_http` 0.12.0 som den ligger på crates.io (`src/`, `Cargo.toml`, licenserna och
-`README.md`; inga tester, exempel eller mätningar), med ändringarna nedan. Roten på arbetsytan pekar
+`README.md`; utan katalogerna med tester, exempel och mätningar, men med de tester som står i
+källfilerna), med ändringarna nedan. Roten på arbetsytan pekar
 hit med `[patch.crates-io]`, så `vy-serve` och `vy-dev` bygger med den här kopian. Varje ändrat
 ställe i koden börjar med `Vy`.
 
@@ -23,9 +24,10 @@ den.** Regeln avgörs när begäran byggs, av det biblioteket redan vet:
 
 - En kropp på högst 1 024 byte med uppgiven längd läser biblioteket som förut i sin helhet på
   anslutningens egen tråd, innan begäran lämnas över. För den är ingenting ändrat.
-- Varje annan kropp (längre, utan uppgiven längd, eller sänd först efter `Expect: 100-continue`)
-  ligger kvar på anslutningen åt hanteraren. En sådan begäran är den sista på sin anslutning, och
-  svaret säger det med `Connection: close`.
+- Varje annan kropp ligger kvar på anslutningen åt hanteraren: en längre, en utan uppgiven längd,
+  en som sänds först efter `Expect: 100-continue`, och hela anslutningen efter
+  `Connection: upgrade`. En sådan begäran är den sista på sin anslutning, och svaret säger det
+  med `Connection: close`.
 
 I koden:
 
@@ -39,22 +41,37 @@ I koden:
    för ingen längd alls, och kroppen för nästa begäran.
 5. `src/lib.rs`: `#![allow(warnings)]`. Koden är någon annans och tre år gammal; vad en nyare
    kompilator har att säga om den är inte det här projektets sak att rätta.
+6. `src/client.rs`: en första rad som säger `HTTP/2.0` eller `HTTP/3.0` får sitt `505` genom
+   begärans egen skrivare, och anslutningen avslutas. Biblioteket skrev svaret genom nästa
+   skrivare i kön, som väntar på begärans egen, i samma tråd: tråden stod kvar för alltid med
+   anslutningens två filhandtag, för varje sådan anslutning (uppföljningen av granskning 0047,
+   U3). Det felet är äldre än rättningen ovan och har inget med kroppar att göra, men kopian är
+   repots nu.
+7. `src/util/equal_reader.rs`: bibliotekets test `test_not_enough` är borttaget. Det höll just
+   att resten av en kropp läses ut när läsaren släpps.
 
 Vad det kostar: en klient som sänder en kropp över 1 024 byte får öppna en ny anslutning till
-nästa begäran. I `vy-serve` har ingen giltig begäran en så lång kropp. I `vy-dev` gäller det ett
-långt uppdrag till agenten, på den egna datorn.
+nästa begäran. Och en klient som ännu sänder när servern har svarat och stängt kan få ett
+avbrott i stället för svaret (granskaren såg det med klientens eget bibliotek från ett par
+hundra kilobyte). I `vy-serve` har ingen giltig begäran en så lång kropp. I `vy-dev` gäller det
+ett långt uppdrag till agenten, på den egna datorn; `vy-dev` läser därför själv ut resten av en
+för lång kropp, upp till fyra megabyte, innan den svarar.
 
 ## Test
 
 `vy-serve`, `room_tests.rs`: `a_request_that_declares_a_petabyte_does_not_stop_the_server` (med den
 gamla `Drop` tillbaka avbryts testprocessen), `a_body_that_never_comes_holds_no_worker` (med den
-gamla hänger servern) och `a_room_body_is_one_that_was_read_ahead`.
+gamla hänger servern, och likaså utan märkningen av `Connection: upgrade`),
+`a_room_body_is_one_that_was_read_ahead` och
+`a_first_line_in_a_version_the_server_does_not_speak_is_answered_and_let_go` (med bibliotekets
+gamla väg kommer inget svar).
 
 ## Vad som inte är rättat
 
 Biblioteket har inga tidsgränser. En anslutning som tiger kostar en tråd tills den stängs av den
-andra sidan, och en klient som inte läser sitt svar håller tråden som skriver det. Det står i
-`docs/reviews/hotanalys-rum.md`.
+andra sidan, och en klient som inte läser sitt svar håller tråden som skriver det. Av två
+`Content-Length` tas den första, och `+5` läses som 5; en mellanserver framför ska avvisa båda.
+Det står i `docs/reviews/hotanalys-rum.md`.
 
 ## När kopian kan tas bort
 

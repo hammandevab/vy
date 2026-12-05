@@ -207,6 +207,10 @@ where
     // content-length headers
     let reader = if connection_upgrade {
         // if we have a `Connection: upgrade`, always keeping the whole reader
+        // Vy: nothing of it was read ahead, and it has no end but the
+        // connection's own. (The connection takes no request after an
+        // upgrade in any case, client.rs.)
+        last_on_connection = true;
         Box::new(source_data) as Box<dyn Read + Send + 'static>
     } else if let Some(content_length) = content_length {
         if content_length == 0 {

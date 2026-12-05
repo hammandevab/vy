@@ -92,22 +92,6 @@ mod tests {
         assert_eq!(string, " world");
     }
 
-    #[test]
-    fn test_not_enough() {
-        use std::io::Cursor;
-
-        let mut org_reader = Cursor::new("hello world".to_string().into_bytes());
-
-        {
-            let (mut equal_reader, _) = EqualReader::new(org_reader.by_ref(), 5);
-
-            let mut vec = [0];
-            equal_reader.read_exact(&mut vec).unwrap();
-            assert_eq!(vec[0], b'h');
-        }
-
-        let mut string = String::new();
-        org_reader.read_to_string(&mut string).unwrap();
-        assert_eq!(string, " world");
-    }
+    // Vy (vendor/tiny_http/VY.md): upstream's `test_not_enough` held that what
+    // is left of a body is read when the reader is dropped. It is not any more.
 }
