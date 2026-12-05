@@ -73,7 +73,7 @@ uppföljningen".
 | 10. Varje fråga en rad i loggen | **Rättat.** En fråga som får svar skrivs inte; statusraden räknar dem. |
 | 11. Publiceringen | **a)** Bygget skriver vilken origin det tog, och säger ifrån när ingen är given. Servern skriver den när den startar och visar den på `/_vy/room/<sida>`. **b)** CI-jobbet bygger med en annan origin än reserven och kräver att se den hos servern; Dockerfilens egen rad körs av ett test med Railways värdnamn. **c, e)** Texterna är rättade. **d)** Hotanalysen påstår inte längre att jobbet har gått. **f)** En regelmodul som inte är byggd stoppar skriptet, och en kvarglömd fil publiceras inte. |
 | 12. Sidan säger aldrig att den går | **Rättat för en dold flik:** sidans sista fråga säger att figuren står still och att avtryckaren är släppt. `leave` används fortfarande inte; en stängd flik släpps av rummet efter tio sekunder, som förut. |
-| 13. Arena på sajten, där den inte går att spela | **Sidan säger det nu själv**, mitt i fönstret, och sammanfattningen, reservtexten och README säger det. Sidan ligger kvar på sajten: den dag adressen har en bekräftad nyckel fungerar den utan ny publicering. Konformansfallet utan server visar rutan (guldbilden är ny, i en egen commit). |
+| 13. Arena på sajten, där den inte går att spela | **Sidan säger det nu själv**, mitt i fönstret, och sammanfattningen, reservtexten och README säger det. Sidan ligger kvar på sajten, och fungerar den dag sajten byggs för en adress med bekräftad nyckel (`VY_SITE_ORIGIN`). Konformansfallet utan server visar rutan (guldbilden är ny, i en egen commit). |
 | 14. `join` utan kod när det fullaste rummet faller | **Rättat.** Nästa rum prövas, eller ett nytt öppnas. |
 | 15. Tre blinda fläckar i mina tester | **Granskarens tester ligger i repot** (`modules/arena/rules/src/review.rs`, orörda utom rubriken och fem radbrytningar från `rustfmt`) och går på åtta sekunder med modulens vanliga inställning. |
 | 16. Tal och ord som inte stämde | **Rättat** i hotanalysen, `docs/multiplayer/README.md`, `docs/EXEMPEL.md` och noteringen. Att jag planterade arton fel och fångade sexton står nu som min egen räkning, bredvid granskarens. |
@@ -117,6 +117,22 @@ höll delvis, av skälen i U1, U2 och U4.
 
 Därtill, efter en mening i uppföljningens tabell (fynd 17): en spelare som kommer in i ett fullt rum
 får en bots plats, och nu helst en som är ute ur rundan; står alla kvar får den sistas plats ändå.
+
+**Ett eget beslut efter uppföljningen: den publika servern får inga rum än.** Så länge sajtens
+adress ligger under `up.railway.app` kan ingen sida nå rummen (SPEC-7.4.3), och en server ska inte
+ta emot det ingen kan använda: rummen är ny kod som kör på begäran av vem som helst, och servern
+är ägarens och kostar efter vad den arbetar. Bygget av serverns bild lämnar därför regelmodulen
+utanför när adressen ligger där, eller när ingen adress är given, och säger det i byggloggen.
+Med en egen adress i `VY_SITE_ORIGIN` följer rummen med. Raden i `Dockerfile` körs av
+`a_site_holds_the_pages_a_released_client_opens` med åtta fall, och CI-jobbet `server` bygger
+bilden med en adress där rummen följer med och provar dem.
+
+**Windows i CI.** Jobbet `platform (windows-latest)` föll en gång på testet för U1: testet sänder
+en megabyte efter en begäran som servern avvisar oläst och väntade sig svaret `400`, men på
+Windows kan en klient som ännu sänder få ett avbrott i stället för svaret (det `VY.md` säger att
+rättningen kostar). Servern gjorde rätt; testet krävde för mycket. Testerna kräver nu, där de
+sänder mer än servern läser, att anslutningen avslutades och att inget besvarades som inte
+skulle det.
 
 De här rättningarna är inte lästa av någon granskare. De är små, och var och en har ett test som
 faller när felet läggs tillbaka (prövat för U1, U3 och de tre i U5).

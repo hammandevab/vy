@@ -163,9 +163,11 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 
 ## Vad som inte är prövat
 
-- Rummen har inte körts på den publika servern av en människa. Jobbet `server` i `ci.yml` bygger
-  bilden som Railway bygger den, låter ett rum ta en spelare och skickar de två begäranden som
-  servern ska avvisa olästa; om och när det har gått står i granskningssidan 0047.
+- Rummen finns inte på den publika servern: så länge dess adress ligger under `up.railway.app`
+  kan ingen sida nå dem (SPEC-7.4.3), och bygget av bilden lämnar dem då utanför (`Dockerfile`).
+  Jobbet `server` i `ci.yml` bygger bilden med en adress där rummen följer med, låter ett rum
+  ta en spelare och skickar de två begäranden som servern ska avvisa olästa; om och när det har
+  gått står i granskningssidan 0047.
 - Ingen har försökt överbelasta dem utifrån. Tidsgränserna som saknas (punkt 3) är inte prövade
   mot en riktig angripare, bara beskrivna.
 - Wasmtime är samma motor som flikarna kör sidor i, men här i serverns process och inte i en

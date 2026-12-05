@@ -36,6 +36,11 @@ Sidan säger det själv: en Arena som inte får använda nätet visar "Arena gå
 härifrån" och varför, i stället för att bara stå och ansluta. På den publika sajten ligger sidan
 kvar med den texten, och sammanfattningen i dess manifest säger detsamma.
 
+**Den publika servern har inga rum** så länge dess adress ligger under `up.railway.app`: bygget
+av serverns bild lämnar regelmodulen utanför där (`Dockerfile`), eftersom ingen sida kan nå
+rummen därifrån och en server inte ska ta emot det ingen kan använda. Med en egen adress i
+`VY_SITE_ORIGIN` följer rummen med, utan någon annan ändring.
+
 ## Läget före
 
 - En sidas modul körs hos spelaren, i flikens sandbox. Servern lämnade ut signerade paket och

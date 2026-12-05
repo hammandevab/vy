@@ -46,7 +46,8 @@
 # gets it, built as target/rooms/<name>.wasm, beside its package as
 # <out-dir>/<name>.room.wasm, where `vy-serve` looks for it; one that is not built stops the
 # script, and a file left in target/rooms by a module that has no room any more is not
-# published.
+# published. With VY_SITE_ROOMS=0 no room module is published: the pages are there, and the
+# server has no rooms (the Dockerfile says when, and why).
 #
 #   tools/publish_site.sh --list      the names this run would publish
 set -euo pipefail
@@ -209,16 +210,22 @@ for name in $names; do
   fi
   # Before the page's package is written: a page is not left in the site
   # without the rules it asks for.
-  if [ -d "modules/$name/room" ] && [ ! -f "target/rooms/$name.wasm" ]; then
-    echo "error: modules/$name/room is not built: no target/rooms/$name.wasm (tools/build_modules.sh)" >&2
-    exit 1
+  rooms=0
+  if [ -d "modules/$name/room" ] && [ "${VY_SITE_ROOMS:-1}" != 0 ]; then
+    rooms=1
+    if [ ! -f "target/rooms/$name.wasm" ]; then
+      echo "error: modules/$name/room is not built: no target/rooms/$name.wasm (tools/build_modules.sh)" >&2
+      exit 1
+    fi
   fi
   # ${fit[@]+...}: an empty array is unset to the bash 3.2 of a Mac.
   report=$("$bin/vy-publish" build --manifest "$draft" --module "$module" --key "$key" --out "$out/$name.vyp" ${fit[@]+"${fit[@]}"})
   printf '%s\n' "$report"
-  if [ -d "modules/$name/room" ]; then
+  if [ "$rooms" = 1 ]; then
     cp "target/rooms/$name.wasm" "$out/$name.room.wasm"
     echo "room:     $out/$name.room.wasm"
+  elif [ -d "modules/$name/room" ]; then
+    echo "room:     left out of this site (VY_SITE_ROOMS=0)"
   fi
   built=$(printf '%s\n' "$report" | sed -n 's/.*, \([0-9][0-9]*\) resources,.*/\1/p')
 

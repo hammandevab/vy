@@ -38,9 +38,15 @@ ARG VY_KEY=
 # var den hämtades, så origin skrivs in när paketet signeras (tools/publish_site.sh).
 # Railway ger tjänstens publika värdnamn som RAILWAY_PUBLIC_DOMAIN också till bygget;
 # VY_SITE_ORIGIN, om den är satt, gäller före (en egen domän sätts där, med https://).
-# Utan båda blir det http://localhost:8080, som passar `docker run -p 8080:8080` och
-# ingenting annat: bygget skriver vilken origin det blev, och servern visar den på
-# /_vy/room/<sida>.
+# Bygget skriver vilken origin det blev, och servern visar den på /_vy/room/<sida>.
+#
+# Rum (docs/multiplayer/README.md) följer bara med när sajten har en adress där de går att
+# nå. Under up.railway.app kan ingen nyckel bekräftas i DNS, så varje sida därifrån körs i
+# begränsat läge (SPEC-7.4.3) och når aldrig sina rum; och utan någon adress alls vet bygget
+# inte var sajten hamnar. En server ska inte ta emot det ingen kan använda. Med en egen
+# adress i VY_SITE_ORIGIN följer rummen med; för att prova dem i en bild på den egna datorn:
+# `docker build --build-arg VY_SITE_ORIGIN=http://localhost:8080 .` och
+# `docker run -p 8080:8080`.
 ARG VY_SITE_ORIGIN=
 ARG RAILWAY_PUBLIC_DOMAIN=
 # Sajten har varje utkast vars ABI en släppt klient har (tools/publish_site.sh):
@@ -54,12 +60,16 @@ RUN set -eu; \
         key=/tmp/key/dev.key; \
     fi; \
     origin="${VY_SITE_ORIGIN:-${RAILWAY_PUBLIC_DOMAIN:+https://$RAILWAY_PUBLIC_DOMAIN}}"; \
+    case "$origin" in ""|*.up.railway.app) rooms=0 ;; *) rooms=1 ;; esac; \
     if [ -n "$origin" ]; then \
         echo "site origin: $origin"; \
     else \
-        echo "site origin: none given (VY_SITE_ORIGIN, RAILWAY_PUBLIC_DOMAIN). A page with a server of its own is signed for http://localhost:8080 and reaches it only from a server on the visitor's own machine."; \
+        echo "site origin: none given (VY_SITE_ORIGIN, RAILWAY_PUBLIC_DOMAIN). A page with a server of its own is signed for http://localhost:8080 and reaches nothing from this site."; \
     fi; \
-    VY_SITE_ORIGIN="$origin" tools/publish_site.sh /srv $key; \
+    if [ "$rooms" = 0 ]; then \
+        echo "rooms: left out. Under up.railway.app a page runs in restricted mode (SPEC-7.4.3) and cannot reach them, and with no address given nobody can; with the site's own address in VY_SITE_ORIGIN they are published."; \
+    fi; \
+    VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key
 
 FROM scratch

@@ -408,7 +408,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         .collect();
     assert_eq!(
         published,
-        ["VY_SITE_ORIGIN=\"$origin\" tools/publish_site.sh /srv $key; \\"]
+        ["VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" tools/publish_site.sh /srv $key; \\"]
     );
     // The origin the image's site is built for: the one given, else the
     // host name Railway gives the build, else none, and then the build
@@ -422,35 +422,70 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         .trim_end_matches('\\')
         .trim()
         .to_string();
+    // Rooms are left out of a site under Railway's shared name, where no
+    // key can be confirmed and no page can reach them (SPEC-7.4.3), and
+    // of a site that was given no address at all; they are there for
+    // every other address: the line after the origin's.
+    let rooms = docker
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("case \"$origin\" in"))
+        .expect("the Dockerfile decides whether rooms are published")
+        .trim_end_matches('\\')
+        .trim()
+        .to_string();
     for (given, railway, want) in [
-        (None, None, ""),
-        (None, Some("vy.up.railway.app"), "https://vy.up.railway.app"),
+        (None, None, " 0"),
+        (
+            None,
+            Some("vy.up.railway.app"),
+            "https://vy.up.railway.app 0",
+        ),
         (
             Some(""),
             Some("vy.up.railway.app"),
-            "https://vy.up.railway.app",
+            "https://vy.up.railway.app 0",
         ),
         (
             Some("https://vy.example"),
             Some("vy.up.railway.app"),
-            "https://vy.example",
+            "https://vy.example 1",
         ),
-        (Some("http://localhost:8099"), None, "http://localhost:8099"),
-        (Some(""), Some(""), ""),
+        // Railway gives a service with a name of its own that name.
+        (None, Some("spel.vy.example"), "https://spel.vy.example 1"),
+        (
+            Some("http://localhost:8099"),
+            None,
+            "http://localhost:8099 1",
+        ),
+        (
+            Some("https://vy.up.railway.app"),
+            None,
+            "https://vy.up.railway.app 0",
+        ),
+        (Some(""), Some(""), " 0"),
     ] {
         let mut sh = Command::new("sh");
-        sh.args(["-eu", "-c", &format!("{line} printf %s \"$origin\"")])
-            .env_remove("VY_SITE_ORIGIN")
-            .env_remove("RAILWAY_PUBLIC_DOMAIN");
+        sh.args([
+            "-eu",
+            "-c",
+            &format!("{line} {rooms} printf '%s %s' \"$origin\" \"$rooms\""),
+        ])
+        .env_remove("VY_SITE_ORIGIN")
+        .env_remove("RAILWAY_PUBLIC_DOMAIN");
         // An ARG without a value is an empty variable in the RUN.
         sh.env("VY_SITE_ORIGIN", given.unwrap_or(""));
         sh.env("RAILWAY_PUBLIC_DOMAIN", railway.unwrap_or(""));
         assert_eq!(
-            run("the Dockerfile's origin", &mut sh),
+            run("the Dockerfile's origin and rooms", &mut sh),
             want,
             "{given:?} {railway:?}"
         );
     }
+    assert!(
+        docker.contains("echo \"rooms: left out."),
+        "the build does not say that it leaves the rooms out"
+    );
     assert!(
         docker.contains("echo \"site origin: $origin\"")
             && docker.contains("echo \"site origin: none given"),
@@ -689,6 +724,23 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         [("arena".to_string(), "https://vy.example".to_string())]
     );
     assert_eq!(room_modules("out-ahead"), ["arena.room.wasm"]);
+
+    // A site that is to have no rooms has the pages and no room module.
+    let with_rooms = |out: &str, rooms: &str| {
+        let mut bash = Command::new("bash");
+        bash.args(["tools/publish_site.sh", out])
+            .env("VY_SITE_PREBUILT", "1")
+            .env("VY_SITE_ROOMS", rooms)
+            .env_remove("VY_SITE_AHEAD")
+            .env_remove("VY_SITE_ORIGIN")
+            .current_dir(&dir);
+        bash.output().unwrap().status.success()
+    };
+    assert!(with_rooms("out-roomless", "0"));
+    assert!(dir.join("out-roomless/arena.vyp").exists());
+    assert!(room_modules("out-roomless").is_empty());
+    assert!(with_rooms("out-roomed", "1"));
+    assert_eq!(room_modules("out-roomed"), ["arena.room.wasm"]);
 
     // A room module that is not built stops the script: a page is not
     // published without the rules it asks for.
