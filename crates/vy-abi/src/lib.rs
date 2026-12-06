@@ -234,18 +234,23 @@ pub mod lock {
     /// The client took the mouse back: the window lost focus, the tab was
     /// hidden or another shown, or the client asks the user something.
     pub const BY_CLIENT: i32 = 2;
-    /// The lock could not be given.
+    /// The lock cannot be given now: the tab is not shown in a focused
+    /// window, the client waits for the user's answer, or the request
+    /// failed the client's own checks. A later request may be given it.
     pub const UNAVAILABLE: i32 = 3;
+    /// The lock cannot be given in this client at all.
+    pub const UNSUPPORTED: i32 = 4;
 
     /// What each value means, in value order.
-    pub const NAMES: [(i32, &str); 4] = [
+    pub const NAMES: [(i32, &str); 5] = [
         (BY_PAGE, "sidan släppte låset, eller bad om det och släppte det igen innan det gavs"),
         (BY_USER, "användaren släppte det med Escape"),
         (
             BY_CLIENT,
             "klienten tog tillbaka musen: fönstret tappade fokus, fliken doldes eller byttes, eller klienten frågar användaren om något",
         ),
-        (UNAVAILABLE, "låset gick inte att ge"),
+        (UNAVAILABLE, "låset kan inte ges nu"),
+        (UNSUPPORTED, "låset kan inte ges i den här klienten"),
     ];
 }
 
@@ -2008,9 +2013,10 @@ mod tests {
                 lock::BY_PAGE,
                 lock::BY_USER,
                 lock::BY_CLIENT,
-                lock::UNAVAILABLE
+                lock::UNAVAILABLE,
+                lock::UNSUPPORTED
             ]
         );
-        assert_eq!(lock::NAMES.map(|(v, _)| v), [0, 1, 2, 3]);
+        assert_eq!(lock::NAMES.map(|(v, _)| v), [0, 1, 2, 3, 4]);
     }
 }

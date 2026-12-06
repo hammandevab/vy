@@ -547,10 +547,10 @@ impl<T: IpcTransport> TabLoop<T> {
         if let Some(bytes) = rt.take_clipboard_write() {
             out.push(ToShell::Clipboard(bytes));
         }
-        // The page's last word on the lock: a lock asked for and let go
-        // of within one call is a release, which the runtime has answered
-        // (SPEC-E.2.2). The main process decides a lock (SPEC-E.2.7).
-        if let Some(on) = rt.take_lock_request() {
+        // What the page asked of the lock, in order: a release and a new
+        // lock in one call are two requests (SPEC-E.2.2). The main process
+        // decides a lock (SPEC-E.2.7).
+        for on in rt.take_lock_requests() {
             out.push(ToShell::PointerLock(on));
         }
         let ime = rt.ime_rect();

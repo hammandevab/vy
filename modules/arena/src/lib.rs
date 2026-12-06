@@ -1083,7 +1083,9 @@ impl App for Page {
                 self.locked = locked;
                 if !locked {
                     self.client.trigger(false);
-                    self.no_lock = why == vy_sdk::event::lock::UNAVAILABLE;
+                    // Not now (another window had the focus, say) is tried
+                    // again at the next click; never in this client is not.
+                    self.no_lock = why == vy_sdk::event::lock::UNSUPPORTED;
                 }
             }
             Event::PointerDelta { dx, dy, .. } if self.locked => {

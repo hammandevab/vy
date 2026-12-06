@@ -3094,9 +3094,10 @@ fn spec_8_2_1_capabilities_from_names() {
     }
 }
 
-/// SPEC-D.1.1: a 1.1 client tells every page that it is one. `vy_init`
-/// gets `abi_minor` 1 and `abi_version()` returns 101, whatever minor
-/// version the page's manifest declares: the client's own, not the page's.
+/// SPEC-D.1.1, SPEC-E.1.1: a client tells every page what it is. `vy_init`
+/// gets `abi_minor` 2 and `abi_version()` returns 102 in a 1.2 client,
+/// whatever minor version the page's manifest declares: the client's
+/// own, not the page's.
 #[test]
 fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
     let bytes = wasm(&format!(
@@ -3111,7 +3112,7 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
                 (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
             {STUBS})"#
     ));
-    for declared in [0, 1] {
+    for declared in [0, 1, 2] {
         let opts = Options {
             abi_minor: declared,
             ..Options::default()
@@ -3121,17 +3122,17 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
         rt.frame_with_dt(0).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            1,
+            2,
             "a page that declares 1.{declared} was given another abi_minor"
         );
         rt.frame_with_dt(1).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            101,
+            102,
             "abi_version() for a page that declares 1.{declared}"
         );
     }
-    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (1, 101));
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (2, 102));
 }
 
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
@@ -4541,14 +4542,49 @@ fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
         ),
         other => panic!("a 1.0 module importing dl_sprite: {other:?}"),
     }
+    assert!(load(&sprite, 2).is_ok() && load(&image, 2).is_ok());
     for bytes in [&sprite, &image] {
-        match load(bytes, 2) {
+        match load(bytes, 3) {
             Err(Error::Abi(report)) => assert_eq!(
                 report.problems,
-                ["the manifest declares ABI 1.2; this client has 1.1 and the page needs a newer one (SPEC-4.3.3)"]
+                ["the manifest declares ABI 1.3; this client has 1.2 and the page needs a newer one (SPEC-4.3.3)"]
             ),
             other => panic!("a manifest newer than the client: {other:?}"),
         }
+    }
+}
+
+/// SPEC-4.3.4, SPEC-E.2.1: `pointer_lock` is of ABI 1.2; a module that
+/// imports it and declares 1.1 is refused before it loads.
+#[test]
+fn spec_e_2_1_pointer_lock_needs_a_1_2_manifest() {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "pointer_lock" (func $lock (param i32) (result i32)))
+            (memory (export "memory") 1)
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (call $lock (local.get 1)))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ));
+    assert_eq!(check_abi_bytes(&bytes).unwrap().abi_minor_needed(), 2);
+    let load = |abi_minor: u32| {
+        let options = Options {
+            abi_minor,
+            ..Options::default()
+        };
+        Runtime::load(&bytes, &sha256(&bytes), options).map(|_| ())
+    };
+    assert!(load(2).is_ok());
+    match load(1) {
+        Err(Error::Abi(report)) => assert_eq!(
+            report.problems,
+            ["import vy::pointer_lock is ABI 1.2 but the manifest declares 1.1 (SPEC-4.3.4)"]
+        ),
+        other => panic!("a 1.1 module importing pointer_lock: {other:?}"),
     }
 }
 
@@ -5275,12 +5311,13 @@ fn lock_call(rt: &mut Runtime, on: i32) -> i32 {
     rt.last_event_result()
 }
 
-/// SPEC-E.2.1: `pointer_lock` needs no capability but a gesture within
-/// the last second of the host's clock and after the last release by the
-/// user or the client; `on` other than 0 or 1 is `E_ARG`; 0 means the
-/// request is passed on, and the runtime does not lock by itself.
+/// SPEC-E.2.1: `pointer_lock` needs no capability but a press within the
+/// last second of the host's clock and after the last release by the user
+/// or the client: a `POINTER_DOWN`, or a `KEY_DOWN` that is not a repeat;
+/// `on` other than 0 or 1 is `E_ARG`; 0 means the request is passed on,
+/// and the runtime does not lock by itself.
 #[test]
-fn spec_e_2_1_a_lock_needs_a_gesture_and_no_capability() {
+fn spec_e_2_1_a_lock_needs_a_press_and_no_capability() {
     let mut rt = lock_runtime();
     let mut seen = 0;
     assert_eq!(lock_call(&mut rt, 2), err::E_ARG);
@@ -5292,10 +5329,10 @@ fn spec_e_2_1_a_lock_needs_a_gesture_and_no_capability() {
         "a move is no gesture"
     );
     assert!(host_logs(&rt).contains(&"pointer_lock: E_GESTURE".to_string()));
-    assert_eq!(rt.take_lock_request(), None);
+    assert!(rt.take_lock_requests().is_empty());
     rt.event(event::POINTER_DOWN, 100, 100, 1, 0).unwrap();
     assert_eq!(lock_call(&mut rt, 1), err::OK, "no capability is needed");
-    assert_eq!(rt.take_lock_request(), Some(true));
+    assert_eq!(rt.take_lock_requests(), [true]);
     assert!(!rt.locked(), "asked, not locked: the host answers");
     let log = lock_log(&mut rt, &mut seen);
     assert!(log.iter().all(|e| e.0 != event::POINTER_LOCK), "{log:?}");
@@ -5311,13 +5348,15 @@ fn spec_e_2_1_a_lock_needs_a_gesture_and_no_capability() {
     assert_eq!(lock_call(&mut rt, 0), err::OK);
     rt.frame_with_dt(0).unwrap();
     assert_eq!(lock_call(&mut rt, 1), err::E_GESTURE, "1 016 ms: closed");
-    for kind in [event::POINTER_UP, event::KEY_UP, event::KEY_DOWN] {
-        rt.event(kind, 0x04, 0, 0, 0).unwrap();
-        assert_eq!(lock_call(&mut rt, 1), err::OK, "kind {kind} is a gesture");
-        assert_eq!(lock_call(&mut rt, 0), err::OK);
-    }
+    // A release is no press, nor a key held down and repeating, nor text.
+    rt.event(event::POINTER_UP, 100, 100, 0, 0).unwrap();
+    rt.event(event::KEY_UP, 0x04, 0, 0, 0).unwrap();
+    rt.event(event::KEY_DOWN, 0x04, 0, 1, 0).unwrap();
     rt.text_input("a").unwrap();
-    assert_eq!(lock_call(&mut rt, 1), err::OK, "text input is a gesture");
+    assert_eq!(lock_call(&mut rt, 1), err::E_GESTURE, "no press");
+    rt.event(event::KEY_DOWN, 0x04, 0, 0, 0).unwrap();
+    assert_eq!(lock_call(&mut rt, 1), err::OK, "a key going down");
+    rt.take_lock_requests();
 }
 
 /// SPEC-E.2.2: a lock is answered once; a release by the page is answered
@@ -5332,19 +5371,19 @@ fn spec_e_2_2_each_request_has_one_answer() {
     rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
     assert!(!rt.locked());
     assert_eq!(lock_call(&mut rt, 0), err::OK, "nothing to let go of");
-    assert_eq!(rt.take_lock_request(), None);
+    assert!(rt.take_lock_requests().is_empty());
     assert_eq!(lock_log(&mut rt, &mut seen), []);
 
     rt.event(event::POINTER_DOWN, 100, 100, 1, 0).unwrap();
     assert_eq!(lock_call(&mut rt, 1), err::OK);
     assert_eq!(lock_call(&mut rt, 1), err::OK, "asked twice: once");
-    assert_eq!(rt.take_lock_request(), Some(true));
-    assert_eq!(rt.take_lock_request(), None);
+    assert_eq!(rt.take_lock_requests(), [true]);
+    assert!(rt.take_lock_requests().is_empty());
     rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
     assert!(rt.locked());
     rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
     assert_eq!(lock_call(&mut rt, 1), err::OK, "locked: nothing changes");
-    assert_eq!(rt.take_lock_request(), None);
+    assert!(rt.take_lock_requests().is_empty());
     let log = lock_log(&mut rt, &mut seen);
     assert_eq!(
         log.iter()
@@ -5357,29 +5396,52 @@ fn spec_e_2_2_each_request_has_one_answer() {
     // The page lets go: the answer comes right after the call.
     assert_eq!(lock_call(&mut rt, 0), err::OK);
     assert!(!rt.locked());
-    assert_eq!(rt.take_lock_request(), Some(false));
+    assert_eq!(rt.take_lock_requests(), [false]);
     assert_eq!(lock_log(&mut rt, &mut seen), [(event::POINTER_LOCK, 0, 0)]);
 
     // Asked and let go before the answer: the release is the answer, and
-    // the host's late answer is dropped.
+    // the host's late answer is dropped. The host is told both, in order.
     assert_eq!(lock_call(&mut rt, 1), err::OK, "the click still counts");
     assert_eq!(lock_call(&mut rt, 0), err::OK);
-    assert_eq!(rt.take_lock_request(), Some(false));
+    assert_eq!(rt.take_lock_requests(), [true, false]);
     rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
     rt.event(event::POINTER_LOCK, 0, 3, 0, 0).unwrap();
     assert!(!rt.locked());
     assert_eq!(lock_log(&mut rt, &mut seen), [(event::POINTER_LOCK, 0, 0)]);
 
-    // The host could not lock.
+    // The host could not lock now, or cannot at all.
     assert_eq!(lock_call(&mut rt, 1), err::OK);
     rt.event(event::POINTER_LOCK, 0, 3, 0, 0).unwrap();
     assert_eq!(lock_log(&mut rt, &mut seen), [(event::POINTER_LOCK, 0, 3)]);
-    assert_eq!(lock_call(&mut rt, 1), err::OK, "b = 3 needs no new gesture");
+    assert_eq!(lock_call(&mut rt, 1), err::OK, "b = 3 needs no new press");
+    rt.event(event::POINTER_LOCK, 0, 4, 0, 0).unwrap();
+    assert_eq!(lock_log(&mut rt, &mut seen), [(event::POINTER_LOCK, 0, 4)]);
+    rt.take_lock_requests();
+
+    // Locked, the page lets go and asks again in one call: the release is
+    // answered right after it, and the host is asked twice, in order.
+    assert_eq!(lock_call(&mut rt, 1), err::OK);
+    rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
+    rt.take_lock_requests();
+    lock_log(&mut rt, &mut seen);
+    assert_eq!(lock_call(&mut rt, 0), err::OK);
+    assert_eq!(
+        lock_call(&mut rt, 1),
+        err::OK,
+        "its own release: no press needed"
+    );
+    assert_eq!(rt.take_lock_requests(), [false, true]);
+    rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
+    assert_eq!(
+        lock_log(&mut rt, &mut seen),
+        [(event::POINTER_LOCK, 0, 0), (event::POINTER_LOCK, 1, 0)]
+    );
 }
 
-/// SPEC-E.2.3: under a lock the page gets the mouse's movement and no
-/// pointer moves or leaves; clicks carry its middle and move no focus;
-/// a movement without a lock is not delivered.
+/// SPEC-E.2.3: under a lock the page gets the mouse's movement, summed
+/// into one `POINTER_DELTA` right before the next frame and none when it
+/// sums to nothing, and no pointer moves or leaves; clicks carry its
+/// middle and move no focus; a movement without a lock is not delivered.
 #[test]
 fn spec_e_2_3_a_locked_mouse_moves_the_page_not_the_pointer() {
     let mut rt = lock_runtime();
@@ -5396,14 +5458,31 @@ fn spec_e_2_3_a_locked_mouse_moves_the_page_not_the_pointer() {
     rt.event(event::POINTER_DOWN, 1234, 5678, 1, 0).unwrap();
     rt.event(event::POINTER_UP, 1, 2, 1, 0).unwrap();
     rt.event(event::SCROLL, 0, 300, 0, 0).unwrap();
+    rt.event(event::POINTER_DELTA, -50, 25, 0, 0).unwrap();
+    assert!(rt.wants_frame(), "the client runs the next frame");
     assert_eq!(
         lock_log(&mut rt, &mut seen),
         [
-            (event::POINTER_DELTA, -250, 75),
             (event::POINTER_DOWN, 32_000, 24_000),
             (event::POINTER_UP, 32_000, 24_000),
             (event::SCROLL, 0, 300),
-        ]
+        ],
+        "the movement waits for the frame"
+    );
+    rt.frame_with_dt(0).unwrap();
+    assert_eq!(
+        lock_log(&mut rt, &mut seen),
+        [(event::POINTER_DELTA, -300, 100)],
+        "summed, once, before the frame"
+    );
+    rt.frame_with_dt(0).unwrap();
+    rt.event(event::POINTER_DELTA, 40, 0, 0, 0).unwrap();
+    rt.event(event::POINTER_DELTA, -40, 0, 0, 0).unwrap();
+    rt.frame_with_dt(0).unwrap();
+    assert_eq!(
+        lock_log(&mut rt, &mut seen),
+        [],
+        "none when it sums to nothing"
     );
     rt.resize(300, 101, 1.0).unwrap();
     rt.event(event::POINTER_DOWN, 1, 2, 1, 0).unwrap();
@@ -5412,6 +5491,53 @@ fn spec_e_2_3_a_locked_mouse_moves_the_page_not_the_pointer() {
         [(event::POINTER_DOWN, 15_000, 5_050)]
     );
     assert_eq!(rt.focus(), None);
+}
+
+/// SPEC-E.2.3, SPEC-E.2.6: under a lock a click moves no focus, though
+/// a focusable node lies under the middle it carries, and Tab moves none
+/// either: both are the page's. Without a lock the same click focuses.
+#[test]
+fn spec_e_2_3_a_locked_click_moves_no_focus() {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "pointer_lock" (func $lock (param i32) (result i32)))
+            (import "vy" "sem_node" (func $sem_node (param i32 i32 i32 f32 f32 f32 f32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32)
+                (drop (call $sem_node (i32.const 1) (i32.const 0) (i32.const 15) (f32.const 0) (f32.const 0) (f32.const 100) (f32.const 100) (i32.const 0) (i32.const 0)))
+                (drop (call $sem_node (i32.const 2) (i32.const 1) (i32.const 4) (f32.const 40) (f32.const 40) (f32.const 20) (f32.const 20) (i32.const 0) (i32.const 0)))
+                (drop (call $sem_node (i32.const 3) (i32.const 1) (i32.const 4) (f32.const 0) (f32.const 80) (f32.const 20) (f32.const 20) (i32.const 0) (i32.const 0)))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.eq (local.get 0) (i32.const 200)) (then
+                    (return (call $lock (local.get 1)))))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ));
+    let mut rt = load(&bytes);
+    rt.init(100, 100, 1.0).unwrap();
+    rt.frame().unwrap();
+    // A press on nothing focusable, then the lock.
+    rt.event(event::POINTER_DOWN, 500, 500, 1, 0).unwrap();
+    assert_eq!(rt.focus(), None);
+    assert_eq!(lock_call(&mut rt, 1), err::OK);
+    rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
+    assert!(rt.locked());
+    // The click carries the middle, over node 2: no focus.
+    rt.event(event::POINTER_DOWN, 500, 500, 1, 0).unwrap();
+    rt.event(event::POINTER_UP, 500, 500, 1, 0).unwrap();
+    assert_eq!(rt.focus(), None, "a locked click focuses nothing");
+    rt.event(event::KEY_DOWN, key::TAB, 0, 0, 0).unwrap();
+    assert_eq!(rt.focus(), None, "Tab is the page's");
+    // Let go: the same click focuses, and Tab moves on.
+    lock_call(&mut rt, 0);
+    rt.event(event::POINTER_DOWN, 5000, 5000, 1, 0).unwrap();
+    assert_eq!(rt.focus(), Some(2));
+    rt.event(event::KEY_DOWN, key::TAB, 0, 0, 0).unwrap();
+    assert_eq!(rt.focus(), Some(3));
 }
 
 /// SPEC-E.2.4, SPEC-E.2.8: Escape under a lock is the client's, key and
@@ -5423,18 +5549,35 @@ fn spec_e_2_4_escape_and_hiding_let_go() {
     let mut seen = 0;
     rt.event(event::POINTER_DOWN, 1, 1, 1, 0).unwrap();
     lock_call(&mut rt, 1);
-    rt.take_lock_request();
+    rt.take_lock_requests();
     rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
     lock_log(&mut rt, &mut seen);
+    rt.event(event::POINTER_DELTA, 70, 0, 0, 0).unwrap();
+    // W is held across the Escape, and the mouse button too.
+    rt.event(event::KEY_DOWN, 0x1A, 0, 0, 0).unwrap();
     rt.event(event::KEY_DOWN, key::ESCAPE, 0, 0, 0).unwrap();
     rt.event(event::KEY_UP, key::ESCAPE, 0, 0, 0).unwrap();
+    rt.event(event::KEY_DOWN, 0x1A, 0, 1, 0).unwrap();
+    rt.event(event::KEY_UP, 0x1A, 0, 0, 0).unwrap();
+    rt.event(event::POINTER_UP, 1, 1, 0, 0).unwrap();
     assert!(!rt.locked());
-    assert_eq!(rt.take_lock_request(), Some(false), "the host lets go");
-    assert_eq!(lock_log(&mut rt, &mut seen), [(event::POINTER_LOCK, 0, 1)]);
+    assert_eq!(rt.take_lock_requests(), [false], "the host lets go");
+    rt.frame_with_dt(0).unwrap();
+    assert_eq!(
+        lock_log(&mut rt, &mut seen),
+        [
+            (event::KEY_DOWN, 0x1A, 0),
+            (event::POINTER_LOCK, 0, 1),
+            (event::KEY_DOWN, 0x1A, 0),
+            (event::KEY_UP, 0x1A, 0),
+            (event::POINTER_UP, 1, 1),
+        ],
+        "the movement under the lock went with it"
+    );
     assert_eq!(
         lock_call(&mut rt, 1),
         err::E_GESTURE,
-        "the old click is spent"
+        "the old click is spent, and neither Escape, W repeating, nor any release is a press"
     );
     // Without a lock, Escape is the page's again (SPEC-10.3.1).
     rt.event(event::KEY_DOWN, key::ESCAPE, 0, 0, 0).unwrap();

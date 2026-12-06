@@ -118,7 +118,8 @@ fn shots_are_stamped_spaced_and_said_until_taken() {
     }
     assert_eq!(c.world.phase, Phase::Play);
     let (mag, _) = c.rounds();
-    // A pistol fires once a pull.
+    // A pistol fires once a pull. The page asks as it fires, every few
+    // frames, as it does when it plays.
     c.trigger(true);
     let mut fired = 0;
     let mut first = None;
@@ -140,7 +141,7 @@ fn shots_are_stamped_spaced_and_said_until_taken() {
     assert!(!c.fire(first + interval / 2));
     assert!(c.fire(first + interval + 1));
     c.trigger(false);
-    let mut now = now.max(first + interval + 1);
+    let now = first + interval + 1;
     // The question carries the shot until the room has it.
     let mut q = [0u8; wire::MAX_ASK];
     let n = c.ask(now, &mut q);
@@ -150,8 +151,8 @@ fn shots_are_stamped_spaced_and_said_until_taken() {
             shots.push(t)
         }
     });
-    assert!(!shots.is_empty());
-    now = net.round_trip(&mut c, now + 10);
+    assert_eq!(shots.len(), 2);
+    let now = net.round_trip(&mut c, now + 10);
     let n = c.ask(now, &mut q);
     let mut left = 0;
     wire::read_ask(&q[..n], |i| {

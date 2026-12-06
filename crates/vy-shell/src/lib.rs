@@ -1152,14 +1152,18 @@ mod tests {
         Source::File { path, draft: None }
     }
 
-    /// SPEC-E.2.4, SPEC-E.2.5, SPEC-E.2.7, SPEC-E.2.3: the main process
-    /// gives the lock only after its own checks: a click it delivered to
-    /// the tab within the second and since the last release, the tab
-    /// shown and the window focused. A request the tab forges without one
-    /// is answered `b = 3`. Under the lock the chrome says so, the mouse's
-    /// movement reaches the page as one `POINTER_DELTA` a frame, and
-    /// Escape, a lost focus and another tab let go, with Escape and its
-    /// release kept from the page.
+    /// SPEC-E.2.4, SPEC-E.2.5, SPEC-E.2.7, SPEC-E.2.3, SPEC-E.2.2: the
+    /// main process gives the lock only after its own checks: a press it
+    /// delivered to the page within the second and since the last
+    /// release, the tab shown, the window focused and no question
+    /// waiting. A request the tab forges without one is answered `b = 3`.
+    /// The page is told once the window holds the pointer, and once.
+    /// Under the lock the chrome says so, the mouse's movement reaches the
+    /// page as one `POINTER_DELTA` a frame, and Escape, a lost focus,
+    /// another tab and a question let go, with Escape and its release
+    /// kept from the page; a key held across the release is no new press.
+    /// Leaving the page lets go without an event, and its press is not the
+    /// next page's.
     #[test]
     fn spec_e_2_7_the_main_process_decides_the_lock() {
         let dir = std::env::temp_dir().join(format!("vy-lock-{}", std::process::id()));
@@ -1199,6 +1203,12 @@ mod tests {
             pump(shell);
         };
 
+        // The window holds the pointer, and says so.
+        let held = |shell: &mut crate::shell::Shell| {
+            shell.lock_held();
+            pump(shell);
+        };
+
         // Nothing given before a click, whatever the tab says; the answer
         // is dropped by the tab's runtime, for its page asked nothing.
         forge(&mut shell);
@@ -1207,7 +1217,14 @@ mod tests {
 
         click(&mut shell);
         assert!(shell.pointer_locked());
-        assert_eq!(logged(&shell, "lock 1 0"), 1);
+        assert_eq!(
+            logged(&shell, "lock"),
+            0,
+            "not told before the window holds it"
+        );
+        held(&mut shell);
+        held(&mut shell);
+        assert_eq!(logged(&shell, "lock 1 0"), 1, "told once");
         shell.frame();
         assert!(shell.layout().locked.is_some(), "the chrome says so");
 
@@ -1235,10 +1252,27 @@ mod tests {
         pump(&mut shell);
         assert_eq!(logged(&shell, "delta"), 1);
 
-        // A lost focus lets go, and an unfocused window gives none.
+        // A key held across Escape is no new press when it comes up.
         click(&mut shell);
+        held(&mut shell);
         assert!(shell.pointer_locked());
+        shell.key(crate::shell::hid::W, true, 0, false);
+        shell.key(key::ESCAPE, true, 0, false);
+        shell.key(key::ESCAPE, false, 0, false);
+        shell.key(crate::shell::hid::W, false, 0, false);
+        pump(&mut shell);
+        assert_eq!(logged(&shell, "lock 0 1"), 2);
+        forge(&mut shell);
+        assert!(!shell.pointer_locked(), "W's release is no press");
+
+        // A lost focus lets go, and an unfocused window gives none; the
+        // keys the window lets up as it loses focus are no presses.
+        click(&mut shell);
+        held(&mut shell);
+        assert!(shell.pointer_locked());
+        shell.key(crate::shell::hid::W, true, 0, false);
         shell.set_focused(false);
+        shell.key(crate::shell::hid::W, false, 0, false);
         pump(&mut shell);
         assert!(!shell.pointer_locked());
         assert_eq!(logged(&shell, "lock 0 2"), 1);
@@ -1246,9 +1280,17 @@ mod tests {
         assert!(!shell.pointer_locked());
         assert_eq!(logged(&shell, "lock 0 3"), 1, "asked, and not given");
         shell.set_focused(true);
+        // "Not now" spends nothing: asked again with focus, the same
+        // click counts.
+        forge(&mut shell);
+        assert!(shell.pointer_locked(), "b = 3 needs no new press");
+        shell.key(key::ESCAPE, true, 0, false);
+        shell.key(key::ESCAPE, false, 0, false);
+        assert!(!shell.pointer_locked());
 
         // A click a second old is no gesture any more.
         click(&mut shell);
+        held(&mut shell);
         assert!(shell.pointer_locked());
         shell.key(key::ESCAPE, true, 0, false);
         shell.key(key::ESCAPE, false, 0, false);
@@ -1264,11 +1306,24 @@ mod tests {
 
         // Another tab: the lock goes with the one that had it.
         click(&mut shell);
+        held(&mut shell);
         assert!(shell.pointer_locked());
         let other = shell.open_tab(None);
         assert_ne!(shell.active_tab(), Some(tab));
         assert!(!shell.pointer_locked());
         shell.close_tab(other);
+
+        // Leaving the page lets go, and the press was that page's: the
+        // next one, loaded within the second, cannot use it.
+        click(&mut shell);
+        held(&mut shell);
+        assert!(shell.pointer_locked());
+        shell.navigate_tab(tab, locking_page(&dir), true);
+        assert!(!shell.pointer_locked());
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        forge(&mut shell);
+        assert!(!shell.pointer_locked(), "the old page's press");
 
         // While the shell asks the user something, no lock: a page that
         // waits for an answer on `clipboard` is not given one after a
@@ -1293,6 +1348,11 @@ mod tests {
             Inbound::Message(ToShell::PointerLock(true)),
         ));
         assert!(shell.pointer_locked(), "answered: the click counts");
+        // A question lets go before it is shown.
+        shell.lock_held();
+        shell.ask_clear_storage();
+        assert!(shell.question().is_some());
+        assert!(!shell.pointer_locked());
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

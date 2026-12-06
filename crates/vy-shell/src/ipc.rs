@@ -1590,7 +1590,7 @@ mod tests {
             shell_tags.insert(body[0]);
         }
         assert_eq!(tab_tags.len(), 16, "every ToTab variant is covered");
-        assert_eq!(shell_tags.len(), 20, "every ToShell variant is covered");
+        assert_eq!(shell_tags.len(), 21, "every ToShell variant is covered");
         assert!(tab_tags.is_disjoint(&shell_tags));
         // Over a byte stream: lengths first, little-endian.
         let mut pipe = Vec::new();

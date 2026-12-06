@@ -413,7 +413,7 @@ mod tests {
         };
         let v = |minor| AbiVersion { major: 1, minor };
         let own = AbiVersion::CURRENT;
-        assert_eq!(own, v(1), "ABI 1.1 is what this test was written for");
+        assert_eq!(own, v(2), "ABI 1.2 is what this test was written for");
         let sprite = ["dl_begin", "dl_sprite", "dl_end"];
         let plain = ["dl_begin", "dl_image", "dl_end"];
 
@@ -427,6 +427,14 @@ mod tests {
         assert_eq!(held_to_draft(report(&sprite), v(1)), Ok(()));
         assert_eq!(held_to_draft(report(&plain), v(0)), Ok(()));
         assert_eq!(held_to_draft(report(&plain), v(1)), Ok(()));
+        // And the mouse lock of 1.2 under a draft that says 1.1.
+        let lock = ["dl_begin", "pointer_lock", "dl_end"];
+        let why = held_to_draft(report(&lock), v(1)).unwrap_err();
+        assert!(
+            why.starts_with("import vy::pointer_lock is ABI 1.2 but the manifest declares 1.1"),
+            "{why}"
+        );
+        assert_eq!(held_to_draft(report(&lock), v(2)), Ok(()));
         // A problem the ABI check already had is not this check's.
         let mut broken = report(&plain);
         broken
@@ -436,7 +444,7 @@ mod tests {
 
         let newer = held_to_draft(report(&plain), v(own.minor + 1)).unwrap_err();
         assert!(
-            newer.contains("\"abi\": \"1.2\"") && newer.contains("this vy-dev has ABI 1.1"),
+            newer.contains("\"abi\": \"1.3\"") && newer.contains("this vy-dev has ABI 1.2"),
             "{newer}"
         );
         assert!(newer.contains("SPEC-4.3.3"), "{newer}");

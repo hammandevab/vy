@@ -730,7 +730,7 @@ i huvudet tar fyra gånger så mycket som i bröstet. Namnen på vapnen är vanl
 **Skotten träffar direkt.** Inget flyger: ett skott följs från ögat till det första det möter,
 en vägg, golvet eller en figur (ett huvud som klot och en kropp som cylinder, i hela tal).
 Sidan stämplar skottet med rummets tid som den såg den, och rummet prövar det mot var alla var då,
-högst 250 millisekunder bakåt (`arena_rules::LAG`). Det spelaren såg när den sköt är det skottet
+högst 400 millisekunder bakåt (`arena_rules::LAG`). Det spelaren såg när den sköt är det skottet
 möter. Samma sak gäller förflyttningen: rummet går figuren från den tid sidan stämplade, med
 samma gångregel som sidan, så den egna figuren går direkt på skärmen och hamnar där rummet sedan
 har den.

@@ -664,8 +664,10 @@ pub struct Shell {
     buttons: i32,
     modifiers: i32,
     /// The tab the mouse is locked for (SPEC appendix E): the window
-    /// hides and holds the pointer while this is set.
+    /// hides and holds the pointer while this is set; and whether the
+    /// page has been told, which happens once the window holds it.
     lock: Option<TabId>,
+    lock_told: bool,
     /// The locked mouse's movement not yet given to the page: at most one
     /// `POINTER_DELTA` a frame, with the sum (SPEC-E.2.3).
     lock_delta: (f32, f32),
@@ -767,6 +769,7 @@ impl Shell {
             buttons: 0,
             modifiers: 0,
             lock: None,
+            lock_told: false,
             lock_delta: (0.0, 0.0),
             escape_held: false,
             focused: true,
@@ -3168,6 +3171,7 @@ impl Shell {
         if !on {
             if self.lock == Some(id) {
                 self.lock = None;
+                self.lock_told = false;
                 self.frame_dirty = true;
             }
             return;
@@ -3183,15 +3187,44 @@ impl Shell {
                         .is_some_and(|at| now - at <= GESTURE_WINDOW_MS)
             });
         if may {
+            // Given: the page is told once the window holds the pointer
+            // ([`Shell::lock_held`]), or that it could not.
+            // Another page's lock is the client's to take back.
+            self.release_lock(vy_abi::lock::BY_CLIENT);
             self.lock = Some(id);
+            self.lock_told = false;
             self.lock_delta = (0.0, 0.0);
             self.frame_dirty = true;
+            return;
         }
         if let Some(tab) = self.tab_mut(id) {
             tab.send(&ToTab::Event {
                 kind: event::POINTER_LOCK,
-                a: i32::from(may),
-                b: if may { 0 } else { vy_abi::lock::UNAVAILABLE },
+                a: 0,
+                b: vy_abi::lock::UNAVAILABLE,
+                c: 0,
+                d: 0,
+                clock_ms: now,
+            });
+            tab.tick_due = true;
+        }
+    }
+
+    /// The window holds the pointer: the page is told, once (SPEC-E.2.2).
+    pub fn lock_held(&mut self) {
+        let Some(id) = self.lock else {
+            return;
+        };
+        if self.lock_told {
+            return;
+        }
+        self.lock_told = true;
+        let now = self.now_ms();
+        if let Some(tab) = self.tab_mut(id) {
+            tab.send(&ToTab::Event {
+                kind: event::POINTER_LOCK,
+                a: 1,
+                b: 0,
                 c: 0,
                 d: 0,
                 clock_ms: now,
@@ -3224,10 +3257,13 @@ impl Shell {
             return;
         };
         self.lock_delta = (0.0, 0.0);
+        self.lock_told = false;
         self.frame_dirty = true;
         let now = self.now_ms();
         if let Some(tab) = self.tab_mut(id) {
-            tab.gesture_since_release = false;
+            if why == vy_abi::lock::BY_USER || why == vy_abi::lock::BY_CLIENT {
+                tab.gesture_since_release = false;
+            }
             if tab.running() {
                 tab.send(&ToTab::Event {
                     kind: event::POINTER_LOCK,
@@ -3247,8 +3283,14 @@ impl Shell {
     fn drop_lock(&mut self, id: TabId) {
         if self.lock == Some(id) {
             self.lock = None;
+            self.lock_told = false;
             self.lock_delta = (0.0, 0.0);
             self.frame_dirty = true;
+        }
+        // A press was the page's that had it, not the next one's
+        // (SPEC-E.2.7).
+        if let Some(tab) = self.tab_mut(id) {
+            tab.lock_gesture_ms = None;
         }
     }
 
@@ -3265,15 +3307,20 @@ impl Shell {
     }
 
     /// The window could not hold the pointer: the lock is not given after
-    /// all (SPEC-E.2.2, `b = 3`).
+    /// all (SPEC-E.2.2, `b = 4`).
     pub fn lock_unavailable(&mut self) {
         if self.lock.is_some() {
-            self.release_lock(vy_abi::lock::UNAVAILABLE);
+            let why = if self.lock_told {
+                vy_abi::lock::BY_CLIENT
+            } else {
+                vy_abi::lock::UNSUPPORTED
+            };
+            self.release_lock(why);
         }
     }
 
-    /// The locked mouse moved by `(dx, dy)`, in the system's own unit
-    /// (SPEC-E.2.3). Ignored without a lock.
+    /// The locked mouse moved by `(dx, dy)`, in the client's own measure
+    /// (SPEC-E.2.3, SPEC-11.3.5). Ignored without a lock.
     pub fn pointer_delta(&mut self, dx: f32, dy: f32) {
         let Some(id) = self.lock else {
             return;
@@ -3357,12 +3404,10 @@ impl Shell {
                 if kind == event::POINTER_UP || kind == event::KEY_DOWN {
                     tab.gesture_ms = Some(now);
                 }
-                // And for the mouse lock, as the runtime counts them
-                // (SPEC-E.2.1, SPEC-E.2.7).
-                if matches!(
-                    kind,
-                    event::POINTER_DOWN | event::POINTER_UP | event::KEY_DOWN | event::KEY_UP
-                ) {
+                // And a press for the mouse lock, as the runtime counts
+                // them: a button or a key going down, not a repeat, not a
+                // release (SPEC-E.2.1, SPEC-E.2.7).
+                if kind == event::POINTER_DOWN || (kind == event::KEY_DOWN && c == 0) {
                     tab.lock_gesture_ms = Some(now);
                     tab.gesture_since_release = true;
                 }
@@ -4853,8 +4898,6 @@ impl Shell {
                     clock_ms: now,
                 });
                 tab.tick_due = true;
-                tab.lock_gesture_ms = Some(now);
-                tab.gesture_since_release = true;
             }
         }
     }

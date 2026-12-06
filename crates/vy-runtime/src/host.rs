@@ -397,12 +397,15 @@ pub struct Host {
     pub(crate) copy_gesture: bool,
     /// The mouse lock as the page knows it (SPEC-E.2.2).
     pub(crate) lock: Lock,
-    /// A gesture has come since the last release by the user or the
-    /// client (SPEC-E.2.1); true until the first release.
-    pub(crate) gesture_since_release: bool,
+    /// Clock reading of the last press (a `POINTER_DOWN`, or a `KEY_DOWN`
+    /// that is not a repeat), and whether one has come since the last
+    /// release by the user or the client (SPEC-E.2.1).
+    pub(crate) press_ms: Option<i64>,
+    pub(crate) pressed_since_release: bool,
     /// What the page asked of the lock that the host has not taken with
-    /// [`crate::Runtime::take_lock_request`]: true to lock, false to let go.
-    pub(crate) lock_request: Option<bool>,
+    /// [`crate::Runtime::take_lock_requests`], in order: true to lock,
+    /// false to let go.
+    pub(crate) lock_requests: Vec<bool>,
     /// The page let go of the lock in the call being made: the runtime
     /// delivers `POINTER_LOCK` 0, 0 after it (SPEC-E.2.2).
     pub(crate) lock_let_go: bool,
@@ -475,12 +478,31 @@ impl Host {
             last_gesture_ms: None,
             copy_gesture: false,
             lock: Lock::Off,
-            gesture_since_release: true,
-            lock_request: None,
+            press_ms: None,
+            pressed_since_release: true,
+            lock_requests: Vec::new(),
             lock_let_go: false,
             clipboard_written: None,
             pending_fuel: 0,
             host_fuel: 0,
+        }
+    }
+
+    /// True when a press happened within the last second of the host's
+    /// clock and after the last release by the user or the client
+    /// (SPEC-E.2.1).
+    fn recent_press(&self) -> bool {
+        self.pressed_since_release
+            && self
+                .press_ms
+                .is_some_and(|at| self.clock_ms - at <= GESTURE_WINDOW_MS)
+    }
+
+    /// Ask the host to lock or let go; a request that repeats the last
+    /// one is not asked twice.
+    pub(crate) fn ask_lock(&mut self, on: bool) {
+        if self.lock_requests.last() != Some(&on) {
+            self.lock_requests.push(on);
         }
     }
 
@@ -1321,7 +1343,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
         }
     })?;
 
-    // mouse lock (SPEC-E.2.1, SPEC-E.2.2): no capability; a gesture within
+    // mouse lock (SPEC-E.2.1, SPEC-E.2.2): no capability; a press within
     // the window and after the last release by the user or the client.
     // The answer to a lock comes from the host as `POINTER_LOCK`; a
     // release is answered by the runtime after the call.
@@ -1335,17 +1357,18 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     if host.lock != Lock::Off {
                         return err::OK;
                     }
-                    if !host.recent_gesture() || !host.gesture_since_release {
+                    if !host.recent_press() {
                         return host.refuse("pointer_lock", &err::E_GESTURE.into());
                     }
                     host.lock = Lock::Asked;
-                    host.lock_request = Some(true);
+                    host.lock_let_go = false;
+                    host.ask_lock(true);
                     err::OK
                 }
                 0 => {
                     if host.lock != Lock::Off {
                         host.lock = Lock::Off;
-                        host.lock_request = Some(false);
+                        host.ask_lock(false);
                         host.lock_let_go = true;
                     }
                     err::OK

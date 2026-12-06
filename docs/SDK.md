@@ -211,12 +211,14 @@ sidans `fallback`, så skriv där vad sidan kräver.
 ### Muslåsning (ABI 1.2)
 
 `pointer_lock(true)` ber Vy att låsa musen åt sidan (SPEC bilaga E). Det kräver ingen capability,
-men en användargest inom en sekund: anropa den när sidan hanterar ett klick eller en tangent.
-`Ok` betyder att begäran är lämnad; svaret kommer som `Event::PointerLock { locked, why }`. Medan
-musen är låst kommer musens rörelse som `Event::PointerDelta { dx, dy, .. }`, högst en per frame
-och med summan, och inga `PointerMove`. Klick kommer med sidans mitt som plats, och Tab kommer som
-en tangent. Escape släpper alltid låset och når aldrig sidan; `why` säger varför låset släpptes
-(`vy_sdk::event::lock`). `pointer_lock(false)` släpper det. En sida som anropar `pointer_lock`
+men ett tryck inom en sekund: anropa den när sidan hanterar ett `PointerDown` eller ett
+`KeyDown` som inte är en upprepning. Ett släpp räknas inte. `Ok` betyder att begäran är lämnad;
+svaret kommer som `Event::PointerLock { locked, why }`. Medan musen är låst kommer musens rörelse
+som `Event::PointerDelta { dx, dy, .. }`, summerad till en enda strax före nästa frame, och inga
+`PointerMove`. Klick kommer med sidans mitt som plats, och Tab kommer som en tangent. Escape
+släpper alltid låset och når aldrig sidan. `why` säger varför låset släpptes eller nekades
+(`vy_sdk::event::lock`): `UNAVAILABLE` betyder "inte nu" och sidan kan be igen vid nästa klick,
+`UNSUPPORTED` att klienten inte kan låsa musen alls. `pointer_lock(false)` släpper det. En sida som anropar `pointer_lock`
 kräver ABI 1.2, så dess manifest ska ange `"abi": "1.2"`. `modules/arena` är ett exempel.
 
 ## 5. Determinism

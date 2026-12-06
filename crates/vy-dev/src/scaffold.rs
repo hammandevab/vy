@@ -574,7 +574,8 @@ filverktygen når bara den här katalogen. Avsluta med två meningar om vad du �
 
 - `cargo build --release --target wasm32-unknown-unknown` går utan varningar.
 - `vy-cli check-abi` slutar med `ABI 1.0: OK`. Ritar sidan sprites (`Frame::sprite`) står det
-  `ABI 1.1: OK`, och då ska `manifest.json` säga `"abi": "1.1"`; `vy-dev build` vägrar annars.
+  `ABI 1.1: OK`, och då ska `manifest.json` säga `"abi": "1.1"`; låser den musen står det
+  `ABI 1.2: OK` och `"abi": "1.2"`. `vy-dev build` vägrar annars.
 - `vy-cli render` skriver bilden utan fel i loggen (raderna på stderr), och bilden visar det
   uppdraget bad om, i både 800x600 och 400x700.
 - `semantic.json` har en nod för varje synlig text och kontroll.
@@ -682,6 +683,10 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   `request_frame()` (nästa frame utan händelse, för animation), `exit(code)`,
   `now_ms() -> i64`, `random(&mut buf)`, `key_down(code) -> bool`.
 - Inmatning (`ime`): `ime_begin(rect)`, `ime_end()`.
+- Muslåsning (ABI 1.2, ingen capability): `pointer_lock(true)` när sidan hanterar ett klick eller
+  en tangent; svaret kommer som `Event::PointerLock { locked, why }`, och medan musen är låst
+  kommer rörelsen som `Event::PointerDelta { dx, dy, .. }`. Escape släpper alltid.
+  `pointer_lock(false)` släpper. En sida som låser musen ska ha `"abi": "1.2"` i manifestet.
 - Nät (`net`): `fetch_begin(Method::Get | Post | Put | Delete, url, body) -> Request`;
   svaret kommer som `Event::FetchDone`, därefter `fetch_poll(req)` (1 = klart) och
   `fetch_read(req, &mut buf) -> usize` tills 0; `fetch_cancel(req)`. Bara origins i manifestet.

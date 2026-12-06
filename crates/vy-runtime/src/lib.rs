@@ -399,6 +399,9 @@ pub struct Runtime {
     /// The Escape that let go of a lock is down: its release is not the
     /// page's either (SPEC-E.2.4).
     escape_held: bool,
+    /// The locked mouse's movement since the last frame, its buttons and
+    /// modifiers (SPEC-E.2.3).
+    delta: Option<(i64, i64, i32, i32)>,
     /// The next frame is reported as over budget whatever it cost
     /// ([`Runtime::force_budget_breach`]).
     force_breach: bool,
@@ -483,6 +486,7 @@ impl Runtime {
             focus: None,
             size: (0, 0),
             escape_held: false,
+            delta: None,
             force_breach: false,
             frame_over: false,
             event_result_noted: false,
@@ -619,6 +623,7 @@ impl Runtime {
         if !self.frames_allowed() {
             return Err(Error::Hidden);
         }
+        self.deliver_delta()?;
         let now = self.host().clock_ms;
         let dt_ms = if self.dt_reset {
             0
@@ -639,6 +644,7 @@ impl Runtime {
         if !self.frames_allowed() {
             return Err(Error::Hidden);
         }
+        self.deliver_delta()?;
         self.run_frame(dt_ms)
     }
 
@@ -829,10 +835,32 @@ impl Runtime {
     /// the event as it is without a lock.
     fn event_locked(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {
         let locked = self.host().lock == Lock::On;
+        // A press, for the lock: a button or a key going down, not a key
+        // held down and repeating, not a release (SPEC-E.2.1). Escape
+        // under a lock is the client's and no press.
+        let press = kind == event::POINTER_DOWN
+            || (kind == event::KEY_DOWN && c == 0 && !(locked && a == key::ESCAPE));
+        if press {
+            let host = self.host_mut();
+            host.press_ms = Some(host.clock_ms);
+            host.pressed_since_release = true;
+        }
         match kind {
             event::POINTER_LOCK => return self.lock_answer(a, b),
-            // Movement of a locked mouse only (SPEC-E.2.3).
-            event::POINTER_DELTA if !locked => return Ok(false),
+            // Movement of a locked mouse only, summed until the next frame
+            // (SPEC-E.2.3).
+            event::POINTER_DELTA => {
+                if !locked {
+                    return Ok(false);
+                }
+                let sum = self.delta.get_or_insert((0, 0, 0, 0));
+                sum.0 += i64::from(a);
+                sum.1 += i64::from(b);
+                sum.2 = c;
+                sum.3 = d;
+                self.host_mut().wants_frame = true;
+                return Ok(true);
+            }
             event::POINTER_MOVE | event::POINTER_LEAVE if locked => return Ok(false),
             // Escape and its release are the client's (SPEC-E.2.4).
             event::KEY_DOWN if locked && a == key::ESCAPE => {
@@ -879,12 +907,26 @@ impl Runtime {
         (half(self.size.0), half(self.size.1))
     }
 
-    /// A user gesture: for the 1 s window of `clipboard_read` (SPEC-5.2.12)
-    /// and of `pointer_lock` (SPEC-E.2.1).
+    /// A user gesture, for the 1 s window of `clipboard_read`
+    /// (SPEC-5.2.12). The lock counts presses alone ([`Runtime::event`]).
     fn gesture(&mut self) {
         let host = self.host_mut();
         host.last_gesture_ms = Some(host.clock_ms);
-        host.gesture_since_release = true;
+    }
+
+    /// The locked mouse's movement since the last frame, as one
+    /// `POINTER_DELTA` right before it (SPEC-E.2.3); none when it sums to
+    /// nothing.
+    fn deliver_delta(&mut self) -> Result<(), Error> {
+        let Some((dx, dy, c, d)) = self.delta.take() else {
+            return Ok(());
+        };
+        if self.host().lock != Lock::On || (dx == 0 && dy == 0) {
+            return Ok(());
+        }
+        let clamp = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        self.deliver(event::POINTER_DELTA, clamp(dx), clamp(dy), c, d)
+            .map(|_| ())
     }
 
     /// `POINTER_LOCK` from the host or the runtime itself, delivered when
@@ -899,17 +941,18 @@ impl Runtime {
                 self.deliver(event::POINTER_LOCK, 1, 0, 0, 0)
             }
             (0, Lock::Asked | Lock::On) => {
-                let b = if (0..=3).contains(&b) {
+                let b = if (0..=4).contains(&b) {
                     b
                 } else {
                     vy_abi::lock::BY_CLIENT
                 };
                 host.lock = Lock::Off;
                 // The host lets go of what it holds.
-                host.lock_request = Some(false);
+                host.ask_lock(false);
                 if b == vy_abi::lock::BY_USER || b == vy_abi::lock::BY_CLIENT {
-                    host.gesture_since_release = false;
+                    host.pressed_since_release = false;
                 }
+                self.delta = None;
                 self.deliver(event::POINTER_LOCK, 0, b, 0, 0)
             }
             _ => Ok(false),
@@ -925,13 +968,13 @@ impl Runtime {
         self.deliver(event::POINTER_LOCK, 0, vy_abi::lock::BY_PAGE, 0, 0)
     }
 
-    /// What the page last asked of the mouse lock and the host has not
-    /// taken: `Some(true)` to lock, `Some(false)` to let go. A host locks
-    /// only after its own checks (SPEC-E.2.7) and answers a lock with
+    /// What the page asked of the mouse lock and the host has not taken,
+    /// in order: true to lock, false to let go. A host locks only after
+    /// its own checks (SPEC-E.2.7) and answers a lock with
     /// `POINTER_LOCK` through [`Runtime::event`]; a release needs no
     /// answer from it.
-    pub fn take_lock_request(&mut self) -> Option<bool> {
-        self.host_mut().lock_request.take()
+    pub fn take_lock_requests(&mut self) -> Vec<bool> {
+        std::mem::take(&mut self.host_mut().lock_requests)
     }
 
     /// True while the mouse is locked for the page (SPEC-E.2.3).

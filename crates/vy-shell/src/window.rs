@@ -186,6 +186,7 @@ impl App {
                     Some(confined) => {
                         window.set_cursor_visible(false);
                         self.locked = Some(confined);
+                        shell.lock_held();
                     }
                     None => shell.lock_unavailable(),
                 }
@@ -517,8 +518,11 @@ impl ApplicationHandler<UserEvent> for App {
         if self.locked.is_none() {
             return;
         }
+        let scale = self.scale();
         if let (DeviceEvent::MouseMotion { delta }, Some(shell)) = (event, self.shell.as_mut()) {
-            shell.pointer_delta(delta.0 as f32, delta.1 as f32);
+            // The system's raw movement, in about logical pixels at its
+            // usual pointer speed (SPEC-11.3.5).
+            shell.pointer_delta((delta.0 / scale) as f32, (delta.1 / scale) as f32);
             self.settle(el);
         }
     }

@@ -30,7 +30,8 @@ när 1.2 är fryst (SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta
 | `POINTER_LOCK.b` | 0 | sidan släppte låset, eller bad om det och släppte det igen innan det gavs (SPEC-E.2.2) |
 | `POINTER_LOCK.b` | 1 | användaren släppte det med Escape (SPEC-E.2.4) |
 | `POINTER_LOCK.b` | 2 | klienten tog tillbaka musen: fönstret tappade fokus, fliken doldes eller byttes, eller klienten frågar användaren om något (SPEC-E.2.4) |
-| `POINTER_LOCK.b` | 3 | låset gick inte att ge (SPEC-E.2.2) |
+| `POINTER_LOCK.b` | 3 | låset kan inte ges nu (SPEC-E.2.2) |
+| `POINTER_LOCK.b` | 4 | låset kan inte ges i den här klienten (SPEC-E.2.2) |
 
 ## Gränser
 

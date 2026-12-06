@@ -165,7 +165,7 @@ köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapn
   förlust i rad (högst 3 400) för en förlorad, och en summa per utslagen motståndare som beror på
   vapnet. Den som står kvar när rundan tar slut behåller sina vapen och sin väst.
 - Skotten träffar direkt: rummet följer varje skott från ögat till det första det möter, i hela
-  tal, och prövar det mot var figurerna var när spelaren sköt (högst 250 ms bakåt). Väggar och
+  tal, och prövar det mot var figurerna var när spelaren sköt (högst 400 ms bakåt). Väggar och
   tak stoppar skott; låga lådor och murar skyddar kroppen men inte huvudet.
 - Bottarna köper för sina pengar, går till platser på banan längs en väg som räknats ut för
   banan, vänder sig mot den de ser eller den som skjuter på dem, och skjuter efter en tid som

@@ -585,12 +585,13 @@ fn answer_lock(rt: &mut Runtime) -> Result<(), vy_runtime::Error> {
     // An answer can lead the page to ask again; a page that asks
     // forever is not given forever.
     for _ in 0..8 {
-        match rt.take_lock_request() {
-            Some(true) => {
-                rt.event(kind::POINTER_LOCK, 1, 0, 0, 0)?;
-            }
-            Some(false) => {}
-            None => break,
+        let asked = rt.take_lock_requests();
+        if asked.is_empty() {
+            break;
+        }
+        // The page's last word decides; a release needs no answer.
+        if asked.last() == Some(&true) {
+            rt.event(kind::POINTER_LOCK, 1, 0, 0, 0)?;
         }
     }
     Ok(())

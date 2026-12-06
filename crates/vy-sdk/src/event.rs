@@ -170,8 +170,10 @@ pub enum Event<'a> {
         /// True: locked; the page gets [`Event::PointerDelta`] and no
         /// pointer moves until it is let go.
         locked: bool,
-        /// Why it was let go: `lock::BY_PAGE`, `BY_USER` (Escape),
-        /// `BY_CLIENT` or `UNAVAILABLE` (`vy_abi::lock`); 0 when locked.
+        /// Why it was let go or not given: `lock::BY_PAGE`, `BY_USER`
+        /// (Escape), `BY_CLIENT`, `UNAVAILABLE` (not now: ask again at the
+        /// next press) or `UNSUPPORTED` (not in this client)
+        /// (`vy_abi::lock`); 0 when locked.
         why: i32,
     },
     /// The locked mouse moved (SPEC-E.2.3, ABI 1.2): the sum since the last

@@ -50,12 +50,10 @@ pub const NAME: usize = 12;
 /// How many changes of course a figure remembers.
 pub const HIST: usize = 24;
 /// How far back a player's moves and shots may reach, in ms.
-pub const LAG: i64 = 250;
+pub const LAG: i64 = 400;
 /// A shot this much sooner than the weapon allows still counts: the
 /// clocks of page and room are not the same to the ms.
 pub const RATE_SLACK: i64 = 20;
-/// A shot stamped longer ago than this is not taken.
-pub const STAMP_MOST: i64 = 1_000;
 
 /// The start of a round: everyone stands at their place, turns, buys.
 pub const FREEZE: i64 = 6_000;
@@ -1296,32 +1294,33 @@ impl State {
     }
 
     /// A pull of the trigger at `at` by figure `i`'s player. Its stamp
-    /// says when the player pulled it: shots are spaced by their stamps,
-    /// which may be at most a second old, and each is tested where the
-    /// others were at its stamp, at most [`LAG`] ago.
+    /// says when the player pulled it, and shots are spaced by their
+    /// stamps: each takes the weapon's time after the one before, never
+    /// less, so that a page whose answers came late can catch up but none
+    /// can fire faster than the weapon. A stamp counts from [`LAG`] ago at
+    /// the earliest, and the shot is tested where the others were then.
     fn pulled(&mut self, i: usize, at: i64, yaw: u16, pitch: i16) {
         let now = self.t;
         let f = &self.fig[i];
         if self.phase != Phase::Play || !f.alive {
             return;
         }
-        let stamp = at.min(now);
-        if stamp < now - STAMP_MOST {
-            return;
-        }
         let w = weapons::get(f.weapon());
         let slot = usize::from(f.hand.min(1));
         let loaded = w.magazine == 0 || f.mag[slot] > 0;
-        let spaced = stamp >= f.last_stamp + i64::from(w.interval) - RATE_SLACK;
-        let at = stamp.max(now - LAG);
-        let ready = at >= f.ready - RATE_SLACK;
+        let stamp = at.clamp(now - LAG, now);
+        let due = f.last_stamp + i64::from(w.interval);
+        let spaced = stamp >= due - RATE_SLACK;
+        let ready = stamp >= f.ready - RATE_SLACK;
         if !loaded || f.reload_end != NEVER || !spaced || !ready {
             return;
         }
         // Never earlier than the last shot, whatever the page's clock says.
-        let at = at.max(f.last_shot);
+        let at = stamp.max(f.last_shot);
         self.fire(i, at, yaw, pitch);
-        self.fig[i].last_stamp = stamp;
+        // The next shot is due a whole interval after this one was due: a
+        // shot let in a little early does not make the next one early.
+        self.fig[i].last_stamp = stamp.max(due);
     }
 
     fn free_slot(&self, team: u8) -> Option<usize> {

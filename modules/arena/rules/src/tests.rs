@@ -499,7 +499,67 @@ fn moves_reach_back_no_further_than_lag_allows() {
             walking: false,
         },
     );
-    assert!(s.fig[me].settled >= t - LAG);
+    // Asked for 200 ms back, and taken from there: within LAG of the
+    // room's moment and after the first move.
+    assert_eq!(s.fig[me].settled, t - 100);
+}
+
+/// A page that stamps its shots closer than the weapon allows, or saves
+/// them up and sends them at once, fires no faster than the weapon: each
+/// shot is due an interval after the one before, and a stamp counts from
+/// `LAG` ago at the earliest (granskning 0049, fynd 12).
+#[test]
+fn shots_are_no_faster_than_the_weapon_whatever_their_stamps() {
+    let (mut s, me) = room(9);
+    s.advance(FREEZE + 2_000);
+    assert_eq!(s.phase, Phase::Play);
+    for j in 0..SLOTS {
+        if s.fig[j].team == s.fig[me].team && j != me {
+            continue;
+        }
+        s.fig[j].trigger = false;
+    }
+    let interval = i64::from(weapons::get(weapons::PISTOL).interval);
+    let shot = |s: &mut State, seq: u16, t: i64| {
+        let before = s.fig[me].shots;
+        s.input(
+            me,
+            Input::Shot {
+                seq,
+                t,
+                yaw: 16_384,
+                pitch: 3_000,
+            },
+        );
+        s.fig[me].shots != before
+    };
+    // Stamped 130 ms apart, sent as they are stamped: at most one in
+    // every interval gets through.
+    let start = s.t;
+    let mut fired = 0;
+    for k in 0..10 {
+        s.advance(start + 130 * k);
+        let t = s.t;
+        fired += u32::from(shot(&mut s, k as u16 + 1, t));
+    }
+    let span = 130 * 9;
+    assert!(
+        i64::from(fired) <= span / interval + 1,
+        "{fired} shots in {span} ms"
+    );
+    // A second of quiet, then eight shots stamped across it, sent at
+    // once: only those inside the last LAG ms, an interval apart.
+    s.fig[me].mag[1] = 20;
+    s.advance(s.t + 1_000);
+    let now = s.t;
+    let mut fired = 0;
+    for k in 0..8 {
+        fired += u32::from(shot(&mut s, 100 + k, now - 1_000 + 125 * i64::from(k)));
+    }
+    assert!(
+        i64::from(fired) <= LAG / interval + 1,
+        "{fired} saved shots at once"
+    );
 }
 
 /// Everything of a room but its clock and its ways, which never change
