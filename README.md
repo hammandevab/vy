@@ -19,7 +19,8 @@ dimma), och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`).
 Under `modules/` finns tjugosex sidor på `vy-sdk`: tretton referenssidor, Studio och tolv större
 exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D, ett samarbetsspel för två och
 Arena, ett spel för två till tio som räknas i ett rum på servern (`docs/multiplayer/README.md`;
-från den publika Railway-adressen frågar Vy först om sidan får nå sin server, SPEC-7.4.7);
+från den publika Railway-adressen frågar en Vy med SPEC-7.4.7 först om sidan får nå sin server;
+ingen släppt version har regeln än, och i v0.4.0 går det genom en brist som regeln rättar);
 `conformance` jämför 173 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
 att låta Claude Code bygga sidan (`docs/DEVELOPING.md`); `docs/SDK.md` är guiden till SDK:t.
 En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASING.md`).

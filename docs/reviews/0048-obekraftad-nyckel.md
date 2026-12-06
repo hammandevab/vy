@@ -366,12 +366,27 @@ Granskarens egna filer under `/tmp/review3/` finns kvar.
 | 4. Inget prov hela vägen | **Rättat.** `spec_7_4_7_from_the_fetch_to_a_request` (vy-shell): `page::load` genom ett testnät och en resolver utan post, frågan med värden, `E_DENIED` före ja, ett anrop som når servern efter, och `E_ORIGIN` för en annan värd. Planterat: att `page.rs` tappar nyckeln fälls nu. |
 | 5. Lokala filer prövade med en sida utan begäran | **Rättat.** Testet öppnar `widgets`, som begär textinmatning och urklipp, och kräver att listan inte är tom. |
 | 6. Svaret under ett id på 64 bitar | **Rättat.** Svaret sparas under hela nyckeln (64 hextecken), och SPEC-7.4.7 säger det. |
-| 7. Svaret överlever ett bygge bara med `VY_KEY` | **Skrivet**, i hotanalysen och `docs/multiplayer/README.md`. Om `VY_KEY` är satt hos Railway ser jag efter pushen: står samma nyckel på servern efter bygget som före (id `7d1c2d1277a28c23`), är den det. Utfallet står sist på sidan. |
-| 8. Frågan nämner inte servern och klipps | **Rättat.** "Utgivaren av <värd> är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin server?" Är fönstret för smalt får den färre ord, men förblir en fråga: fyra formuleringar, längst först, och den sista kortas bara i det smalaste fönstret. Testet mäter var och en. |
+| 7. Svaret överlever ett bygge bara med `VY_KEY` | **Skrivet**, i hotanalysen och `docs/multiplayer/README.md`. Om `VY_KEY` är satt hos Railway ser jag efter pushen: står samma nyckel på servern efter bygget som före (id `7d1c2d1277a28c23`), är den det. Utfallet skrivs i `docs/notes/obekraftad-nyckel.md`. |
+| 8. Frågan nämner inte servern och klipps | **Rättat.** "Utgivaren av <värd> är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin server?" Är fönstret för smalt får den färre ord: fyra formuleringar, längst först, och den sista kortas bara i det smalaste fönstret. Testet mäter var och en. (Efter uppföljningen säger alla fyra att utgivaren inte är bekräftad.) |
 | 9. Samma skäl för en förfalskad sida som för en som får frågan | **Rättat.** Det grövre skälet visas: "signaturen stämmer inte", "nyckeln är inte publicerad", "nyckeln saknas i nyckelloggen" eller "nyckelloggen är ogiltig". |
 | 10. Knappar som slutat fungera, och gamla "tillåt" | **Skrivet**, i noteringen och hotanalysen. De "tillåt" som bristen har skrivit tas inte bort: klienten kan inte skilja dem från användarens egna. |
 | 11. `vy://` som egen origin | **Rättat för en obekräftad sida**: bara `https://` med sidans värd och port räknas. För betrodda sidor är det som förut (en `vy://`-origin beviljas och når ingenting); det är äldre än den här ändringen och lämnat. |
 | 12. Kommentarerna i `policy.rs` | **Rättat.** |
 
 Rättningarna är inte lästa av någon granskare.
+
+## Efter uppföljningen
+
+Granskaren läste rättningarna (`0048-uppfoljning.md`, `1e661f9..cb94fec`) och rekommenderade
+Merge: åtta fynd håller helt, fyra delvis, och repots tester fäller alla tjugo fel granskaren
+planterade i hämtningen och policyn. Vad jag gjorde med de nya fynden:
+
+| Fynd | Vad som gjordes |
+| --- | --- |
+| U1. Den kortaste formuleringen säger inte "obekräftad" | **Rättat.** Den lyder "Obekräftad: får sidan nå sin server?", och testet kräver att varje formulering säger att utgivaren inte är bekräftad. |
+| U2. Andra felskrivna poster räknas som tystnad | **Rättat.** En post som börjar med `v=vy1` när blanksteg, citattecken av alla slag och byteordningsmärke tas bort räknas som en post. SPEC-7.4.7 säger det. Testet har granskarens sex poster. |
+| U3. Texter från före rättningen | **Rättat**: `README.md`, `docs/multiplayer/README.md`, hotanalysen (nyckeln, frågans bredd), instruktionerna (frågan kommer igen om servern byter nyckel) och fynd 7 ovan. |
+| U4. En logg som inte kan hämtas visas som ogiltig | **Lämnat.** Inget beviljas i något av fallen, och betrodda sidor har samma text. |
+
+Rättningarna efter uppföljningen är inte lästa av granskaren.
 

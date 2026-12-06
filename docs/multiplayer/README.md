@@ -19,8 +19,8 @@ därifrån körs i begränsat läge (SPEC-7.4.3). Ägaren valde den 6 december 2
 ("Kör på railway som innan") och att regeln ändras: en sida som bara DNS håller utanför, och vars
 nyckel servern själv publicerar, får fråga om `net` till sin egen server och inget annat
 (SPEC-7.4.7, hotanalysen `docs/reviews/hotanalys-obekraftad-nyckel.md`). Användaren ser frågan
-"Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?", och svaret sparas för adressen
-och nyckeln.
+"Utgivaren av <värd> är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin
+server?" (kortare i ett smalt fönster), och svaret sparas för adressen och nyckeln.
 
 Det kräver en klient med regeln, som ännu bara finns i provbygget. Vy 0.4.0 frågar inte. Där kan
 Arena ändå spelas med ett klick på den grå knappen `net` i adressfältet, genom en brist som 0.4.0

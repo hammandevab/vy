@@ -158,8 +158,8 @@ varandra.
 
 Adressen har ingen nyckel i DNS, så Vy kör sidan i begränsat läge och frågar
 först om sidor därifrån får skicka och ta emot data från sin server. Svara
-Tillåt. Svaret sparas, så frågan kommer bara första gången. Svarade du Neka:
-klicka på "net" i adressfältet.
+Tillåt. Svaret sparas, så frågan kommer bara första gången, så länge servern
+har samma nyckel. Svarade du Neka: klicka på "net" i adressfältet.
 
 En äldre Vy (0.4.0) frågar inte. Där fungerar ett klick på den grå knappen
 "net" också, men genom ett fel i 0.4.0 som är rättat i det här provbygget.

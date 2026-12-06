@@ -1437,17 +1437,18 @@ impl Fetcher {
 }
 
 /// Whether a TXT record means to be a `v=vy1` record (SPEC-7.4.5), read
-/// or not: what is left after surrounding whitespace and one pair of
-/// quotes starts with `v=vy1`, in any case. A DNS service that kept the
-/// quotes of a zone file, or a key in capitals, is a record that does not
-/// read, not a missing one (SPEC-7.4.7).
+/// or not: without whitespace, quotes of any kind and a byte order mark,
+/// and in any case, it starts with `v=vy1`. A DNS service that kept the
+/// quotes of a zone file, a key in capitals, or `v = vy1` is a record
+/// that does not read, not a missing one (SPEC-7.4.7).
 fn looks_like_vy_record(text: &str) -> bool {
-    let text = text.trim();
-    let text = text
-        .strip_prefix('"')
-        .and_then(|t| t.strip_suffix('"'))
-        .unwrap_or(text)
-        .trim();
-    text.get(..5)
-        .is_some_and(|start| start.eq_ignore_ascii_case("v=vy1"))
+    const QUOTES: [char; 7] = [
+        '"', '\'', '\u{201c}', '\u{201d}', '\u{2018}', '\u{2019}', '\u{feff}',
+    ];
+    let bare: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && !QUOTES.contains(c))
+        .take(5)
+        .collect();
+    bare.eq_ignore_ascii_case("v=vy1")
 }

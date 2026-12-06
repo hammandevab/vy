@@ -170,8 +170,9 @@ impl Ask<'_> {
 
     /// The question in the words a dialog of any width can show, longest
     /// first: the dialog shows the first that fits, and cuts the last
-    /// only when none does. A shorter wording drops what the address field
-    /// above already says, never the question itself.
+    /// only when none does. A shorter wording drops the host, which the
+    /// address field above shows; every wording of the question about an
+    /// unconfirmed publisher says that it is unconfirmed (SPEC-7.4.7).
     pub fn wordings(&self) -> Vec<String> {
         match self {
             Ask::Capability(cap) => vec![format!(
@@ -186,7 +187,7 @@ impl Ask<'_> {
                 "Utgivaren är inte bekräftad. Får sidan skicka och ta emot data från sin server?"
                     .to_string(),
                 "Obekräftad utgivare. Får sidan nå sin server?".to_string(),
-                "Tillåt nät till sidans server?".to_string(),
+                "Obekräftad: får sidan nå sin server?".to_string(),
             ],
             Ask::ClearStorage(origin) => vec![format!(
                 "Rensa allt som {origin} har sparat? Det går inte att ångra."
@@ -1293,7 +1294,10 @@ mod tests {
         }
         assert!(needs.windows(2).all(|p| p[0] > p[1]), "{needs:?}");
         assert!(needs[1] <= 800.0, "{needs:?}");
-        assert!(shown(&mut text, 320.0).starts_with("Tillåt nät"));
+        for wording in &wordings {
+            assert!(wording.contains("ekräftad"), "{wording}");
+        }
+        assert!(shown(&mut text, 320.0).starts_with("Obekräftad"));
         let (narrow_dialog, _, _) =
             draw_dialog(&mut text, &styles, &Ask::Capability("persist_frame"), 150.0);
         assert!(!narrow_dialog.is_empty());

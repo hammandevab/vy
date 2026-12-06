@@ -100,12 +100,14 @@ sida, och tar därför inte bort dem.
 6. **Begäran prövas som förut** (punkt 2).
 7. **Huvudprocessen bestämmer.** Frågan, svaret och vilka capabilities fliken har hålls i
    huvudprocessen, och varje anrop från sidan prövas där mot det beviljade och mot manifestets
-   origins (SPEC-9.1.3, SPEC-5.2.8). Flikprocessen kan inte bevilja sig något. Nyckel-id:t som
-   svaret sparas under är nyckelns eget, uträknat ur nyckeln, inte en sträng ur manifestet.
+   origins (SPEC-9.1.3, SPEC-5.2.8). Flikprocessen kan inte bevilja sig något. Svaret sparas under
+   hela nyckeln ur originens nyckelfil, den som signaturen verifierades med, inte under en sträng
+   ur manifestet.
 8. **En fråga per origin och nyckel, en gång.** Svaret sparas, så frågan kommer inte tillbaka för
    samma sajt och nyckel. Frågan nämner värden där fönstret har plats, och säger vad ett ja ger:
    att sidor därifrån får skicka och ta emot data från sin server. I ett smalt fönster blir den
-   kortare men är alltid en fråga. Knappen "Tillåt" går inte att träffa förrän frågan har stått
+   kortare och säger fortfarande att utgivaren inte är bekräftad; bara i det allra smalaste
+   kortas den sista formuleringen. Knappen "Tillåt" går inte att träffa förrän frågan har stått
    ett ögonblick (`DIALOG_ARM_MS`, som för alla frågor), så att en sida inte kan lägga den under
    ett klick.
 

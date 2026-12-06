@@ -2011,6 +2011,12 @@ fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
         format!("\"v=vy1; k={}\"", publisher.public()),
         format!("V=VY1; k={}", stranger.public()),
         "v=vy1; k=".to_string(),
+        format!("\u{201c}v=vy1; k={}\u{201d}", publisher.public()),
+        format!("'v=vy1; k={}'", publisher.public()),
+        format!("\"v=vy1; k={}", publisher.public()),
+        format!("\u{feff}v=vy1; k={}", publisher.public()),
+        format!("v = vy1; k={}", publisher.public()),
+        format!("\"\"v=vy1; k={}\"\"", publisher.public()),
     ] {
         let dns = FakeResolver::default();
         dns.set(&name, Ok(vec!["some other record".into(), record.clone()]));
