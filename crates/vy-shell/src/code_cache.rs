@@ -292,6 +292,7 @@ mod tests {
             resources: Vec::new(),
             trusted: false,
             restriction: None,
+            unconfirmed: None,
             verdicts: Vec::new(),
             is_localhost: false,
             net_class: vy_proto::NetClass::Public,

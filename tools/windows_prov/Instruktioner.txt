@@ -120,6 +120,10 @@ Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d
 Spela Tassar.cmd              öppnar Tassar och sparar loggen i vy-logg-tassar.txt
 Spela Tassar via servern.cmd  öppnar Tassar från servern och sparar loggen i
                               vy-logg-tassar-servern.txt
+Spela Arena.cmd               startar en liten server och öppnar Arena mot den
+Spela Arena via servern.cmd   öppnar Arena från servern och sparar loggen i
+                              vy-logg-arena-servern.txt
+vy-serve.exe, arena-sajt\     den lilla servern och det den serverar
 
 Arena
 -----
@@ -144,3 +148,20 @@ Det jag vill veta: känns figuren som att den lyder tangenterna direkt? Hackar
 något? Står det "Servern svarar inte" någon gång? Skicka gärna filen
 vy-logg-arena.txt om något ser fel ut (det andra fönstrets logg heter
 vy-logg-arena-2.txt).
+
+Arena via servern
+-----------------
+Dubbelklicka på "Spela Arena via servern.cmd". Då hämtas Arena från Vy-servern
+på internet, och rummen finns där. Den som öppnar Arena därifrån samtidigt,
+på en annan dator med samma provbygge, hamnar i samma rum: så spelar ni mot
+varandra.
+
+Adressen har ingen nyckel i DNS, så Vy kör sidan i begränsat läge och frågar
+först: "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?"
+Svara Tillåt. Svaret sparas, så frågan kommer bara första gången. Svarade du
+Neka: klicka på "net" i adressfältet.
+
+En äldre Vy (det du fick före den 6 december) frågar inte, och då går Arena
+inte att spela därifrån.
+
+Skicka filen vy-logg-arena-servern.txt om något ser fel ut.

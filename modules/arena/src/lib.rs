@@ -564,15 +564,17 @@ impl Page {
     }
 
     /// A page that may not use the net cannot be played, and a visitor
-    /// is told why in words that need no manual: mostly the address has
-    /// not confirmed its key (SPEC-7.4.3), as on a shared host name.
+    /// is told what to do in words that need no manual. Mostly the
+    /// address has not confirmed its key in DNS, as on a shared host
+    /// name: Vy then asks whether the page may reach its own server
+    /// (SPEC-7.4.7), and an older Vy does not ask at all (SPEC-7.4.3).
     fn say_denied(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
-        const TITLE: &str = "Arena går inte att spela härifrån";
+        const TITLE: &str = "Arena behöver nå sin server";
         const LINES: [&str; 4] = [
-            "Sidan får inte nå sin server. Så blir det när",
-            "adressen inte har bekräftat sin nyckel, eller",
-            "när sidan har nekats nät.",
-            "Från en egen server går det: docs/EXEMPEL.md.",
+            "Vy frågar om det när utgivaren inte är bekräftad.",
+            "Svarade du nej: klicka på net i adressfältet.",
+            "En äldre Vy frågar inte. Då går Arena bara att",
+            "spela från en egen server: docs/EXEMPEL.md.",
         ];
         let w = (ww - 24.0).min(420.0);
         let h = 148.0;
@@ -581,7 +583,7 @@ impl Page {
         f.sem.node(
             Role::Text,
             panel,
-            "Arena går inte att spela härifrån. Sidan får inte nå sin server. Så blir det när adressen inte har bekräftat sin nyckel, eller när sidan har nekats nät. Från en egen server går det: docs/EXEMPEL.md.",
+            "Arena behöver nå sin server. Vy frågar om det när utgivaren inte är bekräftad. Svarade du nej: klicka på net i adressfältet. En äldre Vy frågar inte. Då går Arena bara att spela från en egen server: docs/EXEMPEL.md.",
         )?;
         f.text_centred(
             Rect::new(panel.x, panel.y + 14.0, w, 28.0),
@@ -589,8 +591,9 @@ impl Page {
             TITLE,
         )?;
         for (i, line) in LINES.iter().enumerate() {
-            // The last line stands a little apart: it is the way out.
-            let y = panel.y + 50.0 + i as f32 * 20.0 + if i == 3 { 8.0 } else { 0.0 };
+            // The last two lines stand a little apart: they are for an
+            // older Vy.
+            let y = panel.y + 50.0 + i as f32 * 20.0 + if i >= 2 { 8.0 } else { 0.0 };
             f.text_centred(Rect::new(panel.x, y, w, 20.0), self.s.small, line)?;
         }
         Ok(())
@@ -870,6 +873,17 @@ impl App for Page {
                     self.part(now_ms());
                 }
                 return visible;
+            }
+            // The user has let the page reach its server: it asks for a
+            // room now and not when the next try was due.
+            Event::Capability {
+                cap: Capability::Net,
+                granted: true,
+            } => {
+                if let Link::Out { again } = &mut self.link {
+                    *again = (*again).min(now_ms());
+                }
+                return true;
             }
             Event::PointerMove { x, y, .. } => self.pointer = Some((x, y)),
             Event::PointerLeave => {

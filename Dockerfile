@@ -40,11 +40,11 @@ ARG VY_KEY=
 # VY_SITE_ORIGIN, om den är satt, gäller före (en egen domän sätts där, med https://).
 # Bygget skriver vilken origin det blev, och servern visar den på /_vy/room/<sida>.
 #
-# Rum (docs/multiplayer/README.md) följer bara med när sajten har en adress där de går att
-# nå. Under up.railway.app kan ingen nyckel bekräftas i DNS, så varje sida därifrån körs i
-# begränsat läge (SPEC-7.4.3) och når aldrig sina rum; och utan någon adress alls vet bygget
-# inte var sajten hamnar. En server ska inte ta emot det ingen kan använda. Med en egen
-# adress i VY_SITE_ORIGIN följer rummen med; för att prova dem i en bild på den egna datorn:
+# Rum (docs/multiplayer/README.md) följer med när sajten har en adress. Under up.railway.app
+# kan ingen nyckel bekräftas i DNS, och en sida därifrån når sina rum först när användaren
+# har svarat ja på klientens fråga (SPEC-7.4.7; en klient före regeln frågar inte). Utan
+# någon adress alls vet bygget inte var sajten hamnar, och rummen lämnas utanför. För att
+# prova dem i en bild på den egna datorn:
 # `docker build --build-arg VY_SITE_ORIGIN=http://localhost:8080 .` och
 # `docker run -p 8080:8080`.
 ARG VY_SITE_ORIGIN=
@@ -60,14 +60,14 @@ RUN set -eu; \
         key=/tmp/key/dev.key; \
     fi; \
     origin="${VY_SITE_ORIGIN:-${RAILWAY_PUBLIC_DOMAIN:+https://$RAILWAY_PUBLIC_DOMAIN}}"; \
-    case "$origin" in ""|*.up.railway.app) rooms=0 ;; *) rooms=1 ;; esac; \
+    case "$origin" in "") rooms=0 ;; *) rooms=1 ;; esac; \
     if [ -n "$origin" ]; then \
         echo "site origin: $origin"; \
     else \
         echo "site origin: none given (VY_SITE_ORIGIN, RAILWAY_PUBLIC_DOMAIN). A page with a server of its own is signed for http://localhost:8080 and reaches nothing from this site."; \
     fi; \
     if [ "$rooms" = 0 ]; then \
-        echo "rooms: left out. Under up.railway.app a page runs in restricted mode (SPEC-7.4.3) and cannot reach them, and with no address given nobody can; with the site's own address in VY_SITE_ORIGIN they are published."; \
+        echo "rooms: left out. With no address given no page can reach them; with the site's address in VY_SITE_ORIGIN, or RAILWAY_PUBLIC_DOMAIN, they are published."; \
     fi; \
     VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key

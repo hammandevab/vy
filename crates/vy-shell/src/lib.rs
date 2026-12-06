@@ -209,6 +209,7 @@ mod tests {
             resources,
             trusted: true,
             restriction: None,
+            unconfirmed: None,
             verdicts,
             is_localhost: false,
             net_class: vy_proto::NetClass::Public,
@@ -1228,6 +1229,7 @@ mod tests {
             resources: Vec::new(),
             trusted: true,
             restriction: None,
+            unconfirmed: None,
             verdicts: vec![("storage", vy_manifest::Grant::Auto)],
             is_localhost: false,
             net_class: vy_proto::NetClass::Public,
@@ -1370,6 +1372,7 @@ mod tests {
             resources: Vec::new(),
             trusted: true,
             restriction: None,
+            unconfirmed: None,
             verdicts: vec![("storage", vy_manifest::Grant::Auto)],
             is_localhost: false,
             net_class: vy_proto::NetClass::Public,
@@ -2189,6 +2192,7 @@ mod tests {
             resources: Vec::new(),
             trusted: false,
             restriction: None,
+            unconfirmed: None,
             verdicts: Vec::new(),
             is_localhost: false,
             net_class: vy_proto::NetClass::Public,
@@ -3256,6 +3260,160 @@ mod tests {
         let chrome = shown(&mut shell);
         assert!(chrome.contains(&"begränsat läge".to_string()), "{chrome:?}");
         assert!(!chrome.iter().any(|t| t.starts_with("begränsat läge:")));
+        shell.shutdown();
+    }
+
+    /// A page as the fetch gives one SPEC-7.4.7 covers: restricted, no
+    /// TXT record at `_vy.hello.example`, signed by the key `key_id`
+    /// names, which the origin serves; `net` to its own origin is a
+    /// question and the clipboard is denied.
+    fn unconfirmed_page(key_id: &str) -> LoadedPage {
+        let mut page = trusted_page("hello", &["net=https://hello.example", "clipboard"]);
+        page.trusted = false;
+        page.restriction = Some(vy_proto::Restriction::DnsNoRecord {
+            name: "_vy.hello.example".into(),
+        });
+        page.unconfirmed = Some(key_id.to_string());
+        for (name, grant) in &mut page.verdicts {
+            *grant = if *name == "net" {
+                vy_manifest::Grant::Ask
+            } else {
+                vy_manifest::Grant::Denied
+            };
+        }
+        page
+    }
+
+    /// SPEC-7.4.3, SPEC-9.2.1: in restricted mode a badge shows what the
+    /// page asked for and grants nothing. Before, a click on a muted badge
+    /// granted the capability to the page and kept an "allow" for its
+    /// origin, whatever the reason for the restriction.
+    #[test]
+    fn spec_7_4_3_a_badge_grants_nothing_in_restricted_mode() {
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        // Restricted for a reason SPEC-7.4.7 does not cover.
+        let mut page = trusted_page("hello", &["net=https://hello.example", "clipboard"]);
+        page.trusted = false;
+        page.restriction = Some(vy_proto::Restriction::DnsMismatch {
+            name: "_vy.hello.example".into(),
+        });
+        for (_, grant) in &mut page.verdicts {
+            *grant = vy_manifest::Grant::Denied;
+        }
+        let tab = shell.open_tab_loaded(page);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        assert_eq!(shell.question(), None);
+        let none = [("net", false), ("clipboard", false)];
+        assert_eq!(shell.tab_badges(tab), none);
+        shell.toggle_capability(tab, "net");
+        shell.toggle_capability(tab, "clipboard");
+        assert_eq!(shell.tab_badges(tab), none);
+        // Nothing was kept for the origin either: the same page trusted
+        // gets the default policy's verdicts.
+        let trusted = shell.open_tab_loaded(trusted_page(
+            "hello",
+            &["net=https://hello.example", "clipboard"],
+        ));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(
+            shell.tab_badges(trusted),
+            [("net", true), ("clipboard", false)]
+        );
+        assert_eq!(
+            shell.question().as_deref(),
+            Some("Sidan vill använda urklippet (clipboard).")
+        );
+        // A local file: nothing either.
+        let file = shell.open_tab(Some(local("hello")));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        for (name, _) in shell.tab_badges(file) {
+            shell.toggle_capability(file, name);
+        }
+        assert!(shell.tab_badges(file).iter().all(|(_, granted)| !granted));
+        shell.shutdown();
+    }
+
+    /// SPEC-7.4.7, SPEC-9.2.1: a page SPEC-7.4.7 covers is asked about
+    /// `net` with a question that says its publisher is not confirmed, and
+    /// gets it only after a yes. The answer is kept for the origin and the
+    /// key: the same page again is not asked, a page of the same origin
+    /// signed by another key is, and the origin's own decisions (for a
+    /// trusted page) are apart. No other capability can be granted, by a
+    /// question or a badge, and the page stays restricted.
+    #[test]
+    fn spec_7_4_7_the_user_is_asked_and_the_answer_is_kept_for_origin_and_key() {
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let asked = "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?";
+        let tab = shell.open_tab_loaded(unconfirmed_page("aaaa"));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        assert_eq!(shell.question().as_deref(), Some(asked));
+        assert_eq!(
+            shell.tab_badges(tab),
+            [("net", false), ("clipboard", false)]
+        );
+        let chrome = texts(&shell.chrome_display_list());
+        assert!(
+            chrome.contains(&"begränsat läge: nyckeln saknas i DNS".to_string()),
+            "{chrome:?}"
+        );
+        shell.answer_ask(true);
+        assert_eq!(shell.question(), None, "one question, and only one");
+        assert_eq!(shell.tab_badges(tab), [("net", true), ("clipboard", false)]);
+        shell.toggle_capability(tab, "clipboard");
+        assert_eq!(shell.tab_badges(tab), [("net", true), ("clipboard", false)]);
+        let chrome = texts(&shell.chrome_display_list());
+        assert!(
+            chrome.contains(&"begränsat läge: nyckeln saknas i DNS".to_string()),
+            "still restricted: {chrome:?}"
+        );
+
+        // The same origin and key: the answer stands.
+        let again = shell.open_tab_loaded(unconfirmed_page("aaaa"));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.question(), None);
+        assert_eq!(
+            shell.tab_badges(again),
+            [("net", true), ("clipboard", false)]
+        );
+        // Revoked by its badge, for the origin and key from now on.
+        shell.toggle_capability(again, "net");
+        assert_eq!(
+            shell.tab_badges(again),
+            [("net", false), ("clipboard", false)]
+        );
+        let third = shell.open_tab_loaded(unconfirmed_page("aaaa"));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.question(), None);
+        assert_eq!(
+            shell.tab_badges(third),
+            [("net", false), ("clipboard", false)]
+        );
+        shell.toggle_capability(third, "net");
+        assert_eq!(shell.tab_badges(third)[0], ("net", true));
+
+        // Another key at the same origin: asked again.
+        let other = shell.open_tab_loaded(unconfirmed_page("bbbb"));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.question().as_deref(), Some(asked));
+        assert_eq!(shell.tab_badges(other)[0], ("net", false));
+        shell.answer_ask(false);
+        assert_eq!(shell.tab_badges(other)[0], ("net", false));
+
+        // A trusted page of the origin has the origin's own decisions,
+        // and a "no" for the origin is not taken for the unconfirmed key.
+        let trusted = shell.open_tab_loaded(trusted_page(
+            "hello",
+            &["net=https://hello.example", "clipboard"],
+        ));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_badges(trusted)[0], ("net", true));
+        shell.toggle_capability(trusted, "net");
+        assert_eq!(shell.tab_badges(trusted)[0], ("net", false));
+        let fourth = shell.open_tab_loaded(unconfirmed_page("aaaa"));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_badges(fourth)[0], ("net", true));
         shell.shutdown();
     }
 

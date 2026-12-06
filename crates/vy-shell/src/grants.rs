@@ -122,6 +122,16 @@ impl GrantStore {
     }
 }
 
+/// Where the answers about a page SPEC-7.4.7 covers are kept: its origin
+/// and the key its origin serves, which DNS does not confirm. Another
+/// key at the same origin is asked about again, and nothing decided for
+/// the origin itself applies here or the other way round: `#` cannot be
+/// part of an origin (SPEC-7.1.2), and the key id is the key's own
+/// (`PublicKey::key_id`), not a string the page chose.
+pub fn unconfirmed_scope(origin: &str, key_id: &str) -> String {
+    format!("{origin}#{key_id}")
+}
+
 /// One requested capability as the shell will treat it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resolved {

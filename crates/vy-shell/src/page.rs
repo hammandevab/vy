@@ -94,8 +94,13 @@ pub struct LoadedPage {
     /// beside the marker; `None` for a trusted page and for a local file,
     /// which has no origin to trust.
     pub restriction: Option<Restriction>,
+    /// The id of the key the page's origin serves and DNS does not
+    /// confirm, when SPEC-7.4.7 lets the page ask for `net` to its own
+    /// origin (`Fetched::unconfirmed_key`); `None` otherwise.
+    pub unconfirmed: Option<String>,
     /// The default policy's verdict per requested capability; every one
-    /// `Denied` for an untrusted page (SPEC-8.2.3, SPEC-7.4.3).
+    /// `Denied` for an untrusted page (SPEC-8.2.3, SPEC-7.4.3), but for
+    /// `net` to its own origin on a page SPEC-7.4.7 covers.
     pub verdicts: Vec<(&'static str, Grant)>,
     /// True when the page's own address is loopback (SPEC-7.1.3).
     pub is_localhost: bool,
@@ -194,6 +199,7 @@ pub fn load(fetcher: &Fetcher, source: &Source) -> Result<LoadedPage, LoadError>
             })?;
             let trusted = fetched.trusted();
             let restriction = fetched.restriction().cloned();
+            let unconfirmed = fetched.unconfirmed_key().map(str::to_string);
             let verdicts = fetched.grants();
             let net_class = fetched.net_class();
             let Package {
@@ -215,6 +221,7 @@ pub fn load(fetcher: &Fetcher, source: &Source) -> Result<LoadedPage, LoadError>
                 resources,
                 trusted,
                 restriction,
+                unconfirmed,
                 verdicts,
                 is_localhost: address.is_localhost(),
                 net_class,
@@ -264,6 +271,7 @@ fn load_file(path: &Path, draft: Option<&Path>) -> Result<LoadedPage, LoadError>
                     resources,
                     trusted: false,
                     restriction: None,
+                    unconfirmed: None,
                     verdicts,
                     is_localhost: false,
                     net_class: NetClass::Public,
@@ -314,6 +322,7 @@ fn load_file(path: &Path, draft: Option<&Path>) -> Result<LoadedPage, LoadError>
         resources,
         trusted: false,
         restriction: None,
+        unconfirmed: None,
         verdicts,
         is_localhost: false,
         net_class: NetClass::Public,

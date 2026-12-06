@@ -108,12 +108,12 @@ jobs:
           cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
             "tools/windows_prov/Spela Hopp 3D.cmd" "tools/windows_prov/Spela Tassar.cmd" \
             "tools/windows_prov/Spela Tassar via servern.cmd" \
-            "tools/windows_prov/Spela Arena.cmd" \
+            "tools/windows_prov/Spela Arena.cmd" "tools/windows_prov/Spela Arena via servern.cmd" \
             tools/windows_prov/Instruktioner.txt stage/
           # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
           # grep: on Windows it drops the CR before it looks (grep -U).
           for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd" "Spela Tassar.cmd" \
-            "Spela Tassar via servern.cmd" "Spela Arena.cmd"; do
+            "Spela Tassar via servern.cmd" "Spela Arena.cmd" "Spela Arena via servern.cmd"; do
             if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
               echo "::error::$cmd was checked out without CRLF"
               exit 1

@@ -132,6 +132,30 @@ impl CapabilityRequests {
             })
             .collect()
     }
+
+    /// The verdicts for a page in restricted mode whose key its origin
+    /// serves but DNS does not confirm (SPEC-7.4.7): `net` is a question
+    /// when it names the page's own origin and nothing else, and every
+    /// other request is [`Grant::Denied`], to stay so whatever the user
+    /// has decided before. The [`Trust`] is the signature's verification
+    /// under the key the origin serves; which key that is, and that DNS
+    /// has no record for it, is the protocol layer's to know.
+    pub fn unconfirmed_grants(
+        &self,
+        trust: &Trust,
+        mut net_is_own: impl FnMut(&NetRequest) -> bool,
+    ) -> Vec<(&'static str, Grant)> {
+        let _ = trust;
+        self.iter()
+            .map(|r| {
+                let grant = match r {
+                    Requested::Net(n) if !n.origins.is_empty() && net_is_own(n) => Grant::Ask,
+                    _ => Grant::Denied,
+                };
+                (r.name(), grant)
+            })
+            .collect()
+    }
 }
 
 /// The default policy (SPEC-8.2.3): `net` for the page's own origin,

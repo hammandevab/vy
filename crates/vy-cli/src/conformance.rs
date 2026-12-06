@@ -1053,6 +1053,7 @@ fn load_shell_page(root: &Path, case: &Case, address: &str) -> Result<LoadedPage
         resources: resources.into_iter().map(|r| (r.bytes, r.pixels)).collect(),
         trusted: true,
         restriction: None,
+        unconfirmed: None,
         verdicts,
         is_localhost: address.is_localhost(),
         // Nothing is looked up for a case: loopback for a loopback name,

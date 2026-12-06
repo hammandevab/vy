@@ -1842,3 +1842,237 @@ fn spec_7_4_5_first_visits_at_once_pin_once() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A package signed by `key` that asks for `net` to `origins` and for
+/// storage, the clipboard and text input.
+fn asking_package(key: &SigningKey, origins: &[&str]) -> Package {
+    let mut d = draft();
+    d.capabilities.net = Some(vy_manifest::NetRequest {
+        origins: origins.iter().map(|o| o.to_string()).collect(),
+    });
+    d.capabilities.storage = Some(vy_manifest::StorageRequest { quota_kb: 64 });
+    d.capabilities.clipboard = Some(vy_manifest::Empty {});
+    d.capabilities.ime = Some(vy_manifest::Empty {});
+    let wasm = module();
+    let mut manifest = d.finish(&wasm, &[]);
+    manifest.sign(key);
+    Package {
+        manifest,
+        module: wasm,
+        resources: vec![],
+    }
+}
+
+/// SPEC-7.4.7, SPEC-7.4.3, SPEC-7.4.5: a first visit that DNS alone keeps
+/// from trust, because `_vy.<host>` has no `v=vy1` record, of a page
+/// signed by a key its origin serves: still restricted and nothing
+/// pinned, but `net` to the page's own origin is a question and every
+/// other request is denied. The answer belongs to the origin and that
+/// key (`Fetched::unconfirmed_key`).
+#[test]
+fn spec_7_4_7_a_page_dns_says_nothing_about_may_ask_for_its_own_server() {
+    let publisher = key(0);
+    let site = Site::new(
+        asking_package(&publisher, &["https://exempel.test"]),
+        Form::Package,
+        std::slice::from_ref(&publisher),
+    );
+    site.lock().unwrap().cache_control = None;
+    let server = serve(&site);
+    let a = Address::parse("vy://exempel.test/hello").unwrap();
+    let name = vy_manifest::dns_txt_name(a.host());
+    let dns = FakeResolver::default();
+    let (f, dir) = remote_fetcher("unconfirmed", &server, &dns);
+
+    let page = f.fetch(&a).unwrap();
+    assert!(!page.trusted());
+    assert_eq!(
+        page.restriction(),
+        Some(&Restriction::DnsNoRecord { name: name.clone() })
+    );
+    assert_eq!(
+        page.unconfirmed_key(),
+        Some(publisher.public().key_id().as_str())
+    );
+    assert_eq!(
+        page.grants(),
+        [
+            ("net", Grant::Ask),
+            ("storage", Grant::Denied),
+            ("clipboard", Grant::Denied),
+            ("ime", Grant::Denied),
+        ]
+    );
+    assert!(!f.keys().has_pins(&a.origin()), "nothing is pinned");
+    assert_eq!(dns.lookups().len(), 1);
+    // The next visit decides again, the same way.
+    let again = f.fetch(&a).unwrap();
+    assert_eq!(dns.lookups().len(), 2);
+    assert_eq!(again.unconfirmed_key(), page.unconfirmed_key());
+
+    // A page that asks for another origin as well gets no question.
+    site.lock().unwrap().packages.insert(
+        "/hello".into(),
+        asking_package(&publisher, &["https://exempel.test", "https://annan.test"]),
+    );
+    let wider = f.fetch(&a).unwrap();
+    assert!(wider.grants().iter().all(|(_, g)| *g == Grant::Denied));
+    assert_eq!(wider.unconfirmed_key(), page.unconfirmed_key());
+
+    // Once the record is there the page is trusted as any other, and
+    // what it gets is the default policy's.
+    site.lock().unwrap().packages.insert(
+        "/hello".into(),
+        asking_package(&publisher, &["https://exempel.test"]),
+    );
+    dns.set(
+        &name,
+        Ok(vec![vy_manifest::dns_txt_record(&publisher.public())]),
+    );
+    let trusted = f.fetch(&a).unwrap();
+    assert!(trusted.trusted());
+    assert_eq!(trusted.unconfirmed_key(), None);
+    assert_eq!(trusted.grants()[0], ("net", Grant::Auto));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// SPEC-7.4.7: only a missing record lets a page ask. A record that names
+/// another key (the owner has said which key is right), a lookup that
+/// fails, a key the origin does not serve, a signature that does not
+/// verify, a key log that does not list the key, and an origin that has
+/// a pinned key (SPEC-7.4.4) leave the page restricted with nothing to
+/// ask, as before.
+#[test]
+fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
+    let publisher = key(0);
+    let stranger = key(4);
+    let only_net = |p: &crate::Fetched| {
+        p.unconfirmed_key().is_none() && p.grants().iter().all(|(_, g)| *g == Grant::Denied)
+    };
+    let a = Address::parse("vy://exempel.test/hello").unwrap();
+    let name = vy_manifest::dns_txt_name(a.host());
+    let fresh = |tag: &str, site: &Arc<Mutex<Site>>, dns: &FakeResolver| {
+        let server = serve(site);
+        let (f, dir) = remote_fetcher(tag, &server, dns);
+        let page = f.fetch(&a).unwrap();
+        assert!(!page.trusted(), "{tag}");
+        assert!(!f.keys().has_pins(&a.origin()), "{tag}");
+        let _ = std::fs::remove_dir_all(dir);
+        (page, server)
+    };
+    let site_with = |package: Package, keys: &[SigningKey]| {
+        let site = Site::new(package, Form::Package, keys);
+        site.lock().unwrap().cache_control = None;
+        site
+    };
+    let own = ["https://exempel.test"];
+
+    // A record that names another key.
+    let dns = FakeResolver::default();
+    dns.set(
+        &name,
+        Ok(vec![vy_manifest::dns_txt_record(&stranger.public())]),
+    );
+    let (page, _s) = fresh(
+        "unconfirmed-mismatch",
+        &site_with(
+            asking_package(&publisher, &own),
+            std::slice::from_ref(&publisher),
+        ),
+        &dns,
+    );
+    assert_eq!(
+        page.restriction(),
+        Some(&Restriction::DnsMismatch { name: name.clone() })
+    );
+    assert!(only_net(&page));
+
+    // A lookup that fails.
+    let dns = FakeResolver::default();
+    dns.set(&name, Err(DnsError::Timeout));
+    let (page, _s) = fresh(
+        "unconfirmed-failed",
+        &site_with(
+            asking_package(&publisher, &own),
+            std::slice::from_ref(&publisher),
+        ),
+        &dns,
+    );
+    assert!(matches!(
+        page.restriction(),
+        Some(Restriction::DnsFailed { .. })
+    ));
+    assert!(only_net(&page));
+
+    // A key the origin does not serve.
+    let dns = FakeResolver::default();
+    let (page, _s) = fresh(
+        "unconfirmed-unserved",
+        &site_with(
+            asking_package(&stranger, &own),
+            std::slice::from_ref(&publisher),
+        ),
+        &dns,
+    );
+    assert!(only_net(&page));
+
+    // A signature that does not verify.
+    let mut forged = asking_package(&publisher, &own);
+    forged.manifest.sig.as_mut().unwrap().bytes.0[0] ^= 1;
+    let (page, _s) = fresh(
+        "unconfirmed-forged",
+        &site_with(forged, std::slice::from_ref(&publisher)),
+        &dns,
+    );
+    assert!(only_net(&page));
+
+    // A key log that does not list the key.
+    let site = site_with(
+        asking_package(&publisher, &own),
+        &[publisher.clone(), stranger.clone()],
+    );
+    let mut log = vy_manifest::KeyLog::default();
+    log.append("exempel.test", stranger.public(), "2026-12-06");
+    site.lock().unwrap().other.insert(
+        WELL_KNOWN_LOG_PATH.into(),
+        ("text/plain".into(), log.text().into_bytes()),
+    );
+    let (page, _s) = fresh("unconfirmed-unlogged", &site, &dns);
+    assert!(only_net(&page));
+    // And one that does: the question is there.
+    let mut log = vy_manifest::KeyLog::default();
+    log.append("exempel.test", publisher.public(), "2026-12-06");
+    site.lock().unwrap().other.insert(
+        WELL_KNOWN_LOG_PATH.into(),
+        ("text/plain".into(), log.text().into_bytes()),
+    );
+    let (page, _s) = fresh("unconfirmed-logged", &site, &dns);
+    assert_eq!(page.grants()[0], ("net", Grant::Ask));
+
+    // An origin with a pinned key: a key it does not know is unknown, and
+    // that is all, record or no record.
+    let site = site_with(
+        asking_package(&publisher, &own),
+        &[publisher.clone(), stranger.clone()],
+    );
+    let server = serve(&site);
+    let dns = FakeResolver::default();
+    dns.set(
+        &name,
+        Ok(vec![vy_manifest::dns_txt_record(&publisher.public())]),
+    );
+    let (f, dir) = remote_fetcher("unconfirmed-pinned", &server, &dns);
+    assert!(f.fetch(&a).unwrap().trusted());
+    site.lock()
+        .unwrap()
+        .packages
+        .insert("/hello".into(), asking_package(&stranger, &own));
+    dns.set(&name, Ok(vec![]));
+    let page = f.fetch(&a).unwrap();
+    assert!(matches!(
+        page.restriction(),
+        Some(Restriction::UnknownKey { .. })
+    ));
+    assert!(only_net(&page));
+    let _ = std::fs::remove_dir_all(dir);
+}

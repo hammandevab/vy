@@ -334,6 +334,12 @@ pub struct Fetched {
     trust: Option<Trust>,
     /// Why there is no trust, when there is none.
     restriction: Option<Restriction>,
+    /// A first visit restricted only because DNS has no record for the
+    /// origin, whose manifest verifies under a key the origin serves
+    /// (SPEC-7.4.7): the verification, and the key's id. It is not trust:
+    /// it can turn a `net` request for the page's own origin into a
+    /// question, and nothing else.
+    unconfirmed: Option<Unconfirmed>,
     /// Id of the key the manifest names.
     pub key_id: String,
     /// Response form.
@@ -362,6 +368,14 @@ impl Fetched {
         self.restriction.as_ref()
     }
 
+    /// The id of the key the origin serves and DNS does not confirm, for a
+    /// page that SPEC-7.4.7 lets ask for `net` to its own origin; `None`
+    /// for every other page, trusted or restricted. A user's answer about
+    /// such a page belongs to its origin and this key together.
+    pub fn unconfirmed_key(&self) -> Option<&str> {
+        self.unconfirmed.as_ref().map(|u| u.key_id.as_str())
+    }
+
     /// The class of the page's own address (SPEC-9.5.3), what its own
     /// requests are checked against: pass it to [`Fetcher::request`] or
     /// [`Requester::request`].
@@ -385,12 +399,36 @@ impl Fetched {
         } else {
             &own_origins[..2]
         };
-        self.package
-            .manifest
-            .capabilities
-            .default_grants(self.trust.as_ref(), |n| {
-                n.origins.iter().all(|o| own_origins.contains(o))
-            })
+        let own = |n: &vy_manifest::NetRequest| n.origins.iter().all(|o| own_origins.contains(o));
+        let requests = &self.package.manifest.capabilities;
+        match (&self.trust, &self.unconfirmed) {
+            (None, Some(u)) => requests.unconfirmed_grants(&u.trust, own),
+            (trust, _) => requests.default_grants(trust.as_ref(), own),
+        }
+    }
+}
+
+/// A manifest's verification under a key its origin serves and DNS does
+/// not confirm (SPEC-7.4.7).
+#[derive(Debug)]
+struct Unconfirmed {
+    trust: Trust,
+    key_id: String,
+}
+
+/// Why a page is not trusted (SPEC-7.4.3), and what SPEC-7.4.7 still
+/// allows it.
+struct Untrusted {
+    why: Restriction,
+    unconfirmed: Option<Unconfirmed>,
+}
+
+impl From<Restriction> for Untrusted {
+    fn from(why: Restriction) -> Self {
+        Untrusted {
+            why,
+            unconfirmed: None,
+        }
     }
 }
 
@@ -859,10 +897,10 @@ impl Fetcher {
             .as_ref()
             .map(|s| s.key_id.clone())
             .unwrap_or_default();
-        let (trust, restriction) =
+        let (trust, restriction, unconfirmed) =
             match self.trust(address, fetched_for, &package.manifest, &mut requests) {
-                Ok(trust) => (Some(trust), None),
-                Err(why) => (None, Some(why)),
+                Ok(trust) => (Some(trust), None, None),
+                Err(Untrusted { why, unconfirmed }) => (None, Some(why), unconfirmed),
             };
         Ok(Fetched {
             address: address.clone(),
@@ -870,6 +908,7 @@ impl Fetcher {
             package,
             trust,
             restriction,
+            unconfirmed,
             key_id,
             form,
             requests,
@@ -1093,16 +1132,17 @@ impl Fetcher {
     /// be published by both the key file and DNS on a first visit, or have
     /// been announced as successor and be in the key file; the token is
     /// the signature's verification under that key. Anything else is
-    /// restricted mode, with the reason.
+    /// restricted mode, with the reason, and with what SPEC-7.4.7 allows a
+    /// first visit that only DNS keeps from trust.
     fn trust(
         &self,
         address: &Address,
         reach: Reach,
         manifest: &Manifest,
         requests: &mut u32,
-    ) -> Result<Trust, Restriction> {
+    ) -> Result<Trust, Untrusted> {
         let Some(sig) = &manifest.sig else {
-            return Err(Restriction::Unsigned);
+            return Err(Restriction::Unsigned.into());
         };
         let origin = address.origin();
         // What the store says of this origin now. It stays so until this
@@ -1121,7 +1161,20 @@ impl Fetcher {
                 // First visit: pin what both sources publish (SPEC-7.4.5)
                 // and, when the origin serves a log, the log lists
                 // (SPEC-7.6.2).
-                let agreed = self.first_visit_keys(address, reach, requests)?;
+                let published = self
+                    .discover_keys(address, reach, requests)
+                    .map_err(|e| Restriction::KeyFileUnavailable(e.to_string()))?;
+                let agreed = match self.confirmed_in_dns(address, published.clone()) {
+                    Ok(agreed) => agreed,
+                    // No record at all: the origin's owner has said
+                    // nothing in DNS (SPEC-7.4.7). Nothing is pinned.
+                    Err(why @ Restriction::DnsNoRecord { .. }) => {
+                        let unconfirmed =
+                            self.unconfirmed(address, reach, manifest, published, requests);
+                        return Err(Untrusted { why, unconfirmed });
+                    }
+                    Err(why) => return Err(why.into()),
+                };
                 let published = agreed.iter().any(|k| k.key_id() == sig.key_id);
                 let (logged, head) = self.logged_keys(address, reach, agreed, requests)?;
                 {
@@ -1136,8 +1189,8 @@ impl Fetcher {
                 let key_id = sig.key_id.clone();
                 match logged.into_iter().find(|k| k.key_id() == sig.key_id) {
                     Some(k) => k,
-                    None if published => return Err(Restriction::NotInLog { key_id }),
-                    None => return Err(Restriction::KeyNotPublished { key_id }),
+                    None if published => return Err(Restriction::NotInLog { key_id }.into()),
+                    None => return Err(Restriction::KeyNotPublished { key_id }.into()),
                 }
             }
             None if is_successor => {
@@ -1157,13 +1210,14 @@ impl Fetcher {
                 if logged.is_empty() {
                     return Err(Restriction::NotInLog {
                         key_id: sig.key_id.clone(),
-                    });
+                    }
+                    .into());
                 }
                 // The signature decides before the store changes: a
                 // manifest that names the successor but is not signed by
                 // it must not retire the old key.
                 if manifest.verify(&key).is_none() {
-                    return Err(Restriction::BadSignature);
+                    return Err(Restriction::BadSignature.into());
                 }
                 let mut keys = lock(&self.keys);
                 let _ = keys.promote(&origin, key);
@@ -1175,7 +1229,8 @@ impl Fetcher {
             None => {
                 return Err(Restriction::UnknownKey {
                     key_id: sig.key_id.clone(),
-                })
+                }
+                .into())
             }
         };
         let trust = manifest.verify(&key).ok_or(Restriction::BadSignature)?;
@@ -1185,20 +1240,17 @@ impl Fetcher {
         Ok(trust)
     }
 
-    /// The keys a first visit may pin (SPEC-7.4.2, SPEC-7.4.5): those in
-    /// `/.well-known/vy-key` that a `v=vy1` TXT record at `_vy.<host>`
-    /// also names. Loopback has no DNS (SPEC-7.1.3) and takes the key file
-    /// alone. A missing record, a disagreement or a failed lookup is a
-    /// restriction: nothing is pinned, the next visit asks again.
-    fn first_visit_keys(
+    /// The keys a first visit may pin (SPEC-7.4.2, SPEC-7.4.5): those of
+    /// `published` (the origin's `/.well-known/vy-key`) that a `v=vy1`
+    /// TXT record at `_vy.<host>` also names. Loopback has no DNS
+    /// (SPEC-7.1.3) and takes the key file alone. A missing record, a
+    /// disagreement or a failed lookup is a restriction: nothing is
+    /// pinned, the next visit asks again.
+    fn confirmed_in_dns(
         &self,
         address: &Address,
-        reach: Reach,
-        requests: &mut u32,
+        published: Vec<PublicKey>,
     ) -> Result<Vec<PublicKey>, Restriction> {
-        let published = self
-            .discover_keys(address, reach, requests)
-            .map_err(|e| Restriction::KeyFileUnavailable(e.to_string()))?;
         if address.is_localhost() {
             return Ok(published);
         }
@@ -1222,6 +1274,33 @@ impl Fetcher {
             return Err(Restriction::DnsMismatch { name });
         }
         Ok(agreed)
+    }
+
+    /// For a first visit that DNS alone keeps from trust (no record,
+    /// SPEC-7.4.7): the manifest's verification under the key it names,
+    /// when the origin serves that key (`published`) and, when it serves
+    /// a key log, lists it there (SPEC-7.6.2). Nothing is pinned and no
+    /// log head is kept: the answer is no trust, and the next visit
+    /// decides again. `None` when any of it does not hold.
+    fn unconfirmed(
+        &self,
+        address: &Address,
+        reach: Reach,
+        manifest: &Manifest,
+        published: Vec<PublicKey>,
+        requests: &mut u32,
+    ) -> Option<Unconfirmed> {
+        let sig = manifest.sig.as_ref()?;
+        let key = published.into_iter().find(|k| k.key_id() == sig.key_id)?;
+        let trust = manifest.verify(&key)?;
+        let (logged, _) = self.logged_keys(address, reach, vec![key], requests).ok()?;
+        if logged.is_empty() {
+            return None;
+        }
+        Some(Unconfirmed {
+            trust,
+            key_id: key.key_id(),
+        })
     }
 
     /// Of `candidates`, the keys the origin's key log lists for its host,

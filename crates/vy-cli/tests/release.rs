@@ -422,10 +422,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         .trim_end_matches('\\')
         .trim()
         .to_string();
-    // Rooms are left out of a site under Railway's shared name, where no
-    // key can be confirmed and no page can reach them (SPEC-7.4.3), and
-    // of a site that was given no address at all; they are there for
-    // every other address: the line after the origin's.
+    // Rooms are left out of a site that was given no address at all, and
+    // are there for every address it was given, Railway's shared name
+    // too: a page there reaches them once the user says yes (SPEC-7.4.7).
+    // The line after the origin's.
     let rooms = docker
         .lines()
         .map(str::trim)
@@ -439,12 +439,12 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         (
             None,
             Some("vy.up.railway.app"),
-            "https://vy.up.railway.app 0",
+            "https://vy.up.railway.app 1",
         ),
         (
             Some(""),
             Some("vy.up.railway.app"),
-            "https://vy.up.railway.app 0",
+            "https://vy.up.railway.app 1",
         ),
         (
             Some("https://vy.example"),
@@ -461,7 +461,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         (
             Some("https://vy.up.railway.app"),
             None,
-            "https://vy.up.railway.app 0",
+            "https://vy.up.railway.app 1",
         ),
         (Some(""), Some(""), " 0"),
     ] {

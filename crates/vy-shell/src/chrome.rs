@@ -153,6 +153,9 @@ pub enum PageView<'a> {
 pub enum Ask<'a> {
     /// May the page use this capability (SPEC-8.2.3)?
     Capability(&'static str),
+    /// May a page whose publisher DNS does not confirm reach its own
+    /// server (SPEC-7.4.7)?
+    Unconfirmed,
     /// Remove everything the page's origin (this one) has saved with the
     /// client (SPEC-5.2.9)? Asked because the user chose "Rensa sidans
     /// lagring", and because it cannot be undone.
@@ -164,6 +167,9 @@ impl Ask<'_> {
     pub fn question(&self) -> String {
         match self {
             Ask::Capability(cap) => format!("Sidan vill använda {} ({}).", cap_label(cap), cap),
+            Ask::Unconfirmed => {
+                "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?".to_string()
+            }
             Ask::ClearStorage(origin) => {
                 format!("Rensa allt som {origin} har sparat? Det går inte att ångra.")
             }
@@ -173,7 +179,7 @@ impl Ask<'_> {
     /// The two answers: the one that does it and the one that does not.
     pub fn answers(&self) -> (&'static str, &'static str) {
         match self {
-            Ask::Capability(_) => ("Tillåt", "Neka"),
+            Ask::Capability(_) | Ask::Unconfirmed => ("Tillåt", "Neka"),
             Ask::ClearStorage(_) => ("Rensa", "Avbryt"),
         }
     }
@@ -1238,6 +1244,17 @@ mod tests {
             draw_dialog(&mut text, &styles, &ask, dialog.w).0,
             dialog_bytes,
             "deterministic"
+        );
+        // SPEC-7.4.7: the question about a publisher DNS does not confirm
+        // is read whole in a window 640 wide: nothing of it is cut.
+        let (bytes, _, _) = draw_dialog(&mut text, &styles, &Ask::Unconfirmed, 640.0);
+        assert_eq!(
+            decode(&bytes),
+            [
+                "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?",
+                "Tillåt",
+                "Neka"
+            ]
         );
         let (narrow_dialog, _, _) =
             draw_dialog(&mut text, &styles, &Ask::Capability("persist_frame"), 150.0);

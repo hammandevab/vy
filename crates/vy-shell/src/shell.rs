@@ -195,6 +195,18 @@ struct Tab {
     state: State,
     history: History,
     trusted: bool,
+    /// Where the user's answers about the page's capabilities are kept
+    /// (SPEC-9.2.1): its origin when the page is trusted, its origin and
+    /// key when SPEC-7.4.7 covers it, and nowhere for any other page in
+    /// restricted mode, whose capabilities nobody grants (SPEC-7.4.3).
+    grant_scope: Option<String>,
+    /// The capabilities the user may grant or revoke here: every one the
+    /// page requests when it is trusted, `net` to its own origin when
+    /// SPEC-7.4.7 covers it, none otherwise.
+    grantable: Vec<&'static str>,
+    /// The page is one SPEC-7.4.7 covers: its question about `net` says
+    /// that its publisher is not confirmed.
+    unconfirmed: bool,
     /// Why the page is restricted, short and in Swedish, for the chrome
     /// beside "begränsat läge" (SPEC-7.4.3); `None` when trusted or when
     /// the page is a local file.
@@ -333,6 +345,9 @@ impl Tab {
             state: State::Empty,
             history: History::new(),
             trusted: false,
+            grant_scope: None,
+            grantable: Vec::new(),
+            unconfirmed: false,
             restriction: None,
             caps: Vec::new(),
             asks: VecDeque::new(),
@@ -413,7 +428,10 @@ impl Tab {
     fn question(&self) -> Option<chrome::Ask<'_>> {
         match (&self.origin, self.clear_ask) {
             (Some(origin), true) => Some(chrome::Ask::ClearStorage(origin)),
-            _ => self.asks.front().map(|cap| chrome::Ask::Capability(cap)),
+            _ => self.asks.front().map(|cap| match *cap {
+                "net" if self.unconfirmed => chrome::Ask::Unconfirmed,
+                cap => chrome::Ask::Capability(cap),
+            }),
         }
     }
 
@@ -1239,6 +1257,9 @@ impl Shell {
             tab.title = String::new();
             tab.state = State::Loading;
             tab.trusted = false;
+            tab.grant_scope = None;
+            tab.grantable.clear();
+            tab.unconfirmed = false;
             tab.restriction = None;
             tab.caps.clear();
             tab.asks.clear();
@@ -1509,18 +1530,52 @@ impl Shell {
             }
             return;
         }
-        let resolved = match page.origin.as_deref() {
-            Some(o) if page.trusted => self.grants.resolve(o, &page.verdicts),
-            _ => page
-                .verdicts
-                .iter()
-                .map(|(name, _)| Resolved {
-                    name,
-                    granted: false,
-                    ask: false,
-                })
-                .collect(),
+        // Where answers about this page are kept, and what the user may
+        // grant it: everything it requests when it is trusted; `net` to
+        // its own origin, under its origin and key, when SPEC-7.4.7
+        // covers it; nothing for any other page in restricted mode
+        // (SPEC-7.4.3).
+        let (grant_scope, grantable): (Option<String>, Vec<&'static str>) = match (
+            page.origin.as_deref(),
+            page.trusted,
+            page.unconfirmed.as_deref(),
+        ) {
+            (Some(o), true, _) => (
+                Some(o.to_string()),
+                page.verdicts.iter().map(|(name, _)| *name).collect(),
+            ),
+            (Some(o), false, Some(key_id)) => (
+                Some(crate::grants::unconfirmed_scope(o, key_id)),
+                page.verdicts
+                    .iter()
+                    .filter(|(_, g)| *g == vy_manifest::Grant::Ask)
+                    .map(|(name, _)| *name)
+                    .collect(),
+            ),
+            _ => (None, Vec::new()),
         };
+        let resolved: Vec<Resolved> = match grant_scope.as_deref() {
+            Some(scope) => self.grants.resolve(scope, &page.verdicts),
+            None => Vec::new(),
+        };
+        // Nothing outside what may be granted is, whatever is on file.
+        let resolved: Vec<Resolved> = page
+            .verdicts
+            .iter()
+            .map(|(name, _)| {
+                match resolved
+                    .iter()
+                    .find(|r| r.name == *name && grantable.contains(name))
+                {
+                    Some(r) => *r,
+                    None => Resolved {
+                        name,
+                        granted: false,
+                        ask: false,
+                    },
+                }
+            })
+            .collect();
         let stored = match &page.origin {
             Some(o) if !self.config.headless => {
                 storage::load(&self.config.data_dir.join("storage"), o)
@@ -1601,6 +1656,9 @@ impl Shell {
             .map(|m| m.name.clone())
             .unwrap_or_else(|| page.display.clone());
         tab.trusted = page.trusted;
+        tab.unconfirmed = !page.trusted && page.unconfirmed.is_some() && grant_scope.is_some();
+        tab.grant_scope = grant_scope;
+        tab.grantable = grantable;
         tab.restriction = page.restriction.as_ref().map(page::restriction_reason);
         if let Some(why) = &page.restriction {
             tab.log(format!("[host info] restricted mode: {why}"));
@@ -2253,10 +2311,14 @@ impl Shell {
         };
         // The next question, if any, appears now.
         tab.ask_shown(now);
-        let origin = tab.origin.clone();
         let id = tab.id;
-        if let Some(o) = &origin {
-            self.grants.set(o, name, allow);
+        // Only what may be granted is ever asked about; held to it here
+        // too, since the answer is kept.
+        if !tab.grantable.contains(&name) {
+            return;
+        }
+        if let Some(scope) = tab.grant_scope.clone() {
+            self.grants.set(&scope, name, allow);
         }
         self.set_capability(id, name, allow);
         self.frame_dirty = true;
@@ -2271,9 +2333,15 @@ impl Shell {
         let Some(r) = tab.caps.iter().find(|r| r.name == name) else {
             return;
         };
+        // In restricted mode a badge says what the page asked for and
+        // nothing more: a click grants nothing the page may not be
+        // granted (SPEC-7.4.3, SPEC-7.4.7).
+        if !tab.grantable.contains(&name) {
+            return;
+        }
         let allow = !r.granted;
-        if let Some(o) = tab.origin.clone() {
-            self.grants.set(&o, name, allow);
+        if let Some(scope) = tab.grant_scope.clone() {
+            self.grants.set(&scope, name, allow);
         }
         self.set_capability(id, name, allow);
         self.frame_dirty = true;

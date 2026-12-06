@@ -1082,8 +1082,8 @@ fn a_page_that_may_not_use_the_net_says_what_that_means() {
     assert!(
         texts
             .iter()
-            .any(|t| t.starts_with("Arena går inte att spela härifrån.")
-                && t.contains("bekräftat sin nyckel")),
+            .any(|t| t.starts_with("Arena behöver nå sin server.")
+                && t.contains("klicka på net i adressfältet")),
         "{texts:?}"
     );
     // The host refused the page the net, and nothing else of what it
@@ -1101,4 +1101,24 @@ fn a_page_that_may_not_use_the_net_says_what_that_means() {
         mock::run_frame(&mut page, 16).unwrap();
         mock::with(|h| assert!(h.refusals.is_empty(), "{:?}", h.refusals));
     }
+    // The user says yes (SPEC-7.4.7): the page asks for a room in the
+    // next frame, not when its next try was due, and the words go.
+    mock::with(|h| {
+        h.caps.net = true;
+        h.now_ms += 16;
+    });
+    assert!(page.event(Event::Capability {
+        cap: Capability::Net,
+        granted: true,
+    }));
+    mock::run_frame(&mut page, 16).unwrap();
+    let asked = mock::with(|h| h.fetches.iter().map(|f| f.url.clone()).collect::<Vec<_>>());
+    assert_eq!(asked, ["http://localhost:8080/_vy/room/arena/join"]);
+    let texts: Vec<String> = mock::with(|h| h.sem.iter().map(|n| n.text.clone()).collect());
+    assert!(
+        !texts
+            .iter()
+            .any(|t| t.starts_with("Arena behöver nå sin server.")),
+        "{texts:?}"
+    );
 }
