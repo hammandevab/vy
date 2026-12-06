@@ -932,11 +932,9 @@ impl State {
         let t = self.t;
         let soonest = |at: i64| at.max(t + 1);
         let mut next = t + HORIZON;
-        if self.phase == Phase::Lobby {
-            if self.people() > 0 {
-                return t + 1;
-            }
-            // Nothing moves in the lobby but those already walking.
+        // Nothing moves in the lobby but those already walking.
+        if self.phase == Phase::Lobby && self.people() > 0 {
+            return t + 1;
         }
         if self.phase_end != NEVER {
             next = next.min(soonest(self.phase_end));
