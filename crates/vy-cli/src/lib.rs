@@ -57,6 +57,19 @@ pub enum ScriptedEvent {
     },
     /// `POINTER_LEAVE`: the pointer left the page.
     PointerLeave,
+    /// `POINTER_DELTA`: the locked mouse moved (SPEC-E.2.3). Delivered
+    /// only while the mouse is locked for the page; a case locks it as a
+    /// page does, with a gesture and `pointer_lock` (SPEC-E.2.8).
+    PointerDelta {
+        /// Movement right.
+        dx: f32,
+        /// Movement down.
+        dy: f32,
+        /// Buttons held.
+        buttons: i32,
+        /// Modifier bits.
+        modifiers: i32,
+    },
     /// `SCROLL`.
     Scroll {
         /// Horizontal delta.
@@ -174,6 +187,18 @@ impl ScriptedEvent {
                 modifiers,
             } => rt.event(kind::POINTER_UP, x100(*x), x100(*y), *button, *modifiers),
             Self::PointerLeave => rt.event(kind::POINTER_LEAVE, 0, 0, 0, 0),
+            Self::PointerDelta {
+                dx,
+                dy,
+                buttons,
+                modifiers,
+            } => rt.event(
+                kind::POINTER_DELTA,
+                x100(*dx),
+                x100(*dy),
+                *buttons,
+                *modifiers,
+            ),
             Self::Scroll {
                 dx,
                 dy,
@@ -488,6 +513,7 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                     .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len() + 1))?
                     .to_vec();
                 frame_stats.push(rt.last_frame());
+                answer_lock(rt).map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
                 ran += 1;
             }
             Ok(())
@@ -538,6 +564,7 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                     .map_err(|e| anyhow!("event {}: {e}", i + 1))?;
             }
         }
+        answer_lock(&mut rt).map_err(|e| anyhow!("event {}: {e}", i + 1))?;
     }
     debug_assert!(!frame_stats.is_empty(), "init wants the first frame");
     Ok(Driven {
@@ -549,6 +576,24 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
         frame_stats,
         earlier_logs,
     })
+}
+
+/// A host without a mouse answers the page's lock at once (SPEC-E.2.8):
+/// a lock it asked for is given before the next event or frame, and a
+/// release needs no answer from the host (the runtime gives it).
+fn answer_lock(rt: &mut Runtime) -> Result<(), vy_runtime::Error> {
+    // An answer can lead the page to ask again; a page that asks
+    // forever is not given forever.
+    for _ in 0..8 {
+        match rt.take_lock_request() {
+            Some(true) => {
+                rt.event(kind::POINTER_LOCK, 1, 0, 0, 0)?;
+            }
+            Some(false) => {}
+            None => break,
+        }
+    }
+    Ok(())
 }
 
 /// What `vy-cli render` renders a module file with.
@@ -917,6 +962,110 @@ mod tests {
         req.events = &[];
         req.frames = 10;
         assert_eq!(render(&req).unwrap().frames_run, 1);
+    }
+
+    /// SPEC-E.2.8: a host without a mouse answers a lock before the next
+    /// event or frame; the case's own movement reaches the page while it
+    /// is locked, and the case's Escape lets go as a user's does. The
+    /// page draws a rectangle at the sum of the movement while locked, and
+    /// the same case gives the same list.
+    #[test]
+    fn spec_e_2_8_a_case_locks_without_a_mouse() {
+        let wasm = wat::parse_str(
+            r#"(module
+                (import "vy" "dl_begin" (func $dl_begin (result i32)))
+                (import "vy" "dl_end" (func $dl_end (result i32)))
+                (import "vy" "dl_rect" (func $dl_rect (param f32 f32 f32 f32 f32 i32) (result i32)))
+                (import "vy" "pointer_lock" (func $lock (param i32) (result i32)))
+                (memory (export "memory") 1)
+                (global $locked (mut i32) (i32.const 0))
+                (global $x (mut i32) (i32.const 0))
+                (global $ends (mut i32) (i32.const 0))
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32)
+                    (drop (call $dl_begin))
+                    (if (global.get $locked) (then
+                        (drop (call $dl_rect (f32.div (f32.convert_i32_s (global.get $x)) (f32.const 100))
+                            (f32.const 0) (f32.const 4) (f32.const 4) (f32.const 0) (i32.const -1)))))
+                    (drop (call $dl_rect (f32.const 0) (f32.const 60)
+                        (f32.convert_i32_s (global.get $ends)) (f32.const 4) (f32.const 0) (i32.const 255)))
+                    (drop (call $dl_end))
+                    i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                    (if (i32.eq (local.get 0) (i32.const 2)) (then
+                        (drop (call $lock (i32.const 1)))))
+                    (if (i32.eq (local.get 0) (i32.const 11)) (then
+                        (global.set $locked (local.get 1))
+                        (if (i32.eqz (local.get 1)) (then
+                            (global.set $ends (i32.add (global.get $ends) (i32.add (local.get 2) (i32.const 1))))))))
+                    (if (i32.eq (local.get 0) (i32.const 12)) (then
+                        (global.set $x (i32.add (global.get $x) (local.get 1)))))
+                    i32.const 1)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#,
+        )
+        .unwrap();
+        let delta = |dx: f32| ScriptedEvent::PointerDelta {
+            dx,
+            dy: 0.0,
+            buttons: 0,
+            modifiers: 0,
+        };
+        let events: Vec<Step> = [
+            delta(5.0),
+            ScriptedEvent::PointerDown {
+                x: 1.0,
+                y: 1.0,
+                button: 1,
+                modifiers: 0,
+            },
+            delta(10.0),
+            delta(2.5),
+            key(vy_abi::key::ESCAPE),
+            delta(7.0),
+        ]
+        .into_iter()
+        .map(Step::from)
+        .collect();
+        let rects = |out: &RenderOutput| -> Vec<(f32, f32)> {
+            vy_dl::decode(&out.display_list)
+                .unwrap()
+                .iter()
+                .filter_map(|op| match op {
+                    vy_dl::Op::Rect { x, w, .. } => Some((*x, *w)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut req = RenderRequest::new(&wasm, 64, 64);
+        req.events = &events[..4];
+        req.frames = 20;
+        let out = render(&req).unwrap();
+        // Locked at once after the click; the movement before it is not
+        // the page's.
+        assert_eq!(rects(&out), [(12.5, 4.0), (0.0, 0.0)]);
+        assert_eq!(render(&req).unwrap().display_list, out.display_list);
+        req.events = &events;
+        let out = render(&req).unwrap();
+        // Escape let go with b = 1 (the bar is b + 1 long), and the
+        // movement after it is not the page's.
+        assert_eq!(rects(&out), [(0.0, 2.0)]);
+        assert_eq!(render(&req).unwrap().display_list, out.display_list);
+        let case = crate::conformance::parse_cases(
+            "[[case]]\nname = \"x\"\nmodule = \"x\"\nwidth = 8\nheight = 8\n\
+             events = [{kind = \"pointer_delta\", dx = 1.5, dy = -2, buttons = 1}]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            case[0].events[0].event,
+            ScriptedEvent::PointerDelta {
+                dx: 1.5,
+                dy: -2.0,
+                buttons: 1,
+                modifiers: 0
+            }
+        );
     }
 
     /// SPEC-10.3.1, SPEC-10.3.3, SPEC-10.1.1: three Tabs reach the document

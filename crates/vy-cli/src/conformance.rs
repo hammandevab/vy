@@ -395,6 +395,7 @@ fn parse_event(table: &str, line: usize) -> Result<Step> {
         "pointer_move" => &["x", "y", "buttons", "modifiers"],
         "pointer_down" | "pointer_up" => &["x", "y", "button", "modifiers"],
         "pointer_leave" | "budget" | "suspend" | "reinit" | "fetch_done" => &[],
+        "pointer_delta" => &["dx", "dy", "buttons", "modifiers"],
         "scroll" => &["dx", "dy", "lines", "modifiers"],
         "key_down" => &["code", "modifiers", "repeat"],
         "key_up" => &["code", "modifiers"],
@@ -444,6 +445,12 @@ fn parse_event(table: &str, line: usize) -> Result<Step> {
             modifiers: int("modifiers", 0)?,
         },
         "pointer_leave" => ScriptedEvent::PointerLeave,
+        "pointer_delta" => ScriptedEvent::PointerDelta {
+            dx: num("dx", 0.0)?,
+            dy: num("dy", 0.0)?,
+            buttons: int("buttons", 0)?,
+            modifiers: int("modifiers", 0)?,
+        },
         "scroll" => ScriptedEvent::Scroll {
             dx: num("dx", 0.0)?,
             dy: need("dy")?.num("dy", line)? as f32,

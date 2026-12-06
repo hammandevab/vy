@@ -211,6 +211,10 @@ pub struct MockHost {
     pub keys_down: Vec<i32>,
     /// IME rectangle while composition is active.
     pub ime_rect: Option<(f32, f32, f32, f32)>,
+    /// `on` of every `pointer_lock` call, in order (SPEC-E.2.1).
+    pub lock_calls: Vec<i32>,
+    /// What `pointer_lock(1)` answers: 0, or a code such as `E_GESTURE`.
+    pub lock_refusal: i32,
     /// `(id, x, y, w, h, url)` from `link_register` since the last `dl_begin`.
     pub links: Vec<(i32, f32, f32, f32, f32, String)>,
     /// `(url, replace)` from `navigate`.
@@ -871,6 +875,25 @@ impl MockHost {
         } else {
             self.refuse("ime_begin", err::E_DENIED);
             err::E_DENIED
+        }
+    }
+
+    /// `pointer_lock`: recorded; `E_ARG` for `on` other than 0 or 1, and
+    /// `lock_refusal` for a lock (SPEC-E.2.1). The mock never locks: a
+    /// test delivers `POINTER_LOCK` itself.
+    pub(crate) fn pointer_lock(&mut self, on: i32) -> i32 {
+        self.lock_calls.push(on);
+        match on {
+            0 => err::OK,
+            1 if self.lock_refusal != err::OK => {
+                self.refuse("pointer_lock", self.lock_refusal);
+                self.lock_refusal
+            }
+            1 => err::OK,
+            _ => {
+                self.refuse("pointer_lock", err::E_ARG);
+                err::E_ARG
+            }
         }
     }
 

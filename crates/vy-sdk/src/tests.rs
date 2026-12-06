@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 37] = [
+    const BOUND: [&str; 38] = [
         "abi_version",
         "log",
         "request_frame",
@@ -61,6 +61,7 @@ fn spec_5_2_all_imports_bound() {
         "m3_drop",
         "dl_scene",
         "dl_mesh",
+        "pointer_lock",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -77,6 +78,7 @@ fn spec_5_2_all_imports_bound() {
     let _: unsafe fn(i32) -> i32 = crate::raw::m3_drop;
     let _: unsafe fn(*const u8) -> i32 = crate::raw::dl_scene;
     let _: unsafe fn(i32, *const u8) -> i32 = crate::raw::dl_mesh;
+    let _: unsafe fn(i32) -> i32 = crate::raw::pointer_lock;
     let _: unsafe fn(f32, f32, f32, i32, *const u8, i32) -> i64 = crate::raw::dl_text;
     let _: unsafe fn(f32, f32, f32, f32, i32, i32) -> i32 = crate::raw::dl_image;
     type SpriteFn = unsafe fn(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32;
@@ -1983,4 +1985,34 @@ fn spec_5_2_7_the_mock_holds_requests_for_a_test_to_answer() {
     // so by the mock as by the host: a test that looks at the refusals
     // sees it.
     mock::with(|h| assert_eq!(h.refusals, ["fetch_begin: E_RATE"]));
+}
+
+/// SPEC-E.2.1, SPEC-E.2.3: `pointer_lock` passes `on` as 1 or 0 and
+/// reports a refusal; `POINTER_LOCK` and `POINTER_DELTA` decode to their
+/// events.
+#[test]
+fn spec_e_2_1_pointer_lock_in_the_sdk() {
+    crate::mock::reset();
+    assert_eq!(crate::pointer_lock(true), Ok(()));
+    assert_eq!(crate::pointer_lock(false), Ok(()));
+    crate::mock::with(|m| m.lock_refusal = vy_abi::err::E_GESTURE);
+    assert_eq!(crate::pointer_lock(true), Err(VyError::Gesture));
+    assert_eq!(crate::mock::with(|m| m.lock_calls.clone()), [1, 0, 1]);
+    let none = |_: i32, _: i32| None;
+    assert_eq!(
+        Event::decode(vy_abi::event::POINTER_LOCK, 0, 1, 0, 0, none),
+        Event::PointerLock {
+            locked: false,
+            why: vy_abi::lock::BY_USER
+        }
+    );
+    assert_eq!(
+        Event::decode(vy_abi::event::POINTER_DELTA, -250, 75, 1, 2, none),
+        Event::PointerDelta {
+            dx: -2.5,
+            dy: 0.75,
+            buttons: 1,
+            modifiers: Modifiers(2)
+        }
+    );
 }

@@ -208,6 +208,17 @@ ABI 1.1 är fryst och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md
 använder sprites eller 3D-lagret skriver `"abi": "1.1"` i sitt manifest; en äldre klient visar då
 sidans `fallback`, så skriv där vad sidan kräver.
 
+### Muslåsning (ABI 1.2)
+
+`pointer_lock(true)` ber Vy att låsa musen åt sidan (SPEC bilaga E). Det kräver ingen capability,
+men en användargest inom en sekund: anropa den när sidan hanterar ett klick eller en tangent.
+`Ok` betyder att begäran är lämnad; svaret kommer som `Event::PointerLock { locked, why }`. Medan
+musen är låst kommer musens rörelse som `Event::PointerDelta { dx, dy, .. }`, högst en per frame
+och med summan, och inga `PointerMove`. Klick kommer med sidans mitt som plats, och Tab kommer som
+en tangent. Escape släpper alltid låset och når aldrig sidan; `why` säger varför låset släpptes
+(`vy_sdk::event::lock`). `pointer_lock(false)` släpper det. En sida som anropar `pointer_lock`
+kräver ABI 1.2, så dess manifest ska ange `"abi": "1.2"`. `modules/arena` är ett exempel.
+
 ## 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).

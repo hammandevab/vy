@@ -428,13 +428,11 @@ pub fn abi_1_1_listing() -> String {
          Normativ text står i `SPEC.md` bilaga D; detta är registret."
     );
     let _ = writeln!(w);
+    // The version 1.1 was frozen with, whatever this build carries: the
+    // listing of 1.1 is the same in a 1.2 client (SPEC-E.1.1).
     let _ = writeln!(
         w,
-        "- ABI-version: {}.{} (`abi_version()` returnerar {}; `vy_init` får `abi_minor` {}).",
-        vy_abi::ABI_MAJOR,
-        vy_abi::ABI_MINOR,
-        vy_abi::ABI_VERSION,
-        vy_abi::ABI_MINOR
+        "- ABI-version: 1.1 (`abi_version()` returnerar 101; `vy_init` får `abi_minor` 1)."
     );
     let _ = writeln!(w);
 
@@ -689,11 +687,133 @@ pub fn abi_1_1_listing() -> String {
     out
 }
 
+/// Where the listing of what ABI 1.2 adds lives.
+pub const PATH_1_2: &str = "docs/ABI-1.2.md";
+
+/// The human-readable listing of what ABI 1.2 adds, byte for byte what
+/// `docs/ABI-1.2.md` holds (SPEC-E.1.1). Under work until it is frozen
+/// (SPEC-E.1.2); generated anew with `vy-cli abi-dump 1.2` until then.
+pub fn abi_1_2_listing() -> String {
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.2 – tillägg till 1.1");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.2`; testet \\\n\
+         `spec_e_1_1_abi_1_2_listing` i `vy-cli` fallerar när filen avviker från \\\n\
+         konstanterna. Allt i `docs/ABI-1.0.md` och `docs/ABI-1.1.md` gäller oförändrat; det här \\\n\
+         är det 1.2 lägger till, och varje signatur, nummer och värde här ändras aldrig inom 1.x \\\n\
+         när 1.2 är fryst (SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.2 (`abi_version()` returnerar 102; `vy_init` får `abi_minor` 2)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_2.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    for (i, s) in vy_abi::IMPORTS_1_2.iter().enumerate() {
+        let group = match s.name {
+            "pointer_lock" => "muslåsning (SPEC-E.2.1)",
+            other => unreachable!("an import of 1.2 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            vy_abi::IMPORTS.len() + vy_abi::IMPORTS_1_1.len() + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Event-typer");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Typ | Namn | a | b | c | d |");
+    let _ = writeln!(w, "| --- | --- | --- | --- | --- | --- |");
+    for k in vy_abi::event::ADDED_1_2 {
+        let _ = writeln!(
+            w,
+            "| {} | `{}` | {} | {} | {} | {} |",
+            k.kind, k.name, k.args[0], k.args[1], k.args[2], k.args[3]
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Argumentvärden");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Argument | Värde | Betydelse |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let _ = writeln!(w, "| `pointer_lock.on` | 1 | be om lås (SPEC-E.2.1) |");
+    let _ = writeln!(w, "| `pointer_lock.on` | 0 | släpp låset (SPEC-E.2.2) |");
+    for (v, means) in vy_abi::lock::NAMES {
+        let id = if v == vy_abi::lock::BY_USER || v == vy_abi::lock::BY_CLIENT {
+            "SPEC-E.2.4"
+        } else {
+            "SPEC-E.2.2"
+        };
+        let _ = writeln!(w, "| `POINTER_LOCK.b` | {v} | {means} ({id}) |");
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Konstant | Värde | Betydelse |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let _ = writeln!(
+        w,
+        "| gestens fönster | {} ms | en gest så här nära ger lås, som för `clipboard_read` (SPEC-E.2.1) |",
+        vy_runtime::GESTURE_WINDOW_MS
+    );
+    let _ = writeln!(
+        w,
+        "| `POINTER_DELTA` per frame | 1 | mellan två `vy_frame` högst en, med summan (SPEC-E.2.3) |"
+    );
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+
+    /// SPEC-E.1.1: the committed listing of what 1.2 adds is exactly what
+    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.2 >
+    /// docs/ABI-1.2.md`), with import 38, kinds 11 and 12 and the reasons
+    /// of a release; the 1.0 and 1.1 listings do not mention any of it.
+    #[test]
+    fn spec_e_1_1_abi_1_2_listing() {
+        let listing = abi_1_2_listing();
+        assert!(listing.contains("`abi_version()` returnerar 102"));
+        assert!(listing.contains(
+            "| 38 | `pointer_lock(on: i32) -> i32` | `(i32) -> i32` | muslåsning (SPEC-E.2.1) |"
+        ));
+        assert!(listing
+            .contains("| 11 | `POINTER_LOCK` | 1 låst / 0 släppt | varför den släpptes | - | - |"));
+        assert!(listing
+            .contains("| 12 | `POINTER_DELTA` | dx × 100 | dy × 100 | knappar | modifierare |"));
+        assert!(listing
+            .contains("| `POINTER_LOCK.b` | 1 | användaren släppte det med Escape (SPEC-E.2.4) |"));
+        assert!(listing.contains("| gestens fönster | 1000 ms |"));
+        for old in [abi_listing(), abi_1_1_listing()] {
+            assert!(!old.contains("pointer_lock") && !old.contains("POINTER_LOCK"));
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_2);
+        let committed = fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "{}: {e}; run `cargo run -p vy-cli -- abi-dump 1.2 > {PATH_1_2}`",
+                path.display()
+            )
+        });
+        assert!(
+            committed == listing,
+            "{PATH_1_2} differs from what vy-abi generates: `cargo run -p vy-cli -- abi-dump 1.2`"
+        );
+    }
 
     /// SPEC-5.3.5, SPEC-4.2.1, SPEC-2.1.3: the committed listing is exactly
     /// what `vy-abi` generates: six exports, 32 imports, every table of

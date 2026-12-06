@@ -1,0 +1,40 @@
+# Vy ABI 1.2 – tillägg till 1.1
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.2`; testet \
+`spec_e_1_1_abi_1_2_listing` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md` och `docs/ABI-1.1.md` gäller oförändrat; det här \
+är det 1.2 lägger till, och varje signatur, nummer och värde här ändras aldrig inom 1.x \
+när 1.2 är fryst (SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta är registret.
+
+- ABI-version: 1.2 (`abi_version()` returnerar 102; `vy_init` får `abi_minor` 2).
+
+## Importer (1)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 38 | `pointer_lock(on: i32) -> i32` | `(i32) -> i32` | muslåsning (SPEC-E.2.1) |
+
+## Event-typer
+
+| Typ | Namn | a | b | c | d |
+| --- | --- | --- | --- | --- | --- |
+| 11 | `POINTER_LOCK` | 1 låst / 0 släppt | varför den släpptes | - | - |
+| 12 | `POINTER_DELTA` | dx × 100 | dy × 100 | knappar | modifierare |
+
+## Argumentvärden
+
+| Argument | Värde | Betydelse |
+| --- | --- | --- |
+| `pointer_lock.on` | 1 | be om lås (SPEC-E.2.1) |
+| `pointer_lock.on` | 0 | släpp låset (SPEC-E.2.2) |
+| `POINTER_LOCK.b` | 0 | sidan släppte låset, eller bad om det och släppte det igen innan det gavs (SPEC-E.2.2) |
+| `POINTER_LOCK.b` | 1 | användaren släppte det med Escape (SPEC-E.2.4) |
+| `POINTER_LOCK.b` | 2 | klienten tog tillbaka musen: fönstret tappade fokus, fliken doldes eller byttes, eller klienten frågar användaren om något (SPEC-E.2.4) |
+| `POINTER_LOCK.b` | 3 | låset gick inte att ge (SPEC-E.2.2) |
+
+## Gränser
+
+| Konstant | Värde | Betydelse |
+| --- | --- | --- |
+| gestens fönster | 1000 ms | en gest så här nära ger lås, som för `clipboard_read` (SPEC-E.2.1) |
+| `POINTER_DELTA` per frame | 1 | mellan två `vy_frame` högst en, med summan (SPEC-E.2.3) |

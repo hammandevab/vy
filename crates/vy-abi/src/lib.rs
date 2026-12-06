@@ -7,8 +7,9 @@
 
 /// ABI major version.
 pub const ABI_MAJOR: u32 = 1;
-/// ABI minor version: 1 since the additions of SPEC appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 1;
+/// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
+/// 1 was appendix D (SPEC-D.1.1).
+pub const ABI_MINOR: u32 = 2;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -194,6 +195,58 @@ pub mod event {
     pub fn name(kind: i32) -> Option<&'static str> {
         ALL.iter().find(|k| k.kind == kind).map(|k| k.name)
     }
+
+    /// The mouse was locked for the page or let go (SPEC-E.2.2): a = 1
+    /// locked / 0 let go, b = why it was let go ([`super::lock`]). Since
+    /// ABI 1.2.
+    pub const POINTER_LOCK: i32 = 11;
+    /// The mouse moved while locked (SPEC-E.2.3): a = dx*100, b = dy*100,
+    /// c = buttons, d = modifiers. Since ABI 1.2.
+    pub const POINTER_DELTA: i32 = 12;
+
+    /// The kinds ABI 1.2 adds, in numeric order (SPEC appendix E).
+    pub const ADDED_1_2: [Kind; 2] = [
+        Kind {
+            kind: POINTER_LOCK,
+            name: "POINTER_LOCK",
+            args: ["1 låst / 0 släppt", "varför den släpptes", "-", "-"],
+        },
+        Kind {
+            kind: POINTER_DELTA,
+            name: "POINTER_DELTA",
+            args: ["dx × 100", "dy × 100", "knappar", "modifierare"],
+        },
+    ];
+
+    /// Name of a kind of any minor version, or `None`.
+    pub fn name_any(kind: i32) -> Option<&'static str> {
+        name(kind).or_else(|| ADDED_1_2.iter().find(|k| k.kind == kind).map(|k| k.name))
+    }
+}
+
+/// `b` of a `POINTER_LOCK` with `a = 0`: why the lock ended (SPEC appendix
+/// E). Since ABI 1.2.
+pub mod lock {
+    /// The page let go, or asked and let go before it was given.
+    pub const BY_PAGE: i32 = 0;
+    /// The user pressed Escape.
+    pub const BY_USER: i32 = 1;
+    /// The client took the mouse back: the window lost focus, the tab was
+    /// hidden or another shown, or the client asks the user something.
+    pub const BY_CLIENT: i32 = 2;
+    /// The lock could not be given.
+    pub const UNAVAILABLE: i32 = 3;
+
+    /// What each value means, in value order.
+    pub const NAMES: [(i32, &str); 4] = [
+        (BY_PAGE, "sidan släppte låset, eller bad om det och släppte det igen innan det gavs"),
+        (BY_USER, "användaren släppte det med Escape"),
+        (
+            BY_CLIENT,
+            "klienten tog tillbaka musen: fönstret tappade fokus, fliken doldes eller byttes, eller klienten frågar användaren om något",
+        ),
+        (UNAVAILABLE, "låset gick inte att ge"),
+    ];
 }
 
 /// `level` argument of `log` (SPEC-5.2.1). A value outside 0..=3 is logged
@@ -1176,6 +1229,15 @@ pub const IMPORTS_1_1: &[Sig] = &[
     },
 ];
 
+/// The imports ABI 1.2 adds, numbered on from the 37 of 1.1: the first is
+/// import 38 (SPEC-E.2.1).
+pub const IMPORTS_1_2: &[Sig] = &[Sig {
+    name: "pointer_lock",
+    params: &[I32],
+    result: Some(I32),
+    args: "on: i32",
+}];
+
 /// Every import of this ABI in number order, each with the minor version
 /// that added it.
 pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
@@ -1183,6 +1245,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .iter()
         .map(|s| (s, 0))
         .chain(IMPORTS_1_1.iter().map(|s| (s, 1)))
+        .chain(IMPORTS_1_2.iter().map(|s| (s, 2)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -1281,7 +1344,7 @@ mod tests {
     /// SPEC-5.2.1: abi_version encodes MAJOR*100+MINOR.
     #[test]
     fn spec_5_2_1_abi_version_encoding() {
-        assert_eq!(ABI_VERSION, 101);
+        assert_eq!(ABI_VERSION, (ABI_MAJOR * 100 + ABI_MINOR) as i32);
         assert!(import("abi_version").is_some());
         assert!(import("log").is_some());
         assert!(import("request_frame").is_some());
@@ -1705,13 +1768,12 @@ mod tests {
     /// for byte check (`spec_5_3_5_abi_listing_is_frozen` in `vy-cli`).
     #[test]
     fn spec_d_1_1_abi_1_1_only_adds() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 1, 101));
         assert_eq!(IMPORTS.len(), 32);
         let all: [(&Sig, u32); 37] = {
             let mut it = imports();
             core::array::from_fn(|_| it.next().unwrap())
         };
-        assert_eq!(imports().count(), 37);
+        assert_eq!(IMPORTS_1_1.len(), 5);
         for (i, (sig, minor)) in all.iter().enumerate() {
             if i < 32 {
                 assert_eq!((**sig, *minor), (IMPORTS[i], 0), "import {}", i + 1);
@@ -1849,7 +1911,7 @@ mod tests {
     /// `flags` as `i32`: two and three bytes more, one less for `u16`).
     #[test]
     fn spec_d_5_1_the_3d_imports_and_opcodes() {
-        assert_eq!(imports().count(), 37);
+        assert_eq!(imports().filter(|(_, m)| *m <= 1).count(), 37);
         let named: [(&str, &[Ty], &str); 4] = {
             let mut it = imports().skip(33).map(|(s, minor)| {
                 assert_eq!((minor, s.result), (1, Some(I32)), "{}", s.name);
@@ -1884,5 +1946,71 @@ mod tests {
         );
         assert_eq!(m3::MAX_MODEL_BYTES, 8 + 36 * 65_536 + 6_000_000);
         assert_eq!(m3::MAX_MAGNITUDE, (1u32 << 20) as f32);
+    }
+
+    /// SPEC-E.1.1: ABI 1.2 answers 102 and minor 2, and only appends: the
+    /// imports of 1.0 and 1.1 keep their numbers, minor versions and
+    /// signatures, and the event kinds of 1.0 theirs.
+    #[test]
+    fn spec_e_1_1_abi_1_2_only_adds() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 2, 102));
+        let all: [(&Sig, u32); 38] = {
+            let mut it = imports();
+            core::array::from_fn(|_| it.next().unwrap())
+        };
+        assert_eq!(imports().count(), 38);
+        for (i, (sig, minor)) in all.iter().enumerate() {
+            let want = match i {
+                0..=31 => (IMPORTS[i], 0),
+                32..=36 => (IMPORTS_1_1[i - 32], 1),
+                _ => (IMPORTS_1_2[i - 37], 2),
+            };
+            assert_eq!((**sig, *minor), want, "import {}", i + 1);
+            assert_eq!(import_since(sig.name), Some(*minor));
+        }
+        assert_eq!(event::ALL.len(), 14);
+        for k in event::ADDED_1_2 {
+            assert!(event::name(k.kind).is_none(), "{} is new", k.name);
+            assert_eq!(event::name_any(k.kind), Some(k.name));
+        }
+        assert_eq!(event::name_any(event::FOCUS), Some("FOCUS"));
+    }
+
+    /// SPEC-E.2.1: `pointer_lock` is import 38, `(i32) -> i32`, of 1.2;
+    /// `POINTER_LOCK` and `POINTER_DELTA` are kinds 11 and 12 with the
+    /// arguments of the table, and the reasons of a release are 0–3.
+    #[test]
+    fn spec_e_2_1_pointer_lock_signature() {
+        let (sig, minor) = imports().nth(37).unwrap();
+        assert_eq!(
+            (sig.name, sig.params, sig.result, sig.args, minor),
+            ("pointer_lock", &[I32][..], Some(I32), "on: i32", 2)
+        );
+        assert_eq!((event::POINTER_LOCK, event::POINTER_DELTA), (11, 12));
+        assert_eq!(
+            event::ADDED_1_2.map(|k| (k.kind, k.name, k.args)),
+            [
+                (
+                    11,
+                    "POINTER_LOCK",
+                    ["1 låst / 0 släppt", "varför den släpptes", "-", "-"]
+                ),
+                (
+                    12,
+                    "POINTER_DELTA",
+                    ["dx × 100", "dy × 100", "knappar", "modifierare"]
+                ),
+            ]
+        );
+        assert_eq!(
+            lock::NAMES.map(|(v, _)| v),
+            [
+                lock::BY_PAGE,
+                lock::BY_USER,
+                lock::BY_CLIENT,
+                lock::UNAVAILABLE
+            ]
+        );
+        assert_eq!(lock::NAMES.map(|(v, _)| v), [0, 1, 2, 3]);
     }
 }

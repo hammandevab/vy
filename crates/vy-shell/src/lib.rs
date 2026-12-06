@@ -251,6 +251,7 @@ mod tests {
             sandbox: None,
             inaccessible: true,
             needs_gpu: false,
+            locked: false,
             loading: false,
             badges: &[],
             ask: None,
@@ -1111,6 +1112,187 @@ mod tests {
         settle(&mut shell, 1, TIMEOUT).unwrap();
         shell.drain();
         assert_eq!(shell.clipboard_text().as_deref(), Some("elsewhere"));
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A page that asks for the mouse lock on a click and logs what it
+    /// hears of it: "lock a b" for `POINTER_LOCK` and "delta x" with the
+    /// tens digit of dx for `POINTER_DELTA`.
+    fn locking_page(dir: &Path) -> Source {
+        let wasm = wat::parse_str(
+            r#"(module
+                (import "vy" "pointer_lock" (func $lock (param i32) (result i32)))
+                (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (data (i32.const 16) "lock 0 ?")
+                (data (i32.const 32) "delta ?")
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                    (if (i32.eq (local.get 0) (i32.const 2)) (then
+                        (drop (call $lock (i32.const 1)))))
+                    (if (i32.eq (local.get 0) (i32.const 11)) (then
+                        (i32.store8 (i32.const 21) (i32.add (i32.const 48) (local.get 1)))
+                        (i32.store8 (i32.const 23) (i32.add (i32.const 48) (local.get 2)))
+                        (drop (call $log (i32.const 1) (i32.const 16) (i32.const 8)))))
+                    (if (i32.eq (local.get 0) (i32.const 12)) (then
+                        (i32.store8 (i32.const 38) (i32.add (i32.const 48)
+                            (i32.div_s (local.get 1) (i32.const 1000))))
+                        (drop (call $log (i32.const 1) (i32.const 32) (i32.const 7)))))
+                    i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join("locker.wasm");
+        std::fs::write(&path, &wasm).unwrap();
+        Source::File { path, draft: None }
+    }
+
+    /// SPEC-E.2.4, SPEC-E.2.5, SPEC-E.2.7, SPEC-E.2.3: the main process
+    /// gives the lock only after its own checks: a click it delivered to
+    /// the tab within the second and since the last release, the tab
+    /// shown and the window focused. A request the tab forges without one
+    /// is answered `b = 3`. Under the lock the chrome says so, the mouse's
+    /// movement reaches the page as one `POINTER_DELTA` a frame, and
+    /// Escape, a lost focus and another tab let go, with Escape and its
+    /// release kept from the page.
+    #[test]
+    fn spec_e_2_7_the_main_process_decides_the_lock() {
+        let dir = std::env::temp_dir().join(format!("vy-lock-{}", std::process::id()));
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab(Some(locking_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        let logged = |shell: &crate::shell::Shell, what: &str| {
+            shell
+                .tab_logs(tab)
+                .iter()
+                .filter(|l| l.contains(what))
+                .count()
+        };
+        // A request goes to the main process and its answer back to the
+        // page, whose log comes back after: a few rounds.
+        let pump = |shell: &mut crate::shell::Shell| {
+            for _ in 0..3 {
+                settle(shell, 1, TIMEOUT).unwrap();
+                shell.drain();
+            }
+        };
+        let page = shell.layout().page;
+        let click = |shell: &mut crate::shell::Shell| {
+            shell.pointer_move(page.x + 40.0, page.y + 40.0);
+            shell.pointer_button(button::PRIMARY, true);
+            shell.pointer_button(button::PRIMARY, false);
+            pump(shell);
+        };
+        let forge = |shell: &mut crate::shell::Shell| {
+            let generation = shell.tab_generation(tab);
+            shell.handle(Incoming::Tab(
+                tab,
+                generation,
+                Inbound::Message(ToShell::PointerLock(true)),
+            ));
+            pump(shell);
+        };
+
+        // Nothing given before a click, whatever the tab says; the answer
+        // is dropped by the tab's runtime, for its page asked nothing.
+        forge(&mut shell);
+        assert!(!shell.pointer_locked());
+        assert_eq!(logged(&shell, "lock"), 0);
+
+        click(&mut shell);
+        assert!(shell.pointer_locked());
+        assert_eq!(logged(&shell, "lock 1 0"), 1);
+        shell.frame();
+        assert!(shell.layout().locked.is_some(), "the chrome says so");
+
+        // Movement: summed, one event before the next frame.
+        shell.pointer_delta(20.0, 1.0);
+        shell.pointer_delta(15.0, -1.0);
+        pump(&mut shell);
+        assert_eq!(logged(&shell, "delta 3"), 1, "35 pixels: one event");
+        assert_eq!(logged(&shell, "delta"), 1);
+
+        // Escape lets go; it and its release are the shell's.
+        assert!(shell.key(key::ESCAPE, true, 0, false));
+        assert!(shell.key(key::ESCAPE, false, 0, false));
+        pump(&mut shell);
+        assert!(!shell.pointer_locked());
+        assert_eq!(logged(&shell, "lock 0 1"), 1);
+        shell.frame();
+        assert!(shell.layout().locked.is_none());
+        // The click before the Escape is spent.
+        forge(&mut shell);
+        assert!(!shell.pointer_locked());
+        assert_eq!(logged(&shell, "lock 0 3"), 0);
+        // Movement without a lock is nobody's.
+        shell.pointer_delta(50.0, 0.0);
+        pump(&mut shell);
+        assert_eq!(logged(&shell, "delta"), 1);
+
+        // A lost focus lets go, and an unfocused window gives none.
+        click(&mut shell);
+        assert!(shell.pointer_locked());
+        shell.set_focused(false);
+        pump(&mut shell);
+        assert!(!shell.pointer_locked());
+        assert_eq!(logged(&shell, "lock 0 2"), 1);
+        click(&mut shell);
+        assert!(!shell.pointer_locked());
+        assert_eq!(logged(&shell, "lock 0 3"), 1, "asked, and not given");
+        shell.set_focused(true);
+
+        // A click a second old is no gesture any more.
+        click(&mut shell);
+        assert!(shell.pointer_locked());
+        shell.key(key::ESCAPE, true, 0, false);
+        shell.key(key::ESCAPE, false, 0, false);
+        shell.pointer_move(page.x + 40.0, page.y + 40.0);
+        shell.pointer_button(button::PRIMARY, true);
+        shell.advance_clock(crate::shell::GESTURE_WINDOW_MS + 1);
+        pump(&mut shell);
+        assert!(!shell.pointer_locked(), "the tab's runtime refused it");
+        forge(&mut shell);
+        assert!(!shell.pointer_locked(), "and so does the main process");
+        shell.pointer_button(button::PRIMARY, false);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+
+        // Another tab: the lock goes with the one that had it.
+        click(&mut shell);
+        assert!(shell.pointer_locked());
+        let other = shell.open_tab(None);
+        assert_ne!(shell.active_tab(), Some(tab));
+        assert!(!shell.pointer_locked());
+        shell.close_tab(other);
+
+        // While the shell asks the user something, no lock: a page that
+        // waits for an answer on `clipboard` is not given one after a
+        // click in it.
+        let asking = shell.open_tab_loaded(trusted_page("chat", &["clipboard"]));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert!(shell.question().is_some());
+        let page = shell.layout().page;
+        shell.pointer_move(page.x + 40.0, page.bottom() - 40.0);
+        shell.pointer_button(button::PRIMARY, true);
+        let generation = shell.tab_generation(asking);
+        shell.handle(Incoming::Tab(
+            asking,
+            generation,
+            Inbound::Message(ToShell::PointerLock(true)),
+        ));
+        assert!(!shell.pointer_locked());
+        shell.answer_ask(false);
+        shell.handle(Incoming::Tab(
+            asking,
+            generation,
+            Inbound::Message(ToShell::PointerLock(true)),
+        ));
+        assert!(shell.pointer_locked(), "answered: the click counts");
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

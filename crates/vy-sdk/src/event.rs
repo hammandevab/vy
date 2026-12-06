@@ -8,6 +8,8 @@ use vy_abi::{cap, event as kind, modifier};
 /// `POINTER_MOVE` masks them: 1 primary, 2 secondary, 3 middle, 4 back,
 /// 5 forward, with `button::mask(n)` the bit for a held button (SPEC-A.2.2).
 pub use vy_abi::button;
+/// Why the mouse lock was let go: `b` of [`Event::PointerLock`] (ABI 1.2).
+pub use vy_abi::lock;
 
 /// The six capabilities of 1.0 (SPEC-8.2.1), numbered as `KIND_CAPABILITY`
 /// carries them (SPEC-A.4.1). A page never needs `vy_abi` for this.
@@ -163,6 +165,27 @@ pub enum Event<'a> {
     },
     /// The pointer left the page; hover state should be cleared.
     PointerLeave,
+    /// The mouse was locked for the page, or let go (SPEC-E.2.2, ABI 1.2).
+    PointerLock {
+        /// True: locked; the page gets [`Event::PointerDelta`] and no
+        /// pointer moves until it is let go.
+        locked: bool,
+        /// Why it was let go: `lock::BY_PAGE`, `BY_USER` (Escape),
+        /// `BY_CLIENT` or `UNAVAILABLE` (`vy_abi::lock`); 0 when locked.
+        why: i32,
+    },
+    /// The locked mouse moved (SPEC-E.2.3, ABI 1.2): the sum since the last
+    /// one, at most one between two frames.
+    PointerDelta {
+        /// Right.
+        dx: f32,
+        /// Down.
+        dy: f32,
+        /// Buttons held.
+        buttons: i32,
+        /// Modifier keys.
+        modifiers: Modifiers,
+    },
     /// Keyboard focus moved to or from a semantic node: the host moved it
     /// with Tab, Shift+Tab or a pointer press (SPEC-10.3.1); the page draws
     /// the ring (SPEC-10.3.3).
@@ -277,6 +300,16 @@ impl<'a> Event<'a> {
                 None => unknown,
             },
             kind::POINTER_LEAVE => Event::PointerLeave,
+            kind::POINTER_LOCK => Event::PointerLock {
+                locked: a == 1,
+                why: b,
+            },
+            kind::POINTER_DELTA => Event::PointerDelta {
+                dx: from_x100(a),
+                dy: from_x100(b),
+                buttons: c,
+                modifiers: Modifiers(d),
+            },
             kind::FOCUS => Event::Focus {
                 node: NodeId(a),
                 gained: b == 1,

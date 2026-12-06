@@ -141,6 +141,18 @@ pub fn ime_end() -> Result<(), VyError> {
     check(unsafe { raw::ime_end() }).map(|_| ())
 }
 
+/// `pointer_lock`: ask the client to lock the mouse for the page (`true`)
+/// or let it go (`false`) (SPEC-E.2.1, ABI 1.2). No capability; a lock
+/// needs a user gesture within the last second, else `Gesture`. `Ok` means
+/// the request is passed on: the answer comes as
+/// [`crate::Event::PointerLock`], and while the mouse is locked its
+/// movement comes as [`crate::Event::PointerDelta`]. Escape always lets
+/// go, and is not the page's while the mouse is locked.
+pub fn pointer_lock(on: bool) -> Result<(), VyError> {
+    // SAFETY: no pointers.
+    check(unsafe { raw::pointer_lock(i32::from(on)) }).map(|_| ())
+}
+
 /// `fetch_begin` (SPEC-5.2.7; capability `net`). URL over 2 KB or body over
 /// 1 MB is `Arg` (SPEC-9.3.2); an origin outside the manifest is `Origin`
 /// (SPEC-5.2.8).

@@ -21,12 +21,13 @@ pub use compile_cache::{
 };
 pub use host::{
     origin_of, plain_http_allowed, CannedResponse, Capabilities, FetchRequest, Link, LogEntry,
-    LogSource, Navigation, SemNode, Storage, DEFAULT_STORAGE_QUOTA_BYTES, NET_BYTES_PER_MINUTE,
+    LogSource, Navigation, SemNode, Storage, DEFAULT_STORAGE_QUOTA_BYTES, GESTURE_WINDOW_MS,
+    NET_BYTES_PER_MINUTE,
 };
 pub use rng::RandomSource;
 pub use vy_render::{RasterReport, Resource};
 
-use host::Host;
+use host::{Host, Lock};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::sync::OnceLock;
@@ -393,6 +394,11 @@ pub struct Runtime {
     /// The semantic node that holds keyboard focus, as the host sees it
     /// (SPEC-10.3.1).
     focus: Option<i32>,
+    /// The page's size in logical pixels, from `vy_init` and `vy_resize`.
+    size: (u32, u32),
+    /// The Escape that let go of a lock is down: its release is not the
+    /// page's either (SPEC-E.2.4).
+    escape_held: bool,
     /// The next frame is reported as over budget whatever it cost
     /// ([`Runtime::force_budget_breach`]).
     force_breach: bool,
@@ -475,6 +481,8 @@ impl Runtime {
             dt_reset: true,
             visible: true,
             focus: None,
+            size: (0, 0),
+            escape_held: false,
             force_breach: false,
             frame_over: false,
             event_result_noted: false,
@@ -585,6 +593,7 @@ impl Runtime {
             return Err(Error::InitFailed(code));
         }
         self.initialized = true;
+        self.size = (width, height);
         self.dt_reset = true;
         self.host_mut().wants_frame = true;
         Ok(())
@@ -708,6 +717,7 @@ impl Runtime {
                     }
                 }
                 self.drop_focus_if_gone()?;
+                self.answer_let_go()?;
                 Ok(self.host().dl.bytes())
             }
         }
@@ -810,6 +820,126 @@ impl Runtime {
     /// that a frame leaves out loses focus (see [`Runtime::frame`]).
     pub fn event(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {
         self.gate()?;
+        let redraw = self.event_locked(kind, a, b, c, d)?;
+        let answered = self.answer_let_go()?;
+        Ok(redraw || answered)
+    }
+
+    /// The mouse lock's part of [`Runtime::event`] (SPEC appendix E), then
+    /// the event as it is without a lock.
+    fn event_locked(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {
+        let locked = self.host().lock == Lock::On;
+        match kind {
+            event::POINTER_LOCK => return self.lock_answer(a, b),
+            // Movement of a locked mouse only (SPEC-E.2.3).
+            event::POINTER_DELTA if !locked => return Ok(false),
+            event::POINTER_MOVE | event::POINTER_LEAVE if locked => return Ok(false),
+            // Escape and its release are the client's (SPEC-E.2.4).
+            event::KEY_DOWN if locked && a == key::ESCAPE => {
+                self.escape_held = true;
+                return self.lock_answer(0, vy_abi::lock::BY_USER);
+            }
+            event::KEY_UP if a == key::ESCAPE && self.escape_held => {
+                self.escape_held = false;
+                return Ok(false);
+            }
+            // A hidden page has no lock (SPEC-E.2.4).
+            event::VISIBILITY if a == 0 && self.host().lock != Lock::Off => {
+                let released = self.lock_answer(0, vy_abi::lock::BY_CLIENT)?;
+                return Ok(self.event_unlocked(kind, a, b, c, d)? || released);
+            }
+            // Clicks carry the page's middle and move no focus (SPEC-E.2.3).
+            event::POINTER_DOWN | event::POINTER_UP if locked => {
+                let (x, y) = self.middle();
+                self.gesture();
+                return self.deliver(kind, x, y, c, d);
+            }
+            // Tab is the page's (SPEC-E.2.6).
+            event::KEY_DOWN | event::KEY_UP if locked && a == key::TAB => {
+                self.gesture();
+                if kind == event::KEY_DOWN {
+                    let host = self.host_mut();
+                    if !host.keys_down.contains(&a) {
+                        host.keys_down.push(a);
+                    }
+                } else {
+                    self.host_mut().keys_down.retain(|k| *k != a);
+                }
+                return self.deliver(kind, a, b, c, d);
+            }
+            _ => {}
+        }
+        self.event_unlocked(kind, a, b, c, d)
+    }
+
+    /// The page's middle, × 100, as `POINTER_DOWN` and `POINTER_UP` carry
+    /// it under a lock (SPEC-E.2.3).
+    fn middle(&self) -> (i32, i32) {
+        let half = |v: u32| i32::try_from(u64::from(v) * 50).unwrap_or(i32::MAX);
+        (half(self.size.0), half(self.size.1))
+    }
+
+    /// A user gesture: for the 1 s window of `clipboard_read` (SPEC-5.2.12)
+    /// and of `pointer_lock` (SPEC-E.2.1).
+    fn gesture(&mut self) {
+        let host = self.host_mut();
+        host.last_gesture_ms = Some(host.clock_ms);
+        host.gesture_since_release = true;
+    }
+
+    /// `POINTER_LOCK` from the host or the runtime itself, delivered when
+    /// it answers what the page knows (SPEC-E.2.2): a lock only to a page
+    /// that asked and has not let go since, a release only of a lock the
+    /// page has or asked for. Anything else is late and is dropped.
+    fn lock_answer(&mut self, a: i32, b: i32) -> Result<bool, Error> {
+        let host = self.host_mut();
+        match (a, host.lock) {
+            (1, Lock::Asked) => {
+                host.lock = Lock::On;
+                self.deliver(event::POINTER_LOCK, 1, 0, 0, 0)
+            }
+            (0, Lock::Asked | Lock::On) => {
+                let b = if (0..=3).contains(&b) {
+                    b
+                } else {
+                    vy_abi::lock::BY_CLIENT
+                };
+                host.lock = Lock::Off;
+                // The host lets go of what it holds.
+                host.lock_request = Some(false);
+                if b == vy_abi::lock::BY_USER || b == vy_abi::lock::BY_CLIENT {
+                    host.gesture_since_release = false;
+                }
+                self.deliver(event::POINTER_LOCK, 0, b, 0, 0)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// After a call in which the page let go of the lock, its answer:
+    /// `POINTER_LOCK` 0, 0 (SPEC-E.2.2).
+    fn answer_let_go(&mut self) -> Result<bool, Error> {
+        if !std::mem::take(&mut self.host_mut().lock_let_go) {
+            return Ok(false);
+        }
+        self.deliver(event::POINTER_LOCK, 0, vy_abi::lock::BY_PAGE, 0, 0)
+    }
+
+    /// What the page last asked of the mouse lock and the host has not
+    /// taken: `Some(true)` to lock, `Some(false)` to let go. A host locks
+    /// only after its own checks (SPEC-E.2.7) and answers a lock with
+    /// `POINTER_LOCK` through [`Runtime::event`]; a release needs no
+    /// answer from it.
+    pub fn take_lock_request(&mut self) -> Option<bool> {
+        self.host_mut().lock_request.take()
+    }
+
+    /// True while the mouse is locked for the page (SPEC-E.2.3).
+    pub fn locked(&self) -> bool {
+        self.host().lock == Lock::On
+    }
+
+    fn event_unlocked(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {
         if matches!(
             kind,
             event::POINTER_DOWN
@@ -819,9 +949,9 @@ impl Runtime {
                 | event::TEXT_INPUT
         ) {
             // A user gesture, for the 1 s window of `clipboard_read`
-            // (SPEC-5.2.12); pointer moves and scrolls are not gestures.
-            let host = self.host_mut();
-            host.last_gesture_ms = Some(host.clock_ms);
+            // (SPEC-5.2.12) and `pointer_lock` (SPEC-E.2.1); pointer moves
+            // and scrolls are not gestures.
+            self.gesture();
         }
         match kind {
             event::KEY_DOWN if a == key::TAB => {
@@ -1024,6 +1154,7 @@ impl Runtime {
         let resize = self.exports.resize.clone();
         self.call(&resize, (width as i32, height as i32, scale))
             .map_err(|(e, _)| e)?;
+        self.size = (width, height);
         self.host_mut().wants_frame = true;
         Ok(())
     }

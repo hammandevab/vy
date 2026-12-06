@@ -208,6 +208,11 @@ impl Ask<'_> {
 /// (SPEC-11.3.4).
 pub const NEEDS_GPU: &str = "3D: behöver grafikkort";
 
+/// The marker while the mouse is locked for the page (SPEC-E.2.5): it
+/// stands in the address field, where the page cannot draw, and says how
+/// to get out.
+pub const LOCKED: &str = "musen är låst · Esc släpper";
+
 /// Everything the chrome draws from.
 #[derive(Clone, Debug)]
 pub struct View<'a> {
@@ -240,6 +245,9 @@ pub struct View<'a> {
     /// The page's 3D layer was left out of its last frame for want of a
     /// GPU (SPEC-11.3.4): the marker [`NEEDS_GPU`].
     pub needs_gpu: bool,
+    /// The mouse is locked for the page (SPEC-E.2.5): the marker
+    /// [`LOCKED`], first from the right.
+    pub locked: bool,
     /// The page is loading (the bar under the address row).
     pub loading: bool,
     /// Capabilities requested by the page: name and whether granted (SPEC-9.2.1).
@@ -281,6 +289,8 @@ pub struct Layout {
     pub address_text_x: f32,
     /// Capability badges: name and rectangle; a click revokes or re-grants.
     pub badges: Vec<(&'static str, Rect)>,
+    /// The "mouse is locked" marker, while it shows (SPEC-E.2.5).
+    pub locked: Option<Rect>,
     /// The question ([`Ask`]), over the top of the page area: what is
     /// under it is the shell's, not the page's.
     pub dialog: Option<Rect>,
@@ -541,6 +551,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             text.measure(style, 0.0, label).unwrap_or_default().w + 14.0 + 4.0
         };
         let mut others = 0.0;
+        if view.locked {
+            others += pill_w(text, styles.small_badge, LOCKED);
+        }
         if view.zoom != 1.0 {
             let zoom = format!("{} %", (view.zoom * 100.0).round() as i32);
             others += pill_w(text, styles.small_muted, &zoom);
@@ -586,6 +599,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             right -= pw + 4.0;
             r
         };
+    if view.locked {
+        layout.locked = Some(mark(&mut dl, text, styles.small_badge, BADGE_BG, LOCKED));
+    }
     if view.zoom != 1.0 {
         mark(
             &mut dl,
@@ -1120,6 +1136,7 @@ mod tests {
             sandbox: None,
             inaccessible: false,
             needs_gpu: false,
+            locked: false,
             loading: false,
             badges: &[],
             ask: None,
@@ -1455,5 +1472,41 @@ mod tests {
         assert!(narrow.contains(&"begränsat läge".to_string()), "{narrow:?}");
         v.sandbox = Some(crate::sandbox::MARKER_OFF);
         assert!(texts(&v, &mut text).contains(&"sandlåda: av".to_string()));
+    }
+
+    /// SPEC-E.2.5: while the mouse is locked the address field carries
+    /// the marker that says so and that Escape lets go, first from the
+    /// right and inside the field, where no page draws; without a lock it
+    /// is not there.
+    #[test]
+    fn spec_e_2_5_the_chrome_says_the_mouse_is_locked() {
+        let mut text = TextEngine::new();
+        let styles = Styles::register(&mut text);
+        let tabs = vec![TabInfo {
+            id: 1,
+            title: "Arena".into(),
+            loading: false,
+        }];
+        let address = AddressField::default();
+        let mut v = view(&tabs, &address);
+        let (_, plain) = draw(&v, &mut text, &styles);
+        assert_eq!(plain.locked, None);
+        v.locked = true;
+        v.badges = &[("net", true)];
+        let (list, layout) = draw(&v, &mut text, &styles);
+        let marker = layout.locked.expect("the marker");
+        assert!(LOCKED.contains("Esc"));
+        assert!(layout.address.contains(marker.x, marker.y + 1.0));
+        assert!(marker.right() <= layout.address.right());
+        assert!(marker.y + marker.h <= layout.page.y, "above the page");
+        assert!(
+            layout.badges.iter().all(|(_, r)| r.right() <= marker.x),
+            "first from the right"
+        );
+        let ops = vy_dl::decode(&list).unwrap();
+        assert!(ops
+            .iter()
+            .any(|op| matches!(op, vy_dl::Op::Text { text, .. }
+            if String::from_utf8_lossy(text).contains("musen är låst"))));
     }
 }

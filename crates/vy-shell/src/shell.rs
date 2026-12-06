@@ -264,6 +264,12 @@ struct Tab {
     /// Clock reading of the last user gesture delivered to the page (a
     /// pointer release or a key press) that no external open has used.
     gesture_ms: Option<i64>,
+    /// Clock reading of the last gesture delivered to the page that may
+    /// give it the mouse lock (SPEC-E.2.7): a pointer press or release, a
+    /// key or text; and whether one has come since the last release by
+    /// the user or the client.
+    lock_gesture_ms: Option<i64>,
+    gesture_since_release: bool,
     /// Clock reading at which the question now shown for this tab
     /// appeared, for arming its "Tillåt" or "Rensa" (`DIALOG_ARM_MS`).
     ask_since: Option<i64>,
@@ -380,6 +386,8 @@ impl Tab {
             hidden: false,
             under_min: false,
             gesture_ms: None,
+            lock_gesture_ms: None,
+            gesture_since_release: true,
             ask_since: None,
             clear_ask: false,
             copy_gesture_ms: None,
@@ -655,6 +663,17 @@ pub struct Shell {
     in_page: bool,
     buttons: i32,
     modifiers: i32,
+    /// The tab the mouse is locked for (SPEC appendix E): the window
+    /// hides and holds the pointer while this is set.
+    lock: Option<TabId>,
+    /// The locked mouse's movement not yet given to the page: at most one
+    /// `POINTER_DELTA` a frame, with the sum (SPEC-E.2.3).
+    lock_delta: (f32, f32),
+    /// The Escape that let go of the lock is down: its release is the
+    /// shell's too (SPEC-E.2.4).
+    escape_held: bool,
+    /// The window has the keyboard focus, as far as it has said.
+    focused: bool,
     /// The left and the right Ctrl key are held, as far as the shell has
     /// seen them go down and up.
     ctrl_keys: (bool, bool),
@@ -747,6 +766,10 @@ impl Shell {
             in_page: false,
             buttons: 0,
             modifiers: 0,
+            lock: None,
+            lock_delta: (0.0, 0.0),
+            escape_held: false,
+            focused: true,
             ctrl_keys: (false, false),
             hover: None,
             clock_headless: 0,
@@ -1109,6 +1132,7 @@ impl Shell {
         let Some(index) = self.index_of(id) else {
             return;
         };
+        self.drop_lock(id);
         let mut tab = self.tabs.remove(index);
         retire_process(&mut tab, &mut self.retired, &self.reaper, grace_deadline());
         self.unpark();
@@ -1241,6 +1265,7 @@ impl Shell {
 
     /// Load `source` in tab `id`, pushing or replacing its history entry.
     pub fn navigate_tab(&mut self, id: TabId, source: Source, push: bool) {
+        self.drop_lock(id);
         let generation;
         {
             let Some(tab) = find_tab(&mut self.tabs, id) else {
@@ -1931,6 +1956,7 @@ impl Shell {
                     tab.ime = rect;
                 }
             }
+            ToShell::PointerLock(on) => self.lock_requested(id, on),
             ToShell::Focus(node) => {
                 if let Some(tab) = self.tab_mut(id) {
                     tab.focus = node;
@@ -1942,6 +1968,7 @@ impl Shell {
                 code,
             } => self.code_reported(id, cached, micros, code),
             ToShell::Stopped { reason } => {
+                self.drop_lock(id);
                 if let Some(tab) = self.tab_mut(id) {
                     tab.state = State::Stopped(reason);
                     tab.loaded = false;
@@ -2511,6 +2538,7 @@ impl Shell {
             inaccessible: tab
                 .is_some_and(|t| t.state == State::Running && t.has_tree == Some(false)),
             needs_gpu: tab.is_some_and(|t| t.state == State::Running && t.layer_left_out),
+            locked: self.lock.is_some(),
             loading: tab.is_some_and(|t| t.state == State::Loading),
             badges: &badges,
             ask: tab.and_then(Tab::question),
@@ -3106,7 +3134,164 @@ impl Shell {
         let tab = &mut self.tabs[self.active];
         tab.tick_due = false;
         tab.tick_pending = true;
+        // The locked mouse's movement since the last frame, as one
+        // `POINTER_DELTA` before it (SPEC-E.2.3); what does not make a
+        // whole hundredth waits for the next.
+        if self.lock == Some(tab.id) {
+            let (dx, dy) = (x100(self.lock_delta.0), x100(self.lock_delta.1));
+            if dx != 0 || dy != 0 {
+                self.lock_delta.0 -= dx as f32 / 100.0;
+                self.lock_delta.1 -= dy as f32 / 100.0;
+                tab.send(&ToTab::Event {
+                    kind: event::POINTER_DELTA,
+                    a: dx,
+                    b: dy,
+                    c: self.buttons,
+                    d: self.modifiers,
+                    clock_ms: now,
+                });
+            }
+        }
         tab.send(&ToTab::Tick { clock_ms: now });
+    }
+
+    // ---- the mouse lock (SPEC appendix E) ---------------------------------
+
+    /// The page asked for the lock or let go of it. A lock is given only
+    /// after the shell's own checks (SPEC-E.2.7): the tab is the one shown,
+    /// runs, the window has focus, nothing waits for the user's answer,
+    /// and the shell itself gave the tab a gesture within the window and
+    /// since the last release by the user or the shell. The answer is
+    /// `POINTER_LOCK`; a release by the page the tab's runtime has
+    /// answered already (SPEC-E.2.2).
+    fn lock_requested(&mut self, id: TabId, on: bool) {
+        if !on {
+            if self.lock == Some(id) {
+                self.lock = None;
+                self.frame_dirty = true;
+            }
+            return;
+        }
+        if self.lock == Some(id) {
+            return;
+        }
+        let now = self.now_ms();
+        let may = self.lock_may_hold(id)
+            && self.tab(id).is_some_and(|t| {
+                t.gesture_since_release
+                    && t.lock_gesture_ms
+                        .is_some_and(|at| now - at <= GESTURE_WINDOW_MS)
+            });
+        if may {
+            self.lock = Some(id);
+            self.lock_delta = (0.0, 0.0);
+            self.frame_dirty = true;
+        }
+        if let Some(tab) = self.tab_mut(id) {
+            tab.send(&ToTab::Event {
+                kind: event::POINTER_LOCK,
+                a: i32::from(may),
+                b: if may { 0 } else { vy_abi::lock::UNAVAILABLE },
+                c: 0,
+                d: 0,
+                clock_ms: now,
+            });
+            tab.tick_due = true;
+        }
+    }
+
+    /// Whether the tab may hold the lock now: it is the one shown, runs,
+    /// is not hidden, the window has focus and the shell asks the user
+    /// nothing about it (SPEC-E.2.4).
+    fn lock_may_hold(&self, id: TabId) -> bool {
+        let Some(i) = self.index_of(id) else {
+            return false;
+        };
+        let tab = &self.tabs[i];
+        i == self.active
+            && tab.running()
+            && !tab.hidden
+            && !tab.under_min
+            && self.focused
+            && tab.question().is_none()
+    }
+
+    /// Let go of the lock and tell the page why: the user's Escape or the
+    /// shell taking the mouse back (SPEC-E.2.4). A new lock needs a new
+    /// gesture.
+    fn release_lock(&mut self, why: i32) {
+        let Some(id) = self.lock.take() else {
+            return;
+        };
+        self.lock_delta = (0.0, 0.0);
+        self.frame_dirty = true;
+        let now = self.now_ms();
+        if let Some(tab) = self.tab_mut(id) {
+            tab.gesture_since_release = false;
+            if tab.running() {
+                tab.send(&ToTab::Event {
+                    kind: event::POINTER_LOCK,
+                    a: 0,
+                    b: why,
+                    c: 0,
+                    d: 0,
+                    clock_ms: now,
+                });
+                tab.tick_due = true;
+            }
+        }
+    }
+
+    /// The lock ends with its page: navigated away, reloaded, closed or
+    /// stopped. No event: the instance is gone (SPEC-E.2.4).
+    fn drop_lock(&mut self, id: TabId) {
+        if self.lock == Some(id) {
+            self.lock = None;
+            self.lock_delta = (0.0, 0.0);
+            self.frame_dirty = true;
+        }
+    }
+
+    /// True while the window is to hide and hold the pointer. Checked
+    /// whenever the window settles: a lock whose tab may no longer hold it
+    /// is let go here, with `b = 2` (SPEC-E.2.4).
+    pub fn pointer_locked(&mut self) -> bool {
+        if let Some(id) = self.lock {
+            if !self.lock_may_hold(id) {
+                self.release_lock(vy_abi::lock::BY_CLIENT);
+            }
+        }
+        self.lock.is_some()
+    }
+
+    /// The window could not hold the pointer: the lock is not given after
+    /// all (SPEC-E.2.2, `b = 3`).
+    pub fn lock_unavailable(&mut self) {
+        if self.lock.is_some() {
+            self.release_lock(vy_abi::lock::UNAVAILABLE);
+        }
+    }
+
+    /// The locked mouse moved by `(dx, dy)`, in the system's own unit
+    /// (SPEC-E.2.3). Ignored without a lock.
+    pub fn pointer_delta(&mut self, dx: f32, dy: f32) {
+        let Some(id) = self.lock else {
+            return;
+        };
+        self.lock_delta.0 += dx;
+        self.lock_delta.1 += dy;
+        if let Some(tab) = self.tab_mut(id) {
+            tab.tick_due = true;
+        }
+    }
+
+    /// The window gained or lost the keyboard focus; losing it lets go of
+    /// the lock (SPEC-E.2.4).
+    pub fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+        if !focused {
+            self.release_lock(vy_abi::lock::BY_CLIENT);
+        }
     }
 
     // ---- input -----------------------------------------------------------
@@ -3172,6 +3357,15 @@ impl Shell {
                 if kind == event::POINTER_UP || kind == event::KEY_DOWN {
                     tab.gesture_ms = Some(now);
                 }
+                // And for the mouse lock, as the runtime counts them
+                // (SPEC-E.2.1, SPEC-E.2.7).
+                if matches!(
+                    kind,
+                    event::POINTER_DOWN | event::POINTER_UP | event::KEY_DOWN | event::KEY_UP
+                ) {
+                    tab.lock_gesture_ms = Some(now);
+                    tab.gesture_since_release = true;
+                }
             }
         }
     }
@@ -3204,6 +3398,10 @@ impl Shell {
     /// The pointer moved to `(x, y)` logical window pixels.
     pub fn pointer_move(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
+        // A locked mouse moves the page, not the pointer (SPEC-E.2.3).
+        if self.lock.is_some() {
+            return;
+        }
         if let Some((px, py)) = self.page_point(x, y) {
             self.in_page = true;
             self.select_drag(px, py);
@@ -3223,6 +3421,9 @@ impl Shell {
 
     /// The pointer left the window.
     pub fn pointer_leave(&mut self) {
+        if self.lock.is_some() {
+            return;
+        }
         self.pointer = (-1.0, -1.0);
         if self.in_page {
             self.in_page = false;
@@ -3244,6 +3445,25 @@ impl Shell {
             self.buttons |= mask;
         } else {
             self.buttons &= !mask;
+        }
+        // Under a lock a click is the page's alone, at its middle
+        // (SPEC-E.2.3): no link, no selection, nothing of the shell's.
+        if self.lock.is_some() && self.pointer_locked() {
+            let (w, h) = (self.layout.page.w, self.layout.page.h);
+            let zoom = self.tabs.get(self.active).map_or(1.0, |t| t.zoom);
+            let kind = if down {
+                event::POINTER_DOWN
+            } else {
+                event::POINTER_UP
+            };
+            self.send_page_event(
+                kind,
+                x100(w / zoom / 2.0),
+                x100(h / zoom / 2.0),
+                button,
+                self.modifiers,
+            );
+            return;
         }
         let (x, y) = self.pointer;
         if let Some((px, py)) = self.page_point(x, y) {
@@ -3472,6 +3692,16 @@ impl Shell {
 
     /// Scrolling over the window.
     pub fn scroll(&mut self, dx: f32, dy: f32, lines: bool) {
+        if self.lock.is_some() && self.pointer_locked() {
+            self.send_page_event(
+                event::SCROLL,
+                x100(dx),
+                x100(dy),
+                i32::from(lines),
+                self.modifiers,
+            );
+            return;
+        }
         let (x, y) = self.pointer;
         if self.layout.devtools.is_some_and(|r| r.contains(x, y)) {
             let n = if lines { dy } else { dy / devtools::LINE_H };
@@ -3498,6 +3728,21 @@ impl Shell {
     /// consumed it; otherwise it went to the page.
     pub fn key(&mut self, code: i32, down: bool, modifiers: i32, repeat: bool) -> bool {
         self.modifiers = modifiers;
+        // Escape lets go of the lock, and the key and its release are the
+        // shell's (SPEC-E.2.4): a page can neither stop it nor see it.
+        if code == vy_abi::key::ESCAPE {
+            if down && self.lock.is_some() {
+                self.escape_held = true;
+                self.release_lock(vy_abi::lock::BY_USER);
+                return true;
+            }
+            if self.escape_held {
+                if !down {
+                    self.escape_held = false;
+                }
+                return true;
+            }
+        }
         match code {
             hid::CTRL_LEFT => self.ctrl_keys.0 = down,
             hid::CTRL_RIGHT => self.ctrl_keys.1 = down,
@@ -4608,6 +4853,8 @@ impl Shell {
                     clock_ms: now,
                 });
                 tab.tick_due = true;
+                tab.lock_gesture_ms = Some(now);
+                tab.gesture_since_release = true;
             }
         }
     }

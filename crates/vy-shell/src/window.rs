@@ -31,11 +31,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vy_render::RgbaImage;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
-use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{CursorIcon, Window, WindowAttributes, WindowId};
+use winit::window::{CursorGrabMode, CursorIcon, Window, WindowAttributes, WindowId};
 
 /// The user events of the loop.
 #[derive(Debug)]
@@ -84,6 +86,10 @@ struct App {
     title: String,
     cursor: Cursor,
     ime_allowed: bool,
+    /// The pointer is hidden and held for a page (SPEC appendix E), and
+    /// whether the window system only confines it, so that it is put back
+    /// in the middle after each event (X11).
+    locked: Option<bool>,
 }
 
 impl App {
@@ -162,6 +168,41 @@ impl App {
                 Cursor::Hand => CursorIcon::Pointer,
                 Cursor::Text => CursorIcon::Text,
             });
+        }
+        // The mouse lock (SPEC appendix E): locked where the window system
+        // can, else confined and put back in the middle (X11); a window
+        // that can do neither gives the page `b = 3`.
+        let want = shell.pointer_locked();
+        match (want, self.locked) {
+            (true, None) => {
+                let mode = if window.set_cursor_grab(CursorGrabMode::Locked).is_ok() {
+                    Some(false)
+                } else if window.set_cursor_grab(CursorGrabMode::Confined).is_ok() {
+                    Some(true)
+                } else {
+                    None
+                };
+                match mode {
+                    Some(confined) => {
+                        window.set_cursor_visible(false);
+                        self.locked = Some(confined);
+                    }
+                    None => shell.lock_unavailable(),
+                }
+            }
+            (false, Some(_)) => {
+                let _ = window.set_cursor_grab(CursorGrabMode::None);
+                window.set_cursor_visible(true);
+                self.locked = None;
+            }
+            _ => {}
+        }
+        if self.locked == Some(true) {
+            let size = window.inner_size();
+            let _ = window.set_cursor_position(PhysicalPosition::new(
+                f64::from(size.width) / 2.0,
+                f64::from(size.height) / 2.0,
+            ));
         }
         let ime = shell.ime_area();
         let allowed = ime.is_some();
@@ -470,6 +511,18 @@ impl ApplicationHandler<UserEvent> for App {
         self.settle(el);
     }
 
+    /// The mouse's own movement, while it is locked for a page (SPEC-E.2.3):
+    /// raw, without the pointer's acceleration where the system has it.
+    fn device_event(&mut self, el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if self.locked.is_none() {
+            return;
+        }
+        if let (DeviceEvent::MouseMotion { delta }, Some(shell)) = (event, self.shell.as_mut()) {
+            shell.pointer_delta(delta.0 as f32, delta.1 as f32);
+            self.settle(el);
+        }
+    }
+
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let (Some(adapter), Some(window)) = (self.adapter.as_mut(), self.window.as_ref()) {
             adapter.process_event(window, &event);
@@ -579,7 +632,9 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::Ime(Ime::Commit(text)) => shell.text_input(&text),
             WindowEvent::Ime(_) => {}
+            WindowEvent::Focused(true) => shell.set_focused(true),
             WindowEvent::Focused(false) => {
+                shell.set_focused(false);
                 // Held keys are released for the page (SPEC-5.2.6): the
                 // host clears `key_down` on focus loss.
                 let mods = modifier_bits(self.modifiers);
@@ -936,6 +991,7 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         title: String::new(),
         cursor: Cursor::Arrow,
         ime_allowed: false,
+        locked: None,
     };
     let ran = event_loop.run_app(&mut app).map_err(|e| e.to_string());
     if let Some(line) = layer_times(&app.layer_frames) {

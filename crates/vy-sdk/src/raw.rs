@@ -1,8 +1,9 @@
 //! The imports of namespace `vy`, untyped: the 32 of ABI 1.0
-//! (SPEC-5.2.1..5.2.13), and `dl_sprite` and the 3D layer's four of 1.1
-//! (SPEC-D.2.1, SPEC-D.5.1–D.5.4). A module imports only what it calls,
-//! so a page that draws no sprite and no 3D layer is still a 1.0 module
-//! (SPEC-4.3.4).
+//! (SPEC-5.2.1..5.2.13), `dl_sprite` and the 3D layer's four of 1.1
+//! (SPEC-D.2.1, SPEC-D.5.1–D.5.4), and `pointer_lock` of 1.2
+//! (SPEC-E.2.1). A module imports only what it calls, so a page that
+//! draws no sprite and no 3D layer and locks no mouse is still a 1.0
+//! module (SPEC-4.3.4).
 //!
 //! On `wasm32-unknown-unknown` these are the real imports; natively they
 //! dispatch to [`crate::mock::MockHost`] on the current thread. The signatures
@@ -48,6 +49,7 @@ mod ffi {
         pub fn key_down(code: i32) -> i32;
         pub fn ime_begin(x: f32, y: f32, w: f32, h: f32) -> i32;
         pub fn ime_end() -> i32;
+        pub fn pointer_lock(on: i32) -> i32;
         pub fn fetch_begin(
             method: i32,
             url_ptr: *const u8,
@@ -203,6 +205,9 @@ mod ffi {
     }
     pub unsafe fn ime_end() -> i32 {
         with(|m| m.ime_end())
+    }
+    pub unsafe fn pointer_lock(on: i32) -> i32 {
+        with(|m| m.pointer_lock(on))
     }
     pub unsafe fn fetch_begin(
         method: i32,

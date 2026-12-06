@@ -164,6 +164,18 @@ pub const MAX_LOG_ENTRIES: usize = 10_000;
 /// How long after a user gesture `clipboard_read` is allowed (SPEC-5.2.12).
 pub const GESTURE_WINDOW_MS: i64 = 1000;
 
+/// The mouse lock as the page knows it (SPEC appendix E).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lock {
+    /// Not locked and not asked for.
+    #[default]
+    Off,
+    /// Asked for; the answer has not been delivered.
+    Asked,
+    /// Locked for the page.
+    On,
+}
+
 /// Capabilities granted to the instance (SPEC-8.2.1). All false by default:
 /// the headless host grants only what the caller names (`vy-cli render
 /// --grant`, `capabilities` in a conformance case).
@@ -383,6 +395,17 @@ pub struct Host {
     /// succeeds without the `clipboard` capability (SPEC-8.2.4);
     /// `clipboard_read` never does.
     pub(crate) copy_gesture: bool,
+    /// The mouse lock as the page knows it (SPEC-E.2.2).
+    pub(crate) lock: Lock,
+    /// A gesture has come since the last release by the user or the
+    /// client (SPEC-E.2.1); true until the first release.
+    pub(crate) gesture_since_release: bool,
+    /// What the page asked of the lock that the host has not taken with
+    /// [`crate::Runtime::take_lock_request`]: true to lock, false to let go.
+    pub(crate) lock_request: Option<bool>,
+    /// The page let go of the lock in the call being made: the runtime
+    /// delivers `POINTER_LOCK` 0, 0 after it (SPEC-E.2.2).
+    pub(crate) lock_let_go: bool,
     /// The bytes of the last `clipboard_write` not yet taken with
     /// [`crate::Runtime::take_clipboard_write`]: a host process forwards
     /// every write, even one that repeats the value (the system clipboard
@@ -451,6 +474,10 @@ impl Host {
             clipboard,
             last_gesture_ms: None,
             copy_gesture: false,
+            lock: Lock::Off,
+            gesture_since_release: true,
+            lock_request: None,
+            lock_let_go: false,
             clipboard_written: None,
             pending_fuel: 0,
             host_fuel: 0,
@@ -1293,6 +1320,43 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
             host.denied("ime_end", "ime")
         }
     })?;
+
+    // mouse lock (SPEC-E.2.1, SPEC-E.2.2): no capability; a gesture within
+    // the window and after the last release by the user or the client.
+    // The answer to a lock comes from the host as `POINTER_LOCK`; a
+    // release is answered by the runtime after the call.
+    linker.func_wrap(
+        m,
+        "pointer_lock",
+        |mut c: Caller<'_, Host>, on: i32| -> i32 {
+            let host = c.data_mut();
+            match on {
+                1 => {
+                    if host.lock != Lock::Off {
+                        return err::OK;
+                    }
+                    if !host.recent_gesture() || !host.gesture_since_release {
+                        return host.refuse("pointer_lock", &err::E_GESTURE.into());
+                    }
+                    host.lock = Lock::Asked;
+                    host.lock_request = Some(true);
+                    err::OK
+                }
+                0 => {
+                    if host.lock != Lock::Off {
+                        host.lock = Lock::Off;
+                        host.lock_request = Some(false);
+                        host.lock_let_go = true;
+                    }
+                    err::OK
+                }
+                _ => {
+                    host.host_log(format!("pointer_lock: E_ARG (on is {on}, not 0 or 1)"));
+                    err::E_ARG
+                }
+            }
+        },
+    )?;
 
     // network (SPEC-5.2.7): the headless host answers from canned responses
     // and otherwise denies; the capability gate comes first (SPEC-5.3.1),

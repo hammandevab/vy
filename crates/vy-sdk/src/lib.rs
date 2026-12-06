@@ -40,9 +40,9 @@ pub mod heap;
 
 pub use api::{
     abi_version, clipboard_read, clipboard_write, exit, fetch_begin, fetch_cancel, fetch_poll,
-    fetch_read, ime_begin, ime_end, key_down, link_register, log, navigate, now_ms, random,
-    request_frame, state_delete, state_get, state_put, text_caret, text_measure, text_style, Level,
-    Method,
+    fetch_read, ime_begin, ime_end, key_down, link_register, log, navigate, now_ms, pointer_lock,
+    random, request_frame, state_delete, state_get, state_put, text_caret, text_measure,
+    text_style, Level, Method,
 };
 pub use app::{App, Window};
 pub use error::VyError;

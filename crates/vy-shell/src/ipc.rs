@@ -638,6 +638,11 @@ pub enum ToShell {
     Clipboard(Vec<u8>),
     /// The IME composition rectangle changed (`ime_begin`/`ime_end`, SPEC-5.2.6).
     Ime(Option<(f32, f32, f32, f32)>),
+    /// The page asked for the mouse lock (true) or let go of it (false)
+    /// (SPEC-E.2.1, SPEC-E.2.2). A request only: the main process locks
+    /// after its own checks (SPEC-E.2.7) and answers a lock with
+    /// `POINTER_LOCK`.
+    PointerLock(bool),
     /// The semantic node the host holds keyboard focus on changed
     /// (SPEC-10.3.1): focus is the runtime's, in the tab process; the main
     /// process mirrors it for the chrome's own decisions (Ctrl+A in a
@@ -702,6 +707,7 @@ const S_STORAGE_SNAPSHOT: u8 = 80;
 const S_STORAGE_UNCHANGED: u8 = 81;
 const S_MODEL: u8 = 82;
 const S_MODEL_DROP: u8 = 83;
+const S_POINTER_LOCK: u8 = 84;
 
 fn put_random(w: &mut Writer, r: RandomSource) {
     match r {
@@ -1172,6 +1178,11 @@ impl ToShell {
                 }
                 w.finish()
             }
+            Self::PointerLock(on) => {
+                let mut w = Writer::new(S_POINTER_LOCK);
+                w.bool(*on);
+                w.finish()
+            }
             Self::Focus(node) => {
                 let mut w = Writer::new(S_FOCUS);
                 match node {
@@ -1345,6 +1356,7 @@ impl ToShell {
                 None
             }),
             S_FOCUS => Self::Focus(if r.bool()? { Some(r.i32()?) } else { None }),
+            S_POINTER_LOCK => Self::PointerLock(r.bool()?),
             S_STOPPED => Self::Stopped {
                 reason: r.str_max(MAX_MESSAGE_TEXT_BYTES, "reason")?.to_string(),
             },
@@ -1533,6 +1545,8 @@ mod tests {
             ToShell::Clipboard(b"x".to_vec()),
             ToShell::Ime(Some((1.0, 2.0, 3.0, 4.0))),
             ToShell::Ime(None),
+            ToShell::PointerLock(true),
+            ToShell::PointerLock(false),
             ToShell::Focus(Some(-10)),
             ToShell::Focus(None),
             ToShell::Stopped {
