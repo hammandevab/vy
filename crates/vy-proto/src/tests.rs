@@ -1890,9 +1890,10 @@ fn spec_7_4_7_a_page_dns_says_nothing_about_may_ask_for_its_own_server() {
         page.restriction(),
         Some(&Restriction::DnsNoRecord { name: name.clone() })
     );
+    // The whole key, not its 64-bit id.
     assert_eq!(
         page.unconfirmed_key(),
-        Some(publisher.public().key_id().as_str())
+        Some(publisher.public().to_string().as_str())
     );
     assert_eq!(
         page.grants(),
@@ -1910,14 +1911,29 @@ fn spec_7_4_7_a_page_dns_says_nothing_about_may_ask_for_its_own_server() {
     assert_eq!(dns.lookups().len(), 2);
     assert_eq!(again.unconfirmed_key(), page.unconfirmed_key());
 
-    // A page that asks for another origin as well gets no question.
-    site.lock().unwrap().packages.insert(
-        "/hello".into(),
-        asking_package(&publisher, &["https://exempel.test", "https://annan.test"]),
-    );
-    let wider = f.fetch(&a).unwrap();
-    assert!(wider.grants().iter().all(|(_, g)| *g == Grant::Denied));
-    assert_eq!(wider.unconfirmed_key(), page.unconfirmed_key());
+    // A page that asks for another origin as well gets no question, nor
+    // one whose origins only look like its own, nor one that names none.
+    for origins in [
+        &["https://exempel.test", "https://annan.test"][..],
+        &["vy://exempel.test"],
+        &["http://exempel.test"],
+        &["https://exempel.test:8443"],
+        &["https://sub.exempel.test"],
+        &["https://exempel.test.annan"],
+        &[],
+    ] {
+        site.lock()
+            .unwrap()
+            .packages
+            .insert("/hello".into(), asking_package(&publisher, origins));
+        let wider = f.fetch(&a).unwrap();
+        assert!(
+            wider.grants().iter().all(|(_, g)| *g == Grant::Denied),
+            "{origins:?}: {:?}",
+            wider.grants()
+        );
+        assert_eq!(wider.unconfirmed_key(), page.unconfirmed_key());
+    }
 
     // Once the record is there the page is trusted as any other, and
     // what it gets is the default policy's.
@@ -1987,6 +2003,45 @@ fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
     );
     assert!(only_net(&page));
 
+    // A record that means to be one and does not read: its owner has said
+    // something. Capitals, no space, kept quotes; the right key or another.
+    for record in [
+        format!("v=vy1; k={}", publisher.public().to_string().to_uppercase()),
+        format!("v=vy1;k={}", publisher.public()),
+        format!("\"v=vy1; k={}\"", publisher.public()),
+        format!("V=VY1; k={}", stranger.public()),
+        "v=vy1; k=".to_string(),
+    ] {
+        let dns = FakeResolver::default();
+        dns.set(&name, Ok(vec!["some other record".into(), record.clone()]));
+        let (page, _s) = fresh(
+            "unconfirmed-unreadable",
+            &site_with(
+                asking_package(&publisher, &own),
+                std::slice::from_ref(&publisher),
+            ),
+            &dns,
+        );
+        assert_eq!(
+            page.restriction(),
+            Some(&Restriction::DnsUnreadable { name: name.clone() }),
+            "{record}"
+        );
+        assert!(only_net(&page), "{record}");
+    }
+    // A record of another kind is no record: the question is there.
+    let dns = FakeResolver::default();
+    dns.set(&name, Ok(vec!["google-site-verification=abc".into()]));
+    let (page, _s) = fresh(
+        "unconfirmed-other-record",
+        &site_with(
+            asking_package(&publisher, &own),
+            std::slice::from_ref(&publisher),
+        ),
+        &dns,
+    );
+    assert_eq!(page.grants()[0], ("net", Grant::Ask));
+
     // A lookup that fails.
     let dns = FakeResolver::default();
     dns.set(&name, Err(DnsError::Timeout));
@@ -2015,6 +2070,11 @@ fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
         &dns,
     );
     assert!(only_net(&page));
+    // The graver reason is the one shown.
+    assert!(matches!(
+        page.restriction(),
+        Some(Restriction::KeyNotPublished { .. })
+    ));
 
     // A signature that does not verify.
     let mut forged = asking_package(&publisher, &own);
@@ -2025,6 +2085,7 @@ fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
         &dns,
     );
     assert!(only_net(&page));
+    assert_eq!(page.restriction(), Some(&Restriction::BadSignature));
 
     // A key log that does not list the key.
     let site = site_with(
@@ -2039,6 +2100,22 @@ fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
     );
     let (page, _s) = fresh("unconfirmed-unlogged", &site, &dns);
     assert!(only_net(&page));
+    assert!(matches!(
+        page.restriction(),
+        Some(Restriction::NotInLog { .. })
+    ));
+    // A log that does not read, as one that is not served at all would
+    // not be: no question (granskning 0048, fynd 3).
+    site.lock().unwrap().other.insert(
+        WELL_KNOWN_LOG_PATH.into(),
+        ("text/plain".into(), b"this is not a key log\n".to_vec()),
+    );
+    let (page, _s) = fresh("unconfirmed-badlog", &site, &dns);
+    assert!(only_net(&page));
+    assert!(matches!(
+        page.restriction(),
+        Some(Restriction::LogInvalid(_))
+    ));
     // And one that does: the question is there.
     let mut log = vy_manifest::KeyLog::default();
     log.append("exempel.test", publisher.public(), "2026-12-06");
@@ -2074,5 +2151,54 @@ fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
         Some(Restriction::UnknownKey { .. })
     ));
     assert!(only_net(&page));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// SPEC-7.4.7, SPEC-7.4.4, SPEC-7.6.2 (granskning 0048, fynd 3): nothing
+/// of an unconfirmed origin is kept. No key is pinned, no key log head is
+/// saved, and a successor its manifest names is not announced: were it,
+/// a later rotation would take that key from the key file without DNS.
+#[test]
+fn spec_7_4_7_nothing_is_kept_for_an_unconfirmed_origin() {
+    let publisher = key(0);
+    let successor = key(5);
+    let mut d = draft();
+    d.capabilities.net = Some(vy_manifest::NetRequest {
+        origins: vec!["https://exempel.test".into()],
+    });
+    d.next_key_id = Some(successor.public().key_id());
+    let wasm = module();
+    let mut manifest = d.finish(&wasm, &[]);
+    manifest.sign(&publisher);
+    let site = Site::new(
+        Package {
+            manifest,
+            module: wasm,
+            resources: vec![],
+        },
+        Form::Package,
+        &[publisher.clone(), successor.clone()],
+    );
+    site.lock().unwrap().cache_control = None;
+    let mut log = vy_manifest::KeyLog::default();
+    log.append("exempel.test", publisher.public(), "2026-12-06");
+    log.append("exempel.test", successor.public(), "2026-12-06");
+    site.lock().unwrap().other.insert(
+        WELL_KNOWN_LOG_PATH.into(),
+        ("text/plain".into(), log.text().into_bytes()),
+    );
+    let server = serve(&site);
+    let a = Address::parse("vy://exempel.test/hello").unwrap();
+    let dns = FakeResolver::default();
+    let (f, dir) = remote_fetcher("unconfirmed-nothing-kept", &server, &dns);
+    let page = f.fetch(&a).unwrap();
+    assert!(page.unconfirmed_key().is_some());
+    assert_eq!(f.keys().log_head(&a.origin()), None, "no log head");
+    assert!(
+        !f.keys()
+            .is_successor(&a.origin(), &successor.public().key_id()),
+        "no successor"
+    );
+    assert!(f.keys().origin(&a.origin()).is_none(), "nothing at all");
     let _ = std::fs::remove_dir_all(dir);
 }

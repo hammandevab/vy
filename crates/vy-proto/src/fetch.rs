@@ -235,6 +235,14 @@ pub enum Restriction {
         /// The name looked up.
         name: String,
     },
+    /// A first visit: `_vy.<host>` has a record that starts as a `v=vy1`
+    /// record and does not read as one (SPEC-7.4.5). The origin's owner
+    /// has said something in DNS, and it is not taken for silence
+    /// (SPEC-7.4.7).
+    DnsUnreadable {
+        /// The name looked up.
+        name: String,
+    },
     /// A first visit: the lookup failed (SPEC-7.4.5).
     DnsFailed {
         /// The name looked up.
@@ -283,6 +291,10 @@ impl fmt::Display for Restriction {
                     "the TXT records at {name} and {WELL_KNOWN_KEY_PATH} share no key (SPEC-7.4.5)"
                 )
             }
+            Self::DnsUnreadable { name } => write!(
+                f,
+                "a v=vy1 TXT record at {name} does not read as \"v=vy1; k=<64 lower-case hex digits>\" (SPEC-7.4.5)"
+            ),
             Self::DnsFailed { name, error } => write!(f, "TXT lookup of {name} failed: {error}"),
             Self::SuccessorNotPublished { key_id } => {
                 write!(
@@ -368,12 +380,13 @@ impl Fetched {
         self.restriction.as_ref()
     }
 
-    /// The id of the key the origin serves and DNS does not confirm, for a
-    /// page that SPEC-7.4.7 lets ask for `net` to its own origin; `None`
-    /// for every other page, trusted or restricted. A user's answer about
-    /// such a page belongs to its origin and this key together.
+    /// The key the origin serves and DNS does not confirm, as 64 hex
+    /// digits, for a page that SPEC-7.4.7 lets ask for `net` to its own
+    /// origin; `None` for every other page, trusted or restricted. A
+    /// user's answer about such a page belongs to its origin and this key
+    /// together: the whole key, not its 64-bit id.
     pub fn unconfirmed_key(&self) -> Option<&str> {
-        self.unconfirmed.as_ref().map(|u| u.key_id.as_str())
+        self.unconfirmed.as_ref().map(|u| u.key.as_str())
     }
 
     /// The class of the page's own address (SPEC-9.5.3), what its own
@@ -402,18 +415,26 @@ impl Fetched {
         let own = |n: &vy_manifest::NetRequest| n.origins.iter().all(|o| own_origins.contains(o));
         let requests = &self.package.manifest.capabilities;
         match (&self.trust, &self.unconfirmed) {
-            (None, Some(u)) => requests.unconfirmed_grants(&u.trust, own),
+            // Only the origin a request can reach: `https://` (a page
+            // SPEC-7.4.7 covers is never on loopback, which has no DNS to
+            // be silent), not a `vy://` that no request goes to.
+            (None, Some(u)) => {
+                let https = &own_origins[1];
+                requests.unconfirmed_grants(&u.trust, |n: &vy_manifest::NetRequest| {
+                    n.origins.iter().all(|o| o == https)
+                })
+            }
             (trust, _) => requests.default_grants(trust.as_ref(), own),
         }
     }
 }
 
 /// A manifest's verification under a key its origin serves and DNS does
-/// not confirm (SPEC-7.4.7).
+/// not confirm (SPEC-7.4.7), and the key as 64 hex digits.
 #[derive(Debug)]
 struct Unconfirmed {
     trust: Trust,
-    key_id: String,
+    key: String,
 }
 
 /// Why a page is not trusted (SPEC-7.4.3), and what SPEC-7.4.7 still
@@ -1168,10 +1189,18 @@ impl Fetcher {
                     Ok(agreed) => agreed,
                     // No record at all: the origin's owner has said
                     // nothing in DNS (SPEC-7.4.7). Nothing is pinned.
+                    // When that is not all that keeps the page from trust,
+                    // the graver reason is the one shown.
                     Err(why @ Restriction::DnsNoRecord { .. }) => {
-                        let unconfirmed =
-                            self.unconfirmed(address, reach, manifest, published, requests);
-                        return Err(Untrusted { why, unconfirmed });
+                        return Err(
+                            match self.unconfirmed(address, reach, manifest, published, requests) {
+                                Ok(unconfirmed) => Untrusted {
+                                    why,
+                                    unconfirmed: Some(unconfirmed),
+                                },
+                                Err(graver) => graver.into(),
+                            },
+                        );
                     }
                     Err(why) => return Err(why.into()),
                 };
@@ -1264,6 +1293,11 @@ impl Fetcher {
             })?;
         let in_dns: Vec<PublicKey> = records.iter().filter_map(|r| parse_dns_txt(r)).collect();
         if in_dns.is_empty() {
+            // A record that means to be one but does not read is not
+            // silence (SPEC-7.4.7): its owner said something.
+            if records.iter().any(|r| looks_like_vy_record(r)) {
+                return Err(Restriction::DnsUnreadable { name });
+            }
             return Err(Restriction::DnsNoRecord { name });
         }
         let agreed: Vec<PublicKey> = published
@@ -1281,7 +1315,8 @@ impl Fetcher {
     /// when the origin serves that key (`published`) and, when it serves
     /// a key log, lists it there (SPEC-7.6.2). Nothing is pinned and no
     /// log head is kept: the answer is no trust, and the next visit
-    /// decides again. `None` when any of it does not hold.
+    /// decides again. When any of it does not hold, the reason: graver
+    /// than the missing record, and the one the page shows.
     fn unconfirmed(
         &self,
         address: &Address,
@@ -1289,17 +1324,23 @@ impl Fetcher {
         manifest: &Manifest,
         published: Vec<PublicKey>,
         requests: &mut u32,
-    ) -> Option<Unconfirmed> {
-        let sig = manifest.sig.as_ref()?;
-        let key = published.into_iter().find(|k| k.key_id() == sig.key_id)?;
-        let trust = manifest.verify(&key)?;
-        let (logged, _) = self.logged_keys(address, reach, vec![key], requests).ok()?;
+    ) -> Result<Unconfirmed, Restriction> {
+        let sig = manifest.sig.as_ref().ok_or(Restriction::Unsigned)?;
+        let key_id = sig.key_id.clone();
+        let key = published
+            .into_iter()
+            .find(|k| k.key_id() == key_id)
+            .ok_or_else(|| Restriction::KeyNotPublished {
+                key_id: key_id.clone(),
+            })?;
+        let trust = manifest.verify(&key).ok_or(Restriction::BadSignature)?;
+        let (logged, _) = self.logged_keys(address, reach, vec![key], requests)?;
         if logged.is_empty() {
-            return None;
+            return Err(Restriction::NotInLog { key_id });
         }
-        Some(Unconfirmed {
+        Ok(Unconfirmed {
             trust,
-            key_id: key.key_id(),
+            key: key.to_string(),
         })
     }
 
@@ -1393,4 +1434,20 @@ impl Fetcher {
         let text = String::from_utf8_lossy(&resp.body);
         Ok(parse_key_file(&text)?)
     }
+}
+
+/// Whether a TXT record means to be a `v=vy1` record (SPEC-7.4.5), read
+/// or not: what is left after surrounding whitespace and one pair of
+/// quotes starts with `v=vy1`, in any case. A DNS service that kept the
+/// quotes of a zone file, or a key in capitals, is a record that does not
+/// read, not a missing one (SPEC-7.4.7).
+fn looks_like_vy_record(text: &str) -> bool {
+    let text = text.trim();
+    let text = text
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .unwrap_or(text)
+        .trim();
+    text.get(..5)
+        .is_some_and(|start| start.eq_ignore_ascii_case("v=vy1"))
 }

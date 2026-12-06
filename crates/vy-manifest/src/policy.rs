@@ -1,12 +1,17 @@
 //! Capability policy (SPEC-8.2.*).
 //!
 //! A [`Grant`] other than `Denied` exists only for a page whose signature
-//! verified under a key the client trusts (SPEC-7.4.3). The proof of that is
-//! a [`Trust`], which only [`crate::Manifest::verify`] produces, and
-//! [`CapabilityRequests::default_grants`] is the one function that turns
-//! requests into grants: without a `Trust` it answers `Denied` for every
-//! request. A shell that holds the manifest's requests therefore cannot
-//! compute grants past the trust decision, whatever it reads out of them.
+//! verified, under a key the client trusts (SPEC-7.4.3) or under a key its
+//! origin serves that DNS is silent about (SPEC-7.4.7). The proof of the
+//! verification is a [`Trust`], which only [`crate::Manifest::verify`]
+//! produces, and two functions turn requests into grants:
+//! [`CapabilityRequests::default_grants`] for a trusted page (without a
+//! `Trust` it answers `Denied` for every request), and
+//! [`CapabilityRequests::unconfirmed_grants`] for a page SPEC-7.4.7 covers,
+//! which asks about `net` to its own origin at most. Which of the two
+//! applies is the protocol layer's to decide. A shell that holds the
+//! manifest's requests cannot compute grants past those decisions, whatever
+//! it reads out of them.
 
 use crate::manifest::{CapabilityRequests, NetRequest, StorageRequest};
 use crate::validate::AUTO_STORAGE_QUOTA_KB;
@@ -19,7 +24,8 @@ pub enum Grant {
     Auto,
     /// Granted only after the user agrees.
     Ask,
-    /// Not granted unless the user turns it on explicitly.
+    /// Not granted unless the user turns it on explicitly; for a page in
+    /// restricted mode, not granted at all (SPEC-7.4.3).
     Denied,
 }
 
@@ -110,7 +116,8 @@ impl CapabilityRequests {
     /// The default policy's verdict on every request (SPEC-8.2.3), in id
     /// order: [`Grant::Denied`] for all of them without a [`Trust`]
     /// (SPEC-7.4.3). `net_is_own` says whether a `net` request names only
-    /// the page's own origin (SPEC-9.5.1). This is the only way to a grant.
+    /// the page's own origin (SPEC-9.5.1). With
+    /// [`CapabilityRequests::unconfirmed_grants`], the only way to a grant.
     pub fn default_grants(
         &self,
         trust: Option<&Trust>,

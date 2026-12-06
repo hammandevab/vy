@@ -94,8 +94,8 @@ pub struct LoadedPage {
     /// beside the marker; `None` for a trusted page and for a local file,
     /// which has no origin to trust.
     pub restriction: Option<Restriction>,
-    /// The id of the key the page's origin serves and DNS does not
-    /// confirm, when SPEC-7.4.7 lets the page ask for `net` to its own
+    /// The key the page's origin serves and DNS does not confirm, as 64
+    /// hex digits, when SPEC-7.4.7 lets the page ask for `net` to its own
     /// origin (`Fetched::unconfirmed_key`); `None` otherwise.
     pub unconfirmed: Option<String>,
     /// The default policy's verdict per requested capability; every one
@@ -179,6 +179,7 @@ pub fn restriction_reason(r: &Restriction) -> &'static str {
         Restriction::KeyNotPublished { .. } => "nyckeln är inte publicerad",
         Restriction::DnsNoRecord { .. } => "nyckeln saknas i DNS",
         Restriction::DnsMismatch { .. } => "DNS anger en annan nyckel",
+        Restriction::DnsUnreadable { .. } => "DNS-posten går inte att läsa",
         Restriction::DnsFailed { .. } => "DNS-uppslaget misslyckades",
         Restriction::SuccessorNotPublished { .. } => "den nya nyckeln är inte publicerad",
         Restriction::LogInvalid(_) => "nyckelloggen är ogiltig",
@@ -1299,6 +1300,7 @@ mod tests {
             Restriction::KeyNotPublished { key_id: id() },
             Restriction::DnsNoRecord { name: name() },
             Restriction::DnsMismatch { name: name() },
+            Restriction::DnsUnreadable { name: name() },
             Restriction::DnsFailed {
                 name: name(),
                 error: vy_proto::DnsError::Timeout,

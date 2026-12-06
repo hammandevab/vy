@@ -3324,10 +3324,13 @@ mod tests {
             shell.question().as_deref(),
             Some("Sidan vill använda urklippet (clipboard).")
         );
-        // A local file: nothing either.
-        let file = shell.open_tab(Some(local("hello")));
+        // A local file: nothing either. Widgets asks for text input and
+        // the clipboard.
+        let file = shell.open_tab(Some(local("widgets")));
         settle(&mut shell, 1, TIMEOUT).unwrap();
-        for (name, _) in shell.tab_badges(file) {
+        let badges = shell.tab_badges(file);
+        assert!(!badges.is_empty(), "the file asks for something");
+        for (name, _) in badges {
             shell.toggle_capability(file, name);
         }
         assert!(shell.tab_badges(file).iter().all(|(_, granted)| !granted));
@@ -3344,7 +3347,7 @@ mod tests {
     #[test]
     fn spec_7_4_7_the_user_is_asked_and_the_answer_is_kept_for_origin_and_key() {
         let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
-        let asked = "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?";
+        let asked = "Utgivaren av hello.example är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin server?";
         let tab = shell.open_tab_loaded(unconfirmed_page("aaaa"));
         settle(&mut shell, 1, TIMEOUT).unwrap();
         assert_eq!(shell.tab_status(tab), "running");
@@ -3415,6 +3418,173 @@ mod tests {
         settle(&mut shell, 1, TIMEOUT).unwrap();
         assert_eq!(shell.tab_badges(fourth)[0], ("net", true));
         shell.shutdown();
+    }
+
+    /// SPEC-7.4.7, SPEC-5.2.8, SPEC-9.5.3 (granskning 0048, fynd 4): the
+    /// whole way, from the fetch to a request. A page on a host whose
+    /// `_vy.<host>` has no record, signed by the key its server publishes,
+    /// asking `net` for its own origin: fetched through the loader's own
+    /// `page::load`, restricted, and asked about. Before the yes its
+    /// request is refused by the main process; after it the request
+    /// reaches its server, and a request to another origin is refused.
+    #[test]
+    fn spec_7_4_7_from_the_fetch_to_a_request() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::sync::{Arc, Mutex};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let own = format!("https://open.example:{port}");
+        let key = SigningKey::from_seed(&[11; 32]);
+        let package = {
+            let wasm = std::fs::read(module_path("hello")).unwrap();
+            let draft_path = root().join("conformance/manifests/hello.json");
+            let draft = Draft::from_json(&std::fs::read_to_string(&draft_path).unwrap()).unwrap();
+            let inputs = draft.load_resources(draft_path.parent().unwrap()).unwrap();
+            let mut manifest = draft.finish(&wasm, &inputs);
+            manifest.capabilities.net = Some(vy_manifest::NetRequest {
+                origins: vec![own.clone()],
+            });
+            manifest.sign(&key);
+            vy_manifest::Package {
+                manifest,
+                module: wasm,
+                resources: inputs.into_iter().map(|i| i.bytes).collect(),
+            }
+            .pack()
+            .unwrap()
+        };
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        {
+            let seen = seen.clone();
+            let key_file = vy_manifest::key_file(&[key.public()]);
+            std::thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let mut reader = BufReader::new(stream);
+                    let mut first = String::new();
+                    let _ = reader.read_line(&mut first);
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                            break;
+                        }
+                    }
+                    let path = first.split(' ').nth(1).unwrap_or("").to_string();
+                    seen.lock().unwrap().push(path.clone());
+                    let (status, media, body) = match path.as_str() {
+                        "/" => ("200 OK", "application/vy-package+zstd", package.clone()),
+                        "/.well-known/vy-key" => {
+                            ("200 OK", "text/plain", key_file.clone().into_bytes())
+                        }
+                        "/.well-known/vy-log" => ("404 Not Found", "text/plain", Vec::new()),
+                        _ => ("200 OK", "text/plain", b"ok".to_vec()),
+                    };
+                    let mut out = reader.into_inner();
+                    let _ = out.write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Type: {media}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    );
+                    let _ = out.write_all(&body);
+                }
+            });
+        }
+        /// `_vy.<host>` has no TXT record at all.
+        struct Silent;
+        impl vy_proto::TxtResolver for Silent {
+            fn txt(&self, _name: &str) -> Result<Vec<String>, vy_proto::DnsError> {
+                Ok(Vec::new())
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("vy-unconfirmed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let fetcher = vy_proto::test_net::fetcher(
+            vy_proto::Options::new(&dir),
+            Box::new(Silent),
+            port,
+            &[
+                ("open.example", &["93.184.216.34"]),
+                ("other.example", &["93.184.216.35"]),
+            ],
+        )
+        .unwrap();
+        let source = Source::parse(&format!("vy://open.example:{port}/")).unwrap();
+        let page = crate::page::load(&fetcher, &source).unwrap();
+        assert!(!page.trusted);
+        assert_eq!(
+            page.restriction,
+            Some(vy_proto::Restriction::DnsNoRecord {
+                name: "_vy.open.example".into()
+            })
+        );
+        assert_eq!(page.unconfirmed, Some(key.public().to_string()));
+
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        shell.set_requester(fetcher.requester());
+        let tab = shell.open_tab_loaded(page);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        assert_eq!(
+            shell.question(),
+            Some(format!(
+                "Utgivaren av open.example:{port} är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin server?"
+            ))
+        );
+
+        // A request as the tab sends it: refused by the main process (its
+        // log says so), or answered by the loader.
+        let mut next_id = 0;
+        let mut request = |shell: &mut crate::shell::Shell, url: String| -> Result<i32, String> {
+            next_id += 1;
+            let generation = shell.tab_generation(tab);
+            shell.handle(Incoming::Tab(
+                tab,
+                generation,
+                Inbound::Message(ToShell::FetchRequest {
+                    id: next_id,
+                    method: vy_abi::method::GET,
+                    url: url.clone(),
+                    body: Vec::new(),
+                }),
+            ));
+            let refused = format!("[host] fetch {next_id}: ");
+            if let Some(line) = shell
+                .tab_logs(tab)
+                .into_iter()
+                .find(|l| l.starts_with(&refused))
+            {
+                return Err(line[refused.len()..].split(' ').next().unwrap().to_string());
+            }
+            let deadline = Instant::now() + TIMEOUT;
+            loop {
+                assert!(Instant::now() < deadline, "no answer for {url}");
+                match shell.inbox().recv_timeout(Duration::from_millis(20)) {
+                    Ok(Incoming::Load(crate::page::Done::Request {
+                        tab: t, id, status, ..
+                    })) if t == tab && id == next_id => return Ok(status),
+                    Ok(other) => shell.handle(other),
+                    Err(_) => {}
+                }
+            }
+        };
+
+        assert_eq!(
+            request(&mut shell, format!("{own}/rum")),
+            Err("E_DENIED".into()),
+            "before the yes"
+        );
+        shell.answer_ask(true);
+        assert_eq!(shell.tab_badges(tab), [("net", true)]);
+        let before = seen.lock().unwrap().len();
+        assert_eq!(request(&mut shell, format!("{own}/rum")), Ok(200));
+        assert_eq!(seen.lock().unwrap()[before..], ["/rum".to_string()]);
+        let other = format!("https://other.example:{port}/rum");
+        assert_eq!(request(&mut shell, other), Err("E_ORIGIN".into()));
+        assert_eq!(seen.lock().unwrap().len(), before + 1, "nothing else sent");
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// SPEC-9.5.3, SPEC-5.2.7: a page's own requests are judged by the

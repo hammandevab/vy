@@ -429,7 +429,12 @@ impl Tab {
         match (&self.origin, self.clear_ask) {
             (Some(origin), true) => Some(chrome::Ask::ClearStorage(origin)),
             _ => self.asks.front().map(|cap| match *cap {
-                "net" if self.unconfirmed => chrome::Ask::Unconfirmed,
+                "net" if self.unconfirmed => chrome::Ask::Unconfirmed(
+                    self.origin
+                        .as_deref()
+                        .and_then(|o| o.strip_prefix("vy://"))
+                        .unwrap_or(""),
+                ),
                 cap => chrome::Ask::Capability(cap),
             }),
         }

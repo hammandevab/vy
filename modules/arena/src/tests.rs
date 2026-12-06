@@ -1083,7 +1083,7 @@ fn a_page_that_may_not_use_the_net_says_what_that_means() {
         texts
             .iter()
             .any(|t| t.starts_with("Arena behöver nå sin server.")
-                && t.contains("klicka på net i adressfältet")),
+                && t.contains("ändrar du det i adressfältet")),
         "{texts:?}"
     );
     // The host refused the page the net, and nothing else of what it

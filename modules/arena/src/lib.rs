@@ -567,14 +567,15 @@ impl Page {
     /// is told what to do in words that need no manual. Mostly the
     /// address has not confirmed its key in DNS, as on a shared host
     /// name: Vy then asks whether the page may reach its own server
-    /// (SPEC-7.4.7), and an older Vy does not ask at all (SPEC-7.4.3).
+    /// (SPEC-7.4.7), and a Vy older than the rule does not ask. The page
+    /// cannot tell which Vy it runs in, and says what holds in both.
     fn say_denied(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
         const TITLE: &str = "Arena behöver nå sin server";
         const LINES: [&str; 4] = [
             "Vy frågar om det när utgivaren inte är bekräftad.",
-            "Svarade du nej: klicka på net i adressfältet.",
-            "En äldre Vy frågar inte. Då går Arena bara att",
-            "spela från en egen server: docs/EXEMPEL.md.",
+            "Svarade du nej, ändrar du det i adressfältet.",
+            "Frågar Vy inte alls behövs en nyare Vy, eller",
+            "en egen server: docs/EXEMPEL.md.",
         ];
         let w = (ww - 24.0).min(420.0);
         let h = 148.0;
@@ -583,7 +584,7 @@ impl Page {
         f.sem.node(
             Role::Text,
             panel,
-            "Arena behöver nå sin server. Vy frågar om det när utgivaren inte är bekräftad. Svarade du nej: klicka på net i adressfältet. En äldre Vy frågar inte. Då går Arena bara att spela från en egen server: docs/EXEMPEL.md.",
+            "Arena behöver nå sin server. Vy frågar om det när utgivaren inte är bekräftad. Svarade du nej, ändrar du det i adressfältet. Frågar Vy inte alls behövs en nyare Vy, eller en egen server: docs/EXEMPEL.md.",
         )?;
         f.text_centred(
             Rect::new(panel.x, panel.y + 14.0, w, 28.0),
@@ -591,8 +592,8 @@ impl Page {
             TITLE,
         )?;
         for (i, line) in LINES.iter().enumerate() {
-            // The last two lines stand a little apart: they are for an
-            // older Vy.
+            // The last two lines stand a little apart: they are for a Vy
+            // that does not ask.
             let y = panel.y + 50.0 + i as f32 * 20.0 + if i >= 2 { 8.0 } else { 0.0 };
             f.text_centred(Rect::new(panel.x, y, w, 20.0), self.s.small, line)?;
         }

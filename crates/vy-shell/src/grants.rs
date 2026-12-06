@@ -126,10 +126,10 @@ impl GrantStore {
 /// and the key its origin serves, which DNS does not confirm. Another
 /// key at the same origin is asked about again, and nothing decided for
 /// the origin itself applies here or the other way round: `#` cannot be
-/// part of an origin (SPEC-7.1.2), and the key id is the key's own
-/// (`PublicKey::key_id`), not a string the page chose.
-pub fn unconfirmed_scope(origin: &str, key_id: &str) -> String {
-    format!("{origin}#{key_id}")
+/// part of an origin (SPEC-7.1.2), and the key is the whole key as 64 hex
+/// digits (`Fetched::unconfirmed_key`), not a string the page chose.
+pub fn unconfirmed_scope(origin: &str, key: &str) -> String {
+    format!("{origin}#{key}")
 }
 
 /// One requested capability as the shell will treat it.

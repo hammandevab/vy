@@ -153,9 +153,9 @@ pub enum PageView<'a> {
 pub enum Ask<'a> {
     /// May the page use this capability (SPEC-8.2.3)?
     Capability(&'static str),
-    /// May a page whose publisher DNS does not confirm reach its own
-    /// server (SPEC-7.4.7)?
-    Unconfirmed,
+    /// May pages of this host, whose publisher DNS does not confirm, send
+    /// to and receive from their own server (SPEC-7.4.7)? The host.
+    Unconfirmed(&'a str),
     /// Remove everything the page's origin (this one) has saved with the
     /// client (SPEC-5.2.9)? Asked because the user chose "Rensa sidans
     /// lagring", and because it cannot be undone.
@@ -165,21 +165,39 @@ pub enum Ask<'a> {
 impl Ask<'_> {
     /// The question as the user reads it.
     pub fn question(&self) -> String {
+        self.wordings().swap_remove(0)
+    }
+
+    /// The question in the words a dialog of any width can show, longest
+    /// first: the dialog shows the first that fits, and cuts the last
+    /// only when none does. A shorter wording drops what the address field
+    /// above already says, never the question itself.
+    pub fn wordings(&self) -> Vec<String> {
         match self {
-            Ask::Capability(cap) => format!("Sidan vill använda {} ({}).", cap_label(cap), cap),
-            Ask::Unconfirmed => {
-                "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?".to_string()
-            }
-            Ask::ClearStorage(origin) => {
-                format!("Rensa allt som {origin} har sparat? Det går inte att ångra.")
-            }
+            Ask::Capability(cap) => vec![format!(
+                "Sidan vill använda {} ({}).",
+                cap_label(cap),
+                cap
+            )],
+            Ask::Unconfirmed(host) => vec![
+                format!(
+                    "Utgivaren av {host} är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin server?"
+                ),
+                "Utgivaren är inte bekräftad. Får sidan skicka och ta emot data från sin server?"
+                    .to_string(),
+                "Obekräftad utgivare. Får sidan nå sin server?".to_string(),
+                "Tillåt nät till sidans server?".to_string(),
+            ],
+            Ask::ClearStorage(origin) => vec![format!(
+                "Rensa allt som {origin} har sparat? Det går inte att ångra."
+            )],
         }
     }
 
     /// The two answers: the one that does it and the one that does not.
     pub fn answers(&self) -> (&'static str, &'static str) {
         match self {
-            Ask::Capability(_) | Ask::Unconfirmed => ("Tillåt", "Neka"),
+            Ask::Capability(_) | Ask::Unconfirmed(_) => ("Tillåt", "Neka"),
             Ask::ClearStorage(_) => ("Rensa", "Avbryt"),
         }
     }
@@ -1021,7 +1039,13 @@ pub fn draw_dialog(
     let _ = dl.rect(0.0, 0.0, w, h, 0.0, DIALOG_BG);
     let _ = dl.rect(0.0, h - 1.0, w, 1.0, 0.0, RULE);
     let (yes, no) = ask.answers();
-    let question = fit(text, styles.ui, &ask.question(), (w - 200.0).max(20.0));
+    let room = (w - 200.0).max(20.0);
+    let wordings = ask.wordings();
+    let question = wordings
+        .iter()
+        .find(|q| text.measure(styles.ui, 0.0, q).map_or(0.0, |m| m.w) <= room)
+        .cloned()
+        .unwrap_or_else(|| fit(text, styles.ui, wordings.last().expect("a wording"), room));
     centred_text(
         &mut dl,
         text,
@@ -1246,16 +1270,30 @@ mod tests {
             "deterministic"
         );
         // SPEC-7.4.7: the question about a publisher DNS does not confirm
-        // is read whole in a window 640 wide: nothing of it is cut.
-        let (bytes, _, _) = draw_dialog(&mut text, &styles, &Ask::Unconfirmed, 640.0);
-        assert_eq!(
-            decode(&bytes),
-            [
-                "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?",
-                "Tillåt",
-                "Neka"
-            ]
-        );
+        // names the host in a wide window, and is whole, in fewer words,
+        // in a narrow one, down to the narrowest window there is (320).
+        let ask = Ask::Unconfirmed("vy-production-d83b.up.railway.app");
+        let shown = |text: &mut TextEngine, w: f32| {
+            let (bytes, _, _) = draw_dialog(text, &styles, &ask, w);
+            let texts = decode(&bytes);
+            assert_eq!(texts[1..], ["Tillåt", "Neka"], "{w}");
+            texts[0].clone()
+        };
+        let wordings = ask.wordings();
+        assert_eq!(shown(&mut text, 1280.0), wordings[0]);
+        assert_eq!(ask.question(), wordings[0]);
+        assert!(wordings[0].contains("vy-production-d83b.up.railway.app"));
+        // Each wording is shown whole from the width it needs, and every
+        // one is shorter than the one before.
+        let mut needs = Vec::new();
+        for wording in &wordings {
+            let w = text.measure(styles.ui, 0.0, wording).unwrap().w + 200.0;
+            assert_eq!(&shown(&mut text, w.ceil()), wording, "{w}");
+            needs.push(w);
+        }
+        assert!(needs.windows(2).all(|p| p[0] > p[1]), "{needs:?}");
+        assert!(needs[1] <= 800.0, "{needs:?}");
+        assert!(shown(&mut text, 320.0).starts_with("Tillåt nät"));
         let (narrow_dialog, _, _) =
             draw_dialog(&mut text, &styles, &Ask::Capability("persist_frame"), 150.0);
         assert!(!narrow_dialog.is_empty());
