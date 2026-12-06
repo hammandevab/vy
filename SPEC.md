@@ -1,6 +1,6 @@
 # Vy – specifikation 1.0
 
-Version 1.0-rc · 2026-11-30 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 fryst sedan v0.4.0 (SPEC-D.1.2 gäller: bilaga D ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version)
+Version 1.0-rc · 2026-11-30 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 fryst sedan v0.4.0 (SPEC-D.1.2 gäller: bilaga D ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.2 under arbete (bilaga E): ingen klient släpps med den förrän bilagan är fryst
 
 Varje normativ mening har ett id på formen `SPEC-<avsnitt>.<del>.<löpnummer>`. Ett id ändras aldrig;
 en mening som utgår behåller sitt id med texten *utgått*. Varje id ska refereras av minst ett test
@@ -460,3 +460,46 @@ Lagret ritas i fönstrets fysiska pixlar. Hur reglerna nedan ska läsas, och hur
 - **[SPEC-D.7.6]** Dimman: med `d = e.z` blir färgen `färg + (fog − färg) · t`, där `t = clamp((d − fog_start) / (fog_full − fog_start), 0, 1) · fog_most`, också för en `olyst` `MESH`. Varje kanal kläms sedan till 0–1.
 - **[SPEC-D.7.7]** Referensen är reglerna i D.7, som där inget annat sägs är skrivna i reella tal och inte föreskriver någon ordning i räkningen: konformansens guldbilder för lagret är ritade efter dem. Hur nära reglerna en implementation av lagret ska ligga, till exempel ett grafikkort, är inte en del av ABI:t och står i SPEC-11.3.3; listans 2D-del ovanpå gäller som utan lager.
 - **[SPEC-D.7.8]** Ett fönster som inte ritar lagret på ett grafikkort får lämna det oritat när det är för tungt för processorn. Lagrets yta fylls då med `clear`, och allt annat sker som om lagret hade ritats: listans övriga opkoder ritas eller kapas som SPEC-D.4.1 säger, och budgeten räknas och redovisas för sidan likadant. När ett lager är för tungt är klientens eget mått och inte en del av ABI:t (SPEC-11.3.4). Headless-rendering och konformanssviten ritar alltid lagret.
+
+## Bilaga E: ABI 1.2
+
+Tillägg till ABI 1.1 enligt SPEC-5.3.5 och SPEC-D.1.2: nya nummer, inga ändrade. §5, bilaga A, C och D står
+orörda och gäller fullt ut i en 1.2-klient, utom där en mening här säger att något gäller annorlunda medan
+musen är låst. Bilagan gäller ABI:ts minor-version, den som står i manifestets `abi`. Hotanalys:
+`docs/reviews/hotanalys-muslasning.md`. Bilagan fryses med den första klient som släpps med `abi_version()`
+102 (SPEC-E.1.2); statusraden överst säger vilken release det är.
+
+### E.1 Version
+
+- **[SPEC-E.1.1]** ABI 1.2 är ABI 1.1 med tilläggen i den här bilagan: en 1.2-klient returnerar 102 från `abi_version()` och ger `abi_minor` 2 till `vy_init`, och ingen signatur, opkod, händelse eller kod ur 1.0 eller 1.1 är ändrad eller borttagen.
+- **[SPEC-E.1.2]** ABI 1.2 fryses när den första klient som har den släpps. Efter det ändras ingenting i den här bilagan inom 1.x, liksom §5, bilaga A, C och D inte ändras sedan ABI 1.0 och 1.1 frystes; det som kommer till i en senare minor-version får nya nummer i en bilaga för den versionen.
+
+### E.2 Muslåsning
+
+En sida kan be om att musen låses: pekaren döljs och hålls kvar, och sidan får musens rörelse i stället för
+pekarens plats. Det är vad ett spel där man ser sig om med musen behöver.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 38 | `pointer_lock(on: i32) -> i32` | `(i32) -> i32` | 1.2 |
+
+| Typ | Namn | a | b | c | d | Från |
+| --- | --- | --- | --- | --- | --- | --- |
+| 11 | `POINTER_LOCK` | 1 låst, 0 släppt | varför den släpptes | – | – | 1.2 |
+| 12 | `POINTER_DELTA` | dx × 100 | dy × 100 | knappar | modifierare | 1.2 |
+
+| Värde | `b` i `POINTER_LOCK` med `a = 0` |
+| --- | --- |
+| 0 | sidan släppte låset, eller bad om det och släppte det igen innan det gavs |
+| 1 | användaren släppte det med Escape |
+| 2 | klienten tog tillbaka musen: fönstret tappade fokus, fliken doldes eller byttes, eller klienten frågar användaren om något |
+| 3 | låset gick inte att ge |
+
+- **[SPEC-E.2.1]** `pointer_lock` är ny i 1.2 med signaturen ovan, den trettioåttonde importen i förteckningen, och kräver ingen capability: låset ger sidan ingenting utanför dess egen inmatning, och användaren kommer alltid ur det (SPEC-E.2.4). Den prövar i den här ordningen och returnerar det första som gäller: `E_ARG` när `on` inte är 0 eller 1; med `on = 1` `E_GESTURE` när instansen inte har fått en användargest (`POINTER_DOWN`, `POINTER_UP`, `KEY_DOWN`, `KEY_UP` eller `TEXT_INPUT`, som i SPEC-5.2.12) inom 1 s enligt värdens klocka, eller när dess senaste gest kom före det senaste släppet med `b` 1 eller 2. Annars returnerar den 0, och det betyder att begäran är lämnad till klienten, inte att musen är låst: svaret kommer som `POINTER_LOCK` (SPEC-E.2.2).
+- **[SPEC-E.2.2]** En begäran med `on = 1` när musen inte är låst och ingen begäran väntar får exakt ett svar, `POINTER_LOCK` med `a = 1` när musen är låst för sidan eller `a = 0` och `b = 3` när den inte kunde låsas: fliken syns inte i ett fönster som har fokus, fönstret kan inte hålla pekaren, eller det finns ingen mus. `on = 0` när musen är låst eller en begäran väntar ger `POINTER_LOCK` med `a = 0` och `b = 0`, och en begäran som väntar får då inget annat svar. Ett anrop som inte ändrar något, `on = 1` när musen är låst eller en begäran väntar och `on = 0` när ingetdera gäller, returnerar 0 och ger ingen händelse. Musen låses aldrig för en sida som inte har bett om det.
+- **[SPEC-E.2.3]** Medan musen är låst döljer klienten pekaren och håller den i fönstret, och sidan får musens rörelse som `POINTER_DELTA`: `a` och `b` är rörelsen åt höger och nedåt sedan förra `POINTER_DELTA`, gånger 100 och avrundad till heltal, i klientens egen enhet, som följer systemets rörelse ungefär en logisk pixel per enhet; `c` är knapparna som hålls och `d` modifierarna, som i `POINTER_MOVE`. Mellan två `vy_frame` levereras högst en `POINTER_DELTA`, med summan av rörelsen, och ingen när summan är noll. `POINTER_MOVE` och `POINTER_LEAVE` levereras inte, `POINTER_DOWN` och `POINTER_UP` bär sidans mitt, bredden och höjden delade med två, och ett `POINTER_DOWN` flyttar inte fokus. Klick går bara till sidan: klientens egen yta tar inga klick medan musen är låst. `SCROLL` levereras som förut.
+- **[SPEC-E.2.4]** Användaren kommer alltid ur låset. Escape släpper det: tangenten och dess släpp är klientens och levereras inte till sidan, och sidan får `POINTER_LOCK` med `a = 0` och `b = 1`. Klienten släpper låset och ger `b = 2` när fönstret tappar fokus, när fliken döljs eller en annan flik visas, och innan den visar något som väntar på användarens svar. När sidan lämnas, laddas om eller dess instans tar slut släpps låset utan händelse. Efter ett släpp med `b` 1 eller 2 krävs en ny gest för att låsa igen (SPEC-E.2.1).
+- **[SPEC-E.2.5]** Medan musen är låst visar klienten i sin egen yta (SPEC-9.6.1), som sidan inte kan rita över, att musen är låst och att Escape släpper den.
+- **[SPEC-E.2.6]** Medan musen är låst levereras Tab och Skift+Tab till sidan som `KEY_DOWN` och `KEY_UP` och flyttar inte fokus. I övrigt gäller SPEC-10.3.1: efter släppet flyttar Tab fokus som förut.
+- **[SPEC-E.2.7]** En klient som kör sidan i en egen process låser musen bara när den process som har fönstret själv har prövat begäran: att den har levererat en gest till fliken inom 1 s och efter det senaste släppet med `b` 1 eller 2, att fliken visas och att fönstret har fokus. En flikprocess kan be om lås men inte ge sig själv det.
+- **[SPEC-E.2.8]** En klient utan mus, som headless-rendering och konformanssviten, svarar på `pointer_lock` som SPEC-E.2.1 och SPEC-E.2.2 säger och ger `POINTER_LOCK` med `a = 1` före nästa händelse eller `vy_frame`; musens rörelse är då fallets egna `POINTER_DELTA`, och fallets Escape släpper låset som SPEC-E.2.4 säger. Samma fall ger samma display list.
