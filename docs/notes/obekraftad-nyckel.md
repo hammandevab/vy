@@ -46,6 +46,19 @@ lagring eller urklipp för stunden, och en lokal fil vad den bad om. Nu gör kli
 Så har SPEC-7.4.3 alltid sagt; en sida som behöver rättigheter under utveckling körs genom `vy-dev`
 på `localhost`.
 
+## Efter pushen till main
+
+Grenen lades på `main` den 6 december 2026 (`9abd66e`), och Railway byggde om. Sett utifrån efteråt:
+
+- `/_vy/room/arena` svarar med statusraden: rummen finns, och sidan är signerad att nå
+  `https://vy-production-d83b.up.railway.app`.
+- En provspelare med `curl` kom in i ett rum, fick ett svar på sin fråga och gick: tre besvarade
+  begäranden, inget rum föll.
+- **Servern bytte nyckel vid bygget**: id `7d1c2d1277a28c23` före, `3637adc44aa99939` efter. `VY_KEY`
+  är alltså inte satt hos Railway, och varje bygge signerar med en ny tillfällig nyckel. Svaret på
+  frågan gäller nyckeln, så varje spelare frågas igen efter varje bygge. Ägaren sätter `VY_KEY` som
+  `docs/notes/prep-release-deploy.md` säger; då behåller servern sin nyckel.
+
 ## Inte gjort, inte prövat
 
 - **Släppt i v0.4.1**, på ägarens beslut den 6 december ("Släpp 4.1"; `docs/notes/v0.4.1.md`).
