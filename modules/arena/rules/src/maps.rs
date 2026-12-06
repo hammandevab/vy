@@ -1,12 +1,20 @@
 //! The three grounds a match can be played on.
 //!
 //! Each is drawn for one team and stands twice: as written, and turned
-//! half a turn about the middle for the other team ([`both_sides`]).
-//! So neither team has a better side, and the second half of every list
-//! is the first half seen from the other end. Lengths are written in
-//! tenths of a metre, so that a layout reads as a drawing.
+//! half a turn about the middle for the other team. So neither team has
+//! a better side, and the second half of every list is the first half
+//! seen from the other end. Lengths along the floor are written in tenths
+//! of a metre and heights in twentieths (5 cm), so that a layout reads as
+//! a drawing.
+//!
+//! Every ground is built the same way. Each team begins in a yard behind
+//! a wall with three ways out, none of which looks straight at the other
+//! team's. Between the yards the ground has heights: a stair is a row of
+//! steps a quarter of a metre high, half a metre deep, which a figure
+//! walks up; a crate is a metre or so, which it jumps onto; a wall is
+//! higher, and a low one is something to duck behind.
 
-use crate::geo::{blocking, both_sides, Ground, Solid, M};
+use crate::geo::{index, Ground, Index, Solid, M};
 
 /// What a solid is made of, for the page to draw it.
 pub mod look {
@@ -19,7 +27,13 @@ pub mod look {
     pub const PLASTER: u8 = 6;
     pub const ROOF: u8 = 7;
     pub const METAL: u8 = 8;
-    pub const LOOKS: usize = 9;
+    pub const WOOD: u8 = 9;
+    pub const PAVING: u8 = 10;
+    pub const CONTAINER_GREEN: u8 = 11;
+    /// The wall of a house, with windows: plastered, and of brick.
+    pub const HOUSE_PLASTER: u8 = 12;
+    pub const HOUSE_BRICK: u8 = 13;
+    pub const LOOKS: usize = 14;
 }
 
 /// A ground and where the teams begin on it.
@@ -29,13 +43,14 @@ pub struct Map {
     /// Half the floor's size along x and y.
     pub hx: i32,
     pub hy: i32,
-    /// The solids of both sides, those that stop a figure first.
+    /// The solids of both sides.
     pub solids: &'static [Solid],
-    /// How many of them stop a figure.
-    pub walls: usize,
+    /// Which of them are near each square of the floor.
+    pub index: &'static Index,
     /// Where the first team begins; the second begins at the same places
-    /// turned.
+    /// turned. Their feet are on what is under them at `spawn_z` or lower.
     pub spawns: [(i32, i32); 5],
+    pub spawn_z: i32,
     /// Which way the first team faces when a round begins.
     pub facing: u16,
     /// Where the first team may buy: x0, y0, x1, y1.
@@ -51,9 +66,9 @@ impl Map {
     pub fn ground(&self) -> Ground<'static> {
         Ground {
             solids: self.solids,
-            walls: &self.solids[..self.walls],
             hx: self.hx,
             hy: self.hy,
+            index: Some(self.index),
         }
     }
 
@@ -100,31 +115,113 @@ impl Map {
     }
 }
 
+/// A tenth of a metre along the floor, and a twentieth upwards.
 const T: i32 = M / 10;
+const Z: i32 = M / 20;
+/// A step of a stair: a quarter of a metre up, half a metre along.
+const RISER: i32 = 5;
+const TREAD: i32 = 5;
 
-/// A box from the floor, `h` tenths high.
-const fn b(x0: i32, y0: i32, x1: i32, y1: i32, h: i32, look: u8) -> Solid {
-    Solid {
-        x0: x0 * T,
-        y0: y0 * T,
-        x1: x1 * T,
-        y1: y1 * T,
-        z0: 0,
-        z1: h * T,
-        look,
+/// The most solids a side is drawn with.
+const MOST: usize = 120;
+
+/// A side of a ground as it is drawn: solids, and how many.
+struct Side {
+    n: usize,
+    s: [Solid; MOST],
+}
+
+/// Both sides of a ground.
+pub struct Both {
+    n: usize,
+    s: [Solid; 2 * MOST],
+}
+
+impl Both {
+    const fn solids(&self) -> &[Solid] {
+        self.s.split_at(self.n).0
     }
 }
 
-/// A box from `z0` to `z1` tenths up.
-const fn o(x0: i32, y0: i32, x1: i32, y1: i32, z0: i32, z1: i32, look: u8) -> Solid {
-    Solid {
-        x0: x0 * T,
-        y0: y0 * T,
-        x1: x1 * T,
-        y1: y1 * T,
-        z0: z0 * T,
-        z1: z1 * T,
-        look,
+impl Side {
+    const fn new() -> Side {
+        Side {
+            n: 0,
+            s: [Solid::EMPTY; MOST],
+        }
+    }
+
+    const fn add(mut self, w: Solid) -> Side {
+        assert!(self.n < MOST, "too many solids for a side");
+        self.s[self.n] = w;
+        self.n += 1;
+        self
+    }
+
+    /// A box from the floor, `h` twentieths high.
+    const fn b(self, x0: i32, y0: i32, x1: i32, y1: i32, h: i32, look: u8) -> Side {
+        self.o(x0, y0, x1, y1, 0, h, look)
+    }
+
+    /// A box from `z0` to `z1` twentieths up.
+    #[allow(clippy::too_many_arguments)]
+    const fn o(self, x0: i32, y0: i32, x1: i32, y1: i32, z0: i32, z1: i32, look: u8) -> Side {
+        assert!(x0 < x1 && y0 < y1 && z0 < z1, "a box has a size");
+        self.add(Solid {
+            x0: x0 * T,
+            y0: y0 * T,
+            x1: x1 * T,
+            y1: y1 * T,
+            z0: z0 * Z,
+            z1: z1 * Z,
+            look,
+        })
+    }
+
+    /// A stair of `steps` steps from the height `from`, rising along `way`
+    /// (0 towards +x, 1 towards −x, 2 towards +y, 3 towards −y) and ending
+    /// at the edge (`x`, `y0`..`y1` for a stair along x) where it is
+    /// highest. Each step stands on the floor.
+    #[allow(clippy::too_many_arguments)]
+    const fn stair(
+        mut self,
+        way: u8,
+        top: i32,
+        a0: i32,
+        a1: i32,
+        from: i32,
+        steps: i32,
+        look: u8,
+    ) -> Side {
+        let mut k = 0;
+        while k < steps {
+            // Step `k` from the top: the highest first.
+            let h = from + (steps - k) * RISER;
+            let (near, far) = (k * TREAD, (k + 1) * TREAD);
+            self = match way {
+                0 => self.b(top - far, a0, top - near, a1, h, look),
+                1 => self.b(top + near, a0, top + far, a1, h, look),
+                2 => self.b(a0, top - far, a1, top - near, h, look),
+                _ => self.b(a0, top + near, a1, top + far, h, look),
+            };
+            k += 1;
+        }
+        self
+    }
+
+    /// The side and the same turned half a turn.
+    const fn both(self) -> Both {
+        let mut out = Both {
+            n: 2 * self.n,
+            s: [Solid::EMPTY; 2 * MOST],
+        };
+        let mut i = 0;
+        while i < self.n {
+            out.s[2 * i] = self.s[i];
+            out.s[2 * i + 1] = self.s[i].turned();
+            i += 1;
+        }
+        out
     }
 }
 
@@ -134,213 +231,329 @@ const fn tp(x: i32, y: i32) -> (i32, i32) {
 
 use look::*;
 
-/// The harbour: containers in rows and stacks, crates, and a warehouse
-/// in the middle with a door on every side.
-const HARBOUR_SIDE: [Solid; 30] = [
-    // The fence around it, outside the floor.
-    b(-340, -220, -320, 220, 60, CONCRETE),
-    b(-340, 200, 0, 220, 60, CONCRETE),
-    b(-340, -220, 0, -200, 60, CONCRETE),
-    // Crates by the way out of the start.
-    b(-262, -70, -250, -58, 12, CRATE),
-    b(-262, 58, -250, 70, 12, CRATE),
-    o(-262, 58, -250, 70, 12, 24, CRATE),
-    // Containers: two rows and a stack.
-    b(-224, -152, -164, -128, 26, CONTAINER_BLUE),
-    o(-218, -152, -158, -128, 26, 52, CONTAINER_RED),
-    b(-154, 40, -130, 100, 26, CONTAINER_RED),
-    b(-136, -72, -76, -48, 26, CONTAINER_BLUE),
-    b(-206, 118, -182, 178, 26, CONTAINER_BLUE),
-    b(-206, -40, -182, 20, 26, CONTAINER_RED),
-    // Crates in a heap and alone.
-    b(-98, 120, -86, 132, 12, CRATE),
-    b(-86, 120, -74, 132, 12, CRATE),
-    o(-92, 120, -80, 132, 12, 24, CRATE),
-    b(-42, -164, -30, -152, 12, CRATE),
-    b(-150, -100, -138, -88, 12, CRATE),
-    // Low concrete blocks to hide behind.
-    b(-142, -22, -136, 22, 10, CONCRETE),
-    b(-244, 82, -204, 88, 10, CONCRETE),
-    b(-60, 150, -20, 156, 10, CONCRETE),
-    // A light mast.
-    b(-286, 150, -278, 158, 70, METAL),
-    // The warehouse: walls with doors west, north and south, a roof, and
-    // crates inside.
-    b(-60, -45, -56, -12, 34, BRICK),
-    b(-60, 12, -56, 45, 34, BRICK),
-    b(-56, 41, -14, 45, 34, BRICK),
-    b(-56, -45, -14, -41, 34, BRICK),
-    o(-60, -45, 0, 45, 34, 38, ROOF),
-    b(-12, -10, 0, 10, 12, CRATE),
-    b(-36, 14, -24, 26, 12, CRATE),
-    // A bollard row along the water.
-    b(-120, -196, -112, -188, 8, METAL),
-    b(-60, -196, -52, -188, 8, METAL),
-];
+/// The harbour, 56 by 40 metres. Each team begins behind a row of
+/// containers with three gaps. North of the middle a loading dock stands
+/// a metre and a quarter over the quay, with a stair at its end; in the
+/// middle a warehouse has a gallery two and a half metres up, a stair to
+/// it and slits to shoot from; south a container can be climbed by way of
+/// a crate.
+const HARBOUR: Both = Side::new()
+    // The fence, outside the floor.
+    .b(-300, -220, -280, 220, 80, CONCRETE)
+    .b(-300, 200, 0, 220, 80, CONCRETE)
+    .b(-300, -220, 0, -200, 80, CONCRETE)
+    // The row of containers before the yard, gaps at y -16..-12, -2..2
+    // and 12..16.
+    .b(-210, -200, -185, -160, 50, CONTAINER_RED)
+    .b(-210, -120, -185, -60, 50, CONTAINER_BLUE)
+    .b(-210, -60, -185, -20, 50, CONTAINER_GREEN)
+    .b(-210, 20, -185, 60, 50, CONTAINER_RED)
+    .b(-210, 60, -185, 120, 50, CONTAINER_GREEN)
+    .b(-210, 160, -185, 200, 50, CONTAINER_BLUE)
+    .o(-210, -110, -185, -50, 50, 100, CONTAINER_RED)
+    .o(-210, 40, -185, 100, 50, 100, CONTAINER_BLUE)
+    // What stands before the middle gap, so that nobody looks through it
+    // across the quay.
+    .b(-160, -40, -135, 40, 50, CONTAINER_BLUE)
+    .b(-172, -52, -160, -40, 25, CRATE)
+    // In the yard: crates to stand behind.
+    .b(-250, -20, -238, -8, 24, CRATE)
+    .b(-262, 96, -250, 108, 24, CRATE)
+    .b(-262, -150, -250, -138, 24, CRATE)
+    // The loading dock north of the middle, its stair at the west end,
+    // a container and crates on it, a low wall along its south edge.
+    .b(-130, 120, 0, 200, 25, CONCRETE)
+    .stair(0, -130, 140, 180, 0, 5, CONCRETE)
+    .o(-90, 165, -30, 190, 25, 75, CONTAINER_RED)
+    .o(-110, 124, -98, 136, 25, 49, CRATE)
+    .o(-24, 124, -12, 136, 25, 49, CRATE)
+    .o(-70, 120, -40, 124, 25, 45, CONCRETE)
+    // Before the dock: a crate to get up by, and bollards.
+    .b(-64, 108, -52, 120, 14, CRATE)
+    .b(-150, 96, -144, 102, 16, METAL)
+    .b(-110, 96, -104, 102, 16, METAL)
+    // The warehouse in the middle: the west wall with its door, a slit
+    // over the gallery; the north wall with a door; the south wall with a
+    // long opening to shoot through; the roof.
+    .b(-100, 15, -96, 60, 92, BRICK)
+    .b(-100, -24, -96, -15, 92, BRICK)
+    .b(-100, -60, -96, -24, 70, BRICK)
+    .o(-100, -60, -96, -24, 86, 92, BRICK)
+    .o(-100, -15, -96, 15, 46, 92, BRICK)
+    .b(-96, 56, -60, 60, 92, BRICK)
+    .b(-35, 56, 0, 60, 92, BRICK)
+    .o(-60, 56, -35, 60, 46, 92, BRICK)
+    .b(-96, -60, -64, -56, 92, BRICK)
+    .b(-64, -60, -20, -56, 22, BRICK)
+    .o(-64, -60, -20, -56, 46, 92, BRICK)
+    .b(-20, -60, 0, -56, 92, BRICK)
+    .o(-102, -62, 0, 62, 92, 98, ROOF)
+    // The gallery inside, its stair along the south wall, a rail, and
+    // crates on the floor.
+    .b(-96, -56, -60, -24, 50, WOOD)
+    .stair(1, -60, -56, -40, 0, 10, WOOD)
+    .o(-64, -40, -60, -24, 50, 68, WOOD)
+    .b(-40, 6, -28, 18, 24, CRATE)
+    .b(-28, 6, -16, 18, 14, CRATE)
+    .b(-80, 30, -68, 42, 24, CRATE)
+    // South of the middle: a container with a crate to climb it by, low
+    // concrete to duck behind, a tank, more crates.
+    .b(-140, -150, -80, -125, 50, CONTAINER_GREEN)
+    .b(-152, -144, -140, -132, 25, CRATE)
+    .b(-160, -96, -120, -90, 20, CONCRETE)
+    .b(-70, -110, -64, -76, 20, CONCRETE)
+    .b(-50, -176, -20, -146, 64, METAL)
+    .b(-110, -190, -98, -178, 24, CRATE)
+    .b(-98, -190, -86, -178, 14, CRATE)
+    .b(-30, -112, -18, -100, 24, CRATE)
+    .b(-12, -172, 0, -160, 15, CRATE)
+    // Before the north gap: something to come out behind.
+    .b(-176, 96, -164, 108, 24, CRATE)
+    .b(-170, 150, -150, 156, 20, CONCRETE)
+    .b(-176, -196, -164, -184, 24, CRATE)
+    .b(-164, -196, -152, -184, 14, CRATE)
+    .both();
 
-const HARBOUR: [Solid; 60] = both_sides(HARBOUR_SIDE);
+const HARBOUR_INDEX: Index = index(HARBOUR.solids(), 280 * T, 200 * T);
 
 const HARBOUR_SPOTS: [(i32, i32); 6] = [
-    tp(-166, 0),
-    tp(-100, 150),
-    tp(-100, -110),
-    tp(-30, 0),
-    tp(-250, -150),
-    tp(-30, 175),
+    tp(-170, 140),
+    tp(-60, 150),
+    tp(-120, 0),
+    tp(-45, 30),
+    tp(-165, -140),
+    tp(-40, -125),
 ];
 
-/// The town: houses with alleys between, an arch over one of them, and a
-/// fountain on the square in the middle.
-const TOWN_SIDE: [Solid; 26] = [
-    b(-320, -260, -300, 260, 80, BRICK),
-    b(-320, 240, 0, 260, 80, BRICK),
-    b(-320, -260, 0, -240, 80, BRICK),
-    // Houses.
-    b(-300, -80, -220, 40, 70, BRICK),
-    b(-180, -240, -100, -160, 60, PLASTER),
-    b(-180, 60, -90, 140, 80, PLASTER),
-    b(-60, -150, 20, -90, 60, BRICK),
-    b(-300, 120, -220, 240, 70, BRICK),
-    b(-80, 160, -20, 240, 60, PLASTER),
-    // Roofs a little wider than the houses.
-    o(-304, -84, -216, 44, 70, 74, ROOF),
-    o(-184, 56, -86, 144, 80, 84, ROOF),
-    // An arch over the alley between the two western houses.
-    o(-268, 40, -252, 120, 32, 44, BRICK),
-    // A garden wall and a broken one.
-    b(-200, -124, -196, -20, 22, PLASTER),
-    b(-120, 172, -116, 236, 14, PLASTER),
-    // Market carts and crates.
-    b(-142, -62, -118, -42, 10, CRATE),
-    b(-62, 18, -46, 34, 12, CRATE),
-    b(-250, -130, -238, -118, 12, CRATE),
-    b(-210, 160, -198, 172, 12, CRATE),
-    o(-210, 160, -198, 172, 12, 24, CRATE),
-    // The fountain: a low basin and a column.
-    b(-30, -30, 0, 30, 6, SANDSTONE),
-    b(-6, -6, 0, 6, 24, SANDSTONE),
-    // Benches.
-    b(-70, -10, -64, 10, 5, METAL),
-    b(-20, -70, 0, -64, 5, METAL),
-    // Lamp posts.
-    b(-104, -4, -100, 0, 40, METAL),
-    b(-160, 20, -156, 24, 40, METAL),
-    b(-40, 60, -36, 64, 40, METAL),
-];
+/// The town, 52 by 44 metres. Each team begins in a court between two
+/// houses, behind a garden wall with a gate, with an alley out to the
+/// north and one to the south. In the middle is a square a metre over the
+/// streets with stairs up to it and a fountain; north of it a house whose
+/// flat roof, three metres up, is reached by a stair along its wall.
+const TOWN: Both = Side::new()
+    // The houses around it all, outside the floor.
+    .b(-280, -240, -260, 240, 140, HOUSE_BRICK)
+    .b(-280, 220, 0, 240, 140, HOUSE_PLASTER)
+    .b(-280, -240, 0, -220, 140, HOUSE_PLASTER)
+    // The two houses beside the court, and their roofs.
+    .b(-230, 80, -170, 160, 130, HOUSE_PLASTER)
+    .b(-230, -160, -170, -80, 120, HOUSE_BRICK)
+    .o(-234, 76, -166, 164, 130, 136, ROOF)
+    .o(-234, -164, -166, -76, 120, 126, ROOF)
+    // The garden wall before the court, its gate at y -15..15, and an
+    // arch over the gate.
+    .b(-190, -80, -184, -15, 56, PLASTER)
+    .b(-190, 15, -184, 80, 56, PLASTER)
+    .o(-190, -15, -184, 15, 46, 56, PLASTER)
+    // The house before the gate: nobody looks out of the court at the
+    // square.
+    .b(-155, -40, -120, 40, 110, HOUSE_BRICK)
+    .o(-159, -44, -116, 44, 110, 116, ROOF)
+    // The square in the middle: a metre up, stairs on its west and north
+    // sides, a low wall on the south, the fountain and two stalls.
+    .b(-80, -70, 0, 70, 20, PAVING)
+    .stair(0, -80, -30, 30, 0, 4, PAVING)
+    .stair(3, 70, -60, -20, 0, 4, PAVING)
+    .o(-80, -70, -76, -30, 20, 38, SANDSTONE)
+    .o(-80, 30, -76, 70, 20, 38, SANDSTONE)
+    .o(-80, -70, 0, -66, 20, 38, SANDSTONE)
+    .o(-20, -30, 0, 30, 20, 30, SANDSTONE)
+    .o(-6, -6, 0, 6, 30, 70, SANDSTONE)
+    .o(-62, 34, -38, 54, 20, 40, WOOD)
+    .o(-64, 32, -36, 56, 64, 68, ROOF)
+    .o(-64, 32, -61, 35, 20, 64, WOOD)
+    .o(-39, 53, -36, 56, 20, 64, WOOD)
+    // The house north of the square, three metres to its flat roof, a
+    // wall about the roof's edge, and the stair along its south wall.
+    .b(-130, 130, -20, 180, 59, HOUSE_PLASTER)
+    .o(-130, 130, -20, 180, 59, 60, PAVING)
+    .stair(0, -70, 115, 130, 0, 12, SANDSTONE)
+    .b(-70, 115, -50, 130, 60, SANDSTONE)
+    .o(-130, 176, -20, 180, 60, 80, PLASTER)
+    .o(-130, 130, -126, 176, 60, 80, PLASTER)
+    .o(-24, 130, -20, 176, 60, 80, PLASTER)
+    .o(-130, 130, -74, 134, 60, 80, PLASTER)
+    // North street: carts and crates, a lamp.
+    .b(-150, 204, -126, 218, 22, WOOD)
+    .b(-60, 206, -48, 218, 24, CRATE)
+    .b(-48, 206, -36, 218, 14, CRATE)
+    .b(-204, 214, -200, 218, 80, METAL)
+    // South of the square: a house, a garden wall to jump, crates, a
+    // well.
+    .b(-140, -160, -70, -110, 110, HOUSE_BRICK)
+    .o(-144, -164, -66, -106, 110, 116, ROOF)
+    .b(-60, -150, -56, -96, 25, PLASTER)
+    .b(-56, -100, -16, -96, 25, PLASTER)
+    .b(-40, -140, -28, -128, 24, CRATE)
+    .b(-120, -94, -108, -82, 24, CRATE)
+    .b(-20, -196, 0, -176, 18, SANDSTONE)
+    .b(-160, -200, -148, -188, 24, CRATE)
+    // The alleys from the court: a crate in each to come out behind.
+    .b(-252, 176, -240, 188, 24, CRATE)
+    .b(-248, -190, -236, -178, 24, CRATE)
+    .b(-166, 60, -160, 100, 20, PLASTER)
+    // In the court: a bench and a cart.
+    .b(-250, -8, -244, 8, 9, WOOD)
+    .b(-214, 44, -196, 58, 20, WOOD)
+    // Lamps.
+    .b(-104, 86, -100, 90, 80, METAL)
+    .b(-104, -90, -100, -86, 80, METAL)
+    .both();
 
-const TOWN: [Solid; 52] = both_sides(TOWN_SIDE);
+const TOWN_INDEX: Index = index(TOWN.solids(), 260 * T, 220 * T);
 
 const TOWN_SPOTS: [(i32, i32); 6] = [
-    tp(-240, 90),
-    tp(-150, -110),
-    tp(-40, -50),
-    tp(-120, 0),
-    tp(-60, 120),
-    tp(-150, 200),
+    tp(-165, 200),
+    tp(-75, 200),
+    tp(-110, 0),
+    tp(-40, 0),
+    tp(-190, -190),
+    tp(-40, -180),
 ];
 
-/// The ruins: broken walls of sandstone, a ring of columns with lintels in
-/// the middle, a colonnade and an obelisk.
-const RUINS_SIDE: [Solid; 26] = [
-    b(-300, -300, -280, 300, 50, SANDSTONE),
-    b(-300, 280, 0, 300, 50, SANDSTONE),
-    b(-300, -300, 0, -280, 50, SANDSTONE),
-    // Broken walls.
-    b(-160, -200, -150, -60, 30, SANDSTONE),
-    b(-160, 60, -150, 200, 18, SANDSTONE),
-    b(-100, -122, -20, -112, 25, SANDSTONE),
-    b(-100, 100, -60, 108, 40, SANDSTONE),
-    b(-230, -150, -190, -142, 14, SANDSTONE),
-    // Rubble.
-    b(-200, 120, -180, 140, 8, CONCRETE),
-    b(-120, -6, -106, 8, 10, SANDSTONE),
-    b(-250, 60, -238, 72, 12, SANDSTONE),
-    // The ring of columns, and the lintels over them.
-    b(-44, -44, -34, -34, 60, SANDSTONE),
-    b(-44, 34, -34, 44, 60, SANDSTONE),
-    b(-50, -5, -40, 5, 60, SANDSTONE),
-    o(-44, -44, -34, 44, 60, 68, SANDSTONE),
-    o(-44, 34, 0, 44, 60, 68, SANDSTONE),
-    o(-44, -44, 0, -34, 60, 68, SANDSTONE),
-    // An altar in the middle.
-    b(-10, -14, 0, 14, 10, SANDSTONE),
-    // The colonnade to the north.
-    b(-126, 196, -114, 208, 70, SANDSTONE),
-    b(-66, 196, -54, 208, 70, SANDSTONE),
-    b(-6, 196, 0, 208, 70, SANDSTONE),
-    o(-126, 196, 0, 208, 70, 78, SANDSTONE),
-    // The obelisk.
-    b(-222, 200, -210, 212, 90, CONCRETE),
-    // Steps of a fallen stair.
-    b(-200, -240, -170, -228, 6, SANDSTONE),
-    b(-200, -252, -170, -240, 12, SANDSTONE),
-    b(-120, -260, -100, -200, 20, SANDSTONE),
-];
+/// The ruins, 48 by 48 metres. Each team begins behind a broken wall
+/// with three gaps. In the middle a temple stands on two tiers, the lower
+/// to be jumped onto or walked up by a stair, the upper with columns and
+/// an altar; to the north-west a tower's stump, two and a half metres up
+/// by a stair along its side.
+const RUINS: Both = Side::new()
+    // The wall about it all, outside the floor.
+    .b(-260, -260, -240, 260, 70, SANDSTONE)
+    .b(-260, 240, 0, 260, 70, SANDSTONE)
+    .b(-260, -260, 0, -240, 70, SANDSTONE)
+    // The broken wall before the start, gaps at y -14..-10, -2..2 and
+    // 10..14; it is higher in some places than in others.
+    .b(-180, -240, -170, -140, 64, SANDSTONE)
+    .b(-180, -100, -170, -20, 56, SANDSTONE)
+    .b(-180, 20, -170, 100, 70, SANDSTONE)
+    .b(-180, 140, -170, 240, 60, SANDSTONE)
+    .o(-180, -20, -170, 20, 48, 60, SANDSTONE)
+    // A fallen column and a block before the middle gap.
+    .b(-150, -36, -128, 36, 46, SANDSTONE)
+    .b(-150, 36, -138, 48, 20, SANDSTONE)
+    // The temple's lower tier, three quarters of a metre up, its stair
+    // on the west; the upper tier with its stair on the north, columns,
+    // lintels and the altar.
+    .b(-90, -90, 0, 90, 15, PAVING)
+    .stair(0, -90, -20, 20, 0, 3, PAVING)
+    .b(-50, -50, 0, 50, 30, PAVING)
+    .stair(3, 50, -40, -10, 15, 3, PAVING)
+    .o(-50, -50, -40, -40, 30, 110, SANDSTONE)
+    .o(-50, 40, -40, 50, 30, 110, SANDSTONE)
+    .o(-50, -5, -40, 5, 30, 110, SANDSTONE)
+    .o(-50, -50, -40, 50, 110, 122, SANDSTONE)
+    .o(-40, 40, 0, 50, 110, 122, SANDSTONE)
+    .o(-40, -50, 0, -40, 110, 122, SANDSTONE)
+    .o(-8, -12, 0, 12, 30, 50, SANDSTONE)
+    // Broken walls on the lower tier, to duck behind.
+    .o(-90, 50, -86, 90, 15, 37, SANDSTONE)
+    .o(-90, -90, -50, -86, 15, 41, SANDSTONE)
+    // The tower's stump to the north-west and the stair along its south
+    // side; what is left of its walls on top.
+    .b(-120, 140, -70, 190, 50, SANDSTONE)
+    .stair(0, -70, 125, 140, 0, 10, SANDSTONE)
+    .b(-70, 125, -55, 140, 50, SANDSTONE)
+    .o(-120, 186, -70, 190, 50, 72, SANDSTONE)
+    .o(-120, 140, -116, 186, 50, 68, SANDSTONE)
+    .o(-74, 150, -70, 186, 50, 64, SANDSTONE)
+    // North of the temple: a colonnade, and blocks.
+    .b(-40, 150, -30, 160, 90, SANDSTONE)
+    .b(-10, 150, 0, 160, 90, SANDSTONE)
+    .o(-40, 150, 0, 160, 90, 100, SANDSTONE)
+    .b(-128, 90, -124, 125, 56, SANDSTONE)
+    .b(-156, 104, -144, 116, 24, SANDSTONE)
+    .b(-30, 200, -18, 212, 20, SANDSTONE)
+    // South of it: walls of a house without a roof, with a door and a
+    // window; rubble; an obelisk.
+    .b(-130, -190, -126, -95, 60, SANDSTONE)
+    .b(-126, -124, -90, -120, 60, SANDSTONE)
+    .b(-70, -124, -50, -120, 60, SANDSTONE)
+    .b(-126, -190, -84, -186, 22, SANDSTONE)
+    .o(-126, -190, -84, -186, 46, 60, SANDSTONE)
+    .b(-84, -190, -50, -186, 60, SANDSTONE)
+    .b(-54, -186, -50, -150, 30, SANDSTONE)
+    .b(-100, -160, -88, -148, 20, CONCRETE)
+    .b(-30, -150, -18, -138, 24, SANDSTONE)
+    .b(-18, -150, -6, -138, 14, SANDSTONE)
+    .b(-160, -130, -148, -118, 24, SANDSTONE)
+    .b(-36, -226, -24, -214, 150, CONCRETE)
+    // In the yard: blocks to stand behind.
+    .b(-214, -70, -202, -58, 24, SANDSTONE)
+    .b(-214, 58, -202, 70, 24, SANDSTONE)
+    .b(-226, -6, -214, 6, 14, SANDSTONE)
+    // Steps of a fallen stair to the south-west, and what is beyond the
+    // gaps.
+    .b(-160, -200, -148, -170, 12, SANDSTONE)
+    .b(-150, 200, -120, 206, 20, SANDSTONE)
+    .both();
 
-const RUINS: [Solid; 52] = both_sides(RUINS_SIDE);
+const RUINS_INDEX: Index = index(RUINS.solids(), 240 * T, 240 * T);
 
 const RUINS_SPOTS: [(i32, i32); 6] = [
-    tp(-200, 0),
-    tp(-100, 160),
-    tp(-100, -170),
-    tp(-20, -60),
-    tp(-180, 230),
-    tp(-60, 60),
+    tp(-158, 135),
+    tp(-45, 200),
+    tp(-110, 0),
+    tp(-25, 0),
+    tp(-150, -150),
+    tp(-30, -170),
 ];
 
 /// Every map, in the order matches go through them.
 pub const MAPS: [Map; 3] = [
     Map {
         name: "Hamnen",
-        hx: 320 * T,
+        hx: 280 * T,
         hy: 200 * T,
-        solids: &HARBOUR,
-        walls: blocking(&HARBOUR),
+        solids: HARBOUR.solids(),
+        index: &HARBOUR_INDEX,
         spawns: [
-            tp(-292, -40),
-            tp(-292, 0),
-            tp(-292, 40),
-            tp(-272, -20),
-            tp(-272, 20),
+            tp(-245, -80),
+            tp(-245, -40),
+            tp(-262, 0),
+            tp(-245, 40),
+            tp(-245, 80),
         ],
+        spawn_z: 0,
         facing: 16_384,
-        buy: (-320 * T, -200 * T, -230 * T, 200 * T),
+        buy: (-280 * T, -200 * T, -185 * T, 200 * T),
         spots: &HARBOUR_SPOTS,
         theme: 0,
     },
     Map {
         name: "Kvarteret",
-        hx: 300 * T,
-        hy: 240 * T,
-        solids: &TOWN,
-        walls: blocking(&TOWN),
+        hx: 260 * T,
+        hy: 220 * T,
+        solids: TOWN.solids(),
+        index: &TOWN_INDEX,
         spawns: [
-            tp(-280, -212),
-            tp(-250, -216),
-            tp(-220, -212),
-            tp(-265, -182),
-            tp(-235, -182),
+            tp(-225, -50),
+            tp(-225, -25),
+            tp(-235, 0),
+            tp(-225, 25),
+            tp(-225, 50),
         ],
-        facing: 8_192,
-        buy: (-300 * T, -240 * T, -186 * T, -96 * T),
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-260 * T, -80 * T, -184 * T, 80 * T),
         spots: &TOWN_SPOTS,
         theme: 1,
     },
     Map {
         name: "Ruinen",
-        hx: 280 * T,
-        hy: 280 * T,
-        solids: &RUINS,
-        walls: blocking(&RUINS),
+        hx: 240 * T,
+        hy: 240 * T,
+        solids: RUINS.solids(),
+        index: &RUINS_INDEX,
         spawns: [
-            tp(-245, -40),
-            tp(-245, 0),
-            tp(-245, 40),
-            tp(-225, -20),
-            tp(-225, 20),
+            tp(-215, -90),
+            tp(-225, -40),
+            tp(-205, 0),
+            tp(-225, 40),
+            tp(-215, 90),
         ],
+        spawn_z: 0,
         facing: 16_384,
-        buy: (-280 * T, -110 * T, -190 * T, 110 * T),
+        buy: (-240 * T, -240 * T, -170 * T, 240 * T),
         spots: &RUINS_SPOTS,
         theme: 2,
     },

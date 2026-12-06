@@ -2,7 +2,7 @@
 //! the walking rule against stepping, shots against plain geometry, and
 //! the game's own promises (money, rounds, buying, lag).
 
-use crate::geo::{self, Ground, Mode, Solid, FIGURE, M, P};
+use crate::geo::{self, Body, Ground, Solid, FIGURE, M, P};
 use crate::shot::{self, Zone};
 use crate::*;
 
@@ -32,29 +32,25 @@ impl Dice {
     }
 }
 
-fn at(a: P, s: P, j: i64) -> P {
-    (
-        a.0 + (i64::from(s.0) * j) as i32,
-        a.1 + (i64::from(s.1) * j) as i32,
-    )
-}
-
 // ---- the maps --------------------------------------------------------------
 
-/// Every map: its starting places and spots are free and reachable from
-/// each other, its buy zone holds its starting places, and no two solids
-/// that stop a figure leave it shut in.
+/// Every map: its starting places fit a figure and are where the team
+/// may buy; every spot is a square the teams can walk to, from every
+/// starting place; the index of each names every solid a figure can meet
+/// where it stands; and nobody in one team's yard sees into the other's.
 #[test]
 fn the_maps_are_open_where_they_have_to_be() {
-    for (k, map) in maps::MAPS.iter().enumerate() {
+    let mut dice = Dice(41);
+    for map in maps::MAPS.iter() {
         let ground = map.ground();
         let mut nav = nav::Nav::new();
         nav.build(map);
         for team in 0..2u8 {
             for j in 0..5 {
                 let p = map.spawn(team, j);
+                let b = ground.stand(p, map.spawn_z);
                 assert!(
-                    ground.free(p, FIGURE),
+                    ground.fits(p, b.z, geo::STAND),
                     "{}: spawn {team}/{j} {p:?}",
                     map.name
                 );
@@ -70,38 +66,88 @@ fn the_maps_are_open_where_they_have_to_be() {
         }
         for s in 0..map.spot_count() {
             let p = map.spot(s);
-            assert!(ground.free(p, FIGURE), "{}: spot {s} {p:?}", map.name);
+            let c = nav.cell(p).unwrap();
+            assert!(nav.open(c), "{}: spot {s} {p:?}", map.name);
+            assert!(
+                ground.fits(p, nav.height(c), geo::STAND),
+                "{}: spot {s} {p:?} at {}",
+                map.name,
+                nav.height(c)
+            );
         }
-        // The open squares are those whose middle is free.
-        for c in 0..usize::from(nav.w) * usize::from(nav.h) {
+        assert!(map.solids.len() > 60, "{}", map.name);
+        assert!(map.hx <= 32 * M && map.hy <= 32 * M);
+        // The index leaves out nothing a figure can touch where it is.
+        let plain = Ground::plain(map.solids, map.hx, map.hy);
+        for _ in 0..4_000 {
+            let p = (
+                dice.between(-i64::from(map.hx), i64::from(map.hx)) as i32,
+                dice.between(-i64::from(map.hy), i64::from(map.hy)) as i32,
+            );
+            let z = dice.between(0, 4 * i64::from(M)) as i32;
             assert_eq!(
-                nav.open(c),
-                ground.free(nav.middle(c), FIGURE),
-                "{}: square {c}",
+                ground.support(p, z),
+                plain.support(p, z),
+                "{} {p:?}",
+                map.name
+            );
+            assert_eq!(
+                ground.fits(p, z, geo::STAND),
+                plain.fits(p, z, geo::STAND),
+                "{} {p:?} {z}",
                 map.name
             );
         }
-        // The solids of one side and the turned ones do not overlap in a
-        // way that leaves one inside another unseen.
-        assert!(map.solids.len() > 40, "map {k}");
-        assert!(map.solids[..map.walls].iter().all(Solid::blocks));
-        assert!(!map.solids[map.walls..].iter().any(Solid::blocks));
-        assert!(map.hx <= 32 * M && map.hy <= 32 * M);
+        // From where one team may buy, standing on the ground, nobody
+        // sees the head of anyone where the other team may buy.
+        let (x0, y0, x1, y1) = map.buy;
+        let mut yard = Vec::new();
+        let mut y = y0 + M / 2;
+        while y < y1 {
+            let mut x = x0 + M / 2;
+            while x < x1 {
+                if ground.fits((x, y), 0, geo::STAND) && ground.support((x, y), 0) == 0 {
+                    yard.push((x, y));
+                }
+                x += M;
+            }
+            y += M;
+        }
+        assert!(yard.len() > 40, "{}: {} places", map.name, yard.len());
+        for a in &yard {
+            let eye = (i64::from(a.0), i64::from(a.1), shot::EYE);
+            for b in &yard {
+                let head = (-i64::from(b.0), -i64::from(b.1), shot::UP.head);
+                assert!(
+                    !shot::clear(&ground, eye, head),
+                    "{}: {a:?} sees the other yard at {:?}",
+                    map.name,
+                    (-b.0, -b.1)
+                );
+            }
+        }
     }
 }
 
-// ---- the walking rule ------------------------------------------------------
+// ---- how figures move ------------------------------------------------------
 
+/// A layout of the kinds of thing a ground has: walls, low walls, stairs,
+/// blocks to stand on, things overhead at several heights.
 fn layout(dice: &mut Dice) -> Vec<Solid> {
-    let mut walls: Vec<Solid> = Vec::new();
-    for _ in 0..dice.between(1, 6) {
+    let mut all: Vec<Solid> = Vec::new();
+    let m = i64::from(M);
+    for _ in 0..dice.between(1, 5) {
         let (w, h) = (
-            dice.between(1, 80) as i32 * 2_000,
-            dice.between(1, 80) as i32 * 2_000,
+            dice.between(1, 60) as i32 * 2_000,
+            dice.between(1, 60) as i32 * 2_000,
         );
-        let (x0, y0) = match walls.last().filter(|_| dice.below(2) == 0) {
+        let (x0, y0) = match all.last().filter(|_| dice.below(2) == 0) {
             Some(last) => {
-                let gap = 2 * FIGURE + dice.between(-300, 300) as i32;
+                let gap = if dice.below(3) == 0 {
+                    0
+                } else {
+                    2 * FIGURE + dice.between(-300, 300) as i32
+                };
                 if dice.below(2) == 0 {
                     (last.x1 + gap, last.y0 + dice.between(-9, 9) as i32 * 1_000)
                 } else {
@@ -109,101 +155,303 @@ fn layout(dice: &mut Dice) -> Vec<Solid> {
                 }
             }
             None => (
-                dice.between(-8 * i64::from(M), 8 * i64::from(M)) as i32,
-                dice.between(-8 * i64::from(M), 8 * i64::from(M)) as i32,
+                dice.between(-6 * m, 6 * m) as i32,
+                dice.between(-6 * m, 6 * m) as i32,
             ),
         };
-        walls.push(Solid {
+        let quarter = M / 4;
+        let (z0, z1) = match dice.below(8) {
+            // A wall.
+            0 | 1 => (0, 4 * M),
+            // Something to stand on, or to duck behind.
+            2 | 3 => (0, dice.between(1, 9) as i32 * quarter),
+            // Over the head: of one standing, of one ducking, of neither.
+            4 => (dice.between(5, 9) as i32 * quarter, 3 * M),
+            5 => (dice.between(4, 14) as i32 * M / 8, 3 * M),
+            // A slab in the air.
+            6 => {
+                let z = dice.between(2, 10) as i32 * quarter;
+                (z, z + quarter)
+            }
+            // Thin and low: a step.
+            _ => (0, dice.between(1, 3) as i32 * M / 8),
+        };
+        all.push(Solid {
             x0,
             y0,
             x1: x0 + w,
             y1: y0 + h,
-            z0: if dice.below(8) == 0 { 3 * M } else { 0 },
-            z1: 4 * M,
+            z0,
+            z1,
             look: 0,
         });
+        // A stair up to it, now and then.
+        if z0 == 0 && z1 <= 2 * M && dice.below(2) == 0 {
+            let steps = z1 / quarter;
+            for k in 1..steps {
+                all.push(Solid {
+                    x0: x0 - (steps - k) * M / 2,
+                    y0,
+                    x1: x0 - (steps - k - 1) * M / 2,
+                    y1: y0 + h,
+                    z0: 0,
+                    z1: k * quarter,
+                    look: 0,
+                });
+            }
+        }
     }
-    walls
+    all
 }
 
+/// What a step did, for counting that the test saw every kind.
+#[derive(Default, Debug)]
+struct Seen {
+    up: u32,
+    down: u32,
+    fell: u32,
+    landed: u32,
+    high: u32,
+    bumped: u32,
+    ducked: u32,
+    stood: u32,
+    slid: u32,
+    under: u32,
+}
+
+/// The heart of the engine: a run is what the steps say. For any solids,
+/// any body and anything wanted of it, the steps [`Ground::run`] says are
+/// alike are exactly those [`Ground::step`] takes, one by one; a walk by
+/// runs ends where a walk by steps ends; and the index changes nothing.
 #[test]
-fn the_walking_rule_is_followed_exactly_among_any_solids() {
+fn a_run_is_what_the_steps_say_among_any_solids() {
     let mut dice = Dice(8);
-    let mut seen = [[0u32; 4]; 4];
-    for _ in 0..2_000 {
-        let walls = layout(&mut dice);
-        let blocking: Vec<Solid> = walls.iter().copied().filter(Solid::blocks).collect();
+    let mut seen = Seen::default();
+    let mut runs = 0u64;
+    let mut steps = 0u64;
+    for round in 0..1_500 {
+        let solids = layout(&mut dice);
+        let (hx, hy) = (16 * M, 12 * M);
+        let ix = geo::index(&solids, hx, hy);
+        let plain = Ground::plain(&solids, hx, hy);
         let ground = Ground {
-            solids: &walls,
-            walls: &blocking,
-            hx: 20 * M,
-            hy: 14 * M,
+            index: Some(&ix),
+            ..plain
         };
-        let w = walls[dice.below(walls.len() as u64) as usize];
+        // A body somewhere it fits: near a solid more often than not.
+        let w = solids[dice.below(solids.len() as u64) as usize];
         let p = (
-            dice.between(i64::from(w.x0 - FIGURE), i64::from(w.x1 + FIGURE)) as i32,
-            if dice.below(2) == 0 {
-                w.y0 - FIGURE
-            } else {
-                w.y1 + FIGURE
-            },
+            dice.between(i64::from(w.x0 - 2 * FIGURE), i64::from(w.x1 + 2 * FIGURE)) as i32,
+            dice.between(i64::from(w.y0 - 2 * FIGURE), i64::from(w.y1 + 2 * FIGURE)) as i32,
         );
-        if !ground.free(p, FIGURE) {
-            continue;
-        }
-        let d = dice.step(384);
-        let mut p = p;
-        let mut left = 5_000i64;
-        while left > 0 {
-            let mode = ground.choose(p, d);
-            let s = mode.step(d);
-            let fast = ground.mode_ends(p, d, mode);
-            let slow = (1..=left).find(|&j| ground.choose(at(p, s, j), d) != mode);
-            assert_eq!(
-                fast.filter(|&j| j <= left),
-                slow,
-                "{walls:?} {p:?} {d:?} {mode:?}"
-            );
-            let Some(j) = slow else { break };
-            for k in 0..=j {
-                assert!(ground.free(at(p, s, k), FIGURE));
+        let mut b = ground.stand(p, dice.between(0, 3 * i64::from(M)) as i32);
+        if !ground.fits(b.p, b.z, geo::STAND) {
+            b.ducked = true;
+            if !ground.fits(b.p, b.z, geo::DUCK) {
+                continue;
             }
-            p = at(p, s, j);
-            seen[mode as usize][ground.choose(p, d) as usize] += 1;
-            left -= j;
         }
-        let start = p;
+        let mut slow = b;
+        let mut left = 4_000i64;
+        // What it wants changes now and then, and it jumps now and then.
+        let mut want = geo::Want::NOTHING;
+        let mut change_at = 0;
+        while left > 0 {
+            if left <= change_at || change_at == 0 {
+                let speed = [384, 346, 200, 0][dice.below(4) as usize];
+                let d = if speed == 0 { (0, 0) } else { dice.step(speed) };
+                want = geo::Want {
+                    d: [d, geo::step_towards(d, speed * 450 / 1000)],
+                    duck: dice.below(4) == 0,
+                };
+                if dice.below(3) == 0 {
+                    b.jump();
+                    slow.jump();
+                }
+                change_at = left - dice.between(1, 900);
+            }
+            // The index may end a run sooner, never later, and with the
+            // same step.
+            let run = ground.run(&b, &want);
+            let whole = plain.run(&b, &want);
+            assert!(
+                run.n <= whole.n && (run.s, run.vz) == (whole.s, whole.vz),
+                "round {round}: {run:?} with the index, {whole:?} without"
+            );
+            runs += 1;
+            let n = run.n.min(left - change_at.max(0)).min(left);
+            // Each of the run's steps, taken one by one.
+            for k in 1..=n.min(3_000) {
+                let before = slow;
+                ground.step(&mut slow, &want);
+                steps += 1;
+                assert_eq!(
+                    slow,
+                    b.on(run.s, run.vz, k),
+                    "round {round}: step {k} of a run of {} from {b:?} wanting {want:?} \
+                     (before it {before:?}) among {solids:?}",
+                    run.n
+                );
+            }
+            if n > 3_000 {
+                slow = b.on(run.s, run.vz, n);
+            }
+            b = b.on(run.s, run.vz, n);
+            left -= n;
+            if left == 0 || left <= change_at {
+                continue;
+            }
+            // And the step after it, which is taken for itself.
+            let before = b;
+            ground.step(&mut b, &want);
+            ground.step(&mut slow, &want);
+            steps += 1;
+            left -= 1;
+            assert_eq!(b, slow);
+            assert!(ground.fits(b.p, b.z, b.height()), "{b:?} among {solids:?}");
+            seen.up += u32::from(!before.air && !b.air && b.z > before.z);
+            seen.down += u32::from(!before.air && !b.air && b.z < before.z);
+            seen.fell += u32::from(!before.air && b.air && before.vz == 0 && b.vz < 0);
+            seen.landed += u32::from(before.air && !b.air);
+            seen.high += u32::from(before.air && !b.air && b.z > 0);
+            seen.bumped += u32::from(before.air && b.air && before.vz > 0 && b.vz == 0);
+            seen.ducked += u32::from(!before.ducked && b.ducked);
+            seen.stood += u32::from(before.ducked && !b.ducked);
+            let d = want.d[usize::from(b.ducked)];
+            let s = (b.p.0 - before.p.0, b.p.1 - before.p.1);
+            seen.slid += u32::from(s != d && s != (0, 0));
+            seen.under += u32::from(b.ducked && !want.duck && !ground.fits(b.p, b.z, geo::STAND));
+        }
+        // A walk by runs ends where a walk by steps ends.
+        let start = b;
         let mut q = start;
-        for _ in 0..400 {
-            let s = ground.choose(q, d).step(d);
-            q = (q.0 + s.0, q.1 + s.1);
+        for _ in 0..600 {
+            ground.step(&mut q, &want);
         }
-        assert_eq!(ground.walk(start, d, 400), q);
+        assert_eq!(ground.walk(start, &want, 600), q, "round {round}");
+        assert_eq!(plain.walk(start, &want, 600), q, "round {round}");
     }
-    let (stay, full, x, y) = (0, 1, 2, 3);
-    for (from, to) in [(full, x), (full, y), (full, stay), (x, full), (y, full)] {
-        assert!(seen[from][to] > 0, "{from} to {to}: {seen:?}");
+    for (what, n) in [
+        ("stepped up", seen.up),
+        ("stepped down", seen.down),
+        ("fell off an edge", seen.fell),
+        ("landed", seen.landed),
+        ("landed on a solid", seen.high),
+        ("met a roof", seen.bumped),
+        ("ducked", seen.ducked),
+        ("stood up", seen.stood),
+        ("slid along a wall", seen.slid),
+        ("stayed down under something", seen.under),
+    ] {
+        assert!(n >= 20, "{what}: {n} ({seen:?})");
     }
+    // The runs are what makes the engine cheap: far fewer than steps.
+    assert!(runs * 8 < steps, "{runs} runs for {steps} steps");
+}
+
+fn block(x0: i32, y0: i32, x1: i32, y1: i32, z0: i32, z1: i32) -> Solid {
+    Solid {
+        x0,
+        y0,
+        x1,
+        y1,
+        z0,
+        z1,
+        look: 0,
+    }
+}
+
+/// The numbers a player feels: a jump rises a metre in 400 ms and is
+/// down after 800; a stair of quarter metres is walked up; a crate of a
+/// metre and a quarter is jumped onto and a wall of a metre and a half is
+/// not; a beam a metre and a half up is ducked under, and under it
+/// nobody stands up.
+#[test]
+fn a_figure_jumps_a_metre_walks_up_stairs_and_ducks_under_a_beam() {
+    let cm = M / 100;
+    let solids = [
+        // A stair of four steps east of the middle, and a landing.
+        block(2 * M, -M, 2 * M + 50 * cm, M, 0, 25 * cm),
+        block(2 * M + 50 * cm, -M, 3 * M, M, 0, 50 * cm),
+        block(3 * M, -M, 3 * M + 50 * cm, M, 0, 75 * cm),
+        block(3 * M + 50 * cm, -M, 6 * M, M, 0, M),
+        // A crate and a wall to the west.
+        block(-3 * M, -M, -2 * M, M, 0, 125 * cm),
+        block(-3 * M, 4 * M, -2 * M, 6 * M, 0, 150 * cm),
+        // A beam to the north.
+        block(-M, 3 * M, M, 4 * M, 150 * cm, 2 * M),
+    ];
+    let ground = Ground::plain(&solids, 12 * M, 12 * M);
+    let stand = geo::Want::NOTHING;
+    // A jump on the spot.
+    let mut b = ground.stand((0, 0), 0);
+    b.jump();
+    assert_eq!(ground.walk(b, &stand, 400).z, M, "the top of a jump");
+    assert!(ground.walk(b, &stand, 799).air);
+    let down = ground.walk(b, &stand, 800);
+    assert!(!down.air && down.z == 0, "{down:?}");
+    // Up the stair at a run, without a jump.
+    let east = geo::Want {
+        d: [(384, 0), (173, 0)],
+        duck: false,
+    };
+    let up = ground.walk(ground.stand((0, 0), 0), &east, 750);
+    assert_eq!((up.z, up.air), (M, false), "{up:?}");
+    assert!(up.p.0 > 4 * M && up.p.0 < 5 * M);
+    // And off its end: a fall of a metre.
+    let off = ground.walk(ground.stand((0, 0), 0), &east, 2_000);
+    assert_eq!((off.z, off.air), (0, false), "{off:?}");
+    assert!(off.p.0 > 6 * M);
+    // Against the crate a walk stops; a jump gets onto it.
+    let west = geo::Want {
+        d: [(-384, 0), (-173, 0)],
+        duck: false,
+    };
+    let stopped = ground.walk(ground.stand((0, 0), 0), &west, 6_000);
+    let at_it = |x: i32| (-2 * M + FIGURE..-2 * M + FIGURE + 384).contains(&x);
+    assert!(at_it(stopped.p.0) && stopped.z == 0, "{stopped:?}");
+    let mut b = ground.stand((-M, 0), 0);
+    b.jump();
+    let on = ground.walk(b, &west, 560);
+    assert_eq!((on.z, on.air), (125 * cm, false), "{on:?}");
+    // The wall half a metre beside it is a quarter too high.
+    let mut b = ground.stand((-M, 5 * M), 0);
+    b.jump();
+    let not = ground.walk(b, &west, 1_000);
+    assert!(at_it(not.p.0) && not.z == 0 && !not.air, "{not:?}");
+    // Under the beam: only ducking, and no standing up under it.
+    let north = geo::Want {
+        d: [(0, 384), (0, 173)],
+        duck: false,
+    };
+    let kept = ground.walk(ground.stand((0, 0), 0), &north, 30_000);
+    assert!(
+        kept.p.1 <= 3 * M - FIGURE && kept.p.1 > 3 * M - FIGURE - 384,
+        "a figure standing is stopped: {kept:?}"
+    );
+    let low = geo::Want {
+        duck: true,
+        ..north
+    };
+    let under = ground.walk(ground.stand((0, 0), 0), &low, 1_250);
+    assert!(
+        under.p.1 > 3 * M && under.p.1 < 4 * M && under.ducked,
+        "{under:?}"
+    );
+    let still = ground.walk(under, &stand, 1_000);
+    assert!(still.ducked, "no room to stand up");
+    let through = ground.walk(under, &north, 10_000);
+    assert!(
+        !through.ducked && through.p.1 > 4 * M + FIGURE,
+        "{through:?}"
+    );
 }
 
 #[test]
 fn a_solid_over_the_heads_stops_no_one() {
-    let roof = [Solid {
-        x0: -M,
-        y0: -M,
-        x1: M,
-        y1: M,
-        z0: geo::HEADROOM,
-        z1: 3 * M,
-        look: 0,
-    }];
-    let ground = Ground {
-        solids: &roof,
-        walls: &[],
-        hx: 10 * M,
-        hy: 10 * M,
-    };
-    assert!(ground.free((0, 0), FIGURE));
+    let roof = [block(-M, -M, M, M, 2 * M, 3 * M)];
+    let ground = Ground::plain(&roof, 10 * M, 10 * M);
+    assert!(ground.fits((0, 0), 0, geo::STAND));
     // But a shot meets it.
     let d = trig::dir(0, 4_000);
     let t = shot::ray_ground(
@@ -244,30 +492,60 @@ fn directions_have_their_length_and_their_angle() {
 
 // ---- shots -----------------------------------------------------------------
 
+/// A body standing at `p` with its feet at `z`.
+fn body(p: P, z: i32, ducked: bool) -> Body {
+    Body {
+        p,
+        z,
+        ducked,
+        ..Body::REST
+    }
+}
+
 #[test]
 fn a_shot_meets_head_body_and_legs_where_they_are() {
     let m = i64::from(M);
     let eye = (0, 0, shot::EYE);
-    let target = (0, 10 * M);
-    // Straight ahead at eye height: the head.
-    let d = trig::dir(0, trig::pitch_of(10 * m, shot::HEAD_Z - shot::EYE));
-    let (t, zone) = shot::ray_figure(eye, d, target).unwrap();
-    assert_eq!(zone, Zone::Head);
-    assert!((t.units() - (10 * m - shot::HEAD_R)).abs() < m / 20);
-    // Down at the chest, the stomach, the legs.
-    for (z, want) in [
-        (125 * m / 100, Zone::Chest),
-        (95 * m / 100, Zone::Stomach),
-        (50 * m / 100, Zone::Legs),
-    ] {
-        let d = trig::dir(0, trig::pitch_of(10 * m, z - shot::EYE));
-        assert_eq!(shot::ray_figure(eye, d, target).unwrap().1, want, "{z}");
+    for (z, ducked) in [(0, false), (0, true), (3 * M / 2, false), (M, true)] {
+        let target = body((0, 10 * M), z, ducked);
+        let k = shot::build(&target);
+        let up = i64::from(z);
+        // At the middle of its head: the head.
+        let d = trig::dir(0, trig::pitch_of(10 * m, up + k.head - shot::EYE));
+        let (t, zone) = shot::ray_figure(eye, d, &target).unwrap();
+        assert_eq!(zone, Zone::Head, "{target:?}");
+        let far = geo::isqrt((10 * m).pow(2) + (up + k.head - shot::EYE).pow(2));
+        assert!((t.units() - (far - shot::HEAD_R)).abs() < m / 20);
+        // At the chest, the stomach, the legs.
+        for (h, want) in [
+            ((k.stomach + k.top) / 2, Zone::Chest),
+            ((k.legs + k.stomach) / 2, Zone::Stomach),
+            (k.legs / 2, Zone::Legs),
+        ] {
+            let d = trig::dir(0, trig::pitch_of(10 * m, up + h - shot::EYE));
+            assert_eq!(
+                shot::ray_figure(eye, d, &target).unwrap().1,
+                want,
+                "{h} of {target:?}"
+            );
+        }
+        // Over its head, and a little to the side of it, nothing.
+        let d = trig::dir(
+            0,
+            trig::pitch_of(10 * m, up + k.head + 2 * shot::HEAD_R - shot::EYE),
+        );
+        assert!(shot::ray_figure(eye, d, &target).is_none(), "{target:?}");
+        let d = trig::dir(
+            trig::yaw_of(50 * m / 100, 10 * m),
+            trig::pitch_of(10 * m, up + k.top / 2 - shot::EYE),
+        );
+        assert!(shot::ray_figure(eye, d, &target).is_none());
     }
-    // A little to the side of the body misses it.
-    let d = trig::dir(trig::yaw_of(45 * m / 100, 10 * m), 0);
-    assert!(shot::ray_figure(eye, d, target).is_none());
+    // Where a standing figure's head is, a ducking one has nothing.
+    let d = trig::dir(0, trig::pitch_of(10 * m, shot::UP.head - shot::EYE));
+    assert!(shot::ray_figure(eye, d, &body((0, 10 * M), 0, true)).is_none());
     // Behind the shooter is never hit.
-    assert!(shot::ray_figure(eye, trig::dir(32_768, 0), target).is_none());
+    assert!(shot::ray_figure(eye, trig::dir(32_768, 0), &body((0, 10 * M), 0, false)).is_none());
 }
 
 #[test]
@@ -325,6 +603,8 @@ fn a_room_fills_with_bots_and_begins_a_round() {
             dir: 0,
             moving: true,
             walking: false,
+            duck: false,
+            jump: false,
         },
     );
     let p = s.fig[me].pos(s.t);
@@ -415,10 +695,8 @@ fn a_shot_meets_the_figure_where_it_was_when_fired() {
             let b = (x * M, (y + 6) * M);
             let eye_a = (i64::from(a.0), i64::from(a.1), shot::EYE);
             let eye_b = (i64::from(b.0), i64::from(b.1), shot::EYE);
-            if ground.free(a, FIGURE)
-                && ground.free(b, FIGURE)
-                && shot::clear(&ground, eye_a, eye_b)
-            {
+            let flat = |p: P| ground.fits(p, 0, geo::STAND) && ground.support(p, 0) == 0;
+            if flat(a) && flat(b) && shot::clear(&ground, eye_a, eye_b) {
                 spot = Some((a, b));
                 break 'find;
             }
@@ -441,7 +719,7 @@ fn a_shot_meets_the_figure_where_it_was_when_fired() {
     assert_eq!(q, b);
     let yaw = trig::yaw_of(i64::from(q.0) - eye.0, i64::from(q.1) - eye.1);
     let flat = geo::isqrt((i64::from(q.0) - eye.0).pow(2) + (i64::from(q.1) - eye.1).pow(2));
-    let pitch = trig::pitch_of(flat, shot::HEAD_Z - shot::EYE);
+    let pitch = trig::pitch_of(flat, shot::UP.head - shot::EYE);
     let before = s.hap_seq;
     s.input(
         me,
@@ -480,6 +758,8 @@ fn moves_reach_back_no_further_than_lag_allows() {
             dir: 0,
             moving: true,
             walking: false,
+            duck: false,
+            jump: false,
         },
     );
     let p = s.fig[me].pos(s.t);
@@ -497,6 +777,8 @@ fn moves_reach_back_no_further_than_lag_allows() {
             dir: 128,
             moving: true,
             walking: false,
+            duck: false,
+            jump: false,
         },
     );
     // Asked for 200 ms back, and taken from there: within LAG of the
@@ -562,9 +844,11 @@ fn shots_are_no_faster_than_the_weapon_whatever_their_stamps() {
     );
 }
 
+type Moment = (Vec<Figure>, Vec<Hap>, u32, Phase, i64, u8, [u8; 2], u8, u64);
+
 /// Everything of a room but its clock and its ways, which never change
 /// within a match.
-fn moment(s: &State) -> (Vec<Figure>, Vec<Hap>, u32, Phase, i64, u8, [u8; 2], u8, u64) {
+fn moment(s: &State) -> Moment {
     (
         s.fig.to_vec(),
         s.haps.to_vec(),
@@ -619,6 +903,8 @@ fn the_engine_and_the_definition_agree() {
                     dir: dice.below(256) as u8,
                     moving: dice.below(5) != 0,
                     walking: dice.below(6) == 0,
+                    duck: dice.below(5) == 0,
+                    jump: dice.below(3) == 0,
                 },
                 4..=6 => Input::Shot {
                     seq,
@@ -731,6 +1017,8 @@ fn the_answer_reads_back_as_it_was_written() {
             dir: 9,
             moving: true,
             walking: true,
+            duck: true,
+            jump: true,
         },
         Input::Shot {
             seq: 8,
@@ -761,12 +1049,69 @@ fn the_figure_walks_where_the_page_works_it_out() {
             dir: 40,
             moving: true,
             walking: false,
+            duck: false,
+            jump: false,
         },
     );
     let c = s.fig[me].course();
     let later = s.t + 3_000;
     s.advance(later);
     let ground = s.ground();
-    assert_eq!(ground.walk(c.p, c.d, later - c.t), s.fig[me].pos(later));
-    assert_eq!(s.fig[me].mode == Mode::Stay, s.fig[me].step() == (0, 0));
+    let c2 = s.fig[me].course();
+    assert!(c2.t >= c.t);
+    assert_eq!(ground.walk(c.b, &c.w, later - c.t), s.fig[me].body(later));
+    assert_eq!(
+        ground.walk(c2.b, &c2.w, later - c2.t),
+        s.fig[me].body(later)
+    );
+}
+
+/// A player jumps and ducks: the room takes the figure off the ground at
+/// the moment the page stamped, a shot from the air strays far, one from
+/// a duck less than one standing, and a ducking figure is not hit where
+/// its head would have been.
+#[test]
+fn jumping_and_ducking_are_the_room_s_too() {
+    let (mut s, me) = room(12);
+    s.advance(FREEZE + 1);
+    for j in 0..SLOTS {
+        if j != me {
+            s.fig[j].trigger = false;
+            s.fig[j].mind.think_at = i64::MAX;
+        }
+    }
+    let t0 = s.t;
+    let z0 = s.fig[me].body(t0).z;
+    let go = |seq: u16, t: i64, duck: bool, jump: bool| Input::Move {
+        seq,
+        t,
+        dir: 0,
+        moving: false,
+        walking: false,
+        duck,
+        jump,
+    };
+    s.advance(t0 + 100);
+    // Stamped 100 ms ago: it is 100 ms into the jump already.
+    s.input(me, go(1, t0, false, true));
+    let b = s.fig[me].body(s.t);
+    assert!(b.air && b.z > z0 + M / 3, "{b:?}");
+    let standing = weapons::spread(weapons::PISTOL, false, 0, 0, false, false);
+    assert!(s.spread(me, s.t) > standing + 1_000);
+    s.advance(t0 + 400);
+    assert_eq!(s.fig[me].body(s.t).z, z0 + M);
+    // A jump in the air is none.
+    s.input(me, go(2, s.t, false, true));
+    s.advance(t0 + 800);
+    let b = s.fig[me].body(s.t);
+    assert!(!b.air && b.z == z0, "{b:?}");
+    assert_eq!(s.spread(me, s.t), standing);
+    // Ducking: lower eye, tighter shots.
+    s.input(me, go(3, s.t, true, false));
+    s.advance(s.t + 5);
+    assert!(s.fig[me].body(s.t).ducked);
+    assert_eq!(s.eye_at(me, s.t).2, i64::from(z0) + shot::EYE_DUCKED);
+    assert!(s.spread(me, s.t) < standing);
+    // Where it was before it ducked, it was standing.
+    assert!(!s.body_at(me, s.t - 50).ducked);
 }

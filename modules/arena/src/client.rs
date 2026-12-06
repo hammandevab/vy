@@ -24,11 +24,9 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use arena_rules::geo::{Ground, M, P};
+use arena_rules::geo::{Body, Ground, Want, M, P};
 use arena_rules::wire::{self, flag, FigureView, World};
-use arena_rules::{
-    hap, maps, newer, shot, speed_of, step_of, trig, weapons, Input, Phase, NOBODY, SLOTS,
-};
+use arena_rules::{hap, maps, newer, shot, trig, want_of, weapons, Input, Phase, NOBODY, SLOTS};
 
 /// How long a line of the feed shows, in ms.
 pub const FEED_MS: i64 = 6_000;
@@ -79,6 +77,46 @@ pub struct Feed {
     pub since: i64,
 }
 
+/// How a figure moves, for how it is drawn: worked out once a frame from
+/// where it is drawn.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    was: [f32; 3],
+    /// Its speed along the floor, in metres a second (x and z), smoothed,
+    /// and how fast it rises.
+    pub vel: [f32; 2],
+    pub rise: f32,
+    /// How far through a stride it is: a whole one is a turn.
+    pub stride: f32,
+    /// How much in the air, 0 to 1.
+    pub air: f32,
+    /// When it last fired, was hit and went out of the round, on the
+    /// page's clock.
+    pub fired_at: i64,
+    pub hurt_at: i64,
+    pub out_at: i64,
+    alive: bool,
+}
+
+impl Pace {
+    const REST: Pace = Pace {
+        was: [0.0; 3],
+        vel: [0.0; 2],
+        rise: 0.0,
+        stride: 0.0,
+        air: 0.0,
+        fired_at: i64::MIN / 2,
+        hurt_at: i64::MIN / 2,
+        out_at: i64::MIN / 2,
+        alive: false,
+    };
+
+    /// Its speed along the floor.
+    pub fn speed(&self) -> f32 {
+        libm::sqrtf(self.vel[0] * self.vel[0] + self.vel[1] * self.vel[1])
+    }
+}
+
 /// The page's picture of its room.
 pub struct Client {
     pub world: World,
@@ -97,11 +135,25 @@ pub struct Client {
     queue: Vec<Input>,
 
     /// What the player's keys ask for: a direction of 256 to the turn,
-    /// whether to move, whether to walk.
+    /// whether to move, whether to walk, whether to duck.
     dir: u8,
     moving: bool,
     walking: bool,
+    duck: bool,
     move_sent: i64,
+    /// The bodies of all the figures at one moment of the room's clock,
+    /// worked out once a frame, and how high each is drawn: a step up a
+    /// stair is not a jerk.
+    at: i64,
+    bodies: [Body; SLOTS],
+    pub height: [f32; SLOTS],
+    /// How far each is down in a duck, 0 to 1, and when each last left
+    /// the ground and came down on it.
+    pub low: [f32; SLOTS],
+    pub off_at: [i64; SLOTS],
+    pub down_at: [i64; SLOTS],
+    was_air: [bool; SLOTS],
+    pub pace: [Pace; SLOTS],
 
     /// Where the player looks, in 65 536ths of a turn, kept finer than
     /// that; and when it was last sent.
@@ -172,7 +224,16 @@ impl Client {
             dir: 0,
             moving: false,
             walking: false,
+            duck: false,
             move_sent: i64::MIN / 2,
+            at: i64::MIN,
+            bodies: [Body::REST; SLOTS],
+            height: [0.0; SLOTS],
+            low: [0.0; SLOTS],
+            off_at: [i64::MIN / 2; SLOTS],
+            down_at: [i64::MIN / 2; SLOTS],
+            was_air: [false; SLOTS],
+            pace: [Pace::REST; SLOTS],
             yaw: 0.0,
             pitch: 0.0,
             aim_sent: i64::MIN / 2,
@@ -282,9 +343,9 @@ impl Client {
         let room = self.room_now(now);
         // Where things were drawn a moment ago, to glide from.
         let before: [Option<P>; SLOTS] = core::array::from_fn(|i| {
-            (self.live && i != usize::from(self.you)).then(|| self.course_pos(i, room))
+            (self.live && i != usize::from(self.you)).then(|| self.course_body(i, room).p)
         });
-        let me_before = self.live.then(|| self.my_pos(room));
+        let me_before = self.live.then(|| self.my_body(room).p);
         let first = !self.live || world.you != self.you || world.matches != self.world.matches;
         // What the room has taken is not said again.
         let ack = world.ack;
@@ -312,6 +373,7 @@ impl Client {
                 self.hand = f.hand;
                 self.dir = f.dir;
                 self.moving = false;
+                self.duck = false;
             }
         }
         // Without inputs of its own on the way the room's word on the
@@ -355,7 +417,7 @@ impl Client {
             let Some(was) = was else {
                 continue;
             };
-            let at = self.course_pos(i, room);
+            let at = self.course_body(i, room).p;
             let d = [m(i64::from(was.0 - at.0)), m(i64::from(was.1 - at.1))];
             let near = d[0] * d[0] + d[1] * d[1] < 9.0;
             self.slip[i] = if near && !first {
@@ -364,8 +426,9 @@ impl Client {
                 [0.0; 2]
             };
         }
+        self.at = i64::MIN;
         if let Some(was) = me_before {
-            let at = self.my_pos(room);
+            let at = self.my_body(room).p;
             let d = [m(i64::from(was.0 - at.0)), m(i64::from(was.1 - at.1))];
             self.mend = if d[0] * d[0] + d[1] * d[1] < 4.0 && !first {
                 [self.mend[0] + d[0], self.mend[1] + d[1]]
@@ -400,6 +463,9 @@ impl Client {
             ];
             match h.kind {
                 hap::SHOT => {
+                    if let Some(p) = self.pace.get_mut(usize::from(h.a)) {
+                        p.fired_at = now;
+                    }
                     if h.a != self.you {
                         let from = self.muzzle_of(usize::from(h.a), room);
                         self.tracers.push(Tracer {
@@ -411,14 +477,17 @@ impl Client {
                     self.mark(at, h.b != NOBODY, now);
                 }
                 hap::HIT => {
+                    if let Some(p) = self.pace.get_mut(usize::from(h.b)) {
+                        p.hurt_at = now;
+                    }
                     if h.a == self.you {
                         self.hit_at = now;
                         self.hit_head = h.at.2 == 1;
                     }
                     if h.b == self.you {
                         self.hurt_at = now;
-                        let me = self.my_pos(room);
-                        let them = self.course_pos(usize::from(h.a), room);
+                        let me = self.my_body(room).p;
+                        let them = self.course_body(usize::from(h.a), room).p;
                         self.hurt_from =
                             trig::yaw_of(i64::from(them.0 - me.0), i64::from(them.1 - me.1));
                     }
@@ -443,6 +512,16 @@ impl Client {
                     if h.b == self.you {
                         let by = name(h.a);
                         self.message = Some((format!("{by} slog ut dig"), now));
+                    } else if h.a == self.you {
+                        // The player's own: said in the middle, and a
+                        // shot in the head by its name.
+                        let out = name(h.b);
+                        let text = if h.at.2 == 1 {
+                            format!("Huvudskott! Du slog ut {out}")
+                        } else {
+                            format!("Du slog ut {out}")
+                        };
+                        self.message = Some((text, now));
                     }
                 }
                 hap::ROUND => {
@@ -479,6 +558,98 @@ impl Client {
         }
     }
 
+    /// Work out where every figure is at the page's `now`, once for the
+    /// frame, and how it is drawn: its height follows a stair smoothly,
+    /// its duck takes a moment, and when it left the ground and came
+    /// down is noted.
+    pub fn place(&mut self, now: i64, dt: f32) {
+        let room = self.room_now(now);
+        self.at = i64::MIN;
+        let bodies: [Body; SLOTS] = core::array::from_fn(|i| {
+            if !self.world.fig[i].present {
+                Body::REST
+            } else if i == usize::from(self.you) {
+                self.my_body(room)
+            } else {
+                self.course_body(i, room)
+            }
+        });
+        for (i, b) in bodies.iter().enumerate() {
+            let z = m(i64::from(b.z));
+            let gap = z - self.height[i];
+            // In the air and after a long way it is where it is; on the
+            // ground it comes to its height in a few frames.
+            self.height[i] = if b.air || gap.abs() > 0.7 || dt <= 0.0 {
+                z
+            } else {
+                z - gap * libm::expf(-dt / 55.0)
+            };
+            let want = if b.ducked { 1.0 } else { 0.0 };
+            let k = if dt <= 0.0 {
+                0.0
+            } else {
+                libm::expf(-dt / 60.0)
+            };
+            self.low[i] = want + (self.low[i] - want) * k;
+            if b.air && !self.was_air[i] {
+                self.off_at[i] = now;
+            }
+            if !b.air && self.was_air[i] {
+                self.down_at[i] = now;
+            }
+            self.was_air[i] = b.air;
+        }
+        self.bodies = bodies;
+        self.at = room;
+        // How each moves: from where it is drawn now and was a frame ago.
+        for (i, body) in bodies.iter().enumerate() {
+            let fig = &self.world.fig[i];
+            let at = self.drawn(i, room);
+            let alive = fig.present && fig.alive();
+            let p = &mut self.pace[i];
+            let d = [at[0] - p.was[0], at[1] - p.was[1], at[2] - p.was[2]];
+            let far = d[0] * d[0] + d[2] * d[2] > 4.0;
+            if dt <= 0.0 || far || !fig.present {
+                // Not a move: a new round, a new room, a long pause.
+                p.vel = [0.0; 2];
+                p.rise = 0.0;
+                p.air = if body.air { 1.0 } else { 0.0 };
+            } else {
+                let k = libm::expf(-dt / 80.0);
+                let v = [d[0] / dt * 1000.0, d[2] / dt * 1000.0];
+                p.vel = [v[0] + (p.vel[0] - v[0]) * k, v[1] + (p.vel[1] - v[1]) * k];
+                let rise = d[1] / dt * 1000.0;
+                p.rise = rise + (p.rise - rise) * libm::expf(-dt / 40.0);
+                let air = if body.air { 1.0 } else { 0.0 };
+                p.air = air + (p.air - air) * libm::expf(-dt / 70.0);
+                let step = libm::sqrtf(d[0] * d[0] + d[2] * d[2]);
+                p.stride = (p.stride + step * crate::rig::turn_per_metre(p.speed(), self.low[i]))
+                    % core::f32::consts::TAU;
+            }
+            p.was = at;
+            if p.alive && !alive && fig.present {
+                p.out_at = now;
+            }
+            if !p.alive && !alive {
+                // Out before the page saw it: it lies already.
+                p.out_at = p.out_at.min(now - 10_000);
+            }
+            p.alive = alive;
+        }
+    }
+
+    /// The body of figure `i` at the room's `at`: the frame's own when
+    /// `at` is the frame's moment.
+    pub fn body(&self, i: usize, at: i64) -> Body {
+        if at == self.at {
+            self.bodies[i]
+        } else if i == usize::from(self.you) {
+            self.my_body(at)
+        } else {
+            self.course_body(i, at)
+        }
+    }
+
     /// Let go of what has shown long enough.
     pub fn age(&mut self, now: i64, dt: f32) {
         self.tracers.retain(|t| now - t.since < TRACER_MS);
@@ -505,33 +676,37 @@ impl Client {
 
     // ---- where things are --------------------------------------------------
 
-    /// Where figure `i` is at the room's `at` by its course.
-    fn course_pos(&self, i: usize, at: i64) -> P {
-        let f = &self.world.fig[i];
-        let c = f.course;
-        self.ground().walk(c.p, c.d, (at - c.t).max(0))
+    /// The body figure `i` is at the room's `at` by its course.
+    fn course_body(&self, i: usize, at: i64) -> Body {
+        let c = self.world.fig[i].course;
+        self.ground().walk(c.b, &c.w, (at - c.t).max(0))
     }
 
-    /// Where figure `i` is drawn at the room's `at`, in metres: x and the
-    /// rules' y, glided.
-    pub fn drawn(&self, i: usize, at: i64) -> [f32; 2] {
-        if i == usize::from(self.you) {
-            return self.my_drawn(at);
-        }
-        let p = self.course_pos(i, at);
+    /// Where figure `i` is drawn at the room's `at`, in metres: x, how
+    /// high its feet are, and the rules' y; glided.
+    pub fn drawn(&self, i: usize, at: i64) -> [f32; 3] {
+        let p = self.body(i, at).p;
+        let slip = if i == usize::from(self.you) {
+            self.mend
+        } else {
+            self.slip[i]
+        };
         [
-            m(i64::from(p.0)) + self.slip[i][0],
-            m(i64::from(p.1)) + self.slip[i][1],
+            m(i64::from(p.0)) + slip[0],
+            self.height[i],
+            m(i64::from(p.1)) + slip[1],
         ]
     }
 
     /// The player's own figure, drawn.
-    pub fn my_drawn(&self, at: i64) -> [f32; 2] {
-        let p = self.my_pos(at);
-        [
-            m(i64::from(p.0)) + self.mend[0],
-            m(i64::from(p.1)) + self.mend[1],
-        ]
+    pub fn my_drawn(&self, at: i64) -> [f32; 3] {
+        self.drawn(usize::from(self.you).min(SLOTS - 1), at)
+    }
+
+    /// How high above its feet figure `i`'s eye is drawn, in metres.
+    pub fn eye_height(&self, i: usize) -> f32 {
+        let (up, down) = (m(shot::EYE), m(shot::EYE_DUCKED));
+        up + (down - up) * self.low[i]
     }
 
     /// The muzzle of figure `i`, roughly: in front of its eye.
@@ -540,20 +715,24 @@ impl Client {
         let f = &self.world.fig[i];
         let (x, z) = trig::flat(f.yaw);
         let k = 0.5 / trig::ONE as f32;
-        [p[0] + x as f32 * k, 1.42, p[1] + z as f32 * k]
+        [
+            p[0] + x as f32 * k,
+            p[1] + self.eye_height(i) - 0.18,
+            p[2] + z as f32 * k,
+        ]
     }
 
-    /// Where the player's own figure is at the room's `at`: the room's
-    /// last course for it, walked through every move the room has not
-    /// taken yet, as the room will walk it.
-    pub fn my_pos(&self, at: i64) -> P {
+    /// The body the player's own figure is at the room's `at`: the room's
+    /// last course for it, taken through every move the room has not
+    /// taken yet, as the room will take it.
+    pub fn my_body(&self, at: i64) -> Body {
         let w = &self.world;
         let Some(f) = w.me() else {
-            return (0, 0);
+            return Body::REST;
         };
         let ground = self.ground();
-        let speed = speed_of(self.weapon(), self.walking, self.scoped);
         let alive = f.alive();
+        let wid = self.weapon();
         // From when it may walk: after the freeze, and never outside a
         // round.
         let from = match w.phase {
@@ -562,32 +741,55 @@ impl Client {
             _ => i64::MAX,
         };
         let c = f.course;
-        // The step it wants from each moment on: the room's course first.
+        // What it wants from each moment on: the room's course first. In
+        // the freeze the room's course stands still, and walks as the
+        // keys were when the freeze ends.
         let first = if w.phase == Phase::Freeze {
-            if f.has(flag::MOVING) {
-                step_of(f.dir, speed)
-            } else {
-                (0, 0)
-            }
+            want_of(
+                wid,
+                f.dir,
+                f.has(flag::MOVING) && alive,
+                f.has(flag::WALKING),
+                self.scoped,
+                c.w.duck,
+            )
         } else {
-            c.d
+            c.w
         };
-        let mut wants: Vec<(i64, P)> = Vec::with_capacity(8);
-        wants.push((c.t, first));
+        let mut wants: Vec<(i64, Want, bool)> = Vec::with_capacity(8);
+        wants.push((c.t, first, false));
         let mut last = c.t.max(w.mine.settled);
         for input in &self.queue {
-            if let Input::Move { t, dir, moving, .. } = *input {
+            if let Input::Move {
+                t,
+                dir,
+                moving,
+                walking,
+                duck,
+                jump,
+                ..
+            } = *input
+            {
                 let t = t.max(last).max(w.now - arena_rules::LAG).min(at.max(c.t));
                 last = t;
-                let d = if moving && alive {
-                    step_of(dir, speed)
-                } else {
-                    (0, 0)
-                };
-                wants.push((t, d));
+                let want = want_of(
+                    wid,
+                    dir,
+                    moving && alive,
+                    walking,
+                    self.scoped,
+                    duck && alive,
+                );
+                wants.push((t, want, jump && alive));
             }
         }
-        walk_wanting(&ground, c.p, &wants, from, at)
+        walk_wanting(&ground, c.b, &wants, from, at)
+    }
+
+    /// Where the player's own figure is at the room's `at`.
+    #[cfg(test)]
+    pub fn my_pos(&self, at: i64) -> P {
+        self.my_body(at).p
     }
 
     // ---- what the player does ------------------------------------------------
@@ -605,9 +807,21 @@ impl Client {
     }
 
     /// The keys ask to go `forward` (−1, 0, 1) and `right`, walking or
-    /// running. A change is a move, stamped with the room's time.
-    pub fn keys(&mut self, now: i64, forward: i32, right: i32, walking: bool) {
-        let moving = (forward != 0 || right != 0) && self.alive();
+    /// running, ducking or not; with `jump`, to leave the ground now. A
+    /// change is a move, stamped with the room's time.
+    pub fn keys(
+        &mut self,
+        now: i64,
+        (forward, right): (i32, i32),
+        walking: bool,
+        duck: bool,
+        jump: bool,
+    ) {
+        let alive = self.alive();
+        let moving = (forward != 0 || right != 0) && alive;
+        let duck = duck && alive;
+        // A jump only from the ground, as the page has it.
+        let jump = jump && alive && !self.my_body(self.room_now(now)).air;
         // The direction of the keys, turned by the way the player faces.
         let rel = match (forward, right) {
             (1, 0) => 0.0,
@@ -624,11 +838,12 @@ impl Client {
         let dir = (((a + 128.0) as i64 >> 8) & 255) as u8;
         let dir = if moving { dir } else { self.dir };
         let changed_dir = moving && dir != self.dir;
-        let big = moving != self.moving || walking != self.walking;
+        let big = moving != self.moving || walking != self.walking || duck != self.duck || jump;
         if big || (changed_dir && now - self.move_sent >= MOVE_EVERY) {
             self.dir = dir;
             self.moving = moving;
             self.walking = walking;
+            self.duck = duck;
             self.move_sent = now;
             let t = self.room_now(now);
             self.push(|seq| Input::Move {
@@ -637,7 +852,10 @@ impl Client {
                 dir,
                 moving,
                 walking,
+                duck,
+                jump,
             });
+            self.at = i64::MIN;
         }
     }
 
@@ -710,8 +928,7 @@ impl Client {
         let y = (i32::from(yaw) + kick.0) as u16;
         let p = (i32::from(pitch) + kick.1).clamp(-15_000, 15_000) as i16;
         let d = trig::dir(y, p);
-        let me = self.my_pos(room);
-        let eye = (i64::from(me.0), i64::from(me.1), shot::EYE);
+        let eye = shot::eye_of(&self.my_body(room));
         let end = shot::ray_ground(&self.ground(), eye, d, i64::from(w.reach))
             .unwrap_or(shot::Frac::ZERO)
             .at(eye, d);
@@ -740,6 +957,7 @@ impl Client {
     /// and down a little.
     pub fn muzzle(&self, room: i64) -> [f32; 3] {
         let p = self.my_drawn(room);
+        let up = self.eye_height(usize::from(self.you).min(SLOTS - 1));
         let yaw = self.yaw as f32 / 65_536.0 * core::f32::consts::TAU;
         let pitch = self.pitch as f32 / 65_536.0 * core::f32::consts::TAU;
         let (sy, cy) = (libm::sinf(yaw), libm::cosf(yaw));
@@ -747,8 +965,8 @@ impl Client {
         let ahead = 0.6;
         [
             p[0] + sy * cp * ahead + cy * 0.12,
-            1.6 + sp * ahead - 0.12,
-            p[1] + cy * cp * ahead - sy * 0.12,
+            p[1] + up + sp * ahead - 0.12,
+            p[2] + cy * cp * ahead - sy * 0.12,
         ]
     }
 
@@ -808,7 +1026,7 @@ impl Client {
 
     fn moving_again(&mut self, now: i64) {
         if self.moving {
-            let (dir, moving, walking) = (self.dir, self.moving, self.walking);
+            let (dir, moving, walking, duck) = (self.dir, self.moving, self.walking, self.duck);
             let t = self.room_now(now);
             self.push(|seq| Input::Move {
                 seq,
@@ -816,6 +1034,8 @@ impl Client {
                 dir,
                 moving,
                 walking,
+                duck,
+                jump: false,
             });
         }
     }
@@ -846,21 +1066,21 @@ impl Client {
     /// turn: the crosshair opens with it.
     pub fn spread(&self, room: i64) -> f32 {
         let wid = self.weapon();
-        let w = weapons::get(wid);
-        let mut s = f32::from(w.spread);
-        if wid == weapons::SNIPER && self.scoped {
-            s = f32::from(weapons::SCOPED_SPREAD);
-        }
-        let moving = if self.moving && self.alive() {
-            speed_of(wid, self.walking, self.scoped) as f32 / w.speed.max(1) as f32
+        let b = self.body(usize::from(self.you).min(SLOTS - 1), room);
+        let speed = if self.moving && self.alive() {
+            let d = want_of(wid, self.dir, true, self.walking, self.scoped, false).d
+                [usize::from(b.ducked)];
+            libm::sqrtf((d.0 * d.0 + d.1 * d.1) as f32) as i32
         } else {
-            0.0
+            0
         };
-        s += f32::from(w.running) * moving;
-        if room - self.last_fire <= i64::from(w.interval) + weapons::SETTLE_MS {
-            s += f32::from(w.burst) * f32::from(self.burst.min(10));
-        }
-        s
+        let w = weapons::get(wid);
+        let burst = if room - self.last_fire <= i64::from(w.interval) + weapons::SETTLE_MS {
+            self.burst
+        } else {
+            0
+        };
+        weapons::spread(wid, self.scoped, speed, burst, b.ducked, b.air) as f32
     }
 }
 
@@ -869,18 +1089,37 @@ fn wrap(a: f64) -> f64 {
     a - 65_536.0 * libm::floor(a / 65_536.0)
 }
 
-/// Walk from `p` along a list of wanted steps, each from its moment on
-/// (the first at the start), until `at`; no step is taken before `from`.
-pub fn walk_wanting(ground: &Ground<'_>, mut p: P, wants: &[(i64, P)], from: i64, at: i64) -> P {
-    for (k, &(t, d)) in wants.iter().enumerate() {
-        let end = wants.get(k + 1).map_or(at, |&(t, _)| t).min(at);
-        let start = t.max(from);
-        if end > start {
-            p = ground.walk(p, d, end - start);
+/// Take a body through a list of what was wanted of it, each from its
+/// moment on (the first at the start) and some with a jump at that
+/// moment, until `at`; before `from` it does not walk or jump, though it
+/// ducks and falls.
+pub fn walk_wanting(
+    ground: &Ground<'_>,
+    mut b: Body,
+    wants: &[(i64, Want, bool)],
+    from: i64,
+    at: i64,
+) -> Body {
+    for (k, &(t, want, jump)) in wants.iter().enumerate() {
+        let end = wants.get(k + 1).map_or(at, |&(t, _, _)| t).min(at);
+        if jump && t >= from {
+            b.jump();
+        }
+        let still = Want {
+            d: [(0, 0); 2],
+            ..want
+        };
+        // The stretch before `from`, standing, and the rest.
+        let turn = from.clamp(t, end.max(t));
+        if turn > t {
+            b = ground.walk(b, &still, turn - t);
+        }
+        if end > turn {
+            b = ground.walk(b, &want, end - turn);
         }
         if end >= at {
             break;
         }
     }
-    p
+    b
 }

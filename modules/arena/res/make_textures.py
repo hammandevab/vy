@@ -281,11 +281,111 @@ def sky(u, v, x, y):
 
 
 def cloth(u, v, x, y):
-    weave = 0.92 + 0.08 * ((x // 2 + y // 2) % 2)
-    c = mul((214, 214, 214), weave * (0.86 + 0.2 * fbm(u, v, 16, 3, 121)))
+    # Pale: the clothes have their own colours, and this is their weave,
+    # their folds and their seams.
+    weave = 0.95 + 0.05 * ((x // 2 + y // 2) % 2)
+    fold = 0.9 + 0.14 * fbm(u, v, 8, 3, 121)
+    c = mul((250, 250, 250), weave * fold)
     if y % 64 in (0, 1):
-        c = mul(c, 0.8)
+        c = mul(c, 0.84)
     return c
+
+
+# ---- wood, paving, the walls of houses ---------------------------------------
+
+def wood(u, v, x, y):
+    # Planks along u, eight to the image, their ends staggered.
+    ph = 32
+    row = y // ph
+    off = (row * 97) % N
+    bx = (x + off) % N
+    plank = bx // 128
+    tone = 0.82 + 0.26 * rnd(plank, row, 131)
+    grain = 0.5 + 0.5 * math.sin((v * 96 + 5 * fbm(u * 0.25, v, 16, 3, 133) + row * 1.7) * math.pi)
+    base = mix((150, 108, 66), (172, 130, 84), rnd(plank, row, 135))
+    c = mul(base, tone * (0.8 + 0.2 * grain))
+    knot = fbm(u, v, 8, 2, 137)
+    if knot > 0.8:
+        c = mul(c, 0.72)
+    if y % ph < 2 or bx % 128 < 2:
+        c = mul(c, 0.5)
+    elif y % ph == 2:
+        c = mul(c, 1.12)
+    # A nail at each end of a plank.
+    for nx in (8, 120):
+        if (bx % 128 - nx) ** 2 + (y % ph - 16) ** 2 < 5:
+            c = (70, 62, 54)
+    return c
+
+
+def paving(u, v, x, y):
+    # Slabs, four by four, a little unlike each other, worn at the joints.
+    cell = 64
+    cx, cy = x // cell, y // cell
+    inx, iny = x % cell, y % cell
+    tone = 0.84 + 0.22 * rnd(cx, cy, 141)
+    base = mix((176, 168, 154), (150, 150, 148), rnd(cx, cy, 143))
+    c = mul(base, tone * (0.86 + 0.22 * fbm(u, v, 16, 4, 145)))
+    edge = min(inx, iny, cell - 1 - inx, cell - 1 - iny)
+    if edge < 2:
+        c = mul((84, 80, 74), 0.9 + 0.2 * fbm(u, v, 32, 2, 147))
+    elif edge < 4:
+        c = mul(c, 0.86)
+    if fbm(u, v, 8, 3, 149) > 0.7:
+        c = mul(c, 0.88)
+    return c
+
+
+def house(wall, frame, shutter, band):
+    """The wall of a house, a storey of three metres to the image: `wall`
+    with a window in the middle, a sill under it and a band at its foot."""
+    def f(u, v, x, y):
+        c = wall(u, v, x, y)
+        # The window: 1.1 m wide, from 1.0 to 2.4 m over the floor.
+        x0, x1, y0, y1 = 81, 175, 51, 171
+        if y >= N - 9:
+            # The band between the storeys.
+            k = 1.08 if y < N - 6 else 0.8
+            return mul(band, k * (0.9 + 0.15 * fbm(u, v, 16, 3, 151)))
+        if shutter and y0 - 2 <= y <= y1 + 2 and (x0 - 27 <= x < x0 - 4 or x1 + 4 < x <= x1 + 27):
+            # Shutters, open against the wall: slats, and a frame.
+            sx = x - (x0 - 27) if x < x0 else x - (x1 + 5)
+            k = 0.82 + 0.2 * ((y // 5) % 2)
+            if sx < 2 or sx > 20 or y < y0 or y > y1:
+                k = 0.7
+            return mul(shutter, k * (0.9 + 0.15 * fbm(u, v, 16, 3, 153)))
+        if x0 - 8 <= x <= x1 + 8 and y1 < y <= y1 + 9:
+            # The sill, lit from above.
+            return mul(band, 1.12 if y < y1 + 4 else 0.7)
+        if x0 - 5 <= x <= x1 + 5 and y0 - 9 <= y < y0 - 4:
+            # The lintel.
+            return mul(band, 0.95)
+        if x0 - 4 <= x <= x1 + 4 and y0 - 4 <= y <= y1:
+            inside = x0 <= x <= x1 and y0 <= y <= y1 - 1
+            mx = abs(x - (x0 + x1) // 2) < 2
+            my = abs(y - (y0 + (y1 - y0) // 3)) < 2
+            if not inside or mx or my:
+                return mul(frame, 0.92 + 0.1 * fbm(u, v, 32, 2, 155))
+            # Glass: the sky in it, darker downwards, a curtain's edge
+            # and a streak of light across.
+            t = (y - y0) / (y1 - y0)
+            c = mix((92, 122, 150), (34, 44, 58), t)
+            if (x - x0) + (y - y0) * 0.6 > 60 and (x - x0) + (y - y0) * 0.6 < 74:
+                c = mix(c, (190, 210, 226), 0.35)
+            if x - x0 < 12 or x1 - x < 12:
+                c = mix(c, (214, 206, 190), 0.55 * (1 - t * 0.5))
+            if x - x0 < 3 or y - y0 < 3:
+                c = mul(c, 0.6)
+            return c
+        # The wall is darker under the sill, where rain has run.
+        if x0 <= x <= x1 and y1 + 9 < y < y1 + 40:
+            c = mul(c, 0.94)
+        return c
+    return f
+
+
+house_plaster = house(plaster, (236, 232, 222), (74, 110, 96), (196, 186, 168))
+house_brick = house(brick, (232, 228, 220), None, (188, 180, 166))
 
 
 IMAGES = [
@@ -302,6 +402,10 @@ IMAGES = [
     ("metal.png", metal),
     ("sky.png", sky),
     ("cloth.png", cloth),
+    ("wood.png", wood),
+    ("paving.png", paving),
+    ("house_plaster.png", house_plaster),
+    ("house_brick.png", house_brick),
 ]
 
 if __name__ == "__main__":

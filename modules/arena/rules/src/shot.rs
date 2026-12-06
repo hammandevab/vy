@@ -6,25 +6,80 @@
 //! test is exact in whole numbers; `t` is a fraction, and two of them are
 //! compared without dividing.
 
-use crate::geo::{isqrt128, Ground, Solid, M, P};
+use crate::geo::{isqrt128, Body, Ground, Solid, M};
 use crate::trig::ONE;
 use crate::weapons::{Weapon, FLOOR};
 
 /// A point in the world: x and y on the floor, z up, in units.
 pub type V = (i64, i64, i64);
 
-/// How high a figure's eye is.
+/// How high a figure's eye is above its feet, standing and ducking.
 pub const EYE: i64 = 160 * M as i64 / 100;
-/// The body: a standing cylinder of this radius from the floor up.
+pub const EYE_DUCKED: i64 = 110 * M as i64 / 100;
+/// The body: a standing cylinder of this radius from the feet up.
 pub const BODY_R: i64 = 30 * M as i64 / 100;
-pub const BODY_TOP: i64 = 142 * M as i64 / 100;
-/// The head: a ball of this radius about this height.
+/// The head: a ball of this radius.
 pub const HEAD_R: i64 = 16 * M as i64 / 100;
-pub const HEAD_Z: i64 = 162 * M as i64 / 100;
-/// Below this height a hit on the body is in the legs.
-pub const LEGS: i64 = 80 * M as i64 / 100;
-/// Below this, and not in the legs, in the stomach.
-pub const STOMACH: i64 = 105 * M as i64 / 100;
+
+/// How a figure is built for a shot, above its feet: the top of the
+/// body, the middle of the head, and the heights below which a hit on
+/// the body is in the legs and, not in the legs, in the stomach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Build {
+    pub top: i64,
+    pub head: i64,
+    pub legs: i64,
+    pub stomach: i64,
+}
+
+/// Standing.
+pub const UP: Build = Build {
+    top: 142 * M as i64 / 100,
+    head: 162 * M as i64 / 100,
+    legs: 80 * M as i64 / 100,
+    stomach: 105 * M as i64 / 100,
+};
+
+/// Ducking: the legs folded, the head half a metre lower.
+pub const DOWN: Build = Build {
+    top: 94 * M as i64 / 100,
+    head: 112 * M as i64 / 100,
+    legs: 40 * M as i64 / 100,
+    stomach: 62 * M as i64 / 100,
+};
+
+/// The build of a body.
+pub fn build(b: &Body) -> &'static Build {
+    if b.ducked {
+        &DOWN
+    } else {
+        &UP
+    }
+}
+
+/// Where a body's eye is.
+pub fn eye_of(b: &Body) -> V {
+    let up = if b.ducked { EYE_DUCKED } else { EYE };
+    (i64::from(b.p.0), i64::from(b.p.1), i64::from(b.z) + up)
+}
+
+/// The middle of a body's head, and of its chest.
+pub fn head_of(b: &Body) -> V {
+    (
+        i64::from(b.p.0),
+        i64::from(b.p.1),
+        i64::from(b.z) + build(b).head,
+    )
+}
+
+pub fn chest_of(b: &Body) -> V {
+    let k = build(b);
+    (
+        i64::from(b.p.0),
+        i64::from(b.p.1),
+        i64::from(b.z) + (k.stomach + k.top) / 2,
+    )
+}
 
 /// Where on a figure a shot hit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,19 +277,28 @@ fn ray_cylinder(o: V, d: (i32, i32, i32), c: (i64, i64), r: i64, z0: i64, z1: i6
     best
 }
 
-/// Where a ray meets a figure standing at `at`, and where on it.
-pub fn ray_figure(o: V, d: (i32, i32, i32), at: P) -> Option<(Frac, Zone)> {
-    let (fx, fy) = (i64::from(at.0), i64::from(at.1));
-    let head = ray_ball(o, d, (fx, fy, HEAD_Z), HEAD_R);
-    let body = ray_cylinder(o, d, (fx, fy), BODY_R, 0, BODY_TOP);
+/// Where a ray meets the figure that is the body `at`, and where on it.
+pub fn ray_figure(o: V, d: (i32, i32, i32), at: &Body) -> Option<(Frac, Zone)> {
+    let (fx, fy, fz) = (i64::from(at.p.0), i64::from(at.p.1), i64::from(at.z));
+    let k = build(at);
+    // Far to the side of its line, a shot meets nothing of it.
+    let reach = BODY_R + HEAD_R;
+    let (px, py) = (fx - o.0, fy - o.1);
+    let cross = (i128::from(px) * i128::from(d.1) - i128::from(py) * i128::from(d.0)).abs();
+    let flat = i128::from(d.0) * i128::from(d.0) + i128::from(d.1) * i128::from(d.1);
+    if cross * cross > i128::from(reach) * i128::from(reach) * flat {
+        return None;
+    }
+    let head = ray_ball(o, d, (fx, fy, fz + k.head), HEAD_R);
+    let body = ray_cylinder(o, d, (fx, fy), BODY_R, fz, fz + k.top);
     match (head, body) {
         (Some(h), Some(b)) if h.le(b) => Some((h, Zone::Head)),
         (Some(h), None) => Some((h, Zone::Head)),
         (_, Some(b)) => {
-            let z = b.at(o, d).2;
-            let zone = if z < LEGS {
+            let z = b.at(o, d).2 - fz;
+            let zone = if z < k.legs {
                 Zone::Legs
-            } else if z < STOMACH {
+            } else if z < k.stomach {
                 Zone::Stomach
             } else {
                 Zone::Chest

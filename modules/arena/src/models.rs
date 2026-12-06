@@ -7,7 +7,7 @@
 //! laid on it in metres of the world, so that the bricks of a long wall
 //! are as big as those of a short one.
 
-use crate::math::{cos, sin, V3};
+use crate::math::{cos, cross, dot, sin, sub, V3};
 use arena_rules::geo::{Solid, M};
 use vy_sdk::m3::Model;
 
@@ -40,6 +40,11 @@ pub enum Lay {
     World { tile: f32 },
     /// Once on every face, whatever its size.
     Each,
+    /// A wall with windows: upwards one image every `tile` metres, a
+    /// storey; along a wall a whole number of images, so that no window
+    /// is cut by a corner. A wall too short for a window shows the
+    /// image's edge, which has none.
+    Fit { tile: f32 },
 }
 
 /// A box from `lo` to `hi`, every face painted; `bottom` with its
@@ -50,7 +55,7 @@ pub fn cuboid(m: &mut Model, lo: V3, hi: V3, lay: Lay, c: Rgb, bottom: bool) {
     let [x1, y1, z1] = hi;
     let uv = |a0: f32, a1: f32, b0: f32, b1: f32| -> [[f32; 2]; 4] {
         match lay {
-            Lay::World { tile } => [
+            Lay::World { tile } | Lay::Fit { tile } => [
                 [a0 / tile, -b0 / tile],
                 [a0 / tile, -b1 / tile],
                 [a1 / tile, -b1 / tile],
@@ -59,12 +64,18 @@ pub fn cuboid(m: &mut Model, lo: V3, hi: V3, lay: Lay, c: Rgb, bottom: bool) {
             Lay::Each => [[0.0, 1.0], [0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
         }
     };
-    // Top.
+    // Top and bottom: the image in metres of the world, or once.
+    let flat = |x: f32, z: f32| -> [f32; 2] {
+        match lay {
+            Lay::World { tile } | Lay::Fit { tile } => [x / tile, z / tile],
+            Lay::Each => [(x - x0) / (x1 - x0), (z - z0) / (z1 - z0)],
+        }
+    };
     face(
         m,
         [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
         [0.0, 1.0, 0.0],
-        uv(z0, z1, x0, x1),
+        [flat(x0, z0), flat(x0, z1), flat(x1, z1), flat(x1, z0)],
         c,
     );
     if bottom {
@@ -72,13 +83,13 @@ pub fn cuboid(m: &mut Model, lo: V3, hi: V3, lay: Lay, c: Rgb, bottom: bool) {
             m,
             [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]],
             [0.0, -1.0, 0.0],
-            uv(z0, z1, x0, x1),
+            [flat(x0, z1), flat(x0, z0), flat(x1, z0), flat(x1, z1)],
             c,
         );
     }
     // The sides, in two bands where the box stands on the floor: the
     // foot shaded, the rest as it is.
-    let foot = if y0 <= 0.0 && matches!(lay, Lay::World { .. }) {
+    let foot = if y0 <= 0.0 && !matches!(lay, Lay::Each) {
         (y1 - y0).min(0.7)
     } else {
         0.0
@@ -89,6 +100,17 @@ pub fn cuboid(m: &mut Model, lo: V3, hi: V3, lay: Lay, c: Rgb, bottom: bool) {
         (u16::from(c[2]) * 3 / 5) as u8,
     ];
     let side = |m: &mut Model, a: V3, b: V3, n: V3, ua: f32, ub: f32| {
+        let (ua, ub) = match lay {
+            Lay::Fit { tile } => {
+                let l = ub - ua;
+                if l < 0.2 * tile {
+                    (0.0, l)
+                } else {
+                    (0.0, libm::roundf(l / tile).max(1.0) * tile)
+                }
+            }
+            _ => (ua, ub),
+        };
         // From corner a (low) to corner b (low) along the face; up is y.
         let band = |m: &mut Model, ya: f32, yb: f32, ca: Rgb, cb: Rgb| {
             let p = [
@@ -118,21 +140,240 @@ pub fn cuboid(m: &mut Model, lo: V3, hi: V3, lay: Lay, c: Rgb, bottom: bool) {
     side(m, [x1, y0, z1], [x1, y0, z0], [1.0, 0.0, 0.0], -z1, -z0);
 }
 
-/// A solid of the rules in metres of the world: x stays x, the rules' y
-/// is the world's z and their z is up.
-pub fn bounds(s: &Solid) -> (V3, V3) {
-    (
-        [metres(s.x0), metres(s.z0), metres(s.y0)],
-        [metres(s.x1), metres(s.z1), metres(s.y1)],
-    )
+/// A flat four-sided face with a colour at each corner.
+fn quad(m: &mut Model, p: [V3; 4], n: V3, uv: [[f32; 2]; 4], c: [Rgb; 4]) {
+    let i = [0, 1, 2, 3].map(|k| corner(m, p[k], n, uv[k], c[k]));
+    m.triangle(i[0], i[1], i[2]);
+    m.triangle(i[0], i[2], i[3]);
 }
 
-/// One model of every solid of one look.
-pub fn solids(all: &[Solid], look: u8, lay: Lay) -> Model {
+/// A rectangle on a face: from (a0, b0) to (a1, b1), in the rules' units.
+type Part = (i32, i32, i32, i32);
+
+/// Take `c` out of every rectangle of `parts`: what is left of each is
+/// up to four rectangles.
+fn cut(parts: &mut alloc::vec::Vec<Part>, c: Part) {
+    let mut out = alloc::vec::Vec::with_capacity(parts.len() + 3);
+    for &(a0, b0, a1, b1) in parts.iter() {
+        let (x0, y0, x1, y1) = (a0.max(c.0), b0.max(c.1), a1.min(c.2), b1.min(c.3));
+        if x0 >= x1 || y0 >= y1 {
+            out.push((a0, b0, a1, b1));
+            continue;
+        }
+        if b0 < y0 {
+            out.push((a0, b0, a1, y0));
+        }
+        if y1 < b1 {
+            out.push((a0, y1, a1, b1));
+        }
+        if a0 < x0 {
+            out.push((a0, y0, x0, y1));
+        }
+        if x1 < a1 {
+            out.push((x1, y0, a1, y1));
+        }
+    }
+    *parts = out;
+}
+
+/// The part `r` (along the wall, and up) of a side of the solid `s`: the
+/// side across `axis` (0 the rules' x, 1 their y) that faces the way of
+/// `sign`. A wall that stands on the floor is darker at its foot, as
+/// light reaches less of it there.
+fn wall(m: &mut Model, s: &Solid, axis: usize, sign: i32, r: Part, lay: Lay) {
+    let (a0, z0, a1, z1) = r;
+    let plane = metres(match (axis, sign > 0) {
+        (0, false) => s.x0,
+        (0, true) => s.x1,
+        (_, false) => s.y0,
+        (_, true) => s.y1,
+    });
+    let n: V3 = if axis == 0 {
+        [sign as f32, 0.0, 0.0]
+    } else {
+        [0.0, 0.0, sign as f32]
+    };
+    // The image runs the way that does not mirror it.
+    let k: f32 = if (axis == 1) == (sign > 0) { 1.0 } else { -1.0 };
+    let (f0, f1) = if axis == 0 {
+        (s.y0, s.y1)
+    } else {
+        (s.x0, s.x1)
+    };
+    let len = metres(f1 - f0);
+    let start = if k > 0.0 { metres(f0) } else { -metres(f1) };
+    let u_of = |a: f32| -> f32 {
+        let along = k * a - start;
+        match lay {
+            Lay::World { tile } => k * a / tile,
+            Lay::Each => along / len,
+            Lay::Fit { tile } => {
+                if len < 0.2 * tile {
+                    along / tile
+                } else {
+                    along / len * libm::roundf(len / tile).max(1.0)
+                }
+            }
+        }
+    };
+    let v_of = |y: f32| -> f32 {
+        match lay {
+            Lay::Each => 1.0 - (y - metres(s.z0)) / metres(s.z1 - s.z0),
+            Lay::World { tile } | Lay::Fit { tile } => -y / tile,
+        }
+    };
+    let (ua, ub) = if k > 0.0 {
+        (metres(a0), metres(a1))
+    } else {
+        (metres(a1), metres(a0))
+    };
+    let at = |a: f32, y: f32| -> V3 {
+        if axis == 0 {
+            [plane, y, a]
+        } else {
+            [a, y, plane]
+        }
+    };
+    let mut band = |ya: f32, yb: f32, ca: Rgb, cb: Rgb| {
+        quad(
+            m,
+            [at(ua, ya), at(ua, yb), at(ub, yb), at(ub, ya)],
+            n,
+            [
+                [u_of(ua), v_of(ya)],
+                [u_of(ua), v_of(yb)],
+                [u_of(ub), v_of(yb)],
+                [u_of(ub), v_of(ya)],
+            ],
+            [ca, cb, cb, ca],
+        );
+    };
+    let (y0, y1) = (metres(z0), metres(z1));
+    let foot = if z0 == 0 && !matches!(lay, Lay::Each) {
+        (y1 - y0).min(0.7)
+    } else {
+        0.0
+    };
+    if foot > 0.0 {
+        band(y0, y0 + foot, [153, 153, 153], WHITE);
+        if y1 > y0 + foot {
+            band(y0 + foot, y1, WHITE, WHITE);
+        }
+    } else {
+        band(y0, y1, WHITE, WHITE);
+    }
+}
+
+/// The part `r` (the rules' x and y) of the top or the underside of the
+/// solid `s`, at the height `z`.
+fn level(m: &mut Model, s: &Solid, r: Part, z: i32, up: bool, lay: Lay) {
+    let (x0, z0, x1, z1) = (metres(r.0), metres(r.1), metres(r.2), metres(r.3));
+    let y = metres(z);
+    let uv = |x: f32, zw: f32| -> [f32; 2] {
+        match lay {
+            Lay::World { tile } | Lay::Fit { tile } => [x / tile, zw / tile],
+            Lay::Each => [
+                (x - metres(s.x0)) / metres(s.x1 - s.x0),
+                (zw - metres(s.y0)) / metres(s.y1 - s.y0),
+            ],
+        }
+    };
+    quad(
+        m,
+        [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]],
+        [0.0, if up { 1.0 } else { -1.0 }, 0.0],
+        [uv(x0, z0), uv(x0, z1), uv(x1, z1), uv(x1, z0)],
+        [WHITE; 4],
+    );
+}
+
+/// One model of every solid of one look among `all`, on a floor of
+/// `2·hx` by `2·hy`. Only what can be seen is in it: not the part of a
+/// face that another solid stands against (most of each step of a
+/// stair), and not the faces that look away from the floor at its edge.
+/// What is not there is not drawn, and casts no shadow twice.
+pub fn solids(all: &[Solid], look: u8, lay: Lay, hx: i32, hy: i32) -> Model {
     let mut m = Model::new();
-    for s in all.iter().filter(|s| s.look == look) {
-        let (lo, hi) = bounds(s);
-        cuboid(&mut m, lo, hi, lay, WHITE, lo[1] > 0.0);
+    for (i, s) in all.iter().enumerate() {
+        if s.look != look {
+            continue;
+        }
+        // Only what touches the solid can hide any of it.
+        let near: alloc::vec::Vec<&Solid> = all
+            .iter()
+            .enumerate()
+            .filter(|(j, t)| {
+                *j != i
+                    && t.x0 <= s.x1
+                    && t.x1 >= s.x0
+                    && t.y0 <= s.y1
+                    && t.y1 >= s.y0
+                    && t.z0 <= s.z1
+                    && t.z1 >= s.z0
+            })
+            .map(|(_, t)| t)
+            .collect();
+        for (axis, sign) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1)] {
+            let plane = match (axis, sign > 0) {
+                (0, false) => s.x0,
+                (0, true) => s.x1,
+                (_, false) => s.y0,
+                (_, true) => s.y1,
+            };
+            if sign * plane >= if axis == 0 { hx } else { hy } {
+                continue;
+            }
+            let (a0, a1) = if axis == 0 {
+                (s.y0, s.y1)
+            } else {
+                (s.x0, s.x1)
+            };
+            let mut parts = alloc::vec![(a0, s.z0, a1, s.z1)];
+            for t in near.iter() {
+                let (t0, t1) = if axis == 0 {
+                    (t.x0, t.x1)
+                } else {
+                    (t.y0, t.y1)
+                };
+                // What fills the space just outside the face hides it.
+                let covers = if sign > 0 {
+                    t0 <= plane && plane < t1
+                } else {
+                    t0 < plane && plane <= t1
+                };
+                if covers {
+                    let (b0, b1) = if axis == 0 {
+                        (t.y0, t.y1)
+                    } else {
+                        (t.x0, t.x1)
+                    };
+                    cut(&mut parts, (b0, t.z0, b1, t.z1));
+                }
+            }
+            for r in parts {
+                wall(&mut m, s, axis, sign, r, lay);
+            }
+        }
+        let mut top = alloc::vec![(s.x0, s.y0, s.x1, s.y1)];
+        for t in near.iter() {
+            if t.z0 <= s.z1 && s.z1 < t.z1 {
+                cut(&mut top, (t.x0, t.y0, t.x1, t.y1));
+            }
+        }
+        for r in top {
+            level(&mut m, s, r, s.z1, true, lay);
+        }
+        if s.z0 > 0 {
+            let mut under = alloc::vec![(s.x0, s.y0, s.x1, s.y1)];
+            for t in near.iter() {
+                if t.z0 < s.z0 && s.z0 <= t.z1 {
+                    cut(&mut under, (t.x0, t.y0, t.x1, t.y1));
+                }
+            }
+            for r in under {
+                level(&mut m, s, r, s.z0, false, lay);
+            }
+        }
     }
     m
 }
@@ -218,113 +459,449 @@ fn block(m: &mut Model, c: V3, s: V3, col: Rgb) {
     cuboid(m, lo, hi, Lay::World { tile: 0.5 }, col, true);
 }
 
-/// A ball of radius `r` about `c`.
-fn ball(m: &mut Model, c: V3, r: f32, around: usize, col: Rgb) {
-    let up = around / 2;
+/// A triangle whose front is towards `out`, whichever way its corners
+/// were given.
+fn tri_out(m: &mut Model, i: [u16; 3], p: [V3; 3], out: V3) {
+    let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+    if dot(n, out) >= 0.0 {
+        m.triangle(i[0], i[1], i[2]);
+    } else {
+        m.triangle(i[0], i[2], i[1]);
+    }
+}
+
+/// A round of a shape that is drawn round by round: where its middle is,
+/// how wide it is across its two ways, and its colour.
+#[derive(Clone, Copy)]
+struct Ring {
+    at: V3,
+    r: [f32; 2],
+    c: Rgb,
+}
+
+fn ring(y: f32, rx: f32, rz: f32, c: Rgb) -> Ring {
+    Ring {
+        at: [0.0, y, 0.0],
+        r: [rx, rz],
+        c,
+    }
+}
+
+/// A skin over rounds, each an oval of `sides` corners about its middle,
+/// one after the other along `axis` (1 up y, 2 along z): a limb, a body,
+/// a barrel. A round of no width closes an end. The skin is smooth: each
+/// corner faces out from the middle of its round, and along the shape
+/// where the shape narrows.
+fn loft(m: &mut Model, rings: &[Ring], sides: usize, axis: usize) {
     let base = m.vertices() as u16;
-    for j in 0..=up {
-        let a = j as f32 / up as f32 * (TAU / 2.0);
-        let (y, ring) = (cos(a), sin(a));
-        for i in 0..=around {
-            let b = i as f32 / around as f32 * TAU;
-            let n = [ring * sin(b), y, ring * cos(b)];
-            let p = [c[0] + r * n[0], c[1] + r * n[1], c[2] + r * n[2]];
+    let n = rings.len();
+    let mut pts: alloc::vec::Vec<V3> = alloc::vec::Vec::with_capacity(n * (sides + 1));
+    // The two ways across, for each axis the shape runs along.
+    let (ua, va) = if axis == 1 { (0, 2) } else { (0, 1) };
+    for (j, r) in rings.iter().enumerate() {
+        // How fast it narrows here, from the rounds before and after.
+        let (a, b) = (&rings[j.saturating_sub(1)], &rings[(j + 1).min(n - 1)]);
+        let along = b.at[axis] - a.at[axis];
+        let wide = (b.r[0] + b.r[1]) - (a.r[0] + a.r[1]);
+        let slope = if along.abs() > 1e-5 {
+            -(wide * 0.5) / along
+        } else {
+            0.0
+        };
+        for i in 0..=sides {
+            let t = i as f32 / sides as f32 * TAU;
+            let (su, sv) = (sin(t), cos(t));
+            let mut p = r.at;
+            p[ua] += r.r[0] * su;
+            p[va] += r.r[1] * sv;
+            let mut nrm = [0.0f32; 3];
+            nrm[ua] = su * r.r[1].max(1e-3);
+            nrm[va] = sv * r.r[0].max(1e-3);
+            let flat = libm::sqrtf(nrm[ua] * nrm[ua] + nrm[va] * nrm[va]).max(1e-6);
+            nrm[ua] /= flat;
+            nrm[va] /= flat;
+            nrm[axis] = slope;
+            if r.r[0] < 2e-3 && r.r[1] < 2e-3 {
+                // The end of it: it faces along the shape.
+                nrm = [0.0; 3];
+                nrm[axis] = if j == 0 {
+                    -along.signum()
+                } else {
+                    along.signum()
+                };
+                if along == 0.0 {
+                    nrm[axis] = 1.0;
+                }
+            }
+            let l = libm::sqrtf(dot(nrm, nrm)).max(1e-6);
+            let nrm = [nrm[0] / l, nrm[1] / l, nrm[2] / l];
             corner(
                 m,
                 p,
-                n,
-                [i as f32 / around as f32, j as f32 / up as f32],
-                col,
+                nrm,
+                [i as f32 / sides as f32 * 2.0, -r.at[axis] * 3.0],
+                r.c,
+            );
+            pts.push(p);
+        }
+    }
+    let w = sides + 1;
+    for j in 0..n - 1 {
+        for i in 0..sides {
+            let k = [
+                j * w + i,
+                (j + 1) * w + i,
+                j * w + i + 1,
+                (j + 1) * w + i + 1,
+            ];
+            let idx = k.map(|v| base + v as u16);
+            // Out from the middle between the two rounds.
+            let mid = [
+                (rings[j].at[0] + rings[j + 1].at[0]) * 0.5,
+                (rings[j].at[1] + rings[j + 1].at[1]) * 0.5,
+                (rings[j].at[2] + rings[j + 1].at[2]) * 0.5,
+            ];
+            let centre = [
+                (pts[k[0]][0] + pts[k[3]][0]) * 0.5,
+                (pts[k[0]][1] + pts[k[3]][1]) * 0.5,
+                (pts[k[0]][2] + pts[k[3]][2]) * 0.5,
+            ];
+            let mut out = sub(centre, mid);
+            if dot(out, out) < 1e-10 {
+                out = [0.0; 3];
+                out[axis] = if j == 0 { -1.0 } else { 1.0 };
+            }
+            tri_out(
+                m,
+                [idx[0], idx[1], idx[2]],
+                [pts[k[0]], pts[k[1]], pts[k[2]]],
+                out,
+            );
+            tri_out(
+                m,
+                [idx[2], idx[1], idx[3]],
+                [pts[k[2]], pts[k[1]], pts[k[3]]],
+                out,
             );
         }
     }
-    let w = (around + 1) as u16;
-    for j in 0..up as u16 {
-        for i in 0..around as u16 {
-            let a = base + j * w + i;
-            m.triangle(a, a + w, a + 1);
-            m.triangle(a + 1, a + w, a + w + 1);
-        }
-    }
+}
+
+/// A round bar along z from `z0` to `z1`, `r` thick, about (`x`, `y`).
+fn bar(m: &mut Model, x: f32, y: f32, z0: f32, z1: f32, r: f32, c: Rgb) {
+    let at = |z: f32, r: f32| Ring {
+        at: [x, y, z],
+        r: [r, r],
+        c,
+    };
+    loft(m, &[at(z0, 0.0), at(z0, r), at(z1, r), at(z1, 0.0)], 8, 2);
+}
+
+/// A ball of radius `r` about `c`.
+fn ball(m: &mut Model, c: V3, r: f32, around: usize, col: Rgb) {
+    let up = around / 2;
+    let rings: alloc::vec::Vec<Ring> = (0..=up)
+        .map(|j| {
+            let a = j as f32 / up as f32 * (TAU / 2.0);
+            let w = r * sin(a);
+            Ring {
+                at: [c[0], c[1] + r * cos(a), c[2]],
+                r: [w, w],
+                c: col,
+            }
+        })
+        .collect();
+    loft(m, &rings, around, 1);
 }
 
 /// The parts of a figure, each about its own joint: a figure is drawn by
-/// placing them. Clothes are pale and take the team's colour; the skin
-/// and the boots keep theirs.
+/// placing them (`crate::rig`). A limb's part hangs from its joint along
+/// −y; the hips, the chest and the head stand on theirs.
 pub mod part {
-    pub const TORSO: usize = 0;
-    pub const HEAD: usize = 1;
-    pub const UPPER_ARM: usize = 2;
-    pub const FOREARM: usize = 3;
-    pub const THIGH: usize = 4;
-    pub const SHIN: usize = 5;
-    pub const HIPS: usize = 6;
-    pub const PARTS: usize = 7;
+    pub const PELVIS: usize = 0;
+    pub const CHEST: usize = 1;
+    pub const HEAD: usize = 2;
+    pub const HELMET: usize = 3;
+    pub const UPPER_ARM: usize = 4;
+    pub const FOREARM: usize = 5;
+    pub const HAND: usize = 6;
+    pub const THIGH: usize = 7;
+    pub const SHIN: usize = 8;
+    pub const BOOT: usize = 9;
+    pub const PARTS: usize = 10;
 }
 
-const SKIN: Rgb = [214, 168, 132];
-const BOOT: Rgb = [58, 52, 46];
-const GEAR: Rgb = [120, 124, 112];
+const SKIN: Rgb = [208, 164, 130];
+const HAIR: Rgb = [62, 46, 36];
+const BOOT: Rgb = [46, 42, 38];
+const SOLE: Rgb = [24, 22, 20];
+const GLOVE: Rgb = [66, 68, 66];
+const CUFF: Rgb = [38, 40, 40];
+const BELT: Rgb = [40, 36, 30];
 
-/// Part `k` of a figure (`part`), in metres about its joint.
-pub fn figure_part(k: usize) -> Model {
+/// What a team wears: the shirt, the trousers, the vest and its pouches,
+/// the helmet.
+struct Wear {
+    shirt: Rgb,
+    legs: Rgb,
+    vest: Rgb,
+    pouch: Rgb,
+    helmet: Rgb,
+}
+
+fn wear(team: u8) -> Wear {
+    if team == 0 {
+        Wear {
+            shirt: [64, 92, 150],
+            legs: [48, 62, 98],
+            vest: [40, 48, 70],
+            pouch: [52, 62, 88],
+            helmet: [50, 62, 94],
+        }
+    } else {
+        Wear {
+            shirt: [166, 78, 56],
+            legs: [104, 64, 50],
+            vest: [74, 46, 40],
+            pouch: [96, 60, 50],
+            helmet: [118, 60, 46],
+        }
+    }
+}
+
+/// Part `k` of a figure of `team` (`part`), in metres about its joint.
+pub fn figure_part(k: usize, team: u8) -> Model {
     let mut m = Model::new();
+    let w = wear(team);
     match k {
-        // From the waist up: the chest, a vest over it, the shoulders.
-        part::TORSO => {
-            block(
+        // The hips, from the crotch to the waist, and a belt.
+        part::PELVIS => {
+            loft(
                 &mut m,
-                [0.0, 0.28, 0.0],
-                [0.46, 0.56, 0.26],
-                [235, 235, 235],
+                &[
+                    ring(0.17, 0.0, 0.0, BELT),
+                    ring(0.16, 0.15, 0.1, BELT),
+                    ring(0.11, 0.165, 0.112, BELT),
+                    ring(0.105, 0.165, 0.112, w.legs),
+                    ring(0.0, 0.172, 0.118, w.legs),
+                    ring(-0.1, 0.15, 0.11, w.legs),
+                    ring(-0.16, 0.08, 0.08, w.legs),
+                    ring(-0.17, 0.0, 0.0, w.legs),
+                ],
+                12,
+                1,
             );
-            block(&mut m, [0.0, 0.3, 0.0], [0.48, 0.36, 0.3], GEAR);
-            block(&mut m, [0.0, 0.58, 0.0], [0.16, 0.06, 0.14], SKIN);
+            // A holster on the right thigh's side.
+            block(&mut m, [0.175, -0.04, 0.0], [0.04, 0.14, 0.09], BELT);
         }
-        // From the neck up: the head, a helmet, the face's band.
+        // From the waist to the neck: the shirt, the vest over it with
+        // pouches before and a plate behind, the shoulders, the neck.
+        part::CHEST => {
+            loft(
+                &mut m,
+                &[
+                    ring(0.53, 0.0, 0.0, SKIN),
+                    ring(0.525, 0.05, 0.052, SKIN),
+                    ring(0.47, 0.055, 0.058, SKIN),
+                    ring(0.455, 0.09, 0.075, w.shirt),
+                    ring(0.42, 0.185, 0.105, w.shirt),
+                    ring(0.34, 0.2, 0.12, w.shirt),
+                    ring(0.2, 0.185, 0.122, w.shirt),
+                    ring(0.05, 0.16, 0.11, w.shirt),
+                    ring(-0.06, 0.15, 0.1, w.shirt),
+                    ring(-0.07, 0.0, 0.0, w.shirt),
+                ],
+                12,
+                1,
+            );
+            loft(
+                &mut m,
+                &[
+                    ring(0.43, 0.0, 0.0, w.vest),
+                    ring(0.425, 0.15, 0.115, w.vest),
+                    ring(0.36, 0.2, 0.14, w.vest),
+                    ring(0.2, 0.198, 0.146, w.vest),
+                    ring(0.06, 0.178, 0.132, w.vest),
+                    ring(0.05, 0.0, 0.0, w.vest),
+                ],
+                12,
+                1,
+            );
+            for x in [-0.1, 0.0, 0.1] {
+                block(&mut m, [x, 0.12, 0.145], [0.075, 0.11, 0.05], w.pouch);
+            }
+            block(&mut m, [0.0, 0.24, -0.14], [0.22, 0.24, 0.04], w.pouch);
+            for side in [-1.0f32, 1.0] {
+                ball(&mut m, [side * 0.205, 0.37, 0.0], 0.072, 8, w.shirt);
+            }
+        }
+        // From the neck up: a face with a nose, eyes and a brow, hair.
         part::HEAD => {
-            ball(&mut m, [0.0, 0.14, 0.0], 0.13, 12, SKIN);
-            ball(&mut m, [0.0, 0.18, -0.01], 0.145, 12, [86, 92, 78]);
-            block(&mut m, [0.0, 0.13, 0.115], [0.16, 0.04, 0.04], [40, 40, 44]);
-        }
-        // From the shoulder down.
-        part::UPPER_ARM => block(
-            &mut m,
-            [0.0, -0.15, 0.0],
-            [0.11, 0.32, 0.11],
-            [235, 235, 235],
-        ),
-        // From the elbow down, the hand at its end.
-        part::FOREARM => {
-            block(&mut m, [0.0, -0.13, 0.0], [0.1, 0.27, 0.1], [235, 235, 235]);
-            block(&mut m, [0.0, -0.3, 0.0], [0.09, 0.09, 0.09], SKIN);
-        }
-        // From the hip down.
-        part::THIGH => block(
-            &mut m,
-            [0.0, -0.21, 0.0],
-            [0.15, 0.44, 0.16],
-            [235, 235, 235],
-        ),
-        // From the knee down, the boot at its end.
-        part::SHIN => {
+            loft(
+                &mut m,
+                &[
+                    ring(0.262, 0.0, 0.0, HAIR),
+                    ring(0.255, 0.05, 0.06, HAIR),
+                    ring(0.215, 0.086, 0.1, HAIR),
+                    ring(0.175, 0.092, 0.106, HAIR),
+                    ring(0.17, 0.09, 0.104, SKIN),
+                    ring(0.11, 0.088, 0.1, SKIN),
+                    ring(0.055, 0.074, 0.088, SKIN),
+                    ring(0.015, 0.05, 0.062, SKIN),
+                    ring(0.0, 0.0, 0.0, SKIN),
+                ],
+                12,
+                1,
+            );
             block(
                 &mut m,
-                [0.0, -0.18, 0.0],
-                [0.13, 0.38, 0.14],
-                [235, 235, 235],
+                [0.0, 0.105, 0.102],
+                [0.026, 0.045, 0.03],
+                [196, 150, 118],
             );
-            block(&mut m, [0.0, -0.4, 0.04], [0.14, 0.1, 0.24], BOOT);
+            for side in [-1.0f32, 1.0] {
+                block(
+                    &mut m,
+                    [side * 0.036, 0.142, 0.094],
+                    [0.026, 0.014, 0.012],
+                    [30, 26, 24],
+                );
+                block(
+                    &mut m,
+                    [side * 0.036, 0.162, 0.094],
+                    [0.036, 0.01, 0.014],
+                    HAIR,
+                );
+                block(
+                    &mut m,
+                    [side * 0.094, 0.12, 0.0],
+                    [0.014, 0.05, 0.03],
+                    [196, 150, 118],
+                );
+            }
+            block(
+                &mut m,
+                [0.0, 0.058, 0.086],
+                [0.04, 0.008, 0.012],
+                [150, 96, 84],
+            );
         }
-        // The hips and the belt.
+        // A helmet over the head, with a rim and a strap.
+        part::HELMET => {
+            loft(
+                &mut m,
+                &[
+                    ring(0.29, 0.0, 0.0, w.helmet),
+                    ring(0.282, 0.06, 0.07, w.helmet),
+                    ring(0.245, 0.102, 0.116, w.helmet),
+                    ring(0.19, 0.112, 0.126, w.helmet),
+                    ring(0.155, 0.114, 0.128, w.helmet),
+                    ring(0.15, 0.1, 0.112, w.helmet),
+                ],
+                12,
+                1,
+            );
+            block(&mut m, [0.0, 0.158, 0.125], [0.14, 0.014, 0.05], w.helmet);
+            for side in [-1.0f32, 1.0] {
+                block(
+                    &mut m,
+                    [side * 0.094, 0.08, 0.02],
+                    [0.008, 0.15, 0.02],
+                    BELT,
+                );
+            }
+        }
+        // From the shoulder to the elbow.
+        part::UPPER_ARM => loft(
+            &mut m,
+            &[
+                ring(0.03, 0.0, 0.0, w.shirt),
+                ring(0.02, 0.05, 0.05, w.shirt),
+                ring(-0.06, 0.06, 0.062, w.shirt),
+                ring(-0.2, 0.052, 0.054, w.shirt),
+                ring(-0.29, 0.046, 0.048, w.shirt),
+                ring(-0.31, 0.0, 0.0, w.shirt),
+            ],
+            8,
+            1,
+        ),
+        // From the elbow to the wrist: a sleeve, a pad at the elbow.
+        part::FOREARM => loft(
+            &mut m,
+            &[
+                ring(0.03, 0.0, 0.0, w.pouch),
+                ring(0.02, 0.05, 0.052, w.pouch),
+                ring(-0.03, 0.052, 0.054, w.pouch),
+                ring(-0.04, 0.048, 0.05, w.shirt),
+                ring(-0.16, 0.042, 0.044, w.shirt),
+                ring(-0.25, 0.036, 0.038, w.shirt),
+                ring(-0.27, 0.0, 0.0, w.shirt),
+            ],
+            8,
+            1,
+        ),
+        // A gloved hand, closed about what it holds: a cuff, the back of
+        // the hand, the knuckles.
+        part::HAND => {
+            loft(
+                &mut m,
+                &[
+                    ring(0.012, 0.0, 0.0, CUFF),
+                    ring(0.01, 0.04, 0.042, CUFF),
+                    ring(-0.012, 0.04, 0.042, CUFF),
+                    ring(-0.016, 0.036, 0.034, GLOVE),
+                    ring(-0.05, 0.044, 0.036, GLOVE),
+                    ring(-0.082, 0.042, 0.034, GLOVE),
+                    ring(-0.098, 0.03, 0.026, GLOVE),
+                    ring(-0.102, 0.0, 0.0, GLOVE),
+                ],
+                8,
+                1,
+            );
+            block(&mut m, [0.0, -0.072, 0.03], [0.07, 0.022, 0.016], CUFF);
+        }
+        // From the hip to the knee.
+        part::THIGH => loft(
+            &mut m,
+            &[
+                ring(0.04, 0.0, 0.0, w.legs),
+                ring(0.03, 0.07, 0.075, w.legs),
+                ring(-0.06, 0.09, 0.098, w.legs),
+                ring(-0.26, 0.076, 0.082, w.legs),
+                ring(-0.44, 0.062, 0.066, w.legs),
+                ring(-0.48, 0.0, 0.0, w.legs),
+            ],
+            10,
+            1,
+        ),
+        // From the knee to the ankle: a pad at the knee, the calf, the
+        // top of the boot.
+        part::SHIN => loft(
+            &mut m,
+            &[
+                ring(0.04, 0.0, 0.0, w.pouch),
+                ring(0.03, 0.06, 0.066, w.pouch),
+                ring(-0.05, 0.062, 0.07, w.pouch),
+                ring(-0.06, 0.058, 0.062, w.legs),
+                Ring {
+                    at: [0.0, -0.17, -0.012],
+                    r: [0.058, 0.066],
+                    c: w.legs,
+                },
+                ring(-0.3, 0.046, 0.05, w.legs),
+                ring(-0.31, 0.05, 0.054, BOOT),
+                ring(-0.44, 0.046, 0.05, BOOT),
+                ring(-0.46, 0.0, 0.0, BOOT),
+            ],
+            10,
+            1,
+        ),
+        // A boot about the ankle: the heel, the foot forward, the sole.
         _ => {
-            block(
-                &mut m,
-                [0.0, -0.06, 0.0],
-                [0.4, 0.16, 0.24],
-                [235, 235, 235],
-            );
-            block(&mut m, [0.0, 0.03, 0.0], [0.42, 0.05, 0.26], BOOT);
+            block(&mut m, [0.0, -0.035, 0.0], [0.1, 0.09, 0.12], BOOT);
+            block(&mut m, [0.0, -0.05, 0.1], [0.098, 0.06, 0.14], BOOT);
+            block(&mut m, [0.0, -0.058, 0.185], [0.09, 0.044, 0.05], BOOT);
+            block(&mut m, [0.0, -0.085, 0.07], [0.104, 0.014, 0.29], SOLE);
         }
     }
     m
@@ -334,83 +911,108 @@ pub fn figure_part(k: usize) -> Model {
 /// +z, in metres.
 pub fn weapon(id: u8) -> Model {
     let mut m = Model::new();
-    let dark: Rgb = [118, 122, 128];
-    let wood: Rgb = [150, 104, 66];
-    let black: Rgb = [76, 78, 82];
+    let steel: Rgb = [112, 116, 122];
+    let wood: Rgb = [146, 98, 60];
+    let black: Rgb = [58, 60, 64];
+    let dark: Rgb = [84, 88, 94];
     match id {
-        // The knife: a handle and a blade.
+        // The knife: a handle, a guard and a blade.
         0 => {
-            block(&mut m, [0.0, 0.0, 0.0], [0.03, 0.035, 0.12], black);
+            block(&mut m, [0.0, 0.0, 0.0], [0.028, 0.034, 0.11], black);
+            block(&mut m, [0.0, 0.0, 0.06], [0.012, 0.06, 0.012], steel);
             block(
                 &mut m,
-                [0.0, 0.01, 0.15],
-                [0.008, 0.03, 0.18],
-                [200, 204, 210],
+                [0.0, 0.006, 0.15],
+                [0.006, 0.034, 0.17],
+                [206, 210, 216],
+            );
+            block(
+                &mut m,
+                [0.0, -0.002, 0.245],
+                [0.005, 0.018, 0.03],
+                [206, 210, 216],
             );
         }
-        // Pistols: a grip, a slide, the heavy one longer.
+        // Pistols: a grip, a slide over a frame, a guard, sights; the
+        // heavy one longer.
         1 | 2 => {
-            let long = if id == 2 { 1.25 } else { 1.0 };
-            block(&mut m, [0.0, -0.05, -0.01], [0.03, 0.1, 0.05], black);
+            let long = if id == 2 { 1.28 } else { 1.0 };
+            block(&mut m, [0.0, -0.055, -0.012], [0.03, 0.11, 0.05], black);
             block(
                 &mut m,
-                [0.0, 0.02, 0.06 * long],
-                [0.035, 0.045, 0.2 * long],
+                [0.0, 0.0, 0.05 * long],
+                [0.03, 0.03, 0.17 * long],
                 dark,
             );
             block(
                 &mut m,
-                [0.0, 0.035, 0.17 * long],
-                [0.012, 0.012, 0.04],
+                [0.0, 0.026, 0.055 * long],
+                [0.034, 0.03, 0.2 * long],
+                steel,
+            );
+            bar(&mut m, 0.0, 0.026, 0.14 * long, 0.165 * long, 0.009, black);
+            block(&mut m, [0.0, -0.025, 0.045], [0.008, 0.035, 0.05], black);
+            block(
+                &mut m,
+                [0.0, 0.046, 0.14 * long],
+                [0.006, 0.01, 0.012],
                 black,
             );
+            block(&mut m, [0.0, 0.046, -0.03], [0.02, 0.01, 0.01], black);
         }
-        // The machine pistol: short, a long magazine below.
+        // The machine pistol: a box of a body, a long magazine, a short
+        // barrel, a folding stock, a sight rail.
         3 => {
-            block(&mut m, [0.0, 0.02, 0.08], [0.05, 0.07, 0.3], dark);
-            block(&mut m, [0.0, -0.08, 0.06], [0.03, 0.16, 0.04], black);
-            block(&mut m, [0.0, 0.03, 0.27], [0.02, 0.02, 0.1], black);
-            block(&mut m, [0.0, -0.03, -0.12], [0.04, 0.06, 0.14], black);
+            block(&mut m, [0.0, 0.02, 0.08], [0.048, 0.07, 0.3], dark);
+            block(&mut m, [0.0, -0.09, 0.07], [0.028, 0.17, 0.04], black);
+            block(&mut m, [0.0, -0.05, -0.03], [0.03, 0.09, 0.045], black);
+            bar(&mut m, 0.0, 0.03, 0.23, 0.36, 0.012, black);
+            block(&mut m, [0.0, 0.062, 0.08], [0.02, 0.014, 0.2], black);
+            block(&mut m, [0.0, 0.02, -0.16], [0.02, 0.02, 0.2], steel);
+            block(&mut m, [0.0, -0.01, -0.26], [0.03, 0.09, 0.02], steel);
         }
-        // The shotgun: a long barrel over a pump, a wooden stock.
+        // The shotgun: a long barrel over a magazine tube, a pump, a
+        // receiver, a wooden stock.
         4 => {
-            block(&mut m, [0.0, 0.03, 0.18], [0.035, 0.035, 0.7], dark);
-            block(&mut m, [0.0, -0.01, 0.22], [0.05, 0.04, 0.2], wood);
-            block(&mut m, [0.0, 0.0, -0.05], [0.05, 0.08, 0.18], dark);
-            block(&mut m, [0.0, -0.03, -0.27], [0.045, 0.09, 0.26], wood);
+            bar(&mut m, 0.0, 0.035, 0.05, 0.62, 0.014, dark);
+            bar(&mut m, 0.0, 0.006, 0.05, 0.5, 0.013, steel);
+            block(&mut m, [0.0, 0.004, 0.26], [0.044, 0.044, 0.17], wood);
+            block(&mut m, [0.0, 0.016, -0.03], [0.044, 0.075, 0.2], dark);
+            block(&mut m, [0.0, -0.04, -0.07], [0.028, 0.07, 0.04], black);
+            block(&mut m, [0.0, -0.012, -0.26], [0.04, 0.085, 0.27], wood);
+            block(&mut m, [0.0, -0.03, -0.39], [0.042, 0.11, 0.02], black);
         }
-        // The rifle: body, barrel, a curved magazine, stock, a handguard.
+        // The rifle: a body, a barrel with a sight, a wooden handguard, a
+        // curved magazine, a grip, a wooden stock.
         5 => {
-            block(&mut m, [0.0, 0.02, 0.05], [0.05, 0.08, 0.34], dark);
-            block(&mut m, [0.0, 0.03, 0.39], [0.022, 0.022, 0.36], black);
-            block(&mut m, [0.0, 0.025, 0.28], [0.055, 0.06, 0.2], wood);
-            block(&mut m, [0.0, -0.09, 0.1], [0.035, 0.17, 0.06], black);
-            block(&mut m, [0.0, -0.01, -0.26], [0.045, 0.1, 0.26], wood);
-            block(&mut m, [0.0, 0.075, 0.0], [0.02, 0.03, 0.06], black);
+            block(&mut m, [0.0, 0.02, 0.04], [0.046, 0.075, 0.32], dark);
+            bar(&mut m, 0.0, 0.03, 0.2, 0.62, 0.011, black);
+            block(&mut m, [0.0, 0.022, 0.3], [0.05, 0.055, 0.2], wood);
+            block(&mut m, [0.0, 0.07, 0.52], [0.008, 0.04, 0.012], black);
+            block(&mut m, [0.0, -0.075, 0.1], [0.03, 0.12, 0.055], black);
+            block(&mut m, [0.0, -0.15, 0.125], [0.03, 0.06, 0.05], black);
+            block(&mut m, [0.0, -0.05, -0.06], [0.03, 0.1, 0.04], black);
+            block(&mut m, [0.0, 0.0, -0.26], [0.04, 0.09, 0.26], wood);
+            block(&mut m, [0.0, 0.068, 0.0], [0.016, 0.022, 0.05], black);
         }
-        // The heavy rifle: a long barrel, a scope, a thick stock.
+        // The heavy rifle: a long barrel with a brake, a scope on rings,
+        // a magazine, a stock with a cheek rest.
         _ => {
-            block(&mut m, [0.0, 0.02, 0.05], [0.05, 0.08, 0.4], [60, 76, 58]);
-            block(&mut m, [0.0, 0.03, 0.5], [0.024, 0.024, 0.55], black);
-            block(&mut m, [0.0, 0.1, 0.06], [0.045, 0.045, 0.3], black);
-            block(&mut m, [0.0, -0.08, 0.08], [0.035, 0.12, 0.07], black);
-            block(&mut m, [0.0, -0.01, -0.3], [0.05, 0.12, 0.3], [60, 76, 58]);
+            let green: Rgb = [66, 80, 62];
+            block(&mut m, [0.0, 0.02, 0.05], [0.05, 0.075, 0.4], green);
+            bar(&mut m, 0.0, 0.03, 0.25, 0.86, 0.012, black);
+            bar(&mut m, 0.0, 0.03, 0.82, 0.9, 0.019, black);
+            bar(&mut m, 0.0, 0.105, -0.1, 0.24, 0.022, black);
+            bar(&mut m, 0.0, 0.105, 0.22, 0.28, 0.03, black);
+            bar(&mut m, 0.0, 0.105, -0.14, -0.09, 0.027, black);
+            block(&mut m, [0.0, 0.07, 0.0], [0.014, 0.03, 0.02], black);
+            block(&mut m, [0.0, 0.07, 0.15], [0.014, 0.03, 0.02], black);
+            block(&mut m, [0.0, -0.07, 0.08], [0.032, 0.1, 0.07], black);
+            block(&mut m, [0.0, -0.05, -0.08], [0.03, 0.1, 0.04], black);
+            block(&mut m, [0.0, 0.0, -0.3], [0.046, 0.11, 0.3], green);
+            block(&mut m, [0.0, 0.06, -0.26], [0.04, 0.03, 0.14], green);
         }
     }
-    m
-}
-
-/// A hand that holds a weapon in front of the eye: a glove at the grip
-/// and a cuff of the sleeve under it, going down out of sight.
-pub fn hands() -> Model {
-    let mut m = Model::new();
-    block(&mut m, [0.0, -0.04, 0.0], [0.05, 0.06, 0.07], [52, 54, 50]);
-    block(
-        &mut m,
-        [0.0, -0.1, -0.03],
-        [0.062, 0.07, 0.07],
-        [92, 98, 80],
-    );
     m
 }
 
@@ -448,6 +1050,203 @@ pub fn flash() -> Model {
             [[0.0, 0.0]; 4],
             [255, 230, 160],
         );
+    }
+    m
+}
+
+/// A number from two, the same every time: what stands far off is not
+/// laid out by hand.
+fn chance(a: u32, b: u32) -> f32 {
+    let mut x = a.wrapping_mul(0x9E37_79B9) ^ b.wrapping_mul(0x85EB_CA6B);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2C1B_3C6D);
+    x ^= x >> 12;
+    (x & 0xFFFF) as f32 / 65_536.0
+}
+
+/// What stands beyond the ground of a theme, far enough to be half lost
+/// in the haze: cranes, sheds and a ship for the harbour, roofs and a
+/// tower for the town, rocks for the ruins. Nobody goes there.
+pub fn horizon(theme: u8, hx: f32, hz: f32) -> Model {
+    let mut m = Model::new();
+    let lay = Lay::World { tile: 6.0 };
+    let n = 44u32;
+    for k in 0..n {
+        let a = (k as f32 + 0.3 * chance(k, 1)) / n as f32 * TAU;
+        let far = 62.0 + 46.0 * chance(k, 2) + hx.max(hz) * 0.5;
+        let (x, z) = (far * sin(a), far * cos(a));
+        let (r1, r2, r3) = (chance(k, 3), chance(k, 4), chance(k, 5));
+        match theme {
+            0 => {
+                if r1 < 0.2 {
+                    // A crane: a tower, a cab, a boom towards the quay.
+                    let c: Rgb = [176, 124, 60];
+                    let h = 26.0 + 14.0 * r2;
+                    cuboid(
+                        &mut m,
+                        [x - 1.2, 0.0, z - 1.2],
+                        [x + 1.2, h, z + 1.2],
+                        lay,
+                        c,
+                        false,
+                    );
+                    cuboid(
+                        &mut m,
+                        [x - 2.0, h, z - 2.0],
+                        [x + 2.0, h + 3.0, z + 2.0],
+                        lay,
+                        c,
+                        true,
+                    );
+                    // The boom goes in over the quay along x or z, with a
+                    // short arm and a weight behind.
+                    let (sx, sz) = (-sin(a), -cos(a));
+                    let (lo, hi) = if sx.abs() > sz.abs() {
+                        let d = sx.signum();
+                        (
+                            [x.min(x + d * 22.0).min(x - d * 7.0), z - 0.7],
+                            [x.max(x + d * 22.0).max(x - d * 7.0), z + 0.7],
+                        )
+                    } else {
+                        let d = sz.signum();
+                        (
+                            [x - 0.7, z.min(z + d * 22.0).min(z - d * 7.0)],
+                            [x + 0.7, z.max(z + d * 22.0).max(z - d * 7.0)],
+                        )
+                    };
+                    cuboid(
+                        &mut m,
+                        [lo[0], h + 3.0, lo[1]],
+                        [hi[0], h + 4.2, hi[1]],
+                        lay,
+                        c,
+                        true,
+                    );
+                } else if r1 < 0.62 {
+                    // A stack of containers.
+                    let tints: [Rgb; 4] =
+                        [[150, 70, 54], [62, 96, 150], [70, 120, 84], [170, 150, 90]];
+                    let rows = 1 + (r2 * 4.0) as u32;
+                    for j in 0..rows {
+                        let c = tints[((k + j) % 4) as usize];
+                        let y = j as f32 * 2.6;
+                        let w = 6.0 + 6.0 * chance(k, 10 + j);
+                        cuboid(
+                            &mut m,
+                            [x - w, y, z - 3.0],
+                            [x + w, y + 2.6, z + 3.0],
+                            lay,
+                            c,
+                            j > 0,
+                        );
+                    }
+                } else {
+                    // A shed.
+                    let (w, h) = (9.0 + 12.0 * r2, 7.0 + 6.0 * r3);
+                    cuboid(
+                        &mut m,
+                        [x - w, 0.0, z - 7.0],
+                        [x + w, h, z + 7.0],
+                        lay,
+                        [142, 146, 150],
+                        false,
+                    );
+                    cuboid(
+                        &mut m,
+                        [x - w - 0.6, h, z - 7.6],
+                        [x + w + 0.6, h + 0.7, z + 7.6],
+                        lay,
+                        [92, 96, 104],
+                        true,
+                    );
+                }
+            }
+            1 => {
+                // Houses with roofs, and now and then a tower.
+                let wall: Rgb = if r1 < 0.5 {
+                    [206, 190, 164]
+                } else {
+                    [172, 108, 82]
+                };
+                let (w, d, h) = (6.0 + 7.0 * r2, 6.0 + 5.0 * r3, 7.0 + 9.0 * r1);
+                cuboid(
+                    &mut m,
+                    [x - w, 0.0, z - d],
+                    [x + w, h, z + d],
+                    lay,
+                    wall,
+                    false,
+                );
+                cuboid(
+                    &mut m,
+                    [x - w - 0.5, h, z - d - 0.5],
+                    [x + w + 0.5, h + 0.8, z + d + 0.5],
+                    lay,
+                    [124, 70, 54],
+                    true,
+                );
+                cuboid(
+                    &mut m,
+                    [x - w * 0.6, h + 0.8, z - d * 0.6],
+                    [x + w * 0.6, h + 2.2, z + d * 0.6],
+                    lay,
+                    [112, 62, 48],
+                    true,
+                );
+                if k % 11 == 5 {
+                    cuboid(
+                        &mut m,
+                        [x - 2.4, h, z - 2.4],
+                        [x + 2.4, h + 16.0, z + 2.4],
+                        lay,
+                        [214, 204, 184],
+                        false,
+                    );
+                    cuboid(
+                        &mut m,
+                        [x - 1.4, h + 16.0, z - 1.4],
+                        [x + 1.4, h + 22.0, z + 1.4],
+                        lay,
+                        [90, 110, 104],
+                        true,
+                    );
+                }
+            }
+            _ => {
+                // Rocks: a wide foot and a narrower top; a column or two.
+                let c: Rgb = [196, 160, 112];
+                let (w, d, h) = (8.0 + 14.0 * r1, 7.0 + 10.0 * r2, 5.0 + 12.0 * r3);
+                cuboid(
+                    &mut m,
+                    [x - w, 0.0, z - d],
+                    [x + w, h * 0.55, z + d],
+                    lay,
+                    c,
+                    false,
+                );
+                cuboid(
+                    &mut m,
+                    [x - w * 0.62, h * 0.55, z - d * 0.6],
+                    [x + w * 0.62, h, z + d * 0.6],
+                    lay,
+                    [206, 172, 124],
+                    true,
+                );
+                if k % 7 == 3 {
+                    for j in 0..3 {
+                        let cx = x + (j as f32 - 1.0) * 5.0;
+                        cuboid(
+                            &mut m,
+                            [cx - 0.7, h, z - 0.7],
+                            [cx + 0.7, h + 8.0, z + 0.7],
+                            lay,
+                            [214, 186, 140],
+                            false,
+                        );
+                    }
+                }
+            }
+        }
     }
     m
 }

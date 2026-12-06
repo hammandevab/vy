@@ -2,15 +2,21 @@
 //! asks of it.
 //!
 //! A length is an `i32` of units, 64 000 to the metre; a time is whole
-//! milliseconds. Everything that walks takes one step of whole units per
+//! milliseconds. Everything that moves takes one step of whole units per
 //! millisecond, so where a figure is after `k` steps is `a + k * s`
 //! exactly, and "the first step at which ..." has one answer, found here
 //! without taking the steps.
 //!
 //! The ground is a rectangle of floor with solids on it: boxes with a
-//! bottom and a top. A figure walks on the floor and is stopped by every
-//! solid whose bottom is below its head; one higher up (a roof, the top of
-//! an arch) it walks under. A shot is stopped by every solid (`crate::shot`).
+//! bottom and a top. A figure is a square column, its feet at a height. It
+//! walks on the floor and on the tops of solids, steps up what is no
+//! higher than [`STEP`] above its feet (a stair), is stopped by what is
+//! higher, and walks under what is over its head: lower when it ducks.
+//! Off an edge it falls, and it can jump. In the air its speed upwards
+//! changes every [`BEAT`] ms and not between, so that its way is a
+//! straight line from one beat to the next and every question about it
+//! has an exact answer in whole numbers. A shot is stopped by every solid
+//! (`crate::shot`).
 
 /// Units to the metre.
 pub const M: i32 = 64_000;
@@ -20,10 +26,19 @@ pub type P = (i32, i32);
 
 /// Half the side of the square a figure fills against solids.
 pub const FIGURE: i32 = 40 * M / 100;
-
-/// A solid whose bottom is this high or higher stops no figure: it is
-/// over their heads.
-pub const HEADROOM: i32 = 2 * M;
+/// What a figure steps up without a jump.
+pub const STEP: i32 = 30 * M / 100;
+/// How tall a figure is standing, and ducking.
+pub const STAND: i32 = 180 * M / 100;
+pub const DUCK: i32 = 125 * M / 100;
+/// In the air a figure's speed upwards changes this often, in ms,
+pub const BEAT: u8 = 50;
+/// by this much, in units a ms: 12.5 m/s² in all.
+pub const FALL: i32 = 40;
+/// The speed upwards a jump begins with: it rises one metre in 400 ms.
+pub const JUMP: i32 = 300;
+/// Nothing falls faster.
+pub const FASTEST_FALL: i32 = -1_600;
 
 /// A box from (`x0`, `y0`, `z0`) to (`x1`, `y1`, `z1`); `look` is what it
 /// is made of, for the page to draw.
@@ -39,6 +54,16 @@ pub struct Solid {
 }
 
 impl Solid {
+    pub const EMPTY: Solid = Solid {
+        x0: 0,
+        y0: 0,
+        x1: 0,
+        y1: 0,
+        z0: 0,
+        z1: 0,
+        look: 0,
+    };
+
     /// The same box turned half a turn about the middle of the ground.
     pub const fn turned(self) -> Solid {
         Solid {
@@ -48,11 +73,6 @@ impl Solid {
             y1: -self.y0,
             ..self
         }
-    }
-
-    /// Whether it stands in a figure's way.
-    pub const fn blocks(&self) -> bool {
-        self.z0 < HEADROOM
     }
 }
 
@@ -145,7 +165,7 @@ fn inside(a: P, s: P, w: &Solid, margin: i32) -> (i64, i64) {
     )
 }
 
-/// How a figure takes its next step.
+/// How a figure takes its next step on the floor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Mode {
@@ -175,34 +195,321 @@ fn add(a: P, b: P) -> P {
     (a.0 + b.0, a.1 + b.1)
 }
 
-fn least(a: Option<i64>, b: Option<i64>) -> Option<i64> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, None) => a,
-        (None, b) => b,
+fn sub(a: P, b: P) -> P {
+    (a.0 - b.0, a.1 - b.1)
+}
+
+/// A figure as the ground sees it: where it is, how high its feet are,
+/// and whether it stands, ducks or is in the air.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Body {
+    pub p: P,
+    /// The height of its feet.
+    pub z: i32,
+    /// In the air: its speed upwards in units a ms, and the ms left until
+    /// that speed next changes.
+    pub vz: i32,
+    pub air: bool,
+    pub beat: u8,
+    pub ducked: bool,
+}
+
+impl Body {
+    /// A body standing on the floor at the middle of the ground.
+    pub const REST: Body = Body {
+        p: (0, 0),
+        z: 0,
+        vz: 0,
+        air: false,
+        beat: 0,
+        ducked: false,
+    };
+
+    /// How tall it is.
+    pub fn height(&self) -> i32 {
+        if self.ducked {
+            DUCK
+        } else {
+            STAND
+        }
+    }
+
+    /// The body `k` steps of a run on: nothing of it changes but where it
+    /// is and how long its beat has left.
+    pub fn on(&self, s: P, vz: i32, k: i64) -> Body {
+        Body {
+            p: (
+                self.p.0 + (i64::from(s.0) * k) as i32,
+                self.p.1 + (i64::from(s.1) * k) as i32,
+            ),
+            z: self.z + (i64::from(vz) * k) as i32,
+            beat: if self.air {
+                (i64::from(self.beat) - k) as u8
+            } else {
+                self.beat
+            },
+            ..*self
+        }
+    }
+
+    /// Leave the ground upwards, if it stands on it.
+    pub fn jump(&mut self) {
+        if !self.air {
+            self.air = true;
+            self.vz = JUMP;
+            self.beat = BEAT;
+        }
+    }
+}
+
+/// What a figure's player wants of it: the step a ms standing and the
+/// step ducking, and whether to duck.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Want {
+    pub d: [P; 2],
+    pub duck: bool,
+}
+
+impl Want {
+    /// To stand still.
+    pub const NOTHING: Want = Want {
+        d: [(0, 0); 2],
+        duck: false,
+    };
+}
+
+/// A stretch of steps that are all alike: `s` along the floor and `vz`
+/// upwards each, for `n` steps, and nothing else about the body changes
+/// in them. After them comes a step that has to be taken ([`Ground::step`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub s: P,
+    pub vz: i32,
+    pub n: i64,
+}
+
+/// What a solid is to a body, by how high the body's feet are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// In its way: above a step from its feet and below its head.
+    Wall,
+    /// In its way wherever its feet come to be within a step up or down:
+    /// what a way that is shut stays shut by.
+    Sure,
+    /// A step up: its top above the feet, no more than a step.
+    Up,
+    /// What it stands on: its top at the feet.
+    On,
+    /// On the ground, anything it meets: in its way, or a step up.
+    Meet,
+    /// In the air, anything it meets: in its way, what it comes down
+    /// on, what it is lifted onto.
+    Fall,
+    /// What its head meets on the way up.
+    Roof,
+}
+
+impl Kind {
+    /// Whether the edge of the floor is of the kind too.
+    fn edge(self) -> bool {
+        matches!(self, Kind::Wall | Kind::Sure | Kind::Meet | Kind::Fall)
+    }
+}
+
+/// The heights of a body's feet before a step at which `w` is of `kind`
+/// to it, the body `h` tall and rising `vz` a step: from the first to the
+/// last, none when the first is above the last.
+fn band(w: &Solid, kind: Kind, h: i32, vz: i64) -> (i64, i64) {
+    let (z0, z1) = (i64::from(w.z0), i64::from(w.z1));
+    let (h, step) = (i64::from(h), i64::from(STEP));
+    match kind {
+        Kind::Wall => (z0 - h + 1, z1 - step - 1),
+        Kind::Sure => (z0 - h + step + 1, z1 - 2 * step - 1),
+        Kind::Up => (z1 - step, z1 - 1),
+        Kind::On => (z1, z1),
+        Kind::Meet => (z0 - h + 1, z1 - 1),
+        Kind::Fall => (z0 - h + 1, if vz > 0 { z1 - 1 } else { z1 - vz }),
+        Kind::Roof => (z0 - h - vz + 1, z0 - h),
+    }
+}
+
+/// A line of steps: after step `i` the body is over `a + i·s`, and before
+/// it its feet were at `zb + i·vz`.
+#[derive(Clone, Copy)]
+struct Line {
+    a: P,
+    s: P,
+    zb: i64,
+    vz: i64,
+}
+
+/// The steps of a line at which `w` is of `kind` to the body and under,
+/// around or over it.
+fn when(l: &Line, w: &Solid, kind: Kind, h: i32) -> (i64, i64) {
+    let (lo, hi) = band(w, kind, h, l.vz);
+    // On the ground the feet stay where they are: most solids are not
+    // of the kind at all, found without a division.
+    if l.vz == 0 {
+        if l.zb < lo || l.zb > hi {
+            return (1, 0);
+        }
+        return inside(l.a, l.s, w, FIGURE);
+    }
+    if lo > hi {
+        return (1, 0);
+    }
+    let across = inside(l.a, l.s, w, FIGURE);
+    if across.0 > across.1 {
+        return across;
+    }
+    both(across, between(l.zb, l.vz, lo, hi))
+}
+
+/// The side of a square of the index, and how many squares a side it has
+/// at most.
+pub const CELL: i32 = 8 * M;
+pub const GRID: usize = 8;
+/// The most solids near one square.
+pub const CAP: usize = 80;
+/// How far past its square a body is still at home in it: its list of
+/// solids holds everything it can meet there.
+const SLACK: i32 = M;
+/// How near a square a solid is in its list.
+const REACH: i32 = 2 * M;
+
+/// Which solids are near each square of the floor, so that a body is held
+/// against those around it and not against all. It changes no answer:
+/// only how many solids are asked.
+#[derive(Clone, Copy, Debug)]
+pub struct Index {
+    nx: u8,
+    ny: u8,
+    len: [u8; GRID * GRID],
+    ids: [[u8; CAP]; GRID * GRID],
+}
+
+/// The index of `solids` on a floor of `2·hx` by `2·hy`.
+pub const fn index(solids: &[Solid], hx: i32, hy: i32) -> Index {
+    let nx = (2 * hx + CELL - 1) / CELL;
+    let ny = (2 * hy + CELL - 1) / CELL;
+    assert!(
+        nx as usize <= GRID && ny as usize <= GRID,
+        "the floor is too wide"
+    );
+    assert!(solids.len() <= 255, "too many solids");
+    let mut out = Index {
+        nx: nx as u8,
+        ny: ny as u8,
+        len: [0; GRID * GRID],
+        ids: [[0; CAP]; GRID * GRID],
+    };
+    let mut j = 0;
+    while j < ny {
+        let mut i = 0;
+        while i < nx {
+            let c = (j * nx + i) as usize;
+            let (x0, y0) = (-hx + i * CELL - REACH, -hy + j * CELL - REACH);
+            let (x1, y1) = (x0 + CELL + 2 * REACH, y0 + CELL + 2 * REACH);
+            let mut k = 0;
+            while k < solids.len() {
+                let w = &solids[k];
+                if w.x1 > x0 && w.x0 < x1 && w.y1 > y0 && w.y0 < y1 {
+                    assert!((out.len[c] as usize) < CAP, "too many solids near a square");
+                    out.ids[c][out.len[c] as usize] = k as u8;
+                    out.len[c] += 1;
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        j += 1;
+    }
+    out
+}
+
+/// The solids near a place: those of its square of the index, or all.
+pub struct Near<'a> {
+    solids: &'a [Solid],
+    ids: Option<&'a [u8]>,
+    k: usize,
+}
+
+impl<'a> Iterator for Near<'a> {
+    type Item = &'a Solid;
+
+    fn next(&mut self) -> Option<&'a Solid> {
+        let k = self.k;
+        self.k += 1;
+        match self.ids {
+            Some(ids) => self.solids.get(usize::from(*ids.get(k)?)),
+            None => self.solids.get(k),
+        }
     }
 }
 
 /// A floor of `2·hx` by `2·hy` about the origin with solids on it: a
-/// map's, or a layout of a test's own. `walls` are those of the solids
-/// that stop a figure ([`Solid::blocks`]).
+/// map's, or a layout of a test's own.
 #[derive(Clone, Copy, Debug)]
 pub struct Ground<'a> {
     pub solids: &'a [Solid],
-    pub walls: &'a [Solid],
     pub hx: i32,
     pub hy: i32,
+    pub index: Option<&'a Index>,
 }
 
 impl<'a> Ground<'a> {
+    /// A ground without an index: every solid is asked every time.
+    pub fn plain(solids: &'a [Solid], hx: i32, hy: i32) -> Ground<'a> {
+        Ground {
+            solids,
+            hx,
+            hy,
+            index: None,
+        }
+    }
+
     /// Every solid of the ground.
     pub fn all(&self) -> core::iter::Copied<core::slice::Iter<'a, Solid>> {
         self.solids.iter().copied()
     }
 
-    /// The solids that stop a figure.
-    fn walls(&self) -> core::iter::Copied<core::slice::Iter<'a, Solid>> {
-        self.walls.iter().copied()
+    /// The square of the index a place is in.
+    fn square(&self, ix: &Index, p: P) -> (i32, i32) {
+        let at = |v: i32, half: i32, n: u8| -> i32 {
+            ((i64::from(v) + i64::from(half)).div_euclid(i64::from(CELL)) as i32)
+                .clamp(0, i32::from(n) - 1)
+        };
+        (at(p.0, self.hx, ix.nx), at(p.1, self.hy, ix.ny))
+    }
+
+    /// The solids a body at home about `p` can meet.
+    pub fn near(&self, p: P) -> Near<'a> {
+        let ids = self.index.map(|ix| {
+            let (i, j) = self.square(ix, p);
+            let c = (j * i32::from(ix.nx) + i) as usize;
+            &ix.ids[c][..usize::from(ix.len[c])]
+        });
+        Near {
+            solids: self.solids,
+            ids,
+            k: 0,
+        }
+    }
+
+    /// The steps for which `a + i·s` stays where the solids near `a` are
+    /// all it can meet: the last of them, or never an end.
+    fn at_home(&self, a: P, s: P) -> i64 {
+        let Some(ix) = self.index else {
+            return NEVER;
+        };
+        let (i, j) = self.square(ix, a);
+        let (x0, y0) = (-self.hx + i * CELL - SLACK, -self.hy + j * CELL - SLACK);
+        let (x1, y1) = (x0 + CELL + 2 * SLACK, y0 + CELL + 2 * SLACK);
+        both(
+            between(i64::from(a.0), i64::from(s.0), i64::from(x0), i64::from(x1)),
+            between(i64::from(a.1), i64::from(s.1), i64::from(y0), i64::from(y1)),
+        )
+        .1
     }
 
     /// The steps at which `a + j * s` is on the floor, `margin` from its
@@ -216,137 +523,368 @@ impl<'a> Ground<'a> {
         )
     }
 
-    /// Whether a thing of half-width `margin` may have its middle at `p`:
-    /// on the floor and in no solid that blocks. Touching one is allowed.
-    pub fn free(&self, p: P, margin: i32) -> bool {
-        let (bx, by) = (self.hx - margin, self.hy - margin);
-        if p.0 < -bx || p.0 > bx || p.1 < -by || p.1 > by {
+    /// Whether a figure's middle may be over `q` at all: on the floor,
+    /// half its width from the edge.
+    fn on_area(&self, q: P) -> bool {
+        let (bx, by) = (self.hx - FIGURE, self.hy - FIGURE);
+        q.0 >= -bx && q.0 <= bx && q.1 >= -by && q.1 <= by
+    }
+
+    /// What a figure whose feet are at `z` has under it over `q`: the
+    /// highest top no more than a step above its feet, or the floor.
+    pub fn support(&self, q: P, z: i32) -> i32 {
+        let mut top = 0;
+        for w in self.near(q) {
+            if w.z1 > top && w.z1 <= z + STEP && over(q, w) {
+                top = w.z1;
+            }
+        }
+        top
+    }
+
+    /// Whether a figure `h` tall fits with its feet at `z` over `q`: on
+    /// the floor's area, and no solid between a step above its feet and
+    /// its head. Touching one is allowed.
+    pub fn fits(&self, q: P, z: i32, h: i32) -> bool {
+        self.on_area(q)
+            && self
+                .near(q)
+                .all(|w| !(w.z0 < z + h && w.z1 > z + STEP && over(q, w)))
+    }
+
+    /// What a body `h` tall has under it over `q`: [`Ground::support`],
+    /// but no step up to where it would not fit, under something low.
+    fn under(&self, q: P, b: &Body, h: i32) -> i32 {
+        let s = self.support(q, b.z);
+        if s > b.z && !self.fits(q, s, h) {
+            self.support(q, b.z - STEP)
+        } else {
+            s
+        }
+    }
+
+    /// Whether a body may go to `q`: it fits there at the height it will
+    /// have, on what is under it there if that is within a step, in the
+    /// air never lower than it is.
+    fn clear(&self, q: P, b: &Body, h: i32) -> bool {
+        if !self.on_area(q) {
             return false;
         }
-        self.walls().all(|w| {
-            !(p.0 > w.x0 - margin
-                && p.0 < w.x1 + margin
-                && p.1 > w.y0 - margin
-                && p.1 < w.y1 + margin)
-        })
+        // One look at the solids over and under `q`: what is under the
+        // feet, the lowest of what is well over a step, and whether
+        // anything ends between one step and two above the feet, which
+        // is in the way or not by where the feet will be.
+        let (mut s, mut lowest, mut between) = (0, i32::MAX, false);
+        for w in self.near(q) {
+            if !over(q, w) {
+                continue;
+            }
+            if w.z1 <= b.z + STEP {
+                s = s.max(w.z1);
+            } else if w.z1 > b.z + 2 * STEP {
+                lowest = lowest.min(w.z0);
+            } else {
+                between = true;
+            }
+        }
+        let z = if b.air {
+            b.z.max(s)
+        } else if s >= b.z - STEP {
+            s
+        } else {
+            b.z
+        };
+        if between {
+            return self.fits(q, z, h);
+        }
+        lowest >= z + h
     }
 
-    /// The first step `j >= from` at which `a + j * s` is not free.
-    pub fn first_blocked(&self, a: P, s: P, from: i64, margin: i32) -> Option<i64> {
-        let mut first = NEVER;
-        let (lo, hi) = self.on_floor(a, s, margin);
-        if lo > hi || from < lo || from > hi {
-            return Some(from);
-        }
-        if hi != NEVER {
-            first = hi + 1;
-        }
-        for w in self.walls() {
-            let (lo, hi) = inside(a, s, &w, margin);
-            if lo <= hi && hi >= from {
-                first = first.min(lo.max(from));
-            }
-        }
-        (first != NEVER).then_some(first)
-    }
-
-    /// The first step `j >= from` at which `a + j * s` is free.
-    pub fn first_free(&self, a: P, s: P, from: i64, margin: i32) -> Option<i64> {
-        let (lo, hi) = self.on_floor(a, s, margin);
-        if lo > hi {
-            return None;
-        }
-        let mut j = from.max(lo);
-        let n = self.walls.len();
-        // Each pass leaves one solid behind for good: a thing on a
-        // straight line is inside a box for one unbroken stretch.
-        for _ in 0..=n {
-            if j > hi {
-                return None;
-            }
-            let mut moved = false;
-            for w in self.walls() {
-                let (lo, hi) = inside(a, s, &w, margin);
-                if lo <= j && j <= hi {
-                    if hi == NEVER {
-                        return None;
-                    }
-                    j = hi + 1;
-                    moved = true;
-                }
-            }
-            if !moved {
-                return Some(j);
-            }
-        }
-        None
-    }
-
-    /// The walking rule: a figure at `p` that wants the step `d` takes
-    /// all of it when the place is free, else slides along x, else along
-    /// y, else stays.
-    pub fn choose(&self, p: P, d: P) -> Mode {
+    /// The walking rule: a body that wants the step `d` takes all of it
+    /// when that way is clear, else slides along x, else along y, else
+    /// stays.
+    fn choose(&self, b: &Body, d: P, h: i32) -> Mode {
         if d == (0, 0) {
             return Mode::Stay;
         }
-        if self.free(add(p, d), FIGURE) {
+        if self.clear(add(b.p, d), b, h) {
             return Mode::Full;
         }
         if d.0 != 0 && d.1 != 0 {
-            if self.free(add(p, (d.0, 0)), FIGURE) {
+            if self.clear(add(b.p, (d.0, 0)), b, h) {
                 return Mode::AlongX;
             }
-            if self.free(add(p, (0, d.1)), FIGURE) {
+            if self.clear(add(b.p, (0, d.1)), b, h) {
                 return Mode::AlongY;
             }
         }
         Mode::Stay
     }
 
-    /// For a figure that began at `p` wanting `d`, with `mode` the rule's
-    /// choice there: the first number of steps `j >= 1` after which the
-    /// rule chooses otherwise. `None`: it never does.
-    pub fn mode_ends(&self, p: P, d: P, mode: Mode) -> Option<i64> {
-        let s = mode.step(d);
-        match mode {
-            Mode::Stay => None,
-            // The whole step is taken from `p + j * d` while
-            // `p + (j + 1) * d` is free.
-            Mode::Full => self.first_blocked(p, d, 2, FIGURE).map(|m| m - 1),
-            // Along x until the whole step is free again, or x is not.
-            Mode::AlongX => least(
-                self.first_free(add(p, d), s, 1, FIGURE),
-                self.first_blocked(add(p, (d.0, 0)), s, 1, FIGURE),
-            ),
-            // Along y until the whole step is free again, or y is not.
-            // The step along x cannot come free first: from where the
-            // figure is after a step along y, it leads to the place the
-            // whole step led to a step earlier, and that was not free.
-            Mode::AlongY => least(
-                self.first_free(add(p, d), s, 1, FIGURE),
-                self.first_blocked(add(p, (0, d.1)), s, 1, FIGURE),
-            ),
+    /// A body standing over `p` on what is under feet at `z` there.
+    pub fn stand(&self, p: P, z: i32) -> Body {
+        Body {
+            p,
+            z: self.support(p, z),
+            ..Body::REST
         }
     }
 
-    /// Where a figure that starts at `p` and wants `d` is after `ms`
-    /// steps of the walking rule.
-    pub fn walk(&self, mut p: P, d: P, mut ms: i64) -> P {
+    /// One millisecond of a body: the definition of how figures move.
+    ///
+    /// It ducks when it is asked to and stands up when it is not and has
+    /// the room. It takes its step along the floor by the walking rule.
+    /// On the ground it then stands on what is under it there, a step up
+    /// or down at most, or begins to fall. In the air it rises or falls
+    /// by its speed, stopped by what is over its head and by what it
+    /// comes down on, and every [`BEAT`] ms its speed changes.
+    pub fn step(&self, b: &mut Body, w: &Want) {
+        if w.duck {
+            b.ducked = true;
+        } else if b.ducked && self.fits(b.p, b.z, STAND) {
+            b.ducked = false;
+        }
+        let h = b.height();
+        let d = w.d[usize::from(b.ducked)];
+        let s = self.choose(b, d, h).step(d);
+        let p = add(b.p, s);
+        let under = self.under(p, b, h);
+        b.p = p;
+        if !b.air {
+            if under >= b.z - STEP {
+                b.z = under;
+            } else {
+                b.air = true;
+                b.vz = -FALL / 2;
+                b.beat = BEAT;
+            }
+            return;
+        }
+        let mut z = b.z + b.vz;
+        if b.vz > 0 {
+            // What is over its head: it fitted under it before the step.
+            let from = b.z.max(under) + h;
+            let mut roof = i32::MAX;
+            for w in self.near(p) {
+                if w.z0 >= from && w.z0 < roof && over(p, w) {
+                    roof = w.z0;
+                }
+            }
+            if z > roof - h {
+                z = roof - h;
+                b.vz = 0;
+            }
+        }
+        if z <= under {
+            z = under;
+            if b.vz <= 0 {
+                b.z = z;
+                b.air = false;
+                b.vz = 0;
+                b.beat = 0;
+                return;
+            }
+        }
+        b.z = z;
+        b.beat -= 1;
+        if b.beat == 0 {
+            b.vz = (b.vz - FALL).max(FASTEST_FALL);
+            b.beat = BEAT;
+        }
+    }
+
+    /// The first step `i >= from` of a line at which some solid is of
+    /// `kind`; for walls, the edge of the floor too.
+    fn any(&self, home: P, l: &Line, from: i64, kind: Kind, h: i32) -> i64 {
+        let mut first = NEVER;
+        if kind.edge() {
+            let (lo, hi) = self.on_floor(l.a, l.s, FIGURE);
+            if lo > hi || from < lo || from > hi {
+                return from;
+            }
+            if hi != NEVER {
+                first = hi + 1;
+            }
+        }
+        for w in self.near(home) {
+            let (lo, hi) = when(l, w, kind, h);
+            if lo <= hi && hi >= from {
+                first = first.min(lo.max(from));
+            }
+        }
+        first
+    }
+
+    /// The first step `i >= from` of a line at which no solid is of
+    /// `kind`; for walls, on the floor's area too. Never, when there is
+    /// no such step.
+    fn none(&self, home: P, l: &Line, from: i64, kind: Kind, h: i32) -> i64 {
+        let (mut j, mut last) = (from, NEVER);
+        if kind.edge() {
+            let (lo, hi) = self.on_floor(l.a, l.s, FIGURE);
+            if lo > hi {
+                return NEVER;
+            }
+            j = j.max(lo);
+            last = hi;
+        }
+        // Each pass leaves one solid behind for good: a thing on a
+        // straight line is inside a box for one unbroken stretch.
+        for _ in 0..=self.solids.len() {
+            if j > last {
+                return NEVER;
+            }
+            let mut moved = false;
+            for w in self.near(home) {
+                let (lo, hi) = when(l, w, kind, h);
+                if lo <= j && j <= hi {
+                    if hi == NEVER {
+                        return NEVER;
+                    }
+                    j = hi + 1;
+                    moved = true;
+                }
+            }
+            if !moved {
+                return j;
+            }
+        }
+        NEVER
+    }
+
+    /// The steps from `b` on that are all alike, found without taking
+    /// them: for each `k` up to `n`, `k` steps of [`Ground::step`] leave
+    /// the body at `b.on(s, vz, k)`.
+    ///
+    /// The stretch ends before the first step at which anything else
+    /// could happen: the walking rule choosing otherwise, a stair, an
+    /// edge, a landing, a roof, the beat, standing up. It may end sooner
+    /// than it has to; the step after it is taken by [`Ground::step`],
+    /// which is always right.
+    pub fn run(&self, b: &Body, w: &Want) -> Run {
+        // Ducking or standing up is the first thing a step does.
+        if w.duck != b.ducked && (w.duck || self.fits(b.p, b.z, STAND)) {
+            return Run {
+                s: (0, 0),
+                vz: 0,
+                n: 0,
+            };
+        }
+        // On a stair a figure stands on the highest step under it: one
+        // that is not there yet gets there step by step.
+        let h = b.height();
+        if !b.air && self.under(b.p, b, h) != b.z {
+            return Run {
+                s: (0, 0),
+                vz: 0,
+                n: 0,
+            };
+        }
+        let d = w.d[usize::from(b.ducked)];
+        let mode = self.choose(b, d, h);
+        let s = mode.step(d);
+        let vz = if b.air { b.vz } else { 0 };
+        if !b.air && mode == Mode::Stay {
+            return Run { s, vz, n: NEVER };
+        }
+        let p = b.p;
+        let line = Line {
+            a: p,
+            s,
+            zb: i64::from(b.z) - i64::from(vz),
+            vz: i64::from(vz),
+        };
+        // The first step that has to be taken for itself.
+        let mut first = self.at_home(p, s).saturating_add(1);
+        if b.air {
+            first = first.min(i64::from(b.beat));
+            first = first.min(self.any(p, &line, 1, Kind::Fall, h));
+            if vz > 0 {
+                first = first.min(self.any(p, &line, 1, Kind::Roof, h));
+            }
+            if vz < 0 {
+                // The floor: the first step that ends at it or under.
+                first = first.min((div_ceil(line.zb, -line.vz) - 1).max(1));
+            }
+        } else {
+            first = first.min(self.any(p, &line, 1, Kind::Meet, h));
+            if b.z > 0 {
+                first = first.min(self.none(p, &line, 1, Kind::On, h));
+            }
+        }
+        if b.ducked && !w.duck {
+            // Where it has the room after a step, the next stands it up.
+            let after = Line {
+                zb: line.zb + line.vz,
+                ..line
+            };
+            first = first.min(self.none(p, &after, 1, Kind::Wall, STAND).saturating_add(1));
+        }
+        // A slide goes on while the ways it did not take are shut for
+        // sure: by something that is in the way wherever the feet would
+        // come to be.
+        let mut shut = |to: P| {
+            let l = Line {
+                a: sub(add(p, to), s),
+                ..line
+            };
+            let mut open = self.none(p, &l, 2, Kind::Sure, h);
+            if open < first {
+                // Or by something in the way of feet that stay as high
+                // as they are: with no step up there, and on the ground
+                // the same ground under them.
+                let mut plain = self.none(p, &l, 2, Kind::Wall, h);
+                plain = plain.min(self.any(p, &l, 2, Kind::Up, h));
+                if !b.air && b.z > 0 {
+                    plain = plain.min(self.none(p, &l, 2, Kind::On, h));
+                }
+                open = open.max(plain);
+            }
+            first = first.min(open);
+        };
+        match mode {
+            Mode::AlongX => shut(d),
+            Mode::AlongY => {
+                shut(d);
+                shut((d.0, 0));
+            }
+            // In the air what is in the way now may not be a moment on.
+            Mode::Stay if d != (0, 0) => {
+                shut(d);
+                if d.0 != 0 && d.1 != 0 {
+                    shut((d.0, 0));
+                    shut((0, d.1));
+                }
+            }
+            _ => {}
+        }
+        Run {
+            s,
+            vz,
+            n: if first == NEVER { NEVER } else { first - 1 },
+        }
+    }
+
+    /// Where a body that starts as `b` and wants `w` is after `ms` steps.
+    pub fn walk(&self, mut b: Body, w: &Want, mut ms: i64) -> Body {
         while ms > 0 {
-            let mode = self.choose(p, d);
-            if mode == Mode::Stay {
+            let run = self.run(&b, w);
+            let k = run.n.min(ms);
+            b = b.on(run.s, run.vz, k);
+            ms -= k;
+            if ms == 0 {
                 break;
             }
-            let run = self.mode_ends(p, d, mode).map_or(ms, |j| j.min(ms));
-            let s = mode.step(d);
-            p = (
-                p.0 + (i64::from(s.0) * run) as i32,
-                p.1 + (i64::from(s.1) * run) as i32,
-            );
-            ms -= run;
+            self.step(&mut b, w);
+            ms -= 1;
         }
-        p
+        b
     }
+}
+
+/// Whether a figure's square about `q` lies over or under any of `w`.
+fn over(q: P, w: &Solid) -> bool {
+    q.0 > w.x0 - FIGURE && q.0 < w.x1 + FIGURE && q.1 > w.y0 - FIGURE && q.1 < w.y1 + FIGURE
 }
 
 /// The whole square root, rounded down.
@@ -410,44 +948,4 @@ pub fn step_towards(d: P, speed: i32) -> P {
 pub fn dist2(a: P, b: P) -> i64 {
     let (x, y) = (i64::from(a.0 - b.0), i64::from(a.1 - b.1));
     x * x + y * y
-}
-
-/// The solids of a map's side and the same turned half a turn, those that
-/// stop a figure first: `M` must be twice `N`.
-pub const fn both_sides<const N: usize, const M: usize>(side: [Solid; N]) -> [Solid; M] {
-    assert!(M == 2 * N, "twice as many");
-    let empty = Solid {
-        x0: 0,
-        y0: 0,
-        x1: 0,
-        y1: 0,
-        z0: 0,
-        z1: 0,
-        look: 0,
-    };
-    let mut out = [empty; M];
-    let mut k = 0;
-    let mut pass = 0;
-    while pass < 2 {
-        let mut i = 0;
-        while i < N {
-            if side[i].blocks() == (pass == 0) {
-                out[k] = side[i];
-                out[k + 1] = side[i].turned();
-                k += 2;
-            }
-            i += 1;
-        }
-        pass += 1;
-    }
-    out
-}
-
-/// How many of a list from [`both_sides`] stop a figure: they come first.
-pub const fn blocking(all: &[Solid]) -> usize {
-    let mut n = 0;
-    while n < all.len() && all[n].blocks() {
-        n += 1;
-    }
-    n
 }

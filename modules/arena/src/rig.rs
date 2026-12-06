@@ -1,0 +1,401 @@
+//! How a figure holds itself: from how it moves, where each part of its
+//! body is.
+//!
+//! A figure is drawn from parts hung on joints (`models::part`). Here the
+//! joints are placed, for one moment: the feet step where the stride has
+//! them and the legs bend to reach them, the hips sink in a duck and
+//! bounce in a run, the back leans, the head and the arms follow the
+//! aim, and the hands hold the weapon wherever that puts it. Out of the
+//! round, the figure falls on its back.
+//!
+//! Lengths are metres in the figure's own space: its feet at the origin,
+//! y up, +z the way it faces.
+
+use crate::math::{add, at, cos, joint, limb, mul, shift, sin, sub, turn_x, turn_y, unit, M34, V3};
+use crate::models::part;
+
+const TAU: f32 = core::f32::consts::TAU;
+
+/// The lengths of the limbs' parts.
+pub const THIGH: f32 = 0.46;
+pub const SHIN: f32 = 0.44;
+pub const ANKLE: f32 = 0.09;
+pub const UPPER: f32 = 0.29;
+pub const FORE: f32 = 0.27;
+/// From the hips to the waist, and from the waist to the neck.
+const WAIST: f32 = 0.14;
+const NECK: f32 = 0.46;
+
+/// How a weapon is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// At the shoulder, the other hand under the barrel.
+    Long,
+    /// In both hands before the chest.
+    Short,
+    /// In one hand.
+    Blade,
+}
+
+/// What a figure is doing at one moment.
+#[derive(Clone, Copy, Debug)]
+pub struct Stance {
+    /// How fast it goes along the floor, in metres a second, and which
+    /// way: an angle from the way it faces, to the right.
+    pub speed: f32,
+    pub heading: f32,
+    /// How far through a stride it is: a whole one is a turn.
+    pub stride: f32,
+    /// How far down in a duck, 0 to 1.
+    pub low: f32,
+    /// How much in the air, 0 to 1, and how fast it rises, in metres a
+    /// second.
+    pub air: f32,
+    pub rise: f32,
+    /// How long ago it came down on the ground, in ms.
+    pub landed: f32,
+    /// Its aim up, in radians.
+    pub pitch: f32,
+    pub hold: Hold,
+    /// How long ago it fired and was hit, in ms; whether it reloads.
+    pub fired: f32,
+    pub hurt: f32,
+    pub reloading: bool,
+    /// How long it has been out of the round, in ms; negative while it
+    /// stands.
+    pub out: f32,
+    /// A clock for what it does standing still, in seconds.
+    pub t: f32,
+}
+
+/// The parts of a figure placed, and its weapon.
+#[derive(Clone, Copy, Debug)]
+pub struct Pose {
+    pub parts: [(usize, M34); 15],
+    /// Where the weapon is held, and whether it is still held.
+    pub weapon: M34,
+    pub armed: bool,
+}
+
+/// How far a foot reaches before and behind the hips in a stride.
+fn reach(speed: f32, low: f32) -> f32 {
+    (0.16 + 0.085 * speed).min(0.52) * (1.0 - 0.35 * low)
+}
+
+/// How much of a stride a metre along the floor is, in radians of its
+/// turn: so that a foot on the ground stays where it stands, nearly. A
+/// run has a moment in the air between its steps, and gets further.
+pub fn turn_per_metre(speed: f32, low: f32) -> f32 {
+    let run = (speed / 4.6).clamp(0.0, 1.0);
+    TAU / (4.0 * reach(speed, low) * (1.0 + 0.3 * run))
+}
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A leg from its hip to its ankle: the thigh and the shin.
+fn leg(hip: V3, ankle: V3, pole: V3) -> (M34, M34) {
+    let knee = joint(hip, ankle, THIGH, SHIN, pole);
+    let down = [0.0, -1.0, 0.0];
+    (
+        limb(hip, unit(sub(knee, hip), down), pole),
+        limb(knee, unit(sub(ankle, knee), down), pole),
+    )
+}
+
+/// An arm from its shoulder to its wrist: the upper arm and the forearm.
+pub fn arm(shoulder: V3, wrist: V3, pole: V3, front: V3) -> (M34, M34) {
+    let elbow = joint(shoulder, wrist, UPPER, FORE, pole);
+    let down = [0.0, -1.0, 0.0];
+    (
+        limb(shoulder, unit(sub(elbow, shoulder), down), front),
+        limb(elbow, unit(sub(wrist, elbow), down), front),
+    )
+}
+
+/// The figure placed for `s`.
+pub fn pose(s: &Stance) -> Pose {
+    let run = (s.speed / 4.6).clamp(0.0, 1.0);
+    let moving = if s.speed > 0.25 { 1.0 } else { s.speed / 0.25 };
+    let (sh, ch) = (sin(s.heading), cos(s.heading));
+    let phase = s.stride;
+    let ground = 1.0 - s.air;
+    // Out of the round it goes down on its back: the knees give first.
+    let fall = if s.out >= 0.0 {
+        ease(s.out / 520.0)
+    } else {
+        0.0
+    };
+    let limp = if s.out >= 0.0 {
+        ease(s.out / 260.0)
+    } else {
+        0.0
+    };
+    let low = (s.low + 0.45 * sin(fall * TAU / 2.0)).min(1.0);
+
+    // The hips: lower in a duck, bouncing twice a stride, dipping as it
+    // lands, and a little to the side over the foot that stands.
+    let bounce = 0.028 * run * (1.0 - cos(2.0 * phase)) * 0.5 * ground;
+    let dip = 0.1 * libm::expf(-s.landed / 110.0) * ground;
+    let breath = 0.004 * sin(s.t * 1.9) * (1.0 - run);
+    let hip_y = 0.95 - 0.49 * low - bounce - dip + breath + 0.04 * s.air;
+    let sway = 0.022 * sin(phase) * run * ground;
+    let lean = 0.05 + 0.1 * run * ch + 0.32 * low - 0.12 * s.air * (s.rise / 4.0).clamp(-1.0, 1.0);
+    let roll = 0.07 * run * sh;
+    let twist = 0.14 * sin(phase) * run * ground;
+    let flinch = 0.16 * libm::expf(-s.hurt / 90.0);
+    let pelvis = mul(
+        &shift([sway, hip_y, -0.06 * low]),
+        &mul(&turn_y(twist * 0.5), &turn_x(lean * 0.35)),
+    );
+    let chest = mul(
+        &mul(&pelvis, &shift([0.0, WAIST, 0.0])),
+        &mul(
+            &turn_y(-twist),
+            &mul(
+                &turn_x(lean * 0.65 - s.pitch * 0.3 - flinch),
+                &crate::math::turn_z(-roll),
+            ),
+        ),
+    );
+    let head = mul(
+        &mul(&chest, &shift([0.0, NECK, 0.0])),
+        &turn_x(-s.pitch * 0.6 - lean * 0.8 + flinch * 0.6 + 0.5 * limp),
+    );
+
+    // The feet: on the ground each swings forward lifted and goes back
+    // planted, along the way the figure goes; in the air they are drawn
+    // up, one before the other.
+    let reach = reach(s.speed, low) * moving;
+    let lift = (0.05 + 0.035 * s.speed).min(0.24) * (1.0 - 0.4 * low) * moving;
+    let mut legs = [([0.0f32; 12], [0.0f32; 12], [0.0f32; 12]); 2];
+    for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let p = phase + if side > 0.0 { 0.0 } else { TAU / 2.0 };
+        let along = reach * cos(p);
+        let up = lift * (-sin(p)).max(0.0);
+        let stand = 0.12 + 0.07 * low;
+        // Standing still, the foot on the weapon's side is a little
+        // behind the other.
+        let set = -side * 0.07 * (1.0 - moving);
+        let on_ground = [
+            side * stand + sh * along,
+            ANKLE + up,
+            ch * along + 0.05 * low + set,
+        ];
+        let in_air = if side > 0.0 {
+            [0.12, ANKLE + 0.2, 0.2]
+        } else {
+            [-0.12, ANKLE + 0.04, -0.16]
+        };
+        let foot = add(
+            crate::math::scale(on_ground, ground),
+            crate::math::scale(in_air, s.air),
+        );
+        let hip = at(&pelvis, [side * 0.1, -0.03, 0.0]);
+        // The knee goes forward, and outward in a duck.
+        let pole = [side * (0.25 + 0.9 * low) + sh * 0.4, 0.15, 1.0 + ch * 0.2];
+        let (thigh, shin) = leg(hip, foot, pole);
+        // The foot: flat when planted, the toe down when it is lifted
+        // behind and in the air.
+        let toe = 0.5 * (sin(p)).max(0.0) * run * ground + 0.45 * s.air;
+        let boot = mul(&shift(foot), &mul(&turn_y(side * 0.12), &turn_x(toe)));
+        legs[k] = (thigh, shin, boot);
+    }
+
+    // The weapon, along the aim from the chest; and the hands on it.
+    let kick = libm::expf(-s.fired / 70.0);
+    let aim = mul(&chest, &turn_x(-s.pitch * 0.7));
+    let bob = 0.012 * sin(2.0 * phase) * run;
+    let (grip, fore, tilt) = match s.hold {
+        Hold::Long => ([0.085, 0.3 + bob, 0.27], Some([0.0, 0.01, 0.3]), 0.0),
+        Hold::Short => ([0.03, 0.33 + bob, 0.44], Some([-0.05, -0.03, 0.0]), 0.0),
+        Hold::Blade => ([0.2, 0.16 + bob, 0.3], None, 0.5),
+    };
+    let lowered = if s.reloading { 1.0 } else { 0.0 };
+    let weapon = mul(
+        &mul(
+            &aim,
+            &shift([grip[0], grip[1] - 0.08 * lowered, grip[2] - 0.035 * kick]),
+        ),
+        &mul(
+            &turn_x(-0.07 * kick + 0.45 * lowered + tilt),
+            &turn_y(-0.25 * lowered),
+        ),
+    );
+    let hanging = |side: f32| -> V3 {
+        // An arm let go: beside the hips; flung out as it falls.
+        add(
+            at(
+                &pelvis,
+                [side * (0.3 + 0.25 * limp), -0.04 + 0.3 * limp, 0.05],
+            ),
+            [0.0, 0.0, 0.0],
+        )
+    };
+    let right = if s.out >= 0.0 {
+        hanging(1.0)
+    } else {
+        at(&weapon, [0.0, -0.035, -0.02])
+    };
+    let left = match fore {
+        Some(_) if s.out >= 0.0 => hanging(-1.0),
+        Some(f) if s.reloading => at(&weapon, [f[0] - 0.02, -0.14, 0.1]),
+        Some(f) => at(&weapon, [f[0], f[1] - 0.035, f[2]]),
+        None => at(&chest, [-0.26, 0.12, 0.22]),
+    };
+    let front = crate::math::turned(&chest, [0.0, 0.0, 1.0]);
+    let mut arms = [([0.0f32; 12], [0.0f32; 12], [0.0f32; 12]); 2];
+    for (k, (side, wrist)) in [(-1.0f32, left), (1.0, right)].into_iter().enumerate() {
+        let shoulder = at(&chest, [side * 0.2, 0.36, 0.0]);
+        // The elbow hangs down and out.
+        let pole = crate::math::turned(&chest, [side * 0.7, -1.0, -0.35]);
+        let (upper, forearm) = arm(shoulder, wrist, pole, front);
+        // The hand goes on along the forearm.
+        let hand = mul(&forearm, &shift([0.0, -FORE, 0.0]));
+        arms[k] = (upper, forearm, hand);
+    }
+
+    let mut parts = [
+        (part::PELVIS, pelvis),
+        (part::CHEST, chest),
+        (part::HEAD, head),
+        (part::THIGH, legs[0].0),
+        (part::SHIN, legs[0].1),
+        (part::BOOT, legs[0].2),
+        (part::THIGH, legs[1].0),
+        (part::SHIN, legs[1].1),
+        (part::BOOT, legs[1].2),
+        (part::UPPER_ARM, arms[0].0),
+        (part::FOREARM, arms[0].1),
+        (part::HAND, arms[0].2),
+        (part::UPPER_ARM, arms[1].0),
+        (part::FOREARM, arms[1].1),
+        (part::HAND, arms[1].2),
+    ];
+    let mut weapon = weapon;
+    if fall > 0.0 {
+        // The whole of it tips over backwards about its heels and comes
+        // to lie on its back.
+        let over = mul(
+            &shift([0.0, 0.14 * fall, -0.1 * fall]),
+            &turn_x(-fall * TAU / 4.0),
+        );
+        for (_, m) in parts.iter_mut() {
+            *m = mul(&over, m);
+        }
+        weapon = mul(&over, &weapon);
+    }
+    Pose {
+        parts,
+        weapon,
+        armed: s.out < 0.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::len;
+
+    fn stance() -> Stance {
+        Stance {
+            speed: 0.0,
+            heading: 0.0,
+            stride: 0.0,
+            low: 0.0,
+            air: 0.0,
+            rise: 0.0,
+            landed: 10_000.0,
+            pitch: 0.0,
+            hold: Hold::Long,
+            fired: 10_000.0,
+            hurt: 10_000.0,
+            reloading: false,
+            out: -1.0,
+            t: 0.0,
+        }
+    }
+
+    fn origin(m: &M34) -> V3 {
+        [m[3], m[7], m[11]]
+    }
+
+    /// Whatever a figure does, its limbs keep their lengths, its feet do
+    /// not go under the ground, its head is where a shot would look for
+    /// it, and nothing in it is not a number.
+    #[test]
+    fn a_figure_holds_together_whatever_it_does() {
+        let mut worst_head = 0.0f32;
+        for k in 0..4_000 {
+            let f = k as f32;
+            let s = Stance {
+                speed: (f * 0.37) % 5.5,
+                heading: (f * 0.91) % TAU,
+                stride: (f * 0.13) % TAU,
+                low: if k % 3 == 0 {
+                    ((f * 0.07) % 1.0).min(1.0)
+                } else {
+                    0.0
+                },
+                air: if k % 5 == 0 { (f * 0.11) % 1.0 } else { 0.0 },
+                rise: (f * 0.3) % 8.0 - 4.0,
+                landed: (f * 7.0) % 400.0,
+                pitch: ((f * 0.05) % 2.6) - 1.3,
+                hold: [Hold::Long, Hold::Short, Hold::Blade][k % 3],
+                fired: (f * 3.0) % 300.0,
+                hurt: (f * 5.0) % 500.0,
+                reloading: k % 7 == 0,
+                out: if k % 11 == 0 {
+                    (f * 13.0) % 900.0
+                } else {
+                    -1.0
+                },
+                t: f * 0.016,
+            };
+            let p = pose(&s);
+            for (id, m) in p.parts.iter() {
+                assert!(m.iter().all(|v| v.is_finite()), "{s:?}: part {id}");
+            }
+            assert!(p.weapon.iter().all(|v| v.is_finite()));
+            // Thigh to shin, upper arm to forearm: the joints meet.
+            for (a, b, l) in [
+                (3, 4, THIGH),
+                (6, 7, THIGH),
+                (9, 10, UPPER),
+                (12, 13, UPPER),
+            ] {
+                let d = len(sub(origin(&p.parts[a].1), origin(&p.parts[b].1)));
+                assert!((d - l).abs() < 1e-3, "{s:?}: {a} to {b} is {d}");
+            }
+            if s.out < 0.0 {
+                // The boots are on the ground or over it.
+                for b in [5, 8] {
+                    assert!(origin(&p.parts[b].1)[1] >= ANKLE - 1e-3, "{s:?}");
+                }
+                // The head, standing still and ducked all the way: where
+                // the rules have it (1.62 and 1.12 over the feet), a hand
+                // either way.
+                if s.air == 0.0 && s.speed < 0.3 && (s.low == 0.0 || s.low > 0.97) {
+                    let middle = at(&p.parts[2].1, [0.0, 0.13, 0.0]);
+                    let rules = if s.low == 0.0 { 1.62 } else { 1.12 };
+                    worst_head = worst_head.max((middle[1] - rules).abs());
+                }
+            }
+        }
+        assert!(
+            worst_head < 0.14,
+            "the head is {worst_head} m from the rules'"
+        );
+        // Out of the round for a second: it lies low.
+        let lying = pose(&Stance {
+            out: 2_000.0,
+            ..stance()
+        });
+        for (_, m) in lying.parts.iter() {
+            assert!(origin(m)[1] < 0.5, "{:?}", origin(m));
+        }
+        assert!(!lying.armed);
+    }
+}

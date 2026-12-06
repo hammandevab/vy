@@ -1,12 +1,19 @@
 //! The way to the places worth going to, for the bots.
 //!
-//! The floor is cut into squares a metre wide. A square is open when a
-//! figure can stand in its middle. For every spot of the map (a place
-//! worth going to, `Map::spots`) the number of squares to it is worked out
-//! once, when a match begins, so a bot finds the next square on its way
-//! by looking at its neighbours.
+//! How high a figure stands is worked out on a lattice of half metres:
+//! at each point, the top of what is piled under a figure there. The
+//! floor is cut into squares a metre wide, and from a square a figure can
+//! walk to the next when no half metre of the way rises more than a step:
+//! a stair is a way, a crate is not, and down goes anywhere. For every
+//! spot of the map (a place worth going to, `Map::spots`) the number of
+//! squares to it is worked out the first time a bot heads there, so a bot
+//! finds the next square on its way by looking at its neighbours.
 
-use crate::geo::{Ground, FIGURE, M, P};
+use crate::geo::{FIGURE, M, P, STAND, STEP};
+
+// The lattice is half a metre: only its outermost points are nearer the
+// floor's edge than half a figure.
+const _: () = assert!(FIGURE < M / 2);
 use crate::maps::Map;
 
 /// The most squares a floor has: 64 by 64.
@@ -19,12 +26,41 @@ pub const FAR: u16 = u16::MAX;
 /// one more than they are, so that a new room is all zeros.
 const NONE: u16 = 0;
 
+/// The lattice: 129 points a side at most.
+const SIDE: usize = 129;
+/// A height on the lattice is in units of this many.
+const FINE: i32 = 128;
+/// No figure stands there: off the floor.
+const OFF: i16 = i16::MAX;
+
+/// The eight ways out of a square, the four straight ones first; way `k`
+/// and way `BACK[k]` are each other's opposite.
+const WAYS: [(i32, i32); 8] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+];
+const BACK: [usize; 8] = [1, 0, 3, 2, 7, 6, 5, 4];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Nav {
     pub w: u16,
     pub h: u16,
     hx: i32,
     hy: i32,
+    /// How high a figure stands at each point of the lattice.
+    level: [i16; SIDE * SIDE],
+    /// For each square, the ways a figure can walk out of it: bit `k` for
+    /// way `k`; and the ways by which one can walk into it: bit `k` for
+    /// the square next to it by way `k`.
+    ways: [u8; CELLS],
+    from: [u8; CELLS],
+    /// The squares a figure can walk to from where the teams begin.
     open: [bool; CELLS],
     /// For each spot, one more than the squares to it from every square,
     /// once it is worked out: the first time a bot heads there.
@@ -32,6 +68,11 @@ pub struct Nav {
     built: [bool; SPOTS],
     starts: [u16; SPOTS],
     spots: u8,
+    /// Where the teams begin and the spots, kept for [`Nav::ready`], and
+    /// whether that is done.
+    spawns: [P; 10],
+    places: [P; SPOTS],
+    ready: bool,
 }
 
 impl Default for Nav {
@@ -47,11 +88,17 @@ impl Nav {
             h: 0,
             hx: 0,
             hy: 0,
+            level: [0; SIDE * SIDE],
+            ways: [0; CELLS],
+            from: [0; CELLS],
             open: [false; CELLS],
             dist: [[NONE; CELLS]; SPOTS],
             built: [false; SPOTS],
             starts: [u16::MAX; SPOTS],
             spots: 0,
+            spawns: [(0, 0); 10],
+            places: [(0, 0); SPOTS],
+            ready: false,
         }
     }
 
@@ -74,80 +121,220 @@ impl Nav {
         (-self.hx + x * M + M / 2, -self.hy + y * M + M / 2)
     }
 
-    pub fn open(&self, c: usize) -> bool {
+    pub fn open(&mut self, c: usize) -> bool {
+        self.ready();
         self.open[c]
     }
 
-    /// Work out the squares and the ways for a map.
+    /// How high a figure stands in the middle of a square, in units.
+    pub fn height(&self, c: usize) -> i32 {
+        let (x, y) = (c % usize::from(self.w), c / usize::from(self.w));
+        i32::from(self.level[(2 * y + 1) * SIDE + 2 * x + 1]) * FINE
+    }
+
+    /// Whether a figure can walk out of square `c` by way `k`.
+    pub fn way(&self, c: usize, k: usize) -> bool {
+        self.ways[c] & (1 << k) != 0
+    }
+
+    /// The square next to `c` by way `k`: only asked where there is one.
+    fn next(&self, c: usize, k: usize) -> usize {
+        (c as i32 + WAYS[k].1 * i32::from(self.w) + WAYS[k].0) as usize
+    }
+
+    /// Work out the heights and the ways for a map. What is worked out
+    /// from them is left for the first time it is asked for
+    /// ([`Nav::ready`]): a match begins in one call, and the bots first
+    /// ask seconds later.
     pub fn build(&mut self, map: &Map) {
-        let ground: Ground<'_> = map.ground();
         self.hx = map.hx;
         self.hy = map.hy;
         self.w = ((2 * map.hx / M) as u16).min(64);
         self.h = ((2 * map.hy / M) as u16).min(64);
-        let n = usize::from(self.w) * usize::from(self.h);
-        // Every middle is on the floor, half a metre from its edge; a
-        // square is shut by each solid that stops a figure and holds its
-        // middle strictly inside, grown by a figure's half-width: the
-        // squares `ground.free` says are not, found box by box.
-        for c in 0..CELLS {
-            self.open[c] = c < n;
+        let (w, h) = (usize::from(self.w), usize::from(self.h));
+        let half = i64::from(M / 2);
+        let (hx, hy) = (i64::from(map.hx), i64::from(map.hy));
+        // The floor, where a figure's middle may be: all of the lattice
+        // but its outermost points, which are nearer the edge than half
+        // a figure.
+        for j in 0..=2 * h {
+            let row = &mut self.level[j * SIDE..j * SIDE + 2 * w + 1];
+            row.fill(if j == 0 || j == 2 * h { OFF } else { 0 });
+            row[0] = OFF;
+            row[2 * w] = OFF;
         }
-        let (w, h) = (i64::from(self.w), i64::from(self.h));
-        let m = i64::from(M);
-        // The squares `k` whose middle `edge + k·M + M/2` lies strictly
-        // between `lo` and `hi`.
-        let range = |edge: i64, lo: i64, hi: i64, n: i64| -> (i64, i64) {
-            let first = (lo - edge - m / 2).div_euclid(m) + 1;
-            let last = (hi - edge - m / 2 - 1).div_euclid(m);
-            (first.max(0), last.min(n - 1))
-        };
+        // The solids from the lowest bottom up, so that what is piled on
+        // a thing is laid on it: those that stand on the floor as they
+        // come, then the others in the order of their bottoms.
+        let n = map.solids.len().min(255);
+        let mut order = [0u8; 255];
+        let mut m = 0;
+        for k in 0..n {
+            if map.solids[k].z0 == 0 {
+                order[m] = k as u8;
+                m += 1;
+            }
+        }
+        let floor = m;
+        for k in 0..n {
+            if map.solids[k].z0 != 0 {
+                let mut j = m;
+                while j > floor && map.solids[usize::from(order[j - 1])].z0 > map.solids[k].z0 {
+                    order[j] = order[j - 1];
+                    j -= 1;
+                }
+                order[j] = k as u8;
+                m += 1;
+            }
+        }
+        let (step, stand) = (STEP / FINE, STAND / FINE);
         let f = i64::from(FIGURE);
-        for s in ground.all().filter(|s| s.blocks()) {
-            let (x0, x1) = range(
-                -i64::from(self.hx),
-                i64::from(s.x0) - f,
-                i64::from(s.x1) + f,
-                w,
-            );
-            let (y0, y1) = range(
-                -i64::from(self.hy),
-                i64::from(s.y0) - f,
-                i64::from(s.y1) + f,
-                h,
-            );
-            for y in y0..=y1 {
-                for x in x0..=x1 {
-                    self.open[(y * w + x) as usize] = false;
+        // The points `k` of the lattice strictly between `lo` and `hi`.
+        let range = |edge: i64, lo: i64, hi: i64, most: i64| -> (i64, i64) {
+            let first = (lo - edge).div_euclid(half) + 1;
+            let last = (hi - edge - 1).div_euclid(half);
+            (first.max(0), last.min(most))
+        };
+        for &k in &order[..n] {
+            let s = &map.solids[usize::from(k)];
+            let (z0, z1) = (s.z0 / FINE, s.z1 / FINE);
+            let (i0, i1) = range(-hx, i64::from(s.x0) - f, i64::from(s.x1) + f, 2 * w as i64);
+            let (j0, j1) = range(-hy, i64::from(s.y0) - f, i64::from(s.y1) + f, 2 * h as i64);
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    let at = &mut self.level[j as usize * SIDE + i as usize];
+                    let l = i32::from(*at);
+                    if *at == OFF || z1 <= l {
+                        continue;
+                    }
+                    // A step, or in the way: a figure stands on it if
+                    // anywhere. Over its head: it stands under it.
+                    if z1 <= l + step || z0 < l + stand {
+                        *at = z1.min(i32::from(OFF) - 1) as i16;
+                    }
                 }
             }
         }
+        // The ways: no half metre of one rises more than a step.
+        let level = &self.level;
+        let rise = |a: usize, b: usize| -> bool {
+            level[a] != OFF && level[b] != OFF && i32::from(level[b]) - i32::from(level[a]) <= step
+        };
+        for c in 0..w * h {
+            self.ways[c] = 0;
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let mid = (2 * y + 1) * SIDE + 2 * x + 1;
+                let mut ways = 0u8;
+                for (k, (dx, dy)) in WAYS.into_iter().enumerate() {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                        continue;
+                    }
+                    let one = (mid as i32 + dy * SIDE as i32 + dx) as usize;
+                    let two = (mid as i32 + 2 * (dy * SIDE as i32 + dx)) as usize;
+                    if rise(mid, one) && rise(one, two) {
+                        ways |= 1 << k;
+                    }
+                }
+                // On the slant only where both straight ways beside it go.
+                for (k, (dx, dy)) in WAYS.into_iter().enumerate().skip(4) {
+                    let sx = if dx > 0 { 0 } else { 1 };
+                    let sy = if dy > 0 { 2 } else { 3 };
+                    if ways & (1 << sx) == 0 || ways & (1 << sy) == 0 {
+                        ways &= !(1 << k);
+                    }
+                }
+                self.ways[y * w + x] = ways;
+            }
+        }
         self.spots = map.spot_count().min(SPOTS) as u8;
+        for team in 0..2u8 {
+            for k in 0..5 {
+                self.spawns[usize::from(team) * 5 + k] = map.spawn(team, k);
+            }
+        }
         for k in 0..SPOTS {
             self.built[k] = false;
             self.starts[k] = u16::MAX;
+            self.places[k] = map.spot(k);
+        }
+        self.ready = false;
+    }
+
+    /// Work out, once for a map, who can walk into each square, the
+    /// squares the teams can walk to from where they begin, and the
+    /// square of each spot.
+    fn ready(&mut self) {
+        if self.ready {
+            return;
+        }
+        self.ready = true;
+        let (w, h) = (usize::from(self.w), usize::from(self.h));
+        for c in 0..w * h {
+            self.from[c] = 0;
+            self.open[c] = false;
+        }
+        for c in 0..w * h {
+            for (k, back) in BACK.iter().enumerate() {
+                if self.ways[c] & (1 << k) != 0 {
+                    let nb = self.next(c, k);
+                    self.from[nb] |= 1 << back;
+                }
+            }
+        }
+        let mut queue = [0u16; CELLS];
+        let (mut head, mut tail) = (0, 0);
+        for k in 0..10 {
+            if let Some(c) = self.cell(self.spawns[k]) {
+                if !self.open[c] {
+                    self.open[c] = true;
+                    queue[tail] = c as u16;
+                    tail += 1;
+                }
+            }
+        }
+        while head < tail {
+            let c = usize::from(queue[head]);
+            head += 1;
+            for k in 0..8 {
+                if !self.way(c, k) {
+                    continue;
+                }
+                let nb = self.next(c, k);
+                if !self.open[nb] {
+                    self.open[nb] = true;
+                    queue[tail] = nb as u16;
+                    tail += 1;
+                }
+            }
         }
         for k in 0..usize::from(self.spots) {
-            if let Some(c) = self.nearest_open(map.spot(k)) {
+            if let Some(c) = self.nearest_open(self.places[k]) {
                 self.starts[k] = c as u16;
             }
         }
     }
 
-    /// Work out the way to spot `k`, if it is not worked out yet.
+    /// Work out the way to spot `k`, if it is not worked out yet: from
+    /// the spot outwards, to every square a figure can walk from.
     fn fill(&mut self, k: usize) {
         if self.built[k] {
             return;
         }
+        self.ready();
         self.built[k] = true;
+        let cells = usize::from(self.w) * usize::from(self.h);
+        let w = i32::from(self.w);
+        let offs: [i32; 8] = core::array::from_fn(|way| WAYS[way].1 * w + WAYS[way].0);
+        let from = &self.from;
         let field = &mut self.dist[k];
-        field.fill(NONE);
+        field[..cells].fill(NONE);
         let start = self.starts[k];
         if start == u16::MAX {
             return;
         }
-        let (w, h) = (usize::from(self.w), usize::from(self.h));
-        let open = &self.open;
         let mut queue = [0u16; CELLS];
         let (mut head, mut tail) = (0, 0);
         field[usize::from(start)] = 1;
@@ -157,64 +344,24 @@ impl Nav {
             let c = usize::from(queue[head]);
             head += 1;
             let next = field[c] + 1;
-            let (x, y) = (c % w, c / w);
-            let (l, r, d, u) = (x > 0, x + 1 < w, y > 0, y + 1 < h);
-            let (ol, or, od, ou) = (
-                l && open[c - 1],
-                r && open[c + 1],
-                d && open[c - w],
-                u && open[c + w],
-            );
-            let mut visit = |nb: usize, ok: bool| {
-                if ok && field[nb] == NONE {
+            // Those who can walk here: each bit of `from` is one.
+            let mut left = from[c];
+            while left != 0 {
+                let way = left.trailing_zeros() as usize;
+                left &= left - 1;
+                let nb = (c as i32 + offs[way]) as usize;
+                if field[nb] == NONE {
                     field[nb] = next;
                     queue[tail] = nb as u16;
                     tail += 1;
                 }
-            };
-            visit(c.wrapping_sub(1), ol);
-            visit(c + 1, or);
-            visit(c.wrapping_sub(w), od);
-            visit(c + w, ou);
-            visit(c.wrapping_sub(w + 1), ol && od && open[c - w - 1]);
-            visit(
-                c.wrapping_sub(w).wrapping_add(1),
-                or && od && open[c - w + 1],
-            );
-            visit((c + w).wrapping_sub(1), ol && ou && open[c + w - 1]);
-            visit(c + w + 1, or && ou && open[c + w + 1]);
+            }
         }
     }
 
-    /// The open neighbours of a square: four straight, and four on the
-    /// slant where both straight ones beside it are open.
-    fn around(w: u16, h: u16, open: &[bool; CELLS], c: usize) -> [Option<usize>; 8] {
-        let (w, h) = (i32::from(w), i32::from(h));
-        let (x, y) = ((c as i32) % w, (c as i32) / w);
-        let at = |dx: i32, dy: i32| -> Option<usize> {
-            let (nx, ny) = (x + dx, y + dy);
-            if nx < 0 || ny < 0 || nx >= w || ny >= h {
-                return None;
-            }
-            let k = (ny * w + nx) as usize;
-            open[k].then_some(k)
-        };
-        let mut out = [None; 8];
-        let straight = [(1, 0), (-1, 0), (0, 1), (0, -1)];
-        for (k, (dx, dy)) in straight.into_iter().enumerate() {
-            out[k] = at(dx, dy);
-        }
-        let slant = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
-        for (k, (dx, dy)) in slant.into_iter().enumerate() {
-            if at(dx, 0).is_some() && at(0, dy).is_some() {
-                out[4 + k] = at(dx, dy);
-            }
-        }
-        out
-    }
-
-    /// The open square nearest to a point, looking a few squares around.
-    pub fn nearest_open(&self, p: P) -> Option<usize> {
+    /// The open square nearest to a point, looking a few squares around;
+    /// asked once the map is ready.
+    fn nearest_open(&self, p: P) -> Option<usize> {
         let c = self.cell(p)?;
         if self.open[c] {
             return Some(c);
@@ -250,27 +397,40 @@ impl Nav {
     }
 
     /// Where to head from `p` on the way to spot `k`: the middle of the
-    /// square `ahead` squares further down the way, or the spot itself
-    /// when it is nearer. `None` when there is no way.
+    /// next square of the way, or over open ground of one up to `ahead`
+    /// squares further down it. `None` when there is no way.
     pub fn toward(&mut self, p: P, k: usize, ahead: usize) -> Option<P> {
         if k >= usize::from(self.spots) {
             return None;
         }
         self.fill(k);
         let field = &self.dist[k];
-        let mut c = self.nearest_open(p)?;
+        // The square it is in, when there is a way from it; else the
+        // nearest the teams can walk to.
+        let mut c = match self.cell(p) {
+            Some(c) if field[c] != NONE => c,
+            _ => self.nearest_open(p)?,
+        };
         if field[c] == NONE {
             return None;
         }
-        for _ in 0..ahead {
+        let start = c;
+        for k in 0..ahead {
             if field[c] == 1 {
                 break;
             }
+            // Further than the next square only over open ground: where
+            // something stands beside the way, a straight line to a
+            // square further on may not be a way at all.
+            if k > 0 && (self.ways[c] != 0xFF || self.ways[start] != 0xFF) {
+                break;
+            }
             let mut best = c;
-            for nb in Self::around(self.w, self.h, &self.open, c)
-                .into_iter()
-                .flatten()
-            {
+            for way in 0..8 {
+                if !self.way(c, way) {
+                    continue;
+                }
+                let nb = self.next(c, way);
                 if field[nb] != NONE && field[nb] < field[best] {
                     best = nb;
                 }

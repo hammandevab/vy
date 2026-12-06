@@ -4,11 +4,11 @@
 //! Time is whole milliseconds, and the world is defined as if it were
 //! stepped once for each: [`State::tick`] is that step, and it is the
 //! definition. Nothing here runs it for every millisecond, though.
-//! Between two ticks at which something changes every figure walks in a
-//! straight line, so [`State::advance`] works out the first tick at which
-//! anything can change ([`State::next_event`]), goes straight to it and
-//! runs that one tick. A room that nobody asks about is not computed at
-//! all.
+//! Between two ticks at which something changes every figure goes in a
+//! straight line, on the ground and in the air ([`geo::Ground::run`]), so
+//! [`State::advance`] works out the first tick at which anything can
+//! change ([`State::next_event`]), goes straight to it and runs that one
+//! tick. A room that nobody asks about is not computed at all.
 //!
 //! A player's moves and shots are stamped with the room's time as the
 //! player's page saw it, at most [`LAG`] ms ago. The room walks the
@@ -34,7 +34,7 @@ pub mod wire;
 #[cfg(test)]
 mod tests;
 
-use geo::{Ground, Mode, M, P};
+use geo::{Body, Ground, Want, M, P};
 use maps::Map;
 use shot::{Frac, Zone, V};
 use weapons::{gear, Slot, NONE, WEAPONS};
@@ -49,6 +49,9 @@ pub const HAPS: usize = 48;
 pub const NAME: usize = 12;
 /// How many changes of course a figure remembers.
 pub const HIST: usize = 24;
+/// A figure that goes on as it was is remembered anew this often, in ms,
+/// so that where it was a moment ago is never far to work out.
+pub const KEEP_MS: i64 = 200;
 /// How far back a player's moves and shots may reach, in ms.
 pub const LAG: i64 = 400;
 /// A shot this much sooner than the weapon allows still counts: the
@@ -101,13 +104,22 @@ pub enum Phase {
     MatchEnd = 4,
 }
 
-/// A figure's course from one moment: where it was then and the step it
-/// wanted; the walking rule takes it from there.
+/// A figure's course from one moment: the body it was then and what its
+/// player wanted of it; the ground takes it from there
+/// ([`geo::Ground::walk`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Course {
     pub t: i64,
-    pub p: P,
-    pub d: P,
+    pub b: Body,
+    pub w: Want,
+}
+
+impl Course {
+    pub const EMPTY: Course = Course {
+        t: 0,
+        b: Body::REST,
+        w: Want::NOTHING,
+    };
 }
 
 /// What a bot has in mind.
@@ -131,6 +143,10 @@ pub struct Mind {
     pub skill: u8,
     /// The next figure it looks for when it sees no foe: two a time.
     pub look: u8,
+    /// Where it was when it last made up its mind to go somewhere, and
+    /// how many times in a row it had not got further.
+    pub was: P,
+    pub stuck: u8,
 }
 
 impl Mind {
@@ -145,6 +161,8 @@ impl Mind {
         side: 1,
         skill: 1,
         look: 0,
+        was: (0, 0),
+        stuck: 0,
     };
 }
 
@@ -168,20 +186,22 @@ pub struct Figure {
     pub kills: u8,
     pub deaths: u8,
 
-    /// Where it was at `t`; since then the walking rule has taken it on in
-    /// `mode`, wanting the step `d`.
-    pub p: P,
+    /// The body it was at `t`. Since then it has gone `run` each ms,
+    /// along the floor and upwards, wanting `want`; at the tick `run_end`
+    /// its step is taken for itself ([`geo::Ground::step`]). The run is
+    /// found ahead, and used only to know which ticks can be skipped.
+    pub b: Body,
     pub t: i64,
-    pub d: P,
-    pub mode: Mode,
-    /// The tick at which the walking rule chooses another mode; found
-    /// ahead, and used only to know which ticks can be skipped.
-    pub mode_end: i64,
+    pub want: Want,
+    pub run: (P, i32),
+    pub run_end: i64,
     /// What its player asks for: a direction of 256 to the turn, whether
-    /// to move at all, and whether to walk instead of run.
+    /// to move at all, whether to walk instead of run, and whether to
+    /// duck.
     pub dir: u8,
     pub moving: bool,
     pub walking: bool,
+    pub duck: bool,
     /// Its latest courses, the newest at `hist_at`.
     pub hist: [Course; HIST],
     pub hist_at: u8,
@@ -237,19 +257,16 @@ impl Figure {
         money: START_MONEY,
         kills: 0,
         deaths: 0,
-        p: (0, 0),
+        b: Body::REST,
         t: 0,
-        d: (0, 0),
-        mode: Mode::Stay,
-        mode_end: NEVER,
+        want: Want::NOTHING,
+        run: ((0, 0), 0),
+        run_end: NEVER,
         dir: 0,
         moving: false,
         walking: false,
-        hist: [Course {
-            t: 0,
-            p: (0, 0),
-            d: (0, 0),
-        }; HIST],
+        duck: false,
+        hist: [Course::EMPTY; HIST],
         hist_at: 0,
         hist_len: 0,
         settled: 0,
@@ -273,18 +290,20 @@ impl Figure {
         mind: Mind::EMPTY,
     };
 
-    /// The step it takes each ms.
+    /// The step it takes along the floor each ms.
     pub fn step(&self) -> P {
-        self.mode.step(self.d)
+        self.run.0
     }
 
-    /// Where it is at `at`, a time not before its last change of mode.
+    /// The body it is at `at`, a time not before `t` and before its run
+    /// ends.
+    pub fn body(&self, at: i64) -> Body {
+        self.b.on(self.run.0, self.run.1, at - self.t)
+    }
+
+    /// Where it is at `at`, a time not before `t`.
     pub fn pos(&self, at: i64) -> P {
-        let (s, k) = (self.step(), at - self.t);
-        (
-            self.p.0 + (i64::from(s.0) * k) as i32,
-            self.p.1 + (i64::from(s.1) * k) as i32,
-        )
+        self.body(at).p
     }
 
     /// The weapon in its hand.
@@ -336,6 +355,26 @@ pub fn speed_of(w: u8, walking: bool, scoped: bool) -> i32 {
 /// at `speed`.
 pub fn step_of(dir: u8, speed: i32) -> P {
     geo::step_towards(trig::flat(u16::from(dir) << 8), speed)
+}
+
+/// What a figure wants of the ground: with weapon `w` in hand, going in
+/// direction `dir` or standing, walking or running, the scope up or not,
+/// ducking or not. The room's and the page's.
+pub fn want_of(w: u8, dir: u8, moving: bool, walking: bool, scoped: bool, duck: bool) -> Want {
+    if !moving {
+        return Want {
+            d: [(0, 0); 2],
+            duck,
+        };
+    }
+    let speed = speed_of(w, walking, scoped);
+    Want {
+        d: [
+            step_of(dir, speed),
+            step_of(dir, speed * weapons::DUCK_SPEED / 1000),
+        ],
+        duck,
+    }
 }
 
 /// Kinds of happening.
@@ -391,13 +430,15 @@ pub mod item {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     /// From `t`, move in direction `dir` (256 to the turn, 0 along +y),
-    /// or stand; walk instead of run.
+    /// or stand; walk instead of run; duck; and jump at `t`.
     Move {
         seq: u16,
         t: i64,
         dir: u8,
         moving: bool,
         walking: bool,
+        duck: bool,
+        jump: bool,
     },
     /// Face this way.
     Aim {
@@ -587,15 +628,20 @@ impl State {
         self.phase == Phase::Play || self.phase == Phase::RoundEnd
     }
 
-    /// Where figure `i` was at `at`, a time no earlier than what it
+    /// The body figure `i` was at `at`, a time no earlier than what it
     /// remembers: back to [`LAG`] at least.
-    pub fn pos_at(&self, i: usize, at: i64) -> P {
+    pub fn body_at(&self, i: usize, at: i64) -> Body {
         let f = &self.fig[i];
         if at >= f.t {
-            return f.pos(at);
+            return f.body(at);
         }
         let c = f.course_at(at);
-        self.ground().walk(c.p, c.d, (at - c.t).max(0))
+        self.ground().walk(c.b, &c.w, (at - c.t).max(0))
+    }
+
+    /// Where figure `i` was at `at`.
+    pub fn pos_at(&self, i: usize, at: i64) -> P {
+        self.body_at(i, at).p
     }
 
     fn remember(&mut self, i: usize, c: Course) {
@@ -617,50 +663,64 @@ impl State {
         f.hist_len = (f.hist_len + 1).min(HIST as u8);
     }
 
-    /// The step figure `i` wants: its player's direction at its speed, or
-    /// none while it may not move.
-    fn wanted(&self, i: usize) -> P {
+    /// What figure `i` wants of the ground: its player's direction at
+    /// its speed, or to stand while it may not move.
+    fn wanted(&self, i: usize) -> Want {
         let f = &self.fig[i];
-        if !f.present || !f.alive || !f.moving || !self.may_walk() {
-            return (0, 0);
+        if !f.present || !f.alive {
+            return Want::NOTHING;
         }
-        step_of(f.dir, f.speed())
+        let moving = f.moving && self.may_walk();
+        want_of(f.weapon(), f.dir, moving, f.walking, f.scoped, f.duck)
     }
 
-    /// Start figure `i` afresh from where it is now, with the step it
-    /// wants; nothing it was asked before now may change it after.
+    /// Start figure `i` afresh from where it is now, with what it wants;
+    /// nothing it was asked before now may change it after.
     fn rewalk(&mut self, i: usize) {
         let now = self.t;
-        let p = self.fig[i].pos(now);
-        self.set_course(i, now, p);
+        let b = self.fig[i].body(now);
+        self.set_course(i, now, b);
         self.fig[i].settled = now;
     }
 
-    /// Figure `i` is at `p` at `from`, a moment no later than now and no
-    /// earlier than its last course, and wants the step it wants: walk it
-    /// to now.
-    fn set_course(&mut self, i: usize, from: i64, p: P) {
+    /// Figure `i` is the body `b` at `from`, a moment no later than now
+    /// and no earlier than its last course, and wants what it wants: take
+    /// it to now.
+    fn set_course(&mut self, i: usize, from: i64, b: Body) {
         let now = self.t;
-        let d = self.wanted(i);
-        self.remember(i, Course { t: from, p, d });
+        let w = self.wanted(i);
+        self.remember(i, Course { t: from, b, w });
         let ground = self.ground();
-        let at = ground.walk(p, d, now - from);
+        let at = ground.walk(b, &w, now - from);
+        self.fig[i].want = w;
+        self.anchor(i, at);
+    }
+
+    /// Figure `i` is the body `b` now: find its run from here.
+    fn anchor(&mut self, i: usize, b: Body) {
+        let now = self.t;
+        let ground = self.ground();
         let f = &mut self.fig[i];
-        f.p = at;
+        let run = ground.run(&b, &f.want);
+        f.b = b;
         f.t = now;
-        f.d = d;
-        f.mode = ground.choose(at, d);
-        f.mode_end = ground
-            .mode_ends(at, d, f.mode)
-            .map_or(NEVER, |j| now + j + 1);
+        f.run = (run.s, run.vz);
+        f.run_end = if run.n == NEVER {
+            NEVER
+        } else {
+            now + run.n + 1
+        };
     }
 
     /// Stand figure `i` at `p` facing `yaw`.
     fn place(&mut self, i: usize, p: P, yaw: u16) {
         let now = self.t;
+        let b = self.ground().stand(p, self.the_map().spawn_z);
         let f = &mut self.fig[i];
-        f.p = p;
+        f.b = b;
         f.t = now;
+        f.run = ((0, 0), 0);
+        f.duck = false;
         f.hist_len = 0;
         f.yaw = yaw;
         f.pitch = 0;
@@ -854,24 +914,20 @@ impl State {
         self.t = now;
         let ground = self.ground();
 
-        // Steps. A figure's mode is the walking rule's choice where it
-        // stood before the step.
-        for f in self.fig.iter_mut() {
-            // The walking rule chooses as before until `mode_end`, which is
-            // found exactly when the course is set: asking it again before
-            // then would give the same answer.
-            if !f.present || f.mode == Mode::Stay || now < f.mode_end {
+        // Steps. Every figure takes one ([`geo::Ground::step`]); until
+        // `run_end` its step is the one its run was found to be, and
+        // taking it for itself would give the same.
+        for i in 0..SLOTS {
+            let f = &self.fig[i];
+            if !f.present || now < f.run_end {
                 continue;
             }
-            let before = f.pos(was);
-            let mode = ground.choose(before, f.d);
-            if mode != f.mode {
-                f.p = before;
-                f.t = was;
-                f.mode = mode;
-                f.mode_end = ground
-                    .mode_ends(before, f.d, mode)
-                    .map_or(NEVER, |j| was + j + 1);
+            let mut b = f.body(was);
+            let w = f.want;
+            ground.step(&mut b, &w);
+            self.anchor(i, b);
+            if now - self.fig[i].course().t >= KEEP_MS {
+                self.remember(i, Course { t: now, b, w });
             }
         }
 
@@ -945,8 +1001,8 @@ impl State {
             return t + 1;
         }
         for (i, f) in self.fig.iter().enumerate().filter(|(_, f)| f.present) {
-            if f.mode != Mode::Stay {
-                next = next.min(soonest(f.mode_end));
+            if f.run_end != NEVER {
+                next = next.min(soonest(f.run_end));
             }
             if f.reload_end != NEVER {
                 next = next.min(soonest(f.reload_end));
@@ -987,24 +1043,21 @@ impl State {
 
     /// Where figure `i`'s eye was at `at`.
     pub fn eye_at(&self, i: usize, at: i64) -> V {
-        let p = self.pos_at(i, at);
-        (i64::from(p.0), i64::from(p.1), shot::EYE)
+        shot::eye_of(&self.body_at(i, at))
     }
 
-    /// How far a shot of figure `i` at `at` strays, in 65 536ths of a turn.
+    /// How far a shot of figure `i` at `at` strays, in 65 536ths of a
+    /// turn: less ducking, more running, much more in the air.
     pub fn spread(&self, i: usize, at: i64) -> i32 {
         let f = &self.fig[i];
-        let w = weapons::get(f.weapon());
-        let mut s = i32::from(w.spread);
-        if f.weapon() == weapons::SNIPER && f.scoped {
-            s = i32::from(weapons::SCOPED_SPREAD);
-        }
-        let c = f.course_at(at.min(f.t));
-        let step = if at >= f.t { f.step() } else { c.d };
+        let b = self.body_at(i, at);
+        let step = if at >= f.t {
+            f.step()
+        } else {
+            f.course_at(at).w.d[usize::from(b.ducked)]
+        };
         let speed = geo::isqrt(i64::from(step.0).pow(2) + i64::from(step.1).pow(2)) as i32;
-        s += i32::from(w.running) * speed.min(w.speed) / w.speed.max(1);
-        s += i32::from(w.burst) * i32::from(f.burst.min(10));
-        s
+        weapons::spread(f.weapon(), f.scoped, speed, f.burst, b.ducked, b.air)
     }
 
     /// One pull of figure `i`'s trigger at `at`, facing `yaw` and `pitch`:
@@ -1035,12 +1088,12 @@ impl State {
         let eye = self.eye_at(i, at);
         let ground = self.ground();
         let team = self.fig[i].team;
-        // Where the others stood at `at`.
-        let mut at_pos = [(0i32, 0i32); SLOTS];
+        // The others as they were at `at`.
+        let mut at_pos = [Body::REST; SLOTS];
         for (j, slot_pos) in at_pos.iter_mut().enumerate() {
             let g = &self.fig[j];
             if j != i && g.present && g.alive && g.team != team {
-                *slot_pos = self.pos_at(j, at);
+                *slot_pos = self.body_at(j, at);
             }
         }
         let shots = self.fig[i].shots;
@@ -1062,7 +1115,7 @@ impl State {
                 if j == i || !g.present || !g.alive || g.team == team {
                     continue;
                 }
-                if let Some((t, zone)) = shot::ray_figure(eye, d, *pos) {
+                if let Some((t, zone)) = shot::ray_figure(eye, d, pos) {
                     if t.lt(wall) && best.is_none_or(|(b, _, _)| t.lt(b)) {
                         best = Some((t, j, zone));
                     }
@@ -1276,19 +1329,23 @@ impl State {
         }
     }
 
-    /// Figure `i`'s player moves from `at`: the figure is walked from
-    /// where it was then, no earlier than [`LAG`] ago or its last change
-    /// of course that was not its player's.
-    fn moved(&mut self, i: usize, at: i64, dir: u8, moving: bool, walking: bool) {
+    /// Figure `i`'s player moves from `at`: the figure is taken on from
+    /// the body it was then, no earlier than [`LAG`] ago or its last
+    /// change of course that was not its player's. `go` is the direction,
+    /// whether to move, to walk and to duck; with `jump` it leaves the
+    /// ground at that moment, if it stood on it.
+    fn moved(&mut self, i: usize, at: i64, go: (u8, bool, bool, bool), jump: bool) {
         let now = self.t;
         let from = at.clamp(self.fig[i].settled.max(now - LAG), now);
-        let p = self.pos_at(i, from);
+        let mut b = self.body_at(i, from);
+        let may = self.may_walk();
         let f = &mut self.fig[i];
-        f.dir = dir;
-        f.moving = moving;
-        f.walking = walking;
+        (f.dir, f.moving, f.walking, f.duck) = go;
         f.settled = from;
-        self.set_course(i, from, p);
+        if jump && f.alive && may {
+            b.jump();
+        }
+        self.set_course(i, from, b);
     }
 
     /// A pull of the trigger at `at` by figure `i`'s player. Its stamp
@@ -1339,9 +1396,10 @@ impl State {
         f.alive = false;
         f.mind.skill = 1;
         let t = self.t;
-        self.fig[i].p = self.the_map().spawn(team, i / 2);
+        let map = self.the_map();
+        self.fig[i].b = self.ground().stand(map.spawn(team, i / 2), map.spawn_z);
         self.fig[i].t = t;
-        self.fig[i].yaw = self.the_map().facing(team);
+        self.fig[i].yaw = map.facing(team);
         self.rewalk(i);
         // A figure that comes in while the round has not begun yet stands
         // in it at once.
@@ -1456,8 +1514,10 @@ impl State {
                 dir,
                 moving,
                 walking,
+                duck,
+                jump,
                 ..
-            } => self.moved(i, t, dir, moving, walking),
+            } => self.moved(i, t, (dir, moving, walking, duck), jump),
             Input::Aim { yaw, pitch } => {
                 let f = &mut self.fig[i];
                 f.yaw = yaw;

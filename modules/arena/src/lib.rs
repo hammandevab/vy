@@ -5,10 +5,13 @@
 //!
 //! - Click to play: the page asks Vy to lock the mouse (ABI 1.2, SPEC
 //!   appendix E), and the mouse turns the view. Escape lets it go.
-//! - W, A, S and D move, Shift walks, the left button fires and the right
-//!   raises a scope. R reloads, 1, 2 and 3 take the long weapon, the
-//!   pistol and the knife, Q the last one, B opens the shop, Tab shows
-//!   the score.
+//! - W, A, S and D move, Shift walks, Space jumps and C ducks; the left
+//!   button fires and the right raises a scope. R reloads, 1, 2 and 3
+//!   take the long weapon, the pistol and the knife, Q the last one, B
+//!   opens the shop, Tab shows the score. Plus and minus make the mouse
+//!   quicker and slower.
+//! - The grounds have heights: stairs to walk up, crates to jump onto,
+//!   low walls to duck behind. A shot in the head counts four times.
 //! - A shot reaches its mark at once. The room tests it against where
 //!   everyone was when the player saw them (`arena_rules::LAG`).
 //! - The room decides everything (docs/multiplayer/README.md). Its rules
@@ -29,6 +32,7 @@ extern crate alloc;
 mod client;
 mod math;
 mod models;
+mod rig;
 mod three;
 
 #[cfg(test)]
@@ -51,15 +55,15 @@ use vy_sdk::{
 
 const KEY_A: i32 = 0x04;
 const KEY_B: i32 = 0x05;
+const KEY_C: i32 = 0x06;
 const KEY_D: i32 = 0x07;
 const KEY_E: i32 = 0x08;
+const KEY_F: i32 = 0x09;
 const KEY_Q: i32 = 0x14;
 const KEY_R: i32 = 0x15;
 const KEY_S: i32 = 0x16;
 const KEY_W: i32 = 0x1A;
 const KEY_1: i32 = 0x1E;
-const KEY_MINUS: i32 = 0x2D;
-const KEY_PLUS: i32 = 0x2E;
 const KEY_RIGHT: i32 = 0x4F;
 const KEY_LEFT: i32 = 0x50;
 const KEY_DOWN: i32 = 0x51;
@@ -81,6 +85,14 @@ const LOST_MS: i64 = 12_000;
 const IDLE_ASK_MS: i64 = 100;
 /// Never two questions closer than this.
 const LEAST_ASK_MS: i64 = 14;
+
+/// Turning per step of the mouse, in 65 536ths of a turn: where it
+/// begins, and how far plus and minus take it.
+const SENSE: f64 = 4.5;
+const SENSE_LEAST: f64 = 0.8;
+const SENSE_MOST: f64 = 40.0;
+/// With the scope up the same hand turns the view this much of that.
+const SENSE_SCOPED: f64 = 0.3;
 
 /// The length of the origin block, marker included.
 pub const ORIGIN_LEN: usize = 128;
@@ -216,15 +228,15 @@ pub struct Page {
     no_lock: bool,
     /// The shop is open.
     shop: bool,
-    /// Turning per pixel of the mouse, in 65 536ths of a turn.
+    /// Turning per step of the mouse, in 65 536ths of a turn, and when
+    /// the player last changed it.
     sense: f64,
+    sense_at: i64,
+    /// Space went down since the last frame: a jump.
+    jump: bool,
     /// The weapon in hand before the last change, for Q.
     last_hand: u8,
     last_frame: i64,
-    /// How far the player's figure has walked, for the bob of the weapon,
-    /// and where it was.
-    stride: f32,
-    was_at: [f32; 2],
     /// When the weapon in hand was taken.
     taken_at: i64,
     held_slot: u8,
@@ -260,7 +272,7 @@ impl Page {
     /// the question that may be on its way.
     fn part(&mut self, now: i64) {
         self.client.trigger(false);
-        self.client.keys(now, 0, 0, false);
+        self.client.keys(now, (0, 0), false, false, false);
         let Link::In { ticket, .. } = &self.link else {
             return;
         };
@@ -367,11 +379,29 @@ impl Page {
         }
     }
 
-    /// What the keys ask for: forward, right, walk.
-    fn keys() -> (i32, i32, bool) {
+    /// What the keys ask for: forward and right, walk, duck.
+    fn keys() -> ((i32, i32), bool, bool) {
         let forward = i32::from(key_down(KEY_W)) - i32::from(key_down(KEY_S));
         let right = i32::from(key_down(KEY_D)) - i32::from(key_down(KEY_A));
-        (forward, right, key_down(KEY_SHIFT))
+        ((forward, right), key_down(KEY_SHIFT), key_down(KEY_C))
+    }
+
+    /// Make the mouse quicker or slower by a step.
+    fn sense_step(&mut self, up: bool, now: i64) {
+        let k = if up { 1.15 } else { 1.0 / 1.15 };
+        self.sense = (self.sense * k).clamp(SENSE_LEAST, SENSE_MOST);
+        self.sense_at = now;
+    }
+
+    /// The buttons that make the mouse slower and quicker, in the panel
+    /// shown while the mouse is free.
+    fn sense_buttons(&self) -> [Rect; 2] {
+        let (ww, wh) = (self.window.width, self.window.height);
+        let y = wh * 0.6 + 122.0;
+        [
+            Rect::new(ww / 2.0 + 60.0, y, 34.0, 28.0),
+            Rect::new(ww / 2.0 + 100.0, y, 34.0, 28.0),
+        ]
     }
 
     /// The eye: the player's own, or over the floor while out.
@@ -380,15 +410,17 @@ impl Page {
         let c = &self.client;
         let room = c.room_now(now);
         let at = c.my_drawn(room);
+        let me = usize::from(c.you).min(arena_rules::SLOTS - 1);
         let tau = core::f32::consts::TAU;
         let yaw = (c.yaw as f32 + c.punch.0) / 65_536.0 * tau;
         let pitch = (c.pitch as f32 + c.punch.1 * 0.5) / 65_536.0 * tau;
         let alive = c.alive();
-        let bob = if alive {
-            libm::sinf(self.stride) * 0.025
-        } else {
-            0.0
-        };
+        // The eye goes with the steps on the ground, and dips as the
+        // figure comes down from a jump.
+        let pace = &c.pace[me];
+        let run = (pace.speed() / 4.6).min(1.0);
+        let bob = libm::sinf(2.0 * pace.stride) * 0.022 * run * (1.0 - pace.air);
+        let dip = 0.1 * libm::expf(-((now - c.down_at[me]).clamp(0, 10_000) as f32) / 110.0);
         // The way up and down a screen holds: 74 degrees, a quarter of
         // that with the scope up.
         let mut focal = h / 2.0 / 0.7536;
@@ -396,7 +428,16 @@ impl Page {
             focal *= 4.0;
         }
         Eye {
-            at: [at[0], if alive { 1.6 + bob } else { 2.6 }, at[1]],
+            at: [
+                at[0],
+                at[1]
+                    + if alive {
+                        c.eye_height(me) + bob - dip
+                    } else {
+                        2.6
+                    },
+                at[2],
+            ],
             yaw,
             pitch: if alive { pitch } else { pitch - 0.35 },
             focal,
@@ -556,6 +597,9 @@ impl Page {
         } else if me.is_some_and(|f| !f.alive()) && w.phase == Phase::Play {
             lines.push(String::from("Du är ute tills nästa runda"));
         }
+        if now - self.sense_at < 1_500 {
+            lines.push(format!("Musens känslighet {}", sense_text(self.sense)));
+        }
         for (k, line) in lines.iter().enumerate() {
             let r = Rect::new(0.0, wh * 0.26 + k as f32 * 40.0, ww, 36.0);
             let size = text_measure(self.s.mid, 0.0, line)?;
@@ -583,20 +627,20 @@ impl Page {
             let lines: [&str; 4] = if self.no_lock {
                 [
                     "Musen kan inte låsas här:",
-                    "piltangenterna vrider, mellanslag skjuter.",
-                    "W A S D går, R laddar, B köper.",
+                    "piltangenterna vrider, F skjuter.",
+                    "W A S D går, mellanslag hoppar, C duckar, R laddar, B köper.",
                     "",
                 ]
             } else {
                 [
                     "Klicka för att spela",
                     "Musen vrider, vänster knapp skjuter, höger siktar.",
-                    "W A S D går, Skift smyger, R laddar, B köper, Tab visar ställningen.",
-                    "Escape släpper musen.",
+                    "W A S D går, mellanslag hoppar, C duckar, Skift smyger.",
+                    "R laddar, B köper, Tab visar ställningen. Escape släpper musen.",
                 ]
             };
             let pw = (ww - 40.0).min(620.0);
-            let panel = Rect::new((ww - pw) / 2.0, wh * 0.6, pw, 118.0);
+            let panel = Rect::new((ww - pw) / 2.0, wh * 0.6, pw, 160.0);
             f.rect(panel, 12.0, PANEL)?;
             f.text_centred(
                 Rect::new(panel.x, panel.y + 12.0, pw, 30.0),
@@ -609,6 +653,19 @@ impl Page {
                     self.s.small,
                     line,
                 )?;
+            }
+            // How quick the mouse is, and buttons to change it.
+            let [less, more] = self.sense_buttons();
+            f.text(
+                ww / 2.0 - 134.0,
+                less.y + 5.0,
+                0.0,
+                self.s.small,
+                &format!("Musens känslighet  {}", sense_text(self.sense)),
+            )?;
+            for (r, sign) in [(less, "−"), (more, "+")] {
+                f.rect(r, 6.0, Color::rgba(0x2A, 0x36, 0x50, 0xE0))?;
+                f.text_centred(Rect::new(r.x, r.y + 2.0, r.w, 24.0), self.s.mid, sign)?;
             }
         }
         Ok(())
@@ -906,6 +963,12 @@ fn shop_top(wh: f32, ph: f32) -> f32 {
         .min((wh - ph - 70.0).max(0.0))
 }
 
+/// How quick the mouse is, as a number with one decimal and a comma.
+fn sense_text(sense: f64) -> String {
+    let tenths = (sense * 10.0 + 0.5) as i64;
+    format!("{},{}", tenths / 10, tenths % 10)
+}
+
 fn team_style(s: &Styles, team: u8) -> StyleId {
     s.team[usize::from(team.min(1))]
 }
@@ -945,11 +1008,11 @@ impl App for Page {
             asked_lock: false,
             no_lock: false,
             shop: false,
-            sense: 9.0,
+            sense: SENSE,
+            sense_at: i64::MIN / 2,
+            jump: false,
             last_hand: 2,
             last_frame: 0,
-            stride: 0.0,
-            was_at: [0.0; 2],
             taken_at: 0,
             held_slot: 255,
         })
@@ -976,34 +1039,31 @@ impl App for Page {
             }
         }
         // The keys, the arrows' turning, the trigger.
-        let (forward, right, walking) = Self::keys();
+        let (go, walking, duck) = Self::keys();
+        let jump = core::mem::take(&mut self.jump);
         if !self.shop {
-            self.client.keys(now, forward, right, walking);
+            self.client
+                .keys(now, go, walking, duck, jump && self.locked);
             let turn = f64::from(dt) * 4.0;
             let dx = f64::from(i32::from(key_down(KEY_RIGHT)) - i32::from(key_down(KEY_LEFT)));
             let dy = f64::from(i32::from(key_down(KEY_DOWN)) - i32::from(key_down(KEY_UP)));
             if dx != 0.0 || dy != 0.0 {
                 self.client.turn(dx * turn * 4.0, dy * turn * 2.0);
             }
-            if key_down(key::SPACE) && !self.locked {
+            if key_down(KEY_F) && !self.locked {
                 self.client.trigger(true);
             }
             self.client.fire(now);
         } else {
-            self.client.keys(now, 0, 0, false);
+            self.client.keys(now, (0, 0), false, false, false);
         }
+        // Where everything is this frame, and how it moves.
+        self.client.place(now, dt);
         self.client.age(now, dt);
         self.ask(now);
 
-        // The weapon's bob, and its raising after it was taken.
+        // The weapon's raising after it was taken.
         let room = self.client.room_now(now);
-        let at = self.client.my_drawn(room);
-        let (mx, mz) = (at[0] - self.was_at[0], at[1] - self.was_at[1]);
-        let moved = libm::sqrtf(mx * mx + mz * mz);
-        if moved < 2.0 {
-            self.stride += moved * 3.2;
-        }
-        self.was_at = at;
         if self.client.hand != self.held_slot {
             self.held_slot = self.client.hand;
             self.taken_at = now;
@@ -1016,11 +1076,13 @@ impl App for Page {
 
         let eye = self.eye(now);
         if self.client.live && ready {
+            let me = usize::from(self.client.you).min(arena_rules::SLOTS - 1);
             let view = View {
                 eye,
                 now,
                 room,
-                stride: self.stride,
+                stride: self.client.pace[me].stride,
+                air: self.client.pace[me].air,
                 raise,
             };
             self.three.draw(f, &self.client, &view)?;
@@ -1089,9 +1151,17 @@ impl App for Page {
                 }
             }
             Event::PointerDelta { dx, dy, .. } if self.locked => {
+                let scoped = self.client.scoped && self.client.weapon() == weapons::SNIPER;
+                let sense = self.sense * if scoped { SENSE_SCOPED } else { 1.0 };
                 self.client
-                    .turn(f64::from(dx) * self.sense, f64::from(dy) * self.sense);
+                    .turn(f64::from(dx) * sense, f64::from(dy) * sense);
             }
+            // Plus and minus, wherever the keyboard has them.
+            Event::TextInput { text } if !self.shop => match text {
+                "+" => self.sense_step(true, now),
+                "-" => self.sense_step(false, now),
+                _ => {}
+            },
             Event::PointerDown { x, y, button, .. } => {
                 if self.shop {
                     for (k, (item, _)) in SHOP.iter().enumerate() {
@@ -1102,7 +1172,12 @@ impl App for Page {
                     return true;
                 }
                 if !self.locked {
-                    if self.client.live && !self.no_lock {
+                    let [less, more] = self.sense_buttons();
+                    if less.contains(x, y) {
+                        self.sense_step(false, now);
+                    } else if more.contains(x, y) {
+                        self.sense_step(true, now);
+                    } else if self.client.live && !self.no_lock {
                         self.lock(true);
                     }
                     return true;
@@ -1138,8 +1213,7 @@ impl App for Page {
                         let to = self.last_hand;
                         self.take(now, to);
                     }
-                    KEY_PLUS => self.sense = (self.sense * 1.15).min(60.0),
-                    KEY_MINUS => self.sense = (self.sense / 1.15).max(1.0),
+                    key::SPACE => self.jump = true,
                     k if (KEY_1..KEY_1 + 3).contains(&k) => {
                         // 1 the long weapon, 2 the pistol, 3 the knife.
                         self.take(now, (k - KEY_1) as u8);
@@ -1147,7 +1221,7 @@ impl App for Page {
                     _ => {}
                 }
             }
-            Event::KeyUp { code, .. } if code == key::SPACE => {
+            Event::KeyUp { code, .. } if code == KEY_F => {
                 self.client.trigger(false);
             }
             Event::Scroll { dy, .. } if self.locked => {

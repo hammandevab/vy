@@ -101,6 +101,8 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
                     dir: dice.below(256) as u8,
                     moving: dice.below(4) != 0,
                     walking: dice.below(5) == 0,
+                    duck: dice.below(6) == 0,
+                    jump: dice.below(4) == 0,
                 },
                 3..=5 => Input::Shot {
                     seq: seq[who],

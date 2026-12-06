@@ -3,7 +3,9 @@
 //! The numbers follow the kind of game Arena is modelled on: a rifle kills
 //! with one shot to an unprotected head and four to the body, a pistol
 //! needs more, the heavy rifle kills with one shot to the body, and every
-//! weapon is accurate standing still and much less so running. The names
+//! weapon is accurate standing still, more so ducking, much less so
+//! running and hardly at all in the air. A figure runs five metres a
+//! second with the knife out and less with anything heavier. The names
 //! are plain words, not those of any real weapon.
 
 use crate::geo::M;
@@ -100,7 +102,7 @@ pub const WEAPONS: [Weapon; 7] = [
         spare: 0,
         reload: 0,
         draw: 300,
-        speed: 400,
+        speed: 320,
         spread: 0,
         running: 0,
         burst: 0,
@@ -122,7 +124,7 @@ pub const WEAPONS: [Weapon; 7] = [
         spare: 100,
         reload: 2200,
         draw: 450,
-        speed: 384,
+        speed: 308,
         spread: 70,
         running: 420,
         burst: 40,
@@ -144,7 +146,7 @@ pub const WEAPONS: [Weapon; 7] = [
         spare: 35,
         reload: 2200,
         draw: 450,
-        speed: 376,
+        speed: 300,
         spread: 50,
         running: 600,
         burst: 90,
@@ -166,7 +168,7 @@ pub const WEAPONS: [Weapon; 7] = [
         spare: 120,
         reload: 2100,
         draw: 500,
-        speed: 384,
+        speed: 308,
         spread: 120,
         running: 210,
         burst: 18,
@@ -188,7 +190,7 @@ pub const WEAPONS: [Weapon; 7] = [
         spare: 32,
         reload: 2500,
         draw: 600,
-        speed: 352,
+        speed: 282,
         spread: 560,
         running: 180,
         burst: 0,
@@ -210,7 +212,7 @@ pub const WEAPONS: [Weapon; 7] = [
         spare: 90,
         reload: 2400,
         draw: 600,
-        speed: 346,
+        speed: 276,
         spread: 20,
         running: 760,
         burst: 22,
@@ -232,7 +234,7 @@ pub const WEAPONS: [Weapon; 7] = [
         spare: 30,
         reload: 3600,
         draw: 800,
-        speed: 320,
+        speed: 256,
         spread: 900,
         running: 1200,
         burst: 0,
@@ -257,6 +259,34 @@ pub const SCOPED_SPREAD: u16 = 6;
 pub const SCOPED_SPEED: i32 = 520;
 /// Walking speed, in thousandths of running.
 pub const WALK_SPEED: i32 = 520;
+/// Speed ducking, in thousandths.
+pub const DUCK_SPEED: i32 = 450;
+/// How far a shot strays ducking, in thousandths of what it strays
+/// standing.
+pub const DUCK_SPREAD: i32 = 620;
+/// What being in the air adds to how far a shot strays.
+pub const AIR_SPREAD: i32 = 1_300;
+
+/// How far a shot of weapon `id` strays, in 65 536ths of a turn: with the
+/// scope up or not, at `speed` units a ms along the floor, as shot
+/// `burst` of a burst, ducking or not, in the air or not. The room's and
+/// the page's.
+pub fn spread(id: u8, scoped: bool, speed: i32, burst: u8, ducked: bool, air: bool) -> i32 {
+    let w = get(id);
+    let mut s = i32::from(w.spread);
+    if id == SNIPER && scoped {
+        s = i32::from(SCOPED_SPREAD);
+    }
+    s += i32::from(w.running) * speed.min(w.speed) / w.speed.max(1);
+    s += i32::from(w.burst) * i32::from(burst.min(10));
+    if ducked {
+        s = s * DUCK_SPREAD / 1000;
+    }
+    if air && w.magazine > 0 {
+        s += AIR_SPREAD;
+    }
+    s
+}
 
 /// A weapon by number, the knife for anything else.
 pub fn get(id: u8) -> &'static Weapon {

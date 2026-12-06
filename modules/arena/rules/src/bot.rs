@@ -4,12 +4,13 @@
 //! its mind every tenth of a second or so: it looks for a figure of the
 //! other team it can see, turns towards it and fires once it has had the
 //! time a person needs to react, with an aim that gets better while it
-//! keeps looking. Seeing nobody, it goes to a place worth going to (a
-//! spot of the map), or to where it last saw or was hit by someone. Its
-//! chance is the room's, so a room with bots is as repeatable as one
-//! without.
+//! keeps looking; with a long weapon and a foe far off it ducks to fire.
+//! Seeing nobody, it goes to a place worth going to (a spot of the map),
+//! or to where it last saw or was hit by someone, and jumps when it has
+//! not got further for a while. Its chance is the room's, so a room with
+//! bots is as repeatable as one without.
 
-use crate::geo::{dist2, M, P};
+use crate::geo::{dist2, Body, M};
 use crate::shot::{self, V};
 use crate::weapons::{self, gear, NONE};
 use crate::{trig, Phase, State, NOBODY, SLOTS};
@@ -76,13 +77,10 @@ fn first_error(skill: u8) -> i32 {
     }
 }
 
-fn eye_of(p: P) -> V {
-    (i64::from(p.0), i64::from(p.1), shot::EYE)
-}
-
-/// Whether a bot at `eye` facing `yaw` sees the figure at `p`: nothing
-/// stands between, and it is in front, or very near.
-fn sees(s: &State, eye: V, yaw: u16, p: P) -> bool {
+/// Whether a bot at `eye` facing `yaw` sees the figure that is the body
+/// `b`: nothing stands between, and it is in front, or very near.
+fn sees(s: &State, eye: V, yaw: u16, b: &Body) -> bool {
+    let p = b.p;
     let (vx, vy) = (i64::from(p.0) - eye.0, i64::from(p.1) - eye.1);
     let far = vx * vx + vy * vy;
     if far >= i64::from(8 * M).pow(2) {
@@ -99,9 +97,7 @@ fn sees(s: &State, eye: V, yaw: u16, p: P) -> bool {
         }
     }
     let ground = s.ground();
-    let chest = (i64::from(p.0), i64::from(p.1), 130 * i64::from(M) / 100);
-    let head = (i64::from(p.0), i64::from(p.1), shot::HEAD_Z);
-    shot::clear(&ground, eye, chest) || shot::clear(&ground, eye, head)
+    shot::clear(&ground, eye, shot::chest_of(b)) || shot::clear(&ground, eye, shot::head_of(b))
 }
 
 /// The bot at `i` decides what to do until it next thinks.
@@ -111,17 +107,19 @@ pub fn think(s: &mut State, i: usize) {
     if !me.alive || !matches!(s.phase, Phase::Play | Phase::Freeze) {
         s.fig[i].trigger = false;
         s.fig[i].mind.think_at = now + 400;
-        if me.moving && me.alive {
-            s.moved(i, now, me.dir, false, false);
+        if (me.moving || me.duck) && me.alive {
+            s.moved(i, now, (me.dir, false, false, false), false);
         }
         return;
     }
     if s.phase == Phase::Freeze {
-        s.fig[i].mind.think_at = s.phase_end + i64::from(s.below(300));
+        // They do not all set off at once: some wait a moment.
+        s.fig[i].mind.think_at = s.phase_end + 100 + i64::from(s.below(1_900));
         return;
     }
-    let p = me.pos(now);
-    let eye = eye_of(p);
+    let body = me.body(now);
+    let p = body.p;
+    let eye = shot::eye_of(&body);
 
     // The foe it fights, while it still sees it; else two others, in
     // turn, so that each is looked for a few times a second.
@@ -133,7 +131,7 @@ pub fn think(s: &mut State, i: usize) {
     };
     let mut foe: Option<(i64, usize)> = None;
     let current = usize::from(me.mind.foe);
-    if is_foe(s, current) && sees(s, eye, me.yaw, s.fig[current].pos(now)) {
+    if is_foe(s, current) && sees(s, eye, me.yaw, &s.fig[current].body(now)) {
         foe = Some((0, current));
     } else {
         let mut looked = 0;
@@ -144,7 +142,7 @@ pub fn think(s: &mut State, i: usize) {
                 continue;
             }
             looked += 1;
-            if sees(s, eye, me.yaw, s.fig[k].pos(now)) {
+            if sees(s, eye, me.yaw, &s.fig[k].body(now)) {
                 foe = Some((0, k));
                 break;
             }
@@ -164,16 +162,16 @@ pub fn think(s: &mut State, i: usize) {
             m.burst = 0;
         }
         let g = s.fig[j];
-        let q = g.pos(now);
+        let there = g.body(now);
         // Where the foe will be a moment on.
         let step = g.step();
-        let q = (q.0 + step.0 * 60, q.1 + step.1 * 60);
+        let q = (there.p.0 + step.0 * 60, there.p.1 + step.1 * 60);
         s.fig[i].mind.lead = q;
         s.fig[i].mind.lead_t = now;
         let aim_z = if skill == 3 && s.below(2) == 0 {
-            shot::HEAD_Z
+            shot::head_of(&there).2
         } else {
-            125 * i64::from(M) / 100
+            shot::chest_of(&there).2
         };
         let dx = i64::from(q.0) - eye.0;
         let dy = i64::from(q.1) - eye.1;
@@ -211,7 +209,7 @@ pub fn think(s: &mut State, i: usize) {
         // Stand to fire a long weapon; step aside with a short one.
         let side = f.mind.side;
         let (moving, dir) = match w.slot {
-            weapons::Slot::Primary if w.automatic && w.speed >= 384 => (true, side),
+            weapons::Slot::Primary if w.automatic && w.speed >= 300 => (true, side),
             weapons::Slot::Primary => (false, side),
             _ => (true, side),
         };
@@ -225,10 +223,14 @@ pub fn think(s: &mut State, i: usize) {
         if s.below(5) == 0 {
             s.fig[i].mind.side = -side;
         }
+        // Standing to fire at someone far off, the better of them duck.
+        let far = dist2(p, q) > i64::from(12 * M).pow(2);
+        let duck = !moving && far && skill >= 2;
         let f = s.fig[i];
-        if f.dir != dir8 || f.moving != moving {
-            s.moved(i, now, dir8, moving, false);
+        if f.dir != dir8 || f.moving != moving || f.duck != duck {
+            s.moved(i, now, (dir8, moving, false, duck), false);
         }
+        s.fig[i].mind.stuck = 0;
         s.fig[i].mind.think_at = now + 80 + i64::from(s.below(40));
         return;
     }
@@ -304,9 +306,27 @@ pub fn think(s: &mut State, i: usize) {
     };
     s.fig[i].yaw = yaw;
     s.fig[i].pitch = 0;
+    // On its way and no further than it was: something low is in the
+    // way. It jumps, and after a few jumps it goes somewhere else.
+    let mut jump = false;
+    {
+        let m = &mut s.fig[i].mind;
+        if moving && dist2(p, m.was) < i64::from(M / 4).pow(2) {
+            m.stuck = m.stuck.saturating_add(1);
+            jump = m.stuck.is_multiple_of(2);
+        } else {
+            m.stuck = 0;
+        }
+        m.was = p;
+    }
+    if s.fig[i].mind.stuck >= 6 {
+        s.fig[i].mind.stuck = 0;
+        s.fig[i].mind.lead_t = 0;
+        s.fig[i].mind.goal = s.below(spots.max(1) as u32) as u8;
+    }
     let f = s.fig[i];
-    if f.dir != dir8 || f.moving != moving || f.walking {
-        s.moved(i, now, dir8, moving, false);
+    if f.dir != dir8 || f.moving != moving || f.walking || f.duck || jump {
+        s.moved(i, now, (dir8, moving, false, false), jump);
     }
     s.fig[i].mind.think_at = now + 180 + i64::from(s.below(100));
 }

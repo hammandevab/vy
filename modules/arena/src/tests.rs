@@ -6,7 +6,7 @@ use crate::client::{walk_wanting, Client};
 use alloc::vec::Vec;
 use arena_rules::geo::M;
 use arena_rules::wire;
-use arena_rules::{trig, weapons, Input, Phase, State, FREEZE};
+use arena_rules::{trig, want_of, weapons, Input, Phase, State, FREEZE};
 
 /// A room with the client's player in it, and a way to carry a question
 /// to it and its answer back.
@@ -65,8 +65,8 @@ fn the_page_learns_the_room_s_clock_and_its_player() {
     assert_eq!(c.weapon(), weapons::PISTOL);
 }
 
-/// The player's own figure walks at once on the page, and the room,
-/// taking the same moves later, walks it the same way.
+/// The player's own figure walks, jumps and ducks at once on the page,
+/// and the room, taking the same moves later, takes it the same way.
 #[test]
 fn the_page_walks_the_player_as_the_room_will() {
     let mut net = Net::new(3);
@@ -79,19 +79,28 @@ fn the_page_walks_the_player_as_the_room_will() {
         now = net.round_trip(&mut c, now);
     }
     let start = c.my_pos(c.room_now(now));
-    // Forward for a while, turning now and then; the page asks every 40
-    // ms and its answers take 60.
-    for k in 0..60 {
+    // Forward for a while, turning now and then, ducking for a stretch
+    // and jumping twice; the page asks every 40 ms and its answers take
+    // 60. On the way the figure is seen off the ground and ducked.
+    let (mut flew, mut ducked) = (false, false);
+    for k in 0..90 {
         now += 16;
         if k % 15 == 0 {
             c.turn(2_000.0, 0.0);
         }
-        c.keys(now, 1, i32::from(k % 20 > 12), false);
+        let duck = (40..60).contains(&k);
+        let jump = k == 20 || k == 70;
+        c.keys(now, (1, i32::from(k % 20 > 12)), false, duck, jump);
+        c.place(now, 16.0);
+        let b = c.my_body(c.room_now(now));
+        flew |= b.air && b.z > M / 2;
+        ducked |= b.ducked;
         if k % 3 == 0 {
             now = net.round_trip(&mut c, now);
         }
     }
-    c.keys(now, 0, 0, false);
+    assert!(flew && ducked, "it jumped ({flew}) and ducked ({ducked})");
+    c.keys(now, (0, 0), false, false, false);
     // Once the room has taken every move, the two agree to the unit.
     for _ in 0..4 {
         now += 40;
@@ -99,9 +108,8 @@ fn the_page_walks_the_player_as_the_room_will() {
     }
     let room_now = c.room_now(now);
     net.room.advance(room_now);
-    let theirs = net.room.pos_at(net.slot, room_now);
+    assert_eq!(c.my_body(room_now), net.room.body_at(net.slot, room_now));
     let mine = c.my_pos(room_now);
-    assert_eq!(mine, theirs);
     let moved = arena_rules::geo::dist2(start, mine);
     assert!(moved > i64::from(M).pow(2), "it walked: {moved}");
 }
@@ -168,7 +176,7 @@ fn keys_move_the_way_the_player_faces() {
     let mut c = Client::new();
     let now = net.round_trip(&mut c, 10_000);
     c.yaw = 16_384.0;
-    c.keys(now, 1, 0, false);
+    c.keys(now, (1, 0), false, false, false);
     let mut q = [0u8; wire::MAX_ASK];
     let n = c.ask(now, &mut q);
     let mut dirs = Vec::new();
@@ -187,12 +195,86 @@ fn keys_move_the_way_the_player_faces() {
 fn walking_waits_for_the_freeze_to_end() {
     let map = arena_rules::maps::get(0);
     let ground = map.ground();
-    let p = map.spawn(0, 0);
-    let d = arena_rules::step_of(64, 384);
+    let b = ground.stand(map.spawn(0, 0), map.spawn_z);
+    let go = want_of(weapons::PISTOL, 64, true, false, false, false);
+    let stay = want_of(weapons::PISTOL, 64, false, false, false, false);
     // Wanting to walk from 0, but walking only from 1000.
-    let at = walk_wanting(&ground, p, &[(0, d)], 1_000, 1_500);
-    assert_eq!(at, ground.walk(p, d, 500));
+    let at = walk_wanting(&ground, b, &[(0, go, false)], 1_000, 1_500);
+    assert_eq!(at, ground.walk(b, &go, 500));
+    assert_ne!(at.p, b.p);
     // Two wants: the second from 1200.
-    let at = walk_wanting(&ground, p, &[(0, d), (1_200, (0, 0))], 1_000, 1_500);
-    assert_eq!(at, ground.walk(p, d, 200));
+    let at = walk_wanting(
+        &ground,
+        b,
+        &[(0, go, false), (1_200, stay, false)],
+        1_000,
+        1_500,
+    );
+    assert_eq!(at.p, ground.walk(b, &go, 200).p);
+    // A jump before the freeze ends is none; one after it is.
+    let at = walk_wanting(&ground, b, &[(0, stay, true)], 1_000, 1_200);
+    assert!(!at.air);
+    let at = walk_wanting(
+        &ground,
+        b,
+        &[(0, stay, false), (1_100, stay, true)],
+        1_000,
+        1_300,
+    );
+    assert!(at.air && at.z > b.z);
+}
+
+/// What a figure does shows in how it is drawn: its pace follows where
+/// it is drawn, its stride goes on while it walks and stands still when
+/// it does, and going out of the round is noted.
+#[test]
+fn the_page_knows_how_each_figure_moves() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = 10_000;
+    now = net.round_trip(&mut c, now);
+    while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 200 {
+        now += 50;
+        now = net.round_trip(&mut c, now);
+    }
+    let me = net.slot;
+    c.place(now, 0.0);
+    assert!(c.pace[me].speed() < 0.01);
+    let stride = c.pace[me].stride;
+    let mut placed = now;
+    for k in 0..40 {
+        now += 16;
+        c.keys(now, (1, 0), false, false, false);
+        c.place(now, (now - placed) as f32);
+        placed = now;
+        if k % 3 == 0 {
+            now = net.round_trip(&mut c, now);
+        }
+    }
+    // A pistol in hand: about 4.8 m/s.
+    let speed = c.pace[me].speed();
+    assert!((4.0..5.6).contains(&speed), "it runs at {speed} m/s");
+    assert_ne!(c.pace[me].stride, stride);
+    c.keys(now, (0, 0), false, false, false);
+    for _ in 0..40 {
+        now += 16;
+        c.place(now, 16.0);
+    }
+    assert!(
+        c.pace[me].speed() < 0.05,
+        "it stands: {}",
+        c.pace[me].speed()
+    );
+    // The eye is where the rules have it, standing and ducked.
+    assert!((c.eye_height(me) - 1.6).abs() < 0.01);
+    c.keys(now, (0, 0), false, true, false);
+    for _ in 0..40 {
+        now += 16;
+        c.place(now, 16.0);
+    }
+    assert!(
+        (c.eye_height(me) - 1.1).abs() < 0.02,
+        "{}",
+        c.eye_height(me)
+    );
 }

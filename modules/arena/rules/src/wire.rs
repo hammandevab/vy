@@ -8,11 +8,11 @@
 //! happenings. Little-endian, times as `u32` milliseconds since the room
 //! opened.
 
-use crate::geo::P;
+use crate::geo::{Body, Want};
 use crate::{Course, Hap, Input, Phase, State, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 /// The most bytes an answer has.
 pub const MAX_VIEW: usize = 4096;
 /// The most bytes of a question that are read.
@@ -179,12 +179,17 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 dir,
                 moving,
                 walking,
+                duck,
+                jump,
             } => {
                 w.u8(ask::MOVE);
                 w.u16(seq);
                 w.u32(time32(t));
                 w.u8(dir);
-                w.u8(u8::from(moving) | u8::from(walking) << 1);
+                w.u8(u8::from(moving)
+                    | u8::from(walking) << 1
+                    | u8::from(duck) << 2
+                    | u8::from(jump) << 3);
             }
             Input::Shot { seq, t, yaw, pitch } => {
                 w.u8(ask::SHOT);
@@ -261,6 +266,8 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
                     dir,
                     moving: flags & 1 != 0,
                     walking: flags & 2 != 0,
+                    duck: flags & 4 != 0,
+                    jump: flags & 8 != 0,
                 }
             }
             ask::SHOT => {
@@ -332,11 +339,7 @@ impl FigureView {
         hand: 2,
         yaw: 0,
         pitch: 0,
-        course: Course {
-            t: 0,
-            p: (0, 0),
-            d: (0, 0),
-        },
+        course: Course::EMPTY,
         dir: 0,
     };
 
@@ -537,10 +540,16 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.i16(f.pitch);
         let c = f.course();
         w.u32(time32(c.t));
-        w.i32(c.p.0);
-        w.i32(c.p.1);
-        w.i16(c.d.0 as i16);
-        w.i16(c.d.1 as i16);
+        w.i32(c.b.p.0);
+        w.i32(c.b.p.1);
+        w.i32(c.b.z);
+        w.i16(c.b.vz as i16);
+        w.u8(c.b.beat);
+        w.u8(u8::from(c.b.air) | u8::from(c.b.ducked) << 1 | u8::from(c.w.duck) << 2);
+        for d in c.w.d {
+            w.i16(d.0 as i16);
+            w.i16(d.1 as i16);
+        }
         w.u8(f.dir);
     }
     let n = (s.hap_seq as usize).min(VIEW_HAPS).min(HAPS);
@@ -614,9 +623,27 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         f.yaw = r.u16()?;
         f.pitch = r.i16()?;
         let t = time64(r.u32()?);
-        let p: P = (r.i32()?, r.i32()?);
-        let d: P = (i32::from(r.i16()?), i32::from(r.i16()?));
-        f.course = Course { t, p, d };
+        let (p, z) = ((r.i32()?, r.i32()?), r.i32()?);
+        let (vz, beat, bits) = (i32::from(r.i16()?), r.u8()?, r.u8()?);
+        let mut d = [(0, 0); 2];
+        for step in d.iter_mut() {
+            *step = (i32::from(r.i16()?), i32::from(r.i16()?));
+        }
+        f.course = Course {
+            t,
+            b: Body {
+                p,
+                z,
+                vz,
+                air: bits & 1 != 0,
+                beat,
+                ducked: bits & 2 != 0,
+            },
+            w: Want {
+                d,
+                duck: bits & 4 != 0,
+            },
+        };
         f.dir = r.u8()?;
         *world.fig.get_mut(i)? = f;
     }

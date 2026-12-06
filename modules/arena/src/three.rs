@@ -4,13 +4,15 @@
 //! The page builds its models one a frame when it begins (the map it is
 //! on first, then the others) and draws every frame: the sky, the floor
 //! and the solids of the map, each painted with an image of the package,
-//! the other figures with their limbs placed for how they walk and aim,
-//! the weapon in the player's hands, and what shots leave behind. The sun
-//! casts shadows; the fog hides the far end of the world.
+//! what stands beyond the fence, the other figures placed for how they
+//! run, duck, jump, aim and fall (`crate::rig`), the weapon in the
+//! player's hands, and what shots leave behind. The sun casts shadows;
+//! the fog hides the far end of the world.
 
 use crate::client::{Client, Tracer, TEAMS};
-use crate::math::{cos, mul, shift, sin, sized, turn_x, turn_y, M34, V3};
+use crate::math::{at, cos, mul, shift, sin, sized, turn_x, turn_y, turned, M34, V3};
 use crate::models::{self, part, Lay};
+use crate::rig::{self, Hold, Stance};
 use arena_rules::maps::{self, look, MAPS};
 use arena_rules::wire::flag;
 use arena_rules::{weapons, Phase, SLOTS};
@@ -34,6 +36,10 @@ pub mod image {
     pub const METAL: u16 = 11;
     pub const SKY: u16 = 12;
     pub const CLOTH: u16 = 13;
+    pub const WOOD: u16 = 14;
+    pub const PAVING: u16 = 15;
+    pub const HOUSE_PLASTER: u16 = 16;
+    pub const HOUSE_BRICK: u16 = 17;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -58,6 +64,16 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         look::SANDSTONE => (image::SANDSTONE, Lay::World { tile: 3.2 }, [1.0; 3], 0.04),
         look::PLASTER => (image::PLASTER, Lay::World { tile: 3.0 }, [1.0; 3], 0.04),
         look::ROOF => (image::ROOF, Lay::World { tile: 2.0 }, [1.0; 3], 0.3),
+        look::WOOD => (image::WOOD, Lay::World { tile: 2.0 }, [1.0; 3], 0.06),
+        look::PAVING => (image::PAVING, Lay::World { tile: 3.0 }, [1.0; 3], 0.08),
+        look::CONTAINER_GREEN => (
+            image::CONTAINER,
+            Lay::World { tile: 2.6 },
+            [0.42, 0.78, 0.5],
+            0.35,
+        ),
+        look::HOUSE_PLASTER => (image::HOUSE_PLASTER, Lay::Fit { tile: 3.0 }, [1.0; 3], 0.04),
+        look::HOUSE_BRICK => (image::HOUSE_BRICK, Lay::Fit { tile: 3.0 }, [1.0; 3], 0.04),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }
@@ -146,15 +162,17 @@ impl Up {
 }
 
 /// What the page has uploaded: for each map its floor, its ground beyond
-/// the fence and a model for each look; and the shapes every map shares.
+/// the fence, what stands out there and a model for each look; and the
+/// shapes every map shares: the parts of a figure in each team's
+/// clothes, the weapons, the small things.
 pub struct Three {
     looks: [[Up; look::LOOKS]; MAPS.len()],
     floors: [Up; MAPS.len()],
     outskirts: [Up; MAPS.len()],
+    horizons: [Up; MAPS.len()],
     dome: Up,
-    parts: [Up; part::PARTS],
+    parts: [[Up; part::PARTS]; 2],
     arms: [Up; weapons::WEAPONS.len()],
-    hands: Up,
     cube: Up,
     flash: Up,
     /// Models built so far, out of all.
@@ -166,30 +184,34 @@ pub struct Three {
 enum Job {
     Floor(usize),
     Outskirts(usize),
+    Horizon(usize),
     Look(usize, u8),
     Dome,
-    Part(usize),
+    Part(usize, usize),
     Arm(u8),
-    Hands,
     Cube,
     Flash,
 }
 
+/// The jobs of one map, and those all maps share.
+const MAP_JOBS: usize = 3 + look::LOOKS;
+const SHARED_JOBS: usize = 3 + 2 * part::PARTS + weapons::WEAPONS.len();
+
 /// All the jobs, the map `first` first.
 fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let maps = (0..MAPS.len()).map(move |k| (first + k) % MAPS.len());
-    let shared = [Job::Dome, Job::Cube, Job::Flash, Job::Hands]
+    let shared = [Job::Dome, Job::Cube, Job::Flash]
         .into_iter()
-        .chain((0..part::PARTS).map(Job::Part))
+        .chain((0..2 * part::PARTS).map(|k| Job::Part(k / part::PARTS, k % part::PARTS)))
         .chain((0..weapons::WEAPONS.len() as u8).map(Job::Arm));
     let map_jobs = maps.flat_map(|k| {
-        [Job::Floor(k), Job::Outskirts(k)]
+        [Job::Floor(k), Job::Outskirts(k), Job::Horizon(k)]
             .into_iter()
             .chain((0..look::LOOKS as u8).map(move |l| Job::Look(k, l)))
     });
     // The first map's own, then what every map needs, then the others.
     let mut first_map: alloc::vec::Vec<Job> = map_jobs.collect();
-    let rest = first_map.split_off(2 + look::LOOKS);
+    let rest = first_map.split_off(MAP_JOBS);
     first_map.into_iter().chain(shared).chain(rest)
 }
 
@@ -205,10 +227,10 @@ impl Three {
             looks: [[Up::Not; look::LOOKS]; MAPS.len()],
             floors: [Up::Not; MAPS.len()],
             outskirts: [Up::Not; MAPS.len()],
+            horizons: [Up::Not; MAPS.len()],
             dome: Up::Not,
-            parts: [Up::Not; part::PARTS],
+            parts: [[Up::Not; part::PARTS]; 2],
             arms: [Up::Not; weapons::WEAPONS.len()],
-            hands: Up::Not,
             cube: Up::Not,
             flash: Up::Not,
             built: 0,
@@ -224,11 +246,11 @@ impl Three {
         match job {
             Job::Floor(k) => &mut self.floors[k],
             Job::Outskirts(k) => &mut self.outskirts[k],
+            Job::Horizon(k) => &mut self.horizons[k],
             Job::Look(k, l) => &mut self.looks[k][usize::from(l)],
             Job::Dome => &mut self.dome,
-            Job::Part(p) => &mut self.parts[p],
+            Job::Part(t, p) => &mut self.parts[t][p],
             Job::Arm(a) => &mut self.arms[usize::from(a)],
-            Job::Hands => &mut self.hands,
             Job::Cube => &mut self.cube,
             Job::Flash => &mut self.flash,
         }
@@ -238,11 +260,11 @@ impl Three {
         let up = match job {
             Job::Floor(k) => self.floors[k],
             Job::Outskirts(k) => self.outskirts[k],
+            Job::Horizon(k) => self.horizons[k],
             Job::Look(k, l) => self.looks[k][usize::from(l)],
             Job::Dome => self.dome,
-            Job::Part(p) => self.parts[p],
+            Job::Part(t, p) => self.parts[t][p],
             Job::Arm(a) => self.arms[usize::from(a)],
-            Job::Hands => self.hands,
             Job::Cube => self.cube,
             Job::Flash => self.flash,
         };
@@ -251,9 +273,7 @@ impl Three {
 
     /// Whether everything the map `k` is drawn with is uploaded.
     pub fn ready(&self, k: usize) -> bool {
-        jobs(k)
-            .take(2 + look::LOOKS + 4 + part::PARTS + weapons::WEAPONS.len())
-            .all(|j| self.done(j))
+        jobs(k).take(MAP_JOBS + SHARED_JOBS).all(|j| self.done(j))
     }
 
     /// Build and upload the next model the map `first` needs, or any
@@ -276,11 +296,17 @@ impl Three {
                     4.0,
                 )
             }
-            Job::Look(k, l) => models::solids(MAPS[k].solids, l, paint(l).1),
+            Job::Horizon(k) => {
+                let map = &MAPS[k];
+                models::horizon(map.theme, models::metres(map.hx), models::metres(map.hy))
+            }
+            Job::Look(k, l) => {
+                let map = &MAPS[k];
+                models::solids(map.solids, l, paint(l).1, map.hx, map.hy)
+            }
             Job::Dome => models::dome(150.0, 24, 7),
-            Job::Part(p) => models::figure_part(p),
+            Job::Part(t, p) => models::figure_part(p, t as u8),
             Job::Arm(a) => models::weapon(a),
-            Job::Hands => models::hands(),
             Job::Cube => models::cube(),
             Job::Flash => models::flash(),
         };
@@ -354,15 +380,6 @@ impl Eye {
     }
 }
 
-/// A team's colour for clothes, 0–2 a channel.
-pub fn team_tint(team: u8) -> V3 {
-    if team == 0 {
-        [0.36, 0.52, 0.98]
-    } else {
-        [0.98, 0.42, 0.32]
-    }
-}
-
 /// A team's colour for the screen.
 pub fn team_colour(team: u8) -> Color {
     if team == 0 {
@@ -387,8 +404,10 @@ pub struct View {
     /// The page's clock and the room's.
     pub now: i64,
     pub room: i64,
-    /// How far the player's figure has walked, for the bob of the weapon.
+    /// How far through a stride the player's figure is, for the bob of
+    /// the weapon, and how much it is in the air.
     pub stride: f32,
+    pub air: f32,
     /// The weapon is being raised (0..1) or lowered for a reload.
     pub raise: f32,
 }
@@ -422,7 +441,7 @@ impl Three {
             fog_most: w.fog_most,
             shadow_centre: [
                 eye.at[0] + ahead[0] * 12.0,
-                0.0,
+                (eye.at[1] - 1.6).max(0.0),
                 eye.at[2] + ahead[2] * 12.0,
             ],
             shadow_radius: 30.0,
@@ -449,6 +468,11 @@ impl Three {
         out.tint = [0.82, 0.82, 0.82];
         out.casts = false;
         mesh(f, self.outskirts[k], out)?;
+        // What stands out there: plain shapes, half lost in the haze.
+        let mut far = Mesh::new(Mesh::IDENTITY);
+        far.casts = false;
+        far.receives = false;
+        mesh(f, self.horizons[k], far)?;
         let mut floor = Mesh::new(Mesh::IDENTITY);
         floor.image = Some(ResourceId(w.floor));
         floor.tint = w.floor_tint;
@@ -511,87 +535,74 @@ impl Three {
         Ok(())
     }
 
-    /// Figure `i`: its limbs placed for how it walks, aims and stands.
+    /// Figure `i`, placed for what it is doing (`rig::pose`).
     fn figure(&self, f: &mut Frame, c: &Client, i: usize, v: &View) -> Result<(), VyError> {
         let fig = &c.world.fig[i];
-        let at = c.drawn(i, v.room);
+        let pace = &c.pace[i];
         let yaw = yaw_radians(fig.yaw);
-        let pitch = f32::from(fig.pitch) / 65_536.0 * TAU;
-        let tint = team_tint(fig.team());
         let alive = fig.alive();
-        // How far through a stride: from the room's clock and its speed.
-        let d = fig.course.d;
-        let moving = d != (0, 0) && alive;
-        let (dx, dz) = (d.0 as f32, d.1 as f32);
-        let speed = libm::sqrtf(dx * dx + dz * dz) / 64.0;
-        let phase = if moving {
-            (v.room as f32 * speed / 1000.0) * 1.4
-        } else {
-            0.0
-        };
-        let swing = if moving { sin(phase) * 0.55 } else { 0.0 };
-        let base = if alive {
-            mul(&shift([at[0], 0.0, at[1]]), &turn_y(yaw))
-        } else {
-            // On its back: turned about its own forward axis, low.
-            mul(
-                &mul(&shift([at[0], 0.18, at[1]]), &turn_y(yaw)),
-                &mul(&turn_x(-TAU / 4.0), &shift([0.0, -0.9, 0.0])),
-            )
-        };
-        let draw = |f: &mut Frame, p: usize, m: M34, cloth: bool| -> Result<(), VyError> {
-            let Some(id) = self.parts[p].id() else {
-                return Ok(());
-            };
-            let mut mesh = Mesh::new(mul(&base, &m));
-            if cloth {
-                mesh.image = Some(ResourceId(image::CLOTH));
-                mesh.tint = tint;
-            }
-            mesh.gloss = 0.08;
-            f.mesh(id, &mesh)
-        };
-        let hips = [0.0, 0.93, 0.0];
-        draw(f, part::HIPS, shift(hips), true)?;
-        // Legs from the hips: thighs swing, shins bend behind.
-        for (side, s) in [(-1.0f32, 1.0f32), (1.0, -1.0)] {
-            let a = swing * s;
-            let knee = (sin(phase + if s > 0.0 { 0.0 } else { TAU / 2.0 }).max(0.0)) * 0.7;
-            let hip = mul(&shift([0.11 * side, 0.9, 0.0]), &turn_x(-a));
-            draw(f, part::THIGH, hip, true)?;
-            let shin = mul(&mul(&hip, &shift([0.0, -0.43, 0.0])), &turn_x(knee));
-            draw(f, part::SHIN, shin, true)?;
-        }
-        // The upper body leans with the aim.
-        let chest = mul(&shift([0.0, 0.94, 0.0]), &turn_x(-pitch * 0.25));
-        draw(f, part::TORSO, chest, true)?;
-        let head = mul(&mul(&chest, &shift([0.0, 0.6, 0.0])), &turn_x(-pitch * 0.6));
-        draw(f, part::HEAD, head, false)?;
-        // Arms hold the weapon forward, along the aim.
-        let aim = mul(&chest, &turn_x(-pitch * 0.75));
-        let right = mul(&mul(&aim, &shift([0.24, 0.5, 0.0])), &turn_x(-1.25));
-        let left = mul(
-            &mul(&aim, &shift([-0.24, 0.5, 0.0])),
-            &mul(&turn_y(0.5), &turn_x(-1.35)),
-        );
-        for arm in [right, left] {
-            draw(f, part::UPPER_ARM, arm, true)?;
-            let fore = mul(&mul(&arm, &shift([0.0, -0.3, 0.0])), &turn_x(-0.55));
-            draw(f, part::FOREARM, fore, true)?;
-        }
-        // The weapon in its hands.
         let wid = fig.weapon();
+        // The way it goes, seen from the way it faces.
+        let (sy, cy) = (sin(yaw), cos(yaw));
+        let ahead = pace.vel[0] * sy + pace.vel[1] * cy;
+        let right = pace.vel[0] * cy - pace.vel[1] * sy;
+        let speed = if alive { pace.speed() } else { 0.0 };
+        let pose = rig::pose(&Stance {
+            speed,
+            heading: if speed > 0.05 {
+                libm::atan2f(right, ahead)
+            } else {
+                0.0
+            },
+            stride: pace.stride,
+            low: c.low[i],
+            air: pace.air,
+            rise: pace.rise,
+            landed: (v.now - c.down_at[i]).clamp(0, 10_000) as f32,
+            pitch: f32::from(fig.pitch) / 65_536.0 * TAU,
+            hold: hold(wid),
+            fired: (v.now - pace.fired_at).clamp(0, 10_000) as f32,
+            hurt: (v.now - pace.hurt_at).clamp(0, 10_000) as f32,
+            reloading: fig.has(flag::RELOADING),
+            out: if alive {
+                -1.0
+            } else {
+                (v.now - pace.out_at).clamp(0, 10_000) as f32
+            },
+            t: v.now as f32 / 1000.0 + i as f32 * 1.7,
+        });
+        let base = mul(&shift(c.drawn(i, v.room)), &turn_y(yaw));
+        let team = usize::from(fig.team().min(1));
+        let flash = v.now - pace.fired_at < 50;
+        self.posed(f, &pose, &base, team, wid, fig.has(flag::HELMET), flash)
+    }
+
+    /// A figure in a pose, with its weapon.
+    #[allow(clippy::too_many_arguments)]
+    fn posed(
+        &self,
+        f: &mut Frame,
+        pose: &rig::Pose,
+        base: &M34,
+        team: usize,
+        wid: u8,
+        helmet: bool,
+        flash: bool,
+    ) -> Result<(), VyError> {
+        self.body(f, team, base, &pose.parts, helmet, true)?;
+        if !pose.armed {
+            return Ok(());
+        }
         if let Some(id) = self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id() {
-            let gun = mul(&aim, &shift([0.12, 0.36, 0.36]));
-            let mut m = Mesh::new(mul(&base, &gun));
+            let gun = mul(base, &pose.weapon);
+            let mut m = Mesh::new(gun);
             m.image = Some(ResourceId(image::METAL));
             m.gloss = 0.5;
             f.mesh(id, &m)?;
             // A flash at its muzzle when it has just fired.
-            if alive && fired_lately(c, i as u8, v.now) {
+            if flash && weapons::get(wid).magazine > 0 {
                 if let Some(fl) = self.flash.id() {
-                    let at = mul(&mul(&base, &gun), &shift([0.0, 0.03, 0.6]));
-                    let mut m = Mesh::new(at);
+                    let mut m = Mesh::new(mul(&gun, &shift([0.0, 0.03, muzzle(wid)])));
                     m.tint = [2.0, 1.6, 0.8];
                     m.unlit = true;
                     m.casts = false;
@@ -603,46 +614,97 @@ impl Three {
         Ok(())
     }
 
+    /// The parts of a body of `team`, each placed by `parts` and all by
+    /// `base`.
+    fn body(
+        &self,
+        f: &mut Frame,
+        team: usize,
+        base: &M34,
+        parts: &[(usize, M34)],
+        helmet: bool,
+        casts: bool,
+    ) -> Result<(), VyError> {
+        let mut draw = |p: usize, m: &M34| -> Result<(), VyError> {
+            let Some(id) = self.parts[team][p].id() else {
+                return Ok(());
+            };
+            let mut mesh = Mesh::new(mul(base, m));
+            // Cloth has a weave; skin and leather have not.
+            if !matches!(p, part::HEAD | part::HAND | part::BOOT | part::HELMET) {
+                mesh.image = Some(ResourceId(image::CLOTH));
+            }
+            mesh.gloss = if p == part::HELMET { 0.3 } else { 0.06 };
+            mesh.casts = casts;
+            f.mesh(id, &mesh)
+        };
+        for (p, m) in parts {
+            draw(*p, m)?;
+            if *p == part::HEAD && helmet {
+                draw(part::HELMET, m)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The weapon in the player's hands, in front of the eye, with the
-    /// bob of walking, the kick of a shot and the dip of a reload.
+    /// bob of walking, the kick of a shot and the dip of a reload; and
+    /// the arms that hold it.
     fn held(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
         let wid = c.weapon();
         if c.scoped && wid == weapons::SNIPER {
             return Ok(());
         }
-        let bob = [sin(v.stride * 0.5) * 0.01, (cos(v.stride) - 1.0) * 0.007];
+        let ground = 1.0 - v.air;
+        let bob = [
+            sin(v.stride) * 0.008 * ground,
+            (cos(2.0 * v.stride) - 1.0) * 0.005 * ground + 0.02 * v.air,
+        ];
         let kick = (c.punch.1 / 900.0).min(0.06);
         let dip = (1.0 - v.raise) * 0.22;
         // Where the grip is held: a pistol further out, a long weapon
         // nearer the shoulder.
-        let (right, down, ahead) = match wid {
-            weapons::KNIFE => (0.16, -0.17, 0.34),
-            weapons::PISTOL | weapons::HEAVY_PISTOL => (0.13, -0.15, 0.36),
-            _ => (0.13, -0.15, 0.3),
+        let (right, down, ahead) = match hold(wid) {
+            Hold::Blade => (0.17, -0.2, 0.36),
+            Hold::Short => (0.14, -0.16, 0.42),
+            Hold::Long => (0.13, -0.16, 0.3),
         };
         let local = mul(
             &shift([right + bob[0], down + bob[1] - dip, ahead - kick]),
             &mul(&turn_x(-kick * 1.6 - dip * 1.4), &turn_y(-0.04)),
         );
-        let place = mul(&v.eye.world(), &local);
-        if let Some(id) = self.hands.id() {
-            let mut m = Mesh::new(place);
-            m.casts = false;
-            m.gloss = 0.1;
-            f.mesh(id, &m)?;
-            // The other hand: under the barrel of a long weapon, beside
-            // the grip of a pistol.
-            let support = match wid {
-                weapons::KNIFE => None,
-                weapons::PISTOL | weapons::HEAVY_PISTOL => Some([-0.035, -0.015, 0.01]),
-                _ => Some([-0.02, -0.01, 0.22]),
+        let world = v.eye.world();
+        let place = mul(&world, &local);
+        // The arms: from shoulders beside the eye to the weapon.
+        let team = usize::from(c.me().map_or(0, |f| f.team().min(1)));
+        let wrists = match hold(wid) {
+            Hold::Long => [Some([0.0, -0.075, 0.2]), Some([0.01, -0.07, -0.08])],
+            Hold::Short => [None, Some([0.01, -0.075, -0.08])],
+            Hold::Blade => [None, Some([0.0, -0.06, -0.07])],
+        };
+        let front = turned(&world, [0.0, 0.0, 1.0]);
+        for (k, wrist) in wrists.into_iter().enumerate() {
+            let Some(wrist) = wrist else {
+                continue;
             };
-            if let Some(at) = support {
-                let mut m = Mesh::new(mul(&place, &mul(&shift(at), &turn_y(0.5))));
-                m.casts = false;
-                m.gloss = 0.1;
-                f.mesh(id, &m)?;
-            }
+            let side = if k == 0 { -1.0 } else { 1.0 };
+            let shoulder = at(
+                &world,
+                if k == 0 {
+                    [-0.1, -0.3, 0.02]
+                } else {
+                    [0.22, -0.3, -0.06]
+                },
+            );
+            let pole = turned(&world, [side * 0.8, -1.0, -0.2]);
+            let (upper, fore) = rig::arm(shoulder, at(&place, wrist), pole, front);
+            let hand = mul(&fore, &shift([0.0, -rig::FORE, 0.0]));
+            let parts = [
+                (part::UPPER_ARM, upper),
+                (part::FOREARM, fore),
+                (part::HAND, hand),
+            ];
+            self.body(f, team, &Mesh::IDENTITY, &parts, false, false)?;
         }
         if let Some(id) = self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id() {
             let mut m = Mesh::new(place);
@@ -653,12 +715,7 @@ impl Three {
         }
         if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
             if let Some(fl) = self.flash.id() {
-                let reach = match wid {
-                    weapons::PISTOL | weapons::HEAVY_PISTOL => 0.28,
-                    weapons::SMG => 0.4,
-                    _ => 0.74,
-                };
-                let mut m = Mesh::new(mul(&place, &shift([0.0, 0.03, reach])));
+                let mut m = Mesh::new(mul(&place, &shift([0.0, 0.03, muzzle(wid)])));
                 m.tint = [2.0, 1.7, 0.9];
                 m.unlit = true;
                 m.casts = false;
@@ -670,18 +727,24 @@ impl Three {
     }
 }
 
-/// Whether figure `i` fired within the last few ms the page knows of.
-fn fired_lately(c: &Client, i: u8, now: i64) -> bool {
-    c.tracers
-        .iter()
-        .any(|t| now - t.since < 50 && near_muzzle(c, i, t))
+/// How weapon `wid` is held.
+fn hold(wid: u8) -> Hold {
+    match wid {
+        weapons::KNIFE => Hold::Blade,
+        weapons::PISTOL | weapons::HEAVY_PISTOL => Hold::Short,
+        _ => Hold::Long,
+    }
 }
 
-fn near_muzzle(c: &Client, i: u8, t: &Tracer) -> bool {
-    let at = c.drawn(usize::from(i), c.world.now);
-    let dx = t.from[0] - at[0];
-    let dz = t.from[2] - at[1];
-    dx * dx + dz * dz < 1.0
+/// How far before its grip the muzzle of weapon `wid` is.
+fn muzzle(wid: u8) -> f32 {
+    match wid {
+        weapons::PISTOL => 0.18,
+        weapons::HEAVY_PISTOL => 0.23,
+        weapons::SMG => 0.38,
+        weapons::SNIPER => 0.92,
+        _ => 0.64,
+    }
 }
 
 /// A tracer as a thin cube from its start to its end.
