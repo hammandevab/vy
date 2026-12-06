@@ -50,7 +50,9 @@ vy-shell vy://localhost:8080/min-sida
 `--bind 127.0.0.1` håller den till den egna datorn. På `localhost` litar klienten på nyckeln vid
 första besöket. På en riktig värd ska nyckeln dessutom stå i DNS, som TXT-posten
 `_vy.<värd>` med värdet `v=vy1; k=<innehållet i min.key.pub>` (SPEC-7.4.5); utan den körs sidan i
-begränsat läge, utan capabilities.
+begränsat läge, utan capabilities. Det enda undantaget: saknas posten helt får en sida som bara
+begär `net` till sin egen server fråga användaren om det (SPEC-7.4.7), som på ett delat värdnamn
+där ingen post går att lägga.
 
 ## Pröva inmatning och sparat tillstånd
 

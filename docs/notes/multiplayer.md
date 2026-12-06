@@ -28,7 +28,8 @@ den publika Railway-adressen: där körs varje sida i begränsat läge, eftersom
 DNS under `railway.app` (`docs/notes/tassar-pa-servern.md`), och i begränsat läge beviljas ingen
 capability (SPEC-7.4.3). Arena behöver `net`. Jag kände till det begränsade läget och såg inte vad
 det betydde förrän sidan var byggd. Ägaren har fått veta, med de två vägarna för spel över nätet
-(en egen adress med DNS-post, eller en ändrad regel) och provbygget som väg att spela nu.
+(en egen adress med DNS-post, eller en ändrad regel) och provbygget som väg att spela nu. Han valde
+regeln den 6 december (`docs/notes/obekraftad-nyckel.md`).
 
 ## Mått
 

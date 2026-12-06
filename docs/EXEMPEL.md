@@ -724,9 +724,10 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   på skärmen är samma håll i arenan för alla, och pekaren siktar dit den pekar på golvet.
 
 **Från en adress, och med rätten att nå servern.** Sidan behöver `net` mot sin egen origin. På
-`localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS körs den i
-begränsat läge (SPEC-7.4.3) och säger då mitt i fönstret att Arena inte går att spela härifrån
-och varför; så är det på den publika Railway-adressen i dag.
+`localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS, som den publika
+Railway-adressen, körs den i begränsat läge och Vy frågar först om sidan får kontakta sin egen
+server (SPEC-7.4.7). Svarar man nej, eller är klienten äldre än regeln, säger sidan mitt i
+fönstret vad man gör.
 
 **Vad sidan gör mellan svaren.** Ett svar säger var varje sak var och hur den rör sig, så sidan
 ritar vilket ögonblick som helst efter det. Den egna figuren går direkt när tangenten trycks, med

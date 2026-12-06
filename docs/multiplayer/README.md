@@ -12,34 +12,35 @@ ja till att ABI 1.2 byggs ("Men bygg abi 1.2 också då!").
 
 ## Det viktigaste att veta först
 
-**Arena går inte att spela från den publika Railway-adressen med dagens regler.** En sida får
-rättigheter först när klienten litar på utgivarens nyckel, och vid första besöket ska nyckeln stå
-både på servern och i DNS (SPEC-7.4.2, SPEC-7.4.5). Under `railway.app` går det inte att lägga en
-DNS-post, så varje sida därifrån körs i begränsat läge, utan rättigheter (SPEC-7.4.3). Arena
-behöver `net` för att nå sin server. Det finns tre vägar:
+**Från den publika Railway-adressen frågar Vy först.** En sida får rättigheter när klienten litar
+på utgivarens nyckel, och vid första besöket ska nyckeln stå både på servern och i DNS
+(SPEC-7.4.2, SPEC-7.4.5). Under `railway.app` går det inte att lägga en DNS-post, så en sida
+därifrån körs i begränsat läge (SPEC-7.4.3). Ägaren valde den 6 december 2026 att behålla Railway
+("Kör på railway som innan") och att regeln ändras: en sida som bara DNS håller utanför, och vars
+nyckel servern själv publicerar, får fråga om `net` till sin egen server och inget annat
+(SPEC-7.4.7, hotanalysen `docs/reviews/hotanalys-obekraftad-nyckel.md`). Användaren ser frågan
+"Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?", och svaret sparas för adressen
+och nyckeln.
+
+Det kräver en klient med regeln, som ännu bara finns i provbygget. Vy 0.4.0 frågar inte, och då
+visar Arena "Arena behöver nå sin server" och vad man gör. Vägarna att spela är därför:
 
 - **På den egna datorn.** `localhost` har inget DNS och är undantaget. Provbygget för Windows har
   Arena med en liten server (`Spela Arena.cmd`), och `docs/EXEMPEL.md` säger hur det körs ur
   repot.
+- **Från den publika servern**, med en klient som har SPEC-7.4.7 (`Spela Arena via servern.cmd` i
+  provbygget). Den som öppnar Arena därifrån samtidigt hamnar i samma rum.
 - **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`.
-  Det fungerar med dagens klient och ändrar ingenting i specen. Sajten ska då byggas för den
+  Då litar varje klient på sidan utan fråga, också 0.4.0. Sajten ska då byggas för den
   adressen: sätt `VY_SITE_ORIGIN=https://<värd>` som byggvariabel hos Railway (annars signeras
   Arena för Railways eget värdnamn, och sidan når inte sin server från den nya adressen), och
   `VY_HOST_NAME=<värd>` för länkarna. `GET /_vy/room/arena` på servern visar vilken adress sidan
   är signerad att nå.
-- **Ändra regeln**, så att en sida får nå sin egen origin också i begränsat läge. Det är en
-  ändring i säkerhetsmodellen (SPEC-7.4.3, SPEC-8.2.3) och kräver en ny klient.
 
-Valet mellan de två sista är ägarens.
-
-Sidan säger det själv: en Arena som inte får använda nätet visar "Arena går inte att spela
-härifrån" och varför, i stället för att bara stå och ansluta. På den publika sajten ligger sidan
-kvar med den texten, och sammanfattningen i dess manifest säger detsamma.
-
-**Den publika servern har inga rum** så länge dess adress ligger under `up.railway.app`: bygget
-av serverns bild lämnar regelmodulen utanför där (`Dockerfile`), eftersom ingen sida kan nå
-rummen därifrån och en server inte ska ta emot det ingen kan använda. Med en egen adress i
-`VY_SITE_ORIGIN` följer rummen med, utan någon annan ändring.
+**Den publika servern har rum.** Bygget av serverns bild lägger regelmodulen bredvid sidan för
+varje adress det får (`VY_SITE_ORIGIN`, annars `RAILWAY_PUBLIC_DOMAIN`), och lämnar den utanför
+bara när ingen adress är given (`Dockerfile`). Mellan den 5 och 6 december lämnades den utanför
+också under `up.railway.app`, eftersom ingen sida kunde nå den därifrån.
 
 ## Läget före
 
@@ -199,8 +200,8 @@ släpps före det (CLAUDE.md); under tiden provas den med ett testbygge.
 
 ## Vad som är ägarens beslut
 
-- **Hur Arena ska nås över nätet**: en egen adress med DNS-post, eller en ändrad regel för
-  begränsat läge (överst på sidan).
+- **Släppet av en klient med SPEC-7.4.7** (0.4.1), så att andra än provbyggets användare kan
+  spela från den publika adressen. Regeln är byggd och provad; att släppa den är ägarens beslut.
 - **Frysningen av 1.2**, och därmed nästa släpp (0.5.0).
 - **Normativ text för rummen.** Om rummen ska in i `SPEC.md` som en egen del, och om regelmodulen
   ska bindas till paketets signatur med ett fält i manifestet (v0.4.0 avvisar ett manifest med ett

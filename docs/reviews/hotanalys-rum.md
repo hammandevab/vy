@@ -163,11 +163,12 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 
 ## Vad som inte är prövat
 
-- Rummen finns inte på den publika servern: så länge dess adress ligger under `up.railway.app`
-  kan ingen sida nå dem (SPEC-7.4.3), och bygget av bilden lämnar dem då utanför (`Dockerfile`).
-  Jobbet `server` i `ci.yml` bygger bilden med en adress där rummen följer med, låter ett rum
-  ta en spelare och skickar de två begäranden som servern ska avvisa olästa; om och när det har
-  gått står i granskningssidan 0047.
+- Rummen har inte prövats av människor på den publika servern. De finns där igen sedan den 6
+  december, när en klient med SPEC-7.4.7 kan nå dem efter användarens ja. Jobbet `server` i
+  `ci.yml` bygger bilden, låter ett rum ta en spelare och skickar de två begäranden som servern
+  ska avvisa olästa.
+- På den publika servern kan nu vem som helst med en sådan klient, eller med `curl`, öppna rum.
+  Taken i punkt 1–3 är det som håller dem, och de är prövade i tester, inte mot en angripare.
 - Ingen har försökt överbelasta dem utifrån. Tidsgränserna som saknas (punkt 3) är inte prövade
   mot en riktig angripare, bara beskrivna.
 - Wasmtime är samma motor som flikarna kör sidor i, men här i serverns process och inte i en
