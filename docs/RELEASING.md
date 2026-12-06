@@ -94,7 +94,8 @@ tillbaka (SPEC-5.3.5, SPEC-D.1.2). Så länge statusraden överst i `SPEC.md` s�
 ABI-version är "under arbete" släpps ingen klient: bilagan fryses först, genom ett `spec:`-commit
 på ägarens beslut som ändrar statusraden. Jobbet `version` i `release.yml` vägrar annars; en
 generalrepetition (`dry_run`) bygger ändå, med en varning. I dag är ingen version under arbete:
-ABI 1.0 och 1.1 är frysta, och 1.1 släpptes med v0.4.0 (`docs/notes/frysning-1.1.md`). Medan en
+ABI 1.0, 1.1 och 1.2 är frysta; 1.1 släpptes med v0.4.0 (`docs/notes/frysning-1.1.md`) och 1.2
+med v0.5.0 (`docs/notes/frysning-1.2.md`). Medan en
 version är under arbete finns provbyggen att hämta som artefakter i Actions, med namn som säger
 att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
 `vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och några sidor med var sin `.cmd` som

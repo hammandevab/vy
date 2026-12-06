@@ -691,8 +691,9 @@ pub fn abi_1_1_listing() -> String {
 pub const PATH_1_2: &str = "docs/ABI-1.2.md";
 
 /// The human-readable listing of what ABI 1.2 adds, byte for byte what
-/// `docs/ABI-1.2.md` holds (SPEC-E.1.1). Under work until it is frozen
-/// (SPEC-E.1.2); generated anew with `vy-cli abi-dump 1.2` until then.
+/// `docs/ABI-1.2.md` holds (SPEC-E.1.1). Frozen since v0.5.0
+/// (SPEC-E.1.2): the file is pinned to its digest as the 1.0 and 1.1
+/// listings are (`tests::spec_e_1_2_abi_1_2_listing_is_frozen`).
 pub fn abi_1_2_listing() -> String {
     let mut out = String::new();
     let w = &mut out;
@@ -701,10 +702,10 @@ pub fn abi_1_2_listing() -> String {
     let _ = writeln!(
         w,
         "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.2`; testet \\\n\
-         `spec_e_1_1_abi_1_2_listing` i `vy-cli` fallerar när filen avviker från \\\n\
+         `spec_e_1_2_abi_1_2_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \\\n\
          konstanterna. Allt i `docs/ABI-1.0.md` och `docs/ABI-1.1.md` gäller oförändrat; det här \\\n\
          är det 1.2 lägger till, och varje signatur, nummer och värde här ändras aldrig inom 1.x \\\n\
-         när 1.2 är fryst (SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta är registret."
+         (SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta är registret."
     );
     let _ = writeln!(w);
     let _ = writeln!(
@@ -763,12 +764,12 @@ pub fn abi_1_2_listing() -> String {
     let _ = writeln!(w, "| --- | --- | --- |");
     let _ = writeln!(
         w,
-        "| gestens fönster | {} ms | en gest så här nära ger lås, som för `clipboard_read` (SPEC-E.2.1) |",
+        "| tryckets fönster | {} ms | ett `POINTER_DOWN`, eller ett `KEY_DOWN` som inte är en upprepning, så här nära ger lås (SPEC-E.2.1) |",
         vy_runtime::GESTURE_WINDOW_MS
     );
     let _ = writeln!(
         w,
-        "| `POINTER_DELTA` per frame | 1 | mellan två `vy_frame` högst en, med summan (SPEC-E.2.3) |"
+        "| `POINTER_DELTA` per frame | 1 | summan av rörelsen, omedelbart före nästa `vy_frame` (SPEC-E.2.3) |"
     );
     out
 }
@@ -780,9 +781,10 @@ mod tests {
     use std::path::Path;
 
     /// SPEC-E.1.1: the committed listing of what 1.2 adds is exactly what
-    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.2 >
-    /// docs/ABI-1.2.md`), with import 38, kinds 11 and 12 and the reasons
-    /// of a release; the 1.0 and 1.1 listings do not mention any of it.
+    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.2` prints
+    /// it), with import 38, kinds 11 and 12 and the reasons of a release;
+    /// the file is frozen and is not written anew (SPEC-E.1.2). The 1.0
+    /// and 1.1 listings do not mention any of it.
     #[test]
     fn spec_e_1_1_abi_1_2_listing() {
         let listing = abi_1_2_listing();
@@ -796,23 +798,63 @@ mod tests {
             .contains("| 12 | `POINTER_DELTA` | dx × 100 | dy × 100 | knappar | modifierare |"));
         assert!(listing
             .contains("| `POINTER_LOCK.b` | 1 | användaren släppte det med Escape (SPEC-E.2.4) |"));
-        assert!(listing.contains("| gestens fönster | 1000 ms |"));
+        assert!(listing.contains("| tryckets fönster | 1000 ms |"));
         for old in [abi_listing(), abi_1_1_listing()] {
             assert!(!old.contains("pointer_lock") && !old.contains("POINTER_LOCK"));
         }
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join(PATH_1_2);
-        let committed = fs::read_to_string(&path).unwrap_or_else(|e| {
-            panic!(
-                "{}: {e}; run `cargo run -p vy-cli -- abi-dump 1.2 > {PATH_1_2}`",
-                path.display()
-            )
-        });
+        let committed =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         assert!(
             committed == listing,
-            "{PATH_1_2} differs from what vy-abi generates: `cargo run -p vy-cli -- abi-dump 1.2`"
+            "{PATH_1_2} differs from what vy-abi generates. The listing is frozen \
+             (SPEC-E.1.2): what is wrong is the change to vy-abi, not the file. `cargo run -p \
+             vy-cli -- abi-dump 1.2` prints what vy-abi gives now"
         );
+    }
+
+    /// SPEC-E.1.2: ABI 1.2 is frozen. The committed listing is the one it
+    /// was frozen with: its bytes are pinned as the 1.0 and 1.1 listings'
+    /// are, so that a change to the 1.2 tables of `vy-abi` cannot be made
+    /// green by generating the listing anew. `SPEC.md` says that the
+    /// appendix is frozen, in its status line and in the appendix.
+    #[test]
+    fn spec_e_1_2_abi_1_2_listing_is_frozen() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let committed = fs::read_to_string(root.join(PATH_1_2)).unwrap();
+        assert!(
+            committed == abi_1_2_listing(),
+            "{PATH_1_2} differs from what vy-abi generates: ABI 1.2 is frozen, and a change \
+             to its tables is a change nobody may make (SPEC-E.1.2)"
+        );
+        let digest: String = vy_runtime::sha256(committed.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            digest, "fdb6458cb0ae7033ca52b22e398970f8c4e31f58f34de82ff52ff8fef965e87c",
+            "{PATH_1_2} is not the listing ABI 1.2 was frozen with (SPEC-E.1.2)"
+        );
+        let spec = fs::read_to_string(root.join("SPEC.md")).unwrap();
+        let status = spec
+            .lines()
+            .find(|l| l.starts_with("Version "))
+            .expect("the status line of SPEC.md");
+        assert!(
+            status.contains("ABI 1.2 fryst sedan v") && status.contains("(SPEC-E.1.2 gäller"),
+            "{status}"
+        );
+        let appendix = spec
+            .split("## Bilaga E: ABI 1.2")
+            .nth(1)
+            .expect("appendix E");
+        assert!(appendix.contains("Bilagan fryses med den första klient som släpps"));
+        assert!(appendix.contains(
+            "- **[SPEC-E.1.2]** ABI 1.2 fryses när den första klient som har den släpps. \
+             Efter det ändras ingenting i den här bilagan inom 1.x"
+        ));
     }
 
     /// SPEC-5.3.5, SPEC-4.2.1, SPEC-2.1.3: the committed listing is exactly
@@ -983,11 +1025,12 @@ mod tests {
     /// `TABELLER-<part>`. The part is what is frozen (granskning 0046,
     /// fynd 2); the sentences and the tables say which of it has changed.
     fn frozen_text(spec: &str) -> Vec<(String, String)> {
-        const PARTS: [(&str, &str); 4] = [
+        const PARTS: [(&str, &str); 5] = [
             ("## 5. ABI", "5"),
             ("## Bilaga A: ABI-konstanter", "A"),
             ("## Bilaga C: display list-opkoder", "C"),
             ("## Bilaga D: ABI 1.1", "D"),
+            ("## Bilaga E: ABI 1.2", "E"),
         ];
         let mut out = Vec::new();
         for (heading, part) in PARTS {
@@ -1021,10 +1064,11 @@ mod tests {
         out
     }
 
-    /// SPEC-5.3.5, SPEC-D.1.2: the frozen text is the text that was
-    /// frozen. `docs/SPEC-fryst.txt` holds a digest of each frozen part
-    /// whole, §5 and appendices A and C (ABI 1.0) and appendix D (ABI
-    /// 1.1), and of every numbered sentence and the tables in them. A
+    /// SPEC-5.3.5, SPEC-D.1.2, SPEC-E.1.2: the frozen text is the text
+    /// that was frozen. `docs/SPEC-fryst.txt` holds a digest of each
+    /// frozen part whole, §5 and appendices A and C (ABI 1.0), appendix D
+    /// (ABI 1.1) and appendix E (ABI 1.2), and of every numbered sentence
+    /// and the tables in them. A
     /// line that has changed, come or gone, with or without a number,
     /// fails here: nobody may change a frozen part, and the listings only
     /// hold the tables (granskning 0045, fynd 8; 0046, fynd 2). What a
@@ -1079,18 +1123,19 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-        // The four parts are pinned whole, so no line of them can go with
+        // The five parts are pinned whole, so no line of them can go with
         // its line in the file: the file is the one of the freeze. For ABI
         // 1.0 it has 33 sentences, the tables of appendices A and C, and
         // three parts, which the text of v0.3.0 gives too.
-        for part in ["DEL-5", "DEL-A", "DEL-C", "DEL-D"] {
+        for part in ["DEL-5", "DEL-A", "DEL-C", "DEL-D", "DEL-E"] {
             assert!(
                 pinned.iter().any(|(k, _)| *k == part),
                 "{part} is not pinned"
             );
         }
-        assert_eq!(pinned.len(), 68, "the keys of the freeze");
+        assert_eq!(pinned.len(), 80, "the keys of the freeze");
         assert!(pinned.iter().any(|(k, _)| *k == "SPEC-D.1.2"));
+        assert!(pinned.iter().any(|(k, _)| *k == "SPEC-E.1.2"));
         assert!(pinned.iter().any(|(k, _)| *k == "SPEC-5.3.5"));
 
         // The files the frozen text names exist: it can never name others.
@@ -1136,16 +1181,16 @@ mod tests {
     /// test builds by; all three look for those words.
     ///
     /// The line has the words exactly when this build carries a minor
-    /// version that is not frozen. Today it carries 1.1, which is frozen
-    /// and has its listing pinned (`spec_d_1_2_abi_1_1_listing_is_frozen`),
-    /// so the line does not have them. A build with `ABI_MINOR` 2 fails
+    /// version that is not frozen. Today it carries 1.2, which is frozen
+    /// and has its listing pinned (`spec_e_1_2_abi_1_2_listing_is_frozen`),
+    /// so the line does not have them. A build with `ABI_MINOR` 3 fails
     /// here until the line has them, and `FROZEN_MINOR` is raised only
     /// in the commit that freezes that version and pins its listing.
     #[test]
     fn an_abi_under_work_is_not_released() {
         const WORDS: &str = "under arbete (bilaga";
         /// The highest minor version of ABI 1 that is frozen.
-        const FROZEN_MINOR: u32 = 1;
+        const FROZEN_MINOR: u32 = 2;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for workflow in ["release.yml", "macos-app.yml", "windows-prov.yml"] {
             let text = fs::read_to_string(root.join(".github/workflows").join(workflow)).unwrap();

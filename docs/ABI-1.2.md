@@ -1,10 +1,10 @@
 # Vy ABI 1.2 – tillägg till 1.1
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.2`; testet \
-`spec_e_1_1_abi_1_2_listing` i `vy-cli` fallerar när filen avviker från \
+`spec_e_1_2_abi_1_2_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
 konstanterna. Allt i `docs/ABI-1.0.md` och `docs/ABI-1.1.md` gäller oförändrat; det här \
 är det 1.2 lägger till, och varje signatur, nummer och värde här ändras aldrig inom 1.x \
-när 1.2 är fryst (SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta är registret.
+(SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta är registret.
 
 - ABI-version: 1.2 (`abi_version()` returnerar 102; `vy_init` får `abi_minor` 2).
 
@@ -37,5 +37,5 @@ när 1.2 är fryst (SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta
 
 | Konstant | Värde | Betydelse |
 | --- | --- | --- |
-| gestens fönster | 1000 ms | en gest så här nära ger lås, som för `clipboard_read` (SPEC-E.2.1) |
-| `POINTER_DELTA` per frame | 1 | mellan två `vy_frame` högst en, med summan (SPEC-E.2.3) |
+| tryckets fönster | 1000 ms | ett `POINTER_DOWN`, eller ett `KEY_DOWN` som inte är en upprepning, så här nära ger lås (SPEC-E.2.1) |
+| `POINTER_DELTA` per frame | 1 | summan av rörelsen, omedelbart före nästa `vy_frame` (SPEC-E.2.3) |

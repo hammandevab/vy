@@ -684,7 +684,7 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   `now_ms() -> i64`, `random(&mut buf)`, `key_down(code) -> bool`.
 - Inmatning (`ime`): `ime_begin(rect)`, `ime_end()`.
 - Muslåsning (ABI 1.2, ingen capability): `pointer_lock(true)` när sidan hanterar ett klick eller
-  en tangent; svaret kommer som `Event::PointerLock { locked, why }`, och medan musen är låst
+  en tangent som trycks ned (inte när den släpps); svaret kommer som `Event::PointerLock { locked, why }`, och medan musen är låst
   kommer rörelsen som `Event::PointerDelta { dx, dy, .. }`. Escape släpper alltid.
   `pointer_lock(false)` släpper. En sida som låser musen ska ha `"abi": "1.2"` i manifestet.
 - Nät (`net`): `fetch_begin(Method::Get | Post | Put | Delete, url, body) -> Request`;

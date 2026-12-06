@@ -1,7 +1,8 @@
 # Multiplayer: rum och en motor utan tick
 
-**Status:** byggt som ett första steg, och inte normativt. Ingenting i ABI:t är ändrat: ABI 1.0
-och 1.1 är frysta och orörda, och klienten v0.4.0 spelar Arena som den är. Rummen finns i
+**Status:** byggt som ett första steg, och rummen är inte normativa. Arena i förstaperson kräver
+ABI 1.2, muslåsningen (`SPEC.md` bilaga E), som är fryst sedan v0.5.0; Vy 0.5.0 eller senare
+spelar den. Rummen finns i
 `crates/vy-room` och `vy-serve`, reglerna och sidan i `modules/arena`, hotanalysen i
 `docs/reviews/hotanalys-rum.md` och byggagentens noteringar i `docs/notes/multiplayer.md`. Vad som
 ska bli normativ text avgör ägaren när han har spelat (sist på sidan).
@@ -193,8 +194,9 @@ letar efter två motståndare åt gången.
 
 ABI 1.2 är muslåsningen (`SPEC.md` bilaga E, `docs/reviews/hotanalys-muslasning.md`): pekaren
 hålls kvar och sidan får musens rörelse, så att man kan se sig om. Den kräver ingen capability:
-en gest, Escape och klientens rad i adressfältet är vad som skyddar användaren. Den fungerar
-därför också i begränsat läge, som Arena på den publika servern.
+ett tryck, Escape och klientens rad i adressfältet är vad som skyddar användaren. Den fungerar
+därför också i begränsat läge, som Arena på den publika servern. ABI 1.2 är fryst sedan v0.5.0,
+den första klient som har den.
 
 Kanalen där servern skickar själv (`docs/reviews/hotanalys-kanal.md`) kom inte med: spelet
 fungerar med frågor, och kanalen får vänta till en senare version.

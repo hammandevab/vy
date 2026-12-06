@@ -14,7 +14,7 @@ och körs i en sandbox. Ingen HTML, ingen CSS, ingen JavaScript-motor.
    En klient som passerar sviten är en Vy-klient. Inget annat krävs eller räcker.
 3. **Koden** – får skrivas om helt så länge 1 och 2 är gröna.
 
-## ABI 1.0 och ABI 1.1 är frysta
+## ABI 1.0, 1.1 och 1.2 är frysta
 
 Sedan M2 gäller SPEC-5.3.5: inget i SPEC §5, bilaga A eller bilaga C får ändras. `docs/ABI-1.0.md`
 genereras ur `vy-abi` och ett test fäller bygget om listningen glider. En ny import, event-typ eller
@@ -27,10 +27,14 @@ genereras ur `vy-abi` som 1.0-listningen, och båda är låsta till sin SHA-256.
 för 3D-lagret står utanför bilagan och får ändras (SPEC-9.3.3, SPEC-9.3.4, SPEC-11.3.3,
 SPEC-11.3.4), men de meningarna ska finnas kvar: bilagan hänvisar till dem.
 
-Det frysta (§5, bilaga A, C och D) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
+Sedan v0.5.0 gäller SPEC-E.1.2 för ABI 1.2 (SPEC bilaga E: muslåsningen, en import och två
+event-typer) på samma sätt; `docs/ABI-1.2.md` är låst till sin SHA-256. Klientens mått för
+musens rörelse står utanför bilagan och får ändras (SPEC-11.3.5), men meningen ska finnas kvar.
+
+Det frysta (§5, bilaga A, C, D och E) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
 i sin helhet och för varje numrerad mening och tabell, och ett test som fäller bygget när en rad i
 en fryst del ändras, kommer till eller försvinner. Ändra aldrig en rad i den filen. Det en senare
-minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D.
+minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D och 1.2 i bilaga E.
 
 En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilaga, med ett
 `spec:`-commit som ändrar statusraden i `SPEC.md`. **Ingen klient släpps före det**
@@ -123,7 +127,7 @@ tools/               spec_trace.py, build_modules.sh, test_modules.sh
 tools/koncept3d      konceptet och 3D-provet som 3D-lagret byggdes efter; inte en del av klienten
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
 docs/EXEMPEL.md      de tolv exempelsidorna och hur de körs lokalt
-docs/multiplayer/    rum och en motor utan tick: vad som är byggt, och vad ABI 1.2 ska få
+docs/multiplayer/    rum och en motor utan tick, och muslåsningen i ABI 1.2: vad som är byggt
 docs/3d-lager/       bakgrunden till 3D-lagret: förslaget som det såg ut, och facit
 docs/reviews/        granskningssidor, en per PR
 docs/notes/          byggagentens noteringar per gren
