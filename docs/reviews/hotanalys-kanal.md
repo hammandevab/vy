@@ -1,4 +1,10 @@
-# Hotanalys: kanalen (`chan_open`, `chan_send`, `chan_recv`, `chan_close`, ABI 1.2)
+# Hotanalys: kanalen (`chan_open`, `chan_send`, `chan_recv`, `chan_close`, en senare minor-version)
+
+> **Väntar till en senare minor-version.** Den 6 december 2026 bestämdes att ABI 1.2 bara
+> får muslåsningen (`docs/reviews/hotanalys-muslasning.md`, `SPEC.md` bilaga E): Arena som
+> spel i förstaperson behöver den, men inte kanalen. Numren nedan (import 38–41, händelse 21)
+> är därför inte kanalens: import 38 är `pointer_lock`. Kanalen får nya nummer i den bilaga
+> där den till slut kommer, och den här analysen skrivs om då.
 
 Skriven av byggagenten före någon kod, som CLAUDE.md kräver för en ny ABI-import. Ägaren sa den
 5 december 2026 ja till att ABI 1.2 byggs. Ingen normativ text finns än: det som står här är vad
