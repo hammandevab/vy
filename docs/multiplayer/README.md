@@ -138,14 +138,23 @@ en vägg eller sitt längsta håll, en figur går över ringens kant, någons kr
 (64 000 enheter på en meter, ett helt antal enheter per millisekund), så var något är efter `k`
 steg är `a + k · s` exakt, och "första steget där …" har ett enda svar.
 
+Sedan banorna fick höjd rör sig en figur inte längre rätlinjigt mellan två knapptryck: den går
+uppför en trappa ett steg i taget, hoppar, faller och duckar under saker. Definitionen är fortfarande
+ett steg per millisekund (`Ground::step`): figuren flyttas längs golvet, kliver upp på det som är
+högst 30 centimeter högre, och faller med en fart som ändras var femtionde millisekund, så att allt
+förblir heltal. Motorn letar i stället efter en sträcka av likadana steg (`Ground::run`): hur många
+millisekunder framåt samma förflyttning gäller innan något ändras (en kant, en vägg, ett tak, golvet
+under ett fall, nästa ändring av fallfarten). Ett egenskapstest håller sträckorna mot stegen bland
+slumpade lådor, trappor och tak, 1 500 omgångar i varje körning.
+
 Testerna som bär påståendet: motorn och definitionen får samma slumpade knapptryck och ska ha
 samma läge i varje jämförd millisekund, fält för fält, genom hela matcher med bottar
 (`the_engine_and_the_definition_agree_…`). Varje sökning framåt hålls dessutom mot att ta stegen
 ett i taget, också bland slumpade väggar som rör vid varandra. Granskaren av PR #47 skrev egna
-tester som går längre (`modules/arena/rules/src/review.rs`): varje millisekund som motorn hoppar
-över körs med definitionen och ska inte ändra något, spelarna jagar varandra med avsikt, och
-det som bara snuddar (ett skott, ringens kant) prövas för sig. Tre fel som granskaren planterade
-i motorn gick igenom författarens tester och fångas av dem.
+tester som gick längre för spelet som det var då, med skott som flög och en ring som krympte:
+varje millisekund som motorn hoppade över kördes med definitionen och skulle inte ändra något. De
+testerna lämnade repot när Arena blev ett spel i förstaperson (commit 4c50762); det de prövade
+som finns kvar, sökningen framåt mot stegen, bärs i dag av egenskapstestet ovan.
 
 Vad det kostar: en sekund av ett rum med tio figurer mitt i en runda kostar omkring 1,6 miljoner
 bränsle, under en millisekund av en processorkärna (hela taket på 100 miljoner tog granskaren 19
@@ -167,10 +176,18 @@ köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapn
   vapnet. Den som står kvar när rundan tar slut behåller sina vapen och sin väst.
 - Skotten träffar direkt: rummet följer varje skott från ögat till det första det möter, i hela
   tal, och prövar det mot var figurerna var när spelaren sköt (högst 400 ms bakåt). Väggar och
-  tak stoppar skott; låga lådor och murar skyddar kroppen men inte huvudet.
+  tak stoppar skott; låga lådor och murar skyddar kroppen men inte huvudet. Ett skott i huvudet
+  tar fyra gånger så mycket.
+- Banorna har höjd: trappor, lådor, avsatser, tak och låga murar. En figur hoppar en meter,
+  duckar till 1,25 meter och kommer upp på det som är högst 1,3 meter. Den som duckar är ett mindre
+  mål med ögat lägre, och träffas där kroppen då är. Varje lag börjar bakom en mur med tre
+  utgångar, och testerna håller att ingen ser från den ena gården in i den andra.
 - Bottarna köper för sina pengar, går till platser på banan längs en väg som räknats ut för
-  banan, vänder sig mot den de ser eller den som skjuter på dem, och skjuter efter en tid som
-  beror på hur skickliga de är, med ett sikte som blir bättre ju längre de tittar.
+  banan (ett rutnät på en halv meter som känner trappor, avsatser och kanter), vänder sig mot den
+  de ser eller den som skjuter på dem, och skjuter efter en tid som beror på hur skickliga de är,
+  med ett sikte som blir bättre ju längre de tittar. De siktar på huvudet eller bröstet, duckar
+  när de skjuter på långt håll, hoppar när de har fastnat och väntar upp till två sekunder innan
+  de ger sig av när rundan börjar.
 - Figurerna, banorna och vapnens namn är egna.
 
 Servern bestämmer allt. Sidan ritar läget, och fyra saker gör att det känns som ett spel vid
@@ -185,7 +202,7 @@ musen och tangentbordet (`modules/arena/src/client.rs`):
 - Allt rummet inte har fått sägs igen i varje fråga, med sitt nummer; rummet tar varje nummer en
   gång. En fråga som tappas kostar bara tid, och ett skott blir aldrig två.
 
-En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 21 miljoner av
+En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 23 miljoner av
 100 miljoner, och testerna (`crates/vy-room/tests/arena.rs`) håller det under en tredjedel. Det
 dyraste är bottarnas syn: en siktlinje prövas bara mot de lådor som kan ligga i vägen, och en bot
 letar efter två motståndare åt gången.

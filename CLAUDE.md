@@ -123,7 +123,7 @@ modules/sprites      referenssida 13 – dl_sprite (ABI 1.1): ett ark i delar, s
 modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite,hopp3d,tassar,arena}  exempelsidorna (docs/EXEMPEL.md)
 modules/arena/{rules,room}  Arenas regler utan tick och dess regelmodul för servern (target/rooms/arena.wasm)
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
-tools/               spec_trace.py, build_modules.sh, test_modules.sh
+tools/               spec_trace.py, build_modules.sh, test_modules.sh, arena_cases.py (Arenas konformansfall)
 tools/koncept3d      konceptet och 3D-provet som 3D-lagret byggdes efter; inte en del av klienten
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
 docs/EXEMPEL.md      de tolv exempelsidorna och hur de körs lokalt

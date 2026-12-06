@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server | 112 KB och 13 bilder, och en regelmodul om 166 KB på servern |
+| Arena | `arena` | `net` mot sin egen server | 175 KB och 17 bilder, och en regelmodul om 247 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -707,17 +707,33 @@ kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner d
 
 Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av vapen i början av
 varje runda, som i den sortens spel. Det lag som slår ut det andra vinner rundan, och först till
-fem rundor vinner matchen. Tre banor turas om: Hamnen (containrar, lådor och ett lagerhus),
-Kvarteret (hus, gränder, ett valv och en fontän) och Ruinen (sandsten, en pelarkrans och en
-kolonnad). Bottar fyller lagen, så en ensam spelare kan spela direkt. Bakgrunden, protokollet och
-vad som är ägarens beslut står i `docs/multiplayer/README.md`.
+fem rundor vinner matchen. Tre banor turas om: Hamnen (containrar, en lastkaj och ett lagerhus med
+ett loft), Kvarteret (hus med fönster, gränder, ett upphöjt torg och ett hus med takterrass) och
+Ruinen (sandsten, ett tempel i två avsatser och en tornstump). Bottar fyller lagen, så en ensam
+spelare kan spela direkt. Bakgrunden, protokollet och vad som är ägarens beslut står i
+`docs/multiplayer/README.md`.
+
+**Banorna har höjd och skydd.** Varje lag börjar på en gård bakom en mur med tre utgångar, och
+ingen ser från den ena gården in i den andra: det första skottet faller tidigast några sekunder in
+i rundan. Mellan gårdarna finns trappor att gå uppför (en kvarts meter per steg), lådor att hoppa
+upp på, avsatser och tak att stå på och låga murar att ducka bakom.
 
 **Styrning.** Ett klick låser musen (ABI 1.2, SPEC bilaga E); musen vrider blicken och Escape
-släpper den. W, A, S och D går, Skift smyger, vänster knapp skjuter och höger knapp fäller upp
-siktet på prickskyttegeväret. R laddar om, 1, 2 och 3 tar fram det långa vapnet, pistolen och
-kniven, Q det förra vapnet och hjulet bläddrar. B öppnar butiken (siffran eller ett klick köper),
-och Tab visar ställningen medan musen är låst. Plus och minus ändrar musens känslighet. Kan musen
-inte låsas vrider piltangenterna och mellanslag skjuter.
+släpper den. W, A, S och D går, Skift smyger, mellanslag hoppar och C duckar; vänster knapp skjuter
+och höger knapp fäller upp siktet på prickskyttegeväret. R laddar om, 1, 2 och 3 tar fram det
+långa vapnet, pistolen och kniven, Q det förra vapnet och hjulet bläddrar. B öppnar butiken
+(siffran eller ett klick köper), och Tab visar ställningen medan musen är låst. Plus och minus
+ändrar musens känslighet, och när musen är fri finns två knappar för samma sak i rutan mitt på
+skärmen; med siktet uppe vrider samma handrörelse knappt en tredjedel så mycket. Kan musen inte
+låsas vrider piltangenterna och F skjuter. Ducka ligger på C och inte på Ctrl, eftersom Ctrl
+tillsammans med W, S och D är klientens egna kommandon.
+
+**Rörelsen.** En figur springer 4,3–5 meter i sekunden beroende på vapnet, smyger på hälften och
+går knappt hälften så fort när den duckar. Ett hopp når en meter och tar 0,8 sekunder; med steget
+på 30 centimeter som figuren ändå kliver över kommer den upp på det som är högst 1,3 meter. En
+duckande figur är 1,25 meter hög i stället för 1,8, har ögat på 1,1 meter och ryms under det som
+en stående inte ryms under; den reser sig först när det finns plats. Den som duckar skjuter
+stadigare, och den som är i luften mycket sämre.
 
 **Vapnen och pengarna.** Alla börjar med 800 och en pistol. En vunnen runda ger 3 250, en
 förlorad 1 400 och 500 till för varje förlust i rad, upp till 3 400. Att slå ut någon ger
@@ -725,15 +741,16 @@ förlorad 1 400 och 500 till för varje förlust i rad, upp till 3 400. Att slå
 karbin, ett prickskyttegevär, en väst och en väst med hjälm. Varje vapen har sin skada, sin
 genomslagskraft mot väst, sitt fall med avståndet, sin takt, sitt magasin och sin spridning, som
 växer när man springer och i en lång salva, där också siktet kastas uppåt i ett mönster. Ett skott
-i huvudet tar fyra gånger så mycket som i bröstet. Namnen på vapnen är vanliga ord.
+i huvudet tar fyra gånger så mycket som i bröstet: träffmärket blir rött, och den som slår ut någon
+så får läsa "Huvudskott!" mitt på skärmen. Namnen på vapnen är vanliga ord.
 
 **Skotten träffar direkt.** Inget flyger: ett skott följs från ögat till det första det möter,
 en vägg, golvet eller en figur (ett huvud som klot och en kropp som cylinder, i hela tal).
 Sidan stämplar skottet med rummets tid som den såg den, och rummet prövar det mot var alla var då,
 högst 400 millisekunder bakåt (`arena_rules::LAG`). Det spelaren såg när den sköt är det skottet
 möter. Samma sak gäller förflyttningen: rummet går figuren från den tid sidan stämplade, med
-samma gångregel som sidan, så den egna figuren går direkt på skärmen och hamnar där rummet sedan
-har den.
+samma gångregel som sidan, så den egna figuren går, hoppar och duckar direkt på skärmen och hamnar
+där rummet sedan har den.
 
 Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
 
@@ -744,25 +761,34 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   av varje som vänds ett halvt varv för det andra laget, så ingen sida är bättre.
 - `modules/arena/room`: rummets modul, reglerna bakom sex exporter och utan en enda import.
   `tools/build_modules.sh` bygger den till `target/rooms/arena.wasm`, och servern kör den
-  (`crates/vy-room`). Tio sekunders spel med nio bottar räknas på omkring 21 miljoner av en
+  (`crates/vy-room`). Tio sekunders spel med nio bottar räknas på omkring 23 miljoner av en
   begärans 100 miljoner bränsle; testerna i `crates/vy-room/tests/arena.rs` håller det under en
   tredjedel.
 - `modules/arena`: sidan. Den frågar sin server med `fetch_begin`, en fråga i taget, och ritar
   rummet genom 3D-lagret ur spelarens egna ögon: banans ytor med bilder ur paketet
-  (`modules/arena/res/`, ritade av `make_textures.py` i samma katalog), solens skuggor, dimma och
-  en himmel, figurerna med armar och ben som rör sig när de går, vapnet i händerna, mynningsflammor,
-  spår av skotten och märken där de tog.
+  (`modules/arena/res/`, ritade av `make_textures.py` i samma katalog), solens skuggor, dimma, en
+  himmel och det som står bortom stängslet (kranar, hustak, klippor), vapnet och armarna som håller
+  det, mynningsflammor, spår av skotten och märken där de tog. Banans modeller innehåller bara det
+  som går att se: inte den del av en yta som en annan låda står mot, och inte det som vetter ut
+  från banan. Figurerna är byggda av rundade delar (höft, bål med väst, huvud, hjälm, över- och
+  underarm, hand, lår, underben, känga) i lagets kläder. `rig.rs` ställer delarna efter vad figuren
+  gör: fötterna tar steg i den takt och åt det håll den rör sig och benen böjs för att nå dem,
+  höften sjunker när den duckar och gungar när den springer, benen dras upp i ett hopp, överkroppen
+  och armarna följer siktet och händerna håller vapnet, en träff rycker till i den, och den som
+  slås ut faller baklänges.
 
 **Från en adress, och med rätten att nå servern.** Sidan behöver `net` mot sin egen origin. På
 `localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS, som den publika
 Railway-adressen, körs den i begränsat läge och Vy frågar först om sidan får kontakta sin egen
 server (SPEC-7.4.7). Muslåsningen kräver ingen capability och fungerar också i begränsat läge.
 
-**Konformansfallen** har ingen server. Ett visar sidan utan, fyra visar ögonblick ur matcher med
+**Konformansfallen** har ingen server. Ett visar sidan utan, fem visar ögonblick ur matcher med
 serverns svar inspelade ur reglerna själva:
-`(cd modules/arena && cargo run -p arena-rules --example moment -- 3 11000)` skriver ut dem.
-Fallen låser musen med ett klick (headless ges låset direkt, SPEC-E.2.8), och ett av dem visar
-ställningen med Tab under låset (SPEC-E.2.6).
+`(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200)` skriver ut ett, och
+`python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
+Fallen låser musen med ett klick (headless ges låset direkt, SPEC-E.2.8), ett visar laget mitt i
+språnget ut från gården, och ett visar ställningen med Tab under låset (SPEC-E.2.6).
 
-**Inte prövat:** hur spelet känns över ett riktigt nät och med en riktig mus. Sidans tester kör
-den mot reglerna genom ett låtsasnät; ingen människa har spelat det än.
+**Inte prövat:** hur hopp, duck och de nya banorna känns med en riktig mus över ett riktigt nät,
+och hur figurernas rörelser ser ut i rörelse. Sidans tester kör den mot reglerna genom ett
+låtsasnät, och konformansfallen visar stillbilder; ägaren har spelat versionen före (v0.5.0).
