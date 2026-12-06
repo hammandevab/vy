@@ -48,8 +48,7 @@ på `localhost`.
 
 ## Inte gjort, inte prövat
 
-- **Ingen ny version är släppt.** Regeln finns i provbygget för Windows. Att släppa en klient med
-  den (0.4.1) är ägarens beslut.
+- **Släppt i v0.4.1**, på ägarens beslut den 6 december ("Släpp 4.1"; `docs/notes/v0.4.1.md`).
 - **Frågan med musen** är bara prövad i tester: ett fönster utan skärm kan inte visa den och ingen
   kan svara.
 - **Ingen människa har spelat Arena över nätet.**

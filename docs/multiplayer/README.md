@@ -22,7 +22,7 @@ nyckel servern själv publicerar, får fråga om `net` till sin egen server och 
 "Utgivaren av <värd> är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin
 server?" (kortare i ett smalt fönster), och svaret sparas för adressen och nyckeln.
 
-Det kräver en klient med regeln, som ännu bara finns i provbygget. Vy 0.4.0 frågar inte. Där kan
+Det kräver en klient med regeln, v0.4.1 eller senare. Vy 0.4.0 frågar inte. Där kan
 Arena ändå spelas med ett klick på den grå knappen `net` i adressfältet, genom en brist som 0.4.0
 har (samma klick ger där vilken sida som helst vilken rättighet som helst; rättat i klienten med
 regeln, hotanalysen säger mer). Vägarna att spela är därför:
@@ -30,7 +30,7 @@ regeln, hotanalysen säger mer). Vägarna att spela är därför:
 - **På den egna datorn.** `localhost` har inget DNS och är undantaget. Provbygget för Windows har
   Arena med en liten server (`Spela Arena.cmd`), och `docs/EXEMPEL.md` säger hur det körs ur
   repot.
-- **Från den publika servern**, med en klient som har SPEC-7.4.7 (`Spela Arena via servern.cmd` i
+- **Från den publika servern**, med v0.4.1 eller senare (eller `Spela Arena via servern.cmd` i
   provbygget). Den som öppnar Arena därifrån samtidigt hamnar i samma rum. Svaret på frågan gäller
   sajtens nyckel, och den är densamma mellan byggen bara om `VY_KEY` är satt hos Railway.
 - **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`.
@@ -203,8 +203,6 @@ släpps före det (CLAUDE.md); under tiden provas den med ett testbygge.
 
 ## Vad som är ägarens beslut
 
-- **Släppet av en klient med SPEC-7.4.7** (0.4.1), så att andra än provbyggets användare kan
-  spela från den publika adressen. Regeln är byggd och provad; att släppa den är ägarens beslut.
 - **Frysningen av 1.2**, och därmed nästa släpp (0.5.0).
 - **Normativ text för rummen.** Om rummen ska in i `SPEC.md` som en egen del, och om regelmodulen
   ska bindas till paketets signatur med ett fält i manifestet (v0.4.0 avvisar ett manifest med ett

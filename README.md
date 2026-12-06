@@ -8,7 +8,7 @@ CSS, ingen JavaScript-motor.
 - `CLAUDE.md` – arbetsbeskrivning för agenterna som bygger klienten.
 - `crates/` – klienten i Rust. `modules/` – referensmoduler. `conformance/` – guldbilder.
 
-## Status: v0.4.0
+## Status: v0.4.1
 
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som
@@ -19,13 +19,13 @@ dimma), och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`).
 Under `modules/` finns tjugosex sidor på `vy-sdk`: tretton referenssidor, Studio och tolv större
 exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D, ett samarbetsspel för två och
 Arena, ett spel för två till tio som räknas i ett rum på servern (`docs/multiplayer/README.md`;
-från den publika Railway-adressen frågar en Vy med SPEC-7.4.7 först om sidan får nå sin server;
-ingen släppt version har regeln än, och i v0.4.0 går det genom en brist som regeln rättar);
+från den publika Railway-adressen frågar Vy först om sidan får nå sin server, SPEC-7.4.7, från
+v0.4.1);
 `conformance` jämför 173 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
 att låta Claude Code bygga sidan (`docs/DEVELOPING.md`); `docs/SDK.md` är guiden till SDK:t.
 En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASING.md`).
-Vad v0.4.0 har som v0.3.2 saknar, och vad som inte är prövat: `docs/notes/v0.4.0.md`
-(och `docs/notes/v0.3.2.md` för steget före).
+Vad v0.4.1 har som v0.4.0 saknar, och vad som inte är prövat: `docs/notes/v0.4.1.md`
+(och `docs/notes/v0.4.0.md` för steget före).
 
 Öppet (se `CLAUDE.md`, milstolparna, och `docs/notes/m5-slut.md`):
 
