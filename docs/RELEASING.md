@@ -106,7 +106,8 @@ GitHub, eftersom repot är publikt.
 
 1. Sätt `version` under `[workspace.package]` i `Cargo.toml` till den nya versionen och kör grindarna
    (låsfilerna följer med: `Cargo.lock` och `modules/*/Cargo.lock`, som `build_modules.sh` läser
-   med `--locked`).
+   med `--locked`, och `tools/koncept3d/prov/Cargo.lock`, som arbetsflödet `koncept3d` läser så:
+   `cargo update -p vy-abi -p vy-dl -p vy-render --offline` i den mappen).
 2. Commit och pusha. Kör sedan `release` manuellt med versionen och `dry_run` ikryssat: en
    generalrepetition som bygger alla tre målen, mäter klienten mot taket på 25 000 000 byte,
    signerar om hemligheterna finns och skriver `SHA256SUMS` och `BUILD.md` (artefakten `vy-sums`),
