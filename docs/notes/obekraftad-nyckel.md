@@ -35,6 +35,17 @@ med förfalskad signatur. Bristen är rättad här, och SPEC-7.4.3 säger nu att
 bevilja något i begränsat läge utom det SPEC-7.4.7 ger. Den finns kvar i v0.4.0 tills en ny version
 släpps.
 
+## Efter granskningen
+
+Granskning 0048 fann tolv saker; vad som gjordes står i granskningssidan. Två påverkar vad ägaren
+ska veta: Vy 0.4.0 kan spela Arena från den publika servern med ett klick på `net`, genom bristen,
+och svaret på frågan överlever ett nytt bygge av servern bara om `VY_KEY` är satt hos Railway.
+
+Det märks också åt andra hållet: i 0.4.0 kunde en grå knapp ge en sida på den publika servern
+lagring eller urklipp för stunden, och en lokal fil vad den bad om. Nu gör klicket ingenting där.
+Så har SPEC-7.4.3 alltid sagt; en sida som behöver rättigheter under utveckling körs genom `vy-dev`
+på `localhost`.
+
 ## Inte gjort, inte prövat
 
 - **Ingen ny version är släppt.** Regeln finns i provbygget för Windows. Att släppa en klient med

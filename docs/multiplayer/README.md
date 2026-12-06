@@ -22,14 +22,17 @@ nyckel servern själv publicerar, får fråga om `net` till sin egen server och 
 "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?", och svaret sparas för adressen
 och nyckeln.
 
-Det kräver en klient med regeln, som ännu bara finns i provbygget. Vy 0.4.0 frågar inte, och då
-visar Arena "Arena behöver nå sin server" och vad man gör. Vägarna att spela är därför:
+Det kräver en klient med regeln, som ännu bara finns i provbygget. Vy 0.4.0 frågar inte. Där kan
+Arena ändå spelas med ett klick på den grå knappen `net` i adressfältet, genom en brist som 0.4.0
+har (samma klick ger där vilken sida som helst vilken rättighet som helst; rättat i klienten med
+regeln, hotanalysen säger mer). Vägarna att spela är därför:
 
 - **På den egna datorn.** `localhost` har inget DNS och är undantaget. Provbygget för Windows har
   Arena med en liten server (`Spela Arena.cmd`), och `docs/EXEMPEL.md` säger hur det körs ur
   repot.
 - **Från den publika servern**, med en klient som har SPEC-7.4.7 (`Spela Arena via servern.cmd` i
-  provbygget). Den som öppnar Arena därifrån samtidigt hamnar i samma rum.
+  provbygget). Den som öppnar Arena därifrån samtidigt hamnar i samma rum. Svaret på frågan gäller
+  sajtens nyckel, och den är densamma mellan byggen bara om `VY_KEY` är satt hos Railway.
 - **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`.
   Då litar varje klient på sidan utan fråga, också 0.4.0. Sajten ska då byggas för den
   adressen: sätt `VY_SITE_ORIGIN=https://<värd>` som byggvariabel hos Railway (annars signeras

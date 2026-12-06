@@ -164,7 +164,8 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 ## Vad som inte är prövat
 
 - Rummen har inte prövats av människor på den publika servern. De finns där igen sedan den 6
-  december, när en klient med SPEC-7.4.7 kan nå dem efter användarens ja. Jobbet `server` i
+  december, när en klient med SPEC-7.4.7 kan nå dem efter användarens ja (och Vy 0.4.0 efter ett
+  klick på `net`, genom en brist som `hotanalys-obekraftad-nyckel.md` beskriver). Jobbet `server` i
   `ci.yml` bygger bilden, låter ett rum ta en spelare och skickar de två begäranden som servern
   ska avvisa olästa.
 - På den publika servern kan nu vem som helst med en sådan klient, eller med `curl`, öppna rum.

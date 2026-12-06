@@ -157,11 +157,11 @@ på en annan dator med samma provbygge, hamnar i samma rum: så spelar ni mot
 varandra.
 
 Adressen har ingen nyckel i DNS, så Vy kör sidan i begränsat läge och frågar
-först: "Utgivaren är inte bekräftad. Får sidan kontakta sin egen server?"
-Svara Tillåt. Svaret sparas, så frågan kommer bara första gången. Svarade du
-Neka: klicka på "net" i adressfältet.
+först om sidor därifrån får skicka och ta emot data från sin server. Svara
+Tillåt. Svaret sparas, så frågan kommer bara första gången. Svarade du Neka:
+klicka på "net" i adressfältet.
 
-En äldre Vy (det du fick före den 6 december) frågar inte, och då går Arena
-inte att spela därifrån.
+En äldre Vy (0.4.0) frågar inte. Där fungerar ett klick på den grå knappen
+"net" också, men genom ett fel i 0.4.0 som är rättat i det här provbygget.
 
 Skicka filen vy-logg-arena-servern.txt om något ser fel ut.
