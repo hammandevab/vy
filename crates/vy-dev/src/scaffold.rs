@@ -665,6 +665,7 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   `KeyDown { code, modifiers, repeat }`, `KeyUp { code, modifiers }` (`code: i32`, `vy_sdk::event::key`), `TextInput { text }`,
   `ImeCompose { text, caret }`, `Focus { node, gained, keyboard }`,
   `FetchDone { request, status, bytes }`, `Visibility { visible }`,
+  `PointerLock { locked, why }`, `PointerDelta { dx, dy, buttons, modifiers }` (ABI 1.2),
   `Budget { used_ms, allowed_ms, last_warning }`, `Capability { cap, granted }`,
   `Unknown { kind, a, b, c, d }`. Tangentkoder (USB HID) i `vy_sdk::event::key`: `ENTER`,
   `ESCAPE`, `BACKSPACE`, `SPACE`, `DELETE`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`, `LEFT`,
@@ -684,8 +685,8 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   `now_ms() -> i64`, `random(&mut buf)`, `key_down(code) -> bool`.
 - Inmatning (`ime`): `ime_begin(rect)`, `ime_end()`.
 - Muslåsning (ABI 1.2, ingen capability): `pointer_lock(true)` när sidan hanterar ett klick eller
-  en tangent som trycks ned (inte när den släpps); svaret kommer som `Event::PointerLock { locked, why }`, och medan musen är låst
-  kommer rörelsen som `Event::PointerDelta { dx, dy, .. }`. Escape släpper alltid.
+  en tangent som trycks ned (inte när den släpps); svaret kommer som `Event::PointerLock`, och
+  medan musen är låst kommer rörelsen som `Event::PointerDelta`, en summa före varje frame. Escape släpper alltid.
   `pointer_lock(false)` släpper. En sida som låser musen ska ha `"abi": "1.2"` i manifestet.
 - Nät (`net`): `fetch_begin(Method::Get | Post | Put | Delete, url, body) -> Request`;
   svaret kommer som `Event::FetchDone`, därefter `fetch_poll(req)` (1 = klart) och
