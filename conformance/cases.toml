@@ -3782,61 +3782,177 @@ events = [
   {kind = "key_down", code = 40, after_frames = 0}, {kind = "key_up", code = 40, after_frames = 0},
 ]
 
-# arena: exempelsidan Arena (modules/arena) – ett spel för två till tio spelare i ett rum på servern
-# (docs/multiplayer/README.md), ritat genom 3D-lagret (ABI 1.1, SPEC bilaga D). Sidan räknar fram
-# sina sju modeller, en per frame, ber sedan sin server om ett rum och frågar från dess efter läget;
-# servern bestämmer allt. Headless finns ingen server: utan inspelade svar nekas fetch_begin och
-# sidan säger det; med dem svarar "servern" som en gjorde i ett ögonblick av en match. Svaren är
-# utskrivna av reglerna själva:
-#   (cd modules/arena && cargo run -p arena-rules --example moment -- 74 62000 7)
-# är rum 74 efter 62 sekunder med en spelare som står still och sju bottar: runda 2, fyra står
-# kvar, tre skott är i luften och ringen har krympt till 22 meter. `join` är svaret på sidans
-# begäran att komma in (biljett, plats 0, rumskoden PROV) och `sync` svaret på dess fråga.
-# Sidan begär en ny frame hela tiden, så varje fall har ett bestämt antal frames.
+# arena: exempelsidan Arena (modules/arena) – ett spel i förstaperson för två lag om fem i ett rum på
+# servern (docs/multiplayer/README.md), ritat genom 3D-lagret (ABI 1.1) och styrt med låst mus (ABI 1.2,
+# SPEC bilaga E). Sidan räknar fram sina modeller, en per frame, och ber sin server om ett rum när den
+# bana den börjar på går att rita (29 frames); servern bestämmer allt. Headless finns ingen server: utan
+# inspelade svar nekas fetch_begin och sidan säger det; med dem svarar "servern" som en gjorde i ett
+# ögonblick av en match. Svaren är utskrivna av reglerna själva:
+#   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms>)
+# är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar.
+# `join` är svaret på sidans begäran att komma in (biljett, plats 0, rumskoden PROV) och `sync` svaret på
+# dess första fråga. Ett klick låser musen (headless ges låset genast, SPEC-E.2.8) och fallets
+# pointer_delta vrider blicken. Sidan begär en ny frame hela tiden, så varje fall har ett bestämt antal frames.
 
 [[case]]
-name = "arena-1280x800@1"                           # ingen server: arenan på håll, och raden som säger att sidan inte når den
+name = "arena-1280x800@1"                           # ingen server: rutan som säger att sidan inte når den
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 10
+frames = 34
 capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
+  {path = "modules/arena/res/cobble.png", w = 256, h = 256},
+  {path = "modules/arena/res/sand.png", w = 256, h = 256},
+  {path = "modules/arena/res/concrete.png", w = 256, h = 256},
+  {path = "modules/arena/res/brick.png", w = 256, h = 256},
+  {path = "modules/arena/res/crate.png", w = 256, h = 256},
+  {path = "modules/arena/res/container.png", w = 256, h = 256},
+  {path = "modules/arena/res/sandstone.png", w = 256, h = 256},
+  {path = "modules/arena/res/plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/roof.png", w = 256, h = 256},
+  {path = "modules/arena/res/metal.png", w = 256, h = 256},
+  {path = "modules/arena/res/sky.png", w = 256, h = 256},
+  {path = "modules/arena/res/cloth.png", w = 256, h = 256},
+]
 semantic = "arena"
 
 [[case]]
-name = "arena-1280x800@1-runda"                     # i en runda: spelarens figur med halva kraften kvar, skott i luften, mörkt golv utanför ringen
+name = "arena-1280x800@1-kop"                       # Hamnen i köptiden (frö 3, 2,5 s): startplatsen, butiken öppen
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 26
+frames = 40
 capabilities = ["net"]
-semantic = "arena-runda"
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
+  {path = "modules/arena/res/cobble.png", w = 256, h = 256},
+  {path = "modules/arena/res/sand.png", w = 256, h = 256},
+  {path = "modules/arena/res/concrete.png", w = 256, h = 256},
+  {path = "modules/arena/res/brick.png", w = 256, h = 256},
+  {path = "modules/arena/res/crate.png", w = 256, h = 256},
+  {path = "modules/arena/res/container.png", w = 256, h = 256},
+  {path = "modules/arena/res/sandstone.png", w = 256, h = 256},
+  {path = "modules/arena/res/plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/roof.png", w = 256, h = 256},
+  {path = "modules/arena/res/metal.png", w = 256, h = 256},
+  {path = "modules/arena/res/sky.png", w = 256, h = 256},
+  {path = "modules/arena/res/cloth.png", w = 256, h = 256},
+]
+semantic = "arena-kop"
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
-  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "010001000030f2000071040000020104ffffffff7632020062b2f9ff007c15000000c50f01000800050000064d657320383050c300007fef000000b80b0000caefffc592000000000000000001000106000105536b727576000000004fc40000c8550100ab160600ebc500000000000016322b480217000306427269636b61a8610000abb0000036a5ffffa0ee0a0046f10000280082fe9a950ff803060000054b7567676500000000b1bc0000e8df0300215f020054bd000000000000b6acc40304070103034e697450c300005b9d0000e2a000009260f2ffc0f0000082fe00006b59faef050700030442756c7450c30000e9d30000ca54f4ffc8d00900fef1000031ffbdfe4d4c8d120606000103566576000000005ba90000b900e9ff4a7cf7ff5eaa000000000000956b803907060000054c616765720000000003a20000b48409001485faff99a20000000000009fb4ac2a03320104dec50100c215f4ffd0ee0000b10422fdcbf20000330104cefe0000ea85f2fffcef00006705f6feacf200003401025ea5ffff22ed0a0047f1000084fa97ff78f500004400000010aca5000001030194d1fcff245813005ba90000010206e36ce9ff8cd2f7ff5ba90000020602b900e9ff4a7cf7ff9ea900000103016404feff1786160066ac0000010103293d0a00fc040e00a8ad0000010402da35f0ff405effffc2ae0000010402ee1ef0ff6ebc0000abb000000104022b7bf0ff4f690000d5ba0000010203ce3205007f8d0300b1bc00000102037162030073a20200b1bc0000020302e8df0300215f02004fc4000001050175a10100d98e06004fc40000020105c8550100ab160600dfc7000001040047520b006028f0ffe9d3000001020524050900e36316007fef0000010400096e0b005c3ef0ff"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "0200c409000001701700000000000001000000ff01000000001400640000000000000000ffffffff0000000000000000000000010a0001064d6573203830640020030000ff010100400000000000000070e5ff00f401000000000000010705536b727576646496000000ff010100c000000000000000901a0000f401000000000000020306427269636b61646496000000ff01010040000000000000007ce3ff0018fcff00000000000307054b75676765646496000000ff010100c000000000000000841c000018fcff00000000000403034e6974640064000000ff02010040000000000000007ce3ff00000000000000000005070442756c74646496000000ff010100c000000000000000901a00000cfeff0000000000060303566576646496000000ff01010040000000000000007ce3ff00e8030000000000000707054c61676572646496000000ff010100c000000000000000841c0000e803000000000000080306537072696e74640064000000ff020100400000000000000070e5ff000cfeff0000000000090707466ac3a4646572646496000000ff010100c000000000000000841c0000000000000000000001000000010000000005000000000000000000000000000000"},
 ]
 events = [
-  {kind = "fetch_done", after_frames = 8},          # sju frames bygger modellerna; den sjunde ber om ett rum, och här kommer svaret
+  {kind = "fetch_done", after_frames = 30},         # 29 frames bygger modellerna; den trettionde ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
-  {kind = "pointer_move", x = 760, y = 250, after_frames = 2},  # pekaren siktar snett uppåt vänster om figuren
+  {kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken
 ]
 
 [[case]]
-name = "arena-800x600@1-runda"                      # samma ögonblick i ett mindre fönster: samma bit golv, tabellen och raderna får plats
+name = "arena-1280x800@1-runda"                     # Hamnen mitt i rundan (frö 3, 11 s): musen låst, blicken mot mitten
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 40
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
+  {path = "modules/arena/res/cobble.png", w = 256, h = 256},
+  {path = "modules/arena/res/sand.png", w = 256, h = 256},
+  {path = "modules/arena/res/concrete.png", w = 256, h = 256},
+  {path = "modules/arena/res/brick.png", w = 256, h = 256},
+  {path = "modules/arena/res/crate.png", w = 256, h = 256},
+  {path = "modules/arena/res/container.png", w = 256, h = 256},
+  {path = "modules/arena/res/sandstone.png", w = 256, h = 256},
+  {path = "modules/arena/res/plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/roof.png", w = 256, h = 256},
+  {path = "modules/arena/res/metal.png", w = 256, h = 256},
+  {path = "modules/arena/res/sky.png", w = 256, h = 256},
+  {path = "modules/arena/res/cloth.png", w = 256, h = 256},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "0200f82a00000298b101000000000001000000ff01000000001400640000000000000000ffffffff0000000000000070170000010a0001064d6573203830640020030000ff010100400000701700000070e5ff00f401000000000000018705536b727576646496000000ff01010ad30000322a0000024006005193feffadfeb500d4028306427269636b61646496000000ff010168d80000352a000071fefbffbcddffffc1fed500d80387054b75676765646496000000ff0101adbd00007b2a000085da0200eed1faff82fedaffbc0483034e6974640064000000ff0201da2c0000c82a0000a227f1ffed3dfbff4c01b1002c05870442756c74646496000000ff010113e3acfe8b2a0000cef10000abb6faff090116011f068303566576646496000000ff0101e43400001c2a000037bbf9ffd7d804006f016f00340787054c61676572646496000000ff010112ad0000b42a000068290900180afcffadfe4bffac088306537072696e745a0064000000ff020142410000f424000097cbecff8e8403007801000040098707466ac3a4646572646496000000ff0101a3be00007e29000021bb0d00f6adfcff80fe0000c00b0000000b0000000005000000000000000000000000000000272100000108ff020024faff4e6b01008d0002006c2100000109ff01003aeeffeaad0100b82c0200022200000109ff012972ffff613f0000002c0100982200000109ff01003aeeff54e50100f96201002e230000010908016fe4ecff43230200006301002e2300000709080a03b9ecff1c59020000000000c42300000109ff01003aeeff38cc0100990e01005a2400000109ff0100c0e0ff5a900300477a0200922400000108ff0200401f00a4ccfaffdd380300f02400000109ff010088faff5cdd01008b4d0200"},
+]
+events = [
+  {kind = "fetch_done", after_frames = 30},
+  {kind = "fetch_done", after_frames = 2},
+  {kind = "pointer_down", x = 640, y = 400, after_frames = 2},  # ett klick låser musen
+  {kind = "pointer_up", x = 640, y = 400, after_frames = 0},
+  {kind = "pointer_delta", dx = 40, dy = 10, after_frames = 1},   # blicken något åt höger och ned
+]
+
+[[case]]
+name = "arena-1280x800@1-ruinen"                    # Ruinen mitt i rundan (frö 1, 15 s): sidan bygger först Hamnens modeller, så Ruinens kommer sist
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 60
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
+  {path = "modules/arena/res/cobble.png", w = 256, h = 256},
+  {path = "modules/arena/res/sand.png", w = 256, h = 256},
+  {path = "modules/arena/res/concrete.png", w = 256, h = 256},
+  {path = "modules/arena/res/brick.png", w = 256, h = 256},
+  {path = "modules/arena/res/crate.png", w = 256, h = 256},
+  {path = "modules/arena/res/container.png", w = 256, h = 256},
+  {path = "modules/arena/res/sandstone.png", w = 256, h = 256},
+  {path = "modules/arena/res/plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/roof.png", w = 256, h = 256},
+  {path = "modules/arena/res/metal.png", w = 256, h = 256},
+  {path = "modules/arena/res/sky.png", w = 256, h = 256},
+  {path = "modules/arena/res/cloth.png", w = 256, h = 256},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "0200983a00000298b101000000000001020000ff01000000001400640000000000000000ffffffff0000000000000070170000010a0001064d6573203830640020030000ff010100400000701700000013e8ff0018fcff0000000000018705536b7275765e6096000000ff010118b6b8ff553a0000f78b0300e6260700a3ff7401f6029306427269636b61085e96000000ff01015b49eefe323a0000a287f6ff35ea030054007701090387054b75676765646496000000ff0101bac06dfe613a000085ca0e004d2a0500130080fe7e0483034e6974646496000000ff0101634236ff713a0000120eefff94450200edff80fe8205870442756c74646496000000ff0101dcc74bff3d3a00001ddd0300cde10000b5ff87fe880683035665764d0064000000ff0201504766ff4f3a00003b49f0ffeb8f0400c0ff8efe870797054c616765725c5e96000000ff010110c13f00463a0000fe040b00c87e0500090080fe7f088306537072696e74640064000000ff020155470000063a00002651f0ff7103feff7101b7ff48098707466ac3a4646572640064000000ff020190b00000283a0000270410002a1c0600a5fe70ffb08f00000018833000000101ff010018fcff4c350000371b0100c03000000102ff0100a60e007414070058c90100563100000102ff0100a60e00039a0700a5620000ec3100000102ff019423fbff0083ffff9f470100593300000107ff0100a8e4ff05cef6ff4ef901005b3300000109ff0200a8e4ff8dbdfcffe6a40100ef3300000107ff01fd5a0300004c0400c1d00100853400000107ff01004c040077400400937201003a3600000107ff0100aefcffaaee030096330100e83700000105ff0100a8e4ffffc7050099b80000f93700000104ff010006ffffd44b0000a1db0000f93700000106ff02005a0a008b2f000049ad00007e3800000105ff0100a8e4ff47590300dabf01008f3800000104ff0100581b005b80ffffc1cc0200da3800000106ff0200581b00e1f2fbff34a5010014390000010502014067f6ff4560020022a3010014390000070502537958f6ffa682020001000000253900000104ff0100581b00a072000004770000aa3900000105ff0100a8e4ffd29f0500a64e0100bb3900000104ff010006ffffd8ad00000cac0000bb3900000106ff0200581b00460d000064180400403a0000010502011290f6ffd0b303004f390100403a0000070502093a8cf6ffb7fe030000000000513a00000104ff0100e803009e5400005afb0000"},
+]
+events = [
+  {kind = "fetch_done", after_frames = 30},
+  {kind = "fetch_done", after_frames = 2},
+  {kind = "pointer_down", x = 640, y = 400, after_frames = 22},
+  {kind = "pointer_up", x = 640, y = 400, after_frames = 0},
+]
+
+[[case]]
+name = "arena-800x600@1-tabell"                     # Kvarteret (frö 2, 30 s) i ett mindre fönster: Tab under låset visar ställningen (SPEC-E.2.6)
 module = "arena"
 width = 800
 height = 600
 scale = 1
-frames = 26
+frames = 40
 capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
+  {path = "modules/arena/res/cobble.png", w = 256, h = 256},
+  {path = "modules/arena/res/sand.png", w = 256, h = 256},
+  {path = "modules/arena/res/concrete.png", w = 256, h = 256},
+  {path = "modules/arena/res/brick.png", w = 256, h = 256},
+  {path = "modules/arena/res/crate.png", w = 256, h = 256},
+  {path = "modules/arena/res/container.png", w = 256, h = 256},
+  {path = "modules/arena/res/sandstone.png", w = 256, h = 256},
+  {path = "modules/arena/res/plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/roof.png", w = 256, h = 256},
+  {path = "modules/arena/res/metal.png", w = 256, h = 256},
+  {path = "modules/arena/res/sky.png", w = 256, h = 256},
+  {path = "modules/arena/res/cloth.png", w = 256, h = 256},
+]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
-  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "010001000030f2000071040000020104ffffffff7632020062b2f9ff007c15000000c50f01000800050000064d657320383050c300007fef000000b80b0000caefffc592000000000000000001000106000105536b727576000000004fc40000c8550100ab160600ebc500000000000016322b480217000306427269636b61a8610000abb0000036a5ffffa0ee0a0046f10000280082fe9a950ff803060000054b7567676500000000b1bc0000e8df0300215f020054bd000000000000b6acc40304070103034e697450c300005b9d0000e2a000009260f2ffc0f0000082fe00006b59faef050700030442756c7450c30000e9d30000ca54f4ffc8d00900fef1000031ffbdfe4d4c8d120606000103566576000000005ba90000b900e9ff4a7cf7ff5eaa000000000000956b803907060000054c616765720000000003a20000b48409001485faff99a20000000000009fb4ac2a03320104dec50100c215f4ffd0ee0000b10422fdcbf20000330104cefe0000ea85f2fffcef00006705f6feacf200003401025ea5ffff22ed0a0047f1000084fa97ff78f500004400000010aca5000001030194d1fcff245813005ba90000010206e36ce9ff8cd2f7ff5ba90000020602b900e9ff4a7cf7ff9ea900000103016404feff1786160066ac0000010103293d0a00fc040e00a8ad0000010402da35f0ff405effffc2ae0000010402ee1ef0ff6ebc0000abb000000104022b7bf0ff4f690000d5ba0000010203ce3205007f8d0300b1bc00000102037162030073a20200b1bc0000020302e8df0300215f02004fc4000001050175a10100d98e06004fc40000020105c8550100ab160600dfc7000001040047520b006028f0ffe9d3000001020524050900e36316007fef0000010400096e0b005c3ef0ff"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "0200307500000298b101000000000001010000ff01000000001400640000000000000000ffffffff0000000000000070170000000a0001064d6573203830640020030000ff010100200000701700000084eaff004cebff0000000000018705536b727576276196000000ff0101edbf00006974000036df0200989cfbff80fe0000c0028206427269636b61005a96000001ff0101d430aafe3e59000065c7fcfff7acfcff00000000ee0387054b75676765146496000000ff010111bd00005b74000081f402009bc8fbff82fedaffbc0483034e6974085c96000000ff0101724f00005a74000044f8ecffcb94060063016dff5005970442756c741900bc020200ff0201e0800000d174000025acfcff59a40600000088fe80068203566576000064000001ff020172142bff61530000da51f7ffc94afcff00000000d40797054c61676572640064000000ff02012ebb0000fc730000b7db000096da05008afedbffbc088206537072696e74000064000001ff02012e210dff0c41000013abfcff88c4f7ff00000000e0098707466ac3a4646572080090010100ff0201ee820000e3740000e1e0fcff648e0600dbff8afe844d010000188d6700000104ff01004c1d00291214008baa0200b46700000105ff020f20e6ff0090e8ff630303000d6800000101ff0100dcecff8da6faff8c7a0100236800000104ff01002413001fd20b00bc9a0000a36800000101ff010084eafff23bf8ff38b40300b96800000104ff013cbdfaff00c20100741d01004f6900000104ff01004c1d0041d71200c8770200e56900000104ff010012fdff27130000227d00007b6a00000104ff0100241300ef460b006ade0100116b00000104ff01004c1d007fa01200a91b0200786b00000105ff029494e7ff0090e8ff517d0100136d00000107ff0200dcecffae7efdff193801005e6d00000105ff020084eaff72b2faff96470200f46d00000107ff02f666faffff0d0200002c01003f6e00000105ff0200dcecffbcfffdff618a0000d56e000001070402da86edff5781feff595c0100d56e000007070425b540edffc966feff000000009b6f00000109ff020084eaff87cefeffff950100b66f00000107ff020084eaff68a0feff20c700007c7000000109ff020084eaff233dffff5d060100977000000107ff020084eaff60350000900d0300787100000107ff0200b4e2ff3eec030032020200597200000107ff024b68f0ff0058020038570300e67300000103ff0100b4e2ffcdbe0a00613e0100"},
 ]
 events = [
-  {kind = "fetch_done", after_frames = 8},
+  {kind = "fetch_done", after_frames = 30},
   {kind = "fetch_done", after_frames = 2},
-  {kind = "pointer_move", x = 520, y = 200, after_frames = 2},
+  {kind = "pointer_down", x = 400, y = 300, after_frames = 2},
+  {kind = "pointer_up", x = 400, y = 300, after_frames = 0},
+  {kind = "key_down", code = 43, after_frames = 1},  # Tab är sidans medan musen är låst
 ]

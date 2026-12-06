@@ -2,65 +2,59 @@
 //! asks of it.
 //!
 //! A length is an `i32` of units, 64 000 to the metre; a time is whole
-//! milliseconds. Everything that moves takes one step of whole units per
-//! millisecond, so where a thing is after `k` steps is `a + k * s`
+//! milliseconds. Everything that walks takes one step of whole units per
+//! millisecond, so where a figure is after `k` steps is `a + k * s`
 //! exactly, and "the first step at which ..." has one answer, found here
 //! without taking the steps.
+//!
+//! The ground is a rectangle of floor with solids on it: boxes with a
+//! bottom and a top. A figure walks on the floor and is stopped by every
+//! solid whose bottom is below its head; one higher up (a roof, the top of
+//! an arch) it walks under. A shot is stopped by every solid (`crate::shot`).
 
 /// Units to the metre.
 pub const M: i32 = 64_000;
 
-/// A point or a step, in units.
+/// A point or a step on the floor, in units.
 pub type P = (i32, i32);
 
-/// Half the side of the arena: it is a square around the origin.
-pub const HALF: i32 = 24 * M;
+/// Half the side of the square a figure fills against solids.
+pub const FIGURE: i32 = 40 * M / 100;
 
-/// Half the side of the square a figure fills against walls, and the
-/// radius of the circle it is hit within.
-pub const FIGURE: i32 = 45 * M / 100;
+/// A solid whose bottom is this high or higher stops no figure: it is
+/// over their heads.
+pub const HEADROOM: i32 = 2 * M;
 
-/// The radius of a shot.
-pub const SHOT: i32 = 12 * M / 100;
-
-/// A wall: the box from (`x0`, `y0`) to (`x1`, `y1`).
+/// A box from (`x0`, `y0`, `z0`) to (`x1`, `y1`, `z1`); `look` is what it
+/// is made of, for the page to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Wall {
+pub struct Solid {
     pub x0: i32,
     pub y0: i32,
     pub x1: i32,
     pub y1: i32,
+    pub z0: i32,
+    pub z1: i32,
+    pub look: u8,
 }
 
-const fn wall(x0: i32, y0: i32, x1: i32, y1: i32) -> Wall {
-    // Tenths of a metre, so the layout reads as a drawing.
-    Wall {
-        x0: x0 * (M / 10),
-        y0: y0 * (M / 10),
-        x1: x1 * (M / 10),
-        y1: y1 * (M / 10),
+impl Solid {
+    /// The same box turned half a turn about the middle of the ground.
+    pub const fn turned(self) -> Solid {
+        Solid {
+            x0: -self.x1,
+            y0: -self.y1,
+            x1: -self.x0,
+            y1: -self.y0,
+            ..self
+        }
+    }
+
+    /// Whether it stands in a figure's way.
+    pub const fn blocks(&self) -> bool {
+        self.z0 < HEADROOM
     }
 }
-
-/// The walls, in tenths of a metre: a block in the middle, four low walls
-/// around it, four bars half way out and a pillar towards each corner.
-/// The layout is the same turned a quarter and mirrored, so no starting
-/// place is better than another.
-pub const WALLS: [Wall; 13] = [
-    wall(-20, -20, 20, 20),
-    wall(65, 84, 115, 96),
-    wall(-115, 84, -65, 96),
-    wall(65, -96, 115, -84),
-    wall(-115, -96, -65, -84),
-    wall(144, -30, 156, 30),
-    wall(-156, -30, -144, 30),
-    wall(-30, 144, 30, 156),
-    wall(-30, -156, 30, -144),
-    wall(160, 160, 180, 180),
-    wall(-180, 160, -160, 180),
-    wall(160, -180, 180, -160),
-    wall(-180, -180, -160, -160),
-];
 
 const NEVER: i64 = i64::MAX;
 const ALWAYS: i64 = i64::MIN;
@@ -121,7 +115,19 @@ fn both(a: (i64, i64), b: (i64, i64)) -> (i64, i64) {
 }
 
 /// The steps at which `a + j * s` is strictly inside `w` grown by `margin`.
-fn inside_wall(a: P, s: P, w: &Wall, margin: i32) -> (i64, i64) {
+fn inside(a: P, s: P, w: &Solid, margin: i32) -> (i64, i64) {
+    // A box behind, or beside a line that runs past it, is never entered:
+    // found without dividing.
+    let (lo_x, hi_x) = (w.x0 - margin, w.x1 + margin);
+    let (lo_y, hi_y) = (w.y0 - margin, w.y1 + margin);
+    let never = |p: i32, d: i32, lo: i32, hi: i32| match d.signum() {
+        1 => p >= hi,
+        -1 => p <= lo,
+        _ => p <= lo || p >= hi,
+    };
+    if never(a.0, s.0, lo_x, hi_x) || never(a.1, s.1, lo_y, hi_y) {
+        return (1, 0);
+    }
     let m = i64::from(margin);
     both(
         strictly_between(
@@ -139,23 +145,6 @@ fn inside_wall(a: P, s: P, w: &Wall, margin: i32) -> (i64, i64) {
     )
 }
 
-/// The steps at which `a + j * s` is on the arena's floor, `margin` from
-/// its edge or more.
-fn on_floor(a: P, s: P, margin: i32) -> (i64, i64) {
-    let b = i64::from(HALF - margin);
-    both(
-        between(i64::from(a.0), i64::from(s.0), -b, b),
-        between(i64::from(a.1), i64::from(s.1), -b, b),
-    )
-}
-
-/// A floor with walls on it: the arena's, or a layout of a test's own.
-#[derive(Clone, Copy, Debug)]
-pub struct Ground<'a>(pub &'a [Wall]);
-
-/// The arena.
-pub const ARENA: Ground<'static> = Ground(&WALLS);
-
 /// How a figure takes its next step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -164,7 +153,7 @@ pub enum Mode {
     Stay = 0,
     /// The whole step.
     Full = 1,
-    /// Along x only: a wall is in the way of the whole step.
+    /// Along x only: a solid is in the way of the whole step.
     AlongX = 2,
     /// Along y only.
     AlongY = 3,
@@ -194,15 +183,47 @@ fn least(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     }
 }
 
-impl Ground<'_> {
+/// A floor of `2·hx` by `2·hy` about the origin with solids on it: a
+/// map's, or a layout of a test's own. `walls` are those of the solids
+/// that stop a figure ([`Solid::blocks`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Ground<'a> {
+    pub solids: &'a [Solid],
+    pub walls: &'a [Solid],
+    pub hx: i32,
+    pub hy: i32,
+}
+
+impl<'a> Ground<'a> {
+    /// Every solid of the ground.
+    pub fn all(&self) -> core::iter::Copied<core::slice::Iter<'a, Solid>> {
+        self.solids.iter().copied()
+    }
+
+    /// The solids that stop a figure.
+    fn walls(&self) -> core::iter::Copied<core::slice::Iter<'a, Solid>> {
+        self.walls.iter().copied()
+    }
+
+    /// The steps at which `a + j * s` is on the floor, `margin` from its
+    /// edge or more.
+    fn on_floor(&self, a: P, s: P, margin: i32) -> (i64, i64) {
+        let bx = i64::from(self.hx - margin);
+        let by = i64::from(self.hy - margin);
+        both(
+            between(i64::from(a.0), i64::from(s.0), -bx, bx),
+            between(i64::from(a.1), i64::from(s.1), -by, by),
+        )
+    }
+
     /// Whether a thing of half-width `margin` may have its middle at `p`:
-    /// on the floor and in no wall. Touching a wall is allowed.
+    /// on the floor and in no solid that blocks. Touching one is allowed.
     pub fn free(&self, p: P, margin: i32) -> bool {
-        let b = HALF - margin;
-        if p.0 < -b || p.0 > b || p.1 < -b || p.1 > b {
+        let (bx, by) = (self.hx - margin, self.hy - margin);
+        if p.0 < -bx || p.0 > bx || p.1 < -by || p.1 > by {
             return false;
         }
-        self.0.iter().all(|w| {
+        self.walls().all(|w| {
             !(p.0 > w.x0 - margin
                 && p.0 < w.x1 + margin
                 && p.1 > w.y0 - margin
@@ -213,15 +234,15 @@ impl Ground<'_> {
     /// The first step `j >= from` at which `a + j * s` is not free.
     pub fn first_blocked(&self, a: P, s: P, from: i64, margin: i32) -> Option<i64> {
         let mut first = NEVER;
-        let (lo, hi) = on_floor(a, s, margin);
+        let (lo, hi) = self.on_floor(a, s, margin);
         if lo > hi || from < lo || from > hi {
             return Some(from);
         }
         if hi != NEVER {
             first = hi + 1;
         }
-        for w in self.0 {
-            let (lo, hi) = inside_wall(a, s, w, margin);
+        for w in self.walls() {
+            let (lo, hi) = inside(a, s, &w, margin);
             if lo <= hi && hi >= from {
                 first = first.min(lo.max(from));
             }
@@ -231,20 +252,21 @@ impl Ground<'_> {
 
     /// The first step `j >= from` at which `a + j * s` is free.
     pub fn first_free(&self, a: P, s: P, from: i64, margin: i32) -> Option<i64> {
-        let (lo, hi) = on_floor(a, s, margin);
+        let (lo, hi) = self.on_floor(a, s, margin);
         if lo > hi {
             return None;
         }
         let mut j = from.max(lo);
-        // Each pass leaves one wall behind for good: a thing on a
+        let n = self.walls.len();
+        // Each pass leaves one solid behind for good: a thing on a
         // straight line is inside a box for one unbroken stretch.
-        for _ in 0..=self.0.len() {
+        for _ in 0..=n {
             if j > hi {
                 return None;
             }
             let mut moved = false;
-            for w in self.0 {
-                let (lo, hi) = inside_wall(a, s, w, margin);
+            for w in self.walls() {
+                let (lo, hi) = inside(a, s, &w, margin);
                 if lo <= j && j <= hi {
                     if hi == NEVER {
                         return None;
@@ -327,31 +349,6 @@ impl Ground<'_> {
     }
 }
 
-/// [`Ground::free`] in the arena.
-pub fn free(p: P, margin: i32) -> bool {
-    ARENA.free(p, margin)
-}
-
-/// [`Ground::first_blocked`] in the arena.
-pub fn first_blocked(a: P, s: P, from: i64, margin: i32) -> Option<i64> {
-    ARENA.first_blocked(a, s, from, margin)
-}
-
-/// [`Ground::choose`] in the arena.
-pub fn choose(p: P, d: P) -> Mode {
-    ARENA.choose(p, d)
-}
-
-/// [`Ground::mode_ends`] in the arena.
-pub fn mode_ends(p: P, d: P, mode: Mode) -> Option<i64> {
-    ARENA.mode_ends(p, d, mode)
-}
-
-/// [`Ground::walk`] in the arena.
-pub fn walk(p: P, d: P, ms: i64) -> P {
-    ARENA.walk(p, d, ms)
-}
-
 /// The whole square root, rounded down.
 pub fn isqrt(n: i64) -> i64 {
     if n <= 0 {
@@ -364,6 +361,23 @@ pub fn isqrt(n: i64) -> i64 {
         y = (x + n / x) / 2;
     }
     x
+}
+
+/// The whole square root of a big number, rounded down.
+pub fn isqrt128(n: i128) -> i128 {
+    if n <= 0 {
+        return 0;
+    }
+    // A first guess from the bit length, then Newton from above.
+    let bits = 128 - n.leading_zeros();
+    let mut x: i128 = 1 << bits.div_ceil(2);
+    loop {
+        let y = (x + n / x) / 2;
+        if y >= x {
+            return x;
+        }
+        x = y;
+    }
 }
 
 /// `d` as a step of `speed` units: the same direction, the length `speed`
@@ -398,101 +412,42 @@ pub fn dist2(a: P, b: P) -> i64 {
     x * x + y * y
 }
 
-/// `a * k * k + b * k + c`.
-fn quad(a: i64, b: i64, c: i64, k: i64) -> i64 {
-    (a * k + b) * k + c
-}
-
-/// The first `k` in `lo..=hi` at which `holds(k)` is true, for a `holds`
-/// that is false and then true.
-fn first_true(mut lo: i64, mut hi: i64, holds: impl Fn(i64) -> bool) -> i64 {
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if holds(mid) {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    lo
-}
-
-/// Two things `dp` apart, drawing nearer by `-du` each step: the first
-/// step `k` in `lo..=hi` at which they are `reach` apart or less.
-pub fn first_within(dp: P, du: P, reach: i32, lo: i64, hi: i64) -> Option<i64> {
-    if lo > hi {
-        return None;
-    }
-    let (px, py) = (i64::from(dp.0), i64::from(dp.1));
-    let (ux, uy) = (i64::from(du.0), i64::from(du.1));
-    let a = ux * ux + uy * uy;
-    let b = 2 * (px * ux + py * uy);
-    let c = px * px + py * py - i64::from(reach) * i64::from(reach);
-    let near = |k: i64| quad(a, b, c, k) <= 0;
-    if near(lo) {
-        return Some(lo);
-    }
-    if a == 0 {
-        return None;
-    }
-    // Nearest at the whole step on either side of -b / 2a; before it the
-    // distance only falls.
-    let turn = div_floor(-b, 2 * a);
-    if turn < lo {
-        return None;
-    }
-    let low = turn.min(hi);
-    let high = (turn + 1).min(hi);
-    let best = if quad(a, b, c, high) < quad(a, b, c, low) {
-        high
-    } else {
-        low
+/// The solids of a map's side and the same turned half a turn, those that
+/// stop a figure first: `M` must be twice `N`.
+pub const fn both_sides<const N: usize, const M: usize>(side: [Solid; N]) -> [Solid; M] {
+    assert!(M == 2 * N, "twice as many");
+    let empty = Solid {
+        x0: 0,
+        y0: 0,
+        x1: 0,
+        y1: 0,
+        z0: 0,
+        z1: 0,
+        look: 0,
     };
-    if !near(best) {
-        return None;
+    let mut out = [empty; M];
+    let mut k = 0;
+    let mut pass = 0;
+    while pass < 2 {
+        let mut i = 0;
+        while i < N {
+            if side[i].blocks() == (pass == 0) {
+                out[k] = side[i];
+                out[k + 1] = side[i].turned();
+                k += 2;
+            }
+            i += 1;
+        }
+        pass += 1;
     }
-    Some(first_true(lo, best, near))
+    out
 }
 
-/// A thing `dp` from the middle of a ring, moving `du` each step, and a
-/// ring of radius `r` that loses `shrink` each step: the first step `k`
-/// in `lo..=hi` at which "the thing is outside the ring" is not `outside`.
-pub fn first_crossing(
-    dp: P,
-    du: P,
-    r: i64,
-    shrink: i64,
-    outside: bool,
-    lo: i64,
-    hi: i64,
-) -> Option<i64> {
-    if lo > hi {
-        return None;
+/// How many of a list from [`both_sides`] stop a figure: they come first.
+pub const fn blocking(all: &[Solid]) -> usize {
+    let mut n = 0;
+    while n < all.len() && all[n].blocks() {
+        n += 1;
     }
-    let (px, py) = (i64::from(dp.0), i64::from(dp.1));
-    let (ux, uy) = (i64::from(du.0), i64::from(du.1));
-    // |dp + k du|^2 - (r - k shrink)^2
-    let a = ux * ux + uy * uy - shrink * shrink;
-    let b = 2 * (px * ux + py * uy + r * shrink);
-    let c = px * px + py * py - r * r;
-    let differs = |k: i64| (quad(a, b, c, k) > 0) != outside;
-    // On each side of the turn the expression only rises or only falls,
-    // so "differs" changes at most once there.
-    let piece = |lo: i64, hi: i64| -> Option<i64> {
-        if lo > hi {
-            None
-        } else if differs(lo) {
-            Some(lo)
-        } else if !differs(hi) {
-            None
-        } else {
-            Some(first_true(lo, hi, differs))
-        }
-    };
-    if a == 0 {
-        return piece(lo, hi);
-    }
-    let (n, d) = if a > 0 { (-b, 2 * a) } else { (b, -2 * a) };
-    let turn = div_floor(n, d);
-    piece(lo, turn.min(hi)).or_else(|| piece(lo.max(turn + 1), hi))
+    n
 }

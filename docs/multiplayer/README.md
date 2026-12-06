@@ -152,58 +152,56 @@ millisekunder). Ett rum där alla står still kostar en händelse var trettionde
 
 ## Arena
 
-- 2–10 spelare i ett rum, sedda snett uppifrån. WASD eller piltangenterna springer, pekaren
-  siktar, knappen skjuter. Fyra träffar tar ut en figur.
-- En ring krymper i fyra steg mot en punkt som slumpas för varje runda, från 46 meter till
-  ingenting på 70 sekunder. Utanför ringen tar kraften slut. Den som står kvar sist vinner rundan;
-  faller de sista samtidigt vinner ingen.
-- En match är fem rundor. Flest vunna rundor vinner matchen, och en ny börjar.
-- Den som kommer in under nedräkningen är med i rundan; den som kommer in mitt i en runda ser på
-  tills nästa börjar. En bot lämnar sin plats åt en spelare när rummet är fullt.
-- B lägger till en bot och N tar bort en, så att en ensam spelare kan prova. Bottarna spelas av
-  reglerna, med rummets egen slump. N tar inte bort en bot som står kvar i en pågående runda
-  (det vore ett sätt att avgöra rundan med en tangent), utan en som redan är ute, eller ingen.
-  En spelare som kommer in i ett fullt rum får en bots plats, helst en som är ute; står alla
-  kvar får den sistas plats ändå.
-- Den som lämnar rummet tar sina skott med sig, och den som sedan får platsen ärver ingenting.
-- Figurerna och världen är egna.
+Sedan v0.5.0 är Arena ett spel i förstaperson, med inspiration från den sortens lagspel där man
+köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapnen).
 
-Servern bestämmer allt. Sidan ritar läget, och tre saker gör att det känns som ett spel vid
-tangentbordet (`modules/arena/src/client.rs`):
+- Två lag om fem. Den som kommer in hamnar i laget med färst människor, i en bots ställe; bottar
+  fyller lagen så länge någon människa är kvar. Går den sista blir rummet tomt och vilar.
+- En runda börjar med sex sekunder då alla står still, vänder sig och handlar; butiken är öppen i
+  20 sekunder från rundans start och bara nära lagets startplats. Sedan går rundan i högst 105
+  sekunder. Det lag som slår ut det andra vinner; tar tiden slut vinner laget med flest kvar, och
+  med lika många ingen. Först till fem rundor vinner matchen, och nästa match spelas på nästa bana.
+- Pengar som i förebilden: 800 att börja med, 3 250 för en vunnen runda, 1 400 och 500 till per
+  förlust i rad (högst 3 400) för en förlorad, och en summa per utslagen motståndare som beror på
+  vapnet. Den som står kvar när rundan tar slut behåller sina vapen och sin väst.
+- Skotten träffar direkt: rummet följer varje skott från ögat till det första det möter, i hela
+  tal, och prövar det mot var figurerna var när spelaren sköt (högst 250 ms bakåt). Väggar och
+  tak stoppar skott; låga lådor och murar skyddar kroppen men inte huvudet.
+- Bottarna köper för sina pengar, går till platser på banan längs en väg som räknats ut för
+  banan, vänder sig mot den de ser eller den som skjuter på dem, och skjuter efter en tid som
+  beror på hur skickliga de är, med ett sikte som blir bättre ju längre de tittar.
+- Figurerna, banorna och vapnens namn är egna.
 
-- Den egna figuren går när tangenten trycks, med samma gångregel som rummet, och ritas så långt
-  före rummet som tangenterna tar på sig att nå dit. När svaret kommer flyttas den dit rummet har
-  den, över 90 millisekunder.
+Servern bestämmer allt. Sidan ritar läget, och fyra saker gör att det känns som ett spel vid
+musen och tangentbordet (`modules/arena/src/client.rs`):
+
+- Varje förflyttning och varje skott stämplas med rummets tid som sidan ser den. Rummet tar dem
+  från den tiden, så den egna figuren går direkt på skärmen och hamnar där rummet sedan har den, och
+  ett skott möter det spelaren såg.
+- Sidan går den egna figuren från rummets senaste bana för den genom alla förflyttningar som
+  rummet inte har fått än, med rummets egen gångregel.
 - En annans figur som visar sig ha svängt glider över på sin nya bana i stället för att hoppa.
-- Det spelaren håller nere skickas som ett läge, inte som knapptryck: varje fråga säger det
-  rummet inte har fått veta än, så en fråga som tappas på vägen kostar bara tid. Det som sägs en
-  enda gång (ett kort klick, B och N) minns sidan tills frågan har fått svar, och säger det igen
-  om den inte fick något. Var det svaret och inte frågan som gick förlorat kan rummet då få det
-  två gånger: en bot för mycket, eller en avtryckare som hålls ett ögonblick längre.
-- När fliken döljs ritar sidan inte och frågar inte. Det sista den gör är att säga till rummet
-  att figuren står still och att avtryckaren är släppt. Kommer spelaren tillbaka inom tio
-  sekunder är den kvar i rummet; annars har rummet släppt den, och sidan ber om ett nytt.
-  Avskedet hörs efter frågan som kan vara på väg bara för att klienten v0.4.0 sänder en fliks
-  anrop i den ordning de ställdes. Den dag en fliks anrop görs samtidigt (tänkt till 0.5.0)
-  ska frågorna numreras, så att rummet kan kasta en som kommer för sent.
+- Allt rummet inte har fått sägs igen i varje fråga, med sitt nummer; rummet tar varje nummer en
+  gång. En fråga som tappas kostar bara tid, och ett skott blir aldrig två.
+
+En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 21 miljoner av
+100 miljoner, och testerna (`crates/vy-room/tests/arena.rs`) håller det under en tredjedel. Det
+dyraste är bottarnas syn: en siktlinje prövas bara mot de lådor som kan ligga i vägen, och en bot
+letar efter två motståndare åt gången.
 
 ## ABI 1.2
 
-Ägaren har sagt ja till att ABI 1.2 byggs. Den får två delar, var och en med egen hotanalys i
-`docs/reviews/` före koden och egna meningar i en ny bilaga E:
+ABI 1.2 är muslåsningen (`SPEC.md` bilaga E, `docs/reviews/hotanalys-muslasning.md`): pekaren
+hålls kvar och sidan får musens rörelse, så att man kan se sig om. Den kräver ingen capability:
+en gest, Escape och klientens rad i adressfältet är vad som skyddar användaren. Den fungerar
+därför också i begränsat läge, som Arena på den publika servern.
 
-- **En kanal** där servern skickar själv: sidan öppnar den mot en origin i sin `net`-lista, och
-  meddelanden kommer som händelser. Med den behöver sidan inte fråga.
-- **Muslåsning**: pekaren hålls kvar i fönstret och sidan får musens rörelse i stället för dess
-  plats, så att man kan titta runt. Det ger en Arena i förstaperson.
-
-1.2 byggs efter det här steget, så att kanalen formas av vad spelet behövde. Reglerna och rummen
-är desamma för båda sidorna. 1.2 är under arbete tills ägaren fryser bilagan, och ingen klient
-släpps före det (CLAUDE.md); under tiden provas den med ett testbygge.
+Kanalen där servern skickar själv (`docs/reviews/hotanalys-kanal.md`) kom inte med: spelet
+fungerar med frågor, och kanalen får vänta till en senare version.
 
 ## Vad som är ägarens beslut
 
-- **Frysningen av 1.2**, och därmed nästa släpp (0.5.0).
+- **Kanalen**, och när den ska byggas.
 - **Normativ text för rummen.** Om rummen ska in i `SPEC.md` som en egen del, och om regelmodulen
   ska bindas till paketets signatur med ett fält i manifestet (v0.4.0 avvisar ett manifest med ett
   fält den inte känner, SPEC-4.3.3). I dag är regelmodulen en fil bredvid paketet som operatören

@@ -260,7 +260,7 @@ fn over_tcp(port: u16, method: &str, path: &str, body: &[u8]) -> (u16, Vec<u8>) 
 
 #[test]
 fn arena_is_played_over_a_socket() {
-    use arena_rules::{wire, Input, Phase};
+    use arena_rules::{wire, Phase};
     let (dir, _, _) = site_dir();
     std::fs::write(dir.join("hello.room.wasm"), arena()).unwrap();
     let handle = start(config(&dir), false).unwrap();
@@ -277,9 +277,10 @@ fn arena_is_played_over_a_socket() {
     assert_eq!((a[vy_room::TICKET], b[vy_room::TICKET]), (0, 1));
     assert_eq!(&b[vy_room::TICKET + 2..], &code[..]);
 
-    // The first asks for three bots and gets the world.
+    // Each gets the world: the two of them and eight bots, in a round
+    // that has just begun, on different teams.
     let mut question = [0u8; wire::MAX_ASK];
-    let n = wire::write_ask(0, &[Input::AddBot; 3], &mut question);
+    let n = wire::write_ask((0, 0), &[], &mut question);
     let (status, view) = over_tcp(
         port,
         "POST",
@@ -287,39 +288,29 @@ fn arena_is_played_over_a_socket() {
         &[&a[..vy_room::TICKET], &question[..n]].concat(),
     );
     assert_eq!(status, 200);
-    let mut world = wire::World::new();
-    let head = wire::read_view(&view, &mut world).unwrap();
-    assert!(head.fresh);
-    assert_eq!(head.you, 0);
-    assert_eq!(world.n_fig, 5);
-    assert_eq!(world.phase, Phase::Countdown);
-    assert_eq!(world.figure(0).unwrap().name(), "Ada");
-    assert_eq!(world.figure(1).unwrap().name(), "Bo");
-    assert!(world.figure(4).unwrap().is(wire::flag::BOT));
-
-    // The second asks with the revision it has: first none, then the room's.
-    let n = wire::write_ask(0, &[], &mut question);
+    let world = wire::read_view(&view).unwrap();
+    assert_eq!(world.you, a[vy_room::TICKET]);
+    assert_eq!(world.fig.iter().filter(|f| f.present).count(), 10);
+    assert_eq!(world.phase, Phase::Freeze);
+    let ada = world.me().unwrap();
+    assert_eq!(ada.name(), "Ada");
+    let bo = &world.fig[usize::from(b[vy_room::TICKET])];
+    assert_eq!(bo.name(), "Bo");
+    assert_ne!(ada.team(), bo.team());
+    assert_eq!(
+        world.fig.iter().filter(|f| f.has(wire::flag::BOT)).count(),
+        8
+    );
+    let n = wire::write_ask((0, 0), &[], &mut question);
     let (_, view) = over_tcp(
         port,
         "POST",
         &format!("{base}/sync"),
         &[&b[..vy_room::TICKET], &question[..n]].concat(),
     );
-    let mut theirs = wire::World::new();
-    let first = wire::read_view(&view, &mut theirs).unwrap();
-    assert_eq!((first.you, first.fresh), (1, true));
-    assert_eq!(theirs.n_fig, 5);
-    assert!(first.now >= head.now, "the room's clock does not go back");
-    let n = wire::write_ask(first.rev, &[], &mut question);
-    let (_, view) = over_tcp(
-        port,
-        "POST",
-        &format!("{base}/sync"),
-        &[&b[..vy_room::TICKET], &question[..n]].concat(),
-    );
-    let again = wire::read_view(&view, &mut theirs).unwrap();
-    assert!(!again.fresh, "nothing has changed in a countdown");
-    assert_eq!(view.len(), 13);
+    let theirs = wire::read_view(&view).unwrap();
+    assert_eq!(theirs.you, b[vy_room::TICKET]);
+    assert!(theirs.now >= world.now, "the room's clock does not go back");
 
     // A request that is too long is refused.
     let long = vec![0u8; handle.site().max_body() + 100];

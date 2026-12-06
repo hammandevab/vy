@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Vy example page: Arena, a game for two to ten in one room on a server. The room decides everything; the page draws it through the 3D layer of ABI 1.1"
+description = "Vy example page: Arena, a first-person game for two teams of five in a room on a server, with a buy phase and shots that hit at once. The room decides everything; the page draws it through the 3D layer of ABI 1.1 and turns with the mouse lock of ABI 1.2"
 
 [lib]
 crate-type = ["cdylib"]

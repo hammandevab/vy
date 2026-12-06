@@ -1,16 +1,22 @@
-//! Arena: two to ten in one room on a server, a ring that shrinks, and
-//! the last one standing has the round.
+//! Arena: two teams of five in a room on a server, seen through each
+//! player's own eyes. A round begins with a few seconds to buy; a team
+//! that puts out the other wins it, and the first to five rounds wins the
+//! match. Three maps take turns.
 //!
-//! - W, A, S, D or the arrows run; the pointer aims; the button shoots.
-//!   B asks for a bot and N sends one away, so one alone can play.
+//! - Click to play: the page asks Vy to lock the mouse (ABI 1.2, SPEC
+//!   appendix E), and the mouse turns the view. Escape lets it go.
+//! - W, A, S and D move, Shift walks, the left button fires and the right
+//!   raises a scope. R reloads, 1, 2 and 3 take the long weapon, the
+//!   pistol and the knife, Q the last one, B opens the shop, Tab shows
+//!   the score.
+//! - A shot reaches its mark at once. The room tests it against where
+//!   everyone was when the player saw them (`arena_rules::LAG`).
 //! - The room decides everything (docs/multiplayer/README.md). Its rules
 //!   run on the server, in a module of their own beside this page, and
 //!   are computed only when a player asks. The page asks with
-//!   `fetch_begin` against its own origin, one question at a time and at
-//!   most one a frame: what its player wants, and it gets back where
-//!   everything was and how it moves. Between answers it draws from that.
-//! - The arena is the 3D layer of ABI 1.1 (SPEC appendix D), seen from
-//!   above and behind. The page works out its models, one a frame.
+//!   `fetch_begin` against its own origin, one question at a time: what
+//!   its player did, and it gets back where everything was and how it
+//!   moves. Between answers it draws from that.
 //! - `net` for the page's own origin is all it asks for (SPEC-8.2.3). A
 //!   page cannot learn where it was fetched from, so the origin is
 //!   written into the module when the page is published (`ORIGIN`).
@@ -28,51 +34,55 @@ mod three;
 #[cfg(test)]
 mod tests;
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use arena_rules::geo::M;
+use arena_rules::weapons::{self, gear};
 use arena_rules::wire::{self, flag};
-use arena_rules::{Phase, FULL, NOBODY, ROUNDS};
+use arena_rules::{Phase, WIN};
 use client::Client;
-use three::{Bolt, Picture, Shown, Three, COLOURS};
+use three::{team_colour, team_name, Eye, Three, View};
 use vy_sdk::api::Request;
-use vy_sdk::event::button;
+use vy_sdk::event::{button, key};
 use vy_sdk::prelude::*;
-use vy_sdk::ui::{Button, Input, Palette, Response, Theme};
-use vy_sdk::{fetch_begin, fetch_cancel, fetch_read, key_down, now_ms, random, Method};
+use vy_sdk::{
+    fetch_begin, fetch_cancel, fetch_read, key_down, now_ms, pointer_lock, random, Method,
+};
 
 const KEY_A: i32 = 0x04;
 const KEY_B: i32 = 0x05;
 const KEY_D: i32 = 0x07;
-const KEY_N: i32 = 0x11;
+const KEY_E: i32 = 0x08;
+const KEY_Q: i32 = 0x14;
+const KEY_R: i32 = 0x15;
 const KEY_S: i32 = 0x16;
 const KEY_W: i32 = 0x1A;
+const KEY_1: i32 = 0x1E;
+const KEY_MINUS: i32 = 0x2D;
+const KEY_PLUS: i32 = 0x2E;
 const KEY_RIGHT: i32 = 0x4F;
 const KEY_LEFT: i32 = 0x50;
 const KEY_DOWN: i32 = 0x51;
 const KEY_UP: i32 = 0x52;
+const KEY_SHIFT: i32 = 0xE1;
 
-const ID_MORE: i32 = -10;
-const ID_FEWER: i32 = -11;
+const PANEL: Color = Color::rgba(0x0E, 0x12, 0x1C, 0xC8);
+const SHADE: Color = Color::rgba(0x06, 0x08, 0x0E, 0x88);
+const CROSS: Color = Color::rgba(0x7C, 0xFF, 0x9A, 0xF0);
+const CROSS_EDGE: Color = Color::rgba(0x00, 0x00, 0x00, 0x90);
 
-const CARD: Color = Color::rgba(0x12, 0x16, 0x2C, 0xD0);
-const BAR: Color = Color::rgba(0x12, 0x16, 0x2C, 0x9C);
-const PALETTE: Palette = Palette::DARK;
-
-/// The page's name on its server: its rooms are under it.
+/// The rooms of this page, under its own origin.
 const ROOMS: &str = "/_vy/room/arena/";
-/// With no answer for this long, the page says so.
+/// After this long without an answer the page says the server is quiet.
 const QUIET_MS: i64 = 2_500;
-/// With none for this long, the room has let the player go: start over.
+/// After this long without an answer the room has let the player go.
 const LOST_MS: i64 = 12_000;
-/// While nothing can happen, the page asks this seldom.
-const IDLE_ASK_MS: i64 = 120;
-/// And never more often than this, however fast the screen: a server lets
-/// a player ask 120 times a second (`vy_room::Limits`), and a frame of a
-/// fast screen is 4 ms.
-const LEAST_ASK_MS: i64 = 12;
+/// While nothing is pressing, a question every so often.
+const IDLE_ASK_MS: i64 = 100;
+/// Never two questions closer than this.
+const LEAST_ASK_MS: i64 = 14;
 
-/// Length of the block the page's origin is written in.
+/// The length of the origin block, marker included.
 pub const ORIGIN_LEN: usize = 128;
 /// What the block starts with.
 pub const ORIGIN_MARKER: &[u8] = b"VY-SITE-ORIGIN ";
@@ -130,33 +140,30 @@ fn a_name() -> String {
     let mut dice = [0u8; 2];
     // Without chance everyone is the first animal; the room tells them apart.
     let _ = random(&mut dice);
-    let mut name = String::from(ANIMALS[dice[0] as usize % ANIMALS.len()]);
-    name.push(' ');
-    name.push_str(&number(u32::from(dice[1]) % 90 + 10));
-    name
+    format!(
+        "{} {}",
+        ANIMALS[dice[0] as usize % ANIMALS.len()],
+        u32::from(dice[1]) % 90 + 10
+    )
 }
 
-fn cat(parts: &[&str]) -> String {
-    let mut out = String::new();
-    for p in parts {
-        out.push_str(p);
-    }
-    out
-}
+/// What the shop sells, in the order of its keys.
+const SHOP: [(u8, &str); 7] = [
+    (weapons::HEAVY_PISTOL, "Tung pistol"),
+    (weapons::SMG, "K-pist"),
+    (weapons::SHOTGUN, "Hagelgevär"),
+    (weapons::RIFLE, "Karbin"),
+    (weapons::SNIPER, "Prickskyttegevär"),
+    (gear::VEST, "Väst"),
+    (gear::VEST_HELMET, "Väst och hjälm"),
+];
 
-fn number(n: u32) -> String {
-    let mut digits = [0u8; 10];
-    let mut i = digits.len();
-    let mut n = n;
-    loop {
-        i -= 1;
-        digits[i] = b'0' + (n % 10) as u8;
-        n /= 10;
-        if n == 0 {
-            break;
-        }
+fn price(item: u8) -> u16 {
+    match item {
+        gear::VEST => gear::VEST_PRICE,
+        gear::VEST_HELMET => gear::VEST_HELMET_PRICE,
+        w => weapons::get(w).price,
     }
-    String::from_utf8_lossy(&digits[i..]).into_owned()
 }
 
 /// Where the page is with its room.
@@ -177,23 +184,19 @@ enum Link {
 }
 
 struct Styles {
-    title: StyleId,
+    huge: StyleId,
     big: StyleId,
+    mid: StyleId,
     read: StyleId,
     small: StyleId,
-    tag: StyleId,
     dim: StyleId,
-}
-
-struct Layout {
-    window: Rect,
-    more: Rect,
-    fewer: Rect,
+    money: StyleId,
+    team: [StyleId; 2],
+    team_big: [StyleId; 2],
 }
 
 pub struct Page {
     window: Window,
-    theme: Theme,
     s: Styles,
     three: Three,
     client: Client,
@@ -206,60 +209,44 @@ pub struct Page {
     trouble: Option<&'static str>,
     /// The page may not use the net at all, and says what that means.
     denied: bool,
-    pointer: Option<(f32, f32)>,
-    more: Button,
-    fewer: Button,
+    /// The mouse is locked for the page; it has asked for it; it could
+    /// not have it.
+    locked: bool,
+    asked_lock: bool,
+    no_lock: bool,
+    /// The shop is open.
+    shop: bool,
+    /// Turning per pixel of the mouse, in 65 536ths of a turn.
+    sense: f64,
+    /// The weapon in hand before the last change, for Q.
+    last_hand: u8,
     last_frame: i64,
-    /// The eye has been put where the room's first answer wants it.
-    placed: bool,
+    /// How far the player's figure has walked, for the bob of the weapon,
+    /// and where it was.
+    stride: f32,
+    was_at: [f32; 2],
+    /// When the weapon in hand was taken.
+    taken_at: i64,
+    held_slot: u8,
 }
 
+/// A pause longer than this is not walked through by the weapon's bob.
+const REST_MS: i64 = 250;
+
 impl Page {
-    fn layout(&self) -> Layout {
-        let (w, h) = (self.window.width, self.window.height);
-        let bw = 150.0;
-        // Side by side where there is room beside the bar in the middle,
-        // else one above the other.
-        let (more, fewer) = if w >= 1100.0 {
-            (
-                Rect::new(w - 2.0 * bw - 26.0, h - 52.0, bw, 36.0),
-                Rect::new(w - bw - 16.0, h - 52.0, bw, 36.0),
-            )
-        } else {
-            (
-                Rect::new(w - bw - 16.0, h - 96.0, bw, 36.0),
-                Rect::new(w - bw - 16.0, h - 52.0, bw, 36.0),
-            )
-        };
-        Layout {
-            window: Rect::new(0.0, 0.0, w, h),
-            more,
-            fewer,
-        }
-    }
-
-    /// The step the keys ask for: up on the screen is +y in the arena.
-    fn keys() -> (i16, i16) {
-        let held = |a: i32, b: i32| key_down(a) || key_down(b);
-        let x = i16::from(held(KEY_D, KEY_RIGHT)) - i16::from(held(KEY_A, KEY_LEFT));
-        let y = i16::from(held(KEY_W, KEY_UP)) - i16::from(held(KEY_S, KEY_DOWN));
-        (x, y)
-    }
-
-    /// Ask to come in to a room.
     fn join(&mut self, now: i64) {
         let mut body = Vec::with_capacity(1 + self.name.len());
         // No code: any open room.
         body.push(0);
         body.extend_from_slice(self.name.as_bytes());
-        let url = cat(&[&self.origin, ROOMS, "join"]);
+        let url = format!("{}{ROOMS}join", self.origin);
         self.link = match fetch_begin(Method::Post, &url, &body) {
             Ok(request) => {
                 self.denied = false;
                 Link::Joining { request }
             }
             Err(e) => {
-                let _ = log(Level::Warn, &cat(&["arena: join refused: ", e.name()]));
+                let _ = log(Level::Warn, &format!("arena: join refused: {}", e.name()));
                 self.trouble = Some("Sidan får inte nå sin server.");
                 self.denied = e == VyError::Denied;
                 Link::Out { again: now + 5_000 }
@@ -268,20 +255,19 @@ impl Page {
     }
 
     /// The page is hidden and draws no more, so it asks no more: its
-    /// room is told that the figure stands still and that the trigger is
-    /// let go. The tab sends its requests in the order they were made, so
-    /// this one is heard after the question that may be on its way.
+    /// room is told that the figure stands still. The tab sends its
+    /// requests in the order they were made, so this one is heard after
+    /// the question that may be on its way.
     fn part(&mut self, now: i64) {
-        self.client.set_trigger(false);
+        self.client.trigger(false);
+        self.client.keys(now, 0, 0, false);
         let Link::In { ticket, .. } = &self.link else {
             return;
         };
         let mut body = [0u8; 16 + wire::MAX_ASK];
         body[..16].copy_from_slice(ticket);
-        let n = self.client.parting(now, &mut body[16..]);
-        let url = cat(&[&self.origin, ROOMS, "sync"]);
-        // Its answer is read to its end like any other and says nothing
-        // the next question's does not.
+        let n = self.client.ask(now, &mut body[16..]);
+        let url = format!("{}{ROOMS}sync", self.origin);
         let _ = fetch_begin(Method::Post, &url, &body[..16 + n]);
     }
 
@@ -305,25 +291,22 @@ impl Page {
             self.link = Link::Out { again: now };
             return;
         }
-        // While nothing moves, ask seldom; in a round, as often as the
-        // answers come.
-        let calm = !self.client.live
-            || (self.client.world.phase == Phase::Lobby && self.client.world.n_fig <= 1);
         if now - *asked < LEAST_ASK_MS {
             return;
         }
-        if calm && !self.client.pressing() && now - *asked < IDLE_ASK_MS {
+        let busy = self.client.live
+            && matches!(self.client.world.phase, Phase::Play | Phase::Freeze)
+            || self.client.pressing(now);
+        if !busy && now - *asked < IDLE_ASK_MS {
             return;
         }
         let mut body = [0u8; 16 + wire::MAX_ASK];
         body[..16].copy_from_slice(ticket);
         let n = self.client.ask(now, &mut body[16..]);
-        let url = cat(&[&self.origin, ROOMS, "sync"]);
+        let url = format!("{}{ROOMS}sync", self.origin);
         *asked = now;
-        match fetch_begin(Method::Post, &url, &body[..16 + n]) {
-            Ok(request) => *flying = Some((request, now)),
-            // Never sent: what it carried is still to be said.
-            Err(_) => self.client.unanswered(),
+        if let Ok(request) = fetch_begin(Method::Post, &url, &body[..16 + n]) {
+            *flying = Some((request, now));
         }
     }
 
@@ -331,9 +314,9 @@ impl Page {
     fn answered(&mut self, request: i32, status: i32, now: i64) {
         // Whatever came of it, the request is read to its end or let go:
         // one that is left open counts against the 64 a page may have
-        // (SPEC-5.2.7), and a page that fails 64 times would ask no more.
+        // (SPEC-5.2.7).
         let mut body = Vec::new();
-        let mut chunk = [0u8; 1024];
+        let mut chunk = [0u8; 2048];
         loop {
             match fetch_read(Request(request), &mut chunk) {
                 Ok(0) => break,
@@ -373,214 +356,505 @@ impl Page {
                 if status == 200 {
                     if self.client.answer(&body, sent, now) {
                         *heard = now;
-                    } else {
-                        // The room took the question; its answer cannot
-                        // be read (rules of another version, say). What
-                        // was said is not said again, and a room that
-                        // stays unreadable is given up in time.
-                        self.client.said();
                     }
                 } else if status == 410 {
                     // The room does not know the player any more.
                     self.client.forget();
                     self.link = Link::Out { again: now };
-                } else {
-                    // No answer from the room: the next question is asked
-                    // as usual, with what this one carried, and a room
-                    // that stays quiet is given up in time.
-                    self.client.unanswered();
                 }
             }
             _ => {}
         }
     }
 
-    /// What the layer is to draw now.
-    fn picture(&self, now: i64) -> Picture {
+    /// What the keys ask for: forward, right, walk.
+    fn keys() -> (i32, i32, bool) {
+        let forward = i32::from(key_down(KEY_W)) - i32::from(key_down(KEY_S));
+        let right = i32::from(key_down(KEY_D)) - i32::from(key_down(KEY_A));
+        (forward, right, key_down(KEY_SHIFT))
+    }
+
+    /// The eye: the player's own, or over the floor while out.
+    fn eye(&self, now: i64) -> Eye {
+        let (w, h) = (self.window.width, self.window.height);
         let c = &self.client;
-        let mut p = Picture {
-            clock: (now % 1_000_000) as f32,
-            ..Picture::default()
-        };
-        if !c.live {
-            return p;
-        }
         let room = c.room_now(now);
+        let at = c.my_drawn(room);
+        let tau = core::f32::consts::TAU;
+        let yaw = (c.yaw as f32 + c.punch.0) / 65_536.0 * tau;
+        let pitch = (c.pitch as f32 + c.punch.1 * 0.5) / 65_536.0 * tau;
+        let alive = c.alive();
+        let bob = if alive {
+            libm::sinf(self.stride) * 0.025
+        } else {
+            0.0
+        };
+        // The way up and down a screen holds: 74 degrees, a quarter of
+        // that with the scope up.
+        let mut focal = h / 2.0 / 0.7536;
+        if c.scoped && c.weapon() == weapons::SNIPER {
+            focal *= 4.0;
+        }
+        Eye {
+            at: [at[0], if alive { 1.6 + bob } else { 2.6 }, at[1]],
+            yaw,
+            pitch: if alive { pitch } else { pitch - 0.35 },
+            focal,
+            centre: [w / 2.0, h / 2.0],
+        }
+    }
+
+    // ---- the screen -----------------------------------------------------------
+
+    fn hud(&self, f: &mut Frame, now: i64, eye: &Eye) -> Result<(), VyError> {
+        let (ww, wh) = (self.window.width, self.window.height);
+        let c = &self.client;
+        if !c.live {
+            let text = match (&self.link, self.trouble) {
+                (Link::Out { .. }, Some(t)) => t,
+                (Link::In { heard, .. }, _) if now - *heard > QUIET_MS => "Servern svarar inte …",
+                _ => "Ansluter …",
+            };
+            f.rect(Rect::new(0.0, 0.0, ww, wh), 0.0, SHADE)?;
+            f.text_centred(
+                Rect::new(0.0, wh / 2.0 - 60.0, ww, 40.0),
+                self.s.huge,
+                "Arena",
+            )?;
+            f.text_centred(Rect::new(0.0, wh / 2.0, ww, 24.0), self.s.read, text)?;
+            if self.denied {
+                self.say_denied(f, ww, wh)?;
+            }
+            return Ok(());
+        }
         let w = &c.world;
-        let metres = |v: f32| v / M as f32;
-        for f in &w.fig[..w.n_fig] {
-            let (x, z) = c.shown(f, now);
-            let mine = f.slot == c.you;
-            let aim = if mine { c.aim() } else { f.aim };
-            let step = c.stride(f);
-            p.figures.push(Shown {
-                slot: f.slot,
-                x: metres(x),
-                z: metres(z),
-                facing: math::heading(f32::from(aim.0), f32::from(aim.1)),
-                going: (
-                    step.0 as f32 * 1000.0 / M as f32,
-                    step.1 as f32 * 1000.0 / M as f32,
-                ),
-                alive: f.is(flag::ALIVE),
-                here: f.is(flag::ALIVE) || f.is(flag::IN_ROUND),
-                mine,
-            });
-        }
-        for s in &w.shots[..w.n_shots] {
-            if room <= s.t0 || room >= s.end {
-                continue;
-            }
-            let q = s.pos(room);
-            p.bolts.push(Bolt {
-                x: metres(q.0 as f32),
-                z: metres(q.1 as f32),
-                facing: math::heading(s.u.0 as f32, s.u.1 as f32),
-                owner: s.owner,
-            });
-        }
-        if matches!(w.phase, Phase::Countdown | Phase::Play | Phase::RoundEnd) {
-            let r = w.ring(room);
-            p.ring = Some((
-                metres(w.ring_c.0 as f32),
-                metres(w.ring_c.1 as f32),
-                metres(r as f32),
-            ));
-            p.next_ring = Some(metres(arena_rules::ring_after(r) as f32));
-        }
-        for fl in &c.flashes {
-            let gone = (now - fl.since) as f32 / client::FLASH_MS as f32;
-            p.flashes.push((
-                metres(fl.at.0 as f32),
-                metres(fl.at.1 as f32),
-                gone.clamp(0.0, 1.0),
-                fl.by,
-            ));
-        }
-        p
-    }
+        let room = c.room_now(now);
+        let me = c.me().copied();
+        let alive = c.alive();
 
-    /// Where the eye should look, and from how far.
-    fn attention(&self, p: &Picture) -> ([f32; 3], f32) {
-        let mine = p.figures.iter().find(|s| s.mine);
-        match mine {
-            Some(s) if s.alive => {
-                // A little towards where the player aims.
-                let (ax, az) = match self.aimed(s) {
-                    Some((x, z)) => ((x - s.x) * 0.16, (z - s.z) * 0.16),
-                    None => (0.0, 0.0),
+        // The crosshair, opening with the spread; the scope's view.
+        let sniping = c.scoped && c.weapon() == weapons::SNIPER;
+        if alive && !self.shop {
+            if sniping {
+                self.scope(f, ww, wh)?;
+            } else {
+                let spread = c.spread(room) / 65_536.0 * core::f32::consts::TAU * eye.focal;
+                let gap = 4.0 + spread.min(120.0);
+                let (cx, cy) = (ww / 2.0, wh / 2.0);
+                for (dx, dy, bw, bh) in [
+                    (gap, -1.0, 9.0, 2.0),
+                    (-gap - 9.0, -1.0, 9.0, 2.0),
+                    (-1.0, gap, 2.0, 9.0),
+                    (-1.0, -gap - 9.0, 2.0, 9.0),
+                ] {
+                    f.rect(
+                        Rect::new(cx + dx - 1.0, cy + dy - 1.0, bw + 2.0, bh + 2.0),
+                        1.0,
+                        CROSS_EDGE,
+                    )?;
+                    f.rect(Rect::new(cx + dx, cy + dy, bw, bh), 0.0, CROSS)?;
+                }
+            }
+            // A hit: a mark about the crosshair, red for the head.
+            if now - c.hit_at < 160 {
+                let col = if c.hit_head {
+                    Color::rgb(0xFF, 0x50, 0x40)
+                } else {
+                    Color::rgb(0xFF, 0xFF, 0xFF)
                 };
-                (
-                    [s.x + ax.clamp(-3.0, 3.0), 0.0, s.z + az.clamp(-3.0, 3.0)],
-                    three::NEAR_BY,
-                )
+                let (cx, cy) = (ww / 2.0, wh / 2.0);
+                let mut p = Path::new();
+                for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                    p.move_to(cx + 7.0 * sx, cy + 7.0 * sy)
+                        .line_to(cx + 14.0 * sx, cy + 14.0 * sy);
+                }
+                f.path(&p, col, 2.0)?;
             }
-            // Watching: the whole of what is left of the ring.
-            _ => match p.ring {
-                Some((cx, cz, _)) => ([cx * 0.5, 0.0, cz * 0.5 - 2.0], three::FAR_OFF),
-                None => ([0.0, 0.0, -2.0], three::FAR_OFF),
-            },
         }
-    }
-
-    /// Where on the floor the pointer points, seen from a figure.
-    fn aimed(&self, _s: &Shown) -> Option<(f32, f32)> {
-        let (px, py) = self.pointer?;
-        self.three
-            .eye(self.window.width, self.window.height)
-            .floor(px, py, three::AIM_HEIGHT)
-    }
-
-    /// Tell the room's picture which way the player faces: from its
-    /// figure to where the pointer points on the floor.
-    fn aim(&mut self, now: i64) {
-        let Some(f) = self.client.mine().copied() else {
-            return;
-        };
-        let (x, z) = self.client.shown(&f, now);
-        let Some((px, pz)) = self.pointer.and_then(|(px, py)| {
-            self.three
-                .eye(self.window.width, self.window.height)
-                .floor(px, py, three::AIM_HEIGHT)
-        }) else {
-            return;
-        };
-        // In sixteenths of a metre: fine enough for any distance in the
-        // arena, and within what an input holds.
-        let dx = (px - x / M as f32) * 16.0;
-        let dz = (pz - z / M as f32) * 16.0;
-        let fit = |v: f32| v.clamp(-30_000.0, 30_000.0) as i16;
-        if dx * dx + dz * dz > 4.0 {
-            self.client.set_aim((fit(dx), fit(dz)));
+        // Being hit: red at the edge the shot came from.
+        if now - c.hurt_at < 600 && alive {
+            let rel = c.hurt_from.wrapping_sub(c.yaw as u16) as i16;
+            let a = f32::from(rel) / 32_768.0 * core::f32::consts::PI;
+            let fade = 1.0 - (now - c.hurt_at) as f32 / 600.0;
+            let red = Color::rgba(0xE0, 0x20, 0x18, (fade * 150.0) as u8);
+            let (cx, cy) = (
+                ww / 2.0 + libm::sinf(a) * 130.0,
+                wh / 2.0 - libm::cosf(a) * 130.0,
+            );
+            f.rect(Rect::new(cx - 22.0, cy - 22.0, 44.0, 44.0), 22.0, red)?;
         }
+
+        // Money, top left; the shop's hint under it.
+        if let Some(fig) = me {
+            f.text(18.0, 14.0, 0.0, self.s.money, &format!("$ {}", fig.money))?;
+            if c.may_buy() && !self.shop {
+                f.text(18.0, 44.0, 0.0, self.s.dim, "B: köp")?;
+            }
+        }
+        // Rounds and time, top middle.
+        self.scores(f, ww, room)?;
+        // The feed, top right.
+        let mut y = 14.0;
+        for line in &c.feed {
+            let by = team_style(&self.s, line.by_team);
+            let out = team_style(&self.s, line.out_team);
+            let weapon = format!(
+                "  [{}{}]  ",
+                three::weapon_name(line.weapon),
+                if line.head { ", huvud" } else { "" }
+            );
+            let wb = text_measure(by, 0.0, &line.by)?.w;
+            let ww2 = text_measure(self.s.small, 0.0, &weapon)?.w;
+            let wo = text_measure(out, 0.0, &line.out)?.w;
+            let total = wb + ww2 + wo + 16.0;
+            let x = ww - total - 14.0;
+            f.rect(Rect::new(x, y - 3.0, total, 24.0), 5.0, PANEL)?;
+            let mut x = x + 8.0;
+            x += f.text(x, y, 0.0, by, &line.by)?.w;
+            x += f.text(x, y, 0.0, self.s.small, &weapon)?.w;
+            f.text(x, y, 0.0, out, &line.out)?;
+            y += 28.0;
+        }
+
+        // Strength and armour, bottom left; the weapon, bottom right.
+        if let (Some(fig), true) = (me, alive) {
+            let y = wh - 58.0;
+            f.rect(Rect::new(14.0, y - 8.0, 250.0, 52.0), 8.0, PANEL)?;
+            f.text(28.0, y, 0.0, self.s.big, &format!("+ {}", fig.hp))?;
+            let helmet = fig.has(flag::HELMET);
+            let armour = if helmet {
+                format!("◆ {}", fig.armour)
+            } else {
+                format!("◇ {}", fig.armour)
+            };
+            f.text(140.0, y, 0.0, self.s.big, &armour)?;
+            let wid = c.weapon();
+            let (mag, spare) = c.rounds();
+            let wpn = weapons::get(wid);
+            let x = ww - 270.0;
+            f.rect(Rect::new(x, y - 8.0, 256.0, 52.0), 8.0, PANEL)?;
+            if wpn.magazine > 0 {
+                let reloading = room < c.reload_until;
+                let text = if reloading {
+                    String::from("laddar …")
+                } else {
+                    format!("{mag} / {spare}")
+                };
+                f.text(x + 14.0, y, 0.0, self.s.big, &text)?;
+            }
+            f.text(x + 150.0, y + 10.0, 100.0, self.s.small, wpn.name)?;
+        }
+
+        // A line in the middle: the round's start, its end, being out.
+        let mut lines: Vec<String> = Vec::new();
+        if w.phase == Phase::Freeze {
+            let left = ((w.phase_end - room).max(0) + 999) / 1000;
+            lines.push(format!("Rundan börjar om {left}"));
+        }
+        if let Some((text, _)) = &c.message {
+            lines.push(text.clone());
+        } else if me.is_some_and(|f| !f.alive()) && w.phase == Phase::Play {
+            lines.push(String::from("Du är ute tills nästa runda"));
+        }
+        for (k, line) in lines.iter().enumerate() {
+            let r = Rect::new(0.0, wh * 0.26 + k as f32 * 40.0, ww, 36.0);
+            let size = text_measure(self.s.mid, 0.0, line)?;
+            f.rect(
+                Rect::new((ww - size.w) / 2.0 - 16.0, r.y, size.w + 32.0, 36.0),
+                8.0,
+                PANEL,
+            )?;
+            f.text_centred(r, self.s.mid, line)?;
+        }
+
+        // The score table while Tab is held, at the end of a round, and
+        // while out.
+        let table = (self.locked && key_down(key::TAB))
+            || matches!(w.phase, Phase::RoundEnd | Phase::MatchEnd)
+            || (!alive && w.phase == Phase::Play);
+        if self.shop {
+            self.shop_panel(f, ww, wh)?;
+        } else if table {
+            self.table(f, ww, wh)?;
+        }
+
+        // Not locked: how to begin.
+        if !self.locked && !self.shop {
+            let lines: [&str; 4] = if self.no_lock {
+                [
+                    "Musen kan inte låsas här:",
+                    "piltangenterna vrider, mellanslag skjuter.",
+                    "W A S D går, R laddar, B köper.",
+                    "",
+                ]
+            } else {
+                [
+                    "Klicka för att spela",
+                    "Musen vrider, vänster knapp skjuter, höger siktar.",
+                    "W A S D går, Skift smyger, R laddar, B köper, Tab visar ställningen.",
+                    "Escape släpper musen.",
+                ]
+            };
+            let pw = (ww - 40.0).min(620.0);
+            let panel = Rect::new((ww - pw) / 2.0, wh * 0.6, pw, 118.0);
+            f.rect(panel, 12.0, PANEL)?;
+            f.text_centred(
+                Rect::new(panel.x, panel.y + 12.0, pw, 30.0),
+                self.s.mid,
+                lines[0],
+            )?;
+            for (k, line) in lines[1..].iter().enumerate() {
+                f.text_centred(
+                    Rect::new(panel.x, panel.y + 48.0 + k as f32 * 21.0, pw, 20.0),
+                    self.s.small,
+                    line,
+                )?;
+            }
+        }
+        Ok(())
     }
 
-    fn headline(&self, now: i64) -> String {
+    /// The view through the scope: black around a round window, and
+    /// thin lines across.
+    fn scope(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
+        let r = wh * 0.46;
+        let (cx, cy) = (ww / 2.0, wh / 2.0);
+        let black = Color::rgb(0, 0, 0);
+        f.rect(Rect::new(0.0, 0.0, cx - r, wh), 0.0, black)?;
+        f.rect(Rect::new(cx + r, 0.0, ww - cx - r, wh), 0.0, black)?;
+        // The corners of the square around the round window.
+        let mut p = Path::new();
+        let k = 0.5523 * r;
+        p.move_to(cx - r, cy - r)
+            .line_to(cx, cy - r)
+            .quad_to(cx - k, cy - r, cx - r * 0.71, cy - r * 0.71)
+            .quad_to(cx - r, cy - k, cx - r, cy)
+            .close();
+        p.move_to(cx + r, cy - r)
+            .line_to(cx + r, cy)
+            .quad_to(cx + r, cy - k, cx + r * 0.71, cy - r * 0.71)
+            .quad_to(cx + k, cy - r, cx, cy - r)
+            .close();
+        p.move_to(cx + r, cy + r)
+            .line_to(cx, cy + r)
+            .quad_to(cx + k, cy + r, cx + r * 0.71, cy + r * 0.71)
+            .quad_to(cx + r, cy + k, cx + r, cy)
+            .close();
+        p.move_to(cx - r, cy + r)
+            .line_to(cx - r, cy)
+            .quad_to(cx - r, cy + k, cx - r * 0.71, cy + r * 0.71)
+            .quad_to(cx - k, cy + r, cx, cy + r)
+            .close();
+        f.path(&p, black, 0.0)?;
+        f.rect(Rect::new(cx - r, cy - 0.5, 2.0 * r, 1.0), 0.0, black)?;
+        f.rect(Rect::new(cx - 0.5, cy - r, 1.0, 2.0 * r), 0.0, black)?;
+        Ok(())
+    }
+
+    fn scores(&self, f: &mut Frame, ww: f32, room: i64) -> Result<(), VyError> {
+        let w = &self.client.world;
+        let left = match w.phase {
+            Phase::Play | Phase::Freeze => (w.phase_end - room).max(0),
+            _ => 0,
+        };
+        let secs = (left + 999) / 1000;
+        let time = format!("{}:{:02}", secs / 60, secs % 60);
+        let standing = |team: u8| {
+            w.fig
+                .iter()
+                .filter(|f| f.present && f.alive() && f.team() == team)
+                .count()
+        };
+        let pw = 300.0;
+        let x = (ww - pw) / 2.0;
+        f.rect(Rect::new(x, 8.0, pw, 50.0), 10.0, PANEL)?;
+        f.text_centred(
+            Rect::new(x, 10.0, 100.0, 30.0),
+            self.s.team_big[0],
+            &format!("{}", w.score[0]),
+        )?;
+        f.text_centred(Rect::new(x + 100.0, 10.0, 100.0, 30.0), self.s.mid, &time)?;
+        f.text_centred(
+            Rect::new(x + 200.0, 10.0, 100.0, 30.0),
+            self.s.team_big[1],
+            &format!("{}", w.score[1]),
+        )?;
+        f.text_centred(
+            Rect::new(x, 38.0, 100.0, 16.0),
+            self.s.dim,
+            &format!("{} kvar", standing(0)),
+        )?;
+        f.text_centred(
+            Rect::new(x + 100.0, 38.0, 100.0, 16.0),
+            self.s.dim,
+            three::map_name(&self.client),
+        )?;
+        f.text_centred(
+            Rect::new(x + 200.0, 38.0, 100.0, 16.0),
+            self.s.dim,
+            &format!("{} kvar", standing(1)),
+        )?;
+        Ok(())
+    }
+
+    fn table(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
-        let name = |slot: u8| w.figure(slot).map_or("Någon", |f| f.name());
-        let left = |until: i64| {
-            let ms = (until - c.room_now(now)).max(0);
-            number(((ms + 999) / 1000) as u32)
-        };
-        let round = number(u32::from(w.round) + 1);
-        let of = number(u32::from(ROUNDS));
-        match w.phase {
-            Phase::Lobby => "Väntar på fler spelare".into(),
-            Phase::Countdown => cat(&["Runda ", &round, " börjar om ", &left(w.phase_end)]),
-            Phase::Play => {
-                let standing = w.fig[..w.n_fig]
-                    .iter()
-                    .filter(|f| f.is(flag::ALIVE) && f.is(flag::IN_ROUND))
-                    .count();
-                cat(&[
-                    "Runda ",
-                    &round,
-                    " av ",
-                    &of,
-                    " · ",
-                    &number(standing as u32),
-                    " kvar",
-                ])
+        let pw = (ww - 40.0).min(700.0);
+        let rows = 5.0;
+        let ph = 120.0 + 2.0 * rows * 24.0;
+        let panel = Rect::new((ww - pw) / 2.0, (wh - ph) / 2.0, pw, ph);
+        f.rect(panel, 12.0, PANEL)?;
+        f.text_centred(
+            Rect::new(panel.x, panel.y + 10.0, pw, 28.0),
+            self.s.mid,
+            &format!(
+                "{} – först till {WIN} rundor, runda {}",
+                three::map_name(c),
+                w.round
+            ),
+        )?;
+        let mut y = panel.y + 48.0;
+        let my_team = c.me().map(|f| f.team());
+        for team in 0..2u8 {
+            f.text(
+                panel.x + 20.0,
+                y,
+                0.0,
+                self.s.team[usize::from(team)],
+                &format!("{}  {}", team_name(team), w.score[usize::from(team)]),
+            )?;
+            f.text(panel.x + pw - 262.0, y, 0.0, self.s.dim, "slog ut")?;
+            f.text(panel.x + pw - 196.0, y, 0.0, self.s.dim, "ute")?;
+            if my_team == Some(team) {
+                f.text(panel.x + pw - 130.0, y, 0.0, self.s.dim, "pengar")?;
             }
-            Phase::RoundEnd if w.winner == NOBODY => "Ingen vann rundan".into(),
-            Phase::RoundEnd if w.winner == c.you => "Du vann rundan!".into(),
-            Phase::RoundEnd => cat(&[name(w.winner), " vann rundan"]),
-            Phase::MatchEnd if w.winner == NOBODY => "Matchen slutade oavgjort".into(),
-            Phase::MatchEnd if w.winner == c.you => "Du vann matchen!".into(),
-            Phase::MatchEnd => cat(&[name(w.winner), " vann matchen"]),
+            y += 24.0;
+            let mut figs: Vec<(usize, &wire::FigureView)> = w
+                .fig
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.present && f.team() == team)
+                .collect();
+            figs.sort_by_key(|(_, f)| core::cmp::Reverse(f.kills));
+            for (i, fig) in figs {
+                let style = if i == usize::from(c.you) {
+                    self.s.read
+                } else if fig.alive() {
+                    self.s.small
+                } else {
+                    self.s.dim
+                };
+                let name = if three::is_bot(c, i) {
+                    format!("{} (bot)", fig.name())
+                } else {
+                    String::from(fig.name())
+                };
+                f.text(panel.x + 34.0, y, pw - 300.0, style, &name)?;
+                f.text(
+                    panel.x + pw - 240.0,
+                    y,
+                    0.0,
+                    style,
+                    &format!("{}", fig.kills),
+                )?;
+                f.text(
+                    panel.x + pw - 190.0,
+                    y,
+                    0.0,
+                    style,
+                    &format!("{}", fig.deaths),
+                )?;
+                if my_team == Some(team) {
+                    f.text(
+                        panel.x + pw - 130.0,
+                        y,
+                        0.0,
+                        style,
+                        &format!("$ {}", fig.money),
+                    )?;
+                }
+                y += 22.0;
+            }
+            y += 14.0;
         }
+        Ok(())
     }
 
-    /// The line that says how things stand with the server.
-    fn status(&self, now: i64) -> String {
-        match &self.link {
-            Link::Out { .. } => self.trouble.unwrap_or("Ansluter …").into(),
-            Link::Joining { .. } => "Ansluter …".into(),
-            Link::In { heard, .. } if now - *heard > QUIET_MS => "Servern svarar inte …".into(),
-            Link::In { .. } if !self.client.live => "Ansluter …".into(),
-            Link::In { .. } => cat(&["Rum ", &self.code]),
+    fn shop_panel(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
+        let c = &self.client;
+        let money = c.me().map_or(0, |f| f.money);
+        let pw = (ww - 40.0).min(460.0);
+        let ph = 96.0 + SHOP.len() as f32 * 34.0;
+        let panel = Rect::new((ww - pw) / 2.0, shop_top(wh, ph), pw, ph);
+        f.rect(panel, 12.0, PANEL)?;
+        let title = if c.may_buy() {
+            format!("Köp – du har $ {money}")
+        } else {
+            String::from("Köptiden är slut")
+        };
+        f.text_centred(
+            Rect::new(panel.x, panel.y + 12.0, pw, 28.0),
+            self.s.mid,
+            &title,
+        )?;
+        for (k, (item, name)) in SHOP.iter().enumerate() {
+            let r = self.shop_row(k);
+            let cost = price(*item);
+            let can = c.may_buy() && money >= cost;
+            f.rect(
+                r,
+                6.0,
+                if can {
+                    Color::rgba(0x2A, 0x36, 0x50, 0xE0)
+                } else {
+                    Color::rgba(0x1A, 0x1E, 0x28, 0xC0)
+                },
+            )?;
+            let style = if can { self.s.read } else { self.s.dim };
+            f.text(
+                r.x + 12.0,
+                r.y + 6.0,
+                0.0,
+                style,
+                &format!("{}  {name}", k + 1),
+            )?;
+            let p = format!("$ {cost}");
+            let pw2 = text_measure(style, 0.0, &p)?.w;
+            f.text(r.x + r.w - pw2 - 12.0, r.y + 6.0, 0.0, style, &p)?;
         }
+        f.text_centred(
+            Rect::new(panel.x, panel.y + ph - 34.0, pw, 20.0),
+            self.s.dim,
+            "Siffran eller ett klick köper. B stänger.",
+        )?;
+        Ok(())
+    }
+
+    fn shop_row(&self, k: usize) -> Rect {
+        let (ww, wh) = (self.window.width, self.window.height);
+        let pw = (ww - 40.0).min(460.0);
+        let ph = 96.0 + SHOP.len() as f32 * 34.0;
+        let x = (ww - pw) / 2.0;
+        let y = shop_top(wh, ph) + 50.0 + k as f32 * 34.0;
+        Rect::new(x + 16.0, y, pw - 32.0, 30.0)
     }
 
     /// A page that may not use the net cannot be played, and a visitor
     /// is told what to do in words that need no manual. Mostly the
-    /// address has not confirmed its key in DNS, as on a shared host
-    /// name: Vy then asks whether the page may reach its own server
-    /// (SPEC-7.4.7), and a Vy older than the rule does not ask. The page
-    /// cannot tell which Vy it runs in, and says what holds in both.
+    /// address has not confirmed its key in DNS: Vy then asks whether the
+    /// page may reach its own server (SPEC-7.4.7).
     fn say_denied(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
-        const TITLE: &str = "Arena behöver nå sin server";
         const LINES: [&str; 4] = [
             "Vy frågar om det när utgivaren inte är bekräftad.",
             "Svarade du nej, ändrar du det i adressfältet.",
             "Frågar Vy inte alls behövs en nyare Vy, eller",
             "en egen server: docs/EXEMPEL.md.",
         ];
-        let w = (ww - 24.0).min(420.0);
+        let w = (ww - 24.0).min(440.0);
         let h = 148.0;
-        let panel = Rect::new((ww - w) / 2.0, (wh - h) / 2.0, w, h);
-        f.rect(panel, 12.0, BAR)?;
+        let panel = Rect::new((ww - w) / 2.0, wh / 2.0 + 40.0, w, h);
+        f.rect(panel, 12.0, PANEL)?;
         f.sem.node(
             Role::Text,
             panel,
@@ -588,292 +862,211 @@ impl Page {
         )?;
         f.text_centred(
             Rect::new(panel.x, panel.y + 14.0, w, 28.0),
-            self.s.title,
-            TITLE,
+            self.s.mid,
+            "Arena behöver nå sin server",
         )?;
         for (i, line) in LINES.iter().enumerate() {
-            // The last two lines stand a little apart: they are for a Vy
-            // that does not ask.
             let y = panel.y + 50.0 + i as f32 * 20.0 + if i >= 2 { 8.0 } else { 0.0 };
             f.text_centred(Rect::new(panel.x, y, w, 20.0), self.s.small, line)?;
         }
         Ok(())
     }
 
-    fn hud(&self, f: &mut Frame, l: &Layout, eye: &three::Eye, now: i64) -> Result<(), VyError> {
-        let c = &self.client;
-        let w = &c.world;
-        let (ww, wh) = (l.window.w, l.window.h);
-
-        // The bar at the top: the page, the room, how things stand.
-        f.rect(Rect::new(0.0, 0.0, ww, 40.0), 0.0, BAR)?;
-        f.sem
-            .node(Role::Heading, Rect::new(16.0, 8.0, 80.0, 24.0), "Arena")?;
-        f.text(16.0, 9.0, 0.0, self.s.title, "Arena")?;
-        let status = self.status(now);
-        let size = text_measure(self.s.small, 0.0, &status)?;
-        f.sem.node(
-            Role::Text,
-            Rect::new(ww - size.w - 16.0, 11.0, size.w, 20.0),
-            &status,
-        )?;
-        f.text(ww - size.w - 16.0, 12.0, 0.0, self.s.small, &status)?;
-        if !c.live {
-            if self.denied {
-                self.say_denied(f, ww, wh)?;
+    fn lock(&mut self, on: bool) {
+        if on {
+            if !self.locked && !self.asked_lock && pointer_lock(true).is_ok() {
+                self.asked_lock = true;
             }
-            return Ok(());
+        } else if self.locked || self.asked_lock {
+            let _ = pointer_lock(false);
         }
-        let headline = self.headline(now);
-        let r = Rect::new(120.0, 0.0, ww - 240.0, 40.0);
-        f.sem.node(Role::Text, r, &headline)?;
-        f.text_centred(r, self.s.title, &headline)?;
-
-        // A name and what is left over each figure that stands.
-        for fig in &w.fig[..w.n_fig] {
-            if !fig.is(flag::ALIVE) {
-                continue;
-            }
-            let (x, z) = c.shown(fig, now);
-            let top = [x / M as f32, 2.35, z / M as f32];
-            let Some((sx, sy)) = eye.project(top) else {
-                continue;
-            };
-            if sx < -80.0 || sx > ww + 80.0 || sy < 44.0 || sy > wh {
-                continue;
-            }
-            let name = fig.name();
-            let size = text_measure(self.s.tag, 0.0, name)?;
-            f.text(sx - size.w / 2.0, sy - 22.0, 0.0, self.s.tag, name)?;
-            let left = fig.strength(c.room_now(now)) as f32 / FULL as f32;
-            let colour = COLOURS[fig.slot as usize % COLOURS.len()].1;
-            f.rect(
-                Rect::new(sx - 22.0, sy - 5.0, 44.0, 5.0),
-                2.5,
-                Color::rgba(0, 0, 0, 0x90),
-            )?;
-            f.rect(
-                Rect::new(sx - 22.0, sy - 5.0, 44.0 * left.clamp(0.0, 1.0), 5.0),
-                2.5,
-                colour,
-            )?;
-        }
-
-        // The table: who is here, rounds won, how many each has put out.
-        let rows = w.n_fig as f32;
-        let table = Rect::new(ww - 236.0, 52.0, 220.0, 34.0 + rows * 22.0);
-        f.rect(table, 10.0, CARD)?;
-        f.group(
-            Role::List,
-            table,
-            "Spelare: vunna rundor och utslagna",
-            |f| {
-                f.text(table.x + 14.0, table.y + 8.0, 0.0, self.s.dim, "Spelare")?;
-                let head = "rundor · utslagna";
-                let size = text_measure(self.s.dim, 0.0, head)?;
-                f.text(
-                    table.right() - size.w - 14.0,
-                    table.y + 8.0,
-                    0.0,
-                    self.s.dim,
-                    head,
-                )?;
-                for (i, fig) in w.fig[..w.n_fig].iter().enumerate() {
-                    let y = table.y + 30.0 + i as f32 * 22.0;
-                    let colour = COLOURS[fig.slot as usize % COLOURS.len()].1;
-                    f.rect(Rect::new(table.x + 14.0, y + 4.0, 10.0, 10.0), 5.0, colour)?;
-                    let out = !fig.is(flag::ALIVE);
-                    let mut who = String::from(fig.name());
-                    if fig.slot == c.you {
-                        who.push_str(" (du)");
-                    }
-                    let style = if out { self.s.dim } else { self.s.read };
-                    let score = cat(&[
-                        &number(u32::from(fig.score)),
-                        " · ",
-                        &number(u32::from(fig.outs)),
-                    ]);
-                    let row = Rect::new(table.x, y, table.w, 22.0);
-                    f.sem
-                        .node(Role::ListItem, row, &cat(&[&who, ": ", &score]))?;
-                    f.text(table.x + 32.0, y, 0.0, style, &who)?;
-                    let size = text_measure(style, 0.0, &score)?;
-                    f.text(table.right() - size.w - 14.0, y, 0.0, style, &score)?;
-                }
-                Ok(())
-            },
-        )?;
-
-        // What happened lately.
-        for (i, line) in c.feed.iter().rev().enumerate() {
-            let y = wh - 96.0 - i as f32 * 20.0;
-            f.sem
-                .node(Role::Text, Rect::new(16.0, y, 300.0, 20.0), &line.text)?;
-            f.text(16.0, y, 0.0, self.s.small, &line.text)?;
-        }
-
-        // The player's own strength.
-        if let Some(me) = c.mine() {
-            let bar = Rect::new(ww / 2.0 - 130.0, wh - 44.0, 260.0, 16.0);
-            let left = me.strength(c.room_now(now)).max(0) as f32 / FULL as f32;
-            let colour = COLOURS[me.slot as usize % COLOURS.len()].1;
-            f.rect(bar.inset(-3.0), 11.0, CARD)?;
-            if me.is(flag::ALIVE) {
-                f.rect(
-                    Rect::new(bar.x, bar.y, bar.w * left.clamp(0.0, 1.0), bar.h),
-                    8.0,
-                    colour,
-                )?;
-            }
-            let words = if me.is(flag::ALIVE) {
-                cat(&["Kraft ", &number((left * 100.0 + 0.5) as u32)])
-            } else if me.is(flag::IN_ROUND) {
-                "Du är ute den här rundan".into()
-            } else {
-                "Du är med från nästa runda".into()
-            };
-            let over = Rect::new(bar.x, bar.y - 30.0, bar.w, 22.0);
-            f.rect(over.inset(-3.0), 11.0, BAR)?;
-            f.sem.node(Role::Text, over, &words)?;
-            f.text_centred(over, self.s.small, &words)?;
-        }
-
-        // The big words in the middle between rounds.
-        if matches!(
-            w.phase,
-            Phase::Countdown | Phase::RoundEnd | Phase::MatchEnd
-        ) {
-            let words = match w.phase {
-                Phase::Countdown => {
-                    let ms = (w.phase_end - c.room_now(now)).max(0);
-                    number(((ms + 999) / 1000) as u32)
-                }
-                _ => headline,
-            };
-            f.text_centred(Rect::new(0.0, wh * 0.2, ww, 60.0), self.s.big, &words)?;
-        }
-        // How to play, where the window has room for it beside the bar.
-        let hint = "WASD springer · pekaren siktar · knappen skjuter";
-        let size = text_measure(self.s.dim, 0.0, hint)?;
-        let under = Rect::new(10.0, wh - 40.0, size.w + 16.0, 26.0);
-        if under.right() + 12.0 < ww / 2.0 - 133.0 {
-            f.rect(under, 13.0, BAR)?;
-            f.sem.node(Role::Text, under, hint)?;
-            f.text(18.0, wh - 36.0, 0.0, self.s.dim, hint)?;
-        }
-
-        self.more
-            .draw(f, l.more, &self.theme, "Lägg till bot (B)")?;
-        self.fewer
-            .draw(f, l.fewer, &self.theme, "Ta bort bot (N)")?;
-
-        // Where the pointer aims.
-        if let Some((px, py)) = self.pointer {
-            if py > 40.0 && !l.more.contains(px, py) && !l.fewer.contains(px, py) {
-                let white = Color::rgba(0xFF, 0xFF, 0xFF, 0xE0);
-                f.rect(Rect::new(px - 9.0, py - 1.0, 6.0, 2.0), 0.0, white)?;
-                f.rect(Rect::new(px + 3.0, py - 1.0, 6.0, 2.0), 0.0, white)?;
-                f.rect(Rect::new(px - 1.0, py - 9.0, 2.0, 6.0), 0.0, white)?;
-                f.rect(Rect::new(px - 1.0, py + 3.0, 2.0, 6.0), 0.0, white)?;
-            }
-        }
-        Ok(())
     }
+
+    fn open_shop(&mut self, open: bool) {
+        self.shop = open;
+        if open {
+            self.client.trigger(false);
+            self.lock(false);
+        }
+    }
+
+    fn take(&mut self, now: i64, slot: u8) {
+        let before = self.client.hand;
+        self.client.take(now, slot);
+        if self.client.hand != before {
+            self.last_hand = before;
+        }
+    }
+}
+
+/// The top of the shop: below the line in the middle when there is room.
+fn shop_top(wh: f32, ph: f32) -> f32 {
+    ((wh - ph) / 2.0)
+        .max(wh * 0.26 + 46.0)
+        .min((wh - ph - 70.0).max(0.0))
+}
+
+fn team_style(s: &Styles, team: u8) -> StyleId {
+    s.team[usize::from(team.min(1))]
 }
 
 impl App for Page {
     fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
         let white = Color::rgb(0xFF, 0xFF, 0xFF);
+        let style = |size: f32, weight: u16, col: Color| text_style(Font::Sans, size, weight, col);
         Ok(Self {
             window,
-            theme: Theme::custom(PALETTE, Font::Sans, 14.0)?,
             s: Styles {
-                title: text_style(Font::Sans, 17.0, 700, white)?,
-                big: text_style(Font::Sans, 44.0, 800, white)?,
-                read: text_style(Font::Sans, 14.0, 500, Color::rgb(0xEA, 0xEE, 0xFF))?,
-                small: text_style(Font::Sans, 14.0, 500, Color::rgb(0xDC, 0xE2, 0xF6))?,
-                tag: text_style(Font::Sans, 12.0, 700, white)?,
-                dim: text_style(Font::Sans, 13.0, 400, Color::rgb(0xA4, 0xAC, 0xC8))?,
+                huge: style(56.0, 800, white)?,
+                big: style(28.0, 800, white)?,
+                mid: style(20.0, 700, white)?,
+                read: style(15.0, 600, Color::rgb(0xEE, 0xF2, 0xFF))?,
+                small: style(14.0, 500, Color::rgb(0xD8, 0xDE, 0xF0))?,
+                dim: style(13.0, 400, Color::rgb(0x9C, 0xA4, 0xBC))?,
+                money: style(24.0, 800, Color::rgb(0x7C, 0xF0, 0x8A))?,
+                team: [
+                    style(15.0, 700, team_colour(0))?,
+                    style(15.0, 700, team_colour(1))?,
+                ],
+                team_big: [
+                    style(28.0, 800, team_colour(0))?,
+                    style(28.0, 800, team_colour(1))?,
+                ],
             },
             three: Three::new(),
             client: Client::new(),
             link: Link::Out { again: 0 },
-            denied: false,
             origin: origin(),
             name: a_name(),
             code: String::new(),
             trouble: None,
-            pointer: None,
-            more: Button::secondary(ID_MORE),
-            fewer: Button::secondary(ID_FEWER),
+            denied: false,
+            locked: false,
+            asked_lock: false,
+            no_lock: false,
+            shop: false,
+            sense: 9.0,
+            last_hand: 2,
             last_frame: 0,
-            placed: false,
+            stride: 0.0,
+            was_at: [0.0; 2],
+            taken_at: 0,
+            held_slot: 255,
         })
     }
 
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         let now = now_ms();
-        // The models first, one a frame.
-        let built = self.three.build()?;
-        // `dt_ms` is time that passed only when the last frame asked for
-        // this one; after a rest the figures do not leap.
-        let dt = if now - self.last_frame > 250 {
-            0
+        let dt = if now - self.last_frame > REST_MS {
+            0.0
         } else {
-            dt_ms
+            dt_ms as f32
         };
         self.last_frame = now;
-
-        if built {
+        let map = usize::from(self.client.world.map);
+        // The models first, one a frame; the room is asked for once the
+        // map the page begins on can be drawn.
+        self.three.build(map)?;
+        let ready = self.three.ready(map);
+        if ready {
             if let Link::Out { again } = self.link {
                 if now >= again {
                     self.join(now);
                 }
             }
-            self.client.set_move(Self::keys(), now);
-            self.aim(now);
-            self.client.step(dt, now);
-            self.ask(now);
+        }
+        // The keys, the arrows' turning, the trigger.
+        let (forward, right, walking) = Self::keys();
+        if !self.shop {
+            self.client.keys(now, forward, right, walking);
+            let turn = f64::from(dt) * 4.0;
+            let dx = f64::from(i32::from(key_down(KEY_RIGHT)) - i32::from(key_down(KEY_LEFT)));
+            let dy = f64::from(i32::from(key_down(KEY_DOWN)) - i32::from(key_down(KEY_UP)));
+            if dx != 0.0 || dy != 0.0 {
+                self.client.turn(dx * turn * 4.0, dy * turn * 2.0);
+            }
+            if key_down(key::SPACE) && !self.locked {
+                self.client.trigger(true);
+            }
+            self.client.fire(now);
+        } else {
+            self.client.keys(now, 0, 0, false);
+        }
+        self.client.age(now, dt);
+        self.ask(now);
+
+        // The weapon's bob, and its raising after it was taken.
+        let room = self.client.room_now(now);
+        let at = self.client.my_drawn(room);
+        let (mx, mz) = (at[0] - self.was_at[0], at[1] - self.was_at[1]);
+        let moved = libm::sqrtf(mx * mx + mz * mz);
+        if moved < 2.0 {
+            self.stride += moved * 3.2;
+        }
+        self.was_at = at;
+        if self.client.hand != self.held_slot {
+            self.held_slot = self.client.hand;
+            self.taken_at = now;
+        }
+        let draw = weapons::get(self.client.weapon()).draw.max(1);
+        let mut raise = ((now - self.taken_at) as f32 / f32::from(draw)).clamp(0.0, 1.0);
+        if room < self.client.reload_until {
+            raise = 0.3;
         }
 
-        let picture = self.picture(now);
-        let (to, away) = self.attention(&picture);
-        // The eye goes straight to the room's first answer, and follows
-        // from there.
-        let at_once = !(self.client.live && self.placed);
-        self.placed = self.client.live;
-        self.three.follow(to, away, dt, at_once);
-        let l = self.layout();
-        self.three.draw(f, &picture, l.window.w, l.window.h)?;
-        let eye = self.three.eye(l.window.w, l.window.h);
+        let eye = self.eye(now);
+        if self.client.live && ready {
+            let view = View {
+                eye,
+                now,
+                room,
+                stride: self.stride,
+                raise,
+            };
+            self.three.draw(f, &self.client, &view)?;
+        } else {
+            f.rect(
+                Rect::new(0.0, 0.0, self.window.width, self.window.height),
+                0.0,
+                Color::rgb(0x18, 0x1E, 0x2A),
+            )?;
+            let total = Three::total() as f32;
+            let done = self.three.built as f32 / total;
+            let bar = Rect::new(
+                self.window.width / 2.0 - 120.0,
+                self.window.height * 0.62,
+                240.0,
+                6.0,
+            );
+            f.rect(bar, 3.0, Color::rgba(0xFF, 0xFF, 0xFF, 0x30))?;
+            f.rect(Rect::new(bar.x, bar.y, bar.w * done, bar.h), 3.0, CROSS)?;
+        }
         // The page moves by itself as long as it is shown: the room goes
         // on whether a key is down or not.
         request_frame();
-        f.group(Role::Main, l.window, "", |f| {
+        let window = Rect::new(0.0, 0.0, self.window.width, self.window.height);
+        f.group(Role::Main, window, "", |f| {
             f.sem.node(
                 Role::Image,
-                l.window,
-                "Arena: ett spel för två till tio i ett rum på servern, sett snett uppifrån. Figurerna springer mellan väggar och skjuter på varandra medan en ring krymper; den som står kvar sist vinner rundan.",
+                window,
+                "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till fem rundor vinner matchen.",
             )?;
-            self.hud(f, &l, &eye, now)
+            self.hud(f, now, &eye)
         })
     }
 
     fn event(&mut self, event: Event<'_>) -> bool {
-        let l = self.layout();
-        let t = self.theme;
+        let now = now_ms();
         match event {
             Event::FetchDone {
                 request, status, ..
             } => {
-                self.answered(request, status, now_ms());
-                return true;
+                self.answered(request, status, now);
             }
             Event::Visibility { visible } => {
                 if !visible {
-                    self.part(now_ms());
+                    self.part(now);
                 }
-                return visible;
             }
             // The user has let the page reach its server: it asks for a
             // room now and not when the next try was due.
@@ -882,46 +1075,89 @@ impl App for Page {
                 granted: true,
             } => {
                 if let Link::Out { again } = &mut self.link {
-                    *again = (*again).min(now_ms());
+                    *again = (*again).min(now);
                 }
-                return true;
             }
-            Event::PointerMove { x, y, .. } => self.pointer = Some((x, y)),
-            Event::PointerLeave => {
-                self.pointer = None;
-                self.client.set_trigger(false);
+            Event::PointerLock { locked, why } => {
+                self.asked_lock = false;
+                self.locked = locked;
+                if !locked {
+                    self.client.trigger(false);
+                    self.no_lock = why == vy_sdk::event::lock::UNAVAILABLE;
+                }
+            }
+            Event::PointerDelta { dx, dy, .. } if self.locked => {
+                self.client
+                    .turn(f64::from(dx) * self.sense, f64::from(dy) * self.sense);
+            }
+            Event::PointerDown { x, y, button, .. } => {
+                if self.shop {
+                    for (k, (item, _)) in SHOP.iter().enumerate() {
+                        if self.shop_row(k).contains(x, y) {
+                            self.client.buy(*item);
+                        }
+                    }
+                    return true;
+                }
+                if !self.locked {
+                    if self.client.live && !self.no_lock {
+                        self.lock(true);
+                    }
+                    return true;
+                }
+                if button == button::PRIMARY {
+                    self.client.trigger(true);
+                    self.client.fire(now);
+                } else if button == button::SECONDARY {
+                    self.client.scope(now);
+                }
+            }
+            Event::PointerUp { button, .. } if button == button::PRIMARY => {
+                self.client.trigger(false);
+            }
+            Event::KeyDown {
+                code,
+                repeat: false,
+                ..
+            } => {
+                if self.shop && (KEY_1..KEY_1 + SHOP.len() as i32).contains(&code) {
+                    self.client.buy(SHOP[(code - KEY_1) as usize].0);
+                    return true;
+                }
+                match code {
+                    KEY_R => self.client.reload(now),
+                    KEY_B => {
+                        let open = !self.shop && self.client.alive();
+                        self.open_shop(open);
+                    }
+                    key::ESCAPE if self.shop => self.open_shop(false),
+                    KEY_E => self.client.scope(now),
+                    KEY_Q => {
+                        let to = self.last_hand;
+                        self.take(now, to);
+                    }
+                    KEY_PLUS => self.sense = (self.sense * 1.15).min(60.0),
+                    KEY_MINUS => self.sense = (self.sense / 1.15).max(1.0),
+                    k if (KEY_1..KEY_1 + 3).contains(&k) => {
+                        // 1 the long weapon, 2 the pistol, 3 the knife.
+                        self.take(now, (k - KEY_1) as u8);
+                    }
+                    _ => {}
+                }
+            }
+            Event::KeyUp { code, .. } if code == key::SPACE => {
+                self.client.trigger(false);
+            }
+            Event::Scroll { dy, .. } if self.locked => {
+                let order = [0u8, 1, 2];
+                let at = order
+                    .iter()
+                    .position(|s| *s == self.client.hand)
+                    .unwrap_or(1);
+                let next = if dy > 0.0 { (at + 1) % 3 } else { (at + 2) % 3 };
+                self.take(now, order[next]);
             }
             Event::Budget { .. } => return false,
-            _ => {}
-        }
-        let mut ui = Input::new(event);
-        if let Event::Focus { .. } = event {
-            self.more.event(&mut ui, l.more, &t);
-            self.fewer.event(&mut ui, l.fewer, &t);
-            return true;
-        }
-        if self.more.event(&mut ui, l.more, &t) == Response::Activated {
-            self.client.bots(1);
-        }
-        if self.fewer.event(&mut ui, l.fewer, &t) == Response::Activated {
-            self.client.bots(-1);
-        }
-        match ui.unhandled() {
-            Some(Event::KeyDown { code, repeat, .. }) if !repeat => match code {
-                KEY_B => self.client.bots(1),
-                KEY_N => self.client.bots(-1),
-                _ => {}
-            },
-            Some(Event::PointerDown { x, y, button, .. }) if button == button::PRIMARY => {
-                self.pointer = Some((x, y));
-                if y > 40.0 {
-                    self.aim(now_ms());
-                    self.client.set_trigger(true);
-                }
-            }
-            Some(Event::PointerUp { button, .. }) if button == button::PRIMARY => {
-                self.client.set_trigger(false);
-            }
             _ => {}
         }
         true
@@ -932,7 +1168,7 @@ impl App for Page {
     }
 
     fn suspend(&mut self) -> i32 {
-        self.client.set_trigger(false);
+        self.client.trigger(false);
         0
     }
 }

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "The rules of Arena: a world on a millisecond grid, computed only where something changes. Integers only, no_std, no dependencies"
+description = "The rules of Arena: two teams, rounds, money and weapons, shots that hit at once, on a millisecond grid computed only where something changes. Integers only, no_std, no dependencies"
 
 [lib]
 path = "src/lib.rs"

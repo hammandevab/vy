@@ -1,18 +1,21 @@
-//! The rules of Arena.
+//! The rules of Arena: two teams, rounds, money and weapons, and shots
+//! that reach their mark at once.
 //!
 //! Time is whole milliseconds, and the world is defined as if it were
 //! stepped once for each: [`State::tick`] is that step, and it is the
 //! definition. Nothing here runs it for every millisecond, though.
-//! Between two ticks at which something changes, every figure and shot
-//! moves in a straight line, so [`State::advance`] works out the first
-//! tick at which anything can change ([`State::next_event`]), goes
-//! straight to it and runs that one tick. A room that nobody asks about
-//! is not computed at all, and one that is asked after a minute of two
-//! figures standing still costs a handful of ticks.
+//! Between two ticks at which something changes every figure walks in a
+//! straight line, so [`State::advance`] works out the first tick at which
+//! anything can change ([`State::next_event`]), goes straight to it and
+//! runs that one tick. A room that nobody asks about is not computed at
+//! all.
 //!
-//! The tests hold the two against each other: the same keys through
-//! `advance` and through one `tick` per millisecond give the same state,
-//! field for field.
+//! A player's moves and shots are stamped with the room's time as the
+//! player's page saw it, at most [`LAG`] ms ago. The room walks the
+//! figure from that moment, and a shot is tested against where everyone
+//! was at that moment: what the player saw when they pulled the trigger
+//! is what the shot meets. Every figure keeps its course for the last
+//! moments ([`Course`]) for that.
 //!
 //! Integers only, no allocation, no dependencies, nothing from outside
 //! but the calls: the same calls give the same world on every machine.
@@ -21,108 +24,130 @@
 
 mod bot;
 pub mod geo;
+pub mod maps;
+pub mod nav;
+pub mod shot;
+pub mod trig;
+pub mod weapons;
 pub mod wire;
 
 #[cfg(test)]
-mod review;
-#[cfg(test)]
 mod tests;
 
-use geo::{Mode, FIGURE, M, P, SHOT};
+use geo::{Ground, Mode, M, P};
+use maps::Map;
+use shot::{Frac, Zone, V};
+use weapons::{gear, Slot, NONE, WEAPONS};
 
-/// Places in a room.
+/// Places in a room: two teams of [`TEAM`].
 pub const SLOTS: usize = 10;
-/// Shots in the air at once.
-pub const MAX_SHOTS: usize = 64;
+/// Places in a team.
+pub const TEAM: usize = 5;
 /// How many of the latest happenings a room remembers.
-pub const HAPS: usize = 16;
+pub const HAPS: usize = 48;
 /// Bytes of a name.
 pub const NAME: usize = 12;
+/// How many changes of course a figure remembers.
+pub const HIST: usize = 24;
+/// How far back a player's moves and shots may reach, in ms.
+pub const LAG: i64 = 250;
+/// A shot this much sooner than the weapon allows still counts: the
+/// clocks of page and room are not the same to the ms.
+pub const RATE_SLACK: i64 = 20;
+/// A shot stamped longer ago than this is not taken.
+pub const STAMP_MOST: i64 = 1_000;
 
-/// A figure's step: 6 m/s.
-pub const SPEED: i32 = 384;
-/// A shot's step: 22 m/s.
-pub const SHOT_SPEED: i32 = 1408;
-/// How long a shot flies, in ms: 27,5 m.
-pub const SHOT_LIFE: i64 = 1250;
-/// From one shot to the same figure's next, in ms.
-pub const COOLDOWN: i64 = 300;
-/// A figure's strength at the start of a round. A thousand to the point
-/// the page shows, so that the ring can take a whole number each ms.
-pub const FULL: i32 = 100_000;
-/// What a hit takes.
-pub const DAMAGE: i32 = 25_000;
-/// What a ms outside the ring takes.
-pub const DRAIN: i32 = 12;
-/// How near the middle of a figure a shot hits.
-pub const REACH: i32 = FIGURE + SHOT;
-
-/// Before a round: everyone stands at their place.
-pub const COUNTDOWN: i64 = 4_000;
+/// The start of a round: everyone stands at their place, turns, buys.
+pub const FREEZE: i64 = 6_000;
+/// From the start of a round, how long buying is allowed.
+pub const BUY_TIME: i64 = 20_000;
+/// How long a round goes on after the freeze.
+pub const ROUND_TIME: i64 = 105_000;
 /// After a round.
-pub const ROUND_END: i64 = 4_000;
+pub const ROUND_END: i64 = 5_000;
 /// After a match.
 pub const MATCH_END: i64 = 10_000;
-/// Rounds in a match.
-pub const ROUNDS: u8 = 5;
+/// Rounds a team needs to win the match.
+pub const WIN: u8 = 5;
 
-/// The ring's radius when a round begins: it holds the whole arena
-/// wherever its middle falls.
-pub const RING: i64 = 46 * M as i64;
-/// How far from the middle of the arena the ring's middle may fall, on
-/// each axis.
-pub const RING_DRIFT: i32 = 8 * M;
-/// The ring's stages: it waits, then shrinks for a time by so many units
-/// a ms. 46 m to 22, to 11, to 4, to nothing.
-pub const STAGES: [(i64, i64, i64); 4] = [
-    (8_000, 16_000, 96),
-    (8_000, 11_000, 64),
-    (6_000, 8_000, 56),
-    (5_000, 8_000, 32),
-];
+pub const START_MONEY: u16 = 800;
+pub const MAX_MONEY: u16 = 16_000;
+pub const WIN_MONEY: u16 = 3_250;
+pub const LOSS_MONEY: u16 = 1_400;
+pub const LOSS_STEP: u16 = 500;
+pub const LOSS_MAX: u16 = 3_400;
 
-/// No tick is skipped over further than this, so that no stretch of
-/// straight motion is longer than the arithmetic has room for.
+/// Full strength.
+pub const FULL: u8 = 100;
+
+/// No tick is skipped over further than this.
 const HORIZON: i64 = 30_000;
-
 const NEVER: i64 = i64::MAX;
 
 /// Nobody: the value of a slot that names no figure.
 pub const NOBODY: u8 = 255;
 
-/// Where the figures stand when a round begins, in tenths of a metre:
-/// ten places on a circle, dealt anew for each round.
-const SPAWNS: [(i32, i32); SLOTS] = [
-    (195, 63),
-    (120, 166),
-    (0, 205),
-    (-120, 166),
-    (-195, 63),
-    (-195, -63),
-    (-120, -166),
-    (0, -205),
-    (120, -166),
-    (195, -63),
-];
-
-fn spawn(i: usize) -> P {
-    (SPAWNS[i].0 * (M / 10), SPAWNS[i].1 * (M / 10))
-}
-
 /// What a room is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Phase {
-    /// Fewer than two are here. Those who are run about; nothing hurts.
+    /// No player is here. Nothing moves.
     Lobby = 0,
-    /// A round is about to begin: everyone stands at their place.
-    Countdown = 1,
+    /// A round has begun: everyone stands at their place and may buy.
+    Freeze = 1,
     /// A round.
     Play = 2,
     /// A round is over.
     RoundEnd = 3,
     /// A match is over.
     MatchEnd = 4,
+}
+
+/// A figure's course from one moment: where it was then and the step it
+/// wanted; the walking rule takes it from there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Course {
+    pub t: i64,
+    pub p: P,
+    pub d: P,
+}
+
+/// What a bot has in mind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mind {
+    /// When it next makes up its mind.
+    pub think_at: i64,
+    /// The figure it fights, and since when it has seen it.
+    pub foe: u8,
+    pub seen: i64,
+    /// Where it saw a foe last, and when.
+    pub lead: P,
+    pub lead_t: i64,
+    /// The spot it is going to.
+    pub goal: u8,
+    /// Shots left of the burst it fires.
+    pub burst: u8,
+    /// Which way it steps aside, and how well it aims: an error that
+    /// shrinks while it looks at the same foe.
+    pub side: i8,
+    pub skill: u8,
+    /// The next figure it looks for when it sees no foe: two a time.
+    pub look: u8,
+}
+
+impl Mind {
+    const EMPTY: Mind = Mind {
+        think_at: 0,
+        foe: NOBODY,
+        seen: 0,
+        lead: (0, 0),
+        lead_t: 0,
+        goal: 0,
+        burst: 0,
+        side: 1,
+        skill: 1,
+        look: 0,
+    };
 }
 
 /// One place in the room and the figure in it.
@@ -132,76 +157,122 @@ pub struct Figure {
     pub present: bool,
     /// The rules play it.
     pub bot: bool,
-    /// It takes part in the round that is on or about to begin.
-    pub in_round: bool,
-    /// It stands.
-    pub alive: bool,
+    /// 0 or 1.
+    pub team: u8,
     pub name: [u8; NAME],
     pub name_len: u8,
-    /// Rounds won this match.
-    pub score: u8,
-    /// Figures it has put out this match.
-    pub outs: u8,
+    /// It stands; a figure that comes in during a round waits for the next.
+    pub alive: bool,
+    pub hp: u8,
+    pub armour: u8,
+    pub helmet: bool,
+    pub money: u16,
+    pub kills: u8,
+    pub deaths: u8,
 
-    /// Where it was at `t`; since then it has taken `mode`'s step each ms.
+    /// Where it was at `t`; since then the walking rule has taken it on in
+    /// `mode`, wanting the step `d`.
     pub p: P,
     pub t: i64,
-    /// The step its player asks for.
-    pub want: P,
-    /// The step it tries to take: `want`, or nothing while it may not move.
     pub d: P,
     pub mode: Mode,
     /// The tick at which the walking rule chooses another mode; found
     /// ahead, and used only to know which ticks can be skipped.
     pub mode_end: i64,
+    /// What its player asks for: a direction of 256 to the turn, whether
+    /// to move at all, and whether to walk instead of run.
+    pub dir: u8,
+    pub moving: bool,
+    pub walking: bool,
+    /// Its latest courses, the newest at `hist_at`.
+    pub hist: [Course; HIST],
+    pub hist_at: u8,
+    pub hist_len: u8,
+    /// No move of its player may reach back before this.
+    pub settled: i64,
 
-    /// The way it faces and shoots.
-    pub aim: (i16, i16),
-    pub trigger: bool,
-    /// The first tick at which it may shoot again.
+    /// The way it faces.
+    pub yaw: u16,
+    pub pitch: i16,
+    pub scoped: bool,
+
+    /// The weapons it carries, `weapons::NONE` for none, and which is in
+    /// hand.
+    pub primary: u8,
+    pub secondary: u8,
+    pub hand: u8,
+    /// Rounds in the magazine and spare, of the primary and the secondary.
+    pub mag: [u8; 2],
+    pub spare: [u8; 2],
+    /// It may fire from `ready` and again from `next_shot`.
+    pub ready: i64,
     pub next_shot: i64,
+    /// A reload ends then.
+    pub reload_end: i64,
+    /// Shots in the burst it fires, and when the last of them was fired.
+    pub burst: u8,
+    pub last_shot: i64,
+    /// Every shot it has fired: which way each strays.
+    pub shots: u16,
+    /// The time its player's page stamped the last shot with: shots are
+    /// spaced by their stamps, whatever the network did to them.
+    pub last_stamp: i64,
+    /// A bot holds the trigger.
+    pub trigger: bool,
 
-    /// Its strength at `hp_t`; while `drain`, it has lost [`DRAIN`] each ms since.
-    pub hp: i32,
-    pub hp_t: i64,
-    pub drain: bool,
-    /// Who hit it last.
-    pub last_hit: u8,
-
-    /// The number of the last `Move` its player sent.
+    /// The number of the last input of its player the room has taken.
     pub ack: u16,
-    /// When a bot next makes up its mind.
-    pub think_at: i64,
-    /// Which way round a bot circles.
-    pub turn: i8,
+    pub mind: Mind,
 }
 
 impl Figure {
     const EMPTY: Figure = Figure {
         present: false,
         bot: false,
-        in_round: false,
-        alive: false,
+        team: 0,
         name: [0; NAME],
         name_len: 0,
-        score: 0,
-        outs: 0,
+        alive: false,
+        hp: FULL,
+        armour: 0,
+        helmet: false,
+        money: START_MONEY,
+        kills: 0,
+        deaths: 0,
         p: (0, 0),
         t: 0,
-        want: (0, 0),
         d: (0, 0),
         mode: Mode::Stay,
         mode_end: NEVER,
-        aim: (0, 1),
-        trigger: false,
+        dir: 0,
+        moving: false,
+        walking: false,
+        hist: [Course {
+            t: 0,
+            p: (0, 0),
+            d: (0, 0),
+        }; HIST],
+        hist_at: 0,
+        hist_len: 0,
+        settled: 0,
+        yaw: 0,
+        pitch: 0,
+        scoped: false,
+        primary: NONE,
+        secondary: weapons::PISTOL,
+        hand: Slot::Secondary as u8,
+        mag: [0, 20],
+        spare: [0, 100],
+        ready: 0,
         next_shot: 0,
-        hp: FULL,
-        hp_t: 0,
-        drain: false,
-        last_hit: NOBODY,
+        reload_end: NEVER,
+        burst: 0,
+        last_shot: i64::MIN / 2,
+        shots: 0,
+        last_stamp: i64::MIN / 2,
+        trigger: false,
         ack: 0,
-        think_at: 0,
-        turn: 1,
+        mind: Mind::EMPTY,
     };
 
     /// The step it takes each ms.
@@ -209,7 +280,7 @@ impl Figure {
         self.mode.step(self.d)
     }
 
-    /// Where it is at `at`, a time not before its last change of step.
+    /// Where it is at `at`, a time not before its last change of mode.
     pub fn pos(&self, at: i64) -> P {
         let (s, k) = (self.step(), at - self.t);
         (
@@ -218,61 +289,75 @@ impl Figure {
         )
     }
 
-    /// Its strength at `at`.
-    pub fn strength(&self, at: i64) -> i32 {
-        if self.drain {
-            (i64::from(self.hp) - i64::from(DRAIN) * (at - self.hp_t)).max(i64::from(i32::MIN))
-                as i32
-        } else {
-            self.hp
+    /// The weapon in its hand.
+    pub fn weapon(&self) -> u8 {
+        match self.hand {
+            0 => self.primary,
+            1 => self.secondary,
+            _ => weapons::KNIFE,
         }
     }
-}
 
-/// A shot in the air.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shot {
-    pub id: u16,
-    pub owner: u8,
-    /// Where it was fired, and when.
-    pub q: P,
-    pub t0: i64,
-    /// Its step.
-    pub u: P,
-    /// The tick at which it is spent or in a wall; found when it is
-    /// fired, and used only to know which ticks can be skipped.
-    pub end: i64,
-}
-
-impl Shot {
-    const EMPTY: Shot = Shot {
-        id: 0,
-        owner: 0,
-        q: (0, 0),
-        t0: 0,
-        u: (0, 0),
-        end: 0,
-    };
-
-    pub fn pos(&self, at: i64) -> P {
-        let k = at - self.t0;
-        (
-            self.q.0 + (i64::from(self.u.0) * k) as i32,
-            self.q.1 + (i64::from(self.u.1) * k) as i32,
-        )
+    /// Its newest course.
+    pub fn course(&self) -> Course {
+        self.hist[usize::from(self.hist_at)]
     }
+
+    /// The course it was on at `at`, as far back as it remembers.
+    fn course_at(&self, at: i64) -> Course {
+        let mut k = usize::from(self.hist_at);
+        for _ in 1..self.hist_len {
+            if self.hist[k].t <= at {
+                break;
+            }
+            k = (k + HIST - 1) % HIST;
+        }
+        self.hist[k]
+    }
+
+    /// Its running speed now.
+    pub fn speed(&self) -> i32 {
+        speed_of(self.weapon(), self.walking, self.scoped)
+    }
+}
+
+/// The speed of a figure with weapon `w` in hand, walking or running,
+/// with the scope up or not: the room's and the page's.
+pub fn speed_of(w: u8, walking: bool, scoped: bool) -> i32 {
+    let mut s = weapons::get(w).speed;
+    if walking {
+        s = s * weapons::WALK_SPEED / 1000;
+    }
+    if scoped {
+        s = s * weapons::SCOPED_SPEED / 1000;
+    }
+    s
+}
+
+/// The step of a figure that moves in direction `dir` (256 to the turn)
+/// at `speed`.
+pub fn step_of(dir: u8, speed: i32) -> P {
+    geo::step_towards(trig::flat(u16::from(dir) << 8), speed)
 }
 
 /// Kinds of happening.
 pub mod hap {
-    /// A shot of `a`'s hit `b`.
-    pub const HIT: u8 = 1;
-    /// `a` is out; `b` put it out, or nobody: the ring did.
+    /// `a` fired; the shot ended at `at`, in `b` or in nothing (`NOBODY`);
+    /// `c` is the weapon.
+    pub const SHOT: u8 = 1;
+    /// `a` put out `b` with weapon `c`; `at.2` is 1 for the head.
     pub const OUT: u8 = 2;
-    /// `a` won the round, or nobody did.
+    /// Team `a` won the round, or nobody did; `b` is why: 0 the other team
+    /// is out, 1 the time ran out.
     pub const ROUND: u8 = 3;
-    /// `a` won the match, or nobody alone.
+    /// Team `a` won the match.
     pub const MATCH: u8 = 4;
+    /// `a` came in, to team `b`.
+    pub const JOIN: u8 = 5;
+    /// `a` left.
+    pub const LEAVE: u8 = 6;
+    /// `a` hit `b` for `c` points; `at` is where.
+    pub const HIT: u8 = 7;
 }
 
 /// Something that happened at one moment, for the page to show.
@@ -282,7 +367,8 @@ pub struct Hap {
     pub kind: u8,
     pub a: u8,
     pub b: u8,
-    pub at: P,
+    pub c: u8,
+    pub at: (i32, i32, i32),
 }
 
 impl Hap {
@@ -291,24 +377,80 @@ impl Hap {
         kind: 0,
         a: 0,
         b: 0,
-        at: (0, 0),
+        c: 0,
+        at: (0, 0, 0),
     };
 }
 
-/// What a player asks for.
+/// What can be bought: a weapon by its number, or gear.
+pub mod item {
+    pub use crate::weapons::gear::{VEST, VEST_HELMET};
+}
+
+/// What a player asks for. Everything but `Aim` carries a number: the room
+/// takes each number once, in order, so a question that is asked again
+/// after it was lost does nothing twice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
-    /// Run this way; (0, 0) is stand still. `seq` comes back as the
-    /// view's `ack`, so the page knows which of its moves the room has.
-    Move { seq: u16, d: (i16, i16) },
+    /// From `t`, move in direction `dir` (256 to the turn, 0 along +y),
+    /// or stand; walk instead of run.
+    Move {
+        seq: u16,
+        t: i64,
+        dir: u8,
+        moving: bool,
+        walking: bool,
+    },
     /// Face this way.
-    Aim(i16, i16),
-    /// Hold or let go of the trigger, facing this way.
-    Trigger { on: bool, aim: (i16, i16) },
-    /// One more bot, if there is a place.
-    AddBot,
-    /// One bot fewer.
-    RemoveBot,
+    Aim {
+        yaw: u16,
+        pitch: i16,
+    },
+    /// One pull of the trigger at `t`, facing this way.
+    Shot {
+        seq: u16,
+        t: i64,
+        yaw: u16,
+        pitch: i16,
+    },
+    Reload {
+        seq: u16,
+    },
+    /// Take the weapon of a slot in hand (`weapons::Slot`).
+    Hand {
+        seq: u16,
+        slot: u8,
+    },
+    /// Raise or lower the scope.
+    Scope {
+        seq: u16,
+        on: bool,
+    },
+    /// Buy a weapon by its number, or gear (`weapons::gear`).
+    Buy {
+        seq: u16,
+        item: u8,
+    },
+}
+
+impl Input {
+    fn seq(&self) -> Option<u16> {
+        match *self {
+            Input::Aim { .. } => None,
+            Input::Move { seq, .. }
+            | Input::Shot { seq, .. }
+            | Input::Reload { seq }
+            | Input::Hand { seq, .. }
+            | Input::Scope { seq, .. }
+            | Input::Buy { seq, .. } => Some(seq),
+        }
+    }
+}
+
+/// Whether `seq` comes after `ack`, counting round.
+pub fn newer(seq: u16, ack: u16) -> bool {
+    let d = seq.wrapping_sub(ack);
+    d != 0 && d < 0x8000
 }
 
 /// A room.
@@ -316,29 +458,30 @@ pub enum Input {
 pub struct State {
     /// The last tick that has been run.
     pub t: i64,
-    /// Counts the times anything a page is told has changed.
-    pub rev: u32,
-    dirty: bool,
     rng: u64,
+    /// The chance of shots: fixed for the room.
+    pub seed: u64,
     pub phase: Phase,
-    /// When the phase ends by itself; never, for the lobby and for play.
+    /// When the phase ends by itself; never for the lobby and for play.
     pub phase_end: i64,
-    /// Rounds played this match.
+    /// The map played, and how many matches have been.
+    pub map: u8,
+    pub matches: u16,
+    /// Rounds played this match, and when the one on began.
     pub round: u8,
-    /// When the round on began.
     pub round_t0: i64,
-    /// The middle of the ring.
-    pub ring_c: P,
+    /// Rounds each team has won this match, and how many in a row each
+    /// has lost.
+    pub score: [u8; 2],
+    pub losses: [u8; 2],
     /// Who won the last round, or the match once it is over.
     pub winner: u8,
     pub fig: [Figure; SLOTS],
-    pub shots: [Shot; MAX_SHOTS],
-    pub n_shots: usize,
-    next_id: u16,
     /// The latest happenings, the one numbered `n` at `n % HAPS`.
     pub haps: [Hap; HAPS],
     /// How many happenings there have been.
     pub hap_seq: u32,
+    pub nav: nav::Nav,
 }
 
 impl Default for State {
@@ -347,38 +490,12 @@ impl Default for State {
     }
 }
 
-/// The ring `e` ms into a round: its radius, what it loses each ms, and
-/// for how many ms more it goes on so ([`i64::MAX`] once it is gone).
-/// The radius is right to the end of the stretch, its last ms included.
-pub fn ring_at(e: i64) -> (i64, i64, i64) {
-    let mut r = RING;
-    let mut e = e.max(0);
-    for (hold, shrink, rate) in STAGES {
-        if e < hold {
-            return (r, 0, hold - e);
-        }
-        e -= hold;
-        if e < shrink {
-            return (r - rate * e, rate, shrink - e);
-        }
-        e -= shrink;
-        r -= rate * shrink;
-    }
-    (r, 0, NEVER)
-}
-
-/// The radius the ring is on its way to when it is `r` and shrinking,
-/// or will shrink to next when it waits: what a page draws as the next
-/// ring.
-pub fn ring_after(r: i64) -> i64 {
-    let mut edge = RING;
-    for (_, shrink, rate) in STAGES {
-        edge -= rate * shrink;
-        if edge < r {
-            return edge;
-        }
-    }
-    0
+/// Splitmix: a number from a number.
+fn mix(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 impl State {
@@ -386,21 +503,21 @@ impl State {
     pub const fn new() -> State {
         State {
             t: 0,
-            rev: 1,
-            dirty: false,
             rng: 0,
+            seed: 0,
             phase: Phase::Lobby,
             phase_end: NEVER,
+            map: 0,
+            matches: 0,
             round: 0,
             round_t0: 0,
-            ring_c: (0, 0),
+            score: [0; 2],
+            losses: [0; 2],
             winner: NOBODY,
             fig: [Figure::EMPTY; SLOTS],
-            shots: [Shot::EMPTY; MAX_SHOTS],
-            n_shots: 0,
-            next_id: 1,
             haps: [Hap::EMPTY; HAPS],
             hap_seq: 0,
+            nav: nav::Nav::new(),
         }
     }
 
@@ -408,14 +525,13 @@ impl State {
     pub fn open(&mut self, seed: u64) {
         *self = State::new();
         self.rng = seed;
+        self.seed = mix(seed ^ 0x5EED);
+        self.map = (mix(seed) % maps::MAPS.len() as u64) as u8;
     }
 
     fn rand(&mut self) -> u64 {
         self.rng = self.rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.rng;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        mix(self.rng)
     }
 
     /// A number from 0 up to but not `n`.
@@ -423,383 +539,365 @@ impl State {
         (((self.rand() >> 32) * u64::from(n)) >> 32) as u32
     }
 
-    fn happened(&mut self, kind: u8, a: u8, b: u8, at: P) {
+    /// The map played.
+    pub fn the_map(&self) -> &'static Map {
+        maps::get(self.map)
+    }
+
+    /// Its ground.
+    pub fn ground(&self) -> Ground<'static> {
+        self.the_map().ground()
+    }
+
+    fn happened(&mut self, kind: u8, a: u8, b: u8, c: u8, at: (i32, i32, i32)) {
         self.haps[self.hap_seq as usize % HAPS] = Hap {
             t: self.t,
             kind,
             a,
             b,
+            c,
             at,
         };
-        self.hap_seq += 1;
-        self.dirty = true;
+        self.hap_seq = self.hap_seq.wrapping_add(1);
     }
 
-    fn commit(&mut self) {
-        if self.dirty {
-            self.dirty = false;
-            self.rev = self.rev.wrapping_add(1);
-        }
-    }
-
-    /// Those who have a place.
+    /// Those who have a place, and those of them who are people.
     pub fn present(&self) -> usize {
         self.fig.iter().filter(|f| f.present).count()
     }
 
-    fn standing(&self) -> usize {
+    pub fn people(&self) -> usize {
+        self.fig.iter().filter(|f| f.present && !f.bot).count()
+    }
+
+    fn standing(&self, team: u8) -> usize {
         self.fig
             .iter()
-            .filter(|f| f.present && f.in_round && f.alive)
+            .filter(|f| f.present && f.alive && f.team == team)
             .count()
     }
 
-    /// The ring at `at`: radius and loss per ms. Outside a round it is
-    /// whole.
-    pub fn ring(&self, at: i64) -> (i64, i64, i64) {
-        match self.phase {
-            Phase::Play | Phase::RoundEnd => ring_at(at - self.round_t0),
-            _ => (RING, 0, NEVER),
+    fn members(&self, team: u8) -> usize {
+        self.fig
+            .iter()
+            .filter(|f| f.present && f.team == team)
+            .count()
+    }
+
+    /// Whether figures may walk now.
+    fn may_walk(&self) -> bool {
+        self.phase == Phase::Play || self.phase == Phase::RoundEnd
+    }
+
+    /// Where figure `i` was at `at`, a time no earlier than what it
+    /// remembers: back to [`LAG`] at least.
+    pub fn pos_at(&self, i: usize, at: i64) -> P {
+        let f = &self.fig[i];
+        if at >= f.t {
+            return f.pos(at);
         }
+        let c = f.course_at(at);
+        self.ground().walk(c.p, c.d, (at - c.t).max(0))
     }
 
-    fn outside(&self, p: P, at: i64) -> bool {
-        let r = self.ring(at).0;
-        geo::dist2(p, self.ring_c) > r * r
+    fn remember(&mut self, i: usize, c: Course) {
+        let f = &mut self.fig[i];
+        if f.hist_len > 0 && f.hist[usize::from(f.hist_at)].t >= c.t {
+            // A course from the same moment, or one a move reaches back
+            // past, is replaced.
+            while f.hist_len > 1 && f.hist[usize::from(f.hist_at)].t > c.t {
+                f.hist_at = ((usize::from(f.hist_at) + HIST - 1) % HIST) as u8;
+                f.hist_len -= 1;
+            }
+            if f.hist[usize::from(f.hist_at)].t >= c.t {
+                f.hist[usize::from(f.hist_at)] = c;
+                return;
+            }
+        }
+        f.hist_at = ((usize::from(f.hist_at) + 1) % HIST) as u8;
+        f.hist[usize::from(f.hist_at)] = c;
+        f.hist_len = (f.hist_len + 1).min(HIST as u8);
     }
 
-    /// Start figure `i` afresh from where it is: it takes the step it
-    /// wants if it may move, and none if it may not.
+    /// The step figure `i` wants: its player's direction at its speed, or
+    /// none while it may not move.
+    fn wanted(&self, i: usize) -> P {
+        let f = &self.fig[i];
+        if !f.present || !f.alive || !f.moving || !self.may_walk() {
+            return (0, 0);
+        }
+        step_of(f.dir, f.speed())
+    }
+
+    /// Start figure `i` afresh from where it is now, with the step it
+    /// wants; nothing it was asked before now may change it after.
     fn rewalk(&mut self, i: usize) {
         let now = self.t;
-        let may = self.phase != Phase::Countdown;
-        let f = &mut self.fig[i];
-        let d = if f.present && f.alive && may {
-            f.want
-        } else {
-            (0, 0)
-        };
-        f.p = f.pos(now);
-        f.t = now;
-        f.d = d;
-        f.mode = geo::choose(f.p, d);
-        f.mode_end = geo::mode_ends(f.p, d, f.mode).map_or(NEVER, |j| now + j + 1);
-        self.dirty = true;
+        let p = self.fig[i].pos(now);
+        self.set_course(i, now, p);
+        self.fig[i].settled = now;
     }
 
-    /// Stand figure `i` at `p`, whole.
-    fn place(&mut self, i: usize, p: P) {
+    /// Figure `i` is at `p` at `from`, a moment no later than now and no
+    /// earlier than its last course, and wants the step it wants: walk it
+    /// to now.
+    fn set_course(&mut self, i: usize, from: i64, p: P) {
+        let now = self.t;
+        let d = self.wanted(i);
+        self.remember(i, Course { t: from, p, d });
+        let ground = self.ground();
+        let at = ground.walk(p, d, now - from);
+        let f = &mut self.fig[i];
+        f.p = at;
+        f.t = now;
+        f.d = d;
+        f.mode = ground.choose(at, d);
+        f.mode_end = ground
+            .mode_ends(at, d, f.mode)
+            .map_or(NEVER, |j| now + j + 1);
+    }
+
+    /// Stand figure `i` at `p` facing `yaw`.
+    fn place(&mut self, i: usize, p: P, yaw: u16) {
         let now = self.t;
         let f = &mut self.fig[i];
         f.p = p;
         f.t = now;
-        f.mode = Mode::Stay;
-        f.d = (0, 0);
-        f.hp = FULL;
-        f.hp_t = now;
-        f.drain = false;
-        f.last_hit = NOBODY;
+        f.hist_len = 0;
+        f.yaw = yaw;
+        f.pitch = 0;
+        f.scoped = false;
+        f.burst = 0;
+        f.reload_end = NEVER;
+        f.ready = now;
         f.next_shot = now;
+        f.trigger = false;
         self.rewalk(i);
+    }
+
+    /// A figure's arms as at the start of a match, or after it was put out.
+    fn bare(f: &mut Figure) {
+        f.primary = NONE;
+        f.secondary = weapons::PISTOL;
+        f.hand = Slot::Secondary as u8;
+        let p = weapons::get(weapons::PISTOL);
+        f.mag = [0, p.magazine];
+        f.spare = [0, p.spare];
+        f.armour = 0;
+        f.helmet = false;
+    }
+
+    fn start_match(&mut self) {
+        self.matches = self.matches.wrapping_add(1);
+        self.round = 0;
+        self.score = [0; 2];
+        self.losses = [0; 2];
+        self.winner = NOBODY;
+        self.nav.build(self.the_map());
+        for f in self.fig.iter_mut() {
+            f.money = START_MONEY;
+            f.kills = 0;
+            f.deaths = 0;
+            f.alive = false;
+            Self::bare(f);
+        }
+        self.start_round();
+    }
+
+    fn start_round(&mut self) {
+        let now = self.t;
+        self.round = self.round.saturating_add(1);
+        self.phase = Phase::Freeze;
+        self.phase_end = now + FREEZE;
+        self.round_t0 = now;
+        self.winner = NOBODY;
+        let map = self.the_map();
+        for team in 0..2u8 {
+            // The places of the team, dealt anew.
+            let mut order = [0usize, 1, 2, 3, 4];
+            for k in (1..5).rev() {
+                let j = self.below(k as u32 + 1) as usize;
+                order.swap(k, j);
+            }
+            let mut n = 0;
+            for i in 0..SLOTS {
+                let f = &self.fig[i];
+                if !f.present || f.team != team {
+                    continue;
+                }
+                let p = map.spawn(team, order[n % 5]);
+                n += 1;
+                let f = &mut self.fig[i];
+                if !f.alive {
+                    Self::bare(f);
+                }
+                f.alive = true;
+                f.hp = FULL;
+                let face = map.facing(team);
+                self.place(i, p, face);
+                if self.fig[i].bot {
+                    bot::buy(self, i);
+                    self.fig[i].mind.think_at = now + 200 + i64::from(self.below(600));
+                    self.fig[i].mind.foe = NOBODY;
+                    let spots = map.spot_count() as u32;
+                    self.fig[i].mind.goal = self.below(spots) as u8;
+                }
+            }
+        }
+    }
+
+    fn end_round(&mut self, winner: u8, why: u8) {
+        self.phase = Phase::RoundEnd;
+        self.phase_end = self.t + ROUND_END;
+        self.winner = winner;
+        for team in 0..2u8 {
+            let won = winner == team;
+            let pay = if won {
+                self.losses[usize::from(team)] = 0;
+                self.score[usize::from(team)] += 1;
+                WIN_MONEY
+            } else {
+                let streak = u16::from(self.losses[usize::from(team)]);
+                self.losses[usize::from(team)] = self.losses[usize::from(team)].saturating_add(1);
+                (LOSS_MONEY + LOSS_STEP * streak).min(LOSS_MAX)
+            };
+            for f in self.fig.iter_mut() {
+                if f.present && f.team == team {
+                    f.money = f.money.saturating_add(pay).min(MAX_MONEY);
+                }
+            }
+        }
+        for f in self.fig.iter_mut() {
+            f.trigger = false;
+        }
+        self.happened(hap::ROUND, winner, why, 0, (0, 0, 0));
+    }
+
+    fn end_match(&mut self, winner: u8) {
+        self.phase = Phase::MatchEnd;
+        self.phase_end = self.t + MATCH_END;
+        self.winner = winner;
+        self.happened(hap::MATCH, winner, 0, 0, (0, 0, 0));
     }
 
     fn enter_lobby(&mut self) {
         self.phase = Phase::Lobby;
         self.phase_end = NEVER;
-        self.round = 0;
-        self.winner = NOBODY;
         for i in 0..SLOTS {
-            let now = self.t;
-            let f = &mut self.fig[i];
-            if !f.present {
-                continue;
-            }
-            f.score = 0;
-            f.outs = 0;
-            f.in_round = false;
-            f.alive = true;
-            f.hp = FULL;
-            f.hp_t = now;
-            f.drain = false;
-            self.rewalk(i);
-        }
-        self.dirty = true;
-    }
-
-    fn start_countdown(&mut self) {
-        self.phase = Phase::Countdown;
-        self.phase_end = self.t + COUNTDOWN;
-        self.n_shots = 0;
-        let drift = RING_DRIFT as u32 * 2 + 1;
-        self.ring_c = (
-            self.below(drift) as i32 - RING_DRIFT,
-            self.below(drift) as i32 - RING_DRIFT,
-        );
-        // Deal the places.
-        let mut order = [0usize, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-        for i in (1..SLOTS).rev() {
-            let j = self.below(i as u32 + 1) as usize;
-            order.swap(i, j);
-        }
-        let mut next = 0;
-        for i in 0..SLOTS {
-            if !self.fig[i].present {
-                continue;
-            }
-            self.fig[i].in_round = true;
-            self.fig[i].alive = true;
-            self.place(i, spawn(order[next]));
-            next += 1;
-        }
-        self.dirty = true;
-    }
-
-    fn start_play(&mut self) {
-        self.phase = Phase::Play;
-        self.phase_end = NEVER;
-        self.round_t0 = self.t;
-        for i in 0..SLOTS {
+            self.fig[i].trigger = false;
             if self.fig[i].present {
-                self.fig[i].next_shot = self.t;
                 self.rewalk(i);
             }
         }
-        self.dirty = true;
     }
 
-    fn end_round(&mut self) {
-        let now = self.t;
-        self.phase = Phase::RoundEnd;
-        self.phase_end = now + ROUND_END;
-        let mut winner = NOBODY;
-        for (i, f) in self.fig.iter_mut().enumerate() {
-            if !f.present {
-                continue;
-            }
-            // The ring takes nothing after the round.
-            f.hp = f.strength(now);
-            f.hp_t = now;
-            f.drain = false;
-            if f.in_round && f.alive {
-                winner = i as u8;
-            }
-        }
-        if winner != NOBODY {
-            let f = &mut self.fig[winner as usize];
-            f.score = f.score.saturating_add(1);
-        }
-        self.winner = winner;
-        let at = if winner == NOBODY {
-            self.ring_c
-        } else {
-            self.fig[winner as usize].pos(now)
-        };
-        self.happened(hap::ROUND, winner, NOBODY, at);
-    }
-
-    fn end_match(&mut self) {
-        self.phase = Phase::MatchEnd;
-        self.phase_end = self.t + MATCH_END;
-        let best = self
-            .fig
-            .iter()
-            .filter(|f| f.present)
-            .map(|f| f.score)
-            .max()
-            .unwrap_or(0);
-        let mut top = self
-            .fig
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.present && f.score == best);
-        self.winner = match (top.next(), top.next()) {
-            (Some((i, _)), None) => i as u8,
-            _ => NOBODY,
-        };
-        self.happened(hap::MATCH, self.winner, NOBODY, self.ring_c);
-    }
-
-    /// Move the room on to the phase it should be in at this tick.
+    /// Phases that end by themselves, and rounds that end because a team
+    /// is out or the time is up.
     fn settle(&mut self) {
-        loop {
-            let now = self.t;
-            match self.phase {
-                Phase::Lobby if self.present() >= 2 => self.start_countdown(),
-                Phase::Countdown if now >= self.phase_end => {
-                    if self.present() >= 2 {
-                        self.start_play();
-                    } else {
-                        self.enter_lobby();
-                    }
-                }
-                Phase::Play if self.standing() <= 1 => self.end_round(),
-                Phase::RoundEnd if now >= self.phase_end => {
-                    self.round += 1;
-                    if self.round >= ROUNDS {
-                        self.end_match();
-                    } else if self.present() >= 2 {
-                        self.start_countdown();
-                    } else {
-                        self.enter_lobby();
-                    }
-                }
-                Phase::MatchEnd if now >= self.phase_end => self.enter_lobby(),
-                _ => return,
-            }
-        }
-    }
-
-    fn may_fire(&self) -> bool {
-        matches!(self.phase, Phase::Lobby | Phase::Play | Phase::RoundEnd)
-    }
-
-    fn fire(&mut self, i: usize) {
         let now = self.t;
-        let f = &mut self.fig[i];
-        f.next_shot = now + COOLDOWN;
-        let u = geo::step_towards((i32::from(f.aim.0), i32::from(f.aim.1)), SHOT_SPEED);
-        if u == (0, 0) || self.n_shots == MAX_SHOTS {
+        if self.phase != Phase::Lobby && self.people() == 0 {
+            self.enter_lobby();
             return;
         }
-        let q = f.pos(now);
-        let wall = geo::first_blocked(q, u, 1, SHOT).map_or(NEVER, |k| now + k);
-        self.shots[self.n_shots] = Shot {
-            id: self.next_id,
-            owner: i as u8,
-            q,
-            t0: now,
-            u,
-            end: wall.min(now + SHOT_LIFE),
-        };
-        self.n_shots += 1;
-        self.next_id = self.next_id.wrapping_add(1).max(1);
-        self.dirty = true;
-    }
-
-    fn drop_shot(&mut self, at: usize) {
-        self.shots.copy_within(at + 1..self.n_shots, at);
-        self.n_shots -= 1;
-        self.dirty = true;
-    }
-
-    /// The figure a shot at `q` hits: the nearest that stands within
-    /// reach and did not fire it, the lowest place among equals.
-    fn struck(&self, q: P, owner: u8, at: i64) -> Option<usize> {
-        let reach = i64::from(REACH) * i64::from(REACH);
-        let mut best: Option<(i64, usize)> = None;
-        for (i, f) in self.fig.iter().enumerate() {
-            if !f.present || !f.alive || i as u8 == owner {
-                continue;
+        match self.phase {
+            Phase::Lobby => {
+                if self.people() > 0 {
+                    self.start_match();
+                }
             }
-            let d = geo::dist2(q, f.pos(at));
-            if d <= reach && best.is_none_or(|(b, _)| d < b) {
-                best = Some((d, i));
+            Phase::Freeze if now >= self.phase_end => {
+                self.phase = Phase::Play;
+                self.phase_end = now + ROUND_TIME;
+                for i in 0..SLOTS {
+                    if self.fig[i].present {
+                        self.rewalk(i);
+                    }
+                }
             }
+            Phase::Play => {
+                let (a, b) = (self.standing(0), self.standing(1));
+                if a == 0 && self.members(0) > 0 {
+                    self.end_round(1, 0);
+                } else if b == 0 && self.members(1) > 0 {
+                    self.end_round(0, 0);
+                } else if now >= self.phase_end {
+                    let winner = match a.cmp(&b) {
+                        core::cmp::Ordering::Greater => 0,
+                        core::cmp::Ordering::Less => 1,
+                        core::cmp::Ordering::Equal => NOBODY,
+                    };
+                    self.end_round(winner, 1);
+                }
+            }
+            Phase::RoundEnd if now >= self.phase_end => {
+                if let Some(t) = (0..2u8).find(|&t| self.score[usize::from(t)] >= WIN) {
+                    self.end_match(t);
+                } else {
+                    self.start_round();
+                }
+            }
+            Phase::MatchEnd if now >= self.phase_end => {
+                self.map = (self.map + 1) % maps::MAPS.len() as u8;
+                self.start_match();
+            }
+            _ => {}
         }
-        best.map(|(_, i)| i)
     }
 
     /// One millisecond. This is what the rules are; everything else in
     /// the crate is a way of not having to run it.
     ///
-    /// In order: every figure takes its step, the ring finds who is
-    /// outside it, every shot takes its step and hits or is spent, those
-    /// with no strength left are out, those holding the trigger fire, the
-    /// phase moves on, and the bots make up their minds.
+    /// In order: every figure takes its step, reloads end, bots holding
+    /// the trigger fire, the phase moves on, and the bots make up their
+    /// minds.
     pub fn tick(&mut self) {
         let was = self.t;
         let now = was + 1;
         self.t = now;
+        let ground = self.ground();
 
         // Steps. A figure's mode is the walking rule's choice where it
         // stood before the step.
         for f in self.fig.iter_mut() {
-            if !f.present || f.mode == Mode::Stay {
+            // The walking rule chooses as before until `mode_end`, which is
+            // found exactly when the course is set: asking it again before
+            // then would give the same answer.
+            if !f.present || f.mode == Mode::Stay || now < f.mode_end {
                 continue;
             }
             let before = f.pos(was);
-            let mode = geo::choose(before, f.d);
+            let mode = ground.choose(before, f.d);
             if mode != f.mode {
                 f.p = before;
                 f.t = was;
                 f.mode = mode;
-                f.mode_end = geo::mode_ends(before, f.d, mode).map_or(NEVER, |j| was + j + 1);
-                self.dirty = true;
+                f.mode_end = ground
+                    .mode_ends(before, f.d, mode)
+                    .map_or(NEVER, |j| was + j + 1);
             }
         }
 
-        // The ring.
+        // Reloads.
+        for f in self.fig.iter_mut() {
+            if f.reload_end == now {
+                f.reload_end = NEVER;
+                let slot = usize::from(f.hand.min(1));
+                let w = weapons::get(f.weapon());
+                let need = w.magazine.saturating_sub(f.mag[slot]);
+                let take = need.min(f.spare[slot]);
+                f.mag[slot] += take;
+                f.spare[slot] -= take;
+            }
+        }
+
+        // Bots holding the trigger.
         if self.phase == Phase::Play {
             for i in 0..SLOTS {
                 let f = &self.fig[i];
-                if !f.present || !f.alive {
-                    continue;
-                }
-                let out = self.outside(f.pos(now), now);
-                if out != f.drain {
-                    let f = &mut self.fig[i];
-                    f.hp = f.strength(was);
-                    f.hp_t = was;
-                    f.drain = out;
-                    self.dirty = true;
-                }
-            }
-        }
-
-        // Shots.
-        let mut s = 0;
-        while s < self.n_shots {
-            let shot = self.shots[s];
-            let q = shot.pos(now);
-            if now - shot.t0 >= SHOT_LIFE || !geo::free(q, SHOT) {
-                self.drop_shot(s);
-                continue;
-            }
-            if let Some(i) = self.struck(q, shot.owner, now) {
-                if self.phase == Phase::Play {
-                    let f = &mut self.fig[i];
-                    f.hp = f.strength(now) - DAMAGE;
-                    f.hp_t = now;
-                    f.last_hit = shot.owner;
-                }
-                self.happened(hap::HIT, shot.owner, i as u8, q);
-                self.drop_shot(s);
-                continue;
-            }
-            s += 1;
-        }
-
-        // Out.
-        if self.phase == Phase::Play {
-            for i in 0..SLOTS {
-                let f = &self.fig[i];
-                if !f.present || !f.alive || f.strength(now) > 0 {
-                    continue;
-                }
-                // Put out by a shot when the shot was the last thing to
-                // take from it, else by the ring.
-                let by = if f.hp_t == now { f.last_hit } else { NOBODY };
-                let at = f.pos(now);
-                let f = &mut self.fig[i];
-                f.hp = 0;
-                f.hp_t = now;
-                f.drain = false;
-                f.alive = false;
-                if by != NOBODY && self.fig[by as usize].present {
-                    let b = &mut self.fig[by as usize];
-                    b.outs = b.outs.saturating_add(1);
-                }
-                self.rewalk(i);
-                self.happened(hap::OUT, i as u8, by, at);
-            }
-        }
-
-        // Triggers.
-        if self.may_fire() {
-            for i in 0..SLOTS {
-                let f = &self.fig[i];
-                if f.present && f.alive && f.trigger && now >= f.next_shot {
-                    self.fire(i);
+                if f.present && f.bot && f.trigger && self.can_fire(i) && now >= self.fire_at(i) {
+                    let (yaw, pitch) = (f.yaw, f.pitch);
+                    self.fire(i, now, yaw, pitch);
+                    bot::fired(self, i);
                 }
             }
         }
@@ -808,11 +906,26 @@ impl State {
 
         for i in 0..SLOTS {
             let f = &self.fig[i];
-            if f.present && f.bot && now >= f.think_at {
+            if f.present && f.bot && now >= f.mind.think_at {
                 bot::think(self, i);
             }
         }
-        self.commit();
+    }
+
+    /// The first moment figure `i` may fire.
+    fn fire_at(&self, i: usize) -> i64 {
+        let f = &self.fig[i];
+        f.ready.max(f.next_shot)
+    }
+
+    /// Whether figure `i` stands with a weapon that has a round in it
+    /// and is not being reloaded.
+    fn can_fire(&self, i: usize) -> bool {
+        let f = &self.fig[i];
+        let w = weapons::get(f.weapon());
+        f.alive
+            && f.reload_end == NEVER
+            && (w.magazine == 0 || f.mag[usize::from(f.hand.min(1))] > 0)
     }
 
     /// The first tick after the last one run at which anything may
@@ -821,69 +934,35 @@ impl State {
         let t = self.t;
         let soonest = |at: i64| at.max(t + 1);
         let mut next = t + HORIZON;
+        if self.phase == Phase::Lobby {
+            if self.people() > 0 {
+                return t + 1;
+            }
+            // Nothing moves in the lobby but those already walking.
+        }
         if self.phase_end != NEVER {
             next = next.min(soonest(self.phase_end));
         }
-        let (ring_r, ring_loss, ring_left) = self.ring(t);
-        if ring_left != NEVER {
-            next = next.min(t + ring_left);
-        }
         let play = self.phase == Phase::Play;
-        let fire = self.may_fire();
-        for f in self.fig.iter().filter(|f| f.present) {
+        // A team put out between two ticks ends the round at the next.
+        if play && (0..2u8).any(|team| self.standing(team) == 0 && self.members(team) > 0) {
+            return t + 1;
+        }
+        for (i, f) in self.fig.iter().enumerate().filter(|(_, f)| f.present) {
             if f.mode != Mode::Stay {
                 next = next.min(soonest(f.mode_end));
             }
-            if f.bot {
-                next = next.min(soonest(f.think_at));
+            if f.reload_end != NEVER {
+                next = next.min(soonest(f.reload_end));
             }
-            if !f.alive {
-                continue;
-            }
-            if fire && f.trigger {
-                next = next.min(soonest(f.next_shot));
-            }
-            if play && f.drain {
-                // The first ms at which nothing is left.
-                let left = i64::from(f.hp.max(0));
-                let gone = f.hp_t + (left + i64::from(DRAIN) - 1) / i64::from(DRAIN);
-                next = next.min(soonest(gone));
-            }
-        }
-        for s in &self.shots[..self.n_shots] {
-            next = next.min(soonest(s.end));
-        }
-
-        // What depends on where two moving things are: looked for only as
-        // far ahead as the nearest thing found so far.
-        let mut span = next - t;
-        if play {
-            for f in self.fig.iter().filter(|f| f.present && f.alive) {
-                let p = f.pos(t);
-                let dp = (p.0 - self.ring_c.0, p.1 - self.ring_c.1);
-                if let Some(k) =
-                    geo::first_crossing(dp, f.step(), ring_r, ring_loss, f.drain, 1, span)
-                {
-                    span = k;
+            if f.bot && self.phase != Phase::Lobby {
+                next = next.min(soonest(f.mind.think_at));
+                if play && f.trigger && self.can_fire(i) {
+                    next = next.min(soonest(self.fire_at(i)));
                 }
             }
         }
-        for s in &self.shots[..self.n_shots] {
-            let q = s.pos(t);
-            for (i, f) in self.fig.iter().enumerate() {
-                if !f.present || !f.alive || i as u8 == s.owner {
-                    continue;
-                }
-                let p = f.pos(t);
-                let step = f.step();
-                let dp = (q.0 - p.0, q.1 - p.1);
-                let du = (s.u.0 - step.0, s.u.1 - step.1);
-                if let Some(k) = geo::first_within(dp, du, REACH, 1, span) {
-                    span = k;
-                }
-            }
-        }
-        t + span
+        next
     }
 
     /// Bring the room to `now` by running only the ticks at which
@@ -908,155 +987,498 @@ impl State {
         }
     }
 
-    fn free_slot(&self) -> Option<usize> {
-        self.fig.iter().position(|f| !f.present)
+    // ---- what figures do --------------------------------------------------
+
+    /// Where figure `i`'s eye was at `at`.
+    pub fn eye_at(&self, i: usize, at: i64) -> V {
+        let p = self.pos_at(i, at);
+        (i64::from(p.0), i64::from(p.1), shot::EYE)
     }
 
-    fn seat(&mut self, i: usize, bot: bool, name: &[u8]) {
+    /// How far a shot of figure `i` at `at` strays, in 65 536ths of a turn.
+    pub fn spread(&self, i: usize, at: i64) -> i32 {
+        let f = &self.fig[i];
+        let w = weapons::get(f.weapon());
+        let mut s = i32::from(w.spread);
+        if f.weapon() == weapons::SNIPER && f.scoped {
+            s = i32::from(weapons::SCOPED_SPREAD);
+        }
+        let c = f.course_at(at.min(f.t));
+        let step = if at >= f.t { f.step() } else { c.d };
+        let speed = geo::isqrt(i64::from(step.0).pow(2) + i64::from(step.1).pow(2)) as i32;
+        s += i32::from(w.running) * speed.min(w.speed) / w.speed.max(1);
+        s += i32::from(w.burst) * i32::from(f.burst.min(10));
+        s
+    }
+
+    /// One pull of figure `i`'s trigger at `at`, facing `yaw` and `pitch`:
+    /// every shot of it is followed to what it meets first, among the
+    /// solids and the other team's figures where they were at `at`.
+    fn fire(&mut self, i: usize, at: i64, yaw: u16, pitch: i16) {
         let now = self.t;
-        let mut f = Figure::EMPTY;
-        f.present = true;
-        f.bot = bot;
-        let n = name.len().min(NAME);
-        f.name[..n].copy_from_slice(&name[..n]);
-        f.name_len = n as u8;
-        // In the lobby it runs about at once; in a countdown it is in
-        // the round about to begin; in a round it waits for the next.
-        let counting = self.phase == Phase::Countdown;
-        f.alive = self.phase == Phase::Lobby || counting;
-        f.in_round = counting;
-        f.t = now;
-        f.hp_t = now;
-        f.think_at = now;
-        // A starting place nobody stands at.
-        let taken = |s: &State, p: P| s.fig.iter().any(|g| g.present && g.pos(now) == p);
-        let at = (0..SLOTS)
-            .map(|k| spawn((i + k) % SLOTS))
-            .find(|p| !taken(self, *p))
-            .unwrap_or(spawn(i));
-        self.fig[i] = f;
-        self.place(i, at);
-        self.dirty = true;
-    }
-
-    /// The figure at `i` is gone, and what it did goes with it: its shots
-    /// in the air, and the mark it left on whoever it hit last. Whoever
-    /// has the place next fired none of them.
-    fn unseat(&mut self, i: usize) {
-        self.fig[i] = Figure::EMPTY;
-        let mut s = 0;
-        while s < self.n_shots {
-            if usize::from(self.shots[s].owner) == i {
-                self.drop_shot(s);
+        let wid = self.fig[i].weapon();
+        let w = *weapons::get(wid);
+        let slot = usize::from(self.fig[i].hand.min(1));
+        {
+            let f = &mut self.fig[i];
+            if at - f.last_shot > i64::from(w.interval) + weapons::SETTLE_MS {
+                f.burst = 0;
             } else {
-                s += 1;
+                f.burst = (f.burst + 1).min(29);
+            }
+            f.last_shot = at;
+            f.next_shot = at + i64::from(w.interval);
+            f.yaw = yaw;
+            f.pitch = pitch;
+            if w.magazine > 0 {
+                f.mag[slot] -= 1;
             }
         }
-        for f in &mut self.fig {
-            if usize::from(f.last_hit) == i {
-                f.last_hit = NOBODY;
+        let spread = self.spread(i, at);
+        let kick = weapons::kick(&w, self.fig[i].burst);
+        let eye = self.eye_at(i, at);
+        let ground = self.ground();
+        let team = self.fig[i].team;
+        // Where the others stood at `at`.
+        let mut at_pos = [(0i32, 0i32); SLOTS];
+        for (j, slot_pos) in at_pos.iter_mut().enumerate() {
+            let g = &self.fig[j];
+            if j != i && g.present && g.alive && g.team != team {
+                *slot_pos = self.pos_at(j, at);
             }
         }
-        self.dirty = true;
-    }
-
-    /// A player comes in at the tick last run. Its place, or `None` when
-    /// every place is a player's. A bot gives up its place for a player.
-    pub fn join(&mut self, name: &[u8]) -> Option<usize> {
-        let i = match self.free_slot() {
-            Some(i) => i,
-            None => {
-                // A bot gives up its place, and rather one that does not
-                // stand in a round than one that does.
-                let playing = self.phase == Phase::Play;
-                let standing = |f: &Figure| playing && f.alive && f.in_round;
-                let i = self
-                    .fig
-                    .iter()
-                    .rposition(|f| f.bot && !standing(f))
-                    .or_else(|| self.fig.iter().rposition(|f| f.bot))?;
-                self.unseat(i);
-                i
+        let shots = self.fig[i].shots;
+        self.fig[i].shots = shots.wrapping_add(1);
+        let mut struck = [0u16; SLOTS];
+        let mut head = [false; SLOTS];
+        let mut armour_off = [0u16; SLOTS];
+        for pellet in 0..w.pellets {
+            let k = mix(self.seed ^ (i as u64) << 40 ^ u64::from(shots) << 8 ^ u64::from(pellet));
+            let (sx, sy) = weapons::STRAY[(k & 31) as usize];
+            let y = i32::from(yaw) + kick.0 + i32::from(sx) * spread / 1000;
+            let p = i32::from(pitch) + kick.1 + i32::from(sy) * spread / 1000;
+            let p = p.clamp(-i32::from(trig::PITCH_MAX), i32::from(trig::PITCH_MAX));
+            let d = trig::dir(y as u16, p as i16);
+            let wall = shot::ray_ground(&ground, eye, d, i64::from(w.reach)).unwrap_or(Frac::ZERO);
+            let mut best: Option<(Frac, usize, Zone)> = None;
+            for (j, pos) in at_pos.iter().enumerate() {
+                let g = &self.fig[j];
+                if j == i || !g.present || !g.alive || g.team == team {
+                    continue;
+                }
+                if let Some((t, zone)) = shot::ray_figure(eye, d, *pos) {
+                    if t.lt(wall) && best.is_none_or(|(b, _, _)| t.lt(b)) {
+                        best = Some((t, j, zone));
+                    }
+                }
             }
-        };
-        let mut clean = [0u8; NAME];
-        let n = wire::clean_name(name, &mut clean);
-        if n == 0 {
-            let fallback = b"Spelare";
-            self.seat(i, false, fallback);
-        } else {
-            self.seat(i, false, &clean[..n]);
+            let (end, victim) = match best {
+                Some((t, j, zone)) => {
+                    let g = &self.fig[j];
+                    let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet);
+                    struck[j] += u16::from(hp);
+                    armour_off[j] += u16::from(ar);
+                    head[j] |= zone == Zone::Head;
+                    (t, j as u8)
+                }
+                None => (wall, NOBODY),
+            };
+            if pellet < 3 {
+                let e = end.at(eye, d);
+                self.happened(
+                    hap::SHOT,
+                    i as u8,
+                    victim,
+                    wid,
+                    (e.0 as i32, e.1 as i32, e.2 as i32),
+                );
+            }
         }
-        self.settle();
-        self.commit();
-        Some(i)
+        for j in 0..SLOTS {
+            if struck[j] == 0 && armour_off[j] == 0 {
+                continue;
+            }
+            let g = &mut self.fig[j];
+            g.armour = (u16::from(g.armour).saturating_sub(armour_off[j])) as u8;
+            if g.armour == 0 {
+                g.helmet = false;
+            }
+            let hp = u16::from(g.hp).saturating_sub(struck[j]) as u8;
+            g.hp = hp;
+            let p = g.pos(now);
+            self.happened(
+                hap::HIT,
+                i as u8,
+                j as u8,
+                struck[j].min(255) as u8,
+                (p.0, p.1, i32::from(head[j])),
+            );
+            if hp == 0 {
+                self.put_out(j, i, wid, head[j]);
+            } else {
+                bot::hurt(self, j, i);
+            }
+        }
+        // An empty magazine reloads by itself.
+        let f = &self.fig[i];
+        if w.magazine > 0 && f.mag[slot] == 0 && f.spare[slot] > 0 {
+            self.reload(i);
+        }
     }
 
-    /// The player at `i` leaves at the tick last run.
-    pub fn leave(&mut self, i: usize) {
-        if i < SLOTS && self.fig[i].present {
-            self.unseat(i);
-            self.settle();
-            self.commit();
+    fn put_out(&mut self, j: usize, by: usize, weapon: u8, head: bool) {
+        let p = self.fig[j].pos(self.t);
+        {
+            let g = &mut self.fig[j];
+            g.alive = false;
+            g.hp = 0;
+            g.deaths = g.deaths.saturating_add(1);
+            g.trigger = false;
+            g.reload_end = NEVER;
+            g.scoped = false;
         }
+        self.rewalk(j);
+        let reward = weapons::get(weapon).reward;
+        let b = &mut self.fig[by];
+        b.kills = b.kills.saturating_add(1);
+        b.money = b.money.saturating_add(reward).min(MAX_MONEY);
+        self.happened(
+            hap::OUT,
+            by as u8,
+            j as u8,
+            weapon,
+            (p.0, p.1, i32::from(head)),
+        );
     }
 
-    pub(crate) fn set_want(&mut self, i: usize, d: (i16, i16)) {
-        let want = geo::step_towards((i32::from(d.0), i32::from(d.1)), SPEED);
-        if want != self.fig[i].want {
-            self.fig[i].want = want;
+    fn reload(&mut self, i: usize) {
+        let now = self.t;
+        let f = &mut self.fig[i];
+        let w = weapons::get(f.weapon());
+        let slot = usize::from(f.hand.min(1));
+        if !f.alive
+            || w.magazine == 0
+            || f.reload_end != NEVER
+            || f.mag[slot] >= w.magazine
+            || f.spare[slot] == 0
+        {
+            return;
+        }
+        f.reload_end = now + i64::from(w.reload);
+        f.burst = 0;
+        if f.scoped {
+            f.scoped = false;
             self.rewalk(i);
         }
     }
 
-    pub(crate) fn set_aim(&mut self, i: usize, aim: (i16, i16)) {
-        if aim != (0, 0) && aim != self.fig[i].aim {
-            self.fig[i].aim = aim;
-            self.dirty = true;
+    fn take(&mut self, i: usize, slot: u8) {
+        let now = self.t;
+        let f = &mut self.fig[i];
+        let has = match slot {
+            0 => f.primary != NONE,
+            1 => f.secondary != NONE,
+            2 => true,
+            _ => false,
+        };
+        if !f.alive || !has || f.hand == slot {
+            return;
+        }
+        f.hand = slot;
+        f.ready = now + i64::from(weapons::get(f.weapon()).draw);
+        f.reload_end = NEVER;
+        f.burst = 0;
+        f.scoped = false;
+        self.rewalk(i);
+    }
+
+    fn scope(&mut self, i: usize, on: bool) {
+        let f = &mut self.fig[i];
+        let on = on && f.alive && f.weapon() == weapons::SNIPER && f.reload_end == NEVER;
+        if f.scoped != on {
+            f.scoped = on;
+            self.rewalk(i);
         }
     }
 
-    pub(crate) fn set_trigger(&mut self, i: usize, on: bool) {
-        if on != self.fig[i].trigger {
-            self.fig[i].trigger = on;
-            self.dirty = true;
+    /// Whether figure `i` may buy now.
+    pub fn may_buy(&self, i: usize) -> bool {
+        let f = &self.fig[i];
+        let time = match self.phase {
+            Phase::Freeze => true,
+            Phase::Play => self.t < self.round_t0 + BUY_TIME,
+            _ => false,
+        };
+        time && f.alive && self.the_map().may_buy(f.team, f.pos(self.t))
+    }
+
+    /// What `item` costs figure `i`, or `None` when it cannot have it.
+    pub fn price(&self, i: usize, item: u8) -> Option<u16> {
+        let f = &self.fig[i];
+        match item {
+            gear::VEST => (f.armour < FULL).then_some(gear::VEST_PRICE),
+            gear::VEST_HELMET => {
+                if f.armour >= FULL && f.helmet {
+                    None
+                } else if f.armour >= FULL {
+                    Some(gear::HELMET_PRICE)
+                } else {
+                    Some(gear::VEST_HELMET_PRICE)
+                }
+            }
+            1..=6 => {
+                let w = weapons::get(item);
+                let have = match w.slot {
+                    Slot::Primary => f.primary,
+                    _ => f.secondary,
+                };
+                (have != item).then_some(w.price)
+            }
+            _ => None,
         }
     }
 
-    /// What the player at `i` asks for, at the tick last run.
+    pub(crate) fn buy(&mut self, i: usize, item: u8) {
+        if !self.may_buy(i) {
+            return;
+        }
+        let Some(price) = self.price(i, item) else {
+            return;
+        };
+        if self.fig[i].money < price {
+            return;
+        }
+        let now = self.t;
+        let f = &mut self.fig[i];
+        f.money -= price;
+        match item {
+            gear::VEST => f.armour = FULL,
+            gear::VEST_HELMET => {
+                f.armour = FULL;
+                f.helmet = true;
+            }
+            _ => {
+                let w = weapons::get(item);
+                let slot = match w.slot {
+                    Slot::Primary => 0,
+                    _ => 1,
+                };
+                if slot == 0 {
+                    f.primary = item;
+                } else {
+                    f.secondary = item;
+                }
+                f.mag[slot] = w.magazine;
+                f.spare[slot] = w.spare;
+                f.hand = slot as u8;
+                f.ready = now + i64::from(w.draw);
+                f.reload_end = NEVER;
+                f.burst = 0;
+                f.scoped = false;
+                self.rewalk(i);
+            }
+        }
+    }
+
+    /// Figure `i`'s player moves from `at`: the figure is walked from
+    /// where it was then, no earlier than [`LAG`] ago or its last change
+    /// of course that was not its player's.
+    fn moved(&mut self, i: usize, at: i64, dir: u8, moving: bool, walking: bool) {
+        let now = self.t;
+        let from = at.clamp(self.fig[i].settled.max(now - LAG), now);
+        let p = self.pos_at(i, from);
+        let f = &mut self.fig[i];
+        f.dir = dir;
+        f.moving = moving;
+        f.walking = walking;
+        f.settled = from;
+        self.set_course(i, from, p);
+    }
+
+    /// A pull of the trigger at `at` by figure `i`'s player. Its stamp
+    /// says when the player pulled it: shots are spaced by their stamps,
+    /// which may be at most a second old, and each is tested where the
+    /// others were at its stamp, at most [`LAG`] ago.
+    fn pulled(&mut self, i: usize, at: i64, yaw: u16, pitch: i16) {
+        let now = self.t;
+        let f = &self.fig[i];
+        if self.phase != Phase::Play || !f.alive {
+            return;
+        }
+        let stamp = at.min(now);
+        if stamp < now - STAMP_MOST {
+            return;
+        }
+        let w = weapons::get(f.weapon());
+        let slot = usize::from(f.hand.min(1));
+        let loaded = w.magazine == 0 || f.mag[slot] > 0;
+        let spaced = stamp >= f.last_stamp + i64::from(w.interval) - RATE_SLACK;
+        let at = stamp.max(now - LAG);
+        let ready = at >= f.ready - RATE_SLACK;
+        if !loaded || f.reload_end != NEVER || !spaced || !ready {
+            return;
+        }
+        // Never earlier than the last shot, whatever the page's clock says.
+        let at = at.max(f.last_shot);
+        self.fire(i, at, yaw, pitch);
+        self.fig[i].last_stamp = stamp;
+    }
+
+    fn free_slot(&self, team: u8) -> Option<usize> {
+        (0..SLOTS).find(|&i| !self.fig[i].present && i % 2 == usize::from(team))
+    }
+
+    fn seat(&mut self, i: usize, bot: bool, name: &[u8]) {
+        let mut clean = [0u8; NAME];
+        let n = wire::clean_name(name, &mut clean);
+        let team = (i % 2) as u8;
+        let f = &mut self.fig[i];
+        *f = Figure::EMPTY;
+        f.present = true;
+        f.bot = bot;
+        f.team = team;
+        f.name = clean;
+        f.name_len = n as u8;
+        f.alive = false;
+        f.mind.skill = 1;
+        let t = self.t;
+        self.fig[i].p = self.the_map().spawn(team, i / 2);
+        self.fig[i].t = t;
+        self.fig[i].yaw = self.the_map().facing(team);
+        self.rewalk(i);
+        // A figure that comes in while the round has not begun yet stands
+        // in it at once.
+        if self.phase == Phase::Freeze {
+            let p = self.the_map().spawn(team, i / 2);
+            let face = self.the_map().facing(team);
+            let f = &mut self.fig[i];
+            f.alive = true;
+            f.hp = FULL;
+            self.place(i, p, face);
+            if self.fig[i].bot {
+                bot::buy(self, i);
+            }
+        }
+    }
+
+    fn unseat(&mut self, i: usize) {
+        self.fig[i] = Figure::EMPTY;
+    }
+
+    /// Fill both teams with bots to [`TEAM`] while there are people.
+    fn fill(&mut self) {
+        if self.people() == 0 {
+            return;
+        }
+        for i in 0..SLOTS {
+            if !self.fig[i].present {
+                let name = bot::name(i);
+                self.seat(i, true, name);
+                self.fig[i].mind.skill = (self.below(3) + 1) as u8;
+            }
+        }
+    }
+
+    /// A player comes in with `name`: its place, or `None` when the room
+    /// has no place for another person. It goes to the team with fewer
+    /// people, in place of one of its bots.
+    pub fn join(&mut self, name: &[u8]) -> Option<usize> {
+        let people = |s: &State, team: u8| {
+            s.fig
+                .iter()
+                .filter(|f| f.present && !f.bot && f.team == team)
+                .count()
+        };
+        let team = if people(self, 0) <= people(self, 1) {
+            0
+        } else {
+            1
+        };
+        let mut order = [team, 1 - team];
+        if people(self, order[0]) >= TEAM {
+            order.swap(0, 1);
+        }
+        for team in order {
+            let i = self.free_slot(team).or_else(|| {
+                (0..SLOTS).find(|&i| {
+                    let f = &self.fig[i];
+                    f.present && f.bot && f.team == team && !f.alive
+                })
+            });
+            let i = i.or_else(|| {
+                (0..SLOTS).find(|&i| {
+                    let f = &self.fig[i];
+                    f.present && f.bot && f.team == team
+                })
+            });
+            if let Some(i) = i {
+                self.unseat(i);
+                self.seat(i, false, name);
+                self.happened(hap::JOIN, i as u8, team, 0, (0, 0, 0));
+                self.fill();
+                if self.phase == Phase::Lobby {
+                    self.settle();
+                }
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// The player at `i` leaves; a bot takes the place while others play.
+    pub fn leave(&mut self, i: usize) {
+        if i >= SLOTS || !self.fig[i].present || self.fig[i].bot {
+            return;
+        }
+        self.unseat(i);
+        self.happened(hap::LEAVE, i as u8, 0, 0, (0, 0, 0));
+        if self.people() == 0 {
+            for k in 0..SLOTS {
+                self.unseat(k);
+            }
+            self.enter_lobby();
+        } else {
+            self.fill();
+        }
+    }
+
+    /// What player `i` asks for, taken at the room's present moment.
     pub fn input(&mut self, i: usize, input: Input) {
         if i >= SLOTS || !self.fig[i].present || self.fig[i].bot {
             return;
         }
-        match input {
-            Input::Move { seq, d } => {
-                self.fig[i].ack = seq;
-                self.set_want(i, d);
+        if let Some(seq) = input.seq() {
+            if !newer(seq, self.fig[i].ack) {
+                return;
             }
-            Input::Aim(x, y) => self.set_aim(i, (x, y)),
-            Input::Trigger { on, aim } => {
-                self.set_aim(i, aim);
-                self.set_trigger(i, on);
-            }
-            Input::AddBot => {
-                if let Some(b) = self.free_slot() {
-                    let name = bot::name(b);
-                    self.seat(b, true, name);
-                    self.fig[b].think_at = self.t + 1;
-                    self.settle();
-                }
-            }
-            Input::RemoveBot => {
-                // One that stands in a round is not taken out of it by a
-                // key: that would be a way to decide the round.
-                let playing = self.phase == Phase::Play;
-                let standing = |f: &Figure| playing && f.alive && f.in_round;
-                if let Some(b) = self.fig.iter().rposition(|f| f.bot && !standing(f)) {
-                    self.unseat(b);
-                    self.settle();
-                }
-            }
+            self.fig[i].ack = seq;
         }
-        self.commit();
+        match input {
+            Input::Move {
+                t,
+                dir,
+                moving,
+                walking,
+                ..
+            } => self.moved(i, t, dir, moving, walking),
+            Input::Aim { yaw, pitch } => {
+                let f = &mut self.fig[i];
+                f.yaw = yaw;
+                f.pitch = pitch.clamp(-trig::PITCH_MAX, trig::PITCH_MAX);
+            }
+            Input::Shot { t, yaw, pitch, .. } => self.pulled(i, t, yaw, pitch),
+            Input::Reload { .. } => self.reload(i),
+            Input::Hand { slot, .. } => self.take(i, slot),
+            Input::Scope { on, .. } => self.scope(i, on),
+            Input::Buy { item, .. } => self.buy(i, item),
+        }
     }
+
+    /// The weapons in the game, for the page.
+    pub fn weapons() -> &'static [weapons::Weapon] {
+        &WEAPONS
+    }
+
+    /// Units in a metre.
+    pub const METRE: i32 = M;
 }

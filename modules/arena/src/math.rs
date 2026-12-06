@@ -12,22 +12,12 @@ pub type V3 = [f32; 3];
 /// (SPEC-D.5.4): the last column moves.
 pub type M34 = [f32; 12];
 
-pub fn sqrt(v: f32) -> f32 {
-    libm::sqrtf(v.max(0.0))
-}
-
 pub fn sin(v: f32) -> f32 {
     libm::sinf(v)
 }
 
 pub fn cos(v: f32) -> f32 {
     libm::cosf(v)
-}
-
-/// The angle of the direction (`x`, `z`) from straight ahead, turning to
-/// the right: 0 is +z, a quarter turn is +x.
-pub fn heading(x: f32, z: f32) -> f32 {
-    libm::atan2f(x, z)
 }
 
 /// `a · b`: `b` first, then `a`.
@@ -67,13 +57,4 @@ pub fn turn_x(a: f32) -> M34 {
 pub fn turn_y(a: f32) -> M34 {
     let (s, c) = (sin(a), cos(a));
     [c, 0.0, s, 0.0, 0.0, 1.0, 0.0, 0.0, -s, 0.0, c, 0.0]
-}
-
-/// The point `p` as `m` places it.
-pub fn place(m: &M34, p: V3) -> V3 {
-    [
-        m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3],
-        m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
-        m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11],
-    ]
 }

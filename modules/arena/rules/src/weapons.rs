@@ -1,0 +1,350 @@
+//! What can be bought and carried, and what each thing does.
+//!
+//! The numbers follow the kind of game Arena is modelled on: a rifle kills
+//! with one shot to an unprotected head and four to the body, a pistol
+//! needs more, the heavy rifle kills with one shot to the body, and every
+//! weapon is accurate standing still and much less so running. The names
+//! are plain words, not those of any real weapon.
+
+use crate::geo::M;
+
+/// Where a weapon is carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Slot {
+    /// The one long weapon a figure may carry.
+    Primary = 0,
+    /// The pistol.
+    Secondary = 1,
+    /// The knife, always carried.
+    Knife = 2,
+}
+
+/// A weapon's numbers. Angles are in 65 536ths of a turn (`crate::trig`),
+/// speeds in units a millisecond, times in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Weapon {
+    pub name: &'static str,
+    pub slot: Slot,
+    pub price: u16,
+    /// What a shot does to the body, before armour and distance.
+    pub damage: u16,
+    /// Shots in one pull: more than one for the shotgun.
+    pub pellets: u8,
+    /// How much of the damage goes through armour, in thousandths.
+    pub through_armour: u16,
+    /// What a metre of distance takes off the damage, in thousandths of
+    /// it; never below `FLOOR` thousandths in all.
+    pub falloff: u16,
+    /// The farthest a shot reaches.
+    pub reach: i32,
+    /// From one shot to the next.
+    pub interval: u16,
+    /// It fires while the trigger is held.
+    pub automatic: bool,
+    pub magazine: u8,
+    /// Rounds carried besides the magazine when bought.
+    pub spare: u8,
+    pub reload: u16,
+    /// From taking it out to being able to fire.
+    pub draw: u16,
+    /// Running speed with it in hand.
+    pub speed: i32,
+    /// How far a shot may stray standing still.
+    pub spread: u16,
+    /// More at full speed.
+    pub running: u16,
+    /// More for each shot in a burst, up to ten.
+    pub burst: u16,
+    /// How hard each shot of a burst throws the aim, in sixteenths of the
+    /// pattern ([`KICK`]).
+    pub kick: u8,
+    /// Money for putting someone out with it.
+    pub reward: u16,
+}
+
+/// The least of the damage distance leaves, in thousandths.
+pub const FLOOR: i32 = 350;
+
+/// Equipment that is not a weapon.
+pub mod gear {
+    /// A vest: 100 armour.
+    pub const VEST: u8 = 100;
+    /// A vest and a helmet.
+    pub const VEST_HELMET: u8 = 101;
+    pub const VEST_PRICE: u16 = 650;
+    pub const VEST_HELMET_PRICE: u16 = 1000;
+    /// A helmet alone, with a vest already on.
+    pub const HELMET_PRICE: u16 = 350;
+}
+
+const fn m(tenths: i32) -> i32 {
+    tenths * (M / 10)
+}
+
+/// Every weapon, by number. 0 is the knife, 1 the pistol each figure
+/// starts with.
+pub const WEAPONS: [Weapon; 7] = [
+    Weapon {
+        name: "Kniv",
+        slot: Slot::Knife,
+        price: 0,
+        damage: 40,
+        pellets: 1,
+        through_armour: 850,
+        falloff: 0,
+        reach: m(17),
+        interval: 450,
+        automatic: true,
+        magazine: 0,
+        spare: 0,
+        reload: 0,
+        draw: 300,
+        speed: 400,
+        spread: 0,
+        running: 0,
+        burst: 0,
+        kick: 0,
+        reward: 1500,
+    },
+    Weapon {
+        name: "Pistol",
+        slot: Slot::Secondary,
+        price: 200,
+        damage: 30,
+        pellets: 1,
+        through_armour: 470,
+        falloff: 22,
+        reach: m(1500),
+        interval: 150,
+        automatic: false,
+        magazine: 20,
+        spare: 100,
+        reload: 2200,
+        draw: 450,
+        speed: 384,
+        spread: 70,
+        running: 420,
+        burst: 40,
+        kick: 6,
+        reward: 300,
+    },
+    Weapon {
+        name: "Tung pistol",
+        slot: Slot::Secondary,
+        price: 700,
+        damage: 53,
+        pellets: 1,
+        through_armour: 930,
+        falloff: 12,
+        reach: m(2000),
+        interval: 225,
+        automatic: false,
+        magazine: 7,
+        spare: 35,
+        reload: 2200,
+        draw: 450,
+        speed: 376,
+        spread: 50,
+        running: 600,
+        burst: 90,
+        kick: 14,
+        reward: 300,
+    },
+    Weapon {
+        name: "K-pist",
+        slot: Slot::Primary,
+        price: 1250,
+        damage: 26,
+        pellets: 1,
+        through_armour: 600,
+        falloff: 16,
+        reach: m(1500),
+        interval: 75,
+        automatic: true,
+        magazine: 30,
+        spare: 120,
+        reload: 2100,
+        draw: 500,
+        speed: 384,
+        spread: 120,
+        running: 210,
+        burst: 18,
+        kick: 6,
+        reward: 600,
+    },
+    Weapon {
+        name: "Hagelgevär",
+        slot: Slot::Primary,
+        price: 1050,
+        damage: 24,
+        pellets: 9,
+        through_armour: 500,
+        falloff: 45,
+        reach: m(400),
+        interval: 880,
+        automatic: false,
+        magazine: 8,
+        spare: 32,
+        reload: 2500,
+        draw: 600,
+        speed: 352,
+        spread: 560,
+        running: 180,
+        burst: 0,
+        kick: 20,
+        reward: 900,
+    },
+    Weapon {
+        name: "Karbin",
+        slot: Slot::Primary,
+        price: 2700,
+        damage: 35,
+        pellets: 1,
+        through_armour: 775,
+        falloff: 4,
+        reach: m(3000),
+        interval: 100,
+        automatic: true,
+        magazine: 30,
+        spare: 90,
+        reload: 2400,
+        draw: 600,
+        speed: 346,
+        spread: 20,
+        running: 760,
+        burst: 22,
+        kick: 16,
+        reward: 300,
+    },
+    Weapon {
+        name: "Prickskyttegevär",
+        slot: Slot::Primary,
+        price: 4750,
+        damage: 115,
+        pellets: 1,
+        through_armour: 975,
+        falloff: 1,
+        reach: m(4000),
+        interval: 1460,
+        automatic: false,
+        magazine: 5,
+        spare: 30,
+        reload: 3600,
+        draw: 800,
+        speed: 320,
+        spread: 900,
+        running: 1200,
+        burst: 0,
+        kick: 30,
+        reward: 100,
+    },
+];
+
+pub const KNIFE: u8 = 0;
+pub const PISTOL: u8 = 1;
+pub const HEAVY_PISTOL: u8 = 2;
+pub const SMG: u8 = 3;
+pub const SHOTGUN: u8 = 4;
+pub const RIFLE: u8 = 5;
+pub const SNIPER: u8 = 6;
+/// No weapon in a slot.
+pub const NONE: u8 = 255;
+
+/// Spread with the scope up, for the weapon that has one.
+pub const SCOPED_SPREAD: u16 = 6;
+/// Running speed with the scope up, in thousandths.
+pub const SCOPED_SPEED: i32 = 520;
+/// Walking speed, in thousandths of running.
+pub const WALK_SPEED: i32 = 520;
+
+/// A weapon by number, the knife for anything else.
+pub fn get(id: u8) -> &'static Weapon {
+    WEAPONS.get(usize::from(id)).unwrap_or(&WEAPONS[0])
+}
+
+/// The way a burst throws the aim: for each shot of it, how far up and
+/// to the side, in 65 536ths of a turn at a `kick` of 16. It climbs for
+/// the first ten shots and then wanders left and right.
+pub const KICK: [(i16, i16); 30] = [
+    (0, 0),
+    (0, 70),
+    (4, 150),
+    (-6, 235),
+    (8, 320),
+    (-10, 395),
+    (-28, 455),
+    (-50, 500),
+    (-66, 530),
+    (-60, 550),
+    (-30, 560),
+    (14, 566),
+    (56, 570),
+    (84, 572),
+    (90, 574),
+    (64, 576),
+    (20, 578),
+    (-28, 580),
+    (-70, 582),
+    (-92, 584),
+    (-80, 586),
+    (-40, 588),
+    (10, 590),
+    (52, 592),
+    (80, 594),
+    (78, 596),
+    (44, 598),
+    (0, 600),
+    (-44, 602),
+    (-70, 604),
+];
+
+/// How far the `n`th shot of a burst throws the aim, as yaw and pitch.
+pub fn kick(w: &Weapon, n: u8) -> (i32, i32) {
+    let (x, y) = KICK[usize::from(n).min(KICK.len() - 1)];
+    (
+        i32::from(x) * i32::from(w.kick) / 16,
+        i32::from(y) * i32::from(w.kick) / 16,
+    )
+}
+
+/// A burst is over when the next shot comes this much later than the
+/// weapon could have fired it.
+pub const SETTLE_MS: i64 = 260;
+
+/// Points in the round of radius 1000, for where a shot strays: the same
+/// table on the server and the page.
+pub const STRAY: [(i16, i16); 32] = [
+    (0, 0),
+    (412, -118),
+    (-305, 377),
+    (156, 689),
+    (-702, -215),
+    (880, 301),
+    (-118, -553),
+    (534, -640),
+    (-460, 760),
+    (231, 241),
+    (-938, 102),
+    (690, 512),
+    (-36, 960),
+    (-603, -480),
+    (318, -905),
+    (944, -144),
+    (-215, -118),
+    (-760, 336),
+    (120, -312),
+    (586, 98),
+    (-410, -830),
+    (802, -470),
+    (-980, -120),
+    (40, 470),
+    (-560, 120),
+    (360, 860),
+    (-140, -980),
+    (660, -230),
+    (-330, 590),
+    (850, 470),
+    (-860, -470),
+    (260, -620),
+];

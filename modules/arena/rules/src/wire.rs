@@ -1,38 +1,45 @@
 //! What a page and its room say to each other, as bytes.
 //!
-//! A page's question is the revision it already has and then what its
-//! player asks for; the room's answer is a few numbers for that player and,
-//! when the page's revision is not the room's, the world. Little-endian,
-//! times as `u32` milliseconds since the room opened. A world says where
-//! things were and how they move, not where they are: the page works out
-//! the rest for whatever moment it draws.
+//! A page's question is where its player looks and then what the player
+//! asks for that the room has not taken yet ([`Input`], each with its
+//! number). The room's answer is the whole room as the player may see it:
+//! where each figure was and how it walks, not where it is, so the page
+//! works out the rest for whatever moment it draws; and the latest
+//! happenings. Little-endian, times as `u32` milliseconds since the room
+//! opened.
 
 use crate::geo::P;
-use crate::{Input, Phase, State, DRAIN, HAPS, MAX_SHOTS, NAME, NOBODY, SLOTS};
+use crate::{Course, Hap, Input, Phase, State, HAPS, NAME, NOBODY, SLOTS};
 
-/// The version of the answer's layout, its first byte.
-pub const VERSION: u8 = 1;
+/// The version of both layouts, their first byte.
+pub const VERSION: u8 = 2;
 /// The most bytes an answer has.
 pub const MAX_VIEW: usize = 4096;
 /// The most bytes of a question that are read.
-pub const MAX_ASK: usize = 256;
+pub const MAX_ASK: usize = 480;
+/// Happenings an answer carries: the latest.
+pub const VIEW_HAPS: usize = 24;
 
 const NEVER32: u32 = u32::MAX;
 
 pub mod ask {
     pub const MOVE: u8 = 1;
-    pub const AIM: u8 = 2;
-    pub const TRIGGER: u8 = 3;
-    pub const ADD_BOT: u8 = 4;
-    pub const REMOVE_BOT: u8 = 5;
+    pub const SHOT: u8 = 2;
+    pub const RELOAD: u8 = 3;
+    pub const HAND: u8 = 4;
+    pub const SCOPE: u8 = 5;
+    pub const BUY: u8 = 6;
 }
 
 pub mod flag {
     pub const ALIVE: u8 = 1;
     pub const BOT: u8 = 2;
-    pub const IN_ROUND: u8 = 4;
-    pub const DRAIN: u8 = 8;
-    pub const TRIGGER: u8 = 16;
+    pub const TEAM: u8 = 4;
+    pub const SCOPED: u8 = 8;
+    pub const RELOADING: u8 = 16;
+    pub const HELMET: u8 = 32;
+    pub const WALKING: u8 = 64;
+    pub const MOVING: u8 = 128;
 }
 
 /// A name as the room keeps it: at most [`NAME`] bytes of letters,
@@ -60,383 +67,352 @@ pub fn clean_name(name: &[u8], out: &mut [u8; NAME]) -> usize {
     n
 }
 
-struct Out<'a> {
-    buf: &'a mut [u8],
-    n: usize,
+fn time32(t: i64) -> u32 {
+    if t == i64::MAX {
+        NEVER32
+    } else {
+        t.clamp(0, i64::from(NEVER32 - 1)) as u32
+    }
 }
 
-impl Out<'_> {
-    fn bytes(&mut self, b: &[u8]) {
+fn time64(t: u32) -> i64 {
+    if t == NEVER32 {
+        i64::MAX
+    } else {
+        i64::from(t)
+    }
+}
+
+/// Writes little-endian numbers into a buffer, and notes when it is full.
+pub struct Out<'a> {
+    buf: &'a mut [u8],
+    pub n: usize,
+    pub full: bool,
+}
+
+impl<'a> Out<'a> {
+    pub fn new(buf: &'a mut [u8]) -> Self {
+        Out {
+            buf,
+            n: 0,
+            full: false,
+        }
+    }
+
+    pub fn bytes(&mut self, b: &[u8]) {
+        if self.n + b.len() > self.buf.len() {
+            self.full = true;
+            return;
+        }
         self.buf[self.n..self.n + b.len()].copy_from_slice(b);
         self.n += b.len();
     }
-    fn u8(&mut self, v: u8) {
+
+    pub fn u8(&mut self, v: u8) {
         self.bytes(&[v]);
     }
-    fn u16(&mut self, v: u16) {
+    pub fn u16(&mut self, v: u16) {
         self.bytes(&v.to_le_bytes());
     }
-    fn i16(&mut self, v: i16) {
+    pub fn i16(&mut self, v: i16) {
         self.bytes(&v.to_le_bytes());
     }
-    fn u32(&mut self, v: u32) {
+    pub fn u32(&mut self, v: u32) {
         self.bytes(&v.to_le_bytes());
     }
-    fn i32(&mut self, v: i32) {
+    pub fn i32(&mut self, v: i32) {
         self.bytes(&v.to_le_bytes());
-    }
-    fn time(&mut self, t: i64) {
-        self.u32(if t == i64::MAX { NEVER32 } else { t as u32 });
-    }
-    fn point(&mut self, p: P) {
-        self.i32(p.0);
-        self.i32(p.1);
-    }
-    fn step(&mut self, p: P) {
-        self.i16(p.0 as i16);
-        self.i16(p.1 as i16);
     }
 }
 
-struct In<'a> {
+/// Reads what [`Out`] writes; `None` past the end.
+pub struct In<'a> {
     buf: &'a [u8],
-    n: usize,
+    at: usize,
 }
 
-impl In<'_> {
-    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
-        let b = self.buf.get(self.n..self.n + N)?;
-        self.n += N;
-        b.try_into().ok()
+impl<'a> In<'a> {
+    pub fn new(buf: &'a [u8]) -> Self {
+        In { buf, at: 0 }
     }
-    fn u8(&mut self) -> Option<u8> {
-        self.take::<1>().map(|b| b[0])
+
+    pub fn bytes(&mut self, n: usize) -> Option<&'a [u8]> {
+        let b = self.buf.get(self.at..self.at + n)?;
+        self.at += n;
+        Some(b)
     }
-    fn u16(&mut self) -> Option<u16> {
-        self.take().map(u16::from_le_bytes)
+    pub fn u8(&mut self) -> Option<u8> {
+        Some(self.bytes(1)?[0])
     }
-    fn i16(&mut self) -> Option<i16> {
-        self.take().map(i16::from_le_bytes)
+    pub fn u16(&mut self) -> Option<u16> {
+        Some(u16::from_le_bytes(self.bytes(2)?.try_into().ok()?))
     }
-    fn u32(&mut self) -> Option<u32> {
-        self.take().map(u32::from_le_bytes)
+    pub fn i16(&mut self) -> Option<i16> {
+        Some(i16::from_le_bytes(self.bytes(2)?.try_into().ok()?))
     }
-    fn i32(&mut self) -> Option<i32> {
-        self.take().map(i32::from_le_bytes)
+    pub fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.bytes(4)?.try_into().ok()?))
     }
-    fn time(&mut self) -> Option<i64> {
-        self.u32()
-            .map(|t| if t == NEVER32 { i64::MAX } else { i64::from(t) })
+    pub fn i32(&mut self) -> Option<i32> {
+        Some(i32::from_le_bytes(self.bytes(4)?.try_into().ok()?))
     }
-    fn point(&mut self) -> Option<P> {
-        Some((self.i32()?, self.i32()?))
-    }
-    fn step(&mut self) -> Option<P> {
-        Some((i32::from(self.i16()?), i32::from(self.i16()?)))
+    pub fn done(&self) -> bool {
+        self.at == self.buf.len()
     }
 }
 
-/// Write a question: the revision the page has, then what its player
-/// asks for. The count of bytes written; `out` holds 4 and 7 for each
-/// input at least.
-pub fn write_ask(have: u32, inputs: &[Input], out: &mut [u8]) -> usize {
-    let mut o = Out { buf: out, n: 0 };
-    o.u32(have);
+/// Write a question: where the player looks, then the inputs.
+pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
+    let mut w = Out::new(out);
+    w.u8(VERSION);
+    w.u16(aim.0);
+    w.i16(aim.1);
+    let mut count = 0u8;
+    let count_at = w.n;
+    w.u8(0);
     for input in inputs {
+        let before = w.n;
         match *input {
-            Input::Move { seq, d } => {
-                o.u8(ask::MOVE);
-                o.u16(seq);
-                o.i16(d.0);
-                o.i16(d.1);
+            Input::Move {
+                seq,
+                t,
+                dir,
+                moving,
+                walking,
+            } => {
+                w.u8(ask::MOVE);
+                w.u16(seq);
+                w.u32(time32(t));
+                w.u8(dir);
+                w.u8(u8::from(moving) | u8::from(walking) << 1);
             }
-            Input::Aim(x, y) => {
-                o.u8(ask::AIM);
-                o.i16(x);
-                o.i16(y);
+            Input::Shot { seq, t, yaw, pitch } => {
+                w.u8(ask::SHOT);
+                w.u16(seq);
+                w.u32(time32(t));
+                w.u16(yaw);
+                w.i16(pitch);
             }
-            Input::Trigger { on, aim } => {
-                o.u8(ask::TRIGGER);
-                o.u8(on as u8);
-                o.i16(aim.0);
-                o.i16(aim.1);
+            Input::Reload { seq } => {
+                w.u8(ask::RELOAD);
+                w.u16(seq);
             }
-            Input::AddBot => o.u8(ask::ADD_BOT),
-            Input::RemoveBot => o.u8(ask::REMOVE_BOT),
+            Input::Hand { seq, slot } => {
+                w.u8(ask::HAND);
+                w.u16(seq);
+                w.u8(slot);
+            }
+            Input::Scope { seq, on } => {
+                w.u8(ask::SCOPE);
+                w.u16(seq);
+                w.u8(u8::from(on));
+            }
+            Input::Buy { seq, item } => {
+                w.u8(ask::BUY);
+                w.u16(seq);
+                w.u8(item);
+            }
+            Input::Aim { .. } => continue,
+        }
+        if w.full {
+            // What does not fit is asked next time.
+            w.full = false;
+            w.n = before;
+            break;
+        }
+        count += 1;
+        if count == u8::MAX {
+            break;
         }
     }
-    o.n
+    let n = w.n;
+    if n > count_at {
+        out[count_at] = count;
+    }
+    n
 }
 
-/// Read a question: the revision the page has, and each input in turn
-/// to `each`. Reading stops at the first byte that is not understood.
-pub fn read_ask(bytes: &[u8], mut each: impl FnMut(Input)) -> u32 {
-    let mut i = In {
-        buf: &bytes[..bytes.len().min(MAX_ASK)],
-        n: 0,
+/// Read a question and hand each input to `apply`, the aim last. False
+/// when it is not a question of this version; what was read up to a
+/// fault has been applied.
+pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
+    let mut r = In::new(buf);
+    let Some(VERSION) = r.u8() else {
+        return false;
     };
-    let Some(have) = i.u32() else {
-        return 0;
+    let (Some(yaw), Some(pitch), Some(count)) = (r.u16(), r.i16(), r.u8()) else {
+        return false;
     };
-    let next = |i: &mut In<'_>| -> Option<Input> {
-        Some(match i.u8()? {
-            ask::MOVE => Input::Move {
-                seq: i.u16()?,
-                d: (i.i16()?, i.i16()?),
-            },
-            ask::AIM => Input::Aim(i.i16()?, i.i16()?),
-            ask::TRIGGER => Input::Trigger {
-                on: i.u8()? != 0,
-                aim: (i.i16()?, i.i16()?),
-            },
-            ask::ADD_BOT => Input::AddBot,
-            ask::REMOVE_BOT => Input::RemoveBot,
-            _ => return None,
-        })
-    };
-    while let Some(input) = next(&mut i) {
-        each(input);
-    }
-    have
-}
-
-/// Write the answer for the player at `you` who has revision `have`.
-/// The count of bytes written; `out` holds [`MAX_VIEW`].
-pub fn write_view(s: &State, you: u8, have: u32, out: &mut [u8]) -> usize {
-    let now = s.t;
-    let mut o = Out { buf: out, n: 0 };
-    let fresh = have != s.rev;
-    o.u8(VERSION);
-    o.u8(you);
-    o.u8(fresh as u8);
-    o.u16(s.fig.get(you as usize).map_or(0, |f| f.ack));
-    o.time(now);
-    o.u32(s.rev);
-    if !fresh {
-        return o.n;
-    }
-    o.u8(s.phase as u8);
-    o.u8(s.round);
-    o.u8(s.winner);
-    o.time(s.phase_end);
-    let (r, loss, left) = s.ring(now);
-    o.point(s.ring_c);
-    o.u32(r as u32);
-    o.u16(loss as u16);
-    o.time(if left == i64::MAX { left } else { now + left });
-
-    o.u8(s.present() as u8);
-    for (i, f) in s.fig.iter().enumerate().filter(|(_, f)| f.present) {
-        o.u8(i as u8);
-        let mut flags = 0;
-        for (on, bit) in [
-            (f.alive, flag::ALIVE),
-            (f.bot, flag::BOT),
-            (f.in_round, flag::IN_ROUND),
-            (f.drain, flag::DRAIN),
-            (f.trigger, flag::TRIGGER),
-        ] {
-            if on {
-                flags |= bit;
+    for _ in 0..count {
+        let Some(kind) = r.u8() else {
+            return false;
+        };
+        let Some(seq) = r.u16() else {
+            return false;
+        };
+        let input = match kind {
+            ask::MOVE => {
+                let (Some(t), Some(dir), Some(flags)) = (r.u32(), r.u8(), r.u8()) else {
+                    return false;
+                };
+                Input::Move {
+                    seq,
+                    t: time64(t),
+                    dir,
+                    moving: flags & 1 != 0,
+                    walking: flags & 2 != 0,
+                }
             }
-        }
-        o.u8(flags);
-        o.u8(f.score);
-        o.u8(f.outs);
-        o.u8(f.name_len);
-        o.bytes(&f.name[..f.name_len as usize]);
-        o.i32(f.hp);
-        o.time(f.hp_t);
-        o.point(f.p);
-        o.time(f.t);
-        o.step(f.step());
-        o.i16(f.aim.0);
-        o.i16(f.aim.1);
+            ask::SHOT => {
+                let (Some(t), Some(yaw), Some(pitch)) = (r.u32(), r.u16(), r.i16()) else {
+                    return false;
+                };
+                Input::Shot {
+                    seq,
+                    t: time64(t),
+                    yaw,
+                    pitch,
+                }
+            }
+            ask::RELOAD => Input::Reload { seq },
+            ask::HAND => match r.u8() {
+                Some(slot) => Input::Hand { seq, slot },
+                None => return false,
+            },
+            ask::SCOPE => match r.u8() {
+                Some(on) => Input::Scope { seq, on: on != 0 },
+                None => return false,
+            },
+            ask::BUY => match r.u8() {
+                Some(item) => Input::Buy { seq, item },
+                None => return false,
+            },
+            _ => return false,
+        };
+        apply(input);
     }
-    o.u8(s.n_shots as u8);
-    for shot in &s.shots[..s.n_shots] {
-        o.u16(shot.id);
-        o.u8(shot.owner);
-        o.point(shot.q);
-        o.time(shot.t0);
-        o.step(shot.u);
-        o.time(shot.end);
-    }
-    o.u32(s.hap_seq);
-    let n = (s.hap_seq as usize).min(HAPS);
-    o.u8(n as u8);
-    for k in (s.hap_seq as usize - n)..s.hap_seq as usize {
-        let h = &s.haps[k % HAPS];
-        o.time(h.t);
-        o.u8(h.kind);
-        o.u8(h.a);
-        o.u8(h.b);
-        o.point(h.at);
-    }
-    o.n
+    apply(Input::Aim { yaw, pitch });
+    r.done()
 }
 
-/// A figure as a page is told of it.
+/// One figure as an answer gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FigureView {
-    pub slot: u8,
+    pub present: bool,
     pub flags: u8,
-    pub score: u8,
-    pub outs: u8,
     pub name: [u8; NAME],
     pub name_len: u8,
-    pub hp: i32,
-    pub hp_t: i64,
-    pub p: P,
-    pub t: i64,
-    pub step: P,
-    pub aim: (i16, i16),
+    pub hp: u8,
+    pub armour: u8,
+    pub money: u16,
+    pub kills: u8,
+    pub deaths: u8,
+    pub primary: u8,
+    pub secondary: u8,
+    pub hand: u8,
+    pub yaw: u16,
+    pub pitch: i16,
+    pub course: Course,
+    pub dir: u8,
 }
 
 impl FigureView {
-    const EMPTY: FigureView = FigureView {
-        slot: NOBODY,
+    pub const EMPTY: FigureView = FigureView {
+        present: false,
         flags: 0,
-        score: 0,
-        outs: 0,
         name: [0; NAME],
         name_len: 0,
         hp: 0,
-        hp_t: 0,
-        p: (0, 0),
-        t: 0,
-        step: (0, 0),
-        aim: (0, 1),
+        armour: 0,
+        money: 0,
+        kills: 0,
+        deaths: 0,
+        primary: crate::weapons::NONE,
+        secondary: crate::weapons::NONE,
+        hand: 2,
+        yaw: 0,
+        pitch: 0,
+        course: Course {
+            t: 0,
+            p: (0, 0),
+            d: (0, 0),
+        },
+        dir: 0,
     };
 
-    pub fn is(&self, bit: u8) -> bool {
-        self.flags & bit != 0
+    pub fn has(&self, f: u8) -> bool {
+        self.flags & f != 0
     }
-
-    /// Where it is at `at`, if nothing has changed since the view.
-    pub fn pos(&self, at: i64) -> P {
-        let k = (at - self.t).max(0);
-        (
-            self.p.0 + (i64::from(self.step.0) * k) as i32,
-            self.p.1 + (i64::from(self.step.1) * k) as i32,
-        )
+    pub fn alive(&self) -> bool {
+        self.has(flag::ALIVE)
     }
-
-    /// Its strength at `at`, never below nothing.
-    pub fn strength(&self, at: i64) -> i32 {
-        if self.is(flag::DRAIN) {
-            (i64::from(self.hp) - i64::from(DRAIN) * (at - self.hp_t).max(0)).max(0) as i32
-        } else {
-            self.hp.max(0)
+    pub fn team(&self) -> u8 {
+        u8::from(self.has(flag::TEAM))
+    }
+    pub fn name(&self) -> &str {
+        core::str::from_utf8(&self.name[..usize::from(self.name_len)]).unwrap_or("")
+    }
+    /// The weapon in its hand.
+    pub fn weapon(&self) -> u8 {
+        match self.hand {
+            0 => self.primary,
+            1 => self.secondary,
+            _ => crate::weapons::KNIFE,
         }
     }
-
-    pub fn name(&self) -> &str {
-        core::str::from_utf8(&self.name[..self.name_len as usize]).unwrap_or("")
-    }
 }
 
-/// A shot as a page is told of it.
+/// What only the player's own figure is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ShotView {
-    pub id: u16,
-    pub owner: u8,
-    pub q: P,
-    pub t0: i64,
-    pub u: P,
-    pub end: i64,
+pub struct Mine {
+    pub mag: [u8; 2],
+    pub spare: [u8; 2],
+    pub ready: i64,
+    pub next_shot: i64,
+    pub reload_end: i64,
+    pub burst: u8,
+    pub last_shot: i64,
+    pub shots: u16,
+    pub settled: i64,
+    pub may_buy: bool,
 }
 
-impl ShotView {
-    const EMPTY: ShotView = ShotView {
-        id: 0,
-        owner: 0,
-        q: (0, 0),
-        t0: 0,
-        u: (0, 0),
-        end: 0,
+impl Mine {
+    pub const EMPTY: Mine = Mine {
+        mag: [0; 2],
+        spare: [0; 2],
+        ready: 0,
+        next_shot: 0,
+        reload_end: i64::MAX,
+        burst: 0,
+        last_shot: 0,
+        shots: 0,
+        settled: 0,
+        may_buy: false,
     };
-
-    pub fn pos(&self, at: i64) -> P {
-        let k = (at - self.t0).max(0);
-        (
-            self.q.0 + (i64::from(self.u.0) * k) as i32,
-            self.q.1 + (i64::from(self.u.1) * k) as i32,
-        )
-    }
 }
 
-/// A happening as a page is told of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HapView {
-    pub seq: u32,
-    pub t: i64,
-    pub kind: u8,
-    pub a: u8,
-    pub b: u8,
-    pub at: P,
-}
-
-/// The world of an answer.
+/// A room as an answer gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
+    pub you: u8,
+    pub now: i64,
     pub phase: Phase,
-    pub round: u8,
-    pub winner: u8,
     pub phase_end: i64,
-    pub ring_c: P,
-    /// The ring's radius at `ring_t`, what it loses each ms after, and
-    /// until when.
-    pub ring_r: i64,
-    pub ring_loss: i64,
-    pub ring_t: i64,
-    pub ring_until: i64,
-    pub n_fig: usize,
+    pub round_t0: i64,
+    pub round: u8,
+    pub map: u8,
+    pub score: [u8; 2],
+    pub winner: u8,
+    pub matches: u16,
+    pub ack: u16,
+    pub mine: Mine,
     pub fig: [FigureView; SLOTS],
-    pub n_shots: usize,
-    pub shots: [ShotView; MAX_SHOTS],
+    /// The number of the newest happening and one more, and the latest
+    /// ones, oldest first: `haps[k]` is number `hap_seq - n_haps + k`.
+    pub hap_seq: u32,
+    pub haps: [Hap; VIEW_HAPS],
     pub n_haps: usize,
-    pub haps: [HapView; HAPS],
-}
-
-impl World {
-    pub const fn new() -> World {
-        World {
-            phase: Phase::Lobby,
-            round: 0,
-            winner: NOBODY,
-            phase_end: i64::MAX,
-            ring_c: (0, 0),
-            ring_r: crate::RING,
-            ring_loss: 0,
-            ring_t: 0,
-            ring_until: i64::MAX,
-            n_fig: 0,
-            fig: [FigureView::EMPTY; SLOTS],
-            n_shots: 0,
-            shots: [ShotView::EMPTY; MAX_SHOTS],
-            n_haps: 0,
-            haps: [HapView {
-                seq: 0,
-                t: 0,
-                kind: 0,
-                a: 0,
-                b: 0,
-                at: (0, 0),
-            }; HAPS],
-        }
-    }
-
-    /// The figure at place `slot`.
-    pub fn figure(&self, slot: u8) -> Option<&FigureView> {
-        self.fig[..self.n_fig].iter().find(|f| f.slot == slot)
-    }
-
-    /// The ring's radius at `at`, if nothing has changed since the view.
-    pub fn ring(&self, at: i64) -> i64 {
-        let k = (at.min(self.ring_until) - self.ring_t).max(0);
-        (self.ring_r - self.ring_loss * k).max(0)
-    }
 }
 
 impl Default for World {
@@ -445,25 +421,45 @@ impl Default for World {
     }
 }
 
-/// The start of every answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Head {
-    /// The place of the player the answer is for.
-    pub you: u8,
-    /// A world follows.
-    pub fresh: bool,
-    /// The number of the last `Move` of the player's that the room has.
-    pub ack: u16,
-    /// The room's clock.
-    pub now: i64,
-    /// The room's revision.
-    pub rev: u32,
+impl World {
+    pub const fn new() -> World {
+        World {
+            you: NOBODY,
+            now: 0,
+            phase: Phase::Lobby,
+            phase_end: i64::MAX,
+            round_t0: 0,
+            round: 0,
+            map: 0,
+            score: [0; 2],
+            winner: NOBODY,
+            matches: 0,
+            ack: 0,
+            mine: Mine::EMPTY,
+            fig: [FigureView::EMPTY; SLOTS],
+            hap_seq: 0,
+            haps: [Hap {
+                t: 0,
+                kind: 0,
+                a: 0,
+                b: 0,
+                c: 0,
+                at: (0, 0, 0),
+            }; VIEW_HAPS],
+            n_haps: 0,
+        }
+    }
+
+    /// The player's own figure.
+    pub fn me(&self) -> Option<&FigureView> {
+        self.fig.get(usize::from(self.you)).filter(|f| f.present)
+    }
 }
 
-fn phase(v: u8) -> Option<Phase> {
-    Some(match v {
+fn phase_of(b: u8) -> Option<Phase> {
+    Some(match b {
         0 => Phase::Lobby,
-        1 => Phase::Countdown,
+        1 => Phase::Freeze,
         2 => Phase::Play,
         3 => Phase::RoundEnd,
         4 => Phase::MatchEnd,
@@ -471,82 +467,171 @@ fn phase(v: u8) -> Option<Phase> {
     })
 }
 
-/// Read an answer. Its world, when it has one, is written to `world`;
-/// when it has none, or the bytes are not an answer, `world` is as it was.
-pub fn read_view(bytes: &[u8], world: &mut World) -> Option<Head> {
-    let mut i = In { buf: bytes, n: 0 };
-    if i.u8()? != VERSION {
+/// Write the answer for the player at `you` ([`NOBODY`] for none), whose
+/// last input the room has taken is `ack`. The count of bytes written;
+/// `out` holds [`MAX_VIEW`].
+pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
+    let mut w = Out::new(out);
+    w.u8(VERSION);
+    w.u8(you);
+    w.u32(time32(s.t));
+    w.u8(s.phase as u8);
+    w.u32(time32(s.phase_end));
+    w.u32(time32(s.round_t0));
+    w.u8(s.round);
+    w.u8(s.map);
+    w.u8(s.score[0]);
+    w.u8(s.score[1]);
+    w.u8(s.winner);
+    w.u16(s.matches);
+    let me = s.fig.get(usize::from(you)).filter(|f| f.present);
+    w.u16(me.map_or(0, |f| f.ack));
+    match me {
+        Some(f) => {
+            w.u8(f.mag[0]);
+            w.u8(f.mag[1]);
+            w.u8(f.spare[0]);
+            w.u8(f.spare[1]);
+            w.u32(time32(f.ready));
+            w.u32(time32(f.next_shot));
+            w.u32(time32(f.reload_end));
+            w.u8(f.burst);
+            w.u32(time32(f.last_shot));
+            w.u16(f.shots);
+            w.u32(time32(f.settled));
+            w.u8(u8::from(s.may_buy(usize::from(you))));
+        }
+        None => w.bytes(&[0; 28]),
+    }
+    let n = s.fig.iter().filter(|f| f.present).count();
+    w.u8(n as u8);
+    for (i, f) in s.fig.iter().enumerate() {
+        if !f.present {
+            continue;
+        }
+        w.u8(i as u8);
+        let flags = if f.alive { flag::ALIVE } else { 0 }
+            | if f.bot { flag::BOT } else { 0 }
+            | if f.team == 1 { flag::TEAM } else { 0 }
+            | if f.scoped { flag::SCOPED } else { 0 }
+            | if f.reload_end != i64::MAX {
+                flag::RELOADING
+            } else {
+                0
+            }
+            | if f.helmet { flag::HELMET } else { 0 }
+            | if f.walking { flag::WALKING } else { 0 }
+            | if f.moving { flag::MOVING } else { 0 };
+        w.u8(flags);
+        w.u8(f.name_len);
+        w.bytes(&f.name[..usize::from(f.name_len)]);
+        w.u8(f.hp);
+        w.u8(f.armour);
+        w.u16(f.money);
+        w.u8(f.kills);
+        w.u8(f.deaths);
+        w.u8(f.primary);
+        w.u8(f.secondary);
+        w.u8(f.hand);
+        w.u16(f.yaw);
+        w.i16(f.pitch);
+        let c = f.course();
+        w.u32(time32(c.t));
+        w.i32(c.p.0);
+        w.i32(c.p.1);
+        w.i16(c.d.0 as i16);
+        w.i16(c.d.1 as i16);
+        w.u8(f.dir);
+    }
+    let n = (s.hap_seq as usize).min(VIEW_HAPS).min(HAPS);
+    w.u32(s.hap_seq);
+    w.u8(n as u8);
+    for k in 0..n {
+        let seq = s.hap_seq.wrapping_sub((n - k) as u32);
+        let h = s.haps[seq as usize % HAPS];
+        w.u32(time32(h.t));
+        w.u8(h.kind);
+        w.u8(h.a);
+        w.u8(h.b);
+        w.u8(h.c);
+        w.i32(h.at.0);
+        w.i32(h.at.1);
+        w.i32(h.at.2);
+    }
+    if w.full {
+        return 0;
+    }
+    w.n
+}
+
+/// Read an answer; `None` when it is not one of this version.
+pub fn read_view(buf: &[u8]) -> Option<World> {
+    let mut r = In::new(buf);
+    if r.u8()? != VERSION {
         return None;
     }
-    let head = Head {
-        you: i.u8()?,
-        fresh: i.u8()? != 0,
-        ack: i.u16()?,
-        now: i.time()?,
-        rev: i.u32()?,
+    let mut world = World::new();
+    world.you = r.u8()?;
+    world.now = time64(r.u32()?);
+    world.phase = phase_of(r.u8()?)?;
+    world.phase_end = time64(r.u32()?);
+    world.round_t0 = time64(r.u32()?);
+    world.round = r.u8()?;
+    world.map = r.u8()?;
+    world.score = [r.u8()?, r.u8()?];
+    world.winner = r.u8()?;
+    world.matches = r.u16()?;
+    world.ack = r.u16()?;
+    world.mine = Mine {
+        mag: [r.u8()?, r.u8()?],
+        spare: [r.u8()?, r.u8()?],
+        ready: time64(r.u32()?),
+        next_shot: time64(r.u32()?),
+        reload_end: time64(r.u32()?),
+        burst: r.u8()?,
+        last_shot: time64(r.u32()?),
+        shots: r.u16()?,
+        settled: time64(r.u32()?),
+        may_buy: r.u8()? != 0,
     };
-    if !head.fresh {
-        return Some(head);
+    let n = r.u8()?;
+    for _ in 0..n {
+        let i = usize::from(r.u8()?);
+        let mut f = FigureView::EMPTY;
+        f.present = true;
+        f.flags = r.u8()?;
+        f.name_len = r.u8()?.min(NAME as u8);
+        let name = r.bytes(usize::from(f.name_len))?;
+        f.name[..name.len()].copy_from_slice(name);
+        f.hp = r.u8()?;
+        f.armour = r.u8()?;
+        f.money = r.u16()?;
+        f.kills = r.u8()?;
+        f.deaths = r.u8()?;
+        f.primary = r.u8()?;
+        f.secondary = r.u8()?;
+        f.hand = r.u8()?;
+        f.yaw = r.u16()?;
+        f.pitch = r.i16()?;
+        let t = time64(r.u32()?);
+        let p: P = (r.i32()?, r.i32()?);
+        let d: P = (i32::from(r.i16()?), i32::from(r.i16()?));
+        f.course = Course { t, p, d };
+        f.dir = r.u8()?;
+        *world.fig.get_mut(i)? = f;
     }
-    let mut w = World::new();
-    w.phase = phase(i.u8()?)?;
-    w.round = i.u8()?;
-    w.winner = i.u8()?;
-    w.phase_end = i.time()?;
-    w.ring_c = i.point()?;
-    w.ring_r = i64::from(i.u32()?);
-    w.ring_loss = i64::from(i.u16()?);
-    w.ring_t = head.now;
-    w.ring_until = i.time()?;
-    w.n_fig = usize::from(i.u8()?);
-    if w.n_fig > SLOTS {
-        return None;
+    world.hap_seq = r.u32()?;
+    let n = usize::from(r.u8()?).min(VIEW_HAPS);
+    for k in 0..n {
+        world.haps[k] = Hap {
+            t: time64(r.u32()?),
+            kind: r.u8()?,
+            a: r.u8()?,
+            b: r.u8()?,
+            c: r.u8()?,
+            at: (r.i32()?, r.i32()?, r.i32()?),
+        };
     }
-    for f in &mut w.fig[..w.n_fig] {
-        f.slot = i.u8()?;
-        f.flags = i.u8()?;
-        f.score = i.u8()?;
-        f.outs = i.u8()?;
-        f.name_len = i.u8()?;
-        if usize::from(f.name_len) > NAME {
-            return None;
-        }
-        for b in &mut f.name[..usize::from(f.name_len)] {
-            *b = i.u8()?;
-        }
-        f.hp = i.i32()?;
-        f.hp_t = i.time()?;
-        f.p = i.point()?;
-        f.t = i.time()?;
-        f.step = i.step()?;
-        f.aim = (i.i16()?, i.i16()?);
-    }
-    w.n_shots = usize::from(i.u8()?);
-    if w.n_shots > MAX_SHOTS {
-        return None;
-    }
-    for s in &mut w.shots[..w.n_shots] {
-        s.id = i.u16()?;
-        s.owner = i.u8()?;
-        s.q = i.point()?;
-        s.t0 = i.time()?;
-        s.u = i.step()?;
-        s.end = i.time()?;
-    }
-    let seq = i.u32()?;
-    w.n_haps = usize::from(i.u8()?);
-    if w.n_haps > HAPS || w.n_haps as u32 > seq {
-        return None;
-    }
-    let first = seq - w.n_haps as u32;
-    for (k, h) in w.haps[..w.n_haps].iter_mut().enumerate() {
-        h.seq = first + k as u32;
-        h.t = i.time()?;
-        h.kind = i.u8()?;
-        h.a = i.u8()?;
-        h.b = i.u8()?;
-        h.at = i.point()?;
-    }
-    *world = w;
-    Some(head)
+    world.n_haps = n;
+    r.done().then_some(world)
 }

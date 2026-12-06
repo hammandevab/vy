@@ -120,12 +120,14 @@ pub extern "C" fn room_sync(now: i64, slot: i32, ptr: i32, len: i32) -> i64 {
     let n = given.len();
     ask[..n].copy_from_slice(given);
     let state = &mut room.state;
-    let have = wire::read_ask(&ask[..n], |input| state.input(who, input));
+    // An input the room cannot read ends the reading; what came before it
+    // is taken.
+    let _ = wire::read_ask(&ask[..n], |input| state.input(who, input));
     let you = if who == usize::MAX {
         arena_rules::NOBODY
     } else {
         who as u8
     };
-    let len = wire::write_view(&room.state, you, have, &mut room.view);
+    let len = wire::write_view(&room.state, you, &mut room.view);
     ((room.view.as_ptr() as usize as i64) << 32) | len as i64
 }

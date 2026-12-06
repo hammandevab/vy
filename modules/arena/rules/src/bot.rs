@@ -1,12 +1,18 @@
 //! The figures the rules play themselves.
 //!
-//! A bot makes up its mind a couple of times a second and otherwise does what
-//! a player's keys would: it asks for a step, faces a way and holds or
-//! lets go of the trigger. Its chance is the room's, so a room with bots
-//! is as repeatable as one without.
+//! A bot buys what its money allows when a round begins, and then makes up
+//! its mind every tenth of a second or so: it looks for a figure of the
+//! other team it can see, turns towards it and fires once it has had the
+//! time a person needs to react, with an aim that gets better while it
+//! keeps looking. Seeing nobody, it goes to a place worth going to (a
+//! spot of the map), or to where it last saw or was hit by someone. Its
+//! chance is the room's, so a room with bots is as repeatable as one
+//! without.
 
-use crate::geo::{self, M, P, SHOT};
-use crate::{Phase, State, SHOT_SPEED, SLOTS};
+use crate::geo::{dist2, M, P};
+use crate::shot::{self, V};
+use crate::weapons::{self, gear, NONE};
+use crate::{trig, Phase, State, NOBODY, SLOTS};
 
 const NAMES: [&str; SLOTS] = [
     "Mutter", "Skruv", "Bricka", "Kugge", "Nit", "Bult", "Vev", "Lager", "Sprint", "Fjäder",
@@ -17,98 +23,319 @@ pub fn name(slot: usize) -> &'static [u8] {
     NAMES[slot % SLOTS].as_bytes()
 }
 
-/// A vector of units as a direction that fits an input.
-fn towards(mut v: P) -> (i16, i16) {
-    while v.0.abs() > 30_000 || v.1.abs() > 30_000 {
-        v = (v.0 / 2, v.1 / 2);
+/// A bot buys at the start of a round.
+pub fn buy(s: &mut State, i: usize) {
+    let f = s.fig[i];
+    let money = f.money;
+    if f.primary == NONE {
+        let choice = if money >= 4_750 + 1_000 && f.mind.skill == 3 && s.below(4) == 0 {
+            Some(weapons::SNIPER)
+        } else if money >= 2_700 + 650 {
+            Some(weapons::RIFLE)
+        } else if money >= 1_250 + 650 {
+            Some(if s.below(3) == 0 {
+                weapons::SHOTGUN
+            } else {
+                weapons::SMG
+            })
+        } else {
+            None
+        };
+        if let Some(w) = choice {
+            s.buy(i, w);
+        } else if money >= 700 && f.secondary == weapons::PISTOL && s.below(3) == 0 {
+            s.buy(i, weapons::HEAVY_PISTOL);
+        }
     }
-    (v.0 as i16, v.1 as i16)
+    if s.fig[i].armour < 100 {
+        let item = if s.fig[i].money >= gear::VEST_HELMET_PRICE {
+            gear::VEST_HELMET
+        } else {
+            gear::VEST
+        };
+        s.buy(i, item);
+    }
+}
+
+/// How long a bot takes to react, by its skill.
+fn reaction(skill: u8) -> i64 {
+    match skill {
+        3 => 230,
+        2 => 330,
+        _ => 450,
+    }
+}
+
+/// How far its aim strays when it first sees someone, in 65 536ths of a
+/// turn, by its skill.
+fn first_error(skill: u8) -> i32 {
+    match skill {
+        3 => 500,
+        2 => 800,
+        _ => 1100,
+    }
+}
+
+fn eye_of(p: P) -> V {
+    (i64::from(p.0), i64::from(p.1), shot::EYE)
+}
+
+/// Whether a bot at `eye` facing `yaw` sees the figure at `p`: nothing
+/// stands between, and it is in front, or very near.
+fn sees(s: &State, eye: V, yaw: u16, p: P) -> bool {
+    let (vx, vy) = (i64::from(p.0) - eye.0, i64::from(p.1) - eye.1);
+    let far = vx * vx + vy * vy;
+    if far >= i64::from(8 * M).pow(2) {
+        // In front: within 80 degrees of the way it faces, where the
+        // cosine is above 0.17 (11/64).
+        let (fx, fy) = trig::flat(yaw);
+        let dot = i128::from(fx) * i128::from(vx) + i128::from(fy) * i128::from(vy);
+        if dot <= 0 {
+            return false;
+        }
+        let one = i128::from(trig::ONE);
+        if dot * dot * 64 * 64 < 11 * 11 * one * one * i128::from(far) {
+            return false;
+        }
+    }
+    let ground = s.ground();
+    let chest = (i64::from(p.0), i64::from(p.1), 130 * i64::from(M) / 100);
+    let head = (i64::from(p.0), i64::from(p.1), shot::HEAD_Z);
+    shot::clear(&ground, eye, chest) || shot::clear(&ground, eye, head)
 }
 
 /// The bot at `i` decides what to do until it next thinks.
 pub fn think(s: &mut State, i: usize) {
     let now = s.t;
-    s.fig[i].think_at = now + 300 + i64::from(s.below(400));
     let me = s.fig[i];
-    if !me.alive || matches!(s.phase, Phase::Countdown | Phase::MatchEnd) {
-        s.set_trigger(i, false);
-        s.set_want(i, (0, 0));
+    if !me.alive || !matches!(s.phase, Phase::Play | Phase::Freeze) {
+        s.fig[i].trigger = false;
+        s.fig[i].mind.think_at = now + 400;
+        if me.moving && me.alive {
+            s.moved(i, now, me.dir, false, false);
+        }
+        return;
+    }
+    if s.phase == Phase::Freeze {
+        s.fig[i].mind.think_at = s.phase_end + i64::from(s.below(300));
         return;
     }
     let p = me.pos(now);
+    let eye = eye_of(p);
 
-    // The nearest other figure that stands.
-    let mut target: Option<(i64, usize)> = None;
-    for (j, f) in s.fig.iter().enumerate() {
-        if j == i || !f.present || !f.alive {
-            continue;
+    // The foe it fights, while it still sees it; else two others, in
+    // turn, so that each is looked for a few times a second.
+    let is_foe = |s: &State, j: usize| {
+        j != i
+            && s.fig
+                .get(j)
+                .is_some_and(|g| g.present && g.alive && g.team != me.team)
+    };
+    let mut foe: Option<(i64, usize)> = None;
+    let current = usize::from(me.mind.foe);
+    if is_foe(s, current) && sees(s, eye, me.yaw, s.fig[current].pos(now)) {
+        foe = Some((0, current));
+    } else {
+        let mut looked = 0;
+        let mut k = usize::from(me.mind.look);
+        for _ in 0..SLOTS {
+            k = (k + 1) % SLOTS;
+            if !is_foe(s, k) || k == current {
+                continue;
+            }
+            looked += 1;
+            if sees(s, eye, me.yaw, s.fig[k].pos(now)) {
+                foe = Some((0, k));
+                break;
+            }
+            if looked == 2 {
+                break;
+            }
         }
-        let d = geo::dist2(p, f.pos(now));
-        if target.is_none_or(|(best, _)| d < best) {
-            target = Some((d, j));
-        }
+        s.fig[i].mind.look = k as u8;
     }
 
-    let play = s.phase == Phase::Play;
-    let (ring, _, _) = s.ring(now);
-    let home = (s.ring_c.0 - p.0, s.ring_c.1 - p.1);
-    let safe = (ring - 3 * i64::from(M)).max(0);
-    let stuck = me.mode == geo::Mode::Stay && me.want != (0, 0);
-    if stuck || s.below(6) == 0 {
-        s.fig[i].turn = -me.turn;
-    }
-    let turn = i32::from(s.fig[i].turn);
-
-    let mut go = (0, 0);
-    if stuck {
-        go = (s.below(2001) as i32 - 1000, s.below(2001) as i32 - 1000);
-    } else if play && geo::dist2(p, s.ring_c) > safe * safe {
-        go = home;
-    } else if let Some((d2, j)) = target.filter(|_| play) {
-        let q = s.fig[j].pos(now);
-        let to = (q.0 - p.0, q.1 - p.1);
-        let d = geo::isqrt(d2);
-        go = if d > 12 * i64::from(M) {
-            to
-        } else if d < 6 * i64::from(M) {
-            (-to.0, -to.1)
+    let skill = me.mind.skill;
+    if let Some((_, j)) = foe {
+        let m = &mut s.fig[i].mind;
+        if m.foe != j as u8 {
+            m.foe = j as u8;
+            m.seen = now;
+            m.burst = 0;
+        }
+        let g = s.fig[j];
+        let q = g.pos(now);
+        // Where the foe will be a moment on.
+        let step = g.step();
+        let q = (q.0 + step.0 * 60, q.1 + step.1 * 60);
+        s.fig[i].mind.lead = q;
+        s.fig[i].mind.lead_t = now;
+        let aim_z = if skill == 3 && s.below(2) == 0 {
+            shot::HEAD_Z
         } else {
-            (-to.1 * turn, to.0 * turn)
+            125 * i64::from(M) / 100
         };
-    } else if s.below(3) != 0 {
-        go = (s.below(2001) as i32 - 1000, s.below(2001) as i32 - 1000);
-    }
-    // Something is in the way of where it was going: round it, to the
-    // side it circles to.
-    if !stuck && me.want != (0, 0) && me.mode != geo::Mode::Full && go != (0, 0) {
-        let (x, y) = towards(go);
-        let (x, y) = (i32::from(x), i32::from(y));
-        go = (x - 3 * turn * y, 3 * turn * x + y);
-    }
-    s.set_want(i, towards(go));
+        let dx = i64::from(q.0) - eye.0;
+        let dy = i64::from(q.1) - eye.1;
+        let flat = crate::geo::isqrt(dx * dx + dy * dy);
+        let yaw = trig::yaw_of(dx, dy);
+        let pitch = trig::pitch_of(flat, aim_z - eye.2);
+        // The error shrinks from its first size to a tenth over 600 ms.
+        let looked = (now - s.fig[i].mind.seen).clamp(0, 600) as i32;
+        let e = first_error(skill) * (660 - looked) / 660 + 40;
+        let ex = s.below(2 * e as u32 + 1) as i32 - e;
+        let ey = s.below(e as u32 + 1) as i32 - e / 2;
+        s.fig[i].yaw = (i32::from(yaw) + ex) as u16;
+        s.fig[i].pitch = (i32::from(pitch) + ey).clamp(-15_000, 15_000) as i16;
 
-    let mut fire = false;
-    if let Some((d2, j)) = target.filter(|_| play) {
-        let f = s.fig[j];
-        let q = f.pos(now);
-        let d = geo::isqrt(d2);
-        // Where the other will be when the shot is there, give or take.
-        let flight = d / i64::from(SHOT_SPEED);
-        let step = f.step();
-        // It aims worse the further off the other is: within 0,6 m and
-        // a tenth of the way.
-        let miss = 6 * M / 10 + (d / 10) as i32;
-        let spread = miss as u32 * 2 + 1;
-        let at = (
-            q.0 + (i64::from(step.0) * flight) as i32 + s.below(spread) as i32 - miss,
-            q.1 + (i64::from(step.1) * flight) as i32 + s.below(spread) as i32 - miss,
-        );
-        let aim = towards((at.0 - p.0, at.1 - p.1));
-        s.set_aim(i, aim);
-        let u = geo::step_towards((i32::from(aim.0), i32::from(aim.1)), SHOT_SPEED);
-        let clear = geo::first_blocked(p, u, 1, SHOT).is_none_or(|k| k > flight);
-        // And does not shoot all the time.
-        fire = clear && d < 16 * i64::from(M) && s.below(3) != 0;
+        // A sniper scopes; a long weapon in hand rather than the pistol.
+        if s.fig[i].primary != NONE && s.fig[i].hand != 0 {
+            s.take(i, 0);
+        }
+        if s.fig[i].weapon() == weapons::SNIPER && !s.fig[i].scoped {
+            s.scope(i, true);
+        }
+        let w = weapons::get(s.fig[i].weapon());
+        let ready = now - s.fig[i].mind.seen >= reaction(skill);
+        let in_reach = dist2(p, q) <= i64::from(w.reach).pow(2);
+        let f = &mut s.fig[i];
+        let loaded = w.magazine == 0 || f.mag[usize::from(f.hand.min(1))] > 0;
+        if ready && in_reach && loaded && f.reload_end == i64::MAX {
+            if !f.trigger {
+                f.trigger = true;
+                f.mind.burst = if w.automatic { 3 + (now % 4) as u8 } else { 1 };
+            }
+        } else {
+            f.trigger = false;
+        }
+        // Stand to fire a long weapon; step aside with a short one.
+        let side = f.mind.side;
+        let (moving, dir) = match w.slot {
+            weapons::Slot::Primary if w.automatic && w.speed >= 384 => (true, side),
+            weapons::Slot::Primary => (false, side),
+            _ => (true, side),
+        };
+        let walk_yaw = (i32::from(yaw) + i32::from(dir) * 16_384) as u16;
+        let knife = w.magazine == 0;
+        let (dir8, moving) = if knife {
+            ((yaw >> 8) as u8, true)
+        } else {
+            ((walk_yaw >> 8) as u8, moving)
+        };
+        if s.below(5) == 0 {
+            s.fig[i].mind.side = -side;
+        }
+        let f = s.fig[i];
+        if f.dir != dir8 || f.moving != moving {
+            s.moved(i, now, dir8, moving, false);
+        }
+        s.fig[i].mind.think_at = now + 80 + i64::from(s.below(40));
+        return;
     }
-    s.set_trigger(i, fire);
+
+    // Nobody in sight.
+    {
+        let f = &mut s.fig[i];
+        f.trigger = false;
+        f.mind.foe = NOBODY;
+    }
+    if s.fig[i].scoped {
+        s.scope(i, false);
+    }
+    let f = s.fig[i];
+    let slot = usize::from(f.hand.min(1));
+    let w = weapons::get(f.weapon());
+    if w.magazine > 0 && u32::from(f.mag[slot]) * 3 < u32::from(w.magazine) && f.spare[slot] > 0 {
+        s.reload(i);
+    } else if f.primary != NONE && f.hand != 0 {
+        s.take(i, 0);
+    }
+    let map = s.the_map();
+    let spots = s.nav.spots();
+    // Where it is going: where it last saw someone, while that is fresh,
+    // else its spot, and another spot once it is there.
+    let target = if now - f.mind.lead_t < 4_000 && f.mind.lead_t > 0 {
+        f.mind.lead
+    } else {
+        let goal = usize::from(f.mind.goal) % spots.max(1);
+        let spot = map.spot(goal);
+        if dist2(p, spot) < i64::from(3 * M).pow(2) {
+            let next = s.below(spots.max(1) as u32) as u8;
+            s.fig[i].mind.goal = next;
+        }
+        map.spot(usize::from(s.fig[i].mind.goal) % spots.max(1))
+    };
+    // The spot nearest the target, and the way there.
+    let mut best = (u16::MAX, 0usize);
+    for k in 0..spots {
+        let d = dist2(map.spot(k), target);
+        let close = (d / i64::from(M).pow(2)).min(i64::from(u16::MAX - 1)) as u16;
+        if close < best.0 {
+            best = (close, k);
+        }
+    }
+    let toward = if dist2(p, target) < i64::from(2 * M).pow(2) {
+        None
+    } else if dist2(map.spot(best.1), target) < dist2(p, target) {
+        s.nav.toward(p, best.1, 3)
+    } else {
+        Some(target)
+    };
+    let (moving, dir8, yaw) = match toward {
+        Some(q) => {
+            let yaw = trig::yaw_of(
+                i64::from(q.0) - i64::from(p.0),
+                i64::from(q.1) - i64::from(p.1),
+            );
+            // 64 ways to walk: a bot does not turn for every square.
+            (true, ((yaw.wrapping_add(512) >> 10) << 2) as u8, yaw)
+        }
+        None => {
+            // There: look about.
+            s.fig[i].mind.lead_t = 0;
+            (
+                false,
+                f.dir,
+                f.yaw
+                    .wrapping_add(s.below(16_384) as u16)
+                    .wrapping_sub(8_192),
+            )
+        }
+    };
+    s.fig[i].yaw = yaw;
+    s.fig[i].pitch = 0;
+    let f = s.fig[i];
+    if f.dir != dir8 || f.moving != moving || f.walking {
+        s.moved(i, now, dir8, moving, false);
+    }
+    s.fig[i].mind.think_at = now + 180 + i64::from(s.below(100));
+}
+
+/// A bot fired: a single shot lets go of the trigger, and a burst of
+/// an automatic weapon ends after its shots.
+pub fn fired(s: &mut State, i: usize) {
+    let w = weapons::get(s.fig[i].weapon());
+    let f = &mut s.fig[i];
+    f.mind.burst = f.mind.burst.saturating_sub(1);
+    if !w.automatic || f.mind.burst == 0 {
+        f.trigger = false;
+    }
+}
+
+/// A bot was hit by `by`: it turns to where the shot came from.
+pub fn hurt(s: &mut State, i: usize, by: usize) {
+    let now = s.t;
+    if !s.fig[i].bot || !s.fig[i].alive {
+        return;
+    }
+    let q = s.fig[by].pos(now);
+    let p = s.fig[i].pos(now);
+    let f = &mut s.fig[i];
+    f.mind.lead = q;
+    f.mind.lead_t = now;
+    f.yaw = trig::yaw_of(
+        i64::from(q.0) - i64::from(p.0),
+        i64::from(q.1) - i64::from(p.1),
+    );
+    f.mind.think_at = f.mind.think_at.min(now + 120);
 }

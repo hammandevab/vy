@@ -1,0 +1,354 @@
+//! Where a shot goes, what it meets first, and what it does there.
+//!
+//! A shot is a ray: from a point, along a direction of length
+//! [`trig::ONE`], and the point at `t` along it is `o + t · d`. It reaches
+//! the first solid or figure on the way, at once: nothing flies. Every
+//! test is exact in whole numbers; `t` is a fraction, and two of them are
+//! compared without dividing.
+
+use crate::geo::{isqrt128, Ground, Solid, M, P};
+use crate::trig::ONE;
+use crate::weapons::{Weapon, FLOOR};
+
+/// A point in the world: x and y on the floor, z up, in units.
+pub type V = (i64, i64, i64);
+
+/// How high a figure's eye is.
+pub const EYE: i64 = 160 * M as i64 / 100;
+/// The body: a standing cylinder of this radius from the floor up.
+pub const BODY_R: i64 = 30 * M as i64 / 100;
+pub const BODY_TOP: i64 = 142 * M as i64 / 100;
+/// The head: a ball of this radius about this height.
+pub const HEAD_R: i64 = 16 * M as i64 / 100;
+pub const HEAD_Z: i64 = 162 * M as i64 / 100;
+/// Below this height a hit on the body is in the legs.
+pub const LEGS: i64 = 80 * M as i64 / 100;
+/// Below this, and not in the legs, in the stomach.
+pub const STOMACH: i64 = 105 * M as i64 / 100;
+
+/// Where on a figure a shot hit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Zone {
+    Head = 0,
+    Chest = 1,
+    Stomach = 2,
+    Legs = 3,
+}
+
+impl Zone {
+    /// What a hit there does, in thousandths of the weapon's damage.
+    pub fn times(self) -> i64 {
+        match self {
+            Zone::Head => 4000,
+            Zone::Chest => 1000,
+            Zone::Stomach => 1250,
+            Zone::Legs => 750,
+        }
+    }
+}
+
+/// A fraction with a positive denominator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Frac {
+    pub n: i128,
+    pub d: i128,
+}
+
+impl Frac {
+    pub const ZERO: Frac = Frac { n: 0, d: 1 };
+
+    fn new(n: i128, d: i128) -> Frac {
+        if d < 0 {
+            Frac { n: -n, d: -d }
+        } else {
+            Frac { n, d }
+        }
+    }
+
+    pub fn lt(self, o: Frac) -> bool {
+        self.n * o.d < o.n * self.d
+    }
+
+    pub fn le(self, o: Frac) -> bool {
+        self.n * o.d <= o.n * self.d
+    }
+
+    /// The point `o + t · d`, rounded towards zero.
+    pub fn at(self, o: V, d: (i32, i32, i32)) -> V {
+        let f = |o: i64, d: i32| -> i64 { o + (self.n * i128::from(d) / self.d) as i64 };
+        (f(o.0, d.0), f(o.1, d.1), f(o.2, d.2))
+    }
+
+    /// The distance from the start in units: `t · ONE`.
+    pub fn units(self) -> i64 {
+        (self.n * i128::from(ONE) / self.d) as i64
+    }
+}
+
+fn min_frac(a: Option<Frac>, b: Option<Frac>) -> Option<Frac> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if b.lt(a) { b } else { a }),
+        (a, None) => a,
+        (None, b) => b,
+    }
+}
+
+/// Where a ray from `o` along `d` enters `s`, or `None`; 0 when it starts
+/// inside. The ray starts within a few kilometres of the box and `d` fits
+/// 31 bits, so every product here fits 64.
+pub fn ray_box(o: V, d: (i32, i32, i32), s: &Solid) -> Option<Frac> {
+    let lo = [i64::from(s.x0), i64::from(s.y0), i64::from(s.z0)];
+    let hi = [i64::from(s.x1), i64::from(s.y1), i64::from(s.z1)];
+    let oo = [o.0, o.1, o.2];
+    let dd = [d.0, d.1, d.2];
+    // Fractions n / d with d > 0, kept in 64 bits.
+    let lt = |a: (i64, i64), b: (i64, i64)| a.0 * b.1 < b.0 * a.1;
+    let mut enter: Option<(i64, i64)> = None;
+    let mut exit: Option<(i64, i64)> = None;
+    for a in 0..3 {
+        if dd[a] == 0 {
+            if oo[a] < lo[a] || oo[a] > hi[a] {
+                return None;
+            }
+            continue;
+        }
+        let den = i64::from(dd[a]);
+        let (n1, n2) = (lo[a] - oo[a], hi[a] - oo[a]);
+        let (near, far) = if den > 0 {
+            ((n1, den), (n2, den))
+        } else {
+            ((-n2, -den), (-n1, -den))
+        };
+        if enter.is_none_or(|e| lt(e, near)) {
+            enter = Some(near);
+        }
+        if exit.is_none_or(|x| lt(far, x)) {
+            exit = Some(far);
+        }
+    }
+    let (enter, exit) = (enter?, exit?);
+    if exit.0 < 0 || lt(exit, enter) {
+        return None;
+    }
+    Some(if enter.0 < 0 {
+        Frac::ZERO
+    } else {
+        Frac {
+            n: i128::from(enter.0),
+            d: i128::from(enter.1),
+        }
+    })
+}
+
+/// Where a ray enters a ball, or `None`; 0 when it starts inside.
+fn ray_ball(o: V, d: (i32, i32, i32), c: V, r: i64) -> Option<Frac> {
+    let (dx, dy, dz) = (i128::from(d.0), i128::from(d.1), i128::from(d.2));
+    let (px, py, pz) = (
+        i128::from(o.0 - c.0),
+        i128::from(o.1 - c.1),
+        i128::from(o.2 - c.2),
+    );
+    let a = dx * dx + dy * dy + dz * dz;
+    let b = dx * px + dy * py + dz * pz;
+    let cc = px * px + py * py + pz * pz - i128::from(r) * i128::from(r);
+    let disc = b * b - a * cc;
+    if a == 0 || disc < 0 {
+        return None;
+    }
+    let root = isqrt128(disc);
+    let near = Frac::new(-b - root, a);
+    let far = Frac::new(-b + root, a);
+    if far.lt(Frac::ZERO) {
+        return None;
+    }
+    Some(if near.lt(Frac::ZERO) {
+        Frac::ZERO
+    } else {
+        near
+    })
+}
+
+/// Where a ray enters a standing cylinder about `(c.0, c.1)` from `z0` to
+/// `z1`, or `None`.
+fn ray_cylinder(o: V, d: (i32, i32, i32), c: (i64, i64), r: i64, z0: i64, z1: i64) -> Option<Frac> {
+    let (dx, dy, dz) = (i128::from(d.0), i128::from(d.1), i128::from(d.2));
+    let (px, py) = (i128::from(o.0 - c.0), i128::from(o.1 - c.1));
+    let r2 = i128::from(r) * i128::from(r);
+    let within_z = |t: Frac| -> bool {
+        let z = i128::from(o.2) * t.d + t.n * dz;
+        i128::from(z0) * t.d <= z && z <= i128::from(z1) * t.d
+    };
+    let mut best: Option<Frac> = None;
+    // The side.
+    let a = dx * dx + dy * dy;
+    if a > 0 {
+        let b = dx * px + dy * py;
+        let cc = px * px + py * py - r2;
+        let disc = b * b - a * cc;
+        if disc >= 0 {
+            let root = isqrt128(disc);
+            let near = Frac::new(-b - root, a);
+            let far = Frac::new(-b + root, a);
+            if !far.lt(Frac::ZERO) {
+                let t = if near.lt(Frac::ZERO) {
+                    Frac::ZERO
+                } else {
+                    near
+                };
+                if within_z(t) {
+                    best = Some(t);
+                }
+            }
+        }
+    }
+    // The top and the bottom.
+    for (zc, from_above) in [(z1, true), (z0, false)] {
+        let comes = if from_above {
+            dz < 0 && i128::from(o.2) > i128::from(zc)
+        } else {
+            dz > 0 && i128::from(o.2) < i128::from(zc)
+        };
+        if !comes {
+            continue;
+        }
+        let t = Frac::new(i128::from(zc) - i128::from(o.2), dz);
+        let x = px * t.d + t.n * dx;
+        let y = py * t.d + t.n * dy;
+        if x * x + y * y <= r2 * t.d * t.d {
+            best = min_frac(best, Some(t));
+        }
+    }
+    best
+}
+
+/// Where a ray meets a figure standing at `at`, and where on it.
+pub fn ray_figure(o: V, d: (i32, i32, i32), at: P) -> Option<(Frac, Zone)> {
+    let (fx, fy) = (i64::from(at.0), i64::from(at.1));
+    let head = ray_ball(o, d, (fx, fy, HEAD_Z), HEAD_R);
+    let body = ray_cylinder(o, d, (fx, fy), BODY_R, 0, BODY_TOP);
+    match (head, body) {
+        (Some(h), Some(b)) if h.le(b) => Some((h, Zone::Head)),
+        (Some(h), None) => Some((h, Zone::Head)),
+        (_, Some(b)) => {
+            let z = b.at(o, d).2;
+            let zone = if z < LEGS {
+                Zone::Legs
+            } else if z < STOMACH {
+                Zone::Stomach
+            } else {
+                Zone::Chest
+            };
+            Some((b, zone))
+        }
+        (None, None) => None,
+    }
+}
+
+/// The box that holds the stretch from `a` to `b`: z first, then x and y.
+fn span(a: V, b: V) -> [i64; 6] {
+    [
+        a.2.min(b.2),
+        a.2.max(b.2),
+        a.0.min(b.0),
+        a.0.max(b.0),
+        a.1.min(b.1),
+        a.1.max(b.1),
+    ]
+}
+
+/// Whether a solid could hold any point of a stretch with this box: a
+/// cheap test before the exact one. Most solids are passed over by their
+/// height alone.
+fn near(s: &Solid, r: &[i64; 6]) -> bool {
+    i64::from(s.z1) >= r[0]
+        && i64::from(s.z0) <= r[1]
+        && i64::from(s.x1) >= r[2]
+        && i64::from(s.x0) <= r[3]
+        && i64::from(s.y1) >= r[4]
+        && i64::from(s.y0) <= r[5]
+}
+
+/// Whether all of a solid lies to one side of the line through `a` and
+/// `b` on the floor: then nothing on that line is in it. Another cheap
+/// test before the exact one.
+fn beside(s: &Solid, a: V, b: V) -> bool {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let side = |x: i32, y: i32| (dx * (i64::from(y) - a.1) - dy * (i64::from(x) - a.0)).signum();
+    let first = side(s.x0, s.y0);
+    first != 0
+        && side(s.x1, s.y0) == first
+        && side(s.x0, s.y1) == first
+        && side(s.x1, s.y1) == first
+}
+
+/// The first solid of `ground` a ray meets, the floor included, within
+/// `reach` units.
+pub fn ray_ground(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> Option<Frac> {
+    let mut best: Option<Frac> = None;
+    let one = i64::from(ONE);
+    let far = (
+        o.0 + i64::from(d.0) * reach / one,
+        o.1 + i64::from(d.1) * reach / one,
+        o.2 + i64::from(d.2) * reach / one,
+    );
+    let r = span(o, far);
+    for s in ground.all() {
+        if !near(&s, &r) || beside(&s, o, far) {
+            continue;
+        }
+        if let Some(t) = ray_box(o, d, &s) {
+            best = min_frac(best, Some(t));
+        }
+    }
+    // The floor.
+    if d.2 < 0 && o.2 > 0 {
+        best = min_frac(best, Some(Frac::new(-i128::from(o.2), i128::from(d.2))));
+    }
+    // Beyond the reach it is spent.
+    let end = Frac::new(i128::from(reach), i128::from(ONE));
+    Some(min_frac(best, Some(end)).unwrap_or(end))
+}
+
+/// Whether nothing of `ground` stands between two points.
+pub fn clear(ground: &Ground<'_>, a: V, b: V) -> bool {
+    // A direction from a to b, with the length of b − a: `t` from 0 to 1.
+    let d = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
+    let big = d.0.abs().max(d.1.abs()).max(d.2.abs());
+    if big == 0 {
+        return true;
+    }
+    // Scaled to fit an i32, the end at t = s.
+    let shift = (64 - big.leading_zeros()).saturating_sub(30);
+    let dd = (
+        (d.0 >> shift) as i32,
+        (d.1 >> shift) as i32,
+        (d.2 >> shift) as i32,
+    );
+    let end = Frac::new(1i128 << shift, 1);
+    let r = span(a, b);
+    ground
+        .all()
+        .filter(|s| near(s, &r) && !beside(s, a, b))
+        .all(|s| ray_box(a, dd, &s).is_none_or(|t| !t.lt(end)))
+}
+
+/// What a hit does: the strength and the armour it takes, for a hit by
+/// `w` at `zone` from `units` away on a figure with `armour` and a helmet
+/// or not.
+pub fn harm(w: &Weapon, zone: Zone, units: i64, armour: u8, helmet: bool) -> (u8, u8) {
+    let metres = units / i64::from(M);
+    let kept = (1000 - i64::from(w.falloff) * metres).max(i64::from(FLOOR));
+    let dmg = i64::from(w.damage) * zone.times() / 1000 * kept / 1000;
+    let protected = armour > 0 && (zone != Zone::Head || helmet);
+    let (mut hp, mut ar) = (dmg, 0i64);
+    if protected {
+        hp = dmg * i64::from(w.through_armour) / 1000;
+        ar = (dmg - hp) / 2;
+        if ar > i64::from(armour) {
+            hp += (ar - i64::from(armour)) * 2;
+            ar = i64::from(armour);
+        }
+    }
+    (hp.clamp(0, 255) as u8, ar.clamp(0, 255) as u8)
+}

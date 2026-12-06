@@ -67,79 +67,89 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
     // The server's clock is at an hour when the room opens; the room's
     // own starts then.
     let opened = 3_600_000u64;
+    let mut slots = Vec::new();
     let mut tickets: Vec<Vec<u8>> = Vec::new();
     for (k, name) in [&b"Ada"[..], b"Bo"].into_iter().enumerate() {
         let now = opened + 400 * k as u64;
         let answer = rooms.join(now, "arena", &join_body(name)).unwrap();
         home.advance((now - opened) as i64);
-        assert_eq!(home.join(name), Some(k));
-        assert_eq!(answer[TICKET], k as u8);
+        let slot = home.join(name).unwrap();
+        assert_eq!(answer[TICKET], slot as u8);
+        slots.push(slot);
         tickets.push(answer[..TICKET].to_vec());
     }
+    assert_ne!(home.fig[slots[0]].team, home.fig[slots[1]].team);
 
     let mut dice = Dice(7);
-    let mut have = [0u32; 2];
-    let mut seq = 0u16;
+    let mut seq = [0u16; 2];
     let mut now = opened + 400;
-    let mut world = wire::World::new();
-    let (mut fresh, mut kept, mut hits, mut rounds) = (0u32, 0u32, 0u32, 0u32);
-    let mut seen_haps = 0u32;
-    // Four minutes of two players and five bots, asked every few ms.
+    let (mut hits, mut rounds, mut outs) = (0u32, 0u32, 0u32);
+    let mut seen = 0u32;
+    // Four minutes of two players and eight bots, asked every few ms.
     while now < opened + 240_000 {
         now += 3 + dice.below(40);
         let who = dice.below(2) as usize;
+        let room_now = (now - opened) as i64;
         let mut inputs: Vec<Input> = Vec::new();
-        if now < opened + 2_000 && dice.below(4) == 0 {
-            inputs.push(Input::AddBot);
-        }
         for _ in 0..dice.below(3) {
-            inputs.push(match dice.below(6) {
-                0 | 1 => {
-                    seq = seq.wrapping_add(1);
-                    Input::Move {
-                        seq,
-                        d: (dice.within(2), dice.within(2)),
-                    }
-                }
-                2 => Input::Aim(dice.within(300), dice.within(300)),
-                _ => Input::Trigger {
-                    on: dice.below(3) != 0,
-                    aim: (dice.within(300), dice.within(300)),
+            seq[who] = seq[who].wrapping_add(1);
+            let back = dice.below(300) as i64;
+            inputs.push(match dice.below(8) {
+                0..=2 => Input::Move {
+                    seq: seq[who],
+                    t: room_now - back,
+                    dir: dice.below(256) as u8,
+                    moving: dice.below(4) != 0,
+                    walking: dice.below(5) == 0,
+                },
+                3..=5 => Input::Shot {
+                    seq: seq[who],
+                    t: room_now - back,
+                    yaw: dice.below(65_536) as u16,
+                    pitch: dice.within(1_500),
+                },
+                6 => Input::Reload { seq: seq[who] },
+                _ => Input::Buy {
+                    seq: seq[who],
+                    item: [3u8, 5, 100][dice.below(3) as usize],
                 },
             });
         }
-        // Now and then a page has lost its world and asks for all of it.
-        let asked = if dice.below(50) == 0 { 0 } else { have[who] };
+        let aim = (dice.below(65_536) as u16, dice.within(2_000));
         let mut ask = [0u8; wire::MAX_ASK];
-        let n = wire::write_ask(asked, &inputs, &mut ask);
+        let n = wire::write_ask(aim, &inputs, &mut ask);
         let body = [&tickets[who][..], &ask[..n]].concat();
         let answer = rooms.sync(now, "arena", &body).unwrap();
 
-        home.advance((now - opened) as i64);
+        home.advance(room_now);
         for input in &inputs {
-            home.input(who, *input);
+            home.input(slots[who], *input);
         }
+        home.input(
+            slots[who],
+            Input::Aim {
+                yaw: aim.0,
+                pitch: aim.1,
+            },
+        );
         let mut expected = [0u8; wire::MAX_VIEW];
-        let m = wire::write_view(&home, who as u8, asked, &mut expected);
+        let m = wire::write_view(&home, slots[who] as u8, &mut expected);
         assert_eq!(answer, &expected[..m], "at {now} for {who}");
 
-        let head = wire::read_view(&answer, &mut world).unwrap();
-        have[who] = head.rev;
-        fresh += u32::from(head.fresh);
-        kept += u32::from(!head.fresh);
-        for h in &world.haps[..world.n_haps] {
-            if h.seq >= seen_haps {
-                seen_haps = h.seq + 1;
+        let world = wire::read_view(&answer).unwrap();
+        let first = world.hap_seq - world.n_haps as u32;
+        for (k, h) in world.haps[..world.n_haps].iter().enumerate() {
+            if first + k as u32 >= seen {
                 hits += u32::from(h.kind == arena_rules::hap::HIT);
+                outs += u32::from(h.kind == arena_rules::hap::OUT);
                 rounds += u32::from(h.kind == arena_rules::hap::ROUND);
             }
         }
+        seen = world.hap_seq;
     }
-    // It was a game, not an empty room: rounds were played and shots hit,
-    // and both kinds of answer were given.
+    // It was a game, not an empty room: rounds were played and shots hit.
     assert!(rounds >= 2, "{rounds} rounds");
-    assert!(hits >= 10, "{hits} hits");
-    assert!(fresh > 1_000 && kept > 10, "{fresh} fresh, {kept} kept");
+    assert!(hits >= 10 && outs >= 10, "{hits} hits, {outs} out");
 
     // What the dearest call cost, against what a call may cost.
     let census = rooms.census();
@@ -161,21 +171,16 @@ fn caught_up(gap: u64, limits: Limits, calls: u64) -> (u64, u64) {
     let answer = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
     let ticket = &answer[..TICKET];
     let mut ask = [0u8; wire::MAX_ASK];
-    let n = wire::write_ask(0, &[Input::AddBot; 9], &mut ask);
-    rooms
-        .sync(10, "arena", &[ticket, &ask[..n]].concat())
-        .unwrap();
-    let n = wire::write_ask(0, &[], &mut ask);
+    let n = wire::write_ask((0, 0), &[], &mut ask);
     let (mut dearest, mut when) = (0, 0);
     for call in 1..=calls {
         let before = rooms.census().peak_fuel;
         let answer = rooms
             .sync(call * gap, "arena", &[ticket, &ask[..n]].concat())
             .unwrap();
-        let mut world = wire::World::new();
-        let head = wire::read_view(&answer, &mut world).unwrap();
-        assert_eq!(head.now, (call * gap) as i64);
-        assert_eq!(world.n_fig, 10);
+        let world = wire::read_view(&answer).unwrap();
+        assert_eq!(world.now, (call * gap) as i64);
+        assert_eq!(world.fig.iter().filter(|f| f.present).count(), 10);
         // The peak is the dearest call so far: it moves when this call
         // was dearer than every one before it.
         let peak = rooms.census().peak_fuel;
@@ -206,7 +211,7 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
 #[test]
 fn nothing_a_player_sends_closes_an_arena_room() {
     // The server takes more than Arena's module does (512 bytes against
-    // 256). What is in between, in a name or in a question, with a ticket
+    // 480). What is in between, in a name or in a question, with a ticket
     // or without, is refused to whoever sent it; the room and the others
     // in it are as they were (granskning 0047, fynd 2).
     let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
@@ -214,10 +219,10 @@ fn nothing_a_player_sends_closes_an_arena_room() {
     let ada = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
     let bo = rooms.join(0, "arena", &join_body(b"Bo")).unwrap();
     let mut ask = [0u8; wire::MAX_ASK];
-    let n = wire::write_ask(0, &[], &mut ask);
+    let n = wire::write_ask((0, 0), &[], &mut ask);
     let question = [&ada[..TICKET], &ask[..n]].concat();
     let before = rooms.sync(100, "arena", &question).unwrap();
-    for len in [257usize, 300, 512] {
+    for len in [wire::MAX_ASK + 1, 500, 512] {
         let long = vec![b'x'; len];
         assert_eq!(
             rooms.join(200, "arena", &join_body(&long)),
@@ -239,10 +244,17 @@ fn nothing_a_player_sends_closes_an_arena_room() {
         )
         .is_ok());
     let after = rooms.sync(400, "arena", &question).unwrap();
-    let (mut then, mut now) = (wire::World::new(), wire::World::new());
-    wire::read_view(&before, &mut then).unwrap();
-    wire::read_view(&after, &mut now).unwrap();
-    assert_eq!((then.n_fig, now.n_fig), (2, 2));
+    let (then, now) = (
+        wire::read_view(&before).unwrap(),
+        wire::read_view(&after).unwrap(),
+    );
+    let people = |w: &wire::World| {
+        w.fig
+            .iter()
+            .filter(|f| f.present && !f.has(wire::flag::BOT))
+            .count()
+    };
+    assert_eq!((people(&then), people(&now)), (2, 2));
     let census = rooms.census();
     assert_eq!((census.rooms, census.players, census.broken), (1, 2, 0));
 }
@@ -256,7 +268,7 @@ fn an_arena_room_left_for_minutes_is_let_go_and_not_counted_as_failed() {
     rooms.add_module("arena", &module()).unwrap();
     let ada = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
     let mut ask = [0u8; wire::MAX_ASK];
-    let n = wire::write_ask(0, &[Input::AddBot; 9], &mut ask);
+    let n = wire::write_ask((0, 0), &[], &mut ask);
     rooms
         .sync(10, "arena", &[&ada[..TICKET], &ask[..n]].concat())
         .unwrap();
@@ -278,19 +290,19 @@ fn a_question_too_long_for_the_module_is_no_sign_of_life() {
     // room for moves nothing in the room. Counted as a sign of life it
     // kept the player in and the room's clock still, and the next
     // question it took had minutes to catch up. One player and nine bots;
-    // the player sends 300 bytes every nine seconds for three minutes
+    // the player sends 500 bytes every nine seconds for three minutes
     // and then an ordinary question.
     let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
     rooms.add_module("arena", &module()).unwrap();
     let ada = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
     let ticket = &ada[..TICKET];
     let mut ask = [0u8; wire::MAX_ASK];
-    let n = wire::write_ask(0, &[Input::AddBot; 9], &mut ask);
+    let n = wire::write_ask((0, 0), &[], &mut ask);
     rooms
         .sync(10, "arena", &[ticket, &ask[..n]].concat())
         .unwrap();
     let usual = rooms.census().peak_fuel;
-    let long = [ticket, &[b'x'; 300][..]].concat();
+    let long = [ticket, &[b'x'; 500][..]].concat();
     let mut said = Vec::new();
     for k in 1..=20u64 {
         said.push(rooms.sync(k * 9_000, "arena", &long));
@@ -299,7 +311,7 @@ fn a_question_too_long_for_the_module_is_no_sign_of_life() {
     // been quiet for longer than a room waits, and the room is let go.
     assert_eq!(said[0], Err(vy_room::Refusal::Malformed));
     assert!(said[1..].iter().all(|a| *a == Err(vy_room::Refusal::Gone)));
-    let n = wire::write_ask(0, &[], &mut ask);
+    let n = wire::write_ask((0, 0), &[], &mut ask);
     assert_eq!(
         rooms.sync(181_000, "arena", &[ticket, &ask[..n]].concat()),
         Err(vy_room::Refusal::Gone)
@@ -316,7 +328,7 @@ fn a_question_too_long_for_the_module_is_no_sign_of_life() {
     rooms.add_module("arena", &module()).unwrap();
     let ada = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
     let bo = rooms.join(0, "arena", &join_body(b"Bo")).unwrap();
-    let long = [&ada[..TICKET], &[b'x'; 300][..]].concat();
+    let long = [&ada[..TICKET], &[b'x'; 500][..]].concat();
     let plain = [&bo[..TICKET], &ask[..n]].concat();
     for k in 1..=60u64 {
         let _ = rooms.sync(k * 3_000, "arena", &long);
