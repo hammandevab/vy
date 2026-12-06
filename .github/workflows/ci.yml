@@ -162,15 +162,16 @@ jobs:
           docker logs vy 2>&1 | grep -q "rooms for: arena"
           docker logs vy 2>&1 | grep -qx "arena may reach: http://localhost:8099"
       # A player by hand: in with a name, and a question with the ticket and
-      # no revision. The answer is a world: version 1, a place, and "fresh".
+      # no revision. The answer is a world: version 2 of the wire
+      # (arena_rules::wire::VERSION) and the player's place, the first.
       - name: A room takes a player and answers
         run: |
           printf '\0Prov' | curl -fsS -X POST --data-binary @- -o join.bin http://localhost:8099/_vy/room/arena/join
           [ "$(wc -c < join.bin)" -eq 22 ] || { echo "::error::join answered $(wc -c < join.bin) bytes"; exit 1; }
           { head -c 16 join.bin; printf '\0\0\0\0'; } \
             | curl -fsS -X POST --data-binary @- -o view.bin http://localhost:8099/_vy/room/arena/sync
-          head="$(head -c 3 view.bin | od -An -tu1 | tr -s ' ')"
-          [ "$head" = " 1 0 1" ] || { echo "::error::the answer begins$head"; exit 1; }
+          head="$(head -c 2 view.bin | od -An -tu1 | tr -s ' ')"
+          [ "$head" = " 2 0" ] || { echo "::error::the answer begins$head"; exit 1; }
           curl -fsS http://localhost:8099/_vy/room/arena > status.txt
           cat status.txt
           grep -q "players on this server: 1" status.txt
