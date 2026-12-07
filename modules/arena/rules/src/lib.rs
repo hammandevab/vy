@@ -635,6 +635,9 @@ pub struct State {
 
     /// What the room plays.
     pub setup: Setup,
+    /// A public room: one that anyone comes into by asking for its game,
+    /// and that plays what it began with. It has no host.
+    pub public: bool,
     /// How many have come in, ever.
     joins: u32,
     /// The zone game: the team that attacks this round, the zone its
@@ -687,6 +690,7 @@ impl State {
             hap_seq: 0,
             nav: nav::Nav::new(),
             setup: Setup::DEFAULT,
+            public: false,
             joins: 0,
             attack: 0,
             plan: 0,
@@ -711,8 +715,12 @@ impl State {
         }
     }
 
-    /// The room's host: the person who has been here longest.
+    /// The room's host: the person who has been here longest. A public
+    /// room has none.
     pub fn host(&self) -> Option<usize> {
+        if self.public {
+            return None;
+        }
         (0..SLOTS)
             .filter(|&i| self.fig[i].present && !self.fig[i].bot)
             .min_by_key(|&i| self.fig[i].since)
@@ -918,8 +926,10 @@ impl State {
         };
     }
 
-    /// Stand figure `i` at `p` facing `yaw`.
-    fn place(&mut self, i: usize, p: P, yaw: u16) {
+    /// Stand figure `i` at `p` facing `yaw`. No input does this: it is
+    /// for setting a scene, in the tests and in the moments the page's
+    /// conformance cases are made of (`examples/moment.rs`).
+    pub fn place(&mut self, i: usize, p: P, yaw: u16) {
         let now = self.t;
         let b = self.ground().stand(p, self.the_map().spawn_z);
         let f = &mut self.fig[i];
@@ -1784,8 +1794,15 @@ impl State {
     /// As [`State::join`]; the first person into a room says what it
     /// plays, when the page said what that person wants.
     pub fn join_with(&mut self, name: &[u8], setup: Option<Setup>) -> Option<usize> {
+        self.join_as(name, setup, false)
+    }
+
+    /// As [`State::join_with`]; with `public`, the first person makes
+    /// the room a public one ([`State::public`]).
+    pub fn join_as(&mut self, name: &[u8], setup: Option<Setup>, public: bool) -> Option<usize> {
         if let (0, Some(setup)) = (self.people(), setup) {
             self.setup = setup.clean();
+            self.public = public;
             if self.setup.map != ANY_MAP {
                 self.map = self.setup.map;
             }

@@ -143,7 +143,7 @@ fn meets(a: [i64; 3], d: [i64; 3], lo: [i64; 3], hi: [i64; 3]) -> Option<(i64, u
     }
     // It begins outside (`enter` is not before the beginning), gets
     // there within the way, and leaves after it came.
-    (enter >= 0 && enter <= WHOLE && enter < exit).then_some((enter, side))
+    ((0..=WHOLE).contains(&enter) && enter < exit).then_some((enter, side))
 }
 
 /// One beat of a grenade's flight over `ground`, from `p` at speed `v`.

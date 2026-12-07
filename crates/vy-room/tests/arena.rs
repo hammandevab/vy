@@ -4,7 +4,7 @@
 //! The module is `target/rooms/arena.wasm`, as `tools/build_modules.sh`
 //! builds it.
 
-use arena_rules::{wire, Input, State};
+use arena_rules::{mode, wire, Input, Setup, State};
 use std::path::PathBuf;
 use vy_room::{Limits, Random, Rooms, TICKET};
 
@@ -49,6 +49,72 @@ fn arena_s_room_module_is_a_room_module() {
     let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
     rooms.add_module("arena", &module()).unwrap();
     assert!(rooms.has("arena"));
+}
+
+/// What a page asks its room for when it comes in: a room by its code,
+/// with what the player wants it to play (`wire::write_join`).
+fn join_with(code: &[u8], setup: Setup, public: bool, name: &[u8]) -> Vec<u8> {
+    let mut said = [0u8; 64];
+    let n = wire::write_join(setup, public, name, &mut said);
+    [&[code.len() as u8][..], code, &said[..n]].concat()
+}
+
+/// The world a player sees right after coming in.
+fn first_view(rooms: &mut Rooms, now: u64, ticket: &[u8]) -> wire::World {
+    let mut ask = [0u8; wire::MAX_ASK];
+    let n = wire::write_ask((0, 0), &[], &mut ask);
+    let answer = rooms
+        .sync(now, "arena", &[ticket, &ask[..n]].concat())
+        .unwrap();
+    wire::read_view(&answer).unwrap()
+}
+
+/// A room behind a code plays what the first one into it asked for, and
+/// that one is its host; the second one's wish changes nothing. A public
+/// room has no host: nobody in it changes what it plays.
+#[test]
+fn a_room_plays_what_its_first_player_asked_for() {
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let zones = Setup {
+        mode: mode::ZONES,
+        map: 2,
+        bots: 0,
+        fill: true,
+    };
+    let other = Setup {
+        mode: mode::OUT,
+        map: 0,
+        bots: 2,
+        fill: false,
+    };
+    let ada = rooms
+        .join(1_000, "arena", &join_with(b"KATT", zones, false, b"Ada"))
+        .unwrap();
+    assert_eq!(&ada[TICKET + 2..], b"KATT");
+    let bo = rooms
+        .join(1_200, "arena", &join_with(b"KATT", other, false, b"Bo"))
+        .unwrap();
+    assert_eq!(&bo[TICKET + 2..], b"KATT", "the same room");
+    for (ticket, you) in [(&ada[..TICKET], ada[TICKET]), (&bo[..TICKET], bo[TICKET])] {
+        let world = first_view(&mut rooms, 1_300, ticket);
+        assert_eq!((world.setup, world.map), (zones, 2));
+        assert_eq!(world.host, ada[TICKET], "the first one in is the host");
+        assert_eq!(world.you, you);
+    }
+    // A public room: what the first one asked for, and no host.
+    let cy = rooms
+        .join(2_000, "arena", &join_with(b"ZON1", zones, true, b"Cy"))
+        .unwrap();
+    let world = first_view(&mut rooms, 2_100, &cy[..TICKET]);
+    assert_eq!(world.setup, zones);
+    assert_eq!(world.host, arena_rules::NOBODY);
+    // A page that knows of no setup says only a name: the room plays what
+    // rooms always did.
+    let di = rooms.join(3_000, "arena", &join_body(b"Di")).unwrap();
+    let world = first_view(&mut rooms, 3_100, &di[..TICKET]);
+    assert_eq!(world.setup, Setup::DEFAULT);
+    assert_eq!(world.host, di[TICKET]);
 }
 
 #[test]

@@ -19,6 +19,9 @@ pub const VERSION: u8 = 4;
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
 /// the whole is the name (no name begins with this byte).
 pub const JOIN_SETUP: u8 = 1;
+/// The same for a public room: one that plays what its first player
+/// asked for, and has no host (`State::public`).
+pub const JOIN_OPEN: u8 = 2;
 /// The most bytes an answer has.
 pub const MAX_VIEW: usize = 4096;
 /// The most bytes of a question that are read.
@@ -187,9 +190,9 @@ pub fn setup_of(b: &[u8]) -> Setup {
 
 /// What a page says of its player when it comes in: what the player
 /// wants the room to play, and the name. The count of bytes written.
-pub fn write_join(setup: Setup, name: &[u8], out: &mut [u8]) -> usize {
+pub fn write_join(setup: Setup, open: bool, name: &[u8], out: &mut [u8]) -> usize {
     let mut w = Out::new(out);
-    w.u8(JOIN_SETUP);
+    w.u8(if open { JOIN_OPEN } else { JOIN_SETUP });
     w.bytes(&setup_bytes(setup));
     w.bytes(name);
     if w.full {
@@ -203,9 +206,16 @@ pub fn write_join(setup: Setup, name: &[u8], out: &mut [u8]) -> usize {
 /// name as given.
 pub fn read_join(buf: &[u8]) -> (Option<Setup>, &[u8]) {
     match buf {
-        [JOIN_SETUP, rest @ ..] if rest.len() >= 4 => (Some(setup_of(&rest[..4])), &rest[4..]),
+        [JOIN_SETUP | JOIN_OPEN, rest @ ..] if rest.len() >= 4 => {
+            (Some(setup_of(&rest[..4])), &rest[4..])
+        }
         _ => (None, buf),
     }
+}
+
+/// Whether a page asked for a public room ([`JOIN_OPEN`]).
+pub fn join_is_open(buf: &[u8]) -> bool {
+    matches!(buf, [JOIN_OPEN, rest @ ..] if rest.len() >= 4)
 }
 
 /// Write a question: where the player looks, then the inputs.

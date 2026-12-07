@@ -79,19 +79,26 @@ pub extern "C" fn room_open(seed: i64) {
     room().state.open(seed as u64);
 }
 
-/// A player comes in at `now` with the name in the question buffer. Its
-/// place, or -1 when the room is full.
+/// A player comes in at `now` with what its page says of it in the
+/// question buffer: the name, and before it, from a page that knows of
+/// it, what the player wants the room to play (`wire::read_join`), which
+/// counts for the first person in. Its place, or -1 when the room is
+/// full.
 #[no_mangle]
 pub extern "C" fn room_join(now: i64, ptr: i32, len: i32) -> i32 {
     let room = room();
     room.state.advance(now);
     // The name as it was given: the rules keep as much of it as a name
     // may have, in whole characters.
-    let mut name = [0u8; wire::MAX_ASK];
+    let mut said = [0u8; wire::MAX_ASK];
     let given = asked(room, ptr, len);
-    let n = given.len().min(name.len());
-    name[..n].copy_from_slice(&given[..n]);
-    room.state.join(&name[..n]).map_or(-1, |i| i as i32)
+    let n = given.len().min(said.len());
+    said[..n].copy_from_slice(&given[..n]);
+    let (setup, name) = wire::read_join(&said[..n]);
+    let open = wire::join_is_open(&said[..n]);
+    room.state
+        .join_as(name, setup, open)
+        .map_or(-1, |i| i as i32)
 }
 
 /// The player at `slot` leaves at `now`.

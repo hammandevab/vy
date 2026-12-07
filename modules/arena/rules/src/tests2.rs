@@ -222,6 +222,27 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
     let a = s.join_with(b"Ada", Some(zones)).unwrap();
     assert_eq!((s.setup, s.map), (zones, 2));
     assert_eq!(s.present(), SLOTS, "bots fill it");
+    // A public room plays what its first player asked for, and nobody
+    // in it changes that.
+    {
+        let mut p = State::new();
+        p.open(9);
+        let a = p.join_as(b"Ada", Some(zones), true).unwrap();
+        assert!(p.public && p.host().is_none());
+        let before = (p.setup, p.matches);
+        p.input(
+            a,
+            Input::Setup {
+                seq: 1,
+                setup: Setup::DEFAULT,
+            },
+        );
+        assert_eq!((p.setup, p.matches), before);
+        // The one who comes second does not make a room public.
+        let b = s.join_as(b"Bea", Some(zones), true).unwrap();
+        assert!(!s.public);
+        s.leave(b);
+    }
     // The second one's wish is not the room's.
     let out = Setup {
         mode: mode::OUT,
@@ -891,8 +912,12 @@ fn what_is_new_reads_back_as_it_was_written() {
     assert_eq!(got[0], Input::Setup { seq: 4, setup });
     // What a page says of the one who comes in: with a setup, and as a
     // page that knows of none says it.
-    let n = wire::write_join(setup, "Åsa".as_bytes(), &mut q);
+    let n = wire::write_join(setup, false, "Åsa".as_bytes(), &mut q);
     assert_eq!(wire::read_join(&q[..n]), (Some(setup), "Åsa".as_bytes()));
+    assert!(!wire::join_is_open(&q[..n]));
+    let n = wire::write_join(setup, true, "Åsa".as_bytes(), &mut q);
+    assert_eq!(wire::read_join(&q[..n]), (Some(setup), "Åsa".as_bytes()));
+    assert!(wire::join_is_open(&q[..n]) && !wire::join_is_open(b"Bo"));
     assert_eq!(wire::read_join(b"Bo"), (None, &b"Bo"[..]));
     assert_eq!(wire::read_join(b""), (None, &b""[..]));
     assert_eq!(

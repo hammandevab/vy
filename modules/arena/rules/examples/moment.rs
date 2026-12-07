@@ -2,14 +2,20 @@
 //! conformance cases of the page give it as its server's answers
 //! (`conformance/cases.toml`, the `arena` cases).
 //!
-//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [buy]
+//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [buy] [zones] [nades] [smoke]
 //!
 //! prints the answer to a player's `join` and to its `sync`, in
 //! hexadecimal, and what the moment holds. The room is one player, who
-//! stands still at the start, and bots; with `buy` the player buys a rifle
-//! and a vest with a helmet first.
+//! stands still at the start, and bots. With `buy` the player buys a rifle
+//! and a vest with a helmet first; with `zones` the room plays the zone
+//! game; with `nades` the player buys one grenade of each kind; with
+//! `smoke` the player buys a smoke grenade and throws it straight ahead
+//! as the round begins, or with `smoke:<yaw>` that way (65 536 to a
+//! turn). With `at:<x>,<y>,<yaw>` the player has been stood at that
+//! place (in tenths of a metre) facing that way, at the moment itself.
 
-use arena_rules::{maps, weapons, wire, Input, Phase, State};
+use arena_rules::weapons::gear;
+use arena_rules::{maps, mode, nade, weapons, wire, Input, Phase, Setup, State, FREEZE};
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -19,28 +25,63 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let number = |i: usize, or: u64| args.get(i).and_then(|a| a.parse().ok()).unwrap_or(or);
     let (seed, at) = (number(0, 1), number(1, 20_000) as i64);
-    let buy = args.get(2).is_some_and(|a| a == "buy");
+    let has = |word: &str| args.iter().skip(2).any(|a| a == word);
     let mut room = State::new();
     room.open(seed);
-    let slot = room.join("Mes 80".as_bytes()).expect("a place");
-    if buy {
+    let setup = has("zones").then_some(Setup {
+        mode: mode::ZONES,
+        ..Setup::DEFAULT
+    });
+    let slot = room.join_with("Mes 80".as_bytes(), setup).expect("a place");
+    let mut seq = 0;
+    let mut buy = |room: &mut State, item: u8| {
+        seq += 1;
+        room.input(slot, Input::Buy { seq, item });
+    };
+    if has("buy") {
         room.fig[slot].money = 4_000;
+        buy(&mut room, weapons::RIFLE);
+        buy(&mut room, gear::VEST_HELMET);
+    }
+    if has("nades") {
+        room.fig[slot].money += 800;
+        for k in 0..nade::KINDS as u8 {
+            buy(&mut room, gear::NADE + k);
+        }
+    }
+    let smoke = args.iter().skip(2).find_map(|a| {
+        a.strip_prefix("smoke")
+            .map(|y| y.trim_start_matches(':').parse::<u16>().ok())
+    });
+    if let Some(to) = smoke {
+        room.fig[slot].money += 300;
+        buy(&mut room, gear::NADE + nade::SMOKE);
         room.input(
             slot,
-            Input::Buy {
-                seq: 1,
-                item: weapons::RIFLE,
+            Input::Hand {
+                seq: 100,
+                slot: nade::SLOT + nade::SMOKE,
             },
         );
+        room.advance(FREEZE + 400);
+        let (t, yaw) = (room.t, to.unwrap_or(room.fig[slot].yaw));
         room.input(
             slot,
-            Input::Buy {
-                seq: 2,
-                item: weapons::gear::VEST_HELMET,
+            Input::Shot {
+                seq: 101,
+                t,
+                yaw,
+                pitch: 1_200,
             },
         );
     }
     room.advance(at);
+    if let Some(place) = args.iter().skip(2).find_map(|a| a.strip_prefix("at:")) {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y, yaw] = n[..] {
+            room.place(slot, (x * 6_400, y * 6_400), yaw as u16);
+        }
+    }
     let mut view = [0u8; wire::MAX_VIEW];
     let n = wire::write_view(&room, slot as u8, &mut view);
 
@@ -66,17 +107,38 @@ fn main() {
         room.score[1],
         room.hap_seq
     );
+    if room.setup.mode == mode::ZONES {
+        let z = maps::get(room.map).zones;
+        eprintln!(
+            "  zones: team {} attacks; held {:?} ms; A at {:.1}, {:.1}; B at {:.1}, {:.1}",
+            room.attack,
+            room.zone,
+            z[0].0 as f32 / 64_000.0,
+            z[0].1 as f32 / 64_000.0,
+            z[1].0 as f32 / 64_000.0,
+            z[1].1 as f32 / 64_000.0
+        );
+    }
+    for c in room.clouds.iter().filter(|c| c.until > room.t) {
+        eprintln!(
+            "  smoke at {:.1}, {:.1} until {}",
+            c.p.0 as f32 / 64_000.0,
+            c.p.1 as f32 / 64_000.0,
+            c.until
+        );
+    }
     for (i, f) in room.fig.iter().enumerate().filter(|(_, f)| f.present) {
         let p = f.pos(at);
         eprintln!(
-            "  {i} {:<8} team {} {} hp {:>3} {:<16} at {:>6.1}, {:>6.1}",
+            "  {i} {:<8} team {} {} hp {:>3} {:<16} at {:>6.1}, {:>6.1} yaw {:>5}",
             String::from_utf8_lossy(&f.name[..f.name_len as usize]),
             f.team,
             if f.alive { "up " } else { "out" },
             f.hp,
             weapons::get(f.weapon()).name,
             p.0 as f32 / 64_000.0,
-            p.1 as f32 / 64_000.0
+            p.1 as f32 / 64_000.0,
+            f.yaw
         );
     }
 }
