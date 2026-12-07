@@ -118,13 +118,17 @@ codegen-units = 1
 # 25 MB (SPEC-12.3.1) and release.yml zips what this profile produces.
 strip = true
 
-# Optimized for size, to keep the client under SPEC-12.3.1's 25 MB: two
-# stacks only vy-shell on Linux builds (no other binary, no other platform),
-# neither of them in a frame's work. First the AT-SPI stack that
+# Optimized for size, to keep the client under SPEC-12.3.1's 25 MB: three
+# stacks, none of them in a frame's work. First the AT-SPI stack that
 # `a11y-linux` adds (SPEC-10.2.1), which answers a screen reader over D-Bus:
 # 733 952 bytes. Then the X11 and Wayland protocol crates under winit, which
-# decode window-system events and encode requests: 152 576 bytes. Measured in
-# docs/notes/m5-release.md; softbuffer and winit itself stay at opt-level 3.
+# decode window-system events and encode requests: 152 576 bytes. Those two
+# only vy-shell on Linux builds; measured in docs/notes/m5-release.md, and
+# softbuffer and winit itself stay at opt-level 3. Last the HTTPS stack under
+# vy-proto (ureq, rustls and what they parse with), which fetches a page once:
+# 254 720 bytes, measured when sound (ABI 1.3) took the Linux client 28 616
+# bytes over the cap (docs/notes/v0.6.0.md). The ciphers themselves (ring)
+# stay at opt-level 3.
 [profile.release.package]
 accesskit_atspi_common = { opt-level = "s" }
 accesskit_unix = { opt-level = "s" }
@@ -177,6 +181,15 @@ x11rb = { opt-level = "s" }
 x11rb-protocol = { opt-level = "s" }
 xkbcommon-dl = { opt-level = "s" }
 xkeysym = { opt-level = "s" }
+http = { opt-level = "s" }
+httparse = { opt-level = "s" }
+rustls = { opt-level = "s" }
+rustls-pki-types = { opt-level = "s" }
+rustls-webpki = { opt-level = "s" }
+ureq = { opt-level = "s" }
+ureq-proto = { opt-level = "s" }
+utf8-zero = { opt-level = "s" }
+webpki-roots = { opt-level = "s" }
 
 # tiny_http 0.12.0 med en rättning: en begäran som uppgav en orimlig Content-Length avbröt
 # processen (vendor/tiny_http/VY.md, granskning 0047 fynd 8 a).

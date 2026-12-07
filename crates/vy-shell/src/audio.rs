@@ -38,7 +38,9 @@ pub const VOICES: usize = vy_abi::snd::MAX_VOICES as usize;
 const MASTER: i64 = 2;
 /// With nothing played for this many blocks, half a minute, the output
 /// is closed; the next play opens it again. A machine is not kept awake
-/// by a page that has fallen silent.
+/// by a page that has fallen silent. (Like the block below, it is the
+/// outputs' own: a system without one has no use for it.)
+#[cfg(any(windows, target_os = "linux", test))]
 const IDLE_BLOCKS: u32 = 3_000;
 /// An output that did not open, or that failed, is not tried again
 /// sooner than this, and for each time in a row it fails the wait is
@@ -50,6 +52,7 @@ const RETRY_MOST: std::time::Duration = std::time::Duration::from_secs(300);
 const SAID_OPEN: u8 = 1;
 const SAID_NONE: u8 = 2;
 /// Frames mixed at a time: 10 ms.
+#[cfg(any(windows, target_os = "linux", test))]
 const BLOCK: usize = 480;
 
 /// A tab, as the shell numbers it.
@@ -472,6 +475,7 @@ impl Drop for Audio {
 
 /// One block of the mix, as the samples a device takes; false when
 /// nothing plays, and the block is silence.
+#[cfg(any(windows, target_os = "linux"))]
 fn block(mixer: &Mutex<Mixer>, out: &mut [i16; BLOCK * 2]) -> bool {
     let mut m = mixer.lock().unwrap_or_else(|e| e.into_inner());
     let busy = m.busy();
