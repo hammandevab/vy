@@ -38,7 +38,9 @@ def click(x, y, after):
 head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstaperson för två lag om fem i ett rum på
 # servern (docs/multiplayer/README.md), ritat genom 3D-lagret (ABI 1.1) och styrt med låst mus (ABI 1.2,
 # SPEC bilaga E). Sidan räknar fram sina modeller, en per frame, och ber sin server om ett rum när den
-# bana den börjar på går att rita (47 frames; varje annan bana tar 17 till); servern bestämmer allt.
+# bana den börjar på går att rita (47 frames), gör sedan sina ljud, ett per frame (22 frames, ABI 1.3,
+# SPEC bilaga F; headless spelas ingenting), och sedan de andra banornas modeller (17 frames var);
+# servern bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
 #   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [buy])
@@ -59,12 +61,12 @@ cases = [
                  '{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken']),
     case("arena-1280x800@1-runda", "Hamnen när rundan just börjat (frö 3, 7,2 s): musen låst, blicken längs gården där laget springer ut", 1280, 800, 64, 3, 7200,
          events=[JOIN, SYNC] + click(640, 400, 2) + ['{kind = "pointer_delta", dx = 3300, dy = 60, after_frames = 1},   # en knapp kvarts varv åt höger']),
-    case("arena-1280x800@1-ruinen", "Ruinen i köptiden med karbin, väst och hjälm (frö 1, 2,5 s): sidan bygger först Hamnens modeller, så Ruinens kommer sist", 1280, 800, 96, 1, 2500, buy=True,
-         events=[JOIN, SYNC] + click(640, 400, 40) + ['{kind = "pointer_delta", dx = 2000, dy = -200, after_frames = 1},']),
-    case("arena-1280x800@1-kvarteret", "Kvarteret i köptiden (frö 2, 2,5 s): husen med fönster, laget vid starten", 1280, 800, 80, 2, 2500,
-         events=[JOIN, SYNC] + click(640, 400, 22) + ['{kind = "pointer_delta", dx = -2500, dy = -300, after_frames = 1},']),
-    case("arena-800x600@1-tabell", "Kvarteret (frö 2, 30 s) i ett mindre fönster: Tab under låset visar ställningen (SPEC-E.2.6)", 800, 600, 80, 2, 30000,
-         events=[JOIN, SYNC] + click(400, 300, 22) + ['{kind = "key_down", code = 43, after_frames = 1},  # Tab är sidans medan musen är låst']),
+    case("arena-1280x800@1-ruinen", "Ruinen i köptiden med karbin, väst och hjälm (frö 1, 2,5 s): sidan bygger först Hamnens modeller och sina ljud, så Ruinens kommer sist", 1280, 800, 118, 1, 2500, buy=True,
+         events=[JOIN, SYNC] + click(640, 400, 62) + ['{kind = "pointer_delta", dx = 2000, dy = -200, after_frames = 1},']),
+    case("arena-1280x800@1-kvarteret", "Kvarteret i köptiden (frö 2, 2,5 s): husen med fönster, laget vid starten", 1280, 800, 102, 2, 2500,
+         events=[JOIN, SYNC] + click(640, 400, 44) + ['{kind = "pointer_delta", dx = -2500, dy = -300, after_frames = 1},']),
+    case("arena-800x600@1-tabell", "Kvarteret (frö 2, 30 s) i ett mindre fönster: Tab under låset visar ställningen (SPEC-E.2.6)", 800, 600, 102, 2, 30000,
+         events=[JOIN, SYNC] + click(400, 300, 44) + ['{kind = "key_down", code = 43, after_frames = 1},  # Tab är sidans medan musen är låst']),
 ]
 p = f"{ROOT}/conformance/cases.toml"
 s = open(p, encoding="utf-8").read()

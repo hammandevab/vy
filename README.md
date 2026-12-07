@@ -17,7 +17,8 @@ Intel (`docs/MAC.md`). ABI 1.0, 1.1 och 1.2 är frysta. 1.1 lägger till sprites
 av en bild till en rektangel, med spegling) och ett 3D-lager (modeller, en scen, ljus, skuggor och
 dimma), och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`). 1.2 lägger till
 muslåsning: en sida kan efter ett klick låsa och dölja pekaren och få musens rörelse, och Escape
-släpper alltid (`docs/notes/frysning-1.2.md`, från v0.5.0).
+släpper alltid (`docs/notes/frysning-1.2.md`, från v0.5.0). ABI 1.3 är under arbete och inte
+släppt: ljud, som en sida själv räknar fram och spelar (SPEC bilaga F).
 Under `modules/` finns tjugosex sidor på `vy-sdk`: tretton referenssidor, Studio och tolv större
 exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D, ett samarbetsspel för två och
 Arena, ett lagspel i förstaperson för upp till tio, med köp, sju vapen och tre banor, som räknas i

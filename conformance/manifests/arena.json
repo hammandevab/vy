@@ -1,7 +1,7 @@
 {
-  "abi": "1.2",
+  "abi": "1.3",
   "name": "Arena",
-  "summary": "Exempelsida: ett spel i förstaperson för två lag om fem i ett rum på servern, ritat genom 3D-lagret (ABI 1.1) och styrt med låst mus (ABI 1.2). Varje runda börjar med några sekunder att köpa vapen och skydd för pengar man får för vunna rundor och utslagna motståndare; det lag som slår ut det andra vinner rundan, och först till fem rundor vinner matchen. Skotten träffar direkt, och servern prövar dem mot var alla var när spelaren sköt. Tre banor turas om: Hamnen, Kvarteret och Ruinen. Bottar fyller lagen. Rummets regler körs på servern, i en egen modul utan importer, och räknas bara när en spelare frågar. Sidan måste få nå sin server: från en adress som inte har bekräftat sin nyckel i DNS frågar Vy först om sidan får det (SPEC-7.4.7).",
+  "summary": "Exempelsida: ett spel i förstaperson för två lag om fem i ett rum på servern, ritat genom 3D-lagret (ABI 1.1), styrt med låst mus (ABI 1.2) och med ljud (ABI 1.3). Varje runda börjar med några sekunder att köpa vapen och skydd för pengar man får för vunna rundor och utslagna motståndare; det lag som slår ut det andra vinner rundan, och först till fem rundor vinner matchen. Skotten träffar direkt, och servern prövar dem mot var alla var när spelaren sköt. Tre banor turas om: Hamnen, Kvarteret och Ruinen. Bottar fyller lagen. Rummets regler körs på servern, i en egen modul utan importer, och räknas bara när en spelare frågar. Sidan måste få nå sin server: från en adress som inte har bekräftat sin nyckel i DNS frågar Vy först om sidan får det (SPEC-7.4.7).",
   "lang": "sv",
   "memory_max": 192,
   "published": "2026-12-06",
@@ -25,6 +25,6 @@
     {"path": "../../modules/arena/res/house_plaster.png", "mime": "image/png", "w": 256, "h": 256},
     {"path": "../../modules/arena/res/house_brick.png", "mime": "image/png", "w": 256, "h": 256}
   ],
-  "fallback": "# Arena\n\nEtt spel i förstaperson för två lag om fem i ett rum på servern. Köp vapen i början av varje runda, slå ut det andra laget, och vinn fem rundor. Sidan kräver en Vy-klient med ABI 1.2 (Vy 0.5.0 eller senare), som kan låsa musen. Världen ritas av grafikkortet på Windows och Linux; på Mac visas den inte än. Spelet räknas på sidans server. Från en adress som inte har bekräftat sin nyckel i DNS frågar Vy om sidan får nå den.",
+  "fallback": "# Arena\n\nEtt spel i förstaperson för två lag om fem i ett rum på servern. Köp vapen i början av varje runda, slå ut det andra laget, och vinn fem rundor. Sidan kräver en Vy-klient med ABI 1.3, som kan låsa musen och spela ljud. Världen ritas av grafikkortet på Windows och Linux; på Mac visas den inte än. Spelet räknas på sidans server. Från en adress som inte har bekräftat sin nyckel i DNS frågar Vy om sidan får nå den.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/arena"
 }

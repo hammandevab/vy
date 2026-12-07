@@ -79,6 +79,20 @@ pub struct Feed {
     pub since: i64,
 }
 
+/// Something to be heard: which sound (`crate::sound::cue`), from where
+/// in the world (`None` for what is the player's own and has no place),
+/// and how strong.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cue {
+    pub kind: usize,
+    pub at: Option<[f32; 3]>,
+    pub gain: f32,
+}
+
+/// A figure runs at least this fast, in metres a second, for its steps
+/// to be heard: one that sneaks or ducks goes quietly.
+const LOUD_STEPS: f32 = 2.9;
+
 /// How a figure moves, for how it is drawn: worked out once a frame from
 /// where it is drawn.
 #[derive(Clone, Copy, Debug)]
@@ -199,6 +213,12 @@ pub struct Client {
     pub hurt_from: u16,
     /// A line in the middle of the screen, and since when.
     pub message: Option<(String, i64)>,
+    /// What is to be heard that the page has not played yet.
+    pub cues: Vec<Cue>,
+    /// Which figures were reloading at the last answer, and the
+    /// player's money then.
+    reloading: [bool; SLOTS],
+    money: u16,
 }
 
 impl Default for Client {
@@ -261,6 +281,9 @@ impl Client {
             hurt_at: i64::MIN / 2,
             hurt_from: 0,
             message: None,
+            cues: Vec::new(),
+            reloading: [false; SLOTS],
+            money: 0,
         }
     }
 
@@ -364,6 +387,7 @@ impl Client {
             newer(seq, ack)
         });
         let round_before = self.world.round;
+        let phase_before = self.world.phase;
         self.world = world;
         self.you = self.world.you;
         self.live = true;
@@ -439,7 +463,39 @@ impl Client {
             };
         }
         self.happenings(now);
+        // What is heard of the answer besides: the round beginning,
+        // others loading their weapons, the player's own purchase.
+        if !first {
+            if phase_before == Phase::Freeze && self.world.phase == Phase::Play {
+                self.cue(crate::sound::cue::ROUND, None, 1.0);
+            }
+            if self.world.me().is_some_and(|f| f.money < self.money) && self.may_buy() {
+                self.cue(crate::sound::cue::BUY, None, 1.0);
+            }
+        }
+        for i in 0..SLOTS {
+            let f = &self.world.fig[i];
+            let loading = f.present && f.alive() && f.has(flag::RELOADING);
+            if loading && !self.reloading[i] && !first && i != usize::from(self.you) {
+                let at = self.drawn(i, room);
+                self.cue(
+                    crate::sound::cue::RELOAD,
+                    Some([at[0], at[1] + 1.2, at[2]]),
+                    0.8,
+                );
+            }
+            self.reloading[i] = loading;
+        }
+        self.money = self.world.me().map_or(0, |f| f.money);
         true
+    }
+
+    /// Something is to be heard.
+    fn cue(&mut self, kind: usize, at: Option<[f32; 3]>, gain: f32) {
+        // More than a frame can play is not kept.
+        if self.cues.len() < 48 {
+            self.cues.push(Cue { kind, at, gain });
+        }
     }
 
     /// What happened since the last answer: tracers and marks of others'
@@ -475,6 +531,11 @@ impl Client {
                             to: at,
                             since: now,
                         });
+                        let shot = crate::sound::cue::SHOT + usize::from(h.c.min(6));
+                        self.cue(shot, Some(from), 1.0);
+                        if h.b == NOBODY {
+                            self.cue(crate::sound::cue::IMPACT, Some(at), 0.7);
+                        }
                     }
                     self.mark(at, h.b != NOBODY, now);
                 }
@@ -485,8 +546,15 @@ impl Client {
                     if h.a == self.you {
                         self.hit_at = now;
                         self.hit_head = h.at.2 == 1;
+                        let kind = if self.hit_head {
+                            crate::sound::cue::HEAD
+                        } else {
+                            crate::sound::cue::HIT
+                        };
+                        self.cue(kind, None, 1.0);
                     }
                     if h.b == self.you {
+                        self.cue(crate::sound::cue::HURT, None, 1.0);
                         self.hurt_at = now;
                         let me = self.my_body(room).p;
                         let them = self.course_body(usize::from(h.a), room).p;
@@ -495,6 +563,10 @@ impl Client {
                     }
                 }
                 hap::OUT => {
+                    if usize::from(h.b) < SLOTS && h.b != self.you {
+                        let p = self.drawn(usize::from(h.b), room);
+                        self.cue(crate::sound::cue::OUT, Some([p[0], p[1] + 0.8, p[2]]), 1.0);
+                    }
                     let name = |i: u8| {
                         w.fig
                             .get(usize::from(i))
@@ -527,6 +599,14 @@ impl Client {
                     }
                 }
                 hap::ROUND => {
+                    if let (0 | 1, Some(me)) = (h.a, self.me()) {
+                        let kind = if me.team() == h.a {
+                            crate::sound::cue::WON
+                        } else {
+                            crate::sound::cue::LOST
+                        };
+                        self.cue(kind, None, 1.0);
+                    }
                     let text = match h.a {
                         0 | 1 => format!("{} vann rundan", TEAMS[usize::from(h.a)]),
                         _ => String::from("Ingen vann rundan"),
@@ -604,6 +684,7 @@ impl Client {
         self.bodies = bodies;
         self.at = room;
         // How each moves: from where it is drawn now and was a frame ago.
+        let mut steps: [Option<usize>; SLOTS] = [None; SLOTS];
         for (i, body) in bodies.iter().enumerate() {
             let fig = &self.world.fig[i];
             let at = self.drawn(i, room);
@@ -625,8 +706,15 @@ impl Client {
                 let air = if body.air { 1.0 } else { 0.0 };
                 p.air = air + (p.air - air) * libm::expf(-dt / 70.0);
                 let step = libm::sqrtf(d[0] * d[0] + d[2] * d[2]);
+                let before = p.stride;
                 p.stride = (p.stride + step * crate::rig::turn_per_metre(p.speed(), self.low[i]))
                     % core::f32::consts::TAU;
+                // A foot comes down twice a stride; a run is heard.
+                let half = core::f32::consts::PI;
+                let foot = (before / half) as i32 != (p.stride / half) as i32;
+                if foot && alive && !body.air && p.speed() > LOUD_STEPS && self.low[i] < 0.5 {
+                    steps[i] = Some(if p.stride < half { 0 } else { 1 });
+                }
             }
             p.was = at;
             if p.alive && !alive && fig.present {
@@ -637,6 +725,25 @@ impl Client {
                 p.out_at = p.out_at.min(now - 10_000);
             }
             p.alive = alive;
+        }
+        // What is heard of it: steps, and leaving and meeting the ground.
+        let me = usize::from(self.you);
+        for i in 0..SLOTS {
+            let fig = &self.world.fig[i];
+            if !(fig.present && fig.alive()) || dt <= 0.0 {
+                continue;
+            }
+            let p = self.drawn(i, room);
+            let (at, gain) = if i == me { (None, 0.5) } else { (Some(p), 1.0) };
+            if let Some(which) = steps[i] {
+                self.cue(crate::sound::cue::STEP + which, at, gain);
+            }
+            if self.off_at[i] == now && self.pace[i].rise > 1.0 {
+                self.cue(crate::sound::cue::JUMP, at, gain);
+            }
+            if self.down_at[i] == now {
+                self.cue(crate::sound::cue::LAND, at, gain);
+            }
         }
     }
 
@@ -918,6 +1025,9 @@ impl Client {
         }
         let (mag, spare) = self.rounds();
         if w.magazine > 0 && mag == 0 {
+            if self.pulled {
+                self.cue(crate::sound::cue::CLICK, None, 1.0);
+            }
             self.pulled = false;
             if spare > 0 {
                 self.reload(now);
@@ -956,7 +1066,9 @@ impl Client {
                 to,
                 since: now,
             });
+            self.cue(crate::sound::cue::IMPACT, Some(to), 0.7);
         }
+        self.cue(crate::sound::cue::SHOT + usize::from(wid.min(6)), None, 1.0);
         let throw = 1.0 + f32::from(w.kick) / 16.0;
         self.punch = (
             self.punch.0 + kick.0 as f32 * 0.08 * throw,
@@ -965,6 +1077,7 @@ impl Client {
         self.flash_until = now + 45;
         if w.magazine > 0 && mag == 1 && spare > 0 {
             self.reload_until = room + i64::from(w.reload);
+            self.cue(crate::sound::cue::RELOAD, None, 1.0);
         }
         true
     }
@@ -998,6 +1111,7 @@ impl Client {
         }
         self.reload_until = room + i64::from(w.reload);
         self.scoped = false;
+        self.cue(crate::sound::cue::RELOAD, None, 1.0);
         self.push(|seq| Input::Reload { seq });
     }
 
@@ -1017,6 +1131,7 @@ impl Client {
         self.hand = slot;
         self.scoped = false;
         self.burst = 0;
+        self.cue(crate::sound::cue::CLICK, None, 0.8);
         let room = self.room_now(now);
         self.ready = room + i64::from(weapons::get(self.weapon()).draw);
         self.reload_until = 0;

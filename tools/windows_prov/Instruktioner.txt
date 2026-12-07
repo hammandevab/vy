@@ -4,6 +4,8 @@ Vy – provbygge för Windows
 Det här är inte en release. Det är ett provbygge från main, och det byggs om
 varje gång provbygget ändras. Sidorna här använder ABI 1.1 (sprites och
 3D-lagret), som är fryst och finns i den släppta klienten från version 0.4.0.
+Arena använder dessutom ABI 1.3 (ljud), som är under arbete och inte släppt:
+ljudet är det som ska provas här.
 
 Så här provar du
 ----------------
@@ -127,27 +129,41 @@ vy-serve.exe, arena-sajt\     den lilla servern och det den serverar
 
 Arena
 -----
-Dubbelklicka på "Spela Arena.cmd". Arena är ett spel för flera: figurerna
-springer mellan väggar och skjuter på varandra medan en ring krymper, och den
-som står kvar sist vinner rundan. En match är fem rundor.
+Dubbelklicka på "Spela Arena.cmd". Arena är ett spel i förstaperson för två
+lag om fem: köp vapen i början av rundan, slå ut det andra laget, först till
+fem rundor vinner. Bottar fyller lagen, så du kan spela ensam.
 
 Spelet räknas på en server, inte i Vy. Här startar en liten server på din
 egen dator (ett litet fönster som heter "Vy-server Arena") och Vy öppnas mot
 den. Ingenting lämnar datorn.
 
-- W A S D eller piltangenterna springer, pekaren siktar, vänster musknapp
-  skjuter.
-- Tryck B för att lägga till en bot och N för att ta bort en. Med en bot
-  eller fler börjar en runda. En bot som står kvar i en pågående runda tas
-  inte bort; N tar då den som redan är ute, eller ingen.
+- Klicka i fönstret för att låsa musen. Musen vrider, vänster knapp skjuter,
+  höger siktar med prickskyttegeväret. Escape släpper musen.
+- W A S D går, mellanslag hoppar, C duckar, Skift smyger, R laddar, B köper.
+- Plus och minus ändrar musens känslighet.
+
+LJUDET är det nya i det här provbygget, och det jag vill att du lyssnar på.
+Det hörs först när du har klickat i sidan.
+
+- Hörs skotten, stegen, omladdningen, träffarna och hoppen?
+- Hörs det åt vilket håll ett skott eller ett steg kommer ifrån (vänster och
+  höger), och om det är nära eller långt bort?
+- Kommer ljudet direkt när du skjuter, eller en stund efter?
+- Är något för starkt, för svagt, eller låter det sprucket eller hackigt?
+- När musen är låst står det "ljud · Ctrl+M tystar" uppe i adressfältet medan
+  något låter. Tryck Ctrl+M: då ska det bli tyst, och Ctrl+M igen ska ge
+  ljudet tillbaka.
+- Byt till ett annat program (Alt+Tab): då ska Arena tystna.
+
+Säg också hur ljuden låter som ljud: de är räknade fram av sidan själv, och
+ingen har hört dem än. Om ett vapen låter fel, säg vilket.
+
 - Dubbelklicka på "Spela Arena.cmd" en gång till för att få ett fönster
   till: en spelare till i samma rum. Servern startas bara första gången.
 - Stäng fönstret "Vy-server Arena" när du har spelat klart.
 
-Det jag vill veta: känns figuren som att den lyder tangenterna direkt? Hackar
-något? Står det "Servern svarar inte" någon gång? Skicka gärna filen
-vy-logg-arena.txt om något ser fel ut (det andra fönstrets logg heter
-vy-logg-arena-2.txt).
+Skicka gärna filen vy-logg-arena.txt om något ser eller låter fel (det andra
+fönstrets logg heter vy-logg-arena-2.txt).
 
 Arena via servern
 -----------------

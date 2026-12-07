@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server | 175 KB och 17 bilder, och en regelmodul om 247 KB på servern |
+| Arena | `arena` | `net` mot sin egen server | 182 KB och 17 bilder, och en regelmodul om 248 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -778,6 +778,14 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   och armarna följer siktet och händerna håller vapnet, en träff rycker till i den, och den som
   slås ut faller baklänges.
 
+**Ljudet** (ABI 1.3, under arbete). Sidan räknar fram sina 22 ljud när den börjar, ett per frame
+efter den första banans modeller (`sound.rs`): ett skott per vapen (en smäll, en kropp, en duns
+och ett eko av brus och toner), steg, hopp och landning, omladdning, träff, huvudskott, att bli
+träffad, klick, köp och rundans början och slut. Det som händer blir något att höra
+(`Client::cues`) och spelas där det händer: starkare ju närmare, och mer åt det håll det kommer
+ifrån. Stegen hörs på omkring femton meter och skotten över hela banan. Den som smyger med Skift
+eller duckar hörs inte. Ctrl+M i Vy tystar fliken.
+
 **Från en adress, och med rätten att nå servern.** Sidan behöver `net` mot sin egen origin. På
 `localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS, som den publika
 Railway-adressen, körs den i begränsat läge och Vy frågar först om sidan får kontakta sin egen
@@ -790,6 +798,7 @@ serverns svar inspelade ur reglerna själva:
 Fallen låser musen med ett klick (headless ges låset direkt, SPEC-E.2.8), ett visar laget mitt i
 språnget ut från gården, och ett visar ställningen med Tab under låset (SPEC-E.2.6).
 
-**Inte prövat:** hur hopp, duck och de nya banorna känns med en riktig mus över ett riktigt nät,
+**Inte prövat:** hur ljudet låter (ingen har hört det: det är räknat fram och prövat som tal),
+hur hopp, duck och de nya banorna känns med en riktig mus över ett riktigt nät,
 och hur figurernas rörelser ser ut i rörelse. Sidans tester kör den mot reglerna genom ett
 låtsasnät, och konformansfallen visar stillbilder; ägaren har spelat versionen före (v0.5.0).

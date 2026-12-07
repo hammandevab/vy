@@ -36,6 +36,11 @@ i sin helhet och för varje numrerad mening och tabell, och ett test som fäller
 en fryst del ändras, kommer till eller försvinner. Ändra aldrig en rad i den filen. Det en senare
 minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D och 1.2 i bilaga E.
 
+ABI 1.3 (SPEC bilaga F: ljud, tre importer) är under arbete. `docs/ABI-1.3.md` följer `vy-abi`
+och är inte låst, och bilagan får ändras tills ägaren har lyssnat på ett provbygge och fryser den.
+Arena kräver 1.3 på den grenen; den publika sajten visar bara sidor för släppta ABI-versioner
+(`tools/publish_site.sh`).
+
 En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilaga, med ett
 `spec:`-commit som ändrar statusraden i `SPEC.md`. **Ingen klient släpps före det**
 (`release.yml` vägrar när statusraden säger "under arbete").

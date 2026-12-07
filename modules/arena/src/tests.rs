@@ -265,6 +265,87 @@ fn a_move_the_room_did_not_take_is_said_again() {
     assert_eq!(c.my_body(room_now), net.room.body_at(me, room_now));
 }
 
+/// What happens is to be heard, and from where: the round beginning,
+/// the player's own steps (which have no place) and the others' (which
+/// have one), a jump and its landing, a shot and where it ends, an empty
+/// weapon taken in hand. Nothing is heard of one who sneaks.
+#[test]
+fn what_happens_is_to_be_heard() {
+    use crate::client::Cue;
+    use crate::sound::cue;
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = 10_000;
+    now = net.round_trip(&mut c, now);
+    let mut heard: Vec<Cue> = Vec::new();
+    let mut placed = now;
+    // Through the freeze and into the round: forward once it begins,
+    // with a jump on the way.
+    let mut frame = 0;
+    while c.room_now(now) < FREEZE + 4_000 {
+        now += 16;
+        frame += 1;
+        let go = c.world.phase == Phase::Play;
+        let jump = go && c.room_now(now) > FREEZE + 1_000 && frame % 40 == 0;
+        c.keys(now, (i32::from(go), 0), false, false, jump);
+        c.place(now, (now - placed) as f32);
+        placed = now;
+        if frame % 3 == 0 {
+            now = net.round_trip(&mut c, now);
+        }
+        heard.append(&mut c.cues);
+    }
+    let step = |q: &Cue| q.kind == cue::STEP || q.kind == cue::STEP_B;
+    assert!(heard.iter().any(|q| q.kind == cue::ROUND && q.at.is_none()));
+    let (mine, theirs) = (
+        heard.iter().filter(|q| step(q) && q.at.is_none()).count(),
+        heard.iter().filter(|q| step(q) && q.at.is_some()).count(),
+    );
+    assert!(
+        mine >= 4 && theirs >= 4,
+        "steps: {mine} of mine, {theirs} of others"
+    );
+    assert!(
+        heard.iter().any(|q| q.kind == cue::STEP) && heard.iter().any(|q| q.kind == cue::STEP_B)
+    );
+    assert!(heard.iter().any(|q| q.kind == cue::JUMP && q.at.is_none()));
+    assert!(heard.iter().any(|q| q.kind == cue::LAND && q.at.is_none()));
+    // Sneaking: the same way on, quietly.
+    for _ in 0..40 {
+        now += 16;
+        c.keys(now, (1, 0), true, false, false);
+        c.place(now, 16.0);
+    }
+    c.cues.clear();
+    for _ in 0..60 {
+        now += 16;
+        c.keys(now, (1, 0), true, false, false);
+        c.place(now, 16.0);
+    }
+    assert!(
+        !c.cues.iter().any(|q| step(q) && q.at.is_none()),
+        "{:?}",
+        c.cues
+    );
+    // A shot: the weapon's own sound, and where it ended.
+    c.cues.clear();
+    now = net.round_trip(&mut c, now);
+    c.trigger(true);
+    assert!(c.fire(now));
+    c.trigger(false);
+    let shot = cue::SHOT + usize::from(weapons::PISTOL);
+    assert!(c.cues.iter().any(|q| q.kind == shot && q.at.is_none()));
+    assert!(c
+        .cues
+        .iter()
+        .any(|q| q.kind == cue::IMPACT && q.at.is_some()));
+    // Another weapon in hand clicks.
+    c.cues.clear();
+    c.take(now, 2);
+    assert_eq!(c.cues.len(), 1);
+    assert_eq!(c.cues[0].kind, cue::CLICK);
+}
+
 /// What a figure does shows in how it is drawn: its pace follows where
 /// it is drawn, its stride goes on while it walks and stands still when
 /// it does, and going out of the round is noted.

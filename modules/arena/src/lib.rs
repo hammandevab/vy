@@ -12,6 +12,10 @@
 //!   quicker and slower.
 //! - The grounds have heights: stairs to walk up, crates to jump onto,
 //!   low walls to duck behind. A shot in the head counts four times.
+//! - The game is heard (ABI 1.3, SPEC appendix F): shots, steps, hits and
+//!   the rest are worked out by the page when it begins (`sound.rs`) and
+//!   played where they happen, louder the nearer and to the side they
+//!   are on. Ctrl+M in Vy silences the tab.
 //! - A shot reaches its mark at once. The room tests it against where
 //!   everyone was when the player saw them (`arena_rules::LAG`).
 //! - The room decides everything (docs/multiplayer/README.md). Its rules
@@ -33,6 +37,7 @@ mod client;
 mod math;
 mod models;
 mod rig;
+mod sound;
 mod three;
 
 #[cfg(test)]
@@ -240,6 +245,11 @@ pub struct Page {
     /// When the weapon in hand was taken.
     taken_at: i64,
     held_slot: u8,
+    /// The sounds the page has made, by `sound::cue`, how many it has
+    /// tried to make, and how many plays it has asked for.
+    sounds: [Option<vy_sdk::snd::SoundId>; sound::cue::COUNT],
+    sounds_made: usize,
+    played: u32,
 }
 
 /// A pause longer than this is not walked through by the weapon's bob.
@@ -376,6 +386,38 @@ impl Page {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Make the next sound and hand it to the client. One that could not
+    /// be made is not played; the game goes on without it.
+    fn make_sound(&mut self) {
+        let k = self.sounds_made;
+        let pcm = sound::make(k);
+        self.sounds[k] = vy_sdk::snd::sample(&pcm, sound::RATE).ok();
+        self.sounds_made += 1;
+    }
+
+    /// Play what there is to hear, from where the player's eye is. Before
+    /// the player has clicked in the page nothing is played (SPEC-F.2.5),
+    /// and what was to be heard then is not kept for later.
+    fn play_cues(&mut self, eye: &Eye) {
+        let ear = sound::Ear {
+            at: eye.at,
+            yaw: eye.yaw,
+        };
+        for cue in core::mem::take(&mut self.client.cues) {
+            let Some(id) = self.sounds.get(cue.kind).copied().flatten() else {
+                continue;
+            };
+            let Some((left, right)) = ear.hear(cue.kind, cue.at, cue.gain) else {
+                continue;
+            };
+            // A little higher or lower each time: a salvo is not one
+            // sound over and over.
+            self.played = self.played.wrapping_add(1);
+            let pitch = 960 + (self.played.wrapping_mul(2_654_435_761) >> 24) as i32 % 80;
+            let _ = vy_sdk::snd::play_thousandths(id, left, right, pitch);
         }
     }
 
@@ -1015,6 +1057,9 @@ impl App for Page {
             last_frame: 0,
             taken_at: 0,
             held_slot: 255,
+            sounds: [None; sound::cue::COUNT],
+            sounds_made: 0,
+            played: 0,
         })
     }
 
@@ -1028,8 +1073,13 @@ impl App for Page {
         self.last_frame = now;
         let map = usize::from(self.client.world.map);
         // The models first, one a frame; the room is asked for once the
-        // map the page begins on can be drawn.
-        self.three.build(map)?;
+        // map the page begins on can be drawn. Then the sounds, one a
+        // frame, before the models of the other maps.
+        if !self.three.ready(map) || self.sounds_made >= sound::cue::COUNT {
+            self.three.build(map)?;
+        } else {
+            self.make_sound();
+        }
         let ready = self.three.ready(map);
         if ready {
             if let Link::Out { again } = self.link {
@@ -1075,6 +1125,7 @@ impl App for Page {
         }
 
         let eye = self.eye(now);
+        self.play_cues(&eye);
         if self.client.live && ready {
             let me = usize::from(self.client.you).min(arena_rules::SLOTS - 1);
             let view = View {

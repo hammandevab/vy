@@ -221,6 +221,34 @@ släpper alltid låset och når aldrig sidan. `why` säger varför låset släpp
 `UNSUPPORTED` att klienten inte kan låsa musen alls. `pointer_lock(false)` släpper det. En sida som anropar `pointer_lock`
 kräver ABI 1.2, så dess manifest ska ange `"abi": "1.2"`. `modules/arena` är ett exempel.
 
+### Ljud (ABI 1.3, under arbete)
+
+En sida kan låta (SPEC bilaga F). Den gör sina ljud själv: räknar fram dem eller avkodar dem i
+modulen, lämnar vart och ett till Vy en gång och spelar det hur ofta som helst. Klienten har ingen
+avkodare för något ljudformat.
+
+```rust
+use vy_sdk::snd;
+
+// En kanal, 16 bitar, 8 000–48 000 prover i sekunden. Högst 4 MiB per ljud, 256 ljud och
+// 16 MiB tillsammans.
+let pip: Vec<i16> = (0..2_205).map(|i| if i / 25 % 2 == 0 { 9_000 } else { -9_000 }).collect();
+let id = snd::sample(&pip, 22_050)?;
+// Styrka till vänster och höger (0–1) och takt (0,25–4, 1 är ljudets egen).
+snd::play(id, 1.0, 0.4, 1.0)?;
+```
+
+Det kräver ingen capability, men: ingenting spelas innan användaren har tryckt en knapp eller en
+tangent i sidan (`VyError::Gesture` tills dess), och sidan hörs bara medan dess flik visas i ett
+fönster som har fokus. Högst 64 spelningar per frame (`VyError::Quota`) och 32 som ljuder
+samtidigt; en till tystar den äldsta. En spelning har inget handtag och ingen slinga: den tar slut
+när ljudet gör det. Sidan får aldrig veta om den hördes. En tystad flik (Ctrl+M eller märket i
+adressfältet), en flik utan fokus och en klient utan ljudenhet får samma svar som en som hörs.
+`snd_sample` kostar 4 bränsle per byte, så gör långa ljud i en egen frame, ett i taget.
+`modules/arena/src/sound.rs` räknar fram ett spels alla ljud och spelar dem där de händer.
+
+ABI 1.3 är under arbete: ingen släppt klient har det, och manifestet ska ange `"abi": "1.3"`.
+
 ## 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).
