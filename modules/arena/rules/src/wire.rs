@@ -9,10 +9,16 @@
 //! opened.
 
 use crate::geo::{Body, Want};
-use crate::{Course, Hap, Input, Phase, State, HAPS, NAME, NOBODY, SLOTS};
+use crate::nade::{Cloud, Nade, CLOUDS, FREE, KINDS, NADES};
+use crate::{Course, Hap, Input, Phase, Setup, State, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte.
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
+/// The first byte of what a page says of its player when it comes in,
+/// when the page also says what the player wants the room to play: the
+/// four bytes of a [`Setup`] follow it, and then the name. Without it
+/// the whole is the name (no name begins with this byte).
+pub const JOIN_SETUP: u8 = 1;
 /// The most bytes an answer has.
 pub const MAX_VIEW: usize = 4096;
 /// The most bytes of a question that are read.
@@ -29,6 +35,7 @@ pub mod ask {
     pub const HAND: u8 = 4;
     pub const SCOPE: u8 = 5;
     pub const BUY: u8 = 6;
+    pub const SETUP: u8 = 7;
 }
 
 pub mod flag {
@@ -161,6 +168,46 @@ impl<'a> In<'a> {
     }
 }
 
+/// A setup as four bytes: the game, the map, the bots' level, and
+/// whether bots fill the teams.
+pub fn setup_bytes(s: Setup) -> [u8; 4] {
+    [s.mode, s.map, s.bots, u8::from(s.fill)]
+}
+
+/// The setup four bytes say, made a choice where they are none.
+pub fn setup_of(b: &[u8]) -> Setup {
+    Setup {
+        mode: b.first().copied().unwrap_or(0),
+        map: b.get(1).copied().unwrap_or(crate::ANY_MAP),
+        bots: b.get(2).copied().unwrap_or(1),
+        fill: b.get(3).copied().unwrap_or(1) != 0,
+    }
+    .clean()
+}
+
+/// What a page says of its player when it comes in: what the player
+/// wants the room to play, and the name. The count of bytes written.
+pub fn write_join(setup: Setup, name: &[u8], out: &mut [u8]) -> usize {
+    let mut w = Out::new(out);
+    w.u8(JOIN_SETUP);
+    w.bytes(&setup_bytes(setup));
+    w.bytes(name);
+    if w.full {
+        0
+    } else {
+        w.n
+    }
+}
+
+/// What a page said of its player: the setup, if it gave one, and the
+/// name as given.
+pub fn read_join(buf: &[u8]) -> (Option<Setup>, &[u8]) {
+    match buf {
+        [JOIN_SETUP, rest @ ..] if rest.len() >= 4 => (Some(setup_of(&rest[..4])), &rest[4..]),
+        _ => (None, buf),
+    }
+}
+
 /// Write a question: where the player looks, then the inputs.
 pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
     let mut w = Out::new(out);
@@ -216,6 +263,11 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 w.u8(ask::BUY);
                 w.u16(seq);
                 w.u8(item);
+            }
+            Input::Setup { seq, setup } => {
+                w.u8(ask::SETUP);
+                w.u16(seq);
+                w.bytes(&setup_bytes(setup));
             }
             Input::Aim { .. } => continue,
         }
@@ -292,6 +344,13 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
             },
             ask::BUY => match r.u8() {
                 Some(item) => Input::Buy { seq, item },
+                None => return false,
+            },
+            ask::SETUP => match r.bytes(4) {
+                Some(b) => Input::Setup {
+                    seq,
+                    setup: setup_of(b),
+                },
                 None => return false,
             },
             _ => return false,
@@ -378,6 +437,11 @@ pub struct Mine {
     pub shots: u16,
     pub settled: i64,
     pub may_buy: bool,
+    /// The grenades carried, and from when until when the player is
+    /// blinded.
+    pub nades: [u8; KINDS],
+    pub blind_t: i64,
+    pub blind: i64,
 }
 
 impl Mine {
@@ -392,6 +456,9 @@ impl Mine {
         shots: 0,
         settled: 0,
         may_buy: false,
+        nades: [0; KINDS],
+        blind_t: 0,
+        blind: 0,
     };
 }
 
@@ -416,6 +483,19 @@ pub struct World {
     pub hap_seq: u32,
     pub haps: [Hap; VIEW_HAPS],
     pub n_haps: usize,
+    /// What the room plays, and who its host is.
+    pub setup: Setup,
+    pub host: u8,
+    /// The zone game: who attacks, how long each zone has been held (ms)
+    /// and whether it is being taken.
+    pub attack: u8,
+    pub zone: [i32; 2],
+    pub zone_up: [bool; 2],
+    /// The grenades that have not gone off, the first `n_nades` of them,
+    /// and the clouds of smoke (`until` 0 for none).
+    pub nades: [Nade; NADES],
+    pub n_nades: usize,
+    pub clouds: [Cloud; CLOUDS],
 }
 
 impl Default for World {
@@ -450,6 +530,23 @@ impl World {
                 at: (0, 0, 0),
             }; VIEW_HAPS],
             n_haps: 0,
+            setup: Setup::DEFAULT,
+            host: NOBODY,
+            attack: 0,
+            zone: [0; 2],
+            zone_up: [false; 2],
+            nades: [Nade::NONE; NADES],
+            n_nades: 0,
+            clouds: [Cloud::NONE; CLOUDS],
+        }
+    }
+
+    /// Which end of the map `team` begins at (`State::side`).
+    pub fn side(&self, team: u8) -> u8 {
+        if self.setup.mode == crate::mode::ZONES {
+            u8::from(team != self.attack)
+        } else {
+            team
         }
     }
 
@@ -487,6 +584,12 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     w.u8(s.score[1]);
     w.u8(s.winner);
     w.u16(s.matches);
+    w.bytes(&setup_bytes(s.setup));
+    w.u8(s.host().map_or(NOBODY, |i| i as u8));
+    w.u8(s.attack);
+    w.u16(s.zone[0].clamp(0, i32::from(u16::MAX)) as u16);
+    w.u16(s.zone[1].clamp(0, i32::from(u16::MAX)) as u16);
+    w.u8(u8::from(s.zone_up[0]) | u8::from(s.zone_up[1]) << 1);
     let me = s.fig.get(usize::from(you)).filter(|f| f.present);
     w.u16(me.map_or(0, |f| f.ack));
     match me {
@@ -503,8 +606,11 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
             w.u16(f.shots);
             w.u32(time32(f.settled));
             w.u8(u8::from(s.may_buy(usize::from(you))));
+            w.u8(f.nades[0].min(1) | f.nades[1].min(1) << 1 | f.nades[2].min(1) << 2);
+            w.u32(time32(f.blind_t));
+            w.u32(time32(f.blind));
         }
-        None => w.bytes(&[0; 28]),
+        None => w.bytes(&[0; 37]),
     }
     let n = s.fig.iter().filter(|f| f.present).count();
     w.u8(n as u8);
@@ -552,6 +658,28 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         }
         w.u8(f.dir);
     }
+    w.u8(s.nades.iter().filter(|n| n.kind != FREE).count() as u8);
+    for n in s.nades.iter().filter(|n| n.kind != FREE) {
+        w.u8(n.kind);
+        w.u16(n.id);
+        w.u8(n.by);
+        w.i32(n.p.0);
+        w.i32(n.p.1);
+        w.i32(n.p.2);
+        w.i16(n.v.0 as i16);
+        w.i16(n.v.1 as i16);
+        w.i16(n.v.2 as i16);
+        w.u32(time32(n.step_at));
+        w.u32(time32(n.fuse));
+    }
+    w.u8(s.clouds.iter().filter(|c| c.until > s.t).count() as u8);
+    for c in s.clouds.iter().filter(|c| c.until > s.t) {
+        w.i32(c.p.0);
+        w.i32(c.p.1);
+        w.i32(c.p.2);
+        w.u32(time32(c.t0));
+        w.u32(time32(c.until));
+    }
     let n = (s.hap_seq as usize).min(VIEW_HAPS).min(HAPS);
     w.u32(s.hap_seq);
     w.u8(n as u8);
@@ -590,6 +718,12 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
     world.score = [r.u8()?, r.u8()?];
     world.winner = r.u8()?;
     world.matches = r.u16()?;
+    world.setup = setup_of(r.bytes(4)?);
+    world.host = r.u8()?;
+    world.attack = r.u8()? & 1;
+    world.zone = [i32::from(r.u16()?), i32::from(r.u16()?)];
+    let up = r.u8()?;
+    world.zone_up = [up & 1 != 0, up & 2 != 0];
     world.ack = r.u16()?;
     world.mine = Mine {
         mag: [r.u8()?, r.u8()?],
@@ -602,6 +736,12 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         shots: r.u16()?,
         settled: time64(r.u32()?),
         may_buy: r.u8()? != 0,
+        nades: {
+            let b = r.u8()?;
+            [b & 1, b >> 1 & 1, b >> 2 & 1]
+        },
+        blind_t: time64(r.u32()?),
+        blind: time64(r.u32()?),
     };
     let n = r.u8()?;
     for _ in 0..n {
@@ -646,6 +786,38 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         };
         f.dir = r.u8()?;
         *world.fig.get_mut(i)? = f;
+    }
+    let n = usize::from(r.u8()?);
+    if n > NADES {
+        return None;
+    }
+    for k in 0..n {
+        world.nades[k] = Nade {
+            kind: r.u8()?,
+            id: r.u16()?,
+            by: r.u8()?,
+            team: 0,
+            p: (r.i32()?, r.i32()?, r.i32()?),
+            v: (
+                i32::from(r.i16()?),
+                i32::from(r.i16()?),
+                i32::from(r.i16()?),
+            ),
+            step_at: time64(r.u32()?),
+            fuse: time64(r.u32()?),
+        };
+    }
+    world.n_nades = n;
+    let n = usize::from(r.u8()?);
+    if n > CLOUDS {
+        return None;
+    }
+    for k in 0..n {
+        world.clouds[k] = Cloud {
+            p: (r.i32()?, r.i32()?, r.i32()?),
+            t0: time64(r.u32()?),
+            until: time64(r.u32()?),
+        };
     }
     world.hap_seq = r.u32()?;
     let n = usize::from(r.u8()?).min(VIEW_HAPS);

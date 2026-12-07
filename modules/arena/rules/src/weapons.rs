@@ -78,6 +78,30 @@ pub mod gear {
     pub const VEST_HELMET_PRICE: u16 = 1000;
     /// A helmet alone, with a vest already on.
     pub const HELMET_PRICE: u16 = 350;
+    /// The three grenades (`nade::HE`, `FLASH` and `SMOKE` from here).
+    pub const NADE: u8 = 110;
+}
+
+/// The grenades: what each is, what it costs, and the number a figure
+/// put out by one is said to have been put out with.
+pub mod nade {
+    /// It bursts and harms those near it.
+    pub const HE: u8 = 0;
+    /// It blinds those who see it go off.
+    pub const FLASH: u8 = 1;
+    /// It leaves a cloud nobody sees through.
+    pub const SMOKE: u8 = 2;
+    pub const KINDS: usize = 3;
+    pub const PRICE: [u16; KINDS] = [300, 200, 300];
+    /// What a figure gets for putting someone out with one.
+    pub const REWARD: u16 = 300;
+    /// The weapon a figure put out by a grenade is said to be put out
+    /// with: one past the weapons.
+    pub const AS_WEAPON: u8 = 7;
+    /// A figure takes this long to get one in hand, and holds one in
+    /// each of these slots (`Figure::hand`): 3, 4 and 5.
+    pub const DRAW: u16 = 350;
+    pub const SLOT: u8 = 3;
 }
 
 const fn m(tenths: i32) -> i32 {

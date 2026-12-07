@@ -7,13 +7,19 @@
 //! keeps looking; with a long weapon and a foe far off it ducks to fire.
 //! Seeing nobody, it goes to a place worth going to (a spot of the map),
 //! or to where it last saw or was hit by someone, and jumps when it has
-//! not got further for a while. Its chance is the room's, so a room with
-//! bots is as repeatable as one without.
+//! not got further for a while. In the zone game it goes to its zone
+//! instead and stays there: the attackers' bots to the zone of the round,
+//! or to the one a person of their team stands in; the defenders' bots
+//! to the two zones, three and two, and all of them to a zone that is
+//! being taken. A blinded bot sees nobody, and none sees through smoke.
+//! How quick and how sure they are is the room's choice of three. Its
+//! chance is the room's, so a room with bots is as repeatable as one
+//! without.
 
 use crate::geo::{dist2, isqrt, Body, M};
 use crate::shot::{self, V};
 use crate::weapons::{self, gear, NONE};
-use crate::{trig, Phase, State, NOBODY, SLOTS};
+use crate::{mode, nade, trig, Phase, State, NOBODY, SLOTS};
 
 const NAMES: [&str; SLOTS] = [
     "Mutter", "Skruv", "Bricka", "Kugge", "Nit", "Bult", "Vev", "Lager", "Sprint", "Fjäder",
@@ -56,24 +62,36 @@ pub fn buy(s: &mut State, i: usize) {
         };
         s.buy(i, item);
     }
-}
-
-/// How long a bot takes to react, by its skill.
-fn reaction(skill: u8) -> i64 {
-    match skill {
-        3 => 230,
-        2 => 330,
-        _ => 450,
+    // With money over, the better of them take a grenade to throw
+    // where they last saw someone.
+    if s.fig[i].mind.skill >= 2 && s.fig[i].money >= 1_500 && s.below(2) == 0 {
+        s.buy(i, gear::NADE + nade::HE);
     }
 }
 
-/// How far its aim strays when it first sees someone, in 65 536ths of a
-/// turn, by its skill.
-fn first_error(skill: u8) -> i32 {
-    match skill {
-        3 => 500,
-        2 => 800,
-        _ => 1100,
+/// How a bot of `skill` fights in a room whose bots are of `level`: how
+/// long it takes to react, how far its aim strays when it first sees
+/// someone and when it has looked its fill (65 536ths of a turn), how
+/// long that takes, and one time in how many it aims for the head (0:
+/// never). The hard ones are what the bots once all were.
+fn tune(level: u8, skill: u8) -> (i64, i32, i32, i32, u32) {
+    let k = usize::from(skill.clamp(1, 3) - 1);
+    match level {
+        0 => ([1100, 900, 750][k], [3000, 2500, 2000][k], 420, 1400, 0),
+        1 => (
+            [800, 650, 500][k],
+            [2200, 1700, 1300][k],
+            230,
+            1100,
+            [0, 0, 6][k],
+        ),
+        _ => (
+            [450, 330, 230][k],
+            [1100, 800, 500][k],
+            40,
+            600,
+            [0, 0, 2][k],
+        ),
     }
 }
 
@@ -97,7 +115,85 @@ fn sees(s: &State, eye: V, yaw: u16, b: &Body) -> bool {
         }
     }
     let ground = s.ground();
-    shot::clear(&ground, eye, shot::chest_of(b)) || shot::clear(&ground, eye, shot::head_of(b))
+    let (chest, head) = (shot::chest_of(b), shot::head_of(b));
+    (shot::clear(&ground, eye, chest) && !s.smoked(eye, chest))
+        || (shot::clear(&ground, eye, head) && !s.smoked(eye, head))
+}
+
+/// The slot of the best weapon figure `f` has rounds for: the long one,
+/// the pistol, or the knife.
+fn best(f: &crate::Figure) -> u8 {
+    let rounds = |slot: usize| u32::from(f.mag[slot]) + u32::from(f.spare[slot]) > 0;
+    if f.primary != NONE && rounds(0) {
+        0
+    } else if f.secondary != NONE && rounds(1) {
+        1
+    } else {
+        2
+    }
+}
+
+/// Where the bot at `i` is to be in the zone game: its place at the
+/// zone it goes to, and whether it stands in that zone now.
+fn zone_post(s: &State, i: usize, p: (i32, i32), z: i32) -> ((i32, i32), bool) {
+    let me = &s.fig[i];
+    let map = s.the_map();
+    let now = s.t;
+    let attacks = me.team == s.attack;
+    let mut k = usize::from(me.mind.zone % 2);
+    if attacks {
+        // To the zone a person of the team stands in, if one does.
+        for z in 0..2 {
+            let held = s.fig.iter().any(|g| {
+                g.present && g.alive && !g.bot && g.team == me.team && {
+                    let b = g.body(now);
+                    map.in_zone(z, b.p, b.z)
+                }
+            });
+            if held {
+                k = z;
+            }
+        }
+    } else if let Some(z) = (0..2).find(|&z| s.zone_up[z]) {
+        // To the zone that is being taken.
+        k = z;
+    } else {
+        // To the zone two or more of the attackers are coming at: those
+        // who stand there call for the others.
+        for z in 0..2 {
+            let c = map.zones[z];
+            let coming = s
+                .fig
+                .iter()
+                .filter(|g| {
+                    g.present
+                        && g.alive
+                        && g.team != me.team
+                        && dist2(g.pos(now), c) < i64::from(18 * M).pow(2)
+                })
+                .count();
+            if coming >= 2 {
+                k = z;
+            }
+        }
+    }
+    let c = map.zones[k];
+    // Its own place about the middle, so that they do not stand in a
+    // heap: two metres out, an eighth of a turn for each number.
+    let turn = u16::from(me.mind.post).wrapping_mul(8_192);
+    let (fx, fy) = trig::flat(turn);
+    let out = i64::from(2 * M);
+    let post = (
+        c.0 + (i64::from(fx) * out / i64::from(trig::ONE)) as i32,
+        c.1 + (i64::from(fy) * out / i64::from(trig::ONE)) as i32,
+    );
+    // Somewhere it can stand, or the middle.
+    let post = if s.ground().fits(post, 0, crate::geo::STAND) {
+        post
+    } else {
+        c
+    };
+    (post, map.in_zone(k, p, z))
 }
 
 /// The bot at `i` decides what to do until it next thinks.
@@ -113,13 +209,20 @@ pub fn think(s: &mut State, i: usize) {
         return;
     }
     if s.phase == Phase::Freeze {
-        // They do not all set off at once: some wait a moment.
-        s.fig[i].mind.think_at = s.phase_end + 100 + i64::from(s.below(1_900));
+        // They do not all set off at once: some wait a moment. Those who
+        // defend a zone wait less: they are to be there first.
+        let wait = i64::from(s.below(1_900));
+        let defends = s.setup.mode == mode::ZONES && me.team != s.attack;
+        s.fig[i].mind.think_at = s.phase_end + 100 + if defends { wait / 4 } else { wait };
         return;
     }
     let body = me.body(now);
     let p = body.p;
     let eye = shot::eye_of(&body);
+    let zones = s.setup.mode == mode::ZONES;
+    let (react, first_error, rest_error, settle, head) = tune(s.setup.bots, me.mind.skill);
+    // Blinded, it sees nobody and stays where it is.
+    let blind = now < me.blind;
 
     // The foe it fights, while it still sees it; else two others, in
     // turn, so that each is looked for a few times a second.
@@ -131,7 +234,9 @@ pub fn think(s: &mut State, i: usize) {
     };
     let mut foe: Option<(i64, usize)> = None;
     let current = usize::from(me.mind.foe);
-    if is_foe(s, current) && sees(s, eye, me.yaw, &s.fig[current].body(now)) {
+    if blind {
+        // Nobody.
+    } else if is_foe(s, current) && sees(s, eye, me.yaw, &s.fig[current].body(now)) {
         foe = Some((0, current));
     } else {
         let mut looked = 0;
@@ -168,7 +273,7 @@ pub fn think(s: &mut State, i: usize) {
         let q = (there.p.0 + step.0 * 60, there.p.1 + step.1 * 60);
         s.fig[i].mind.lead = q;
         s.fig[i].mind.lead_t = now;
-        let aim_z = if skill == 3 && s.below(2) == 0 {
+        let aim_z = if head > 0 && s.below(head) == 0 {
             shot::head_of(&there).2
         } else {
             shot::chest_of(&there).2
@@ -178,23 +283,35 @@ pub fn think(s: &mut State, i: usize) {
         let flat = crate::geo::isqrt(dx * dx + dy * dy);
         let yaw = trig::yaw_of(dx, dy);
         let pitch = trig::pitch_of(flat, aim_z - eye.2);
-        // The error shrinks from its first size to a tenth over 600 ms.
-        let looked = (now - s.fig[i].mind.seen).clamp(0, 600) as i32;
-        let e = first_error(skill) * (660 - looked) / 660 + 40;
+        // The error shrinks from its first size to a tenth of it, and
+        // what never leaves it, while it looks.
+        let looked = (now - s.fig[i].mind.seen).clamp(0, i64::from(settle)) as i32;
+        let whole = settle + settle / 10;
+        let e = first_error * (whole - looked) / whole + rest_error;
         let ex = s.below(2 * e as u32 + 1) as i32 - e;
         let ey = s.below(e as u32 + 1) as i32 - e / 2;
         s.fig[i].yaw = (i32::from(yaw) + ex) as u16;
         s.fig[i].pitch = (i32::from(pitch) + ey).clamp(-15_000, 15_000) as i16;
 
-        // A sniper scopes; a long weapon in hand rather than the pistol.
-        if s.fig[i].primary != NONE && s.fig[i].hand != 0 {
-            s.take(i, 0);
+        // A sniper scopes; the best weapon it has rounds for in hand,
+        // and a magazine in it: two that have fired theirs empty at
+        // each other do not stand and look at each other.
+        let want = best(&s.fig[i]);
+        if s.fig[i].hand != want {
+            s.take(i, want);
+        }
+        {
+            let f = s.fig[i];
+            let slot = usize::from(f.hand.min(1));
+            if f.hand < 2 && f.mag[slot] == 0 && f.reload_end == i64::MAX {
+                s.reload(i);
+            }
         }
         if s.fig[i].weapon() == weapons::SNIPER && !s.fig[i].scoped {
             s.scope(i, true);
         }
         let w = weapons::get(s.fig[i].weapon());
-        let ready = now - s.fig[i].mind.seen >= reaction(skill);
+        let ready = now - s.fig[i].mind.seen >= react;
         let in_reach = dist2(p, q) <= i64::from(w.reach).pow(2);
         let f = &mut s.fig[i];
         let loaded = w.magazine == 0 || f.mag[usize::from(f.hand.min(1))] > 0;
@@ -247,21 +364,70 @@ pub fn think(s: &mut State, i: usize) {
     let f = s.fig[i];
     let slot = usize::from(f.hand.min(1));
     let w = weapons::get(f.weapon());
-    if w.magazine > 0 && u32::from(f.mag[slot]) * 3 < u32::from(w.magazine) && f.spare[slot] > 0 {
+    if f.hand < 2
+        && w.magazine > 0
+        && u32::from(f.mag[slot]) * 3 < u32::from(w.magazine)
+        && f.spare[slot] > 0
+    {
         s.reload(i);
-    } else if f.primary != NONE && f.hand != 0 {
-        s.take(i, 0);
+    } else if f.nade_in_hand().is_none() && f.hand != best(&f) {
+        s.take(i, best(&f));
     }
     let map = s.the_map();
     let spots = s.nav.spots();
+    // With a grenade and a foe just lost from sight, not too near and
+    // not too far: it throws it there.
+    if !blind
+        && f.nades[usize::from(nade::HE)] > 0
+        && f.mind.lead_t > 0
+        && (300..1_500).contains(&(now - f.mind.lead_t))
+    {
+        let far = dist2(p, f.mind.lead);
+        if far > i64::from(7 * M).pow(2) && far < i64::from(22 * M).pow(2) {
+            if f.hand != nade::SLOT + nade::HE {
+                s.take(i, nade::SLOT + nade::HE);
+                s.fig[i].mind.think_at = now + i64::from(nade::DRAW) + 20;
+                return;
+            }
+            let yaw = trig::yaw_of(
+                i64::from(f.mind.lead.0) - i64::from(p.0),
+                i64::from(f.mind.lead.1) - i64::from(p.1),
+            );
+            // Higher the further it is to go: a tenth of a turn at most.
+            let metres = (isqrt(far) / i64::from(M)) as i32;
+            let pitch = (600 + metres * 260).min(6_500) as i16;
+            s.throw(i, yaw, pitch);
+            s.fig[i].mind.lead_t = 0;
+            s.fig[i].mind.think_at = now + 300;
+            return;
+        }
+    }
+    if f.nade_in_hand().is_some() {
+        s.take(i, best(&f));
+    }
+    // In the zone game it has a place to be, and does not leave its zone
+    // to look for someone.
+    let post = zones.then(|| zone_post(s, i, p, body.z));
+    let chases = match post {
+        Some((_, true)) => false,
+        Some(_) => now - f.mind.lead_t < 2_000,
+        None => now - f.mind.lead_t < 4_000,
+    };
     // Where it is going: where it last saw someone, while that is fresh,
-    // else its spot, and another spot once it is there.
-    let target = if now - f.mind.lead_t < 4_000 && f.mind.lead_t > 0 {
+    // else its place at its zone, or its spot, and another spot once it
+    // is there.
+    let target = if blind {
+        p
+    } else if chases && f.mind.lead_t > 0 {
         f.mind.lead
+    } else if let Some((post, _)) = post {
+        post
     } else {
         let goal = usize::from(f.mind.goal) % spots.max(1);
         let spot = map.spot(goal);
-        if dist2(p, spot) < i64::from(3 * M).pow(2) {
+        // At its spot it looks about for a moment, and then goes on to
+        // another.
+        if dist2(p, spot) < i64::from(2 * M).pow(2) && s.below(8) == 0 {
             let next = s.below(spots.max(1) as u32) as u8;
             s.fig[i].mind.goal = next;
         }
@@ -303,6 +469,21 @@ pub fn think(s: &mut State, i: usize) {
             // 64 ways to walk: a bot does not turn for every square.
             (true, ((yaw.wrapping_add(512) >> 10) << 2) as u8, yaw)
         }
+        None if post.is_some() && !blind => {
+            // At its place by the zone: it watches the way the others
+            // come from, the end of the map they began at, and a little
+            // to each side of it.
+            s.fig[i].mind.lead_t = 0;
+            let their = s.the_map().facing(s.side(1 - f.team)).wrapping_add(32_768);
+            let wide = if f.team == s.attack { 20_000 } else { 12_000 };
+            (
+                false,
+                f.dir,
+                their
+                    .wrapping_add(s.below(wide) as u16)
+                    .wrapping_sub((wide / 2) as u16),
+            )
+        }
         None => {
             // There: look about.
             s.fig[i].mind.lead_t = 0;
@@ -315,6 +496,8 @@ pub fn think(s: &mut State, i: usize) {
             )
         }
     };
+    // Those who defend a zone duck at their place by it.
+    let hold = !moving && post.is_some() && f.team != s.attack && !blind;
     s.fig[i].yaw = yaw;
     s.fig[i].pitch = 0;
     // On its way and no further than it was: something low is in the
@@ -336,8 +519,8 @@ pub fn think(s: &mut State, i: usize) {
         s.fig[i].mind.goal = s.below(spots.max(1) as u32) as u8;
     }
     let f = s.fig[i];
-    if f.dir != dir8 || f.moving != moving || f.walking || f.duck || jump {
-        s.moved(i, now, (dir8, moving, false, false), jump);
+    if f.dir != dir8 || f.moving != moving || f.walking || f.duck != hold || jump {
+        s.moved(i, now, (dir8, moving, false, hold), jump);
     }
     s.fig[i].mind.think_at = now + (180 + i64::from(s.below(100))).min(arrive);
 }

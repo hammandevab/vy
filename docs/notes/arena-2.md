@@ -1,0 +1,54 @@
+# Arena 2 – byggagentens noteringar (grenen `arena-2`)
+
+Ägaren bad den 7 december 2026, efter att ha lyssnat på provbygget med ljud:
+
+> Ser ok ut, nu måste vi ha någon form av startmeny där man gör sina inställningar och ansluter med
+> andra spelare. Du måste också försvaga bot:arna lite. Man ska ducka med Control och smyga med
+> shift. Sen behöver du lägga till he-granater, flash och smoke. Gör något mode där ena laget ska ta
+> över en av 2 zooner i och hålla den i 25 sekunder för att vinna rundan eller liknande, måste vara
+> balanserat och att varje runda kanske inte tar slut på 15 sekunder.. Går det att förbättra
+> grafiken ytterligare och hotta upp banorna, sen vill jag att vi kör så ljudet finns i riktiga vy
+> och inte bara test :) Go go go! (Gör att uppdateringar du behöver med vy och ABI för att kunna
+> genomföra)
+
+Det sista är hans beslut att frysa ABI 1.3 och släppa v0.6.0. Det görs på grenen `abi-1.3`
+(SPEC-F.3.1, tangenter med Ctrl under muslåset, kom till för att Ctrl ska kunna ducka). Den här
+grenen utgår från `abi-1.3` och rör bara Arena (sidan, reglerna, rummets modul), dess
+konformansfall och dokumenten om den. Ingen ABI-ändring behövs för något nedan.
+
+## Beslut
+
+**Tangenter.** Ctrl duckar (båda Ctrl), Skift smyger, C duckar också (kvar för den som inte har
+musen låst: utan lås är Ctrl+W klientens). 4, 5 och 6 tar spräng-, bländ- och rökgranaten i handen;
+vänster musknapp kastar; sedan tas vapnet tillbaka.
+
+**Bottar.** Tre nivåer som rummet väljer: lätta, normala (förval), svåra. Svåra är ungefär dagens;
+normala reagerar långsammare, siktar sämre i början, blir aldrig lika säkra och siktar mer sällan
+på huvudet. En bländad bot ser ingenting, och rök skymmer för den.
+
+**Rummets inställningar** (`Setup`): läge (utslagning eller zoner), bana (i tur och ordning, eller
+en bestämd), bottarnas nivå, bottar av eller på. Den människa som har varit längst i rummet är
+värd och får ändra dem; en ändring startar en ny match.
+
+**Zoner.** Ett lag anfaller och ett försvarar; lagen turas om varje runda. Varje bana har två
+zoner (A och B), runda, fyra meter i radie, närmare försvararnas start. Anfallarna startar där lag
+0 startar i utslagning och försvararna där lag 1 startar, så zonerna ligger rätt vem som än
+anfaller. En zon räknar upp medan minst en anfallare och ingen försvarare står i den, står still
+medan båda gör det, och räknar ner i halv fart när ingen anfallare är där. 25 sekunder ger
+anfallarna rundan. Anfallarna vinner också när alla försvarare är ute; försvararna när alla
+anfallare är ute eller tiden (2:00) är slut. Tiden tar inte slut medan en zon räknar upp.
+
+**Granater.** Spräng (300), bländ (200), rök (300); högst en av varje. Kastas från ögat åt det håll
+man ser, studsar mot väggar och golv, och verkar 1,6 s efter kastet. Spräng: skada inom 7 m,
+mindre längre bort och genom skydd, ingenting bakom en vägg; skadar inte det egna laget men
+kastaren själv. Bländ: alla som ser den, mer ju närmare och ju rakare man tittar på den, upp till
+3,5 s. Rök: ett moln med 3,5 m radie i 14 s. Rök ritas som ogenomskinliga bollar (3D-lagret har
+ingen genomskinlighet, och bilaga D är fryst); den som står i molnet får en grå slöja över bilden.
+
+**Startmeny.** Sidan går inte in i ett rum av sig själv längre. Menyn har namn, snabbspel, rum med
+kod (gå med eller skapa), läge, bana och bottar för den som skapar, och inställningar: musens
+känslighet, ljudstyrka, omvänd mus. Inställningarna sparas (capability `storage`).
+
+## Läget
+
+Se `git log` på grenen. Kvar och gjort förs här under arbetets gång.

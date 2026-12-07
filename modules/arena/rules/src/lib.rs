@@ -25,6 +25,7 @@
 mod bot;
 pub mod geo;
 pub mod maps;
+pub mod nade;
 pub mod nav;
 pub mod shot;
 pub mod trig;
@@ -35,6 +36,8 @@ pub mod wire;
 mod review;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests2;
 
 use geo::{Body, Ground, Want, M, P};
 use maps::Map;
@@ -82,6 +85,74 @@ pub const LOSS_MAX: u16 = 3_400;
 
 /// Full strength.
 pub const FULL: u8 = 100;
+
+/// The games a room can play.
+pub mod mode {
+    /// The team that puts the other out wins the round.
+    pub const OUT: u8 = 0;
+    /// One team attacks and one defends, in turn: the attackers win the
+    /// round by holding one of the map's two zones for [`super::HOLD`],
+    /// or by putting the defenders out; the defenders by putting the
+    /// attackers out or lasting the round.
+    pub const ZONES: u8 = 1;
+}
+
+/// A round of the zone game lasts this long, unless a zone is being
+/// taken when it ends: then it goes on until that is over.
+pub const ROUND_TIME_ZONES: i64 = 120_000;
+/// How long a zone must be held, in ms of holding.
+pub const HOLD: i32 = 25_000;
+/// The zones are looked at this often. A zone with attackers and no
+/// defender in it gains a beat each time; one with nobody of the
+/// attackers loses [`ZONE_DRAIN`], or [`ZONE_RETAKE`] with a defender
+/// standing in it; one with both in it stays.
+pub const ZONE_BEAT: i64 = 100;
+pub const ZONE_DRAIN: i32 = 50;
+pub const ZONE_RETAKE: i32 = 200;
+
+/// `Setup::map` for the maps each in turn.
+pub const ANY_MAP: u8 = 255;
+
+/// What a room plays: its host's choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Setup {
+    /// A game of [`mode`].
+    pub mode: u8,
+    /// The map, or [`ANY_MAP`].
+    pub map: u8,
+    /// How good the bots are: 0 easy, 1 as most people, 2 hard.
+    pub bots: u8,
+    /// Whether bots fill the teams.
+    pub fill: bool,
+}
+
+impl Setup {
+    /// What a room plays until its host says otherwise.
+    pub const DEFAULT: Setup = Setup {
+        mode: mode::OUT,
+        map: ANY_MAP,
+        bots: 1,
+        fill: true,
+    };
+
+    /// The same with everything that is not a choice made one.
+    pub fn clean(self) -> Setup {
+        Setup {
+            mode: if self.mode == mode::ZONES {
+                mode::ZONES
+            } else {
+                mode::OUT
+            },
+            map: if usize::from(self.map) < maps::MAPS.len() {
+                self.map
+            } else {
+                ANY_MAP
+            },
+            bots: self.bots.min(2),
+            fill: self.fill,
+        }
+    }
+}
 
 /// No tick is skipped over further than this.
 const HORIZON: i64 = 30_000;
@@ -149,6 +220,10 @@ pub struct Mind {
     /// how many times in a row it had not got further.
     pub was: P,
     pub stuck: u8,
+    /// The zone it goes to in the zone game, and where about its middle
+    /// it stands: an eighth of a turn for each number.
+    pub zone: u8,
+    pub post: u8,
 }
 
 impl Mind {
@@ -165,6 +240,8 @@ impl Mind {
         look: 0,
         was: (0, 0),
         stuck: 0,
+        zone: 0,
+        post: 0,
     };
 }
 
@@ -243,6 +320,15 @@ pub struct Figure {
     /// The number of the last input of its player the room has taken.
     pub ack: u16,
     pub mind: Mind,
+
+    /// The grenades it carries, one of each at most (`weapons::nade`).
+    pub nades: [u8; nade::KINDS],
+    /// It was blinded at `blind_t` and sees again at `blind`.
+    pub blind_t: i64,
+    pub blind: i64,
+    /// The number it came in with: the person with the lowest is the
+    /// room's host.
+    pub since: u32,
 }
 
 impl Figure {
@@ -290,6 +376,10 @@ impl Figure {
         trigger: false,
         ack: 0,
         mind: Mind::EMPTY,
+        nades: [0; nade::KINDS],
+        blind_t: 0,
+        blind: 0,
+        since: 0,
     };
 
     /// The step it takes along the floor each ms.
@@ -308,13 +398,20 @@ impl Figure {
         self.body(at).p
     }
 
-    /// The weapon in its hand.
+    /// The weapon in its hand; with a grenade in hand it goes as with
+    /// the knife.
     pub fn weapon(&self) -> u8 {
         match self.hand {
             0 => self.primary,
             1 => self.secondary,
             _ => weapons::KNIFE,
         }
+    }
+
+    /// The grenade in its hand, if that is what it holds.
+    pub fn nade_in_hand(&self) -> Option<u8> {
+        let k = self.hand.checked_sub(weapons::nade::SLOT)?;
+        (usize::from(k) < nade::KINDS).then_some(k)
     }
 
     /// Its newest course.
@@ -397,6 +494,12 @@ pub mod hap {
     pub const LEAVE: u8 = 6;
     /// `a` hit `b` for `c` points; `at` is where.
     pub const HIT: u8 = 7;
+    /// `a` threw a grenade of kind `b` from `at`.
+    pub const THROW: u8 = 8;
+    /// A grenade of kind `b`, thrown by `a`, went off at `at`.
+    pub const BANG: u8 = 9;
+    /// The host `a` chose what the room plays: a new match begins.
+    pub const SETUP: u8 = 10;
 }
 
 /// Something that happened at one moment, for the page to show.
@@ -472,6 +575,11 @@ pub enum Input {
         seq: u16,
         item: u8,
     },
+    /// The host chooses what the room plays.
+    Setup {
+        seq: u16,
+        setup: Setup,
+    },
 }
 
 impl Input {
@@ -483,7 +591,8 @@ impl Input {
             | Input::Reload { seq }
             | Input::Hand { seq, .. }
             | Input::Scope { seq, .. }
-            | Input::Buy { seq, .. } => Some(seq),
+            | Input::Buy { seq, .. }
+            | Input::Setup { seq, .. } => Some(seq),
         }
     }
 }
@@ -523,6 +632,24 @@ pub struct State {
     /// How many happenings there have been.
     pub hap_seq: u32,
     pub nav: nav::Nav,
+
+    /// What the room plays.
+    pub setup: Setup,
+    /// How many have come in, ever.
+    joins: u32,
+    /// The zone game: the team that attacks this round, the zone its
+    /// bots go for, how long each zone has been held, whether each was
+    /// being taken when last looked at, and when they are looked at next.
+    pub attack: u8,
+    pub plan: u8,
+    pub zone: [i32; 2],
+    pub zone_up: [bool; 2],
+    pub zone_at: i64,
+    /// The grenades in the air or lying, the clouds of smoke, and how
+    /// many grenades have been thrown.
+    pub nades: [nade::Nade; nade::NADES],
+    pub clouds: [nade::Cloud; nade::CLOUDS],
+    pub nade_seq: u16,
 }
 
 impl Default for State {
@@ -559,6 +686,54 @@ impl State {
             haps: [Hap::EMPTY; HAPS],
             hap_seq: 0,
             nav: nav::Nav::new(),
+            setup: Setup::DEFAULT,
+            joins: 0,
+            attack: 0,
+            plan: 0,
+            zone: [0; 2],
+            zone_up: [false; 2],
+            zone_at: NEVER,
+            nades: [nade::Nade::NONE; nade::NADES],
+            clouds: [nade::Cloud::NONE; nade::CLOUDS],
+            nade_seq: 0,
+        }
+    }
+
+    /// Which end of the map `team` begins at: its own in a game where
+    /// the teams do the same thing, the first for the attackers and the
+    /// second for the defenders in the zone game, whose zones lie on the
+    /// second's half.
+    pub fn side(&self, team: u8) -> u8 {
+        if self.setup.mode == mode::ZONES {
+            u8::from(team != self.attack)
+        } else {
+            team
+        }
+    }
+
+    /// The room's host: the person who has been here longest.
+    pub fn host(&self) -> Option<usize> {
+        (0..SLOTS)
+            .filter(|&i| self.fig[i].present && !self.fig[i].bot)
+            .min_by_key(|&i| self.fig[i].since)
+    }
+
+    /// Take `setup` as what the room plays, and begin a match of it.
+    fn set_up(&mut self, setup: Setup) {
+        self.setup = setup.clean();
+        if self.setup.map != ANY_MAP {
+            self.map = self.setup.map;
+        }
+        if !self.setup.fill {
+            for i in 0..SLOTS {
+                if self.fig[i].present && self.fig[i].bot {
+                    self.unseat(i);
+                }
+            }
+        }
+        self.fill();
+        if self.people() > 0 {
+            self.start_match();
         }
     }
 
@@ -774,6 +949,7 @@ impl State {
         f.spare = [0, p.spare];
         f.armour = 0;
         f.helmet = false;
+        f.nades = [0; nade::KINDS];
     }
 
     fn start_match(&mut self) {
@@ -800,8 +976,21 @@ impl State {
         self.phase_end = now + FREEZE;
         self.round_t0 = now;
         self.winner = NOBODY;
+        // The zone game: the teams attack in turn, and the attackers'
+        // bots go for one zone together.
+        self.attack = ((u16::from(self.round) + self.matches) % 2) as u8;
+        // Not from the room's chance: the places are dealt from that,
+        // as they always were.
+        self.plan =
+            (mix(self.seed ^ u64::from(self.round) ^ u64::from(self.matches) << 8) & 1) as u8;
+        self.zone = [0; 2];
+        self.zone_up = [false; 2];
+        self.zone_at = NEVER;
+        self.nades = [nade::Nade::NONE; nade::NADES];
+        self.clouds = [nade::Cloud::NONE; nade::CLOUDS];
         let map = self.the_map();
         for team in 0..2u8 {
+            let side = self.side(team);
             // The places of the team, dealt anew.
             let mut order = [0usize, 1, 2, 3, 4];
             for k in (1..5).rev() {
@@ -814,15 +1003,19 @@ impl State {
                 if !f.present || f.team != team {
                     continue;
                 }
-                let p = map.spawn(team, order[n % 5]);
-                n += 1;
+                let p = map.spawn(side, order[n % 5]);
                 let f = &mut self.fig[i];
                 if !f.alive {
                     Self::bare(f);
                 }
                 f.alive = true;
                 f.hp = FULL;
-                let face = map.facing(team);
+                f.blind = 0;
+                f.blind_t = 0;
+                if f.nade_in_hand().is_some() {
+                    f.hand = if f.primary != NONE { 0 } else { 1 };
+                }
+                let face = map.facing(side);
                 self.place(i, p, face);
                 if self.fig[i].bot {
                     bot::buy(self, i);
@@ -830,7 +1023,16 @@ impl State {
                     self.fig[i].mind.foe = NOBODY;
                     let spots = map.spot_count() as u32;
                     self.fig[i].mind.goal = self.below(spots) as u8;
+                    // Attackers go for the zone of the round; defenders
+                    // share the two between them, three and two.
+                    self.fig[i].mind.zone = if side == 0 {
+                        self.plan
+                    } else {
+                        ((n + usize::from(self.round)) % 2) as u8
+                    };
+                    self.fig[i].mind.post = (n * 3 + usize::from(team)) as u8;
                 }
+                n += 1;
             }
         }
     }
@@ -896,11 +1098,26 @@ impl State {
             }
             Phase::Freeze if now >= self.phase_end => {
                 self.phase = Phase::Play;
-                self.phase_end = now + ROUND_TIME;
+                let zones = self.setup.mode == mode::ZONES;
+                self.phase_end = now + if zones { ROUND_TIME_ZONES } else { ROUND_TIME };
+                self.zone_at = if zones { now + ZONE_BEAT } else { NEVER };
                 for i in 0..SLOTS {
                     if self.fig[i].present {
                         self.rewalk(i);
                     }
+                }
+            }
+            Phase::Play if self.setup.mode == mode::ZONES => {
+                let (att, def) = (self.attack, 1 - self.attack);
+                if self.zone.iter().any(|z| *z >= HOLD) {
+                    self.end_round(att, 2);
+                } else if self.standing(def) == 0 && self.members(def) > 0 {
+                    self.end_round(att, 0);
+                } else if self.standing(att) == 0 && self.members(att) > 0 {
+                    self.end_round(def, 0);
+                } else if now >= self.phase_end && !self.zone_up.iter().any(|u| *u) {
+                    // The time is up and no zone is being taken.
+                    self.end_round(def, 1);
                 }
             }
             Phase::Play => {
@@ -926,7 +1143,9 @@ impl State {
                 }
             }
             Phase::MatchEnd if now >= self.phase_end => {
-                self.map = (self.map + 1) % maps::MAPS.len() as u8;
+                if self.setup.map == ANY_MAP {
+                    self.map = (self.map + 1) % maps::MAPS.len() as u8;
+                }
                 self.start_match();
             }
             _ => {}
@@ -937,8 +1156,8 @@ impl State {
     /// the crate is a way of not having to run it.
     ///
     /// In order: every figure takes its step, reloads end, bots holding
-    /// the trigger fire, the phase moves on, and the bots make up their
-    /// minds.
+    /// the trigger fire, grenades fly and go off, the zones are looked
+    /// at, the phase moves on, and the bots make up their minds.
     pub fn tick(&mut self) {
         let was = self.t;
         let now = was + 1;
@@ -989,6 +1208,18 @@ impl State {
             }
         }
 
+        // Grenades.
+        for k in 0..nade::NADES {
+            if self.nades[k].kind != nade::FREE {
+                self.nade_tick(k);
+            }
+        }
+
+        // The zones.
+        if self.phase == Phase::Play && now >= self.zone_at {
+            self.zones_beat();
+        }
+
         self.settle();
 
         for i in 0..SLOTS {
@@ -997,6 +1228,37 @@ impl State {
                 bot::think(self, i);
             }
         }
+    }
+
+    /// Look at the zones: who stands in each, and what that does to how
+    /// long it has been held.
+    fn zones_beat(&mut self) {
+        let now = self.t;
+        let map = self.the_map();
+        for k in 0..2 {
+            let (mut att, mut def) = (0, 0);
+            for f in self.fig.iter().filter(|f| f.present && f.alive) {
+                let b = f.body(now);
+                if map.in_zone(k, b.p, b.z) {
+                    if f.team == self.attack {
+                        att += 1;
+                    } else {
+                        def += 1;
+                    }
+                }
+            }
+            let up = att > 0 && def == 0;
+            let z = self.zone[k];
+            self.zone[k] = if up {
+                (z + ZONE_BEAT as i32).min(HOLD)
+            } else if att == 0 {
+                (z - if def > 0 { ZONE_RETAKE } else { ZONE_DRAIN }).max(0)
+            } else {
+                z
+            };
+            self.zone_up[k] = up;
+        }
+        self.zone_at = now + ZONE_BEAT;
     }
 
     /// The first moment figure `i` may fire.
@@ -1025,10 +1287,19 @@ impl State {
         if self.phase == Phase::Lobby && self.people() > 0 {
             return t + 1;
         }
-        if self.phase_end != NEVER {
+        let play = self.phase == Phase::Play;
+        // A round of the zone game that goes on past its time, a zone
+        // being taken, ends when the zones are next looked at.
+        let over = play && self.setup.mode == mode::ZONES && self.phase_end <= t;
+        if self.phase_end != NEVER && !over {
             next = next.min(soonest(self.phase_end));
         }
-        let play = self.phase == Phase::Play;
+        if play && self.zone_at != NEVER {
+            next = next.min(soonest(self.zone_at));
+        }
+        for n in self.nades.iter().filter(|n| n.kind != nade::FREE) {
+            next = next.min(soonest(n.step_at.min(n.fuse)));
+        }
         // A team put out between two ticks ends the round at the next.
         if play && (0..2u8).any(|team| self.standing(team) == 0 && self.members(team) > 0) {
             return t + 1;
@@ -1220,10 +1491,17 @@ impl State {
             g.scoped = false;
         }
         self.rewalk(j);
-        let reward = weapons::get(weapon).reward;
-        let b = &mut self.fig[by];
-        b.kills = b.kills.saturating_add(1);
-        b.money = b.money.saturating_add(reward).min(MAX_MONEY);
+        // A figure put out by its own grenade is nobody's.
+        if by != j {
+            let reward = if weapon == nade::AS_WEAPON {
+                nade::REWARD
+            } else {
+                weapons::get(weapon).reward
+            };
+            let b = &mut self.fig[by];
+            b.kills = b.kills.saturating_add(1);
+            b.money = b.money.saturating_add(reward).min(MAX_MONEY);
+        }
         self.happened(
             hap::OUT,
             by as u8,
@@ -1261,13 +1539,19 @@ impl State {
             0 => f.primary != NONE,
             1 => f.secondary != NONE,
             2 => true,
+            3..=5 => f.nades[usize::from(slot - nade::SLOT)] > 0,
             _ => false,
         };
         if !f.alive || !has || f.hand == slot {
             return;
         }
         f.hand = slot;
-        f.ready = now + i64::from(weapons::get(f.weapon()).draw);
+        f.ready = now
+            + i64::from(if slot >= nade::SLOT {
+                nade::DRAW
+            } else {
+                weapons::get(f.weapon()).draw
+            });
         f.reload_end = NEVER;
         f.burst = 0;
         f.scoped = false;
@@ -1291,7 +1575,7 @@ impl State {
             Phase::Play => self.t < self.round_t0 + BUY_TIME,
             _ => false,
         };
-        time && f.alive && self.the_map().may_buy(f.team, f.pos(self.t))
+        time && f.alive && self.the_map().may_buy(self.side(f.team), f.pos(self.t))
     }
 
     /// What `item` costs figure `i`, or `None` when it cannot have it.
@@ -1316,6 +1600,10 @@ impl State {
                 };
                 (have != item).then_some(w.price)
             }
+            gear::NADE..=112 => {
+                let k = usize::from(item - gear::NADE);
+                (f.nades[k] == 0).then_some(nade::PRICE[k])
+            }
             _ => None,
         }
     }
@@ -1339,6 +1627,7 @@ impl State {
                 f.armour = FULL;
                 f.helmet = true;
             }
+            gear::NADE..=112 => f.nades[usize::from(item - gear::NADE)] = 1,
             _ => {
                 let w = weapons::get(item);
                 let slot = match w.slot {
@@ -1398,6 +1687,15 @@ impl State {
         if self.phase != Phase::Play || !f.alive {
             return;
         }
+        if f.nade_in_hand().is_some() {
+            let stamp = at.clamp(now - LAG, now);
+            // A throw changes what is in hand, and so how fast the
+            // figure goes: a new course, taken only with room for it.
+            if stamp >= f.ready - RATE_SLACK && self.remembers_after(i, now) {
+                self.throw(i, yaw, pitch);
+            }
+            return;
+        }
         let w = weapons::get(f.weapon());
         let slot = usize::from(f.hand.min(1));
         let loaded = w.magazine == 0 || f.mag[slot] > 0;
@@ -1433,17 +1731,20 @@ impl State {
         f.name_len = n as u8;
         f.alive = false;
         f.mind.skill = 1;
+        self.joins = self.joins.wrapping_add(1);
+        self.fig[i].since = self.joins;
         let t = self.t;
         let map = self.the_map();
-        self.fig[i].b = self.ground().stand(map.spawn(team, i / 2), map.spawn_z);
+        let side = self.side(team);
+        self.fig[i].b = self.ground().stand(map.spawn(side, i / 2), map.spawn_z);
         self.fig[i].t = t;
-        self.fig[i].yaw = map.facing(team);
+        self.fig[i].yaw = map.facing(side);
         self.rewalk(i);
         // A figure that comes in while the round has not begun yet stands
         // in it at once.
         if self.phase == Phase::Freeze {
-            let p = self.the_map().spawn(team, i / 2);
-            let face = self.the_map().facing(team);
+            let p = self.the_map().spawn(side, i / 2);
+            let face = self.the_map().facing(side);
             let f = &mut self.fig[i];
             f.alive = true;
             f.hp = FULL;
@@ -1458,9 +1759,10 @@ impl State {
         self.fig[i] = Figure::EMPTY;
     }
 
-    /// Fill both teams with bots to [`TEAM`] while there are people.
+    /// Fill both teams with bots to [`TEAM`] while there are people, in
+    /// a room that has bots.
     fn fill(&mut self) {
-        if self.people() == 0 {
+        if self.people() == 0 || !self.setup.fill {
             return;
         }
         for i in 0..SLOTS {
@@ -1476,6 +1778,18 @@ impl State {
     /// has no place for another person. It goes to the team with fewer
     /// people, in place of one of its bots.
     pub fn join(&mut self, name: &[u8]) -> Option<usize> {
+        self.join_with(name, None)
+    }
+
+    /// As [`State::join`]; the first person into a room says what it
+    /// plays, when the page said what that person wants.
+    pub fn join_with(&mut self, name: &[u8], setup: Option<Setup>) -> Option<usize> {
+        if let (0, Some(setup)) = (self.people(), setup) {
+            self.setup = setup.clean();
+            if self.setup.map != ANY_MAP {
+                self.map = self.setup.map;
+            }
+        }
         let people = |s: &State, team: u8| {
             s.fig
                 .iter()
@@ -1571,6 +1885,14 @@ impl State {
             Input::Scope { on, .. } if self.remembers_after(i, self.t) => self.scope(i, on),
             Input::Buy { item, .. } if self.remembers_after(i, self.t) => self.buy(i, item),
             Input::Hand { .. } | Input::Scope { .. } | Input::Buy { .. } => {}
+            // Only the host's word counts, and only for something else
+            // than what is played.
+            Input::Setup { setup, .. } => {
+                if self.host() == Some(i) && setup.clean() != self.setup {
+                    self.happened(hap::SETUP, i as u8, 0, 0, (0, 0, 0));
+                    self.set_up(setup);
+                }
+            }
         }
     }
 
@@ -1581,4 +1903,93 @@ impl State {
 
     /// Units in a metre.
     pub const METRE: i32 = M;
+}
+
+/// Rounds of bots alone, for the tests and for `examples/rounds.rs` to
+/// see how a game goes: how long its rounds are and who wins them.
+pub mod sim {
+    use super::{hap, Phase, Setup, State, SLOTS};
+
+    /// The most rounds that are played at once.
+    pub const MOST: usize = 128;
+
+    /// What some rounds came to.
+    #[derive(Clone, Debug)]
+    pub struct Rounds {
+        /// How long each of the first `n` rounds was played, in ms, the
+        /// freeze not counted.
+        pub lengths: [i64; MOST],
+        pub n: usize,
+        /// Rounds the attackers won (the first team, where nobody
+        /// attacks), rounds won by holding a zone, and rounds the time
+        /// ran out of.
+        pub attackers: usize,
+        pub by_zone: usize,
+        pub by_time: usize,
+    }
+
+    impl Rounds {
+        /// The lengths of the rounds played.
+        pub fn lengths(&self) -> &[i64] {
+            &self.lengths[..self.n]
+        }
+
+        /// The middle one of the lengths.
+        pub fn median(&self) -> i64 {
+            let mut l = self.lengths;
+            l[..self.n].sort_unstable();
+            l[self.n / 2]
+        }
+
+        /// How many rounds were shorter than `ms`.
+        pub fn under(&self, ms: i64) -> usize {
+            self.lengths().iter().filter(|l| **l < ms).count()
+        }
+    }
+
+    /// Play `rounds` rounds of `setup` in a room opened with `seed`. Two
+    /// people are in it, one in each team, and stand out of every round:
+    /// the teams are four bots each.
+    pub fn play(setup: Setup, seed: u64, rounds: usize) -> Rounds {
+        let mut s = State::new();
+        s.open(seed);
+        let a = s.join_with(b"Ett", Some(setup)).unwrap_or(0);
+        let b = s.join(b"Tva").unwrap_or(1);
+        let mut out = Rounds {
+            lengths: [0; MOST],
+            n: 0,
+            attackers: 0,
+            by_zone: 0,
+            by_time: 0,
+        };
+        let rounds = rounds.min(MOST);
+        let mut seen = s.hap_seq;
+        let mut began = 0;
+        let mut now = 0;
+        while out.n < rounds && now < 3_600_000 * 4 {
+            now += 50;
+            s.advance(now);
+            if s.phase == Phase::Freeze {
+                for i in [a, b] {
+                    if i < SLOTS && s.fig[i].alive {
+                        s.fig[i].alive = false;
+                        s.fig[i].hp = 0;
+                    }
+                }
+                began = s.phase_end;
+            }
+            while seen != s.hap_seq {
+                let h = s.haps[seen as usize % super::HAPS];
+                seen = seen.wrapping_add(1);
+                if h.kind == hap::ROUND && out.n < MOST {
+                    out.lengths[out.n] = h.t - began;
+                    out.n += 1;
+                    out.attackers += usize::from(h.a == s.attack);
+                    out.by_zone += usize::from(h.b == 2);
+                    out.by_time += usize::from(h.b == 1);
+                }
+            }
+        }
+        out
+    }
 }

@@ -57,6 +57,10 @@ pub struct Map {
     pub buy: (i32, i32, i32, i32),
     /// Places worth going to, for the bots; each stands turned too.
     pub spots: &'static [(i32, i32)],
+    /// The middles of the two zones, A and B, of the game where one team
+    /// is to take and hold one of them ([`ZONE_R`] about each): on the
+    /// second team's half, where the defenders begin.
+    pub zones: [(i32, i32); 2],
     /// The floor, sky and light the page draws: 0 harbour, 1 town, 2 ruins.
     pub theme: u8,
 }
@@ -98,22 +102,45 @@ impl Map {
         p.0 >= x0 && p.0 <= x1 && p.1 >= y0 && p.1 <= y1
     }
 
-    /// Spot `k` of all of them, turned ones after the others.
+    /// Spot `k` of all of them: the spots, the same turned, and last the
+    /// two zones.
     pub fn spot(&self, k: usize) -> (i32, i32) {
         let n = self.spots.len();
-        let p = self.spots[k % n];
-        if k % (2 * n) < n {
-            p
+        let k = k % (2 * n + 2);
+        if k >= 2 * n {
+            self.zones[k - 2 * n]
+        } else if k < n {
+            self.spots[k]
         } else {
+            let p = self.spots[k - n];
             (-p.0, -p.1)
         }
     }
 
-    /// The number of spots, turned ones included.
+    /// The number of spots, turned ones and the zones included.
     pub fn spot_count(&self) -> usize {
-        2 * self.spots.len()
+        2 * self.spots.len() + 2
+    }
+
+    /// Which spot zone `k` is.
+    pub fn zone_spot(&self, k: usize) -> usize {
+        2 * self.spots.len() + k % 2
+    }
+
+    /// Whether a figure with its feet at `z` over `p` stands in zone `k`:
+    /// within [`ZONE_R`] of its middle, and on the ground or what lies
+    /// on it, not on a roof above.
+    pub fn in_zone(&self, k: usize, p: (i32, i32), z: i32) -> bool {
+        let c = self.zones[k % 2];
+        let (dx, dy) = (i64::from(p.0 - c.0), i64::from(p.1 - c.1));
+        z <= ZONE_TOP && dx * dx + dy * dy <= i64::from(ZONE_R) * i64::from(ZONE_R)
     }
 }
+
+/// How far from its middle a zone reaches, and how high over the floor a
+/// figure may stand and still be in it.
+pub const ZONE_R: i32 = 4 * M;
+pub const ZONE_TOP: i32 = 2 * M;
 
 /// A tenth of a metre along the floor, and a twentieth upwards.
 const T: i32 = M / 10;
@@ -526,6 +553,7 @@ pub const MAPS: [Map; 3] = [
         facing: 16_384,
         buy: (-280 * T, -200 * T, -185 * T, 200 * T),
         spots: &HARBOUR_SPOTS,
+        zones: [tp(140, 75), tp(135, -80)],
         theme: 0,
     },
     Map {
@@ -545,6 +573,7 @@ pub const MAPS: [Map; 3] = [
         facing: 16_384,
         buy: (-260 * T, -80 * T, -184 * T, 80 * T),
         spots: &TOWN_SPOTS,
+        zones: [tp(120, 75), tp(130, -80)],
         theme: 1,
     },
     Map {
@@ -564,6 +593,7 @@ pub const MAPS: [Map; 3] = [
         facing: 16_384,
         buy: (-240 * T, -240 * T, -170 * T, 240 * T),
         spots: &RUINS_SPOTS,
+        zones: [tp(82, 132), tp(108, -106)],
         theme: 2,
     },
 ];

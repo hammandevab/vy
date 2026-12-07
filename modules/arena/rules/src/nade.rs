@@ -1,0 +1,482 @@
+//! Grenades: one that bursts, one that blinds and one that smokes.
+//!
+//! A grenade is thrown from the eye the way its thrower looks. It flies
+//! in beats of 20 ms, falls, and bounces off the floor, the solids and
+//! the edge of the map, losing most of its speed each time, until it
+//! lies still. It goes off a fixed time after the throw, wherever it is
+//! then. Its flight is whole numbers from beginning to end, so the room
+//! and every page find the same one.
+
+use crate::geo::{isqrt, Ground, M};
+use crate::shot::{self, V};
+use crate::trig::{self, ONE};
+use crate::weapons::{self, NONE};
+use crate::{bot, hap, State, SLOTS};
+
+pub use crate::weapons::nade::*;
+
+/// The most grenades in the air or lying at once; a throw with no place
+/// for it is not made.
+pub const NADES: usize = 12;
+/// The most clouds of smoke at once; one more takes the oldest's place.
+pub const CLOUDS: usize = 6;
+/// `Nade::kind` of a place with no grenade in it.
+pub const FREE: u8 = 255;
+const NEVER: i64 = i64::MAX;
+
+/// The flight is taken this often.
+pub const BEAT: i64 = 20;
+/// The speed of a throw along the way the thrower looks, 15 m/s, and
+/// the speed upwards it gets besides.
+pub const THROW: i32 = 960;
+pub const LIFT: i32 = 130;
+/// What a grenade's speed upwards loses each beat, and the fastest it
+/// falls.
+pub const FALL: i32 = 16;
+pub const FASTEST_FALL: i32 = -2_400;
+/// A grenade goes off this long after it was thrown.
+pub const FUSE: i64 = 1_600;
+/// A grenade is this far from what it touches: its own size.
+pub const R: i32 = 6 * M / 100;
+/// What it keeps, in 256ths, of its speed into what it hits, of its
+/// speed along a wall, and of its speed along what it lands on.
+const BOUNCE: i32 = 110;
+const GRAZE: i32 = 230;
+const SLIDE: i32 = 180;
+/// Slower than this after it has landed on something, it lies.
+const STILL: i32 = 70;
+
+/// A bursting grenade harms within this distance: `HE_MOST` at none,
+/// falling with the square of what is left of the reach.
+pub const HE_REACH: i32 = 7 * M;
+pub const HE_MOST: i64 = 110;
+/// A blinding grenade blinds for `FLASH_MOST` ms a figure within
+/// `FLASH_NEAR` that looks its way, less further off and nothing at
+/// `FLASH_FAR`, and less the more the figure looks away, down to three
+/// tenths with its back to it; under `FLASH_LEAST` is nothing.
+pub const FLASH_NEAR: i32 = 6 * M;
+pub const FLASH_FAR: i32 = 30 * M;
+pub const FLASH_MOST: i64 = 3_500;
+pub const FLASH_LEAST: i64 = 300;
+/// A cloud of smoke: how far it reaches from its middle, how long it
+/// stays, and how high over the grenade its middle is.
+pub const CLOUD_R: i32 = 35 * M / 10;
+pub const CLOUD_MS: i64 = 14_000;
+pub const CLOUD_UP: i32 = 12 * M / 10;
+
+/// A grenade that has been thrown and has not gone off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Nade {
+    /// What it is (`HE`, `FLASH`, `SMOKE`), or [`FREE`].
+    pub kind: u8,
+    /// Who threw it, and for which team.
+    pub by: u8,
+    pub team: u8,
+    /// Which throw of the room's it is.
+    pub id: u16,
+    /// Where it is, and how fast it goes, in units a ms.
+    pub p: (i32, i32, i32),
+    pub v: (i32, i32, i32),
+    /// When its flight is next taken, never once it lies; and when it
+    /// goes off.
+    pub step_at: i64,
+    pub fuse: i64,
+}
+
+impl Nade {
+    pub const NONE: Nade = Nade {
+        kind: FREE,
+        by: 0,
+        team: 0,
+        id: 0,
+        p: (0, 0, 0),
+        v: (0, 0, 0),
+        step_at: NEVER,
+        fuse: NEVER,
+    };
+}
+
+/// A cloud of smoke about `p`, from `t0` until `until`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cloud {
+    pub p: (i32, i32, i32),
+    pub t0: i64,
+    pub until: i64,
+}
+
+impl Cloud {
+    pub const NONE: Cloud = Cloud {
+        p: (0, 0, 0),
+        t0: 0,
+        until: 0,
+    };
+}
+
+/// One part in this many of a beat's way.
+const WHOLE: i64 = 1 << 20;
+
+/// How far along the way `d` from `a` a point first meets the box from
+/// `lo` to `hi`, in parts of [`WHOLE`], and through which of its sides
+/// (0 one across x, 1 across y, 2 across z). A point that begins in the
+/// box, or on a side it moves away from, does not meet it.
+fn meets(a: [i64; 3], d: [i64; 3], lo: [i64; 3], hi: [i64; 3]) -> Option<(i64, usize)> {
+    let (mut enter, mut side, mut exit) = (i64::MIN, 0, i64::MAX);
+    for k in 0..3 {
+        if d[k] == 0 {
+            if a[k] <= lo[k] || a[k] >= hi[k] {
+                return None;
+            }
+            continue;
+        }
+        let (near, far) = if d[k] > 0 {
+            (lo[k], hi[k])
+        } else {
+            (hi[k], lo[k])
+        };
+        let t0 = (near - a[k]) * WHOLE / d[k];
+        let t1 = (far - a[k]) * WHOLE / d[k];
+        if t0 > enter {
+            enter = t0;
+            side = k;
+        }
+        exit = exit.min(t1);
+    }
+    // It begins outside (`enter` is not before the beginning), gets
+    // there within the way, and leaves after it came.
+    (enter >= 0 && enter <= WHOLE && enter < exit).then_some((enter, side))
+}
+
+/// One beat of a grenade's flight over `ground`, from `p` at speed `v`.
+/// True when it lies still after it.
+pub fn step(ground: &Ground<'_>, p: &mut (i32, i32, i32), v: &mut (i32, i32, i32)) -> bool {
+    v.2 = (v.2 - FALL).max(FASTEST_FALL);
+    let r = i64::from(R);
+    let (hx, hy) = (i64::from(ground.hx) - r, i64::from(ground.hy) - r);
+    let mut a = [i64::from(p.0), i64::from(p.1), i64::from(p.2)];
+    let mut vel = [i64::from(v.0), i64::from(v.1), i64::from(v.2)];
+    // What is left of the beat, in parts of `WHOLE`.
+    let mut left = WHOLE;
+    let mut lies = false;
+    // It meets a few things in a beat at most; after them it stays
+    // where it is until the next.
+    for _ in 0..4 {
+        if left <= 0 {
+            break;
+        }
+        let d = [
+            vel[0] * BEAT * left / WHOLE,
+            vel[1] * BEAT * left / WHOLE,
+            vel[2] * BEAT * left / WHOLE,
+        ];
+        if d == [0, 0, 0] {
+            break;
+        }
+        // The first thing in the way: the floor, the map's edge, a solid.
+        let mut first: Option<(i64, usize, i64)> = None;
+        let mut take = |t: i64, side: usize, at: i64| {
+            if first.is_none_or(|(best, _, _)| t < best) {
+                first = Some((t, side, at));
+            }
+        };
+        if d[2] < 0 && a[2] + d[2] < r {
+            take(((r - a[2]) * WHOLE / d[2]).max(0), 2, r);
+        }
+        for (k, edge) in [(0, hx), (1, hy)] {
+            if d[k] > 0 && a[k] + d[k] > edge {
+                take(((edge - a[k]) * WHOLE / d[k]).max(0), k, edge);
+            } else if d[k] < 0 && a[k] + d[k] < -edge {
+                take(((-edge - a[k]) * WHOLE / d[k]).max(0), k, -edge);
+            }
+        }
+        let end = [a[0] + d[0], a[1] + d[1], a[2] + d[2]];
+        for s in ground.all() {
+            let lo = [
+                i64::from(s.x0) - r,
+                i64::from(s.y0) - r,
+                i64::from(s.z0) - r,
+            ];
+            let hi = [
+                i64::from(s.x1) + r,
+                i64::from(s.y1) + r,
+                i64::from(s.z1) + r,
+            ];
+            if (0..3).any(|k| a[k].max(end[k]) < lo[k] || a[k].min(end[k]) > hi[k]) {
+                continue;
+            }
+            if let Some((t, side)) = meets(a, d, lo, hi) {
+                let at = if d[side] > 0 { lo[side] } else { hi[side] };
+                take(t, side, at);
+            }
+        }
+        let Some((t, side, at)) = first else {
+            a = end;
+            break;
+        };
+        // To where it meets it, exactly on the side it met.
+        for k in 0..3 {
+            a[k] += d[k] * t / WHOLE;
+        }
+        a[side] = at;
+        left -= left * t / WHOLE + 1;
+        let down = side == 2 && vel[2] < 0;
+        vel[side] = -vel[side] * i64::from(BOUNCE) / 256;
+        for (k, speed) in vel.iter_mut().enumerate() {
+            if k != side {
+                *speed = *speed * i64::from(if down { SLIDE } else { GRAZE }) / 256;
+            }
+        }
+        if down && vel[2] < i64::from(STILL) {
+            // It has landed: it rolls, and soon lies.
+            vel[2] = 0;
+            if vel[0].abs() + vel[1].abs() < i64::from(STILL) {
+                vel = [0, 0, 0];
+                lies = true;
+                break;
+            }
+        }
+    }
+    *p = (a[0] as i32, a[1] as i32, a[2] as i32);
+    *v = (vel[0] as i32, vel[1] as i32, vel[2] as i32);
+    lies
+}
+
+/// The distance between two points.
+fn apart(a: V, b: V) -> i64 {
+    let (x, y, z) = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
+    isqrt(x * x + y * y + z * z)
+}
+
+/// Whether the way from `a` to `b` goes through a ball of `r` about `c`.
+fn through(a: V, b: V, c: V, r: i64) -> bool {
+    let ab = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
+    let ac = (c.0 - a.0, c.1 - a.1, c.2 - a.2);
+    let len2 = i128::from(ab.0) * i128::from(ab.0)
+        + i128::from(ab.1) * i128::from(ab.1)
+        + i128::from(ab.2) * i128::from(ab.2);
+    let dot = i128::from(ab.0) * i128::from(ac.0)
+        + i128::from(ab.1) * i128::from(ac.1)
+        + i128::from(ab.2) * i128::from(ac.2);
+    let t = dot.clamp(0, len2.max(1));
+    let den = len2.max(1);
+    // The point of the way nearest the ball's middle.
+    let q = (
+        i128::from(a.0) + i128::from(ab.0) * t / den,
+        i128::from(a.1) + i128::from(ab.1) * t / den,
+        i128::from(a.2) + i128::from(ab.2) * t / den,
+    );
+    let (x, y, z) = (
+        q.0 - i128::from(c.0),
+        q.1 - i128::from(c.1),
+        q.2 - i128::from(c.2),
+    );
+    x * x + y * y + z * z <= i128::from(r) * i128::from(r)
+}
+
+/// How long a blinding grenade at `o` blinds an eye at `eye` that looks
+/// the way `yaw` and `pitch` say, with nothing between them.
+pub fn blinds(o: V, eye: V, yaw: u16, pitch: i16) -> i64 {
+    let far = apart(o, eye);
+    let near = if far <= i64::from(FLASH_NEAR) {
+        256
+    } else if far >= i64::from(FLASH_FAR) {
+        0
+    } else {
+        256 * (i64::from(FLASH_FAR) - far) / i64::from(FLASH_FAR - FLASH_NEAR)
+    };
+    // How much it looks the grenade's way: the cosine, in parts of ONE.
+    let d = trig::dir(yaw, pitch);
+    let dot = i64::from(d.0) * (o.0 - eye.0)
+        + i64::from(d.1) * (o.1 - eye.1)
+        + i64::from(d.2) * (o.2 - eye.2);
+    let cos = if far == 0 { i64::from(ONE) } else { dot / far };
+    let one = i64::from(ONE);
+    let faces = if cos >= one / 2 {
+        256
+    } else {
+        (77 + (cos + one) * 179 / (one * 3 / 2)).clamp(77, 256)
+    };
+    FLASH_MOST * near * faces / 65_536
+}
+
+/// What a bursting grenade `far` away takes of a figure's strength and
+/// armour, with `armour` on it.
+pub fn bursts(far: i64, armour: u8) -> (u8, u8) {
+    let reach = i64::from(HE_REACH);
+    if far >= reach {
+        return (0, 0);
+    }
+    let left = reach - far;
+    let harm = HE_MOST * left * left / (reach * reach);
+    if armour > 0 {
+        let worn = (harm * 35 / 100).clamp(1, i64::from(armour));
+        ((harm * 65 / 100).min(255) as u8, worn as u8)
+    } else {
+        (harm.min(255) as u8, 0)
+    }
+}
+
+impl State {
+    /// Figure `i` throws the grenade in its hand the way `yaw` and
+    /// `pitch` say, and takes its weapon again.
+    pub(crate) fn throw(&mut self, i: usize, yaw: u16, pitch: i16) {
+        let now = self.t;
+        let Some(kind) = self.fig[i].nade_in_hand() else {
+            return;
+        };
+        let Some(k) = self.nades.iter().position(|n| n.kind == FREE) else {
+            return;
+        };
+        let eye = self.eye_at(i, now);
+        let d = trig::dir(yaw, pitch);
+        // From an arm's length before the eye, unless something is
+        // nearer than that: then from the eye.
+        let reach = i64::from(M) * 4 / 10;
+        let hand = (
+            eye.0 + i64::from(d.0) * reach / i64::from(ONE),
+            eye.1 + i64::from(d.1) * reach / i64::from(ONE),
+            eye.2 + i64::from(d.2) * reach / i64::from(ONE) - i64::from(M) / 10,
+        );
+        let from = if shot::clear(&self.ground(), eye, hand) {
+            hand
+        } else {
+            eye
+        };
+        let p = (from.0 as i32, from.1 as i32, (from.2 as i32).max(R));
+        self.nades[k] = Nade {
+            kind,
+            by: i as u8,
+            team: self.fig[i].team,
+            id: self.nade_seq,
+            p,
+            v: (
+                d.0 * THROW / ONE,
+                d.1 * THROW / ONE,
+                d.2 * THROW / ONE + LIFT,
+            ),
+            step_at: now + BEAT,
+            fuse: now + FUSE,
+        };
+        self.nade_seq = self.nade_seq.wrapping_add(1);
+        let f = &mut self.fig[i];
+        f.nades[usize::from(kind)] = 0;
+        f.yaw = yaw;
+        f.pitch = pitch;
+        f.hand = if f.primary != NONE { 0 } else { 1 };
+        f.ready = now + i64::from(weapons::get(f.weapon()).draw);
+        f.burst = 0;
+        self.rewalk(i);
+        self.happened(hap::THROW, i as u8, kind, 0, p);
+    }
+
+    /// The grenade at place `k` at this tick: it goes off, or takes a
+    /// beat of its flight, or neither.
+    pub(crate) fn nade_tick(&mut self, k: usize) {
+        let now = self.t;
+        let mut n = self.nades[k];
+        if now >= n.fuse {
+            self.nades[k] = Nade::NONE;
+            self.goes_off(&n);
+        } else if now >= n.step_at {
+            let lies = step(&self.ground(), &mut n.p, &mut n.v);
+            n.step_at = if lies { NEVER } else { now + BEAT };
+            self.nades[k] = n;
+        }
+    }
+
+    /// What grenade `n` does where it is.
+    fn goes_off(&mut self, n: &Nade) {
+        let now = self.t;
+        let ground = self.ground();
+        self.happened(hap::BANG, n.by, n.kind, 0, n.p);
+        let o: V = (
+            i64::from(n.p.0),
+            i64::from(n.p.1),
+            i64::from(n.p.2) + i64::from(M) / 4,
+        );
+        match n.kind {
+            HE => {
+                let by = usize::from(n.by);
+                for j in 0..SLOTS {
+                    let g = self.fig[j];
+                    // It harms the other team, and the one who threw it.
+                    if !g.present || !g.alive || (g.team == n.team && j != by) {
+                        continue;
+                    }
+                    let body = g.body(now);
+                    let (chest, head) = (shot::chest_of(&body), shot::head_of(&body));
+                    if !shot::clear(&ground, o, chest) && !shot::clear(&ground, o, head) {
+                        continue;
+                    }
+                    let (harm, worn) = bursts(apart(o, chest), g.armour);
+                    if harm == 0 {
+                        continue;
+                    }
+                    // Its thrower may have left, and someone else have
+                    // the place: then it is nobody's.
+                    let from = if self.fig[by].present && self.fig[by].team == n.team {
+                        by
+                    } else {
+                        j
+                    };
+                    self.fig[j].armour = g.armour - worn;
+                    self.happened(
+                        hap::HIT,
+                        from as u8,
+                        j as u8,
+                        harm.min(g.hp),
+                        (chest.0 as i32, chest.1 as i32, chest.2 as i32),
+                    );
+                    if harm >= g.hp {
+                        self.put_out(j, from, AS_WEAPON, false);
+                    } else {
+                        self.fig[j].hp = g.hp - harm;
+                        bot::hurt(self, j, from);
+                    }
+                }
+            }
+            FLASH => {
+                for j in 0..SLOTS {
+                    let g = self.fig[j];
+                    if !g.present || !g.alive {
+                        continue;
+                    }
+                    let eye = shot::eye_of(&g.body(now));
+                    if !shot::clear(&ground, o, eye) {
+                        continue;
+                    }
+                    let ms = blinds(o, eye, g.yaw, g.pitch);
+                    if ms >= FLASH_LEAST && now + ms > g.blind {
+                        self.fig[j].blind_t = now;
+                        self.fig[j].blind = now + ms;
+                        self.fig[j].trigger = false;
+                    }
+                }
+            }
+            _ => {
+                // The place of a cloud that is over, or the oldest's.
+                let k = (0..CLOUDS)
+                    .min_by_key(|&k| self.clouds[k].until)
+                    .unwrap_or(0);
+                self.clouds[k] = Cloud {
+                    p: (n.p.0, n.p.1, n.p.2 + CLOUD_UP),
+                    t0: now,
+                    until: now + CLOUD_MS,
+                };
+            }
+        }
+    }
+
+    /// Whether smoke hides `b` from `a` now.
+    pub fn smoked(&self, a: V, b: V) -> bool {
+        let now = self.t;
+        self.clouds.iter().any(|c| {
+            c.until > now
+                && through(
+                    a,
+                    b,
+                    (i64::from(c.p.0), i64::from(c.p.1), i64::from(c.p.2)),
+                    i64::from(CLOUD_R),
+                )
+        })
+    }
+}

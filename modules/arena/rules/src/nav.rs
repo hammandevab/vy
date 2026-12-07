@@ -19,7 +19,7 @@ use crate::maps::Map;
 /// The most squares a floor has: 64 by 64.
 pub const CELLS: usize = 64 * 64;
 /// The most spots, turned ones included.
-pub const SPOTS: usize = 12;
+pub const SPOTS: usize = 14;
 /// No way there.
 pub const FAR: u16 = u16::MAX;
 /// What a square that has no way to a spot holds: the squares are kept
