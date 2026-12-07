@@ -184,22 +184,30 @@ köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapn
   eget rum, 2 för ett öppet), fyra byte val och sedan namnet (`arena_rules::wire::write_join`).
   En sida som bara skickar namnet, som före den här versionen, får ett rum som spelar som rum
   alltid har gjort. I ett eget rum är den som varit där längst värd och kan byta valet; det
-  börjar en ny match. Ett öppet rum har ingen värd och ändras inte av någon som är i det, så
-  att den som väljer "Spela nu" för ett spel hamnar i det spelet. De öppna rummens koder är
-  sidans egna (`UT1`, `ZON1` och uppåt); servern vet inte vad ett öppet rum är, och den som
-  skriver en sådan kod för hand kommer in i samma rum.
+  börjar en ny match. Ett öppet rum har ingen värd och ändras inte av någon som är i det, och
+  det spelar spelet som alla öppna rum spelar det: alla banor i tur och ordning, bottar på
+  medel. De öppna rummens koder är sidans egna (`UT1`, `ZON1` och uppåt); servern vet inte vad
+  ett öppet rum är. Regelmodulen håller isär dem ändå: den som ber om ett öppet rum släpps bara
+  in i ett rum som är öppet och spelar samma spel, och annars svarar servern att rummet är
+  fullt, så sidan tar nästa kod. Den som gör ett eget rum under ett öppet rums kod, eller öppnar
+  det med en ändrad sida, får alltså ingen som valde "Spela nu" (granskning 0052, fynd 5). Den
+  som skriver ett öppet rums kod för hand kommer in i det.
 - **Zonspelet.** Lagen anfaller varannan runda. Anfallarna börjar vid den ena änden, försvararna
   vid den andra, där banans två zoner ligger. En zon räknas upp 100 ms i taget medan minst en
   anfallare och ingen försvarare står i den, står stilla medan båda lagen gör det, och räknas ner
   annars (50 ms per 100, eller 200 med en försvarare ensam i zonen). 25 sekunder vinner rundan
-  för anfallarna; tar de två minuterna slut vinner försvararna, om inte en zon tas just då, och
-  ett lag som slås ut har förlorat.
+  för anfallarna; tar de två minuterna slut vinner försvararna, om inte en zon tas just då
+  (rundan går då vidare, högst en halv minut), och ett lag som slås ut har förlorat. Faller de
+  sista i båda lagen på en gång är rundan ingens, också i utslagning.
 - **Granaterna** flyger i hela tal, 20 ms i taget, med tyngd och studs mot banans ytor, och går
   av 1,6 sekunder efter kastet. Rummet räknar skadan (spränggranaten), hur länge var och en är
   bländad efter avstånd och blickens håll (bländgranaten) och var molnet står (rökgranaten).
   Rök skymmer sikten för bottarna som en vägg gör; för människor ritar sidan molnet, och rummet
-  kan inte hindra en ändrad sida från att låta bli. Det är samma gräns som för allt annat som
-  bara ritas: rummet skickar var figurerna är, också bakom en vägg.
+  kan inte hindra en ändrad sida från att låta bli. Detsamma gäller bländningen: en ändrad sida
+  ritar inget vitt, och kan dessutom säga att figuren ser bort när granaten går av och bli
+  bländad en tredjedel så länge. Det är samma gräns som för allt annat som bara ritas: rummet
+  skickar var figurerna är, också bakom en vägg. En granat som går av när rundan är avgjord
+  skadar ingen.
 - En runda börjar med sex sekunder då alla står still, vänder sig och handlar; butiken är öppen i
   20 sekunder från rundans start och bara nära lagets startplats. Sedan går rundan i högst 105
   sekunder. Det lag som slår ut det andra vinner; tar tiden slut vinner laget med flest kvar, och

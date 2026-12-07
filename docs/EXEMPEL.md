@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 244 KB och 17 bilder, och en regelmodul om 287 KB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 251 KB och 17 bilder, och en regelmodul om 287 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -719,14 +719,16 @@ vad som är ägarens beslut står i `docs/multiplayer/README.md`.
 **Startmenyn och rummen.** Sidan börjar i en meny över en långsam vy av banan och går inte in i
 något rum av sig själv. Där står spelarens namn, vilket spel, och inställningarna: musens
 känslighet, ljudstyrkan och omvänd mus. "Spela nu" (eller Enter) går in i ett öppet rum för det
-valda spelet, där vem som helst hamnar; är det fullt tar sidan nästa. "Eget rum" tar en rumskod
+valda spelet, där vem som helst hamnar; är det fullt tar sidan nästa. Ett öppet rum spelar alla
+banor i tur och ordning med bottar på medel. "Eget rum" tar en rumskod
 på upp till åtta bokstäver och siffror: den som skriver en kod som inte finns skapar rummet och
 väljer spel, bana och bottar (inga, lätta, medel eller svåra), och den som skriver en kod som
 finns kommer in i det rummet. En tom kod ger en ny med fyra bokstäver, som står i pausmenyn att
 ge till den man vill spela med. Den som har varit längst i ett eget rum är dess värd och kan byta
 spel, bana och bottar från pausmenyn; det börjar en ny match. Ett öppet rum har ingen värd och
-spelar det det började med. Namnet och inställningarna sparas mellan besöken (capability
-`storage`, 1 KB).
+spelar det det började med, och den som väljer "Spela nu" släpps bara in i ett rum som är öppet
+och spelar det valda spelet: ett rum som någon har gjort för hand under ett öppet rums kod går
+sidan förbi. Namnet och inställningarna sparas mellan besöken (capability `storage`, 1 KB).
 
 **Banorna har höjd och skydd.** Varje lag börjar på en gård bakom en mur med tre utgångar, och
 ingen ser från den ena gården in i den andra, inte heller från ett hopp eller från en låda på
@@ -759,17 +761,23 @@ tas medan minst en anfallare och ingen försvarare står i den, och står stilla
 gör det. Lämnar anfallarna zonen rinner tiden tillbaka, hälften så fort som den kom, och fyra
 gånger så fort som det medan en försvarare står där ensam. 25 sekunder i en och samma zon vinner
 rundan. Rundan är två minuter; går tiden ut medan en zon tas spelas den vidare tills zonen är
-tagen eller släppt. Skärmen visar vad laget ska göra och hur långt varje zon har kommit, ringen
-byter färg och slår medan den tas, och det hörs när en zon börjar tas och när den är nära. Mellan
-bottar på nivån medel vinner anfallarna 54–58 % av rundorna, och en runda tar i median 22–25
-sekunder (`arena_rules::sim`, `rules/examples/rounds.rs`); `rounds_of_bots_last_a_while_and_either_side_wins`
-håller det.
+tagen eller släppt, dock högst en halv minut till. Faller de sista i båda lagen på en gång, av
+samma granat, är rundan ingens; det gäller också i utslagning. Skärmen visar vad laget ska göra
+och hur långt varje zon har kommit, och ringen byter färg och slår medan den tas. De som tar en
+zon hör den ticka, och försvararna hör ett larm när en zon börjar tas och var fjärde sekund medan
+den tas.
+
+Mellan bottar på nivån medel vinner anfallarna 55–61 % av rundorna, och en runda tar i median
+21–25 sekunder (granskning 0052, 600 rundor per bana; `rules/examples/rounds.rs` mäter det, och
+`rounds_of_bots_last_a_while_and_either_side_wins` håller det inom vidare gränser). Men bara
+någon runda av hundra avgörs av en zon mellan bottar: de flesta slutar med att ett lag är
+utslaget innan 25 sekunder har gått i en zon. Vad zonspelet blir mellan människor vet ingen än.
 
 **Granaterna.** Butiken säljer en spränggranat (300), en bländgranat (200) och en rökgranat
 (300); man bär högst en av varje. Den tas fram med 4, 5 eller 6 och kastas med vänster knapp dit
 man siktar, i en båge som studsar mot väggar och golv, och går av efter 1,6 sekunder.
 Spränggranaten skadar inom sju meter, mest intill (upp till 110, och västen tar en del), också den
-som kastade. Bländgranaten bländar den som har den inom synhåll: skärmen blir vit och det ringer i
+som kastade; en som går av när rundan redan är avgjord skadar ingen. Bländgranaten bländar den som har den inom synhåll: skärmen blir vit och det ringer i
 öronen, upp till tre och en halv sekund för den som stod nära och såg rakt på den, och mycket
 kortare för den som såg bort. Rökgranaten ger ett moln med tre och en halv meters radie i fjorton
 sekunder, som ingen ser igenom, inte heller bottarna, och den som står i det ser bara grått.
@@ -846,16 +854,25 @@ server (SPEC-7.4.7). Muslåsningen kräver ingen capability och fungerar också 
 
 **Konformansfallen** har ingen server. Två visar startmenyn (det ena över banan, det andra i
 ett mindre fönster innan banan är byggd), ett vad sidan säger när den inte når sin server, och
-nio visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
+tio visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200)` skriver ut ett, och
 `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
-Fallen går in med Enter i startmenyn och låser musen med ett klick (headless ges låset direkt,
+Fallen går in med Enter i startmenyn, och musen låses vid det trycket (headless ges låset direkt,
 SPEC-E.2.8). Ett visar butiken, ett laget mitt i språnget ut från gården, ett ställningen med Tab
 under låset (SPEC-E.2.6), ett zonspelet med ringen på marken medan spelarens lag tar zonen, ett
-en granat i luften, ett ett rökmoln med en granat i handen och ett pausmenyn. En granat som går
+en granat i luften, ett ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget
+moln (det dyraste att rita: 66 % av vad en bild får kosta) och ett pausmenyn. En granat som går
 av syns inte i något fall: det sidan ritar då kommer med ett senare svar från rummet, och ett
-fall har bara ett. Färgerna i de bilderna hålls inom det klienten tar emot av
-`a_mesh_is_brought_within_what_the_client_takes`.
+fall har bara ett. Det prövas i stället av sidans egna tester, som kör hela sidan mot en
+låtsasklient och ett rum genom ett helt spel fullt av granater
+(`review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game`).
+
+**Vad en bild får kosta.** Klienten räknar vad en bild kostar att rita, och en bild som kostar
+för mycket ritas inte färdig; två i rad stoppar sidan (SPEC-5.3.3). Världen kostar ungefär
+hälften av det en bild får kosta. Därför läggs ingenting över hela bilden som en ruta: rök om
+ögat, det vita efter en bländgranat och skenet av en spränggranat är scenens egen dimma och
+eget ljus, som inte kostar något, och menyernas ytor är täckande och raka i kanten. Rökens bollar
+ritas närmast först och bara så många som ryms i en fast del av bilden.
 
 **Inte prövat:** hur de sju nya ljuden låter (de är räknade fram och prövade som tal), hur
 granaterna, zonspelet och menyerna känns med en riktig mus över ett riktigt nät, och om

@@ -34,7 +34,8 @@ värd och får ändra dem; en ändring startar en ny match.
 zoner (A och B), runda, fyra meter i radie, närmare försvararnas start. Anfallarna startar där lag
 0 startar i utslagning och försvararna där lag 1 startar, så zonerna ligger rätt vem som än
 anfaller. En zon räknar upp medan minst en anfallare och ingen försvarare står i den, står still
-medan båda gör det, och räknar ner i halv fart när ingen anfallare är där. 25 sekunder ger
+medan båda gör det, och räknar ner i halv fart när ingen anfallare är där (fyra gånger så fort
+som det när en försvarare står där ensam). 25 sekunder ger
 anfallarna rundan. Anfallarna vinner också när alla försvarare är ute; försvararna när alla
 anfallare är ute eller tiden (2:00) är slut. Tiden tar inte slut medan en zon räknar upp.
 
@@ -53,12 +54,12 @@ känslighet, ljudstyrka, omvänd mus. Inställningarna sparas (capability `stora
 
 Byggt, i den ordning det står i `git log`:
 
-- **Reglerna** (`a7aa6c6`, `34261c7`): `Setup`, värden, zonspelet, granaterna, bottarnas tre
+- **Reglerna** (de två första commiten på grenen): `Setup`, värden, zonspelet, granaterna, bottarnas tre
   nivåer, öppna rum utan värd, trådformatet version 4. Balansen mellan anfall och försvar och
   rundornas längd är mätta mellan bottar (`arena_rules::sim`): anfallarna vinner 54–58 %, och en
   runda tar i median 22–25 sekunder. `rounds_of_bots_last_a_while_and_either_side_wins` håller
   det: median minst 18 sekunder, högst var femte runda under 15.
-- **Sidan** (`10a727f`): startmenyn och pausmenyn (`menu.rs`), Ctrl och Skift, granaterna i
+- **Sidan** (det tredje commitet): startmenyn och pausmenyn (`menu.rs`), Ctrl och Skift, granaterna i
   butiken, i handen och på skärmen, zonspelets del av skärmen, sju nya ljud, ljudstyrka och omvänd
   mus.
 - **Bilden och banorna**: det som är målat på marken (linjer, övergångsställen, zonernas
@@ -83,6 +84,36 @@ Tre saker gick fel på vägen och är rättade:
   57 % av budgeten.
 - **Butikens tionde rad hette "10"** men köps med tangenten 0.
 
+## Granskning 0052
+
+En annan agent granskade grenen (`docs/reviews/0052-arena-2.md`) och sa nej tills tre saker var
+rättade. Den byggde också något jag saknade: ett test som kör hela sidan mot en låtsasklient och
+ett rum (`Table` i `modules/arena/src/tests.rs`), genom menyer, tangenter och ett helt spel. Det
+hade fångat färgen som tog bort bilden. Vad jag gjorde med fynden:
+
+1. **Rök, sken och bländning spräckte bildens budget, och klienten stoppar då sidan.** De låg
+   som rutor över hela fönstret, och en sådan ruta kostar en fjärdedel av vad en bild får kosta.
+   Nu är de scenens egen dimma och eget ljus (`three::Air`), som inte kostar något. Menyernas
+   ytor är täckande och raka i kanten, och det mörka bakom startmenyn är skymning i scenen.
+   Rökens bollar ritas närmast först, så många som ryms i tio fönsterytor av bildens sextiofyra.
+   Startmenyn kostar 47 % mot 83, och fallet i molnets kant, som är nytt, 66 %.
+2. **En explosion växte tills servern svarade.** Den glöms nu när dess tid är ute
+   (`Client::age`).
+3. **En granat kastad med näsan mot en vägg gick igenom den.** Den började så nära väggen att
+   studsen inte såg den. Nu börjar den vid ögat när handen är inom granatens egen storlek från
+   något (`nade::free`).
+4. **Granater i luften kostade en hel frame när svaren dröjde.** Sidan följer dem nu steg för
+   steg från där den hade dem (`Client::fly`), högst fyra steg per granat och frame.
+5. **De öppna rummen gick att ta över.** Den som ber om ett öppet rum släpps bara in i ett rum
+   som är öppet och spelar samma spel, och ett öppet rum spelar alltid alla banor med bottar på
+   medel. Det är gjort i regelmodulen ensam.
+6. **Båda lagens sista ute av samma granat** är nu ingens runda, i båda spelen.
+7. **Musen låses när man kommer in**, vid trycket som valde rummet.
+8. **Siffrorna om bottarna och zonspelet** står i `docs/EXEMPEL.md` som granskaren mätte dem, och
+   ägaren har fått dem. Det viktigaste: mellan bottar avgörs bara någon runda av hundra av en zon.
+9. Av det lilla: en granat som går av när rundan är avgjord skadar ingen, lätta bottar bär inga
+   granater, och en zonrunda går högst en halv minut över sin tid. Dokumenten är rättade.
+
 Kvar som jag vet om:
 
 - **Ingen människa har spelat det.** Menyerna, granaterna och zonspelet är prövade i regler,
@@ -90,8 +121,9 @@ Kvar som jag vet om:
   provat.
 - **Rök hindrar bara den som har en ärlig sida.** Rummet skickar var alla är, också bakom rök och
   väggar; så har det varit sedan v0.5.0 och det står i `docs/multiplayer/README.md`.
-- **De öppna rummens koder är sidans** (`UT1`, `ZON1` ...). Den som skriver en sådan kod under
-  "Eget rum" kommer in i det öppna rummet, eller skapar ett eget rum med det namnet om det inte
-  finns, och då hamnar de som väljer "Spela nu" i ett rum med en värd. Det är ofarligt men inte
-  snyggt; en egen byte för öppna rum i serverns protokoll vore renare och kräver en ändring i
-  `vy-room`.
+- **De öppna rummens koder är sidans** (`UT1`, `ZON1` ...), nio för varje spel. Den som gör
+  egna rum under alla nio koderna stänger "Spela nu" för det spelet på den servern tills rummen
+  töms: sidan säger då att det är fullt. Servern har ändå bara plats för 64 rum, så det är samma
+  sorts hinder som att fylla den.
+- **Zonspelet mellan bottar är mest utslagning.** Se fynd 8. Om det ska ändras (kortare tid i
+  zonen, bottar som går mer på zonen och mindre på varandra) är ägarens sak efter att ha spelat.
