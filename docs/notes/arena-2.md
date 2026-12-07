@@ -154,6 +154,11 @@ frame; sex moln 5 %. Den dyraste framen i något fall är fortfarande 57 % av br
 Mätningarna är gjorda med fall som inte ligger i sviten (omkring 3 500), genom en kopia av
 `vy-cli` som skriver rasteriseringens andel med två decimaler. Verktygen ligger inte i trädet.
 
+Granskaren prövade det här en tredje gång och sa ja. Den mätte också det jag inte hade mätt:
+andra fönster än 1280 × 800, och det som kostar utan att vara bollar. Talen "80 %" och "82 %"
+ovan gäller rök och explosioner i 1280 × 800; med allt annat staplat på kom granskaren till
+98 % där, och över budgeten i andra fönster. Det står under "Kvar" (V2).
+
 Kvar som jag vet om:
 
 - **Ingen människa har spelat det.** Menyerna, granaterna och zonspelet är prövade i regler,
@@ -168,7 +173,20 @@ Kvar som jag vet om:
 - **Mycket rök skymmer mer än reglerna.** När molnens bollar inte ryms i sin del av bilden blir
   luften tjock ända in till det närmaste molnet, och då syns inte heller det som står vid sidan
   av molnen. Det händer ungefär när tre moln fyller bilden, och oftare genom kikarsiktet. Det
-  är till spelarens nackdel, inte en väg att se mer.
+  är nästan alltid till spelarens nackdel; undantaget är V1 här under.
+- **Tre saker från granskningens tredje omgång**, som sa ja men bad om dem när det passar:
+  - *V1.* I tjock luft syns en figur upp till en halv meter in i det närmaste molnets kant, om
+    den står vid fönstrets kant: dimman mäts längs blicken, så dess vägg är ett plan och ligger
+    längre bort vid kanterna. Granskarens röda test är ignorerat med fyndets nummer.
+  - *V2.* Bollarnas delar är inte allt som kostar (spårljus förbi ögat, blod vid huvudträff,
+    lagkamrater tätt intill, en granat framför näsan), och 1280 × 800 är inte det trängsta
+    fönstret. I 1280 × 800 kom granskaren som högst till 98 %; i breda, låga fönster om en
+    miljon pixlar och i små fönster med två pixlar per pixel gick det över med åtta saker på en
+    gång, och då stoppar klienten sidan. Min plan: sidan lyssnar på klientens varning
+    (`KIND_BUDGET`, som kommer vid den första bilden över) och ritar de närmaste sekunderna utan
+    det som går att vara utan, så att det aldrig blir två i rad; och spårljus och blod får en del.
+  - *V3.* Övergången till tjock luft är tvär: från två bollar med världen emellan till helt
+    grått på tre decimeter. Ägarens öga får säga om det stör.
 - **Röken ser ut som grå bollar.** 3D-lagret har ingen genomskinlighet.
 - **Zonspelet mellan bottar är mest utslagning.** Se fynd 8. Om det ska ändras (kortare tid i
   zonen, bottar som går mer på zonen och mindre på varandra) är ägarens sak efter att ha spelat.

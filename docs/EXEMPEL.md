@@ -870,11 +870,14 @@ tester, som kör hela sidan mot en låtsasklient och ett rum genom ett helt spel
 (`review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game`).
 
 **Vad en bild får kosta.** Klienten räknar vad en bild kostar att rita, och en bild som kostar
-för mycket ritas inte färdig; två i rad stoppar sidan (SPEC-5.3.3). I 1280 × 800, där det är
-trängst, kostar världen med det som alltid står på skärmen 21–66 % av det en bild får kosta
-(1 200 utsikter: var femte meter på de tre banorna, åt åtta håll), upp till 68 % med blicken
-höjd eller sänkt och upp till 80 % genom kikarsiktet, där allt långt bort är fyra gånger så
-stort. I ett större fönster är andelen mindre: samma utsikter kostar högst 46 % i 1920 × 1080.
+för mycket ritas inte färdig; två i rad stoppar sidan (SPEC-5.3.3). I 1280 × 800 kostar världen
+med det som alltid står på skärmen 21–66 % av det en bild får kosta (1 200 utsikter: var femte
+meter på de tre banorna, åt åtta håll), upp till 68 % med blicken höjd eller sänkt och upp till
+80 % genom kikarsiktet, där allt långt bort är fyra gånger så stort. I ett större fönster är
+andelen mindre: samma utsikter kostar högst 46 % i 1920 × 1080. Trängst är det i fönster om
+ungefär en miljon pixlar som är breda och låga, och i små fönster med två pixlar per pixel:
+från de dyraste platserna kostar världen 71–76 % i 1920 × 540 och 2048 × 512, och 69 % i
+640 × 400 med två pixlar per pixel (granskning 0052, tredje omgången).
 Därför läggs ingenting över hela bilden som en ruta. Rök om ögat, det vita efter en bländgranat
 och skenet av en spränggranat är scenens egen dimma och eget ljus, som inte kostar något, och
 menyernas, ställningens och butikens ytor är täckande och raka i kanten.
@@ -891,10 +894,17 @@ sidan av molnen, vilket är mer än reglerna skymmer. En explosion som är så n
 skulle fylla bilden ritas inte; dess sken ligger ändå över hela scenen.
 `the_page_counts_what_the_client_charges_for_a_ball` håller sidans räkning mot regeln skriven
 steg för steg, och `the_balls_of_a_frame_cost_no_more_than_their_share` håller delarna i 203
-uppställningar av moln och explosioner. Mätt genom klienten själv: det dyraste av 186
-uppställningar med rök från de dyraste platserna, med ställningen eller butiken uppe, kostade
-80 %, och det dyraste av 201 med explosioner en till sex meter bort 82 % (de senare i en kopia
-av sidan som kan visa en explosion i ett fall).
+uppställningar av moln och explosioner. Mätt genom klienten själv i 1280 × 800: det dyraste av
+186 uppställningar med rök från de dyraste platserna, med ställningen eller butiken uppe,
+kostade 80 %, och det dyraste av 201 med explosioner en till sex meter bort 82 % (de senare i en
+kopia av sidan som kan visa en explosion i ett fall).
+
+Delarna gäller bollarna, och de är inte allt som kostar. Utanför dem står spårljus som går
+förbi ögat (upp till 4 % styck), blodet vid en träff i huvudet (2–3 %), lagkamrater tätt
+framför ögat (5 % för fyra) och en granat i luften en decimeter från ögat (6 %). Granskaren
+staplade allt det på fyra moln, en explosion och butiken och kom till 98 % i 1280 × 800, och
+över budgeten i 1920 × 540 och i små fönster med två pixlar per pixel (en till tre bilder i
+rad). Det är inte rättat än; se `docs/notes/arena-2.md`.
 
 **Inte prövat:** hur de sju nya ljuden låter (de är räknade fram och prövade som tal), hur
 granaterna, zonspelet och menyerna känns med en riktig mus över ett riktigt nät, och om
