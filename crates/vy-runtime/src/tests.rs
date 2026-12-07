@@ -6213,3 +6213,243 @@ fn review_0051_what_counts_as_a_press_for_sound() {
     rt.event(event::KEY_DOWN, key::TAB, 0, 0, 0).unwrap();
     assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::OK);
 }
+
+// ---- granskning 0051, uppföljning (9efd504) -------------------------------
+
+/// SPEC-F.2.7, SPEC-F.2.2, SPEC-F.2.3 (granskning 0051, uppföljning): the
+/// answers are the page's own business, and the host holds what lives.
+/// The same calls, with frames between them, are answered the same
+/// whether the host takes after every call, now and then, or not until
+/// the end; and whenever it takes, what it has been handed, done in
+/// order, leaves it holding exactly the sounds that live in the page,
+/// with no id twice, no drop of a sound it does not hold and no play of
+/// one. A host that never took is handed fewer plays, and nothing else
+/// less.
+#[test]
+fn review_0051_whoever_takes_and_when_the_host_holds_what_lives() {
+    // What a host holds, and how many plays it was handed.
+    #[derive(Default)]
+    struct Held {
+        sounds: std::collections::BTreeSet<u32>,
+        plays: usize,
+    }
+    impl Held {
+        fn take(&mut self, rt: &mut Runtime) {
+            for s in rt.take_sounds() {
+                match s {
+                    Sound::Sample { id, .. } => assert!(self.sounds.insert(id), "id {id} twice"),
+                    Sound::Drop { id } => assert!(self.sounds.remove(&id), "{id} not held"),
+                    Sound::Play { id, .. } => {
+                        assert!(self.sounds.contains(&id), "a play of {id}, not held");
+                        self.plays += 1;
+                    }
+                }
+            }
+        }
+    }
+    // The same every time: a xorshift.
+    let run = |seed: u32, takes: u32| {
+        let mut x = seed;
+        let mut next = move |n: u32| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x % n
+        };
+        let mut rt = sound_runtime();
+        rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+        let (mut living, mut answers) = (Vec::<i32>::new(), Vec::new());
+        let mut host = Held::default();
+        for step in 0..1_500u32 {
+            // Mostly plays, many of them a frame's worth at once, so
+            // that a host that never takes is past what is kept for it;
+            // a sound comes and goes now and then.
+            let answer = match next(20) {
+                0..=2 => {
+                    let id = sample(&mut rt, 2 + 2 * next(40) as i32);
+                    if id > 0 {
+                        living.push(id);
+                    }
+                    id
+                }
+                3..=4 if !living.is_empty() => {
+                    let id = living.swap_remove(next(living.len() as u32) as usize);
+                    sound_call(&mut rt, 301, [id, 0, 0, 0])
+                }
+                5..=6 => {
+                    rt.frame_with_dt(0).unwrap();
+                    0
+                }
+                7..=10 if !living.is_empty() => {
+                    let id = living[next(living.len() as u32) as usize];
+                    sound_call(&mut rt, 303, [id, 80, 0, 0])
+                }
+                _ => {
+                    // A living sound, or now and then one that is not.
+                    let id = match living.len() {
+                        0 => 1,
+                        n if next(10) > 0 => living[next(n as u32) as usize],
+                        _ => 1 + next(400) as i32,
+                    };
+                    play(&mut rt, id, 1000, 500, 1000)
+                }
+            };
+            answers.push(answer);
+            if takes > 0 && step % takes == 0 {
+                host.take(&mut rt);
+                // (A copy: the order of `living` is part of what the
+                // calls are chosen from.)
+                let mut lives = living.clone();
+                lives.sort_unstable();
+                let held: Vec<i32> = host.sounds.iter().map(|id| *id as i32).collect();
+                assert_eq!(held, lives, "step {step}, taking every {takes}");
+            }
+        }
+        // Then more plays of one sound that stays than are kept for a
+        // host that never takes: 80 frames of 64.
+        if living.is_empty() {
+            living.push(sample(&mut rt, 64));
+        }
+        for k in 0..80u32 {
+            answers.push(sound_call(&mut rt, 303, [living[0], 80, 0, 0]));
+            rt.frame_with_dt(0).unwrap();
+            if takes > 0 && k % takes == 0 {
+                host.take(&mut rt);
+            }
+        }
+        host.take(&mut rt);
+        living.sort_unstable();
+        let held: Vec<i32> = host.sounds.iter().map(|id| *id as i32).collect();
+        assert_eq!(held, living, "at the end, taking every {takes}");
+        (answers, living, host.plays)
+    };
+    for seed in [0x51ED, 0x9E37_79B9] {
+        let (answers, living, plays) = run(seed, 1);
+        assert!(answers.contains(&err::OK) && answers.contains(&err::E_QUOTA));
+        assert!(answers.contains(&err::E_ARG) && !living.is_empty());
+        // More plays than are kept for a host that never takes.
+        assert!(plays > 5_000, "{plays} plays");
+        for takes in [7, 500, 0] {
+            let (same, lives, handed) = run(seed, takes);
+            let differs = same.iter().zip(&answers).position(|(a, b)| a != b);
+            assert_eq!(differs, None, "the answers, taking every {takes}");
+            assert_eq!((same.len(), lives), (answers.len(), living.clone()));
+            // Plays of sounds that came and went before the host took,
+            // and what was past keeping, are not handed over: never more
+            // than to the host that took every time.
+            assert!(handed <= plays, "{handed} plays, taking every {takes}");
+            // (4 096 things are kept at most before the plays go.)
+            assert!(takes > 0 || handed <= 4_096, "{handed} plays, never taken");
+        }
+        assert!(
+            run(seed, 1) == (answers, living, plays),
+            "the same every time"
+        );
+    }
+}
+
+/// A page that in its next `vy_frame` keeps `a` sounds and asks for `b`
+/// plays of the first of them, all still kept for the host, and then
+/// makes and drops `c` sounds of two bytes; with `d` set it instead drops
+/// the oldest sound it keeps and makes a new one, `c` times. Event 320
+/// says what the frame is to do.
+fn drop_cost_module() -> Vec<u8> {
+    wasm(&format!(
+        r#"(module
+            (import "vy" "snd_sample" (func $sample (param i32 i32 i32) (result i32)))
+            (import "vy" "snd_drop" (func $drop (param i32) (result i32)))
+            (import "vy" "snd_play" (func $play (param i32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (global $keep (mut i32) (i32.const 0))
+            (global $plays (mut i32) (i32.const 0))
+            (global $pairs (mut i32) (i32.const 0))
+            (global $oldest (mut i32) (i32.const 0))
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32)
+                (local $n i32) (local $first i32) (local $id i32)
+                (block $d1 (loop $l1
+                    (br_if $d1 (i32.ge_u (local.get $n) (global.get $keep)))
+                    (local.set $id (call $sample (i32.const 1024) (i32.const 2) (i32.const 8000)))
+                    (if (i32.eqz (local.get $first)) (then (local.set $first (local.get $id))))
+                    (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                    (br $l1)))
+                (local.set $n (i32.const 0))
+                (block $d2 (loop $l2
+                    (br_if $d2 (i32.ge_u (local.get $n) (global.get $plays)))
+                    (drop (call $play (local.get $first)
+                        (i32.const 1) (i32.const 1) (i32.const 1000)))
+                    (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                    (br $l2)))
+                (local.set $n (i32.const 0))
+                (block $d3 (loop $l3
+                    (br_if $d3 (i32.ge_u (local.get $n) (global.get $pairs)))
+                    (if (global.get $oldest)
+                        (then
+                            (drop (call $drop (local.get $first)))
+                            (local.set $first (i32.add (local.get $first) (i32.const 1)))
+                            (drop (call $sample
+                                (i32.const 1024) (i32.const 2) (i32.const 8000))))
+                        (else
+                            (drop (call $drop (call $sample
+                                (i32.const 1024) (i32.const 2) (i32.const 8000))))))
+                    (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                    (br $l3)))
+                (global.set $pairs (i32.const 0))
+                (local.get $first))
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.eq (local.get 0) (i32.const 320)) (then
+                    (global.set $keep (local.get 1))
+                    (global.set $plays (local.get 2))
+                    (global.set $pairs (local.get 3))
+                    (global.set $oldest (local.get 4))))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ))
+}
+
+/// SPEC-9.3.5, SPEC-5.3.3 (granskning 0051, uppföljning): what the host
+/// does for a call is paid for in fuel or does not grow with what the
+/// page has piled up, so that a frame within its budget is a frame of
+/// about that much work. A `snd_drop` now looks through everything kept
+/// for the host, and nothing is charged for it: with 255 sounds and 64
+/// plays kept, pairs of `snd_sample` and `snd_drop` cost the same fuel
+/// and take several times as long (in a release build 200 000 pairs,
+/// 60 % of a frame's budget, took 80 ms and 112 ms against 7 ms). The
+/// measure here is time for each unit of fuel, so that either way of
+/// mending it holds: less work, or work that is paid for.
+#[test]
+#[ignore = "granskning 0051 uppföljning: snd_drop goes through all that is kept for the host (Sounds::drop_sound: retain over the whole queue) and is charged nothing for it, so a page within its budget makes a frame take ten times as long (release: 80 ms against 7 ms for the same fuel); look from the sound's own place on, or charge for what is looked through"]
+fn review_0051_a_drop_costs_no_more_with_much_kept_for_the_host() {
+    let bytes = drop_cost_module();
+    // The quickest of three: nanoseconds for each unit of fuel of a
+    // frame of 10 000 pairs, with `keep` sounds and `plays` plays kept
+    // for the host; with `oldest` it is the oldest sound kept that is
+    // dropped each time.
+    let quickest = |keep: i32, plays: i32, oldest: i32| {
+        (0..3)
+            .map(|_| {
+                let mut rt = load(&bytes);
+                rt.init(640, 480, 1.0).unwrap();
+                rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+                rt.frame_with_dt(0).unwrap();
+                rt.event(320, keep, plays, 10_000, oldest).unwrap();
+                let began = std::time::Instant::now();
+                rt.frame_with_dt(0).unwrap();
+                let took = began.elapsed().as_nanos() as u64;
+                let stats = rt.last_frame();
+                assert!(stats.ops_reported > 0 && !stats.over_budget);
+                took / stats.fuel
+            })
+            .min()
+            .unwrap()
+    };
+    let bare = quickest(1, 0, 0);
+    let piled = quickest(255, 64, 0);
+    let oldest = quickest(255, 64, 1);
+    assert!(
+        piled < bare * 2 && oldest < bare * 2,
+        "ns for a unit of fuel: {bare} with nothing kept; {piled}, and {oldest} dropping the oldest, with 255 sounds and 64 plays kept"
+    );
+}

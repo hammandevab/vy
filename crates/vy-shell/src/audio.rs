@@ -1084,4 +1084,132 @@ mod tests {
             );
         }
     }
+
+    // ---- granskning 0051, uppföljning (9efd504) ---------------------------
+
+    /// SPEC-F.2.8, SPEC-11.3.6 (granskning 0051, uppföljning): where no
+    /// output takes the mix the clock does, and a play ends on the frame
+    /// the mix would have ended it on, at every edge of rate and pitch,
+    /// whether the time goes by at once or a frame at a time, and for a
+    /// silenced tab as for any. In a client without a device the first
+    /// reading of the clock lets nothing go by, a clock that goes
+    /// backwards lets nothing go by, and a tenth of a second of sound
+    /// is over after a tenth of a second and not before.
+    #[test]
+    fn review_0051_the_clock_ends_a_play_when_the_mix_would() {
+        let mut m = Mixer::new();
+        m.set_audible(Some(1));
+        let mut id = 0;
+        for rate in [8_000u32, 22_050, 48_000] {
+            for n in [1usize, 3, 100] {
+                id += 1;
+                assert!(m.add(1, id, rate, &tone(n, 1_000)));
+                for pitch in [250, 1000, 4000] {
+                    let exact = (n as u64 * 48_000_000).div_ceil(u64::from(rate) * pitch as u64);
+                    let what = format!("{n} samples at {rate}, pitch {pitch}");
+                    // At once.
+                    assert!(m.play(1, id, 1000, 1000, pitch));
+                    m.skip(exact - 1);
+                    assert!(m.sounding(1), "{what}: over before frame {exact}");
+                    m.skip(2);
+                    assert!(!m.sounding(1), "{what}: not over after frame {}", exact + 1);
+                    // A frame at a time, silenced.
+                    m.set_muted(1, true);
+                    assert!(m.play(1, id, 1000, 1000, pitch));
+                    for _ in 1..exact {
+                        m.skip(1);
+                    }
+                    assert!(m.sounding(1), "{what}, by the frame: over too soon");
+                    m.skip(1);
+                    m.skip(1);
+                    assert!(!m.sounding(1), "{what}, by the frame: not over");
+                    m.set_muted(1, false);
+                }
+            }
+        }
+        // Nothing playing: nothing happens, however long.
+        m.skip(u64::MAX);
+        assert!(!m.busy());
+
+        // The client's clock, where there is no device.
+        let mut a = Audio::new(false);
+        a.with(|m| {
+            m.set_audible(Some(1));
+            assert!(m.add(1, 1, 48_000, &tone(4_800, 0)));
+        });
+        assert!(a.play(1, 1, 1000, 1000, 1000));
+        a.run_to(1_000_000);
+        assert!(a.with(|m| m.sounding(1)), "the first reading is no time");
+        a.run_to(999_000);
+        a.run_to(999_050);
+        assert!(a.with(|m| m.sounding(1)), "50 ms of 100");
+        a.run_to(999_099);
+        assert!(a.with(|m| m.sounding(1)), "99 ms of 100");
+        a.run_to(999_101);
+        assert!(!a.with(|m| m.sounding(1)), "101 ms of 100");
+        assert!(a.thread.is_none(), "and no output was asked for");
+    }
+
+    /// SPEC-11.3.6 (granskning 0051, uppföljning): an output that does
+    /// not open is not asked for at every play. On a machine without
+    /// one, as in CI: the first play asks, and the client's log is told
+    /// once that there is none; the next plays do not ask, and end by
+    /// the clock; after the wait of five seconds one play asks again,
+    /// and when that fails too the wait is ten. On a machine with an
+    /// output there is nothing to try here, and the test ends.
+    #[test]
+    fn review_0051_an_output_that_does_not_open_is_asked_for_again_only_later() {
+        let mut a = Audio::new(true);
+        a.with(|m| {
+            m.set_audible(Some(1));
+            assert!(m.add(1, 1, 48_000, &tone(480, 0)));
+        });
+        a.run_to(0);
+        // The thread that was asked for has let go, within ten seconds.
+        let let_go = |a: &Audio| {
+            let until = Instant::now() + Duration::from_secs(10);
+            while a.running.load(Ordering::Relaxed) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            !a.running.load(Ordering::Relaxed)
+        };
+        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.thread.is_some(), "the first play asks for the output");
+        if !let_go(&a) || !a.failed.load(Ordering::Relaxed) {
+            return;
+        }
+        assert_eq!(a.said.load(Ordering::Relaxed), SAID_NONE);
+
+        // At once after: not asked for, and what plays ends by the clock.
+        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.thread.is_none() && !a.running.load(Ordering::Relaxed));
+        assert_eq!(a.wait, RETRY);
+        a.run_to(5);
+        assert!(a.thread.is_none(), "nor by the clock while something plays");
+        assert!(a.with(|m| m.sounding(1)));
+        a.run_to(20);
+        assert!(!a.with(|m| m.sounding(1)), "10 ms of sound, 20 ms on");
+
+        // Six seconds after it was last asked for: asked for again.
+        let Some(earlier) = a
+            .tried
+            .and_then(|at| at.checked_sub(Duration::from_secs(6)))
+        else {
+            return;
+        };
+        a.tried = Some(earlier);
+        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.thread.is_some(), "asked for again after its wait");
+        assert!(let_go(&a) && a.failed.load(Ordering::Relaxed));
+        // And having failed twice in a row, not for ten seconds.
+        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.thread.is_none());
+        assert_eq!(a.wait, RETRY * 2);
+        a.tried = a
+            .tried
+            .and_then(|at| at.checked_sub(Duration::from_secs(6)));
+        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.thread.is_none(), "six seconds are not ten");
+        assert_eq!(a.said.load(Ordering::Relaxed), SAID_NONE);
+    }
 }

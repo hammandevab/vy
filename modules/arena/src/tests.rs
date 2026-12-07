@@ -1119,3 +1119,109 @@ fn what_was_to_be_heard_while_hidden_is_not_played_later() {
     page.event(Event::Visibility { visible: true });
     assert!(page.client.cues.is_empty(), "shown again: nothing old");
 }
+
+// ---- granskning 0051, uppföljning (9efd504) -------------------------------
+
+/// Granskning 0051, uppföljning: the client holds the sum of what a page
+/// plays to what one play at full strength of a full sample gives
+/// (SPEC-11.3.6), and cuts it flat there. The game's loudest moments
+/// stay under it, so nothing of the game is cut: the player's own salvo
+/// with each automatic weapon, every shot at full strength as the page
+/// plays them, the player's steps, and two others firing the same
+/// weapon three and eight metres straight ahead, where both ears hear
+/// them most.
+#[test]
+fn review_0051_a_firefight_stays_under_the_clients_own_loudness() {
+    use crate::sound::{cue, make, Ear, RATE};
+    let ceiling = 32_767i64 * 1_000;
+    let ear = Ear {
+        at: [0.0, 1.6, 0.0],
+        yaw: 0.0,
+    };
+    let at = |ms: usize| ms * RATE as usize / 1_000;
+    for (weapon, interval) in [(weapons::SMG, 75), (weapons::RIFLE, 100)] {
+        let k = cue::SHOT + usize::from(weapon);
+        let (shot, step) = (make(k), make(cue::STEP));
+        let own = i64::from(ear.hear(k, None, 1.0).unwrap().0);
+        let near = i64::from(ear.hear(k, Some([0.0, 1.6, 3.0]), 1.0).unwrap().0);
+        let far = i64::from(ear.hear(k, Some([0.0, 1.6, 8.0]), 1.0).unwrap().0);
+        let feet = i64::from(ear.hear(cue::STEP, None, 0.5).unwrap().0);
+        assert!(own == 1_000 && near > 700 && far > 400 && feet > 100);
+        let mut sum = alloc::vec![0i64; at(20 * interval + 1_000)];
+        let mut add = |pcm: &[i16], strength: i64, from: usize| {
+            for (v, s) in sum[from..].iter_mut().zip(pcm) {
+                *v += i64::from(*s) * strength;
+            }
+        };
+        for shot_no in 0..20 {
+            let t = shot_no * interval;
+            add(&shot, own, at(t));
+            add(&shot, near, at(t + 20));
+            add(&shot, far, at(t + 50));
+            if shot_no % 4 == 0 {
+                add(&step, feet, at(t));
+            }
+        }
+        let peak = sum.iter().map(|v| v.abs()).max().unwrap();
+        assert!(peak > ceiling / 2, "weapon {weapon}: a loud moment");
+        assert!(
+            peak < ceiling,
+            "weapon {weapon}: {} % of what the client lets through",
+            peak * 100 / ceiling
+        );
+    }
+}
+
+/// Granskning 0051, uppföljning (fynd 12): the sound of a purchase is
+/// heard for a purchase, once, and for nothing else that happens to the
+/// player's money. Money the room gives is none; and when a match ends
+/// and the next begins, with everyone's money back at what a match
+/// begins with, less than the player had and in the time to buy,
+/// nothing was bought and nothing is heard of it.
+#[test]
+fn review_0051_a_purchase_is_heard_and_a_new_match_is_not_one() {
+    use crate::sound::cue;
+    use arena_rules::START_MONEY;
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = net.round_trip(&mut c, 10_000);
+    assert!(c.world.phase == Phase::Freeze && c.may_buy());
+    let turns = |net: &mut Net, c: &mut Client, mut now: i64| {
+        let mut bought = 0;
+        for _ in 0..6 {
+            now += 40;
+            now = net.round_trip(c, now);
+            bought += c.cues.iter().filter(|q| q.kind == cue::BUY).count();
+            c.cues.clear();
+        }
+        (now, bought)
+    };
+    // A purchase.
+    c.buy(weapons::gear::VEST);
+    let (after, bought) = turns(&mut net, &mut c, now);
+    now = after;
+    assert_eq!(
+        c.me().unwrap().money,
+        START_MONEY - weapons::gear::VEST_PRICE
+    );
+    assert_eq!(bought, 1, "a purchase is heard once");
+    // Money given.
+    net.room.fig[net.slot].money = 9_000;
+    let (after, bought) = turns(&mut net, &mut c, now);
+    now = after;
+    assert_eq!((c.me().unwrap().money, bought), (9_000, 0));
+    // The match ends, and the next begins.
+    let matches = net.room.matches;
+    net.room.phase = Phase::MatchEnd;
+    net.room.phase_end = net.room.t;
+    let (after, bought) = turns(&mut net, &mut c, now);
+    now = after;
+    assert_ne!(net.room.matches, matches, "a new match");
+    assert!(c.world.phase == Phase::Freeze && c.may_buy());
+    assert_eq!(c.me().unwrap().money, START_MONEY, "less than before");
+    assert_eq!(bought, 0, "a new match is no purchase");
+    // And a purchase in it is heard as ever.
+    c.buy(weapons::gear::VEST);
+    let (_, bought) = turns(&mut net, &mut c, now);
+    assert_eq!(bought, 1);
+}

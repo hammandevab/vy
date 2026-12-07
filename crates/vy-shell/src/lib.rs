@@ -1908,6 +1908,171 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ---- granskning 0051, uppföljning (9efd504) ---------------------------
+
+    /// SPEC-F.2.9, SPEC-F.2.5 (granskning 0051, uppföljning): what the
+    /// main process counts as a press it has left with the page is what
+    /// the runtime counts (SPEC-E.2.1), and nothing else. A pointer that
+    /// moves, a wheel, a key that comes up, a key that repeats, text,
+    /// and what is typed in the address field are none: a play the tab
+    /// process sends after them is not heard. A click made while the
+    /// next page is still loading is not that page's. A key that goes
+    /// down in the page is one, and so is a click in it.
+    #[test]
+    fn review_0051_what_the_main_process_counts_as_a_press_in_the_page() {
+        use crate::shell::hid;
+        use vy_abi::modifier::CTRL;
+        let dir = std::env::temp_dir().join(format!("vy-sound-press-{}", std::process::id()));
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab(Some(quiet_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        let page = shell.layout().page;
+        let heard = |shell: &mut crate::shell::Shell, why: &str, want: bool| {
+            let generation = shell.tab_generation(tab);
+            ask_sound(shell, tab, generation, a_play(1));
+            assert_eq!(shell.tab_sounds(tab), want, "{why}");
+        };
+        let generation = shell.tab_generation(tab);
+        ask_sound(&mut shell, tab, generation, a_sound(1, 2.0));
+
+        // In the page, and no press.
+        shell.pointer_move(page.x + 40.0, page.y + 40.0);
+        shell.pointer_move(page.x + 90.0, page.y + 60.0);
+        heard(&mut shell, "the pointer moved over the page", false);
+        shell.scroll(0.0, 3.0, true);
+        heard(&mut shell, "the wheel", false);
+        shell.key(hid::W, false, 0, false);
+        heard(&mut shell, "a key came up", false);
+        shell.key(hid::W, true, 0, true);
+        heard(&mut shell, "a key repeated", false);
+        shell.text_input("w");
+        heard(&mut shell, "text", false);
+        // In the client's own surface: the address field has the keys.
+        assert!(shell.key(hid::L, true, CTRL, false));
+        shell.key(hid::L, false, CTRL, false);
+        shell.key(hid::A, true, 0, false);
+        shell.key(hid::A, false, 0, false);
+        shell.text_input("a");
+        heard(&mut shell, "typed in the address field", false);
+        let before = shell.tab_logs(tab).len();
+        heard(&mut shell, "still", false);
+        assert!(
+            shell.tab_logs(tab)[before..]
+                .iter()
+                .any(|l| l.contains("a play was not taken")),
+            "the tab's log says why nothing is heard"
+        );
+
+        // A click while the next page loads is not that page's.
+        shell.navigate_tab(tab, quiet_page(&dir), true);
+        shell.pointer_move(page.x + 40.0, page.y + 40.0);
+        shell.pointer_button(button::PRIMARY, true);
+        shell.pointer_button(button::PRIMARY, false);
+        shell.key(hid::W, true, 0, false);
+        shell.key(hid::W, false, 0, false);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        let generation = shell.tab_generation(tab);
+        ask_sound(&mut shell, tab, generation, a_sound(1, 2.0));
+        heard(&mut shell, "pressed while the page was loading", false);
+
+        // A key that goes down in the page.
+        shell.key(hid::W, true, 0, false);
+        shell.key(hid::W, false, 0, false);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        heard(&mut shell, "a key went down in the page", true);
+        // And for the page after it, a click.
+        shell.reload();
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let generation = shell.tab_generation(tab);
+        ask_sound(&mut shell, tab, generation, a_sound(1, 2.0));
+        heard(&mut shell, "the key was the page's before", false);
+        press_in_the_page(&mut shell);
+        heard(&mut shell, "a click in the page", true);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-F.2.6, SPEC-F.2.8, SPEC-11.3.6 (granskning 0051, uppföljning):
+    /// the marker is held a moment after a sound that ended, and not at
+    /// all after one that was cut off. When the window loses the focus,
+    /// when the page is loaded anew, when it stops and when its process
+    /// is gone, the marker goes in the same moment, without the shell
+    /// being asked to look again, and does not come back when the focus
+    /// does. A tab that is silenced says so through all of it.
+    #[test]
+    fn review_0051_the_marker_goes_at_once_when_the_sound_is_cut_off() {
+        use crate::shell::hid;
+        use vy_abi::modifier::CTRL;
+        let dir = std::env::temp_dir().join(format!("vy-sound-cut-{}", std::process::id()));
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab(Some(quiet_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        // A page that sounds, in the tab: pressed in, a sound, a play.
+        let sounding = |shell: &mut crate::shell::Shell| {
+            assert_eq!(shell.tab_status(tab), "running");
+            press_in_the_page(shell);
+            let generation = shell.tab_generation(tab);
+            ask_sound(shell, tab, generation, a_sound(1, 2.0));
+            ask_sound(shell, tab, generation, a_play(1));
+            assert_eq!(shell.sound_marker(), Some(false));
+            generation
+        };
+
+        // The focus is lost, and comes back.
+        sounding(&mut shell);
+        shell.set_focused(false);
+        assert_eq!(shell.sound_marker(), None, "no focus: gone at once");
+        assert!(shell.poll_in().is_none(), "and nothing to look at again");
+        shell.set_focused(true);
+        assert_eq!(shell.sound_marker(), None, "what was cut does not go on");
+
+        // F5.
+        sounding(&mut shell);
+        assert!(shell.key(hid::F5, true, 0, false));
+        assert_eq!(shell.sound_marker(), None, "loaded anew: gone at once");
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+
+        // The page stops.
+        let generation = sounding(&mut shell);
+        shell.handle(Incoming::Tab(
+            tab,
+            generation,
+            Inbound::Message(ToShell::Stopped {
+                reason: "stopped by the review".into(),
+            }),
+        ));
+        assert_eq!(shell.sound_marker(), None, "stopped: gone at once");
+
+        // Its process is gone: silent and unmarked in the same moment.
+        shell.navigate_tab(tab, quiet_page(&dir), false);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let generation = sounding(&mut shell);
+        shell.handle(Incoming::Tab(
+            tab,
+            generation,
+            Inbound::Gone { error: None },
+        ));
+        assert!(!shell.tab_sounds(tab), "no process: silent at once");
+        assert_eq!(shell.sound_marker(), None, "and unmarked");
+
+        // Silenced, the tab says so whatever becomes of its sound.
+        shell.navigate_tab(tab, quiet_page(&dir), false);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        sounding(&mut shell);
+        assert!(shell.key(hid::M, true, CTRL, false));
+        shell.key(hid::M, false, CTRL, false);
+        assert_eq!(shell.sound_marker(), Some(true));
+        shell.set_focused(false);
+        assert_eq!(shell.sound_marker(), Some(true));
+        shell.set_focused(true);
+        assert!(shell.key(hid::F5, true, 0, false));
+        assert_eq!(shell.sound_marker(), Some(true));
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// SPEC-8.2.4, SPEC-5.1.6, SPEC-5.2.12 (granskning 0006:2): pasting
     /// with Ctrl+V is the user's input and reaches the page as `TEXT_INPUT`
     /// even in restricted mode, with no capability at all; the page still
