@@ -45,12 +45,13 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # servern bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
-#   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [buy] [zones] [nades] [smoke])
+#   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [buy] [zones] [nades] [smoke] [scope] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
 # är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar
 # (med buy har spelaren köpt karbin, väst och hjälm; med zones spelar rummet zonspelet; med nades har
 # spelaren en granat av varje sort; med smoke har spelaren kastat en rökgranat rakt fram när rundan
-# började, eller åt ett visst håll med smoke:<vinkel>; med at:<x>,<y>,<vinkel> har spelaren ställts på
-# en plats, i decimeter). `join` är svaret på sidans begäran att komma in (biljett, plats 0, rumskoden PROV) och `sync`
+# började, eller åt ett visst håll med smoke:<vinkel>; med scope har spelaren prickskyttegeväret med
+# kikarsiktet uppe; med cloud:<x>,<y> står ett fullvuxet rökmoln på en plats, så många som rummet rymmer;
+# med at:<x>,<y>,<vinkel> har spelaren ställts på en plats; platser i decimeter). `join` är svaret på sidans begäran att komma in (biljett, plats 0, rumskoden PROV) och `sync`
 # svaret på dess första fråga. Musen låses vid Enter (headless ges låset genast, SPEC-E.2.8) och fallets
 # pointer_delta vrider blicken. Sidan begär en ny frame hela tiden, så varje fall har ett bestämt antal
 # frames; rummets klocka går med dem, så figurerna hinner röra sig några steg och ritas mitt i dem.
@@ -82,6 +83,15 @@ cases = [
          events=IN + ['{kind = "key_down", code = 33, after_frames = 3},  # 4 tar spränggranaten']),
     case("arena-1280x800@1-rokkant", "Hamnen (frö 3, 9 s): spelaren ställd i kanten av sitt eget rökmoln, där bollarna och det grå möts; rasteriseringen ryms i budgeten (granskning 0052, fynd 1)", 1280, 800, 67, 3, 9000, how=["nades", "smoke:49152", "at:-245,80,16384"],
          events=IN),
+    case("arena-1280x800@1-rokfyra", "Hamnen (frö 3, 9 s): fyra rökmoln framför spelaren, två av dem fem meter bort, och ställningen uppe: bollarna ritas och tar det mesta av sin del av bilden (granskning 0052, fynd U3)", 1280, 800, 67, 3, 9000,
+         how=["buy", "cloud:-75,20", "cloud:-75,-20", "cloud:-40,0", "cloud:-40,40", "at:-120,0,16384"],
+         events=IN + ['{kind = "key_down", code = 43, after_frames = 3},  # Tab: ställningen']),
+    case("arena-1280x800@1-roksex", "Hamnen (frö 3, 9 s): sex rökmoln framför spelaren och ställningen uppe, det dyraste granskningen hittade: bollarna skulle kosta mer än sin del, så luften hitom molnen är tjock i stället och ingen boll ritas", 1280, 800, 67, 3, 9000,
+         how=["buy", "cloud:-75,20", "cloud:-75,-20", "cloud:-40,0", "cloud:-40,40", "cloud:-40,-35", "cloud:0,0", "at:-120,0,16384"],
+         events=IN + ['{kind = "key_down", code = 43, after_frames = 3},  # Tab: ställningen']),
+    case("arena-1280x800@1-kikare", "Ruinen (frö 1, 9 s) genom kikarsiktet från den plats och åt det håll där världen kostar mest att rita av 1 200 prövade, med blicken lite sänkt och ett rökmoln tjugofem meter bort: genom siktet har bollarna en mindre del", 1280, 800, 133, 1, 9000,
+         how=["scope", "cloud:-57,97", "at:120,-80,57344"],
+         events=IN + turn(0, 600, 71, "blicken lite ner; genom siktet går den en fjärdedel så fort")),
     case("arena-1280x800@1-kast", "Hamnen (frö 3, 6,9 s): rökgranaten i luften en halv sekund efter kastet, bländgranaten i handen", 1280, 800, 67, 3, 6900, how=["nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 34, after_frames = 3},  # 5 tar bländgranaten']),
     case("arena-1280x800@1-paus", "pausmenyn (Hamnen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, semantic="arena-paus",
