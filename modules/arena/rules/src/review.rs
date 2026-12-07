@@ -1133,7 +1133,6 @@ fn review_a_full_memory_reaches_back_a_lag_when_weapons_are_taken_in_turn() {
 /// It takes the heavy rifle with a round fired, and works once for each
 /// reload: far less than what the review first found, but not nothing.
 #[test]
-#[ignore = "granskning 0050: a reload with the scope up still pushes a figure's past out of reach of shots"]
 fn review_a_full_memory_reaches_back_a_lag_after_a_reload_with_the_scope_up() {
     let (mut s, players) = room_on(0);
     let other = players[1];

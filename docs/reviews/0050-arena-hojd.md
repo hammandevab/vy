@@ -90,3 +90,13 @@ framför gården var 2,8–3,5 meter och är nu 4,0–4,5; ögat i toppen av ett
 Hur det känns och ser ut i rörelse, med mus och över ett nät. `rig.rs` och `three.rs` läste jag
 inte. Sökningen efter platser man inte kommer loss från (ingen funnen i första omgången) och
 budgetprovet med nio figurer är inte omgjorda efter den nya containerraden.
+
+## Efter granskningen (författarens anteckning)
+
+Granskaren har inte sett den sista commiten. Den gör det granskaren föreslog för resten av fynd 3:
+spärren sitter nu också där banan sparas (`State::remember`). När minnet är fullt av färska banor
+och rummet självt måste börja en ny, som när en omladdning fäller ned siktet, får den nyaste banan
+ge plats och inte den äldsta. Var figuren var 400 ms bakåt är då fortfarande känt. Granskarens prov
+`review_a_full_memory_…_after_a_reload_with_the_scope_up` är inte längre ignorerat och är grönt, så
+`modules/arena` har 11 + 32 gröna tester och inget ignorerat. Grindarna är körda på den commiten.
+

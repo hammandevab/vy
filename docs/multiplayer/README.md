@@ -162,9 +162,9 @@ spelas och bland lådor vars höjder ligger precis på gränsen för vad en figu
 upp på, och den håller ett helt rum mot en skugga av varje figur som bara tar ett steg per
 millisekund, också när en förflyttning når bakåt i tiden. Tre fel som granskaren planterade i
 rummets regler (ett hopp i frysfasen, ett hopp av en utslagen, en förflyttning som når förbi det
-rummet redan har avgjort) gick igenom författarens tester och fångas av dem. Ett av dess tester är
-ignorerat och rött: det visar det granskningen fann som inte är rättat (en omladdning med siktet
-uppe kan tränga en figurs sista äldre bana ur minnet).
+rummet redan har avgjort) gick igenom författarens tester och fångas av dem. Det granskningen fann
+(en gård som syntes från ett hopp, en bot som gick fram och tillbaka vid en trappa, och ett minne
+som gick att tränga undan) är rättat, och proven som visade det är gröna.
 
 Vad det kostar: en sekund av ett rum med tio figurer mitt i en runda kostar omkring 1,6 miljoner
 bränsle, under en millisekund av en processorkärna (hela taket på 100 miljoner tog granskaren 19

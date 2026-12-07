@@ -676,6 +676,19 @@ impl State {
                 return;
             }
         }
+        // No room (see `remembers_after`), and the course is one the room
+        // itself starts and cannot leave out, as when a reload lowers the
+        // scope: the newest course gives way and not the oldest. Where
+        // the figure was in the few ms the newest stood for is then told
+        // by the course before it, which is a little off; where it was
+        // [`LAG`] ago is still known.
+        if usize::from(f.hist_len) == HIST {
+            let next_oldest = (usize::from(f.hist_at) + 2) % HIST;
+            if f.hist[next_oldest].t > self.t - LAG {
+                f.hist[usize::from(f.hist_at)] = c;
+                return;
+            }
+        }
         f.hist_at = ((usize::from(f.hist_at) + 1) % HIST) as u8;
         f.hist[usize::from(f.hist_at)] = c;
         f.hist_len = (f.hist_len + 1).min(HIST as u8);
