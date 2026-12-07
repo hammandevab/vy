@@ -915,6 +915,97 @@ fn review_quick_hands_have_no_move_refused() {
     assert!(moves > 3_000, "{moves} moves");
 }
 
+/// A grenade in the air is drawn where the room's own rule has it, from
+/// what the room last said, also when the room says nothing for a second.
+/// The page takes it there a few beats a frame, from where it last had
+/// it: not the whole way from the room's last word every frame, which
+/// was fifty beats a grenade a frame when answers were late and more
+/// than a frame may cost (granskning 0052, fynd 4). After frames that
+/// did not come it catches up over the next few.
+#[test]
+fn a_grenade_in_the_air_is_followed_as_the_room_flies_it() {
+    use arena_rules::nade;
+    let mut net = Net::new(4);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    // The player throws a smoke grenade, a little upwards.
+    let slot = net.slot;
+    net.room.fig[slot].nades = [0, 0, 1];
+    net.room.fig[slot].hand = nade::SLOT + nade::SMOKE;
+    let (t, yaw) = (net.room.t, net.room.fig[slot].yaw);
+    net.room.input(
+        slot,
+        Input::Shot {
+            seq: 9_000,
+            t,
+            yaw,
+            pitch: 2_500,
+        },
+    );
+    now = net.round_trip(&mut c, now + 16);
+    assert_eq!(c.world.n_nades, 1, "thrown");
+    let thrown = c.world.nades[0];
+    assert!(thrown.step_at != i64::MAX, "in the air");
+    // Where the room's rule has it at the room's time `at`, from what
+    // the room said.
+    let ground = arena_rules::maps::get(c.world.map).ground();
+    let place = |p: (i32, i32, i32)| {
+        [
+            crate::client::m(i64::from(p.0)),
+            crate::client::m(i64::from(p.2)),
+            crate::client::m(i64::from(p.1)),
+        ]
+    };
+    let ruled = |at: i64| {
+        let (mut p, mut v, mut next) = (thrown.p, thrown.v, thrown.step_at);
+        while next <= at {
+            if nade::step(&ground, &mut p, &mut v) {
+                return place(p);
+            }
+            next += nade::BEAT;
+        }
+        let (mut q, mut w) = (p, v);
+        nade::step(&ground, &mut q, &mut w);
+        let part = 1.0 - (next - at) as f32 / nade::BEAT as f32;
+        let (a, b) = (place(p), place(q));
+        [
+            a[0] + (b[0] - a[0]) * part,
+            a[1] + (b[1] - a[1]) * part,
+            a[2] + (b[2] - a[2]) * part,
+        ]
+    };
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 2e-3);
+    // Frame by frame for most of a second, the room silent.
+    let first = c.nade_drawn(0, c.room_now(now));
+    for _ in 0..55 {
+        now += 16;
+        c.age(now, 16.0);
+        let room = c.room_now(now);
+        let (drawn, want) = (c.nade_drawn(0, room), ruled(room));
+        assert!(near(drawn, want), "at {room}: {drawn:?}, the rule {want:?}");
+    }
+    let far = c.nade_drawn(0, c.room_now(now));
+    assert!(
+        (far[0] - first[0]).abs() + (far[2] - first[2]).abs() > 3.0,
+        "it has flown: {first:?} to {far:?}"
+    );
+    // A quarter of a second without a frame, then frames again: behind at
+    // first, and where the rule has it within a few of them.
+    now += 250;
+    c.age(now, 250.0);
+    let room = c.room_now(now);
+    assert!(
+        !near(c.nade_drawn(0, room), ruled(room)),
+        "it does not leap"
+    );
+    for _ in 0..6 {
+        now += 16;
+        c.age(now, 16.0);
+    }
+    let room = c.room_now(now);
+    assert!(near(c.nade_drawn(0, room), ruled(room)));
+}
+
 // ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) -------------------
 
 /// Past the freeze of the first round, with nothing waiting to be heard.
@@ -1728,7 +1819,6 @@ fn review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game() {
 /// and the puffs of a cloud at arm's length fit together (they do not:
 /// see the review).
 #[test]
-#[ignore = "granskning 0052, fynd 1: rök, sken och bländning över varandra spräcker bildens budget"]
 fn review_0052_no_frame_lays_two_sheets_that_are_not_opaque_over_the_window() {
     let t = a_whole_game(9_000, 52);
     assert!(
@@ -1747,7 +1837,6 @@ fn review_0052_no_frame_lays_two_sheets_that_are_not_opaque_over_the_window() {
 /// second without an answer, and the fire is a red ball six metres wide
 /// with a black one about it; they grow until an answer comes.
 #[test]
-#[ignore = "granskning 0052, fynd 2: en explosion växer tills servern svarar"]
 fn review_0052_an_explosion_is_over_when_its_time_is_whatever_the_server_says() {
     let mut t = Table::new();
     t.enter_a_room();
@@ -2186,7 +2275,6 @@ fn review_0052_the_keys_do_one_thing_each() {
 /// second of a press, SPEC-E.2.1), or the texts could say what happens;
 /// whichever is chosen, this test or the texts go.
 #[test]
-#[ignore = "granskning 0052, fynd 7: musen låses inte när man kommer in, som dokumenten säger"]
 fn review_0052_the_mouse_is_locked_when_the_player_comes_into_a_room() {
     let mut t = Table::new();
     t.frames(70);

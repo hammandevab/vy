@@ -103,7 +103,11 @@ pub struct Menu {
     kept: Vec<u8>,
 }
 
-const PANEL: Color = Color::rgba(0x12, 0x16, 0x22, 0xF0);
+/// The menu's ground and its three cards are opaque and square: a
+/// surface that is neither goes through the client's raster pipeline at
+/// sixteen times the cost a pixel, and a menu over the world was most of
+/// what a frame may cost to draw (granskning 0052, fynd 1).
+const PANEL: Color = Color::rgb(0x12, 0x16, 0x22);
 const CARD: Color = Color::rgba(0x1F, 0x22, 0x2B, 0xFF);
 
 /// What is typed as a room's code: its letters and digits, in capitals,
@@ -431,9 +435,9 @@ impl Menu {
         no_lock: bool,
     ) -> Result<(), VyError> {
         let t = &self.theme;
-        f.rect(p.panel, 16.0, PANEL)?;
+        f.rect(p.panel, 0.0, PANEL)?;
         for c in p.cols {
-            f.rect(c, 10.0, CARD)?;
+            f.rect(c, 0.0, CARD)?;
         }
         let head = |f: &mut Frame, c: Rect, text: &str| {
             f.text(c.x + 12.0, c.y + 10.0, 0.0, self.title, text)

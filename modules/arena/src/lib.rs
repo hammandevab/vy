@@ -52,7 +52,7 @@ use arena_rules::wire::{self, flag};
 use arena_rules::{mode, nade, Phase, Setup, ANY_MAP, HOLD, WIN};
 use client::Client;
 use menu::{Act, Menu, Shown};
-use three::{team_colour, team_name, Eye, Three, View};
+use three::{team_colour, team_name, Air, Eye, Three, View};
 use vy_sdk::api::Request;
 use vy_sdk::event::{button, key};
 use vy_sdk::prelude::*;
@@ -81,7 +81,6 @@ const KEY_CTRL: [i32; 2] = [0xE0, 0xE4];
 const KEY_SHIFT: [i32; 2] = [0xE1, 0xE5];
 
 const PANEL: Color = Color::rgba(0x0E, 0x12, 0x1C, 0xC8);
-const SHADE: Color = Color::rgba(0x06, 0x08, 0x0E, 0x88);
 const CROSS: Color = Color::rgba(0x7C, 0xFF, 0x9A, 0xF0);
 const CROSS_EDGE: Color = Color::rgba(0x00, 0x00, 0x00, 0x90);
 
@@ -356,6 +355,12 @@ impl Page {
         self.want = Some(want);
         self.trouble = None;
         self.menu.keep();
+        // The mouse is asked for at the press that chose the room (a
+        // lock is given within a second of a press, SPEC-E.2.1), so that
+        // the player comes into the room with it.
+        if !self.no_lock && !self.locked {
+            self.lock(true);
+        }
         if let Link::Out { again } = &mut self.link {
             *again = (*again).min(now);
         }
@@ -488,9 +493,13 @@ impl Page {
                             s if s < 0 => "Ingen kontakt med servern.",
                             _ => "Servern svarade inte som väntat.",
                         });
-                        // Back in the start menu, which says why.
+                        // Back in the start menu, which says why, and
+                        // with the mouse free.
                         self.want = None;
                         self.link = Link::Out { again: now };
+                        if self.locked || self.asked_lock {
+                            self.lock(false);
+                        }
                     }
                 }
             }
@@ -697,7 +706,6 @@ impl Page {
         let (ww, wh) = (self.window.width, self.window.height);
         let c = &self.client;
         if !c.live {
-            f.rect(Rect::new(0.0, 0.0, ww, wh), 0.0, SHADE)?;
             // In the start menu the menu is all there is; on the way
             // into a room, where the page is with that.
             if let Some(want) = &self.want {
@@ -732,33 +740,6 @@ impl Page {
         let alive = c.alive();
         let zones = w.setup.mode == mode::ZONES;
 
-        // Smoke about the eye, and the light of a blinding grenade, over
-        // the world and under everything the screen says.
-        let smoke = c.smoke_over(eye.at, room);
-        if smoke > 0.0 {
-            f.rect(
-                Rect::new(0.0, 0.0, ww, wh),
-                0.0,
-                Color::rgba(0x9A, 0xA0, 0xA6, (smoke * 255.0) as u8),
-            )?;
-        }
-        // An explosion near by: a moment of its light.
-        let glare = c.glare(now, room);
-        if glare > 0.0 {
-            f.rect(
-                Rect::new(0.0, 0.0, ww, wh),
-                0.0,
-                Color::rgba(0xFF, 0xD8, 0x98, (glare * 150.0) as u8),
-            )?;
-        }
-        let blind = if alive { c.blinded(room) } else { 0.0 };
-        if blind > 0.0 {
-            f.rect(
-                Rect::new(0.0, 0.0, ww, wh),
-                0.0,
-                Color::rgba(0xFF, 0xFF, 0xFF, (blind * 255.0) as u8),
-            )?;
-        }
         // The zones, where they are from here: a letter, and how far.
         if zones && alive && !self.shop {
             let map = arena_rules::maps::get(w.map);
@@ -1454,6 +1435,16 @@ impl App for Page {
         self.play_cues(&eye);
         if self.client.live && ready {
             let me = usize::from(self.client.you).min(arena_rules::SLOTS - 1);
+            // Smoke about the eye, the white of a blinding grenade and
+            // the light of an explosion near by: in the scene's own fog
+            // and light, never as sheets over the window.
+            let c = &self.client;
+            let about = Air {
+                smoke: c.smoke_over(eye.at, room),
+                blind: if c.alive() { c.blinded(room) } else { 0.0 },
+                glare: c.glare(now, room),
+                dusk: 0.0,
+            };
             let view = View {
                 eye,
                 now,
@@ -1461,6 +1452,7 @@ impl App for Page {
                 stride: self.client.pace[me].stride,
                 air: self.client.pace[me].air,
                 raise,
+                about,
             };
             self.three.draw(f, &self.client, &view)?;
         } else {
@@ -1484,6 +1476,11 @@ impl App for Page {
                     stride: 0.0,
                     air: 0.0,
                     raise: 0.0,
+                    // Seen in dusk, so that the menu over it is read.
+                    about: Air {
+                        dusk: 1.0,
+                        ..Air::default()
+                    },
                 };
                 self.three.draw(f, &self.client, &view)?;
             } else {

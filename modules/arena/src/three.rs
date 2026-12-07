@@ -13,6 +13,7 @@ use crate::client::{Client, Tracer, TEAMS};
 use crate::math::{at, cos, mul, shift, sin, sized, turn_x, turn_y, turned, M34, V3};
 use crate::models::{self, part, Lay};
 use crate::rig::{self, Hold, Stance};
+use alloc::vec::Vec;
 use arena_rules::maps::{self, look, MAPS, ZONE_R};
 use arena_rules::wire::flag;
 use arena_rules::{mode, nade, weapons, Phase, SLOTS};
@@ -437,6 +438,25 @@ pub struct View {
     pub air: f32,
     /// The weapon is being raised (0..1) or lowered for a reload.
     pub raise: f32,
+    /// What is in the air about the eye.
+    pub about: Air,
+}
+
+/// What lies over the whole view, each 0 to 1: the grey of smoke about
+/// the eye, the white of a blinding grenade, the light of an explosion
+/// near by, and the dusk the start menu's view of the map is seen in.
+///
+/// None of it is drawn over the picture. It is the scene's own fog and
+/// light, which cost nothing: a sheet over the window that is not opaque
+/// costs a quarter of what a frame may cost to draw (SPEC-9.3.3 and the
+/// raster budget of SPEC-5.3.3), and two of them over a world that takes
+/// half were more than a frame may cost (granskning 0052, fynd 1).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Air {
+    pub smoke: f32,
+    pub blind: f32,
+    pub glare: f32,
+    pub dusk: f32,
 }
 
 impl Three {
@@ -448,7 +468,42 @@ impl Three {
         let w = weather(map.theme);
         let eye = &v.eye;
         let ahead = eye.axes().2;
-        let clear = [w.fog[0].min(1.0), w.fog[1].min(1.0), w.fog[2].min(1.0)];
+        // The air about the eye, as fog: its colour between smoke's grey
+        // and the white of a blinding, and as much of it as there is of
+        // either. With all of it nothing is seen from a hand's width on;
+        // with some, what is near is seen first.
+        let air = v.about;
+        let (smoke, blind) = (air.smoke.clamp(0.0, 1.0), air.blind.clamp(0.0, 1.0));
+        let (grey, white) = (smoke * (1.0 - blind), blind);
+        let veil = (grey + white).clamp(0.0, 1.0);
+        let mut fog = w.fog;
+        if veil > 0.0 {
+            for (k, c) in fog.iter_mut().enumerate() {
+                let over = ([0.6, 0.63, 0.65][k] * grey + white) / (grey + white);
+                *c += (over - *c) * veil;
+            }
+        }
+        let keep = (1.0 - veil) * (1.0 - veil) * (1.0 - veil);
+        let fog_start = w.fog_start * keep;
+        let fog_full = w.fog_full * keep + 0.05;
+        let fog_most = w.fog_most + (1.0 - w.fog_most) * veil;
+        // The light of an explosion near by, and the dusk behind the
+        // start menu, in the sun and the sky.
+        let glare = air.glare.clamp(0.0, 1.0);
+        let dusk = air.dusk.clamp(0.0, 1.0);
+        let lit = |c: V3, more: f32, less: f32| {
+            let k = (1.0 + more * glare) * (1.0 - less * dusk);
+            [
+                (c[0] * k).clamp(0.0, 2.0),
+                (c[1] * k).clamp(0.0, 2.0),
+                (c[2] * k).clamp(0.0, 2.0),
+            ]
+        };
+        // In the dusk the haze is darker too.
+        for c in &mut fog {
+            *c *= 1.0 - 0.5 * dusk;
+        }
+        let clear = [fog[0].min(1.0), fog[1].min(1.0), fog[2].min(1.0)];
         let len = libm::sqrtf(
             w.sun_dir[0] * w.sun_dir[0] + w.sun_dir[1] * w.sun_dir[1] + w.sun_dir[2] * w.sun_dir[2],
         );
@@ -459,13 +514,13 @@ impl Three {
             near: 0.03,
             far: 170.0,
             sun_dir: [w.sun_dir[0] / len, w.sun_dir[1] / len, w.sun_dir[2] / len],
-            sun: w.sun,
-            sky: w.sky,
-            ground: w.ground,
-            fog: w.fog,
-            fog_start: w.fog_start,
-            fog_full: w.fog_full,
-            fog_most: w.fog_most,
+            sun: lit(w.sun, 1.2, 0.55),
+            sky: lit(w.sky, 2.0, 0.5),
+            ground: lit(w.ground, 2.0, 0.5),
+            fog,
+            fog_start,
+            fog_full,
+            fog_most,
             shadow_centre: [
                 eye.at[0] + ahead[0] * 12.0,
                 (eye.at[1] - 1.6).max(0.0),
@@ -485,7 +540,7 @@ impl Three {
         // The sky around the eye, unlit, then the ground.
         let mut sky = Mesh::new(shift([eye.at[0], 0.0, eye.at[2]]));
         sky.image = Some(ResourceId(image::SKY));
-        sky.tint = w.sky_tint;
+        sky.tint = lit(w.sky_tint, 0.3, 0.5);
         sky.unlit = true;
         sky.casts = false;
         sky.receives = false;
@@ -653,7 +708,7 @@ impl Three {
             m
         };
         let w = &c.world;
-        for n in &w.nades[..w.n_nades] {
+        for (k, n) in w.nades[..w.n_nades].iter().enumerate() {
             if v.room >= n.fuse {
                 continue;
             }
@@ -662,16 +717,44 @@ impl Three {
                 nade::FLASH => [0.62, 0.64, 0.66],
                 _ => [0.2, 0.2, 0.22],
             };
-            let at = c.nade_at(n, v.room);
+            let at = c.nade_drawn(k, v.room);
             put(f, ball, &plain(at, [0.075, 0.09, 0.075], tint, true))?;
         }
         // Smoke: a few big puffs about the middle, grown in half a second
-        // and thinned out at the end. From inside one sees the page's
-        // grey over everything instead (`Client::smoke_over`), and the
-        // puffs are not drawn about the eye: there is nothing behind
-        // their near side to see.
+        // and thinned out at the end. From inside one sees the scene's
+        // own fog instead (`Air::smoke`), and the puffs are not drawn
+        // about the eye: there is nothing behind their near side to see.
+        //
+        // A puff near the eye is dear: a ball that fills the window
+        // costs four windows of the frame's sixty-four to draw (both its
+        // sides, by the box about each triangle, SPEC-9.3.3), and six of
+        // them before a world that takes half were most of a frame. So
+        // the puffs of all the clouds are drawn nearest first, for as
+        // long as they are worth `PUFFS` windows together by what each
+        // covers at most; what is left is behind them. With the air
+        // all smoke none is drawn.
+        const PUFFS: f32 = 10.0;
+        let window = 4.0 * v.eye.centre[0] * v.eye.centre[1];
+        let away = |at: V3| {
+            libm::sqrtf(
+                (v.eye.at[0] - at[0]) * (v.eye.at[0] - at[0])
+                    + (v.eye.at[1] - at[1]) * (v.eye.at[1] - at[1])
+                    + (v.eye.at[2] - at[2]) * (v.eye.at[2] - at[2]),
+            )
+        };
+        // The part of the window a ball of radius `s` at `at` covers at
+        // most: the circle it is seen as.
+        let covers = |at: V3, s: f32| {
+            let d = away(at);
+            if d <= s * 1.05 {
+                return 1.0;
+            }
+            let seen = s * v.eye.focal / libm::sqrtf(d * d - s * s);
+            (core::f32::consts::PI * seen * seen / window.max(1.0)).min(1.0)
+        };
+        let mut puffs: Vec<(f32, Mesh, f32)> = Vec::new();
         for (k, cloud) in w.clouds.iter().enumerate() {
-            if cloud.until <= v.room {
+            if cloud.until <= v.room || v.about.smoke >= 0.99 {
                 continue;
             }
             let age = (v.room - cloud.t0) as f32;
@@ -683,17 +766,12 @@ impl Three {
                 models::metres(cloud.p.1),
             ];
             let r = models::metres(nade::CLOUD_R);
-            let far = libm::sqrtf(
-                (v.eye.at[0] - mid[0]) * (v.eye.at[0] - mid[0])
-                    + (v.eye.at[1] - mid[1]) * (v.eye.at[1] - mid[1])
-                    + (v.eye.at[2] - mid[2]) * (v.eye.at[2] - mid[2]),
-            );
-            if far < r * 0.9 {
+            if away(mid) < r * 0.9 {
                 continue;
             }
             // The puffs drift a little, each its own way.
             let drift = |n: f32| 0.12 * sin(v.room as f32 / 900.0 + n * 2.1 + k as f32);
-            let puffs: [(V3, f32); 6] = [
+            let shapes: [(V3, f32); 6] = [
                 ([0.0, 0.1, 0.0], 0.74),
                 ([0.45, -0.1, 0.1], 0.56),
                 ([-0.42, -0.12, -0.16], 0.58),
@@ -701,7 +779,7 @@ impl Three {
                 ([-0.1, -0.1, -0.46], 0.57),
                 ([0.08, 0.42, -0.04], 0.5),
             ];
-            for (n, (off, size)) in puffs.into_iter().enumerate() {
+            for (n, (off, size)) in shapes.into_iter().enumerate() {
                 let n = n as f32;
                 let at = [
                     mid[0] + (off[0] + drift(n)) * r,
@@ -709,13 +787,27 @@ impl Three {
                     mid[2] + (off[2] + drift(n + 1.0)) * r,
                 ];
                 let s = size * r * grown;
-                let shade = 0.66 + 0.05 * n.min(4.0) - 0.04 * (n - 2.0).max(0.0);
+                // Grey in the sun, as the air is for the one inside it.
+                let shade = 0.5 + 0.04 * n.min(4.0) - 0.03 * (n - 2.0).max(0.0);
                 let mut m = plain(at, [s, s * 0.82, s], [shade, shade, shade * 1.02], true);
                 m.receives = true;
-                put(f, ball, &m)?;
+                puffs.push((away(at) - s, m, 4.0 * covers(at, s)));
             }
         }
-        for b in &c.blasts {
+        nearest_first(&mut puffs, |p| p.0);
+        let mut spent = 0.0;
+        for (_, m, cost) in &puffs {
+            if spent > 0.0 && spent + cost > PUFFS {
+                break;
+            }
+            spent += cost;
+            put(f, ball, m)?;
+        }
+        // The explosions, nearest first and three at most: each is two
+        // balls for less than half a second.
+        let mut blasts: Vec<&crate::client::Blast> = c.blasts.iter().collect();
+        nearest_first(&mut blasts, |b| away(b.at));
+        for b in blasts.into_iter().take(3) {
             let age = (v.now - b.since) as f32;
             match b.kind {
                 nade::HE => {
@@ -969,6 +1061,19 @@ impl Three {
     }
 }
 
+/// Put the few things of `all` in order, the one with the least `far`
+/// first. (By hand: the library's sort is thirteen kilobytes of a page
+/// that sorts a few dozen things.)
+fn nearest_first<T>(all: &mut [T], far: impl Fn(&T) -> f32) {
+    for i in 1..all.len() {
+        let mut k = i;
+        while k > 0 && far(&all[k]) < far(&all[k - 1]) {
+            all.swap(k, k - 1);
+            k -= 1;
+        }
+    }
+}
+
 /// A mesh as the client takes it: a tint within 0 to 2 a channel and a
 /// gloss within 0 to 1 (SPEC-D.5.4). What is brighter than that is as
 /// bright as can be.
@@ -1074,5 +1179,14 @@ mod tests {
         m.tint = [0.3, 2.0, 0.0];
         m.gloss = 0.55;
         assert_eq!(within(&m), m);
+    }
+
+    #[test]
+    fn the_nearest_comes_first() {
+        let mut all = [5.0f32, -1.0, 3.5, 3.5, 0.0, 9.0];
+        nearest_first(&mut all, |x| *x);
+        assert_eq!(all, [-1.0, 0.0, 3.5, 3.5, 5.0, 9.0]);
+        let mut none: [f32; 0] = [];
+        nearest_first(&mut none, |x| *x);
     }
 }

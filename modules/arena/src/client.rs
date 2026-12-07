@@ -95,6 +95,39 @@ pub struct Cue {
 /// to be heard: one that sneaks or ducks goes quietly.
 const LOUD_STEPS: f32 = 2.9;
 
+/// A grenade in the air as the page follows it: where it was at the
+/// beat before `at` and how fast, where it is at `at`, and whether it
+/// lies still.
+#[derive(Clone, Copy, Debug)]
+struct Flight {
+    id: u16,
+    kind: u8,
+    p: (i32, i32, i32),
+    v: (i32, i32, i32),
+    q: (i32, i32, i32),
+    w: (i32, i32, i32),
+    at: i64,
+    lies: bool,
+    /// `q` and `w` are worked out, and whether it lies after them.
+    primed: bool,
+    lies_next: bool,
+}
+
+impl Flight {
+    const NONE: Flight = Flight {
+        id: 0,
+        kind: nade::FREE,
+        p: (0, 0, 0),
+        v: (0, 0, 0),
+        q: (0, 0, 0),
+        w: (0, 0, 0),
+        at: i64::MAX,
+        lies: true,
+        primed: false,
+        lies_next: false,
+    };
+}
+
 /// A grenade that went off, for the page to show: where, which kind
 /// (`arena_rules::nade`), and when.
 #[derive(Clone, Copy, Debug)]
@@ -236,6 +269,10 @@ pub struct Client {
     /// threw one.
     pub blasts: Vec<Blast>,
     pub threw_at: i64,
+    /// The grenades in the air as the page follows them between the
+    /// room's answers, and the answer they were last put right by.
+    flights: [Flight; nade::NADES],
+    flown: i64,
     /// The zones as last heard: whether each was being taken, and when
     /// the tick or the call for one was last played.
     zone_was: [bool; 2],
@@ -307,6 +344,8 @@ impl Client {
             reloading: [false; SLOTS],
             blasts: Vec::new(),
             threw_at: i64::MIN / 2,
+            flights: [Flight::NONE; nade::NADES],
+            flown: i64::MIN,
             zone_was: [false; 2],
             zone_cue: i64::MIN / 2,
             money: 0,
@@ -754,31 +793,70 @@ impl Client {
         }
     }
 
-    /// Where grenade `n` is at the room's time `room`: its flight taken
-    /// on from where the room last said it was, by the room's own rule
-    /// (`nade::step`), and the way between two beats gone straight.
-    pub fn nade_at(&self, n: &nade::Nade, room: i64) -> [f32; 3] {
-        let place = |p: (i32, i32, i32)| [m(i64::from(p.0)), m(i64::from(p.2)), m(i64::from(p.1))];
-        if n.step_at == i64::MAX {
-            return place(n.p);
-        }
+    /// Follow the grenades in the air on to the room's time `room`, from
+    /// where the page last had them: a beat or two a frame, by the room's
+    /// own rule (`nade::step`). An answer from the room puts each back
+    /// where the room has it. The page does not take a flight from the
+    /// room's last word every frame: when answers are late that is fifty
+    /// beats a grenade a frame, and more than a frame may cost.
+    fn fly(&mut self, room: i64) {
+        let fresh = self.flown != self.world.now;
+        self.flown = self.world.now;
         let ground = self.ground();
-        let (mut p, mut v, mut at) = (n.p, n.v, n.step_at);
-        // No further than a second on: an answer that is that late says
-        // more than the page can make up.
-        for _ in 0..50 {
-            if at > room {
-                break;
+        for k in 0..self.world.n_nades.min(nade::NADES) {
+            let n = self.world.nades[k];
+            let f = &mut self.flights[k];
+            if fresh || f.id != n.id || f.kind != n.kind {
+                *f = Flight {
+                    id: n.id,
+                    kind: n.kind,
+                    p: n.p,
+                    v: n.v,
+                    q: n.p,
+                    w: n.v,
+                    at: n.step_at,
+                    lies: n.step_at == i64::MAX,
+                    primed: false,
+                    lies_next: false,
+                };
             }
-            if nade::step(&ground, &mut p, &mut v) {
-                return place(p);
+            if f.lies {
+                continue;
             }
-            at += nade::BEAT;
+            // Where it is a beat on, once; then as many beats as have
+            // gone, a few at most: one that is far behind catches up over
+            // the next frames.
+            for _ in 0..4 {
+                if !f.primed {
+                    (f.q, f.w) = (f.p, f.v);
+                    f.lies_next = nade::step(&ground, &mut f.q, &mut f.w);
+                    f.primed = true;
+                }
+                if f.at > room {
+                    break;
+                }
+                (f.p, f.v) = (f.q, f.w);
+                if f.lies_next {
+                    f.lies = true;
+                    break;
+                }
+                f.at += nade::BEAT;
+                f.primed = false;
+            }
         }
-        let (mut q, mut w) = (p, v);
-        nade::step(&ground, &mut q, &mut w);
-        let part = (1.0 - (at - room) as f32 / nade::BEAT as f32).clamp(0.0, 1.0);
-        let (a, b) = (place(p), place(q));
+    }
+
+    /// Where the grenade in place `k` of the room's list is at the room's
+    /// time `room`: between where it was a beat ago and where it is a
+    /// beat on, straight (`Client::fly` keeps the two).
+    pub fn nade_drawn(&self, k: usize, room: i64) -> [f32; 3] {
+        let place = |p: (i32, i32, i32)| [m(i64::from(p.0)), m(i64::from(p.2)), m(i64::from(p.1))];
+        let f = &self.flights[k.min(nade::NADES - 1)];
+        if f.lies || !f.primed {
+            return place(f.p);
+        }
+        let part = (1.0 - (f.at - room) as f32 / nade::BEAT as f32).clamp(0.0, 1.0);
+        let (a, b) = (place(f.p), place(f.q));
         [
             a[0] + (b[0] - a[0]) * part,
             a[1] + (b[1] - a[1]) * part,
@@ -804,7 +882,10 @@ impl Client {
             );
             let grown = ((room - c.t0) as f32 / 500.0).min(1.0)
                 * ((c.until - room) as f32 / 1_500.0).min(1.0);
-            most = most.max(((r - far) / (r * 0.25)).clamp(0.0, 1.0) * grown);
+            // None a little outside the cloud's puffs, all of it where
+            // the puffs are no longer drawn (`three::thrown`): there is
+            // no way in on which the world is seen through the cloud.
+            most = most.max(((r * 1.05 - far) / (r * 0.15)).clamp(0.0, 1.0) * grown);
         }
         most
     }
@@ -985,8 +1066,16 @@ impl Client {
         }
     }
 
-    /// Let go of what has shown long enough.
+    /// Let go of what has shown long enough, and take the grenades in
+    /// the air on.
     pub fn age(&mut self, now: i64, dt: f32) {
+        // An explosion is over when its time is, whatever the room says
+        // or does not say meanwhile: it is drawn by its age.
+        self.blasts.retain(|b| now - b.since < BLAST_MS);
+        if self.live {
+            let room = self.room_now(now);
+            self.fly(room);
+        }
         self.tracers.retain(|t| now - t.since < TRACER_MS);
         self.marks
             .retain(|k| now - k.since < if k.blood { PUFF_MS } else { MARK_MS });
