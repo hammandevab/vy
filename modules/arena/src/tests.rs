@@ -2797,7 +2797,7 @@ fn the_balls_of_a_frame_cost_no_more_than_their_share() {
     };
     // So many tenths of a metre from the player along x and y.
     let off = |dx: i32, dy: i32| (p.0 + dx * (M / 10), p.1 + dy * (M / 10), R + CLOUD_UP);
-    let full = crate::three::Three::shares(&t.page.eye(t.now));
+    let full = crate::three::Three::shares(&t.page.eye(t.now), t.page.window.scale);
     let (mut dearest, mut drawn, mut thick, mut scoped) = ([0.0f64; 3], 0, 0, 0);
     for round in 0..203 {
         let (clouds, bangs): (Vec<Place>, Vec<Beside>) = match round {
@@ -2867,7 +2867,7 @@ fn the_balls_of_a_frame_cost_no_more_than_their_share() {
         }
         let all = balls(&mut t);
         let eye = t.page.eye(t.now);
-        let shares = crate::three::Three::shares(&eye);
+        let shares = crate::three::Three::shares(&eye, t.page.window.scale);
         if scope {
             assert!(
                 eye.focal > 1_500.0 && shares[0] < full[0],
@@ -3188,7 +3188,6 @@ fn review_0052_thick_air_hides_what_stands_in_the_clouds_ahead() {
 /// it whole. The wall is to be so near that it hides from where the
 /// nearest cloud begins all the way out to the window's corners.
 #[test]
-#[ignore = "granskning 0052, fynd V1: i tjock luft syns det som står i närmaste molnets kant vid fönstrets kant"]
 fn review_0052_thick_air_hides_what_stands_in_a_cloud_at_the_edge_of_the_window() {
     let hidden = hidden_in_thick_air();
     assert!(
@@ -3196,4 +3195,161 @@ fn review_0052_thick_air_hides_what_stands_in_a_cloud_at_the_edge_of_the_window(
         "0.6 metres inside the cloud at the edge of the window: the frame hides {} of it",
         hidden[3]
     );
+}
+
+/// The scene of the frame the page draws next and every mesh in it: the
+/// model, where its middle is, and its tint.
+fn scene_and_meshes(t: &mut Table) -> ([f32; 43], Vec<Ball>) {
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let found = mock::with(|h| {
+        let scene = h
+            .frame_ops()
+            .iter()
+            .find_map(|o| match o {
+                Op::Scene(s) => Some(*s),
+                _ => None,
+            })
+            .expect("a scene");
+        let all = h
+            .frame_ops()
+            .iter()
+            .filter_map(|o| {
+                let Op::Mesh { model, args } = o else {
+                    return None;
+                };
+                let f = |i: usize| {
+                    f32::from_le_bytes([
+                        args[4 * i],
+                        args[4 * i + 1],
+                        args[4 * i + 2],
+                        args[4 * i + 3],
+                    ])
+                };
+                Some((*model, [f(3), f(7), f(11)], [f(13), f(14), f(15)]))
+            })
+            .collect();
+        h.ops.clear();
+        (scene, all)
+    });
+    t.serve();
+    found
+}
+
+/// The client warns a page whose frame cost more than a frame may, in
+/// fuel or to rasterize, and stops it at the second in a row
+/// (SPEC-5.3.3). The shares of the balls keep the page from getting
+/// there by smoke and explosions, but they are not all that costs, and
+/// what the world costs depends on the window (granskning 0052, fynd
+/// V2). So the page takes the warning: for three seconds after it the
+/// scene is drawn without what it can be drawn without. No ball of
+/// smoke (the air is thick from where the nearest cloud in the view
+/// begins instead, so that nothing is seen that smoke hides), no puffs,
+/// no explosions, no lines of light. Then everything is back.
+#[test]
+fn after_the_client_s_warning_the_scene_is_drawn_sparely() {
+    use crate::client::{Blast, Tracer};
+    use arena_rules::nade::{self, Cloud, CLOUDS, CLOUD_MS, CLOUD_R, CLOUD_UP, R};
+    use vy_sdk::Event;
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    for f in t.room().fig.iter_mut() {
+        f.mind.think_at = i64::MAX;
+    }
+    t.frames(20);
+    // A cloud twelve metres ahead of the player.
+    let room = t.room();
+    let p = room.fig[me].pos(room.t);
+    let (fx, fy) = trig::flat(room.fig[me].yaw);
+    let d = 12 * i64::from(M);
+    let one = i64::from(trig::ONE);
+    let mid = (
+        p.0 + (i64::from(fx) * d / one) as i32,
+        p.1 + (i64::from(fy) * d / one) as i32,
+        R + CLOUD_UP,
+    );
+    room.clouds = [Cloud::NONE; CLOUDS];
+    room.clouds[0] = Cloud {
+        p: mid,
+        t0: room.t - 3_000,
+        until: room.t + CLOUD_MS,
+    };
+    t.frames(6);
+    // What a frame shows of the smoke, of an explosion eight metres
+    // ahead and of a line of light going by two metres to one side:
+    // balls of smoke, balls of fire, lines, and where the fog is full.
+    let look = |t: &mut Table| {
+        let eye = t.page.eye(t.now);
+        let (right, _, ahead) = eye.axes();
+        let off = |a: f32, r: f32| {
+            [
+                eye.at[0] + ahead[0] * a + right[0] * r,
+                eye.at[1] + ahead[1] * a + right[1] * r,
+                eye.at[2] + ahead[2] * a + right[2] * r,
+            ]
+        };
+        t.page.client.blasts.push(Blast {
+            at: [off(8.0, 0.0)[0], 0.1, off(8.0, 0.0)[2]],
+            kind: nade::HE,
+            since: t.now - 80,
+        });
+        t.page.client.tracers.push(Tracer {
+            from: off(1.0, 2.0),
+            to: off(14.0, 2.0),
+            since: t.now,
+        });
+        let (scene, all) = scene_and_meshes(t);
+        let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-3);
+        let smoke = all
+            .iter()
+            .filter(|(id, _, tint)| t.page.three.ball_is(*id) && near(*tint, [0.56, 0.56, 0.575]))
+            .count();
+        let fire = all
+            .iter()
+            // (Not the sun, which is a ball of light too, and paler.)
+            .filter(|(id, _, tint)| t.page.three.ball_is(*id) && tint[0] == 2.0 && tint[1] <= 1.5)
+            .count();
+        let lines = all
+            .iter()
+            .filter(|(_, _, tint)| near(*tint, [2.0, 1.75, 1.1]))
+            .count();
+        t.page.client.blasts.clear();
+        t.page.client.tracers.clear();
+        // (A line is drawn in pieces: whether there is any of it.)
+        (smoke, fire, usize::from(lines > 0), scene[33], scene[34])
+    };
+    let (smoke, fire, lines, full, _) = look(&mut t);
+    assert_eq!((smoke, fire, lines), (1, 1, 1), "as it is drawn at first");
+    assert!(full > 30.0, "the weather's own haze: full at {full} m");
+    // The warning.
+    t.page.event(Event::Budget {
+        used_ms: 9,
+        allowed_ms: 8,
+        last_warning: false,
+    });
+    t.serve();
+    let r = crate::client::m(i64::from(CLOUD_R));
+    for frame in 0..180 {
+        let (smoke, fire, lines, full, most) = look(&mut t);
+        assert_eq!(
+            (smoke, fire, lines),
+            (0, 0, 0),
+            "frame {frame} after the warning"
+        );
+        // The cloud begins 8.5 metres off: nothing from there on is seen.
+        assert!(
+            full <= 12.0 - r && most >= 0.99,
+            "frame {frame}: the fog is full at {full} m, {most} of it"
+        );
+    }
+    // Three seconds on.
+    t.frames(20);
+    let (smoke, fire, lines, full, _) = look(&mut t);
+    assert_eq!((smoke, fire, lines), (1, 1, 1), "as before");
+    assert!(full > 30.0);
 }

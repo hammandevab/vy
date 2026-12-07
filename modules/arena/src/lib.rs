@@ -268,6 +268,8 @@ pub struct Page {
     trouble: Option<&'static str>,
     /// The page may not use the net at all, and says what that means.
     denied: bool,
+    /// Until when the scene is drawn sparely, after the client's warning.
+    spare_until: i64,
     /// The mouse is locked for the page; it has asked for it; it could
     /// not have it.
     locked: bool,
@@ -294,6 +296,10 @@ pub struct Page {
 
 /// A pause longer than this is not walked through by the weapon's bob.
 const REST_MS: i64 = 250;
+
+/// For this long after the client's warning that a frame cost more than
+/// a frame may, the scene is drawn sparely.
+const SPARE_MS: i64 = 3_000;
 
 impl Page {
     fn join(&mut self, now: i64) {
@@ -1367,6 +1373,7 @@ impl App for Page {
             code: String::new(),
             trouble: None,
             denied: false,
+            spare_until: 0,
             locked: false,
             asked_lock: false,
             no_lock: false,
@@ -1472,6 +1479,8 @@ impl App for Page {
                 air: self.client.pace[me].air,
                 raise,
                 about,
+                spare: now < self.spare_until,
+                scale: self.window.scale,
             };
             self.three.draw(f, &self.client, &view)?;
         } else {
@@ -1500,6 +1509,8 @@ impl App for Page {
                         dusk: 1.0,
                         ..Air::default()
                     },
+                    spare: false,
+                    scale: self.window.scale,
                 };
                 self.three.draw(f, &self.client, &view)?;
             } else {
@@ -1605,7 +1616,14 @@ impl App for Page {
                 }
                 return true;
             }
-            Event::Budget { .. } => return false,
+            // The client's warning: the frame just drawn cost more than
+            // a frame may, in fuel or to rasterize, and a second in a row
+            // stops the page (SPEC-5.3.3). For a while the scene is drawn
+            // without what it can be drawn without (`View::spare`).
+            Event::Budget { .. } => {
+                self.spare_until = now + SPARE_MS;
+                return false;
+            }
             _ => {}
         }
         if let Some(shown) = self.menu_shown() {
