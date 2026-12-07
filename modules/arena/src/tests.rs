@@ -721,3 +721,115 @@ impl Corners for [u16] {
         self.iter().map(|&i| positions[usize::from(i)]).collect()
     }
 }
+
+/// What quick hands cost since the room refuses a move that would push
+/// a figure's recent past out of its memory (review 0050, finding 3):
+/// the moves the page sent, those the room did not take, and those of
+/// them that asked for a jump from the ground.
+#[derive(Default, Debug)]
+struct Hands {
+    moves: u32,
+    refused: u32,
+    jumps_lost: u32,
+}
+
+/// A player with quick hands plays for `frames` frames, 30 ms each way
+/// to the room. The mouse turns a little every frame while the figure
+/// runs (so the page says a new direction every 30 ms, as it does for
+/// anyone who runs and looks about), and every `tap` frames a key goes
+/// down or up: run, duck, sneak in turn, with a jump every third time
+/// and, with `arms`, another weapon every twelfth.
+fn quick_hands(seed: u64, tap: u32, arms: bool, frames: u32) -> Hands {
+    use arena_rules::SLOTS;
+    let mut out = Hands::default();
+    let mut net = Net::new(seed);
+    let mut c = Client::new();
+    let mut now = 10_000;
+    now = net.round_trip(&mut c, now);
+    while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 200 {
+        now += 50;
+        now = net.round_trip(&mut c, now);
+    }
+    for j in 0..SLOTS {
+        if j != net.slot {
+            net.room.fig[j].trigger = false;
+            net.room.fig[j].mind.think_at = i64::MAX;
+        }
+    }
+    let slot = net.slot;
+    let mut flying: Option<(i64, i64, Vec<u8>)> = None;
+    let mut asked = now;
+    let (mut run, mut duck, mut walking, mut taps) = (true, false, false, 0u32);
+    for frame in 0..frames {
+        now += 16;
+        if flying.as_ref().is_some_and(|f| now >= f.0) {
+            let (_, sent, view) = flying.take().unwrap();
+            assert!(c.answer(&view, sent, now));
+        }
+        c.turn(if frame / 40 % 2 == 0 { 260.0 } else { -260.0 }, 0.0);
+        let mut jump = false;
+        if frame % tap == 0 {
+            taps += 1;
+            match taps % 3 {
+                0 => run = !run,
+                1 => duck = !duck,
+                _ => walking = !walking,
+            }
+            jump = taps % 3 == 0;
+            if arms && taps % 12 == 0 {
+                c.take(now, 1 + (taps / 12 % 2) as u8);
+            }
+        }
+        c.keys(now, (i32::from(run), 0), walking, duck, jump);
+        c.place(now, 16.0);
+        if flying.is_none() && now - asked >= 14 {
+            asked = now;
+            let mut q = [0u8; wire::MAX_ASK];
+            let n = c.ask(now, &mut q);
+            let at = now - net.skew + net.delay;
+            net.room.advance(at.max(net.room.t));
+            let room = &mut net.room;
+            assert!(wire::read_ask(&q[..n], |i| {
+                let before = room.fig[slot];
+                room.input(slot, i);
+                if let Input::Move { seq, jump, .. } = i {
+                    if arena_rules::newer(seq, before.ack) {
+                        let f = &room.fig[slot];
+                        out.moves += 1;
+                        // A move the room takes begins a course, or
+                        // changes the newest; one it refuses leaves all
+                        // as it was.
+                        if f.course() == before.course() && f.settled == before.settled {
+                            out.refused += 1;
+                            out.jumps_lost += u32::from(jump && !before.body(room.t).air);
+                        }
+                    }
+                }
+            }));
+            let mut view = [0u8; wire::MAX_VIEW];
+            let m = wire::write_view(&net.room, slot as u8, &mut view);
+            flying = Some((now + 2 * net.delay, now, view[..m].to_vec()));
+        }
+    }
+    out
+}
+
+/// Finding 3, the other side of its mending: does a player with quick
+/// hands have moves refused? Not at any pace a hand can keep. Running
+/// and looking about is a move every 30 ms; with a key going down or up
+/// every 96, 48 or 32 ms besides (10 to 31 a second), jumps among them,
+/// with and without changes of weapon, the room takes every move. The
+/// room remembers 24 courses for 400 ms, and it takes some 65 moves a
+/// second to fill them.
+#[test]
+fn review_quick_hands_have_no_move_refused() {
+    let mut moves = 0;
+    for tap in [6, 3, 2] {
+        for (seed, arms) in [(1, false), (2, true), (3, false)] {
+            let h = quick_hands(seed, tap, arms, 1_000);
+            assert_eq!(h.refused, 0, "a key every {} ms: {h:?}", tap * 16);
+            moves += h.moves;
+        }
+    }
+    assert!(moves > 3_000, "{moves} moves");
+}

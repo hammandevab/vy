@@ -718,16 +718,8 @@ fn review_the_ways_of_the_bots_lead_to_the_spots_on_foot() {
                 }
             }
         }
-        if map.name == "Ruinen" {
-            assert!(
-                there * 100 >= walks * 97,
-                "{}: {there} of {walks}",
-                map.name
-            );
-        } else {
-            assert_eq!(there, walks, "{}", map.name);
-            assert!(longest < 25_000, "{}: {longest} ms", map.name);
-        }
+        assert_eq!(there, walks, "{}", map.name);
+        assert!(longest < 25_000, "{}: {longest} ms", map.name);
     }
 }
 
@@ -958,4 +950,174 @@ fn review_a_figure_s_past_is_not_forgotten_for_its_own_moves() {
         "{} units apart",
         geo::isqrt(geo::dist2(then.p, told.p))
     );
+}
+
+// ---- the second round: the mending of findings 1 to 3 (095d343) -----------
+
+/// Every height a figure could stand at over `p` in a yard, whether or
+/// not it can get there: the ground, and the top of anything up to two
+/// jumps high that it fits on.
+fn standing_heights(ground: &Ground<'_>, p: P) -> Vec<i32> {
+    let mut all = Vec::new();
+    if ground.fits(p, 0, geo::STAND) && ground.support(p, 0) == 0 {
+        all.push(0);
+    }
+    for w in ground.solids {
+        if over(p, w)
+            && w.z1 <= 2 * (M + STEP)
+            && ground.support(p, w.z1) == w.z1
+            && ground.fits(p, w.z1, geo::STAND)
+            && !all.contains(&w.z1)
+        {
+            all.push(w.z1);
+        }
+    }
+    all
+}
+
+/// What is seen of the other yard from every height a figure could
+/// stand at in its own, standing there and at the top of a jump from
+/// there (a jump from a yard's crate has the eye 3.8 m up): pairs of an
+/// eye and the head of a figure standing on the ground of the other
+/// yard, and one of them.
+fn seen_from_every_height(map: &maps::Map) -> (u32, Option<(P, i64, P)>) {
+    seen_across(map, |ground, p| {
+        let mut eyes = Vec::new();
+        for z in standing_heights(ground, p) {
+            eyes.push(i64::from(z) + shot::EYE);
+            eyes.push(i64::from(z) + shot::EYE + i64::from(M));
+        }
+        eyes
+    })
+}
+
+/// Finding 1 once more, wider than the first trial. With the second row
+/// of containers nobody on Hamnen sees a head standing in the other yard
+/// from any height it could stand at in its own, nor from a jump there;
+/// on Kvarteret nobody did.
+#[test]
+fn review_hamnen_s_and_kvarteret_s_yards_are_hidden_from_every_height_and_jump() {
+    for map in maps::MAPS.iter().filter(|m| m.name != "Ruinen") {
+        let (seen, first) = seen_from_every_height(map);
+        assert_eq!(seen, 0, "{}: e.g. {first:?}", map.name);
+    }
+}
+
+/// On Ruinen the broken wall before each yard is 2.8 to 3.5 m high and
+/// the blocks in the yard 1.2 m. Standing on a block the eye is at 2.8 m
+/// and sees nothing; at the top of a jump from one it is at 3.8 m, over
+/// the wall, and sees heads standing in the other yard. It was so before
+/// the mending of Hamnen too; the first trial did not jump from a block.
+#[test]
+#[ignore = "granskning 0050: on Ruinen a jump from a block in the yard shows the other yard"]
+fn review_ruinen_s_yards_are_hidden_from_every_height_and_jump() {
+    let map = &maps::MAPS[2];
+    assert_eq!(map.name, "Ruinen");
+    let (seen, first) = seen_from_every_height(map);
+    assert_eq!(seen, 0, "e.g. {first:?}");
+}
+
+/// The upper row of containers on Hamnen lies over the three ways out of
+/// each yard, 2.5 m up. A figure still walks out by each of them
+/// standing, and jumping as it goes: its head meets the container and it
+/// goes on. (That the bots find their way out is the trial of their ways
+/// on foot, above.)
+#[test]
+fn review_the_ways_out_of_hamnen_s_yards_are_walked_standing_and_jumping() {
+    let map = &maps::MAPS[0];
+    assert_eq!(map.name, "Hamnen");
+    let ground = map.ground();
+    let east = want_of(weapons::KNIFE, 64, true, false, false, false);
+    for gap in [-14, 0, 14] {
+        for jumping in [false, true] {
+            let mut b = ground.stand((-23 * M, gap * M), 0);
+            for _ in 0..12 {
+                if jumping {
+                    b.jump();
+                }
+                b = ground.walk(b, &east, 250);
+                assert!(!b.ducked, "{b:?}");
+            }
+            // Past the row, whose far side is 18.5 m from the middle.
+            assert!(
+                b.p.0 > -18 * M,
+                "the way out at y {gap}, jumping {jumping}: {b:?}"
+            );
+        }
+    }
+}
+
+/// A page of a player's own making sends something every one to three
+/// ms for a while: by `ways` moves only (0), the knife and the pistol in
+/// turn only (1), or both (2). The moves are stamped now, ahead and far
+/// back, with jumps and ducks. After each, a figure whose memory is full
+/// must still remember a course from [`LAG`] ago or before: a shot
+/// stamped that far back is tried against where the figure was.
+fn full_memory_reaches_back(ways: u8, rounds: u8) {
+    let mut dice = Dice(3 + u64::from(ways));
+    for round in 0..rounds {
+        let (mut s, players) = room_on(round % 3);
+        let other = players[1];
+        s.advance(FREEZE + 1_000);
+        for j in 0..SLOTS {
+            s.fig[j].trigger = false;
+            s.fig[j].mind.think_at = i64::MAX;
+        }
+        let mut seq = 0u16;
+        for _ in 0..1_500 {
+            let next = s.t + dice.between(1, 3);
+            s.advance(next);
+            let now = s.t;
+            seq += 1;
+            let input = if ways == 1 || (ways == 2 && dice.one_in(2)) {
+                Input::Hand {
+                    seq,
+                    slot: 1 + (seq % 2) as u8,
+                }
+            } else {
+                Input::Move {
+                    seq,
+                    t: now - dice.between(-20, 600),
+                    dir: dice.below(256) as u8,
+                    moving: !dice.one_in(5),
+                    walking: dice.one_in(4),
+                    duck: dice.one_in(4),
+                    jump: dice.one_in(3),
+                }
+            };
+            s.input(other, input);
+            let f = &s.fig[other];
+            if usize::from(f.hist_len) == HIST {
+                let oldest = f.hist[(usize::from(f.hist_at) + 1) % HIST].t;
+                assert!(
+                    oldest <= now - LAG,
+                    "round {round}: after {input:?} at {now} the oldest course it remembers \
+                     is from {oldest}, {} ms ago",
+                    now - oldest
+                );
+            }
+        }
+    }
+}
+
+/// Finding 3 once more: `State::moved` now refuses a move that would
+/// push a course younger than [`LAG`] out of a figure's memory. It holds
+/// against moves of every kind, on every map.
+#[test]
+fn review_a_full_memory_reaches_back_a_lag_whatever_moves_a_page_sends() {
+    full_memory_reaches_back(0, 9);
+}
+
+/// But a move is not the only thing that makes a course: so does taking
+/// another weapon in hand (`State::take`, and `scope` and `buy`, by way
+/// of `rewalk`), and those are not held back. The knife and the pistol
+/// in turn, 24 times a few ms apart, and the oldest course the room
+/// remembers is some 50 ms old: a shot stamped 400 ms back is tried
+/// against where the figure was 50 ms ago, up to 1.8 m on. The figure
+/// cannot fire while it does this, but it can cross open ground.
+#[test]
+#[ignore = "granskning 0050: taking weapons in turn still pushes a figure's past out of reach of shots"]
+fn review_a_full_memory_reaches_back_a_lag_when_weapons_are_taken_in_turn() {
+    full_memory_reaches_back(1, 3);
+    full_memory_reaches_back(2, 3);
 }
