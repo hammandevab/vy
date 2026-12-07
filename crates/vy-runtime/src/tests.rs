@@ -5793,6 +5793,8 @@ fn spec_f_2_2_sounds_have_quotas() {
 /// SPEC-F.2.3: `snd_drop` lets go of a living sound and answers 0, and
 /// `E_ARG` for anything else; a dropped id is never living again, and
 /// the client is told of the drop so that what plays of it falls silent.
+/// A sound made and dropped before the client took it is one the client
+/// is never handed, with what was played of it.
 #[test]
 fn spec_f_2_3_a_dropped_sound_never_comes_back() {
     let mut rt = sound_runtime();
@@ -5802,33 +5804,50 @@ fn spec_f_2_3_a_dropped_sound_never_comes_back() {
     }
     assert_eq!(sample(&mut rt, 64), 1);
     assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::OK);
+    // The client takes the sound and its play, and is told of the drop.
+    let asked = rt.take_sounds();
+    assert!(matches!(asked[0], Sound::Sample { id: 1, .. }));
+    assert_eq!(
+        asked[1..],
+        [Sound::Play {
+            id: 1,
+            left: 1000,
+            right: 1000,
+            pitch: 1000
+        }]
+    );
     assert_eq!(sound_call(&mut rt, 301, [1, 0, 0, 0]), err::OK);
     assert_eq!(sound_call(&mut rt, 301, [1, 0, 0, 0]), err::E_ARG, "twice");
     assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_ARG, "gone");
     assert_eq!(sample(&mut rt, 64), 2, "a new id");
     let asked = rt.take_sounds();
-    assert!(matches!(asked[0], Sound::Sample { id: 1, .. }));
+    assert_eq!(asked[0], Sound::Drop { id: 1 });
+    assert!(matches!(asked[1], Sound::Sample { id: 2, .. }));
+    assert_eq!(asked.len(), 2);
+    // Made, played and dropped between two takes, with another sound's
+    // play in between: the client is handed the other sound's alone.
+    assert_eq!(sample(&mut rt, 64), 3);
+    assert_eq!(play(&mut rt, 3, 500, 500, 1000), err::OK);
+    assert_eq!(play(&mut rt, 2, 700, 700, 1000), err::OK);
+    assert_eq!(sound_call(&mut rt, 301, [3, 0, 0, 0]), err::OK);
+    assert_eq!(play(&mut rt, 3, 500, 500, 1000), err::E_ARG, "gone");
     assert_eq!(
-        asked[1..3],
-        [
-            Sound::Play {
-                id: 1,
-                left: 1000,
-                right: 1000,
-                pitch: 1000
-            },
-            Sound::Drop { id: 1 }
-        ]
+        rt.take_sounds(),
+        [Sound::Play {
+            id: 2,
+            left: 700,
+            right: 700,
+            pitch: 1000
+        }]
     );
-    assert!(matches!(asked[3], Sound::Sample { id: 2, .. }));
-    assert_eq!(asked.len(), 4);
+    assert_eq!(sample(&mut rt, 64), 4, "and its id is not given again");
 }
 
 /// SPEC-F.2.4: `snd_play` tries its arguments first (a living sound,
 /// strengths of 0 to 1 000 and a pitch of 250 to 4 000), then the press,
 /// then the plays of the frame: 64 are answered with 0 between two
-/// frames and the next with `E_QUOTA`; a refused play is not counted and
-/// not passed on.
+/// frames, or before the first one, and the next with `E_QUOTA`; a
+/// refused play is not counted and not passed on.
 #[test]
 fn spec_f_2_4_plays_have_limits() {
     let mut rt = sound_runtime();
@@ -5863,7 +5882,8 @@ fn spec_f_2_4_plays_have_limits() {
             }
         })
     );
-    // 64 between two frames: 3 are spent, a refused one is not counted.
+    // 64 before the page's first frame has begun, as between any two
+    // frames: 3 are spent, a refused one is not counted.
     assert_eq!(play(&mut rt, 1, 0, 0, 1), err::E_ARG);
     assert_eq!(sound_call(&mut rt, 303, [1, 100, 0, 0]), 61);
     assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_QUOTA);
@@ -5913,10 +5933,23 @@ fn spec_f_2_5_no_sound_before_a_press() {
 
 /// SPEC-F.2.7: the answers depend on the page's own calls and on the
 /// press alone. A host that takes what was asked and one that never does
-/// (no sound device, headless) give the same answers, and the same calls
-/// give the same answers and the same things asked every time.
+/// (no sound device, headless) give the same answers and are left with
+/// the same living sounds, and the same calls give the same answers and
+/// the same things asked every time.
 #[test]
 fn spec_f_2_7_the_answers_are_the_same_with_and_without_a_device() {
+    // The sounds a host holds once it has done what it was handed.
+    let held = |asked: &[Sound]| {
+        let mut held = std::collections::BTreeSet::new();
+        for s in asked {
+            match s {
+                Sound::Sample { id, .. } => assert!(held.insert(*id), "sound {id} twice"),
+                Sound::Drop { id } => assert!(held.remove(id), "sound {id} was not held"),
+                Sound::Play { id, .. } => assert!(held.contains(id), "sound {id} is not held"),
+            }
+        }
+        held
+    };
     let run = |takes: bool| {
         let mut rt = sound_runtime();
         let mut answers = Vec::new();
@@ -5944,15 +5977,21 @@ fn spec_f_2_7_the_answers_are_the_same_with_and_without_a_device() {
     let (with, asked_with) = run(true);
     let (without, asked_without) = run(false);
     assert_eq!(with, without);
-    assert_eq!(asked_with, asked_without);
+    // Sound 1 was dropped and sound 2 lives, whoever took and when; the
+    // host that never took was not handed the sound that came and went.
+    assert_eq!(held(&asked_with).into_iter().collect::<Vec<_>>(), [2]);
+    assert_eq!(held(&asked_without).into_iter().collect::<Vec<_>>(), [2]);
+    assert!(asked_with.contains(&Sound::Drop { id: 1 }));
+    assert!(matches!(asked_without[..], [Sound::Sample { id: 2, .. }]));
     assert_eq!(run(true), (with.clone(), asked_with));
+    assert_eq!(run(false), (without, asked_without));
     assert!(with.contains(&err::OK) && with.contains(&err::E_QUOTA) && with.contains(&err::E_ARG));
 }
 
 /// SPEC-9.3.5: what this client charges for sound. A sound is charged by
 /// the byte when its bytes are read (4 a byte, as a model's), and not
-/// when it is refused before that; a drop and a play copy nothing and are
-/// charged nothing by the host.
+/// when it is refused before that, by an argument or by a quota; a drop
+/// and a play copy nothing and are charged nothing by the host.
 #[test]
 fn spec_9_3_5_a_sound_is_paid_for_by_the_byte() {
     assert_eq!(FUEL_PER_SOUND_BYTE, 4);
@@ -5983,6 +6022,19 @@ fn spec_9_3_5_a_sound_is_paid_for_by_the_byte() {
         (err::OK, nothing)
     );
     assert_eq!(charged(&mut rt, 301, [1, 0, 0, 0]), (err::OK, nothing));
+    // Refused by a quota: nothing is read either, and nothing paid. With
+    // the two bytes of sound 2, a fourth sound of 4 MiB is past the
+    // 16 MiB there is.
+    let most = vy_abi::snd::MAX_SOUND_BYTES;
+    for _ in 0..3 {
+        let (id, cost) = charged(&mut rt, 300, [1024, most, 8_000, 0]);
+        assert!(id > 0);
+        assert_eq!(cost, nothing + most as u64 * 4);
+    }
+    assert_eq!(
+        charged(&mut rt, 300, [1024, most, 8_000, 0]),
+        (err::E_QUOTA, nothing)
+    );
 }
 
 // ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) -------------------
@@ -6052,7 +6104,6 @@ fn review_0051_the_arguments_are_tried_before_the_quotas() {
 /// with a number below zero, which a page reads as an error it has no
 /// name for while the runtime keeps the sound living and uncounted for.
 #[test]
-#[ignore = "granskning 0051 fynd 5: after id 2^31 - 1 snd_sample answers a number below zero and the sound lives without an id; SPEC-F.2.2 is to say E_QUOTA as SPEC-D.5.1 does, and the code to try it"]
 fn review_0051_the_ids_end_with_an_error_and_not_below_zero() {
     let mut rt = sound_runtime();
     rt.host_mut().sounds.set_given(i32::MAX as u32 - 1);
@@ -6113,7 +6164,6 @@ fn churning_module() -> Vec<u8> {
 /// dropped: a sound the page was given an id for and may play is
 /// otherwise one the client never got, and it plays nothing for good.
 #[test]
-#[ignore = "granskning 0051 fynd 6: a call that asks more than 4 096 things of sound empties what is kept for the host (Sounds::ask), so a living sound never reaches the window and its plays are silent though the page is answered 0"]
 fn review_0051_a_call_that_churns_sounds_loses_none_that_lives() {
     let mut rt = load(&churning_module());
     rt.init(640, 480, 1.0).unwrap();

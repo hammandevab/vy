@@ -798,61 +798,87 @@ pub(crate) struct Sounds {
     /// The user has pressed a button or a key in the page since it was
     /// loaded (SPEC-F.2.5).
     pub(crate) pressed: bool,
-    /// What the client has not taken yet, and the bytes of the sounds
-    /// in it.
+    /// What the client has not taken yet, in order. What it holds of
+    /// sounds is the living ones the client has not been handed: a sound
+    /// made and dropped before the client took leaves nothing here, so
+    /// it is never more than the quotas of SPEC-F.2.2 allow.
     pub(crate) asked: Vec<Sound>,
-    asked_bytes: usize,
 }
 
-/// A host that never takes what a page asks of sound holds no more of it
-/// than this: past it the runtime lets go of everything it kept for the
-/// host (SPEC-F.2.7: such a host plays nothing anyway).
+/// A host that never takes what a page asks of sound is kept no more
+/// plays for than fit in this; the sounds themselves and what is dropped
+/// of them are always kept, since a host that takes later must be handed
+/// every sound that lives (SPEC-F.2.7: a host that never takes plays
+/// nothing anyway).
 const MAX_ASKED: usize = 4_096;
-const MAX_ASKED_BYTES: usize = 2 * snd::MAX_TOTAL_BYTES as usize;
 
 impl Sounds {
-    /// A new living sound of `bytes`, at `rate`: its id, or `E_QUOTA`.
-    fn add(&mut self, rate: u32, bytes: &[u8]) -> Result<u32, i32> {
+    /// Whether a sound of `len` bytes can be made now: `E_QUOTA` when
+    /// the instance has its 256 living sounds, when their bytes would
+    /// pass 16 MiB, or when it has been given the last id there is
+    /// (SPEC-F.2.2). Nothing is read or kept.
+    fn room(&self, len: usize) -> Result<(), i32> {
         if self.live.len() >= snd::MAX_SOUNDS as usize
-            || self.bytes + bytes.len() > snd::MAX_TOTAL_BYTES as usize
+            || self.bytes + len > snd::MAX_TOTAL_BYTES as usize
+            || self.last >= i32::MAX as u32
         {
             return Err(err::E_QUOTA);
         }
+        Ok(())
+    }
+
+    /// A new living sound of `bytes`, at `rate`, that [`Sounds::room`]
+    /// has let through: its id.
+    fn add(&mut self, rate: u32, bytes: &[u8]) -> u32 {
         self.last += 1;
         self.live.insert(self.last, bytes.len());
         self.bytes += bytes.len();
-        self.asked_bytes += bytes.len();
         self.ask(Sound::Sample {
             id: self.last,
             rate,
             bytes: bytes.to_vec(),
         });
-        Ok(self.last)
+        self.last
     }
 
-    /// Keep `sound` for the host to take; a host that has not taken for
-    /// a long time is one that never does, and gets nothing.
+    /// Keep `sound` for the host to take. A host that has not taken for
+    /// a long time is one that never does: the plays kept for it are let
+    /// go, and nothing else.
     pub(crate) fn ask(&mut self, sound: Sound) {
-        if self.asked.len() >= MAX_ASKED || self.asked_bytes > MAX_ASKED_BYTES {
-            self.asked.clear();
-            self.asked_bytes = 0;
+        if self.asked.len() >= MAX_ASKED {
+            self.asked.retain(|s| !matches!(s, Sound::Play { .. }));
         }
         self.asked.push(sound);
     }
 
     /// Everything kept for the host, in order.
     pub(crate) fn take(&mut self) -> Vec<Sound> {
-        self.asked_bytes = 0;
         std::mem::take(&mut self.asked)
     }
 
-    /// Let go of sound `id`; false when it is not living.
+    /// Let go of sound `id`; false when it is not living. A sound the
+    /// host has not taken yet is taken back, with its plays: the host is
+    /// never handed it, and has nothing to drop.
     fn drop_sound(&mut self, id: u32) -> bool {
         let Some(len) = self.live.remove(&id) else {
             return false;
         };
         self.bytes -= len;
-        self.ask(Sound::Drop { id });
+        let made = self
+            .asked
+            .iter()
+            .rposition(|s| matches!(s, Sound::Sample { id: made, .. } if *made == id));
+        match made {
+            Some(at) => {
+                self.asked.remove(at);
+                let mut k = 0;
+                self.asked.retain(|s| {
+                    k += 1;
+                    k <= at || !matches!(s, Sound::Play { id: played, .. } if *played == id)
+                });
+            }
+            None => self.ask(Sound::Drop { id }),
+        }
         true
     }
 
@@ -1521,8 +1547,11 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         return Err(Fault::Code(err::E_ARG));
                     }
                     let bytes = slice(data, ptr, len, "sound", snd::MAX_SOUND_BYTES as u32)?;
+                    host.sounds.room(bytes.len())?;
+                    // Paid for when the bytes are read (SPEC-9.3.5): a
+                    // sound past the quota is not read.
                     host.owe((bytes.len() as u64).saturating_mul(FUEL_PER_SOUND_BYTE));
-                    Ok(host.sounds.add(rate as u32, bytes)?)
+                    Ok(host.sounds.add(rate as u32, bytes))
                 })();
                 match result {
                     Ok(id) => id as i32,
