@@ -81,6 +81,11 @@ const KEY_CTRL: [i32; 2] = [0xE0, 0xE4];
 const KEY_SHIFT: [i32; 2] = [0xE1, 0xE5];
 
 const PANEL: Color = Color::rgba(0x0E, 0x12, 0x1C, 0xC8);
+/// The ground of what is big on the screen (the score table, the shop):
+/// opaque, and drawn with square corners. A surface that is neither goes
+/// through the client's raster pipeline at sixteen times the cost a
+/// pixel (granskning 0052, fynd 1 och U3).
+const PLATE: Color = Color::rgb(0x12, 0x16, 0x22);
 const CROSS: Color = Color::rgba(0x7C, 0xFF, 0x9A, 0xF0);
 const CROSS_EDGE: Color = Color::rgba(0x00, 0x00, 0x00, 0x90);
 
@@ -320,6 +325,11 @@ impl Page {
                 let _ = log(Level::Warn, &format!("arena: join refused: {}", e.name()));
                 self.trouble = Some("Sidan får inte nå sin server.");
                 self.denied = e == VyError::Denied;
+                // There is no room to be in: the mouse is the player's,
+                // for the address field the page points to.
+                if self.locked || self.asked_lock {
+                    self.lock(false);
+                }
                 Link::Out { again: now + 5_000 }
             }
         };
@@ -757,7 +767,7 @@ impl Page {
                 } else {
                     Color::rgba(0xFF, 0xFF, 0xFF, 0xC0)
                 };
-                f.rect(Rect::new(x - 13.0, y - 13.0, 26.0, 26.0), 6.0, PANEL)?;
+                f.rect(Rect::new(x - 22.0, y - 13.0, 44.0, 44.0), 6.0, PANEL)?;
                 f.rect(Rect::new(x - 13.0, y + 11.0, 26.0, 2.0), 0.0, col)?;
                 f.text_centred(
                     Rect::new(x - 13.0, y - 11.0, 26.0, 20.0),
@@ -825,9 +835,17 @@ impl Page {
         }
 
         // Money, top left; the shop's hint under it.
+        // (On a plate, as everything the screen says is: against smoke
+        // and the white of a blinding it is not read otherwise.)
         if let Some(fig) = me {
+            let hint = c.may_buy() && !self.shop;
+            f.rect(
+                Rect::new(8.0, 8.0, 132.0, if hint { 56.0 } else { 36.0 }),
+                8.0,
+                PANEL,
+            )?;
             f.text(18.0, 14.0, 0.0, self.s.money, &format!("$ {}", fig.money))?;
-            if c.may_buy() && !self.shop {
+            if hint {
                 f.text(18.0, 44.0, 0.0, self.s.dim, "B: köp")?;
             }
         }
@@ -874,14 +892,15 @@ impl Page {
             let wid = c.weapon();
             let (mag, spare) = c.rounds();
             let wpn = weapons::get(wid);
-            let x = ww - 270.0;
-            f.rect(Rect::new(x, y - 8.0, 256.0, 52.0), 8.0, PANEL)?;
+            // (Wide enough for the longest weapon's name on one line.)
+            let x = ww - 300.0;
+            f.rect(Rect::new(x, y - 8.0, 286.0, 52.0), 8.0, PANEL)?;
             if let Some(k) = c.nade_in_hand() {
                 f.text(x + 14.0, y, 0.0, self.s.big, "kasta")?;
                 f.text(
                     x + 150.0,
                     y + 10.0,
-                    100.0,
+                    130.0,
                     self.s.small,
                     SHOP[7 + usize::from(k)].1,
                 )?;
@@ -895,7 +914,7 @@ impl Page {
                     };
                     f.text(x + 14.0, y, 0.0, self.s.big, &text)?;
                 }
-                f.text(x + 150.0, y + 10.0, 100.0, self.s.small, wpn.name)?;
+                f.text(x + 150.0, y + 10.0, 130.0, self.s.small, wpn.name)?;
             }
             // The grenades carried, over the weapon, with their keys.
             let mut gx = ww - 14.0;
@@ -1109,7 +1128,7 @@ impl Page {
         let rows = 5.0;
         let ph = 120.0 + 2.0 * rows * 24.0;
         let panel = Rect::new((ww - pw) / 2.0, (wh - ph) / 2.0, pw, ph);
-        f.rect(panel, 12.0, PANEL)?;
+        f.rect(panel, 0.0, PLATE)?;
         f.text_centred(
             Rect::new(panel.x, panel.y + 10.0, pw, 28.0),
             self.s.mid,
@@ -1192,7 +1211,7 @@ impl Page {
         let pw = (ww - 40.0).min(460.0);
         let ph = 96.0 + SHOP.len() as f32 * 34.0;
         let panel = Rect::new((ww - pw) / 2.0, shop_top(wh, ph), pw, ph);
-        f.rect(panel, 12.0, PANEL)?;
+        f.rect(panel, 0.0, PLATE)?;
         let title = if c.may_buy() {
             format!("Köp – du har $ {money}")
         } else {
@@ -1577,6 +1596,11 @@ impl App for Page {
                         || why == vy_sdk::event::lock::BY_CLIENT;
                     if taken && self.want.is_some() && self.client.live {
                         self.pause();
+                    } else if why == vy_sdk::event::lock::BY_USER && self.want.is_some() {
+                        // Escape on the way into a room: the key was the
+                        // client's and let the mouse go, and it is the
+                        // way back the screen says it is.
+                        self.leave(now);
                     }
                 }
                 return true;

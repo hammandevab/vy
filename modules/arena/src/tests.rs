@@ -1006,6 +1006,91 @@ fn a_grenade_in_the_air_is_followed_as_the_room_flies_it() {
     assert!(near(c.nade_drawn(0, room), ruled(room)));
 }
 
+/// An answer from the room puts a grenade in the air where the room has
+/// it, at once: the page does not go on from where it last had it. After
+/// a quarter of a second without a frame the page is a dozen beats
+/// behind, and by itself it catches up four a frame; the first frame
+/// after an answer has the grenade where the room does (granskning 0052,
+/// fynd U5: nothing held this, for it is not seen while the page keeps
+/// up).
+#[test]
+fn an_answer_puts_a_grenade_in_the_air_where_the_room_has_it() {
+    use arena_rules::nade;
+    let mut net = Net::new(4);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    let slot = net.slot;
+    net.room.fig[slot].nades = [0, 0, 1];
+    net.room.fig[slot].hand = nade::SLOT + nade::SMOKE;
+    let (t, yaw) = (net.room.t, net.room.fig[slot].yaw);
+    net.room.input(
+        slot,
+        Input::Shot {
+            seq: 9_000,
+            t,
+            yaw,
+            pitch: 2_500,
+        },
+    );
+    now = net.round_trip(&mut c, now + 16);
+    assert_eq!(c.world.n_nades, 1, "thrown");
+    let ground = arena_rules::maps::get(c.world.map).ground();
+    let place = |p: (i32, i32, i32)| {
+        [
+            crate::client::m(i64::from(p.0)),
+            crate::client::m(i64::from(p.2)),
+            crate::client::m(i64::from(p.1)),
+        ]
+    };
+    // Where the room's rule has it at the room's time `at`, from what
+    // the room said of it in `said`.
+    let ruled = |said: &arena_rules::nade::Nade, at: i64| {
+        let (mut p, mut v, mut next) = (said.p, said.v, said.step_at);
+        while next <= at {
+            if nade::step(&ground, &mut p, &mut v) {
+                return place(p);
+            }
+            next += nade::BEAT;
+        }
+        let (mut q, mut w) = (p, v);
+        nade::step(&ground, &mut q, &mut w);
+        let part = 1.0 - (next - at) as f32 / nade::BEAT as f32;
+        let (a, b) = (place(p), place(q));
+        [
+            a[0] + (b[0] - a[0]) * part,
+            a[1] + (b[1] - a[1]) * part,
+            a[2] + (b[2] - a[2]) * part,
+        ]
+    };
+    let off = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f32::max);
+    for _ in 0..6 {
+        now += 16;
+        c.age(now, 16.0);
+    }
+    // A quarter of a second without a frame: the page is well behind.
+    let first = c.world.nades[0];
+    now += 250;
+    c.age(now, 250.0);
+    let room = c.room_now(now);
+    assert!(
+        off(c.nade_drawn(0, room), ruled(&first, room)) > 0.5,
+        "behind the room's rule"
+    );
+    // The room answers, and the next frame has it where the room does.
+    now = net.round_trip(&mut c, now);
+    assert_eq!(c.world.n_nades, 1, "still in the air");
+    let said = c.world.nades[0];
+    assert!(said.step_at != i64::MAX && said.p != first.p);
+    now += 8;
+    c.age(now, 8.0);
+    let room = c.room_now(now);
+    let (drawn, want) = (c.nade_drawn(0, room), ruled(&said, room));
+    assert!(
+        off(drawn, want) < 2e-3,
+        "at {room}: {drawn:?}, the room's rule from its answer {want:?}"
+    );
+}
+
 // ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) -------------------
 
 /// Past the freeze of the first round, with nothing waiting to be heard.
@@ -2416,7 +2501,6 @@ fn review_0052_play_now_goes_past_rooms_that_are_not_open_rooms_of_its_game() {
 /// field: the mouse is free for it. As it is, the page holds the mouse
 /// on that screen until the player presses Escape.
 #[test]
-#[ignore = "granskning 0052, fynd U1: musen hålls låst när sidan inte får nå sin server"]
 fn review_0052_the_mouse_is_free_while_the_page_may_not_reach_its_server() {
     let mut t = Table::new();
     mock::with(|h| h.caps.net = false);
@@ -2438,7 +2522,6 @@ fn review_0052_the_mouse_is_free_while_the_page_may_not_reach_its_server() {
 /// stays where it is, saying the same. That press is the player's wish
 /// to go back; a second one should not be needed.
 #[test]
-#[ignore = "granskning 0052, fynd U1: första Escape på väg in i ett rum släpper bara musen"]
 fn review_0052_escape_on_the_way_into_a_room_leads_back_at_once() {
     let mut t = Table::new();
     t.silent = true;
@@ -2546,7 +2629,6 @@ fn stopped(eye: [f32; 3], to: &[[f32; 3]], balls: &[([f32; 3], [f32; 3])]) -> us
 /// long as they hide what the cloud hid. In each arrangement the eye is
 /// outside every ball, so it is not the inside of a puff that hides.
 #[test]
-#[ignore = "granskning 0052, fynd U2: ett moln nära ögat tar bort alla andra moln ur bilden"]
 fn review_0052_a_cloud_hides_what_it_hides_whatever_other_clouds_are_near_the_eye() {
     use arena_rules::nade::{Cloud, CLOUDS, CLOUD_MS, CLOUD_R, CLOUD_UP, R};
     let mut t = Table::new();
@@ -2694,4 +2776,184 @@ fn review_0052_a_cloud_hides_what_it_hides_whatever_other_clouds_are_near_the_ey
         seen_through.is_empty(),
         "the cloud ahead stops {alone} of {of} lines alone on the map; fewer with {seen_through:?}"
     );
+}
+
+/// What the balls of a frame cost the client to draw, the smoke's, the
+/// puffs' and the explosions' together, is within their share of the
+/// frame however the clouds lie and wherever the player stands and
+/// looks (granskning 0052, fynd U3): the page counts what the client
+/// will charge for each before it draws it (`three::Shape::charge`).
+///
+/// The arrangements are the dearest the review found (six clouds before
+/// the player, an explosion two metres off), the three nearest of those
+/// clouds alone, and two hundred by the dice: up to six clouds within
+/// fourteen metres, up to three explosions within eight, the player
+/// looking any way, every third time through the scope of the long
+/// rifle, where the world costs more and the balls have less. The cost
+/// is counted here as the client counts it (SPEC-9.3.3), a triangle at
+/// a time, in a window of one and of two pixels to the page's one.
+#[test]
+fn the_balls_of_a_frame_cost_no_more_than_their_share() {
+    use crate::client::Blast;
+    use crate::math::{mul, shift, sized};
+    use crate::three::tests::charged_by_the_client;
+    use arena_rules::nade::{self, Cloud, CLOUDS, CLOUD_MS, CLOUD_UP, R};
+    // A cloud's place in the room, and an explosion's in tenths of a
+    // metre from the player.
+    type Place = (i32, i32, i32);
+    type Beside = (i32, i32);
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    for f in t.room().fig.iter_mut() {
+        f.mind.think_at = i64::MAX;
+    }
+    t.frames(20);
+    let room = t.room();
+    let p = room.fig[me].pos(room.t);
+    let model = crate::models::sphere();
+    let mut dice = 0x9E37_79B9u32;
+    let mut next = |n: u32| {
+        dice ^= dice << 13;
+        dice ^= dice >> 17;
+        dice ^= dice << 5;
+        (dice >> 8) % n
+    };
+    // So many tenths of a metre from the player along x and y.
+    let off = |dx: i32, dy: i32| (p.0 + dx * (M / 10), p.1 + dy * (M / 10), R + CLOUD_UP);
+    let full = crate::three::Three::shares(&t.page.eye(t.now));
+    let (mut dearest, mut drawn, mut thick, mut scoped) = ([0.0f64; 3], 0, 0, 0);
+    for round in 0..203 {
+        let (clouds, bangs): (Vec<Place>, Vec<Beside>) = match round {
+            // Six clouds before the player, as the review had them, and
+            // an explosion two metres off; then the three nearest of
+            // them alone, which are drawn.
+            0..=2 => (
+                [(45, 20), (45, -20), (80, 0), (80, 40), (80, -35), (120, 0)]
+                    [..if round == 2 { 3 } else { 6 }]
+                    .iter()
+                    .map(|&(x, y)| off(x, y))
+                    .collect(),
+                if round == 1 {
+                    alloc::vec![(20, 3)]
+                } else {
+                    Vec::new()
+                },
+            ),
+            _ => (
+                (0..=next(6))
+                    .map(|_| off(next(280) as i32 - 140, next(280) as i32 - 140))
+                    .collect(),
+                (0..next(4))
+                    .map(|_| (next(160) as i32 - 80, next(160) as i32 - 80))
+                    .collect(),
+            ),
+        };
+        let room = t.room();
+        room.clouds = [Cloud::NONE; CLOUDS];
+        for (k, at) in clouds.iter().enumerate() {
+            room.clouds[k] = Cloud {
+                p: *at,
+                t0: room.t - 3_000,
+                until: room.t + CLOUD_MS,
+            };
+        }
+        // Every third time through the scope of the long rifle, where
+        // the balls have less.
+        let scope = round > 2 && round % 3 == 0;
+        room.fig[me].primary = if scope {
+            weapons::SNIPER
+        } else {
+            weapons::RIFLE
+        };
+        room.fig[me].hand = 0;
+        room.fig[me].scoped = scope;
+        t.frames(6);
+        t.page.client.scoped = scope;
+        if round > 2 {
+            t.page.client.yaw = f64::from(next(65_536));
+            t.page.client.pitch = f64::from(next(16_000)) - 8_000.0;
+        } else {
+            // Towards +x, where the six clouds are.
+            t.page.client.yaw = 16_384.0;
+            t.page.client.pitch = 0.0;
+        }
+        for (k, &(dx, dy)) in bangs.iter().enumerate() {
+            t.page.client.blasts.push(Blast {
+                at: [
+                    crate::client::m(i64::from(p.0)) + dx as f32 / 10.0,
+                    0.1,
+                    crate::client::m(i64::from(p.1)) + dy as f32 / 10.0,
+                ],
+                kind: if k == 2 { nade::FLASH } else { nade::HE },
+                since: t.now - i64::from(next(300)),
+            });
+        }
+        let all = balls(&mut t);
+        let eye = t.page.eye(t.now);
+        let shares = crate::three::Three::shares(&eye);
+        if scope {
+            assert!(
+                eye.focal > 1_500.0 && shares[0] < full[0],
+                "the scope is up"
+            );
+            scoped += 1;
+        } else {
+            assert_eq!(shares, full);
+        }
+        // The clouds' own balls, the puffs on them, and the explosions',
+        // in a window of one pixel to the page's one and of two.
+        let mut cost = [[0.0f64; 2]; 3];
+        let mut n = 0;
+        for (id, c, s) in &all {
+            // Not the grenades themselves, which are a hand's width, nor
+            // the sun, which is a ball far off and a part of the world.
+            let far = (0..3).map(|k| (c[k] - eye.at[k]).powi(2)).sum::<f32>();
+            if !t.page.three.ball_is(*id) || s[0] < 0.2 || far > 60.0 * 60.0 {
+                continue;
+            }
+            n += 1;
+            let which = match (is_a_puff(*s), s[0] > 2.0) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, _) => 2,
+            };
+            let m = mul(&shift(*c), &sized(*s));
+            for (k, scale) in [1.0, 2.0].into_iter().enumerate() {
+                cost[which][k] += charged_by_the_client(&model, &m, &eye, scale);
+            }
+        }
+        for (k, what) in ["the clouds' balls", "the puffs", "the explosions"]
+            .into_iter()
+            .enumerate()
+        {
+            let cost = cost[k][0].max(cost[k][1]);
+            assert!(
+                cost <= f64::from(shares[k]),
+                "round {round}: {what} cost {cost} windows of {}; clouds {clouds:?}, explosions {bangs:?}",
+                shares[k]
+            );
+            if !scope {
+                dearest[k] = dearest[k].max(cost);
+            }
+        }
+        drawn += usize::from(n > 0);
+        // No ball of smoke though clouds stand outside the eye: the air
+        // was thick instead.
+        thick += usize::from(!clouds.is_empty() && !all.iter().any(|(_, _, s)| is_a_puff(*s)));
+        t.page.client.blasts.clear();
+    }
+    println!(
+        "the dearest without the scope: the clouds' balls {:.2} windows of {}, the puffs {:.2} of {}, the explosions {:.2} of {}; {drawn} of 203 arrangements had balls, {thick} had no ball of their smoke; {scoped} were seen through the scope",
+        dearest[0], full[0], dearest[1], full[1], dearest[2], full[2]
+    );
+    // The shares are used, and most arrangements are drawn as they are.
+    assert!(
+        dearest[0] > 6.0 && dearest[1] > 0.5 && dearest[2] > 1.0 && drawn > 150 && thick < 80,
+        "{dearest:?} {drawn} {thick}"
+    );
+    assert!(scoped > 60);
 }

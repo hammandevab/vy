@@ -10,7 +10,7 @@
 //! the fog hides the far end of the world.
 
 use crate::client::{Client, Tracer, TEAMS};
-use crate::math::{at, cos, mul, shift, sin, sized, turn_x, turn_y, turned, M34, V3};
+use crate::math::{at, cos, dot, mul, shift, sin, sized, sub, turn_x, turn_y, turned, M34, V3};
 use crate::models::{self, part, Lay};
 use crate::rig::{self, Hold, Stance};
 use alloc::vec::Vec;
@@ -179,6 +179,9 @@ pub struct Three {
     flash: Up,
     ball: Up,
     ring: Up,
+    /// The ball's corners and triangles, kept to reckon what the client
+    /// charges for drawing one ([`Shape::charge`]).
+    round: Shape,
     /// Models built so far, out of all.
     pub built: usize,
 }
@@ -248,8 +251,23 @@ impl Three {
             flash: Up::Not,
             ball: Up::Not,
             ring: Up::Not,
+            round: Shape::default(),
             built: 0,
         }
+    }
+
+    /// Whether `model` is the ball, as the client has it, and what the
+    /// balls of a frame may cost, in windows: the clouds' own, the puffs
+    /// on them, and the explosions'.
+    #[cfg(test)]
+    pub(crate) fn ball_is(&self, model: i32) -> bool {
+        self.ball.id().is_some_and(|id| id.get() as i32 == model)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shares(eye: &Eye) -> [f32; 3] {
+        let part = share(eye);
+        [SMOKE * part, PUFFS * part, BLASTS * part]
     }
 
     /// How many models there are to build.
@@ -345,6 +363,9 @@ impl Three {
         } else {
             Up::Is(m3::upload(&model.to_bytes())?)
         };
+        if job == Job::Ball {
+            self.round = Shape::of(&model);
+        }
         *self.slot(job) = up;
         self.built += 1;
         Ok(true)
@@ -472,8 +493,25 @@ impl Three {
         // and the white of a blinding, and as much of it as there is of
         // either. With all of it nothing is seen from a hand's width on;
         // with some, what is near is seen first.
+        // The clouds in the view, and what the client charges for
+        // drawing their balls. One cloud close by takes half of what
+        // they may cost together ([`SMOKE`]); with more than that before
+        // the eye the air this side of them thickens too: the fog comes
+        // in to where the nearest of them begins and takes over from the
+        // balls, which are then not drawn. What is nearer than the smoke
+        // is still seen, and what a frame costs to draw stays within
+        // what a frame may cost however the clouds lie.
+        let clouds = self.smoke_in_view(v, c);
+        let spent: f32 = clouds.iter().map(|k| k.cost).sum();
+        let share = share(eye);
+        let thick = ((spent - SMOKE * share * 0.7) / (SMOKE * share * 0.3)).clamp(0.0, 1.0);
         let air = v.about;
-        let (smoke, blind) = (air.smoke.clamp(0.0, 1.0), air.blind.clamp(0.0, 1.0));
+        // Smoke about the eye itself, and the white of a blinding: all of
+        // either, and nothing is seen from a hand's width on; with some,
+        // what is near is seen first.
+        let inside = air.smoke.clamp(0.0, 1.0);
+        let blind = air.blind.clamp(0.0, 1.0);
+        let smoke = inside.max(thick);
         let (grey, white) = (smoke * (1.0 - blind), blind);
         let veil = (grey + white).clamp(0.0, 1.0);
         let mut fog = w.fog;
@@ -483,10 +521,32 @@ impl Three {
                 *c += (over - *c) * veil;
             }
         }
-        let keep = (1.0 - veil) * (1.0 - veil) * (1.0 - veil);
-        let fog_start = w.fog_start * keep;
-        let fog_full = w.fog_full * keep + 0.05;
+        let close = inside.max(blind);
+        let keep = (1.0 - close) * (1.0 - close) * (1.0 - close);
+        let mut fog_start = w.fog_start * keep;
+        let mut fog_full = w.fog_full * keep + 0.05;
+        if thick > 0.0 {
+            // To where the nearest cloud ahead begins, a step and a half
+            // at the least.
+            let wall = clouds
+                .iter()
+                .filter(|k| k.cost > SEEN)
+                .map(|k| (away(eye.at, k.mid) - k.r).max(0.0))
+                .fold(f32::MAX, f32::min)
+                .max(1.5);
+            if wall < fog_full {
+                fog_full += (wall - fog_full) * thick;
+            }
+            // (And clear until close before it: what stands this side
+            // of the smoke is seen as it is.)
+            let start = fog_full * 0.8;
+            if start < fog_start {
+                fog_start += (start - fog_start) * thick;
+            }
+        }
         let fog_most = w.fog_most + (1.0 - w.fog_most) * veil;
+        // Whether the clouds themselves are still drawn.
+        let hidden = inside >= 0.99 || thick >= 0.99;
         // The light of an explosion near by, and the dusk behind the
         // start menu, in the sun and the sky.
         let glare = air.glare.clamp(0.0, 1.0);
@@ -511,8 +571,8 @@ impl Three {
             view: eye.view(),
             focal: eye.focal,
             centre: eye.centre,
-            near: 0.03,
-            far: 170.0,
+            near: NEAR,
+            far: FAR,
             sun_dir: [w.sun_dir[0] / len, w.sun_dir[1] / len, w.sun_dir[2] / len],
             sun: lit(w.sun, 1.2, 0.55),
             sky: lit(w.sky, 2.0, 0.5),
@@ -635,7 +695,7 @@ impl Three {
         }
 
         self.zones(f, c, v)?;
-        self.thrown(f, c, v)?;
+        self.thrown(f, c, v, if hidden { &[] } else { &clouds }, share)?;
 
         // The player's own weapon, last: in front of everything near.
         if c.alive() {
@@ -695,7 +755,14 @@ impl Three {
 
     /// Grenades in the air and on the ground, the smoke of those that
     /// smoke, and the burst of those that went off a moment ago.
-    fn thrown(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+    fn thrown(
+        &self,
+        f: &mut Frame,
+        c: &Client,
+        v: &View,
+        clouds: &[Smoke],
+        share: f32,
+    ) -> Result<(), VyError> {
         let Some(ball) = self.ball.id() else {
             return Ok(());
         };
@@ -720,99 +787,83 @@ impl Three {
             let at = c.nade_drawn(k, v.room);
             put(f, ball, &plain(at, [0.075, 0.09, 0.075], tint, true))?;
         }
-        // Smoke: a few big puffs about the middle, grown in half a second
-        // and thinned out at the end. From inside one sees the scene's
-        // own fog instead (`Air::smoke`), and the puffs are not drawn
-        // about the eye: there is nothing behind their near side to see.
-        //
-        // A puff near the eye is dear: a ball that fills the window
-        // costs four windows of the frame's sixty-four to draw (both its
-        // sides, by the box about each triangle, SPEC-9.3.3), and six of
-        // them before a world that takes half were most of a frame. So
-        // the puffs of all the clouds are drawn nearest first, for as
-        // long as they are worth `PUFFS` windows together by what each
-        // covers at most; what is left is behind them. With the air
-        // all smoke none is drawn.
-        const PUFFS: f32 = 10.0;
-        let window = 4.0 * v.eye.centre[0] * v.eye.centre[1];
-        let away = |at: V3| {
-            libm::sqrtf(
-                (v.eye.at[0] - at[0]) * (v.eye.at[0] - at[0])
-                    + (v.eye.at[1] - at[1]) * (v.eye.at[1] - at[1])
-                    + (v.eye.at[2] - at[2]) * (v.eye.at[2] - at[2]),
-            )
-        };
-        // The part of the window a ball of radius `s` at `at` covers at
-        // most: the circle it is seen as.
-        let covers = |at: V3, s: f32| {
-            let d = away(at);
-            if d <= s * 1.05 {
-                return 1.0;
-            }
-            let seen = s * v.eye.focal / libm::sqrtf(d * d - s * s);
-            (core::f32::consts::PI * seen * seen / window.max(1.0)).min(1.0)
-        };
-        let mut puffs: Vec<(f32, Mesh, f32)> = Vec::new();
-        for (k, cloud) in w.clouds.iter().enumerate() {
-            if cloud.until <= v.room || v.about.smoke >= 0.99 {
+        // Smoke. Each cloud is one ball the size the room's rule has it,
+        // so that it hides from the player what it hides from everyone
+        // (`State::smoked`), whatever else is in the view. From inside a
+        // cloud one sees the scene's own fog instead (`Air::smoke`), and
+        // with the air all smoke there are none here.
+        for cloud in clouds {
+            let mut m = Mesh::new(puff(cloud.mid, cloud.r));
+            m.tint = [0.56, 0.56, 0.575];
+            m.casts = false;
+            put(f, ball, &m)?;
+        }
+        // Then small puffs on the clouds, to break their outline: on
+        // those that are far off first, for as long as they are within
+        // their share ([`PUFFS`]), and on none that comes near the eye.
+        let ahead = v.eye.axes().2;
+        let mut spent = 0.0;
+        for cloud in clouds.iter().rev() {
+            let s = cloud.r;
+            let before = dot(sub(cloud.mid, v.eye.at), ahead) - 1.3 * s;
+            if before < 0.5 {
                 continue;
             }
-            let age = (v.room - cloud.t0) as f32;
-            let left = (cloud.until - v.room) as f32;
-            let grown = (age / 500.0).min(1.0) * (left / 1_500.0).min(1.0);
-            let mid = [
-                models::metres(cloud.p.0),
-                models::metres(cloud.p.2),
-                models::metres(cloud.p.1),
+            let lumps: [(V3, f32); 5] = [
+                ([0.0, 0.62, 0.0], 0.4),
+                ([0.62, 0.3, 0.2], 0.36),
+                ([-0.55, 0.34, -0.3], 0.38),
+                ([0.15, 0.28, 0.66], 0.34),
+                ([-0.2, 0.3, -0.64], 0.35),
             ];
-            let r = models::metres(nade::CLOUD_R);
-            if away(mid) < r * 0.9 {
-                continue;
-            }
-            // The puffs drift a little, each its own way.
-            let drift = |n: f32| 0.12 * sin(v.room as f32 / 900.0 + n * 2.1 + k as f32);
-            let shapes: [(V3, f32); 6] = [
-                ([0.0, 0.1, 0.0], 0.74),
-                ([0.45, -0.1, 0.1], 0.56),
-                ([-0.42, -0.12, -0.16], 0.58),
-                ([0.05, -0.08, 0.47], 0.55),
-                ([-0.1, -0.1, -0.46], 0.57),
-                ([0.08, 0.42, -0.04], 0.5),
-            ];
-            for (n, (off, size)) in shapes.into_iter().enumerate() {
+            let drift = |n: f32| 0.05 * sin(v.room as f32 / 900.0 + n * 2.1 + cloud.k as f32);
+            let place = |n: usize| {
+                let (off, size) = lumps[n];
                 let n = n as f32;
                 let at = [
-                    mid[0] + (off[0] + drift(n)) * r,
-                    (mid[1] + (off[1] + drift(n + 0.5) * 0.4) * r).max(0.3),
-                    mid[2] + (off[2] + drift(n + 1.0)) * r,
+                    cloud.mid[0] + (off[0] + drift(n)) * s,
+                    cloud.mid[1] + (off[1] + drift(n + 0.5)) * s,
+                    cloud.mid[2] + (off[2] + drift(n + 1.0)) * s,
                 ];
-                let s = size * r * grown;
-                // Grey in the sun, as the air is for the one inside it.
-                let shade = 0.5 + 0.04 * n.min(4.0) - 0.03 * (n - 2.0).max(0.0);
-                let mut m = plain(at, [s, s * 0.82, s], [shade, shade, shade * 1.02], true);
-                m.receives = true;
-                puffs.push((away(at) - s, m, 4.0 * covers(at, s)));
-            }
-        }
-        nearest_first(&mut puffs, |p| p.0);
-        let mut spent = 0.0;
-        for (_, m, cost) in &puffs {
-            if spent > 0.0 && spent + cost > PUFFS {
+                (at, size * s)
+            };
+            let cost: f32 = (0..lumps.len())
+                .map(|n| {
+                    let (at, size) = place(n);
+                    whole(&v.eye, at, size)
+                })
+                .sum();
+            if spent + cost > PUFFS * share {
                 break;
             }
             spent += cost;
-            put(f, ball, m)?;
+            for n in 0..lumps.len() {
+                let (at, size) = place(n);
+                let shade = 0.5 + 0.03 * n as f32;
+                let mut m = plain(
+                    at,
+                    [size, size * 0.82, size],
+                    [shade, shade, shade * 1.02],
+                    true,
+                );
+                m.receives = true;
+                put(f, ball, &m)?;
+            }
         }
-        // The explosions, nearest first and three at most: each is two
-        // balls for less than half a second.
+        // The explosions, nearest first: a ball of fire that swells and
+        // falls in, with a darker one growing about it. They are drawn
+        // for as long as they are within their share ([`BLASTS`]): one
+        // that is so near that its fire fills the window may not be, nor
+        // those after it. Its light is on the whole scene by then
+        // (`Air::glare`).
         let mut blasts: Vec<&crate::client::Blast> = c.blasts.iter().collect();
-        nearest_first(&mut blasts, |b| away(b.at));
-        for b in blasts.into_iter().take(3) {
+        nearest_first(&mut blasts, |b| away(v.eye.at, b.at));
+        let mut spent = 0.0;
+        for b in blasts {
             let age = (v.now - b.since) as f32;
+            let mut balls: [Option<(V3, V3, V3, bool)>; 2] = [None, None];
             match b.kind {
                 nade::HE => {
-                    // A ball of fire that swells and falls in, with a
-                    // darker one growing about it.
                     let t = age / crate::client::BLAST_MS as f32;
                     let swell = if t < 0.25 {
                         t / 0.25
@@ -820,37 +871,84 @@ impl Three {
                         1.0 - (t - 0.25) / 0.75
                     };
                     let core = 0.3 + 1.9 * swell;
-                    put(
-                        f,
-                        ball,
-                        &plain(
-                            [b.at[0], b.at[1] + 0.4, b.at[2]],
-                            [core, core, core],
-                            [2.2, 1.5 - t, 0.5 - 0.4 * t],
-                            false,
-                        ),
-                    )?;
+                    balls[0] = Some((
+                        [b.at[0], b.at[1] + 0.4, b.at[2]],
+                        [core, core, core],
+                        [2.2, 1.5 - t, 0.5 - 0.4 * t],
+                        false,
+                    ));
                     let smoke = 0.6 + 2.2 * t;
                     let dark = 0.3 - 0.1 * t;
-                    put(
-                        f,
-                        ball,
-                        &plain(
-                            [b.at[0] + 0.3, b.at[1] + 1.0 + t, b.at[2] - 0.2],
-                            [smoke * 0.7, smoke * 0.6, smoke * 0.7],
-                            [dark, dark * 0.95, dark * 0.9],
-                            true,
-                        ),
-                    )?;
+                    balls[1] = Some((
+                        [b.at[0] + 0.3, b.at[1] + 1.0 + t, b.at[2] - 0.2],
+                        [smoke * 0.7, smoke * 0.6, smoke * 0.7],
+                        [dark, dark * 0.95, dark * 0.9],
+                        true,
+                    ));
                 }
                 nade::FLASH if age < 140.0 => {
                     let s = 0.4 + age / 140.0;
-                    put(f, ball, &plain(b.at, [s, s, s], [3.0, 3.0, 2.8], false))?;
+                    balls[0] = Some((b.at, [s, s, s], [3.0, 3.0, 2.8], false));
                 }
                 _ => {}
             }
+            for (at, size, tint, lit) in balls.into_iter().flatten() {
+                // Far enough before the eye its cost is known from what
+                // it covers; near, it is counted.
+                let before = dot(sub(at, v.eye.at), ahead) - size[0];
+                let cost = if before > 0.5 {
+                    whole(&v.eye, at, size[0])
+                } else {
+                    self.round.charge(&mul(&shift(at), &sized(size)), &v.eye)
+                };
+                if spent + cost > BLASTS * share {
+                    continue;
+                }
+                spent += cost;
+                put(f, ball, &plain(at, size, tint, lit))?;
+            }
         }
         Ok(())
+    }
+
+    /// The clouds that are drawn in the view `v`, the nearest first, each
+    /// with what its ball costs to draw: those that have something left
+    /// of them and that the eye is not well inside (from there one sees
+    /// the scene's fog).
+    fn smoke_in_view(&self, v: &View, c: &Client) -> Vec<Smoke> {
+        let mut all = Vec::new();
+        if self.ball.id().is_none() {
+            return all;
+        }
+        for (k, cloud) in c.world.clouds.iter().enumerate() {
+            if cloud.until <= v.room {
+                continue;
+            }
+            let age = (v.room - cloud.t0) as f32;
+            let left = (cloud.until - v.room) as f32;
+            let grown = (age / 500.0).min(1.0) * (left / 1_500.0).min(1.0);
+            let full = models::metres(nade::CLOUD_R);
+            let r = full * grown;
+            let mid = [
+                models::metres(cloud.p.0),
+                models::metres(cloud.p.2),
+                models::metres(cloud.p.1),
+            ];
+            if r < 0.05 || away(v.eye.at, mid) < full * 0.9 {
+                continue;
+            }
+            // One that is not in the window at all costs its mesh; the
+            // others are counted.
+            let [across, upward] = spans(&v.eye, [mid[0], mid[1] + 0.12 * r, mid[2]], r);
+            let cost = if across == 0.0 || upward == 0.0 {
+                0.0
+            } else {
+                self.round.charge(&puff(mid, r), &v.eye)
+            };
+            all.push(Smoke { mid, r, cost, k });
+        }
+        nearest_first(&mut all, |k| away(v.eye.at, k.mid));
+        all
     }
 
     /// Figure `i`, placed for what it is doing (`rig::pose`).
@@ -1061,6 +1159,264 @@ impl Three {
     }
 }
 
+/// How near the eye the scene is drawn from, and how far.
+const NEAR: f32 = 0.03;
+const FAR: f32 = 170.0;
+
+/// What the balls of a frame may cost the client to draw, in windows. A
+/// frame's whole budget is 64 windows, or a little more in a window of
+/// less than a million pixels (SPEC-5.3.3). In 1280 x 800, where a
+/// window is the greatest part of it, the world with what is always on
+/// the screen takes up to 45 of them from the dearest places, and the
+/// shop, the lines of who put out whom and the zones' part up to 4 more
+/// (`docs/notes/arena-2.md` has the measurements). The clouds' own
+/// balls, the puffs on them, and the explosions each have a share, and
+/// what would be over it is not drawn: [`Three::draw`] says what is seen
+/// instead.
+const SMOKE: f32 = 9.0;
+const PUFFS: f32 = 1.5;
+const BLASTS: f32 = 2.0;
+/// Through the scope everything far off is four times as large, and the
+/// world takes up to 53 windows: the balls have this part of their
+/// shares.
+const SCOPED: f32 = 0.3;
+
+/// The part of their shares the balls have in the view of `eye`.
+fn share(eye: &Eye) -> f32 {
+    // The way up and down a screen holds without the scope is 74
+    // degrees (`Arena::eye`).
+    if eye.focal * 0.7536 > 1.5 * eye.centre[1] {
+        SCOPED
+    } else {
+        1.0
+    }
+}
+
+/// A ball that costs less than this is not in the view.
+const SEEN: f32 = 0.002;
+/// What a ball that is whole before the eye costs at most, from the box
+/// about it in the window ([`whole`]): [`WHOLE`] times the box, [`EDGE`]
+/// pixels for each pixel of its width and its height, and [`FLAT`]. Every
+/// triangle of both its sides is charged the box about itself, and a
+/// pixel or two more each way (SPEC-9.3.3); measured over balls all about
+/// the eye that is five and a half boxes about the ball at most, with
+/// these for the edges. The test `a_whole_ball_costs_what_it_covers_at_most`
+/// holds it.
+const WHOLE: f32 = 6.0;
+const EDGE: f32 = 150.0;
+const FLAT: f32 = 3_000.0;
+
+/// The corners and the triangles of a model: what the page needs to
+/// reckon what the client charges for drawing it.
+#[derive(Default)]
+struct Shape {
+    at: Vec<V3>,
+    tri: Vec<[u16; 3]>,
+}
+
+impl Shape {
+    fn of(model: &Model) -> Shape {
+        Shape {
+            at: model.positions.clone(),
+            tri: model
+                .indices
+                .chunks_exact(3)
+                .map(|t| [t[0], t[1], t[2]])
+                .collect(),
+        }
+    }
+
+    /// What the client charges for drawing the model placed by `m` and
+    /// seen from `eye`, in windows: for the mesh, and for every pixel of
+    /// the box in the window about each polygon that clipping against
+    /// near and far leaves of one of its triangles (SPEC-9.3.3,
+    /// SPEC-D.7.1). The same sum the client makes, with every box a pixel
+    /// wider each way: the client counts in the window's own pixels and
+    /// in its own arithmetic, and the page's count is not to come out
+    /// under it.
+    fn charge(&self, m: &M34, eye: &Eye) -> f32 {
+        let to_eye = mul(&eye.view(), m);
+        let (w, h) = (2.0 * eye.centre[0], 2.0 * eye.centre[1]);
+        let seen = |e: V3| {
+            let by = eye.focal / e[2];
+            [eye.centre[0] + e[0] * by, eye.centre[1] - e[1] * by]
+        };
+        let within = |e: &V3| e[2] >= NEAR && e[2] <= FAR;
+        // Each corner in the eye's space, and where it is seen when it
+        // is between near and far.
+        let mut corners: Vec<(V3, [f32; 2])> = Vec::with_capacity(self.at.len());
+        for p in &self.at {
+            let e = at(&to_eye, *p);
+            corners.push((e, if within(&e) { seen(e) } else { [0.0; 2] }));
+        }
+        // The pixels of the box about what is seen between `lo` and
+        // `hi`, a pixel wider each way and kept to the window. (Kept to
+        // the window first: a whole number of pixels is then at hand
+        // without the library's floor and ceiling, which a page pays
+        // for by the step.)
+        let boxed = |lo: [f32; 2], hi: [f32; 2]| {
+            let side = |lo: f32, hi: f32, size: f32| {
+                if hi < -2.0 || lo > size + 2.0 {
+                    return 0.0;
+                }
+                let from = (lo.clamp(1.0, size) as i32 - 1) as f32;
+                let to = ((hi.clamp(0.0, size) as i32 + 3) as f32).min(size);
+                to - from
+            };
+            side(lo[0], hi[0], w) * side(lo[1], hi[1], h)
+        };
+        let mut sum = 64.0f32;
+        for t in &self.tri {
+            let (a, b, c) = (
+                &corners[usize::from(t[0])],
+                &corners[usize::from(t[1])],
+                &corners[usize::from(t[2])],
+            );
+            if within(&a.0) && within(&b.0) && within(&c.0) {
+                // Nothing is cut: the box about its three corners.
+                let lo = [
+                    a.1[0].min(b.1[0]).min(c.1[0]),
+                    a.1[1].min(b.1[1]).min(c.1[1]),
+                ];
+                let hi = [
+                    a.1[0].max(b.1[0]).max(c.1[0]),
+                    a.1[1].max(b.1[1]).max(c.1[1]),
+                ];
+                sum += boxed(lo, hi);
+                continue;
+            }
+            // The polygon that clipping leaves has the corners that are
+            // within, and where its sides cross near and far.
+            let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+            let mut take = |p: [f32; 2]| {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            };
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                if within(&from.0) {
+                    take(from.1);
+                }
+                let (a, b) = (from.0, to.0);
+                for limit in [NEAR, FAR] {
+                    if (a[2] < limit) != (b[2] < limit) {
+                        let part = (limit - a[2]) / (b[2] - a[2]);
+                        take(seen([
+                            a[0] + (b[0] - a[0]) * part,
+                            a[1] + (b[1] - a[1]) * part,
+                            limit,
+                        ]));
+                    }
+                }
+            }
+            if lo[0] <= hi[0] {
+                sum += boxed(lo, hi);
+            }
+        }
+        sum / (w * h).max(1.0)
+    }
+}
+
+/// Where a cloud's ball of size `r` about `mid` is placed: a little
+/// flatter than it is wide, and a little up.
+fn puff(mid: V3, r: f32) -> M34 {
+    mul(
+        &shift([mid[0], mid[1] + 0.12 * r, mid[2]]),
+        &sized([r, r * 0.82, r]),
+    )
+}
+
+/// A cloud of smoke as it is drawn: its middle, its size now, what its
+/// ball costs to draw, in windows, and its place in the room's list.
+#[derive(Clone, Copy, Debug)]
+struct Smoke {
+    mid: V3,
+    r: f32,
+    cost: f32,
+    k: usize,
+}
+
+fn away(a: V3, b: V3) -> f32 {
+    libm::sqrtf(
+        (a[0] - b[0]) * (a[0] - b[0])
+            + (a[1] - b[1]) * (a[1] - b[1])
+            + (a[2] - b[2]) * (a[2] - b[2]),
+    )
+}
+
+/// The part of the window's width and of its height that a ball of
+/// radius `s` at `at` spans at most, each 0 to 1: the sides of the box in
+/// the window about everything of it that is before the eye. Nothing
+/// when it is behind the eye or beside the window; all of it when the eye
+/// is in the ball or nearly.
+///
+/// Seen from outside, a ball lies within a cone about the way to its
+/// middle, of half the angle whose sine is `s` over how far off it is. A
+/// point's place across the window is the tangent of its angle about the
+/// eye's upright, and its place up the window the tangent of its angle
+/// about the eye's level line, so the box is where those two angles go in
+/// the cone: each the cone's own half-angle either way, more for a cone
+/// that leans towards the line the angle is taken about.
+fn spans(eye: &Eye, at: V3, s: f32) -> [f32; 2] {
+    let (right, up, ahead) = eye.axes();
+    let d = [at[0] - eye.at[0], at[1] - eye.at[1], at[2] - eye.at[2]];
+    let dot = |a: V3| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
+    let (x, y, z) = (dot(right), dot(up), dot(ahead));
+    let far = libm::sqrtf(x * x + y * y + z * z);
+    if far <= s * 1.1 {
+        return [1.0; 2];
+    }
+    let sine = s / far;
+    // The part of a side of the window, `size` long with the view's
+    // middle at `c`, between the angles `mid - half` and `mid + half`.
+    let part = |mid: f32, lean: f32, c: f32, size: f32| {
+        if sine >= lean {
+            return 1.0;
+        }
+        let half = libm::asinf(sine / lean);
+        // Nearly a quarter turn: beyond it nothing is before the eye.
+        let most = 1.55f32;
+        let (lo, hi) = (mid - half, mid + half);
+        if lo > most || hi < -most {
+            return 0.0;
+        }
+        let from = (c + eye.focal * libm::tanf(lo.max(-most))).clamp(0.0, size);
+        let to = (c + eye.focal * libm::tanf(hi.min(most))).clamp(0.0, size);
+        ((to - from) / size.max(1.0)).clamp(0.0, 1.0)
+    };
+    let (w, h) = (2.0 * eye.centre[0], 2.0 * eye.centre[1]);
+    let across = part(
+        libm::atan2f(x, z),
+        libm::sqrtf(x * x + z * z) / far,
+        eye.centre[0],
+        w,
+    );
+    let upward = part(
+        libm::atan2f(y, z),
+        libm::sqrtf(y * y + z * z) / far,
+        eye.centre[1],
+        h,
+    );
+    [across, upward]
+}
+
+/// What a ball of radius `s` at `at` that is whole before the eye costs
+/// the client to draw at most, in windows, from the box about it in the
+/// window ([`WHOLE`]). A ball that comes near the eye is cut by the
+/// nearest the scene is drawn from and costs what [`Shape::charge`]
+/// counts, which may be much more.
+fn whole(eye: &Eye, at: V3, s: f32) -> f32 {
+    let (w, h) = (2.0 * eye.centre[0], 2.0 * eye.centre[1]);
+    let [across, upward] = spans(eye, at, s);
+    if across == 0.0 || upward == 0.0 {
+        // The mesh itself, as every opcode.
+        return 64.0 / (w * h).max(1.0);
+    }
+    let (bw, bh) = (across * w, upward * h);
+    (WHOLE * bw * bh + EDGE * (bw + bh) + FLAT) / (w * h).max(1.0)
+}
+
 /// Put the few things of `all` in order, the one with the least `far`
 /// first. (By hand: the library's sort is thirteen kilobytes of a page
 /// that sorts a few dozen things.)
@@ -1159,7 +1515,7 @@ pub fn is_bot(c: &Client, i: usize) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The client refuses a mesh whose tint is not within 0 to 2 a
@@ -1179,6 +1535,204 @@ mod tests {
         m.tint = [0.3, 2.0, 0.0];
         m.gloss = 0.55;
         assert_eq!(within(&m), m);
+    }
+
+    /// What the client charges for the model placed by `m`, in windows,
+    /// in a window of `scale` physical pixels to the page's one: as
+    /// SPEC-9.3.3 and SPEC-D.7.1 say it, a step at a time and in `f64`.
+    /// Each triangle is clipped against near and then far and keeps the
+    /// order of its corners; the box about what is left is the columns
+    /// from the floor of its least x to the ceiling of its greatest and
+    /// one more, and the rows likewise, kept to the window.
+    pub(crate) fn charged_by_the_client(model: &Model, m: &M34, eye: &Eye, scale: f64) -> f64 {
+        let view = eye.view();
+        let place = |m: &M34, p: [f64; 3]| {
+            let r = |k: usize| {
+                f64::from(m[4 * k]) * p[0]
+                    + f64::from(m[4 * k + 1]) * p[1]
+                    + f64::from(m[4 * k + 2]) * p[2]
+                    + f64::from(m[4 * k + 3])
+            };
+            [r(0), r(1), r(2)]
+        };
+        let (cx, cy, focal) = (
+            f64::from(eye.centre[0]),
+            f64::from(eye.centre[1]),
+            f64::from(eye.focal),
+        );
+        let (w, h) = ((2.0 * cx * scale).round(), (2.0 * cy * scale).round());
+        let clip = |poly: Vec<[f64; 3]>, limit: f64, keep_over: bool| {
+            let inside = |p: &[f64; 3]| {
+                if keep_over {
+                    p[2] >= limit
+                } else {
+                    p[2] <= limit
+                }
+            };
+            let mut out = Vec::new();
+            for k in 0..poly.len() {
+                let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+                if inside(&a) {
+                    out.push(a);
+                }
+                if inside(&a) != inside(&b) {
+                    let t = (limit - a[2]) / (b[2] - a[2]);
+                    out.push([
+                        a[0] + (b[0] - a[0]) * t,
+                        a[1] + (b[1] - a[1]) * t,
+                        a[2] + (b[2] - a[2]) * t,
+                    ]);
+                }
+            }
+            out
+        };
+        let mut sum = 64.0f64;
+        for t in model.indices.chunks_exact(3) {
+            let corner = |i: u16| {
+                let p = model.positions[usize::from(i)];
+                let world = place(m, [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])]);
+                place(&view, world)
+            };
+            let poly = alloc::vec![corner(t[0]), corner(t[1]), corner(t[2])];
+            let poly = clip(clip(poly, f64::from(NEAR), true), f64::from(FAR), false);
+            if poly.is_empty() {
+                continue;
+            }
+            let xs = poly.iter().map(|e| scale * (cx + focal * e[0] / e[2]));
+            let ys = poly.iter().map(|e| scale * (cy - focal * e[1] / e[2]));
+            let (x0, x1) = (
+                xs.clone().fold(f64::MAX, f64::min).floor().clamp(0.0, w),
+                (xs.fold(f64::MIN, f64::max).ceil() + 1.0).clamp(0.0, w),
+            );
+            let (y0, y1) = (
+                ys.clone().fold(f64::MAX, f64::min).floor().clamp(0.0, h),
+                (ys.fold(f64::MIN, f64::max).ceil() + 1.0).clamp(0.0, h),
+            );
+            sum += (x1 - x0) * (y1 - y0);
+        }
+        sum / (w * h)
+    }
+
+    /// Balls all about an eye, near and far, before it, beside it,
+    /// behind it and about it: where each is, how big, and whether it is
+    /// whole before the eye by half a metre.
+    fn balls_about(eye: &Eye, n: usize) -> Vec<(V3, f32, bool)> {
+        let ahead = eye.axes().2;
+        let mut dice = 0x2545_F491u32;
+        let mut next = || {
+            dice ^= dice << 13;
+            dice ^= dice >> 17;
+            dice ^= dice << 5;
+            (dice >> 8) as f32 / (1u32 << 24) as f32
+        };
+        (0..n)
+            .map(|_| {
+                let s = 0.3 + 3.4 * next();
+                let far = s * (0.6 + 7.0 * next() * next());
+                let (turn, lift) = (next() * TAU, (next() - 0.5) * 1.6);
+                let dir = [
+                    libm::cosf(lift) * libm::sinf(turn),
+                    libm::sinf(lift),
+                    libm::cosf(lift) * libm::cosf(turn),
+                ];
+                let at = [
+                    eye.at[0] + dir[0] * far,
+                    eye.at[1] + dir[1] * far,
+                    eye.at[2] + dir[2] * far,
+                ];
+                (at, s, dot(sub(at, eye.at), ahead) - s > 0.5)
+            })
+            .collect()
+    }
+
+    fn an_eye() -> Eye {
+        Eye {
+            at: [3.0, 1.6, -2.0],
+            yaw: 0.7,
+            pitch: -0.2,
+            focal: 531.0,
+            centre: [640.0, 400.0],
+        }
+    }
+
+    /// The page counts what the client will charge for a ball before it
+    /// draws it (granskning 0052, fynd U3): never less than the client
+    /// counts, in a window of any scale, and not much more. Tried with
+    /// balls all about the eye, also ones the eye is in and ones that the
+    /// nearest the scene is drawn from cuts, which cost the most.
+    #[test]
+    fn the_page_counts_what_the_client_charges_for_a_ball() {
+        let model = models::sphere();
+        let shape = Shape::of(&model);
+        let eye = an_eye();
+        let (mut most, mut cut, mut over, mut beside) = (0.0f64, 0, 0.0f64, 0);
+        for (at, s, whole) in balls_about(&eye, 500) {
+            let m = puff(at, s);
+            let counted = f64::from(shape.charge(&m, &eye));
+            let mut least = f64::MAX;
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let charged = charged_by_the_client(&model, &m, &eye, scale);
+                assert!(
+                    counted >= charged,
+                    "a ball of {s} at {at:?}, scale {scale}: counted {counted}, charged {charged}"
+                );
+                least = least.min(charged);
+            }
+            assert!(
+                counted <= least * 1.15 + 0.03,
+                "a ball of {s} at {at:?}: counted {counted}, charged {least}"
+            );
+            // One whose box in the window is nothing costs its mesh and
+            // no more: such a cloud is not counted at all.
+            let [across, upward] = spans(&eye, [at[0], at[1] + 0.12 * s, at[2]], s);
+            if across == 0.0 || upward == 0.0 {
+                assert!(
+                    counted < f64::from(SEEN),
+                    "a ball of {s} at {at:?}: {counted}"
+                );
+                beside += 1;
+            }
+            most = most.max(counted);
+            over = over.max(counted - least);
+            cut += usize::from(!whole && counted > 0.01);
+        }
+        // Some of them cost a good deal, many are cut, and many are not
+        // in the window.
+        assert!(
+            most > 4.0 && cut > 100 && beside > 100,
+            "{most} {cut} {over} {beside}"
+        );
+    }
+
+    /// A ball that is whole before the eye costs what the box about it
+    /// in the window says at most ([`whole`]), which is cheap to know:
+    /// the puffs on the clouds and the explosions that are not near are
+    /// reckoned by it.
+    #[test]
+    fn a_whole_ball_costs_what_it_covers_at_most() {
+        let model = models::sphere();
+        let shape = Shape::of(&model);
+        let eye = an_eye();
+        let (mut tried, mut nearest) = (0, f32::MAX);
+        for (at, s, is_whole) in balls_about(&eye, 2_000) {
+            if !is_whole {
+                continue;
+            }
+            for size in [[s, s * 0.82, s], [s, s, s], [s * 0.7, s * 0.6, s * 0.7]] {
+                let counted = shape.charge(&mul(&shift(at), &sized(size)), &eye);
+                let reckoned = whole(&eye, at, s);
+                assert!(
+                    reckoned >= counted,
+                    "a ball of {s} at {at:?}: reckoned {reckoned}, counted {counted}"
+                );
+                if counted > 0.05 {
+                    nearest = nearest.min(reckoned / counted);
+                }
+            }
+            tried += 1;
+        }
+        // And the reckoning is not far over for the ones that cost.
+        assert!(tried > 300 && nearest < 1.6, "{tried} {nearest}");
     }
 
     #[test]
