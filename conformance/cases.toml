@@ -3786,7 +3786,7 @@ events = [
 # servern (docs/multiplayer/README.md), ritat genom 3D-lagret (ABI 1.1) och styrt med låst mus (ABI 1.2,
 # SPEC bilaga E). Sidan börjar i sin startmeny och ber om ett rum först när spelaren väljer det; Enter i
 # menyn är "Spela nu". Under tiden räknar den fram sina modeller, en per frame: när den bana den börjar
-# på går att rita (49 frames) kan den be sin server om rummet. Sedan gör den sina ljud, ett per frame
+# på går att rita (50 frames) kan den be sin server om rummet. Sedan gör den sina ljud, ett per frame
 # (29 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), och de andra banornas modeller;
 # servern bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
@@ -3809,7 +3809,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 52
+frames = 53
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
   {path = "modules/arena/res/cobble.png", w = 256, h = 256},
@@ -3864,7 +3864,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 54
+frames = 55
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
   {path = "modules/arena/res/cobble.png", w = 256, h = 256},
@@ -3895,7 +3895,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 60
+frames = 61
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
@@ -3923,7 +3923,7 @@ fetch = [
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
-  {kind = "fetch_done", after_frames = 49},         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
   {kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken
 ]
@@ -3934,7 +3934,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 66
+frames = 67
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
@@ -3961,7 +3961,7 @@ fetch = [
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
-  {kind = "fetch_done", after_frames = 49},         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
   {kind = "pointer_down", x = 640, y = 400, after_frames = 2},
   {kind = "pointer_up", x = 640, y = 400, after_frames = 0},
@@ -3974,7 +3974,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 127
+frames = 129
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
@@ -4001,9 +4001,9 @@ fetch = [
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
-  {kind = "fetch_done", after_frames = 49},         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
-  {kind = "pointer_down", x = 640, y = 400, after_frames = 69},
+  {kind = "pointer_down", x = 640, y = 400, after_frames = 70},
   {kind = "pointer_up", x = 640, y = 400, after_frames = 0},
   {kind = "pointer_delta", dx = 2000, dy = -200, after_frames = 1},
 ]
@@ -4014,7 +4014,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 111
+frames = 113
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
@@ -4041,9 +4041,9 @@ fetch = [
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
-  {kind = "fetch_done", after_frames = 49},         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
-  {kind = "pointer_down", x = 640, y = 400, after_frames = 51},
+  {kind = "pointer_down", x = 640, y = 400, after_frames = 52},
   {kind = "pointer_up", x = 640, y = 400, after_frames = 0},
   {kind = "pointer_delta", dx = -2500, dy = -300, after_frames = 1},
 ]
@@ -4054,7 +4054,7 @@ module = "arena"
 width = 800
 height = 600
 scale = 1
-frames = 111
+frames = 113
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
@@ -4081,20 +4081,20 @@ fetch = [
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
-  {kind = "fetch_done", after_frames = 49},         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
-  {kind = "pointer_down", x = 400, y = 300, after_frames = 51},
+  {kind = "pointer_down", x = 400, y = 300, after_frames = 52},
   {kind = "pointer_up", x = 400, y = 300, after_frames = 0},
   {kind = "key_down", code = 43, after_frames = 1},  # Tab är sidans medan musen är låst
 ]
 
 [[case]]
-name = "arena-1280x800@1-zoner"                     # zonspelet på Hamnen (frö 3, 60 s, andra rundan): spelarens lag försvarar; spelaren ställd vid zon A, som syns som en ring på marken, och B är tagen i 11 s
+name = "arena-1280x800@1-zoner"                     # zonspelet på Hamnen (frö 7, 35 s): spelarens lag anfaller och har hållit zon A i 13 s; spelaren ställd vid zonen, som syns som en ring på marken
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 66
+frames = 67
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
@@ -4117,11 +4117,11 @@ resources = [
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
-  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "040060ea00000213610200e374000002000100ff010001ff010100010000882c0200000014006460ea000060ea0000ffffffff0000000000000060ea0000000000000000000000000a0001064d65732038306400d20f0000ff01015898000060ea00000062110000b20c000000000000000000000000000000000000010705536b7275766464aa050401030100c75d0000bcd000006f640e00800af9ff0000000000000000000000000000000034022206427269636b61004f5802030205010044b7f0ffacb60000948c0e00c009faff00000000000000020000000000000000f70387054b75676765335dc8000001ff0201283600005fea0000a4070d004da3f8ff000000000000000026013b0084001a00380403034e69745d602c0101010501000f73dd0000ea0000da3c0c0050010100000000000000000000000000000000003805a60442756c74004e52030102ff01011b39b6ffadcd0000f502f6ff849d080000000000000000000000000000000000fa06220356657600572c010201050100eeb811002cbb000012230f0056acfaff00000000000000000000000000000000790727054c61676572646426020001ff0101252d0000bcd30000086e0e0041edf8ff0000000000000000000000000000000034080306537072696e743161000000010501004479200142ea0000038d090022bd0700000000000000000600000000000000003709a707466ac3a4646572335c26020001ff0101c433000050ea0000f9160d008fa5f8ff00000000000000002701590084002800340000030200001872db00000108ff05803b11000078ecffb4880200d6db00000108ff0583fc10000078ecff9edc02003adc00000108ff05dd9310000078ecffe5cb02009edc00000108ff05e2de10000078ecff5502030002dd00000108ff05f49e0f000078ecff0470030066dd00000108ff05960211000078ecff51b40200cadd00000108ff059dba10000078ecff5f7802002ede00000108ff053f800f000078ecff0a22020092de00000108ff05002f0d00919cfcff3ea60100f6de00000108ff05f9190f000078ecff558702005adf00000108ff05edb310000078ecffedcf0200bedf00000108ff05e49b10000078ecff694a030022e000000108ff05b1dc0f000078ecff35c90200a1e000000104ff05002f0d00a2cbfcff6c91010005e100000104ff059eab0e00005af1ff78e0000069e10000010409054a9d0d0038ecf8ffc34a010069e10000070409197d6d0d006db2f8ff00000000e2e400000104ff05002f0d0024e8fcff158c010046e500000104ff05002f0d0047effcff2a8f0100aae500000104ff05b4030d000054f2ff29f200000ee6000001040305db240d002cf8f8ffcb5101000ee6000007040319e3330d00b1aef8ff00000000ebe900000108ff05002f0d00e457fdffd8a601004fea00000108ff05682a0e000078ecffdc030200"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "0400b88800000230ec01000000000001000000ff010001ff010100006432000001000000140064b8880000b8880000ffffffff00000000000000b8880000000000000000000000000a0001064d6573203830640020030000ff010158980000b88800000062110000b20c000000000000000000000000000000000000018705536b727576575d96000000ff0101e600000089880000413f0900fc12010030750000b0ff32010000340100008a0000028206427269636b61005cc2010101ff01016d460000e661000049f309005460060000000000000000000000000000000000480386054b75676765000064000001ff020161bb0cfb07530000667d0d009e46080000000000000000000000000000000000f90403034e6974360090010100ff0201a364000049670000c5280a00a22b060000000000000000000000000000000000c505860442756c74000090010101ff02019ef3cefbe65d0000eac90c00a480feff00000000000000000000000000000000360682035665760054c2010101ff0101a28338fd365d0000c5200b0036cb0a0000000000000000000000000000000000400786054c61676572000064000001ff0201c1c6200091420000e3691000eaf605000000000000000000000000000000000085088306537072696e746464c2010100ff0101029c00007d88000043640e002d9b070000000000000000003dff12ffa8ff95ff9c098607466ac3a4646572004ec2010101ff0101b5f184fe1d62000081cc0b007b24000000000000000000000000000000000000b200009c00000018145d00000101ff0167b00b0000350c001cb50100365d0000010506029e2b0b00ff800a00a4cf0000365d000007050634c5200b0036cb0a0000000000365d000002050602c5200b0036cb0a0000000000505d00000102050169b70c007e6bfeff09840100505d000007020562eac90c005a4cfeff01000000e65d00000102050104d40c00f5cafeffd2610100e65d000007020518eac90c00a480feff00000000e65d000002020501eac90c00a480feff00000000246000000109ff018cd6080000350c00997c00003c60000001020901dc760c008ab70000c4f400003c6000000702090f507b0c00ab6c000000000000ba60000001090201b6420a00ca72060076d70000ba6000000709020f21510a0064bc060000000000d260000001020901074b0c00a7a10000f4ea0000d26000000702090fbe590c001c58000000000000506100000109ff0100c40900ab120500065d0100686100000102ff012bb7090000dc050042850100e66100000109020164e70900383d060008a40100e66100000709026849f309005460060001000000e66100000209020149f3090054600600010000001d6200000108090147bc0b0065480000288e01001d6200000708096581cc0b007b240000010000001d6200000208090181cc0b007b24000001000000"},
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
-  {kind = "fetch_done", after_frames = 49},         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
   {kind = "pointer_down", x = 640, y = 400, after_frames = 2},
   {kind = "pointer_up", x = 640, y = 400, after_frames = 0},
@@ -4134,7 +4134,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 82
+frames = 83
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
@@ -4161,11 +4161,51 @@ fetch = [
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
-  {kind = "fetch_done", after_frames = 49},         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
   {kind = "pointer_down", x = 640, y = 400, after_frames = 2},
   {kind = "pointer_up", x = 640, y = 400, after_frames = 0},
   {kind = "key_down", code = 33, after_frames = 1},  # 4 tar spränggranaten
+]
+
+[[case]]
+name = "arena-1280x800@1-kast"                      # Hamnen (frö 3, 6,9 s): rökgranaten i luften en halv sekund efter kastet, bländgranaten i handen
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 67
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
+  {path = "modules/arena/res/cobble.png", w = 256, h = 256},
+  {path = "modules/arena/res/sand.png", w = 256, h = 256},
+  {path = "modules/arena/res/concrete.png", w = 256, h = 256},
+  {path = "modules/arena/res/brick.png", w = 256, h = 256},
+  {path = "modules/arena/res/crate.png", w = 256, h = 256},
+  {path = "modules/arena/res/container.png", w = 256, h = 256},
+  {path = "modules/arena/res/sandstone.png", w = 256, h = 256},
+  {path = "modules/arena/res/plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/roof.png", w = 256, h = 256},
+  {path = "modules/arena/res/metal.png", w = 256, h = 256},
+  {path = "modules/arena/res/sky.png", w = 256, h = 256},
+  {path = "modules/arena/res/cloth.png", w = 256, h = 256},
+  {path = "modules/arena/res/wood.png", w = 256, h = 256},
+  {path = "modules/arena/res/paving.png", w = 256, h = 256},
+  {path = "modules/arena/res/house_plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/house_brick.png", w = 256, h = 256},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "0400f41a00000298b101000000000001000000ff010000ff010100000000000000650000140064c21a000000000000ffffffff0000000000000000190000010300000000000000000a0001064d657320383064004c040000ff01010060b004001900000013e8ff00d007000000000000000000000000000000000000010705536b727576646496000000ff010100c000007017000000ed17000018fcff0000000000000000000000000000000000020306427269636b61646496000000ff010100400000701700000013e8ff0030f8ff00000000000000000000000000000000000387054b75676765646496000000ff010102bf0000a618000000e418001a89ffff0000000000000000ccfe000076ff0000c00403034e6974640064000000ff020100400000701700000013e8ff0018fcff000000000000000000000000000000000005870442756c74646496000000ff0101ef9f0000311a000000ed1700d4b9f6ff000000000000000026ff26ff9eff9effa0060303566576646496000000ff01010040000070170000006ae6ff0000000000000000000000000000000000000000000707054c61676572646496000000ff010100c000007017000000ed170000d007000000000000000000000000000000000000080306537072696e74640064000000ff020100400000701700000013e8ff00e803000000000000000000000000000000000000090707466ac3a4646572646496000000ff010100c000007017000000ed170000e8030000000000000000000000000000000000000102000000308deaff489b0200fbc00100dffea3fd60ff081b0000401f0000000200000002000000000500000000000000000000000000000000190000080002003b59e8ffc58907007b820100"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+  {kind = "pointer_down", x = 640, y = 400, after_frames = 2},
+  {kind = "pointer_up", x = 640, y = 400, after_frames = 0},
+  {kind = "key_down", code = 34, after_frames = 1},  # 5 tar bländgranaten
 ]
 
 [[case]]
@@ -4174,7 +4214,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 60
+frames = 61
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
@@ -4202,7 +4242,7 @@ fetch = [
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu
-  {kind = "fetch_done", after_frames = 49},         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
   {kind = "key_down", code = 41, after_frames = 2},  # Escape med musen fri är sidans
 ]

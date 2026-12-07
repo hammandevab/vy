@@ -813,7 +813,12 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   rummet genom 3D-lagret ur spelarens egna ögon: banans ytor med bilder ur paketet
   (`modules/arena/res/`, ritade av `make_textures.py` i samma katalog), solens skuggor, dimma, en
   himmel och det som står bortom stängslet (kranar, hustak, klippor), vapnet och armarna som håller
-  det, mynningsflammor, spår av skotten och märken där de tog. Banans modeller innehåller bara det
+  det, mynningsflammor, spår av skotten och märken där de tog, solen som en skiva på himlen och
+  det som är målat på marken: kajens gula linjer på Hamnen, gatornas streck och övergångsställen
+  på Kvarteret, och zonernas bokstäver A och B på alla tre. På varje bana står också sådant som
+  bara syns och inte är i vägen för någon: en tredje container på raden här och där, lådor och
+  rör på lagerhusets tak, lyktor, skorstenar, balkonger, överliggare och kolonner. En
+  spränggranat nära kastar blicken och lyser upp skärmen ett ögonblick. Banans modeller innehåller bara det
   som går att se: inte den del av en yta som en annan låda står mot, och inte det som vetter ut
   från banan. Figurerna är byggda av rundade delar (höft, bål med väst, huvud, hjälm, över- och
   underarm, hand, lår, underben, känga) i lagets kläder. `rig.rs` ställer delarna efter vad figuren
@@ -841,13 +846,16 @@ server (SPEC-7.4.7). Muslåsningen kräver ingen capability och fungerar också 
 
 **Konformansfallen** har ingen server. Två visar startmenyn (det ena över banan, det andra i
 ett mindre fönster innan banan är byggd), ett vad sidan säger när den inte når sin server, och
-åtta visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
+nio visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200)` skriver ut ett, och
 `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
 Fallen går in med Enter i startmenyn och låser musen med ett klick (headless ges låset direkt,
 SPEC-E.2.8). Ett visar butiken, ett laget mitt i språnget ut från gården, ett ställningen med Tab
-under låset (SPEC-E.2.6), ett zonspelet med ringen på marken, ett ett rökmoln med en granat i
-handen och ett pausmenyn.
+under låset (SPEC-E.2.6), ett zonspelet med ringen på marken medan spelarens lag tar zonen, ett
+en granat i luften, ett ett rökmoln med en granat i handen och ett pausmenyn. En granat som går
+av syns inte i något fall: det sidan ritar då kommer med ett senare svar från rummet, och ett
+fall har bara ett. Färgerna i de bilderna hålls inom det klienten tar emot av
+`a_mesh_is_brought_within_what_the_client_takes`.
 
 **Inte prövat:** hur de sju nya ljuden låter (de är räknade fram och prövade som tal), hur
 granaterna, zonspelet och menyerna känns med en riktig mus över ett riktigt nät, och om

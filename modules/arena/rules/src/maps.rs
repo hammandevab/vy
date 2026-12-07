@@ -347,6 +347,19 @@ const HARBOUR: Both = Side::new()
     .b(-170, 150, -150, 156, 20, CONCRETE)
     .b(-176, -196, -164, -184, 24, CRATE)
     .b(-164, -196, -152, -184, 14, CRATE)
+    // What is only seen: a third container on the row here and there,
+    // what stands on the warehouse's roof, a pipe along its north wall,
+    // and lamps by the fence. Nothing of it is in anybody's way.
+    .o(-210, 40, -185, 100, 100, 150, CONTAINER_RED)
+    .o(-210, -150, -185, -110, 100, 150, CONTAINER_BLUE)
+    .o(-80, -40, -62, -22, 98, 110, METAL)
+    .o(-44, 22, -30, 40, 98, 114, METAL)
+    .o(-70, 6, -20, 12, 98, 104, CONCRETE)
+    .o(-96, 60, -35, 63, 70, 74, METAL)
+    .b(-279, 60, -275, 64, 100, METAL)
+    .o(-279, 60, -262, 64, 96, 100, METAL)
+    .b(-279, -64, -275, -60, 100, METAL)
+    .o(-279, -64, -262, -60, 96, 100, METAL)
     .both();
 
 const HARBOUR_INDEX: Index = index(HARBOUR.solids(), 280 * T, 200 * T);
@@ -433,6 +446,15 @@ const TOWN: Both = Side::new()
     // Lamps.
     .b(-104, 86, -100, 90, 80, METAL)
     .b(-104, -90, -100, -86, 80, METAL)
+    .b(-204, -218, -200, -214, 80, METAL)
+    // What is only seen: chimneys on the roofs, and a balcony on each
+    // of the houses beside the court, over the heads of those who pass.
+    .o(-222, 96, -214, 106, 136, 158, BRICK)
+    .o(-186, -150, -178, -140, 126, 148, BRICK)
+    .o(-150, 20, -143, 28, 116, 136, BRICK)
+    .o(-90, -150, -82, -142, 116, 138, BRICK)
+    .o(-170, 100, -163, 140, 64, 68, PAVING)
+    .o(-170, -140, -163, -100, 60, 64, PAVING)
     .both();
 
 const TOWN_INDEX: Index = index(TOWN.solids(), 260 * T, 220 * T);
@@ -521,6 +543,13 @@ const RUINS: Both = Side::new()
     // gaps.
     .b(-160, -200, -148, -170, 12, SANDSTONE)
     .b(-150, 200, -120, 206, 20, SANDSTONE)
+    // What is only seen: lintels over the outer gaps in the wall before
+    // the start, and columns left standing by the outer wall.
+    .o(-182, -142, -168, -98, 84, 94, SANDSTONE)
+    .o(-182, 98, -168, 142, 90, 100, SANDSTONE)
+    .b(-238, 150, -230, 158, 120, SANDSTONE)
+    .b(-238, -158, -230, -150, 96, SANDSTONE)
+    .b(-238, 96, -230, 104, 70, SANDSTONE)
     .both();
 
 const RUINS_INDEX: Index = index(RUINS.solids(), 240 * T, 240 * T);

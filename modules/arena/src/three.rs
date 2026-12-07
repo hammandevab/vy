@@ -170,6 +170,7 @@ pub struct Three {
     floors: [Up; MAPS.len()],
     outskirts: [Up; MAPS.len()],
     horizons: [Up; MAPS.len()],
+    marks: [Up; MAPS.len()],
     dome: Up,
     parts: [[Up; part::PARTS]; 2],
     arms: [Up; weapons::WEAPONS.len()],
@@ -187,6 +188,7 @@ enum Job {
     Floor(usize),
     Outskirts(usize),
     Horizon(usize),
+    Marks(usize),
     Look(usize, u8),
     Dome,
     Part(usize, usize),
@@ -198,7 +200,7 @@ enum Job {
 }
 
 /// The jobs of one map, and those all maps share.
-const MAP_JOBS: usize = 3 + look::LOOKS;
+const MAP_JOBS: usize = 4 + look::LOOKS;
 const SHARED_JOBS: usize = 5 + 2 * part::PARTS + weapons::WEAPONS.len();
 
 /// All the jobs, the map `first` first.
@@ -209,9 +211,14 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         .chain((0..2 * part::PARTS).map(|k| Job::Part(k / part::PARTS, k % part::PARTS)))
         .chain((0..weapons::WEAPONS.len() as u8).map(Job::Arm));
     let map_jobs = maps.flat_map(|k| {
-        [Job::Floor(k), Job::Outskirts(k), Job::Horizon(k)]
-            .into_iter()
-            .chain((0..look::LOOKS as u8).map(move |l| Job::Look(k, l)))
+        [
+            Job::Floor(k),
+            Job::Outskirts(k),
+            Job::Horizon(k),
+            Job::Marks(k),
+        ]
+        .into_iter()
+        .chain((0..look::LOOKS as u8).map(move |l| Job::Look(k, l)))
     });
     // The first map's own, then what every map needs, then the others.
     let mut first_map: alloc::vec::Vec<Job> = map_jobs.collect();
@@ -232,6 +239,7 @@ impl Three {
             floors: [Up::Not; MAPS.len()],
             outskirts: [Up::Not; MAPS.len()],
             horizons: [Up::Not; MAPS.len()],
+            marks: [Up::Not; MAPS.len()],
             dome: Up::Not,
             parts: [[Up::Not; part::PARTS]; 2],
             arms: [Up::Not; weapons::WEAPONS.len()],
@@ -253,6 +261,7 @@ impl Three {
             Job::Floor(k) => &mut self.floors[k],
             Job::Outskirts(k) => &mut self.outskirts[k],
             Job::Horizon(k) => &mut self.horizons[k],
+            Job::Marks(k) => &mut self.marks[k],
             Job::Look(k, l) => &mut self.looks[k][usize::from(l)],
             Job::Dome => &mut self.dome,
             Job::Part(t, p) => &mut self.parts[t][p],
@@ -269,6 +278,7 @@ impl Three {
             Job::Floor(k) => self.floors[k],
             Job::Outskirts(k) => self.outskirts[k],
             Job::Horizon(k) => self.horizons[k],
+            Job::Marks(k) => self.marks[k],
             Job::Look(k, l) => self.looks[k][usize::from(l)],
             Job::Dome => self.dome,
             Job::Part(t, p) => self.parts[t][p],
@@ -309,6 +319,11 @@ impl Three {
             Job::Horizon(k) => {
                 let map = &MAPS[k];
                 models::horizon(map.theme, models::metres(map.hx), models::metres(map.hy))
+            }
+            Job::Marks(k) => {
+                let z = MAPS[k].zones;
+                let at = |p: (i32, i32)| [models::metres(p.0), models::metres(p.1)];
+                models::markings(k, [at(z[0]), at(z[1])])
             }
             Job::Look(k, l) => {
                 let map = &MAPS[k];
@@ -462,7 +477,7 @@ impl Three {
         })?;
         let mesh = |f: &mut Frame, up: Up, m: Mesh| -> Result<(), VyError> {
             match up.id() {
-                Some(id) => f.mesh(id, &m),
+                Some(id) => put(f, id, &m),
                 None => Ok(()),
             }
         };
@@ -475,6 +490,24 @@ impl Three {
         sky.casts = false;
         sky.receives = false;
         mesh(f, self.dome, sky)?;
+        // The sun, where the light comes from: a disc of light before
+        // the sky.
+        if let Some(id) = self.ball.id() {
+            let d = [w.sun_dir[0] / len, w.sun_dir[1] / len, w.sun_dir[2] / len];
+            let mut sun = Mesh::new(mul(
+                &shift([
+                    eye.at[0] + d[0] * 138.0,
+                    eye.at[1] + d[1] * 138.0,
+                    eye.at[2] + d[2] * 138.0,
+                ]),
+                &sized([5.0, 5.0, 5.0]),
+            ));
+            sun.tint = [2.0, 1.94, 1.7];
+            sun.unlit = true;
+            sun.casts = false;
+            sun.receives = false;
+            put(f, id, &sun)?;
+        }
         let mut out = Mesh::new(Mesh::IDENTITY);
         out.image = Some(ResourceId(w.floor));
         out.tint = [0.82, 0.82, 0.82];
@@ -491,6 +524,12 @@ impl Three {
         floor.casts = false;
         floor.gloss = 0.04;
         mesh(f, self.floors[k], floor)?;
+        // What is painted on it.
+        let mut marks = Mesh::new(Mesh::IDENTITY);
+        marks.tint = [0.92, 0.92, 0.92];
+        marks.casts = false;
+        marks.gloss = 0.03;
+        mesh(f, self.marks[k], marks)?;
         for l in 0..look::LOOKS as u8 {
             let (img, _, tint, gloss) = paint(l);
             let mut m = Mesh::new(Mesh::IDENTITY);
@@ -585,7 +624,7 @@ impl Three {
                 m.unlit = true;
                 m.casts = false;
                 m.receives = false;
-                f.mesh(id, &m)?;
+                put(f, id, &m)?;
             }
             if let Some(id) = self.cube.id() {
                 let mut m = Mesh::new(mul(&shift([at[0], 3.0, at[2]]), &sized([0.07, 6.0, 0.07])));
@@ -593,7 +632,7 @@ impl Three {
                 m.unlit = true;
                 m.casts = false;
                 m.receives = false;
-                f.mesh(id, &m)?;
+                put(f, id, &m)?;
             }
         }
         Ok(())
@@ -624,7 +663,7 @@ impl Three {
                 _ => [0.2, 0.2, 0.22],
             };
             let at = c.nade_at(n, v.room);
-            f.mesh(ball, &plain(at, [0.075, 0.09, 0.075], tint, true))?;
+            put(f, ball, &plain(at, [0.075, 0.09, 0.075], tint, true))?;
         }
         // Smoke: a few big puffs about the middle, grown in half a second
         // and thinned out at the end. From inside one sees the page's
@@ -673,7 +712,7 @@ impl Three {
                 let shade = 0.66 + 0.05 * n.min(4.0) - 0.04 * (n - 2.0).max(0.0);
                 let mut m = plain(at, [s, s * 0.82, s], [shade, shade, shade * 1.02], true);
                 m.receives = true;
-                f.mesh(ball, &m)?;
+                put(f, ball, &m)?;
             }
         }
         for b in &c.blasts {
@@ -689,7 +728,8 @@ impl Three {
                         1.0 - (t - 0.25) / 0.75
                     };
                     let core = 0.3 + 1.9 * swell;
-                    f.mesh(
+                    put(
+                        f,
                         ball,
                         &plain(
                             [b.at[0], b.at[1] + 0.4, b.at[2]],
@@ -700,7 +740,8 @@ impl Three {
                     )?;
                     let smoke = 0.6 + 2.2 * t;
                     let dark = 0.3 - 0.1 * t;
-                    f.mesh(
+                    put(
+                        f,
                         ball,
                         &plain(
                             [b.at[0] + 0.3, b.at[1] + 1.0 + t, b.at[2] - 0.2],
@@ -712,7 +753,7 @@ impl Three {
                 }
                 nade::FLASH if age < 140.0 => {
                     let s = 0.4 + age / 140.0;
-                    f.mesh(ball, &plain(b.at, [s, s, s], [3.0, 3.0, 2.8], false))?;
+                    put(f, ball, &plain(b.at, [s, s, s], [3.0, 3.0, 2.8], false))?;
                 }
                 _ => {}
             }
@@ -783,7 +824,7 @@ impl Three {
             let mut m = Mesh::new(gun);
             m.image = Some(ResourceId(image::METAL));
             m.gloss = 0.5;
-            f.mesh(id, &m)?;
+            put(f, id, &m)?;
             // A flash at its muzzle when it has just fired.
             if flash && weapons::get(wid).magazine > 0 {
                 if let Some(fl) = self.flash.id() {
@@ -792,7 +833,7 @@ impl Three {
                     m.unlit = true;
                     m.casts = false;
                     m.receives = false;
-                    f.mesh(fl, &m)?;
+                    put(f, fl, &m)?;
                 }
             }
         }
@@ -821,7 +862,7 @@ impl Three {
             }
             mesh.gloss = if p == part::HELMET { 0.3 } else { 0.06 };
             mesh.casts = casts;
-            f.mesh(id, &mesh)
+            put(f, id, &mesh)
         };
         for (p, m) in parts {
             draw(*p, m)?;
@@ -905,14 +946,14 @@ impl Three {
                 };
                 m.gloss = 0.3;
                 m.casts = false;
-                f.mesh(id, &m)?;
+                put(f, id, &m)?;
             }
         } else if let Some(id) = self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id() {
             let mut m = Mesh::new(place);
             m.image = Some(ResourceId(image::METAL));
             m.gloss = 0.55;
             m.casts = false;
-            f.mesh(id, &m)?;
+            put(f, id, &m)?;
         }
         if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
             if let Some(fl) = self.flash.id() {
@@ -921,11 +962,30 @@ impl Three {
                 m.unlit = true;
                 m.casts = false;
                 m.receives = false;
-                f.mesh(fl, &m)?;
+                put(f, fl, &m)?;
             }
         }
         Ok(())
     }
+}
+
+/// A mesh as the client takes it: a tint within 0 to 2 a channel and a
+/// gloss within 0 to 1 (SPEC-D.5.4). What is brighter than that is as
+/// bright as can be.
+fn within(m: &Mesh) -> Mesh {
+    let mut m = *m;
+    for c in &mut m.tint {
+        *c = c.clamp(0.0, 2.0);
+    }
+    m.gloss = m.gloss.clamp(0.0, 1.0);
+    m
+}
+
+/// Put a mesh in the frame's list. Everything the page draws in the
+/// world goes through here, so that a colour worked out too bright (the
+/// fire of an explosion, the sun) never costs the frame.
+fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
+    f.mesh(id, &within(m))
 }
 
 /// How weapon `wid` is held.
@@ -991,4 +1051,28 @@ pub fn weapon_name(id: u8) -> &'static str {
 /// Whether figure `i` is a bot, for the score table.
 pub fn is_bot(c: &Client, i: usize) -> bool {
     c.world.fig[i].has(flag::BOT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The client refuses a mesh whose tint is not within 0 to 2 a
+    /// channel or whose gloss is not within 0 to 1 (SPEC-D.5.4), and a
+    /// refused mesh costs the page its frame. The fire of an explosion
+    /// and the light of a blinding grenade are worked out brighter than
+    /// that: what goes into the list is brought within.
+    #[test]
+    fn a_mesh_is_brought_within_what_the_client_takes() {
+        let mut m = Mesh::new(Mesh::IDENTITY);
+        m.tint = [2.2, -0.1, 1.0];
+        m.gloss = 1.4;
+        let w = within(&m);
+        assert_eq!(w.tint, [2.0, 0.0, 1.0]);
+        assert_eq!(w.gloss, 1.0);
+        // What is within is as it was.
+        m.tint = [0.3, 2.0, 0.0];
+        m.gloss = 0.55;
+        assert_eq!(within(&m), m);
+    }
 }

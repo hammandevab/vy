@@ -742,6 +742,15 @@ impl Page {
                 Color::rgba(0x9A, 0xA0, 0xA6, (smoke * 255.0) as u8),
             )?;
         }
+        // An explosion near by: a moment of its light.
+        let glare = c.glare(now, room);
+        if glare > 0.0 {
+            f.rect(
+                Rect::new(0.0, 0.0, ww, wh),
+                0.0,
+                Color::rgba(0xFF, 0xD8, 0x98, (glare * 150.0) as u8),
+            )?;
+        }
         let blind = if alive { c.blinded(room) } else { 0.0 };
         if blind > 0.0 {
             f.rect(
@@ -987,7 +996,7 @@ impl Page {
             return Ok(());
         };
         let attacking = me.team() == w.attack;
-        let pw = 300.0;
+        let pw = 340.0;
         let x = (ww - pw) / 2.0;
         f.rect(Rect::new(x, 62.0, pw, 52.0), 10.0, PANEL)?;
         f.text_centred(
@@ -1002,7 +1011,7 @@ impl Page {
         let most = HOLD as f32 / 1000.0;
         for k in 0..2 {
             let held = c.zone_held(k, now);
-            let bx = x + 14.0 + k as f32 * 142.0;
+            let bx = x + 24.0 + k as f32 * 156.0;
             f.text(bx, 87.0, 0.0, self.s.small, ["A", "B"][k])?;
             let bar = Rect::new(bx + 18.0, 93.0, 82.0, 8.0);
             f.rect(bar, 4.0, Color::rgba(0xFF, 0xFF, 0xFF, 0x30))?;
@@ -1460,7 +1469,7 @@ impl App for Page {
             // round it. (A scene is the first thing in a frame's list.)
             if ready && !self.client.live {
                 let turn = (now.rem_euclid(120_000) as f32) / 120_000.0 * core::f32::consts::TAU;
-                let (far, up) = (30.0f32, 11.0f32);
+                let (far, up) = (33.0f32, 15.0f32);
                 let around = Eye {
                     at: [far * libm::sinf(turn), up, far * libm::cosf(turn)],
                     yaw: turn + core::f32::consts::PI,

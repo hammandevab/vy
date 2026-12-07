@@ -51,4 +51,47 @@ känslighet, ljudstyrka, omvänd mus. Inställningarna sparas (capability `stora
 
 ## Läget
 
-Se `git log` på grenen. Kvar och gjort förs här under arbetets gång.
+Byggt, i den ordning det står i `git log`:
+
+- **Reglerna** (`a7aa6c6`, `34261c7`): `Setup`, värden, zonspelet, granaterna, bottarnas tre
+  nivåer, öppna rum utan värd, trådformatet version 4. Balansen mellan anfall och försvar och
+  rundornas längd är mätta mellan bottar (`arena_rules::sim`): anfallarna vinner 54–58 %, och en
+  runda tar i median 22–25 sekunder. `rounds_of_bots_last_a_while_and_either_side_wins` håller
+  det: median minst 18 sekunder, högst var femte runda under 15.
+- **Sidan** (`10a727f`): startmenyn och pausmenyn (`menu.rs`), Ctrl och Skift, granaterna i
+  butiken, i handen och på skärmen, zonspelets del av skärmen, sju nya ljud, ljudstyrka och omvänd
+  mus.
+- **Bilden och banorna**: det som är målat på marken (linjer, övergångsställen, zonernas
+  bokstäver), solen, sådant som bara syns på varje bana (tredje container, tak, lyktor,
+  skorstenar, balkonger, överliggare, kolonner), blicken som kastas och skärmen som lyser till av
+  en spränggranat nära, och banan bakom startmenyn.
+- **Konformansfallen**: tolv mot sex (`tools/arena_cases.py`).
+
+Tre saker gick fel på vägen och är rättade:
+
+- **En spränggranat som gick av tog bort hela bilden i en dryg kvarts sekund.** Eldens färg var
+  räknad ljusare än 3D-lagret tar emot (en kanal i `tint` får vara högst 2, SPEC-D.5.4), klienten
+  nekade den meshen, och sidan ger upp en frame när något nekas. Samma sak gällde bländgranatens
+  ljus. Inget test såg det: sidans tester ritar inte, och inget konformansfall har en granat som
+  går av (se `docs/EXEMPEL.md`). Jag såg det när jag la till solen på samma sätt och bilden blev
+  blå. Nu går allt sidan ritar i världen genom ett ställe som håller färgerna inom gränsen
+  (`three::put`, `a_mesh_is_brought_within_what_the_client_takes`).
+- **Ringningen i öronen kostade 131 % av en frames budget att räkna fram.** En ton kostar över
+  hundra bränsle per sampel, och ljudet var 1,6 sekunder. Konformansfallen fällde det
+  (SPEC-12.2.4). Ringningen görs nu av en stadig ton som är billig per sampel, inget ljud är längre
+  än en sekund (sidans eget test höll redan den gränsen), och den dyraste framen i något fall är
+  57 % av budgeten.
+- **Butikens tionde rad hette "10"** men köps med tangenten 0.
+
+Kvar som jag vet om:
+
+- **Ingen människa har spelat det.** Menyerna, granaterna och zonspelet är prövade i regler,
+  tester och stillbilder. Hur det känns, och om bottarnas nivåer är lagom, vet ägaren när han har
+  provat.
+- **Rök hindrar bara den som har en ärlig sida.** Rummet skickar var alla är, också bakom rök och
+  väggar; så har det varit sedan v0.5.0 och det står i `docs/multiplayer/README.md`.
+- **De öppna rummens koder är sidans** (`UT1`, `ZON1` ...). Den som skriver en sådan kod under
+  "Eget rum" kommer in i det öppna rummet, eller skapar ett eget rum med det namnet om det inte
+  finns, och då hamnar de som väljer "Spela nu" i ett rum med en värd. Det är ofarligt men inte
+  snyggt; en egen byte för öppna rum i serverns protokoll vore renare och kräver en ändring i
+  `vy-room`.

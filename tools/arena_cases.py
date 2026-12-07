@@ -33,7 +33,7 @@ def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semant
     return "\n".join(out) + "\n"
 
 ENTER = '{kind = "key_down", code = 40, after_frames = 1},'
-JOIN = '{kind = "fetch_done", after_frames = 49},'
+JOIN = '{kind = "fetch_done", after_frames = 50},'
 SYNC = '{kind = "fetch_done", after_frames = 2},'
 def click(x, y, after):
     return [f'{{kind = "pointer_down", x = {x}, y = {y}, after_frames = {after}}},', f'{{kind = "pointer_up", x = {x}, y = {y}, after_frames = 0}},']
@@ -42,7 +42,7 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # servern (docs/multiplayer/README.md), ritat genom 3D-lagret (ABI 1.1) och styrt med låst mus (ABI 1.2,
 # SPEC bilaga E). Sidan börjar i sin startmeny och ber om ett rum först när spelaren väljer det; Enter i
 # menyn är "Spela nu". Under tiden räknar den fram sina modeller, en per frame: när den bana den börjar
-# på går att rita (49 frames) kan den be sin server om rummet. Sedan gör den sina ljud, ett per frame
+# på går att rita (50 frames) kan den be sin server om rummet. Sedan gör den sina ljud, ett per frame
 # (29 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), och de andra banornas modeller;
 # servern bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
@@ -60,27 +60,29 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # skriver om det här blocket när trådformatet eller banorna ändras.
 
 '''
-IN = [ENTER + "  # Enter i startmenyn: spela nu", JOIN + "         # modellerna är byggda efter 49 frames; den femtionde ber om ett rum", SYNC + "          # svaret på första frågan: rummets läge"]
+IN = [ENTER + "  # Enter i startmenyn: spela nu", JOIN + "         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum", SYNC + "          # svaret på första frågan: rummets läge"]
 cases = [
-    case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar", 1280, 800, 52, semantic="arena"),
+    case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar", 1280, 800, 53, semantic="arena"),
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),
-    case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den", 1280, 800, 54,
+    case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den", 1280, 800, 55,
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),
-    case("arena-1280x800@1-kop", "Hamnen i köptiden (frö 3, 2,5 s): startplatsen, butiken öppen med vapen, skydd och granater", 1280, 800, 60, 3, 2500, semantic="arena-kop",
+    case("arena-1280x800@1-kop", "Hamnen i köptiden (frö 3, 2,5 s): startplatsen, butiken öppen med vapen, skydd och granater", 1280, 800, 61, 3, 2500, semantic="arena-kop",
          events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken']),
-    case("arena-1280x800@1-runda", "Hamnen när rundan just börjat (frö 3, 7,2 s): musen låst, blicken längs gården där laget springer ut", 1280, 800, 66, 3, 7200,
+    case("arena-1280x800@1-runda", "Hamnen när rundan just börjat (frö 3, 7,2 s): musen låst, blicken längs gården där laget springer ut", 1280, 800, 67, 3, 7200,
          events=IN + click(640, 400, 2) + ['{kind = "pointer_delta", dx = 3300, dy = 60, after_frames = 1},   # en knapp kvarts varv åt höger']),
-    case("arena-1280x800@1-ruinen", "Ruinen i köptiden med karbin, väst och hjälm (frö 1, 2,5 s): sidan bygger först Hamnens modeller och sina ljud, så Ruinens kommer sist", 1280, 800, 127, 1, 2500, how=["buy"],
-         events=IN + click(640, 400, 69) + ['{kind = "pointer_delta", dx = 2000, dy = -200, after_frames = 1},']),
-    case("arena-1280x800@1-kvarteret", "Kvarteret i köptiden (frö 2, 2,5 s): husen med fönster, laget vid starten", 1280, 800, 111, 2, 2500,
-         events=IN + click(640, 400, 51) + ['{kind = "pointer_delta", dx = -2500, dy = -300, after_frames = 1},']),
-    case("arena-800x600@1-tabell", "Kvarteret (frö 2, 30 s) i ett mindre fönster: Tab under låset visar ställningen (SPEC-E.2.6)", 800, 600, 111, 2, 30000,
-         events=IN + click(400, 300, 51) + ['{kind = "key_down", code = 43, after_frames = 1},  # Tab är sidans medan musen är låst']),
-    case("arena-1280x800@1-zoner", "zonspelet på Hamnen (frö 3, 60 s, andra rundan): spelarens lag försvarar; spelaren ställd vid zon A, som syns som en ring på marken, och B är tagen i 11 s", 1280, 800, 66, 3, 60000, how=["zones", "at:178,130,39000"],
+    case("arena-1280x800@1-ruinen", "Ruinen i köptiden med karbin, väst och hjälm (frö 1, 2,5 s): sidan bygger först Hamnens modeller och sina ljud, så Ruinens kommer sist", 1280, 800, 129, 1, 2500, how=["buy"],
+         events=IN + click(640, 400, 70) + ['{kind = "pointer_delta", dx = 2000, dy = -200, after_frames = 1},']),
+    case("arena-1280x800@1-kvarteret", "Kvarteret i köptiden (frö 2, 2,5 s): husen med fönster, laget vid starten", 1280, 800, 113, 2, 2500,
+         events=IN + click(640, 400, 52) + ['{kind = "pointer_delta", dx = -2500, dy = -300, after_frames = 1},']),
+    case("arena-800x600@1-tabell", "Kvarteret (frö 2, 30 s) i ett mindre fönster: Tab under låset visar ställningen (SPEC-E.2.6)", 800, 600, 113, 2, 30000,
+         events=IN + click(400, 300, 52) + ['{kind = "key_down", code = 43, after_frames = 1},  # Tab är sidans medan musen är låst']),
+    case("arena-1280x800@1-zoner", "zonspelet på Hamnen (frö 7, 35 s): spelarens lag anfaller och har hållit zon A i 13 s; spelaren ställd vid zonen, som syns som en ring på marken", 1280, 800, 67, 7, 35000, how=["zones", "at:178,130,39000"],
          events=IN + click(640, 400, 2) + ['{kind = "pointer_delta", dx = 0, dy = 900, after_frames = 1},      # blicken en bit ner mot marken']),
-    case("arena-1280x800@1-rok", "Hamnen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 82, 3, 9000, how=["nades", "smoke:24576"],
+    case("arena-1280x800@1-rok", "Hamnen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["nades", "smoke:24576"],
          events=IN + click(640, 400, 2) + ['{kind = "key_down", code = 33, after_frames = 1},  # 4 tar spränggranaten']),
-    case("arena-1280x800@1-paus", "pausmenyn (Hamnen, frö 3, 7,2 s): Escape med musen fri; rummets kod, vad det spelar, inställningarna", 1280, 800, 60, 3, 7200, semantic="arena-paus",
+    case("arena-1280x800@1-kast", "Hamnen (frö 3, 6,9 s): rökgranaten i luften en halv sekund efter kastet, bländgranaten i handen", 1280, 800, 67, 3, 6900, how=["nades", "smoke:24576"],
+         events=IN + click(640, 400, 2) + ['{kind = "key_down", code = 34, after_frames = 1},  # 5 tar bländgranaten']),
+    case("arena-1280x800@1-paus", "pausmenyn (Hamnen, frö 3, 7,2 s): Escape med musen fri; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape med musen fri är sidans']),
 ]
 p = f"{ROOT}/conformance/cases.toml"

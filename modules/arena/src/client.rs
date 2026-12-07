@@ -700,6 +700,12 @@ impl Client {
                         kind: h.b,
                         since: now,
                     });
+                    // An explosion near by throws the view.
+                    if h.b == nade::HE {
+                        let near = self.near(at, 12.0, room);
+                        self.punch.0 += 900.0 * near * if h.t % 2 == 0 { 1.0 } else { -1.0 };
+                        self.punch.1 += 1_400.0 * near;
+                    }
                     // Blinded for a while: the ears ring.
                     let mine = self.world.mine;
                     if h.b == nade::FLASH && mine.blind - mine.blind_t > 900 && mine.blind > room {
@@ -801,6 +807,31 @@ impl Client {
             most = most.max(((r - far) / (r * 0.25)).clamp(0.0, 1.0) * grown);
         }
         most
+    }
+
+    /// How near the player's figure is to `at`: 1 there, and 0 from
+    /// `reach` metres on.
+    pub fn near(&self, at: [f32; 3], reach: f32, room: i64) -> f32 {
+        let me = self.my_drawn(room);
+        let far = libm::sqrtf(
+            (me[0] - at[0]) * (me[0] - at[0])
+                + (me[1] + 1.2 - at[1]) * (me[1] + 1.2 - at[1])
+                + (me[2] - at[2]) * (me[2] - at[2]),
+        );
+        (1.0 - far / reach).clamp(0.0, 1.0)
+    }
+
+    /// The light of the explosions near by on the screen, 0 to 1: bright
+    /// at once, and gone in a third of a second.
+    pub fn glare(&self, now: i64, room: i64) -> f32 {
+        self.blasts
+            .iter()
+            .filter(|b| b.kind == nade::HE)
+            .map(|b| {
+                let t = ((now - b.since) as f32 / 320.0).clamp(0.0, 1.0);
+                self.near(b.at, 14.0, room) * (1.0 - t) * (1.0 - t)
+            })
+            .fold(0.0, f32::max)
     }
 
     /// How blinded the player is, 0 to 1: wholly for the first half of
