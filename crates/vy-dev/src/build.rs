@@ -413,7 +413,7 @@ mod tests {
         };
         let v = |minor| AbiVersion { major: 1, minor };
         let own = AbiVersion::CURRENT;
-        assert_eq!(own, v(2), "ABI 1.2 is what this test was written for");
+        assert_eq!(own, v(3), "ABI 1.3 is what this test was written for");
         let sprite = ["dl_begin", "dl_sprite", "dl_end"];
         let plain = ["dl_begin", "dl_image", "dl_end"];
 
@@ -435,6 +435,14 @@ mod tests {
             "{why}"
         );
         assert_eq!(held_to_draft(report(&lock), v(2)), Ok(()));
+        // And sound of 1.3 under a draft that says 1.2.
+        let sound = ["dl_begin", "snd_sample", "snd_play", "dl_end"];
+        let why = held_to_draft(report(&sound), v(2)).unwrap_err();
+        assert!(
+            why.starts_with("import vy::snd_sample is ABI 1.3 but the manifest declares 1.2"),
+            "{why}"
+        );
+        assert_eq!(held_to_draft(report(&sound), v(3)), Ok(()));
         // A problem the ABI check already had is not this check's.
         let mut broken = report(&plain);
         broken
@@ -444,7 +452,7 @@ mod tests {
 
         let newer = held_to_draft(report(&plain), v(own.minor + 1)).unwrap_err();
         assert!(
-            newer.contains("\"abi\": \"1.3\"") && newer.contains("this vy-dev has ABI 1.2"),
+            newer.contains("\"abi\": \"1.4\"") && newer.contains("this vy-dev has ABI 1.3"),
             "{newer}"
         );
         assert!(newer.contains("SPEC-4.3.3"), "{newer}");
