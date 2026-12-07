@@ -42,7 +42,18 @@ pub mod cue {
     pub const IMPACT: usize = 20;
     /// Someone was put out.
     pub const OUT: usize = 21;
-    pub const COUNT: usize = 22;
+    /// A grenade is thrown; one bursts, one blinds, one begins to smoke.
+    pub const THROW: usize = 22;
+    pub const BOOM: usize = 23;
+    pub const POP: usize = 24;
+    pub const HISS: usize = 25;
+    /// A zone is being taken: a tick for those who take it, and a call
+    /// for those who are to stop them.
+    pub const TICK: usize = 26;
+    pub const ALARM: usize = 27;
+    /// The ringing in the ears of one who was blinded.
+    pub const RING: usize = 28;
+    pub const COUNT: usize = 29;
 }
 
 /// Chance, the same every time.
@@ -124,17 +135,50 @@ impl Take {
         }
     }
 
+    /// A tone that stays at `hz` and fades to a 1000th in `fade` seconds,
+    /// from the start: a sine made from its own two last values, which
+    /// costs a fraction of what `tone` does a sample, for the sounds that
+    /// are long.
+    fn steady(&mut self, level: f32, fade: f32, hz: f32) {
+        let k = libm::powf(0.001, 1.0 / (fade * R));
+        let w = TAU * hz / R;
+        let c = 2.0 * libm::cosf(w);
+        let (mut y1, mut y2) = (0.0f32, -libm::sinf(w));
+        let mut e = level;
+        // A few ms to come in, so that it does not click.
+        let rise = ((0.002 * R) as usize).min(self.s.len());
+        let (first, rest) = self.s.split_at_mut(rise);
+        for (i, v) in first.iter_mut().enumerate() {
+            let y = c * y1 - y2;
+            y2 = y1;
+            y1 = y;
+            *v += y * e * (i as f32 / rise as f32);
+            e *= k;
+        }
+        for v in rest {
+            let y = c * y1 - y2;
+            y2 = y1;
+            y1 = y;
+            *v += y * e;
+            e *= k;
+        }
+    }
+
     /// The sound as 16 bits: what is too loud is bent, not cut, and the
     /// last few ms fade out.
     fn done(mut self, loud: f32) -> Vec<i16> {
         let n = self.s.len();
-        let tail = (0.004 * R) as usize;
-        for (i, v) in self.s.iter_mut().enumerate() {
-            let fade = ((n - i) as f32 / tail as f32).min(1.0);
-            let x = *v * loud * fade;
-            *v = x / (1.0 + x.abs());
+        let tail = ((0.004 * R) as usize).min(n);
+        for (i, v) in self.s[n - tail..].iter_mut().enumerate() {
+            *v *= (tail - i) as f32 / tail as f32;
         }
-        self.s.iter().map(|v| (v * 32_000.0) as i16).collect()
+        self.s
+            .iter()
+            .map(|v| {
+                let x = *v * loud;
+                (x / (1.0 + x.abs()) * 32_000.0) as i16
+            })
+            .collect()
     }
 }
 
@@ -339,12 +383,65 @@ pub fn make(k: usize) -> Vec<i16> {
             t.tone(0.005, 0.12, 0.18, 2_600.0, 1_300.0);
             t.done(1.0)
         }
-        _ => {
+        OUT => {
             // Put out: a low fall.
             let mut t = Take::new(0.3);
             t.tone(0.0, 0.7, 0.25, 220.0, 70.0);
             t.noise(67, 0.0, 0.4, 0.1, 100.0, 1_200.0);
             t.done(1.1)
+        }
+        THROW => {
+            // The pin and the swing of an arm.
+            let mut t = Take::new(0.22);
+            t.noise(68, 0.0, 0.5, 0.012, 2_500.0, 9_000.0);
+            t.noise(69, 0.03, 0.35, 0.16, 300.0, 1_800.0);
+            t.done(1.0)
+        }
+        BOOM => {
+            // A crack, a body that falls an octave, and a low tail. (A
+            // sound is made within a frame, with the frame's drawing, so
+            // none is long: a tone costs some hundred fuel a sample, and
+            // no new sound costs more than the old ones did.)
+            let mut t = Take::new(0.7);
+            t.noise(70, 0.0, 1.2, 0.03, 900.0, 9_000.0);
+            t.noise(71, 0.0, 1.1, 0.35, 60.0, 900.0);
+            t.tone(0.0, 0.9, 0.3, 110.0, 38.0);
+            t.noise(72, 0.05, 0.3, 0.5, 40.0, 300.0);
+            t.done(1.5)
+        }
+        POP => {
+            // A sharp bang with a bright ring.
+            let mut t = Take::new(0.45);
+            t.noise(73, 0.0, 1.2, 0.02, 1_500.0, 10_000.0);
+            t.tone(0.0, 0.5, 0.1, 900.0, 300.0);
+            t.tone(0.01, 0.25, 0.4, 3_900.0, 3_700.0);
+            t.done(1.4)
+        }
+        HISS => {
+            // A pop and gas that pours out.
+            let mut t = Take::new(1.0);
+            t.noise(74, 0.0, 0.7, 0.03, 600.0, 5_000.0);
+            t.noise(75, 0.03, 0.4, 0.9, 2_000.0, 8_000.0);
+            t.done(1.0)
+        }
+        TICK => {
+            let mut t = Take::new(0.09);
+            t.tone(0.0, 0.5, 0.07, 1_480.0, 1_480.0);
+            t.done(1.0)
+        }
+        ALARM => {
+            // Two falling calls.
+            let mut t = Take::new(0.5);
+            t.tone(0.0, 0.5, 0.2, 740.0, 560.0);
+            t.tone(0.22, 0.5, 0.25, 740.0, 560.0);
+            t.done(1.0)
+        }
+        _ => {
+            // Ringing: a high tone that dies slowly.
+            let mut t = Take::new(1.0);
+            t.steady(0.45, 0.9, 4_200.0);
+            t.steady(0.15, 0.6, 6_300.0);
+            t.done(1.0)
         }
     }
 }
@@ -362,6 +459,10 @@ pub fn reach(k: usize) -> (f32, f32) {
         RELOAD => (500.0, 5.0),
         IMPACT => (600.0, 7.0),
         OUT => (700.0, 10.0),
+        THROW => (450.0, 5.0),
+        BOOM => (1_000.0, 30.0),
+        POP => (1_000.0, 22.0),
+        HISS => (600.0, 10.0),
         _ => (700.0, 1.0),
     }
 }

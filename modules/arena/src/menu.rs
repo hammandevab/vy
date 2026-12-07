@@ -1,0 +1,654 @@
+//! The start menu and the pause menu: who the player is, what to play
+//! and with whom, and how the mouse and the sound are set.
+//!
+//! The page does not go into a room by itself. The start menu has the
+//! player's name, a game to play at once in an open room, a room of
+//! one's own behind a code to give to friends, and the settings. In a
+//! room, with the mouse free, the same settings are in the pause menu,
+//! with the way out of the room and, for the room's host, what the room
+//! plays. The settings and the name are kept between visits when the
+//! page may keep anything (capability `storage`).
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use arena_rules::maps::MAPS;
+use arena_rules::{mode, Setup, ANY_MAP};
+use vy_sdk::prelude::*;
+use vy_sdk::ui::{Button, Checkbox, Input, Label, Palette, RadioGroup, Slider, TextBox, Theme};
+use vy_sdk::{state_get, state_put};
+
+/// The least and the most turning for a step of the mouse, in 65 536ths
+/// of a turn, and where the slider stands at first.
+pub const SENSE_LEAST: f64 = 0.8;
+pub const SENSE_MOST: f64 = 40.0;
+const SENSE_FIRST: i32 = 44;
+const VOLUME_FIRST: i32 = 80;
+
+/// The key the settings are kept under, and the version of their layout.
+const KEPT: &str = "arena";
+const KEPT_VERSION: u8 = 1;
+
+/// What the player did in a menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Nothing,
+    /// Play at once, in an open room of the chosen game.
+    Play,
+    /// Go into the room with the code in the field, or make one.
+    Room,
+    /// Back into the game.
+    Resume,
+    /// Out of the room.
+    Leave,
+    /// The host's choice of what the room plays.
+    SetUp,
+}
+
+/// Which of the two menus is shown, and what the pause menu knows of the
+/// room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Start,
+    Pause {
+        /// The player is the room's host.
+        host: bool,
+    },
+}
+
+/// Where everything in a menu is.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Places {
+    pub panel: Rect,
+    pub title: Rect,
+    cols: [Rect; 3],
+    name: Rect,
+    name_label: Rect,
+    code: Rect,
+    code_label: Rect,
+    mode: Rect,
+    map: Rect,
+    bots: Rect,
+    play: Rect,
+    room: Rect,
+    resume: Rect,
+    leave: Rect,
+    apply: Rect,
+    sense: Rect,
+    volume: Rect,
+    invert: Rect,
+    keys: Rect,
+}
+
+pub struct Menu {
+    theme: Theme,
+    head: StyleId,
+    title: StyleId,
+    label: StyleId,
+    dim: StyleId,
+    name: TextBox,
+    code: TextBox,
+    mode: RadioGroup,
+    map: RadioGroup,
+    bots: RadioGroup,
+    sense: Slider,
+    volume: Slider,
+    invert: Checkbox,
+    play: Button,
+    room: Button,
+    resume: Button,
+    leave: Button,
+    apply: Button,
+    /// What was last kept, so that it is kept again only when it changed.
+    kept: Vec<u8>,
+}
+
+const PANEL: Color = Color::rgba(0x12, 0x16, 0x22, 0xF0);
+const CARD: Color = Color::rgba(0x1F, 0x22, 0x2B, 0xFF);
+
+/// What is typed as a room's code: its letters and digits, in capitals,
+/// eight at most. (The server takes no other code.)
+pub fn room_code(typed: &str) -> String {
+    typed
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .take(8)
+        .collect()
+}
+
+/// The setup three choices make: the game (0 out, 1 zones), the map (0
+/// for each in turn, then the maps) and the bots (0 none, then easy,
+/// as most people, hard).
+pub fn setup_of(game: usize, map: usize, bots: usize) -> Setup {
+    Setup {
+        mode: if game == 1 { mode::ZONES } else { mode::OUT },
+        map: match map {
+            0 => ANY_MAP,
+            k => (k - 1).min(MAPS.len() - 1) as u8,
+        },
+        bots: (bots.clamp(1, 3) - 1) as u8,
+        fill: bots > 0,
+    }
+}
+
+/// The three choices that make `setup` ([`setup_of`]); a room without
+/// bots shows none whatever level it has.
+pub fn chosen(setup: Setup) -> (usize, usize, usize) {
+    (
+        usize::from(setup.mode == mode::ZONES),
+        if setup.map == ANY_MAP {
+            0
+        } else {
+            (usize::from(setup.map) + 1).min(MAPS.len())
+        },
+        if setup.fill {
+            usize::from(setup.bots.min(2)) + 1
+        } else {
+            0
+        },
+    )
+}
+
+/// Turning for a step of the mouse at step `v` of the slider's hundred:
+/// they go from the least to the most, each as much more than the one
+/// before as the last.
+pub fn sense_of(v: i32) -> f64 {
+    let part = f64::from(v.clamp(1, 100) - 1) / 99.0;
+    SENSE_LEAST * libm::pow(SENSE_MOST / SENSE_LEAST, part)
+}
+
+impl Menu {
+    pub fn new(name: &str) -> Result<Menu, VyError> {
+        let white = Color::rgb(0xFF, 0xFF, 0xFF);
+        let mut menu = Menu {
+            theme: Theme::custom(Palette::DARK, Font::Sans, 15.0)?,
+            head: text_style(Font::Sans, 44.0, 800, white)?,
+            title: text_style(Font::Sans, 18.0, 700, white)?,
+            label: text_style(Font::Sans, 13.0, 600, Color::rgb(0xB8, 0xC0, 0xD4))?,
+            dim: text_style(Font::Sans, 13.0, 400, Color::rgb(0x9C, 0xA4, 0xBC))?,
+            name: TextBox::new(-1).with_max_len(12).with_text(name),
+            code: TextBox::new(-2).with_max_len(8),
+            mode: RadioGroup::new(-10, 2, 0),
+            map: RadioGroup::new(-20, 1 + MAPS.len(), 0),
+            bots: RadioGroup::new(-30, 4, 2),
+            sense: Slider::new(-40, 1, 100, SENSE_FIRST),
+            volume: Slider::new(-41, 0, 100, VOLUME_FIRST).with_step(5),
+            invert: Checkbox::new(-42, false),
+            play: Button::new(-3),
+            room: Button::secondary(-4),
+            resume: Button::new(-5),
+            leave: Button::secondary(-6),
+            apply: Button::secondary(-7),
+            kept: Vec::new(),
+        };
+        menu.load();
+        Ok(menu)
+    }
+
+    /// The player's name, as typed; the room keeps what a name may be.
+    pub fn name(&self) -> &str {
+        self.name.text().trim()
+    }
+
+    /// The code in the field as a room's code ([`room_code`]).
+    pub fn code(&self) -> String {
+        room_code(self.code.text())
+    }
+
+    pub fn set_code(&mut self, code: &str) {
+        self.code.set_text(code);
+    }
+
+    /// The game chosen.
+    pub fn game(&self) -> u8 {
+        if self.mode.selected == 1 {
+            mode::ZONES
+        } else {
+            mode::OUT
+        }
+    }
+
+    /// What a room of the player's own is to play: the game, the map
+    /// and the bots chosen.
+    pub fn setup(&self) -> Setup {
+        setup_of(self.mode.selected, self.map.selected, self.bots.selected)
+    }
+
+    /// Show `setup` as what is chosen: what the room plays, when the
+    /// pause menu opens.
+    pub fn show_setup(&mut self, setup: Setup) {
+        (self.mode.selected, self.map.selected, self.bots.selected) = chosen(setup);
+    }
+
+    /// Turning for a step of the mouse ([`sense_of`]).
+    pub fn sense(&self) -> f64 {
+        sense_of(self.sense.value())
+    }
+
+    /// A step quicker or slower, from the keys.
+    pub fn sense_step(&mut self, up: bool) {
+        let v = self.sense.value() + if up { 3 } else { -3 };
+        self.sense.set_value(v.clamp(1, 100));
+    }
+
+    pub fn sense_shown(&self) -> i32 {
+        self.sense.value()
+    }
+
+    /// How loud the game is, 0 to 1.
+    pub fn volume(&self) -> f32 {
+        self.volume.value() as f32 / 100.0
+    }
+
+    /// Whether the mouse looks up when it is pulled back.
+    pub fn inverted(&self) -> bool {
+        self.invert.checked
+    }
+
+    /// Whether the player is writing in one of the fields.
+    pub fn writing(&self) -> bool {
+        self.name.focused() || self.code.focused()
+    }
+
+    fn blob(&self) -> Vec<u8> {
+        let mut b = alloc::vec![
+            KEPT_VERSION,
+            self.sense.value() as u8,
+            self.volume.value() as u8,
+            u8::from(self.invert.checked),
+            self.mode.selected as u8,
+            self.map.selected as u8,
+            self.bots.selected as u8,
+        ];
+        let name = self.name.text().as_bytes();
+        b.push(name.len().min(48) as u8);
+        b.extend_from_slice(&name[..name.len().min(48)]);
+        b
+    }
+
+    /// Take up what was kept at an earlier visit, if anything was.
+    fn load(&mut self) {
+        let mut b = [0u8; 64];
+        let Ok(n) = state_get(KEPT, &mut b) else {
+            return;
+        };
+        let b = &b[..n.min(64)];
+        if b.len() < 8 || b[0] != KEPT_VERSION {
+            return;
+        }
+        self.sense.set_value(i32::from(b[1]).clamp(1, 100));
+        self.volume.set_value(i32::from(b[2]).clamp(0, 100));
+        self.invert.checked = b[3] != 0;
+        self.mode.selected = usize::from(b[4]).min(1);
+        self.map.selected = usize::from(b[5]).min(MAPS.len());
+        self.bots.selected = usize::from(b[6]).min(3);
+        let len = usize::from(b[7]).min(b.len() - 8);
+        if let Ok(name) = core::str::from_utf8(&b[8..8 + len]) {
+            if !name.trim().is_empty() {
+                self.name.set_text(name);
+            }
+        }
+        self.kept = self.blob();
+    }
+
+    /// Keep the settings and the name, if they have changed and the page
+    /// may keep anything.
+    pub fn keep(&mut self) {
+        let b = self.blob();
+        if b != self.kept {
+            let _ = state_put(KEPT, &b);
+            self.kept = b;
+        }
+    }
+
+    /// Where everything is in a window of `ww` by `wh`.
+    pub fn places(&self, ww: f32, wh: f32, shown: Shown) -> Places {
+        let start = shown == Shown::Start;
+        let pw = (ww - 24.0).clamp(300.0, 940.0);
+        let ph = (wh - 24.0).clamp(300.0, if start { 540.0 } else { 470.0 });
+        let panel = Rect::new((ww - pw) / 2.0, (wh - ph) / 2.0, pw, ph);
+        let pad = 20.0;
+        let gap = 18.0;
+        let top = panel.y + if start { 84.0 } else { 62.0 };
+        let cw = (pw - 2.0 * pad - 2.0 * gap) / 3.0;
+        let ch = panel.y + ph - 76.0 - top;
+        let col = |k: usize| Rect::new(panel.x + pad + k as f32 * (cw + gap), top, cw, ch);
+        let cols = [col(0), col(1), col(2)];
+        // Inside a column: a title, then rows.
+        let row = |c: Rect, y: f32, h: f32| Rect::new(c.x + 12.0, c.y + y, c.w - 24.0, h);
+        let radio = 26.0;
+        let (a, b, c) = (cols[0], cols[1], cols[2]);
+        let mut p = Places {
+            panel,
+            title: Rect::new(panel.x, panel.y + 14.0, pw, if start { 54.0 } else { 34.0 }),
+            cols,
+            sense: row(c, 62.0, 30.0),
+            volume: row(c, 124.0, 30.0),
+            invert: row(c, 166.0, 26.0),
+            keys: Rect::new(panel.x + pad, panel.y + ph - 66.0, pw - 2.0 * pad, 56.0),
+            ..Places::default()
+        };
+        if start {
+            p.name_label = row(a, 40.0, 18.0);
+            p.name = row(a, 60.0, 34.0);
+            p.mode = row(a, 130.0, 2.0 * radio);
+            p.play = row(a, ch - 58.0, 46.0);
+            p.code_label = row(b, 40.0, 18.0);
+            p.code = row(b, 60.0, 34.0);
+            p.map = row(b, 130.0, (1 + MAPS.len()) as f32 * radio);
+            p.map.w = (b.w - 24.0) * 0.56 - 6.0;
+            p.bots = Rect::new(
+                p.map.x + p.map.w + 6.0,
+                b.y + 130.0,
+                (b.w - 24.0) * 0.44,
+                4.0 * radio,
+            );
+            p.room = row(b, ch - 58.0, 46.0);
+        } else {
+            p.resume = row(a, 44.0, 46.0);
+            p.leave = row(a, 100.0, 38.0);
+            p.mode = row(b, 62.0, 2.0 * radio);
+            p.map = row(
+                b,
+                62.0 + 2.0 * radio + 10.0,
+                (1 + MAPS.len()) as f32 * radio,
+            );
+            p.map.w = (b.w - 24.0) * 0.56 - 6.0;
+            p.bots = Rect::new(
+                p.map.x + p.map.w + 6.0,
+                b.y + 62.0 + 2.0 * radio + 10.0,
+                (b.w - 24.0) * 0.44,
+                4.0 * radio,
+            );
+            p.apply = row(b, ch - 50.0, 38.0);
+        }
+        p
+    }
+
+    /// Whether `(x, y)` is in the menu's panel.
+    pub fn over(&self, p: &Places, x: f32, y: f32) -> bool {
+        p.panel.contains(x, y)
+    }
+
+    /// Hand `event` to the menu; what the player did with it.
+    pub fn event(&mut self, ui: &mut Input<'_>, p: &Places, shown: Shown) -> Act {
+        let t = &self.theme;
+        let mut act = Act::Nothing;
+        match shown {
+            Shown::Start => {
+                if self.name.event(ui, p.name, t).activated() {
+                    act = Act::Play;
+                }
+                if self.code.event(ui, p.code, t).activated() {
+                    act = Act::Room;
+                }
+                self.mode.event(ui, p.mode, t);
+                self.map.event(ui, p.map, t);
+                self.bots.event(ui, p.bots, t);
+                if self.play.event(ui, p.play, t).activated() {
+                    act = Act::Play;
+                }
+                if self.room.event(ui, p.room, t).activated() {
+                    act = Act::Room;
+                }
+            }
+            Shown::Pause { host } => {
+                if self.resume.event(ui, p.resume, t).activated() {
+                    act = Act::Resume;
+                }
+                if self.leave.event(ui, p.leave, t).activated() {
+                    act = Act::Leave;
+                }
+                if host {
+                    self.mode.event(ui, p.mode, t);
+                    self.map.event(ui, p.map, t);
+                    self.bots.event(ui, p.bots, t);
+                    if self.apply.event(ui, p.apply, t).activated() {
+                        act = Act::SetUp;
+                    }
+                }
+            }
+        }
+        self.sense.event(ui, p.sense, t);
+        self.volume.event(ui, p.volume, t);
+        self.invert.event(ui, p.invert, t);
+        act
+    }
+
+    /// Draw the menu. `said` is a line for the player (why the page is
+    /// not in a room, or what it is doing), `code` the room's code and
+    /// `plays` what the room plays, for one who is not its host.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        f: &mut Frame,
+        p: &Places,
+        shown: Shown,
+        said: &str,
+        code: &str,
+        plays: Setup,
+        no_lock: bool,
+    ) -> Result<(), VyError> {
+        let t = &self.theme;
+        f.rect(p.panel, 16.0, PANEL)?;
+        for c in p.cols {
+            f.rect(c, 10.0, CARD)?;
+        }
+        let head = |f: &mut Frame, c: Rect, text: &str| {
+            f.text(c.x + 12.0, c.y + 10.0, 0.0, self.title, text)
+        };
+        let label = |f: &mut Frame, r: Rect, text: &str| f.text(r.x, r.y, 0.0, self.label, text);
+        let maps: Vec<&str> = core::iter::once("Alla banor")
+            .chain(MAPS.iter().map(|m| m.name))
+            .collect();
+        let bots = ["Inga", "Lätta", "Medel", "Svåra"];
+        let games = ["Utslagning", "Zoner"];
+        // What the chosen game is, in a few lines.
+        let about = if self.mode.selected == 1 {
+            "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Ett lag som slås ut har förlorat rundan."
+        } else {
+            "Två lag om fem. Laget som slår ut det andra vinner rundan."
+        };
+        let (a, b, c) = (p.cols[0], p.cols[1], p.cols[2]);
+        match shown {
+            Shown::Start => {
+                f.text_centred(p.title, self.head, "Arena")?;
+                head(f, a, "Spela")?;
+                label(f, p.name_label, "Namn")?;
+                self.name
+                    .draw(f, p.name, t, Label::hidden("Namn"), "Ditt namn")?;
+                label(f, Rect::new(p.mode.x, p.mode.y - 22.0, 0.0, 0.0), "Spel")?;
+                self.mode.draw(f, p.mode, t, &games)?;
+                f.text(
+                    p.mode.x,
+                    p.mode.y + p.mode.h + 10.0,
+                    p.mode.w,
+                    self.dim,
+                    about,
+                )?;
+                self.play.draw(f, p.play, t, "Spela nu")?;
+                head(f, b, "Eget rum")?;
+                label(f, p.code_label, "Rumskod (tom ger en ny)")?;
+                self.code
+                    .draw(f, p.code, t, Label::hidden("Rumskod"), "t.ex. KATT")?;
+                label(f, Rect::new(p.map.x, p.map.y - 22.0, 0.0, 0.0), "Bana")?;
+                self.map.draw(f, p.map, t, &maps)?;
+                label(f, Rect::new(p.bots.x, p.bots.y - 22.0, 0.0, 0.0), "Bottar")?;
+                self.bots.draw(f, p.bots, t, &bots)?;
+                self.room.draw(f, p.room, t, "Gå med eller skapa")?;
+            }
+            Shown::Pause { host } => {
+                f.text_centred(p.title, self.title, "Paus")?;
+                head(f, a, "Rummet")?;
+                self.resume.draw(f, p.resume, t, "Fortsätt")?;
+                self.leave.draw(f, p.leave, t, "Lämna rummet")?;
+                if !code.is_empty() {
+                    f.text(
+                        a.x + 12.0,
+                        p.leave.y + 52.0,
+                        0.0,
+                        self.label,
+                        &format!("Rumskod: {code}"),
+                    )?;
+                    f.text(
+                        a.x + 12.0,
+                        p.leave.y + 72.0,
+                        a.w - 24.0,
+                        self.dim,
+                        "Ge koden till den du vill spela med.",
+                    )?;
+                }
+                head(f, b, "Rummet spelar")?;
+                if host {
+                    self.mode.draw(f, p.mode, t, &games)?;
+                    self.map.draw(f, p.map, t, &maps)?;
+                    self.bots.draw(f, p.bots, t, &bots)?;
+                    self.apply.draw(f, p.apply, t, "Byt (ny match)")?;
+                } else {
+                    let lines = [
+                        format!("Spel: {}", games[usize::from(plays.mode == mode::ZONES)]),
+                        format!(
+                            "Bana: {}",
+                            if plays.map == ANY_MAP {
+                                maps[0]
+                            } else {
+                                MAPS[usize::from(plays.map) % MAPS.len()].name
+                            }
+                        ),
+                        format!(
+                            "Bottar: {}",
+                            if plays.fill {
+                                bots[usize::from(plays.bots.min(2)) + 1]
+                            } else {
+                                bots[0]
+                            }
+                        ),
+                        String::from("Värden bestämmer."),
+                    ];
+                    for (k, line) in lines.iter().enumerate() {
+                        f.text(
+                            b.x + 12.0,
+                            b.y + 46.0 + k as f32 * 24.0,
+                            b.w - 24.0,
+                            if k < 3 { self.theme.text } else { self.dim },
+                            line,
+                        )?;
+                    }
+                }
+            }
+        }
+        head(f, c, "Inställningar")?;
+        label(
+            f,
+            Rect::new(p.sense.x, p.sense.y - 20.0, 0.0, 0.0),
+            "Musens känslighet",
+        )?;
+        self.sense.draw(f, p.sense, t, "Musens känslighet")?;
+        label(
+            f,
+            Rect::new(p.volume.x, p.volume.y - 20.0, 0.0, 0.0),
+            "Ljudstyrka",
+        )?;
+        self.volume.draw(f, p.volume, t, "Ljudstyrka")?;
+        self.invert.draw(f, p.invert, t, "Omvänd mus")?;
+        // The keys, and what the page has to say.
+        let keys: [&str; 3] = if no_lock {
+            [
+                "Musen kan inte låsas här: piltangenterna vrider och F skjuter.",
+                "W A S D går · mellanslag hoppar · C duckar · Skift smyger · R laddar · B köper",
+                "4 5 6 granater · Tab ställningen · Escape pausar",
+            ]
+        } else {
+            [
+                "Musen vrider, vänster knapp skjuter eller kastar, höger siktar.",
+                "W A S D går · mellanslag hoppar · Ctrl duckar · Skift smyger · R laddar · B köper",
+                "1 2 3 vapen · 4 5 6 granater · Tab ställningen · Escape släpper musen",
+            ]
+        };
+        let said_h = if said.is_empty() { 0.0 } else { 20.0 };
+        if !said.is_empty() {
+            f.text_centred(
+                Rect::new(p.keys.x, p.keys.y - 4.0, p.keys.w, 18.0),
+                self.label,
+                said,
+            )?;
+        }
+        for (k, line) in keys.iter().enumerate() {
+            if said_h > 0.0 && k == 2 {
+                break;
+            }
+            f.text_centred(
+                Rect::new(
+                    p.keys.x,
+                    p.keys.y + said_h + k as f32 * 18.0,
+                    p.keys.w,
+                    16.0,
+                ),
+                self.dim,
+                line,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A room's code is what the server takes: letters and digits in
+    /// capitals, eight at most, whatever was typed.
+    #[test]
+    fn a_code_is_letters_and_digits_in_capitals() {
+        assert_eq!(room_code("katt 12!"), "KATT12");
+        assert_eq!(room_code("  "), "");
+        assert_eq!(room_code("räven"), "RVEN");
+        assert_eq!(room_code("abcdefghijk"), "ABCDEFGH");
+    }
+
+    /// Every choice in the menu is a setup the rules take as it is, and
+    /// shows as the same choice again.
+    #[test]
+    fn the_choices_make_a_setup_and_a_setup_shows_as_the_choices() {
+        for game in 0..2 {
+            for map in 0..=MAPS.len() {
+                for bots in 0..4 {
+                    let setup = setup_of(game, map, bots);
+                    assert_eq!(setup, setup.clean(), "{game} {map} {bots}");
+                    // Without bots their level is not a choice.
+                    let back = chosen(setup);
+                    assert_eq!(back, (game, map, bots), "{setup:?}");
+                }
+            }
+        }
+        assert_eq!(setup_of(1, 0, 2).mode, mode::ZONES);
+        assert_eq!(
+            setup_of(0, 0, 0),
+            Setup {
+                fill: false,
+                bots: 0,
+                ..Setup::DEFAULT
+            }
+        );
+        assert_eq!(setup_of(0, 0, 2), Setup::DEFAULT);
+        assert_eq!(chosen(Setup::DEFAULT), (0, 0, 2));
+    }
+
+    /// The slider's steps go from the least turning to the most, each
+    /// more than the one before, and it begins near where the game's
+    /// mouse always was (4.5).
+    #[test]
+    fn the_mouse_is_quicker_step_by_step() {
+        assert!((sense_of(1) - SENSE_LEAST).abs() < 1e-9);
+        assert!((sense_of(100) - SENSE_MOST).abs() < 1e-6);
+        for v in 1..100 {
+            assert!(sense_of(v + 1) > sense_of(v) * 1.03);
+        }
+        assert!(
+            (sense_of(SENSE_FIRST) - 4.5).abs() < 0.3,
+            "{}",
+            sense_of(SENSE_FIRST)
+        );
+    }
+}

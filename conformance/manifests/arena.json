@@ -5,7 +5,7 @@
   "lang": "sv",
   "memory_max": 192,
   "published": "2026-12-06",
-  "capabilities": {"net": {"origins": ["http://localhost:8080"]}},
+  "capabilities": {"ime": {}, "net": {"origins": ["http://localhost:8080"]}, "storage": {"quota_kb": 1}},
   "resources": [
     {"path": "../../modules/arena/res/asphalt.png", "mime": "image/png", "w": 256, "h": 256},
     {"path": "../../modules/arena/res/cobble.png", "mime": "image/png", "w": 256, "h": 256},

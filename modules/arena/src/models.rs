@@ -1031,6 +1031,68 @@ pub fn cube() -> Model {
     m
 }
 
+/// A ball of radius one about nothing: a grenade, a puff of smoke and a
+/// burst are this, sized and tinted.
+pub fn sphere() -> Model {
+    let mut m = Model::new();
+    ball(&mut m, [0.0, 0.0, 0.0], 1.0, 12, WHITE);
+    m
+}
+
+/// A zone's mark on the ground: a flat ring of radius one, a sixteenth
+/// wide, with a short kerb standing on its outside so that it is seen
+/// from along the ground too.
+pub fn zone_ring() -> Model {
+    let mut m = Model::new();
+    let n = 40;
+    let (inner, outer, high) = (0.94, 1.0, 0.035);
+    for k in 0..n {
+        let a0 = k as f32 / n as f32 * TAU;
+        let a1 = (k + 1) as f32 / n as f32 * TAU;
+        let at = |a: f32, r: f32, y: f32| [sin(a) * r, y, cos(a) * r];
+        // The flat of it, facing up.
+        face(
+            &mut m,
+            [
+                at(a0, inner, high),
+                at(a0, outer, high),
+                at(a1, outer, high),
+                at(a1, inner, high),
+            ],
+            [0.0, 1.0, 0.0],
+            [[0.0, 0.0]; 4],
+            WHITE,
+        );
+        // The kerb, outwards and inwards.
+        let mid = (a0 + a1) / 2.0;
+        face(
+            &mut m,
+            [
+                at(a0, outer, 0.0),
+                at(a1, outer, 0.0),
+                at(a1, outer, high),
+                at(a0, outer, high),
+            ],
+            [sin(mid), 0.0, cos(mid)],
+            [[0.0, 0.0]; 4],
+            WHITE,
+        );
+        face(
+            &mut m,
+            [
+                at(a1, inner, 0.0),
+                at(a0, inner, 0.0),
+                at(a0, inner, high),
+                at(a1, inner, high),
+            ],
+            [-sin(mid), 0.0, -cos(mid)],
+            [[0.0, 0.0]; 4],
+            WHITE,
+        );
+    }
+    m
+}
+
 /// A flash at a muzzle: three crossed blades of light along +z.
 pub fn flash() -> Model {
     let mut m = Model::new();

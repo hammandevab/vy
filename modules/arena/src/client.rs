@@ -26,7 +26,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use arena_rules::geo::{Body, Ground, Want, M, P};
 use arena_rules::wire::{self, flag, FigureView, World};
-use arena_rules::{hap, maps, newer, shot, trig, want_of, weapons, Input, Phase, NOBODY, SLOTS};
+use arena_rules::{
+    hap, maps, mode, nade, newer, shot, trig, want_of, weapons, Input, Phase, Setup, NOBODY, SLOTS,
+};
 
 /// How long a line of the feed shows, in ms.
 pub const FEED_MS: i64 = 6_000;
@@ -92,6 +94,18 @@ pub struct Cue {
 /// A figure runs at least this fast, in metres a second, for its steps
 /// to be heard: one that sneaks or ducks goes quietly.
 const LOUD_STEPS: f32 = 2.9;
+
+/// A grenade that went off, for the page to show: where, which kind
+/// (`arena_rules::nade`), and when.
+#[derive(Clone, Copy, Debug)]
+pub struct Blast {
+    pub at: [f32; 3],
+    pub kind: u8,
+    pub since: i64,
+}
+
+/// How long a burst and a flash are shown.
+pub const BLAST_MS: i64 = 420;
 
 /// How a figure moves, for how it is drawn: worked out once a frame from
 /// where it is drawn.
@@ -218,6 +232,14 @@ pub struct Client {
     /// Which figures were reloading at the last answer, and the
     /// player's money then.
     reloading: [bool; SLOTS],
+    /// Grenades that went off a moment ago, and when the player last
+    /// threw one.
+    pub blasts: Vec<Blast>,
+    pub threw_at: i64,
+    /// The zones as last heard: whether each was being taken, and when
+    /// the tick or the call for one was last played.
+    zone_was: [bool; 2],
+    zone_cue: i64,
     money: u16,
 }
 
@@ -283,6 +305,10 @@ impl Client {
             message: None,
             cues: Vec::new(),
             reloading: [false; SLOTS],
+            blasts: Vec::new(),
+            threw_at: i64::MIN / 2,
+            zone_was: [false; 2],
+            zone_cue: i64::MIN / 2,
             money: 0,
         }
     }
@@ -334,6 +360,31 @@ impl Client {
         }
     }
 
+    /// The grenade in the player's hand, if that is what is there.
+    pub fn nade_in_hand(&self) -> Option<u8> {
+        let k = self.hand.checked_sub(nade::SLOT)?;
+        (usize::from(k) < nade::KINDS).then_some(k)
+    }
+
+    /// Whether the player carries grenade `k`, as the room last said.
+    pub fn has_nade(&self, k: u8) -> bool {
+        self.world
+            .mine
+            .nades
+            .get(usize::from(k))
+            .is_some_and(|n| *n > 0)
+    }
+
+    /// The host says what the room is to play.
+    pub fn set_up(&mut self, setup: Setup) {
+        self.push(|seq| Input::Setup { seq, setup });
+    }
+
+    /// Whether the player is the room's host.
+    pub fn hosts(&self) -> bool {
+        self.live && self.world.host == self.you
+    }
+
     fn push(&mut self, make: impl FnOnce(u16) -> Input) {
         self.seq = self.seq.wrapping_add(1);
         let input = make(self.seq);
@@ -381,7 +432,8 @@ impl Client {
                 | Input::Reload { seq }
                 | Input::Hand { seq, .. }
                 | Input::Scope { seq, .. }
-                | Input::Buy { seq, .. } => seq,
+                | Input::Buy { seq, .. }
+                | Input::Setup { seq, .. } => seq,
                 Input::Aim { .. } => return false,
             };
             newer(seq, ack)
@@ -607,8 +659,21 @@ impl Client {
                         };
                         self.cue(kind, None, 1.0);
                     }
-                    let text = match h.a {
-                        0 | 1 => format!("{} vann rundan", TEAMS[usize::from(h.a)]),
+                    // Who won, and in the zone game how: by holding a
+                    // zone (2) or by keeping them until the time was
+                    // out (1).
+                    let zones = self.world.setup.mode == arena_rules::mode::ZONES;
+                    let text = match (h.a, h.b) {
+                        (0 | 1, 2) => {
+                            format!("{} höll zonen och vann rundan", TEAMS[usize::from(h.a)])
+                        }
+                        (0 | 1, 1) if zones => {
+                            format!(
+                                "Tiden är ute: {} försvarade zonerna",
+                                TEAMS[usize::from(h.a)]
+                            )
+                        }
+                        (0 | 1, _) => format!("{} vann rundan", TEAMS[usize::from(h.a)]),
                         _ => String::from("Ingen vann rundan"),
                     };
                     self.message = Some((text, now));
@@ -620,6 +685,30 @@ impl Client {
                     };
                     self.message = Some((text, now));
                 }
+                hap::THROW if h.a != self.you => {
+                    self.cue(crate::sound::cue::THROW, Some(at), 1.0);
+                }
+                hap::BANG => {
+                    let kind = match h.b {
+                        nade::HE => crate::sound::cue::BOOM,
+                        nade::FLASH => crate::sound::cue::POP,
+                        _ => crate::sound::cue::HISS,
+                    };
+                    self.cue(kind, Some(at), 1.0);
+                    self.blasts.push(Blast {
+                        at,
+                        kind: h.b,
+                        since: now,
+                    });
+                    // Blinded for a while: the ears ring.
+                    let mine = self.world.mine;
+                    if h.b == nade::FLASH && mine.blind - mine.blind_t > 900 && mine.blind > room {
+                        self.cue(crate::sound::cue::RING, None, 0.8);
+                    }
+                }
+                hap::SETUP => {
+                    self.message = Some((String::from("Värden har bytt spel: ny match"), now));
+                }
                 _ => {}
             }
         }
@@ -627,6 +716,112 @@ impl Client {
             let extra = self.feed.len() - 6;
             self.feed.drain(..extra);
         }
+        self.blasts.retain(|b| now - b.since < BLAST_MS);
+        self.zones_heard(now);
+    }
+
+    /// The zone game's sounds: a tick each second for those who take a
+    /// zone, and a call for those who defend when one begins to be
+    /// taken, and again every few seconds while it is.
+    fn zones_heard(&mut self, now: i64) {
+        let w = &self.world;
+        let on = w.setup.mode == mode::ZONES && w.phase == Phase::Play;
+        let up = if on { w.zone_up } else { [false; 2] };
+        let Some(team) = self.me().map(|f| f.team()) else {
+            self.zone_was = up;
+            return;
+        };
+        let any = up[0] || up[1];
+        let began = (up[0] && !self.zone_was[0]) || (up[1] && !self.zone_was[1]);
+        self.zone_was = up;
+        if !any {
+            return;
+        }
+        if team == self.world.attack {
+            if now - self.zone_cue >= 1_000 {
+                self.zone_cue = now;
+                self.cue(crate::sound::cue::TICK, None, 0.6);
+            }
+        } else if began || now - self.zone_cue >= 4_000 {
+            self.zone_cue = now;
+            self.cue(crate::sound::cue::ALARM, None, 0.8);
+        }
+    }
+
+    /// Where grenade `n` is at the room's time `room`: its flight taken
+    /// on from where the room last said it was, by the room's own rule
+    /// (`nade::step`), and the way between two beats gone straight.
+    pub fn nade_at(&self, n: &nade::Nade, room: i64) -> [f32; 3] {
+        let place = |p: (i32, i32, i32)| [m(i64::from(p.0)), m(i64::from(p.2)), m(i64::from(p.1))];
+        if n.step_at == i64::MAX {
+            return place(n.p);
+        }
+        let ground = self.ground();
+        let (mut p, mut v, mut at) = (n.p, n.v, n.step_at);
+        // No further than a second on: an answer that is that late says
+        // more than the page can make up.
+        for _ in 0..50 {
+            if at > room {
+                break;
+            }
+            if nade::step(&ground, &mut p, &mut v) {
+                return place(p);
+            }
+            at += nade::BEAT;
+        }
+        let (mut q, mut w) = (p, v);
+        nade::step(&ground, &mut q, &mut w);
+        let part = (1.0 - (at - room) as f32 / nade::BEAT as f32).clamp(0.0, 1.0);
+        let (a, b) = (place(p), place(q));
+        [
+            a[0] + (b[0] - a[0]) * part,
+            a[1] + (b[1] - a[1]) * part,
+            a[2] + (b[2] - a[2]) * part,
+        ]
+    }
+
+    /// How much of the view smoke takes, 0 to 1, for an eye at `eye`: all
+    /// of it well inside a cloud, and none outside.
+    pub fn smoke_over(&self, eye: [f32; 3], room: i64) -> f32 {
+        let r = m(i64::from(nade::CLOUD_R));
+        let mut most = 0.0f32;
+        for c in self.world.clouds.iter().filter(|c| c.until > room) {
+            let mid = [
+                m(i64::from(c.p.0)),
+                m(i64::from(c.p.2)),
+                m(i64::from(c.p.1)),
+            ];
+            let far = libm::sqrtf(
+                (eye[0] - mid[0]) * (eye[0] - mid[0])
+                    + (eye[1] - mid[1]) * (eye[1] - mid[1])
+                    + (eye[2] - mid[2]) * (eye[2] - mid[2]),
+            );
+            let grown = ((room - c.t0) as f32 / 500.0).min(1.0)
+                * ((c.until - room) as f32 / 1_500.0).min(1.0);
+            most = most.max(((r - far) / (r * 0.25)).clamp(0.0, 1.0) * grown);
+        }
+        most
+    }
+
+    /// How blinded the player is, 0 to 1: wholly for the first half of
+    /// the time, and then less and less.
+    pub fn blinded(&self, room: i64) -> f32 {
+        let mine = &self.world.mine;
+        if room >= mine.blind || mine.blind <= mine.blind_t {
+            return 0.0;
+        }
+        let left = (mine.blind - room) as f32 / (mine.blind - mine.blind_t) as f32;
+        (left * 2.0).min(1.0)
+    }
+
+    /// The seconds zone `k` has been held, as the page shows them: what
+    /// the room last said, and what has been added to it since if it was
+    /// being taken then.
+    pub fn zone_held(&self, k: usize, now: i64) -> f32 {
+        let w = &self.world;
+        let since = (self.room_now(now) - w.now).clamp(0, 500) as f32;
+        let ms = w.zone[k] as f32 + if w.zone_up[k] { since } else { 0.0 };
+        (ms / 1000.0).min(arena_rules::HOLD as f32 / 1000.0)
     }
 
     fn mark(&mut self, at: [f32; 3], blood: bool, now: i64) {
@@ -1015,6 +1210,29 @@ impl Client {
             self.pulled = false;
             return false;
         }
+        if self.nade_in_hand().is_some() {
+            // A grenade in hand is thrown, once the hand has it: the
+            // room throws it where the player looks, and the weapon is
+            // in hand again.
+            if !self.pulled || room < self.ready {
+                return false;
+            }
+            self.pulled = false;
+            let (yaw, pitch) = self.aim();
+            self.push(|seq| Input::Shot {
+                seq,
+                t: room,
+                yaw,
+                pitch,
+            });
+            self.cue(crate::sound::cue::THROW, None, 1.0);
+            self.threw_at = now;
+            let long = self.me().is_some_and(|f| f.primary != weapons::NONE);
+            self.hand = if long { 0 } else { 1 };
+            self.ready = room + i64::from(weapons::get(self.weapon()).draw);
+            self.moving_again(now);
+            return true;
+        }
         let wid = self.weapon();
         let w = *weapons::get(wid);
         if !(self.pulled || (self.trigger && w.automatic)) {
@@ -1123,7 +1341,9 @@ impl Client {
         let has = match slot {
             0 => f.primary != weapons::NONE,
             1 => f.secondary != weapons::NONE,
-            _ => true,
+            2 => true,
+            3..=5 => self.has_nade(slot - nade::SLOT),
+            _ => false,
         };
         if !has || slot == self.hand || !f.alive() {
             return;
@@ -1133,7 +1353,12 @@ impl Client {
         self.burst = 0;
         self.cue(crate::sound::cue::CLICK, None, 0.8);
         let room = self.room_now(now);
-        self.ready = room + i64::from(weapons::get(self.weapon()).draw);
+        self.ready = room
+            + i64::from(if slot >= nade::SLOT {
+                nade::DRAW
+            } else {
+                weapons::get(self.weapon()).draw
+            });
         self.reload_until = 0;
         self.push(|seq| Input::Hand { seq, slot });
         // The speed changes with the weapon: the moves say so.

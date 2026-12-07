@@ -35,6 +35,7 @@ extern crate alloc;
 
 mod client;
 mod math;
+mod menu;
 mod models;
 mod rig;
 mod sound;
@@ -48,12 +49,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use arena_rules::weapons::{self, gear};
 use arena_rules::wire::{self, flag};
-use arena_rules::{Phase, WIN};
+use arena_rules::{mode, nade, Phase, Setup, ANY_MAP, HOLD, WIN};
 use client::Client;
+use menu::{Act, Menu, Shown};
 use three::{team_colour, team_name, Eye, Three, View};
 use vy_sdk::api::Request;
 use vy_sdk::event::{button, key};
 use vy_sdk::prelude::*;
+use vy_sdk::ui::Input;
 use vy_sdk::{
     fetch_begin, fetch_cancel, fetch_read, key_down, now_ms, pointer_lock, random, Method,
 };
@@ -69,11 +72,13 @@ const KEY_R: i32 = 0x15;
 const KEY_S: i32 = 0x16;
 const KEY_W: i32 = 0x1A;
 const KEY_1: i32 = 0x1E;
+const KEY_4: i32 = 0x21;
 const KEY_RIGHT: i32 = 0x4F;
 const KEY_LEFT: i32 = 0x50;
 const KEY_DOWN: i32 = 0x51;
 const KEY_UP: i32 = 0x52;
-const KEY_SHIFT: i32 = 0xE1;
+const KEY_CTRL: [i32; 2] = [0xE0, 0xE4];
+const KEY_SHIFT: [i32; 2] = [0xE1, 0xE5];
 
 const PANEL: Color = Color::rgba(0x0E, 0x12, 0x1C, 0xC8);
 const SHADE: Color = Color::rgba(0x06, 0x08, 0x0E, 0x88);
@@ -91,11 +96,6 @@ const IDLE_ASK_MS: i64 = 100;
 /// Never two questions closer than this.
 const LEAST_ASK_MS: i64 = 14;
 
-/// Turning per step of the mouse, in 65 536ths of a turn: where it
-/// begins, and how far plus and minus take it.
-const SENSE: f64 = 4.5;
-const SENSE_LEAST: f64 = 0.8;
-const SENSE_MOST: f64 = 40.0;
 /// With the scope up the same hand turns the view this much of that.
 const SENSE_SCOPED: f64 = 0.3;
 
@@ -165,7 +165,7 @@ fn a_name() -> String {
 }
 
 /// What the shop sells, in the order of its keys.
-const SHOP: [(u8, &str); 7] = [
+const SHOP: [(u8, &str); 10] = [
     (weapons::HEAVY_PISTOL, "Tung pistol"),
     (weapons::SMG, "K-pist"),
     (weapons::SHOTGUN, "Hagelgevär"),
@@ -173,14 +173,47 @@ const SHOP: [(u8, &str); 7] = [
     (weapons::SNIPER, "Prickskyttegevär"),
     (gear::VEST, "Väst"),
     (gear::VEST_HELMET, "Väst och hjälm"),
+    (gear::NADE + nade::HE, "Spränggranat"),
+    (gear::NADE + nade::FLASH, "Bländgranat"),
+    (gear::NADE + nade::SMOKE, "Rökgranat"),
 ];
+
+/// The names of the grenades, by kind, and of the room's public rooms,
+/// by game.
+const NADES: [&str; nade::KINDS] = ["Spräng", "Bländ", "Rök"];
+const PUBLIC: [&str; 2] = ["UT", "ZON"];
 
 fn price(item: u8) -> u16 {
     match item {
         gear::VEST => gear::VEST_PRICE,
         gear::VEST_HELMET => gear::VEST_HELMET_PRICE,
+        n if n >= gear::NADE => nade::PRICE[usize::from(n - gear::NADE) % nade::KINDS],
         w => weapons::get(w).price,
     }
+}
+
+/// The room the player wants to be in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Want {
+    /// Its code: one of the public rooms' (`PUBLIC` and a number), or
+    /// the player's own.
+    code: String,
+    /// What it is to play, if the player is first into it.
+    setup: Setup,
+    /// Which of the public rooms of its game, counted from 1; 0 for a
+    /// room of the player's own.
+    public: u8,
+}
+
+/// A code nobody has thought of: four letters that are hard to mistake
+/// for each other.
+fn a_code() -> String {
+    const LETTERS: &[u8] = b"ABCDEFGHJKLMNPRSTUVXYZ";
+    let mut dice = [0u8; 4];
+    let _ = random(&mut dice);
+    dice.iter()
+        .map(|d| LETTERS[usize::from(*d) % LETTERS.len()] as char)
+        .collect()
 }
 
 /// Where the page is with its room.
@@ -219,7 +252,12 @@ pub struct Page {
     client: Client,
     link: Link,
     origin: String,
-    name: String,
+    /// The start menu and the pause menu, with the settings.
+    menu: Menu,
+    /// The room the player has asked for; none in the start menu.
+    want: Option<Want>,
+    /// In a room with the mouse free and the pause menu up.
+    paused: bool,
     /// The room's code, once in.
     code: String,
     /// Why the page is not in a room, when it has been told.
@@ -233,9 +271,7 @@ pub struct Page {
     no_lock: bool,
     /// The shop is open.
     shop: bool,
-    /// Turning per step of the mouse, in 65 536ths of a turn, and when
-    /// the player last changed it.
-    sense: f64,
+    /// When the player last changed how quick the mouse is with a key.
     sense_at: i64,
     /// Space went down since the last frame: a jump.
     jump: bool,
@@ -257,10 +293,24 @@ const REST_MS: i64 = 250;
 
 impl Page {
     fn join(&mut self, now: i64) {
-        let mut body = Vec::with_capacity(1 + self.name.len());
-        // No code: any open room.
-        body.push(0);
-        body.extend_from_slice(self.name.as_bytes());
+        let Some(want) = self.want.clone() else {
+            return;
+        };
+        // The room's code, and what the game wants to know of the one
+        // who comes in: the room to play if the player is first, and the
+        // name.
+        let mut body = Vec::with_capacity(64);
+        body.push(want.code.len() as u8);
+        body.extend_from_slice(want.code.as_bytes());
+        let mut said = [0u8; 64];
+        let name = self.menu.name();
+        let name = if name.is_empty() {
+            a_name()
+        } else {
+            String::from(name)
+        };
+        let n = wire::write_join(want.setup, want.public > 0, name.as_bytes(), &mut said);
+        body.extend_from_slice(&said[..n]);
         let url = format!("{}{ROOMS}join", self.origin);
         self.link = match fetch_begin(Method::Post, &url, &body) {
             Ok(request) => {
@@ -274,6 +324,59 @@ impl Page {
                 Link::Out { again: now + 5_000 }
             }
         };
+    }
+
+    /// The player asks for a room: an open one of the chosen game, or one
+    /// of his own behind a code.
+    fn enter(&mut self, own: bool, now: i64) {
+        let want = if own {
+            let mut code = self.menu.code();
+            if code.is_empty() {
+                code = a_code();
+                self.menu.set_code(&code);
+            }
+            Want {
+                code,
+                setup: self.menu.setup(),
+                public: 0,
+            }
+        } else {
+            let game = self.menu.game();
+            Want {
+                code: format!("{}1", PUBLIC[usize::from(game == mode::ZONES)]),
+                setup: Setup {
+                    mode: game,
+                    map: ANY_MAP,
+                    bots: 1,
+                    fill: true,
+                },
+                public: 1,
+            }
+        };
+        self.want = Some(want);
+        self.trouble = None;
+        self.menu.keep();
+        if let Link::Out { again } = &mut self.link {
+            *again = (*again).min(now);
+        }
+    }
+
+    /// Out of the room and back to the start menu.
+    fn leave(&mut self, now: i64) {
+        self.part(now);
+        if let Link::In { ticket, .. } = &self.link {
+            let url = format!("{}{ROOMS}leave", self.origin);
+            let _ = fetch_begin(Method::Post, &url, ticket);
+        }
+        self.link = Link::Out { again: now };
+        self.want = None;
+        self.paused = false;
+        self.shop = false;
+        self.client.forget();
+        self.code.clear();
+        if self.locked {
+            self.lock(false);
+        }
     }
 
     /// The page is hidden and draws no more, so it asks no more: its
@@ -357,6 +460,7 @@ impl Page {
                     self.code = String::from_utf8_lossy(&body[18..]).into_owned();
                     self.trouble = None;
                     self.client.forget();
+                    self.paused = false;
                     self.link = Link::In {
                         ticket,
                         flying: None,
@@ -364,13 +468,30 @@ impl Page {
                         heard: now,
                     };
                 } else {
-                    self.trouble = Some(match status {
-                        503 => "Det är fullt just nu.",
-                        404 => "Servern har inga rum för Arena.",
-                        s if s < 0 => "Ingen kontakt med servern.",
-                        _ => "Servern svarade inte som väntat.",
-                    });
-                    self.link = Link::Out { again: now + 2_000 };
+                    // A public room that is full: the next one of the
+                    // same game, as far as they go.
+                    let next = match (&mut self.want, status) {
+                        (Some(want), 503) if (1..9).contains(&want.public) => {
+                            want.public += 1;
+                            let game = usize::from(want.setup.mode == mode::ZONES);
+                            want.code = format!("{}{}", PUBLIC[game], want.public);
+                            true
+                        }
+                        _ => false,
+                    };
+                    if next {
+                        self.link = Link::Out { again: now };
+                    } else {
+                        self.trouble = Some(match status {
+                            503 => "Det är fullt just nu.",
+                            404 => "Servern har inga rum för Arena.",
+                            s if s < 0 => "Ingen kontakt med servern.",
+                            _ => "Servern svarade inte som väntat.",
+                        });
+                        // Back in the start menu, which says why.
+                        self.want = None;
+                        self.link = Link::Out { again: now };
+                    }
                 }
             }
             Link::In { flying, heard, .. } if flying.is_some_and(|(r, _)| r.0 == request) => {
@@ -410,7 +531,8 @@ impl Page {
             let Some(id) = self.sounds.get(cue.kind).copied().flatten() else {
                 continue;
             };
-            let Some((left, right)) = ear.hear(cue.kind, cue.at, cue.gain) else {
+            let Some((left, right)) = ear.hear(cue.kind, cue.at, cue.gain * self.menu.volume())
+            else {
                 continue;
             };
             // A little higher or lower each time: a salvo is not one
@@ -421,29 +543,111 @@ impl Page {
         }
     }
 
-    /// What the keys ask for: forward and right, walk, duck.
+    /// What the keys ask for: forward and right, walk, duck. Shift
+    /// walks; Ctrl ducks, either of them (a tangent with Ctrl is the
+    /// page's while the mouse is locked, SPEC-F.3.1), and so does C, for
+    /// the one whose mouse cannot be locked.
     fn keys() -> ((i32, i32), bool, bool) {
         let forward = i32::from(key_down(KEY_W)) - i32::from(key_down(KEY_S));
         let right = i32::from(key_down(KEY_D)) - i32::from(key_down(KEY_A));
-        ((forward, right), key_down(KEY_SHIFT), key_down(KEY_C))
+        let walk = KEY_SHIFT.into_iter().any(key_down);
+        let duck = KEY_CTRL.into_iter().any(key_down) || key_down(KEY_C);
+        ((forward, right), walk, duck)
     }
 
     /// Make the mouse quicker or slower by a step.
     fn sense_step(&mut self, up: bool, now: i64) {
-        let k = if up { 1.15 } else { 1.0 / 1.15 };
-        self.sense = (self.sense * k).clamp(SENSE_LEAST, SENSE_MOST);
+        self.menu.sense_step(up);
+        self.menu.keep();
         self.sense_at = now;
     }
 
-    /// The buttons that make the mouse slower and quicker, in the panel
-    /// shown while the mouse is free.
-    fn sense_buttons(&self) -> [Rect; 2] {
-        let (ww, wh) = (self.window.width, self.window.height);
-        let y = wh * 0.6 + 122.0;
-        [
-            Rect::new(ww / 2.0 + 60.0, y, 34.0, 28.0),
-            Rect::new(ww / 2.0 + 100.0, y, 34.0, 28.0),
-        ]
+    /// An event for the menu that is up.
+    fn menu_event(&mut self, event: Event<'_>, shown: Shown, now: i64) -> bool {
+        let places = self
+            .menu
+            .places(self.window.width, self.window.height, shown);
+        let paused = matches!(shown, Shown::Pause { .. });
+        if let Event::KeyDown {
+            code,
+            repeat: false,
+            ..
+        } = event
+        {
+            // Escape closes the pause menu; Enter plays at once from the
+            // start menu, unless a field has it.
+            if code == key::ESCAPE && paused {
+                self.resume();
+                return true;
+            }
+            if code == key::ENTER && !paused && !self.menu.writing() {
+                self.enter(false, now);
+                return true;
+            }
+        }
+        let outside =
+            matches!(event, Event::PointerDown { x, y, .. } if !self.menu.over(&places, x, y));
+        let mut ui = Input::new(event);
+        match self.menu.event(&mut ui, &places, shown) {
+            Act::Play => self.enter(false, now),
+            Act::Room => self.enter(true, now),
+            Act::Resume => self.resume(),
+            Act::Leave => self.leave(now),
+            Act::SetUp => {
+                self.client.set_up(self.menu.setup());
+                self.resume();
+            }
+            // A click beside the pause menu goes back to the game.
+            Act::Nothing if outside && paused => self.resume(),
+            Act::Nothing => {}
+        }
+        true
+    }
+
+    /// Which menu is up, if one is.
+    fn menu_shown(&self) -> Option<Shown> {
+        if self.want.is_none() {
+            Some(Shown::Start)
+        } else if self.paused && self.client.live {
+            Some(Shown::Pause {
+                host: self.client.hosts(),
+            })
+        } else {
+            None
+        }
+    }
+
+    /// The pause menu comes up: it shows what the room plays.
+    fn pause(&mut self) {
+        self.paused = true;
+        self.shop = false;
+        self.client.trigger(false);
+        self.menu.show_setup(self.client.world.setup);
+    }
+
+    /// Back into the game from the pause menu.
+    fn resume(&mut self) {
+        self.paused = false;
+        self.menu.keep();
+        if !self.no_lock {
+            self.lock(true);
+        }
+    }
+
+    /// Where a point of the world is on the screen, and how far off, if
+    /// it is in front of the eye.
+    fn on_screen(eye: &Eye, p: [f32; 3]) -> Option<(f32, f32, f32)> {
+        let (r, u, a) = eye.axes();
+        let v = [p[0] - eye.at[0], p[1] - eye.at[1], p[2] - eye.at[2]];
+        let dot = |w: [f32; 3]| v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
+        let far = dot(a);
+        (far > 0.2).then(|| {
+            (
+                eye.centre[0] + dot(r) / far * eye.focal,
+                eye.centre[1] - dot(u) / far * eye.focal,
+                far,
+            )
+        })
     }
 
     /// The eye: the player's own, or over the floor while out.
@@ -493,20 +697,32 @@ impl Page {
         let (ww, wh) = (self.window.width, self.window.height);
         let c = &self.client;
         if !c.live {
-            let text = match (&self.link, self.trouble) {
-                (Link::Out { .. }, Some(t)) => t,
-                (Link::In { heard, .. }, _) if now - *heard > QUIET_MS => "Servern svarar inte …",
-                _ => "Ansluter …",
-            };
             f.rect(Rect::new(0.0, 0.0, ww, wh), 0.0, SHADE)?;
-            f.text_centred(
-                Rect::new(0.0, wh / 2.0 - 60.0, ww, 40.0),
-                self.s.huge,
-                "Arena",
-            )?;
-            f.text_centred(Rect::new(0.0, wh / 2.0, ww, 24.0), self.s.read, text)?;
-            if self.denied {
-                self.say_denied(f, ww, wh)?;
+            // In the start menu the menu is all there is; on the way
+            // into a room, where the page is with that.
+            if let Some(want) = &self.want {
+                let text = match (&self.link, self.trouble) {
+                    (Link::Out { .. }, Some(t)) => String::from(t),
+                    (Link::In { heard, .. }, _) if now - *heard > QUIET_MS => {
+                        String::from("Servern svarar inte …")
+                    }
+                    _ if want.public == 0 => format!("Ansluter till rum {} …", want.code),
+                    _ => String::from("Ansluter …"),
+                };
+                f.text_centred(
+                    Rect::new(0.0, wh / 2.0 - 60.0, ww, 40.0),
+                    self.s.huge,
+                    "Arena",
+                )?;
+                f.text_centred(Rect::new(0.0, wh / 2.0, ww, 24.0), self.s.read, &text)?;
+                f.text_centred(
+                    Rect::new(0.0, wh - 44.0, ww, 20.0),
+                    self.s.dim,
+                    "Escape: tillbaka till menyn",
+                )?;
+                if self.denied {
+                    self.say_denied(f, ww, wh)?;
+                }
             }
             return Ok(());
         }
@@ -514,6 +730,57 @@ impl Page {
         let room = c.room_now(now);
         let me = c.me().copied();
         let alive = c.alive();
+        let zones = w.setup.mode == mode::ZONES;
+
+        // Smoke about the eye, and the light of a blinding grenade, over
+        // the world and under everything the screen says.
+        let smoke = c.smoke_over(eye.at, room);
+        if smoke > 0.0 {
+            f.rect(
+                Rect::new(0.0, 0.0, ww, wh),
+                0.0,
+                Color::rgba(0x9A, 0xA0, 0xA6, (smoke * 255.0) as u8),
+            )?;
+        }
+        let blind = if alive { c.blinded(room) } else { 0.0 };
+        if blind > 0.0 {
+            f.rect(
+                Rect::new(0.0, 0.0, ww, wh),
+                0.0,
+                Color::rgba(0xFF, 0xFF, 0xFF, (blind * 255.0) as u8),
+            )?;
+        }
+        // The zones, where they are from here: a letter, and how far.
+        if zones && alive && !self.shop {
+            let map = arena_rules::maps::get(w.map);
+            for (k, z) in map.zones.iter().enumerate() {
+                let at = [client::m(i64::from(z.0)), 2.4, client::m(i64::from(z.1))];
+                let Some((x, y, far)) = Self::on_screen(eye, at) else {
+                    continue;
+                };
+                if !(0.0..ww).contains(&x) || !(130.0..wh - 80.0).contains(&y) {
+                    continue;
+                }
+                let taken = w.zone_up[k];
+                let col = if taken {
+                    Color::rgba(0xFF, 0xB0, 0x30, 0xF0)
+                } else {
+                    Color::rgba(0xFF, 0xFF, 0xFF, 0xC0)
+                };
+                f.rect(Rect::new(x - 13.0, y - 13.0, 26.0, 26.0), 6.0, PANEL)?;
+                f.rect(Rect::new(x - 13.0, y + 11.0, 26.0, 2.0), 0.0, col)?;
+                f.text_centred(
+                    Rect::new(x - 13.0, y - 11.0, 26.0, 20.0),
+                    self.s.read,
+                    ["A", "B"][k],
+                )?;
+                f.text_centred(
+                    Rect::new(x - 30.0, y + 15.0, 60.0, 14.0),
+                    self.s.dim,
+                    &format!("{} m", far as i32),
+                )?;
+            }
+        }
 
         // The crosshair, opening with the spread; the scope's view.
         let sniping = c.scoped && c.weapon() == weapons::SNIPER;
@@ -574,8 +841,11 @@ impl Page {
                 f.text(18.0, 44.0, 0.0, self.s.dim, "B: köp")?;
             }
         }
-        // Rounds and time, top middle.
+        // Rounds and time, top middle; in the zone game, the zones too.
         self.scores(f, ww, room)?;
+        if zones {
+            self.zones(f, ww, now)?;
+        }
         // The feed, top right.
         let mut y = 14.0;
         for line in &c.feed {
@@ -616,16 +886,45 @@ impl Page {
             let wpn = weapons::get(wid);
             let x = ww - 270.0;
             f.rect(Rect::new(x, y - 8.0, 256.0, 52.0), 8.0, PANEL)?;
-            if wpn.magazine > 0 {
-                let reloading = room < c.reload_until;
-                let text = if reloading {
-                    String::from("laddar …")
-                } else {
-                    format!("{mag} / {spare}")
-                };
-                f.text(x + 14.0, y, 0.0, self.s.big, &text)?;
+            if let Some(k) = c.nade_in_hand() {
+                f.text(x + 14.0, y, 0.0, self.s.big, "kasta")?;
+                f.text(
+                    x + 150.0,
+                    y + 10.0,
+                    100.0,
+                    self.s.small,
+                    SHOP[7 + usize::from(k)].1,
+                )?;
+            } else {
+                if wpn.magazine > 0 {
+                    let reloading = room < c.reload_until;
+                    let text = if reloading {
+                        String::from("laddar …")
+                    } else {
+                        format!("{mag} / {spare}")
+                    };
+                    f.text(x + 14.0, y, 0.0, self.s.big, &text)?;
+                }
+                f.text(x + 150.0, y + 10.0, 100.0, self.s.small, wpn.name)?;
             }
-            f.text(x + 150.0, y + 10.0, 100.0, self.s.small, wpn.name)?;
+            // The grenades carried, over the weapon, with their keys.
+            let mut gx = ww - 14.0;
+            for k in (0..nade::KINDS).rev() {
+                if !c.has_nade(k as u8) {
+                    continue;
+                }
+                let text = format!("{} {}", 4 + k, NADES[k]);
+                let tw = text_measure(self.s.small, 0.0, &text)?.w + 16.0;
+                gx -= tw;
+                let held = c.nade_in_hand() == Some(k as u8);
+                let back = if held {
+                    Color::rgba(0x3A, 0x4C, 0x70, 0xF0)
+                } else {
+                    PANEL
+                };
+                f.rect(Rect::new(gx, y - 38.0, tw - 4.0, 24.0), 6.0, back)?;
+                f.text(gx + 6.0, y - 35.0, 0.0, self.s.small, &text)?;
+            }
         }
 
         // A line in the middle: the round's start, its end, being out.
@@ -640,7 +939,7 @@ impl Page {
             lines.push(String::from("Du är ute tills nästa runda"));
         }
         if now - self.sense_at < 1_500 {
-            lines.push(format!("Musens känslighet {}", sense_text(self.sense)));
+            lines.push(format!("Musens känslighet {}", self.menu.sense_shown()));
         }
         for (k, line) in lines.iter().enumerate() {
             let r = Rect::new(0.0, wh * 0.26 + k as f32 * 40.0, ww, 36.0);
@@ -664,51 +963,68 @@ impl Page {
             self.table(f, ww, wh)?;
         }
 
-        // Not locked: how to begin.
-        if !self.locked && !self.shop {
-            let lines: [&str; 4] = if self.no_lock {
-                [
-                    "Musen kan inte låsas här:",
-                    "piltangenterna vrider, F skjuter.",
-                    "W A S D går, mellanslag hoppar, C duckar, R laddar, B köper.",
-                    "",
-                ]
-            } else {
-                [
-                    "Klicka för att spela",
-                    "Musen vrider, vänster knapp skjuter, höger siktar.",
-                    "W A S D går, mellanslag hoppar, C duckar, Skift smyger.",
-                    "R laddar, B köper, Tab visar ställningen. Escape släpper musen.",
-                ]
-            };
-            let pw = (ww - 40.0).min(620.0);
-            let panel = Rect::new((ww - pw) / 2.0, wh * 0.6, pw, 160.0);
-            f.rect(panel, 12.0, PANEL)?;
+        // Not locked, and no menu up: how to get back in.
+        if !self.locked && !self.no_lock && !self.shop && !self.paused {
+            let pw = 300.0;
+            let r = Rect::new((ww - pw) / 2.0, wh * 0.62, pw, 38.0);
+            f.rect(r, 10.0, PANEL)?;
             f.text_centred(
-                Rect::new(panel.x, panel.y + 12.0, pw, 30.0),
-                self.s.mid,
-                lines[0],
+                Rect::new(r.x, r.y + 8.0, pw, 22.0),
+                self.s.read,
+                "Klicka för att spela",
             )?;
-            for (k, line) in lines[1..].iter().enumerate() {
-                f.text_centred(
-                    Rect::new(panel.x, panel.y + 48.0 + k as f32 * 21.0, pw, 20.0),
-                    self.s.small,
-                    line,
+        }
+        Ok(())
+    }
+
+    /// The zone game's part of the screen, under the rounds and the
+    /// time: what the player's team is to do, and how long each zone
+    /// has been held of what wins the round.
+    fn zones(&self, f: &mut Frame, ww: f32, now: i64) -> Result<(), VyError> {
+        let c = &self.client;
+        let w = &c.world;
+        let Some(me) = c.me() else {
+            return Ok(());
+        };
+        let attacking = me.team() == w.attack;
+        let pw = 300.0;
+        let x = (ww - pw) / 2.0;
+        f.rect(Rect::new(x, 62.0, pw, 52.0), 10.0, PANEL)?;
+        f.text_centred(
+            Rect::new(x, 65.0, pw, 18.0),
+            team_style(&self.s, me.team()),
+            if attacking {
+                "Anfall: ta en zon och håll den i 25 s"
+            } else {
+                "Försvar: håll dem borta från zonerna"
+            },
+        )?;
+        let most = HOLD as f32 / 1000.0;
+        for k in 0..2 {
+            let held = c.zone_held(k, now);
+            let bx = x + 14.0 + k as f32 * 142.0;
+            f.text(bx, 87.0, 0.0, self.s.small, ["A", "B"][k])?;
+            let bar = Rect::new(bx + 18.0, 93.0, 82.0, 8.0);
+            f.rect(bar, 4.0, Color::rgba(0xFF, 0xFF, 0xFF, 0x30))?;
+            if held > 0.0 {
+                let col = if w.zone_up[k] {
+                    Color::rgb(0xFF, 0xB0, 0x30)
+                } else {
+                    Color::rgb(0xB8, 0xC0, 0xD4)
+                };
+                f.rect(
+                    Rect::new(bar.x, bar.y, (bar.w * held / most).max(4.0), bar.h),
+                    4.0,
+                    col,
                 )?;
             }
-            // How quick the mouse is, and buttons to change it.
-            let [less, more] = self.sense_buttons();
             f.text(
-                ww / 2.0 - 134.0,
-                less.y + 5.0,
+                bx + 106.0,
+                87.0,
                 0.0,
-                self.s.small,
-                &format!("Musens känslighet  {}", sense_text(self.sense)),
+                self.s.dim,
+                &format!("{}", held as i32),
             )?;
-            for (r, sign) in [(less, "−"), (more, "+")] {
-                f.rect(r, 6.0, Color::rgba(0x2A, 0x36, 0x50, 0xE0))?;
-                f.text_centred(Rect::new(r.x, r.y + 2.0, r.w, 24.0), self.s.mid, sign)?;
-            }
         }
         Ok(())
     }
@@ -916,7 +1232,7 @@ impl Page {
                 r.y + 6.0,
                 0.0,
                 style,
-                &format!("{}  {name}", k + 1),
+                &format!("{}  {name}", (k + 1) % 10),
             )?;
             let p = format!("$ {cost}");
             let pw2 = text_measure(style, 0.0, &p)?.w;
@@ -1005,12 +1321,6 @@ fn shop_top(wh: f32, ph: f32) -> f32 {
         .min((wh - ph - 70.0).max(0.0))
 }
 
-/// How quick the mouse is, as a number with one decimal and a comma.
-fn sense_text(sense: f64) -> String {
-    let tenths = (sense * 10.0 + 0.5) as i64;
-    format!("{},{}", tenths / 10, tenths % 10)
-}
-
 fn team_style(s: &Styles, team: u8) -> StyleId {
     s.team[usize::from(team.min(1))]
 }
@@ -1042,7 +1352,9 @@ impl App for Page {
             client: Client::new(),
             link: Link::Out { again: 0 },
             origin: origin(),
-            name: a_name(),
+            menu: Menu::new(&a_name())?,
+            want: None,
+            paused: false,
             code: String::new(),
             trouble: None,
             denied: false,
@@ -1050,7 +1362,6 @@ impl App for Page {
             asked_lock: false,
             no_lock: false,
             shop: false,
-            sense: SENSE,
             sense_at: i64::MIN / 2,
             jump: false,
             last_hand: 2,
@@ -1081,7 +1392,7 @@ impl App for Page {
             self.make_sound();
         }
         let ready = self.three.ready(map);
-        if ready {
+        if ready && self.want.is_some() {
             if let Link::Out { again } = self.link {
                 if now >= again {
                     self.join(now);
@@ -1091,9 +1402,15 @@ impl App for Page {
         // The keys, the arrows' turning, the trigger.
         let (go, walking, duck) = Self::keys();
         let jump = core::mem::take(&mut self.jump);
-        if !self.shop {
-            self.client
-                .keys(now, go, walking, duck, jump && self.locked);
+        let shown = self.menu_shown();
+        if !self.shop && shown.is_none() {
+            self.client.keys(
+                now,
+                go,
+                walking,
+                duck,
+                jump && (self.locked || self.no_lock),
+            );
             let turn = f64::from(dt) * 4.0;
             let dx = f64::from(i32::from(key_down(KEY_RIGHT)) - i32::from(key_down(KEY_LEFT)));
             let dy = f64::from(i32::from(key_down(KEY_DOWN)) - i32::from(key_down(KEY_UP)));
@@ -1138,21 +1455,48 @@ impl App for Page {
             };
             self.three.draw(f, &self.client, &view)?;
         } else {
-            f.rect(
-                Rect::new(0.0, 0.0, self.window.width, self.window.height),
-                0.0,
-                Color::rgb(0x18, 0x1E, 0x2A),
-            )?;
-            let total = Three::total() as f32;
-            let done = self.three.built as f32 / total;
-            let bar = Rect::new(
-                self.window.width / 2.0 - 120.0,
-                self.window.height * 0.62,
-                240.0,
-                6.0,
-            );
-            f.rect(bar, 3.0, Color::rgba(0xFF, 0xFF, 0xFF, 0x30))?;
-            f.rect(Rect::new(bar.x, bar.y, bar.w * done, bar.h), 3.0, CROSS)?;
+            // Behind the start menu, once it can be drawn: the map the
+            // page begins on, seen from above by an eye that goes slowly
+            // round it. (A scene is the first thing in a frame's list.)
+            if ready && !self.client.live {
+                let turn = (now.rem_euclid(120_000) as f32) / 120_000.0 * core::f32::consts::TAU;
+                let (far, up) = (30.0f32, 11.0f32);
+                let around = Eye {
+                    at: [far * libm::sinf(turn), up, far * libm::cosf(turn)],
+                    yaw: turn + core::f32::consts::PI,
+                    pitch: -libm::atan2f(up - 1.0, far),
+                    focal: self.window.height / 2.0 / 0.7536,
+                    centre: [self.window.width / 2.0, self.window.height / 2.0],
+                };
+                let view = View {
+                    eye: around,
+                    now,
+                    room: 0,
+                    stride: 0.0,
+                    air: 0.0,
+                    raise: 0.0,
+                };
+                self.three.draw(f, &self.client, &view)?;
+            } else {
+                f.rect(
+                    Rect::new(0.0, 0.0, self.window.width, self.window.height),
+                    0.0,
+                    Color::rgb(0x18, 0x1E, 0x2A),
+                )?;
+            }
+            // On the way into a room: how far the models have come.
+            if self.want.is_some() {
+                let total = Three::total() as f32;
+                let done = self.three.built as f32 / total;
+                let bar = Rect::new(
+                    self.window.width / 2.0 - 120.0,
+                    self.window.height * 0.62,
+                    240.0,
+                    6.0,
+                );
+                f.rect(bar, 3.0, Color::rgba(0xFF, 0xFF, 0xFF, 0x30))?;
+                f.rect(Rect::new(bar.x, bar.y, bar.w * done, bar.h), 3.0, CROSS)?;
+            }
         }
         // The page moves by itself as long as it is shown: the room goes
         // on whether a key is down or not.
@@ -1164,17 +1508,34 @@ impl App for Page {
                 window,
                 "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till fem rundor vinner matchen.",
             )?;
-            self.hud(f, now, &eye)
+            self.hud(f, now, &eye)?;
+            // A menu over it all: the start menu, or the pause menu.
+            if let Some(shown) = shown {
+                let places = self.menu.places(self.window.width, self.window.height, shown);
+                let said = match (self.trouble, self.denied) {
+                    (_, true) => "Sidan får inte nå sin server: se rutan i Vy.",
+                    (Some(t), _) => t,
+                    _ => "",
+                };
+                let code = self.code.clone();
+                let plays = self.client.world.setup;
+                self.menu
+                    .draw(f, &places, shown, said, &code, plays, self.no_lock)?;
+            }
+            Ok(())
         })
     }
 
     fn event(&mut self, event: Event<'_>) -> bool {
         let now = now_ms();
+        // What is not the player's doing first: answers, the tab, the
+        // lock.
         match event {
             Event::FetchDone {
                 request, status, ..
             } => {
                 self.answered(request, status, now);
+                return true;
             }
             Event::Visibility { visible } => {
                 if !visible {
@@ -1183,6 +1544,7 @@ impl App for Page {
                 // What was to be heard while the page was not shown is
                 // not heard when it is shown again: it is old by then.
                 self.client.cues.clear();
+                return true;
             }
             // The user has let the page reach its server: it asks for a
             // room now and not when the next try was due.
@@ -1193,6 +1555,7 @@ impl App for Page {
                 if let Link::Out { again } = &mut self.link {
                     *again = (*again).min(now);
                 }
+                return true;
             }
             Event::PointerLock { locked, why } => {
                 self.asked_lock = false;
@@ -1202,11 +1565,27 @@ impl App for Page {
                     // Not now (another window had the focus, say) is tried
                     // again at the next click; never in this client is not.
                     self.no_lock = why == vy_sdk::event::lock::UNSUPPORTED;
+                    // Let go by Escape or by the client: the pause menu.
+                    // (The page's own release is for its shop.)
+                    let taken = why == vy_sdk::event::lock::BY_USER
+                        || why == vy_sdk::event::lock::BY_CLIENT;
+                    if taken && self.want.is_some() && self.client.live {
+                        self.pause();
+                    }
                 }
+                return true;
             }
+            Event::Budget { .. } => return false,
+            _ => {}
+        }
+        if let Some(shown) = self.menu_shown() {
+            return self.menu_event(event, shown, now);
+        }
+        match event {
             Event::PointerDelta { dx, dy, .. } if self.locked => {
                 let scoped = self.client.scoped && self.client.weapon() == weapons::SNIPER;
-                let sense = self.sense * if scoped { SENSE_SCOPED } else { 1.0 };
+                let sense = self.menu.sense() * if scoped { SENSE_SCOPED } else { 1.0 };
+                let dy = if self.menu.inverted() { -dy } else { dy };
                 self.client
                     .turn(f64::from(dx) * sense, f64::from(dy) * sense);
             }
@@ -1225,13 +1604,8 @@ impl App for Page {
                     }
                     return true;
                 }
-                if !self.locked {
-                    let [less, more] = self.sense_buttons();
-                    if less.contains(x, y) {
-                        self.sense_step(false, now);
-                    } else if more.contains(x, y) {
-                        self.sense_step(true, now);
-                    } else if self.client.live && !self.no_lock {
+                if !self.locked && !self.no_lock {
+                    if self.client.live {
                         self.lock(true);
                     }
                     return true;
@@ -1262,6 +1636,12 @@ impl App for Page {
                         self.open_shop(open);
                     }
                     key::ESCAPE if self.shop => self.open_shop(false),
+                    // With the mouse free, Escape is the page's: the
+                    // pause menu. (Locked, it is the client's, and the
+                    // menu comes up when the lock is let go.)
+                    key::ESCAPE if self.client.live => self.pause(),
+                    // On the way into a room: back to the start menu.
+                    key::ESCAPE => self.leave(now),
                     KEY_E => self.client.scope(now),
                     KEY_Q => {
                         let to = self.last_hand;
@@ -1272,6 +1652,10 @@ impl App for Page {
                         // 1 the long weapon, 2 the pistol, 3 the knife.
                         self.take(now, (k - KEY_1) as u8);
                     }
+                    k if (KEY_4..KEY_4 + nade::KINDS as i32).contains(&k) => {
+                        // 4 the bursting grenade, 5 the blinding, 6 smoke.
+                        self.take(now, nade::SLOT + (k - KEY_4) as u8);
+                    }
                     _ => {}
                 }
             }
@@ -1279,15 +1663,26 @@ impl App for Page {
                 self.client.trigger(false);
             }
             Event::Scroll { dy, .. } if self.locked => {
-                let order = [0u8, 1, 2];
+                // Through what the player carries: the weapons, the
+                // knife, and the grenades there are.
+                let mut order: Vec<u8> = alloc::vec![0, 1, 2];
+                for k in 0..nade::KINDS as u8 {
+                    if self.client.has_nade(k) {
+                        order.push(nade::SLOT + k);
+                    }
+                }
+                let n = order.len();
                 let at = order
                     .iter()
                     .position(|s| *s == self.client.hand)
                     .unwrap_or(1);
-                let next = if dy > 0.0 { (at + 1) % 3 } else { (at + 2) % 3 };
+                let next = if dy > 0.0 {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
                 self.take(now, order[next]);
             }
-            Event::Budget { .. } => return false,
             _ => {}
         }
         true

@@ -13,9 +13,9 @@ use crate::client::{Client, Tracer, TEAMS};
 use crate::math::{at, cos, mul, shift, sin, sized, turn_x, turn_y, turned, M34, V3};
 use crate::models::{self, part, Lay};
 use crate::rig::{self, Hold, Stance};
-use arena_rules::maps::{self, look, MAPS};
+use arena_rules::maps::{self, look, MAPS, ZONE_R};
 use arena_rules::wire::flag;
-use arena_rules::{weapons, Phase, SLOTS};
+use arena_rules::{mode, nade, weapons, Phase, SLOTS};
 use vy_sdk::m3::{self, Mesh, Model, ModelId, Scene};
 use vy_sdk::prelude::*;
 
@@ -175,6 +175,8 @@ pub struct Three {
     arms: [Up; weapons::WEAPONS.len()],
     cube: Up,
     flash: Up,
+    ball: Up,
+    ring: Up,
     /// Models built so far, out of all.
     pub built: usize,
 }
@@ -191,16 +193,18 @@ enum Job {
     Arm(u8),
     Cube,
     Flash,
+    Ball,
+    Ring,
 }
 
 /// The jobs of one map, and those all maps share.
 const MAP_JOBS: usize = 3 + look::LOOKS;
-const SHARED_JOBS: usize = 3 + 2 * part::PARTS + weapons::WEAPONS.len();
+const SHARED_JOBS: usize = 5 + 2 * part::PARTS + weapons::WEAPONS.len();
 
 /// All the jobs, the map `first` first.
 fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let maps = (0..MAPS.len()).map(move |k| (first + k) % MAPS.len());
-    let shared = [Job::Dome, Job::Cube, Job::Flash]
+    let shared = [Job::Dome, Job::Cube, Job::Flash, Job::Ball, Job::Ring]
         .into_iter()
         .chain((0..2 * part::PARTS).map(|k| Job::Part(k / part::PARTS, k % part::PARTS)))
         .chain((0..weapons::WEAPONS.len() as u8).map(Job::Arm));
@@ -233,6 +237,8 @@ impl Three {
             arms: [Up::Not; weapons::WEAPONS.len()],
             cube: Up::Not,
             flash: Up::Not,
+            ball: Up::Not,
+            ring: Up::Not,
             built: 0,
         }
     }
@@ -253,6 +259,8 @@ impl Three {
             Job::Arm(a) => &mut self.arms[usize::from(a)],
             Job::Cube => &mut self.cube,
             Job::Flash => &mut self.flash,
+            Job::Ball => &mut self.ball,
+            Job::Ring => &mut self.ring,
         }
     }
 
@@ -267,6 +275,8 @@ impl Three {
             Job::Arm(a) => self.arms[usize::from(a)],
             Job::Cube => self.cube,
             Job::Flash => self.flash,
+            Job::Ball => self.ball,
+            Job::Ring => self.ring,
         };
         up.done()
     }
@@ -309,6 +319,8 @@ impl Three {
             Job::Arm(a) => models::weapon(a),
             Job::Cube => models::cube(),
             Job::Flash => models::flash(),
+            Job::Ball => models::sphere(),
+            Job::Ring => models::zone_ring(),
         };
         // A look no solid of the map has is an empty model: none is
         // uploaded.
@@ -528,9 +540,182 @@ impl Three {
             }
         }
 
+        self.zones(f, c, v)?;
+        self.thrown(f, c, v)?;
+
         // The player's own weapon, last: in front of everything near.
         if c.alive() {
             self.held(f, c, v)?;
+        }
+        Ok(())
+    }
+
+    /// The two zones of the zone game: a ring on the ground about each
+    /// and a thin post in its middle, white while nobody takes it, the
+    /// attackers' colour while it is being taken and amber while both
+    /// teams stand in it.
+    fn zones(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        let w = &c.world;
+        if w.setup.mode != mode::ZONES {
+            return Ok(());
+        }
+        let map = c.map();
+        let r = models::metres(ZONE_R);
+        for k in 0..2 {
+            let z = map.zones[k];
+            let at = [models::metres(z.0), 0.0, models::metres(z.1)];
+            let held = c.zone_held(k, v.now);
+            let tint = if w.zone_up[k] {
+                // It beats while it is being taken.
+                let beat = 1.0 + 0.5 * sin(v.now as f32 / 160.0);
+                let t = if w.attack == 0 {
+                    [0.42, 0.61, 1.0]
+                } else {
+                    [1.0, 0.48, 0.36]
+                };
+                [t[0] * beat, t[1] * beat, t[2] * beat]
+            } else if held > 0.0 {
+                [1.0, 0.78, 0.25]
+            } else {
+                [0.92, 0.92, 0.9]
+            };
+            if let Some(id) = self.ring.id() {
+                let mut m = Mesh::new(mul(&shift(at), &sized([r, 1.0, r])));
+                m.tint = tint;
+                m.unlit = true;
+                m.casts = false;
+                m.receives = false;
+                f.mesh(id, &m)?;
+            }
+            if let Some(id) = self.cube.id() {
+                let mut m = Mesh::new(mul(&shift([at[0], 3.0, at[2]]), &sized([0.07, 6.0, 0.07])));
+                m.tint = tint;
+                m.unlit = true;
+                m.casts = false;
+                m.receives = false;
+                f.mesh(id, &m)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Grenades in the air and on the ground, the smoke of those that
+    /// smoke, and the burst of those that went off a moment ago.
+    fn thrown(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        let Some(ball) = self.ball.id() else {
+            return Ok(());
+        };
+        let plain = |at: V3, size: V3, tint: V3, lit: bool| {
+            let mut m = Mesh::new(mul(&shift(at), &sized(size)));
+            m.tint = tint;
+            m.unlit = !lit;
+            m.casts = false;
+            m.receives = false;
+            m
+        };
+        let w = &c.world;
+        for n in &w.nades[..w.n_nades] {
+            if v.room >= n.fuse {
+                continue;
+            }
+            let tint = match n.kind {
+                nade::HE => [0.16, 0.24, 0.12],
+                nade::FLASH => [0.62, 0.64, 0.66],
+                _ => [0.2, 0.2, 0.22],
+            };
+            let at = c.nade_at(n, v.room);
+            f.mesh(ball, &plain(at, [0.075, 0.09, 0.075], tint, true))?;
+        }
+        // Smoke: a few big puffs about the middle, grown in half a second
+        // and thinned out at the end. From inside one sees the page's
+        // grey over everything instead (`Client::smoke_over`), and the
+        // puffs are not drawn about the eye: there is nothing behind
+        // their near side to see.
+        for (k, cloud) in w.clouds.iter().enumerate() {
+            if cloud.until <= v.room {
+                continue;
+            }
+            let age = (v.room - cloud.t0) as f32;
+            let left = (cloud.until - v.room) as f32;
+            let grown = (age / 500.0).min(1.0) * (left / 1_500.0).min(1.0);
+            let mid = [
+                models::metres(cloud.p.0),
+                models::metres(cloud.p.2),
+                models::metres(cloud.p.1),
+            ];
+            let r = models::metres(nade::CLOUD_R);
+            let far = libm::sqrtf(
+                (v.eye.at[0] - mid[0]) * (v.eye.at[0] - mid[0])
+                    + (v.eye.at[1] - mid[1]) * (v.eye.at[1] - mid[1])
+                    + (v.eye.at[2] - mid[2]) * (v.eye.at[2] - mid[2]),
+            );
+            if far < r * 0.9 {
+                continue;
+            }
+            // The puffs drift a little, each its own way.
+            let drift = |n: f32| 0.12 * sin(v.room as f32 / 900.0 + n * 2.1 + k as f32);
+            let puffs: [(V3, f32); 6] = [
+                ([0.0, 0.1, 0.0], 0.74),
+                ([0.45, -0.1, 0.1], 0.56),
+                ([-0.42, -0.12, -0.16], 0.58),
+                ([0.05, -0.08, 0.47], 0.55),
+                ([-0.1, -0.1, -0.46], 0.57),
+                ([0.08, 0.42, -0.04], 0.5),
+            ];
+            for (n, (off, size)) in puffs.into_iter().enumerate() {
+                let n = n as f32;
+                let at = [
+                    mid[0] + (off[0] + drift(n)) * r,
+                    (mid[1] + (off[1] + drift(n + 0.5) * 0.4) * r).max(0.3),
+                    mid[2] + (off[2] + drift(n + 1.0)) * r,
+                ];
+                let s = size * r * grown;
+                let shade = 0.66 + 0.05 * n.min(4.0) - 0.04 * (n - 2.0).max(0.0);
+                let mut m = plain(at, [s, s * 0.82, s], [shade, shade, shade * 1.02], true);
+                m.receives = true;
+                f.mesh(ball, &m)?;
+            }
+        }
+        for b in &c.blasts {
+            let age = (v.now - b.since) as f32;
+            match b.kind {
+                nade::HE => {
+                    // A ball of fire that swells and falls in, with a
+                    // darker one growing about it.
+                    let t = age / crate::client::BLAST_MS as f32;
+                    let swell = if t < 0.25 {
+                        t / 0.25
+                    } else {
+                        1.0 - (t - 0.25) / 0.75
+                    };
+                    let core = 0.3 + 1.9 * swell;
+                    f.mesh(
+                        ball,
+                        &plain(
+                            [b.at[0], b.at[1] + 0.4, b.at[2]],
+                            [core, core, core],
+                            [2.2, 1.5 - t, 0.5 - 0.4 * t],
+                            false,
+                        ),
+                    )?;
+                    let smoke = 0.6 + 2.2 * t;
+                    let dark = 0.3 - 0.1 * t;
+                    f.mesh(
+                        ball,
+                        &plain(
+                            [b.at[0] + 0.3, b.at[1] + 1.0 + t, b.at[2] - 0.2],
+                            [smoke * 0.7, smoke * 0.6, smoke * 0.7],
+                            [dark, dark * 0.95, dark * 0.9],
+                            true,
+                        ),
+                    )?;
+                }
+                nade::FLASH if age < 140.0 => {
+                    let s = 0.4 + age / 140.0;
+                    f.mesh(ball, &plain(b.at, [s, s, s], [3.0, 3.0, 2.8], false))?;
+                }
+                _ => {}
+            }
         }
         Ok(())
     }
@@ -706,7 +891,23 @@ impl Three {
             ];
             self.body(f, team, &Mesh::IDENTITY, &parts, false, false)?;
         }
-        if let Some(id) = self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id() {
+        if let Some(kind) = c.nade_in_hand() {
+            // A grenade in the hand, where the knife's grip would be.
+            if let Some(id) = self.ball.id() {
+                let mut m = Mesh::new(mul(
+                    &place,
+                    &mul(&shift([0.0, -0.02, 0.0]), &sized([0.042, 0.052, 0.042])),
+                ));
+                m.tint = match kind {
+                    nade::HE => [0.16, 0.24, 0.12],
+                    nade::FLASH => [0.62, 0.64, 0.66],
+                    _ => [0.2, 0.2, 0.22],
+                };
+                m.gloss = 0.3;
+                m.casts = false;
+                f.mesh(id, &m)?;
+            }
+        } else if let Some(id) = self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id() {
             let mut m = Mesh::new(place);
             m.image = Some(ResourceId(image::METAL));
             m.gloss = 0.55;
@@ -780,7 +981,11 @@ pub fn map_name(c: &Client) -> &'static str {
 
 /// The weapon's name.
 pub fn weapon_name(id: u8) -> &'static str {
-    weapons::get(id).name
+    if id == nade::AS_WEAPON {
+        "Spränggranat"
+    } else {
+        weapons::get(id).name
+    }
 }
 
 /// Whether figure `i` is a bot, for the score table.
