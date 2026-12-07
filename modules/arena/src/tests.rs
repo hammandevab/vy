@@ -3353,3 +3353,164 @@ fn after_the_client_s_warning_the_scene_is_drawn_sparely() {
     assert_eq!((smoke, fire, lines), (1, 1, 1), "as before");
     assert!(full > 30.0);
 }
+
+// ---- granskning 0053 ------------------------------------------------------------
+
+/// The rule the page's tests count by (`three::tests::charged_by_the_client`)
+/// is what the client charges for the cube too: the marks of shots, the
+/// blood and the lines of light are cubes, and the page's reckoning of
+/// them (`three::cube_cost`, `three::bar_cost`) is held against that
+/// rule by `what_a_shot_leaves_costs_what_its_box_says_at_most`. For
+/// the ball the rule was measured against the client in the review of
+/// the branch before (`review_0052_the_rule_the_tests_count_by_is_what_the_client_charged`);
+/// for the cube it had not been.
+///
+/// Measured as there: the headless client drew a moment with twenty
+/// marks and the same moment without them, in a copy of the page that
+/// takes the happenings of the first answer as new, and the difference
+/// is what it charged for the twenty cubes. Three arrangements (a
+/// metre before the eye, two to three metres, and out by the window's
+/// edges) in four windows, one of them of two pixels to the page's one.
+/// The rule and the client differ by less than two readings of a
+/// hundredth of a per cent can tell apart. (The page's own reckoning of
+/// the same marks was seven to eight times the client's: it is a bound,
+/// and a loose one.)
+#[test]
+fn review_0053_the_rule_is_what_the_client_charged_for_cubes_too() {
+    use crate::math::{mul, shift, sized};
+    use crate::models::{cube, metres};
+    use crate::three::tests::charged_by_the_client;
+    use crate::three::Eye;
+    // The marks of an arrangement: so many tenths of a metre ahead of
+    // the player, to his right, and above the ground.
+    let near = |k: usize| {
+        (
+            9.0 + 0.5 * (k % 4) as f64,
+            (k % 5) as f64 * 1.5 - 3.0,
+            14.0 + (k / 5) as f64 * 1.5,
+        )
+    };
+    let mid = |k: usize| {
+        (
+            15.0 + 3.0 * (k % 5) as f64,
+            ((k % 4) as f64 - 1.5) * 6.0,
+            6.0 + (k / 4) as f64 * 3.5,
+        )
+    };
+    let edge = |k: usize| {
+        (
+            10.0 + 2.0 * (k % 3) as f64,
+            if k % 2 == 1 { 1.0 } else { -1.0 } * (9.0 + (k % 5) as f64),
+            10.0 + (k / 4) as f64 * 2.5,
+        )
+    };
+    type Marks<'a> = &'a dyn Fn(usize) -> (f64, f64, f64);
+    // The window and the client's pixels to one of the page's, the
+    // arrangement, and what the client charged for its twenty marks, in
+    // windows.
+    let measured: [(f32, f32, f64, Marks, f64); 12] = [
+        (1280.0, 800.0, 1.0, &near, 0.1901),
+        (1280.0, 800.0, 1.0, &mid, 0.0655),
+        (1280.0, 800.0, 1.0, &edge, 0.2097),
+        (1920.0, 1080.0, 1.0, &near, 0.1600),
+        (1920.0, 1080.0, 1.0, &mid, 0.0512),
+        (1920.0, 1080.0, 1.0, &edge, 0.2048),
+        (800.0, 600.0, 2.0, &near, 0.2176),
+        (800.0, 600.0, 2.0, &mid, 0.0704),
+        (800.0, 600.0, 2.0, &edge, 0.1536),
+        (2048.0, 512.0, 1.0, &near, 0.0832),
+        (2048.0, 512.0, 1.0, &mid, 0.0256),
+        (2048.0, 512.0, 1.0, &edge, 0.1024),
+    ];
+    let model = cube();
+    // The player stood on Hamnen at -12, 0 metres, looking along x.
+    let (px, py) = (-120.0f64, 0.0f64);
+    let units = |tenths: f64| (tenths * 6_400.0) as i32;
+    for (w, h, scale, marks, client) in measured {
+        let eye = Eye {
+            at: [
+                metres(units(px)),
+                crate::client::m(arena_rules::shot::EYE),
+                metres(units(py)),
+            ],
+            yaw: 16_384.0 / 65_536.0 * core::f32::consts::TAU,
+            pitch: 0.0,
+            focal: h / 2.0 / 0.7536,
+            centre: [w / 2.0, h / 2.0],
+        };
+        let rule: f64 = (0..20)
+            .map(|k| {
+                let (ahead, right, up) = marks(k);
+                let at = [
+                    metres(units(px + ahead)),
+                    metres(units(up)),
+                    metres(units(py - right)),
+                ];
+                let mark = mul(&shift(at), &sized([0.07, 0.07, 0.07]));
+                charged_by_the_client(&model, &mark, &eye, scale)
+            })
+            .sum();
+        let pixels = f64::from(w) * f64::from(h) * scale * scale;
+        let fine = 0.0001 * (64.0 * pixels).max(67_108_864.0) / pixels;
+        assert!(
+            (rule - client).abs() <= fine + 0.0005,
+            "twenty marks in {w} x {h} at {scale}: the rule says {rule:.4} windows, \
+             the client charged {client:.4}"
+        );
+    }
+}
+
+/// What the page reckons the world to cost at most (`three::world`) is
+/// what the shares of a frame are made from (`three::Shares::of`): what
+/// is left of the budget when the world has had that, the screen its
+/// part and a fiftieth is kept. The reckoning was fitted to the dearest
+/// views of 1280 x 800 as they cost in 22 windows. In another window
+/// another view is the dearest, as the note of the branch says it may
+/// be, and two were found that cost more than the page reckons, both on
+/// Ruinen with the look a little lowered: from the south-west corner
+/// across the map in windows that are tall and narrow, and from the
+/// middle of the south side in windows that are wide and low. Measured
+/// through the client like the rest (`vy-cli conformance --stats`, 405
+/// views about each place in three windows; 24 of the 810 were over).
+///
+/// The test takes the measured cost, the shares the page gives in that
+/// window and the screen's part as `Shares::of` has it, and asks that
+/// the fiftieth the page means to keep is still there. It is not much
+/// that is missing; but the reckoning is what everything else stands
+/// on, and it is to hold in the windows a player can make.
+#[test]
+#[ignore = "granskning 0053, fynd 1: i höga och i breda fönster kostar världen mer än sidan räknar med"]
+fn review_0053_the_world_costs_no_more_than_the_page_reckons_in_any_window() {
+    use crate::three::{Eye, Shares};
+    // The window, the client's pixels to one of the page's, and the
+    // dearest the world was measured to cost in it, in hundredths of the
+    // budget.
+    let measured = [
+        (724.0f32, 1448.0f32, 1.0f32, 74.98f64),
+        (600.0, 1748.0, 1.0, 74.28),
+        (362.0, 724.0, 2.0, 78.98),
+        (2048.0, 512.0, 1.0, 83.75),
+        (2400.0, 440.0, 1.0, 89.94),
+    ];
+    for (w, h, scale, part) in measured {
+        let eye = Eye {
+            at: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            focal: h / 2.0 / 0.7536,
+            centre: [w / 2.0, h / 2.0],
+        };
+        let shares = Shares::of(&eye, scale);
+        let left = f64::from(shares.smoke + shares.puffs + shares.blasts + shares.sparks);
+        let pixels = f64::from(w) * f64::from(h) * f64::from(scale * scale);
+        let all = 64.0 * pixels.max(1_048_576.0);
+        let screen = 1.5e6 * f64::from(scale * scale);
+        let kept = all - part / 100.0 * all - screen - left * pixels;
+        assert!(
+            kept >= all / 50.0,
+            "{w} x {h} at {scale}: with the world at {part} % and the shares at {left:.2} \
+             windows, {:.2} % of the budget is kept, not 2",
+            kept / all * 100.0
+        );
+    }
+}
