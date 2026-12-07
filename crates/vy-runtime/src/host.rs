@@ -859,6 +859,13 @@ impl Sounds {
     fn living(&self, id: i32) -> bool {
         u32::try_from(id).is_ok_and(|id| self.live.contains_key(&id))
     }
+
+    /// For a test (granskning 0051): as if `given` sounds had been made
+    /// already, so that the last ids can be reached.
+    #[cfg(test)]
+    pub(crate) fn set_given(&mut self, given: u32) {
+        self.last = given;
+    }
 }
 
 /// UTF-8 string in module memory, capped like [`slice`]; invalid UTF-8 is `E_ARG`.

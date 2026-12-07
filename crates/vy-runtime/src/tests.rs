@@ -5984,3 +5984,182 @@ fn spec_9_3_5_a_sound_is_paid_for_by_the_byte() {
     );
     assert_eq!(charged(&mut rt, 301, [1, 0, 0, 0]), (err::OK, nothing));
 }
+
+// ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) -------------------
+
+/// SPEC-F.2.2, SPEC-F.2.4 (granskning 0051): the order holds when both
+/// answers are due. With the quotas full an argument that does not hold
+/// is still `E_ARG`, and only a call that holds in every argument is
+/// `E_QUOTA`: 256 living sounds, 16 MiB together, 64 plays of a frame.
+#[test]
+fn review_0051_the_arguments_are_tried_before_the_quotas() {
+    let most = vy_abi::snd::MAX_SOUND_BYTES;
+    let end = 80 * 65_536;
+    let refused_as_arguments = |rt: &mut Runtime| {
+        for args in [
+            [1024, 3, 22_050, 0],
+            [1024, 0, 22_050, 0],
+            [1024, most + 2, 22_050, 0],
+            [1024, 2, 7_999, 0],
+            [1024, 2, 48_001, 0],
+            [end - 2, 4, 22_050, 0],
+            [-2, 2, 22_050, 0],
+        ] {
+            assert_eq!(sound_call(rt, 300, args), err::E_ARG, "{args:?}");
+        }
+    };
+    // 256 living sounds.
+    let mut rt = sound_runtime();
+    for id in 1..=vy_abi::snd::MAX_SOUNDS {
+        assert_eq!(sample(&mut rt, 2), id);
+    }
+    refused_as_arguments(&mut rt);
+    assert_eq!(sample(&mut rt, 2), err::E_QUOTA);
+    // 16 MiB together.
+    let mut rt = sound_runtime();
+    for id in 1..=4 {
+        assert_eq!(sample(&mut rt, most), id);
+    }
+    refused_as_arguments(&mut rt);
+    assert_eq!(sample(&mut rt, 2), err::E_QUOTA);
+    // 64 plays of a frame: a play that does not hold is `E_ARG` still,
+    // and is not what the next frame's count begins with.
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    assert_eq!(sound_call(&mut rt, 303, [1, 64, 0, 0]), 64);
+    for (id, left, right, pitch) in [
+        (5, 1000, 1000, 1000),
+        (-1, 1000, 1000, 1000),
+        (1, 1001, 0, 1000),
+        (1, 0, -1, 1000),
+        (1, 0, 0, 249),
+        (1, 0, 0, 4001),
+    ] {
+        assert_eq!(play(&mut rt, id, left, right, pitch), err::E_ARG);
+    }
+    assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_QUOTA);
+    // A dropped sound is an argument that does not hold, not a quota.
+    assert_eq!(sound_call(&mut rt, 301, [1, 0, 0, 0]), err::OK);
+    assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_ARG);
+    assert_eq!(play(&mut rt, 2, 1000, 1000, 1000), err::E_QUOTA);
+    rt.frame_with_dt(0).unwrap();
+    assert_eq!(sound_call(&mut rt, 303, [2, 100, 0, 0]), 64);
+}
+
+/// SPEC-F.2.2 (granskning 0051, fynd 5): an id is "a positive number no
+/// sound of the instance has had before". The counter has an end: after
+/// id 2^31 − 1 there is no positive number left, and the import has to
+/// say so with an error (`m3_model` says `E_QUOTA`, SPEC-D.5.1) and not
+/// with a number below zero, which a page reads as an error it has no
+/// name for while the runtime keeps the sound living and uncounted for.
+#[test]
+#[ignore = "granskning 0051 fynd 5: after id 2^31 - 1 snd_sample answers a number below zero and the sound lives without an id; SPEC-F.2.2 is to say E_QUOTA as SPEC-D.5.1 does, and the code to try it"]
+fn review_0051_the_ids_end_with_an_error_and_not_below_zero() {
+    let mut rt = sound_runtime();
+    rt.host_mut().sounds.set_given(i32::MAX as u32 - 1);
+    assert_eq!(sample(&mut rt, 2), i32::MAX, "the last id there is");
+    let after = sample(&mut rt, 2);
+    assert_eq!(
+        after,
+        err::E_QUOTA,
+        "after the last id: {after} ({:?})",
+        host_logs(&rt).last()
+    );
+    // Nothing was made of it: the host is handed one sound.
+    let made = rt
+        .take_sounds()
+        .iter()
+        .filter(|s| matches!(s, Sound::Sample { .. }))
+        .count();
+    assert_eq!(made, 1);
+}
+
+/// A page that in one `vy_event` makes a sound it keeps and then makes
+/// and drops `a` sounds of two bytes, and answers the id of the first.
+fn churning_module() -> Vec<u8> {
+    wasm(&format!(
+        r#"(module
+            (import "vy" "snd_sample" (func $sample (param i32 i32 i32) (result i32)))
+            (import "vy" "snd_drop" (func $drop (param i32) (result i32)))
+            (import "vy" "snd_play" (func $play (param i32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 1024) "\01\02\03\04")
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (local $n i32) (local $first i32)
+                (if (i32.eq (local.get 0) (i32.const 310)) (then
+                    (local.set $first
+                        (call $sample (i32.const 1024) (i32.const 4) (i32.const 22050)))
+                    (block $done (loop $again
+                        (br_if $done (i32.ge_u (local.get $n) (local.get 1)))
+                        (drop (call $drop
+                            (call $sample (i32.const 1024) (i32.const 2) (i32.const 8000))))
+                        (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                        (br $again)))
+                    (return (local.get $first))))
+                (if (i32.eq (local.get 0) (i32.const 302)) (then
+                    (return (call $play (local.get 1) (local.get 2) (local.get 3) (local.get 4)))))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ))
+}
+
+/// SPEC-F.2.2, SPEC-F.2.3 (granskning 0051, fynd 6): what a host is
+/// handed is what the page holds. A host that takes after every call,
+/// as the tab process does, must be handed every sound that is living
+/// when the call is over, however many others the same call made and
+/// dropped: a sound the page was given an id for and may play is
+/// otherwise one the client never got, and it plays nothing for good.
+#[test]
+#[ignore = "granskning 0051 fynd 6: a call that asks more than 4 096 things of sound empties what is kept for the host (Sounds::ask), so a living sound never reaches the window and its plays are silent though the page is answered 0"]
+fn review_0051_a_call_that_churns_sounds_loses_none_that_lives() {
+    let mut rt = load(&churning_module());
+    rt.init(640, 480, 1.0).unwrap();
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    assert!(rt.take_sounds().is_empty());
+    // One call: a sound that stays, and 2 100 that come and go.
+    let first = sound_call(&mut rt, 310, [2_100, 0, 0, 0]);
+    assert_eq!(first, 1);
+    let asked = rt.take_sounds();
+    // The page may play it, and is told so.
+    assert_eq!(play(&mut rt, first, 1000, 1000, 1000), err::OK);
+    // What the host was handed, applied in order, is what lives.
+    let mut held = std::collections::BTreeSet::new();
+    for s in &asked {
+        match s {
+            Sound::Sample { id, .. } => {
+                held.insert(*id);
+            }
+            Sound::Drop { id } => {
+                held.remove(id);
+            }
+            Sound::Play { .. } => {}
+        }
+    }
+    assert_eq!(
+        held.into_iter().collect::<Vec<_>>(),
+        [first as u32],
+        "the host was handed {} things and does not hold the living sound",
+        asked.len()
+    );
+}
+
+/// SPEC-F.2.5 (granskning 0051): what is a press for sound is what the
+/// runtime is handed as one, also when the host itself uses the key: Tab
+/// moves the focus (SPEC-10.3.1) and is no `KEY_DOWN` of the page's, and
+/// is a press all the same, as it is for the mouse lock (SPEC-E.2.1). A
+/// scroll, a resize and the page being shown again are none.
+#[test]
+fn review_0051_what_counts_as_a_press_for_sound() {
+    let mut rt = sound_runtime();
+    assert_eq!(sample(&mut rt, 64), 1);
+    rt.event(event::SCROLL, 0, 120, 0, 0).unwrap();
+    rt.resize(800, 600, 1.0).unwrap();
+    rt.event(event::VISIBILITY, 0, 0, 0, 0).unwrap();
+    rt.event(event::VISIBILITY, 1, 0, 0, 0).unwrap();
+    assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_GESTURE);
+    rt.event(event::KEY_DOWN, key::TAB, 0, 0, 0).unwrap();
+    assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::OK);
+}

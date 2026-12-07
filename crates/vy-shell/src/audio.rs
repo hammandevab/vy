@@ -713,4 +713,115 @@ mod tests {
         assert!(a.thread.is_none());
         assert!(a.with(|m| m.sounding(1)));
     }
+
+    // ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) --------------
+
+    /// SPEC-11.3.6, SPEC-F.2.4 (granskning 0051): the whole numbers of the
+    /// mix hold at the edges. The longest sound there is (4 MiB) at the
+    /// highest rate and pitch goes four samples a frame, exactly, and
+    /// ends on the frame it should; at the lowest rate and pitch a sample
+    /// lasts 24 frames, and the last one fades to nothing and not to
+    /// what lies past the sound. No place in a sound comes near the end
+    /// of 64 bits.
+    #[test]
+    fn review_0051_the_mix_holds_at_the_edges_of_length_rate_and_pitch() {
+        let most = vy_abi::snd::MAX_SOUND_BYTES as usize;
+        let n = most / 2;
+        let mut m = Mixer::new();
+        m.set_audible(Some(1));
+        assert!(m.add(1, 1, 48_000, &tone(n, i16::MIN)));
+        assert!(m.add(1, 2, 8_000, &tone(n, i16::MAX)));
+
+        // Fastest: 524 288 frames of the same sample, then nothing.
+        assert!(m.play(1, 1, 1000, 1000, 4000));
+        assert_eq!(m.voices[0].step, 4 << 32);
+        assert!(((n as u64) << 32).checked_add(4 << 32).is_some());
+        let frames = n / 4;
+        let out = heard(&mut m, frames - 1);
+        assert!(out.iter().all(|s| *s == i16::MIN / 2));
+        assert!(m.sounding(1));
+        assert_eq!(heard(&mut m, 1), [i16::MIN / 2; 2]);
+        assert!(!m.sounding(1), "the last sample was the last frame");
+        assert_eq!(heard(&mut m, 1), [0, 0]);
+
+        // Slowest: a 24th of a sample a frame, rounded down by less than
+        // a part in a hundred million. From two samples before the end:
+        // 25 frames of the last but one, 24 of the last on its way to
+        // nothing, and the play is over.
+        assert!(m.play(1, 2, 1000, 1000, 250));
+        let step = m.voices[0].step;
+        assert!((1u64 << 32) / 24 - step <= 10, "{step}");
+        m.voices[0].pos = ((n as u64) - 2) << 32;
+        let out = heard(&mut m, 60);
+        let left: Vec<i16> = out.iter().step_by(2).copied().collect();
+        assert!(left[..25].iter().all(|s| *s == i16::MAX / 2), "{left:?}");
+        assert!(left[25..49].windows(2).all(|w| w[0] > w[1]), "{left:?}");
+        assert!(left[25] < i16::MAX / 2 && left[47] > 0 && left[48] == 0);
+        assert!(left[49..].iter().all(|s| *s == 0), "{left:?}");
+        assert!(!m.sounding(1));
+        assert_eq!(m.voices.len(), 0);
+    }
+
+    /// SPEC-11.3.6, SPEC-F.2.4 (granskning 0051): a play takes the time
+    /// its sound's length, rate and pitch say, to the frame, at every
+    /// edge of rate and pitch: `n` samples at `rate` a second and `pitch`
+    /// thousandths are `n * 48 000 000 / (rate * pitch)` frames of the
+    /// mix, rounded up, or one more.
+    #[test]
+    fn review_0051_a_play_takes_the_time_its_rate_and_pitch_say() {
+        let mut m = Mixer::new();
+        m.set_audible(Some(1));
+        let mut id = 0;
+        for rate in [8_000u32, 11_025, 22_050, 44_100, 48_000] {
+            for n in [1usize, 2, 3, 100] {
+                id += 1;
+                assert!(m.add(1, id, rate, &tone(n, 1_000)));
+                for pitch in [250, 251, 999, 1000, 1001, 3999, 4000] {
+                    let exact = (n as u64 * 48_000_000).div_ceil(u64::from(rate) * pitch as u64);
+                    assert!(m.play(1, id, 1000, 1000, pitch));
+                    heard(&mut m, exact as usize - 1);
+                    assert!(
+                        m.sounding(1),
+                        "{n} samples at {rate}, pitch {pitch}: over before frame {exact}"
+                    );
+                    heard(&mut m, 2);
+                    assert!(
+                        !m.sounding(1),
+                        "{n} samples at {rate}, pitch {pitch}: not over after frame {}",
+                        exact + 1
+                    );
+                }
+            }
+        }
+    }
+
+    /// SPEC-11.3.6 and `docs/reviews/hotanalys-ljud.md` (granskning 0051,
+    /// fynd 4): the threat analysis answers "the loudest there is, in
+    /// headphones" with a ceiling: the client keeps the sum "under its
+    /// own loudness", which is half the device's full swing, so that 32
+    /// plays at full strength "sound like one loud sound and not like
+    /// 32". The mix holds one play to that, and the sum only to 16 bits:
+    /// two plays at full strength are the device's full swing.
+    #[test]
+    #[ignore = "granskning 0051 fynd 4: two plays at full strength are the device's full swing, not the client's half as the threat analysis says; hold the sum to the client's own loudness, or rewrite point 2 of the threat analysis and remove this test"]
+    fn review_0051_the_sum_is_held_to_the_clients_own_loudness() {
+        let own = i32::from(i16::MAX) / MASTER as i32;
+        let mut m = Mixer::new();
+        m.set_audible(Some(1));
+        assert!(m.add(1, 1, 48_000, &tone(480, i16::MAX)));
+        for plays in [1, 2, VOICES] {
+            for _ in 0..plays {
+                assert!(m.play(1, 1, 1000, 1000, 1000));
+            }
+            let loudest = heard(&mut m, 480)
+                .iter()
+                .map(|s| i32::from(*s).abs())
+                .max()
+                .unwrap();
+            assert!(
+                loudest <= own,
+                "{plays} plays at full strength reach {loudest} of 32767; the client's own loudness is {own}"
+            );
+        }
+    }
 }

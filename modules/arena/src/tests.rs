@@ -914,3 +914,178 @@ fn review_quick_hands_have_no_move_refused() {
     }
     assert!(moves > 3_000, "{moves} moves");
 }
+
+// ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) -------------------
+
+/// Past the freeze of the first round, with nothing waiting to be heard.
+fn into_the_round(net: &mut Net, c: &mut Client) -> i64 {
+    let mut now = net.round_trip(c, 10_000);
+    while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 200 {
+        now += 50;
+        now = net.round_trip(c, now);
+    }
+    c.cues.clear();
+    now
+}
+
+fn is_shot(kind: usize) -> bool {
+    (crate::sound::cue::SHOT..crate::sound::cue::SHOT + 7).contains(&kind)
+}
+
+fn is_step(kind: usize) -> bool {
+    kind == crate::sound::cue::STEP || kind == crate::sound::cue::STEP_B
+}
+
+/// Granskning 0051: the player's own shot is heard once. The page plays
+/// it when the trigger is pulled, without a place; when the room's word
+/// of the same shot comes back, it is not played again from where the
+/// player stands, and neither is where it ended. The same for loading:
+/// asked for twice, it is heard once, and not again when the room says
+/// that the player is loading.
+#[test]
+fn review_0051_the_players_own_shot_and_reload_are_heard_once() {
+    use crate::sound::cue;
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    let me = usize::from(c.you);
+    c.trigger(true);
+    assert!(c.fire(now));
+    c.trigger(false);
+    let fired = now;
+    let muzzle = c.muzzle(c.room_now(now));
+    let mut heard = Vec::new();
+    heard.append(&mut c.cues);
+    let ended: Vec<[f32; 3]> = heard
+        .iter()
+        .filter(|q| q.kind == cue::IMPACT)
+        .filter_map(|q| q.at)
+        .collect();
+    assert_eq!(ended.len(), 1, "where the shot ended, once");
+    // The room takes the shot and tells of it in the answers after.
+    for _ in 0..10 {
+        now += 16;
+        c.place(now, 16.0);
+        now = net.round_trip(&mut c, now);
+        heard.append(&mut c.cues);
+    }
+    assert!(c.pace[me].fired_at > fired, "the room's word came back");
+    let near = |a: [f32; 3], b: [f32; 3], within: f32| {
+        (0..3).map(|k| (a[k] - b[k]) * (a[k] - b[k])).sum::<f32>() < within * within
+    };
+    let own: Vec<_> = heard
+        .iter()
+        .filter(|q| is_shot(q.kind) && q.at.is_none())
+        .collect();
+    assert_eq!(own.len(), 1, "{own:?}");
+    assert_eq!(own[0].kind, cue::SHOT + usize::from(weapons::PISTOL));
+    assert!(
+        !heard
+            .iter()
+            .any(|q| is_shot(q.kind) && q.at.is_some_and(|p| near(p, muzzle, 1.5))),
+        "the player's own shot, again, from where the player stands"
+    );
+    let again = heard
+        .iter()
+        .filter(|q| q.kind == cue::IMPACT && q.at.is_some_and(|p| near(p, ended[0], 0.5)))
+        .count();
+    assert_eq!(again, 1, "where it ended, once");
+
+    // Loading: R twice, heard once; the room's answers add nothing.
+    heard.clear();
+    c.reload(now);
+    c.reload(now + 5);
+    heard.append(&mut c.cues);
+    for _ in 0..10 {
+        now += 16;
+        c.place(now, 16.0);
+        c.reload(now);
+        now = net.round_trip(&mut c, now);
+        heard.append(&mut c.cues);
+    }
+    let loads: Vec<_> = heard.iter().filter(|q| q.kind == cue::RELOAD).collect();
+    assert_eq!(
+        loads.iter().filter(|q| q.at.is_none()).count(),
+        1,
+        "{loads:?}"
+    );
+    assert!(
+        !loads
+            .iter()
+            .any(|q| q.at.is_some_and(|p| near(p, muzzle, 1.5))),
+        "the player's own loading, again, from where the player stands"
+    );
+}
+
+/// Granskning 0051: steps come with the feet and not with the frames. A
+/// run of three seconds gives the same steps whether the page draws
+/// every 4, 16 or 33 ms: never two of one figure's in a frame, left and
+/// right in turn, and no more of them than feet can make.
+#[test]
+fn review_0051_steps_come_with_the_feet_and_not_with_the_frames() {
+    use crate::sound::cue;
+    let mut counts = Vec::new();
+    for frame_ms in [4i64, 16, 33] {
+        let mut net = Net::new(3);
+        let mut c = Client::new();
+        let mut now = into_the_round(&mut net, &mut c);
+        let (start, mut asked) = (now, now);
+        let mut mine = Vec::new();
+        while now - start < 3_000 {
+            now += frame_ms;
+            c.keys(now, (1, 0), false, false, false);
+            c.place(now, frame_ms as f32);
+            if now - asked >= 48 {
+                now = net.round_trip(&mut c, now);
+                asked = now;
+            }
+            let own: Vec<usize> = c
+                .cues
+                .iter()
+                .filter(|q| is_step(q.kind) && q.at.is_none())
+                .map(|q| q.kind)
+                .collect();
+            assert!(own.len() <= 1, "{} steps in a frame", own.len());
+            mine.extend(own);
+            c.cues.clear();
+        }
+        assert!(
+            mine.windows(2).all(|w| w[0] != w[1]),
+            "left and right in turn: {mine:?}"
+        );
+        assert!(mine.contains(&cue::STEP) && mine.contains(&cue::STEP_B));
+        counts.push(mine.len());
+    }
+    // Three seconds: a few steps, and at most five a second.
+    assert!(counts.iter().all(|n| (4..=15).contains(n)), "{counts:?}");
+    let (least, most) = (counts.iter().min().unwrap(), counts.iter().max().unwrap());
+    assert!(most - least <= 1, "by the frame time: {counts:?}");
+}
+
+/// Granskning 0051: what is to be heard does not pile up while the page
+/// draws nothing (a hidden tab gets no frames, and answers may still
+/// come). It is held to fewer than a frame may play (SPEC-F.2.4: 64),
+/// so that the frame after plays all of it and is refused none.
+#[test]
+fn review_0051_what_is_to_be_heard_is_held_to_what_a_frame_may_play() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    let mut most = 0;
+    // Ten seconds of a round in which nothing takes what is to be heard.
+    for k in 0..600 {
+        now += 16;
+        c.keys(now, (1, 0), false, false, k % 40 == 0);
+        c.trigger(k % 10 == 0);
+        c.fire(now);
+        c.place(now, 16.0);
+        if k % 3 == 0 {
+            now = net.round_trip(&mut c, now);
+        }
+        most = most.max(c.cues.len());
+    }
+    assert!(most >= 40, "the run was heard: {most}");
+    // `vy_abi::snd::MAX_PLAYS_PER_FRAME`, which the page does not link.
+    const A_FRAME_MAY_PLAY: usize = 64;
+    assert!(most < A_FRAME_MAY_PLAY, "{most} to be played in one frame");
+}

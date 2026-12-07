@@ -143,7 +143,9 @@ den. Ingenting lämnar datorn.
 - Plus och minus ändrar musens känslighet.
 
 LJUDET är det nya i det här provbygget, och det jag vill att du lyssnar på.
-Det hörs först när du har klickat i sidan.
+Det hörs först när du har klickat i sidan. Börja med låg volym på datorn,
+särskilt i hörlurar: ingen har hört ljuden än, och flera skott på en gång
+kan bli starka.
 
 - Hörs skotten, stegen, omladdningen, träffarna och hoppen?
 - Hörs det åt vilket håll ett skott eller ett steg kommer ifrån (vänster och
