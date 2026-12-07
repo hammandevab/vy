@@ -2285,6 +2285,309 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ---- granskning 0051, andra uppföljningen (4337573) -------------------
+
+    /// A page that asks for the mouse lock on a click and logs every key
+    /// it is sent, whatever its code: "down ccc m" and "up ccc m" with
+    /// the key's code in three decimal digits and its modifiers in one,
+    /// and "text" for a `TEXT_INPUT`. When B (USB HID 5) goes down it
+    /// lets go of the lock, as a game that opens its shop does.
+    fn every_key_logging_page(dir: &Path) -> Source {
+        let wasm = wat::parse_str(
+            r#"(module
+                (import "vy" "pointer_lock" (func $lock (param i32) (result i32)))
+                (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (data (i32.const 16) "down ??? ?")
+                (data (i32.const 32) "up ??? ?")
+                (data (i32.const 48) "text")
+                (func $digits (param $at i32) (param $code i32) (param $mods i32)
+                    (i32.store8 (local.get $at)
+                        (i32.add (i32.const 48) (i32.div_u (local.get $code) (i32.const 100))))
+                    (i32.store8 (i32.add (local.get $at) (i32.const 1))
+                        (i32.add (i32.const 48)
+                            (i32.rem_u (i32.div_u (local.get $code) (i32.const 10)) (i32.const 10))))
+                    (i32.store8 (i32.add (local.get $at) (i32.const 2))
+                        (i32.add (i32.const 48) (i32.rem_u (local.get $code) (i32.const 10))))
+                    (i32.store8 (i32.add (local.get $at) (i32.const 4))
+                        (i32.add (i32.const 48) (local.get $mods))))
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                    (if (i32.eq (local.get 0) (i32.const 2)) (then
+                        (drop (call $lock (i32.const 1)))))
+                    (if (i32.eq (local.get 0) (i32.const 5)) (then
+                        (call $digits (i32.const 21) (local.get 1) (local.get 2))
+                        (drop (call $log (i32.const 1) (i32.const 16) (i32.const 10)))
+                        (if (i32.eq (local.get 1) (i32.const 5)) (then
+                            (drop (call $lock (i32.const 0)))))))
+                    (if (i32.eq (local.get 0) (i32.const 6)) (then
+                        (call $digits (i32.const 35) (local.get 1) (local.get 2))
+                        (drop (call $log (i32.const 1) (i32.const 32) (i32.const 8)))))
+                    (if (i32.eq (local.get 0) (i32.const 7)) (then
+                        (drop (call $log (i32.const 1) (i32.const 48) (i32.const 4)))))
+                    i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join("every-key.wasm");
+        std::fs::write(&path, &wasm).unwrap();
+        Source::File { path, draft: None }
+    }
+
+    /// A shell with a quiet page in its first tab and the page that logs
+    /// every key in its second, shown, with the mouse locked for it.
+    fn locked_for_the_key_logger(dir: &Path) -> (crate::shell::Shell, u32, u32) {
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let first = shell.open_tab(Some(quiet_page(dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let tab = shell.open_tab(Some(every_key_logging_page(dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        lock_with_a_click(&mut shell);
+        (shell, first, tab)
+    }
+
+    /// A click in the shown page, which asks for the lock on it, and the
+    /// window holding the pointer.
+    fn lock_with_a_click(shell: &mut crate::shell::Shell) {
+        let page = shell.layout().page;
+        shell.pointer_move(page.x + 40.0, page.y + 40.0);
+        shell.pointer_button(button::PRIMARY, true);
+        shell.pointer_button(button::PRIMARY, false);
+        for _ in 0..3 {
+            settle(shell, 1, TIMEOUT).unwrap();
+            shell.drain();
+        }
+        assert!(shell.pointer_locked(), "the click gave the page the lock");
+        shell.lock_held();
+        keys_heard(shell, shell.active_tab().unwrap());
+    }
+
+    /// What the key-logging page in `tab` has logged of keys and text.
+    fn keys_heard(shell: &mut crate::shell::Shell, tab: u32) -> Vec<String> {
+        for _ in 0..3 {
+            settle(shell, 1, TIMEOUT).unwrap();
+            shell.drain();
+        }
+        shell
+            .tab_logs(tab)
+            .iter()
+            .filter(|l| l.contains("down ") || l.contains("up ") || l.contains("text"))
+            .map(|l| l.rsplit("] ").next().unwrap_or(l).trim().to_string())
+            .collect()
+    }
+
+    /// SPEC-F.3.1, SPEC-8.2.4 (granskning 0051, andra uppföljningen): the
+    /// parts of the sentence no test tried. Under the lock the Ctrl keys
+    /// themselves reach the page as any key, the left one and the right
+    /// one; Ctrl+C and Ctrl+X reach it as keys and are no copying
+    /// gesture, so a write to the clipboard the tab process sends after
+    /// them is not taken; and a key with AltGr (Ctrl and Alt, as Windows
+    /// and X11 report it) reaches the page with both bits as it does
+    /// without a lock: it silences nothing, closes nothing and pastes
+    /// nothing.
+    #[test]
+    fn review_0051_under_the_lock_the_ctrl_keys_copying_and_altgr() {
+        use crate::shell::hid;
+        use vy_abi::modifier::{ALT, CTRL};
+        let dir = std::env::temp_dir().join(format!("vy-lock-ctrl-{}", std::process::id()));
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        shell.set_clipboard_text("kept");
+        let zoom = shell.zoom();
+        let mut want = Vec::new();
+        let mut press = |shell: &mut crate::shell::Shell, code: i32, mods: i32, up: i32| {
+            assert!(!shell.key(code, true, mods, false), "key {code} down");
+            assert!(!shell.key(code, false, up, false), "key {code} up");
+            want.push(format!("down {code:03} {mods}"));
+            want.push(format!("up {code:03} {up}"));
+        };
+        // The Ctrl keys themselves, and what is copied with them.
+        assert!(!shell.key(hid::CTRL_LEFT, true, CTRL, false));
+        press(&mut shell, hid::C, CTRL, CTRL);
+        press(&mut shell, hid::X, CTRL, CTRL);
+        assert!(!shell.key(hid::CTRL_LEFT, false, 0, false));
+        press(&mut shell, hid::CTRL_RIGHT, CTRL, 0);
+        // AltGr.
+        for code in [hid::W, hid::T, hid::L, hid::M, hid::V, hid::DIGIT0] {
+            press(&mut shell, code, CTRL | ALT, CTRL | ALT);
+        }
+        let mut whole = vec![format!("down {:03} {CTRL}", hid::CTRL_LEFT)];
+        whole.extend(want[..4].iter().cloned());
+        whole.push(format!("up {:03} 0", hid::CTRL_LEFT));
+        whole.extend(want[4..].iter().cloned());
+        assert_eq!(keys_heard(&mut shell, tab), whole);
+        // No copying gesture was made of Ctrl+C: a write is not taken.
+        let generation = shell.tab_generation(tab);
+        shell.handle(Incoming::Tab(
+            tab,
+            generation,
+            Inbound::Message(ToShell::Clipboard(b"taken".to_vec())),
+        ));
+        assert_eq!(shell.clipboard_text().as_deref(), Some("kept"));
+        assert_eq!(shell.tab_ids(), [first, tab]);
+        assert!(shell.pointer_locked() && !shell.sound_silenced());
+        assert!(!shell.address().focused() && shell.zoom() == zoom);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-F.3.1 (granskning 0051, andra uppföljningen): what the client
+    /// does under the lock, said as it is. Ctrl makes no key the
+    /// client's: a key pressed with Ctrl goes where the same key goes
+    /// without it. The keys that are the client's without Ctrl are the
+    /// client's with it too, and do not reach the page: F12 opens and
+    /// closes the devtools, Alt+Left goes back also when AltGr is what
+    /// holds Alt, and F5 loads the page anew. The sentence as it stands
+    /// says that two keys are the client's with Ctrl, Escape and the one
+    /// that silences; these are three more.
+    #[test]
+    fn review_0051_under_the_lock_a_key_goes_where_it_goes_without_ctrl() {
+        use crate::shell::hid;
+        use vy_abi::modifier::{ALT, CTRL};
+        let dir = std::env::temp_dir().join(format!("vy-lock-f5-{}", std::process::id()));
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        for mods in [0, CTRL] {
+            // F12: the devtools, opened and closed.
+            assert!(shell.key(hid::F12, true, mods, false), "F12 with {mods}");
+            shell.key(hid::F12, false, mods, false);
+            assert!(shell.devtools_pane().is_some(), "F12 with {mods}");
+            assert!(shell.key(hid::F12, true, mods, false));
+            shell.key(hid::F12, false, mods, false);
+            assert!(shell.devtools_pane().is_none());
+            // Alt+Left: back, where there is nowhere to go back to.
+            assert!(shell.key(hid::LEFT, true, mods | ALT, false));
+            assert!(shell.pointer_locked(), "still locked, with {mods}");
+        }
+        let got = keys_heard(&mut shell, tab);
+        assert!(
+            !got.iter().any(|l| l.starts_with("down")),
+            "the page was sent none of them: {got:?}"
+        );
+        // F5: the page is loaded anew, and the lock goes with the old one.
+        for mods in [0, CTRL] {
+            let generation = shell.tab_generation(tab);
+            assert!(shell.key(hid::F5, true, mods, false), "F5 with {mods}");
+            shell.key(hid::F5, false, mods, false);
+            assert_ne!(shell.tab_generation(tab), generation, "F5 with {mods}");
+            assert!(!shell.pointer_locked());
+            settle(&mut shell, 1, TIMEOUT).unwrap();
+            assert_eq!(shell.tab_status(tab), "running");
+            lock_with_a_click(&mut shell);
+        }
+        assert_eq!(shell.tab_ids(), [first, tab]);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-F.3.1 (granskning 0051, andra uppföljningen): a Ctrl that
+    /// went down under the lock is the player's duck, and it is still
+    /// held when the lock is let go: by the page (a game opens its shop
+    /// and gives the mouse back) or by Escape. The key pressed next with
+    /// it is not a command the user meant: W, to walk on, closes the tab.
+    /// A Ctrl held since the lock makes no command of the client's until
+    /// it has come up; one that goes down after the lock does, as ever.
+    #[test]
+    #[ignore = "granskning 0051 andra uppföljningen: a Ctrl held since the lock makes the next key a command of the client's the moment the lock is let go (the page opens its shop, or Escape): W closes the tab. SPEC-F.3.1's last sentence makes that the rule; leave it to the client there, and let a Ctrl that went down under the lock make no command until it has come up"]
+    fn review_0051_a_ctrl_held_since_the_lock_makes_no_command_when_the_lock_is_let_go() {
+        use crate::shell::hid;
+        use vy_abi::modifier::CTRL;
+        let dir = std::env::temp_dir().join(format!("vy-lock-held-{}", std::process::id()));
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        for by_escape in [false, true] {
+            // Duck and walk: Ctrl down, W down.
+            shell.key(hid::CTRL_LEFT, true, CTRL, false);
+            assert!(!shell.key(hid::W, true, CTRL, false));
+            // The lock is let go with both held: by Escape, or by the
+            // page when B goes down (its shop).
+            if by_escape {
+                assert!(shell.key(vy_abi::key::ESCAPE, true, CTRL, false));
+                shell.key(vy_abi::key::ESCAPE, false, CTRL, false);
+            } else {
+                assert!(!shell.key(5, true, CTRL, false), "B is the page's");
+                shell.key(5, false, CTRL, false);
+            }
+            keys_heard(&mut shell, tab);
+            assert!(!shell.pointer_locked());
+            // W comes up and goes down again: a step, not a command.
+            shell.key(hid::W, false, CTRL, false);
+            let consumed = shell.key(hid::W, true, CTRL, false);
+            assert_eq!(
+                shell.tab_ids(),
+                [first, tab],
+                "by Escape: {by_escape}; the tab was closed under the player"
+            );
+            assert!(!consumed, "W is still the page's");
+            shell.key(hid::W, false, CTRL, false);
+            // Ctrl comes up; the lock is taken again for the next turn.
+            shell.key(hid::CTRL_LEFT, false, 0, false);
+            lock_with_a_click(&mut shell);
+        }
+        // A Ctrl that goes down without a lock is the client's as ever.
+        assert!(shell.key(vy_abi::key::ESCAPE, true, 0, false));
+        shell.key(vy_abi::key::ESCAPE, false, 0, false);
+        shell.key(hid::CTRL_LEFT, true, CTRL, false);
+        assert!(shell.key(hid::W, true, CTRL, false));
+        assert_eq!(shell.tab_ids(), [first]);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-F.3.1, SPEC-5.2.6 (granskning 0051, andra uppföljningen): the
+    /// key that silences the tab is the client's with Ctrl, down and up.
+    /// When it went down without Ctrl it went to the page, and its
+    /// release is the page's too, whatever is held by then: a key the
+    /// page was told went down is a key it is told came up.
+    #[test]
+    #[ignore = "granskning 0051 andra uppföljningen: under the lock the release of M is kept from the page whenever Ctrl is held, also when the page was sent its press (M down, then Ctrl, then M up): the key stays down for the page (SPEC-5.2.6). Keep the release only of a press that was kept, as Escape's is"]
+    fn review_0051_a_key_the_page_saw_go_down_it_sees_come_up() {
+        use crate::shell::hid;
+        use vy_abi::modifier::CTRL;
+        let dir = std::env::temp_dir().join(format!("vy-lock-m-{}", std::process::id()));
+        let (mut shell, _, tab) = locked_for_the_key_logger(&dir);
+        // M goes down by itself: the page's. Then Ctrl; then M comes up.
+        assert!(!shell.key(hid::M, true, 0, false));
+        shell.key(hid::CTRL_LEFT, true, CTRL, false);
+        shell.key(hid::M, false, CTRL, false);
+        shell.key(hid::CTRL_LEFT, false, 0, false);
+        let got = keys_heard(&mut shell, tab);
+        assert!(
+            got.contains(&format!("down {:03} 0", hid::M)) && !shell.sound_silenced(),
+            "{got:?}"
+        );
+        assert!(
+            got.iter()
+                .any(|l| l.starts_with(&format!("up {:03}", hid::M))),
+            "the page was never told that M came up: {got:?}"
+        );
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-F.3.1 (granskning 0051, andra uppföljningen): the sentence
+    /// gives the page the keys pressed with Ctrl. Cmd on a Mac is Meta,
+    /// another key and another bit, and no key of a game: what the
+    /// client does with it is as without a lock, so that Cmd+W still
+    /// closes the tab.
+    #[test]
+    #[ignore = "granskning 0051 andra uppföljningen: Shell::key counts Meta (Cmd on a Mac) as Ctrl, so under the lock Cmd+W, Cmd+T and Cmd+L are no longer the client's, which SPEC-F.3.1 does not ask for; keep them, or say in the threat analysis that they go too"]
+    fn review_0051_under_the_lock_cmd_is_the_clients_as_ever() {
+        use crate::shell::hid;
+        use vy_abi::modifier::META;
+        let dir = std::env::temp_dir().join(format!("vy-lock-cmd-{}", std::process::id()));
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        assert!(
+            shell.key(hid::W, true, META, false),
+            "Cmd+W is the client's"
+        );
+        assert_eq!(shell.tab_ids(), [first], "and closes the tab");
+        let _ = tab;
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// SPEC-8.2.4, SPEC-5.1.6, SPEC-5.2.12 (granskning 0006:2): pasting
     /// with Ctrl+V is the user's input and reaches the page as `TEXT_INPUT`
     /// even in restricted mode, with no capability at all; the page still

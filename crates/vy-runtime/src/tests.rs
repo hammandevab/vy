@@ -6317,6 +6317,42 @@ fn review_0051_whoever_takes_and_when_the_host_holds_what_lives() {
                 host.take(&mut rt);
             }
         }
+        // (Granskning 0051, andra uppföljningen.) The same of a sound
+        // made now, which the host that takes seldom has not been handed
+        // either: the plays kept of it are let go on the way, and then
+        // the sound itself goes, with what is still kept of it.
+        let fresh = sample(&mut rt, 64);
+        answers.push(fresh);
+        for k in 0..80u32 {
+            answers.push(sound_call(&mut rt, 303, [fresh, 80, 0, 0]));
+            rt.frame_with_dt(0).unwrap();
+            if takes > 0 && (k + 3) % takes == 0 {
+                host.take(&mut rt);
+            }
+        }
+        answers.push(sound_call(&mut rt, 301, [fresh, 0, 0, 0]));
+        // And sounds that come and go with a play each, more of them
+        // than the queue keeps empty places for, among plays of one
+        // that stays.
+        for k in 0..300u32 {
+            let id = sample(&mut rt, 2);
+            answers.push(id);
+            answers.push(play(&mut rt, id, 1000, 1000, 1000));
+            if k % 5 == 0 {
+                answers.push(play(&mut rt, living[0], 1000, 1000, 1000));
+            }
+            answers.push(sound_call(&mut rt, 301, [id, 0, 0, 0]));
+            if k % 30 == 0 {
+                rt.frame_with_dt(0).unwrap();
+            }
+            if takes > 0 && (k + 1) % takes == 0 {
+                host.take(&mut rt);
+            }
+        }
+        let last = sample(&mut rt, 64);
+        answers.push(last);
+        answers.push(play(&mut rt, last, 1000, 1000, 1000));
+        living.push(last);
         host.take(&mut rt);
         living.sort_unstable();
         let held: Vec<i32> = host.sounds.iter().map(|id| *id as i32).collect();
