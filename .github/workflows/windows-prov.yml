@@ -136,10 +136,15 @@ jobs:
           done
           echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
       # Arena from its own server on this machine, as the .cmd starts it:
-      # the client fetches the page, the page asks for a room and then
-      # asks the room. The server writes no line for a question it answers
-      # (a player asks many times a second); its status page counts them.
-      - name: Arena opens from its server and comes in to a room
+      # the client fetches the page from the server, and the page stops in
+      # its start menu. It comes in to a room when the player chooses to
+      # (Enter in the menu), and the picture mode cannot press a key, so
+      # the room is asked by hand here, as a page asks it: in with a name,
+      # then a question with the ticket and no revision. The answer is a
+      # world: version 4 of the wire (arena_rules::wire::VERSION) and the
+      # player's place, the first. The server writes no line for a
+      # question it answers; its status page counts them.
+      - name: Arena opens from its server, and the server's rooms answer
         run: |
           port=$(tr -d '\r\n' < stage/arena-sajt/port.txt)
           stage/vy-serve.exe --dir stage/arena-sajt --port "$port" --bind 127.0.0.1 \
@@ -151,23 +156,35 @@ jobs:
           done
           grep -q "rooms for: arena" serve.log || { cat serve.log; echo "::error::the server has no rooms for arena"; exit 1; }
           curl -fsS "http://127.0.0.1:$port/_vy/room/arena"
-          stage/vy-shell.exe --screenshot arena.png --size 1280x800 --ticks 6000 "vy://127.0.0.1:$port/arena"
+          stage/vy-shell.exe --screenshot arena.png --size 1280x800 --ticks 600 "vy://127.0.0.1:$port/arena"
           [ -s arena.png ] || { echo "::error::no screenshot arena.png"; exit 1; }
+          grep -q "GET /arena 200" serve.log || { cat serve.log; echo "::error::the client did not fetch the page from the server"; exit 1; }
+          # (Kept as a file: the next step sends a player in from cmd.exe.)
+          printf '\0Prov' > join-body.bin
+          curl -fsS -X POST --data-binary @join-body.bin -o join.bin "http://127.0.0.1:$port/_vy/room/arena/join"
+          [ "$(wc -c < join.bin | tr -d ' \r')" -eq 22 ] || { cat serve.log; echo "::error::join answered $(wc -c < join.bin) bytes"; exit 1; }
+          { head -c 16 join.bin; printf '\0\0\0\0'; } \
+            | curl -fsS -X POST --data-binary @- -o view.bin "http://127.0.0.1:$port/_vy/room/arena/sync"
+          head="$(head -c 2 view.bin | od -An -tu1 | tr -d '\r' | tr -s ' ')"
+          [ "$head" = " 4 0" ] || { cat serve.log; echo "::error::the room's answer begins$head"; exit 1; }
           status=$(curl -fsS "http://127.0.0.1:$port/_vy/room/arena")
           kill "$server" || true
           printf '%s\n' "$status"
           answered=$(printf '%s\n' "$status" | tr -d '\r' | sed -n 's/^requests answered: //p')
-          # One to come in and at least one question.
-          [ "${answered:-0}" -ge 2 ] || { cat serve.log; echo "::error::the page did not come in to a room and ask it"; exit 1; }
-          echo "::notice title=windows-prov::Arena came in to a room on 127.0.0.1:$port: the server answered $answered requests"
+          # One to come in and one question.
+          [ "${answered:-0}" -ge 2 ] || { cat serve.log; echo "::error::the room did not count the player's two requests"; exit 1; }
+          echo "::notice title=windows-prov::Arena was fetched from 127.0.0.1:$port and shows its menu; a room there took a player and answered in wire version 4"
       # "Spela Arena.cmd" itself, as cmd.exe runs it, twice. The first time
       # no server is there: the file starts one (it sets STARTAD when it
       # does), waits for it and opens the page. The second time the first
       # window's log is held open, as a first window holds it: the file
       # finds the server, does not start another, and writes a log of its
-      # own. After each window the server has answered more requests than
-      # before it. VY_PROV_ARGS makes the client take a picture and end
-      # instead of opening a window.
+      # own. Each window fetches the page from that server and stops in the
+      # page's start menu (the client fails without the page, and the file
+      # with it); at the end a player is sent in by hand, as in the step
+      # before: the server the file started has rooms, and they take one.
+      # VY_PROV_ARGS makes the client take a picture and end instead of
+      # opening a window.
       - name: Spela Arena.cmd starts one server and gives each window its log
         shell: cmd
         run: |
@@ -183,9 +200,8 @@ jobs:
           if not exist vy-logg-arena.txt (echo ::error::no log from the first window & exit /b 1)
           curl.exe -fsS http://127.0.0.1:%PORT%/_vy/room/arena > ..\arena-status-1.txt
           if errorlevel 1 (echo ::error::the server the file started does not answer & exit /b 1)
-          set FIRST=0
-          for /f "tokens=3" %%n in ('findstr /b /c:"requests answered:" ..\arena-status-1.txt') do set FIRST=%%n
-          if %FIRST% LSS 2 (echo ::error::the first window came in to no room: %FIRST% requests answered & exit /b 1)
+          findstr /b /c:"rooms on this server:" ..\arena-status-1.txt >nul
+          if errorlevel 1 (echo ::error::the server the file started has no rooms & type ..\arena-status-1.txt & exit /b 1)
           start "" /b cmd /c "ping -n 60 127.0.0.1 2>vy-logg-arena.txt >nul" >nul 2>&1
           ping -n 3 127.0.0.1 >nul
           set VY_PROV_ARGS=--screenshot ..\arena-fonster-2.png --size 1280x800 --ticks 600
@@ -201,15 +217,19 @@ jobs:
           curl.exe -fsS http://127.0.0.1:%PORT%/_vy/room/arena > ..\arena-status-2.txt
           if errorlevel 1 (echo ::error::the server does not answer after the second window & exit /b 1)
           type ..\arena-status-2.txt
-          set BOTH=0
-          for /f "tokens=3" %%n in ('findstr /b /c:"requests answered:" ..\arena-status-2.txt') do set BOTH=%%n
-          set /a SECOND=BOTH-FIRST
-          if %SECOND% LSS 2 (echo ::error::the second window came in to no room: %FIRST% requests answered before it and %BOTH% after & exit /b 1)
+          curl.exe -fsS -X POST --data-binary @..\join-body.bin -o ..\join-cmd.bin http://127.0.0.1:%PORT%/_vy/room/arena/join
+          if errorlevel 1 (echo ::error::the server the file started took no player & exit /b 1)
+          set TICKET=0
+          for %%A in (..\join-cmd.bin) do set TICKET=%%~zA
+          if not "%TICKET%"=="22" (echo ::error::the server answered the player with %TICKET% bytes and not 22 & exit /b 1)
+          curl.exe -fsS http://127.0.0.1:%PORT%/_vy/room/arena > ..\arena-status-3.txt
+          findstr /b /c:"players on this server: 1" ..\arena-status-3.txt >nul
+          if errorlevel 1 (echo ::error::the server does not count the player & type ..\arena-status-3.txt & exit /b 1)
           taskkill /im vy-serve.exe /f >nul
           taskkill /im ping.exe /f >nul 2>&1
           ping -n 2 127.0.0.1 >nul
           del vy-logg-arena.txt vy-logg-arena-2.txt 2>nul
-          echo ::notice title=windows-prov::Spela Arena.cmd twice: one server started, two logs, %FIRST% requests answered for the first window and %SECOND% for the second
+          echo ::notice title=windows-prov::Spela Arena.cmd twice: one server started, two windows with a log each, and the server's rooms took a player
       # What the .cmd leans on, as cmd.exe runs a batch file: a windowed
       # vy-shell.exe writes to a stderr redirected to a file, and the batch
       # file waits for it to end before it reads the file.

@@ -190,3 +190,24 @@ Kvar som jag vet om:
 - **Röken ser ut som grå bollar.** 3D-lagret har ingen genomskinlighet.
 - **Zonspelet mellan bottar är mest utslagning.** Se fynd 8. Om det ska ändras (kortare tid i
   zonen, bottar som går mer på zonen och mindre på varandra) är ägarens sak efter att ha spelat.
+
+## Efter att grenen gick till main
+
+Två saker som mina grindar och pull-requestens CI inte såg, och som kom fram först efteråt:
+
+- **Arena gick över 200 KB**, och CI-jobbet `bench` kräver att en sådan sida står namngiven i
+  `spec_13_1_4_compile_time`. Det fälldes på pull-requesten och rättades där
+  (`docs/notes/cache-traff.md`). Budgettesterna i release kör jag nu också lokalt.
+- **Provbygget för Windows (`windows-prov.yml`) blev rött på main.** Det körs bara på main, när
+  provbyggets filer ändras. Dess två kontroller av Arena väntade på att sidan skulle gå in i ett
+  rum av sig själv när den öppnas, och det gör den inte längre: den stannar i startmenyn tills
+  spelaren väljer. Klientens läge för skärmbilder kan inte trycka på en tangent. Arbetsflödet
+  prövar nu det som går att pröva utan det: klienten hämtar sidan från servern och ritar menyn,
+  `Spela Arena.cmd` startar en server och ger varje fönster sin logg, och serverns rum tar emot
+  en spelare som skickas in för hand (in med ett namn, en fråga med biljetten, svar i
+  trådformatets version 4), som CI-jobbet `server` gör på Linux.
+
+  **Det som inte längre prövas någonstans** är att sidan, körd av den riktiga klienten över ett
+  riktigt nät, kommer in i ett rum. Sidans egna tester gör det mot en låtsasklient. För att få
+  tillbaka provet behöver skärmbildsläget kunna trycka Enter, vilket är en ändring i klienten
+  och ska ha sin egen granskning.
