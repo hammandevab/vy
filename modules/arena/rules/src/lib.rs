@@ -1339,6 +1339,18 @@ impl State {
     fn moved(&mut self, i: usize, at: i64, go: (u8, bool, bool, bool), jump: bool) {
         let now = self.t;
         let from = at.clamp(self.fig[i].settled.max(now - LAG), now);
+        // A figure remembers [`HIST`] courses, and a shot is tried against
+        // where it was up to [`LAG`] ago. A move that would push a course
+        // that young out of memory is not taken: moves sent faster than
+        // any hand makes them do not make a figure hard to hit. The page
+        // says a move again when the room does not have it.
+        let f = &self.fig[i];
+        if usize::from(f.hist_len) == HIST && from > f.hist[usize::from(f.hist_at)].t {
+            let next_oldest = (usize::from(f.hist_at) + 2) % HIST;
+            if f.hist[next_oldest].t > now - LAG {
+                return;
+            }
+        }
         let mut b = self.body_at(i, from);
         let may = self.may_walk();
         let f = &mut self.fig[i];

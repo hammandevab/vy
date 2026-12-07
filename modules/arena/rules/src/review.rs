@@ -597,7 +597,6 @@ fn seen_across(
 /// yard's crate at 2.8 m, and both look over the row and through the
 /// gaps of the other team's.
 #[test]
-#[ignore = "granskning 0050: on Hamnen a jump or a crate in the yard shows the other yard"]
 fn review_no_one_in_a_yard_sees_into_the_other_from_a_jump_or_a_crate() {
     for map in maps::MAPS.iter() {
         let (seen, first) = seen_across(map, |ground, p| {
@@ -642,8 +641,14 @@ fn review_the_yards_are_hidden_from_the_ground_and_two_of_them_from_a_jump() {
     }
 }
 
+/// A weapon's running speed, in units a millisecond.
+fn arena_speed(weapon: u8) -> i32 {
+    crate::speed_of(weapon, false, false)
+}
+
 /// A figure that heads where [`nav::Nav`] sends it as a bot does: it
-/// thinks every `think` ms (a bot: 180 to 279), turns to one of 64 ways,
+/// thinks every `think` ms (a bot: 180 to 279) or when it is where it
+/// was sent, whichever comes first, turns to one of 64 ways,
 /// and jumps every other time it has not got a quarter of a metre
 /// further. How long it takes from place `k` of `team` to within three
 /// metres of `spot`, or `None` when it is not there in a minute.
@@ -675,7 +680,11 @@ fn on_foot(
         }
         was = b.p;
         let want = want_of(weapon, dir, true, false, false, false);
-        let n = think();
+        // As a bot since the review: it thinks again when it is where
+        // the way sent it, and no sooner than 80 ms on.
+        let speed = i64::from(arena_speed(weapon));
+        let arrive = (geo::isqrt(geo::dist2(b.p, q)) / speed.max(1)).max(80);
+        let n = think().min(arrive);
         b = ground.walk(b, &want, n);
         holds(&ground, &b, map.name);
         ms += n;
@@ -735,7 +744,6 @@ fn review_the_ways_of_the_bots_lead_to_the_spots_on_foot() {
 /// west stair of the square on Kvarteret for a figure that thinks at an
 /// even pace. Every walk should arrive.
 #[test]
-#[ignore = "granskning 0050: a bot's way cuts the corner of a stair and it walks to and fro"]
 fn review_no_bot_walks_to_and_fro_at_a_stair() {
     let mut dice = Dice(7);
     for map in maps::MAPS.iter() {
@@ -911,7 +919,6 @@ fn review_runs_are_steps_at_heights_that_only_just_fit() {
 /// moves should not make the room forget what it needs for the shots of
 /// others.
 #[test]
-#[ignore = "granskning 0050: many moves at once push a figure's past out of reach of shots (as in v0.5.0)"]
 fn review_a_figure_s_past_is_not_forgotten_for_its_own_moves() {
     let (mut s, players) = room_on(0);
     let other = players[1];

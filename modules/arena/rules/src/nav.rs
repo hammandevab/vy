@@ -396,6 +396,12 @@ impl Nav {
         }
     }
 
+    /// Whether square `c` is open all around, with every square about it
+    /// at its own height.
+    fn level_ground(&self, c: usize) -> bool {
+        self.ways[c] == 0xFF && (0..8).all(|way| self.height(self.next(c, way)) == self.height(c))
+    }
+
     /// Where to head from `p` on the way to spot `k`: the middle of the
     /// next square of the way, or over open ground of one up to `ahead`
     /// squares further down it. `None` when there is no way.
@@ -419,10 +425,11 @@ impl Nav {
             if field[c] == 1 {
                 break;
             }
-            // Further than the next square only over open ground: where
-            // something stands beside the way, a straight line to a
-            // square further on may not be a way at all.
-            if k > 0 && (self.ways[c] != 0xFF || self.ways[start] != 0xFF) {
+            // Further than the next square only over open, level ground:
+            // where something stands beside the way, or the way goes up
+            // or down a step, a straight line to a square further on may
+            // not be a way at all (it cuts the corner of a stair).
+            if k > 0 && !(self.level_ground(c) && self.level_ground(start)) {
                 break;
             }
             let mut best = c;

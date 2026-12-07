@@ -37,6 +37,8 @@ pub const MARK_MS: i64 = 6_000;
 pub const PUFF_MS: i64 = 220;
 /// A change of direction while moving is sent at most this often.
 const MOVE_EVERY: i64 = 30;
+/// A move the room turns out not to have is said again after this long.
+const RESAY_MS: i64 = 250;
 /// The way the player looks is sent at most this often.
 const AIM_EVERY: i64 = 50;
 /// How long another's figure takes to glide onto a new course.
@@ -839,7 +841,21 @@ impl Client {
         let dir = if moving { dir } else { self.dir };
         let changed_dir = moving && dir != self.dir;
         let big = moving != self.moving || walking != self.walking || duck != self.duck || jump;
-        if big || (changed_dir && now - self.move_sent >= MOVE_EVERY) {
+        // The room takes no more moves than it can remember
+        // (`arena_rules::HIST`): when none is on its way and the room
+        // has the figure doing something else than the keys ask, the
+        // move is said again.
+        let on_its_way = self.queue.iter().any(|i| matches!(i, Input::Move { .. }));
+        let unsaid = !on_its_way
+            && now - self.move_sent >= RESAY_MS
+            && self.me().is_some_and(|f| {
+                f.alive()
+                    && (f.has(flag::MOVING) != self.moving
+                        || (self.moving && f.dir != self.dir)
+                        || f.has(flag::WALKING) != self.walking
+                        || f.course.w.duck != self.duck)
+            });
+        if big || unsaid || (changed_dir && now - self.move_sent >= MOVE_EVERY) {
             self.dir = dir;
             self.moving = moving;
             self.walking = walking;

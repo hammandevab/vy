@@ -196,7 +196,9 @@ köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapn
   de ser eller den som skjuter på dem, och skjuter efter en tid som beror på hur skickliga de är,
   med ett sikte som blir bättre ju längre de tittar. De siktar på huvudet eller bröstet, duckar
   när de skjuter på långt håll, hoppar när de har fastnat och väntar upp till två sekunder innan
-  de ger sig av när rundan börjar.
+  de ger sig av när rundan börjar. Längs en väg bestämmer de sig på nytt när de är framme vid
+  rutan de skickades till, så att de inte går förbi en sväng, och de tar bara sikte längre fram än
+  nästa ruta över plan mark (granskning 0050, fynd 2).
 - Figurerna, banorna och vapnens namn är egna.
 
 Servern bestämmer allt. Sidan ritar läget, och fyra saker gör att det känns som ett spel vid
@@ -210,8 +212,12 @@ musen och tangentbordet (`modules/arena/src/client.rs`):
 - En annans figur som visar sig ha svängt glider över på sin nya bana i stället för att hoppa.
 - Allt rummet inte har fått sägs igen i varje fråga, med sitt nummer; rummet tar varje nummer en
   gång. En fråga som tappas kostar bara tid, och ett skott blir aldrig två.
+- Rummet minns 24 banor per figur och prövar skott mot var den var upp till 400 ms bakåt. En
+  förflyttning som skulle tränga ut en så färsk bana ur minnet tas inte: den som skickar
+  förflyttningar fortare än en hand gör dem blir inte svårare att träffa (granskning 0050, fynd 3).
+  Sidan ser på rummets svar att en förflyttning inte togs och säger den igen.
 
-En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 24 miljoner av
+En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 22 miljoner av
 100 miljoner, och testerna (`crates/vy-room/tests/arena.rs`) håller det under en tredjedel. Det
 dyraste är bottarnas syn: en siktlinje prövas bara mot de lådor som kan ligga i vägen, och en bot
 letar efter två motståndare åt gången.

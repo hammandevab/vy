@@ -10,7 +10,7 @@
 //! not got further for a while. Its chance is the room's, so a room with
 //! bots is as repeatable as one without.
 
-use crate::geo::{dist2, Body, M};
+use crate::geo::{dist2, isqrt, Body, M};
 use crate::shot::{self, V};
 use crate::weapons::{self, gear, NONE};
 use crate::{trig, Phase, State, NOBODY, SLOTS};
@@ -276,12 +276,23 @@ pub fn think(s: &mut State, i: usize) {
             best = (close, k);
         }
     }
+    let mut by_way = false;
     let toward = if dist2(p, target) < i64::from(2 * M).pow(2) {
         None
     } else if dist2(map.spot(best.1), target) < dist2(p, target) {
+        by_way = true;
         s.nav.toward(p, best.1, 3)
     } else {
         Some(target)
+    };
+    // Led along a way it thinks again when it is where it was sent: the
+    // way turns there, and walking on would take it past the turn.
+    let arrive = match toward {
+        Some(q) if by_way => {
+            let far = isqrt(dist2(p, q));
+            (far / i64::from(f.speed().max(1))).max(80)
+        }
+        _ => i64::MAX,
     };
     let (moving, dir8, yaw) = match toward {
         Some(q) => {
@@ -328,7 +339,7 @@ pub fn think(s: &mut State, i: usize) {
     if f.dir != dir8 || f.moving != moving || f.walking || f.duck || jump {
         s.moved(i, now, (dir8, moving, false, false), jump);
     }
-    s.fig[i].mind.think_at = now + 180 + i64::from(s.below(100));
+    s.fig[i].mind.think_at = now + (180 + i64::from(s.below(100))).min(arrive);
 }
 
 /// A bot fired: a single shot lets go of the trigger, and a burst of

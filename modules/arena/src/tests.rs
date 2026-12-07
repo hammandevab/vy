@@ -224,6 +224,47 @@ fn walking_waits_for_the_freeze_to_end() {
     assert!(at.air && at.z > b.z);
 }
 
+/// The room refuses a move that would push the figure's recent past out
+/// of its memory (so that nobody is hard to hit for sending many). A
+/// page whose move was refused finds out from the room's answer and says
+/// it again: the keys and the room do not stay apart.
+#[test]
+fn a_move_the_room_did_not_take_is_said_again() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = 10_000;
+    now = net.round_trip(&mut c, now);
+    while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 200 {
+        now += 50;
+        now = net.round_trip(&mut c, now);
+    }
+    // More moves in a moment than the room remembers, the last of them
+    // a stop: the page runs, turns a little for every move, and stops.
+    for k in 0..40 {
+        now += 1;
+        c.yaw = f64::from(k) * 700.0;
+        c.keys(now, (1, 0), k % 2 == 0, false, false);
+    }
+    now += 1;
+    c.keys(now, (0, 0), false, false, false);
+    now = net.round_trip(&mut c, now);
+    let me = net.slot;
+    assert!(
+        net.room.fig[me].moving,
+        "the room did not take the stop: this is what the test is about"
+    );
+    // The keys are still up. Within a few answers the room stands too.
+    for _ in 0..12 {
+        now += 50;
+        c.keys(now, (0, 0), false, false, false);
+        now = net.round_trip(&mut c, now);
+    }
+    assert!(!net.room.fig[me].moving, "the stop was said again");
+    let room_now = c.room_now(now);
+    net.room.advance(room_now);
+    assert_eq!(c.my_body(room_now), net.room.body_at(me, room_now));
+}
+
 /// What a figure does shows in how it is drawn: its pace follows where
 /// it is drawn, its stride goes on while it walks and stands still when
 /// it does, and going out of the round is noted.

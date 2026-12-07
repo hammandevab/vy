@@ -714,8 +714,9 @@ spelare kan spela direkt. Bakgrunden, protokollet och vad som är ägarens beslu
 `docs/multiplayer/README.md`.
 
 **Banorna har höjd och skydd.** Varje lag börjar på en gård bakom en mur med tre utgångar, och
-ingen ser från den ena gården in i den andra: det första skottet faller tidigast några sekunder in
-i rundan. Mellan gårdarna finns trappor att gå uppför (en kvarts meter per steg), lådor att hoppa
+ingen ser från den ena gården in i den andra, inte heller från ett hopp eller från en låda på
+gården: det första skottet faller tidigast några sekunder in i rundan. På Hamnen är muren en rad
+containrar i två våningar. Mellan gårdarna finns trappor att gå uppför (en kvarts meter per steg), lådor att hoppa
 upp på, avsatser och tak att stå på och låga murar att ducka bakom.
 
 **Styrning.** Ett klick låser musen (ABI 1.2, SPEC bilaga E); musen vrider blicken och Escape
@@ -761,7 +762,7 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   av varje som vänds ett halvt varv för det andra laget, så ingen sida är bättre.
 - `modules/arena/room`: rummets modul, reglerna bakom sex exporter och utan en enda import.
   `tools/build_modules.sh` bygger den till `target/rooms/arena.wasm`, och servern kör den
-  (`crates/vy-room`). Tio sekunders spel med nio bottar räknas på omkring 24 miljoner av en
+  (`crates/vy-room`). Tio sekunders spel med nio bottar räknas på omkring 22 miljoner av en
   begärans 100 miljoner bränsle; testerna i `crates/vy-room/tests/arena.rs` håller det under en
   tredjedel.
 - `modules/arena`: sidan. Den frågar sin server med `fetch_begin`, en fråga i taget, och ritar

@@ -232,7 +232,7 @@ const fn tp(x: i32, y: i32) -> (i32, i32) {
 use look::*;
 
 /// The harbour, 56 by 40 metres. Each team begins behind a row of
-/// containers with three gaps. North of the middle a loading dock stands
+/// containers two high, with three gaps under the upper ones. North of the middle a loading dock stands
 /// a metre and a quarter over the quay, with a stair at its end; in the
 /// middle a warehouse has a gallery two and a half metres up, a stair to
 /// it and slits to shoot from; south a container can be climbed by way of
@@ -250,8 +250,16 @@ const HARBOUR: Both = Side::new()
     .b(-210, 20, -185, 60, 50, CONTAINER_RED)
     .b(-210, 60, -185, 120, 50, CONTAINER_GREEN)
     .b(-210, 160, -185, 200, 50, CONTAINER_BLUE)
+    // A second row on top of it, over the gaps too: nobody sees over
+    // the row from a jump or from a crate in the yard.
+    .o(-210, -200, -185, -150, 50, 100, CONTAINER_GREEN)
+    .o(-210, -150, -185, -110, 50, 100, CONTAINER_BLUE)
     .o(-210, -110, -185, -50, 50, 100, CONTAINER_RED)
+    .o(-210, -50, -185, -5, 50, 100, CONTAINER_BLUE)
+    .o(-210, -5, -185, 40, 50, 100, CONTAINER_GREEN)
     .o(-210, 40, -185, 100, 50, 100, CONTAINER_BLUE)
+    .o(-210, 100, -185, 150, 50, 100, CONTAINER_RED)
+    .o(-210, 150, -185, 200, 50, 100, CONTAINER_GREEN)
     // What stands before the middle gap, so that nobody looks through it
     // across the quay.
     .b(-160, -40, -135, 40, 50, CONTAINER_BLUE)
