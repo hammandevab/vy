@@ -44,7 +44,7 @@ man ser, studsar mot väggar och golv, och verkar 1,6 s efter kastet. Spräng: s
 mindre längre bort och genom skydd, ingenting bakom en vägg; skadar inte det egna laget men
 kastaren själv. Bländ: alla som ser den, mer ju närmare och ju rakare man tittar på den, upp till
 3,5 s. Rök: ett moln med 3,5 m radie i 14 s. Rök ritas som ogenomskinliga bollar (3D-lagret har
-ingen genomskinlighet, och bilaga D är fryst); den som står i molnet får en grå slöja över bilden.
+ingen genomskinlighet, och bilaga D är fryst); den som står i molnet ser scenens dimma i stället.
 
 **Startmeny.** Sidan går inte in i ett rum av sig själv längre. Menyn har namn, snabbspel, rum med
 kod (gå med eller skapa), läge, bana och bottar för den som skapar, och inställningar: musens
@@ -56,8 +56,8 @@ Byggt, i den ordning det står i `git log`:
 
 - **Reglerna** (de två första commiten på grenen): `Setup`, värden, zonspelet, granaterna, bottarnas tre
   nivåer, öppna rum utan värd, trådformatet version 4. Balansen mellan anfall och försvar och
-  rundornas längd är mätta mellan bottar (`arena_rules::sim`): anfallarna vinner 54–58 %, och en
-  runda tar i median 22–25 sekunder. `rounds_of_bots_last_a_while_and_either_side_wins` håller
+  rundornas längd är mätta mellan bottar (`arena_rules::sim`): anfallarna vinner 54–62 %, och en
+  runda tar i median 21–25 sekunder. `rounds_of_bots_last_a_while_and_either_side_wins` håller
   det: median minst 18 sekunder, högst var femte runda under 15.
 - **Sidan** (det tredje commitet): startmenyn och pausmenyn (`menu.rs`), Ctrl och Skift, granaterna i
   butiken, i handen och på skärmen, zonspelets del av skärmen, sju nya ljud, ljudstyrka och omvänd
@@ -66,7 +66,7 @@ Byggt, i den ordning det står i `git log`:
   bokstäver), solen, sådant som bara syns på varje bana (tredje container, tak, lyktor,
   skorstenar, balkonger, överliggare, kolonner), blicken som kastas och skärmen som lyser till av
   en spränggranat nära, och banan bakom startmenyn.
-- **Konformansfallen**: tolv mot sex (`tools/arena_cases.py`).
+- **Konformansfallen**: sexton mot sex (`tools/arena_cases.py`).
 
 Tre saker gick fel på vägen och är rättade:
 
@@ -95,8 +95,8 @@ hade fångat färgen som tog bort bilden. Vad jag gjorde med fynden:
    som rutor över hela fönstret, och en sådan ruta kostar en fjärdedel av vad en bild får kosta.
    Nu är de scenens egen dimma och eget ljus (`three::Air`), som inte kostar något. Menyernas
    ytor är täckande och raka i kanten, och det mörka bakom startmenyn är skymning i scenen.
-   Rökens bollar ritas närmast först, så många som ryms i tio fönsterytor av bildens sextiofyra.
-   Startmenyn kostar 47 % mot 83, och fallet i molnets kant, som är nytt, 66 %.
+   Startmenyn kostar 47 % mot 83. (Hur rökens bollar hölls inom budgeten då hade två hål; se
+   uppföljningen nedan.)
 2. **En explosion växte tills servern svarade.** Den glöms nu när dess tid är ute
    (`Client::age`).
 3. **En granat kastad med näsan mot en vägg gick igenom den.** Den började så nära väggen att
@@ -114,6 +114,46 @@ hade fångat färgen som tog bort bilden. Vad jag gjorde med fynden:
 9. Av det lilla: en granat som går av när rundan är avgjord skadar ingen, lätta bottar bär inga
    granater, och en zonrunda går högst en halv minut över sin tid. Dokumenten är rättade.
 
+## Granskning 0052, uppföljningen
+
+Granskaren prövade rättningarna och sa "nej, inte än, men det är nära": fynd 1–7 var stängda,
+men rättningen av fynd 1 hade två hål, båda där rökens bollar valdes. Jag hade låtit sidan
+uppskatta vad en boll kostar och rita bollar tills uppskattningen var slut. Uppskattningen var
+varken en övre gräns eller rättvis: den räknade bollar som inte var i bild, och den räknade för
+lite för bollar nära ögat. Vad jag gjorde:
+
+- **U2, den som står vid ett moln ser igenom alla andra.** Varje moln ritas nu som en boll så
+  stor som molnet är i reglerna, alltid, oavsett vad som finns i övrigt. Granskarens test är
+  grönt.
+- **U3, budgeten kan spräckas.** Sidan uppskattar inte längre. Den räknar vad klienten kommer
+  att ta för varje boll, triangel för triangel som SPEC-9.3.3 säger (`three::Shape::charge`),
+  innan den ritar den. Molnens bollar, tussarna och explosionerna har var sin del av bilden (9,
+  1,5 och 2 fönsterytor av 64; tre tiondelar av det genom kikarsiktet). Ryms inte molnens bollar
+  blir luften hitom dem tjock i stället, se `docs/EXEMPEL.md`. Ställningen och butiken är
+  täckande och raka i kanten. Det granskaren fick över budgeten (sex moln, en explosion inom två
+  meter, ställningen) kostar nu 64–68 %, och det dyraste jag har fått fram med rök och
+  explosioner 82 %.
+- **Räkningen är prövad mot klienten själv**, inte bara mot regeln som jag läser den: för ett
+  moln på 105 platser kring ögat skiljer det som regeln ger från det klienten tog med högst
+  0,007 fönsterytor, och sidans egen räkning ligger 1–2 % över, aldrig under.
+- **Kikarsiktet hade ingen prövat.** Genom det kostar världen upp till 80 % av en bild mot 68
+  utan (1 200 utsikter var), så bollarna får mindre där. Ett fall håller den dyraste utsikten.
+- **U1, musen hölls låst där det inte finns något rum.** När sidan inte får nå sin server
+  släpps musen, och Escape på väg in i ett rum leder tillbaka till menyn direkt. Båda testerna
+  gröna.
+- **U4** (kan): pengarna, "B: köp" och avståndet till zonerna står på plattor och går att läsa
+  mot rök och bländning. Vapnets platta är bredare, så "Prickskyttegevär" får plats på en rad.
+- **U5** (kan): ett test håller att ett svar från rummet sätter en granat i luften rätt direkt
+  (`an_answer_puts_a_grenade_in_the_air_where_the_room_has_it`), och ett håller bollarnas delar.
+  Jag planterade fel i båda och såg dem bli röda.
+- **Dokumenten** är rättade på de fyra ställen granskaren pekade på.
+
+Vad räkningen kostar sidan: omkring 64 000 bränsle per moln i bild, under en procent av en
+frame; sex moln 5 %. Den dyraste framen i något fall är fortfarande 57 % av bränslet.
+
+Mätningarna är gjorda med fall som inte ligger i sviten (omkring 3 500), genom en kopia av
+`vy-cli` som skriver rasteriseringens andel med två decimaler. Verktygen ligger inte i trädet.
+
 Kvar som jag vet om:
 
 - **Ingen människa har spelat det.** Menyerna, granaterna och zonspelet är prövade i regler,
@@ -125,5 +165,10 @@ Kvar som jag vet om:
   egna rum under alla nio koderna stänger "Spela nu" för det spelet på den servern tills rummen
   töms: sidan säger då att det är fullt. Servern har ändå bara plats för 64 rum, så det är samma
   sorts hinder som att fylla den.
+- **Mycket rök skymmer mer än reglerna.** När molnens bollar inte ryms i sin del av bilden blir
+  luften tjock ända in till det närmaste molnet, och då syns inte heller det som står vid sidan
+  av molnen. Det händer ungefär när tre moln fyller bilden, och oftare genom kikarsiktet. Det
+  är till spelarens nackdel, inte en väg att se mer.
+- **Röken ser ut som grå bollar.** 3D-lagret har ingen genomskinlighet.
 - **Zonspelet mellan bottar är mest utslagning.** Se fynd 8. Om det ska ändras (kortare tid i
   zonen, bottar som går mer på zonen och mindre på varandra) är ägarens sak efter att ha spelat.

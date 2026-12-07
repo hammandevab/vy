@@ -767,7 +767,7 @@ och hur långt varje zon har kommit, och ringen byter färg och slår medan den 
 zon hör den ticka, och försvararna hör ett larm när en zon börjar tas och var fjärde sekund medan
 den tas.
 
-Mellan bottar på nivån medel vinner anfallarna 55–61 % av rundorna, och en runda tar i median
+Mellan bottar på nivån medel vinner anfallarna 54–62 % av rundorna, och en runda tar i median
 21–25 sekunder (granskning 0052, 600 rundor per bana; `rules/examples/rounds.rs` mäter det, och
 `rounds_of_bots_last_a_while_and_either_side_wins` håller det inom vidare gränser). Men bara
 någon runda av hundra avgörs av en zon mellan bottar: de flesta slutar med att ett lag är
@@ -854,25 +854,47 @@ server (SPEC-7.4.7). Muslåsningen kräver ingen capability och fungerar också 
 
 **Konformansfallen** har ingen server. Två visar startmenyn (det ena över banan, det andra i
 ett mindre fönster innan banan är byggd), ett vad sidan säger när den inte når sin server, och
-tio visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
+tretton visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200)` skriver ut ett, och
 `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
 Fallen går in med Enter i startmenyn, och musen låses vid det trycket (headless ges låset direkt,
 SPEC-E.2.8). Ett visar butiken, ett laget mitt i språnget ut från gården, ett ställningen med Tab
 under låset (SPEC-E.2.6), ett zonspelet med ringen på marken medan spelarens lag tar zonen, ett
 en granat i luften, ett ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget
-moln (det dyraste att rita: 66 % av vad en bild får kosta) och ett pausmenyn. En granat som går
-av syns inte i något fall: det sidan ritar då kommer med ett senare svar från rummet, och ett
-fall har bara ett. Det prövas i stället av sidans egna tester, som kör hela sidan mot en
-låtsasklient och ett rum genom ett helt spel fullt av granater
+moln och ett pausmenyn. Tre finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
+framför spelaren med ställningen uppe (79 % av vad en bild får kosta), sex moln, där luften blir
+tjock i stället för att bollarna ritas (65 %), och den dyraste utsikten genom kikarsiktet (82 %,
+det dyraste av fallen). En granat som går av syns inte i något fall: det sidan ritar då kommer
+med ett senare svar från rummet, och ett fall har bara ett. Det prövas i stället av sidans egna
+tester, som kör hela sidan mot en låtsasklient och ett rum genom ett helt spel fullt av granater
 (`review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game`).
 
 **Vad en bild får kosta.** Klienten räknar vad en bild kostar att rita, och en bild som kostar
-för mycket ritas inte färdig; två i rad stoppar sidan (SPEC-5.3.3). Världen kostar ungefär
-hälften av det en bild får kosta. Därför läggs ingenting över hela bilden som en ruta: rök om
-ögat, det vita efter en bländgranat och skenet av en spränggranat är scenens egen dimma och
-eget ljus, som inte kostar något, och menyernas ytor är täckande och raka i kanten. Rökens bollar
-ritas närmast först och bara så många som ryms i en fast del av bilden.
+för mycket ritas inte färdig; två i rad stoppar sidan (SPEC-5.3.3). I 1280 × 800, där det är
+trängst, kostar världen med det som alltid står på skärmen 21–66 % av det en bild får kosta
+(1 200 utsikter: var femte meter på de tre banorna, åt åtta håll), upp till 68 % med blicken
+höjd eller sänkt och upp till 80 % genom kikarsiktet, där allt långt bort är fyra gånger så
+stort. I ett större fönster är andelen mindre: samma utsikter kostar högst 46 % i 1920 × 1080.
+Därför läggs ingenting över hela bilden som en ruta. Rök om ögat, det vita efter en bländgranat
+och skenet av en spränggranat är scenens egen dimma och eget ljus, som inte kostar något, och
+menyernas, ställningens och butikens ytor är täckande och raka i kanten.
+
+Rökens och explosionernas bollar är det som kan kosta. Sidan räknar därför själv, på samma sätt
+som klienten (SPEC-9.3.3), vad varje boll kommer att kosta innan den ritar den, och håller dem
+inom var sin del: molnens bollar nio fönsterytor av bildens sextiofyra, tussarna på dem en och en
+halv och explosionerna två; genom kikarsiktet tre tiondelar av det. Ett moln ritas som en boll så
+stor som molnet är i reglerna, så att det skymmer för spelaren det som det skymmer för alla.
+Ryms inte molnens bollar i sin del (ungefär när tre moln fyller bilden) blir luften hitom dem
+tjock i stället: dimman går in till där det närmaste molnet börjar, och bollarna ritas inte. Det
+som är närmare än röken syns som förut; det som ligger bortom den syns inte, inte heller vid
+sidan av molnen, vilket är mer än reglerna skymmer. En explosion som är så nära att dess eld
+skulle fylla bilden ritas inte; dess sken ligger ändå över hela scenen.
+`the_page_counts_what_the_client_charges_for_a_ball` håller sidans räkning mot regeln skriven
+steg för steg, och `the_balls_of_a_frame_cost_no_more_than_their_share` håller delarna i 203
+uppställningar av moln och explosioner. Mätt genom klienten själv: det dyraste av 186
+uppställningar med rök från de dyraste platserna, med ställningen eller butiken uppe, kostade
+80 %, och det dyraste av 201 med explosioner en till sex meter bort 82 % (de senare i en kopia
+av sidan som kan visa en explosion i ett fall).
 
 **Inte prövat:** hur de sju nya ljuden låter (de är räknade fram och prövade som tal), hur
 granaterna, zonspelet och menyerna känns med en riktig mus över ett riktigt nät, och om
