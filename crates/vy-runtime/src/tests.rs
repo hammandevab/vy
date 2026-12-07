@@ -6409,47 +6409,52 @@ fn drop_cost_module() -> Vec<u8> {
     ))
 }
 
-/// SPEC-9.3.5, SPEC-5.3.3 (granskning 0051, uppföljning): what the host
-/// does for a call is paid for in fuel or does not grow with what the
-/// page has piled up, so that a frame within its budget is a frame of
-/// about that much work. A `snd_drop` now looks through everything kept
-/// for the host, and nothing is charged for it: with 255 sounds and 64
-/// plays kept, pairs of `snd_sample` and `snd_drop` cost the same fuel
-/// and take several times as long (in a release build 200 000 pairs,
-/// 60 % of a frame's budget, took 80 ms and 112 ms against 7 ms). The
-/// measure here is time for each unit of fuel, so that either way of
-/// mending it holds: less work, or work that is paid for.
+/// SPEC-9.3.5, SPEC-5.3.3 (granskning 0051, uppföljning, U1): what the
+/// host does for a call is paid for in fuel or does not grow with what
+/// the page has piled up, so that a frame within its budget is a frame
+/// of about that much work. A `snd_drop` is charged as a call, so it
+/// goes through no more of what is kept for the host than its own sound
+/// and the plays of it: with 255 sounds and 64 plays kept, pairs of
+/// `snd_sample` and `snd_drop` go through as few places of the queue as
+/// with nothing kept, also when it is the oldest sound kept that is
+/// dropped each time. (The review measured time for each unit of fuel,
+/// 80 ms against 7 ms for 200 000 pairs; this counts the places, which
+/// says the same and does not depend on the machine.)
 #[test]
-#[ignore = "granskning 0051 uppföljning: snd_drop goes through all that is kept for the host (Sounds::drop_sound: retain over the whole queue) and is charged nothing for it, so a page within its budget makes a frame take ten times as long (release: 80 ms against 7 ms for the same fuel); look from the sound's own place on, or charge for what is looked through"]
 fn review_0051_a_drop_costs_no_more_with_much_kept_for_the_host() {
     let bytes = drop_cost_module();
-    // The quickest of three: nanoseconds for each unit of fuel of a
-    // frame of 10 000 pairs, with `keep` sounds and `plays` plays kept
-    // for the host; with `oldest` it is the oldest sound kept that is
-    // dropped each time.
-    let quickest = |keep: i32, plays: i32, oldest: i32| {
-        (0..3)
-            .map(|_| {
-                let mut rt = load(&bytes);
-                rt.init(640, 480, 1.0).unwrap();
-                rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
-                rt.frame_with_dt(0).unwrap();
-                rt.event(320, keep, plays, 10_000, oldest).unwrap();
-                let began = std::time::Instant::now();
-                rt.frame_with_dt(0).unwrap();
-                let took = began.elapsed().as_nanos() as u64;
-                let stats = rt.last_frame();
-                assert!(stats.ops_reported > 0 && !stats.over_budget);
-                took / stats.fuel
-            })
-            .min()
-            .unwrap()
+    const PAIRS: i32 = 10_000;
+    // Places of the queue gone through by the drops of a frame of
+    // 10 000 pairs, with `keep` sounds and `plays` plays kept for the
+    // host; with `oldest` it is the oldest sound kept that is dropped
+    // each time.
+    let gone_through = |keep: i32, plays: i32, oldest: i32| {
+        let mut rt = load(&bytes);
+        rt.init(640, 480, 1.0).unwrap();
+        rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+        rt.frame_with_dt(0).unwrap();
+        rt.event(320, keep, plays, PAIRS, oldest).unwrap();
+        rt.frame_with_dt(0).unwrap();
+        let stats = rt.last_frame();
+        assert!(stats.ops_reported > 0 && !stats.over_budget);
+        let places = rt.host_mut().sounds.gone_through;
+        // The host is handed what lives, whatever was gone through.
+        let made = rt
+            .take_sounds()
+            .iter()
+            .filter(|s| matches!(s, Sound::Sample { .. }))
+            .count();
+        assert_eq!(made, keep as usize, "{keep} sounds are kept");
+        places
     };
-    let bare = quickest(1, 0, 0);
-    let piled = quickest(255, 64, 0);
-    let oldest = quickest(255, 64, 1);
+    let bare = gone_through(1, 0, 0);
+    let piled = gone_through(255, 64, 0);
+    let oldest = gone_through(255, 64, 1);
+    // A place for the sound itself, and each place closed up over once
+    // or twice: a handful for each pair, however much is kept.
+    let most = PAIRS as u64 * 5;
     assert!(
-        piled < bare * 2 && oldest < bare * 2,
-        "ns for a unit of fuel: {bare} with nothing kept; {piled}, and {oldest} dropping the oldest, with 255 sounds and 64 plays kept"
+        bare >= PAIRS as u64 && bare <= most && piled <= most && oldest <= most,
+        "places gone through by 10 000 drops: {bare} with nothing kept; {piled}, and {oldest} dropping the oldest, with 255 sounds and 64 plays kept"
     );
 }

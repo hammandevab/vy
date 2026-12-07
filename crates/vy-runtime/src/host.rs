@@ -798,19 +798,43 @@ pub(crate) struct Sounds {
     /// The user has pressed a button or a key in the page since it was
     /// loaded (SPEC-F.2.5).
     pub(crate) pressed: bool,
-    /// What the client has not taken yet, in order. What it holds of
-    /// sounds is the living ones the client has not been handed: a sound
-    /// made and dropped before the client took leaves nothing here, so
-    /// it is never more than the quotas of SPEC-F.2.2 allow.
-    pub(crate) asked: Vec<Sound>,
+    /// What the client has not taken yet, in order. A place is empty
+    /// where something was taken back: a sound made and dropped before
+    /// the client took it, with what was played of it. What is kept of
+    /// sounds is so never more than the living ones, and the quotas of
+    /// SPEC-F.2.2 hold for it.
+    asked: Vec<Option<Sound>>,
+    /// The sounds in `asked` that the client has not been handed: where
+    /// each one is, and where its plays are. A drop finds them here and
+    /// goes through nothing else, so that it costs the same however
+    /// much is kept (SPEC-9.3.5: a drop is charged as a call).
+    unsent: std::collections::BTreeMap<u32, Unsent>,
+    /// How many places of `asked` are empty, and how many hold a play.
+    empty: usize,
+    kept_plays: usize,
+    /// For a test: how many places of the queue the drops have gone
+    /// through, closing up included.
+    #[cfg(test)]
+    pub(crate) gone_through: u64,
+}
+
+/// Where a sound the client has not taken is in the queue, and where
+/// the plays of it are.
+#[derive(Debug, Default)]
+struct Unsent {
+    at: usize,
+    plays: Vec<usize>,
 }
 
 /// A host that never takes what a page asks of sound is kept no more
-/// plays for than fit in this; the sounds themselves and what is dropped
-/// of them are always kept, since a host that takes later must be handed
+/// plays for than this; the sounds themselves and what is dropped of
+/// them are always kept, since a host that takes later must be handed
 /// every sound that lives (SPEC-F.2.7: a host that never takes plays
 /// nothing anyway).
 const MAX_ASKED: usize = 4_096;
+/// The queue is closed up when more of it than this is empty places,
+/// and they are more than half of it.
+const MAX_EMPTY: usize = 64;
 
 impl Sounds {
     /// Whether a sound of `len` bytes can be made now: `E_QUOTA` when
@@ -831,29 +855,53 @@ impl Sounds {
     /// has let through: its id.
     fn add(&mut self, rate: u32, bytes: &[u8]) -> u32 {
         self.last += 1;
-        self.live.insert(self.last, bytes.len());
+        let id = self.last;
+        self.live.insert(id, bytes.len());
         self.bytes += bytes.len();
-        self.ask(Sound::Sample {
-            id: self.last,
+        self.unsent.insert(
+            id,
+            Unsent {
+                at: self.asked.len(),
+                plays: Vec::new(),
+            },
+        );
+        self.asked.push(Some(Sound::Sample {
+            id,
             rate,
             bytes: bytes.to_vec(),
-        });
-        self.last
+        }));
+        id
     }
 
-    /// Keep `sound` for the host to take. A host that has not taken for
-    /// a long time is one that never does: the plays kept for it are let
-    /// go, and nothing else.
-    pub(crate) fn ask(&mut self, sound: Sound) {
-        if self.asked.len() >= MAX_ASKED {
-            self.asked.retain(|s| !matches!(s, Sound::Play { .. }));
+    /// A play of the living sound `id` that the import has let through,
+    /// kept for the host. A host that has not taken for a long time is
+    /// one that never does: the plays kept for it are let go, and
+    /// nothing else.
+    pub(crate) fn play(&mut self, id: u32, left: i32, right: i32, pitch: i32) {
+        if self.kept_plays >= MAX_ASKED {
+            self.close_up(false);
         }
-        self.asked.push(sound);
+        if let Some(sound) = self.unsent.get_mut(&id) {
+            sound.plays.push(self.asked.len());
+        }
+        self.kept_plays += 1;
+        self.asked.push(Some(Sound::Play {
+            id,
+            left,
+            right,
+            pitch,
+        }));
     }
 
     /// Everything kept for the host, in order.
     pub(crate) fn take(&mut self) -> Vec<Sound> {
+        self.unsent.clear();
+        self.empty = 0;
+        self.kept_plays = 0;
         std::mem::take(&mut self.asked)
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// Let go of sound `id`; false when it is not living. A sound the
@@ -864,22 +912,60 @@ impl Sounds {
             return false;
         };
         self.bytes -= len;
-        let made = self
-            .asked
-            .iter()
-            .rposition(|s| matches!(s, Sound::Sample { id: made, .. } if *made == id));
-        match made {
-            Some(at) => {
-                self.asked.remove(at);
-                let mut k = 0;
-                self.asked.retain(|s| {
-                    k += 1;
-                    k <= at || !matches!(s, Sound::Play { id: played, .. } if *played == id)
-                });
+        match self.unsent.remove(&id) {
+            Some(sound) => {
+                #[cfg(test)]
+                {
+                    self.gone_through += 1 + sound.plays.len() as u64;
+                }
+                self.asked[sound.at] = None;
+                for at in &sound.plays {
+                    self.asked[*at] = None;
+                }
+                self.empty += 1 + sound.plays.len();
+                self.kept_plays -= sound.plays.len();
+                if self.empty > MAX_EMPTY && self.empty * 2 > self.asked.len() {
+                    self.close_up(true);
+                }
             }
-            None => self.ask(Sound::Drop { id }),
+            None => self.asked.push(Some(Sound::Drop { id })),
         }
         true
+    }
+
+    /// Close the queue up over its empty places, with its plays or
+    /// without them, and note anew where the sounds in it are. It goes
+    /// through the whole queue, and is done only when half of it is
+    /// empty or 4 096 plays are let go, so each thing kept is gone
+    /// through a few times at most.
+    fn close_up(&mut self, plays: bool) {
+        #[cfg(test)]
+        {
+            self.gone_through += self.asked.len() as u64;
+        }
+        self.asked
+            .retain(|s| matches!(s, Some(s) if plays || !matches!(s, Sound::Play { .. })));
+        self.empty = 0;
+        self.kept_plays = 0;
+        for sound in self.unsent.values_mut() {
+            sound.plays.clear();
+        }
+        for (at, s) in self.asked.iter().enumerate() {
+            match s {
+                Some(Sound::Sample { id, .. }) => {
+                    if let Some(sound) = self.unsent.get_mut(id) {
+                        sound.at = at;
+                    }
+                }
+                Some(Sound::Play { id, .. }) => {
+                    self.kept_plays += 1;
+                    if let Some(sound) = self.unsent.get_mut(id) {
+                        sound.plays.push(at);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     fn living(&self, id: i32) -> bool {
@@ -1600,12 +1686,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     return host.refuse("snd_play", &Fault::Code(err::E_QUOTA));
                 }
                 host.sounds.plays += 1;
-                host.sounds.ask(Sound::Play {
-                    id: sound as u32,
-                    left,
-                    right,
-                    pitch,
-                });
+                host.sounds.play(sound as u32, left, right, pitch);
                 err::OK
             })
         },
