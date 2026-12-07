@@ -278,3 +278,405 @@ fn the_page_knows_how_each_figure_moves() {
         c.eye_height(me)
     );
 }
+
+// ---- review 0050 -----------------------------------------------------------
+
+/// The reviewer's dice.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (z ^ (z >> 31)) % n.max(1)
+    }
+    fn one_in(&mut self, n: u64) -> bool {
+        self.below(n) == 0
+    }
+}
+
+/// What a play of [`played`] saw.
+#[derive(Default, Debug)]
+struct Played {
+    /// Questions the room took, and of them those where the page's own
+    /// figure, as the page had it for that moment, was the room's.
+    asked: u32,
+    same: u32,
+    /// The furthest the two were apart, in units, along the floor and in
+    /// height.
+    apart: i64,
+    apart_up: i64,
+    lost: u32,
+    jumps: u32,
+    ducked: u32,
+    high: u32,
+    quiet: u32,
+}
+
+/// The page plays against a room over a net that takes `delay` ms each
+/// way and loses one question or answer in `lose`. The player follows the
+/// bots' ways to the spots of the map (up the stairs), jumps and ducks,
+/// and strafes. Every time a question reaches the room, the body the page
+/// had for its own figure at that moment is held against the room's
+/// after it has taken the question.
+fn played(seed: u64, delay: i64, lose: u64, frames: u32) -> Played {
+    use arena_rules::geo::dist2;
+    use arena_rules::{nav, SLOTS};
+    let mut out = Played::default();
+    let mut net = Net::new(seed);
+    net.delay = delay;
+    let mut dice = Dice(seed * 31 + delay as u64);
+    let mut c = Client::new();
+    let mut now = 10_000;
+    now = net.round_trip(&mut c, now);
+    while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 200 {
+        now += 50;
+        now = net.round_trip(&mut c, now);
+    }
+    // The bots stand still: the player is here to walk.
+    for j in 0..SLOTS {
+        if j != net.slot {
+            net.room.fig[j].trigger = false;
+            net.room.fig[j].mind.think_at = i64::MAX;
+        }
+    }
+    let map = arena_rules::maps::get(net.room.map);
+    let mut ways = alloc::boxed::Box::new(nav::Nav::new());
+    ways.build(map);
+    let mut goal = dice.below(map.spot_count() as u64) as usize;
+    // The question on its way: when its answer comes, and the answer, if
+    // neither was lost.
+    let mut flying: Option<(i64, i64, Option<Vec<u8>>)> = None;
+    let mut asked = now;
+    let (mut right, mut duck, mut walking) = (0i32, false, false);
+    for frame in 0..frames {
+        now += 16;
+        if let Some((back, sent, view)) = flying.take() {
+            if now >= back {
+                if let Some(view) = view {
+                    assert!(c.answer(&view, sent, now));
+                }
+            } else {
+                flying = Some((back, sent, view));
+            }
+        }
+        let room = c.room_now(now);
+        let me = c.my_body(room);
+        if dist2(me.p, map.spot(goal)) < i64::from(2 * M).pow(2) || dice.one_in(600) {
+            goal = dice.below(map.spot_count() as u64) as usize;
+        }
+        // The last second it stands still, so that everything is taken.
+        let still = frame + 60 >= frames;
+        if frame % 8 == 0 {
+            let q = ways.toward(me.p, goal, 3).unwrap_or(map.spot(goal));
+            c.yaw = f64::from(trig::yaw_of(
+                i64::from(q.0 - me.p.0),
+                i64::from(q.1 - me.p.1),
+            ));
+        }
+        if dice.one_in(40) {
+            right = dice.below(3) as i32 - 1;
+        }
+        if dice.one_in(50) {
+            duck = !duck && dice.one_in(2);
+        }
+        if dice.one_in(90) {
+            walking = !walking && dice.one_in(3);
+        }
+        let jump = dice.one_in(45) && !still;
+        out.jumps += u32::from(jump && !me.air);
+        if still {
+            c.keys(now, (0, 0), false, false, false);
+        } else {
+            c.keys(now, (1, right), walking, duck, jump);
+        }
+        c.place(now, 16.0);
+        out.ducked += u32::from(me.ducked);
+        out.high += u32::from(!me.air && me.z >= M / 2);
+        if flying.is_none() && now - asked >= 14 {
+            asked = now;
+            let mut q = [0u8; wire::MAX_ASK];
+            let n = c.ask(now, &mut q);
+            if dice.one_in(lose) {
+                // The question never came: the page hears of it late.
+                out.lost += 1;
+                flying = Some((now + 250, now, None));
+                continue;
+            }
+            let at = now - net.skew + delay;
+            let mine = c.my_body(at);
+            net.room.advance(at.max(net.room.t));
+            let slot = net.slot;
+            let the_room = &mut net.room;
+            assert!(wire::read_ask(&q[..n], |i| the_room.input(slot, i)));
+            let theirs = net.room.body_at(slot, at);
+            out.asked += 1;
+            out.same += u32::from(mine == theirs);
+            out.apart = out
+                .apart
+                .max(arena_rules::geo::isqrt(dist2(mine.p, theirs.p)));
+            out.apart_up = out.apart_up.max(i64::from((mine.z - theirs.z).abs()));
+            let mut view = [0u8; wire::MAX_VIEW];
+            let m = wire::write_view(&net.room, slot as u8, &mut view);
+            if dice.one_in(lose) {
+                out.lost += 1;
+                flying = Some((now + 250, now, None));
+            } else {
+                flying = Some((now + 2 * delay, now, Some(view[..m].to_vec())));
+            }
+        }
+    }
+    // Standing still with everything taken, the two are the same.
+    for _ in 0..6 {
+        now += 2 * delay + 20;
+        now = net.round_trip(&mut c, now);
+    }
+    let room_now = c.room_now(now);
+    net.room.advance(room_now);
+    assert_eq!(
+        c.my_body(room_now),
+        net.room.body_at(net.slot, room_now),
+        "seed {seed}, {delay} ms each way"
+    );
+    out.quiet = 1;
+    out
+}
+
+/// The author's trial of the page against the room is one walk of a
+/// second and a half on level ground, 30 ms each way, and it compares the
+/// two once, at the end. Here the player goes about each map by the
+/// bots' ways, up the stairs and onto the ledges, for twenty seconds a
+/// time, and the two are compared at every question the room takes.
+///
+/// Over a net that loses nothing and takes up to 90 ms each way the
+/// page's own figure is the room's to the unit at all but a few of those
+/// moments, and never further off than a quarter of a metre. The few:
+/// in the air the room remembers a figure's course anew every 200 ms
+/// (`KEEP_MS`), the page walks a move the room has not taken from the
+/// course it was last told, and when that course is newer than the
+/// move's stamp the page begins the move, or the jump, some tens of ms
+/// later than the room will. The next answer sets it right.
+///
+/// With 150 ms each way, or with questions lost, a move can be older
+/// than `LAG` when the room takes it, and the two part for a moment by
+/// more; standing still at the end they are the same again, which
+/// `played` holds every time.
+#[test]
+fn review_the_page_s_own_figure_is_the_room_s_at_every_question() {
+    let mut maps_seen = [false; 3];
+    let (mut asked, mut same, mut jumps, mut high, mut ducked) = (0u32, 0u32, 0u32, 0u32, 0u32);
+    let mut seed = 0u64;
+    while maps_seen.contains(&false) {
+        seed += 1;
+        let map = {
+            let mut room = State::new();
+            room.open(seed);
+            usize::from(room.map)
+        };
+        if maps_seen[map] {
+            continue;
+        }
+        maps_seen[map] = true;
+        for delay in [8, 30, 90] {
+            let p = played(seed, delay, u64::MAX, 1_250);
+            assert!(
+                p.apart <= i64::from(M / 4) && p.apart_up <= i64::from(M / 4),
+                "seed {seed}, {delay} ms each way: {p:?}"
+            );
+            asked += p.asked;
+            same += p.same;
+            jumps += p.jumps;
+            high += p.high;
+            ducked += p.ducked;
+        }
+        // A slow net and one that loses every eighth question or answer:
+        // the two come together again.
+        let slow = played(seed, 150, u64::MAX, 1_250);
+        let lossy = played(seed, 30, 8, 1_250);
+        assert!(slow.quiet == 1 && lossy.quiet == 1 && lossy.lost > 20);
+    }
+    assert!(
+        same * 100 >= asked * 98 && asked > 3_000,
+        "the same at {same} of {asked} questions"
+    );
+    assert!(
+        jumps > 60 && high > 100 && ducked > 500,
+        "{jumps} jumps, {high} frames on something half a metre up, {ducked} ducked"
+    );
+}
+
+/// The models of a map's solids ([`crate::models::solids`]) leave out
+/// what cannot be seen. This holds them against a rule that knows
+/// nothing of how they are made: a place on a face of a solid can be
+/// seen when the point just outside it is in no other solid, and it is
+/// drawn when a rectangle of the model lies over it in the face's plane,
+/// facing the same way. Every solid's corners are on a lattice of a tenth
+/// of a metre along the floor and a twentieth upwards, so one place in
+/// the middle of every square of that lattice on every face is all of
+/// them: the two must agree at each. The sides that face away from the
+/// floor at its edge, and the undersides of what stands on the floor,
+/// are never drawn.
+#[test]
+fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
+    use crate::models::{self, Lay};
+    use alloc::collections::BTreeMap;
+    use arena_rules::geo::Solid;
+    use arena_rules::maps::{look, MAPS};
+    const A: i32 = M / 10;
+    const Z: i32 = M / 20;
+    // Units from the model's metres, to the nearest hundred.
+    let units = |v: f32| -> i32 { libm::roundf(v * (M as f32) / 100.0) as i32 * 100 };
+    let (mut seen, mut hidden) = (0u64, 0u64);
+    for map in MAPS.iter() {
+        let all = map.solids;
+        for s in all {
+            assert!(
+                [s.x0, s.x1, s.y0, s.y1].iter().all(|v| v % A == 0)
+                    && s.z0 % Z == 0
+                    && s.z1 % Z == 0,
+                "{}: {s:?} is off the lattice",
+                map.name
+            );
+        }
+        // The rectangles drawn, by the way they face (0 and 1 across x, 2
+        // and 3 across y, 4 up, 5 down) and their plane: for a side,
+        // along the wall and up; for a level, x and y.
+        let mut drawn: BTreeMap<(u8, i32), Vec<[i32; 4]>> = BTreeMap::new();
+        for l in 0..look::LOOKS as u8 {
+            let lay = if l == look::CRATE {
+                Lay::Each
+            } else {
+                Lay::World { tile: 2.0 }
+            };
+            let model = models::solids(all, l, lay, map.hx, map.hy);
+            assert!(model.vertices() < 60_000, "{}: look {l}", map.name);
+            assert_eq!(model.indices.len() % 6, 0);
+            for quad in model.indices.chunks(6) {
+                let n = model.normals[usize::from(quad[0])];
+                let p = quad.map_or_all(&model.positions);
+                let lo = |k: usize| p.iter().map(|v| units(v[k])).min().unwrap();
+                let hi = |k: usize| p.iter().map(|v| units(v[k])).max().unwrap();
+                // The model's x is the rules' x, its y is up, its z is
+                // the rules' y.
+                let (face, plane, rect) = if n[0] != 0.0 {
+                    assert_eq!(lo(0), hi(0));
+                    (u8::from(n[0] > 0.0), lo(0), [lo(2), lo(1), hi(2), hi(1)])
+                } else if n[2] != 0.0 {
+                    assert_eq!(lo(2), hi(2));
+                    (
+                        2 + u8::from(n[2] > 0.0),
+                        lo(2),
+                        [lo(0), lo(1), hi(0), hi(1)],
+                    )
+                } else {
+                    assert_eq!(lo(1), hi(1));
+                    (
+                        4 + u8::from(n[1] < 0.0),
+                        lo(1),
+                        [lo(0), lo(2), hi(0), hi(2)],
+                    )
+                };
+                drawn.entry((face, plane)).or_default().push(rect);
+            }
+        }
+        let is_drawn = |face: u8, plane: i32, a: i32, b: i32| -> bool {
+            drawn.get(&(face, plane)).is_some_and(|rects| {
+                rects
+                    .iter()
+                    .any(|r| r[0] < a && a < r[2] && r[1] < b && b < r[3])
+            })
+        };
+        for (i, s) in all.iter().enumerate() {
+            // The others that touch it: only they can hold a point just
+            // outside it.
+            let near: Vec<&Solid> = all
+                .iter()
+                .enumerate()
+                .filter(|(j, t)| {
+                    *j != i
+                        && t.x0 <= s.x1
+                        && t.x1 >= s.x0
+                        && t.y0 <= s.y1
+                        && t.y1 >= s.y0
+                        && t.z0 <= s.z1
+                        && t.z1 >= s.z0
+                })
+                .map(|(_, t)| t)
+                .collect();
+            let free = |x: i32, y: i32, z: i32| -> bool {
+                !near
+                    .iter()
+                    .any(|t| t.x0 < x && x < t.x1 && t.y0 < y && y < t.y1 && t.z0 < z && z < t.z1)
+            };
+            let mut hold = |want: bool, face: u8, plane: i32, a: i32, b: i32| {
+                assert_eq!(
+                    is_drawn(face, plane, a, b),
+                    want,
+                    "{}: face {face} of {s:?} at ({a}, {b}) in the plane {plane}",
+                    map.name
+                );
+                seen += u64::from(want);
+                hidden += u64::from(!want);
+            };
+            // The four sides.
+            for (face, plane, out) in [
+                (0u8, s.x0, s.x0 - 1),
+                (1, s.x1, s.x1 + 1),
+                (2, s.y0, s.y0 - 1),
+                (3, s.y1, s.y1 + 1),
+            ] {
+                let across_x = face < 2;
+                let edge = if across_x { map.hx } else { map.hy };
+                let away = if face % 2 == 1 {
+                    plane >= edge
+                } else {
+                    plane <= -edge
+                };
+                let (a0, a1) = if across_x { (s.y0, s.y1) } else { (s.x0, s.x1) };
+                let mut a = a0 + A / 2;
+                while a < a1 {
+                    let mut z = s.z0 + Z / 2;
+                    while z < s.z1 {
+                        let open = if across_x {
+                            free(out, a, z)
+                        } else {
+                            free(a, out, z)
+                        };
+                        hold(open && !away, face, plane, a, z);
+                        z += Z;
+                    }
+                    a += A;
+                }
+            }
+            // The top and the underside.
+            let mut x = s.x0 + A / 2;
+            while x < s.x1 {
+                let mut y = s.y0 + A / 2;
+                while y < s.y1 {
+                    hold(free(x, y, s.z1 + 1), 4, s.z1, x, y);
+                    hold(s.z0 > 0 && free(x, y, s.z0 - 1), 5, s.z0, x, y);
+                    y += A;
+                }
+                x += A;
+            }
+        }
+    }
+    // Both kinds were met in plenty: the trial is not empty.
+    assert!(
+        seen > 500_000 && hidden > 100_000,
+        "{seen} seen, {hidden} hidden"
+    );
+}
+
+/// The four corners of a quad of a model, by its six indices.
+trait Corners {
+    fn map_or_all(&self, positions: &[[f32; 3]]) -> Vec<[f32; 3]>;
+}
+
+impl Corners for [u16] {
+    fn map_or_all(&self, positions: &[[f32; 3]]) -> Vec<[f32; 3]> {
+        self.iter().map(|&i| positions[usize::from(i)]).collect()
+    }
+}

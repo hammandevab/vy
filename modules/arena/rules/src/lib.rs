@@ -32,6 +32,8 @@ pub mod weapons;
 pub mod wire;
 
 #[cfg(test)]
+mod review;
+#[cfg(test)]
 mod tests;
 
 use geo::{Body, Ground, Want, M, P};

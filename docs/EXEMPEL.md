@@ -728,7 +728,7 @@ skärmen; med siktet uppe vrider samma handrörelse knappt en tredjedel så myck
 låsas vrider piltangenterna och F skjuter. Ducka ligger på C och inte på Ctrl, eftersom Ctrl
 tillsammans med W, S och D är klientens egna kommandon.
 
-**Rörelsen.** En figur springer 4,3–5 meter i sekunden beroende på vapnet, smyger på hälften och
+**Rörelsen.** En figur springer 4–5 meter i sekunden beroende på vapnet, smyger på hälften och
 går knappt hälften så fort när den duckar. Ett hopp når en meter och tar 0,8 sekunder; med steget
 på 30 centimeter som figuren ändå kliver över kommer den upp på det som är högst 1,3 meter. En
 duckande figur är 1,25 meter hög i stället för 1,8, har ögat på 1,1 meter och ryms under det som
@@ -761,7 +761,7 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   av varje som vänds ett halvt varv för det andra laget, så ingen sida är bättre.
 - `modules/arena/room`: rummets modul, reglerna bakom sex exporter och utan en enda import.
   `tools/build_modules.sh` bygger den till `target/rooms/arena.wasm`, och servern kör den
-  (`crates/vy-room`). Tio sekunders spel med nio bottar räknas på omkring 23 miljoner av en
+  (`crates/vy-room`). Tio sekunders spel med nio bottar räknas på omkring 24 miljoner av en
   begärans 100 miljoner bränsle; testerna i `crates/vy-room/tests/arena.rs` håller det under en
   tredjedel.
 - `modules/arena`: sidan. Den frågar sin server med `fetch_begin`, en fråga i taget, och ritar

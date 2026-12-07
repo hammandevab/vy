@@ -156,6 +156,15 @@ varje millisekund som motorn hoppade över kördes med definitionen och skulle i
 testerna lämnade repot när Arena blev ett spel i förstaperson (commit 4c50762); det de prövade
 som finns kvar, sökningen framåt mot stegen, bärs i dag av egenskapstestet ovan.
 
+Granskaren av PR #50 skrev en ny `review.rs` för världen med höjd
+(`docs/reviews/0050-arena-hojd.md`). Den håller sträckorna mot stegen på de tre banorna som de
+spelas och bland lådor vars höjder ligger precis på gränsen för vad en figur ryms under eller kliver
+upp på, och den håller ett helt rum mot en skugga av varje figur som bara tar ett steg per
+millisekund, också när en förflyttning når bakåt i tiden. Tre fel som granskaren planterade i
+rummets regler (ett hopp i frysfasen, ett hopp av en utslagen, en förflyttning som når förbi det
+rummet redan har avgjort) gick igenom författarens tester och fångas av dem. Tre av dess tester är
+ignorerade och röda: de visar det granskningen fann och inte rättade.
+
 Vad det kostar: en sekund av ett rum med tio figurer mitt i en runda kostar omkring 1,6 miljoner
 bränsle, under en millisekund av en processorkärna (hela taket på 100 miljoner tog granskaren 19
 millisekunder). Ett rum där alla står still kostar en händelse var trettionde sekund.
@@ -202,7 +211,7 @@ musen och tangentbordet (`modules/arena/src/client.rs`):
 - Allt rummet inte har fått sägs igen i varje fråga, med sitt nummer; rummet tar varje nummer en
   gång. En fråga som tappas kostar bara tid, och ett skott blir aldrig två.
 
-En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 23 miljoner av
+En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 24 miljoner av
 100 miljoner, och testerna (`crates/vy-room/tests/arena.rs`) håller det under en tredjedel. Det
 dyraste är bottarnas syn: en siktlinje prövas bara mot de lådor som kan ligga i vägen, och en bot
 letar efter två motståndare åt gången.
