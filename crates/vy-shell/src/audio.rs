@@ -388,6 +388,12 @@ impl Audio {
         self.thread = std::thread::Builder::new()
             .name("vy-audio".into())
             .spawn(move || {
+                // However the thread ends, the output is no longer its.
+                let mut ended = Ended {
+                    running,
+                    failed,
+                    ok: false,
+                };
                 // What became of the output, for the client's log: a
                 // line when one opens and a line when there is none, and
                 // neither twice in a row.
@@ -396,18 +402,40 @@ impl Audio {
                         eprintln!("vy-shell: sound output open: {RATE} Hz, 2 channels, 16 bits");
                     }
                 });
-                if let Err(why) = result {
-                    failed.store(true, Ordering::Relaxed);
-                    if said.swap(SAID_NONE, Ordering::Relaxed) != SAID_NONE {
-                        eprintln!("vy-shell: no sound output: {why}");
+                match result {
+                    Ok(()) => ended.ok = true,
+                    Err(why) => {
+                        if said.swap(SAID_NONE, Ordering::Relaxed) != SAID_NONE {
+                            eprintln!("vy-shell: no sound output: {why}");
+                        }
                     }
                 }
-                running.store(false, Ordering::Relaxed);
             })
             .ok();
         if self.thread.is_none() {
             self.running.store(false, Ordering::Relaxed);
         }
+    }
+}
+
+/// What the output's thread leaves behind when it ends, however it
+/// ends: nothing has the output any more, and unless the output was
+/// closed in good order it failed. A thread that fell (a write to a log
+/// that is gone, say) is so one whose output failed, and not one that
+/// has the output for good: the clock takes the mix again and a later
+/// play asks for a new output (granskning 0051, U3).
+struct Ended {
+    running: Arc<AtomicBool>,
+    failed: Arc<AtomicBool>,
+    ok: bool,
+}
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        if !self.ok {
+            self.failed.store(true, Ordering::Relaxed);
+        }
+        self.running.store(false, Ordering::Relaxed);
     }
 }
 
@@ -748,6 +776,40 @@ mod output {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SPEC-11.3.6 (granskning 0051, U3): a thread that falls with the
+    /// output leaves it as one that failed: nothing has the output, so
+    /// the clock takes the mix and a later play asks for a new one.
+    #[test]
+    fn spec_11_3_6_a_thread_that_falls_lets_go_of_the_output() {
+        let running = Arc::new(AtomicBool::new(true));
+        let failed = Arc::new(AtomicBool::new(false));
+        for (falls, ok) in [(true, false), (false, false), (false, true)] {
+            running.store(true, Ordering::Relaxed);
+            failed.store(false, Ordering::Relaxed);
+            let (r, f) = (running.clone(), failed.clone());
+            let thread = std::thread::Builder::new()
+                .spawn(move || {
+                    let mut ended = Ended {
+                        running: r,
+                        failed: f,
+                        ok: false,
+                    };
+                    if falls {
+                        std::panic::resume_unwind(Box::new("the output's thread falls"));
+                    }
+                    ended.ok = ok;
+                })
+                .unwrap();
+            assert_eq!(thread.join().is_err(), falls);
+            assert!(!running.load(Ordering::Relaxed), "falls {falls}, ok {ok}");
+            assert_eq!(
+                failed.load(Ordering::Relaxed),
+                !ok,
+                "falls {falls}, ok {ok}"
+            );
+        }
+    }
 
     /// SPEC-11.3.6: an output that did not open or that failed is asked
     /// for again no sooner than five seconds later, twice as long for

@@ -279,6 +279,9 @@ struct Tab {
     /// The shell has delivered a press to the page that is loaded now
     /// (SPEC-F.2.5), so what the page plays may be heard (SPEC-F.2.9).
     sound_pressed: bool,
+    /// The log of a replayed recording has been told that its plays are
+    /// not taken: once, not once for each play.
+    sound_refused: bool,
     /// Clock reading at which the question now shown for this tab
     /// appeared, for arming its "Tillåt" or "Rensa" (`DIALOG_ARM_MS`).
     ask_since: Option<i64>,
@@ -397,6 +400,7 @@ impl Tab {
             gesture_ms: None,
             lock_gesture_ms: None,
             sound_pressed: false,
+            sound_refused: false,
             gesture_since_release: true,
             ask_since: None,
             clear_ask: false,
@@ -3374,10 +3378,17 @@ impl Shell {
                 if self.tab(id).is_some_and(|t| t.sound_pressed) {
                     self.audio.play(tab, sound, left, right, pitch);
                 } else if let Some(t) = self.tab_mut(id) {
-                    t.log(
-                        "[host] a play was not taken: nobody has pressed in the page (SPEC-F.2.9)"
-                            .into(),
-                    );
+                    // A replayed recording gets its presses from the
+                    // file and not from the shell, so every play of it
+                    // comes here: its log is told once, and keeps what
+                    // else it holds (granskning 0051, U4).
+                    if t.replay.is_none() || !t.sound_refused {
+                        t.sound_refused = t.replay.is_some();
+                        t.log(
+                            "[host] a play was not taken: nobody has pressed in the page (SPEC-F.2.9)"
+                                .into(),
+                        );
+                    }
                 }
             }
         }
@@ -5141,6 +5152,15 @@ impl Shell {
 
 #[cfg(test)]
 impl Shell {
+    /// Tab `id` is taken for the replay of a recording from here on, as
+    /// far as its sound goes: what it is sent comes from a file and not
+    /// from the shell.
+    pub(crate) fn as_replay(&mut self, id: TabId) {
+        if let Some(tab) = self.tab_mut(id) {
+            tab.replay = Some(PathBuf::from("a recording"));
+        }
+    }
+
     /// The next page started gets a stand-in for a process that never
     /// answers (`process::stalled`): its load stays unanswered.
     pub(crate) fn stall_next_tab(&mut self) {

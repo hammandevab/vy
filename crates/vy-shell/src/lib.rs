@@ -1816,12 +1816,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// SPEC-F.2.8 (granskning 0051, fynd 7): the marker says "ljud" while
-    /// the shown page sounds and a moment after, so that it does not
-    /// blink with every short sound, and "tystad" for as long as the
-    /// user has the tab silenced, whether or not anything plays: the
-    /// way back to sound is always shown. A silent, silenced tab gives
-    /// the shell nothing to look at again.
+    /// SPEC-F.2.9 (granskning 0051, U4): a play that is not taken for
+    /// want of a press is said in the tab's log each time, since an
+    /// honest page never asks for one (its runtime answers `E_GESTURE`
+    /// first). The replay of a recording is the exception: its presses
+    /// come from the file and not from the shell, so every play of it is
+    /// one the shell did not see a press for. It plays unheard, and its
+    /// log is told so once and keeps the rest of what it holds.
+    #[test]
+    fn spec_f_2_9_a_replay_is_told_once_that_its_plays_are_not_taken() {
+        let dir = std::env::temp_dir().join(format!("vy-sound-replay-{}", std::process::id()));
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab(Some(quiet_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let generation = shell.tab_generation(tab);
+        ask_sound(&mut shell, tab, generation, a_sound(1, 2.0));
+        let told = |shell: &crate::shell::Shell| {
+            shell
+                .tab_logs(tab)
+                .iter()
+                .filter(|l| l.contains("a play was not taken"))
+                .count()
+        };
+        for _ in 0..3 {
+            ask_sound(&mut shell, tab, generation, a_play(1));
+        }
+        assert!(!shell.tab_sounds(tab));
+        assert_eq!(told(&shell), 3, "a page: each time");
+        shell.as_replay(tab);
+        for _ in 0..200 {
+            ask_sound(&mut shell, tab, generation, a_play(1));
+        }
+        assert!(!shell.tab_sounds(tab), "a replay plays unheard");
+        assert_eq!(told(&shell), 4, "a replay: once");
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-F.2.8 (granskning 0051, fynd 7 and U2): the marker says "ljud"
+    /// while the shown page sounds and a moment after, so that it does
+    /// not blink with every short sound, and "tystad" for as long as the
+    /// tab that is shown is one the user has silenced, whether or not
+    /// anything plays: the way back to sound is always shown for the
+    /// tab one looks at. A silent, silenced tab gives the shell nothing
+    /// to look at again.
     #[test]
     fn spec_f_2_8_the_marker_is_steady_and_a_silenced_tab_shows() {
         use crate::shell::hid;
@@ -1874,11 +1912,23 @@ mod tests {
         assert!(!shell.tab_sounds(tab));
         assert_eq!(shell.sound_marker(), Some(true));
         assert!(shell.poll_in().is_none());
-        // The tab stays silenced when its page is loaded anew, and the
-        // key lets it sound again.
+        // The tab stays silenced when its page is loaded anew.
         shell.reload();
         settle(&mut shell, 1, TIMEOUT).unwrap();
         assert_eq!(shell.sound_marker(), Some(true));
+        // The marker is the shown tab's: with another tab shown it says
+        // nothing of this one, and says it again when this one is shown.
+        let other = shell.open_tab(Some(quiet_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.sound_marker(), None, "the other tab is not silenced");
+        shell.close_tab(other);
+        assert_eq!(shell.active_tab(), Some(tab));
+        assert_eq!(
+            shell.sound_marker(),
+            Some(true),
+            "shown again, still silenced"
+        );
+        // The key lets it sound again.
         assert!(shell.key(hid::M, true, CTRL, false));
         assert_eq!(shell.sound_marker(), None);
         shell.shutdown();
