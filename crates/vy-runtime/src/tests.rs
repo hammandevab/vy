@@ -44,9 +44,9 @@ fn host_logs(rt: &Runtime) -> Vec<String> {
         .collect()
 }
 
-/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-E.2.1: every import of the ABI, the 32 of 1.0
-/// and what 1.1 and 1.2 add, is linked with its exact signature, and nothing else is
-/// (SPEC-2.1.3).
+/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-E.2.1, SPEC-F.2.1: every import of the ABI, the
+/// 32 of 1.0 and what 1.1, 1.2 and 1.3 add, is linked with its exact signature, and
+/// nothing else is (SPEC-2.1.3).
 #[test]
 fn spec_5_2_all_imports_linked() {
     let mut linker: Linker<Host> = Linker::new(engine());
@@ -84,9 +84,12 @@ fn spec_5_2_all_imports_linked() {
     }
     assert_eq!(
         linked,
-        vy_abi::IMPORTS.len() + vy_abi::IMPORTS_1_1.len() + vy_abi::IMPORTS_1_2.len()
+        vy_abi::IMPORTS.len()
+            + vy_abi::IMPORTS_1_1.len()
+            + vy_abi::IMPORTS_1_2.len()
+            + vy_abi::IMPORTS_1_3.len()
     );
-    assert_eq!(linked, 38);
+    assert_eq!(linked, 41);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -3112,7 +3115,7 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
                 (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
             {STUBS})"#
     ));
-    for declared in [0, 1, 2] {
+    for declared in [0, 1, 2, 3] {
         let opts = Options {
             abi_minor: declared,
             ..Options::default()
@@ -3122,17 +3125,17 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
         rt.frame_with_dt(0).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            2,
+            3,
             "a page that declares 1.{declared} was given another abi_minor"
         );
         rt.frame_with_dt(1).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            102,
+            103,
             "abi_version() for a page that declares 1.{declared}"
         );
     }
-    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (2, 102));
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (3, 103));
 }
 
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
@@ -4543,11 +4546,12 @@ fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
         other => panic!("a 1.0 module importing dl_sprite: {other:?}"),
     }
     assert!(load(&sprite, 2).is_ok() && load(&image, 2).is_ok());
+    assert!(load(&sprite, 3).is_ok() && load(&image, 3).is_ok());
     for bytes in [&sprite, &image] {
-        match load(bytes, 3) {
+        match load(bytes, 4) {
             Err(Error::Abi(report)) => assert_eq!(
                 report.problems,
-                ["the manifest declares ABI 1.3; this client has 1.2 and the page needs a newer one (SPEC-4.3.3)"]
+                ["the manifest declares ABI 1.4; this client has 1.3 and the page needs a newer one (SPEC-4.3.3)"]
             ),
             other => panic!("a manifest newer than the client: {other:?}"),
         }
@@ -5636,4 +5640,341 @@ fn spec_e_2_6_tab_is_the_page_s_under_a_lock() {
         [],
         "without a lock: the host's"
     );
+}
+
+// ---- sound (SPEC appendix F) ------------------------------------------------
+
+/// A page that does with sound what its events say: 300 makes a sound of
+/// the `b` bytes at `a`, at `c` samples a second; 301 drops sound `a`;
+/// 302 plays sound `a` with the strengths `b` and `c` and the pitch `d`;
+/// 303 plays sound `a` `b` times at full strength and answers how many
+/// of the plays were answered with 0. Its memory holds a sound of the
+/// largest size.
+fn sound_module() -> Vec<u8> {
+    wasm(&format!(
+        r#"(module
+            (import "vy" "snd_sample" (func $sample (param i32 i32 i32) (result i32)))
+            (import "vy" "snd_drop" (func $drop (param i32) (result i32)))
+            (import "vy" "snd_play" (func $play (param i32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 80)
+            (data (i32.const 1024) "\01\02\03\04")
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (local $n i32) (local $ok i32)
+                (if (i32.eq (local.get 0) (i32.const 300)) (then
+                    (return (call $sample (local.get 1) (local.get 2) (local.get 3)))))
+                (if (i32.eq (local.get 0) (i32.const 301)) (then
+                    (return (call $drop (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 302)) (then
+                    (return (call $play (local.get 1) (local.get 2) (local.get 3) (local.get 4)))))
+                (if (i32.eq (local.get 0) (i32.const 303)) (then
+                    (block $done (loop $again
+                        (br_if $done (i32.ge_u (local.get $n) (local.get 2)))
+                        (if (i32.eqz (call $play (local.get 1)
+                                (i32.const 1000) (i32.const 1000) (i32.const 1000)))
+                            (then (local.set $ok (i32.add (local.get $ok) (i32.const 1)))))
+                        (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                        (br $again)))
+                    (return (local.get $ok))))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ))
+}
+
+fn sound_runtime() -> Runtime {
+    let mut rt = load(&sound_module());
+    rt.init(640, 480, 1.0).unwrap();
+    rt
+}
+
+fn sound_call(rt: &mut Runtime, kind: i32, args: [i32; 4]) -> i32 {
+    rt.event(kind, args[0], args[1], args[2], args[3]).unwrap();
+    rt.last_event_result()
+}
+
+/// A sound of `len` bytes at 22 050 samples a second: its id or an error.
+fn sample(rt: &mut Runtime, len: i32) -> i32 {
+    sound_call(rt, 300, [1024, len, 22_050, 0])
+}
+
+fn play(rt: &mut Runtime, id: i32, left: i32, right: i32, pitch: i32) -> i32 {
+    sound_call(rt, 302, [id, left, right, pitch])
+}
+
+/// SPEC-4.3.4, SPEC-F.2.1: the three imports of sound are of ABI 1.3 and
+/// need no capability; a module that imports them and declares 1.2 is
+/// refused before it loads, each import by its name.
+#[test]
+fn spec_f_2_1_sound_needs_a_1_3_manifest_and_no_capability() {
+    let bytes = sound_module();
+    assert_eq!(check_abi_bytes(&bytes).unwrap().abi_minor_needed(), 3);
+    let load = |abi_minor: u32| {
+        let options = Options {
+            abi_minor,
+            ..Options::default()
+        };
+        Runtime::load(&bytes, &sha256(&bytes), options).map(|_| ())
+    };
+    assert!(load(3).is_ok());
+    match load(2) {
+        Err(Error::Abi(report)) => assert_eq!(
+            report.problems,
+            [
+                "import vy::snd_sample is ABI 1.3 but the manifest declares 1.2 (SPEC-4.3.4)",
+                "import vy::snd_drop is ABI 1.3 but the manifest declares 1.2 (SPEC-4.3.4)",
+                "import vy::snd_play is ABI 1.3 but the manifest declares 1.2 (SPEC-4.3.4)",
+            ]
+        ),
+        other => panic!("a 1.2 module importing sound: {other:?}"),
+    }
+    // No capability: the default options grant none, and a sound is made.
+    let mut rt = sound_runtime();
+    assert_eq!(sample(&mut rt, 64), 1, "{:?}", host_logs(&rt));
+}
+
+/// SPEC-F.2.2: `snd_sample` tries the length (2 at least, even, 4 MiB at
+/// most, before any copy), the rate and the bytes, then the quotas: 256
+/// living sounds and 16 MiB together. Its ids are positive and never
+/// given twice. What it made is handed to the client with its bytes.
+#[test]
+fn spec_f_2_2_sounds_have_quotas() {
+    let most = vy_abi::snd::MAX_SOUND_BYTES;
+    let mut rt = sound_runtime();
+    for len in [0, 1, 3, -2, most + 2, i32::MAX - 1] {
+        assert_eq!(sample(&mut rt, len), err::E_ARG, "len {len}");
+    }
+    for rate in [0, 7_999, 48_001, -22_050] {
+        assert_eq!(sound_call(&mut rt, 300, [1024, 64, rate, 0]), err::E_ARG);
+    }
+    // Bytes that are not all in the module's memory: 80 pages of it.
+    let end = 80 * 65_536;
+    assert_eq!(sound_call(&mut rt, 300, [end - 2, 4, 8_000, 0]), err::E_ARG);
+    assert_eq!(sound_call(&mut rt, 300, [-4, 4, 8_000, 0]), err::E_ARG);
+    assert!(rt.take_sounds().is_empty(), "nothing was made");
+    // The edges are in.
+    assert_eq!(sound_call(&mut rt, 300, [end - 2, 2, 8_000, 0]), 1);
+    assert_eq!(sound_call(&mut rt, 300, [0, 2, 48_000, 0]), 2);
+    assert_eq!(sound_call(&mut rt, 300, [1024, 4, 22_050, 0]), 3);
+    let made = rt.take_sounds();
+    assert_eq!(made.len(), 3);
+    assert_eq!(
+        made[2],
+        Sound::Sample {
+            id: 3,
+            rate: 22_050,
+            bytes: vec![1, 2, 3, 4]
+        }
+    );
+    // 256 living sounds, and not one more; a drop makes room, and the
+    // new sound has a new id.
+    for id in 4..=256 {
+        assert_eq!(sample(&mut rt, 2), id);
+    }
+    assert_eq!(sample(&mut rt, 2), err::E_QUOTA);
+    assert_eq!(sound_call(&mut rt, 301, [7, 0, 0, 0]), err::OK);
+    assert_eq!(sample(&mut rt, 2), 257);
+    assert_eq!(sample(&mut rt, 2), err::E_QUOTA);
+
+    // 16 MiB together: four of the largest, and then not two bytes more.
+    let mut rt = sound_runtime();
+    for id in 1..=4 {
+        assert_eq!(sample(&mut rt, most), id, "{:?}", host_logs(&rt));
+    }
+    assert_eq!(sample(&mut rt, 2), err::E_QUOTA);
+    assert_eq!(sound_call(&mut rt, 301, [2, 0, 0, 0]), err::OK);
+    assert_eq!(sample(&mut rt, most - 2), 5);
+    assert_eq!(sample(&mut rt, 2), 6);
+    assert_eq!(sample(&mut rt, 2), err::E_QUOTA);
+}
+
+/// SPEC-F.2.3: `snd_drop` lets go of a living sound and answers 0, and
+/// `E_ARG` for anything else; a dropped id is never living again, and
+/// the client is told of the drop so that what plays of it falls silent.
+#[test]
+fn spec_f_2_3_a_dropped_sound_never_comes_back() {
+    let mut rt = sound_runtime();
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    for id in [0, 1, -1, 99] {
+        assert_eq!(sound_call(&mut rt, 301, [id, 0, 0, 0]), err::E_ARG);
+    }
+    assert_eq!(sample(&mut rt, 64), 1);
+    assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::OK);
+    assert_eq!(sound_call(&mut rt, 301, [1, 0, 0, 0]), err::OK);
+    assert_eq!(sound_call(&mut rt, 301, [1, 0, 0, 0]), err::E_ARG, "twice");
+    assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_ARG, "gone");
+    assert_eq!(sample(&mut rt, 64), 2, "a new id");
+    let asked = rt.take_sounds();
+    assert!(matches!(asked[0], Sound::Sample { id: 1, .. }));
+    assert_eq!(
+        asked[1..3],
+        [
+            Sound::Play {
+                id: 1,
+                left: 1000,
+                right: 1000,
+                pitch: 1000
+            },
+            Sound::Drop { id: 1 }
+        ]
+    );
+    assert!(matches!(asked[3], Sound::Sample { id: 2, .. }));
+    assert_eq!(asked.len(), 4);
+}
+
+/// SPEC-F.2.4: `snd_play` tries its arguments first (a living sound,
+/// strengths of 0 to 1 000 and a pitch of 250 to 4 000), then the press,
+/// then the plays of the frame: 64 are answered with 0 between two
+/// frames and the next with `E_QUOTA`; a refused play is not counted and
+/// not passed on.
+#[test]
+fn spec_f_2_4_plays_have_limits() {
+    let mut rt = sound_runtime();
+    assert_eq!(sample(&mut rt, 64), 1);
+    // The arguments before the press.
+    for (id, left, right, pitch) in [
+        (2, 1000, 1000, 1000),
+        (0, 1000, 1000, 1000),
+        (1, -1, 0, 1000),
+        (1, 1001, 0, 1000),
+        (1, 0, -1, 1000),
+        (1, 0, 1001, 1000),
+        (1, 500, 500, 249),
+        (1, 500, 500, 4001),
+    ] {
+        assert_eq!(play(&mut rt, id, left, right, pitch), err::E_ARG);
+    }
+    assert_eq!(play(&mut rt, 1, 0, 0, 250), err::E_GESTURE);
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    rt.take_sounds();
+    for (left, right, pitch) in [(0, 0, 250), (1000, 1000, 4000), (700, 300, 1000)] {
+        assert_eq!(play(&mut rt, 1, left, right, pitch), err::OK);
+    }
+    assert_eq!(
+        rt.take_sounds(),
+        [(0, 0, 250), (1000, 1000, 4000), (700, 300, 1000)].map(|(left, right, pitch)| {
+            Sound::Play {
+                id: 1,
+                left,
+                right,
+                pitch,
+            }
+        })
+    );
+    // 64 between two frames: 3 are spent, a refused one is not counted.
+    assert_eq!(play(&mut rt, 1, 0, 0, 1), err::E_ARG);
+    assert_eq!(sound_call(&mut rt, 303, [1, 100, 0, 0]), 61);
+    assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_QUOTA);
+    assert_eq!(rt.take_sounds().len(), 61);
+    assert!(host_logs(&rt).contains(&"snd_play: E_QUOTA".to_string()));
+    // A frame begins: 64 more.
+    rt.frame_with_dt(0).unwrap();
+    assert_eq!(sound_call(&mut rt, 303, [1, 100, 0, 0]), 64);
+    rt.frame_with_dt(0).unwrap();
+    assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::OK);
+}
+
+/// SPEC-F.2.5: nothing is played before the user has pressed a button or
+/// a key in the page since it was loaded: a `POINTER_DOWN`, or a
+/// `KEY_DOWN` that is not a repeat. A move, a release, a repeat and text
+/// are no press. One press is enough for as long as the page runs, and a
+/// page loaded anew needs its own.
+#[test]
+fn spec_f_2_5_no_sound_before_a_press() {
+    for press in [
+        (event::POINTER_DOWN, 10, 10, 1),
+        (event::KEY_DOWN, 0x2C, 0, 0),
+    ] {
+        let mut rt = sound_runtime();
+        assert_eq!(sample(&mut rt, 64), 1, "a sound is made without a press");
+        assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_GESTURE);
+        assert!(host_logs(&rt).contains(&"snd_play: E_GESTURE".to_string()));
+        rt.event(event::POINTER_MOVE, 100, 100, 0, 0).unwrap();
+        rt.event(event::POINTER_UP, 100, 100, 0, 0).unwrap();
+        rt.event(event::KEY_UP, 0x04, 0, 0, 0).unwrap();
+        rt.event(event::KEY_DOWN, 0x04, 0, 1, 0).unwrap();
+        rt.text_input("a").unwrap();
+        assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::E_GESTURE);
+        assert!(rt
+            .take_sounds()
+            .iter()
+            .all(|s| matches!(s, Sound::Sample { .. })));
+        rt.event(press.0, press.1, press.2, press.3, 0).unwrap();
+        assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::OK);
+        // Long after, and without another press.
+        for _ in 0..200 {
+            rt.frame_with_dt(0).unwrap();
+        }
+        assert_eq!(play(&mut rt, 1, 1000, 1000, 1000), err::OK);
+    }
+}
+
+/// SPEC-F.2.7: the answers depend on the page's own calls and on the
+/// press alone. A host that takes what was asked and one that never does
+/// (no sound device, headless) give the same answers, and the same calls
+/// give the same answers and the same things asked every time.
+#[test]
+fn spec_f_2_7_the_answers_are_the_same_with_and_without_a_device() {
+    let run = |takes: bool| {
+        let mut rt = sound_runtime();
+        let mut answers = Vec::new();
+        let mut asked = Vec::new();
+        answers.push(play(&mut rt, 1, 1000, 1000, 1000));
+        answers.push(sample(&mut rt, 4096));
+        answers.push(play(&mut rt, 1, 1000, 1000, 1000));
+        rt.event(event::KEY_DOWN, 0x2C, 0, 0, 0).unwrap();
+        for k in 0..200 {
+            answers.push(play(&mut rt, 1, k * 5, 1000 - k * 5, 250 + k * 18));
+            if k % 70 == 0 {
+                rt.frame_with_dt(0).unwrap();
+            }
+            if takes {
+                asked.extend(rt.take_sounds());
+            }
+            if k == 150 {
+                answers.push(sound_call(&mut rt, 301, [1, 0, 0, 0]));
+                answers.push(sample(&mut rt, 2));
+            }
+        }
+        asked.extend(rt.take_sounds());
+        (answers, asked)
+    };
+    let (with, asked_with) = run(true);
+    let (without, asked_without) = run(false);
+    assert_eq!(with, without);
+    assert_eq!(asked_with, asked_without);
+    assert_eq!(run(true), (with.clone(), asked_with));
+    assert!(with.contains(&err::OK) && with.contains(&err::E_QUOTA) && with.contains(&err::E_ARG));
+}
+
+/// SPEC-9.3.5: what this client charges for sound. A sound is charged by
+/// the byte when its bytes are read (4 a byte, as a model's), and not
+/// when it is refused before that; a drop and a play copy nothing and are
+/// charged nothing by the host.
+#[test]
+fn spec_9_3_5_a_sound_is_paid_for_by_the_byte() {
+    assert_eq!(FUEL_PER_SOUND_BYTE, 4);
+    let mut rt = sound_runtime();
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    let charged = |rt: &mut Runtime, kind: i32, args: [i32; 4]| -> (i32, u64) {
+        let answer = sound_call(rt, kind, args);
+        (answer, rt.host_mut().take_host_fuel())
+    };
+    let nothing = charged(&mut rt, 999, [0; 4]).1;
+    assert_eq!(charged(&mut rt, 300, [1024, 10_000, 8_000, 0]), (1, nothing + 40_000));
+    assert_eq!(charged(&mut rt, 300, [1024, 2, 8_000, 0]), (2, nothing + 8));
+    // Refused before the bytes are read: too long, an odd length, a rate
+    // out of range, outside the memory.
+    for args in [
+        [1024, vy_abi::snd::MAX_SOUND_BYTES + 2, 8_000, 0],
+        [1024, 9_999, 8_000, 0],
+        [1024, 10_000, 7_000, 0],
+        [80 * 65_536 - 2, 10_000, 8_000, 0],
+    ] {
+        assert_eq!(charged(&mut rt, 300, args), (err::E_ARG, nothing));
+    }
+    assert_eq!(charged(&mut rt, 302, [1, 1000, 1000, 1000]), (err::OK, nothing));
+    assert_eq!(charged(&mut rt, 301, [1, 0, 0, 0]), (err::OK, nothing));
 }

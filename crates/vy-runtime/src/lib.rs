@@ -21,8 +21,8 @@ pub use compile_cache::{
 };
 pub use host::{
     origin_of, plain_http_allowed, CannedResponse, Capabilities, FetchRequest, Link, LogEntry,
-    LogSource, Navigation, SemNode, Storage, DEFAULT_STORAGE_QUOTA_BYTES, GESTURE_WINDOW_MS,
-    NET_BYTES_PER_MINUTE,
+    LogSource, Navigation, SemNode, Sound, Storage, DEFAULT_STORAGE_QUOTA_BYTES,
+    GESTURE_WINDOW_MS, NET_BYTES_PER_MINUTE,
 };
 pub use rng::RandomSource;
 pub use vy_render::{RasterReport, Resource};
@@ -85,6 +85,13 @@ pub const FUEL_PER_DRAW_BYTE: u64 = 8;
 /// a model is read once and drawn many times. A call refused before it
 /// reads the bytes costs nothing.
 pub const FUEL_PER_MODEL_BYTE: u64 = 4;
+/// Fuel charged per byte of a sound `snd_sample` reads. What is charged
+/// and how much is this client's own and not ABI (SPEC-9.3.5). The host
+/// checks and copies each byte once and the main process once more, as
+/// for a model, so it costs what a model's byte does: a sound of the
+/// largest size, 4 MiB, is twice a frame's budget and has to be made in
+/// pieces or over a few frames.
+pub const FUEL_PER_SOUND_BYTE: u64 = 4;
 /// Fuel charged per triangle of the model a `dl_mesh` puts in the list.
 /// What is charged and how much is this client's own and not ABI
 /// (SPEC-D.4.5, SPEC-9.3.4), so that it can follow a measurement: ten times the 0.77 ns a
@@ -664,6 +671,9 @@ impl Runtime {
         {
             let host = self.host_mut();
             host.wants_frame = false;
+            // The plays of a frame are counted from where it begins
+            // (SPEC-F.2.4).
+            host.sounds.plays = 0;
             host.clear_sem();
             // A list left open by an earlier export is closed here, so the
             // frame's own `dl_begin` always starts fresh (SPEC-6.1.2).
@@ -844,6 +854,8 @@ impl Runtime {
             let host = self.host_mut();
             host.press_ms = Some(host.clock_ms);
             host.pressed_since_release = true;
+            // And for sound: nothing is played before one (SPEC-F.2.5).
+            host.sounds.pressed = true;
         }
         match kind {
             event::POINTER_LOCK => return self.lock_answer(a, b),
@@ -975,6 +987,17 @@ impl Runtime {
     /// answer from it.
     pub fn take_lock_requests(&mut self) -> Vec<bool> {
         std::mem::take(&mut self.host_mut().lock_requests)
+    }
+
+    /// What the page has asked of sound since the last call, in order:
+    /// sounds made and dropped, and plays (SPEC appendix F). The runtime
+    /// has held the page to its quotas and to the press (SPEC-F.2.2 to
+    /// SPEC-F.2.5); a host with a sound device plays them when the page
+    /// may be heard (SPEC-F.2.6), and one without takes them and plays
+    /// nothing (SPEC-F.2.7). The answers the page got are the same
+    /// either way.
+    pub fn take_sounds(&mut self) -> Vec<Sound> {
+        std::mem::take(&mut self.host_mut().sounds.asked)
     }
 
     /// True while the mouse is locked for the page (SPEC-E.2.3).

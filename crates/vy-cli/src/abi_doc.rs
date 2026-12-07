@@ -687,6 +687,105 @@ pub fn abi_1_1_listing() -> String {
     out
 }
 
+/// Where the listing of what ABI 1.3 adds lives.
+pub const PATH_1_3: &str = "docs/ABI-1.3.md";
+
+/// The human-readable listing of what ABI 1.3 adds, byte for byte what
+/// `docs/ABI-1.3.md` holds (SPEC-F.1.1). ABI 1.3 is under work
+/// (SPEC-F.1.2): the file follows `vy-abi` and is not pinned until the
+/// appendix is frozen.
+pub fn abi_1_3_listing() -> String {
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.3 – tillägg till 1.2");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.3`; testet \\\n\
+         `spec_f_1_1_abi_1_3_listing` i `vy-cli` fallerar när filen avviker från \\\n\
+         konstanterna. Allt i `docs/ABI-1.0.md`, `docs/ABI-1.1.md` och `docs/ABI-1.2.md` gäller \\\n\
+         oförändrat; det här är det 1.3 lägger till. ABI 1.3 är under arbete: listningen \\\n\
+         följer `vy-abi` tills bilagan fryses (SPEC-F.1.2). Normativ text står i `SPEC.md` \\\n\
+         bilaga F; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.3 (`abi_version()` returnerar 103; `vy_init` får `abi_minor` 3)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_3.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    let before = vy_abi::IMPORTS.len() + vy_abi::IMPORTS_1_1.len() + vy_abi::IMPORTS_1_2.len();
+    for (i, s) in vy_abi::IMPORTS_1_3.iter().enumerate() {
+        let group = match s.name {
+            "snd_sample" | "snd_drop" | "snd_play" => "ljud (SPEC-F.2.1)",
+            other => unreachable!("an import of 1.3 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            before + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Gräns | Värde | Regel |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    use vy_abi::snd;
+    let rows: [(&str, String, &str); 8] = [
+        (
+            "ett ljuds längd",
+            format!("2–{} byte, jämnt antal", snd::MAX_SOUND_BYTES),
+            "SPEC-F.2.2",
+        ),
+        (
+            "ett ljuds takt",
+            format!("{}–{} prover/s", snd::MIN_RATE, snd::MAX_RATE),
+            "SPEC-F.2.2",
+        ),
+        (
+            "levande ljud per instans",
+            format!("{}", snd::MAX_SOUNDS),
+            "SPEC-F.2.2",
+        ),
+        (
+            "ljudens längd tillsammans",
+            format!("{} byte", snd::MAX_TOTAL_BYTES),
+            "SPEC-F.2.2",
+        ),
+        (
+            "`snd_play.left`, `snd_play.right`",
+            format!("0–{} tusendelar", snd::MAX_GAIN),
+            "SPEC-F.2.4",
+        ),
+        (
+            "`snd_play.pitch`",
+            format!("{}–{} tusendelar", snd::MIN_PITCH, snd::MAX_PITCH),
+            "SPEC-F.2.4",
+        ),
+        (
+            "spelningar per frame",
+            format!("{}", snd::MAX_PLAYS_PER_FRAME),
+            "SPEC-F.2.4",
+        ),
+        (
+            "spelningar som ljuder samtidigt",
+            format!("{}", snd::MAX_VOICES),
+            "SPEC-F.2.6",
+        ),
+    ];
+    for (name, value, rule) in rows {
+        let _ = writeln!(w, "| {name} | {value} | {rule} |");
+    }
+    out
+}
+
 /// Where the listing of what ABI 1.2 adds lives.
 pub const PATH_1_2: &str = "docs/ABI-1.2.md";
 
@@ -813,6 +912,61 @@ mod tests {
              (SPEC-E.1.2): what is wrong is the change to vy-abi, not the file. `cargo run -p \
              vy-cli -- abi-dump 1.2` prints what vy-abi gives now"
         );
+    }
+
+    /// SPEC-F.1.1: the committed listing of what 1.3 adds is exactly what
+    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.3` prints
+    /// it), with imports 39 to 41 and the limits of sound. The listings
+    /// of 1.0, 1.1 and 1.2 do not mention any of it.
+    #[test]
+    fn spec_f_1_1_abi_1_3_listing() {
+        let listing = abi_1_3_listing();
+        assert!(listing.contains("`abi_version()` returnerar 103"));
+        for row in [
+            "| 39 | `snd_sample(ptr: i32, len: i32, rate: i32) -> i32` | `(i32, i32, i32) -> i32` | ljud (SPEC-F.2.1) |",
+            "| 40 | `snd_drop(sound: i32) -> i32` | `(i32) -> i32` | ljud (SPEC-F.2.1) |",
+            "| 41 | `snd_play(sound: i32, left: i32, right: i32, pitch: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | ljud (SPEC-F.2.1) |",
+            "| ett ljuds längd | 2–4194304 byte, jämnt antal | SPEC-F.2.2 |",
+            "| spelningar som ljuder samtidigt | 32 | SPEC-F.2.6 |",
+        ] {
+            assert!(listing.contains(row), "{row}\n{listing}");
+        }
+        for old in [abi_listing(), abi_1_1_listing(), abi_1_2_listing()] {
+            assert!(!old.contains("snd_"));
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_3);
+        let committed =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            committed == listing,
+            "{PATH_1_3} differs from what vy-abi generates: write it anew with `cargo run -p \
+             vy-cli -- abi-dump 1.3 > {PATH_1_3}` (ABI 1.3 is under work, SPEC-F.1.2)"
+        );
+    }
+
+    /// SPEC-F.1.2: ABI 1.3 is frozen with the first client released with
+    /// it, and not before: until then `SPEC.md` says in its status line
+    /// that the appendix is under work, which is what keeps a client from
+    /// being released (`an_abi_under_work_is_not_released`), and the
+    /// appendix says when it is frozen.
+    #[test]
+    fn spec_f_1_2_abi_1_3_is_under_work_until_it_is_frozen() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let spec = fs::read_to_string(root.join("SPEC.md")).unwrap();
+        let status = spec
+            .lines()
+            .find(|l| l.starts_with("Version "))
+            .expect("the status line of SPEC.md");
+        assert!(
+            status.contains("ABI 1.3 under arbete (bilaga F)"),
+            "{status}"
+        );
+        assert!(spec.contains("## Bilaga F: ABI 1.3"));
+        assert!(spec.contains(
+            "Bilagan fryses med den första klient som släpps\nmed `abi_version()` 103 (SPEC-F.1.2)"
+        ));
     }
 
     /// SPEC-E.1.2: ABI 1.2 is frozen. The committed listing is the one it

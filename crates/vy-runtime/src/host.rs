@@ -25,10 +25,11 @@
 use crate::rng::Rng;
 use crate::{
     ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE, FUEL_PER_MODEL_BYTE,
+    FUEL_PER_SOUND_BYTE,
     FUEL_PER_TRIANGLE,
 };
 use std::collections::{BTreeMap, HashSet};
-use vy_abi::{cap, err, fit, level, limits, m3, method, sprite, ABI_VERSION};
+use vy_abi::{cap, err, fit, level, limits, m3, method, snd, sprite, ABI_VERSION};
 use vy_dl::DisplayList;
 use vy_render::{pack_x100, ImageCache, TextEngine};
 use wasmtime::{Caller, Linker, Memory, StoreLimits, Trap};
@@ -409,6 +410,9 @@ pub struct Host {
     /// The page let go of the lock in the call being made: the runtime
     /// delivers `POINTER_LOCK` 0, 0 after it (SPEC-E.2.2).
     pub(crate) lock_let_go: bool,
+    /// The page's sounds and what it asked to have played (SPEC appendix
+    /// F).
+    pub(crate) sounds: Sounds,
     /// The bytes of the last `clipboard_write` not yet taken with
     /// [`crate::Runtime::take_clipboard_write`]: a host process forwards
     /// every write, even one that repeats the value (the system clipboard
@@ -482,6 +486,7 @@ impl Host {
             pressed_since_release: true,
             lock_requests: Vec::new(),
             lock_let_go: false,
+            sounds: Sounds::default(),
             clipboard_written: None,
             pending_fuel: 0,
             host_fuel: 0,
@@ -744,6 +749,92 @@ fn slice<'a>(
         .checked_add(len as usize)
         .ok_or(Fault::Code(err::E_ARG))?;
     data.get(start..end).ok_or(Fault::Code(err::E_ARG))
+}
+
+/// Something a page asked of sound (SPEC appendix F), for the client to
+/// do: [`crate::Runtime::take_sounds`] hands them over in the order the
+/// page asked. The runtime has held the page to SPEC-F.2.2 to SPEC-F.2.5
+/// already; what is heard of it is the client's (SPEC-F.2.6 to
+/// SPEC-F.2.8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sound {
+    /// `snd_sample` made sound `id`: `bytes` as it read them, to be
+    /// played at `rate` samples a second.
+    Sample {
+        /// The sound's id.
+        id: u32,
+        /// Samples a second.
+        rate: u32,
+        /// One channel, 16 bits signed, little-endian.
+        bytes: Vec<u8>,
+    },
+    /// `snd_drop` let go of sound `id`.
+    Drop {
+        /// The sound's id.
+        id: u32,
+    },
+    /// `snd_play`: sound `id` once from its start.
+    Play {
+        /// The sound's id.
+        id: u32,
+        /// Strength to the left, in thousandths.
+        left: i32,
+        /// Strength to the right, in thousandths.
+        right: i32,
+        /// Pitch, in thousandths of the sound's own.
+        pitch: i32,
+    },
+}
+
+/// The sounds of an instance (SPEC-F.2.2 to SPEC-F.2.5).
+#[derive(Debug, Default)]
+pub(crate) struct Sounds {
+    /// The living sounds and their lengths in bytes.
+    live: std::collections::BTreeMap<u32, usize>,
+    bytes: usize,
+    /// The last id given; an id is never given twice.
+    last: u32,
+    /// Plays answered with 0 since the page's last frame began.
+    pub(crate) plays: i32,
+    /// The user has pressed a button or a key in the page since it was
+    /// loaded (SPEC-F.2.5).
+    pub(crate) pressed: bool,
+    /// What the client has not taken yet.
+    pub(crate) asked: Vec<Sound>,
+}
+
+impl Sounds {
+    /// A new living sound of `bytes`, at `rate`: its id, or `E_QUOTA`.
+    fn add(&mut self, rate: u32, bytes: &[u8]) -> Result<u32, i32> {
+        if self.live.len() >= snd::MAX_SOUNDS as usize
+            || self.bytes + bytes.len() > snd::MAX_TOTAL_BYTES as usize
+        {
+            return Err(err::E_QUOTA);
+        }
+        self.last += 1;
+        self.live.insert(self.last, bytes.len());
+        self.bytes += bytes.len();
+        self.asked.push(Sound::Sample {
+            id: self.last,
+            rate,
+            bytes: bytes.to_vec(),
+        });
+        Ok(self.last)
+    }
+
+    /// Let go of sound `id`; false when it is not living.
+    fn drop_sound(&mut self, id: u32) -> bool {
+        let Some(len) = self.live.remove(&id) else {
+            return false;
+        };
+        self.bytes -= len;
+        self.asked.push(Sound::Drop { id });
+        true
+    }
+
+    fn living(&self, id: i32) -> bool {
+        u32::try_from(id).is_ok_and(|id| self.live.contains_key(&id))
+    }
 }
 
 /// UTF-8 string in module memory, capped like [`slice`]; invalid UTF-8 is `E_ARG`.
@@ -1378,6 +1469,85 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     err::E_ARG
                 }
             }
+        },
+    )?;
+
+    // sound (SPEC appendix F): no capability. A page makes its sounds
+    // itself and has them played; what is heard, and whether anything
+    // is, is the client's and shows in no answer (SPEC-F.2.7).
+    linker.func_wrap(
+        m,
+        "snd_sample",
+        |mut c: Caller<'_, Host>, ptr: i32, len: i32, rate: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                // Tried in the order SPEC-F.2.2 gives: the length before
+                // any copy, the rate, the bytes, then the quota.
+                let result = (|| {
+                    if len < 2 || len % 2 != 0 || len > snd::MAX_SOUND_BYTES {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    if !(snd::MIN_RATE..=snd::MAX_RATE).contains(&rate) {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    let bytes = slice(data, ptr, len, "sound", snd::MAX_SOUND_BYTES as u32)?;
+                    host.owe((bytes.len() as u64).saturating_mul(FUEL_PER_SOUND_BYTE));
+                    Ok(host.sounds.add(rate as u32, bytes)?)
+                })();
+                match result {
+                    Ok(id) => id as i32,
+                    Err(fault) => host.refuse("snd_sample", &fault),
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "snd_drop",
+        |mut c: Caller<'_, Host>, sound: i32| -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| {
+                let living = u32::try_from(sound).is_ok_and(|id| host.sounds.drop_sound(id));
+                if living {
+                    err::OK
+                } else {
+                    host.refuse("snd_drop", &Fault::Code(err::E_ARG))
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "snd_play",
+        |mut c: Caller<'_, Host>,
+         sound: i32,
+         left: i32,
+         right: i32,
+         pitch: i32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| {
+                // Tried in the order SPEC-F.2.4 gives: the arguments, the
+                // press, then the plays of this frame.
+                let fits = host.sounds.living(sound)
+                    && (0..=snd::MAX_GAIN).contains(&left)
+                    && (0..=snd::MAX_GAIN).contains(&right)
+                    && (snd::MIN_PITCH..=snd::MAX_PITCH).contains(&pitch);
+                if !fits {
+                    return host.refuse("snd_play", &Fault::Code(err::E_ARG));
+                }
+                if !host.sounds.pressed {
+                    return host.refuse("snd_play", &err::E_GESTURE.into());
+                }
+                if host.sounds.plays >= snd::MAX_PLAYS_PER_FRAME {
+                    return host.refuse("snd_play", &Fault::Code(err::E_QUOTA));
+                }
+                host.sounds.plays += 1;
+                host.sounds.asked.push(Sound::Play {
+                    id: sound as u32,
+                    left,
+                    right,
+                    pitch,
+                });
+                err::OK
+            })
         },
     )?;
 

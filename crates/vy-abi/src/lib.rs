@@ -9,7 +9,7 @@
 pub const ABI_MAJOR: u32 = 1;
 /// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
 /// 1 was appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 2;
+pub const ABI_MINOR: u32 = 3;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -1243,6 +1243,55 @@ pub const IMPORTS_1_2: &[Sig] = &[Sig {
     args: "on: i32",
 }];
 
+/// The imports ABI 1.3 adds, numbered on from the 38 of 1.2: sound
+/// (SPEC-F.2.1), imports 39 to 41.
+pub const IMPORTS_1_3: &[Sig] = &[
+    Sig {
+        name: "snd_sample",
+        params: &[I32, I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, len: i32, rate: i32",
+    },
+    Sig {
+        name: "snd_drop",
+        params: &[I32],
+        result: Some(I32),
+        args: "sound: i32",
+    },
+    Sig {
+        name: "snd_play",
+        params: &[I32, I32, I32, I32],
+        result: Some(I32),
+        args: "sound: i32, left: i32, right: i32, pitch: i32",
+    },
+];
+
+/// The limits of sound (SPEC appendix F.2).
+pub mod snd {
+    /// The most bytes of one sound (SPEC-F.2.2).
+    pub const MAX_SOUND_BYTES: i32 = 4 << 20;
+    /// The most bytes of an instance's living sounds together (SPEC-F.2.2).
+    pub const MAX_TOTAL_BYTES: i32 = 16 << 20;
+    /// The most living sounds of an instance (SPEC-F.2.2).
+    pub const MAX_SOUNDS: i32 = 256;
+    /// The fewest samples a second of a sound (SPEC-F.2.2).
+    pub const MIN_RATE: i32 = 8_000;
+    /// The most samples a second of a sound (SPEC-F.2.2).
+    pub const MAX_RATE: i32 = 48_000;
+    /// The strength of a play in a channel, in thousandths, at most
+    /// (SPEC-F.2.4).
+    pub const MAX_GAIN: i32 = 1_000;
+    /// The lowest pitch of a play, in thousandths of the sound's own
+    /// (SPEC-F.2.4).
+    pub const MIN_PITCH: i32 = 250;
+    /// The highest pitch of a play, in thousandths (SPEC-F.2.4).
+    pub const MAX_PITCH: i32 = 4_000;
+    /// The most plays a page gets between two of its frames (SPEC-F.2.4).
+    pub const MAX_PLAYS_PER_FRAME: i32 = 64;
+    /// The most plays of a page that sound at once (SPEC-F.2.6).
+    pub const MAX_VOICES: i32 = 32;
+}
+
 /// Every import of this ABI in number order, each with the minor version
 /// that added it.
 pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
@@ -1251,6 +1300,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .map(|s| (s, 0))
         .chain(IMPORTS_1_1.iter().map(|s| (s, 1)))
         .chain(IMPORTS_1_2.iter().map(|s| (s, 2)))
+        .chain(IMPORTS_1_3.iter().map(|s| (s, 3)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -1953,17 +2003,17 @@ mod tests {
         assert_eq!(m3::MAX_MAGNITUDE, (1u32 << 20) as f32);
     }
 
-    /// SPEC-E.1.1: ABI 1.2 answers 102 and minor 2, and only appends: the
-    /// imports of 1.0 and 1.1 keep their numbers, minor versions and
-    /// signatures, and the event kinds of 1.0 theirs.
+    /// SPEC-E.1.1: ABI 1.2 only appends: the imports of 1.0 and 1.1 keep
+    /// their numbers, minor versions and signatures, and the event kinds
+    /// of 1.0 theirs. (A 1.2 client answered 102; this one is of a later
+    /// minor version, `spec_f_1_1_abi_1_3_only_adds`.)
     #[test]
     fn spec_e_1_1_abi_1_2_only_adds() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 2, 102));
         let all: [(&Sig, u32); 38] = {
             let mut it = imports();
             core::array::from_fn(|_| it.next().unwrap())
         };
-        assert_eq!(imports().count(), 38);
+        assert_eq!(IMPORTS_1_2.len(), 1);
         for (i, (sig, minor)) in all.iter().enumerate() {
             let want = match i {
                 0..=31 => (IMPORTS[i], 0),
@@ -2018,5 +2068,87 @@ mod tests {
             ]
         );
         assert_eq!(lock::NAMES.map(|(v, _)| v), [0, 1, 2, 3, 4]);
+    }
+
+    /// SPEC-F.1.1: ABI 1.3 answers 103 and minor 3, and only appends: the
+    /// 38 imports of 1.0, 1.1 and 1.2 keep their numbers, minor versions
+    /// and signatures; no event kind and no opcode is added or changed.
+    #[test]
+    fn spec_f_1_1_abi_1_3_only_adds() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 3, 103));
+        assert_eq!(imports().count(), 41);
+        for (i, (sig, minor)) in imports().enumerate() {
+            let want = match i {
+                0..=31 => (IMPORTS[i], 0),
+                32..=36 => (IMPORTS_1_1[i - 32], 1),
+                37 => (IMPORTS_1_2[0], 2),
+                _ => (IMPORTS_1_3[i - 38], 3),
+            };
+            assert_eq!((*sig, minor), want, "import {}", i + 1);
+            assert_eq!(import_since(sig.name), Some(minor));
+        }
+        // A name is one import, whatever version added it.
+        for (i, (a, _)) in imports().enumerate() {
+            assert!(
+                imports().skip(i + 1).all(|(b, _)| a.name != b.name),
+                "{} twice",
+                a.name
+            );
+        }
+        assert_eq!(event::ALL.len(), 14);
+    }
+
+    /// SPEC-F.2.1: `snd_sample`, `snd_drop` and `snd_play` are imports 39
+    /// to 41 of 1.3, with the signatures of the table; the limits are
+    /// those of SPEC-F.2.2, SPEC-F.2.4 and SPEC-F.2.6.
+    #[test]
+    fn spec_f_2_1_sound_signatures() {
+        let got: std::vec::Vec<_> = imports()
+            .skip(38)
+            .map(|(s, m)| (s.name, s.params.len(), s.result, s.args, m))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "snd_sample",
+                    3,
+                    Some(I32),
+                    "ptr: i32, len: i32, rate: i32",
+                    3
+                ),
+                ("snd_drop", 1, Some(I32), "sound: i32", 3),
+                (
+                    "snd_play",
+                    4,
+                    Some(I32),
+                    "sound: i32, left: i32, right: i32, pitch: i32",
+                    3
+                ),
+            ]
+        );
+        assert!(IMPORTS_1_3
+            .iter()
+            .all(|s| s.params.iter().all(|p| *p == I32)));
+        assert_eq!(
+            (
+                snd::MAX_SOUND_BYTES,
+                snd::MAX_TOTAL_BYTES,
+                snd::MAX_SOUNDS,
+                snd::MIN_RATE,
+                snd::MAX_RATE
+            ),
+            (4 << 20, 16 << 20, 256, 8_000, 48_000)
+        );
+        assert_eq!(
+            (
+                snd::MAX_GAIN,
+                snd::MIN_PITCH,
+                snd::MAX_PITCH,
+                snd::MAX_PLAYS_PER_FRAME,
+                snd::MAX_VOICES
+            ),
+            (1_000, 250, 4_000, 64, 32)
+        );
     }
 }
