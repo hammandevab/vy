@@ -1009,7 +1009,6 @@ fn review_hamnen_s_and_kvarteret_s_yards_are_hidden_from_every_height_and_jump()
 /// the wall, and sees heads standing in the other yard. It was so before
 /// the mending of Hamnen too; the first trial did not jump from a block.
 #[test]
-#[ignore = "granskning 0050: on Ruinen a jump from a block in the yard shows the other yard"]
 fn review_ruinen_s_yards_are_hidden_from_every_height_and_jump() {
     let map = &maps::MAPS[2];
     assert_eq!(map.name, "Ruinen");
@@ -1116,7 +1115,6 @@ fn review_a_full_memory_reaches_back_a_lag_whatever_moves_a_page_sends() {
 /// against where the figure was 50 ms ago, up to 1.8 m on. The figure
 /// cannot fire while it does this, but it can cross open ground.
 #[test]
-#[ignore = "granskning 0050: taking weapons in turn still pushes a figure's past out of reach of shots"]
 fn review_a_full_memory_reaches_back_a_lag_when_weapons_are_taken_in_turn() {
     full_memory_reaches_back(1, 3);
     full_memory_reaches_back(2, 3);

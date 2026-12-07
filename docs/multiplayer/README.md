@@ -214,9 +214,10 @@ musen och tangentbordet (`modules/arena/src/client.rs`):
 - Allt rummet inte har fått sägs igen i varje fråga, med sitt nummer; rummet tar varje nummer en
   gång. En fråga som tappas kostar bara tid, och ett skott blir aldrig två.
 - Rummet minns 24 banor per figur och prövar skott mot var den var upp till 400 ms bakåt. En
-  förflyttning som skulle tränga ut en så färsk bana ur minnet tas inte: den som skickar
-  förflyttningar fortare än en hand gör dem blir inte svårare att träffa (granskning 0050, fynd 3).
-  Sidan ser på rummets svar att en förflyttning inte togs och säger den igen.
+  förflyttning, ett vapenbyte, ett sikte eller ett köp som skulle tränga ut en så färsk bana ur
+  minnet tas inte: den som skickar sådant fortare än en hand gör det blir inte svårare att träffa
+  (granskning 0050, fynd 3). Sidan ser på rummets svar vad som inte togs: en förflyttning säger den
+  igen, och vapnet i handen är alltid rummets.
 
 En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 22 miljoner av
 100 miljoner, och testerna (`crates/vy-room/tests/arena.rs`) håller det under en tredjedel. Det

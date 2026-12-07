@@ -646,6 +646,22 @@ impl State {
         self.body_at(i, at).p
     }
 
+    /// Whether figure `i` can take a new course from `from` on and still
+    /// know where it was [`LAG`] ago. It remembers [`HIST`] courses, and
+    /// a shot is tried against where it was up to [`LAG`] back: a course
+    /// that would push one that young out of memory is not taken, so
+    /// that moves, weapons taken and scopes raised faster than any hand
+    /// does it do not make a figure hard to hit. A course that only
+    /// replaces later ones takes no room.
+    fn remembers_after(&self, i: usize, from: i64) -> bool {
+        let f = &self.fig[i];
+        if usize::from(f.hist_len) < HIST || from <= f.hist[usize::from(f.hist_at)].t {
+            return true;
+        }
+        let next_oldest = (usize::from(f.hist_at) + 2) % HIST;
+        f.hist[next_oldest].t <= self.t - LAG
+    }
+
     fn remember(&mut self, i: usize, c: Course) {
         let f = &mut self.fig[i];
         if f.hist_len > 0 && f.hist[usize::from(f.hist_at)].t >= c.t {
@@ -928,7 +944,9 @@ impl State {
             let w = f.want;
             ground.step(&mut b, &w);
             self.anchor(i, b);
-            if now - self.fig[i].course().t >= KEEP_MS {
+            // Only with room for it: what is remembered here spares
+            // work and is nothing the past needs.
+            if now - self.fig[i].course().t >= KEEP_MS && self.remembers_after(i, now) {
                 self.remember(i, Course { t: now, b, w });
             }
         }
@@ -1339,17 +1357,10 @@ impl State {
     fn moved(&mut self, i: usize, at: i64, go: (u8, bool, bool, bool), jump: bool) {
         let now = self.t;
         let from = at.clamp(self.fig[i].settled.max(now - LAG), now);
-        // A figure remembers [`HIST`] courses, and a shot is tried against
-        // where it was up to [`LAG`] ago. A move that would push a course
-        // that young out of memory is not taken: moves sent faster than
-        // any hand makes them do not make a figure hard to hit. The page
-        // says a move again when the room does not have it.
-        let f = &self.fig[i];
-        if usize::from(f.hist_len) == HIST && from > f.hist[usize::from(f.hist_at)].t {
-            let next_oldest = (usize::from(f.hist_at) + 2) % HIST;
-            if f.hist[next_oldest].t > now - LAG {
-                return;
-            }
+        // A move that the figure's memory has no room for is not taken;
+        // the page says a move again when the room does not have it.
+        if !self.remembers_after(i, from) {
+            return;
         }
         let mut b = self.body_at(i, from);
         let may = self.may_walk();
@@ -1539,9 +1550,14 @@ impl State {
             }
             Input::Shot { t, yaw, pitch, .. } => self.pulled(i, t, yaw, pitch),
             Input::Reload { .. } => self.reload(i),
-            Input::Hand { slot, .. } => self.take(i, slot),
-            Input::Scope { on, .. } => self.scope(i, on),
-            Input::Buy { item, .. } => self.buy(i, item),
+            // Each of these can change how fast the figure goes, which
+            // is a new course: none is taken without room for it. The
+            // page takes the room's word for what is in hand, so a
+            // player whose key was not taken sees it and presses again.
+            Input::Hand { slot, .. } if self.remembers_after(i, self.t) => self.take(i, slot),
+            Input::Scope { on, .. } if self.remembers_after(i, self.t) => self.scope(i, on),
+            Input::Buy { item, .. } if self.remembers_after(i, self.t) => self.buy(i, item),
+            Input::Hand { .. } | Input::Scope { .. } | Input::Buy { .. } => {}
         }
     }
 

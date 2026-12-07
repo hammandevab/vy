@@ -430,12 +430,13 @@ const RUINS: Both = Side::new()
     .b(-260, 240, 0, 260, 70, SANDSTONE)
     .b(-260, -260, 0, -240, 70, SANDSTONE)
     // The broken wall before the start, gaps at y -14..-10, -2..2 and
-    // 10..14; it is higher in some places than in others.
-    .b(-180, -240, -170, -140, 64, SANDSTONE)
-    .b(-180, -100, -170, -20, 56, SANDSTONE)
-    .b(-180, 20, -170, 100, 70, SANDSTONE)
-    .b(-180, 140, -170, 240, 60, SANDSTONE)
-    .o(-180, -20, -170, 20, 48, 60, SANDSTONE)
+    // 10..14; it is higher in some places than in others, and nowhere
+    // so low that a jump from a block in the yard sees over it.
+    .b(-180, -240, -170, -140, 84, SANDSTONE)
+    .b(-180, -100, -170, -20, 80, SANDSTONE)
+    .b(-180, 20, -170, 100, 90, SANDSTONE)
+    .b(-180, 140, -170, 240, 82, SANDSTONE)
+    .o(-180, -20, -170, 20, 48, 80, SANDSTONE)
     // A fallen column and a block before the middle gap.
     .b(-150, -36, -128, 36, 46, SANDSTONE)
     .b(-150, 36, -138, 48, 20, SANDSTONE)
