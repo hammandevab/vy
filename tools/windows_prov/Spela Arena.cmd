@@ -16,12 +16,15 @@ set /p PORT=<"%~dp0arena-sajt\port.txt"
 set "STATUS=http://127.0.0.1:%PORT%/_vy/room/arena"
 echo Arena: en liten server startar på den här datorn, och Vy öppnas mot den.
 echo.
-echo   Spring:        W A S D eller piltangenterna
-echo   Sikta:         pekaren
-echo   Skjut:         vänster musknapp
-echo   Lägg till bot: B        Ta bort bot: N
+echo   Klicka i fönstret: låser musen. Escape släpper den.
+echo   Gå:      W A S D          Smyg: Skift
+echo   Hoppa:   mellanslag       Ducka: C
+echo   Skjut:   vänster musknapp   Sikte: höger   Ladda: R
+echo   Köp:     B                Ställning: Tab
+echo   Musens känslighet: plus och minus
+echo   Ljud:    hörs när du har klickat i fönstret. Ctrl+M tystar.
 echo.
-echo Tryck B några gånger för att få motståndare.
+echo Bottar fyller lagen, så du kan spela direkt.
 echo Vill du se en spelare till: dubbelklicka på den här filen en gång till.
 echo.
 echo Servern syns som ett litet fönster som heter "Vy-server Arena".

@@ -1089,3 +1089,33 @@ fn review_0051_what_is_to_be_heard_is_held_to_what_a_frame_may_play() {
     const A_FRAME_MAY_PLAY: usize = 64;
     assert!(most < A_FRAME_MAY_PLAY, "{most} to be played in one frame");
 }
+
+/// Granskning 0051 (fynd 12): what was to be heard while the page was
+/// not shown is old when it is shown again, and is not played then: a
+/// tab that comes back does not begin with the shots of a minute ago.
+#[test]
+fn what_was_to_be_heard_while_hidden_is_not_played_later() {
+    use vy_sdk::{App, Event, Window};
+    vy_sdk::mock::reset();
+    let mut page = crate::Page::init(
+        Window {
+            width: 1280.0,
+            height: 720.0,
+            scale: 1.0,
+        },
+        3,
+    )
+    .unwrap();
+    let shot = || crate::client::Cue {
+        kind: crate::sound::cue::SHOT + 1,
+        at: None,
+        gain: 1.0,
+    };
+    page.client.cues.push(shot());
+    page.event(Event::Visibility { visible: false });
+    assert!(page.client.cues.is_empty(), "hidden: nothing is kept");
+    // An answer that was on its way comes while the page is hidden.
+    page.client.cues.push(shot());
+    page.event(Event::Visibility { visible: true });
+    assert!(page.client.cues.is_empty(), "shown again: nothing old");
+}

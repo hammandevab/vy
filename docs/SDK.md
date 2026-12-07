@@ -242,7 +242,9 @@ Det kräver ingen capability, men: ingenting spelas innan användaren har tryckt
 tangent i sidan (`VyError::Gesture` tills dess), och sidan hörs bara medan dess flik visas i ett
 fönster som har fokus. Högst 64 spelningar per frame (`VyError::Quota`) och 32 som ljuder
 samtidigt; en till tystar den äldsta. En spelning har inget handtag och ingen slinga: den tar slut
-när ljudet gör det. Sidan får aldrig veta om den hördes. En tystad flik (Ctrl+M eller märket i
+när ljudet gör det. Styrkorna läggs ihop, och summan av allt sidan spelar kläms vid det en enda
+spelning på full styrka ger (klientens egen ljudstyrka, SPEC-11.3.6): ett spel där flera ljud hörs
+på en gång spelar därför inget av dem på full styrka. Sidan får aldrig veta om den hördes. En tystad flik (Ctrl+M eller märket i
 adressfältet), en flik utan fokus och en klient utan ljudenhet får samma svar som en som hörs.
 `snd_sample` kostar 4 bränsle per byte, så gör långa ljud i en egen frame, ett i taget.
 `modules/arena/src/sound.rs` räknar fram ett spels alla ljud och spelar dem där de händer.

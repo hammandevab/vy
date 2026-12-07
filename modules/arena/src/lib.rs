@@ -1180,6 +1180,9 @@ impl App for Page {
                 if !visible {
                     self.part(now);
                 }
+                // What was to be heard while the page was not shown is
+                // not heard when it is shown again: it is old by then.
+                self.client.cues.clear();
             }
             // The user has let the page reach its server: it asks for a
             // room now and not when the next try was due.

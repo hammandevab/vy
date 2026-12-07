@@ -11,10 +11,13 @@ echo Vy öppnas med Arena från servern på internet.
 echo.
 echo Vy frågar först om sidan får kontakta sin egen server: svara Tillåt.
 echo.
-echo   Spring:        W A S D eller piltangenterna
-echo   Sikta:         pekaren
-echo   Skjut:         vänster musknapp
-echo   Lägg till bot: B        Ta bort bot: N
+echo   Klicka i fönstret: låser musen. Escape släpper den.
+echo   Gå:      W A S D          Smyg: Skift
+echo   Hoppa:   mellanslag       Ducka: C
+echo   Skjut:   vänster musknapp   Sikte: höger   Ladda: R
+echo   Köp:     B                Ställning: Tab
+echo   Musens känslighet: plus och minus
+echo   Arena på servern har inget ljud än: det finns i "Spela Arena.cmd".
 echo.
 echo Den som öppnar Arena från samma adress samtidigt hamnar i samma rum.
 "%~dp0vy-shell.exe" "vy://vy-production-d83b.up.railway.app/arena" 2> "%~dp0vy-logg-arena-servern.txt"

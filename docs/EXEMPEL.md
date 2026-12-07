@@ -784,7 +784,9 @@ och ett eko av brus och toner), steg, hopp och landning, omladdning, träff, huv
 träffad, klick, köp och rundans början och slut. Det som händer blir något att höra
 (`Client::cues`) och spelas där det händer: starkare ju närmare, och mer åt det håll det kommer
 ifrån. Stegen hörs på omkring femton meter och skotten över hela banan. Den som smyger med Skift
-eller duckar hörs inte. Ctrl+M i Vy tystar fliken.
+eller duckar hörs inte. Det som skulle ha hörts medan fliken var dold spelas inte när den visas
+igen. Ctrl+M i Vy tystar fliken, och adressfältet säger "tystad" tills samma tangent ger ljudet
+tillbaka.
 
 **Från en adress, och med rätten att nå servern.** Sidan behöver `net` mot sin egen origin. På
 `localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS, som den publika
