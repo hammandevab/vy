@@ -1119,3 +1119,68 @@ fn review_a_full_memory_reaches_back_a_lag_when_weapons_are_taken_in_turn() {
     full_memory_reaches_back(1, 3);
     full_memory_reaches_back(2, 3);
 }
+
+// ---- the third round: the mending of the second round's findings (ba99b69) --
+
+/// One way to a new course is still open to a player: reloading with the
+/// scope up lowers the scope (`State::reload`), which changes how fast
+/// the figure goes and so begins a course, and nothing asks whether the
+/// figure's memory has room for it. One such course is enough. Moves a
+/// millisecond apart fill the memory until the room refuses them, with a
+/// single course left from before; the reload then pushes that one out,
+/// and the room no longer knows where the figure was [`LAG`] ago.
+///
+/// It takes the heavy rifle with a round fired, and works once for each
+/// reload: far less than what the review first found, but not nothing.
+#[test]
+#[ignore = "granskning 0050: a reload with the scope up still pushes a figure's past out of reach of shots"]
+fn review_a_full_memory_reaches_back_a_lag_after_a_reload_with_the_scope_up() {
+    let (mut s, players) = room_on(0);
+    let other = players[1];
+    s.advance(FREEZE + 1_000);
+    for j in 0..SLOTS {
+        s.fig[j].trigger = false;
+        s.fig[j].mind.think_at = i64::MAX;
+    }
+    {
+        let f = &mut s.fig[other];
+        let w = weapons::get(weapons::SNIPER);
+        f.primary = weapons::SNIPER;
+        f.hand = 0;
+        f.mag[0] = w.magazine - 1;
+        f.spare[0] = w.spare;
+        f.scoped = true;
+    }
+    let mut seq = 0u16;
+    for k in 0..40 {
+        s.advance(s.t + 1);
+        seq += 1;
+        s.input(
+            other,
+            Input::Move {
+                seq,
+                t: s.t,
+                dir: k as u8,
+                moving: true,
+                walking: false,
+                duck: false,
+                jump: false,
+            },
+        );
+    }
+    let oldest = |s: &State| {
+        let f = &s.fig[other];
+        assert_eq!(usize::from(f.hist_len), HIST);
+        f.hist[(usize::from(f.hist_at) + 1) % HIST].t
+    };
+    // So far the room has kept what it needs.
+    assert!(oldest(&s) <= s.t - LAG);
+    s.advance(s.t + 1);
+    s.input(other, Input::Reload { seq: seq + 1 });
+    assert!(s.fig[other].reload_end != NEVER, "it reloads");
+    assert!(
+        oldest(&s) <= s.t - LAG,
+        "after the reload the oldest course it remembers is {} ms old",
+        s.t - oldest(&s)
+    );
+}
