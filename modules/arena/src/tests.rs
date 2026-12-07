@@ -1225,3 +1225,978 @@ fn review_0051_a_purchase_is_heard_and_a_new_match_is_not_one() {
     let (_, bought) = turns(&mut net, &mut c, now);
     assert_eq!(bought, 1);
 }
+
+// ---- granskning 0052 (docs/reviews/0052-arena-2.md) -------------------------
+//
+// Written by the reviewer of PR 52, who did not write the page. The page
+// itself is run here, whole: `Page` against the SDK's stand-in for the
+// client (`vy_sdk::mock`, which refuses what the client refuses and keeps
+// what was drawn) and a room of the rules that answers its requests. A
+// test that is red on the branch as reviewed is ignored and names its
+// finding.
+
+use arena_rules::{mode, Setup};
+use vy_sdk::event::{button, key, lock, Modifiers};
+use vy_sdk::mock::{self, Op};
+use vy_sdk::{App, Event, Window};
+
+/// The page at a table of its own: the client's stand-in, and a server
+/// with rooms of the rules by their codes.
+struct Table {
+    page: crate::Page,
+    /// The page's clock, and the frames run.
+    now: i64,
+    frames: u32,
+    /// The rooms by their codes, each with when it was opened and the
+    /// place of the page's player in it.
+    rooms: Vec<(std::string::String, State, i64, usize)>,
+    /// The room the page is in.
+    at: Option<usize>,
+    /// What the server answers a request to come in with, if not a room:
+    /// a status.
+    refuse_join: Option<i32>,
+    /// The server answers nothing.
+    silent: bool,
+    /// The codes the page has asked for, in order.
+    asked: Vec<std::string::String>,
+    locked: bool,
+    /// What was drawn: the most meshes in a frame, the most rectangles
+    /// that cover the window without being opaque in one, the frames
+    /// with more than one such, and what the page said it would not do.
+    most_meshes: usize,
+    most_veils: usize,
+    frames_with_veils: u32,
+    refused: Vec<std::string::String>,
+}
+
+const W: f32 = 1280.0;
+const H: f32 = 800.0;
+
+impl Table {
+    fn new() -> Table {
+        mock::reset();
+        mock::with(|h| {
+            h.caps.net = true;
+            h.caps.storage = true;
+        });
+        Self::open()
+    }
+
+    /// The page begun with settings kept at an earlier visit: how quick
+    /// the mouse is (1 to 100), how loud the sound (0 to 100), whether
+    /// the mouse is turned round. (`menu::Menu::blob`: the version, the
+    /// three, the game, the map, the bots, and a name of no length.)
+    fn kept(sense: u8, volume: u8, inverted: bool) -> Table {
+        Self::with_store(&[1, sense, volume, u8::from(inverted), 0, 0, 2, 0])
+    }
+
+    /// The page begun in a client of its own with `bytes` in the store
+    /// under the page's key.
+    fn with_store(bytes: &[u8]) -> Table {
+        mock::reset();
+        mock::with(|h| {
+            h.caps.net = true;
+            h.caps.storage = true;
+            h.state.insert(b"arena".to_vec(), bytes.to_vec());
+        });
+        Self::open()
+    }
+
+    /// The page begun in the client as it stands.
+    fn open() -> Table {
+        let page = crate::Page::init(
+            Window {
+                width: W,
+                height: H,
+                scale: 1.0,
+            },
+            3,
+        )
+        .unwrap();
+        Table {
+            page,
+            now: 1_000,
+            frames: 0,
+            rooms: Vec::new(),
+            at: None,
+            refuse_join: None,
+            silent: false,
+            asked: Vec::new(),
+            locked: false,
+            most_meshes: 0,
+            most_veils: 0,
+            frames_with_veils: 0,
+            refused: Vec::new(),
+        }
+    }
+
+    /// The room the page is in.
+    fn room(&mut self) -> &mut State {
+        &mut self.rooms[self.at.expect("in a room")].1
+    }
+
+    fn slot(&self) -> usize {
+        self.rooms[self.at.expect("in a room")].3
+    }
+
+    /// What the page asked the client for is answered: the mouse lock,
+    /// and its requests to the server.
+    fn serve(&mut self) {
+        for on in mock::with(|h| core::mem::take(&mut h.lock_calls)) {
+            if on == 1 && !self.locked && mock::with(|h| h.lock_refusal) == 0 {
+                self.locked = true;
+                self.page.event(Event::PointerLock {
+                    locked: true,
+                    why: 0,
+                });
+            } else if on == 0 && self.locked {
+                self.locked = false;
+                self.page.event(Event::PointerLock {
+                    locked: false,
+                    why: lock::BY_PAGE,
+                });
+            }
+        }
+        if self.silent {
+            return;
+        }
+        let open: Vec<(i32, std::string::String, Vec<u8>)> = mock::with(|h| {
+            h.fetches
+                .iter()
+                .filter(|f| f.answer.is_none())
+                .map(|f| (f.id, f.url.clone(), f.body.clone()))
+                .collect()
+        });
+        for (id, url, body) in open {
+            let (status, answer) = self.answer(&url, &body);
+            mock::with(|h| h.answer_fetch(id, answer.clone()));
+            self.page.event(Event::FetchDone {
+                request: id,
+                status,
+                bytes: answer.len() as i32,
+            });
+        }
+    }
+
+    /// What the server answers: as `vy-room` does, with Arena's rules as
+    /// the room.
+    fn answer(&mut self, url: &str, body: &[u8]) -> (i32, Vec<u8>) {
+        let now = self.now;
+        if url.ends_with("/join") {
+            let n = usize::from(body[0]);
+            let code = std::string::String::from_utf8_lossy(&body[1..1 + n]).into_owned();
+            self.asked.push(code.clone());
+            if let Some(status) = self.refuse_join {
+                return (status, Vec::new());
+            }
+            let said = &body[1 + n..];
+            let (setup, name) = wire::read_join(said);
+            let k = match self.rooms.iter().position(|r| r.0 == code) {
+                Some(k) => k,
+                None => {
+                    let mut room = State::new();
+                    room.open(7 + self.rooms.len() as u64);
+                    self.rooms.push((code.clone(), room, now, 0));
+                    self.rooms.len() - 1
+                }
+            };
+            let (_, room, opened, slot) = &mut self.rooms[k];
+            room.advance(now - *opened);
+            let Some(i) = room.join_as(name, setup, wire::join_is_open(said)) else {
+                return (503, Vec::new());
+            };
+            *slot = i;
+            self.at = Some(k);
+            let mut answer = vec![0x11u8; 16];
+            answer.push(i as u8);
+            answer.push(code.len() as u8);
+            answer.extend_from_slice(code.as_bytes());
+            (200, answer)
+        } else if url.ends_with("/sync") {
+            let Some(k) = self.at else {
+                return (410, Vec::new());
+            };
+            let (_, room, opened, slot) = &mut self.rooms[k];
+            room.advance(now - *opened);
+            let slot = *slot;
+            let _ = wire::read_ask(&body[16..], |i| room.input(slot, i));
+            let mut view = [0u8; wire::MAX_VIEW];
+            let n = wire::write_view(room, slot as u8, &mut view);
+            (200, view[..n].to_vec())
+        } else {
+            if let Some(k) = self.at.take() {
+                let (_, room, opened, slot) = &mut self.rooms[k];
+                room.advance(now - *opened);
+                room.leave(*slot);
+            }
+            (200, Vec::new())
+        }
+    }
+
+    /// One frame, 16 ms on: the page draws, and the client refuses
+    /// nothing of it.
+    fn frame(&mut self) {
+        self.now += 16;
+        self.frames += 1;
+        mock::with(|h| h.now_ms = self.now);
+        let drawn = mock::run_frame(&mut self.page, 16);
+        let (ops, refusals) = mock::with(|h| {
+            let ops = h.frame_ops().to_vec();
+            h.ops.clear();
+            h.logs.clear();
+            (ops, core::mem::take(&mut h.refusals))
+        });
+        for r in refusals {
+            // Storage and the net may be denied a page; what it draws
+            // and plays may not be refused.
+            if !r.starts_with("state_")
+                && !r.starts_with("fetch_")
+                && !r.starts_with("pointer_lock")
+            {
+                self.refused.push(format!("frame {}: {r}", self.frames));
+            }
+        }
+        if let Err(e) = drawn {
+            self.refused.push(format!(
+                "frame {}: the frame gave {}",
+                self.frames,
+                e.name()
+            ));
+        }
+        let meshes = ops.iter().filter(|o| matches!(o, Op::Mesh { .. })).count();
+        let veils = ops
+            .iter()
+            .filter(|o| {
+                matches!(o, Op::Rect { x, y, w, h, color, .. }
+                    if *x <= 0.0 && *y <= 0.0 && x + w >= W && y + h >= H && color & 0xFF != 0xFF)
+            })
+            .count();
+        self.most_meshes = self.most_meshes.max(meshes);
+        self.most_veils = self.most_veils.max(veils);
+        self.frames_with_veils += u32::from(veils > 1);
+        self.serve();
+    }
+
+    fn frames(&mut self, n: u32) {
+        for _ in 0..n {
+            self.frame();
+        }
+    }
+
+    fn key(&mut self, code: i32) {
+        self.page.event(Event::KeyDown {
+            code,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        self.page.event(Event::KeyUp {
+            code,
+            modifiers: Modifiers::default(),
+        });
+        self.serve();
+    }
+
+    fn click(&mut self, x: f32, y: f32) {
+        for down in [true, false] {
+            let (button, modifiers) = (button::PRIMARY, Modifiers::default());
+            self.page.event(if down {
+                Event::PointerDown {
+                    x,
+                    y,
+                    button,
+                    modifiers,
+                }
+            } else {
+                Event::PointerUp {
+                    x,
+                    y,
+                    button,
+                    modifiers,
+                }
+            });
+        }
+        self.serve();
+    }
+
+    /// Escape with the mouse locked is the client's: it lets the mouse
+    /// go and tells the page (SPEC-E.2.4).
+    fn escape_from_lock(&mut self) {
+        assert!(self.locked);
+        self.locked = false;
+        self.page.event(Event::PointerLock {
+            locked: false,
+            why: lock::BY_USER,
+        });
+        self.serve();
+    }
+
+    /// From the start menu into a room and its round, the mouse locked.
+    fn enter_a_room(&mut self) {
+        self.frames(70);
+        assert_eq!(self.page.menu_shown(), Some(crate::menu::Shown::Start));
+        self.key(key::ENTER);
+        self.frames(8);
+        assert!(self.page.client.live, "in a room");
+        self.click(W / 2.0, H / 2.0);
+        assert!(self.locked && self.page.locked);
+    }
+}
+
+/// The text the page drew in the last frame it drew.
+fn says(t: &mut Table, what: &str) -> bool {
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let found = mock::with(|h| {
+        let found = h
+            .frame_ops()
+            .iter()
+            .any(|o| matches!(o, Op::Text { text, .. } if text.contains(what)));
+        h.ops.clear();
+        found
+    });
+    t.serve();
+    found
+}
+
+/// What a whole game looks like to the client: the page from its start
+/// menu into a room of the zone game with bots, through `frames` frames
+/// in which the player walks, turns, fires, buys, throws grenades of
+/// every kind (at its own feet too, so that it stands in smoke, is
+/// blinded and has explosions before its eyes), looks at the score,
+/// pauses and comes back. The room keeps the player standing and in
+/// grenades, which a room does not do, so that there is something to
+/// draw all the while.
+fn a_whole_game(frames: u32, seed: u64) -> Table {
+    let mut dice = Dice(seed);
+    let mut t = Table::new();
+    t.frames(70);
+    // The zone game.
+    t.page.menu.show_setup(Setup {
+        mode: mode::ZONES,
+        ..Setup::DEFAULT
+    });
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live, "in a room");
+    assert_eq!(t.asked, ["ZON1"]);
+    t.click(W / 2.0, H / 2.0);
+    assert!(t.locked);
+    let me = t.slot();
+    let (mut bangs, mut clouds, mut blind, mut in_smoke, mut both) =
+        (0u32, 0usize, 0u32, 0u32, 0u32);
+    let mut held: Vec<i32> = Vec::new();
+    for _ in 0..frames {
+        let room = t.room();
+        if room.fig[me].alive {
+            room.fig[me].hp = 100;
+            room.fig[me].nades = [1, 1, 1];
+        }
+        // The keys held: walk about, sneak, duck.
+        if dice.one_in(40) {
+            held.clear();
+            for k in [crate::KEY_W, crate::KEY_A, crate::KEY_D, crate::KEY_S] {
+                if dice.one_in(3) {
+                    held.push(k);
+                }
+            }
+            if dice.one_in(5) {
+                held.push(crate::KEY_CTRL[0]);
+            }
+            if dice.one_in(5) {
+                held.push(crate::KEY_SHIFT[0]);
+            }
+            if dice.one_in(6) {
+                held.push(key::TAB);
+            }
+            mock::with(|h| h.keys_down = held.clone());
+        }
+        if t.locked {
+            if dice.one_in(6) {
+                t.page.event(Event::PointerDelta {
+                    dx: dice.below(1_801) as f32 - 900.0,
+                    dy: dice.below(1_201) as f32 - 500.0,
+                    buttons: 0,
+                    modifiers: Modifiers::default(),
+                });
+            }
+            match dice.below(240) {
+                0..=7 => t.click(W / 2.0, H / 2.0),
+                // A grenade in hand, and thrown when the hand has it.
+                8..=13 => {
+                    let k = dice.below(3) as i32;
+                    t.key(crate::KEY_4 + k);
+                    // Down at its own feet half the time.
+                    if dice.one_in(2) {
+                        t.page.event(Event::PointerDelta {
+                            dx: 0.0,
+                            dy: 3_000.0,
+                            buttons: 0,
+                            modifiers: Modifiers::default(),
+                        });
+                    }
+                    t.frames(26);
+                    t.click(W / 2.0, H / 2.0);
+                }
+                14 => t.key(key::SPACE),
+                15 => t.key(crate::KEY_R),
+                16 => t.key(crate::KEY_1 + dice.below(3) as i32),
+                // The shop: buy something, and back.
+                17 => {
+                    t.key(crate::KEY_B);
+                    t.frames(3);
+                    t.key(crate::KEY_1 + dice.below(10) as i32);
+                    t.frames(3);
+                    t.key(crate::KEY_B);
+                    t.click(W / 2.0, H / 2.0);
+                }
+                // The pause menu, and back with Escape.
+                18 => {
+                    t.escape_from_lock();
+                    t.frames(5);
+                    t.key(key::ESCAPE);
+                }
+                _ => {}
+            }
+        } else if dice.one_in(20) {
+            t.click(W / 2.0, H / 2.0);
+        }
+        t.frame();
+        let c = &t.page.client;
+        let room_now = c.room_now(t.now);
+        bangs += u32::from(!c.blasts.is_empty());
+        clouds = clouds.max(c.world.clouds.iter().filter(|k| k.until > room_now).count());
+        let eye = t.page.eye(t.now);
+        let (b, s) = (c.blinded(room_now), c.smoke_over(eye.at, room_now));
+        blind += u32::from(b > 0.0);
+        in_smoke += u32::from(s > 0.0);
+        both += u32::from(b > 0.0 && b < 1.0 && s > 0.0 && s < 1.0);
+    }
+    println!(
+        "{} frames: an explosion shown in {bangs}, {clouds} clouds at once, blinded in {blind}, in smoke in {in_smoke}, \
+         both half-way in {both}; most meshes {}, most veils {} ({} frames with more than one), {} refused",
+        t.frames,
+        t.most_meshes,
+        t.most_veils,
+        t.frames_with_veils,
+        t.refused.len()
+    );
+    assert!(
+        bangs > 100 && clouds >= 2 && blind > 100 && in_smoke > 100,
+        "it was that game"
+    );
+    t
+}
+
+/// Nothing the page draws in a whole game is refused by the client, and
+/// no frame fails: not a mesh (SPEC-D.5.4: the matrix, the tint within 0
+/// to 2, the gloss, the flags; SPEC-D.4.3: their number), not a scene,
+/// not a play of a sound (SPEC-F.2.4). The author found late that the
+/// fire of a bursting grenade was refused and cost the whole frame, and
+/// no test drew; this one draws.
+#[test]
+fn review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game() {
+    let t = a_whole_game(9_000, 52);
+    assert!(
+        t.refused.is_empty(),
+        "{} refused: {:?}",
+        t.refused.len(),
+        &t.refused[..t.refused.len().min(5)]
+    );
+    // Far from what a list holds (SPEC-D.4.3: 4 096).
+    assert!(
+        t.most_meshes > 150 && t.most_meshes < 1_000,
+        "{}",
+        t.most_meshes
+    );
+}
+
+/// A frame is drawn within the client's budget for drawing (SPEC-5.3.3)
+/// only with room to spare, and the page has little: the world costs 40
+/// to 60 % of it where the cases measure it, and a rectangle over the
+/// whole window that is not opaque costs 24 % more (16 units a pixel
+/// against 64 a pixel for everything). The page lays up to three of
+/// them over the world at once: the grey of smoke about the eye, the
+/// light of an explosion near by, and the white of a blinding grenade as
+/// it fades. Two are too many wherever the world costs more than half
+/// the budget: the client then leaves out the rest of the frame, the
+/// whole screen of numbers with it, and stops the page at the second
+/// such frame in a row.
+///
+/// Held here: no frame of a whole game has more than one. What cannot
+/// be held here, since nothing is rasterized natively: that one of them
+/// and the puffs of a cloud at arm's length fit together (they do not:
+/// see the review).
+#[test]
+#[ignore = "granskning 0052, fynd 1: rök, sken och bländning över varandra spräcker bildens budget"]
+fn review_0052_no_frame_lays_two_sheets_that_are_not_opaque_over_the_window() {
+    let t = a_whole_game(9_000, 52);
+    assert!(
+        t.most_veils <= 1,
+        "as many as {} at once, and more than one in {} of {} frames",
+        t.most_veils,
+        t.frames_with_veils,
+        t.frames
+    );
+}
+
+/// An explosion is shown for [`crate::client::BLAST_MS`] and no longer,
+/// whether the server answers meanwhile or not. The page forgets one
+/// only when an answer comes (`Client::happenings`), and draws it for as
+/// long as it remembers it, with a size worked out from its age: a
+/// second without an answer, and the fire is a red ball six metres wide
+/// with a black one about it; they grow until an answer comes.
+#[test]
+#[ignore = "granskning 0052, fynd 2: en explosion växer tills servern svarar"]
+fn review_0052_an_explosion_is_over_when_its_time_is_whatever_the_server_says() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    // A bursting grenade goes off ten metres from the player.
+    let room = t.room();
+    let p = room.fig[me].pos(room.t);
+    room.nades[0] = arena_rules::nade::Nade {
+        kind: arena_rules::nade::HE,
+        by: me as u8,
+        team: room.fig[me].team,
+        id: 1,
+        p: (p.0, p.1 + 10 * M, arena_rules::nade::R),
+        v: (0, 0, 0),
+        step_at: i64::MAX,
+        fuse: room.t + 40,
+    };
+    t.frames(6);
+    assert_eq!(t.page.client.blasts.len(), 1, "it is shown");
+    // The server says nothing for a second and a half.
+    t.silent = true;
+    t.frames(((crate::client::BLAST_MS + 1_000) / 16) as u32);
+    assert!(
+        t.page.client.blasts.is_empty(),
+        "shown still, {} ms old",
+        t.now - t.page.client.blasts[0].since
+    );
+}
+
+/// No way through the menus leaves the player without a way on: a
+/// server that does not answer, a room that is full, every open room
+/// full, a net the page may not use, a mouse the client takes back or
+/// will not lock, a room that has forgotten the player. Escape leads
+/// back from everywhere but the start menu, where there is nowhere to
+/// go back to.
+#[test]
+fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
+    use crate::menu::Shown;
+    // A server that never answers the request to come in: the page says
+    // it is on its way, for as long as it takes, and Escape leads back.
+    let mut t = Table::new();
+    t.silent = true;
+    t.frames(70);
+    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    t.key(key::ESCAPE);
+    assert_eq!(
+        t.page.menu_shown(),
+        Some(Shown::Start),
+        "nowhere to go back to"
+    );
+    t.key(key::ENTER);
+    t.frames(60 * 20);
+    assert_eq!(t.page.menu_shown(), None);
+    assert!(says(&mut t, "Ansluter") && says(&mut t, "Escape: tillbaka till menyn"));
+    assert_eq!(
+        mock::with(|h| h.fetches.len()),
+        1,
+        "one request, and no more for waiting"
+    );
+    t.key(key::ESCAPE);
+    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    // The answer that comes late is nobody's: the page stays in its menu.
+    t.silent = false;
+    t.frames(3);
+    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    assert!(!t.page.client.live && t.page.code.is_empty());
+    assert_eq!(
+        mock::with(|h| h.fetches.len()),
+        0,
+        "and it is read to its end"
+    );
+    // And then in, as if nothing had been.
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live);
+
+    // A room of one's own that is full: back in the menu, which says so.
+    let mut t = Table::new();
+    t.frames(70);
+    t.refuse_join = Some(503);
+    t.page.menu.set_code("katt");
+    t.page.enter(true, t.now);
+    t.frames(5);
+    assert_eq!(t.asked, ["KATT"]);
+    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    assert!(says(&mut t, "Det är fullt just nu."));
+    // Every open room full: the next one, as far as they go, and then
+    // the menu, which says so.
+    t.asked.clear();
+    t.key(key::ENTER);
+    t.frames(40);
+    assert_eq!(
+        t.asked,
+        ["UT1", "UT2", "UT3", "UT4", "UT5", "UT6", "UT7", "UT8", "UT9"]
+    );
+    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    assert!(says(&mut t, "Det är fullt just nu."));
+    // Any other answer: the menu, and why.
+    for (status, why) in [
+        (404, "inga rum"),
+        (500, "inte som väntat"),
+        (-7, "Ingen kontakt"),
+    ] {
+        t.refuse_join = Some(status);
+        t.key(key::ENTER);
+        t.frames(5);
+        assert_eq!(t.page.menu_shown(), Some(Shown::Start), "{status}");
+        assert!(says(&mut t, why), "{status}: {why}");
+    }
+    t.refuse_join = None;
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live);
+
+    // A net the page may not use: it says so and tries again; Escape
+    // leads back; and when the user lets it, it is in at once.
+    let mut t = Table::new();
+    mock::with(|h| h.caps.net = false);
+    t.frames(70);
+    t.key(key::ENTER);
+    t.frames(5);
+    assert!(t.page.denied && t.page.menu_shown().is_none());
+    assert!(says(&mut t, "Arena behöver nå sin server"));
+    t.key(key::ESCAPE);
+    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    assert!(says(&mut t, "Sidan får inte nå sin server"));
+    t.key(key::ENTER);
+    t.frames(5);
+    mock::with(|h| h.caps.net = true);
+    t.page.event(Event::Capability {
+        cap: vy_sdk::event::Capability::Net,
+        granted: true,
+    });
+    t.frames(8);
+    assert!(t.page.client.live && !t.page.denied);
+
+    // In a room. The client takes the mouse back (another window): the
+    // pause menu; its first button, or Escape, goes back to the game.
+    let mut t = Table::new();
+    t.enter_a_room();
+    t.locked = false;
+    t.page.event(Event::PointerLock {
+        locked: false,
+        why: lock::BY_CLIENT,
+    });
+    t.frames(2);
+    assert_eq!(
+        t.page.menu_shown(),
+        Some(Shown::Pause { host: false }),
+        "an open room has no host"
+    );
+    t.key(key::ESCAPE);
+    assert!(t.page.menu_shown().is_none() && t.locked);
+    // Escape under the lock is the client's, and brings the pause menu.
+    t.escape_from_lock();
+    assert!(t.page.paused);
+    // A click beside the menu goes back too.
+    t.click(4.0, 4.0);
+    assert!(t.page.menu_shown().is_none() && t.locked);
+    // A client that will not lock the mouse now: no menu in the way, and
+    // the next click asks again.
+    t.escape_from_lock();
+    mock::with(|h| h.lock_refusal = vy_sdk::VyError::Gesture.code());
+    t.key(key::ESCAPE);
+    assert!(t.page.menu_shown().is_none() && !t.locked);
+    assert!(says(&mut t, "Klicka för att spela"));
+    mock::with(|h| h.lock_refusal = 0);
+    t.click(W / 2.0, H / 2.0);
+    assert!(t.locked);
+    // The shop lets the mouse go without a pause; Escape shuts it.
+    t.key(crate::KEY_B);
+    assert!(t.page.shop && !t.locked && !t.page.paused);
+    t.key(key::ESCAPE);
+    assert!(!t.page.shop && t.page.menu_shown().is_none());
+    // Escape with the mouse free is the page's: the pause menu, and from
+    // it out of the room, to the start menu; the room is told.
+    t.key(key::ESCAPE);
+    assert!(t.page.paused);
+    t.page.leave(t.now);
+    t.serve();
+    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    assert!(t.at.is_none(), "the room was told");
+    assert!(!t.page.client.live && !t.locked);
+
+    // A room that has forgotten the player (410): the page comes in
+    // anew by itself.
+    let mut t = Table::new();
+    t.enter_a_room();
+    t.at = None;
+    t.frames(12);
+    assert!(t.at.is_some() && t.page.client.live, "in again");
+    assert_eq!(t.asked, ["UT1", "UT1"]);
+    // A server gone quiet: the page keeps what it has, and the player
+    // can still leave by the pause menu.
+    t.silent = true;
+    t.frames(60 * 15);
+    t.escape_from_lock();
+    assert!(t.page.paused);
+    t.page.leave(t.now);
+    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+}
+
+/// What the page keeps between visits is taken up again as it was kept,
+/// and whatever else lies in the store under its key is taken for what
+/// it can be: no rubbish there stops the page, puts a setting outside
+/// what its control goes to, or is drawn so that the client refuses it.
+#[test]
+fn review_0052_what_is_kept_is_taken_up_and_rubbish_in_the_store_is_not() {
+    // Kept and taken up.
+    let mut t = Table::new();
+    t.frames(3);
+    t.page.menu.sense_step(true);
+    t.page.menu.sense_step(true);
+    t.page.menu.show_setup(Setup {
+        mode: mode::ZONES,
+        map: 2,
+        bots: 2,
+        fill: true,
+    });
+    let (sense, setup) = (t.page.menu.sense_shown(), t.page.menu.setup());
+    t.page.menu.keep();
+    let kept = mock::with(|h| h.state.get(&b"arena"[..]).cloned()).expect("kept");
+    let mut again = Table::with_store(&kept);
+    assert_eq!(
+        (again.page.menu.sense_shown(), again.page.menu.setup()),
+        (sense, setup)
+    );
+    again.frames(3);
+    assert!(again.refused.is_empty());
+    // A page that may keep nothing goes on as if nothing were kept.
+    mock::reset();
+    mock::with(|h| h.caps.net = true);
+    let mut none = Table::open();
+    none.page.menu.sense_step(false);
+    none.page.menu.keep();
+    none.frames(3);
+    assert!(none.refused.is_empty());
+    assert!(mock::with(|h| h.state.is_empty()));
+    // Rubbish: what was kept with bytes changed, cut short and drawn
+    // out, and bytes that were never kept.
+    let mut dice = Dice(8);
+    for round in 0..600u32 {
+        let mut b = match round % 3 {
+            0 => kept.clone(),
+            1 => (0..dice.below(90)).map(|_| dice.below(256) as u8).collect(),
+            _ => {
+                let mut b = vec![1u8];
+                b.extend((0..7 + dice.below(60)).map(|_| dice.below(256) as u8));
+                b
+            }
+        };
+        if round % 3 == 0 {
+            for _ in 0..1 + dice.below(4) {
+                let at = dice.below(b.len() as u64) as usize;
+                b[at] = dice.below(256) as u8;
+            }
+            b.truncate(1 + dice.below(b.len() as u64 + 20) as usize);
+        }
+        // A name of signs no key writes, now and then.
+        if round % 7 == 0 && b.len() >= 8 {
+            b.truncate(8);
+            b[0] = 1;
+            let name = [
+                "\u{0}\u{1}\n",
+                "\t\r\u{7f}",
+                "\u{202e}abc",
+                "a\u{0}b",
+                "💣💣💣💣",
+            ][dice.below(5) as usize];
+            b[7] = name.len() as u8;
+            b.extend_from_slice(name.as_bytes());
+        }
+        let mut t = Table::with_store(&b);
+        let m = &t.page.menu;
+        assert!((1..=100).contains(&m.sense_shown()), "{b:?}");
+        assert!((crate::menu::SENSE_LEAST..=crate::menu::SENSE_MOST + 1e-6).contains(&m.sense()));
+        assert!((0.0..=1.0).contains(&m.volume()), "{b:?}");
+        assert_eq!(m.setup(), m.setup().clean(), "{b:?}");
+        t.frames(2);
+        assert!(t.refused.is_empty(), "{b:?}: {:?}", t.refused);
+        // And into a room with it, name and all.
+        if round % 40 == 0 {
+            t.frames(70);
+            t.key(key::ENTER);
+            t.frames(8);
+            assert!(t.page.client.live, "{b:?}");
+            assert!(t.refused.is_empty(), "{b:?}: {:?}", t.refused);
+        }
+    }
+}
+
+/// The settings do what they say. The sound is as loud as its control
+/// says: silent at nothing, and at half each play is half as strong as
+/// at full. The mouse pulled back looks down, and up when it is turned
+/// round. Quicker is quicker.
+#[test]
+fn review_0052_the_settings_do_what_they_say() {
+    let heard = |volume: u8| {
+        let mut t = Table::kept(44, volume, false);
+        assert_eq!(t.page.menu.volume(), f32::from(volume) / 100.0);
+        t.enter_a_room();
+        mock::with(|h| h.plays.clear());
+        t.page.client.cues.clear();
+        // The same things to hear, at this loudness.
+        for kind in [
+            crate::sound::cue::SHOT + 1,
+            crate::sound::cue::BOOM,
+            crate::sound::cue::CLICK,
+        ] {
+            t.page.client.cues.push(crate::client::Cue {
+                kind,
+                at: None,
+                gain: 1.0,
+            });
+        }
+        t.frame();
+        mock::with(|h| h.plays.clone())
+    };
+    let (full, half, none) = (heard(100), heard(50), heard(0));
+    assert_eq!(full.len(), 3, "{full:?}");
+    assert_eq!(half.len(), 3);
+    for (f, h) in full.iter().zip(&half) {
+        assert!(f.1 > 300, "{f:?}");
+        assert!(
+            (h.1 * 2 - f.1).abs() <= 2 && (h.2 * 2 - f.2).abs() <= 2,
+            "{f:?} {h:?}"
+        );
+    }
+    assert!(none.iter().all(|p| p.1 == 0 && p.2 == 0), "{none:?}");
+
+    let looks = |inverted: bool, sense: u8| {
+        let mut t = Table::kept(sense, 80, inverted);
+        assert_eq!(t.page.menu.inverted(), inverted);
+        t.enter_a_room();
+        let (yaw, pitch) = (t.page.client.yaw, t.page.client.pitch);
+        t.page.event(Event::PointerDelta {
+            dx: 100.0,
+            dy: 100.0,
+            buttons: 0,
+            modifiers: Modifiers::default(),
+        });
+        (t.page.client.yaw - yaw, t.page.client.pitch - pitch)
+    };
+    let (plain, inverted, quick) = (looks(false, 44), looks(true, 44), looks(false, 60));
+    assert!(plain.0 > 0.0 && plain.1 < 0.0, "right and down: {plain:?}");
+    assert_eq!(
+        (inverted.0, inverted.1),
+        (plain.0, -plain.1),
+        "the same, and up"
+    );
+    assert!(quick.0 > plain.0 * 1.3, "{quick:?}");
+}
+
+/// The keys. With the shop open a digit buys and takes nothing in hand;
+/// with it shut 4, 5 and 6 take the grenades and buy nothing. Ctrl ducks
+/// and Shift sneaks, in the room as on the page. A grenade is thrown by
+/// the left button once the hand has it, and the weapon is back.
+#[test]
+fn review_0052_the_keys_do_one_thing_each() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    // Into the round, with money and one grenade of each.
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    t.room().fig[me].money = 5_000;
+    t.room().fig[me].nades = [1, 1, 1];
+    t.frames(10);
+    assert!(t.page.client.has_nade(0) && t.page.client.may_buy());
+    // The shop open: 4 buys the fourth thing it sells, the rifle.
+    t.key(crate::KEY_B);
+    assert!(t.page.shop);
+    t.key(crate::KEY_4);
+    t.frames(10);
+    let f = t.room().fig[me];
+    assert_eq!(f.primary, weapons::RIFLE, "bought");
+    assert_eq!(f.nade_in_hand(), None, "and no grenade taken");
+    assert_eq!(f.money, 5_000 - weapons::get(weapons::RIFLE).price);
+    // 0 is the tenth: the smoke grenade, which it has: nothing bought.
+    t.key(crate::KEY_1 + 9);
+    t.frames(10);
+    assert_eq!(t.room().fig[me].money, f.money);
+    t.key(crate::KEY_B);
+    t.click(W / 2.0, H / 2.0);
+    assert!(!t.page.shop && t.locked);
+    // The shop shut: 5 takes the blinding grenade, and buys nothing.
+    t.key(crate::KEY_4 + 1);
+    t.frames(10);
+    let f = t.room().fig[me];
+    assert_eq!(f.nade_in_hand(), Some(arena_rules::nade::FLASH));
+    assert_eq!(
+        (f.primary, f.money),
+        (weapons::RIFLE, 5_000 - weapons::get(weapons::RIFLE).price)
+    );
+    // The left button throws it when the hand has it, and not before:
+    // a click as it is taken throws nothing, on the page as in the room.
+    t.click(W / 2.0, H / 2.0);
+    assert_eq!(
+        t.page.client.nade_in_hand(),
+        Some(arena_rules::nade::FLASH),
+        "not yet"
+    );
+    t.frames(3);
+    assert_eq!(t.room().fig[me].nades, [1, 1, 1]);
+    // And then the rifle is back.
+    t.frames(30);
+    t.click(W / 2.0, H / 2.0);
+    t.frames(10);
+    let f = t.room().fig[me];
+    assert_eq!(
+        (f.nades, f.hand),
+        ([1, 0, 1], 0),
+        "thrown, the rifle in hand"
+    );
+    assert_eq!(t.page.client.hand, 0);
+    // Ctrl ducks and Shift sneaks.
+    mock::with(|h| h.keys_down = vec![crate::KEY_W, crate::KEY_CTRL[1]]);
+    t.frames(30);
+    let f = t.room().fig[me];
+    assert!(f.moving && f.duck && !f.walking, "ducking along");
+    assert!(f.body(t.room().t).ducked);
+    mock::with(|h| h.keys_down = vec![crate::KEY_W, crate::KEY_SHIFT[0]]);
+    t.frames(40);
+    let f = t.room().fig[me];
+    assert!(f.moving && f.walking && !f.duck, "sneaking");
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+}
+
+/// `docs/EXEMPEL.md` and the instructions of the trial build say that
+/// the mouse is locked when the player comes into a room. It is not: the
+/// page is in the room with the mouse free and "Klicka för att spela" on
+/// the screen, and locks at the next click. The page could ask for the
+/// lock at the press that chose the room (a lock is given within a
+/// second of a press, SPEC-E.2.1), or the texts could say what happens;
+/// whichever is chosen, this test or the texts go.
+#[test]
+#[ignore = "granskning 0052, fynd 7: musen låses inte när man kommer in, som dokumenten säger"]
+fn review_0052_the_mouse_is_locked_when_the_player_comes_into_a_room() {
+    let mut t = Table::new();
+    t.frames(70);
+    // "Spela nu", by its key and by a click where the button is.
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live, "in a room");
+    assert!(
+        t.locked,
+        "in the room with the mouse free; the page says \"Klicka för att spela\": {}",
+        says(&mut t, "Klicka för att spela")
+    );
+}
