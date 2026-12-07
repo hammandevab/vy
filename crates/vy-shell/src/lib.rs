@@ -1300,16 +1300,23 @@ mod tests {
             shell.key(hid::M, true, CTRL, true),
             "a repeat is the client's too"
         );
-        assert!(shell.key(hid::M, false, CTRL, false));
+        // Its release goes where every release goes: a key the page
+        // saw go down without Ctrl is one it sees come up.
+        assert!(!shell.key(hid::M, false, CTRL, false));
         assert!(shell.sound_silenced());
-        assert_eq!(heard(&mut shell), want, "and not the page's");
+        want.push(format!("up {:02} {CTRL}", hid::M));
+        assert_eq!(heard(&mut shell), want, "the press was not the page's");
         assert!(shell.pointer_locked());
 
-        // Escape lets go, and then Ctrl+W closes the tab as ever.
+        // Escape lets go. The Ctrl that was held through it comes up,
+        // and then Ctrl+W closes the tab as ever (SPEC-11.3.7 is about
+        // the time between).
         assert!(shell.key(vy_abi::key::ESCAPE, true, CTRL, false));
         shell.key(vy_abi::key::ESCAPE, false, CTRL, false);
         pump(&mut shell);
         assert!(!shell.pointer_locked());
+        shell.key(ctrl, false, 0, false);
+        shell.key(ctrl, true, CTRL, false);
         assert!(shell.key(hid::W, true, CTRL, false), "the client's again");
         assert_eq!(shell.tab_ids(), [first]);
         shell.shutdown();
@@ -2489,8 +2496,8 @@ mod tests {
     /// it is not a command the user meant: W, to walk on, closes the tab.
     /// A Ctrl held since the lock makes no command of the client's until
     /// it has come up; one that goes down after the lock does, as ever.
+    /// (SPEC-11.3.7 is the sentence this holds.)
     #[test]
-    #[ignore = "granskning 0051 andra uppföljningen: a Ctrl held since the lock makes the next key a command of the client's the moment the lock is let go (the page opens its shop, or Escape): W closes the tab. SPEC-F.3.1's last sentence makes that the rule; leave it to the client there, and let a Ctrl that went down under the lock make no command until it has come up"]
     fn review_0051_a_ctrl_held_since_the_lock_makes_no_command_when_the_lock_is_let_go() {
         use crate::shell::hid;
         use vy_abi::modifier::CTRL;
@@ -2541,7 +2548,6 @@ mod tests {
     /// release is the page's too, whatever is held by then: a key the
     /// page was told went down is a key it is told came up.
     #[test]
-    #[ignore = "granskning 0051 andra uppföljningen: under the lock the release of M is kept from the page whenever Ctrl is held, also when the page was sent its press (M down, then Ctrl, then M up): the key stays down for the page (SPEC-5.2.6). Keep the release only of a press that was kept, as Escape's is"]
     fn review_0051_a_key_the_page_saw_go_down_it_sees_come_up() {
         use crate::shell::hid;
         use vy_abi::modifier::CTRL;
@@ -2571,8 +2577,8 @@ mod tests {
     /// another key and another bit, and no key of a game: what the
     /// client does with it is as without a lock, so that Cmd+W still
     /// closes the tab.
+    /// (SPEC-11.3.7 is the sentence this holds.)
     #[test]
-    #[ignore = "granskning 0051 andra uppföljningen: Shell::key counts Meta (Cmd on a Mac) as Ctrl, so under the lock Cmd+W, Cmd+T and Cmd+L are no longer the client's, which SPEC-F.3.1 does not ask for; keep them, or say in the threat analysis that they go too"]
     fn review_0051_under_the_lock_cmd_is_the_clients_as_ever() {
         use crate::shell::hid;
         use vy_abi::modifier::META;

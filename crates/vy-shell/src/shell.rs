@@ -706,6 +706,9 @@ pub struct Shell {
     /// The left and the right Ctrl key are held, as far as the shell has
     /// seen them go down and up.
     ctrl_keys: (bool, bool),
+    /// A Ctrl key was down when the mouse lock was let go, and has not
+    /// come up since: it is still the page's (SPEC-11.3.7).
+    ctrl_from_lock: bool,
     hover: Option<String>,
     clock_headless: i64,
     started: Instant,
@@ -808,6 +811,7 @@ impl Shell {
             sound_live: false,
             focused: true,
             ctrl_keys: (false, false),
+            ctrl_from_lock: false,
             hover: None,
             clock_headless: 0,
             started: Instant::now(),
@@ -3217,6 +3221,7 @@ impl Shell {
         if !on {
             if self.lock == Some(id) {
                 self.lock = None;
+                self.ctrl_from_lock = self.modifiers & modifier::CTRL != 0;
                 self.lock_told = false;
                 self.frame_dirty = true;
             }
@@ -3302,6 +3307,7 @@ impl Shell {
         let Some(id) = self.lock.take() else {
             return;
         };
+        self.ctrl_from_lock = self.modifiers & modifier::CTRL != 0;
         self.lock_delta = (0.0, 0.0);
         self.lock_told = false;
         self.frame_dirty = true;
@@ -3476,6 +3482,7 @@ impl Shell {
         self.forget_sounds(id);
         if self.lock == Some(id) {
             self.lock = None;
+            self.ctrl_from_lock = self.modifiers & modifier::CTRL != 0;
             self.lock_told = false;
             self.lock_delta = (0.0, 0.0);
             self.frame_dirty = true;
@@ -4029,14 +4036,28 @@ impl Shell {
         // which Escape always does (SPEC-E.2.4). The one that stays is
         // the key that silences the tab (SPEC-F.2.8): under the lock the
         // shell's own surface takes no clicks, so it is the only way.
-        let locked = self.lock.is_some();
-        if locked && ctrl && code == hid::M {
-            if down && !repeat {
+        //
+        // It is the Ctrl keys that are the page's, not Meta: Cmd on a Mac
+        // is no key of a game, and its commands are the shell's under
+        // the lock as ever (SPEC-11.3.7). And a Ctrl that was down when
+        // the lock was let go stays the page's until it comes up: the
+        // player who ducks when the page opens its shop, or presses
+        // Escape, does not close the tab with the next step.
+        if modifiers & modifier::CTRL == 0 {
+            self.ctrl_from_lock = false;
+        }
+        let meta = modifiers & modifier::META != 0;
+        let pages = (self.lock.is_some() || self.ctrl_from_lock) && !meta;
+        if pages && ctrl && code == hid::M && down {
+            // The press is the shell's; the release goes the way of
+            // every release, so that a key the page saw go down without
+            // Ctrl is one it sees come up.
+            if !repeat {
                 self.toggle_sound();
             }
             return true;
         }
-        let ctrl = ctrl && !locked;
+        let ctrl = ctrl && !pages;
         let command = ctrl && (!right_alone || modifiers & modifier::META != 0);
         let shift = modifiers & modifier::SHIFT != 0;
         if down {
