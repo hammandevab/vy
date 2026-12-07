@@ -725,7 +725,7 @@ fn a_bursting_grenade_harms_those_near_it_in_plain_sight() {
         last = harm;
         let (through, worn) = nade::bursts(i64::from(M) * tenths / 10, 100);
         assert!(through <= harm && (harm == 0 || through < harm), "{tenths}");
-        assert!(worn >= 1 && worn <= 100);
+        assert!((1..=100).contains(&worn));
     }
     assert!((50..=62).contains(&nade::bursts(i64::from(2 * M), 0).0));
 

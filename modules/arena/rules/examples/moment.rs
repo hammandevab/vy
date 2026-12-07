@@ -2,7 +2,7 @@
 //! conformance cases of the page give it as its server's answers
 //! (`conformance/cases.toml`, the `arena` cases).
 //!
-//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [buy] [zones] [nades] [smoke]
+//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [buy] [zones] [nades] [smoke] [scope] [cloud:<x>,<y>]… [at:<x>,<y>,<yaw>]
 //!
 //! prints the answer to a player's `join` and to its `sync`, in
 //! hexadecimal, and what the moment holds. The room is one player, who
@@ -13,6 +13,10 @@
 //! as the round begins, or with `smoke:<yaw>` that way (65 536 to a
 //! turn). With `at:<x>,<y>,<yaw>` the player has been stood at that
 //! place (in tenths of a metre) facing that way, at the moment itself.
+//! With `scope` the player has the long rifle, with its scope up.
+//! With `cloud:<x>,<y>` a cloud of smoke stands at that place at the
+//! moment, full grown, as if a grenade had gone off on the ground there
+//! two seconds before; as many of them as a room holds.
 
 use arena_rules::weapons::gear;
 use arena_rules::{maps, mode, nade, weapons, wire, Input, Phase, Setup, State, FREEZE};
@@ -49,6 +53,10 @@ fn main() {
             buy(&mut room, gear::NADE + k);
         }
     }
+    if has("scope") {
+        room.fig[slot].money += 5_000;
+        buy(&mut room, weapons::SNIPER);
+    }
     let smoke = args.iter().skip(2).find_map(|a| {
         a.strip_prefix("smoke")
             .map(|y| y.trim_start_matches(':').parse::<u16>().ok())
@@ -80,6 +88,24 @@ fn main() {
         let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
         if let [x, y, yaw] = n[..] {
             room.place(slot, (x * 6_400, y * 6_400), yaw as u16);
+        }
+    }
+    if has("scope") {
+        room.input(slot, Input::Scope { seq: 200, on: true });
+    }
+    let stood = args
+        .iter()
+        .skip(2)
+        .filter_map(|a| a.strip_prefix("cloud:"))
+        .take(nade::CLOUDS);
+    for (k, place) in stood.enumerate() {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y] = n[..] {
+            room.clouds[k] = nade::Cloud {
+                p: (x * 6_400, y * 6_400, nade::CLOUD_UP),
+                t0: room.t - 2_000,
+                until: room.t - 2_000 + nade::CLOUD_MS,
+            };
         }
     }
     let mut view = [0u8; wire::MAX_VIEW];
