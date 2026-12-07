@@ -102,13 +102,34 @@ fn a_room_plays_what_its_first_player_asked_for() {
         assert_eq!(world.host, ada[TICKET], "the first one in is the host");
         assert_eq!(world.you, you);
     }
-    // A public room: what the first one asked for, and no host.
+    // A public room: the game the first one asked for, as every public
+    // room plays it (each map in turn, bots most people take), and no
+    // host.
     let cy = rooms
         .join(2_000, "arena", &join_with(b"ZON1", zones, true, b"Cy"))
         .unwrap();
     let world = first_view(&mut rooms, 2_100, &cy[..TICKET]);
-    assert_eq!(world.setup, zones);
+    let public = Setup {
+        mode: mode::ZONES,
+        ..Setup::DEFAULT
+    };
+    assert_eq!(world.setup, public);
     assert_eq!(world.host, arena_rules::NOBODY);
+    // One who asks for a public room of another game is told the room is
+    // full, by a public room and by somebody's own alike, and the page
+    // asks for the next; one who asks for the same game comes in.
+    for code in [&b"ZON1"[..], b"KATT"] {
+        assert_eq!(
+            rooms.join(2_200, "arena", &join_with(code, other, true, b"Eli")),
+            Err(vy_room::Refusal::Full),
+            "{}",
+            String::from_utf8_lossy(code)
+        );
+    }
+    let fia = rooms
+        .join(2_300, "arena", &join_with(b"ZON1", zones, true, b"Fia"))
+        .unwrap();
+    assert_eq!(&fia[TICKET + 2..], b"ZON1");
     // A page that knows of no setup says only a name: the room plays what
     // rooms always did.
     let di = rooms.join(3_000, "arena", &join_body(b"Di")).unwrap();
@@ -119,12 +140,38 @@ fn a_room_plays_what_its_first_player_asked_for() {
 
 #[test]
 fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
+    same_bytes(None);
+}
+
+/// The same with everything the second version of the game added: a room
+/// behind a code that plays the zone game, players who buy grenades,
+/// take them in hand and throw them, and a host who changes what the
+/// room plays half way (granskning 0052: the test above played only the
+/// game as it was).
+#[test]
+fn the_module_and_the_rules_give_the_same_bytes_with_zones_grenades_and_a_host() {
+    same_bytes(Some(Setup {
+        mode: mode::ZONES,
+        map: 1,
+        bots: 2,
+        fill: true,
+    }));
+}
+
+/// Four minutes of two players and eight bots, asked every few ms through
+/// the server and the built module, and the same calls made on the rules
+/// here: every answer is the same bytes. With `setup` the room is one
+/// behind a code that plays it, and the players use what came with it.
+fn same_bytes(setup: Option<Setup>) {
     let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
     rooms.add_module("arena", &module()).unwrap();
 
-    // The room draws a code, then its seed, then a ticket for each player.
+    // The room draws a code if it was given none, then its seed, then a
+    // ticket for each player.
     let mut twin = counting();
-    twin(&mut [0u8; 4]);
+    if setup.is_none() {
+        twin(&mut [0u8; 4]);
+    }
     let mut seed = [0u8; 8];
     twin(&mut seed);
     let mut home = State::new();
@@ -137,21 +184,28 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
     let mut tickets: Vec<Vec<u8>> = Vec::new();
     for (k, name) in [&b"Ada"[..], b"Bo"].into_iter().enumerate() {
         let now = opened + 400 * k as u64;
-        let answer = rooms.join(now, "arena", &join_body(name)).unwrap();
+        let body = match setup {
+            Some(setup) => join_with(b"SAMMA", setup, false, name),
+            None => join_body(name),
+        };
+        let answer = rooms.join(now, "arena", &body).unwrap();
         home.advance((now - opened) as i64);
-        let slot = home.join(name).unwrap();
+        let slot = home.join_with(name, setup).unwrap();
         assert_eq!(answer[TICKET], slot as u8);
         slots.push(slot);
         tickets.push(answer[..TICKET].to_vec());
     }
     assert_ne!(home.fig[slots[0]].team, home.fig[slots[1]].team);
+    if let Some(setup) = setup {
+        assert_eq!(home.setup, setup);
+    }
 
     let mut dice = Dice(7);
     let mut seq = [0u16; 2];
     let mut now = opened + 400;
-    let (mut hits, mut rounds, mut outs) = (0u32, 0u32, 0u32);
+    let (mut hits, mut rounds, mut outs, mut throws, mut bangs) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let mut seen = 0u32;
-    // Four minutes of two players and eight bots, asked every few ms.
+    let mut changed = false;
     while now < opened + 240_000 {
         now += 3 + dice.below(40);
         let who = dice.below(2) as usize;
@@ -160,7 +214,11 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
         for _ in 0..dice.below(3) {
             seq[who] = seq[who].wrapping_add(1);
             let back = dice.below(300) as i64;
-            inputs.push(match dice.below(8) {
+            // The game as it was: moves, shots, a reload, a purchase.
+            // With a setup also grenades bought and taken in hand, so
+            // that some of the shots are throws.
+            let kinds = if setup.is_some() { 11 } else { 8 };
+            inputs.push(match dice.below(kinds) {
                 0..=2 => Input::Move {
                     seq: seq[who],
                     t: room_now - back,
@@ -177,9 +235,33 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
                     pitch: dice.within(1_500),
                 },
                 6 => Input::Reload { seq: seq[who] },
-                _ => Input::Buy {
+                7 => Input::Buy {
                     seq: seq[who],
                     item: [3u8, 5, 100][dice.below(3) as usize],
+                },
+                8 => Input::Buy {
+                    seq: seq[who],
+                    item: 110 + dice.below(3) as u8,
+                },
+                _ => Input::Hand {
+                    seq: seq[who],
+                    slot: dice.below(6) as u8,
+                },
+            });
+        }
+        // Half way the host says the room is to play the other game, on
+        // another map and without bots; the other one says so too, and
+        // is not heard.
+        if setup.is_some() && !changed && now > opened + 120_000 {
+            changed = who == 0;
+            seq[who] = seq[who].wrapping_add(1);
+            inputs.push(Input::Setup {
+                seq: seq[who],
+                setup: Setup {
+                    mode: mode::OUT,
+                    map: 2,
+                    bots: 1,
+                    fill: who == 0,
                 },
             });
         }
@@ -211,6 +293,8 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
                 hits += u32::from(h.kind == arena_rules::hap::HIT);
                 outs += u32::from(h.kind == arena_rules::hap::OUT);
                 rounds += u32::from(h.kind == arena_rules::hap::ROUND);
+                throws += u32::from(h.kind == arena_rules::hap::THROW);
+                bangs += u32::from(h.kind == arena_rules::hap::BANG);
             }
         }
         seen = world.hap_seq;
@@ -218,6 +302,17 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
     // It was a game, not an empty room: rounds were played and shots hit.
     assert!(rounds >= 2, "{rounds} rounds");
     assert!(hits >= 10 && outs >= 10, "{hits} hits, {outs} out");
+    if setup.is_some() {
+        // And the new things happened in it: grenades were thrown and
+        // went off, and the host's word was taken.
+        assert!(
+            throws >= 5 && bangs >= 5,
+            "{throws} thrown, {bangs} gone off"
+        );
+        assert!(changed, "the host changed the game");
+        assert_eq!((home.setup.mode, home.setup.map), (mode::OUT, 2));
+        assert!(home.setup.fill, "the host's word, not the other one's");
+    }
 
     // What the dearest call cost, against what a call may cost.
     let census = rooms.census();
