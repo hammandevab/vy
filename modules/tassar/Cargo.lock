@@ -18,11 +18,11 @@ dependencies = [
 
 [[package]]
 name = "vy-abi"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "vy-sdk"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "vy-abi",
 ]
