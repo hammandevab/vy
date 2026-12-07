@@ -41,7 +41,10 @@ sina svar och gränser (SPEC-F.2.1–F.2.9), och regeln om tangenter med Ctrl un
 Utanför bilagan, och fritt att ändra i en senare klient: vad ett ljud kostar i bränsle
 (SPEC-9.3.5), hur ljudet blandas, hur starkt det är, utgången och märkets tider (SPEC-11.3.6), och
 vad som gäller för en Ctrl som hålls när låset släpps och för Meta (SPEC-11.3.7). Bilagan hänvisar
-till SPEC-11.3.6, så den meningen ska finnas kvar.
+till SPEC-11.3.6 och, i SPEC-F.3.1, till SPEC-8.2.4 (kopieringsgesten och inklistringen), så de
+två meningarna ska finnas kvar och handla om samma sak.
+
+Arena duckar ännu med C: sidan ändras på grenen `arena-2`, som granskas för sig.
 
 ## Vad frysningen ändrade
 
@@ -56,9 +59,10 @@ till SPEC-11.3.6, så den meningen ska finnas kvar.
 
 ## Det som inte är prövat
 
-**Ljudet på andra datorer än ägarens.** Ägaren har lyssnat på provbygget på sin Windows-dator och
-sagt att det ser ok ut. Ingen har hört det på Linux, och på Mac spelar klienten ingenting än. Allt
-som kan gå fel där ligger i utgången (SPEC-11.3.6), utanför bilagan.
+**Ljudet på andra datorer än ägarens.** Ägaren har lyssnat på ett provbygge på sin Windows-dator
+och sagt att det ser ok ut. Vilket av dagens tre provbyggen det var vet jag inte, och utgången
+ändrades mellan dem (`docs/notes/v0.6.0.md`). Ingen har hört det på Linux, och på Mac spelar
+klienten ingenting än. Allt som kan gå fel där ligger i utgången (SPEC-11.3.6), utanför bilagan.
 
 **Ctrl under låset med en riktig mus och ett riktigt tangentbord.** Regeln kom till samma dag som
 frysningen och är prövad i huvudprocessen med en sida som loggar sina tangenter, inte av en
@@ -71,27 +75,66 @@ den externa sandbox-granskningen (M4, öppen).
 
 ## Prestandagrinden
 
-Mätt den 7 december på byggmaskinen, i samma session: klienten från `main` och klienten från
-frysningen, var och en med sina egna sidor, i tur och ordning två gånger med 30 körningar per rad
-(`vy-cli bench --compare`).
+**Grinden är oavgjord, inte passerad.** Byggmaskinen kan varken visa eller utesluta en regression
+på 5 %. Ingenting i mätningarna pekar på att klientens kod har blivit långsammare, men en sak har
+jag inte kunnat förklara, och den står sist.
 
-Maskinen brusar mer än grindens 5 %: samma klient skiljer sig från sig själv med mellan 0,61 och
-1,62 gånger per rad mellan de två varven. I varje varv låg ett tjugotal rader över gränsen för
-klienten efter, men inte samma rader, utom några kompileringsrader och rasteriseringen av tre sidor
-med sprites (Hopp, Hopp med sprites och Dockor: omkring 9 ms mot 6–7,5). De raderna mättes därför
-om var för sig, tre gånger i tur och ordning för varje klient:
+**Vad som mättes.** Den 7 december, på byggmaskinen i samma session: klienten från `main` (före)
+och klienten från frysningen (efter), var och en med sina egna sidor, i tur och ordning två gånger
+med 30 körningar per rad. `vy-cli bench --compare` slutade med fel i båda varven: 17 och 18 rader
+låg över gränsen för klienten efter, nio av dem i båda varven.
 
-| Rad | före (ms) | efter (ms) |
+**Bruset.** Samma klient skiljer sig från sig själv med mellan 0,61 och 1,62 gånger per rad
+mellan de två varven. Över alla rader lutar ingenting: medianen för efter delat med före är 1,03 i
+första varvet och 0,99 i andra, och klienten efter är långsammare i ungefär hälften av
+jämförelserna, både för kompilering och för rasterisering.
+
+**Fyra rader som inte är brus.** Rasteriseringen av fyra sidor var långsammare efter i båda
+varven, och där var varje klient överens med sig själv:
+
+| Rad | före, två varv (ms) | efter, två varv (ms) |
 | --- | --- | --- |
-| `raster.page.dockor` | 8,0 · 9,3 · 6,6 | 6,6 · 6,0 · 5,9 |
-| `compile.skriv` | 112 · 103 · 115 | 104 · 118 · 103 |
-| `compile.widgets` | 104 · 109 · 97 | 117 · 108 · 115 |
-| `compile.gallery` | 43 · 41 · 40 | 48 · 35 · 32 |
-| `first-frame.hello` | 46,5 · 42,6 · 43,6 | 45,9 · 44,3 · 43,7 |
+| `raster.page.hopp` | 7,66 · 6,54 | 9,14 · 8,77 |
+| `raster.page.hoppsprite` | 6,23 · 7,47 | 9,11 · 8,66 |
+| `raster.page.dockor` | 5,85 · 6,04 | 9,02 · 8,93 |
+| `raster.page.sprites` | 1,59 · 1,60 | 2,15 · 2,20 |
 
-Mätta så går klienterna inte att skilja åt. Det stämmer med vad som är ändrat: ingen rad i
-rasteriseraren (`vy-render`) eller i display-listan (`vy-dl`) skiljer `main` från frysningen, och
-sidorna i tabellen är byte för byte desamma i båda byggena. Ändringarna ligger i `vy-runtime`
-(ljudets tre importer och deras bokföring) och i `vy-shell`. Den här maskinen kan alltså inte visa
-en regression på 5 %, och inte heller utesluta en; CI:s jobb `bench` rapporterar mot sin egen
-baslinje när grenen når `main`.
+Granskaren pekade på det (granskning 0051, tredje uppföljningen, T2), och jag mätte om. Tre saker
+kom fram:
+
+1. *Arbetet är detsamma.* De fyra sidorna är byte för byte desamma i båda byggena, deras
+   konformansfall är desamma (bara Arenas fall skiljer `main` från frysningen), och ingen rad i
+   rasteriseraren (`vy-render`) eller i display-listan (`vy-dl`) är ändrad.
+2. *Var för sig går klienterna inte att skilja åt.* Varje rad ensam, fem gånger i tur och ordning
+   för varje klient (P50 av 60 körningar):
+
+   | Rad | före (ms) | efter (ms) |
+   | --- | --- | --- |
+   | `raster.page.hopp` | 12,3 · 10,1 · 5,9 · 5,8 · 8,3 | 10,4 · 10,0 · 7,1 · 9,3 · 7,5 |
+   | `raster.page.hoppsprite` | 10,9 · 9,7 · 10,4 · 5,7 · 9,0 | 7,3 · 8,2 · 6,0 · 9,3 · 6,0 |
+   | `raster.page.dockor` | 8,1 · 10,5 · 6,5 · 5,7 · 7,0 | 6,4 · 9,4 · 6,1 · 8,6 · 6,0 |
+   | `raster.page.sprites` | 1,76 · 2,38 · 1,84 · 1,55 · 2,27 | 1,71 · 2,34 · 1,51 · 1,62 · 1,58 |
+
+   Samma klient ger alltså både 6 och 10 ms för samma arbete, och efter är snabbare än före i
+   medianen för tre av de fyra.
+3. *De långsamma talen följer sidorna i körningen, inte klienten.* Klienten efter, körd genom
+   hela mätningen på sidorna från `main`, gav 6,38, 5,96, 5,87 och 1,55 ms på de fyra raderna:
+   samma som klienten före. Det som skiljer körningarna åt är då vad processen har gjort innan
+   den kommer till de raderna, och på frysningens gren är det Arena med ljud, som är större och
+   kompileras och körs tidigare i samma process.
+
+**Det jag inte har kunnat förklara** är varför det gör senare rader långsammare. Jag prövade att
+låsa minnesallokeraren (ingen återlämning till systemet, stora block ur högen): då blev Dockor och
+`sprites` lika för båda klienterna, men Hopp och Hopp med sprites blev det inte, så sidfel för
+bildens minne är på sin höjd en del av svaret. I klienten körs varje sida i sin egen flikprocess,
+så en sidas arbete kommer inte före en annans som i mätningen; men det är ett resonemang, inte en
+mätning.
+
+`compile.widgets` var långsammare efter i de två första varven (18 % och 31 %), i en ommätning
+(10 %) och med låst allokerare (8 %), men klienten efter på sidorna från `main` var snabbare än
+före (94,5 ms mot 104–109). En rad av 26 som lutar åt samma håll några gånger är vad slumpen kan
+ge, men jag kan inte utesluta att just den raden har blivit några procent långsammare.
+
+Ommätningarna i punkt 2 och 3 gjordes medan en annan agent arbetade på samma maskin, så de brusar
+mer än de två första varven. Rapporterna från mätningarna är inte incheckade; talen här är ur dem.
+CI:s jobb `bench` rapporterar mot sin egen baslinje när grenen når `main`.

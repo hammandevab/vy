@@ -1,11 +1,10 @@
 Vy – provbygge för Windows
 ==========================
 
-Det här är inte en release. Det är ett provbygge från grenen abi-1.3 (ljud),
-och det byggs om varje gång provbygget ändras. Sidorna här använder ABI 1.1 (sprites och
-3D-lagret), som är fryst och finns i den släppta klienten från version 0.4.0.
-Arena använder dessutom ABI 1.3 (ljud), som är under arbete och inte släppt:
-ljudet är det som ska provas här.
+Det här är inte en release. Det är ett provbygge, och det byggs om varje gång
+provbygget ändras. Sidorna här använder ABI 1.1 (sprites och 3D-lagret), som
+finns i den släppta klienten från version 0.4.0. Arena använder dessutom
+ABI 1.3 (ljud), som finns i den släppta klienten från version 0.6.0.
 
 Så här provar du
 ----------------

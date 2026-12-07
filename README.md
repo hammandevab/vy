@@ -43,6 +43,9 @@ Vad v0.4.1 har som v0.4.0 saknar, och vad som inte är prövat: `docs/notes/v0.4
   inte ger referensens byte (`docs/notes/gpu-fyllning.md`).
 - På Mac ritar klienten utan grafikkort, och ett tungt 3D-lager lämnas då bort (SPEC-11.3.4):
   Hopp 3D:s och Tassars världar visas inte där.
+- Ljud (ABI 1.3) hörs på Windows och, där ALSA finns, på Linux. På Mac är klienten tyst: sidorna
+  fungerar, men det de spelar hörs inte. Ljudet är hört av en människa på en enda dator, ägarens,
+  i ett provbygge för Windows (`docs/notes/v0.6.0.md`).
 - Första kompileringen av en sida tar längre än SPEC-13.1.4 ger; cachen gör återbesöken gratis.
 - Prestandagrinden (5 %, SPEC-12.2.3) håller bara på en och samma maskin; CI rapporterar utan
   att fälla.
