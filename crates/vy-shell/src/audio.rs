@@ -385,9 +385,14 @@ mod output {
             for k in 0..BUFFERS {
                 // A buffer is the page's to fill before its first write
                 // and whenever the device says it is done with it.
-                // SAFETY: the header is alive; the device only sets
-                // flags in it.
-                let done = unsafe { core::ptr::read_volatile(&heads[k].dwFlags) } & WHDR_DONE != 0;
+                // The header is packed, so its field is read through a
+                // pointer and not a reference.
+                let head: *const WAVEHDR = &*heads[k];
+                // SAFETY: the header is alive and boxed; the device only
+                // sets flags in it, and a read of one of them at any
+                // moment is a whole value.
+                let flags = unsafe { core::ptr::addr_of!((*head).dwFlags).read_unaligned() };
+                let done = flags & WHDR_DONE != 0;
                 if !(out[k] || done) {
                     continue;
                 }
