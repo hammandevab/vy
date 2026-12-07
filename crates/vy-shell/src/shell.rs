@@ -4021,6 +4021,22 @@ impl Shell {
         // field, the find field and a field of the page.
         let typing = self.address.focused() || self.find_focused() || self.focus_in_field();
         let right_alone = self.ctrl_keys == (false, true) && !typing;
+        // While the mouse is locked a key pressed with Ctrl is the
+        // page's, whichever Ctrl it is (SPEC-F.3.1): a game has duck or
+        // walk on Ctrl and the player's other fingers on W, A, S and D,
+        // and Ctrl+W would close the tab under them. The shell makes no
+        // command of its own of such a key until the lock is let go,
+        // which Escape always does (SPEC-E.2.4). The one that stays is
+        // the key that silences the tab (SPEC-F.2.8): under the lock the
+        // shell's own surface takes no clicks, so it is the only way.
+        let locked = self.lock.is_some();
+        if locked && ctrl && code == hid::M {
+            if down && !repeat {
+                self.toggle_sound();
+            }
+            return true;
+        }
+        let ctrl = ctrl && !locked;
         let command = ctrl && (!right_alone || modifiers & modifier::META != 0);
         let shift = modifiers & modifier::SHIFT != 0;
         if down {

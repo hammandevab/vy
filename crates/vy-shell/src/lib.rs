@@ -1154,6 +1154,168 @@ mod tests {
         Source::File { path, draft: None }
     }
 
+    /// A page that asks for the mouse lock on a click and logs the keys
+    /// it is sent: "down cc m" and "up cc m" with the key's code in two
+    /// decimal digits (codes under 100) and its modifiers in one, and
+    /// "text" for a `TEXT_INPUT`.
+    fn key_logging_page(dir: &Path) -> Source {
+        let wasm = wat::parse_str(
+            r#"(module
+                (import "vy" "pointer_lock" (func $lock (param i32) (result i32)))
+                (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (data (i32.const 16) "down ?? ?")
+                (data (i32.const 32) "up ?? ?")
+                (data (i32.const 48) "text")
+                (func $digits (param $at i32) (param $code i32) (param $mods i32)
+                    (i32.store8 (local.get $at)
+                        (i32.add (i32.const 48) (i32.div_u (local.get $code) (i32.const 10))))
+                    (i32.store8 (i32.add (local.get $at) (i32.const 1))
+                        (i32.add (i32.const 48) (i32.rem_u (local.get $code) (i32.const 10))))
+                    (i32.store8 (i32.add (local.get $at) (i32.const 3))
+                        (i32.add (i32.const 48) (local.get $mods))))
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                    (if (i32.eq (local.get 0) (i32.const 2)) (then
+                        (drop (call $lock (i32.const 1)))))
+                    (if (i32.and (i32.eq (local.get 0) (i32.const 5))
+                                 (i32.lt_u (local.get 1) (i32.const 100))) (then
+                        (call $digits (i32.const 21) (local.get 1) (local.get 2))
+                        (drop (call $log (i32.const 1) (i32.const 16) (i32.const 9)))))
+                    (if (i32.and (i32.eq (local.get 0) (i32.const 6))
+                                 (i32.lt_u (local.get 1) (i32.const 100))) (then
+                        (call $digits (i32.const 35) (local.get 1) (local.get 2))
+                        (drop (call $log (i32.const 1) (i32.const 32) (i32.const 7)))))
+                    (if (i32.eq (local.get 0) (i32.const 7)) (then
+                        (drop (call $log (i32.const 1) (i32.const 48) (i32.const 4)))))
+                    i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join("keys.wasm");
+        std::fs::write(&path, &wasm).unwrap();
+        Source::File { path, draft: None }
+    }
+
+    /// SPEC-F.3.1: while the mouse is locked a key pressed with Ctrl is
+    /// the page's. It reaches the page as `KEY_DOWN` and `KEY_UP` with
+    /// the Ctrl bit, and the client makes no command of its own of it:
+    /// no tab is closed, opened or switched to, the address and find
+    /// fields are not opened, the zoom stays, and nothing is pasted. The
+    /// key that silences the tab is the client's all the same
+    /// (SPEC-F.2.8), and Escape lets go of the lock (SPEC-E.2.4), after
+    /// which the client's commands are as before.
+    #[test]
+    fn spec_f_3_1_a_key_with_ctrl_is_the_pages_under_the_lock() {
+        use crate::shell::hid;
+        use vy_abi::modifier::{CTRL, SHIFT};
+        let dir = std::env::temp_dir().join(format!("vy-lock-keys-{}", std::process::id()));
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let first = shell.open_tab(Some(quiet_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let tab = shell.open_tab(Some(key_logging_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let pump = |shell: &mut crate::shell::Shell| {
+            for _ in 0..3 {
+                settle(shell, 1, TIMEOUT).unwrap();
+                shell.drain();
+            }
+        };
+        let heard = |shell: &mut crate::shell::Shell| -> Vec<String> {
+            for _ in 0..3 {
+                settle(shell, 1, TIMEOUT).unwrap();
+                shell.drain();
+            }
+            shell
+                .tab_logs(tab)
+                .iter()
+                .filter(|l| l.contains("down ") || l.contains("up ") || l.contains("text"))
+                .map(|l| l.rsplit("] ").next().unwrap_or(l).trim().to_string())
+                .collect()
+        };
+        shell.set_clipboard_text("pasted");
+        let page = shell.layout().page;
+        shell.pointer_move(page.x + 40.0, page.y + 40.0);
+        shell.pointer_button(button::PRIMARY, true);
+        shell.pointer_button(button::PRIMARY, false);
+        pump(&mut shell);
+        assert!(shell.pointer_locked());
+        shell.lock_held();
+        pump(&mut shell);
+        let zoom = shell.zoom();
+
+        // Duck and walk forward: Ctrl goes down, then W with it. Each
+        // key the client has a command on with Ctrl follows.
+        let ctrl = hid::CTRL_LEFT;
+        assert!(ctrl >= 100, "the Ctrl key itself is not logged by the page");
+        shell.key(ctrl, true, CTRL, false);
+        let keys = [
+            hid::W,
+            hid::T,
+            hid::L,
+            hid::F,
+            hid::V,
+            hid::A,
+            hid::EQUAL,
+            hid::MINUS,
+            hid::DIGIT0,
+            vy_abi::key::TAB,
+        ];
+        for code in keys {
+            assert!(
+                !shell.key(code, true, CTRL, false),
+                "key {code} is the page's"
+            );
+            assert!(!shell.key(code, false, CTRL, false));
+        }
+        assert!(!shell.key(vy_abi::key::TAB, true, CTRL | SHIFT, false));
+        assert!(!shell.key(vy_abi::key::TAB, false, CTRL | SHIFT, false));
+        let got = heard(&mut shell);
+        let mut want = Vec::new();
+        for code in keys {
+            want.push(format!("down {code:02} {CTRL}"));
+            want.push(format!("up {code:02} {CTRL}"));
+        }
+        want.push(format!("down {:02} {}", vy_abi::key::TAB, CTRL | SHIFT));
+        want.push(format!("up {:02} {}", vy_abi::key::TAB, CTRL | SHIFT));
+        assert_eq!(
+            got, want,
+            "every key reached the page, and no text was pasted"
+        );
+        assert_eq!(shell.tab_ids(), [first, tab], "no tab closed or opened");
+        assert_eq!(shell.active_tab(), Some(tab), "no other tab shown");
+        assert!(shell.pointer_locked());
+        assert!(!shell.address().focused() && !shell.find_open());
+        assert_eq!(shell.zoom(), zoom);
+
+        // The key that silences the tab is the client's, also with the
+        // other fingers down, and once for a press.
+        assert!(!shell.sound_silenced());
+        assert!(shell.key(hid::M, true, CTRL, false));
+        assert!(
+            shell.key(hid::M, true, CTRL, true),
+            "a repeat is the client's too"
+        );
+        assert!(shell.key(hid::M, false, CTRL, false));
+        assert!(shell.sound_silenced());
+        assert_eq!(heard(&mut shell), want, "and not the page's");
+        assert!(shell.pointer_locked());
+
+        // Escape lets go, and then Ctrl+W closes the tab as ever.
+        assert!(shell.key(vy_abi::key::ESCAPE, true, CTRL, false));
+        shell.key(vy_abi::key::ESCAPE, false, CTRL, false);
+        pump(&mut shell);
+        assert!(!shell.pointer_locked());
+        assert!(shell.key(hid::W, true, CTRL, false), "the client's again");
+        assert_eq!(shell.tab_ids(), [first]);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// SPEC-E.2.4, SPEC-E.2.5, SPEC-E.2.7, SPEC-E.2.3, SPEC-E.2.2: the
     /// main process gives the lock only after its own checks: a press it
     /// delivered to the page within the second and since the last
