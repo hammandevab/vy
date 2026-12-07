@@ -66,10 +66,10 @@ kikarsikte. Andel av vad en bild får kosta, det dyraste av 42:
 Mycket av kostnaden är densamma i varje fönster (skuggorna framför allt, omkring 28 miljoner
 enheter av budgetens minst 67), och resten går efter fönstrets pixlar, 16 enheter per pixel och
 mer i ett brett, lågt fönster. Sidan räknar med 30,5 miljoner och 16,3 per pixel
-(`three::world`), vilket är över det uppmätta i alla 22, med 0,4 till 4,6 miljoner. Testet
+(`three::world`), vilket är över det uppmätta i de 22, med 0,4 till 4,6 miljoner. Testet
 `the_world_costs_what_it_is_reckoned_to_at_most` har talen. Utsikterna är de dyraste i
-1280 × 800; i ett annat fönster kan en annan utsikt vara dyrast, och det är en av sakerna
-varningen finns för.
+1280 × 800; i ett annat fönster kan en annan utsikt vara dyrast. Granskaren sökte och fann
+sådana, se nedan.
 
 **Rök i åtta fönster**, från de fyra dyraste platserna på varje bana, ett till sex moln framför
 spelaren, ställningen uppe, var tredje med blicken höjd: 512 uppställningar, den dyraste 83 %
@@ -100,16 +100,47 @@ svar.
 | 960 × 270, två | över, tre i rad | 79 % |
 | 1920 × 1080 | – | 67 % |
 
-Granskningens staplar hade butiken i stället för ställningen i ett par rader. Butiken går inte
-att öppna efter köptiden, när det skjuts, och den har jag inte fått upp i samma bild som en
-explosion.
+Granskningens staplar hade butiken i stället för ställningen i ett par rader, och jag fick inte
+upp den i samma bild som en explosion: jag trodde att den inte går att öppna efter köptiden. Det
+går den (B öppnar den när som helst; rutan säger då att köptiden är slut), och granskaren har
+mätt de raderna: se nedan.
+
+## Granskning 0053
+
+Granskaren sa ja (`docs/reviews/0053-arena-3.md`) och bad om tre saker när det passar. Två av
+dem är gjorda här, efter granskningen:
+
+1. **Det sidan räknar med att världen kostar höll inte i höga och i mycket breda fönster.**
+   Granskaren sökte kring två platser på Ruinen och fann utsikter som kostade upp till 0,9 % av
+   budgeten mer än sidan räknade med, i 724 × 1448, 600 × 1748, 362 × 724 med två pixlar per
+   pixel, 2048 × 512 och 2400 × 440. `three::world` räknar nu mer för breda fönster (0,175 mot
+   0,16 per steg i bredd mot höjd över 1,8) och lite mer för höga (0,06 per steg under 1,3).
+   Granskarens röda test med de fem mätningarna är grönt. I 1280 × 800 är delarna som förut.
+2. **Butikens rader var rundade och genomskinliga**, och sådana kostar klienten sexton gånger så
+   mycket per pixel: 3,7 % av en bild i 1280 × 800 och 14 % i 640 × 400 med två pixlar per
+   pixel. De är nu täckande och raka, som rutan de står i. Butiken kostar 2,9 % mindre av en
+   bild i 1280 × 800 (fallet `-kop`: 54,7 % mot 57,5).
+3. **Varningen kommer bara i tid när bilderna går i takt.** Inte gjort: det är klientens
+   ordning. Se "Kvar".
+
+Granskarens staplar, mätta på grenen som den var före de två rättningarna: med ställningen
+77–87 % i de sex fönstren, med butiken 72–90 %, och med allt och nio figurer 1,2 m från ögat
+85–98,5 %. Över budgeten kom granskaren bara i 2400 × 440 och 960 × 270 med två pixlar per
+pixel, från banans dyraste plats med butiken uppe och lagkamrater tätt framför ögat.
 
 ## Kvar
 
 - **Ingen människa har spelat det**, som förut.
 - **V3**, se ovan.
-- **Varningen är prövad i sidans tester, inte i ett fönster.** Testet ger sidan händelsen och
-  ser att nästa bild är sparsam. Att klienten hinner säga till före nästa bild har jag läst i
-  koden (`Runtime::raster_report`, och fönstrets process som skickar rapporten före nästa
-  begäran om en bild), inte sett hända.
+- **Varningen kommer inte alltid i tid** (granskning 0053, fynd 3; läst i klientens kod av
+  granskaren, inte sett). Fönstret ber om nästa bild så fort sidans bild har kommit in och 16 ms
+  har gått, och skickar rapporten om vad bilden kostade först när det ritar om. Tar en bild
+  längre tid än så gör sidan en bild till innan den får varningen, och är den också för dyr
+  räknar klienten den sena rapporten som den andra i rad och stoppar sidan, fast sidan redan
+  sparar. Det bör rättas i klienten (rapporten före nästa begäran, eller ingen andra räkning för
+  en bild som gjordes innan varningen kom fram), med egen granskning.
+- **Nära ögat syns mindre** (samma granskning, fråga 5): en träff på någon närmare än åtta
+  decimeter visar varken blod, märke eller spårljus (träffmarkören och ljudet finns kvar), och
+  en granat inom åtta decimeter från ögat syns inte. Går ett spårljus nära förbi ögat så att
+  det inte ryms i sin del ritas inga spårljus alls den bilden.
 - **Röken ser ut som grå bollar.** 3D-lagret har ingen genomskinlighet.

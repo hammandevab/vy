@@ -905,8 +905,11 @@ som ett moln.
 
 Skulle en bild ändå kosta för mycket varnar klienten sidan innan den stoppar den vid nästa
 (`KIND_BUDGET`, SPEC-5.3.3). Sidan tar varningen: i tre sekunder ritar den utan rökens bollar
-(luften är tjock i stället), utan tussar, explosioner och spårljus, så att det inte blir två
-bilder i rad.
+(luften är tjock i stället), utan tussar, explosioner och spårljus, så att nästa bild ryms. Det
+hjälper när varningen kommer före nästa bild, och det gör den när bilderna går i takt. Tar en
+bild längre än 16 ms att komma tillbaka från fönstret hinner sidan göra en bild till innan den
+får veta, och är också den för dyr stoppar klienten sidan fast den redan sparar. Den ordningen
+är klientens, och den är inte ändrad här (granskning 0053, fynd 3).
 
 `the_page_counts_what_the_client_charges_for_a_ball` håller sidans räkning mot regeln skriven
 steg för steg, `review_0052_the_rule_the_tests_count_by_is_what_the_client_charged` håller den
