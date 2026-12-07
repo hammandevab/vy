@@ -129,17 +129,30 @@ vy-serve.exe, arena-sajt\     den lilla servern och det den serverar
 Arena
 -----
 Dubbelklicka på "Spela Arena.cmd". Arena är ett spel i förstaperson för två
-lag om fem: köp vapen i början av rundan, slå ut det andra laget, först till
-fem rundor vinner. Bottar fyller lagen, så du kan spela ensam.
+lag om fem: köp vapen och granater i början av rundan, först till fem rundor
+vinner. Bottar fyller lagen, så du kan spela ensam. Två spel finns:
+Utslagning (slå ut det andra laget) och Zoner (ena laget ska ta en av två
+zoner och hålla den i 25 sekunder, det andra försvarar; lagen byter varje
+runda).
+
+Sidan börjar i en meny. "Spela nu" går in i ett öppet rum. Under "Eget rum"
+skriver du en kod (eller lämnar den tom och får en): den som skriver samma
+kod kommer in i samma rum, och den som skapade rummet väljer spel, bana och
+hur svåra bottarna är. I menyn finns också musens känslighet, ljudstyrkan
+och omvänd mus.
 
 Spelet räknas på en server, inte i Vy. Här startar en liten server på din
 egen dator (ett litet fönster som heter "Vy-server Arena") och Vy öppnas mot
 den. Ingenting lämnar datorn.
 
-- Klicka i fönstret för att låsa musen. Musen vrider, vänster knapp skjuter,
-  höger siktar med prickskyttegeväret. Escape släpper musen.
-- W A S D går, mellanslag hoppar, C duckar, Skift smyger, R laddar, B köper.
-- Plus och minus ändrar musens känslighet.
+- Musen låses när du kommer in i ett rum. Musen vrider, vänster knapp
+  skjuter, höger siktar med prickskyttegeväret. Escape släpper musen och
+  visar pausmenyn (fortsätt, lämna rummet, rummets kod, inställningarna).
+- W A S D går, mellanslag hoppar, Ctrl duckar, Skift smyger, R laddar,
+  B köper.
+- 4, 5 och 6 tar fram spränggranaten, bländgranaten och rökgranaten (köps
+  i butiken), och vänster knapp kastar.
+- Plus och minus ändrar musens känslighet, som reglaget i menyn.
 
 LJUDET är det nya i det här provbygget, och det jag vill att du lyssnar på.
 Det hörs först när du har klickat i sidan. Börja med låg volym på datorn,

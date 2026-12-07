@@ -11,12 +11,15 @@ echo Vy öppnas med Arena från servern på internet.
 echo.
 echo Vy frågar först om sidan får kontakta sin egen server: svara Tillåt.
 echo.
-echo   Klicka i fönstret: låser musen. Escape släpper den.
+echo   Startmenyn: välj spel och tryck Spela nu (eller Enter).
+echo   Eget rum: skriv en kod och ge den till den du vill spela med.
+echo   Musen låses när du kommer in. Escape släpper den och visar pausmenyn.
 echo   Gå:      W A S D          Smyg: Skift
-echo   Hoppa:   mellanslag       Ducka: C
+echo   Hoppa:   mellanslag       Ducka: Ctrl
 echo   Skjut:   vänster musknapp   Sikte: höger   Ladda: R
+echo   Granater: 4 5 6 tar fram, vänster musknapp kastar
 echo   Köp:     B                Ställning: Tab
-echo   Musens känslighet: plus och minus
+echo   Musens känslighet, ljudstyrka och omvänd mus: i menyn
 echo   Arena på servern har inget ljud än: det finns i "Spela Arena.cmd".
 echo.
 echo Den som öppnar Arena från samma adress samtidigt hamnar i samma rum.
