@@ -146,3 +146,16 @@ grinden tyst (Tassar är 191 033 byte, 13,8 KB under gränsen).
 De två sätten att göra träffen billigare står kvar ovan: återanvända modulens hash (omkring
 150 µs för Hopp 3D) och deserialiseringen i fliken. Båda rör vägen i SPEC-9.4.2 och ska ha en
 egen ändring.
+
+## Den 7 december 2026: Arena gick över
+
+Arena fick startmeny, granater, zonspel och rikare banor (grenen `arena-2`) och växte från under
+200 KB till 257 693 byte. CI-jobbet `bench` fällde då `spec_13_1_4_compile_time`, som det ska:
+listan över sidor över gränsen var `arena` och `hopp3d`, och testet namngav bara `hopp3d`. Nu
+namnger det båda (och sorterar listan, som förut stod i den ordning filsystemet gav den).
+
+På GitHubs maskin togs Arena ur cachen på 0,69 ms och Hopp 3D på 0,75 ms (P95) i den körningen,
+alltså under gränsen 1 ms den gången; Hopp 3D har som sagt legat på 1,01–1,07 andra gånger.
+Ingen kod i klienten är ändrad, bara testets lista. Mina egna grindar såg inte felet: testet är
+ett budgettest som bara räknar i ett release-bygge, och det kör jag nu också lokalt
+(`cargo test --release -p vy-render -p vy-runtime -p vy-cli -- spec_13 spec_6_2_2 spec_12_2_3`).

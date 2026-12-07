@@ -1413,10 +1413,12 @@ mod tests {
             checked += 1;
         }
         // No page leaves this test without anyone noticing: the ones over
-        // the line are named here (granskning 0046, U2).
+        // the line are named here (granskning 0046, U2). Arena went over
+        // it with its menus, grenades and zone game (251 KB).
+        not_held.sort();
         assert_eq!(
             not_held,
-            ["hopp3d"],
+            ["arena", "hopp3d"],
             "the modules over {HIT_HELD_UP_TO} bytes, whose cache hit only the backlog test holds"
         );
         let modules = std::fs::read_dir(
@@ -1432,8 +1434,9 @@ mod tests {
     /// The largest module whose compilation-cache hit
     /// `spec_13_1_4_compile_time` holds to SPEC-13.1.4 on every machine
     /// the tests run on: 200 KB. On GitHub's runner the pages up to that
-    /// size are taken from the cache in at most 0.64 ms (P95), and the one
-    /// over it, `hopp3d` (274 KB), in 1.01-1.07 ms.
+    /// size are taken from the cache in at most 0.64 ms (P95), and the ones
+    /// over it, `arena` (251 KB) in 0.69 ms and `hopp3d` (274 KB) in
+    /// 0.75-1.07 ms.
     const HIT_HELD_UP_TO: usize = 200 * 1024;
 
     /// SPEC-13.1.4, the hit for the largest pages: every module over
