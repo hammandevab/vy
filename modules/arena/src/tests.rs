@@ -2536,35 +2536,8 @@ fn review_0052_escape_on_the_way_into_a_room_leads_back_at_once() {
 /// straight and widened along the three ways, as a ball of smoke is: the
 /// model, the middle and the three half-widths, in metres as the page
 /// has the world.
-fn balls(t: &mut Table) -> Vec<(i32, [f32; 3], [f32; 3])> {
-    t.now += 16;
-    mock::with(|h| h.now_ms = t.now);
-    let _ = mock::run_frame(&mut t.page, 16);
-    let all = mock::with(|h| {
-        let all = h
-            .frame_ops()
-            .iter()
-            .filter_map(|o| {
-                let Op::Mesh { model, args } = o else {
-                    return None;
-                };
-                let f = |i: usize| {
-                    f32::from_le_bytes([
-                        args[4 * i],
-                        args[4 * i + 1],
-                        args[4 * i + 2],
-                        args[4 * i + 3],
-                    ])
-                };
-                let straight = [1, 2, 4, 6, 8, 9].iter().all(|&i| f(i) == 0.0);
-                straight.then(|| (*model, [f(3), f(7), f(11)], [f(0), f(5), f(10)]))
-            })
-            .collect();
-        h.ops.clear();
-        all
-    });
-    t.serve();
-    all
+fn balls(t: &mut Table) -> Vec<Ball> {
+    scene_and_balls(t).1
 }
 
 /// Whether a ball of half-widths `s` is a puff of smoke: one flattened
@@ -2956,4 +2929,271 @@ fn the_balls_of_a_frame_cost_no_more_than_their_share() {
         "{dearest:?} {drawn} {thick}"
     );
     assert!(scoped > 60);
+}
+
+// ---- granskning 0052, tredje omgången (e8a3078) -------------------------------
+
+/// The rule the page's tests count a ball's cost by
+/// (`three::tests::charged_by_the_client`) is what the client charges.
+///
+/// The page keeps the balls of a frame within their shares by counting
+/// what the client will charge for each (`three::Shape::charge`), and
+/// `the_balls_of_a_frame_cost_no_more_than_their_share` and
+/// `the_page_counts_what_the_client_charges_for_a_ball` hold that count
+/// against the rule as it is written out here in the tests. That the
+/// written rule is the client's own was compared for one eye, looking
+/// level. These twenty are from the client itself: the headless client
+/// (`vy-cli conformance --stats`, built to print the raster's part of
+/// the budget to a hundredth of a per cent) drew a moment with one
+/// cloud and the same moment without it, with a copy of the page that
+/// draws no small puffs, and the difference is what it charged for the
+/// cloud's ball. The eyes stand on all three maps and look up and down
+/// as far as sixty degrees; the windows are of three sizes and of one
+/// and two pixels to the page's one; three are seen through the scope;
+/// some balls are cut by the window, and some by the nearest the scene
+/// is drawn from. Over all 130 that were measured the rule and the
+/// client differed by a hundredth of a window at most, which is what
+/// two readings of a hundredth of a per cent can tell apart, and the
+/// page's own count was above the client's every time.
+///
+/// If this fails, the rule in the tests, the ball (`models::sphere`) or
+/// where the eye is no longer what the measurements were made with:
+/// measure again before trusting the tests that count by the rule.
+#[test]
+fn review_0052_the_rule_the_tests_count_by_is_what_the_client_charged() {
+    use crate::math::{mul, shift, sized};
+    use crate::models::{metres, sphere};
+    use crate::three::tests::charged_by_the_client;
+    use crate::three::Eye;
+    use arena_rules::nade::{CLOUD_R, CLOUD_UP};
+    use core::f32::consts::TAU;
+    // The window, in the page's pixels, and the client's pixels to one
+    // of them; whether the scope is up; where the player stands, in the
+    // room's units; the way the eye looks, round and up, in 65 536ths of
+    // a turn; where the cloud's grenade went off; and what the client
+    // charged for the cloud's ball, in windows.
+    type Row = (f32, f32, f64, bool, i32, i32, f64, f64, i32, i32, f64);
+    #[rustfmt::skip]
+    const MEASURED: [Row; 20] = [
+        (1280.0, 800.0, 1.0, false, -768000, 0, 1536.0, 0.000, -564221, 41690, 3.7683), // Hamnen
+        (1280.0, 800.0, 1.0, false, -768000, 0, 1536.0, 0.000, -832139, 313506, 3.4406), // Hamnen
+        (800.0, 600.0, 1.0, false, 512000, 704000, 47616.0, 0.000, 275634, 575997, 4.1663), // Hamnen
+        (800.0, 600.0, 1.0, false, 512000, 704000, 47616.0, 0.000, -1070682, 469231, 0.1258), // Hamnen
+        (1920.0, 1080.0, 1.0, false, -1408000, -256000, 18176.0, -1750.195, -1300294, -441382, 3.0592), // Hamnen
+        (800.0, 600.0, 2.0, false, -192000, 1088000, 22272.0, 1750.195, 15776, 1097639, 3.7120), // Ruinen
+        (800.0, 600.0, 2.0, false, -192000, 1088000, 22272.0, 1750.195, 17443, 1042166, 4.8512), // Ruinen
+        (1280.0, 800.0, 1.0, false, -1280000, -64000, 46336.0, -4375.488, -1581586, 42982, 2.2675), // Kvarteret
+        (1280.0, 800.0, 1.0, true, -768000, 0, 2560.0, 1312.646, -856125, 724258, 1.7039), // Hamnen
+        (1280.0, 800.0, 1.0, true, -768000, 0, 2560.0, 1312.646, -579499, 1330715, 1.3894), // Hamnen
+        (1280.0, 800.0, 1.0, false, 512000, 704000, 7168.0, -10938.719, 714257, 632872, 3.7618), // Hamnen
+        (800.0, 600.0, 1.0, false, -1408000, -256000, 47616.0, 10938.719, -1648427, -135799, 1.9993), // Hamnen
+        (1920.0, 1080.0, 1.0, false, -192000, 1088000, 44544.0, 0.000, -385815, 996332, 4.0960), // Ruinen
+        (800.0, 600.0, 2.0, false, -1280000, -64000, 44544.0, -656.323, -1569276, -200817, 4.1280), // Kvarteret
+        (800.0, 600.0, 1.0, false, -192000, 1088000, 62720.0, 1750.195, -362298, 1228538, 5.0192), // Ruinen
+        (800.0, 600.0, 2.0, false, -768000, 0, 50688.0, 4375.488, -995906, 33806, 4.9856), // Hamnen
+        (1280.0, 800.0, 1.0, true, -1408000, -256000, 54784.0, 3281.616, -1925699, 92371, 2.4838), // Hamnen
+        (1280.0, 800.0, 1.0, false, -1408000, -256000, 768.0, -1750.195, -1432497, -14036, 4.9545), // Hamnen
+        (1280.0, 800.0, 1.0, false, -1280000, -64000, 8960.0, -4375.488, -1282836, 143980, 2.6542), // Kvarteret
+        (800.0, 600.0, 1.0, false, -768000, 0, 15616.0, 4375.488, -321213, 32956, 1.4540), // Hamnen
+    ];
+    let model = sphere();
+    for (w, h, scale, scoped, x, y, yaw, pitch, cx, cy, client) in MEASURED {
+        // The eye as `Arena::eye` has it for a player who stands still
+        // on the ground.
+        let eye = Eye {
+            at: [
+                metres(x),
+                crate::client::m(arena_rules::shot::EYE),
+                metres(y),
+            ],
+            yaw: yaw as f32 / 65_536.0 * TAU,
+            pitch: pitch as f32 / 65_536.0 * TAU,
+            focal: h / 2.0 / 0.7536 * if scoped { 4.0 } else { 1.0 },
+            centre: [w / 2.0, h / 2.0],
+        };
+        // The cloud's ball as `three::puff` places it.
+        let r = metres(CLOUD_R);
+        let mid = [metres(cx), metres(CLOUD_UP), metres(cy)];
+        let ball = mul(
+            &shift([mid[0], mid[1] + 0.12 * r, mid[2]]),
+            &sized([r, r * 0.82, r]),
+        );
+        let rule = charged_by_the_client(&model, &ball, &eye, scale);
+        // What two readings of a hundredth of a per cent of the budget
+        // are apart at most, in windows (SPEC-5.3.3: 64 units a pixel,
+        // and 64 times two to the twentieth at the least).
+        let pixels = f64::from(w) * f64::from(h) * scale * scale;
+        let fine = 0.0001 * (64.0 * pixels).max(67_108_864.0) / pixels;
+        assert!(
+            (rule - client).abs() <= fine + 0.0005,
+            "a cloud at {cx}, {cy} from {x}, {y} in {w} x {h} at {scale}: the rule says \
+             {rule:.4} windows, the client charged {client:.4}"
+        );
+    }
+}
+
+/// A ball in a frame: the model, the middle and the three half-widths.
+type Ball = (i32, [f32; 3], [f32; 3]);
+
+/// The scene of the frame the page draws next (its 43 numbers as
+/// SPEC-D.6.1 lists them) and the balls in it, as [`balls`] has them.
+fn scene_and_balls(t: &mut Table) -> ([f32; 43], Vec<Ball>) {
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let found = mock::with(|h| {
+        let scene = h
+            .frame_ops()
+            .iter()
+            .find_map(|o| match o {
+                Op::Scene(s) => Some(*s),
+                _ => None,
+            })
+            .expect("a scene");
+        let all = h
+            .frame_ops()
+            .iter()
+            .filter_map(|o| {
+                let Op::Mesh { model, args } = o else {
+                    return None;
+                };
+                let f = |i: usize| {
+                    f32::from_le_bytes([
+                        args[4 * i],
+                        args[4 * i + 1],
+                        args[4 * i + 2],
+                        args[4 * i + 3],
+                    ])
+                };
+                let straight = [1, 2, 4, 6, 8, 9].iter().all(|&i| f(i) == 0.0);
+                straight.then(|| (*model, [f(3), f(7), f(11)], [f(0), f(5), f(10)]))
+            })
+            .collect();
+        h.ops.clear();
+        (scene, all)
+    });
+    t.serve();
+    found
+}
+
+/// How much of the colour of what is at `q` the scene's fog takes, 0 to
+/// 1: by how far `q` is along the line of sight (SPEC-D.7.6), between
+/// `fog_start` and `fog_full`, times `fog_most`.
+fn fogged(scene: &[f32; 43], q: [f32; 3]) -> f32 {
+    let along = scene[8] * q[0] + scene[9] * q[1] + scene[10] * q[2] + scene[11];
+    let (start, full, most) = (scene[32], scene[33], scene[34]);
+    ((along - start) / (full - start).max(1e-6)).clamp(0.0, 1.0) * most
+}
+
+/// Four clouds before the player so near that their balls would cost
+/// more than their share, so that the air is thick instead and no ball
+/// is drawn: three ahead, 5.6 metres off, and one 5.5 metres off at 48
+/// degrees to the right, near the right edge of the window, which is the
+/// nearest of them. For each cloud, in that order, how much the frame
+/// hides of what stands 0.6 metres inside it on the line from the eye to
+/// its middle, at the height of the eye: 1 if a ball of smoke is in the
+/// way, and else what the fog takes of it.
+fn hidden_in_thick_air() -> [f32; 4] {
+    use arena_rules::nade::{Cloud, CLOUDS, CLOUD_MS, CLOUD_R, CLOUD_UP, R};
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    for f in t.room().fig.iter_mut() {
+        f.mind.think_at = i64::MAX;
+    }
+    t.frames(20);
+    let room = t.room();
+    let p = room.fig[me].pos(room.t);
+    let (fx, fy) = trig::flat(room.fig[me].yaw);
+    // So many tenths of a metre ahead of the player and to his right.
+    let place = |ahead: i32, right: i32| {
+        let (d, o) = (
+            i64::from(ahead) * i64::from(M) / 10,
+            i64::from(right) * i64::from(M) / 10,
+        );
+        let one = i64::from(trig::ONE);
+        (
+            p.0 + ((i64::from(fx) * d + i64::from(fy) * o) / one) as i32,
+            p.1 + ((i64::from(fy) * d - i64::from(fx) * o) / one) as i32,
+            R + CLOUD_UP,
+        )
+    };
+    let at = [place(55, -12), place(56, 0), place(55, 12), place(37, 41)];
+    room.clouds = [Cloud::NONE; CLOUDS];
+    for (k, p) in at.iter().enumerate() {
+        room.clouds[k] = Cloud {
+            p: *p,
+            t0: room.t - 3_000,
+            until: room.t + CLOUD_MS,
+        };
+    }
+    t.frames(6);
+    let (scene, all) = scene_and_balls(&mut t);
+    let eye = t.page.eye(t.now).at;
+    let puffs: Vec<([f32; 3], [f32; 3])> = all
+        .iter()
+        .filter(|(_, _, s)| is_a_puff(*s))
+        .map(|(_, c, s)| (*c, *s))
+        .collect();
+    assert!(puffs.is_empty(), "the air is thick: no ball of smoke");
+    let r = crate::client::m(i64::from(CLOUD_R));
+    at.map(|p| {
+        let mid = [
+            crate::client::m(i64::from(p.0)),
+            eye[1],
+            crate::client::m(i64::from(p.1)),
+        ];
+        let (dx, dz) = (mid[0] - eye[0], mid[2] - eye[2]);
+        let far = libm::sqrtf(dx * dx + dz * dz);
+        let to = (far - r + 0.6) / far;
+        let q = [eye[0] + dx * to, eye[1], eye[2] + dz * to];
+        if stopped(eye, &[q], &puffs) == 1 {
+            1.0
+        } else {
+            fogged(&scene, q)
+        }
+    })
+}
+
+/// With many clouds near, the page draws none of their balls and makes
+/// the air thick instead: the scene's fog is full from where the
+/// nearest cloud begins (`Three::draw`). What stands in the clouds ahead
+/// is then hidden by the fog as the balls would have hidden it. Nothing
+/// else in the page's tests says that the fog is there when the balls
+/// are not: with the fog left where the weather has it, or with the
+/// weather's own thinness, every test was green (planted faults P7 and
+/// P8 of the review's third round).
+#[test]
+fn review_0052_thick_air_hides_what_stands_in_the_clouds_ahead() {
+    let hidden = hidden_in_thick_air();
+    for (k, part) in hidden[..3].iter().enumerate() {
+        assert!(
+            *part >= 0.99,
+            "0.6 metres inside cloud {k} ahead: the frame hides {part} of it"
+        );
+    }
+}
+
+/// The same for a cloud at the edge of the window. The fog is measured
+/// along the line of sight, not from the eye (SPEC-D.7.6): the place
+/// where it is full is a flat wall across the view, and at the edge of a
+/// window that is 100 degrees wide the wall is half as far off again as
+/// in the middle. A figure that stands in the near side of the nearest
+/// cloud, off to the side, is seen through air that hides it when the
+/// player turns to face it: here the fog takes a third of what stands
+/// 0.6 metres inside the cloud, where the cloud's ball would have hidden
+/// it whole. The wall is to be so near that it hides from where the
+/// nearest cloud begins all the way out to the window's corners.
+#[test]
+#[ignore = "granskning 0052, fynd V1: i tjock luft syns det som står i närmaste molnets kant vid fönstrets kant"]
+fn review_0052_thick_air_hides_what_stands_in_a_cloud_at_the_edge_of_the_window() {
+    let hidden = hidden_in_thick_air();
+    assert!(
+        hidden[3] >= 0.9,
+        "0.6 metres inside the cloud at the edge of the window: the frame hides {} of it",
+        hidden[3]
+    );
 }
