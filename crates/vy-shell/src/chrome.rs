@@ -213,6 +213,14 @@ pub const NEEDS_GPU: &str = "3D: behöver grafikkort";
 /// to get out.
 pub const LOCKED: &str = "musen är låst · Esc släpper";
 
+/// The markers of a page that sounds (SPEC-F.2.8): they stand in the
+/// address field, where the page cannot draw, and say how the user
+/// silences the tab and lets it sound again. A click on the marker does
+/// the same.
+pub const SOUNDS: &str = "ljud · Ctrl+M tystar";
+/// See [`SOUNDS`].
+pub const SILENCED: &str = "tystad · Ctrl+M";
+
 /// Everything the chrome draws from.
 #[derive(Clone, Debug)]
 pub struct View<'a> {
@@ -248,6 +256,10 @@ pub struct View<'a> {
     /// The mouse is locked for the page (SPEC-E.2.5): the marker
     /// [`LOCKED`], first from the right.
     pub locked: bool,
+    /// Something of the page's sounds now (SPEC-F.2.8): `Some(true)`
+    /// when the user has silenced the tab, the marker [`SILENCED`];
+    /// `Some(false)` when it is heard, [`SOUNDS`].
+    pub sound: Option<bool>,
     /// The page is loading (the bar under the address row).
     pub loading: bool,
     /// Capabilities requested by the page: name and whether granted (SPEC-9.2.1).
@@ -291,6 +303,9 @@ pub struct Layout {
     pub badges: Vec<(&'static str, Rect)>,
     /// The "mouse is locked" marker, while it shows (SPEC-E.2.5).
     pub locked: Option<Rect>,
+    /// The marker of a page that sounds, while it shows (SPEC-F.2.8): a
+    /// click silences the tab or lets it sound again.
+    pub sound: Option<Rect>,
     /// The question ([`Ask`]), over the top of the page area: what is
     /// under it is the shell's, not the page's.
     pub dialog: Option<Rect>,
@@ -554,6 +569,10 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         if view.locked {
             others += pill_w(text, styles.small_badge, LOCKED);
         }
+        if let Some(silenced) = view.sound {
+            let label = if silenced { SILENCED } else { SOUNDS };
+            others += pill_w(text, styles.small_badge, label);
+        }
         if view.zoom != 1.0 {
             let zoom = format!("{} %", (view.zoom * 100.0).round() as i32);
             others += pill_w(text, styles.small_muted, &zoom);
@@ -601,6 +620,10 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         };
     if view.locked {
         layout.locked = Some(mark(&mut dl, text, styles.small_badge, BADGE_BG, LOCKED));
+    }
+    if let Some(silenced) = view.sound {
+        let label = if silenced { SILENCED } else { SOUNDS };
+        layout.sound = Some(mark(&mut dl, text, styles.small_badge, BADGE_BG, label));
     }
     if view.zoom != 1.0 {
         mark(
@@ -1137,6 +1160,7 @@ mod tests {
             inaccessible: false,
             needs_gpu: false,
             locked: false,
+            sound: None,
             loading: false,
             badges: &[],
             ask: None,

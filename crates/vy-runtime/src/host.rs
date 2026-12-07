@@ -25,8 +25,7 @@
 use crate::rng::Rng;
 use crate::{
     ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE, FUEL_PER_MODEL_BYTE,
-    FUEL_PER_SOUND_BYTE,
-    FUEL_PER_TRIANGLE,
+    FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
 };
 use std::collections::{BTreeMap, HashSet};
 use vy_abi::{cap, err, fit, level, limits, m3, method, snd, sprite, ABI_VERSION};
@@ -799,9 +798,17 @@ pub(crate) struct Sounds {
     /// The user has pressed a button or a key in the page since it was
     /// loaded (SPEC-F.2.5).
     pub(crate) pressed: bool,
-    /// What the client has not taken yet.
+    /// What the client has not taken yet, and the bytes of the sounds
+    /// in it.
     pub(crate) asked: Vec<Sound>,
+    asked_bytes: usize,
 }
+
+/// A host that never takes what a page asks of sound holds no more of it
+/// than this: past it the runtime lets go of everything it kept for the
+/// host (SPEC-F.2.7: such a host plays nothing anyway).
+const MAX_ASKED: usize = 4_096;
+const MAX_ASKED_BYTES: usize = 2 * snd::MAX_TOTAL_BYTES as usize;
 
 impl Sounds {
     /// A new living sound of `bytes`, at `rate`: its id, or `E_QUOTA`.
@@ -814,12 +821,29 @@ impl Sounds {
         self.last += 1;
         self.live.insert(self.last, bytes.len());
         self.bytes += bytes.len();
-        self.asked.push(Sound::Sample {
+        self.asked_bytes += bytes.len();
+        self.ask(Sound::Sample {
             id: self.last,
             rate,
             bytes: bytes.to_vec(),
         });
         Ok(self.last)
+    }
+
+    /// Keep `sound` for the host to take; a host that has not taken for
+    /// a long time is one that never does, and gets nothing.
+    pub(crate) fn ask(&mut self, sound: Sound) {
+        if self.asked.len() >= MAX_ASKED || self.asked_bytes > MAX_ASKED_BYTES {
+            self.asked.clear();
+            self.asked_bytes = 0;
+        }
+        self.asked.push(sound);
+    }
+
+    /// Everything kept for the host, in order.
+    pub(crate) fn take(&mut self) -> Vec<Sound> {
+        self.asked_bytes = 0;
+        std::mem::take(&mut self.asked)
     }
 
     /// Let go of sound `id`; false when it is not living.
@@ -828,7 +852,7 @@ impl Sounds {
             return false;
         };
         self.bytes -= len;
-        self.asked.push(Sound::Drop { id });
+        self.ask(Sound::Drop { id });
         true
     }
 
@@ -1540,7 +1564,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     return host.refuse("snd_play", &Fault::Code(err::E_QUOTA));
                 }
                 host.sounds.plays += 1;
-                host.sounds.asked.push(Sound::Play {
+                host.sounds.ask(Sound::Play {
                     id: sound as u32,
                     left,
                     right,

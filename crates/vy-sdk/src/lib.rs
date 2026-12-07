@@ -34,6 +34,7 @@ pub mod mock;
 pub mod num;
 mod raw;
 pub mod sem;
+pub mod snd;
 pub mod ui;
 
 pub mod heap;

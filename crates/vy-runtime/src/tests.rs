@@ -5963,7 +5963,10 @@ fn spec_9_3_5_a_sound_is_paid_for_by_the_byte() {
         (answer, rt.host_mut().take_host_fuel())
     };
     let nothing = charged(&mut rt, 999, [0; 4]).1;
-    assert_eq!(charged(&mut rt, 300, [1024, 10_000, 8_000, 0]), (1, nothing + 40_000));
+    assert_eq!(
+        charged(&mut rt, 300, [1024, 10_000, 8_000, 0]),
+        (1, nothing + 40_000)
+    );
     assert_eq!(charged(&mut rt, 300, [1024, 2, 8_000, 0]), (2, nothing + 8));
     // Refused before the bytes are read: too long, an odd length, a rate
     // out of range, outside the memory.
@@ -5975,6 +5978,9 @@ fn spec_9_3_5_a_sound_is_paid_for_by_the_byte() {
     ] {
         assert_eq!(charged(&mut rt, 300, args), (err::E_ARG, nothing));
     }
-    assert_eq!(charged(&mut rt, 302, [1, 1000, 1000, 1000]), (err::OK, nothing));
+    assert_eq!(
+        charged(&mut rt, 302, [1, 1000, 1000, 1000]),
+        (err::OK, nothing)
+    );
     assert_eq!(charged(&mut rt, 301, [1, 0, 0, 0]), (err::OK, nothing));
 }

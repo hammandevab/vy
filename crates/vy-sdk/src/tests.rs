@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 38] = [
+    const BOUND: [&str; 41] = [
         "abi_version",
         "log",
         "request_frame",
@@ -62,6 +62,9 @@ fn spec_5_2_all_imports_bound() {
         "dl_scene",
         "dl_mesh",
         "pointer_lock",
+        "snd_sample",
+        "snd_drop",
+        "snd_play",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -79,6 +82,9 @@ fn spec_5_2_all_imports_bound() {
     let _: unsafe fn(*const u8) -> i32 = crate::raw::dl_scene;
     let _: unsafe fn(i32, *const u8) -> i32 = crate::raw::dl_mesh;
     let _: unsafe fn(i32) -> i32 = crate::raw::pointer_lock;
+    let _: unsafe fn(*const u8, i32, i32) -> i32 = crate::raw::snd_sample;
+    let _: unsafe fn(i32) -> i32 = crate::raw::snd_drop;
+    let _: unsafe fn(i32, i32, i32, i32) -> i32 = crate::raw::snd_play;
     let _: unsafe fn(f32, f32, f32, i32, *const u8, i32) -> i64 = crate::raw::dl_text;
     let _: unsafe fn(f32, f32, f32, f32, i32, i32) -> i32 = crate::raw::dl_image;
     type SpriteFn = unsafe fn(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32;
@@ -2015,4 +2021,57 @@ fn spec_e_2_1_pointer_lock_in_the_sdk() {
             modifiers: Modifiers(2)
         }
     );
+}
+
+/// SPEC-F.2.2 to SPEC-F.2.4: sound in the SDK. `snd::sample` hands the
+/// samples over as the bytes they are and gives the id; `snd::play`
+/// brings strengths and pitch into their ranges as thousandths;
+/// refusals come back as errors, and the mock holds a page to the quotas
+/// and the order of the appendix as a client does.
+#[test]
+fn spec_f_2_4_sound_in_the_sdk() {
+    use crate::snd::{self, SoundId};
+    crate::mock::reset();
+    let tone: Vec<i16> = (0..100).map(|i| i * 100).collect();
+    assert_eq!(snd::sample(&tone, 22_050), Ok(SoundId(1)));
+    assert_eq!(snd::sample(&tone, 48_000), Ok(SoundId(2)));
+    crate::mock::with(|m| {
+        assert_eq!(m.sounds[&1], (200, 22_050));
+        assert_eq!(m.sounds[&2], (200, 48_000));
+    });
+    assert_eq!(snd::sample(&[], 22_050), Err(VyError::Arg));
+    assert_eq!(snd::sample(&tone, 7_999), Err(VyError::Arg));
+    assert_eq!(snd::sample(&tone, 48_001), Err(VyError::Arg));
+    let long = alloc::vec![0i16; vy_abi::snd::MAX_SOUND_BYTES as usize / 2 + 1];
+    assert_eq!(snd::sample(&long, 22_050), Err(VyError::Arg));
+    // Plays: in range as they are, out of range brought in.
+    assert_eq!(snd::play(SoundId(1), 1.0, 0.5, 1.0), Ok(()));
+    assert_eq!(snd::play(SoundId(1), 7.0, -1.0, 0.1), Ok(()));
+    assert_eq!(snd::play(SoundId(2), 0.25, 0.75, 9.0), Ok(()));
+    assert_eq!(snd::play(SoundId(9), 1.0, 1.0, 1.0), Err(VyError::Arg));
+    assert_eq!(
+        snd::play_thousandths(SoundId(1), 1_001, 0, 1_000),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        crate::mock::with(|m| m.plays.clone()),
+        [
+            (1, 1_000, 500, 1_000),
+            (1, 1_000, 0, 250),
+            (2, 250, 750, 4_000)
+        ]
+    );
+    // Before a press, and past the plays of a frame.
+    crate::mock::with(|m| m.play_refusal = vy_abi::err::E_GESTURE);
+    assert_eq!(snd::play(SoundId(1), 1.0, 1.0, 1.0), Err(VyError::Gesture));
+    crate::mock::with(|m| m.play_refusal = vy_abi::err::OK);
+    for _ in 3..vy_abi::snd::MAX_PLAYS_PER_FRAME {
+        assert_eq!(snd::play(SoundId(1), 1.0, 1.0, 1.0), Ok(()));
+    }
+    assert_eq!(snd::play(SoundId(1), 1.0, 1.0, 1.0), Err(VyError::Quota));
+    // A drop: the id is gone for good.
+    assert_eq!(snd::drop_sound(SoundId(1)), Ok(()));
+    assert_eq!(snd::drop_sound(SoundId(1)), Err(VyError::Arg));
+    assert_eq!(snd::play(SoundId(1), 1.0, 1.0, 1.0), Err(VyError::Arg));
+    assert_eq!(snd::sample(&tone, 8_000), Ok(SoundId(3)));
 }

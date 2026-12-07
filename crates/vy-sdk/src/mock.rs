@@ -16,7 +16,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use vy_abi::{err, fit, level, limits, m3, sprite, ABI_VERSION};
+use vy_abi::{err, fit, level, limits, m3, snd, sprite, ABI_VERSION};
 
 /// Width of one character relative to the font size in the mock's text model.
 pub const CHAR_WIDTH_FACTOR: f32 = 0.6;
@@ -215,6 +215,19 @@ pub struct MockHost {
     pub lock_calls: Vec<i32>,
     /// What `pointer_lock(1)` answers: 0, or a code such as `E_GESTURE`.
     pub lock_refusal: i32,
+    /// The living sounds: id to `(bytes, rate)` (SPEC-F.2.2).
+    pub sounds: BTreeMap<i32, (usize, i32)>,
+    /// The last sound id given.
+    pub last_sound: i32,
+    /// `(sound, left, right, pitch)` of every `snd_play` answered with 0,
+    /// in order (SPEC-F.2.4).
+    pub plays: Vec<(i32, i32, i32, i32)>,
+    /// What `snd_play` answers once its arguments hold: 0, or
+    /// `E_GESTURE` for a page nobody has pressed in (SPEC-F.2.5).
+    pub play_refusal: i32,
+    /// Plays answered with 0 since the last `dl_begin`: the mock counts
+    /// a frame from there (SPEC-F.2.4).
+    pub plays_in_frame: i32,
     /// `(id, x, y, w, h, url)` from `link_register` since the last `dl_begin`.
     pub links: Vec<(i32, f32, f32, f32, f32, String)>,
     /// `(url, replace)` from `navigate`.
@@ -428,6 +441,7 @@ impl MockHost {
         }
         self.dl_open = true;
         self.op_count = 0;
+        self.plays_in_frame = 0;
         self.clip_depth = 0;
         // Links live per frame (SPEC-5.2.10), and the runtime starts a new
         // semantic tree for every `vy_frame`, which a page enters through
@@ -876,6 +890,61 @@ impl MockHost {
             self.refuse("ime_begin", err::E_DENIED);
             err::E_DENIED
         }
+    }
+
+    /// `snd_sample`, refusing in the order of SPEC-F.2.2.
+    pub(crate) fn snd_sample(&mut self, b: &[u8], len: i32, rate: i32) -> i32 {
+        let fits = len >= 2
+            && len % 2 == 0
+            && len <= snd::MAX_SOUND_BYTES
+            && (snd::MIN_RATE..=snd::MAX_RATE).contains(&rate)
+            && b.len() == len as usize;
+        if !fits {
+            self.refuse("snd_sample", err::E_ARG);
+            return err::E_ARG;
+        }
+        let held: usize = self.sounds.values().map(|s| s.0).sum();
+        if self.sounds.len() >= snd::MAX_SOUNDS as usize
+            || held + b.len() > snd::MAX_TOTAL_BYTES as usize
+        {
+            self.refuse("snd_sample", err::E_QUOTA);
+            return err::E_QUOTA;
+        }
+        self.last_sound += 1;
+        self.sounds.insert(self.last_sound, (b.len(), rate));
+        self.last_sound
+    }
+
+    /// `snd_drop` (SPEC-F.2.3).
+    pub(crate) fn snd_drop(&mut self, sound: i32) -> i32 {
+        if self.sounds.remove(&sound).is_some() {
+            err::OK
+        } else {
+            self.refuse("snd_drop", err::E_ARG);
+            err::E_ARG
+        }
+    }
+
+    /// `snd_play`, refusing in the order of SPEC-F.2.4: the arguments,
+    /// `play_refusal`, the plays of the frame. The mock plays nothing.
+    pub(crate) fn snd_play(&mut self, sound: i32, left: i32, right: i32, pitch: i32) -> i32 {
+        let fits = self.sounds.contains_key(&sound)
+            && (0..=snd::MAX_GAIN).contains(&left)
+            && (0..=snd::MAX_GAIN).contains(&right)
+            && (snd::MIN_PITCH..=snd::MAX_PITCH).contains(&pitch);
+        let code = if !fits {
+            err::E_ARG
+        } else if self.play_refusal != err::OK {
+            self.play_refusal
+        } else if self.plays_in_frame >= snd::MAX_PLAYS_PER_FRAME {
+            err::E_QUOTA
+        } else {
+            self.plays_in_frame += 1;
+            self.plays.push((sound, left, right, pitch));
+            return err::OK;
+        };
+        self.refuse("snd_play", code);
+        code
     }
 
     /// `pointer_lock`: recorded; `E_ARG` for `on` other than 0 or 1, and

@@ -643,6 +643,11 @@ pub enum ToShell {
     /// after its own checks (SPEC-E.2.7) and answers a lock with
     /// `POINTER_LOCK`.
     PointerLock(bool),
+    /// Something the page asked of sound (SPEC appendix F): a sound it
+    /// made, one it dropped, or a play. The runtime has held the page to
+    /// its quotas; the main process tries each again before it takes it
+    /// (SPEC-F.2.9) and decides what is heard (SPEC-F.2.6).
+    Sound(vy_runtime::Sound),
     /// The semantic node the host holds keyboard focus on changed
     /// (SPEC-10.3.1): focus is the runtime's, in the tab process; the main
     /// process mirrors it for the chrome's own decisions (Ctrl+A in a
@@ -708,6 +713,7 @@ const S_STORAGE_UNCHANGED: u8 = 81;
 const S_MODEL: u8 = 82;
 const S_MODEL_DROP: u8 = 83;
 const S_POINTER_LOCK: u8 = 84;
+const S_SOUND: u8 = 85;
 
 fn put_random(w: &mut Writer, r: RandomSource) {
     match r {
@@ -1183,6 +1189,34 @@ impl ToShell {
                 w.bool(*on);
                 w.finish()
             }
+            Self::Sound(sound) => {
+                let mut w = Writer::new(S_SOUND);
+                match sound {
+                    vy_runtime::Sound::Sample { id, rate, bytes } => {
+                        w.u8(0);
+                        w.u32(*id);
+                        w.u32(*rate);
+                        w.bytes(bytes);
+                    }
+                    vy_runtime::Sound::Drop { id } => {
+                        w.u8(1);
+                        w.u32(*id);
+                    }
+                    vy_runtime::Sound::Play {
+                        id,
+                        left,
+                        right,
+                        pitch,
+                    } => {
+                        w.u8(2);
+                        w.u32(*id);
+                        w.i32(*left);
+                        w.i32(*right);
+                        w.i32(*pitch);
+                    }
+                }
+                w.finish()
+            }
             Self::Focus(node) => {
                 let mut w = Writer::new(S_FOCUS);
                 match node {
@@ -1357,6 +1391,23 @@ impl ToShell {
             }),
             S_FOCUS => Self::Focus(if r.bool()? { Some(r.i32()?) } else { None }),
             S_POINTER_LOCK => Self::PointerLock(r.bool()?),
+            S_SOUND => Self::Sound(match r.u8()? {
+                0 => vy_runtime::Sound::Sample {
+                    id: r.u32()?,
+                    rate: r.u32()?,
+                    bytes: r
+                        .bytes_max(vy_abi::snd::MAX_SOUND_BYTES as usize, "sound")?
+                        .to_vec(),
+                },
+                1 => vy_runtime::Sound::Drop { id: r.u32()? },
+                2 => vy_runtime::Sound::Play {
+                    id: r.u32()?,
+                    left: r.i32()?,
+                    right: r.i32()?,
+                    pitch: r.i32()?,
+                },
+                _ => return Err(DecodeError::Value("a sound of no known kind")),
+            }),
             S_STOPPED => Self::Stopped {
                 reason: r.str_max(MAX_MESSAGE_TEXT_BYTES, "reason")?.to_string(),
             },
@@ -1547,6 +1598,18 @@ mod tests {
             ToShell::Ime(None),
             ToShell::PointerLock(true),
             ToShell::PointerLock(false),
+            ToShell::Sound(vy_runtime::Sound::Sample {
+                id: 7,
+                rate: 22_050,
+                bytes: vec![1, 2, 3, 4],
+            }),
+            ToShell::Sound(vy_runtime::Sound::Drop { id: 7 }),
+            ToShell::Sound(vy_runtime::Sound::Play {
+                id: 7,
+                left: 1000,
+                right: 0,
+                pitch: 250,
+            }),
             ToShell::Focus(Some(-10)),
             ToShell::Focus(None),
             ToShell::Stopped {
@@ -1570,6 +1633,31 @@ mod tests {
         ]
     }
 
+    /// SPEC-F.2.9: the main process reads no more of a sound than a sound
+    /// can be.
+    #[test]
+    fn spec_f_2_9_a_sound_too_long_is_not_read() {
+        // A sound of the largest size goes through; one of two bytes
+        // more is refused as it is read, and a kind no sound has too.
+        let most = vy_abi::snd::MAX_SOUND_BYTES as usize;
+        let sample = |len: usize| {
+            ToShell::Sound(vy_runtime::Sound::Sample {
+                id: 1,
+                rate: 8_000,
+                bytes: vec![0; len],
+            })
+            .encode()
+        };
+        assert!(ToShell::decode(&sample(most)).is_ok());
+        assert!(matches!(
+            ToShell::decode(&sample(most + 2)),
+            Err(DecodeError::Value(_))
+        ));
+        let mut odd = ToShell::Sound(vy_runtime::Sound::Drop { id: 1 }).encode();
+        odd[1] = 9;
+        assert!(matches!(ToShell::decode(&odd), Err(DecodeError::Value(_))));
+    }
+
     /// SPEC-11.2.1: every message round-trips through its frame body, the
     /// two directions have disjoint tags, and the frame framing
     /// (`u32 len`, tag, payload) is what goes over a pipe and comes back.
@@ -1590,7 +1678,7 @@ mod tests {
             shell_tags.insert(body[0]);
         }
         assert_eq!(tab_tags.len(), 16, "every ToTab variant is covered");
-        assert_eq!(shell_tags.len(), 21, "every ToShell variant is covered");
+        assert_eq!(shell_tags.len(), 22, "every ToShell variant is covered");
         assert!(tab_tags.is_disjoint(&shell_tags));
         // Over a byte stream: lengths first, little-endian.
         let mut pipe = Vec::new();

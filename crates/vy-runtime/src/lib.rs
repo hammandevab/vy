@@ -21,8 +21,8 @@ pub use compile_cache::{
 };
 pub use host::{
     origin_of, plain_http_allowed, CannedResponse, Capabilities, FetchRequest, Link, LogEntry,
-    LogSource, Navigation, SemNode, Sound, Storage, DEFAULT_STORAGE_QUOTA_BYTES,
-    GESTURE_WINDOW_MS, NET_BYTES_PER_MINUTE,
+    LogSource, Navigation, SemNode, Sound, Storage, DEFAULT_STORAGE_QUOTA_BYTES, GESTURE_WINDOW_MS,
+    NET_BYTES_PER_MINUTE,
 };
 pub use rng::RandomSource;
 pub use vy_render::{RasterReport, Resource};
@@ -997,7 +997,7 @@ impl Runtime {
     /// nothing (SPEC-F.2.7). The answers the page got are the same
     /// either way.
     pub fn take_sounds(&mut self) -> Vec<Sound> {
-        std::mem::take(&mut self.host_mut().sounds.asked)
+        self.host_mut().sounds.take()
     }
 
     /// True while the mouse is locked for the page (SPEC-E.2.3).

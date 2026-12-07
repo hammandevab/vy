@@ -67,6 +67,9 @@ pub const DIALOG_ARM_MS: i64 = 700;
 /// this long after the change, without the tab being hidden, reloaded or
 /// closed, so a client that is ended abruptly loses a second's changes.
 pub const STORAGE_SAVE_MS: i64 = 1000;
+/// How often the shell looks whether the page whose marker says it
+/// sounds still does (SPEC-F.2.8).
+const SOUND_MARK_MS: i64 = 250;
 
 /// How long after a touch a tab is asked for its page's storage, given
 /// what its last answer held (SPEC-9.5.4): [`STORAGE_SAVE_MS`], and as
@@ -674,6 +677,13 @@ pub struct Shell {
     /// The Escape that let go of the lock is down: its release is the
     /// shell's too (SPEC-E.2.4).
     escape_held: bool,
+    /// What the pages play (SPEC appendix F): the sounds, the mix and,
+    /// in a window, the machine's sound output.
+    audio: crate::audio::Audio,
+    /// The marker of a page that sounds as the chrome last drew it
+    /// (SPEC-F.2.8), and when to look again whether it still does.
+    sound_shown: Option<bool>,
+    sound_check: i64,
     /// The window has the keyboard focus, as far as it has said.
     focused: bool,
     /// The left and the right Ctrl key are held, as far as the shell has
@@ -729,6 +739,8 @@ impl Shell {
             .as_ref()
             .and(config.code_cache.as_deref())
             .and_then(CodeCache::open);
+        // A sound device only where there is a window (SPEC-F.2.7).
+        let device = !config.headless;
         let mut shell = Self {
             config,
             inbox_rx,
@@ -772,6 +784,9 @@ impl Shell {
             lock_told: false,
             lock_delta: (0.0, 0.0),
             escape_held: false,
+            audio: crate::audio::Audio::new(device),
+            sound_shown: None,
+            sound_check: 0,
             focused: true,
             ctrl_keys: (false, false),
             hover: None,
@@ -1177,6 +1192,10 @@ impl Shell {
         self.show_active();
         self.refresh_find();
         self.frame_dirty = true;
+        // Another tab is shown: what the old one played falls silent
+        // (SPEC-F.2.6).
+        self.hear();
+        self.mark_sound();
     }
 
     /// Send the active tab its size if it changed and show it unless the
@@ -1960,6 +1979,7 @@ impl Shell {
                 }
             }
             ToShell::PointerLock(on) => self.lock_requested(id, on),
+            ToShell::Sound(sound) => self.sound(id, sound),
             ToShell::Focus(node) => {
                 if let Some(tab) = self.tab_mut(id) {
                     tab.focus = node;
@@ -2542,6 +2562,7 @@ impl Shell {
                 .is_some_and(|t| t.state == State::Running && t.has_tree == Some(false)),
             needs_gpu: tab.is_some_and(|t| t.state == State::Running && t.layer_left_out),
             locked: self.lock.is_some(),
+            sound: self.sound_shown,
             loading: tab.is_some_and(|t| t.state == State::Loading),
             badges: &badges,
             ask: tab.and_then(Tab::question),
@@ -3278,9 +3299,104 @@ impl Shell {
         }
     }
 
+    // ---- sound (SPEC appendix F) -----------------------------------------
+
+    /// The tab that is heard: the one shown, in a window that has the
+    /// focus (SPEC-F.2.6).
+    fn heard_tab(&self) -> Option<TabId> {
+        let tab = self.tabs.get(self.active)?;
+        (self.focused && tab.running() && !tab.hidden).then_some(tab.id)
+    }
+
+    /// Tell the mixer which tab is heard now. What any other tab plays
+    /// falls silent and does not go on (SPEC-F.2.6). Called wherever
+    /// that can have changed, and before anything a tab asks is taken.
+    fn hear(&mut self) {
+        let heard = self.heard_tab().map(u64::from);
+        self.audio.with(|m| m.set_audible(heard));
+    }
+
+    /// Tab `id`'s page asked something of sound (SPEC-F.2.9: tried again
+    /// here, whatever the tab process says it is).
+    fn sound(&mut self, id: TabId, sound: vy_runtime::Sound) {
+        self.hear();
+        let tab = u64::from(id);
+        match sound {
+            vy_runtime::Sound::Sample {
+                id: sound,
+                rate,
+                bytes,
+            } => {
+                if !self.audio.with(|m| m.add(tab, sound, rate, &bytes)) {
+                    if let Some(t) = self.tab_mut(id) {
+                        t.log("[host] a sound was not taken: not a sound, not a new id, or past the quota (SPEC-F.2.9)".into());
+                    }
+                }
+            }
+            vy_runtime::Sound::Drop { id: sound } => {
+                self.audio.with(|m| m.drop_sound(tab, sound));
+            }
+            vy_runtime::Sound::Play {
+                id: sound,
+                left,
+                right,
+                pitch,
+            } => {
+                self.audio.play(tab, sound, left, right, pitch);
+            }
+        }
+        self.mark_sound();
+    }
+
+    /// Whether the shown tab sounds, for the marker (SPEC-F.2.8): drawn
+    /// anew when it changed, and looked at again a little later for as
+    /// long as it shows, since a sound ends without anyone being told.
+    fn mark_sound(&mut self) {
+        let tab = self.tabs.get(self.active).map(|t| u64::from(t.id));
+        let now = tab.and_then(|t| self.audio.with(|m| m.sounding(t).then(|| m.muted(t))));
+        if now != self.sound_shown {
+            self.sound_shown = now;
+            self.frame_dirty = true;
+        }
+        self.sound_check = self.now_ms() + SOUND_MARK_MS;
+    }
+
+    /// The user silences the shown tab or lets it sound again
+    /// (SPEC-F.2.8). Its page is told nothing.
+    pub fn toggle_sound(&mut self) {
+        let Some(tab) = self.tabs.get(self.active).map(|t| u64::from(t.id)) else {
+            return;
+        };
+        self.audio.with(|m| {
+            let silenced = m.muted(tab);
+            m.set_muted(tab, !silenced);
+        });
+        self.mark_sound();
+    }
+
+    /// Whether the shown tab is silenced by the user.
+    pub fn sound_silenced(&self) -> bool {
+        self.tabs
+            .get(self.active)
+            .is_some_and(|t| self.audio.with(|m| m.muted(u64::from(t.id))))
+    }
+
+    /// The marker of a page that sounds, as the chrome draws it.
+    pub fn sound_marker(&self) -> Option<bool> {
+        self.sound_shown
+    }
+
+    /// Whether anything tab `id`'s page plays sounds now, heard or
+    /// silenced by the user.
+    pub fn tab_sounds(&self, id: TabId) -> bool {
+        self.audio.with(|m| m.sounding(u64::from(id)))
+    }
+
     /// The lock ends with its page: navigated away, reloaded, closed or
-    /// stopped. No event: the instance is gone (SPEC-E.2.4).
+    /// stopped. No event: the instance is gone (SPEC-E.2.4). So do its
+    /// sounds and what plays of them (SPEC-F.2.6).
     fn drop_lock(&mut self, id: TabId) {
+        self.audio.with(|m| m.forget(u64::from(id)));
         if self.lock == Some(id) {
             self.lock = None;
             self.lock_told = false;
@@ -3303,6 +3419,8 @@ impl Shell {
                 self.release_lock(vy_abi::lock::BY_CLIENT);
             }
         }
+        // The same moment settles who is heard (SPEC-F.2.6).
+        self.hear();
         self.lock.is_some()
     }
 
@@ -3339,6 +3457,9 @@ impl Shell {
         if !focused {
             self.release_lock(vy_abi::lock::BY_CLIENT);
         }
+        // A window without the focus is not heard (SPEC-F.2.6).
+        self.hear();
+        self.mark_sound();
     }
 
     // ---- input -----------------------------------------------------------
@@ -3614,6 +3735,10 @@ impl Shell {
             self.reload();
             return;
         }
+        if layout.sound.is_some_and(|r| r.contains(x, y)) {
+            self.toggle_sound();
+            return;
+        }
         if let Some((name, _)) = layout.badges.iter().find(|(_, r)| r.contains(x, y)) {
             if let Some(id) = self.active_tab() {
                 self.toggle_capability(id, name);
@@ -3850,6 +3975,10 @@ impl Shell {
                 }
                 (hid::F5, _, _) => {
                     self.reload();
+                    return true;
+                }
+                (hid::M, true, _) => {
+                    self.toggle_sound();
                     return true;
                 }
                 (hid::LEFT, _, true) => {
@@ -4516,6 +4645,10 @@ impl Shell {
     /// window calls this when [`Shell::poll_in`] says it is due.
     pub fn poll(&mut self) {
         self.ask_for_storage();
+        if self.sound_shown.is_some() && self.now_ms() >= self.sound_check {
+            self.hear();
+            self.mark_sound();
+        }
         if !self.live_reload {
             return;
         }
@@ -4552,10 +4685,10 @@ impl Shell {
             .filter(|t| !t.snapshot_asked)
             .filter_map(|t| t.save_at)
             .min();
-        let at = match (live, save) {
-            (Some(a), Some(b)) => a.min(b),
-            (a, b) => a.or(b)?,
-        };
+        // While the marker of a page that sounds shows, look again
+        // whether it still does (SPEC-F.2.8).
+        let sound = self.sound_shown.is_some().then_some(self.sound_check);
+        let at = [live, save, sound].into_iter().flatten().min()?;
         Some(std::time::Duration::from_millis(
             (at - self.now_ms()).max(0) as u64,
         ))
@@ -5188,6 +5321,8 @@ pub mod hid {
     pub const F: i32 = 0x09;
     /// L.
     pub const L: i32 = 0x0F;
+    /// M.
+    pub const M: i32 = 0x10;
     /// T.
     pub const T: i32 = 0x17;
     /// V.

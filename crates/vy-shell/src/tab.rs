@@ -553,6 +553,11 @@ impl<T: IpcTransport> TabLoop<T> {
         for on in rt.take_lock_requests() {
             out.push(ToShell::PointerLock(on));
         }
+        // What the page asked of sound, in order (SPEC appendix F): this
+        // process reaches no sound device (SPEC-F.2.9).
+        for sound in rt.take_sounds() {
+            out.push(ToShell::Sound(sound));
+        }
         let ime = rt.ime_rect();
         if ime != self.last_ime {
             self.last_ime = ime;

@@ -514,6 +514,7 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                     .to_vec();
                 frame_stats.push(rt.last_frame());
                 answer_lock(rt).map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
+                no_sound(rt);
                 ran += 1;
             }
             Ok(())
@@ -565,6 +566,7 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
             }
         }
         answer_lock(&mut rt).map_err(|e| anyhow!("event {}: {e}", i + 1))?;
+        no_sound(&mut rt);
     }
     debug_assert!(!frame_stats.is_empty(), "init wants the first frame");
     Ok(Driven {
@@ -576,6 +578,12 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
         frame_stats,
         earlier_logs,
     })
+}
+
+/// A host without a sound device takes what the page asked of sound and
+/// plays nothing (SPEC-F.2.7): the page got its answers from the runtime.
+fn no_sound(rt: &mut Runtime) {
+    rt.take_sounds();
 }
 
 /// A host without a mouse answers the page's lock at once (SPEC-E.2.8):
