@@ -512,7 +512,8 @@ pekarens plats. Det är vad ett spel där man ser sig om med musen behöver.
 
 Tillägg till ABI 1.2 enligt SPEC-5.3.5, SPEC-D.1.2 och SPEC-E.1.2: nya nummer, inga ändrade. §5, bilaga A, C, D
 och E står orörda och gäller fullt ut i en 1.3-klient. Bilagan gäller ABI:ts minor-version, den som står i
-manifestets `abi`. Hotanalys: `docs/reviews/hotanalys-ljud.md`. Bilagan fryses med den första klient som släpps
+manifestets `abi`. Hotanalyser: `docs/reviews/hotanalys-ljud.md` och `docs/reviews/hotanalys-tangenter-under-las.md`.
+Bilagan fryses med den första klient som släpps
 med `abi_version()` 103 (SPEC-F.1.2); statusraden överst säger vilken release det är.
 
 ### F.1 Version
@@ -537,3 +538,7 @@ med `abi_version()` 103 (SPEC-F.1.2); statusraden överst säger vilken release 
 - **[SPEC-F.2.7]** Hur spelningarna blandas och hörs är klientens eget mått och inte en del av ABI:t (SPEC-11.3.6): hur ett ljud räknas om till enhetens takt, tiden från anropet till högtalaren, hur stark klientens egen ljudstyrka är och hur summan av det en sida spelar hålls inom den. En klient utan ljudenhet, som headless-rendering och konformanssviten, svarar på importerna som den här bilagan säger och spelar ingenting. Svaren beror bara på sidans egna anrop, på när dess `vy_frame` börjar (SPEC-F.2.4) och på SPEC-F.2.5: en sida som inte hörs, en som användaren har tystat och en i en klient utan ljudenhet får samma svar som en som hörs, och samma fall ger samma följd av svar.
 - **[SPEC-F.2.8]** Medan något av en sidas spelningar ljuder visar klienten det i sin egen yta (SPEC-9.6.1), som sidan inte kan rita över, och användaren kan där tysta fliken och låta den höras igen; så länge en flik som visas är tystad visar klienten det, också när ingenting spelas. En tystad fliks spelningar börjar, räknas (SPEC-F.2.6) och tar slut som om de hördes, och det gör också spelningarna i en klient där ingenting hörs: en spelning tar slut när ljudets längd har gått på klientens klocka.
 - **[SPEC-F.2.9]** En klient som kör sidan i en egen process öppnar ljudenheten i den process som har fönstret, och den processen litar inte på vad en flikprocess skickar. Den tar inte emot ett ljud som inte håller längden, takten, antalet och summan i SPEC-F.2.2 eller som har ett id den redan har, och inte en spelning av ett ljud den inte har, med tal utanför intervallen i SPEC-F.2.4, från en flik som inte hörs (SPEC-F.2.6) eller i en sida som den inte själv har lämnat ett tryck till (SPEC-F.2.5); den låter högst 32 av en fliks spelningar ljuda (SPEC-F.2.6). En sida har ingen import som når en ljudenhet: den kan bara be om ljud och spelningar.
+
+### F.3 Tangenter medan musen är låst
+
+- **[SPEC-F.3.1]** Medan musen är låst (SPEC-E.2.3) är en tangent som trycks tillsammans med Ctrl sidans: den levereras som `KEY_DOWN` och `KEY_UP` med modifierarbiten för Ctrl, och klienten gör inget eget kommando av den, vad den än gör av samma tangenter utan lås. Ctrl-tangenterna själva (USB HID 224 och 228) levereras som andra tangenter. Två tangenter är klientens också under låset: Escape, som släpper det (SPEC-E.2.4), och den som tillsammans med Ctrl tystar fliken i klienten (SPEC-F.2.8). När låset är släppt gäller klientens kommandon som förut.
