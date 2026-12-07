@@ -728,14 +728,14 @@ impl Client {
         }
         // What is heard of it: steps, and leaving and meeting the ground.
         let me = usize::from(self.you);
-        for i in 0..SLOTS {
+        for (i, step) in steps.into_iter().enumerate() {
             let fig = &self.world.fig[i];
             if !(fig.present && fig.alive()) || dt <= 0.0 {
                 continue;
             }
             let p = self.drawn(i, room);
             let (at, gain) = if i == me { (None, 0.5) } else { (Some(p), 1.0) };
-            if let Some(which) = steps[i] {
+            if let Some(which) = step {
                 self.cue(crate::sound::cue::STEP + which, at, gain);
             }
             if self.off_at[i] == now && self.pace[i].rise > 1.0 {
