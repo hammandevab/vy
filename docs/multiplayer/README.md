@@ -176,7 +176,30 @@ Sedan v0.5.0 är Arena ett spel i förstaperson, med inspiration från den sorte
 köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapnen).
 
 - Två lag om fem. Den som kommer in hamnar i laget med färst människor, i en bots ställe; bottar
-  fyller lagen så länge någon människa är kvar. Går den sista blir rummet tomt och vilar.
+  fyller lagen så länge någon människa är kvar (om rummet har bottar). Går den sista blir rummet
+  tomt och vilar.
+- **Vad ett rum spelar** bestämmer den som kommer in först: spelet (utslagning eller zoner),
+  banan (en bestämd eller alla i tur och ordning) och bottarna (inga, lätta, medel, svåra). Sidan
+  säger det när den går in: efter rumskoden kommer en byte som säger att ett val följer (1 för ett
+  eget rum, 2 för ett öppet), fyra byte val och sedan namnet (`arena_rules::wire::write_join`).
+  En sida som bara skickar namnet, som före den här versionen, får ett rum som spelar som rum
+  alltid har gjort. I ett eget rum är den som varit där längst värd och kan byta valet; det
+  börjar en ny match. Ett öppet rum har ingen värd och ändras inte av någon som är i det, så
+  att den som väljer "Spela nu" för ett spel hamnar i det spelet. De öppna rummens koder är
+  sidans egna (`UT1`, `ZON1` och uppåt); servern vet inte vad ett öppet rum är, och den som
+  skriver en sådan kod för hand kommer in i samma rum.
+- **Zonspelet.** Lagen anfaller varannan runda. Anfallarna börjar vid den ena änden, försvararna
+  vid den andra, där banans två zoner ligger. En zon räknas upp 100 ms i taget medan minst en
+  anfallare och ingen försvarare står i den, står stilla medan båda lagen gör det, och räknas ner
+  annars (50 ms per 100, eller 200 med en försvarare ensam i zonen). 25 sekunder vinner rundan
+  för anfallarna; tar de två minuterna slut vinner försvararna, om inte en zon tas just då, och
+  ett lag som slås ut har förlorat.
+- **Granaterna** flyger i hela tal, 20 ms i taget, med tyngd och studs mot banans ytor, och går
+  av 1,6 sekunder efter kastet. Rummet räknar skadan (spränggranaten), hur länge var och en är
+  bländad efter avstånd och blickens håll (bländgranaten) och var molnet står (rökgranaten).
+  Rök skymmer sikten för bottarna som en vägg gör; för människor ritar sidan molnet, och rummet
+  kan inte hindra en ändrad sida från att låta bli. Det är samma gräns som för allt annat som
+  bara ritas: rummet skickar var figurerna är, också bakom en vägg.
 - En runda börjar med sex sekunder då alla står still, vänder sig och handlar; butiken är öppen i
   20 sekunder från rundans start och bara nära lagets startplats. Sedan går rundan i högst 105
   sekunder. Det lag som slår ut det andra vinner; tar tiden slut vinner laget med flest kvar, och
@@ -192,6 +215,8 @@ köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapn
   duckar till 1,25 meter och kommer upp på det som är högst 1,3 meter. Den som duckar är ett mindre
   mål med ögat lägre, och träffas där kroppen då är. Varje lag börjar bakom en mur med tre
   utgångar, och testerna håller att ingen ser från den ena gården in i den andra.
+- Bottarna har tre nivåer (hur fort de reagerar, hur brett de siktar, hur fort siktet sätter sig
+  och om de siktar på huvudet); den svåraste är som bottarna var i v0.5.0.
 - Bottarna köper för sina pengar, går till platser på banan längs en väg som räknats ut för
   banan (ett rutnät på en halv meter som känner trappor, avsatser och kanter), vänder sig mot den
   de ser eller den som skjuter på dem, och skjuter efter en tid som beror på hur skickliga de är,

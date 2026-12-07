@@ -1,0 +1,22 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till fem rundor vinner matchen."},
+    {"id": -5, "parent_id": 1, "role": 4, "role_name": "button", "x": 202, "y": 271, "w": 264, "h": 46, "text": "Fortsätt"},
+    {"id": -6, "parent_id": 1, "role": 4, "role_name": "button", "x": 202, "y": 327, "w": 264, "h": 38, "text": "Lämna rummet"},
+    {"id": -10, "parent_id": 1, "role": 7, "role_name": "radio", "x": 508, "y": 289, "w": 264, "h": 26, "text": "Utslagning (vald)"},
+    {"id": -11, "parent_id": 1, "role": 7, "role_name": "radio", "x": 508, "y": 315, "w": 264, "h": 26, "text": "Zoner"},
+    {"id": -20, "parent_id": 1, "role": 7, "role_name": "radio", "x": 508, "y": 351, "w": 141.84, "h": 26, "text": "Alla banor (vald)"},
+    {"id": -21, "parent_id": 1, "role": 7, "role_name": "radio", "x": 508, "y": 377, "w": 141.84, "h": 26, "text": "Hamnen"},
+    {"id": -22, "parent_id": 1, "role": 7, "role_name": "radio", "x": 508, "y": 403, "w": 141.84, "h": 26, "text": "Kvarteret"},
+    {"id": -23, "parent_id": 1, "role": 7, "role_name": "radio", "x": 508, "y": 429, "w": 141.84, "h": 26, "text": "Ruinen"},
+    {"id": -30, "parent_id": 1, "role": 7, "role_name": "radio", "x": 655.83997, "y": 351, "w": 116.159996, "h": 26, "text": "Inga"},
+    {"id": -31, "parent_id": 1, "role": 7, "role_name": "radio", "x": 655.83997, "y": 377, "w": 116.159996, "h": 26, "text": "Lätta"},
+    {"id": -32, "parent_id": 1, "role": 7, "role_name": "radio", "x": 655.83997, "y": 403, "w": 116.159996, "h": 26, "text": "Medel (vald)"},
+    {"id": -33, "parent_id": 1, "role": 7, "role_name": "radio", "x": 655.83997, "y": 429, "w": 116.159996, "h": 26, "text": "Svåra"},
+    {"id": -7, "parent_id": 1, "role": 4, "role_name": "button", "x": 508, "y": 509, "w": 264, "h": 38, "text": "Byt (ny match)"},
+    {"id": -40, "parent_id": 1, "role": 23, "role_name": "slider", "x": 814, "y": 289, "w": 264, "h": 30, "text": "Musens känslighet: 44"},
+    {"id": -41, "parent_id": 1, "role": 23, "role_name": "slider", "x": 814, "y": 351, "w": 264, "h": 30, "text": "Ljudstyrka: 80"},
+    {"id": -42, "parent_id": 1, "role": 6, "role_name": "checkbox", "x": 814, "y": 393, "w": 264, "h": 26, "text": "Omvänd mus"}
+  ]
+}
