@@ -1374,7 +1374,7 @@ mod tests {
         use vy_runtime::Sound;
         let dir = std::env::temp_dir().join(format!("vy-sound-{}", std::process::id()));
         let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
-        let tab = shell.open_tab(Some(locking_page(&dir)));
+        let tab = shell.open_tab(Some(quiet_page(&dir)));
         settle(&mut shell, 1, TIMEOUT).unwrap();
         assert_eq!(shell.tab_status(tab), "running");
         let ask = |shell: &mut crate::shell::Shell, tab, sound: Sound| {
@@ -1400,6 +1400,12 @@ mod tests {
         ask(&mut shell, tab, long(1));
         assert!(!shell.tab_sounds(tab));
         assert_eq!(shell.sound_marker(), None);
+        // Nobody has pressed in the page: whatever its process says, it
+        // is not heard (SPEC-F.2.9). After a press it is.
+        ask(&mut shell, tab, play(1));
+        assert!(!shell.tab_sounds(tab), "before a press in the page");
+        assert_eq!(shell.sound_marker(), None);
+        press_in_the_page(&mut shell);
         ask(&mut shell, tab, play(1));
         assert!(shell.tab_sounds(tab));
         assert_eq!(shell.sound_marker(), Some(false));
@@ -1470,16 +1476,20 @@ mod tests {
         assert!(shell.tab_sounds(tab));
 
         // Another tab is shown: the first falls silent and plays nothing
-        // from the background; the new one has sounds and ids of its own.
-        let other = shell.open_tab(Some(locking_page(&dir)));
+        // from the background; the new one has sounds and ids of its own,
+        // and needs a press of its own.
+        let other = shell.open_tab(Some(quiet_page(&dir)));
         settle(&mut shell, 1, TIMEOUT).unwrap();
         assert!(!shell.tab_sounds(tab));
         assert_eq!(shell.sound_marker(), None);
         ask(&mut shell, tab, play(1));
         assert!(!shell.tab_sounds(tab), "a tab in the background");
-        ask(&mut shell, other, play(1));
-        assert!(!shell.tab_sounds(other), "it has no sound 1");
         ask(&mut shell, other, long(1));
+        ask(&mut shell, other, play(1));
+        assert!(!shell.tab_sounds(other), "the press was the other tab's");
+        press_in_the_page(&mut shell);
+        ask(&mut shell, other, play(2));
+        assert!(!shell.tab_sounds(other), "it has no sound 2");
         ask(&mut shell, other, play(1));
         assert!(shell.tab_sounds(other));
         assert_eq!(shell.sound_marker(), Some(false));
@@ -1491,12 +1501,15 @@ mod tests {
 
         // The page is left: its sounds go with it, and the next page's
         // play of the same id is a play of nothing.
-        shell.navigate_tab(tab, locking_page(&dir), true);
+        shell.navigate_tab(tab, quiet_page(&dir), true);
         assert!(!shell.tab_sounds(tab));
         settle(&mut shell, 1, TIMEOUT).unwrap();
         ask(&mut shell, tab, play(1));
         assert!(!shell.tab_sounds(tab));
         ask(&mut shell, tab, long(1));
+        ask(&mut shell, tab, play(1));
+        assert!(!shell.tab_sounds(tab), "the press was the page's before");
+        press_in_the_page(&mut shell);
         ask(&mut shell, tab, play(1));
         assert!(shell.tab_sounds(tab), "a new page, a new sound 1");
         shell.shutdown();
@@ -1741,7 +1754,6 @@ mod tests {
     /// a lock is not given without one (SPEC-E.2.7); a press it delivered
     /// counts for that page, and not for the next one in the tab.
     #[test]
-    #[ignore = "granskning 0051 fynd 1: the main process does not try the press (SPEC-F.2.5) before it plays, so a tab process that is taken over sounds without the user having pressed in the page; try it as the lock's is (SPEC-E.2.7), or rewrite SPEC-F.2.9"]
     fn review_0051_a_play_the_tab_forges_without_a_press_is_not_heard() {
         let dir = std::env::temp_dir().join(format!("vy-sound-forged-{}", std::process::id()));
         let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
@@ -1780,7 +1792,6 @@ mod tests {
     /// "ljud" for as long as the page is shown and the shell is woken
     /// four times a second to look again.
     #[test]
-    #[ignore = "granskning 0051 fynd 2: without a sound device (headless, macOS, a machine where none opens) nobody runs the mix, so a play never ends and the marker in the address field stays for good"]
     fn review_0051_a_play_ends_and_its_marker_goes_where_nothing_is_heard() {
         let dir = std::env::temp_dir().join(format!("vy-sound-mark-{}", std::process::id()));
         let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
@@ -1805,11 +1816,79 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// SPEC-F.2.8 (granskning 0051, fynd 7): the marker says "ljud" while
+    /// the shown page sounds and a moment after, so that it does not
+    /// blink with every short sound, and "tystad" for as long as the
+    /// user has the tab silenced, whether or not anything plays: the
+    /// way back to sound is always shown. A silent, silenced tab gives
+    /// the shell nothing to look at again.
+    #[test]
+    fn spec_f_2_8_the_marker_is_steady_and_a_silenced_tab_shows() {
+        use crate::shell::hid;
+        use vy_abi::modifier::CTRL;
+        let dir = std::env::temp_dir().join(format!("vy-sound-steady-{}", std::process::id()));
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab(Some(quiet_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        press_in_the_page(&mut shell);
+        let generation = shell.tab_generation(tab);
+        // A step every 400 ms, each a tenth of a second long.
+        ask_sound(&mut shell, tab, generation, a_sound(1, 0.1));
+        for _ in 0..4 {
+            ask_sound(&mut shell, tab, generation, a_play(1));
+            assert_eq!(shell.sound_marker(), Some(false));
+            for _ in 0..4 {
+                shell.advance_clock(100);
+                shell.poll();
+                assert_eq!(shell.sound_marker(), Some(false), "between two steps");
+            }
+        }
+        assert!(!shell.tab_sounds(tab), "the last step has ended");
+        // Still for a moment, and then no more.
+        shell.advance_clock(1_000);
+        shell.poll();
+        assert_eq!(shell.sound_marker(), Some(false));
+        shell.advance_clock(500);
+        shell.poll();
+        assert_eq!(shell.sound_marker(), None);
+        assert!(shell.poll_in().is_none());
+
+        // Silenced while nothing plays: the marker says so and stays.
+        assert!(shell.key(hid::M, true, CTRL, false));
+        shell.key(hid::M, false, CTRL, false);
+        assert_eq!(shell.sound_marker(), Some(true));
+        assert!(shell.poll_in().is_none(), "nothing that changes by itself");
+        shell.advance_clock(60_000);
+        shell.poll();
+        assert_eq!(shell.sound_marker(), Some(true));
+        shell.frame();
+        assert!(shell.layout().sound.is_some(), "drawn, to be clicked on");
+        // What it plays goes on unheard and ends; the marker is the same.
+        ask_sound(&mut shell, tab, generation, a_play(1));
+        assert!(shell.tab_sounds(tab));
+        assert_eq!(shell.sound_marker(), Some(true));
+        for _ in 0..8 {
+            shell.advance_clock(250);
+            shell.poll();
+        }
+        assert!(!shell.tab_sounds(tab));
+        assert_eq!(shell.sound_marker(), Some(true));
+        assert!(shell.poll_in().is_none());
+        // The tab stays silenced when its page is loaded anew, and the
+        // key lets it sound again.
+        shell.reload();
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.sound_marker(), Some(true));
+        assert!(shell.key(hid::M, true, CTRL, false));
+        assert_eq!(shell.sound_marker(), None);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// SPEC-F.2.8 (granskning 0051, fynd 8): Ctrl+M silences the tab or
     /// lets it sound again once for each time the key is pressed. A key
     /// held down repeats, and the repeats are not presses.
     #[test]
-    #[ignore = "granskning 0051 fynd 8: Ctrl+M held down toggles at every repeat of the key, so the tab ends silenced or not by chance"]
     fn review_0051_a_held_ctrl_m_toggles_once() {
         use crate::shell::hid;
         use vy_abi::modifier::CTRL;

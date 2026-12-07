@@ -23,17 +23,32 @@
 //! else is the same.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Samples a second of the mix, for each of its two channels.
 pub const RATE: u32 = 48_000;
 /// The most plays that sound at once for a tab (SPEC-F.2.6).
 pub const VOICES: usize = vy_abi::snd::MAX_VOICES as usize;
-/// The mix is this share of the device's full swing: the client's own
-/// loudness (SPEC-11.3.6). 32 plays at full strength clip; one does not
-/// come near.
+/// The client's own loudness (SPEC-11.3.6): one play at full strength is
+/// one part in this many of the device's full swing, and the sum of all
+/// that plays is held to the same. Two loud plays at once clip; neither
+/// alone does, and no page is louder than this however much it plays.
 const MASTER: i64 = 2;
+/// With nothing played for this many blocks, half a minute, the output
+/// is closed; the next play opens it again. A machine is not kept awake
+/// by a page that has fallen silent.
+const IDLE_BLOCKS: u32 = 3_000;
+/// An output that did not open, or that failed, is not tried again
+/// sooner than this, and for each time in a row it fails the wait is
+/// twice as long, up to `RETRY_MOST`.
+const RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+const RETRY_MOST: std::time::Duration = std::time::Duration::from_secs(300);
+/// What the client's log was last told of the output: nothing, that one
+/// is open, or that there is none. A line is written when it changes.
+const SAID_OPEN: u8 = 1;
+const SAID_NONE: u8 = 2;
 /// Frames mixed at a time: 10 ms.
 const BLOCK: usize = 480;
 
@@ -176,12 +191,14 @@ impl Mixer {
     }
 
     /// The tab that is shown in a window with the focus, or none. What
-    /// any other tab plays falls silent.
-    pub fn set_audible(&mut self, tab: Option<Tab>) {
-        if self.audible != tab {
+    /// any other tab plays falls silent. True when it was another.
+    pub fn set_audible(&mut self, tab: Option<Tab>) -> bool {
+        let other = self.audible != tab;
+        if other {
             self.audible = tab;
             self.voices.retain(|v| Some(v.tab) == tab);
         }
+        other
     }
 
     /// The user silences `tab` or lets it sound again (SPEC-F.2.8). What
@@ -214,10 +231,24 @@ impl Mixer {
         )
     }
 
+    /// Whether anything plays, of any tab.
+    pub fn busy(&self) -> bool {
+        !self.voices.is_empty()
+    }
+
+    /// Let `frames` of the mix go by unheard: what plays goes on and
+    /// ends as if it were heard (SPEC-F.2.8).
+    pub fn skip(&mut self, frames: u64) {
+        for v in self.voices.iter_mut() {
+            v.pos = v.pos.saturating_add(v.step.saturating_mul(frames));
+        }
+        self.voices.retain(|v| (v.pos >> 32) < v.pcm.len() as u64);
+    }
+
     /// The next `out.len() / 2` frames of the mix, left and right in
-    /// turn. Between two samples of a sound the mix goes straight; the
-    /// sum is this client's share of the full swing and is held to 16
-    /// bits (SPEC-11.3.6).
+    /// turn. Between two samples of a sound the mix goes straight; one
+    /// play at full strength is the client's own loudness, and the sum
+    /// is held to that (SPEC-11.3.6).
     pub fn mix(&mut self, out: &mut [i16]) {
         out.fill(0);
         let frames = out.len() / 2;
@@ -247,23 +278,37 @@ impl Mixer {
         }
         self.voices.retain(|v| (v.pos >> 32) < v.pcm.len() as u64);
         for (o, s) in out.iter_mut().zip(sum) {
-            *o = (s / (1000 * MASTER)).clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
+            *o = (s / (1000 * MASTER))
+                .clamp(i64::from(i16::MIN) / MASTER, i64::from(i16::MAX) / MASTER)
+                as i16;
         }
     }
 }
 
 /// The mixer and the thread that feeds the machine's output from it. The
-/// output is opened the first time something is to be heard, and not at
-/// all where nothing ever is (a test, a client without a window).
+/// output is opened when something is to be heard, closed when nothing
+/// has been for a while, and not opened at all where nothing ever is (a
+/// test, a client without a window).
 pub struct Audio {
     mixer: Arc<Mutex<Mixer>>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
-    /// The output was asked for once; whether or not it opened, it is
-    /// not asked for again.
-    tried: bool,
+    /// True from when an output is asked for until its thread has let
+    /// go of it: while it is, the thread takes the mix.
+    running: Arc<AtomicBool>,
+    /// The thread that last had the output ended because there was none
+    /// or it failed.
+    failed: Arc<AtomicBool>,
+    /// When the output was last asked for, and how long to wait from
+    /// then before asking again.
+    tried: Option<Instant>,
+    wait: Duration,
+    /// What the log was last told (`SAID_OPEN`, `SAID_NONE`).
+    said: Arc<AtomicU8>,
     /// False in clients that must stay silent whatever they are sent.
     device: bool,
+    /// The client's clock when the mix was last let go by unheard.
+    clock_ms: Option<i64>,
 }
 
 impl Audio {
@@ -274,8 +319,13 @@ impl Audio {
             mixer: Arc::new(Mutex::new(Mixer::new())),
             stop: Arc::new(AtomicBool::new(false)),
             thread: None,
-            tried: false,
+            running: Arc::new(AtomicBool::new(false)),
+            failed: Arc::new(AtomicBool::new(false)),
+            tried: None,
+            wait: Duration::ZERO,
+            said: Arc::new(AtomicU8::new(0)),
             device,
+            clock_ms: None,
         }
     }
 
@@ -285,42 +335,127 @@ impl Audio {
         f(&mut m)
     }
 
-    /// `tab` plays (see [`Mixer::play`]); the output is opened if this is
-    /// the first thing to be heard.
+    /// The client's clock is `now_ms`. Where no output takes the mix (no
+    /// device, none that opens, a system without one) the time since
+    /// the last call goes by for it here, so that a play ends when its
+    /// sound does whether or not anything is heard (SPEC-F.2.8).
+    pub fn run_to(&mut self, now_ms: i64) {
+        let since = self
+            .clock_ms
+            .map_or(0, |was| (now_ms - was).clamp(0, 60_000));
+        self.clock_ms = Some(now_ms);
+        if self.running.load(Ordering::Relaxed) {
+            return;
+        }
+        // An output that closed just as something began to play.
+        if self.with(|m| m.busy()) {
+            self.open();
+        }
+        if since > 0 && !self.running.load(Ordering::Relaxed) {
+            self.with(|m| m.skip(since as u64 * u64::from(RATE) / 1000));
+        }
+    }
+
+    /// `tab` plays (see [`Mixer::play`]); the output is opened if nothing
+    /// has it open.
     pub fn play(&mut self, tab: Tab, id: u32, left: i32, right: i32, pitch: i32) -> bool {
         let sounds = self.with(|m| m.play(tab, id, left, right, pitch));
-        if sounds && self.device && !self.tried {
-            self.tried = true;
-            let (mixer, stop) = (self.mixer.clone(), self.stop.clone());
-            self.thread = std::thread::Builder::new()
-                .name("vy-audio".into())
-                .spawn(move || output::run(&mixer, &stop))
-                .ok();
+        if sounds {
+            self.open();
         }
         sounds
+    }
+
+    /// Ask for the output, unless a thread has it, this client has none,
+    /// or it failed too recently.
+    fn open(&mut self) {
+        if !self.device || self.running.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Some(old) = self.thread.take() {
+            // It has let go of its output and ends.
+            let _ = old.join();
+            self.wait = wait_after(self.wait, self.failed.swap(false, Ordering::Relaxed));
+        }
+        if self.tried.is_some_and(|at| at.elapsed() < self.wait) {
+            return;
+        }
+        self.tried = Some(Instant::now());
+        self.running.store(true, Ordering::Relaxed);
+        let (mixer, stop) = (self.mixer.clone(), self.stop.clone());
+        let (running, failed, said) =
+            (self.running.clone(), self.failed.clone(), self.said.clone());
+        self.thread = std::thread::Builder::new()
+            .name("vy-audio".into())
+            .spawn(move || {
+                // What became of the output, for the client's log: a
+                // line when one opens and a line when there is none, and
+                // neither twice in a row.
+                let result = output::run(&mixer, &stop, &mut || {
+                    if said.swap(SAID_OPEN, Ordering::Relaxed) != SAID_OPEN {
+                        eprintln!("vy-shell: sound output open: {RATE} Hz, 2 channels, 16 bits");
+                    }
+                });
+                if let Err(why) = result {
+                    failed.store(true, Ordering::Relaxed);
+                    if said.swap(SAID_NONE, Ordering::Relaxed) != SAID_NONE {
+                        eprintln!("vy-shell: no sound output: {why}");
+                    }
+                }
+                running.store(false, Ordering::Relaxed);
+            })
+            .ok();
+        if self.thread.is_none() {
+            self.running.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// How long to wait before the output is asked for again, when the wait
+/// before the last try was `wait` and that try ended with `failed`: not
+/// at all after an output that was closed for being silent, five
+/// seconds after one that failed, and twice as long for each failure in
+/// a row, five minutes at most (SPEC-11.3.6).
+fn wait_after(wait: Duration, failed: bool) -> Duration {
+    if failed {
+        (wait * 2).clamp(RETRY, RETRY_MOST)
+    } else {
+        Duration::ZERO
     }
 }
 
 impl Drop for Audio {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // The thread sees `stop` within a block and closes its output.
+        // One that stands in a device that takes nothing is left there:
+        // the client is not kept from closing by its sound.
+        let until = Instant::now() + Duration::from_millis(500);
+        while self.running.load(Ordering::Relaxed) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            if !self.running.load(Ordering::Relaxed) {
+                let _ = t.join();
+            }
         }
     }
 }
 
-/// One block of the mix, as the bytes a device takes.
-fn block(mixer: &Mutex<Mixer>, out: &mut [i16; BLOCK * 2]) {
+/// One block of the mix, as the samples a device takes; false when
+/// nothing plays, and the block is silence.
+fn block(mixer: &Mutex<Mixer>, out: &mut [i16; BLOCK * 2]) -> bool {
     let mut m = mixer.lock().unwrap_or_else(|e| e.into_inner());
+    let busy = m.busy();
     m.mix(out);
+    busy
 }
 
 #[cfg(windows)]
 mod output {
     //! The wave output of Windows: a few buffers of 10 ms each, written
     //! again as the device hands them back.
-    use super::{block, Mixer, BLOCK, RATE};
+    use super::{block, Mixer, BLOCK, IDLE_BLOCKS, RATE};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
     use windows_sys::Win32::Media::Audio::{
@@ -333,7 +468,14 @@ mod output {
     /// before what the system adds.
     const BUFFERS: usize = 4;
 
-    pub fn run(mixer: &Mutex<Mixer>, stop: &AtomicBool) {
+    /// Feed the device from the mix until `stop`, until nothing has
+    /// played for a while (`Ok`), or until the device fails (`Err`, with
+    /// what it answered). `opened` is told once the device is open.
+    pub fn run(
+        mixer: &Mutex<Mixer>,
+        stop: &AtomicBool,
+        opened: &mut dyn FnMut(),
+    ) -> Result<(), String> {
         let format = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_PCM as u16,
             nChannels: 2,
@@ -346,9 +488,9 @@ mod output {
         let mut device: HWAVEOUT = core::ptr::null_mut();
         // SAFETY: `device` and `format` live across the call, which
         // writes the handle and reads the format; no callback is given.
-        let opened = unsafe { waveOutOpen(&mut device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) };
-        if opened != 0 || device.is_null() {
-            return;
+        let answer = unsafe { waveOutOpen(&mut device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) };
+        if answer != 0 || device.is_null() {
+            return Err(format!("waveOutOpen answered {answer}"));
         }
         let size = core::mem::size_of::<WAVEHDR>() as u32;
         // The samples and their headers stay where they are for as long
@@ -370,21 +512,28 @@ mod output {
                 })
             })
             .collect();
-        let mut out = [true; BUFFERS];
+        let mut result = Ok(());
+        let mut prepared = 0;
         for h in heads.iter_mut() {
             // SAFETY: the header and the buffer it points at are boxed
             // and outlive the device, which is closed before they drop.
-            if unsafe { waveOutPrepareHeader(device, &mut **h, size) } != 0 {
-                // SAFETY: the handle is the one opened above.
-                unsafe { waveOutClose(device) };
-                return;
+            let answer = unsafe { waveOutPrepareHeader(device, &mut **h, size) };
+            if answer != 0 {
+                result = Err(format!("waveOutPrepareHeader answered {answer}"));
+                break;
             }
+            prepared += 1;
         }
-        while !stop.load(Ordering::Relaxed) {
+        if result.is_ok() {
+            opened();
+        }
+        // A buffer is the mix's to fill before its first write and
+        // whenever the device says it is done with it.
+        let mut free = [true; BUFFERS];
+        let mut silent = 0u32;
+        while result.is_ok() && !stop.load(Ordering::Relaxed) && silent < IDLE_BLOCKS {
             let mut wrote = false;
             for k in 0..BUFFERS {
-                // A buffer is the page's to fill before its first write
-                // and whenever the device says it is done with it.
                 // The header is packed, so its field is read through a
                 // pointer and not a reference.
                 let head: *const WAVEHDR = &*heads[k];
@@ -392,41 +541,48 @@ mod output {
                 // sets flags in it, and a read of one of them at any
                 // moment is a whole value.
                 let flags = unsafe { core::ptr::addr_of!((*head).dwFlags).read_unaligned() };
-                let done = flags & WHDR_DONE != 0;
-                if !(out[k] || done) {
+                if !(free[k] || flags & WHDR_DONE != 0) {
                     continue;
                 }
-                out[k] = false;
-                block(mixer, &mut data[k]);
+                free[k] = false;
+                silent = if block(mixer, &mut data[k]) {
+                    0
+                } else {
+                    silent + 1
+                };
                 // SAFETY: as above; the buffer is not touched again
                 // until the device has set WHDR_DONE.
-                if unsafe { waveOutWrite(device, &mut *heads[k], size) } != 0 {
-                    out[k] = true;
-                } else {
-                    wrote = true;
+                let answer = unsafe { waveOutWrite(device, &mut *heads[k], size) };
+                if answer != 0 {
+                    // The device is gone: this output ends, and the next
+                    // play opens one anew.
+                    result = Err(format!("waveOutWrite answered {answer}"));
+                    break;
                 }
+                wrote = true;
             }
             if !wrote {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
         }
         // SAFETY: the handle is open; a reset hands every buffer back, so
-        // each header can be unprepared before the device is closed and
-        // the boxes dropped.
+        // each prepared header can be unprepared before the device is
+        // closed and the boxes dropped.
         unsafe {
             waveOutReset(device);
-            for h in heads.iter_mut() {
+            for h in heads.iter_mut().take(prepared) {
                 waveOutUnprepareHeader(device, &mut **h, size);
             }
             waveOutClose(device);
         }
+        result
     }
 }
 
 #[cfg(target_os = "linux")]
 mod output {
     //! ALSA, opened at run time: five functions of `libasound.so.2`.
-    use super::{block, Mixer, BLOCK, RATE};
+    use super::{block, Mixer, BLOCK, IDLE_BLOCKS, RATE};
     use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
@@ -437,6 +593,31 @@ mod output {
     type Writei = unsafe extern "C" fn(*mut c_void, *const c_void, c_ulong) -> c_long;
     type Recover = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> c_int;
     type Close = unsafe extern "C" fn(*mut c_void) -> c_int;
+    /// `snd_local_error_handler_t` and `snd_lib_error_set_local` of
+    /// `<alsa/error.h>`. The handler's last argument is a `va_list`,
+    /// which the Linux ABIs hand over as one pointer (an array on
+    /// x86-64, a struct by reference on aarch64); it is not read.
+    type Said = unsafe extern "C" fn(
+        *const c_char,
+        c_int,
+        *const c_char,
+        c_int,
+        *const c_char,
+        *mut c_void,
+    );
+    type SetLocal = unsafe extern "C" fn(Option<Said>) -> Option<Said>;
+
+    /// What ALSA has to say about a device that does not open: nothing
+    /// here. The client says it in one line of its own.
+    unsafe extern "C" fn unsaid(
+        _file: *const c_char,
+        _line: c_int,
+        _function: *const c_char,
+        _err: c_int,
+        _format: *const c_char,
+        _args: *mut c_void,
+    ) {
+    }
 
     /// `SND_PCM_STREAM_PLAYBACK`, `SND_PCM_FORMAT_S16_LE` and
     /// `SND_PCM_ACCESS_RW_INTERLEAVED` of `<alsa/pcm.h>`.
@@ -446,11 +627,18 @@ mod output {
     /// What the device may hold, in microseconds.
     const LATENCY_US: c_uint = 40_000;
 
-    pub fn run(mixer: &Mutex<Mixer>, stop: &AtomicBool) {
+    /// Feed the device from the mix until `stop`, until nothing has
+    /// played for a while (`Ok`), or until there is no device (`Err`,
+    /// with why). `opened` is told once the device is open.
+    pub fn run(
+        mixer: &Mutex<Mixer>,
+        stop: &AtomicBool,
+        opened: &mut dyn FnMut(),
+    ) -> Result<(), String> {
         // SAFETY: the name is a C string; a null handle is checked.
         let lib = unsafe { libc::dlopen(c"libasound.so.2".as_ptr(), libc::RTLD_NOW) };
         if lib.is_null() {
-            return;
+            return Err("libasound.so.2 is not there to be opened".into());
         }
         let sym = |name: &core::ffi::CStr| -> *mut c_void {
             // SAFETY: `lib` is an open library and the name a C string.
@@ -467,7 +655,7 @@ mod output {
             .iter()
             .any(|p| p.is_null())
         {
-            return;
+            return Err("libasound.so.2 lacks a function of ALSA's".into());
         }
         // SAFETY: each pointer is the address of the function of that
         // name in libasound, whose C signature is the type it is given
@@ -481,20 +669,40 @@ mod output {
                 core::mem::transmute::<*mut c_void, Close>(close),
             )
         };
+        // ALSA writes several lines of its own on stderr when no device
+        // opens. They are kept out for this thread, where the library
+        // has the function for it.
+        let local = sym(c"snd_lib_error_set_local");
+        if !local.is_null() {
+            // SAFETY: the address of `snd_lib_error_set_local`, whose C
+            // signature is `SetLocal`; `unsaid` has the signature it
+            // takes and lives for the process.
+            unsafe {
+                core::mem::transmute::<*mut c_void, SetLocal>(local)(Some(unsaid));
+            }
+        }
         let mut pcm: *mut c_void = core::ptr::null_mut();
         // SAFETY: `pcm` is written by the call; the name is a C string.
-        if unsafe { open(&mut pcm, c"default".as_ptr(), PLAYBACK, 0) } < 0 || pcm.is_null() {
-            return;
+        let answer = unsafe { open(&mut pcm, c"default".as_ptr(), PLAYBACK, 0) };
+        if answer < 0 || pcm.is_null() {
+            return Err(format!("snd_pcm_open answered {answer}"));
         }
         // SAFETY: `pcm` is the handle just opened.
-        if unsafe { params(pcm, S16_LE, INTERLEAVED, 2, RATE, 1, LATENCY_US) } < 0 {
+        let answer = unsafe { params(pcm, S16_LE, INTERLEAVED, 2, RATE, 1, LATENCY_US) };
+        if answer < 0 {
             // SAFETY: as above.
             unsafe { close(pcm) };
-            return;
+            return Err(format!("snd_pcm_set_params answered {answer}"));
         }
+        opened();
         let mut out = [0i16; BLOCK * 2];
-        while !stop.load(Ordering::Relaxed) {
-            block(mixer, &mut out);
+        let mut silent = 0u32;
+        while !stop.load(Ordering::Relaxed) && silent < IDLE_BLOCKS {
+            silent = if block(mixer, &mut out) {
+                0
+            } else {
+                silent + 1
+            };
             let mut left = BLOCK;
             while left > 0 {
                 let from = out[(BLOCK - left) * 2..].as_ptr().cast();
@@ -507,7 +715,7 @@ mod output {
                     if unsafe { recover(pcm, n as c_int, 1) } < 0 {
                         // SAFETY: as above.
                         unsafe { close(pcm) };
-                        return;
+                        return Err(format!("snd_pcm_writei answered {n}"));
                     }
                 } else {
                     left -= (n as usize).min(left);
@@ -516,6 +724,7 @@ mod output {
         }
         // SAFETY: `pcm` is open and not used after this.
         unsafe { close(pcm) };
+        Ok(())
     }
 }
 
@@ -526,12 +735,63 @@ mod output {
     use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
-    pub fn run(_mixer: &Mutex<Mixer>, _stop: &AtomicBool) {}
+    /// There is none.
+    pub fn run(
+        _mixer: &Mutex<Mixer>,
+        _stop: &AtomicBool,
+        _opened: &mut dyn FnMut(),
+    ) -> Result<(), String> {
+        Err("this system has none yet".into())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SPEC-11.3.6: an output that did not open or that failed is asked
+    /// for again no sooner than five seconds later, twice as long for
+    /// each time in a row, five minutes at most; one that was closed for
+    /// being silent is opened again at once, and a failure after it
+    /// starts from five seconds.
+    #[test]
+    fn spec_11_3_6_an_output_that_fails_is_tried_less_and_less_often() {
+        let s = Duration::from_secs;
+        let mut wait = Duration::ZERO;
+        let mut waits = Vec::new();
+        for _ in 0..9 {
+            wait = wait_after(wait, true);
+            waits.push(wait.as_secs());
+        }
+        assert_eq!(waits, [5, 10, 20, 40, 80, 160, 300, 300, 300]);
+        assert_eq!(wait_after(s(300), false), Duration::ZERO);
+        assert_eq!(wait_after(Duration::ZERO, true), s(5));
+        // Half a minute of blocks without a play closes an output.
+        assert_eq!(IDLE_BLOCKS as usize * BLOCK, 30 * RATE as usize);
+    }
+
+    /// SPEC-11.3.6, SPEC-F.2.8: with or without a sound device in the
+    /// machine, a play that is let through sounds until its sound ends
+    /// and then no longer. Where an output opens its thread takes the
+    /// mix; where none does (this is so in CI) the client's clock does.
+    /// Either way the client can be closed afterwards.
+    #[test]
+    fn spec_11_3_6_a_play_ends_with_or_without_an_output() {
+        let mut a = Audio::new(true);
+        a.with(|m| m.set_audible(Some(1)));
+        assert!(a.with(|m| m.add(1, 1, 48_000, &tone(4_800, 0))));
+        a.run_to(0);
+        assert!(a.play(1, 1, 1000, 1000, 1000));
+        let began = Instant::now();
+        let mut now = 0;
+        while a.with(|m| m.sounding(1)) {
+            assert!(began.elapsed() < Duration::from_secs(20), "0.1 s of sound");
+            std::thread::sleep(Duration::from_millis(20));
+            now += 20;
+            a.run_to(now);
+        }
+        drop(a);
+    }
 
     fn tone(n: usize, level: i16) -> Vec<u8> {
         (0..n).flat_map(|_| level.to_le_bytes()).collect()
@@ -640,7 +900,7 @@ mod tests {
     /// SPEC-11.3.6: the mix is half the device's swing for one play at
     /// full strength, goes straight between two samples, keeps left and
     /// right apart, plays a sound at its own rate and at the pitch asked
-    /// for, and stays within 16 bits however much plays.
+    /// for, and is held to that half however much plays.
     #[test]
     fn spec_11_3_6_the_mix_stays_in_range() {
         let mut m = Mixer::new();
@@ -663,17 +923,18 @@ mod tests {
         assert!(m.play(1, 1, 1000, 1000, 2000));
         let out = heard(&mut m, 4);
         assert_eq!(out[..8], [0, 0, 500, 500, 1000, 1000, 1500, 1500]);
-        // Everything at once, as loud as it gets: clipped, not wrapped.
+        // Everything at once, as loud as it gets: held to what one play
+        // at full strength is, not wrapped and not louder.
         assert!(m.add(1, 2, 48_000, &tone(480, i16::MAX)));
         assert!(m.add(1, 3, 48_000, &tone(480, i16::MIN)));
         for _ in 0..VOICES {
             assert!(m.play(1, 2, 1000, 1000, 1000));
         }
-        assert!(heard(&mut m, 480).iter().all(|s| *s == i16::MAX));
+        assert!(heard(&mut m, 480).iter().all(|s| *s == i16::MAX / 2));
         for _ in 0..VOICES {
             assert!(m.play(1, 3, 1000, 1000, 1000));
         }
-        assert!(heard(&mut m, 480).iter().all(|s| *s == i16::MIN));
+        assert!(heard(&mut m, 480).iter().all(|s| *s == i16::MIN / 2));
         // One play at full strength is half the swing.
         assert!(m.play(1, 2, 1000, 0, 1000));
         let out = heard(&mut m, 1);
@@ -803,7 +1064,6 @@ mod tests {
     /// 32". The mix holds one play to that, and the sum only to 16 bits:
     /// two plays at full strength are the device's full swing.
     #[test]
-    #[ignore = "granskning 0051 fynd 4: two plays at full strength are the device's full swing, not the client's half as the threat analysis says; hold the sum to the client's own loudness, or rewrite point 2 of the threat analysis and remove this test"]
     fn review_0051_the_sum_is_held_to_the_clients_own_loudness() {
         let own = i32::from(i16::MAX) / MASTER as i32;
         let mut m = Mixer::new();

@@ -70,6 +70,9 @@ pub const STORAGE_SAVE_MS: i64 = 1000;
 /// How often the shell looks whether the page whose marker says it
 /// sounds still does (SPEC-F.2.8).
 const SOUND_MARK_MS: i64 = 250;
+/// The marker of a page that sounds stays this long after its last
+/// sound ended, so that it does not blink with every step of a game.
+const SOUND_HOLD_MS: i64 = 1_500;
 
 /// How long after a touch a tab is asked for its page's storage, given
 /// what its last answer held (SPEC-9.5.4): [`STORAGE_SAVE_MS`], and as
@@ -273,6 +276,9 @@ struct Tab {
     /// the user or the client.
     lock_gesture_ms: Option<i64>,
     gesture_since_release: bool,
+    /// The shell has delivered a press to the page that is loaded now
+    /// (SPEC-F.2.5), so what the page plays may be heard (SPEC-F.2.9).
+    sound_pressed: bool,
     /// Clock reading at which the question now shown for this tab
     /// appeared, for arming its "Tillåt" or "Rensa" (`DIALOG_ARM_MS`).
     ask_since: Option<i64>,
@@ -390,6 +396,7 @@ impl Tab {
             under_min: false,
             gesture_ms: None,
             lock_gesture_ms: None,
+            sound_pressed: false,
             gesture_since_release: true,
             ask_since: None,
             clear_ask: false,
@@ -684,6 +691,12 @@ pub struct Shell {
     /// (SPEC-F.2.8), and when to look again whether it still does.
     sound_shown: Option<bool>,
     sound_check: i64,
+    /// The tab that last sounded while it was shown, and when: its
+    /// marker stays `SOUND_HOLD_MS` from then.
+    sound_last: Option<(TabId, i64)>,
+    /// The marker may change by itself (a sound ends, the hold runs
+    /// out), so it is looked at again at `sound_check`.
+    sound_live: bool,
     /// The window has the keyboard focus, as far as it has said.
     focused: bool,
     /// The left and the right Ctrl key are held, as far as the shell has
@@ -787,6 +800,8 @@ impl Shell {
             audio: crate::audio::Audio::new(device),
             sound_shown: None,
             sound_check: 0,
+            sound_last: None,
+            sound_live: false,
             focused: true,
             ctrl_keys: (false, false),
             hover: None,
@@ -1151,6 +1166,8 @@ impl Shell {
             return;
         };
         self.drop_lock(id);
+        // A tab that is closed is no longer one the user has silenced.
+        self.audio.with(|m| m.set_muted(u64::from(id), false));
         let mut tab = self.tabs.remove(index);
         retire_process(&mut tab, &mut self.retired, &self.reaper, grace_deadline());
         self.unpark();
@@ -1468,6 +1485,10 @@ impl Shell {
             Incoming::Tab(id, _, Inbound::Message(m)) => self.tab_message(id, m),
             Incoming::Tab(id, _, Inbound::Gone { error }) => {
                 let active = Some(id) == self.active_tab();
+                // Its page is gone with it: what it played falls silent
+                // and its sounds are let go (SPEC-F.2.6).
+                self.forget_sounds(id);
+                self.mark_sound();
                 if let Some(tab) = find_tab(&mut self.tabs, id) {
                     let status = tab
                         .conn
@@ -3313,12 +3334,17 @@ impl Shell {
     /// that can have changed, and before anything a tab asks is taken.
     fn hear(&mut self) {
         let heard = self.heard_tab().map(u64::from);
-        self.audio.with(|m| m.set_audible(heard));
+        if self.audio.with(|m| m.set_audible(heard)) {
+            // What sounded was cut off, not ended: its marker goes at
+            // once and is not held.
+            self.sound_last = None;
+        }
     }
 
     /// Tab `id`'s page asked something of sound (SPEC-F.2.9: tried again
     /// here, whatever the tab process says it is).
     fn sound(&mut self, id: TabId, sound: vy_runtime::Sound) {
+        self.audio.run_to(self.now_ms());
         self.hear();
         let tab = u64::from(id);
         match sound {
@@ -3342,23 +3368,54 @@ impl Shell {
                 right,
                 pitch,
             } => {
-                self.audio.play(tab, sound, left, right, pitch);
+                // The press is the shell's own knowledge: it delivered
+                // it, to the page that is loaded now. A tab process that
+                // says its page was pressed in is not taken at its word.
+                if self.tab(id).is_some_and(|t| t.sound_pressed) {
+                    self.audio.play(tab, sound, left, right, pitch);
+                } else if let Some(t) = self.tab_mut(id) {
+                    t.log(
+                        "[host] a play was not taken: nobody has pressed in the page (SPEC-F.2.9)"
+                            .into(),
+                    );
+                }
             }
         }
         self.mark_sound();
     }
 
-    /// Whether the shown tab sounds, for the marker (SPEC-F.2.8): drawn
-    /// anew when it changed, and looked at again a little later for as
-    /// long as it shows, since a sound ends without anyone being told.
+    /// The marker of the shown tab (SPEC-F.2.8): "tystad" for as long as
+    /// the user has it silenced, whether or not it plays anything, so
+    /// that the way back is always there; otherwise "ljud" while it
+    /// sounds and `SOUND_HOLD_MS` after. Drawn anew when it changed, and
+    /// looked at again a little later while it can change by itself: a
+    /// sound ends without anyone being told.
     fn mark_sound(&mut self) {
-        let tab = self.tabs.get(self.active).map(|t| u64::from(t.id));
-        let now = tab.and_then(|t| self.audio.with(|m| m.sounding(t).then(|| m.muted(t))));
-        if now != self.sound_shown {
-            self.sound_shown = now;
+        let now = self.now_ms();
+        let shown = self.tabs.get(self.active).map(|t| t.id);
+        let (sounds, silenced) = shown.map_or((false, false), |id| {
+            let t = u64::from(id);
+            self.audio.with(|m| (m.sounding(t), m.muted(t)))
+        });
+        if let (true, Some(id)) = (sounds, shown) {
+            self.sound_last = Some((id, now));
+        }
+        let lately = self
+            .sound_last
+            .is_some_and(|(id, at)| Some(id) == shown && now - at < SOUND_HOLD_MS);
+        let mark = if silenced {
+            Some(true)
+        } else if sounds || lately {
+            Some(false)
+        } else {
+            None
+        };
+        if mark != self.sound_shown {
+            self.sound_shown = mark;
             self.frame_dirty = true;
         }
-        self.sound_check = self.now_ms() + SOUND_MARK_MS;
+        self.sound_live = sounds || (lately && !silenced);
+        self.sound_check = now + SOUND_MARK_MS;
     }
 
     /// The user silences the shown tab or lets it sound again
@@ -3392,11 +3449,20 @@ impl Shell {
         self.audio.with(|m| m.sounding(u64::from(id)))
     }
 
+    /// Tab `id`'s page is gone: what it played falls silent, its sounds
+    /// are let go, and its marker is not held (SPEC-F.2.6).
+    fn forget_sounds(&mut self, id: TabId) {
+        self.audio.with(|m| m.forget(u64::from(id)));
+        if self.sound_last.is_some_and(|(tab, _)| tab == id) {
+            self.sound_last = None;
+        }
+    }
+
     /// The lock ends with its page: navigated away, reloaded, closed or
     /// stopped. No event: the instance is gone (SPEC-E.2.4). So do its
     /// sounds and what plays of them (SPEC-F.2.6).
     fn drop_lock(&mut self, id: TabId) {
-        self.audio.with(|m| m.forget(u64::from(id)));
+        self.forget_sounds(id);
         if self.lock == Some(id) {
             self.lock = None;
             self.lock_told = false;
@@ -3407,7 +3473,9 @@ impl Shell {
         // (SPEC-E.2.7).
         if let Some(tab) = self.tab_mut(id) {
             tab.lock_gesture_ms = None;
+            tab.sound_pressed = false;
         }
+        self.mark_sound();
     }
 
     /// True while the window is to hide and hold the pointer. Checked
@@ -3531,6 +3599,9 @@ impl Shell {
                 if kind == event::POINTER_DOWN || (kind == event::KEY_DOWN && c == 0) {
                     tab.lock_gesture_ms = Some(now);
                     tab.gesture_since_release = true;
+                    // And the press without which its page is not
+                    // heard (SPEC-F.2.5, SPEC-F.2.9).
+                    tab.sound_pressed = true;
                 }
             }
         }
@@ -3978,7 +4049,11 @@ impl Shell {
                     return true;
                 }
                 (hid::M, true, _) => {
-                    self.toggle_sound();
+                    // Once for each press: a key held down repeats, and
+                    // the repeats are the client's and do nothing.
+                    if !repeat {
+                        self.toggle_sound();
+                    }
                     return true;
                 }
                 (hid::LEFT, _, true) => {
@@ -4645,7 +4720,9 @@ impl Shell {
     /// window calls this when [`Shell::poll_in`] says it is due.
     pub fn poll(&mut self) {
         self.ask_for_storage();
-        if self.sound_shown.is_some() && self.now_ms() >= self.sound_check {
+        if self.sound_live && self.now_ms() >= self.sound_check {
+            // Where no output takes the mix, the clock does (SPEC-F.2.8).
+            self.audio.run_to(self.now_ms());
             self.hear();
             self.mark_sound();
         }
@@ -4685,9 +4762,9 @@ impl Shell {
             .filter(|t| !t.snapshot_asked)
             .filter_map(|t| t.save_at)
             .min();
-        // While the marker of a page that sounds shows, look again
+        // While the shown page sounds, or did a moment ago, look again
         // whether it still does (SPEC-F.2.8).
-        let sound = self.sound_shown.is_some().then_some(self.sound_check);
+        let sound = self.sound_live.then_some(self.sound_check);
         let at = [live, save, sound].into_iter().flatten().min()?;
         Some(std::time::Duration::from_millis(
             (at - self.now_ms()).max(0) as u64,
