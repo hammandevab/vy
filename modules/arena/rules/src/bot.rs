@@ -63,8 +63,8 @@ pub fn buy(s: &mut State, i: usize) {
         s.buy(i, item);
     }
     // With money over, the better of them take a grenade to throw
-    // where they last saw someone.
-    if s.fig[i].mind.skill >= 2 && s.fig[i].money >= 1_500 && s.below(2) == 0 {
+    // where they last saw someone; not in a room of easy bots.
+    if s.setup.bots > 0 && s.fig[i].mind.skill >= 2 && s.fig[i].money >= 1_500 && s.below(2) == 0 {
         s.buy(i, gear::NADE + nade::HE);
     }
 }
@@ -377,7 +377,9 @@ pub fn think(s: &mut State, i: usize) {
     let spots = s.nav.spots();
     // With a grenade and a foe just lost from sight, not too near and
     // not too far: it throws it there.
+    // (The easy ones do not: they carry none.)
     if !blind
+        && s.setup.bots > 0
         && f.nades[usize::from(nade::HE)] > 0
         && f.mind.lead_t > 0
         && (300..1_500).contains(&(now - f.mind.lead_t))

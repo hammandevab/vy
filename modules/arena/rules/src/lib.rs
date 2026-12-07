@@ -100,6 +100,10 @@ pub mod mode {
 /// A round of the zone game lasts this long, unless a zone is being
 /// taken when it ends: then it goes on until that is over.
 pub const ROUND_TIME_ZONES: i64 = 120_000;
+/// And no longer than this past its time: a zone taken from nothing is
+/// held within it, and two teams that take turns at the zones do not
+/// keep a round going for ever.
+pub const OVERTIME: i64 = 30_000;
 /// How long a zone must be held, in ms of holding.
 pub const HOLD: i32 = 25_000;
 /// The zones are looked at this often. A zone with attackers and no
@@ -715,6 +719,13 @@ impl State {
         }
     }
 
+    /// Both teams have members and nobody of either stands: the last of
+    /// each fell at once (to one grenade, say), and the round is
+    /// nobody's.
+    fn both_out(&self) -> bool {
+        (0..2u8).all(|t| self.standing(t) == 0 && self.members(t) > 0)
+    }
+
     /// The room's host: the person who has been here longest. A public
     /// room has none.
     pub fn host(&self) -> Option<usize> {
@@ -1121,18 +1132,25 @@ impl State {
                 let (att, def) = (self.attack, 1 - self.attack);
                 if self.zone.iter().any(|z| *z >= HOLD) {
                     self.end_round(att, 2);
+                } else if self.both_out() {
+                    self.end_round(NOBODY, 0);
                 } else if self.standing(def) == 0 && self.members(def) > 0 {
                     self.end_round(att, 0);
                 } else if self.standing(att) == 0 && self.members(att) > 0 {
                     self.end_round(def, 0);
-                } else if now >= self.phase_end && !self.zone_up.iter().any(|u| *u) {
-                    // The time is up and no zone is being taken.
+                } else if now >= self.phase_end
+                    && (!self.zone_up.iter().any(|u| *u) || now >= self.phase_end + OVERTIME)
+                {
+                    // The time is up and no zone is being taken, or one
+                    // has been for as long past the time as a round goes.
                     self.end_round(def, 1);
                 }
             }
             Phase::Play => {
                 let (a, b) = (self.standing(0), self.standing(1));
-                if a == 0 && self.members(0) > 0 {
+                if self.both_out() {
+                    self.end_round(NOBODY, 0);
+                } else if a == 0 && self.members(0) > 0 {
                     self.end_round(1, 0);
                 } else if b == 0 && self.members(1) > 0 {
                     self.end_round(0, 0);
@@ -1303,6 +1321,10 @@ impl State {
         let over = play && self.setup.mode == mode::ZONES && self.phase_end <= t;
         if self.phase_end != NEVER && !over {
             next = next.min(soonest(self.phase_end));
+        }
+        // And at the latest when it has gone on for as long as it may.
+        if over {
+            next = next.min(soonest(self.phase_end + OVERTIME));
         }
         if play && self.zone_at != NEVER {
             next = next.min(soonest(self.zone_at));
@@ -1799,13 +1821,37 @@ impl State {
 
     /// As [`State::join_with`]; with `public`, the first person makes
     /// the room a public one ([`State::public`]).
+    ///
+    /// A public room plays its game as everyone who asks for a public
+    /// room of that game expects it: every map in turn, bots that fill
+    /// the teams, at the level most people take; only the game is the
+    /// first one's choice. And one who asks for a public room is not let
+    /// into a room that is not public, or that plays another game: a
+    /// room made by hand under a public room's code, or with a page of
+    /// one's own, takes no one in who chose "play now" (the server says
+    /// the room is full, and the page asks for the next).
     pub fn join_as(&mut self, name: &[u8], setup: Option<Setup>, public: bool) -> Option<usize> {
-        if let (0, Some(setup)) = (self.people(), setup) {
-            self.setup = setup.clean();
-            self.public = public;
-            if self.setup.map != ANY_MAP {
-                self.map = self.setup.map;
+        let asked = setup.map(|s| {
+            let s = s.clean();
+            if public {
+                Setup {
+                    mode: s.mode,
+                    ..Setup::DEFAULT
+                }
+            } else {
+                s
             }
+        });
+        if self.people() == 0 {
+            if let Some(setup) = asked {
+                self.setup = setup;
+                self.public = public;
+                if self.setup.map != ANY_MAP {
+                    self.map = self.setup.map;
+                }
+            }
+        } else if public && !(self.public && asked.is_some_and(|s| s.mode == self.setup.mode)) {
+            return None;
         }
         let people = |s: &State, team: u8| {
             s.fig

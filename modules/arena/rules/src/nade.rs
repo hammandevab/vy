@@ -11,7 +11,7 @@ use crate::geo::{isqrt, Ground, M};
 use crate::shot::{self, V};
 use crate::trig::{self, ONE};
 use crate::weapons::{self, NONE};
-use crate::{bot, hap, State, SLOTS};
+use crate::{bot, hap, Phase, State, SLOTS};
 
 pub use crate::weapons::nade::*;
 
@@ -315,6 +315,23 @@ pub fn bursts(far: i64, armour: u8) -> (u8, u8) {
     }
 }
 
+/// Whether a grenade at `p` touches nothing: no solid, and not the map's
+/// edge. (The floor it may lie on.)
+fn free(ground: &Ground<'_>, p: (i64, i64, i64)) -> bool {
+    let r = i64::from(R);
+    let (hx, hy) = (i64::from(ground.hx) - r, i64::from(ground.hy) - r);
+    p.0.abs() < hx
+        && p.1.abs() < hy
+        && !ground.all().any(|s| {
+            p.0 > i64::from(s.x0) - r
+                && p.0 < i64::from(s.x1) + r
+                && p.1 > i64::from(s.y0) - r
+                && p.1 < i64::from(s.y1) + r
+                && p.2 > i64::from(s.z0) - r
+                && p.2 < i64::from(s.z1) + r
+        })
+}
+
 impl State {
     /// Figure `i` throws the grenade in its hand the way `yaw` and
     /// `pitch` say, and takes its weapon again.
@@ -336,7 +353,12 @@ impl State {
             eye.1 + i64::from(d.1) * reach / i64::from(ONE),
             eye.2 + i64::from(d.2) * reach / i64::from(ONE) - i64::from(M) / 10,
         );
-        let from = if shot::clear(&self.ground(), eye, hand) {
+        // And from the eye when the hand is so near something that the
+        // grenade would begin in touch with it: a flight is followed
+        // from outside what it meets (`step`), so one that began within
+        // a grenade's own size of a wall went through the wall.
+        let ground = self.ground();
+        let from = if shot::clear(&ground, eye, hand) && free(&ground, hand) {
             hand
         } else {
             eye
@@ -394,6 +416,10 @@ impl State {
             i64::from(n.p.2) + i64::from(M) / 4,
         );
         match n.kind {
+            // One that goes off when the round is decided harms nobody:
+            // the one who won it is not put out by what was thrown
+            // before, to begin the next round without weapons.
+            HE if self.phase != Phase::Play => {}
             HE => {
                 let by = usize::from(n.by);
                 for j in 0..SLOTS {

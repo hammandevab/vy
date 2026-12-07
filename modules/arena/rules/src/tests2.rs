@@ -222,14 +222,20 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
     let a = s.join_with(b"Ada", Some(zones)).unwrap();
     assert_eq!((s.setup, s.map), (zones, 2));
     assert_eq!(s.present(), SLOTS, "bots fill it");
-    // A public room plays what its first player asked for, and nobody
-    // in it changes that.
+    // A public room plays the game its first player asked for, as every
+    // public room of that game does (each map in turn, bots at the level
+    // most people take), and nobody in it changes that.
     {
         let mut p = State::new();
         p.open(9);
         let a = p.join_as(b"Ada", Some(zones), true).unwrap();
         assert!(p.public && p.host().is_none());
-        let before = (p.setup, p.matches);
+        let plain = Setup {
+            mode: mode::ZONES,
+            ..Setup::DEFAULT
+        };
+        assert_eq!(p.setup, plain, "not the map or the bots asked for");
+        let matches = p.matches;
         p.input(
             a,
             Input::Setup {
@@ -237,11 +243,21 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
                 setup: Setup::DEFAULT,
             },
         );
-        assert_eq!((p.setup, p.matches), before);
-        // The one who comes second does not make a room public.
-        let b = s.join_as(b"Bea", Some(zones), true).unwrap();
+        assert_eq!((p.setup, p.matches), (plain, matches));
+        // One who asks for a public room of the same game comes in; one
+        // who asks for one of another game does not (the server says the
+        // room is full, and the page asks for the next); one who asks
+        // for the room by its code, as a room of one's own, does.
+        assert!(p.join_as(b"Bo", Some(plain), true).is_some());
+        assert!(p.join_as(b"Cy", Some(Setup::DEFAULT), true).is_none());
+        assert!(p.join_as(b"Di", None, true).is_none());
+        assert!(p.join_as(b"Eli", Some(Setup::DEFAULT), false).is_some());
+        assert_eq!(p.setup, plain);
+        // And one who asks for a public room is not let into a room that
+        // is somebody's own, whatever it plays: a room made by hand under
+        // a public room's code takes nobody in who chose to play at once.
+        assert!(s.join_as(b"Bea", Some(zones), true).is_none());
         assert!(!s.public);
-        s.leave(b);
     }
     // The second one's wish is not the room's.
     let out = Setup {
@@ -559,6 +575,137 @@ fn lying(s: &mut State, kind: u8, by: usize, p: (i32, i32)) {
         step_at: i64::MAX,
         fuse: s.t + 1,
     };
+}
+
+/// A grenade that goes off when the round is decided harms nobody: the
+/// one who won the round is not put out by what was thrown before it
+/// ended, to begin the next without weapons (granskning 0052, fynd 9).
+#[test]
+fn a_grenade_that_goes_off_after_the_round_harms_nobody() {
+    let mut s = State::new();
+    s.open(8);
+    let setup = Setup {
+        map: 0,
+        fill: false,
+        ..Setup::DEFAULT
+    };
+    let a = s.join_with(b"Ett", Some(setup)).unwrap();
+    let b = s.join(b"Tva").unwrap();
+    s.advance(FREEZE + 500);
+    // One goes off at the feet of the one, far from the other, and the
+    // round is the other's.
+    let p = s.fig[b].pos(s.t);
+    s.fig[b].hp = 10;
+    lying(&mut s, nade::HE, a, p);
+    s.advance(s.t + 2);
+    assert!(!s.fig[b].alive && s.fig[a].alive);
+    assert_eq!((s.phase, s.winner), (Phase::RoundEnd, s.fig[a].team));
+    // Then one at the winner's own feet, thrown before: nothing.
+    let p = s.fig[a].pos(s.t);
+    let (hp, armour) = (s.fig[a].hp, s.fig[a].armour);
+    lying(&mut s, nade::HE, a, p);
+    s.advance(s.t + 2);
+    assert!(s.nades.iter().all(|n| n.kind == nade::FREE), "it went off");
+    assert!(s.fig[a].alive);
+    assert_eq!((s.fig[a].hp, s.fig[a].armour), (hp, armour));
+}
+
+/// A round of the zone game goes on past its time while a zone is being
+/// taken, but not for ever: two teams that take turns at the zones, so
+/// that one is always being taken and none is ever held, have the round
+/// ended for the defenders [`OVERTIME`] past its time (granskning 0052,
+/// fynd 9).
+#[test]
+fn a_zone_round_ends_when_its_overtime_is_out() {
+    let mut s = State::new();
+    s.open(5);
+    let setup = Setup {
+        mode: mode::ZONES,
+        map: 0,
+        fill: false,
+        ..Setup::DEFAULT
+    };
+    let a = s.join_with(b"Ett", Some(setup)).unwrap();
+    let b = s.join(b"Tva").unwrap();
+    s.advance(FREEZE + 500);
+    let (att, def) = if s.fig[a].team == s.attack {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    // The attacker stands in zone A; the defender stays away.
+    let zone = s.the_map().zones[0];
+    s.place(att, zone, 0);
+    let end = s.phase_end;
+    let mut t = s.t;
+    while s.phase == Phase::Play && t < end + OVERTIME + 5_000 {
+        t += 1_000;
+        s.advance(t);
+        // What the two of them would do by turns: the zone is taken all
+        // the time and never held.
+        if s.phase == Phase::Play {
+            s.zone[0] = s.zone[0].min(2_000);
+            assert!(s.fig[att].alive && s.fig[def].alive);
+        }
+        if t < end + OVERTIME {
+            assert_eq!(s.phase, Phase::Play, "at {t}, the time out at {end}");
+        }
+    }
+    assert_eq!(s.phase, Phase::RoundEnd);
+    assert_eq!(s.winner, s.fig[def].team, "the defenders' round");
+    assert!(s.t <= end + OVERTIME + 1_000, "{} past the time", s.t - end);
+    // And the engine ends it at the very millisecond the definition does.
+    let mut by_ticks = State::new();
+    by_ticks.open(5);
+    by_ticks.join_with(b"Ett", Some(setup)).unwrap();
+    by_ticks.join(b"Tva").unwrap();
+    let mut by_events = by_ticks.clone();
+    for s in [&mut by_ticks, &mut by_events] {
+        s.advance(FREEZE + 500);
+        let att = (0..SLOTS).find(|&i| s.fig[i].present && s.fig[i].team == s.attack);
+        s.place(att.unwrap(), zone, 0);
+    }
+    let until = by_ticks.phase_end + OVERTIME + 200;
+    let mut t = by_ticks.t;
+    while t < until {
+        t += 100;
+        for s in [&mut by_ticks, &mut by_events] {
+            if s.phase == Phase::Play {
+                s.zone[0] = s.zone[0].min(2_000);
+            }
+        }
+        by_ticks.advance_by_ticks(t);
+        by_events.advance(t);
+        assert_eq!(by_ticks, by_events, "at {t}");
+    }
+    assert_eq!(by_ticks.phase, Phase::RoundEnd);
+}
+
+/// In a room of easy bots no bot carries a grenade: they neither buy one
+/// nor throw one. (The others take one when they have money over.)
+#[test]
+fn easy_bots_carry_no_grenades() {
+    for (level, some) in [(0u8, false), (2, true)] {
+        let mut carried = false;
+        for seed in [3u64, 4, 5] {
+            let mut s = State::new();
+            s.open(seed);
+            let setup = Setup {
+                bots: level,
+                ..Setup::DEFAULT
+            };
+            let me = s.join_with(b"Prov", Some(setup)).unwrap();
+            let mut t = 0;
+            while t < 180_000 {
+                t += 250;
+                s.advance(t);
+                carried |= (0..SLOTS)
+                    .any(|i| i != me && s.fig[i].present && s.fig[i].nades.iter().any(|n| *n > 0));
+                carried |= s.nades.iter().any(|n| n.kind != nade::FREE);
+            }
+        }
+        assert_eq!(carried, some, "bots of level {level}");
+    }
 }
 
 /// A bursting grenade harms the other team and its thrower by how near
@@ -1005,7 +1152,6 @@ fn in_a_solid(ground: &geo::Ground<'_>, p: (i32, i32, i32)) -> bool {
 /// the thrower stands with the face to a high wall, from touching it to
 /// a step back, and throws straight at it.
 #[test]
-#[ignore = "granskning 0052, fynd 3: en granat kastad tätt intill en vägg går igenom den"]
 fn review_0052_a_grenade_thrown_with_the_face_to_a_wall_does_not_go_through_it() {
     let mut through = Vec::new();
     let mut throws = 0;
@@ -1265,7 +1411,6 @@ fn review_0052_the_engine_and_the_definition_agree_with_zones_and_grenades() {
 /// tick: nobody has won that round. (A round whose time runs out with as
 /// many standing on each side is nobody's, in the same rules.)
 #[test]
-#[ignore = "granskning 0052, fynd 6: båda lagen ute av samma granat, och det ena får rundan"]
 fn review_0052_a_round_both_teams_lose_at_once_is_nobody_s() {
     for thrower_team in 0..2u8 {
         let mut s = State::new();
