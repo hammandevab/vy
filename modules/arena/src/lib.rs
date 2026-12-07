@@ -1232,13 +1232,17 @@ impl Page {
             let r = self.shop_row(k);
             let cost = price(*item);
             let can = c.may_buy() && money >= cost;
+            // (Opaque and square, as the panel is: ten rows that are
+            // not cost the client three times the panel in a small
+            // window at two pixels to the page's one; granskning 0053,
+            // fynd 2.)
             f.rect(
                 r,
-                6.0,
+                0.0,
                 if can {
-                    Color::rgba(0x2A, 0x36, 0x50, 0xE0)
+                    Color::rgb(0x27, 0x32, 0x4A)
                 } else {
-                    Color::rgba(0x1A, 0x1E, 0x28, 0xC0)
+                    Color::rgb(0x18, 0x1C, 0x27)
                 },
             )?;
             let style = if can { self.s.read } else { self.s.dim };

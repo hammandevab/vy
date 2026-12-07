@@ -3479,7 +3479,6 @@ fn review_0053_the_rule_is_what_the_client_charged_for_cubes_too() {
 /// that is missing; but the reckoning is what everything else stands
 /// on, and it is to hold in the windows a player can make.
 #[test]
-#[ignore = "granskning 0053, fynd 1: i höga och i breda fönster kostar världen mer än sidan räknar med"]
 fn review_0053_the_world_costs_no_more_than_the_page_reckons_in_any_window() {
     use crate::three::{Eye, Shares};
     // The window, the client's pixels to one of the page's, and the

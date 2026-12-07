@@ -1254,12 +1254,18 @@ fn budget(pixels: f32) -> f32 {
 /// the map; a little more with the look raised or lowered, and a fifth
 /// more through the scope, where everything far off is four times as
 /// large. Measured from the dearest places of the three maps in 22
-/// windows (`docs/notes/arena-2.md`); the test
-/// `the_world_costs_what_it_is_reckoned_to_at_most` has the numbers.
+/// windows, and searched about two of them in five more by the review
+/// (`docs/notes/arena-3.md`, granskning 0053); the tests
+/// `the_world_costs_what_it_is_reckoned_to_at_most` and
+/// `review_0053_the_world_costs_no_more_than_the_page_reckons_in_any_window`
+/// have the numbers.
 fn world(eye: &Eye, scale: f32) -> f32 {
     let (w, h) = (2.0 * eye.centre[0], 2.0 * eye.centre[1]);
     let pixels = w * h * scale * scale;
-    let wide = 1.0 + 0.16 * (w / h.max(1.0) - 1.8).max(0.0);
+    // By the window's shape: more in one that is wide and low, and a
+    // little more in one that is tall and narrow.
+    let shape = w / h.max(1.0);
+    let wide = 1.0 + 0.175 * (shape - 1.8).max(0.0) + 0.06 * (1.3 - shape).max(0.0);
     let level = 30.5e6 + 16.3 * wide * pixels + 1.0e6 * (scale * scale - 1.0);
     // The way up and down a screen holds without the scope is 74
     // degrees (`Arena::eye`).
