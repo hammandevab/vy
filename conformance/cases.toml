@@ -4271,6 +4271,44 @@ events = [
 ]
 
 [[case]]
+name = "arena-1920x1080@1-roksex"                   # samma sex moln i ett större fönster, där världen tar mindre av bilden och bollarnas del är dubbelt så stor: varje moln ritas som det är
+module = "arena"
+width = 1920
+height = 1080
+scale = 1
+frames = 67
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 256, h = 256},
+  {path = "modules/arena/res/cobble.png", w = 256, h = 256},
+  {path = "modules/arena/res/sand.png", w = 256, h = 256},
+  {path = "modules/arena/res/concrete.png", w = 256, h = 256},
+  {path = "modules/arena/res/brick.png", w = 256, h = 256},
+  {path = "modules/arena/res/crate.png", w = 256, h = 256},
+  {path = "modules/arena/res/container.png", w = 256, h = 256},
+  {path = "modules/arena/res/sandstone.png", w = 256, h = 256},
+  {path = "modules/arena/res/plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/roof.png", w = 256, h = 256},
+  {path = "modules/arena/res/metal.png", w = 256, h = 256},
+  {path = "modules/arena/res/sky.png", w = 256, h = 256},
+  {path = "modules/arena/res/cloth.png", w = 256, h = 256},
+  {path = "modules/arena/res/wood.png", w = 256, h = 256},
+  {path = "modules/arena/res/paving.png", w = 256, h = 256},
+  {path = "modules/arena/res/house_plaster.png", w = 256, h = 256},
+  {path = "modules/arena/res/house_brick.png", w = 256, h = 256},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "0400282300000298b101000000000001000000ff010000ff01010000000000000002001e145a642823000028230000ffffffff0000000000000028230000000000000000000000000a0021064d657320383064642c01000005010000400000282300000048f4ff000000000000000000000000000000000000000000018705536b727576646496000000ff010197bf000057220000538d12009e8bfeff0000000000000000ccfe000076ff0000c0028306427269636b61646496000000ff010181400000f9210000a17febffa1cff3ff0000000000000000340100008a000000400387054b75676765646496000000ff0101f5bf0000ce220000cf880f00669bfbff0000000000000000ccfe000076ff0000c00483034e6974640064000000ff02016f240000ba220000a5b0ebff847efeff0000000000000000e800be00680056002405870442756c74646496000000ff01012eb6000026230000d2700f009c27f2ff803e000000000000d2fec4ff79ffe5ffb8068303566576646496000000ff0101b2ff000028230000f7eaeeffcc6d010000000000000000000000340100008a00000787054c61676572646496000000ff010107a00000da220000c00514006d770100000000000000000026ff26ff9eff9effa0088306537072696e74640064000000ff0201a10a0000c4220000b2a3eeff7a6d0100000000000000000057001f01270081000c098707466ac3a4646572646496000000ff010110a00000c02100002b8d1200a6feffff000000000000000026ff26ff9eff9effa0000600adf8ff00f40100002c0100581b00000852000000adf8ff000cfeff002c0100581b0000085200000018fcff00000000002c0100581b0000085200000018fcff00e80300002c0100581b0000085200000018fcff0095fcff002c0100581b0000085200000000000000000000002c0100581b00000852000001000000010000000005000000000000000000000000000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+  {kind = "key_down", code = 43, after_frames = 3},  # Tab: ställningen
+]
+
+[[case]]
 name = "arena-1280x800@1-kikare"                    # Ruinen (frö 1, 9 s) genom kikarsiktet från den plats och åt det håll där världen kostar mest att rita av 1 200 prövade, med blicken lite sänkt och ett rökmoln tjugofem meter bort: genom siktet har bollarna en mindre del
 module = "arena"
 width = 1280
