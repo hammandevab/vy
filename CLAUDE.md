@@ -14,7 +14,7 @@ och körs i en sandbox. Ingen HTML, ingen CSS, ingen JavaScript-motor.
    En klient som passerar sviten är en Vy-klient. Inget annat krävs eller räcker.
 3. **Koden** – får skrivas om helt så länge 1 och 2 är gröna.
 
-## ABI 1.0, 1.1 och 1.2 är frysta
+## ABI 1.0, 1.1, 1.2 och 1.3 är frysta
 
 Sedan M2 gäller SPEC-5.3.5: inget i SPEC §5, bilaga A eller bilaga C får ändras. `docs/ABI-1.0.md`
 genereras ur `vy-abi` och ett test fäller bygget om listningen glider. En ny import, event-typ eller
@@ -31,15 +31,16 @@ Sedan v0.5.0 gäller SPEC-E.1.2 för ABI 1.2 (SPEC bilaga E: muslåsningen, en i
 event-typer) på samma sätt; `docs/ABI-1.2.md` är låst till sin SHA-256. Klientens mått för
 musens rörelse står utanför bilagan och får ändras (SPEC-11.3.5), men meningen ska finnas kvar.
 
-Det frysta (§5, bilaga A, C, D och E) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
+Sedan v0.6.0 gäller SPEC-F.1.2 för ABI 1.3 (SPEC bilaga F: ljud, tre importer, och tangenter med
+Ctrl medan musen är låst) på samma sätt; `docs/ABI-1.3.md` är låst till sin SHA-256. Klientens
+mått för ljudet och för tangenterna kring låset står utanför bilagan och får ändras (SPEC-9.3.5,
+SPEC-11.3.6, SPEC-11.3.7), men meningarna ska finnas kvar.
+
+Det frysta (§5, bilaga A, C, D, E och F) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
 i sin helhet och för varje numrerad mening och tabell, och ett test som fäller bygget när en rad i
 en fryst del ändras, kommer till eller försvinner. Ändra aldrig en rad i den filen. Det en senare
-minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D och 1.2 i bilaga E.
-
-ABI 1.3 (SPEC bilaga F: ljud, tre importer) är under arbete. `docs/ABI-1.3.md` följer `vy-abi`
-och är inte låst, och bilagan får ändras tills ägaren har lyssnat på ett provbygge och fryser den.
-Arena kräver 1.3 på den grenen; den publika sajten visar bara sidor för släppta ABI-versioner
-(`tools/publish_site.sh`).
+minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D, 1.2 i bilaga E och 1.3 i
+bilaga F. Den publika sajten visar bara sidor för släppta ABI-versioner (`tools/publish_site.sh`).
 
 En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilaga, med ett
 `spec:`-commit som ändrar statusraden i `SPEC.md`. **Ingen klient släpps före det**

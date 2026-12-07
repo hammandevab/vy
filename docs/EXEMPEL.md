@@ -52,7 +52,8 @@ startar och vilken adress sidan är signerad att nå, och `http://localhost:8080
 visar i en webbläsare hur många rum och spelare den har.
 
 Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d`, `tassar` och referenssidan `sprites`) är med på
-sajten sedan v0.4.0, den första klient som har 1.1, och `arena`, som kräver ABI 1.2, sedan v0.5.0.
+sajten sedan v0.4.0, den första klient som har 1.1, och `arena` sedan v0.5.0; sedan v0.6.0 kräver
+`arena` ABI 1.3, för ljudet.
 En äldre klient visar deras reservtext. Ett
 paket går också att bygga själv och öppna som en fil:
 
@@ -778,7 +779,7 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   och armarna följer siktet och händerna håller vapnet, en träff rycker till i den, och den som
   slås ut faller baklänges.
 
-**Ljudet** (ABI 1.3, under arbete). Sidan räknar fram sina 22 ljud när den börjar, ett per frame
+**Ljudet** (ABI 1.3). Sidan räknar fram sina 22 ljud när den börjar, ett per frame
 efter den första banans modeller (`sound.rs`): ett skott per vapen (en smäll, en kropp, en duns
 och ett eko av brus och toner), steg, hopp och landning, omladdning, träff, huvudskott, att bli
 träffad, klick, köp och rundans början och slut. Det som händer blir något att höra

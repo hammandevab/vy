@@ -688,7 +688,7 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   en tangent som trycks ned (inte när den släpps); svaret kommer som `Event::PointerLock`, och
   medan musen är låst kommer rörelsen som `Event::PointerDelta`, en summa före varje frame. Escape släpper alltid.
   `pointer_lock(false)` släpper. En sida som låser musen ska ha `"abi": "1.2"` i manifestet.
-- Ljud (ABI 1.3, under arbete: ingen släppt klient har det än; ingen capability):
+- Ljud (ABI 1.3, i klienten från v0.6.0; ingen capability):
   `vy_sdk::snd::sample(&pcm, rate) -> SoundId` gör ett ljud av en kanal `i16`-prover som sidan
   själv räknat fram, `snd::play(id, left, right, pitch)` spelar det en gång (styrka 0–1 per kanal,
   takt 0,25–4), `snd::drop_sound(id)` släpper det. Inget hörs före ett tryck i sidan

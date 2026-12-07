@@ -221,7 +221,7 @@ släpper alltid låset och når aldrig sidan. `why` säger varför låset släpp
 `UNSUPPORTED` att klienten inte kan låsa musen alls. `pointer_lock(false)` släpper det. En sida som anropar `pointer_lock`
 kräver ABI 1.2, så dess manifest ska ange `"abi": "1.2"`. `modules/arena` är ett exempel.
 
-### Ljud (ABI 1.3, under arbete)
+### Ljud (ABI 1.3)
 
 En sida kan låta (SPEC bilaga F). Den gör sina ljud själv: räknar fram dem eller avkodar dem i
 modulen, lämnar vart och ett till Vy en gång och spelar det hur ofta som helst. Klienten har ingen
@@ -249,7 +249,9 @@ adressfältet), en flik utan fokus och en klient utan ljudenhet får samma svar 
 `snd_sample` kostar 4 bränsle per byte, så gör långa ljud i en egen frame, ett i taget.
 `modules/arena/src/sound.rs` räknar fram ett spels alla ljud och spelar dem där de händer.
 
-ABI 1.3 är under arbete: ingen släppt klient har det, och manifestet ska ange `"abi": "1.3"`.
+ABI 1.3 finns i klienten från v0.6.0, och manifestet ska ange `"abi": "1.3"`. Samma version ger
+sidan tangenterna med Ctrl medan musen är låst (SPEC-F.3.1): ett spel kan ha duck på Ctrl utan att
+Ctrl+W stänger fliken.
 
 ## 5. Determinism
 

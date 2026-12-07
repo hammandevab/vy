@@ -1,11 +1,10 @@
 # Vy ABI 1.3 – tillägg till 1.2
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.3`; testet \
-`spec_f_1_1_abi_1_3_listing` i `vy-cli` fallerar när filen avviker från \
+`spec_f_1_2_abi_1_3_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
 konstanterna. Allt i `docs/ABI-1.0.md`, `docs/ABI-1.1.md` och `docs/ABI-1.2.md` gäller \
-oförändrat; det här är det 1.3 lägger till. ABI 1.3 är under arbete: listningen \
-följer `vy-abi` tills bilagan fryses (SPEC-F.1.2). Normativ text står i `SPEC.md` \
-bilaga F; detta är registret.
+oförändrat; det här är det 1.3 lägger till. ABI 1.3 är fryst sedan v0.6.0 \
+(SPEC-F.1.2). Normativ text står i `SPEC.md` bilaga F; detta är registret.
 
 - ABI-version: 1.3 (`abi_version()` returnerar 103; `vy_init` får `abi_minor` 3).
 

@@ -296,8 +296,9 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 }
 
 /// A site holds the pages a released client opens: every draft but
-/// Studio, since v0.4.0 those for ABI 1.1 too (SPEC-D.1.2), and since
-/// v0.5.0 Arena, for ABI 1.2 (SPEC-E.1.2).
+/// Studio, since v0.4.0 those for ABI 1.1 too (SPEC-D.1.2), since
+/// v0.5.0 those for ABI 1.2 (SPEC-E.1.2), and since v0.6.0 Arena, which
+/// sounds, for ABI 1.3 (SPEC-F.1.2).
 /// `tools/publish_site.sh` leaves out a draft that needs an ABI no
 /// released client has unless `VY_SITE_AHEAD` names it, and refuses a
 /// name that is not such a draft before it builds anything; today there
@@ -327,8 +328,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         )
     };
     // The drafts, by the ABI they need.
-    let (mut first, mut second, mut third, mut fourth) =
-        (Vec::new(), Vec::new(), Vec::<String>::new(), Vec::new());
+    let (mut first, mut second, mut third) = (Vec::new(), Vec::new(), Vec::new());
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
@@ -340,22 +340,17 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             first.push(name);
         } else if draft.contains("\"abi\": \"1.1\"") {
             second.push(name);
-        } else if draft.contains("\"abi\": \"1.2\"") {
-            third.push(name);
         } else {
+            // No draft is for 1.2 alone any more: Arena, the page 1.2
+            // came with, sounds since 1.3.
             assert!(draft.contains("\"abi\": \"1.3\""), "{name}");
-            fourth.push(name);
+            third.push(name);
         }
     }
     second.sort();
     assert_eq!(first.len(), 20, "{first:?}");
     assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
-    // ABI 1.3 is under work (SPEC-F.1.2): Arena, which sounds, needs it,
-    // and no released client has it. In the commit that freezes 1.3 the
-    // script's list of released versions gets it and Arena is on the
-    // site again, as it was with 1.2.
-    assert!(third.is_empty(), "{third:?}");
-    assert_eq!(fourth, ["arena"]);
+    assert_eq!(third, ["arena"]);
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
         (1, 3),
@@ -367,32 +362,18 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     let (ok, names, said) = list(None);
     assert!(ok, "{said}");
     assert_eq!(names, all, "a site holds what a released client opens");
-    assert_eq!(
-        said.lines()
-            .filter(|l| l.starts_with("not on the site"))
-            .collect::<Vec<_>>(),
-        ["not on the site: arena needs ABI 1.3"],
-        "{said}"
-    );
-    // Named, the page that is ahead is on the site: one for a client
-    // that is not released, like a test build's.
-    let (ok, names, said) = list(Some("arena"));
-    assert!(ok, "{said}");
-    let mut with_arena = all.clone();
-    with_arena.push("arena".to_string());
-    with_arena.sort();
-    assert_eq!(names, with_arena);
+    assert!(!said.contains("not on the site"), "{said}");
 
-    // No other name is taken: not one of the pages for 1.1, not a
-    // misspelt one, not a page every client opens and not the one that
-    // is only run locally.
+    // No draft is ahead of its release, so no name is taken: not one of
+    // the pages for 1.1 or 1.3, not a misspelt one, not a page every client
+    // opens and not the one that is only run locally.
     for wrong in [
         "tassar",
+        "arena",
         "tasar",
         "hello",
         "studio",
         "hopp3d hello",
-        "arena tasar",
     ] {
         let (ok, _, said) = list(Some(wrong));
         assert!(!ok, "VY_SITE_AHEAD={wrong} was taken");
@@ -550,7 +531,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
 /// 1000, Arena's at 6 and every other at the first. Arena, the page with
 /// a server of its own, is fitted to the site's origin and gets its room
 /// module beside its package; no other page does. A draft for an ABI no released
-/// client has (here one made up for 1.3) is left out unless it is named,
+/// client has (here one made up for 1.4) is left out unless it is named,
 /// and a wrong name stops the script before a tool is called (granskning
 /// 0044:1).
 #[test]
@@ -595,12 +576,12 @@ fn the_site_script_publishes_what_it_lists() {
     std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
     // Left behind by a page that has no room module any more.
     std::fs::write(dir.join("target/rooms/hello.wasm"), b"old rules").unwrap();
-    // A page ahead of its release: hello under a manifest that says 1.3.
+    // A page ahead of its release: hello under a manifest that says 1.4.
     let hello = std::fs::read_to_string(dir.join("conformance/manifests/hello.json")).unwrap();
     assert!(hello.contains("\"abi\": \"1.0\""));
     std::fs::write(
         dir.join("conformance/manifests/framtid.json"),
-        hello.replace("\"abi\": \"1.0\"", "\"abi\": \"1.3\""),
+        hello.replace("\"abi\": \"1.0\"", "\"abi\": \"1.4\""),
     )
     .unwrap();
     // `vy-publish`: a key, a public key, and for `build` an empty package
@@ -719,47 +700,30 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         all
     };
 
-    // While ABI 1.3 is under work (SPEC-F.1.2) Arena is ahead of its
-    // release, as `framtid` is: unnamed it is not on the site, and
-    // neither is its room module. The runs below that are about a page
-    // with a server of its own name it. In the commit that freezes 1.3
-    // Arena is on every site again and they name `framtid` alone.
     let (ok, packages, log) = site(None, "out-plain");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
-    assert_eq!(packages.len(), 24);
+    assert_eq!(packages.len(), 25);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
-    assert!(!packages.contains(&"arena".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 24, "a preview of each");
+    assert_eq!(shots.len(), 25, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
-    assert!(origins(&log).is_empty(), "no page with a server of its own");
-    assert!(room_modules("out-plain").is_empty());
-
-    // With nothing said of where, a site is for the server `vy-serve`
-    // starts here.
-    let (ok, packages, log) = site(Some("arena"), "out-local");
-    assert!(ok, "{log}");
-    assert_eq!(packages.len(), 25);
+    // With nothing said, a site is for the server `vy-serve` starts here.
     assert_eq!(
         origins(&log),
         [("arena".to_string(), "http://localhost:8080".to_string())]
     );
-    assert_eq!(room_modules("out-local"), ["arena.room.wasm"]);
+    assert_eq!(room_modules("out-plain"), ["arena.room.wasm"]);
     assert_eq!(
-        std::fs::read(dir.join("out-local/arena.room.wasm")).unwrap(),
+        std::fs::read(dir.join("out-plain/arena.room.wasm")).unwrap(),
         b"the rules"
     );
 
-    let (ok, packages, log) = site(Some("framtid arena"), "out-ahead");
+    let (ok, packages, log) = site(Some("framtid"), "out-ahead");
     assert!(ok, "{log}");
-    assert_eq!(
-        packages,
-        listed(Some("framtid arena")),
-        "named: built and listed"
-    );
+    assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
     assert!(packages.contains(&"framtid".to_string()) && packages.len() == 26);
     let shots = previews(&log);
     assert_eq!(shots.len(), 26, "a preview of each");
@@ -778,7 +742,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         bash.args(["tools/publish_site.sh", out])
             .env("VY_SITE_PREBUILT", "1")
             .env("VY_SITE_ROOMS", rooms)
-            .env("VY_SITE_AHEAD", "arena")
+            .env_remove("VY_SITE_AHEAD")
             .env_remove("VY_SITE_ORIGIN")
             .current_dir(&dir);
         bash.output().unwrap().status.success()
@@ -792,7 +756,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     // A room module that is not built stops the script: a page is not
     // published without the rules it asks for.
     std::fs::remove_file(dir.join("target/rooms/arena.wasm")).unwrap();
-    let (ok, _, _) = site(Some("arena"), "out-unbuilt");
+    let (ok, _, _) = site(None, "out-unbuilt");
     assert!(!ok, "a site was published without Arena's room module");
     assert!(!dir.join("out-unbuilt/arena.room.wasm").exists());
     assert!(

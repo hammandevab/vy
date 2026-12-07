@@ -1,8 +1,8 @@
 # Multiplayer: rum och en motor utan tick
 
 **Status:** byggt som ett första steg, och rummen är inte normativa. Arena i förstaperson kräver
-ABI 1.2, muslåsningen (`SPEC.md` bilaga E), som är fryst sedan v0.5.0; Vy 0.5.0 eller senare
-spelar den. Rummen finns i
+muslåsningen (ABI 1.2, `SPEC.md` bilaga E, fryst sedan v0.5.0) och sedan den fick ljud ABI 1.3
+(bilaga F, fryst sedan v0.6.0); Vy 0.6.0 eller senare spelar den. Rummen finns i
 `crates/vy-room` och `vy-serve`, reglerna och sidan i `modules/arena`, hotanalysen i
 `docs/reviews/hotanalys-rum.md` och byggagentens noteringar i `docs/notes/multiplayer.md`. Vad som
 ska bli normativ text avgör ägaren när han har spelat (sist på sidan).
