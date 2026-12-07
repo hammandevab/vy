@@ -1307,6 +1307,84 @@ fn review_0052_a_grenade_thrown_at_a_wall_from_a_step_back_comes_back_from_it() 
     );
 }
 
+/// After the mending of finding 3 (the grenade begins at the eye when
+/// the hand is within its own size of something): thrown from beside
+/// every solid of every map, from touching it to a hand's width away,
+/// towards it straight and aslant, level, up and down, no grenade is
+/// ever in a solid or outside the map.
+#[test]
+fn review_0052_no_throw_from_beside_any_solid_ends_up_in_one() {
+    let (mut throws, mut from_eye) = (0u32, 0u32);
+    for map in 0..maps::MAPS.len() as u8 {
+        let mut s = State::new();
+        s.open(31);
+        let setup = Setup {
+            map,
+            fill: false,
+            ..Setup::DEFAULT
+        };
+        let me = s.join_with(b"Prov", Some(setup)).unwrap();
+        s.advance(FREEZE + 100);
+        let ground = s.ground();
+        let m = s.the_map();
+        let solids: Vec<geo::Solid> = ground.all().collect();
+        for w in &solids {
+            // Before each of its four sides, at three places along it;
+            // the way that faces the side is `to`.
+            let (mx, my) = ((w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2);
+            for (side, to) in [(0, 16_384u16), (1, 49_152), (2, 0), (3, 32_768)] {
+                for along in [-1, 0, 1] {
+                    for back in [0, 1, M / 50, M / 10] {
+                        let off = geo::FIGURE + back;
+                        let p = match side {
+                            0 => (w.x0 - off, my + along * (w.y1 - w.y0) / 3),
+                            1 => (w.x1 + off, my + along * (w.y1 - w.y0) / 3),
+                            2 => (mx + along * (w.x1 - w.x0) / 3, w.y0 - off),
+                            _ => (mx + along * (w.x1 - w.x0) / 3, w.y1 + off),
+                        };
+                        if !ground.fits(p, 0, geo::STAND) || ground.support(p, 0) != 0 {
+                            continue;
+                        }
+                        for turn in [0i32, 3_600, -8_000, 12_700] {
+                            for pitch in [0i16, -3_000, 7_000] {
+                                let yaw = (i32::from(to) + turn) as u16;
+                                s.place(me, p, yaw);
+                                s.fig[me].nades = [1, 1, 1];
+                                s.fig[me].hand = nade::SLOT + nade::FLASH;
+                                s.nades = [Nade::NONE; nade::NADES];
+                                s.throw(me, yaw, pitch);
+                                let n = s.nades.iter().find(|n| n.kind != nade::FREE).copied();
+                                let mut n = n.expect("thrown");
+                                throws += 1;
+                                from_eye += u32::from(n.p.0 == p.0 && n.p.1 == p.1);
+                                for beat in 0..(nade::FUSE / nade::BEAT) {
+                                    let lies = nade::step(&ground, &mut n.p, &mut n.v);
+                                    assert!(
+                                        !in_a_solid(&ground, n.p)
+                                            && n.p.0.abs() <= m.hx
+                                            && n.p.1.abs() <= m.hy
+                                            && n.p.2 >= nade::R - 1,
+                                        "{}: from {p:?} ({} mm from touching), yaw {yaw}, \
+                                         pitch {pitch}: at {:?} after {beat} beats",
+                                        m.name,
+                                        back * 1000 / M,
+                                        n.p
+                                    );
+                                    if lies {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{throws} throws, {from_eye} of them from the eye");
+    assert!(throws > 100_000 && from_eye > 10_000, "{throws} {from_eye}");
+}
+
 /// The engine and the definition agree with the zone game on and
 /// grenades of every kind in the air: the same inputs through `advance`
 /// and through one `tick` a millisecond give the same room, field for
@@ -1456,15 +1534,18 @@ fn review_0052_a_round_both_teams_lose_at_once_is_nobody_s() {
 ///   of the attackers loses [`ZONE_DRAIN`], and [`ZONE_RETAKE`] with a
 ///   defender in it; never under nothing;
 /// - a zone held for [`HOLD`] gives the attackers the round at that
-///   beat; a side put out has lost at the next tick; when the time is up
-///   the defenders have it, at once or at the first look at the zones
-///   that finds none being taken;
+///   beat; a side put out has lost at the next tick, and when both are
+///   put out at once the round is nobody's; when the time is up the
+///   defenders have it, at once or at the first look at the zones that
+///   finds none being taken, and [`OVERTIME`] past the time whatever
+///   the zones say;
 /// - the sides attack in turn, the winners get [`WIN_MONEY`] and the
 ///   losers [`LOSS_MONEY`] and [`LOSS_STEP`] more for each round lost in
 ///   a row before, up to [`LOSS_MAX`].
 #[test]
 fn review_0052_the_zone_game_goes_as_its_rule_says() {
     let (mut by_zone, mut by_time, mut by_out, mut over_time, mut both) = (0, 0, 0, 0, 0);
+    let (mut capped, mut nobodys) = (0, 0);
     for seed in 0..12u64 {
         let map = (seed % 3) as u8;
         let mut s = State::new();
@@ -1497,6 +1578,10 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
         // it is a round where many are put out.
         let mut keen = [3u64, 3];
         let mut rough = false;
+        // A round in which the two sides take turns at the zones, so
+        // that one is always being taken and none is ever held: the zone
+        // the attacker of the two stands in, if it is such a round.
+        let mut relay: Option<usize> = None;
         let mut now = s.t;
         while s.matches < 4 && now < 3_600_000 {
             now += dice.between(20, 700);
@@ -1504,7 +1589,7 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
             if dice.below(6) == 0 && beat != i64::MAX {
                 now = beat - 1 + dice.between(0, 2);
             }
-            if dice.below(9) == 0 && s.phase == Phase::Play {
+            if dice.below(9) == 0 && s.phase == Phase::Play && relay.is_none() {
                 now = now.max(s.phase_end - 300 + dice.between(0, 600));
             }
             now = now.max(s.t + 1);
@@ -1549,11 +1634,13 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
                     }
                     ended = if zone.iter().any(|z| *z >= HOLD) {
                         Some((t, att, 2))
+                    } else if !standing(att) && !standing(1 - att) {
+                        Some((t, NOBODY, 0))
                     } else if !standing(1 - att) {
                         Some((t, att, 0))
                     } else if !standing(att) {
                         Some((t, 1 - att, 0))
-                    } else if t >= end && !up[0] && !up[1] {
+                    } else if t >= end && ((!up[0] && !up[1]) || t >= end + OVERTIME) {
                         Some((t, 1 - att, 1))
                     } else {
                         None
@@ -1587,6 +1674,8 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
                 end = s.round_t0 + FREEZE + ROUND_TIME_ZONES;
                 keen = [1 + dice.below(8), 1 + dice.below(8)];
                 rough = dice.below(3) == 0;
+                relay = (dice.below(6) == 0).then_some(0);
+                rough &= relay.is_none();
                 // The attackers stand at the first end and the defenders
                 // at the second, where the zones are.
                 for &i in &who {
@@ -1615,8 +1704,13 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
                         by_out += u32::from(why == 0);
                         over_time += u32::from(t > end);
                         both += u32::from(zone[0] >= HOLD && zone[1] >= HOLD);
-                        // The score and the money.
-                        score[usize::from(winner)] += 1;
+                        capped += u32::from(t == end + OVERTIME && (up[0] || up[1]));
+                        nobodys += u32::from(winner == NOBODY);
+                        // The score and the money: a round that is
+                        // nobody's is lost by both.
+                        if winner != NOBODY {
+                            score[usize::from(winner)] += 1;
+                        }
                         assert_eq!(s.score, score, "seed {seed}");
                         for (k, &i) in who.iter().enumerate() {
                             let team = s.fig[i].team;
@@ -1628,20 +1722,52 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
                             money[k] = (money[k] + pay).min(MAX_MONEY);
                             assert_eq!(s.fig[i].money, money[k], "seed {seed}: figure {i}");
                         }
-                        streak[usize::from(winner)] = 0;
-                        streak[usize::from(1 - winner)] += 1;
+                        for team in 0..2u8 {
+                            if team == winner {
+                                streak[usize::from(team)] = 0;
+                            } else {
+                                streak[usize::from(team)] += 1;
+                            }
+                        }
                         beat = i64::MAX;
                     }
                     None => {
                         assert_eq!(s.phase, Phase::Play, "seed {seed} at {now}");
                         assert_eq!((s.zone, s.zone_up), (zone, up), "seed {seed} at {now}");
-                        // Never longer than its time and the longest a
-                        // zone can be on its way.
-                        assert!(now < end + 3 * i64::from(HOLD), "seed {seed}: no end");
+                        // Never longer than its time and what it may go
+                        // on past it.
+                        assert!(now < end + OVERTIME, "seed {seed}: no end");
                     }
                 }
             }
             if s.phase != Phase::Play {
+                continue;
+            }
+            // The two sides taking turns: an attacker in one zone and a
+            // defender in the other, changing places before the zone
+            // has been held for long.
+            if let Some(k) = relay {
+                let side = |i: usize| usize::from(s.fig[i].team != s.attack);
+                let (a, d) = (
+                    who.iter().copied().find(|&i| side(i) == 0).unwrap(),
+                    who.iter().copied().find(|&i| side(i) == 1).unwrap(),
+                );
+                let k = if s.zone[k] >= 3_000 { 1 - k } else { k };
+                relay = Some(k);
+                let (pa, pd) = (s.fig[a].pos(s.t), s.fig[d].pos(s.t));
+                if !m.in_zone(k, pa, 0) || !m.in_zone(1 - k, pd, 0) {
+                    s.place(a, m.zones[k], 0);
+                    s.place(d, m.zones[1 - k], 0);
+                }
+                continue;
+            }
+            // All at once, now and then: nobody is left on either side.
+            if rough && dice.below(25) == 0 {
+                for &i in &who {
+                    if s.fig[i].alive {
+                        s.put_out(i, i, weapons::KNIFE, false);
+                    }
+                }
                 continue;
             }
             // Someone is stood somewhere, or put out.
@@ -1676,10 +1802,15 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
         assert!(s.matches >= 4, "seed {seed}: {} matches", s.matches);
     }
     println!(
-        "by zone {by_zone}, by time {by_time}, by out {by_out}, over time {over_time}, both zones {both}"
+        "by zone {by_zone}, by time {by_time}, by out {by_out}, over time {over_time}, both zones {both}, \
+         ended {capped} at the end of their overtime, {nobodys} nobody's"
     );
     assert!(by_zone >= 20 && by_time >= 20 && by_out >= 20);
     assert!(over_time >= 5, "{over_time} rounds went on over their time");
+    assert!(
+        capped >= 5 && nobodys >= 5,
+        "{capped} ended by the overtime, {nobodys} nobody's"
+    );
 
     // Both zones held from the first beat by one attacker each: both are
     // full at the same beat, and it is the attackers' round, once.
@@ -2165,5 +2296,42 @@ fn review_0052_the_levels_of_the_bots_are_three_and_the_default_is_weaker() {
             );
             assert!(easy > normal && normal > hard, "{easy} {normal} {hard}");
         }
+    }
+}
+
+/// Easy bots carry no grenades however long the match is. With the rule
+/// that keeps them from buying taken away, the first grenade is bought
+/// three and a half to six minutes into a match: that is when the better
+/// of them have the money over. Three minutes, as
+/// `easy_bots_carry_no_grenades` plays, pass with or without the rule.
+/// Here three rooms are played for five minutes each, and the test sees
+/// to it that some bot was both good enough and rich enough to buy.
+#[test]
+fn review_0052_easy_bots_carry_no_grenades_however_long_the_match() {
+    for seed in [3u64, 4, 6] {
+        let mut s = State::new();
+        s.open(seed);
+        let setup = Setup {
+            bots: 0,
+            ..Setup::DEFAULT
+        };
+        let me = s.join_with(b"Prov", Some(setup)).unwrap();
+        let (mut t, mut could) = (0, false);
+        while t < 300_000 {
+            t += 250;
+            s.advance(t);
+            for i in (0..SLOTS).filter(|i| *i != me && s.fig[*i].present) {
+                could |= s.fig[i].mind.skill >= 2 && s.fig[i].money >= 1_500;
+                assert!(
+                    s.fig[i].nades.iter().all(|n| *n == 0),
+                    "seed {seed}: the bot in place {i} carries a grenade at {t} ms"
+                );
+            }
+            assert!(
+                s.nades.iter().all(|n| n.kind == nade::FREE),
+                "seed {seed}: a grenade in the air at {t} ms"
+            );
+        }
+        assert!(could, "seed {seed}: no bot could have bought one");
     }
 }

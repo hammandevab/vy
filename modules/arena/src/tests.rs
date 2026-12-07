@@ -1621,6 +1621,29 @@ impl Table {
         self.serve();
     }
 
+    /// Escape as the client hands it out: with the mouse locked it is
+    /// the client's and lets the mouse go, and the page hears of that
+    /// and not of the key (SPEC-E.2.4); with the mouse free it is the
+    /// page's key.
+    fn escape(&mut self) {
+        if self.locked {
+            self.escape_from_lock();
+        } else {
+            self.key(key::ESCAPE);
+        }
+    }
+
+    /// Escape until the start menu is up: how many presses that took.
+    fn escape_to_the_menu(&mut self) -> u32 {
+        for presses in 1..=3 {
+            self.escape();
+            if self.page.menu_shown() == Some(crate::menu::Shown::Start) {
+                return presses;
+            }
+        }
+        panic!("three presses of Escape and no start menu");
+    }
+
     /// From the start menu into a room and its round, the mouse locked.
     fn enter_a_room(&mut self) {
         self.frames(70);
@@ -1745,7 +1768,7 @@ fn a_whole_game(frames: u32, seed: u64) -> Table {
                 18 => {
                     t.escape_from_lock();
                     t.frames(5);
-                    t.key(key::ESCAPE);
+                    t.escape();
                 }
                 _ => {}
             }
@@ -1881,13 +1904,17 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     t.silent = true;
     t.frames(70);
     assert_eq!(t.page.menu_shown(), Some(Shown::Start));
-    t.key(key::ESCAPE);
+    t.escape();
     assert_eq!(
         t.page.menu_shown(),
         Some(Shown::Start),
         "nowhere to go back to"
     );
     t.key(key::ENTER);
+    assert!(
+        t.locked,
+        "the mouse is asked for at the press that chose the room"
+    );
     t.frames(60 * 20);
     assert_eq!(t.page.menu_shown(), None);
     assert!(says(&mut t, "Ansluter") && says(&mut t, "Escape: tillbaka till menyn"));
@@ -1896,8 +1923,10 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
         1,
         "one request, and no more for waiting"
     );
-    t.key(key::ESCAPE);
-    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    // Escape leads back: the first lets the mouse go, which is the
+    // client's doing, and the second is the page's.
+    assert!(t.escape_to_the_menu() <= 2);
+    assert!(!t.locked && !t.page.locked);
     // The answer that comes late is nobody's: the page stays in its menu.
     t.silent = false;
     t.frames(3);
@@ -1923,6 +1952,7 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     assert_eq!(t.asked, ["KATT"]);
     assert_eq!(t.page.menu_shown(), Some(Shown::Start));
     assert!(says(&mut t, "Det är fullt just nu."));
+    assert!(!t.locked && !t.page.locked, "in the menu the mouse is free");
     // Every open room full: the next one, as far as they go, and then
     // the menu, which says so.
     t.asked.clear();
@@ -1934,6 +1964,7 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     );
     assert_eq!(t.page.menu_shown(), Some(Shown::Start));
     assert!(says(&mut t, "Det är fullt just nu."));
+    assert!(!t.locked && !t.page.locked);
     // Any other answer: the menu, and why.
     for (status, why) in [
         (404, "inga rum"),
@@ -1945,11 +1976,25 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
         t.frames(5);
         assert_eq!(t.page.menu_shown(), Some(Shown::Start), "{status}");
         assert!(says(&mut t, why), "{status}: {why}");
+        assert!(!t.locked && !t.page.locked, "{status}");
     }
     t.refuse_join = None;
     t.key(key::ENTER);
     t.frames(8);
-    assert!(t.page.client.live);
+    assert!(t.page.client.live && t.locked, "in, and with the mouse");
+
+    // A client that does not give the mouse at that press: into the
+    // room all the same, and the next click asks again.
+    let mut t = Table::new();
+    t.frames(70);
+    mock::with(|h| h.lock_refusal = vy_sdk::VyError::Gesture.code());
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live && !t.locked);
+    assert!(says(&mut t, "Klicka för att spela"));
+    mock::with(|h| h.lock_refusal = 0);
+    t.click(W / 2.0, H / 2.0);
+    assert!(t.locked);
 
     // A net the page may not use: it says so and tries again; Escape
     // leads back; and when the user lets it, it is in at once.
@@ -1960,8 +2005,8 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     t.frames(5);
     assert!(t.page.denied && t.page.menu_shown().is_none());
     assert!(says(&mut t, "Arena behöver nå sin server"));
-    t.key(key::ESCAPE);
-    assert_eq!(t.page.menu_shown(), Some(Shown::Start));
+    assert!(t.escape_to_the_menu() <= 2);
+    assert!(!t.locked && !t.page.locked);
     assert!(says(&mut t, "Sidan får inte nå sin server"));
     t.key(key::ENTER);
     t.frames(5);
@@ -1988,7 +2033,7 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
         Some(Shown::Pause { host: false }),
         "an open room has no host"
     );
-    t.key(key::ESCAPE);
+    t.escape();
     assert!(t.page.menu_shown().is_none() && t.locked);
     // Escape under the lock is the client's, and brings the pause menu.
     t.escape_from_lock();
@@ -2000,7 +2045,7 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     // the next click asks again.
     t.escape_from_lock();
     mock::with(|h| h.lock_refusal = vy_sdk::VyError::Gesture.code());
-    t.key(key::ESCAPE);
+    t.escape();
     assert!(t.page.menu_shown().is_none() && !t.locked);
     assert!(says(&mut t, "Klicka för att spela"));
     mock::with(|h| h.lock_refusal = 0);
@@ -2009,11 +2054,11 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     // The shop lets the mouse go without a pause; Escape shuts it.
     t.key(crate::KEY_B);
     assert!(t.page.shop && !t.locked && !t.page.paused);
-    t.key(key::ESCAPE);
+    t.escape();
     assert!(!t.page.shop && t.page.menu_shown().is_none());
     // Escape with the mouse free is the page's: the pause menu, and from
     // it out of the room, to the start menu; the room is told.
-    t.key(key::ESCAPE);
+    t.escape();
     assert!(t.page.paused);
     t.page.leave(t.now);
     t.serve();
@@ -2286,5 +2331,367 @@ fn review_0052_the_mouse_is_locked_when_the_player_comes_into_a_room() {
         t.locked,
         "in the room with the mouse free; the page says \"Klicka för att spela\": {}",
         says(&mut t, "Klicka för att spela")
+    );
+}
+
+// ---- granskning 0052, efter rättningarna (c0d0fa6) --------------------------
+
+/// "Play now" goes into an open room of the chosen game and past every
+/// room under an open room's code that is not one: a room somebody made
+/// by hand under that code, and an open room of the other game that a
+/// page of somebody's own opened there. The player ends up in the next
+/// code, in an open room without a host that plays what every open room
+/// of its game plays. Before the mending of finding 5 the player was let
+/// into whatever the first code held.
+#[test]
+fn review_0052_play_now_goes_past_rooms_that_are_not_open_rooms_of_its_game() {
+    let odd = Setup {
+        mode: mode::OUT,
+        map: 2,
+        bots: 2,
+        fill: false,
+    };
+    let zones = Setup {
+        mode: mode::ZONES,
+        ..Setup::DEFAULT
+    };
+    let mut t = Table::new();
+    // `UT1` is somebody's own room, `UT2` an open room of the zone game.
+    for (k, (code, setup, open)) in [("UT1", odd, false), ("UT2", zones, true)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut room = State::new();
+        room.open(40 + k as u64);
+        room.join_as(b"Annan", Some(setup), open).unwrap();
+        t.rooms.push((code.into(), room, t.now, 0));
+    }
+    t.frames(70);
+    t.key(key::ENTER);
+    t.frames(12);
+    assert_eq!(t.asked, ["UT1", "UT2", "UT3"]);
+    assert!(t.page.client.live && t.locked);
+    assert_eq!(t.page.code, "UT3");
+    let room = t.room();
+    assert!(room.public && room.host().is_none());
+    assert_eq!(room.setup, Setup::DEFAULT);
+    assert_eq!(room.people(), 1);
+    // Nobody came into the two rooms it went past.
+    assert_eq!((t.rooms[0].1.people(), t.rooms[1].1.people()), (1, 1));
+    // The next one who plays now comes into the same open room, and one
+    // who writes its code by hand does too; one who plays the zone game
+    // now goes to the open room of that.
+    let room = t.room();
+    assert!(room.join_as(b"Bo", Some(Setup::DEFAULT), true).is_some());
+    assert!(room.join_as(b"Cy", Some(odd), false).is_some());
+    assert_eq!((room.people(), room.setup), (3, Setup::DEFAULT));
+    assert!(t.rooms[1].1.join_as(b"Di", Some(zones), true).is_some());
+
+    // All nine codes of a game taken: the menu says that it is full, as
+    // it does when they are full of players, and the mouse is free.
+    let mut t = Table::new();
+    for k in 1..=9u64 {
+        let mut room = State::new();
+        room.open(k);
+        room.join_as(b"Annan", Some(odd), false).unwrap();
+        t.rooms.push((format!("UT{k}"), room, t.now, 0));
+    }
+    t.frames(70);
+    t.key(key::ENTER);
+    t.frames(40);
+    assert_eq!(t.asked.len(), 9);
+    assert_eq!(t.page.menu_shown(), Some(crate::menu::Shown::Start));
+    assert!(says(&mut t, "Det är fullt just nu.") && !t.locked);
+    // The other game is not shut by that.
+    t.page.menu.show_setup(zones);
+    t.key(key::ENTER);
+    t.frames(12);
+    assert!(t.page.client.live);
+    assert_eq!(t.page.code, "ZON1");
+}
+
+/// The mouse is asked for at the press that chooses a room (finding 7).
+/// When the page may not reach its server there is no room to come
+/// into, and the screen tells the player to change that in the address
+/// field: the mouse is free for it. As it is, the page holds the mouse
+/// on that screen until the player presses Escape.
+#[test]
+#[ignore = "granskning 0052, fynd U1: musen hålls låst när sidan inte får nå sin server"]
+fn review_0052_the_mouse_is_free_while_the_page_may_not_reach_its_server() {
+    let mut t = Table::new();
+    mock::with(|h| h.caps.net = false);
+    t.frames(70);
+    t.key(key::ENTER);
+    t.frames(5);
+    assert!(t.page.denied);
+    assert!(says(&mut t, "ändrar du det i adressfältet"));
+    assert!(
+        !t.locked,
+        "the mouse is locked on the screen that asks for a click in the address field"
+    );
+}
+
+/// On the way into a room the page says "Escape: tillbaka till menyn".
+/// With the mouse locked, as it now is from the press that chose the
+/// room, the first Escape is the client's and only lets the mouse go
+/// (SPEC-E.2.4): the page hears that the user took the mouse back, and
+/// stays where it is, saying the same. That press is the player's wish
+/// to go back; a second one should not be needed.
+#[test]
+#[ignore = "granskning 0052, fynd U1: första Escape på väg in i ett rum släpper bara musen"]
+fn review_0052_escape_on_the_way_into_a_room_leads_back_at_once() {
+    let mut t = Table::new();
+    t.silent = true;
+    t.frames(70);
+    t.key(key::ENTER);
+    t.frames(120);
+    assert!(t.locked && says(&mut t, "Escape: tillbaka till menyn"));
+    assert_eq!(t.escape_to_the_menu(), 1, "presses of Escape to come back");
+}
+
+/// The meshes of the frame the page draws next that are a model set
+/// straight and widened along the three ways, as a ball of smoke is: the
+/// model, the middle and the three half-widths, in metres as the page
+/// has the world.
+fn balls(t: &mut Table) -> Vec<(i32, [f32; 3], [f32; 3])> {
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let all = mock::with(|h| {
+        let all = h
+            .frame_ops()
+            .iter()
+            .filter_map(|o| {
+                let Op::Mesh { model, args } = o else {
+                    return None;
+                };
+                let f = |i: usize| {
+                    f32::from_le_bytes([
+                        args[4 * i],
+                        args[4 * i + 1],
+                        args[4 * i + 2],
+                        args[4 * i + 3],
+                    ])
+                };
+                let straight = [1, 2, 4, 6, 8, 9].iter().all(|&i| f(i) == 0.0);
+                straight.then(|| (*model, [f(3), f(7), f(11)], [f(0), f(5), f(10)]))
+            })
+            .collect();
+        h.ops.clear();
+        all
+    });
+    t.serve();
+    all
+}
+
+/// Whether a ball of half-widths `s` is a puff of smoke: one flattened
+/// to 0.82 of its width (`three::thrown`), and nothing else is.
+fn is_a_puff(s: [f32; 3]) -> bool {
+    s[0] > 0.3 && s[0] == s[2] && (s[1] / s[0] - 0.82).abs() < 0.004
+}
+
+/// How many of the straight lines from `eye` to the places `to` are
+/// stopped on the way by one of `balls` (middle and half-widths): what
+/// stands at those places is hidden by them. With the eye inside a ball
+/// every line is stopped, by its far side.
+fn stopped(eye: [f32; 3], to: &[[f32; 3]], balls: &[([f32; 3], [f32; 3])]) -> usize {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    to.iter()
+        .filter(|q| {
+            balls.iter().any(|(c, s)| {
+                // In the ball's own measure it is a ball of radius one.
+                let e = [
+                    (eye[0] - c[0]) / s[0],
+                    (eye[1] - c[1]) / s[1],
+                    (eye[2] - c[2]) / s[2],
+                ];
+                let d = [
+                    (q[0] - eye[0]) / s[0],
+                    (q[1] - eye[1]) / s[1],
+                    (q[2] - eye[2]) / s[2],
+                ];
+                let (a, b, c) = (dot(d, d), 2.0 * dot(e, d), dot(e, e) - 1.0);
+                let under = b * b - 4.0 * a * c;
+                if under < 0.0 || a == 0.0 {
+                    return false;
+                }
+                let root = libm::sqrtf(under);
+                let (near, far) = ((-b - root) / (2.0 * a), (-b + root) / (2.0 * a));
+                (near > 0.0 && near <= 1.0) || (far > 0.0 && far <= 1.0)
+            })
+        })
+        .count()
+}
+
+/// What a cloud of smoke hides it hides whatever other clouds there
+/// are: smoke that hides a place from the bots, and from a player who
+/// stands in the open, hides it from a player who stands beside another
+/// cloud too.
+///
+/// After the mending of finding 1 the puffs of all the clouds are drawn
+/// nearest first for as long as an estimate of their cost is within ten
+/// windows, and the rest are left out. The estimate counts a puff
+/// whether or not it is in the view, and a cloud near by takes all ten:
+/// with the middle of a cloud 3.7 metres behind the player's back, which
+/// is outside it and where the air about the eye is clear, or with a
+/// cloud four metres off on either hand, no puff of a cloud twelve
+/// metres ahead is drawn. A player who stands by a cloud of his own sees
+/// through everybody else's.
+///
+/// The test does not count puffs. It asks how many of the straight
+/// lines from the eye to places in the middle of the cloud ahead are
+/// stopped by a ball of smoke on the way, with the cloud alone on the
+/// map and with other clouds near the player, and wants as many: a
+/// mending is free to draw a cloud that is far off with fewer balls, as
+/// long as they hide what the cloud hid. In each arrangement the eye is
+/// outside every ball, so it is not the inside of a puff that hides.
+#[test]
+#[ignore = "granskning 0052, fynd U2: ett moln nära ögat tar bort alla andra moln ur bilden"]
+fn review_0052_a_cloud_hides_what_it_hides_whatever_other_clouds_are_near_the_eye() {
+    use arena_rules::nade::{Cloud, CLOUDS, CLOUD_MS, CLOUD_R, CLOUD_UP, R};
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    for f in t.room().fig.iter_mut() {
+        f.mind.think_at = i64::MAX;
+    }
+    t.frames(20);
+    let room = t.room();
+    let p = room.fig[me].pos(room.t);
+    let (fx, fy) = trig::flat(room.fig[me].yaw);
+    // The middle of a cloud so many tenths of a metre ahead of the
+    // player and to his right.
+    let place = |ahead: i32, right: i32| {
+        let (d, o) = (
+            i64::from(ahead) * i64::from(M) / 10,
+            i64::from(right) * i64::from(M) / 10,
+        );
+        let one = i64::from(trig::ONE);
+        (
+            p.0 + ((i64::from(fx) * d + i64::from(fy) * o) / one) as i32,
+            p.1 + ((i64::from(fy) * d - i64::from(fx) * o) / one) as i32,
+            R + CLOUD_UP,
+        )
+    };
+    let metres = |p: (i32, i32, i32)| {
+        [
+            crate::client::m(i64::from(p.0)),
+            crate::client::m(i64::from(p.2)),
+            crate::client::m(i64::from(p.1)),
+        ]
+    };
+    let set = |t: &mut Table, at: &[(i32, i32, i32)]| {
+        let room = t.room();
+        room.clouds = [Cloud::NONE; CLOUDS];
+        for (k, p) in at.iter().enumerate() {
+            room.clouds[k] = Cloud {
+                p: *p,
+                t0: room.t - 3_000,
+                until: room.t + CLOUD_MS,
+            };
+        }
+        t.frames(6);
+    };
+    // What is asked about: the cloud twelve metres ahead, and places in
+    // the middle of it, across it and up and down, seen from the eye.
+    let far = place(120, 0);
+    let mid = metres(far);
+    let r = crate::client::m(i64::from(CLOUD_R));
+    let look = |t: &mut Table| {
+        let all = balls(t);
+        let eye = t.page.eye(t.now).at;
+        let puffs: Vec<([f32; 3], [f32; 3])> = all
+            .iter()
+            .filter(|(_, _, s)| is_a_puff(*s))
+            .map(|(_, c, s)| (*c, *s))
+            .collect();
+        let inside = puffs.iter().any(|(c, s)| {
+            (0..3)
+                .map(|k| ((eye[k] - c[k]) / s[k]).powi(2))
+                .sum::<f32>()
+                <= 1.0
+        });
+        if inside {
+            return None;
+        }
+        // Across the line of sight, on the ground's level.
+        let (dx, dz) = (mid[0] - eye[0], mid[2] - eye[2]);
+        let len = libm::sqrtf(dx * dx + dz * dz);
+        let (sx, sz) = (dz / len, -dx / len);
+        let mut to = Vec::new();
+        for side in [-0.6f32, -0.3, 0.0, 0.3, 0.6] {
+            for up in [-0.2f32, 0.1, 0.4] {
+                to.push([
+                    mid[0] + sx * side * r,
+                    (mid[1] + up * r).max(0.3),
+                    mid[2] + sz * side * r,
+                ]);
+            }
+        }
+        // Every ball of the model the puffs are, whatever its shape.
+        let model = all
+            .iter()
+            .find(|(_, _, s)| is_a_puff(*s))
+            .map(|(model, _, _)| *model);
+        let smoke: Vec<([f32; 3], [f32; 3])> = all
+            .iter()
+            .filter(|(m, _, s)| Some(*m) == model && s[0] > 0.3)
+            .map(|(_, c, s)| (*c, *s))
+            .collect();
+        Some((stopped(eye, &to, &smoke), to.len()))
+    };
+    // The puffs drift, each its own way and back in under six seconds:
+    // when one has drifted over the eye the question is asked a little
+    // later, when it has not.
+    let hides = |t: &mut Table| {
+        for _ in 0..40 {
+            if let Some(found) = look(t) {
+                return found;
+            }
+            t.frames(9);
+        }
+        panic!("the eye is inside a puff for six seconds: the arrangement shows nothing");
+    };
+    set(&mut t, &[far]);
+    let (alone, of) = hides(&mut t);
+    assert!(
+        alone >= of - 1,
+        "the cloud ahead, alone on the map, hides {alone} of {of}"
+    );
+    let mut seen_through = Vec::new();
+    for (what, near) in [
+        (
+            "a cloud 3.7 metres behind the player's back",
+            vec![place(-37, 0)],
+        ),
+        (
+            "a cloud 4.1 metres behind the player's back",
+            vec![place(-41, 0)],
+        ),
+        ("a cloud 4.1 metres off on one hand", vec![place(0, 41)]),
+        (
+            "a cloud 4.1 metres off on either hand",
+            vec![place(0, 41), place(0, -41)],
+        ),
+        (
+            "a cloud ahead on either hand, 5.8 metres off",
+            vec![place(30, 50), place(30, -50)],
+        ),
+    ] {
+        let mut at = vec![far];
+        at.extend(near);
+        set(&mut t, &at);
+        let (with, _) = hides(&mut t);
+        println!("{what}: {with} of {of} lines to the cloud ahead are stopped");
+        if with < alone {
+            seen_through.push((what, with));
+        }
+    }
+    assert!(
+        seen_through.is_empty(),
+        "the cloud ahead stops {alone} of {of} lines alone on the map; fewer with {seen_through:?}"
     );
 }
