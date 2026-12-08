@@ -63,9 +63,27 @@ beroende på hur mycket en figur tar. Medlet över de trettio ändrades åt båd
 över 24), och samma sak hände med en stapel sliprar
 mer eller mindre mitt på banan: hur många av 120 rundor som är korta svänger med fem eller mer från en
 slump till nästa. Bara 12 av 543 korta rundor började med ett skott genom två. Provet räknar nu de
-trettio tillsammans med samma gränser per körning (högst 24 · 30 korta, mittersta av de mittersta
-minst 18 s, högst 12 · 30 på tid). Det är granskarens prov, ändrat av mig; den som granskar Arena 6
-får säga om det håller.
+trettio tillsammans (mittersta av de mittersta minst 18 s, högst 12 · 30 på tid, och efter
+granskningen högst 20 · 30 korta). Det är granskarens prov, ändrat av mig.
+
+## Efter granskningen (`docs/reviews/0057-arena-6.md`)
+
+- **Fynd 1.** Ett skott som har gått genom en figur och sedan en vägg kunde ha mindre än noll kvar
+  för den bakom, och skadan blev då 65 gånger skottets. Det når inte den figuren nu
+  (`if k > 0 && rest <= 0`).
+- **Fynd 2.** Den som tar över en bot får botens skada och inte den största av de två, och den som
+  tar en plats i rummet börjar utan det den förra på platsen hade tagit och fått (`seat`).
+- **Fynd 3.** En rad i flödet som skulle nå panelen med rundorna och tiden står under den, och de
+  som kommer efter den också.
+- **Fynd 4.** Ställningen har smalare kolumner i ett fönster under 840 punkter, så att ett namn på
+  tolv tecken ryms.
+- **Fynd 5.** Den som både tog hälsan och bländade står en gång, efter ljusstrålen.
+- **Fynd 6.** De som ett skott slår ut slås ut i den ordning skottet når dem, så att "Genom två!"
+  alltid står för den bakre.
+- **Bangårdens prov** tillåter 20 korta rundor per körning i medel, som granskaren föreslog.
+- **Smått.** Den tomma raden i `docs/EXEMPEL.md` är tillbaka.
+
+Granskarens tester är alla gröna och inga ignoreras.
 
 ## Inte prövat
 
