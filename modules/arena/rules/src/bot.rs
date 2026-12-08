@@ -37,6 +37,9 @@ pub fn buy(s: &mut State, i: usize) {
     if f.primary == NONE {
         let choice = if money >= 4_750 + 1_000 && f.mind.skill == 3 && s.below(4) == 0 {
             Some(weapons::SNIPER)
+        } else if money >= 3_100 + 650 && (i + usize::from(s.round)).is_multiple_of(3) {
+            // A third of them, in turn, the dearer rifle when they can.
+            Some(weapons::AUTO_RIFLE)
         } else if money >= 2_700 + 650 {
             Some(weapons::RIFLE)
         } else if money >= 1_250 + 650 {
@@ -216,6 +219,16 @@ pub fn think(s: &mut State, i: usize) {
         s.fig[i].mind.think_at = s.phase_end + 100 + if defends { wait / 4 } else { wait };
         return;
     }
+    // A weapon on the ground where it stands, of a slot it has nothing
+    // in: it takes it, and fights on with the best it has.
+    if let Some(id) = s.drop_for(i) {
+        s.pick(i, id);
+        let want = best(&s.fig[i]);
+        if s.fig[i].hand != want && s.fig[i].hand < 3 {
+            s.take(i, want);
+        }
+    }
+    let me = s.fig[i];
     let body = me.body(now);
     let p = body.p;
     let eye = shot::eye_of(&body);
@@ -307,7 +320,7 @@ pub fn think(s: &mut State, i: usize) {
                 s.reload(i);
             }
         }
-        if s.fig[i].weapon() == weapons::SNIPER && !s.fig[i].scoped {
+        if weapons::scoped(s.fig[i].weapon()) && !s.fig[i].scoped {
             s.scope(i, true);
         }
         let w = weapons::get(s.fig[i].weapon());

@@ -8,12 +8,13 @@
 //! happenings. Little-endian, times as `u32` milliseconds since the room
 //! opened.
 
+use crate::drops::{Drop, DROPS};
 use crate::geo::{Body, Want};
 use crate::nade::{Cloud, Nade, CLOUDS, FREE, KINDS, NADES};
 use crate::{Course, Hap, Input, Phase, Setup, State, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte.
-pub const VERSION: u8 = 5;
+pub const VERSION: u8 = 6;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -40,6 +41,8 @@ pub mod ask {
     pub const BUY: u8 = 6;
     pub const SETUP: u8 = 7;
     pub const TAKE: u8 = 8;
+    pub const DROP: u8 = 9;
+    pub const PICK: u8 = 10;
 }
 
 pub mod flag {
@@ -302,6 +305,15 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 w.u16(seq);
                 w.u8(slot);
             }
+            Input::Drop { seq } => {
+                w.u8(ask::DROP);
+                w.u16(seq);
+            }
+            Input::Pick { seq, id } => {
+                w.u8(ask::PICK);
+                w.u16(seq);
+                w.u16(id);
+            }
             Input::Aim { .. } => continue,
         }
         if w.full {
@@ -393,6 +405,11 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
                 Some(slot) => Input::Take { seq, slot },
                 None => return false,
             },
+            ask::DROP => Input::Drop { seq },
+            ask::PICK => match r.u16() {
+                Some(id) => Input::Pick { seq, id },
+                None => return false,
+            },
             _ => return false,
         };
         apply(input);
@@ -422,6 +439,10 @@ pub struct FigureView {
     pub mvps: u8,
     /// Those it put out this round.
     pub kills_round: u8,
+    /// The health its grenades took from the other team this match.
+    pub nade_match: u16,
+    /// The make of its knife (`weapons::blade`).
+    pub blade: u8,
     pub primary: u8,
     pub secondary: u8,
     pub hand: u8,
@@ -446,6 +467,8 @@ impl FigureView {
         dmg_match: 0,
         mvps: 0,
         kills_round: 0,
+        nade_match: 0,
+        blade: 0,
         primary: crate::weapons::NONE,
         secondary: crate::weapons::NONE,
         hand: 2,
@@ -549,6 +572,9 @@ pub struct World {
     pub nades: [Nade; NADES],
     pub n_nades: usize,
     pub clouds: [Cloud; CLOUDS],
+    /// The weapons on the ground, the first `n_drops` of them.
+    pub drops: [Drop; DROPS],
+    pub n_drops: usize,
 }
 
 impl Default for World {
@@ -591,6 +617,8 @@ impl World {
             nades: [Nade::NONE; NADES],
             n_nades: 0,
             clouds: [Cloud::NONE; CLOUDS],
+            drops: [Drop::NONE; DROPS],
+            n_drops: 0,
         }
     }
 
@@ -696,6 +724,8 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.u16(f.dmg_match);
         w.u8(f.mvps);
         w.u8(f.kills_round);
+        w.u16(f.nade_match);
+        w.u8(f.blade);
         w.u8(f.primary);
         w.u8(f.secondary);
         w.u8(f.hand);
@@ -736,6 +766,15 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.i32(c.p.2);
         w.u32(time32(c.t0));
         w.u32(time32(c.until));
+    }
+    w.u8(s.drops.iter().filter(|d| d.lies()).count() as u8);
+    for d in s.drops.iter().filter(|d| d.lies()) {
+        w.u16(d.id);
+        w.u8(d.weapon);
+        w.u8(d.by);
+        w.i32(d.p.0);
+        w.i32(d.p.1);
+        w.i32(d.p.2);
     }
     let n = (s.hap_seq as usize).min(VIEW_HAPS).min(HAPS);
     w.u32(s.hap_seq);
@@ -818,6 +857,8 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         f.dmg_match = r.u16()?;
         f.mvps = r.u8()?;
         f.kills_round = r.u8()?;
+        f.nade_match = r.u16()?;
+        f.blade = r.u8()?;
         f.primary = r.u8()?;
         f.secondary = r.u8()?;
         f.hand = r.u8()?;
@@ -880,6 +921,20 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
             until: time64(r.u32()?),
         };
     }
+    let n = usize::from(r.u8()?);
+    if n > DROPS {
+        return None;
+    }
+    for k in 0..n {
+        world.drops[k] = Drop {
+            id: r.u16()?,
+            weapon: r.u8()?,
+            by: r.u8()?,
+            p: (r.i32()?, r.i32()?, r.i32()?),
+            ..Drop::NONE
+        };
+    }
+    world.n_drops = n;
     world.hap_seq = r.u32()?;
     let n = usize::from(r.u8()?).min(VIEW_HAPS);
     for k in 0..n {
