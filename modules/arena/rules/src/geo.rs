@@ -455,6 +455,10 @@ pub struct Ground<'a> {
     pub hx: i32,
     pub hy: i32,
     pub index: Option<&'a Index>,
+    /// Where the first team begins (x0, y0, x1, y1), the other at the
+    /// same turned: what touches either stops every shot
+    /// ([`Ground::guards`]).
+    pub yard: Option<(i32, i32, i32, i32)>,
 }
 
 impl<'a> Ground<'a> {
@@ -465,7 +469,21 @@ impl<'a> Ground<'a> {
             hx,
             hy,
             index: None,
+            yard: None,
         }
+    }
+
+    /// Whether `s` stands about a yard where a team begins: within a
+    /// metre of it. No shot goes through that, so that nobody is shot
+    /// blind from the other yard, which nobody there can see into.
+    pub fn guards(&self, s: &Solid) -> bool {
+        let Some((x0, y0, x1, y1)) = self.yard else {
+            return false;
+        };
+        let near = |(a0, b0, a1, b1): (i32, i32, i32, i32)| {
+            s.x0 < a1 + M && s.x1 > a0 - M && s.y0 < b1 + M && s.y1 > b0 - M
+        };
+        near((x0, y0, x1, y1)) || near((-x1, -y1, -x0, -y0))
     }
 
     /// Every solid of the ground.

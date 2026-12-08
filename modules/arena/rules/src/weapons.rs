@@ -326,7 +326,6 @@ pub fn spread(id: u8, scoped: bool, speed: i32, burst: u8, ducked: bool, air: bo
     s
 }
 
-/// A weapon by number, the knife for anything else.
 /// The weapon `id` as a pull of the trigger with `force` uses it: the
 /// knife's heavy blow when it is the knife and the pull is hard (half of
 /// [`crate::FORCE`] or more), slower and harder and a little shorter;
@@ -345,6 +344,7 @@ pub fn pull(id: u8, force: u8) -> Weapon {
     }
 }
 
+/// A weapon by number, the knife for anything else.
 pub fn get(id: u8) -> &'static Weapon {
     WEAPONS.get(usize::from(id)).unwrap_or(&WEAPONS[0])
 }

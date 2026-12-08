@@ -68,8 +68,9 @@ pub const BLOW_MS: i64 = 520;
 pub const TEAMS: [&str; 2] = ["Blå", "Röd"];
 
 /// How hard a grenade held back for `held` ms is thrown, of
-/// [`arena_rules::FORCE`]: a tap tosses it a little over half as fast as
-/// a bot throws, the time [`CHARGE_MS`] gives the hardest throw.
+/// [`arena_rules::FORCE`]: a tap tosses it three quarters as fast as a
+/// bot throws, about half as far; the time [`CHARGE_MS`] gives the
+/// hardest throw.
 pub fn throw_force(held: i64) -> u8 {
     let most = i64::from(arena_rules::FORCE);
     let part = held.clamp(0, CHARGE_MS);
@@ -213,6 +214,11 @@ pub struct Client {
     /// The room's clock less the page's own, and whether it is known.
     offset: i64,
     synced: bool,
+    /// How long the answer took that the clock was last set by.
+    offset_rtt: i64,
+    /// The room's clock as the page had it when it was last set: it
+    /// never goes back from there, but waits for the time to catch up.
+    floor: i64,
     /// The latest answers: how long each took there and back, and what
     /// it said of the clocks; the next to be written.
     samples: [(i64, i64); CLOCK_SAMPLES],
@@ -274,6 +280,9 @@ pub struct Client {
     pub follow: u8,
     /// The latest round's most valuable player, as the room said.
     pub mvp: Option<u8>,
+    /// The bots taken over this round: they are not drawn where they
+    /// stood, for a player stands there now.
+    pub taken: [bool; SLOTS],
     /// On the room's clock: the last shot, the next one allowed, the
     /// weapon ready after taking it, a reload's end.
     last_fire: i64,
@@ -343,6 +352,8 @@ impl Client {
             you: NOBODY,
             offset: 0,
             synced: false,
+            offset_rtt: i64::MAX,
+            floor: i64::MIN,
             samples: [(i64::MAX, 0); CLOCK_SAMPLES],
             n_samples: 0,
             rtt: 0,
@@ -377,6 +388,7 @@ impl Client {
             swings: 0,
             follow: NOBODY,
             mvp: None,
+            taken: [false; SLOTS],
             last_fire: i64::MIN / 2,
             next_fire: 0,
             ready: 0,
@@ -418,7 +430,7 @@ impl Client {
     /// The room's clock at the page's `now`.
     pub fn room_now(&self, now: i64) -> i64 {
         if self.synced {
-            (now + self.offset).max(self.world.now)
+            (now + self.offset).max(self.world.now).max(self.floor)
         } else {
             self.world.now
         }
@@ -508,6 +520,9 @@ impl Client {
         // of it is not seen as the figures jumping; a long way off, at
         // once.
         let offset = world.now + rtt / 2 - now;
+        if self.synced {
+            self.floor = self.room_now(now);
+        }
         self.samples[self.n_samples % CLOCK_SAMPLES] = (rtt, offset);
         self.n_samples += 1;
         let (least, best) = self
@@ -516,12 +531,15 @@ impl Client {
             .copied()
             .min_by_key(|(r, _)| *r)
             .unwrap_or((rtt, offset));
-        if !self.synced || (best - self.offset).abs() > 300 {
+        // (A much quicker answer than the one it was set by sets it at
+        // once: the first answers may have waited.)
+        if !self.synced || (best - self.offset).abs() > 300 || least + 20 < self.offset_rtt {
             self.offset = best;
             self.synced = true;
         } else {
             self.offset += (best - self.offset).clamp(-CLOCK_SLEW, CLOCK_SLEW);
         }
+        self.offset_rtt = least;
         self.rtt_least = least;
         self.rtt = if self.rtt == 0 {
             rtt
@@ -644,6 +662,7 @@ impl Client {
             }
             self.punch = (0.0, 0.0);
             self.marks.clear();
+            self.taken = [false; SLOTS];
         }
         let room = self.room_now(now);
         for (i, was) in before.iter().enumerate() {
@@ -845,6 +864,9 @@ impl Client {
                     self.message = Some((text, now));
                 }
                 hap::TAKE => {
+                    if let Some(t) = self.taken.get_mut(usize::from(h.b)) {
+                        *t = true;
+                    }
                     let name = |i: u8| {
                         w.fig
                             .get(usize::from(i))
@@ -980,14 +1002,14 @@ impl Client {
         }
     }
 
-    /// Where the grenade in place `k` of the room's list is at the room's
-    /// time `room`: between where it was a beat ago and where it is a
-    /// beat on, straight (`Client::fly` keeps the two).
     /// Whether grenade `k` lies still on the ground.
     pub fn nade_lies(&self, k: usize) -> bool {
         self.flights[k.min(nade::NADES - 1)].lies
     }
 
+    /// Where the grenade in place `k` of the room's list is at the room's
+    /// time `room`: between where it was a beat ago and where it is a
+    /// beat on, straight (`Client::fly` keeps the two).
     pub fn nade_drawn(&self, k: usize, room: i64) -> [f32; 3] {
         let place = |p: (i32, i32, i32)| [m(i64::from(p.0)), m(i64::from(p.2)), m(i64::from(p.1))];
         let f = &self.flights[k.min(nade::NADES - 1)];

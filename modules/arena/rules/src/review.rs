@@ -1195,3 +1195,475 @@ fn review_a_full_memory_reaches_back_a_lag_after_a_reload_with_the_scope_up() {
         s.t - oldest(&s)
     );
 }
+
+// ---- Review 0054 (`docs/reviews/0054-arena-4.md`) ----------------------------
+
+/// A room with one person in it and bots filling the teams, the round
+/// on, with everyone but the person and one figure of the other team
+/// out of the way; the two a metre apart on level ground, the person
+/// with the knife in hand facing the other.
+fn review_0054_knife_duel() -> (State, usize, usize) {
+    let mut s = State::new();
+    s.open(5);
+    let me = s.join(b"Prov").unwrap();
+    s.advance(FREEZE + 1);
+    assert_eq!(s.phase, Phase::Play);
+    let foe = (0..SLOTS)
+        .find(|&j| s.fig[j].team != s.fig[me].team)
+        .unwrap();
+    for j in 0..SLOTS {
+        if j != me && j != foe {
+            s.fig[j].alive = false;
+            s.fig[j].trigger = false;
+        }
+    }
+    s.fig[foe].bot = false;
+    s.fig[foe].trigger = false;
+    s.fig[foe].armour = 0;
+    let ground = s.ground();
+    let flat = |p: P| ground.fits(p, 0, geo::STAND) && ground.support(p, 0) == 0;
+    let (a, b) = (-15..15)
+        .flat_map(|y| (-25..25).map(move |x| ((x * M, y * M), (x * M + M, y * M))))
+        .find(|&(a, b)| flat(a) && flat(b))
+        .expect("level ground");
+    s.place(me, a, 16_384);
+    s.place(foe, b, 49_152);
+    s.fig[me].hand = 2;
+    s.fig[me].ready = 0;
+    s.fig[me].last_stamp = -10_000;
+    s.fig[me].last_shot = -10_000;
+    (s, me, foe)
+}
+
+/// A pull of the knife by `me` at the chest of `foe`, now, with `force`;
+/// whether the room took it.
+fn review_0054_strike(s: &mut State, me: usize, foe: usize, seq: u16, force: u8) -> bool {
+    let eye = s.eye_at(me, s.t);
+    let q = s.pos_at(foe, s.t);
+    let (dx, dy) = (i64::from(q.0) - eye.0, i64::from(q.1) - eye.1);
+    let yaw = trig::yaw_of(dx, dy);
+    let flat = geo::isqrt(dx * dx + dy * dy);
+    let pitch = trig::pitch_of(flat, (shot::UP.top + shot::UP.stomach) / 2 - shot::EYE);
+    let before = s.fig[me].shots;
+    let t = s.t;
+    s.input(
+        me,
+        Input::Shot {
+            seq,
+            t,
+            yaw,
+            pitch,
+            force,
+        },
+    );
+    s.fig[me].shots != before
+}
+
+/// Finding 1, the room's half. The heavy blow is "slower" (an interval
+/// of 1 000 ms against the slash's 450), but the room counts a pull's
+/// interval from the pull before it to this one, with this pull's
+/// weapon: the wait is before a heavy blow, not after it. So a slash
+/// 460 ms after a heavy blow is taken, and the two take 105 of a figure
+/// without armour, which is out, in under half a second. The page waits
+/// the whole second after a heavy blow (`Client::pull_with`); a page of
+/// one's own does not have to.
+#[test]
+fn review_0054_after_the_heavy_blow_the_knife_waits_its_time() {
+    let (mut s, me, foe) = review_0054_knife_duel();
+    assert!(
+        review_0054_strike(&mut s, me, foe, 1, FORCE),
+        "the heavy blow"
+    );
+    let after_heavy = s.fig[foe].hp;
+    assert_eq!(FULL - after_heavy, 65);
+    let t = s.t;
+    s.advance(t + 460);
+    let took = review_0054_strike(&mut s, me, foe, 2, 0);
+    assert!(
+        !took,
+        "a slash 460 ms after the heavy blow was taken: the other figure has {} left, alive: {}",
+        s.fig[foe].hp, s.fig[foe].alive
+    );
+}
+
+/// The take-over, from every slot a page can name: nothing in the
+/// freeze, nothing while the player stands, nothing after the round is
+/// decided, nothing in a room that does not allow it; and while out in a
+/// round that is on, a bot of the player's own team that stands, and no
+/// other figure. A take-over never makes more of a team stand than stood
+/// before, and the next round both the player and the bot stand again.
+#[test]
+fn review_0054_a_take_over_is_of_a_standing_bot_of_the_team_and_nothing_else() {
+    let alive = |s: &State| -> Vec<(bool, u8)> { s.fig.iter().map(|f| (f.alive, f.hp)).collect() };
+    let standing = |s: &State, team: u8| {
+        s.fig
+            .iter()
+            .filter(|f| f.present && f.alive && f.team == team)
+            .count()
+    };
+    for takeover in [true, false] {
+        let mut s = State::new();
+        s.open(11);
+        let setup = Setup {
+            takeover,
+            ..Setup::DEFAULT
+        };
+        let me = s.join_with(b"Prov", Some(setup)).unwrap();
+        // A second person, who goes to the other team: no bot, and not
+        // the player's to take.
+        let other = s.join(b"Tva").unwrap();
+        let team = s.fig[me].team;
+        assert_ne!(s.fig[other].team, team);
+        let mut seq = 0u16;
+        let mut every_slot = |s: &mut State, what: &str| {
+            for slot in 0..=255u8 {
+                let before = alive(s);
+                seq = seq.wrapping_add(1);
+                s.input(me, Input::Take { seq, slot });
+                assert_eq!(alive(s), before, "{what}: slot {slot}");
+            }
+        };
+        // In the freeze, out or not.
+        every_slot(&mut s, "standing in the freeze");
+        s.fig[me].alive = false;
+        every_slot(&mut s, "out in the freeze");
+        s.fig[me].alive = true;
+        s.advance(FREEZE + 1);
+        assert_eq!(s.phase, Phase::Play);
+        every_slot(&mut s, "standing in the round");
+        // Out, in the round: each slot in a room of its own.
+        s.fig[me].alive = false;
+        s.fig[me].hp = 0;
+        // One bot of the team out already.
+        let fallen = (0..SLOTS)
+            .find(|&j| j != me && s.fig[j].bot && s.fig[j].team == team)
+            .unwrap();
+        s.fig[fallen].alive = false;
+        s.fig[fallen].hp = 0;
+        let mut taken = 0;
+        for slot in 0..=255u8 {
+            let mut t = s.clone();
+            let before = (standing(&t, 0), standing(&t, 1));
+            t.input(me, Input::Take { seq: 9_000, slot });
+            let j = usize::from(slot);
+            let may = takeover
+                && j < SLOTS
+                && j != me
+                && s.fig[j].present
+                && s.fig[j].bot
+                && s.fig[j].alive
+                && s.fig[j].team == team;
+            assert_eq!(t.fig[me].alive, may, "slot {slot}, takeover {takeover}");
+            assert_eq!((standing(&t, 0), standing(&t, 1)), before, "slot {slot}");
+            if may {
+                taken += 1;
+                assert!(!t.fig[j].alive);
+                // The next round both stand.
+                let end = t.phase_end;
+                for f in t.fig.iter_mut() {
+                    if f.team != team {
+                        f.alive = false;
+                        f.hp = 0;
+                    }
+                }
+                t.advance(end.min(t.t + 1));
+                let mut at = t.t;
+                while t.phase != Phase::Freeze && at < t.t + 60_000 {
+                    at += 500;
+                    t.advance(at);
+                }
+                assert_eq!(t.phase, Phase::Freeze, "a new round");
+                assert!(t.fig[me].alive && t.fig[j].alive, "both stand again");
+            } else if j < SLOTS && j != me {
+                assert_eq!(t.fig[j].alive, s.fig[j].alive);
+            }
+        }
+        assert_eq!(
+            taken,
+            if takeover { 3 } else { 0 },
+            "the team's standing bots"
+        );
+        // After the round is decided: nothing.
+        let mut t = s.clone();
+        for f in t.fig.iter_mut() {
+            if f.team != team {
+                f.alive = false;
+                f.hp = 0;
+            }
+        }
+        let now = t.t;
+        t.advance(now + 1);
+        assert_ne!(t.phase, Phase::Play);
+        for slot in 0..=255u8 {
+            let before = alive(&t);
+            t.input(
+                me,
+                Input::Take {
+                    seq: 20_000 + u16::from(slot),
+                    slot,
+                },
+            );
+            assert_eq!(alive(&t), before, "after the round: slot {slot}");
+        }
+    }
+}
+
+/// What any four bytes of a setup make: the game played, a map of that
+/// game or each in turn, a level of bots the room has, and a room that a
+/// page joins with it plays its game on a map of that game.
+#[test]
+fn review_0054_any_setup_bytes_make_a_room_of_one_game_on_its_own_maps() {
+    for mode_b in 0..=255u8 {
+        for map_b in 0..=255u8 {
+            for (bots, flags) in [(0u8, 0u8), (1, 1), (2, 2), (3, 3), (255, 255), (7, 0xFC)] {
+                let s = wire::setup_of(&[mode_b, map_b, bots, flags]);
+                assert!(s.mode == mode::OUT || s.mode == mode::ZONES);
+                assert!(s.map == ANY_MAP || maps::get(s.map).plays(s.mode), "{s:?}");
+                assert!(s.bots <= 2);
+                assert_eq!(s.clean(), s);
+                assert_eq!(s.takeover, flags & 2 != 0);
+            }
+        }
+    }
+    for mode_b in [0u8, 1, 2, 255] {
+        for map_b in 0..=8u8 {
+            let mut s = State::new();
+            s.open(u64::from(map_b) * 7 + u64::from(mode_b));
+            let setup = wire::setup_of(&[mode_b, map_b, 1, 3]);
+            s.join_with(b"Prov", Some(setup)).unwrap();
+            assert!(s.the_map().plays(s.setup.mode), "{setup:?} on {}", s.map);
+            // Through two matches: the maps the room goes to are of its
+            // game.
+            for _ in 0..3 {
+                s.phase = Phase::MatchEnd;
+                s.phase_end = s.t + 1;
+                let t = s.t;
+                s.advance(t + 2);
+                assert!(s.the_map().plays(s.setup.mode), "{setup:?} on {}", s.map);
+            }
+        }
+    }
+}
+
+/// Questions a page of one's own could send, of every kind and with any
+/// values: a take-over of any slot, a pull with any force and any pitch
+/// (the one that says no aim among them), a setup of any bytes, and
+/// bytes that are no question at all. The room takes them without a
+/// panic; no figure stands with no health, none that is not in the room
+/// stands, and within a round that is played no team has more standing
+/// than it had: a take-over trades a bot for its player.
+#[test]
+fn review_0054_questions_of_any_kind_leave_the_room_whole() {
+    let standing = |s: &State, team: u8| {
+        s.fig
+            .iter()
+            .filter(|f| f.present && f.alive && f.team == team)
+            .count()
+    };
+    for seed in 0..6u64 {
+        let mut dice = Dice(0x0054 + seed);
+        let mut s = State::new();
+        s.open(seed);
+        let setup = Setup {
+            mode: if seed % 2 == 0 {
+                mode::OUT
+            } else {
+                mode::ZONES
+            },
+            ..Setup::DEFAULT
+        };
+        let people: Vec<usize> = [b"Ett".as_slice(), b"Tva", b"Tre", b"Fyr"]
+            .iter()
+            .map(|n| s.join_with(n, Some(setup)).unwrap())
+            .collect();
+        let mut seq = [0u16; SLOTS];
+        let mut now = s.t;
+        let mut last = (s.round, s.phase, standing(&s, 0), standing(&s, 1));
+        let mut q = [0u8; wire::MAX_ASK];
+        for _ in 0..4_000 {
+            now += dice.between(1, 60);
+            s.advance(now);
+            let who = people[dice.below(people.len() as u64) as usize];
+            // Out now and then, so that there is something to take over.
+            if dice.one_in(40) && s.phase == Phase::Play {
+                s.fig[who].alive = false;
+                s.fig[who].hp = 0;
+            }
+            let mut inputs = Vec::new();
+            for _ in 0..dice.between(1, 4) {
+                seq[who] = seq[who].wrapping_add(1);
+                let sq = seq[who];
+                let pitch = match dice.below(4) {
+                    0 => wire::NO_AIM,
+                    1 => i16::MAX,
+                    _ => dice.between(-20_000, 20_000) as i16,
+                };
+                inputs.push(match dice.below(8) {
+                    0 | 1 => Input::Take {
+                        seq: sq,
+                        slot: dice.below(256) as u8,
+                    },
+                    2 | 3 => Input::Shot {
+                        seq: sq,
+                        t: now - dice.between(-500, 1_500),
+                        yaw: dice.below(65_536) as u16,
+                        pitch,
+                        force: dice.below(256) as u8,
+                    },
+                    4 => Input::Setup {
+                        seq: sq,
+                        setup: wire::setup_of(&[
+                            dice.below(256) as u8,
+                            dice.below(256) as u8,
+                            dice.below(256) as u8,
+                            dice.below(256) as u8,
+                        ]),
+                    },
+                    5 => Input::Hand {
+                        seq: sq,
+                        slot: dice.below(8) as u8,
+                    },
+                    6 => Input::Buy {
+                        seq: sq,
+                        item: dice.below(256) as u8,
+                    },
+                    _ => Input::Move {
+                        seq: sq,
+                        t: now - dice.between(0, 300),
+                        dir: dice.below(256) as u8,
+                        moving: dice.one_in(2),
+                        walking: dice.one_in(3),
+                        duck: dice.one_in(3),
+                        jump: dice.one_in(5),
+                    },
+                });
+            }
+            let aim = (
+                dice.below(65_536) as u16,
+                if dice.one_in(3) { wire::NO_AIM } else { 0 },
+            );
+            let n = wire::write_ask(aim, &inputs, &mut q);
+            if dice.one_in(10) {
+                // Bytes that are no question, after a right first byte.
+                for b in q[1..n].iter_mut() {
+                    if dice.one_in(4) {
+                        *b = dice.below(256) as u8;
+                    }
+                }
+            }
+            let _ = wire::read_ask(&q[..n], |i| s.input(who, i));
+            for f in s.fig.iter() {
+                assert!(!f.alive || f.hp > 0, "standing with no health");
+                assert!(!f.alive || f.present, "standing and not in the room");
+            }
+            let now_is = (s.round, s.phase, standing(&s, 0), standing(&s, 1));
+            if now_is.0 == last.0 && now_is.1 == Phase::Play && last.1 == Phase::Play {
+                assert!(
+                    now_is.2 <= last.2 && now_is.3 <= last.3,
+                    "more stand than stood: {last:?} -> {now_is:?}"
+                );
+            }
+            last = now_is;
+        }
+    }
+}
+
+/// What a shot through walls reaches of the other team's start, from
+/// one's own, at the start of a round: for each map and each gun, of the
+/// 25 pairs of a place to start on and a place the other team starts on,
+/// those where a shot from the eye to the head goes through something
+/// and still reaches the head, and the most it takes of a head with a
+/// helmet then. Nobody sees anybody there (the yards are hidden,
+/// `review_the_yards_are_hidden_from_the_ground_and_two_of_them_from_a_jump`);
+/// this is what a shot fired blind does.
+fn review_0054_yard_to_yard(map: &maps::Map, weapon: u8, whole_yards: bool) -> (u32, u32, u8) {
+    let ground = map.ground();
+    let w = *weapons::get(weapon);
+    let places: Vec<P> = if whole_yards {
+        // The yard a team begins in, every two metres, where a figure
+        // stands on the ground.
+        let (x0, y0, x1, y1) = map.buy;
+        let mut all = Vec::new();
+        let mut y = y0 + M;
+        while y < y1 {
+            let mut x = x0 + M;
+            while x < x1 {
+                if ground.fits((x, y), 0, geo::STAND) && ground.support((x, y), 0) == 0 {
+                    all.push((x, y));
+                }
+                x += 2 * M;
+            }
+            y += 2 * M;
+        }
+        all
+    } else {
+        (0..5).map(|k| map.spawn(0, k)).collect()
+    };
+    let (mut pairs, mut reached, mut most) = (0u32, 0u32, 0u8);
+    for a in &places {
+        for b in &places {
+            let b = (-b.0, -b.1);
+            pairs += 1;
+            let eye = (i64::from(a.0), i64::from(a.1), shot::EYE);
+            let head = (i64::from(b.0), i64::from(b.1), shot::UP.head);
+            let (dx, dy, dz) = (head.0 - eye.0, head.1 - eye.1, head.2 - eye.2);
+            let flat = geo::isqrt(dx * dx + dy * dy);
+            let dist = geo::isqrt(dx * dx + dy * dy + dz * dz);
+            if dist > i64::from(w.reach) || shot::clear(&ground, eye, head) {
+                continue;
+            }
+            let d = trig::dir(trig::yaw_of(dx, dy), trig::pitch_of(flat, dz));
+            let c = shot::crossings(&ground, eye, d, i64::from(w.reach));
+            let (stop, kept, through) = shot::pierced(&c, w.pierce);
+            let t = shot::Frac {
+                n: i128::from(dist),
+                d: i128::from(trig::ONE),
+            };
+            if through == 0 || !t.lt(stop) {
+                continue;
+            }
+            let left = shot::kept_at(&c, &kept, through, t);
+            let (hp, _) = shot::harm(&w, shot::Zone::Head, dist, 100, true, left);
+            reached += 1;
+            most = most.max(hp);
+        }
+    }
+    (pairs, reached, most)
+}
+
+/// Finding 2. The maps promise that nobody in one team's yard sees into
+/// the other's (`review_the_yards_are_hidden_from_the_ground_and_two_of_them_from_a_jump`
+/// holds it, and holds on the new maps too). A shot now goes where the
+/// eye does not: from the yard a team begins in, through the rows of
+/// containers on Hamnen, to the head of a figure standing in the other
+/// team's. This counts, by map and gun, the pairs of a place in one yard
+/// and one in the other (every two metres, and the five places the teams
+/// begin on) where a shot from the eye reaches the head through
+/// something, and the most it takes of a head with a helmet. It holds
+/// that there are none. On Hamnen the sniper's rifle reaches 7 of the 25
+/// pairs of places to begin on, and 1 992 of 4 761 in the yards, and
+/// puts out what it reaches; on Ruinen a rifle reaches 16 pairs.
+#[test]
+fn review_0054_no_blind_shot_from_one_yard_reaches_the_other() {
+    let mut found = Vec::new();
+    for whole_yards in [false, true] {
+        for map in maps::MAPS.iter() {
+            for weapon in 1..=6u8 {
+                let (pairs, n, most) = review_0054_yard_to_yard(map, weapon, whole_yards);
+                if n > 0 {
+                    found.push(std::format!(
+                        "{} {}: {n} of {pairs}, at most {most} of a head with a helmet{}",
+                        map.name,
+                        weapons::get(weapon).name,
+                        if whole_yards {
+                            " (the yards)"
+                        } else {
+                            " (the places to begin on)"
+                        }
+                    ));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}

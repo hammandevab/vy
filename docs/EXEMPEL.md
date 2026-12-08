@@ -753,27 +753,29 @@ om, 1, 2 och 3 tar fram det långa vapnet, pistolen och kniven, 4, 5 och 6 sprä
 bländgranaten och rökgranaten, Q det förra vapnet och hjulet bläddrar genom det spelaren bär. B
 öppnar butiken (siffran eller ett klick köper), E tar över en bot och Tab visar ställningen.
 Plus och minus ändrar musens känslighet som reglaget i menyn gör; med siktet uppe vrider samma
-handrörelse knappt en tredjedel så mycket. Kan musen inte låsas vrider piltangenterna och F
-skjuter. Att Ctrl kan ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och
+handrörelse knappt en tredjedel så mycket. Piltangenterna vrider blicken, de som inte är inställda
+till något annat: från början går upp- och nedpilen framåt och bakåt, och vänster- och högerpilen
+vrider. Kan musen inte låsas skjuter F. Att Ctrl kan ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och
 inte klientens (SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
 
 **Kniven och granaterna i handen.** Vänster knapp med kniven är ett snabbt hugg, som går från
 höger och från vänster om vartannat; höger knapp är ett tungt slag (65 i stället för 40, en gång i
 sekunden), som dras bakåt och stöts fram. En granat i handen hålls tillbaka så länge knappen hålls
-in, och kastas när den släpps: ett tryck lobbar den kort, drygt hälften så fort som en bot kastar,
-och 0,7 sekunder in kastar den en femtedel hårdare än en bot. En stapel vid siktet visar hur hårt.
+in, och kastas när den släpps: ett tryck lobbar den kort, med tre fjärdedelar av den fart en bot
+kastar med och ungefär halva vägen, och 0,7 sekunder in kastar den en femtedel hårdare än en bot. En stapel vid siktet visar hur hårt.
 
 **Skott genom väggar.** Ett skott går genom det som är tunt och tar mindre efter varje sak det
 gått igenom: lådor, plank, plåt, containrar (som är ihåliga) och tunna väggar av tegel, puts och
 sandsten. Betong, stenläggning, tak och hus stoppar det, och det gör också en vägg som skjuts på
-längden. Hur mycket som går igenom beror på vapnet: en karbin behåller ungefär hälften genom en
+längden. Det som står vid ett lags startgård släpper inte igenom något, och ett skott som har gått
+igenom något stannar där det kommer in på en startgård: ingen skjuts blint från den andra gården. Hur mycket som går igenom beror på vapnet: en karbin behåller ungefär hälften genom en
 låda och mindre genom en tegelvägg, prickskyttegeväret mer, en pistol lite eller inget.
 
 **Efter rundan.** Rummet räknar den skada varje spelare har gjort på det andra laget, i rundan och
 i matchen, och utser rundans mest värdefulla spelare (MVP) i laget som vann: hundra poäng för varje
 utslagen, en för varje skadepoäng och fyra för varje sekund i en zon som tas. När rundan är slut
 visar skärmen MVP:n, med skada och utslagna, och spelarens egen skada i rundan och i matchen.
-Ställningen (Tab) har kolumner för utslagna, ute, skada i rundan och i matchen och antalet MVP.
+Ställningen (Tab) har kolumner för utslagna, ute, skadan i rundan och i matchen (rundskada och matchskada) och antalet MVP.
 
 **Den som är ute** följer sitt lag: blicken står bakom och över axeln på en lagkamrat som står, så
 nära väggarna låter, och knapparna byter till nästa och förra. Följer man en bot kan E ta över
@@ -803,7 +805,7 @@ zon hör den ticka, och försvararna hör ett larm när en zon börjar tas och v
 den tas.
 
 Mellan bottar på nivån medel vinner anfallarna 48 % av rundorna på Lagret och 55 % på Borgen, och
-en runda tar i median 30 respektive 23 sekunder (120 rundor per bana; `rules/examples/rounds.rs`
+en runda tar i median 32 respektive 23 sekunder (120 rundor per bana; `rules/examples/rounds.rs`
 mäter det, och `rounds_of_bots_last_a_while_and_either_side_wins` håller det inom vidare gränser).
 På Lagret avgörs var femte runda av en zon; på Borgen nästan ingen, för där slår bottarna oftast ut
 varandra vid porten. Vad zonspelet blir mellan människor vet ingen än.

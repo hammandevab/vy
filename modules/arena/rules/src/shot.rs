@@ -241,6 +241,9 @@ pub fn ray_box_through(o: V, d: (i32, i32, i32), s: &Solid) -> Option<(Frac, Fra
 
 /// The most solids a shot is followed through; past them it stops.
 pub const CROSSINGS: usize = 8;
+/// The look of a crossed solid that stands about a yard
+/// ([`Ground::guards`]): no shot goes through it.
+pub const GUARD: u8 = 255;
 
 /// What a shot meets on its way, nearest first: each solid it goes into,
 /// with where it goes in and out and what it is made of; where it meets
@@ -254,6 +257,8 @@ pub struct Crossings {
     pub more: Option<Frac>,
     pub floor: Option<Frac>,
     pub end: Frac,
+    /// Where it comes into a yard where a team begins, from outside it.
+    pub yard: Option<Frac>,
 }
 
 /// What a ray from `o` along `d` meets within `reach` units.
@@ -272,7 +277,26 @@ pub fn crossings(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> C
         more: None,
         floor: None,
         end,
+        yard: None,
     };
+    if let Some((x0, y0, x1, y1)) = ground.yard {
+        for (a0, b0, a1, b1) in [(x0, y0, x1, y1), (-x1, -y1, -x0, -y0)] {
+            let yard = Solid {
+                x0: a0,
+                y0: b0,
+                x1: a1,
+                y1: b1,
+                z0: -1 << 24,
+                z1: 1 << 24,
+                look: 0,
+            };
+            if let Some((a, _)) = ray_box_through(o, d, &yard) {
+                if Frac::ZERO.lt(a) {
+                    out.yard = min_frac(out.yard, Some(a));
+                }
+            }
+        }
+    }
     for s in ground.all() {
         if !near(&s, &r) || beside(&s, o, far) {
             continue;
@@ -303,7 +327,9 @@ pub fn crossings(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> C
             out.solid[j] = out.solid[j - 1];
             j -= 1;
         }
-        out.solid[k] = (a, b, s.look);
+        // What stands about a yard is as nothing goes through.
+        let look = if ground.guards(&s) { GUARD } else { s.look };
+        out.solid[k] = (a, b, look);
     }
     if d.2 < 0 && o.2 > 0 {
         out.floor = Some(Frac::new(-i128::from(o.2), i128::from(d.2)));
@@ -317,6 +343,8 @@ pub fn crossings(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> C
 /// of a shot is [`crate::maps::look::resist`] of it; one that takes more
 /// than is left, or cannot be gone through, stops the shot where it goes
 /// in, as the floor does. Going through anything at all takes a tenth.
+/// A shot that has gone through something stops where it comes into a
+/// yard where a team begins: nobody there is shot blind.
 pub fn pierced(c: &Crossings, pierce: u16) -> (Frac, [u16; CROSSINGS], usize) {
     let mut stop = c.end;
     if let Some(f) = c.floor {
@@ -346,6 +374,11 @@ pub fn pierced(c: &Crossings, pierce: u16) -> (Frac, [u16; CROSSINGS], usize) {
                 stop = a;
                 break;
             }
+        }
+    }
+    if let Some(y) = c.yard {
+        if through > 0 && c.solid[0].0.lt(y) && y.lt(stop) {
+            stop = y;
         }
     }
     (stop, kept, through)
