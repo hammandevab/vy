@@ -2268,9 +2268,10 @@ fn review_0055_no_slit_hides_behind_what_stands_under_it() {
 /// 28. With chance 16, 27 of 120 rounds are over within 15 s (24 is the
 /// bound); with 19 the middle round lasts 17.8 s (18 is the bound).
 ///
-/// Arena 6: the bounds are those of the thirty together, as many rounds
-/// over within 15 s of all of them as of one, the middle round of each in
-/// the middle and the rounds the time runs out of on the whole. One of
+/// Arena 6: the bounds are those of the thirty together: the middle round
+/// of each in the middle, the rounds the time runs out of on the whole,
+/// and at most 20 of 120 rounds over within 15 s on the whole, 600 of
+/// 3600 (granskning 0057: 24 a run would let them rise by a third). One of
 /// thirty went over the bounds of one with every change to how the bots'
 /// fights go, a shot through two figures (`BODY_PIERCE`) as much as a
 /// stack of sleepers more or less: how many of 120 rounds are short
@@ -2300,7 +2301,7 @@ fn review_0055_bangarden_s_rounds_with_thirty_chances() {
     medians.sort_unstable();
     let median = medians[medians.len() / 2];
     assert!(
-        median >= 18_000 && under <= 24 * 30 && by_time <= 12 * 30,
+        median >= 18_000 && under <= 20 * 30 && by_time <= 12 * 30,
         "middle of the middle rounds {median} ms, {under} of 3600 under 15 s, {by_time} by time"
     );
 }
@@ -2372,4 +2373,344 @@ fn review_0055_everything_off_the_floor_is_held_from_the_floor() {
             .collect();
         assert!(loose.is_empty(), "{}: {loose:?}", map.name);
     }
+}
+
+// ---- granskning 0057 (docs/reviews/0057-arena-6.md) -------------------------
+//
+// Written by the reviewer of PR 57, who did not write the rules. A test
+// that is red on the branch as reviewed is ignored and names its finding.
+
+/// A room on map `map` with one person in it and bots filling the teams,
+/// the round on, nobody firing and nobody wearing anything: the person
+/// and the figures of the other team, in the order of their places.
+fn review_0057_room(map: u8, seed: u64) -> (State, usize, Vec<usize>) {
+    let mut s = State::new();
+    s.open(seed);
+    let me = s.join_with(b"Prov", Some(Setup::on(map))).unwrap();
+    s.advance(FREEZE + 1);
+    assert_eq!(s.phase, Phase::Play);
+    for j in 0..SLOTS {
+        s.fig[j].trigger = false;
+        s.fig[j].armour = 0;
+        s.fig[j].helmet = false;
+    }
+    let team = s.fig[me].team;
+    let foes = (0..SLOTS).filter(|&j| s.fig[j].team != team).collect();
+    (s, me, foes)
+}
+
+/// The way from the eye of `me` to the chest of `j`.
+fn review_0057_at_chest(s: &State, me: usize, j: usize) -> (u16, i16) {
+    let eye = s.eye_at(me, s.t);
+    let q = s.pos_at(j, s.t);
+    let (dx, dy) = (i64::from(q.0) - eye.0, i64::from(q.1) - eye.1);
+    let flat = geo::isqrt(dx * dx + dy * dy);
+    let up = (shot::UP.top + shot::UP.stomach) / 2 - shot::EYE;
+    (trig::yaw_of(dx, dy), trig::pitch_of(flat, up))
+}
+
+/// One pull by `me` with `weapon` the way `aim` says, the scope up or
+/// down; the happenings it made.
+fn review_0057_pull(
+    s: &mut State,
+    me: usize,
+    weapon: u8,
+    aim: (u16, i16),
+    scoped: bool,
+) -> Vec<Hap> {
+    let f = &mut s.fig[me];
+    let w = weapons::get(weapon);
+    if weapon == weapons::KNIFE {
+        f.hand = 2;
+    } else if w.slot == weapons::Slot::Secondary {
+        f.secondary = weapon;
+        f.hand = 1;
+        f.mag[1] = w.magazine.max(1);
+    } else {
+        f.primary = weapon;
+        f.hand = 0;
+        f.mag[0] = w.magazine.max(1);
+    }
+    f.ready = 0;
+    f.next_shot = 0;
+    f.last_stamp = -10_000;
+    f.last_shot = -10_000;
+    f.reload_end = i64::MAX;
+    f.scoped = scoped && weapons::scoped(weapon);
+    let seq = f.ack.wrapping_add(1);
+    let first = s.hap_seq;
+    let t = s.t;
+    s.input(
+        me,
+        Input::Shot {
+            seq,
+            t,
+            yaw: aim.0,
+            pitch: aim.1,
+            force: 0,
+        },
+    );
+    (first..s.hap_seq)
+        .map(|n| s.haps[n as usize % HAPS])
+        .collect()
+}
+
+/// Finding 1. A shot that goes through a figure and then a wall is
+/// followed through the wall as if the figure had taken nothing
+/// (`shot::pierced` knows only the walls), and what is left for the one
+/// behind the wall, `after_walls - BODY_PIERCE · k`, goes below nothing:
+/// `(900 · rest / pierce) as u16` turns it into some 65 000 thousandths,
+/// 65 times the shot's harm. A pistol through a figure and a container puts
+/// out whoever stands behind the container, at full health, in one shot.
+/// The one behind is to be hurt no more than it is when nobody stands
+/// in front.
+#[test]
+fn review_0057_a_shot_through_a_figure_and_a_wall_hurts_the_one_behind_no_more() {
+    // A container between two places on level ground, two metres from it.
+    let (k, pa, pb) = maps::MAPS
+        .iter()
+        .enumerate()
+        .find_map(|(k, map)| {
+            [
+                maps::look::CONTAINER_BLUE,
+                maps::look::CONTAINER_RED,
+                maps::look::CONTAINER_GREEN,
+            ]
+            .iter()
+            .find_map(|&kind| crate::tests3::across(map, kind, 3 * M))
+            .map(|(a, b, _)| (k as u8, a, b))
+        })
+        .expect("a container to shoot through");
+    let step = ((pb.0 - pa.0).signum() * M, (pb.1 - pa.1).signum() * M);
+    let mut worse = Vec::new();
+    for weapon in 1..weapons::WEAPONS.len() as u8 {
+        if i64::from(weapons::get(weapon).pierce) <= BODY_PIERCE {
+            continue;
+        }
+        // The person two metres before the container, `front` a metre
+        // before it in the line, `behind` two metres behind it.
+        let lost = |with_front: bool| {
+            let (mut s, me, foes) = review_0057_room(k, 21);
+            let (front, behind) = (foes[0], foes[1]);
+            for j in 0..SLOTS {
+                if j != me && j != front && j != behind {
+                    s.fig[j].alive = false;
+                }
+            }
+            s.fig[front].alive = with_front;
+            s.fig[front].bot = false;
+            s.fig[behind].bot = false;
+            s.place(me, pa, 0);
+            s.place(front, (pa.0 + step.0, pa.1 + step.1), 0);
+            s.place(behind, pb, 0);
+            let aim = review_0057_at_chest(&s, me, behind);
+            let haps = review_0057_pull(&mut s, me, weapon, aim, true);
+            let hp = if s.fig[behind].alive {
+                s.fig[behind].hp
+            } else {
+                0
+            };
+            (FULL - hp, haps)
+        };
+        let (alone, _) = lost(false);
+        let (through, haps) = lost(true);
+        if through > alone {
+            worse.push(format!(
+                "{}: {alone} alone, {through} through a figure first ({:?})",
+                weapons::get(weapon).name,
+                haps.iter()
+                    .filter(|h| h.kind == hap::HIT)
+                    .map(|h| (h.b, h.c))
+                    .collect::<Vec<_>>()
+            ));
+        }
+    }
+    assert!(worse.is_empty(), "{worse:#?}");
+}
+
+/// What the notes say a shot keeps through figures, held: no more than
+/// [`BODIES`] are reached, the shot is seen to end in the last, and each
+/// after the first is said to be put out through another figure. Four in
+/// a row and the heavy rifle in the head: three are out, the fourth is
+/// not touched.
+#[test]
+fn review_0057_a_shot_goes_through_three_figures_at_most() {
+    let (mut s, me, foes) = review_0057_room(0, 22);
+    let row = [foes[0], foes[1], foes[2], foes[3]];
+    for j in 0..SLOTS {
+        if j != me && !row.contains(&j) {
+            s.fig[j].alive = false;
+        }
+        s.fig[j].bot = false;
+    }
+    let ground = s.ground();
+    let eye = |p: P| (i64::from(p.0), i64::from(p.1), shot::EYE);
+    let flat = |p: P| ground.fits(p, 0, geo::STAND) && ground.support(p, 0) == 0;
+    let at = (-15..15)
+        .flat_map(|y| (-25..20).map(move |x| (x * M, y * M)))
+        .find(|&p| {
+            (0..=10).all(|k| flat((p.0 + k * M, p.1)))
+                && shot::clear(&ground, eye(p), eye((p.0 + 10 * M, p.1)))
+        })
+        .expect("an open row");
+    s.place(me, at, 0);
+    for (k, &j) in row.iter().enumerate() {
+        s.place(j, (at.0 + (2 + 2 * k as i32) * M, at.1), 0);
+    }
+    let haps = review_0057_pull(&mut s, me, weapons::SNIPER, (trig::yaw_of(1, 0), 0), true);
+    let outs: Vec<&Hap> = haps.iter().filter(|h| h.kind == hap::OUT).collect();
+    assert_eq!(outs.len(), BODIES, "{haps:?}");
+    for (k, &j) in row.iter().enumerate().take(BODIES) {
+        assert!(!s.fig[j].alive, "{k}");
+        let o = outs.iter().find(|h| usize::from(h.b) == j).unwrap();
+        assert_eq!(out::how(o.at.2) & out::BODY != 0, k > 0, "{k}");
+        assert_ne!(out::how(o.at.2) & out::HEAD, 0, "{k}");
+    }
+    assert_eq!(s.fig[row[3]].hp, FULL);
+    let shot = haps.iter().find(|h| h.kind == hap::SHOT).unwrap();
+    assert_eq!(usize::from(shot.b), row[2]);
+    assert_eq!(s.fig[me].kills, BODIES as u8);
+}
+
+/// One who both took more than `ASSIST_HP` and blinded the one put out
+/// is named as both and counted once.
+#[test]
+fn review_0057_one_who_hurt_and_blinded_is_counted_once() {
+    let (mut s, me, foes) = review_0057_room(0, 23);
+    let victim = foes[0];
+    let mate = (0..SLOTS)
+        .find(|&j| j != me && s.fig[j].team == s.fig[me].team)
+        .unwrap();
+    s.dealt(mate, victim, 50);
+    let now = s.t;
+    s.fig[victim].blind_t = now;
+    s.fig[victim].blind = now + 2_000;
+    s.fig[victim].blind_by = mate as u8;
+    s.put_out(victim, me, weapons::PISTOL, 0);
+    let o = s.haps[(s.hap_seq as usize + HAPS - 1) % HAPS];
+    assert_eq!(o.kind, hap::OUT);
+    assert_eq!(out::assist(o.at.2), mate as u8);
+    assert_eq!(out::flash(o.at.2), mate as u8);
+    assert_ne!(out::how(o.at.2) & out::BLIND_OUT, 0);
+    assert_eq!(s.fig[mate].assists, 1);
+    assert_eq!(s.fig[me].assists, 0);
+    assert_eq!(s.fig[me].kills, 1);
+}
+
+/// Finding 2, the take-over. Health taken from a player before it was
+/// put out helps put out the bot it then takes over: `take_over` keeps
+/// the larger of the two (`row[i].max(row[j])`) where the notes say the
+/// bot's is moved to the player. Here a foe took 60 of the player's
+/// health and is counted for the player's first time out; the player
+/// takes over a bot nobody touched and is put out again, and the same 60
+/// count once more.
+#[test]
+fn review_0057_what_a_player_was_dealt_before_it_took_over_helps_only_once() {
+    let (mut s, me, foes) = review_0057_room(0, 24);
+    let (hurt_by, put_out_by) = (foes[0], foes[1]);
+    s.dealt(hurt_by, me, 60);
+    s.put_out(me, put_out_by, weapons::PISTOL, 0);
+    assert_eq!(s.fig[hurt_by].assists, 1);
+    let team = s.fig[me].team;
+    let bot = (0..SLOTS)
+        .find(|&j| j != me && s.fig[j].team == team && s.fig[j].bot && s.fig[j].alive)
+        .unwrap();
+    review_0055_ask(&mut s, me, |seq| Input::Take {
+        seq,
+        slot: bot as u8,
+    });
+    assert!(s.fig[me].alive, "took over the bot");
+    s.put_out(me, put_out_by, weapons::PISTOL, 0);
+    let o = s.haps[(s.hap_seq as usize + HAPS - 1) % HAPS];
+    assert_eq!(o.kind, hap::OUT);
+    assert_eq!(
+        out::assist(o.at.2),
+        NOBODY,
+        "the bot was not touched; harm of the foe on it {}",
+        s.harm[hurt_by][me]
+    );
+    assert_eq!(s.fig[hurt_by].assists, 1);
+}
+
+/// Finding 2, a place taken. What a bot took from the other team stays
+/// with its place (`State::harm` is not cleared in `seat`): a person who
+/// comes in during a round in place of a bot that is out is counted for
+/// what the bot did, with nothing taken by itself (`dmg_round` 0).
+#[test]
+fn review_0057_one_who_comes_in_is_not_counted_for_what_a_bot_did() {
+    let mut s = State::new();
+    s.open(25);
+    let me = s.join(b"Ett").unwrap();
+    s.advance(FREEZE + 1);
+    assert_eq!(s.phase, Phase::Play);
+    for j in 0..SLOTS {
+        s.fig[j].trigger = false;
+    }
+    // The newcomer goes to the other team, in place of a bot that is out.
+    let other = 1 - s.fig[me].team;
+    let bots: Vec<usize> = (0..SLOTS)
+        .filter(|&j| s.fig[j].team == other && s.fig[j].bot)
+        .collect();
+    let (gone, finisher) = (bots[0], bots[1]);
+    s.dealt(gone, me, 60);
+    let mate = (0..SLOTS)
+        .find(|&j| j != me && s.fig[j].team == s.fig[me].team)
+        .unwrap();
+    s.put_out(gone, mate, weapons::PISTOL, 0);
+    for &j in &bots[2..] {
+        s.fig[j].alive = true;
+    }
+    let new = s.join(b"Tva").unwrap();
+    assert_eq!(new, gone, "in the place of the bot that is out");
+    assert_eq!(s.fig[new].dmg_round, 0);
+    s.put_out(me, finisher, weapons::PISTOL, 0);
+    let o = s.haps[(s.hap_seq as usize + HAPS - 1) % HAPS];
+    assert_eq!(o.kind, hap::OUT);
+    assert_eq!(out::assist(o.at.2), NOBODY);
+    assert_eq!(s.fig[new].assists, 0);
+}
+
+/// Finding 6. The page says "Genom två!" in the middle when the last of
+/// the player's own outs in an answer went through another figure: the
+/// lines in the middle replace each other (`Client::happenings`). The
+/// rules put out the figures a shot struck in the order of their places
+/// (`for j in 0..SLOTS` in `State::fire`), not along the shot, so when
+/// the farther has the lower place its out comes first, the nearer's
+/// last, and the page says "Huvudskott! Du slog ut …" of the nearer
+/// instead; the feed has the farther above the nearer. Along the shot,
+/// the one put out through another is told last.
+#[test]
+fn review_0057_one_put_out_through_another_is_told_last() {
+    let (mut s, me, foes) = review_0057_room(0, 26);
+    // The farther has the lower place.
+    let (far, near) = (foes[0], foes[1]);
+    assert!(far < near);
+    for j in 0..SLOTS {
+        if j != me && j != far && j != near {
+            s.fig[j].alive = false;
+        }
+        s.fig[j].bot = false;
+    }
+    let ground = s.ground();
+    let eye = |p: P| (i64::from(p.0), i64::from(p.1), shot::EYE);
+    let flat = |p: P| ground.fits(p, 0, geo::STAND) && ground.support(p, 0) == 0;
+    let at = (-15..15)
+        .flat_map(|y| (-25..20).map(move |x| (x * M, y * M)))
+        .find(|&p| {
+            (0..=8).all(|k| flat((p.0 + k * M, p.1)))
+                && shot::clear(&ground, eye(p), eye((p.0 + 8 * M, p.1)))
+        })
+        .expect("an open row");
+    s.place(me, at, 0);
+    s.place(near, (at.0 + 3 * M, at.1), 0);
+    s.place(far, (at.0 + 6 * M, at.1), 0);
+    let haps = review_0057_pull(&mut s, me, weapons::SNIPER, (trig::yaw_of(1, 0), 0), true);
+    let outs: Vec<&Hap> = haps.iter().filter(|h| h.kind == hap::OUT).collect();
+    assert_eq!(outs.len(), 2, "{haps:?}");
+    assert_eq!(
+        outs.iter().map(|h| usize::from(h.b)).collect::<Vec<_>>(),
+        [near, far],
+        "the outs in the order told"
+    );
+    assert_ne!(out::how(outs[1].at.2) & out::BODY, 0);
 }

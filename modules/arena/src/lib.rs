@@ -968,10 +968,18 @@ impl Page {
         if zones {
             self.zones(f, ww, now)?;
         }
-        // The feed, top right.
+        // The feed, top right: a line that would reach the panel with the
+        // rounds and the time goes under it, and those after it too
+        // (granskning 0057, fynd 3).
         let mut y = 14.0;
+        let panel_right = (ww + 300.0) / 2.0 + 10.0;
         for line in &c.feed {
-            self.feed_line(f, line, ww, y)?;
+            let bits = self.feed_bits(line);
+            let w = feed_width(&bits)?;
+            if y < 62.0 && ww - w - 14.0 < panel_right {
+                y = 66.0;
+            }
+            self.feed_line(f, &bits, line.mine, ww, y)?;
             y += 28.0;
         }
 
@@ -1371,68 +1379,65 @@ impl Page {
         Ok(())
     }
 
+    /// What a line of the feed shows, left to right: who put out (and
+    /// whether it was blinded), who helped and how, the weapon and how it
+    /// went, who was put out (and whether it was blinded). One who both
+    /// took the health and blinded is named once, by the blinding
+    /// (granskning 0057, fynd 5).
+    fn feed_bits<'a>(&self, line: &'a client::Feed) -> Vec<FeedBit<'a>> {
+        use arena_rules::out;
+        use icons::Mark;
+        let by = team_style(&self.s, line.by_team);
+        let out_style = team_style(&self.s, line.out_team);
+        let mut bits: Vec<FeedBit> = Vec::new();
+        bits.push(FeedBit::Text(by, &line.by));
+        if line.how & out::BLIND_BY != 0 {
+            bits.push(FeedBit::Gap(3.0));
+            bits.push(FeedBit::Mark(Mark::Blind));
+        }
+        let assist = line
+            .assist
+            .as_ref()
+            .filter(|a| Some(*a) != line.flash.as_ref());
+        for (helper, blinded) in [(assist, false), (line.flash.as_ref(), true)] {
+            if let Some((name, team)) = helper {
+                bits.push(FeedBit::Text(self.s.small, " + "));
+                if blinded {
+                    bits.push(FeedBit::Mark(Mark::Blind));
+                    bits.push(FeedBit::Gap(2.0));
+                }
+                bits.push(FeedBit::Text(team_style(&self.s, *team), name));
+            }
+        }
+        bits.push(FeedBit::Gap(10.0));
+        bits.push(FeedBit::Text(self.s.small, three::weapon_name(line.weapon)));
+        for m in icons::of_how(line.how) {
+            bits.push(FeedBit::Gap(4.0));
+            bits.push(FeedBit::Mark(m));
+        }
+        bits.push(FeedBit::Gap(10.0));
+        if line.how & out::BLIND_OUT != 0 {
+            bits.push(FeedBit::Mark(Mark::Blind));
+            bits.push(FeedBit::Gap(3.0));
+        }
+        bits.push(FeedBit::Text(out_style, &line.out));
+        bits
+    }
+
     /// One line of the feed, its right edge 14 from the window's and its
-    /// text's top at `y`: who put out (and whether it was blinded), who
-    /// helped and how, the weapon and how it went, who was put out (and
-    /// whether it was blinded). A line that concerns the player has a
-    /// frame.
+    /// text's top at `y`. A line that concerns the player has a frame.
     fn feed_line(
         &self,
         f: &mut Frame,
-        line: &client::Feed,
+        bits: &[FeedBit],
+        mine: bool,
         ww: f32,
         y: f32,
     ) -> Result<(), VyError> {
-        use arena_rules::out;
-        use icons::{Mark, SIZE};
-        // What goes on the line, left to right.
-        enum Bit<'a> {
-            Text(StyleId, &'a str),
-            Mark(Mark),
-            Gap(f32),
-        }
-        let by = team_style(&self.s, line.by_team);
-        let out_style = team_style(&self.s, line.out_team);
-        let weapon = three::weapon_name(line.weapon);
-        let mut bits: Vec<Bit> = Vec::new();
-        bits.push(Bit::Text(by, &line.by));
-        if line.how & out::BLIND_BY != 0 {
-            bits.push(Bit::Gap(3.0));
-            bits.push(Bit::Mark(Mark::Blind));
-        }
-        for (helper, blinded) in [(&line.assist, false), (&line.flash, true)] {
-            if let Some((name, team)) = helper {
-                bits.push(Bit::Text(self.s.small, " + "));
-                if blinded {
-                    bits.push(Bit::Mark(Mark::Blind));
-                    bits.push(Bit::Gap(2.0));
-                }
-                bits.push(Bit::Text(team_style(&self.s, *team), name));
-            }
-        }
-        bits.push(Bit::Gap(10.0));
-        bits.push(Bit::Text(self.s.small, weapon));
-        for m in icons::of_how(line.how) {
-            bits.push(Bit::Gap(4.0));
-            bits.push(Bit::Mark(m));
-        }
-        bits.push(Bit::Gap(10.0));
-        if line.how & out::BLIND_OUT != 0 {
-            bits.push(Bit::Mark(Mark::Blind));
-            bits.push(Bit::Gap(3.0));
-        }
-        bits.push(Bit::Text(out_style, &line.out));
-        let mut total = 16.0;
-        for bit in &bits {
-            total += match bit {
-                Bit::Text(style, t) => text_measure(*style, 0.0, t)?.w,
-                Bit::Mark(_) => SIZE,
-                Bit::Gap(g) => *g,
-            };
-        }
+        let total = feed_width(bits)?;
         let x0 = ww - total - 14.0;
         let panel = Rect::new(x0, y - 3.0, total, 24.0);
-        if line.mine {
+        if mine {
             f.rect(
                 Rect::new(panel.x - 2.0, panel.y - 2.0, panel.w + 4.0, panel.h + 4.0),
                 6.0,
@@ -1441,14 +1446,14 @@ impl Page {
         }
         f.rect(panel, 5.0, PANEL)?;
         let mut x = x0 + 8.0;
-        for bit in &bits {
+        for bit in bits {
             match bit {
-                Bit::Text(style, t) => x += f.text(x, y, 0.0, *style, t)?.w,
-                Bit::Mark(m) => {
+                FeedBit::Text(style, t) => x += f.text(x, y, 0.0, *style, t)?.w,
+                FeedBit::Mark(m) => {
                     icons::draw(f, *m, x, y + 1.0)?;
-                    x += SIZE;
+                    x += icons::SIZE;
                 }
-                Bit::Gap(g) => x += *g,
+                FeedBit::Gap(g) => x += *g,
             }
         }
         Ok(())
@@ -1486,11 +1491,18 @@ impl Page {
             "assist",
             "slog ut",
         ];
-        // Each column as wide as its head, and some.
+        // Each column as wide as its head, and some; less in a small
+        // window, so that a name of twelve letters fits (granskning 0057,
+        // fynd 4).
+        let (least, room) = if pw < 840.0 {
+            (36.0, 10.0)
+        } else {
+            (52.0, 16.0)
+        };
         let mut at = [0.0f32; 8];
         let mut right = panel.x + pw - 14.0;
         for (k, head) in heads.iter().enumerate() {
-            right -= text_measure(self.s.dim, 0.0, head)?.w.max(52.0) + 16.0;
+            right -= text_measure(self.s.dim, 0.0, head)?.w.max(least) + room;
             at[k] = right;
         }
         let col = |k: f32| at[k as usize];
@@ -1858,6 +1870,26 @@ impl Page {
 }
 
 /// The top of the shop: below the line in the middle when there is room.
+/// A piece of a line of the feed.
+enum FeedBit<'a> {
+    Text(StyleId, &'a str),
+    Mark(icons::Mark),
+    Gap(f32),
+}
+
+/// How wide a line of the feed of `bits` is, its margins too.
+fn feed_width(bits: &[FeedBit]) -> Result<f32, VyError> {
+    let mut total = 16.0;
+    for bit in bits {
+        total += match bit {
+            FeedBit::Text(style, t) => text_measure(*style, 0.0, t)?.w,
+            FeedBit::Mark(_) => icons::SIZE,
+            FeedBit::Gap(g) => *g,
+        };
+    }
+    Ok(total)
+}
+
 fn shop_top(wh: f32, ph: f32) -> f32 {
     ((wh - ph) / 2.0)
         .max(wh * 0.26 + 46.0)

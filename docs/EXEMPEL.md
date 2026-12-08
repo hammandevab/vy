@@ -807,6 +807,7 @@ med en granat från det andra laget, medan den ännu var bländad, står efter e
 ljusstråle (bländassist). En rad som gäller spelaren själv har en röd ram, och mitt på skärmen står
 en assist, en bländassist och ett skott genom två. Ställningen har en kolumn för assists. Den som
 kommer in i ett rum ser vilka som slagits ut de senaste sekunderna.
+
 **Efter rundan.** Rummet räknar den skada varje spelare har gjort på det andra laget, i rundan och
 i matchen, och utser rundans mest värdefulla spelare (MVP) i laget som vann: hundra poäng för varje
 utslagen, en för varje skadepoäng och fyra för varje sekund i en zon som tas. När rundan är slut

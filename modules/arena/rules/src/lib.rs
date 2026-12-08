@@ -1714,6 +1714,11 @@ impl State {
         let mut struck = [0u16; SLOTS];
         let mut how = [0i32; SLOTS];
         let mut armour_off = [0u16; SLOTS];
+        // The figures hit, in the order the shot reached them: they are
+        // put out in that order (granskning 0057, fynd 6).
+        let mut order = [0usize; SLOTS];
+        let mut reached = [false; SLOTS];
+        let mut n_order = 0;
         let noscope = if weapons::scoped(wid) && !self.fig[i].scoped {
             out::NOSCOPE
         } else {
@@ -1763,6 +1768,12 @@ impl State {
                     i64::from(walls) * pierce / 900
                 };
                 let rest = after_walls - BODY_PIERCE * k as i64;
+                // Nothing left of it after the figures before and the
+                // walls between: it does not reach this one (granskning
+                // 0057, fynd 1).
+                if k > 0 && rest <= 0 {
+                    break;
+                }
                 let left = if k == 0 {
                     walls
                 } else {
@@ -1771,6 +1782,11 @@ impl State {
                 let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet, left);
                 struck[j] += u16::from(hp);
                 armour_off[j] += u16::from(ar);
+                if !reached[j] {
+                    reached[j] = true;
+                    order[n_order] = j;
+                    n_order += 1;
+                }
                 how[j] |= noscope
                     | if zone == Zone::Head { out::HEAD } else { 0 }
                     | if walls < 1000 { out::WALL } else { 0 }
@@ -1798,7 +1814,7 @@ impl State {
                 );
             }
         }
-        for j in 0..SLOTS {
+        for &j in &order[..n_order] {
             if struck[j] == 0 && armour_off[j] == 0 {
                 continue;
             }
@@ -2188,7 +2204,7 @@ impl State {
         // What the bot was dealt is the player's now: whoever helped put
         // it out helped put out the player.
         for row in self.harm.iter_mut() {
-            row[i] = row[i].max(row[j]);
+            row[i] = row[j];
             row[j] = 0;
         }
         let f = &mut self.fig[i];
@@ -2230,6 +2246,12 @@ impl State {
         f.mind.skill = 1;
         self.joins = self.joins.wrapping_add(1);
         self.fig[i].since = self.joins;
+        // Whoever had the place before: what it took and was dealt is not
+        // the newcomer's (granskning 0057, fynd 2).
+        for k in 0..SLOTS {
+            self.harm[i][k] = 0;
+            self.harm[k][i] = 0;
+        }
         let t = self.t;
         let map = self.the_map();
         let side = self.side(team);

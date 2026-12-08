@@ -4442,3 +4442,239 @@ fn review_0055_a_fire_key_set_by_the_player_is_kept() {
     assert_eq!(k.act_of(0x09), Some(act::FIRE), "{:?}", k.set[act::FIRE]);
     let _ = NONE;
 }
+
+// ---- granskning 0057 (docs/reviews/0057-arena-6.md) -------------------------
+//
+// Written by the reviewer of PR 57, who did not write the page. A test
+// that is red on the branch as reviewed is ignored and names its finding.
+// (The stand-in measures text as wide as `vy_sdk::mock::CHAR_WIDTH_FACTOR`
+// says, a little wider than the client's font; what is seen in the
+// client is in the review.)
+
+/// The page in a room, the round on, the window `w` by `h`.
+fn review_0057_in_a_round(w: f32, h: f32) -> Table {
+    let mut t = Table::new();
+    t.enter_a_room();
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    t.page.resize(Window {
+        width: w,
+        height: h,
+        scale: 1.0,
+    });
+    t.frames(2);
+    t
+}
+
+/// What the page drew in one frame.
+fn review_0057_ops(t: &mut Table) -> Vec<Op> {
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let ops = mock::with(|h| {
+        let ops = h.frame_ops().to_vec();
+        h.ops.clear();
+        ops
+    });
+    t.serve();
+    ops
+}
+
+/// A line of the feed, shown from `since`.
+fn review_0057_line(
+    by: &str,
+    assist: Option<&str>,
+    flash: Option<&str>,
+    out: &str,
+    weapon: u8,
+    how: i32,
+    since: i64,
+) -> crate::client::Feed {
+    use alloc::string::String;
+    crate::client::Feed {
+        by: String::from(by),
+        by_team: 1,
+        out: String::from(out),
+        out_team: 0,
+        weapon,
+        how,
+        assist: assist.map(|a| (String::from(a), 1)),
+        flash: flash.map(|f| (String::from(f), 1)),
+        mine: false,
+        since,
+    }
+}
+
+/// Finding 3. The feed is drawn over the rounds and the time at the top
+/// in the middle, and covers them, when its lines are wider than the room
+/// between that panel and the window's right edge: in 800 x 600 already
+/// with the bots' names of the case `-flode` (236 points are free; in
+/// the client a line with a helper is 300 to 370 wide). In 1280 x 800
+/// the client's font covers the panel with names of twelve letters, as
+/// players may have; the stand-in's is a little narrower there and
+/// leaves eight tenths of a point.
+#[test]
+fn review_0057_the_feed_leaves_the_rounds_and_the_time_be() {
+    use arena_rules::out;
+    let mut covered = Vec::new();
+    for (w, h, names) in [
+        (800.0f32, 600.0f32, ["Skruv", "Kugge", "Bricka"]),
+        (
+            1280.0,
+            800.0,
+            ["Skjutmastare", "Hjalpredan12", "Offerlammet1"],
+        ),
+    ] {
+        let mut t = review_0057_in_a_round(w, h);
+        let now = t.now;
+        t.page.client.feed = alloc::vec![
+            review_0057_line(
+                names[0],
+                Some(names[1]),
+                None,
+                names[2],
+                weapons::RIFLE,
+                out::WALL | out::HEAD,
+                now,
+            ),
+            review_0057_line(
+                "Mes 80",
+                Some("Nit"),
+                None,
+                "Lager",
+                weapons::SNIPER,
+                out::BODY,
+                now
+            ),
+        ];
+        let ops = review_0057_ops(&mut t);
+        // The panel with the rounds and the time: 300 wide in the middle,
+        // from 8 to 58.
+        let (sx0, sx1) = ((w - 300.0) / 2.0, (w + 300.0) / 2.0);
+        for o in &ops {
+            if let Op::Rect {
+                x, y, w: rw, h: rh, ..
+            } = o
+            {
+                let feed_row = *rh == 24.0 && ((*y - 11.0) / 28.0).fract() == 0.0 && *y < 58.0;
+                if feed_row && *x < sx1 && x + rw > sx0 {
+                    covered.push(format!(
+                        "{w} x {h}: a line of the feed from {x} to {}, the panel from {sx0} to {sx1}",
+                        x + rw
+                    ));
+                }
+            }
+        }
+    }
+    assert!(covered.is_empty(), "{covered:#?}");
+}
+
+/// Finding 4. The score table's new column "assist" takes its width
+/// from the names: in 800 x 600 a name has 68 points less than before,
+/// and the player's own name of twelve letters breaks onto a second line
+/// over the next row ("Skjutmas" / "tare" over "Vev (bot)").
+#[test]
+fn review_0057_a_name_of_twelve_letters_fits_the_table_in_800_x_600() {
+    let mut t = review_0057_in_a_round(800.0, 600.0);
+    let me = t.slot();
+    let name = b"Skjutmastare";
+    t.room().fig[me].name[..name.len()].copy_from_slice(name);
+    t.room().fig[me].name_len = name.len() as u8;
+    t.frames(4);
+    let tab = t.page.menu.keys.set[crate::keys::act::SCORES][0];
+    mock::with(|h| h.keys_down = alloc::vec![tab]);
+    let ops = review_0057_ops(&mut t);
+    let (max_w, size) = ops
+        .iter()
+        .find_map(|o| match o {
+            Op::Text {
+                text,
+                max_w,
+                style_id,
+                ..
+            } if text == "Skjutmastare" => Some((*max_w, *style_id)),
+            _ => None,
+        })
+        .unwrap_or_else(|| {
+            let texts: Vec<&str> = ops
+                .iter()
+                .filter_map(|o| match o {
+                    Op::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            panic!("the table shows the player's name: {texts:?}")
+        });
+    let wide = mock::with(|h| {
+        h.styles[usize::try_from(size - 1).unwrap()].size_px * mock::CHAR_WIDTH_FACTOR
+    }) * name.len() as f32;
+    assert!(
+        wide <= max_w,
+        "the name is {wide} wide and has {max_w} before the first column"
+    );
+}
+
+/// Finding 5. One who both took the health and blinded is named twice in
+/// the line: "Skruv + Kugge + (light) Kugge". The rules count it once.
+#[test]
+fn review_0057_a_helper_is_named_once_in_the_feed() {
+    let mut t = review_0057_in_a_round(1280.0, 800.0);
+    let now = t.now;
+    t.page.client.feed = alloc::vec![review_0057_line(
+        "Skruv",
+        Some("Kugge"),
+        Some("Kugge"),
+        "Bricka",
+        weapons::RIFLE,
+        arena_rules::out::BLIND_OUT,
+        now,
+    )];
+    let ops = review_0057_ops(&mut t);
+    let named = ops
+        .iter()
+        .filter(|o| matches!(o, Op::Text { text, .. } if text == "Kugge"))
+        .count();
+    assert_eq!(named, 1);
+}
+
+/// The knives in the shop: with the group picked, the digits 1 to 7 buy
+/// the seven in the order the rows show them, and 8 and 9 buy nothing.
+#[test]
+fn review_0057_the_shop_s_digits_buy_each_of_the_seven_knives() {
+    use arena_rules::weapons::gear;
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    t.room().fig[me].money = 9_000;
+    t.frames(4);
+    assert!(t.page.client.may_buy());
+    t.key(crate::KEY_B);
+    assert!(t.page.shop);
+    let knives = crate::shop::GROUPS[5].1;
+    assert_eq!(knives.len(), 7);
+    let mut money = 9_000;
+    for (k, ware) in knives.iter().enumerate() {
+        t.key(crate::KEY_1 + 5);
+        assert_eq!(t.page.shop_group, Some(5));
+        t.key(crate::KEY_1 + k as i32);
+        t.frames(6);
+        let make = ware.item - gear::BLADE;
+        assert_eq!(t.room().fig[me].blade, make, "{}: {}", k + 1, ware.name);
+        money -= weapons::blade::PRICE[usize::from(make)];
+        assert_eq!(t.room().fig[me].money, money, "{}", ware.name);
+    }
+    t.key(crate::KEY_1 + 5);
+    for digit in [7, 8] {
+        t.key(crate::KEY_1 + digit);
+        t.frames(6);
+        assert_eq!(t.page.shop_group, Some(5), "{}", digit + 1);
+        assert_eq!(t.room().fig[me].money, money);
+    }
+    // The prices go up from 1 to 7, as the notes say.
+    let prices: Vec<u16> = knives.iter().map(|w| crate::shop::price(w.item)).collect();
+    assert!(prices.windows(2).all(|p| p[0] < p[1]), "{prices:?}");
+}
