@@ -193,7 +193,7 @@ fn a_name() -> String {
 /// The names of the grenades, by kind, and of the room's public rooms,
 /// by game.
 const NADES: [&str; nade::KINDS] = ["Spräng", "Bländ", "Rök"];
-const PUBLIC: [&str; 2] = ["UT", "ZON"];
+const PUBLIC: [&str; 3] = ["UT", "ZON", "SIST"];
 
 /// The room the player wants to be in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -368,7 +368,7 @@ impl Page {
         } else {
             let game = self.menu.game();
             Want {
-                code: format!("{}1", PUBLIC[usize::from(game == mode::ZONES)]),
+                code: format!("{}1", PUBLIC[menu::choice_of(game)]),
                 setup: Setup {
                     mode: game,
                     map: ANY_MAP,
@@ -505,7 +505,7 @@ impl Page {
                     let next = match (&mut self.want, status) {
                         (Some(want), 503) if (1..9).contains(&want.public) => {
                             want.public += 1;
-                            let game = usize::from(want.setup.mode == mode::ZONES);
+                            let game = menu::choice_of(want.setup.mode);
                             want.code = format!("{}{}", PUBLIC[game], want.public);
                             true
                         }
@@ -948,10 +948,16 @@ impl Page {
             f.rect(Rect::new(cx - 22.0, cy - 22.0, 44.0, 44.0), 22.0, red)?;
         }
 
+        // Where everyone is on their own: the map with the ring, how many
+        // stand, and the ring's time, instead of money and rounds.
+        let alone = w.setup.mode == mode::LAST;
+        if alone {
+            self.alone_hud(f, ww, wh, room)?;
+        }
         // Money, top left; the shop's hint under it.
         // (On a plate, as everything the screen says is: against smoke
         // and the white of a blinding it is not read otherwise.)
-        if let Some(fig) = me {
+        if let (Some(fig), false) = (me, alone) {
             let hint = c.may_buy() && !self.shop;
             f.rect(
                 Rect::new(8.0, 8.0, 132.0, if hint { 56.0 } else { 36.0 }),
@@ -964,7 +970,9 @@ impl Page {
             }
         }
         // Rounds and time, top middle; in the zone game, the zones too.
-        self.scores(f, ww, room)?;
+        if !alone {
+            self.scores(f, ww, room)?;
+        }
         if zones {
             self.zones(f, ww, now)?;
         }
@@ -1328,13 +1336,211 @@ impl Page {
         Ok(())
     }
 
+    /// Where everyone is on their own: a map of the ground top left, with
+    /// the buildings, the ring as it is now and as it will close to, and
+    /// the player; top middle how many stand, when the ring next closes or
+    /// stops and how many the player has put out; and, outside the ring,
+    /// a warning at the edge of the screen and which way the ring is.
+    fn alone_hud(&self, f: &mut Frame, ww: f32, wh: f32, room: i64) -> Result<(), VyError> {
+        use arena_rules::storm::Doing;
+        let c = &self.client;
+        let w = &c.world;
+        let map = c.map();
+        let play = matches!(w.phase, Phase::Play | Phase::RoundEnd);
+        // The map.
+        let side = (ww * 0.17).clamp(120.0, 190.0);
+        let mapr = Rect::new(8.0, 8.0, side, side);
+        f.rect(Rect::new(4.0, 4.0, side + 8.0, side + 8.0), 8.0, PANEL)?;
+        f.rect(mapr, 0.0, Color::rgb(0x3E, 0x52, 0x34))?;
+        let (hx, hy) = (map.hx as f32, map.hy as f32);
+        let to = |x: i32, y: i32| {
+            (
+                mapr.x + (x as f32 + hx) / (2.0 * hx) * side,
+                mapr.y + (hy - y as f32) / (2.0 * hy) * side,
+            )
+        };
+        f.clip_push(mapr, 0.0)?;
+        use arena_rules::maps::look;
+        for s in map.solids {
+            let col = match s.look {
+                look::PAVING if s.z1 < arena_rules::geo::M / 4 => Color::rgb(0x9C, 0x96, 0x88),
+                look::ROOF | look::METAL
+                    if s.z0 >= 2 * arena_rules::geo::M
+                        && (s.x1 - s.x0) as i64 * (s.y1 - s.y0) as i64
+                            > 9 * i64::from(arena_rules::geo::M).pow(2) =>
+                {
+                    Color::rgb(0x5A, 0x5E, 0x66)
+                }
+                look::ROCK if s.z0 == 0 => Color::rgb(0x84, 0x80, 0x78),
+                look::CONTAINER_BLUE | look::CONTAINER_RED | look::CONTAINER_GREEN => {
+                    Color::rgb(0x74, 0x6A, 0x5C)
+                }
+                _ => continue,
+            };
+            let (x0, y0) = to(s.x0, s.y1);
+            let (x1, y1) = to(s.x1, s.y0);
+            f.rect(
+                Rect::new(x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0)),
+                0.0,
+                col,
+            )?;
+        }
+        if play {
+            let scale = side / (2.0 * hx);
+            let circle = |f: &mut Frame, mid: (i32, i32), r: i32, col: Color, width: f32| {
+                let (cx, cy) = to(mid.0, mid.1);
+                let r = r as f32 * scale;
+                let mut p = Path::new();
+                let n = 48;
+                for k in 0..=n {
+                    let a = k as f32 / n as f32 * core::f32::consts::TAU;
+                    let (x, y) = (cx + r * libm::sinf(a), cy + r * libm::cosf(a));
+                    if k == 0 {
+                        p.move_to(x, y);
+                    } else {
+                        p.line_to(x, y);
+                    }
+                }
+                f.path(&p, col, width)
+            };
+            let (next_mid, next_r) = w.storm.next(room);
+            let (mid, r) = w.storm.ring(room);
+            if next_r > 0 {
+                circle(f, next_mid, next_r, Color::rgb(0xF4, 0xF4, 0xF0), 1.2)?;
+            }
+            if r > 0 {
+                circle(f, mid, r, Color::rgb(0xB8, 0x6C, 0xFF), 2.2)?;
+            }
+        }
+        // The player, an arrow the way the eye looks; or the one followed.
+        let who = c.followed().unwrap_or(usize::from(c.you));
+        if who < arena_rules::SLOTS && w.fig[who].present {
+            let b = c.course_body(who, room);
+            let (px, py) = to(b.p.0, b.p.1);
+            let yaw = if who == usize::from(c.you) {
+                c.yaw as u16
+            } else {
+                w.fig[who].yaw
+            };
+            let (fx, fy) = arena_rules::trig::flat(yaw);
+            let one = arena_rules::trig::ONE as f32;
+            let (dx, dy) = (fx as f32 / one, -(fy as f32) / one);
+            let mut p = Path::new();
+            p.move_to(px + dx * 7.0, py + dy * 7.0)
+                .line_to(px - dx * 4.0 - dy * 4.0, py - dy * 4.0 + dx * 4.0)
+                .line_to(px - dx * 4.0 + dy * 4.0, py - dy * 4.0 - dx * 4.0)
+                .close();
+            f.path(&p, Color::rgb(0xFF, 0xE0, 0x60), 0.0)?;
+        }
+        f.clip_pop()?;
+
+        // How many stand, the ring's time, and the player's own count.
+        let standing = w.fig.iter().filter(|g| g.present && g.alive()).count();
+        let (time, caption) = match (w.phase, w.storm.doing(room)) {
+            (Phase::Play, Doing::Stands(_, until)) => (until - room, "ringen krymper om"),
+            (Phase::Play, Doing::Closes(_, until)) => (until - room, "ringen krymper"),
+            (Phase::Freeze, _) => ((w.phase_end - room).max(0), "börjar om"),
+            _ => (0, "ingen ring kvar"),
+        };
+        let secs = (time.max(0) + 999) / 1000;
+        let pw = 300.0;
+        let x = (ww - pw) / 2.0;
+        f.rect(Rect::new(x, 8.0, pw, 50.0), 10.0, PANEL)?;
+        f.text_centred(
+            Rect::new(x, 10.0, 100.0, 30.0),
+            self.s.team_big[1],
+            &format!("{standing}"),
+        )?;
+        f.text_centred(Rect::new(x, 38.0, 100.0, 16.0), self.s.dim, "kvar")?;
+        f.text_centred(
+            Rect::new(x + 100.0, 10.0, 100.0, 30.0),
+            self.s.mid,
+            &format!("{}:{:02}", secs / 60, secs % 60),
+        )?;
+        f.text_centred(Rect::new(x + 100.0, 38.0, 100.0, 16.0), self.s.dim, caption)?;
+        let kills = c.me().map_or(0, |m| m.kills);
+        f.text_centred(
+            Rect::new(x + 200.0, 10.0, 100.0, 30.0),
+            self.s.team_big[0],
+            &format!("{kills}"),
+        )?;
+        f.text_centred(
+            Rect::new(x + 200.0, 38.0, 100.0, 16.0),
+            self.s.dim,
+            "utslagna",
+        )?;
+
+        // Outside the ring: the edge of the screen glows and a line says
+        // so, with the way to the ring and how far it is.
+        if c.alive() && w.phase == Phase::Play {
+            let me = c.my_body(room);
+            if w.storm.outside(room, me.p) {
+                let (mid, r) = w.storm.ring(room);
+                let far =
+                    arena_rules::geo::isqrt(arena_rules::geo::dist2(me.p, mid)) - i64::from(r);
+                let glow = Color::rgba(0x9A, 0x40, 0xFF, 0x50);
+                let t = 14.0;
+                f.rect(Rect::new(0.0, 0.0, ww, t), 0.0, glow)?;
+                f.rect(Rect::new(0.0, wh - t, ww, t), 0.0, glow)?;
+                f.rect(Rect::new(0.0, t, t, wh - 2.0 * t), 0.0, glow)?;
+                f.rect(Rect::new(ww - t, t, t, wh - 2.0 * t), 0.0, glow)?;
+                let to_mid =
+                    arena_rules::trig::yaw_of(i64::from(mid.0 - me.p.0), i64::from(mid.1 - me.p.1));
+                let rel = to_mid.wrapping_sub(c.yaw as u16) as i16;
+                let a = f32::from(rel) / 32_768.0 * core::f32::consts::PI;
+                let (cx, cy) = (ww / 2.0, wh * 0.26 + 96.0);
+                let r = Rect::new(cx - 170.0, cy - 18.0, 340.0, 36.0);
+                f.rect(r, 8.0, PANEL)?;
+                f.text_centred(
+                    Rect::new(r.x + 34.0, r.y + 8.0, r.w - 40.0, 20.0),
+                    self.s.read,
+                    &format!(
+                        "Utanför ringen – {} m in",
+                        (far / i64::from(arena_rules::geo::M)).max(1)
+                    ),
+                )?;
+                // An arrow the way the ring is, as the eye looks.
+                let (ax, ay) = (r.x + 22.0, cy);
+                let (sx, sy) = (libm::sinf(a), -libm::cosf(a));
+                let mut p = Path::new();
+                p.move_to(ax + sx * 10.0, ay + sy * 10.0)
+                    .line_to(ax - sx * 7.0 - sy * 7.0, ay - sy * 7.0 + sx * 7.0)
+                    .line_to(ax - sx * 7.0 + sy * 7.0, ay - sy * 7.0 - sx * 7.0)
+                    .close();
+                f.path(&p, Color::rgb(0xC8, 0x8C, 0xFF), 0.0)?;
+            }
+        }
+        Ok(())
+    }
+
     /// At the end of a round: who was its most valuable player and why,
-    /// and what the player did, in the round and in the match.
+    /// and what the player did, in the round and in the match. Where
+    /// everyone is on their own: who is the last one standing.
     fn round_said(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
         let mut lines: Vec<(String, StyleId)> = Vec::new();
-        if let Some(k) = c.mvp {
+        if w.setup.mode == mode::LAST {
+            if let Some(k) = c.mvp {
+                let fig = &w.fig[usize::from(k)];
+                let head = if k == c.you {
+                    String::from("★ Du är sist kvar!")
+                } else {
+                    format!("★ Sist kvar: {}", fig.name())
+                };
+                lines.push((head, self.s.read));
+                lines.push((
+                    format!("{} utslagna · {} skada", fig.kills, fig.dmg_match),
+                    self.s.small,
+                ));
+            }
+            if let Some(me) = c.me().filter(|_| Some(c.you) != c.mvp) {
+                lines.push((
+                    format!("Du: {} utslagna · {} skada", me.kills, me.dmg_match),
+                    self.s.read,
+                ));
+            }
+        } else if let Some(k) = c.mvp {
             let fig = &w.fig[usize::from(k)];
             let star = if k == c.you {
                 "Du är rundans MVP"
@@ -1390,7 +1596,10 @@ impl Page {
         let by = team_style(&self.s, line.by_team);
         let out_style = team_style(&self.s, line.out_team);
         let mut bits: Vec<FeedBit> = Vec::new();
-        bits.push(FeedBit::Text(by, &line.by));
+        // (Nobody, for one the ring put out.)
+        if !line.by.is_empty() {
+            bits.push(FeedBit::Text(by, &line.by));
+        }
         if line.how & out::BLIND_BY != 0 {
             bits.push(FeedBit::Gap(3.0));
             bits.push(FeedBit::Mark(Mark::Blind));
@@ -1422,6 +1631,79 @@ impl Page {
         }
         bits.push(FeedBit::Text(out_style, &line.out));
         bits
+    }
+
+    /// The table where everyone is on their own: one list, those who stand
+    /// first, by how many they have put out; with how many games of this
+    /// room each has won.
+    fn table_alone(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
+        let c = &self.client;
+        let w = &c.world;
+        let pw = (ww - 40.0).min(720.0);
+        let mut figs: Vec<(usize, &wire::FigureView)> = w
+            .fig
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.present)
+            .collect();
+        figs.sort_by_key(|(_, f)| {
+            (
+                core::cmp::Reverse(f.alive()),
+                core::cmp::Reverse(f.kills),
+                core::cmp::Reverse(f.dmg_match),
+            )
+        });
+        let ph = 120.0 + figs.len() as f32 * 24.0;
+        let panel = Rect::new((ww - pw) / 2.0, ((wh - ph) / 2.0).max(8.0), pw, ph);
+        f.rect(panel, 0.0, PLATE)?;
+        let standing = figs.iter().filter(|(_, f)| f.alive()).count();
+        f.text_centred(
+            Rect::new(panel.x, panel.y + 10.0, pw, 28.0),
+            self.s.mid,
+            &format!(
+                "{} – var och en för sig, {standing} står kvar",
+                three::map_name(c)
+            ),
+        )?;
+        let heads = ["segrar", "skada", "assist", "slog ut", ""];
+        let mut at = [0.0f32; 5];
+        let mut right = panel.x + pw - 14.0;
+        for (k, head) in heads.iter().enumerate() {
+            right -= text_measure(self.s.dim, 0.0, head)?.w.max(52.0) + 16.0;
+            at[k] = right;
+        }
+        let mut y = panel.y + 52.0;
+        for (k, head) in heads.iter().enumerate() {
+            f.text(at[k], y, 0.0, self.s.dim, head)?;
+        }
+        y += 26.0;
+        for (i, fig) in figs {
+            let style = if i == usize::from(c.you) {
+                self.s.read
+            } else if fig.alive() {
+                self.s.small
+            } else {
+                self.s.dim
+            };
+            let name = if three::is_bot(c, i) {
+                format!("{} (bot)", fig.name())
+            } else {
+                String::from(fig.name())
+            };
+            f.text(panel.x + 34.0, y, at[4] - panel.x - 44.0, style, &name)?;
+            let cells = [
+                format!("{}", fig.mvps),
+                format!("{}", fig.dmg_match),
+                format!("{}", fig.assists),
+                format!("{}", fig.kills),
+                String::from(if fig.alive() { "" } else { "ute" }),
+            ];
+            for (k, cell) in cells.iter().enumerate() {
+                f.text(at[k], y, 0.0, style, cell)?;
+            }
+            y += 24.0;
+        }
+        Ok(())
     }
 
     /// One line of the feed, its right edge 14 from the window's and its
@@ -1462,6 +1744,9 @@ impl Page {
     fn table(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
+        if w.setup.mode == mode::LAST {
+            return self.table_alone(f, ww, wh);
+        }
         let pw = (ww - 40.0).min(880.0);
         let rows = 5.0;
         let ph = 146.0 + 2.0 * rows * 24.0;
@@ -1783,6 +2068,8 @@ impl Page {
     /// Open or close the shop. The mouse stays locked: the page moves a
     /// pointer of its own over the shop, from the middle.
     fn open_shop(&mut self, open: bool) {
+        // Where everyone is on their own nothing is bought.
+        let open = open && self.client.world.setup.mode != mode::LAST;
         self.shop = open;
         self.shop_group = None;
         if open {

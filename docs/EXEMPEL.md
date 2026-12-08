@@ -707,7 +707,7 @@ kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner d
 ## Arena (`arena`)
 
 Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av vapen och granater i
-början av varje runda, som i den sortens spel. Två spel finns. I **Utslagning** vinner det lag
+början av varje runda, som i den sortens spel. Tre spel finns. I **Utslagning** vinner det lag
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
 som slås ut har förlorat. Först till fem rundor vinner matchen. Varje spel har sina banor, som
@@ -718,7 +718,9 @@ på vagnarna, luckor mellan vagnarna och ett ställverk mitt emellan, en grå da
 två större banor där zonerna ligger inne i något med några få ingångar: Lagret (64 × 56 meter,
 kväll; zon A i en lagerhall under tak, zon B på en gård inom betongmurar) och Borgen (60 × 60
 meter, skymning; zon A i en borggård bakom en port, en lucka i muren och en smal dörr, zon B i ett
-kapell). Bottar fyller lagen, så en ensam spelare kan spela direkt. Bakgrunden, protokollet och
+kapell). I **Sist kvar** är var och en för sig: alla vaknar med bara en kniv på olika ställen i en
+by, letar upp vapen och den som står kvar sist vinner (se nedan). Bottar fyller lagen, så en ensam
+spelare kan spela direkt. Bakgrunden, protokollet och
 vad som är ägarens beslut står i `docs/multiplayer/README.md`.
 
 **Startmenyn och rummen.** Sidan börjar i en meny över en långsam vy av banan och går inte in i
@@ -848,6 +850,40 @@ mäter det, och `rounds_of_bots_last_a_while_and_either_side_wins` håller det i
 På Lagret avgörs var femte runda av en zon; på Borgen nästan ingen, för där slår bottarna oftast ut
 varandra vid porten. Vad zonspelet blir mellan människor vet ingen än.
 
+**Sist kvar.** Spelet har en egen bana, Byn: 144 × 144 meter, en klar sommardag, med två vägar som
+korsas på ett stenlagt torg med en brunn. Runt torget står hus i två våningar med en trappa
+inomhus, stugor, ett klocktorn med tre våningar och en utsiktsplats nio meter upp, en lada med ett
+loft, ett lagerhus med containrar längs väggarna, en klippa att klättra upp på, en gård med stenmurar
+kring åkrarna, höbalar, granar och en lastbil. Alla tio vaknar på var sitt ställe, minst tjugo
+meter från varandra, med kniven, full hälsa och inga pengar; ingen butik finns och ingen bot tas
+över. På 48 ställen ligger det något när spelet börjar, 29 av dem inne i husen eller uppe i
+tornet: ett vapen med fullt magasin, en granat eller en väst med hjälm. Tio av ställena, högt upp
+eller längst in, har bättre saker (oftare gevär och prickskyttegevär). Det tas upp som andra vapen
+på marken: den som går över det tar det om den inte har något av slaget, och E byter. En väst tas
+bara av den som inte har någon, och en granat bara av den som inte har en av det slaget.
+Alla är allas fiender: skott, granater och flödets assists gäller vem som helst.
+
+En ring täcker hela banan när spelet börjar. Den står en stund och krymper sedan i fem steg mot en
+ny mitt inne i den förra ringen, till 55, 30, 15 och 6 meter och till sist till ingenting
+(stå 60, 40, 30, 25 och 20 sekunder; krympa 40, 30, 25, 22 och 20). Den som står utanför ringen
+tar skada varje sekund, 1 i första steget och sedan 2, 4, 7, 10 och 15, rakt igenom västen; den
+som ringen slår ut har ingen slagit ut. Hela planen görs när spelet börjar, så sidan räknar fram
+ringen själv ur samma plan som rummet. En karta uppe till vänster visar byn, ringen och nästa
+ring, och utanför ringen lyser skärmens kant och en rad säger hur långt in den är och åt vilket
+håll. Mitt upptill står hur många som står kvar, när ringen krymper och hur många spelaren har
+slagit ut. När en enda står kvar har den vunnit, ställningen räknar det som en seger, och nästa
+spel börjar efter en stund.
+
+Bottarna i spelet letar vapen: en bot med bara kniv går inte efter någon som står längre bort
+än sex meter utan till närmaste sak den vill ha. Den som står utanför ringen, eller utanför den
+ring som snart kommer, går in i den. En bot ser ingen längre bort än sjuttio meter, och den ser
+sig om mer sällan ju längre bort den närmaste står. Mellan bottar på medel tar ett spel i median 180 sekunder (69–271 i tjugo spel), fem av nio har ett vapen efter
+en halv minut, och ringen slår ut ungefär var sextonde (`rules/examples/last.rs` mäter det,
+`bots_play_byn_to_its_end` håller det inom vidare gränser). Bottarna hittar vägen genom
+husen, upp i tornet och upp på loftet längs vägar som räknas fram ur banan och följer med den
+(`rules/src/ways_byn.rs`, skriven av `rules/examples/ways.rs`; ett test prövar att filen är vad
+banan ger och att varje ställe går att nå från varje annat).
+
 **Granaterna.** Butiken säljer en spränggranat (300), en bländgranat (200) och en rökgranat
 (300); man bär högst en av varje. Den tas fram med 4, 5 eller 6 och kastas med vänster knapp dit
 man siktar, i en båge som studsar mot väggar och golv, och går av efter 1,6 sekunder.
@@ -888,10 +924,12 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   den. Testerna håller de två mot varandra genom hela matcher. Banorna står i `maps.rs`, en sida
   av varje som vänds ett halvt varv för det andra laget, så ingen sida är bättre.
 - `modules/arena/room`: rummets modul, reglerna bakom sex exporter och utan en enda import.
-  `tools/build_modules.sh` bygger den till `target/rooms/arena.wasm`, och servern kör den
-  (`crates/vy-room`). Tio sekunders spel med nio bottar räknas på omkring 22 miljoner av en
-  begärans 100 miljoner bränsle; testerna i `crates/vy-room/tests/arena.rs` håller det under en
-  tredjedel.
+  `tools/build_modules.sh` bygger den till `target/rooms/arena.wasm`, med profilen `room` som
+  bygger för fart och inte för storlek, och servern kör den (`crates/vy-room`). Tio sekunders
+  spel med nio bottar räknas på omkring 19 miljoner av en begärans 100 miljoner bränsle, och på
+  Byn på 25–31 miljoner; testerna i `crates/vy-room/tests/arena.rs` håller båda under en
+  tredjedel. Rummets regler har ett finare register över vad som står var
+  (funktionen `fine`), som sidan inte bär med sig.
 - `modules/arena`: sidan. Den frågar sin server med `fetch_begin`, en fråga i taget, och ritar
   rummet genom 3D-lagret ur spelarens egna ögon: banans ytor med bilder ur paketet
   (`modules/arena/res/`, ritade av `make_textures.py` i samma katalog), solens skuggor, dimma, en
@@ -940,7 +978,7 @@ den snabbaste), hur många svar som kommer i sekunden och hur många bilder sida
 
 **Konformansfallen** har ingen server. Tre visar startmenyn (över banan, i ett mindre fönster innan
 banan är byggd, och sidan med tangenterna), ett vad sidan säger när den inte når sin server, och
-nitton visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
+trettioen visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200 map:0)` skriver ut ett,
 och `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
 Fallen går in med Enter i startmenyn, och musen låses vid det trycket (headless ges låset direkt,
@@ -948,7 +986,9 @@ SPEC-E.2.8). Ett visar butiken med sidans egen pekare, ett laget mitt i språnge
 ett ställningen med Tab under låset (SPEC-E.2.6), ett varje ny bana (Bangården, Lagret med zon A i
 hallen och Borgen med zon A i borggården), ett den tunga pistolen i handen, ett blicken som följer
 en lagkamrat när spelaren är ute, ett rundans MVP när rundan är slut, ett en granat i luften, ett
-ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget moln och ett pausmenyn. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
+ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget moln och ett pausmenyn.
+Fyra visar Sist kvar på Byn: torget, tornets utsiktsplats, spelaren utanför ringen och
+ställningen när spelaren är ute. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
 framför spelaren med ställningen uppe (79 % av vad en bild får kosta), sex moln, där luften blir
 tjock i stället för att bollarna ritas (65 %), samma sex moln i 1920 × 1080, där alla ritas
 (63 %), och den dyraste utsikten genom kikarsiktet (82 %, det dyraste av fallen). En granat som går av syns inte i något fall: det sidan ritar då kommer

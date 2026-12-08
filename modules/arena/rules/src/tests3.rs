@@ -245,6 +245,7 @@ fn what_a_shot_keeps_is_counted_solid_by_solid() {
             hx: 100 * M,
             hy: 100 * M,
             index: None,
+            fine: None,
             yard: None,
         };
         let c = shot::crossings(&ground, eye, along, 50 * i64::from(M));

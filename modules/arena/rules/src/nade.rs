@@ -198,7 +198,11 @@ pub fn step(ground: &Ground<'_>, p: &mut (i32, i32, i32), v: &mut (i32, i32, i32
             }
         }
         let end = [a[0] + d[0], a[1] + d[1], a[2] + d[2]];
-        for s in ground.all() {
+        let near = ground.near_box(
+            (a[0].min(end[0]) - r, a[1].min(end[1]) - r),
+            (a[0].max(end[0]) + r, a[1].max(end[1]) + r),
+        );
+        for s in near {
             let lo = [
                 i64::from(s.x0) - r,
                 i64::from(s.y0) - r,

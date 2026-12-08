@@ -4,7 +4,7 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
@@ -47,7 +47,8 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
 #   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
 # är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar,
-# på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, och zonspelets 4 Lagret och 5 Borgen)
+# på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, zonspelets 4 Lagret och 5 Borgen, och 6 Byn där
+# den sista som står vinner)
 # (med buy har spelaren köpt karbin, väst och hjälm; med zones spelar rummet zonspelet; med nades har
 # spelaren en granat av varje sort; med smoke har spelaren kastat en rökgranat rakt fram när rundan
 # började, eller åt ett visst håll med smoke:<vinkel>; med scope har spelaren prickskyttegeväret med
@@ -130,6 +131,14 @@ cases = [
          events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken'] + turn(117, 134, 1, "sidans egen pekare till fjärilsknivens rad")),
     case("arena-1280x800@1-fjarilskniv", "Hamnen när rundan just börjat (frö 3, 7,2 s): fjärilskniven i handen, de blå skaften med hål", 1280, 800, 67, 3, 7200, how=["map:0", "blade:7"],
          events=IN + turn(1200, 120, 3)),
+    case("arena-1280x800@1-byn", "sist kvar på Byn (frö 3, 8 s): spelaren på torget med kniven, blicken mot klocktornet och husen; kartan med ringen uppe till vänster, hur många som står och ringens tid; vapen på marken", 1280, 800, 129, 3, 8000, how=["map:6", "at:-60,-60,8192"],
+         events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-tornet", "sist kvar på Byn (frö 3, 20 s): spelaren uppe i klocktornets utkik nio meter upp, blicken ut över byn mot sydväst", 1280, 800, 129, 3, 20000, how=["map:6", "at:205,215,40960,90"],
+         events=IN + turn(0, 500, 71, "blicken lite ner över taken")),
+    case("arena-1280x800@1-ringen", "sist kvar på Byn (frö 3, 86 s): ringen drar ihop sig och spelaren står utanför den i ett hörn: ringens vägg av ljus, kanten som lyser och vägen in", 1280, 800, 129, 3, 86000, how=["map:6", "at:-660,-660,8192"],
+         events=IN + turn(0, 100, 71)),
+    case("arena-800x600@1-sisttabell", "sist kvar på Byn (frö 3, 60 s) i ett mindre fönster: Tab visar en lista för alla, de som står först", 800, 600, 113, 3, 60000, how=["map:6"],
+         events=IN + ['{kind = "key_down", code = 43, after_frames = 53},  # Tab är sidans medan musen är låst']),
     case("arena-1280x800@1-paus", "pausmenyn (Hamnen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),
 ]

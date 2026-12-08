@@ -43,6 +43,10 @@ pub mod image {
     pub const PAVING: u16 = 15;
     pub const HOUSE_PLASTER: u16 = 16;
     pub const HOUSE_BRICK: u16 = 17;
+    pub const GRASS: u16 = 18;
+    pub const LEAVES: u16 = 19;
+    pub const HAY: u16 = 20;
+    pub const ROCK: u16 = 21;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -77,6 +81,15 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         ),
         look::HOUSE_PLASTER => (image::HOUSE_PLASTER, Lay::Fit { tile: 3.0 }, [1.0; 3], 0.04),
         look::HOUSE_BRICK => (image::HOUSE_BRICK, Lay::Fit { tile: 3.0 }, [1.0; 3], 0.04),
+        look::FLOOR => (
+            image::WOOD,
+            Lay::World { tile: 2.4 },
+            [0.86, 0.8, 0.74],
+            0.12,
+        ),
+        look::LEAVES => (image::LEAVES, Lay::World { tile: 1.6 }, [1.0; 3], 0.03),
+        look::HAY => (image::HAY, Lay::World { tile: 1.2 }, [1.0; 3], 0.02),
+        look::ROCK => (image::ROCK, Lay::World { tile: 3.6 }, [1.0; 3], 0.06),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }
@@ -171,6 +184,21 @@ fn weather(theme: u8) -> Weather {
             fog_most: 0.75,
             sky_tint: [1.06, 0.98, 0.9],
         },
+        // The village: a summer's day, the sun high in the south, the sky
+        // clear and blue, the air clean far away.
+        6 => Weather {
+            floor: image::GRASS,
+            floor_tint: [0.96, 1.0, 0.94],
+            sun_dir: [0.36, 0.84, -0.4],
+            sun: [1.2, 1.12, 0.98],
+            sky: [0.46, 0.54, 0.66],
+            ground: [0.26, 0.3, 0.2],
+            fog: [0.74, 0.82, 0.9],
+            fog_start: 40.0,
+            fog_full: 150.0,
+            fog_most: 0.8,
+            sky_tint: [0.94, 1.0, 1.06],
+        },
         // The ruins: the sun high and hard.
         _ => Weather {
             floor: image::SAND,
@@ -214,7 +242,7 @@ impl Up {
 /// shapes every map shares: the parts of a figure in each team's
 /// clothes, the weapons, the small things.
 pub struct Three {
-    looks: [[Up; look::LOOKS]; MAPS.len()],
+    looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
     floors: [Up; MAPS.len()],
     outskirts: [Up; MAPS.len()],
     horizons: [Up; MAPS.len()],
@@ -231,6 +259,10 @@ pub struct Three {
     ring: Up,
     /// The grenades, by kind.
     nades: [Up; nade::KINDS],
+    /// Where everyone is on their own: a vest with a helmet on the
+    /// ground, and the wall of the ring.
+    vest: Up,
+    wall: Up,
     /// The ball's corners and triangles, kept to reckon what the client
     /// charges for drawing one ([`Shape::charge`]).
     round: Shape,
@@ -245,7 +277,7 @@ enum Job {
     Outskirts(usize),
     Horizon(usize),
     Marks(usize),
-    Look(usize, u8),
+    Look(usize, u8, u8),
     Dome,
     Part(usize, usize),
     Arm(u8),
@@ -255,10 +287,12 @@ enum Job {
     Ball,
     Ring,
     Nade(u8),
+    Vest,
+    Wall,
 }
 
 /// The jobs of one map, and those all maps share.
-const MAP_JOBS: usize = 4 + look::LOOKS;
+const MAP_JOBS: usize = 4 + look::LOOKS * models::LOOK_PARTS;
 const SHARED_JOBS: usize = 5 + 2 * part::PARTS + FIRST_ARMS as usize;
 /// The weapons there were before Arena 5, whose models come with what
 /// every map needs; those that came then, and the knives of other makes,
@@ -275,7 +309,8 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let later = (FIRST_ARMS..weapons::WEAPONS.len() as u8)
         .map(Job::Arm)
         .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
-        .chain((0..nade::KINDS as u8).map(Job::Nade));
+        .chain((0..nade::KINDS as u8).map(Job::Nade))
+        .chain([Job::Vest, Job::Wall]);
     let map_jobs = maps.flat_map(|k| {
         [
             Job::Floor(k),
@@ -284,7 +319,13 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
             Job::Marks(k),
         ]
         .into_iter()
-        .chain((0..look::LOOKS as u8).map(move |l| Job::Look(k, l)))
+        .chain((0..(look::LOOKS * models::LOOK_PARTS) as u8).map(move |j| {
+            Job::Look(
+                k,
+                j / models::LOOK_PARTS as u8,
+                j % models::LOOK_PARTS as u8,
+            )
+        }))
     });
     // The first map's own, then what every map needs, then the others.
     let mut first_map: alloc::vec::Vec<Job> = map_jobs.collect();
@@ -305,7 +346,7 @@ impl Default for Three {
 impl Three {
     pub fn new() -> Three {
         Three {
-            looks: [[Up::Not; look::LOOKS]; MAPS.len()],
+            looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             floors: [Up::Not; MAPS.len()],
             outskirts: [Up::Not; MAPS.len()],
             horizons: [Up::Not; MAPS.len()],
@@ -318,6 +359,8 @@ impl Three {
             flash: Up::Not,
             ball: Up::Not,
             nades: [Up::Not; nade::KINDS],
+            vest: Up::Not,
+            wall: Up::Not,
             ring: Up::Not,
             round: Shape::default(),
             built: 0,
@@ -349,7 +392,7 @@ impl Three {
             Job::Outskirts(k) => &mut self.outskirts[k],
             Job::Horizon(k) => &mut self.horizons[k],
             Job::Marks(k) => &mut self.marks[k],
-            Job::Look(k, l) => &mut self.looks[k][usize::from(l)],
+            Job::Look(k, l, p) => &mut self.looks[k][usize::from(l)][usize::from(p)],
             Job::Dome => &mut self.dome,
             Job::Part(t, p) => &mut self.parts[t][p],
             Job::Arm(a) => &mut self.arms[usize::from(a)],
@@ -359,6 +402,8 @@ impl Three {
             Job::Ball => &mut self.ball,
             Job::Ring => &mut self.ring,
             Job::Nade(k) => &mut self.nades[usize::from(k)],
+            Job::Vest => &mut self.vest,
+            Job::Wall => &mut self.wall,
         }
     }
 
@@ -368,7 +413,7 @@ impl Three {
             Job::Outskirts(k) => self.outskirts[k],
             Job::Horizon(k) => self.horizons[k],
             Job::Marks(k) => self.marks[k],
-            Job::Look(k, l) => self.looks[k][usize::from(l)],
+            Job::Look(k, l, p) => self.looks[k][usize::from(l)][usize::from(p)],
             Job::Dome => self.dome,
             Job::Part(t, p) => self.parts[t][p],
             Job::Arm(a) => self.arms[usize::from(a)],
@@ -378,6 +423,8 @@ impl Three {
             Job::Ball => self.ball,
             Job::Ring => self.ring,
             Job::Nade(k) => self.nades[usize::from(k)],
+            Job::Vest => self.vest,
+            Job::Wall => self.wall,
         };
         up.done()
     }
@@ -404,15 +451,36 @@ impl Three {
     }
 
     /// Build and upload the next model the map `first` needs, or any
-    /// other; false when there is nothing left.
+    /// other; false when there is nothing left. A look that no solid of
+    /// a map has makes no model, and the next is built at once: a map
+    /// with few looks is not kept waiting for those of others.
     pub fn build(&mut self, first: usize) -> Result<bool, VyError> {
+        loop {
+            match self.build_one(first)? {
+                Some(Up::Empty) => continue,
+                Some(_) => return Ok(true),
+                None => return Ok(false),
+            }
+        }
+    }
+
+    /// Build the next model, and say what came of it; none when every
+    /// model is built.
+    fn build_one(&mut self, first: usize) -> Result<Option<Up>, VyError> {
         let Some(job) = jobs(first).find(|j| !self.done(*j)) else {
-            return Ok(false);
+            return Ok(None);
         };
         let model: Model = match job {
             Job::Floor(k) => {
+                // A large map's floor in larger squares: fewer of them to
+                // upload, as the client counts every byte of a model.
                 let map = &MAPS[k];
-                models::floor(models::metres(map.hx), models::metres(map.hy), 4.0, 4.0)
+                let cell = if map.hx > 40 * arena_rules::geo::M {
+                    8.0
+                } else {
+                    4.0
+                };
+                models::floor(models::metres(map.hx), models::metres(map.hy), cell, 4.0)
             }
             Job::Outskirts(k) => {
                 let map = &MAPS[k];
@@ -425,8 +493,9 @@ impl Three {
             }
             Job::Horizon(k) => {
                 let map = &MAPS[k];
+                // The village has hills and firs about it.
                 models::horizon(
-                    map.theme % 3,
+                    if map.theme == 6 { 3 } else { map.theme % 3 },
                     models::metres(map.hx),
                     models::metres(map.hy),
                 )
@@ -438,9 +507,9 @@ impl Three {
                 let letters = MAPS[k].plays(mode::ZONES).then(|| [at(z[0]), at(z[1])]);
                 models::markings(k, letters)
             }
-            Job::Look(k, l) => {
+            Job::Look(k, l, p) => {
                 let map = &MAPS[k];
-                models::solids(map.solids, l, paint(l).1, map.hx, map.hy)
+                models::solids(map.solids, l, p, paint(l).1, map.hx, map.hy)
             }
             Job::Dome => models::dome(150.0, 24, 7),
             Job::Part(t, p) => models::figure_part(p, t as u8),
@@ -451,6 +520,8 @@ impl Three {
             Job::Ball => models::sphere(),
             Job::Nade(k) => models::grenade(k),
             Job::Ring => models::zone_ring(),
+            Job::Vest => models::vest(),
+            Job::Wall => models::ring_wall(),
         };
         // A look no solid of the map has is an empty model: none is
         // uploaded.
@@ -464,7 +535,7 @@ impl Three {
         }
         *self.slot(job) = up;
         self.built += 1;
-        Ok(true)
+        Ok(Some(up))
     }
 }
 
@@ -774,7 +845,9 @@ impl Three {
             m.image = Some(ResourceId(img));
             m.tint = tint;
             m.gloss = gloss;
-            mesh(f, self.looks[k][usize::from(l)], m)?;
+            for part in self.looks[k][usize::from(l)] {
+                mesh(f, part, m)?;
+            }
         }
 
         // The other figures.
@@ -864,6 +937,7 @@ impl Three {
         }
 
         self.zones(f, c, v)?;
+        self.storm(f, c, v)?;
         self.thrown(f, c, v, if hidden { &[] } else { &clouds }, &shares)?;
 
         // The player's own weapon, last: in front of everything near.
@@ -871,6 +945,38 @@ impl Three {
             self.held(f, c, v)?;
         }
         Ok(())
+    }
+
+    /// Where everyone is on their own, the wall of the ring: bars of
+    /// violet light as high as the houses, about the ring as it is now.
+    fn storm(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        let w = &c.world;
+        if w.setup.mode != mode::LAST || !matches!(w.phase, Phase::Play | Phase::RoundEnd) {
+            return Ok(());
+        }
+        let Some(id) = self.wall.id() else {
+            return Ok(());
+        };
+        let room = c.room_now(v.now);
+        let (mid, r) = w.storm.ring(room);
+        // Not while it is wider than the map: then it stands outside it.
+        let map = c.map();
+        let corner = arena_rules::geo::isqrt(i64::from(map.hx).pow(2) + i64::from(map.hy).pow(2));
+        if i64::from(r) > corner {
+            return Ok(());
+        }
+        let r = models::metres(r);
+        if r <= 0.05 {
+            return Ok(());
+        }
+        let at = [models::metres(mid.0), -0.2, models::metres(mid.1)];
+        let beat = 1.0 + 0.15 * sin(v.now as f32 / 420.0);
+        let mut m = Mesh::new(mul(&shift(at), &sized([r, 40.0, r])));
+        m.tint = [0.72 * beat, 0.44 * beat, 1.3 * beat];
+        m.unlit = true;
+        m.casts = false;
+        m.receives = false;
+        put(f, id, &m)
     }
 
     /// The two zones of the zone game: a ring on the ground about each
@@ -976,6 +1082,28 @@ impl Three {
         }
         // The weapons on the ground, on their sides, each its own way.
         for d in &w.drops[..w.n_drops] {
+            // Gear: a grenade stands as it is, a vest lies flat.
+            if arena_rules::drops::is_gear(d.weapon) {
+                let (up, lying) = if d.weapon == weapons::gear::VEST_HELMET {
+                    (self.vest, true)
+                } else {
+                    let k = usize::from(d.weapon - weapons::gear::NADE) % nade::KINDS;
+                    (self.nades[k], false)
+                };
+                let Some(id) = up.id() else {
+                    continue;
+                };
+                let at = [
+                    models::metres(d.p.0),
+                    models::metres(d.p.2) + if lying { 0.0 } else { 0.06 },
+                    models::metres(d.p.1),
+                ];
+                let turn = f32::from(d.id.wrapping_mul(40_503)) / 65_536.0 * TAU;
+                let mut m = Mesh::new(mul(&shift(at), &turn_y(turn)));
+                m.casts = false;
+                put(f, id, &m)?;
+                continue;
+            }
             let Some(id) = self.arm(d.weapon, 0) else {
                 continue;
             };
@@ -1203,7 +1331,13 @@ impl Three {
             t: v.now as f32 / 1000.0 + i as f32 * 1.7,
         });
         let base = mul(&shift(c.drawn(i, v.room)), &turn_y(yaw));
-        let team = usize::from(fig.team().min(1));
+        // Where everyone is on their own, everyone else is in the other
+        // team's clothes.
+        let team = if c.world.setup.mode == mode::LAST {
+            usize::from(i != usize::from(c.you))
+        } else {
+            usize::from(fig.team().min(1))
+        };
         let flash = v.now - pace.fired_at < 50;
         let arm = (wid, fig.blade);
         self.posed(f, &pose, &base, team, arm, fig.has(flag::HELMET), flash)
@@ -1321,7 +1455,11 @@ impl Three {
         let world = v.eye.world();
         let place = mul(&world, &local);
         // The arms: from shoulders beside the eye to the weapon.
-        let team = usize::from(c.me().map_or(0, |f| f.team().min(1)));
+        let team = if c.world.setup.mode == mode::LAST {
+            0
+        } else {
+            usize::from(c.me().map_or(0, |f| f.team().min(1)))
+        };
         let wrists = match hold(wid) {
             Hold::Long => [Some([0.0, -0.075, 0.2]), Some([0.01, -0.07, -0.08])],
             Hold::Short => [None, Some([0.01, -0.075, -0.08])],
@@ -2001,6 +2139,8 @@ pub fn map_name(c: &Client) -> &'static str {
 pub fn weapon_name(id: u8) -> &'static str {
     if id == nade::AS_WEAPON {
         "Spränggranat"
+    } else if id == weapons::STORM {
+        "Ringen"
     } else {
         weapons::get(id).name
     }

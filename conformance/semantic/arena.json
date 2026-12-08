@@ -6,6 +6,7 @@
     {"id": -1, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 202, "y": 264, "w": 264, "h": 34, "text": "Mes 80"},
     {"id": -10, "parent_id": 1, "role": 7, "role_name": "radio", "x": 202, "y": 334, "w": 264, "h": 26, "text": "Utslagning (vald)"},
     {"id": -11, "parent_id": 1, "role": 7, "role_name": "radio", "x": 202, "y": 360, "w": 264, "h": 26, "text": "Zoner"},
+    {"id": -12, "parent_id": 1, "role": 7, "role_name": "radio", "x": 202, "y": 386, "w": 264, "h": 26, "text": "Sist kvar"},
     {"id": -3, "parent_id": 1, "role": 4, "role_name": "button", "x": 202, "y": 546, "w": 264, "h": 46, "text": "Spela nu"},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 508, "y": 264, "w": 0, "h": 0, "text": "Rumskod"},
     {"id": -2, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 508, "y": 264, "w": 264, "h": 34, "text": ""},

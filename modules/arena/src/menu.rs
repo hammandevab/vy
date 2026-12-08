@@ -95,7 +95,7 @@ pub struct Menu {
     code: TextBox,
     mode: RadioGroup,
     /// The maps of each game, each in turn first.
-    maps: [RadioGroup; 2],
+    maps: [RadioGroup; GAMES.len()],
     bots: RadioGroup,
     takeover: Checkbox,
     sense: Slider,
@@ -137,13 +137,17 @@ pub fn room_code(typed: &str) -> String {
         .collect()
 }
 
-/// The game of choice `game` (0 out, 1 zones).
+/// The games to choose from, in order.
+pub const GAMES: [u8; 3] = [mode::OUT, mode::ZONES, mode::LAST];
+
+/// The game of choice `game` (0 out, 1 zones, 2 the last one standing).
 fn game_of(game: usize) -> u8 {
-    if game == 1 {
-        mode::ZONES
-    } else {
-        mode::OUT
-    }
+    GAMES[game.min(GAMES.len() - 1)]
+}
+
+/// The choice of game `mode`.
+pub fn choice_of(game: u8) -> usize {
+    GAMES.iter().position(|&g| g == game).unwrap_or(0)
 }
 
 /// The maps of choice `game`, in order.
@@ -151,7 +155,8 @@ pub fn maps_of(game: usize) -> Vec<u8> {
     maps::for_game(game_of(game)).collect()
 }
 
-/// The setup the choices make: the game (0 out, 1 zones), the map (0 for
+/// The setup the choices make: the game (0 out, 1 zones, 2 the last one
+/// standing), the map (0 for
 /// each in turn, then the maps of that game), the bots (0 none, then
 /// easy, as most people, hard), and whether one who is out may take over
 /// a bot.
@@ -172,7 +177,7 @@ pub fn setup_of(game: usize, map: usize, bots: usize, takeover: bool) -> Setup {
 /// The choices that make `setup` ([`setup_of`]); a room without bots
 /// shows none whatever level it has.
 pub fn chosen(setup: Setup) -> (usize, usize, usize, bool) {
-    let game = usize::from(setup.mode == mode::ZONES);
+    let game = choice_of(setup.mode);
     (
         game,
         maps_of(game)
@@ -207,10 +212,11 @@ impl Menu {
             dim: text_style(Font::Sans, 13.0, 400, Color::rgb(0x9C, 0xA4, 0xBC))?,
             name: TextBox::new(-1).with_max_len(12).with_text(name),
             code: TextBox::new(-2).with_max_len(8),
-            mode: RadioGroup::new(-10, 2, 0),
+            mode: RadioGroup::new(-10, GAMES.len(), 0),
             maps: [
                 RadioGroup::new(-20, 1 + maps_of(0).len(), 0),
                 RadioGroup::new(-60, 1 + maps_of(1).len(), 0),
+                RadioGroup::new(-70, 1 + maps_of(2).len(), 0),
             ],
             bots: RadioGroup::new(-30, 4, 2),
             takeover: Checkbox::new(-43, true),
@@ -236,7 +242,7 @@ impl Menu {
 
     /// The radio group of the maps of the game chosen.
     fn map(&self) -> &RadioGroup {
-        &self.maps[self.mode.selected.min(1)]
+        &self.maps[self.mode.selected.min(GAMES.len() - 1)]
     }
 
     /// The player's name, as typed; the room keeps what a name may be.
@@ -255,11 +261,7 @@ impl Menu {
 
     /// The game chosen.
     pub fn game(&self) -> u8 {
-        if self.mode.selected == 1 {
-            mode::ZONES
-        } else {
-            mode::OUT
-        }
+        game_of(self.mode.selected)
     }
 
     /// What a room of the player's own is to play: the game, the map
@@ -369,7 +371,7 @@ impl Menu {
         self.sense.set_value(i32::from(b[1]).clamp(1, 100));
         self.volume.set_value(i32::from(b[2]).clamp(0, 100));
         self.invert.checked = b[3] != 0;
-        self.mode.selected = usize::from(b[4]).min(1);
+        self.mode.selected = usize::from(b[4]).min(GAMES.len() - 1);
         if name_at == 9 {
             self.maps[0].selected = usize::from(b[5]).min(self.maps[0].len() - 1);
             self.maps[1].selected = usize::from(b[6]).min(self.maps[1].len() - 1);
@@ -442,7 +444,7 @@ impl Menu {
         if start {
             p.name_label = row(a, 40.0, 18.0);
             p.name = row(a, 60.0, 34.0);
-            p.mode = row(a, 130.0, 2.0 * radio);
+            p.mode = row(a, 130.0, GAMES.len() as f32 * radio);
             p.play = row(a, ch - 58.0, 46.0);
             p.code_label = row(b, 40.0, 18.0);
             p.code = row(b, 60.0, 34.0);
@@ -451,8 +453,8 @@ impl Menu {
         } else {
             p.resume = row(a, 44.0, 46.0);
             p.leave = row(a, 100.0, 38.0);
-            p.mode = row(b, 62.0, 2.0 * radio);
-            choices(&mut p, 62.0 + 2.0 * radio + 10.0);
+            p.mode = row(b, 62.0, GAMES.len() as f32 * radio);
+            choices(&mut p, 62.0 + GAMES.len() as f32 * radio + 10.0);
             p.apply = row(b, ch - 50.0, 38.0);
         }
         p
@@ -500,7 +502,7 @@ impl Menu {
         }
         let t = &self.theme;
         let mut act = Act::Nothing;
-        let game = self.mode.selected.min(1);
+        let game = self.mode.selected.min(GAMES.len() - 1);
         match shown {
             Shown::Start => {
                 if self.name.event(ui, p.name, t).activated() {
@@ -613,17 +615,17 @@ impl Menu {
             f.text(c.x + 12.0, c.y + 10.0, 0.0, self.title, text)
         };
         let label = |f: &mut Frame, r: Rect, text: &str| f.text(r.x, r.y, 0.0, self.label, text);
-        let game = self.mode.selected.min(1);
+        let game = self.mode.selected.min(GAMES.len() - 1);
         let maps: Vec<&str> = core::iter::once("Alla i tur")
             .chain(maps_of(game).iter().map(|&k| MAPS[usize::from(k)].name))
             .collect();
         let bots = ["Inga", "Lätta", "Medel", "Svåra"];
-        let games = ["Utslagning", "Zoner"];
+        let games = ["Utslagning", "Zoner", "Sist kvar"];
         // What the chosen game is, in a few lines.
-        let about = if game == 1 {
-            "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Ett lag som slås ut har förlorat rundan. Egna, större banor."
-        } else {
-            "Två lag om fem. Laget som slår ut det andra vinner rundan."
+        let about = match game {
+            1 => "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Ett lag som slås ut har förlorat rundan. Egna, större banor.",
+            2 => "Var och en för sig på en stor bana. Du vaknar med en kniv, hittar vapen där de ligger och går in i husen och upp i tornet. En ring drar ihop sig och skadar den som är utanför. Den sista som står vinner.",
+            _ => "Två lag om fem. Laget som slår ut det andra vinner rundan.",
         };
         let (a, b, c) = (p.cols[0], p.cols[1], p.cols[2]);
         let take = "Den som är ute får ta över en bot";
@@ -685,7 +687,7 @@ impl Menu {
                     self.apply.draw(f, p.apply, t, "Byt (ny match)")?;
                 } else {
                     let lines = [
-                        format!("Spel: {}", games[usize::from(plays.mode == mode::ZONES)]),
+                        format!("Spel: {}", games[choice_of(plays.mode)]),
                         format!(
                             "Bana: {}",
                             if plays.map == ANY_MAP {

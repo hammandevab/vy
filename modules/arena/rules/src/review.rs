@@ -290,9 +290,10 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
         if !alone {
             nav.build(the_map);
         }
+        let the_ways = ways::of(map);
         let place = |k: usize| {
             if alone {
-                let a = the_map.ways.at[k % the_map.ways.len()];
+                let a = the_ways.at[k % the_ways.len()];
                 (a.0, a.1)
             } else {
                 the_map.spot(k)
@@ -354,7 +355,7 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                 let f = &slow.fig[i];
                 let p = f.body(now).p;
                 let spots = if alone {
-                    the_map.ways.len()
+                    the_ways.len()
                 } else {
                     the_map.spot_count()
                 };

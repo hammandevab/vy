@@ -693,7 +693,18 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
             } else {
                 Lay::World { tile: 2.0 }
             };
-            let model = models::solids(all, l, lay, map.hx, map.hy);
+            // (All the models of the look, as one: a look of many solids
+            // is built in parts, `models::LOOK_PARTS`.)
+            let mut model = vy_sdk::m3::Model::new();
+            for part in 0..models::LOOK_PARTS as u8 {
+                let m = models::solids(all, l, part, lay, map.hx, map.hy);
+                let base = model.positions.len() as u16;
+                model.positions.extend_from_slice(&m.positions);
+                model.normals.extend_from_slice(&m.normals);
+                model.uvs.extend_from_slice(&m.uvs);
+                model.colors.extend_from_slice(&m.colors);
+                model.indices.extend(m.indices.iter().map(|i| i + base));
+            }
             assert!(model.vertices() < 60_000, "{}: look {l}", map.name);
             assert_eq!(model.indices.len() % 6, 0);
             for quad in model.indices.chunks(6) {
@@ -4677,4 +4688,111 @@ fn review_0057_the_shop_s_digits_buy_each_of_the_seven_knives() {
     // The prices go up from 1 to 7, as the notes say.
     let prices: Vec<u16> = knives.iter().map(|w| crate::shop::price(w.item)).collect();
     assert!(prices.windows(2).all(|p| p[0] < p[1]), "{prices:?}");
+}
+
+// ---- Arena 7: the last one standing on Byn -----------------------------------
+
+/// The map of the last one standing.
+fn byn() -> u8 {
+    arena_rules::maps::MAPS
+        .iter()
+        .position(|m| m.name == "Byn")
+        .unwrap() as u8
+}
+
+/// From the start menu into a room of the last one standing on Byn, its
+/// game under way.
+fn alone_in_byn(w: f32, h: f32) -> Table {
+    let mut t = Table::new();
+    t.frames(70);
+    t.page.menu.show_setup(Setup {
+        mode: mode::LAST,
+        map: byn(),
+        ..Setup::DEFAULT
+    });
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live, "in a room");
+    assert_eq!(t.asked, ["SIST1"]);
+    t.click(W / 2.0, H / 2.0);
+    assert!(t.locked);
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    t.page.resize(Window {
+        width: w,
+        height: h,
+        scale: 1.0,
+    });
+    t.frames(2);
+    t
+}
+
+/// The menu has three games, the last one standing third, with Byn its
+/// map and the only one: no map of the other games is played alone.
+#[test]
+fn the_menu_offers_the_last_one_standing_on_byn() {
+    assert_eq!(crate::menu::GAMES, [mode::OUT, mode::ZONES, mode::LAST]);
+    assert_eq!(crate::menu::choice_of(mode::LAST), 2);
+    assert_eq!(crate::menu::maps_of(2), [byn()]);
+    assert!(!crate::menu::maps_of(0).contains(&byn()));
+    assert!(!crate::menu::maps_of(1).contains(&byn()));
+}
+
+/// In the game the page shows how many stand and the ring's time, the
+/// map in the corner and the feed under it; there is no shop to open
+/// and no bot to take over, and the table counts each on its own.
+#[test]
+fn the_last_one_standing_shows_who_stands_and_has_no_shop() {
+    let mut t = alone_in_byn(1280.0, 720.0);
+    let me = t.slot();
+    assert!(says(&mut t, "kvar"));
+    assert!(says(&mut t, "utslagna"));
+    assert!(says(&mut t, "ringen krymper om"));
+    assert!(!t.page.client.may_buy());
+    t.key(crate::KEY_B);
+    assert!(!t.page.shop, "no shop where everyone is on their own");
+    assert_eq!(t.page.client.weapon(), weapons::KNIFE);
+    // The table: each on its own, no teams.
+    mock::with(|h| h.keys_down = vec![key::TAB]);
+    let ops = review_0057_ops(&mut t);
+    let names = ops
+        .iter()
+        .filter(|o| matches!(o, Op::Text { text, .. } if text.ends_with("(bot)")))
+        .count();
+    assert!(names >= arena_rules::SLOTS - 1, "{names} bots in the table");
+    assert!(!ops
+        .iter()
+        .any(|o| matches!(o, Op::Text { text, .. } if text.contains("Lag "))));
+    mock::with(|h| h.keys_down.clear());
+    // Put out, the player follows a bot and may not take it over.
+    let room = t.room();
+    room.fig[me].hp = 1;
+    room.fig[me].alive = false;
+    t.frames(30);
+    assert!(!t.page.client.alive());
+    assert_eq!(t.page.client.may_take_over(), None);
+}
+
+/// Out of the ring the page says so, and how far in it is.
+#[test]
+fn outside_the_ring_the_page_says_how_far_in_it_is() {
+    let mut t = alone_in_byn(1280.0, 720.0);
+    let me = t.slot();
+    let room = t.room();
+    room.storm.c = [(0, 0); arena_rules::storm::PHASES + 1];
+    for j in 0..arena_rules::SLOTS {
+        room.fig[j].mind.think_at = i64::MAX;
+    }
+    let corner = arena_rules::maps::get(byn()).hx - 6 * M;
+    room.place(me, (-corner, -corner), 0);
+    // Time passes until the ring has closed its first step.
+    let until = room.storm.t0 + arena_rules::storm::WAIT[0] + arena_rules::storm::CLOSE[0];
+    while t.room().t < until {
+        t.now += 500;
+        t.room().fig[me].hp = 100;
+        t.frames(1);
+    }
+    t.frames(4);
+    assert!(says(&mut t, "Utanför ringen"));
 }

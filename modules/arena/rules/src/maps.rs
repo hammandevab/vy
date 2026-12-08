@@ -16,7 +16,6 @@
 
 use crate::byn::{Cache, Spot};
 use crate::geo::{Ground, Index, Solid, M};
-use crate::ways::Ways;
 
 /// What a solid is made of, for the page to draw it.
 pub mod look {
@@ -78,6 +77,10 @@ pub struct Map {
     pub solids: &'static [Solid],
     /// Which of them are near each square of the floor.
     pub index: &'static Index,
+    /// Its fine index ([`crate::geo::FINE`]): only where the rules are
+    /// built with it, as the room's are (the feature `fine`).
+    #[cfg(feature = "fine")]
+    pub fine: &'static Index,
     /// Where the first team begins; the second begins at the same places
     /// turned. Their feet are on what is under them at `spawn_z` or lower.
     pub spawns: [(i32, i32); 5],
@@ -99,11 +102,11 @@ pub struct Map {
     /// The games played on it: bit [`crate::mode`] of each.
     pub games: u8,
     /// For the game where the last one standing wins: where the figures
-    /// wake, one each, where weapons lie when it begins, and the ways
-    /// across it for the bots. Empty on the other maps.
+    /// wake, one each, and where weapons lie when it begins. Empty on the
+    /// other maps. (The ways across it, for the bots, are kept apart,
+    /// `crate::ways::of`: a page has no use for them.)
     pub wake: &'static [Spot],
     pub loot: &'static [Cache],
-    pub ways: &'static Ways,
 }
 
 impl Map {
@@ -120,6 +123,10 @@ impl Map {
             hx: self.hx,
             hy: self.hy,
             index: Some(self.index),
+            #[cfg(feature = "fine")]
+            fine: Some(self.fine),
+            #[cfg(not(feature = "fine"))]
+            fine: None,
             yard: (!self.plays(crate::mode::LAST)).then_some(self.buy),
         }
     }
@@ -411,6 +418,8 @@ const HARBOUR: Both = Side::new()
     .both();
 
 crate::index_of!(HARBOUR_INDEX, HARBOUR.solids(), 280 * T, 200 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(HARBOUR_FINE, HARBOUR.solids(), 280 * T, 200 * T);
 
 const HARBOUR_SPOTS: [(i32, i32); 6] = [
     tp(-170, 140),
@@ -506,6 +515,8 @@ const TOWN: Both = Side::new()
     .both();
 
 crate::index_of!(TOWN_INDEX, TOWN.solids(), 260 * T, 220 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(TOWN_FINE, TOWN.solids(), 260 * T, 220 * T);
 
 const TOWN_SPOTS: [(i32, i32); 6] = [
     tp(-165, 200),
@@ -601,6 +612,8 @@ const RUINS: Both = Side::new()
     .both();
 
 crate::index_of!(RUINS_INDEX, RUINS.solids(), 240 * T, 240 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(RUINS_FINE, RUINS.solids(), 240 * T, 240 * T);
 
 const RUINS_SPOTS: [(i32, i32); 6] = [
     tp(-158, 135),
@@ -700,6 +713,8 @@ const DEPOT: Both = Side::new()
     .both();
 
 crate::index_of!(DEPOT_INDEX, DEPOT.solids(), 320 * T, 280 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(DEPOT_FINE, DEPOT.solids(), 320 * T, 280 * T);
 
 const DEPOT_SPOTS: [(i32, i32); 6] = [
     tp(-270, 210),
@@ -783,6 +798,8 @@ const FREIGHT: Both = Side::new()
     .both();
 
 crate::index_of!(FREIGHT_INDEX, FREIGHT.solids(), 300 * T, 220 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(FREIGHT_FINE, FREIGHT.solids(), 300 * T, 220 * T);
 
 const FREIGHT_SPOTS: [(i32, i32); 6] = [
     tp(-230, 100),
@@ -889,6 +906,8 @@ const CASTLE: Both = Side::new()
     .both();
 
 crate::index_of!(CASTLE_INDEX, CASTLE.solids(), 300 * T, 300 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(CASTLE_FINE, CASTLE.solids(), 300 * T, 300 * T);
 
 const CASTLE_SPOTS: [(i32, i32); 6] = [
     tp(-176, 40),
@@ -913,6 +932,8 @@ pub const MAPS: [Map; 7] = [
         hy: 200 * T,
         solids: HARBOUR.solids(),
         index: &HARBOUR_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &HARBOUR_FINE,
         spawns: [
             tp(-245, -80),
             tp(-245, -40),
@@ -929,7 +950,6 @@ pub const MAPS: [Map; 7] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
-        ways: &Ways::NONE,
     },
     Map {
         name: "Kvarteret",
@@ -937,6 +957,8 @@ pub const MAPS: [Map; 7] = [
         hy: 220 * T,
         solids: TOWN.solids(),
         index: &TOWN_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &TOWN_FINE,
         spawns: [
             tp(-225, -50),
             tp(-225, -25),
@@ -953,7 +975,6 @@ pub const MAPS: [Map; 7] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
-        ways: &Ways::NONE,
     },
     Map {
         name: "Ruinen",
@@ -961,6 +982,8 @@ pub const MAPS: [Map; 7] = [
         hy: 240 * T,
         solids: RUINS.solids(),
         index: &RUINS_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &RUINS_FINE,
         spawns: [
             tp(-215, -90),
             tp(-225, -40),
@@ -977,7 +1000,6 @@ pub const MAPS: [Map; 7] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
-        ways: &Ways::NONE,
     },
     Map {
         name: "Bangården",
@@ -985,6 +1007,8 @@ pub const MAPS: [Map; 7] = [
         hy: 220 * T,
         solids: FREIGHT.solids(),
         index: &FREIGHT_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &FREIGHT_FINE,
         spawns: [
             tp(-275, -70),
             tp(-265, -35),
@@ -1001,7 +1025,6 @@ pub const MAPS: [Map; 7] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
-        ways: &Ways::NONE,
     },
     Map {
         name: "Lagret",
@@ -1009,6 +1032,8 @@ pub const MAPS: [Map; 7] = [
         hy: 280 * T,
         solids: DEPOT.solids(),
         index: &DEPOT_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &DEPOT_FINE,
         spawns: [
             tp(-295, -80),
             tp(-290, -40),
@@ -1025,7 +1050,6 @@ pub const MAPS: [Map; 7] = [
         games: ZONES_ONLY,
         wake: &[],
         loot: &[],
-        ways: &Ways::NONE,
     },
     Map {
         name: "Borgen",
@@ -1033,6 +1057,8 @@ pub const MAPS: [Map; 7] = [
         hy: 300 * T,
         solids: CASTLE.solids(),
         index: &CASTLE_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &CASTLE_FINE,
         spawns: [
             tp(-270, -60),
             tp(-280, -30),
@@ -1049,7 +1075,6 @@ pub const MAPS: [Map; 7] = [
         games: ZONES_ONLY,
         wake: &[],
         loot: &[],
-        ways: &Ways::NONE,
     },
     Map {
         name: "Byn",
@@ -1057,6 +1082,8 @@ pub const MAPS: [Map; 7] = [
         hy: crate::byn::HALF * T,
         solids: crate::byn::BYN.solids(),
         index: &crate::byn::BYN_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &crate::byn::BYN_FINE,
         spawns: [(0, 0); 5],
         spawn_z: 0,
         facing: 0,
@@ -1067,7 +1094,6 @@ pub const MAPS: [Map; 7] = [
         games: LAST_ONLY,
         wake: &crate::byn::BYN_WAKE,
         loot: crate::byn::BYN.loot(),
-        ways: &crate::ways_byn::BYN_WAYS,
     },
 ];
 

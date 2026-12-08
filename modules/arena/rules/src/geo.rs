@@ -490,7 +490,25 @@ impl Index {
     /// The index of a floor of `2·hx` by `2·hy` from its two lists.
     pub const fn of(hx: i32, hy: i32, start: &'static [u16], ids: &'static [u16]) -> Index {
         let (nx, ny) = squares(hx, hy);
-        assert!(start.len() == (nx * ny) as usize + 1, "a start for each square");
+        assert!(
+            start.len() == (nx * ny) as usize + 1,
+            "a start for each square"
+        );
+        Index {
+            nx: nx as u8,
+            ny: ny as u8,
+            start,
+            ids,
+        }
+    }
+
+    /// The fine index of a floor of `2·hx` by `2·hy` from its two lists.
+    pub const fn fine_of(hx: i32, hy: i32, start: &'static [u16], ids: &'static [u16]) -> Index {
+        let (nx, ny) = fine_squares(hx, hy);
+        assert!(
+            start.len() == (nx * ny) as usize + 1,
+            "a start for each square"
+        );
         Index {
             nx: nx as u8,
             ny: ny as u8,
@@ -558,6 +576,182 @@ macro_rules! index_of {
     };
 }
 
+/// The side of a square of the fine index ([`Ground::fine`]): which
+/// solids a figure's middle over a place of the square can stand under,
+/// on or in, for the questions about one place.
+pub const FINE: i32 = 3 * M;
+
+/// The squares of the fine index of a floor of `2·hx` by `2·hy`.
+const fn fine_squares(hx: i32, hy: i32) -> (i32, i32) {
+    let nx = (2 * hx + FINE - 1) / FINE;
+    let ny = (2 * hy + FINE - 1) / FINE;
+    assert!(nx <= 255 && ny <= 255, "the floor is too wide");
+    (nx, ny)
+}
+
+/// The squares along one side, of `n`, a figure's middle can be in over
+/// solid from `lo` to `hi` along that side (within half its width of
+/// it), on a floor whose half is `half`: as a middle's square is found,
+/// those at the edges standing for everything past them.
+const fn fine_range(lo: i32, hi: i32, half: i32, n: i32) -> (i32, i32) {
+    let a = (lo - FIGURE + half).div_euclid(FINE);
+    let b = (hi + FIGURE + half).div_euclid(FINE);
+    (clamp_to(a, n), clamp_to(b, n))
+}
+
+/// `v` held to the squares 0 to `n − 1`.
+const fn clamp_to(v: i32, n: i32) -> i32 {
+    if v < 0 {
+        0
+    } else if v > n - 1 {
+        n - 1
+    } else {
+        v
+    }
+}
+
+/// The length of a fine index's `start`.
+pub const fn fine_cells(hx: i32, hy: i32) -> usize {
+    let (nx, ny) = fine_squares(hx, hy);
+    (nx * ny) as usize + 1
+}
+
+/// The length of a fine index's `ids`: every solid once for each square
+/// a middle over it can be in.
+pub const fn fine_ids(solids: &[Solid], hx: i32, hy: i32) -> usize {
+    let (nx, ny) = fine_squares(hx, hy);
+    let mut n = 0;
+    let mut k = 0;
+    while k < solids.len() {
+        let w = &solids[k];
+        let (i0, i1) = fine_range(w.x0, w.x1, hx, nx);
+        let (j0, j1) = fine_range(w.y0, w.y1, hy, ny);
+        n += ((i1 - i0 + 1) * (j1 - j0 + 1)) as usize;
+        k += 1;
+    }
+    assert!(n <= u16::MAX as usize, "too many in the fine index");
+    n
+}
+
+/// Where each square's list begins in a fine index's `ids`.
+pub const fn fine_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32) -> [u16; C] {
+    let (nx, ny) = fine_squares(hx, hy);
+    let mut count = [0u16; C];
+    let mut k = 0;
+    while k < solids.len() {
+        let w = &solids[k];
+        let (i0, i1) = fine_range(w.x0, w.x1, hx, nx);
+        let (j0, j1) = fine_range(w.y0, w.y1, hy, ny);
+        let mut j = j0;
+        while j <= j1 {
+            let mut i = i0;
+            while i <= i1 {
+                count[(j * nx + i) as usize + 1] += 1;
+                i += 1;
+            }
+            j += 1;
+        }
+        k += 1;
+    }
+    let mut c = 1;
+    while c < C {
+        count[c] += count[c - 1];
+        c += 1;
+    }
+    count
+}
+
+/// The lists of a fine index, square after square, each in the order of
+/// the ground's solids.
+pub const fn fine_list<const C: usize, const N: usize>(
+    solids: &[Solid],
+    hx: i32,
+    hy: i32,
+    start: &[u16; C],
+) -> [u16; N] {
+    let (nx, ny) = fine_squares(hx, hy);
+    let mut out = [0u16; N];
+    let mut at = *start;
+    let mut k = 0;
+    while k < solids.len() {
+        let w = &solids[k];
+        let (i0, i1) = fine_range(w.x0, w.x1, hx, nx);
+        let (j0, j1) = fine_range(w.y0, w.y1, hy, ny);
+        let mut j = j0;
+        while j <= j1 {
+            let mut i = i0;
+            while i <= i1 {
+                let c = (j * nx + i) as usize;
+                out[at[c] as usize] = k as u16;
+                at[c] += 1;
+                i += 1;
+            }
+            j += 1;
+        }
+        k += 1;
+    }
+    out
+}
+
+/// The fine index of a map, as [`index_of!`] makes the other.
+#[macro_export]
+macro_rules! fine_of {
+    ($vis:vis $index:ident, $solids:expr, $hx:expr, $hy:expr) => {
+        $vis const $index: $crate::geo::Index = {
+            const START: [u16; $crate::geo::fine_cells($hx, $hy)] =
+                $crate::geo::fine_start($solids, $hx, $hy);
+            const IDS: [u16; $crate::geo::fine_ids($solids, $hx, $hy)] =
+                $crate::geo::fine_list($solids, $hx, $hy, &START);
+            $crate::geo::Index::fine_of($hx, $hy, &START, &IDS)
+        };
+    };
+}
+
+/// The fine index of `solids` made as the program runs, for the tests.
+#[cfg(test)]
+pub fn fine(solids: &'static [Solid], hx: i32, hy: i32) -> &'static Index {
+    extern crate std;
+    use std::boxed::Box;
+    use std::vec;
+    let (nx, ny) = fine_squares(hx, hy);
+    let mut lists = vec![vec![]; (nx * ny) as usize];
+    for (k, w) in solids.iter().enumerate() {
+        let (i0, i1) = fine_range(w.x0, w.x1, hx, nx);
+        let (j0, j1) = fine_range(w.y0, w.y1, hy, ny);
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                lists[(j * nx + i) as usize].push(k as u16);
+            }
+        }
+    }
+    let mut start = vec![0u16];
+    let mut ids = vec![];
+    for l in lists {
+        ids.extend(l);
+        start.push(ids.len() as u16);
+    }
+    Box::leak(Box::new(Index::fine_of(
+        hx,
+        hy,
+        Box::leak(start.into_boxed_slice()),
+        Box::leak(ids.into_boxed_slice()),
+    )))
+}
+
+/// Words of the bits a set of solids is kept in ([`Ground::set_along`]):
+/// room for 1 024.
+pub const SET_WORDS: usize = 16;
+
+/// The most solids of a square a run sorts out the few it asks from.
+const FEW: usize = 160;
+
+/// The solids a run asks: a few by their numbers, or those near a place.
+#[derive(Clone, Copy)]
+enum Few<'a> {
+    Of(&'a [u16]),
+    Near(P),
+}
+
 /// The solids near a place: those of its square of the index, or all.
 pub struct Near<'a> {
     solids: &'a [Solid],
@@ -586,6 +780,11 @@ pub struct Ground<'a> {
     pub hx: i32,
     pub hy: i32,
     pub index: Option<&'a Index>,
+    /// The fine index ([`FINE`]): a figure's middle over a place of one
+    /// of its squares can stand under, on or in only the solids of its
+    /// list. Like the other it changes no answer; the room's rules have
+    /// it, and a page's need not carry it.
+    pub fine: Option<&'a Index>,
     /// Where the first team begins (x0, y0, x1, y1), the other at the
     /// same turned: what touches either stops every shot
     /// ([`Ground::guards`]).
@@ -600,6 +799,7 @@ impl<'a> Ground<'a> {
             hx,
             hy,
             index: None,
+            fine: None,
             yard: None,
         }
     }
@@ -629,6 +829,155 @@ impl<'a> Ground<'a> {
                 .clamp(0, i32::from(n) - 1)
         };
         (at(p.0, self.hx, ix.nx), at(p.1, self.hy, ix.ny))
+    }
+
+    /// Whether `keep` holds for every solid that a line along the floor
+    /// from `a` to `b` can meet: those in the lists of the squares of the
+    /// index it crosses (some asked more than once), or every solid on a
+    /// ground without an index. A solid the line meets holds a point of
+    /// the line, which is in some square, and the solid is near that
+    /// square: it is in its list. The squares are taken a column at a
+    /// time, from where the line comes into the column to where it leaves
+    /// it, a unit wider on either side for the rounding.
+    pub fn all_along(
+        &self,
+        a: (i64, i64),
+        b: (i64, i64),
+        mut keep: impl FnMut(&Solid) -> bool,
+    ) -> bool {
+        if self.index.is_none() {
+            return self.solids.iter().all(keep);
+        }
+        self.lists_along(a, b, |list| {
+            list.iter().all(|&k| keep(&self.solids[usize::from(k)]))
+        })
+    }
+
+    /// The solids a line along the floor from `a` to `b` can meet, as
+    /// [`Ground::all_along`] finds them, each once: a bit for each solid by
+    /// its number, so that they are gone through in the order of the
+    /// ground's list. None without an index or with more solids than
+    /// bits.
+    pub fn set_along(&self, a: (i64, i64), b: (i64, i64)) -> Option<[u64; SET_WORDS]> {
+        if self.index.is_none() || self.solids.len() > 64 * SET_WORDS {
+            return None;
+        }
+        let mut set = [0u64; SET_WORDS];
+        self.lists_along(a, b, |list| {
+            for &k in list {
+                set[usize::from(k) / 64] |= 1 << (k % 64);
+            }
+            true
+        });
+        Some(set)
+    }
+
+    /// Whether `each` holds for the list of every square of the index a
+    /// line along the floor from `a` to `b` crosses: a column at a time,
+    /// from where the line comes into the column to where it leaves it, a
+    /// unit wider on either side for the rounding. A solid the line meets
+    /// holds a point of the line, which is in some square, and the solid
+    /// is near that square: it is in its list. True without an index.
+    fn lists_along(
+        &self,
+        a: (i64, i64),
+        b: (i64, i64),
+        mut each: impl FnMut(&[u16]) -> bool,
+    ) -> bool {
+        let Some(ix) = self.index else {
+            return true;
+        };
+        let cell = |v: i64, half: i32, n: u8| -> usize {
+            (v + i64::from(half))
+                .div_euclid(i64::from(CELL))
+                .clamp(0, i64::from(n) - 1) as usize
+        };
+        let (a, b) = if a.0 <= b.0 { (a, b) } else { (b, a) };
+        let (i0, i1) = (cell(a.0, self.hx, ix.nx), cell(b.0, self.hx, ix.nx));
+        // In whole numbers of 64 bits where they are enough, as they are
+        // for anything on a floor (whose sides are under 2^31 units).
+        let small = |v: i64| v.unsigned_abs() < 1 << 31;
+        let narrow = small(b.1 - a.1) && small(b.0 - a.0);
+        let y_at = |x: i64| -> i64 {
+            if narrow {
+                a.1 + ((b.1 - a.1) * (x - a.0)).div_euclid(b.0 - a.0)
+            } else {
+                let num = i128::from(b.1 - a.1) * i128::from(x - a.0);
+                a.1 + num.div_euclid(i128::from(b.0 - a.0)) as i64
+            }
+        };
+        for i in i0..=i1 {
+            let left = -i64::from(self.hx) + i as i64 * i64::from(CELL);
+            let x0 = if i == i0 { a.0 } else { left.max(a.0) };
+            let x1 = if i == i1 {
+                b.0
+            } else {
+                (left + i64::from(CELL)).min(b.0)
+            };
+            let (ya, yb) = if b.0 == a.0 {
+                (a.1, b.1)
+            } else {
+                (y_at(x0), y_at(x1))
+            };
+            let (lo, hi) = (ya.min(yb) - 1, ya.max(yb) + 1);
+            for j in cell(lo, self.hy, ix.ny)..=cell(hi, self.hy, ix.ny) {
+                if !each(ix.list(j * usize::from(ix.nx) + i)) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// The solids that can hold any point of the box from `lo` to `hi`
+    /// along the floor, in the order of the ground's list: those of the
+    /// square of the index the box lies in, when it lies within a square
+    /// grown by how near a solid is to be in its list, or else all.
+    pub fn near_box(&self, lo: (i64, i64), hi: (i64, i64)) -> Near<'a> {
+        let all = Near {
+            solids: self.solids,
+            ids: None,
+            k: 0,
+        };
+        let Some(ix) = self.index else {
+            return all;
+        };
+        let mid = (((lo.0 + hi.0) / 2) as i32, ((lo.1 + hi.1) / 2) as i32);
+        let (i, j) = self.square(ix, mid);
+        let (x0, y0) = (
+            -i64::from(self.hx) + i64::from(i) * i64::from(CELL) - i64::from(REACH),
+            -i64::from(self.hy) + i64::from(j) * i64::from(CELL) - i64::from(REACH),
+        );
+        let side = i64::from(CELL) + 2 * i64::from(REACH);
+        // Strictly inside: a solid that touches the box overlaps the
+        // grown square, as its list asks.
+        if lo.0 <= x0 || lo.1 <= y0 || hi.0 >= x0 + side || hi.1 >= y0 + side {
+            return all;
+        }
+        Near {
+            solids: self.solids,
+            ids: Some(ix.list((j * i32::from(ix.nx) + i) as usize)),
+            k: 0,
+        }
+    }
+
+    /// The solids a figure whose middle is over `q` can stand under, on
+    /// or in: those of its square of the fine index, or those near it.
+    fn near_point(&self, q: P) -> Near<'a> {
+        let Some(fx) = self.fine else {
+            return self.near(q);
+        };
+        let at = |v: i32, half: i32, n: u8| -> usize {
+            (i64::from(v) + i64::from(half))
+                .div_euclid(i64::from(FINE))
+                .clamp(0, i64::from(n) - 1) as usize
+        };
+        let (i, j) = (at(q.0, self.hx, fx.nx), at(q.1, self.hy, fx.ny));
+        Near {
+            solids: self.solids,
+            ids: Some(fx.list(j * usize::from(fx.nx) + i)),
+            k: 0,
+        }
     }
 
     /// The solids a body at home about `p` can meet.
@@ -682,7 +1031,7 @@ impl<'a> Ground<'a> {
     /// highest top no more than a step above its feet, or the floor.
     pub fn support(&self, q: P, z: i32) -> i32 {
         let mut top = 0;
-        for w in self.near(q) {
+        for w in self.near_point(q) {
             if w.z1 > top && w.z1 <= z + STEP && over(q, w) {
                 top = w.z1;
             }
@@ -696,7 +1045,7 @@ impl<'a> Ground<'a> {
     pub fn fits(&self, q: P, z: i32, h: i32) -> bool {
         self.on_area(q)
             && self
-                .near(q)
+                .near_point(q)
                 .all(|w| !(w.z0 < z + h && w.z1 > z + STEP && over(q, w)))
     }
 
@@ -723,7 +1072,7 @@ impl<'a> Ground<'a> {
         // anything ends between one step and two above the feet, which
         // is in the way or not by where the feet will be.
         let (mut s, mut lowest, mut between) = (0, i32::MAX, false);
-        for w in self.near(q) {
+        for w in self.near_point(q) {
             if !over(q, w) {
                 continue;
             }
@@ -813,7 +1162,7 @@ impl<'a> Ground<'a> {
             // What is over its head: it fitted under it before the step.
             let from = b.z.max(under) + h;
             let mut roof = i32::MAX;
-            for w in self.near(p) {
+            for w in self.near_point(p) {
                 if w.z0 >= from && w.z0 < roof && over(p, w) {
                     roof = w.z0;
                 }
@@ -841,9 +1190,67 @@ impl<'a> Ground<'a> {
         }
     }
 
+    /// The solids a run asks: its few, or those near its place.
+    fn among<'b>(&'b self, few: Few<'b>) -> Near<'b> {
+        match few {
+            Few::Of(ids) => Near {
+                solids: self.solids,
+                ids: Some(ids),
+                k: 0,
+            },
+            Few::Near(home) => self.near(home),
+        }
+    }
+
+    /// Of the solids near `p`, those a run from there with steps `s`,
+    /// at home for `n` of them, can come near (into `ids`): those whose
+    /// box, grown by a figure's half width, the step `d` the run may be
+    /// tried along, a step and a little more, meets the box of the
+    /// middles `p + k·s` for `k` from −2 to `n + 1`. A solid the run's
+    /// lines meet at a step up to `n` holds the figure's middle grown so
+    /// at that step: it is one of them. What a line meets after step `n`
+    /// is past the end of the run and changes nothing
+    /// (`a_run_asks_few_solids_and_finds_what_asking_all_found`). None
+    /// when there is no index, the run is at home for ever, or the
+    /// square has more solids than room for them.
+    fn few<'b>(&self, p: P, s: P, d: P, n: i64, ids: &'b mut [u16; FEW]) -> Option<&'b [u16]> {
+        let ix = self.index?;
+        if n == NEVER || n < 0 {
+            return None;
+        }
+        let (i, j) = self.square(ix, p);
+        let list = ix.list((j * i32::from(ix.nx) + i) as usize);
+        if list.len() > FEW {
+            return None;
+        }
+        let ends = |a: i32, v: i32| {
+            let (u, w) = (
+                i64::from(a) - 2 * i64::from(v),
+                i64::from(a) + (n + 1) * i64::from(v),
+            );
+            (u.min(w), u.max(w))
+        };
+        let ((x0, x1), (y0, y1)) = (ends(p.0, s.0), ends(p.1, s.1));
+        let mx = i64::from(FIGURE) + i64::from(d.0.abs()) + i64::from(s.0.abs()) + 2;
+        let my = i64::from(FIGURE) + i64::from(d.1.abs()) + i64::from(s.1.abs()) + 2;
+        let mut k = 0;
+        for &id in list {
+            let w = &self.solids[usize::from(id)];
+            if i64::from(w.x1) + mx >= x0
+                && i64::from(w.x0) - mx <= x1
+                && i64::from(w.y1) + my >= y0
+                && i64::from(w.y0) - my <= y1
+            {
+                ids[k] = id;
+                k += 1;
+            }
+        }
+        Some(&ids[..k])
+    }
+
     /// The first step `i >= from` of a line at which some solid is of
     /// `kind`; for walls, the edge of the floor too.
-    fn any(&self, home: P, l: &Line, from: i64, kind: Kind, h: i32) -> i64 {
+    fn any(&self, few: Few<'_>, l: &Line, from: i64, kind: Kind, h: i32) -> i64 {
         let mut first = NEVER;
         if kind.edge() {
             let (lo, hi) = self.on_floor(l.a, l.s, FIGURE);
@@ -854,7 +1261,7 @@ impl<'a> Ground<'a> {
                 first = hi + 1;
             }
         }
-        for w in self.near(home) {
+        for w in self.among(few) {
             let (lo, hi) = when(l, w, kind, h);
             if lo <= hi && hi >= from {
                 first = first.min(lo.max(from));
@@ -866,7 +1273,7 @@ impl<'a> Ground<'a> {
     /// The first step `i >= from` of a line at which no solid is of
     /// `kind`; for walls, on the floor's area too. Never, when there is
     /// no such step.
-    fn none(&self, home: P, l: &Line, from: i64, kind: Kind, h: i32) -> i64 {
+    fn none(&self, few: Few<'_>, l: &Line, from: i64, kind: Kind, h: i32) -> i64 {
         let (mut j, mut last) = (from, NEVER);
         if kind.edge() {
             let (lo, hi) = self.on_floor(l.a, l.s, FIGURE);
@@ -883,7 +1290,7 @@ impl<'a> Ground<'a> {
                 return NEVER;
             }
             let mut moved = false;
-            for w in self.near(home) {
+            for w in self.among(few) {
                 let (lo, hi) = when(l, w, kind, h);
                 if lo <= j && j <= hi {
                     if hi == NEVER {
@@ -910,6 +1317,12 @@ impl<'a> Ground<'a> {
     /// than it has to; the step after it is taken by [`Ground::step`],
     /// which is always right.
     pub fn run(&self, b: &Body, w: &Want) -> Run {
+        self.run_with(b, w, true)
+    }
+
+    /// [`Ground::run`], asking its few solids or (`few` false) all those
+    /// near its place, as it did before.
+    pub(crate) fn run_with(&self, b: &Body, w: &Want, few: bool) -> Run {
         // Ducking or standing up is the first thing a step does.
         if w.duck != b.ducked && (w.duck || self.fits(b.p, b.z, STAND)) {
             return Run {
@@ -943,21 +1356,27 @@ impl<'a> Ground<'a> {
             vz: i64::from(vz),
         };
         // The first step that has to be taken for itself.
-        let mut first = self.at_home(p, s).saturating_add(1);
+        let home = self.at_home(p, s);
+        let mut first = home.saturating_add(1);
+        let mut ids = [0u16; FEW];
+        let few = match self.few(p, s, d, home, &mut ids).filter(|_| few) {
+            Some(ids) => Few::Of(ids),
+            None => Few::Near(p),
+        };
         if b.air {
             first = first.min(i64::from(b.beat));
-            first = first.min(self.any(p, &line, 1, Kind::Fall, h));
+            first = first.min(self.any(few, &line, 1, Kind::Fall, h));
             if vz > 0 {
-                first = first.min(self.any(p, &line, 1, Kind::Roof, h));
+                first = first.min(self.any(few, &line, 1, Kind::Roof, h));
             }
             if vz < 0 {
                 // The floor: the first step that ends at it or under.
                 first = first.min((div_ceil(line.zb, -line.vz) - 1).max(1));
             }
         } else {
-            first = first.min(self.any(p, &line, 1, Kind::Meet, h));
+            first = first.min(self.any(few, &line, 1, Kind::Meet, h));
             if b.z > 0 {
-                first = first.min(self.none(p, &line, 1, Kind::On, h));
+                first = first.min(self.none(few, &line, 1, Kind::On, h));
             }
         }
         if b.ducked && !w.duck {
@@ -966,7 +1385,10 @@ impl<'a> Ground<'a> {
                 zb: line.zb + line.vz,
                 ..line
             };
-            first = first.min(self.none(p, &after, 1, Kind::Wall, STAND).saturating_add(1));
+            first = first.min(
+                self.none(few, &after, 1, Kind::Wall, STAND)
+                    .saturating_add(1),
+            );
         }
         // A slide goes on while the ways it did not take are shut for
         // sure: by something that is in the way wherever the feet would
@@ -976,15 +1398,15 @@ impl<'a> Ground<'a> {
                 a: sub(add(p, to), s),
                 ..line
             };
-            let mut open = self.none(p, &l, 2, Kind::Sure, h);
+            let mut open = self.none(few, &l, 2, Kind::Sure, h);
             if open < first {
                 // Or by something in the way of feet that stay as high
                 // as they are: with no step up there, and on the ground
                 // the same ground under them.
-                let mut plain = self.none(p, &l, 2, Kind::Wall, h);
-                plain = plain.min(self.any(p, &l, 2, Kind::Up, h));
+                let mut plain = self.none(few, &l, 2, Kind::Wall, h);
+                plain = plain.min(self.any(few, &l, 2, Kind::Up, h));
                 if !b.air && b.z > 0 {
-                    plain = plain.min(self.none(p, &l, 2, Kind::On, h));
+                    plain = plain.min(self.none(few, &l, 2, Kind::On, h));
                 }
                 open = open.max(plain);
             }
@@ -1040,8 +1462,13 @@ pub fn isqrt(n: i64) -> i64 {
     if n <= 0 {
         return 0;
     }
-    let mut x = n;
-    let mut y = (x + 1) / 2;
+    // A first guess from the bit length, at or above the root, then
+    // Newton from above: a handful of steps where starting from `n` took
+    // dozens. From anywhere at or above the root the steps come down to
+    // it and stop there (`isqrt_is_the_root_rounded_down`).
+    let bits = 64 - n.leading_zeros();
+    let mut x: i64 = 1 << bits.div_ceil(2);
+    let mut y = (x + n / x) / 2;
     while y < x {
         x = y;
         y = (x + n / x) / 2;

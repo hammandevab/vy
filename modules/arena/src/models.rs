@@ -292,10 +292,25 @@ fn level(m: &mut Model, s: &Solid, r: Part, z: i32, up: bool, lay: Lay) {
 /// face that another solid stands against (most of each step of a
 /// stair), and not the faces that look away from the floor at its edge.
 /// What is not there is not drawn, and casts no shadow twice.
-pub fn solids(all: &[Solid], look: u8, lay: Lay, hx: i32, hy: i32) -> Model {
+/// A look of a map with more than [`LOOK_CHUNK`] solids of it is built in
+/// as many models as it takes, up to [`LOOK_PARTS`], its solids shared
+/// out evenly, so that no one frame builds and uploads too much (the
+/// village's walls); no map of the two teams has so many of one look.
+pub const LOOK_PARTS: usize = 2;
+pub const LOOK_CHUNK: usize = 140;
+
+pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> Model {
     let mut m = Model::new();
+    let n = all.iter().filter(|s| s.look == look).count();
+    let parts = n.div_ceil(LOOK_CHUNK).clamp(1, LOOK_PARTS);
+    let each = n.div_ceil(parts).max(1);
+    let mut rank = 0usize;
     for (i, s) in all.iter().enumerate() {
         if s.look != look {
+            continue;
+        }
+        rank += 1;
+        if (rank - 1) / each != usize::from(part) {
             continue;
         }
         // Only what touches the solid can hide any of it.
@@ -1411,6 +1426,88 @@ pub fn sphere() -> Model {
 /// A zone's mark on the ground: a flat ring of radius one, a sixteenth
 /// wide, with a short kerb standing on its outside so that it is seen
 /// from along the ground too.
+/// The wall of the ring where everyone is on their own: bars of light
+/// about the middle, a unit from it and a unit high, a gap between each
+/// two; drawn scaled to the ring's radius and as high as it stands.
+pub fn ring_wall() -> Model {
+    let mut m = Model::new();
+    let n = 180;
+    let c: Rgb = [255, 255, 255];
+    for k in 0..n {
+        let a0 = k as f32 / n as f32 * TAU;
+        let a1 = (k as f32 + 0.22) / n as f32 * TAU;
+        let at = |a: f32, y: f32| [sin(a), y, cos(a)];
+        let normal = [-sin(a0), 0.0, -cos(a0)];
+        face(
+            &mut m,
+            [at(a0, 0.0), at(a0, 1.0), at(a1, 1.0), at(a1, 0.0)],
+            normal,
+            [[0.0, 1.0], [0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+            c,
+        );
+    }
+    m
+}
+
+/// A vest with a helmet on it, as it lies on the ground: a plate of
+/// olive cloth with pouches and straps, the helmet on top.
+pub fn vest() -> Model {
+    let mut m = Model::new();
+    let lay = Lay::World { tile: 0.6 };
+    let olive: Rgb = [92, 102, 70];
+    let dark: Rgb = [58, 64, 46];
+    cuboid(
+        &mut m,
+        [-0.22, 0.0, -0.28],
+        [0.22, 0.07, 0.28],
+        lay,
+        olive,
+        true,
+    );
+    for (x0, z0) in [(-0.18, -0.24), (0.02, -0.24), (-0.18, 0.02), (0.02, 0.02)] {
+        cuboid(
+            &mut m,
+            [x0, 0.07, z0],
+            [x0 + 0.16, 0.1, z0 + 0.2],
+            lay,
+            dark,
+            false,
+        );
+    }
+    cuboid(
+        &mut m,
+        [-0.24, 0.0, -0.3],
+        [-0.2, 0.08, 0.3],
+        lay,
+        dark,
+        false,
+    );
+    cuboid(
+        &mut m,
+        [0.2, 0.0, -0.3],
+        [0.24, 0.08, 0.3],
+        lay,
+        dark,
+        false,
+    );
+    // The helmet: a round of three steps.
+    for (k, (r, h)) in [(0.13, 0.05), (0.11, 0.1), (0.07, 0.13)]
+        .into_iter()
+        .enumerate()
+    {
+        let lo = 0.1 + if k == 0 { 0.0 } else { [0.0, 0.05, 0.1][k] };
+        cuboid(
+            &mut m,
+            [-r, lo, -r - 0.1],
+            [r, 0.1 + h, r - 0.1],
+            lay,
+            [70, 80, 58],
+            true,
+        );
+    }
+    m
+}
+
 pub fn zone_ring() -> Model {
     let mut m = Model::new();
     let n = 40;
@@ -1641,6 +1738,51 @@ pub fn horizon(theme: u8, hx: f32, hz: f32) -> Model {
                         [90, 110, 104],
                         true,
                     );
+                }
+            }
+            3 => {
+                // The village's: green hills, and firs before them.
+                if r1 < 0.45 {
+                    let (w, d, h) = (14.0 + 18.0 * r2, 10.0 + 12.0 * r3, 6.0 + 9.0 * r2);
+                    cuboid(
+                        &mut m,
+                        [x - w, 0.0, z - d],
+                        [x + w, h * 0.6, z + d],
+                        lay,
+                        [74, 104, 56],
+                        false,
+                    );
+                    cuboid(
+                        &mut m,
+                        [x - w * 0.6, h * 0.6, z - d * 0.6],
+                        [x + w * 0.6, h, z + d * 0.6],
+                        lay,
+                        [82, 112, 60],
+                        true,
+                    );
+                } else {
+                    // Two firs, a trunk and a crown each: far off a
+                    // finer one is lost in the haze.
+                    for j in 0..2 {
+                        let (fx, fz) = (x + (j as f32 - 0.5) * 5.0, z + chance(k + j, 6) * 4.0);
+                        let h = 9.0 + 7.0 * chance(k + j, 7);
+                        cuboid(
+                            &mut m,
+                            [fx - 0.4, 0.0, fz - 0.4],
+                            [fx + 0.4, h * 0.25, fz + 0.4],
+                            lay,
+                            [86, 62, 40],
+                            false,
+                        );
+                        cuboid(
+                            &mut m,
+                            [fx - 2.2, h * 0.2, fz - 2.2],
+                            [fx + 2.2, h, fz + 2.2],
+                            lay,
+                            [34, 66, 40],
+                            true,
+                        );
+                    }
                 }
             }
             _ => {
