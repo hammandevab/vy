@@ -80,6 +80,7 @@ fn main() {
                 t,
                 yaw,
                 pitch: 1_200,
+                force: 0,
             },
         );
     }

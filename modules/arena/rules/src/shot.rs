@@ -196,6 +196,174 @@ pub fn ray_box(o: V, d: (i32, i32, i32), s: &Solid) -> Option<Frac> {
     })
 }
 
+/// Where a ray from `o` along `d` enters `s` and where it leaves it, or
+/// `None` when it does not meet it; enters at 0 when it starts inside.
+pub fn ray_box_through(o: V, d: (i32, i32, i32), s: &Solid) -> Option<(Frac, Frac)> {
+    let lo = [i64::from(s.x0), i64::from(s.y0), i64::from(s.z0)];
+    let hi = [i64::from(s.x1), i64::from(s.y1), i64::from(s.z1)];
+    let oo = [o.0, o.1, o.2];
+    let dd = [d.0, d.1, d.2];
+    let lt = |a: (i64, i64), b: (i64, i64)| a.0 * b.1 < b.0 * a.1;
+    let mut enter: Option<(i64, i64)> = None;
+    let mut exit: Option<(i64, i64)> = None;
+    for a in 0..3 {
+        if dd[a] == 0 {
+            if oo[a] < lo[a] || oo[a] > hi[a] {
+                return None;
+            }
+            continue;
+        }
+        let den = i64::from(dd[a]);
+        let (n1, n2) = (lo[a] - oo[a], hi[a] - oo[a]);
+        let (near, far) = if den > 0 {
+            ((n1, den), (n2, den))
+        } else {
+            ((-n2, -den), (-n1, -den))
+        };
+        if enter.is_none_or(|e| lt(e, near)) {
+            enter = Some(near);
+        }
+        if exit.is_none_or(|x| lt(far, x)) {
+            exit = Some(far);
+        }
+    }
+    let (enter, exit) = (enter?, exit?);
+    if exit.0 < 0 || lt(exit, enter) {
+        return None;
+    }
+    let frac = |v: (i64, i64)| Frac {
+        n: i128::from(v.0),
+        d: i128::from(v.1),
+    };
+    let enter = if enter.0 < 0 { Frac::ZERO } else { frac(enter) };
+    Some((enter, frac(exit)))
+}
+
+/// The most solids a shot is followed through; past them it stops.
+pub const CROSSINGS: usize = 8;
+
+/// What a shot meets on its way, nearest first: each solid it goes into,
+/// with where it goes in and out and what it is made of; where it meets
+/// the floor, if it does; and where its reach ends.
+#[derive(Clone, Copy, Debug)]
+pub struct Crossings {
+    pub solid: [(Frac, Frac, u8); CROSSINGS],
+    pub n: usize,
+    /// More solids lay on the way than are listed: the shot stops at the
+    /// first that is not.
+    pub more: Option<Frac>,
+    pub floor: Option<Frac>,
+    pub end: Frac,
+}
+
+/// What a ray from `o` along `d` meets within `reach` units.
+pub fn crossings(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> Crossings {
+    let one = i64::from(ONE);
+    let far = (
+        o.0 + i64::from(d.0) * reach / one,
+        o.1 + i64::from(d.1) * reach / one,
+        o.2 + i64::from(d.2) * reach / one,
+    );
+    let end = Frac::new(i128::from(reach), i128::from(ONE));
+    let r = span(o, far);
+    let mut out = Crossings {
+        solid: [(Frac::ZERO, Frac::ZERO, 0); CROSSINGS],
+        n: 0,
+        more: None,
+        floor: None,
+        end,
+    };
+    for s in ground.all() {
+        if !near(&s, &r) || beside(&s, o, far) {
+            continue;
+        }
+        let Some((a, b)) = ray_box_through(o, d, &s) else {
+            continue;
+        };
+        if !a.lt(end) {
+            continue;
+        }
+        // Kept in order, the nearest first; what falls off the end is
+        // where the shot stops at the latest.
+        let mut k = out.n;
+        while k > 0 && a.lt(out.solid[k - 1].0) {
+            k -= 1;
+        }
+        if k == CROSSINGS {
+            out.more = min_frac(out.more, Some(a));
+            continue;
+        }
+        if out.n == CROSSINGS {
+            out.more = min_frac(out.more, Some(out.solid[CROSSINGS - 1].0));
+        } else {
+            out.n += 1;
+        }
+        let mut j = out.n - 1;
+        while j > k {
+            out.solid[j] = out.solid[j - 1];
+            j -= 1;
+        }
+        out.solid[k] = (a, b, s.look);
+    }
+    if d.2 < 0 && o.2 > 0 {
+        out.floor = Some(Frac::new(-i128::from(o.2), i128::from(d.2)));
+    }
+    out
+}
+
+/// A shot of `pierce` followed through `c`: where it stops, and for each
+/// solid it went through how much of its harm is left after it, in
+/// thousandths (`kept[k]` after the `k`-th solid). What a material takes
+/// of a shot is [`crate::maps::look::resist`] of it; one that takes more
+/// than is left, or cannot be gone through, stops the shot where it goes
+/// in, as the floor does. Going through anything at all takes a tenth.
+pub fn pierced(c: &Crossings, pierce: u16) -> (Frac, [u16; CROSSINGS], usize) {
+    let mut stop = c.end;
+    if let Some(f) = c.floor {
+        stop = min_frac(Some(stop), Some(f)).unwrap_or(stop);
+    }
+    if let Some(m) = c.more {
+        stop = min_frac(Some(stop), Some(m)).unwrap_or(stop);
+    }
+    let mut kept = [0u16; CROSSINGS];
+    let mut through = 0;
+    let mut left = i64::from(pierce);
+    for (k, &(a, b, look)) in c.solid.iter().enumerate().take(c.n) {
+        if !a.lt(stop) {
+            break;
+        }
+        let thick = (b.units() - a.units()).max(0);
+        let take = crate::maps::look::resist(look).map(|(flat, per_m)| {
+            i64::from(flat) + i64::from(per_m) * thick / i64::from(crate::geo::M)
+        });
+        match take {
+            Some(take) if pierce > 0 && take < left && b.lt(stop) => {
+                left -= take;
+                kept[k] = (900 * left / i64::from(pierce)) as u16;
+                through = k + 1;
+            }
+            _ => {
+                stop = a;
+                break;
+            }
+        }
+    }
+    (stop, kept, through)
+}
+
+/// Of a shot followed by [`pierced`], how much of its harm is left at `t`
+/// along it, in thousandths: all of it before the first solid it went
+/// through, and after each what is left after that one.
+pub fn kept_at(c: &Crossings, kept: &[u16; CROSSINGS], through: usize, t: Frac) -> u16 {
+    let mut k = 1000;
+    for (solid, &after) in c.solid.iter().zip(kept).take(through) {
+        if solid.0.lt(t) {
+            k = after;
+        }
+    }
+    k
+}
+
 /// Where a ray enters a ball, or `None`; 0 when it starts inside.
 fn ray_ball(o: V, d: (i32, i32, i32), c: V, r: i64) -> Option<Frac> {
     let (dx, dy, dz) = (i128::from(d.0), i128::from(d.1), i128::from(d.2));
@@ -400,10 +568,10 @@ pub fn clear(ground: &Ground<'_>, a: V, b: V) -> bool {
 /// What a hit does: the strength and the armour it takes, for a hit by
 /// `w` at `zone` from `units` away on a figure with `armour` and a helmet
 /// or not.
-pub fn harm(w: &Weapon, zone: Zone, units: i64, armour: u8, helmet: bool) -> (u8, u8) {
+pub fn harm(w: &Weapon, zone: Zone, units: i64, armour: u8, helmet: bool, left: u16) -> (u8, u8) {
     let metres = units / i64::from(M);
     let kept = (1000 - i64::from(w.falloff) * metres).max(i64::from(FLOOR));
-    let dmg = i64::from(w.damage) * zone.times() / 1000 * kept / 1000;
+    let dmg = i64::from(w.damage) * zone.times() / 1000 * kept / 1000 * i64::from(left) / 1000;
     let protected = armour > 0 && (zone != Zone::Head || helmet);
     let (mut hp, mut ar) = (dmg, 0i64);
     if protected {

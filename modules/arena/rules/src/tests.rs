@@ -551,25 +551,25 @@ fn a_shot_meets_head_body_and_legs_where_they_are() {
 #[test]
 fn harm_follows_zone_armour_and_distance() {
     let rifle = weapons::get(weapons::RIFLE);
-    let (hp, ar) = shot::harm(rifle, Zone::Head, 5 * i64::from(M), 0, false);
+    let (hp, ar) = shot::harm(rifle, Zone::Head, 5 * i64::from(M), 0, false, 1000);
     assert!(
         hp >= 100,
         "a rifle kills with one shot to a bare head: {hp}"
     );
     assert_eq!(ar, 0);
-    let (hp, _) = shot::harm(rifle, Zone::Head, 5 * i64::from(M), 100, true);
+    let (hp, _) = shot::harm(rifle, Zone::Head, 5 * i64::from(M), 100, true, 1000);
     assert!(hp >= 100, "and through a helmet: {hp}");
-    let (hp, ar) = shot::harm(rifle, Zone::Chest, 5 * i64::from(M), 100, false);
+    let (hp, ar) = shot::harm(rifle, Zone::Chest, 5 * i64::from(M), 100, false, 1000);
     assert!(
         hp < 30 && ar > 0,
         "armour takes part of a body shot: {hp} {ar}"
     );
     let pistol = weapons::get(weapons::PISTOL);
-    let (near, _) = shot::harm(pistol, Zone::Chest, 2 * i64::from(M), 0, false);
-    let (far, _) = shot::harm(pistol, Zone::Chest, 40 * i64::from(M), 0, false);
+    let (near, _) = shot::harm(pistol, Zone::Chest, 2 * i64::from(M), 0, false, 1000);
+    let (far, _) = shot::harm(pistol, Zone::Chest, 40 * i64::from(M), 0, false, 1000);
     assert!(far < near, "{far} {near}");
     let sniper = weapons::get(weapons::SNIPER);
-    let (hp, _) = shot::harm(sniper, Zone::Chest, 40 * i64::from(M), 100, true);
+    let (hp, _) = shot::harm(sniper, Zone::Chest, 40 * i64::from(M), 100, true, 1000);
     assert!(hp >= 100, "the heavy rifle kills with one body shot: {hp}");
 }
 
@@ -728,6 +728,7 @@ fn a_shot_meets_the_figure_where_it_was_when_fired() {
             t: t0,
             yaw,
             pitch,
+            force: 0,
         },
     );
     assert!(!s.fig[foe].alive, "a head shot at the pistol's distance");
@@ -811,6 +812,7 @@ fn shots_are_no_faster_than_the_weapon_whatever_their_stamps() {
                 t,
                 yaw: 16_384,
                 pitch: 3_000,
+                force: 0,
             },
         );
         s.fig[me].shots != before
@@ -911,6 +913,7 @@ fn the_engine_and_the_definition_agree() {
                     t: now - dice.between(0, 300),
                     yaw: dice.below(65_536) as u16,
                     pitch: dice.between(-2_000, 2_000) as i16,
+                    force: 0,
                 },
                 7 => Input::Reload { seq },
                 8 => Input::Hand {
@@ -1025,6 +1028,7 @@ fn the_answer_reads_back_as_it_was_written() {
             t: 1300,
             yaw: 40_000,
             pitch: -300,
+            force: 0,
         },
         Input::Buy { seq: 9, item: 101 },
     ];

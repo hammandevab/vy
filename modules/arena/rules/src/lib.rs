@@ -38,6 +38,8 @@ mod review;
 mod tests;
 #[cfg(test)]
 mod tests2;
+#[cfg(test)]
+mod tests3;
 
 use geo::{Body, Ground, Want, M, P};
 use maps::Map;
@@ -128,6 +130,9 @@ pub struct Setup {
     pub bots: u8,
     /// Whether bots fill the teams.
     pub fill: bool,
+    /// Whether a player who is out may take over a bot of its team that
+    /// stands (`Input::Take`).
+    pub takeover: bool,
 }
 
 impl Setup {
@@ -137,9 +142,25 @@ impl Setup {
         map: ANY_MAP,
         bots: 1,
         fill: true,
+        takeover: true,
     };
 
     /// The same with everything that is not a choice made one.
+    /// The default setup on `map`, of a game played there: the game where
+    /// one team puts the other out, where it is.
+    pub fn on(map: u8) -> Setup {
+        let mode = if maps::get(map).plays(mode::OUT) {
+            mode::OUT
+        } else {
+            mode::ZONES
+        };
+        Setup {
+            mode,
+            map,
+            ..Setup::DEFAULT
+        }
+    }
+
     pub fn clean(self) -> Setup {
         Setup {
             mode: if self.mode == mode::ZONES {
@@ -147,13 +168,22 @@ impl Setup {
             } else {
                 mode::OUT
             },
-            map: if usize::from(self.map) < maps::MAPS.len() {
-                self.map
-            } else {
-                ANY_MAP
+            // A map of the game, or each in turn.
+            map: match maps::MAPS.get(usize::from(self.map)) {
+                Some(m)
+                    if m.plays(if self.mode == mode::ZONES {
+                        mode::ZONES
+                    } else {
+                        mode::OUT
+                    }) =>
+                {
+                    self.map
+                }
+                _ => ANY_MAP,
             },
             bots: self.bots.min(2),
             fill: self.fill,
+            takeover: self.takeover,
         }
     }
 }
@@ -268,6 +298,16 @@ pub struct Figure {
     pub money: u16,
     pub kills: u8,
     pub deaths: u8,
+    /// What it has done this round and this match, for the score table
+    /// and the round's most valuable player: the health it took from the
+    /// other team, those it put out this round, and how long it stood in
+    /// a zone that was being taken, in ms.
+    pub dmg_round: u16,
+    pub dmg_match: u16,
+    pub kills_round: u8,
+    pub zone_round: u16,
+    /// Rounds of this match it was the most valuable player of.
+    pub mvps: u8,
 
     /// The body it was at `t`. Since then it has gone `run` each ms,
     /// along the floor and upwards, wanting `want`; at the tick `run_end`
@@ -349,6 +389,11 @@ impl Figure {
         money: START_MONEY,
         kills: 0,
         deaths: 0,
+        dmg_round: 0,
+        dmg_match: 0,
+        kills_round: 0,
+        zone_round: 0,
+        mvps: 0,
         b: Body::REST,
         t: 0,
         want: Want::NOTHING,
@@ -488,7 +533,8 @@ pub mod hap {
     /// `a` put out `b` with weapon `c`; `at.2` is 1 for the head.
     pub const OUT: u8 = 2;
     /// Team `a` won the round, or nobody did; `b` is why: 0 the other team
-    /// is out, 1 the time ran out.
+    /// is out, 1 the time ran out; `c` is the round's most valuable
+    /// player, or [`NOBODY`] (`State::mvp`).
     pub const ROUND: u8 = 3;
     /// Team `a` won the match.
     pub const MATCH: u8 = 4;
@@ -504,6 +550,8 @@ pub mod hap {
     pub const BANG: u8 = 9;
     /// The host `a` chose what the room plays: a new match begins.
     pub const SETUP: u8 = 10;
+    /// Player `a`, who was out, took over the bot `b`, at `at`.
+    pub const TAKE: u8 = 11;
 }
 
 /// Something that happened at one moment, for the page to show.
@@ -554,12 +602,16 @@ pub enum Input {
         yaw: u16,
         pitch: i16,
     },
-    /// One pull of the trigger at `t`, facing this way.
+    /// One pull of the trigger at `t`, facing this way, and how hard:
+    /// for a grenade how far it is thrown, from a toss (0) to as far as
+    /// an arm throws ([`FORCE`]); for the knife a quick slash (below half
+    /// of it) or a heavy blow. A gun takes no notice.
     Shot {
         seq: u16,
         t: i64,
         yaw: u16,
         pitch: i16,
+        force: u8,
     },
     Reload {
         seq: u16,
@@ -584,7 +636,17 @@ pub enum Input {
         seq: u16,
         setup: Setup,
     },
+    /// A player who is out takes over the bot in `slot`, of its team and
+    /// standing, when the room allows it (`Setup::takeover`).
+    Take {
+        seq: u16,
+        slot: u8,
+    },
 }
+
+/// The hardest pull: a grenade thrown as far as an arm throws it, the
+/// knife's heavy blow.
+pub const FORCE: u8 = 255;
 
 impl Input {
     fn seq(&self) -> Option<u16> {
@@ -596,7 +658,8 @@ impl Input {
             | Input::Hand { seq, .. }
             | Input::Scope { seq, .. }
             | Input::Buy { seq, .. }
-            | Input::Setup { seq, .. } => Some(seq),
+            | Input::Setup { seq, .. }
+            | Input::Take { seq, .. } => Some(seq),
         }
     }
 }
@@ -740,9 +803,7 @@ impl State {
     /// Take `setup` as what the room plays, and begin a match of it.
     fn set_up(&mut self, setup: Setup) {
         self.setup = setup.clean();
-        if self.setup.map != ANY_MAP {
-            self.map = self.setup.map;
-        }
+        self.pick_map();
         if !self.setup.fill {
             for i in 0..SLOTS {
                 if self.fig[i].present && self.fig[i].bot {
@@ -761,7 +822,20 @@ impl State {
         *self = State::new();
         self.rng = seed;
         self.seed = mix(seed ^ 0x5EED);
-        self.map = (mix(seed) % maps::MAPS.len() as u64) as u8;
+        let first = maps::for_game(self.setup.mode).count() as u64;
+        self.map = maps::for_game(self.setup.mode)
+            .nth((mix(seed) % first) as usize)
+            .unwrap_or(0);
+    }
+
+    /// The map the setup names, or, when it names none, the one the room
+    /// is on if the game is played there and else the next that it is.
+    fn pick_map(&mut self) {
+        if self.setup.map != ANY_MAP {
+            self.map = self.setup.map;
+        } else if !maps::get(self.map).plays(self.setup.mode) {
+            self.map = maps::next_for(self.setup.mode, self.map);
+        }
     }
 
     fn rand(&mut self) -> u64 {
@@ -984,6 +1058,8 @@ impl State {
             f.money = START_MONEY;
             f.kills = 0;
             f.deaths = 0;
+            f.dmg_match = 0;
+            f.mvps = 0;
             f.alive = false;
             Self::bare(f);
         }
@@ -1009,6 +1085,11 @@ impl State {
         self.zone_at = NEVER;
         self.nades = [nade::Nade::NONE; nade::NADES];
         self.clouds = [nade::Cloud::NONE; nade::CLOUDS];
+        for f in self.fig.iter_mut() {
+            f.dmg_round = 0;
+            f.kills_round = 0;
+            f.zone_round = 0;
+        }
         let map = self.the_map();
         for team in 0..2u8 {
             let side = self.side(team);
@@ -1082,7 +1163,49 @@ impl State {
         for f in self.fig.iter_mut() {
             f.trigger = false;
         }
-        self.happened(hap::ROUND, winner, why, 0, (0, 0, 0));
+        let mvp = self.mvp(winner);
+        if let Some(f) = self.fig.get_mut(usize::from(mvp)) {
+            f.mvps = f.mvps.saturating_add(1);
+        }
+        self.happened(hap::ROUND, winner, why, mvp, (0, 0, 0));
+    }
+
+    /// What figure `i` did for its team this round, in points: a hundred
+    /// for each of the other team put out, one for each point of health
+    /// taken from them, and four for each second it stood in a zone while
+    /// it was being taken.
+    pub fn points(&self, i: usize) -> u32 {
+        let f = &self.fig[i];
+        u32::from(f.kills_round) * 100 + u32::from(f.dmg_round) + u32::from(f.zone_round) / 250
+    }
+
+    /// The round's most valuable player: of the team that won it (of
+    /// both when nobody did), the one with the most [`State::points`],
+    /// the first in the room of those with as many; nobody when no one
+    /// has a point.
+    pub fn mvp(&self, winner: u8) -> u8 {
+        let mut best: Option<(u32, usize)> = None;
+        for (i, f) in self.fig.iter().enumerate() {
+            if !f.present || (winner < 2 && f.team != winner) {
+                continue;
+            }
+            let p = self.points(i);
+            if p > 0 && best.is_none_or(|(b, _)| p > b) {
+                best = Some((p, i));
+            }
+        }
+        best.map_or(NOBODY, |(_, i)| i as u8)
+    }
+
+    /// Figure `i` took `hp` of health from figure `j`: counted for `i`
+    /// when `j` is of the other team.
+    pub(crate) fn dealt(&mut self, i: usize, j: usize, hp: u16) {
+        if i == j || self.fig[i].team == self.fig[j].team {
+            return;
+        }
+        let f = &mut self.fig[i];
+        f.dmg_round = f.dmg_round.saturating_add(hp);
+        f.dmg_match = f.dmg_match.saturating_add(hp);
     }
 
     fn end_match(&mut self, winner: u8) {
@@ -1172,7 +1295,7 @@ impl State {
             }
             Phase::MatchEnd if now >= self.phase_end => {
                 if self.setup.map == ANY_MAP {
-                    self.map = (self.map + 1) % maps::MAPS.len() as u8;
+                    self.map = maps::next_for(self.setup.mode, self.map);
                 }
                 self.start_match();
             }
@@ -1230,7 +1353,8 @@ impl State {
                 let f = &self.fig[i];
                 if f.present && f.bot && f.trigger && self.can_fire(i) && now >= self.fire_at(i) {
                     let (yaw, pitch) = (f.yaw, f.pitch);
-                    self.fire(i, now, yaw, pitch);
+                    let w = *weapons::get(f.weapon());
+                    self.fire(i, now, yaw, pitch, &w);
                     bot::fired(self, i);
                 }
             }
@@ -1276,6 +1400,17 @@ impl State {
                 }
             }
             let up = att > 0 && def == 0;
+            if up {
+                let attack = self.attack;
+                for f in self.fig.iter_mut() {
+                    if f.present && f.alive && f.team == attack {
+                        let b = f.body(now);
+                        if map.in_zone(k, b.p, b.z) {
+                            f.zone_round = f.zone_round.saturating_add(ZONE_BEAT as u16);
+                        }
+                    }
+                }
+            }
             let z = self.zone[k];
             self.zone[k] = if up {
                 (z + ZONE_BEAT as i32).min(HOLD)
@@ -1399,10 +1534,16 @@ impl State {
     /// One pull of figure `i`'s trigger at `at`, facing `yaw` and `pitch`:
     /// every shot of it is followed to what it meets first, among the
     /// solids and the other team's figures where they were at `at`.
-    fn fire(&mut self, i: usize, at: i64, yaw: u16, pitch: i16) {
+    fn fire(&mut self, i: usize, at: i64, yaw: u16, pitch: i16, w: &weapons::Weapon) {
         let now = self.t;
         let wid = self.fig[i].weapon();
-        let w = *weapons::get(wid);
+        let w = *w;
+        // The knife's heavy blow is told apart in what is heard and seen.
+        let shown = if wid == weapons::KNIFE && w.interval > weapons::get(wid).interval {
+            wid | weapons::HEAVY
+        } else {
+            wid
+        };
         let slot = usize::from(self.fig[i].hand.min(1));
         {
             let f = &mut self.fig[i];
@@ -1444,7 +1585,9 @@ impl State {
             let p = i32::from(pitch) + kick.1 + i32::from(sy) * spread / 1000;
             let p = p.clamp(-i32::from(trig::PITCH_MAX), i32::from(trig::PITCH_MAX));
             let d = trig::dir(y as u16, p as i16);
-            let wall = shot::ray_ground(&ground, eye, d, i64::from(w.reach)).unwrap_or(Frac::ZERO);
+            // Through what it can go through, with less harm after it.
+            let crossed = shot::crossings(&ground, eye, d, i64::from(w.reach));
+            let (wall, kept, through) = shot::pierced(&crossed, w.pierce);
             let mut best: Option<(Frac, usize, Zone)> = None;
             for (j, pos) in at_pos.iter().enumerate() {
                 let g = &self.fig[j];
@@ -1460,7 +1603,8 @@ impl State {
             let (end, victim) = match best {
                 Some((t, j, zone)) => {
                     let g = &self.fig[j];
-                    let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet);
+                    let left = shot::kept_at(&crossed, &kept, through, t);
+                    let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet, left);
                     struck[j] += u16::from(hp);
                     armour_off[j] += u16::from(ar);
                     head[j] |= zone == Zone::Head;
@@ -1474,7 +1618,7 @@ impl State {
                     hap::SHOT,
                     i as u8,
                     victim,
-                    wid,
+                    shown,
                     (e.0 as i32, e.1 as i32, e.2 as i32),
                 );
             }
@@ -1488,9 +1632,11 @@ impl State {
             if g.armour == 0 {
                 g.helmet = false;
             }
+            let taken = struck[j].min(u16::from(g.hp));
             let hp = u16::from(g.hp).saturating_sub(struck[j]) as u8;
             g.hp = hp;
             let p = g.pos(now);
+            self.dealt(i, j, taken);
             self.happened(
                 hap::HIT,
                 i as u8,
@@ -1532,6 +1678,7 @@ impl State {
             };
             let b = &mut self.fig[by];
             b.kills = b.kills.saturating_add(1);
+            b.kills_round = b.kills_round.saturating_add(1);
             b.money = b.money.saturating_add(reward).min(MAX_MONEY);
         }
         self.happened(
@@ -1713,7 +1860,7 @@ impl State {
     /// less, so that a page whose answers came late can catch up but none
     /// can fire faster than the weapon. A stamp counts from [`LAG`] ago at
     /// the earliest, and the shot is tested where the others were then.
-    fn pulled(&mut self, i: usize, at: i64, yaw: u16, pitch: i16) {
+    fn pulled(&mut self, i: usize, at: i64, yaw: u16, pitch: i16, force: u8) {
         let now = self.t;
         let f = &self.fig[i];
         if self.phase != Phase::Play || !f.alive {
@@ -1724,11 +1871,11 @@ impl State {
             // A throw changes what is in hand, and so how fast the
             // figure goes: a new course, taken only with room for it.
             if stamp >= f.ready - RATE_SLACK && self.remembers_after(i, now) {
-                self.throw(i, yaw, pitch);
+                self.throw(i, yaw, pitch, force);
             }
             return;
         }
-        let w = weapons::get(f.weapon());
+        let w = &weapons::pull(f.weapon(), force);
         let slot = usize::from(f.hand.min(1));
         let loaded = w.magazine == 0 || f.mag[slot] > 0;
         let stamp = at.clamp(now - LAG, now);
@@ -1740,10 +1887,78 @@ impl State {
         }
         // Never earlier than the last shot, whatever the page's clock says.
         let at = stamp.max(f.last_shot);
-        self.fire(i, at, yaw, pitch);
+        let w = *w;
+        self.fire(i, at, yaw, pitch, &w);
         // The next shot is due a whole interval after this one was due: a
         // shot let in a little early does not make the next one early.
         self.fig[i].last_stamp = stamp.max(due);
+    }
+
+    /// Player `i`, out, takes over the bot `j` of its team that stands:
+    /// its body, health, armour, weapons and grenades become the
+    /// player's, and the bot is out for the rest of the round without its
+    /// being counted against it. What the player has earned (money, what
+    /// it has put out and taken) stays its own. Only while the room
+    /// allows it (`Setup::takeover`) and a round is played.
+    fn take_over(&mut self, i: usize, j: usize) {
+        if !self.setup.takeover || self.phase != Phase::Play || i == j || j >= SLOTS {
+            return;
+        }
+        let (f, b) = (&self.fig[i], &self.fig[j]);
+        if f.bot || f.alive || !b.present || !b.bot || !b.alive || b.team != f.team {
+            return;
+        }
+        let now = self.t;
+        let b = self.fig[j];
+        let f = &mut self.fig[i];
+        f.alive = true;
+        f.hp = b.hp;
+        f.armour = b.armour;
+        f.helmet = b.helmet;
+        f.b = b.b;
+        f.t = b.t;
+        f.want = b.want;
+        f.run = b.run;
+        f.run_end = b.run_end;
+        f.dir = b.dir;
+        f.hist = b.hist;
+        f.hist_at = b.hist_at;
+        f.hist_len = b.hist_len;
+        f.yaw = b.yaw;
+        f.pitch = b.pitch;
+        f.scoped = false;
+        f.primary = b.primary;
+        f.secondary = b.secondary;
+        f.hand = b.hand;
+        f.mag = b.mag;
+        f.spare = b.spare;
+        f.ready = b.ready.max(now);
+        f.next_shot = b.next_shot.max(now);
+        f.reload_end = b.reload_end;
+        f.burst = 0;
+        f.last_shot = b.last_shot;
+        f.last_stamp = b.last_stamp;
+        f.trigger = false;
+        f.nades = b.nades;
+        f.blind = b.blind;
+        f.blind_t = b.blind_t;
+        // It stands where the bot stood, wanting nothing until its player
+        // says what; nothing the player asked before now moves it.
+        f.moving = false;
+        f.walking = false;
+        f.duck = false;
+        f.settled = now;
+        let g = &mut self.fig[j];
+        g.alive = false;
+        g.hp = 0;
+        g.trigger = false;
+        g.reload_end = NEVER;
+        g.scoped = false;
+        g.nades = [0; nade::KINDS];
+        self.rewalk(i);
+        self.rewalk(j);
+        let p = self.fig[i].pos(now);
+        self.happened(hap::TAKE, i as u8, j as u8, 0, (p.0, p.1, 0));
     }
 
     fn free_slot(&self, team: u8) -> Option<usize> {
@@ -1846,9 +2061,7 @@ impl State {
             if let Some(setup) = asked {
                 self.setup = setup;
                 self.public = public;
-                if self.setup.map != ANY_MAP {
-                    self.map = self.setup.map;
-                }
+                self.pick_map();
             }
         } else if public && !(self.public && asked.is_some_and(|s| s.mode == self.setup.mode)) {
             return None;
@@ -1938,7 +2151,14 @@ impl State {
                 f.yaw = yaw;
                 f.pitch = pitch.clamp(-trig::PITCH_MAX, trig::PITCH_MAX);
             }
-            Input::Shot { t, yaw, pitch, .. } => self.pulled(i, t, yaw, pitch),
+            Input::Shot {
+                t,
+                yaw,
+                pitch,
+                force,
+                ..
+            } => self.pulled(i, t, yaw, pitch, force),
+            Input::Take { slot, .. } => self.take_over(i, usize::from(slot)),
             Input::Reload { .. } => self.reload(i),
             // Each of these can change how fast the figure goes, which
             // is a new course: none is taken without room for it. The

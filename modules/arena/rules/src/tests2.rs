@@ -17,6 +17,7 @@ fn zone_room(map: u8) -> (State, usize, usize) {
         map,
         bots: 1,
         fill: false,
+        takeover: true,
     };
     let a = s.join_with(b"Ett", Some(setup)).unwrap();
     let b = s.join(b"Tva").unwrap();
@@ -30,6 +31,12 @@ fn zone_room(map: u8) -> (State, usize, usize) {
     } else {
         (s, b, a)
     }
+}
+
+/// Zone map `k` of the zone game's maps, round.
+fn zone_map(k: u64) -> u8 {
+    let n = maps::for_game(mode::ZONES).count() as u64;
+    maps::for_game(mode::ZONES).nth((k % n) as usize).unwrap()
 }
 
 /// The latest happening of `kind`.
@@ -46,7 +53,7 @@ fn last(s: &State, kind: u8) -> Option<Hap> {
 /// gives the attackers the round.
 #[test]
 fn a_zone_is_taken_by_standing_in_it_and_held_for_the_round() {
-    for map in 0..maps::MAPS.len() as u8 {
+    for map in maps::for_game(mode::ZONES) {
         let (mut s, att, def) = zone_room(map);
         let m = s.the_map();
         let (zone, home) = (m.zones[1], m.spawn(0, 0));
@@ -107,7 +114,7 @@ fn a_zone_is_taken_by_standing_in_it_and_held_for_the_round() {
 #[test]
 fn a_round_lasts_its_time_and_longer_while_a_zone_is_being_taken() {
     // Nobody goes near a zone: the defenders win when the time is up.
-    let (mut s, _att, _def) = zone_room(0);
+    let (mut s, _att, _def) = zone_room(zone_map(0));
     let end = s.phase_end;
     assert_eq!(end, FREEZE + ROUND_TIME_ZONES);
     let attack = s.attack;
@@ -120,7 +127,7 @@ fn a_round_lasts_its_time_and_longer_while_a_zone_is_being_taken() {
 
     // An attacker steps in ten seconds before the end: the round goes on
     // past it, and is the attackers' when the zone has been held.
-    let (mut s, att, _def) = zone_room(1);
+    let (mut s, att, _def) = zone_room(zone_map(1));
     let (end, attack) = (s.phase_end, s.attack);
     let zone = s.the_map().zones[0];
     s.advance(end - 10_000);
@@ -136,7 +143,7 @@ fn a_round_lasts_its_time_and_longer_while_a_zone_is_being_taken() {
     assert_eq!(last(&s, hap::ROUND).map(|h| h.b), Some(2));
 
     // And when the attacker leaves it after the time is up, it is over.
-    let (mut s, att, _def) = zone_room(2);
+    let (mut s, att, _def) = zone_room(zone_map(2));
     let (end, attack) = (s.phase_end, s.attack);
     let (zone, home) = (s.the_map().zones[0], s.the_map().spawn(0, 1));
     s.advance(end - 10_000);
@@ -150,7 +157,7 @@ fn a_round_lasts_its_time_and_longer_while_a_zone_is_being_taken() {
 
     // Put out, a team has lost: the attackers' last one, and then the
     // defenders' last one in the round after.
-    let (mut s, att, def) = zone_room(0);
+    let (mut s, att, def) = zone_room(zone_map(0));
     let attack = s.attack;
     s.put_out(att, def, weapons::PISTOL, false);
     s.advance(s.t + 2);
@@ -170,7 +177,7 @@ fn a_round_lasts_its_time_and_longer_while_a_zone_is_being_taken() {
 /// whichever team they are; each may buy where it begins.
 #[test]
 fn the_teams_attack_in_turn_from_the_attackers_end() {
-    let (mut s, a, b) = zone_room(1);
+    let (mut s, a, b) = zone_room(zone_map(1));
     let mut attacked = [0, 0];
     for _ in 0..6 {
         let m = s.the_map();
@@ -213,14 +220,15 @@ fn the_teams_attack_in_turn_from_the_attackers_end() {
 fn the_first_in_and_then_the_host_say_what_the_room_plays() {
     let zones = Setup {
         mode: mode::ZONES,
-        map: 2,
+        map: zone_map(1),
         bots: 0,
         fill: true,
+        takeover: true,
     };
     let mut s = State::new();
     s.open(9);
     let a = s.join_with(b"Ada", Some(zones)).unwrap();
-    assert_eq!((s.setup, s.map), (zones, 2));
+    assert_eq!((s.setup, s.map), (zones, zone_map(1)));
     assert_eq!(s.present(), SLOTS, "bots fill it");
     // A public room plays the game its first player asked for, as every
     // public room of that game does (each map in turn, bots at the level
@@ -265,6 +273,7 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
         map: ANY_MAP,
         bots: 2,
         fill: false,
+        takeover: true,
     };
     let b = s.join_with(b"Bo", Some(out)).unwrap();
     assert_eq!(s.setup, zones);
@@ -289,6 +298,7 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
         map: 77,
         bots: 200,
         fill: true,
+        takeover: true,
     };
     assert_eq!(
         odd.clean(),
@@ -296,7 +306,8 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
             mode: mode::OUT,
             map: ANY_MAP,
             bots: 2,
-            fill: true
+            fill: true,
+            takeover: true,
         }
     );
     // The host leaves: the one who came next is host.
@@ -309,12 +320,29 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
             setup: zones,
         },
     );
-    assert_eq!((s.setup, s.map), (zones, 2));
+    assert_eq!((s.setup, s.map), (zones, zone_map(1)));
     assert_eq!(s.present(), SLOTS);
     // A set map stays when a match is over.
     s.end_match(0);
     s.advance(s.phase_end + 1);
-    assert_eq!(s.map, 2);
+    assert_eq!(s.map, zone_map(1));
+    // And a map of the other game is none of the zone game's: the room
+    // plays them in turn.
+    let other = Setup { map: 0, ..zones };
+    assert_eq!(other.clean().map, ANY_MAP);
+    s.input(
+        b,
+        Input::Setup {
+            seq: 4,
+            setup: other,
+        },
+    );
+    assert!(s.the_map().plays(mode::ZONES));
+    let first = s.map;
+    s.end_match(0);
+    s.advance(s.phase_end + 1);
+    assert_ne!(s.map, first);
+    assert!(s.the_map().plays(mode::ZONES));
 }
 
 /// A grenade is bought where and when weapons are, one of each kind at
@@ -361,6 +389,7 @@ fn a_grenade_is_bought_taken_in_hand_and_thrown() {
         t: 0,
         yaw: 16_384,
         pitch: 2_000,
+        force: 0,
     });
     assert!(s.nades.iter().all(|n| n.kind == nade::FREE));
     s.advance(FREEZE + 1_000);
@@ -374,6 +403,7 @@ fn a_grenade_is_bought_taken_in_hand_and_thrown() {
             t,
             yaw: 16_384,
             pitch: 2_000,
+            force: 0,
         },
     );
     let n = s
@@ -425,6 +455,7 @@ fn a_grenade_is_bought_taken_in_hand_and_thrown() {
             t,
             yaw: 16_384,
             pitch: 0,
+            force: 0,
         },
     );
     s.advance(t + nade::FUSE + 1);
@@ -621,7 +652,7 @@ fn a_zone_round_ends_when_its_overtime_is_out() {
     s.open(5);
     let setup = Setup {
         mode: mode::ZONES,
-        map: 0,
+        map: zone_map(0),
         fill: false,
         ..Setup::DEFAULT
     };
@@ -947,7 +978,7 @@ fn smoke_hides_what_is_behind_it_while_it_lasts() {
 /// what a page says of a player who comes in.
 #[test]
 fn what_is_new_reads_back_as_it_was_written() {
-    let (mut s, att, _def) = zone_room(1);
+    let (mut s, att, _def) = zone_room(zone_map(1));
     let zone = s.the_map().zones[0];
     s.place(att, zone, 0);
     s.advance(s.t + 3_000);
@@ -1048,9 +1079,10 @@ fn what_is_new_reads_back_as_it_was_written() {
     // A question with the host's choice in it.
     let setup = Setup {
         mode: mode::ZONES,
-        map: 1,
+        map: zone_map(0),
         bots: 2,
         fill: false,
+        takeover: true,
     };
     let mut q = [0u8; wire::MAX_ASK];
     let n = wire::write_ask((1, 2), &[Input::Setup { seq: 4, setup }], &mut q);
@@ -1071,7 +1103,7 @@ fn what_is_new_reads_back_as_it_was_written() {
         wire::read_join(&[wire::JOIN_SETUP, 1, 2]),
         (None, &[1u8, 1, 2][..])
     );
-    assert_eq!(wire::VERSION, 4);
+    assert_eq!(wire::VERSION, 5);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
@@ -1083,7 +1115,8 @@ fn what_is_new_reads_back_as_it_was_written() {
 #[test]
 fn rounds_of_bots_last_a_while_and_either_side_wins() {
     for map in 0..maps::MAPS.len() as u8 {
-        let name = maps::MAPS[usize::from(map)].name;
+        let m = &maps::MAPS[usize::from(map)];
+        let name = m.name;
         let play = |game: u8, bots: u8| {
             sim::play(
                 Setup {
@@ -1091,31 +1124,34 @@ fn rounds_of_bots_last_a_while_and_either_side_wins() {
                     map,
                     bots,
                     fill: true,
+                    takeover: true,
                 },
                 7 + u64::from(map),
                 120,
             )
         };
-        let out = play(mode::OUT, 1);
-        assert_eq!(out.n, 120);
-        assert!(out.median() >= 18_000, "{name}: {}", out.median());
-        assert!(out.under(15_000) <= 24, "{name}: {}", out.under(15_000));
-        assert!(out.by_time <= 12, "{name}: they find each other");
-
-        let zones = play(mode::ZONES, 1);
-        assert_eq!(zones.n, 120);
-        assert!(zones.median() >= 18_000, "{name}: {}", zones.median());
-        assert!(zones.under(15_000) <= 24, "{name}: {}", zones.under(15_000));
-        assert!(
-            (42..=80).contains(&zones.attackers),
-            "{name}: the attackers won {} of 120",
-            zones.attackers
-        );
-
-        let hard = play(mode::OUT, 2);
-        let easy = play(mode::OUT, 0);
-        assert!(hard.median() < out.median(), "{name}");
-        assert!(easy.median() >= out.median(), "{name}");
+        if m.plays(mode::OUT) {
+            let out = play(mode::OUT, 1);
+            assert_eq!(out.n, 120);
+            assert!(out.median() >= 18_000, "{name}: {}", out.median());
+            assert!(out.under(15_000) <= 24, "{name}: {}", out.under(15_000));
+            assert!(out.by_time <= 12, "{name}: they find each other");
+            let hard = play(mode::OUT, 2);
+            let easy = play(mode::OUT, 0);
+            assert!(hard.median() < out.median(), "{name}");
+            assert!(easy.median() >= out.median(), "{name}");
+        }
+        if m.plays(mode::ZONES) {
+            let zones = play(mode::ZONES, 1);
+            assert_eq!(zones.n, 120);
+            assert!(zones.median() >= 18_000, "{name}: {}", zones.median());
+            assert!(zones.under(15_000) <= 24, "{name}: {}", zones.under(15_000));
+            assert!(
+                (42..=80).contains(&zones.attackers),
+                "{name}: the attackers won {} of 120",
+                zones.attackers
+            );
+        }
     }
 }
 
@@ -1159,9 +1195,8 @@ fn review_0052_a_grenade_thrown_with_the_face_to_a_wall_does_not_go_through_it()
         let mut s = State::new();
         s.open(31);
         let setup = Setup {
-            map,
             fill: false,
-            ..Setup::DEFAULT
+            ..Setup::on(map)
         };
         let me = s.join_with(b"Prov", Some(setup)).unwrap();
         s.advance(FREEZE + 100);
@@ -1198,7 +1233,7 @@ fn review_0052_a_grenade_thrown_with_the_face_to_a_wall_does_not_go_through_it()
                     s.fig[me].nades = [1, 1, 1];
                     s.fig[me].hand = nade::SLOT + nade::SMOKE;
                     s.nades = [Nade::NONE; nade::NADES];
-                    s.throw(me, 16_384, pitch);
+                    s.throw(me, 16_384, pitch, crate::nade::BOT_FORCE);
                     let n = s.nades.iter().find(|n| n.kind != nade::FREE).copied();
                     let mut n = n.expect("thrown");
                     throws += 1;
@@ -1243,9 +1278,8 @@ fn review_0052_a_grenade_thrown_at_a_wall_from_a_step_back_comes_back_from_it() 
         let mut s = State::new();
         s.open(31);
         let setup = Setup {
-            map,
             fill: false,
-            ..Setup::DEFAULT
+            ..Setup::on(map)
         };
         let me = s.join_with(b"Prov", Some(setup)).unwrap();
         s.advance(FREEZE + 100);
@@ -1273,7 +1307,7 @@ fn review_0052_a_grenade_thrown_at_a_wall_from_a_step_back_comes_back_from_it() 
                     s.fig[me].nades = [1, 1, 1];
                     s.fig[me].hand = nade::SLOT + nade::HE;
                     s.nades = [Nade::NONE; nade::NADES];
-                    s.throw(me, 16_384, pitch);
+                    s.throw(me, 16_384, pitch, crate::nade::BOT_FORCE);
                     let n = s.nades.iter().find(|n| n.kind != nade::FREE).copied();
                     let mut n = n.expect("thrown");
                     throws += 1;
@@ -1319,9 +1353,8 @@ fn review_0052_no_throw_from_beside_any_solid_ends_up_in_one() {
         let mut s = State::new();
         s.open(31);
         let setup = Setup {
-            map,
             fill: false,
-            ..Setup::DEFAULT
+            ..Setup::on(map)
         };
         let me = s.join_with(b"Prov", Some(setup)).unwrap();
         s.advance(FREEZE + 100);
@@ -1352,7 +1385,7 @@ fn review_0052_no_throw_from_beside_any_solid_ends_up_in_one() {
                                 s.fig[me].nades = [1, 1, 1];
                                 s.fig[me].hand = nade::SLOT + nade::FLASH;
                                 s.nades = [Nade::NONE; nade::NADES];
-                                s.throw(me, yaw, pitch);
+                                s.throw(me, yaw, pitch, crate::nade::BOT_FORCE);
                                 let n = s.nades.iter().find(|n| n.kind != nade::FREE).copied();
                                 let mut n = n.expect("thrown");
                                 throws += 1;
@@ -1396,9 +1429,10 @@ fn review_0052_the_engine_and_the_definition_agree_with_zones_and_grenades() {
     for seed in 0..6u64 {
         let setup = Setup {
             mode: if seed == 5 { mode::OUT } else { mode::ZONES },
-            map: (seed % 3) as u8,
+            map: if seed == 5 { 2 } else { zone_map(seed) },
             bots: (seed % 3) as u8,
             fill: true,
+            takeover: true,
         };
         let mut fast = State::new();
         fast.open(seed + 40);
@@ -1444,6 +1478,7 @@ fn review_0052_the_engine_and_the_definition_agree_with_zones_and_grenades() {
                     t: now - dice.between(0, 300),
                     yaw: dice.below(65_536) as u16,
                     pitch: dice.between(-3_000, 9_000) as i16,
+                    force: 0,
                 },
                 7 => Input::Reload { seq },
                 8..=10 => Input::Hand {
@@ -1547,7 +1582,7 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
     let (mut by_zone, mut by_time, mut by_out, mut over_time, mut both) = (0, 0, 0, 0, 0);
     let (mut capped, mut nobodys) = (0, 0);
     for seed in 0..12u64 {
-        let map = (seed % 3) as u8;
+        let map = zone_map(seed);
         let mut s = State::new();
         s.open(seed + 5);
         let setup = Setup {
@@ -1555,6 +1590,7 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
             map,
             bots: 1,
             fill: false,
+            takeover: true,
         };
         let who: Vec<usize> = [&b"Ett"[..], b"Tva", b"Tre", b"Fyra"]
             .iter()
@@ -1818,9 +1854,10 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
     s.open(77);
     let setup = Setup {
         mode: mode::ZONES,
-        map: 1,
+        map: zone_map(1),
         bots: 1,
         fill: false,
+        takeover: true,
     };
     let who: Vec<usize> = [&b"Ett"[..], b"Tva", b"Tre", b"Fyra"]
         .iter()
@@ -1882,9 +1919,14 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
             } else {
                 mode::OUT
             },
-            map: (seed % 3) as u8,
+            map: if seed % 2 == 0 {
+                zone_map(seed / 2)
+            } else {
+                (seed % 3) as u8
+            },
             bots: 0,
             fill: true,
+            takeover: true,
         };
         let me = s.join_with(b"Prov", Some(setup)).unwrap();
         let mut dice = Rnd(seed + 1_000);
@@ -1922,6 +1964,7 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                     t,
                     yaw: any16,
                     pitch: dice.below(65_536) as u16 as i16,
+                    force: 0,
                 },
                 6 => Input::Reload { seq },
                 7..=9 => Input::Hand {
@@ -1951,6 +1994,7 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                         map: dice.below(256) as u8,
                         bots: dice.below(256) as u8,
                         fill: true,
+                        takeover: true,
                     },
                 },
                 _ => Input::Aim {
@@ -2060,7 +2104,7 @@ fn review_0052_more_grenades_and_clouds_than_the_tables_hold() {
             s.fig[i].nades = [1, 1, 1];
             s.fig[i].hand = nade::SLOT + (round + i as u8) % 3;
             let seq = s.nade_seq;
-            s.throw(i, (i as u16) * 6_000, 3_000);
+            s.throw(i, (i as u16) * 6_000, 3_000, crate::nade::BOT_FORCE);
             if s.nade_seq != seq {
                 made += 1;
                 assert!(s.fig[i].nade_in_hand().is_none());
@@ -2086,6 +2130,7 @@ fn review_0052_more_grenades_and_clouds_than_the_tables_hold() {
             t,
             yaw: 0,
             pitch: 0,
+            force: 0,
         },
     );
     assert_eq!(

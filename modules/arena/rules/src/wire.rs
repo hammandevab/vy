@@ -13,7 +13,7 @@ use crate::nade::{Cloud, Nade, CLOUDS, FREE, KINDS, NADES};
 use crate::{Course, Hap, Input, Phase, Setup, State, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte.
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -39,6 +39,7 @@ pub mod ask {
     pub const SCOPE: u8 = 5;
     pub const BUY: u8 = 6;
     pub const SETUP: u8 = 7;
+    pub const TAKE: u8 = 8;
 }
 
 pub mod flag {
@@ -174,7 +175,12 @@ impl<'a> In<'a> {
 /// A setup as four bytes: the game, the map, the bots' level, and
 /// whether bots fill the teams.
 pub fn setup_bytes(s: Setup) -> [u8; 4] {
-    [s.mode, s.map, s.bots, u8::from(s.fill)]
+    [
+        s.mode,
+        s.map,
+        s.bots,
+        u8::from(s.fill) | u8::from(s.takeover) << 1,
+    ]
 }
 
 /// The setup four bytes say, made a choice where they are none.
@@ -183,7 +189,8 @@ pub fn setup_of(b: &[u8]) -> Setup {
         mode: b.first().copied().unwrap_or(0),
         map: b.get(1).copied().unwrap_or(crate::ANY_MAP),
         bots: b.get(2).copied().unwrap_or(1),
-        fill: b.get(3).copied().unwrap_or(1) != 0,
+        fill: b.get(3).copied().unwrap_or(3) & 1 != 0,
+        takeover: b.get(3).copied().unwrap_or(3) & 2 != 0,
     }
     .clean()
 }
@@ -248,12 +255,19 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                     | u8::from(duck) << 2
                     | u8::from(jump) << 3);
             }
-            Input::Shot { seq, t, yaw, pitch } => {
+            Input::Shot {
+                seq,
+                t,
+                yaw,
+                pitch,
+                force,
+            } => {
                 w.u8(ask::SHOT);
                 w.u16(seq);
                 w.u32(time32(t));
                 w.u16(yaw);
                 w.i16(pitch);
+                w.u8(force);
             }
             Input::Reload { seq } => {
                 w.u8(ask::RELOAD);
@@ -278,6 +292,11 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 w.u8(ask::SETUP);
                 w.u16(seq);
                 w.bytes(&setup_bytes(setup));
+            }
+            Input::Take { seq, slot } => {
+                w.u8(ask::TAKE);
+                w.u16(seq);
+                w.u8(slot);
             }
             Input::Aim { .. } => continue,
         }
@@ -333,7 +352,9 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
                 }
             }
             ask::SHOT => {
-                let (Some(t), Some(yaw), Some(pitch)) = (r.u32(), r.u16(), r.i16()) else {
+                let (Some(t), Some(yaw), Some(pitch), Some(force)) =
+                    (r.u32(), r.u16(), r.i16(), r.u8())
+                else {
                     return false;
                 };
                 Input::Shot {
@@ -341,6 +362,7 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
                     t: time64(t),
                     yaw,
                     pitch,
+                    force,
                 }
             }
             ask::RELOAD => Input::Reload { seq },
@@ -363,6 +385,10 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
                 },
                 None => return false,
             },
+            ask::TAKE => match r.u8() {
+                Some(slot) => Input::Take { seq, slot },
+                None => return false,
+            },
             _ => return false,
         };
         apply(input);
@@ -383,6 +409,11 @@ pub struct FigureView {
     pub money: u16,
     pub kills: u8,
     pub deaths: u8,
+    /// Health taken from the other team this round and this match, and
+    /// the rounds of this match it was the most valuable player of.
+    pub dmg_round: u16,
+    pub dmg_match: u16,
+    pub mvps: u8,
     pub primary: u8,
     pub secondary: u8,
     pub hand: u8,
@@ -403,6 +434,9 @@ impl FigureView {
         money: 0,
         kills: 0,
         deaths: 0,
+        dmg_round: 0,
+        dmg_match: 0,
+        mvps: 0,
         primary: crate::weapons::NONE,
         secondary: crate::weapons::NONE,
         hand: 2,
@@ -649,6 +683,9 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.u16(f.money);
         w.u8(f.kills);
         w.u8(f.deaths);
+        w.u16(f.dmg_round);
+        w.u16(f.dmg_match);
+        w.u8(f.mvps);
         w.u8(f.primary);
         w.u8(f.secondary);
         w.u8(f.hand);
@@ -767,6 +804,9 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         f.money = r.u16()?;
         f.kills = r.u8()?;
         f.deaths = r.u8()?;
+        f.dmg_round = r.u16()?;
+        f.dmg_match = r.u16()?;
+        f.mvps = r.u8()?;
         f.primary = r.u8()?;
         f.secondary = r.u8()?;
         f.hand = r.u8()?;

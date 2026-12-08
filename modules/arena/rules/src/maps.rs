@@ -34,6 +34,27 @@ pub mod look {
     pub const HOUSE_PLASTER: u8 = 12;
     pub const HOUSE_BRICK: u8 = 13;
     pub const LOOKS: usize = 14;
+
+    /// What a shot loses going through a solid of `look`: a part for
+    /// going in at all, and a part for each metre of it, in the units of
+    /// a weapon's `pierce`; `None` for what no shot goes through. So a
+    /// thin wall lets a strong shot through and a thick one does not, nor
+    /// a wall shot along its length. A container is hollow, and its two
+    /// sides are most of it. Concrete, paving and the roofs stop every
+    /// shot, and so do the houses, which are whole blocks.
+    pub const fn resist(look: u8) -> Option<(u16, u16)> {
+        match look {
+            CRATE => Some((100, 400)),
+            WOOD => Some((60, 600)),
+            CONTAINER_BLUE | CONTAINER_RED | CONTAINER_GREEN => Some((350, 50)),
+            PLASTER => Some((200, 2_000)),
+            BRICK => Some((150, 1_500)),
+            SANDSTONE => Some((150, 2_000)),
+            METAL => Some((300, 2_500)),
+            HOUSE_PLASTER | HOUSE_BRICK => Some((200, 4_000)),
+            _ => None,
+        }
+    }
 }
 
 /// A ground and where the teams begin on it.
@@ -61,11 +82,20 @@ pub struct Map {
     /// is to take and hold one of them ([`ZONE_R`] about each): on the
     /// second team's half, where the defenders begin.
     pub zones: [(i32, i32); 2],
-    /// The floor, sky and light the page draws: 0 harbour, 1 town, 2 ruins.
+    /// The floor, sky and light the page draws: 0 harbour, 1 town, 2
+    /// ruins, each by day; 3 the harbour at evening, 4 the town on a grey
+    /// day, 5 the ruins at dusk.
     pub theme: u8,
+    /// The games played on it: bit [`crate::mode`] of each.
+    pub games: u8,
 }
 
 impl Map {
+    /// Whether `game` is played on this map.
+    pub const fn plays(&self, game: u8) -> bool {
+        game < 8 && self.games & (1 << game) != 0
+    }
+
     /// The ground of the map.
     pub fn ground(&self) -> Ground<'static> {
         Ground {
@@ -563,8 +593,295 @@ const RUINS_SPOTS: [(i32, i32); 6] = [
     tp(-30, -170),
 ];
 
-/// Every map, in the order matches go through them.
-pub const MAPS: [Map; 3] = [
+/// The yard, 64 by 56 metres, of the zone game: zone A is in a hall of
+/// brick under a roof, zone B in a yard walled in concrete, both at the
+/// far end of a lane from where the attackers begin, and the middle way
+/// between them goes round an office in the middle. Each zone has a door
+/// from the middle, one from its lane and one from where the defenders
+/// begin; the halls and yards at the attackers' end are the same,
+/// turned. Bit by bit, from the attackers' end.
+const DEPOT: Both = Side::new()
+    // The fence about it all, outside the floor.
+    .b(-340, -300, -320, 300, 80, CONCRETE)
+    .b(-340, 280, 0, 300, 80, CONCRETE)
+    .b(-340, -300, 0, -280, 80, CONCRETE)
+    // The hall (zone A, turned): brick walls with a door in each but
+    // the back, a roof over it all.
+    .b(-224, -280, -220, -200, 92, BRICK)
+    .b(-224, -176, -220, -104, 92, BRICK)
+    .o(-224, -200, -220, -176, 46, 92, BRICK)
+    .b(-80, -280, -76, -250, 92, BRICK)
+    .b(-80, -226, -76, -104, 92, BRICK)
+    .o(-80, -250, -76, -226, 46, 92, BRICK)
+    .b(-224, -104, -130, -100, 92, BRICK)
+    .b(-106, -104, -76, -100, 92, BRICK)
+    .o(-130, -104, -106, -100, 46, 92, BRICK)
+    .o(-226, -280, -74, -98, 92, 98, ROOF)
+    // In the hall: shelves along the back, crates stacked about the
+    // middle, a container, a forklift.
+    .b(-214, -276, -150, -266, 60, METAL)
+    .b(-186, -206, -174, -194, 24, CRATE)
+    .o(-186, -206, -174, -194, 24, 48, CRATE)
+    .b(-174, -206, -162, -194, 24, CRATE)
+    .b(-134, -182, -122, -170, 24, CRATE)
+    .b(-146, -150, -134, -138, 14, CRATE)
+    .b(-118, -244, -102, -222, 22, METAL)
+    .b(-206, -164, -181, -114, 50, CONTAINER_GREEN)
+    .b(-110, -136, -98, -124, 24, CRATE)
+    // The yard (zone B, turned): concrete walls three metres high with
+    // a gate in each but the back.
+    .b(-224, 104, -220, 150, 60, CONCRETE)
+    .b(-224, 174, -220, 280, 60, CONCRETE)
+    .b(-80, 104, -76, 210, 60, CONCRETE)
+    .b(-80, 234, -76, 280, 60, CONCRETE)
+    .b(-224, 100, -186, 104, 60, CONCRETE)
+    .b(-162, 100, -76, 104, 60, CONCRETE)
+    // In the yard: containers two high along the back, crates, a low
+    // wall.
+    .b(-206, 244, -146, 270, 50, CONTAINER_RED)
+    .o(-206, 244, -146, 270, 50, 100, CONTAINER_BLUE)
+    .b(-178, 150, -166, 162, 24, CRATE)
+    .b(-132, 198, -120, 210, 24, CRATE)
+    .o(-132, 198, -120, 210, 24, 48, CRATE)
+    .b(-120, 198, -108, 210, 14, CRATE)
+    .b(-204, 186, -198, 222, 20, CONCRETE)
+    .b(-120, 130, -94, 140, 22, WOOD)
+    // Before the start: two containers across the middle way, so that
+    // nobody looks down it from where the team begins.
+    .b(-212, -40, -187, 20, 50, CONTAINER_RED)
+    .b(-212, 20, -187, 100, 50, CONTAINER_BLUE)
+    // Where the team begins: crates, and a container at each corner.
+    .b(-300, 120, -276, 180, 50, CONTAINER_GREEN)
+    .b(-300, -180, -276, -120, 50, CONTAINER_BLUE)
+    .b(-262, 230, -250, 242, 24, CRATE)
+    .b(-262, -242, -250, -230, 24, CRATE)
+    .b(-244, -12, -232, 0, 24, CRATE)
+    // The office in the middle, round which the middle way goes.
+    .b(-40, -10, 0, 100, 70, BRICK)
+    .o(-42, -12, 0, 102, 70, 74, ROOF)
+    // In the middle way: crates, low concrete, a forklift.
+    .b(-150, 54, -138, 66, 24, CRATE)
+    .b(-138, 54, -126, 66, 14, CRATE)
+    .b(-160, -76, -120, -70, 20, CONCRETE)
+    .b(-96, -36, -84, -24, 24, CRATE)
+    .b(-74, 40, -58, 62, 22, METAL)
+    // Between the halls and the yards, at either end of the middle: a
+    // container to come out behind, crates.
+    .b(-52, 150, -27, 230, 50, CONTAINER_GREEN)
+    .b(-60, -236, -35, -166, 50, CONTAINER_RED)
+    .b(-22, -132, -10, -120, 24, CRATE)
+    .b(-62, 252, -50, 264, 24, CRATE)
+    .b(-20, 176, -8, 188, 14, CRATE)
+    // Lamps, and what is only seen: a pipe along the hall, vents on its
+    // roof.
+    .b(-80, 96, -76, 100, 80, METAL)
+    .b(-300, 96, -296, 100, 90, METAL)
+    .o(-224, -110, -80, -106, 70, 74, METAL)
+    .o(-180, -240, -162, -222, 98, 110, METAL)
+    .o(-120, -180, -106, -166, 98, 112, METAL)
+    .both();
+
+const DEPOT_INDEX: Index = index(DEPOT.solids(), 320 * T, 280 * T);
+
+const DEPOT_SPOTS: [(i32, i32); 6] = [
+    tp(-270, 210),
+    tp(-150, 150),
+    tp(-110, -50),
+    tp(-60, 120),
+    tp(-150, -130),
+    tp(-15, -205),
+];
+
+/// The goods yard, 56 by 44 metres: two trains of wagons on two tracks
+/// run north and south between the teams, with gaps between the wagons
+/// to go through, and in the middle a signal box three metres up by a
+/// stair. Each team begins behind a goods shed.
+const FREIGHT: Both = Side::new()
+    // The wall about it all, outside the floor.
+    .b(-320, -240, -300, 240, 70, BRICK)
+    .b(-300, 220, 0, 240, 70, BRICK)
+    .b(-300, -240, 0, -220, 70, BRICK)
+    // The goods shed before the start, its roof; a loading ramp.
+    .b(-220, -60, -190, 60, 100, HOUSE_BRICK)
+    .o(-224, -64, -186, 64, 100, 106, ROOF)
+    .b(-190, -40, -180, 40, 20, PAVING)
+    // The first track: three wagons, containers on flat cars, with a gap
+    // at y -9.5..-8 and one at the north end.
+    .b(-150, -220, -125, -95, 12, METAL)
+    .o(-150, -215, -125, -100, 12, 62, CONTAINER_RED)
+    .b(-150, -80, -125, 56, 12, METAL)
+    .o(-150, -75, -125, 54, 12, 62, CONTAINER_BLUE)
+    .b(-150, 56, -125, 190, 12, METAL)
+    .o(-150, 58, -125, 185, 12, 62, CONTAINER_GREEN)
+    // The second track: two wagons of containers and a covered one,
+    // gaps at y -6..-4.5 and 8.5..10.
+    .b(-60, -200, -35, -60, 12, METAL)
+    .o(-60, -195, -35, -65, 12, 62, CONTAINER_GREEN)
+    .b(-60, -45, -35, 85, 12, METAL)
+    .o(-60, -40, -35, 80, 12, 62, CONTAINER_RED)
+    .b(-60, 100, -35, 220, 12, METAL)
+    .o(-60, 105, -35, 215, 12, 66, WOOD)
+    .o(-61, 104, -34, 216, 66, 70, ROOF)
+    // Between the tracks: a container set down across the way, stacks
+    // of crates, a buffer stop, bins.
+    .b(-112, -150, -87, -95, 50, CONTAINER_BLUE)
+    .b(-110, -30, -98, -18, 24, CRATE)
+    .o(-110, -30, -98, -18, 24, 48, CRATE)
+    .b(-98, -30, -86, -18, 14, CRATE)
+    .b(-100, 110, -76, 122, 24, CRATE)
+    .o(-100, 110, -88, 122, 24, 48, CRATE)
+    .b(-90, -200, -74, -180, 20, METAL)
+    .b(-120, 200, -105, 215, 30, METAL)
+    .b(-115, 50, -103, 62, 24, CRATE)
+    // The signal box in the middle, its stair from the south, a rail on
+    // its north edge.
+    .b(-30, -140, 0, -100, 60, BRICK)
+    .stair(2, -140, -30, -15, 0, 12, CONCRETE)
+    .o(-30, -104, 0, -100, 60, 70, METAL)
+    .o(-30, -140, -27, -104, 60, 70, METAL)
+    // Before the shed and by the outer tracks: crates, a container.
+    .b(-260, 120, -235, 180, 50, CONTAINER_RED)
+    .b(-260, -180, -235, -120, 50, CONTAINER_BLUE)
+    .b(-210, 150, -198, 162, 24, CRATE)
+    .b(-210, -162, -198, -150, 24, CRATE)
+    .b(-110, -210, -98, -198, 24, CRATE)
+    .b(-20, 30, -8, 42, 24, CRATE)
+    .o(-20, 30, -8, 42, 24, 48, CRATE)
+    .b(-8, 30, 0, 42, 14, CRATE)
+    .b(-30, 70, -18, 100, 40, METAL)
+    .b(-20, 160, -8, 172, 24, CRATE)
+    .b(-110, 160, -98, 172, 24, CRATE)
+    .b(-180, -10, -168, 2, 24, CRATE)
+    // Lamps, and what is only seen: masts over the tracks.
+    .b(-180, 200, -176, 204, 100, METAL)
+    .b(-80, -214, -76, -210, 100, METAL)
+    .o(-160, 200, -30, 204, 100, 104, METAL)
+    .both();
+
+const FREIGHT_INDEX: Index = index(FREIGHT.solids(), 300 * T, 220 * T);
+
+const FREIGHT_SPOTS: [(i32, i32); 6] = [
+    tp(-230, 100),
+    tp(-90, 60),
+    tp(-74, -120),
+    tp(-15, -60),
+    tp(-220, -200),
+    tp(-15, 200),
+];
+
+/// The castle, 60 by 60 metres, of the zone game: zone A is in the
+/// keep's court in the middle of the defenders' end, behind a gate from
+/// the middle, a breach in its wall to jump and a postern to the south;
+/// zone B in a chapel at the south corner, with a door from the middle,
+/// one from the south and one from where the defenders begin. The keep
+/// and the chapel at the attackers' end are the same, turned. Bit by
+/// bit, from the attackers' end.
+const CASTLE: Both = Side::new()
+    // The wall about it all, outside the floor.
+    .b(-320, -320, -300, 320, 70, SANDSTONE)
+    .b(-320, 300, 0, 320, 70, SANDSTONE)
+    .b(-320, -320, 0, -300, 70, SANDSTONE)
+    // The keep (zone A, turned): four metres of wall, a gate west and
+    // east, a postern north, a breach a metre high in the south wall.
+    .b(-236, -76, -230, 30, 80, SANDSTONE)
+    .b(-236, 54, -230, 76, 80, SANDSTONE)
+    .o(-236, 30, -230, 54, 50, 80, SANDSTONE)
+    .b(-126, -76, -120, -54, 80, SANDSTONE)
+    .b(-126, -30, -120, 76, 80, SANDSTONE)
+    .o(-126, -54, -120, -30, 50, 80, SANDSTONE)
+    .b(-230, 70, -190, 76, 80, SANDSTONE)
+    .b(-170, 70, -126, 76, 80, SANDSTONE)
+    .o(-190, 70, -170, 76, 46, 80, SANDSTONE)
+    .b(-230, -76, -202, -70, 80, SANDSTONE)
+    .b(-202, -76, -186, -70, 20, SANDSTONE)
+    .b(-186, -76, -126, -70, 80, SANDSTONE)
+    // In the court: a well, blocks, a fallen column.
+    .b(-204, -28, -190, -14, 18, SANDSTONE)
+    .b(-222, -62, -208, -48, 24, SANDSTONE)
+    .b(-150, 38, -138, 50, 24, SANDSTONE)
+    .b(-160, -52, -140, -22, 16, SANDSTONE)
+    .b(-218, 40, -206, 52, 14, SANDSTONE)
+    // The chapel (zone B, turned): walls and a roof over its east end,
+    // a door west, south and east.
+    .b(-226, 156, -220, 200, 90, SANDSTONE)
+    .b(-226, 224, -220, 300, 90, SANDSTONE)
+    .o(-226, 200, -220, 224, 50, 90, SANDSTONE)
+    .b(-106, 156, -100, 240, 90, SANDSTONE)
+    .b(-106, 264, -100, 300, 90, SANDSTONE)
+    .o(-106, 240, -100, 264, 50, 90, SANDSTONE)
+    .b(-220, 150, -170, 156, 90, SANDSTONE)
+    .b(-146, 150, -100, 156, 90, SANDSTONE)
+    .o(-170, 150, -146, 156, 50, 90, SANDSTONE)
+    .o(-150, 150, -98, 300, 90, 96, ROOF)
+    // In the chapel: benches, the altar, two columns.
+    .b(-206, 176, -196, 214, 10, WOOD)
+    .b(-206, 236, -196, 274, 10, WOOD)
+    .b(-186, 176, -176, 214, 10, WOOD)
+    .b(-186, 236, -176, 274, 10, WOOD)
+    .b(-128, 214, -114, 236, 22, SANDSTONE)
+    .b(-150, 190, -144, 196, 90, SANDSTONE)
+    .b(-150, 254, -144, 260, 90, SANDSTONE)
+    // Where the team begins and the ways out of it: walls in turn north
+    // and south of the keep, so that nobody looks down them from the
+    // start.
+    .b(-252, 76, -246, 120, 80, SANDSTONE)
+    .b(-214, 104, -208, 150, 80, SANDSTONE)
+    .b(-252, -120, -246, -76, 80, SANDSTONE)
+    .b(-214, -150, -208, -104, 80, SANDSTONE)
+    .b(-286, -112, -274, -100, 24, SANDSTONE)
+    .b(-286, 100, -274, 112, 24, SANDSTONE)
+    // South of the keep: a tower's stump two and a half metres up by a
+    // stair, broken walls.
+    .b(-100, -250, -50, -200, 50, SANDSTONE)
+    .stair(0, -100, -240, -210, 0, 10, SANDSTONE)
+    .o(-100, -204, -50, -200, 50, 66, SANDSTONE)
+    .o(-54, -250, -50, -204, 50, 62, SANDSTONE)
+    .b(-200, -200, -160, -194, 40, SANDSTONE)
+    .b(-170, -280, -164, -230, 60, SANDSTONE)
+    .b(-240, -250, -228, -238, 24, SANDSTONE)
+    // The middle: a terrace three quarters of a metre up, stairs east
+    // and west, an obelisk; blocks about it.
+    .b(-60, -60, 0, 60, 15, PAVING)
+    .stair(0, -60, -20, 20, 0, 3, PAVING)
+    .o(-12, -12, 0, 12, 15, 120, SANDSTONE)
+    .o(-60, 40, -40, 60, 15, 45, SANDSTONE)
+    .b(-96, -96, -84, -84, 24, SANDSTONE)
+    .b(-90, 96, -60, 102, 50, SANDSTONE)
+    .b(-40, 120, -28, 132, 24, SANDSTONE)
+    .b(-40, -150, -10, -144, 50, SANDSTONE)
+    .b(-100, -40, -88, -28, 24, SANDSTONE)
+    .b(-98, 22, -86, 34, 14, SANDSTONE)
+    // By the chapel's east door: what is left of a colonnade, and of an
+    // arch fallen across the way.
+    .b(-80, 196, -72, 204, 80, SANDSTONE)
+    .b(-80, 226, -72, 234, 80, SANDSTONE)
+    .b(-56, 262, -20, 268, 36, SANDSTONE)
+    .b(-46, 176, -34, 188, 24, SANDSTONE)
+    // What is only seen: columns left standing by the outer wall, a
+    // lintel over the keep's west gate.
+    .b(-298, 200, -290, 208, 120, SANDSTONE)
+    .b(-298, -208, -290, -200, 96, SANDSTONE)
+    .o(-238, 26, -228, 58, 80, 90, SANDSTONE)
+    .both();
+
+const CASTLE_INDEX: Index = index(CASTLE.solids(), 300 * T, 300 * T);
+
+const CASTLE_SPOTS: [(i32, i32); 6] = [
+    tp(-176, 40),
+    tp(-160, 225),
+    tp(-170, 110),
+    tp(-30, 220),
+    tp(-150, -150),
+    tp(-40, -100),
+];
+
+/// The games of the first maps, and of those of the zone game.
+const OUT_ONLY: u8 = 1 << crate::mode::OUT;
+const ZONES_ONLY: u8 = 1 << crate::mode::ZONES;
+
+/// Every map, in the order matches go through them: those of the game
+/// that is played, each in turn.
+pub const MAPS: [Map; 6] = [
     Map {
         name: "Hamnen",
         hx: 280 * T,
@@ -584,6 +901,7 @@ pub const MAPS: [Map; 3] = [
         spots: &HARBOUR_SPOTS,
         zones: [tp(140, 75), tp(135, -80)],
         theme: 0,
+        games: OUT_ONLY,
     },
     Map {
         name: "Kvarteret",
@@ -604,6 +922,7 @@ pub const MAPS: [Map; 3] = [
         spots: &TOWN_SPOTS,
         zones: [tp(120, 75), tp(130, -80)],
         theme: 1,
+        games: OUT_ONLY,
     },
     Map {
         name: "Ruinen",
@@ -624,8 +943,91 @@ pub const MAPS: [Map; 3] = [
         spots: &RUINS_SPOTS,
         zones: [tp(82, 132), tp(108, -106)],
         theme: 2,
+        games: OUT_ONLY,
+    },
+    Map {
+        name: "Bangården",
+        hx: 300 * T,
+        hy: 220 * T,
+        solids: FREIGHT.solids(),
+        index: &FREIGHT_INDEX,
+        spawns: [
+            tp(-275, -70),
+            tp(-265, -35),
+            tp(-282, 0),
+            tp(-265, 35),
+            tp(-275, 70),
+        ],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-300 * T, -110 * T, -220 * T, 110 * T),
+        spots: &FREIGHT_SPOTS,
+        zones: [tp(90, 60), tp(90, -140)],
+        theme: 4,
+        games: OUT_ONLY,
+    },
+    Map {
+        name: "Lagret",
+        hx: 320 * T,
+        hy: 280 * T,
+        solids: DEPOT.solids(),
+        index: &DEPOT_INDEX,
+        spawns: [
+            tp(-295, -80),
+            tp(-290, -40),
+            tp(-305, 0),
+            tp(-290, 40),
+            tp(-295, 80),
+        ],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-320 * T, -100 * T, -224 * T, 100 * T),
+        spots: &DEPOT_SPOTS,
+        zones: [tp(150, 190), tp(150, -190)],
+        theme: 3,
+        games: ZONES_ONLY,
+    },
+    Map {
+        name: "Borgen",
+        hx: 300 * T,
+        hy: 300 * T,
+        solids: CASTLE.solids(),
+        index: &CASTLE_INDEX,
+        spawns: [
+            tp(-270, -60),
+            tp(-280, -30),
+            tp(-265, 0),
+            tp(-280, 30),
+            tp(-270, 60),
+        ],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-300 * T, -150 * T, -240 * T, 150 * T),
+        spots: &CASTLE_SPOTS,
+        zones: [tp(176, 0), tp(160, -225)],
+        theme: 5,
+        games: ZONES_ONLY,
     },
 ];
+
+/// The first map `game` is played on.
+pub fn first_for(game: u8) -> u8 {
+    next_for(game, MAPS.len() as u8 - 1)
+}
+
+/// The map after `k` that `game` is played on, round to the first.
+pub fn next_for(game: u8, k: u8) -> u8 {
+    let n = MAPS.len() as u8;
+    (1..=n)
+        .map(|d| (k % n + d) % n)
+        .find(|&j| MAPS[usize::from(j)].plays(game))
+        .unwrap_or(0)
+}
+
+/// The maps `game` is played on, in order.
+pub fn for_game(game: u8) -> impl Iterator<Item = u8> {
+    (0..MAPS.len() as u8).filter(move |&k| MAPS[usize::from(k)].plays(game))
+}
 
 /// Map `k`, wrapping.
 pub fn get(k: u8) -> &'static Map {
