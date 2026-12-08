@@ -321,7 +321,7 @@ const HARBOUR: Both = Side::new()
     // What stands before the middle gap, so that nobody looks through it
     // across the quay.
     .b(-160, -40, -135, 40, 50, CONTAINER_BLUE)
-    .b(-172, -52, -160, -40, 25, CRATE)
+    .b(-170, -52, -158, -40, 25, CRATE)
     // In the yard: crates to stand behind.
     .b(-250, -20, -238, -8, 24, CRATE)
     .b(-262, 96, -250, 108, 24, CRATE)
@@ -330,7 +330,7 @@ const HARBOUR: Both = Side::new()
     // a container and crates on it, a low wall along its south edge.
     .b(-130, 120, 0, 200, 25, CONCRETE)
     .stair(0, -130, 140, 180, 0, 5, CONCRETE)
-    .o(-90, 165, -30, 190, 25, 75, CONTAINER_RED)
+    .o(-90, 175, -30, 200, 25, 75, CONTAINER_RED)
     .o(-110, 124, -98, 136, 25, 49, CRATE)
     .o(-24, 124, -12, 136, 25, 49, CRATE)
     .o(-70, 120, -40, 124, 25, 45, CONCRETE)
@@ -361,7 +361,7 @@ const HARBOUR: Both = Side::new()
     .o(-64, -40, -60, -24, 50, 68, WOOD)
     .b(-40, 6, -28, 18, 24, CRATE)
     .b(-28, 6, -16, 18, 14, CRATE)
-    .b(-80, 30, -68, 42, 24, CRATE)
+    .b(-80, 28, -68, 40, 24, CRATE)
     // South of the middle: a container with a crate to climb it by, low
     // concrete to duck behind, a tank, more crates.
     .b(-140, -150, -80, -125, 50, CONTAINER_GREEN)
@@ -369,15 +369,15 @@ const HARBOUR: Both = Side::new()
     .b(-160, -96, -120, -90, 20, CONCRETE)
     .b(-70, -110, -64, -76, 20, CONCRETE)
     .b(-50, -176, -20, -146, 64, METAL)
-    .b(-110, -190, -98, -178, 24, CRATE)
-    .b(-98, -190, -86, -178, 14, CRATE)
+    .b(-110, -200, -98, -188, 24, CRATE)
+    .b(-98, -200, -86, -188, 14, CRATE)
     .b(-30, -112, -18, -100, 24, CRATE)
-    .b(-12, -172, 0, -160, 15, CRATE)
+    .b(-20, -172, -8, -160, 15, CRATE)
     // Before the north gap: something to come out behind.
-    .b(-176, 96, -164, 108, 24, CRATE)
+    .b(-185, 96, -173, 108, 24, CRATE)
     .b(-170, 150, -150, 156, 20, CONCRETE)
-    .b(-176, -196, -164, -184, 24, CRATE)
-    .b(-164, -196, -152, -184, 14, CRATE)
+    .b(-185, -200, -173, -188, 24, CRATE)
+    .b(-173, -200, -161, -188, 14, CRATE)
     // What is only seen: a third container on the row here and there,
     // what stands on the warehouse's roof, a pipe along its north wall,
     // and lamps by the fence. Nothing of it is in anybody's way.
@@ -387,10 +387,10 @@ const HARBOUR: Both = Side::new()
     .o(-44, 22, -30, 40, 98, 114, METAL)
     .o(-70, 6, -20, 12, 98, 104, CONCRETE)
     .o(-96, 60, -35, 63, 70, 74, METAL)
-    .b(-279, 60, -275, 64, 100, METAL)
-    .o(-279, 60, -262, 64, 96, 100, METAL)
-    .b(-279, -64, -275, -60, 100, METAL)
-    .o(-279, -64, -262, -60, 96, 100, METAL)
+    .b(-280, 60, -276, 64, 100, METAL)
+    .o(-280, 60, -268, 64, 96, 100, METAL)
+    .b(-280, -64, -276, -60, 100, METAL)
+    .o(-280, -64, -268, -60, 96, 100, METAL)
     .both();
 
 const HARBOUR_INDEX: Index = index(HARBOUR.solids(), 280 * T, 200 * T);
@@ -453,31 +453,31 @@ const TOWN: Both = Side::new()
     .o(-24, 130, -20, 176, 60, 80, PLASTER)
     .o(-130, 130, -74, 134, 60, 80, PLASTER)
     // North street: carts and crates, a lamp.
-    .b(-150, 204, -126, 218, 22, WOOD)
-    .b(-60, 206, -48, 218, 24, CRATE)
-    .b(-48, 206, -36, 218, 14, CRATE)
-    .b(-204, 214, -200, 218, 80, METAL)
+    .b(-150, 206, -126, 220, 22, WOOD)
+    .b(-60, 208, -48, 220, 24, CRATE)
+    .b(-48, 208, -36, 220, 14, CRATE)
+    .b(-204, 216, -200, 220, 80, METAL)
     // South of the square: a house, a garden wall to jump, crates, a
     // well.
     .b(-140, -160, -70, -110, 110, HOUSE_BRICK)
     .o(-144, -164, -66, -106, 110, 116, ROOF)
-    .b(-60, -150, -56, -96, 25, PLASTER)
-    .b(-56, -100, -16, -96, 25, PLASTER)
+    .b(-55, -150, -51, -96, 25, PLASTER)
+    .b(-51, -100, -16, -96, 25, PLASTER)
     .b(-40, -140, -28, -128, 24, CRATE)
-    .b(-120, -94, -108, -82, 24, CRATE)
+    .b(-131, -94, -119, -82, 24, CRATE)
     .b(-20, -196, 0, -176, 18, SANDSTONE)
     .b(-160, -200, -148, -188, 24, CRATE)
     // The alleys from the court: a crate in each to come out behind.
-    .b(-252, 176, -240, 188, 24, CRATE)
-    .b(-248, -190, -236, -178, 24, CRATE)
-    .b(-166, 60, -160, 100, 20, PLASTER)
+    .b(-260, 176, -248, 188, 24, CRATE)
+    .b(-260, -190, -248, -178, 24, CRATE)
+    .b(-155, 60, -149, 100, 20, PLASTER)
     // In the court: a bench and a cart.
-    .b(-250, -8, -244, 8, 9, WOOD)
-    .b(-214, 44, -196, 58, 20, WOOD)
+    .b(-260, -8, -254, 8, 9, WOOD)
+    .b(-208, 44, -190, 58, 20, WOOD)
     // Lamps.
     .b(-104, 86, -100, 90, 80, METAL)
     .b(-104, -90, -100, -86, 80, METAL)
-    .b(-204, -218, -200, -214, 80, METAL)
+    .b(-204, -220, -200, -216, 80, METAL)
     // What is only seen: chimneys on the roofs, and a balcony on each
     // of the houses beside the court, over the heads of those who pass.
     .o(-222, 96, -214, 106, 136, 158, BRICK)
@@ -549,8 +549,8 @@ const RUINS: Both = Side::new()
     .b(-40, 150, -30, 160, 90, SANDSTONE)
     .b(-10, 150, 0, 160, 90, SANDSTONE)
     .o(-40, 150, 0, 160, 90, 100, SANDSTONE)
-    .b(-128, 90, -124, 125, 56, SANDSTONE)
-    .b(-156, 104, -144, 116, 24, SANDSTONE)
+    .b(-128, 75, -124, 110, 56, SANDSTONE)
+    .b(-155, 104, -143, 116, 24, SANDSTONE)
     .b(-30, 200, -18, 212, 20, SANDSTONE)
     // South of it: walls of a house without a roof, with a door and a
     // window; rubble; an obelisk.
@@ -562,25 +562,25 @@ const RUINS: Both = Side::new()
     .b(-84, -190, -50, -186, 60, SANDSTONE)
     .b(-54, -186, -50, -150, 30, SANDSTONE)
     .b(-100, -160, -88, -148, 20, CONCRETE)
-    .b(-30, -150, -18, -138, 24, SANDSTONE)
-    .b(-18, -150, -6, -138, 14, SANDSTONE)
-    .b(-160, -130, -148, -118, 24, SANDSTONE)
-    .b(-36, -226, -24, -214, 150, CONCRETE)
+    .b(-30, -135, -18, -123, 24, SANDSTONE)
+    .b(-18, -135, -6, -123, 14, SANDSTONE)
+    .b(-155, -126, -145, -114, 24, SANDSTONE)
+    .b(-36, -225, -24, -213, 150, CONCRETE)
     // In the yard: blocks to stand behind.
     .b(-214, -70, -202, -58, 24, SANDSTONE)
     .b(-214, 58, -202, 70, 24, SANDSTONE)
-    .b(-226, -6, -214, 6, 14, SANDSTONE)
+    .b(-225, -6, -213, 6, 14, SANDSTONE)
     // Steps of a fallen stair to the south-west, and what is beyond the
     // gaps.
-    .b(-160, -200, -148, -170, 12, SANDSTONE)
-    .b(-150, 200, -120, 206, 20, SANDSTONE)
+    .b(-170, -200, -158, -170, 12, SANDSTONE)
+    .b(-150, 205, -120, 211, 20, SANDSTONE)
     // What is only seen: lintels over the outer gaps in the wall before
     // the start, and columns left standing by the outer wall.
-    .o(-182, -142, -168, -98, 84, 94, SANDSTONE)
-    .o(-182, 98, -168, 142, 90, 100, SANDSTONE)
-    .b(-238, 150, -230, 158, 120, SANDSTONE)
-    .b(-238, -158, -230, -150, 96, SANDSTONE)
-    .b(-238, 96, -230, 104, 70, SANDSTONE)
+    .o(-182, -142, -168, -98, 80, 94, SANDSTONE)
+    .o(-182, 98, -168, 142, 82, 100, SANDSTONE)
+    .b(-240, 150, -232, 158, 120, SANDSTONE)
+    .b(-240, -158, -232, -150, 96, SANDSTONE)
+    .b(-240, 96, -232, 104, 70, SANDSTONE)
     .both();
 
 const RUINS_INDEX: Index = index(RUINS.solids(), 240 * T, 240 * T);
@@ -620,14 +620,14 @@ const DEPOT: Both = Side::new()
     .o(-226, -280, -74, -98, 92, 98, ROOF)
     // In the hall: shelves along the back, crates stacked about the
     // middle, a container, a forklift.
-    .b(-214, -276, -150, -266, 60, METAL)
+    .b(-220, -280, -156, -270, 60, METAL)
     .b(-186, -206, -174, -194, 24, CRATE)
     .o(-186, -206, -174, -194, 24, 48, CRATE)
     .b(-174, -206, -162, -194, 24, CRATE)
     .b(-134, -182, -122, -170, 24, CRATE)
     .b(-146, -150, -134, -138, 14, CRATE)
     .b(-118, -244, -102, -222, 22, METAL)
-    .b(-206, -164, -181, -114, 50, CONTAINER_GREEN)
+    .b(-205, -170, -180, -120, 50, CONTAINER_GREEN)
     .b(-110, -136, -98, -124, 24, CRATE)
     // The yard (zone B, turned): concrete walls three metres high with
     // a gate in each but the back.
@@ -639,14 +639,14 @@ const DEPOT: Both = Side::new()
     .b(-162, 100, -76, 104, 60, CONCRETE)
     // In the yard: containers two high along the back, crates, a low
     // wall.
-    .b(-206, 244, -146, 270, 50, CONTAINER_RED)
-    .o(-206, 244, -146, 270, 50, 100, CONTAINER_BLUE)
+    .b(-220, 254, -160, 280, 50, CONTAINER_RED)
+    .o(-220, 254, -160, 280, 50, 100, CONTAINER_BLUE)
     .b(-178, 150, -166, 162, 24, CRATE)
     .b(-132, 198, -120, 210, 24, CRATE)
     .o(-132, 198, -120, 210, 24, 48, CRATE)
     .b(-120, 198, -108, 210, 14, CRATE)
     .b(-204, 186, -198, 222, 20, CONCRETE)
-    .b(-120, 130, -94, 140, 22, WOOD)
+    .b(-121, 130, -95, 140, 22, WOOD)
     // Before the start: two containers across the middle way, so that
     // nobody looks down it from where the team begins.
     .b(-212, -40, -187, 20, 50, CONTAINER_RED)
@@ -671,13 +671,13 @@ const DEPOT: Both = Side::new()
     .b(-52, 150, -27, 230, 50, CONTAINER_GREEN)
     .b(-60, -236, -35, -166, 50, CONTAINER_RED)
     .b(-22, -132, -10, -120, 24, CRATE)
-    .b(-62, 252, -50, 264, 24, CRATE)
-    .b(-20, 176, -8, 188, 14, CRATE)
+    .b(-61, 252, -49, 264, 24, CRATE)
+    .b(-12, 176, 0, 188, 14, CRATE)
     // Lamps, and what is only seen: a pipe along the hall, vents on its
     // roof.
     .b(-80, 96, -76, 100, 80, METAL)
     .b(-300, 96, -296, 100, 90, METAL)
-    .o(-224, -110, -80, -106, 70, 74, METAL)
+    .o(-220, -108, -80, -104, 70, 74, METAL)
     .o(-180, -240, -162, -222, 98, 110, METAL)
     .o(-120, -180, -106, -166, 98, 112, METAL)
     .both();
@@ -709,7 +709,7 @@ const FREIGHT: Both = Side::new()
     // The first track: three wagons, containers on flat cars, with a gap
     // at y -9.5..-8 and one at the north end.
     .b(-150, -220, -125, -95, 12, METAL)
-    .o(-150, -215, -125, -100, 12, 62, CONTAINER_RED)
+    .o(-150, -220, -125, -100, 12, 62, CONTAINER_RED)
     .b(-150, -80, -125, 56, 12, METAL)
     .o(-150, -75, -125, 54, 12, 62, CONTAINER_BLUE)
     .b(-150, 56, -125, 190, 12, METAL)
@@ -721,42 +721,45 @@ const FREIGHT: Both = Side::new()
     .b(-60, -45, -35, 85, 12, METAL)
     .o(-60, -40, -35, 80, 12, 62, CONTAINER_RED)
     .b(-60, 100, -35, 220, 12, METAL)
-    .o(-60, 105, -35, 215, 12, 66, WOOD)
-    .o(-61, 104, -34, 216, 66, 70, ROOF)
+    .o(-60, 105, -35, 220, 12, 66, WOOD)
+    .o(-61, 104, -34, 220, 66, 70, ROOF)
     // Between the tracks: a container set down across the way, stacks
     // of crates, a buffer stop, bins.
-    .b(-112, -150, -87, -95, 50, CONTAINER_BLUE)
+    .b(-110, -150, -85, -95, 50, CONTAINER_BLUE)
     .b(-110, -30, -98, -18, 24, CRATE)
     .o(-110, -30, -98, -18, 24, 48, CRATE)
     .b(-98, -30, -86, -18, 14, CRATE)
     .b(-100, 110, -76, 122, 24, CRATE)
     .o(-100, 110, -88, 122, 24, 48, CRATE)
-    .b(-90, -200, -74, -180, 20, METAL)
-    .b(-120, 200, -105, 215, 30, METAL)
-    .b(-115, 50, -103, 62, 24, CRATE)
-    // The signal box in the middle, its stair from the south, a rail on
-    // its north edge.
-    .b(-30, -140, 0, -100, 60, BRICK)
-    .stair(2, -140, -30, -15, 0, 12, CONCRETE)
-    .o(-30, -104, 0, -100, 60, 70, METAL)
-    .o(-30, -140, -27, -104, 60, 70, METAL)
+    .b(-91, -200, -75, -180, 20, METAL)
+    .b(-120, 205, -105, 220, 30, METAL)
+    .b(-110, 38, -98, 50, 24, CRATE)
+    // The signal box in the middle, against the second track, its stair
+    // from the south, a rail on its north edge.
+    .b(-35, -140, -5, -100, 60, BRICK)
+    .stair(2, -140, -35, -20, 0, 12, CONCRETE)
+    .o(-35, -104, -5, -100, 60, 70, METAL)
+    .o(-35, -140, -32, -104, 60, 70, METAL)
     // Before the shed and by the outer tracks: crates, a container.
     .b(-260, 120, -235, 180, 50, CONTAINER_RED)
     .b(-260, -180, -235, -120, 50, CONTAINER_BLUE)
     .b(-210, 150, -198, 162, 24, CRATE)
     .b(-210, -162, -198, -150, 24, CRATE)
-    .b(-110, -210, -98, -198, 24, CRATE)
+    .b(-110, -220, -98, -208, 24, CRATE)
     .b(-20, 30, -8, 42, 24, CRATE)
     .o(-20, 30, -8, 42, 24, 48, CRATE)
     .b(-8, 30, 0, 42, 14, CRATE)
-    .b(-30, 70, -18, 100, 40, METAL)
+    .b(-35, 70, -23, 100, 40, METAL)
     .b(-20, 160, -8, 172, 24, CRATE)
     .b(-110, 160, -98, 172, 24, CRATE)
     .b(-180, -10, -168, 2, 24, CRATE)
-    // Lamps, and what is only seen: masts over the tracks.
+    // Lamps, and what is only seen: a gantry over the tracks, a mast
+    // at each end.
     .b(-180, 200, -176, 204, 100, METAL)
-    .b(-80, -214, -76, -210, 100, METAL)
-    .o(-160, 200, -30, 204, 100, 104, METAL)
+    .b(-80, -220, -76, -216, 100, METAL)
+    .b(-160, 216, -156, 220, 100, METAL)
+    .b(-20, 216, -16, 220, 100, METAL)
+    .o(-160, 216, -16, 220, 100, 104, METAL)
     .both();
 
 const FREIGHT_INDEX: Index = index(FREIGHT.solids(), 300 * T, 220 * T);
@@ -798,10 +801,10 @@ const CASTLE: Both = Side::new()
     .b(-186, -76, -126, -70, 80, SANDSTONE)
     // In the court: a well, blocks, a fallen column.
     .b(-204, -28, -190, -14, 18, SANDSTONE)
-    .b(-222, -62, -208, -48, 24, SANDSTONE)
-    .b(-150, 38, -138, 50, 24, SANDSTONE)
-    .b(-160, -52, -140, -22, 16, SANDSTONE)
-    .b(-218, 40, -206, 52, 14, SANDSTONE)
+    .b(-230, -70, -216, -56, 24, SANDSTONE)
+    .b(-153, 38, -141, 50, 24, SANDSTONE)
+    .b(-161, -52, -141, -22, 16, SANDSTONE)
+    .b(-215, 40, -203, 52, 14, SANDSTONE)
     // The chapel (zone B, turned): walls and a roof over its east end,
     // a door west, south and east.
     .b(-226, 156, -220, 200, 90, SANDSTONE)
@@ -815,22 +818,22 @@ const CASTLE: Both = Side::new()
     .o(-170, 150, -146, 156, 50, 90, SANDSTONE)
     .o(-150, 150, -98, 300, 90, 96, ROOF)
     // In the chapel: benches, the altar, two columns.
-    .b(-206, 176, -196, 214, 10, WOOD)
-    .b(-206, 236, -196, 274, 10, WOOD)
-    .b(-186, 176, -176, 214, 10, WOOD)
-    .b(-186, 236, -176, 274, 10, WOOD)
-    .b(-128, 214, -114, 236, 22, SANDSTONE)
+    .b(-205, 176, -195, 214, 10, WOOD)
+    .b(-205, 236, -195, 274, 10, WOOD)
+    .b(-185, 176, -175, 214, 10, WOOD)
+    .b(-185, 236, -175, 274, 10, WOOD)
+    .b(-120, 214, -106, 236, 22, SANDSTONE)
     .b(-150, 190, -144, 196, 90, SANDSTONE)
     .b(-150, 254, -144, 260, 90, SANDSTONE)
     // Where the team begins and the ways out of it: walls in turn north
     // and south of the keep, so that nobody looks down them from the
-    // start.
-    .b(-252, 76, -246, 120, 80, SANDSTONE)
+    // start; the first stands against the keep's corner.
+    .b(-242, 76, -236, 120, 80, SANDSTONE)
     .b(-214, 104, -208, 150, 80, SANDSTONE)
-    .b(-252, -120, -246, -76, 80, SANDSTONE)
+    .b(-242, -120, -236, -76, 80, SANDSTONE)
     .b(-214, -150, -208, -104, 80, SANDSTONE)
-    .b(-286, -112, -274, -100, 24, SANDSTONE)
-    .b(-286, 100, -274, 112, 24, SANDSTONE)
+    .b(-285, -112, -273, -100, 24, SANDSTONE)
+    .b(-285, 100, -273, 112, 24, SANDSTONE)
     // South of the keep: a tower's stump two and a half metres up by a
     // stair, broken walls.
     .b(-100, -250, -50, -200, 50, SANDSTONE)
@@ -860,8 +863,8 @@ const CASTLE: Both = Side::new()
     .b(-46, 176, -34, 188, 24, SANDSTONE)
     // What is only seen: columns left standing by the outer wall, a
     // lintel over the keep's west gate.
-    .b(-298, 200, -290, 208, 120, SANDSTONE)
-    .b(-298, -208, -290, -200, 96, SANDSTONE)
+    .b(-300, 200, -292, 208, 120, SANDSTONE)
+    .b(-300, -208, -292, -200, 96, SANDSTONE)
     .o(-238, 26, -228, 58, 80, 90, SANDSTONE)
     .both();
 
