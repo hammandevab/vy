@@ -21,39 +21,42 @@ pub mod cue {
     /// A shot of each weapon of the rules, by the weapon's number: the
     /// knife's is its swish.
     pub const SHOT: usize = 0;
-    pub const STEP: usize = 7;
-    pub const STEP_B: usize = 8;
-    pub const JUMP: usize = 9;
-    pub const LAND: usize = 10;
-    pub const RELOAD: usize = 11;
+    pub const STEP: usize = SHOT + arena_rules::weapons::WEAPONS.len();
+    pub const STEP_B: usize = STEP + 1;
+    pub const JUMP: usize = STEP + 2;
+    pub const LAND: usize = STEP + 3;
+    pub const RELOAD: usize = STEP + 4;
     /// The player's shot hit someone, and hit a head.
-    pub const HIT: usize = 12;
-    pub const HEAD: usize = 13;
+    pub const HIT: usize = STEP + 5;
+    pub const HEAD: usize = STEP + 6;
     /// The player was hit.
-    pub const HURT: usize = 14;
+    pub const HURT: usize = STEP + 7;
     /// An empty magazine; a weapon taken in hand.
-    pub const CLICK: usize = 15;
-    pub const BUY: usize = 16;
+    pub const CLICK: usize = STEP + 8;
+    pub const BUY: usize = STEP + 9;
     /// A round begins; it was won; it was lost.
-    pub const ROUND: usize = 17;
-    pub const WON: usize = 18;
-    pub const LOST: usize = 19;
+    pub const ROUND: usize = STEP + 10;
+    pub const WON: usize = STEP + 11;
+    pub const LOST: usize = STEP + 12;
     /// A shot ends in a wall.
-    pub const IMPACT: usize = 20;
+    pub const IMPACT: usize = STEP + 13;
     /// Someone was put out.
-    pub const OUT: usize = 21;
+    pub const OUT: usize = STEP + 14;
     /// A grenade is thrown; one bursts, one blinds, one begins to smoke.
-    pub const THROW: usize = 22;
-    pub const BOOM: usize = 23;
-    pub const POP: usize = 24;
-    pub const HISS: usize = 25;
+    pub const THROW: usize = STEP + 15;
+    pub const BOOM: usize = STEP + 16;
+    pub const POP: usize = STEP + 17;
+    pub const HISS: usize = STEP + 18;
     /// A zone is being taken: a tick for those who take it, and a call
     /// for those who are to stop them.
-    pub const TICK: usize = 26;
-    pub const ALARM: usize = 27;
+    pub const TICK: usize = STEP + 19;
+    pub const ALARM: usize = STEP + 20;
     /// The ringing in the ears of one who was blinded.
-    pub const RING: usize = 28;
-    pub const COUNT: usize = 29;
+    pub const RING: usize = STEP + 21;
+    /// A weapon is taken up from the ground; one is dropped.
+    pub const PICK: usize = STEP + 22;
+    pub const DROP: usize = STEP + 23;
+    pub const COUNT: usize = STEP + 24;
 }
 
 /// Chance, the same every time.
@@ -293,6 +296,59 @@ pub fn make(k: usize) -> Vec<i16> {
                 ring: 1.3,
             },
         ),
+        // The revolver: a heavy pistol's, deeper and longer.
+        7 => shot(
+            17,
+            &Shot {
+                seconds: 0.5,
+                crack: 1.2,
+                body: 1.3,
+                body_high: 2_100.0,
+                thump: 1.3,
+                thump_from: 150.0,
+                ring: 0.9,
+            },
+        ),
+        // The automatic rifle: the carbine's, a little sharper and
+        // shorter.
+        8 => shot(
+            18,
+            &Shot {
+                seconds: 0.32,
+                crack: 1.2,
+                body: 0.95,
+                body_high: 3_300.0,
+                thump: 0.75,
+                thump_from: 210.0,
+                ring: 0.5,
+            },
+        ),
+        // The light machine gun: a full body and a deep thump.
+        9 => shot(
+            19,
+            &Shot {
+                seconds: 0.36,
+                crack: 1.1,
+                body: 1.3,
+                body_high: 2_500.0,
+                thump: 1.2,
+                thump_from: 160.0,
+                ring: 0.55,
+            },
+        ),
+        // The hunting rifle: a sharp crack that rings.
+        10 => shot(
+            20,
+            &Shot {
+                seconds: 0.7,
+                crack: 1.5,
+                body: 1.2,
+                body_high: 2_700.0,
+                thump: 1.1,
+                thump_from: 150.0,
+                ring: 1.2,
+            },
+        ),
         STEP | STEP_B => {
             let mut t = Take::new(0.09);
             let (seed, high) = if k == STEP { (21, 700.0) } else { (22, 520.0) };
@@ -436,6 +492,21 @@ pub fn make(k: usize) -> Vec<i16> {
             t.tone(0.22, 0.5, 0.25, 740.0, 560.0);
             t.done(1.0)
         }
+        PICK => {
+            // A weapon taken up: a rattle and a click into place.
+            let mut t = Take::new(0.32);
+            t.noise(81, 0.0, 0.45, 0.08, 700.0, 4_500.0);
+            t.noise(82, 0.2, 0.6, 0.03, 1_500.0, 7_000.0);
+            t.tone(0.2, 0.3, 0.04, 1_500.0, 1_100.0);
+            t.done(1.0)
+        }
+        DROP => {
+            // A weapon on the ground: a dull clatter.
+            let mut t = Take::new(0.22);
+            t.noise(83, 0.0, 0.7, 0.06, 150.0, 1_800.0);
+            t.noise(84, 0.07, 0.4, 0.05, 400.0, 3_000.0);
+            t.done(1.2)
+        }
         _ => {
             // Ringing: a high tone that dies slowly.
             let mut t = Take::new(1.0);
@@ -452,7 +523,9 @@ pub fn reach(k: usize) -> (f32, f32) {
     use cue::*;
     match k {
         0 => (500.0, 4.0),
-        1..=6 => (1_000.0, 20.0),
+        1..STEP => (1_000.0, 20.0),
+        PICK => (500.0, 5.0),
+        DROP => (500.0, 6.0),
         STEP | STEP_B => (420.0, 5.0),
         JUMP => (300.0, 5.0),
         LAND => (600.0, 6.0),

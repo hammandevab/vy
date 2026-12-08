@@ -41,18 +41,20 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # SPEC bilaga E). Sidan börjar i sin startmeny och ber om ett rum först när spelaren väljer det; Enter i
 # menyn är "Spela nu". Under tiden räknar den fram sina modeller, en per frame: när den bana den börjar
 # på går att rita (50 frames) kan den be sin server om rummet. Sedan gör den sina ljud, ett per frame
-# (29 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), och de andra banornas modeller;
+# (35 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), och de andra banornas modeller;
 # servern bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
-#   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [out] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
+#   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
 # är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar,
 # på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, och zonspelets 4 Lagret och 5 Borgen)
 # (med buy har spelaren köpt karbin, väst och hjälm; med zones spelar rummet zonspelet; med nades har
 # spelaren en granat av varje sort; med smoke har spelaren kastat en rökgranat rakt fram när rundan
 # började, eller åt ett visst håll med smoke:<vinkel>; med scope har spelaren prickskyttegeväret med
 # kikarsiktet uppe; med cloud:<x>,<y> står ett fullvuxet rökmoln på en plats, så många som rummet rymmer;
-# med heavy har spelaren den tunga pistolen i handen; med out är spelaren ute och blicken följer laget;
+# med heavy har spelaren den tunga pistolen i handen; med weapon:<nr> reglernas vapen med det numret, och
+# med blade:<k> en kniv av ett annat slag; med ground ligger de fyra nya vapnen på marken framför
+# spelaren; med out är spelaren ute och blicken följer laget;
 # med at:<x>,<y>,<vinkel> har spelaren ställts på en plats; platser i decimeter). `join` är svaret på sidans begäran att komma in (biljett, plats 0, rumskoden PROV) och `sync`
 # svaret på dess första fråga. Musen låses vid Enter (headless ges låset genast, SPEC-E.2.8) och fallets
 # pointer_delta vrider blicken. Sidan begär en ny frame hela tiden, så varje fall har ett bestämt antal
@@ -111,6 +113,16 @@ cases = [
          events=IN + turn(0, 600, 71, "blicken lite ner; genom siktet går den en fjärdedel så fort")),
     case("arena-1280x800@1-kast", "Hamnen (frö 3, 6,9 s): rökgranaten i luften en halv sekund efter kastet, bländgranaten i handen", 1280, 800, 67, 3, 6900, how=["map:0", "nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 34, after_frames = 3},  # 5 tar bländgranaten']),
+    case("arena-1280x800@1-kopbild", "Hamnen i köptiden (frö 3, 2,5 s): butikens sex grupper, och pekaren över automatkarbinen: en bild av den från sidan och dess siffror", 1280, 800, 61, 3, 2500, how=["map:0"],
+         events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken'] + turn(160, -1, 1, "sidans egen pekare till automatkarbinens rad")),
+    case("arena-1280x800@1-marken", "Hamnen i köptiden (frö 3, 2,5 s): de fyra nya vapnen ligger på marken framför spelaren, på sidan, vart och ett åt sitt håll", 1280, 800, 61, 3, 2500, how=["map:0", "ground"],
+         events=IN + turn(0, 900, 3, "blicken ner mot marken")),
+    case("arena-1280x800@1-kulspruta", "Hamnen när rundan just börjat (frö 3, 7,2 s): den lätta kulsprutan i handen", 1280, 800, 67, 3, 7200, how=["map:0", "weapon:9"],
+         events=IN + turn(1200, 120, 3)),
+    case("arena-1280x800@1-granska", "Hamnen när rundan just börjat (frö 3, 7,2 s): automatkarbinen granskas, vriden så att dess vänstra sida syns", 1280, 800, 105, 3, 7200, how=["map:0", "weapon:8"],
+         events=IN + ['{kind = "key_down", code = 9, after_frames = 3},  # F granskar vapnet']),
+    case("arena-1280x800@1-kniv", "Hamnen när rundan just börjat (frö 3, 7,2 s): den böjda kniven i handen, svart med rött och en mässingsring", 1280, 800, 67, 3, 7200, how=["map:0", "blade:3"],
+         events=IN + turn(1200, 120, 3)),
     case("arena-1280x800@1-paus", "pausmenyn (Hamnen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),
 ]

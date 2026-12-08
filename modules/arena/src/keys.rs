@@ -36,7 +36,11 @@ pub mod act {
     pub const SMOKE: usize = 17;
     pub const LAST: usize = 18;
     pub const SCORES: usize = 19;
-    pub const ACTS: usize = 20;
+    /// Look the weapon in hand over; drop it. Last, so that keys kept
+    /// before they were come back to the acts they were set for.
+    pub const INSPECT: usize = 20;
+    pub const DROP: usize = 21;
+    pub const ACTS: usize = 22;
 }
 
 /// What the menu calls each act.
@@ -52,7 +56,7 @@ pub const NAMES: [&str; act::ACTS] = [
     "Sikte, tungt hugg",
     "Ladda om",
     "Köp",
-    "Ta över en bot",
+    "Ta upp vapen, ta över bot",
     "Långt vapen",
     "Pistol",
     "Kniv",
@@ -61,6 +65,8 @@ pub const NAMES: [&str; act::ACTS] = [
     "Rökgranat",
     "Förra vapnet",
     "Ställningen",
+    "Granska vapnet",
+    "Släpp vapnet",
 ];
 
 /// The mouse's buttons are set as this and their number: 1 the left, 2
@@ -78,7 +84,7 @@ const FIRST: [[i32; 2]; act::ACTS] = [
     [0x2C, NONE],      // space
     [0xE0, 0x06],      // left Ctrl, C
     [0xE1, NONE],      // left Shift
-    [MOUSE + 1, 0x09], // the left button, F
+    [MOUSE + 1, NONE], // the left button
     [MOUSE + 2, NONE], // the right button
     [0x15, NONE],      // R
     [0x05, NONE],      // B
@@ -91,7 +97,14 @@ const FIRST: [[i32; 2]; act::ACTS] = [
     [0x23, NONE],      // 6
     [0x14, NONE],      // Q
     [0x2B, NONE],      // Tab
+    [0x09, NONE],      // F
+    [0x0A, NONE],      // G
 ];
+
+/// Acts there were before the last two came, and the key that fired as
+/// well as the left button then, which now looks the weapon over.
+const ACTS_BEFORE: usize = 20;
+const FIRE_BEFORE: i32 = 0x09;
 
 /// The key they are kept under, and the version of their layout.
 const KEPT: &str = "arena-keys";
@@ -127,26 +140,49 @@ impl Keys {
         let mut k = Keys::new();
         let mut b = [0u8; 2 + 4 * act::ACTS];
         if let Ok(n) = state_get(KEPT, &mut b) {
-            if n == b.len() && b[0] == KEPT_VERSION && usize::from(b[1]) == act::ACTS {
-                // (A key that came twice does the first of its acts: what
-                // the menu sets never comes twice.)
-                let mut seen: Vec<i32> = Vec::new();
-                for (a, place) in k.set.iter_mut().enumerate() {
-                    for (j, code) in place.iter_mut().enumerate() {
-                        let at = 2 + 4 * a + 2 * j;
-                        let c = i32::from(u16::from_le_bytes([b[at], b[at + 1]]));
-                        *code = if settable(c) && !seen.contains(&c) {
-                            seen.push(c);
-                            c
-                        } else {
-                            NONE
-                        };
-                    }
-                }
-            }
+            k.read(&b[..n.min(b.len())]);
         }
         k.kept = k.blob();
         k
+    }
+
+    /// The keys kept in `b`: those of every act, or of the acts there
+    /// were before the last ones came, which then begin as a game does
+    /// with what is not taken. The key that fired as well as the left
+    /// button then looks the weapon over now, as it does in a new game.
+    fn read(&mut self, b: &[u8]) {
+        let acts = b.get(1).map_or(0, |n| usize::from(*n));
+        let whole = b.len() == 2 + 4 * acts && b[0] == KEPT_VERSION;
+        if !whole || !(acts == act::ACTS || acts == ACTS_BEFORE) {
+            return;
+        }
+        // (A key that came twice does the first of its acts: what the
+        // menu sets never comes twice.)
+        let mut seen: Vec<i32> = Vec::new();
+        for (a, place) in self.set.iter_mut().enumerate().take(acts) {
+            for (j, code) in place.iter_mut().enumerate() {
+                let at = 2 + 4 * a + 2 * j;
+                let mut c = i32::from(u16::from_le_bytes([b[at], b[at + 1]]));
+                if acts == ACTS_BEFORE && a == act::FIRE && c == FIRE_BEFORE {
+                    c = NONE;
+                }
+                *code = if settable(c) && !seen.contains(&c) {
+                    seen.push(c);
+                    c
+                } else {
+                    NONE
+                };
+            }
+        }
+        for place in self.set.iter_mut().skip(acts) {
+            for code in place.iter_mut() {
+                if seen.contains(code) {
+                    *code = NONE;
+                } else if *code != NONE {
+                    seen.push(*code);
+                }
+            }
+        }
     }
 
     fn blob(&self) -> Vec<u8> {
@@ -358,6 +394,46 @@ mod tests {
         let b = k.blob();
         assert_eq!(b.len(), 2 + 4 * act::ACTS);
         k.reset();
+        assert_eq!(k, Keys::new());
+    }
+
+    /// Keys kept before the acts to look a weapon over and to drop it
+    /// came are read as they were set: the second key that fired, F as a
+    /// new game had it, looks the weapon over now, and G drops it unless
+    /// the player had set it to something; keys of now read back whole.
+    #[test]
+    fn keys_kept_before_the_new_acts_are_read_as_they_were() {
+        let before = |set: &[[i32; 2]]| {
+            let mut b = alloc::vec![KEPT_VERSION, ACTS_BEFORE as u8];
+            for place in set {
+                for code in place {
+                    b.extend_from_slice(&(*code as u16).to_le_bytes());
+                }
+            }
+            b
+        };
+        let mut old = FIRST;
+        old[act::FIRE] = [MOUSE + 1, FIRE_BEFORE];
+        let mut k = Keys::new();
+        k.read(&before(&old[..ACTS_BEFORE]));
+        assert_eq!(k.set[act::FIRE], [MOUSE + 1, NONE]);
+        assert_eq!(k.set[act::INSPECT], [FIRE_BEFORE, NONE]);
+        assert_eq!(k.set[act::DROP], [0x0A, NONE]);
+        // G set to jump then: it still jumps, and nothing drops.
+        old[act::JUMP] = [0x0A, NONE];
+        let mut k = Keys::new();
+        k.read(&before(&old[..ACTS_BEFORE]));
+        assert_eq!(k.act_of(0x0A), Some(act::JUMP));
+        assert_eq!(k.set[act::DROP], [NONE, NONE]);
+        // As they are kept now.
+        let mut k = Keys::new();
+        k.bind(act::INSPECT, 1, 0x0B);
+        let mut again = Keys::new();
+        again.read(&k.blob());
+        assert_eq!(again.set, k.set);
+        // Anything else is not read.
+        let mut k = Keys::new();
+        k.read(&[KEPT_VERSION, 7, 0, 0]);
         assert_eq!(k, Keys::new());
     }
 

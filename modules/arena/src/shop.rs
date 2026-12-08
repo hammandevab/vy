@@ -1,0 +1,291 @@
+//! The shop: what it sells, in groups as the game Arena follows has
+//! them, where each group and each thing is on the screen, and the
+//! picture of the weapon under the pointer.
+//!
+//! A digit picks a group and a second digit buys from it (0 goes back to
+//! the groups); a click buys what is under the pointer, of any group.
+
+use crate::arms;
+use alloc::string::String;
+use alloc::vec::Vec;
+use arena_rules::weapons::{self, blade, gear, nade};
+use vy_sdk::prelude::*;
+
+/// One thing the shop sells: an item of the rules (`Input::Buy`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ware {
+    pub item: u8,
+    pub name: &'static str,
+}
+
+const fn ware(item: u8, name: &'static str) -> Ware {
+    Ware { item, name }
+}
+
+/// The groups, in the order of their digits, and what each sells.
+pub const GROUPS: [(&str, &[Ware]); 6] = [
+    (
+        "Pistoler",
+        &[
+            ware(weapons::PISTOL, "Pistol"),
+            ware(weapons::REVOLVER, "Revolver"),
+            ware(weapons::HEAVY_PISTOL, "Tung pistol"),
+        ],
+    ),
+    (
+        "Tunga",
+        &[
+            ware(weapons::SHOTGUN, "Hagelgevär"),
+            ware(weapons::SMG, "K-pist"),
+            ware(weapons::LMG, "Lätt kulspruta"),
+        ],
+    ),
+    (
+        "Gevär",
+        &[
+            ware(weapons::HUNTER, "Jaktgevär"),
+            ware(weapons::RIFLE, "Karbin"),
+            ware(weapons::AUTO_RIFLE, "Automatkarbin"),
+            ware(weapons::SNIPER, "Prickskyttegevär"),
+        ],
+    ),
+    (
+        "Skydd",
+        &[
+            ware(gear::VEST, "Väst"),
+            ware(gear::VEST_HELMET, "Väst och hjälm"),
+        ],
+    ),
+    (
+        "Granater",
+        &[
+            ware(gear::NADE + nade::HE, "Spränggranat"),
+            ware(gear::NADE + nade::FLASH, "Bländgranat"),
+            ware(gear::NADE + nade::SMOKE, "Rökgranat"),
+        ],
+    ),
+    (
+        "Knivar",
+        &[
+            ware(gear::BLADE + 1, blade::NAMES[1]),
+            ware(gear::BLADE + 2, blade::NAMES[2]),
+            ware(gear::BLADE + 3, blade::NAMES[3]),
+        ],
+    ),
+];
+
+/// The most a group sells.
+pub const MOST: usize = 4;
+
+/// What `item` costs.
+pub fn price(item: u8) -> u16 {
+    match item {
+        gear::VEST => gear::VEST_PRICE,
+        gear::VEST_HELMET => gear::VEST_HELMET_PRICE,
+        b if b > gear::BLADE && b < gear::BLADE + blade::KINDS as u8 => {
+            blade::PRICE[usize::from(b - gear::BLADE)]
+        }
+        n if n >= gear::NADE => nade::PRICE[usize::from(n - gear::NADE) % nade::KINDS],
+        w => weapons::get(w).price,
+    }
+}
+
+/// The weapon an item is, with the make of the knife, for its picture:
+/// none for what is not a weapon.
+pub fn weapon_of(item: u8) -> Option<(u8, u8)> {
+    if item > gear::BLADE && item < gear::BLADE + blade::KINDS as u8 {
+        Some((weapons::KNIFE, item - gear::BLADE))
+    } else if usize::from(item) < weapons::WEAPONS.len() && item != weapons::KNIFE {
+        Some((item, 0))
+    } else {
+        None
+    }
+}
+
+/// Where the shop is drawn in a window `ww` by `wh` with its top at
+/// `top`: the panel, each group's box and each thing's row, and the
+/// place for the picture and the words on what is under the pointer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layout {
+    pub panel: Rect,
+    pub groups: [Rect; GROUPS.len()],
+    pub rows: [[Rect; MOST]; GROUPS.len()],
+    pub preview: Rect,
+    pub help: Rect,
+}
+
+/// The picture's place, under the groups.
+const PREVIEW: f32 = 100.0;
+
+/// The shop's height in a window `ww` wide and `wh` high, its columns of
+/// groups and the height of a thing's row: as high as the room under
+/// the line in the middle of the screen allows (`room`), 22 to 28.
+fn height(ww: f32, room: f32) -> (f32, usize, f32) {
+    let cols = if ww >= 640.0 { 3 } else { 2 };
+    let rows = GROUPS.len().div_ceil(cols);
+    let fixed = 54.0 + 18.0 + PREVIEW + 36.0;
+    let row = ((room - fixed) / rows as f32 - 34.0) / MOST as f32;
+    let row = row.clamp(22.0, 28.0);
+    (fixed + rows as f32 * (34.0 + MOST as f32 * row), cols, row)
+}
+
+pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
+    // Under the line in the middle of the screen (`shop_top`) and over
+    // the panels at the bottom, when the window is high enough.
+    let (ph, cols, row) = height(ww, wh - 70.0 - (wh * 0.26 + 46.0));
+    let pw = (ww - 24.0).min(780.0);
+    let panel = Rect::new((ww - pw) / 2.0, top(ph), pw, ph);
+    let pad = 14.0;
+    let gw = (pw - pad * (cols as f32 + 1.0)) / cols as f32;
+    let gh = 34.0 + MOST as f32 * row;
+    let mut groups = [Rect::default(); GROUPS.len()];
+    let mut rows = [[Rect::default(); MOST]; GROUPS.len()];
+    for (g, r) in groups.iter_mut().enumerate() {
+        let (cx, cy) = (g % cols, g / cols);
+        *r = Rect::new(
+            panel.x + pad + cx as f32 * (gw + pad),
+            panel.y + 54.0 + cy as f32 * (gh + 10.0),
+            gw,
+            gh,
+        );
+        for (k, row_r) in rows[g].iter_mut().enumerate() {
+            *row_r = Rect::new(
+                r.x + 6.0,
+                r.y + 30.0 + k as f32 * row,
+                r.w - 12.0,
+                row - 3.0,
+            );
+        }
+    }
+    let grid_rows = GROUPS.len().div_ceil(cols) as f32;
+    let below = panel.y + 54.0 + grid_rows * (gh + 10.0);
+    let preview = Rect::new(panel.x + pad, below + 4.0, pw - 2.0 * pad, PREVIEW - 6.0);
+    let help = Rect::new(panel.x, panel.y + ph - 30.0, pw, 20.0);
+    Layout {
+        panel,
+        groups,
+        rows,
+        preview,
+        help,
+    }
+}
+
+impl Layout {
+    /// The group and the place in it of what is under `(x, y)`.
+    pub fn at(&self, x: f32, y: f32) -> Option<(usize, usize)> {
+        (0..GROUPS.len()).find_map(|g| {
+            (0..GROUPS[g].1.len()).find_map(|k| self.rows[g][k].contains(x, y).then_some((g, k)))
+        })
+    }
+}
+
+/// The weapon `id` (of make `make`, for the knife) drawn from the side
+/// as large as `r` allows, the barrel to the right.
+pub fn picture(f: &mut Frame, r: Rect, id: u8, make: u8) -> Result<(), VyError> {
+    let flats = arms::side(&arms::pieces_of(id, make));
+    let [z0, y0, z1, y1] = arms::bounds(&flats);
+    let (w, h) = ((z1 - z0).max(0.01), (y1 - y0).max(0.01));
+    let k = ((r.w - 16.0) / w).min((r.h - 16.0) / h);
+    let (ox, oy) = (r.x + (r.w - w * k) / 2.0, r.y + (r.h - h * k) / 2.0);
+    let to = |p: [f32; 2]| (ox + (p[0] - z0) * k, oy + (y1 - p[1]) * k);
+    for flat in &flats {
+        let mut path = Path::new();
+        let (x, y) = to(flat.p[0]);
+        path.move_to(x, y);
+        for p in &flat.p[1..] {
+            let (x, y) = to(*p);
+            path.line_to(x, y);
+        }
+        path.close();
+        let c = flat.col;
+        let lit = |v: u8, by: u16| (u16::from(v) * by / 100).min(255) as u8;
+        f.path(
+            &path,
+            Color::rgb(lit(c[0], 125), lit(c[1], 125), lit(c[2], 125)),
+            0.0,
+        )?;
+        f.path(
+            &path,
+            Color::rgb(lit(c[0], 55), lit(c[1], 55), lit(c[2], 55)),
+            1.0,
+        )?;
+        if flat.round {
+            // The light along the top of a round bar.
+            let (a, b) = (flat.p[3], flat.p[2]);
+            let mid = |p: [f32; 2], q: [f32; 2]| [p[0], p[1] - (p[1] - q[1]) * 0.3];
+            let mut shine = Path::new();
+            let (x0, y0) = to(a);
+            let (x1, y1) = to(b);
+            let (x2, y2) = to(mid(b, flat.p[1]));
+            let (x3, y3) = to(mid(a, flat.p[0]));
+            shine
+                .move_to(x0, y0)
+                .line_to(x1, y1)
+                .line_to(x2, y2)
+                .line_to(x3, y3)
+                .close();
+            f.path(
+                &shine,
+                Color::rgb(lit(c[0], 170), lit(c[1], 170), lit(c[2], 170)),
+                0.0,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// A few words on what `item` is: for a weapon its numbers.
+pub fn words(item: u8) -> Vec<String> {
+    let mut out = Vec::new();
+    match weapon_of(item) {
+        Some((weapons::KNIFE, _)) => {
+            out.push(String::from("Skär som kniven du har."));
+            out.push(String::from("Din rundan ut, vad som än händer."));
+        }
+        Some((id, _)) => {
+            let w = weapons::get(id);
+            let per_minute = 60_000 / u32::from(w.interval.max(1));
+            out.push(alloc::format!(
+                "Skada {}{}   Magasin {}   {} skott/min",
+                w.damage,
+                if w.pellets > 1 {
+                    alloc::format!(" × {}", w.pellets)
+                } else {
+                    String::new()
+                },
+                w.magazine,
+                per_minute
+            ));
+            let mut more = String::new();
+            if w.automatic {
+                more.push_str("Automat");
+            }
+            if w.scope > 0 {
+                if !more.is_empty() {
+                    more.push_str(" · ");
+                }
+                more.push_str("Kikarsikte");
+            }
+            if !more.is_empty() {
+                more.push_str(" · ");
+            }
+            more.push_str(&alloc::format!(
+                "{:.1} m/s",
+                w.speed as f32 * 1000.0 / 64_000.0
+            ));
+            out.push(more);
+        }
+        None => match item {
+            gear::VEST => out.push(String::from("Tar det mesta av skadan i kroppen.")),
+            gear::VEST_HELMET => out.push(String::from("Väst, och hjälm mot skott i huvudet.")),
+            n if n == gear::NADE + nade::HE => {
+                out.push(String::from("Skadar alla nära där den smäller."))
+            }
+            n if n == gear::NADE + nade::FLASH => {
+                out.push(String::from("Bländar dem som ser den smälla."))
+            }
+            _ => out.push(String::from("Ett moln som ingen ser igenom.")),
+        },
+    }
+    out
+}

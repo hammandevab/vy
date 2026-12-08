@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 344 KB och 17 bilder, och en regelmodul om 330 KB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 366 KB och 17 bilder, och en regelmodul om 329 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -740,7 +740,11 @@ sidan förbi. Namnet och inställningarna sparas mellan besöken (capability `st
 ingen ser från den ena gården in i den andra, inte heller från ett hopp eller från en låda på
 gården: det första skottet faller tidigast några sekunder in i rundan. På Hamnen är muren en rad
 containrar i två våningar. Mellan gårdarna finns trappor att gå uppför (en kvarts meter per steg), lådor att hoppa
-upp på, avsatser och tak att stå på och låga murar att ducka bakom.
+upp på, avsatser och tak att stå på och låga murar att ducka bakom. Inget hänger i luften (en balk,
+en överliggare eller ett rör har något under sig eller bredvid sig inom en meter från båda
+ändarna), och ingen väg mellan två saker i vägen är smalare än en och en halv meter, så breda som
+luckorna mellan vagnarna på Bangården: det som står nära en vägg står intill den. Två tester
+(`nothing_on_a_map_hangs_in_the_air`, `no_way_is_too_narrow_to_go_through`) håller det.
 
 **Styrning.** Musen låses när spelaren kommer in i ett rum (ABI 1.2, SPEC bilaga E) och förblir
 låst tills spelaren trycker Escape, som visar pausmenyn (fortsätt, lämna rummet, rummets kod,
@@ -748,15 +752,34 @@ inställningarna). Också butiken sköts med låst mus: sidan ritar en egen peka
 så ingen runda börjar med ett klick för att komma tillbaka in. Vad varje tangent och knapp gör
 ställer spelaren in under "Tangenter och knappar" i menyn, två tangenter eller musknappar per sak;
 inställningen sparas. Från början går W, A, S och D, Skift smyger, mellanslag hoppar och Ctrl (och
-C) duckar; vänster knapp skjuter och höger knapp fäller upp siktet på prickskyttegeväret. R laddar
-om, 1, 2 och 3 tar fram det långa vapnet, pistolen och kniven, 4, 5 och 6 spränggranaten,
-bländgranaten och rökgranaten, Q det förra vapnet och hjulet bläddrar genom det spelaren bär. B
-öppnar butiken (siffran eller ett klick köper), E tar över en bot och Tab visar ställningen.
+C) duckar; vänster knapp skjuter och höger knapp fäller upp kikarsiktet på de två gevär som har
+ett. R laddar om, 1, 2 och 3 tar fram det långa vapnet, pistolen och kniven, 4, 5 och 6
+spränggranaten, bländgranaten och rökgranaten, Q det förra vapnet och hjulet bläddrar genom det
+spelaren bär. B öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns,
+eller snurrar kniven), G släpper det, E tar upp ett vapen på marken i utbyte mot det man har eller
+tar över en bot, och Tab visar ställningen. Tangenter som sparats före F och G fanns läses som de
+var satta; F, som då var en andra knapp för att skjuta, granskar nu.
 Plus och minus ändrar musens känslighet som reglaget i menyn gör; med siktet uppe vrider samma
 handrörelse knappt en tredjedel så mycket. Piltangenterna vrider blicken, de som inte är inställda
 till något annat: från början går upp- och nedpilen framåt och bakåt, och vänster- och högerpilen
-vrider. Kan musen inte låsas skjuter F. Att Ctrl kan ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och
+vrider. Att Ctrl kan ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och
 inte klientens (SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
+
+**Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
+tunga pistolen), tunga (hagelgeväret, k-pisten och den lätta kulsprutan med hundra skott i
+magasinet), gevär (jaktgeväret med kikare, karbinen, automatkarbinen och prickskyttegeväret),
+skydd, granater och knivar. En siffra väljer grupp och en till köper ur den (0 går tillbaka), och
+ett klick köper det pekaren står på. Det pekaren står på visas i en bild från sidan, ritad ur samma
+bitar som vapnets modell, med skada, magasin, takt och fart. Knivarna (fällkniv 100 $, jaktkniv
+250 $, böjd kniv 400 $) skär som den vanliga kniven och har man kvar rundan ut, vad som än händer;
+nästa runda börjar med den vanliga.
+
+**Vapen på marken.** Den som slås ut tappar sitt långa vapen, eller pistolen om den inte har något
+långt, med skotten kvar i. Ett köpt vapen läggs i stället för det man hade, som hamnar på marken.
+Den som går över ett vapen tar upp det om den inte har något av det slaget; har den det byter E
+(det står på skärmen vad), och G släpper vapnet i handen en armlängd framför figuren. Rummet har
+inga tick och ser inte figuren gå över vapnet: sidan frågar när figuren står vid det, och rummet
+prövar att den gör det. Tolv vapen kan ligga samtidigt, och de försvinner när rundan är slut.
 
 **Kniven och granaterna i handen.** Vänster knapp med kniven är ett snabbt hugg, som går från
 höger och från vänster om vartannat; höger knapp är ett tungt slag (65 i stället för 40, en gång i
@@ -775,7 +798,8 @@ låda och mindre genom en tegelvägg, prickskyttegeväret mer, en pistol lite el
 i matchen, och utser rundans mest värdefulla spelare (MVP) i laget som vann: hundra poäng för varje
 utslagen, en för varje skadepoäng och fyra för varje sekund i en zon som tas. När rundan är slut
 visar skärmen MVP:n, med skada och utslagna, och spelarens egen skada i rundan och i matchen.
-Ställningen (Tab) har kolumner för utslagna, ute, skadan i rundan och i matchen (rundskada och matchskada) och antalet MVP.
+Ställningen (Tab) har kolumner för utslagna, ute, skadan i rundan och i matchen (rundskada och
+matchskada), den skada spelarens granater har gjort i matchen (granatskada) och antalet MVP.
 
 **Den som är ute** följer sitt lag: blicken står bakom och över axeln på en lagkamrat som står, så
 nära väggarna låter, och knapparna byter till nästa och förra. Följer man en bot kan E ta över
