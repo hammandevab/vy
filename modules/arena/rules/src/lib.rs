@@ -145,7 +145,6 @@ impl Setup {
         takeover: true,
     };
 
-    /// The same with everything that is not a choice made one.
     /// The default setup on `map`, of a game played there: the game where
     /// one team puts the other out, where it is.
     pub fn on(map: u8) -> Setup {
@@ -161,6 +160,7 @@ impl Setup {
         }
     }
 
+    /// The same with everything that is not a choice made one.
     pub fn clean(self) -> Setup {
         Setup {
             mode: if self.mode == mode::ZONES {
@@ -358,6 +358,11 @@ pub struct Figure {
     /// The time its player's page stamped the last shot with: shots are
     /// spaced by their stamps, whatever the network did to them.
     pub last_stamp: i64,
+    /// How long after the last pull the next is due, and of which weapon
+    /// that pull was: the knife's heavy blow is followed by its whole
+    /// second, whatever comes after it.
+    pub gap: u16,
+    pub gap_of: u8,
     /// A bot holds the trigger.
     pub trigger: bool,
 
@@ -422,6 +427,8 @@ impl Figure {
         last_shot: i64::MIN / 2,
         shots: 0,
         last_stamp: i64::MIN / 2,
+        gap: 0,
+        gap_of: weapons::NONE,
         trigger: false,
         ack: 0,
         mind: Mind::EMPTY,
@@ -1879,7 +1886,14 @@ impl State {
         let slot = usize::from(f.hand.min(1));
         let loaded = w.magazine == 0 || f.mag[slot] > 0;
         let stamp = at.clamp(now - LAG, now);
-        let due = f.last_stamp + i64::from(w.interval);
+        // The wait is after a pull, the one of that pull's own: with the
+        // same weapon, the last pull's; with another, this one's.
+        let gap = if f.gap_of == f.weapon() {
+            f.gap
+        } else {
+            w.interval
+        };
+        let due = f.last_stamp + i64::from(gap);
         let spaced = stamp >= due - RATE_SLACK;
         let ready = stamp >= f.ready - RATE_SLACK;
         if !loaded || f.reload_end != NEVER || !spaced || !ready {
@@ -1892,6 +1906,8 @@ impl State {
         // The next shot is due a whole interval after this one was due: a
         // shot let in a little early does not make the next one early.
         self.fig[i].last_stamp = stamp.max(due);
+        self.fig[i].gap = w.interval;
+        self.fig[i].gap_of = self.fig[i].weapon();
     }
 
     /// Player `i`, out, takes over the bot `j` of its team that stands:
@@ -1938,6 +1954,8 @@ impl State {
         f.burst = 0;
         f.last_shot = b.last_shot;
         f.last_stamp = b.last_stamp;
+        f.gap = b.gap;
+        f.gap_of = b.gap_of;
         f.trigger = false;
         f.nades = b.nades;
         f.blind = b.blind;

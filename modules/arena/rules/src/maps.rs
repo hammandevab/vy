@@ -103,6 +103,7 @@ impl Map {
             hx: self.hx,
             hy: self.hy,
             index: Some(self.index),
+            yard: Some(self.buy),
         }
     }
 

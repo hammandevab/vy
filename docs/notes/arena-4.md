@@ -82,7 +82,7 @@ sjunker bilderna i sekunden.
 ## Mått
 
 - Bottarnas rundor (120 per bana, `rules/examples/rounds.rs <rundor> [bana]`), medel: Bangården
-  median 18 s, 17 under 15 s; Lagret median 30 s, anfallarna vinner 58, 22 avgörs av en zon;
+  median 18 s, 17 under 15 s; Lagret median 32 s, anfallarna vinner 57, 22 avgörs av en zon;
   Borgen median 23 s, anfallarna vinner 66, ingen av en zon (bottarna slår ut varandra vid porten).
 - Skott genom väggar gjorde rundorna på Kvarteret kortare (29 av 120 under 15 s, gränsen är 24),
   för att puts släppte igenom för mycket. Puts tar nu (200, 2 000): en karbin går knappt igenom
@@ -98,3 +98,26 @@ sjunker bilderna i sekunden.
 - Laggens orsak, se ovan.
 - På Borgen tar bottarna nästan aldrig en zon. Det är bottarnas spel och inte banans; människor
   har inte spelat den än.
+
+## Efter granskningen (0054)
+
+1. **Kniven** (måste): rummet väntar nu efter ett slag dess egen tid, som sidan gör (`Figure::gap`
+   och `gap_of`; med ett annat vapen än förra gången gäller det nya vapnets). Granskarens två tester
+   är gröna.
+2. **Blinda skott mellan gårdarna**: det som står inom en meter från en startgård släpper inte
+   igenom något (`Ground::guards`), och ett skott som har gått igenom något stannar där det kommer
+   in på en startgård (`Crossings::yard`). Granskarens test är grönt; bottarnas rundor ändrades
+   knappt (Lagret median 32 s, anfallarna vinner 57 av 120).
+3. **Piltangenterna** vrider bara när de inte är inställda till något annat. Granskarens test är
+   grönt.
+4. **Rökfallen**: `moment.rs` kastar med `BOT_FORCE`, och fallen är omskrivna. Molnet i `-rok` är
+   tolv meter bort igen, och `-rokkant` visar kanten.
+5. **Kompileringen** är ägarens beslut: modulen är en tredjedel större för de tre nya banorna, och
+   prestandagrinden fäller den raden. Den största sidan är nu Arena och inte Hopp 3D.
+6. **Världen på de nya banorna** är inte mätt så som de gamla var; granskaren kom som högst till 92 %
+   (Bangården i 2400 × 440), en procentenhet under det sidan räknar med. Öppet.
+7. Smått: F skjuter inte med butiken öppen; en bot som tas över ritas inte fallande där spelaren
+   står; ett mycket snabbare svar ställer klockan direkt, men klockan backar aldrig (den väntar in
+   tiden i stället); en tangent som kommer två gånger i det sparade gör bara den första saken;
+   dokumentationskommentarerna står över rätt sak; texten om ett kort kast, manifestets
+   sammanfattning och rubrikerna i Tab (rundskada, matchskada) är rättade.

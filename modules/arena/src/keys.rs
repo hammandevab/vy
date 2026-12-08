@@ -128,11 +128,19 @@ impl Keys {
         let mut b = [0u8; 2 + 4 * act::ACTS];
         if let Ok(n) = state_get(KEPT, &mut b) {
             if n == b.len() && b[0] == KEPT_VERSION && usize::from(b[1]) == act::ACTS {
+                // (A key that came twice does the first of its acts: what
+                // the menu sets never comes twice.)
+                let mut seen: Vec<i32> = Vec::new();
                 for (a, place) in k.set.iter_mut().enumerate() {
                     for (j, code) in place.iter_mut().enumerate() {
                         let at = 2 + 4 * a + 2 * j;
                         let c = i32::from(u16::from_le_bytes([b[at], b[at + 1]]));
-                        *code = if settable(c) { c } else { NONE };
+                        *code = if settable(c) && !seen.contains(&c) {
+                            seen.push(c);
+                            c
+                        } else {
+                            NONE
+                        };
                     }
                 }
             }

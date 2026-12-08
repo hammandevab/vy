@@ -1,7 +1,7 @@
 //! Arena: two teams of five in a room on a server, seen through each
 //! player's own eyes. A round begins with a few seconds to buy; a team
 //! that puts out the other wins it, and the first to five rounds wins the
-//! match. Three maps take turns.
+//! match. Each of the two games has maps of its own, which take turns.
 //!
 //! - Click to play: the page asks Vy to lock the mouse (ABI 1.2, SPEC
 //!   appendix E), and the mouse turns the view. It stays locked until
@@ -1385,7 +1385,7 @@ impl Page {
         // only), the rounds the player was most valuable in, the damage
         // in the match and in the round, who was put out by and who out.
         let col = |k: f32| panel.x + pw - 70.0 - k * 74.0;
-        let heads = ["pengar", "MVP", "skada", "runda", "ute", "slog ut"];
+        let heads = ["pengar", "MVP", "matchskada", "rundskada", "ute", "slog ut"];
         let mut y = panel.y + 48.0;
         let my_team = c.me().map(|f| f.team());
         for team in 0..2u8 {
@@ -1760,9 +1760,13 @@ impl App for Page {
                 duck,
                 jump && (self.locked || self.no_lock),
             );
+            // The arrows turn the view, those of them the player has not
+            // set to do something else.
             let turn = f64::from(dt) * 4.0;
-            let dx = f64::from(i32::from(key_down(KEY_RIGHT)) - i32::from(key_down(KEY_LEFT)));
-            let dy = f64::from(i32::from(key_down(KEY_DOWN)) - i32::from(key_down(KEY_UP)));
+            let keys = &self.menu.keys;
+            let arrow = |code: i32| i32::from(key_down(code) && keys.act_of(code).is_none());
+            let dx = f64::from(arrow(KEY_RIGHT) - arrow(KEY_LEFT));
+            let dy = f64::from(arrow(KEY_DOWN) - arrow(KEY_UP));
             if dx != 0.0 || dy != 0.0 {
                 self.client.turn(dx * turn * 4.0, dy * turn * 2.0);
             }
@@ -1936,7 +1940,8 @@ impl App for Page {
                     // again at the next click; never in this client is not.
                     self.no_lock = why == vy_sdk::event::lock::UNSUPPORTED;
                     // Let go by Escape or by the client: the pause menu.
-                    // (The page's own release is for its shop.)
+                    // (The page lets it go itself only when it leaves a
+                    // room or cannot reach its server.)
                     let taken = why == vy_sdk::event::lock::BY_USER
                         || why == vy_sdk::event::lock::BY_CLIENT;
                     if taken && self.want.is_some() && self.client.live {
@@ -2036,6 +2041,11 @@ impl App for Page {
                     }
                     if code == key::ESCAPE {
                         self.open_shop(false);
+                        return true;
+                    }
+                    // Nothing else is done with the shop open: a key
+                    // that fires does not fire.
+                    if self.menu.keys.act_of(code) != Some(act::SHOP) {
                         return true;
                     }
                 }

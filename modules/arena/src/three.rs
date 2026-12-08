@@ -764,6 +764,11 @@ impl Three {
             if !fig.alive() && c.world.phase == Phase::Freeze {
                 continue;
             }
+            // A bot taken over is not drawn falling where a player now
+            // stands.
+            if !fig.alive() && c.taken[i] {
+                continue;
+            }
             self.figure(f, c, i, v)?;
         }
 
@@ -1675,7 +1680,6 @@ fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
     f.mesh(id, &within(m))
 }
 
-/// How weapon `wid` is held.
 /// How the knife in the player's hand is moved by its latest swing, if
 /// it is still swinging: a quick slash across the view, from the right
 /// and from the left in turn, or the heavy blow, drawn back and driven
@@ -1730,6 +1734,7 @@ fn knife_swing(c: &Client, now: i64) -> Option<M34> {
     }
 }
 
+/// How weapon `wid` is held.
 fn hold(wid: u8) -> Hold {
     match wid {
         weapons::KNIFE => Hold::Blade,

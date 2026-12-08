@@ -225,11 +225,11 @@ pub fn join_is_open(buf: &[u8]) -> bool {
     matches!(buf, [JOIN_OPEN, rest @ ..] if rest.len() >= 4)
 }
 
-/// Write a question: where the player looks, then the inputs.
 /// The pitch of a question from a page that does not know yet which way
 /// its figure looks: it says no aim, and the room keeps the figure's.
 pub const NO_AIM: i16 = i16::MIN;
 
+/// Write a question: where the player looks, then the inputs.
 pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
     let mut w = Out::new(out);
     w.u8(VERSION);

@@ -3801,3 +3801,233 @@ fn the_shop_is_worked_with_the_locked_mouse() {
     t.key(crate::KEY_B);
     assert!(!t.page.shop && t.locked);
 }
+
+// ---- Review 0054 (`docs/reviews/0054-arena-4.md`) ------------------------------
+
+/// Finding 1, the page's half. The page lets the heavy blow come the
+/// slash's interval after a slash (450 ms), and waits the heavy blow's
+/// own (1 000 ms) after it; the room does the other way round
+/// (`review_0054_after_the_heavy_blow_the_knife_waits_its_time`). A heavy
+/// blow 600 ms after a slash is swung and heard on the page, and the
+/// room does not take it.
+#[test]
+fn review_0054_a_heavy_blow_the_page_swings_is_one_the_room_takes() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    let me = net.slot;
+    c.take(now, 2);
+    now = net.round_trip(&mut c, now);
+    now += 1_000;
+    now = net.round_trip(&mut c, now);
+    let before = net.room.fig[me].shots;
+    c.trigger(true);
+    assert!(c.fire(now), "a slash");
+    c.trigger(false);
+    now = net.round_trip(&mut c, now);
+    now += 600 - 2 * net.delay;
+    assert!(c.heavy(now), "the page swings the heavy blow");
+    assert!(c.swing_heavy);
+    now = net.round_trip(&mut c, now);
+    let _ = net.round_trip(&mut c, now + 20);
+    assert_eq!(
+        net.room.fig[me].shots.wrapping_sub(before),
+        2,
+        "the room took the slash and not the heavy blow"
+    );
+}
+
+/// The keys the game begins with set the up and down arrows to go
+/// forward and back, and the page turns the view with the arrows
+/// whatever is set (`keys.rs`, and the frame in `lib.rs`).
+fn review_0054_held(t: &mut Table, code: i32, frames: u32) -> (f64, (i32, i32)) {
+    let me = t.slot();
+    let room = t.room();
+    let before = room.pos_at(me, room.t);
+    let pitch = t.page.client.pitch;
+    mock::with(|h| h.keys_down.push(code));
+    t.page.event(Event::KeyDown {
+        code,
+        modifiers: Modifiers::default(),
+        repeat: false,
+    });
+    t.frames(frames);
+    mock::with(|h| h.keys_down.retain(|&k| k != code));
+    t.page.event(Event::KeyUp {
+        code,
+        modifiers: Modifiers::default(),
+    });
+    t.frames(20);
+    let room = t.room();
+    let after = room.pos_at(me, room.t);
+    (
+        t.page.client.pitch - pitch,
+        (after.0 - before.0, after.1 - before.1),
+    )
+}
+
+/// Finding 3. Held for a second with the keys the game begins with, the
+/// up arrow walks the player forward (4.6 m) and also tilts the view up
+/// by 42 degrees: the arrow is "Framåt" in the menu, and it turns the
+/// view as it did before.
+#[test]
+fn review_0054_the_up_arrow_walks_or_turns_but_not_both() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    for _ in 0..1_000 {
+        if t.room().phase == Phase::Play {
+            break;
+        }
+        t.frame();
+    }
+    t.frames(10);
+    assert_eq!(t.room().phase, Phase::Play);
+    assert_eq!(
+        t.page.menu.keys.act_of(crate::KEY_UP),
+        Some(crate::keys::act::FORWARD)
+    );
+    let (turned, moved) = review_0054_held(&mut t, crate::KEY_UP, 60);
+    let walked = moved.0 != 0 || moved.1 != 0;
+    assert!(
+        !(walked && turned.abs() > 100.0),
+        "walked {moved:?} and turned the view {turned:.0} of 65 536"
+    );
+}
+
+/// The mouse stays locked through rounds in which the shop is opened,
+/// used and closed each time: no click is asked for at the start of a
+/// round, and the page never lets the mouse go itself.
+#[test]
+fn review_0054_rounds_with_the_shop_need_no_click() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    let mut rounds = 0;
+    let mut last_round = t.room().round;
+    for _ in 0..6_000 {
+        t.frame();
+        assert!(t.locked && t.page.locked, "the mouse was let go");
+        let shop = t.page.shop;
+        let room = t.room();
+        if room.round != last_round {
+            last_round = room.round;
+        }
+        if room.phase == Phase::Freeze && !shop && room.fig[me].alive {
+            room.fig[me].money = 9_000;
+            t.key(crate::KEY_B);
+            assert!(t.page.shop && t.locked);
+            let row = t.page.shop_row(0);
+            let (x, y) = t.page.cursor;
+            t.page.event(Event::PointerDelta {
+                dx: row.x + 10.0 - x,
+                dy: row.y + row.h / 2.0 - y,
+                buttons: 0,
+                modifiers: Modifiers::default(),
+            });
+            t.click(1.0, 1.0);
+            t.key(crate::KEY_B);
+            assert!(!t.page.shop && t.locked);
+            // The round is decided: the other team falls.
+            let team = t.room().fig[me].team;
+            let end = t.room().phase_end;
+            while t.room().t < end + 50 {
+                t.frame();
+            }
+            for f in t.room().fig.iter_mut() {
+                if f.team != team {
+                    f.alive = false;
+                    f.hp = 0;
+                }
+            }
+            rounds += 1;
+            if rounds == 3 {
+                break;
+            }
+        }
+    }
+    assert_eq!(rounds, 3, "three rounds with the shop");
+    let asked = mock::with(|h| core::mem::take(&mut h.lock_calls));
+    assert!(!asked.contains(&0), "the page let the mouse go: {asked:?}");
+}
+
+/// The keys kept between visits, as rubbish: whatever the store holds
+/// under the keys' name, every place is a key that may be set or none,
+/// and Escape is never one. (Rubbish of the right length can set one key
+/// to several acts, which `bind` never does; see the review.)
+#[test]
+fn review_0054_rubbish_in_the_kept_keys_sets_no_key_that_may_not_be() {
+    use crate::keys::{act, settable, Keys, NONE};
+    let mut dice = 0x0054u64;
+    let mut next = || {
+        dice = dice
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (dice >> 33) as u8
+    };
+    let len = 2 + 4 * act::ACTS;
+    for k in 0..400 {
+        let n = match k % 4 {
+            0 => len,
+            1 => len + 1,
+            2 => usize::from(next()),
+            _ => len - 1,
+        };
+        let mut b: Vec<u8> = (0..n).map(|_| next()).collect();
+        if k % 2 == 0 && b.len() >= 2 {
+            b[0] = 1;
+            b[1] = act::ACTS as u8;
+        }
+        mock::reset();
+        mock::with(|h| {
+            h.caps.storage = true;
+            h.state.insert(b"arena-keys".to_vec(), b.clone());
+        });
+        let keys = Keys::load();
+        for place in &keys.set {
+            for &c in place {
+                assert!(c == NONE || settable(c), "{c:#x} from {b:?}");
+                assert_ne!(c, key::ESCAPE);
+            }
+        }
+    }
+}
+
+/// How long the page's clock takes to come right after a first answer
+/// that waited on its way, and that it never jumps by more than its step
+/// once it is set. Measured for the review: the first question waits
+/// 280 ms on its way to the room (as one that waits for the server to
+/// wake might), the rest go at once.
+#[test]
+fn review_0054_the_clock_after_a_first_answer_that_waited() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let now = 10_000;
+    // The first: 280 ms on the way there.
+    let mut q = [0u8; wire::MAX_ASK];
+    let n = c.ask(now, &mut q);
+    let at = now - net.skew + 280;
+    net.room.advance(at.max(net.room.t));
+    let slot = net.slot;
+    let room = &mut net.room;
+    assert!(wire::read_ask(&q[..n], |i| room.input(slot, i)));
+    let mut view = [0u8; wire::MAX_VIEW];
+    let m = wire::write_view(&net.room, slot as u8, &mut view);
+    let mut now = now + 280 + net.delay;
+    assert!(c.answer(&view[..m], now - 280 - net.delay, now));
+    let skew = net.skew;
+    let wrong = |c: &Client, now: i64| c.room_now(now) - (now - skew);
+    let first = wrong(&c, now);
+    let mut answers = 0;
+    let mut before = c.room_now(now);
+    while wrong(&c, now).abs() > 10 && answers < 1_000 {
+        now = net.round_trip(&mut c, now + 4);
+        answers += 1;
+        let r = c.room_now(now);
+        assert!(r - before >= 0, "the clock went back");
+        before = r;
+    }
+    std::eprintln!(
+        "the clock was {first} ms ahead after the first answer, and {answers} answers later within 10 ms"
+    );
+    assert!(answers < 1_000);
+}

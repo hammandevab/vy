@@ -103,7 +103,7 @@ fn main() {
                 t,
                 yaw,
                 pitch: 1_200,
-                force: 0,
+                force: nade::BOT_FORCE,
             },
         );
     }
