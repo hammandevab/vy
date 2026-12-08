@@ -160,8 +160,8 @@ fn main() {
         let lie = [
             (weapons::AUTO_RIFLE, 2 * m, -m),
             (weapons::LMG, 3 * m, m / 2),
-            (weapons::HUNTER, 4 * m, -m / 2),
-            (weapons::REVOLVER, 2 * m, m),
+            (weapons::HUNTER, 4 * m, -m),
+            (weapons::REVOLVER, 2 * m, 0),
         ];
         for (k, (id, a, s)) in lie.into_iter().enumerate() {
             let p = at(a, s);

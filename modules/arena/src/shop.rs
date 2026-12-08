@@ -114,29 +114,40 @@ pub struct Layout {
     pub help: Rect,
 }
 
-/// The picture's place, under the groups.
+/// The picture's place: beside the groups in a wide window, under them
+/// in a narrow one, and none where there is no room for it.
 const PREVIEW: f32 = 100.0;
-
-/// The shop's height in a window `ww` wide and `wh` high, its columns of
-/// groups and the height of a thing's row: as high as the room under
-/// the line in the middle of the screen allows (`room`), 22 to 28.
-fn height(ww: f32, room: f32) -> (f32, usize, f32) {
-    let cols = if ww >= 640.0 { 3 } else { 2 };
-    let rows = GROUPS.len().div_ceil(cols);
-    let fixed = 54.0 + 18.0 + PREVIEW + 36.0;
-    let row = ((room - fixed) / rows as f32 - 34.0) / MOST as f32;
-    let row = row.clamp(22.0, 28.0);
-    (fixed + rows as f32 * (34.0 + MOST as f32 * row), cols, row)
-}
+const SIDE: f32 = 290.0;
+/// A wide window: the picture beside the groups.
+const WIDE: f32 = 1000.0;
 
 pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
-    // Under the line in the middle of the screen (`shop_top`) and over
-    // the panels at the bottom, when the window is high enough.
-    let (ph, cols, row) = height(ww, wh - 70.0 - (wh * 0.26 + 46.0));
-    let pw = (ww - 24.0).min(780.0);
-    let panel = Rect::new((ww - pw) / 2.0, top(ph), pw, ph);
+    let wide = ww >= WIDE;
+    let cols = if ww >= 720.0 { 3 } else { 2 };
+    let grid_rows = GROUPS.len().div_ceil(cols);
     let pad = 14.0;
-    let gw = (pw - pad * (cols as f32 + 1.0)) / cols as f32;
+    // As high as the room under the line in the middle of the screen
+    // (`shop_top`) and over the panels at the bottom allows, rows of 22
+    // to 28; in a narrow window the picture under the groups, if it fits
+    // in the window at all.
+    let room = wh - 70.0 - (wh * 0.26 + 46.0);
+    let grid =
+        |row: f32| grid_rows as f32 * (34.0 + MOST as f32 * row) + (grid_rows - 1) as f32 * 10.0;
+    let fixed = 54.0 + 8.0 + 30.0;
+    let under = if wide { 0.0 } else { PREVIEW };
+    let row = ((room - fixed - under - (grid_rows - 1) as f32 * 10.0) / grid_rows as f32 - 34.0)
+        / MOST as f32;
+    let row = row.clamp(22.0, 28.0);
+    let under = if !wide && fixed + grid(row) + PREVIEW > wh - 8.0 {
+        0.0
+    } else {
+        under
+    };
+    let ph = fixed + grid(row) + under;
+    let pw = (ww - 24.0).min(if wide { 1000.0 } else { 780.0 });
+    let panel = Rect::new((ww - pw) / 2.0, top(ph), pw, ph);
+    let groups_w = if wide { pw - SIDE - pad } else { pw };
+    let gw = (groups_w - pad * (cols as f32 + 1.0)) / cols as f32;
     let gh = 34.0 + MOST as f32 * row;
     let mut groups = [Rect::default(); GROUPS.len()];
     let mut rows = [[Rect::default(); MOST]; GROUPS.len()];
@@ -157,10 +168,13 @@ pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
             );
         }
     }
-    let grid_rows = GROUPS.len().div_ceil(cols) as f32;
-    let below = panel.y + 54.0 + grid_rows * (gh + 10.0);
-    let preview = Rect::new(panel.x + pad, below + 4.0, pw - 2.0 * pad, PREVIEW - 6.0);
-    let help = Rect::new(panel.x, panel.y + ph - 30.0, pw, 20.0);
+    let preview = if wide {
+        Rect::new(panel.x + pw - SIDE - pad, panel.y + 54.0, SIDE, grid(row))
+    } else {
+        let below = panel.y + 54.0 + grid(row) + 8.0;
+        Rect::new(panel.x + pad, below, pw - 2.0 * pad, (under - 6.0).max(0.0))
+    };
+    let help = Rect::new(panel.x, panel.y + ph - 28.0, pw, 20.0);
     Layout {
         panel,
         groups,
@@ -245,35 +259,26 @@ pub fn words(item: u8) -> Vec<String> {
         Some((id, _)) => {
             let w = weapons::get(id);
             let per_minute = 60_000 / u32::from(w.interval.max(1));
+            let pellets = if w.pellets > 1 {
+                alloc::format!(" × {}", w.pellets)
+            } else {
+                String::new()
+            };
             out.push(alloc::format!(
-                "Skada {}{}   Magasin {}   {} skott/min",
+                "Skada {}{pellets} · magasin {}",
                 w.damage,
-                if w.pellets > 1 {
-                    alloc::format!(" × {}", w.pellets)
-                } else {
-                    String::new()
-                },
-                w.magazine,
-                per_minute
+                w.magazine
             ));
-            let mut more = String::new();
-            if w.automatic {
-                more.push_str("Automat");
-            }
-            if w.scope > 0 {
-                if !more.is_empty() {
-                    more.push_str(" · ");
-                }
-                more.push_str("Kikarsikte");
-            }
-            if !more.is_empty() {
-                more.push_str(" · ");
-            }
-            more.push_str(&alloc::format!(
-                "{:.1} m/s",
-                w.speed as f32 * 1000.0 / 64_000.0
+            out.push(alloc::format!(
+                "{per_minute} skott/min{}",
+                if w.automatic { " · automat" } else { "" }
             ));
-            out.push(more);
+            let speed =
+                alloc::format!("{:.1}", w.speed as f32 * 1000.0 / 64_000.0).replace('.', ",");
+            out.push(alloc::format!(
+                "{speed} m/s{}",
+                if w.scope > 0 { " · kikarsikte" } else { "" }
+            ));
         }
         None => match item {
             gear::VEST => out.push(String::from("Tar det mesta av skadan i kroppen.")),

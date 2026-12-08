@@ -389,7 +389,8 @@ impl Three {
                 return Some(id);
             }
         }
-        self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id()
+        // Nothing for what is no weapon.
+        self.arms.get(usize::from(wid)).and_then(|up| up.id())
     }
 
     /// Whether the grenades are uploaded.

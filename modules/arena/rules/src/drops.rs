@@ -131,11 +131,7 @@ impl State {
         // What is left in hand: never a slot that is empty.
         let f = &mut self.fig[i];
         if f.hand == slot as u8 {
-            f.hand = if f.secondary != NONE {
-                1
-            } else {
-                Slot::Knife as u8
-            };
+            f.hand = f.armed_hand();
         }
     }
 
@@ -174,14 +170,7 @@ impl State {
     fn in_hand_after_drop(&mut self, i: usize) {
         let now = self.t;
         let f = &mut self.fig[i];
-        let hand = if f.primary != NONE {
-            0
-        } else if f.secondary != NONE {
-            1
-        } else {
-            Slot::Knife as u8
-        };
-        f.hand = hand;
+        f.hand = f.armed_hand();
         f.ready = now + i64::from(weapons::get(f.weapon()).draw);
         f.reload_end = i64::MAX;
         f.burst = 0;

@@ -121,7 +121,7 @@ cases = [
          events=IN + turn(1200, 120, 3)),
     case("arena-1280x800@1-granska", "Hamnen när rundan just börjat (frö 3, 7,2 s): automatkarbinen granskas, vriden så att dess vänstra sida syns", 1280, 800, 105, 3, 7200, how=["map:0", "weapon:8"],
          events=IN + ['{kind = "key_down", code = 9, after_frames = 3},  # F granskar vapnet']),
-    case("arena-1280x800@1-kniv", "Hamnen när rundan just börjat (frö 3, 7,2 s): den böjda kniven i handen, svart med rött och en mässingsring", 1280, 800, 67, 3, 7200, how=["map:0", "blade:3"],
+    case("arena-1280x800@1-kniv", "Hamnen när rundan just börjat (frö 3, 7,2 s): den böjda kniven i handen, hållen med spetsen uppåt så att bladets böj syns", 1280, 800, 67, 3, 7200, how=["map:0", "blade:3"],
          events=IN + turn(1200, 120, 3)),
     case("arena-1280x800@1-paus", "pausmenyn (Hamnen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),

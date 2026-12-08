@@ -1041,11 +1041,17 @@ impl Page {
             }
             // A weapon on the ground where the figure stands, of a slot it
             // has one in: the key that takes it for that one.
-            if let Some((k, false)) = c.drop_near(now) {
+            // One the player dropped and stands on is not taken by itself:
+            // the key takes it up again.
+            let near = c
+                .drop_near(now)
+                .filter(|&(k, empty)| !empty || c.world.drops[k].by == c.you);
+            if let Some((k, empty)) = near {
                 let d = c.world.drops[k];
                 let text = format!(
-                    "{} – byt till {}",
+                    "{} – {} {}",
                     self.menu.keys.first(act::USE),
+                    if empty { "ta upp" } else { "byt till" },
                     weapons::get(d.weapon).name
                 );
                 let size = text_measure(self.s.read, 0.0, &text)?;
@@ -1600,22 +1606,38 @@ impl Page {
         }
         // What is under the pointer: a picture of the weapon, and a few
         // words on it.
-        if let Some((g, k)) = under {
-            let ware = shop::GROUPS[g].1[k];
-            let r = l.preview;
+        let r = l.preview;
+        if r.h > 0.0 {
             f.rect(r, 0.0, Color::rgb(0x1A, 0x1F, 0x2C))?;
-            let words_x = if let Some((id, make)) = shop::weapon_of(ware.item) {
-                let pic = Rect::new(r.x, r.y, (r.w * 0.5).min(320.0), r.h);
+        }
+        if let (Some((g, k)), true) = (under, r.h > 0.0) {
+            let ware = shop::GROUPS[g].1[k];
+            // Beside the groups the picture is on top and the words under
+            // it; under them the picture is on the left.
+            let tall = r.h > 2.0 * r.w / 3.0;
+            let pic = if tall {
+                Rect::new(r.x, r.y + 8.0, r.w, (r.w * 0.42).min(r.h * 0.45))
+            } else {
+                Rect::new(r.x, r.y, (r.w * 0.5).min(320.0), r.h)
+            };
+            let (words_x, words_y) = if tall {
+                (r.x + 14.0, pic.y + pic.h + 8.0)
+            } else {
+                (pic.x + pic.w + 12.0, r.y + 12.0)
+            };
+            if let Some((id, make)) = shop::weapon_of(ware.item) {
                 shop::picture(f, pic, id, make)?;
-                pic.x + pic.w + 12.0
+            }
+            let words_x = if shop::weapon_of(ware.item).is_some() || tall {
+                words_x
             } else {
                 r.x + 16.0
             };
-            f.text(words_x, r.y + 12.0, 0.0, self.s.mid, ware.name)?;
+            f.text(words_x, words_y, 0.0, self.s.mid, ware.name)?;
             for (i, line) in shop::words(ware.item).iter().enumerate() {
                 f.text(
                     words_x,
-                    r.y + 44.0 + i as f32 * 20.0,
+                    words_y + 32.0 + i as f32 * 20.0,
                     r.x + r.w - words_x - 8.0,
                     self.s.small,
                     line,

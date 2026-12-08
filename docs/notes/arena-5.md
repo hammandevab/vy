@@ -90,3 +90,32 @@ sex banorna och i tre fönsterstorlekar (största frame 66 % av budgeten). Medan
 tangent med Ctrl sidans (SPEC-F.3.1), så Ctrl+W ska inte stänga fliken. Det som återstår är att
 låset inte hölls i det ögonblicket, eller att något stannade i fönstret. Jag har frågat ägaren vad
 som syns; en rättning i klienten är en egen granskning och en ny release med hans ja.
+
+## Efter granskningen (`docs/reviews/0055-arena-5.md`)
+
+- **Fynd 1.** Rummets prov `the_module_and_the_rules_give_the_same_bytes_with_zones_grenades_and_a_host`
+  spelar fem minuter i stället för fyra: zonrundan på Lagret går de två minuterna tills värden byter
+  spel, och med Arena 5:s banor och vapen tog den andra rundan av det andra spelet slut strax efter
+  fyra. Proven ger samma bytes som förut; bara längden är ändrad.
+- **Fynd 2.** Skottljudet kläms till det sista vapnet i stället för till nummer 6, för spelarens egna
+  skott och för de andras: de fyra nya vapnen hörs med sina egna ljud.
+- **Fynd 3.** `Figure::armed_hand`: när det handen höll är borta tar figuren det långa vapnet, annars
+  pistolen, annars kniven, efter ett kast, när en runda börjar och när ett vapen faller. Sidan gör
+  samma efter ett kast, och ritar ingenting för det som inte är ett vapen.
+- **Fynd 4.** Kartprovet räknar bara det som står på den höjd två saker delar som något som fyller
+  glipan mellan dem; vagnen under två containrar gör det inte. Det hittade tre ställen, nu rättade:
+  containrarna på två hopkopplade vagnar på Bangården står ihop, lådan vid den täckta vagnen räcker
+  fram till den, och kiosken på Kvarterets torg står en och en halv meter från den låga muren.
+- **Fynd 5** är ägarens beslut: sidan är 9 % större och kompileras 9–10 % långsammare än förut.
+- **Fynd 6.** Med fynd 4:s ändringar på Bangården klarar banan provets gränser med alla trettio
+  slumpar, och granskarens prov körs nu som de andra.
+- **Fynd 7.** I ett fönster som är minst 1 000 bildpunkter brett står bilden bredvid grupperna, och
+  butiken står under raden mitt på skärmen från 720 bildpunkters höjd. I ett smalt fönster är
+  grupperna två i bredd under 720, och bilden faller bort där den inte ryms.
+- **Fynd 8.** Bara F på skjutandets andra plats, där ett nytt spel hade den, blir granskning; den som
+  själv lagt F först behåller den.
+- **Smått.** Står spelaren på sitt eget släppta vapen säger skärmen att E tar upp det igen.
+  Butikens ord står en sak per rad, med decimalkomma. Testhjälpen `is_shot` räknar alla vapnens
+  skott.
+
+Granskarens tester är alla gröna och inga ignoreras.

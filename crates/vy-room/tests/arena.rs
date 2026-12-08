@@ -163,9 +163,12 @@ fn the_module_and_the_rules_give_the_same_bytes_with_zones_grenades_and_a_host()
     }));
 }
 
-/// Four minutes of two players and eight bots, asked every few ms through
+/// Five minutes of two players and eight bots, asked every few ms through
 /// the server and the built module, and the same calls made on the rules
-/// here: every answer is the same bytes. With `setup` the room is one
+/// here: every answer is the same bytes. (Four until Arena 5: a zone
+/// round can last the two minutes until the host changes the game, and
+/// with the maps and weapons of Arena 5 the second round of the other
+/// game ended just after four.) With `setup` the room is one
 /// behind a code that plays it, and the players use what came with it.
 fn same_bytes(setup: Option<Setup>) {
     let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
@@ -211,7 +214,7 @@ fn same_bytes(setup: Option<Setup>) {
     let (mut hits, mut rounds, mut outs, mut throws, mut bangs) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let mut seen = 0u32;
     let mut changed = false;
-    while now < opened + 240_000 {
+    while now < opened + 300_000 {
         now += 3 + dice.below(40);
         let who = dice.below(2) as usize;
         let room_now = (now - opened) as i64;
