@@ -40,6 +40,8 @@ mod tests;
 mod tests2;
 #[cfg(test)]
 mod tests3;
+#[cfg(test)]
+mod tests4;
 
 use geo::{Body, Ground, Want, M, P};
 use maps::Map;
