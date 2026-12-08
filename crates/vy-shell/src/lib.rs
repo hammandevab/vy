@@ -6760,4 +6760,102 @@ mod tests {
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // ---- granskning 0056 (docs/reviews/0056-ctrl-w.md) ----
+
+    /// SPEC-11.3.7 (granskning 0056, fynd 1): a held key is one press.
+    /// A player whose lock went without notice holds Ctrl, D and W, and
+    /// W, the key pressed last, repeats: about 30 times a second after
+    /// half a second on Windows, each a down with `repeat`. The first
+    /// press asks for a second; the repeats of it are no second press,
+    /// and the tab stays for as long as W is held. W let up and pressed
+    /// again within two seconds closes it, as the sentence says.
+    #[test]
+    fn review_0056_a_held_ctrl_w_repeats_but_is_one_press() {
+        use crate::shell::hid;
+        use vy_abi::modifier::CTRL;
+        let dir = std::env::temp_dir().join(format!("vy-0056-repeat-{}", std::process::id()));
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        shell.set_focused(false);
+        shell.set_focused(true);
+        assert!(!shell.pointer_locked());
+        shell.key(hid::CTRL_LEFT, true, CTRL, false);
+        shell.key(7, true, CTRL, false);
+        assert!(shell.key(hid::W, true, CTRL, false), "the first press");
+        assert_eq!(shell.tab_ids(), [first, tab]);
+        shell.advance_clock(500);
+        for i in 0..30 {
+            shell.key(hid::W, true, CTRL, true);
+            assert_eq!(
+                shell.tab_ids(),
+                [first, tab],
+                "repeat {i} of the held W closed the tab"
+            );
+            shell.advance_clock(33);
+        }
+        // Let up and pressed again, in time: closed.
+        shell.key(hid::W, false, CTRL, false);
+        assert!(shell.key(hid::W, true, CTRL, false));
+        assert_eq!(shell.tab_ids(), [first]);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-11.3.7, first sentence (granskning 0056, fynd 2): a Ctrl that
+    /// is held when the client lets go of the lock is the page's until it
+    /// comes up. Here the client lets go because the window lost the
+    /// focus a moment, and the events come in the order winit 0.30 sends
+    /// them on Windows (`platform_impl/windows`: `WM_KILLFOCUS` first
+    /// synthesizes a release of every held key, Ctrl first, with the
+    /// modifiers as they were, then `ModifiersChanged(empty)`, then
+    /// `Focused(false)`; `WM_SETFOCUS` synthesizes a press of every held
+    /// key, Ctrl last, with the modifiers still empty, then
+    /// `ModifiersChanged` and `Focused(true)`). The player never let Ctrl
+    /// up, and W, pressed last, repeats with Ctrl as before: it is a step
+    /// of the game, not the client's Ctrl+W, and the tab stays. This is
+    /// a way the owner's Ctrl+D+W closed the window before the branch,
+    /// and with the branch the second repeat does.
+    #[test]
+    fn review_0056_a_ctrl_held_through_a_moment_without_focus_is_the_pages() {
+        use crate::shell::hid;
+        use vy_abi::modifier::CTRL;
+        let dir = std::env::temp_dir().join(format!("vy-0056-focus-{}", std::process::id()));
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        // Duck, strafe right and walk, under the lock.
+        shell.set_modifiers(CTRL);
+        for code in [hid::CTRL_LEFT, 7, hid::W] {
+            assert!(
+                !shell.key(code, true, CTRL, false),
+                "key {code} is the page's"
+            );
+        }
+        // WM_KILLFOCUS, as winit sends it: the releases are marked
+        // synthetic, and the window hands them on as such.
+        for code in [hid::CTRL_LEFT, 7, hid::W] {
+            shell.key_synthetic(code, false, CTRL);
+        }
+        shell.set_modifiers(0);
+        shell.set_focused(false);
+        assert!(!shell.pointer_locked(), "the client let go of the lock");
+        // WM_SETFOCUS, as winit sends it: the presses are synthetic too.
+        for code in [7, hid::W, hid::CTRL_LEFT] {
+            shell.key_synthetic(code, true, 0);
+        }
+        shell.set_modifiers(CTRL);
+        shell.set_focused(true);
+        assert!(!shell.pointer_locked());
+        // W, held, repeats with Ctrl.
+        for i in 0..10 {
+            let consumed = shell.key(hid::W, true, CTRL, true);
+            assert_eq!(
+                shell.tab_ids(),
+                [first, tab],
+                "repeat {i} of W closed the tab under the player"
+            );
+            assert!(!consumed, "repeat {i} of W is the page's (SPEC-11.3.7)");
+            shell.advance_clock(33);
+        }
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

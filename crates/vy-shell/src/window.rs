@@ -612,7 +612,11 @@ impl ApplicationHandler<UserEvent> for App {
                 self.modifiers = m.state();
                 shell.set_modifiers(modifier_bits(self.modifiers));
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 let mods = modifier_bits(self.modifiers);
                 let down = event.state == ElementState::Pressed;
                 if let Some(code) = hid_code(event.physical_key) {
@@ -623,10 +627,16 @@ impl ApplicationHandler<UserEvent> for App {
                     } else {
                         self.held.retain(|c| *c != code);
                     }
-                    shell.key(code, down, mods, event.repeat);
+                    // What winit makes up when the focus goes and comes
+                    // back is no press of the user's (granskning 0056).
+                    if is_synthetic {
+                        shell.key_synthetic(code, down, mods);
+                    } else {
+                        shell.key(code, down, mods, event.repeat);
+                    }
                 }
                 // Committed text, when the key is not a shortcut chord.
-                if down && crate::keymap::produces_text(mods) {
+                if down && !is_synthetic && crate::keymap::produces_text(mods) {
                     if let Some(text) = event.text.as_deref() {
                         if !text.is_empty() && !text.chars().any(char::is_control) {
                             shell.text_input(text);
@@ -643,7 +653,7 @@ impl ApplicationHandler<UserEvent> for App {
                 // host clears `key_down` on focus loss.
                 let mods = modifier_bits(self.modifiers);
                 for code in std::mem::take(&mut self.held) {
-                    shell.key(code, false, mods, false);
+                    shell.key_synthetic(code, false, mods);
                 }
             }
             _ => {}
