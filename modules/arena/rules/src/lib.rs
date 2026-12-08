@@ -478,6 +478,18 @@ impl Figure {
         }
     }
 
+    /// The slot it takes in hand when what it held is gone: the long
+    /// weapon, else the pistol, else the knife (granskning 0055, fynd 3).
+    pub fn armed_hand(&self) -> u8 {
+        if self.primary != NONE {
+            0
+        } else if self.secondary != NONE {
+            1
+        } else {
+            Slot::Knife as u8
+        }
+    }
+
     /// The grenade in its hand, if that is what it holds.
     pub fn nade_in_hand(&self) -> Option<u8> {
         let k = self.hand.checked_sub(weapons::nade::SLOT)?;
@@ -1156,7 +1168,7 @@ impl State {
                 f.blind = 0;
                 f.blind_t = 0;
                 if f.nade_in_hand().is_some() {
-                    f.hand = if f.primary != NONE { 0 } else { 1 };
+                    f.hand = f.armed_hand();
                 }
                 let face = map.facing(side);
                 self.place(i, p, face);

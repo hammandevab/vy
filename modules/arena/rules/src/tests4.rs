@@ -148,7 +148,9 @@ fn narrow_in(all: &[Solid], hx: i32, hy: i32) -> Vec<String> {
     let gap_ok = |g: i32| g <= SEAM || g >= NARROWEST;
     for (i, a) in all.iter().enumerate() {
         for b in &all[i + 1..] {
-            if !over(a.z0.max(0), a.z1.min(STAND), b.z0.max(0), b.z1.min(STAND)) {
+            // The height the two share where a figure is.
+            let band = (a.z0.max(b.z0).max(0), a.z1.min(b.z1).min(STAND));
+            if band.0 >= band.1 {
                 continue;
             }
             if a.z0 == 0 && a.z1 <= LOW && b.z0 == 0 && b.z1 <= LOW {
@@ -160,11 +162,15 @@ fn narrow_in(all: &[Solid], hx: i32, hy: i32) -> Vec<String> {
             if gap_ok(g) {
                 continue;
             }
-            // Something else in the gap: steps of a stair, say, or a box
-            // set in it. Then it is no clean way, and no slit either.
+            // Something else in the gap, at the height the two share:
+            // steps of a stair, say, or a box set in it. Then it is no
+            // clean way, and no slit either. (What both stand on, as a
+            // wagon under two containers, is not in it: granskning 0055,
+            // fynd 4.)
             let filled = all.iter().any(|o| {
                 o != a
                     && o != b
+                    && over(o.z0, o.z1, band.0, band.1)
                     && (o.x0 < x1 && x0 < o.x1 || x0 == x1 && o.x0 <= x0 && x0 <= o.x1)
                     && (o.y0 < y1 && y0 < o.y1 || y0 == y1 && o.y0 <= y0 && y0 <= o.y1)
             });
@@ -304,6 +310,15 @@ fn the_tests_of_the_maps_find_what_hangs_and_what_is_narrow() {
         bx(-40, 10, -30, 30, 0, 30),
     ];
     assert!(narrow_in(&filled, far, far).is_empty());
+    // Two containers on wagons coupled together: the wagons under them
+    // do not fill the slit between them.
+    let coupled = [
+        bx(-150, -80, -125, 56, 0, 12),
+        bx(-150, -75, -125, 52, 12, 62),
+        bx(-150, 56, -125, 190, 0, 12),
+        bx(-150, 56, -125, 185, 12, 62),
+    ];
+    assert_eq!(narrow_in(&coupled, far, far).len(), 1);
     // And the edge of the floor, which a wall stands behind.
     let by_edge = [bx(-279, 60, -275, 64, 0, 100)];
     assert_eq!(narrow_in(&by_edge, 280 * M / 10, far).len(), 1);

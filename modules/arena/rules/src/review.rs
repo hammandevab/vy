@@ -1667,3 +1667,698 @@ fn review_0054_no_blind_shot_from_one_yard_reaches_the_other() {
     }
     assert!(found.is_empty(), "{found:#?}");
 }
+
+// ---- granskning 0055 (docs/reviews/0055-arena-5.md) -------------------------
+//
+// Written by the reviewer of PR 55, who did not write the rules. A test
+// that is red on the branch as reviewed is ignored and names its finding.
+
+/// Two people in a room of bots, the round on, everyone else out of the
+/// way and nothing on the ground; a place on level ground with room for
+/// a metre and a half to the east.
+fn review_0055_two_in_a_round() -> (State, usize, usize, P) {
+    let mut s = State::new();
+    s.open(5);
+    let a = s.join(b"Ett").unwrap();
+    let b = s.join(b"Tva").unwrap();
+    s.advance(FREEZE + 1);
+    assert_eq!(s.phase, Phase::Play);
+    for j in 0..SLOTS {
+        s.fig[j].trigger = false;
+        if j != a && j != b {
+            s.fig[j].alive = false;
+        }
+    }
+    s.drops = [drops::Drop::NONE; drops::DROPS];
+    let ground = s.ground();
+    let flat = |p: P| ground.fits(p, 0, geo::STAND) && ground.support(p, 0) == 0;
+    let at = (-15..15)
+        .flat_map(|y| (-25..25).map(move |x| (x * M, y * M)))
+        .find(|&p| (0..=4).all(|k| flat((p.0 + k * M / 2, p.1))))
+        .expect("level ground");
+    (s, a, b, at)
+}
+
+fn review_0055_ask(s: &mut State, i: usize, f: impl FnOnce(u16) -> Input) {
+    let seq = s.fig[i].ack.wrapping_add(1);
+    s.input(i, f(seq));
+}
+
+/// Lay `weapon` on the ground at `p`, as the room would; its id.
+fn review_0055_lay(s: &mut State, weapon: u8, p: (i32, i32, i32)) -> u16 {
+    s.drop_seq = s.drop_seq.wrapping_add(1).max(1);
+    let k = s.drops.iter().position(|d| !d.lies()).expect("room");
+    s.drops[k] = drops::Drop {
+        id: s.drop_seq,
+        weapon,
+        mag: 7,
+        spare: 21,
+        by: NOBODY,
+        t: s.t,
+        p,
+    };
+    s.drop_seq
+}
+
+/// `Input::Pick` from a page of one's own: nothing farther than the
+/// reach along the floor or up, nothing for one who is out, nothing once
+/// the round is decided, nothing for an id that does not lie; and a
+/// weapon two ask for in the same moment goes to one of them.
+#[test]
+fn review_0055_a_weapon_is_taken_only_by_one_who_stands_at_it_in_a_round() {
+    use drops::{REACH, REACH_UP};
+    let rifle = |s: &State, i: usize| s.fig[i].primary == weapons::RIFLE;
+    // Along the floor and up: as the rule says, a fiftieth of a metre
+    // either side of it.
+    for (dx, up, taken) in [
+        (REACH + M / 50, 0, false),
+        (REACH - M / 50, 0, true),
+        (0, REACH_UP + M / 50, false),
+        (0, REACH_UP - M / 50, true),
+    ] {
+        let (mut s, a, _, at) = review_0055_two_in_a_round();
+        s.place(a, at, 0);
+        let id = review_0055_lay(&mut s, weapons::RIFLE, (at.0 + dx, at.1, up));
+        review_0055_ask(&mut s, a, |seq| Input::Pick { seq, id });
+        assert_eq!(rifle(&s, a), taken, "{dx} along, {up} up");
+        assert_eq!(s.drops.iter().any(|d| d.lies()), !taken);
+    }
+    // An id of nothing, 0, and one who is out.
+    let (mut s, a, b, at) = review_0055_two_in_a_round();
+    s.place(a, at, 0);
+    let id = review_0055_lay(&mut s, weapons::RIFLE, (at.0, at.1, 0));
+    for wrong in [0, id.wrapping_add(1), u16::MAX] {
+        review_0055_ask(&mut s, a, |seq| Input::Pick { seq, id: wrong });
+        assert!(!rifle(&s, a));
+    }
+    s.fig[a].alive = false;
+    review_0055_ask(&mut s, a, |seq| Input::Pick { seq, id });
+    assert!(!rifle(&s, a), "out");
+    // Two at it in the same moment: one has it, and it lies no more.
+    s.fig[a].alive = true;
+    s.place(a, at, 0);
+    s.place(b, (at.0 + M / 2, at.1), 0);
+    review_0055_ask(&mut s, b, |seq| Input::Pick { seq, id });
+    review_0055_ask(&mut s, a, |seq| Input::Pick { seq, id });
+    assert!(rifle(&s, b) && !rifle(&s, a));
+    assert!(!s.drops.iter().any(|d| d.lies()));
+    // The round decided: nothing is taken, and nothing dropped.
+    let (mut s, a, b, at) = review_0055_two_in_a_round();
+    s.place(a, at, 0);
+    let id = review_0055_lay(&mut s, weapons::RIFLE, (at.0, at.1, 0));
+    s.put_out(b, a, weapons::PISTOL, false);
+    s.advance(s.t + 1);
+    assert_eq!(s.phase, Phase::RoundEnd);
+    review_0055_ask(&mut s, a, |seq| Input::Pick { seq, id });
+    review_0055_ask(&mut s, a, |seq| Input::Drop { seq });
+    assert!(!rifle(&s, a));
+    assert_eq!(s.fig[a].secondary, weapons::PISTOL);
+}
+
+/// A knife of another make is not bought by one who is out, out of the
+/// yard, after the buying time or without the money for it; and no item
+/// past the three knives is anything.
+#[test]
+fn review_0055_a_knife_is_bought_only_by_one_who_may_buy() {
+    let (mut s, a, _, at) = review_0055_two_in_a_round();
+    let yard = s.fig[a].pos(s.t);
+    // Without the money, by a hundredth.
+    s.fig[a].money = 99;
+    review_0055_ask(&mut s, a, |seq| Input::Buy {
+        seq,
+        item: weapons::gear::BLADE + 1,
+    });
+    assert_eq!((s.fig[a].blade, s.fig[a].money), (0, 99));
+    // Out of the yard.
+    s.fig[a].money = 10_000;
+    s.place(a, at, 0);
+    if !s.the_map().may_buy(s.side(s.fig[a].team), at) {
+        review_0055_ask(&mut s, a, |seq| Input::Buy {
+            seq,
+            item: weapons::gear::BLADE + 2,
+        });
+        assert_eq!(s.fig[a].blade, 0, "out of the yard");
+    }
+    // Out.
+    s.place(a, yard, 0);
+    s.fig[a].alive = false;
+    review_0055_ask(&mut s, a, |seq| Input::Buy {
+        seq,
+        item: weapons::gear::BLADE + 2,
+    });
+    assert_eq!(s.fig[a].blade, 0, "out");
+    s.fig[a].alive = true;
+    // Past the knives, and the knife every figure has: nothing at all.
+    for item in (weapons::gear::BLADE + 4..=255).chain([weapons::gear::BLADE, 0, 11, 113]) {
+        assert_eq!(s.price(a, item), None, "{item}");
+        review_0055_ask(&mut s, a, |seq| Input::Buy { seq, item });
+    }
+    assert_eq!((s.fig[a].blade, s.fig[a].money), (0, 10_000));
+    // In the yard and in time it is bought.
+    review_0055_ask(&mut s, a, |seq| Input::Buy {
+        seq,
+        item: weapons::gear::BLADE + 2,
+    });
+    assert_eq!((s.fig[a].blade, s.fig[a].money), (2, 9_750));
+}
+
+/// The weapons a room has, carried and on the ground, and the rounds in
+/// them.
+fn review_0055_weapons(s: &State) -> (u32, u32) {
+    let (mut w, mut r) = (0u32, 0u32);
+    for f in s.fig.iter() {
+        for (slot, wid) in [f.primary, f.secondary].into_iter().enumerate() {
+            if wid != weapons::NONE {
+                w += 1;
+                r += u32::from(f.mag[slot]) + u32::from(f.spare[slot]);
+            }
+        }
+    }
+    for d in s.drops.iter().filter(|d| d.lies()) {
+        w += 1;
+        r += u32::from(d.mag) + u32::from(d.spare);
+    }
+    (w, r)
+}
+
+/// What is on the ground and in the figures' hands is whole: ids that
+/// are no two alike, weapons that are weapons, slots that hold what they
+/// are for, a hand on something carried, and no more rounds than a
+/// weapon holds.
+fn review_0055_whole(s: &State) {
+    let lying: Vec<&drops::Drop> = s.drops.iter().filter(|d| d.lies()).collect();
+    for (k, d) in lying.iter().enumerate() {
+        assert!(d.id != 0, "{d:?}");
+        assert!(
+            lying[k + 1..].iter().all(|e| e.id != d.id),
+            "two with id {}",
+            d.id
+        );
+        assert!(
+            d.weapon >= 1 && usize::from(d.weapon) < weapons::WEAPONS.len(),
+            "{d:?}"
+        );
+        let w = weapons::get(d.weapon);
+        assert!(d.mag <= w.magazine && d.spare <= w.spare, "{d:?}");
+    }
+    for (i, f) in s.fig.iter().enumerate() {
+        assert!(usize::from(f.blade) < weapons::blade::KINDS);
+        assert!(f.primary == weapons::NONE || weapons::get(f.primary).slot == Slot::Primary);
+        assert!(f.secondary == weapons::NONE || weapons::get(f.secondary).slot == Slot::Secondary);
+        for (slot, wid) in [f.primary, f.secondary].into_iter().enumerate() {
+            if wid != weapons::NONE {
+                let w = weapons::get(wid);
+                assert!(
+                    f.mag[slot] <= w.magazine && f.spare[slot] <= w.spare,
+                    "{i}: {f:?}"
+                );
+            }
+        }
+        if f.alive {
+            assert!(f.hand <= 5, "{i}");
+            assert!(
+                f.hand != 0 || f.primary != weapons::NONE,
+                "{i}: the long one in hand, none carried"
+            );
+            // (Finding 3: with neither gun, a throw or a new round puts the
+            // hand on the empty pistol slot; `review_0055_with_no_gun_the_hand_holds_the_knife`
+            // shows it. Set this to false when it is mended.)
+            const FINDING_3_OPEN: bool = false;
+            assert!(
+                f.hand != 1 || f.secondary != weapons::NONE || FINDING_3_OPEN,
+                "{i}: the pistol in hand, none carried"
+            );
+        }
+    }
+}
+
+/// Twenty thousand questions from four players, with drops and picks of
+/// any id, purchases of any item, moves, shots and figures put out:
+/// nothing panics; what lies and what is carried stays whole; a drop or
+/// a pick makes no weapon and no round and changes no money; and a
+/// weapon is only ever taken by one that stood within reach of it.
+#[test]
+fn review_0055_drops_and_picks_of_any_kind_make_no_weapon_and_no_rounds() {
+    let mut dice = Dice(55);
+    let mut taken = 0u32;
+    for game in [mode::OUT, mode::ZONES] {
+        let mut s = State::new();
+        s.open(dice.next());
+        let setup = Setup {
+            mode: game,
+            ..Setup::DEFAULT
+        };
+        let people: Vec<usize> = [b"Ett".as_slice(), b"Tva", b"Tre", b"Fyr"]
+            .iter()
+            .map(|n| s.join_with(n, Some(setup)).unwrap())
+            .collect();
+        let mut now = s.t;
+        for _ in 0..10_000 {
+            now += dice.between(1, 40);
+            s.advance(now);
+            review_0055_whole(&s);
+            let who = people[dice.below(people.len() as u64) as usize];
+            // Now and then one put out, so that something falls; or a
+            // player set down where something lies.
+            if dice.one_in(30) && s.phase == Phase::Play {
+                let j = dice.below(SLOTS as u64) as usize;
+                if s.fig[j].alive {
+                    s.put_out(j, who, weapons::PISTOL, false);
+                }
+            }
+            if dice.one_in(6) && s.fig[who].alive {
+                if let Some(d) = s.drops.iter().find(|d| d.lies()).copied() {
+                    let p = (d.p.0 + dice.between(-90_000, 90_000) as i32, d.p.1);
+                    if s.ground().fits(p, d.p.2, geo::STAND) {
+                        s.place(who, p, 0);
+                    }
+                }
+            }
+            let lying: Vec<u16> = s.drops.iter().filter(|d| d.lies()).map(|d| d.id).collect();
+            let seq = s.fig[who].ack.wrapping_add(1);
+            let input = match dice.below(10) {
+                0..=2 => Input::Pick {
+                    seq,
+                    id: if !lying.is_empty() && !dice.one_in(4) {
+                        lying[dice.below(lying.len() as u64) as usize]
+                    } else {
+                        dice.below(65_536) as u16
+                    },
+                },
+                3 | 4 => Input::Drop { seq },
+                5 => Input::Buy {
+                    seq,
+                    item: match dice.below(3) {
+                        0 => dice.below(256) as u8,
+                        1 => weapons::gear::BLADE + dice.below(6) as u8,
+                        _ => dice.below(12) as u8,
+                    },
+                },
+                6 => Input::Hand {
+                    seq,
+                    slot: dice.below(7) as u8,
+                },
+                7 => Input::Shot {
+                    seq,
+                    t: now - dice.between(0, 200),
+                    yaw: dice.below(65_536) as u16,
+                    pitch: dice.between(-3_000, 3_000) as i16,
+                    force: 0,
+                },
+                _ => Input::Move {
+                    seq,
+                    t: now - dice.between(0, 200),
+                    dir: dice.below(256) as u8,
+                    moving: !dice.one_in(4),
+                    walking: dice.one_in(4),
+                    duck: dice.one_in(5),
+                    jump: dice.one_in(5),
+                },
+            };
+            let before = review_0055_weapons(&s);
+            let money = s.fig[who].money;
+            let body = s.fig[who].body(s.t);
+            let had: Vec<drops::Drop> = s.drops.iter().filter(|d| d.lies()).copied().collect();
+            s.input(who, input);
+            review_0055_whole(&s);
+            if matches!(input, Input::Drop { .. } | Input::Pick { .. }) {
+                let after = review_0055_weapons(&s);
+                assert!(
+                    after.0 <= before.0 && after.1 <= before.1,
+                    "{input:?}: {before:?} -> {after:?}"
+                );
+                assert_eq!(s.fig[who].money, money);
+            }
+            if let Input::Pick { id, .. } = input {
+                if let Some(d) = had.iter().find(|d| d.id == id) {
+                    if !s.drops.iter().any(|e| e.lies() && e.id == id) {
+                        taken += 1;
+                        assert!(drops::within(body.p, body.z, d), "taken from afar: {d:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(taken > 50, "{taken} taken");
+}
+
+/// The fullest answer there can be with twelve weapons on the ground:
+/// ten players with the longest names, every grenade in the air, every
+/// cloud, the most happenings, the zone game. It still has room, and
+/// reads back.
+#[test]
+fn review_0055_the_fullest_view_with_weapons_on_the_ground_has_room() {
+    let mut s = State::new();
+    s.open(9);
+    let setup = Setup {
+        mode: mode::ZONES,
+        ..Setup::DEFAULT
+    };
+    let name = "ÅÄÖåäö".as_bytes();
+    assert_eq!(name.len(), NAME);
+    let mut me = 0;
+    for _ in 0..SLOTS {
+        if let Some(i) = s.join_with(name, Some(setup)) {
+            me = i;
+        }
+    }
+    s.advance(FREEZE + 3_000);
+    for k in 0..HAPS as u8 {
+        s.happened(hap::HIT, k, 1, 2, (3, 4, 5));
+    }
+    for (k, n) in s.nades.iter_mut().enumerate() {
+        *n = nade::Nade {
+            kind: nade::HE,
+            id: k as u16,
+            fuse: i64::MAX - 1,
+            ..nade::Nade::NONE
+        };
+    }
+    for c in s.clouds.iter_mut() {
+        c.until = s.t + 1;
+    }
+    for k in 0..drops::DROPS {
+        s.drops[k] = drops::Drop {
+            id: 60_000 + k as u16,
+            weapon: weapons::LMG,
+            mag: 100,
+            spare: 200,
+            by: k as u8,
+            t: s.t,
+            p: (i32::MIN, i32::MAX, -1),
+        };
+    }
+    for f in s.fig.iter_mut() {
+        f.nade_match = u16::MAX;
+        f.blade = 3;
+    }
+    let mut buf = [0u8; wire::MAX_VIEW];
+    let full = wire::write_view(&s, me as u8, &mut buf);
+    assert!(full > 0);
+    println!("the fullest answer: {full} of {} bytes", wire::MAX_VIEW);
+    assert!(full < wire::MAX_VIEW - 500, "{full}");
+    let w = wire::read_view(&buf[..full]).unwrap();
+    assert_eq!(w.n_drops, drops::DROPS);
+    assert_eq!(w.drops[11].p, (i32::MIN, i32::MAX, -1));
+}
+
+/// The readers take any bytes with weapons on the ground in the answer:
+/// an answer cut short anywhere is none, one that says more weapons than
+/// lie at most is none, and one with bytes changed is an answer or none;
+/// a question with a drop or a pick cut short or changed is read without
+/// a panic.
+#[test]
+fn review_0055_the_readers_take_any_bytes_with_weapons_on_the_ground() {
+    let (mut s, a, _, at) = review_0055_two_in_a_round();
+    for k in 0..drops::DROPS {
+        review_0055_lay(&mut s, 1 + (k % 10) as u8, (at.0 + k as i32, at.1, 0));
+    }
+    let mut buf = [0u8; wire::MAX_VIEW];
+    let n = wire::write_view(&s, a as u8, &mut buf);
+    assert_eq!(wire::read_view(&buf[..n]).unwrap().n_drops, drops::DROPS);
+    for cut in 0..n {
+        assert!(wire::read_view(&buf[..cut]).is_none(), "cut at {cut}");
+    }
+    // The count of weapons on the ground is the byte before the first
+    // one's id: 13 is too many.
+    let first = s.drops[0].id.to_le_bytes();
+    let at_count = (0..n - 2)
+        .find(|&k| buf[k] == drops::DROPS as u8 && buf[k + 1..k + 3] == first)
+        .expect("the count");
+    let mut b = buf[..n].to_vec();
+    b[at_count] = drops::DROPS as u8 + 1;
+    assert!(wire::read_view(&b).is_none());
+    let mut dice = Dice(0x55);
+    for _ in 0..20_000 {
+        let mut b = buf[..n].to_vec();
+        for _ in 0..1 + dice.below(4) {
+            let k = dice.below(n as u64) as usize;
+            b[k] = dice.below(256) as u8;
+        }
+        if let Some(w) = wire::read_view(&b) {
+            assert!(w.n_drops <= drops::DROPS);
+        }
+    }
+    // Questions.
+    let asked = [Input::Drop { seq: 1 }, Input::Pick { seq: 2, id: 0xBEEF }];
+    let mut q = [0u8; wire::MAX_ASK];
+    let m = wire::write_ask((1, 2), &asked, &mut q);
+    for cut in 0..m {
+        let mut got = Vec::new();
+        let _ = wire::read_ask(&q[..cut], |i| got.push(i));
+        assert!(got.len() <= 2);
+    }
+    for _ in 0..20_000 {
+        let len = dice.below(40) as usize;
+        let mut b: Vec<u8> = (0..len).map(|_| dice.below(256) as u8).collect();
+        if !b.is_empty() {
+            b[0] = q[0];
+        }
+        for k in (1..b.len()).step_by(4) {
+            if dice.one_in(2) {
+                b[k] = [wire::ask::DROP, wire::ask::PICK][dice.below(2) as usize];
+            }
+        }
+        let _ = wire::read_ask(&b, |i| s.input(a, i));
+    }
+    review_0055_whole(&s);
+}
+
+/// Finding 3. A figure that has dropped its pistol and has no long
+/// weapon holds the knife. A grenade it then throws puts its hand on the
+/// pistol's slot, which is empty, and so does a new round that finds it
+/// with a grenade in hand: it holds weapon `NONE`. The room strikes with
+/// it as with the knife; the page, which does the same after a throw
+/// (`Client::fire`), draws the last weapon's model for it (the hunting
+/// rifle) and names it "Kniv".
+#[test]
+fn review_0055_with_no_gun_the_hand_holds_the_knife() {
+    let (mut s, a, _, at) = review_0055_two_in_a_round();
+    s.place(a, at, 0);
+    assert_eq!(s.fig[a].primary, weapons::NONE);
+    review_0055_ask(&mut s, a, |seq| Input::Drop { seq });
+    assert_eq!((s.fig[a].secondary, s.fig[a].hand), (weapons::NONE, 2));
+    s.fig[a].nades = [1, 0, 0];
+    review_0055_ask(&mut s, a, |seq| Input::Hand {
+        seq,
+        slot: nade::SLOT,
+    });
+    s.advance(s.t + 1_000);
+    let t = s.t;
+    review_0055_ask(&mut s, a, |seq| Input::Shot {
+        seq,
+        t,
+        yaw: 0,
+        pitch: 0,
+        force: FORCE,
+    });
+    assert_eq!(s.fig[a].nades, [0, 0, 0], "thrown");
+    let mut wrong = Vec::new();
+    let f = s.fig[a];
+    if f.weapon() != weapons::KNIFE {
+        wrong.push(format!(
+            "after the throw: hand {}, weapon {}",
+            f.hand,
+            f.weapon()
+        ));
+    }
+    // The same when a round begins with a grenade in such a hand.
+    let (mut s, a, b, at) = review_0055_two_in_a_round();
+    s.place(a, at, 0);
+    review_0055_ask(&mut s, a, |seq| Input::Drop { seq });
+    s.fig[a].nades = [0, 0, 1];
+    review_0055_ask(&mut s, a, |seq| Input::Hand {
+        seq,
+        slot: nade::SLOT + 2,
+    });
+    s.put_out(b, a, weapons::PISTOL, false);
+    let round = s.round;
+    let mut now = s.t;
+    while s.round == round || s.phase != Phase::Freeze {
+        now += 500;
+        s.advance(now);
+    }
+    let f = s.fig[a];
+    assert!(f.alive && f.secondary == weapons::NONE);
+    if f.weapon() != weapons::KNIFE {
+        wrong.push(format!(
+            "a new round: hand {}, weapon {}",
+            f.hand,
+            f.weapon()
+        ));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Finding 4. The map test counts a gap as filled when anything stands
+/// in the floor plan of the gap, at any height: also the floor both
+/// things stand on. Asked that what fills the gap be there at the height
+/// the two share, it finds three narrow ways on two maps (and each again
+/// turned): containers 40 cm apart on two coupled wagons on Bangården, a
+/// 50 cm notch between the covered wagon and the box by the second
+/// track, and 1.2 m between the low wall and the stall's post on the
+/// square of Kvarteret.
+#[test]
+fn review_0055_no_slit_hides_behind_what_stands_under_it() {
+    use crate::geo::{STAND, STEP};
+    let narrowest = 15 * M / 10;
+    let (seam, low) = (M / 20, 125 * M / 100);
+    let over = |a0: i32, a1: i32, b0: i32, b1: i32| a0 < b1 && b0 < a1;
+    let apart = |a0: i32, a1: i32, b0: i32, b1: i32| {
+        if a1 <= b0 {
+            (b0 - a1, a1, b0)
+        } else if b1 <= a0 {
+            (a0 - b1, b1, a0)
+        } else {
+            (0, a0.max(b0), a1.min(b1))
+        }
+    };
+    let dm = |s: &Solid| {
+        let t = M / 10;
+        format!("({}, {}, {}, {})", s.x0 / t, s.y0 / t, s.x1 / t, s.y1 / t)
+    };
+    let mut bad = Vec::new();
+    for map in maps::MAPS.iter() {
+        let all: Vec<Solid> = map
+            .ground()
+            .all()
+            .filter(|s| s.z0 < STAND && s.z1 > STEP)
+            .collect();
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                let band = (a.z0.max(b.z0).max(0), a.z1.min(b.z1).min(STAND));
+                if band.0 >= band.1 || (a.z0 == 0 && a.z1 <= low && b.z0 == 0 && b.z1 <= low) {
+                    continue;
+                }
+                let (gx, x0, x1) = apart(a.x0, a.x1, b.x0, b.x1);
+                let (gy, y0, y1) = apart(a.y0, a.y1, b.y0, b.y1);
+                let g = gx.max(gy);
+                if g <= seam || g >= narrowest {
+                    continue;
+                }
+                // As the map test has it, and at the height the two share.
+                let filled = all.iter().any(|o| {
+                    o != a
+                        && o != b
+                        && over(o.z0, o.z1, band.0, band.1)
+                        && (o.x0 < x1 && x0 < o.x1 || x0 == x1 && o.x0 <= x0 && x0 <= o.x1)
+                        && (o.y0 < y1 && y0 < o.y1 || y0 == y1 && o.y0 <= y0 && y0 <= o.y1)
+                });
+                if !filled {
+                    bad.push(format!(
+                        "{}: {} | {} ({} cm, {:.2}..{:.2} m up)",
+                        map.name,
+                        dm(a),
+                        dm(b),
+                        g * 100 / M,
+                        f64::from(band.0) / f64::from(M),
+                        f64::from(band.1) / f64::from(M)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "too narrow:\n{}", bad.join("\n"));
+}
+
+/// Finding 6. Bangården's rounds of bots with thirty other chances than
+/// the test's (`examples/rounds.rs`, its third number): the test's
+/// bounds (`rounds_of_bots_last_a_while_and_either_side_wins`) hold for
+/// 28. With chance 16, 27 of 120 rounds are over within 15 s (24 is the
+/// bound); with 19 the middle round lasts 17.8 s (18 is the bound).
+#[test]
+fn review_0055_bangarden_s_rounds_with_thirty_chances() {
+    let mut bad = Vec::new();
+    for other in 0..30u64 {
+        let map = 3u8;
+        assert_eq!(maps::MAPS[usize::from(map)].name, "Bangården");
+        let s = sim::play(
+            Setup {
+                mode: mode::OUT,
+                map,
+                bots: 1,
+                fill: true,
+                takeover: true,
+            },
+            7 + u64::from(map) + 1000 * other,
+            120,
+        );
+        if s.median() < 18_000 || s.under(15_000) > 24 || s.by_time > 12 {
+            bad.push(format!(
+                "chance {other}: median {} ms, {} under 15 s",
+                s.median(),
+                s.under(15_000)
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// `nothing_on_a_map_hangs_in_the_air` asks of each thing that it is held
+/// at both ends by something; two things off the floor could hold each
+/// other. Here what holds must itself be held, back to the floor: on
+/// every map everything off the floor is.
+#[test]
+fn review_0055_everything_off_the_floor_is_held_from_the_floor() {
+    let over = |a0: i32, a1: i32, b0: i32, b1: i32| a0 < b1 && b0 < a1;
+    for map in maps::MAPS.iter() {
+        let all: Vec<Solid> = map.ground().all().collect();
+        let mut held: Vec<bool> = all.iter().map(|s| s.z0 <= 0).collect();
+        // Whether `s` is held between `lo` and `hi` along its longer
+        // side by something held, as the map test has it.
+        let held_at = |held: &[bool], s: &Solid, along_x: bool, lo: i32, hi: i32| {
+            all.iter().enumerate().any(|(k, o)| {
+                if o == s || !held[k] {
+                    return false;
+                }
+                let (ox0, ox1, oy0, oy1) = if along_x {
+                    (o.x0.max(lo), o.x1.min(hi), o.y0, o.y1)
+                } else {
+                    (o.x0, o.x1, o.y0.max(lo), o.y1.min(hi))
+                };
+                let (sx0, sx1, sy0, sy1) = if along_x {
+                    (lo, hi, s.y0, s.y1)
+                } else {
+                    (s.x0, s.x1, lo, hi)
+                };
+                let under = o.z0 < s.z1
+                    && o.z1 >= s.z0
+                    && ox0 < ox1
+                    && oy0 < oy1
+                    && over(sx0, sx1, ox0, ox1)
+                    && over(sy0, sy1, oy0, oy1);
+                let touch_x = (o.x1 == s.x0 || o.x0 == s.x1) && over(sy0, sy1, o.y0, o.y1);
+                let touch_y = (o.y1 == s.y0 || o.y0 == s.y1) && over(sx0, sx1, o.x0, o.x1);
+                under || (over(s.z0, s.z1, o.z0, o.z1) && (touch_x || touch_y))
+            })
+        };
+        loop {
+            let mut more = false;
+            for i in 0..all.len() {
+                if held[i] {
+                    continue;
+                }
+                let s = &all[i];
+                let along_x = s.x1 - s.x0 >= s.y1 - s.y0;
+                let (a0, a1) = if along_x { (s.x0, s.x1) } else { (s.y0, s.y1) };
+                let end = (a1 - a0).min(M);
+                if held_at(&held, s, along_x, a0, a0 + end)
+                    && held_at(&held, s, along_x, a1 - end, a1)
+                {
+                    held[i] = true;
+                    more = true;
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        let loose: Vec<&Solid> = all
+            .iter()
+            .zip(&held)
+            .filter(|(_, h)| !**h)
+            .map(|(s, _)| s)
+            .collect();
+        assert!(loose.is_empty(), "{}: {loose:?}", map.name);
+    }
+}

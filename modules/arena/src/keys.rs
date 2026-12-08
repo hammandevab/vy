@@ -163,7 +163,9 @@ impl Keys {
             for (j, code) in place.iter_mut().enumerate() {
                 let at = 2 + 4 * a + 2 * j;
                 let mut c = i32::from(u16::from_le_bytes([b[at], b[at + 1]]));
-                if acts == ACTS_BEFORE && a == act::FIRE && c == FIRE_BEFORE {
+                // (Only where a new game had it: a player who set F
+                // first keeps it to fire with; granskning 0055, fynd 8.)
+                if acts == ACTS_BEFORE && a == act::FIRE && j == 1 && c == FIRE_BEFORE {
                     c = NONE;
                 }
                 *code = if settable(c) && !seen.contains(&c) {

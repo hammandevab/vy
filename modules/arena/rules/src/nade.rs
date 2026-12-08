@@ -10,7 +10,7 @@
 use crate::geo::{isqrt, Ground, M};
 use crate::shot::{self, V};
 use crate::trig::{self, ONE};
-use crate::weapons::{self, NONE};
+use crate::weapons;
 use crate::{bot, hap, Phase, State, SLOTS};
 
 pub use crate::weapons::nade::*;
@@ -395,7 +395,7 @@ impl State {
         f.nades[usize::from(kind)] = 0;
         f.yaw = yaw;
         f.pitch = pitch;
-        f.hand = if f.primary != NONE { 0 } else { 1 };
+        f.hand = f.armed_hand();
         f.ready = now + i64::from(weapons::get(f.weapon()).draw);
         f.burst = 0;
         self.rewalk(i);

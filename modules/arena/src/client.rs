@@ -779,7 +779,8 @@ impl Client {
                             to: at,
                             since: now,
                         });
-                        let shot = crate::sound::cue::SHOT + usize::from(wid.min(6));
+                        let shot = crate::sound::cue::SHOT
+                            + usize::from(wid.min(weapons::WEAPONS.len() as u8 - 1));
                         self.cue(shot, Some(from), 1.0);
                         if h.b == NOBODY {
                             self.cue(crate::sound::cue::IMPACT, Some(at), 0.7);
@@ -1536,8 +1537,13 @@ impl Client {
             });
             self.cue(crate::sound::cue::THROW, None, 1.0);
             self.threw_at = now;
-            let long = self.me().is_some_and(|f| f.primary != weapons::NONE);
-            self.hand = if long { 0 } else { 1 };
+            // Back to the long weapon, the pistol, or with neither the
+            // knife (granskning 0055, fynd 3).
+            self.hand = match self.me() {
+                Some(f) if f.primary != weapons::NONE => 0,
+                Some(f) if f.secondary != weapons::NONE => 1,
+                _ => 2,
+            };
             self.ready = room + i64::from(weapons::get(self.weapon()).draw);
             self.moving_again(now);
             return true;
@@ -1624,7 +1630,11 @@ impl Client {
             });
             self.cue(crate::sound::cue::IMPACT, Some(to), 0.7);
         }
-        self.cue(crate::sound::cue::SHOT + usize::from(wid.min(6)), None, 1.0);
+        self.cue(
+            crate::sound::cue::SHOT + usize::from(wid.min(weapons::WEAPONS.len() as u8 - 1)),
+            None,
+            1.0,
+        );
         let throw = 1.0 + f32::from(w.kick) / 16.0;
         self.punch = (
             self.punch.0 + kick.0 as f32 * 0.08 * throw,

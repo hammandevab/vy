@@ -1128,7 +1128,7 @@ fn into_the_round(net: &mut Net, c: &mut Client) -> i64 {
 }
 
 fn is_shot(kind: usize) -> bool {
-    (crate::sound::cue::SHOT..crate::sound::cue::SHOT + 7).contains(&kind)
+    (crate::sound::cue::SHOT..crate::sound::cue::STEP).contains(&kind)
 }
 
 fn is_step(kind: usize) -> bool {
@@ -4138,7 +4138,7 @@ fn the_shop_sells_in_groups_and_shows_what_is_under_the_pointer() {
         let paths = ops.iter().filter(|o| matches!(o, Op::Path { .. })).count();
         let named = ops
             .iter()
-            .any(|o| matches!(o, Op::Text { text, .. } if text.contains("Kikarsikte")));
+            .any(|o| matches!(o, Op::Text { text, .. } if text.contains("kikarsikte")));
         h.ops.clear();
         (paths, named)
     });
@@ -4199,4 +4199,246 @@ fn every_weapon_and_knife_has_a_shape_and_a_picture() {
     }
     assert_eq!(crate::arms::knife(0), crate::arms::weapon(weapons::KNIFE));
     assert_ne!(crate::arms::knife(1), crate::arms::knife(2));
+}
+
+// ---- granskning 0055 (docs/reviews/0055-arena-5.md) -------------------------
+//
+// Written by the reviewer of PR 55, who did not write the page. A test
+// that is red on the branch as reviewed is ignored and names its finding.
+
+/// Finding 2. Each of the four new weapons has a shot of its own
+/// (`sound::make` 7 to 10), but the page plays the sound of weapon
+/// `wid.min(6)`, the heavy rifle's, for the player's own shots
+/// (`Client::pull_with`) and for everyone else's (`Client::happenings`):
+/// the new sounds are made and never heard.
+#[test]
+fn review_0055_each_new_weapon_is_heard_as_itself() {
+    use crate::sound::cue;
+    let mut heard = Vec::new();
+    for id in [
+        weapons::REVOLVER,
+        weapons::AUTO_RIFLE,
+        weapons::LMG,
+        weapons::HUNTER,
+    ] {
+        let mut net = Net::new(3);
+        let mut c = Client::new();
+        let mut now = into_the_round(&mut net, &mut c);
+        let me = net.slot;
+        let w = weapons::get(id);
+        let slot = arena_rules::drops::slot_of(id);
+        let f = &mut net.room.fig[me];
+        if slot == 0 {
+            f.primary = id;
+        } else {
+            f.secondary = id;
+        }
+        f.mag[slot] = w.magazine;
+        f.spare[slot] = w.spare;
+        now = net.round_trip(&mut c, now + 16);
+        c.take(now, slot as u8);
+        for _ in 0..30 {
+            now = net.round_trip(&mut c, now + 50);
+        }
+        c.cues.clear();
+        c.trigger(true);
+        assert!(c.fire(now), "{}", w.name);
+        c.trigger(false);
+        let shots: Vec<usize> = c
+            .cues
+            .iter()
+            .map(|q| q.kind)
+            .filter(|&k| k < cue::STEP)
+            .collect();
+        heard.push((w.name, shots));
+    }
+    for (name, shots) in &heard {
+        let id = weapons::WEAPONS
+            .iter()
+            .position(|w| w.name == *name)
+            .unwrap();
+        assert_eq!(shots, &[cue::SHOT + id], "{name}: {heard:?}");
+    }
+}
+
+/// Granskning 0052's test of the keys (`review_0052_the_keys_do_one_thing_each`)
+/// pressed 4 with the shop open: a key that takes a grenade outside it.
+/// Arena 5 has it press 3 and 2, which take no grenade anywhere. Its
+/// meaning, again: with the shop open 4, 5 and 6 pick a group and take
+/// nothing in hand.
+#[test]
+fn review_0055_in_the_shop_4_5_and_6_take_no_grenade() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    t.room().fig[me].money = 5_000;
+    t.room().fig[me].nades = [1, 1, 1];
+    t.frames(10);
+    assert!(t.page.client.may_buy());
+    let hand = t.page.client.hand;
+    t.key(crate::KEY_B);
+    assert!(t.page.shop);
+    for k in 3..6 {
+        t.key(crate::KEY_1 + k);
+        assert_eq!(t.page.shop_group, Some(k as usize));
+        t.key(crate::KEY_0);
+        t.frames(10);
+        let f = t.room().fig[me];
+        assert_eq!(f.nade_in_hand(), None, "{}", k + 1);
+        assert_eq!(t.page.client.hand, hand, "{}", k + 1);
+        assert_eq!(f.money, 5_000);
+    }
+}
+
+/// A weapon on the ground at the figure's feet that the room does not
+/// give (here: no answers come at all) is asked for again after a while,
+/// not in every frame: over three seconds of frames, at most six times.
+#[test]
+fn review_0055_the_page_asks_for_a_weapon_by_itself_now_and_then() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    let me = net.slot;
+    let at = net.room.fig[me].body(net.room.t);
+    net.room.drops = [arena_rules::drops::Drop::NONE; arena_rules::drops::DROPS];
+    net.room.drops[0] = arena_rules::drops::Drop {
+        id: 7,
+        weapon: weapons::RIFLE,
+        mag: 30,
+        spare: 90,
+        by: 9,
+        t: net.room.t,
+        p: (at.p.0, at.p.1, at.z),
+    };
+    now = net.round_trip(&mut c, now + 16);
+    assert_eq!(c.drop_near(now), Some((0, true)));
+    // (Nothing is answered, so what was asked is asked again in every
+    // question: each pick is counted once, by its number.)
+    let mut asked: Vec<u16> = Vec::new();
+    for _ in 0..180 {
+        now += 16;
+        c.pick_by_itself(now);
+        let mut q = [0u8; wire::MAX_ASK];
+        let n = c.ask(now, &mut q);
+        let _ = wire::read_ask(&q[..n], |i| {
+            if let Input::Pick { seq, .. } = i {
+                if !asked.contains(&seq) {
+                    asked.push(seq);
+                }
+            }
+        });
+    }
+    assert!((1..=6).contains(&asked.len()), "{asked:?}");
+}
+
+/// Running over a weapon on the ground, straight over it or passing it
+/// a little to the side, the page asks for it and the room gives it: as
+/// the room's rule and the page's agree on where the figure is.
+#[test]
+fn review_0055_a_weapon_run_over_is_taken() {
+    let mut missed = Vec::new();
+    for side in [0, 30, 60, 90] {
+        let mut net = Net::new(3);
+        let mut c = Client::new();
+        let mut now = into_the_round(&mut net, &mut c);
+        let me = net.slot;
+        let ground = net.room.ground();
+        let open =
+            |p: (i32, i32)| ground.fits(p, 0, arena_rules::geo::STAND) && ground.support(p, 0) == 0;
+        // Level open ground, eight metres along x and a metre and a half
+        // to each side.
+        let start = (-25..25)
+            .flat_map(|y| (-25..25).map(move |x| (x * M, y * M)))
+            .find(|&p| (0..=16).all(|k| (-3..=3).all(|j| open((p.0 + k * M / 2, p.1 + j * M / 2)))))
+            .expect("open ground");
+        net.room.place(me, start, 16_384);
+        net.room.fig[me].primary = weapons::NONE;
+        net.room.drops = [arena_rules::drops::Drop::NONE; arena_rules::drops::DROPS];
+        net.room.drops[0] = arena_rules::drops::Drop {
+            id: 99,
+            weapon: weapons::SMG,
+            mag: 30,
+            spare: 60,
+            by: 8,
+            t: net.room.t,
+            p: (start.0 + 4 * M, start.1 + side * M / 100, 0),
+        };
+        now = net.round_trip(&mut c, now + 16);
+        now = net.round_trip(&mut c, now + 16);
+        c.yaw = 16_384.0;
+        // Forward at a run, a frame every 16 ms and a question every
+        // third, for two seconds.
+        for k in 0..125 {
+            now += 16;
+            c.keys(now, (1, 0), false, false, false);
+            c.pick_by_itself(now);
+            if k % 3 == 0 {
+                now = net.round_trip(&mut c, now);
+            }
+        }
+        now = net.round_trip(&mut c, now + 16);
+        let _ = net.round_trip(&mut c, now + 16);
+        let ran = net.room.fig[me].pos(net.room.t).0 - start.0;
+        assert!(ran > 6 * M, "ran {} m", ran / M);
+        if net.room.fig[me].primary != weapons::SMG {
+            missed.push(side);
+        }
+    }
+    assert!(missed.is_empty(), "passing at {missed:?} cm to the side");
+}
+
+/// Finding 7. The shop is to stand under the line in the middle of the
+/// screen ("Rundan börjar om ..."), so that the time left to buy is
+/// seen. From 768 pixels high it does; in 1280 x 720 it covers two
+/// thirds of the line.
+#[test]
+fn review_0055_the_shop_stands_under_the_line_from_720_high() {
+    let mut over = Vec::new();
+    for (w, h) in [
+        (1280.0f32, 720.0f32),
+        (1366.0, 768.0),
+        (1280.0, 800.0),
+        (1920.0, 1080.0),
+    ] {
+        let l = crate::shop::layout(w, h, |ph| crate::shop_top(h, ph));
+        // The line is 36 high at a quarter of the way down, and more.
+        let line_end = h * 0.26 + 36.0;
+        if l.panel.y < line_end {
+            over.push(format!(
+                "{w} x {h}: the shop's top at {}, the line to {line_end}",
+                l.panel.y
+            ));
+        }
+        assert!(l.panel.y + l.panel.h <= h, "{w} x {h}");
+    }
+    assert!(over.is_empty(), "{over:#?}");
+}
+
+/// Finding 8. Keys kept before Arena 5 with F as the first key that
+/// fires, set so by the player (here with the left button second): after
+/// Arena 5 F looks the weapon over instead. Only the second key of the
+/// fire, which a new game had as F, was meant to move (`Keys::read`);
+/// with F alone set to fire, nothing fires.
+#[test]
+fn review_0055_a_fire_key_set_by_the_player_is_kept() {
+    use crate::keys::{act, Keys, MOUSE, NONE};
+    let mut set = Keys::new().set;
+    set[act::FIRE] = [0x09, MOUSE + 1];
+    let mut b = alloc::vec![1u8, 20];
+    for place in &set[..20] {
+        for code in place {
+            b.extend_from_slice(&(*code as u16).to_le_bytes());
+        }
+    }
+    mock::reset();
+    mock::with(|h| {
+        h.caps.storage = true;
+        h.state.insert(b"arena-keys".to_vec(), b.clone());
+    });
+    let k = Keys::load();
+    assert_eq!(k.act_of(0x09), Some(act::FIRE), "{:?}", k.set[act::FIRE]);
+    let _ = NONE;
 }
