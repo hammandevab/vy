@@ -10,4 +10,4 @@ description = "Arena's room module: the rules behind the six exports a room serv
 crate-type = ["cdylib"]
 
 [dependencies]
-arena-rules = { path = "../rules" }
+arena-rules = { path = "../rules", features = ["fine"] }

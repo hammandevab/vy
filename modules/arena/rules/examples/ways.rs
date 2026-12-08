@@ -37,8 +37,10 @@ fn main() {
     }
     let mut back_start = vec![0u16];
     let mut back_flat = Vec::new();
-    for b in &back {
+    let mut back_len = Vec::new();
+    for (k, b) in back.iter().enumerate() {
         back_flat.extend(b.iter().copied());
+        back_len.extend(b.iter().map(|&j| ways::length(at[usize::from(j)], at[k])));
         back_start.push(back_flat.len() as u16);
     }
     let list = |v: &[u16]| {
@@ -64,7 +66,11 @@ fn main() {
     println!("use crate::ways::Ways;");
     println!();
     println!("const AT: [Spot; {}] = [\n{}\n];", at.len(), spots(&at));
-    println!("const START: [u16; {}] = [\n{}\n];", start.len(), list(&start));
+    println!(
+        "const START: [u16; {}] = [\n{}\n];",
+        start.len(),
+        list(&start)
+    );
     println!("const TO: [u16; {}] = [\n{}\n];", flat.len(), list(&flat));
     println!(
         "const BACK_START: [u16; {}] = [\n{}\n];",
@@ -76,6 +82,11 @@ fn main() {
         back_flat.len(),
         list(&back_flat)
     );
+    println!(
+        "const BACK_LEN: [u16; {}] = [\n{}\n];",
+        back_len.len(),
+        list(&back_len)
+    );
     println!();
     println!("pub const BYN_WAYS: Ways = Ways {{");
     println!("    at: &AT,");
@@ -83,5 +94,6 @@ fn main() {
     println!("    to: &TO,");
     println!("    back_start: &BACK_START,");
     println!("    back: &BACK,");
+    println!("    back_len: &BACK_LEN,");
     println!("}};");
 }

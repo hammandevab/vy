@@ -23,6 +23,13 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# The room module runs on a server, where what a call costs counts and
+# the size of the module hardly does: `tools/build_modules.sh` builds it
+# with this profile, for speed (a fifth less fuel than for size).
+[profile.room]
+inherits = "release"
+opt-level = 3
+
 [profile.dev]
 panic = "abort"
 

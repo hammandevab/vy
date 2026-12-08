@@ -691,7 +691,13 @@ impl Client {
                 } else {
                     f.team()
                 };
-                self.yaw = f64::from(self.map().facing(side));
+                // Where everyone is on their own, each wakes facing its
+                // own way: the room's.
+                self.yaw = if self.world.setup.mode == mode::LAST {
+                    f64::from(f.yaw)
+                } else {
+                    f64::from(self.map().facing(side))
+                };
                 self.pitch = 0.0;
             }
             self.punch = (0.0, 0.0);
@@ -768,12 +774,22 @@ impl Client {
                 .map(|f| String::from(f.name()))
                 .unwrap_or_default()
         };
-        let team = |i: u8| w.fig.get(usize::from(i)).map_or(0, |f| f.team());
+        // Where everyone is on their own, the player is of one colour and
+        // everyone else of the other.
+        let alone = w.setup.mode == mode::LAST;
+        let you = self.you;
+        let team = |i: u8| {
+            if alone {
+                u8::from(i != you)
+            } else {
+                w.fig.get(usize::from(i)).map_or(0, |f| f.team())
+            }
+        };
         let (assist, flash) = (out::assist(h.at.2), out::flash(h.at.2));
         let helper = |i: u8| (usize::from(i) < SLOTS).then(|| (name(i), team(i)));
-        let you = self.you;
         Feed {
-            by: name(h.a),
+            // Put out by the ring (or its own grenade): nobody put it out.
+            by: if h.a == h.b { String::new() } else { name(h.a) },
             by_team: team(h.a),
             out: name(h.b),
             out_team: team(h.b),
@@ -868,7 +884,9 @@ impl Client {
                     let how = out::how(h.at.2);
                     let (assist, flash) = (out::assist(h.at.2), out::flash(h.at.2));
                     self.feed.push(self.feed_of(&h, now));
-                    if h.b == self.you {
+                    if h.b == self.you && h.c == weapons::STORM {
+                        self.message = Some((String::from("Ringen slog ut dig"), now));
+                    } else if h.b == self.you {
                         let by = name(h.a);
                         self.message = Some((format!("{by} slog ut dig"), now));
                     } else if h.a == self.you {
@@ -891,6 +909,32 @@ impl Client {
                         let out = name(h.b);
                         self.message = Some((format!("Assist: {out} är ute"), now));
                     }
+                }
+                hap::ROUND if self.world.setup.mode == mode::LAST => {
+                    // The last one standing: the winner, by its place.
+                    self.mvp = (usize::from(h.a) < SLOTS).then_some(h.a);
+                    let won = h.a == self.you;
+                    if self.me().is_some() {
+                        let kind = if won {
+                            crate::sound::cue::WON
+                        } else {
+                            crate::sound::cue::LOST
+                        };
+                        self.cue(kind, None, 1.0);
+                    }
+                    let name = w
+                        .fig
+                        .get(usize::from(h.a))
+                        .map(|f| String::from(f.name()))
+                        .unwrap_or_default();
+                    let text = if won {
+                        String::from("Du är sist kvar!")
+                    } else if usize::from(h.a) < SLOTS {
+                        format!("{name} är sist kvar")
+                    } else {
+                        String::from("Ingen står kvar")
+                    };
+                    self.message = Some((text, now));
                 }
                 hap::ROUND => {
                     self.mvp = (usize::from(h.c) < SLOTS).then_some(h.c);
@@ -921,6 +965,7 @@ impl Client {
                     };
                     self.message = Some((text, now));
                 }
+                hap::MATCH if self.world.setup.mode == mode::LAST => {}
                 hap::MATCH => {
                     let text = match h.a {
                         0 | 1 => format!("{} vann matchen", TEAMS[usize::from(h.a)]),
@@ -1327,7 +1372,7 @@ impl Client {
     // ---- where things are --------------------------------------------------
 
     /// The body figure `i` is at the room's `at` by its course.
-    fn course_body(&self, i: usize, at: i64) -> Body {
+    pub(crate) fn course_body(&self, i: usize, at: i64) -> Body {
         let c = self.world.fig[i].course;
         self.ground().walk(c.b, &c.w, (at - c.t).max(0))
     }
@@ -1750,9 +1795,11 @@ impl Client {
             return None;
         }
         let team = me.team();
+        // Where everyone is on their own, any who stands.
+        let anyone = self.world.setup.mode == mode::LAST;
         let stands = |j: usize| {
             let f = &self.world.fig[j];
-            j != usize::from(self.you) && f.present && f.alive() && f.team() == team
+            j != usize::from(self.you) && f.present && f.alive() && (anyone || f.team() == team)
         };
         let k = usize::from(self.follow);
         if k < SLOTS && stands(k) {
@@ -1771,9 +1818,13 @@ impl Client {
         let Some(me) = self.me().copied() else {
             return;
         };
+        let anyone = self.world.setup.mode == mode::LAST;
         let stands = |j: usize| {
             let f = &self.world.fig[j];
-            j != usize::from(self.you) && f.present && f.alive() && f.team() == me.team()
+            j != usize::from(self.you)
+                && f.present
+                && f.alive()
+                && (anyone || f.team() == me.team())
         };
         let next = (1..SLOTS)
             .map(|d| {
@@ -1792,7 +1843,9 @@ impl Client {
     /// of the team, in a room that allows it, while the round is on.
     pub fn may_take_over(&self) -> Option<usize> {
         let j = self.followed()?;
-        let allowed = self.world.setup.takeover && self.world.phase == Phase::Play;
+        let allowed = self.world.setup.takeover
+            && self.world.setup.mode != mode::LAST
+            && self.world.phase == Phase::Play;
         (allowed && crate::three::is_bot(self, j)).then_some(j)
     }
 
@@ -1943,12 +1996,29 @@ impl Client {
             return None;
         }
         let b = self.my_body(self.room_now(now));
+        let w = &self.world;
+        // Gear (where everyone is on their own) is taken only when the
+        // figure has none of it, and never in exchange.
+        let wants = |d: &arena_rules::drops::Drop| {
+            if d.weapon == weapons::gear::VEST_HELMET {
+                f.armour < 100 || !f.has(flag::HELMET)
+            } else {
+                let k = usize::from(d.weapon.wrapping_sub(weapons::gear::NADE));
+                w.mine.nades.get(k).is_some_and(|&n| n == 0)
+            }
+        };
         let empty = |d: &arena_rules::drops::Drop| {
+            if arena_rules::drops::is_gear(d.weapon) {
+                return wants(d);
+            }
             let slot = arena_rules::drops::slot_of(d.weapon);
             (if slot == 0 { f.primary } else { f.secondary }) == weapons::NONE
         };
-        let w = &self.world;
-        let near = |k: &usize| arena_rules::drops::within(b.p, b.z, &w.drops[*k]);
+        let near = |k: &usize| {
+            let d = &w.drops[*k];
+            arena_rules::drops::within(b.p, b.z, d)
+                && (!arena_rules::drops::is_gear(d.weapon) || wants(d))
+        };
         // One for an empty slot first; else the nearest.
         (0..w.n_drops)
             .filter(near)

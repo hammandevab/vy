@@ -51,6 +51,8 @@ mod tests4;
 mod tests5;
 #[cfg(test)]
 mod tests6;
+#[cfg(test)]
+mod tests7;
 
 use geo::{Body, Ground, Want, M, P};
 use maps::Map;
@@ -273,6 +275,15 @@ pub struct Mind {
     /// Where everyone is on their own: the place of the map's ways it is
     /// going to when it has nothing better to do (`ways::Ways`).
     pub way: u16,
+    /// The spot it last went to by the ways, and the place of the ways
+    /// nearest that spot (`u16::MAX` none yet): the same spot asks for
+    /// no search of the places again.
+    pub aim: (i32, i32, i32),
+    pub aim_place: u16,
+    /// The place of the ways it is making for (`u16::MAX` none), and one
+    /// it got stuck making for, passed over until it is at a place.
+    pub heading: u16,
+    pub avoid: u16,
 }
 
 impl Mind {
@@ -292,6 +303,10 @@ impl Mind {
         zone: 0,
         post: 0,
         way: 0,
+        aim: (0, 0, 0),
+        aim_place: u16::MAX,
+        heading: u16::MAX,
+        avoid: u16::MAX,
     };
 }
 
@@ -1163,8 +1178,14 @@ impl State {
     /// for setting a scene, in the tests and in the moments the page's
     /// conformance cases are made of (`examples/moment.rs`).
     pub fn place(&mut self, i: usize, p: P, yaw: u16) {
+        self.place_on(i, p, self.the_map().spawn_z, yaw);
+    }
+
+    /// The same on what is under `p` at the height `z` or lower: on a
+    /// floor of a house, say.
+    pub fn place_on(&mut self, i: usize, p: P, z: i32, yaw: u16) {
         let now = self.t;
-        let b = self.ground().stand(p, self.the_map().spawn_z);
+        let b = self.ground().stand(p, z);
         let f = &mut self.fig[i];
         f.b = b;
         f.t = now;
@@ -1342,7 +1363,7 @@ impl State {
             let yaw = trig::yaw_of(-i64::from(w.0), -i64::from(w.1));
             self.place(i, (w.0, w.1), yaw);
             if self.fig[i].bot {
-                let ways = map.ways.len().max(1) as u32;
+                let ways = ways::of(self.map).len().max(1) as u32;
                 let think = now + 200 + i64::from(self.below(600));
                 let way = self.below(ways) as u16;
                 let m = &mut self.fig[i].mind;
@@ -2166,6 +2187,10 @@ impl State {
 
     /// What `item` costs figure `i`, or `None` when it cannot have it.
     pub fn price(&self, i: usize, item: u8) -> Option<u16> {
+        // Where everyone is on their own nothing is bought.
+        if self.alone() {
+            return None;
+        }
         let f = &self.fig[i];
         match item {
             gear::VEST => (f.armour < FULL).then_some(gear::VEST_PRICE),
@@ -2330,11 +2355,7 @@ impl State {
     /// it has put out and taken) stays its own. Only while the room
     /// allows it (`Setup::takeover`) and a round is played.
     fn take_over(&mut self, i: usize, j: usize) {
-        if !self.setup.takeover
-            || self.alone()
-            || self.phase != Phase::Play
-            || i == j
-            || j >= SLOTS
+        if !self.setup.takeover || self.alone() || self.phase != Phase::Play || i == j || j >= SLOTS
         {
             return;
         }
@@ -2462,10 +2483,7 @@ impl State {
         let map = self.the_map();
         if self.alone() && !map.wake.is_empty() {
             let w = map.wake[(i * 7) % map.wake.len()];
-            (
-                (w.0, w.1),
-                trig::yaw_of(-i64::from(w.0), -i64::from(w.1)),
-            )
+            ((w.0, w.1), trig::yaw_of(-i64::from(w.0), -i64::from(w.1)))
         } else {
             let side = self.side(self.fig[i].team);
             (map.spawn(side, i / 2), map.facing(side))

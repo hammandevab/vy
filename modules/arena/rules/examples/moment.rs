@@ -14,7 +14,11 @@
 //! `smoke` the player buys a smoke grenade and throws it straight ahead
 //! as the round begins, or with `smoke:<yaw>` that way (65 536 to a
 //! turn). With `at:<x>,<y>,<yaw>` the player has been stood at that
-//! place (in tenths of a metre) facing that way, at the moment itself.
+//! place (in tenths of a metre) facing that way, at the moment itself,
+//! and with `at:<x>,<y>,<yaw>,<z>` on the floor that far up (a floor of a
+//! house, the lookout of the tower); and stands, whatever befell it. On
+//! a map of the game where the last one standing wins (`map:6`, Byn) the
+//! room plays that game.
 //! With `scope` the player has the long rifle, with its scope up; with
 //! `heavy` the heavy pistol in hand. With `out` the player has been put
 //! out at the moment, and the eye follows the team.
@@ -50,7 +54,9 @@ fn main() {
         .find_map(|a| a.strip_prefix("map:").and_then(|k| k.parse::<u8>().ok()));
     let setup = match map {
         Some(k) => Some(Setup {
-            mode: if has("zones") || !maps::get(k).plays(mode::OUT) {
+            mode: if maps::get(k).plays(mode::LAST) {
+                mode::LAST
+            } else if has("zones") || !maps::get(k).plays(mode::OUT) {
                 mode::ZONES
             } else {
                 mode::OUT
@@ -137,8 +143,17 @@ fn main() {
     room.advance(at);
     if let Some(place) = args.iter().skip(2).find_map(|a| a.strip_prefix("at:")) {
         let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
-        if let [x, y, yaw] = n[..] {
-            room.place(slot, (x * 6_400, y * 6_400), yaw as u16);
+        // A fourth number: the height, in tenths of a metre, of the floor
+        // it stands on. One stood somewhere stands, whatever befell it.
+        let (x, y, yaw, z) = match n[..] {
+            [x, y, yaw] => (x, y, yaw, 0),
+            [x, y, yaw, z] => (x, y, yaw, z),
+            _ => (0, 0, 0, 0),
+        };
+        if n.len() >= 3 {
+            room.fig[slot].alive = true;
+            room.fig[slot].hp = 100;
+            room.place_on(slot, (x * 6_400, y * 6_400), z * 6_400, yaw as u16);
         }
     }
     if has("scope") {

@@ -388,6 +388,74 @@ house_plaster = house(plaster, (236, 232, 222), (74, 110, 96), (196, 186, 168))
 house_brick = house(brick, (232, 228, 220), None, (188, 180, 166))
 
 
+# ---- the village: grass, branches, hay, rock --------------------------------
+
+def grass(u, v, x, y):
+    # Short grass, its blades in tufts of greens and yellows, a little
+    # earth between, and clover in patches.
+    n = fbm(u, v, 8, 5, 161)
+    patch = fbm(u, v, 4, 3, 163)
+    c = mix((76, 112, 46), (110, 138, 58), n)
+    c = mix(c, (128, 132, 70), max(0.0, patch - 0.58) * 1.8)
+    blade = rnd(x, y, 165)
+    if blade > 0.9:
+        c = mul(c, 1.22)
+    elif blade < 0.1:
+        c = mul(c, 0.72)
+    earth = fbm(u, v, 16, 3, 167)
+    if earth > 0.7:
+        c = mix(c, (104, 86, 58), (earth - 0.7) * 2.2)
+    clover = fbm(u, v, 32, 2, 169)
+    if clover > 0.74 and rnd(x // 3, y // 3, 171) > 0.6:
+        c = mix(c, (60, 104, 44), 0.6)
+    return c
+
+
+def leaves(u, v, x, y):
+    # Needles of a fir in layers, dark below and lighter at the tips.
+    n = fbm(u, v, 8, 4, 181)
+    tip = 0.5 + 0.5 * math.sin((u * 24 + 2.4 * fbm(u, v, 4, 2, 183)) * 2 * math.pi)
+    c = mix((26, 58, 34), (58, 98, 52), 0.55 * n + 0.45 * tip)
+    if rnd(x, y, 185) > 0.93:
+        c = mul(c, 1.3)
+    shade = fbm(u, v, 4, 3, 187)
+    if shade > 0.62:
+        c = mul(c, 1 - (shade - 0.62) * 1.2)
+    return c
+
+
+def hay(u, v, x, y):
+    # A bale: straw along u, a lighter and a darker tone, the twine twice
+    # across.
+    straw = 0.5 + 0.5 * math.sin((v * 160 + 6 * fbm(u * 0.2, v, 8, 3, 191)) * math.pi)
+    n = fbm(u, v, 16, 3, 193)
+    c = mix((176, 148, 84), (214, 186, 112), 0.6 * straw + 0.4 * n)
+    if rnd(x, y, 195) > 0.96:
+        c = mul(c, 0.78)
+    for tx in (64, 192):
+        if abs(x - tx) < 3:
+            c = mul((96, 74, 46), 0.9 + 0.2 * fbm(u, v, 32, 2, 197))
+    return c
+
+
+def rock(u, v, x, y):
+    # Grey granite, cracked in plates, lichen in places.
+    n = fbm(u, v, 8, 5, 201)
+    c = mul((132, 130, 124), 0.74 + 0.4 * n)
+    grain = rnd(x, y, 203)
+    if grain > 0.9:
+        c = mul(c, 1.18)
+    elif grain < 0.08:
+        c = mul(c, 0.8)
+    cr = fbm(u, v, 4, 3, 205)
+    if abs(cr - 0.5) < 0.008:
+        c = mul(c, 0.5)
+    lichen = fbm(u, v, 8, 4, 207)
+    if lichen > 0.68:
+        c = mix(c, (150, 156, 96), min(1.0, (lichen - 0.68) * 3))
+    return c
+
+
 IMAGES = [
     ("asphalt.png", asphalt),
     ("cobble.png", cobble),
@@ -406,6 +474,10 @@ IMAGES = [
     ("paving.png", paving),
     ("house_plaster.png", house_plaster),
     ("house_brick.png", house_brick),
+    ("grass.png", grass),
+    ("leaves.png", leaves),
+    ("hay.png", hay),
+    ("rock.png", rock),
 ]
 
 if __name__ == "__main__":

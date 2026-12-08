@@ -174,7 +174,15 @@ impl Free {
     const fn ob(self, a: At, x0: i32, y0: i32, x1: i32, y1: i32, z0: i32, z1: i32, l: u8) -> Free {
         let (ax, ay) = a.pt(x0, y0);
         let (bx, by) = a.pt(x1, y1);
-        self.o(min(ax, bx), min(ay, by), max(ax, bx), max(ay, by), z0, z1, l)
+        self.o(
+            min(ax, bx),
+            min(ay, by),
+            max(ax, bx),
+            max(ay, by),
+            z0,
+            z1,
+            l,
+        )
     }
 
     /// A place of the building at `a` that a walk may lead to, its feet
@@ -311,8 +319,28 @@ impl Free {
     const fn house(self, a: At, w: u8) -> Free {
         self
             // The ground floor.
-            .wall_x(a, -45, 45, -55, -52, 0, 56, &[window(-35, 0), DOOR, window(23, 0)], w)
-            .wall_x(a, -45, 45, 52, 55, 0, 56, &[window(-30, 0), window(0, 0)], w)
+            .wall_x(
+                a,
+                -45,
+                45,
+                -55,
+                -52,
+                0,
+                56,
+                &[window(-35, 0), DOOR, window(23, 0)],
+                w,
+            )
+            .wall_x(
+                a,
+                -45,
+                45,
+                52,
+                55,
+                0,
+                56,
+                &[window(-30, 0), window(0, 0)],
+                w,
+            )
             .wall_y(a, -52, 52, -45, -42, 0, 56, &[window(-6, 0)], w)
             .wall_y(a, -52, 52, 42, 45, 0, 56, &[window(-6, 0)], w)
             // The floor above, open over the stair.
@@ -338,7 +366,17 @@ impl Free {
                 &[window(-35, 60), window(-6, 60), window(23, 60)],
                 w,
             )
-            .wall_x(a, -45, 45, 52, 55, 60, 116, &[window(-30, 60), window(0, 60)], w)
+            .wall_x(
+                a,
+                -45,
+                45,
+                52,
+                55,
+                60,
+                116,
+                &[window(-30, 60), window(0, 60)],
+                w,
+            )
             .wall_y(a, -52, 52, -45, -42, 60, 116, &[window(-6, 60)], w)
             .wall_y(a, -52, 52, 42, 45, 60, 116, &[window(-6, 60)], w)
             .ob(a, -45, -55, 45, 55, 116, 120, ROOF)
@@ -362,17 +400,27 @@ impl Free {
 
     /// A cottage, 7 by 8 metres, of one storey: its door towards −y.
     const fn cottage(self, a: At, w: u8) -> Free {
-        self.wall_x(a, -35, 35, -40, -37, 0, 56, &[window(-25, 0), DOOR, window(13, 0)], w)
-            .wall_x(a, -35, 35, 37, 40, 0, 56, &[window(-6, 0)], w)
-            .wall_y(a, -37, 37, -35, -32, 0, 56, &[window(-6, 0)], w)
-            .wall_y(a, -37, 37, 32, 35, 0, 56, &[window(-6, 0)], w)
-            .ob(a, -35, -40, 35, 40, 56, 60, ROOF)
-            .ob(a, -32, 27, -22, 37, 0, 16, CRATE)
-            .mark(a, 0, -56, 0)
-            .mark(a, 0, -25, 0)
-            .mark(a, 5, 10, 0)
-            .cache(a, -27, 32, 16, false)
-            .cache(a, 18, 18, 0, false)
+        self.wall_x(
+            a,
+            -35,
+            35,
+            -40,
+            -37,
+            0,
+            56,
+            &[window(-25, 0), DOOR, window(13, 0)],
+            w,
+        )
+        .wall_x(a, -35, 35, 37, 40, 0, 56, &[window(-6, 0)], w)
+        .wall_y(a, -37, 37, -35, -32, 0, 56, &[window(-6, 0)], w)
+        .wall_y(a, -37, 37, 32, 35, 0, 56, &[window(-6, 0)], w)
+        .ob(a, -35, -40, 35, 40, 56, 60, ROOF)
+        .ob(a, -32, 27, -22, 37, 0, 16, CRATE)
+        .mark(a, 0, -56, 0)
+        .mark(a, 0, -25, 0)
+        .mark(a, 5, 10, 0)
+        .cache(a, -27, 32, 16, false)
+        .cache(a, 18, 18, 0, false)
     }
 
     /// A bell tower, 6 by 8 metres, of three floors and a lookout nine
@@ -477,11 +525,21 @@ impl Free {
 
     /// A warehouse, 16 by 22 metres and five high: a wide door towards
     /// −y and a narrow one towards +x, containers inside along its walls,
-    /// one with a crate before it to climb by.
+    /// one with a crate before it to climb by (with a jump: no bot does).
     const fn warehouse(self, a: At) -> Free {
         let w = CONCRETE;
         self.wall_x(a, -80, 80, -110, -107, 0, 100, &[(-20, 20, 0, 80)], w)
-            .wall_x(a, -80, 80, 107, 110, 0, 100, &[(-50, -20, 60, 80), (20, 50, 60, 80)], w)
+            .wall_x(
+                a,
+                -80,
+                80,
+                107,
+                110,
+                0,
+                100,
+                &[(-50, -20, 60, 80), (20, 50, 60, 80)],
+                w,
+            )
             .wall_y(a, -107, 107, -80, -77, 0, 100, &[(-30, 0, 60, 80)], w)
             .wall_y(a, -107, 107, 77, 80, 0, 100, &[DOOR], w)
             .ob(a, -80, -110, 80, 110, 100, 104, METAL)
@@ -497,7 +555,7 @@ impl Free {
             .mark(a, 0, 80, 0)
             .cache(a, -30, -60, 0, false)
             .cache(a, 30, 60, 0, false)
-            .cache(a, -64, 80, 52, true)
+            .cache(a, -40, 75, 0, true)
     }
 
     /// A rock to climb, 14 by 10 metres: a shelf a metre and a half up
@@ -598,19 +656,22 @@ pub const BYN: Free = Free::new()
     .fir(-60, 520)
     .fir(640, 120)
     // Weapons out in the open.
-    .out_cache(60, 60, false)
-    .out_cache(-60, -60, false)
+    // Two on the square, on its paving.
+    .cache(at(0, 0, 0), 60, 60, 1, false)
+    .cache(at(0, 0, 0), -60, -60, 1, false)
     .out_cache(-250, -620, false)
     .out_cache(620, -400, false)
     .out_cache(-640, 640, false)
     .out_cache(500, 650, false);
 
 crate::index_of!(pub BYN_INDEX, BYN.solids(), HALF * T, HALF * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(pub BYN_FINE, BYN.solids(), HALF * T, HALF * T);
 
 /// Where the figures wake when a game begins: one each, out in the open
 /// all over the village.
 pub const BYN_WAKE: [Spot; 16] = [
-    (-650 * T, -650 * T, 0),
+    (-620 * T, -640 * T, 0),
     (-150 * T, -660 * T, 0),
     (250 * T, -660 * T, 0),
     (660 * T, -660 * T, 0),

@@ -163,6 +163,20 @@ fn the_module_and_the_rules_give_the_same_bytes_with_zones_grenades_and_a_host()
     }));
 }
 
+/// The same in a room of the last one standing on Byn: weapons and gear
+/// lying about, ten figures waking alone, the ring and its harm, bots
+/// going by the map's ways, and the host changing the game half way.
+#[test]
+fn the_module_and_the_rules_give_the_same_bytes_alone_on_byn() {
+    same_bytes(Some(Setup {
+        mode: mode::LAST,
+        map: arena_rules::maps::first_for(mode::LAST),
+        bots: 2,
+        fill: true,
+        takeover: false,
+    }));
+}
+
 /// Five minutes of two players and eight bots, asked every few ms through
 /// the server and the built module, and the same calls made on the rules
 /// here: every answer is the same bytes. (Four until Arena 5: a zone
@@ -341,11 +355,16 @@ fn same_bytes(setup: Option<Setup>) {
 }
 
 /// One player and nine bots; the player's page asks every `gap` ms and
-/// no oftener, `calls` times. What the dearest call cost, and when.
-fn caught_up(gap: u64, limits: Limits, calls: u64) -> (u64, u64) {
+/// no oftener, `calls` times. What the dearest call cost, and when. With
+/// `setup` the room is one behind a code that plays it.
+fn caught_up(gap: u64, limits: Limits, calls: u64, setup: Option<Setup>) -> (u64, u64) {
     let mut rooms = Rooms::new(limits, counting()).unwrap();
     rooms.add_module("arena", &module()).unwrap();
-    let answer = rooms.join(0, "arena", &join_body(b"Ada")).unwrap();
+    let body = match setup {
+        Some(setup) => join_with(b"PROV", setup, false, b"Ada"),
+        None => join_body(b"Ada"),
+    };
+    let answer = rooms.join(0, "arena", &body).unwrap();
     let ticket = &answer[..TICKET];
     let mut ask = [0u8; wire::MAX_ASK];
     let n = wire::write_ask((0, 0), &[], &mut ask);
@@ -377,9 +396,30 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
     // the while is the most there is to catch up, and here it is caught
     // up that much at a time through ten minutes of matches.
     let limits = Limits::default();
-    let (spent, when) = caught_up(limits.idle_ms, limits, 60);
+    let (spent, when) = caught_up(limits.idle_ms, limits, 60, None);
     println!(
         "{} ms at once: at most {spent} fuel, at {when} ms",
+        limits.idle_ms
+    );
+    assert!(spent < limits.fuel / 3, "{spent} of {}", limits.fuel);
+}
+
+/// The same in the last one standing on Byn, whose bots go by the map's
+/// ways and look for weapons among 48 places, through games and the
+/// times between them.
+#[test]
+fn the_longest_a_page_can_stay_away_from_byn_is_caught_up_well_within_a_call_s_budget() {
+    let limits = Limits::default();
+    let setup = Setup {
+        mode: mode::LAST,
+        map: arena_rules::maps::first_for(mode::LAST),
+        bots: 2,
+        fill: true,
+        takeover: false,
+    };
+    let (spent, when) = caught_up(limits.idle_ms, limits, 60, Some(setup));
+    println!(
+        "{} ms at once on Byn: at most {spent} fuel, at {when} ms",
         limits.idle_ms
     );
     assert!(spent < limits.fuel / 3, "{spent} of {}", limits.fuel);

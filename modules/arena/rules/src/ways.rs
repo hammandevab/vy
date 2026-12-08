@@ -33,7 +33,8 @@ const SPEED: i32 = 320;
 
 /// The places and the ways of a map: place `k` is `at[k]`, the places a
 /// way leads to from it are `to[start[k]..start[k + 1]]`, and those from
-/// which a way leads to it `back[back_start[k]..back_start[k + 1]]`.
+/// which a way leads to it `back[back_start[k]..back_start[k + 1]]`, the
+/// lengths of those ways ([`length`]) in `back_len` beside them.
 #[derive(Clone, Copy, Debug)]
 pub struct Ways {
     pub at: &'static [Spot],
@@ -41,6 +42,7 @@ pub struct Ways {
     pub to: &'static [u16],
     pub back_start: &'static [u16],
     pub back: &'static [u16],
+    pub back_len: &'static [u16],
 }
 
 impl Ways {
@@ -51,6 +53,7 @@ impl Ways {
         to: &[],
         back_start: &[0],
         back: &[],
+        back_len: &[],
     };
 
     pub fn len(&self) -> usize {
@@ -76,6 +79,15 @@ impl Ways {
         &self.back[a..b]
     }
 
+    /// The lengths of the ways into place `k`, beside [`Ways::into`].
+    pub fn into_len(&self, k: usize) -> &'static [u16] {
+        let (a, b) = (
+            usize::from(self.back_start[k]),
+            usize::from(self.back_start[k + 1]),
+        );
+        &self.back_len[a..b]
+    }
+
     /// The place nearest `p` with its feet at `z`, among those on about
     /// the same height (within a storey), or of all when none is.
     pub fn nearest(&self, p: geo::P, z: i32) -> Option<usize> {
@@ -95,6 +107,15 @@ impl Ways {
             }
         }
         best.map(|(_, k)| k)
+    }
+}
+
+/// The ways of map `k`: those of Byn, none on the other maps.
+pub fn of(k: u8) -> &'static Ways {
+    if crate::maps::get(k).name == "Byn" {
+        &crate::ways_byn::BYN_WAYS
+    } else {
+        &Ways::NONE
     }
 }
 
@@ -252,10 +273,114 @@ pub fn length(a: Spot, b: Spot) -> u16 {
     (far / i64::from(M / 10)).clamp(1, i64::from(FAR - 1)) as u16
 }
 
+/// The most a way is long, in tenths of a metre: a way reaches 9.5
+/// metres along the floor and 3.5 up ([`REACH`], [`REACH_UP`]).
+const LONGEST: u16 = 102;
+/// Buckets of places by their distance, round: more than [`LONGEST`].
+const BUCKETS: usize = 128;
+const _: () = assert!((LONGEST as usize) < BUCKETS);
+
+/// Whether every way of `ways` is as long as [`length`] says and no
+/// longer than the buckets of [`fill`] allow.
+pub fn lengths_hold(ways: &Ways) -> bool {
+    (0..ways.len()).all(|k| {
+        ways.into(k)
+            .iter()
+            .zip(ways.into_len(k))
+            .all(|(&j, &len)| len == length(ways.at[usize::from(j)], ways.at[k]) && len <= LONGEST)
+    })
+}
+
 /// How far every place is from `goal` along the ways that lead there:
 /// the least of the lengths of the ways from it, found from the goal
-/// backwards, the nearest place not yet settled each time.
+/// backwards, the nearest place not yet settled each time. The places
+/// reached and not settled wait in buckets by their distance, a bucket
+/// for each tenth of a metre, round: none waiting is further than the
+/// longest way past the nearest, so the buckets ahead of it are enough.
+/// Each bucket is a chain both ways (`next`, `prev`), so that a nearer way
+/// to a place moves it to another bucket.
 fn fill(ways: &Ways, goal: usize, dist: &mut [u16; MOST]) {
+    const NIL: u16 = u16::MAX;
+    let n = ways.len().min(MOST);
+    dist.fill(FAR);
+    if goal >= n {
+        return;
+    }
+    let mut head = [NIL; BUCKETS];
+    let mut next = [NIL; MOST];
+    let mut prev = [NIL; MOST];
+    let mut waiting = [false; MOST];
+    let bucket = |d: u16| usize::from(d) % BUCKETS;
+    let link = |head: &mut [u16; BUCKETS],
+                next: &mut [u16; MOST],
+                prev: &mut [u16; MOST],
+                k: usize,
+                d: u16| {
+        let b = bucket(d);
+        next[k] = head[b];
+        prev[k] = NIL;
+        if head[b] != NIL {
+            prev[usize::from(head[b])] = k as u16;
+        }
+        head[b] = k as u16;
+    };
+    dist[goal] = 0;
+    link(&mut head, &mut next, &mut prev, goal, 0);
+    waiting[goal] = true;
+    let mut left = 1usize;
+    let mut d = 0u16;
+    while left > 0 {
+        // The nearest bucket with a place in it.
+        let b = bucket(d);
+        let Some(k) = (head[b] != NIL).then(|| usize::from(head[b])) else {
+            d += 1;
+            continue;
+        };
+        // Off its chain: settled at `d`.
+        head[b] = next[k];
+        if next[k] != NIL {
+            prev[usize::from(next[k])] = NIL;
+        }
+        waiting[k] = false;
+        left -= 1;
+        // Every place a way leads from to `k`.
+        for (&j, &len) in ways.into(k).iter().zip(ways.into_len(k)) {
+            let j = usize::from(j);
+            if j >= n {
+                continue;
+            }
+            let via = d.saturating_add(len);
+            if via >= dist[j] {
+                continue;
+            }
+            if waiting[j] {
+                // From its bucket to a nearer one.
+                let (p, q) = (prev[j], next[j]);
+                if p == NIL {
+                    head[bucket(dist[j])] = q;
+                } else {
+                    next[usize::from(p)] = q;
+                }
+                if q != NIL {
+                    prev[usize::from(q)] = p;
+                }
+            } else if dist[j] != FAR {
+                // Settled: no shorter way is found to a settled place.
+                continue;
+            } else {
+                waiting[j] = true;
+                left += 1;
+            }
+            dist[j] = via;
+            link(&mut head, &mut next, &mut prev, j, via);
+        }
+    }
+}
+
+/// The fill as it was before the buckets: every place asked each time for
+/// the nearest not settled. What the tests hold [`fill`] to.
+#[cfg(test)]
+pub fn fill_slowly(ways: &Ways, goal: usize, dist: &mut [u16; MOST]) {
     let n = ways.len().min(MOST);
     dist.fill(FAR);
     let mut done = [false; MOST];
@@ -287,4 +412,20 @@ fn fill(ways: &Ways, goal: usize, dist: &mut [u16; MOST]) {
             }
         }
     }
+}
+
+/// What [`fill`] gives for `goal`, for the tests.
+#[cfg(test)]
+pub fn filled(ways: &Ways, goal: usize) -> [u16; MOST] {
+    let mut d = [FAR; MOST];
+    fill(ways, goal, &mut d);
+    d
+}
+
+/// What [`fill_slowly`] gives for `goal`.
+#[cfg(test)]
+pub fn filled_slowly(ways: &Ways, goal: usize) -> [u16; MOST] {
+    let mut d = [FAR; MOST];
+    fill_slowly(ways, goal, &mut d);
+    d
 }

@@ -297,7 +297,27 @@ pub fn crossings(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> C
             }
         }
     }
-    for s in ground.all() {
+    // The solids the shot can meet, in the order of the ground's list:
+    // those along its way through the index, or all.
+    let set = ground.set_along((o.0, o.1), (far.0, far.1));
+    let mut word = 0;
+    let mut bits = set.map_or(0, |set| set[0]);
+    let mut all = 0;
+    let mut next = || -> Option<usize> {
+        let Some(set) = &set else {
+            all += 1;
+            return (all <= ground.solids.len()).then_some(all - 1);
+        };
+        while bits == 0 {
+            word += 1;
+            bits = *set.get(word)?;
+        }
+        let k = word * 64 + bits.trailing_zeros() as usize;
+        bits &= bits - 1;
+        Some(k)
+    };
+    while let Some(k) = next() {
+        let s = ground.solids[k];
         if !near(&s, &r) || beside(&s, o, far) {
             continue;
         }
@@ -584,6 +604,39 @@ pub fn clear(ground: &Ground<'_>, a: V, b: V) -> bool {
         return true;
     }
     // Scaled to fit an i32, the end at t = s.
+    let shift = (64 - big.leading_zeros()).saturating_sub(30);
+    let dd = (
+        (d.0 >> shift) as i32,
+        (d.1 >> shift) as i32,
+        (d.2 >> shift) as i32,
+    );
+    let end = Frac::new(1i128 << shift, 1);
+    let r = span(a, b);
+    ground.all_along((a.0, a.1), (b.0, b.1), |s| {
+        !near(s, &r) || beside(s, a, b) || ray_box(a, dd, s).is_none_or(|t| !t.lt(end))
+    })
+}
+
+/// [`crossings`] asking every solid of the ground, as it did before the
+/// index was asked: what the tests hold it to.
+#[cfg(test)]
+pub fn crossings_by_all(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> Crossings {
+    let plain = Ground {
+        index: None,
+        ..*ground
+    };
+    crossings(&plain, o, d, reach)
+}
+
+/// [`clear`] asking every solid of the ground, as it did before the index
+/// was asked: what the tests hold it to.
+#[cfg(test)]
+pub fn clear_by_all(ground: &Ground<'_>, a: V, b: V) -> bool {
+    let d = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
+    let big = d.0.abs().max(d.1.abs()).max(d.2.abs());
+    if big == 0 {
+        return true;
+    }
     let shift = (64 - big.leading_zeros()).saturating_sub(30);
     let dd = (
         (d.0 >> shift) as i32,

@@ -9,4 +9,9 @@ description = "The rules of Arena: two teams, rounds, money and weapons, shots t
 [lib]
 path = "src/lib.rs"
 
+[features]
+# The fine index of each map (`geo::FINE`): faster questions about one
+# place, for the room's rules, which run on a server; a page leaves it out.
+fine = []
+
 [dependencies]
