@@ -487,7 +487,7 @@ fn letter(m: &mut Model, rows: [&[u8; 5]; 7], mid: [f32; 2], c: Rgb) {
 /// street, and the letters of its two zones where they are (`zones`, in
 /// metres). It lies flat a little over the floor; what a solid stands
 /// on is not seen.
-pub fn markings(k: usize, zones: [[f32; 2]; 2]) -> Model {
+pub fn markings(k: usize, zones: Option<[[f32; 2]; 2]>) -> Model {
     const YELLOW: Rgb = [214, 172, 36];
     const PALE: Rgb = [224, 224, 214];
     const OCHRE: Rgb = [138, 70, 44];
@@ -538,11 +538,33 @@ pub fn markings(k: usize, zones: [[f32; 2]; 2]) -> Model {
             }
             PALE
         }
-        // The ruins: nothing but the letters, in red earth.
+        3 => {
+            // The goods yard: the rails under the two trains on either
+            // side of the middle, dark steel on the ground.
+            const RAIL: Rgb = [70, 66, 62];
+            for track in [-13.75f32, -4.75] {
+                for side in [-0.72f32, 0.72] {
+                    let x = track + side;
+                    painted_both(&mut m, [x - 0.04, -22.0], [x + 0.04, 22.0], RAIL);
+                }
+            }
+            PALE
+        }
+        4 => {
+            // The yard: lanes of yellow down the middle way and along the
+            // ends of the halls and yards, and a box about each zone.
+            for z in [-9.0f32, 9.0] {
+                painted(&mut m, [-21.0, z - 0.08], [21.0, z + 0.08], YELLOW);
+            }
+            YELLOW
+        }
+        // The ruins and the castle: nothing but the letters, in red earth.
         _ => OCHRE,
     };
-    letter(&mut m, A, zones[0], ink);
-    letter(&mut m, B, zones[1], ink);
+    if let Some(zones) = zones {
+        letter(&mut m, A, zones[0], ink);
+        letter(&mut m, B, zones[1], ink);
+    }
     m
 }
 
@@ -985,25 +1007,71 @@ pub fn figure_part(k: usize, team: u8) -> Model {
             8,
             1,
         ),
-        // A gloved hand, closed about what it holds: a cuff, the back of
-        // the hand, the knuckles.
+        // A gloved hand, closed about what it holds: a cuff, the palm
+        // and the back of the hand, four fingers of three joints each
+        // curled forward, and a thumb along the side; the knuckles and
+        // the finger tips a shade darker.
         part::HAND => {
             loft(
                 &mut m,
                 &[
                     ring(0.012, 0.0, 0.0, CUFF),
-                    ring(0.01, 0.04, 0.042, CUFF),
-                    ring(-0.012, 0.04, 0.042, CUFF),
-                    ring(-0.016, 0.036, 0.034, GLOVE),
-                    ring(-0.05, 0.044, 0.036, GLOVE),
-                    ring(-0.082, 0.042, 0.034, GLOVE),
-                    ring(-0.098, 0.03, 0.026, GLOVE),
-                    ring(-0.102, 0.0, 0.0, GLOVE),
+                    ring(0.01, 0.038, 0.04, CUFF),
+                    ring(-0.012, 0.038, 0.04, CUFF),
+                    ring(-0.016, 0.034, 0.03, GLOVE),
+                    ring(-0.045, 0.043, 0.026, GLOVE),
+                    ring(-0.072, 0.044, 0.024, GLOVE),
+                    ring(-0.08, 0.04, 0.02, GLOVE),
+                    ring(-0.082, 0.0, 0.0, GLOVE),
                 ],
                 8,
                 1,
             );
-            block(&mut m, [0.0, -0.072, 0.03], [0.07, 0.022, 0.016], CUFF);
+            let knuckle: Rgb = [52, 54, 52];
+            // Index to little finger: across the hand, each a little
+            // shorter than the middle one but the little one shorter
+            // still.
+            for (x, long) in [(-0.029, 0.94), (-0.0095, 1.0), (0.0095, 0.95), (0.028, 0.8)] {
+                let w = if long < 0.9 { 0.014 } else { 0.0165 };
+                block(
+                    &mut m,
+                    [x, -0.08, 0.004],
+                    [w + 0.002, 0.012, 0.022],
+                    knuckle,
+                );
+                block(
+                    &mut m,
+                    [x, -0.094 * long, 0.012],
+                    [w, 0.028 * long, 0.019],
+                    GLOVE,
+                );
+                block(
+                    &mut m,
+                    [x, -0.108 * long, 0.033 * long],
+                    [w, 0.017, 0.026 * long],
+                    GLOVE,
+                );
+                block(
+                    &mut m,
+                    [x, -0.097 * long, 0.05 * long],
+                    [w - 0.001, 0.022 * long, 0.015],
+                    knuckle,
+                );
+            }
+            // The thumb, from the root of the palm forward and round.
+            block(
+                &mut m,
+                [-0.038, -0.036, 0.018],
+                [0.018, 0.034, 0.022],
+                GLOVE,
+            );
+            block(&mut m, [-0.033, -0.054, 0.042], [0.016, 0.022, 0.03], GLOVE);
+            block(
+                &mut m,
+                [-0.024, -0.064, 0.058],
+                [0.015, 0.018, 0.018],
+                knuckle,
+            );
         }
         // From the hip to the knee.
         part::THIGH => loft(
@@ -1078,22 +1146,37 @@ pub fn weapon(id: u8) -> Model {
                 [206, 210, 216],
             );
         }
-        // Pistols: a grip, a slide over a frame, a guard, sights; the
-        // heavy one longer.
+        // Pistols: a grip, a slide over a frame, a guard, sights. They
+        // are told apart at a glance: the pistol has a sand-coloured frame
+        // and grip under a black slide; the heavy one is longer, with a
+        // bright steel slide over a black frame and grips of wood.
         1 | 2 => {
-            let long = if id == 2 { 1.28 } else { 1.0 };
-            block(&mut m, [0.0, -0.055, -0.012], [0.03, 0.11, 0.05], black);
+            let heavy = id == 2;
+            let long = if heavy { 1.28 } else { 1.0 };
+            let sand: Rgb = [178, 150, 104];
+            let bright: Rgb = [196, 200, 206];
+            let (grip, frame, slide) = if heavy {
+                (wood, black, bright)
+            } else {
+                (sand, sand, [44, 46, 50])
+            };
+            block(&mut m, [0.0, -0.055, -0.012], [0.03, 0.11, 0.05], grip);
+            if heavy {
+                // The grip's panels of wood on a black frame.
+                block(&mut m, [0.0, -0.055, -0.012], [0.024, 0.112, 0.052], black);
+                block(&mut m, [0.0, -0.058, -0.012], [0.033, 0.09, 0.042], wood);
+            }
             block(
                 &mut m,
                 [0.0, 0.0, 0.05 * long],
                 [0.03, 0.03, 0.17 * long],
-                dark,
+                frame,
             );
             block(
                 &mut m,
                 [0.0, 0.026, 0.055 * long],
                 [0.034, 0.03, 0.2 * long],
-                steel,
+                slide,
             );
             bar(&mut m, 0.0, 0.026, 0.14 * long, 0.165 * long, 0.009, black);
             block(&mut m, [0.0, -0.025, 0.045], [0.008, 0.035, 0.05], black);
@@ -1158,6 +1241,144 @@ pub fn weapon(id: u8) -> Model {
             block(&mut m, [0.0, 0.06, -0.26], [0.04, 0.03, 0.14], green);
         }
     }
+    m
+}
+
+/// Grenade `kind` (`arena_rules::nade`), standing on its bottom at the
+/// origin, in metres: the bursting one an olive body grooved in squares
+/// with its lever and pin, the blinding one a grey can with holes round
+/// it, the smoke a taller dark can with a white band and holes at its
+/// top. Each has the same head: the fuse, the lever down its side, and
+/// the ring of the pin.
+pub fn grenade(kind: u8) -> Model {
+    let mut m = Model::new();
+    let steel: Rgb = [150, 154, 160];
+    let dark: Rgb = [70, 72, 76];
+    let top = match kind {
+        0 => {
+            // An egg of olive, grooved.
+            let olive: Rgb = [74, 88, 52];
+            let groove: Rgb = [48, 58, 34];
+            loft(
+                &mut m,
+                &[
+                    ring(0.0, 0.0, 0.0, olive),
+                    ring(0.004, 0.018, 0.018, olive),
+                    ring(0.016, 0.028, 0.028, olive),
+                    ring(0.036, 0.031, 0.031, olive),
+                    ring(0.058, 0.027, 0.027, olive),
+                    ring(0.074, 0.016, 0.016, olive),
+                    ring(0.078, 0.0, 0.0, olive),
+                ],
+                12,
+                1,
+            );
+            for y in [0.022, 0.04, 0.058] {
+                loft(
+                    &mut m,
+                    &[
+                        ring(y - 0.002, 0.0, 0.0, groove),
+                        ring(y - 0.002, 0.032, 0.032, groove),
+                        ring(y + 0.002, 0.032, 0.032, groove),
+                        ring(y + 0.002, 0.0, 0.0, groove),
+                    ],
+                    12,
+                    1,
+                );
+            }
+            0.074
+        }
+        1 => {
+            // A can of grey with rows of holes.
+            let grey: Rgb = [176, 180, 184];
+            loft(
+                &mut m,
+                &[
+                    ring(0.0, 0.0, 0.0, grey),
+                    ring(0.0, 0.022, 0.022, grey),
+                    ring(0.09, 0.022, 0.022, grey),
+                    ring(0.094, 0.018, 0.018, grey),
+                    ring(0.094, 0.0, 0.0, grey),
+                ],
+                12,
+                1,
+            );
+            for k in 0..6 {
+                let a = k as f32 / 6.0 * TAU;
+                for y in [0.03, 0.062] {
+                    block(
+                        &mut m,
+                        [sin(a) * 0.022, y, cos(a) * 0.022],
+                        [0.009, 0.012, 0.009],
+                        [36, 38, 40],
+                    );
+                }
+            }
+            0.094
+        }
+        _ => {
+            // A taller can, dark, with a white band and holes on top.
+            let can: Rgb = [58, 66, 62];
+            let band: Rgb = [226, 226, 218];
+            loft(
+                &mut m,
+                &[
+                    ring(0.0, 0.0, 0.0, can),
+                    ring(0.0, 0.025, 0.025, can),
+                    ring(0.05, 0.025, 0.025, can),
+                    ring(0.05, 0.0256, 0.0256, band),
+                    ring(0.068, 0.0256, 0.0256, band),
+                    ring(0.068, 0.025, 0.025, can),
+                    ring(0.108, 0.025, 0.025, can),
+                    ring(0.112, 0.02, 0.02, can),
+                    ring(0.112, 0.0, 0.0, can),
+                ],
+                12,
+                1,
+            );
+            for k in 0..4 {
+                let a = k as f32 / 4.0 * TAU + 0.4;
+                block(
+                    &mut m,
+                    [sin(a) * 0.012, 0.112, cos(a) * 0.012],
+                    [0.006, 0.003, 0.006],
+                    [24, 26, 26],
+                );
+            }
+            0.112
+        }
+    };
+    // The fuse on top, the lever down the side, the ring of the pin.
+    loft(
+        &mut m,
+        &[
+            ring(top - 0.002, 0.0, 0.0, steel),
+            ring(top - 0.002, 0.009, 0.009, steel),
+            ring(top + 0.016, 0.009, 0.009, steel),
+            ring(top + 0.018, 0.0, 0.0, steel),
+        ],
+        8,
+        1,
+    );
+    block(
+        &mut m,
+        [0.0, top + 0.014, 0.012],
+        [0.012, 0.006, 0.016],
+        steel,
+    );
+    block(
+        &mut m,
+        [0.0, top - 0.022, 0.03],
+        [0.012, 0.05, 0.004],
+        steel,
+    );
+    // The ring: four short bars about a square.
+    let r = 0.011;
+    let (cx, cy) = (0.016, top + 0.012);
+    block(&mut m, [cx - r, cy, 0.0], [0.003, 0.003, 2.0 * r], dark);
+    block(&mut m, [cx + r, cy, 0.0], [0.003, 0.003, 2.0 * r], dark);
+    block(&mut m, [cx, cy, -r], [2.0 * r, 0.003, 0.003], dark);
+    block(&mut m, [cx, cy, r], [2.0 * r, 0.003, 0.003], dark);
     m
 }
 

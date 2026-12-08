@@ -10,7 +10,9 @@
 //! the fog hides the far end of the world.
 
 use crate::client::{Client, Tracer, TEAMS};
-use crate::math::{at, cos, dot, mul, shift, sin, sized, sub, turn_x, turn_y, turned, M34, V3};
+use crate::math::{
+    at, cos, dot, mul, shift, sin, sized, sub, turn_x, turn_y, turn_z, turned, M34, V3,
+};
 use crate::models::{self, part, Lay};
 use crate::rig::{self, Hold, Stance};
 use alloc::vec::Vec;
@@ -96,6 +98,51 @@ struct Weather {
 
 fn weather(theme: u8) -> Weather {
     match theme {
+        // The harbour at evening: the sun low in the west, its light
+        // orange and long, the sky going violet, the haze warm and near.
+        3 => Weather {
+            floor: image::ASPHALT,
+            floor_tint: [0.92, 0.88, 0.86],
+            sun_dir: [-0.82, 0.3, 0.38],
+            sun: [1.32, 0.86, 0.56],
+            sky: [0.4, 0.36, 0.48],
+            ground: [0.26, 0.2, 0.18],
+            fog: [0.86, 0.66, 0.56],
+            fog_start: 22.0,
+            fog_full: 105.0,
+            fog_most: 0.85,
+            sky_tint: [1.12, 0.82, 0.78],
+        },
+        // The town on a grey day: no sun to speak of, light from all of
+        // the sky, cool and flat; a damp haze.
+        4 => Weather {
+            floor: image::COBBLE,
+            floor_tint: [0.86, 0.88, 0.9],
+            sun_dir: [0.2, 0.9, -0.35],
+            sun: [0.62, 0.66, 0.72],
+            sky: [0.62, 0.66, 0.72],
+            ground: [0.3, 0.3, 0.3],
+            fog: [0.7, 0.73, 0.77],
+            fog_start: 18.0,
+            fog_full: 95.0,
+            fog_most: 0.9,
+            sky_tint: [0.84, 0.88, 0.94],
+        },
+        // The ruins at dusk: the sun just over the edge, red, the shadows
+        // long and blue.
+        5 => Weather {
+            floor: image::SAND,
+            floor_tint: [0.78, 0.72, 0.7],
+            sun_dir: [0.86, 0.22, -0.46],
+            sun: [1.36, 0.78, 0.48],
+            sky: [0.38, 0.34, 0.46],
+            ground: [0.34, 0.26, 0.22],
+            fog: [0.82, 0.6, 0.5],
+            fog_start: 24.0,
+            fog_full: 115.0,
+            fog_most: 0.8,
+            sky_tint: [1.16, 0.8, 0.72],
+        },
         // The harbour: a cool, clear morning.
         0 => Weather {
             floor: image::ASPHALT,
@@ -179,6 +226,8 @@ pub struct Three {
     flash: Up,
     ball: Up,
     ring: Up,
+    /// The grenades, by kind.
+    nades: [Up; nade::KINDS],
     /// The ball's corners and triangles, kept to reckon what the client
     /// charges for drawing one ([`Shape::charge`]).
     round: Shape,
@@ -201,6 +250,7 @@ enum Job {
     Flash,
     Ball,
     Ring,
+    Nade(u8),
 }
 
 /// The jobs of one map, and those all maps share.
@@ -227,7 +277,14 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     // The first map's own, then what every map needs, then the others.
     let mut first_map: alloc::vec::Vec<Job> = map_jobs.collect();
     let rest = first_map.split_off(MAP_JOBS);
-    first_map.into_iter().chain(shared).chain(rest)
+    // (The grenades come after what the first map needs to be played:
+    // one is seldom in a hand in the first seconds, and none is drawn
+    // until its model is up.)
+    first_map
+        .into_iter()
+        .chain(shared)
+        .chain((0..nade::KINDS as u8).map(Job::Nade))
+        .chain(rest)
 }
 
 impl Default for Three {
@@ -250,6 +307,7 @@ impl Three {
             cube: Up::Not,
             flash: Up::Not,
             ball: Up::Not,
+            nades: [Up::Not; nade::KINDS],
             ring: Up::Not,
             round: Shape::default(),
             built: 0,
@@ -289,6 +347,7 @@ impl Three {
             Job::Flash => &mut self.flash,
             Job::Ball => &mut self.ball,
             Job::Ring => &mut self.ring,
+            Job::Nade(k) => &mut self.nades[usize::from(k)],
         }
     }
 
@@ -306,8 +365,14 @@ impl Three {
             Job::Flash => self.flash,
             Job::Ball => self.ball,
             Job::Ring => self.ring,
+            Job::Nade(k) => self.nades[usize::from(k)],
         };
         up.done()
+    }
+
+    /// Whether the grenades are uploaded.
+    pub fn nades_ready(&self) -> bool {
+        self.nades.iter().all(|u| u.done())
     }
 
     /// Whether everything the map `k` is drawn with is uploaded.
@@ -337,12 +402,18 @@ impl Three {
             }
             Job::Horizon(k) => {
                 let map = &MAPS[k];
-                models::horizon(map.theme, models::metres(map.hx), models::metres(map.hy))
+                models::horizon(
+                    map.theme % 3,
+                    models::metres(map.hx),
+                    models::metres(map.hy),
+                )
             }
             Job::Marks(k) => {
+                // The zones' letters where the zone game is played.
                 let z = MAPS[k].zones;
                 let at = |p: (i32, i32)| [models::metres(p.0), models::metres(p.1)];
-                models::markings(k, [at(z[0]), at(z[1])])
+                let letters = MAPS[k].plays(mode::ZONES).then(|| [at(z[0]), at(z[1])]);
+                models::markings(k, letters)
             }
             Job::Look(k, l) => {
                 let map = &MAPS[k];
@@ -354,6 +425,7 @@ impl Three {
             Job::Cube => models::cube(),
             Job::Flash => models::flash(),
             Job::Ball => models::sphere(),
+            Job::Nade(k) => models::grenade(k),
             Job::Ring => models::zone_ring(),
         };
         // A look no solid of the map has is an empty model: none is
@@ -847,16 +919,31 @@ impl Three {
             if v.room >= n.fuse {
                 continue;
             }
-            let tint = match n.kind {
-                nade::HE => [0.16, 0.24, 0.12],
-                nade::FLASH => [0.62, 0.64, 0.66],
-                _ => [0.2, 0.2, 0.22],
-            };
             let at = c.nade_drawn(k, v.room);
             if away(v.eye.at, at) < NEAR_BY {
                 continue;
             }
-            put(f, ball, &plain(at, [0.075, 0.09, 0.075], tint, true))?;
+            let Some(id) = self.nades[usize::from(n.kind).min(nade::KINDS - 1)].id() else {
+                continue;
+            };
+            // It tumbles in the air and lies on its side on the ground; a
+            // little larger than it is, to be seen.
+            let lying = c.nade_lies(k);
+            let spin = if lying {
+                turn_z(core::f32::consts::FRAC_PI_2)
+            } else {
+                let t = v.room as f32 / 1000.0 + k as f32;
+                mul(&turn_x(t * 9.0), &turn_z(t * 5.0))
+            };
+            let lift = if lying { 0.03 } else { 0.0 };
+            let mut m = Mesh::new(mul(
+                &shift([at[0], at[1] + lift, at[2]]),
+                &mul(&spin, &sized([1.4, 1.4, 1.4])),
+            ));
+            m.image = Some(ResourceId(image::METAL));
+            m.gloss = 0.35;
+            m.casts = false;
+            put(f, id, &m)?;
         }
         // Smoke. Each cloud is one ball the size the room's rule has it,
         // so that it hides from the player what it hides from everyone
@@ -1165,6 +1252,13 @@ impl Three {
             &shift([right + bob[0], down + bob[1] - dip, ahead - kick]),
             &mul(&turn_x(-kick * 1.6 - dip * 1.4), &turn_y(-0.04)),
         );
+        // The knife swings: a quick slash goes across the view from the
+        // right and the next from the left, the blade leading; the heavy
+        // blow is drawn back and up and then driven forward and down.
+        let local = match knife_swing(c, v.now) {
+            Some(swing) => mul(&local, &swing),
+            None => local,
+        };
         let world = v.eye.world();
         let place = mul(&world, &local);
         // The arms: from shoulders beside the eye to the weapon.
@@ -1199,18 +1293,19 @@ impl Three {
             self.body(f, team, &Mesh::IDENTITY, &parts, false, false)?;
         }
         if let Some(kind) = c.nade_in_hand() {
-            // A grenade in the hand, where the knife's grip would be.
-            if let Some(id) = self.ball.id() {
+            // A grenade in the hand, where the knife's grip would be; held
+            // back, it is drawn back with the arm.
+            let back = c.charge(v.now).unwrap_or(0.0);
+            if let Some(id) = self.nades[usize::from(kind).min(nade::KINDS - 1)].id() {
                 let mut m = Mesh::new(mul(
                     &place,
-                    &mul(&shift([0.0, -0.02, 0.0]), &sized([0.042, 0.052, 0.042])),
+                    &mul(
+                        &shift([0.02 * back, -0.06 + 0.05 * back, -0.12 * back]),
+                        &turn_x(-0.5 * back),
+                    ),
                 ));
-                m.tint = match kind {
-                    nade::HE => [0.16, 0.24, 0.12],
-                    nade::FLASH => [0.62, 0.64, 0.66],
-                    _ => [0.2, 0.2, 0.22],
-                };
-                m.gloss = 0.3;
+                m.image = Some(ResourceId(image::METAL));
+                m.gloss = 0.35;
                 m.casts = false;
                 put(f, id, &m)?;
             }
@@ -1581,6 +1676,60 @@ fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
 }
 
 /// How weapon `wid` is held.
+/// How the knife in the player's hand is moved by its latest swing, if
+/// it is still swinging: a quick slash across the view, from the right
+/// and from the left in turn, or the heavy blow, drawn back and driven
+/// forward.
+fn knife_swing(c: &Client, now: i64) -> Option<M34> {
+    if c.weapon() != weapons::KNIFE || c.nade_in_hand().is_some() {
+        return None;
+    }
+    let len = if c.swing_heavy {
+        crate::client::BLOW_MS
+    } else {
+        crate::client::SLASH_MS
+    } as f32;
+    let age = (now - c.swing_at) as f32;
+    if !(0.0..len).contains(&age) {
+        return None;
+    }
+    let t = age / len;
+    let out = sin(t * core::f32::consts::PI);
+    if c.swing_heavy {
+        // Back and up for the first third, then forward and down, and
+        // back to where it was held.
+        let (back, thrust) = if t < 0.35 {
+            let k = t / 0.35;
+            (k, 0.0)
+        } else if t < 0.6 {
+            let k = (t - 0.35) / 0.25;
+            (1.0 - k, k)
+        } else {
+            (0.0, 1.0 - (t - 0.6) / 0.4)
+        };
+        Some(mul(
+            &shift([
+                -0.04 * thrust,
+                0.07 * back - 0.03 * thrust,
+                -0.1 * back + 0.24 * thrust,
+            ]),
+            &mul(&turn_x(-0.9 * back + 0.5 * thrust), &turn_z(0.3 * back)),
+        ))
+    } else {
+        // Across: from the right to the left, or the other way.
+        let side = if c.swings % 2 == 1 { 1.0 } else { -1.0 };
+        let ease = t * t * (3.0 - 2.0 * t);
+        let x = side * (0.1 - 0.3 * ease);
+        Some(mul(
+            &shift([x, 0.03 * out, 0.1 * out]),
+            &mul(
+                &turn_y(side * (0.9 - 1.8 * ease)),
+                &mul(&turn_z(-side * 0.9 * out), &turn_x(0.5 * out)),
+            ),
+        ))
+    }
+}
+
 fn hold(wid: u8) -> Hold {
     match wid {
         weapons::KNIFE => Hold::Blade,

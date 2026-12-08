@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 251 KB och 17 bilder, och en regelmodul om 287 KB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 344 KB och 17 bilder, och en regelmodul om 330 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -710,10 +710,15 @@ Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av
 början av varje runda, som i den sortens spel. Två spel finns. I **Utslagning** vinner det lag
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
-som slås ut har förlorat. Först till fem rundor vinner matchen. Tre banor turas om: Hamnen
-(containrar, en lastkaj och ett lagerhus med ett loft), Kvarteret (hus med fönster, gränder, ett
-upphöjt torg och ett hus med takterrass) och Ruinen (sandsten, ett tempel i två avsatser och en
-tornstump). Bottar fyller lagen, så en ensam spelare kan spela direkt. Bakgrunden, protokollet och
+som slås ut har förlorat. Först till fem rundor vinner matchen. Varje spel har sina banor, som
+turas om. Utslagning spelas på Hamnen (containrar, en lastkaj och ett lagerhus med ett loft),
+Kvarteret (hus med fönster, gränder, ett upphöjt torg och ett hus med takterrass), Ruinen
+(sandsten, ett tempel i två avsatser och en tornstump) och Bangården (två godståg med containrar
+på vagnarna, luckor mellan vagnarna och ett ställverk mitt emellan, en grå dag). Zoner spelas på
+två större banor där zonerna ligger inne i något med några få ingångar: Lagret (64 × 56 meter,
+kväll; zon A i en lagerhall under tak, zon B på en gård inom betongmurar) och Borgen (60 × 60
+meter, skymning; zon A i en borggård bakom en port, en lucka i muren och en smal dörr, zon B i ett
+kapell). Bottar fyller lagen, så en ensam spelare kan spela direkt. Bakgrunden, protokollet och
 vad som är ägarens beslut står i `docs/multiplayer/README.md`.
 
 **Startmenyn och rummen.** Sidan börjar i en meny över en långsam vy av banan och går inte in i
@@ -723,9 +728,10 @@ valda spelet, där vem som helst hamnar; är det fullt tar sidan nästa. Ett öp
 banor i tur och ordning med bottar på medel. "Eget rum" tar en rumskod
 på upp till åtta bokstäver och siffror: den som skriver en kod som inte finns skapar rummet och
 väljer spel, bana och bottar (inga, lätta, medel eller svåra), och den som skriver en kod som
-finns kommer in i det rummet. En tom kod ger en ny med fyra bokstäver, som står i pausmenyn att
-ge till den man vill spela med. Den som har varit längst i ett eget rum är dess värd och kan byta
-spel, bana och bottar från pausmenyn; det börjar en ny match. Ett öppet rum har ingen värd och
+finns kommer in i det rummet. Banorna att välja mellan är det valda spelets. En tom kod ger en ny
+med fyra bokstäver, som står i pausmenyn att ge till den man vill spela med. Den som har varit
+längst i ett eget rum är dess värd och kan byta spel, bana, bottar och om den som är ute får ta
+över en bot från pausmenyn; det börjar en ny match. Ett öppet rum har ingen värd och
 spelar det det började med, och den som väljer "Spela nu" släpps bara in i ett rum som är öppet
 och spelar det valda spelet: ett rum som någon har gjort för hand under ett öppet rums kod går
 sidan förbi. Namnet och inställningarna sparas mellan besöken (capability `storage`, 1 KB).
@@ -736,17 +742,44 @@ gården: det första skottet faller tidigast några sekunder in i rundan. På Ha
 containrar i två våningar. Mellan gårdarna finns trappor att gå uppför (en kvarts meter per steg), lådor att hoppa
 upp på, avsatser och tak att stå på och låga murar att ducka bakom.
 
-**Styrning.** Musen låses när spelaren kommer in i ett rum (ABI 1.2, SPEC bilaga E); musen
-vrider blicken, och Escape släpper den och visar pausmenyn (fortsätt, lämna rummet, rummets kod,
-inställningarna). W, A, S och D går, Skift smyger, mellanslag hoppar och Ctrl duckar; vänster
-knapp skjuter eller kastar och höger knapp fäller upp siktet på prickskyttegeväret. R laddar om,
-1, 2 och 3 tar fram det långa vapnet, pistolen och kniven, 4, 5 och 6 spränggranaten,
+**Styrning.** Musen låses när spelaren kommer in i ett rum (ABI 1.2, SPEC bilaga E) och förblir
+låst tills spelaren trycker Escape, som visar pausmenyn (fortsätt, lämna rummet, rummets kod,
+inställningarna). Också butiken sköts med låst mus: sidan ritar en egen pekare som musen flyttar,
+så ingen runda börjar med ett klick för att komma tillbaka in. Vad varje tangent och knapp gör
+ställer spelaren in under "Tangenter och knappar" i menyn, två tangenter eller musknappar per sak;
+inställningen sparas. Från början går W, A, S och D, Skift smyger, mellanslag hoppar och Ctrl (och
+C) duckar; vänster knapp skjuter och höger knapp fäller upp siktet på prickskyttegeväret. R laddar
+om, 1, 2 och 3 tar fram det långa vapnet, pistolen och kniven, 4, 5 och 6 spränggranaten,
 bländgranaten och rökgranaten, Q det förra vapnet och hjulet bläddrar genom det spelaren bär. B
-öppnar butiken (siffran eller ett klick köper), och Tab visar ställningen medan musen är låst.
+öppnar butiken (siffran eller ett klick köper), E tar över en bot och Tab visar ställningen.
 Plus och minus ändrar musens känslighet som reglaget i menyn gör; med siktet uppe vrider samma
-handrörelse knappt en tredjedel så mycket. Kan musen inte låsas vrider piltangenterna, F skjuter
-och C duckar. Att Ctrl kan ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl
-sidans och inte klientens (SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
+handrörelse knappt en tredjedel så mycket. Kan musen inte låsas vrider piltangenterna och F
+skjuter. Att Ctrl kan ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och
+inte klientens (SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
+
+**Kniven och granaterna i handen.** Vänster knapp med kniven är ett snabbt hugg, som går från
+höger och från vänster om vartannat; höger knapp är ett tungt slag (65 i stället för 40, en gång i
+sekunden), som dras bakåt och stöts fram. En granat i handen hålls tillbaka så länge knappen hålls
+in, och kastas när den släpps: ett tryck lobbar den kort, drygt hälften så fort som en bot kastar,
+och 0,7 sekunder in kastar den en femtedel hårdare än en bot. En stapel vid siktet visar hur hårt.
+
+**Skott genom väggar.** Ett skott går genom det som är tunt och tar mindre efter varje sak det
+gått igenom: lådor, plank, plåt, containrar (som är ihåliga) och tunna väggar av tegel, puts och
+sandsten. Betong, stenläggning, tak och hus stoppar det, och det gör också en vägg som skjuts på
+längden. Hur mycket som går igenom beror på vapnet: en karbin behåller ungefär hälften genom en
+låda och mindre genom en tegelvägg, prickskyttegeväret mer, en pistol lite eller inget.
+
+**Efter rundan.** Rummet räknar den skada varje spelare har gjort på det andra laget, i rundan och
+i matchen, och utser rundans mest värdefulla spelare (MVP) i laget som vann: hundra poäng för varje
+utslagen, en för varje skadepoäng och fyra för varje sekund i en zon som tas. När rundan är slut
+visar skärmen MVP:n, med skada och utslagna, och spelarens egen skada i rundan och i matchen.
+Ställningen (Tab) har kolumner för utslagna, ute, skada i rundan och i matchen och antalet MVP.
+
+**Den som är ute** följer sitt lag: blicken står bakom och över axeln på en lagkamrat som står, så
+nära väggarna låter, och knapparna byter till nästa och förra. Följer man en bot kan E ta över
+den, om rummet tillåter det (värden väljer, och det är på från början): spelaren står där boten
+stod med dess hälsa och vapen och spelar rundan vidare, och boten är ute utan att det räknas som
+dess död.
 
 **Rörelsen.** En figur springer 4–5 meter i sekunden beroende på vapnet, smyger på hälften och
 går knappt hälften så fort när den duckar. Ett hopp når en meter och tar 0,8 sekunder; med steget
@@ -755,8 +788,10 @@ duckande figur är 1,25 meter hög i stället för 1,8, har ögat på 1,1 meter 
 en stående inte ryms under; den reser sig först när det finns plats. Den som duckar skjuter
 stadigare, och den som är i luften mycket sämre.
 
-**Zonspelet.** Varje bana har två zoner, A och B, på försvararnas halva: en ring på marken med
-fyra meters radie och en stolpe som syns på håll, och en bokstav med avståndet på skärmen. En zon
+**Zonspelet.** Zonspelets banor har två zoner, A och B, på försvararnas halva, inne i en hall, en
+gård, en borggård eller ett kapell med två eller tre ingångar för anfallarna och en från
+försvararnas start: en ring på marken med fyra meters radie och en stolpe som syns på håll, och en
+bokstav med avståndet på skärmen. En zon
 tas medan minst en anfallare och ingen försvarare står i den, och står stilla medan båda lagen
 gör det. Lämnar anfallarna zonen rinner tiden tillbaka, hälften så fort som den kom, och fyra
 gånger så fort som det medan en försvarare står där ensam. 25 sekunder i en och samma zon vinner
@@ -767,11 +802,11 @@ och hur långt varje zon har kommit, och ringen byter färg och slår medan den 
 zon hör den ticka, och försvararna hör ett larm när en zon börjar tas och var fjärde sekund medan
 den tas.
 
-Mellan bottar på nivån medel vinner anfallarna 54–62 % av rundorna, och en runda tar i median
-21–25 sekunder (granskning 0052, 600 rundor per bana; `rules/examples/rounds.rs` mäter det, och
-`rounds_of_bots_last_a_while_and_either_side_wins` håller det inom vidare gränser). Men bara
-någon runda av hundra avgörs av en zon mellan bottar: de flesta slutar med att ett lag är
-utslaget innan 25 sekunder har gått i en zon. Vad zonspelet blir mellan människor vet ingen än.
+Mellan bottar på nivån medel vinner anfallarna 48 % av rundorna på Lagret och 55 % på Borgen, och
+en runda tar i median 30 respektive 23 sekunder (120 rundor per bana; `rules/examples/rounds.rs`
+mäter det, och `rounds_of_bots_last_a_while_and_either_side_wins` håller det inom vidare gränser).
+På Lagret avgörs var femte runda av en zon; på Borgen nästan ingen, för där slår bottarna oftast ut
+varandra vid porten. Vad zonspelet blir mellan människor vet ingen än.
 
 **Granaterna.** Butiken säljer en spränggranat (300), en bländgranat (200) och en rökgranat
 (300); man bär högst en av varje. Den tas fram med 4, 5 eller 6 och kastas med vänster knapp dit
@@ -823,7 +858,12 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   himmel och det som står bortom stängslet (kranar, hustak, klippor), vapnet och armarna som håller
   det, mynningsflammor, spår av skotten och märken där de tog, solen som en skiva på himlen och
   det som är målat på marken: kajens gula linjer på Hamnen, gatornas streck och övergångsställen
-  på Kvarteret, och zonernas bokstäver A och B på alla tre. På varje bana står också sådant som
+  på Kvarteret, rälsen på Bangården, gula linjer på Lagret, och zonernas bokstäver A och B på
+  zonspelets banor. Varje bana har sitt ljus: morgon, eftermiddag, middagssol, kväll, en grå dag
+  och skymning. Händerna är handskar med fyra fingrar i tre leder och en tumme, granaterna har
+  sina former (en räfflad grön, en grå burk med hål, en högre mörk med vitt band) i handen och i
+  luften, och pistolerna skiljs på färgen: pistolen har svart slide och sandfärgat grepp, den
+  tunga pistolen är längre, med blank stålslide och trägrepp. På varje bana står också sådant som
   bara syns och inte är i vägen för någon: en tredje container på raden här och där, lådor och
   rör på lagerhusets tak, lyktor, skorstenar, balkonger, överliggare och kolonner. En
   spränggranat nära kastar blicken och lyser upp skärmen ett ögonblick. Banans modeller innehåller bara det
@@ -852,19 +892,26 @@ tillbaka.
 Railway-adressen, körs den i begränsat läge och Vy frågar först om sidan får kontakta sin egen
 server (SPEC-7.4.7). Muslåsningen kräver ingen capability och fungerar också i begränsat läge.
 
-**Konformansfallen** har ingen server. Två visar startmenyn (det ena över banan, det andra i
-ett mindre fönster innan banan är byggd), ett vad sidan säger när den inte når sin server, och
-fjorton visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
-`(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200)` skriver ut ett, och
-`python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
+**Nätet.** Sidan tar rummets klocka från det snabbaste av de senaste 24 svaren och flyttar sin
+egen högst 3 millisekunder per svar dit, så ett svar som fastnade på vägen varken flyttar klockan
+eller får figurerna att hoppa. Före sitt första svar säger sidan inget om vart spelaren tittar, så
+rummet behåller den riktning figuren får när en runda börjar. Ställningen visar pingen (medel och
+den snabbaste), hur många svar som kommer i sekunden och hur många bilder sidan ritar.
+
+**Konformansfallen** har ingen server. Tre visar startmenyn (över banan, i ett mindre fönster innan
+banan är byggd, och sidan med tangenterna), ett vad sidan säger när den inte når sin server, och
+nitton visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
+`(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200 map:0)` skriver ut ett,
+och `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
 Fallen går in med Enter i startmenyn, och musen låses vid det trycket (headless ges låset direkt,
-SPEC-E.2.8). Ett visar butiken, ett laget mitt i språnget ut från gården, ett ställningen med Tab
-under låset (SPEC-E.2.6), ett zonspelet med ringen på marken medan spelarens lag tar zonen, ett
-en granat i luften, ett ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget
-moln och ett pausmenyn. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
+SPEC-E.2.8). Ett visar butiken med sidans egen pekare, ett laget mitt i språnget ut från gården,
+ett ställningen med Tab under låset (SPEC-E.2.6), ett varje ny bana (Bangården, Lagret med zon A i
+hallen och Borgen med zon A i borggården), ett den tunga pistolen i handen, ett blicken som följer
+en lagkamrat när spelaren är ute, ett rundans MVP när rundan är slut, ett en granat i luften, ett
+ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget moln och ett pausmenyn. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
 framför spelaren med ställningen uppe (79 % av vad en bild får kosta), sex moln, där luften blir
 tjock i stället för att bollarna ritas (65 %), samma sex moln i 1920 × 1080, där alla ritas
-(62 %), och den dyraste utsikten genom kikarsiktet (82 %, det dyraste av fallen). En granat som går av syns inte i något fall: det sidan ritar då kommer
+(63 %), och den dyraste utsikten genom kikarsiktet (82 %, det dyraste av fallen). En granat som går av syns inte i något fall: det sidan ritar då kommer
 med ett senare svar från rummet, och ett fall har bara ett. Det prövas i stället av sidans egna
 tester, som kör hela sidan mot en låtsasklient och ett rum genom ett helt spel fullt av granater
 (`review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game`).

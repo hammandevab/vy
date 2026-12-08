@@ -76,9 +76,11 @@ fn first_view(rooms: &mut Rooms, now: u64, ticket: &[u8]) -> wire::World {
 fn a_room_plays_what_its_first_player_asked_for() {
     let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
     rooms.add_module("arena", &module()).unwrap();
+    // (The castle: a map of the zone game's own.)
+    let castle = arena_rules::maps::for_game(mode::ZONES).last().unwrap();
     let zones = Setup {
         mode: mode::ZONES,
-        map: 2,
+        map: castle,
         bots: 0,
         fill: true,
         takeover: true,
@@ -100,7 +102,7 @@ fn a_room_plays_what_its_first_player_asked_for() {
     assert_eq!(&bo[TICKET + 2..], b"KATT", "the same room");
     for (ticket, you) in [(&ada[..TICKET], ada[TICKET]), (&bo[..TICKET], bo[TICKET])] {
         let world = first_view(&mut rooms, 1_300, ticket);
-        assert_eq!((world.setup, world.map), (zones, 2));
+        assert_eq!((world.setup, world.map), (zones, castle));
         assert_eq!(world.host, ada[TICKET], "the first one in is the host");
         assert_eq!(world.you, you);
     }
@@ -154,10 +156,10 @@ fn the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes() {
 fn the_module_and_the_rules_give_the_same_bytes_with_zones_grenades_and_a_host() {
     same_bytes(Some(Setup {
         mode: mode::ZONES,
-        map: 1,
+        map: arena_rules::maps::first_for(mode::ZONES),
         bots: 2,
         fill: true,
-        takeover: true,
+        takeover: false,
     }));
 }
 
@@ -319,11 +321,15 @@ fn same_bytes(setup: Option<Setup>) {
         assert!(home.setup.fill, "the host's word, not the other one's");
     }
 
-    // What the dearest call cost, against what a call may cost.
+    // What the dearest call cost, against what a call may cost. (A
+    // fifteenth: the zone game's maps are half as big again as the
+    // others, and the call in which the bots first head for every place
+    // on one works out the way there over all of it; that is 5.4 % of
+    // what a call may cost.)
     let census = rooms.census();
     assert_eq!(census.broken, 0);
     assert!(
-        census.peak_fuel < Limits::default().fuel / 20,
+        census.peak_fuel < Limits::default().fuel / 15,
         "the dearest call used {} of {}",
         census.peak_fuel,
         Limits::default().fuel

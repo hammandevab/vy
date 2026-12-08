@@ -49,9 +49,32 @@ const GLIDE_MS: f32 = 110.0;
 const MEND_MS: f32 = 80.0;
 /// The most marks kept.
 const MARKS: usize = 48;
+/// The room's clock is taken from the quickest of this many latest
+/// answers, and the page's is moved towards it by at most this much an
+/// answer: an answer that waited on the way neither moves it nor makes
+/// the figures jump.
+const CLOCK_SAMPLES: usize = 24;
+const CLOCK_SLEW: i64 = 3;
+/// How long a grenade is held for the hardest throw, and what a throw is
+/// at the least: a tap tosses it, held it goes far.
+pub const CHARGE_MS: i64 = 700;
+const LEAST_FORCE: i64 = 80;
+/// How long the knife's quick slash and its heavy blow are seen to
+/// swing.
+pub const SLASH_MS: i64 = 260;
+pub const BLOW_MS: i64 = 520;
 
 /// The teams' names.
 pub const TEAMS: [&str; 2] = ["Blå", "Röd"];
+
+/// How hard a grenade held back for `held` ms is thrown, of
+/// [`arena_rules::FORCE`]: a tap tosses it a little over half as fast as
+/// a bot throws, the time [`CHARGE_MS`] gives the hardest throw.
+pub fn throw_force(held: i64) -> u8 {
+    let most = i64::from(arena_rules::FORCE);
+    let part = held.clamp(0, CHARGE_MS);
+    (LEAST_FORCE + (most - LEAST_FORCE) * part / CHARGE_MS) as u8
+}
 
 /// A line a shot drew, in metres of the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -190,8 +213,17 @@ pub struct Client {
     /// The room's clock less the page's own, and whether it is known.
     offset: i64,
     synced: bool,
-    /// The quickest answer of late, in ms there and back.
+    /// The latest answers: how long each took there and back, and what
+    /// it said of the clocks; the next to be written.
+    samples: [(i64, i64); CLOCK_SAMPLES],
+    n_samples: usize,
+    /// Answers of late, in ms there and back: the mean and the quickest.
     pub rtt: i64,
+    pub rtt_least: i64,
+    /// When the latest answers came, on the page's clock, for how many
+    /// come a second.
+    heard: [i64; 64],
+    n_heard: usize,
 
     seq: u16,
     /// Inputs the room has not taken yet, oldest first.
@@ -230,6 +262,18 @@ pub struct Client {
     /// The trigger is held; it was pulled since the last shot.
     trigger: bool,
     pulled: bool,
+    /// A grenade held back to be thrown: since when, on the page's clock.
+    pub charge_at: Option<i64>,
+    /// The knife's latest swing, on the page's clock, whether it was the
+    /// heavy blow, and how many there have been: they go right and left
+    /// in turn.
+    pub swing_at: i64,
+    pub swing_heavy: bool,
+    pub swings: u32,
+    /// While out: the figure of the team the eye follows, or `NOBODY`.
+    pub follow: u8,
+    /// The latest round's most valuable player, as the room said.
+    pub mvp: Option<u8>,
     /// On the room's clock: the last shot, the next one allowed, the
     /// weapon ready after taking it, a reload's end.
     last_fire: i64,
@@ -299,7 +343,12 @@ impl Client {
             you: NOBODY,
             offset: 0,
             synced: false,
+            samples: [(i64::MAX, 0); CLOCK_SAMPLES],
+            n_samples: 0,
             rtt: 0,
+            rtt_least: 0,
+            heard: [i64::MIN / 2; 64],
+            n_heard: 0,
             seq: 0,
             queue: Vec::new(),
             dir: 0,
@@ -322,6 +371,12 @@ impl Client {
             scoped: false,
             trigger: false,
             pulled: false,
+            charge_at: None,
+            swing_at: i64::MIN / 2,
+            swing_heavy: false,
+            swings: 0,
+            follow: NOBODY,
+            mvp: None,
             last_fire: i64::MIN / 2,
             next_fire: 0,
             ready: 0,
@@ -367,6 +422,12 @@ impl Client {
         } else {
             self.world.now
         }
+    }
+
+    /// How many answers came in the last two seconds, a second.
+    pub fn answers_a_second(&self, now: i64) -> f32 {
+        let n = self.heard.iter().filter(|&&t| now - t <= 2_000).count();
+        n as f32 / 2.0
     }
 
     /// The map played.
@@ -439,22 +500,36 @@ impl Client {
             return false;
         };
         let rtt = (now - sent).max(0);
-        // The clock from the quickest answers: the room's time then was
-        // half the way there.
+        // The clock from the quickest of the latest answers: the room's
+        // time then was half the way there. One that waited somewhere on
+        // the way says the clocks are further apart than they are, by
+        // half its wait; the quickest of many has waited least. The page
+        // moves its clock to that a little at a time, so that a change
+        // of it is not seen as the figures jumping; a long way off, at
+        // once.
         let offset = world.now + rtt / 2 - now;
-        if !self.synced || rtt <= self.rtt + 8 {
-            self.offset = if self.synced {
-                (self.offset * 3 + offset) / 4
-            } else {
-                offset
-            };
+        self.samples[self.n_samples % CLOCK_SAMPLES] = (rtt, offset);
+        self.n_samples += 1;
+        let (least, best) = self
+            .samples
+            .iter()
+            .copied()
+            .min_by_key(|(r, _)| *r)
+            .unwrap_or((rtt, offset));
+        if !self.synced || (best - self.offset).abs() > 300 {
+            self.offset = best;
             self.synced = true;
+        } else {
+            self.offset += (best - self.offset).clamp(-CLOCK_SLEW, CLOCK_SLEW);
         }
+        self.rtt_least = least;
         self.rtt = if self.rtt == 0 {
             rtt
         } else {
             (self.rtt * 7 + rtt) / 8
         };
+        self.heard[self.n_heard % self.heard.len()] = now;
+        self.n_heard += 1;
         let room = self.room_now(now);
         // Where things were drawn a moment ago, to glide from.
         let before: [Option<P>; SLOTS] = core::array::from_fn(|i| {
@@ -472,18 +547,31 @@ impl Client {
                 | Input::Hand { seq, .. }
                 | Input::Scope { seq, .. }
                 | Input::Buy { seq, .. }
-                | Input::Setup { seq, .. } => seq,
+                | Input::Setup { seq, .. }
+                | Input::Take { seq, .. } => seq,
                 Input::Aim { .. } => return false,
             };
             newer(seq, ack)
         });
         let round_before = self.world.round;
         let phase_before = self.world.phase;
+        let was_out = self.live && self.world.me().is_some_and(|f| !f.alive());
         self.world = world;
         self.you = self.world.you;
         self.live = true;
         if first {
             self.seen_hap = self.world.hap_seq;
+            // Come in at the end of a round: its most valuable player is
+            // still to be seen.
+            self.mvp = None;
+            if self.world.phase == Phase::RoundEnd {
+                let w = &self.world;
+                self.mvp = w.haps[..w.n_haps]
+                    .iter()
+                    .rev()
+                    .find(|h| h.kind == hap::ROUND)
+                    .and_then(|h| (usize::from(h.c) < SLOTS).then_some(h.c));
+            }
             if let Some(f) = self.world.me() {
                 self.yaw = f64::from(f.yaw);
                 self.pitch = 0.0;
@@ -517,13 +605,41 @@ impl Client {
             if !f.alive() {
                 self.trigger = false;
                 self.scoped = false;
+                self.charge_at = None;
             }
         }
+        // Out, and standing again in the same round: the player took over
+        // a bot. The figure is where the bot was, faces its way, and holds
+        // what it held; the eye is not set right from where it was.
+        let took = !first
+            && was_out
+            && self.world.round == round_before
+            && self.world.me().is_some_and(|f| f.alive());
+        if took {
+            if let Some(f) = self.world.me().copied() {
+                self.yaw = f64::from(f.yaw);
+                self.pitch = f64::from(f.pitch);
+                self.hand = f.hand;
+                self.dir = f.dir;
+                self.moving = false;
+                self.duck = false;
+                self.walking = false;
+            }
+            self.charge_at = None;
+            self.follow = NOBODY;
+        }
         // A new round: the figure stands where the room put it and faces
-        // the way it faces.
+        // the way the team faces at its end of the map. (Not the way the
+        // room has it: a question sent before the page heard of the new
+        // round may have turned it back already.)
         if self.world.round != round_before && !first {
             if let Some(f) = self.world.me() {
-                self.yaw = f64::from(f.yaw);
+                let side = if self.world.setup.mode == mode::ZONES {
+                    u8::from(f.team() != self.world.attack)
+                } else {
+                    f.team()
+                };
+                self.yaw = f64::from(self.map().facing(side));
                 self.pitch = 0.0;
             }
             self.punch = (0.0, 0.0);
@@ -547,7 +663,7 @@ impl Client {
         if let Some(was) = me_before {
             let at = self.my_body(room).p;
             let d = [m(i64::from(was.0 - at.0)), m(i64::from(was.1 - at.1))];
-            self.mend = if d[0] * d[0] + d[1] * d[1] < 4.0 && !first {
+            self.mend = if d[0] * d[0] + d[1] * d[1] < 4.0 && !first && !took {
                 [self.mend[0] + d[0], self.mend[1] + d[1]]
             } else {
                 [0.0; 2]
@@ -615,6 +731,9 @@ impl Client {
                     if let Some(p) = self.pace.get_mut(usize::from(h.a)) {
                         p.fired_at = now;
                     }
+                    // (The knife's heavy blow is said with a bit of its
+                    // own; it is heard as the knife.)
+                    let wid = h.c & !weapons::HEAVY;
                     if h.a != self.you {
                         let from = self.muzzle_of(usize::from(h.a), room);
                         self.tracers.push(Tracer {
@@ -622,7 +741,7 @@ impl Client {
                             to: at,
                             since: now,
                         });
-                        let shot = crate::sound::cue::SHOT + usize::from(h.c.min(6));
+                        let shot = crate::sound::cue::SHOT + usize::from(wid.min(6));
                         self.cue(shot, Some(from), 1.0);
                         if h.b == NOBODY {
                             self.cue(crate::sound::cue::IMPACT, Some(at), 0.7);
@@ -690,6 +809,7 @@ impl Client {
                     }
                 }
                 hap::ROUND => {
+                    self.mvp = (usize::from(h.c) < SLOTS).then_some(h.c);
                     if let (0 | 1, Some(me)) = (h.a, self.me()) {
                         let kind = if me.team() == h.a {
                             crate::sound::cue::WON
@@ -721,6 +841,20 @@ impl Client {
                     let text = match h.a {
                         0 | 1 => format!("{} vann matchen", TEAMS[usize::from(h.a)]),
                         _ => String::from("Matchen är slut"),
+                    };
+                    self.message = Some((text, now));
+                }
+                hap::TAKE => {
+                    let name = |i: u8| {
+                        w.fig
+                            .get(usize::from(i))
+                            .map(|f| String::from(f.name()))
+                            .unwrap_or_default()
+                    };
+                    let text = if h.a == self.you {
+                        format!("Du tog över {}", name(h.b))
+                    } else {
+                        format!("{} tog över {}", name(h.a), name(h.b))
                     };
                     self.message = Some((text, now));
                 }
@@ -849,6 +983,11 @@ impl Client {
     /// Where the grenade in place `k` of the room's list is at the room's
     /// time `room`: between where it was a beat ago and where it is a
     /// beat on, straight (`Client::fly` keeps the two).
+    /// Whether grenade `k` lies still on the ground.
+    pub fn nade_lies(&self, k: usize) -> bool {
+        self.flights[k.min(nade::NADES - 1)].lies
+    }
+
     pub fn nade_drawn(&self, k: usize, room: i64) -> [f32; 3] {
         let place = |p: (i32, i32, i32)| [m(i64::from(p.0)), m(i64::from(p.2)), m(i64::from(p.1))];
         let f = &self.flights[k.min(nade::NADES - 1)];
@@ -1331,19 +1470,28 @@ impl Client {
             return false;
         }
         if self.nade_in_hand().is_some() {
-            // A grenade in hand is thrown, once the hand has it: the
-            // room throws it where the player looks, and the weapon is
-            // in hand again.
-            if !self.pulled || room < self.ready {
+            // A grenade in hand is held back while the trigger is, once
+            // the hand has it, and thrown when it is let go: the longer
+            // it was held, the harder ([`throw_force`]). The room throws
+            // it where the player looks, and the weapon is in hand again.
+            if self.charge_at.is_none() {
+                if self.pulled && room >= self.ready {
+                    self.pulled = false;
+                    self.charge_at = Some(now);
+                }
                 return false;
             }
-            self.pulled = false;
+            if self.trigger {
+                return false;
+            }
+            let force = throw_force(now - self.charge_at.take().unwrap_or(now));
             let (yaw, pitch) = self.aim();
             self.push(|seq| Input::Shot {
                 seq,
                 t: room,
                 yaw,
                 pitch,
+                force,
             });
             self.cue(crate::sound::cue::THROW, None, 1.0);
             self.threw_at = now;
@@ -1358,6 +1506,21 @@ impl Client {
         if !(self.pulled || (self.trigger && w.automatic)) {
             return false;
         }
+        self.pull_with(now, room, wid, w, 0)
+    }
+
+    /// The knife's heavy blow, when the knife is in hand and may strike.
+    pub fn heavy(&mut self, now: i64) -> bool {
+        let room = self.room_now(now);
+        if !self.alive() || self.world.phase != Phase::Play || self.weapon() != weapons::KNIFE {
+            return false;
+        }
+        let w = weapons::pull(weapons::KNIFE, arena_rules::FORCE);
+        self.pull_with(now, room, weapons::KNIFE, w, arena_rules::FORCE)
+    }
+
+    /// Fire `w` (weapon `wid`, pulled with `force`) if it may fire now.
+    fn pull_with(&mut self, now: i64, room: i64, wid: u8, w: weapons::Weapon, force: u8) -> bool {
         if room < self.next_fire || room < self.ready || room < self.reload_until {
             return false;
         }
@@ -1386,7 +1549,13 @@ impl Client {
             t: room,
             yaw,
             pitch,
+            force,
         });
+        if wid == weapons::KNIFE {
+            self.swing_at = now;
+            self.swing_heavy = force > 0;
+            self.swings = self.swings.wrapping_add(1);
+        }
         // The shot as the page sees it, and the kick.
         let kick = weapons::kick(&w, self.burst);
         let y = (i32::from(yaw) + kick.0) as u16;
@@ -1453,6 +1622,85 @@ impl Client {
         self.push(|seq| Input::Reload { seq });
     }
 
+    /// How far a grenade held back has come to the hardest throw, 0 to
+    /// 1; `None` when none is.
+    pub fn charge(&self, now: i64) -> Option<f32> {
+        self.charge_at
+            .map(|at| ((now - at) as f32 / CHARGE_MS as f32).clamp(0.0, 1.0))
+    }
+
+    /// Let go of a grenade held back without throwing it: the page has
+    /// lost the mouse, or a menu came up.
+    pub fn hold_back(&mut self) {
+        self.charge_at = None;
+        self.trigger = false;
+        self.pulled = false;
+    }
+
+    /// While out: the figure of the team the eye follows, if one of them
+    /// stands. The one followed before while it stands, else the next.
+    pub fn followed(&self) -> Option<usize> {
+        let me = self.me()?;
+        if me.alive() || !matches!(self.world.phase, Phase::Play | Phase::RoundEnd) {
+            return None;
+        }
+        let team = me.team();
+        let stands = |j: usize| {
+            let f = &self.world.fig[j];
+            j != usize::from(self.you) && f.present && f.alive() && f.team() == team
+        };
+        let k = usize::from(self.follow);
+        if k < SLOTS && stands(k) {
+            return Some(k);
+        }
+        (0..SLOTS)
+            .map(|d| (k.min(SLOTS) + 1 + d) % SLOTS)
+            .find(|&j| stands(j))
+    }
+
+    /// Follow the next figure of the team that stands, or the one before.
+    pub fn follow_next(&mut self, back: bool) {
+        let Some(at) = self.followed() else {
+            return;
+        };
+        let Some(me) = self.me().copied() else {
+            return;
+        };
+        let stands = |j: usize| {
+            let f = &self.world.fig[j];
+            j != usize::from(self.you) && f.present && f.alive() && f.team() == me.team()
+        };
+        let next = (1..SLOTS)
+            .map(|d| {
+                if back {
+                    (at + SLOTS - d) % SLOTS
+                } else {
+                    (at + d) % SLOTS
+                }
+            })
+            .find(|&j| stands(j))
+            .unwrap_or(at);
+        self.follow = next as u8;
+    }
+
+    /// Whether the player, out, may take over the figure followed: a bot
+    /// of the team, in a room that allows it, while the round is on.
+    pub fn may_take_over(&self) -> Option<usize> {
+        let j = self.followed()?;
+        let allowed = self.world.setup.takeover && self.world.phase == Phase::Play;
+        (allowed && crate::three::is_bot(self, j)).then_some(j)
+    }
+
+    /// Take over the bot followed, if the player may.
+    pub fn take_over(&mut self) -> bool {
+        let Some(j) = self.may_take_over() else {
+            return false;
+        };
+        let slot = j as u8;
+        self.push(|seq| Input::Take { seq, slot });
+        true
+    }
+
     /// Take the weapon of `slot` in hand.
     pub fn take(&mut self, now: i64, slot: u8) {
         let Some(f) = self.me().copied() else {
@@ -1471,6 +1719,7 @@ impl Client {
         self.hand = slot;
         self.scoped = false;
         self.burst = 0;
+        self.charge_at = None;
         self.cue(crate::sound::cue::CLICK, None, 0.8);
         let room = self.room_now(now);
         self.ready = room
@@ -1535,7 +1784,14 @@ impl Client {
     /// taken yet.
     pub fn ask(&mut self, now: i64, out: &mut [u8]) -> usize {
         self.aim_sent = now;
-        wire::write_ask(self.aim(), &self.queue, out)
+        // Before the first answer the page does not know which way its
+        // figure faces, and says no aim: the room keeps the figure's.
+        let aim = if self.live {
+            self.aim()
+        } else {
+            (0, wire::NO_AIM)
+        };
+        wire::write_ask(aim, &self.queue, out)
     }
 
     /// How far a shot of the player's would stray now, in 65 536ths of a

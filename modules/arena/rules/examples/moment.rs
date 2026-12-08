@@ -2,18 +2,22 @@
 //! conformance cases of the page give it as its server's answers
 //! (`conformance/cases.toml`, the `arena` cases).
 //!
-//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [buy] [zones] [nades] [smoke] [scope] [cloud:<x>,<y>]… [at:<x>,<y>,<yaw>]
+//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [out] [cloud:<x>,<y>]… [at:<x>,<y>,<yaw>]
 //!
 //! prints the answer to a player's `join` and to its `sync`, in
 //! hexadecimal, and what the moment holds. The room is one player, who
-//! stands still at the start, and bots. With `buy` the player buys a rifle
+//! stands still at the start, and bots, on the map the seed opens it on
+//! or with `map:<k>` on that one (of the zone game, then, where only that
+//! is played on it). With `buy` the player buys a rifle
 //! and a vest with a helmet first; with `zones` the room plays the zone
 //! game; with `nades` the player buys one grenade of each kind; with
 //! `smoke` the player buys a smoke grenade and throws it straight ahead
 //! as the round begins, or with `smoke:<yaw>` that way (65 536 to a
 //! turn). With `at:<x>,<y>,<yaw>` the player has been stood at that
 //! place (in tenths of a metre) facing that way, at the moment itself.
-//! With `scope` the player has the long rifle, with its scope up.
+//! With `scope` the player has the long rifle, with its scope up; with
+//! `heavy` the heavy pistol in hand. With `out` the player has been put
+//! out at the moment, and the eye follows the team.
 //! With `cloud:<x>,<y>` a cloud of smoke stands at that place at the
 //! moment, full grown, as if a grenade had gone off on the ground there
 //! two seconds before; as many of them as a room holds.
@@ -32,10 +36,25 @@ fn main() {
     let has = |word: &str| args.iter().skip(2).any(|a| a == word);
     let mut room = State::new();
     room.open(seed);
-    let setup = has("zones").then_some(Setup {
-        mode: mode::ZONES,
-        ..Setup::DEFAULT
-    });
+    let map = args
+        .iter()
+        .skip(2)
+        .find_map(|a| a.strip_prefix("map:").and_then(|k| k.parse::<u8>().ok()));
+    let setup = match map {
+        Some(k) => Some(Setup {
+            mode: if has("zones") || !maps::get(k).plays(mode::OUT) {
+                mode::ZONES
+            } else {
+                mode::OUT
+            },
+            map: k,
+            ..Setup::DEFAULT
+        }),
+        None => has("zones").then_some(Setup {
+            mode: mode::ZONES,
+            ..Setup::DEFAULT
+        }),
+    };
     let slot = room.join_with("Mes 80".as_bytes(), setup).expect("a place");
     let mut seq = 0;
     let mut buy = |room: &mut State, item: u8| {
@@ -56,6 +75,10 @@ fn main() {
     if has("scope") {
         room.fig[slot].money += 5_000;
         buy(&mut room, weapons::SNIPER);
+    }
+    if has("heavy") {
+        room.fig[slot].money += 700;
+        buy(&mut room, weapons::HEAVY_PISTOL);
     }
     let smoke = args.iter().skip(2).find_map(|a| {
         a.strip_prefix("smoke")
@@ -93,6 +116,10 @@ fn main() {
     }
     if has("scope") {
         room.input(slot, Input::Scope { seq: 200, on: true });
+    }
+    if has("out") {
+        room.fig[slot].alive = false;
+        room.fig[slot].hp = 0;
     }
     let stood = args
         .iter()

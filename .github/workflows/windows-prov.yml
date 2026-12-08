@@ -141,7 +141,7 @@ jobs:
       # (Enter in the menu), and the picture mode cannot press a key, so
       # the room is asked by hand here, as a page asks it: in with a name,
       # then a question with the ticket and no revision. The answer is a
-      # world: version 4 of the wire (arena_rules::wire::VERSION) and the
+      # world: version 5 of the wire (arena_rules::wire::VERSION) and the
       # player's place, the first. The server writes no line for a
       # question it answers; its status page counts them.
       - name: Arena opens from its server, and the server's rooms answer
@@ -166,14 +166,14 @@ jobs:
           { head -c 16 join.bin; printf '\0\0\0\0'; } \
             | curl -fsS -X POST --data-binary @- -o view.bin "http://127.0.0.1:$port/_vy/room/arena/sync"
           head="$(head -c 2 view.bin | od -An -tu1 | tr -d '\r' | tr -s ' ')"
-          [ "$head" = " 4 0" ] || { cat serve.log; echo "::error::the room's answer begins$head"; exit 1; }
+          [ "$head" = " 5 0" ] || { cat serve.log; echo "::error::the room's answer begins$head"; exit 1; }
           status=$(curl -fsS "http://127.0.0.1:$port/_vy/room/arena")
           kill "$server" || true
           printf '%s\n' "$status"
           answered=$(printf '%s\n' "$status" | tr -d '\r' | sed -n 's/^requests answered: //p')
           # One to come in and one question.
           [ "${answered:-0}" -ge 2 ] || { cat serve.log; echo "::error::the room did not count the player's two requests"; exit 1; }
-          echo "::notice title=windows-prov::Arena was fetched from 127.0.0.1:$port and shows its menu; a room there took a player and answered in wire version 4"
+          echo "::notice title=windows-prov::Arena was fetched from 127.0.0.1:$port and shows its menu; a room there took a player and answered in wire version 5"
       # "Spela Arena.cmd" itself, as cmd.exe runs it, twice. The first time
       # no server is there: the file starts one (it sets STARTAD when it
       # does), waits for it and opens the page. The second time the first
