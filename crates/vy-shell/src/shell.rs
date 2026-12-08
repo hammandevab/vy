@@ -73,6 +73,9 @@ const SOUND_MARK_MS: i64 = 250;
 /// The marker of a page that sounds stays this long after its last
 /// sound ended, so that it does not blink with every step of a game.
 const SOUND_HOLD_MS: i64 = 1_500;
+/// A tab whose page has held the mouse lock is closed by the keyboard
+/// only with a second press within this long of the first (SPEC-11.3.7).
+pub const CLOSE_AGAIN_MS: i64 = 2_000;
 
 /// How long after a touch a tab is asked for its page's storage, given
 /// what its last answer held (SPEC-9.5.4): [`STORAGE_SAVE_MS`], and as
@@ -276,6 +279,9 @@ struct Tab {
     /// the user or the client.
     lock_gesture_ms: Option<i64>,
     gesture_since_release: bool,
+    /// The page loaded now has been given the mouse lock: Ctrl+W closes
+    /// the tab only when pressed again (SPEC-11.3.7).
+    held_lock: bool,
     /// The shell has delivered a press to the page that is loaded now
     /// (SPEC-F.2.5), so what the page plays may be heard (SPEC-F.2.9).
     sound_pressed: bool,
@@ -402,6 +408,7 @@ impl Tab {
             sound_pressed: false,
             sound_refused: false,
             gesture_since_release: true,
+            held_lock: false,
             ask_since: None,
             clear_ask: false,
             copy_gesture_ms: None,
@@ -695,6 +702,9 @@ pub struct Shell {
     /// (SPEC-F.2.8), and when to look again whether it still does.
     sound_shown: Option<bool>,
     sound_check: i64,
+    /// The first Ctrl+W on a tab whose page has held the lock, and when:
+    /// a second within [`CLOSE_AGAIN_MS`] closes it (SPEC-11.3.7).
+    close_armed: Option<(TabId, i64)>,
     /// The tab that last sounded while it was shown, and when: its
     /// marker stays `SOUND_HOLD_MS` from then.
     sound_last: Option<(TabId, i64)>,
@@ -807,6 +817,7 @@ impl Shell {
             audio: crate::audio::Audio::new(device),
             sound_shown: None,
             sound_check: 0,
+            close_armed: None,
             sound_last: None,
             sound_live: false,
             focused: true,
@@ -1168,6 +1179,38 @@ impl Shell {
         id
     }
 
+    /// Whether a Ctrl+W for tab `id` waits for a second one instead of
+    /// closing it: the first on a tab whose page has held the mouse lock
+    /// since it was loaded (SPEC-11.3.7). A game that lost the lock
+    /// without its player noticing (a menu of its own, the window's focus
+    /// gone a moment) would otherwise be closed under the fingers on
+    /// Ctrl, D and W, and with the last tab the whole client.
+    fn close_asks_again(&mut self, id: TabId) -> bool {
+        if !self.tab(id).is_some_and(|t| t.held_lock) {
+            return false;
+        }
+        let now = self.now_ms();
+        match self.close_armed {
+            Some((armed, at)) if armed == id && now - at <= CLOSE_AGAIN_MS => {
+                self.close_armed = None;
+                false
+            }
+            _ => {
+                self.close_armed = Some((id, now));
+                self.frame_dirty = true;
+                true
+            }
+        }
+    }
+
+    /// Whether the address field says that Ctrl+W again closes the shown
+    /// tab.
+    pub fn close_again_shown(&self) -> bool {
+        let shown = self.tabs.get(self.active).map(|t| t.id);
+        self.close_armed
+            .is_some_and(|(id, at)| Some(id) == shown && self.now_ms() - at <= CLOSE_AGAIN_MS)
+    }
+
     /// Close a tab; closing the last one quits.
     pub fn close_tab(&mut self, id: TabId) {
         let Some(index) = self.index_of(id) else {
@@ -1342,6 +1385,7 @@ impl Shell {
             tab.asks.clear();
             tab.net_origins.clear();
             tab.storage_quota_bytes = 0;
+            tab.held_lock = false;
             tab.net_window.new_page();
             tab.text = TextEngine::new();
             tab.images = ImageCache::empty(0);
@@ -2591,6 +2635,7 @@ impl Shell {
                 .is_some_and(|t| t.state == State::Running && t.has_tree == Some(false)),
             needs_gpu: tab.is_some_and(|t| t.state == State::Running && t.layer_left_out),
             locked: self.lock.is_some(),
+            close_again: self.close_again_shown(),
             sound: self.sound_shown,
             loading: tab.is_some_and(|t| t.state == State::Loading),
             badges: &badges,
@@ -3243,6 +3288,9 @@ impl Shell {
             // Another page's lock is the client's to take back.
             self.release_lock(vy_abi::lock::BY_CLIENT);
             self.lock = Some(id);
+            if let Some(tab) = self.tab_mut(id) {
+                tab.held_lock = true;
+            }
             self.lock_told = false;
             self.lock_delta = (0.0, 0.0);
             self.frame_dirty = true;
@@ -4084,7 +4132,12 @@ impl Shell {
                 }
                 (hid::W, true, _) => {
                     if let Some(id) = self.active_tab() {
-                        self.close_tab(id);
+                        // Ctrl is a key of a game, Cmd is not: only Ctrl+W
+                        // is asked for again (SPEC-11.3.7).
+                        let by_ctrl = modifiers & modifier::META == 0;
+                        if !(by_ctrl && self.close_asks_again(id)) {
+                            self.close_tab(id);
+                        }
                     }
                     return true;
                 }
@@ -4768,6 +4821,13 @@ impl Shell {
     /// window calls this when [`Shell::poll_in`] says it is due.
     pub fn poll(&mut self) {
         self.ask_for_storage();
+        // The words that Ctrl+W again closes the tab go when its time is.
+        if let Some((_, at)) = self.close_armed {
+            if self.now_ms() - at > CLOSE_AGAIN_MS {
+                self.close_armed = None;
+                self.frame_dirty = true;
+            }
+        }
         if self.sound_live && self.now_ms() >= self.sound_check {
             // Where no output takes the mix, the clock does (SPEC-F.2.8).
             self.audio.run_to(self.now_ms());
@@ -4813,7 +4873,8 @@ impl Shell {
         // While the shown page sounds, or did a moment ago, look again
         // whether it still does (SPEC-F.2.8).
         let sound = self.sound_live.then_some(self.sound_check);
-        let at = [live, save, sound].into_iter().flatten().min()?;
+        let close = self.close_armed.map(|(_, at)| at + CLOSE_AGAIN_MS + 1);
+        let at = [live, save, sound, close].into_iter().flatten().min()?;
         Some(std::time::Duration::from_millis(
             (at - self.now_ms()).max(0) as u64,
         ))
