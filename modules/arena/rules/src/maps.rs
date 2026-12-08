@@ -751,6 +751,9 @@ const FREIGHT: Both = Side::new()
     .b(-8, 30, 0, 42, 14, CRATE)
     .b(-35, 70, -23, 100, 40, METAL)
     .b(-20, 160, -8, 172, 24, CRATE)
+    // In the middle, sleepers stacked two metres high: the gaps in the
+    // second track, here and turned, do not look into each other.
+    .b(-15, -10, 0, 10, 40, WOOD)
     .b(-110, 160, -98, 172, 24, CRATE)
     .b(-180, -10, -168, 2, 24, CRATE)
     // Lamps, and what is only seen: a gantry over the tracks, a mast

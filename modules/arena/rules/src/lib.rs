@@ -23,6 +23,7 @@
 #![cfg_attr(not(test), no_std)]
 
 mod bot;
+pub mod drops;
 pub mod geo;
 pub mod maps;
 pub mod nade;
@@ -42,6 +43,8 @@ mod tests2;
 mod tests3;
 #[cfg(test)]
 mod tests4;
+#[cfg(test)]
+mod tests5;
 
 use geo::{Body, Ground, Want, M, P};
 use maps::Map;
@@ -310,6 +313,12 @@ pub struct Figure {
     pub zone_round: u16,
     /// Rounds of this match it was the most valuable player of.
     pub mvps: u8,
+    /// The health its grenades took from the other team this round and
+    /// this match (counted in `dmg_round` and `dmg_match` too).
+    pub nade_round: u16,
+    pub nade_match: u16,
+    /// The make of its knife this round (`weapons::blade`).
+    pub blade: u8,
 
     /// The body it was at `t`. Since then it has gone `run` each ms,
     /// along the floor and upwards, wanting `want`; at the tick `run_end`
@@ -401,6 +410,9 @@ impl Figure {
         kills_round: 0,
         zone_round: 0,
         mvps: 0,
+        nade_round: 0,
+        nade_match: 0,
+        blade: 0,
         b: Body::REST,
         t: 0,
         want: Want::NOTHING,
@@ -651,6 +663,15 @@ pub enum Input {
         seq: u16,
         slot: u8,
     },
+    /// Drop the weapon in hand (`drops`).
+    Drop {
+        seq: u16,
+    },
+    /// Take up the weapon `id` that lies where the figure stands.
+    Pick {
+        seq: u16,
+        id: u16,
+    },
 }
 
 /// The hardest pull: a grenade thrown as far as an arm throws it, the
@@ -668,7 +689,9 @@ impl Input {
             | Input::Scope { seq, .. }
             | Input::Buy { seq, .. }
             | Input::Setup { seq, .. }
-            | Input::Take { seq, .. } => Some(seq),
+            | Input::Take { seq, .. }
+            | Input::Drop { seq }
+            | Input::Pick { seq, .. } => Some(seq),
         }
     }
 }
@@ -729,6 +752,9 @@ pub struct State {
     pub nades: [nade::Nade; nade::NADES],
     pub clouds: [nade::Cloud; nade::CLOUDS],
     pub nade_seq: u16,
+    /// The weapons on the ground, and how many have fallen.
+    pub drops: [drops::Drop; drops::DROPS],
+    pub drop_seq: u16,
 }
 
 impl Default for State {
@@ -776,6 +802,8 @@ impl State {
             nades: [nade::Nade::NONE; nade::NADES],
             clouds: [nade::Cloud::NONE; nade::CLOUDS],
             nade_seq: 0,
+            drops: [drops::Drop::NONE; drops::DROPS],
+            drop_seq: 0,
         }
     }
 
@@ -1068,6 +1096,7 @@ impl State {
             f.kills = 0;
             f.deaths = 0;
             f.dmg_match = 0;
+            f.nade_match = 0;
             f.mvps = 0;
             f.alive = false;
             Self::bare(f);
@@ -1094,10 +1123,13 @@ impl State {
         self.zone_at = NEVER;
         self.nades = [nade::Nade::NONE; nade::NADES];
         self.clouds = [nade::Cloud::NONE; nade::CLOUDS];
+        self.drops = [drops::Drop::NONE; drops::DROPS];
         for f in self.fig.iter_mut() {
             f.dmg_round = 0;
+            f.nade_round = 0;
             f.kills_round = 0;
             f.zone_round = 0;
+            f.blade = 0;
         }
         let map = self.the_map();
         for team in 0..2u8 {
@@ -1215,6 +1247,17 @@ impl State {
         let f = &mut self.fig[i];
         f.dmg_round = f.dmg_round.saturating_add(hp);
         f.dmg_match = f.dmg_match.saturating_add(hp);
+    }
+
+    /// The same, for health a grenade of `i`'s took.
+    pub(crate) fn dealt_by_nade(&mut self, i: usize, j: usize, hp: u16) {
+        if i == j || self.fig[i].team == self.fig[j].team {
+            return;
+        }
+        self.dealt(i, j, hp);
+        let f = &mut self.fig[i];
+        f.nade_round = f.nade_round.saturating_add(hp);
+        f.nade_match = f.nade_match.saturating_add(hp);
     }
 
     fn end_match(&mut self, winner: u8) {
@@ -1668,6 +1711,7 @@ impl State {
 
     fn put_out(&mut self, j: usize, by: usize, weapon: u8, head: bool) {
         let p = self.fig[j].pos(self.t);
+        self.fall_from(j);
         {
             let g = &mut self.fig[j];
             g.alive = false;
@@ -1748,7 +1792,7 @@ impl State {
 
     fn scope(&mut self, i: usize, on: bool) {
         let f = &mut self.fig[i];
-        let on = on && f.alive && f.weapon() == weapons::SNIPER && f.reload_end == NEVER;
+        let on = on && f.alive && weapons::scoped(f.weapon()) && f.reload_end == NEVER;
         if f.scoped != on {
             f.scoped = on;
             self.rewalk(i);
@@ -1780,7 +1824,11 @@ impl State {
                     Some(gear::VEST_HELMET_PRICE)
                 }
             }
-            1..=6 => {
+            gear::BLADE..=123 => {
+                let k = usize::from(item - gear::BLADE);
+                (k > 0 && usize::from(f.blade) != k).then_some(weapons::blade::PRICE[k])
+            }
+            w if w > 0 && usize::from(w) < weapons::WEAPONS.len() => {
                 let w = weapons::get(item);
                 let have = match w.slot {
                     Slot::Primary => f.primary,
@@ -1816,12 +1864,21 @@ impl State {
                 f.helmet = true;
             }
             gear::NADE..=112 => f.nades[usize::from(item - gear::NADE)] = 1,
+            gear::BLADE..=123 => f.blade = item - gear::BLADE,
             _ => {
                 let w = weapons::get(item);
                 let slot = match w.slot {
                     Slot::Primary => 0,
                     _ => 1,
                 };
+                // What it had there falls at its feet.
+                let had = if slot == 0 { f.primary } else { f.secondary };
+                if had != NONE {
+                    let b = f.body(now);
+                    let feet = self.ground().stand(b.p, b.z).z;
+                    self.let_fall(i, slot, (b.p.0, b.p.1, feet));
+                }
+                let f = &mut self.fig[i];
                 if slot == 0 {
                     f.primary = item;
                 } else {
@@ -2187,7 +2244,13 @@ impl State {
             Input::Hand { slot, .. } if self.remembers_after(i, self.t) => self.take(i, slot),
             Input::Scope { on, .. } if self.remembers_after(i, self.t) => self.scope(i, on),
             Input::Buy { item, .. } if self.remembers_after(i, self.t) => self.buy(i, item),
-            Input::Hand { .. } | Input::Scope { .. } | Input::Buy { .. } => {}
+            Input::Drop { .. } if self.remembers_after(i, self.t) => self.drop_held(i),
+            Input::Pick { id, .. } if self.remembers_after(i, self.t) => self.pick(i, id),
+            Input::Hand { .. }
+            | Input::Scope { .. }
+            | Input::Buy { .. }
+            | Input::Drop { .. }
+            | Input::Pick { .. } => {}
             // Only the host's word counts, and only for something else
             // than what is played.
             Input::Setup { setup, .. } => {

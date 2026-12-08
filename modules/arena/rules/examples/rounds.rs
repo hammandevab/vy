@@ -9,6 +9,12 @@ use arena_rules::{hap, maps, mode, Phase, Setup, State, ANY_MAP};
 
 fn main() {
     let only: Option<u8> = std::env::args().nth(2).and_then(|a| a.parse().ok());
+    // A third argument: another chance than the tests', to see how much
+    // of what is seen is chance.
+    let other: u64 = std::env::args()
+        .nth(3)
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(0);
     let rounds: usize = std::env::args()
         .nth(1)
         .and_then(|a| a.parse().ok())
@@ -27,7 +33,7 @@ fn main() {
                         fill: true,
                         takeover: true,
                     },
-                    7 + u64::from(map),
+                    7 + u64::from(map) + 1000 * other,
                     rounds,
                 );
                 println!(

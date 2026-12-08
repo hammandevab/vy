@@ -457,7 +457,7 @@ impl State {
                         j
                     };
                     self.fig[j].armour = g.armour - worn;
-                    self.dealt(from, j, u16::from(harm.min(g.hp)));
+                    self.dealt_by_nade(from, j, u16::from(harm.min(g.hp)));
                     self.happened(
                         hap::HIT,
                         from as u8,

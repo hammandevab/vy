@@ -7,6 +7,12 @@
 //! running and hardly at all in the air. A figure runs five metres a
 //! second with the knife out and less with anything heavier. The names
 //! are plain words, not those of any real weapon.
+//!
+//! Eleven weapons: the knife; three pistols (the one every figure has, a
+//! heavy one and a revolver); the machine pistol and the shotgun; two
+//! rifles (the carbine, hard-hitting, and the automatic rifle, more
+//! accurate and dearer); the light machine gun; and two with a scope (the
+//! hunting rifle, light and cheap, and the heavy rifle).
 
 use crate::geo::M;
 
@@ -67,6 +73,9 @@ pub struct Weapon {
     /// crosses take of it (`maps::look::resist`) is counted against this,
     /// and a shot that has nothing left stops there. 0 for none.
     pub pierce: u16,
+    /// How far a shot strays with the scope up, for a weapon that has a
+    /// scope; 0 for one that has none.
+    pub scope: u16,
 }
 
 /// The least of the damage distance leaves, in thousandths.
@@ -78,6 +87,9 @@ pub mod gear {
     pub const VEST: u8 = 100;
     /// A vest and a helmet.
     pub const VEST_HELMET: u8 = 101;
+    /// A knife of another make (`super::blade`): this and its number,
+    /// 1 to 3.
+    pub const BLADE: u8 = 120;
     pub const VEST_PRICE: u16 = 650;
     pub const VEST_HELMET_PRICE: u16 = 1000;
     /// A helmet alone, with a vest already on.
@@ -101,7 +113,7 @@ pub mod nade {
     pub const REWARD: u16 = 300;
     /// The weapon a figure put out by a grenade is said to be put out
     /// with: one past the weapons.
-    pub const AS_WEAPON: u8 = 7;
+    pub const AS_WEAPON: u8 = super::WEAPONS.len() as u8;
     /// A figure takes this long to get one in hand, and holds one in
     /// each of these slots (`Figure::hand`): 3, 4 and 5.
     pub const DRAW: u16 = 350;
@@ -112,9 +124,19 @@ const fn m(tenths: i32) -> i32 {
     tenths * (M / 10)
 }
 
+/// The knives a figure may buy for the round, besides the one it always
+/// has: each cuts as that one does, and is only another make, kept until
+/// the round is over whatever happens in it. By number, 0 the one every
+/// figure has.
+pub mod blade {
+    pub const KINDS: usize = 4;
+    pub const NAMES: [&str; KINDS] = ["Kniv", "Fällkniv", "Jaktkniv", "Böjd kniv"];
+    pub const PRICE: [u16; KINDS] = [0, 100, 250, 400];
+}
+
 /// Every weapon, by number. 0 is the knife, 1 the pistol each figure
 /// starts with.
-pub const WEAPONS: [Weapon; 7] = [
+pub const WEAPONS: [Weapon; 11] = [
     Weapon {
         name: "Kniv",
         slot: Slot::Knife,
@@ -137,6 +159,7 @@ pub const WEAPONS: [Weapon; 7] = [
         kick: 0,
         reward: 1500,
         pierce: 0,
+        scope: 0,
     },
     Weapon {
         name: "Pistol",
@@ -160,6 +183,7 @@ pub const WEAPONS: [Weapon; 7] = [
         kick: 6,
         reward: 300,
         pierce: 600,
+        scope: 0,
     },
     Weapon {
         name: "Tung pistol",
@@ -183,6 +207,7 @@ pub const WEAPONS: [Weapon; 7] = [
         kick: 14,
         reward: 300,
         pierce: 900,
+        scope: 0,
     },
     Weapon {
         name: "K-pist",
@@ -206,6 +231,7 @@ pub const WEAPONS: [Weapon; 7] = [
         kick: 6,
         reward: 600,
         pierce: 700,
+        scope: 0,
     },
     Weapon {
         name: "Hagelgevär",
@@ -229,6 +255,7 @@ pub const WEAPONS: [Weapon; 7] = [
         kick: 20,
         reward: 900,
         pierce: 300,
+        scope: 0,
     },
     Weapon {
         name: "Karbin",
@@ -252,6 +279,7 @@ pub const WEAPONS: [Weapon; 7] = [
         kick: 16,
         reward: 300,
         pierce: 1400,
+        scope: 0,
     },
     Weapon {
         name: "Prickskyttegevär",
@@ -275,6 +303,103 @@ pub const WEAPONS: [Weapon; 7] = [
         kick: 30,
         reward: 100,
         pierce: 2500,
+        scope: 6,
+    },
+    Weapon {
+        name: "Revolver",
+        slot: Slot::Secondary,
+        price: 600,
+        damage: 86,
+        pellets: 1,
+        through_armour: 930,
+        falloff: 10,
+        reach: m(2500),
+        interval: 400,
+        automatic: false,
+        magazine: 8,
+        spare: 32,
+        reload: 2300,
+        draw: 500,
+        speed: 296,
+        spread: 60,
+        running: 640,
+        burst: 120,
+        kick: 22,
+        reward: 300,
+        pierce: 1000,
+        scope: 0,
+    },
+    Weapon {
+        name: "Automatkarbin",
+        slot: Slot::Primary,
+        price: 3100,
+        damage: 33,
+        pellets: 1,
+        through_armour: 700,
+        falloff: 5,
+        reach: m(3000),
+        interval: 90,
+        automatic: true,
+        magazine: 30,
+        spare: 90,
+        reload: 3100,
+        draw: 600,
+        speed: 285,
+        spread: 16,
+        running: 700,
+        burst: 18,
+        kick: 13,
+        reward: 300,
+        pierce: 1300,
+        scope: 0,
+    },
+    Weapon {
+        name: "Lätt kulspruta",
+        slot: Slot::Primary,
+        price: 5200,
+        damage: 32,
+        pellets: 1,
+        through_armour: 800,
+        falloff: 8,
+        reach: m(3000),
+        interval: 80,
+        automatic: true,
+        magazine: 100,
+        spare: 200,
+        reload: 5700,
+        draw: 900,
+        speed: 245,
+        spread: 60,
+        running: 900,
+        burst: 30,
+        kick: 10,
+        reward: 300,
+        pierce: 1400,
+        scope: 0,
+    },
+    Weapon {
+        name: "Jaktgevär",
+        slot: Slot::Primary,
+        price: 1700,
+        damage: 88,
+        pellets: 1,
+        through_armour: 850,
+        falloff: 2,
+        reach: m(4000),
+        interval: 1250,
+        automatic: false,
+        magazine: 10,
+        spare: 90,
+        reload: 2900,
+        draw: 700,
+        speed: 300,
+        spread: 700,
+        running: 900,
+        burst: 0,
+        kick: 24,
+        reward: 300,
+        pierce: 1500,
+        scope: 10,
     },
 ];
 
@@ -288,11 +413,13 @@ pub const SMG: u8 = 3;
 pub const SHOTGUN: u8 = 4;
 pub const RIFLE: u8 = 5;
 pub const SNIPER: u8 = 6;
+pub const REVOLVER: u8 = 7;
+pub const AUTO_RIFLE: u8 = 8;
+pub const LMG: u8 = 9;
+pub const HUNTER: u8 = 10;
 /// No weapon in a slot.
 pub const NONE: u8 = 255;
 
-/// Spread with the scope up, for the weapon that has one.
-pub const SCOPED_SPREAD: u16 = 6;
 /// Running speed with the scope up, in thousandths.
 pub const SCOPED_SPEED: i32 = 520;
 /// Walking speed, in thousandths of running.
@@ -312,8 +439,8 @@ pub const AIR_SPREAD: i32 = 1_300;
 pub fn spread(id: u8, scoped: bool, speed: i32, burst: u8, ducked: bool, air: bool) -> i32 {
     let w = get(id);
     let mut s = i32::from(w.spread);
-    if id == SNIPER && scoped {
-        s = i32::from(SCOPED_SPREAD);
+    if w.scope > 0 && scoped {
+        s = i32::from(w.scope);
     }
     s += i32::from(w.running) * speed.min(w.speed) / w.speed.max(1);
     s += i32::from(w.burst) * i32::from(burst.min(10));
@@ -342,6 +469,11 @@ pub fn pull(id: u8, force: u8) -> Weapon {
     } else {
         w
     }
+}
+
+/// Whether weapon `id` has a scope to raise.
+pub fn scoped(id: u8) -> bool {
+    get(id).scope > 0
 }
 
 /// A weapon by number, the knife for anything else.

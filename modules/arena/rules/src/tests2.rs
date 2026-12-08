@@ -1103,7 +1103,7 @@ fn what_is_new_reads_back_as_it_was_written() {
         wire::read_join(&[wire::JOIN_SETUP, 1, 2]),
         (None, &[1u8, 1, 2][..])
     );
-    assert_eq!(wire::VERSION, 5);
+    assert_eq!(wire::VERSION, 6);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
