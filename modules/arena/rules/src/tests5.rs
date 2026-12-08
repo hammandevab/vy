@@ -107,7 +107,7 @@ fn the_new_weapons_are_bought_and_carried() {
 #[test]
 fn a_knife_of_another_make_is_kept_for_the_round() {
     let (mut s, me, _) = room();
-    s.fig[me].money = 1_000;
+    s.fig[me].money = 2_000;
     for k in 1..blade::KINDS as u8 {
         input(&mut s, me, |seq| Input::Buy {
             seq,
@@ -115,16 +115,20 @@ fn a_knife_of_another_make_is_kept_for_the_round() {
         });
         assert_eq!(s.fig[me].blade, k);
     }
-    assert_eq!(s.fig[me].money, 1_000 - 100 - 250 - 400);
+    let all: u16 = blade::PRICE.iter().sum();
+    assert_eq!(all, 100 + 250 + 400 + 150 + 200 + 300 + 350);
+    assert_eq!(s.fig[me].money, 2_000 - all);
     // The same again costs nothing and does nothing; nor does the one
-    // every figure has.
-    assert_eq!(s.price(me, gear::BLADE + 3), None);
+    // every figure has, nor one past the last.
+    let last = blade::KINDS as u8 - 1;
+    assert_eq!(gear::BLADE + last, gear::LAST_BLADE);
+    assert_eq!(s.price(me, gear::LAST_BLADE), None);
     assert_eq!(s.price(me, gear::BLADE), None);
-    assert_eq!(s.price(me, gear::BLADE + 4), None);
+    assert_eq!(s.price(me, gear::LAST_BLADE + 1), None);
     // Put out, it still has it, to the end of the round.
     let p = s.fig[me].pos(s.t);
-    s.put_out(me, me, weapons::KNIFE, false);
-    assert_eq!(s.fig[me].blade, 3);
+    s.put_out(me, me, weapons::KNIFE, 0);
+    assert_eq!(s.fig[me].blade, last);
     let _ = p;
     let mut now = s.t;
     while s.round == 1 {
@@ -159,7 +163,7 @@ fn a_weapon_falls_from_who_is_put_out_and_is_taken_up() {
     s.fig[foe].spare[0] = 40;
     s.fig[foe].hand = 0;
     let at = s.fig[foe].body(s.t);
-    s.put_out(foe, me, weapons::PISTOL, false);
+    s.put_out(foe, me, weapons::PISTOL, 0);
     let d = lying(&s);
     assert_eq!(d.len(), 1);
     assert_eq!(
@@ -193,7 +197,7 @@ fn a_weapon_falls_from_who_is_put_out_and_is_taken_up() {
     s.fig[foe].secondary = weapons::REVOLVER;
     s.fig[foe].mag[1] = 5;
     let at = s.fig[foe].body(s.t).p;
-    s.put_out(foe, me, weapons::PISTOL, false);
+    s.put_out(foe, me, weapons::PISTOL, 0);
     let id = lying(&s)[0].id;
     assert_eq!(lying(&s)[0].weapon, weapons::REVOLVER);
     s.place(me, at, 0);
@@ -305,7 +309,7 @@ fn what_is_new_on_the_wire_reads_back() {
     s.fig[me].nade_match = 321;
     s.fig[me].blade = 2;
     s.fig[foe].primary = weapons::LMG;
-    s.put_out(foe, me, weapons::PISTOL, false);
+    s.put_out(foe, me, weapons::PISTOL, 0);
     s.drops[5] = Drop {
         id: 999,
         weapon: weapons::HUNTER,

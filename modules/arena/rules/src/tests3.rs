@@ -85,7 +85,7 @@ fn shoot(s: &mut State, me: usize, foe: usize, weapon: u8, seq: u16) -> u8 {
 /// `most`, two metres from it, at eye height of each other with nothing
 /// but that solid between them: (where to stand before it, behind it,
 /// the solid).
-fn across(map: &maps::Map, kind: u8, most: i32) -> Option<(P, P, Solid)> {
+pub(crate) fn across(map: &maps::Map, kind: u8, most: i32) -> Option<(P, P, Solid)> {
     let ground = map.ground();
     for s in ground.all() {
         let thin = (s.x1 - s.x0).min(s.y1 - s.y0);

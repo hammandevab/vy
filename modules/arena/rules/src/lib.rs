@@ -45,6 +45,8 @@ mod tests3;
 mod tests4;
 #[cfg(test)]
 mod tests5;
+#[cfg(test)]
+mod tests6;
 
 use geo::{Body, Ground, Want, M, P};
 use maps::Map;
@@ -303,6 +305,10 @@ pub struct Figure {
     pub money: u16,
     pub kills: u8,
     pub deaths: u8,
+    /// Those of the other team it helped put out this match: by taking
+    /// more than [`ASSIST_HP`] of their health in the round, or by
+    /// blinding them for the one who did (`State::put_out`).
+    pub assists: u8,
     /// What it has done this round and this match, for the score table
     /// and the round's most valuable player: the health it took from the
     /// other team, those it put out this round, and how long it stood in
@@ -386,6 +392,8 @@ pub struct Figure {
     /// It was blinded at `blind_t` and sees again at `blind`.
     pub blind_t: i64,
     pub blind: i64,
+    /// Whose grenade blinded it last.
+    pub blind_by: u8,
     /// The number it came in with: the person with the lowest is the
     /// room's host.
     pub since: u32,
@@ -405,6 +413,7 @@ impl Figure {
         money: START_MONEY,
         kills: 0,
         deaths: 0,
+        assists: 0,
         dmg_round: 0,
         dmg_match: 0,
         kills_round: 0,
@@ -449,6 +458,7 @@ impl Figure {
         nades: [0; nade::KINDS],
         blind_t: 0,
         blind: 0,
+        blind_by: NOBODY,
         since: 0,
     };
 
@@ -563,7 +573,8 @@ pub mod hap {
     /// `a` fired; the shot ended at `at`, in `b` or in nothing (`NOBODY`);
     /// `c` is the weapon.
     pub const SHOT: u8 = 1;
-    /// `a` put out `b` with weapon `c`; `at.2` is 1 for the head.
+    /// `a` put out `b` with weapon `c`, where `at.0` and `at.1` say; `at.2`
+    /// says how and who helped (`super::out`).
     pub const OUT: u8 = 2;
     /// Team `a` won the round, or nobody did; `b` is why: 0 the other team
     /// is out, 1 the time ran out; `c` is the round's most valuable
@@ -608,6 +619,58 @@ impl Hap {
         at: (0, 0, 0),
     };
 }
+
+/// How a figure was put out: the bits of `Hap::at.2` of a [`hap::OUT`],
+/// and in the bits above them who helped.
+pub mod out {
+    /// A shot in the head.
+    pub const HEAD: i32 = 1;
+    /// The shot went through a wall or anything else solid first.
+    pub const WALL: i32 = 2;
+    /// The shot went through another figure first: one shot, two put out
+    /// (or more).
+    pub const BODY: i32 = 4;
+    /// The shot went through smoke.
+    pub const SMOKE: i32 = 8;
+    /// From a weapon with a scope, without it up.
+    pub const NOSCOPE: i32 = 16;
+    /// The one who put it out was blinded.
+    pub const BLIND_BY: i32 = 32;
+    /// The one put out was blinded.
+    pub const BLIND_OUT: i32 = 64;
+
+    /// The word of `how`, an assist by `assist` and one by blinding by
+    /// `flash` (each [`crate::NOBODY`] for none).
+    pub fn word(how: i32, assist: u8, flash: u8) -> i32 {
+        (how & 0xFF) | i32::from(assist) << 8 | i32::from(flash) << 16
+    }
+
+    /// The bits of how, of a word.
+    pub fn how(word: i32) -> i32 {
+        word & 0xFF
+    }
+
+    /// The figure that helped by taking health, or [`crate::NOBODY`].
+    pub fn assist(word: i32) -> u8 {
+        (word >> 8 & 0xFF) as u8
+    }
+
+    /// The figure that helped by blinding, or [`crate::NOBODY`].
+    pub fn flash(word: i32) -> u8 {
+        (word >> 16 & 0xFF) as u8
+    }
+}
+
+/// A figure that took more than this of another's health in a round, of
+/// the other team, and did not put it out, helped the one who did.
+pub const ASSIST_HP: u8 = 40;
+
+/// A shot goes through a figure as through a wall (`shot::pierced`): a
+/// figure takes this much of what the weapon can go through
+/// (`Weapon::pierce`), and a shot with nothing left stops in it. It stops
+/// in the [`BODIES`]th figure in any case.
+pub const BODY_PIERCE: i64 = 400;
+pub const BODIES: usize = 3;
 
 /// What can be bought: a weapon by its number, or gear.
 pub mod item {
@@ -767,6 +830,9 @@ pub struct State {
     /// The weapons on the ground, and how many have fallen.
     pub drops: [drops::Drop; drops::DROPS],
     pub drop_seq: u16,
+    /// The health each figure has taken from each other this round, of
+    /// the other team: `harm[i][j]` from `j` by `i`, up to 255.
+    pub harm: [[u8; SLOTS]; SLOTS],
 }
 
 impl Default for State {
@@ -816,6 +882,7 @@ impl State {
             nade_seq: 0,
             drops: [drops::Drop::NONE; drops::DROPS],
             drop_seq: 0,
+            harm: [[0; SLOTS]; SLOTS],
         }
     }
 
@@ -1107,6 +1174,7 @@ impl State {
             f.money = START_MONEY;
             f.kills = 0;
             f.deaths = 0;
+            f.assists = 0;
             f.dmg_match = 0;
             f.nade_match = 0;
             f.mvps = 0;
@@ -1136,6 +1204,7 @@ impl State {
         self.nades = [nade::Nade::NONE; nade::NADES];
         self.clouds = [nade::Cloud::NONE; nade::CLOUDS];
         self.drops = [drops::Drop::NONE; drops::DROPS];
+        self.harm = [[0; SLOTS]; SLOTS];
         for f in self.fig.iter_mut() {
             f.dmg_round = 0;
             f.nade_round = 0;
@@ -1167,6 +1236,7 @@ impl State {
                 f.hp = FULL;
                 f.blind = 0;
                 f.blind_t = 0;
+                f.blind_by = NOBODY;
                 if f.nade_in_hand().is_some() {
                     f.hand = f.armed_hand();
                 }
@@ -1256,6 +1326,8 @@ impl State {
         if i == j || self.fig[i].team == self.fig[j].team {
             return;
         }
+        let h = &mut self.harm[i][j];
+        *h = h.saturating_add(hp.min(255) as u8);
         let f = &mut self.fig[i];
         f.dmg_round = f.dmg_round.saturating_add(hp);
         f.dmg_match = f.dmg_match.saturating_add(hp);
@@ -1640,8 +1712,13 @@ impl State {
         let shots = self.fig[i].shots;
         self.fig[i].shots = shots.wrapping_add(1);
         let mut struck = [0u16; SLOTS];
-        let mut head = [false; SLOTS];
+        let mut how = [0i32; SLOTS];
         let mut armour_off = [0u16; SLOTS];
+        let noscope = if weapons::scoped(wid) && !self.fig[i].scoped {
+            out::NOSCOPE
+        } else {
+            0
+        };
         for pellet in 0..w.pellets {
             let k = mix(self.seed ^ (i as u64) << 40 ^ u64::from(shots) << 8 ^ u64::from(pellet));
             let (sx, sy) = weapons::STRAY[(k & 31) as usize];
@@ -1652,30 +1729,64 @@ impl State {
             // Through what it can go through, with less harm after it.
             let crossed = shot::crossings(&ground, eye, d, i64::from(w.reach));
             let (wall, kept, through) = shot::pierced(&crossed, w.pierce);
-            let mut best: Option<(Frac, usize, Zone)> = None;
+            // The figures in its way before the wall, nearest first: it
+            // goes through each with less harm after it (`BODY_PIERCE`).
+            let mut hits = [(Frac::ZERO, 0usize, Zone::Chest); SLOTS];
+            let mut n = 0;
             for (j, pos) in at_pos.iter().enumerate() {
                 let g = &self.fig[j];
                 if j == i || !g.present || !g.alive || g.team == team {
                     continue;
                 }
                 if let Some((t, zone)) = shot::ray_figure(eye, d, pos) {
-                    if t.lt(wall) && best.is_none_or(|(b, _, _)| t.lt(b)) {
-                        best = Some((t, j, zone));
+                    if t.lt(wall) {
+                        let mut k = n;
+                        while k > 0 && t.lt(hits[k - 1].0) {
+                            hits[k] = hits[k - 1];
+                            k -= 1;
+                        }
+                        hits[k] = (t, j, zone);
+                        n += 1;
                     }
                 }
             }
-            let (end, victim) = match best {
-                Some((t, j, zone)) => {
-                    let g = &self.fig[j];
-                    let left = shot::kept_at(&crossed, &kept, through, t);
-                    let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet, left);
-                    struck[j] += u16::from(hp);
-                    armour_off[j] += u16::from(ar);
-                    head[j] |= zone == Zone::Head;
-                    (t, j as u8)
+            let (mut end, mut victim) = (wall, NOBODY);
+            let pierce = i64::from(w.pierce);
+            for (k, &(t, j, zone)) in hits.iter().take(n).enumerate() {
+                let g = &self.fig[j];
+                let walls = shot::kept_at(&crossed, &kept, through, t);
+                // What it can still go through when it reaches this one:
+                // the walls before it and the figures before it taken.
+                let after_walls = if walls >= 1000 {
+                    pierce
+                } else {
+                    i64::from(walls) * pierce / 900
+                };
+                let rest = after_walls - BODY_PIERCE * k as i64;
+                let left = if k == 0 {
+                    walls
+                } else {
+                    (900 * rest / pierce.max(1)) as u16
+                };
+                let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet, left);
+                struck[j] += u16::from(hp);
+                armour_off[j] += u16::from(ar);
+                how[j] |= noscope
+                    | if zone == Zone::Head { out::HEAD } else { 0 }
+                    | if walls < 1000 { out::WALL } else { 0 }
+                    | if k > 0 { out::BODY } else { 0 }
+                    | if self.smoked(eye, t.at(eye, d)) {
+                        out::SMOKE
+                    } else {
+                        0
+                    };
+                // It is seen to end in the last figure it reaches: a shot
+                // through two is seen to go through the first.
+                (end, victim) = (t, j as u8);
+                if rest <= BODY_PIERCE || k + 1 >= BODIES {
+                    break;
                 }
-                None => (wall, NOBODY),
-            };
+            }
             if pellet < 3 {
                 let e = end.at(eye, d);
                 self.happened(
@@ -1706,10 +1817,10 @@ impl State {
                 i as u8,
                 j as u8,
                 struck[j].min(255) as u8,
-                (p.0, p.1, i32::from(head[j])),
+                (p.0, p.1, how[j] & out::HEAD),
             );
             if hp == 0 {
-                self.put_out(j, i, wid, head[j]);
+                self.put_out(j, i, wid, how[j]);
             } else {
                 bot::hurt(self, j, i);
             }
@@ -1721,8 +1832,50 @@ impl State {
         }
     }
 
-    fn put_out(&mut self, j: usize, by: usize, weapon: u8, head: bool) {
-        let p = self.fig[j].pos(self.t);
+    /// Figure `by` puts out figure `j` with `weapon`, as `how` says
+    /// (`out`): who helped, and whether either was blinded, is found here.
+    fn put_out(&mut self, j: usize, by: usize, weapon: u8, how: i32) {
+        let now = self.t;
+        let p = self.fig[j].pos(now);
+        let mut how = how;
+        if self.fig[by].blind > now && by != j {
+            how |= out::BLIND_BY;
+        }
+        if self.fig[j].blind > now {
+            how |= out::BLIND_OUT;
+        }
+        // Who helped: the one of the others who took the most of its
+        // health this round, more than `ASSIST_HP`; and the one who
+        // blinded it, when it is still blinded. Neither for a figure that
+        // put out itself.
+        let (mut assist, mut flash) = (NOBODY, NOBODY);
+        if by != j {
+            let mut most = ASSIST_HP;
+            for k in 0..SLOTS {
+                if k != by && k != j && self.harm[k][j] > most {
+                    most = self.harm[k][j];
+                    assist = k as u8;
+                }
+            }
+            let f = usize::from(self.fig[j].blind_by);
+            if self.fig[j].blind > now
+                && f < SLOTS
+                && f != by
+                && f != j
+                && self.fig[f].present
+                && self.fig[f].team != self.fig[j].team
+            {
+                flash = f as u8;
+            }
+            for k in [assist, flash] {
+                if let Some(g) = self.fig.get_mut(usize::from(k)) {
+                    g.assists = g.assists.saturating_add(1);
+                }
+                if flash == assist {
+                    break;
+                }
+            }
+        }
         self.fall_from(j);
         {
             let g = &mut self.fig[j];
@@ -1751,7 +1904,7 @@ impl State {
             by as u8,
             j as u8,
             weapon,
-            (p.0, p.1, i32::from(head)),
+            (p.0, p.1, out::word(how, assist, flash)),
         );
     }
 
@@ -1836,7 +1989,7 @@ impl State {
                     Some(gear::VEST_HELMET_PRICE)
                 }
             }
-            gear::BLADE..=123 => {
+            gear::BLADE..=gear::LAST_BLADE => {
                 let k = usize::from(item - gear::BLADE);
                 (k > 0 && usize::from(f.blade) != k).then_some(weapons::blade::PRICE[k])
             }
@@ -1876,7 +2029,7 @@ impl State {
                 f.helmet = true;
             }
             gear::NADE..=112 => f.nades[usize::from(item - gear::NADE)] = 1,
-            gear::BLADE..=123 => f.blade = item - gear::BLADE,
+            gear::BLADE..=gear::LAST_BLADE => f.blade = item - gear::BLADE,
             _ => {
                 let w = weapons::get(item);
                 let slot = match w.slot {
@@ -2031,6 +2184,14 @@ impl State {
         f.nades = b.nades;
         f.blind = b.blind;
         f.blind_t = b.blind_t;
+        f.blind_by = b.blind_by;
+        // What the bot was dealt is the player's now: whoever helped put
+        // it out helped put out the player.
+        for row in self.harm.iter_mut() {
+            row[i] = row[i].max(row[j]);
+            row[j] = 0;
+        }
+        let f = &mut self.fig[i];
         // It stands where the bot stood, wanting nothing until its player
         // says what; nothing the player asked before now moves it.
         f.moving = false;

@@ -68,14 +68,21 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
         "Knivar",
         &[
             ware(gear::BLADE + 1, blade::NAMES[1]),
+            ware(gear::BLADE + 4, blade::NAMES[4]),
+            ware(gear::BLADE + 5, blade::NAMES[5]),
             ware(gear::BLADE + 2, blade::NAMES[2]),
+            ware(gear::BLADE + 6, blade::NAMES[6]),
+            ware(gear::BLADE + 7, blade::NAMES[7]),
             ware(gear::BLADE + 3, blade::NAMES[3]),
         ],
     ),
 ];
 
-/// The most a group sells.
+/// The most rows a group has: one that sells more has them in two
+/// columns (the knives).
 pub const MOST: usize = 4;
+/// The most a group sells.
+pub const MOST_WARES: usize = 2 * MOST;
 
 /// What `item` costs.
 pub fn price(item: u8) -> u16 {
@@ -109,7 +116,7 @@ pub fn weapon_of(item: u8) -> Option<(u8, u8)> {
 pub struct Layout {
     pub panel: Rect,
     pub groups: [Rect; GROUPS.len()],
-    pub rows: [[Rect; MOST]; GROUPS.len()],
+    pub rows: [[Rect; MOST_WARES]; GROUPS.len()],
     pub preview: Rect,
     pub help: Rect,
 }
@@ -117,9 +124,12 @@ pub struct Layout {
 /// The picture's place: beside the groups in a wide window, under them
 /// in a narrow one, and none where there is no room for it.
 const PREVIEW: f32 = 100.0;
-const SIDE: f32 = 290.0;
+const SIDE: f32 = 270.0;
 /// A wide window: the picture beside the groups.
 const WIDE: f32 = 1000.0;
+/// How much wider than the others a group in two columns is, three in
+/// a row.
+const WIDER: f32 = 1.36;
 
 pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
     let wide = ww >= WIDE;
@@ -144,26 +154,50 @@ pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
         under
     };
     let ph = fixed + grid(row) + under;
-    let pw = (ww - 24.0).min(if wide { 1000.0 } else { 780.0 });
+    let pw = (ww - 24.0).min(if wide { 1080.0 } else { 780.0 });
     let panel = Rect::new((ww - pw) / 2.0, top(ph), pw, ph);
     let groups_w = if wide { pw - SIDE - pad } else { pw };
     let gw = (groups_w - pad * (cols as f32 + 1.0)) / cols as f32;
     let gh = 34.0 + MOST as f32 * row;
     let mut groups = [Rect::default(); GROUPS.len()];
-    let mut rows = [[Rect::default(); MOST]; GROUPS.len()];
-    for (g, r) in groups.iter_mut().enumerate() {
+    let mut rows = [[Rect::default(); MOST_WARES]; GROUPS.len()];
+    // Three in a row: a group in two columns is wider, and the others in
+    // its row share what is left.
+    let two = |g: usize| GROUPS[g].1.len() > MOST;
+    let weight = |g: usize| {
+        let row0 = g / cols * cols;
+        let wide_ones = (row0..(row0 + cols).min(GROUPS.len()))
+            .filter(|&h| two(h))
+            .count();
+        if cols < 3 || wide_ones == 0 {
+            1.0
+        } else if two(g) {
+            WIDER
+        } else {
+            (cols as f32 - WIDER * wide_ones as f32) / (cols - wide_ones) as f32
+        }
+    };
+    for g in 0..GROUPS.len() {
         let (cx, cy) = (g % cols, g / cols);
-        *r = Rect::new(
-            panel.x + pad + cx as f32 * (gw + pad),
+        let before: f32 = (g - cx..g).map(weight).sum();
+        let r = Rect::new(
+            panel.x + pad + before * gw + cx as f32 * pad,
             panel.y + 54.0 + cy as f32 * (gh + 10.0),
-            gw,
+            gw * weight(g),
             gh,
         );
+        groups[g] = r;
+        let col_w = if two(g) {
+            (r.w - 12.0 - 6.0) / 2.0
+        } else {
+            r.w - 12.0
+        };
         for (k, row_r) in rows[g].iter_mut().enumerate() {
+            let (col, at) = (k / MOST, k % MOST);
             *row_r = Rect::new(
-                r.x + 6.0,
-                r.y + 30.0 + k as f32 * row,
-                r.w - 12.0,
+                r.x + 6.0 + col as f32 * (col_w + 6.0),
+                r.y + 30.0 + at as f32 * row,
+                col_w,
                 row - 3.0,
             );
         }

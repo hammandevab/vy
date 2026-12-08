@@ -21,9 +21,17 @@
 //! With `cloud:<x>,<y>` a cloud of smoke stands at that place at the
 //! moment, full grown, as if a grenade had gone off on the ground there
 //! two seconds before; as many of them as a room holds.
+//! With `feed` five figures have been put out in the last three seconds,
+//! in every way the feed shows: in the head through a wall with help,
+//! two with one shot by the player with help by blinding, through smoke
+//! from a rifle with a scope without it up by one who was blinded, and
+//! by a grenade with the player's help.
 
 use arena_rules::weapons::gear;
-use arena_rules::{maps, mode, nade, weapons, wire, Input, Phase, Setup, State, FREEZE};
+use arena_rules::{
+    hap, maps, mode, nade, out, weapons, wire, Hap, Input, Phase, Setup, State, FREEZE, HAPS,
+    NOBODY, SLOTS,
+};
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -190,6 +198,64 @@ fn main() {
                 t0: room.t - 2_000,
                 until: room.t - 2_000 + nade::CLOUD_MS,
             };
+        }
+    }
+    if has("feed") {
+        let team = room.fig[slot].team;
+        let mine: Vec<usize> = (0..SLOTS)
+            .filter(|&j| j != slot && room.fig[j].team == team)
+            .collect();
+        let theirs: Vec<usize> = (0..SLOTS).filter(|&j| room.fig[j].team != team).collect();
+        let me = slot;
+        let now = room.t;
+        // (ms ago, by, whom, weapon, how, helped by health, by blinding).
+        let none = usize::MAX;
+        let lines = [
+            (
+                2_600,
+                theirs[0],
+                mine[0],
+                weapons::RIFLE,
+                out::HEAD | out::WALL,
+                theirs[1],
+                none,
+            ),
+            (1_500, me, theirs[2], weapons::SNIPER, out::HEAD, none, none),
+            (
+                1_500,
+                me,
+                theirs[3],
+                weapons::SNIPER,
+                out::BODY | out::BLIND_OUT,
+                none,
+                mine[1],
+            ),
+            (
+                900,
+                theirs[4],
+                mine[2],
+                weapons::HUNTER,
+                out::SMOKE | out::NOSCOPE | out::BLIND_BY,
+                none,
+                none,
+            ),
+            (300, mine[3], theirs[1], nade::AS_WEAPON, 0, me, none),
+        ];
+        for (ago, by, who, weapon, how, assist, flash) in lines {
+            room.fig[who].alive = false;
+            room.fig[who].hp = 0;
+            let p = room.fig[who].b.p;
+            let slot_of = |j: usize| if j < SLOTS { j as u8 } else { NOBODY };
+            let (assist, flash) = (slot_of(assist), slot_of(flash));
+            room.haps[room.hap_seq as usize % HAPS] = Hap {
+                t: now - ago,
+                kind: hap::OUT,
+                a: by as u8,
+                b: who as u8,
+                c: weapon,
+                at: (p.0, p.1, out::word(how, assist, flash)),
+            };
+            room.hap_seq += 1;
         }
     }
     let mut view = [0u8; wire::MAX_VIEW];

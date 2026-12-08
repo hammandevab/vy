@@ -171,7 +171,7 @@ jobs:
           { head -c 16 join.bin; printf '\0\0\0\0'; } \
             | curl -fsS -X POST --data-binary @- -o view.bin http://localhost:8099/_vy/room/arena/sync
           head="$(head -c 2 view.bin | od -An -tu1 | tr -s ' ')"
-          [ "$head" = " 6 0" ] || { echo "::error::the answer begins$head"; exit 1; }
+          [ "$head" = " 7 0" ] || { echo "::error::the answer begins$head"; exit 1; }
           curl -fsS http://localhost:8099/_vy/room/arena > status.txt
           cat status.txt
           grep -q "players on this server: 1" status.txt

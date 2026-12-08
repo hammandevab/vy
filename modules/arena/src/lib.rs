@@ -46,6 +46,7 @@ extern crate alloc;
 
 mod arms;
 mod client;
+mod icons;
 mod keys;
 mod math;
 mod menu;
@@ -970,23 +971,7 @@ impl Page {
         // The feed, top right.
         let mut y = 14.0;
         for line in &c.feed {
-            let by = team_style(&self.s, line.by_team);
-            let out = team_style(&self.s, line.out_team);
-            let weapon = format!(
-                "  [{}{}]  ",
-                three::weapon_name(line.weapon),
-                if line.head { ", huvud" } else { "" }
-            );
-            let wb = text_measure(by, 0.0, &line.by)?.w;
-            let ww2 = text_measure(self.s.small, 0.0, &weapon)?.w;
-            let wo = text_measure(out, 0.0, &line.out)?.w;
-            let total = wb + ww2 + wo + 16.0;
-            let x = ww - total - 14.0;
-            f.rect(Rect::new(x, y - 3.0, total, 24.0), 5.0, PANEL)?;
-            let mut x = x + 8.0;
-            x += f.text(x, y, 0.0, by, &line.by)?.w;
-            x += f.text(x, y, 0.0, self.s.small, &weapon)?.w;
-            f.text(x, y, 0.0, out, &line.out)?;
+            self.feed_line(f, line, ww, y)?;
             y += 28.0;
         }
 
@@ -1386,6 +1371,89 @@ impl Page {
         Ok(())
     }
 
+    /// One line of the feed, its right edge 14 from the window's and its
+    /// text's top at `y`: who put out (and whether it was blinded), who
+    /// helped and how, the weapon and how it went, who was put out (and
+    /// whether it was blinded). A line that concerns the player has a
+    /// frame.
+    fn feed_line(
+        &self,
+        f: &mut Frame,
+        line: &client::Feed,
+        ww: f32,
+        y: f32,
+    ) -> Result<(), VyError> {
+        use arena_rules::out;
+        use icons::{Mark, SIZE};
+        // What goes on the line, left to right.
+        enum Bit<'a> {
+            Text(StyleId, &'a str),
+            Mark(Mark),
+            Gap(f32),
+        }
+        let by = team_style(&self.s, line.by_team);
+        let out_style = team_style(&self.s, line.out_team);
+        let weapon = three::weapon_name(line.weapon);
+        let mut bits: Vec<Bit> = Vec::new();
+        bits.push(Bit::Text(by, &line.by));
+        if line.how & out::BLIND_BY != 0 {
+            bits.push(Bit::Gap(3.0));
+            bits.push(Bit::Mark(Mark::Blind));
+        }
+        for (helper, blinded) in [(&line.assist, false), (&line.flash, true)] {
+            if let Some((name, team)) = helper {
+                bits.push(Bit::Text(self.s.small, " + "));
+                if blinded {
+                    bits.push(Bit::Mark(Mark::Blind));
+                    bits.push(Bit::Gap(2.0));
+                }
+                bits.push(Bit::Text(team_style(&self.s, *team), name));
+            }
+        }
+        bits.push(Bit::Gap(10.0));
+        bits.push(Bit::Text(self.s.small, weapon));
+        for m in icons::of_how(line.how) {
+            bits.push(Bit::Gap(4.0));
+            bits.push(Bit::Mark(m));
+        }
+        bits.push(Bit::Gap(10.0));
+        if line.how & out::BLIND_OUT != 0 {
+            bits.push(Bit::Mark(Mark::Blind));
+            bits.push(Bit::Gap(3.0));
+        }
+        bits.push(Bit::Text(out_style, &line.out));
+        let mut total = 16.0;
+        for bit in &bits {
+            total += match bit {
+                Bit::Text(style, t) => text_measure(*style, 0.0, t)?.w,
+                Bit::Mark(_) => SIZE,
+                Bit::Gap(g) => *g,
+            };
+        }
+        let x0 = ww - total - 14.0;
+        let panel = Rect::new(x0, y - 3.0, total, 24.0);
+        if line.mine {
+            f.rect(
+                Rect::new(panel.x - 2.0, panel.y - 2.0, panel.w + 4.0, panel.h + 4.0),
+                6.0,
+                Color::rgb(0xC8, 0x3C, 0x34),
+            )?;
+        }
+        f.rect(panel, 5.0, PANEL)?;
+        let mut x = x0 + 8.0;
+        for bit in &bits {
+            match bit {
+                Bit::Text(style, t) => x += f.text(x, y, 0.0, *style, t)?.w,
+                Bit::Mark(m) => {
+                    icons::draw(f, *m, x, y + 1.0)?;
+                    x += SIZE;
+                }
+                Bit::Gap(g) => x += *g,
+            }
+        }
+        Ok(())
+    }
+
     fn table(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
@@ -1406,7 +1474,8 @@ impl Page {
         // The columns, from the right: money (the player's own team
         // only), the rounds the player was most valuable in, the damage
         // its grenades did in the match, the damage in the match and in
-        // the round, who was put out by and who out.
+        // the round, how many times it was put out, how many it helped
+        // put out, and how many it put out.
         let heads = [
             "pengar",
             "MVP",
@@ -1414,10 +1483,11 @@ impl Page {
             "matchskada",
             "rundskada",
             "ute",
+            "assist",
             "slog ut",
         ];
         // Each column as wide as its head, and some.
-        let mut at = [0.0f32; 7];
+        let mut at = [0.0f32; 8];
         let mut right = panel.x + pw - 14.0;
         for (k, head) in heads.iter().enumerate() {
             right -= text_measure(self.s.dim, 0.0, head)?.w.max(52.0) + 16.0;
@@ -1463,7 +1533,7 @@ impl Page {
                 } else {
                     String::from(fig.name())
                 };
-                f.text(panel.x + 34.0, y, col(6.0) - panel.x - 44.0, style, &name)?;
+                f.text(panel.x + 34.0, y, col(7.0) - panel.x - 44.0, style, &name)?;
                 let cells = [
                     format!("$ {}", fig.money),
                     if fig.mvps > 0 {
@@ -1475,6 +1545,7 @@ impl Page {
                     format!("{}", fig.dmg_match),
                     format!("{}", fig.dmg_round),
                     format!("{}", fig.deaths),
+                    format!("{}", fig.assists),
                     format!("{}", fig.kills),
                 ];
                 for (k, cell) in cells.iter().enumerate() {
