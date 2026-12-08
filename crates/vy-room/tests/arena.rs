@@ -81,12 +81,14 @@ fn a_room_plays_what_its_first_player_asked_for() {
         map: 2,
         bots: 0,
         fill: true,
+        takeover: true,
     };
     let other = Setup {
         mode: mode::OUT,
         map: 0,
         bots: 2,
         fill: false,
+        takeover: true,
     };
     let ada = rooms
         .join(1_000, "arena", &join_with(b"KATT", zones, false, b"Ada"))
@@ -155,6 +157,7 @@ fn the_module_and_the_rules_give_the_same_bytes_with_zones_grenades_and_a_host()
         map: 1,
         bots: 2,
         fill: true,
+        takeover: true,
     }));
 }
 
@@ -233,6 +236,7 @@ fn same_bytes(setup: Option<Setup>) {
                     t: room_now - back,
                     yaw: dice.below(65_536) as u16,
                     pitch: dice.within(1_500),
+                    force: 0,
                 },
                 6 => Input::Reload { seq: seq[who] },
                 7 => Input::Buy {
@@ -262,6 +266,7 @@ fn same_bytes(setup: Option<Setup>) {
                     map: 2,
                     bots: 1,
                     fill: who == 0,
+                    takeover: true,
                 },
             });
         }

@@ -398,7 +398,7 @@ pub fn think(s: &mut State, i: usize) {
             // Higher the further it is to go: a tenth of a turn at most.
             let metres = (isqrt(far) / i64::from(M)) as i32;
             let pitch = (600 + metres * 260).min(6_500) as i16;
-            s.throw(i, yaw, pitch);
+            s.throw(i, yaw, pitch, crate::nade::BOT_FORCE);
             s.fig[i].mind.lead_t = 0;
             s.fig[i].mind.think_at = now + 300;
             return;

@@ -251,17 +251,13 @@ fn review_runs_are_steps_on_the_maps_as_played() {
 
 /// A room with two players in it, on the map numbered `map`.
 fn room_on(map: u8) -> (State, [usize; 2]) {
-    let mut seed = 0u64;
-    loop {
-        let mut s = State::new();
-        s.open(seed);
-        if s.map == map {
-            let a = s.join(b"Ett").unwrap();
-            let b = s.join(b"Tva").unwrap();
-            return (s, [a, b]);
-        }
-        seed += 1;
-    }
+    let setup = Setup::on(map);
+    let mut s = State::new();
+    s.open(u64::from(map));
+    let a = s.join_with(b"Ett", Some(setup)).unwrap();
+    let b = s.join(b"Tva").unwrap();
+    assert_eq!(s.map, map);
+    (s, [a, b])
 }
 
 /// How many of the latest milliseconds of each figure the trial keeps.
@@ -378,6 +374,7 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                         t: now - dice.between(0, 300),
                         yaw,
                         pitch: dice.between(-2_000, 2_000) as i16,
+                        force: 0,
                     },
                 };
                 // What the move must start from: the body the shadow was
@@ -443,6 +440,21 @@ fn review_a_jump_is_none_in_the_freeze_when_out_or_in_the_air() {
         let (mut s, players) = room_on(map);
         let me = players[0];
         let ground = s.ground();
+        // The first of the team's places on level ground: the trial
+        // below asks for that.
+        let side = s.side(s.fig[me].team);
+        let m = s.the_map();
+        let flat = |p: P| {
+            (-3..=3).all(|dx| {
+                (-3..=3).all(|dy| ground.support((p.0 + dx * M / 4, p.1 + dy * M / 4), 3 * M) == 0)
+            })
+        };
+        let home = (0..5)
+            .map(|k| m.spawn(side, k))
+            .find(|&p| flat(p))
+            .expect("a place on level ground");
+        let yaw = s.fig[me].yaw;
+        s.place(me, home, yaw);
         let mut dice = Dice(9 + u64::from(map));
         let mut seq = 0u16;
         let mut ask = |s: &mut State, back: i64, moving: bool, duck: bool| {

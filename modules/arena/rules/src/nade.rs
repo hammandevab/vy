@@ -29,6 +29,15 @@ pub const BEAT: i64 = 20;
 /// The speed of a throw along the way the thrower looks, 15 m/s, and
 /// the speed upwards it gets besides.
 pub const THROW: i32 = 960;
+/// How hard a bot throws ([`throw_speed`] of it is [`THROW`]).
+pub const BOT_FORCE: u8 = 177;
+
+/// How fast a grenade leaves the hand when it is thrown with `force`:
+/// from a little over half of [`THROW`] for a toss to a fifth more than it
+/// for a throw as hard as an arm throws (`crate::FORCE`).
+pub fn throw_speed(force: u8) -> i32 {
+    THROW * (550 + 650 * i32::from(force) / i32::from(crate::FORCE)) / 1000
+}
 pub const LIFT: i32 = 130;
 /// What a grenade's speed upwards loses each beat, and the fastest it
 /// falls.
@@ -335,7 +344,7 @@ fn free(ground: &Ground<'_>, p: (i64, i64, i64)) -> bool {
 impl State {
     /// Figure `i` throws the grenade in its hand the way `yaw` and
     /// `pitch` say, and takes its weapon again.
-    pub(crate) fn throw(&mut self, i: usize, yaw: u16, pitch: i16) {
+    pub(crate) fn throw(&mut self, i: usize, yaw: u16, pitch: i16, force: u8) {
         let now = self.t;
         let Some(kind) = self.fig[i].nade_in_hand() else {
             return;
@@ -370,11 +379,14 @@ impl State {
             team: self.fig[i].team,
             id: self.nade_seq,
             p,
-            v: (
-                d.0 * THROW / ONE,
-                d.1 * THROW / ONE,
-                d.2 * THROW / ONE + LIFT,
-            ),
+            v: {
+                let speed = throw_speed(force);
+                (
+                    d.0 * speed / ONE,
+                    d.1 * speed / ONE,
+                    d.2 * speed / ONE + LIFT,
+                )
+            },
             step_at: now + BEAT,
             fuse: now + FUSE,
         };
@@ -445,6 +457,7 @@ impl State {
                         j
                     };
                     self.fig[j].armour = g.armour - worn;
+                    self.dealt(from, j, u16::from(harm.min(g.hp)));
                     self.happened(
                         hap::HIT,
                         from as u8,

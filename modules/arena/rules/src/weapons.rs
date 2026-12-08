@@ -63,6 +63,10 @@ pub struct Weapon {
     pub kick: u8,
     /// Money for putting someone out with it.
     pub reward: u16,
+    /// How much a shot of it can go through: what the materials a shot
+    /// crosses take of it (`maps::look::resist`) is counted against this,
+    /// and a shot that has nothing left stops there. 0 for none.
+    pub pierce: u16,
 }
 
 /// The least of the damage distance leaves, in thousandths.
@@ -132,6 +136,7 @@ pub const WEAPONS: [Weapon; 7] = [
         burst: 0,
         kick: 0,
         reward: 1500,
+        pierce: 0,
     },
     Weapon {
         name: "Pistol",
@@ -154,6 +159,7 @@ pub const WEAPONS: [Weapon; 7] = [
         burst: 40,
         kick: 6,
         reward: 300,
+        pierce: 600,
     },
     Weapon {
         name: "Tung pistol",
@@ -176,6 +182,7 @@ pub const WEAPONS: [Weapon; 7] = [
         burst: 90,
         kick: 14,
         reward: 300,
+        pierce: 900,
     },
     Weapon {
         name: "K-pist",
@@ -198,6 +205,7 @@ pub const WEAPONS: [Weapon; 7] = [
         burst: 18,
         kick: 6,
         reward: 600,
+        pierce: 700,
     },
     Weapon {
         name: "Hagelgevär",
@@ -220,6 +228,7 @@ pub const WEAPONS: [Weapon; 7] = [
         burst: 0,
         kick: 20,
         reward: 900,
+        pierce: 300,
     },
     Weapon {
         name: "Karbin",
@@ -242,6 +251,7 @@ pub const WEAPONS: [Weapon; 7] = [
         burst: 22,
         kick: 16,
         reward: 300,
+        pierce: 1400,
     },
     Weapon {
         name: "Prickskyttegevär",
@@ -264,10 +274,14 @@ pub const WEAPONS: [Weapon; 7] = [
         burst: 0,
         kick: 30,
         reward: 100,
+        pierce: 2500,
     },
 ];
 
 pub const KNIFE: u8 = 0;
+/// The bit that marks the knife's heavy blow where a weapon is told
+/// (`hap::SHOT`): `KNIFE | HEAVY`.
+pub const HEAVY: u8 = 0x80;
 pub const PISTOL: u8 = 1;
 pub const HEAVY_PISTOL: u8 = 2;
 pub const SMG: u8 = 3;
@@ -313,6 +327,24 @@ pub fn spread(id: u8, scoped: bool, speed: i32, burst: u8, ducked: bool, air: bo
 }
 
 /// A weapon by number, the knife for anything else.
+/// The weapon `id` as a pull of the trigger with `force` uses it: the
+/// knife's heavy blow when it is the knife and the pull is hard (half of
+/// [`crate::FORCE`] or more), slower and harder and a little shorter;
+/// every other weapon as it is.
+pub fn pull(id: u8, force: u8) -> Weapon {
+    let w = *get(id);
+    if id == KNIFE && force >= crate::FORCE / 2 {
+        Weapon {
+            damage: 65,
+            interval: 1_000,
+            reach: m(15),
+            ..w
+        }
+    } else {
+        w
+    }
+}
+
 pub fn get(id: u8) -> &'static Weapon {
     WEAPONS.get(usize::from(id)).unwrap_or(&WEAPONS[0])
 }

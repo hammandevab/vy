@@ -8,6 +8,7 @@
 use arena_rules::{hap, maps, mode, Phase, Setup, State, ANY_MAP};
 
 fn main() {
+    let only: Option<u8> = std::env::args().nth(2).and_then(|a| a.parse().ok());
     let rounds: usize = std::env::args()
         .nth(1)
         .and_then(|a| a.parse().ok())
@@ -15,12 +16,16 @@ fn main() {
     for game in [mode::OUT, mode::ZONES] {
         for bots in 0..3u8 {
             for map in 0..maps::MAPS.len() as u8 {
+                if only.is_some_and(|o| o != map) || !maps::MAPS[usize::from(map)].plays(game) {
+                    continue;
+                }
                 let s = arena_rules::sim::play(
                     Setup {
                         mode: game,
                         map,
                         bots,
                         fill: true,
+                        takeover: true,
                     },
                     7 + u64::from(map),
                     rounds,
