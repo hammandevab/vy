@@ -297,6 +297,80 @@ pub fn knife(make: u8) -> Vec<Piece> {
                 at = [0.0, at[1] + len * sn, at[2] + len * cs];
             }
         }
+        // The dagger: a grip wound with dark leather between steel rings,
+        // a round pommel, a long cross guard, and a blade with two edges
+        // and a ridge down its middle to a point in line with the grip.
+        4 => {
+            let leather: Rgb = [74, 48, 32];
+            block(m, [0.0, 0.0, 0.0], [0.026, 0.03, 0.1], leather);
+            for z in [-0.03f32, 0.0, 0.03] {
+                block(m, [0.0, 0.0, z], [0.028, 0.032, 0.006], DARK);
+            }
+            block(m, [0.0, 0.0, -0.06], [0.034, 0.034, 0.022], BRIGHT);
+            block(m, [0.0, 0.0, 0.058], [0.014, 0.088, 0.012], STEEL);
+            block(m, [0.0, 0.04, 0.058], [0.016, 0.012, 0.016], BRIGHT);
+            block(m, [0.0, -0.04, 0.058], [0.016, 0.012, 0.016], BRIGHT);
+            block(m, [0.0, 0.0, 0.135], [0.006, 0.036, 0.14], BRIGHT);
+            block(m, [0.0, 0.0, 0.13], [0.0072, 0.005, 0.13], STEEL);
+            point(m, [0.0, 0.0, 0.205], 0.036, 0.055, BRIGHT);
+        }
+        // The bayonet: an olive handle with grooves across it, a pommel
+        // with its catch, a guard with the ring that goes over a muzzle,
+        // and a dark blade with teeth along its back and a bright edge.
+        5 => {
+            let olive: Rgb = [92, 100, 62];
+            let coat: Rgb = [70, 72, 78];
+            block(m, [0.0, 0.0, 0.0], [0.03, 0.034, 0.11], olive);
+            for z in [-0.032f32, -0.012, 0.008, 0.028] {
+                block(m, [0.0, 0.0, z], [0.031, 0.035, 0.004], [62, 68, 42]);
+            }
+            block(m, [0.0, 0.0, -0.064], [0.034, 0.038, 0.018], DARK);
+            block(m, [0.0, 0.018, -0.064], [0.012, 0.008, 0.01], BRIGHT);
+            block(m, [0.0, 0.0, 0.062], [0.014, 0.07, 0.012], DARK);
+            bar(m, 0.0, 0.046, 0.054, 0.07, 0.013, STEEL);
+            block(m, [0.0, -0.002, 0.14], [0.006, 0.034, 0.15], coat);
+            block(m, [0.0, -0.016, 0.14], [0.0065, 0.006, 0.14], BRIGHT);
+            for k in 0..6 {
+                let z = 0.09 + k as f32 * 0.016;
+                tilted(m, [0.0, 0.016, z], [0.0062, 0.008, 0.012], 0.6, coat);
+            }
+            point(m, [0.0, -0.002, 0.215], 0.034, 0.045, coat);
+            block(m, [0.0, -0.016, 0.222], [0.0065, 0.005, 0.03], BRIGHT);
+        }
+        // The machete: a black grip with orange inlays and a lip, and a
+        // long blade that widens towards its end, a bright edge along it.
+        6 => {
+            let rubber: Rgb = [40, 40, 44];
+            let orange: Rgb = [214, 112, 40];
+            block(m, [0.0, 0.0, 0.0], [0.03, 0.036, 0.12], rubber);
+            block(m, [0.0, 0.0, -0.02], [0.032, 0.01, 0.05], orange);
+            block(m, [0.0, 0.0, 0.03], [0.032, 0.01, 0.02], orange);
+            block(m, [0.0, -0.004, 0.064], [0.034, 0.048, 0.01], rubber);
+            let blade: Rgb = [100, 104, 110];
+            block(m, [0.0, -0.004, 0.15], [0.005, 0.048, 0.17], blade);
+            block(m, [0.0, -0.008, 0.265], [0.005, 0.058, 0.07], blade);
+            block(m, [0.0, -0.032, 0.19], [0.0055, 0.008, 0.24], BRIGHT);
+            point(m, [0.0, -0.008, 0.295], 0.058, 0.04, blade);
+            block(m, [0.0, 0.016, 0.15], [0.0055, 0.004, 0.16], STEEL);
+        }
+        // The butterfly knife: two handles of blue steel with windows
+        // through them on either side of a slim blade, bright pins at the
+        // pivot and a catch at the end.
+        7 => {
+            let blue: Rgb = [56, 96, 176];
+            let hole: Rgb = [24, 28, 40];
+            for x in [-0.009f32, 0.009] {
+                block(m, [x, 0.0, 0.0], [0.009, 0.026, 0.12], blue);
+                for z in [-0.035f32, -0.01, 0.015] {
+                    block(m, [x, 0.0, z], [0.0095, 0.01, 0.016], hole);
+                }
+            }
+            bar(m, 0.0, 0.0, 0.054, 0.064, 0.011, BRASS);
+            block(m, [0.0, 0.0, -0.064], [0.03, 0.012, 0.008], BRIGHT);
+            block(m, [0.0, 0.002, 0.12], [0.005, 0.026, 0.11], BRIGHT);
+            block(m, [0.0, 0.008, 0.12], [0.0058, 0.004, 0.09], STEEL);
+            point(m, [0.0, 0.002, 0.175], 0.026, 0.04, BRIGHT);
+        }
         // The knife every figure has: a handle, a guard and a blade.
         _ => {
             block(m, [0.0, 0.0, 0.0], [0.028, 0.034, 0.11], BLACK);

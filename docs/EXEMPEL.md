@@ -770,9 +770,10 @@ tunga pistolen), tunga (hagelgeväret, k-pisten och den lätta kulsprutan med hu
 magasinet), gevär (jaktgeväret med kikare, karbinen, automatkarbinen och prickskyttegeväret),
 skydd, granater och knivar. En siffra väljer grupp och en till köper ur den (0 går tillbaka), och
 ett klick köper det pekaren står på. Det pekaren står på visas i en bild från sidan, ritad ur samma
-bitar som vapnets modell, med skada, magasin, takt och fart. Knivarna (fällkniv 100 $, jaktkniv
-250 $, böjd kniv 400 $) skär som den vanliga kniven och har man kvar rundan ut, vad som än händer;
-nästa runda börjar med den vanliga.
+bitar som vapnets modell, med skada, magasin, takt och fart. Knivarna (fällkniv 100 $, dolk 150 $,
+bajonett 200 $, jaktkniv 250 $, machete 300 $, fjärilskniv 350 $, böjd kniv 400 $) står i två
+spalter, skär som den vanliga kniven och har man kvar rundan ut, vad som än händer; nästa runda
+börjar med den vanliga.
 
 **Vapen på marken.** Den som slås ut tappar sitt långa vapen, eller pistolen om den inte har något
 långt, med skotten kvar i. Ett köpt vapen läggs i stället för det man hade, som hamnar på marken.
@@ -793,12 +794,24 @@ sandsten. Betong, stenläggning, tak och hus stoppar det, och det gör också en
 längden. Det som står vid ett lags startgård släpper inte igenom något, och ett skott som har gått
 igenom något stannar där det kommer in på en startgård: ingen skjuts blint från den andra gården. Hur mycket som går igenom beror på vapnet: en karbin behåller ungefär hälften genom en
 låda och mindre genom en tegelvägg, prickskyttegeväret mer, en pistol lite eller inget.
+Ett skott går också genom en figur, som tar lika mycket av det som en tunn vägg (`BODY_PIERCE`), och
+kan slå ut den som står bakom: prickskyttegeväret slår ut två med ett skott i huvudet, en karbin
+behåller ungefär två tredjedelar genom den första, en pistol en tredjedel och hagelgevärets hagel
+inget. Det stannar i den tredje.
 
+**Flödet.** Uppe till höger står vem som slog ut vem, med vad och hur: med små bilder för huvudskott,
+genom vägg, genom en annan figur, genom rök och prickskyttegevär utan kikarsikte, och en ljusstråle
+vid den som var bländad, den som slog ut eller den som slogs ut. Den som tog mer än 40 av den
+utslagnas hälsa i rundan utan att slå ut den står efter ett plus (assist), och den som bländade den
+med en granat från det andra laget, medan den ännu var bländad, står efter ett plus med en
+ljusstråle (bländassist). En rad som gäller spelaren själv har en röd ram, och mitt på skärmen står
+en assist, en bländassist och ett skott genom två. Ställningen har en kolumn för assists. Den som
+kommer in i ett rum ser vilka som slagits ut de senaste sekunderna.
 **Efter rundan.** Rummet räknar den skada varje spelare har gjort på det andra laget, i rundan och
 i matchen, och utser rundans mest värdefulla spelare (MVP) i laget som vann: hundra poäng för varje
 utslagen, en för varje skadepoäng och fyra för varje sekund i en zon som tas. När rundan är slut
 visar skärmen MVP:n, med skada och utslagna, och spelarens egen skada i rundan och i matchen.
-Ställningen (Tab) har kolumner för utslagna, ute, skadan i rundan och i matchen (rundskada och
+Ställningen (Tab) har kolumner för utslagna, assists, ute, skadan i rundan och i matchen (rundskada och
 matchskada), den skada spelarens granater har gjort i matchen (granatskada) och antalet MVP.
 
 **Den som är ute** följer sitt lag: blicken står bakom och över axeln på en lagkamrat som står, så

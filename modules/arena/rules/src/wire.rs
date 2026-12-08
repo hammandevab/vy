@@ -14,7 +14,7 @@ use crate::nade::{Cloud, Nade, CLOUDS, FREE, KINDS, NADES};
 use crate::{Course, Hap, Input, Phase, Setup, State, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte.
-pub const VERSION: u8 = 6;
+pub const VERSION: u8 = 7;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -432,6 +432,7 @@ pub struct FigureView {
     pub money: u16,
     pub kills: u8,
     pub deaths: u8,
+    pub assists: u8,
     /// Health taken from the other team this round and this match, and
     /// the rounds of this match it was the most valuable player of.
     pub dmg_round: u16,
@@ -463,6 +464,7 @@ impl FigureView {
         money: 0,
         kills: 0,
         deaths: 0,
+        assists: 0,
         dmg_round: 0,
         dmg_match: 0,
         mvps: 0,
@@ -720,6 +722,7 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.u16(f.money);
         w.u8(f.kills);
         w.u8(f.deaths);
+        w.u8(f.assists);
         w.u16(f.dmg_round);
         w.u16(f.dmg_match);
         w.u8(f.mvps);
@@ -853,6 +856,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         f.money = r.u16()?;
         f.kills = r.u8()?;
         f.deaths = r.u8()?;
+        f.assists = r.u8()?;
         f.dmg_round = r.u16()?;
         f.dmg_match = r.u16()?;
         f.mvps = r.u8()?;

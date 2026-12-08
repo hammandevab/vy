@@ -4110,14 +4110,14 @@ fn the_shop_sells_in_groups_and_shows_what_is_under_the_pointer() {
     t.room().fig[me].money = 9_000;
     t.key(crate::KEY_B);
     assert!(t.page.shop);
-    // 6 picks the knives, 0 goes back, 6 again, and 3 buys the curved
-    // knife.
+    // 6 picks the knives, 0 goes back, 6 again, and 7 buys the curved
+    // knife, the dearest and the last.
     t.key(crate::KEY_1 + 5);
     assert_eq!(t.page.shop_group, Some(5));
     t.key(crate::KEY_0);
     assert_eq!(t.page.shop_group, None);
     t.key(crate::KEY_1 + 5);
-    t.key(crate::KEY_1 + 2);
+    t.key(crate::KEY_1 + 6);
     t.frames(6);
     assert_eq!(t.room().fig[me].blade, 3);
     assert_eq!(t.room().fig[me].money, 9_000 - 400);

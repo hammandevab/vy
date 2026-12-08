@@ -27,7 +27,8 @@ use alloc::vec::Vec;
 use arena_rules::geo::{Body, Ground, Want, M, P};
 use arena_rules::wire::{self, flag, FigureView, World};
 use arena_rules::{
-    hap, maps, mode, nade, newer, shot, trig, want_of, weapons, Input, Phase, Setup, NOBODY, SLOTS,
+    hap, maps, mode, nade, newer, out, shot, trig, want_of, weapons, Input, Phase, Setup, NOBODY,
+    SLOTS,
 };
 
 /// How long a line of the feed shows, in ms.
@@ -98,7 +99,8 @@ pub struct Mark {
     pub blood: bool,
 }
 
-/// A line of the feed: who put out whom with what.
+/// A line of the feed: who put out whom with what, how
+/// (`arena_rules::out`), and who helped, by taking health or by blinding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Feed {
     pub by: String,
@@ -106,7 +108,11 @@ pub struct Feed {
     pub out: String,
     pub out_team: u8,
     pub weapon: u8,
-    pub head: bool,
+    pub how: i32,
+    pub assist: Option<(String, u8)>,
+    pub flash: Option<(String, u8)>,
+    /// It concerns the player: the player put out, was put out or helped.
+    pub mine: bool,
     pub since: i64,
 }
 
@@ -594,6 +600,15 @@ impl Client {
         self.live = true;
         if first {
             self.seen_hap = self.world.hap_seq;
+            // Come in a moment after someone was put out: the feed says so
+            // for the rest of its time, as for those who were there.
+            let w = &self.world;
+            let lines: Vec<Feed> = w.haps[..w.n_haps]
+                .iter()
+                .filter(|h| h.kind == hap::OUT && w.now - h.t < FEED_MS)
+                .map(|h| self.feed_of(h, now - (w.now - h.t)))
+                .collect();
+            self.feed = lines;
             // Come in at the end of a round: its most valuable player is
             // still to be seen.
             self.mvp = None;
@@ -743,6 +758,34 @@ impl Client {
         }
     }
 
+    /// The line of the feed for the happening `h`, of kind `hap::OUT`, as
+    /// shown from `since` on.
+    fn feed_of(&self, h: &arena_rules::Hap, since: i64) -> Feed {
+        let w = &self.world;
+        let name = |i: u8| {
+            w.fig
+                .get(usize::from(i))
+                .map(|f| String::from(f.name()))
+                .unwrap_or_default()
+        };
+        let team = |i: u8| w.fig.get(usize::from(i)).map_or(0, |f| f.team());
+        let (assist, flash) = (out::assist(h.at.2), out::flash(h.at.2));
+        let helper = |i: u8| (usize::from(i) < SLOTS).then(|| (name(i), team(i)));
+        let you = self.you;
+        Feed {
+            by: name(h.a),
+            by_team: team(h.a),
+            out: name(h.b),
+            out_team: team(h.b),
+            weapon: h.c,
+            how: out::how(h.at.2),
+            assist: helper(assist),
+            flash: helper(flash),
+            mine: you < NOBODY && [h.a, h.b, assist, flash].contains(&you),
+            since,
+        }
+    }
+
     /// What happened since the last answer: tracers and marks of others'
     /// shots, hits, the feed and the lines in the middle.
     fn happenings(&mut self, now: i64) {
@@ -822,29 +865,31 @@ impl Client {
                             .map(|f| String::from(f.name()))
                             .unwrap_or_default()
                     };
-                    let team = |i: u8| w.fig.get(usize::from(i)).map_or(0, |f| f.team());
-                    self.feed.push(Feed {
-                        by: name(h.a),
-                        by_team: team(h.a),
-                        out: name(h.b),
-                        out_team: team(h.b),
-                        weapon: h.c,
-                        head: h.at.2 == 1,
-                        since: now,
-                    });
+                    let how = out::how(h.at.2);
+                    let (assist, flash) = (out::assist(h.at.2), out::flash(h.at.2));
+                    self.feed.push(self.feed_of(&h, now));
                     if h.b == self.you {
                         let by = name(h.a);
                         self.message = Some((format!("{by} slog ut dig"), now));
                     } else if h.a == self.you {
-                        // The player's own: said in the middle, and a
-                        // shot in the head by its name.
+                        // The player's own: said in the middle, a shot in
+                        // the head by its name, and one through another
+                        // figure.
                         let out = name(h.b);
-                        let text = if h.at.2 == 1 {
+                        let text = if how & out::BODY != 0 {
+                            format!("Genom två! Du slog ut {out}")
+                        } else if how & out::HEAD != 0 {
                             format!("Huvudskott! Du slog ut {out}")
                         } else {
                             format!("Du slog ut {out}")
                         };
                         self.message = Some((text, now));
+                    } else if flash == self.you {
+                        let out = name(h.b);
+                        self.message = Some((format!("Bländassist: {out} är ute"), now));
+                    } else if assist == self.you {
+                        let out = name(h.b);
+                        self.message = Some((format!("Assist: {out} är ute"), now));
                     }
                 }
                 hap::ROUND => {

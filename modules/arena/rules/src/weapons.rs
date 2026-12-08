@@ -88,8 +88,9 @@ pub mod gear {
     /// A vest and a helmet.
     pub const VEST_HELMET: u8 = 101;
     /// A knife of another make (`super::blade`): this and its number,
-    /// 1 to 3.
+    /// 1 to [`LAST_BLADE`] less this.
     pub const BLADE: u8 = 120;
+    pub const LAST_BLADE: u8 = BLADE + super::blade::KINDS as u8 - 1;
     pub const VEST_PRICE: u16 = 650;
     pub const VEST_HELMET_PRICE: u16 = 1000;
     /// A helmet alone, with a vest already on.
@@ -129,9 +130,18 @@ const fn m(tenths: i32) -> i32 {
 /// the round is over whatever happens in it. By number, 0 the one every
 /// figure has.
 pub mod blade {
-    pub const KINDS: usize = 4;
-    pub const NAMES: [&str; KINDS] = ["Kniv", "Fällkniv", "Jaktkniv", "Böjd kniv"];
-    pub const PRICE: [u16; KINDS] = [0, 100, 250, 400];
+    pub const KINDS: usize = 8;
+    pub const NAMES: [&str; KINDS] = [
+        "Kniv",
+        "Fällkniv",
+        "Jaktkniv",
+        "Böjd kniv",
+        "Dolk",
+        "Bajonett",
+        "Machete",
+        "Fjärilskniv",
+    ];
+    pub const PRICE: [u16; KINDS] = [0, 100, 250, 400, 150, 200, 300, 350];
 }
 
 /// Every weapon, by number. 0 is the knife, 1 the pistol each figure

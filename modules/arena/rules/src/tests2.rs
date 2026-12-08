@@ -159,7 +159,7 @@ fn a_round_lasts_its_time_and_longer_while_a_zone_is_being_taken() {
     // defenders' last one in the round after.
     let (mut s, att, def) = zone_room(zone_map(0));
     let attack = s.attack;
-    s.put_out(att, def, weapons::PISTOL, false);
+    s.put_out(att, def, weapons::PISTOL, 0);
     s.advance(s.t + 2);
     assert_eq!((s.phase, s.winner), (Phase::RoundEnd, 1 - attack));
     assert_eq!(last(&s, hap::ROUND).map(|h| h.b), Some(0));
@@ -167,7 +167,7 @@ fn a_round_lasts_its_time_and_longer_while_a_zone_is_being_taken() {
     assert_eq!(s.phase, Phase::Play);
     assert_eq!(s.attack, 1 - attack, "the teams attack in turn");
     // The one who defended attacks now, and is put out.
-    s.put_out(att, def, weapons::PISTOL, false);
+    s.put_out(att, def, weapons::PISTOL, 0);
     s.advance(s.t + 2);
     assert_eq!((s.phase, s.winner), (Phase::RoundEnd, s.fig[def].team));
 }
@@ -1103,7 +1103,7 @@ fn what_is_new_reads_back_as_it_was_written() {
         wire::read_join(&[wire::JOIN_SETUP, 1, 2]),
         (None, &[1u8, 1, 2][..])
     );
-    assert_eq!(wire::VERSION, 6);
+    assert_eq!(wire::VERSION, 7);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
@@ -1801,7 +1801,7 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
             if rough && dice.below(25) == 0 {
                 for &i in &who {
                     if s.fig[i].alive {
-                        s.put_out(i, i, weapons::KNIFE, false);
+                        s.put_out(i, i, weapons::KNIFE, 0);
                     }
                 }
                 continue;
@@ -1824,7 +1824,7 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
                     Some(p) => s.place(i, p, 0),
                     None if rough || dice.below(4) == 0 => {
                         let by = who[dice.below(4) as usize];
-                        s.put_out(i, by, weapons::KNIFE, false);
+                        s.put_out(i, by, weapons::KNIFE, 0);
                         // What the one who did it is paid is not the
                         // round's.
                         for (k, &j) in who.iter().enumerate() {

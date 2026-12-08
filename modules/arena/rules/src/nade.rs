@@ -466,7 +466,7 @@ impl State {
                         (chest.0 as i32, chest.1 as i32, chest.2 as i32),
                     );
                     if harm >= g.hp {
-                        self.put_out(j, from, AS_WEAPON, false);
+                        self.put_out(j, from, AS_WEAPON, 0);
                     } else {
                         self.fig[j].hp = g.hp - harm;
                         bot::hurt(self, j, from);
@@ -487,6 +487,7 @@ impl State {
                     if ms >= FLASH_LEAST && now + ms > g.blind {
                         self.fig[j].blind_t = now;
                         self.fig[j].blind = now + ms;
+                        self.fig[j].blind_by = n.by;
                         self.fig[j].trigger = false;
                     }
                 }
