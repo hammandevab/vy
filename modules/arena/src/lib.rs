@@ -12,10 +12,15 @@
 //!   or, with the knife, strikes hard. A grenade is held back while the
 //!   button is held and thrown the farther the longer it was. R reloads,
 //!   1, 2 and 3 take the long weapon, the pistol and the knife, Q the
-//!   last one, B opens the shop, Tab shows the score. Out of a round,
-//!   the eye follows the team: the buttons go to the next, and E takes
-//!   over a bot followed when the room allows it. Plus and minus make the
-//!   mouse quicker and slower.
+//!   last one, B opens the shop, Tab shows the score, F looks the weapon
+//!   in hand over and G drops it. A weapon on the ground is taken up by
+//!   walking over it when its slot is empty, and with E for the one in
+//!   that slot. Out of a round, the eye follows the team: the buttons go
+//!   to the next, and E takes over a bot followed when the room allows
+//!   it. Plus and minus make the mouse quicker and slower.
+//! - The shop sells in six groups: a digit picks one and the next buys
+//!   from it; a click buys what is under the pointer, of which the shop
+//!   shows a picture drawn from the weapon's own pieces (`arms.rs`).
 //! - The grounds have heights: stairs to walk up, crates to jump onto,
 //!   low walls to duck behind. A shot in the head counts four times.
 //! - The game is heard (ABI 1.3, SPEC appendix F): shots, steps, hits and
@@ -39,12 +44,14 @@ extern crate std;
 
 extern crate alloc;
 
+mod arms;
 mod client;
 mod keys;
 mod math;
 mod menu;
 mod models;
 mod rig;
+mod shop;
 mod sound;
 mod three;
 
@@ -69,9 +76,11 @@ use vy_sdk::{
     fetch_begin, fetch_cancel, fetch_read, key_down, now_ms, pointer_lock, random, Method,
 };
 
-/// The digit keys, 1 to 9 and 0: in the shop they buy, whatever they do
-/// otherwise; and the arrows, which turn the view.
+/// The digit keys, 1 to 9 and 0: in the shop they pick a group and buy
+/// from it, whatever they do otherwise; and the arrows, which turn the
+/// view.
 const KEY_1: i32 = 0x1E;
+const KEY_0: i32 = 0x27;
 const KEY_RIGHT: i32 = 0x4F;
 /// The keys the game begins with, by name, for the tests.
 #[cfg(test)]
@@ -180,33 +189,10 @@ fn a_name() -> String {
     )
 }
 
-/// What the shop sells, in the order of its keys.
-const SHOP: [(u8, &str); 10] = [
-    (weapons::HEAVY_PISTOL, "Tung pistol"),
-    (weapons::SMG, "K-pist"),
-    (weapons::SHOTGUN, "Hagelgevär"),
-    (weapons::RIFLE, "Karbin"),
-    (weapons::SNIPER, "Prickskyttegevär"),
-    (gear::VEST, "Väst"),
-    (gear::VEST_HELMET, "Väst och hjälm"),
-    (gear::NADE + nade::HE, "Spränggranat"),
-    (gear::NADE + nade::FLASH, "Bländgranat"),
-    (gear::NADE + nade::SMOKE, "Rökgranat"),
-];
-
 /// The names of the grenades, by kind, and of the room's public rooms,
 /// by game.
 const NADES: [&str; nade::KINDS] = ["Spräng", "Bländ", "Rök"];
 const PUBLIC: [&str; 2] = ["UT", "ZON"];
-
-fn price(item: u8) -> u16 {
-    match item {
-        gear::VEST => gear::VEST_PRICE,
-        gear::VEST_HELMET => gear::VEST_HELMET_PRICE,
-        n if n >= gear::NADE => nade::PRICE[usize::from(n - gear::NADE) % nade::KINDS],
-        w => weapons::get(w).price,
-    }
-}
 
 /// The room the player wants to be in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -290,6 +276,8 @@ pub struct Page {
     /// The shop is open, and where its pointer is: with the mouse
     /// locked the page moves its own.
     shop: bool,
+    /// The group of the shop a digit picked, for the next to buy from.
+    shop_group: Option<usize>,
     cursor: (f32, f32),
     /// While out, the eye that follows the team: its way, eased, and
     /// whom it follows.
@@ -810,8 +798,12 @@ impl Page {
         // The way up and down a screen holds: 74 degrees, a quarter of
         // that with the scope up.
         let mut focal = h / 2.0 / 0.7536;
-        if c.scoped && c.weapon() == weapons::SNIPER {
-            focal *= 4.0;
+        if c.scoped && weapons::scoped(c.weapon()) {
+            focal *= if c.weapon() == weapons::HUNTER {
+                3.0
+            } else {
+                4.0
+            };
         }
         Eye {
             at: [
@@ -904,7 +896,7 @@ impl Page {
         }
 
         // The crosshair, opening with the spread; the scope's view.
-        let sniping = c.scoped && c.weapon() == weapons::SNIPER;
+        let sniping = c.scoped && weapons::scoped(c.weapon());
         if alive && !self.shop {
             if sniping {
                 self.scope(f, ww, wh)?;
@@ -1023,9 +1015,12 @@ impl Page {
                     y + 10.0,
                     130.0,
                     self.s.small,
-                    SHOP[7 + usize::from(k)].1,
+                    shop::GROUPS[4].1[usize::from(k)].name,
                 )?;
             } else {
+                // The weapon's name after its rounds, however many digits
+                // they have.
+                let mut name_x = x + 150.0;
                 if wpn.magazine > 0 {
                     let reloading = room < c.reload_until;
                     let text = if reloading {
@@ -1034,8 +1029,29 @@ impl Page {
                         format!("{mag} / {spare}")
                     };
                     f.text(x + 14.0, y, 0.0, self.s.big, &text)?;
+                    let tw = text_measure(self.s.big, 0.0, &text)?.w;
+                    name_x = name_x.max(x + 14.0 + tw + 10.0);
                 }
-                f.text(x + 150.0, y + 10.0, 130.0, self.s.small, wpn.name)?;
+                let name = if wid == weapons::KNIFE {
+                    weapons::blade::NAMES[usize::from(fig.blade).min(weapons::blade::KINDS - 1)]
+                } else {
+                    wpn.name
+                };
+                f.text(name_x, y + 10.0, x + 280.0 - name_x, self.s.small, name)?;
+            }
+            // A weapon on the ground where the figure stands, of a slot it
+            // has one in: the key that takes it for that one.
+            if let Some((k, false)) = c.drop_near(now) {
+                let d = c.world.drops[k];
+                let text = format!(
+                    "{} – byt till {}",
+                    self.menu.keys.first(act::USE),
+                    weapons::get(d.weapon).name
+                );
+                let size = text_measure(self.s.read, 0.0, &text)?;
+                let r = Rect::new((ww - size.w) / 2.0 - 14.0, wh * 0.62, size.w + 28.0, 32.0);
+                f.rect(r, 8.0, PANEL)?;
+                f.text(r.x + 14.0, r.y + 7.0, 0.0, self.s.read, &text)?;
             }
             // The grenades carried, over the weapon, with their keys.
             let mut gx = ww - 14.0;
@@ -1144,7 +1160,7 @@ impl Page {
             || w.phase == Phase::MatchEnd
             || (!alive && w.phase == Phase::Play && followed.is_none());
         if self.shop {
-            self.shop_panel(f, ww, wh)?;
+            self.shop_panel(f)?;
             if self.locked {
                 // The page's own pointer over the shop.
                 let (x, y) = self.cursor;
@@ -1367,7 +1383,7 @@ impl Page {
     fn table(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
-        let pw = (ww - 40.0).min(820.0);
+        let pw = (ww - 40.0).min(880.0);
         let rows = 5.0;
         let ph = 146.0 + 2.0 * rows * 24.0;
         let panel = Rect::new((ww - pw) / 2.0, (wh - ph) / 2.0, pw, ph);
@@ -1383,9 +1399,25 @@ impl Page {
         )?;
         // The columns, from the right: money (the player's own team
         // only), the rounds the player was most valuable in, the damage
-        // in the match and in the round, who was put out by and who out.
-        let col = |k: f32| panel.x + pw - 70.0 - k * 74.0;
-        let heads = ["pengar", "MVP", "matchskada", "rundskada", "ute", "slog ut"];
+        // its grenades did in the match, the damage in the match and in
+        // the round, who was put out by and who out.
+        let heads = [
+            "pengar",
+            "MVP",
+            "granatskada",
+            "matchskada",
+            "rundskada",
+            "ute",
+            "slog ut",
+        ];
+        // Each column as wide as its head, and some.
+        let mut at = [0.0f32; 7];
+        let mut right = panel.x + pw - 14.0;
+        for (k, head) in heads.iter().enumerate() {
+            right -= text_measure(self.s.dim, 0.0, head)?.w.max(52.0) + 16.0;
+            at[k] = right;
+        }
+        let col = |k: f32| at[k as usize];
         let mut y = panel.y + 48.0;
         let my_team = c.me().map(|f| f.team());
         for team in 0..2u8 {
@@ -1425,7 +1457,7 @@ impl Page {
                 } else {
                     String::from(fig.name())
                 };
-                f.text(panel.x + 34.0, y, col(5.0) - panel.x - 44.0, style, &name)?;
+                f.text(panel.x + 34.0, y, col(6.0) - panel.x - 44.0, style, &name)?;
                 let cells = [
                     format!("$ {}", fig.money),
                     if fig.mvps > 0 {
@@ -1433,6 +1465,7 @@ impl Page {
                     } else {
                         String::from("–")
                     },
+                    format!("{}", fig.nade_match),
                     format!("{}", fig.dmg_match),
                     format!("{}", fig.dmg_round),
                     format!("{}", fig.deaths),
@@ -1466,12 +1499,31 @@ impl Page {
         Ok(())
     }
 
-    fn shop_panel(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
+    fn shop_layout(&self) -> shop::Layout {
+        let wh = self.window.height;
+        shop::layout(self.window.width, wh, |ph| shop_top(wh, ph))
+    }
+
+    /// Whether the player has `item` already: then it is not bought.
+    fn has_item(&self, item: u8) -> bool {
+        let c = &self.client;
+        let Some(f) = c.me() else {
+            return false;
+        };
+        match item {
+            gear::VEST => f.armour >= 100,
+            gear::VEST_HELMET => f.armour >= 100 && f.has(flag::HELMET),
+            b if b > gear::BLADE => f.blade == b - gear::BLADE,
+            n if n >= gear::NADE => c.has_nade(n - gear::NADE),
+            w => f.primary == w || f.secondary == w,
+        }
+    }
+
+    fn shop_panel(&self, f: &mut Frame) -> Result<(), VyError> {
         let c = &self.client;
         let money = c.me().map_or(0, |f| f.money);
-        let pw = (ww - 40.0).min(460.0);
-        let ph = 96.0 + SHOP.len() as f32 * 34.0;
-        let panel = Rect::new((ww - pw) / 2.0, shop_top(wh, ph), pw, ph);
+        let l = self.shop_layout();
+        let panel = l.panel;
         f.rect(panel, 0.0, PLATE)?;
         let title = if c.may_buy() {
             format!("Köp – du har $ {money}")
@@ -1479,61 +1531,106 @@ impl Page {
             String::from("Köptiden är slut")
         };
         f.text_centred(
-            Rect::new(panel.x, panel.y + 12.0, pw, 28.0),
+            Rect::new(panel.x, panel.y + 12.0, panel.w, 28.0),
             self.s.mid,
             &title,
         )?;
-        let under = self.shop_at(self.cursor.0, self.cursor.1);
-        for (k, (item, name)) in SHOP.iter().enumerate() {
-            let r = self.shop_row(k);
-            let cost = price(*item);
-            let can = c.may_buy() && money >= cost;
-            let over = under == Some(k) && can;
-            // (Opaque and square, as the panel is: ten rows that are
-            // not cost the client three times the panel in a small
-            // window at two pixels to the page's one; granskning 0053,
-            // fynd 2.)
+        let under = l.at(self.cursor.0, self.cursor.1);
+        for (g, (name, wares)) in shop::GROUPS.iter().enumerate() {
+            let picked = self.shop_group == Some(g);
+            // (Opaque and square, as the panel is: rows that are not cost
+            // the client three times the panel in a small window at two
+            // pixels to the page's one; granskning 0053, fynd 2.)
             f.rect(
-                r,
+                l.groups[g],
                 0.0,
-                if over {
-                    Color::rgb(0x3A, 0x4C, 0x70)
-                } else if can {
-                    Color::rgb(0x27, 0x32, 0x4A)
+                if picked {
+                    Color::rgb(0x22, 0x2C, 0x44)
                 } else {
-                    Color::rgb(0x18, 0x1C, 0x27)
+                    Color::rgb(0x18, 0x1D, 0x2B)
                 },
             )?;
-            let style = if can { self.s.read } else { self.s.dim };
             f.text(
-                r.x + 12.0,
-                r.y + 6.0,
+                l.groups[g].x + 10.0,
+                l.groups[g].y + 6.0,
                 0.0,
-                style,
-                &format!("{}  {name}", (k + 1) % 10),
+                if picked { self.s.money } else { self.s.read },
+                &format!("{}  {name}", g + 1),
             )?;
-            let p = format!("$ {cost}");
-            let pw2 = text_measure(style, 0.0, &p)?.w;
-            f.text(r.x + r.w - pw2 - 12.0, r.y + 6.0, 0.0, style, &p)?;
+            for (k, ware) in wares.iter().enumerate() {
+                let r = l.rows[g][k];
+                let cost = shop::price(ware.item);
+                let has = self.has_item(ware.item);
+                let can = c.may_buy() && money >= cost && !has;
+                let over = under == Some((g, k));
+                f.rect(
+                    r,
+                    0.0,
+                    if over && can {
+                        Color::rgb(0x3A, 0x4C, 0x70)
+                    } else if over {
+                        Color::rgb(0x2A, 0x30, 0x40)
+                    } else if can {
+                        Color::rgb(0x27, 0x32, 0x4A)
+                    } else {
+                        Color::rgb(0x1C, 0x20, 0x2B)
+                    },
+                )?;
+                let style = if can { self.s.small } else { self.s.dim };
+                let label = if picked {
+                    format!("{}  {}", k + 1, ware.name)
+                } else {
+                    String::from(ware.name)
+                };
+                f.text(r.x + 8.0, r.y + (r.h - 16.0) / 2.0, 0.0, style, &label)?;
+                let p = if has {
+                    String::from("har")
+                } else {
+                    format!("$ {cost}")
+                };
+                let pw2 = text_measure(style, 0.0, &p)?.w;
+                f.text(
+                    r.x + r.w - pw2 - 8.0,
+                    r.y + (r.h - 16.0) / 2.0,
+                    0.0,
+                    style,
+                    &p,
+                )?;
+            }
+        }
+        // What is under the pointer: a picture of the weapon, and a few
+        // words on it.
+        if let Some((g, k)) = under {
+            let ware = shop::GROUPS[g].1[k];
+            let r = l.preview;
+            f.rect(r, 0.0, Color::rgb(0x1A, 0x1F, 0x2C))?;
+            let words_x = if let Some((id, make)) = shop::weapon_of(ware.item) {
+                let pic = Rect::new(r.x, r.y, (r.w * 0.5).min(320.0), r.h);
+                shop::picture(f, pic, id, make)?;
+                pic.x + pic.w + 12.0
+            } else {
+                r.x + 16.0
+            };
+            f.text(words_x, r.y + 12.0, 0.0, self.s.mid, ware.name)?;
+            for (i, line) in shop::words(ware.item).iter().enumerate() {
+                f.text(
+                    words_x,
+                    r.y + 44.0 + i as f32 * 20.0,
+                    r.x + r.w - words_x - 8.0,
+                    self.s.small,
+                    line,
+                )?;
+            }
         }
         f.text_centred(
-            Rect::new(panel.x, panel.y + ph - 34.0, pw, 20.0),
+            l.help,
             self.s.dim,
             &format!(
-                "Siffran eller ett klick köper. {} stänger.",
+                "En siffra väljer grupp, en till köper (0 tillbaka). Klick köper. {} stänger.",
                 self.menu.keys.first(act::SHOP)
             ),
         )?;
         Ok(())
-    }
-
-    fn shop_row(&self, k: usize) -> Rect {
-        let (ww, wh) = (self.window.width, self.window.height);
-        let pw = (ww - 40.0).min(460.0);
-        let ph = 96.0 + SHOP.len() as f32 * 34.0;
-        let x = (ww - pw) / 2.0;
-        let y = shop_top(wh, ph) + 50.0 + k as f32 * 34.0;
-        Rect::new(x + 16.0, y, pw - 32.0, 30.0)
     }
 
     /// A page that may not use the net cannot be played, and a visitor
@@ -1582,15 +1679,23 @@ impl Page {
     /// pointer of its own over the shop, from the middle.
     fn open_shop(&mut self, open: bool) {
         self.shop = open;
+        self.shop_group = None;
         if open {
             self.client.hold_back();
             self.cursor = (self.window.width / 2.0, self.window.height / 2.0);
         }
     }
 
-    /// The shop's row under `(x, y)`, if one is.
-    fn shop_at(&self, x: f32, y: f32) -> Option<usize> {
-        (0..SHOP.len()).find(|&k| self.shop_row(k).contains(x, y))
+    /// Where the shop shows thing `k` of group `g`.
+    #[cfg(test)]
+    pub(crate) fn shop_row(&self, g: usize, k: usize) -> Rect {
+        self.shop_layout().rows[g][k]
+    }
+
+    /// What the shop sells under `(x, y)`, if anything: its group and
+    /// its place there.
+    fn shop_at(&self, x: f32, y: f32) -> Option<(usize, usize)> {
+        self.shop_layout().at(x, y)
     }
 
     /// Act `a` was pressed (a key or a button that does it went down).
@@ -1624,6 +1729,11 @@ impl Page {
             }
             act::JUMP => self.jump = true,
             act::RELOAD => self.client.reload(now),
+            act::INSPECT => self.client.inspect(now),
+            act::DROP => self.client.drop_held(now),
+            act::USE => {
+                self.client.pick_up(now);
+            }
             act::SHOP => {
                 let open = !self.shop && self.client.alive();
                 self.open_shop(open);
@@ -1703,6 +1813,7 @@ impl App for Page {
             asked_lock: false,
             no_lock: false,
             shop: false,
+            shop_group: None,
             cursor: (0.0, 0.0),
             chase: (0.0, 0.0),
             chased: arena_rules::NOBODY,
@@ -1771,6 +1882,7 @@ impl App for Page {
                 self.client.turn(dx * turn * 4.0, dy * turn * 2.0);
             }
             self.client.fire(now);
+            self.client.pick_by_itself(now);
         } else {
             self.client.keys(now, (0, 0), false, false, false);
         }
@@ -1981,7 +2093,7 @@ impl App for Page {
                 );
             }
             Event::PointerDelta { dx, dy, .. } if self.locked => {
-                let scoped = self.client.scoped && self.client.weapon() == weapons::SNIPER;
+                let scoped = self.client.scoped && weapons::scoped(self.client.weapon());
                 let sense = self.menu.sense() * if scoped { SENSE_SCOPED } else { 1.0 };
                 let dy = if self.menu.inverted() { -dy } else { dy };
                 self.client
@@ -2012,8 +2124,8 @@ impl App for Page {
                     let at = if self.locked { self.cursor } else { (x, y) };
                     if a == Some(act::SHOP) {
                         self.open_shop(false);
-                    } else if let Some(k) = self.shop_at(at.0, at.1) {
-                        self.client.buy(SHOP[k].0);
+                    } else if let Some((g, k)) = self.shop_at(at.0, at.1) {
+                        self.client.buy(shop::GROUPS[g].1[k].item);
                     }
                     return true;
                 }
@@ -2033,10 +2145,23 @@ impl App for Page {
                 ..
             } => {
                 if self.shop {
-                    // In the shop the digits buy, and the shop's own key
-                    // and Escape close it; the rest is the game's.
-                    if (KEY_1..KEY_1 + SHOP.len() as i32).contains(&code) {
-                        self.client.buy(SHOP[(code - KEY_1) as usize].0);
+                    // In the shop a digit picks a group and the next buys
+                    // from it, 0 goes back; the shop's own key and Escape
+                    // close it; the rest is the game's.
+                    if code == KEY_0 {
+                        self.shop_group = None;
+                        return true;
+                    }
+                    if (KEY_1..KEY_1 + 9).contains(&code) {
+                        let n = (code - KEY_1) as usize;
+                        match self.shop_group {
+                            None if n < shop::GROUPS.len() => self.shop_group = Some(n),
+                            Some(g) if n < shop::GROUPS[g].1.len() => {
+                                self.client.buy(shop::GROUPS[g].1[n].item);
+                                self.shop_group = None;
+                            }
+                            _ => {}
+                        }
                         return true;
                     }
                     if code == key::ESCAPE {

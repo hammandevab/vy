@@ -166,7 +166,7 @@ jobs:
           { head -c 16 join.bin; printf '\0\0\0\0'; } \
             | curl -fsS -X POST --data-binary @- -o view.bin "http://127.0.0.1:$port/_vy/room/arena/sync"
           head="$(head -c 2 view.bin | od -An -tu1 | tr -d '\r' | tr -s ' ')"
-          [ "$head" = " 5 0" ] || { cat serve.log; echo "::error::the room's answer begins$head"; exit 1; }
+          [ "$head" = " 6 0" ] || { cat serve.log; echo "::error::the room's answer begins$head"; exit 1; }
           status=$(curl -fsS "http://127.0.0.1:$port/_vy/room/arena")
           kill "$server" || true
           printf '%s\n' "$status"

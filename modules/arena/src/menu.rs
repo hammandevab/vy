@@ -753,8 +753,10 @@ impl Menu {
                     k.first(act::FIRE)
                 ),
                 format!(
-                    "{} köper · {} ställningen · Escape pausar",
+                    "{} köper · {} granskar · {} släpper vapnet · {} ställningen · Escape pausar",
                     k.first(act::SHOP),
+                    k.first(act::INSPECT),
+                    k.first(act::DROP),
                     k.first(act::SCORES)
                 ),
             ]
@@ -774,8 +776,10 @@ impl Menu {
                     k.first(act::SHOP)
                 ),
                 format!(
-                    "{} tar över en bot · {} ställningen · Escape pausar och ger musen",
+                    "{} tar upp ett vapen eller tar över en bot · {} granskar · {} släpper · {} ställningen · Escape pausar",
                     k.first(act::USE),
+                    k.first(act::INSPECT),
+                    k.first(act::DROP),
                     k.first(act::SCORES)
                 ),
             ]

@@ -2,7 +2,7 @@
 //! conformance cases of the page give it as its server's answers
 //! (`conformance/cases.toml`, the `arena` cases).
 //!
-//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [out] [cloud:<x>,<y>]… [at:<x>,<y>,<yaw>]
+//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<id>] [blade:<k>] [ground] [out] [cloud:<x>,<y>]… [at:<x>,<y>,<yaw>]
 //!
 //! prints the answer to a player's `join` and to its `sync`, in
 //! hexadecimal, and what the moment holds. The room is one player, who
@@ -80,6 +80,25 @@ fn main() {
         room.fig[slot].money += 700;
         buy(&mut room, weapons::HEAVY_PISTOL);
     }
+    // A weapon of the rules by number, bought and in hand.
+    let weapon = args
+        .iter()
+        .skip(2)
+        .find_map(|a| a.strip_prefix("weapon:").and_then(|k| k.parse::<u8>().ok()));
+    if let Some(id) = weapon {
+        room.fig[slot].money += weapons::get(id).price;
+        buy(&mut room, id);
+    }
+    // A knife of another make, in hand.
+    let blade = args
+        .iter()
+        .skip(2)
+        .find_map(|a| a.strip_prefix("blade:").and_then(|k| k.parse::<u8>().ok()));
+    if let Some(k) = blade {
+        room.fig[slot].money += 400;
+        buy(&mut room, gear::BLADE + k);
+        room.input(slot, Input::Hand { seq: 90, slot: 2 });
+    }
     let smoke = args.iter().skip(2).find_map(|a| {
         a.strip_prefix("smoke")
             .map(|y| y.trim_start_matches(':').parse::<u16>().ok())
@@ -120,6 +139,43 @@ fn main() {
     if has("out") {
         room.fig[slot].alive = false;
         room.fig[slot].hp = 0;
+    }
+    // The four new weapons on the ground before the player, two to four
+    // metres off and a metre and a half apart; nothing else lies there.
+    if has("ground") {
+        let b = room.fig[slot].body(room.t);
+        let (ahead, side) = (
+            arena_rules::trig::flat(room.fig[slot].yaw),
+            arena_rules::trig::flat(room.fig[slot].yaw.wrapping_add(16_384)),
+        );
+        let one = i64::from(arena_rules::trig::ONE);
+        let at = |a: i64, s: i64| {
+            (
+                b.p.0 + ((i64::from(ahead.0) * a + i64::from(side.0) * s) / one) as i32,
+                b.p.1 + ((i64::from(ahead.1) * a + i64::from(side.1) * s) / one) as i32,
+            )
+        };
+        room.drops = [arena_rules::drops::Drop::NONE; arena_rules::drops::DROPS];
+        let m = i64::from(arena_rules::geo::M);
+        let lie = [
+            (weapons::AUTO_RIFLE, 2 * m, -m),
+            (weapons::LMG, 3 * m, m / 2),
+            (weapons::HUNTER, 4 * m, -m / 2),
+            (weapons::REVOLVER, 2 * m, m),
+        ];
+        for (k, (id, a, s)) in lie.into_iter().enumerate() {
+            let p = at(a, s);
+            let z = room.ground().stand(p, b.z).z;
+            room.drops[k] = arena_rules::drops::Drop {
+                id: 300 + k as u16,
+                weapon: id,
+                mag: weapons::get(id).magazine,
+                spare: 0,
+                by: 9,
+                t: room.t,
+                p: (p.0, p.1, z),
+            };
+        }
     }
     let stood = args
         .iter()

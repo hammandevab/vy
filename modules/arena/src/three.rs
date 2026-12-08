@@ -222,6 +222,9 @@ pub struct Three {
     dome: Up,
     parts: [[Up; part::PARTS]; 2],
     arms: [Up; weapons::WEAPONS.len()],
+    /// The knives of other makes, by make (the first is the knife of
+    /// `arms`, and is not used).
+    blades: [Up; weapons::blade::KINDS],
     cube: Up,
     flash: Up,
     ball: Up,
@@ -246,6 +249,7 @@ enum Job {
     Dome,
     Part(usize, usize),
     Arm(u8),
+    Blade(u8),
     Cube,
     Flash,
     Ball,
@@ -255,7 +259,11 @@ enum Job {
 
 /// The jobs of one map, and those all maps share.
 const MAP_JOBS: usize = 4 + look::LOOKS;
-const SHARED_JOBS: usize = 5 + 2 * part::PARTS + weapons::WEAPONS.len();
+const SHARED_JOBS: usize = 5 + 2 * part::PARTS + FIRST_ARMS as usize;
+/// The weapons there were before Arena 5, whose models come with what
+/// every map needs; those that came then, and the knives of other makes,
+/// come after it, with the grenades.
+const FIRST_ARMS: u8 = 7;
 
 /// All the jobs, the map `first` first.
 fn jobs(first: usize) -> impl Iterator<Item = Job> {
@@ -263,7 +271,11 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let shared = [Job::Dome, Job::Cube, Job::Flash, Job::Ball, Job::Ring]
         .into_iter()
         .chain((0..2 * part::PARTS).map(|k| Job::Part(k / part::PARTS, k % part::PARTS)))
-        .chain((0..weapons::WEAPONS.len() as u8).map(Job::Arm));
+        .chain((0..FIRST_ARMS).map(Job::Arm));
+    let later = (FIRST_ARMS..weapons::WEAPONS.len() as u8)
+        .map(Job::Arm)
+        .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
+        .chain((0..nade::KINDS as u8).map(Job::Nade));
     let map_jobs = maps.flat_map(|k| {
         [
             Job::Floor(k),
@@ -277,14 +289,11 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     // The first map's own, then what every map needs, then the others.
     let mut first_map: alloc::vec::Vec<Job> = map_jobs.collect();
     let rest = first_map.split_off(MAP_JOBS);
-    // (The grenades come after what the first map needs to be played:
-    // one is seldom in a hand in the first seconds, and none is drawn
-    // until its model is up.)
-    first_map
-        .into_iter()
-        .chain(shared)
-        .chain((0..nade::KINDS as u8).map(Job::Nade))
-        .chain(rest)
+    // (The grenades, the new weapons and the knives of other makes come
+    // after what the first map needs to be played: none is often in a
+    // hand in the first seconds, and none is drawn until its model is
+    // up.)
+    first_map.into_iter().chain(shared).chain(later).chain(rest)
 }
 
 impl Default for Three {
@@ -304,6 +313,7 @@ impl Three {
             dome: Up::Not,
             parts: [[Up::Not; part::PARTS]; 2],
             arms: [Up::Not; weapons::WEAPONS.len()],
+            blades: [Up::Not; weapons::blade::KINDS],
             cube: Up::Not,
             flash: Up::Not,
             ball: Up::Not,
@@ -343,6 +353,7 @@ impl Three {
             Job::Dome => &mut self.dome,
             Job::Part(t, p) => &mut self.parts[t][p],
             Job::Arm(a) => &mut self.arms[usize::from(a)],
+            Job::Blade(k) => &mut self.blades[usize::from(k)],
             Job::Cube => &mut self.cube,
             Job::Flash => &mut self.flash,
             Job::Ball => &mut self.ball,
@@ -361,6 +372,7 @@ impl Three {
             Job::Dome => self.dome,
             Job::Part(t, p) => self.parts[t][p],
             Job::Arm(a) => self.arms[usize::from(a)],
+            Job::Blade(k) => self.blades[usize::from(k)],
             Job::Cube => self.cube,
             Job::Flash => self.flash,
             Job::Ball => self.ball,
@@ -368,6 +380,16 @@ impl Three {
             Job::Nade(k) => self.nades[usize::from(k)],
         };
         up.done()
+    }
+
+    /// The model of weapon `wid`, of make `make` if it is the knife.
+    fn arm(&self, wid: u8, make: u8) -> Option<ModelId> {
+        if wid == weapons::KNIFE && make > 0 {
+            if let Some(id) = self.blades[usize::from(make).min(weapons::blade::KINDS - 1)].id() {
+                return Some(id);
+            }
+        }
+        self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id()
     }
 
     /// Whether the grenades are uploaded.
@@ -422,6 +444,7 @@ impl Three {
             Job::Dome => models::dome(150.0, 24, 7),
             Job::Part(t, p) => models::figure_part(p, t as u8),
             Job::Arm(a) => models::weapon(a),
+            Job::Blade(k) => models::knife(k),
             Job::Cube => models::cube(),
             Job::Flash => models::flash(),
             Job::Ball => models::sphere(),
@@ -950,6 +973,29 @@ impl Three {
             m.casts = false;
             put(f, id, &m)?;
         }
+        // The weapons on the ground, on their sides, each its own way.
+        for d in &w.drops[..w.n_drops] {
+            let Some(id) = self.arm(d.weapon, 0) else {
+                continue;
+            };
+            let at = [
+                models::metres(d.p.0),
+                models::metres(d.p.2) + 0.03,
+                models::metres(d.p.1),
+            ];
+            if away(v.eye.at, at) < NEAR_BY {
+                continue;
+            }
+            let turn = f32::from(d.id.wrapping_mul(40_503)) / 65_536.0 * TAU;
+            let mut m = Mesh::new(mul(
+                &shift(at),
+                &mul(&turn_y(turn), &turn_z(core::f32::consts::FRAC_PI_2)),
+            ));
+            m.image = Some(ResourceId(image::METAL));
+            m.gloss = 0.5;
+            m.casts = false;
+            put(f, id, &m)?;
+        }
         // Smoke. Each cloud is one ball the size the room's rule has it,
         // so that it hides from the player what it hides from everyone
         // (`State::smoked`), whatever else is in the view. From inside a
@@ -1158,7 +1204,8 @@ impl Three {
         let base = mul(&shift(c.drawn(i, v.room)), &turn_y(yaw));
         let team = usize::from(fig.team().min(1));
         let flash = v.now - pace.fired_at < 50;
-        self.posed(f, &pose, &base, team, wid, fig.has(flag::HELMET), flash)
+        let arm = (wid, fig.blade);
+        self.posed(f, &pose, &base, team, arm, fig.has(flag::HELMET), flash)
     }
 
     /// A figure in a pose, with its weapon.
@@ -1169,7 +1216,7 @@ impl Three {
         pose: &rig::Pose,
         base: &M34,
         team: usize,
-        wid: u8,
+        (wid, make): (u8, u8),
         helmet: bool,
         flash: bool,
     ) -> Result<(), VyError> {
@@ -1177,7 +1224,7 @@ impl Three {
         if !pose.armed {
             return Ok(());
         }
-        if let Some(id) = self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id() {
+        if let Some(id) = self.arm(wid, make) {
             let gun = mul(base, &pose.weapon);
             let mut m = Mesh::new(gun);
             m.image = Some(ResourceId(image::METAL));
@@ -1236,7 +1283,7 @@ impl Three {
     /// the arms that hold it.
     fn held(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
         let wid = c.weapon();
-        if c.scoped && wid == weapons::SNIPER {
+        if c.scoped && weapons::scoped(wid) {
             return Ok(());
         }
         let ground = 1.0 - v.air;
@@ -1262,6 +1309,12 @@ impl Three {
         // blow is drawn back and up and then driven forward and down.
         let local = match knife_swing(c, v.now) {
             Some(swing) => mul(&local, &swing),
+            None => local,
+        };
+        // Looked over: turned to show one side and then the other, or
+        // the knife spun in the fingers.
+        let local = match c.inspecting(v.now) {
+            Some(t) => mul(&local, &inspected(hold(wid), t)),
             None => local,
         };
         let world = v.eye.world();
@@ -1314,7 +1367,15 @@ impl Three {
                 m.casts = false;
                 put(f, id, &m)?;
             }
-        } else if let Some(id) = self.arms[usize::from(wid).min(weapons::WEAPONS.len() - 1)].id() {
+        } else if let Some(id) = self.arm(wid, c.me().map_or(0, |f| f.blade)) {
+            // The curved knife's blade bends down from its handle: held
+            // with its point up, it is seen.
+            let make = c.me().map_or(0, |f| f.blade);
+            let place = if wid == weapons::KNIFE && make == 3 {
+                mul(&place, &mul(&shift([0.0, 0.03, 0.0]), &turn_x(-0.7)))
+            } else {
+                place
+            };
             let mut m = Mesh::new(place);
             m.image = Some(ResourceId(image::METAL));
             m.gloss = 0.55;
@@ -1734,11 +1795,50 @@ fn knife_swing(c: &Client, now: i64) -> Option<M34> {
     }
 }
 
+/// The weapon in hand looked over, `t` of the way (0 to 1): brought up
+/// and turned to show its left side, then its right, and back; the knife
+/// tossed round its length in the fingers and caught, twice.
+fn inspected(hold: Hold, t: f32) -> M34 {
+    // Up and out of the way of the eye in the first tenth and back in
+    // the last.
+    let ease = |a: f32| a * a * (3.0 - 2.0 * a);
+    let up = ease((t / 0.12).min(1.0)) * ease(((1.0 - t) / 0.12).min(1.0));
+    match hold {
+        Hold::Blade => {
+            let spin = if t < 0.5 {
+                ease((t / 0.4).min(1.0))
+            } else {
+                1.0 + ease(((t - 0.5) / 0.4).min(1.0))
+            };
+            mul(
+                &shift([-0.06 * up, 0.05 * up, -0.04 * up]),
+                &mul(
+                    &turn_y(0.6 * up),
+                    &mul(&turn_x(-0.5 * up), &turn_z(spin * TAU)),
+                ),
+            )
+        }
+        _ => {
+            // Left side, a hold, right side, a hold.
+            let side = if t < 0.5 {
+                ease(((t - 0.1) / 0.2).clamp(0.0, 1.0))
+            } else {
+                1.0 - 2.0 * ease(((t - 0.5) / 0.2).clamp(0.0, 1.0))
+            };
+            let side = side * up;
+            mul(
+                &shift([-0.06 * up, 0.03 * up, 0.12 * up]),
+                &mul(&turn_y(0.75 * side + 0.15 * up), &turn_z(-0.45 * side)),
+            )
+        }
+    }
+}
+
 /// How weapon `wid` is held.
 fn hold(wid: u8) -> Hold {
     match wid {
         weapons::KNIFE => Hold::Blade,
-        weapons::PISTOL | weapons::HEAVY_PISTOL => Hold::Short,
+        weapons::PISTOL | weapons::HEAVY_PISTOL | weapons::REVOLVER => Hold::Short,
         _ => Hold::Long,
     }
 }
@@ -1748,8 +1848,12 @@ fn muzzle(wid: u8) -> f32 {
     match wid {
         weapons::PISTOL => 0.18,
         weapons::HEAVY_PISTOL => 0.23,
+        weapons::REVOLVER => 0.23,
         weapons::SMG => 0.38,
         weapons::SNIPER => 0.92,
+        weapons::AUTO_RIFLE => 0.68,
+        weapons::LMG => 0.84,
+        weapons::HUNTER => 0.84,
         _ => 0.64,
     }
 }

@@ -1121,127 +1121,130 @@ pub fn figure_part(k: usize, team: u8) -> Model {
 }
 
 /// Weapon `id` of the rules, its grip at the origin and its barrel along
-/// +z, in metres.
+/// +z, in metres ([`crate::arms`]).
 pub fn weapon(id: u8) -> Model {
+    built(&crate::arms::weapon(id))
+}
+
+/// Knife `make` (`arena_rules::weapons::blade`), as [`weapon`].
+pub fn knife(make: u8) -> Model {
+    built(&crate::arms::knife(make))
+}
+
+/// A model of the pieces of a weapon.
+fn built(pieces: &[crate::arms::Piece]) -> Model {
+    use crate::arms::Piece;
     let mut m = Model::new();
-    let steel: Rgb = [112, 116, 122];
-    let wood: Rgb = [146, 98, 60];
-    let black: Rgb = [58, 60, 64];
-    let dark: Rgb = [84, 88, 94];
-    match id {
-        // The knife: a handle, a guard and a blade.
-        0 => {
-            block(&mut m, [0.0, 0.0, 0.0], [0.028, 0.034, 0.11], black);
-            block(&mut m, [0.0, 0.0, 0.06], [0.012, 0.06, 0.012], steel);
-            block(
-                &mut m,
-                [0.0, 0.006, 0.15],
-                [0.006, 0.034, 0.17],
-                [206, 210, 216],
-            );
-            block(
-                &mut m,
-                [0.0, -0.002, 0.245],
-                [0.005, 0.018, 0.03],
-                [206, 210, 216],
-            );
-        }
-        // Pistols: a grip, a slide over a frame, a guard, sights. They
-        // are told apart at a glance: the pistol has a sand-coloured frame
-        // and grip under a black slide; the heavy one is longer, with a
-        // bright steel slide over a black frame and grips of wood.
-        1 | 2 => {
-            let heavy = id == 2;
-            let long = if heavy { 1.28 } else { 1.0 };
-            let sand: Rgb = [178, 150, 104];
-            let bright: Rgb = [196, 200, 206];
-            let (grip, frame, slide) = if heavy {
-                (wood, black, bright)
-            } else {
-                (sand, sand, [44, 46, 50])
-            };
-            block(&mut m, [0.0, -0.055, -0.012], [0.03, 0.11, 0.05], grip);
-            if heavy {
-                // The grip's panels of wood on a black frame.
-                block(&mut m, [0.0, -0.055, -0.012], [0.024, 0.112, 0.052], black);
-                block(&mut m, [0.0, -0.058, -0.012], [0.033, 0.09, 0.042], wood);
+    for p in pieces {
+        match *p {
+            Piece::Block { c, s, tilt, col } => {
+                if tilt == 0.0 {
+                    block(&mut m, c, s, col);
+                } else {
+                    slab(&mut m, c, s, tilt, col);
+                }
             }
-            block(
-                &mut m,
-                [0.0, 0.0, 0.05 * long],
-                [0.03, 0.03, 0.17 * long],
-                frame,
-            );
-            block(
-                &mut m,
-                [0.0, 0.026, 0.055 * long],
-                [0.034, 0.03, 0.2 * long],
-                slide,
-            );
-            bar(&mut m, 0.0, 0.026, 0.14 * long, 0.165 * long, 0.009, black);
-            block(&mut m, [0.0, -0.025, 0.045], [0.008, 0.035, 0.05], black);
-            block(
-                &mut m,
-                [0.0, 0.046, 0.14 * long],
-                [0.006, 0.01, 0.012],
-                black,
-            );
-            block(&mut m, [0.0, 0.046, -0.03], [0.02, 0.01, 0.01], black);
-        }
-        // The machine pistol: a box of a body, a long magazine, a short
-        // barrel, a folding stock, a sight rail.
-        3 => {
-            block(&mut m, [0.0, 0.02, 0.08], [0.048, 0.07, 0.3], dark);
-            block(&mut m, [0.0, -0.09, 0.07], [0.028, 0.17, 0.04], black);
-            block(&mut m, [0.0, -0.05, -0.03], [0.03, 0.09, 0.045], black);
-            bar(&mut m, 0.0, 0.03, 0.23, 0.36, 0.012, black);
-            block(&mut m, [0.0, 0.062, 0.08], [0.02, 0.014, 0.2], black);
-            block(&mut m, [0.0, 0.02, -0.16], [0.02, 0.02, 0.2], steel);
-            block(&mut m, [0.0, -0.01, -0.26], [0.03, 0.09, 0.02], steel);
-        }
-        // The shotgun: a long barrel over a magazine tube, a pump, a
-        // receiver, a wooden stock.
-        4 => {
-            bar(&mut m, 0.0, 0.035, 0.05, 0.62, 0.014, dark);
-            bar(&mut m, 0.0, 0.006, 0.05, 0.5, 0.013, steel);
-            block(&mut m, [0.0, 0.004, 0.26], [0.044, 0.044, 0.17], wood);
-            block(&mut m, [0.0, 0.016, -0.03], [0.044, 0.075, 0.2], dark);
-            block(&mut m, [0.0, -0.04, -0.07], [0.028, 0.07, 0.04], black);
-            block(&mut m, [0.0, -0.012, -0.26], [0.04, 0.085, 0.27], wood);
-            block(&mut m, [0.0, -0.03, -0.39], [0.042, 0.11, 0.02], black);
-        }
-        // The rifle: a body, a barrel with a sight, a wooden handguard, a
-        // curved magazine, a grip, a wooden stock.
-        5 => {
-            block(&mut m, [0.0, 0.02, 0.04], [0.046, 0.075, 0.32], dark);
-            bar(&mut m, 0.0, 0.03, 0.2, 0.62, 0.011, black);
-            block(&mut m, [0.0, 0.022, 0.3], [0.05, 0.055, 0.2], wood);
-            block(&mut m, [0.0, 0.07, 0.52], [0.008, 0.04, 0.012], black);
-            block(&mut m, [0.0, -0.075, 0.1], [0.03, 0.12, 0.055], black);
-            block(&mut m, [0.0, -0.15, 0.125], [0.03, 0.06, 0.05], black);
-            block(&mut m, [0.0, -0.05, -0.06], [0.03, 0.1, 0.04], black);
-            block(&mut m, [0.0, 0.0, -0.26], [0.04, 0.09, 0.26], wood);
-            block(&mut m, [0.0, 0.068, 0.0], [0.016, 0.022, 0.05], black);
-        }
-        // The heavy rifle: a long barrel with a brake, a scope on rings,
-        // a magazine, a stock with a cheek rest.
-        _ => {
-            let green: Rgb = [66, 80, 62];
-            block(&mut m, [0.0, 0.02, 0.05], [0.05, 0.075, 0.4], green);
-            bar(&mut m, 0.0, 0.03, 0.25, 0.86, 0.012, black);
-            bar(&mut m, 0.0, 0.03, 0.82, 0.9, 0.019, black);
-            bar(&mut m, 0.0, 0.105, -0.1, 0.24, 0.022, black);
-            bar(&mut m, 0.0, 0.105, 0.22, 0.28, 0.03, black);
-            bar(&mut m, 0.0, 0.105, -0.14, -0.09, 0.027, black);
-            block(&mut m, [0.0, 0.07, 0.0], [0.014, 0.03, 0.02], black);
-            block(&mut m, [0.0, 0.07, 0.15], [0.014, 0.03, 0.02], black);
-            block(&mut m, [0.0, -0.07, 0.08], [0.032, 0.1, 0.07], black);
-            block(&mut m, [0.0, -0.05, -0.08], [0.03, 0.1, 0.04], black);
-            block(&mut m, [0.0, 0.0, -0.3], [0.046, 0.11, 0.3], green);
-            block(&mut m, [0.0, 0.06, -0.26], [0.04, 0.03, 0.14], green);
+            Piece::Bar {
+                x,
+                y,
+                z0,
+                z1,
+                r,
+                col,
+            } => bar(&mut m, x, y, z0, z1, r, col),
         }
     }
     m
+}
+
+/// A box about its middle `c`, `s` across, tilted by `tilt` radians
+/// about the x axis (its front end up for a positive tilt), all faces
+/// painted once each.
+fn slab(m: &mut Model, c: V3, s: V3, tilt: f32, col: Rgb) {
+    let (sn, cs) = (sin(tilt), cos(tilt));
+    let h = [s[0] / 2.0, s[1] / 2.0, s[2] / 2.0];
+    // A point of the box, from its middle, turned.
+    let p = |x: f32, y: f32, z: f32| -> V3 {
+        [c[0] + x, c[1] + z * sn + y * cs, c[2] + z * cs - y * sn]
+    };
+    let n = |x: f32, y: f32, z: f32| -> V3 { [x, z * sn + y * cs, z * cs - y * sn] };
+    let uv = [[0.0, 1.0], [0.0, 0.0], [1.0, 0.0], [1.0, 1.0]];
+    let [hx, hy, hz] = h;
+    // Top and bottom.
+    face(
+        m,
+        [
+            p(-hx, hy, -hz),
+            p(-hx, hy, hz),
+            p(hx, hy, hz),
+            p(hx, hy, -hz),
+        ],
+        n(0.0, 1.0, 0.0),
+        uv,
+        col,
+    );
+    face(
+        m,
+        [
+            p(-hx, -hy, hz),
+            p(-hx, -hy, -hz),
+            p(hx, -hy, -hz),
+            p(hx, -hy, hz),
+        ],
+        n(0.0, -1.0, 0.0),
+        uv,
+        col,
+    );
+    // Front and back.
+    face(
+        m,
+        [
+            p(-hx, -hy, hz),
+            p(-hx, hy, hz),
+            p(hx, hy, hz),
+            p(hx, -hy, hz),
+        ],
+        n(0.0, 0.0, 1.0),
+        uv,
+        col,
+    );
+    face(
+        m,
+        [
+            p(hx, -hy, -hz),
+            p(hx, hy, -hz),
+            p(-hx, hy, -hz),
+            p(-hx, -hy, -hz),
+        ],
+        n(0.0, 0.0, -1.0),
+        uv,
+        col,
+    );
+    // The two sides.
+    face(
+        m,
+        [
+            p(-hx, -hy, -hz),
+            p(-hx, hy, -hz),
+            p(-hx, hy, hz),
+            p(-hx, -hy, hz),
+        ],
+        n(-1.0, 0.0, 0.0),
+        uv,
+        col,
+    );
+    face(
+        m,
+        [
+            p(hx, -hy, hz),
+            p(hx, hy, hz),
+            p(hx, hy, -hz),
+            p(hx, -hy, -hz),
+        ],
+        n(1.0, 0.0, 0.0),
+        uv,
+        col,
+    );
 }
 
 /// Grenade `kind` (`arena_rules::nade`), standing on its bottom at the

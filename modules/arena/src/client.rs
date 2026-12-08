@@ -63,6 +63,11 @@ const LEAST_FORCE: i64 = 80;
 /// swing.
 pub const SLASH_MS: i64 = 260;
 pub const BLOW_MS: i64 = 520;
+/// How long a look over the weapon in hand takes.
+pub const INSPECT_MS: i64 = 2_600;
+/// How long the page waits before it asks again for a weapon it asked to
+/// take by itself.
+const PICK_AGAIN_MS: i64 = 600;
 
 /// The teams' names.
 pub const TEAMS: [&str; 2] = ["Blå", "Röd"];
@@ -276,6 +281,12 @@ pub struct Client {
     pub swing_at: i64,
     pub swing_heavy: bool,
     pub swings: u32,
+    /// The weapon in hand is being looked over, since then, on the
+    /// page's clock ([`INSPECT_MS`]).
+    pub inspect_at: Option<i64>,
+    /// The weapon on the ground the page last asked to take by itself,
+    /// and when.
+    picked: (u16, i64),
     /// While out: the figure of the team the eye follows, or `NOBODY`.
     pub follow: u8,
     /// The latest round's most valuable player, as the room said.
@@ -385,6 +396,8 @@ impl Client {
             charge_at: None,
             swing_at: i64::MIN / 2,
             swing_heavy: false,
+            inspect_at: None,
+            picked: (0, i64::MIN / 2),
             swings: 0,
             follow: NOBODY,
             mvp: None,
@@ -566,7 +579,9 @@ impl Client {
                 | Input::Scope { seq, .. }
                 | Input::Buy { seq, .. }
                 | Input::Setup { seq, .. }
-                | Input::Take { seq, .. } => seq,
+                | Input::Take { seq, .. }
+                | Input::Drop { seq }
+                | Input::Pick { seq, .. } => seq,
                 Input::Aim { .. } => return false,
             };
             newer(seq, ack)
@@ -604,7 +619,11 @@ impl Client {
         let taken = !self.queue.iter().any(|i| {
             matches!(
                 i,
-                Input::Shot { .. } | Input::Hand { .. } | Input::Reload { .. }
+                Input::Shot { .. }
+                    | Input::Hand { .. }
+                    | Input::Reload { .. }
+                    | Input::Drop { .. }
+                    | Input::Pick { .. }
             )
         });
         if let Some(f) = self.world.me().copied() {
@@ -1528,7 +1547,11 @@ impl Client {
         if !(self.pulled || (self.trigger && w.automatic)) {
             return false;
         }
-        self.pull_with(now, room, wid, w, 0)
+        let fired = self.pull_with(now, room, wid, w, 0);
+        if fired {
+            self.inspect_at = None;
+        }
+        fired
     }
 
     /// The knife's heavy blow, when the knife is in hand and may strike.
@@ -1538,7 +1561,11 @@ impl Client {
             return false;
         }
         let w = weapons::pull(weapons::KNIFE, arena_rules::FORCE);
-        self.pull_with(now, room, weapons::KNIFE, w, arena_rules::FORCE)
+        let struck = self.pull_with(now, room, weapons::KNIFE, w, arena_rules::FORCE);
+        if struck {
+            self.inspect_at = None;
+        }
+        struck
     }
 
     /// Fire `w` (weapon `wid`, pulled with `force`) if it may fire now.
@@ -1640,6 +1667,7 @@ impl Client {
         }
         self.reload_until = room + i64::from(w.reload);
         self.scoped = false;
+        self.inspect_at = None;
         self.cue(crate::sound::cue::RELOAD, None, 1.0);
         self.push(|seq| Input::Reload { seq });
     }
@@ -1742,6 +1770,7 @@ impl Client {
         self.scoped = false;
         self.burst = 0;
         self.charge_at = None;
+        self.inspect_at = None;
         self.cue(crate::sound::cue::CLICK, None, 0.8);
         let room = self.room_now(now);
         self.ready = room
@@ -1756,11 +1785,12 @@ impl Client {
         self.moving_again(now);
     }
 
-    /// Raise or lower the scope, on the weapon that has one.
+    /// Raise or lower the scope, on a weapon that has one.
     pub fn scope(&mut self, now: i64) {
-        if self.weapon() != weapons::SNIPER || !self.alive() {
+        if !weapons::scoped(self.weapon()) || !self.alive() {
             return;
         }
+        self.inspect_at = None;
         let room = self.room_now(now);
         if room < self.reload_until {
             return;
@@ -1789,6 +1819,131 @@ impl Client {
 
     pub fn buy(&mut self, item: u8) {
         self.push(|seq| Input::Buy { seq, item });
+    }
+
+    /// Look the weapon in hand over: turned to show one side and the
+    /// other, or the knife spun in the fingers. Again from the start
+    /// when it already is.
+    pub fn inspect(&mut self, now: i64) {
+        if !self.alive() || self.nade_in_hand().is_some() || self.charge_at.is_some() {
+            return;
+        }
+        let room = self.room_now(now);
+        if room < self.reload_until || self.scoped {
+            return;
+        }
+        self.inspect_at = Some(now);
+    }
+
+    /// How far a look over the weapon has come, 0 to 1; `None` when the
+    /// weapon is not being looked over.
+    pub fn inspecting(&self, now: i64) -> Option<f32> {
+        let at = self.inspect_at?;
+        let t = (now - at) as f32 / INSPECT_MS as f32;
+        (0.0..1.0).contains(&t).then_some(t)
+    }
+
+    /// Drop the weapon in hand, the long one or the pistol: the figure
+    /// takes the other in hand, or the knife.
+    pub fn drop_held(&mut self, now: i64) {
+        let Some(f) = self.me().copied() else {
+            return;
+        };
+        let has = match self.hand {
+            0 => f.primary != weapons::NONE,
+            1 => f.secondary != weapons::NONE,
+            _ => false,
+        };
+        if !f.alive() || !has || !matches!(self.world.phase, Phase::Freeze | Phase::Play) {
+            return;
+        }
+        self.push(|seq| Input::Drop { seq });
+        self.hand = match self.hand {
+            0 if f.secondary != weapons::NONE => 1,
+            1 if f.primary != weapons::NONE => 0,
+            _ => 2,
+        };
+        self.scoped = false;
+        self.burst = 0;
+        self.inspect_at = None;
+        self.trigger = false;
+        let room = self.room_now(now);
+        let draw = match self.hand {
+            0 => weapons::get(f.primary).draw,
+            1 => weapons::get(f.secondary).draw,
+            _ => weapons::get(weapons::KNIFE).draw,
+        };
+        self.ready = room + i64::from(draw);
+        self.reload_until = 0;
+        self.cue(crate::sound::cue::DROP, None, 1.0);
+        self.moving_again(now);
+    }
+
+    /// The weapon on the ground the figure stands at, if one lies there:
+    /// its place in the room's list, and whether the figure has nothing
+    /// of its slot, so that it is taken without giving anything for it.
+    pub fn drop_near(&self, now: i64) -> Option<(usize, bool)> {
+        let f = self.me()?;
+        if !f.alive() || !matches!(self.world.phase, Phase::Freeze | Phase::Play) {
+            return None;
+        }
+        let b = self.my_body(self.room_now(now));
+        let empty = |d: &arena_rules::drops::Drop| {
+            let slot = arena_rules::drops::slot_of(d.weapon);
+            (if slot == 0 { f.primary } else { f.secondary }) == weapons::NONE
+        };
+        let w = &self.world;
+        let near = |k: &usize| arena_rules::drops::within(b.p, b.z, &w.drops[*k]);
+        // One for an empty slot first; else the nearest.
+        (0..w.n_drops)
+            .filter(near)
+            .find(|&k| empty(&w.drops[k]))
+            .map(|k| (k, true))
+            .or_else(|| {
+                (0..w.n_drops)
+                    .filter(near)
+                    .min_by_key(|&k| {
+                        let d = &w.drops[k];
+                        let (dx, dy) = (i64::from(d.p.0 - b.p.0), i64::from(d.p.1 - b.p.1));
+                        dx * dx + dy * dy
+                    })
+                    .map(|k| (k, false))
+            })
+    }
+
+    /// Take up the weapon the figure stands at: for the one it has of
+    /// that slot, if it has one. What the player presses for.
+    pub fn pick_up(&mut self, now: i64) -> bool {
+        let Some((k, _)) = self.drop_near(now) else {
+            return false;
+        };
+        let id = self.world.drops[k].id;
+        self.push(|seq| Input::Pick { seq, id });
+        self.picked = (id, now);
+        self.inspect_at = None;
+        self.cue(crate::sound::cue::PICK, None, 1.0);
+        true
+    }
+
+    /// Take up by itself a weapon the figure walks over, of a slot it has
+    /// nothing in, as in the game Arena follows; not one the player
+    /// dropped, which it takes up only when asked. Asked again after a
+    /// while if the room did not take it.
+    pub fn pick_by_itself(&mut self, now: i64) {
+        let Some((k, true)) = self.drop_near(now) else {
+            return;
+        };
+        let d = self.world.drops[k];
+        if d.by == self.you {
+            return;
+        }
+        if self.picked.0 == d.id && now - self.picked.1 < PICK_AGAIN_MS {
+            return;
+        }
+        let id = d.id;
+        self.push(|seq| Input::Pick { seq, id });
+        self.picked = (id, now);
+        self.cue(crate::sound::cue::PICK, None, 1.0);
     }
 
     /// Whether the player may buy now, as the room last said.

@@ -1,0 +1,386 @@
+//! What each weapon and knife is made of: boxes and round bars, in
+//! metres, the grip at the origin and the barrel or blade along +z, y up.
+//! The page builds its models of them (`models::weapon`, `models::knife`)
+//! and draws the picture in the shop from them, from the side
+//! ([`side`]), so that the two cannot differ.
+
+use alloc::vec::Vec;
+use arena_rules::weapons::{self, blade};
+
+pub type Rgb = [u8; 3];
+
+/// One piece of a weapon.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Piece {
+    /// A box about its middle `c`, `s` across, tilted by `tilt` radians
+    /// about the x axis: a positive tilt raises its front (+z) end.
+    Block {
+        c: [f32; 3],
+        s: [f32; 3],
+        tilt: f32,
+        col: Rgb,
+    },
+    /// A round bar along z from `z0` to `z1`, `r` thick, about (`x`, `y`).
+    Bar {
+        x: f32,
+        y: f32,
+        z0: f32,
+        z1: f32,
+        r: f32,
+        col: Rgb,
+    },
+}
+
+fn block(out: &mut Vec<Piece>, c: [f32; 3], s: [f32; 3], col: Rgb) {
+    out.push(Piece::Block {
+        c,
+        s,
+        tilt: 0.0,
+        col,
+    });
+}
+
+fn tilted(out: &mut Vec<Piece>, c: [f32; 3], s: [f32; 3], tilt: f32, col: Rgb) {
+    out.push(Piece::Block { c, s, tilt, col });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bar(out: &mut Vec<Piece>, x: f32, y: f32, z0: f32, z1: f32, r: f32, col: Rgb) {
+    out.push(Piece::Bar {
+        x,
+        y,
+        z0,
+        z1,
+        r,
+        col,
+    });
+}
+
+const STEEL: Rgb = [112, 116, 122];
+const WOOD: Rgb = [146, 98, 60];
+const BLACK: Rgb = [58, 60, 64];
+const DARK: Rgb = [84, 88, 94];
+const BRIGHT: Rgb = [206, 210, 216];
+const BRASS: Rgb = [198, 160, 78];
+
+/// The point of a blade `high` high whose end is at `end`: its back
+/// falls and its edge rises to it over `long`.
+fn point(out: &mut Vec<Piece>, end: [f32; 3], high: f32, long: f32, col: Rgb) {
+    let c = [end[0], end[1], end[2] + long / 2.0 - 0.004];
+    let tilt = libm::atanf(high / 2.0 / long);
+    let s = [0.005, high / 2.0, long];
+    tilted(out, [c[0], c[1] + high / 4.0, c[2]], s, -tilt, col);
+    tilted(out, [c[0], c[1] - high / 4.0, c[2]], s, tilt, col);
+    // What is between the two at the back.
+    block(
+        out,
+        [c[0], c[1], end[2] + long / 4.0],
+        [0.005, high / 2.0, long / 2.0],
+        col,
+    );
+}
+
+/// The pieces of weapon `id` of the rules; the knife's is the one every
+/// figure has ([`knife`] for the others).
+pub fn weapon(id: u8) -> Vec<Piece> {
+    let mut m = Vec::new();
+    let m = &mut m;
+    match id {
+        weapons::KNIFE => return knife(0),
+        // Pistols: a grip, a slide over a frame, a guard, sights. They
+        // are told apart at a glance: the pistol has a sand-coloured frame
+        // and grip under a black slide; the heavy one is longer, with a
+        // bright steel slide over a black frame and grips of wood.
+        weapons::PISTOL | weapons::HEAVY_PISTOL => {
+            let heavy = id == weapons::HEAVY_PISTOL;
+            let long = if heavy { 1.28 } else { 1.0 };
+            let sand: Rgb = [178, 150, 104];
+            let bright: Rgb = [196, 200, 206];
+            let (grip, frame, slide) = if heavy {
+                (WOOD, BLACK, bright)
+            } else {
+                (sand, sand, [44, 46, 50])
+            };
+            block(m, [0.0, -0.055, -0.012], [0.03, 0.11, 0.05], grip);
+            if heavy {
+                // The grip's panels of wood on a black frame.
+                block(m, [0.0, -0.055, -0.012], [0.024, 0.112, 0.052], BLACK);
+                block(m, [0.0, -0.058, -0.012], [0.033, 0.09, 0.042], WOOD);
+            }
+            block(m, [0.0, 0.0, 0.05 * long], [0.03, 0.03, 0.17 * long], frame);
+            block(
+                m,
+                [0.0, 0.026, 0.055 * long],
+                [0.034, 0.03, 0.2 * long],
+                slide,
+            );
+            bar(m, 0.0, 0.026, 0.14 * long, 0.165 * long, 0.009, BLACK);
+            block(m, [0.0, -0.025, 0.045], [0.008, 0.035, 0.05], BLACK);
+            block(m, [0.0, 0.046, 0.14 * long], [0.006, 0.01, 0.012], BLACK);
+            block(m, [0.0, 0.046, -0.03], [0.02, 0.01, 0.01], BLACK);
+        }
+        // The machine pistol: a box of a body, a long magazine, a short
+        // barrel, a folding stock, a sight rail.
+        weapons::SMG => {
+            block(m, [0.0, 0.02, 0.08], [0.048, 0.07, 0.3], DARK);
+            block(m, [0.0, -0.09, 0.07], [0.028, 0.17, 0.04], BLACK);
+            block(m, [0.0, -0.05, -0.03], [0.03, 0.09, 0.045], BLACK);
+            bar(m, 0.0, 0.03, 0.23, 0.36, 0.012, BLACK);
+            block(m, [0.0, 0.062, 0.08], [0.02, 0.014, 0.2], BLACK);
+            block(m, [0.0, 0.02, -0.16], [0.02, 0.02, 0.2], STEEL);
+            block(m, [0.0, -0.01, -0.26], [0.03, 0.09, 0.02], STEEL);
+        }
+        // The shotgun: a long barrel over a magazine tube, a pump, a
+        // receiver, a wooden stock.
+        weapons::SHOTGUN => {
+            bar(m, 0.0, 0.035, 0.05, 0.62, 0.014, DARK);
+            bar(m, 0.0, 0.006, 0.05, 0.5, 0.013, STEEL);
+            block(m, [0.0, 0.004, 0.26], [0.044, 0.044, 0.17], WOOD);
+            block(m, [0.0, 0.016, -0.03], [0.044, 0.075, 0.2], DARK);
+            block(m, [0.0, -0.04, -0.07], [0.028, 0.07, 0.04], BLACK);
+            block(m, [0.0, -0.012, -0.26], [0.04, 0.085, 0.27], WOOD);
+            block(m, [0.0, -0.03, -0.39], [0.042, 0.11, 0.02], BLACK);
+        }
+        // The carbine: a body, a barrel with a sight, a wooden handguard,
+        // a curved magazine, a grip, a wooden stock.
+        weapons::RIFLE => {
+            block(m, [0.0, 0.02, 0.04], [0.046, 0.075, 0.32], DARK);
+            bar(m, 0.0, 0.03, 0.2, 0.62, 0.011, BLACK);
+            block(m, [0.0, 0.022, 0.3], [0.05, 0.055, 0.2], WOOD);
+            block(m, [0.0, 0.07, 0.52], [0.008, 0.04, 0.012], BLACK);
+            block(m, [0.0, -0.075, 0.1], [0.03, 0.12, 0.055], BLACK);
+            block(m, [0.0, -0.15, 0.125], [0.03, 0.06, 0.05], BLACK);
+            block(m, [0.0, -0.05, -0.06], [0.03, 0.1, 0.04], BLACK);
+            block(m, [0.0, 0.0, -0.26], [0.04, 0.09, 0.26], WOOD);
+            block(m, [0.0, 0.068, 0.0], [0.016, 0.022, 0.05], BLACK);
+        }
+        // The heavy rifle: a long barrel with a brake, a scope on rings,
+        // a magazine, a stock with a cheek rest.
+        weapons::SNIPER => {
+            let green: Rgb = [66, 80, 62];
+            block(m, [0.0, 0.02, 0.05], [0.05, 0.075, 0.4], green);
+            bar(m, 0.0, 0.03, 0.25, 0.86, 0.012, BLACK);
+            bar(m, 0.0, 0.03, 0.82, 0.9, 0.019, BLACK);
+            bar(m, 0.0, 0.105, -0.1, 0.24, 0.022, BLACK);
+            bar(m, 0.0, 0.105, 0.22, 0.28, 0.03, BLACK);
+            bar(m, 0.0, 0.105, -0.14, -0.09, 0.027, BLACK);
+            block(m, [0.0, 0.07, 0.0], [0.014, 0.03, 0.02], BLACK);
+            block(m, [0.0, 0.07, 0.15], [0.014, 0.03, 0.02], BLACK);
+            block(m, [0.0, -0.07, 0.08], [0.032, 0.1, 0.07], BLACK);
+            block(m, [0.0, -0.05, -0.08], [0.03, 0.1, 0.04], BLACK);
+            block(m, [0.0, 0.0, -0.3], [0.046, 0.11, 0.3], green);
+            block(m, [0.0, 0.06, -0.26], [0.04, 0.03, 0.14], green);
+        }
+        // The revolver: a grip of wood raked back, a black frame, the
+        // cylinder of steel, a long barrel over its lug, the hammer.
+        weapons::REVOLVER => {
+            tilted(m, [0.0, -0.058, -0.022], [0.032, 0.1, 0.044], -0.28, WOOD);
+            block(m, [0.0, 0.006, 0.025], [0.03, 0.046, 0.09], BLACK);
+            bar(m, 0.0, 0.012, 0.0, 0.058, 0.024, STEEL);
+            bar(m, 0.0, 0.03, 0.058, 0.23, 0.01, DARK);
+            block(m, [0.0, 0.014, 0.14], [0.02, 0.016, 0.16], DARK);
+            block(m, [0.0, 0.042, -0.024], [0.01, 0.02, 0.016], BLACK);
+            block(m, [0.0, -0.026, 0.03], [0.008, 0.03, 0.04], BLACK);
+            block(m, [0.0, 0.046, 0.215], [0.006, 0.012, 0.012], BLACK);
+        }
+        // The automatic rifle: black, with a sand-coloured handguard and
+        // stock; a rail on top with sights, a flash hider, a straight
+        // magazine.
+        weapons::AUTO_RIFLE => {
+            let tan: Rgb = [156, 134, 98];
+            block(m, [0.0, 0.02, 0.04], [0.044, 0.07, 0.32], BLACK);
+            block(m, [0.0, 0.022, 0.3], [0.05, 0.056, 0.22], tan);
+            bar(m, 0.0, 0.03, 0.2, 0.64, 0.01, BLACK);
+            bar(m, 0.0, 0.03, 0.62, 0.68, 0.014, DARK);
+            block(m, [0.0, 0.066, 0.12], [0.02, 0.014, 0.42], BLACK);
+            block(m, [0.0, 0.084, -0.06], [0.02, 0.024, 0.03], BLACK);
+            block(m, [0.0, 0.086, 0.38], [0.008, 0.026, 0.014], BLACK);
+            tilted(m, [0.0, -0.085, 0.11], [0.026, 0.13, 0.05], 0.16, DARK);
+            tilted(m, [0.0, -0.05, -0.06], [0.03, 0.1, 0.04], -0.3, BLACK);
+            bar(m, 0.0, 0.02, -0.28, -0.1, 0.014, BLACK);
+            block(m, [0.0, -0.002, -0.3], [0.042, 0.09, 0.15], tan);
+        }
+        // The light machine gun: a big body, a long barrel in a shroud, a
+        // box of rounds under it, a handle, a folded bipod, a stock.
+        weapons::LMG => {
+            let olive: Rgb = [72, 84, 58];
+            block(m, [0.0, 0.02, 0.02], [0.06, 0.09, 0.4], DARK);
+            block(m, [0.0, 0.074, 0.02], [0.05, 0.02, 0.2], BLACK);
+            bar(m, 0.0, 0.03, 0.22, 0.52, 0.024, STEEL);
+            bar(m, 0.0, 0.03, 0.2, 0.8, 0.013, BLACK);
+            bar(m, 0.0, 0.03, 0.78, 0.84, 0.018, BLACK);
+            block(m, [0.0, 0.1, 0.25], [0.012, 0.02, 0.12], BLACK);
+            block(m, [0.0, -0.09, 0.06], [0.09, 0.1, 0.13], olive);
+            block(m, [0.0, 0.0, 0.66], [0.03, 0.012, 0.2], BLACK);
+            tilted(m, [0.0, -0.06, -0.08], [0.03, 0.1, 0.04], -0.3, BLACK);
+            block(m, [0.0, 0.0, -0.32], [0.05, 0.1, 0.26], BLACK);
+        }
+        // The hunting rifle: a long stock and forend of wood, a slim
+        // barrel, a scope on rings, a bolt with its knob, a short
+        // magazine.
+        weapons::HUNTER => {
+            block(m, [0.0, -0.01, -0.22], [0.04, 0.085, 0.34], WOOD);
+            tilted(m, [0.0, -0.045, -0.05], [0.032, 0.08, 0.05], -0.35, WOOD);
+            block(m, [0.0, 0.012, 0.22], [0.04, 0.04, 0.36], WOOD);
+            bar(m, 0.0, 0.026, -0.06, 0.12, 0.018, STEEL);
+            bar(m, 0.0, 0.03, 0.1, 0.84, 0.009, BLACK);
+            bar(m, 0.0, 0.088, -0.08, 0.2, 0.017, BLACK);
+            bar(m, 0.0, 0.088, 0.2, 0.27, 0.024, BLACK);
+            bar(m, 0.0, 0.088, -0.13, -0.08, 0.021, BLACK);
+            block(m, [0.0, 0.058, -0.02], [0.012, 0.03, 0.016], BLACK);
+            block(m, [0.0, 0.058, 0.14], [0.012, 0.03, 0.016], BLACK);
+            block(m, [0.03, 0.026, -0.04], [0.04, 0.01, 0.01], STEEL);
+            block(m, [0.05, 0.026, -0.04], [0.016, 0.016, 0.016], BLACK);
+            block(m, [0.0, -0.035, 0.07], [0.026, 0.04, 0.06], BLACK);
+        }
+        _ => return knife(0),
+    }
+    core::mem::take(m)
+}
+
+/// The pieces of knife `make` (`weapons::blade`).
+pub fn knife(make: u8) -> Vec<Piece> {
+    let mut m = Vec::new();
+    let m = &mut m;
+    match usize::from(make).min(blade::KINDS - 1) {
+        // The folding knife: scales of dark wood between brass bolsters,
+        // a slim blade with a dropped point, a stud to open it by.
+        1 => {
+            let walnut: Rgb = [104, 64, 38];
+            block(m, [0.0, 0.0, 0.0], [0.026, 0.03, 0.11], walnut);
+            block(m, [0.0, 0.0, 0.06], [0.028, 0.032, 0.012], BRASS);
+            block(m, [0.0, 0.0, -0.057], [0.028, 0.032, 0.01], BRASS);
+            block(m, [0.0, 0.004, 0.118], [0.005, 0.03, 0.104], BRIGHT);
+            point(m, [0.0, 0.004, 0.17], 0.03, 0.045, BRIGHT);
+            block(m, [0.006, 0.017, 0.076], [0.006, 0.006, 0.006], BRASS);
+        }
+        // The hunting knife: a handle of bone with dark spacers, a brass
+        // guard and pommel, a broad blade with a groove and a clipped
+        // point.
+        2 => {
+            let bone: Rgb = [224, 212, 182];
+            block(m, [0.0, 0.0, 0.0], [0.03, 0.036, 0.12], bone);
+            block(m, [0.0, 0.0, 0.03], [0.031, 0.037, 0.006], BLACK);
+            block(m, [0.0, 0.0, -0.03], [0.031, 0.037, 0.006], BLACK);
+            block(m, [0.0, 0.0, -0.066], [0.034, 0.04, 0.012], BRASS);
+            block(m, [0.0, 0.0, 0.066], [0.014, 0.07, 0.012], BRASS);
+            block(m, [0.0, 0.004, 0.15], [0.006, 0.042, 0.16], BRIGHT);
+            block(m, [0.0, 0.012, 0.14], [0.0068, 0.006, 0.11], STEEL);
+            point(m, [0.0, 0.004, 0.23], 0.042, 0.06, BRIGHT);
+        }
+        // The curved knife: a black handle with a red stripe and a brass
+        // ring at its end for a finger; a blade that bends down to its
+        // point like a claw.
+        3 => {
+            let red: Rgb = [150, 36, 34];
+            tilted(m, [0.0, 0.0, 0.0], [0.028, 0.032, 0.1], 0.2, BLACK);
+            tilted(m, [0.0, 0.0, 0.0], [0.03, 0.005, 0.1], 0.2, red);
+            block(m, [0.0, -0.012, -0.068], [0.012, 0.008, 0.036], BRASS);
+            block(m, [0.0, -0.044, -0.068], [0.012, 0.008, 0.036], BRASS);
+            block(m, [0.0, -0.028, -0.086], [0.012, 0.04, 0.008], BRASS);
+            block(m, [0.0, -0.028, -0.05], [0.012, 0.04, 0.008], BRASS);
+            // The blade in pieces along a bend, each a little longer than
+            // its share so that they meet.
+            let mut at = [0.0f32, 0.01, 0.049];
+            let pieces = [
+                (0.04, 0.03),
+                (0.04, 0.027),
+                (0.038, 0.023),
+                (0.034, 0.018),
+                (0.03, 0.011),
+            ];
+            for (k, (len, high)) in pieces.into_iter().enumerate() {
+                let a = -0.12 - 0.3 * k as f32;
+                let (sn, cs) = (libm::sinf(a), libm::cosf(a));
+                let c = [0.0, at[1] + len / 2.0 * sn, at[2] + len / 2.0 * cs];
+                tilted(m, c, [0.005, high, len * 1.2], a, BRIGHT);
+                at = [0.0, at[1] + len * sn, at[2] + len * cs];
+            }
+        }
+        // The knife every figure has: a handle, a guard and a blade.
+        _ => {
+            block(m, [0.0, 0.0, 0.0], [0.028, 0.034, 0.11], BLACK);
+            block(m, [0.0, 0.0, 0.06], [0.012, 0.06, 0.012], STEEL);
+            block(m, [0.0, 0.006, 0.15], [0.006, 0.034, 0.17], BRIGHT);
+            block(m, [0.0, -0.002, 0.245], [0.005, 0.018, 0.03], BRIGHT);
+        }
+    }
+    core::mem::take(m)
+}
+
+/// The weapon `id` as the shop shows it: for a knife, of make `make`.
+pub fn pieces_of(id: u8, make: u8) -> Vec<Piece> {
+    if id == weapons::KNIFE {
+        knife(make)
+    } else {
+        weapon(id)
+    }
+}
+
+/// A piece seen from the side, from +x: its outline as four points (z
+/// along, y up, in metres), its colour, and how near it is to the eye.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flat {
+    pub p: [[f32; 2]; 4],
+    pub col: Rgb,
+    pub near: f32,
+    /// A bar, whose middle catches the light.
+    pub round: bool,
+}
+
+/// The pieces seen from the side, the furthest first: the picture of a
+/// weapon in the shop.
+pub fn side(pieces: &[Piece]) -> Vec<Flat> {
+    let mut out: Vec<Flat> = pieces
+        .iter()
+        .map(|p| match *p {
+            Piece::Block { c, s, tilt, col } => {
+                let (sn, cs) = (libm::sinf(tilt), libm::cosf(tilt));
+                let (hz, hy) = (s[2] / 2.0, s[1] / 2.0);
+                let corner =
+                    |dz: f32, dy: f32| [c[2] + dz * cs - dy * sn, c[1] + dz * sn + dy * cs];
+                Flat {
+                    p: [
+                        corner(-hz, -hy),
+                        corner(hz, -hy),
+                        corner(hz, hy),
+                        corner(-hz, hy),
+                    ],
+                    col,
+                    near: c[0] + s[0] / 2.0,
+                    round: false,
+                }
+            }
+            Piece::Bar {
+                x,
+                y,
+                z0,
+                z1,
+                r,
+                col,
+            } => Flat {
+                p: [[z0, y - r], [z1, y - r], [z1, y + r], [z0, y + r]],
+                col,
+                near: x + r,
+                round: true,
+            },
+        })
+        .collect();
+    out.sort_by(|a, b| a.near.total_cmp(&b.near));
+    out
+}
+
+/// The box the pieces seen from the side fill: least z and y, most z
+/// and y.
+pub fn bounds(flats: &[Flat]) -> [f32; 4] {
+    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for f in flats {
+        for p in f.p {
+            b[0] = b[0].min(p[0]);
+            b[1] = b[1].min(p[1]);
+            b[2] = b[2].max(p[0]);
+            b[3] = b[3].max(p[1]);
+        }
+    }
+    b
+}

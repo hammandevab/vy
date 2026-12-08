@@ -2363,7 +2363,7 @@ fn review_0052_the_settings_do_what_they_say() {
     assert!(quick.0 > plain.0 * 1.3, "{quick:?}");
 }
 
-/// The keys. With the shop open a digit buys and takes nothing in hand;
+/// The keys. With the shop open digits buy and take nothing in hand;
 /// with it shut 4, 5 and 6 take the grenades and buy nothing. Ctrl ducks
 /// and Shift sneaks, in the room as on the page. A grenade is thrown by
 /// the left button once the hand has it, and the weapon is back.
@@ -2380,17 +2380,21 @@ fn review_0052_the_keys_do_one_thing_each() {
     t.room().fig[me].nades = [1, 1, 1];
     t.frames(10);
     assert!(t.page.client.has_nade(0) && t.page.client.may_buy());
-    // The shop open: 4 buys the fourth thing it sells, the rifle.
+    // The shop open: 3 and 2 buy the second thing of the third group,
+    // the rifle (as 4 alone did before Arena 5 gave the shop groups).
     t.key(crate::KEY_B);
     assert!(t.page.shop);
-    t.key(crate::KEY_4);
+    t.key(crate::KEY_1 + 2);
+    t.key(crate::KEY_1 + 1);
     t.frames(10);
     let f = t.room().fig[me];
     assert_eq!(f.primary, weapons::RIFLE, "bought");
     assert_eq!(f.nade_in_hand(), None, "and no grenade taken");
     assert_eq!(f.money, 5_000 - weapons::get(weapons::RIFLE).price);
-    // 0 is the tenth: the smoke grenade, which it has: nothing bought.
-    t.key(crate::KEY_1 + 9);
+    // 5 and 3: the smoke grenade, which it has: nothing bought (0 was
+    // that before).
+    t.key(crate::KEY_1 + 4);
+    t.key(crate::KEY_1 + 2);
     t.frames(10);
     assert_eq!(t.room().fig[me].money, f.money);
     t.key(crate::KEY_B);
@@ -3785,8 +3789,8 @@ fn the_shop_is_worked_with_the_locked_mouse() {
     t.room().fig[me].money = 9_000;
     t.key(crate::KEY_B);
     assert!(t.page.shop && t.locked);
-    // To the rifle's row.
-    let row = t.page.shop_row(3);
+    // To the carbine's row, the second of the rifles.
+    let row = t.page.shop_row(2, 1);
     let (x, y) = t.page.cursor;
     t.page.event(Event::PointerDelta {
         dx: row.x + 20.0 - x,
@@ -3916,7 +3920,7 @@ fn review_0054_rounds_with_the_shop_need_no_click() {
             room.fig[me].money = 9_000;
             t.key(crate::KEY_B);
             assert!(t.page.shop && t.locked);
-            let row = t.page.shop_row(0);
+            let row = t.page.shop_row(0, 2);
             let (x, y) = t.page.cursor;
             t.page.event(Event::PointerDelta {
                 dx: row.x + 10.0 - x,
@@ -4030,4 +4034,169 @@ fn review_0054_the_clock_after_a_first_answer_that_waited() {
         "the clock was {first} ms ahead after the first answer, and {answers} answers later within 10 ms"
     );
     assert!(answers < 1_000);
+}
+
+// ---- Arena 5: weapons on the ground, the shop's groups, looking over ----
+
+/// A weapon on the ground where the figure walks, of a slot it has
+/// nothing in, is asked for by the page by itself and taken; one the
+/// player dropped is not, until the player presses for it. The key to
+/// drop sends the weapon in hand to the ground and the pistol to the
+/// hand.
+#[test]
+fn a_weapon_is_taken_up_by_walking_over_it_and_dropped_with_a_key() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    let me = net.slot;
+    let at = net.room.fig[me].body(net.room.t);
+    // A carbine on the ground at the figure's feet, someone else's; and
+    // nothing else (the bots let their pistols fall when they bought).
+    net.room.drop_seq = 40;
+    net.room.drops = [arena_rules::drops::Drop::NONE; arena_rules::drops::DROPS];
+    net.room.drops[0] = arena_rules::drops::Drop {
+        id: 41,
+        weapon: weapons::RIFLE,
+        mag: 12,
+        spare: 30,
+        by: 9,
+        t: net.room.t,
+        p: (at.p.0, at.p.1, at.z),
+    };
+    now = net.round_trip(&mut c, now + 16);
+    assert_eq!(c.drop_near(now), Some((0, true)));
+    c.pick_by_itself(now);
+    now = net.round_trip(&mut c, now + 16);
+    now = net.round_trip(&mut c, now + 16);
+    let f = net.room.fig[me];
+    assert_eq!((f.primary, f.mag[0], f.spare[0]), (weapons::RIFLE, 12, 30));
+    assert_eq!(c.world.n_drops, 0);
+    assert!(c.cues.iter().any(|q| q.kind == crate::sound::cue::PICK));
+    // In hand, and dropped: the pistol is in hand on the page and in the
+    // room, and the carbine lies before the figure, the player's own.
+    c.take(now, 0);
+    now = net.round_trip(&mut c, now + 1_000);
+    c.drop_held(now);
+    assert_eq!(c.hand, 1);
+    now = net.round_trip(&mut c, now + 16);
+    let f = net.room.fig[me];
+    assert_eq!((f.primary, f.hand), (weapons::NONE, 1));
+    assert_eq!(c.world.n_drops, 1);
+    assert_eq!(c.world.drops[0].by, me as u8);
+    // Standing on it, the page does not take it by itself.
+    let d = c.world.drops[0];
+    net.room.place(me, (d.p.0, d.p.1), 0);
+    now = net.round_trip(&mut c, now + 16);
+    assert_eq!(c.drop_near(now), Some((0, true)));
+    c.pick_by_itself(now);
+    now = net.round_trip(&mut c, now + 16);
+    assert_eq!(net.room.fig[me].primary, weapons::NONE);
+    // Pressed for, it does.
+    assert!(c.pick_up(now));
+    now = net.round_trip(&mut c, now + 16);
+    let _ = net.round_trip(&mut c, now + 16);
+    assert_eq!(net.room.fig[me].primary, weapons::RIFLE);
+}
+
+/// The shop sells in groups: a digit picks one, the next buys from it,
+/// and 0 goes back. A knife of another make is bought like anything
+/// else and shows in the hand's panel; the weapon under the pointer is
+/// drawn.
+#[test]
+fn the_shop_sells_in_groups_and_shows_what_is_under_the_pointer() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    t.room().fig[me].money = 9_000;
+    t.key(crate::KEY_B);
+    assert!(t.page.shop);
+    // 6 picks the knives, 0 goes back, 6 again, and 3 buys the curved
+    // knife.
+    t.key(crate::KEY_1 + 5);
+    assert_eq!(t.page.shop_group, Some(5));
+    t.key(crate::KEY_0);
+    assert_eq!(t.page.shop_group, None);
+    t.key(crate::KEY_1 + 5);
+    t.key(crate::KEY_1 + 2);
+    t.frames(6);
+    assert_eq!(t.room().fig[me].blade, 3);
+    assert_eq!(t.room().fig[me].money, 9_000 - 400);
+    // The pointer over the hunting rifle: its picture and its name.
+    let row = t.page.shop_row(2, 0);
+    let (x, y) = t.page.cursor;
+    t.page.event(Event::PointerDelta {
+        dx: row.x + 20.0 - x,
+        dy: row.y + row.h / 2.0 - y,
+        buttons: 0,
+        modifiers: Modifiers::default(),
+    });
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let (paths, named) = mock::with(|h| {
+        let ops = h.frame_ops();
+        let paths = ops.iter().filter(|o| matches!(o, Op::Path { .. })).count();
+        let named = ops
+            .iter()
+            .any(|o| matches!(o, Op::Text { text, .. } if text.contains("Kikarsikte")));
+        h.ops.clear();
+        (paths, named)
+    });
+    t.serve();
+    assert!(
+        paths >= 2 * crate::arms::weapon(weapons::HUNTER).len(),
+        "{paths}"
+    );
+    assert!(named);
+    t.key(crate::KEY_B);
+    assert!(!t.page.shop);
+    // The knife in hand is named by its make.
+    t.key(crate::KEY_1 + 2);
+    t.frames(30);
+    assert!(says(&mut t, "Böjd kniv"));
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+}
+
+/// The key to look the weapon over starts it, and it goes on for its
+/// time unless the weapon fires, is reloaded or is put away.
+#[test]
+fn a_weapon_is_looked_over_until_it_is_used() {
+    let mut net = Net::new(5);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    c.inspect(now);
+    assert_eq!(c.inspecting(now), Some(0.0));
+    assert!(c.inspecting(now + 1_000).is_some());
+    assert_eq!(c.inspecting(now + crate::client::INSPECT_MS), None);
+    now = net.round_trip(&mut c, now + 100);
+    c.inspect(now);
+    c.trigger(true);
+    assert!(c.fire(now + 1));
+    c.trigger(false);
+    assert_eq!(c.inspect_at, None, "a shot ends it");
+    c.inspect(now + 400);
+    c.take(now + 400, 2);
+    assert_eq!(c.inspect_at, None, "so does another weapon");
+}
+
+/// Every weapon and knife has pieces, each a box or a bar of some size,
+/// and a picture from the side that is wider than high; the knives of
+/// other makes are models of their own.
+#[test]
+fn every_weapon_and_knife_has_a_shape_and_a_picture() {
+    for id in 0..weapons::WEAPONS.len() as u8 {
+        let p = crate::arms::weapon(id);
+        assert!(p.len() >= 4, "{id}");
+        let [z0, y0, z1, y1] = crate::arms::bounds(&crate::arms::side(&p));
+        assert!(z1 - z0 > y1 - y0, "{id}");
+        assert!(crate::models::weapon(id).triangles() > 0);
+    }
+    for make in 0..weapons::blade::KINDS as u8 {
+        let p = crate::arms::knife(make);
+        let [z0, y0, z1, y1] = crate::arms::bounds(&crate::arms::side(&p));
+        assert!(z1 - z0 > y1 - y0 && z1 - z0 < 0.4, "{make}");
+        assert!(crate::models::knife(make).triangles() > 0);
+    }
+    assert_eq!(crate::arms::knife(0), crate::arms::weapon(weapons::KNIFE));
+    assert_ne!(crate::arms::knife(1), crate::arms::knife(2));
 }
