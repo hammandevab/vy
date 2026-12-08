@@ -253,6 +253,7 @@ mod tests {
             inaccessible: true,
             needs_gpu: false,
             locked: false,
+            close_again: false,
             sound: None,
             loading: false,
             badges: &[],
@@ -1309,8 +1310,9 @@ mod tests {
         assert!(shell.pointer_locked());
 
         // Escape lets go. The Ctrl that was held through it comes up,
-        // and then Ctrl+W closes the tab as ever (SPEC-11.3.7 is about
-        // the time between).
+        // and then Ctrl+W is the client's again: on a page that has held
+        // the lock, the first press asks for a second, which closes the
+        // tab (SPEC-11.3.7).
         assert!(shell.key(vy_abi::key::ESCAPE, true, CTRL, false));
         shell.key(vy_abi::key::ESCAPE, false, CTRL, false);
         pump(&mut shell);
@@ -1318,6 +1320,9 @@ mod tests {
         shell.key(ctrl, false, 0, false);
         shell.key(ctrl, true, CTRL, false);
         assert!(shell.key(hid::W, true, CTRL, false), "the client's again");
+        shell.key(hid::W, false, CTRL, false);
+        assert_eq!(shell.tab_ids(), [first, tab], "once is not enough");
+        assert!(shell.key(hid::W, true, CTRL, false));
         assert_eq!(shell.tab_ids(), [first]);
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
@@ -2532,12 +2537,106 @@ mod tests {
             shell.key(hid::CTRL_LEFT, false, 0, false);
             lock_with_a_click(&mut shell);
         }
-        // A Ctrl that goes down without a lock is the client's as ever.
+        // A Ctrl that goes down without a lock is the client's as ever
+        // (on a page that has held the lock, Ctrl+W twice closes its tab:
+        // SPEC-11.3.7 since the fix of Ctrl+D+W).
         assert!(shell.key(vy_abi::key::ESCAPE, true, 0, false));
         shell.key(vy_abi::key::ESCAPE, false, 0, false);
         shell.key(hid::CTRL_LEFT, true, CTRL, false);
         assert!(shell.key(hid::W, true, CTRL, false));
+        shell.key(hid::W, false, CTRL, false);
+        assert!(shell.key(hid::W, true, CTRL, false));
         assert_eq!(shell.tab_ids(), [first]);
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-11.3.7: a tab whose page has held the mouse lock since it was
+    /// loaded is closed with Ctrl+W only by a second press within
+    /// [`crate::shell::CLOSE_AGAIN_MS`] of the first. The first says so in
+    /// the address field, where the page cannot draw, and the words go
+    /// when the time is out; a press after that asks again. A game that
+    /// lost the lock without its player noticing is not closed under
+    /// fingers on Ctrl, D and W, and with the last tab the whole client.
+    /// A tab whose page never held the lock closes at once, as ever, and
+    /// so does one with Cmd+W; a page loaded anew in the tab has not held
+    /// it.
+    #[test]
+    fn spec_11_3_7_ctrl_w_twice_closes_a_tab_whose_page_held_the_lock() {
+        use crate::chrome::CLOSE_AGAIN;
+        use crate::shell::{hid, CLOSE_AGAIN_MS};
+        use vy_abi::modifier::{CTRL, META};
+        let dir = std::env::temp_dir().join(format!("vy-close-again-{}", std::process::id()));
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        // The lock is let go, as by the game's own menu or a moment
+        // without the window's focus.
+        shell.set_focused(false);
+        shell.set_focused(true);
+        assert!(!shell.pointer_locked());
+        let w = |shell: &mut crate::shell::Shell, mods: i32| {
+            let consumed = shell.key(hid::W, true, mods, false);
+            shell.key(hid::W, false, mods, false);
+            consumed
+        };
+        let marked = |shell: &mut crate::shell::Shell| {
+            texts(&shell.chrome_display_list()).contains(&CLOSE_AGAIN.to_string())
+        };
+        // Ctrl, D and W: the tab stays, and the address field says how to
+        // close it.
+        shell.key(hid::CTRL_LEFT, true, CTRL, false);
+        shell.key(7, true, CTRL, false);
+        assert!(w(&mut shell, CTRL), "the client's command");
+        assert_eq!(shell.tab_ids(), [first, tab]);
+        assert!(marked(&mut shell));
+        // Too late for the second: the words go, and a press asks again.
+        shell.advance_clock(CLOSE_AGAIN_MS + 1);
+        shell.poll();
+        assert!(!marked(&mut shell));
+        assert!(w(&mut shell, CTRL));
+        assert_eq!(shell.tab_ids(), [first, tab]);
+        // In time: closed.
+        shell.advance_clock(CLOSE_AGAIN_MS - 10);
+        assert!(w(&mut shell, CTRL));
+        assert_eq!(shell.tab_ids(), [first]);
+        assert!(!marked(&mut shell));
+        shell.key(7, false, CTRL, false);
+        shell.key(hid::CTRL_LEFT, false, 0, false);
+        // A page that never held the lock: once closes, as ever.
+        let other = shell.open_tab(Some(key_logging_page(&dir)));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert!(w(&mut shell, CTRL));
+        assert_eq!(shell.tab_ids(), [first]);
+        let _ = other;
+        shell.shutdown();
+
+        // Cmd+W is no key of a game: once closes, also a page that held
+        // the lock. And a page loaded anew in the tab has not held it.
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        shell.set_focused(false);
+        shell.set_focused(true);
+        assert!(w(&mut shell, META));
+        assert_eq!(shell.tab_ids(), [first]);
+        let _ = tab;
+        shell.shutdown();
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        shell.set_focused(false);
+        shell.set_focused(true);
+        shell.navigate_tab(tab, key_logging_page(&dir), true);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert!(w(&mut shell, CTRL));
+        assert_eq!(shell.tab_ids(), [first]);
+        shell.shutdown();
+
+        // The last tab: twice closes it, and the client with it.
+        let (mut shell, first, tab) = locked_for_the_key_logger(&dir);
+        shell.close_tab(first);
+        shell.set_focused(false);
+        shell.set_focused(true);
+        assert!(w(&mut shell, CTRL));
+        assert!(!shell.quit(), "one Ctrl+W does not close the client");
+        assert!(w(&mut shell, CTRL));
+        assert!(shell.quit());
+        let _ = tab;
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

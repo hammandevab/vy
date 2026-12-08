@@ -213,6 +213,10 @@ pub const NEEDS_GPU: &str = "3D: behöver grafikkort";
 /// to get out.
 pub const LOCKED: &str = "musen är låst · Esc släpper";
 
+/// The marker after a first Ctrl+W on a tab whose page has held the mouse
+/// lock (SPEC-11.3.7): a second press closes it.
+pub const CLOSE_AGAIN: &str = "Ctrl+W igen stänger fliken";
+
 /// The markers of a page that sounds (SPEC-F.2.8): they stand in the
 /// address field, where the page cannot draw, and say how the user
 /// silences the tab and lets it sound again. A click on the marker does
@@ -256,6 +260,9 @@ pub struct View<'a> {
     /// The mouse is locked for the page (SPEC-E.2.5): the marker
     /// [`LOCKED`], first from the right.
     pub locked: bool,
+    /// A first Ctrl+W waits for a second (SPEC-11.3.7): the marker
+    /// [`CLOSE_AGAIN`], first from the right.
+    pub close_again: bool,
     /// Something of the page's sounds now (SPEC-F.2.8): `Some(true)`
     /// when the user has silenced the tab, the marker [`SILENCED`];
     /// `Some(false)` when it is heard, [`SOUNDS`].
@@ -566,6 +573,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             text.measure(style, 0.0, label).unwrap_or_default().w + 14.0 + 4.0
         };
         let mut others = 0.0;
+        if view.close_again {
+            others += pill_w(text, styles.small_badge, CLOSE_AGAIN);
+        }
         if view.locked {
             others += pill_w(text, styles.small_badge, LOCKED);
         }
@@ -618,6 +628,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             right -= pw + 4.0;
             r
         };
+    if view.close_again {
+        mark(&mut dl, text, styles.small_badge, BADGE_BG, CLOSE_AGAIN);
+    }
     if view.locked {
         layout.locked = Some(mark(&mut dl, text, styles.small_badge, BADGE_BG, LOCKED));
     }
@@ -1160,6 +1173,7 @@ mod tests {
             inaccessible: false,
             needs_gpu: false,
             locked: false,
+            close_again: false,
             sound: None,
             loading: false,
             badges: &[],
