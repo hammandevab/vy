@@ -11,10 +11,11 @@
 use crate::drops::{Drop, DROPS};
 use crate::geo::{Body, Want};
 use crate::nade::{Cloud, Nade, CLOUDS, FREE, KINDS, NADES};
+use crate::storm::Storm;
 use crate::{Course, Hap, Input, Phase, Setup, State, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte.
-pub const VERSION: u8 = 7;
+pub const VERSION: u8 = 8;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -577,6 +578,10 @@ pub struct World {
     /// The weapons on the ground, the first `n_drops` of them.
     pub drops: [Drop; DROPS],
     pub n_drops: usize,
+    /// Where everyone is on their own: the plan of the ring, and how many
+    /// woke when the game began.
+    pub storm: Storm,
+    pub woke: u8,
 }
 
 impl Default for World {
@@ -621,6 +626,8 @@ impl World {
             clouds: [Cloud::NONE; CLOUDS],
             drops: [Drop::NONE; DROPS],
             n_drops: 0,
+            storm: Storm::NONE,
+            woke: 0,
         }
     }
 
@@ -673,6 +680,13 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     w.u16(s.zone[0].clamp(0, i32::from(u16::MAX)) as u16);
     w.u16(s.zone[1].clamp(0, i32::from(u16::MAX)) as u16);
     w.u8(u8::from(s.zone_up[0]) | u8::from(s.zone_up[1]) << 1);
+    // The plan of the ring, where everyone is on their own.
+    w.u32(time32(s.storm.t0));
+    for c in s.storm.c {
+        w.i32(c.0);
+        w.i32(c.1);
+    }
+    w.u8(s.woke);
     let me = s.fig.get(usize::from(you)).filter(|f| f.present);
     w.u16(me.map_or(0, |f| f.ack));
     match me {
@@ -823,6 +837,11 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
     world.zone = [i32::from(r.u16()?), i32::from(r.u16()?)];
     let up = r.u8()?;
     world.zone_up = [up & 1 != 0, up & 2 != 0];
+    world.storm.t0 = time64(r.u32()?);
+    for c in world.storm.c.iter_mut() {
+        *c = (r.i32()?, r.i32()?);
+    }
+    world.woke = r.u8()?;
     world.ack = r.u16()?;
     world.mine = Mine {
         mag: [r.u8()?, r.u8()?],

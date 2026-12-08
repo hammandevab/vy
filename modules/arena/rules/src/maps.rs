@@ -14,7 +14,9 @@
 //! walks up; a crate is a metre or so, which it jumps onto; a wall is
 //! higher, and a low one is something to duck behind.
 
-use crate::geo::{index, Ground, Index, Solid, M};
+use crate::byn::{Cache, Spot};
+use crate::geo::{Ground, Index, Solid, M};
+use crate::ways::Ways;
 
 /// What a solid is made of, for the page to draw it.
 pub mod look {
@@ -33,7 +35,13 @@ pub mod look {
     /// The wall of a house, with windows: plastered, and of brick.
     pub const HOUSE_PLASTER: u8 = 12;
     pub const HOUSE_BRICK: u8 = 13;
-    pub const LOOKS: usize = 14;
+    /// The floors of buildings one goes into: boards on beams.
+    pub const FLOOR: u8 = 14;
+    /// The branches of a tree, a bale of hay, rock.
+    pub const LEAVES: u8 = 15;
+    pub const HAY: u8 = 16;
+    pub const ROCK: u8 = 17;
+    pub const LOOKS: usize = 18;
 
     /// What a shot loses going through a solid of `look`: a part for
     /// going in at all, and a part for each metre of it, in the units of
@@ -52,6 +60,8 @@ pub mod look {
             SANDSTONE => Some((150, 2_000)),
             METAL => Some((300, 2_500)),
             HOUSE_PLASTER | HOUSE_BRICK => Some((200, 4_000)),
+            LEAVES => Some((20, 100)),
+            HAY => Some((80, 800)),
             _ => None,
         }
     }
@@ -88,6 +98,12 @@ pub struct Map {
     pub theme: u8,
     /// The games played on it: bit [`crate::mode`] of each.
     pub games: u8,
+    /// For the game where the last one standing wins: where the figures
+    /// wake, one each, where weapons lie when it begins, and the ways
+    /// across it for the bots. Empty on the other maps.
+    pub wake: &'static [Spot],
+    pub loot: &'static [Cache],
+    pub ways: &'static Ways,
 }
 
 impl Map {
@@ -96,14 +112,15 @@ impl Map {
         game < 8 && self.games & (1 << game) != 0
     }
 
-    /// The ground of the map.
+    /// The ground of the map. Where everyone is on their own, nobody
+    /// begins in a yard that is guarded.
     pub fn ground(&self) -> Ground<'static> {
         Ground {
             solids: self.solids,
             hx: self.hx,
             hy: self.hy,
             index: Some(self.index),
-            yard: Some(self.buy),
+            yard: (!self.plays(crate::mode::LAST)).then_some(self.buy),
         }
     }
 
@@ -393,7 +410,7 @@ const HARBOUR: Both = Side::new()
     .o(-280, -64, -268, -60, 96, 100, METAL)
     .both();
 
-const HARBOUR_INDEX: Index = index(HARBOUR.solids(), 280 * T, 200 * T);
+crate::index_of!(HARBOUR_INDEX, HARBOUR.solids(), 280 * T, 200 * T);
 
 const HARBOUR_SPOTS: [(i32, i32); 6] = [
     tp(-170, 140),
@@ -488,7 +505,7 @@ const TOWN: Both = Side::new()
     .o(-170, -140, -163, -100, 60, 64, PAVING)
     .both();
 
-const TOWN_INDEX: Index = index(TOWN.solids(), 260 * T, 220 * T);
+crate::index_of!(TOWN_INDEX, TOWN.solids(), 260 * T, 220 * T);
 
 const TOWN_SPOTS: [(i32, i32); 6] = [
     tp(-165, 200),
@@ -583,7 +600,7 @@ const RUINS: Both = Side::new()
     .b(-240, 96, -232, 104, 70, SANDSTONE)
     .both();
 
-const RUINS_INDEX: Index = index(RUINS.solids(), 240 * T, 240 * T);
+crate::index_of!(RUINS_INDEX, RUINS.solids(), 240 * T, 240 * T);
 
 const RUINS_SPOTS: [(i32, i32); 6] = [
     tp(-158, 135),
@@ -682,7 +699,7 @@ const DEPOT: Both = Side::new()
     .o(-120, -180, -106, -166, 98, 112, METAL)
     .both();
 
-const DEPOT_INDEX: Index = index(DEPOT.solids(), 320 * T, 280 * T);
+crate::index_of!(DEPOT_INDEX, DEPOT.solids(), 320 * T, 280 * T);
 
 const DEPOT_SPOTS: [(i32, i32); 6] = [
     tp(-270, 210),
@@ -765,7 +782,7 @@ const FREIGHT: Both = Side::new()
     .o(-160, 216, -16, 220, 100, 104, METAL)
     .both();
 
-const FREIGHT_INDEX: Index = index(FREIGHT.solids(), 300 * T, 220 * T);
+crate::index_of!(FREIGHT_INDEX, FREIGHT.solids(), 300 * T, 220 * T);
 
 const FREIGHT_SPOTS: [(i32, i32); 6] = [
     tp(-230, 100),
@@ -871,7 +888,7 @@ const CASTLE: Both = Side::new()
     .o(-238, 26, -228, 58, 80, 90, SANDSTONE)
     .both();
 
-const CASTLE_INDEX: Index = index(CASTLE.solids(), 300 * T, 300 * T);
+crate::index_of!(CASTLE_INDEX, CASTLE.solids(), 300 * T, 300 * T);
 
 const CASTLE_SPOTS: [(i32, i32); 6] = [
     tp(-176, 40),
@@ -885,10 +902,11 @@ const CASTLE_SPOTS: [(i32, i32); 6] = [
 /// The games of the first maps, and of those of the zone game.
 const OUT_ONLY: u8 = 1 << crate::mode::OUT;
 const ZONES_ONLY: u8 = 1 << crate::mode::ZONES;
+const LAST_ONLY: u8 = 1 << crate::mode::LAST;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 6] = [
+pub const MAPS: [Map; 7] = [
     Map {
         name: "Hamnen",
         hx: 280 * T,
@@ -909,6 +927,9 @@ pub const MAPS: [Map; 6] = [
         zones: [tp(140, 75), tp(135, -80)],
         theme: 0,
         games: OUT_ONLY,
+        wake: &[],
+        loot: &[],
+        ways: &Ways::NONE,
     },
     Map {
         name: "Kvarteret",
@@ -930,6 +951,9 @@ pub const MAPS: [Map; 6] = [
         zones: [tp(120, 75), tp(130, -80)],
         theme: 1,
         games: OUT_ONLY,
+        wake: &[],
+        loot: &[],
+        ways: &Ways::NONE,
     },
     Map {
         name: "Ruinen",
@@ -951,6 +975,9 @@ pub const MAPS: [Map; 6] = [
         zones: [tp(82, 132), tp(108, -106)],
         theme: 2,
         games: OUT_ONLY,
+        wake: &[],
+        loot: &[],
+        ways: &Ways::NONE,
     },
     Map {
         name: "Bangården",
@@ -972,6 +999,9 @@ pub const MAPS: [Map; 6] = [
         zones: [tp(90, 60), tp(90, -140)],
         theme: 4,
         games: OUT_ONLY,
+        wake: &[],
+        loot: &[],
+        ways: &Ways::NONE,
     },
     Map {
         name: "Lagret",
@@ -993,6 +1023,9 @@ pub const MAPS: [Map; 6] = [
         zones: [tp(150, 190), tp(150, -190)],
         theme: 3,
         games: ZONES_ONLY,
+        wake: &[],
+        loot: &[],
+        ways: &Ways::NONE,
     },
     Map {
         name: "Borgen",
@@ -1014,6 +1047,27 @@ pub const MAPS: [Map; 6] = [
         zones: [tp(176, 0), tp(160, -225)],
         theme: 5,
         games: ZONES_ONLY,
+        wake: &[],
+        loot: &[],
+        ways: &Ways::NONE,
+    },
+    Map {
+        name: "Byn",
+        hx: crate::byn::HALF * T,
+        hy: crate::byn::HALF * T,
+        solids: crate::byn::BYN.solids(),
+        index: &crate::byn::BYN_INDEX,
+        spawns: [(0, 0); 5],
+        spawn_z: 0,
+        facing: 0,
+        buy: (0, 0, 0, 0),
+        spots: &[],
+        zones: [(0, 0); 2],
+        theme: 6,
+        games: LAST_ONLY,
+        wake: &crate::byn::BYN_WAKE,
+        loot: crate::byn::BYN.loot(),
+        ways: &crate::ways_byn::BYN_WAYS,
     },
 ];
 

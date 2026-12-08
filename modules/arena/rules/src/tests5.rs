@@ -265,8 +265,10 @@ fn a_weapon_bought_over_another_falls_and_the_ground_holds_so_many() {
     let d = lying(&s);
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].weapon, weapons::PISTOL);
+    // (Fifty ms apart: a figure takes no more courses in a moment than a
+    // hand makes, `HIST` in `LAG`, and the ground holds more than that.)
     for k in 0..DROPS + 3 {
-        s.advance(s.t + 10);
+        s.advance(s.t + 50);
         s.fig[me].primary = weapons::SMG;
         s.fig[me].hand = 0;
         input(&mut s, me, |seq| Input::Drop { seq });

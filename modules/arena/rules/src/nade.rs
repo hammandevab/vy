@@ -436,8 +436,9 @@ impl State {
                 let by = usize::from(n.by);
                 for j in 0..SLOTS {
                     let g = self.fig[j];
-                    // It harms the other team, and the one who threw it.
-                    if !g.present || !g.alive || (g.team == n.team && j != by) {
+                    // It harms the other team, and the one who threw it;
+                    // everyone where everyone is on their own.
+                    if !g.present || !g.alive || (!self.alone() && g.team == n.team && j != by) {
                         continue;
                     }
                     let body = g.body(now);

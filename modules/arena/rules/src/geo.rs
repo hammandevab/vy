@@ -368,9 +368,6 @@ fn when(l: &Line, w: &Solid, kind: Kind, h: i32) -> (i64, i64) {
 /// The side of a square of the index, and how many squares a side it has
 /// at most.
 pub const CELL: i32 = 8 * M;
-pub const GRID: usize = 8;
-/// The most solids near one square.
-pub const CAP: usize = 80;
 /// How far past its square a body is still at home in it: its list of
 /// solids holds everything it can meet there.
 const SLACK: i32 = M;
@@ -379,44 +376,54 @@ const REACH: i32 = 2 * M;
 
 /// Which solids are near each square of the floor, so that a body is held
 /// against those around it and not against all. It changes no answer:
-/// only how many solids are asked.
+/// only how many solids are asked. The lists of all the squares lie one
+/// after the other in `ids`, square `c`'s from `start[c]` to
+/// `start[c + 1]`; [`index_cells`] and [`index_ids`] say how long the two
+/// are, and [`index_start`] and [`index_list`] make them.
 #[derive(Clone, Copy, Debug)]
 pub struct Index {
     nx: u8,
     ny: u8,
-    len: [u8; GRID * GRID],
-    ids: [[u8; CAP]; GRID * GRID],
+    start: &'static [u16],
+    ids: &'static [u16],
 }
 
-/// The index of `solids` on a floor of `2·hx` by `2·hy`.
-pub const fn index(solids: &[Solid], hx: i32, hy: i32) -> Index {
+/// The squares of a floor of `2·hx` by `2·hy`, along x and y.
+const fn squares(hx: i32, hy: i32) -> (i32, i32) {
     let nx = (2 * hx + CELL - 1) / CELL;
     let ny = (2 * hy + CELL - 1) / CELL;
-    assert!(
-        nx as usize <= GRID && ny as usize <= GRID,
-        "the floor is too wide"
-    );
-    assert!(solids.len() <= 255, "too many solids");
-    let mut out = Index {
-        nx: nx as u8,
-        ny: ny as u8,
-        len: [0; GRID * GRID],
-        ids: [[0; CAP]; GRID * GRID],
-    };
+    assert!(nx <= 255 && ny <= 255, "the floor is too wide");
+    (nx, ny)
+}
+
+/// Whether solid `w` is near square `(i, j)` of a floor of `2·hx` by
+/// `2·hy`.
+const fn near_square(w: &Solid, i: i32, j: i32, hx: i32, hy: i32) -> bool {
+    let (x0, y0) = (-hx + i * CELL - REACH, -hy + j * CELL - REACH);
+    let (x1, y1) = (x0 + CELL + 2 * REACH, y0 + CELL + 2 * REACH);
+    w.x1 > x0 && w.x0 < x1 && w.y1 > y0 && w.y0 < y1
+}
+
+/// The length of an index's `start`: one more than its squares.
+pub const fn index_cells(hx: i32, hy: i32) -> usize {
+    let (nx, ny) = squares(hx, hy);
+    (nx * ny) as usize + 1
+}
+
+/// The length of an index's `ids`: every solid once for each square it
+/// is near.
+pub const fn index_ids(solids: &[Solid], hx: i32, hy: i32) -> usize {
+    assert!(solids.len() <= u16::MAX as usize, "too many solids");
+    let (nx, ny) = squares(hx, hy);
+    let mut n = 0;
     let mut j = 0;
     while j < ny {
         let mut i = 0;
         while i < nx {
-            let c = (j * nx + i) as usize;
-            let (x0, y0) = (-hx + i * CELL - REACH, -hy + j * CELL - REACH);
-            let (x1, y1) = (x0 + CELL + 2 * REACH, y0 + CELL + 2 * REACH);
             let mut k = 0;
             while k < solids.len() {
-                let w = &solids[k];
-                if w.x1 > x0 && w.x0 < x1 && w.y1 > y0 && w.y0 < y1 {
-                    assert!((out.len[c] as usize) < CAP, "too many solids near a square");
-                    out.ids[c][out.len[c] as usize] = k as u8;
-                    out.len[c] += 1;
+                if near_square(&solids[k], i, j, hx, hy) {
+                    n += 1;
                 }
                 k += 1;
             }
@@ -424,13 +431,137 @@ pub const fn index(solids: &[Solid], hx: i32, hy: i32) -> Index {
         }
         j += 1;
     }
+    assert!(n <= u16::MAX as usize, "too many solids near the squares");
+    n
+}
+
+/// Where each square's list begins in `ids`, and the end of the last.
+pub const fn index_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32) -> [u16; C] {
+    let (nx, ny) = squares(hx, hy);
+    assert!(C == (nx * ny) as usize + 1, "index_cells says how many");
+    let mut out = [0u16; C];
+    let mut n = 0u16;
+    let mut j = 0;
+    while j < ny {
+        let mut i = 0;
+        while i < nx {
+            out[(j * nx + i) as usize] = n;
+            let mut k = 0;
+            while k < solids.len() {
+                if near_square(&solids[k], i, j, hx, hy) {
+                    n += 1;
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        j += 1;
+    }
+    out[C - 1] = n;
     out
+}
+
+/// The solids near each square, square by square.
+pub const fn index_list<const N: usize>(solids: &[Solid], hx: i32, hy: i32) -> [u16; N] {
+    let (nx, ny) = squares(hx, hy);
+    let mut out = [0u16; N];
+    let mut n = 0;
+    let mut j = 0;
+    while j < ny {
+        let mut i = 0;
+        while i < nx {
+            let mut k = 0;
+            while k < solids.len() {
+                if near_square(&solids[k], i, j, hx, hy) {
+                    out[n] = k as u16;
+                    n += 1;
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        j += 1;
+    }
+    assert!(n == N, "index_ids says how many");
+    out
+}
+
+impl Index {
+    /// The index of a floor of `2·hx` by `2·hy` from its two lists.
+    pub const fn of(hx: i32, hy: i32, start: &'static [u16], ids: &'static [u16]) -> Index {
+        let (nx, ny) = squares(hx, hy);
+        assert!(start.len() == (nx * ny) as usize + 1, "a start for each square");
+        Index {
+            nx: nx as u8,
+            ny: ny as u8,
+            start,
+            ids,
+        }
+    }
+
+    /// The solids near square `c`.
+    fn list(&self, c: usize) -> &'static [u16] {
+        let (a, b) = (usize::from(self.start[c]), usize::from(self.start[c + 1]));
+        &self.ids[a..b]
+    }
+
+    /// The most solids near one square.
+    pub fn most(&self) -> usize {
+        (0..self.start.len() - 1)
+            .map(|c| self.list(c).len())
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// The index of `solids` on a floor of `2·hx` by `2·hy`, made as the
+/// program runs, for the tests' own layouts.
+#[cfg(test)]
+pub fn index(solids: &[Solid], hx: i32, hy: i32) -> Index {
+    extern crate std;
+    use std::boxed::Box;
+    use std::vec::Vec;
+    let (nx, ny) = squares(hx, hy);
+    let mut start = Vec::new();
+    let mut ids = Vec::new();
+    for j in 0..ny {
+        for i in 0..nx {
+            start.push(ids.len() as u16);
+            for (k, w) in solids.iter().enumerate() {
+                if near_square(w, i, j, hx, hy) {
+                    ids.push(k as u16);
+                }
+            }
+        }
+    }
+    start.push(ids.len() as u16);
+    Index::of(
+        hx,
+        hy,
+        Box::leak(start.into_boxed_slice()),
+        Box::leak(ids.into_boxed_slice()),
+    )
+}
+
+/// The index of a map: its two lists made at compile time, named after
+/// the map, and the index of them.
+#[macro_export]
+macro_rules! index_of {
+    ($vis:vis $index:ident, $solids:expr, $hx:expr, $hy:expr) => {
+        $vis const $index: $crate::geo::Index = {
+            const START: [u16; $crate::geo::index_cells($hx, $hy)] =
+                $crate::geo::index_start($solids, $hx, $hy);
+            const IDS: [u16; $crate::geo::index_ids($solids, $hx, $hy)] =
+                $crate::geo::index_list($solids, $hx, $hy);
+            $crate::geo::Index::of($hx, $hy, &START, &IDS)
+        };
+    };
 }
 
 /// The solids near a place: those of its square of the index, or all.
 pub struct Near<'a> {
     solids: &'a [Solid],
-    ids: Option<&'a [u8]>,
+    ids: Option<&'a [u16]>,
     k: usize,
 }
 
@@ -504,8 +635,7 @@ impl<'a> Ground<'a> {
     pub fn near(&self, p: P) -> Near<'a> {
         let ids = self.index.map(|ix| {
             let (i, j) = self.square(ix, p);
-            let c = (j * i32::from(ix.nx) + i) as usize;
-            &ix.ids[c][..usize::from(ix.len[c])]
+            ix.list((j * i32::from(ix.nx) + i) as usize)
         });
         Near {
             solids: self.solids,
