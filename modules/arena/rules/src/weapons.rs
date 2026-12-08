@@ -144,6 +144,10 @@ pub mod blade {
     pub const PRICE: [u16; KINDS] = [0, 100, 250, 400, 150, 200, 300, 350];
 }
 
+/// What a figure the ring put out is said to have been put out with:
+/// one past the grenade (`nade::AS_WEAPON`).
+pub const STORM: u8 = WEAPONS.len() as u8 + 1;
+
 /// Every weapon, by number. 0 is the knife, 1 the pistol each figure
 /// starts with.
 pub const WEAPONS: [Weapon; 11] = [

@@ -15,14 +15,77 @@
 //! a bot takes one where it stands when it thinks. A figure that already
 //! has a weapon of that slot gives it for the one it takes, which lies
 //! where the other lay.
+//!
+//! Where everyone is on their own (`crate::mode::LAST`) weapons lie where
+//! the map has places for them when a game begins ([`loot`]), and so do
+//! grenades and vests with helmets: a figure takes one of those when it
+//! has none of it, and leaves it when it has.
 
 use crate::geo::M;
 use crate::shot::{self, V};
-use crate::weapons::{self, Slot, NONE};
-use crate::{Phase, State, NOBODY};
+use crate::weapons::{self, gear, Slot, NONE};
+use crate::{nade, Phase, State, NOBODY};
+
+/// Whether what lies is gear and not a weapon: a grenade, or a vest with
+/// a helmet.
+pub fn is_gear(what: u8) -> bool {
+    what == gear::VEST_HELMET || (gear::NADE..gear::NADE + nade::KINDS as u8).contains(&what)
+}
+
+/// What a place for weapons holds when a game begins, from `chance`: a
+/// weapon with a full magazine and the rounds it is bought with, a
+/// grenade or a vest with a helmet; at a place for something better, a
+/// rifle more often than not.
+pub fn loot(chance: u64, good: bool) -> (u8, u8, u8) {
+    use weapons::*;
+    const COMMON: [(u8, u16); 14] = [
+        (PISTOL, 14),
+        (REVOLVER, 8),
+        (HEAVY_PISTOL, 10),
+        (SMG, 12),
+        (SHOTGUN, 9),
+        (RIFLE, 8),
+        (AUTO_RIFLE, 6),
+        (LMG, 2),
+        (HUNTER, 5),
+        (SNIPER, 1),
+        (gear::NADE + nade::HE, 5),
+        (gear::NADE + nade::FLASH, 5),
+        (gear::NADE + nade::SMOKE, 4),
+        (gear::VEST_HELMET, 11),
+    ];
+    const GOOD: [(u8, u16); 9] = [
+        (RIFLE, 20),
+        (AUTO_RIFLE, 18),
+        (SNIPER, 14),
+        (HUNTER, 14),
+        (LMG, 8),
+        (SMG, 6),
+        (HEAVY_PISTOL, 5),
+        (gear::VEST_HELMET, 10),
+        (gear::NADE + nade::HE, 5),
+    ];
+    let table: &[(u8, u16)] = if good { &GOOD } else { &COMMON };
+    let all: u32 = table.iter().map(|&(_, w)| u32::from(w)).sum();
+    let mut pick = (((chance >> 32) * u64::from(all)) >> 32) as u32;
+    let mut what = table[0].0;
+    for &(item, w) in table {
+        if pick < u32::from(w) {
+            what = item;
+            break;
+        }
+        pick -= u32::from(w);
+    }
+    if is_gear(what) {
+        (what, 0, 0)
+    } else {
+        let w = get(what);
+        (what, w.magazine, w.spare)
+    }
+}
 
 /// The most weapons that lie at once.
-pub const DROPS: usize = 12;
+pub const DROPS: usize = 48;
 /// How near a figure's middle must be to a weapon to take it, along the
 /// floor and up or down. Its page asks a little later than it stood
 /// there, so this is somewhat more than a figure's own size.
@@ -197,6 +260,19 @@ impl State {
         if !within(b.p, b.z, &d) {
             return;
         }
+        if is_gear(d.weapon) {
+            if self.wants_gear(i, d.weapon) {
+                self.drops[k] = Drop::NONE;
+                let f = &mut self.fig[i];
+                if d.weapon == gear::VEST_HELMET {
+                    f.armour = 100;
+                    f.helmet = true;
+                } else {
+                    f.nades[usize::from(d.weapon - gear::NADE)] = 1;
+                }
+            }
+            return;
+        }
         let slot = slot_of(d.weapon);
         let have = if slot == 0 { f.primary } else { f.secondary };
         self.drops[k] = Drop::NONE;
@@ -211,7 +287,11 @@ impl State {
         }
         f.mag[slot] = d.mag;
         f.spare[slot] = d.spare;
-        if have != NONE || f.hand == slot as u8 {
+        // Where everyone is on their own, one who has only the knife in
+        // hand takes up what it found.
+        let alone = self.alone();
+        let f = &mut self.fig[i];
+        if have != NONE || f.hand == slot as u8 || (alone && f.hand == Slot::Knife as u8) {
             f.hand = slot as u8;
             f.ready = now + i64::from(weapons::get(d.weapon).draw);
             f.reload_end = i64::MAX;
@@ -221,8 +301,22 @@ impl State {
         }
     }
 
+    /// Whether figure `i` takes the gear `what`: a vest with a helmet
+    /// when it has less, a grenade of a kind it has none of.
+    pub fn wants_gear(&self, i: usize, what: u8) -> bool {
+        let f = &self.fig[i];
+        if what == gear::VEST_HELMET {
+            f.armour < 100 || !f.helmet
+        } else {
+            f.nades
+                .get(usize::from(what.wrapping_sub(gear::NADE)))
+                .is_some_and(|&n| n == 0)
+        }
+    }
+
     /// A weapon lying where figure `i` stands that it has no weapon of
-    /// that slot for: what its page asks for by itself, and a bot takes.
+    /// that slot for, or gear it has none of: what its page asks for by
+    /// itself, and a bot takes.
     pub fn drop_for(&self, i: usize) -> Option<u16> {
         let f = &self.fig[i];
         let b = f.body(self.t);
@@ -230,6 +324,9 @@ impl State {
             .iter()
             .filter(|d| d.lies() && within(b.p, b.z, d))
             .find(|d| {
+                if is_gear(d.weapon) {
+                    return self.wants_gear(i, d.weapon);
+                }
                 let slot = slot_of(d.weapon);
                 (if slot == 0 { f.primary } else { f.secondary }) == NONE
             })

@@ -41,7 +41,9 @@ impl Dice {
 #[test]
 fn the_maps_are_open_where_they_have_to_be() {
     let mut dice = Dice(41);
-    for map in maps::MAPS.iter() {
+    // (Where everyone is on their own there are no teams' places, and the
+    // map is too large for the lattice: `tests7` holds those maps.)
+    for map in maps::MAPS.iter().filter(|m| !m.plays(mode::LAST)) {
         let ground = map.ground();
         let mut nav = nav::Nav::new();
         nav.build(map);

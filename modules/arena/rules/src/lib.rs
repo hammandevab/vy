@@ -23,13 +23,17 @@
 #![cfg_attr(not(test), no_std)]
 
 mod bot;
+pub mod byn;
 pub mod drops;
 pub mod geo;
 pub mod maps;
 pub mod nade;
 pub mod nav;
 pub mod shot;
+pub mod storm;
 pub mod trig;
+pub mod ways;
+mod ways_byn;
 pub mod weapons;
 pub mod wire;
 
@@ -104,6 +108,11 @@ pub mod mode {
     /// or by putting the defenders out; the defenders by putting the
     /// attackers out or lasting the round.
     pub const ZONES: u8 = 1;
+    /// Everyone is on their own, on a large map: they wake in different
+    /// places with a knife, find weapons where they lie, and the last one
+    /// standing wins; a ring closes in on them and harms those outside it
+    /// (`crate::storm`).
+    pub const LAST: u8 = 2;
 }
 
 /// A round of the zone game lasts this long, unless a zone is being
@@ -155,10 +164,13 @@ impl Setup {
     /// The default setup on `map`, of a game played there: the game where
     /// one team puts the other out, where it is.
     pub fn on(map: u8) -> Setup {
-        let mode = if maps::get(map).plays(mode::OUT) {
+        let m = maps::get(map);
+        let mode = if m.plays(mode::OUT) {
             mode::OUT
-        } else {
+        } else if m.plays(mode::ZONES) {
             mode::ZONES
+        } else {
+            mode::LAST
         };
         Setup {
             mode,
@@ -169,23 +181,16 @@ impl Setup {
 
     /// The same with everything that is not a choice made one.
     pub fn clean(self) -> Setup {
+        let game = if self.mode == mode::ZONES || self.mode == mode::LAST {
+            self.mode
+        } else {
+            mode::OUT
+        };
         Setup {
-            mode: if self.mode == mode::ZONES {
-                mode::ZONES
-            } else {
-                mode::OUT
-            },
+            mode: game,
             // A map of the game, or each in turn.
             map: match maps::MAPS.get(usize::from(self.map)) {
-                Some(m)
-                    if m.plays(if self.mode == mode::ZONES {
-                        mode::ZONES
-                    } else {
-                        mode::OUT
-                    }) =>
-                {
-                    self.map
-                }
+                Some(m) if m.plays(game) => self.map,
                 _ => ANY_MAP,
             },
             bots: self.bots.min(2),
@@ -265,6 +270,9 @@ pub struct Mind {
     /// it stands: an eighth of a turn for each number.
     pub zone: u8,
     pub post: u8,
+    /// Where everyone is on their own: the place of the map's ways it is
+    /// going to when it has nothing better to do (`ways::Ways`).
+    pub way: u16,
 }
 
 impl Mind {
@@ -283,6 +291,7 @@ impl Mind {
         stuck: 0,
         zone: 0,
         post: 0,
+        way: 0,
     };
 }
 
@@ -833,6 +842,13 @@ pub struct State {
     /// The health each figure has taken from each other this round, of
     /// the other team: `harm[i][j]` from `j` by `i`, up to 255.
     pub harm: [[u8; SLOTS]; SLOTS],
+    /// Where everyone is on their own: the plan of the ring, when it next
+    /// harms those outside it, and the ways the bots have been sent along.
+    pub storm: storm::Storm,
+    pub storm_at: i64,
+    pub paths: ways::Paths,
+    /// How many woke when the game began.
+    pub woke: u8,
 }
 
 impl Default for State {
@@ -842,7 +858,7 @@ impl Default for State {
 }
 
 /// Splitmix: a number from a number.
-fn mix(mut z: u64) -> u64 {
+pub(crate) fn mix(mut z: u64) -> u64 {
     z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -883,7 +899,23 @@ impl State {
             drops: [drops::Drop::NONE; drops::DROPS],
             drop_seq: 0,
             harm: [[0; SLOTS]; SLOTS],
+            storm: storm::Storm::NONE,
+            storm_at: NEVER,
+            paths: ways::Paths::new(),
+            woke: 0,
         }
+    }
+
+    /// Whether everyone is on their own: the game where the last one
+    /// standing wins.
+    pub fn alone(&self) -> bool {
+        self.setup.mode == mode::LAST
+    }
+
+    /// Whether figures `i` and `j` fight each other: of two teams, or
+    /// where everyone is on their own.
+    pub fn foes(&self, i: usize, j: usize) -> bool {
+        i != j && (self.alone() || self.fig[i].team != self.fig[j].team)
     }
 
     /// Which end of the map `team` begins at: its own in a game where
@@ -1169,7 +1201,13 @@ impl State {
         self.score = [0; 2];
         self.losses = [0; 2];
         self.winner = NOBODY;
-        self.nav.build(self.the_map());
+        // The bots' ways: the lattice of a map of two teams, the ways of
+        // one where everyone is on their own, worked out as they go.
+        if self.alone() {
+            self.paths.clear();
+        } else {
+            self.nav.build(self.the_map());
+        }
         for f in self.fig.iter_mut() {
             f.money = START_MONEY;
             f.kills = 0;
@@ -1205,12 +1243,17 @@ impl State {
         self.clouds = [nade::Cloud::NONE; nade::CLOUDS];
         self.drops = [drops::Drop::NONE; drops::DROPS];
         self.harm = [[0; SLOTS]; SLOTS];
+        self.storm_at = NEVER;
         for f in self.fig.iter_mut() {
             f.dmg_round = 0;
             f.nade_round = 0;
             f.kills_round = 0;
             f.zone_round = 0;
             f.blade = 0;
+        }
+        if self.alone() {
+            self.wake();
+            return;
         }
         let map = self.the_map();
         for team in 0..2u8 {
@@ -1260,6 +1303,111 @@ impl State {
                 n += 1;
             }
         }
+    }
+
+    /// A game where everyone is on their own begins: each figure wakes
+    /// at a place of its own of the map's, dealt anew, with nothing but
+    /// its knife, facing the middle; weapons lie where the map has places
+    /// for them, each chosen by the room's chance (`drops::loot`).
+    fn wake(&mut self) {
+        let now = self.t;
+        let map = self.the_map();
+        let n = map.wake.len().clamp(1, 32);
+        let mut order = [0usize; 32];
+        for (k, o) in order.iter_mut().enumerate().take(n) {
+            *o = k;
+        }
+        for k in (1..n).rev() {
+            let j = self.below(k as u32 + 1) as usize;
+            order.swap(k, j);
+        }
+        let mut m = 0;
+        self.woke = 0;
+        for i in 0..SLOTS {
+            if !self.fig[i].present {
+                continue;
+            }
+            let w = map.wake.get(order[m % n]).copied().unwrap_or((0, 0, 0));
+            m += 1;
+            {
+                let f = &mut self.fig[i];
+                Self::bare_alone(f);
+                f.alive = true;
+                f.hp = FULL;
+                f.blind = 0;
+                f.blind_t = 0;
+                f.blind_by = NOBODY;
+            }
+            self.woke += 1;
+            let yaw = trig::yaw_of(-i64::from(w.0), -i64::from(w.1));
+            self.place(i, (w.0, w.1), yaw);
+            if self.fig[i].bot {
+                let ways = map.ways.len().max(1) as u32;
+                let think = now + 200 + i64::from(self.below(600));
+                let way = self.below(ways) as u16;
+                let m = &mut self.fig[i].mind;
+                m.think_at = think;
+                m.foe = NOBODY;
+                m.lead_t = 0;
+                m.stuck = 0;
+                m.way = way;
+            }
+        }
+        for k in 0..map.loot.len().min(drops::DROPS) {
+            let c = map.loot[k];
+            let chance = self.rand();
+            let (weapon, mag, spare) = drops::loot(chance, c.good);
+            self.drop_seq = self.drop_seq.wrapping_add(1).max(1);
+            self.drops[k] = drops::Drop {
+                id: self.drop_seq,
+                weapon,
+                mag,
+                spare,
+                by: NOBODY,
+                t: now,
+                p: c.at,
+            };
+        }
+    }
+
+    /// The game where everyone is on their own is over: `winner` is the
+    /// last one standing, or nobody when the last fell together.
+    fn end_alone(&mut self, winner: u8) {
+        self.phase = Phase::RoundEnd;
+        self.phase_end = self.t + ROUND_END;
+        self.winner = winner;
+        for f in self.fig.iter_mut() {
+            f.trigger = false;
+        }
+        if let Some(f) = self.fig.get_mut(usize::from(winner)) {
+            f.mvps = f.mvps.saturating_add(1);
+        }
+        self.happened(hap::ROUND, winner, 0, winner, (0, 0, 0));
+    }
+
+    /// The ring harms each figure outside it.
+    fn storm_beat(&mut self) {
+        let now = self.t;
+        let harm = self.storm.harm(now);
+        for j in 0..SLOTS {
+            let g = &self.fig[j];
+            if !g.present || !g.alive {
+                continue;
+            }
+            let p = g.pos(now);
+            if !self.storm.outside(now, p) {
+                continue;
+            }
+            let taken = harm.min(g.hp);
+            self.fig[j].hp -= taken;
+            self.happened(hap::HIT, j as u8, j as u8, taken, (p.0, p.1, 0));
+            if self.fig[j].hp == 0 {
+                self.put_out(j, j, weapons::STORM, 0);
+            } else {
+                bot::hurt_by_storm(self, j);
+            }
+        }
+        self.storm_at = now + storm::BEAT;
     }
 
     fn end_round(&mut self, winner: u8, why: u8) {
@@ -1323,7 +1471,7 @@ impl State {
     /// Figure `i` took `hp` of health from figure `j`: counted for `i`
     /// when `j` is of the other team.
     pub(crate) fn dealt(&mut self, i: usize, j: usize, hp: u16) {
-        if i == j || self.fig[i].team == self.fig[j].team {
+        if !self.foes(i, j) {
             return;
         }
         let h = &mut self.harm[i][j];
@@ -1335,7 +1483,7 @@ impl State {
 
     /// The same, for health a grenade of `i`'s took.
     pub(crate) fn dealt_by_nade(&mut self, i: usize, j: usize, hp: u16) {
-        if i == j || self.fig[i].team == self.fig[j].team {
+        if !self.foes(i, j) {
             return;
         }
         self.dealt(i, j, hp);
@@ -1381,10 +1529,24 @@ impl State {
                 let zones = self.setup.mode == mode::ZONES;
                 self.phase_end = now + if zones { ROUND_TIME_ZONES } else { ROUND_TIME };
                 self.zone_at = if zones { now + ZONE_BEAT } else { NEVER };
+                if self.alone() {
+                    // No time is up: the ring ends it.
+                    self.phase_end = NEVER;
+                    let chance = mix(self.seed ^ u64::from(self.matches) << 16 ^ 0x5707);
+                    self.storm = storm::Storm::plan(now, self.the_map().hx, chance);
+                    self.storm_at = now + storm::BEAT;
+                }
                 for i in 0..SLOTS {
                     if self.fig[i].present {
                         self.rewalk(i);
                     }
+                }
+            }
+            Phase::Play if self.alone() => {
+                let mut standing = (0..SLOTS).filter(|&i| self.fig[i].present && self.fig[i].alive);
+                let (first, more) = (standing.next(), standing.next().is_some());
+                if first.is_none() || (!more && self.woke >= 2) {
+                    self.end_alone(first.map_or(NOBODY, |i| i as u8));
                 }
             }
             Phase::Play if self.setup.mode == mode::ZONES => {
@@ -1421,6 +1583,9 @@ impl State {
                     };
                     self.end_round(winner, 1);
                 }
+            }
+            Phase::RoundEnd if now >= self.phase_end && self.alone() => {
+                self.end_match(self.winner);
             }
             Phase::RoundEnd if now >= self.phase_end => {
                 if let Some(t) = (0..2u8).find(|&t| self.score[usize::from(t)] >= WIN) {
@@ -1503,9 +1668,12 @@ impl State {
             }
         }
 
-        // The zones.
+        // The zones, and the ring.
         if self.phase == Phase::Play && now >= self.zone_at {
             self.zones_beat();
+        }
+        if self.phase == Phase::Play && now >= self.storm_at {
+            self.storm_beat();
         }
 
         self.settle();
@@ -1596,6 +1764,9 @@ impl State {
         // And at the latest when it has gone on for as long as it may.
         if over {
             next = next.min(soonest(self.phase_end + OVERTIME));
+        }
+        if play && self.storm_at != NEVER {
+            next = next.min(soonest(self.storm_at));
         }
         if play && self.zone_at != NEVER {
             next = next.min(soonest(self.zone_at));
@@ -1700,12 +1871,11 @@ impl State {
         let kick = weapons::kick(&w, self.fig[i].burst);
         let eye = self.eye_at(i, at);
         let ground = self.ground();
-        let team = self.fig[i].team;
         // The others as they were at `at`.
         let mut at_pos = [Body::REST; SLOTS];
         for (j, slot_pos) in at_pos.iter_mut().enumerate() {
             let g = &self.fig[j];
-            if j != i && g.present && g.alive && g.team != team {
+            if g.present && g.alive && self.foes(i, j) {
                 *slot_pos = self.body_at(j, at);
             }
         }
@@ -1740,7 +1910,7 @@ impl State {
             let mut n = 0;
             for (j, pos) in at_pos.iter().enumerate() {
                 let g = &self.fig[j];
-                if j == i || !g.present || !g.alive || g.team == team {
+                if !g.present || !g.alive || !self.foes(i, j) {
                     continue;
                 }
                 if let Some((t, zone)) = shot::ray_figure(eye, d, pos) {
@@ -1879,7 +2049,7 @@ impl State {
                 && f != by
                 && f != j
                 && self.fig[f].present
-                && self.fig[f].team != self.fig[j].team
+                && self.foes(f, j)
             {
                 flash = f as u8;
             }
@@ -1982,6 +2152,9 @@ impl State {
 
     /// Whether figure `i` may buy now.
     pub fn may_buy(&self, i: usize) -> bool {
+        if self.alone() {
+            return false;
+        }
         let f = &self.fig[i];
         let time = match self.phase {
             Phase::Freeze => true,
@@ -2157,7 +2330,12 @@ impl State {
     /// it has put out and taken) stays its own. Only while the room
     /// allows it (`Setup::takeover`) and a round is played.
     fn take_over(&mut self, i: usize, j: usize) {
-        if !self.setup.takeover || self.phase != Phase::Play || i == j || j >= SLOTS {
+        if !self.setup.takeover
+            || self.alone()
+            || self.phase != Phase::Play
+            || i == j
+            || j >= SLOTS
+        {
             return;
         }
         let (f, b) = (&self.fig[i], &self.fig[j]);
@@ -2253,25 +2431,59 @@ impl State {
             self.harm[k][i] = 0;
         }
         let t = self.t;
+        let (p, face) = self.home(i);
         let map = self.the_map();
-        let side = self.side(team);
-        self.fig[i].b = self.ground().stand(map.spawn(side, i / 2), map.spawn_z);
+        self.fig[i].b = self.ground().stand(p, map.spawn_z);
         self.fig[i].t = t;
-        self.fig[i].yaw = map.facing(side);
+        self.fig[i].yaw = face;
         self.rewalk(i);
         // A figure that comes in while the round has not begun yet stands
         // in it at once.
         if self.phase == Phase::Freeze {
-            let p = self.the_map().spawn(side, i / 2);
-            let face = self.the_map().facing(side);
+            let alone = self.alone();
             let f = &mut self.fig[i];
             f.alive = true;
             f.hp = FULL;
+            if alone {
+                Self::bare_alone(f);
+                self.woke = self.woke.saturating_add(1);
+            }
             self.place(i, p, face);
-            if self.fig[i].bot {
+            if self.fig[i].bot && !self.alone() {
                 bot::buy(self, i);
             }
         }
+    }
+
+    /// Where figure `i` stands when it comes in, and which way it faces:
+    /// its team's place, or where everyone is on their own a place of the
+    /// map's where figures wake, facing the middle.
+    fn home(&self, i: usize) -> (P, u16) {
+        let map = self.the_map();
+        if self.alone() && !map.wake.is_empty() {
+            let w = map.wake[(i * 7) % map.wake.len()];
+            (
+                (w.0, w.1),
+                trig::yaw_of(-i64::from(w.0), -i64::from(w.1)),
+            )
+        } else {
+            let side = self.side(self.fig[i].team);
+            (map.spawn(side, i / 2), map.facing(side))
+        }
+    }
+
+    /// A figure as it wakes where everyone is on their own: its knife and
+    /// nothing else.
+    fn bare_alone(f: &mut Figure) {
+        f.primary = NONE;
+        f.secondary = NONE;
+        f.hand = Slot::Knife as u8;
+        f.mag = [0; 2];
+        f.spare = [0; 2];
+        f.armour = 0;
+        f.helmet = false;
+        f.nades = [0; nade::KINDS];
+        f.money = 0;
     }
 
     fn unseat(&mut self, i: usize) {

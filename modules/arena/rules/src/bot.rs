@@ -16,7 +16,8 @@
 //! chance is the room's, so a room with bots is as repeatable as one
 //! without.
 
-use crate::geo::{dist2, isqrt, Body, M};
+use crate::byn::Spot;
+use crate::geo::{dist2, isqrt, Body, M, P};
 use crate::shot::{self, V};
 use crate::weapons::{self, gear, NONE};
 use crate::{mode, nade, trig, Phase, State, NOBODY, SLOTS};
@@ -240,10 +241,7 @@ pub fn think(s: &mut State, i: usize) {
     // The foe it fights, while it still sees it; else two others, in
     // turn, so that each is looked for a few times a second.
     let is_foe = |s: &State, j: usize| {
-        j != i
-            && s.fig
-                .get(j)
-                .is_some_and(|g| g.present && g.alive && g.team != me.team)
+        j < SLOTS && s.fig[j].present && s.fig[j].alive && s.foes(i, j)
     };
     let mut foe: Option<(i64, usize)> = None;
     let current = usize::from(me.mind.foe);
@@ -420,6 +418,10 @@ pub fn think(s: &mut State, i: usize) {
     if f.nade_in_hand().is_some() {
         s.take(i, best(&f));
     }
+    if s.alone() {
+        go_alone(s, i, body, blind);
+        return;
+    }
     // In the zone game it has a place to be, and does not leave its zone
     // to look for someone.
     let post = zones.then(|| zone_post(s, i, p, body.z));
@@ -540,6 +542,199 @@ pub fn think(s: &mut State, i: usize) {
     s.fig[i].mind.think_at = now + (180 + i64::from(s.below(100))).min(arrive);
 }
 
+/// Where everyone is on their own, the bot at `i` sees nobody: it goes
+/// into the ring as it will be in a little while if it is outside it;
+/// else after someone it just lost sight of; else to a weapon or gear it
+/// wants that lies within reach; else about the map, to places of its
+/// ways inside the ring the ring closes to. It goes by the ways
+/// ([`step_alone`]).
+fn go_alone(s: &mut State, i: usize, body: Body, blind: bool) {
+    let now = s.t;
+    let f = s.fig[i];
+    let (p, z) = (body.p, body.z);
+    let ways = s.the_map().ways;
+    let (c, r) = s.storm.ring(now + 10_000);
+    let (nc, nr) = s.storm.next(now);
+    let out = |q: P, cc: P, rr: i32| dist2(q, cc) > i64::from((rr - 3 * M).max(0)).pow(2);
+    let target: Option<Spot> = if blind {
+        None
+    } else if out(p, c, r) {
+        Some((c.0, c.1, 0))
+    } else if f.mind.lead_t > 0 && now - f.mind.lead_t < 4_000 {
+        Some((f.mind.lead.0, f.mind.lead.1, z))
+    } else if let Some(d) = wanted_drop(s, i, p, z) {
+        Some(d)
+    } else if ways.is_empty() {
+        None
+    } else {
+        let mut w = usize::from(f.mind.way) % ways.len();
+        let at = ways.at[w];
+        let here = dist2(p, (at.0, at.1)) < i64::from(2 * M).pow(2) && (z - at.2).abs() < M;
+        if here || out((at.0, at.1), nc, nr) {
+            for _ in 0..8 {
+                let k = s.below(ways.len() as u32) as usize;
+                let a = ways.at[k];
+                if !out((a.0, a.1), nc, nr) {
+                    w = k;
+                    break;
+                }
+            }
+            s.fig[i].mind.way = w as u16;
+        }
+        Some(ways.at[w])
+    };
+    let toward = target.and_then(|t| step_alone(s, p, z, t));
+    let (moving, dir8, yaw) = match toward {
+        Some(q) => {
+            let yaw = trig::yaw_of(
+                i64::from(q.0) - i64::from(p.0),
+                i64::from(q.1) - i64::from(p.1),
+            );
+            (true, (yaw.wrapping_add(128) >> 8) as u8, yaw)
+        }
+        None => {
+            s.fig[i].mind.lead_t = 0;
+            (
+                false,
+                f.dir,
+                f.yaw
+                    .wrapping_add(s.below(16_384) as u16)
+                    .wrapping_sub(8_192),
+            )
+        }
+    };
+    s.fig[i].yaw = yaw;
+    s.fig[i].pitch = 0;
+    let mut jump = false;
+    {
+        let m = &mut s.fig[i].mind;
+        if moving && dist2(p, m.was) < i64::from(M / 4).pow(2) {
+            m.stuck = m.stuck.saturating_add(1);
+            jump = m.stuck.is_multiple_of(2);
+        } else {
+            m.stuck = 0;
+        }
+        m.was = p;
+    }
+    if s.fig[i].mind.stuck >= 6 && !ways.is_empty() {
+        s.fig[i].mind.stuck = 0;
+        s.fig[i].mind.lead_t = 0;
+        s.fig[i].mind.way = s.below(ways.len() as u32) as u16;
+    }
+    // On its way it thinks again when it is where it was sent.
+    let arrive = match toward {
+        Some(q) => (isqrt(dist2(p, q)) / i64::from(f.speed().max(1))).max(80),
+        None => i64::MAX,
+    };
+    let f = s.fig[i];
+    if f.dir != dir8 || f.moving != moving || f.walking || f.duck || jump {
+        s.moved(i, now, (dir8, moving, false, false), jump);
+    }
+    s.fig[i].mind.think_at = now + (180 + i64::from(s.below(100))).min(arrive);
+}
+
+/// What lies within reach that the bot at `i` (at `p`, its feet at `z`)
+/// wants, the nearest: a weapon of a slot it has none in, a long one
+/// when it has only a pistol, a vest or a grenade it has none of; not
+/// outside the ring.
+fn wanted_drop(s: &State, i: usize, p: P, z: i32) -> Option<Spot> {
+    let f = &s.fig[i];
+    let now = s.t;
+    let mut best: Option<(i64, Spot)> = None;
+    for d in s.drops.iter().filter(|d| d.lies()) {
+        let far = dist2(p, (d.p.0, d.p.1));
+        if far > i64::from(40 * M).pow(2) || (d.p.2 - z).abs() > 4 * M {
+            continue;
+        }
+        if s.storm.outside(now + 5_000, (d.p.0, d.p.1)) {
+            continue;
+        }
+        let wants = if crate::drops::is_gear(d.weapon) {
+            s.wants_gear(i, d.weapon)
+        } else if crate::drops::slot_of(d.weapon) == 0 {
+            f.primary == NONE
+        } else {
+            f.primary == NONE && f.secondary == NONE
+        };
+        if wants && best.is_none_or(|(b, _)| far < b) {
+            best = Some((far, d.p));
+        }
+    }
+    best.map(|(_, at)| at)
+}
+
+/// Where a bot at `p`, its feet at `z`, walks next on its way to `t`: to
+/// `t` itself when it is near and on the same height; else, of the
+/// places of the map's ways near it on its height that it sees, to the
+/// one from which the way to `t` is shortest counting the way there;
+/// standing at a place, on to the next place of the way. None once it is
+/// there.
+fn step_alone(s: &mut State, p: P, z: i32, t: Spot) -> Option<P> {
+    let now = s.t;
+    let tp = (t.0, t.1);
+    let near_t = dist2(p, tp);
+    if near_t < i64::from(M / 3).pow(2) && (z - t.2).abs() < M {
+        return None;
+    }
+    let ways = s.the_map().ways;
+    let ground = s.ground();
+    let waist = |q: P, h: i32| (i64::from(q.0), i64::from(q.1), i64::from(h + M));
+    if ways.is_empty()
+        || (near_t < i64::from(6 * M).pow(2)
+            && (z - t.2).abs() < M
+            && shot::clear(&ground, waist(p, z), waist(tp, t.2)))
+    {
+        return Some(tp);
+    }
+    let goal = ways.nearest(tp, t.2)?;
+    let dist = *s.paths.to(ways, goal, now);
+    // The best few places near it, by the way to `t` through each.
+    const MOST: usize = 24;
+    let mut cand = [(u32::MAX, 0usize, false); MOST];
+    let mut n = 0;
+    for (k, a) in ways.at.iter().enumerate() {
+        let far = dist2(p, (a.0, a.1));
+        if far > i64::from(10 * M).pow(2) || dist[k] == crate::ways::FAR {
+            continue;
+        }
+        let level = (a.2 - z).abs() <= 12 * M / 10;
+        let score = (isqrt(far) / i64::from(M / 10)) as u32 + u32::from(dist[k]);
+        let mut at = n.min(MOST - 1);
+        if n == MOST && score >= cand[MOST - 1].0 {
+            continue;
+        }
+        while at > 0 && score < cand[at - 1].0 {
+            cand[at] = cand[at - 1];
+            at -= 1;
+        }
+        cand[at] = (score, k, level);
+        n = (n + 1).min(MOST);
+    }
+    for &(_, k, level) in &cand[..n] {
+        if !level {
+            continue;
+        }
+        let a = ways.at[k];
+        if dist2(p, (a.0, a.1)) < i64::from(6 * M / 10).pow(2) {
+            // At the place: on to the next place of the way, or to `t`.
+            if k == goal {
+                return Some(tp);
+            }
+            let next = ways
+                .from(k)
+                .iter()
+                .map(|&j| usize::from(j))
+                .min_by_key(|&j| u32::from(crate::ways::length(a, ways.at[j])) + u32::from(dist[j]));
+            return next.map(|j| (ways.at[j].0, ways.at[j].1));
+        }
+        if shot::clear(&ground, waist(p, z), waist((a.0, a.1), a.2)) {
+            return Some((a.0, a.1));
+        }
+    }
+    // On a stair, between heights: the best place near, of any height.
+    cand[..n].first().map(|&(_, k, _)| (ways.at[k].0, ways.at[k].1))
+}
+
 /// A bot fired: a single shot lets go of the trigger, and a burst of
 /// an automatic weapon ends after its shots.
 pub fn fired(s: &mut State, i: usize) {
@@ -548,6 +743,15 @@ pub fn fired(s: &mut State, i: usize) {
     f.mind.burst = f.mind.burst.saturating_sub(1);
     if !w.automatic || f.mind.burst == 0 {
         f.trigger = false;
+    }
+}
+
+/// A bot was harmed by the ring: it thinks again soon, to get out of it.
+pub fn hurt_by_storm(s: &mut State, i: usize) {
+    let now = s.t;
+    if s.fig[i].bot && s.fig[i].alive {
+        let f = &mut s.fig[i];
+        f.mind.think_at = f.mind.think_at.min(now + 120);
     }
 }
 

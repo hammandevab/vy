@@ -282,8 +282,22 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
         let mut dice = Dice(500 + u64::from(map));
         let the_map = slow.the_map();
         let ground = slow.ground();
+        // (Arena 7: on a map where everyone is on their own the players
+        // head for the places of its ways, which go up the stairs of its
+        // houses; the lattice does not hold so large a map.)
+        let alone = the_map.plays(mode::LAST);
         let mut nav = nav::Nav::new();
-        nav.build(the_map);
+        if !alone {
+            nav.build(the_map);
+        }
+        let place = |k: usize| {
+            if alone {
+                let a = the_map.ways.at[k % the_map.ways.len()];
+                (a.0, a.1)
+            } else {
+                the_map.spot(k)
+            }
+        };
         let mut shadow = [Body::REST; SLOTS];
         let mut want = [Want::NOTHING; SLOTS];
         for i in 0..SLOTS {
@@ -339,12 +353,19 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                 let seq = seq[k];
                 let f = &slow.fig[i];
                 let p = f.body(now).p;
-                let spots = the_map.spot_count();
-                if dice.one_in(60) || geo::dist2(p, the_map.spot(goal[k])) < i64::from(2 * M).pow(2)
-                {
+                let spots = if alone {
+                    the_map.ways.len()
+                } else {
+                    the_map.spot_count()
+                };
+                if dice.one_in(60) || geo::dist2(p, place(goal[k])) < i64::from(2 * M).pow(2) {
                     goal[k] = dice.below(spots as u64) as usize;
                 }
-                let q = nav.toward(p, goal[k], 3).unwrap_or(the_map.spot(goal[k]));
+                let q = if alone {
+                    place(goal[k])
+                } else {
+                    nav.toward(p, goal[k], 3).unwrap_or(place(goal[k]))
+                };
                 let yaw = trig::yaw_of(i64::from(q.0 - p.0), i64::from(q.1 - p.1));
                 let dir = ((yaw >> 8) as i64 + dice.between(-12, 12)) as u8;
                 let input = match dice.below(12) {
@@ -449,8 +470,15 @@ fn review_a_jump_is_none_in_the_freeze_when_out_or_in_the_air() {
                 (-3..=3).all(|dy| ground.support((p.0 + dx * M / 4, p.1 + dy * M / 4), 3 * M) == 0)
             })
         };
-        let home = (0..5)
-            .map(|k| m.spawn(side, k))
+        // (Arena 7: where everyone is on their own, the places they wake.)
+        let home = (0..m.wake.len().max(5))
+            .map(|k| {
+                if m.plays(mode::LAST) {
+                    (m.wake[k % m.wake.len()].0, m.wake[k % m.wake.len()].1)
+                } else {
+                    m.spawn(side, k)
+                }
+            })
             .find(|&p| flat(p))
             .expect("a place on level ground");
         let yaw = s.fig[me].yaw;
@@ -1417,7 +1445,7 @@ fn review_0054_any_setup_bytes_make_a_room_of_one_game_on_its_own_maps() {
         for map_b in 0..=255u8 {
             for (bots, flags) in [(0u8, 0u8), (1, 1), (2, 2), (3, 3), (255, 255), (7, 0xFC)] {
                 let s = wire::setup_of(&[mode_b, map_b, bots, flags]);
-                assert!(s.mode == mode::OUT || s.mode == mode::ZONES);
+                assert!(s.mode == mode::OUT || s.mode == mode::ZONES || s.mode == mode::LAST);
                 assert!(s.map == ANY_MAP || maps::get(s.map).plays(s.mode), "{s:?}");
                 assert!(s.bots <= 2);
                 assert_eq!(s.clean(), s);
