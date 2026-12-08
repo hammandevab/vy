@@ -7,13 +7,16 @@
 //! room, with the mouse free, the same settings are in the pause menu,
 //! with the way out of the room and, for the room's host, what the room
 //! plays. The settings and the name are kept between visits when the
-//! page may keep anything (capability `storage`).
+//! page may keep anything (capability `storage`). From either menu the
+//! player sets what each key and button does ([`crate::keys`]).
 
+use crate::keys::{self, act, Keys};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use arena_rules::maps::MAPS;
+use arena_rules::maps::{self, MAPS};
 use arena_rules::{mode, Setup, ANY_MAP};
+use vy_sdk::event::key;
 use vy_sdk::prelude::*;
 use vy_sdk::ui::{Button, Checkbox, Input, Label, Palette, RadioGroup, Slider, TextBox, Theme};
 use vy_sdk::{state_get, state_put};
@@ -27,7 +30,7 @@ const VOLUME_FIRST: i32 = 80;
 
 /// The key the settings are kept under, and the version of their layout.
 const KEPT: &str = "arena";
-const KEPT_VERSION: u8 = 1;
+const KEPT_VERSION: u8 = 2;
 
 /// What the player did in a menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +72,8 @@ pub struct Places {
     mode: Rect,
     map: Rect,
     bots: Rect,
+    takeover: Rect,
+    controls: Rect,
     play: Rect,
     room: Rect,
     resume: Rect,
@@ -89,8 +94,10 @@ pub struct Menu {
     name: TextBox,
     code: TextBox,
     mode: RadioGroup,
-    map: RadioGroup,
+    /// The maps of each game, each in turn first.
+    maps: [RadioGroup; 2],
     bots: RadioGroup,
+    takeover: Checkbox,
     sense: Slider,
     volume: Slider,
     invert: Checkbox,
@@ -99,6 +106,15 @@ pub struct Menu {
     resume: Button,
     leave: Button,
     apply: Button,
+    controls: Button,
+    /// What each key does; the page reads them.
+    pub keys: Keys,
+    /// The page of the keys is up, and the place waiting for a key, if
+    /// one is: an act and which of its two.
+    editing: bool,
+    waiting: Option<(usize, usize)>,
+    reset: Button,
+    done: Button,
     /// What was last kept, so that it is kept again only when it changed.
     kept: Vec<u8>,
 }
@@ -121,36 +137,54 @@ pub fn room_code(typed: &str) -> String {
         .collect()
 }
 
-/// The setup three choices make: the game (0 out, 1 zones), the map (0
-/// for each in turn, then the maps) and the bots (0 none, then easy,
-/// as most people, hard).
-pub fn setup_of(game: usize, map: usize, bots: usize) -> Setup {
-    Setup {
-        mode: if game == 1 { mode::ZONES } else { mode::OUT },
-        map: match map {
-            0 => ANY_MAP,
-            k => (k - 1).min(MAPS.len() - 1) as u8,
-        },
-        bots: (bots.clamp(1, 3) - 1) as u8,
-        fill: bots > 0,
+/// The game of choice `game` (0 out, 1 zones).
+fn game_of(game: usize) -> u8 {
+    if game == 1 {
+        mode::ZONES
+    } else {
+        mode::OUT
     }
 }
 
-/// The three choices that make `setup` ([`setup_of`]); a room without
-/// bots shows none whatever level it has.
-pub fn chosen(setup: Setup) -> (usize, usize, usize) {
-    (
-        usize::from(setup.mode == mode::ZONES),
-        if setup.map == ANY_MAP {
-            0
-        } else {
-            (usize::from(setup.map) + 1).min(MAPS.len())
+/// The maps of choice `game`, in order.
+pub fn maps_of(game: usize) -> Vec<u8> {
+    maps::for_game(game_of(game)).collect()
+}
+
+/// The setup the choices make: the game (0 out, 1 zones), the map (0 for
+/// each in turn, then the maps of that game), the bots (0 none, then
+/// easy, as most people, hard), and whether one who is out may take over
+/// a bot.
+pub fn setup_of(game: usize, map: usize, bots: usize, takeover: bool) -> Setup {
+    let list = maps_of(game);
+    Setup {
+        mode: game_of(game),
+        map: match map {
+            0 => ANY_MAP,
+            k => list[(k - 1).min(list.len() - 1)],
         },
+        bots: (bots.clamp(1, 3) - 1) as u8,
+        fill: bots > 0,
+        takeover,
+    }
+}
+
+/// The choices that make `setup` ([`setup_of`]); a room without bots
+/// shows none whatever level it has.
+pub fn chosen(setup: Setup) -> (usize, usize, usize, bool) {
+    let game = usize::from(setup.mode == mode::ZONES);
+    (
+        game,
+        maps_of(game)
+            .iter()
+            .position(|&m| m == setup.map)
+            .map_or(0, |k| k + 1),
         if setup.fill {
             usize::from(setup.bots.min(2)) + 1
         } else {
             0
         },
+        setup.takeover,
     )
 }
 
@@ -174,8 +208,12 @@ impl Menu {
             name: TextBox::new(-1).with_max_len(12).with_text(name),
             code: TextBox::new(-2).with_max_len(8),
             mode: RadioGroup::new(-10, 2, 0),
-            map: RadioGroup::new(-20, 1 + MAPS.len(), 0),
+            maps: [
+                RadioGroup::new(-20, 1 + maps_of(0).len(), 0),
+                RadioGroup::new(-60, 1 + maps_of(1).len(), 0),
+            ],
             bots: RadioGroup::new(-30, 4, 2),
+            takeover: Checkbox::new(-43, true),
             sense: Slider::new(-40, 1, 100, SENSE_FIRST),
             volume: Slider::new(-41, 0, 100, VOLUME_FIRST).with_step(5),
             invert: Checkbox::new(-42, false),
@@ -184,10 +222,21 @@ impl Menu {
             resume: Button::new(-5),
             leave: Button::secondary(-6),
             apply: Button::secondary(-7),
+            controls: Button::secondary(-8),
+            keys: Keys::load(),
+            editing: false,
+            waiting: None,
+            reset: Button::secondary(-11),
+            done: Button::new(-12),
             kept: Vec::new(),
         };
         menu.load();
         Ok(menu)
+    }
+
+    /// The radio group of the maps of the game chosen.
+    fn map(&self) -> &RadioGroup {
+        &self.maps[self.mode.selected.min(1)]
     }
 
     /// The player's name, as typed; the room keeps what a name may be.
@@ -216,13 +265,43 @@ impl Menu {
     /// What a room of the player's own is to play: the game, the map
     /// and the bots chosen.
     pub fn setup(&self) -> Setup {
-        setup_of(self.mode.selected, self.map.selected, self.bots.selected)
+        setup_of(
+            self.mode.selected,
+            self.map().selected,
+            self.bots.selected,
+            self.takeover.checked,
+        )
     }
 
     /// Show `setup` as what is chosen: what the room plays, when the
     /// pause menu opens.
     pub fn show_setup(&mut self, setup: Setup) {
-        (self.mode.selected, self.map.selected, self.bots.selected) = chosen(setup);
+        let (game, map, bots, takeover) = chosen(setup);
+        self.mode.selected = game;
+        self.maps[game].selected = map;
+        self.bots.selected = bots;
+        self.takeover.checked = takeover;
+    }
+
+    /// Whether a key or button is waited for, to be set.
+    pub fn waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// The key or button `code` went down while the menu is up: what the
+    /// place waited for is set to it; Escape lets it be, Delete and
+    /// Backspace empty it. False when nothing was waited for.
+    pub fn press(&mut self, code: i32) -> bool {
+        let Some((a, j)) = self.waiting.take() else {
+            return false;
+        };
+        match code {
+            key::ESCAPE => {}
+            key::DELETE | key::BACKSPACE => self.keys.bind(a, j, keys::NONE),
+            c => self.keys.bind(a, j, c),
+        }
+        self.keys.keep();
+        true
     }
 
     /// Turning for a step of the mouse ([`sense_of`]).
@@ -252,7 +331,7 @@ impl Menu {
 
     /// Whether the player is writing in one of the fields.
     pub fn writing(&self) -> bool {
-        self.name.focused() || self.code.focused()
+        self.name.focused() || self.code.focused() || self.waiting.is_some()
     }
 
     fn blob(&self) -> Vec<u8> {
@@ -262,8 +341,10 @@ impl Menu {
             self.volume.value() as u8,
             u8::from(self.invert.checked),
             self.mode.selected as u8,
-            self.map.selected as u8,
+            self.maps[0].selected as u8,
+            self.maps[1].selected as u8,
             self.bots.selected as u8,
+            u8::from(self.takeover.checked),
         ];
         let name = self.name.text().as_bytes();
         b.push(name.len().min(48) as u8);
@@ -278,17 +359,27 @@ impl Menu {
             return;
         };
         let b = &b[..n.min(64)];
-        if b.len() < 8 || b[0] != KEPT_VERSION {
-            return;
-        }
+        // What was kept in the first layout is taken up but the map: the
+        // maps were counted otherwise then.
+        let name_at = match b.first() {
+            Some(1) if b.len() >= 8 => 7,
+            Some(&KEPT_VERSION) if b.len() >= 10 => 9,
+            _ => return,
+        };
         self.sense.set_value(i32::from(b[1]).clamp(1, 100));
         self.volume.set_value(i32::from(b[2]).clamp(0, 100));
         self.invert.checked = b[3] != 0;
         self.mode.selected = usize::from(b[4]).min(1);
-        self.map.selected = usize::from(b[5]).min(MAPS.len());
-        self.bots.selected = usize::from(b[6]).min(3);
-        let len = usize::from(b[7]).min(b.len() - 8);
-        if let Ok(name) = core::str::from_utf8(&b[8..8 + len]) {
+        if name_at == 9 {
+            self.maps[0].selected = usize::from(b[5]).min(self.maps[0].len() - 1);
+            self.maps[1].selected = usize::from(b[6]).min(self.maps[1].len() - 1);
+            self.bots.selected = usize::from(b[7]).min(3);
+            self.takeover.checked = b[8] != 0;
+        } else {
+            self.bots.selected = usize::from(b[6]).min(3);
+        }
+        let len = usize::from(b[name_at]).min(b.len() - name_at - 1);
+        if let Ok(name) = core::str::from_utf8(&b[name_at + 1..name_at + 1 + len]) {
             if !name.trim().is_empty() {
                 self.name.set_text(name);
             }
@@ -310,7 +401,7 @@ impl Menu {
     pub fn places(&self, ww: f32, wh: f32, shown: Shown) -> Places {
         let start = shown == Shown::Start;
         let pw = (ww - 24.0).clamp(300.0, 940.0);
-        let ph = (wh - 24.0).clamp(300.0, if start { 540.0 } else { 470.0 });
+        let ph = (wh - 24.0).clamp(300.0, if start { 560.0 } else { 540.0 });
         let panel = Rect::new((ww - pw) / 2.0, (wh - ph) / 2.0, pw, ph);
         let pad = 20.0;
         let gap = 18.0;
@@ -322,6 +413,7 @@ impl Menu {
         // Inside a column: a title, then rows.
         let row = |c: Rect, y: f32, h: f32| Rect::new(c.x + 12.0, c.y + y, c.w - 24.0, h);
         let radio = 26.0;
+        let maps = self.map().len() as f32;
         let (a, b, c) = (cols[0], cols[1], cols[2]);
         let mut p = Places {
             panel,
@@ -330,8 +422,22 @@ impl Menu {
             sense: row(c, 62.0, 30.0),
             volume: row(c, 124.0, 30.0),
             invert: row(c, 166.0, 26.0),
+            controls: row(c, 206.0, 38.0),
             keys: Rect::new(panel.x + pad, panel.y + ph - 66.0, pw - 2.0 * pad, 56.0),
             ..Places::default()
+        };
+        // The room's choices: the game, the maps of that game beside the
+        // bots, and under them whether a bot may be taken over.
+        let choices = |p: &mut Places, y: f32| {
+            p.map = row(b, y, maps * radio);
+            p.map.w = (b.w - 24.0) * 0.56 - 6.0;
+            p.bots = Rect::new(
+                p.map.x + p.map.w + 6.0,
+                b.y + y,
+                (b.w - 24.0) * 0.44,
+                4.0 * radio,
+            );
+            p.takeover = row(b, y + maps.max(4.0) * radio + 8.0, 26.0);
         };
         if start {
             p.name_label = row(a, 40.0, 18.0);
@@ -340,34 +446,45 @@ impl Menu {
             p.play = row(a, ch - 58.0, 46.0);
             p.code_label = row(b, 40.0, 18.0);
             p.code = row(b, 60.0, 34.0);
-            p.map = row(b, 130.0, (1 + MAPS.len()) as f32 * radio);
-            p.map.w = (b.w - 24.0) * 0.56 - 6.0;
-            p.bots = Rect::new(
-                p.map.x + p.map.w + 6.0,
-                b.y + 130.0,
-                (b.w - 24.0) * 0.44,
-                4.0 * radio,
-            );
+            choices(&mut p, 130.0);
             p.room = row(b, ch - 58.0, 46.0);
         } else {
             p.resume = row(a, 44.0, 46.0);
             p.leave = row(a, 100.0, 38.0);
             p.mode = row(b, 62.0, 2.0 * radio);
-            p.map = row(
-                b,
-                62.0 + 2.0 * radio + 10.0,
-                (1 + MAPS.len()) as f32 * radio,
-            );
-            p.map.w = (b.w - 24.0) * 0.56 - 6.0;
-            p.bots = Rect::new(
-                p.map.x + p.map.w + 6.0,
-                b.y + 62.0 + 2.0 * radio + 10.0,
-                (b.w - 24.0) * 0.44,
-                4.0 * radio,
-            );
+            choices(&mut p, 62.0 + 2.0 * radio + 10.0);
             p.apply = row(b, ch - 50.0, 38.0);
         }
         p
+    }
+
+    /// Where the page of the keys has each act's two places, and its two
+    /// buttons, in `p`'s panel.
+    fn key_places(p: &Places) -> ([[Rect; 2]; keys::act::ACTS], Rect, Rect) {
+        let panel = p.panel;
+        let half = act::ACTS.div_ceil(2);
+        let pad = 24.0;
+        let cw = (panel.w - 3.0 * pad) / 2.0;
+        let top = panel.y + 66.0;
+        let room = panel.h - 66.0 - 110.0;
+        let rh = (room / half as f32).min(30.0);
+        let mut boxes = [[Rect::default(); 2]; act::ACTS];
+        for (a, place) in boxes.iter_mut().enumerate() {
+            let x = panel.x + pad + (a / half) as f32 * (cw + pad);
+            let y = top + (a % half) as f32 * rh;
+            let kw = (cw * 0.62 - 8.0) / 2.0;
+            let kx = x + cw * 0.38;
+            place[0] = Rect::new(kx, y + 2.0, kw, rh - 4.0);
+            place[1] = Rect::new(kx + kw + 8.0, y + 2.0, kw, rh - 4.0);
+        }
+        let by = panel.y + panel.h - 96.0;
+        let bw = 200.0f32.min((panel.w - 3.0 * pad) / 2.0);
+        let mid = panel.x + panel.w / 2.0;
+        (
+            boxes,
+            Rect::new(mid - bw - pad / 2.0, by, bw, 40.0),
+            Rect::new(mid + pad / 2.0, by, bw, 40.0),
+        )
     }
 
     /// Whether `(x, y)` is in the menu's panel.
@@ -377,8 +494,13 @@ impl Menu {
 
     /// Hand `event` to the menu; what the player did with it.
     pub fn event(&mut self, ui: &mut Input<'_>, p: &Places, shown: Shown) -> Act {
+        if self.editing {
+            self.keys_event(ui, p);
+            return Act::Nothing;
+        }
         let t = &self.theme;
         let mut act = Act::Nothing;
+        let game = self.mode.selected.min(1);
         match shown {
             Shown::Start => {
                 if self.name.event(ui, p.name, t).activated() {
@@ -388,8 +510,9 @@ impl Menu {
                     act = Act::Room;
                 }
                 self.mode.event(ui, p.mode, t);
-                self.map.event(ui, p.map, t);
+                self.maps[game].event(ui, p.map, t);
                 self.bots.event(ui, p.bots, t);
+                self.takeover.event(ui, p.takeover, t);
                 if self.play.event(ui, p.play, t).activated() {
                     act = Act::Play;
                 }
@@ -406,8 +529,9 @@ impl Menu {
                 }
                 if host {
                     self.mode.event(ui, p.mode, t);
-                    self.map.event(ui, p.map, t);
+                    self.maps[game].event(ui, p.map, t);
                     self.bots.event(ui, p.bots, t);
+                    self.takeover.event(ui, p.takeover, t);
                     if self.apply.event(ui, p.apply, t).activated() {
                         act = Act::SetUp;
                     }
@@ -417,7 +541,50 @@ impl Menu {
         self.sense.event(ui, p.sense, t);
         self.volume.event(ui, p.volume, t);
         self.invert.event(ui, p.invert, t);
+        if self.controls.event(ui, p.controls, t).activated() {
+            self.editing = true;
+            self.waiting = None;
+        }
         act
+    }
+
+    /// An event on the page of the keys: a click on a place waits for a
+    /// key or button for it; a click while one waits is that button.
+    fn keys_event(&mut self, ui: &mut Input<'_>, p: &Places) {
+        let (boxes, reset, done) = Self::key_places(p);
+        if let Event::PointerDown { x, y, button, .. } = ui.event() {
+            if self.waiting.is_some() {
+                self.press(keys::MOUSE + button);
+                ui.take();
+                return;
+            }
+            for (a, place) in boxes.iter().enumerate() {
+                for (j, r) in place.iter().enumerate() {
+                    if r.contains(x, y) {
+                        self.waiting = Some((a, j));
+                        ui.take();
+                        return;
+                    }
+                }
+            }
+        }
+        let t = &self.theme;
+        if self.reset.event(ui, reset, t).activated() {
+            self.keys.reset();
+            self.keys.keep();
+        }
+        if self.done.event(ui, done, t).activated() {
+            self.editing = false;
+            self.waiting = None;
+        }
+    }
+
+    /// Close the page of the keys, if it is up: Escape there.
+    pub fn close_keys(&mut self) -> bool {
+        let was = self.editing;
+        self.editing = false;
+        self.waiting = None;
+        was
     }
 
     /// Draw the menu. `said` is a line for the player (why the page is
@@ -434,6 +601,9 @@ impl Menu {
         plays: Setup,
         no_lock: bool,
     ) -> Result<(), VyError> {
+        if self.editing {
+            return self.draw_keys(f, p);
+        }
         let t = &self.theme;
         f.rect(p.panel, 0.0, PANEL)?;
         for c in p.cols {
@@ -443,18 +613,20 @@ impl Menu {
             f.text(c.x + 12.0, c.y + 10.0, 0.0, self.title, text)
         };
         let label = |f: &mut Frame, r: Rect, text: &str| f.text(r.x, r.y, 0.0, self.label, text);
-        let maps: Vec<&str> = core::iter::once("Alla banor")
-            .chain(MAPS.iter().map(|m| m.name))
+        let game = self.mode.selected.min(1);
+        let maps: Vec<&str> = core::iter::once("Alla i tur")
+            .chain(maps_of(game).iter().map(|&k| MAPS[usize::from(k)].name))
             .collect();
         let bots = ["Inga", "Lätta", "Medel", "Svåra"];
         let games = ["Utslagning", "Zoner"];
         // What the chosen game is, in a few lines.
-        let about = if self.mode.selected == 1 {
-            "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Ett lag som slås ut har förlorat rundan."
+        let about = if game == 1 {
+            "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Ett lag som slås ut har förlorat rundan. Egna, större banor."
         } else {
             "Två lag om fem. Laget som slår ut det andra vinner rundan."
         };
         let (a, b, c) = (p.cols[0], p.cols[1], p.cols[2]);
+        let take = "Den som är ute får ta över en bot";
         match shown {
             Shown::Start => {
                 f.text_centred(p.title, self.head, "Arena")?;
@@ -477,9 +649,10 @@ impl Menu {
                 self.code
                     .draw(f, p.code, t, Label::hidden("Rumskod"), "t.ex. KATT")?;
                 label(f, Rect::new(p.map.x, p.map.y - 22.0, 0.0, 0.0), "Bana")?;
-                self.map.draw(f, p.map, t, &maps)?;
+                self.maps[game].draw(f, p.map, t, &maps)?;
                 label(f, Rect::new(p.bots.x, p.bots.y - 22.0, 0.0, 0.0), "Bottar")?;
                 self.bots.draw(f, p.bots, t, &bots)?;
+                self.takeover.draw(f, p.takeover, t, take)?;
                 self.room.draw(f, p.room, t, "Gå med eller skapa")?;
             }
             Shown::Pause { host } => {
@@ -506,8 +679,9 @@ impl Menu {
                 head(f, b, "Rummet spelar")?;
                 if host {
                     self.mode.draw(f, p.mode, t, &games)?;
-                    self.map.draw(f, p.map, t, &maps)?;
+                    self.maps[game].draw(f, p.map, t, &maps)?;
                     self.bots.draw(f, p.bots, t, &bots)?;
+                    self.takeover.draw(f, p.takeover, t, take)?;
                     self.apply.draw(f, p.apply, t, "Byt (ny match)")?;
                 } else {
                     let lines = [
@@ -515,7 +689,7 @@ impl Menu {
                         format!(
                             "Bana: {}",
                             if plays.map == ANY_MAP {
-                                maps[0]
+                                "Alla i tur"
                             } else {
                                 MAPS[usize::from(plays.map) % MAPS.len()].name
                             }
@@ -528,6 +702,10 @@ impl Menu {
                                 bots[0]
                             }
                         ),
+                        format!(
+                            "Ta över bottar: {}",
+                            if plays.takeover { "ja" } else { "nej" }
+                        ),
                         String::from("Värden bestämmer."),
                     ];
                     for (k, line) in lines.iter().enumerate() {
@@ -535,7 +713,7 @@ impl Menu {
                             b.x + 12.0,
                             b.y + 46.0 + k as f32 * 24.0,
                             b.w - 24.0,
-                            if k < 3 { self.theme.text } else { self.dim },
+                            if k < 4 { self.theme.text } else { self.dim },
                             line,
                         )?;
                     }
@@ -556,18 +734,50 @@ impl Menu {
         )?;
         self.volume.draw(f, p.volume, t, "Ljudstyrka")?;
         self.invert.draw(f, p.invert, t, "Omvänd mus")?;
-        // The keys, and what the page has to say.
-        let keys: [&str; 3] = if no_lock {
+        self.controls
+            .draw(f, p.controls, t, "Tangenter och knappar …")?;
+        // The keys, as they are set, and what the page has to say.
+        let k = &self.keys;
+        let keys: [String; 3] = if no_lock {
             [
-                "Musen kan inte låsas här: piltangenterna vrider och F skjuter.",
-                "W A S D går · mellanslag hoppar · C duckar · Skift smyger · R laddar · B köper",
-                "4 5 6 granater · Tab ställningen · Escape pausar",
+                String::from("Musen kan inte låsas här: piltangenterna vrider."),
+                format!(
+                    "{} {} {} {} går · {} hoppar · {} duckar · {} smyger · {} skjuter",
+                    k.first(act::FORWARD),
+                    k.first(act::LEFT),
+                    k.first(act::BACK),
+                    k.first(act::RIGHT),
+                    k.first(act::JUMP),
+                    k.first(act::DUCK),
+                    k.first(act::WALK),
+                    k.first(act::FIRE)
+                ),
+                format!(
+                    "{} köper · {} ställningen · Escape pausar",
+                    k.first(act::SHOP),
+                    k.first(act::SCORES)
+                ),
             ]
         } else {
             [
-                "Musen vrider, vänster knapp skjuter eller kastar, höger siktar.",
-                "W A S D går · mellanslag hoppar · Ctrl duckar · Skift smyger · R laddar · B köper",
-                "1 2 3 vapen · 4 5 6 granater · Tab ställningen · Escape släpper musen",
+                String::from("Musen vrider. Håll in för att kasta längre."),
+                format!(
+                    "{} {} {} {} går · {} hoppar · {} duckar · {} smyger · {} laddar · {} köper",
+                    k.first(act::FORWARD),
+                    k.first(act::LEFT),
+                    k.first(act::BACK),
+                    k.first(act::RIGHT),
+                    k.first(act::JUMP),
+                    k.first(act::DUCK),
+                    k.first(act::WALK),
+                    k.first(act::RELOAD),
+                    k.first(act::SHOP)
+                ),
+                format!(
+                    "{} tar över en bot · {} ställningen · Escape pausar och ger musen",
+                    k.first(act::USE),
+                    k.first(act::SCORES)
+                ),
             ]
         };
         let said_h = if said.is_empty() { 0.0 } else { 20.0 };
@@ -595,6 +805,62 @@ impl Menu {
         }
         Ok(())
     }
+
+    /// The page of the keys: each act, with its two places.
+    fn draw_keys(&mut self, f: &mut Frame, p: &Places) -> Result<(), VyError> {
+        let t = &self.theme;
+        f.rect(p.panel, 0.0, PANEL)?;
+        f.text_centred(
+            Rect::new(p.panel.x, p.panel.y + 16.0, p.panel.w, 30.0),
+            self.title,
+            "Tangenter och knappar",
+        )?;
+        let (boxes, reset, done) = Self::key_places(p);
+        for (a, place) in boxes.iter().enumerate() {
+            let name_x = p.panel.x
+                + 24.0
+                + if a >= act::ACTS.div_ceil(2) {
+                    (p.panel.w - 72.0) / 2.0 + 24.0
+                } else {
+                    0.0
+                };
+            f.text(name_x, place[0].y + 4.0, 0.0, self.label, keys::NAMES[a])?;
+            for (j, r) in place.iter().enumerate() {
+                let waits = self.waiting == Some((a, j));
+                f.rect(
+                    *r,
+                    0.0,
+                    if waits {
+                        Color::rgb(0x3A, 0x4C, 0x70)
+                    } else {
+                        CARD
+                    },
+                )?;
+                let text = if waits {
+                    String::from("tryck …")
+                } else {
+                    keys::key_name(self.keys.set[a][j])
+                };
+                f.text_centred(
+                    Rect::new(r.x, r.y + (r.h - 18.0) / 2.0, r.w, 18.0),
+                    if self.keys.set[a][j] == keys::NONE && !waits {
+                        self.dim
+                    } else {
+                        t.text
+                    },
+                    &text,
+                )?;
+            }
+        }
+        self.reset.draw(f, reset, t, "Som från början")?;
+        self.done.draw(f, done, t, "Klar")?;
+        f.text_centred(
+            Rect::new(p.panel.x, reset.y + 48.0, p.panel.w, 18.0),
+            self.dim,
+            "Klicka på en ruta och tryck en tangent eller musknapp. Delete tömmer rutan, Escape låter den vara.",
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -612,31 +878,37 @@ mod tests {
     }
 
     /// Every choice in the menu is a setup the rules take as it is, and
-    /// shows as the same choice again.
+    /// shows as the same choice again; each game's maps are its own.
     #[test]
     fn the_choices_make_a_setup_and_a_setup_shows_as_the_choices() {
         for game in 0..2 {
-            for map in 0..=MAPS.len() {
+            for map in 0..=maps_of(game).len() {
                 for bots in 0..4 {
-                    let setup = setup_of(game, map, bots);
-                    assert_eq!(setup, setup.clean(), "{game} {map} {bots}");
-                    // Without bots their level is not a choice.
-                    let back = chosen(setup);
-                    assert_eq!(back, (game, map, bots), "{setup:?}");
+                    for takeover in [false, true] {
+                        let setup = setup_of(game, map, bots, takeover);
+                        assert_eq!(setup, setup.clean(), "{game} {map} {bots}");
+                        if setup.map != ANY_MAP {
+                            assert!(MAPS[usize::from(setup.map)].plays(setup.mode));
+                        }
+                        // Without bots their level is not a choice.
+                        let back = chosen(setup);
+                        assert_eq!(back, (game, map, bots, takeover), "{setup:?}");
+                    }
                 }
             }
         }
-        assert_eq!(setup_of(1, 0, 2).mode, mode::ZONES);
+        assert_eq!(setup_of(1, 0, 2, true).mode, mode::ZONES);
         assert_eq!(
-            setup_of(0, 0, 0),
+            setup_of(0, 0, 0, true),
             Setup {
                 fill: false,
                 bots: 0,
                 ..Setup::DEFAULT
             }
         );
-        assert_eq!(setup_of(0, 0, 2), Setup::DEFAULT);
-        assert_eq!(chosen(Setup::DEFAULT), (0, 0, 2));
+        assert_eq!(setup_of(0, 0, 2, true), Setup::DEFAULT);
+        assert_eq!(chosen(Setup::DEFAULT), (0, 0, 2, true));
+        assert!(maps_of(1).len() >= 2 && maps_of(0).len() >= 4);
     }
 
     /// The slider's steps go from the least turning to the most, each

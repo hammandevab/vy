@@ -226,6 +226,10 @@ pub fn join_is_open(buf: &[u8]) -> bool {
 }
 
 /// Write a question: where the player looks, then the inputs.
+/// The pitch of a question from a page that does not know yet which way
+/// its figure looks: it says no aim, and the room keeps the figure's.
+pub const NO_AIM: i16 = i16::MIN;
+
 pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
     let mut w = Out::new(out);
     w.u8(VERSION);
@@ -393,7 +397,9 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
         };
         apply(input);
     }
-    apply(Input::Aim { yaw, pitch });
+    if pitch != NO_AIM {
+        apply(Input::Aim { yaw, pitch });
+    }
     r.done()
 }
 
@@ -414,6 +420,8 @@ pub struct FigureView {
     pub dmg_round: u16,
     pub dmg_match: u16,
     pub mvps: u8,
+    /// Those it put out this round.
+    pub kills_round: u8,
     pub primary: u8,
     pub secondary: u8,
     pub hand: u8,
@@ -437,6 +445,7 @@ impl FigureView {
         dmg_round: 0,
         dmg_match: 0,
         mvps: 0,
+        kills_round: 0,
         primary: crate::weapons::NONE,
         secondary: crate::weapons::NONE,
         hand: 2,
@@ -686,6 +695,7 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.u16(f.dmg_round);
         w.u16(f.dmg_match);
         w.u8(f.mvps);
+        w.u8(f.kills_round);
         w.u8(f.primary);
         w.u8(f.secondary);
         w.u8(f.hand);
@@ -807,6 +817,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         f.dmg_round = r.u16()?;
         f.dmg_match = r.u16()?;
         f.mvps = r.u8()?;
+        f.kills_round = r.u8()?;
         f.primary = r.u8()?;
         f.secondary = r.u8()?;
         f.hand = r.u8()?;

@@ -8,6 +8,22 @@ use arena_rules::geo::M;
 use arena_rules::wire;
 use arena_rules::{trig, want_of, weapons, Input, Phase, State, FREEZE};
 
+/// Turn the player to look along the yard where it begins (north, yaw
+/// 0): the trials that walk do it there, where nothing is in the way. (A
+/// figure faces the other end of the map when a round begins, and on the
+/// harbour a row of containers stands three metres ahead.)
+fn along_the_yard(c: &mut Client) {
+    c.turn(-c.yaw, 0.0);
+}
+
+/// The map a room opened with `seed` was on when there were three maps.
+fn first_map(seed: u64) -> u8 {
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) % 3) as u8
+}
+
 /// A room with the client's player in it, and a way to carry a question
 /// to it and its answer back.
 struct Net {
@@ -23,6 +39,9 @@ impl Net {
     fn new(seed: u64) -> Net {
         let mut room = State::new();
         room.open(seed);
+        // On the map the room opened on by this seed when there were the
+        // first three maps only: the trials here were made on them.
+        room.map = first_map(seed);
         let slot = room.join(b"Prov").unwrap();
         Net {
             room,
@@ -277,6 +296,7 @@ fn what_happens_is_to_be_heard() {
     let mut c = Client::new();
     let mut now = 10_000;
     now = net.round_trip(&mut c, now);
+    along_the_yard(&mut c);
     let mut heard: Vec<Cue> = Vec::new();
     let mut placed = now;
     // Through the freeze and into the round: forward once it begins,
@@ -360,6 +380,7 @@ fn the_page_knows_how_each_figure_moves() {
         now = net.round_trip(&mut c, now);
     }
     let me = net.slot;
+    along_the_yard(&mut c);
     c.place(now, 0.0);
     assert!(c.pace[me].speed() < 0.01);
     let stride = c.pace[me].stride;
@@ -940,6 +961,7 @@ fn a_grenade_in_the_air_is_followed_as_the_room_flies_it() {
             t,
             yaw,
             pitch: 2_500,
+            force: 0,
         },
     );
     now = net.round_trip(&mut c, now + 16);
@@ -1030,6 +1052,7 @@ fn an_answer_puts_a_grenade_in_the_air_where_the_room_has_it() {
             t,
             yaw,
             pitch: 2_500,
+            force: 0,
         },
     );
     now = net.round_trip(&mut c, now + 16);
@@ -1205,6 +1228,7 @@ fn review_0051_steps_come_with_the_feet_and_not_with_the_frames() {
         let mut net = Net::new(3);
         let mut c = Client::new();
         let mut now = into_the_round(&mut net, &mut c);
+        along_the_yard(&mut c);
         let (start, mut asked) = (now, now);
         let mut mine = Vec::new();
         while now - start < 3_000 {
@@ -2136,14 +2160,23 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     mock::with(|h| h.lock_refusal = 0);
     t.click(W / 2.0, H / 2.0);
     assert!(t.locked);
-    // The shop lets the mouse go without a pause; Escape shuts it.
+    // The shop keeps the mouse: it is worked with a pointer of the page's
+    // own, and its key shuts it again. Nothing in it asks for a click to
+    // play on.
     t.key(crate::KEY_B);
-    assert!(t.page.shop && !t.locked && !t.page.paused);
+    assert!(t.page.shop && t.locked && !t.page.paused);
+    t.key(crate::KEY_B);
+    assert!(!t.page.shop && t.locked && t.page.menu_shown().is_none());
+    // Escape with the shop open is the client's too: the pause menu, and
+    // the shop is shut.
+    t.key(crate::KEY_B);
+    t.escape_from_lock();
+    assert!(t.page.paused && !t.page.shop);
     t.escape();
-    assert!(!t.page.shop && t.page.menu_shown().is_none());
-    // Escape with the mouse free is the page's: the pause menu, and from
-    // it out of the room, to the start menu; the room is told.
-    t.escape();
+    assert!(t.page.menu_shown().is_none() && t.locked);
+    // From the pause menu out of the room, to the start menu; the room
+    // is told.
+    t.escape_from_lock();
     assert!(t.page.paused);
     t.page.leave(t.now);
     t.serve();
@@ -2186,6 +2219,7 @@ fn review_0052_what_is_kept_is_taken_up_and_rubbish_in_the_store_is_not() {
         map: 2,
         bots: 2,
         fill: true,
+        takeover: true,
     });
     let (sense, setup) = (t.page.menu.sense_shown(), t.page.menu.setup());
     t.page.menu.keep();
@@ -2269,6 +2303,14 @@ fn review_0052_the_settings_do_what_they_say() {
         let mut t = Table::kept(44, volume, false);
         assert_eq!(t.page.menu.volume(), f32::from(volume) / 100.0);
         t.enter_a_room();
+        // (Once every sound is made: the models of the room's map come
+        // first, and it may not be the one the page began with.)
+        for _ in 0..200 {
+            if t.page.sounds_made >= crate::sound::cue::COUNT {
+                break;
+            }
+            t.frame();
+        }
         mock::with(|h| h.plays.clear());
         t.page.client.cues.clear();
         // The same things to hear, at this loudness.
@@ -2385,7 +2427,7 @@ fn review_0052_the_keys_do_one_thing_each() {
     );
     assert_eq!(t.page.client.hand, 0);
     // Ctrl ducks and Shift sneaks.
-    mock::with(|h| h.keys_down = vec![crate::KEY_W, crate::KEY_CTRL[1]]);
+    mock::with(|h| h.keys_down = vec![crate::KEY_W, crate::KEY_CTRL[0]]);
     t.frames(30);
     let f = t.room().fig[me];
     assert!(f.moving && f.duck && !f.walking, "ducking along");
@@ -2435,6 +2477,7 @@ fn review_0052_play_now_goes_past_rooms_that_are_not_open_rooms_of_its_game() {
         map: 2,
         bots: 2,
         fill: false,
+        takeover: true,
     };
     let zones = Setup {
         mode: mode::ZONES,
@@ -3512,4 +3555,249 @@ fn review_0053_the_world_costs_no_more_than_the_page_reckons_in_any_window() {
             kept / all * 100.0
         );
     }
+}
+
+// ---- Arena 4 ------------------------------------------------------------------
+
+/// What the page asks the room for, without sending it.
+fn asked_of(c: &mut Client, now: i64) -> Vec<Input> {
+    let mut q = [0u8; wire::MAX_ASK];
+    let n = c.ask(now, &mut q);
+    let mut got = Vec::new();
+    assert!(wire::read_ask(&q[..n], |i| got.push(i)));
+    got
+}
+
+/// A grenade is held back while the trigger is held and thrown when it
+/// is let go, the harder the longer it was held: a tap tosses it, the
+/// time of the hardest throw throws as hard as an arm can; another
+/// weapon taken in hand meanwhile throws nothing.
+#[test]
+fn a_grenade_goes_as_hard_as_it_was_held() {
+    use arena_rules::nade;
+    let throw = |held: i64| {
+        let mut net = Net::new(3);
+        let mut c = Client::new();
+        let mut now = into_the_round(&mut net, &mut c);
+        let me = net.slot;
+        net.room.fig[me].nades = [1, 1, 1];
+        now = net.round_trip(&mut c, now);
+        c.take(now, nade::SLOT + nade::SMOKE);
+        now = net.round_trip(&mut c, now);
+        now += 1_000;
+        now = net.round_trip(&mut c, now);
+        c.trigger(true);
+        c.fire(now);
+        assert!(c.charge(now).is_some(), "held back");
+        now += held;
+        c.fire(now);
+        assert!(!asked_of(&mut c, now)
+            .iter()
+            .any(|i| matches!(i, Input::Shot { .. })));
+        c.trigger(false);
+        assert!(c.fire(now), "thrown when let go");
+        asked_of(&mut c, now)
+            .into_iter()
+            .find_map(|i| match i {
+                Input::Shot { force, .. } => Some(force),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (tap, long, longer) = (throw(0), throw(crate::client::CHARGE_MS), throw(5_000));
+    assert!(tap < arena_rules::nade::BOT_FORCE, "a tap tosses it: {tap}");
+    assert_eq!((long, longer), (arena_rules::FORCE, arena_rules::FORCE));
+    assert!(throw(crate::client::CHARGE_MS / 2) > tap);
+    // Taken from the hand while held back: nothing is thrown.
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    net.room.fig[net.slot].nades = [1, 1, 1];
+    now = net.round_trip(&mut c, now);
+    c.take(now, nade::SLOT + nade::HE);
+    now = net.round_trip(&mut c, now);
+    now += 1_000;
+    now = net.round_trip(&mut c, now);
+    c.trigger(true);
+    c.fire(now);
+    c.take(now, 1);
+    c.trigger(false);
+    c.fire(now + 20);
+    assert!(!asked_of(&mut c, now)
+        .iter()
+        .any(|i| matches!(i, Input::Shot { .. })));
+}
+
+/// With the knife in hand the first button slashes and the other
+/// strikes hard: the room is told which, the heavy blow comes no sooner
+/// than its own time allows, and the slashes go right and left in turn.
+#[test]
+fn the_knife_slashes_and_strikes_hard() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    c.take(now, 2);
+    now = net.round_trip(&mut c, now);
+    now += 1_000;
+    now = net.round_trip(&mut c, now);
+    c.trigger(true);
+    assert!(c.fire(now));
+    c.trigger(false);
+    let (first, heavy) = (c.swings, c.swing_heavy);
+    assert!(!heavy);
+    now += 600;
+    c.trigger(true);
+    assert!(c.fire(now));
+    c.trigger(false);
+    assert_eq!(c.swings, first + 1, "the other way");
+    now += 600;
+    assert!(c.heavy(now));
+    assert!(c.swing_heavy);
+    assert!(!c.heavy(now + 300), "not again before its time");
+    let forces: Vec<u8> = asked_of(&mut c, now)
+        .into_iter()
+        .filter_map(|i| match i {
+            Input::Shot { force, .. } => Some(force),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(forces, [0, 0, arena_rules::FORCE]);
+}
+
+/// Out of the round the eye follows the team: the next of it that
+/// stands, then the next and the one before at the buttons; a bot of it
+/// is taken over when the room allows that, and the player stands where
+/// it stood, facing its way.
+#[test]
+fn out_the_eye_follows_the_team_and_takes_over_a_bot() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    let me = net.slot;
+    assert_eq!(c.followed(), None, "standing, it follows nobody");
+    net.room.fig[me].alive = false;
+    net.room.fig[me].hp = 0;
+    now = net.round_trip(&mut c, now);
+    let first = c.followed().expect("a mate stands");
+    assert_eq!(net.room.fig[first].team, net.room.fig[me].team);
+    c.follow_next(false);
+    let second = c.followed().unwrap();
+    assert_ne!(second, first);
+    c.follow_next(true);
+    assert_eq!(c.followed(), Some(first));
+    // The one followed is a bot: taken over.
+    assert_eq!(c.may_take_over(), Some(first));
+    let (place, yaw) = (net.room.pos_at(first, net.room.t), net.room.fig[first].yaw);
+    assert!(c.take_over());
+    now = net.round_trip(&mut c, now);
+    now = net.round_trip(&mut c, now);
+    assert!(c.alive(), "standing again");
+    assert!(!net.room.fig[first].alive);
+    assert_eq!(c.followed(), None);
+    let p = c.my_pos(c.room_now(now));
+    assert!(
+        (i64::from(p.0) - i64::from(place.0)).abs() < i64::from(M)
+            && (i64::from(p.1) - i64::from(place.1)).abs() < i64::from(M),
+        "where the bot stood"
+    );
+    assert_eq!(c.yaw as u16 / 256, yaw / 256, "its way");
+    // A room that does not allow it: the page offers nothing.
+    let mut net = Net::new(4);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    net.room.setup.takeover = false;
+    net.room.fig[net.slot].alive = false;
+    now = net.round_trip(&mut c, now);
+    assert!(c.followed().is_some());
+    assert_eq!(c.may_take_over(), None);
+    assert!(!c.take_over());
+    let _ = now;
+}
+
+/// The room's clock is taken from the quickest of the latest answers:
+/// an answer that waited on its way there does not move the page's
+/// clock by more than a step, nor are the figures seen to jump.
+#[test]
+fn an_answer_that_waited_does_not_move_the_clock() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = 10_000;
+    for _ in 0..30 {
+        now = net.round_trip(&mut c, now + 20);
+    }
+    // A question that waits 400 ms on its way to the room, and comes
+    // back at once.
+    let back = now + 410;
+    let before = c.room_now(back);
+    let mut q = [0u8; wire::MAX_ASK];
+    let n = c.ask(now, &mut q);
+    let at = now - net.skew + 400;
+    net.room.advance(at.max(net.room.t));
+    let slot = net.slot;
+    let room = &mut net.room;
+    assert!(wire::read_ask(&q[..n], |i| room.input(slot, i)));
+    let mut view = [0u8; wire::MAX_VIEW];
+    let m = wire::write_view(&net.room, slot as u8, &mut view);
+    assert!(c.answer(&view[..m], now, back));
+    let after = c.room_now(back);
+    assert!((after - before).abs() <= 3, "{before} {after}");
+    assert_eq!(c.rtt_least, 60);
+}
+
+/// What each act does is the player's to set: the jump set to another
+/// key jumps with that key, and the old one does nothing.
+#[test]
+fn a_key_set_in_the_menu_does_its_act() {
+    use crate::keys::act;
+    let mut t = Table::new();
+    t.enter_a_room();
+    let k = 0x0E; // K
+    t.page.menu.keys.bind(act::JUMP, 0, k);
+    let me = t.slot();
+    for _ in 0..1_000 {
+        if t.room().phase == Phase::Play {
+            break;
+        }
+        t.frame();
+    }
+    t.frames(10);
+    assert_eq!(t.room().phase, Phase::Play);
+    let air = |t: &mut Table| {
+        let room = t.room();
+        room.fig[me].body(room.t).air
+    };
+    t.key(key::SPACE);
+    t.frames(4);
+    assert!(!air(&mut t), "space does nothing now");
+    t.key(k);
+    t.frames(4);
+    assert!(air(&mut t), "K jumps");
+}
+
+/// The shop is worked with the mouse locked: its key opens it with the
+/// page's own pointer in the middle, the locked mouse moves that, and a
+/// click buys what is under it. The mouse is never let go.
+#[test]
+fn the_shop_is_worked_with_the_locked_mouse() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    t.room().fig[me].money = 9_000;
+    t.key(crate::KEY_B);
+    assert!(t.page.shop && t.locked);
+    // To the rifle's row.
+    let row = t.page.shop_row(3);
+    let (x, y) = t.page.cursor;
+    t.page.event(Event::PointerDelta {
+        dx: row.x + 20.0 - x,
+        dy: row.y + row.h / 2.0 - y,
+        buttons: 0,
+        modifiers: Modifiers::default(),
+    });
+    t.click(1.0, 1.0);
+    t.frames(4);
+    assert_eq!(t.room().fig[me].primary, weapons::RIFLE);
+    assert!(t.locked && t.page.shop);
+    t.key(crate::KEY_B);
+    assert!(!t.page.shop && t.locked);
 }

@@ -4,12 +4,18 @@
 //! match. Three maps take turns.
 //!
 //! - Click to play: the page asks Vy to lock the mouse (ABI 1.2, SPEC
-//!   appendix E), and the mouse turns the view. Escape lets it go.
-//! - W, A, S and D move, Shift walks, Space jumps and C ducks; the left
-//!   button fires and the right raises a scope. R reloads, 1, 2 and 3
-//!   take the long weapon, the pistol and the knife, Q the last one, B
-//!   opens the shop, Tab shows the score. Plus and minus make the mouse
-//!   quicker and slower.
+//!   appendix E), and the mouse turns the view. It stays locked until
+//!   Escape lets it go: the shop is worked with the locked mouse too.
+//! - What each key and button does is the player's to set in the menu
+//!   (`keys.rs`). At first W, A, S and D move, Shift sneaks, Space jumps
+//!   and Ctrl ducks; the left button fires and the right raises a scope
+//!   or, with the knife, strikes hard. A grenade is held back while the
+//!   button is held and thrown the farther the longer it was. R reloads,
+//!   1, 2 and 3 take the long weapon, the pistol and the knife, Q the
+//!   last one, B opens the shop, Tab shows the score. Out of a round,
+//!   the eye follows the team: the buttons go to the next, and E takes
+//!   over a bot followed when the room allows it. Plus and minus make the
+//!   mouse quicker and slower.
 //! - The grounds have heights: stairs to walk up, crates to jump onto,
 //!   low walls to duck behind. A shot in the head counts four times.
 //! - The game is heard (ABI 1.3, SPEC appendix F): shots, steps, hits and
@@ -34,6 +40,7 @@ extern crate std;
 extern crate alloc;
 
 mod client;
+mod keys;
 mod math;
 mod menu;
 mod models;
@@ -51,34 +58,39 @@ use arena_rules::weapons::{self, gear};
 use arena_rules::wire::{self, flag};
 use arena_rules::{mode, nade, Phase, Setup, ANY_MAP, HOLD, WIN};
 use client::Client;
+use keys::act;
 use menu::{Act, Menu, Shown};
 use three::{team_colour, team_name, Air, Eye, Three, View};
 use vy_sdk::api::Request;
-use vy_sdk::event::{button, key};
+use vy_sdk::event::key;
 use vy_sdk::prelude::*;
 use vy_sdk::ui::Input;
 use vy_sdk::{
     fetch_begin, fetch_cancel, fetch_read, key_down, now_ms, pointer_lock, random, Method,
 };
 
-const KEY_A: i32 = 0x04;
-const KEY_B: i32 = 0x05;
-const KEY_C: i32 = 0x06;
-const KEY_D: i32 = 0x07;
-const KEY_E: i32 = 0x08;
-const KEY_F: i32 = 0x09;
-const KEY_Q: i32 = 0x14;
-const KEY_R: i32 = 0x15;
-const KEY_S: i32 = 0x16;
-const KEY_W: i32 = 0x1A;
+/// The digit keys, 1 to 9 and 0: in the shop they buy, whatever they do
+/// otherwise; and the arrows, which turn the view.
 const KEY_1: i32 = 0x1E;
-const KEY_4: i32 = 0x21;
 const KEY_RIGHT: i32 = 0x4F;
+/// The keys the game begins with, by name, for the tests.
+#[cfg(test)]
+mod first_keys {
+    pub const KEY_A: i32 = 0x04;
+    pub const KEY_B: i32 = 0x05;
+    pub const KEY_D: i32 = 0x07;
+    pub const KEY_R: i32 = 0x15;
+    pub const KEY_S: i32 = 0x16;
+    pub const KEY_W: i32 = 0x1A;
+    pub const KEY_4: i32 = 0x21;
+    pub const KEY_CTRL: [i32; 2] = [0xE0, 0xE4];
+    pub const KEY_SHIFT: [i32; 2] = [0xE1, 0xE5];
+}
+#[cfg(test)]
+use first_keys::*;
 const KEY_LEFT: i32 = 0x50;
 const KEY_DOWN: i32 = 0x51;
 const KEY_UP: i32 = 0x52;
-const KEY_CTRL: [i32; 2] = [0xE0, 0xE4];
-const KEY_SHIFT: [i32; 2] = [0xE1, 0xE5];
 
 const PANEL: Color = Color::rgba(0x0E, 0x12, 0x1C, 0xC8);
 /// The ground of what is big on the screen (the score table, the shop):
@@ -275,8 +287,17 @@ pub struct Page {
     locked: bool,
     asked_lock: bool,
     no_lock: bool,
-    /// The shop is open.
+    /// The shop is open, and where its pointer is: with the mouse
+    /// locked the page moves its own.
     shop: bool,
+    cursor: (f32, f32),
+    /// While out, the eye that follows the team: its way, eased, and
+    /// whom it follows.
+    chase: (f32, f32),
+    chased: u8,
+    /// Frames of late, on the page's clock, for how many come a second.
+    frames: [i64; 32],
+    n_frames: usize,
     /// When the player last changed how quick the mouse is with a key.
     sense_at: i64,
     /// Space went down since the last frame: a jump.
@@ -364,6 +385,7 @@ impl Page {
                     map: ANY_MAP,
                     bots: 1,
                     fill: true,
+                    takeover: true,
                 },
                 public: 1,
             }
@@ -568,18 +590,6 @@ impl Page {
         }
     }
 
-    /// What the keys ask for: forward and right, walk, duck. Shift
-    /// walks; Ctrl ducks, either of them (a tangent with Ctrl is the
-    /// page's while the mouse is locked, SPEC-F.3.1), and so does C, for
-    /// the one whose mouse cannot be locked.
-    fn keys() -> ((i32, i32), bool, bool) {
-        let forward = i32::from(key_down(KEY_W)) - i32::from(key_down(KEY_S));
-        let right = i32::from(key_down(KEY_D)) - i32::from(key_down(KEY_A));
-        let walk = KEY_SHIFT.into_iter().any(key_down);
-        let duck = KEY_CTRL.into_iter().any(key_down) || key_down(KEY_C);
-        ((forward, right), walk, duck)
-    }
-
     /// Make the mouse quicker or slower by a step.
     fn sense_step(&mut self, up: bool, now: i64) {
         self.menu.sense_step(up);
@@ -593,6 +603,34 @@ impl Page {
             .menu
             .places(self.window.width, self.window.height, shown);
         let paused = matches!(shown, Shown::Pause { .. });
+        // On the page of the keys: a key for the place that waits for
+        // one, whatever key it is; Escape closes the page.
+        if self.menu.waiting() {
+            match event {
+                Event::KeyDown {
+                    code,
+                    repeat: false,
+                    ..
+                } => {
+                    self.menu.press(code);
+                    return true;
+                }
+                Event::KeyDown { .. } | Event::KeyUp { .. } | Event::TextInput { .. } => {
+                    return true
+                }
+                _ => {}
+            }
+        }
+        if let Event::KeyDown {
+            code: key::ESCAPE,
+            repeat: false,
+            ..
+        } = event
+        {
+            if self.menu.close_keys() {
+                return true;
+            }
+        }
         if let Event::KeyDown {
             code,
             repeat: false,
@@ -646,13 +684,15 @@ impl Page {
     fn pause(&mut self) {
         self.paused = true;
         self.shop = false;
-        self.client.trigger(false);
+        self.client.hold_back();
+        self.menu.keys.release();
         self.menu.show_setup(self.client.world.setup);
     }
 
     /// Back into the game from the pause menu.
     fn resume(&mut self) {
         self.paused = false;
+        self.menu.close_keys();
         self.menu.keep();
         if !self.no_lock {
             self.lock(true);
@@ -675,11 +715,86 @@ impl Page {
         })
     }
 
-    /// The eye: the player's own, or over the floor while out.
+    /// While out, ease the eye that follows a figure of the team towards
+    /// the way that figure looks: the room says it only with each answer.
+    fn follow(&mut self, dt: f32) {
+        let Some(j) = self.client.followed() else {
+            self.chased = arena_rules::NOBODY;
+            return;
+        };
+        let f = &self.client.world.fig[j];
+        let tau = core::f32::consts::TAU;
+        let yaw = f32::from(f.yaw) / 65_536.0 * tau;
+        let pitch = f32::from(f.pitch) / 65_536.0 * tau;
+        if usize::from(self.chased) != j {
+            self.chased = j as u8;
+            self.chase = (yaw, pitch);
+            return;
+        }
+        let k = 1.0 - libm::expf(-dt / 140.0);
+        let mut d = yaw - self.chase.0;
+        while d > core::f32::consts::PI {
+            d -= tau;
+        }
+        while d < -core::f32::consts::PI {
+            d += tau;
+        }
+        self.chase.0 += d * k;
+        self.chase.1 += (pitch - self.chase.1) * k;
+    }
+
+    /// The eye behind and over figure `j`'s shoulder, as far back as the
+    /// walls let it be, looking the way the figure looks.
+    fn behind(&self, j: usize, room: i64) -> Eye {
+        let c = &self.client;
+        let (w, h) = (self.window.width, self.window.height);
+        let at = c.drawn(j, room);
+        let head = [at[0], at[1] + c.eye_height(j) + 0.15, at[2]];
+        let (yaw, pitch) = self.chase;
+        // Back, and up a little: in the rules' units, against the ground.
+        let tau = core::f32::consts::TAU;
+        // (no_std has no `rem_euclid` for floats: the turns are cut off.)
+        let turns = yaw / tau;
+        let part = turns - libm::floorf(turns);
+        let back_yaw = (part * 65_536.0) as u32 as u16;
+        let d = arena_rules::trig::dir(back_yaw.wrapping_add(32_768), 1_400);
+        let m = arena_rules::geo::M as f32;
+        let o = (
+            (head[0] * m) as i64,
+            (head[2] * m) as i64,
+            (head[1] * m) as i64,
+        );
+        let most = 2.6f32;
+        let reach = (most * m) as i64;
+        let free = arena_rules::shot::ray_ground(&c.map().ground(), o, d, reach)
+            .map_or(most, |t| t.units() as f32 / m);
+        let far = (free - 0.35).clamp(0.2, most);
+        let one = arena_rules::trig::ONE as f32;
+        let eye_at = [
+            head[0] + d.0 as f32 / one * far,
+            head[1] + d.2 as f32 / one * far,
+            head[2] + d.1 as f32 / one * far,
+        ];
+        Eye {
+            at: eye_at,
+            yaw,
+            pitch: (pitch * 0.6 - 0.12).clamp(-1.2, 1.2),
+            focal: h / 2.0 / 0.7536,
+            centre: [w / 2.0, h / 2.0],
+        }
+    }
+
+    /// The eye: the player's own, behind a figure of the team followed
+    /// while out, or over the floor.
     fn eye(&self, now: i64) -> Eye {
         let (w, h) = (self.window.width, self.window.height);
         let c = &self.client;
         let room = c.room_now(now);
+        if let Some(j) = c.followed() {
+            if usize::from(self.chased) == j {
+                return self.behind(j, room);
+            }
+        }
         let at = c.my_drawn(room);
         let me = usize::from(c.you).min(arena_rules::SLOTS - 1);
         let tau = core::f32::consts::TAU;
@@ -948,9 +1063,10 @@ impl Page {
             let left = ((w.phase_end - room).max(0) + 999) / 1000;
             lines.push(format!("Rundan börjar om {left}"));
         }
+        let followed = c.followed();
         if let Some((text, _)) = &c.message {
             lines.push(text.clone());
-        } else if me.is_some_and(|f| !f.alive()) && w.phase == Phase::Play {
+        } else if me.is_some_and(|f| !f.alive()) && w.phase == Phase::Play && followed.is_none() {
             lines.push(String::from("Du är ute tills nästa runda"));
         }
         if now - self.sense_at < 1_500 {
@@ -967,13 +1083,83 @@ impl Page {
             f.text_centred(r, self.s.mid, line)?;
         }
 
+        // While out: whom the eye follows, and what the player can do.
+        if let Some(j) = followed {
+            let fig = &w.fig[j];
+            let bot = three::is_bot(c, j);
+            let name = if bot {
+                format!("Följer {} (bot) · {} hp", fig.name(), fig.hp)
+            } else {
+                format!("Följer {} · {} hp", fig.name(), fig.hp)
+            };
+            let k = &self.menu.keys;
+            let hint = if c.may_take_over().is_some() {
+                format!(
+                    "{}: ta över boten · {} / {}: byt",
+                    k.first(act::USE),
+                    k.first(act::FIRE),
+                    k.first(act::AIM)
+                )
+            } else {
+                format!(
+                    "{} / {}: byt vem du följer",
+                    k.first(act::FIRE),
+                    k.first(act::AIM)
+                )
+            };
+            let pw = (text_measure(self.s.read, 0.0, &hint)?.w + 40.0).max(300.0);
+            let r = Rect::new((ww - pw) / 2.0, wh - 92.0, pw, 62.0);
+            f.rect(r, 10.0, PANEL)?;
+            f.text_centred(
+                Rect::new(r.x, r.y + 8.0, pw, 24.0),
+                team_style(&self.s, fig.team()),
+                &name,
+            )?;
+            f.text_centred(Rect::new(r.x, r.y + 36.0, pw, 20.0), self.s.dim, &hint)?;
+        }
+        // A grenade held back: how hard it will go.
+        if let (Some(part), true) = (c.charge(now), alive) {
+            let bw = 160.0;
+            let r = Rect::new((ww - bw) / 2.0, wh / 2.0 + 40.0, bw, 10.0);
+            f.rect(r.inset(-3.0), 6.0, PANEL)?;
+            f.rect(r, 5.0, Color::rgba(0xFF, 0xFF, 0xFF, 0x30))?;
+            f.rect(
+                Rect::new(r.x, r.y, (r.w * part).max(6.0), r.h),
+                5.0,
+                Color::rgb(0xFF, 0xB0, 0x30),
+            )?;
+        }
+        // The end of a round: its most valuable player, and what the
+        // player did in it.
+        let held_tab = (self.locked || self.no_lock) && self.menu.keys.down(act::SCORES);
+        if w.phase == Phase::RoundEnd && !self.shop && !held_tab {
+            self.round_said(f, ww, wh)?;
+        }
+
         // The score table while Tab is held, at the end of a round, and
         // while out.
-        let table = (self.locked && key_down(key::TAB))
-            || matches!(w.phase, Phase::RoundEnd | Phase::MatchEnd)
-            || (!alive && w.phase == Phase::Play);
+        // (At the end of a round its summary is up instead: who was best
+        // and what the player did. The whole table is a key away.)
+        let table = ((self.locked || self.no_lock) && self.menu.keys.down(act::SCORES))
+            || w.phase == Phase::MatchEnd
+            || (!alive && w.phase == Phase::Play && followed.is_none());
         if self.shop {
             self.shop_panel(f, ww, wh)?;
+            if self.locked {
+                // The page's own pointer over the shop.
+                let (x, y) = self.cursor;
+                let mut p = Path::new();
+                p.move_to(x, y)
+                    .line_to(x, y + 18.0)
+                    .line_to(x + 5.0, y + 13.5)
+                    .line_to(x + 9.0, y + 21.0)
+                    .line_to(x + 12.0, y + 19.5)
+                    .line_to(x + 8.0, y + 12.5)
+                    .line_to(x + 14.0, y + 12.0)
+                    .close();
+                f.path(&p, Color::rgb(0xFF, 0xFF, 0xFF), 0.0)?;
+                f.path(&p, Color::rgb(0x10, 0x10, 0x10), 1.2)?;
+            }
         } else if table {
             self.table(f, ww, wh)?;
         }
@@ -1127,12 +1313,63 @@ impl Page {
         Ok(())
     }
 
+    /// At the end of a round: who was its most valuable player and why,
+    /// and what the player did, in the round and in the match.
+    fn round_said(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
+        let c = &self.client;
+        let w = &c.world;
+        let mut lines: Vec<(String, StyleId)> = Vec::new();
+        if let Some(k) = c.mvp {
+            let fig = &w.fig[usize::from(k)];
+            let star = if k == c.you {
+                "Du är rundans MVP"
+            } else {
+                "Rundans MVP"
+            };
+            lines.push((
+                format!("★ {star}: {}", fig.name()),
+                team_style(&self.s, fig.team()),
+            ));
+            lines.push((
+                format!(
+                    "{} skada · {} utslagna i rundan",
+                    fig.dmg_round, fig.kills_round
+                ),
+                self.s.small,
+            ));
+        }
+        if let Some(me) = c.me() {
+            lines.push((
+                format!(
+                    "Din skada: {} i rundan, {} i matchen",
+                    me.dmg_round, me.dmg_match
+                ),
+                self.s.read,
+            ));
+        }
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let pw = 380.0f32.min(ww - 24.0);
+        let ph = 16.0 + lines.len() as f32 * 26.0;
+        let r = Rect::new((ww - pw) / 2.0, wh * 0.26 + 48.0, pw, ph);
+        f.rect(r, 0.0, PLATE)?;
+        for (k, (text, style)) in lines.iter().enumerate() {
+            f.text_centred(
+                Rect::new(r.x, r.y + 10.0 + k as f32 * 26.0, pw, 22.0),
+                *style,
+                text,
+            )?;
+        }
+        Ok(())
+    }
+
     fn table(&self, f: &mut Frame, ww: f32, wh: f32) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
-        let pw = (ww - 40.0).min(700.0);
+        let pw = (ww - 40.0).min(820.0);
         let rows = 5.0;
-        let ph = 120.0 + 2.0 * rows * 24.0;
+        let ph = 146.0 + 2.0 * rows * 24.0;
         let panel = Rect::new((ww - pw) / 2.0, (wh - ph) / 2.0, pw, ph);
         f.rect(panel, 0.0, PLATE)?;
         f.text_centred(
@@ -1144,6 +1381,11 @@ impl Page {
                 w.round
             ),
         )?;
+        // The columns, from the right: money (the player's own team
+        // only), the rounds the player was most valuable in, the damage
+        // in the match and in the round, who was put out by and who out.
+        let col = |k: f32| panel.x + pw - 70.0 - k * 74.0;
+        let heads = ["pengar", "MVP", "skada", "runda", "ute", "slog ut"];
         let mut y = panel.y + 48.0;
         let my_team = c.me().map(|f| f.team());
         for team in 0..2u8 {
@@ -1154,10 +1396,11 @@ impl Page {
                 self.s.team[usize::from(team)],
                 &format!("{}  {}", team_name(team), w.score[usize::from(team)]),
             )?;
-            f.text(panel.x + pw - 262.0, y, 0.0, self.s.dim, "slog ut")?;
-            f.text(panel.x + pw - 196.0, y, 0.0, self.s.dim, "ute")?;
-            if my_team == Some(team) {
-                f.text(panel.x + pw - 130.0, y, 0.0, self.s.dim, "pengar")?;
+            for (k, head) in heads.iter().enumerate() {
+                if k == 0 && my_team != Some(team) {
+                    continue;
+                }
+                f.text(col(k as f32), y, 0.0, self.s.dim, head)?;
             }
             y += 24.0;
             let mut figs: Vec<(usize, &wire::FigureView)> = w
@@ -1166,7 +1409,9 @@ impl Page {
                 .enumerate()
                 .filter(|(_, f)| f.present && f.team() == team)
                 .collect();
-            figs.sort_by_key(|(_, f)| core::cmp::Reverse(f.kills));
+            figs.sort_by_key(|(_, f)| {
+                (core::cmp::Reverse(f.kills), core::cmp::Reverse(f.dmg_match))
+            });
             for (i, fig) in figs {
                 let style = if i == usize::from(c.you) {
                     self.s.read
@@ -1180,34 +1425,44 @@ impl Page {
                 } else {
                     String::from(fig.name())
                 };
-                f.text(panel.x + 34.0, y, pw - 300.0, style, &name)?;
-                f.text(
-                    panel.x + pw - 240.0,
-                    y,
-                    0.0,
-                    style,
-                    &format!("{}", fig.kills),
-                )?;
-                f.text(
-                    panel.x + pw - 190.0,
-                    y,
-                    0.0,
-                    style,
-                    &format!("{}", fig.deaths),
-                )?;
-                if my_team == Some(team) {
-                    f.text(
-                        panel.x + pw - 130.0,
-                        y,
-                        0.0,
-                        style,
-                        &format!("$ {}", fig.money),
-                    )?;
+                f.text(panel.x + 34.0, y, col(5.0) - panel.x - 44.0, style, &name)?;
+                let cells = [
+                    format!("$ {}", fig.money),
+                    if fig.mvps > 0 {
+                        format!("★ {}", fig.mvps)
+                    } else {
+                        String::from("–")
+                    },
+                    format!("{}", fig.dmg_match),
+                    format!("{}", fig.dmg_round),
+                    format!("{}", fig.deaths),
+                    format!("{}", fig.kills),
+                ];
+                for (k, cell) in cells.iter().enumerate() {
+                    if k == 0 && my_team != Some(team) {
+                        continue;
+                    }
+                    f.text(col(k as f32), y, 0.0, style, cell)?;
                 }
                 y += 22.0;
             }
             y += 14.0;
         }
+        // How the line to the room is: what a player sees when it lags.
+        let now = now_ms();
+        let fps = self.frames.iter().filter(|&&t| now - t <= 1_000).count();
+        let net = format!(
+            "Ping {} ms (som minst {}) · {:.0} svar/s · {} bilder/s",
+            c.rtt,
+            c.rtt_least,
+            c.answers_a_second(now),
+            fps
+        );
+        f.text_centred(
+            Rect::new(panel.x, panel.y + ph - 28.0, pw, 18.0),
+            self.s.dim,
+            &net,
+        )?;
         Ok(())
     }
 
@@ -1228,10 +1483,12 @@ impl Page {
             self.s.mid,
             &title,
         )?;
+        let under = self.shop_at(self.cursor.0, self.cursor.1);
         for (k, (item, name)) in SHOP.iter().enumerate() {
             let r = self.shop_row(k);
             let cost = price(*item);
             let can = c.may_buy() && money >= cost;
+            let over = under == Some(k) && can;
             // (Opaque and square, as the panel is: ten rows that are
             // not cost the client three times the panel in a small
             // window at two pixels to the page's one; granskning 0053,
@@ -1239,7 +1496,9 @@ impl Page {
             f.rect(
                 r,
                 0.0,
-                if can {
+                if over {
+                    Color::rgb(0x3A, 0x4C, 0x70)
+                } else if can {
                     Color::rgb(0x27, 0x32, 0x4A)
                 } else {
                     Color::rgb(0x18, 0x1C, 0x27)
@@ -1260,7 +1519,10 @@ impl Page {
         f.text_centred(
             Rect::new(panel.x, panel.y + ph - 34.0, pw, 20.0),
             self.s.dim,
-            "Siffran eller ett klick köper. B stänger.",
+            &format!(
+                "Siffran eller ett klick köper. {} stänger.",
+                self.menu.keys.first(act::SHOP)
+            ),
         )?;
         Ok(())
     }
@@ -1316,11 +1578,70 @@ impl Page {
         }
     }
 
+    /// Open or close the shop. The mouse stays locked: the page moves a
+    /// pointer of its own over the shop, from the middle.
     fn open_shop(&mut self, open: bool) {
         self.shop = open;
         if open {
+            self.client.hold_back();
+            self.cursor = (self.window.width / 2.0, self.window.height / 2.0);
+        }
+    }
+
+    /// The shop's row under `(x, y)`, if one is.
+    fn shop_at(&self, x: f32, y: f32) -> Option<usize> {
+        (0..SHOP.len()).find(|&k| self.shop_row(k).contains(x, y))
+    }
+
+    /// Act `a` was pressed (a key or a button that does it went down).
+    fn pressed(&mut self, a: usize, now: i64) {
+        let c = &mut self.client;
+        // Out of the round: the eye follows the team.
+        if c.live && !c.alive() {
+            match a {
+                act::FIRE | act::JUMP => c.follow_next(false),
+                act::AIM => c.follow_next(true),
+                act::USE => {
+                    c.take_over();
+                }
+                act::SHOP => {}
+                act::SCORES => {}
+                _ => {}
+            }
+            return;
+        }
+        match a {
+            act::FIRE => {
+                self.client.trigger(true);
+                self.client.fire(now);
+            }
+            act::AIM => {
+                if self.client.weapon() == weapons::KNIFE && self.client.nade_in_hand().is_none() {
+                    self.client.heavy(now);
+                } else {
+                    self.client.scope(now);
+                }
+            }
+            act::JUMP => self.jump = true,
+            act::RELOAD => self.client.reload(now),
+            act::SHOP => {
+                let open = !self.shop && self.client.alive();
+                self.open_shop(open);
+            }
+            act::LAST => {
+                let to = self.last_hand;
+                self.take(now, to);
+            }
+            act::LONG | act::PISTOL | act::KNIFE => self.take(now, (a - act::LONG) as u8),
+            act::HE | act::FLASH | act::SMOKE => self.take(now, nade::SLOT + (a - act::HE) as u8),
+            _ => {}
+        }
+    }
+
+    /// Act `a` was let go.
+    fn released(&mut self, a: usize) {
+        if a == act::FIRE && !self.menu.keys.down(act::FIRE) {
             self.client.trigger(false);
-            self.lock(false);
         }
     }
 
@@ -1382,6 +1703,11 @@ impl App for Page {
             asked_lock: false,
             no_lock: false,
             shop: false,
+            cursor: (0.0, 0.0),
+            chase: (0.0, 0.0),
+            chased: arena_rules::NOBODY,
+            frames: [i64::MIN / 2; 32],
+            n_frames: 0,
             sense_at: i64::MIN / 2,
             jump: false,
             last_hand: 2,
@@ -1404,9 +1730,12 @@ impl App for Page {
         self.last_frame = now;
         let map = usize::from(self.client.world.map);
         // The models first, one a frame; the room is asked for once the
-        // map the page begins on can be drawn. Then the sounds, one a
-        // frame, before the models of the other maps.
-        if !self.three.ready(map) || self.sounds_made >= sound::cue::COUNT {
+        // map the page begins on can be drawn. Then the grenades, then
+        // the sounds, one a frame, before the models of the other maps.
+        if !self.three.ready(map)
+            || !self.three.nades_ready()
+            || self.sounds_made >= sound::cue::COUNT
+        {
             self.three.build(map)?;
         } else {
             self.make_sound();
@@ -1420,7 +1749,7 @@ impl App for Page {
             }
         }
         // The keys, the arrows' turning, the trigger.
-        let (go, walking, duck) = Self::keys();
+        let (go, walking, duck) = self.menu.keys.moves();
         let jump = core::mem::take(&mut self.jump);
         let shown = self.menu_shown();
         if !self.shop && shown.is_none() {
@@ -1436,9 +1765,6 @@ impl App for Page {
             let dy = f64::from(i32::from(key_down(KEY_DOWN)) - i32::from(key_down(KEY_UP)));
             if dx != 0.0 || dy != 0.0 {
                 self.client.turn(dx * turn * 4.0, dy * turn * 2.0);
-            }
-            if key_down(KEY_F) && !self.locked {
-                self.client.trigger(true);
             }
             self.client.fire(now);
         } else {
@@ -1461,6 +1787,9 @@ impl App for Page {
             raise = 0.3;
         }
 
+        self.follow(dt);
+        self.frames[self.n_frames % self.frames.len()] = now;
+        self.n_frames += 1;
         let eye = self.eye(now);
         self.play_cues(&eye);
         if self.client.live && ready {
@@ -1601,7 +1930,8 @@ impl App for Page {
                 self.asked_lock = false;
                 self.locked = locked;
                 if !locked {
-                    self.client.trigger(false);
+                    self.client.hold_back();
+                    self.menu.keys.release();
                     // Not now (another window had the focus, say) is tried
                     // again at the next click; never in this client is not.
                     self.no_lock = why == vy_sdk::event::lock::UNSUPPORTED;
@@ -1633,13 +1963,27 @@ impl App for Page {
         if let Some(shown) = self.menu_shown() {
             return self.menu_event(event, shown, now);
         }
+        // The mouse's buttons count as held only while they are the
+        // game's: locked, or where it cannot be locked.
+        let ours = self.locked || self.no_lock;
         match event {
+            Event::PointerDelta { dx, dy, .. } if self.locked && self.shop => {
+                // The shop's pointer, moved by the locked mouse.
+                let (ww, wh) = (self.window.width, self.window.height);
+                self.cursor = (
+                    (self.cursor.0 + dx).clamp(0.0, ww),
+                    (self.cursor.1 + dy).clamp(0.0, wh),
+                );
+            }
             Event::PointerDelta { dx, dy, .. } if self.locked => {
                 let scoped = self.client.scoped && self.client.weapon() == weapons::SNIPER;
                 let sense = self.menu.sense() * if scoped { SENSE_SCOPED } else { 1.0 };
                 let dy = if self.menu.inverted() { -dy } else { dy };
                 self.client
                     .turn(f64::from(dx) * sense, f64::from(dy) * sense);
+            }
+            Event::PointerMove { x, y, .. } if self.shop && !self.locked => {
+                self.cursor = (x, y);
             }
             // Plus and minus, wherever the keyboard has them.
             Event::TextInput { text } if !self.shop => match text {
@@ -1648,73 +1992,70 @@ impl App for Page {
                 _ => {}
             },
             Event::PointerDown { x, y, button, .. } => {
-                if self.shop {
-                    for (k, (item, _)) in SHOP.iter().enumerate() {
-                        if self.shop_row(k).contains(x, y) {
-                            self.client.buy(*item);
-                        }
-                    }
-                    return true;
-                }
-                if !self.locked && !self.no_lock {
+                if !ours {
+                    // The click that gives the mouse to the game.
                     if self.client.live {
                         self.lock(true);
                     }
                     return true;
                 }
-                if button == button::PRIMARY {
-                    self.client.trigger(true);
-                    self.client.fire(now);
-                } else if button == button::SECONDARY {
-                    self.client.scope(now);
+                self.menu.keys.button(button, true);
+                let a = self.menu.keys.act_of(keys::MOUSE + button);
+                if self.shop {
+                    // A click buys what is under the pointer: the page's
+                    // own while the mouse is locked.
+                    let at = if self.locked { self.cursor } else { (x, y) };
+                    if a == Some(act::SHOP) {
+                        self.open_shop(false);
+                    } else if let Some(k) = self.shop_at(at.0, at.1) {
+                        self.client.buy(SHOP[k].0);
+                    }
+                    return true;
+                }
+                if let Some(a) = a {
+                    self.pressed(a, now);
                 }
             }
-            Event::PointerUp { button, .. } if button == button::PRIMARY => {
-                self.client.trigger(false);
+            Event::PointerUp { button, .. } => {
+                self.menu.keys.button(button, false);
+                if let Some(a) = self.menu.keys.act_of(keys::MOUSE + button) {
+                    self.released(a);
+                }
             }
             Event::KeyDown {
                 code,
                 repeat: false,
                 ..
             } => {
-                if self.shop && (KEY_1..KEY_1 + SHOP.len() as i32).contains(&code) {
-                    self.client.buy(SHOP[(code - KEY_1) as usize].0);
-                    return true;
-                }
-                match code {
-                    KEY_R => self.client.reload(now),
-                    KEY_B => {
-                        let open = !self.shop && self.client.alive();
-                        self.open_shop(open);
+                if self.shop {
+                    // In the shop the digits buy, and the shop's own key
+                    // and Escape close it; the rest is the game's.
+                    if (KEY_1..KEY_1 + SHOP.len() as i32).contains(&code) {
+                        self.client.buy(SHOP[(code - KEY_1) as usize].0);
+                        return true;
                     }
-                    key::ESCAPE if self.shop => self.open_shop(false),
+                    if code == key::ESCAPE {
+                        self.open_shop(false);
+                        return true;
+                    }
+                }
+                match self.menu.keys.act_of(code) {
+                    Some(a) => self.pressed(a, now),
                     // With the mouse free, Escape is the page's: the
                     // pause menu. (Locked, it is the client's, and the
                     // menu comes up when the lock is let go.)
-                    key::ESCAPE if self.client.live => self.pause(),
+                    None if code == key::ESCAPE && self.client.live => self.pause(),
                     // On the way into a room: back to the start menu.
-                    key::ESCAPE => self.leave(now),
-                    KEY_E => self.client.scope(now),
-                    KEY_Q => {
-                        let to = self.last_hand;
-                        self.take(now, to);
-                    }
-                    key::SPACE => self.jump = true,
-                    k if (KEY_1..KEY_1 + 3).contains(&k) => {
-                        // 1 the long weapon, 2 the pistol, 3 the knife.
-                        self.take(now, (k - KEY_1) as u8);
-                    }
-                    k if (KEY_4..KEY_4 + nade::KINDS as i32).contains(&k) => {
-                        // 4 the bursting grenade, 5 the blinding, 6 smoke.
-                        self.take(now, nade::SLOT + (k - KEY_4) as u8);
-                    }
-                    _ => {}
+                    None if code == key::ESCAPE => self.leave(now),
+                    None => {}
                 }
             }
-            Event::KeyUp { code, .. } if code == KEY_F => {
-                self.client.trigger(false);
+            Event::KeyUp { code, .. } => {
+                if let Some(a) = self.menu.keys.act_of(code) {
+                    self.released(a);
+                }
             }
-            Event::Scroll { dy, .. } if self.locked => {
+            Event::Scroll { dy, .. } if self.locked && !self.shop => {
                 // Through what the player carries: the weapons, the
                 // knife, and the grenades there are.
                 let mut order: Vec<u8> = alloc::vec![0, 1, 2];
