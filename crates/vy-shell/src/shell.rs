@@ -719,6 +719,9 @@ pub struct Shell {
     /// A Ctrl key was down when the mouse lock was let go, and has not
     /// come up since: it is still the page's (SPEC-11.3.7).
     ctrl_from_lock: bool,
+    /// The key being handled was made up by the window system, not
+    /// pressed or let up by the user ([`Shell::key_synthetic`]).
+    synthetic: bool,
     hover: Option<String>,
     clock_headless: i64,
     started: Instant,
@@ -818,6 +821,7 @@ impl Shell {
             sound_shown: None,
             sound_check: 0,
             close_armed: None,
+            synthetic: false,
             sound_last: None,
             sound_live: false,
             focused: true,
@@ -1177,6 +1181,31 @@ impl Shell {
         }
         self.start_page(id, page);
         id
+    }
+
+    /// Whether a Ctrl key is held, as far as the shell knows: by the
+    /// modifiers of the last key, or a Ctrl key seen to go down and not
+    /// up. (When the window loses the focus the window system first says
+    /// the modifiers are none, before the focus is gone; the keys seen
+    /// still say the user's hand is on Ctrl.)
+    fn ctrl_held(&self) -> bool {
+        self.modifiers & modifier::CTRL != 0 || self.ctrl_keys.0 || self.ctrl_keys.1
+    }
+
+    /// A key the window system made up rather than the user pressed or
+    /// let up: winit's releases of every held key when the window loses
+    /// the focus and presses when it gains it, and the window's own
+    /// releases for the page (SPEC-5.2.6). The page is told as of any
+    /// key, but the shell makes no command of it, and it leaves the
+    /// shell's knowledge of the Ctrl keys and of the modifiers as it was:
+    /// a Ctrl the user held through a moment without the focus is still
+    /// the page's when the focus comes back (SPEC-11.3.7; granskning
+    /// 0056, fynd 2).
+    pub fn key_synthetic(&mut self, code: i32, down: bool, modifiers: i32) -> bool {
+        self.synthetic = true;
+        let consumed = self.key(code, down, modifiers, false);
+        self.synthetic = false;
+        consumed
     }
 
     /// Whether a Ctrl+W for tab `id` waits for a second one instead of
@@ -3266,7 +3295,7 @@ impl Shell {
         if !on {
             if self.lock == Some(id) {
                 self.lock = None;
-                self.ctrl_from_lock = self.modifiers & modifier::CTRL != 0;
+                self.ctrl_from_lock = self.ctrl_held();
                 self.lock_told = false;
                 self.frame_dirty = true;
             }
@@ -3291,6 +3320,9 @@ impl Shell {
             if let Some(tab) = self.tab_mut(id) {
                 tab.held_lock = true;
             }
+            // Ctrl+W is the page's again: a first press before is
+            // forgotten, and its words go (granskning 0056, fynd 3).
+            self.close_armed = None;
             self.lock_told = false;
             self.lock_delta = (0.0, 0.0);
             self.frame_dirty = true;
@@ -3355,7 +3387,7 @@ impl Shell {
         let Some(id) = self.lock.take() else {
             return;
         };
-        self.ctrl_from_lock = self.modifiers & modifier::CTRL != 0;
+        self.ctrl_from_lock = self.ctrl_held();
         self.lock_delta = (0.0, 0.0);
         self.lock_told = false;
         self.frame_dirty = true;
@@ -3530,7 +3562,7 @@ impl Shell {
         self.forget_sounds(id);
         if self.lock == Some(id) {
             self.lock = None;
-            self.ctrl_from_lock = self.modifiers & modifier::CTRL != 0;
+            self.ctrl_from_lock = self.ctrl_held();
             self.lock_told = false;
             self.lock_delta = (0.0, 0.0);
             self.frame_dirty = true;
@@ -4034,7 +4066,10 @@ impl Shell {
     /// A key (USB HID `code`) went down or up. Returns true when the shell
     /// consumed it; otherwise it went to the page.
     pub fn key(&mut self, code: i32, down: bool, modifiers: i32, repeat: bool) -> bool {
-        self.modifiers = modifiers;
+        let synthetic = self.synthetic;
+        if !synthetic {
+            self.modifiers = modifiers;
+        }
         // Escape lets go of the lock, and the key and its release are the
         // shell's (SPEC-E.2.4): a page can neither stop it nor see it.
         if code == vy_abi::key::ESCAPE {
@@ -4051,6 +4086,10 @@ impl Shell {
             }
         }
         match code {
+            // What the window system makes up when the window loses or
+            // gains the focus says nothing of the user's hands
+            // (granskning 0056, fynd 2).
+            _ if synthetic => {}
             hid::CTRL_LEFT => self.ctrl_keys.0 = down,
             hid::CTRL_RIGHT => self.ctrl_keys.1 = down,
             // A Ctrl key let up while the window was away: no Ctrl is
@@ -4091,7 +4130,7 @@ impl Shell {
         // the lock was let go stays the page's until it comes up: the
         // player who ducks when the page opens its shop, or presses
         // Escape, does not close the tab with the next step.
-        if modifiers & modifier::CTRL == 0 {
+        if modifiers & modifier::CTRL == 0 && !synthetic {
             self.ctrl_from_lock = false;
         }
         let meta = modifiers & modifier::META != 0;
@@ -4106,7 +4145,7 @@ impl Shell {
             return true;
         }
         let ctrl = ctrl && !pages;
-        let command = ctrl && (!right_alone || modifiers & modifier::META != 0);
+        let command = ctrl && (!right_alone || modifiers & modifier::META != 0) && !synthetic;
         let shift = modifiers & modifier::SHIFT != 0;
         if down {
             match (code, command, alt) {
@@ -4135,6 +4174,12 @@ impl Shell {
                         // Ctrl is a key of a game, Cmd is not: only Ctrl+W
                         // is asked for again (SPEC-11.3.7).
                         let by_ctrl = modifiers & modifier::META == 0;
+                        let held_lock = self.tab(id).is_some_and(|t| t.held_lock);
+                        // A held key is one press: its repeats neither
+                        // ask nor close (granskning 0056, fynd 1).
+                        if by_ctrl && held_lock && repeat {
+                            return true;
+                        }
                         if !(by_ctrl && self.close_asks_again(id)) {
                             self.close_tab(id);
                         }
