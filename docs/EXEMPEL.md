@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 366 KB och 17 bilder, och en regelmodul om 329 KB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 437 KB och 21 bilder om 4,4 MB, och en regelmodul om 507 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -937,7 +937,8 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   rummet genom 3D-lagret ur spelarens egna ögon: banans ytor med bilder ur paketet
   (`modules/arena/res/`, 512 × 512, ritade av `make_textures.py` i samma katalog med en höjd som
   lyser upp dem snett ovanifrån: fogen ligger djupare än teglet, en plankas kant tar ljuset),
-  solens skuggor, en skugga på marken vid foten av allt som står där (där himlens ljus når mindre),
+  solens skuggor, en skugga på marken vid foten av det som står på den, som går runt hörnen (där
+  himlens ljus når mindre; inte på Byns stenlagda vägar och inte på golv ovan mark),
   dimma, en himmel med moln som lyser upp mot banans sol och det som står bortom stängslet (kranar,
   hustak, klippor, byns runda kullar och granar), vapnet och armarna som håller
   det, mynningsflammor, spår av skotten och märken där de tog, solen som en skiva på himlen och

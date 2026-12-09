@@ -4959,52 +4959,62 @@ fn each_sky_glows_towards_its_sun() {
     }
 }
 
-/// The skirts lie just over the floor, dark at the foot of what stands
-/// there and the floor's own white at their outer edge; none is longer
-/// than a piece, and none lies under the solid it is the skirt of.
+/// The skirts lie just over the floor, facing up, grey from dark at the
+/// foot of what stands there to the floor's own white; each piece is no
+/// longer than `SKIRT_PIECE` along and a skirt's width across, and none
+/// lies in a solid that has skirts of its own.
 #[test]
 fn the_floor_is_shaded_at_the_foot_of_what_stands_on_it() {
+    let metres = crate::models::metres;
     for map in arena_rules::maps::MAPS.iter() {
-        let mut quads = 0;
+        let (mut tris, mut darkest) = (0, 255u8);
         for part in 0..crate::models::SKIRT_PARTS {
             let m = crate::models::skirts(map, 4.0, part);
-            assert_eq!(m.vertices() % 4, 0);
-            for q in 0..m.vertices() / 4 {
-                let at = |n: usize| m.positions[4 * q + n];
-                let col = |n: usize| m.colors[4 * q + n];
-                // Two corners at the foot, dark; two out, white.
-                assert_eq!((col(0), col(3)), (col(3), col(0)));
-                assert!(col(0)[0] < 200 && col(1) == [255; 3] && col(2) == [255; 3]);
-                for n in 0..4 {
-                    assert!((at(n)[1] - 0.015).abs() < 1e-6, "just over the floor");
-                    assert!(m.normals[4 * q + n] == [0.0, 1.0, 0.0]);
-                }
-                let foot =
-                    libm::sqrtf((at(3)[0] - at(0)[0]).powi(2) + (at(3)[2] - at(0)[2]).powi(2));
-                assert!(foot <= 3.0 + 1e-3, "a piece of {foot} m");
-                // The middle of the skirt is in the open, not in a solid
-                // standing on the floor.
-                let mid = [0, 1, 2, 3]
-                    .map(at)
-                    .iter()
-                    .fold([0.0f32; 2], |s, p| [s[0] + p[0] / 4.0, s[1] + p[2] / 4.0]);
+            for n in 0..m.vertices() {
+                assert!(
+                    (m.positions[n][1] - 0.015).abs() < 1e-6,
+                    "just over the floor"
+                );
+                assert!(m.normals[n] == [0.0, 1.0, 0.0]);
+                let c = m.colors[n];
+                assert!(c[0] == c[1] && c[1] == c[2] && c[0] >= 150, "{c:?}");
+                darkest = darkest.min(c[0]);
+            }
+            for t in m.indices.chunks(3) {
+                let p = [0, 1, 2].map(|k| m.positions[usize::from(t[k])]);
+                let span = |a: usize| {
+                    let (lo, hi) = p
+                        .iter()
+                        .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v[a]), h.max(v[a])));
+                    hi - lo
+                };
+                let (dx, dz) = (span(0), span(2));
+                assert!(
+                    dx.max(dz) <= 3.0 + 0.76 && dx.min(dz) <= 0.75 + 1e-3,
+                    "{dx} by {dz}"
+                );
+                let mid = [
+                    (p[0][0] + p[1][0] + p[2][0]) / 3.0,
+                    (p[0][2] + p[1][2] + p[2][2]) / 3.0,
+                ];
                 let inside = map.solids.iter().any(|s| {
                     s.z0 == 0
-                        && s.z1 > 0
-                        && crate::models::metres(s.x0) < mid[0] - 0.01
-                        && mid[0] + 0.01 < crate::models::metres(s.x1)
-                        && crate::models::metres(s.y0) < mid[1] - 0.01
-                        && mid[1] + 0.01 < crate::models::metres(s.y1)
+                        && metres(s.z1) >= 0.3
+                        && metres(s.x0) < mid[0] - 0.01
+                        && mid[0] + 0.01 < metres(s.x1)
+                        && metres(s.y0) < mid[1] - 0.01
+                        && mid[1] + 0.01 < metres(s.y1)
                 });
                 assert!(
                     !inside,
-                    "{}: a skirt's middle {mid:?} under a solid",
+                    "{}: a skirt's piece at {mid:?} in a solid",
                     map.name
                 );
-                quads += 1;
+                tris += 1;
             }
         }
-        assert!(quads > 100, "{}: {quads}", map.name);
+        assert!(tris > 200, "{}: {tris}", map.name);
+        assert!(darkest < 160, "{}: {darkest}", map.name);
     }
 }
 
@@ -5024,4 +5034,336 @@ fn the_horizon_in_parts_is_whole() {
             assert!(!b.positions.contains(p) || p[1] == 0.0);
         }
     }
+}
+
+// ---- Review 0059 (docs/reviews/0059-grafik-1.md) ----
+
+/// The skirts of a map (`models::skirts`, every part) as polygons on the
+/// floor: x and z of their corners, turned so that they go round
+/// anticlockwise. (They were quads when this review was written; since
+/// the fix they are triangles, and are read as such.)
+fn r59_skirts(map: &arena_rules::maps::Map) -> Vec<Vec<[f64; 2]>> {
+    let mut out = Vec::new();
+    for part in 0..crate::models::SKIRT_PARTS {
+        let m = crate::models::skirts(map, 4.0, part);
+        assert!(m.vertices() < 65_536, "{}: {}", map.name, m.vertices());
+        for t in m.indices.chunks(3) {
+            let mut c: Vec<[f64; 2]> = t
+                .iter()
+                .map(|&i| {
+                    let p = m.positions[usize::from(i)];
+                    [f64::from(p[0]), f64::from(p[2])]
+                })
+                .collect();
+            if r59_area(&c) < 0.0 {
+                c.reverse();
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The area of a polygon, positive anticlockwise.
+fn r59_area(p: &[[f64; 2]]) -> f64 {
+    let n = p.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (p[i], p[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum::<f64>()
+        / 2.0
+}
+
+/// What of the polygon `p` lies in the convex polygon `c` (anticlockwise).
+fn r59_clip(p: &[[f64; 2]], c: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let side = |a: [f64; 2], b: [f64; 2], q: [f64; 2]| {
+        (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+    };
+    let mut out: Vec<[f64; 2]> = p.to_vec();
+    for i in 0..c.len() {
+        let (a, b) = (c[i], c[(i + 1) % c.len()]);
+        if (b[0] - a[0]).abs() + (b[1] - a[1]).abs() < 1e-9 {
+            continue;
+        }
+        let input = core::mem::take(&mut out);
+        for k in 0..input.len() {
+            let (s, e) = (input[k], input[(k + 1) % input.len()]);
+            let (ds, de) = (side(a, b, s), side(a, b, e));
+            if ds >= 0.0 {
+                out.push(s);
+            }
+            if (ds >= 0.0) != (de >= 0.0) {
+                let t = ds / (ds - de);
+                out.push([s[0] + (e[0] - s[0]) * t, s[1] + (e[1] - s[1]) * t]);
+            }
+        }
+        if out.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+/// Whether the point `p` of the floor is in the convex polygon `q`.
+fn r59_in(q: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let n = q.len();
+    (0..n).all(|i| {
+        let (a, b) = (q[i], q[(i + 1) % n]);
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= -1e-9
+    })
+}
+
+/// Whether something stands at `p` that hides a skirt there, 1.5 cm
+/// over the floor.
+fn r59_hidden(map: &arena_rules::maps::Map, p: [f64; 2]) -> bool {
+    let m = |u: i32| f64::from(crate::models::metres(u));
+    map.solids.iter().any(|s| {
+        m(s.z0) <= 0.015
+            && m(s.z1) > 0.015
+            && m(s.x0) < p[0]
+            && p[0] < m(s.x1)
+            && m(s.y0) < p[1]
+            && p[1] < m(s.y1)
+    })
+}
+
+/// The floor a tenth of a metre out from the foot of every side that has
+/// a skirt, every five centimetres along it, where nothing stands there:
+/// the points no skirt covers, as (point, whether the floor just past
+/// the nearer end of the side, on the solid's side of it, is under
+/// another solid). The second is false at an outer corner of the solid,
+/// and true where another solid goes on from it.
+fn r59_bare_feet(map: &arena_rules::maps::Map) -> Vec<([f64; 2], bool)> {
+    let m = |u: i32| f64::from(crate::models::metres(u));
+    let quads = r59_skirts(map);
+    let (hx, hy) = (m(map.hx), m(map.hy));
+    let mut bare = Vec::new();
+    for s in map.solids {
+        if s.z0 != 0 || m(s.z1 - s.z0) < 0.3 {
+            continue;
+        }
+        for (axis, sign) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1)] {
+            let plane = match (axis, sign > 0) {
+                (0, false) => s.x0,
+                (0, true) => s.x1,
+                (_, false) => s.y0,
+                (_, true) => s.y1,
+            };
+            // As `models::skirts`: no side that faces away from the floor
+            // at its edge.
+            if sign * plane >= if axis == 0 { map.hx } else { map.hy } {
+                continue;
+            }
+            let (a0, a1) = if axis == 0 {
+                (m(s.y0), m(s.y1))
+            } else {
+                (m(s.x0), m(s.x1))
+            };
+            let out = m(plane) + f64::from(sign) * 0.1;
+            let within = m(plane) - f64::from(sign) * 0.05;
+            let mut t = a0 + 0.025;
+            while t < a1 - 0.025 {
+                let p = if axis == 0 { [out, t] } else { [t, out] };
+                let open = p[0].abs() < hx && p[1].abs() < hy && !r59_hidden(map, p);
+                if open && !quads.iter().any(|q| r59_in(q, p)) {
+                    let end = if t - a0 < a1 - t {
+                        a0 - 0.05
+                    } else {
+                        a1 + 0.05
+                    };
+                    let past = if axis == 0 {
+                        [within, end]
+                    } else {
+                        [end, within]
+                    };
+                    bare.push((p, r59_hidden(map, past)));
+                }
+                t += 0.05;
+            }
+        }
+    }
+    bare
+}
+
+/// Finding 1. The note says the corners are cut at a slant "so that the
+/// skirts of two sides meet without one lying over the other". Where two
+/// solids meet in a corner that goes in (a wall against a wall, the
+/// corners of the map, a room's corners in Byn's houses) or stand closer
+/// than a skirt is wide, the skirt of one runs on over the skirt of the
+/// other: both lie 1.5 cm over the floor, in one plane, with other
+/// shades. Which of them is seen is down to how depth rounds: in the
+/// headless picture a lighter streak runs out of the corner, where the
+/// shade should be darkest; on a graphics card two surfaces in one plane
+/// may flicker as the eye moves.
+#[test]
+fn review_0059_no_two_skirts_lie_over_each_other() {
+    let mut found = Vec::new();
+    for map in arena_rules::maps::MAPS.iter() {
+        let quads = r59_skirts(map);
+        let boxes: Vec<[f64; 4]> = quads
+            .iter()
+            .map(|q| {
+                q.iter()
+                    .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+                        [
+                            b[0].min(p[0]),
+                            b[1].min(p[1]),
+                            b[2].max(p[0]),
+                            b[3].max(p[1]),
+                        ]
+                    })
+            })
+            .collect();
+        let (mut n, mut area, mut first) = (0, 0.0, None);
+        for i in 0..quads.len() {
+            for j in i + 1..quads.len() {
+                let (a, b) = (boxes[i], boxes[j]);
+                if a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1] {
+                    continue;
+                }
+                let both = r59_clip(&quads[i], &quads[j]);
+                if both.len() < 3 {
+                    continue;
+                }
+                let a = r59_area(&both).abs();
+                if a < 1e-3 {
+                    continue;
+                }
+                let k = both.len() as f64;
+                let mid = both
+                    .iter()
+                    .fold([0.0, 0.0], |s, p| [s[0] + p[0] / k, s[1] + p[1] / k]);
+                if r59_hidden(map, mid) {
+                    continue;
+                }
+                n += 1;
+                area += a;
+                first.get_or_insert(mid);
+            }
+        }
+        if let Some(at) = first {
+            found.push(format!(
+                "{}: {n} places where two skirts lie over each other, {area:.1} m² in all, one at ({:.2}, {:.2})",
+                map.name, at[0], at[1]
+            ));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// Finding 2. At an outer corner of a solid the skirts of its two sides
+/// do not meet: each is cut at a slant inwards, from the corner at the
+/// foot to a skirt's width in from it at the outer edge, and neither
+/// reaches out past the corner. So a wedge of bare floor reaches right to
+/// the corner, with a hard edge where the shade is darkest (40 % darker
+/// at the foot, `FOOT_DARK`). At the end of a thin wall, a side shorter
+/// than two skirts' width, the skirt is a lopsided triangle: dark on one
+/// side, bare on the other. Cut outwards, the two skirts would meet on
+/// the corner's diagonal, as the note says.
+#[test]
+fn review_0059_the_shade_goes_round_an_outer_corner() {
+    let mut found = Vec::new();
+    for map in arena_rules::maps::MAPS.iter() {
+        let bare: Vec<[f64; 2]> = r59_bare_feet(map)
+            .into_iter()
+            .filter(|(_, goes_on)| !goes_on)
+            .map(|(p, _)| p)
+            .collect();
+        if let Some(p) = bare.first() {
+            found.push(format!(
+                "{}: {} bare points by outer corners, one at ({:.2}, {:.2})",
+                map.name,
+                bare.len(),
+                p[0],
+                p[1]
+            ));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// Finding 2. Where two solids stand in a row with their faces in one
+/// plane (a wall built of lengths, the piece under a window and the wall
+/// beside it, two crates side by side), both skirts are cut at a slant at
+/// the place where they meet, as if each ended at a corner: a notch of
+/// bare floor in the shade of a straight wall, as wide at the skirt's
+/// outer edge as two skirts are wide.
+#[test]
+fn review_0059_the_shade_runs_on_where_two_solids_stand_in_a_row() {
+    let mut found = Vec::new();
+    for map in arena_rules::maps::MAPS.iter() {
+        let bare: Vec<[f64; 2]> = r59_bare_feet(map)
+            .into_iter()
+            .filter(|(_, goes_on)| *goes_on)
+            .map(|(p, _)| p)
+            .collect();
+        if let Some(p) = bare.first() {
+            found.push(format!(
+                "{}: {} bare points where a solid goes on, one at ({:.2}, {:.2})",
+                map.name,
+                bare.len(),
+                p[0],
+                p[1]
+            ));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// No skirt lies past the floor where nothing stands over it: there the
+/// ground beyond (`models::outskirts`) is lower and of another tint, or
+/// there is none.
+#[test]
+fn review_0059_no_skirt_lies_past_the_floor_in_the_open() {
+    let m = |u: i32| f64::from(crate::models::metres(u));
+    let mut found = Vec::new();
+    for map in arena_rules::maps::MAPS.iter() {
+        let (hx, hy) = (m(map.hx) + 0.01, m(map.hy) + 0.01);
+        for q in r59_skirts(map) {
+            for k in 0..25 {
+                let (u, v) = (0.1 + 0.2 * (k % 5) as f64, 0.1 + 0.2 * (k / 5) as f64);
+                let lerp = |a: [f64; 2], b: [f64; 2], t: f64| {
+                    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+                };
+                // Spread over the triangle.
+                let (u, v) = if u + v > 1.0 {
+                    (1.0 - u, 1.0 - v)
+                } else {
+                    (u, v)
+                };
+                let p = lerp(lerp(q[0], q[1], u), q[2], v);
+                if (p[0].abs() > hx || p[1].abs() > hy) && !r59_hidden(map, p) {
+                    found.push(format!("{}: ({:.2}, {:.2})", map.name, p[0], p[1]));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "{} points: {:?}",
+        found.len(),
+        &found[..found.len().min(8)]
+    );
+}
+
+/// The cases give the page fifty frames from Enter to ask for its room
+/// (`tools/arena_cases.py`: Enter after the first frame, the answer to
+/// the join after fifty more); a `fetch_done` with nothing asked fails
+/// the case. The map the page begins on (Hamnen) and what every map
+/// needs are built one model a frame before it asks: 45 frames before
+/// this branch, 48 with it (a sky, a second part of the horizon and two
+/// parts of skirts for every map, the shared sky gone). Byn, which a
+/// room can change to, takes 57 (54 before).
+#[test]
+fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
+    vy_sdk::mock::reset();
+    let mut three = crate::three::Three::new();
+    let mut frames = 0;
+    while !three.ready(0) {
+        assert!(three.build(0).unwrap());
+        frames += 1;
+    }
+    assert!(frames <= 50, "{frames} frames");
 }
