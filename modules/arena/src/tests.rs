@@ -4925,3 +4925,103 @@ fn review_0058_byn_costs_no_more_to_draw_than_the_page_reckons() {
     }
     assert!(over.is_empty(), "{over:#?}");
 }
+
+// ---- Grafik 1: the sky, the shade at the foot of things -----------------------
+
+/// Each map's sky is lighter towards its sun than away from it, warmer by
+/// it, and leaves room for the page's tint (no corner past white away
+/// from the sun).
+#[test]
+fn each_sky_glows_towards_its_sun() {
+    use crate::math::dot;
+    for (k, map) in arena_rules::maps::MAPS.iter().enumerate() {
+        let sun = crate::three::sun_of(map.theme);
+        let m = crate::models::dome(150.0, 32, 10, sun);
+        let l = libm::sqrtf(dot(sun, sun));
+        let toward = |i: usize| {
+            let p = m.positions[i];
+            dot(p, sun) / (150.0 * l)
+        };
+        let (mut near, mut far) = (0.0f32, 2.0f32);
+        for i in 0..m.vertices() {
+            let c = m.colors[i];
+            let b = (f32::from(c[0]) + f32::from(c[1]) + f32::from(c[2])) / 765.0;
+            if toward(i) > 0.97 {
+                near = near.max(b);
+                assert!(c[2] <= c[0], "{k}: warmer by the sun");
+            }
+            if toward(i) < 0.0 {
+                far = far.min(b);
+                assert!(b < 0.86, "{k}: room for the tint away from the sun");
+            }
+        }
+        assert!(near > far + 0.15, "{k}: {near} by the sun, {far} away");
+    }
+}
+
+/// The skirts lie just over the floor, dark at the foot of what stands
+/// there and the floor's own white at their outer edge; none is longer
+/// than a piece, and none lies under the solid it is the skirt of.
+#[test]
+fn the_floor_is_shaded_at_the_foot_of_what_stands_on_it() {
+    for map in arena_rules::maps::MAPS.iter() {
+        let mut quads = 0;
+        for part in 0..crate::models::SKIRT_PARTS {
+            let m = crate::models::skirts(map, 4.0, part);
+            assert_eq!(m.vertices() % 4, 0);
+            for q in 0..m.vertices() / 4 {
+                let at = |n: usize| m.positions[4 * q + n];
+                let col = |n: usize| m.colors[4 * q + n];
+                // Two corners at the foot, dark; two out, white.
+                assert_eq!((col(0), col(3)), (col(3), col(0)));
+                assert!(col(0)[0] < 200 && col(1) == [255; 3] && col(2) == [255; 3]);
+                for n in 0..4 {
+                    assert!((at(n)[1] - 0.015).abs() < 1e-6, "just over the floor");
+                    assert!(m.normals[4 * q + n] == [0.0, 1.0, 0.0]);
+                }
+                let foot =
+                    libm::sqrtf((at(3)[0] - at(0)[0]).powi(2) + (at(3)[2] - at(0)[2]).powi(2));
+                assert!(foot <= 3.0 + 1e-3, "a piece of {foot} m");
+                // The middle of the skirt is in the open, not in a solid
+                // standing on the floor.
+                let mid = [0, 1, 2, 3]
+                    .map(at)
+                    .iter()
+                    .fold([0.0f32; 2], |s, p| [s[0] + p[0] / 4.0, s[1] + p[2] / 4.0]);
+                let inside = map.solids.iter().any(|s| {
+                    s.z0 == 0
+                        && s.z1 > 0
+                        && crate::models::metres(s.x0) < mid[0] - 0.01
+                        && mid[0] + 0.01 < crate::models::metres(s.x1)
+                        && crate::models::metres(s.y0) < mid[1] - 0.01
+                        && mid[1] + 0.01 < crate::models::metres(s.y1)
+                });
+                assert!(
+                    !inside,
+                    "{}: a skirt's middle {mid:?} under a solid",
+                    map.name
+                );
+                quads += 1;
+            }
+        }
+        assert!(quads > 100, "{}: {quads}", map.name);
+    }
+}
+
+/// The horizon's parts are together what it was in one: every thing out
+/// there once.
+#[test]
+fn the_horizon_in_parts_is_whole() {
+    for theme in 0..4u8 {
+        let n: usize = (0..crate::models::HORIZON_PARTS)
+            .map(|p| crate::models::horizon(theme, 30.0, 25.0, p).vertices())
+            .sum();
+        assert!(n > 0);
+        let a = crate::models::horizon(theme, 30.0, 25.0, 0);
+        let b = crate::models::horizon(theme, 30.0, 25.0, 1);
+        // No position of one part is in the other.
+        for p in &a.positions {
+            assert!(!b.positions.contains(p) || p[1] == 0.0);
+        }
+    }
+}

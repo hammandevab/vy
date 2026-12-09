@@ -2,17 +2,28 @@
 """Arena's textures, drawn by numbers: every image here comes from this
 script, the same bytes every run.
 
-    python3 modules/arena/res/make_textures.py
+    python3 modules/arena/res/make_textures.py [name ...]
 
-writes the PNG files beside it. Each tiles: its right edge meets its left
-and its bottom its top. Nothing is taken from anywhere else.
+writes the PNG files beside it (all of them, or those named, as
+`brick`). Each tiles: its right edge meets its left and its bottom its
+top. Nothing is taken from anywhere else.
+
+The images are 512 by 512. Most have a height as well as a colour, and
+are lit by it from the upper left (`relief`): mortar lies deeper than
+brick, a plank's edge catches the light, a stone is round. The light of
+the scene comes on top of that, so the images keep it soft.
 """
 import math
 import struct
+import sys
 import zlib
+from multiprocessing import Pool
 from pathlib import Path
 
-N = 256
+N = 512
+# The images were 256 across, and the shapes in them are measured so:
+# a brick 64 by 32 of those. `S` turns those measures into pixels.
+S = N / 256
 HERE = Path(__file__).resolve().parent
 
 
@@ -41,18 +52,30 @@ def rnd(*v):
     return h32(*v) / 4294967296.0
 
 
-def smooth(t):
-    return t * t * (3 - 2 * t)
+_lattice = {}
+
+
+def lattice(period, seed):
+    """The values at the points of a grid of `period` cells, made once."""
+    t = _lattice.get((period, seed))
+    if t is None:
+        t = [[rnd(i, j, seed) for i in range(period)] for j in range(period)]
+        _lattice[(period, seed)] = t
+    return t
 
 
 def vnoise(x, y, period, seed):
     """Value noise on a grid of `period` cells, tiling every `period`."""
+    t = lattice(period, seed)
     xi, yi = math.floor(x), math.floor(y)
-    fx, fy = smooth(x - xi), smooth(y - yi)
-    def g(i, j):
-        return rnd(i % period, j % period, seed)
-    a, b = g(xi, yi), g(xi + 1, yi)
-    c, d = g(xi, yi + 1), g(xi + 1, yi + 1)
+    fx, fy = x - xi, y - yi
+    fx = fx * fx * (3 - 2 * fx)
+    fy = fy * fy * (3 - 2 * fy)
+    xi %= period
+    yi %= period
+    x1, y1 = (xi + 1) % period, (yi + 1) % period
+    a, b = t[yi][xi], t[yi][x1]
+    c, d = t[y1][xi], t[y1][x1]
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
 
 
@@ -69,20 +92,34 @@ def fbm(u, v, base, octaves, seed):
     return s / tot
 
 
+def ridge(u, v, base, octaves, seed):
+    """Noise with sharp creases where `fbm` crosses its middle: cracks and
+    veins at its low values."""
+    return abs(fbm(u, v, base, octaves, seed) - 0.5) * 2
+
+
+def cells(u, v, n, seed):
+    """Stones on a grid of `n` cells, each at a shaken point: the nearest
+    two distances and which cell is nearest (tiling)."""
+    px, py = u * n, v * n
+    fx, fy = math.floor(px), math.floor(py)
+    best, second, who = 9.0, 9.0, (0, 0)
+    for j in (-1, 0, 1):
+        for i in (-1, 0, 1):
+            cx, cy = fx + i, fy + j
+            k = (cx % n, cy % n)
+            jx = 0.15 + 0.7 * rnd(k[0], k[1], seed)
+            jy = 0.15 + 0.7 * rnd(k[0], k[1], seed + 1)
+            d = math.hypot(px - (cx + jx), py - (cy + jy))
+            if d < best:
+                best, second, who = d, best, k
+            elif d < second:
+                second = d
+    return best, second, who
+
+
 def clamp(c):
     return max(0, min(255, int(round(c))))
-
-
-def image(name, f, size=N):
-    rows = []
-    for y in range(size):
-        row = []
-        for x in range(size):
-            r, g, b = f(x / size, y / size, x, y)
-            row += [clamp(r), clamp(g), clamp(b)]
-        rows.append(row)
-    png(HERE / name, size, size, rows)
-    print(name)
 
 
 def mul(c, k):
@@ -93,190 +130,315 @@ def mix(a, b, t):
     return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
 
 
+def smoothstep(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+D = 1.0 / N
+
+
+def relief(height, u, v, k):
+    """How a surface of `height` (0..1 over the image) at `u, v` is lit from
+    the upper left, as a factor about 1: `k` how much its slopes tell."""
+    h = height(u, v)
+    hx = height((u - D) % 1.0, v)
+    hy = height(u, (v - D) % 1.0)
+    return h, 1.0 + k * ((h - hx) + (h - hy)) * N / 256
+
+
 # ---- floors -----------------------------------------------------------------
 
 def asphalt(u, v, x, y):
-    n = fbm(u, v, 8, 5, 1)
-    k = 0.78 + 0.35 * n
-    c = mul((74, 76, 79), k)
-    s = rnd(x, y, 7)
-    if s > 0.985:
-        c = mul(c, 1.35)
-    elif s < 0.02:
-        c = mul(c, 0.7)
-    # Cracks: where a slow noise crosses a level.
-    cr = fbm(u, v, 4, 3, 9)
-    if abs(cr - 0.5) < 0.006:
-        c = mul(c, 0.55)
-    # Old paint, worn.
+    n = fbm(u, v, 8, 6, 1)
+    big = fbm(u, v, 2, 3, 3)
+    c = mul((72, 74, 78), 0.74 + 0.34 * n + 0.14 * (big - 0.5))
+    # The stones in it: small, some lighter, some darker.
+    g = rnd(x, y, 7)
+    if g > 0.975:
+        c = mul(c, 1.3 + 0.2 * rnd(x, y, 8))
+    elif g < 0.03:
+        c = mul(c, 0.66)
+    grit = fbm(u, v, 128, 1, 5)
+    c = mul(c, 0.92 + 0.16 * grit)
+    # Cracks, dark, with their edges a little sunk.
+    cr = ridge(u, v, 3, 4, 9)
+    if cr < 0.016:
+        c = mul(c, 0.5 + 0.4 * cr / 0.016)
+    elif cr < 0.04:
+        c = mul(c, 0.94)
+    fine = ridge(u, v, 8, 3, 10)
+    if fine < 0.01 and fbm(u, v, 4, 2, 12) > 0.55:
+        c = mul(c, 0.75)
+    # Patches laid later, a little darker and smoother.
+    p = fbm(u, v, 3, 2, 11)
+    if p > 0.66:
+        c = mul(c, 0.86 + 0.06 * n)
+    # Oil, and old paint, worn.
+    oil = fbm(u, v, 6, 3, 13)
+    if oil > 0.7:
+        c = mul(c, 1 - (oil - 0.7) * 1.4)
     w = fbm(u, v, 16, 3, 4)
-    if w > 0.72:
-        c = mix(c, (95, 97, 100), 0.4)
+    if w > 0.74:
+        c = mix(c, (100, 102, 104), 0.35)
     return c
 
 
 def cobble(u, v, x, y):
-    cells = 8
-    px, py = u * cells, v * cells
-    best = [9.0, 9.0]
-    who = (0, 0)
-    for j in range(-1, 2):
-        for i in range(-1, 2):
-            cx, cy = math.floor(px) + i, math.floor(py) + j
-            jx = 0.2 + 0.6 * rnd(cx % cells, cy % cells, 3)
-            jy = 0.2 + 0.6 * rnd(cx % cells, cy % cells, 5)
-            d = math.hypot(px - (cx + jx), py - (cy + jy))
-            if d < best[0]:
-                best = [d, best[0]]
-                who = (cx % cells, cy % cells)
-            elif d < best[1]:
-                best[1] = d
-    edge = best[1] - best[0]
-    tone = 0.75 + 0.35 * rnd(who[0], who[1], 11)
-    base = mix((128, 118, 104), (150, 146, 140), rnd(who[0], who[1], 13))
-    c = mul(base, tone * (0.85 + 0.25 * fbm(u, v, 16, 3, 2)))
-    if edge < 0.08:
-        c = mix(c, (52, 48, 42), 1 - edge / 0.08)
-    # Light from the top left on the round of each stone.
-    c = mul(c, 1.0 + 0.12 * (0.5 - best[0]))
+    def stone(u, v):
+        d1, d2, who = cells(u, v, 8, 3)
+        edge = d2 - d1
+        return min(1.0, edge / 0.16) ** 0.6 * (0.9 + 0.1 * fbm(u, v, 32, 2, 19)), who, edge
+    def height(u, v):
+        return stone(u, v)[0]
+    h, light = relief(height, u, v, 2.2)
+    _, who, edge = stone(u, v)
+    tone = 0.74 + 0.36 * rnd(who[0], who[1], 11)
+    base = mix((132, 120, 104), (152, 148, 142), rnd(who[0], who[1], 13))
+    if rnd(who[0], who[1], 15) > 0.85:
+        base = mix(base, (110, 98, 86), 0.6)
+    c = mul(base, tone * (0.84 + 0.24 * fbm(u, v, 16, 4, 2)))
+    c = mul(c, light)
+    if edge < 0.07:
+        joint = mix((48, 46, 40), (62, 72, 44), max(0.0, fbm(u, v, 16, 2, 17) - 0.5) * 2)
+        c = mix(c, joint, (1 - edge / 0.07) ** 1.5)
     return c
 
 
 def sand(u, v, x, y):
-    n = fbm(u, v, 8, 5, 21)
-    ripple = math.sin((u * 6 + 0.35 * fbm(u, v, 4, 2, 23)) * 2 * math.pi * 4)
-    c = mul((204, 172, 122), 0.82 + 0.22 * n + 0.05 * ripple)
-    if rnd(x, y, 29) > 0.99:
-        c = mul(c, 0.75)
+    n = fbm(u, v, 8, 6, 21)
+    warp = fbm(u, v, 4, 2, 23)
+    def height(u, v):
+        return 0.5 + 0.5 * math.sin((u * 6 + 0.35 * fbm(u, v, 4, 2, 23)) * 2 * math.pi * 4 + v * 2 * math.pi * 2)
+    h, light = relief(height, u, v, 0.18)
+    c = mul((206, 174, 124), (0.8 + 0.22 * n) * light)
+    big = fbm(u, v, 2, 3, 25)
+    c = mul(c, 0.94 + 0.12 * big)
+    g = rnd(x, y, 29)
+    if g > 0.988:
+        c = mul(c, 0.7)
+    elif g < 0.01:
+        c = mul(c, 1.15)
+    # Pebbles.
+    d1, d2, who = cells(u, v, 24, 27)
+    if d1 < 0.12 and rnd(who[0], who[1], 31) > 0.82:
+        c = mix(c, mul((150, 138, 120), 0.9 + 0.3 * rnd(who[0], who[1], 33)), smoothstep(0.12, 0.06, d1))
     return c
 
 
 # ---- walls ------------------------------------------------------------------
 
 def concrete(u, v, x, y):
-    n = fbm(u, v, 8, 5, 31)
-    c = mul((156, 155, 150), 0.82 + 0.3 * n)
+    X, Y = x / S, y / S
+    n = fbm(u, v, 8, 6, 31)
+    c = mul((156, 155, 150), 0.8 + 0.3 * n)
+    # Each pour a little unlike the next.
+    panel = (int(X // 128), int(Y // 128))
+    c = mul(c, 0.94 + 0.1 * rnd(panel[0], panel[1], 39))
+    # Water run down it.
+    streak = fbm(u, v * 0.08, 24, 3, 37)
+    c = mul(c, 1 - max(0.0, streak - 0.55) * 0.5)
     stain = fbm(u, v, 4, 3, 33)
     if stain > 0.6:
         c = mul(c, 1 - (stain - 0.6) * 0.6)
-    # Lines of the formwork, and its tie holes.
-    if y % 128 in (0, 1) or x % 128 in (0, 1):
-        c = mul(c, 0.82)
+    # Pores, small and dark.
+    if rnd(x, y, 35) > 0.993:
+        c = mul(c, 0.6)
+    # The lines of the formwork, sunk, and its tie holes.
+    gx, gy = X % 128, Y % 128
+    line = min(gx, 128 - gx, gy, 128 - gy)
+    if line < 1.2:
+        c = mul(c, 0.72)
+    elif line < 2.2:
+        c = mul(c, 1.08 if (gx < 64) == (gy < 64) else 0.92)
     for hx, hy in ((32, 32), (96, 32), (32, 96), (96, 96)):
-        if (x % 128 - hx) ** 2 + (y % 128 - hy) ** 2 < 10:
-            c = mul(c, 0.55)
+        d = math.hypot(gx - hx, gy - hy)
+        if d < 3.6:
+            c = mul(c, 0.45 + 0.1 * d)
+        elif d < 5:
+            c = mul(c, 1.06 if gx + gy < hx + hy else 0.94)
     return c
 
 
 def brick(u, v, x, y):
+    X, Y = x / S, y / S
     bw, bh, mortar = 64, 32, 3
-    row = y // bh
-    off = (bw // 2) if row % 2 else 0
-    bx = (x + off) % N
-    col = bx // bw
-    inx, iny = bx % bw, y % bh
-    tone = 0.8 + 0.3 * rnd(col, row, 41)
-    base = mix((146, 64, 44), (170, 92, 62), rnd(col, row, 43))
-    c = mul(base, tone * (0.85 + 0.25 * fbm(u, v, 16, 4, 45)))
-    if inx < mortar or iny < mortar:
-        c = mul((182, 176, 164), 0.85 + 0.2 * fbm(u, v, 32, 2, 47))
-    elif inx < mortar + 2 or iny < mortar + 2:
-        c = mul(c, 0.82)
+    def where(X, Y):
+        row = int(Y // bh)
+        off = (bw // 2) if row % 2 else 0
+        bx = (X + off) % 256
+        return row, int(bx // bw), bx % bw, Y % bh
+    def height(u, v):
+        _, _, inx, iny = where(u * 256, v * 256)
+        e = min(inx, iny, bw - inx, bh - iny)
+        return smoothstep(mortar * 0.6, mortar + 2.4, e) * (0.85 + 0.15 * fbm(u, v, 32, 3, 49))
+    h, light = relief(height, u, v, 1.6)
+    row, col, inx, iny = where(X, Y)
+    tone = 0.78 + 0.32 * rnd(col, row, 41)
+    base = mix((146, 64, 44), (172, 94, 64), rnd(col, row, 43))
+    if rnd(col, row, 44) > 0.88:
+        base = mix(base, (98, 50, 38), 0.6)
+    if rnd(col, row, 46) > 0.92:
+        base = mix(base, (186, 120, 84), 0.5)
+    c = mul(base, tone * (0.84 + 0.26 * fbm(u, v, 16, 5, 45)))
+    if h < 0.35:
+        m = mul((182, 176, 164), 0.82 + 0.22 * fbm(u, v, 32, 3, 47))
+        c = mix(m, c, h / 0.35)
+    c = mul(c, light)
+    soot = fbm(u, v, 4, 3, 48)
+    if soot > 0.62:
+        c = mul(c, 1 - (soot - 0.62) * 0.5)
     return c
 
 
 def crate(u, v, x, y):
+    X, Y = x / S, y / S
     frame = 26
+    def height(u, v):
+        X, Y = u * 256, v * 256
+        e = min(X, 256 - X, Y, 256 - Y)
+        if e < frame:
+            return 1.0 - 0.3 * smoothstep(frame - 2, frame, e) if e > 1.5 else 0.6
+        if abs(X - Y) < frame * 0.7:
+            return 0.9
+        if (Y - frame) % 41 < 1.6:
+            return 0.2
+        return 0.55
+    h, light = relief(height, u, v, 0.9)
     grain = 0.5 + 0.5 * math.sin((u * 40 + 3 * fbm(u, v, 4, 3, 51)) * math.pi)
-    base = (160, 118, 72)
-    c = mul(base, 0.78 + 0.22 * grain)
-    in_frame = x < frame or x >= N - frame or y < frame or y >= N - frame
-    diag = abs(x - y) < frame * 0.7
+    fine = 0.5 + 0.5 * math.sin((u * 160 + 6 * fbm(u, v, 8, 3, 53)) * math.pi)
+    base = mix((150, 108, 64), (176, 132, 82), fbm(u, v, 4, 3, 55))
+    c = mul(base, 0.76 + 0.16 * grain + 0.08 * fine)
+    in_frame = min(X, 255 - X, Y, 255 - Y) < frame
+    diag = abs(X - Y) < frame * 0.7
     if in_frame or diag:
-        c = mul((128, 90, 52), 0.8 + 0.25 * grain)
-        edge = min(x, N - 1 - x, y, N - 1 - y)
-        if in_frame and (edge in (0, 1) or edge in (frame - 1, frame - 2)):
-            c = mul(c, 0.6)
-    else:
-        if (y - frame) % 41 < 2:
-            c = mul(c, 0.55)
-    # Nails at the corners of the frame.
-    for nx, ny in ((13, 13), (N - 13, 13), (13, N - 13), (N - 13, N - 13)):
-        if (x - nx) ** 2 + (y - ny) ** 2 < 9:
-            c = (60, 58, 56)
+        c = mul((128, 90, 52), 0.78 + 0.2 * grain + 0.08 * fine)
+    c = mul(c, light)
+    # Nails at the corners of the frame, and a stencilled mark.
+    for nx, ny in ((13, 13), (243, 13), (13, 243), (243, 243)):
+        d = math.hypot(X - nx, Y - ny)
+        if d < 3:
+            c = mix((58, 56, 54), (120, 118, 112), max(0.0, 1 - d / 2))
     return c
 
 
 def container(u, v, x, y):
-    rib = math.sin(u * 2 * math.pi * 8)
-    k = 0.78 + 0.18 * rib
-    c = mul((196, 196, 196), k * (0.9 + 0.15 * fbm(u, v, 8, 4, 61)))
-    rust = fbm(u * 0.5, v, 8, 4, 63)
+    def height(u, v):
+        return 0.5 + 0.5 * math.sin(u * 2 * math.pi * 8)
+    h, light = relief(height, u, v, 0.55)
+    c = mul((198, 198, 198), (0.86 + 0.1 * h) * light * (0.9 + 0.14 * fbm(u, v, 8, 5, 61)))
+    # Paint worn off at the ribs' edges, rust come through.
+    rust = fbm(u * 0.5, v, 8, 5, 63)
+    edge = abs(math.cos(u * 2 * math.pi * 8))
+    rr = rust + 0.15 * (1 - edge)
+    if rr > 0.64:
+        c = mix(c, mul((122, 70, 40), 0.8 + 0.4 * fbm(u, v, 32, 2, 67)), min(1, (rr - 0.64) * 4))
+    # Rust run down from it.
     streak = fbm(u, v * 0.1, 32, 2, 65)
-    if rust > 0.62:
-        c = mix(c, (120, 70, 40), min(1, (rust - 0.62) * 4))
-    if streak > 0.7:
-        c = mul(c, 0.85)
+    if streak > 0.68:
+        c = mix(c, (130, 88, 60), (streak - 0.68) * 1.6)
+    # Dents.
+    dent = fbm(u, v, 3, 2, 69)
+    if dent > 0.7:
+        c = mul(c, 1 - (dent - 0.7) * 0.4)
     return c
 
 
 def sandstone(u, v, x, y):
+    X, Y = x / S, y / S
     bh = 64
-    row = y // bh
-    off = 64 if row % 2 else 0
-    bx = (x + off) % N
-    col = bx // 128
-    inx, iny = bx % 128, y % bh
-    tone = 0.85 + 0.25 * rnd(col, row, 71)
-    c = mul((196, 164, 116), tone * (0.8 + 0.3 * fbm(u, v, 8, 5, 73)))
-    if inx < 3 or iny < 3:
-        c = mul(c, 0.62)
-    hole = fbm(u, v, 16, 3, 75)
+    def where(X, Y):
+        row = int(Y // bh)
+        off = 64 if row % 2 else 0
+        bx = (X + off) % 256
+        return row, int(bx // 128), bx % 128, Y % bh
+    def height(u, v):
+        _, _, inx, iny = where(u * 256, v * 256)
+        e = min(inx, iny, 128 - inx, bh - iny)
+        wear = fbm(u, v, 16, 3, 77)
+        return smoothstep(1.5, 5 + 4 * wear, e) * (0.8 + 0.2 * fbm(u, v, 32, 3, 79))
+    h, light = relief(height, u, v, 1.3)
+    row, col, _, _ = where(X, Y)
+    tone = 0.84 + 0.26 * rnd(col, row, 71)
+    c = mul((198, 166, 118), tone * (0.8 + 0.3 * fbm(u, v, 8, 6, 73)))
+    # Layers in the stone.
+    band = 0.5 + 0.5 * math.sin((v * 24 + 2 * fbm(u, v, 4, 2, 81)) * math.pi)
+    c = mul(c, 0.95 + 0.07 * band)
+    if h < 0.3:
+        c = mix(mul(c, 0.6), c, h / 0.3)
+    c = mul(c, light)
+    hole = fbm(u, v, 16, 4, 75)
     if hole > 0.74:
-        c = mul(c, 0.78)
+        c = mul(c, 0.76)
     return c
 
 
 def plaster(u, v, x, y):
-    n = fbm(u, v, 8, 5, 81)
-    c = mul((222, 210, 188), 0.86 + 0.18 * n)
+    def height(u, v):
+        return fbm(u, v, 32, 3, 87)
+    h, light = relief(height, u, v, 0.8)
+    n = fbm(u, v, 8, 6, 81)
+    c = mul((222, 210, 188), (0.86 + 0.18 * n) * light)
     d = fbm(u, v, 4, 3, 83)
-    if d > 0.66:
-        c = mix(c, (176, 160, 136), (d - 0.66) * 2)
-    cr = fbm(u, v, 8, 3, 85)
-    if abs(cr - 0.5) < 0.004:
-        c = mul(c, 0.7)
+    if d > 0.64:
+        c = mix(c, (172, 156, 132), (d - 0.64) * 2)
+    cr = ridge(u, v, 6, 4, 85)
+    if cr < 0.01 and fbm(u, v, 3, 2, 86) > 0.52:
+        c = mul(c, 0.7 + 0.25 * cr / 0.01)
     return c
 
 
 def roof(u, v, x, y):
-    seam = x % 32
-    k = 0.85 if seam < 3 else 1.0
-    if seam in (3, 4):
-        k = 1.15
-    c = mul((92, 96, 104), k * (0.85 + 0.25 * fbm(u, v, 8, 4, 91)))
-    if fbm(u, v, 4, 3, 93) > 0.68:
-        c = mix(c, (110, 80, 60), 0.35)
+    X = x / S
+    def height(u, v):
+        s = (u * 256) % 32
+        return smoothstep(0, 5, s) * (1 - smoothstep(27, 32, s) * 0.5)
+    h, light = relief(height, u, v, 0.7)
+    c = mul((92, 96, 104), light * (0.85 + 0.25 * fbm(u, v, 8, 5, 91)))
+    if fbm(u, v, 4, 3, 93) > 0.66:
+        c = mix(c, (112, 82, 60), 0.35)
+    # Moss and dirt in the lows.
+    if h < 0.3:
+        c = mix(c, (70, 78, 56), 0.3 * (1 - h / 0.3) * fbm(u, v, 16, 2, 95))
     return c
 
 
 def metal(u, v, x, y):
     brushed = fbm(u * 0.1, v, 64, 3, 101)
-    c = mul((168, 172, 178), 0.78 + 0.3 * brushed)
-    if rnd(x, y, 103) > 0.995:
+    c = mul((168, 172, 178), 0.8 + 0.26 * brushed)
+    s = ridge(u * 0.3, v, 8, 3, 105)
+    if s < 0.006:
+        c = mul(c, 1.08)
+    if rnd(x, y, 103) > 0.996:
         c = mul(c, 0.6)
+    d = fbm(u, v, 4, 3, 107)
+    if d > 0.68:
+        c = mul(c, 1 - (d - 0.68) * 0.6)
     return c
 
 
 # ---- the sky, cloth -----------------------------------------------------------
 
 def sky(u, v, x, y):
-    # v: 0 at the top of the dome, 1 at the horizon.
-    zenith, horizon = (64, 118, 196), (206, 222, 236)
-    c = mix(zenith, horizon, v ** 1.6)
-    cloud = fbm(u, v * 0.5, 4, 5, 111)
-    k = max(0.0, (cloud - 0.52) * 3.2) * (1 - v * 0.4)
-    c = mix(c, (250, 250, 252), min(1.0, k))
+    # v: 0 at the top of the dome, 1 at the horizon. Blue, lighter down to
+    # the haze; the page's tint makes each sky its own.
+    zen, mid, hor = (52, 100, 182), (104, 154, 218), (204, 222, 238)
+    t = v ** 1.35
+    c = mix(zen, mid, min(1.0, t * 1.6)) if t < 0.625 else mix(mid, hor, (t - 0.625) / 0.375)
+    # Heaps of cloud, low in the sky, lit from above and grey below.
+    layer = smoothstep(0.25, 0.55, v) * (1 - smoothstep(0.9, 1.0, v))
+    w = v * 2.2
+    n = fbm(u, w, 4, 6, 311)
+    d = smoothstep(0.55, 0.72, n) * layer
+    if d > 0:
+        up = fbm(u, w - 0.03, 4, 6, 311)
+        lit = max(0.0, min(1.0, 0.5 + (n - up) * 9))
+        cloud = mix((176, 184, 202), (255, 254, 250), lit)
+        c = mix(c, cloud, min(1.0, d * 1.1))
+    # Streaks of high cloud.
+    high = 1 - smoothstep(0.15, 0.5, v)
+    s = fbm(u, v * 0.35, 3, 5, 313)
+    c = mix(c, (236, 242, 250), smoothstep(0.6, 0.78, s) * high * 0.55)
     return c
 
 
@@ -284,10 +446,14 @@ def cloth(u, v, x, y):
     # Pale: the clothes have their own colours, and this is their weave,
     # their folds and their seams.
     weave = 0.95 + 0.05 * ((x // 2 + y // 2) % 2)
-    fold = 0.9 + 0.14 * fbm(u, v, 8, 3, 121)
-    c = mul((250, 250, 250), weave * fold)
-    if y % 64 in (0, 1):
-        c = mul(c, 0.84)
+    thread = 0.97 + 0.06 * fbm(u * 0.25, v, 128, 1, 123)
+    fold = 0.88 + 0.16 * fbm(u, v, 8, 4, 121)
+    c = mul((250, 250, 250), weave * thread * fold)
+    Y = y / S
+    if Y % 64 < 1.6:
+        c = mul(c, 0.82)
+    elif Y % 64 < 2.6:
+        c = mul(c, 1.04)
     return c
 
 
@@ -295,44 +461,62 @@ def cloth(u, v, x, y):
 
 def wood(u, v, x, y):
     # Planks along u, eight to the image, their ends staggered.
+    X, Y = x / S, y / S
     ph = 32
-    row = y // ph
-    off = (row * 97) % N
-    bx = (x + off) % N
-    plank = bx // 128
-    tone = 0.82 + 0.26 * rnd(plank, row, 131)
-    grain = 0.5 + 0.5 * math.sin((v * 96 + 5 * fbm(u * 0.25, v, 16, 3, 133) + row * 1.7) * math.pi)
-    base = mix((150, 108, 66), (172, 130, 84), rnd(plank, row, 135))
-    c = mul(base, tone * (0.8 + 0.2 * grain))
-    knot = fbm(u, v, 8, 2, 137)
-    if knot > 0.8:
-        c = mul(c, 0.72)
-    if y % ph < 2 or bx % 128 < 2:
-        c = mul(c, 0.5)
-    elif y % ph == 2:
-        c = mul(c, 1.12)
+    def where(X, Y):
+        row = int(Y // ph)
+        off = (row * 97) % 256
+        bx = (X + off) % 256
+        return row, int(bx // 128), bx % 128, Y % ph
+    def height(u, v):
+        _, _, bx, by = where(u * 256, v * 256)
+        e = min(bx, 128 - bx, by, ph - by)
+        return smoothstep(0.6, 2.6, e)
+    h, light = relief(height, u, v, 1.1)
+    row, plank, bx, by = where(X, Y)
+    tone = 0.8 + 0.28 * rnd(plank, row, 131)
+    rings = v * 96 + 5 * fbm(u * 0.25, v, 16, 3, 133) + row * 1.7
+    grain = 0.5 + 0.5 * math.sin(rings * math.pi)
+    fine = 0.5 + 0.5 * math.sin((v * 480 + 8 * fbm(u * 0.25, v, 32, 2, 139)) * math.pi)
+    base = mix((148, 106, 64), (174, 132, 86), rnd(plank, row, 135))
+    c = mul(base, tone * (0.8 + 0.16 * grain + 0.06 * fine))
+    knot = fbm(u, v, 8, 3, 137)
+    if knot > 0.78:
+        c = mul(c, 0.7 - (knot - 0.78) * 1.5)
+    if h < 0.5:
+        c = mul(c, 0.4 + 0.6 * h / 0.5)
+    c = mul(c, light)
     # A nail at each end of a plank.
     for nx in (8, 120):
-        if (bx % 128 - nx) ** 2 + (y % ph - 16) ** 2 < 5:
-            c = (70, 62, 54)
+        d = math.hypot(bx - nx, by - 16)
+        if d < 2.2:
+            c = mix((66, 60, 54), (130, 124, 116), max(0.0, 1 - d / 1.4))
     return c
 
 
 def paving(u, v, x, y):
     # Slabs, four by four, a little unlike each other, worn at the joints.
+    X, Y = x / S, y / S
     cell = 64
-    cx, cy = x // cell, y // cell
-    inx, iny = x % cell, y % cell
+    def height(u, v):
+        X, Y = u * 256, v * 256
+        inx, iny = X % cell, Y % cell
+        e = min(inx, iny, cell - inx, cell - iny)
+        return smoothstep(1.2, 4.5, e) * (0.9 + 0.1 * fbm(u, v, 32, 2, 151))
+    h, light = relief(height, u, v, 1.2)
+    cx, cy = int(X // cell), int(Y // cell)
     tone = 0.84 + 0.22 * rnd(cx, cy, 141)
-    base = mix((176, 168, 154), (150, 150, 148), rnd(cx, cy, 143))
-    c = mul(base, tone * (0.86 + 0.22 * fbm(u, v, 16, 4, 145)))
-    edge = min(inx, iny, cell - 1 - inx, cell - 1 - iny)
-    if edge < 2:
-        c = mul((84, 80, 74), 0.9 + 0.2 * fbm(u, v, 32, 2, 147))
-    elif edge < 4:
-        c = mul(c, 0.86)
+    base = mix((164, 156, 142), (138, 138, 136), rnd(cx, cy, 143))
+    c = mul(base, tone * (0.86 + 0.22 * fbm(u, v, 16, 5, 145)))
+    if h < 0.4:
+        joint = mix((82, 78, 72), (70, 84, 54), max(0.0, fbm(u, v, 16, 2, 153) - 0.55) * 2.5)
+        c = mix(joint, c, h / 0.4)
+    c = mul(c, light)
     if fbm(u, v, 8, 3, 149) > 0.7:
         c = mul(c, 0.88)
+    cr = ridge(u, v, 4, 4, 155)
+    if cr < 0.008 and fbm(u, v, 4, 2, 157) > 0.5:
+        c = mul(c, 0.72)
     return c
 
 
@@ -340,46 +524,54 @@ def house(wall, frame, shutter, band):
     """The wall of a house, a storey of three metres to the image: `wall`
     with a window in the middle, a sill under it and a band at its foot."""
     def f(u, v, x, y):
+        X, Y = x / S, y / S
         c = wall(u, v, x, y)
         # The window: 1.1 m wide, from 1.0 to 2.4 m over the floor.
         x0, x1, y0, y1 = 81, 175, 51, 171
-        if y >= N - 9:
-            # The band between the storeys.
-            k = 1.08 if y < N - 6 else 0.8
+        if Y >= 256 - 9:
+            # The band between the storeys, its top lit.
+            k = 1.1 if Y < 256 - 7.5 else (1.0 if Y < 256 - 6 else 0.78)
             return mul(band, k * (0.9 + 0.15 * fbm(u, v, 16, 3, 151)))
-        if shutter and y0 - 2 <= y <= y1 + 2 and (x0 - 27 <= x < x0 - 4 or x1 + 4 < x <= x1 + 27):
+        if shutter and y0 - 2 <= Y <= y1 + 2 and (x0 - 27 <= X < x0 - 4 or x1 + 4 < X <= x1 + 27):
             # Shutters, open against the wall: slats, and a frame.
-            sx = x - (x0 - 27) if x < x0 else x - (x1 + 5)
-            k = 0.82 + 0.2 * ((y // 5) % 2)
-            if sx < 2 or sx > 20 or y < y0 or y > y1:
-                k = 0.7
+            sx = X - (x0 - 27) if X < x0 else X - (x1 + 5)
+            slat = (Y - y0) % 5
+            k = 0.78 + 0.26 * smoothstep(0.5, 2.5, slat) - 0.1 * smoothstep(3.5, 5, slat)
+            if sx < 2 or sx > 20 or Y < y0 or Y > y1:
+                k = 0.72 if sx < 1 or sx > 21 or Y < y0 - 1 or Y > y1 + 1 else 0.9
             return mul(shutter, k * (0.9 + 0.15 * fbm(u, v, 16, 3, 153)))
-        if x0 - 8 <= x <= x1 + 8 and y1 < y <= y1 + 9:
-            # The sill, lit from above.
-            return mul(band, 1.12 if y < y1 + 4 else 0.7)
-        if x0 - 5 <= x <= x1 + 5 and y0 - 9 <= y < y0 - 4:
+        if x0 - 8 <= X <= x1 + 8 and y1 < Y <= y1 + 9:
+            # The sill, lit from above, its shadow under it.
+            return mul(band, 1.14 if Y < y1 + 3 else (1.0 if Y < y1 + 6 else 0.7))
+        if x0 - 5 <= X <= x1 + 5 and y0 - 9 <= Y < y0 - 4:
             # The lintel.
-            return mul(band, 0.95)
-        if x0 - 4 <= x <= x1 + 4 and y0 - 4 <= y <= y1:
-            inside = x0 <= x <= x1 and y0 <= y <= y1 - 1
-            mx = abs(x - (x0 + x1) // 2) < 2
-            my = abs(y - (y0 + (y1 - y0) // 3)) < 2
+            return mul(band, 0.96 if Y > y0 - 8 else 1.06)
+        if x0 - 4 <= X <= x1 + 4 and y0 - 4 <= Y <= y1:
+            inside = x0 <= X <= x1 and y0 <= Y <= y1 - 1
+            mx = abs(X - (x0 + x1) / 2) < 2
+            my = abs(Y - (y0 + (y1 - y0) / 3)) < 2
             if not inside or mx or my:
-                return mul(frame, 0.92 + 0.1 * fbm(u, v, 32, 2, 155))
+                k = 0.92 + 0.1 * fbm(u, v, 32, 2, 155)
+                # The frame's edge towards the glass in shade.
+                if inside and (abs(X - (x0 + x1) / 2) > 1.2 and abs(Y - (y0 + (y1 - y0) / 3)) > 1.2):
+                    k *= 0.85
+                return mul(frame, k)
             # Glass: the sky in it, darker downwards, a curtain's edge
             # and a streak of light across.
-            t = (y - y0) / (y1 - y0)
-            c = mix((92, 122, 150), (34, 44, 58), t)
-            if (x - x0) + (y - y0) * 0.6 > 60 and (x - x0) + (y - y0) * 0.6 < 74:
-                c = mix(c, (190, 210, 226), 0.35)
-            if x - x0 < 12 or x1 - x < 12:
-                c = mix(c, (214, 206, 190), 0.55 * (1 - t * 0.5))
-            if x - x0 < 3 or y - y0 < 3:
-                c = mul(c, 0.6)
+            t = (Y - y0) / (y1 - y0)
+            c = mix((98, 128, 156), (32, 42, 56), t ** 0.8)
+            sx = (X - x0) + (Y - y0) * 0.6
+            if 60 < sx < 74:
+                c = mix(c, (196, 214, 230), 0.4 * smoothstep(60, 63, sx) * (1 - smoothstep(71, 74, sx)))
+            if X - x0 < 12 or x1 - X < 12:
+                fold = 0.85 + 0.15 * math.sin(X * 1.3)
+                c = mix(c, mul((214, 206, 190), fold), 0.6 * (1 - t * 0.5))
+            if X - x0 < 3 or Y - y0 < 3:
+                c = mul(c, 0.55)
             return c
         # The wall is darker under the sill, where rain has run.
-        if x0 <= x <= x1 and y1 + 9 < y < y1 + 40:
-            c = mul(c, 0.94)
+        if x0 <= X <= x1 and y1 + 9 < Y < y1 + 50:
+            c = mul(c, 0.92 + 0.08 * (Y - y1 - 9) / 41)
         return c
     return f
 
@@ -393,66 +585,82 @@ house_brick = house(brick, (232, 228, 220), None, (188, 180, 166))
 def grass(u, v, x, y):
     # Short grass, its blades in tufts of greens and yellows, a little
     # earth between, and clover in patches.
-    n = fbm(u, v, 8, 5, 161)
+    n = fbm(u, v, 8, 6, 161)
     patch = fbm(u, v, 4, 3, 163)
-    c = mix((76, 112, 46), (110, 138, 58), n)
-    c = mix(c, (128, 132, 70), max(0.0, patch - 0.58) * 1.8)
-    blade = rnd(x, y, 165)
-    if blade > 0.9:
-        c = mul(c, 1.22)
-    elif blade < 0.1:
-        c = mul(c, 0.72)
+    big = fbm(u, v, 2, 2, 173)
+    c = mix((70, 106, 42), (112, 140, 60), n)
+    c = mix(c, (132, 134, 72), max(0.0, patch - 0.56) * 1.8)
+    c = mul(c, 0.92 + 0.16 * big)
+    # Blades: short strokes, lighter at their tips.
+    b = fbm(u * 4, v, 64, 2, 175)
+    blade = rnd(x // 1, y // 3, 165)
+    if blade > 0.86:
+        c = mul(c, 1.18 + 0.12 * b)
+    elif blade < 0.14:
+        c = mul(c, 0.7)
     earth = fbm(u, v, 16, 3, 167)
     if earth > 0.7:
         c = mix(c, (104, 86, 58), (earth - 0.7) * 2.2)
     clover = fbm(u, v, 32, 2, 169)
-    if clover > 0.74 and rnd(x // 3, y // 3, 171) > 0.6:
-        c = mix(c, (60, 104, 44), 0.6)
+    if clover > 0.74 and rnd(x // 6, y // 6, 171) > 0.6:
+        c = mix(c, (58, 102, 42), 0.6)
+    # A flower here and there.
+    if rnd(x // 2, y // 2, 177) > 0.9993:
+        c = (232, 226, 140) if rnd(x // 2, y // 2, 179) > 0.5 else (236, 236, 236)
     return c
 
 
 def leaves(u, v, x, y):
     # Needles of a fir in layers, dark below and lighter at the tips.
-    n = fbm(u, v, 8, 4, 181)
+    n = fbm(u, v, 8, 5, 181)
     tip = 0.5 + 0.5 * math.sin((u * 24 + 2.4 * fbm(u, v, 4, 2, 183)) * 2 * math.pi)
-    c = mix((26, 58, 34), (58, 98, 52), 0.55 * n + 0.45 * tip)
+    needle = 0.5 + 0.5 * math.sin((u * 96 + v * 40 + 3 * fbm(u, v, 16, 2, 189)) * 2 * math.pi)
+    c = mix((24, 54, 32), (60, 100, 54), 0.5 * n + 0.38 * tip + 0.12 * needle)
     if rnd(x, y, 185) > 0.93:
         c = mul(c, 1.3)
     shade = fbm(u, v, 4, 3, 187)
-    if shade > 0.62:
-        c = mul(c, 1 - (shade - 0.62) * 1.2)
+    if shade > 0.6:
+        c = mul(c, 1 - (shade - 0.6) * 1.2)
     return c
 
 
 def hay(u, v, x, y):
     # A bale: straw along u, a lighter and a darker tone, the twine twice
     # across.
+    X = x / S
     straw = 0.5 + 0.5 * math.sin((v * 160 + 6 * fbm(u * 0.2, v, 8, 3, 191)) * math.pi)
-    n = fbm(u, v, 16, 3, 193)
-    c = mix((176, 148, 84), (214, 186, 112), 0.6 * straw + 0.4 * n)
+    fine = 0.5 + 0.5 * math.sin((v * 640 + 10 * fbm(u * 0.2, v, 16, 2, 199)) * math.pi)
+    n = fbm(u, v, 16, 4, 193)
+    c = mix((174, 146, 82), (216, 188, 114), 0.5 * straw + 0.3 * n + 0.2 * fine)
     if rnd(x, y, 195) > 0.96:
-        c = mul(c, 0.78)
+        c = mul(c, 0.76)
     for tx in (64, 192):
-        if abs(x - tx) < 3:
-            c = mul((96, 74, 46), 0.9 + 0.2 * fbm(u, v, 32, 2, 197))
+        d = abs(X - tx)
+        if d < 3:
+            c = mul((96, 74, 46), (0.9 + 0.2 * fbm(u, v, 32, 2, 197)) * (1.1 - 0.2 * d / 3))
+        elif d < 4.5:
+            c = mul(c, 0.8)
     return c
 
 
 def rock(u, v, x, y):
     # Grey granite, cracked in plates, lichen in places.
-    n = fbm(u, v, 8, 5, 201)
-    c = mul((132, 130, 124), 0.74 + 0.4 * n)
+    def height(u, v):
+        return fbm(u, v, 6, 5, 209)
+    h, light = relief(height, u, v, 1.4)
+    n = fbm(u, v, 8, 6, 201)
+    c = mul((134, 132, 126), (0.74 + 0.4 * n) * light)
     grain = rnd(x, y, 203)
     if grain > 0.9:
-        c = mul(c, 1.18)
+        c = mul(c, 1.16)
     elif grain < 0.08:
         c = mul(c, 0.8)
-    cr = fbm(u, v, 4, 3, 205)
-    if abs(cr - 0.5) < 0.008:
-        c = mul(c, 0.5)
+    cr = ridge(u, v, 4, 4, 205)
+    if cr < 0.012:
+        c = mul(c, 0.55 + 0.35 * cr / 0.012)
     lichen = fbm(u, v, 8, 4, 207)
-    if lichen > 0.68:
-        c = mix(c, (150, 156, 96), min(1.0, (lichen - 0.68) * 3))
+    if lichen > 0.66:
+        c = mix(c, (152, 158, 98), min(1.0, (lichen - 0.66) * 3))
     return c
 
 
@@ -480,6 +688,31 @@ IMAGES = [
     ("rock.png", rock),
 ]
 
+
+def rows_of(job):
+    name, y0, y1 = job
+    f = dict(IMAGES)[name]
+    out = []
+    for y in range(y0, y1):
+        row = []
+        for x in range(N):
+            r, g, b = f(x / N, y / N, x, y)
+            row += [clamp(r), clamp(g), clamp(b)]
+        out.append(row)
+    return out
+
+
+def image(name, pool):
+    step = 32
+    parts = pool.map(rows_of, [(name, y, y + step) for y in range(0, N, step)])
+    rows = [r for p in parts for r in p]
+    png(HERE / name, N, N, rows)
+    print(name)
+
+
 if __name__ == "__main__":
-    for name, f in IMAGES:
-        image(name, f)
+    want = sys.argv[1:]
+    with Pool() as pool:
+        for name, f in IMAGES:
+            if not want or name[:-4] in want:
+                image(name, pool)
