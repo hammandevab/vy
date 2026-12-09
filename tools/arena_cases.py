@@ -135,6 +135,8 @@ cases = [
          events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken'] + turn(117, 134, 1, "sidans egen pekare till fjärilsknivens rad")),
     case("arena-1280x800@1-fjarilskniv", "Hamnen när rundan just börjat (frö 3, 7,2 s): fjärilskniven i handen, de blå skaften med hål", 1280, 800, 67, 3, 7200, how=["map:0", "blade:7"],
          events=IN + turn(1200, 120, 3)),
+    case("arena-1280x800@1-fjarilsflipp", "som fjarilskniv, men F trycks: kniven slås igen och upp, bladet mitt i sitt varv mellan skaften", 1280, 800, 118, 3, 7200, how=["map:0", "blade:7"],
+         events=IN + ['{kind = "key_down", code = 9, after_frames = 3},  # F: kniven slås igen och upp']),
     case("arena-1280x800@1-byn", "sist kvar på Byn (frö 3, 8 s): spelaren på torget med kniven, blicken mot klocktornet och husen; kartan med ringen uppe till vänster, hur många som står och ringens tid; vapen på marken", 1280, 800, 129, 3, 8000, how=["map:6", "at:-60,-60,8192"],
          events=IN + turn(0, 150, 71)),
     case("arena-1280x800@1-tornet", "sist kvar på Byn (frö 3, 20 s): spelaren uppe i klocktornets utkik nio meter upp, blicken ut över byn mot sydväst", 1280, 800, 129, 3, 20000, how=["map:6", "at:205,215,40960,90"],

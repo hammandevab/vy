@@ -535,7 +535,7 @@ fn played(seed: u64, delay: i64, lose: u64, frames: u32) -> Played {
         now = net.round_trip(&mut c, now);
     }
     // The bots stand still: the player is here to walk.
-    for j in 0..arena_rules::SLOTS {
+    for j in 0..SLOTS {
         if j != net.slot {
             net.room.fig[j].trigger = false;
             net.room.fig[j].mind.think_at = i64::MAX;
@@ -919,7 +919,7 @@ fn quick_hands(seed: u64, tap: u32, arms: bool, frames: u32) -> Hands {
         now += 50;
         now = net.round_trip(&mut c, now);
     }
-    for j in 0..arena_rules::SLOTS {
+    for j in 0..SLOTS {
         if j != net.slot {
             net.room.fig[j].trigger = false;
             net.room.fig[j].mind.think_at = i64::MAX;
@@ -4244,6 +4244,73 @@ fn a_weapon_is_looked_over_until_it_is_used() {
     c.inspect(now + 400);
     c.take(now + 400, 2);
     assert_eq!(c.inspect_at, None, "so does another weapon");
+}
+
+/// Each knife is looked over in its own ways, the butterfly knife and
+/// the curved one in the most: each look is the next trick, and the key
+/// pressed again while it looks has the next follow on without the knife
+/// being lowered (Arena 9).
+#[test]
+fn each_knife_has_its_own_tricks() {
+    use crate::three::{inspected, trick, Trick};
+    for make in 0..weapons::blade::KINDS as u8 {
+        let ways: Vec<Trick> = (0..6).map(|k| trick(weapons::KNIFE, make, k)).collect();
+        let kinds = ways.iter().filter(|w| **w != ways[0]).count();
+        assert!(kinds > 0, "knife {make} has more than one trick");
+    }
+    assert_eq!(
+        trick(weapons::RIFLE, 7, 3),
+        Trick::Sides,
+        "a gun shows its sides"
+    );
+    let tricks_of = |make: u8| {
+        let mut seen: Vec<Trick> = Vec::new();
+        for k in 0..12 {
+            let w = trick(weapons::KNIFE, make, k);
+            if !seen.contains(&w) {
+                seen.push(w);
+            }
+        }
+        seen.len()
+    };
+    assert!(
+        tricks_of(7) >= 3 && tricks_of(3) >= 3,
+        "the butterfly and the curved knife"
+    );
+    // The butterfly knife's blade turns between its handles mid-flip,
+    // and is open again at the end.
+    let (_, half) = inspected(Trick::Flip(1), 0.46, false);
+    let (_, end) = inspected(Trick::Flip(1), 0.95, false);
+    assert!(
+        (half - core::f32::consts::PI).abs() < 0.6,
+        "shut mid-flip: {half}"
+    );
+    assert!(
+        (end - core::f32::consts::TAU).abs() < 1e-3,
+        "open again: {end}"
+    );
+    // Its parts are the knife.
+    let mut whole = crate::arms::butterfly(false);
+    whole.extend(crate::arms::butterfly(true));
+    assert_eq!(whole, crate::arms::knife(7));
+
+    // Chained looks on the page.
+    let mut net = Net::new(5);
+    let mut c = Client::new();
+    let now = into_the_round(&mut net, &mut c);
+    c.inspect(now);
+    let (first, _, chained) = c.inspect_state(now).unwrap();
+    assert!(!chained);
+    c.inspect(now + 500);
+    let chain = (crate::client::INSPECT_CHAIN * crate::client::INSPECT_MS as f32) as i64;
+    let (next, t, chained) = c.inspect_state(now + chain + 26).unwrap();
+    assert_eq!(next, first.wrapping_add(1));
+    assert!(chained && t < 0.02, "{t}");
+    // A fresh look later is the trick after that.
+    let later = now + 3 * crate::client::INSPECT_MS;
+    assert_eq!(c.inspect_state(later), None);
+    c.inspect(later);
+    assert_eq!(c.inspect_state(later).unwrap().0, first.wrapping_add(2));
 }
 
 /// Every weapon and knife has pieces, each a box or a bar of some size,

@@ -263,6 +263,9 @@ pub struct Three {
     /// The knives of other makes, by make (the first is the knife of
     /// `arms`, and is not used).
     blades: [Up; weapons::blade::KINDS],
+    /// The butterfly knife's handles and its blade apart, for the hand:
+    /// the blade turns between them (`crate::arms::butterfly`).
+    butterfly: [Up; 2],
     cube: Up,
     flash: Up,
     ball: Up,
@@ -312,6 +315,7 @@ enum Job {
     Part(usize, usize),
     Arm(u8),
     Blade(u8),
+    Butterfly(bool),
     Cube,
     Flash,
     Ball,
@@ -342,6 +346,7 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let later = (FIRST_ARMS..weapons::WEAPONS.len() as u8)
         .map(Job::Arm)
         .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
+        .chain([Job::Butterfly(false), Job::Butterfly(true)])
         .chain((0..nade::KINDS as u8).map(Job::Nade))
         .chain([Job::Vest, Job::Wall]);
     let own = |k: usize| {
@@ -395,6 +400,7 @@ impl Three {
             parts: [[Up::Not; part::PARTS]; 2],
             arms: [Up::Not; weapons::WEAPONS.len()],
             blades: [Up::Not; weapons::blade::KINDS],
+            butterfly: [Up::Not; 2],
             cube: Up::Not,
             flash: Up::Not,
             ball: Up::Not,
@@ -440,6 +446,7 @@ impl Three {
             Job::Part(t, p) => &mut self.parts[t][p],
             Job::Arm(a) => &mut self.arms[usize::from(a)],
             Job::Blade(k) => &mut self.blades[usize::from(k)],
+            Job::Butterfly(b) => &mut self.butterfly[usize::from(b)],
             Job::Cube => &mut self.cube,
             Job::Flash => &mut self.flash,
             Job::Ball => &mut self.ball,
@@ -463,6 +470,7 @@ impl Three {
             Job::Part(t, p) => self.parts[t][p],
             Job::Arm(a) => self.arms[usize::from(a)],
             Job::Blade(k) => self.blades[usize::from(k)],
+            Job::Butterfly(b) => self.butterfly[usize::from(b)],
             Job::Cube => self.cube,
             Job::Flash => self.flash,
             Job::Ball => self.ball,
@@ -569,6 +577,7 @@ impl Three {
             Job::Part(t, p) => models::figure_part(p, t as u8),
             Job::Arm(a) => models::weapon(a),
             Job::Blade(k) => models::knife(k),
+            Job::Butterfly(b) => models::butterfly(b),
             Job::Cube => models::cube(),
             Job::Flash => models::flash(),
             Job::Ball => models::sphere(),
@@ -1638,10 +1647,14 @@ impl Three {
             None => local,
         };
         // Looked over: turned to show one side and then the other, or
-        // the knife spun in the fingers.
-        let local = match c.inspecting(v.now) {
-            Some(t) => mul(&local, &inspected(hold(wid), t)),
-            None => local,
+        // the knife played with in the fingers, each make in its ways.
+        let make = c.me().map_or(0, |f| f.blade);
+        let (local, fold) = match c.inspect_state(v.now) {
+            Some((k, t, chained)) => {
+                let (m, fold) = inspected(trick(wid, make, k), t, chained);
+                (mul(&local, &m), fold)
+            }
+            None => (local, 0.0),
         };
         let world = v.eye.world();
         let place = mul(&world, &local);
@@ -1697,24 +1710,42 @@ impl Three {
                 m.casts = false;
                 put(f, id, &m)?;
             }
-        } else if let Some(id) = self.arm(wid, c.me().map_or(0, |f| f.blade)) {
+        } else if let Some(id) = self.arm(wid, make) {
             // The curved knife's blade bends down from its handle: held
             // with its point up, it is seen.
-            let make = c.me().map_or(0, |f| f.blade);
             let place = if wid == weapons::KNIFE && make == 3 {
                 mul(&place, &mul(&shift([0.0, 0.03, 0.0]), &turn_x(-0.7)))
             } else {
                 place
             };
-            let mut m = Mesh::new(place);
-            m.image = Some(ResourceId(image::METAL));
-            m.gloss = 0.55;
-            m.casts = false;
-            // Lit by its own flash for as long as that burns.
-            if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
-                m.tint = [1.25, 1.12, 1.0];
+            let shown = |at: M34| {
+                let mut m = Mesh::new(at);
+                m.image = Some(ResourceId(image::METAL));
+                m.gloss = 0.55;
+                m.casts = false;
+                // Lit by its own flash for as long as that burns.
+                if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
+                    m.tint = [1.25, 1.12, 1.0];
+                }
+                m
+            };
+            // The butterfly knife: its blade turns between its handles.
+            let apart = (self.butterfly[0].id(), self.butterfly[1].id());
+            match apart {
+                (Some(handles), Some(blade)) if wid == weapons::KNIFE && make == 7 => {
+                    let pivot = crate::arms::PIVOT;
+                    let turned = mul(
+                        &place,
+                        &mul(
+                            &shift(pivot),
+                            &mul(&turn_x(fold), &shift([-pivot[0], -pivot[1], -pivot[2]])),
+                        ),
+                    );
+                    put(f, handles, &shown(place))?;
+                    put(f, blade, &shown(turned))?;
+                }
+                _ => put(f, id, &shown(place))?,
             }
-            put(f, id, &m)?;
         }
         // The cases of its last shots, thrown out to the right and up,
         // tumbling, and falling away.
@@ -2157,41 +2188,139 @@ fn knife_swing(c: &Client, now: i64) -> Option<M34> {
     }
 }
 
-/// The weapon in hand looked over, `t` of the way (0 to 1): brought up
-/// and turned to show its left side, then its right, and back; the knife
-/// tossed round its length in the fingers and caught, twice.
-fn inspected(hold: Hold, t: f32) -> M34 {
+/// A way of looking a weapon over (`Client::inspect`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Trick {
+    /// Brought up and turned to show its left side, then its right.
+    Sides,
+    /// Tossed round its length in the fingers and caught, twice.
+    Spin,
+    /// Thrown up turning end over end, and caught.
+    Toss,
+    /// Flicked over with the wrist, and back.
+    Flick,
+    /// Spun round a finger in its ring, this many times; backwards for
+    /// fewer than none.
+    Ring(i8),
+    /// The butterfly knife flipped shut and open again, this many times.
+    Flip(u8),
+}
+
+/// The `k`th trick of weapon `wid`, of make `make` if it is the knife:
+/// each knife has its own, the butterfly knife and the curved one most.
+pub(crate) fn trick(wid: u8, make: u8, k: u8) -> Trick {
+    if hold(wid) != Hold::Blade {
+        return Trick::Sides;
+    }
+    let ways: &[Trick] = match make {
+        1 => &[Trick::Flick, Trick::Spin],
+        2 => &[Trick::Sides, Trick::Spin],
+        3 => &[Trick::Ring(2), Trick::Ring(-3), Trick::Flick],
+        4 => &[Trick::Toss, Trick::Spin],
+        5 => &[Trick::Sides, Trick::Toss],
+        6 => &[Trick::Sides, Trick::Flick],
+        7 => &[Trick::Flip(1), Trick::Flip(3), Trick::Toss],
+        _ => &[Trick::Spin, Trick::Toss],
+    };
+    ways[usize::from(k) % ways.len()]
+}
+
+/// The weapon in hand looked over by `trick`, `t` of the way (0 to 1),
+/// and how far the butterfly knife's blade has turned from open. Each
+/// trick is done by [`crate::client::INSPECT_CHAIN`] of its time, where
+/// the next may follow; one that follows (`chained`) is not brought up
+/// first.
+pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> (M34, f32) {
+    let ease = |a: f32| a * a * (3.0 - 2.0 * a);
+    // `a` to `b` of the way: 0 before, 1 after, eased between.
+    let span = |a: f32, b: f32| ease(((t - a) / (b - a)).clamp(0.0, 1.0));
     // Up and out of the way of the eye in the first tenth and back in
     // the last.
-    let ease = |a: f32| a * a * (3.0 - 2.0 * a);
-    let up = ease((t / 0.12).min(1.0)) * ease(((1.0 - t) / 0.12).min(1.0));
-    match hold {
-        Hold::Blade => {
-            let spin = if t < 0.5 {
-                ease((t / 0.4).min(1.0))
-            } else {
-                1.0 + ease(((t - 0.5) / 0.4).min(1.0))
-            };
-            mul(
-                &shift([-0.06 * up, 0.05 * up, -0.04 * up]),
-                &mul(
-                    &turn_y(0.6 * up),
-                    &mul(&turn_x(-0.5 * up), &turn_z(spin * TAU)),
-                ),
-            )
-        }
-        _ => {
+    let rise = if chained {
+        1.0
+    } else {
+        ease((t / 0.12).min(1.0))
+    };
+    let up = rise * ease(((1.0 - t) / 0.12).min(1.0));
+    // A knife is held up before the eye, turned a little.
+    let lifted = mul(
+        &shift([-0.06 * up, 0.05 * up, -0.04 * up]),
+        &mul(&turn_y(0.6 * up), &turn_x(-0.5 * up)),
+    );
+    match trick {
+        Trick::Sides => {
             // Left side, a hold, right side, a hold.
-            let side = if t < 0.5 {
-                ease(((t - 0.1) / 0.2).clamp(0.0, 1.0))
+            let side = if t < 0.45 {
+                span(0.1, 0.3)
             } else {
-                1.0 - 2.0 * ease(((t - 0.5) / 0.2).clamp(0.0, 1.0))
+                1.0 - 2.0 * span(0.45, 0.65)
             };
             let side = side * up;
-            mul(
-                &shift([-0.06 * up, 0.03 * up, 0.12 * up]),
-                &mul(&turn_y(0.75 * side + 0.15 * up), &turn_z(-0.45 * side)),
+            (
+                mul(
+                    &shift([-0.06 * up, 0.03 * up, 0.12 * up]),
+                    &mul(&turn_y(0.75 * side + 0.15 * up), &turn_z(-0.45 * side)),
+                ),
+                0.0,
             )
+        }
+        Trick::Spin => {
+            let spin = span(0.1, 0.42) + span(0.5, 0.82);
+            (mul(&lifted, &turn_z(spin * TAU)), 0.0)
+        }
+        Trick::Toss => {
+            // Out of the hand from a fifth of the way to seven tenths.
+            let s = ((t - 0.2) / 0.5).clamp(0.0, 1.0);
+            let high = 0.16 * sin(core::f32::consts::PI * s);
+            (
+                mul(
+                    &lifted,
+                    &mul(&shift([0.0, high, 0.0]), &turn_x(-ease(s) * TAU)),
+                ),
+                0.0,
+            )
+        }
+        Trick::Flick => {
+            let over = span(0.15, 0.32) - span(0.55, 0.72);
+            (
+                mul(
+                    &lifted,
+                    &mul(
+                        &shift([0.0, 0.0, -0.05]),
+                        &mul(
+                            &turn_x(-core::f32::consts::PI * over),
+                            &shift([0.0, 0.0, 0.05]),
+                        ),
+                    ),
+                ),
+                0.0,
+            )
+        }
+        Trick::Ring(n) => {
+            // About the ring at the handle's end, on a finger: the hand
+            // up and turned so that the blade goes round before the eye.
+            let ring = [0.0, -0.028, -0.068];
+            let a = f32::from(n) * TAU * span(0.15, 0.8);
+            let shown = mul(
+                &shift([-0.03 * up, 0.1 * up, -0.02 * up]),
+                &mul(&turn_y(1.45 * up), &turn_x(-0.3 * up)),
+            );
+            (
+                mul(
+                    &shown,
+                    &mul(
+                        &shift(ring),
+                        &mul(&turn_x(a), &shift([-ring[0], -ring[1], -ring[2]])),
+                    ),
+                ),
+                0.0,
+            )
+        }
+        Trick::Flip(n) => {
+            let turns = f32::from(n) * span(0.12, 0.8);
+            // The wrist rolls the handles over with each half turn.
+            let roll = 0.5 * sin(turns * TAU);
+            (mul(&lifted, &turn_z(roll)), turns * TAU)
         }
     }
 }

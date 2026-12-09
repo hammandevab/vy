@@ -77,6 +77,9 @@ pub const SLASH_MS: i64 = 260;
 pub const BLOW_MS: i64 = 520;
 /// How long a look over the weapon in hand takes.
 pub const INSPECT_MS: i64 = 2_600;
+/// How far into a look its next trick begins when one is asked for: the
+/// trick is done by then, and the weapon is not lowered.
+pub const INSPECT_CHAIN: f32 = 0.86;
 /// How long the page waits before it asks again for a weapon it asked to
 /// take by itself.
 const PICK_AGAIN_MS: i64 = 600;
@@ -401,8 +404,14 @@ pub struct Client {
     pub swing_heavy: bool,
     pub swings: u32,
     /// The weapon in hand is being looked over, since then, on the
-    /// page's clock ([`INSPECT_MS`]).
+    /// page's clock ([`INSPECT_MS`]): which of its weapon's tricks it is
+    /// (counted on from look to look), whether it follows another without
+    /// the weapon being lowered between, and whether another is to
+    /// follow it.
     pub inspect_at: Option<i64>,
+    pub inspect_trick: u8,
+    inspect_chained: bool,
+    inspect_more: bool,
     /// The weapon on the ground the page last asked to take by itself,
     /// and when.
     picked: (u16, i64),
@@ -527,6 +536,10 @@ impl Client {
             swing_at: i64::MIN / 2,
             swing_heavy: false,
             inspect_at: None,
+            // The first look is the first trick.
+            inspect_trick: u8::MAX,
+            inspect_chained: false,
+            inspect_more: false,
             picked: (0, i64::MIN / 2),
             swings: 0,
             follow: NOBODY,
@@ -2163,8 +2176,10 @@ impl Client {
     }
 
     /// Look the weapon in hand over: turned to show one side and the
-    /// other, or the knife spun in the fingers. Again from the start
-    /// when it already is.
+    /// other, or the knife played with in the fingers, each knife in its
+    /// own ways. Each look is the weapon's next trick; asked again while
+    /// it looks, the next follows on without the weapon being lowered
+    /// (`three::trick`).
     pub fn inspect(&mut self, now: i64) {
         if !self.alive() || self.nade_in_hand().is_some() || self.charge_at.is_some() {
             return;
@@ -2173,15 +2188,50 @@ impl Client {
         if room < self.reload_until || self.scoped {
             return;
         }
-        self.inspect_at = Some(now);
+        self.settle_inspect(now);
+        if self.inspecting(now).is_some() {
+            self.inspect_more = true;
+        } else {
+            self.inspect_trick = self.inspect_trick.wrapping_add(1);
+            self.inspect_at = Some(now);
+            self.inspect_chained = false;
+            self.inspect_more = false;
+        }
+    }
+
+    /// A trick that has gone on into the next: the next is the one now.
+    fn settle_inspect(&mut self, now: i64) {
+        let Some(at) = self.inspect_at else {
+            return;
+        };
+        let chain = (INSPECT_CHAIN * INSPECT_MS as f32) as i64;
+        if self.inspect_more && now - at >= chain {
+            self.inspect_at = Some(at + chain);
+            self.inspect_trick = self.inspect_trick.wrapping_add(1);
+            self.inspect_chained = true;
+            self.inspect_more = false;
+        }
     }
 
     /// How far a look over the weapon has come, 0 to 1; `None` when the
     /// weapon is not being looked over.
     pub fn inspecting(&self, now: i64) -> Option<f32> {
+        self.inspect_state(now).map(|(_, t, _)| t)
+    }
+
+    /// The look over the weapon now: which trick (counted on from look to
+    /// look), how far it has come, 0 to 1, and whether it follows another
+    /// without the weapon being lowered between.
+    pub fn inspect_state(&self, now: i64) -> Option<(u8, f32, bool)> {
         let at = self.inspect_at?;
         let t = (now - at) as f32 / INSPECT_MS as f32;
-        (0.0..1.0).contains(&t).then_some(t)
+        if self.inspect_more && t >= INSPECT_CHAIN {
+            let t = t - INSPECT_CHAIN;
+            return (t < 1.0).then_some((self.inspect_trick.wrapping_add(1), t, true));
+        }
+        (0.0..1.0)
+            .contains(&t)
+            .then_some((self.inspect_trick, t, self.inspect_chained))
     }
 
     /// Drop the weapon in hand, the long one or the pistol: the figure

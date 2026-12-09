@@ -5118,6 +5118,48 @@ events = [
 ]
 
 [[case]]
+name = "arena-1280x800@1-fjarilsflipp"              # som fjarilskniv, men F trycks: kniven slås igen och upp, bladet mitt i sitt varv mellan skaften
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 118
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "0900201c00000298b101000000000001000000ff0100000001030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005a00001400642c01000000000000ffffffff0000000000000070170000010000000000000000000a0001064d657320383064005203000000000000000000000007ff010200400000701700000013e8ff00d00700000000000000000000000000000000000000010705536b72757664649600000000000000000000000000ff010100c000007017000000ed17000018fcff000000000000000000000000000000000000020306427269636b6164649600000000000000000000000000ff010100400000701700000013e8ff0030f8ff0000000000000000000000000000000000000387054b7567676564649600000000000000000000000000ff0101acbf0000551b000074a915001a89ffff0000000000000000ccfe000076ff000000c00403034e697464006400000000000000000000000000ff020100400000701700000013e8ff0018fcff00000000000000000000000000000000000005870442756c7464649600000000000000000000000000ff0101f59f0000b41b000072a316004670f5ff000000000000000026ff26ff9eff9eff00a006830356657664649600000000000000000000000000ff0101bb260000d61b0000006ae6ff0000000000000000000000000001ab0073004d0000280787054c6167657264649600000000000000000000000000ff010100800000141c000000ed170000d0070000000000000000000000ccfe000076ff0080088306537072696e7464006400000000000000000000000000ff02014d5c0000df1b00000013e8ff00e803000000000000000000e80042ff6800aaff005c098707466ac3a464657264649600000000000000000000000000ff0101c8a50000cb1b000000ed170000e80300000000000000000012ff3dff95ffa8ff00a4000002010001040013e8ff0018fcff00000000020001080013e8ff00e803000000000001000000010000000005000000000000000000000000000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+  {kind = "key_down", code = 9, after_frames = 3},  # F: kniven slås igen och upp
+]
+
+[[case]]
 name = "arena-1280x800@1-byn"                       # sist kvar på Byn (frö 3, 8 s): spelaren på torget med kniven, blicken mot klocktornet och husen; kartan med ringen uppe till vänster, hur många som står och ringens tid; vapen på marken
 module = "arena"
 width = 1280

@@ -2045,6 +2045,12 @@ pub fn knife(make: u8) -> Model {
     built(&crate::arms::knife(make))
 }
 
+/// The butterfly knife's blade, or the rest of it
+/// ([`crate::arms::butterfly`]).
+pub fn butterfly(blade: bool) -> Model {
+    built(&crate::arms::butterfly(blade))
+}
+
 /// [`built`], for the tests.
 #[cfg(test)]
 pub(crate) fn built_for_tests(pieces: &[crate::arms::Piece]) -> Model {

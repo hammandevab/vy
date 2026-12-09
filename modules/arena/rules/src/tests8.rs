@@ -175,7 +175,7 @@ fn a_new_round_begins_with_full_weapons() {
 /// the aim is a little off, not on one far to the side; from behind it
 /// does twice the harm.
 #[test]
-fn a_knife_lands_a_little_off_and_twice_from_behind() {
+fn a_knife_lands_a_little_off_and_twice_stood_behind() {
     let (mut s, me) = room(3);
     s.advance(FREEZE + 1);
     let team = s.fig[me].team;
