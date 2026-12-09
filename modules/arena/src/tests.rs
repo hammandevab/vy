@@ -5367,3 +5367,138 @@ fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
     }
     assert!(frames <= 50, "{frames} frames");
 }
+
+// ---- Grafik 2: vapnen, flammorna och det skotten lämnar ----
+
+/// A weapon's boxes have their edges taken off and keep a plain box's
+/// corners: every corner of a model of one box lies on the box, and the
+/// corners a face shares with its strips have that face's own normal.
+#[test]
+fn a_worked_box_has_a_plain_box_s_corners_and_soft_edges() {
+    use crate::arms::Piece;
+    for tilt in [0.0f32, 0.3] {
+        let piece = Piece::Block {
+            c: [0.01, 0.02, 0.1],
+            s: [0.02, 0.04, 0.2],
+            tilt,
+            col: [100, 100, 100],
+        };
+        let m = crate::models::built_for_tests(&[piece]);
+        assert_eq!(m.vertices(), 24, "as many corners as a plain box");
+        assert_eq!(m.triangles(), 6 * 2 + 12 * 2 + 8);
+        for n in m.normals.iter() {
+            let l = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+            assert!((l - 1.0).abs() < 1e-4, "{n:?}");
+        }
+        // Untilted, the corners are on the box, and no face's corner is
+        // at the box's own corner: the edges are taken off.
+        if tilt == 0.0 {
+            for p in m.positions.iter() {
+                let d = [
+                    (p[0] - 0.01).abs() / 0.01,
+                    (p[1] - 0.02).abs() / 0.02,
+                    (p[2] - 0.1).abs() / 0.1,
+                ];
+                assert!(d.iter().all(|v| *v <= 1.0 + 1e-4), "{p:?}");
+                assert_eq!(
+                    d.iter().filter(|v| (**v - 1.0).abs() < 1e-4).count(),
+                    1,
+                    "{p:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The flash of a shot is turned and sized anew for every shot, and the
+/// same for the same one.
+#[test]
+fn every_flash_is_turned_its_own_way() {
+    let a = crate::models::flash_turn(1_000);
+    assert_eq!(a, crate::models::flash_turn(1_000));
+    let turns: Vec<_> = (0..8)
+        .map(|k| crate::models::flash_turn(1_000 + 97 * k))
+        .collect();
+    for i in 0..turns.len() {
+        for j in i + 1..turns.len() {
+            assert_ne!(turns[i], turns[j]);
+        }
+    }
+    // Hot where it starts and orange at its ends.
+    let m = crate::models::flash();
+    let hottest = m.colors.iter().map(|c| u32::from(c[2])).max().unwrap();
+    let coolest = m.colors.iter().map(|c| u32::from(c[2])).min().unwrap();
+    assert!(hottest > 200 && coolest < 60, "{hottest} {coolest}");
+}
+
+/// A shot's mark knows the face it lies on: on a wall that face's way
+/// and look, on the ground up, and in the air nothing.
+#[test]
+fn a_mark_lies_on_the_face_it_took() {
+    use crate::client::{surface, GROUND};
+    let hamnen = &arena_rules::maps::MAPS[0];
+    // The quay's wall, x 0 to 30 m, y -22 to -20 m, 4 m high: its face
+    // towards +y, which is +z in the page's terms.
+    assert_eq!(
+        surface(hamnen, [10.0, 2.0, -20.0]),
+        Some(([0.0, 0.0, 1.0], 0))
+    );
+    // The red container on the platform, its face towards +y.
+    assert_eq!(
+        surface(hamnen, [6.0, 2.5, -17.5]),
+        Some(([0.0, 0.0, 1.0], arena_rules::maps::look::CONTAINER_RED))
+    );
+    // Its side towards +x, a centimetre off it.
+    assert_eq!(
+        surface(hamnen, [9.01, 2.5, -19.0]),
+        Some(([1.0, 0.0, 0.0], arena_rules::maps::look::CONTAINER_RED))
+    );
+    // The ground, in the open.
+    assert_eq!(
+        surface(hamnen, [-20.0, 0.0, 5.0]),
+        Some(([0.0, 1.0, 0.0], GROUND))
+    );
+    // In the air.
+    assert_eq!(surface(hamnen, [-20.0, 1.5, 5.0]), None);
+}
+
+/// The hole a shot leaves is flat, dark in its middle, and has as many
+/// triangles as its box in the window is charged for.
+#[test]
+fn a_hole_is_flat_and_dark_in_its_middle() {
+    let m = crate::models::hole();
+    assert_eq!(m.triangles(), crate::models::HOLE_TRIANGLES);
+    assert!(m
+        .positions
+        .iter()
+        .all(|p| p[2] == 0.0 && p[0].abs() <= 1.0 && p[1].abs() <= 1.0));
+    assert!(m.normals.iter().all(|n| *n == [0.0, 0.0, 1.0]));
+    let middle = m.colors[0][0];
+    assert!(m.colors.iter().all(|c| c[0] >= middle) && middle < 40);
+}
+
+/// Each of the player's shots throws out its case, the last few in the
+/// air at once; a knife throws out none.
+#[test]
+fn every_shot_throws_out_its_case() {
+    let mut net = Net::new(7);
+    let mut c = Client::new();
+    let mut now = 10_000;
+    now = net.round_trip(&mut c, now);
+    while c.room_now(now) < FREEZE + 100 {
+        now += 100;
+        now = net.round_trip(&mut c, now);
+    }
+    let interval = i64::from(weapons::get(weapons::PISTOL).interval);
+    let mut shots = Vec::new();
+    for _ in 0..4 {
+        now += interval + 1;
+        c.trigger(true);
+        assert!(c.fire(now));
+        c.trigger(false);
+        shots.push(now);
+    }
+    let n = crate::client::CASES;
+    let last: Vec<i64> = shots.iter().rev().take(n).copied().collect();
+    assert_eq!(c.cases.to_vec(), last);
+}

@@ -133,6 +133,21 @@ pub fn limb(from: V3, down: V3, front: V3) -> M34 {
     ]
 }
 
+/// What turns +z to `n` (a unit long) and moves the origin to `at`: a
+/// flat thing in the xy plane laid on a face that faces `n`.
+pub fn facing(n: V3, at: V3) -> M34 {
+    let up = if n[1].abs() < 0.9 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let x = unit(cross(up, n), [1.0, 0.0, 0.0]);
+    let y = cross(n, x);
+    [
+        x[0], y[0], n[0], at[0], x[1], y[1], n[1], at[1], x[2], y[2], n[2], at[2],
+    ]
+}
+
 /// A limb of two parts, `a` and `b` long, from `from` to `to`: where its
 /// middle joint is, bent towards `pole`. A reach longer than the limb is
 /// a straight limb.

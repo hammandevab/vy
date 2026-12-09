@@ -2,7 +2,7 @@
 //! conformance cases of the page give it as its server's answers
 //! (`conformance/cases.toml`, the `arena` cases).
 //!
-//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<id>] [blade:<k>] [ground] [out] [cloud:<x>,<y>]… [at:<x>,<y>,<yaw>]
+//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<id>] [blade:<k>] [ground] [out] [cloud:<x>,<y>]… [shot:<x>,<y>,<z>]… [holes:<n>] [at:<x>,<y>,<yaw>]
 //!
 //! prints the answer to a player's `join` and to its `sync`, in
 //! hexadecimal, and what the moment holds. The room is one player, who
@@ -25,6 +25,11 @@
 //! With `cloud:<x>,<y>` a cloud of smoke stands at that place at the
 //! moment, full grown, as if a grenade had gone off on the ground there
 //! two seconds before; as many of them as a room holds.
+//! With `shot:<x>,<y>,<z>` a bot of the other team has just fired a shot
+//! that ended at that point (in tenths of a metre, z up) and hit nobody:
+//! the page draws where it took. With `holes:<n>` as many such shots
+//! have just ended where the player looks, spread a little about it and
+//! below it.
 //! With `feed` five figures have been put out in the last three seconds,
 //! in every way the feed shows: in the head through a wall with help,
 //! two with one shot by the player with help by blinding, through smoke
@@ -213,6 +218,56 @@ fn main() {
                 t0: room.t - 2_000,
                 until: room.t - 2_000 + nade::CLOUD_MS,
             };
+        }
+    }
+    let shots = args.iter().skip(2).filter_map(|a| a.strip_prefix("shot:"));
+    for place in shots {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y, z] = n[..] {
+            let team = room.fig[slot].team;
+            let by = (0..SLOTS)
+                .find(|&j| j != slot && room.fig[j].present && room.fig[j].team != team)
+                .unwrap_or(slot);
+            room.haps[room.hap_seq as usize % HAPS] = Hap {
+                t: room.t - 20,
+                kind: hap::SHOT,
+                a: by as u8,
+                b: NOBODY,
+                c: weapons::RIFLE,
+                at: (x * 6_400, y * 6_400, z * 6_400),
+            };
+            room.hap_seq += 1;
+        }
+    }
+    let holes = args
+        .iter()
+        .skip(2)
+        .find_map(|a| a.strip_prefix("holes:"))
+        .and_then(|v| v.parse::<i32>().ok());
+    if let Some(n) = holes {
+        let f = room.fig[slot];
+        let eye = arena_rules::shot::eye_of(&f.b);
+        let ground = maps::get(room.map).ground();
+        let team = f.team;
+        let by = (0..SLOTS)
+            .find(|&j| j != slot && room.fig[j].present && room.fig[j].team != team)
+            .unwrap_or(slot);
+        for k in 0..n {
+            let yaw = (i32::from(f.yaw) + (k - n / 2) * 700) as u16;
+            let pitch = (i32::from(f.pitch) - 300 - (k % 3) * 600) as i16;
+            let d = arena_rules::trig::dir(yaw, pitch);
+            let end = arena_rules::shot::ray_ground(&ground, eye, d, 60 * 64_000)
+                .unwrap_or(arena_rules::shot::Frac::ZERO)
+                .at(eye, d);
+            room.haps[room.hap_seq as usize % HAPS] = Hap {
+                t: room.t - 20,
+                kind: hap::SHOT,
+                a: by as u8,
+                b: NOBODY,
+                c: weapons::RIFLE,
+                at: (end.0 as i32, end.1 as i32, end.2 as i32),
+            };
+            room.hap_seq += 1;
         }
     }
     if has("feed") {
