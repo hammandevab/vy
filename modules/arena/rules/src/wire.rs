@@ -9,13 +9,13 @@
 //! opened.
 
 use crate::drops::{Drop, DROPS};
-use crate::geo::{Body, Want};
+use crate::geo::{Body, Solid, Want};
 use crate::nade::{Cloud, Nade, CLOUDS, FREE, KINDS, NADES};
 use crate::storm::Storm;
-use crate::{Course, Hap, Input, Phase, Setup, State, HAPS, NAME, NOBODY, SLOTS};
+use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte.
-pub const VERSION: u8 = 8;
+pub const VERSION: u8 = 9;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -760,6 +760,13 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
             w.i16(d.0 as i16);
             w.i16(d.1 as i16);
         }
+        w.u8(c.blocks.n);
+        for (b, who) in c.blocks.solids().iter().zip(c.blocks.who) {
+            for v in [b.x0, b.y0, b.x1, b.y1, b.z0, b.z1] {
+                w.i32(v);
+            }
+            w.u8(who);
+        }
         w.u8(f.dir);
     }
     w.u8(s.nades.iter().filter(|n| n.kind != FREE).count() as u8);
@@ -908,7 +915,28 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
                 d,
                 duck: bits & 4 != 0,
             },
+            blocks: Blocks::NONE,
         };
+        for _ in 0..usize::from(r.u8()?).min(BLOCKS) {
+            let mut v = [0; 6];
+            for x in v.iter_mut() {
+                *x = r.i32()?;
+            }
+            let [x0, y0, x1, y1, z0, z1] = v;
+            let who = r.u8()?;
+            f.course.blocks.push(
+                Solid {
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    z0,
+                    z1,
+                    look: 0,
+                },
+                who,
+            );
+        }
         f.dir = r.u8()?;
         *world.fig.get_mut(i)? = f;
     }

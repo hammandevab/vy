@@ -170,3 +170,64 @@ fn a_new_round_begins_with_full_weapons() {
     assert_eq!(f.spare, [r.spare, p.spare]);
     assert_eq!(f.reload_end, NEVER);
 }
+
+/// A knife's blow lands on the figure before it within its reach though
+/// the aim is a little off, not on one far to the side; from behind it
+/// does twice the harm.
+#[test]
+fn a_knife_lands_a_little_off_and_twice_from_behind() {
+    let (mut s, me) = room(3);
+    s.advance(FREEZE + 1);
+    let team = s.fig[me].team;
+    let foe = (0..SLOTS).find(|&j| s.fig[j].team != team).unwrap();
+    for j in 0..SLOTS {
+        if j != me && j != foe {
+            s.fig[j].alive = false;
+        }
+        s.fig[j].mind.think_at = i64::MAX;
+        s.fig[j].trigger = false;
+        s.fig[j].armour = 0;
+    }
+    s.fig[me].hand = weapons::Slot::Knife as u8;
+    let (a, _) = stretch(&s);
+    let b = (a.0, a.1 + 12 * M / 10);
+    s.place(me, a, 0);
+    // The foe faces the player.
+    let towards = trig::yaw_of(0, -1);
+    s.place(foe, b, towards);
+    let blow = |s: &mut State, yaw_off: i32, seq: u16| {
+        let t = s.t;
+        let eye = s.eye_at(me, t);
+        let yaw = trig::yaw_of(i64::from(b.0) - eye.0, i64::from(b.1) - eye.1);
+        let flat = geo::isqrt((i64::from(b.0) - eye.0).pow(2) + (i64::from(b.1) - eye.1).pow(2));
+        let pitch = trig::pitch_of(flat, (shot::UP.top + shot::UP.stomach) / 2 - shot::EYE);
+        s.input(
+            me,
+            Input::Shot {
+                seq,
+                t,
+                yaw: (i32::from(yaw) + yaw_off) as u16,
+                pitch,
+                force: 0,
+            },
+        );
+        // The foe stays still and does not answer.
+        s.fig[foe].mind.think_at = i64::MAX;
+        s.fig[foe].trigger = false;
+    };
+    // Twenty degrees off: it lands.
+    blow(&mut s, 3_640, 1);
+    let front = FULL - s.fig[foe].hp;
+    assert!(front > 0 && s.fig[foe].alive, "a blow a little off lands");
+    // Sixty degrees off: it does not.
+    s.fig[foe].hp = FULL;
+    s.advance(s.t + 2_000);
+    blow(&mut s, 10_920, 2);
+    assert_eq!(s.fig[foe].hp, FULL, "a blow far off does not land");
+    // From behind: twice.
+    s.place(foe, b, trig::yaw_of(0, 1));
+    s.advance(s.t + 2_000);
+    blow(&mut s, 0, 3);
+    let back = FULL - s.fig[foe].hp;
+    assert_eq!(u16::from(back), (2 * u16::from(front)).min(u16::from(FULL)));
+}

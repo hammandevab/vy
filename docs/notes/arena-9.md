@@ -1,0 +1,63 @@
+# Arena 9: kniven, att inte gå igenom varandra, boost och bottarna
+
+Steg 3 och 4 av ägarens lista: rörelse, kniv och bottar. Allt är Arenas eget (sidan och dess
+regler); inget fryst är rört.
+
+## Vad som ändrades
+
+- **Kniven.** Ett hugg är ett svep, inte en tråd: ett hugg som missar lite träffar ändå den närmaste
+  figuren framför inom knivens räckvidd, om inget står emellan och den ligger inom drygt 30° från
+  siktet (`KNIFE_CONE`). Det träffar den del av figuren som ligger närmast siktet, så ett snett hugg
+  blir inte ett huvudhugg. Ett hugg bakifrån (offret vänt bort, inom 60° åt vardera hållet) gör
+  dubbel skada (`State::from_behind`).
+- **Ingen går igenom någon annan.** Varje figurs kurs har de andra figurerna nära den som hinder
+  (`Course::blocks`, högst tre, de närmaste inom två meter). Varje hinder är en låda som rymmer
+  figuren under de kommande 100 ms, som den går (`sweep`). Kursen tas om var 100:e ms medan någon av
+  dem rör sig (`BLOCK_EVERY`), och direkt när ett hinder byter kurs, högst var 50:e ms
+  (`BLOCK_SOON`). En figur som går ensam tas om när någon annan tidigast kan hinna fram till den
+  (`State::time_to_meet`). Två som redan står i varandra är inte hinder för varandra, så att de kan
+  gå isär.
+- **Boost.** En figur kan stå på en annans huvud. Den undre har inte den övre som hinder, så den kan
+  resa sig; den övre lyfts då med upp, högst 0,6 m (`LIFT`), men bara om den står och inte är mitt i
+  ett hopp. När den undre går iväg faller den övre ner.
+- **Hukhopp.** En figur som hukar i luften drar upp fötterna 0,275 m (`geo::TUCK`, halva skillnaden
+  mellan stående och hukande) och sänker dem igen om den reser sig i luften och det finns plats
+  under. Ett hukhopp når alltså lite högre än ett vanligt hopp.
+- **Sidan förutser sin egen figur med de andra som hinder**, efter samma regel som rummet
+  (`blocks_among`, `Client::blocks_at`), så att figuren inte springer in i någon innan rummet svarat.
+  De andras kurser går över nätet med sina hinder (`wire::VERSION` 9).
+- **Bottarna i trappor.** I sist kvar-läget vände bottar om halvvägs upp i Byns trappor: platsen de
+  var på väg till låg på en annan höjd än fötterna och räknades bort, så platsen vid trappans fot
+  vann, och nere vid den pekade vägen upp igen. Nu håller en bot fast vid platsen den är på väg till
+  så länge den är bland de bästa.
+- **Bottarna mer mänskliga.**
+  - De provar ibland ett skott innan de tagit sikte, som en spelare som snärtar mot någon som
+    precis dök upp (`SNAP`), med siktet så långt fel som det fortfarande är.
+  - När de just tappat en motståndare ur sikte skjuter de ibland några skott dit den var, om ett
+    skott härifrån kommer så långt (genom tunna väggar också) (`bot::spray`).
+  - De köper alla tre granaterna (förut bara spränggranaten och sällan) och kastar dem: bländgranat
+    mot en motståndare de just tappat, spränggranat där den gömmer sig, och rök mellan sig och
+    motståndaren när de är illa skadade (`bot::nade_for`).
+
+## Tester
+
+Reglerna, `tests8.rs`: `a_knife_lands_a_little_off_and_twice_from_behind`. `tests9.rs`:
+`nobody_walks_through_another`, `one_stands_on_another_s_head`,
+`the_others_in_a_course_s_way_go_over_the_wire`, `a_jump_that_ducks_reaches_higher`,
+`bots_throw_every_kind_of_grenade`, `bots_take_chance_shots`. Sidan:
+`the_page_walks_the_player_into_nobody`.
+
+Ändrade tester från tidigare granskningar, för att reglerna ändrats med avsikt:
+
+- `review_a_room_moves_every_figure_one_step_a_millisecond` tar varje steg med figurens kurs, som
+  har de andra som hinder, och godtar ett lyft på en annan som reser sig under fötterna.
+- `review_runs_are_steps_on_the_maps_as_played` och
+  `review_a_jump_is_none_in_the_freeze_when_out_or_in_the_air` godtar hukhoppets 0,275 m, och det
+  senare räknar ett hopp efter när det började: ett drag som når bakåt och hukar i luften landar
+  figuren senare, så att den kunde ses lyfta från marken två gånger i samma hopp.
+- Storleksprovet för svaret fyller varje kurs med tre hinder.
+
+## Inte ändrat
+
+- Det som återstår av ägarens lista: inspektion per kniv, serverlistor och serverägarens verktyg,
+  ranking och statistik, sparade inställningar och en genomgång av menyerna.

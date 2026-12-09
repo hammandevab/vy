@@ -66,10 +66,20 @@ pub fn buy(s: &mut State, i: usize) {
         };
         s.buy(i, item);
     }
-    // With money over, the better of them take a grenade to throw
-    // where they last saw someone; not in a room of easy bots.
-    if s.setup.bots > 0 && s.fig[i].mind.skill >= 2 && s.fig[i].money >= 1_500 && s.below(2) == 0 {
-        s.buy(i, gear::NADE + nade::HE);
+    // With money over they take grenades, as players do: a bursting
+    // one most often, a blinding one and smoke now and then; not in a
+    // room of easy bots (Arena 9: they took a bursting one only, and
+    // seldom).
+    if s.setup.bots > 0 {
+        for (kind, least, one_in) in [
+            (nade::HE, 1_000, 2),
+            (nade::FLASH, 900, 2),
+            (nade::SMOKE, 1_200, 3),
+        ] {
+            if s.fig[i].money >= least && s.below(one_in) == 0 {
+                s.buy(i, gear::NADE + kind);
+            }
+        }
     }
 }
 
@@ -364,12 +374,20 @@ pub fn think(s: &mut State, i: usize) {
                 cross * cross < i128::from(room * room) * i128::from(long)
             })
         };
+        // Before it has taken its aim it may still try a shot, as a
+        // player does who snaps at someone just seen: one, with the aim
+        // as far off as it still is (Arena 9).
+        let snap = !ready && w.magazine > 0 && s.below(SNAP[usize::from(s.setup.bots.min(2))]) == 0;
         let f = &mut s.fig[i];
         let loaded = w.magazine == 0 || f.mag[usize::from(f.hand.min(1))] > 0;
-        if ready && in_reach && loaded && clear && f.reload_end == i64::MAX {
+        if (ready || snap) && in_reach && loaded && clear && f.reload_end == i64::MAX {
             if !f.trigger {
                 f.trigger = true;
-                f.mind.burst = if w.automatic { 3 + (now % 4) as u8 } else { 1 };
+                f.mind.burst = if w.automatic && ready {
+                    3 + (now % 4) as u8
+                } else {
+                    1
+                };
             }
         } else {
             f.trigger = false;
@@ -426,34 +444,40 @@ pub fn think(s: &mut State, i: usize) {
     }
     let map = s.the_map();
     let spots = s.nav.spots();
-    // With a grenade and a foe just lost from sight, not too near and
-    // not too far: it throws it there.
-    // (The easy ones do not: they carry none.)
-    if !blind
-        && s.setup.bots > 0
-        && f.nades[usize::from(nade::HE)] > 0
-        && f.mind.lead_t > 0
-        && (300..1_500).contains(&(now - f.mind.lead_t))
-    {
-        let far = dist2(p, f.mind.lead);
-        if far > i64::from(7 * M).pow(2) && far < i64::from(22 * M).pow(2) {
-            if f.hand != nade::SLOT + nade::HE {
-                s.take(i, nade::SLOT + nade::HE);
+    // With a grenade and a foe just lost from sight: a blinding one to
+    // go after it, a bursting one where it hides, or, badly hurt, smoke
+    // between them to get away. One already in hand that still fits is
+    // thrown. (The easy ones do not: they carry none.)
+    if !blind && s.setup.bots > 0 && f.mind.lead_t > 0 {
+        if let Some(kind) = nade_for(s, i, p) {
+            if f.nade_in_hand() != Some(kind) {
+                s.take(i, nade::SLOT + kind);
                 s.fig[i].mind.think_at = now + i64::from(nade::DRAW) + 20;
                 return;
             }
+            let lead = f.mind.lead;
+            // Smoke goes a few steps towards the foe, the others to it.
+            let far = isqrt(dist2(p, lead));
+            let to = if kind == nade::SMOKE {
+                far.min(i64::from(4 * M))
+            } else {
+                far
+            };
             let yaw = trig::yaw_of(
-                i64::from(f.mind.lead.0) - i64::from(p.0),
-                i64::from(f.mind.lead.1) - i64::from(p.1),
+                i64::from(lead.0) - i64::from(p.0),
+                i64::from(lead.1) - i64::from(p.1),
             );
             // Higher the further it is to go: a tenth of a turn at most.
-            let metres = (isqrt(far) / i64::from(M)) as i32;
+            let metres = (to / i64::from(M)) as i32;
             let pitch = (600 + metres * 260).min(6_500) as i16;
             s.throw(i, yaw, pitch, crate::nade::BOT_FORCE);
             s.fig[i].mind.lead_t = 0;
             s.fig[i].mind.think_at = now + 300;
             return;
         }
+    }
+    if !blind && spray(s, i, body) {
+        return;
     }
     if f.nade_in_hand().is_some() {
         s.take(i, best(&f));
@@ -800,8 +824,19 @@ fn step_alone(s: &mut State, i: usize, p: P, z: i32, t: Spot) -> Option<P> {
         n = (n + 1).min(MOST);
     }
     let mut to: Option<(usize, P)> = None;
+    // The place it was making for, while it is still on the way to it
+    // and among the best: on a stair it is of another height than the
+    // feet, and the place at the foot of the stair, which is, would turn
+    // it back down (Arena 9: bots went up and down the stairs of Byn).
+    let heading = usize::from(s.fig[i].mind.heading);
+    if heading != usize::from(avoid)
+        && cand[..n].iter().any(|&(_, k, _)| k == heading)
+        && dist2(p, (ways.at[heading].0, ways.at[heading].1)) >= i64::from(6 * M / 10).pow(2)
+    {
+        to = Some((heading, (ways.at[heading].0, ways.at[heading].1)));
+    }
     for &(_, k, level) in &cand[..n] {
-        if !level {
+        if to.is_some() || !level {
             continue;
         }
         let a = ways.at[k];
@@ -860,6 +895,94 @@ pub fn hurt_by_storm(s: &mut State, i: usize) {
 /// How near the line from a bot to its foe one of its own team may stand
 /// before it holds its fire: a body's width and what its shots stray.
 const FRIEND_ROOM: i32 = 7 * M / 10;
+
+/// One look in how many, by the room's level of bots, a bot that has
+/// seen a foe but not yet taken its aim tries a shot all the same.
+const SNAP: [u32; 3] = [8, 5, 4];
+
+/// The grenade a bot at `p` with a foe just lost from sight throws, if
+/// any: smoke when it is badly hurt and the foe not too near; else, a
+/// moment after, a blinding one at a foe not too near or far, one time
+/// in two (or the one already in hand); else a bursting one where the
+/// foe hides.
+fn nade_for(s: &mut State, i: usize, p: P) -> Option<u8> {
+    let f = s.fig[i];
+    let since = s.t - f.mind.lead_t;
+    let far = dist2(p, f.mind.lead);
+    let m = |k: i32| i64::from(k * M).pow(2);
+    let has = |k: u8| f.nades[usize::from(k)] > 0;
+    let held = f.nade_in_hand();
+    let fits = |k: u8| match k {
+        nade::SMOKE => f.hp < 45 && since < 1_500 && far > m(4),
+        nade::FLASH => (250..1_500).contains(&since) && far > m(6) && far < m(20),
+        _ => (300..2_000).contains(&since) && far > m(5) && far < m(28),
+    };
+    if let Some(k) = held.filter(|&k| fits(k)) {
+        return Some(k);
+    }
+    if has(nade::SMOKE) && fits(nade::SMOKE) {
+        return Some(nade::SMOKE);
+    }
+    if has(nade::FLASH) && fits(nade::FLASH) && s.below(2) == 0 {
+        return Some(nade::FLASH);
+    }
+    (has(nade::HE) && fits(nade::HE)).then_some(nade::HE)
+}
+
+/// A bot that has just lost sight of a foe may fire a few rounds where
+/// it was, as players do on the chance that it is still there or behind
+/// what a shot goes through: when the foe was seen a moment ago, not too
+/// near or far, the weapon in hand has rounds to spare, and a shot from
+/// here would get that far. It stands to fire. Whether it did.
+fn spray(s: &mut State, i: usize, body: Body) -> bool {
+    let now = s.t;
+    let f = s.fig[i];
+    let w = weapons::get(f.weapon());
+    let slot = usize::from(f.hand.min(1));
+    let since = now - f.mind.lead_t;
+    if f.mind.lead_t <= 0
+        || !(120..800).contains(&since)
+        || f.hand >= 2
+        || w.magazine == 0
+        || u32::from(f.mag[slot]) * 3 < u32::from(w.magazine)
+        || f.reload_end != i64::MAX
+        || s.below(2) != 0
+    {
+        return false;
+    }
+    let eye = shot::eye_of(&body);
+    let lead = f.mind.lead;
+    let to = (
+        i64::from(lead.0),
+        i64::from(lead.1),
+        i64::from(body.z) + shot::EYE - M as i64 / 2,
+    );
+    let (dx, dy) = (to.0 - eye.0, to.1 - eye.1);
+    let flat = isqrt(dx * dx + dy * dy);
+    if flat < i64::from(3 * M) || flat > i64::from(25 * M).min(i64::from(w.reach)) {
+        return false;
+    }
+    let yaw = trig::yaw_of(dx, dy);
+    let pitch = trig::pitch_of(flat, to.2 - eye.2);
+    let d = trig::dir(yaw, pitch);
+    let ground = s.ground();
+    let crossed = shot::crossings(&ground, eye, d, i64::from(w.reach));
+    let (wall, _, _) = shot::pierced(&crossed, w.pierce);
+    if wall.units() < flat - i64::from(M / 2) {
+        return false;
+    }
+    let f = &mut s.fig[i];
+    f.yaw = yaw;
+    f.pitch = pitch;
+    f.trigger = true;
+    f.mind.burst = if w.automatic { 2 + (now % 3) as u8 } else { 1 };
+    f.mind.think_at = now + 250;
+    if f.moving {
+        let (dir, duck) = (f.dir, f.duck);
+        s.moved(i, now, (dir, false, false, duck), false);
+    }
+    true
+}
 
 /// A bot was hit by `by`: it turns to where the shot came from.
 pub fn hurt(s: &mut State, i: usize, by: usize) {

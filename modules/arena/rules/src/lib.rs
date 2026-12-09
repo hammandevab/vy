@@ -57,8 +57,10 @@ mod tests6;
 mod tests7;
 #[cfg(test)]
 mod tests8;
+#[cfg(test)]
+mod tests9;
 
-use geo::{Body, Ground, Want, M, P};
+use geo::{Body, Ground, Solid, Want, M, P};
 use maps::Map;
 use shot::{Frac, Zone, V};
 use weapons::{gear, Slot, NONE, WEAPONS};
@@ -78,6 +80,28 @@ pub const HIST: usize = 24;
 pub const KEEP_MS: i64 = 200;
 /// How far back a player's moves and shots may reach, in ms.
 pub const LAG: i64 = 400;
+/// The most other figures a course has in its way ([`Blocks`]).
+pub const BLOCKS: usize = 3;
+/// Another figure whose middle is this near along the floor when a
+/// course begins is in its way.
+pub const BLOCK_NEAR: i64 = 2 * M as i64;
+/// A course with others in its way is taken afresh this often while it
+/// or they move; each holds the room they take until then.
+pub const BLOCK_EVERY: i64 = 100;
+/// Half the width of a figure as another meets it: the middles of two
+/// figures side by side are this and [`geo::FIGURE`] apart.
+pub const BLOCK_HALF: i32 = 25 * M / 100;
+/// A course is taken afresh for another's change at most this often, in
+/// ms, and only with room to spare in its memory: the moves of its
+/// player come first.
+pub const BLOCK_SOON: i64 = 50;
+/// The courses a figure's memory keeps free for its player's moves.
+const BLOCK_SPARE: usize = 6;
+/// No figure goes faster along the floor than this, in units a ms.
+pub const FASTEST: i64 = 400;
+/// A figure is lifted onto another that rises under its feet by this
+/// much at most: one that stands up from ducking.
+pub const LIFT: i32 = 60 * M / 100;
 /// A shot this much sooner than the weapon allows still counts: the
 /// clocks of page and room are not the same to the ms.
 pub const RATE_SLACK: i64 = 20;
@@ -109,6 +133,9 @@ pub const FULL: u8 = 100;
 /// own team, and a grenade [`TEAM_HARM_NADE`].
 pub const TEAM_HARM: u8 = 33;
 pub const TEAM_HARM_NADE: u8 = 85;
+/// How far off a knife's blow a figure may be and still be struck: the
+/// cosine of the angle, in 1000ths (about 32 degrees).
+pub const KNIFE_CONE: i64 = 850;
 /// What putting out one of one's own team costs.
 pub const TEAM_KILL_COST: u16 = 300;
 /// A shot passes a teammate whose middle is nearer the shooter's eye
@@ -250,14 +277,15 @@ pub enum Phase {
     MatchEnd = 4,
 }
 
-/// A figure's course from one moment: the body it was then and what its
-/// player wanted of it; the ground takes it from there
-/// ([`geo::Ground::walk`]).
+/// A figure's course from one moment: the body it was then, what its
+/// player wanted of it and the others in its way; the ground takes it
+/// from there ([`geo::Ground::walk`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Course {
     pub t: i64,
     pub b: Body,
     pub w: Want,
+    pub blocks: Blocks,
 }
 
 impl Course {
@@ -265,7 +293,162 @@ impl Course {
         t: 0,
         b: Body::REST,
         w: Want::NOTHING,
+        blocks: Blocks::NONE,
     };
+
+    /// Its ground: the map's and the others in its way.
+    pub fn ground<'a>(&'a self, map: &Ground<'a>) -> Ground<'a> {
+        map.with(self.blocks.solids())
+    }
+}
+
+/// The other figures in a course's way, nearest first: each as a box
+/// that holds it from the course's moment to [`BLOCK_EVERY`] after, as
+/// it was going then. Nobody walks through another, and one can stand on
+/// another's head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blocks {
+    pub n: u8,
+    pub s: [Solid; BLOCKS],
+    /// Who each is: the room's to know, not the page's.
+    pub who: [u8; BLOCKS],
+}
+
+impl Blocks {
+    pub const NONE: Blocks = Blocks {
+        n: 0,
+        s: [Solid::EMPTY; BLOCKS],
+        who: [NOBODY; BLOCKS],
+    };
+
+    pub fn solids(&self) -> &[Solid] {
+        &self.s[..usize::from(self.n).min(BLOCKS)]
+    }
+
+    pub fn has(&self, j: usize) -> bool {
+        self.who[..usize::from(self.n).min(BLOCKS)]
+            .iter()
+            .any(|&w| usize::from(w) == j)
+    }
+
+    pub fn push(&mut self, s: Solid, who: u8) {
+        let k = usize::from(self.n);
+        if k < BLOCKS {
+            self.s[k] = s;
+            self.who[k] = who;
+            self.n += 1;
+        }
+    }
+}
+
+/// The box a figure that is the body `b` takes as another meets it.
+pub fn block_of(b: &Body) -> Solid {
+    Solid {
+        x0: b.p.0 - BLOCK_HALF,
+        y0: b.p.1 - BLOCK_HALF,
+        x1: b.p.0 + BLOCK_HALF,
+        y1: b.p.1 + BLOCK_HALF,
+        z0: b.z,
+        z1: b.z + b.height(),
+        look: 0,
+    }
+}
+
+/// The smallest box that holds both.
+fn union(s: Solid, t: Solid) -> Solid {
+    Solid {
+        x0: s.x0.min(t.x0),
+        y0: s.y0.min(t.y0),
+        z0: s.z0.min(t.z0),
+        x1: s.x1.max(t.x1),
+        y1: s.y1.max(t.y1),
+        z1: s.z1.max(t.z1),
+        look: 0,
+    }
+}
+
+/// The box a figure that is the body `a`, on the course `c`, takes from
+/// then to [`BLOCK_EVERY`] after as it goes: where it is each quarter of
+/// that, its course walked on, and each box about it. So it holds a
+/// jump's top and a figure standing up from ducking.
+pub fn sweep(map: &Ground<'_>, a: Body, c: &Course) -> Solid {
+    let ground = c.ground(map);
+    let mut s = block_of(&a);
+    let mut b = a;
+    for _ in 0..4 {
+        b = ground.walk(b, &c.w, BLOCK_EVERY / 4);
+        s = union(s, block_of(&b));
+    }
+    s
+}
+
+/// The others in the way of a figure that is the body `b`: of `others`,
+/// each standing figure with who it is, its body at the same moment and
+/// its course then, the nearest few whose middles are within
+/// [`BLOCK_NEAR`] along the floor, each as its [`sweep`]. Not one that
+/// stands on its head: that one goes up with it. One it is already in is
+/// left out, so that the two can part, unless `b` stands and that one has
+/// risen under its feet by [`LIFT`] at most: then `b` is lifted onto it.
+/// The room's rule, and the page's for its own figure.
+pub fn blocks_among(map: &Ground<'_>, b: &mut Body, others: &[(u8, Body, Course)]) -> Blocks {
+    let mut out = Blocks::NONE;
+    let mut near = [(i64::MAX, 0u8, Solid::EMPTY); SLOTS];
+    let mut n = 0;
+    let h = b.height();
+    let reach = i64::from(geo::FIGURE + BLOCK_HALF);
+    for &(j, a, ref c) in others.iter().take(SLOTS) {
+        let (dx, dy) = (
+            i64::from(a.p.0) - i64::from(b.p.0),
+            i64::from(a.p.1) - i64::from(b.p.1),
+        );
+        if dx.abs() > BLOCK_NEAR || dy.abs() > BLOCK_NEAR {
+            continue;
+        }
+        let d = geo::isqrt(dx * dx + dy * dy);
+        if d > BLOCK_NEAR {
+            continue;
+        }
+        // On its head: over it, its feet no lower than its head.
+        if a.z >= b.z + h && dx.abs() < reach && dy.abs() < reach {
+            continue;
+        }
+        let s = sweep(map, a, c);
+        let mut k = n;
+        while k > 0 && near[k - 1].0 > d {
+            near[k] = near[k - 1];
+            k -= 1;
+        }
+        near[k] = (d, j, s);
+        n += 1;
+    }
+    let inside = |s: &Solid, b: &Body| {
+        let r = geo::FIGURE;
+        s.x0 < b.p.0 + r
+            && s.x1 > b.p.0 - r
+            && s.y0 < b.p.1 + r
+            && s.y1 > b.p.1 - r
+            && s.z0 < b.z + b.height()
+            && s.z1 > b.z + geo::STEP
+    };
+    for &(_, j, s) in near.iter().take(n) {
+        if usize::from(out.n) == BLOCKS {
+            break;
+        }
+        if inside(&s, b) {
+            let mut both = out;
+            both.push(s, j);
+            let up = s.z1;
+            if !b.air && up > b.z && up - b.z <= LIFT && map.with(both.solids()).fits(b.p, up, h) {
+                b.z = up;
+                b.air = false;
+                b.vz = 0;
+            } else {
+                continue;
+            }
+        }
+        out.push(s, j);
+    }
+    out
 }
 
 /// What a bot has in mind.
@@ -397,6 +580,9 @@ pub struct Figure {
     pub hist_len: u8,
     /// No move of its player may reach back before this.
     pub settled: i64,
+    /// When its course is next taken afresh for the others about it
+    /// ([`Blocks`]).
+    pub renew_at: i64,
 
     /// The way it faces.
     pub yaw: u16,
@@ -484,6 +670,7 @@ impl Figure {
         hist_at: 0,
         hist_len: 0,
         settled: 0,
+        renew_at: NEVER,
         yaw: 0,
         pitch: 0,
         scoped: false,
@@ -1094,7 +1281,7 @@ impl State {
             return f.body(at);
         }
         let c = f.course_at(at);
-        self.ground().walk(c.b, &c.w, (at - c.t).max(0))
+        c.ground(&self.ground()).walk(c.b, &c.w, (at - c.t).max(0))
     }
 
     /// Where figure `i` was at `at`.
@@ -1172,21 +1359,146 @@ impl State {
 
     /// Figure `i` is the body `b` at `from`, a moment no later than now
     /// and no earlier than its last course, and wants what it wants: take
-    /// it to now.
+    /// it to now. Those who had it in their way take theirs afresh.
     fn set_course(&mut self, i: usize, from: i64, b: Body) {
+        self.course_from(i, from, b);
+        let now = self.t;
+        for k in 0..SLOTS {
+            let g = &self.fig[k];
+            if k == i || !g.present || !g.alive {
+                continue;
+            }
+            let soon = if g.course().blocks.has(i) {
+                g.course().t + BLOCK_SOON
+            } else if self.goes(k) {
+                // It may have come to where another is going.
+                now + self.time_to_meet(k, i)
+            } else {
+                continue;
+            };
+            if soon <= now {
+                self.renew(k);
+            } else {
+                let g = &mut self.fig[k];
+                g.renew_at = g.renew_at.min(soon);
+            }
+        }
+    }
+
+    /// Figure `i` takes its course afresh from now, with the others about
+    /// it where they are now. A move of its player may still reach back
+    /// past it. Without room to spare in its memory it waits a little.
+    fn renew(&mut self, i: usize) {
+        let now = self.t;
+        let f = &self.fig[i];
+        let spare = (usize::from(f.hist_at) + 2 + BLOCK_SPARE) % HIST;
+        if usize::from(f.hist_len) == HIST && f.hist[spare].t > now - LAG {
+            self.fig[i].renew_at = now + BLOCK_SOON;
+            return;
+        }
+        let b = f.body(now);
+        self.course_from(i, now, b);
+    }
+
+    /// [`State::set_course`], but nobody else's changes.
+    fn course_from(&mut self, i: usize, from: i64, mut b: Body) {
         let now = self.t;
         let w = self.wanted(i);
-        self.remember(i, Course { t: from, b, w });
-        let ground = self.ground();
-        let at = ground.walk(b, &w, now - from);
+        let blocks = self.blocks_for(i, from, &mut b);
+        let c = Course {
+            t: from,
+            b,
+            w,
+            blocks,
+        };
+        self.remember(i, c);
+        let map = self.ground();
+        let at = c.ground(&map).walk(b, &w, now - from);
         self.fig[i].want = w;
         self.anchor(i, at);
+        self.plan_renew(i, from);
+    }
+
+    /// Whether figure `i` goes anywhere: it wants to, or is in the air.
+    fn goes(&self, i: usize) -> bool {
+        let f = &self.fig[i];
+        f.present && f.alive && (f.want.d.iter().any(|d| *d != (0, 0)) || f.b.air)
+    }
+
+    /// The others in figure `i`'s way when it is the body `b` at `from`
+    /// ([`blocks_among`]).
+    fn blocks_for(&self, i: usize, from: i64, b: &mut Body) -> Blocks {
+        let f = &self.fig[i];
+        if !f.present || !f.alive {
+            return Blocks::NONE;
+        }
+        let mut others = [(0u8, Body::REST, Course::EMPTY); SLOTS];
+        let mut n = 0;
+        for j in 0..SLOTS {
+            let g = &self.fig[j];
+            if j == i || !g.present || !g.alive {
+                continue;
+            }
+            others[n] = (j as u8, self.body_at(j, from), g.course_at(from));
+            n += 1;
+        }
+        blocks_among(&self.ground(), b, &others[..n])
+    }
+
+    /// The soonest figure `i` and figure `j` could come into each
+    /// other's way, going their fastest, in ms from now: never sooner
+    /// than one. Two already over one another along the floor, one on
+    /// the other's head or the two in each other, are looked at again
+    /// every [`BLOCK_EVERY`].
+    fn time_to_meet(&self, i: usize, j: usize) -> i64 {
+        let now = self.t;
+        let (a, b) = (self.fig[i].pos(now), self.fig[j].pos(now));
+        let gap = (i64::from(a.0) - i64::from(b.0))
+            .abs()
+            .max((i64::from(a.1) - i64::from(b.1)).abs())
+            - i64::from(geo::FIGURE + BLOCK_HALF);
+        if gap <= 0 {
+            return BLOCK_EVERY;
+        }
+        (gap / (2 * FASTEST)).max(1)
+    }
+
+    /// When figure `i`, whose course began at `from`, takes it afresh:
+    /// every [`BLOCK_EVERY`] while it has others in its way and it or
+    /// they move; while it moves with nobody in its way, when it could
+    /// first come near another; else never.
+    fn plan_renew(&mut self, i: usize, from: i64) {
+        let now = self.t;
+        let c = self.fig[i].course();
+        let moving = self.goes(i);
+        let at = if c.blocks.n > 0
+            && (moving
+                || c.blocks.who[..usize::from(c.blocks.n)]
+                    .iter()
+                    .any(|&j| self.goes(usize::from(j))))
+        {
+            from + BLOCK_EVERY
+        } else if moving {
+            let mut soon = NEVER;
+            for j in 0..SLOTS {
+                let g = &self.fig[j];
+                if j != i && g.present && g.alive {
+                    soon = soon.min(now + self.time_to_meet(i, j));
+                }
+            }
+            soon
+        } else {
+            NEVER
+        };
+        self.fig[i].renew_at = if at == NEVER { NEVER } else { at.max(now + 1) };
     }
 
     /// Figure `i` is the body `b` now: find its run from here.
     fn anchor(&mut self, i: usize, b: Body) {
         let now = self.t;
-        let ground = self.ground();
+        let map = self.ground();
+        let c = self.fig[i].course();
+        let ground = c.ground(&map);
         let f = &mut self.fig[i];
         let run = ground.run(&b, &f.want);
         f.b = b;
@@ -1693,12 +2005,33 @@ impl State {
             }
             let mut b = f.body(was);
             let w = f.want;
-            ground.step(&mut b, &w);
+            let c = f.course();
+            c.ground(&ground).step(&mut b, &w);
             self.anchor(i, b);
             // Only with room for it: what is remembered here spares
             // work and is nothing the past needs.
-            if now - self.fig[i].course().t >= KEEP_MS && self.remembers_after(i, now) {
-                self.remember(i, Course { t: now, b, w });
+            if now - c.t >= KEEP_MS && self.remembers_after(i, now) {
+                self.remember(
+                    i,
+                    Course {
+                        t: now,
+                        b,
+                        w,
+                        blocks: c.blocks,
+                    },
+                );
+            }
+        }
+
+        // Courses taken afresh for the others about them.
+        for i in 0..SLOTS {
+            let f = &self.fig[i];
+            if f.present && f.renew_at <= now {
+                if f.alive {
+                    self.renew(i);
+                } else {
+                    self.fig[i].renew_at = NEVER;
+                }
             }
         }
 
@@ -1860,6 +2193,9 @@ impl State {
             if f.run_end != NEVER {
                 next = next.min(soonest(f.run_end));
             }
+            if f.renew_at != NEVER {
+                next = next.min(soonest(f.renew_at));
+            }
             if f.reload_end != NEVER {
                 next = next.min(soonest(f.reload_end));
             }
@@ -1896,6 +2232,21 @@ impl State {
     }
 
     // ---- what figures do --------------------------------------------------
+
+    /// Whether figure `i` stood behind figure `j` at `at`: `j` faced away
+    /// from it, within sixty degrees either way.
+    fn from_behind(&self, i: usize, j: usize, at: i64) -> bool {
+        let (a, b) = (self.pos_at(i, at), self.pos_at(j, at));
+        let v = (i64::from(b.0 - a.0), i64::from(b.1 - a.1));
+        let far = geo::isqrt(v.0 * v.0 + v.1 * v.1);
+        if far == 0 {
+            return false;
+        }
+        let f = trig::dir(self.fig[j].yaw, 0);
+        // The cosine of the angle between where j faces and the way from
+        // i to j, in 1000ths: j faces the way i would go on.
+        (v.0 * i64::from(f.0) + v.1 * i64::from(f.1)) * 1000 / (far * i64::from(trig::ONE)) >= 500
+    }
 
     /// Where figure `i`'s eye was at `at`.
     pub fn eye_at(&self, i: usize, at: i64) -> V {
@@ -2011,6 +2362,55 @@ impl State {
                     }
                 }
             }
+            // A knife's blow is a swing, not a thread: one that misses by a
+            // little still lands on the nearest figure before it within its
+            // reach (`KNIFE_CONE`), where nothing stands between, on the
+            // part of it nearest the aim.
+            if w.magazine == 0 && n == 0 {
+                let mut best: Option<(i64, usize, Zone)> = None;
+                for (j, pos) in at_pos.iter().enumerate() {
+                    let g = &self.fig[j];
+                    if !g.present || !g.alive || j == i {
+                        continue;
+                    }
+                    let (head, chest) = (shot::head_of(pos), shot::chest_of(pos));
+                    let mut part: Option<(i64, i64, Zone)> = None;
+                    for (to, zone) in [(chest, Zone::Chest), (head, Zone::Head)] {
+                        let v = (to.0 - eye.0, to.1 - eye.1, to.2 - eye.2);
+                        let far = geo::isqrt(v.0 * v.0 + v.1 * v.1 + v.2 * v.2);
+                        if far == 0 || far > i64::from(w.reach) + shot::BODY_R {
+                            continue;
+                        }
+                        // The cosine of the angle off the blow, in 1000ths.
+                        let along =
+                            (v.0 * i64::from(d.0) + v.1 * i64::from(d.1) + v.2 * i64::from(d.2))
+                                * 1000
+                                / (far * i64::from(trig::ONE));
+                        if along < KNIFE_CONE || !shot::clear(&ground, eye, to) {
+                            continue;
+                        }
+                        if part.is_none_or(|(a, _, _)| along > a) {
+                            part = Some((along, far, zone));
+                        }
+                    }
+                    if let Some((_, far, zone)) = part {
+                        if best.is_none_or(|(b, _, _)| far < b) {
+                            best = Some((far, j, zone));
+                        }
+                    }
+                }
+                if let Some((far, j, zone)) = best {
+                    hits[0] = (
+                        Frac {
+                            n: i128::from(far),
+                            d: i128::from(trig::ONE),
+                        },
+                        j,
+                        zone,
+                    );
+                    n = 1;
+                }
+            }
             let (mut end, mut victim) = (wall, NOBODY);
             let pierce = i64::from(w.pierce);
             for (k, &(t, j, zone)) in hits.iter().take(n).enumerate() {
@@ -2036,6 +2436,12 @@ impl State {
                     (900 * rest / pierce.max(1)) as u16
                 };
                 let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet, left);
+                // A knife in the back does twice the harm.
+                let hp = if w.magazine == 0 && self.from_behind(i, j, at) {
+                    hp.saturating_mul(2)
+                } else {
+                    hp
+                };
                 let (hp, ar) = if self.foes(i, j) {
                     (hp, ar)
                 } else {

@@ -45,7 +45,7 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # servern bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
-#   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
+#   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [crowd] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
 # är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar,
 # på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, zonspelets 4 Lagret och 5 Borgen, och 6 Byn där
 # den sista som står vinner)
@@ -79,6 +79,8 @@ cases = [
          events=IN),
     case("arena-1280x800@1-runda", "Hamnen när rundan just börjat (frö 3, 7,2 s): musen låst sedan Enter, blicken längs gården där laget springer ut", 1280, 800, 67, 3, 7200, how=["map:0"],
          events=IN + turn(3300, 60, 3, "en knapp kvarts varv åt höger")),
+    case("arena-1280x800@1-trangsel", "Hamnen i spel med tre lagkamrater tätt runt spelaren (frö 3, 6,2 s, crowd): ingen går igenom någon, och sidan förutser sin figur bland dem inom budgeten", 1280, 800, 140, 3, 6200, how=["map:0", "crowd"],
+         events=IN),
     case("arena-1280x800@1-ruinen", "Ruinen i köptiden med karbin, väst och hjälm (frö 1, 2,5 s): sidan bygger först Hamnens modeller, så Ruinens kommer efter svaret", 1280, 800, 129, 1, 2500, how=["map:2", "buy"],
          events=IN + turn(2000, -200, 71)),
     case("arena-1280x800@1-kvarteret", "Kvarteret i köptiden (frö 2, 2,5 s): husen med fönster, laget vid starten", 1280, 800, 113, 2, 2500, how=["map:1"],
