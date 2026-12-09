@@ -13,9 +13,9 @@ def moment(seed, ms, how=()):
 
 res = "\n".join(f'  {{path = "modules/arena/res/{x}.png", w = 512, h = 512}},' for x in RES)
 
-def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semantic=None):
+def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semantic=None, count=None):
     out = [f'[[case]]', f'name = "{name}"'.ljust(52) + f'# {note}', 'module = "arena"', f'width = {w}', f'height = {h}', 'scale = 1', f'frames = {frames}']
-    if seed is not None:
+    if seed is not None or count is not None:
         out.append('capabilities = ["net"]')
     out += ['resources = [', res, ']']
     if semantic:
@@ -25,6 +25,11 @@ def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semant
         out += ['fetch = [',
                 f'  {{url = "http://localhost:8080/_vy/room/arena/join", hex = "{m["join"]}"}},',
                 f'  {{url = "http://localhost:8080/_vy/room/arena/sync", hex = "{m["sync"]}"}},',
+                ']']
+    if count is not None:
+        # How many play in each open room: UT1–UT9, ZON1–ZON9, SIST1–SIST9.
+        out += ['fetch = [',
+                f'  {{url = "http://localhost:8080/_vy/room/arena/count", hex = "{bytes(count).hex()}"}},',
                 ']']
     if events:
         out.append('events = [')
@@ -70,6 +75,9 @@ def turn(dx, dy, after, note=""):
     return ['{kind = "pointer_delta", dx = %d, dy = %d, after_frames = %d},%s' % (dx, dy, after, ("   # " + note) if note else "")]
 cases = [
     case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar", 1280, 800, 53, semantic="arena"),
+    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: under spelen en lista med de fullaste öppna rummen, ett klick går in; svaret på hur många som spelar kommer i andra framen", 1280, 800, 53,
+         count=[6, 3] + [0] * 7 + [2] + [0] * 8 + [4] + [0] * 8,
+         events=['{kind = "fetch_done", after_frames = 2},  # hur många som spelar i de öppna rummen']),
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),
     case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den", 1280, 800, 55,
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),

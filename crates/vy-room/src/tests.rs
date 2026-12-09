@@ -781,3 +781,46 @@ fn whoever_asks_for_any_room_is_not_stopped_by_one_that_fails() {
         Err(Refusal::Broken(_))
     ));
 }
+
+/// A count tells how many play in each room one names, and nothing of
+/// any other: no room is seen that is not named.
+#[test]
+fn a_count_tells_how_many_play_in_the_rooms_one_names() {
+    let mut rooms = rooms();
+    let count = |codes: &[&str]| {
+        let mut body = vec![codes.len() as u8];
+        for c in codes {
+            body.push(c.len() as u8);
+            body.extend_from_slice(c.as_bytes());
+        }
+        body
+    };
+    seat(&rooms.join(0, "echo", &asking("UT1", b"")).unwrap());
+    seat(&rooms.join(1, "echo", &asking("UT1", b"")).unwrap());
+    seat(&rooms.join(2, "echo", &asking("HEMLIG", b"")).unwrap());
+    assert_eq!(
+        rooms.count(3, "echo", &count(&["UT1", "ut2", "ZON1"])),
+        Ok(vec![2, 0, 0])
+    );
+    assert_eq!(rooms.count(3, "echo", &count(&[])), Ok(vec![]));
+    // Malformed: an empty code, a short body, bytes left over, too many.
+    assert_eq!(
+        rooms.count(3, "echo", &count(&[""])),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!(
+        rooms.count(3, "echo", &[1, 5, b'U']),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!(rooms.count(3, "echo", &[0, 1]), Err(Refusal::Malformed));
+    let many: Vec<String> = (0..=MAX_COUNT).map(|k| format!("R{k}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    assert_eq!(
+        rooms.count(3, "echo", &count(&many)),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!(
+        rooms.count(3, "nope", &count(&["UT1"])),
+        Err(Refusal::NoRooms)
+    );
+}

@@ -44,6 +44,7 @@ pub mod ask {
     pub const TAKE: u8 = 8;
     pub const DROP: u8 = 9;
     pub const PICK: u8 = 10;
+    pub const RESTART: u8 = 11;
 }
 
 pub mod flag {
@@ -315,6 +316,10 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 w.u16(seq);
                 w.u16(id);
             }
+            Input::Restart { seq } => {
+                w.u8(ask::RESTART);
+                w.u16(seq);
+            }
             Input::Aim { .. } => continue,
         }
         if w.full {
@@ -407,6 +412,7 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
                 None => return false,
             },
             ask::DROP => Input::Drop { seq },
+            ask::RESTART => Input::Restart { seq },
             ask::PICK => match r.u16() {
                 Some(id) => Input::Pick { seq, id },
                 None => return false,

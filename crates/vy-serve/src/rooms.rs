@@ -2,8 +2,8 @@
 //!
 //! A page that has a room module beside its package, `<name>.room.wasm`
 //! next to `<name>.vyp`, has rooms under `/_vy/room/<name>/`: `join`,
-//! `sync` and `leave`, each a `POST` with a small binary body and a
-//! binary answer. What the bodies mean is `vy_room`'s business and the
+//! `sync`, `leave` and `count`, each a `POST` with a small binary body
+//! and a binary answer. What the bodies mean is `vy_room`'s business and the
 //! module's; this file reads the request, asks, and writes the answer.
 //!
 //! `GET /_vy/room/<name>` answers in plain text how many rooms and
@@ -190,6 +190,7 @@ impl Hosted {
             "join" => rooms.join(now, page, body),
             "sync" => rooms.sync(now, page, body),
             "leave" => rooms.leave(now, page, body).map(|()| Vec::new()),
+            "count" => rooms.count(now, page, body),
             _ => return text(404, "not found"),
         };
         let logged = Self::log_failures(rooms);

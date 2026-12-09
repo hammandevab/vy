@@ -659,6 +659,11 @@ impl Client {
         self.push(|seq| Input::Setup { seq, setup });
     }
 
+    /// The host starts the match afresh.
+    pub fn restart(&mut self) {
+        self.push(|seq| Input::Restart { seq });
+    }
+
     /// Whether the player is the room's host.
     pub fn hosts(&self) -> bool {
         self.live && self.world.host == self.you
@@ -722,6 +727,8 @@ impl Client {
         });
         let me_before = self.live.then(|| self.my_body(room).p);
         let first = !self.live || world.you != self.you || world.matches != self.world.matches;
+        // A new match in the room the player was in.
+        let new_match = self.live && world.you == self.you && world.matches != self.world.matches;
         // What the room has taken is not said again.
         let ack = world.ack;
         self.queue.retain(|input| {
@@ -735,7 +742,8 @@ impl Client {
                 | Input::Setup { seq, .. }
                 | Input::Take { seq, .. }
                 | Input::Drop { seq }
-                | Input::Pick { seq, .. } => seq,
+                | Input::Pick { seq, .. }
+                | Input::Restart { seq } => seq,
                 Input::Aim { .. } => return false,
             };
             newer(seq, ack)
@@ -749,6 +757,20 @@ impl Client {
         self.live = true;
         if first {
             self.seen_hap = self.world.hap_seq;
+            // Begun by the host: said, as its happening is not played.
+            if new_match {
+                let w = &self.world;
+                let said = w.haps[..w.n_haps]
+                    .iter()
+                    .rev()
+                    .find(|h| matches!(h.kind, hap::SETUP | hap::RESTART) && w.now - h.t < 1_500)
+                    .map(|h| h.kind);
+                self.message = match said {
+                    Some(hap::SETUP) => Some((String::from("Värden har bytt spel: ny match"), now)),
+                    Some(_) => Some((String::from("Värden startade om matchen"), now)),
+                    None => self.message.take(),
+                };
+            }
             // Come in a moment after someone was put out: the feed says so
             // for the rest of its time, as for those who were there.
             let w = &self.world;
@@ -1183,6 +1205,9 @@ impl Client {
                 }
                 hap::SETUP => {
                     self.message = Some((String::from("Värden har bytt spel: ny match"), now));
+                }
+                hap::RESTART => {
+                    self.message = Some((String::from("Värden startade om matchen"), now));
                 }
                 _ => {}
             }

@@ -193,6 +193,8 @@ fn a_name() -> String {
 /// The names of the grenades, by kind, and of the room's public rooms,
 /// by game.
 const PUBLIC: [&str; 3] = ["UT", "ZON", "SIST"];
+/// How often the start menu asks how many play in the open rooms.
+const COUNT_EVERY_MS: i64 = 4_000;
 
 /// What the page says of a room that answers in another version of the
 /// wire: one of the two is from before an update.
@@ -270,6 +272,10 @@ pub struct Page {
     trouble: Option<&'static str>,
     /// The page may not use the net at all, and says what that means.
     denied: bool,
+    /// The question of how many play in the open rooms, on its way, and
+    /// when it was last asked (`count`).
+    counting: Option<Request>,
+    counted_at: i64,
     /// Until when the scene is drawn sparely, after the client's warning.
     spare_until: i64,
     /// The mouse is locked for the page; it has asked for it; it could
@@ -370,8 +376,16 @@ impl Page {
             }
         } else {
             let game = self.menu.game();
+            // The fullest of the open rooms with a place, as the server
+            // last said; the first when nobody plays.
+            let played = self.menu.played[menu::choice_of(game)];
+            let n = (0..menu::OPEN_ROOMS)
+                .filter(|&n| usize::from(played[n]) < arena_rules::SLOTS)
+                .max_by_key(|&n| (played[n], core::cmp::Reverse(n)))
+                .filter(|&n| played[n] > 0)
+                .unwrap_or(0);
             Want {
-                code: format!("{}1", PUBLIC[menu::choice_of(game)]),
+                code: format!("{}{}", PUBLIC[menu::choice_of(game)], n + 1),
                 setup: Setup {
                     mode: game,
                     map: ANY_MAP,
@@ -379,7 +393,7 @@ impl Page {
                     fill: true,
                     takeover: true,
                 },
-                public: 1,
+                public: n as u8 + 1,
             }
         };
         self.want = Some(want);
@@ -388,6 +402,67 @@ impl Page {
         // The mouse is asked for at the press that chose the room (a
         // lock is given within a second of a press, SPEC-E.2.1), so that
         // the player comes into the room with it.
+        if !self.no_lock && !self.locked {
+            self.lock(true);
+        }
+        if let Link::Out { again } = &mut self.link {
+            *again = (*again).min(now);
+        }
+    }
+
+    /// With the start menu up, ask now and then how many play in the
+    /// open rooms, to list them there (`menu::Act::Join`).
+    fn count(&mut self, now: i64) {
+        if self.want.is_some()
+            || self.denied
+            || self.counting.is_some()
+            || now - self.counted_at < COUNT_EVERY_MS
+        {
+            return;
+        }
+        self.counted_at = now;
+        let mut body = alloc::vec![(PUBLIC.len() * menu::OPEN_ROOMS) as u8];
+        for game in PUBLIC {
+            for n in 1..=menu::OPEN_ROOMS {
+                let code = format!("{game}{n}");
+                body.push(code.len() as u8);
+                body.extend_from_slice(code.as_bytes());
+            }
+        }
+        let url = format!("{}{ROOMS}count", self.origin);
+        self.counting = fetch_begin(Method::Post, &url, &body).ok();
+    }
+
+    /// How many play in the open rooms came: a byte a room, by game and
+    /// number.
+    fn counted(&mut self, status: i32, body: &[u8]) {
+        self.counting = None;
+        if status != 200 || body.len() != PUBLIC.len() * menu::OPEN_ROOMS {
+            return;
+        }
+        for (g, rooms) in self.menu.played.iter_mut().enumerate() {
+            rooms.copy_from_slice(&body[g * menu::OPEN_ROOMS..(g + 1) * menu::OPEN_ROOMS]);
+        }
+    }
+
+    /// Into the open room of game `game` (`menu::GAMES`) numbered `n`,
+    /// from 0, where people play.
+    fn enter_open(&mut self, game: usize, n: usize, now: i64) {
+        self.menu.set_game(game);
+        let mode = menu::GAMES[game.min(menu::GAMES.len() - 1)];
+        self.want = Some(Want {
+            code: format!("{}{}", PUBLIC[game.min(PUBLIC.len() - 1)], n + 1),
+            setup: Setup {
+                mode,
+                map: ANY_MAP,
+                bots: 1,
+                fill: true,
+                takeover: true,
+            },
+            public: n as u8 + 1,
+        });
+        self.trouble = None;
+        self.menu.keep();
         if !self.no_lock && !self.locked {
             self.lock(true);
         }
@@ -486,6 +561,10 @@ impl Page {
                     break;
                 }
             }
+        }
+        if self.counting.is_some_and(|r| r.0 == request) {
+            self.counted(status, &body);
+            return;
         }
         match &mut self.link {
             Link::Joining { request: r } if r.0 == request => {
@@ -662,11 +741,16 @@ impl Page {
         let mut ui = Input::new(event);
         match self.menu.event(&mut ui, &places, shown) {
             Act::Play => self.enter(false, now),
+            Act::Join(game, n) => self.enter_open(game, n, now),
             Act::Room => self.enter(true, now),
             Act::Resume => self.resume(),
             Act::Leave => self.leave(now),
             Act::SetUp => {
                 self.client.set_up(self.menu.setup());
+                self.resume();
+            }
+            Act::Restart => {
+                self.client.restart();
                 self.resume();
             }
             // A click beside the pause menu goes back to the game.
@@ -2304,6 +2388,8 @@ impl App for Page {
             code: String::new(),
             trouble: None,
             denied: false,
+            counting: None,
+            counted_at: i64::MIN / 2,
             spare_until: 0,
             locked: false,
             asked_lock: false,
@@ -2395,6 +2481,7 @@ impl App for Page {
         self.client.place(now, dt);
         self.client.age(now, dt);
         self.ask(now);
+        self.count(now);
 
         // The weapon's raising after it was taken.
         let room = self.client.room_now(now);

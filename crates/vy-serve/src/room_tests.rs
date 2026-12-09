@@ -103,6 +103,14 @@ fn a_page_with_a_room_module_beside_it_has_rooms() {
     assert_eq!(asked.status, 200);
     assert_eq!(asked.body, [0, 0, 0, 0, 3, 0, 0, 0]);
     assert!(text(&get(&site, "/_vy/room/hello", "*/*")).contains("players on this server: 1"));
+    // How many play in the room one names; nothing of others.
+    let code = &joined.body[vy_room::TICKET + 2..];
+    let counted = post(
+        &site,
+        "/_vy/room/hello/count",
+        &[&[2, code.len() as u8][..], code, &[3], b"ZZZ"].concat(),
+    );
+    assert_eq!((counted.status, counted.body), (200, vec![1, 0]));
     let left = post(&site, "/_vy/room/hello/leave", ticket);
     assert_eq!((left.status, left.body.len()), (200, 0));
     let after = post(&site, "/_vy/room/hello/sync", ticket);
@@ -123,7 +131,7 @@ fn a_page_with_a_room_module_beside_it_has_rooms() {
 
     // Room requests are counted as such, the refused ones as refused.
     let stats = site.stats().snapshot();
-    assert_eq!(stats.rooms, 7);
+    assert_eq!(stats.rooms, 8);
     assert_eq!(stats.rejected, 2);
     let _ = std::fs::remove_dir_all(&dir);
 }

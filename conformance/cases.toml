@@ -3843,6 +3843,44 @@ resources = [
 semantic = "arena"
 
 [[case]]
+name = "arena-1280x800@1-rumslista"                 # startmenyn när folk spelar: under spelen en lista med de fullaste öppna rummen, ett klick går in; svaret på hur många som spelar kommer i andra framen
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 53
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/count", hex = "060300000000000000020000000000000000040000000000000000"},
+]
+events = [
+  {kind = "fetch_done", after_frames = 2},  # hur många som spelar i de öppna rummen
+]
+
+[[case]]
 name = "arena-800x600@1-meny"                       # startmenyn i ett mindre fönster, innan banan bakom den är byggd
 module = "arena"
 width = 800

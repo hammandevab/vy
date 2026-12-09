@@ -18,6 +18,7 @@
     {"id": -33, "parent_id": 1, "role": 7, "role_name": "radio", "x": 655.83997, "y": 420, "w": 116.159996, "h": 26, "text": "Svåra"},
     {"id": -43, "parent_id": 1, "role": 6, "role_name": "checkbox", "x": 508, "y": 480, "w": 264, "h": 26, "text": "Den som är ute får ta över en bot (markerad)"},
     {"id": -7, "parent_id": 1, "role": 4, "role_name": "button", "x": 508, "y": 544, "w": 264, "h": 38, "text": "Byt (ny match)"},
+    {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 202, "y": 544, "w": 264, "h": 38, "text": "Starta om matchen"},
     {"id": -40, "parent_id": 1, "role": 23, "role_name": "slider", "x": 814, "y": 254, "w": 264, "h": 30, "text": "Musens känslighet: 44"},
     {"id": -41, "parent_id": 1, "role": 23, "role_name": "slider", "x": 814, "y": 316, "w": 264, "h": 30, "text": "Ljudstyrka: 80"},
     {"id": -42, "parent_id": 1, "role": 6, "role_name": "checkbox", "x": 814, "y": 358, "w": 264, "h": 26, "text": "Omvänd mus"},
