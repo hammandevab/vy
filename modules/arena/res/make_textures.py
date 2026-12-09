@@ -79,6 +79,45 @@ def vnoise(x, y, period, seed):
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
 
 
+def lattice2(pu, pv, seed):
+    """As `lattice`, `pu` cells across and `pv` down."""
+    t = _lattice.get((pu, pv, seed))
+    if t is None:
+        t = [[rnd(i, j, seed) for i in range(pu)] for j in range(pv)]
+        _lattice[(pu, pv, seed)] = t
+    return t
+
+
+def vnoise2(x, y, pu, pv, seed):
+    """Value noise tiling every `pu` across and every `pv` down."""
+    t = lattice2(pu, pv, seed)
+    xi, yi = math.floor(x), math.floor(y)
+    fx, fy = x - xi, y - yi
+    fx = fx * fx * (3 - 2 * fx)
+    fy = fy * fy * (3 - 2 * fy)
+    xi %= pu
+    yi %= pv
+    x1, y1 = (xi + 1) % pu, (yi + 1) % pv
+    a, b = t[yi][xi], t[yi][x1]
+    c, d = t[y1][xi], t[y1][x1]
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
+
+
+def fbm2(u, v, bu, bv, octaves, seed):
+    """As `fbm`, stretched: `bu` cells across and `bv` down for the first
+    octave. Noise stretched by scaling `u` or `v` would not tile: the
+    cells across must be whole."""
+    s, amp, tot = 0.0, 1.0, 0.0
+    pu, pv = bu, bv
+    for o in range(octaves):
+        s += amp * vnoise2(u * pu, v * pv, pu, pv, seed + o * 101)
+        tot += amp
+        amp *= 0.5
+        pu *= 2
+        pv *= 2
+    return s / tot
+
+
 def fbm(u, v, base, octaves, seed):
     """Fractal noise of `u, v` in 0..1, tiling: `base` cells for the first
     octave, twice as many for each next."""
@@ -236,7 +275,7 @@ def concrete(u, v, x, y):
     panel = (int(X // 128), int(Y // 128))
     c = mul(c, 0.94 + 0.1 * rnd(panel[0], panel[1], 39))
     # Water run down it.
-    streak = fbm(u, v * 0.08, 24, 3, 37)
+    streak = fbm2(u, v, 24, 2, 3, 37)
     c = mul(c, 1 - max(0.0, streak - 0.55) * 0.5)
     stain = fbm(u, v, 4, 3, 33)
     if stain > 0.6:
@@ -328,13 +367,13 @@ def container(u, v, x, y):
     h, light = relief(height, u, v, 0.55)
     c = mul((198, 198, 198), (0.86 + 0.1 * h) * light * (0.9 + 0.14 * fbm(u, v, 8, 5, 61)))
     # Paint worn off at the ribs' edges, rust come through.
-    rust = fbm(u * 0.5, v, 8, 5, 63)
+    rust = fbm(u, v, 6, 5, 63)
     edge = abs(math.cos(u * 2 * math.pi * 8))
     rr = rust + 0.15 * (1 - edge)
     if rr > 0.64:
         c = mix(c, mul((122, 70, 40), 0.8 + 0.4 * fbm(u, v, 32, 2, 67)), min(1, (rr - 0.64) * 4))
     # Rust run down from it.
-    streak = fbm(u, v * 0.1, 32, 2, 65)
+    streak = fbm2(u, v, 32, 3, 2, 65)
     if streak > 0.68:
         c = mix(c, (130, 88, 60), (streak - 0.68) * 1.6)
     # Dents.
@@ -404,9 +443,9 @@ def roof(u, v, x, y):
 
 
 def metal(u, v, x, y):
-    brushed = fbm(u * 0.1, v, 64, 3, 101)
+    brushed = fbm2(u, v, 6, 64, 3, 101)
     c = mul((168, 172, 178), 0.8 + 0.26 * brushed)
-    s = ridge(u * 0.3, v, 8, 3, 105)
+    s = abs(fbm2(u, v, 2, 8, 3, 105) - 0.5) * 2
     if s < 0.006:
         c = mul(c, 1.08)
     if rnd(x, y, 103) > 0.996:
@@ -446,7 +485,7 @@ def cloth(u, v, x, y):
     # Pale: the clothes have their own colours, and this is their weave,
     # their folds and their seams.
     weave = 0.95 + 0.05 * ((x // 2 + y // 2) % 2)
-    thread = 0.97 + 0.06 * fbm(u * 0.25, v, 128, 1, 123)
+    thread = 0.97 + 0.06 * fbm2(u, v, 32, 128, 1, 123)
     fold = 0.88 + 0.16 * fbm(u, v, 8, 4, 121)
     c = mul((250, 250, 250), weave * thread * fold)
     Y = y / S
@@ -475,9 +514,9 @@ def wood(u, v, x, y):
     h, light = relief(height, u, v, 1.1)
     row, plank, bx, by = where(X, Y)
     tone = 0.8 + 0.28 * rnd(plank, row, 131)
-    rings = v * 96 + 5 * fbm(u * 0.25, v, 16, 3, 133) + row * 1.7
+    rings = v * 96 + 5 * fbm2(u, v, 4, 16, 3, 133) + row * 1.7
     grain = 0.5 + 0.5 * math.sin(rings * math.pi)
-    fine = 0.5 + 0.5 * math.sin((v * 480 + 8 * fbm(u * 0.25, v, 32, 2, 139)) * math.pi)
+    fine = 0.5 + 0.5 * math.sin((v * 480 + 8 * fbm2(u, v, 8, 32, 2, 139)) * math.pi)
     base = mix((148, 106, 64), (174, 132, 86), rnd(plank, row, 135))
     c = mul(base, tone * (0.8 + 0.16 * grain + 0.06 * fine))
     knot = fbm(u, v, 8, 3, 137)
@@ -628,8 +667,8 @@ def hay(u, v, x, y):
     # A bale: straw along u, a lighter and a darker tone, the twine twice
     # across.
     X = x / S
-    straw = 0.5 + 0.5 * math.sin((v * 160 + 6 * fbm(u * 0.2, v, 8, 3, 191)) * math.pi)
-    fine = 0.5 + 0.5 * math.sin((v * 640 + 10 * fbm(u * 0.2, v, 16, 2, 199)) * math.pi)
+    straw = 0.5 + 0.5 * math.sin((v * 160 + 6 * fbm2(u, v, 2, 8, 3, 191)) * math.pi)
+    fine = 0.5 + 0.5 * math.sin((v * 640 + 10 * fbm2(u, v, 3, 16, 2, 199)) * math.pi)
     n = fbm(u, v, 16, 4, 193)
     c = mix((174, 146, 82), (216, 188, 114), 0.5 * straw + 0.3 * n + 0.2 * fine)
     if rnd(x, y, 195) > 0.96:

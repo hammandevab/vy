@@ -301,9 +301,10 @@ enum Job {
     Wall,
 }
 
-/// The jobs of one map, and those all maps share.
-const MAP_JOBS: usize =
-    4 + models::HORIZON_PARTS + models::SKIRT_PARTS + look::LOOKS * models::LOOK_PARTS;
+/// How many models the map `k` is drawn with of its own: all but its
+/// skirts, which it can be played without (they are shade on the floor),
+/// and which come once what every map needs is up.
+const OWN_JOBS: usize = 4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS;
 const SHARED_JOBS: usize = 4 + 2 * part::PARTS + FIRST_ARMS as usize;
 /// The weapons there were before Arena 5, whose models come with what
 /// every map needs; those that came then, and the knives of other makes,
@@ -322,7 +323,7 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
         .chain((0..nade::KINDS as u8).map(Job::Nade))
         .chain([Job::Vest, Job::Wall]);
-    let map_jobs = maps.flat_map(|k| {
+    let own = |k: usize| {
         [
             Job::Floor(k),
             Job::Outskirts(k),
@@ -331,7 +332,6 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         ]
         .into_iter()
         .chain((0..models::HORIZON_PARTS).map(move |p| Job::Horizon(k, p)))
-        .chain((0..models::SKIRT_PARTS).map(move |p| Job::Skirts(k, p)))
         .chain((0..(look::LOOKS * models::LOOK_PARTS) as u8).map(move |j| {
             Job::Look(
                 k,
@@ -339,15 +339,20 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
                 j % models::LOOK_PARTS as u8,
             )
         }))
-    });
-    // The first map's own, then what every map needs, then the others.
-    let mut first_map: alloc::vec::Vec<Job> = map_jobs.collect();
-    let rest = first_map.split_off(MAP_JOBS);
+    };
+    let skirts = |k: usize| (0..models::skirt_parts(&MAPS[k])).map(move |p| Job::Skirts(k, p));
+    let rest = maps.skip(1).flat_map(move |k| own(k).chain(skirts(k)));
+    // The first map's own, then what every map needs, then the first
+    // map's skirts, then the others.
     // (The grenades, the new weapons and the knives of other makes come
     // after what the first map needs to be played: none is often in a
     // hand in the first seconds, and none is drawn until its model is
     // up.)
-    first_map.into_iter().chain(shared).chain(later).chain(rest)
+    own(first)
+        .chain(shared)
+        .chain(skirts(first))
+        .chain(later)
+        .chain(rest)
 }
 
 impl Default for Three {
@@ -463,7 +468,7 @@ impl Three {
 
     /// Whether everything the map `k` is drawn with is uploaded.
     pub fn ready(&self, k: usize) -> bool {
-        jobs(k).take(MAP_JOBS + SHARED_JOBS).all(|j| self.done(j))
+        jobs(k).take(OWN_JOBS + SHARED_JOBS).all(|j| self.done(j))
     }
 
     /// Build and upload the next model the map `first` needs, or any

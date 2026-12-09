@@ -408,30 +408,221 @@ const SKIRT_PIECE: f32 = 3.0;
 /// the floor's own image, as the floor lies it (every `tile` metres),
 /// darker at the foot and fading out to the floor's own colour, so that
 /// where a skirt ends nothing is seen. The light of the sky reaches the
-/// floor less close by a wall or a crate, and this is that shade. Each
-/// skirt is as wide as what stands is tall, within reason; its ends are
-/// cut at a slant where the solid has a corner, so that the skirts of
-/// two sides meet without one lying over the other. Nothing under a
-/// third of a metre has one, and no side that another solid stands
-/// against, nor one that faces away from the floor at its edge.
-/// They are built in [`SKIRT_PARTS`] models, part `part` of them the
-/// solids of every [`SKIRT_PARTS`]th place in the map's list from
-/// `part`, so that no one frame builds and uploads too much (the
-/// village's are many).
-pub const SKIRT_PARTS: usize = 2;
+/// floor less close by a wall or a crate, and this is that shade.
+///
+/// Each solid's shade is as wide as the solid is tall, within reason,
+/// and goes round its corners: a point of the floor is as far from it as
+/// the farther of how far it is out from the solid across and along
+/// (so that round an outer corner the skirts of two sides meet on the
+/// corner's slant), and as dark as that is a small part of the width.
+/// Where two solids' shades reach the same place, the darker one is
+/// laid there and the other not: in a corner that goes in they meet on
+/// a slant, between two that face each other halfway (or nearer the
+/// lower one), and where one stands on in line with another, at the
+/// place where they meet. So no skirt lies over another, the shade has
+/// no seam, and no part of the floor beside a solid is left out. Nothing
+/// under a third of a metre has one, and no side that faces away from
+/// the floor at its edge; no skirt reaches past the edge of the floor.
+///
+/// They are built in [`skirt_parts`] models, part `part` of them the
+/// solids of every such place in the map's list from `part`, so that no
+/// one frame builds and uploads too much: a frame of play has room for a
+/// model besides, and the village's skirts are many.
+pub const SKIRT_PARTS: usize = 16;
+
+/// The solids of a map in one part of its skirts, at most.
+const SKIRT_SOLIDS: usize = 48;
+
+/// How many parts the skirts of `map` are built in.
+pub fn skirt_parts(map: &arena_rules::maps::Map) -> usize {
+    map.solids
+        .len()
+        .div_ceil(SKIRT_SOLIDS)
+        .clamp(1, SKIRT_PARTS)
+}
+
+/// Whether `s` has skirts: it stands on the floor and is a third of a
+/// metre tall or more.
+fn skirted(s: &Solid) -> bool {
+    s.z0 == 0 && metres(s.z1) >= 0.3
+}
+
+/// How far the shade of `s` reaches out from it.
+fn skirt_width(s: &Solid) -> f32 {
+    (0.25 + 0.15 * metres(s.z1 - s.z0)).clamp(0.3, 0.75)
+}
+
+/// A point of the floor beside a side: how far along it, and how far out
+/// from it, in metres.
+type Pt = [f32; 2];
+
+/// A side of a line on the floor, `c + a·along + o·out ≥ 0`.
+#[derive(Clone, Copy)]
+struct Half {
+    c: f32,
+    a: f32,
+    o: f32,
+}
+
+impl Half {
+    fn at(self, p: Pt) -> f32 {
+        self.c + self.a * p[0] + self.o * p[1]
+    }
+    fn not(self) -> Half {
+        Half {
+            c: -self.c,
+            a: -self.a,
+            o: -self.o,
+        }
+    }
+}
+
+/// The most corners a piece of a skirt has: each line it is cut by adds
+/// at most one, and a piece is cut by its side's four and a few of each
+/// solid near it; one that would have more is left as it was before the
+/// cut that would give it more.
+const POLY_MAX: usize = 24;
+
+/// A convex polygon on the floor, beside a side, on the stack: building
+/// skirts cuts them many times, and a page counts its fuel.
+#[derive(Clone, Copy)]
+struct Poly {
+    n: usize,
+    v: [Pt; POLY_MAX],
+}
+
+impl Poly {
+    fn new(v: &[Pt]) -> Poly {
+        let mut p = Poly {
+            n: v.len(),
+            v: [[0.0; 2]; POLY_MAX],
+        };
+        p.v[..v.len()].copy_from_slice(v);
+        p
+    }
+
+    fn corners(&self) -> &[Pt] {
+        &self.v[..self.n]
+    }
+
+    /// What of it lies on the kept side of `h`.
+    fn clip(&self, h: Half) -> Poly {
+        let mut out = Poly {
+            n: 0,
+            v: [[0.0; 2]; POLY_MAX],
+        };
+        let p = self.corners();
+        let mut put = |v: Pt| {
+            // Not a corner twice, as a line through a corner would give.
+            if out.n > 0 {
+                let l = out.v[out.n - 1];
+                if (l[0] - v[0]).abs() + (l[1] - v[1]).abs() < 1e-5 {
+                    return;
+                }
+            }
+            if out.n < POLY_MAX {
+                out.v[out.n] = v;
+                out.n += 1;
+            }
+        };
+        for k in 0..p.len() {
+            let (s, e) = (p[k], p[(k + 1) % p.len()]);
+            let (ds, de) = (h.at(s), h.at(e));
+            if ds >= 0.0 {
+                put(s);
+            }
+            if (ds > 0.0 && de < 0.0) || (ds < 0.0 && de > 0.0) {
+                let t = ds / (ds - de);
+                put([s[0] + (e[0] - s[0]) * t, s[1] + (e[1] - s[1]) * t]);
+            }
+        }
+        if out.n > 1 {
+            let (a, b) = (out.v[0], out.v[out.n - 1]);
+            if (a[0] - b[0]).abs() + (a[1] - b[1]).abs() < 1e-5 {
+                out.n -= 1;
+            }
+        }
+        out
+    }
+
+    /// Whether it is a piece worth laying: three corners or more, and a
+    /// square centimetre.
+    fn some(&self) -> bool {
+        if self.n < 3 {
+            return false;
+        }
+        let p = self.corners();
+        let mut a = 0.0;
+        for k in 0..p.len() {
+            let (s, e) = (p[k], p[(k + 1) % p.len()]);
+            a += s[0] * e[1] - e[0] * s[1];
+        }
+        a.abs() > 2e-4
+    }
+}
 
 pub fn skirts(map: &arena_rules::maps::Map, tile: f32, part: usize) -> Model {
     let mut m = Model::new();
     let ground = map.ground();
     let (all, hx, hy) = (map.solids, map.hx, map.hy);
-    let uv = |x: f32, z: f32| [x / tile, z / tile];
-    let dark = (FOOT_DARK * 255.0) as u8;
-    for s in all.iter().skip(part).step_by(SKIRT_PARTS) {
-        let tall = metres(s.z1 - s.z0);
-        if s.z0 != 0 || tall < 0.3 {
+    let dark = FOOT_DARK * 255.0;
+    // A shade reaches another's place only within the other's width: the
+    // solids that matter to a skirt stand within two widths of it.
+    let reach = 2.0 * 0.75;
+    let reach_u = (reach * M as f32) as i32;
+    let index = |t: &Solid| {
+        (t as *const Solid as usize - all.as_ptr() as usize) / core::mem::size_of::<Solid>()
+    };
+    let mut seen = alloc::vec![usize::MAX; all.len()];
+    let mut near: alloc::vec::Vec<&Solid> = alloc::vec::Vec::new();
+    let (mut pieces, mut kept) = (
+        alloc::vec::Vec::<Poly>::new(),
+        alloc::vec::Vec::<Poly>::new(),
+    );
+    let parts = skirt_parts(map);
+    if part >= parts {
+        return m;
+    }
+    let mut laid: alloc::vec::Vec<(V3, u8, u16)> = alloc::vec::Vec::new();
+    for (n, s) in all.iter().enumerate().skip(part).step_by(parts) {
+        if !skirted(s) {
             continue;
         }
-        let wide = (0.25 + 0.15 * tall).clamp(0.3, 0.75);
+        let w = skirt_width(s);
+        laid.clear();
+        // The solids near it with skirts: the rules' index holds all within
+        // two metres of a point, so ask it every four metres over the
+        // solid and what its shade reaches.
+        near.clear();
+        let (lo, hi) = (
+            (s.x0 - reach_u, s.y0 - reach_u),
+            (s.x1 + reach_u, s.y1 + reach_u),
+        );
+        let step = 4 * M;
+        let mut y = lo.1 + 2 * M;
+        loop {
+            let mut x = lo.0 + 2 * M;
+            loop {
+                for t in ground.near((x.min(hi.0), y.min(hi.1))) {
+                    let k = index(t);
+                    if k == n || seen[k] == n || !skirted(t) {
+                        continue;
+                    }
+                    seen[k] = n;
+                    if t.x1 > lo.0 && t.x0 < hi.0 && t.y1 > lo.1 && t.y0 < hi.1 {
+                        near.push(t);
+                    }
+                }
+                if x + 2 * M >= hi.0 {
+                    break;
+                }
+                x += step;
+            }
+            if y + 2 * M >= hi.1 {
+                break;
+            }
+            y += step;
+        }
         for (axis, sign) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1)] {
             let plane = match (axis, sign > 0) {
                 (0, false) => s.x0,
@@ -439,7 +630,8 @@ pub fn skirts(map: &arena_rules::maps::Map, tile: f32, part: usize) -> Model {
                 (_, false) => s.y0,
                 (_, true) => s.y1,
             };
-            if sign * plane >= if axis == 0 { hx } else { hy } {
+            let (edge, half) = if axis == 0 { (hx, hy) } else { (hy, hx) };
+            if sign * plane >= edge {
                 continue;
             }
             let (a0, a1) = if axis == 0 {
@@ -447,65 +639,190 @@ pub fn skirts(map: &arena_rules::maps::Map, tile: f32, part: usize) -> Model {
             } else {
                 (s.x0, s.x1)
             };
-            let p = metres(plane);
-            let out = p + sign as f32 * wide;
-            // In pieces, each asking only the solids near it (those of its
-            // square of the rules' index, which holds all within two
-            // metres of the square: a piece reaches less than that from
-            // its middle).
-            let len = metres(a1 - a0);
-            let pieces = libm::ceilf(len / SKIRT_PIECE).max(1.0) as i32;
-            for k in 0..pieces {
-                let c0 = a0 + (a1 - a0) * k / pieces;
-                let c1 = a0 + (a1 - a0) * (k + 1) / pieces;
-                let mid = if axis == 0 {
-                    (plane, (c0 + c1) / 2)
+            // A solid in this side's terms: from where to where along it
+            // and out from it, in metres.
+            let local = |t: &Solid| -> [f32; 4] {
+                let (t0, t1, b0, b1) = if axis == 0 {
+                    (t.x0, t.x1, t.y0, t.y1)
                 } else {
-                    ((c0 + c1) / 2, plane)
+                    (t.y0, t.y1, t.x0, t.x1)
                 };
-                // What stands on the floor just outside the side hides
-                // the foot there.
-                let mut parts = alloc::vec![(c0, 0, c1, 1)];
-                for t in ground.near(mid) {
-                    if core::ptr::eq(t, s) || t.z0 > 0 || t.z1 <= 0 {
+                let (o0, o1) = if sign > 0 {
+                    (t0 - plane, t1 - plane)
+                } else {
+                    (plane - t1, plane - t0)
+                };
+                [metres(b0), metres(b1), metres(o0), metres(o1)]
+            };
+            let (f0, f1) = (metres(a0), metres(a1));
+            let wide = w.min(metres(edge - sign * plane));
+            // The side's own shade: out to its width, and round its
+            // corners on their slants; not past the floor.
+            let h = metres(half);
+            let cone = Poly::new(&[[f0, 0.0], [f1, 0.0], [f1 + wide, wide], [f0 - wide, wide]])
+                .clip(Half {
+                    c: h,
+                    a: -1.0,
+                    o: 0.0,
+                })
+                .clip(Half {
+                    c: h,
+                    a: 1.0,
+                    o: 0.0,
+                });
+            pieces.clear();
+            if cone.some() {
+                pieces.push(cone);
+            }
+            // Less what another's shade is darker over: where it is
+            // nearer the other, as a part of the other's width, than out
+            // from this side as a part of this one's.
+            for t in near.iter() {
+                if pieces.is_empty() {
+                    break;
+                }
+                let [b0, b1, o0, o1] = local(t);
+                let r = skirt_width(t) / w;
+                // Where the other's shade is darker lies within its own
+                // reach of it, `r` times as far as out from this side.
+                if b1 + r * wide <= f0 - wide
+                    || b0 - r * wide >= f1 + wide
+                    || o0 >= (1.0 + r) * wide
+                    || (o1 < 0.0 && r <= 1.0)
+                    || (o1 == 0.0 && r < 1.0)
+                {
+                    continue;
+                }
+                // Along: b0 − along < r·out, along − b1 < r·out; out:
+                // o0 − out < r·out, out − o1 < r·out.
+                let mut hs = [
+                    Half {
+                        c: -b0,
+                        a: 1.0,
+                        o: r,
+                    },
+                    Half {
+                        c: b1,
+                        a: -1.0,
+                        o: r,
+                    },
+                    Half {
+                        c: -o0,
+                        a: 0.0,
+                        o: 1.0 + r,
+                    },
+                    Half {
+                        c: o1,
+                        a: 0.0,
+                        o: r - 1.0,
+                    },
+                ];
+                let mut k = 4;
+                if r == 1.0 {
+                    if o1 < 0.0 || (o1 == 0.0 && index(t) > n) {
+                        // Behind this side, or in line with it and as
+                        // tall: the first of the two in the map's list
+                        // lays the shade where they meet.
                         continue;
                     }
-                    let (t0, t1, b0, b1) = if axis == 0 {
-                        (t.x0, t.x1, t.y0, t.y1)
-                    } else {
-                        (t.y0, t.y1, t.x0, t.x1)
-                    };
-                    let covers = if sign > 0 {
-                        t0 <= plane && plane < t1
-                    } else {
-                        t0 < plane && plane <= t1
-                    };
-                    if covers && b1 > c0 && b0 < c1 {
-                        cut(&mut parts, (b0, 0, b1, 1));
+                    k = 3;
+                }
+                let hs = &mut hs[..k];
+                kept.clear();
+                for p in pieces.iter() {
+                    if hs
+                        .iter()
+                        .any(|h| p.corners().iter().all(|v| h.at(*v) <= 0.0))
+                    {
+                        kept.push(*p);
+                        continue;
+                    }
+                    let mut rest = *p;
+                    for h in hs.iter() {
+                        let (mut inside, mut outside) = (false, false);
+                        for v in rest.corners() {
+                            let d = h.at(*v);
+                            inside |= d > 0.0;
+                            outside |= d < 0.0;
+                        }
+                        if !outside {
+                            continue;
+                        }
+                        if !inside {
+                            kept.push(rest);
+                            break;
+                        }
+                        let out = rest.clip(h.not());
+                        if out.some() {
+                            kept.push(out);
+                        }
+                        rest = rest.clip(*h);
+                        if rest.n < 3 {
+                            break;
+                        }
                     }
                 }
-                for (b0, _, b1, _) in parts {
-                    let (f0, f1) = (metres(b0), metres(b1));
-                    if f1 - f0 < 0.05 {
+                core::mem::swap(&mut pieces, &mut kept);
+            }
+            // Laid in pieces no longer than `SKIRT_PIECE` along.
+            let pw = metres(plane);
+            for p in pieces.iter() {
+                let lo = p.corners().iter().fold(f32::MAX, |a, v| a.min(v[0]));
+                let hi = p.corners().iter().fold(f32::MIN, |a, v| a.max(v[0]));
+                let cuts = libm::ceilf((hi - lo) / SKIRT_PIECE).max(1.0) as usize;
+                for k in 0..cuts {
+                    let mut q = *p;
+                    if k > 0 {
+                        let c = lo + (hi - lo) * k as f32 / cuts as f32;
+                        q = q.clip(Half {
+                            c: -c,
+                            a: 1.0,
+                            o: 0.0,
+                        });
+                    }
+                    if k + 1 < cuts {
+                        let c = lo + (hi - lo) * (k + 1) as f32 / cuts as f32;
+                        q = q.clip(Half { c, a: -1.0, o: 0.0 });
+                    }
+                    if q.n < 3 {
                         continue;
                     }
-                    // The outer edge: in from the solid's own corners, at
-                    // a slant.
-                    let o0 = if b0 == a0 { (f0 + wide).min(f1) } else { f0 };
-                    let o1 = if b1 == a1 { (f1 - wide).max(o0) } else { f1 };
-                    let at = |a: f32, w: f32| -> V3 {
-                        if axis == 0 {
-                            [w, SKIRT_UP, a]
+                    let mut first = None;
+                    let mut prev: Option<u16> = None;
+                    for v in q.corners() {
+                        let wv = pw + sign as f32 * v[1];
+                        let pos = if axis == 0 {
+                            [wv, SKIRT_UP, v[0]]
                         } else {
-                            [a, SKIRT_UP, w]
+                            [v[0], SKIRT_UP, wv]
+                        };
+                        let shade = (dark + (255.0 - dark) * (v[1] / w).clamp(0.0, 1.0)) as u8;
+                        // A corner its other sides' skirts have laid
+                        // already is shared: the client counts every byte.
+                        let same = |l: &(V3, u8, u16)| {
+                            l.1 == shade && (l.0[0] - pos[0]).abs() + (l.0[2] - pos[2]).abs() < 1e-4
+                        };
+                        let i = match laid.iter().find(|l| same(l)) {
+                            Some(l) => l.2,
+                            None => {
+                                let i = corner(
+                                    &mut m,
+                                    pos,
+                                    [0.0, 1.0, 0.0],
+                                    [pos[0] / tile, pos[2] / tile],
+                                    [shade; 3],
+                                );
+                                laid.push((pos, shade, i));
+                                i
+                            }
+                        };
+                        match (first, prev) {
+                            (None, _) => first = Some(i),
+                            (Some(f), Some(b)) => m.triangle(f, b, i),
+                            _ => {}
                         }
-                    };
-                    let q = [at(f0, p), at(o0, out), at(o1, out), at(f1, p)];
-                    let c = [[dark; 3], WHITE, WHITE, [dark; 3]];
-                    let t = q.map(|v| uv(v[0], v[2]));
-                    let i = [0, 1, 2, 3].map(|n| corner(&mut m, q[n], [0.0, 1.0, 0.0], t[n], c[n]));
-                    m.triangle(i[0], i[1], i[2]);
-                    m.triangle(i[0], i[2], i[3]);
+                        prev = Some(i);
+                    }
                 }
             }
         }
