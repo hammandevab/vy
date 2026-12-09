@@ -3128,8 +3128,11 @@ fn review_0058_lines_on_the_index_s_edges_and_past_the_floor_see_as_every_solid_
             );
             check(c, e);
             check((c.1, c.0, c.2), (e.1, e.0, e.2));
-            // Very far: the long way round of the index.
-            let huge = 1i64 << 34;
+            // Very far: the long way round of the index, as far as
+            // `shot::ray_box` asks a ray to start from a box (its products
+            // in 64 bits; 2^34 overflowed them where the tests check for
+            // that, as the rules alone are tested).
+            let huge = 1i64 << 31;
             let h = (dice.within(huge), dice.within(huge), z(&mut dice));
             check(a, h);
             check(h, (-h.0, -h.1, h.2));
