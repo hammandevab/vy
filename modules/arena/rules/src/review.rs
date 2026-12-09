@@ -65,6 +65,16 @@ fn inside(ground: &Ground<'_>, b: &Body, slack: i32) -> Option<Solid> {
 
 /// What a body may never be, whatever was asked of it: off the floor,
 /// under it, or sharing room with a solid.
+/// Whether `after` is `before` lifted onto another that rose under its
+/// feet (Arena 9, [`LIFT`]).
+fn lifted(before: &Body, after: &Body) -> bool {
+    after.p == before.p
+        && after.ducked == before.ducked
+        && after.z > before.z
+        && after.z - before.z <= LIFT
+        && !after.air
+}
+
 fn holds(ground: &Ground<'_>, b: &Body, what: &str) {
     let (bx, by) = (ground.hx - FIGURE, ground.hy - FIGURE);
     assert!(
@@ -98,7 +108,13 @@ impl Rise {
             };
         }
         let start = if jump && !before.air { JUMP } else { before.vz };
-        let dz = after.z - before.z;
+        // (Arena 9: one that ducks in the air draws its feet up.)
+        let tuck = if (before.air || jump) && !before.ducked && after.ducked {
+            geo::TUCK
+        } else {
+            0
+        };
+        let dz = after.z - before.z - tuck;
         if before.air || (jump && !before.air) {
             let by = start.max(0);
             assert!(
@@ -314,6 +330,9 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
             let stop = now + dice.between(1, 90);
             while slow.t < stop {
                 let round = (slow.round, slow.matches);
+                // (Arena 9: each takes its step by its course, which has
+                // the others in its way.)
+                let course: [Course; SLOTS] = core::array::from_fn(|i| slow.fig[i].course());
                 slow.tick();
                 let t = slow.t;
                 let fresh = (slow.round, slow.matches) != round;
@@ -324,11 +343,15 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                         shadow[i] = got;
                     } else {
                         let mut b = shadow[i];
-                        ground.step(&mut b, &want[i]);
+                        course[i].ground(&ground).step(&mut b, &want[i]);
                         if got != b && f.bot {
                             // A bot that is stuck jumps as it thinks.
                             b.jump();
                             bot_jumps += 1;
+                        }
+                        if got != b && f.course().t == t && lifted(&b, &got) {
+                            // One that rose under its feet lifted it.
+                            b = got;
                         }
                         assert_eq!(got, b, "{}: figure {i} at {t}", the_map.name);
                         shadow[i] = b;
@@ -416,6 +439,7 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                 fast.input(i, input);
                 if let Some((from, start)) = start {
                     let c = slow.fig[i].course();
+                    let start = if lifted(&start, &c.b) { c.b } else { start };
                     assert_eq!(
                         (c.t, c.b),
                         (from, start),
@@ -426,7 +450,7 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                     let mut b = start;
                     past[from as usize % PAST][i] = b;
                     for t in from + 1..=now {
-                        ground.step(&mut b, &c.w);
+                        c.ground(&ground).step(&mut b, &c.w);
                         holds(&ground, &b, the_map.name);
                         past[t as usize % PAST][i] = b;
                     }
@@ -551,17 +575,29 @@ fn review_a_jump_is_none_in_the_freeze_when_out_or_in_the_air() {
         );
         let mut top = 0;
         let mut flights = 0;
-        let mut was = s.fig[me].body(s.t);
+        // (Arena 9: a move that reaches back and ducks in the air lands
+        // the figure later than it did, so that it may be seen to rise
+        // again from the ground in the same flight: a flight is counted
+        // by the moment it began.)
+        let mut last_began = i64::MIN / 2;
         for _ in 0..4_000 {
             ask(&mut s, dice.between(-20, 600), false, dice.one_in(3));
             let next = s.t + dice.between(1, 3);
             s.advance(next);
             let b = s.fig[me].body(s.t);
             assert_eq!(b.p, at.p);
-            assert!(b.z <= at.z + M, "{b:?}");
-            top = top.max(b.z - at.z);
-            flights += u32::from(!was.air && b.air);
-            was = b;
+            // (Arena 9: ducked in the air its feet may be drawn up.)
+            let tuck = if b.ducked && b.air { geo::TUCK } else { 0 };
+            assert!(b.z <= at.z + M + tuck, "{b:?}");
+            top = top.max(b.z - tuck - at.z);
+            if b.air && b.vz <= geo::JUMP {
+                let beats = i64::from((geo::JUMP - b.vz) / geo::FALL);
+                let began = s.t - beats * i64::from(geo::BEAT) - i64::from(geo::BEAT - b.beat);
+                if began > last_began + 400 {
+                    flights += 1;
+                    last_began = began;
+                }
+            }
         }
         assert_eq!(top, M, "it did jump");
         // A flight takes 800 ms: asked without end, no more of them fit.
@@ -2081,6 +2117,11 @@ fn review_0055_the_fullest_view_with_weapons_on_the_ground_has_room() {
     for f in s.fig.iter_mut() {
         f.nade_match = u16::MAX;
         f.blade = 3;
+        // Every course with as many others in its way as it can have.
+        let at = usize::from(f.hist_at);
+        for k in 0..crate::BLOCKS {
+            f.hist[at].blocks.push(geo::Solid::EMPTY, k as u8);
+        }
     }
     let mut buf = [0u8; wire::MAX_VIEW];
     let full = wire::write_view(&s, me as u8, &mut buf);

@@ -128,6 +128,7 @@ impl Map {
             #[cfg(not(feature = "fine"))]
             fine: None,
             yard: (!self.plays(crate::mode::LAST)).then_some(self.buy),
+            extra: &[],
         }
     }
 

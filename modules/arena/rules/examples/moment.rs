@@ -161,6 +161,45 @@ fn main() {
             room.place_on(slot, (x * 6_400, y * 6_400), z * 6_400, yaw as u16);
         }
     }
+    // Three others close about the player, alive and going about their
+    // way: what a crowd costs the page (Arena 9).
+    if has("crowd") {
+        let b = room.fig[slot].body(room.t);
+        let m = arena_rules::geo::M;
+        let near = [(m, 2 * m), (-3 * m / 2, m), (m / 2, -m)];
+        let mut k = 0;
+        let team = room.fig[slot].team;
+        for j in 0..arena_rules::SLOTS {
+            if j == slot {
+                continue;
+            }
+            if room.fig[j].team != team {
+                // The other team holds still and its fire.
+                room.fig[j].mind.think_at = i64::MAX;
+                room.fig[j].trigger = false;
+                continue;
+            }
+            if k == near.len() {
+                continue;
+            }
+            room.fig[j].alive = true;
+            room.fig[j].hp = 100;
+            room.place_on(j, (b.p.0 + near[k].0, b.p.1 + near[k].1), b.z, 0);
+            k += 1;
+        }
+        room.advance(room.t + 400);
+        // The player looks at the first of them.
+        let (me, them) = (room.fig[slot].pos(room.t), {
+            let j = (0..arena_rules::SLOTS)
+                .find(|&j| j != slot && room.fig[j].team == team)
+                .unwrap_or(slot);
+            room.fig[j].pos(room.t)
+        });
+        room.fig[slot].yaw = arena_rules::trig::yaw_of(
+            i64::from(them.0) - i64::from(me.0),
+            i64::from(them.1) - i64::from(me.1),
+        );
+    }
     if has("scope") {
         room.input(slot, Input::Scope { seq: 200, on: true });
     }

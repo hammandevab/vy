@@ -133,6 +133,62 @@ fn the_page_walks_the_player_as_the_room_will() {
     assert!(moved > i64::from(M).pow(2), "it walked: {moved}");
 }
 
+/// Another figure in the way stops the player's own on the page as in
+/// the room (Arena 9): walking at one that stands, the figure never comes
+/// into it, not even before the room has answered, and once the room
+/// has taken every move the two agree to the unit.
+#[test]
+fn the_page_walks_the_player_into_nobody() {
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = 10_000;
+    now = net.round_trip(&mut c, now);
+    while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 200 {
+        now += 50;
+        now = net.round_trip(&mut c, now);
+    }
+    // Everyone else out but one, who stands two metres ahead.
+    let me = net.slot;
+    let other = (0..arena_rules::SLOTS).find(|&j| j != me).unwrap();
+    for j in 0..arena_rules::SLOTS {
+        let f = &mut net.room.fig[j];
+        f.mind.think_at = i64::MAX;
+        f.trigger = false;
+        if j != me && j != other {
+            f.alive = false;
+        }
+    }
+    along_the_yard(&mut c);
+    let at = net.room.fig[me].pos(net.room.t);
+    net.room.place(other, (at.0, at.1 + 2 * M), 0);
+    for _ in 0..3 {
+        now += 40;
+        now = net.round_trip(&mut c, now);
+    }
+    let touch = arena_rules::geo::FIGURE + arena_rules::BLOCK_HALF;
+    let mut nearest = i32::MAX;
+    for k in 0..90 {
+        now += 16;
+        c.keys(now, (1, 0), false, false, false);
+        let room = c.room_now(now);
+        let (mine, theirs) = (c.my_body(room).p, c.course_body(other, room).p);
+        nearest = nearest.min((mine.0 - theirs.0).abs().max((mine.1 - theirs.1).abs()));
+        if k % 3 == 0 {
+            now = net.round_trip(&mut c, now);
+        }
+    }
+    assert!(nearest >= touch - 2, "came into the other: {nearest} apart");
+    assert!(nearest < touch + M / 10, "stopped short: {nearest} apart");
+    c.keys(now, (0, 0), false, false, false);
+    for _ in 0..4 {
+        now += 40;
+        now = net.round_trip(&mut c, now);
+    }
+    let room_now = c.room_now(now);
+    net.room.advance(room_now);
+    assert_eq!(c.my_body(room_now), net.room.body_at(me, room_now));
+}
+
 #[test]
 fn shots_are_stamped_spaced_and_said_until_taken() {
     let mut net = Net::new(7);
@@ -479,7 +535,7 @@ fn played(seed: u64, delay: i64, lose: u64, frames: u32) -> Played {
         now = net.round_trip(&mut c, now);
     }
     // The bots stand still: the player is here to walk.
-    for j in 0..SLOTS {
+    for j in 0..arena_rules::SLOTS {
         if j != net.slot {
             net.room.fig[j].trigger = false;
             net.room.fig[j].mind.think_at = i64::MAX;
@@ -863,7 +919,7 @@ fn quick_hands(seed: u64, tap: u32, arms: bool, frames: u32) -> Hands {
         now += 50;
         now = net.round_trip(&mut c, now);
     }
-    for j in 0..SLOTS {
+    for j in 0..arena_rules::SLOTS {
         if j != net.slot {
             net.room.fig[j].trigger = false;
             net.room.fig[j].mind.think_at = i64::MAX;

@@ -27,8 +27,8 @@ use alloc::vec::Vec;
 use arena_rules::geo::{Body, Ground, Want, M, P};
 use arena_rules::wire::{self, flag, FigureView, World};
 use arena_rules::{
-    hap, maps, mode, nade, newer, out, shot, trig, want_of, weapons, Input, Phase, Setup, NOBODY,
-    SLOTS,
+    hap, maps, mode, nade, newer, out, shot, trig, want_of, weapons, Blocks, Course, Input, Phase,
+    Setup, NOBODY, SLOTS,
 };
 
 /// How long a line of the feed shows, in ms.
@@ -44,6 +44,12 @@ const MOVE_EVERY: i64 = 30;
 const RESAY_MS: i64 = 250;
 /// The way the player looks is sent at most this often.
 const AIM_EVERY: i64 = 50;
+/// The others in the way the page keeps of those it picked last.
+const PICKED: usize = 8;
+/// One of them: the answer, the moment and the body it was picked for,
+/// with what that body became (lifted onto another) and the others.
+type Picked = (u32, i64, Body, Body, Blocks);
+
 /// How long another's figure takes to glide onto a new course.
 const GLIDE_MS: f32 = 110.0;
 /// How long the player's own figure takes to be set right.
@@ -343,6 +349,11 @@ pub struct Client {
     /// come a second.
     heard: [i64; 64],
     n_heard: usize,
+    /// Answers taken, and the others in the way the page last picked for
+    /// its own figure: by answer, moment and body (`Client::blocks_at`).
+    /// A frame asks where the figure is several times over.
+    answers: u32,
+    blocks_kept: core::cell::RefCell<(usize, [Picked; PICKED])>,
 
     seq: u16,
     /// Inputs the room has not taken yet, oldest first.
@@ -485,6 +496,11 @@ impl Client {
             rtt_least: 0,
             heard: [i64::MIN / 2; 64],
             n_heard: 0,
+            answers: 0,
+            blocks_kept: core::cell::RefCell::new((
+                0,
+                [(u32::MAX, 0, Body::REST, Body::REST, Blocks::NONE); PICKED],
+            )),
             seq: 0,
             queue: Vec::new(),
             dir: 0,
@@ -707,6 +723,7 @@ impl Client {
         let phase_before = self.world.phase;
         let was_out = self.live && self.world.me().is_some_and(|f| !f.alive());
         self.world = world;
+        self.answers = self.answers.wrapping_add(1);
         self.you = self.world.you;
         self.live = true;
         if first {
@@ -1509,7 +1526,60 @@ impl Client {
     /// The body figure `i` is at the room's `at` by its course.
     pub(crate) fn course_body(&self, i: usize, at: i64) -> Body {
         let c = self.world.fig[i].course;
-        self.ground().walk(c.b, &c.w, (at - c.t).max(0))
+        c.ground(&self.ground()).walk(c.b, &c.w, (at - c.t).max(0))
+    }
+
+    /// The others in the way of the player's own figure when it is the
+    /// body `b` at the room's `at`, as the room picks them
+    /// (`arena_rules::blocks_among`), from where the page has them.
+    fn blocks_at(&self, at: i64, b: &mut Body) -> Blocks {
+        let key = (self.answers, at, *b);
+        let found = self
+            .blocks_kept
+            .borrow()
+            .1
+            .iter()
+            .find(|e| (e.0, e.1, e.2) == key)
+            .copied();
+        if let Some((_, _, _, after, blocks)) = found {
+            *b = after;
+            return blocks;
+        }
+        let blocks = self.pick_blocks(at, b);
+        let mut cache = self.blocks_kept.borrow_mut();
+        let k = cache.0;
+        cache.1[k] = (key.0, key.1, key.2, *b, blocks);
+        cache.0 = (k + 1) % PICKED;
+        blocks
+    }
+
+    fn pick_blocks(&self, at: i64, b: &mut Body) -> Blocks {
+        let map = self.ground();
+        let mut others = [(0u8, Body::REST, Course::EMPTY); SLOTS];
+        let mut n = 0;
+        for (j, f) in self.world.fig.iter().enumerate() {
+            if j == usize::from(self.you) || !f.present || !f.alive() {
+                continue;
+            }
+            // Too far to be near however it goes: not walked. One that
+            // stands still on its course is where its course began.
+            let c = f.course;
+            let still = !c.b.air && c.w.d == [(0, 0); 2];
+            let go = if still {
+                0
+            } else {
+                (at - c.t).max(0) * arena_rules::FASTEST
+            };
+            let far = arena_rules::BLOCK_NEAR + go;
+            if (i64::from(c.b.p.0) - i64::from(b.p.0)).abs() > far
+                || (i64::from(c.b.p.1) - i64::from(b.p.1)).abs() > far
+            {
+                continue;
+            }
+            others[n] = (j as u8, self.course_body(j, at), c);
+            n += 1;
+        }
+        arena_rules::blocks_among(&map, b, &others[..n])
     }
 
     /// Where figure `i` is drawn at the room's `at`, in metres: x, how
@@ -1613,7 +1683,9 @@ impl Client {
                 wants.push((t, want, jump && alive));
             }
         }
-        walk_wanting(&ground, c.b, &wants, from, at)
+        walk_among(&ground, c.b, &wants, from, at, c.blocks, |t, b| {
+            self.blocks_at(t, b)
+        })
     }
 
     /// Where the player's own figure is at the room's `at`.
@@ -2288,13 +2360,36 @@ fn wrap(a: f64) -> f64 {
 /// moment on (the first at the start) and some with a jump at that
 /// moment, until `at`; before `from` it does not walk or jump, though it
 /// ducks and falls.
+#[cfg(test)]
 pub fn walk_wanting(
+    ground: &Ground<'_>,
+    b: Body,
+    wants: &[(i64, Want, bool)],
+    from: i64,
+    at: i64,
+) -> Body {
+    walk_among(ground, b, wants, from, at, Blocks::NONE, |_, _| {
+        Blocks::NONE
+    })
+}
+
+/// [`walk_wanting`] with others in the way: `first` for the first
+/// [`arena_rules::BLOCK_EVERY`] of the first want, which is the room's
+/// course, and then, as the room takes a course afresh, what `pick`
+/// says for the body at each moment a want begins and every
+/// `BLOCK_EVERY` after while it goes or has others in its way. A body
+/// that stands with nobody in its way is not asked about again until it
+/// sets out: nobody's coming changes where it is.
+pub fn walk_among(
     ground: &Ground<'_>,
     mut b: Body,
     wants: &[(i64, Want, bool)],
     from: i64,
     at: i64,
+    first: Blocks,
+    pick: impl Fn(i64, &mut Body) -> Blocks,
 ) -> Body {
+    let every = arena_rules::BLOCK_EVERY;
     for (k, &(t, want, jump)) in wants.iter().enumerate() {
         let end = wants.get(k + 1).map_or(at, |&(t, _, _)| t).min(at);
         if jump && t >= from {
@@ -2304,13 +2399,38 @@ pub fn walk_wanting(
             d: [(0, 0); 2],
             ..want
         };
-        // The stretch before `from`, standing, and the rest.
+        // The stretch before `from`, standing, and the rest; each a
+        // `BLOCK_EVERY` at a time with the others in the way then.
         let turn = from.clamp(t, end.max(t));
-        if turn > t {
-            b = ground.walk(b, &still, turn - t);
-        }
-        if end > turn {
-            b = ground.walk(b, &want, end - turn);
+        let mut now = t;
+        while now < end.max(t) || now == t {
+            let blocks = if k == 0 && now == t {
+                first
+            } else {
+                pick(now, &mut b)
+            };
+            let g = ground.with(blocks.solids());
+            let last = end.max(t);
+            let quiet = blocks.n == 0 && !b.air && want.duck == b.ducked;
+            let stop = if quiet && (want.d == [(0, 0); 2] || turn >= last) {
+                last
+            } else if quiet && turn > now {
+                turn
+            } else {
+                (now + every).min(last)
+            };
+            if turn > now {
+                let upto = turn.min(stop);
+                b = g.walk(b, &still, upto - now);
+            }
+            let start = turn.max(now);
+            if stop > start {
+                b = g.walk(b, &want, stop - start);
+            }
+            if stop <= now {
+                break;
+            }
+            now = stop;
         }
         if end >= at {
             break;

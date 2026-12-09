@@ -31,6 +31,11 @@ pub const STEP: i32 = 30 * M / 100;
 /// How tall a figure is standing, and ducking.
 pub const STAND: i32 = 180 * M / 100;
 pub const DUCK: i32 = 125 * M / 100;
+/// How far a figure that ducks in the air draws its feet up, and lets
+/// them down again when it stands up there: half of what ducking takes
+/// off its height. A jump that ducks at its top reaches that much
+/// higher.
+pub const TUCK: i32 = (STAND - DUCK) / 2;
 /// In the air a figure's speed upwards changes this often, in ms,
 pub const BEAT: u8 = 50;
 /// by this much, in units a ms: 12.5 m/s² in all.
@@ -752,11 +757,13 @@ enum Few<'a> {
     Near(P),
 }
 
-/// The solids near a place: those of its square of the index, or all.
+/// The solids near a place: those of its square of the index, or all;
+/// then the ground's few that come and go ([`Ground::extra`]).
 pub struct Near<'a> {
     solids: &'a [Solid],
     ids: Option<&'a [u16]>,
     k: usize,
+    extra: &'a [Solid],
 }
 
 impl<'a> Iterator for Near<'a> {
@@ -765,8 +772,12 @@ impl<'a> Iterator for Near<'a> {
     fn next(&mut self) -> Option<&'a Solid> {
         let k = self.k;
         self.k += 1;
+        let n = self.ids.map_or(self.solids.len(), <[u16]>::len);
+        if k >= n {
+            return self.extra.get(k - n);
+        }
         match self.ids {
-            Some(ids) => self.solids.get(usize::from(*ids.get(k)?)),
+            Some(ids) => self.solids.get(usize::from(ids[k])),
             None => self.solids.get(k),
         }
     }
@@ -789,6 +800,10 @@ pub struct Ground<'a> {
     /// same turned: what touches either stops every shot
     /// ([`Ground::guards`]).
     pub yard: Option<(i32, i32, i32, i32)>,
+    /// A few solids more that are in no index: the other figures a
+    /// figure's course has in its way (`Course::blocks`). Every question
+    /// of where a figure can be asks them after the map's; no shot does.
+    pub extra: &'a [Solid],
 }
 
 impl<'a> Ground<'a> {
@@ -801,7 +816,16 @@ impl<'a> Ground<'a> {
             index: None,
             fine: None,
             yard: None,
+            extra: &[],
         }
+    }
+
+    /// The same ground with `extra` in it as well ([`Ground::extra`]).
+    pub fn with<'b>(&self, extra: &'b [Solid]) -> Ground<'b>
+    where
+        'a: 'b,
+    {
+        Ground { extra, ..*self }
     }
 
     /// Whether `s` stands about a yard where a team begins: within a
@@ -938,6 +962,7 @@ impl<'a> Ground<'a> {
             solids: self.solids,
             ids: None,
             k: 0,
+            extra: self.extra,
         };
         let Some(ix) = self.index else {
             return all;
@@ -958,6 +983,7 @@ impl<'a> Ground<'a> {
             solids: self.solids,
             ids: Some(ix.list((j * i32::from(ix.nx) + i) as usize)),
             k: 0,
+            extra: self.extra,
         }
     }
 
@@ -977,6 +1003,7 @@ impl<'a> Ground<'a> {
             solids: self.solids,
             ids: Some(fx.list(j * usize::from(fx.nx) + i)),
             k: 0,
+            extra: self.extra,
         }
     }
 
@@ -990,6 +1017,7 @@ impl<'a> Ground<'a> {
             solids: self.solids,
             ids,
             k: 0,
+            extra: self.extra,
         }
     }
 
@@ -1047,6 +1075,20 @@ impl<'a> Ground<'a> {
             && self
                 .near_point(q)
                 .all(|w| !(w.z0 < z + h && w.z1 > z + STEP && over(q, w)))
+    }
+
+    /// Where the feet of the ducked body `b` are when it stands up, if it
+    /// can: in the air it lets them down again by [`TUCK`] where there is
+    /// room under them, else it stands up where it is where there is room
+    /// over it.
+    fn stand_up(&self, b: &Body) -> Option<i32> {
+        if b.air {
+            let low = b.z - TUCK;
+            if low >= 0 && self.support(b.p, low) <= low && self.fits(b.p, low, STAND) {
+                return Some(low);
+            }
+        }
+        self.fits(b.p, b.z, STAND).then_some(b.z)
     }
 
     /// What a body `h` tall has under it over `q`: [`Ground::support`],
@@ -1137,9 +1179,16 @@ impl<'a> Ground<'a> {
     /// comes down on, and every [`BEAT`] ms its speed changes.
     pub fn step(&self, b: &mut Body, w: &Want) {
         if w.duck {
+            // In the air it draws its feet up ([`TUCK`]).
+            if !b.ducked && b.air && self.fits(b.p, b.z + TUCK, DUCK) {
+                b.z += TUCK;
+            }
             b.ducked = true;
-        } else if b.ducked && self.fits(b.p, b.z, STAND) {
-            b.ducked = false;
+        } else if b.ducked {
+            if let Some(z) = self.stand_up(b) {
+                b.z = z;
+                b.ducked = false;
+            }
         }
         let h = b.height();
         let d = w.d[usize::from(b.ducked)];
@@ -1197,6 +1246,7 @@ impl<'a> Ground<'a> {
                 solids: self.solids,
                 ids: Some(ids),
                 k: 0,
+                extra: self.extra,
             },
             Few::Near(home) => self.near(home),
         }
@@ -1285,7 +1335,7 @@ impl<'a> Ground<'a> {
         }
         // Each pass leaves one solid behind for good: a thing on a
         // straight line is inside a box for one unbroken stretch.
-        for _ in 0..=self.solids.len() {
+        for _ in 0..=self.solids.len() + self.extra.len() {
             if j > last {
                 return NEVER;
             }
@@ -1324,7 +1374,10 @@ impl<'a> Ground<'a> {
     /// near its place, as it did before.
     pub(crate) fn run_with(&self, b: &Body, w: &Want, few: bool) -> Run {
         // Ducking or standing up is the first thing a step does.
-        if w.duck != b.ducked && (w.duck || self.fits(b.p, b.z, STAND)) {
+        // In the air a ducked figure that would stand up takes its steps
+        // one at a time: where it can let its feet down is for each step
+        // to find ([`Ground::stand_up`]).
+        if w.duck != b.ducked && (w.duck || b.air || self.fits(b.p, b.z, STAND)) {
             return Run {
                 s: (0, 0),
                 vz: 0,
