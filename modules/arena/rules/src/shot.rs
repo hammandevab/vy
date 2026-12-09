@@ -559,7 +559,17 @@ fn near(s: &Solid, r: &[i64; 6]) -> bool {
 /// test before the exact one.
 fn beside(s: &Solid, a: V, b: V) -> bool {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let side = |x: i32, y: i32| (dx * (i64::from(y) - a.1) - dy * (i64::from(x) - a.0)).signum();
+    // In 64 bits where every factor is under 2^31, as on any floor; in
+    // 128 for the ends of a line far past it (granskning 0058).
+    let small = |v: i64| v.unsigned_abs() < 1 << 31;
+    let side = |x: i32, y: i32| {
+        let (u, v) = (i64::from(y) - a.1, i64::from(x) - a.0);
+        if small(dx) && small(dy) && small(u) && small(v) {
+            (dx * u - dy * v).signum()
+        } else {
+            (i128::from(dx) * i128::from(u) - i128::from(dy) * i128::from(v)).signum() as i64
+        }
+    };
     let first = side(s.x0, s.y0);
     first != 0
         && side(s.x1, s.y0) == first
