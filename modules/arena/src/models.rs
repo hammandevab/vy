@@ -2137,7 +2137,7 @@ pub fn flash_turn(when: i64) -> crate::math::M34 {
 }
 
 /// Where a shot took a solid or the ground: a hole on the face in the
-/// xy plane, facing +z, a unit across: black in its middle, dark about
+/// xy plane, facing +z, reaching a unit from its middle: black there, dark about
 /// it, and a ragged ring of broken face about that, which the page tints
 /// by what the face is of. Drawn turned at random, so that no
 /// two are alike.
@@ -2179,9 +2179,6 @@ pub fn hole() -> Model {
     }
     m
 }
-
-/// The triangles of [`hole`]: what its box in the window is charged for.
-pub const HOLE_TRIANGLES: usize = 21;
 
 /// A number from two, the same every time: what stands far off is not
 /// laid out by hand.
