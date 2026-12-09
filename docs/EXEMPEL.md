@@ -757,20 +757,21 @@ tills spelaren trycker Escape, som visar pausmenyn (fortsätt, lämna rummet, ru
 inställningarna). Också butiken sköts med låst mus: sidan ritar en egen pekare som musen flyttar, så
 ingen runda börjar med ett klick för att komma tillbaka in. Vad varje tangent och knapp gör ställer
 spelaren in under "Tangenter och knappar" i menyn, två tangenter eller musknappar per sak (vilken
-tangent som helst utom Escape; Backsteg tömmer en ruta); inställningen sparas. Från början går W, A,
-S och D, Skift smyger, mellanslag hoppar och Ctrl (och C) duckar; vänster knapp skjuter och höger
-knapp fäller upp kikarsiktet på de två gevär som har ett. R laddar om, 1, 2 och 3 tar fram det långa
-vapnet, pistolen och kniven, 4, 5 och 6 spränggranaten, bländgranaten och rökgranaten, Q det förra
-vapnet och hjulet bläddrar genom det spelaren bär (det står i bild nere till höger, med en tangent
-för varje sak). B öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns,
-eller leker med kniven, varje kniv på sina sätt), G släpper det, E tar upp ett vapen på marken i utbyte mot det man har eller
-tar över en bot, och Tab visar ställningen. Tangenter som sparats före F och G fanns läses som de
-var satta; F, som då var en andra knapp för att skjuta, granskar nu. Plus och minus ändrar musens
-känslighet som reglaget i menyn gör; med siktet uppe vrider samma handrörelse knappt en tredjedel så
-mycket. Piltangenterna vrider blicken, de som inte är inställda till något annat: från början går
-upp- och nedpilen framåt och bakåt, och vänster- och högerpilen vrider. Att Ctrl kan ducka kom med
-ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och inte klientens (SPEC-F.3.1), så
-Ctrl+W går framåt hukande och stänger inte fliken.
+tangent som helst utom Escape; Backsteg tömmer en ruta, och en tangent som en annan sak hade tas
+från den, vilket sidan säger); inställningen sparas. Från början går W, A, S och D, Skift smyger,
+mellanslag hoppar och Ctrl (och C) duckar; vänster knapp skjuter och höger knapp fäller upp
+kikarsiktet på de två gevär som har ett. R laddar om, 1, 2 och 3 tar fram det långa vapnet, pistolen
+och kniven, 4, 5 och 6 spränggranaten, bländgranaten och rökgranaten, Q det förra vapnet och hjulet
+bläddrar genom det spelaren bär (det står i bild nere till höger, med en tangent för varje sak). B
+öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns, eller leker med
+kniven, varje kniv på sina sätt), G släpper det, E tar upp ett vapen på marken i utbyte mot det man
+har eller tar över en bot, och Tab visar ställningen. Tangenter som sparats före F och G fanns läses
+som de var satta; F, som då var en andra knapp för att skjuta, granskar nu. Plus och minus ändrar
+musens känslighet som reglaget i menyn gör; med siktet uppe vrider samma handrörelse knappt en
+tredjedel så mycket. Piltangenterna vrider blicken, de som inte är inställda till något annat: från
+början går upp- och nedpilen framåt och bakåt, och vänster- och högerpilen vrider. Att Ctrl kan
+ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och inte klientens
+(SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
 
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
 tunga pistolen), tunga (hagelgeväret, k-pisten och den lätta kulsprutan med hundra skott i
