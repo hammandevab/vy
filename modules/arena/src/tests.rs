@@ -4796,3 +4796,132 @@ fn outside_the_ring_the_page_says_how_far_in_it_is() {
     t.frames(4);
     assert!(says(&mut t, "Utanför ringen"));
 }
+
+// ---- Review 0058 (docs/reviews/0058-arena-7.md) ----
+
+/// Finding 2. The ring harms the player as a hit by the player on the
+/// player (`hap::HIT` with `a == b`, `State::storm_beat`). The page takes
+/// every hit whose `a` is the player as one the player dealt: the mark
+/// about the crosshair that says "you hit someone" and its sound, every
+/// second outside the ring. And the red at the edge that says where a
+/// shot came from points the way of `yaw_of(0, 0)`, the same way of the
+/// map whichever way the ring lies.
+#[test]
+fn review_0058_the_ring_s_harm_is_no_hit_of_the_player_s() {
+    let mut t = alone_in_byn(1280.0, 720.0);
+    let me = t.slot();
+    let room = t.room();
+    room.storm.c = [(0, 0); arena_rules::storm::PHASES + 1];
+    for j in 0..arena_rules::SLOTS {
+        room.fig[j].mind.think_at = i64::MAX;
+        room.fig[j].trigger = false;
+    }
+    let corner = arena_rules::maps::get(byn()).hx - 6 * M;
+    room.place(me, (-corner, -corner), 0);
+    // Past the first step, the ring is closing: the player is outside it.
+    let until = room.storm.t0 + arena_rules::storm::WAIT[0] + arena_rules::storm::CLOSE[0];
+    while t.room().t < until {
+        t.now += 500;
+        t.room().fig[me].hp = 100;
+        t.frames(1);
+    }
+    let (hit, hurt) = (t.page.client.hit_at, t.page.client.hurt_at);
+    let hp = t.room().fig[me].hp;
+    for _ in 0..12 {
+        t.now += 250;
+        t.frames(1);
+    }
+    assert!(t.room().fig[me].hp < hp, "the ring harmed the player");
+    assert_ne!(t.page.client.hurt_at, hurt, "the page took the harm");
+    assert_eq!(
+        t.page.client.hit_at, hit,
+        "the mark (and the sound) of a hit the player dealt"
+    );
+    // And no red at an edge: the harm came from no way.
+    assert!(t.page.client.hurt_self);
+}
+
+/// Finding 1. What a frame on Byn costs to rasterize, measured through
+/// the client as the page's cases are (`vy-cli conformance --stats`, the
+/// whole frame, the screen's text included, in hundredths of the
+/// budget; 100 where the client cut the frame short), against what the
+/// page reckons the world may cost (`three::world`): the shares of the
+/// clouds and of what shots leave are what is left when the world has
+/// had that, the screen its part and a fiftieth is kept (`Shares::of`,
+/// as `review_0053_the_world_costs_no_more_than_the_page_reckons_in_any_window`
+/// asks it). The reckoning was measured on the maps before Byn. The
+/// views: from the tower's lookout (20.5, 21.5, nine metres up) looking
+/// a little down (dy 900 at the first sensitivity, 22 degrees) north-
+/// east, south-east and south-west; from a house's upper floor; on the
+/// ground with smoke near by. Where the client cuts a frame short it
+/// draws nothing of the screen (the map, health, the weapon) and half
+/// the village, and a second such frame in a row stops the page
+/// (SPEC-5.3.3); a player who stands in the lookout and looks down is
+/// stopped. The cases are made as `tools/arena_cases.py` makes them,
+/// with `map:6 at:205,215,<yaw>,90` and the pointer moved down 900.
+#[test]
+fn review_0058_byn_costs_no_more_to_draw_than_the_page_reckons() {
+    use crate::three::{Eye, Shares};
+    // Measured again after the fix: Byn's sun stands almost in the south
+    // (`three::weather`), so that the faces of the village, which lie
+    // along the world's axes, lie along the shadow map's too, and no
+    // long face is charged a box across the map (SPEC-9.3.3). The
+    // reviewer's views, and the dearest of eight ways from the lookout
+    // in each window.
+    let measured: [(f32, f32, f64, &str); 16] = [
+        (1280.0, 800.0, 45.0, "lookout, yaw 8192"),
+        (1280.0, 800.0, 47.0, "lookout, yaw 24576"),
+        (1280.0, 800.0, 49.0, "lookout, yaw 40960"),
+        (1280.0, 800.0, 51.0, "lookout, yaw 57344, the dearest way"),
+        (
+            1280.0,
+            800.0,
+            44.0,
+            "lookout, yaw 40960, dy 500 (arena-1280x800@1-tornet)",
+        ),
+        (1366.0, 768.0, 46.0, "lookout, yaw 8192"),
+        (
+            1366.0,
+            768.0,
+            52.0,
+            "lookout, yaw 57344 (arena-1366x768@1-utkik)",
+        ),
+        (1280.0, 720.0, 47.0, "lookout, the dearest way"),
+        (1920.0, 540.0, 52.0, "lookout, the dearest way"),
+        (2048.0, 512.0, 54.0, "lookout, the dearest way"),
+        (800.0, 600.0, 31.0, "lookout, the dearest way"),
+        (
+            1280.0,
+            800.0,
+            39.0,
+            "upper floor at (17.8, 25.2), yaw 16384",
+        ),
+        (1280.0, 800.0, 28.0, "the square (arena-1280x800@1-byn)"),
+        (1280.0, 800.0, 38.0, "the square, four clouds near"),
+        (1920.0, 540.0, 43.0, "(15, 5) yaw 16384, three clouds near"),
+        (1920.0, 540.0, 40.0, "(15, 5) yaw 16384, no smoke"),
+    ];
+    let mut over = Vec::new();
+    for (w, h, part, what) in measured {
+        let eye = Eye {
+            at: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            focal: h / 2.0 / 0.7536,
+            centre: [w / 2.0, h / 2.0],
+        };
+        let shares = Shares::of(&eye, 1.0);
+        let left = f64::from(shares.smoke + shares.puffs + shares.blasts + shares.sparks);
+        let pixels = f64::from(w) * f64::from(h);
+        let all = 64.0 * pixels.max(1_048_576.0);
+        // What the page reckons the world and the screen together at
+        // most, in hundredths: what `Shares::of` did not leave over.
+        let reckoned = (all - left * pixels - all / 50.0) / all * 100.0;
+        if part > reckoned {
+            over.push(format!(
+                "{w} x {h}, {what}: {part} % against {reckoned:.1} %"
+            ));
+        }
+    }
+    assert!(over.is_empty(), "{over:#?}");
+}

@@ -936,7 +936,7 @@ impl Page {
             }
         }
         // Being hit: red at the edge the shot came from.
-        if now - c.hurt_at < 600 && alive {
+        if now - c.hurt_at < 600 && alive && !c.hurt_self {
             let rel = c.hurt_from.wrapping_sub(c.yaw as u16) as i16;
             let a = f32::from(rel) / 32_768.0 * core::f32::consts::PI;
             let fade = 1.0 - (now - c.hurt_at) as f32 / 600.0;
@@ -1440,6 +1440,12 @@ impl Page {
             (Phase::Play, Doing::Stands(_, until)) => (until - room, "ringen krymper om"),
             (Phase::Play, Doing::Closes(_, until)) => (until - room, "ringen krymper"),
             (Phase::Freeze, _) => ((w.phase_end - room).max(0), "börjar om"),
+            // Between two games: when the next begins.
+            (Phase::RoundEnd, _) => (
+                (w.phase_end - room).max(0) + arena_rules::MATCH_END,
+                "nästa spel om",
+            ),
+            (Phase::MatchEnd, _) => ((w.phase_end - room).max(0), "nästa spel om"),
             _ => (0, "ingen ring kvar"),
         };
         let secs = (time.max(0) + 999) / 1000;

@@ -22,7 +22,7 @@ med höjd och hus att gå in i och upp i. (Snyggare grafik kommer i en egen gren
   ett står och krymper sedan mot en ny mitt inne i den förra, till 55, 30, 15 och 6 meter och till
   ingenting. Varje sekund skadar den den som står utanför (1, 2, 4, 7, 10, 15) rakt igenom västen;
   vapnet heter `weapons::STORM` och ingen har slagit ut den det slår ut.
-- **Vägarna** (`ways.rs`, `ways_byn.rs`): 648 platser och 4 059 vägar mellan dem, skrivna av
+- **Vägarna** (`ways.rs`, `ways_byn.rs`): 653 platser och 4 109 vägar mellan dem, skrivna av
   `examples/ways.rs` och prövade av testerna (filen är vad banan ger, varje plats når varje annan,
   längderna står bredvid vägarna). Hur långt varje plats är från ett mål räknas med hinkar per
   decimeter (`fill`); rummet minns tolv mål.
@@ -54,9 +54,10 @@ sönder. Byn har fem gånger så många lådor som de andra banorna och vägar g
 | Rummet byggs med profilen `room`, för fart | rummet | samma bytes som reglerna hemma |
 
 Bottarnas ändringar ovan (siktgränsen, takten, att fastna mindre) gäller bara Sist kvar; de andra
-spelens bottar och guldbilder är som förut. Efteråt: tio sekunder på Byn kostar 24,6–31,3 miljoner
-i tio rum med olika slump (gränsen är en tredjedel, 33,3), och i de andra spelen 19,4 miljoner
-(23,4 förut). Reglernas tester tar 13 sekunder i stället för 45.
+spelens bottar och guldbilder är som förut. Efteråt, och med granskningens fynd 3 rättat: tio
+sekunder på Byn kostar 22,1–28,6 miljoner i tio rum med olika slump (gränsen är en tredjedel,
+33,3), och i de andra spelen 19,1 miljoner (23,4 förut). Reglernas tester tar 17 sekunder i
+stället för 45.
 
 ## Sidan
 
@@ -70,11 +71,36 @@ i tio rum med olika slump (gränsen är en tredjedel, 33,3), och i de andra spel
   bildens kostnad), ringen som violetta stavar (dold när den är vidare än banan), västar och
   granater på marken. Stora utseenden delas i två modeller (`LOOK_PARTS`) så att ingen bild går över
   det en bild får kosta.
-- Fyra nya konformansfall: torget, tornets utsiktsplats, utanför ringen och ställningen; de kostar
-  59–61 % av en bild. Startmenyns fall är ändrade (tre spel).
+- Fem nya konformansfall: torget, tornets utsiktsplats åt två håll (det ena med blicken ner, efter
+  granskningen), utanför ringen och ställningen. De kostar 59–60 % av en bilds bränsle och 24–52 %
+  av vad den får kosta att rita. Startmenyns fall är ändrade (tre spel).
 
 ## Storlek
 
-- Sidan: 385 309 → 427 163 byte (+11 %). SPEC-13.1.4 (kall start) är redan öppen; det är ägarens
+- Sidan: 385 309 → 427 458 byte (+11 %). SPEC-13.1.4 (kall start) är redan öppen; det är ägarens
   beslut, som för Arena 5.
-- Rummet: 338 319 → 501 510 byte. Det körs bara på servern.
+- Rummet: 338 319 → 506 306 byte. Det körs bara på servern, där gränsen är 4 MiB.
+
+## Efter granskningen (0058)
+
+- **Fynd 1, bilden från utkiken.** Nästan allt det kostade var skuggkartan: Byns sol stod snett
+  (azimut 48 grader), så varje lång vägg, väg och tak låg snett i kartan och fick en ruta över en
+  stor del av den (SPEC-9.3.3). Med solen nästan rakt i söder (`sun_dir` 0,05; 0,84; −0,54 i
+  `three::weather`) ligger byns ytor längs kartans axlar. Från utkiken, åtta håll med blicken ner,
+  kostar bilden nu 22–54 % i sju fönster (förut 84–100 %, och tre av åtta kapade i 1280 × 800).
+  Granskarens test håller de nya mätningarna, och det nya fallet `arena-1366x768@1-utkik` är den
+  dyraste utsikten (52 %). Bilderna ser ut som förut, med skuggorna mot norr.
+- **Fynd 2.** Ringens skada (en träff av figuren på sig själv) ger inte märket för en egen träff, och
+  ingen röd prick visar en riktning för den (`Client::hurt_self`).
+- **Fynd 3.** `next_event` frågar inte efter lagen där var och en är för sig, och svarar med nästa
+  millisekund när högst en står kvar, som `tick`.
+- **Fynd 4.** En nykomling under utdelningen vaknar på den plats som ligger längst från alla som står
+  (`home`), och den vars plats den tar räknas bort ur `woke` (`unseat`).
+- **Fynd 5.** Varje hus har en plats vid bordet i rummet nere (`mark(a, -24, 28, 0)`); vägarna är
+  skrivna om (653 platser, 4 109 vägar). Alla ställen nås från sin närmaste plats.
+- **Fynd 6.** Ett spel med en enda slutar, vunnet av ingen, när någon mer finns i rummet.
+- **Fynd 7.** Segrarna räknas över rummets spel; de nollas när värden byter spel.
+- **Smått.** Texten om västen säger vad reglerna gör; mellan spelen står "nästa spel om" och tiden;
+  utkiken står nio meter upp i `byn.rs`; menyn sparar banan för Sist kvar (version 3 av det som
+  sparas) och visar inte rutan för att ta över bottar där; byggskriptets kommentar är rättad; och
+  `tools/test_modules.sh` prövar reglerna också utan `fine`, som sidan har dem.

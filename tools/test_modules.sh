@@ -13,9 +13,12 @@ for dir in modules/*/; do
   name=$(basename "$dir")
   # --all and --workspace: a module that keeps its rules and its room module in crates of
   # their own (modules/arena) has them tested with it; for the others they change nothing.
+  # The workspace's test builds the rules with every feature its crates ask for (the room's
+  # `fine`); the rules are tested once more alone, as the page has them.
   if (cd "$dir" \
       && cargo fmt --all --check --quiet \
       && cargo test --workspace --quiet 2>&1 | grep -E '^test result' \
+      && { [ ! -f rules/Cargo.toml ] || cargo test -p "${name}-rules" --quiet 2>&1 | grep -E '^test result'; } \
       && cargo clippy --workspace --quiet --target wasm32-unknown-unknown -- -D warnings); then
     printf '%s: ok\n' "$name"
   else

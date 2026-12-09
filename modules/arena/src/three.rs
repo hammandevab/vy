@@ -189,7 +189,7 @@ fn weather(theme: u8) -> Weather {
         6 => Weather {
             floor: image::GRASS,
             floor_tint: [0.96, 1.0, 0.94],
-            sun_dir: [0.36, 0.84, -0.4],
+            sun_dir: [0.05, 0.84, -0.54],
             sun: [1.2, 1.12, 0.98],
             sky: [0.46, 0.54, 0.66],
             ground: [0.26, 0.3, 0.2],

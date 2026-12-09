@@ -976,7 +976,7 @@ impl State {
         }
         self.fill();
         if self.people() > 0 {
-            self.start_match();
+            self.start_match(false);
         }
     }
 
@@ -1216,7 +1216,8 @@ impl State {
         f.nades = [0; nade::KINDS];
     }
 
-    fn start_match(&mut self) {
+    /// A new match, the wins of the last kept or not.
+    fn start_match(&mut self, keep_wins: bool) {
         self.matches = self.matches.wrapping_add(1);
         self.round = 0;
         self.score = [0; 2];
@@ -1236,7 +1237,9 @@ impl State {
             f.assists = 0;
             f.dmg_match = 0;
             f.nade_match = 0;
-            f.mvps = 0;
+            if !keep_wins {
+                f.mvps = 0;
+            }
             f.alive = false;
             Self::bare(f);
         }
@@ -1542,7 +1545,7 @@ impl State {
         match self.phase {
             Phase::Lobby => {
                 if self.people() > 0 {
-                    self.start_match();
+                    self.start_match(false);
                 }
             }
             Phase::Freeze if now >= self.phase_end => {
@@ -1566,7 +1569,12 @@ impl State {
             Phase::Play if self.alone() => {
                 let mut standing = (0..SLOTS).filter(|&i| self.fig[i].present && self.fig[i].alive);
                 let (first, more) = (standing.next(), standing.next().is_some());
-                if first.is_none() || (!more && self.woke >= 2) {
+                if self.woke < 2 && self.fig.iter().filter(|f| f.present).count() >= 2 {
+                    // A game of one that another has come to: over at once,
+                    // won by nobody, so that the next is for both
+                    // (granskning 0058, fynd 6).
+                    self.end_alone(NOBODY);
+                } else if first.is_none() || (!more && self.woke >= 2) {
                     self.end_alone(first.map_or(NOBODY, |i| i as u8));
                 }
             }
@@ -1619,7 +1627,10 @@ impl State {
                 if self.setup.map == ANY_MAP {
                     self.map = maps::next_for(self.setup.mode, self.map);
                 }
-                self.start_match();
+                // Where everyone is on their own each game is a match,
+                // and the wins are counted over the room's games
+                // (granskning 0058, fynd 7).
+                self.start_match(self.alone());
             }
             _ => {}
         }
@@ -1795,8 +1806,19 @@ impl State {
         for n in self.nades.iter().filter(|n| n.kind != nade::FREE) {
             next = next.min(soonest(n.step_at.min(n.fuse)));
         }
-        // A team put out between two ticks ends the round at the next.
-        if play && (0..2u8).any(|team| self.standing(team) == 0 && self.members(team) > 0) {
+        // A team put out between two ticks ends the round at the next;
+        // where everyone is on their own, the last one standing (or none)
+        // does, as `tick` has it. The teams there are only the halves of
+        // the places, and one of them out ends nothing (granskning 0058,
+        // fynd 3).
+        if play && self.alone() {
+            let standing = self.fig.iter().filter(|f| f.present && f.alive).count();
+            let present = self.fig.iter().filter(|f| f.present).count();
+            if standing == 0 || (standing == 1 && self.woke >= 2) || (self.woke < 2 && present >= 2)
+            {
+                return t + 1;
+            }
+        } else if play && (0..2u8).any(|team| self.standing(team) == 0 && self.members(team) > 0) {
             return t + 1;
         }
         for (i, f) in self.fig.iter().enumerate().filter(|(_, f)| f.present) {
@@ -2477,12 +2499,28 @@ impl State {
     }
 
     /// Where figure `i` stands when it comes in, and which way it faces:
-    /// its team's place, or where everyone is on their own a place of the
-    /// map's where figures wake, facing the middle.
+    /// its team's place, or where everyone is on their own the place of
+    /// the map's where figures wake that is furthest from everyone who
+    /// stands (the first of them, when as far), facing the middle.
     fn home(&self, i: usize) -> (P, u16) {
         let map = self.the_map();
         if self.alone() && !map.wake.is_empty() {
-            let w = map.wake[(i * 7) % map.wake.len()];
+            let now = self.t;
+            let apart = |w: &(i32, i32, i32)| {
+                (0..SLOTS)
+                    .filter(|&j| j != i && self.fig[j].present && self.fig[j].alive)
+                    .map(|j| geo::dist2((w.0, w.1), self.fig[j].pos(now)))
+                    .min()
+                    .unwrap_or(i64::MAX)
+            };
+            let mut best = (map.wake[0], apart(&map.wake[0]));
+            for w in &map.wake[1..] {
+                let d = apart(w);
+                if d > best.1 {
+                    best = (*w, d);
+                }
+            }
+            let w = best.0;
             ((w.0, w.1), trig::yaw_of(-i64::from(w.0), -i64::from(w.1)))
         } else {
             let side = self.side(self.fig[i].team);
@@ -2505,6 +2543,13 @@ impl State {
     }
 
     fn unseat(&mut self, i: usize) {
+        // One who woke as the game was dealt and goes before it begins
+        // was not there when it began: the one in its place is counted
+        // instead (granskning 0058, fynd 4).
+        let f = &self.fig[i];
+        if self.phase == Phase::Freeze && self.alone() && f.present && f.alive {
+            self.woke = self.woke.saturating_sub(1);
+        }
         self.fig[i] = Figure::EMPTY;
     }
 
