@@ -23,21 +23,26 @@ fn room(seed: u64) -> (State, usize, usize) {
 
 /// A place on the level floor from which ten metres along y are free,
 /// a metre to either side: the tests walk along y from three metres
-/// before it.
+/// before it. Outside the yards where the teams begin if the map has one
+/// there: nobody stands on a head in a yard (granskning 0063, fynd 5).
 fn open_place(s: &State) -> P {
     let ground = s.ground();
     let (hx, hy) = (ground.hx / M - 2, ground.hy / M - 2);
-    for y in -hy..hy - 10 {
-        for x in -hx..hx {
-            let a = (x * M, (y + 3) * M);
-            let flat = (0..=20).all(|k| {
-                (-2..=2).all(|dx| {
-                    let p = (x * M + dx * M / 2, y * M + k * M / 2);
-                    ground.fits(p, 0, STAND) && ground.support(p, 0) == 0
-                })
-            });
-            if flat {
-                return a;
+    for yards in [false, true] {
+        for y in -hy..hy - 10 {
+            for x in -hx..hx {
+                let a = (x * M, (y + 3) * M);
+                let flat = (0..=20).all(|k| {
+                    (-2..=2).all(|dx| {
+                        let p = (x * M + dx * M / 2, y * M + k * M / 2);
+                        ground.fits(p, 0, STAND)
+                            && ground.support(p, 0) == 0
+                            && (yards || !ground.in_yard(p))
+                    })
+                });
+                if flat {
+                    return a;
+                }
             }
         }
     }
@@ -111,7 +116,7 @@ fn nobody_walks_through_another() {
 /// it walks away.
 #[test]
 fn one_stands_on_another_s_head() {
-    let (mut s, a, b) = room(2);
+    let (mut s, a, b) = room(3);
     let p = open_place(&s);
     s.place(b, p, 0);
     go(&mut s, b, None, true, false);

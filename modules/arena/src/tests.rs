@@ -6642,3 +6642,143 @@ fn review_0062_the_helmet_leaves_the_eyes_free() {
         );
     }
 }
+
+// ---- granskning 0063 ----
+
+/// Finding 3. What the page works out for its own figure does not grow
+/// with the time since the room last answered. On the branch the page
+/// walks its figure a tenth of a second at a time among the others from
+/// the room's last course on (`walk_among`, `Client::blocks_at`), each
+/// step asking where every other one is, and its eight answers kept do
+/// not hold a frame's steps: 3.3 s after the last answer, running out of
+/// the yard with the team, one question costs many times what it did
+/// 0.2 s after. In the client, Hamnen with W held and no answer for 3.5 s
+/// draws a frame over the budget, twice, and the page is stopped
+/// (`conformance --stats`, the case `arena-1280x800@1-runda` with W
+/// held; the code before the branch stays at 27 %).
+#[test]
+fn review_0063_the_page_s_own_figure_costs_no_more_the_longer_an_answer_takes() {
+    use std::time::Instant;
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = net.round_trip(&mut c, 10_000);
+    while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 50 {
+        now += 50;
+        now = net.round_trip(&mut c, now);
+    }
+    // Out of the yard with the team, and no answer after this one.
+    c.keys(now, (1, 0), false, false, false);
+    now = net.round_trip(&mut c, now);
+    let cost = |at: i64| {
+        let room = c.room_now(at);
+        (0..7)
+            .map(|_| {
+                let t0 = Instant::now();
+                let b = c.my_body(room);
+                let spent = t0.elapsed().as_nanos();
+                core::hint::black_box(b);
+                spent
+            })
+            .min()
+            .unwrap()
+    };
+    let soon = cost(now + 200);
+    let late = cost(now + 3_500);
+    // (Timed: the least of seven, against three times the first. On the
+    // branch, here: about 1 us 0.2 s after the answer, 11 to 18 us 3.5 s
+    // after, 15 us 5 s after.)
+    assert!(
+        late <= 3 * soon.max(500),
+        "{soon} ns 0.2 s after the answer, {late} ns 3.5 s after"
+    );
+}
+
+/// Finding 8. A look over a weapon that follows another without the
+/// weapon being lowered (`INSPECT_CHAIN`) begins where the one before
+/// it left the weapon. On the branch the weapon jumps at the moment one
+/// trick goes into the next whenever one of the two shows the sides or
+/// is played round the ring and the other is not: every gun, which
+/// shows its sides, and four knives of the eight.
+#[test]
+fn review_0063_a_chained_look_goes_on_from_where_the_last_left_the_weapon() {
+    use crate::client::INSPECT_CHAIN;
+    use crate::three::{inspected, trick};
+    let mut jumps = Vec::new();
+    let weapons_to_try = [(weapons::RIFLE, 0u8), (weapons::PISTOL, 0)];
+    let knives = (0..weapons::blade::KINDS as u8).map(|k| (weapons::KNIFE, k));
+    for (wid, make) in weapons_to_try.into_iter().chain(knives) {
+        for k in 0..6u8 {
+            // The end of one (itself chained or not) and the start of the
+            // next, chained.
+            let (end, fold_end) = inspected(trick(wid, make, k), INSPECT_CHAIN, k % 2 == 1);
+            let (start, fold_start) = inspected(trick(wid, make, k.wrapping_add(1)), 0.0, true);
+            let apart = end
+                .iter()
+                .zip(&start)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            let turned = libm::fabsf(libm::remainderf(
+                fold_end - fold_start,
+                core::f32::consts::TAU,
+            ));
+            if apart > 0.02 || turned > 0.05 {
+                jumps.push((wid, make, k, apart));
+            }
+        }
+    }
+    assert!(jumps.is_empty(), "weapon, make, trick, how far: {jumps:?}");
+}
+
+/// Finding 9. A page whose room answers every question, but in another
+/// version of the wire (a page kept from before an update meeting the
+/// room after it, or the other way), does not say that the server does
+/// not answer. On the branch, as before it, the answers are thrown away
+/// unread and the page says "Servern svarar inte …" until it gives up
+/// after twelve seconds and comes in again; the room keeps a figure that
+/// stands still for it all the while.
+#[test]
+fn review_0063_a_room_of_another_wire_is_not_said_to_be_silent() {
+    let mut t = Table::new();
+    t.frames(70);
+    t.key(key::ENTER);
+    let mut said_silent = false;
+    for _ in 0..250 {
+        t.now += 16;
+        mock::with(|h| h.now_ms = t.now);
+        let _ = mock::run_frame(&mut t.page, 16);
+        said_silent |= mock::with(|h| {
+            let found = h.frame_ops().iter().any(
+                |o| matches!(o, Op::Text { text, .. } if text.contains("Servern svarar inte")),
+            );
+            h.ops.clear();
+            h.logs.clear();
+            h.refusals.clear();
+            found
+        });
+        // The server answers every question; the room's answers begin
+        // with the version before this one.
+        let open: Vec<(i32, std::string::String, Vec<u8>)> = mock::with(|h| {
+            h.fetches
+                .iter()
+                .filter(|f| f.answer.is_none())
+                .map(|f| (f.id, f.url.clone(), f.body.clone()))
+                .collect()
+        });
+        for (id, url, body) in open {
+            let (status, mut answer) = t.answer(&url, &body);
+            if url.ends_with("/sync") && !answer.is_empty() {
+                answer[0] = wire::VERSION - 1;
+            }
+            mock::with(|h| h.answer_fetch(id, answer.clone()));
+            t.page.event(Event::FetchDone {
+                request: id,
+                status,
+                bytes: answer.len() as i32,
+            });
+        }
+    }
+    assert!(
+        !said_silent,
+        "the page says the server does not answer, and it answers every question"
+    );
+}

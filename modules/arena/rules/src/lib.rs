@@ -42,6 +42,8 @@ mod review;
 #[cfg(test)]
 mod review_0061;
 #[cfg(test)]
+mod review_0063;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests2;
@@ -368,87 +370,207 @@ fn union(s: Solid, t: Solid) -> Solid {
 }
 
 /// The box a figure that is the body `a`, on the course `c`, takes from
-/// then to [`BLOCK_EVERY`] after as it goes: where it is each quarter of
-/// that, its course walked on, and each box about it. So it holds a
-/// jump's top and a figure standing up from ducking.
-pub fn sweep(map: &Ground<'_>, a: Body, c: &Course) -> Solid {
-    let ground = c.ground(map);
+/// then to [`BLOCK_EVERY`] after as it goes: where it is at each of
+/// [`SWEEP_STEPS`] moments, its course walked on, and each box about it.
+/// So it holds a jump's top and a figure standing up from ducking. It is
+/// walked by at most [`SWEEP_RUNS`] stretches of steps that are alike
+/// ([`geo::Ground::run`]), the first `run` when it is known; past them
+/// the last goes on as it went (granskning 0063, fynd 1: one sliding
+/// along another took a stretch of a step or two at a time).
+pub fn sweep(map: &Ground<'_>, a: Body, c: &Course, run: Option<geo::Run>) -> Solid {
     let mut s = block_of(&a);
-    let mut b = a;
-    for _ in 0..4 {
-        b = ground.walk(b, &c.w, BLOCK_EVERY / 4);
+    // One that stands, as it is, stays as it is: nothing to walk
+    // (granskning 0063, fynd 1).
+    if !a.air && c.w.d == [(0, 0); 2] && c.w.duck == a.ducked {
+        return s;
+    }
+    let every = BLOCK_EVERY / SWEEP_STEPS as i64;
+    let ground = c.ground(map);
+    let (mut b, mut t) = (a, 0);
+    let mut stretch = run.unwrap_or_else(|| ground.run(&b, &c.w));
+    let mut runs = 1;
+    for k in 1..=SWEEP_STEPS as i64 {
+        let to = every * k;
+        while t < to {
+            let left = to - t;
+            if stretch.n >= left || runs >= SWEEP_RUNS {
+                b = b.on(stretch.s, stretch.vz, left);
+                stretch.n = stretch.n.saturating_sub(left);
+                t = to;
+            } else {
+                b = b.on(stretch.s, stretch.vz, stretch.n);
+                t += stretch.n;
+                ground.step(&mut b, &c.w);
+                t += 1;
+                stretch = ground.run(&b, &c.w);
+                runs += 1;
+            }
+        }
         s = union(s, block_of(&b));
     }
     s
 }
 
+/// The most stretches of steps a [`sweep`] finds.
+const SWEEP_RUNS: usize = 3;
+
+/// Where a figure is looked at on its way in a [`sweep`]: each half of
+/// [`BLOCK_EVERY`]. A jump's top lies within a few centimetres of one of
+/// them.
+const SWEEP_STEPS: usize = 2;
+
+/// Another figure as [`blocks_among`] has it: who it is, its body at the
+/// moment a course begins, its course then, what is known of its steps
+/// from that body on ([`sweep`]), and, for a course that begins in the
+/// past, the box of where it has been since and goes next.
+pub type Other = (u8, Body, Course, Option<geo::Run>, Option<Solid>);
+
 /// The others in the way of a figure that is the body `b`: of `others`,
-/// each standing figure with who it is, its body at the same moment and
-/// its course then, the nearest few whose middles are within
-/// [`BLOCK_NEAR`] along the floor, each as its [`sweep`]. Not one that
-/// stands on its head: that one goes up with it. One it is already in is
-/// left out, so that the two can part, unless `b` stands and that one has
-/// risen under its feet by [`LIFT`] at most: then `b` is lifted onto it.
-/// The room's rule, and the page's for its own figure.
-pub fn blocks_among(map: &Ground<'_>, b: &mut Body, others: &[(u8, Body, Course)]) -> Blocks {
+/// each standing figure with who it is, its body at the same moment, its
+/// course then, what is known of its next steps ([`sweep`]) and, for a
+/// course that begins in the past, the box of where it has been since and
+/// goes next (it is in the way too), the nearest few whose middles are within
+/// [`BLOCK_NEAR`] along the floor, each as its [`sweep`]; at most
+/// [`BLOCKS`] boxes. Not one that stands on its head: that one goes up
+/// with it. Of one it is already in, only what lies beyond it the way it
+/// wants to go, `w` ([`beyond`]): the two can part, and neither goes
+/// further in. Unless `b` stands and that one has risen under its feet by
+/// [`LIFT`] at most: then `b` is lifted onto it. The room's rule, and the
+/// page's for its own figure.
+pub fn blocks_among(map: &Ground<'_>, b: &mut Body, w: &Want, others: &[Other]) -> Blocks {
     let mut out = Blocks::NONE;
-    let mut near = [(i64::MAX, 0u8, Solid::EMPTY); SLOTS];
+    // The near ones by how near, each found where it is in `others`; its
+    // sweep is walked only when it comes to be asked (granskning 0063,
+    // fynd 1).
+    let mut near = [(i64::MAX, 0usize); SLOTS];
     let mut n = 0;
     let h = b.height();
     let reach = i64::from(geo::FIGURE + BLOCK_HALF);
-    for &(j, a, ref c) in others.iter().take(SLOTS) {
+    for (at, &(_, a, _, _, later)) in others.iter().take(SLOTS).enumerate() {
+        // How near: where it is, or where it is later if that is nearer.
+        let far = |q: P| {
+            let (dx, dy) = (
+                i64::from(q.0) - i64::from(b.p.0),
+                i64::from(q.1) - i64::from(b.p.1),
+            );
+            if dx.abs() > BLOCK_NEAR || dy.abs() > BLOCK_NEAR {
+                i64::MAX
+            } else {
+                geo::isqrt(dx * dx + dy * dy)
+            }
+        };
+        let d =
+            far(a.p).min(later.map_or(i64::MAX, |l| far(((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2))));
+        if d > BLOCK_NEAR {
+            continue;
+        }
         let (dx, dy) = (
             i64::from(a.p.0) - i64::from(b.p.0),
             i64::from(a.p.1) - i64::from(b.p.1),
         );
-        if dx.abs() > BLOCK_NEAR || dy.abs() > BLOCK_NEAR {
-            continue;
-        }
-        let d = geo::isqrt(dx * dx + dy * dy);
-        if d > BLOCK_NEAR {
-            continue;
-        }
         // On its head: over it, its feet no lower than its head.
         if a.z >= b.z + h && dx.abs() < reach && dy.abs() < reach {
             continue;
         }
-        let s = sweep(map, a, c);
         let mut k = n;
         while k > 0 && near[k - 1].0 > d {
             near[k] = near[k - 1];
             k -= 1;
         }
-        near[k] = (d, j, s);
+        near[k] = (d, at);
         n += 1;
     }
-    let inside = |s: &Solid, b: &Body| {
-        let r = geo::FIGURE;
-        s.x0 < b.p.0 + r
-            && s.x1 > b.p.0 - r
-            && s.y0 < b.p.1 + r
-            && s.y1 > b.p.1 - r
-            && s.z0 < b.z + b.height()
-            && s.z1 > b.z + geo::STEP
-    };
-    for &(_, j, s) in near.iter().take(n) {
+    for &(_, at) in near.iter().take(n) {
         if usize::from(out.n) == BLOCKS {
             break;
         }
-        if inside(&s, b) {
+        let (j, a, ref c, run, later) = others[at];
+        let grounded = !a.air;
+        let mut s = sweep(map, a, c, run);
+        if let Some(l) = later {
+            s = union(s, l);
+        }
+        // Nobody stands on another in a yard where a team begins: from a
+        // head the other yard is seen (granskning 0063, fynd 5). There a
+        // figure is in the way as high as it need be.
+        if map.in_yard(a.p) {
+            s.z1 = s.z1.max(a.z + 3 * geo::STAND);
+        }
+        if touches(&s, b) {
             let mut both = out;
             both.push(s, j);
             let up = s.z1;
-            if !b.air && up > b.z && up - b.z <= LIFT && map.with(both.solids()).fits(b.p, up, h) {
+            // Lifted only by one that stands on the ground and rises
+            // under the feet, as one standing up from ducking: not by a
+            // jump (granskning 0063, fynd 5).
+            if grounded
+                && !b.air
+                && up > b.z
+                && up - b.z <= LIFT
+                && map.with(both.solids()).fits(b.p, up, h)
+            {
                 b.z = up;
                 b.air = false;
                 b.vz = 0;
             } else {
+                // Of what it is in, what lies beyond it the way it goes:
+                // a box for each way along the floor, that it only
+                // touches. It goes no further in, and away as it likes
+                // (granskning 0063, fynd 2).
+                for part in beyond(s, b.p, w) {
+                    if usize::from(out.n) < BLOCKS {
+                        out.push(part, j);
+                    }
+                }
                 continue;
             }
         }
         out.push(s, j);
     }
     out
+}
+
+/// Whether the box `s` is in the way of the body `b`: over its square
+/// and between a step over its feet and its head.
+fn touches(s: &Solid, b: &Body) -> bool {
+    let r = geo::FIGURE;
+    s.x0 < b.p.0 + r
+        && s.x1 > b.p.0 - r
+        && s.y0 < b.p.1 + r
+        && s.y1 > b.p.1 - r
+        && s.z0 < b.z + b.height()
+        && s.z1 > b.z + geo::STEP
+}
+
+/// Of the box `s`, which a figure whose middle is at `p` is in, the
+/// parts beyond the figure along the floor the ways `w` goes, at most
+/// one along x and one along y: each that the figure only touches.
+fn beyond(s: Solid, p: P, w: &Want) -> impl Iterator<Item = Solid> {
+    let r = geo::FIGURE;
+    let d = if w.d[0] != (0, 0) { w.d[0] } else { w.d[1] };
+    let along_x = match d.0.signum() {
+        -1 if s.x0 < p.0 - r => Some(Solid {
+            x1: s.x1.min(p.0 - r),
+            ..s
+        }),
+        1 if s.x1 > p.0 + r => Some(Solid {
+            x0: s.x0.max(p.0 + r),
+            ..s
+        }),
+        _ => None,
+    };
+    let along_y = match d.1.signum() {
+        -1 if s.y0 < p.1 - r => Some(Solid {
+            y1: s.y1.min(p.1 - r),
+            ..s
+        }),
+        1 if s.y1 > p.1 + r => Some(Solid {
+            y0: s.y0.max(p.1 + r),
+            ..s
+        }),
+        _ => None,
+    };
+    along_x.into_iter().chain(along_y)
 }
 
 /// What a bot has in mind.
@@ -1368,14 +1490,14 @@ impl State {
             if k == i || !g.present || !g.alive {
                 continue;
             }
-            let soon = if g.course().blocks.has(i) {
-                g.course().t + BLOCK_SOON
-            } else if self.goes(k) {
-                // It may have come to where another is going.
-                now + self.time_to_meet(k, i)
-            } else {
+            // One that stands on the ground needs nothing of those about
+            // it ([`State::plan_renew`]).
+            // When another could come near it going its fastest is
+            // already planned, whatever way that one goes.
+            if !(g.course().blocks.has(i) && (self.goes(k) || self.on_another(k))) {
                 continue;
-            };
+            }
+            let soon = g.course().t + BLOCK_SOON;
             if soon <= now {
                 self.renew(k);
             } else {
@@ -1404,7 +1526,7 @@ impl State {
     fn course_from(&mut self, i: usize, from: i64, mut b: Body) {
         let now = self.t;
         let w = self.wanted(i);
-        let blocks = self.blocks_for(i, from, &mut b);
+        let blocks = self.blocks_for(i, from, &mut b, &w);
         let c = Course {
             t: from,
             b,
@@ -1419,30 +1541,74 @@ impl State {
         self.plan_renew(i, from);
     }
 
-    /// Whether figure `i` goes anywhere: it wants to, or is in the air.
+    /// Whether figure `i` goes anywhere: it wants to, is in the air, or
+    /// is about to duck or stand up, which changes how high it is (one
+    /// on its head comes down with it: granskning 0063, fynd 6).
     fn goes(&self, i: usize) -> bool {
         let f = &self.fig[i];
-        f.present && f.alive && (f.want.d.iter().any(|d| *d != (0, 0)) || f.b.air)
+        f.present
+            && f.alive
+            && (f.want.d.iter().any(|d| *d != (0, 0)) || f.b.air || f.want.duck != f.b.ducked)
+    }
+
+    /// Whether figure `i` stands on another rather than on the map: on
+    /// a head.
+    fn on_another(&self, i: usize) -> bool {
+        let b = self.fig[i].b;
+        !b.air && self.ground().support(b.p, b.z) < b.z
     }
 
     /// The others in figure `i`'s way when it is the body `b` at `from`
-    /// ([`blocks_among`]).
-    fn blocks_for(&self, i: usize, from: i64, b: &mut Body) -> Blocks {
+    /// and wants `w` ([`blocks_among`]).
+    fn blocks_for(&self, i: usize, from: i64, b: &mut Body, w: &Want) -> Blocks {
         let f = &self.fig[i];
         if !f.present || !f.alive {
             return Blocks::NONE;
         }
-        let mut others = [(0u8, Body::REST, Course::EMPTY); SLOTS];
+        let now = self.t;
+        let map = self.ground();
+        let mut others = [(0u8, Body::REST, Course::EMPTY, None, None); SLOTS];
         let mut n = 0;
         for j in 0..SLOTS {
             let g = &self.fig[j];
             if j == i || !g.present || !g.alive {
                 continue;
             }
-            others[n] = (j as u8, self.body_at(j, from), g.course_at(from));
+            // What is left of the run it is on now.
+            let run = geo::Run {
+                s: g.run.0,
+                vz: g.run.1,
+                n: if g.run_end == NEVER {
+                    NEVER
+                } else {
+                    g.run_end - 1 - now
+                },
+            };
+            // A course that begins in the past (a player's move from a
+            // page that far off) has the others where they were then, as
+            // their courses then had them go; one that has gone otherwise
+            // since is in its way where it has been since, and where it
+            // goes from now (granskning 0063, fynd 2).
+            let later = (from < now).then(|| {
+                let mut l = sweep(&map, g.body(now), &g.course(), Some(run));
+                let mut t = from + BLOCK_EVERY;
+                while t < now {
+                    l = union(l, block_of(&self.body_at(j, t)));
+                    t += BLOCK_EVERY;
+                }
+                l
+            });
+            let run = (from == now).then_some(run);
+            others[n] = (
+                j as u8,
+                self.body_at(j, from),
+                g.course_at(from),
+                run,
+                later,
+            );
             n += 1;
         }
-        blocks_among(&self.ground(), b, &others[..n])
+        blocks_among(&map, b, w, &others[..n])
     }
 
     /// The soonest figure `i` and figure `j` could come into each
@@ -1464,29 +1630,38 @@ impl State {
     }
 
     /// When figure `i`, whose course began at `from`, takes it afresh:
-    /// every [`BLOCK_EVERY`] while it has others in its way and it or
-    /// they move; while it moves with nobody in its way, when it could
-    /// first come near another; else never.
+    /// every [`BLOCK_EVERY`] while others in its way move and it moves or
+    /// stands on one of them; while it moves, also when it could first
+    /// come near one not in its way, or still in it, going their fastest;
+    /// else never. One that stands on the ground needs nothing
+    /// of those about it, and a still one in its way stays where its box
+    /// is (granskning 0063, fynd 1): one that sets out again has it take
+    /// its course afresh ([`State::set_course`]).
     fn plan_renew(&mut self, i: usize, from: i64) {
         let now = self.t;
         let c = self.fig[i].course();
         let moving = self.goes(i);
-        let at = if c.blocks.n > 0
-            && (moving
-                || c.blocks.who[..usize::from(c.blocks.n)]
-                    .iter()
-                    .any(|&j| self.goes(usize::from(j))))
-        {
-            from + BLOCK_EVERY
-        } else if moving {
+        let blockers_go = c.blocks.who[..usize::from(c.blocks.n)]
+            .iter()
+            .any(|&j| self.goes(usize::from(j)));
+        // When one not in its way could first come near, going their
+        // fastest, whichever way they go.
+        let near = || {
             let mut soon = NEVER;
             for j in 0..SLOTS {
                 let g = &self.fig[j];
-                if j != i && g.present && g.alive {
+                if j != i && g.present && g.alive && !c.blocks.has(j) {
                     soon = soon.min(now + self.time_to_meet(i, j));
                 }
             }
             soon
+        };
+        let at = if blockers_go && moving {
+            (from + BLOCK_EVERY).min(near())
+        } else if blockers_go && self.on_another(i) {
+            from + BLOCK_EVERY
+        } else if moving {
+            near()
         } else {
             NEVER
         };
@@ -2393,8 +2568,11 @@ impl State {
                             part = Some((along, far, zone));
                         }
                     }
+                    // The nearest foe in the swing before the nearest of
+                    // one's own (granskning 0063, fynd 6).
                     if let Some((_, far, zone)) = part {
-                        if best.is_none_or(|(b, _, _)| far < b) {
+                        let rank = (!self.foes(i, j), far);
+                        if best.is_none_or(|(b, k, _)| rank < (!self.foes(i, k), b)) {
                             best = Some((far, j, zone));
                         }
                     }
@@ -2762,9 +2940,44 @@ impl State {
     /// change of course that was not its player's. `go` is the direction,
     /// whether to move, to walk and to duck; with `jump` it leaves the
     /// ground at that moment, if it stood on it.
+    /// The moment a move of figure `i` that reaches back to `from` takes
+    /// effect from: `from`, unless another has since come to where `i`
+    /// was then, on a course taken while `i` went as it did. Its way held
+    /// only as `i` went; from the latest such course on (granskning 0063,
+    /// fynd 2).
+    pub fn around(&self, i: usize, from: i64) -> i64 {
+        let now = self.t;
+        if from >= now {
+            return from;
+        }
+        let b = self.body_at(i, from);
+        let mut t = from;
+        for (k, g) in self.fig.iter().enumerate() {
+            if k == i || !g.present || !g.alive || g.course().t <= from {
+                continue;
+            }
+            let q = g.body(now).p;
+            if (i64::from(q.0) - i64::from(b.p.0)).abs() > BLOCK_NEAR
+                || (i64::from(q.1) - i64::from(b.p.1)).abs() > BLOCK_NEAR
+            {
+                continue;
+            }
+            let mut at = from + BLOCK_EVERY / 2;
+            let mut came = false;
+            while at <= now && !came {
+                came = touches(&block_of(&self.body_at(k, at)), &b);
+                at += BLOCK_EVERY / 2;
+            }
+            if came || touches(&block_of(&g.body(now)), &b) {
+                t = t.max(g.course().t);
+            }
+        }
+        t
+    }
+
     fn moved(&mut self, i: usize, at: i64, go: (u8, bool, bool, bool), jump: bool) {
         let now = self.t;
-        let from = at.clamp(self.fig[i].settled.max(now - LAG), now);
+        let from = self.around(i, at.clamp(self.fig[i].settled.max(now - LAG), now));
         // A move that the figure's memory has no room for is not taken;
         // the page says a move again when the room does not have it.
         if !self.remembers_after(i, from) {
