@@ -192,7 +192,6 @@ fn a_name() -> String {
 
 /// The names of the grenades, by kind, and of the room's public rooms,
 /// by game.
-const NADES: [&str; nade::KINDS] = ["Spräng", "Bländ", "Rök"];
 const PUBLIC: [&str; 3] = ["UT", "ZON", "SIST"];
 
 /// The room the player wants to be in.
@@ -919,6 +918,18 @@ impl Page {
                     f.rect(Rect::new(cx + dx, cy + dy, bw, bh), 0.0, CROSS)?;
                 }
             }
+            // A weapon slow to fire again: a bar under the crosshair fills
+            // until its next shot is ready.
+            if let Some(part) = c.next_shot(room) {
+                let (cx, cy) = (ww / 2.0, wh / 2.0 + if sniping { 60.0 } else { 34.0 });
+                let (bw, bh) = (44.0, 5.0);
+                f.rect(
+                    Rect::new(cx - bw / 2.0 - 1.0, cy - 1.0, bw + 2.0, bh + 2.0),
+                    2.0,
+                    CROSS_EDGE,
+                )?;
+                f.rect(Rect::new(cx - bw / 2.0, cy, bw * part, bh), 1.0, CROSS)?;
+            }
             // A hit: a mark about the crosshair, red for the head.
             if now - c.hit_at < 160 {
                 let col = if c.hit_head {
@@ -1060,23 +1071,53 @@ impl Page {
                 f.rect(r, 8.0, PANEL)?;
                 f.text(r.x + 14.0, r.y + 7.0, 0.0, self.s.read, &text)?;
             }
-            // The grenades carried, over the weapon, with their keys.
-            let mut gx = ww - 14.0;
-            for k in (0..nade::KINDS).rev() {
-                if !c.has_nade(k as u8) {
-                    continue;
+            // What the player carries, over the weapon: each weapon a
+            // picture with its key, the one in hand lit; the grenades in
+            // a row under them, each a picture with its key.
+            let held = c.hand;
+            let lit = Color::rgba(0x3A, 0x4C, 0x70, 0xF0);
+            let (cw, row) = (176.0, 30.0);
+            let cx = ww - 14.0 - cw;
+            let nades: Vec<usize> = (0..nade::KINDS).filter(|&k| c.has_nade(k as u8)).collect();
+            let mut slots: Vec<(u8, u8, u8)> = Vec::new();
+            if fig.primary != weapons::NONE {
+                slots.push((0, fig.primary, 0));
+            }
+            if fig.secondary != weapons::NONE {
+                slots.push((1, fig.secondary, 0));
+            }
+            slots.push((2, weapons::KNIFE, fig.blade));
+            let mut ry = y - 8.0 - 6.0 - if nades.is_empty() { 0.0 } else { row + 4.0 };
+            for &(slot, id, make) in slots.iter().rev() {
+                ry -= row;
+                let r = Rect::new(cx, ry, cw, row - 4.0);
+                f.rect(r, 6.0, if held == slot { lit } else { PANEL })?;
+                let key = self.menu.keys.first(act::LONG + usize::from(slot));
+                f.text(r.x + 8.0, r.y + 5.0, 0.0, self.s.small, &key)?;
+                shop::picture(
+                    f,
+                    Rect::new(r.x + 30.0, r.y - 4.0, r.w - 34.0, r.h + 8.0),
+                    id,
+                    make,
+                )?;
+            }
+            if !nades.is_empty() {
+                let mut gx = ww - 14.0;
+                let gy = y - 8.0 - 6.0 - row;
+                for &k in nades.iter().rev() {
+                    let wide = 52.0;
+                    gx -= wide + 4.0;
+                    let r = Rect::new(gx + 4.0, gy, wide, row - 4.0);
+                    let in_hand = c.nade_in_hand() == Some(k as u8);
+                    f.rect(r, 6.0, if in_hand { lit } else { PANEL })?;
+                    let key = self.menu.keys.first(act::HE + k);
+                    f.text(r.x + 6.0, r.y + 5.0, 0.0, self.s.small, &key)?;
+                    icons::nade(
+                        f,
+                        Rect::new(r.x + 24.0, r.y + 2.0, 22.0, r.h - 4.0),
+                        k as u8,
+                    )?;
                 }
-                let text = format!("{} {}", 4 + k, NADES[k]);
-                let tw = text_measure(self.s.small, 0.0, &text)?.w + 16.0;
-                gx -= tw;
-                let held = c.nade_in_hand() == Some(k as u8);
-                let back = if held {
-                    Color::rgba(0x3A, 0x4C, 0x70, 0xF0)
-                } else {
-                    PANEL
-                };
-                f.rect(Rect::new(gx, y - 38.0, tw - 4.0, 24.0), 6.0, back)?;
-                f.text(gx + 6.0, y - 35.0, 0.0, self.s.small, &text)?;
             }
         }
 
@@ -1094,6 +1135,15 @@ impl Page {
         }
         if now - self.sense_at < 1_500 {
             lines.push(format!("Musens känslighet {}", self.menu.sense_shown()));
+        }
+        // After the client's warning that a frame took longer than it may:
+        // said once, small, while the page draws less and builds nothing.
+        if now < self.spare_until {
+            let text = "Datorn hann inte med en bild – ritar enklare en stund";
+            let size = text_measure(self.s.small, 0.0, text)?;
+            let r = Rect::new((ww - size.w) / 2.0 - 10.0, 72.0, size.w + 20.0, 24.0);
+            f.rect(r, 6.0, PANEL)?;
+            f.text(r.x + 10.0, r.y + 4.0, 0.0, self.s.small, text)?;
         }
         for (k, line) in lines.iter().enumerate() {
             let r = Rect::new(0.0, wh * 0.26 + k as f32 * 40.0, ww, 36.0);
@@ -2260,14 +2310,23 @@ impl App for Page {
         let map = usize::from(self.client.world.map);
         // The models first, one a frame; the room is asked for once the
         // map the page begins on can be drawn. Then the grenades, then
-        // the sounds, one a frame, before the models of the other maps.
-        if !self.three.ready(map)
-            || !self.three.nades_ready()
-            || self.sounds_made >= sound::cue::COUNT
-        {
-            self.three.build(map)?;
-        } else {
-            self.make_sound();
+        // the sounds, one a frame, before the models of the other maps,
+        // which are built only between rounds and out of a room: in play
+        // a frame has room for little besides drawing. Nothing is built
+        // for a while after the client's warning that a frame cost more
+        // than a frame may: a second such frame in a row would stop the
+        // page (SPEC-5.3.3).
+        let calm = now >= self.spare_until;
+        let playing = self.client.live && self.client.world.phase == Phase::Play;
+        if calm {
+            if !self.three.ready(map)
+                || !self.three.nades_ready()
+                || self.sounds_made >= sound::cue::COUNT
+            {
+                self.three.build(map, !playing)?;
+            } else {
+                self.make_sound();
+            }
         }
         let ready = self.three.ready(map);
         if ready && self.want.is_some() {

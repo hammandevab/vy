@@ -287,11 +287,11 @@ impl State {
         }
         f.mag[slot] = d.mag;
         f.spare[slot] = d.spare;
-        // Where everyone is on their own, one who has only the knife in
-        // hand takes up what it found.
-        let alone = self.alone();
+        // Taken into an empty slot it is carried, and what is in hand
+        // stays there, also where everyone is on their own; taken in
+        // exchange for one of its own, it is in hand.
         let f = &mut self.fig[i];
-        if have != NONE || f.hand == slot as u8 || (alone && f.hand == Slot::Knife as u8) {
+        if have != NONE || f.hand == slot as u8 {
             f.hand = slot as u8;
             f.ready = now + i64::from(weapons::get(d.weapon).draw);
             f.reload_end = i64::MAX;

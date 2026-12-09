@@ -338,9 +338,35 @@ pub fn think(s: &mut State, i: usize) {
         let w = weapons::get(s.fig[i].weapon());
         let ready = now - s.fig[i].mind.seen >= react;
         let in_reach = dist2(p, q) <= i64::from(w.reach).pow(2);
+        // Friendly fire is on: it holds its fire while one of its own
+        // team stands near the line to the foe, nearer than the foe (with
+        // room for how its shots stray).
+        let clear = {
+            let (x0, y0) = (eye.0, eye.1);
+            let (x1, y1) = (i64::from(there.p.0), i64::from(there.p.1));
+            let (dx, dy) = (x1 - x0, y1 - y0);
+            let long = dx * dx + dy * dy;
+            let room = i64::from(FRIEND_ROOM);
+            !(0..SLOTS).any(|k| {
+                let g = &s.fig[k];
+                if k == i || k == j || !g.present || !g.alive || s.foes(i, k) {
+                    return false;
+                }
+                let q = g.pos(now);
+                let (qx, qy) = (i64::from(q.0) - x0, i64::from(q.1) - y0);
+                let along = qx * dx + qy * dy;
+                if along <= 0 || along >= long {
+                    return false;
+                }
+                // Its distance from the line, squared, times the line's
+                // length squared.
+                let cross = i128::from(qx * dy - qy * dx);
+                cross * cross < i128::from(room * room) * i128::from(long)
+            })
+        };
         let f = &mut s.fig[i];
         let loaded = w.magazine == 0 || f.mag[usize::from(f.hand.min(1))] > 0;
-        if ready && in_reach && loaded && f.reload_end == i64::MAX {
+        if ready && in_reach && loaded && clear && f.reload_end == i64::MAX {
             if !f.trigger {
                 f.trigger = true;
                 f.mind.burst = if w.automatic { 3 + (now % 4) as u8 } else { 1 };
@@ -830,6 +856,10 @@ pub fn hurt_by_storm(s: &mut State, i: usize) {
         f.mind.think_at = f.mind.think_at.min(now + 120);
     }
 }
+
+/// How near the line from a bot to its foe one of its own team may stand
+/// before it holds its fire: a body's width and what its shots stray.
+const FRIEND_ROOM: i32 = 7 * M / 10;
 
 /// A bot was hit by `by`: it turns to where the shot came from.
 pub fn hurt(s: &mut State, i: usize, by: usize) {

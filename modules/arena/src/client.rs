@@ -50,6 +50,9 @@ const GLIDE_MS: f32 = 110.0;
 const MEND_MS: f32 = 80.0;
 /// The most marks kept.
 const MARKS: usize = 48;
+/// A weapon this slow to fire again, in ms, or slower, shows when its
+/// next shot is ready.
+pub const SLOW_SHOT: u16 = 400;
 /// How many of the player's own spent cases are in the air at once.
 pub const CASES: usize = 3;
 /// The room's clock is taken from the quickest of this many latest
@@ -2016,6 +2019,18 @@ impl Client {
         self.push(|seq| Input::Hand { seq, slot });
         // The speed changes with the weapon: the moves say so.
         self.moving_again(now);
+    }
+
+    /// For a weapon slow to fire again (a bolt to work, a pump), how far
+    /// the next shot is from ready, 0 just after a shot to 1 ready; `None`
+    /// for a quick one, and when it is ready.
+    pub fn next_shot(&self, room: i64) -> Option<f32> {
+        let w = weapons::get(self.weapon());
+        if w.magazine == 0 || w.interval < SLOW_SHOT || room >= self.next_fire {
+            return None;
+        }
+        let left = (self.next_fire - room) as f32 / f32::from(w.interval);
+        Some((1.0 - left).clamp(0.0, 1.0))
     }
 
     /// Raise or lower the scope, on a weapon that has one.

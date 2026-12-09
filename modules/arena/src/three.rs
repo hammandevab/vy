@@ -283,6 +283,22 @@ pub struct Three {
     pub built: usize,
 }
 
+impl Job {
+    /// The map the model is of, if it is of one.
+    fn map(self) -> Option<usize> {
+        match self {
+            Job::Floor(k)
+            | Job::Outskirts(k)
+            | Job::Horizon(k, _)
+            | Job::Marks(k)
+            | Job::Dome(k)
+            | Job::Skirts(k, _)
+            | Job::Look(k, _, _) => Some(k),
+            _ => None,
+        }
+    }
+}
+
 /// Every model the page builds, in the order it builds them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Job {
@@ -484,9 +500,13 @@ impl Three {
     /// other; false when there is nothing left. A look that no solid of
     /// a map has makes no model, and the next is built at once: a map
     /// with few looks is not kept waiting for those of others.
-    pub fn build(&mut self, first: usize) -> Result<bool, VyError> {
+    ///
+    /// Without `others`, only what the map `first` and every map need:
+    /// the models of the other maps wait (they are not drawn while this
+    /// one is played, and building them takes a frame's room from it).
+    pub fn build(&mut self, first: usize, others: bool) -> Result<bool, VyError> {
         loop {
-            match self.build_one(first)? {
+            match self.build_one(first, others)? {
                 Some(Up::Empty) => continue,
                 Some(_) => return Ok(true),
                 None => return Ok(false),
@@ -496,8 +516,10 @@ impl Three {
 
     /// Build the next model, and say what came of it; none when every
     /// model is built.
-    fn build_one(&mut self, first: usize) -> Result<Option<Up>, VyError> {
-        let Some(job) = jobs(first).find(|j| !self.done(*j)) else {
+    fn build_one(&mut self, first: usize, others: bool) -> Result<Option<Up>, VyError> {
+        let Some(job) =
+            jobs(first).find(|j| !self.done(*j) && (others || j.map().is_none_or(|k| k == first)))
+        else {
             return Ok(None);
         };
         let model: Model = match job {
@@ -2379,6 +2401,13 @@ pub fn is_bot(c: &Client, i: usize) -> bool {
 
 #[cfg(test)]
 pub(crate) mod tests {
+
+    /// How many models of maps other than `map` are built.
+    pub(crate) fn other_maps_built(three: &Three, map: usize) -> usize {
+        jobs(map)
+            .filter(|j| j.map().is_some_and(|k| k != map) && three.done(*j))
+            .count()
+    }
     use super::*;
 
     /// The client refuses a mesh whose tint is not within 0 to 2 a

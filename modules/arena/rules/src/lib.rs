@@ -53,6 +53,8 @@ mod tests5;
 mod tests6;
 #[cfg(test)]
 mod tests7;
+#[cfg(test)]
+mod tests8;
 
 use geo::{Body, Ground, Want, M, P};
 use maps::Map;
@@ -100,6 +102,23 @@ pub const LOSS_MAX: u16 = 3_400;
 
 /// Full strength.
 pub const FULL: u8 = 100;
+/// Friendly fire: a shot or a blow takes this part (in hundredths) of
+/// the health and armour it would take from the other team from one's
+/// own team, and a grenade [`TEAM_HARM_NADE`].
+pub const TEAM_HARM: u8 = 33;
+pub const TEAM_HARM_NADE: u8 = 85;
+/// What putting out one of one's own team costs.
+pub const TEAM_KILL_COST: u16 = 300;
+
+/// `hp` taken from one's own team: `part` hundredths of it, and at least
+/// one when there was any.
+pub(crate) fn team_harm(hp: u8, part: u8) -> u8 {
+    if hp == 0 {
+        0
+    } else {
+        ((u16::from(hp) * u16::from(part) / 100) as u8).max(1)
+    }
+}
 
 /// The games a room can play.
 pub mod mode {
@@ -1299,6 +1318,16 @@ impl State {
                 if !f.alive {
                     Self::bare(f);
                 }
+                // A new round: every weapon it kept is loaded and full,
+                // and nothing is being reloaded.
+                for (slot, id) in [(0, f.primary), (1, f.secondary)] {
+                    if id != NONE {
+                        let w = weapons::get(id);
+                        f.mag[slot] = w.magazine;
+                        f.spare[slot] = w.spare;
+                    }
+                }
+                f.reload_end = NEVER;
                 f.alive = true;
                 f.hp = FULL;
                 f.blind = 0;
@@ -1918,7 +1947,7 @@ impl State {
         let mut at_pos = [Body::REST; SLOTS];
         for (j, slot_pos) in at_pos.iter_mut().enumerate() {
             let g = &self.fig[j];
-            if g.present && g.alive && self.foes(i, j) {
+            if g.present && g.alive && j != i {
                 *slot_pos = self.body_at(j, at);
             }
         }
@@ -1951,9 +1980,11 @@ impl State {
             // goes through each with less harm after it (`BODY_PIERCE`).
             let mut hits = [(Frac::ZERO, 0usize, Zone::Chest); SLOTS];
             let mut n = 0;
+            // Friendly fire is on: a shot stops at whoever is in its
+            // way, of either team ([`TEAM_HARM`]).
             for (j, pos) in at_pos.iter().enumerate() {
                 let g = &self.fig[j];
-                if !g.present || !g.alive || !self.foes(i, j) {
+                if !g.present || !g.alive || j == i {
                     continue;
                 }
                 if let Some((t, zone)) = shot::ray_figure(eye, d, pos) {
@@ -1993,6 +2024,11 @@ impl State {
                     (900 * rest / pierce.max(1)) as u16
                 };
                 let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet, left);
+                let (hp, ar) = if self.foes(i, j) {
+                    (hp, ar)
+                } else {
+                    (team_harm(hp, TEAM_HARM), team_harm(ar, TEAM_HARM))
+                };
                 struck[j] += u16::from(hp);
                 armour_off[j] += u16::from(ar);
                 if !reached[j] {
@@ -2050,7 +2086,7 @@ impl State {
             );
             if hp == 0 {
                 self.put_out(j, i, wid, how[j]);
-            } else {
+            } else if self.foes(i, j) {
                 bot::hurt(self, j, i);
             }
         }
@@ -2116,8 +2152,13 @@ impl State {
             g.scoped = false;
         }
         self.rewalk(j);
-        // A figure put out by its own grenade is nobody's.
-        if by != j {
+        // A figure put out by its own grenade is nobody's; one put out by
+        // its own team costs the one who did it a kill and money.
+        if by != j && !self.foes(by, j) {
+            let b = &mut self.fig[by];
+            b.kills = b.kills.saturating_sub(1);
+            b.money = b.money.saturating_sub(TEAM_KILL_COST);
+        } else if by != j {
             let reward = if weapon == nade::AS_WEAPON {
                 nade::REWARD
             } else {

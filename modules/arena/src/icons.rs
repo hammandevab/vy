@@ -161,3 +161,58 @@ pub fn of_how(how: i32) -> impl Iterator<Item = Mark> {
     .filter(move |(bit, _)| how & bit != 0)
     .map(|(_, m)| m)
 }
+
+/// A grenade of kind `kind` (`nade`) standing in `r`: the bursting one
+/// round and dark green with its lever, the blinding one a pale can, the
+/// smoking one a grey-green can with a band.
+pub fn nade(f: &mut Frame, r: Rect, kind: u8) -> Result<(), VyError> {
+    let (cx, w, h) = (r.x + r.w / 2.0, r.w.min(r.h * 0.7), r.h);
+    let edge = Color::rgb(0x1A, 0x1C, 0x1E);
+    // The cap and the lever, on top.
+    let top = r.y + h * 0.18;
+    f.rect(
+        Rect::new(cx - w * 0.18, r.y + h * 0.06, w * 0.36, h * 0.16),
+        1.0,
+        Color::rgb(0x9A, 0x9C, 0xA0),
+    )?;
+    let mut lever = Path::new();
+    lever
+        .move_to(cx + w * 0.16, r.y + h * 0.1)
+        .line_to(cx + w * 0.42, r.y + h * 0.22)
+        .line_to(cx + w * 0.42, r.y + h * 0.5);
+    f.path(&lever, Color::rgb(0x9A, 0x9C, 0xA0), 1.5)?;
+    if kind == 0 {
+        let body = Color::rgb(0x4A, 0x5A, 0x34);
+        let mut p = Path::new();
+        circle(&mut p, cx, top + (h - (top - r.y)) / 2.0, w * 0.42);
+        f.path(&p, body, 0.0)?;
+        f.path(&p, edge, 1.0)?;
+    } else {
+        let body = if kind == 1 {
+            Color::rgb(0xC8, 0xCA, 0xC6)
+        } else {
+            Color::rgb(0x6C, 0x78, 0x66)
+        };
+        let can = Rect::new(cx - w * 0.34, top, w * 0.68, r.y + h - top);
+        f.rect(can, 2.0, body)?;
+        if kind == 2 {
+            f.rect(
+                Rect::new(can.x, can.y + can.h * 0.4, can.w, can.h * 0.18),
+                0.0,
+                Color::rgb(0xD0, 0xC0, 0x50),
+            )?;
+        } else {
+            f.rect(
+                Rect::new(can.x, can.y + can.h * 0.3, can.w, can.h * 0.1),
+                0.0,
+                Color::rgb(0x50, 0x56, 0x5A),
+            )?;
+            f.rect(
+                Rect::new(can.x, can.y + can.h * 0.62, can.w, can.h * 0.1),
+                0.0,
+                Color::rgb(0x50, 0x56, 0x5A),
+            )?;
+        }
+    }
+    Ok(())
+}
