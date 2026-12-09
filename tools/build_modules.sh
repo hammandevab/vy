@@ -8,7 +8,7 @@
 # built too, into target/rooms/<name>.wasm. It is not a page: it lies apart from target/wasm,
 # where everything is a page's module and is checked against the ABI as one. It is built
 # with the module's profile `room` (Arena's builds for speed: on a server what a call costs
-# counts, and the size hardly does), in a target directory of its own.
+# counts, and the size hardly does), under the profile's own folder of the module's target.
 #
 # The bytes are the same in any checkout of the same commit (SPEC-9.7.1, docs/RELEASING.md):
 # - tools/repro_rustc.rs, compiled with plain rustc into target/tools/, is the RUSTC_WRAPPER:

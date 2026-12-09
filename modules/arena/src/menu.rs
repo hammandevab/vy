@@ -30,7 +30,7 @@ const VOLUME_FIRST: i32 = 80;
 
 /// The key the settings are kept under, and the version of their layout.
 const KEPT: &str = "arena";
-const KEPT_VERSION: u8 = 2;
+const KEPT_VERSION: u8 = 3;
 
 /// What the player did in a menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -347,6 +347,7 @@ impl Menu {
             self.maps[1].selected as u8,
             self.bots.selected as u8,
             u8::from(self.takeover.checked),
+            self.maps[2].selected as u8,
         ];
         let name = self.name.text().as_bytes();
         b.push(name.len().min(48) as u8);
@@ -363,20 +364,25 @@ impl Menu {
         let b = &b[..n.min(64)];
         // What was kept in the first layout is taken up but the map: the
         // maps were counted otherwise then.
+        // The second layout had no map for the last one standing.
         let name_at = match b.first() {
             Some(1) if b.len() >= 8 => 7,
-            Some(&KEPT_VERSION) if b.len() >= 10 => 9,
+            Some(2) if b.len() >= 10 => 9,
+            Some(&KEPT_VERSION) if b.len() >= 11 => 10,
             _ => return,
         };
         self.sense.set_value(i32::from(b[1]).clamp(1, 100));
         self.volume.set_value(i32::from(b[2]).clamp(0, 100));
         self.invert.checked = b[3] != 0;
         self.mode.selected = usize::from(b[4]).min(GAMES.len() - 1);
-        if name_at == 9 {
+        if name_at >= 9 {
             self.maps[0].selected = usize::from(b[5]).min(self.maps[0].len() - 1);
             self.maps[1].selected = usize::from(b[6]).min(self.maps[1].len() - 1);
             self.bots.selected = usize::from(b[7]).min(3);
             self.takeover.checked = b[8] != 0;
+            if name_at == 10 {
+                self.maps[2].selected = usize::from(b[9]).min(self.maps[2].len() - 1);
+            }
         } else {
             self.bots.selected = usize::from(b[6]).min(3);
         }
@@ -514,7 +520,9 @@ impl Menu {
                 self.mode.event(ui, p.mode, t);
                 self.maps[game].event(ui, p.map, t);
                 self.bots.event(ui, p.bots, t);
-                self.takeover.event(ui, p.takeover, t);
+                if game_of(game) != mode::LAST {
+                    self.takeover.event(ui, p.takeover, t);
+                }
                 if self.play.event(ui, p.play, t).activated() {
                     act = Act::Play;
                 }
@@ -533,7 +541,9 @@ impl Menu {
                     self.mode.event(ui, p.mode, t);
                     self.maps[game].event(ui, p.map, t);
                     self.bots.event(ui, p.bots, t);
-                    self.takeover.event(ui, p.takeover, t);
+                    if game_of(game) != mode::LAST {
+                        self.takeover.event(ui, p.takeover, t);
+                    }
                     if self.apply.event(ui, p.apply, t).activated() {
                         act = Act::SetUp;
                     }
@@ -654,7 +664,9 @@ impl Menu {
                 self.maps[game].draw(f, p.map, t, &maps)?;
                 label(f, Rect::new(p.bots.x, p.bots.y - 22.0, 0.0, 0.0), "Bottar")?;
                 self.bots.draw(f, p.bots, t, &bots)?;
-                self.takeover.draw(f, p.takeover, t, take)?;
+                if game_of(game) != mode::LAST {
+                    self.takeover.draw(f, p.takeover, t, take)?;
+                }
                 self.room.draw(f, p.room, t, "Gå med eller skapa")?;
             }
             Shown::Pause { host } => {
@@ -683,7 +695,9 @@ impl Menu {
                     self.mode.draw(f, p.mode, t, &games)?;
                     self.maps[game].draw(f, p.map, t, &maps)?;
                     self.bots.draw(f, p.bots, t, &bots)?;
-                    self.takeover.draw(f, p.takeover, t, take)?;
+                    if game_of(game) != mode::LAST {
+                        self.takeover.draw(f, p.takeover, t, take)?;
+                    }
                     self.apply.draw(f, p.apply, t, "Byt (ny match)")?;
                 } else {
                     let lines = [
@@ -706,7 +720,11 @@ impl Menu {
                         ),
                         format!(
                             "Ta över bottar: {}",
-                            if plays.takeover { "ja" } else { "nej" }
+                            if plays.takeover && plays.mode != mode::LAST {
+                                "ja"
+                            } else {
+                                "nej"
+                            }
                         ),
                         String::from("Värden bestämmer."),
                     ];

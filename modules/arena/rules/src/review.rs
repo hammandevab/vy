@@ -2743,3 +2743,899 @@ fn review_0057_one_put_out_through_another_is_told_last() {
     );
     assert_ne!(out::how(outs[1].at.2) & out::BODY, 0);
 }
+
+// ---- Review 0058 (docs/reviews/0058-arena-7.md) ----
+
+/// The map of the last one standing.
+fn review_0058_byn() -> u8 {
+    maps::MAPS
+        .iter()
+        .position(|m| m.name == "Byn")
+        .expect("Byn") as u8
+}
+
+/// A room of the last one standing on Byn with one person and bots, at
+/// `level`, filling it: the game on.
+fn review_0058_room(seed: u64, level: u8) -> (State, usize) {
+    let mut s = State::new();
+    s.open(seed);
+    let me = s
+        .join_with(
+            b"Prov",
+            Some(Setup {
+                mode: mode::LAST,
+                map: review_0058_byn(),
+                bots: level,
+                fill: true,
+                takeover: false,
+            }),
+        )
+        .unwrap();
+    s.advance(FREEZE + 1);
+    assert_eq!(s.phase, Phase::Play);
+    (s, me)
+}
+
+/// Numbers from a number, for the trials.
+struct Review0058Dice(u64);
+
+impl Review0058Dice {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        mix(self.0)
+    }
+    /// From `-n` to `n`.
+    fn within(&mut self, n: i64) -> i64 {
+        (self.next() % (2 * n as u64 + 1)) as i64 - n
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// The engine and the definition agree where everyone is on their own:
+/// a player who walks, jumps, takes up what lies, drops it, changes
+/// hands, reloads, fires and throws, among bots that go by the ways, with
+/// the ring harming and games ending and beginning; through `advance`
+/// and through one `tick` a millisecond the room is the same, field for
+/// field. (The author's tests hold the two together only in the games of
+/// two teams.)
+#[test]
+fn review_0058_the_engine_and_the_definition_agree_where_everyone_is_on_their_own() {
+    let (mut games, mut picked, mut storm_outs) = (0u32, 0u32, 0u32);
+    for seed in 0..3u64 {
+        let (mut fast, me) = review_0058_room(seed + 70, (seed % 3) as u8);
+        let mut slow = fast.clone();
+        let mut dice = Review0058Dice(seed ^ 0x58);
+        let mut seq = 0u16;
+        let mut now = fast.t;
+        let mut seen = fast.hap_seq;
+        while now < fast.t.max(1) + 200_000 && now < 420_000 {
+            now += 1 + dice.below(160) as i64;
+            fast.advance(now);
+            slow.advance_by_ticks(now);
+            assert_eq!(fast, slow, "seed {seed} at {now}");
+            while seen != fast.hap_seq {
+                let h = fast.haps[seen as usize % HAPS];
+                seen = seen.wrapping_add(1);
+                games += u32::from(h.kind == hap::ROUND);
+                storm_outs += u32::from(h.kind == hap::OUT && h.c == weapons::STORM);
+            }
+            // Now and then the player is set down by a weapon, and kept
+            // alive for a while: the same in both.
+            let near = fast.drops.iter().find(|d| d.lies()).copied();
+            let put = dice.below(30) == 0;
+            for s in [&mut fast, &mut slow] {
+                if s.fig[me].alive && s.phase == Phase::Play {
+                    if now < 150_000 {
+                        s.fig[me].hp = FULL;
+                    }
+                    if let (true, Some(d)) = (put, near) {
+                        s.place_on(me, (d.p.0, d.p.1), d.p.2, 0);
+                    }
+                }
+            }
+            seq = seq.wrapping_add(1);
+            let input = match dice.below(16) {
+                0..=3 => Input::Move {
+                    seq,
+                    t: now - dice.below(250) as i64,
+                    dir: dice.below(256) as u8,
+                    moving: dice.below(5) != 0,
+                    walking: dice.below(6) == 0,
+                    duck: dice.below(5) == 0,
+                    jump: dice.below(4) == 0,
+                },
+                4..=7 => Input::Shot {
+                    seq,
+                    t: now - dice.below(250) as i64,
+                    yaw: dice.below(65_536) as u16,
+                    pitch: dice.within(3_000) as i16,
+                    force: dice.below(256) as u8,
+                },
+                8 => Input::Reload { seq },
+                9 | 10 => Input::Hand {
+                    seq,
+                    slot: dice.below(6) as u8,
+                },
+                11 => Input::Drop { seq },
+                12 => Input::Buy {
+                    seq,
+                    item: weapons::RIFLE,
+                },
+                13 => Input::Take {
+                    seq,
+                    slot: dice.below(SLOTS as u64) as u8,
+                },
+                _ => Input::Pick {
+                    seq,
+                    id: fast.drop_for(me).unwrap_or(0),
+                },
+            };
+            if matches!(input, Input::Pick { id, .. } if id != 0) {
+                picked += 1;
+            }
+            fast.input(me, input);
+            slow.input(me, input);
+            let aim = Input::Aim {
+                yaw: dice.below(65_536) as u16,
+                pitch: dice.within(2_000) as i16,
+            };
+            fast.input(me, aim);
+            slow.input(me, aim);
+        }
+        assert_eq!(fast, slow, "seed {seed} at the end");
+    }
+    println!("{games} games, {picked} picks, {storm_outs} put out by the ring");
+    assert!(games >= 3, "{games} games");
+    assert!(picked >= 5, "{picked} picks");
+}
+
+/// Finding 1. Where everyone is on their own the figures still have the
+/// teams of their places (`seat`: `i % 2`), and `next_event` still says
+/// that a team put out between two ticks ends the round at the next. So
+/// once every figure of the even places, or of the odd, is out while two
+/// or more of the others stand, every millisecond is a tick until the
+/// game ends: in bot games on Byn that is 38–79 s of 400 (three seeds of
+/// four), and it costs a call up to an eighth of its fuel. Nothing is due
+/// here before the ring's next beat.
+#[test]
+fn review_0058_a_game_alone_does_not_tick_every_millisecond_when_one_half_of_the_places_is_out() {
+    let (mut s, me) = review_0058_room(3, 1);
+    // Three of the even places stand, every odd place is out.
+    let even: Vec<usize> = (0..SLOTS).filter(|&j| j % 2 == 0).collect();
+    for j in 0..SLOTS {
+        let f = &mut s.fig[j];
+        f.trigger = false;
+        f.mind.think_at = s.t + 5_000;
+        if j % 2 == 1 || (j != me && !even[..3].contains(&j)) {
+            f.alive = false;
+            f.hp = 0;
+        }
+    }
+    for j in 0..SLOTS {
+        if s.fig[j].alive {
+            s.fig[j].want = Want::NOTHING;
+            s.rewalk(j);
+        }
+    }
+    let up = s.fig.iter().filter(|f| f.present && f.alive).count();
+    assert!(up >= 2, "{up} stand");
+    let t = s.t;
+    let beat = s.storm_at;
+    assert!(beat > t + 1);
+    assert_eq!(
+        s.next_event(),
+        beat.min(s.fig.iter().map(|f| f.run_end).min().unwrap()),
+        "nothing is due before the ring's beat"
+    );
+}
+
+/// Where the figures wake: one who comes in while the game is being
+/// dealt (in the freeze) is set down at `wake[(i·7) % 16]`, not at a
+/// place the deal left free, and can stand where another stands.
+#[test]
+fn review_0058_one_who_comes_in_as_the_game_is_dealt_wakes_apart_from_the_others() {
+    let mut met = Vec::new();
+    for seed in 0..12u64 {
+        let mut s = State::new();
+        s.open(seed);
+        s.join_with(
+            b"Ett",
+            Some(Setup {
+                mode: mode::LAST,
+                map: review_0058_byn(),
+                bots: 1,
+                fill: true,
+                takeover: false,
+            }),
+        )
+        .unwrap();
+        s.advance(1_000);
+        assert_eq!(s.phase, Phase::Freeze);
+        let new = s.join(b"Tva").unwrap();
+        let p = s.fig[new].pos(s.t);
+        let nearest = (0..SLOTS)
+            .filter(|&j| j != new && s.fig[j].present && s.fig[j].alive)
+            .map(|j| geo::dist2(p, s.fig[j].pos(s.t)))
+            .min()
+            .unwrap();
+        if nearest < i64::from(20 * M).pow(2) {
+            met.push((seed, geo::isqrt(nearest) / i64::from(M)));
+        }
+    }
+    assert!(
+        met.is_empty(),
+        "(seed, metres to the nearest other) where the newcomer woke near another: {met:?}"
+    );
+}
+
+/// How many woke: one who comes in while the game is being dealt takes
+/// the place of a bot that had woken, and is counted again.
+#[test]
+fn review_0058_one_who_comes_in_as_the_game_is_dealt_is_counted_once() {
+    let mut s = State::new();
+    s.open(4);
+    s.join_with(
+        b"Ett",
+        Some(Setup {
+            mode: mode::LAST,
+            map: review_0058_byn(),
+            bots: 1,
+            fill: true,
+            takeover: false,
+        }),
+    )
+    .unwrap();
+    s.advance(1_000);
+    assert_eq!(s.phase, Phase::Freeze);
+    assert_eq!(usize::from(s.woke), SLOTS);
+    s.join(b"Tva").unwrap();
+    s.join(b"Tre").unwrap();
+    let alive = s.fig.iter().filter(|f| f.present && f.alive).count();
+    assert_eq!(usize::from(s.woke), alive, "woke, against those who stand");
+}
+
+/// A room of people only: one plays alone, and a second comes in while
+/// the game is on. The game of one does not end until the ring has put
+/// the first out, more than five minutes after it began, and the second
+/// watches all that time. (In the games of two teams the second waits
+/// for the round, at most its time.)
+#[test]
+fn review_0058_one_who_comes_into_a_game_of_one_does_not_wait_for_the_ring() {
+    let mut s = State::new();
+    s.open(6);
+    let first = s
+        .join_with(
+            b"Ett",
+            Some(Setup {
+                mode: mode::LAST,
+                map: review_0058_byn(),
+                bots: 1,
+                fill: false,
+                takeover: false,
+            }),
+        )
+        .unwrap();
+    s.advance(FREEZE + 10_000);
+    assert_eq!(s.phase, Phase::Play);
+    assert_eq!(s.woke, 1);
+    let came = s.t;
+    let second = s.join(b"Tva").unwrap();
+    assert!(!s.fig[second].alive);
+    let mut t = s.t;
+    while !s.fig[second].alive && t < came + 600_000 {
+        t += 1_000;
+        s.advance(t);
+        // The first keeps out of harm's way: it stands in the ring's
+        // middle.
+        if s.fig[first].alive && s.phase == Phase::Play {
+            let (c, _) = s.storm.ring(s.t);
+            if geo::dist2(s.fig[first].pos(s.t), c) > i64::from(3 * M).pow(2) {
+                s.place(first, c, 0);
+            }
+        }
+    }
+    let waited = (t - came) / 1_000;
+    assert!(
+        waited <= ROUND_TIME / 1_000 + 30,
+        "the second waited {waited} s to play"
+    );
+}
+
+/// A vest is taken by one whose vest is worn, not only by one who has
+/// none, as `docs/EXEMPEL.md` and the notes say: `wants_gear` asks for
+/// less than 100 or no helmet. (Green: what the rules do.)
+#[test]
+fn review_0058_a_worn_vest_is_taken_for_a_whole_one() {
+    let (mut s, me) = review_0058_room(8, 1);
+    s.drops = [drops::Drop::NONE; drops::DROPS];
+    let b = s.fig[me].body(s.t);
+    s.fig[me].armour = 60;
+    s.fig[me].helmet = true;
+    s.drop_seq += 1;
+    let id = s.drop_seq;
+    s.drops[0] = drops::Drop {
+        id,
+        weapon: weapons::gear::VEST_HELMET,
+        mag: 0,
+        spare: 0,
+        by: NOBODY,
+        t: s.t,
+        p: (b.p.0, b.p.1, b.z),
+    };
+    assert_eq!(s.drop_for(me), Some(id));
+    s.pick(me, id);
+    assert_eq!(s.fig[me].armour, 100, "the worn vest is made whole");
+    assert!(!s.drops[0].lies());
+}
+
+/// Lines of sight where the index has its edges: along the borders of
+/// its squares and exactly on their corners, starting and ending past
+/// the floor (also far past it, beyond what an `i64` product of the
+/// floor's lengths holds in 31 bits), of no length, straight up, and
+/// across the whole floor from outside to outside; on every map, as
+/// asking every solid says.
+#[test]
+fn review_0058_lines_on_the_index_s_edges_and_past_the_floor_see_as_every_solid_says() {
+    let mut dice = Review0058Dice(0x0058_0001);
+    let mut checked = 0u32;
+    for k in 0..maps::MAPS.len() as u8 {
+        let map = maps::get(k);
+        let g = map.ground();
+        let (hx, hy) = (i64::from(map.hx), i64::from(map.hy));
+        let cell = i64::from(geo::CELL);
+        let edge_x = |dice: &mut Review0058Dice| {
+            let n = 2 * hx / cell + 1;
+            -hx + dice.below(n as u64 + 2) as i64 * cell - cell + dice.within(1)
+        };
+        let edge_y = |dice: &mut Review0058Dice| {
+            let n = 2 * hy / cell + 1;
+            -hy + dice.below(n as u64 + 2) as i64 * cell - cell + dice.within(1)
+        };
+        let z = |dice: &mut Review0058Dice| dice.below(12 * M as u64) as i64;
+        let mut check = |a: geo_v::V, b: geo_v::V| {
+            assert_eq!(
+                shot::clear(&g, a, b),
+                shot::clear_by_all(&g, a, b),
+                "{} {a:?} {b:?}",
+                map.name
+            );
+            checked += 1;
+        };
+        for _ in 0..3_000 {
+            // Both ends on borders of squares, along a border, and on a
+            // corner.
+            let a = (edge_x(&mut dice), edge_y(&mut dice), z(&mut dice));
+            let b = (edge_x(&mut dice), edge_y(&mut dice), z(&mut dice));
+            check(a, b);
+            check(a, (a.0, b.1, b.2));
+            check(a, (b.0, a.1, b.2));
+            // Of no length, and straight up.
+            check(a, a);
+            check(a, (a.0, a.1, a.2 + 9 * i64::from(M)));
+            // From far outside to far outside, across the floor.
+            let far = 30 * i64::from(M);
+            let c = (
+                -hx - far + dice.within(far),
+                dice.within(hy + far),
+                z(&mut dice),
+            );
+            let e = (
+                hx + far + dice.within(far),
+                dice.within(hy + far),
+                z(&mut dice),
+            );
+            check(c, e);
+            check((c.1, c.0, c.2), (e.1, e.0, e.2));
+            // Very far: the long way round of the index.
+            let huge = 1i64 << 34;
+            let h = (dice.within(huge), dice.within(huge), z(&mut dice));
+            check(a, h);
+            check(h, (-h.0, -h.1, h.2));
+        }
+    }
+    assert!(checked > 100_000);
+}
+
+/// The path of a point, for the review's lines.
+mod geo_v {
+    pub type V = (i64, i64, i64);
+}
+
+/// Shots where the index has its edges: from past the floor inwards and
+/// outwards, along the axes on the borders of the squares, straight up
+/// and down, and of every reach up to farther than any map; on every
+/// map, crossing what asking every solid crossed, in the same order.
+#[test]
+fn review_0058_shots_on_the_index_s_edges_and_past_the_floor_cross_as_every_solid_says() {
+    let mut dice = Review0058Dice(0x0058_0002);
+    for k in 0..maps::MAPS.len() as u8 {
+        let map = maps::get(k);
+        let g = map.ground();
+        let (hx, hy) = (i64::from(map.hx), i64::from(map.hy));
+        let cell = i64::from(geo::CELL);
+        for _ in 0..2_500 {
+            let on_edge = dice.below(2) == 0;
+            let o = if on_edge {
+                (
+                    -hx + dice.below((2 * hx / cell + 1) as u64) as i64 * cell,
+                    -hy + dice.below((2 * hy / cell + 1) as u64) as i64 * cell,
+                    dice.below(10 * M as u64) as i64,
+                )
+            } else {
+                // Past the floor, up to twenty metres.
+                let far = 20 * i64::from(M);
+                let side = dice.below(4);
+                let along = |dice: &mut Review0058Dice, h: i64| dice.within(h + far);
+                match side {
+                    0 => (
+                        -hx - dice.below(far as u64) as i64,
+                        along(&mut dice, hy),
+                        M as i64,
+                    ),
+                    1 => (
+                        hx + dice.below(far as u64) as i64,
+                        along(&mut dice, hy),
+                        M as i64,
+                    ),
+                    2 => (
+                        along(&mut dice, hx),
+                        -hy - dice.below(far as u64) as i64,
+                        M as i64,
+                    ),
+                    _ => (
+                        along(&mut dice, hx),
+                        hy + dice.below(far as u64) as i64,
+                        M as i64,
+                    ),
+                }
+            };
+            let one = trig::ONE;
+            let d = match dice.below(6) {
+                0 => (one, 0, 0),
+                1 => (-one, 0, 0),
+                2 => (0, one, 0),
+                3 => (0, -one, 0),
+                4 => (0, 0, if dice.below(2) == 0 { one } else { -one }),
+                _ => {
+                    let (fx, fy) = trig::flat(dice.below(65_536) as u16);
+                    (fx, fy, dice.within(i64::from(one) / 2) as i32)
+                }
+            };
+            let reach = [
+                1,
+                i64::from(M) / 3,
+                dice.below(200 * M as u64) as i64 + 1,
+                1_000 * i64::from(M),
+            ][dice.below(4) as usize];
+            let (a, b) = (
+                shot::crossings(&g, o, d, reach),
+                shot::crossings_by_all(&g, o, d, reach),
+            );
+            assert_eq!(
+                format!("{a:?}"),
+                format!("{b:?}"),
+                "{} {o:?} {d:?} {reach}",
+                map.name
+            );
+        }
+    }
+}
+
+/// A ground of more solids than the set of a shot's solids holds (1 024)
+/// asks them all, and shots and lines of sight on it are what asking all
+/// says; its index is that of the tests.
+#[test]
+fn review_0058_a_ground_of_more_solids_than_the_set_holds_asks_them_all() {
+    let mut dice = Review0058Dice(0x0058_0003);
+    let (hx, hy) = (60 * M, 60 * M);
+    let mut solids = Vec::new();
+    for _ in 0..1_100 {
+        let (x, y) = (
+            dice.within(i64::from(hx)) as i32,
+            dice.within(i64::from(hy)) as i32,
+        );
+        let (w, d) = (
+            (dice.below(2 * M as u64) as i32 + M / 10),
+            (dice.below(2 * M as u64) as i32 + M / 10),
+        );
+        let z0 = dice.below(3 * M as u64) as i32;
+        solids.push(Solid {
+            x0: x,
+            y0: y,
+            x1: x + w,
+            y1: y + d,
+            z0,
+            z1: z0 + M / 2 + dice.below(3 * M as u64) as i32,
+            look: maps::look::CRATE,
+        });
+    }
+    let solids: &'static [Solid] = Box::leak(solids.into_boxed_slice());
+    let index: &'static geo::Index = Box::leak(Box::new(geo::index(solids, hx, hy)));
+    let g = Ground {
+        index: Some(index),
+        ..Ground::plain(solids, hx, hy)
+    };
+    assert!(
+        g.set_along((0, 0), (M as i64, 0)).is_none(),
+        "too many for the set"
+    );
+    let mut crossed = 0;
+    for _ in 0..2_000 {
+        let o = (
+            dice.within(i64::from(hx)),
+            dice.within(i64::from(hy)),
+            dice.below(4 * M as u64) as i64,
+        );
+        let (fx, fy) = trig::flat(dice.below(65_536) as u16);
+        let d = (fx, fy, dice.within(i64::from(trig::ONE) / 4) as i32);
+        let reach = dice.below(120 * M as u64) as i64 + 1;
+        let (a, b) = (
+            shot::crossings(&g, o, d, reach),
+            shot::crossings_by_all(&g, o, d, reach),
+        );
+        assert_eq!(format!("{a:?}"), format!("{b:?}"), "{o:?} {d:?}");
+        crossed += usize::from(a.n > 0);
+        let e = (
+            dice.within(i64::from(hx)),
+            dice.within(i64::from(hy)),
+            dice.below(4 * M as u64) as i64,
+        );
+        assert_eq!(
+            shot::clear(&g, o, e),
+            shot::clear_by_all(&g, o, e),
+            "{o:?} {e:?}"
+        );
+    }
+    assert!(crossed > 500, "{crossed}");
+}
+
+/// The index finds a solid only near a square of the floor: one wholly
+/// more than two metres past the floor's edge is in no list. Every
+/// map's solids are within that (Byn's wall stands just inside it, from
+/// two metres out to the edge), so no answer changes; a map with a solid
+/// further out would see through it.
+#[test]
+fn review_0058_every_solid_of_every_map_is_near_a_square_of_its_index() {
+    for map in maps::MAPS.iter() {
+        let reach = 2 * M;
+        for (k, s) in map.solids.iter().enumerate() {
+            assert!(
+                s.x1 > -map.hx - reach
+                    && s.x0 < map.hx + reach
+                    && s.y1 > -map.hy - reach
+                    && s.y0 < map.hy + reach,
+                "{}: solid {k} {s:?} lies further than two metres past the floor",
+                map.name
+            );
+        }
+    }
+}
+
+/// Runs at every pace up to several times a figure's quickest, from
+/// places on and beside the borders of the index's squares, at the
+/// floor's edges, on the ground, on what stands there and falling as
+/// fast as anything falls: the few solids a run asks find what asking
+/// all those near its place found.
+#[test]
+fn review_0058_runs_at_any_pace_and_on_the_index_s_edges_find_what_asking_all_found() {
+    let mut dice = Review0058Dice(0x0058_0004);
+    for k in 0..maps::MAPS.len() as u8 {
+        let map = maps::get(k);
+        let g = map.ground();
+        let cell = i64::from(geo::CELL);
+        let (hx, hy) = (i64::from(map.hx), i64::from(map.hy));
+        let mut moving = 0;
+        for _ in 0..15_000 {
+            let p = match dice.below(3) {
+                // On a border of a square, or a unit beside it.
+                0 => (
+                    (-hx + dice.below((2 * hx / cell + 1) as u64) as i64 * cell + dice.within(1))
+                        .clamp(-hx + i64::from(FIGURE), hx - i64::from(FIGURE))
+                        as i32,
+                    (-hy + dice.below((2 * hy / cell + 1) as u64) as i64 * cell + dice.within(1))
+                        .clamp(-hy + i64::from(FIGURE), hy - i64::from(FIGURE))
+                        as i32,
+                ),
+                // At the floor's edge.
+                1 => (
+                    if dice.below(2) == 0 {
+                        (hx - i64::from(FIGURE)) as i32
+                    } else {
+                        (-hx + i64::from(FIGURE)) as i32
+                    },
+                    dice.within(hy - i64::from(FIGURE)) as i32,
+                ),
+                _ => (
+                    dice.within(hx - i64::from(FIGURE)) as i32,
+                    dice.within(hy - i64::from(FIGURE)) as i32,
+                ),
+            };
+            let mut b = g.stand(p, dice.below(10 * M as u64) as i32);
+            if !g.fits(b.p, b.z, b.height()) {
+                continue;
+            }
+            if dice.below(3) == 0 {
+                b.air = true;
+                b.vz = [geo::FASTEST_FALL, JUMP, dice.within(800) as i32][dice.below(3) as usize];
+                b.beat = 1 + dice.below(u64::from(geo::BEAT)) as u8;
+                b.z += dice.below(2 * M as u64) as i32;
+            }
+            b.ducked = dice.below(4) == 0 && g.fits(b.p, b.z, geo::DUCK);
+            let pace = [400, 1_200, 3_000][dice.below(3) as usize];
+            let d =
+                |dice: &mut Review0058Dice| (dice.within(pace) as i32, dice.within(pace) as i32);
+            let w = Want {
+                d: [d(&mut dice), d(&mut dice)],
+                duck: dice.below(4) == 0,
+            };
+            let (a, c) = (g.run_with(&b, &w, true), g.run_with(&b, &w, false));
+            assert_eq!(
+                (a.s, a.vz, a.n),
+                (c.s, c.vz, c.n),
+                "{} {b:?} {w:?}",
+                map.name
+            );
+            moving += usize::from(a.s != (0, 0));
+        }
+        assert!(moving > 3_000, "{}: {moving}", map.name);
+    }
+}
+
+/// The fine index answers as the other for places far past the floor's
+/// edge (twenty metres, where the author's test goes two) and on the
+/// borders of its own three-metre squares.
+#[test]
+fn review_0058_the_fine_index_answers_as_the_other_far_past_the_edge_and_on_its_borders() {
+    let mut dice = Review0058Dice(0x0058_0005);
+    for k in 0..maps::MAPS.len() as u8 {
+        let map = maps::get(k);
+        let coarse = Ground {
+            fine: None,
+            ..map.ground()
+        };
+        let fine = Ground {
+            fine: Some(geo::fine(map.solids, map.hx, map.hy)),
+            ..coarse
+        };
+        let (hx, hy) = (i64::from(map.hx), i64::from(map.hy));
+        let f = i64::from(geo::FINE);
+        for _ in 0..20_000 {
+            let q = if dice.below(2) == 0 {
+                (
+                    dice.within(hx + 20 * i64::from(M)) as i32,
+                    dice.within(hy + 20 * i64::from(M)) as i32,
+                )
+            } else {
+                (
+                    (-hx + dice.below((2 * hx / f + 2) as u64) as i64 * f + dice.within(1)) as i32,
+                    (-hy + dice.below((2 * hy / f + 2) as u64) as i64 * f + dice.within(1)) as i32,
+                )
+            };
+            let z = dice.below(12 * M as u64) as i32;
+            assert_eq!(
+                fine.support(q, z),
+                coarse.support(q, z),
+                "{} {q:?} {z}",
+                map.name
+            );
+            for h in [geo::STAND, geo::DUCK] {
+                assert_eq!(
+                    fine.fits(q, z, h),
+                    coarse.fits(q, z, h),
+                    "{} {q:?} {z}",
+                    map.name
+                );
+            }
+        }
+    }
+}
+
+/// Grenades thrown hard from near the floor's edges and from the borders
+/// of the index's squares fly, bounce and come to lie as asking every
+/// solid had them.
+#[test]
+fn review_0058_grenades_from_the_edges_fly_as_asking_every_solid_had_them() {
+    let mut dice = Review0058Dice(0x0058_0006);
+    for k in 0..maps::MAPS.len() as u8 {
+        let map = maps::get(k);
+        let g = map.ground();
+        let plain = Ground { index: None, ..g };
+        let cell = i64::from(geo::CELL);
+        let (hx, hy) = (i64::from(map.hx), i64::from(map.hy));
+        for _ in 0..250 {
+            let p0 = if dice.below(2) == 0 {
+                (
+                    (-hx + dice.below((2 * hx / cell + 1) as u64) as i64 * cell) as i32,
+                    (-hy + dice.below((2 * hy / cell + 1) as u64) as i64 * cell) as i32,
+                    (dice.below(8 * M as u64) + M as u64 / 4) as i32,
+                )
+            } else {
+                (
+                    (if dice.below(2) == 0 { hx } else { -hx } - dice.within(M as i64)) as i32,
+                    dice.within(hy) as i32,
+                    (dice.below(8 * M as u64) + M as u64 / 4) as i32,
+                )
+            };
+            let v0 = (
+                dice.within(3_000) as i32,
+                dice.within(3_000) as i32,
+                dice.within(1_500) as i32,
+            );
+            let (mut p, mut v, mut q, mut w) = (p0, v0, p0, v0);
+            for beat in 0..400 {
+                let a = nade::step(&g, &mut p, &mut v);
+                let b = nade::step(&plain, &mut q, &mut w);
+                assert_eq!(
+                    (a, p, v),
+                    (b, q, w),
+                    "{} beat {beat} from {p0:?} {v0:?}",
+                    map.name
+                );
+                if a {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// The ring for any chance: each ring lies inside the one before and
+/// inside the map, the ring closing between them lies between them at
+/// every moment, and the last is none.
+#[test]
+fn review_0058_the_ring_stays_inside_the_ring_before_and_the_map_for_any_chance() {
+    let half = maps::get(review_0058_byn()).hx;
+    let mut dice = Review0058Dice(0x0058_0007);
+    for n in 0..20_000u64 {
+        let chance = if n < 1_000 { n } else { dice.next() };
+        let p = storm::Storm::plan(0, half, chance);
+        for k in 0..storm::PHASES {
+            let (a, b) = (p.c[k], p.c[k + 1]);
+            let gap = geo::isqrt(geo::dist2(a, b));
+            assert!(
+                gap + i64::from(storm::RADIUS[k + 1]) <= i64::from(storm::RADIUS[k]),
+                "{chance}: ring {} not inside ring {k}",
+                k + 1
+            );
+            if k > 0 {
+                assert!(
+                    i64::from(b.0.abs().max(b.1.abs())) + i64::from(storm::RADIUS[k + 1])
+                        <= i64::from(half),
+                    "{chance}: ring {} past the map",
+                    k + 1
+                );
+            }
+        }
+        if n < 200 {
+            let mut t = 0;
+            while t < 330_000 {
+                let (c, r) = p.ring(t);
+                let (nc, nr) = p.next(t);
+                assert!(r >= nr, "{chance} at {t}");
+                assert!(
+                    geo::isqrt(geo::dist2(c, nc)) + i64::from(nr) <= i64::from(r) + 2,
+                    "{chance} at {t}: the next ring is not inside the ring"
+                );
+                t += 173;
+            }
+            assert_eq!(p.ring(400_000).1, 0);
+        }
+    }
+}
+
+/// Finding 5. Every place where something lies when a game begins is got
+/// to on foot from the place of the ways nearest it, as a bot goes there:
+/// from that place it walks straight to it. Loot 7, on the crate in the
+/// house by the east road (62.8, 36.6), has its nearest place outside the
+/// house, behind the wall (63.0, 39.0).
+#[test]
+fn review_0058_the_bots_get_to_every_place_where_something_lies() {
+    let k = review_0058_byn();
+    let map = maps::get(k);
+    let g = map.ground();
+    let w = ways::of(k);
+    let mut missed = Vec::new();
+    for (i, c) in map.loot.iter().enumerate() {
+        let at = w.nearest((c.at.0, c.at.1), c.at.2).unwrap();
+        let from = w.at[at];
+        let far = geo::isqrt(geo::dist2((from.0, from.1), (c.at.0, c.at.1))) / i64::from(M / 10);
+        // The bot walks the last stretch straight, within reach of it.
+        let to = (c.at.0, c.at.1, c.at.2);
+        let got = ways::walks(&g, from, to) || {
+            let d = (to.0 - from.0, to.1 - from.1);
+            let s = geo::step_towards(d, 320);
+            let want = Want {
+                d: [s, s],
+                duck: false,
+            };
+            let start = g.stand((from.0, from.1), from.2);
+            (1..40).any(|k| {
+                let b = g.walk(start, &want, k * 50);
+                drops::within(
+                    b.p,
+                    b.z,
+                    &drops::Drop {
+                        p: to,
+                        ..drops::Drop::NONE
+                    },
+                )
+            })
+        };
+        if !got {
+            missed.push((i, c.at, far));
+        }
+    }
+    assert!(
+        missed.is_empty(),
+        "(loot, where, tenths of a metre from its place): {missed:?}"
+    );
+}
+
+/// Finding 5, as a bot plays it: a bot with nothing but its knife at the
+/// place of the ways nearest loot 7, the only thing lying on the map,
+/// and nobody near. Half a minute later it stands against the outside of
+/// the wall behind the crate, without the rifle.
+#[test]
+fn review_0058_a_bot_gets_the_rifle_on_the_crate_in_the_house_by_the_east_road() {
+    let k = review_0058_byn();
+    let map = maps::get(k);
+    let w = ways::of(k);
+    let c = map.loot[7];
+    let (mut s, me) = review_0058_room(1, 1);
+    let bot = (0..SLOTS).find(|&j| j != me && s.fig[j].bot).unwrap();
+    for j in 0..SLOTS {
+        if j != bot && j != me {
+            s.fig[j].alive = false;
+        }
+    }
+    s.place(me, (-60 * M, -60 * M), 0);
+    s.drops = [drops::Drop::NONE; drops::DROPS];
+    s.drop_seq += 1;
+    s.drops[0] = drops::Drop {
+        id: s.drop_seq,
+        weapon: weapons::RIFLE,
+        mag: 30,
+        spare: 90,
+        by: NOBODY,
+        t: s.t,
+        p: c.at,
+    };
+    let start = w.at[w.nearest((c.at.0, c.at.1), c.at.2).unwrap()];
+    s.place_on(bot, (start.0, start.1), start.2, 0);
+    s.fig[bot].mind.think_at = s.t + 1;
+    s.advance(s.t + 30_000);
+    let p = s.fig[bot].pos(s.t);
+    assert_eq!(
+        s.fig[bot].primary,
+        weapons::RIFLE,
+        "the bot stands at ({:.1}, {:.1})",
+        f64::from(p.0) / f64::from(M),
+        f64::from(p.1) / f64::from(M)
+    );
+}
+
+/// Finding 7. The table where everyone is on their own has a column of
+/// wins ("segrar"), "how many games of this room each has won"
+/// (`table_alone`). A win is counted in `mvps`, but every game is a
+/// match of its own and `start_match` sets `mvps` to 0: in the next game
+/// the winner of the last has none, and the column is 0 for everyone
+/// while a game is played.
+#[test]
+fn review_0058_a_win_is_still_counted_in_the_next_game() {
+    let (mut s, me) = review_0058_room(9, 1);
+    let winner = (0..SLOTS).find(|&j| j != me).unwrap();
+    for j in 0..SLOTS {
+        if j != winner {
+            s.fig[j].alive = false;
+            s.fig[j].hp = 0;
+        }
+    }
+    s.advance(s.t + 1);
+    assert_eq!(s.phase, Phase::RoundEnd);
+    assert_eq!(s.fig[winner].mvps, 1);
+    s.advance(s.t + ROUND_END + MATCH_END + 2);
+    assert_eq!(s.phase, Phase::Freeze, "the next game");
+    assert_eq!(s.fig[winner].mvps, 1, "the winner's wins in the next game");
+}

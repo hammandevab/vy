@@ -328,6 +328,9 @@ pub struct Client {
     /// When the player was last hit, and from which way (a yaw).
     pub hurt_at: i64,
     pub hurt_from: u16,
+    /// Whether the last harm was of the player on itself (the ring, its
+    /// own grenade): it came from no way.
+    pub hurt_self: bool,
     /// A line in the middle of the screen, and since when.
     pub message: Option<(String, i64)>,
     /// What is to be heard that the page has not played yet.
@@ -425,6 +428,7 @@ impl Client {
             hit_head: false,
             hurt_at: i64::MIN / 2,
             hurt_from: 0,
+            hurt_self: false,
             message: None,
             cues: Vec::new(),
             reloading: [false; SLOTS],
@@ -851,7 +855,9 @@ impl Client {
                     if let Some(p) = self.pace.get_mut(usize::from(h.b)) {
                         p.hurt_at = now;
                     }
-                    if h.a == self.you {
+                    // The ring's harm, and a figure's own grenade, is a
+                    // hit of the figure on itself: no hit the player dealt.
+                    if h.a == self.you && h.b != self.you {
                         self.hit_at = now;
                         self.hit_head = h.at.2 == 1;
                         let kind = if self.hit_head {
@@ -868,6 +874,8 @@ impl Client {
                         let them = self.course_body(usize::from(h.a), room).p;
                         self.hurt_from =
                             trig::yaw_of(i64::from(them.0 - me.0), i64::from(them.1 - me.1));
+                        // Harm from nowhere in particular has no way.
+                        self.hurt_self = h.a == h.b;
                     }
                 }
                 hap::OUT => {

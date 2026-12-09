@@ -1,7 +1,7 @@
 //! Byn: the ground of the game where the last one standing wins
 //! ([`crate::mode::LAST`]). A village 144 metres square, with roads that
 //! cross in a square, houses of two storeys with stairs inside, cottages,
-//! a bell tower with a lookout twelve metres up, a barn with a hay loft,
+//! a bell tower with a lookout nine metres up, a barn with a hay loft,
 //! a warehouse with containers, a rock to climb, field walls and trees.
 //!
 //! Nothing here is turned for another team: everyone is on their own.
@@ -380,12 +380,14 @@ impl Free {
             .wall_y(a, -52, 52, -45, -42, 60, 116, &[window(-6, 60)], w)
             .wall_y(a, -52, 52, 42, 45, 60, 116, &[window(-6, 60)], w)
             .ob(a, -45, -55, 45, 55, 116, 120, ROOF)
-            // Where a walk leads: out and in at the door, the room, the
-            // foot and the head of the stair, the room above.
+            // Where a walk leads: out and in at the door, the room and the
+            // table in it, the foot and the head of the stair, the room
+            // above.
             .mark(a, 0, -72, 0)
             .mark(a, 0, -40, 0)
             .mark(a, -15, 0, 0)
             .mark(a, 0, 40, 0)
+            .mark(a, -24, 28, 0)
             .mark(a, 37, -16, 0)
             .mark(a, 37, 47, 60)
             .mark(a, 25, 46, 60)
