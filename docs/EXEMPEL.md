@@ -759,7 +759,7 @@ knapp fäller upp kikarsiktet på de två gevär som har ett. R laddar om, 1, 2 
 vapnet, pistolen och kniven, 4, 5 och 6 spränggranaten, bländgranaten och rökgranaten, Q det förra
 vapnet och hjulet bläddrar genom det spelaren bär (det står i bild nere till höger, med en tangent
 för varje sak). B öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns,
-eller snurrar kniven), G släpper det, E tar upp ett vapen på marken i utbyte mot det man har eller
+eller leker med kniven, varje kniv på sina sätt), G släpper det, E tar upp ett vapen på marken i utbyte mot det man har eller
 tar över en bot, och Tab visar ställningen. Tangenter som sparats före F och G fanns läses som de
 var satta; F, som då var en andra knapp för att skjuta, granskar nu. Plus och minus ändrar musens
 känslighet som reglaget i menyn gör; med siktet uppe vrider samma handrörelse knappt en tredjedel så
@@ -788,10 +788,21 @@ prövar att den gör det. Tolv vapen kan ligga samtidigt, och de försvinner nä
 
 **Kniven och granaterna i handen.** Vänster knapp med kniven är ett snabbt hugg, som går från höger
 och från vänster om vartannat; höger knapp är ett tungt slag (65 i stället för 40, en gång i
-sekunden), som dras bakåt och stöts fram. En granat i handen hålls tillbaka så länge knappen hålls
+sekunden), som dras bakåt och stöts fram. Ett hugg är ett svep: det träffar den närmaste framför
+inom räckhåll också när siktet är upp till drygt 30° fel, på den del som ligger närmast siktet, och
+ett hugg i ryggen gör dubbel skada. F med kniven i handen granskar den på knivens eget sätt:
+kniven snurras, kastas upp och fångas, vänds eller knycks över; den böjda kniven snurras runt
+fingret i ringen och fjärilskniven slås igen och upp. F igen medan kniven granskas låter nästa trick
+följa direkt. En granat i handen hålls tillbaka så länge knappen hålls
 in, och kastas när den släpps: ett tryck lobbar den kort, med tre fjärdedelar av den fart en bot
 kastar med och ungefär halva vägen, och 0,7 sekunder in kastar den en femtedel hårdare än en bot. En
 stapel vid siktet visar hur hårt.
+
+**Rörelse.** Ingen går igenom någon annan: figurerna stannar mot varandra, och den som går in i
+någon glider längs den. Man kan stå på någons huvud: den som hukar kan hoppas upp på, och när den
+reser sig lyfts den som står ovanpå med, så att två tillsammans når högre (boost). Den som hukar i
+luften drar upp fötterna en knapp tredjedel meter, så ett hukhopp når upp på lite högre saker än
+ett vanligt hopp.
 
 **Eget lag.** Skott, hugg och granater skadar också det egna laget, med en tredjedel av skadan
 (granater med 85 %). Den som slår ut en lagkamrat förlorar ett utslag och 300 $, och det sägs mitt
@@ -861,8 +872,8 @@ och hur långt varje zon har kommit, och ringen byter färg och slår medan den 
 zon hör den ticka, och försvararna hör ett larm när en zon börjar tas och var fjärde sekund medan
 den tas.
 
-Mellan bottar på nivån medel vinner anfallarna 48 % av rundorna på Lagret och 55 % på Borgen, och
-en runda tar i median 32 respektive 23 sekunder (120 rundor per bana; `rules/examples/rounds.rs`
+Mellan bottar på nivån medel vinner anfallarna 51 % av rundorna på Lagret och 54 % på Borgen, och
+en runda tar i median 29 respektive 26 sekunder (120 rundor per bana; `rules/examples/rounds.rs`
 mäter det, och `rounds_of_bots_last_a_while_and_either_side_wins` håller det inom vidare gränser).
 På Lagret avgörs var femte runda av en zon; på Borgen nästan ingen, för där slår bottarna oftast ut
 varandra vid porten. Vad zonspelet blir mellan människor vet ingen än.
@@ -894,15 +905,15 @@ och nästa spel börjar efter en stund. Den som kommer in medan ett spel delas u
 de andra som går; i ett rum utan bottar slutar ett spel med en enda genast när någon mer kommer, så
 att nästa är för båda.
 
-Bottarna i spelet letar vapen: en bot med bara kniv går inte efter någon som står längre bort
-än sex meter utan till närmaste sak den vill ha. Den som står utanför ringen, eller utanför den
-ring som snart kommer, går in i den. En bot ser ingen längre bort än sjuttio meter, och den ser
-sig om mer sällan ju längre bort den närmaste står. Mellan bottar på medel tar ett spel i median 180 sekunder (69–271 i tjugo spel), fem av nio har ett vapen efter
-en halv minut, och ringen slår ut ungefär var sextonde (`rules/examples/last.rs` mäter det,
-`bots_play_byn_to_its_end` håller det inom vidare gränser). Bottarna hittar vägen genom
-husen, upp i tornet och upp på loftet längs vägar som räknas fram ur banan och följer med den
-(`rules/src/ways_byn.rs`, skriven av `rules/examples/ways.rs`; ett test prövar att filen är vad
-banan ger och att varje ställe går att nå från varje annat).
+Bottarna i spelet letar vapen: en bot med bara kniv går inte efter någon som står längre bort än sex
+meter utan till närmaste sak den vill ha. Den som står utanför ringen, eller utanför den ring som
+snart kommer, går in i den. En bot ser ingen längre bort än sjuttio meter, och den ser sig om mer
+sällan ju längre bort den närmaste står. Mellan bottar på medel tar ett spel i median 144 sekunder
+(52–219 i tjugo spel), sex av nio har ett vapen efter en halv minut, och ringen slår ut ungefär var
+fyrtionde (`rules/examples/last.rs` mäter det, `bots_play_byn_to_its_end` håller det inom vidare
+gränser). Bottarna hittar vägen genom husen, upp i tornet och upp på loftet längs vägar som räknas
+fram ur banan och följer med den (`rules/src/ways_byn.rs`, skriven av `rules/examples/ways.rs`; ett
+test prövar att filen är vad banan ger och att varje ställe går att nå från varje annat).
 
 **Granaterna.** Butiken säljer en spränggranat (300), en bländgranat (200) och en rökgranat
 (300); man bär högst en av varje. Den tas fram med 4, 5 eller 6 och kastas med vänster knapp dit
@@ -916,8 +927,11 @@ sekunder, som ingen ser igenom, inte heller bottarna, och den som står i det se
 **Bottarna** har tre nivåer. Lätta reagerar långsamt, siktar brett och träffar aldrig huvudet
 med flit; medel är förvalet och ungefär som en ovan spelare; svåra är bottarna som de var före
 den här versionen. I zonspelet går anfallande bottar mot en zon som laget har bestämt sig för
-och ställer sig i den, och försvarande bottar vaktar zonerna och går dit när en tas. Bottar på
-medel och svåra kastar en spränggranat mot den de har tappat ur sikte.
+och ställer sig i den, och försvarande bottar vaktar zonerna och går dit när en tas. Som spelare
+gör provar bottar ibland ett skott innan de tagit sikte, och skjuter några skott dit en motståndare
+nyss försvann, också genom tunna väggar. Bottar på medel och svåra köper alla tre granaterna när de
+har pengar över, och kastar en bländgranat eller en spränggranat mot den de har tappat ur sikte och
+rök mellan sig och den när de är illa skadade.
 
 **Vapnen och pengarna.** Alla börjar med 800 och en pistol. En vunnen runda ger 3 250, en
 förlorad 1 400 och 500 till för varje förlust i rad, upp till 3 400. Att slå ut någon ger

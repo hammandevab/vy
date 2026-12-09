@@ -143,7 +143,7 @@ cases = [
          events=IN + turn(0, 500, 71, "blicken lite ner över taken")),
     case("arena-1366x768@1-utkik", "sist kvar på Byn (frö 3, 20 s) i en vanlig bärbar skärm: från klocktornets utkik, blicken ner över byn mot nordväst, den dyraste utsikten att rita (granskning 0058, fynd 1)", 1366, 768, 129, 3, 20000, how=["map:6", "at:205,215,57344,90"],
          events=IN + turn(0, 900, 71, "blicken ner över taken, 22 grader")),
-    case("arena-1280x800@1-ringen", "sist kvar på Byn (frö 3, 86 s): ringen drar ihop sig och spelaren står utanför den i ett hörn: ringens vägg av ljus, kanten som lyser och vägen in", 1280, 800, 129, 3, 86000, how=["map:6", "at:-660,-660,8192"],
+    case("arena-1280x800@1-ringen", "sist kvar på Byn (frö 1, 86 s): ringen drar ihop sig och spelaren står utanför den i ett hörn: ringens vägg av ljus, kanten som lyser och vägen in", 1280, 800, 129, 1, 86000, how=["map:6", "at:-660,-660,8192"],
          events=IN + turn(0, 100, 71)),
     case("arena-800x600@1-sisttabell", "sist kvar på Byn (frö 3, 60 s) i ett mindre fönster: Tab visar en lista för alla, de som står först", 800, 600, 113, 3, 60000, how=["map:6"],
          events=IN + ['{kind = "key_down", code = 43, after_frames = 53},  # Tab är sidans medan musen är låst']),

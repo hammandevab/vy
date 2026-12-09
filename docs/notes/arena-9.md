@@ -48,6 +48,21 @@ regler); inget fryst är rört.
   utan att kniven sänks (`INSPECT_CHAIN`). Fallet `arena-1280x800@1-fjarilsflipp` visar bladet mitt i
   sitt varv. Vapnen visar som förut sina sidor.
 
+## Vad det blev
+
+- Sist kvar mellan bottar på medel: ett spel tar i median 144 sekunder (52–219 i tjugo spel; förut
+  180), och ringen slår ut var fyrtionde (förut var sextonde: bottar som fastnade i trapporna dog i
+  ringen). `rules/examples/last.rs`.
+- Zonspelet, 120 rundor per bana: anfallarna vinner 51 % på Lagret och 54 % på Borgen, och en runda
+  tar i median 29 och 26 sekunder (förut 48 % och 55 %, 32 och 23 sekunder).
+  `rules/examples/rounds.rs`.
+- Fallen: den dyraste bilden kostar 74 % av budgeten (mvp, som förut). Det nya fallet
+  `arena-1280x800@1-trangsel` med tre lagkamrater tätt runt spelaren kostar 60 %: sidan räknar om
+  vilka som står i vägen bara när figuren går eller har någon nära, och sparar de senaste svaren.
+- Fallen för sist kvar och zonspelet visar andra ögonblick, eftersom bottarna spelar annorlunda.
+  `arena-1280x800@1-ringen` visar frö 1 i stället för 3: med frö 3 är spelet slut före 86 sekunder.
+  Fallens svar från rummet är gjorda om (`tools/arena_cases.py`), eftersom svaret har nya fält.
+
 ## Tester
 
 Reglerna, `tests8.rs`: `a_knife_lands_a_little_off_and_twice_stood_behind`. `tests9.rs`:
