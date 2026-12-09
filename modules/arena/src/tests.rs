@@ -6885,3 +6885,29 @@ fn the_host_starts_the_match_afresh_from_the_pause_menu() {
     let (text, _) = t.page.client.message.clone().expect("said");
     assert_eq!(text, "Värden startade om matchen");
 }
+
+/// A key set for one act that another act had is taken from it, and the
+/// keys' page says so, so that nobody finds it gone later (Arena 10).
+#[test]
+fn a_key_taken_from_another_act_is_said() {
+    use crate::keys::act;
+    let mut t = Table::new();
+    t.frames(5);
+    let use_key = t.page.menu.keys.set[act::USE][0];
+    assert_ne!(use_key, crate::keys::NONE);
+    t.page.menu.open_keys();
+    t.page.menu.wait_for(act::JUMP, 1);
+    assert!(t.page.menu.press(use_key));
+    assert_eq!(t.page.menu.keys.set[act::JUMP][1], use_key);
+    assert_eq!(
+        t.page.menu.keys.set[act::USE][0],
+        crate::keys::NONE,
+        "taken"
+    );
+    let said = format!(
+        "{} gjorde förut \"{}\": den rutan är nu tom.",
+        crate::keys::key_name(use_key),
+        crate::keys::NAMES[act::USE]
+    );
+    assert!(says(&mut t, &said), "{said}");
+}

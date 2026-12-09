@@ -213,13 +213,19 @@ impl Keys {
 
     /// Set place `j` of act `a` to `code`; a key that did something else
     /// does this alone now. A code that may not be set empties it.
-    pub fn bind(&mut self, a: usize, j: usize, code: i32) {
+    pub fn bind(&mut self, a: usize, j: usize, code: i32) -> Option<usize> {
         let code = if settable(code) { code } else { NONE };
+        // Another act that had it gives it up: which, for the page to
+        // say (a key does one thing).
+        let mut taken = None;
         if code != NONE {
-            for place in self.set.iter_mut() {
+            for (b, place) in self.set.iter_mut().enumerate() {
                 for c in place.iter_mut() {
                     if *c == code {
                         *c = NONE;
+                        if b != a {
+                            taken = Some(b);
+                        }
                     }
                 }
             }
@@ -227,6 +233,7 @@ impl Keys {
         if let Some(place) = self.set.get_mut(a) {
             place[j.min(1)] = code;
         }
+        taken
     }
 
     /// The acts that `code` does: none, or one.

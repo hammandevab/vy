@@ -132,6 +132,8 @@ pub struct Menu {
     /// one is: an act and which of its two.
     editing: bool,
     waiting: Option<(usize, usize)>,
+    /// The last key set that another act had, and that act.
+    moved: Option<(i32, usize)>,
     reset: Button,
     done: Button,
     /// What was last kept, so that it is kept again only when it changed.
@@ -258,6 +260,7 @@ impl Menu {
             keys: Keys::load(),
             editing: false,
             waiting: None,
+            moved: None,
             reset: Button::secondary(-11),
             done: Button::new(-12),
             kept: Vec::new(),
@@ -316,6 +319,14 @@ impl Menu {
         self.takeover.checked = takeover;
     }
 
+    /// The keys' page up, as its button opens it.
+    #[cfg(test)]
+    pub fn open_keys(&mut self) {
+        self.editing = true;
+        self.moved = None;
+        self.waiting = None;
+    }
+
     /// Wait for a key or button for place `j` of act `a`, as a click on
     /// it does.
     #[cfg(test)]
@@ -336,10 +347,17 @@ impl Menu {
         let Some((a, j)) = self.waiting.take() else {
             return false;
         };
+        self.moved = None;
         match code {
             key::ESCAPE => {}
-            key::BACKSPACE => self.keys.bind(a, j, keys::NONE),
-            c => self.keys.bind(a, j, c),
+            key::BACKSPACE => {
+                self.keys.bind(a, j, keys::NONE);
+            }
+            c => {
+                // A key another act had: said, so that nobody finds it
+                // gone later (the menus' look-over, Arena 10).
+                self.moved = self.keys.bind(a, j, c).map(|b| (c, b));
+            }
         }
         self.keys.keep();
         true
@@ -477,11 +495,13 @@ impl Menu {
         // bots, and under them whether a bot may be taken over.
         let choices = |p: &mut Places, y: f32| {
             p.map = row(b, y, maps * radio);
-            p.map.w = (b.w - 24.0) * 0.56 - 6.0;
+            // The maps a little wider than the bots: "Bangården" on one
+            // line in a window 800 wide.
+            p.map.w = (b.w - 24.0) * 0.6 - 6.0;
             p.bots = Rect::new(
                 p.map.x + p.map.w + 6.0,
                 b.y + y,
-                (b.w - 24.0) * 0.44,
+                (b.w - 24.0) * 0.4,
                 4.0 * radio,
             );
             p.takeover = row(b, y + maps.max(4.0) * radio + 8.0, 26.0);
@@ -632,6 +652,7 @@ impl Menu {
         self.invert.event(ui, p.invert, t);
         if self.controls.event(ui, p.controls, t).activated() {
             self.editing = true;
+            self.moved = None;
             self.waiting = None;
         }
         act
@@ -847,8 +868,17 @@ impl Menu {
         )?;
         self.volume.draw(f, p.volume, t, "Ljudstyrka")?;
         self.invert.draw(f, p.invert, t, "Omvänd mus")?;
-        self.controls
-            .draw(f, p.controls, t, "Tangenter och knappar …")?;
+        self.controls.draw(
+            f,
+            p.controls,
+            t,
+            // Shorter where the whole does not fit.
+            if p.controls.w >= 240.0 {
+                "Tangenter och knappar …"
+            } else {
+                "Tangenter …"
+            },
+        )?;
         // The keys, as they are set, and what the page has to say.
         let k = &self.keys;
         let keys: [String; 3] = if no_lock {
@@ -971,10 +1001,24 @@ impl Menu {
         }
         self.reset.draw(f, reset, t, "Som från början")?;
         self.done.draw(f, done, t, "Klar")?;
+        let said = match self.moved {
+            Some((code, b)) => format!(
+                "{} gjorde förut \"{}\": den rutan är nu tom.",
+                keys::key_name(code),
+                keys::NAMES[b.min(keys::act::ACTS - 1)]
+            ),
+            None => String::from(
+                "Klicka på en ruta och tryck en tangent eller musknapp. Backsteg tömmer rutan, Escape låter den vara.",
+            ),
+        };
         f.text_centred(
             Rect::new(p.panel.x, reset.y + 48.0, p.panel.w, 18.0),
-            self.dim,
-            "Klicka på en ruta och tryck en tangent eller musknapp. Backsteg tömmer rutan, Escape låter den vara.",
+            if self.moved.is_some() {
+                self.label
+            } else {
+                self.dim
+            },
+            &said,
         )?;
         Ok(())
     }

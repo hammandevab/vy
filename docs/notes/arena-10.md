@@ -1,7 +1,7 @@
 # Arena 10: rum där folk spelar, och värden startar om
 
-Steg 6 av ägarens lista, så långt det går utan ändrad klient: serverlistan och serverägarens
-verktyg. Statistiken för att balansera spelet och spelarnas egen statistik väntar (se "Inte
+Steg 6 och 8 av ägarens lista, så långt det går utan ändrad klient: serverlistan,
+serverägarens verktyg och en genomgång av menyerna. Statistiken för att balansera spelet och spelarnas egen statistik väntar (se "Inte
 ändrat").
 
 ## Vad som ändrades
@@ -24,14 +24,50 @@ verktyg. Statistiken för att balansera spelet och spelarnas egen statistik vän
   på en ny match, så texten "Värden har bytt spel: ny match" syntes aldrig. Nu letar sidan efter
   värdens byte eller omstart i ett sådant svar och säger det.
 
+## Menyerna: en genomgång
+
+Ägaren bad om en genomgång av menyerna. Jag gick igenom startmenyn, pausmenyn, tangentsidan,
+butiken, ställningen, läget när man är ute och felrutorna, i 1280 × 800 och 800 × 600.
+
+Det som fungerar: en väg in med ett tryck (Enter eller "Spela nu"), och musen låses vid samma
+tryck. Pausmenyn har samma inställningar som startmenyn. Tangentsidan har två tangenter per sak och
+Backsteg tömmer en ruta. Butiken går med siffror eller klick och visar vad varan gör. Felen säger vad
+som är fel och vad man kan göra.
+
+Rättat nu:
+
+- **Ingen såg var folk spelade**, och "Spela nu" kunde ta ett tomt rum medan andra spelade i ett
+  annat: rumslistan och det fullaste rummet (ovan).
+- **I 800 × 600 bröts "Bangården" mitt i ordet** i listan över banor: kolumnen med banor är bredare
+  och den med bottar smalare.
+- **I 800 × 600 gick "Tangenter och knappar …" utanför sin knapp**: där det inte ryms står
+  "Tangenter …".
+- **En tangent som togs från en annan sak försvann tyst**: sätter man E på hoppa förlorar "Ta upp
+  vapen" sin tangent. Nu säger tangentsidan det: "E gjorde förut "Ta upp vapen, ta över": den rutan
+  är nu tom."
+- **Värdens byte och omstart sades inte** (ovan).
+
+Förslag, inte gjorda:
+
+- **Inställningarna och tangenterna sparas inte** när sidan hämtas från servern: det kräver
+  `storage`, alltså en egen domän eller en ändring i klienten.
+- **Inga inställningar för siktet** (färg, storlek), synfältet eller hur mycket som ritas. Spelare
+  av den här sortens spel väntar sig dem.
+- **Raden med alla tangenter** under menyerna är lång och blir tre rader i 800 × 600. Den kunde
+  bytas mot en kort rad och tangentsidan.
+- **Butikens varor har inga siffror** förrän en grupp är vald; det står bara i raden längst ned hur
+  siffrorna går.
+
 ## Tester
 
 Servern: `a_count_tells_how_many_play_in_the_rooms_one_names` (`vy-room`), och
 `a_page_with_a_room_module_beside_it_has_rooms` frågar `count` över HTTP (`vy-serve`). Reglerna:
 `the_host_starts_the_match_afresh` (`tests10.rs`). Sidan: `the_start_menu_lists_where_people_play`,
-`the_host_starts_the_match_afresh_from_the_pause_menu`. Granskning 0052:s test av menyernas vägar
+`the_host_starts_the_match_afresh_from_the_pause_menu`, `a_key_taken_from_another_act_is_said`.
+Granskning 0052:s test av menyernas vägar
 räknar nu bara frågorna om att komma in, eftersom startmenyn också frågar hur många som spelar.
-Fallet `arena-1280x800@1-rumslista` visar listan; guldbilden med pausmenyn har den nya knappen.
+Fallet `arena-1280x800@1-rumslista` visar listan; guldbilden med pausmenyn har den nya knappen, och
+menyernas bilder har den bredare kolumnen med banor.
 
 ## Inte ändrat
 
