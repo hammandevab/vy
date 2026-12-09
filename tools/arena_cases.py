@@ -75,6 +75,8 @@ cases = [
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),
     case("arena-1280x800@1-kop", "Hamnen i köptiden (frö 3, 2,5 s): startplatsen, butiken öppen med vapen, skydd och granater", 1280, 800, 61, 3, 2500, how=["map:0"], semantic="arena-kop",
          events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken']),
+    case("arena-1280x800@1-hjalmar", "Hamnen i köptiden med hjälmar (frö 3, 2,5 s, helmets): spelaren framför laget, vänd mot det, så att ansiktena under hjälmarna syns", 1280, 800, 67, 3, 2500, how=["map:0", "helmets", "at:-228,40,49152"],
+         events=IN),
     case("arena-1280x800@1-runda", "Hamnen när rundan just börjat (frö 3, 7,2 s): musen låst sedan Enter, blicken längs gården där laget springer ut", 1280, 800, 67, 3, 7200, how=["map:0"],
          events=IN + turn(3300, 60, 3, "en knapp kvarts varv åt höger")),
     case("arena-1280x800@1-ruinen", "Ruinen i köptiden med karbin, väst och hjälm (frö 1, 2,5 s): sidan bygger först Hamnens modeller, så Ruinens kommer efter svaret", 1280, 800, 129, 1, 2500, how=["map:2", "buy"],

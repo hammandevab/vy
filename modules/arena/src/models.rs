@@ -1564,7 +1564,9 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                 );
             } else {
                 // The rig: a band of canvas across the chest, four pouches
-                // on it, straps crossed behind, a pack.
+                // on it, straps over the shoulders from it down the back
+                // to a pack (granskning 0062, fynd 1: they lie on the
+                // back).
                 block(&mut m, [0.0, 0.17, 0.124], [0.32, 0.18, 0.04], w.vest);
                 for x in [-0.111f32, -0.037, 0.037, 0.111] {
                     pouch(&mut m, [x, 0.17, 0.158], [0.062, 0.13, 0.035], &w);
@@ -1572,15 +1574,14 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                 for side in [-1.0f32, 1.0] {
                     block(
                         &mut m,
-                        [side * 0.1, 0.405, 0.0],
-                        [0.045, 0.026, 0.26],
+                        [side * 0.1, 0.405, 0.005],
+                        [0.045, 0.026, 0.27],
                         w.vest,
                     );
-                    slab_at(
+                    block(
                         &mut m,
-                        [side * 0.05, 0.28, -0.13],
-                        [0.045, 0.3, 0.02],
-                        side * 0.6,
+                        [side * 0.1, 0.355, -0.128],
+                        [0.045, 0.1, 0.02],
                         w.vest,
                     );
                 }
@@ -1636,6 +1637,7 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                     + 0.35 * near(p[1], 0.145, 0.03) * near(p[0].abs(), 0.035, 0.035) * front
                     + 0.2 * near(p[1], 0.1, 0.03) * near(p[0].abs(), 0.06, 0.03)
             });
+            let hair = m.vertices();
             if blue {
                 // Short hair: a cap over the top, down at the back.
                 loft(
@@ -1690,13 +1692,15 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                     1,
                 );
             }
+            // The hair and the cap lit as the rest is.
+            shade(&mut m, hair, |_, _| 0.0);
             let face = m.vertices();
             for side in [-1.0f32, 1.0] {
                 let x = side * 0.033;
                 block(&mut m, [x, 0.145, 0.0935], [0.026, 0.013, 0.008], EYE_WHITE);
                 block(&mut m, [x, 0.145, 0.0975], [0.011, 0.011, 0.004], w.iris);
                 block(&mut m, [x, 0.1535, 0.094], [0.03, 0.005, 0.01], SKIN_DARK);
-                slab_at(
+                bevelled(
                     &mut m,
                     [x, 0.164, 0.095],
                     [0.036, 0.008, 0.012],
@@ -1712,7 +1716,7 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                 );
             }
             // The nose, its tip and the wings about it.
-            slab_at(
+            bevelled(
                 &mut m,
                 [0.0, 0.124, 0.099],
                 [0.018, 0.038, 0.016],
@@ -1726,7 +1730,7 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                 SKIN_DARK,
             );
             // The lips.
-            block(&mut m, [0.0, 0.085, 0.093], [0.036, 0.009, 0.01], LIP);
+            block(&mut m, [0.0, 0.085, 0.095], [0.036, 0.009, 0.01], LIP);
             shade(&mut m, face, |_, _| 0.0);
         }
         // A helmet over the head: the shell, its rim, rails at the sides,
@@ -1742,8 +1746,9 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                     rg(0.0, 0.225, -0.012, 0.113, 0.126, w.helmet),
                     rg(0.0, 0.185, -0.012, 0.118, 0.131, w.helmet),
                     rg(0.0, 0.16, -0.012, 0.119, 0.132, w.helmet),
-                    rg(0.0, 0.152, -0.012, 0.121, 0.134, w.helmet),
-                    rg(0.0, 0.148, -0.012, 0.106, 0.118, w.helmet),
+                    // The rim over the brows (granskning 0062, fynd 3).
+                    rg(0.0, 0.158, -0.012, 0.121, 0.134, w.helmet),
+                    rg(0.0, 0.154, -0.012, 0.106, 0.118, w.helmet),
                 ],
                 16,
                 1,
@@ -1755,14 +1760,20 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                     [0.014, 0.022, 0.13],
                     w.flap,
                 );
+                // The strap down the cheek to the jaw.
                 block(
                     &mut m,
-                    [side * 0.094, 0.09, 0.02],
-                    [0.008, 0.15, 0.018],
+                    [side * 0.092, 0.128, 0.02],
+                    [0.008, 0.056, 0.018],
+                    w.belt,
+                );
+                block(
+                    &mut m,
+                    [side * 0.08, 0.075, 0.03],
+                    [0.008, 0.05, 0.018],
                     w.belt,
                 );
             }
-            block(&mut m, [0.0, 0.0405, 0.068], [0.08, 0.016, 0.02], w.belt);
             if blue {
                 block(
                     &mut m,
@@ -2004,16 +2015,19 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                 12,
                 2,
             );
+            // The laces lie on the instep, forward of the shaft.
             for k in 0..3 {
                 block(
                     &mut m,
-                    [0.0, -0.016 + 0.002 * k as f32, 0.05 + 0.03 * k as f32],
+                    [0.0, -0.016, 0.07 + 0.03 * k as f32],
                     [0.06, 0.006, 0.008],
                     [150, 140, 120],
                 );
             }
             block(&mut m, [0.0, -0.088, 0.085], [0.106, 0.018, 0.31], SOLE);
-            block(&mut m, [0.0, -0.07, -0.04], [0.1, 0.02, 0.08], SOLE);
+            // The heel as wide as the sole: no side of it in the boot's
+            // (granskning 0062, fynd 2).
+            block(&mut m, [0.0, -0.07, -0.04], [0.106, 0.02, 0.08], SOLE);
             shade(&mut m, 0, |_, _| 0.0);
         }
     }
@@ -2055,11 +2069,6 @@ fn built(pieces: &[crate::arms::Piece]) -> Model {
         }
     }
     m
-}
-
-/// A worked box tilted by `tilt` about x (see [`bevelled`]).
-fn slab_at(m: &mut Model, c: V3, s: V3, tilt: f32, col: Rgb) {
-    bevelled(m, c, s, tilt, col);
 }
 
 /// A worked box: about its middle `c`, `s` across, tilted by `tilt`
