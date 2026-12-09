@@ -6061,6 +6061,10 @@ fn a_slow_weapon_shows_when_its_next_shot_is_ready() {
     }
     t.frames(5);
     t.key(0x1E);
+    t.frames(2);
+    // Being taken out, it is not ready either.
+    let room = t.page.client.room_now(t.now);
+    assert!(t.page.client.next_shot(room).is_some(), "while it is drawn");
     t.frames(60);
     assert_eq!(t.page.client.weapon(), weapons::HUNTER);
     t.click(W / 2.0, H / 2.0);
@@ -6075,4 +6079,262 @@ fn a_slow_weapon_shows_when_its_next_shot_is_ready() {
     t.frames(100);
     let room = t.page.client.room_now(t.now);
     assert_eq!(t.page.client.next_shot(room), None, "ready again");
+}
+
+// ---- granskning 0061 ----
+
+/// The next frame, as the client has it.
+fn review_0061_ops(t: &mut Table) -> Vec<Op> {
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let ops = mock::with(|h| {
+        let ops = h.frame_ops().to_vec();
+        h.ops.clear();
+        ops
+    });
+    t.serve();
+    ops
+}
+
+/// The rectangles of a frame: left, top, width, height and corner.
+fn review_0061_rects(ops: &[Op]) -> Vec<[f32; 5]> {
+    ops.iter()
+        .filter_map(|o| match o {
+            Op::Rect {
+                x, y, w, h, radius, ..
+            } => Some([*x, *y, *w, *h, *radius]),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether two rectangles share any of their inside.
+fn review_0061_meet(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+/// Into a room and its round, with the play begun.
+fn review_0061_in_play(t: &mut Table) {
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+}
+
+/// Finding 6. The page builds none of the other maps' models in play.
+/// `after_a_warning_the_page_builds_nothing_for_a_while` means to show it,
+/// but in its room every model is built in the 368 frames before the
+/// round's play begins (379 of 379), so it holds without the change too:
+/// with `build(map, true)` in `Page::frame` it is green. Here the page is
+/// in play with nothing built: its own map and what every map needs come,
+/// and nothing of another map. (Red with `build(map, true)`.)
+#[test]
+fn review_0061_in_play_the_page_builds_no_other_map() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    review_0061_in_play(&mut t);
+    let map = usize::from(t.page.client.world.map);
+    t.page.three = crate::three::Three::new();
+    let mut played = 0;
+    while played < 300 && t.room().phase == Phase::Play {
+        t.frames(1);
+        played += 1;
+    }
+    assert!(played >= 250, "{played} frames of play");
+    assert!(t.page.three.ready(map), "the map's own models came");
+    assert!(t.page.three.nades_ready(), "and what comes after them");
+    assert_eq!(
+        crate::three::tests::other_maps_built(&t.page.three, map),
+        0,
+        "other maps' models built in play"
+    );
+}
+
+/// Finding 4. After the client's warning the page says so on a plate
+/// 72 to 96 pixels down, in the middle. In the zone game the zones' panel
+/// is there (62 to 114 down, 340 wide): the plate covers the zones'
+/// line and their bars.
+#[test]
+fn review_0061_the_warning_leaves_the_zones_be() {
+    let mut t = Table::new();
+    t.frames(70);
+    t.page.menu.show_setup(Setup {
+        mode: mode::ZONES,
+        ..Setup::DEFAULT
+    });
+    t.key(key::ENTER);
+    t.frames(8);
+    t.click(W / 2.0, H / 2.0);
+    review_0061_in_play(&mut t);
+    t.page.event(Event::Budget {
+        used_ms: 9,
+        allowed_ms: 8,
+        last_warning: false,
+    });
+    let ops = review_0061_ops(&mut t);
+    let said = ops
+        .iter()
+        .position(|o| matches!(o, Op::Text { text, .. } if text.starts_with("Datorn hann inte")))
+        .expect("the warning is said");
+    let plate = review_0061_rects(&ops[..said])
+        .last()
+        .copied()
+        .expect("its plate");
+    let zones = review_0061_rects(&ops)
+        .into_iter()
+        .find(|r| r[2] == 340.0 && r[1] == 62.0)
+        .expect("the zones' panel");
+    assert!(
+        !review_0061_meet(
+            [plate[0], plate[1], plate[2], plate[3]],
+            [zones[0], zones[1], zones[2], zones[3]]
+        ),
+        "the warning's plate {plate:?} lies over the zones' panel {zones:?}"
+    );
+}
+
+/// Finding 2. What the player carries is shown with the first key of
+/// each on its left, and the picture 30 pixels (a weapon) or 24 (a
+/// grenade) from the edge, however wide the key's name is: "Mus 5", a
+/// side button of the mouse, which many set for a grenade, and "Delete",
+/// which can be set now, run into the picture (as "Num 4" and
+/// "Mittenknappen" do).
+#[test]
+fn review_0061_a_key_s_name_stays_clear_of_its_picture() {
+    use crate::keys::{act, MOUSE};
+    let mut t = Table::new();
+    t.page.menu.keys.bind(act::FLASH, 0, MOUSE + 5);
+    t.page.menu.keys.bind(act::KNIFE, 0, 0x4C);
+    t.enter_a_room();
+    let me = t.slot();
+    t.room().fig[me].nades = [0, 1, 0];
+    t.frames(5);
+    let ops = review_0061_ops(&mut t);
+    let mut over = Vec::new();
+    for name in ["Mus 5", "Delete"] {
+        let k = ops
+            .iter()
+            .position(|o| matches!(o, Op::Text { text, .. } if text == name))
+            .unwrap_or_else(|| panic!("{name} is shown"));
+        let Op::Text { x, style_id, .. } = &ops[k] else {
+            unreachable!()
+        };
+        let wide = vy_sdk::text_measure(vy_sdk::StyleId(*style_id), 0.0, name)
+            .unwrap()
+            .w;
+        // The picture: what is drawn after the name, up to the next box
+        // or text.
+        let mut left = f32::MAX;
+        for o in &ops[k + 1..] {
+            match o {
+                Op::Text { .. } => break,
+                Op::Rect { radius, .. } if *radius >= 6.0 => break,
+                Op::Rect { x, .. } => left = left.min(*x),
+                Op::Path { bytes, .. } => {
+                    for c in bytes.chunks(9).filter(|c| c[0] <= 2) {
+                        left = left.min(f32::from_le_bytes([c[1], c[2], c[3], c[4]]));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if x + wide > left {
+            over.push((name, x + wide - left));
+        }
+    }
+    assert!(
+        over.is_empty(),
+        "a key's name runs this far into its picture, in pixels: {over:?}"
+    );
+}
+
+/// Finding 3. A teammate put out by the player costs him a kill and
+/// 300 $, but the page says it as it says a foe put out ("Du slog ut
+/// …", "Huvudskott! Du slog ut …"), with the same mark and sound of a
+/// hit: the player is not told that it was one of his own, or what it
+/// cost.
+#[test]
+fn review_0061_a_teammate_put_out_is_said_as_such() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    review_0061_in_play(&mut t);
+    let me = t.slot();
+    let team = t.room().fig[me].team;
+    let mate = (0..arena_rules::SLOTS)
+        .find(|&j| j != me && t.room().fig[j].team == team && t.room().fig[j].alive)
+        .expect("a teammate");
+    let money = t.room().fig[me].money;
+    // Everyone stands still; the teammate two metres before the player,
+    // who looks along the yard, with one point of health left.
+    for j in 0..arena_rules::SLOTS {
+        if j != me {
+            let f = &mut t.room().fig[j];
+            f.mind.think_at = i64::MAX;
+            f.trigger = false;
+        }
+    }
+    along_the_yard(&mut t.page.client);
+    t.frames(30);
+    let at = {
+        let room = t.room();
+        room.fig[me].pos(room.t)
+    };
+    t.room().place(mate, (at.0, at.1 + 2 * M), 32_768);
+    t.room().fig[mate].hp = 1;
+    t.room().fig[mate].armour = 0;
+    t.frames(5);
+    t.click(W / 2.0, H / 2.0);
+    t.frames(10);
+    assert!(!t.room().fig[mate].alive, "the teammate is put out");
+    assert!(t.room().fig[me].money < money, "and it cost the player");
+    let (text, _) = t.page.client.message.clone().expect("something is said");
+    assert!(
+        text.contains("lagkamrat") || text.contains("300"),
+        "said as for a foe: {text:?}"
+    );
+}
+
+/// Finding 5. What the player carries stands over the weapon in four
+/// rows, with a long weapon and grenades from 604 to 720 down in
+/// 1280 x 800. The shop is drawn over it and reaches 648
+/// down and to 1180 across: the stack's upper rows lie half under the
+/// shop's corner, their keys hidden. (The score table at 800 x 600 does
+/// the same to the pistol's row: `arena-800x600@1-tabell`.)
+#[test]
+fn review_0061_what_is_carried_is_not_half_under_the_shop() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    let me = t.slot();
+    assert_eq!(t.room().phase, Phase::Freeze);
+    {
+        let f = &mut t.room().fig[me];
+        f.primary = weapons::RIFLE;
+        f.mag[0] = 30;
+        f.spare[0] = 90;
+        f.nades = [1, 1, 1];
+    }
+    t.frames(5);
+    t.key(0x05);
+    assert!(t.page.shop, "the shop is open");
+    let ops = review_0061_ops(&mut t);
+    let p = t.page.shop_layout().panel;
+    let panel = [p.x, p.y, p.w, p.h];
+    let inside = |r: [f32; 4]| {
+        r[0] >= panel[0]
+            && r[1] >= panel[1]
+            && r[0] + r[2] <= panel[0] + panel[2]
+            && r[1] + r[3] <= panel[1] + panel[3]
+    };
+    let half: Vec<[f32; 5]> = review_0061_rects(&ops)
+        .into_iter()
+        .filter(|r| r[4] == 6.0 && r[3] == 26.0 && (r[2] == 176.0 || r[2] == 52.0))
+        .filter(|r| {
+            let r4 = [r[0], r[1], r[2], r[3]];
+            review_0061_meet(r4, panel) && !inside(r4)
+        })
+        .collect();
+    assert!(
+        half.is_empty(),
+        "rows of what is carried half under the shop {panel:?}: {half:?}"
+    );
 }

@@ -40,6 +40,8 @@ pub mod wire;
 #[cfg(test)]
 mod review;
 #[cfg(test)]
+mod review_0061;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests2;
@@ -109,6 +111,10 @@ pub const TEAM_HARM: u8 = 33;
 pub const TEAM_HARM_NADE: u8 = 85;
 /// What putting out one of one's own team costs.
 pub const TEAM_KILL_COST: u16 = 300;
+/// A shot passes a teammate whose middle is nearer the shooter's eye
+/// along the floor than this: two bodies' width. The two stand in each
+/// other, and the shot begins inside him.
+pub const MATE_ROOM: i64 = 2 * shot::BODY_R;
 
 /// `hp` taken from one's own team: `part` hundredths of it, and at least
 /// one when there was any.
@@ -1981,10 +1987,16 @@ impl State {
             let mut hits = [(Frac::ZERO, 0usize, Zone::Chest); SLOTS];
             let mut n = 0;
             // Friendly fire is on: a shot stops at whoever is in its
-            // way, of either team ([`TEAM_HARM`]).
+            // way, of either team ([`TEAM_HARM`]); but not at a teammate
+            // the shooter stands in, whose body the eye may be inside
+            // (`MATE_ROOM`, granskning 0061, fynd 1).
             for (j, pos) in at_pos.iter().enumerate() {
                 let g = &self.fig[j];
                 if !g.present || !g.alive || j == i {
+                    continue;
+                }
+                let (dx, dy) = (i64::from(pos.p.0) - eye.0, i64::from(pos.p.1) - eye.1);
+                if !self.foes(i, j) && dx * dx + dy * dy < MATE_ROOM * MATE_ROOM {
                     continue;
                 }
                 if let Some((t, zone)) = shot::ray_figure(eye, d, pos) {
@@ -2157,6 +2169,7 @@ impl State {
         if by != j && !self.foes(by, j) {
             let b = &mut self.fig[by];
             b.kills = b.kills.saturating_sub(1);
+            b.kills_round = b.kills_round.saturating_sub(1);
             b.money = b.money.saturating_sub(TEAM_KILL_COST);
         } else if by != j {
             let reward = if weapon == nade::AS_WEAPON {

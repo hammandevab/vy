@@ -748,24 +748,25 @@ en överliggare eller ett rör har något under sig eller bredvid sig inom en me
 luckorna mellan vagnarna på Bangården: det som står nära en vägg står intill den. Två tester
 (`nothing_on_a_map_hangs_in_the_air`, `no_way_is_too_narrow_to_go_through`) håller det.
 
-**Styrning.** Musen låses när spelaren kommer in i ett rum (ABI 1.2, SPEC bilaga E) och förblir
-låst tills spelaren trycker Escape, som visar pausmenyn (fortsätt, lämna rummet, rummets kod,
-inställningarna). Också butiken sköts med låst mus: sidan ritar en egen pekare som musen flyttar,
-så ingen runda börjar med ett klick för att komma tillbaka in. Vad varje tangent och knapp gör
-ställer spelaren in under "Tangenter och knappar" i menyn, två tangenter eller musknappar per sak
-(vilken tangent som helst utom Escape; Backsteg tömmer en ruta); inställningen sparas. Från början går W, A, S och D, Skift smyger, mellanslag hoppar och Ctrl (och
-C) duckar; vänster knapp skjuter och höger knapp fäller upp kikarsiktet på de två gevär som har
-ett. R laddar om, 1, 2 och 3 tar fram det långa vapnet, pistolen och kniven, 4, 5 och 6
-spränggranaten, bländgranaten och rökgranaten, Q det förra vapnet och hjulet bläddrar genom det
-spelaren bär (det står i bild nere till höger, med en tangent för varje sak). B öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns,
+**Styrning.** Musen låses när spelaren kommer in i ett rum (ABI 1.2, SPEC bilaga E) och förblir låst
+tills spelaren trycker Escape, som visar pausmenyn (fortsätt, lämna rummet, rummets kod,
+inställningarna). Också butiken sköts med låst mus: sidan ritar en egen pekare som musen flyttar, så
+ingen runda börjar med ett klick för att komma tillbaka in. Vad varje tangent och knapp gör ställer
+spelaren in under "Tangenter och knappar" i menyn, två tangenter eller musknappar per sak (vilken
+tangent som helst utom Escape; Backsteg tömmer en ruta); inställningen sparas. Från början går W, A,
+S och D, Skift smyger, mellanslag hoppar och Ctrl (och C) duckar; vänster knapp skjuter och höger
+knapp fäller upp kikarsiktet på de två gevär som har ett. R laddar om, 1, 2 och 3 tar fram det långa
+vapnet, pistolen och kniven, 4, 5 och 6 spränggranaten, bländgranaten och rökgranaten, Q det förra
+vapnet och hjulet bläddrar genom det spelaren bär (det står i bild nere till höger, med en tangent
+för varje sak). B öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns,
 eller snurrar kniven), G släpper det, E tar upp ett vapen på marken i utbyte mot det man har eller
 tar över en bot, och Tab visar ställningen. Tangenter som sparats före F och G fanns läses som de
-var satta; F, som då var en andra knapp för att skjuta, granskar nu.
-Plus och minus ändrar musens känslighet som reglaget i menyn gör; med siktet uppe vrider samma
-handrörelse knappt en tredjedel så mycket. Piltangenterna vrider blicken, de som inte är inställda
-till något annat: från början går upp- och nedpilen framåt och bakåt, och vänster- och högerpilen
-vrider. Att Ctrl kan ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och
-inte klientens (SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
+var satta; F, som då var en andra knapp för att skjuta, granskar nu. Plus och minus ändrar musens
+känslighet som reglaget i menyn gör; med siktet uppe vrider samma handrörelse knappt en tredjedel så
+mycket. Piltangenterna vrider blicken, de som inte är inställda till något annat: från början går
+upp- och nedpilen framåt och bakåt, och vänster- och högerpilen vrider. Att Ctrl kan ducka kom med
+ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och inte klientens (SPEC-F.3.1), så
+Ctrl+W går framåt hukande och stänger inte fliken.
 
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
 tunga pistolen), tunga (hagelgeväret, k-pisten och den lätta kulsprutan med hundra skott i
@@ -785,15 +786,26 @@ armlängd framför figuren. Vid en ny runda är vapnen man har kvar laddade och 
 inga tick och ser inte figuren gå över vapnet: sidan frågar när figuren står vid det, och rummet
 prövar att den gör det. Tolv vapen kan ligga samtidigt, och de försvinner när rundan är slut.
 
-**Kniven och granaterna i handen.** Vänster knapp med kniven är ett snabbt hugg, som går från
-höger och från vänster om vartannat; höger knapp är ett tungt slag (65 i stället för 40, en gång i
+**Kniven och granaterna i handen.** Vänster knapp med kniven är ett snabbt hugg, som går från höger
+och från vänster om vartannat; höger knapp är ett tungt slag (65 i stället för 40, en gång i
 sekunden), som dras bakåt och stöts fram. En granat i handen hålls tillbaka så länge knappen hålls
 in, och kastas när den släpps: ett tryck lobbar den kort, med tre fjärdedelar av den fart en bot
-kastar med och ungefär halva vägen, och 0,7 sekunder in kastar den en femtedel hårdare än en bot. En stapel vid siktet visar hur hårt.
+kastar med och ungefär halva vägen, och 0,7 sekunder in kastar den en femtedel hårdare än en bot. En
+stapel vid siktet visar hur hårt.
 
 **Eget lag.** Skott, hugg och granater skadar också det egna laget, med en tredjedel av skadan
-(granater med 85 %). Den som slår ut en lagkamrat förlorar ett utslag och 300 $. En bot skjuter
-inte när en lagkamrat står i vägen.
+(granater med 85 %). Den som slår ut en lagkamrat förlorar ett utslag och 300 $, och det sägs mitt
+i bilden. En bot skjuter inte när en lagkamrat står i vägen, och ett skott går förbi en lagkamrat
+som står i den som skjuter.
+
+**Långsamma vapen.** Ett vapen som tar 0,4 sekunder eller mer mellan skotten (jaktgeväret,
+prickskyttegeväret, hagelgeväret, den tunga pistolen, revolvern) visar en stapel under siktet som
+fylls tills nästa skott går att avfyra, också medan vapnet tas fram.
+
+**När datorn inte hinner.** Om en bild tog längre tid än klienten tillåter säger klienten till,
+och sidan ritar enklare och bygger inga modeller i tre sekunder. Då står "Datorn hann inte med en
+bild – ritar enklare en stund" högst upp. Sidan bygger aldrig andra banors modeller medan en runda
+pågår.
 
 **Skott genom väggar.** Ett skott går genom det som är tunt och tar mindre efter varje sak det
 gått igenom: lådor, plank, plåt, containrar (som är ihåliga) och tunna väggar av tegel, puts och
