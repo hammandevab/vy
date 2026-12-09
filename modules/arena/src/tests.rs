@@ -6338,3 +6338,184 @@ fn review_0061_what_is_carried_is_not_half_under_the_shop() {
         "rows of what is carried half under the shop {panel:?}: {half:?}"
     );
 }
+
+// ---- granskning 0062 ----
+
+/// The red team's chest rig has two straps crossed on the back, down to
+/// its pack (`models::figure_part`, the chest, Grafik 3): they lie on the
+/// back, and nothing of the chest stands out further behind than the
+/// pack, 0.155 m behind the middle and 0.084 m deep with its flap. The
+/// straps are turned about x, the way a figure leans forward, and not
+/// about z, the way two straps cross: one stands up and out over the top
+/// of the pack like a board, the other out under it (granskning 0062,
+/// fynd 1).
+#[test]
+fn review_0062_the_straps_on_the_back_lie_on_it() {
+    use crate::models::{figure_part, part};
+    let m = figure_part(part::CHEST, 1);
+    let pack_back = -(0.155 + 0.084 / 2.0) - 0.001;
+    let out: Vec<[f32; 3]> = m
+        .positions
+        .iter()
+        .copied()
+        .filter(|p| p[2] < pack_back)
+        .collect();
+    let furthest = out.iter().map(|p| p[2]).fold(0.0f32, f32::min);
+    let (low, high) = out
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+    assert!(
+        out.is_empty(),
+        "{} corners of the red chest stand behind its pack ({pack_back} m), \
+         out to {furthest:.3} m, from {low:.3} to {high:.3} m up (the pack is 0.08 to 0.33)",
+        out.len()
+    );
+}
+
+/// No two faces of a figure's part lie side by side in one plane, facing
+/// the same way, in different colours: the client cannot tell which is
+/// in front (SPEC-D.7.2), and where they overlap the one shows through
+/// the other in specks that change as the figure moves. The heel of the
+/// new boot is as wide as the boot, 0.1 m, so their sides lie in one
+/// plane at the heel: on the side of the boot there are dark specks of
+/// the sole's colour (granskning 0062, fynd 2). (Tops and bottoms are
+/// left out: where two boxes stand on each other the faces between them
+/// are inside, and are not seen.)
+#[test]
+fn review_0062_no_two_sides_of_a_part_lie_in_one_plane() {
+    use crate::models::{figure_part, part};
+    type P = [f64; 3];
+    let sub = |a: P, b: P| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: P, b: P| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let normal = |t: &[P; 3]| {
+        let (u, v) = (sub(t[1], t[0]), sub(t[2], t[0]));
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let l = dot(n, n).sqrt();
+        (l > 1e-9).then(|| [n[0] / l, n[1] / l, n[2] / l])
+    };
+    // The signed area of a polygon in the plane.
+    let area = |poly: &[[f64; 2]]| {
+        (0..poly.len())
+            .map(|k| {
+                let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum::<f64>()
+            / 2.0
+    };
+    // What two triangles in one plane have in common, in square metres:
+    // the one clipped by the other's edges.
+    let common = |a: &[[f64; 2]], b: &[[f64; 2]]| {
+        let turn = area(b).signum();
+        let mut poly = a.to_vec();
+        for k in 0..3 {
+            let (e0, e1) = (b[k], b[(k + 1) % 3]);
+            let side = |q: [f64; 2]| {
+                turn * ((e1[0] - e0[0]) * (q[1] - e0[1]) - (e1[1] - e0[1]) * (q[0] - e0[0]))
+            };
+            let mut out = Vec::new();
+            for j in 0..poly.len() {
+                let (s, e) = (poly[j], poly[(j + 1) % poly.len()]);
+                let (fs, fe) = (side(s), side(e));
+                if fs >= 0.0 {
+                    out.push(s);
+                }
+                if (fs >= 0.0) != (fe >= 0.0) {
+                    let r = fs / (fs - fe);
+                    out.push([s[0] + (e[0] - s[0]) * r, s[1] + (e[1] - s[1]) * r]);
+                }
+            }
+            poly = out;
+        }
+        if poly.len() < 3 {
+            0.0
+        } else {
+            area(&poly).abs()
+        }
+    };
+    let mut found = Vec::new();
+    for team in 0..2u8 {
+        for k in 0..part::PARTS {
+            let m = figure_part(k, team);
+            let tris: Vec<([P; 3], [u8; 3], P)> = m
+                .indices
+                .chunks_exact(3)
+                .filter_map(|i| {
+                    let at = |j: u16| m.positions[usize::from(j)].map(f64::from);
+                    let t = [at(i[0]), at(i[1]), at(i[2])];
+                    let n = normal(&t)?;
+                    // Sides only: not what faces up or down.
+                    (n[1].abs() < 0.5).then_some((t, m.colors[usize::from(i[0])], n))
+                })
+                .collect();
+            for (a, (ta, ca, na)) in tris.iter().enumerate() {
+                let d = dot(*na, ta[0]);
+                for (tb, cb, nb) in &tris[a + 1..] {
+                    if ca == cb
+                        || dot(*na, *nb) < 0.999
+                        || tb.iter().any(|q| (dot(*na, *q) - d).abs() > 2e-5)
+                    {
+                        continue;
+                    }
+                    let ax = if na[0].abs() > na[2].abs() { 0 } else { 2 };
+                    let flat = |t: &[P; 3]| t.map(|q| [q[(ax + 1) % 3], q[(ax + 2) % 3]]);
+                    let both = common(&flat(ta), &flat(tb));
+                    if both > 1e-6 {
+                        found.push(format!(
+                            "team {team} part {k}: {ca:?} and {cb:?} at {d:.3} m along {na:.2?}, {:.0} mm2",
+                            both * 1e6
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    found.dedup();
+    assert!(
+        found.is_empty(),
+        "faces side by side in one plane:\n{}",
+        found.join("\n")
+    );
+}
+
+/// A helmet leaves the eyes free: nothing of it before the face comes
+/// lower than the top of the whites of the eyes. The new face has its
+/// eyes higher than the old one, under the brow (Grafik 3), and the
+/// helmet's rim, which is where it was, now lies over their upper half
+/// and the brows: under a helmet a figure looks out through a slit
+/// (granskning 0062, fynd 3).
+#[test]
+fn review_0062_the_helmet_leaves_the_eyes_free() {
+    use crate::models::{figure_part, part};
+    for team in 0..2u8 {
+        let head = figure_part(part::HEAD, team);
+        // The whites of the eyes are the only corners of the head that
+        // are near white (skin, lips, irises and hair are not).
+        let eyes = head
+            .positions
+            .iter()
+            .zip(&head.colors)
+            .filter(|(_, c)| c[2] > 150)
+            .map(|(p, _)| p[1])
+            .fold(f32::MIN, f32::max);
+        assert!(eyes > 0.1 && eyes < 0.2, "the eyes' top at {eyes}");
+        let helmet = figure_part(part::HELMET, team);
+        // Before the face: forward of the cheeks and between the eyes'
+        // outer corners.
+        let lowest = helmet
+            .positions
+            .iter()
+            .filter(|p| p[2] > 0.085 && p[0].abs() < 0.06)
+            .map(|p| p[1])
+            .fold(f32::MAX, f32::min);
+        assert!(
+            lowest >= eyes,
+            "team {team}: the helmet comes down to {lowest:.4} m before the face, \
+             the whites of the eyes reach up to {eyes:.4} m"
+        );
+    }
+}

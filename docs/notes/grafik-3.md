@@ -33,8 +33,23 @@ oförändrade. Lagens färger är tydligare olika: blått mot rött och ljusbrun
 
 - Bränsle: den dyraste bilden i fallen 74 % (`-mvp`, förut 70 %): figurerna har fler hörn att
   rita. Att bygga en del tar högst omkring 2 miljoner bränsle, i bilderna innan rummet.
-- Att rita: högst 76 %, som förut.
+- Att rita: högst 76 % (förut 75 %).
 - Reglernas exempel `moment` har fått valet `helmets` (alla bär väst och hjälm), för att se
   hjälmarna i en förhandsvisning.
 
 Alla Arenas guldbilder med figurer är ritade om.
+
+## Efter granskningen
+
+Granskningen (`docs/reviews/0062-grafik-3.md`) rekommenderade merge och hade tre små fynd. Alla är
+rättade, och granskarens tester är gröna och inte längre ignorerade.
+
+- **Fynd 1, det röda lagets remmar.** Remmarna går nu platt över axlarna och ned längs ryggen till
+  packningen, i stället för att vara vridna kring fel axel.
+- **Fynd 2, klacken.** Klacken är lika bred som sulan, så ingen av dess sidor ligger i kängans plan.
+- **Fynd 3, hjälmen.** Hjälmens kant ligger 6 mm högre, över brynen, så ögonen syns. Hakremmen går
+  längs kinden ned till käken; biten under hakan, som såg ut som skägg, är borta. Det nya fallet
+  `arena-1280x800@1-hjalmar` visar en lagkamrat med hjälm på nära håll.
+- **Smått.** Läpparna ligger utanför huden, så ingen skåra syns. Håret och mössan skuggas som resten.
+  Snörena ligger på vristen framför skaftet. `slab_at` är borta: det heter `bevelled` överallt.
+  Händerna är som förut.
