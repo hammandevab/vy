@@ -800,7 +800,8 @@ stapel vid siktet visar hur hårt.
 
 **Rörelse.** Ingen går igenom någon annan: figurerna stannar mot varandra, och den som går in i
 någon glider längs den. Man kan stå på någons huvud: den som hukar kan hoppas upp på, och när den
-reser sig lyfts den som står ovanpå med, så att två tillsammans når högre (boost). Den som hukar i
+reser sig lyfts den som står ovanpå med, så att två tillsammans når högre (boost). Det går inte i
+gårdarna där lagen börjar: därifrån skulle man se in i den andra gården. Den som hukar i
 luften drar upp fötterna en knapp tredjedel meter, så ett hukhopp når upp på lite högre saker än
 ett vanligt hopp.
 

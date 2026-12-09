@@ -17,7 +17,7 @@
 //! without.
 
 use crate::byn::Spot;
-use crate::geo::{dist2, isqrt, Body, M, P, STAND, STEP};
+use crate::geo::{dist2, isqrt, Body, Mode, M, P, STAND, STEP};
 use crate::shot::{self, V};
 use crate::weapons::{self, gear, NONE};
 use crate::{mode, nade, trig, Phase, State, NOBODY, SLOTS};
@@ -351,29 +351,7 @@ pub fn think(s: &mut State, i: usize) {
         // Friendly fire is on: it holds its fire while one of its own
         // team stands near the line to the foe, nearer than the foe (with
         // room for how its shots stray).
-        let clear = {
-            let (x0, y0) = (eye.0, eye.1);
-            let (x1, y1) = (i64::from(there.p.0), i64::from(there.p.1));
-            let (dx, dy) = (x1 - x0, y1 - y0);
-            let long = dx * dx + dy * dy;
-            let room = i64::from(FRIEND_ROOM);
-            !(0..SLOTS).any(|k| {
-                let g = &s.fig[k];
-                if k == i || k == j || !g.present || !g.alive || s.foes(i, k) {
-                    return false;
-                }
-                let q = g.pos(now);
-                let (qx, qy) = (i64::from(q.0) - x0, i64::from(q.1) - y0);
-                let along = qx * dx + qy * dy;
-                if along <= 0 || along >= long {
-                    return false;
-                }
-                // Its distance from the line, squared, times the line's
-                // length squared.
-                let cross = i128::from(qx * dy - qy * dx);
-                cross * cross < i128::from(room * room) * i128::from(long)
-            })
-        };
+        let clear = no_mate_near(s, i, j, eye, there.p);
         // Before it has taken its aim it may still try a shot, as a
         // player does who snaps at someone just seen: one, with the aim
         // as far off as it still is (Arena 9).
@@ -412,8 +390,10 @@ pub fn think(s: &mut State, i: usize) {
         // Standing to fire at someone far off, the better of them duck.
         let far = dist2(p, q) > i64::from(12 * M).pow(2);
         let duck = !moving && far && skill >= 2;
+        // A way a hair off the one it goes is kept, and one that stands
+        // has no way: nothing to take afresh (granskning 0063, fynd 1).
         let f = s.fig[i];
-        if f.dir != dir8 || f.moving != moving || f.duck != duck {
+        if (moving && turned(f.dir, dir8, 3)) || f.moving != moving || f.duck != duck {
             s.moved(i, now, (dir8, moving, false, duck), false);
         }
         s.fig[i].mind.stuck = 0;
@@ -600,10 +580,16 @@ pub fn think(s: &mut State, i: usize) {
         s.fig[i].mind.goal = s.below(spots.max(1) as u32) as u8;
     }
     let f = s.fig[i];
-    if f.dir != dir8 || f.moving != moving || f.walking || f.duck != hold || jump {
+    if (moving && turned(f.dir, dir8, 1))
+        || f.moving != moving
+        || f.walking
+        || f.duck != hold
+        || jump
+    {
         s.moved(i, now, (dir8, moving, false, hold), jump);
     }
     s.fig[i].mind.think_at = now + (180 + i64::from(s.below(100))).min(arrive);
+    slide_past(s, i);
 }
 
 /// Where everyone is on their own, the bot at `i` sees nobody: it goes
@@ -699,7 +685,7 @@ fn go_alone(s: &mut State, i: usize, body: Body, blind: bool) {
     // A way within a step of the one it goes is kept: from a little
     // further on, the way to the same place is a hair to one side, and
     // nothing is gained by setting out afresh.
-    let same_way = f.moving && moving && (f.dir.wrapping_sub(dir8) as i8).unsigned_abs() <= 1;
+    let same_way = f.moving && moving && !turned(f.dir, dir8, 1);
     if !same_way || f.walking || f.duck || jump {
         s.moved(i, now, (dir8, moving, false, false), jump);
     }
@@ -718,6 +704,44 @@ fn go_alone(s: &mut State, i: usize, body: Body, blind: bool) {
         (450, 180)
     };
     s.fig[i].mind.think_at = now + (every + i64::from(s.below(more))).min(arrive);
+    slide_past(s, i);
+}
+
+/// Whether the way `to` is more than `keep` of the 256 ways off `from`.
+fn turned(from: u8, to: u8, keep: u8) -> bool {
+    (from.wrapping_sub(to) as i8).unsigned_abs() > keep
+}
+
+/// A bot that walks into something slides along it with what of its step
+/// goes that way, and the rules take such a slide a millisecond at a time
+/// (granskning 0063, fynd 1). One that slides at less than half its pace
+/// goes aslant instead, half a quarter of a turn towards where it slides:
+/// it gets past sooner, and its steps are alike for long again. It thinks
+/// again a little sooner.
+fn slide_past(s: &mut State, i: usize) {
+    let now = s.t;
+    let f = s.fig[i];
+    // A slow slide is taken a step or two at a time: a longer stretch of
+    // steps alike is no slow slide.
+    if !f.moving || f.run_end > now + 2 {
+        return;
+    }
+    let b = f.body(now);
+    let map = s.ground();
+    let d = f.want.d[usize::from(b.ducked)];
+    let slow = match f.course().ground(&map).choose(&b, d, b.height()) {
+        Mode::AlongX => 2 * d.0.abs() < d.1.abs(),
+        Mode::AlongY => 2 * d.1.abs() < d.0.abs(),
+        _ => false,
+    };
+    if !slow {
+        return;
+    }
+    let yaw = trig::yaw_of(i64::from(d.0.signum()), i64::from(d.1.signum()));
+    let dir8 = (yaw.wrapping_add(128) >> 8) as u8;
+    s.moved(i, now, (dir8, true, f.walking, f.duck), false);
+    let m = &mut s.fig[i].mind;
+    m.think_at = m.think_at.min(now + 120);
 }
 
 /// What lies within reach that the bot at `i` (at `p`, its feet at `z`)
@@ -896,9 +920,40 @@ pub fn hurt_by_storm(s: &mut State, i: usize) {
 /// before it holds its fire: a body's width and what its shots stray.
 const FRIEND_ROOM: i32 = 7 * M / 10;
 
+/// Whether no figure of bot `i`'s own team (but `j`) stands near the
+/// line from its eye to `to`, nearer than that: a body's width and what
+/// shots stray ([`FRIEND_ROOM`]).
+fn no_mate_near(s: &State, i: usize, j: usize, eye: V, to: P) -> bool {
+    let now = s.t;
+    let (x0, y0) = (eye.0, eye.1);
+    let (x1, y1) = (i64::from(to.0), i64::from(to.1));
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let long = dx * dx + dy * dy;
+    let room = i64::from(FRIEND_ROOM);
+    !(0..SLOTS).any(|k| {
+        let g = &s.fig[k];
+        if k == i || k == j || !g.present || !g.alive || s.foes(i, k) {
+            return false;
+        }
+        let q = g.pos(now);
+        let (qx, qy) = (i64::from(q.0) - x0, i64::from(q.1) - y0);
+        let along = qx * dx + qy * dy;
+        if along <= 0 || along >= long {
+            return false;
+        }
+        // Its distance from the line, squared, times the line's length
+        // squared.
+        let cross = i128::from(qx * dy - qy * dx);
+        cross * cross < i128::from(room * room) * i128::from(long)
+    })
+}
+
 /// One look in how many, by the room's level of bots, a bot that has
 /// seen a foe but not yet taken its aim tries a shot all the same.
 const SNAP: [u32; 3] = [8, 5, 4];
+
+/// No figure: for [`no_mate_near`] when there is no foe to leave out.
+const NOBODY_SLOT: usize = SLOTS;
 
 /// The grenade a bot at `p` with a foe just lost from sight throws, if
 /// any: smoke when it is badly hurt and the foe not too near; else, a
@@ -965,10 +1020,13 @@ fn spray(s: &mut State, i: usize, body: Body) -> bool {
     let yaw = trig::yaw_of(dx, dy);
     let pitch = trig::pitch_of(flat, to.2 - eye.2);
     let d = trig::dir(yaw, pitch);
+    // Only whether it gets that far counts: the ray goes no further.
     let ground = s.ground();
-    let crossed = shot::crossings(&ground, eye, d, i64::from(w.reach));
+    let long = isqrt(flat * flat + (to.2 - eye.2).pow(2)) + i64::from(M);
+    let crossed = shot::crossings(&ground, eye, d, long.min(i64::from(w.reach)));
     let (wall, _, _) = shot::pierced(&crossed, w.pierce);
-    if wall.units() < flat - i64::from(M / 2) {
+    // Not through one of its own team (granskning 0063, fynd 4).
+    if wall.units() < flat - i64::from(M / 2) || !no_mate_near(s, i, NOBODY_SLOT, eye, lead) {
         return false;
     }
     let f = &mut s.fig[i];

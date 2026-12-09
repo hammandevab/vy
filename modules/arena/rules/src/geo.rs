@@ -828,6 +828,17 @@ impl<'a> Ground<'a> {
         Ground { extra, ..*self }
     }
 
+    /// Whether `p` lies in a yard where a team begins.
+    pub fn in_yard(&self, p: P) -> bool {
+        let Some((x0, y0, x1, y1)) = self.yard else {
+            return false;
+        };
+        let inside = |(a0, b0, a1, b1): (i32, i32, i32, i32)| {
+            p.0 >= a0 && p.0 <= a1 && p.1 >= b0 && p.1 <= b1
+        };
+        inside((x0, y0, x1, y1)) || inside((-x1, -y1, -x0, -y0))
+    }
+
     /// Whether `s` stands about a yard where a team begins: within a
     /// metre of it. No shot goes through that, so that nobody is shot
     /// blind from the other yard, which nobody there can see into.
@@ -1142,7 +1153,7 @@ impl<'a> Ground<'a> {
     /// The walking rule: a body that wants the step `d` takes all of it
     /// when that way is clear, else slides along x, else along y, else
     /// stays.
-    fn choose(&self, b: &Body, d: P, h: i32) -> Mode {
+    pub(crate) fn choose(&self, b: &Body, d: P, h: i32) -> Mode {
         if d == (0, 0) {
             return Mode::Stay;
         }

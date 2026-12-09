@@ -46,9 +46,10 @@ const RESAY_MS: i64 = 250;
 const AIM_EVERY: i64 = 50;
 /// The others in the way the page keeps of those it picked last.
 const PICKED: usize = 8;
-/// One of them: the answer, the moment and the body it was picked for,
-/// with what that body became (lifted onto another) and the others.
-type Picked = (u32, i64, Body, Body, Blocks);
+/// One of them: the answer, the moment, the body and what it wants it
+/// was picked for, with what that body became (lifted onto another) and
+/// the others.
+type Picked = (u32, i64, Body, Want, Body, Blocks);
 
 /// How long another's figure takes to glide onto a new course.
 const GLIDE_MS: f32 = 110.0;
@@ -508,7 +509,14 @@ impl Client {
             answers: 0,
             blocks_kept: core::cell::RefCell::new((
                 0,
-                [(u32::MAX, 0, Body::REST, Body::REST, Blocks::NONE); PICKED],
+                [(
+                    u32::MAX,
+                    0,
+                    Body::REST,
+                    Want::NOTHING,
+                    Body::REST,
+                    Blocks::NONE,
+                ); PICKED],
             )),
             seq: 0,
             queue: Vec::new(),
@@ -1545,30 +1553,30 @@ impl Client {
     /// The others in the way of the player's own figure when it is the
     /// body `b` at the room's `at`, as the room picks them
     /// (`arena_rules::blocks_among`), from where the page has them.
-    fn blocks_at(&self, at: i64, b: &mut Body) -> Blocks {
-        let key = (self.answers, at, *b);
+    fn blocks_at(&self, at: i64, b: &mut Body, w: &Want) -> Blocks {
+        let key = (self.answers, at, *b, *w);
         let found = self
             .blocks_kept
             .borrow()
             .1
             .iter()
-            .find(|e| (e.0, e.1, e.2) == key)
+            .find(|e| (e.0, e.1, e.2, e.3) == key)
             .copied();
-        if let Some((_, _, _, after, blocks)) = found {
+        if let Some((_, _, _, _, after, blocks)) = found {
             *b = after;
             return blocks;
         }
-        let blocks = self.pick_blocks(at, b);
+        let blocks = self.pick_blocks(at, b, w);
         let mut cache = self.blocks_kept.borrow_mut();
         let k = cache.0;
-        cache.1[k] = (key.0, key.1, key.2, *b, blocks);
+        cache.1[k] = (key.0, key.1, key.2, key.3, *b, blocks);
         cache.0 = (k + 1) % PICKED;
         blocks
     }
 
-    fn pick_blocks(&self, at: i64, b: &mut Body) -> Blocks {
+    fn pick_blocks(&self, at: i64, b: &mut Body, w: &Want) -> Blocks {
         let map = self.ground();
-        let mut others = [(0u8, Body::REST, Course::EMPTY); SLOTS];
+        let mut others = [(0u8, Body::REST, Course::EMPTY, None, None); SLOTS];
         let mut n = 0;
         for (j, f) in self.world.fig.iter().enumerate() {
             if j == usize::from(self.you) || !f.present || !f.alive() {
@@ -1589,10 +1597,10 @@ impl Client {
             {
                 continue;
             }
-            others[n] = (j as u8, self.course_body(j, at), c);
+            others[n] = (j as u8, self.course_body(j, at), c, None, None);
             n += 1;
         }
-        arena_rules::blocks_among(&map, b, &others[..n])
+        arena_rules::blocks_among(&map, b, w, &others[..n])
     }
 
     /// Where figure `i` is drawn at the room's `at`, in metres: x, how
@@ -1696,8 +1704,8 @@ impl Client {
                 wants.push((t, want, jump && alive));
             }
         }
-        walk_among(&ground, c.b, &wants, from, at, c.blocks, |t, b| {
-            self.blocks_at(t, b)
+        walk_among(&ground, c.b, &wants, from, at, c.blocks, |t, b, w| {
+            self.blocks_at(t, b, w)
         })
     }
 
@@ -2418,7 +2426,7 @@ pub fn walk_wanting(
     from: i64,
     at: i64,
 ) -> Body {
-    walk_among(ground, b, wants, from, at, Blocks::NONE, |_, _| {
+    walk_among(ground, b, wants, from, at, Blocks::NONE, |_, _, _| {
         Blocks::NONE
     })
 }
@@ -2437,9 +2445,15 @@ pub fn walk_among(
     from: i64,
     at: i64,
     first: Blocks,
-    pick: impl Fn(i64, &mut Body) -> Blocks,
+    pick: impl Fn(i64, &mut Body, &Want) -> Blocks,
 ) -> Body {
     let every = arena_rules::BLOCK_EVERY;
+    // The others are asked about only in the last moments before `at`:
+    // where they are long after the room's last word is a guess, and
+    // asking all the way would cost more the longer an answer takes
+    // (granskning 0063, fynd 3). Before that the last picked hold.
+    let asked_from = at - 3 * every;
+    let mut held = first;
     for (k, &(t, want, jump)) in wants.iter().enumerate() {
         let end = wants.get(k + 1).map_or(at, |&(t, _, _)| t).min(at);
         if jump && t >= from {
@@ -2454,15 +2468,19 @@ pub fn walk_among(
         let turn = from.clamp(t, end.max(t));
         let mut now = t;
         while now < end.max(t) || now == t {
-            let blocks = if k == 0 && now == t {
-                first
+            let blocks = if (k == 0 && now == t) || now < asked_from {
+                held
             } else {
-                pick(now, &mut b)
+                pick(now, &mut b, if turn > now { &still } else { &want })
             };
+            held = blocks;
             let g = ground.with(blocks.solids());
             let last = end.max(t);
             let quiet = blocks.n == 0 && !b.air && want.duck == b.ducked;
-            let stop = if quiet && (want.d == [(0, 0); 2] || turn >= last) {
+            let stop = if now < asked_from {
+                // Not asked about: on in one walk to where they are.
+                asked_from.min(last)
+            } else if quiet && (want.d == [(0, 0); 2] || turn >= last) {
                 last
             } else if quiet && turn > now {
                 turn

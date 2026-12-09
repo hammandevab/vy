@@ -426,7 +426,9 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                 // at the moment the room takes it from.
                 let mut start = None;
                 if let Input::Move { t, jump, .. } = input {
-                    let from = t.clamp(f.settled.max(now - LAG), now);
+                    // (Later where another has come to where it was:
+                    // granskning 0063, fynd 2.)
+                    let from = slow.around(i, t.clamp(f.settled.max(now - LAG), now));
                     let mut b = past[from as usize % PAST][i];
                     if jump && f.alive && slow.may_walk() {
                         player_jumps += u32::from(!b.air);

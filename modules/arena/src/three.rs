@@ -2191,8 +2191,11 @@ fn knife_swing(c: &Client, now: i64) -> Option<M34> {
 /// A way of looking a weapon over (`Client::inspect`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Trick {
-    /// Brought up and turned to show its left side, then its right.
+    /// Brought up and turned to show its left side, then its right, and
+    /// back.
     Sides,
+    /// The same of a knife, held up as a knife is for its other tricks.
+    Show,
     /// Tossed round its length in the fingers and caught, twice.
     Spin,
     /// Thrown up turning end over end, and caught.
@@ -2214,11 +2217,11 @@ pub(crate) fn trick(wid: u8, make: u8, k: u8) -> Trick {
     }
     let ways: &[Trick] = match make {
         1 => &[Trick::Flick, Trick::Spin],
-        2 => &[Trick::Sides, Trick::Spin],
+        2 => &[Trick::Show, Trick::Spin],
         3 => &[Trick::Ring(2), Trick::Ring(-3), Trick::Flick],
         4 => &[Trick::Toss, Trick::Spin],
-        5 => &[Trick::Sides, Trick::Toss],
-        6 => &[Trick::Sides, Trick::Flick],
+        5 => &[Trick::Show, Trick::Toss],
+        6 => &[Trick::Show, Trick::Flick],
         7 => &[Trick::Flip(1), Trick::Flip(3), Trick::Toss],
         _ => &[Trick::Spin, Trick::Toss],
     };
@@ -2227,9 +2230,10 @@ pub(crate) fn trick(wid: u8, make: u8, k: u8) -> Trick {
 
 /// The weapon in hand looked over by `trick`, `t` of the way (0 to 1),
 /// and how far the butterfly knife's blade has turned from open. Each
-/// trick is done by [`crate::client::INSPECT_CHAIN`] of its time, where
-/// the next may follow; one that follows (`chained`) is not brought up
-/// first.
+/// trick is done by [`crate::client::INSPECT_CHAIN`] of its time and the
+/// weapon back where the trick began, held up, where the next may follow
+/// without a jump (granskning 0063, fynd 7); one that follows
+/// (`chained`) is not brought up first.
 pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> (M34, f32) {
     let ease = |a: f32| a * a * (3.0 - 2.0 * a);
     // `a` to `b` of the way: 0 before, 1 after, eased between.
@@ -2247,20 +2251,30 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> (M34, f32) {
         &shift([-0.06 * up, 0.05 * up, -0.04 * up]),
         &mul(&turn_y(0.6 * up), &turn_x(-0.5 * up)),
     );
+    // Left side, a hold, right side, a hold, and back to the middle.
+    let side = || {
+        let s = if t < 0.45 {
+            span(0.1, 0.3)
+        } else {
+            1.0 - 2.0 * span(0.45, 0.62)
+        };
+        s * (1.0 - span(0.66, 0.84)) * up
+    };
     match trick {
         Trick::Sides => {
-            // Left side, a hold, right side, a hold.
-            let side = if t < 0.45 {
-                span(0.1, 0.3)
-            } else {
-                1.0 - 2.0 * span(0.45, 0.65)
-            };
-            let side = side * up;
+            let side = side();
             (
                 mul(
                     &shift([-0.06 * up, 0.03 * up, 0.12 * up]),
                     &mul(&turn_y(0.75 * side + 0.15 * up), &turn_z(-0.45 * side)),
                 ),
+                0.0,
+            )
+        }
+        Trick::Show => {
+            let side = side();
+            (
+                mul(&lifted, &mul(&turn_y(0.75 * side), &turn_z(-0.45 * side))),
                 0.0,
             )
         }
@@ -2301,9 +2315,16 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> (M34, f32) {
             // up and turned so that the blade goes round before the eye.
             let ring = [0.0, -0.028, -0.068];
             let a = f32::from(n) * TAU * span(0.15, 0.8);
+            // From the knife's way of being held up to the hand turned,
+            // and back by the end.
+            let k = up * (span(0.02, 0.14) - span(0.8, 0.86));
             let shown = mul(
-                &shift([-0.03 * up, 0.1 * up, -0.02 * up]),
-                &mul(&turn_y(1.45 * up), &turn_x(-0.3 * up)),
+                &shift([
+                    -0.06 * up + 0.03 * k,
+                    0.05 * up + 0.05 * k,
+                    -0.04 * up + 0.02 * k,
+                ]),
+                &mul(&turn_y(0.6 * up + 0.85 * k), &turn_x(-0.5 * up + 0.2 * k)),
             );
             (
                 mul(

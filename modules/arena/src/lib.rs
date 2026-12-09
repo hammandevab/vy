@@ -194,6 +194,10 @@ fn a_name() -> String {
 /// by game.
 const PUBLIC: [&str; 3] = ["UT", "ZON", "SIST"];
 
+/// What the page says of a room that answers in another version of the
+/// wire: one of the two is from before an update.
+const OTHER_VERSION: &str = "Servern kör en annan version av Arena. Ladda om sidan.";
+
 /// The room the player wants to be in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Want {
@@ -534,6 +538,23 @@ impl Page {
                 if status == 200 {
                     if self.client.answer(&body, sent, now) {
                         *heard = now;
+                    } else if body.first().is_some_and(|&v| v != wire::VERSION) {
+                        // A room of another version: it answers, but not
+                        // in words this page reads. Said as such, and the
+                        // page leaves it (granskning 0063, fynd 8).
+                        self.trouble = Some(OTHER_VERSION);
+                        let ticket = match &self.link {
+                            Link::In { ticket, .. } => Some(*ticket),
+                            _ => None,
+                        };
+                        if let Some(ticket) = ticket {
+                            let url = format!("{}{ROOMS}leave", self.origin);
+                            let _ = fetch_begin(Method::Post, &url, &ticket);
+                        }
+                        self.client.forget();
+                        self.link = Link::Out {
+                            again: now + 60_000,
+                        };
                     }
                 } else if status == 410 {
                     // The room does not know the player any more.
