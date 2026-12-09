@@ -940,8 +940,9 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   solens skuggor, en skugga på marken vid foten av det som står på den, som går runt hörnen (där
   himlens ljus når mindre; inte på Byns stenlagda vägar och inte på golv ovan mark),
   dimma, en himmel med moln som lyser upp mot banans sol och det som står bortom stängslet (kranar,
-  hustak, klippor, byns runda kullar och granar), vapnet och armarna som håller
-  det, mynningsflammor, spår av skotten och märken där de tog, solen som en skiva på himlen och
+  hustak, klippor, byns runda kullar och granar), vapnet med slipade kanter och armarna som håller
+  det, mynningsflammor som ser olika ut för varje skott, tomhylsor som kastas ut, spår av skotten och
+  hål där de tog, med damm, flisor och gnistor mot metall, solen som en skiva på himlen och
   det som är målat på marken: kajens gula linjer på Hamnen, gatornas streck och övergångsställen
   på Kvarteret, rälsen på Bangården, gula linjer på Lagret, och zonernas bokstäver A och B på
   zonspelets banor. Varje bana har sitt ljus: morgon, eftermiddag, middagssol, kväll, en grå dag

@@ -11,7 +11,8 @@
 
 use crate::client::{Client, Tracer, TEAMS};
 use crate::math::{
-    at, cos, dot, mul, shift, sin, sized, sub, turn_x, turn_y, turn_z, turned, M34, V3,
+    add, at, cos, dot, facing, mul, scale, shift, sin, sized, sub, turn_x, turn_y, turn_z, turned,
+    unit, M34, V3,
 };
 use crate::models::{self, part, Lay};
 use crate::rig::{self, Hold, Stance};
@@ -266,6 +267,7 @@ pub struct Three {
     flash: Up,
     ball: Up,
     ring: Up,
+    hole: Up,
     /// The grenades, by kind.
     nades: [Up; nade::KINDS],
     /// Where everyone is on their own: a vest with a helmet on the
@@ -296,6 +298,7 @@ enum Job {
     Flash,
     Ball,
     Ring,
+    Hole,
     Nade(u8),
     Vest,
     Wall,
@@ -305,7 +308,7 @@ enum Job {
 /// skirts, which it can be played without (they are shade on the floor),
 /// and which come once what every map needs is up.
 const OWN_JOBS: usize = 4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS;
-const SHARED_JOBS: usize = 4 + 2 * part::PARTS + FIRST_ARMS as usize;
+const SHARED_JOBS: usize = 5 + 2 * part::PARTS + FIRST_ARMS as usize;
 /// The weapons there were before Arena 5, whose models come with what
 /// every map needs; those that came then, and the knives of other makes,
 /// come after it, with the grenades.
@@ -314,7 +317,7 @@ const FIRST_ARMS: u8 = 7;
 /// All the jobs, the map `first` first.
 fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let maps = (0..MAPS.len()).map(move |k| (first + k) % MAPS.len());
-    let shared = [Job::Cube, Job::Flash, Job::Ball, Job::Ring]
+    let shared = [Job::Cube, Job::Flash, Job::Ball, Job::Ring, Job::Hole]
         .into_iter()
         .chain((0..2 * part::PARTS).map(|k| Job::Part(k / part::PARTS, k % part::PARTS)))
         .chain((0..FIRST_ARMS).map(Job::Arm));
@@ -381,6 +384,7 @@ impl Three {
             vest: Up::Not,
             wall: Up::Not,
             ring: Up::Not,
+            hole: Up::Not,
             round: Shape::default(),
             built: 0,
         }
@@ -421,6 +425,7 @@ impl Three {
             Job::Flash => &mut self.flash,
             Job::Ball => &mut self.ball,
             Job::Ring => &mut self.ring,
+            Job::Hole => &mut self.hole,
             Job::Nade(k) => &mut self.nades[usize::from(k)],
             Job::Vest => &mut self.vest,
             Job::Wall => &mut self.wall,
@@ -443,6 +448,7 @@ impl Three {
             Job::Flash => self.flash,
             Job::Ball => self.ball,
             Job::Ring => self.ring,
+            Job::Hole => self.hole,
             Job::Nade(k) => self.nades[usize::from(k)],
             Job::Vest => self.vest,
             Job::Wall => self.wall,
@@ -543,6 +549,7 @@ impl Three {
             Job::Ball => models::sphere(),
             Job::Nade(k) => models::grenade(k),
             Job::Ring => models::zone_ring(),
+            Job::Hole => models::hole(),
             Job::Vest => models::vest(),
             Job::Wall => models::ring_wall(),
         };
@@ -911,27 +918,138 @@ impl Three {
         let sparks = shares.sparks;
         for k in &c.marks {
             let age = (v.now - k.since) as f32;
-            let (size, tint) = if k.blood {
-                (0.08 + age / 220.0 * 0.25, [0.7, 0.05, 0.04])
-            } else {
-                (0.07, [0.07, 0.07, 0.07])
-            };
             if away(eye.at, k.at) < NEAR_BY {
                 continue;
             }
-            let Some(cost) = cube_cost(eye, k.at, size) else {
+            if k.blood {
+                let size = 0.08 + age / 220.0 * 0.25;
+                let Some(cost) = cube_cost(eye, k.at, size) else {
+                    continue;
+                };
+                if spent + cost > sparks {
+                    continue;
+                }
+                spent += cost;
+                let mut m = Mesh::new(mul(&shift(k.at), &sized([size, size, size])));
+                m.tint = [0.7, 0.05, 0.04];
+                m.unlit = true;
+                m.casts = false;
+                m.receives = false;
+                mesh(f, self.cube, m)?;
+                continue;
+            }
+            let (chips, dust, metal) = struck(k.on);
+            // The hole, on the face, turned at random.
+            let across = 0.09;
+            let Some(cost) = small_cost(eye, k.at, across, models::HOLE_TRIANGLES) else {
                 continue;
             };
             if spent + cost > sparks {
                 continue;
             }
             spent += cost;
-            let mut m = Mesh::new(mul(&shift(k.at), &sized([size, size, size])));
-            m.tint = tint;
-            m.unlit = true;
+            let chance = |b: u32| models::chance(k.since as u32, b);
+            let lift = add(k.at, scale(k.n, 0.003));
+            let mut m = Mesh::new(mul(
+                &facing(k.n, lift),
+                &mul(&turn_z(chance(5) * TAU), &sized([across / 2.0; 3])),
+            ));
+            m.tint = chips;
+            m.gloss = if metal { 0.4 } else { 0.04 };
             m.casts = false;
-            m.receives = false;
-            mesh(f, self.cube, m)?;
+            mesh(f, self.hole, m)?;
+            // Dust thrown out of it, for a moment: three puffs that swell
+            // fast, drift out and up, and fall in, and chips of the face
+            // that fly out and drop.
+            if age < PUFF_MS {
+                if let Some(ball) = self.ball.id() {
+                    let t = age / PUFF_MS;
+                    for p in 0..3u32 {
+                        let spread = [
+                            chance(10 + p) - 0.5,
+                            chance(20 + p) - 0.5,
+                            chance(30 + p) - 0.5,
+                        ];
+                        let d = unit(add(k.n, scale(spread, 1.4)), k.n);
+                        let out = 0.03 + 0.22 * (1.0 - (1.0 - t) * (1.0 - t));
+                        let at = add(add(k.at, scale(d, out)), [0.0, 0.1 * t, 0.0]);
+                        let fall = 1.0 - ((t - 0.55) / 0.45).clamp(0.0, 1.0);
+                        let r =
+                            (0.04 + 0.15 * libm::sqrtf(t)) * fall * (0.7 + 0.6 * chance(40 + p));
+                        if r < 0.008 {
+                            continue;
+                        }
+                        let cost = whole(eye, at, r);
+                        if spent + cost > sparks {
+                            break;
+                        }
+                        spent += cost;
+                        let shade = 0.8 + 0.12 * chance(100 + p);
+                        let mut m = Mesh::new(mul(&shift(at), &sized([r, r * 0.8, r])));
+                        m.tint = scale(dust, shade);
+                        m.casts = false;
+                        m.receives = false;
+                        put(f, ball, &m)?;
+                    }
+                }
+                let t = age / 1000.0;
+                for p in 0..6u32 {
+                    let spread = [
+                        chance(110 + p) - 0.5,
+                        chance(120 + p) - 0.5,
+                        chance(130 + p) - 0.5,
+                    ];
+                    let d = unit(add(k.n, scale(spread, 2.2)), k.n);
+                    let speed = 1.2 + 1.8 * chance(140 + p);
+                    let at = add(add(k.at, scale(d, speed * t)), [0.0, -4.9 * t * t, 0.0]);
+                    let size = 0.008 + 0.01 * chance(150 + p);
+                    let Some(cost) = cube_cost(eye, at, size) else {
+                        continue;
+                    };
+                    if spent + cost > sparks {
+                        break;
+                    }
+                    spent += cost;
+                    let spin = mul(&turn_x(t * 30.0 + p as f32), &turn_y(t * 20.0));
+                    let mut m = Mesh::new(mul(&shift(at), &mul(&spin, &sized([size; 3]))));
+                    m.tint = scale(chips, 0.7);
+                    m.casts = false;
+                    m.receives = false;
+                    mesh(f, self.cube, m)?;
+                }
+            }
+            // Sparks off metal: short streaks of light flying out and
+            // falling.
+            if metal && age < SPARK_MS {
+                let t = age / SPARK_MS;
+                for p in 0..7u32 {
+                    let spread = [
+                        chance(50 + p) - 0.5,
+                        chance(60 + p) - 0.5,
+                        chance(70 + p) - 0.5,
+                    ];
+                    let d = unit(add(k.n, scale(spread, 1.8)), k.n);
+                    let speed = 0.6 + 0.8 * chance(80 + p);
+                    let head = add(
+                        add(k.at, scale(d, 0.02 + speed * t)),
+                        [0.0, -0.5 * t * t, 0.0],
+                    );
+                    let tail = add(head, scale(d, -0.09 * (1.0 - t) - 0.015));
+                    let Some(cost) = bar_cost(eye, tail, head) else {
+                        continue;
+                    };
+                    if spent + cost > sparks {
+                        break;
+                    }
+                    spent += cost;
+                    let mut m = Mesh::new(bar(tail, head));
+                    m.tint = [2.0, 1.6, 0.8];
+                    m.unlit = true;
+                    m.casts = false;
+                    m.receives = false;
+                    mesh(f, self.cube, m)?;
+                }
+            }
         }
         'lines: for t in &c.tracers {
             let Some((from, to)) = tracer(t, eye.at) else {
@@ -1366,7 +1484,7 @@ impl Three {
         } else {
             usize::from(fig.team().min(1))
         };
-        let flash = v.now - pace.fired_at < 50;
+        let flash = (v.now - pace.fired_at < 50).then_some(pace.fired_at);
         let arm = (wid, fig.blade);
         self.posed(f, &pose, &base, team, arm, fig.has(flag::HELMET), flash)
     }
@@ -1381,7 +1499,7 @@ impl Three {
         team: usize,
         (wid, make): (u8, u8),
         helmet: bool,
-        flash: bool,
+        flash: Option<i64>,
     ) -> Result<(), VyError> {
         self.body(f, team, base, &pose.parts, helmet, true)?;
         if !pose.armed {
@@ -1394,10 +1512,11 @@ impl Three {
             m.gloss = 0.5;
             put(f, id, &m)?;
             // A flash at its muzzle when it has just fired.
-            if flash && weapons::get(wid).magazine > 0 {
+            if let Some(when) = flash.filter(|_| weapons::get(wid).magazine > 0) {
                 if let Some(fl) = self.flash.id() {
-                    let mut m = Mesh::new(mul(&gun, &shift([0.0, 0.03, muzzle(wid)])));
-                    m.tint = [2.0, 1.6, 0.8];
+                    let at = mul(&gun, &shift([0.0, 0.03, muzzle(wid)]));
+                    let mut m = Mesh::new(mul(&at, &models::flash_turn(when)));
+                    m.tint = [1.5, 1.3, 1.0];
                     m.unlit = true;
                     m.casts = false;
                     m.receives = false;
@@ -1547,12 +1666,44 @@ impl Three {
             m.image = Some(ResourceId(image::METAL));
             m.gloss = 0.55;
             m.casts = false;
+            // Lit by its own flash for as long as that burns.
+            if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
+                m.tint = [1.25, 1.12, 1.0];
+            }
             put(f, id, &m)?;
+        }
+        // The cases of its last shots, thrown out to the right and up,
+        // tumbling, and falling away.
+        if weapons::get(wid).magazine > 0 && c.nade_in_hand().is_none() {
+            if let Some(cube) = self.cube.id() {
+                for (k, &when) in c.cases.iter().enumerate() {
+                    let t = (v.now - when) as f32 / 1000.0;
+                    if !(0.0..CASE_S).contains(&t) {
+                        continue;
+                    }
+                    let port = [0.018, 0.035, 0.35 * muzzle(wid)];
+                    let fly = [
+                        port[0] + 1.5 * t,
+                        port[1] + 1.3 * t - 4.9 * t * t,
+                        port[2] - 0.35 * t,
+                    ];
+                    let spin = mul(&turn_y(t * 40.0 + k as f32), &turn_x(t * 25.0));
+                    let mut m = Mesh::new(mul(
+                        &place,
+                        &mul(&shift(fly), &mul(&spin, &sized([0.009, 0.009, 0.022]))),
+                    ));
+                    m.tint = [0.86, 0.66, 0.3];
+                    m.gloss = 0.6;
+                    m.casts = false;
+                    put(f, cube, &m)?;
+                }
+            }
         }
         if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
             if let Some(fl) = self.flash.id() {
-                let mut m = Mesh::new(mul(&place, &shift([0.0, 0.03, muzzle(wid)])));
-                m.tint = [2.0, 1.7, 0.9];
+                let at = mul(&place, &shift([0.0, 0.03, muzzle(wid)]));
+                let mut m = Mesh::new(mul(&at, &models::flash_turn(c.flash_until)));
+                m.tint = [1.5, 1.3, 1.0];
                 m.unlit = true;
                 m.casts = false;
                 m.receives = false;
@@ -2149,14 +2300,49 @@ fn bar_cost(eye: &Eye, a: V3, b: V3) -> Option<f32> {
 /// What a cube `size` wide about `at` costs to draw at most, in windows;
 /// it is not drawn (`None`) when it is not well before the eye.
 fn cube_cost(eye: &Eye, at: V3, size: f32) -> Option<f32> {
+    small_cost(eye, at, size, 12)
+}
+
+/// What a small model of `triangles` triangles, all within a cube `size`
+/// wide about `at`, costs to draw at most, in windows: every triangle
+/// the box about the cube in the window. Not drawn (`None`) when it is
+/// not well before the eye.
+fn small_cost(eye: &Eye, at: V3, size: f32, triangles: usize) -> Option<f32> {
     let (p, z) = seen(eye, at);
     // Half its diagonal: everything of it is within that of its middle.
     let r = size * 0.87;
     if z - r < BEFORE {
         return None;
     }
-    Some(boxed_cube(eye, p, p, reach(eye, p, z, r)))
+    let one = boxed_cube(eye, p, p, reach(eye, p, z, r));
+    let mesh = 64.0 / (4.0 * eye.centre[0] * eye.centre[1]).max(1.0);
+    Some((one - mesh) * triangles as f32 / 12.0 + mesh)
 }
+
+/// What a shot's hole is tinted by where it took, what its dust is
+/// tinted by, and whether it struck sparks: chips of brick are red, of
+/// wood pale, of painted metal bright.
+fn struck(on: u8) -> (V3, V3, bool) {
+    match on {
+        look::BRICK | look::HOUSE_BRICK => ([1.1, 0.68, 0.52], [0.62, 0.42, 0.34], false),
+        look::CRATE | look::WOOD | look::FLOOR => ([1.3, 1.1, 0.8], [0.6, 0.52, 0.4], false),
+        look::CONTAINER_BLUE
+        | look::CONTAINER_RED
+        | look::CONTAINER_GREEN
+        | look::METAL
+        | look::ROOF => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),
+        look::SANDSTONE => ([1.15, 1.0, 0.78], [0.74, 0.64, 0.48], false),
+        look::LEAVES | look::HAY => ([0.85, 0.8, 0.5], [0.5, 0.52, 0.32], false),
+        crate::client::GROUND => ([0.85, 0.82, 0.78], [0.56, 0.53, 0.48], false),
+        _ => ([1.0, 0.98, 0.94], [0.64, 0.62, 0.58], false),
+    }
+}
+
+/// How long the dust of a shot's hole is drawn, and its sparks, in ms.
+const PUFF_MS: f32 = 420.0;
+const SPARK_MS: f32 = 160.0;
+/// How long the player's own spent case is seen, in seconds.
+const CASE_S: f32 = 0.45;
 
 /// The map being played, by name.
 pub fn map_name(c: &Client) -> &'static str {
@@ -2570,6 +2756,55 @@ pub(crate) mod tests {
             bars > 800 && cubes > 800 && not_drawn > 800 && closest < 3.0,
             "{bars} {cubes} {not_drawn} {closest}"
         );
+    }
+
+    /// A shot's hole, laid on a face of any of the six ways and turned at
+    /// random, costs no more than its box says ([`small_cost`]).
+    #[test]
+    fn a_hole_costs_what_its_box_says_at_most() {
+        let hole = Shape::of(&models::hole());
+        let mut dice = 0x5EED_0B0Eu32;
+        let mut next = || {
+            dice ^= dice << 13;
+            dice ^= dice >> 17;
+            dice ^= dice << 5;
+            (dice >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let (mut holes, mut closest) = (0, f32::MAX);
+        for round in 0..3_000 {
+            let mut eye = an_eye();
+            if round % 4 == 0 {
+                eye.focal *= 4.0;
+            }
+            let (turn, lift) = (next() * TAU, (next() - 0.5) * 2.0);
+            let d = 0.1 + 12.0 * next() * next();
+            let at = [
+                eye.at[0] + libm::cosf(lift) * libm::sinf(turn) * d,
+                eye.at[1] + libm::sinf(lift) * d,
+                eye.at[2] + libm::cosf(lift) * libm::cosf(turn) * d,
+            ];
+            let mut n = [0.0; 3];
+            n[round % 3] = if round % 2 == 0 { 1.0 } else { -1.0 };
+            let across = 0.09;
+            let Some(reckoned) = small_cost(&eye, at, across, models::HOLE_TRIANGLES) else {
+                continue;
+            };
+            let m = mul(
+                &crate::math::facing(n, crate::math::add(at, crate::math::scale(n, 0.003))),
+                &mul(&turn_z(next() * TAU), &sized([across / 2.0; 3])),
+            );
+            let counted = hole.charge(&m, &eye);
+            assert!(
+                reckoned >= counted,
+                "a hole at {at:?} facing {n:?}: reckoned {reckoned}, counted {counted}"
+            );
+            if counted > 0.001 {
+                closest = closest.min(reckoned / counted);
+            }
+            holes += 1;
+        }
+        // Loose: every one of its small triangles is charged the whole box.
+        assert!(holes > 800 && closest < 30.0, "{holes} {closest}");
     }
 
     /// What the world is reckoned to cost at most ([`world`]) is what it

@@ -50,6 +50,8 @@ const GLIDE_MS: f32 = 110.0;
 const MEND_MS: f32 = 80.0;
 /// The most marks kept.
 const MARKS: usize = 48;
+/// How many of the player's own spent cases are in the air at once.
+pub const CASES: usize = 3;
 /// The room's clock is taken from the quickest of this many latest
 /// answers, and the page's is moved towards it by at most this much an
 /// answer: an answer that waited on the way neither moves it nor makes
@@ -97,6 +99,50 @@ pub struct Mark {
     pub at: [f32; 3],
     pub since: i64,
     pub blood: bool,
+    /// The way the face it is on faces, a unit long (y up): up on the
+    /// ground.
+    pub n: [f32; 3],
+    /// What it is on: a look of the map's solids (`maps::look`), or
+    /// [`GROUND`].
+    pub on: u8,
+}
+
+/// What a mark on the ground is on.
+pub const GROUND: u8 = 255;
+
+/// The face of what stands at `at` (metres, y up) that the point lies on
+/// or nearest within two centimetres, and what that is: the way it
+/// faces and its look; the ground when the point is at it and nothing is
+/// nearer, and `None` when nothing is that near.
+pub fn surface(map: &maps::Map, at: [f32; 3]) -> Option<([f32; 3], u8)> {
+    let u = |v: f32| (v * M as f32) as i32;
+    let (px, py, pz) = (u(at[0]), u(at[2]), u(at[1]));
+    let near = M / 50;
+    let mut best: Option<(i32, [f32; 3], u8)> =
+        (pz.abs() <= near).then_some((pz.abs(), [0.0, 1.0, 0.0], GROUND));
+    for s in map.ground().near((px, py)) {
+        if px < s.x0 - near || px > s.x1 + near || py < s.y0 - near || py > s.y1 + near {
+            continue;
+        }
+        if pz < s.z0 - near || pz > s.z1 + near {
+            continue;
+        }
+        // Each face, the way it faces in the page's terms (x, y up, z).
+        let faces = [
+            ((px - s.x0).abs(), [-1.0, 0.0, 0.0]),
+            ((px - s.x1).abs(), [1.0, 0.0, 0.0]),
+            ((py - s.y0).abs(), [0.0, 0.0, -1.0]),
+            ((py - s.y1).abs(), [0.0, 0.0, 1.0]),
+            ((pz - s.z0).abs(), [0.0, -1.0, 0.0]),
+            ((pz - s.z1).abs(), [0.0, 1.0, 0.0]),
+        ];
+        for (d, n) in faces {
+            if d <= near && best.is_none_or(|b| d < b.0) {
+                best = Some((d, n, s.look));
+            }
+        }
+    }
+    best.map(|(_, n, on)| (n, on))
 }
 
 /// A line of the feed: who put out whom with what, how
@@ -313,6 +359,9 @@ pub struct Client {
     /// Shots since the last answer the room has not taken: the magazine
     /// shows that many fewer.
     pub flash_until: i64,
+    /// When the player's last shots were fired, by the page's clock: each
+    /// throws out its case.
+    pub cases: [i64; CASES],
 
     /// How far from its course each figure is drawn, in metres, and the
     /// player's own.
@@ -418,6 +467,7 @@ impl Client {
             burst: 0,
             punch: (0.0, 0.0),
             flash_until: 0,
+            cases: [i64::MIN; CASES],
             slip: [[0.0; 2]; SLOTS],
             mend: [0.0; 2],
             seen_hap: 0,
@@ -1216,10 +1266,15 @@ impl Client {
     }
 
     fn mark(&mut self, at: [f32; 3], blood: bool, now: i64) {
+        // A shot that ends where the page finds no face (in a solid it
+        // went into, or in the air) is taken to lie as on the ground.
+        let (n, on) = surface(self.map(), at).unwrap_or(([0.0, 1.0, 0.0], GROUND));
         self.marks.push(Mark {
             at,
             since: now,
             blood,
+            n,
+            on,
         });
         if self.marks.len() > MARKS {
             self.marks.remove(0);
@@ -1739,6 +1794,10 @@ impl Client {
             self.punch.1 + 18.0 * throw + (kick.1 as f32 * 0.06),
         );
         self.flash_until = now + 45;
+        if w.magazine > 0 {
+            self.cases.rotate_right(1);
+            self.cases[0] = now;
+        }
         if w.magazine > 0 && mag == 1 && spare > 0 {
             self.reload_until = room + i64::from(w.reload);
             self.cue(crate::sound::cue::RELOAD, None, 1.0);

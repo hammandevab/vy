@@ -1146,9 +1146,7 @@ fn fir(m: &mut Model, at: [f32; 2], h: f32) {
 
 /// A box about its middle `c`, `s` across, all faces, painted once each.
 fn block(m: &mut Model, c: V3, s: V3, col: Rgb) {
-    let lo = [c[0] - s[0] / 2.0, c[1] - s[1] / 2.0, c[2] - s[2] / 2.0];
-    let hi = [c[0] + s[0] / 2.0, c[1] + s[1] / 2.0, c[2] + s[2] / 2.0];
-    cuboid(m, lo, hi, Lay::World { tile: 0.5 }, col, true);
+    bevelled(m, c, s, 0.0, col);
 }
 
 /// A triangle whose front is towards `out`, whichever way its corners
@@ -1656,19 +1654,19 @@ pub fn knife(make: u8) -> Model {
     built(&crate::arms::knife(make))
 }
 
+/// [`built`], for the tests.
+#[cfg(test)]
+pub(crate) fn built_for_tests(pieces: &[crate::arms::Piece]) -> Model {
+    built(pieces)
+}
+
 /// A model of the pieces of a weapon.
 fn built(pieces: &[crate::arms::Piece]) -> Model {
     use crate::arms::Piece;
     let mut m = Model::new();
     for p in pieces {
         match *p {
-            Piece::Block { c, s, tilt, col } => {
-                if tilt == 0.0 {
-                    block(&mut m, c, s, col);
-                } else {
-                    slab(&mut m, c, s, tilt, col);
-                }
-            }
+            Piece::Block { c, s, tilt, col } => bevelled(&mut m, c, s, tilt, col),
             Piece::Bar {
                 x,
                 y,
@@ -1682,94 +1680,78 @@ fn built(pieces: &[crate::arms::Piece]) -> Model {
     m
 }
 
-/// A box about its middle `c`, `s` across, tilted by `tilt` radians
-/// about the x axis (its front end up for a positive tilt), all faces
-/// painted once each.
-fn slab(m: &mut Model, c: V3, s: V3, tilt: f32, col: Rgb) {
+/// A worked box: about its middle `c`, `s` across, tilted by `tilt`
+/// radians about the x axis (its front end up for a positive tilt), its
+/// edges and corners taken off. Each face is drawn a little inset, and
+/// between two faces lies a strip whose corners have the two faces' own
+/// normals, so that the light goes over it from the one to the other and
+/// the edge catches it as a filed edge does; a small triangle closes each
+/// corner. It has as many corners as a plain box: the client counts every
+/// byte of a model.
+fn bevelled(m: &mut Model, c: V3, s: V3, tilt: f32, col: Rgb) {
     let (sn, cs) = (sin(tilt), cos(tilt));
     let h = [s[0] / 2.0, s[1] / 2.0, s[2] / 2.0];
-    // A point of the box, from its middle, turned.
-    let p = |x: f32, y: f32, z: f32| -> V3 {
-        [c[0] + x, c[1] + z * sn + y * cs, c[2] + z * cs - y * sn]
+    let b = (0.3 * h[0].min(h[1]).min(h[2])).min(0.004);
+    let turn = |v: V3| -> V3 { [v[0], v[2] * sn + v[1] * cs, v[2] * cs - v[1] * sn] };
+    // The sign of corner `k` of the box on each axis.
+    let sign = |k: usize, i: usize| if k >> i & 1 == 1 { 1.0 } else { -1.0 };
+    // The corner of face `f` (its axis `f / 2`, the far one for odd `f`)
+    // at corner `k` of the box; the face's own corners only are made.
+    let mut at = [[0u16; 8]; 6];
+    for (f, corners) in at.iter_mut().enumerate() {
+        let a = f / 2;
+        let mut n = [0.0; 3];
+        n[a] = if f % 2 == 1 { 1.0 } else { -1.0 };
+        for (k, slot) in corners.iter_mut().enumerate() {
+            if sign(k, a) != n[a] {
+                continue;
+            }
+            let p: V3 = core::array::from_fn(|i| sign(k, i) * if i == a { h[i] } else { h[i] - b });
+            let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+            let uv = [(c[u] + p[u]) / 0.5, -(c[v] + p[v]) / 0.5];
+            let q = turn(p);
+            *slot = corner(m, [c[0] + q[0], c[1] + q[1], c[2] + q[2]], turn(n), uv, col);
+        }
+    }
+    // The corner of the box at the given signs.
+    let k_of = |x: f32, y: f32, z: f32| {
+        usize::from(x > 0.0) | usize::from(y > 0.0) << 1 | usize::from(z > 0.0) << 2
     };
-    let n = |x: f32, y: f32, z: f32| -> V3 { [x, z * sn + y * cs, z * cs - y * sn] };
-    let uv = [[0.0, 1.0], [0.0, 0.0], [1.0, 0.0], [1.0, 1.0]];
-    let [hx, hy, hz] = h;
-    // Top and bottom.
-    face(
-        m,
-        [
-            p(-hx, hy, -hz),
-            p(-hx, hy, hz),
-            p(hx, hy, hz),
-            p(hx, hy, -hz),
-        ],
-        n(0.0, 1.0, 0.0),
-        uv,
-        col,
-    );
-    face(
-        m,
-        [
-            p(-hx, -hy, hz),
-            p(-hx, -hy, -hz),
-            p(hx, -hy, -hz),
-            p(hx, -hy, hz),
-        ],
-        n(0.0, -1.0, 0.0),
-        uv,
-        col,
-    );
-    // Front and back.
-    face(
-        m,
-        [
-            p(-hx, -hy, hz),
-            p(-hx, hy, hz),
-            p(hx, hy, hz),
-            p(hx, -hy, hz),
-        ],
-        n(0.0, 0.0, 1.0),
-        uv,
-        col,
-    );
-    face(
-        m,
-        [
-            p(hx, -hy, -hz),
-            p(hx, hy, -hz),
-            p(-hx, hy, -hz),
-            p(-hx, -hy, -hz),
-        ],
-        n(0.0, 0.0, -1.0),
-        uv,
-        col,
-    );
-    // The two sides.
-    face(
-        m,
-        [
-            p(-hx, -hy, -hz),
-            p(-hx, hy, -hz),
-            p(-hx, hy, hz),
-            p(-hx, -hy, hz),
-        ],
-        n(-1.0, 0.0, 0.0),
-        uv,
-        col,
-    );
-    face(
-        m,
-        [
-            p(hx, -hy, hz),
-            p(hx, hy, hz),
-            p(hx, hy, -hz),
-            p(hx, -hy, -hz),
-        ],
-        n(1.0, 0.0, 0.0),
-        uv,
-        col,
-    );
+    let k_on = |i: usize, si: f32, j: usize, sj: f32, l: usize, sl: f32| {
+        let mut g = [0.0; 3];
+        (g[i], g[j], g[l]) = (si, sj, sl);
+        k_of(g[0], g[1], g[2])
+    };
+    for a in 0..3 {
+        let (u, v) = ((a + 1) % 3, (a + 2) % 3);
+        for sa in [-1.0f32, 1.0] {
+            let f = 2 * a + usize::from(sa > 0.0);
+            // The face.
+            let q = [
+                k_on(a, sa, u, -1.0, v, -1.0),
+                k_on(a, sa, u, 1.0, v, -1.0),
+                k_on(a, sa, u, 1.0, v, 1.0),
+                k_on(a, sa, u, -1.0, v, 1.0),
+            ]
+            .map(|k| at[f][k]);
+            m.triangle(q[0], q[1], q[2]);
+            m.triangle(q[0], q[2], q[3]);
+            // The strip to the next axis's faces, along the third.
+            for su in [-1.0f32, 1.0] {
+                let g = 2 * u + usize::from(su > 0.0);
+                let k0 = k_on(a, sa, u, su, v, -1.0);
+                let k1 = k_on(a, sa, u, su, v, 1.0);
+                let e = [at[f][k0], at[f][k1], at[g][k1], at[g][k0]];
+                m.triangle(e[0], e[1], e[2]);
+                m.triangle(e[0], e[2], e[3]);
+            }
+        }
+    }
+    // The corners.
+    for k in 0..8usize {
+        let face = |a: usize| at[2 * a + usize::from(sign(k, a) > 0.0)][k];
+        m.triangle(face(0), face(1), face(2));
+    }
 }
 
 /// Grenade `kind` (`arena_rules::nade`), standing on its bottom at the
@@ -2069,32 +2051,141 @@ pub fn zone_ring() -> Model {
     m
 }
 
-/// A flash at a muzzle: three crossed blades of light along +z.
+/// The flash at a muzzle, the muzzle at the origin and the shot going
+/// along +z: a star across the muzzle, seen from behind the weapon as a
+/// burst, and four tongues of flame ahead of it in a cross, seen from the
+/// side. White-hot where they start and orange at their ends: the drawer
+/// draws it unlit, and the page tints it brighter still. Turned and sized
+/// anew for every shot ([`flash_turn`]), so that no two look the same.
 pub fn flash() -> Model {
     let mut m = Model::new();
-    for k in 0..3 {
-        let a = k as f32 * TAU / 6.0;
-        let (s, c) = (sin(a) * 0.09, cos(a) * 0.09);
-        let n = [c, -s, 0.0];
-        face(
-            &mut m,
-            [
-                [-s, -c, 0.0],
-                [s, c, 0.0],
-                [s * 0.3, c * 0.3, 0.32],
-                [-s * 0.3, -c * 0.3, 0.32],
-            ],
-            n,
-            [[0.0, 0.0]; 4],
-            [255, 230, 160],
-        );
+    let hot: Rgb = [255, 250, 226];
+    let warm: Rgb = [255, 196, 96];
+    let tip: Rgb = [255, 128, 36];
+    // The star: eight points, long and short, about a hot middle.
+    let mid = corner(&mut m, [0.0, 0.0, 0.01], [0.0, 0.0, -1.0], [0.0; 2], hot);
+    let rim: alloc::vec::Vec<u16> = (0..16)
+        .map(|k| {
+            let a = k as f32 * TAU / 16.0;
+            let r = match k % 4 {
+                0 => 0.085,
+                2 => 0.055,
+                _ => 0.022,
+            };
+            let c = if k % 2 == 0 { tip } else { warm };
+            corner(
+                &mut m,
+                [sin(a) * r, cos(a) * r, 0.01],
+                [0.0, 0.0, -1.0],
+                [0.0; 2],
+                c,
+            )
+        })
+        .collect();
+    for k in 0..16 {
+        m.triangle(mid, rim[k], rim[(k + 1) % 16]);
+    }
+    // The tongues: each a long diamond in a plane through the shot's line,
+    // widest a little ahead of the muzzle.
+    for k in 0..4 {
+        let a = k as f32 * TAU / 8.0 + TAU / 16.0;
+        let (sx, sy) = (sin(a), cos(a));
+        let long = if k % 2 == 0 { 0.34 } else { 0.24 };
+        let wide = if k % 2 == 0 { 0.05 } else { 0.036 };
+        let n = [sy, -sx, 0.0];
+        let p = [
+            ([0.0, 0.0, 0.0], hot),
+            ([sx * wide, sy * wide, long * 0.3], warm),
+            ([0.0, 0.0, long], tip),
+            ([-sx * wide, -sy * wide, long * 0.3], warm),
+        ];
+        let i = p.map(|(at, c)| corner(&mut m, at, n, [0.0; 2], c));
+        m.triangle(i[0], i[1], i[2]);
+        m.triangle(i[0], i[2], i[3]);
+        // A hot core along the middle of each.
+        let core = [
+            ([0.0, 0.0, 0.0], hot),
+            ([sx * wide * 0.4, sy * wide * 0.4, long * 0.25], hot),
+            ([0.0, 0.0, long * 0.6], warm),
+            ([-sx * wide * 0.4, -sy * wide * 0.4, long * 0.25], hot),
+        ];
+        let i = core.map(|(at, c)| {
+            corner(
+                &mut m,
+                [at[0] + n[0] * 0.001, at[1] + n[1] * 0.001, at[2]],
+                n,
+                [0.0; 2],
+                c,
+            )
+        });
+        m.triangle(i[0], i[1], i[2]);
+        m.triangle(i[0], i[2], i[3]);
     }
     m
 }
 
+/// How the flash of the shot fired at `when` is turned about the shot's
+/// line and sized: the same for the same shot, another for the next.
+pub fn flash_turn(when: i64) -> crate::math::M34 {
+    let a = chance(when as u32, 7);
+    let b = chance(when as u32, 11);
+    let size = 0.85 + 0.3 * b;
+    crate::math::mul(
+        &crate::math::turn_z(a * TAU),
+        &crate::math::sized([size, size, 0.8 + 0.45 * a]),
+    )
+}
+
+/// Where a shot took a solid or the ground: a hole on the face in the
+/// xy plane, facing +z, a unit across: black in its middle, dark about
+/// it, and a ragged ring of broken face about that, which the page tints
+/// by what the face is of. Drawn turned at random, so that no
+/// two are alike.
+pub fn hole() -> Model {
+    let mut m = Model::new();
+    let n = [0.0, 0.0, 1.0];
+    let mid = corner(&mut m, [0.0; 3], n, [0.5; 2], [22, 20, 18]);
+    let at = |a: f32, r: f32| [sin(a) * r, cos(a) * r, 0.0];
+    let inner: alloc::vec::Vec<u16> = (0..7)
+        .map(|k| {
+            let a = k as f32 * TAU / 7.0;
+            corner(
+                &mut m,
+                at(a, 0.34 + 0.08 * chance(k, 1)),
+                n,
+                [0.5; 2],
+                [44, 42, 40],
+            )
+        })
+        .collect();
+    let outer: alloc::vec::Vec<u16> = (0..7)
+        .map(|k| {
+            let a = (k as f32 + 0.5) * TAU / 7.0;
+            let shade = (140.0 + 40.0 * chance(k, 3)) as u8;
+            corner(
+                &mut m,
+                at(a, 0.7 + 0.3 * chance(k, 2)),
+                n,
+                [0.5; 2],
+                [shade; 3],
+            )
+        })
+        .collect();
+    for k in 0..7 {
+        let l = (k + 1) % 7;
+        m.triangle(mid, inner[k], inner[l]);
+        m.triangle(inner[k], outer[k], inner[l]);
+        m.triangle(inner[l], outer[k], outer[l]);
+    }
+    m
+}
+
+/// The triangles of [`hole`]: what its box in the window is charged for.
+pub const HOLE_TRIANGLES: usize = 21;
+
 /// A number from two, the same every time: what stands far off is not
 /// laid out by hand.
-fn chance(a: u32, b: u32) -> f32 {
+pub(crate) fn chance(a: u32, b: u32) -> f32 {
     let mut x = a.wrapping_mul(0x9E37_79B9) ^ b.wrapping_mul(0x85EB_CA6B);
     x ^= x >> 15;
     x = x.wrapping_mul(0x2C1B_3C6D);
