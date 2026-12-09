@@ -553,8 +553,8 @@ fn everyone_wakes_alone_with_a_knife_and_weapons_lie_about() {
     );
 }
 
-/// What lies is taken by walking to it: a weapon with only a knife goes
-/// in hand; a vest and a grenade only when the figure has none; a second
+/// What lies is taken by walking to it: a weapon is carried, the knife
+/// still in hand; a vest and a grenade only when the figure has none; a second
 /// weapon of a slot only in exchange, as in the other games.
 #[test]
 fn weapons_and_gear_are_taken_where_they_lie() {
@@ -583,7 +583,11 @@ fn weapons_and_gear_are_taken_where_they_lie() {
     assert_eq!(s.drop_for(me), Some(id));
     s.pick(me, id);
     assert_eq!(s.fig[me].primary, weapons::RIFLE);
-    assert_eq!(s.fig[me].hand, 0, "taken in hand from the knife");
+    assert_eq!(
+        s.fig[me].hand,
+        weapons::Slot::Knife as u8,
+        "carried, the knife still in hand"
+    );
     let vest = lie(&mut s, 1, gear::VEST_HELMET);
     s.pick(me, vest);
     assert_eq!((s.fig[me].armour, s.fig[me].helmet), (100, true));

@@ -5362,7 +5362,7 @@ fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
     let mut three = crate::three::Three::new();
     let mut frames = 0;
     while !three.ready(0) {
-        assert!(three.build(0).unwrap());
+        assert!(three.build(0, true).unwrap());
         frames += 1;
     }
     assert!(frames <= 50, "{frames} frames");
@@ -5988,4 +5988,91 @@ fn review_0060_a_worked_box_is_closed_and_lies_on_its_box() {
             );
         }
     }
+}
+
+// ---- Arena 8 ----
+
+/// In play the page builds none of the other maps' models: a frame of
+/// play has room for little besides drawing. After the client's warning
+/// that a frame took longer than a frame may (SPEC-5.3.3) it builds
+/// nothing for a while: a second such frame in a row would stop it.
+#[test]
+fn after_a_warning_the_page_builds_nothing_for_a_while() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    let map = usize::from(t.page.client.world.map);
+    // Before play, between rounds: the other maps' models come.
+    assert_ne!(t.room().phase, Phase::Play);
+    let before = t.page.three.built;
+    t.frames(5);
+    assert!(t.page.three.built > before, "nothing built before play");
+    // A warning: nothing for a while, and then on again.
+    t.page.event(Event::Budget {
+        used_ms: 9,
+        allowed_ms: 8,
+        last_warning: false,
+    });
+    let before = t.page.three.built;
+    t.frames(60);
+    assert_eq!(t.page.three.built, before, "built after the warning");
+    // In play: never another map's.
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    let others = crate::three::tests::other_maps_built(&t.page.three, map);
+    t.frames(200);
+    assert_eq!(
+        crate::three::tests::other_maps_built(&t.page.three, map),
+        others
+    );
+}
+
+/// Delete is a key like any other in the keys' menu; Backspace empties a
+/// place.
+#[test]
+fn delete_can_be_set_to_do_something() {
+    let mut t = Table::new();
+    let m = &mut t.page.menu;
+    m.wait_for(crate::keys::act::USE, 1);
+    assert!(m.press(0x4C));
+    assert_eq!(m.keys.set[crate::keys::act::USE][1], 0x4C);
+    m.wait_for(crate::keys::act::USE, 1);
+    assert!(m.press(0x2A));
+    assert_eq!(m.keys.set[crate::keys::act::USE][1], crate::keys::NONE);
+}
+
+/// A weapon slow to fire again shows how far its next shot is from
+/// ready, until it is; a quick one shows nothing.
+#[test]
+fn a_slow_weapon_shows_when_its_next_shot_is_ready() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    let me = t.slot();
+    let room = t.page.client.room_now(t.now);
+    assert_eq!(t.page.client.next_shot(room), None, "a pistol is quick");
+    {
+        let f = &mut t.room().fig[me];
+        f.primary = weapons::HUNTER;
+        f.mag[0] = 5;
+        f.spare[0] = 20;
+    }
+    t.frames(5);
+    t.key(0x1E);
+    t.frames(60);
+    assert_eq!(t.page.client.weapon(), weapons::HUNTER);
+    t.click(W / 2.0, H / 2.0);
+    t.frames(2);
+    let room = t.page.client.room_now(t.now);
+    let part = t
+        .page
+        .client
+        .next_shot(room)
+        .expect("its next shot is not ready");
+    assert!(part < 0.2, "{part}");
+    t.frames(100);
+    let room = t.page.client.room_now(t.now);
+    assert_eq!(t.page.client.next_shot(room), None, "ready again");
 }

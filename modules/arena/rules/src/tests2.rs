@@ -796,7 +796,14 @@ fn a_bursting_grenade_harms_those_near_it_in_plain_sight() {
         hp(&s, foes[0])
     );
     assert_eq!(hp(&s, foes[1]), FULL, "behind the wall");
-    assert_eq!(hp(&s, mate), FULL, "the thrower's team");
+    // Friendly fire: the thrower's team takes a part of it.
+    assert!(
+        hp(&s, mate) < FULL && FULL - hp(&s, mate) < FULL - hp(&s, foes[0]) + 10,
+        "the thrower's team: {}",
+        hp(&s, mate)
+    );
+    // (Out of the way of the grenades that follow.)
+    s.place(mate, (far.0 + 3 * M, far.1), 0);
     assert!(
         (5..=25).contains(&hp(&s, me)),
         "at his feet: {}",
@@ -833,6 +840,16 @@ fn a_bursting_grenade_harms_those_near_it_in_plain_sight() {
     assert_eq!(s.fig[me].money, money + nade::REWARD);
     let h = self::last(&s, hap::OUT).unwrap();
     assert_eq!((h.a, h.b, h.c), (me as u8, foes[0] as u8, nade::AS_WEAPON));
+    // One of the thrower's own team put out by it costs him the kill
+    // and money.
+    s.place(mate, seen, 0);
+    s.fig[mate].hp = 2;
+    let money = s.fig[me].money;
+    lying(&mut s, nade::HE, me, a);
+    s.advance(s.t + 1);
+    assert!(!s.fig[mate].alive);
+    assert_eq!(s.fig[me].kills, 0);
+    assert_eq!(s.fig[me].money, money - crate::TEAM_KILL_COST);
 }
 
 /// A blinding grenade blinds those who see it go off, whichever team

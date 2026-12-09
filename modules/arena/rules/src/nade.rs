@@ -440,17 +440,26 @@ impl State {
                 let by = usize::from(n.by);
                 for j in 0..SLOTS {
                     let g = self.fig[j];
-                    // It harms the other team, and the one who threw it;
-                    // everyone where everyone is on their own.
-                    if !g.present || !g.alive || (!self.alone() && g.team == n.team && j != by) {
+                    // It harms everyone in reach: the thrower's own team
+                    // a part of it (friendly fire, `TEAM_HARM_NADE`).
+                    if !g.present || !g.alive {
                         continue;
                     }
+                    let own = !self.alone() && g.team == n.team && j != by;
                     let body = g.body(now);
                     let (chest, head) = (shot::chest_of(&body), shot::head_of(&body));
                     if !shot::clear(&ground, o, chest) && !shot::clear(&ground, o, head) {
                         continue;
                     }
                     let (harm, worn) = bursts(apart(o, chest), g.armour);
+                    let (harm, worn) = if own {
+                        (
+                            crate::team_harm(harm, crate::TEAM_HARM_NADE),
+                            crate::team_harm(worn, crate::TEAM_HARM_NADE),
+                        )
+                    } else {
+                        (harm, worn)
+                    };
                     if harm == 0 {
                         continue;
                     }
@@ -474,7 +483,9 @@ impl State {
                         self.put_out(j, from, AS_WEAPON, 0);
                     } else {
                         self.fig[j].hp = g.hp - harm;
-                        bot::hurt(self, j, from);
+                        if !own {
+                            bot::hurt(self, j, from);
+                        }
                     }
                 }
             }

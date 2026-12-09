@@ -752,12 +752,12 @@ luckorna mellan vagnarna på Bangården: det som står nära en vägg står inti
 låst tills spelaren trycker Escape, som visar pausmenyn (fortsätt, lämna rummet, rummets kod,
 inställningarna). Också butiken sköts med låst mus: sidan ritar en egen pekare som musen flyttar,
 så ingen runda börjar med ett klick för att komma tillbaka in. Vad varje tangent och knapp gör
-ställer spelaren in under "Tangenter och knappar" i menyn, två tangenter eller musknappar per sak;
-inställningen sparas. Från början går W, A, S och D, Skift smyger, mellanslag hoppar och Ctrl (och
+ställer spelaren in under "Tangenter och knappar" i menyn, två tangenter eller musknappar per sak
+(vilken tangent som helst utom Escape; Backsteg tömmer en ruta); inställningen sparas. Från början går W, A, S och D, Skift smyger, mellanslag hoppar och Ctrl (och
 C) duckar; vänster knapp skjuter och höger knapp fäller upp kikarsiktet på de två gevär som har
 ett. R laddar om, 1, 2 och 3 tar fram det långa vapnet, pistolen och kniven, 4, 5 och 6
 spränggranaten, bländgranaten och rökgranaten, Q det förra vapnet och hjulet bläddrar genom det
-spelaren bär. B öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns,
+spelaren bär (det står i bild nere till höger, med en tangent för varje sak). B öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns,
 eller snurrar kniven), G släpper det, E tar upp ett vapen på marken i utbyte mot det man har eller
 tar över en bot, och Tab visar ställningen. Tangenter som sparats före F och G fanns läses som de
 var satta; F, som då var en andra knapp för att skjuta, granskar nu.
@@ -779,8 +779,9 @@ börjar med den vanliga.
 
 **Vapen på marken.** Den som slås ut tappar sitt långa vapen, eller pistolen om den inte har något
 långt, med skotten kvar i. Ett köpt vapen läggs i stället för det man hade, som hamnar på marken.
-Den som går över ett vapen tar upp det om den inte har något av det slaget; har den det byter E
-(det står på skärmen vad), och G släpper vapnet i handen en armlängd framför figuren. Rummet har
+Den som går över ett vapen tar upp det om den inte har något av det slaget, och har kvar det den
+har i handen; har den det byter E (det står på skärmen vad), och G släpper vapnet i handen en
+armlängd framför figuren. Vid en ny runda är vapnen man har kvar laddade och fulla. Rummet har
 inga tick och ser inte figuren gå över vapnet: sidan frågar när figuren står vid det, och rummet
 prövar att den gör det. Tolv vapen kan ligga samtidigt, och de försvinner när rundan är slut.
 
@@ -789,6 +790,10 @@ höger och från vänster om vartannat; höger knapp är ett tungt slag (65 i st
 sekunden), som dras bakåt och stöts fram. En granat i handen hålls tillbaka så länge knappen hålls
 in, och kastas när den släpps: ett tryck lobbar den kort, med tre fjärdedelar av den fart en bot
 kastar med och ungefär halva vägen, och 0,7 sekunder in kastar den en femtedel hårdare än en bot. En stapel vid siktet visar hur hårt.
+
+**Eget lag.** Skott, hugg och granater skadar också det egna laget, med en tredjedel av skadan
+(granater med 85 %). Den som slår ut en lagkamrat förlorar ett utslag och 300 $. En bot skjuter
+inte när en lagkamrat står i vägen.
 
 **Skott genom väggar.** Ett skott går genom det som är tunt och tar mindre efter varje sak det
 gått igenom: lådor, plank, plåt, containrar (som är ihåliga) och tunna väggar av tegel, puts och

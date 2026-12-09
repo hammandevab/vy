@@ -285,21 +285,29 @@ impl Menu {
         self.takeover.checked = takeover;
     }
 
+    /// Wait for a key or button for place `j` of act `a`, as a click on
+    /// it does.
+    #[cfg(test)]
+    pub fn wait_for(&mut self, a: usize, j: usize) {
+        self.waiting = Some((a, j));
+    }
+
     /// Whether a key or button is waited for, to be set.
     pub fn waiting(&self) -> bool {
         self.waiting.is_some()
     }
 
     /// The key or button `code` went down while the menu is up: what the
-    /// place waited for is set to it; Escape lets it be, Delete and
-    /// Backspace empty it. False when nothing was waited for.
+    /// place waited for is set to it; Escape lets it be, Backspace
+    /// empties it. Delete is a key like any other. False when nothing
+    /// was waited for.
     pub fn press(&mut self, code: i32) -> bool {
         let Some((a, j)) = self.waiting.take() else {
             return false;
         };
         match code {
             key::ESCAPE => {}
-            key::DELETE | key::BACKSPACE => self.keys.bind(a, j, keys::NONE),
+            key::BACKSPACE => self.keys.bind(a, j, keys::NONE),
             c => self.keys.bind(a, j, c),
         }
         self.keys.keep();
@@ -881,7 +889,7 @@ impl Menu {
         f.text_centred(
             Rect::new(p.panel.x, reset.y + 48.0, p.panel.w, 18.0),
             self.dim,
-            "Klicka på en ruta och tryck en tangent eller musknapp. Delete tömmer rutan, Escape låter den vara.",
+            "Klicka på en ruta och tryck en tangent eller musknapp. Backsteg tömmer rutan, Escape låter den vara.",
         )?;
         Ok(())
     }
