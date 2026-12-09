@@ -109,6 +109,9 @@ pub struct Mark {
 
 /// What a mark on the ground is on.
 pub const GROUND: u8 = 255;
+/// What a mark is on that lies on nothing: a shot that ended in the air,
+/// or a knife's blow. Nothing is drawn for it.
+pub const NOWHERE: u8 = 254;
 
 /// The face of what stands at `at` (metres, y up) that the point lies on
 /// or nearest within two centimetres, and what that is: the way it
@@ -143,6 +146,56 @@ pub fn surface(map: &maps::Map, at: [f32; 3]) -> Option<([f32; 3], u8)> {
         }
     }
     best.map(|(_, n, on)| (n, on))
+}
+
+/// Where a hole `r` wide from its middle is laid for a mark at `at`
+/// (metres, y up) on a face that faces `n`, and how wide: moved in from
+/// the edges of the face of what stands there, so that none of it hangs
+/// out past them, and narrower on a face too small for it. Where no
+/// such face is found (the ground), as it is.
+pub fn on_face(map: &maps::Map, at: [f32; 3], n: [f32; 3], r: f32) -> ([f32; 3], f32) {
+    let Some(axis) = (0..3).find(|&i| n[i] != 0.0) else {
+        return (at, r);
+    };
+    let u = |v: f32| (v * M as f32) as i32;
+    let near = 0.02;
+    let mut best: Option<([[f32; 2]; 3], f32)> = None;
+    for s in map.ground().near((u(at[0]), u(at[2]))) {
+        let m = |v: i32| v as f32 / M as f32;
+        // The solid from corner to corner in the page's terms.
+        let b = [[m(s.x0), m(s.x1)], [m(s.z0), m(s.z1)], [m(s.y0), m(s.y1)]];
+        let plane = if n[axis] < 0.0 {
+            b[axis][0]
+        } else {
+            b[axis][1]
+        };
+        if (at[axis] - plane).abs() > near {
+            continue;
+        }
+        let mut room = f32::MAX;
+        for i in (0..3).filter(|&i| i != axis) {
+            if at[i] < b[i][0] - near || at[i] > b[i][1] + near {
+                room = -1.0;
+                break;
+            }
+            room = room.min((at[i] - b[i][0]).min(b[i][1] - at[i]));
+        }
+        if room >= -0.5 * near && best.is_none_or(|(_, r)| room > r) {
+            best = Some((b, room));
+        }
+    }
+    let Some((b, _)) = best else {
+        return (at, r);
+    };
+    let mut r = r;
+    for i in (0..3).filter(|&i| i != axis) {
+        r = r.min((b[i][1] - b[i][0]) / 2.0);
+    }
+    let mut c = at;
+    for i in (0..3).filter(|&i| i != axis) {
+        c[i] = c[i].clamp(b[i][0] + r, b[i][1] - r);
+    }
+    (c, r)
 }
 
 /// A line of the feed: who put out whom with what, how
@@ -467,7 +520,8 @@ impl Client {
             burst: 0,
             punch: (0.0, 0.0),
             flash_until: 0,
-            cases: [i64::MIN; CASES],
+            // Long ago, but not so long that the clock less it overflows.
+            cases: [i64::MIN / 2; CASES],
             slip: [[0.0; 2]; SLOTS],
             mend: [0.0; 2],
             seen_hap: 0,
@@ -899,7 +953,7 @@ impl Client {
                             self.cue(crate::sound::cue::IMPACT, Some(at), 0.7);
                         }
                     }
-                    self.mark(at, h.b != NOBODY, now);
+                    self.mark(at, h.b != NOBODY, wid == weapons::KNIFE, now);
                 }
                 hap::HIT => {
                     if let Some(p) = self.pace.get_mut(usize::from(h.b)) {
@@ -1265,10 +1319,14 @@ impl Client {
         (ms / 1000.0).min(arena_rules::HOLD as f32 / 1000.0)
     }
 
-    fn mark(&mut self, at: [f32; 3], blood: bool, now: i64) {
-        // A shot that ends where the page finds no face (in a solid it
-        // went into, or in the air) is taken to lie as on the ground.
-        let (n, on) = surface(self.map(), at).unwrap_or(([0.0, 1.0, 0.0], GROUND));
+    fn mark(&mut self, at: [f32; 3], blood: bool, knife: bool, now: i64) {
+        // A shot that ends where the page finds no face ended in the air
+        // (the knife's reach, the shotgun's, the edge of a yard), and a
+        // knife leaves no hole: nothing is drawn there.
+        let (n, on) = match surface(self.map(), at) {
+            Some(face) if !knife => face,
+            _ => ([0.0, 1.0, 0.0], NOWHERE),
+        };
         self.marks.push(Mark {
             at,
             since: now,

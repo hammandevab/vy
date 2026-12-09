@@ -13,7 +13,9 @@ och ett exempel i dess regler.
   En liten triangel sluter varje hörn. Lådan har lika många hörn som förut (24), bara fler
   trianglar (44 i stället för 12), eftersom klienten tar betalt för varje byte som laddas upp.
   Fasen är högst 4 mm och högst 30 % av lådans halva tjocklek. Samma lådor används nu för
-  figurernas fingrar, hölstret och granaterna (`models::block`).
+  alla lådor i figurerna (kängor, bälte, handskar, fingrar, hölster) och i granaterna
+  (`models::block`). Den gamla lådan gjorde sidorna mörkare nedtill när den nådde under sin egen
+  nollpunkt; det gör den nya inte, och bilden ligger vriden ett kvarts varv på några sidor.
 - **Mynningsflamman** (`models::flash`) är en stjärna tvärs över mynningen, som syns bakifrån som
   en blixt, och fyra tungor i kors framåt, som syns från sidan. Den är vitglödande där den börjar
   och orange i spetsarna. Varje skott vrider och skalar den på sitt eget sätt (`models::flash_turn`),
@@ -23,9 +25,12 @@ och ett exempel i dess regler.
 - **Där skotten tar.** Ett skott som träffar en vägg, en låda eller marken lämnar ett hål som
   ligger på ytan, vänt dit ytan vetter och vridet slumpvis (`models::hole`, `client::surface`):
   svart i mitten, mörkt omkring och en trasig ring av bruten yta, tonad efter vad ytan är av
-  (tegel rött, trä ljust, metall blankt). Den första halva sekunden kommer tre dammpuffar ut ur
-  hålet och faller ihop, och sex flisor flyger ut och faller. Mot metall slår skottet gnistor: sju
-  korta ljusstreck som flyger ut och faller, och mindre damm. Blod ritas som förut.
+  (tegel rött, trä ljust, metall blankt). Vid en kant flyttas hålet in så att inget av det hänger
+  ut (`client::on_face`), och i marken ligger det över skuggan vid foten och färgen. Den första
+  halva sekunden kommer tre dammpuffar ut ur hålet och faller ihop, och sex flisor flyger ut och
+  faller. Mot metall slår skottet gnistor: sju korta ljusstreck som flyger ut och faller, och
+  mindre damm. Ett skott som slutar i luften och ett knivhugg lämnar ingenting. Blod ritas som
+  förut.
 - Sidan vet vilken yta ett märke ligger på genom att söka den närmaste sidan av det som står inom
   två centimeter från punkten (reglernas register över banans lådor), eller marken.
 
@@ -34,12 +39,13 @@ och ett exempel i dess regler.
 - Bränsle: den dyraste bilden i konformansfallen är 70 % av en bild (`arena-1280x800@1-mvp`),
   förut 68 %.
 - Att rita: högst 75 % (`-rokfyra`), som förut. Hål, damm, flisor och gnistor ritas inom samma
-  del av bilden som märkena och skottens spår (`Shares::sparks`), och var och en räknas med en
-  övre gräns: hålet med `small_cost` (varje triangel får hela rutan kring hålet, testat mot
-  klientens regel i `a_hole_costs_what_its_box_says_at_most`), dammet som bollar (`whole`),
-  flisorna som kuber och gnistorna som spår (`bar_cost`). Hylsorna är små och nära, och ingår inte.
+  del av bilden som märkena och skottens spår (`Shares::sparks`), det nyaste märket först. Hålet
+  räknas som klienten räknar det (`Shape::charge`, som röken), dammet som bollar (`whole`),
+  flisorna som kuber och gnistorna som spår (`bar_cost`). Flamman och hylsorna har ingen del:
+  hylsorna kostar under en tiondel av ett fönster, och en figur som skjuter rakt mot ögat på
+  nära håll upp till 3,5 fönster av 64.
 - En ny delad modell (hålet): den första banan är klar efter 47 bilder av 50.
-- Sidan (modulen): 448 142 byte, 11 KB mer.
+- Sidan (modulen): 449 860 byte, 12 KB mer.
 
 ## Att se hålen
 
@@ -52,6 +58,28 @@ av sidan där första svarets händelser läses, och reglernas exempel `moment` 
 ## Tester
 
 `a_worked_box_has_a_plain_box_s_corners_and_soft_edges`, `every_flash_is_turned_its_own_way`,
-`a_mark_lies_on_the_face_it_took`, `a_hole_is_flat_and_dark_in_its_middle`,
-`every_shot_throws_out_its_case` och `a_hole_costs_what_its_box_says_at_most`. Alla Arenas
-guldbilder är ritade om (vapnen och händerna syns i de flesta).
+`a_mark_lies_on_the_face_it_took`, `a_hole_is_flat_and_dark_in_its_middle` och
+`every_shot_throws_out_its_case`. Alla Arenas guldbilder är ritade om (vapnen och händerna syns i
+de flesta).
+
+## Efter granskningen
+
+Granskningen (`docs/reviews/0060-grafik-2.md`) fann fyra saker som borde rättas och tre som kunde
+vänta. Alla sju är tagna om hand, och granskarens tester är gröna, också i grindens bygge utan
+`--release`.
+
+- **Fynd 1, grinden.** Hylsornas tider började på det minsta tal som finns, och sidans klocka
+  minus det rymdes inte i talet: i grindens bygge kraschade 20 av sidans tester. De börjar nu på
+  hälften av det, och åldern räknas så att den aldrig kan svämma över.
+- **Fynd 2, nya skott som inte syntes.** Märkena gås igenom det nyaste först, och hålet räknas
+  som klienten räknar det i stället för omkring 40 gånger för dyrt (`small_cost` och testet för
+  den är borta). Dammet är också mindre.
+- **Fynd 3, hål i luften.** Ett skott som slutar där sidan inte hittar någon yta, och ett
+  knivhugg, får märket `NOWHERE`, och för det ritas ingenting.
+- **Fynd 4, hål under skuggan och färgen.** Ett hål i marken ligger 2,3 cm upp, över skuggan vid
+  foten (1,5 cm) och färgen (2 cm).
+- **Fynd 5, hål som hängde ut vid en kant.** Hålet flyttas in från ytans kanter, och på en yta som
+  är smalare än hålet blir det smalare (`client::on_face`).
+- **Fynd 6, dammet.** Mindre puffar, och mörkare på marken, där de var nästan vita mot asfalten.
+- **Fynd 7, lådorna.** Noteringen säger nu att alla lådor i figurerna fick de nya kanterna, och
+  vad som försvann med de gamla.

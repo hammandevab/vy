@@ -277,6 +277,8 @@ pub struct Three {
     /// The ball's corners and triangles, kept to reckon what the client
     /// charges for drawing one ([`Shape::charge`]).
     round: Shape,
+    /// The hole's corners and triangles, for what a shot's hole costs.
+    flat: Shape,
     /// Models built so far, out of all.
     pub built: usize,
 }
@@ -386,6 +388,7 @@ impl Three {
             ring: Up::Not,
             hole: Up::Not,
             round: Shape::default(),
+            flat: Shape::default(),
             built: 0,
         }
     }
@@ -562,6 +565,9 @@ impl Three {
         };
         if job == Job::Ball {
             self.round = Shape::of(&model);
+        }
+        if job == Job::Hole {
+            self.flat = Shape::of(&model);
         }
         *self.slot(job) = up;
         self.built += 1;
@@ -916,8 +922,13 @@ impl Three {
         // from where each is seen.
         let mut spent = 0.0;
         let sparks = shares.sparks;
-        for k in &c.marks {
+        // The newest first: what does not fit in the share is left out,
+        // and the shot just fired is the one to be seen.
+        for k in c.marks.iter().rev() {
             let age = (v.now - k.since) as f32;
+            if k.on == crate::client::NOWHERE && !k.blood {
+                continue;
+            }
             if away(eye.at, k.at) < NEAR_BY {
                 continue;
             }
@@ -939,25 +950,36 @@ impl Three {
                 continue;
             }
             let (chips, dust, metal) = struck(k.on);
-            // The hole, on the face, turned at random.
-            let across = 0.09;
-            let Some(cost) = small_cost(eye, k.at, across, models::HOLE_TRIANGLES) else {
-                continue;
-            };
-            if spent + cost > sparks {
-                continue;
-            }
-            spent += cost;
             let chance = |b: u32| models::chance(k.since as u32, b);
-            let lift = add(k.at, scale(k.n, 0.003));
-            let mut m = Mesh::new(mul(
-                &facing(k.n, lift),
-                &mul(&turn_z(chance(5) * TAU), &sized([across / 2.0; 3])),
-            ));
-            m.tint = chips;
-            m.gloss = if metal { 0.4 } else { 0.04 };
-            m.casts = false;
-            mesh(f, self.hole, m)?;
+            // The hole, on the face, turned at random; no wider than keeps
+            // it to its face at an edge. On the ground it lies over the
+            // shade at the foot of walls and over the paint.
+            let (mid, wide) = crate::client::on_face(c.map(), k.at, k.n, 0.045);
+            let across = 2.0 * wide;
+            if across >= 0.02 {
+                let lift = if k.on == crate::client::GROUND {
+                    [mid[0], 0.023, mid[2]]
+                } else {
+                    add(mid, scale(k.n, 0.003))
+                };
+                let place = mul(
+                    &facing(k.n, lift),
+                    &mul(&turn_z(chance(5) * TAU), &sized([across / 2.0; 3])),
+                );
+                if self.hole.id().is_none() {
+                    continue;
+                }
+                let cost = self.flat.charge(&place, eye);
+                if spent + cost > sparks {
+                    continue;
+                }
+                spent += cost;
+                let mut m = Mesh::new(place);
+                m.tint = chips;
+                m.gloss = if metal { 0.4 } else { 0.04 };
+                m.casts = false;
+                mesh(f, self.hole, m)?;
+            }
             // Dust thrown out of it, for a moment: three puffs that swell
             // fast, drift out and up, and fall in, and chips of the face
             // that fly out and drop.
@@ -1677,7 +1699,7 @@ impl Three {
         if weapons::get(wid).magazine > 0 && c.nade_in_hand().is_none() {
             if let Some(cube) = self.cube.id() {
                 for (k, &when) in c.cases.iter().enumerate() {
-                    let t = (v.now - when) as f32 / 1000.0;
+                    let t = v.now.saturating_sub(when) as f32 / 1000.0;
                     if !(0.0..CASE_S).contains(&t) {
                         continue;
                     }
@@ -2300,23 +2322,13 @@ fn bar_cost(eye: &Eye, a: V3, b: V3) -> Option<f32> {
 /// What a cube `size` wide about `at` costs to draw at most, in windows;
 /// it is not drawn (`None`) when it is not well before the eye.
 fn cube_cost(eye: &Eye, at: V3, size: f32) -> Option<f32> {
-    small_cost(eye, at, size, 12)
-}
-
-/// What a small model of `triangles` triangles, all within a cube `size`
-/// wide about `at`, costs to draw at most, in windows: every triangle
-/// the box about the cube in the window. Not drawn (`None`) when it is
-/// not well before the eye.
-fn small_cost(eye: &Eye, at: V3, size: f32, triangles: usize) -> Option<f32> {
     let (p, z) = seen(eye, at);
     // Half its diagonal: everything of it is within that of its middle.
     let r = size * 0.87;
     if z - r < BEFORE {
         return None;
     }
-    let one = boxed_cube(eye, p, p, reach(eye, p, z, r));
-    let mesh = 64.0 / (4.0 * eye.centre[0] * eye.centre[1]).max(1.0);
-    Some((one - mesh) * triangles as f32 / 12.0 + mesh)
+    Some(boxed_cube(eye, p, p, reach(eye, p, z, r)))
 }
 
 /// What a shot's hole is tinted by where it took, what its dust is
@@ -2333,8 +2345,8 @@ fn struck(on: u8) -> (V3, V3, bool) {
         | look::ROOF => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),
         look::SANDSTONE => ([1.15, 1.0, 0.78], [0.74, 0.64, 0.48], false),
         look::LEAVES | look::HAY => ([0.85, 0.8, 0.5], [0.5, 0.52, 0.32], false),
-        crate::client::GROUND => ([0.85, 0.82, 0.78], [0.56, 0.53, 0.48], false),
-        _ => ([1.0, 0.98, 0.94], [0.64, 0.62, 0.58], false),
+        crate::client::GROUND => ([0.85, 0.82, 0.78], [0.36, 0.34, 0.31], false),
+        _ => ([1.0, 0.98, 0.94], [0.56, 0.54, 0.51], false),
     }
 }
 
@@ -2756,55 +2768,6 @@ pub(crate) mod tests {
             bars > 800 && cubes > 800 && not_drawn > 800 && closest < 3.0,
             "{bars} {cubes} {not_drawn} {closest}"
         );
-    }
-
-    /// A shot's hole, laid on a face of any of the six ways and turned at
-    /// random, costs no more than its box says ([`small_cost`]).
-    #[test]
-    fn a_hole_costs_what_its_box_says_at_most() {
-        let hole = Shape::of(&models::hole());
-        let mut dice = 0x5EED_0B0Eu32;
-        let mut next = || {
-            dice ^= dice << 13;
-            dice ^= dice >> 17;
-            dice ^= dice << 5;
-            (dice >> 8) as f32 / (1u32 << 24) as f32
-        };
-        let (mut holes, mut closest) = (0, f32::MAX);
-        for round in 0..3_000 {
-            let mut eye = an_eye();
-            if round % 4 == 0 {
-                eye.focal *= 4.0;
-            }
-            let (turn, lift) = (next() * TAU, (next() - 0.5) * 2.0);
-            let d = 0.1 + 12.0 * next() * next();
-            let at = [
-                eye.at[0] + libm::cosf(lift) * libm::sinf(turn) * d,
-                eye.at[1] + libm::sinf(lift) * d,
-                eye.at[2] + libm::cosf(lift) * libm::cosf(turn) * d,
-            ];
-            let mut n = [0.0; 3];
-            n[round % 3] = if round % 2 == 0 { 1.0 } else { -1.0 };
-            let across = 0.09;
-            let Some(reckoned) = small_cost(&eye, at, across, models::HOLE_TRIANGLES) else {
-                continue;
-            };
-            let m = mul(
-                &crate::math::facing(n, crate::math::add(at, crate::math::scale(n, 0.003))),
-                &mul(&turn_z(next() * TAU), &sized([across / 2.0; 3])),
-            );
-            let counted = hole.charge(&m, &eye);
-            assert!(
-                reckoned >= counted,
-                "a hole at {at:?} facing {n:?}: reckoned {reckoned}, counted {counted}"
-            );
-            if counted > 0.001 {
-                closest = closest.min(reckoned / counted);
-            }
-            holes += 1;
-        }
-        // Loose: every one of its small triangles is charged the whole box.
-        assert!(holes > 800 && closest < 30.0, "{holes} {closest}");
     }
 
     /// What the world is reckoned to cost at most ([`world`]) is what it
