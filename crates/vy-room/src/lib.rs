@@ -35,6 +35,9 @@ pub const TICKET: usize = 16;
 /// The most characters of a room code.
 pub const MAX_CODE: usize = 8;
 
+/// The most rooms one count asks about ([`Rooms::count`]).
+pub const MAX_COUNT: usize = 32;
+
 /// The exports of a room module, with their WebAssembly types.
 pub const EXPORTS: [(&str, &[ValType], &[ValType]); 6] = [
     ("room_abi", &[], &[ValType::I32]),
@@ -808,6 +811,45 @@ impl Rooms {
                 Err(Refusal::Broken(why))
             }
         }
+    }
+
+    /// How many players are in each of the rooms of `page` that `body`
+    /// names: the number of codes, then each code's length and the code.
+    /// The answer is a byte a code, 0 for a code no room has. Only a
+    /// room one names is told of, so that a room behind a code nobody
+    /// was given stays unseen; a page names the rooms it opens for
+    /// anyone, to show where people play. At most [`MAX_COUNT`] codes.
+    pub fn count(&mut self, now: u64, page: &str, body: &[u8]) -> Result<Vec<u8>, Refusal> {
+        if !self.has(page) {
+            return Err(Refusal::NoRooms);
+        }
+        self.sweep(now);
+        let (&n, mut rest) = body.split_first().ok_or(Refusal::Malformed)?;
+        if usize::from(n) > MAX_COUNT {
+            return Err(Refusal::Malformed);
+        }
+        let mut answer = Vec::with_capacity(usize::from(n));
+        for _ in 0..n {
+            let (&len, after) = rest.split_first().ok_or(Refusal::Malformed)?;
+            if after.len() < usize::from(len) {
+                return Err(Refusal::Malformed);
+            }
+            let (code, after) = after.split_at(usize::from(len));
+            let code = code_of(code)
+                .filter(|c| !c.is_empty())
+                .ok_or(Refusal::Malformed)?;
+            let players = self
+                .rooms
+                .iter()
+                .find(|r| r.page == page && r.code == code)
+                .map_or(0, |r| r.players.len());
+            answer.push(players.min(255) as u8);
+            rest = after;
+        }
+        if !rest.is_empty() {
+            return Err(Refusal::Malformed);
+        }
+        Ok(answer)
     }
 
     /// A player leaves. `body` is its ticket.

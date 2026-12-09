@@ -46,7 +46,18 @@ pub enum Act {
     Leave,
     /// The host's choice of what the room plays.
     SetUp,
+    /// The host starts the match afresh.
+    Restart,
+    /// Into the open room of game `.0` numbered `.1` (from 0), where
+    /// people play.
+    Join(usize, usize),
 }
+
+/// The open rooms a game has: each has a code of the game's and its
+/// number (the page's `PUBLIC`).
+pub const OPEN_ROOMS: usize = 9;
+/// The most open rooms the start menu lists.
+pub const LISTED: usize = 3;
 
 /// Which of the two menus is shown, and what the pause menu knows of the
 /// room.
@@ -74,11 +85,14 @@ pub struct Places {
     bots: Rect,
     takeover: Rect,
     controls: Rect,
-    play: Rect,
+    pub(crate) play: Rect,
     room: Rect,
     resume: Rect,
     leave: Rect,
     apply: Rect,
+    pub(crate) restart: Rect,
+    /// The rows of the open rooms where people play.
+    pub(crate) listed: [Rect; LISTED],
     sense: Rect,
     volume: Rect,
     invert: Rect,
@@ -106,7 +120,12 @@ pub struct Menu {
     resume: Button,
     leave: Button,
     apply: Button,
+    restart: Button,
     controls: Button,
+    /// How many play in each open room, by game and number, as the
+    /// server last said; and a button for each row of them.
+    pub played: [[u8; OPEN_ROOMS]; GAMES.len()],
+    join: [Button; LISTED],
     /// What each key does; the page reads them.
     pub keys: Keys,
     /// The page of the keys is up, and the place waiting for a key, if
@@ -228,7 +247,14 @@ impl Menu {
             resume: Button::new(-5),
             leave: Button::secondary(-6),
             apply: Button::secondary(-7),
+            restart: Button::secondary(-13),
             controls: Button::secondary(-8),
+            played: [[0; OPEN_ROOMS]; GAMES.len()],
+            join: [
+                Button::secondary(-14),
+                Button::secondary(-15),
+                Button::secondary(-16),
+            ],
             keys: Keys::load(),
             editing: false,
             waiting: None,
@@ -257,6 +283,11 @@ impl Menu {
 
     pub fn set_code(&mut self, code: &str) {
         self.code.set_text(code);
+    }
+
+    /// Choose game `k` of [`GAMES`].
+    pub fn set_game(&mut self, k: usize) {
+        self.mode.selected = k.min(GAMES.len() - 1);
     }
 
     /// The game chosen.
@@ -460,6 +491,13 @@ impl Menu {
             p.name = row(a, 60.0, 34.0);
             p.mode = row(a, 130.0, GAMES.len() as f32 * radio);
             p.play = row(a, ch - 58.0, 46.0);
+            for (k, r) in p.listed.iter_mut().enumerate() {
+                *r = row(
+                    a,
+                    130.0 + GAMES.len() as f32 * radio + 32.0 + k as f32 * 32.0,
+                    28.0,
+                );
+            }
             p.code_label = row(b, 40.0, 18.0);
             p.code = row(b, 60.0, 34.0);
             choices(&mut p, 130.0);
@@ -470,6 +508,7 @@ impl Menu {
             p.mode = row(b, 62.0, GAMES.len() as f32 * radio);
             choices(&mut p, 62.0 + GAMES.len() as f32 * radio + 10.0);
             p.apply = row(b, ch - 50.0, 38.0);
+            p.restart = row(a, ch - 50.0, 38.0);
         }
         p
     }
@@ -508,6 +547,28 @@ impl Menu {
         p.panel.contains(x, y)
     }
 
+    /// The open rooms where people play that the start menu lists, the
+    /// fullest first: game, number and how many, as many as there is
+    /// room for above the play button.
+    fn listed(&self, p: &Places) -> Vec<(usize, usize, u8)> {
+        let mut all: Vec<(usize, usize, u8)> = Vec::new();
+        for (g, rooms) in self.played.iter().enumerate() {
+            for (n, &players) in rooms.iter().enumerate() {
+                if players > 0 {
+                    all.push((g, n, players));
+                }
+            }
+        }
+        all.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));
+        let fits = p
+            .listed
+            .iter()
+            .filter(|r| r.y + r.h + 6.0 <= p.play.y)
+            .count();
+        all.truncate(fits);
+        all
+    }
+
     /// Hand `event` to the menu; what the player did with it.
     pub fn event(&mut self, ui: &mut Input<'_>, p: &Places, shown: Shown) -> Act {
         if self.editing {
@@ -537,6 +598,11 @@ impl Menu {
                 if self.room.event(ui, p.room, t).activated() {
                     act = Act::Room;
                 }
+                for (k, (g, n, _)) in self.listed(p).into_iter().enumerate() {
+                    if self.join[k].event(ui, p.listed[k], t).activated() {
+                        act = Act::Join(g, n);
+                    }
+                }
             }
             Shown::Pause { host } => {
                 if self.resume.event(ui, p.resume, t).activated() {
@@ -554,6 +620,9 @@ impl Menu {
                     }
                     if self.apply.event(ui, p.apply, t).activated() {
                         act = Act::SetUp;
+                    }
+                    if self.restart.event(ui, p.restart, t).activated() {
+                        act = Act::Restart;
                     }
                 }
             }
@@ -651,18 +720,33 @@ impl Menu {
             Shown::Start => {
                 f.text_centred(p.title, self.head, "Arena")?;
                 head(f, a, "Spela")?;
+                let listed = self.listed(p);
                 label(f, p.name_label, "Namn")?;
                 self.name
                     .draw(f, p.name, t, Label::hidden("Namn"), "Ditt namn")?;
                 label(f, Rect::new(p.mode.x, p.mode.y - 22.0, 0.0, 0.0), "Spel")?;
                 self.mode.draw(f, p.mode, t, &games)?;
-                f.text(
-                    p.mode.x,
-                    p.mode.y + p.mode.h + 10.0,
-                    p.mode.w,
-                    self.dim,
-                    about,
-                )?;
+                if listed.is_empty() {
+                    f.text(
+                        p.mode.x,
+                        p.mode.y + p.mode.h + 10.0,
+                        p.mode.w,
+                        self.dim,
+                        about,
+                    )?;
+                } else {
+                    // Where people play now, the fullest first: a click
+                    // goes in.
+                    label(
+                        f,
+                        Rect::new(p.mode.x, p.listed[0].y - 22.0, 0.0, 0.0),
+                        "Spelas nu",
+                    )?;
+                    for (k, (g, n, players)) in listed.into_iter().enumerate() {
+                        let text = format!("{} {} · {} spelare", games[g], n + 1, players);
+                        self.join[k].draw(f, p.listed[k], t, &text)?;
+                    }
+                }
                 self.play.draw(f, p.play, t, "Spela nu")?;
                 head(f, b, "Eget rum")?;
                 label(f, p.code_label, "Rumskod (tom ger en ny)")?;
@@ -707,6 +791,7 @@ impl Menu {
                         self.takeover.draw(f, p.takeover, t, take)?;
                     }
                     self.apply.draw(f, p.apply, t, "Byt (ny match)")?;
+                    self.restart.draw(f, p.restart, t, "Starta om matchen")?;
                 } else {
                     let lines = [
                         format!("Spel: {}", games[choice_of(plays.mode)]),

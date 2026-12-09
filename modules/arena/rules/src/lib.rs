@@ -46,6 +46,8 @@ mod review_0063;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests10;
+#[cfg(test)]
 mod tests2;
 #[cfg(test)]
 mod tests3;
@@ -954,6 +956,8 @@ pub mod hap {
     pub const SETUP: u8 = 10;
     /// Player `a`, who was out, took over the bot `b`, at `at`.
     pub const TAKE: u8 = 11;
+    /// `a`, the host, started the match afresh.
+    pub const RESTART: u8 = 12;
 }
 
 /// Something that happened at one moment, for the page to show.
@@ -1105,6 +1109,10 @@ pub enum Input {
         seq: u16,
         id: u16,
     },
+    /// The host starts the match afresh, with what the room plays.
+    Restart {
+        seq: u16,
+    },
 }
 
 /// The hardest pull: a grenade thrown as far as an arm throws it, the
@@ -1124,7 +1132,8 @@ impl Input {
             | Input::Setup { seq, .. }
             | Input::Take { seq, .. }
             | Input::Drop { seq }
-            | Input::Pick { seq, .. } => Some(seq),
+            | Input::Pick { seq, .. }
+            | Input::Restart { seq } => Some(seq),
         }
     }
 }
@@ -3400,6 +3409,14 @@ impl State {
                 if self.host() == Some(i) && setup.clean() != self.setup {
                     self.happened(hap::SETUP, i as u8, 0, 0, (0, 0, 0));
                     self.set_up(setup);
+                }
+            }
+            // Only the host's, and not in the lobby, where nothing is
+            // played to start again.
+            Input::Restart { .. } => {
+                if self.host() == Some(i) && self.phase != Phase::Lobby {
+                    self.happened(hap::RESTART, i as u8, 0, 0, (0, 0, 0));
+                    self.start_match(false);
                 }
             }
         }

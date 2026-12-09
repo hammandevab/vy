@@ -1679,6 +1679,22 @@ impl Table {
             answer.push(code.len() as u8);
             answer.extend_from_slice(code.as_bytes());
             (200, answer)
+        } else if url.ends_with("/count") {
+            // How many people are in each room named, as `vy-room` says.
+            let mut answer = Vec::new();
+            let mut rest = &body[1..];
+            for _ in 0..body[0] {
+                let n = usize::from(rest[0]);
+                let code = std::string::String::from_utf8_lossy(&rest[1..1 + n]).into_owned();
+                rest = &rest[1 + n..];
+                let people = self
+                    .rooms
+                    .iter()
+                    .find(|r| r.0 == code)
+                    .map_or(0, |r| r.1.people());
+                answer.push(people as u8);
+            }
+            (200, answer)
         } else if url.ends_with("/sync") {
             let Some(k) = self.at else {
                 return (410, Vec::new());
@@ -2094,8 +2110,14 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     t.frames(60 * 20);
     assert_eq!(t.page.menu_shown(), None);
     assert!(says(&mut t, "Ansluter") && says(&mut t, "Escape: tillbaka till menyn"));
+    // (Arena 10: besides, the start menu asked once how many play in
+    // the open rooms.)
     assert_eq!(
-        mock::with(|h| h.fetches.len()),
+        mock::with(|h| h
+            .fetches
+            .iter()
+            .filter(|f| f.url.ends_with("/join"))
+            .count()),
         1,
         "one request, and no more for waiting"
     );
@@ -6781,4 +6803,85 @@ fn review_0063_a_room_of_another_wire_is_not_said_to_be_silent() {
         !said_silent,
         "the page says the server does not answer, and it answers every question"
     );
+}
+
+/// The start menu lists the open rooms where people play, the fullest
+/// first; a click on one goes into it, and "Spela nu" goes into the
+/// fullest of its game with a place (Arena 10).
+#[test]
+fn the_start_menu_lists_where_people_play() {
+    let mut t = Table::new();
+    let now = t.now;
+    for (code, game, people) in [("UT2", mode::OUT, 1usize), ("ZON3", mode::ZONES, 2)] {
+        let mut room = State::new();
+        room.open(3);
+        let setup = Setup {
+            mode: game,
+            map: arena_rules::ANY_MAP,
+            bots: 1,
+            fill: true,
+            takeover: true,
+        };
+        for k in 0..people {
+            room.join_as(format!("P{k}").as_bytes(), Some(setup), true)
+                .unwrap();
+        }
+        t.rooms
+            .push((std::string::String::from(code), room, now, 0));
+    }
+    t.frames(70);
+    assert_eq!(t.page.menu.played[0][1], 1, "UT2");
+    assert_eq!(t.page.menu.played[1][2], 2, "ZON3");
+    assert!(says(&mut t, "Zoner 3 · 2 spelare"), "listed");
+    let places = t.page.menu.places(W, H, crate::menu::Shown::Start);
+    let first = places.listed[0];
+    t.click(first.x + first.w / 2.0, first.y + first.h / 2.0);
+    t.frames(4);
+    assert_eq!(
+        t.asked.last().map(|c| c.as_str()),
+        Some("ZON3"),
+        "{:?}",
+        t.asked
+    );
+    assert!(t.page.client.live, "in the room");
+    // Out, and "Spela nu" with Utslagning chosen: the fullest of its
+    // open rooms with a place.
+    t.page.leave(t.now);
+    t.page.menu.set_game(0);
+    t.frames(4);
+    t.key(key::ENTER);
+    t.frames(4);
+    assert_eq!(t.asked.last().map(|c| c.as_str()), Some("UT2"));
+}
+
+/// The host of a room of one's own starts the match afresh from the
+/// pause menu, and everyone is told (Arena 10).
+#[test]
+fn the_host_starts_the_match_afresh_from_the_pause_menu() {
+    let mut t = Table::new();
+    // A room of the player's own: an open room has no host.
+    t.frames(70);
+    let now = t.now;
+    t.page.enter(true, now);
+    t.frames(8);
+    t.click(W / 2.0, H / 2.0);
+    t.frames(200);
+    let before = t.room().matches;
+    assert!(t.page.client.hosts(), "the only person is the host");
+    t.key(key::ESCAPE);
+    t.frames(2);
+    assert_eq!(
+        t.page.menu_shown(),
+        Some(crate::menu::Shown::Pause { host: true })
+    );
+    let r = t
+        .page
+        .menu
+        .places(W, H, crate::menu::Shown::Pause { host: true })
+        .restart;
+    t.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    t.frames(10);
+    assert_eq!(t.room().matches, before.wrapping_add(1), "a new match");
+    let (text, _) = t.page.client.message.clone().expect("said");
+    assert_eq!(text, "Värden startade om matchen");
 }

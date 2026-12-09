@@ -100,13 +100,17 @@ håller Arenas modul, körd av värden, mot reglerna körda direkt.
 
 ## Protokollet mellan sida och server
 
-Tre anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
+Fyra anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 
 | Väg | Kropp | Svar |
 | --- | --- | --- |
 | `join` | rumskodens längd, rumskoden (0–8 bokstäver och siffror; ingen = fullaste öppna rum med plats, eller ett nytt) och det spelet vill veta om spelaren | biljett (16 byte), plats, rumskodens längd, rumskoden |
 | `sync` | biljett och spelets fråga | spelets svar |
 | `leave` | biljett | tomt |
+| `count` | antalet rumskoder (högst 32), och för varje dess längd och koden | en byte per kod: hur många spelare rummet har, 0 för en kod inget rum har |
+
+`count` visar bara rum man själv nämner. En sida nämner de rum den öppnar för vem som helst, för att
+visa var folk spelar; ett rum bakom en kod som ingen fått syns inte.
 
 Biljetten är slump från servern och står i kroppen, aldrig i adressen. `404` är en sida utan rum,
 `400` en kropp som inte är en begäran eller är längre än spelet tar emot, `410` en biljett som inte
