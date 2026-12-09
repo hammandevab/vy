@@ -393,6 +393,126 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
     m
 }
 
+/// How much darker the floor is right at the foot of something that
+/// stands on it, out of 255: what light from the sky does not reach there.
+const FOOT_DARK: f32 = 0.6;
+/// Over the floor, a skirt lies this much above it, so that it is seen
+/// before the floor and not mixed with it.
+const SKIRT_UP: f32 = 0.015;
+/// The longest piece of a skirt: the client charges the box about each
+/// triangle in the window (SPEC-9.3.3), and a long thin one seen
+/// slantwise has a large box.
+const SKIRT_PIECE: f32 = 3.0;
+
+/// Skirts on the floor about the foot of everything that stands on it:
+/// the floor's own image, as the floor lies it (every `tile` metres),
+/// darker at the foot and fading out to the floor's own colour, so that
+/// where a skirt ends nothing is seen. The light of the sky reaches the
+/// floor less close by a wall or a crate, and this is that shade. Each
+/// skirt is as wide as what stands is tall, within reason; its ends are
+/// cut at a slant where the solid has a corner, so that the skirts of
+/// two sides meet without one lying over the other. Nothing under a
+/// third of a metre has one, and no side that another solid stands
+/// against, nor one that faces away from the floor at its edge.
+/// They are built in [`SKIRT_PARTS`] models, part `part` of them the
+/// solids of every [`SKIRT_PARTS`]th place in the map's list from
+/// `part`, so that no one frame builds and uploads too much (the
+/// village's are many).
+pub const SKIRT_PARTS: usize = 2;
+
+pub fn skirts(map: &arena_rules::maps::Map, tile: f32, part: usize) -> Model {
+    let mut m = Model::new();
+    let ground = map.ground();
+    let (all, hx, hy) = (map.solids, map.hx, map.hy);
+    let uv = |x: f32, z: f32| [x / tile, z / tile];
+    let dark = (FOOT_DARK * 255.0) as u8;
+    for s in all.iter().skip(part).step_by(SKIRT_PARTS) {
+        let tall = metres(s.z1 - s.z0);
+        if s.z0 != 0 || tall < 0.3 {
+            continue;
+        }
+        let wide = (0.25 + 0.15 * tall).clamp(0.3, 0.75);
+        for (axis, sign) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1)] {
+            let plane = match (axis, sign > 0) {
+                (0, false) => s.x0,
+                (0, true) => s.x1,
+                (_, false) => s.y0,
+                (_, true) => s.y1,
+            };
+            if sign * plane >= if axis == 0 { hx } else { hy } {
+                continue;
+            }
+            let (a0, a1) = if axis == 0 {
+                (s.y0, s.y1)
+            } else {
+                (s.x0, s.x1)
+            };
+            let p = metres(plane);
+            let out = p + sign as f32 * wide;
+            // In pieces, each asking only the solids near it (those of its
+            // square of the rules' index, which holds all within two
+            // metres of the square: a piece reaches less than that from
+            // its middle).
+            let len = metres(a1 - a0);
+            let pieces = libm::ceilf(len / SKIRT_PIECE).max(1.0) as i32;
+            for k in 0..pieces {
+                let c0 = a0 + (a1 - a0) * k / pieces;
+                let c1 = a0 + (a1 - a0) * (k + 1) / pieces;
+                let mid = if axis == 0 {
+                    (plane, (c0 + c1) / 2)
+                } else {
+                    ((c0 + c1) / 2, plane)
+                };
+                // What stands on the floor just outside the side hides
+                // the foot there.
+                let mut parts = alloc::vec![(c0, 0, c1, 1)];
+                for t in ground.near(mid) {
+                    if core::ptr::eq(t, s) || t.z0 > 0 || t.z1 <= 0 {
+                        continue;
+                    }
+                    let (t0, t1, b0, b1) = if axis == 0 {
+                        (t.x0, t.x1, t.y0, t.y1)
+                    } else {
+                        (t.y0, t.y1, t.x0, t.x1)
+                    };
+                    let covers = if sign > 0 {
+                        t0 <= plane && plane < t1
+                    } else {
+                        t0 < plane && plane <= t1
+                    };
+                    if covers && b1 > c0 && b0 < c1 {
+                        cut(&mut parts, (b0, 0, b1, 1));
+                    }
+                }
+                for (b0, _, b1, _) in parts {
+                    let (f0, f1) = (metres(b0), metres(b1));
+                    if f1 - f0 < 0.05 {
+                        continue;
+                    }
+                    // The outer edge: in from the solid's own corners, at
+                    // a slant.
+                    let o0 = if b0 == a0 { (f0 + wide).min(f1) } else { f0 };
+                    let o1 = if b1 == a1 { (f1 - wide).max(o0) } else { f1 };
+                    let at = |a: f32, w: f32| -> V3 {
+                        if axis == 0 {
+                            [w, SKIRT_UP, a]
+                        } else {
+                            [a, SKIRT_UP, w]
+                        }
+                    };
+                    let q = [at(f0, p), at(o0, out), at(o1, out), at(f1, p)];
+                    let c = [[dark; 3], WHITE, WHITE, [dark; 3]];
+                    let t = q.map(|v| uv(v[0], v[2]));
+                    let i = [0, 1, 2, 3].map(|n| corner(&mut m, q[n], [0.0, 1.0, 0.0], t[n], c[n]));
+                    m.triangle(i[0], i[1], i[2]);
+                    m.triangle(i[0], i[2], i[3]);
+                }
+            }
+        }
+    }
+    m
+}
+
 /// The floor: `2·hx` by `2·hz`, in squares of `cell` metres so that light
 /// and fog are worked out close enough everywhere, the image every
 /// `tile` metres.
@@ -608,9 +728,15 @@ pub fn outskirts(hx: f32, hz: f32, far: f32, tile: f32) -> Model {
 
 /// The sky: half a ball of `r` metres around the eye, seen from inside,
 /// a little past the horizon. The image's top row is the top of the sky.
-pub fn dome(r: f32, around: usize, up: usize) -> Model {
+/// Its corners are lighter towards the sun, `sun` (pointing at it), and a
+/// little towards the horizon: the glow of the light in the air, which
+/// the image, the same for every sky, has not. At most four fifths of
+/// white, so that the page's tint for the sky can make the glow.
+pub fn dome(r: f32, around: usize, up: usize, sun: V3) -> Model {
     let mut m = Model::new();
     let rows = up + 1;
+    let l = libm::sqrtf(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]).max(1e-6);
+    let sun = [sun[0] / l, sun[1] / l, sun[2] / l];
     for j in 0..=rows {
         // From the top (0) to a little below the horizon.
         let a = (j as f32 / up as f32) * (TAU / 4.0);
@@ -620,7 +746,19 @@ pub fn dome(r: f32, around: usize, up: usize) -> Model {
             let p = [ring * sin(b), y, ring * cos(b)];
             let n = [-p[0] / r, -p[1] / r, -p[2] / r];
             let v = (j as f32 / up as f32).min(1.0) * 0.995;
-            corner(&mut m, p, n, [i as f32 / around as f32 * 2.0, v], WHITE);
+            let d = [p[0] / r, p[1] / r, p[2] / r];
+            let s = (d[0] * sun[0] + d[1] * sun[1] + d[2] * sun[2]).max(0.0);
+            let s4 = s * s * s * s;
+            let glow = 0.74 + 0.16 * s4 + 0.1 * s4 * s4 * s4 * s4 + 0.06 * (1.0 - d[1].max(0.0));
+            let c = |k: f32| (glow * k * 255.0).clamp(0.0, 255.0) as u8;
+            // Warmer by the sun.
+            corner(
+                &mut m,
+                p,
+                n,
+                [i as f32 / around as f32 * 2.0, v],
+                [c(1.0), c(1.0 - 0.04 * s4), c(1.0 - 0.1 * s4)],
+            );
         }
     }
     let w = (around + 1) as u16;
@@ -632,6 +770,61 @@ pub fn dome(r: f32, around: usize, up: usize) -> Model {
         }
     }
     m
+}
+
+/// A round hill of `h` metres about `at` on the floor, `rx` by `rz`
+/// across its foot, `low` at its foot and `high` at its top: a few rings,
+/// steeper above, and its top round.
+fn mound(m: &mut Model, at: [f32; 2], rx: f32, rz: f32, h: f32, low: Rgb, high: Rgb) {
+    let tone = |t: f32| -> Rgb {
+        [0, 1, 2].map(|k| (f32::from(low[k]) + (f32::from(high[k]) - f32::from(low[k])) * t) as u8)
+    };
+    let rings = [
+        (0.0, 1.0),
+        (0.4, 0.84),
+        (0.75, 0.52),
+        (0.95, 0.2),
+        (1.0, 0.0),
+    ]
+    .map(|(y, r)| Ring {
+        at: [at[0], h * y, at[1]],
+        r: [rx * r, rz * r],
+        c: tone(y),
+    });
+    loft(m, &rings, 8, 1);
+}
+
+/// A fir of `h` metres at `at` on the floor: a trunk, and its crown in two
+/// cones, darker below.
+fn fir(m: &mut Model, at: [f32; 2], h: f32) {
+    let ring = |y: f32, r: f32, c: Rgb| Ring {
+        at: [at[0], y, at[1]],
+        r: [r, r],
+        c,
+    };
+    let bark: Rgb = [84, 60, 40];
+    loft(m, &[ring(0.0, 0.35, bark), ring(h * 0.3, 0.3, bark)], 4, 1);
+    let (dark, light): (Rgb, Rgb) = ([28, 58, 36], [44, 82, 46]);
+    loft(
+        m,
+        &[
+            ring(h * 0.16, 0.0, dark),
+            ring(h * 0.16, 2.6, dark),
+            ring(h * 0.62, 0.0, light),
+        ],
+        6,
+        1,
+    );
+    loft(
+        m,
+        &[
+            ring(h * 0.48, 0.0, dark),
+            ring(h * 0.48, 1.9, dark),
+            ring(h, 0.0, light),
+        ],
+        6,
+        1,
+    );
 }
 
 /// A box about its middle `c`, `s` across, all faces, painted once each.
@@ -1595,11 +1788,15 @@ fn chance(a: u32, b: u32) -> f32 {
 /// What stands beyond the ground of a theme, far enough to be half lost
 /// in the haze: cranes, sheds and a ship for the harbour, roofs and a
 /// tower for the town, rocks for the ruins. Nobody goes there.
-pub fn horizon(theme: u8, hx: f32, hz: f32) -> Model {
+/// The horizon is built in this many models, each of every so many of its
+/// things from its part on, so that no one frame builds too much.
+pub const HORIZON_PARTS: usize = 2;
+
+pub fn horizon(theme: u8, hx: f32, hz: f32, part: usize) -> Model {
     let mut m = Model::new();
     let lay = Lay::World { tile: 6.0 };
     let n = 44u32;
-    for k in 0..n {
+    for k in (part as u32..n).step_by(HORIZON_PARTS) {
         let a = (k as f32 + 0.3 * chance(k, 1)) / n as f32 * TAU;
         let far = 62.0 + 46.0 * chance(k, 2) + hx.max(hz) * 0.5;
         let (x, z) = (far * sin(a), far * cos(a));
@@ -1741,47 +1938,16 @@ pub fn horizon(theme: u8, hx: f32, hz: f32) -> Model {
                 }
             }
             3 => {
-                // The village's: green hills, and firs before them.
+                // The village's: round green hills, and firs before them.
                 if r1 < 0.45 {
                     let (w, d, h) = (14.0 + 18.0 * r2, 10.0 + 12.0 * r3, 6.0 + 9.0 * r2);
-                    cuboid(
-                        &mut m,
-                        [x - w, 0.0, z - d],
-                        [x + w, h * 0.6, z + d],
-                        lay,
-                        [74, 104, 56],
-                        false,
-                    );
-                    cuboid(
-                        &mut m,
-                        [x - w * 0.6, h * 0.6, z - d * 0.6],
-                        [x + w * 0.6, h, z + d * 0.6],
-                        lay,
-                        [82, 112, 60],
-                        true,
-                    );
+                    mound(&mut m, [x, z], w, d, h, [62, 92, 50], [96, 124, 66]);
                 } else {
-                    // Two firs, a trunk and a crown each: far off a
-                    // finer one is lost in the haze.
+                    // Two firs, a trunk and a crown in two tiers each.
                     for j in 0..2 {
                         let (fx, fz) = (x + (j as f32 - 0.5) * 5.0, z + chance(k + j, 6) * 4.0);
                         let h = 9.0 + 7.0 * chance(k + j, 7);
-                        cuboid(
-                            &mut m,
-                            [fx - 0.4, 0.0, fz - 0.4],
-                            [fx + 0.4, h * 0.25, fz + 0.4],
-                            lay,
-                            [86, 62, 40],
-                            false,
-                        );
-                        cuboid(
-                            &mut m,
-                            [fx - 2.2, h * 0.2, fz - 2.2],
-                            [fx + 2.2, h, fz + 2.2],
-                            lay,
-                            [34, 66, 40],
-                            true,
-                        );
+                        fir(&mut m, [fx, fz], h);
                     }
                 }
             }

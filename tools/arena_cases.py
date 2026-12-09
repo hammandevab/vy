@@ -11,7 +11,7 @@ def moment(seed, ms, how=()):
     r = subprocess.run(cmd, cwd=f"{ROOT}/modules/arena", capture_output=True, text=True, check=True)
     return dict(l.split(": ", 1) for l in r.stdout.strip().splitlines())
 
-res = "\n".join(f'  {{path = "modules/arena/res/{x}.png", w = 256, h = 256}},' for x in RES)
+res = "\n".join(f'  {{path = "modules/arena/res/{x}.png", w = 512, h = 512}},' for x in RES)
 
 def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semantic=None):
     out = [f'[[case]]', f'name = "{name}"'.ljust(52) + f'# {note}', 'module = "arena"', f'width = {w}', f'height = {h}', 'scale = 1', f'frames = {frames}']
@@ -153,7 +153,7 @@ p = f"{ROOT}/conformance/manifests/arena.json"
 s = open(p, encoding="utf-8").read()
 a = s.index('  "resources": [')
 b = s.index('  ],', a)
-lines = ",\n".join(f'    {{"path": "../../modules/arena/res/{x}.png", "mime": "image/png", "w": 256, "h": 256}}' for x in RES)
+lines = ",\n".join(f'    {{"path": "../../modules/arena/res/{x}.png", "mime": "image/png", "w": 512, "h": 512}}' for x in RES)
 s = s[:a] + '  "resources": [\n' + lines + "\n" + s[b:]
 open(p, "w", encoding="utf-8").write(s)
 print("ok")

@@ -117,14 +117,14 @@ fn weather(theme: u8) -> Weather {
             floor: image::ASPHALT,
             floor_tint: [0.92, 0.88, 0.86],
             sun_dir: [-0.82, 0.3, 0.38],
-            sun: [1.32, 0.86, 0.56],
-            sky: [0.4, 0.36, 0.48],
-            ground: [0.26, 0.2, 0.18],
+            sun: [1.4, 0.9, 0.58],
+            sky: [0.5, 0.44, 0.58],
+            ground: [0.34, 0.26, 0.22],
             fog: [0.86, 0.66, 0.56],
             fog_start: 22.0,
-            fog_full: 105.0,
+            fog_full: 200.0,
             fog_most: 0.85,
-            sky_tint: [1.12, 0.82, 0.78],
+            sky_tint: [1.43, 1.05, 1.0],
         },
         // The town on a grey day: no sun to speak of, light from all of
         // the sky, cool and flat; a damp haze.
@@ -132,14 +132,14 @@ fn weather(theme: u8) -> Weather {
             floor: image::COBBLE,
             floor_tint: [0.86, 0.88, 0.9],
             sun_dir: [0.2, 0.9, -0.35],
-            sun: [0.62, 0.66, 0.72],
-            sky: [0.62, 0.66, 0.72],
-            ground: [0.3, 0.3, 0.3],
+            sun: [0.6, 0.64, 0.7],
+            sky: [0.72, 0.76, 0.82],
+            ground: [0.36, 0.36, 0.36],
             fog: [0.7, 0.73, 0.77],
             fog_start: 18.0,
             fog_full: 95.0,
             fog_most: 0.9,
-            sky_tint: [0.84, 0.88, 0.94],
+            sky_tint: [1.08, 1.13, 1.2],
         },
         // The ruins at dusk: the sun just over the edge, red, the shadows
         // long and blue.
@@ -147,73 +147,79 @@ fn weather(theme: u8) -> Weather {
             floor: image::SAND,
             floor_tint: [0.78, 0.72, 0.7],
             sun_dir: [0.86, 0.22, -0.46],
-            sun: [1.36, 0.78, 0.48],
-            sky: [0.38, 0.34, 0.46],
-            ground: [0.34, 0.26, 0.22],
+            sun: [1.4, 0.8, 0.5],
+            sky: [0.46, 0.42, 0.56],
+            ground: [0.4, 0.3, 0.26],
             fog: [0.82, 0.6, 0.5],
             fog_start: 24.0,
-            fog_full: 115.0,
+            fog_full: 220.0,
             fog_most: 0.8,
-            sky_tint: [1.16, 0.8, 0.72],
+            sky_tint: [1.48, 1.02, 0.92],
         },
         // The harbour: a cool, clear morning.
         0 => Weather {
             floor: image::ASPHALT,
             floor_tint: [1.0; 3],
             sun_dir: [-0.42, 0.74, 0.52],
-            sun: [1.08, 1.02, 0.94],
-            sky: [0.44, 0.5, 0.6],
-            ground: [0.24, 0.23, 0.22],
+            sun: [1.05, 1.0, 0.92],
+            sky: [0.54, 0.6, 0.7],
+            ground: [0.32, 0.3, 0.28],
             fog: [0.72, 0.78, 0.85],
             fog_start: 28.0,
-            fog_full: 120.0,
+            fog_full: 230.0,
             fog_most: 0.85,
-            sky_tint: [0.95, 1.0, 1.05],
+            sky_tint: [1.22, 1.28, 1.34],
         },
         // The town: a warm afternoon, the sun lower.
         1 => Weather {
             floor: image::COBBLE,
             floor_tint: [1.0; 3],
             sun_dir: [0.52, 0.55, -0.62],
-            sun: [1.18, 1.02, 0.84],
-            sky: [0.46, 0.47, 0.55],
-            ground: [0.3, 0.25, 0.2],
+            sun: [1.12, 0.98, 0.82],
+            sky: [0.52, 0.54, 0.62],
+            ground: [0.38, 0.32, 0.26],
             fog: [0.86, 0.8, 0.72],
             fog_start: 30.0,
-            fog_full: 130.0,
+            fog_full: 240.0,
             fog_most: 0.75,
-            sky_tint: [1.06, 0.98, 0.9],
+            sky_tint: [1.36, 1.25, 1.15],
         },
         // The village: a summer's day, the sun high in the south, the sky
         // clear and blue, the air clean far away.
         6 => Weather {
             floor: image::GRASS,
-            floor_tint: [0.96, 1.0, 0.94],
+            floor_tint: [0.86, 0.88, 0.8],
             sun_dir: [0.05, 0.84, -0.54],
-            sun: [1.2, 1.12, 0.98],
-            sky: [0.46, 0.54, 0.66],
-            ground: [0.26, 0.3, 0.2],
+            sun: [1.15, 1.08, 0.95],
+            sky: [0.54, 0.62, 0.74],
+            ground: [0.32, 0.36, 0.24],
             fog: [0.74, 0.82, 0.9],
             fog_start: 40.0,
-            fog_full: 150.0,
+            fog_full: 260.0,
             fog_most: 0.8,
-            sky_tint: [0.94, 1.0, 1.06],
+            sky_tint: [1.2, 1.28, 1.36],
         },
         // The ruins: the sun high and hard.
         _ => Weather {
             floor: image::SAND,
             floor_tint: [0.82, 0.8, 0.78],
             sun_dir: [-0.3, 0.88, -0.32],
-            sun: [1.3, 1.16, 0.96],
-            sky: [0.5, 0.48, 0.44],
-            ground: [0.44, 0.36, 0.25],
+            sun: [1.22, 1.1, 0.92],
+            sky: [0.56, 0.56, 0.54],
+            ground: [0.5, 0.42, 0.3],
             fog: [0.93, 0.85, 0.72],
             fog_start: 34.0,
-            fog_full: 140.0,
+            fog_full: 250.0,
             fog_most: 0.75,
-            sky_tint: [1.1, 1.0, 0.86],
+            sky_tint: [1.41, 1.28, 1.1],
         },
     }
+}
+
+/// Where the sun of a theme is: the way towards it.
+#[cfg(test)]
+pub(crate) fn sun_of(theme: u8) -> V3 {
+    weather(theme).sun_dir
 }
 
 /// A model the page has built: not yet, built and empty (a look no solid
@@ -245,9 +251,12 @@ pub struct Three {
     looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
     floors: [Up; MAPS.len()],
     outskirts: [Up; MAPS.len()],
-    horizons: [Up; MAPS.len()],
+    horizons: [[Up; models::HORIZON_PARTS]; MAPS.len()],
     marks: [Up; MAPS.len()],
-    dome: Up,
+    /// The sky of each map: its glow is where the map's sun is.
+    domes: [Up; MAPS.len()],
+    /// The shade on the floor about the foot of what stands on it.
+    skirts: [[Up; models::SKIRT_PARTS]; MAPS.len()],
     parts: [[Up; part::PARTS]; 2],
     arms: [Up; weapons::WEAPONS.len()],
     /// The knives of other makes, by make (the first is the knife of
@@ -275,10 +284,11 @@ pub struct Three {
 enum Job {
     Floor(usize),
     Outskirts(usize),
-    Horizon(usize),
+    Horizon(usize, usize),
     Marks(usize),
+    Dome(usize),
+    Skirts(usize, usize),
     Look(usize, u8, u8),
-    Dome,
     Part(usize, usize),
     Arm(u8),
     Blade(u8),
@@ -292,8 +302,9 @@ enum Job {
 }
 
 /// The jobs of one map, and those all maps share.
-const MAP_JOBS: usize = 4 + look::LOOKS * models::LOOK_PARTS;
-const SHARED_JOBS: usize = 5 + 2 * part::PARTS + FIRST_ARMS as usize;
+const MAP_JOBS: usize =
+    4 + models::HORIZON_PARTS + models::SKIRT_PARTS + look::LOOKS * models::LOOK_PARTS;
+const SHARED_JOBS: usize = 4 + 2 * part::PARTS + FIRST_ARMS as usize;
 /// The weapons there were before Arena 5, whose models come with what
 /// every map needs; those that came then, and the knives of other makes,
 /// come after it, with the grenades.
@@ -302,7 +313,7 @@ const FIRST_ARMS: u8 = 7;
 /// All the jobs, the map `first` first.
 fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let maps = (0..MAPS.len()).map(move |k| (first + k) % MAPS.len());
-    let shared = [Job::Dome, Job::Cube, Job::Flash, Job::Ball, Job::Ring]
+    let shared = [Job::Cube, Job::Flash, Job::Ball, Job::Ring]
         .into_iter()
         .chain((0..2 * part::PARTS).map(|k| Job::Part(k / part::PARTS, k % part::PARTS)))
         .chain((0..FIRST_ARMS).map(Job::Arm));
@@ -315,10 +326,12 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         [
             Job::Floor(k),
             Job::Outskirts(k),
-            Job::Horizon(k),
             Job::Marks(k),
+            Job::Dome(k),
         ]
         .into_iter()
+        .chain((0..models::HORIZON_PARTS).map(move |p| Job::Horizon(k, p)))
+        .chain((0..models::SKIRT_PARTS).map(move |p| Job::Skirts(k, p)))
         .chain((0..(look::LOOKS * models::LOOK_PARTS) as u8).map(move |j| {
             Job::Look(
                 k,
@@ -349,9 +362,10 @@ impl Three {
             looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             floors: [Up::Not; MAPS.len()],
             outskirts: [Up::Not; MAPS.len()],
-            horizons: [Up::Not; MAPS.len()],
+            horizons: [[Up::Not; models::HORIZON_PARTS]; MAPS.len()],
             marks: [Up::Not; MAPS.len()],
-            dome: Up::Not,
+            domes: [Up::Not; MAPS.len()],
+            skirts: [[Up::Not; models::SKIRT_PARTS]; MAPS.len()],
             parts: [[Up::Not; part::PARTS]; 2],
             arms: [Up::Not; weapons::WEAPONS.len()],
             blades: [Up::Not; weapons::blade::KINDS],
@@ -390,10 +404,11 @@ impl Three {
         match job {
             Job::Floor(k) => &mut self.floors[k],
             Job::Outskirts(k) => &mut self.outskirts[k],
-            Job::Horizon(k) => &mut self.horizons[k],
+            Job::Horizon(k, p) => &mut self.horizons[k][p],
             Job::Marks(k) => &mut self.marks[k],
             Job::Look(k, l, p) => &mut self.looks[k][usize::from(l)][usize::from(p)],
-            Job::Dome => &mut self.dome,
+            Job::Dome(k) => &mut self.domes[k],
+            Job::Skirts(k, p) => &mut self.skirts[k][p],
             Job::Part(t, p) => &mut self.parts[t][p],
             Job::Arm(a) => &mut self.arms[usize::from(a)],
             Job::Blade(k) => &mut self.blades[usize::from(k)],
@@ -411,10 +426,11 @@ impl Three {
         let up = match job {
             Job::Floor(k) => self.floors[k],
             Job::Outskirts(k) => self.outskirts[k],
-            Job::Horizon(k) => self.horizons[k],
+            Job::Horizon(k, p) => self.horizons[k][p],
             Job::Marks(k) => self.marks[k],
             Job::Look(k, l, p) => self.looks[k][usize::from(l)][usize::from(p)],
-            Job::Dome => self.dome,
+            Job::Dome(k) => self.domes[k],
+            Job::Skirts(k, p) => self.skirts[k][p],
             Job::Part(t, p) => self.parts[t][p],
             Job::Arm(a) => self.arms[usize::from(a)],
             Job::Blade(k) => self.blades[usize::from(k)],
@@ -491,13 +507,14 @@ impl Three {
                     4.0,
                 )
             }
-            Job::Horizon(k) => {
+            Job::Horizon(k, p) => {
                 let map = &MAPS[k];
                 // The village has hills and firs about it.
                 models::horizon(
                     if map.theme == 6 { 3 } else { map.theme % 3 },
                     models::metres(map.hx),
                     models::metres(map.hy),
+                    p,
                 )
             }
             Job::Marks(k) => {
@@ -511,7 +528,8 @@ impl Three {
                 let map = &MAPS[k];
                 models::solids(map.solids, l, p, paint(l).1, map.hx, map.hy)
             }
-            Job::Dome => models::dome(150.0, 24, 7),
+            Job::Dome(k) => models::dome(150.0, 32, 10, weather(MAPS[k].theme).sun_dir),
+            Job::Skirts(k, p) => models::skirts(&MAPS[k], 4.0, p),
             Job::Part(t, p) => models::figure_part(p, t as u8),
             Job::Arm(a) => models::weapon(a),
             Job::Blade(k) => models::knife(k),
@@ -798,7 +816,7 @@ impl Three {
         sky.unlit = true;
         sky.casts = false;
         sky.receives = false;
-        mesh(f, self.dome, sky)?;
+        mesh(f, self.domes[k], sky)?;
         // The sun, where the light comes from: a disc of light before
         // the sky.
         if let Some(id) = self.ball.id() {
@@ -826,13 +844,18 @@ impl Three {
         let mut far = Mesh::new(Mesh::IDENTITY);
         far.casts = false;
         far.receives = false;
-        mesh(f, self.horizons[k], far)?;
+        for part in self.horizons[k] {
+            mesh(f, part, far)?;
+        }
         let mut floor = Mesh::new(Mesh::IDENTITY);
         floor.image = Some(ResourceId(w.floor));
         floor.tint = w.floor_tint;
         floor.casts = false;
         floor.gloss = 0.04;
         mesh(f, self.floors[k], floor)?;
+        for part in self.skirts[k] {
+            mesh(f, part, floor)?;
+        }
         // What is painted on it.
         let mut marks = Mesh::new(Mesh::IDENTITY);
         marks.tint = [0.92, 0.92, 0.92];

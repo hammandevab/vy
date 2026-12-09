@@ -935,8 +935,11 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   (funktionen `fine`), som sidan inte bär med sig.
 - `modules/arena`: sidan. Den frågar sin server med `fetch_begin`, en fråga i taget, och ritar
   rummet genom 3D-lagret ur spelarens egna ögon: banans ytor med bilder ur paketet
-  (`modules/arena/res/`, ritade av `make_textures.py` i samma katalog), solens skuggor, dimma, en
-  himmel och det som står bortom stängslet (kranar, hustak, klippor), vapnet och armarna som håller
+  (`modules/arena/res/`, 512 × 512, ritade av `make_textures.py` i samma katalog med en höjd som
+  lyser upp dem snett ovanifrån: fogen ligger djupare än teglet, en plankas kant tar ljuset),
+  solens skuggor, en skugga på marken vid foten av allt som står där (där himlens ljus når mindre),
+  dimma, en himmel med moln som lyser upp mot banans sol och det som står bortom stängslet (kranar,
+  hustak, klippor, byns runda kullar och granar), vapnet och armarna som håller
   det, mynningsflammor, spår av skotten och märken där de tog, solen som en skiva på himlen och
   det som är målat på marken: kajens gula linjer på Hamnen, gatornas streck och övergångsställen
   på Kvarteret, rälsen på Bangården, gula linjer på Lagret, och zonernas bokstäver A och B på
