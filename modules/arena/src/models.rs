@@ -1321,323 +1321,700 @@ pub mod part {
     pub const PARTS: usize = 10;
 }
 
-const SKIN: Rgb = [208, 164, 130];
-const HAIR: Rgb = [62, 46, 36];
-const BOOT: Rgb = [46, 42, 38];
+const SKIN: Rgb = [206, 160, 126];
+const SKIN_DARK: Rgb = [178, 130, 100];
+const LIP: Rgb = [156, 96, 84];
+const EYE_WHITE: Rgb = [222, 216, 208];
+const HAIR: Rgb = [54, 40, 32];
 const SOLE: Rgb = [24, 22, 20];
-const GLOVE: Rgb = [66, 68, 66];
-const CUFF: Rgb = [38, 40, 40];
-const BELT: Rgb = [40, 36, 30];
+const METAL: Rgb = [150, 152, 156];
 
-/// What a team wears: the shirt, the trousers, the vest and its pouches,
-/// the helmet.
+/// What a team wears. The blue team: a navy uniform, a black plate
+/// carrier with its pouches, black gloves and boots, a black helmet, a
+/// blue patch. The red team: a rust-red jacket, tan trousers, a chest rig
+/// of brown canvas, a red scarf and a red band about the arm, a red knit
+/// cap, brown gloves and boots.
 struct Wear {
+    team: u8,
     shirt: Rgb,
     legs: Rgb,
     vest: Rgb,
     pouch: Rgb,
+    flap: Rgb,
     helmet: Rgb,
+    accent: Rgb,
+    glove: Rgb,
+    boot: Rgb,
+    belt: Rgb,
+    iris: Rgb,
 }
 
 fn wear(team: u8) -> Wear {
     if team == 0 {
         Wear {
-            shirt: [64, 92, 150],
-            legs: [48, 62, 98],
-            vest: [40, 48, 70],
-            pouch: [52, 62, 88],
-            helmet: [50, 62, 94],
+            team,
+            shirt: [50, 68, 112],
+            legs: [42, 54, 84],
+            vest: [36, 40, 48],
+            pouch: [46, 52, 62],
+            flap: [32, 36, 42],
+            helmet: [38, 42, 50],
+            accent: [64, 116, 206],
+            glove: [40, 42, 44],
+            boot: [34, 32, 30],
+            belt: [28, 28, 30],
+            iris: [58, 84, 110],
         }
     } else {
         Wear {
-            shirt: [166, 78, 56],
-            legs: [104, 64, 50],
-            vest: [74, 46, 40],
-            pouch: [96, 60, 50],
-            helmet: [118, 60, 46],
+            team,
+            shirt: [150, 74, 54],
+            legs: [140, 120, 88],
+            vest: [104, 88, 62],
+            pouch: [118, 100, 70],
+            flap: [92, 78, 54],
+            helmet: [120, 96, 66],
+            accent: [184, 50, 40],
+            glove: [96, 74, 52],
+            boot: [74, 54, 38],
+            belt: [64, 48, 32],
+            iris: [58, 40, 28],
         }
     }
+}
+
+/// A round of a loft about `(x, y, z)`.
+fn rg(x: f32, y: f32, z: f32, rx: f32, rz: f32, c: Rgb) -> Ring {
+    Ring {
+        at: [x, y, z],
+        r: [rx, rz],
+        c,
+    }
+}
+
+/// The corners of `m` from `from` on, darker where less of the sky's
+/// light reaches: what faces down a little, and where `hollow` says, 0
+/// in the open to 1 at the deepest of a fold. Colours are what a figure
+/// has for its shading besides the sun: the client lights it, but has
+/// nothing for the hollows between its parts.
+fn shade(m: &mut Model, from: usize, hollow: impl Fn(V3, V3) -> f32) {
+    for i in from..m.vertices() {
+        let (p, n) = (m.positions[i], m.normals[i]);
+        let sky = 0.8 + 0.2 * (n[1] * 0.5 + 0.5);
+        let k = sky * (1.0 - 0.4 * hollow(p, n).clamp(0.0, 1.0));
+        m.colors[i] = m.colors[i].map(|c| (f32::from(c) * k) as u8);
+    }
+}
+
+/// How near `v` is to `at`, 1 there and 0 from `reach` on.
+fn near(v: f32, at: f32, reach: f32) -> f32 {
+    (1.0 - (v - at).abs() / reach).max(0.0)
+}
+
+/// A pouch: a box of canvas with a flap over its top, a shade darker.
+fn pouch(m: &mut Model, c: V3, s: V3, w: &Wear) {
+    block(m, c, s, w.pouch);
+    block(
+        m,
+        [c[0], c[1] + s[1] * 0.38, c[2] + 0.002],
+        [s[0] + 0.004, s[1] * 0.3, s[2] + 0.006],
+        w.flap,
+    );
 }
 
 /// Part `k` of a figure of `team` (`part`), in metres about its joint.
 pub fn figure_part(k: usize, team: u8) -> Model {
     let mut m = Model::new();
     let w = wear(team);
+    let blue = w.team == 0;
     match k {
-        // The hips, from the crotch to the waist, and a belt.
+        // The hips, from the crotch to the waist: the trousers, a belt
+        // with a buckle, and on the right a holster with a pistol's grip
+        // (the blue team) or a pouch (the red).
         part::PELVIS => {
             loft(
                 &mut m,
                 &[
-                    ring(0.17, 0.0, 0.0, BELT),
-                    ring(0.16, 0.15, 0.1, BELT),
-                    ring(0.11, 0.165, 0.112, BELT),
-                    ring(0.105, 0.165, 0.112, w.legs),
-                    ring(0.0, 0.172, 0.118, w.legs),
-                    ring(-0.1, 0.15, 0.11, w.legs),
-                    ring(-0.16, 0.08, 0.08, w.legs),
-                    ring(-0.17, 0.0, 0.0, w.legs),
+                    rg(0.0, 0.16, 0.0, 0.0, 0.0, w.legs),
+                    rg(0.0, 0.155, 0.0, 0.15, 0.104, w.legs),
+                    rg(0.0, 0.1, 0.004, 0.166, 0.114, w.legs),
+                    rg(0.0, 0.02, 0.006, 0.176, 0.12, w.legs),
+                    rg(0.0, -0.06, 0.004, 0.17, 0.118, w.legs),
+                    rg(0.0, -0.12, 0.0, 0.14, 0.104, w.legs),
+                    rg(0.0, -0.165, 0.0, 0.07, 0.07, w.legs),
+                    rg(0.0, -0.17, 0.0, 0.0, 0.0, w.legs),
                 ],
-                12,
+                16,
                 1,
             );
-            // A holster on the right thigh's side.
-            block(&mut m, [0.175, -0.04, 0.0], [0.04, 0.14, 0.09], BELT);
+            loft(
+                &mut m,
+                &[
+                    rg(0.0, 0.148, 0.004, 0.0, 0.0, w.belt),
+                    rg(0.0, 0.147, 0.004, 0.172, 0.12, w.belt),
+                    rg(0.0, 0.1, 0.006, 0.178, 0.124, w.belt),
+                    rg(0.0, 0.099, 0.006, 0.0, 0.0, w.belt),
+                ],
+                16,
+                1,
+            );
+            block(&mut m, [0.0, 0.124, 0.13], [0.05, 0.04, 0.012], METAL);
+            if blue {
+                block(&mut m, [0.19, -0.04, 0.01], [0.035, 0.17, 0.1], w.vest);
+                block(
+                    &mut m,
+                    [0.19, 0.06, -0.01],
+                    [0.03, 0.06, 0.035],
+                    [24, 24, 26],
+                );
+            } else {
+                pouch(&mut m, [0.18, 0.06, -0.02], [0.05, 0.09, 0.08], &w);
+            }
+            // A pouch at the back of the belt.
+            pouch(&mut m, [0.0, 0.08, -0.13], [0.14, 0.07, 0.04], &w);
+            shade(&mut m, 0, |p, _| {
+                near(p[1], -0.17, 0.12) + 0.5 * near(p[1], 0.1, 0.02)
+            });
         }
-        // From the waist to the neck: the shirt, the vest over it with
-        // pouches before and a plate behind, the shoulders, the neck.
+        // From the waist to the neck: the shirt over chest and shoulders,
+        // the collar, the neck; over it, the blue team's plate carrier
+        // (plates before and behind, a band about the waist, straps over
+        // the shoulders, three magazine pouches and one above them, a
+        // radio with its aerial, a blue patch) or the red team's chest rig
+        // (four pouches, a pack behind) and red scarf.
         part::CHEST => {
+            let start = m.vertices();
             loft(
                 &mut m,
                 &[
-                    ring(0.53, 0.0, 0.0, SKIN),
-                    ring(0.525, 0.05, 0.052, SKIN),
-                    ring(0.47, 0.055, 0.058, SKIN),
-                    ring(0.455, 0.09, 0.075, w.shirt),
-                    ring(0.42, 0.185, 0.105, w.shirt),
-                    ring(0.34, 0.2, 0.12, w.shirt),
-                    ring(0.2, 0.185, 0.122, w.shirt),
-                    ring(0.05, 0.16, 0.11, w.shirt),
-                    ring(-0.06, 0.15, 0.1, w.shirt),
-                    ring(-0.07, 0.0, 0.0, w.shirt),
+                    rg(0.0, 0.53, 0.0, 0.0, 0.0, SKIN),
+                    rg(0.0, 0.525, 0.004, 0.05, 0.052, SKIN),
+                    rg(0.0, 0.47, 0.006, 0.056, 0.06, SKIN),
+                    rg(0.0, 0.452, 0.004, 0.09, 0.076, w.shirt),
+                    rg(0.0, 0.43, 0.0, 0.16, 0.096, w.shirt),
+                    rg(0.0, 0.4, 0.004, 0.2, 0.112, w.shirt),
+                    rg(0.0, 0.34, 0.012, 0.205, 0.122, w.shirt),
+                    rg(0.0, 0.26, 0.014, 0.196, 0.124, w.shirt),
+                    rg(0.0, 0.16, 0.008, 0.18, 0.116, w.shirt),
+                    rg(0.0, 0.05, 0.004, 0.162, 0.108, w.shirt),
+                    rg(0.0, -0.06, 0.0, 0.152, 0.1, w.shirt),
+                    rg(0.0, -0.07, 0.0, 0.0, 0.0, w.shirt),
                 ],
-                12,
+                16,
                 1,
             );
-            loft(
-                &mut m,
-                &[
-                    ring(0.43, 0.0, 0.0, w.vest),
-                    ring(0.425, 0.15, 0.115, w.vest),
-                    ring(0.36, 0.2, 0.14, w.vest),
-                    ring(0.2, 0.198, 0.146, w.vest),
-                    ring(0.06, 0.178, 0.132, w.vest),
-                    ring(0.05, 0.0, 0.0, w.vest),
-                ],
-                12,
-                1,
-            );
-            for x in [-0.1, 0.0, 0.1] {
-                block(&mut m, [x, 0.12, 0.145], [0.075, 0.11, 0.05], w.pouch);
-            }
-            block(&mut m, [0.0, 0.24, -0.14], [0.22, 0.24, 0.04], w.pouch);
             for side in [-1.0f32, 1.0] {
-                ball(&mut m, [side * 0.205, 0.37, 0.0], 0.072, 8, w.shirt);
+                ball(&mut m, [side * 0.198, 0.372, 0.002], 0.074, 14, w.shirt);
             }
+            // The collar.
+            loft(
+                &mut m,
+                &[
+                    rg(0.0, 0.47, 0.004, 0.068, 0.072, w.shirt),
+                    rg(0.0, 0.445, 0.004, 0.084, 0.084, w.shirt),
+                    rg(0.0, 0.444, 0.004, 0.0, 0.0, w.shirt),
+                ],
+                16,
+                1,
+            );
+            shade(&mut m, start, |p, n| {
+                // Under the arms, and the neck under the chin.
+                near(p[1], 0.3, 0.12) * near(p[0].abs(), 0.2, 0.05)
+                    + near(p[1], 0.47, 0.03) * n[2].max(0.0) * 0.6
+            });
+            let gear = m.vertices();
+            if blue {
+                // The plates.
+                block(&mut m, [0.0, 0.24, 0.134], [0.29, 0.3, 0.046], w.vest);
+                block(&mut m, [0.0, 0.25, -0.134], [0.29, 0.32, 0.046], w.vest);
+                // The band about the waist.
+                loft(
+                    &mut m,
+                    &[
+                        rg(0.0, 0.17, 0.006, 0.0, 0.0, w.vest),
+                        rg(0.0, 0.169, 0.006, 0.19, 0.13, w.vest),
+                        rg(0.0, 0.06, 0.004, 0.178, 0.124, w.vest),
+                        rg(0.0, 0.059, 0.004, 0.0, 0.0, w.vest),
+                    ],
+                    16,
+                    1,
+                );
+                // The straps over the shoulders.
+                for side in [-1.0f32, 1.0] {
+                    block(
+                        &mut m,
+                        [side * 0.1, 0.405, 0.0],
+                        [0.055, 0.03, 0.27],
+                        w.vest,
+                    );
+                }
+                // Three magazines, a pouch over them, the patch.
+                for x in [-0.085f32, 0.0, 0.085] {
+                    pouch(&mut m, [x, 0.15, 0.172], [0.07, 0.13, 0.04], &w);
+                }
+                pouch(&mut m, [0.0, 0.3, 0.166], [0.17, 0.09, 0.03], &w);
+                block(&mut m, [-0.09, 0.36, 0.158], [0.07, 0.04, 0.008], w.accent);
+                // The radio at the left side, its aerial up behind.
+                pouch(&mut m, [-0.18, 0.2, -0.06], [0.05, 0.13, 0.065], &w);
+                block(
+                    &mut m,
+                    [-0.18, 0.4, -0.08],
+                    [0.01, 0.28, 0.01],
+                    [20, 20, 22],
+                );
+            } else {
+                // The rig: a band of canvas across the chest, four pouches
+                // on it, straps crossed behind, a pack.
+                block(&mut m, [0.0, 0.17, 0.124], [0.32, 0.18, 0.04], w.vest);
+                for x in [-0.111f32, -0.037, 0.037, 0.111] {
+                    pouch(&mut m, [x, 0.17, 0.158], [0.062, 0.13, 0.035], &w);
+                }
+                for side in [-1.0f32, 1.0] {
+                    block(
+                        &mut m,
+                        [side * 0.1, 0.405, 0.0],
+                        [0.045, 0.026, 0.26],
+                        w.vest,
+                    );
+                    slab_at(
+                        &mut m,
+                        [side * 0.05, 0.28, -0.13],
+                        [0.045, 0.3, 0.02],
+                        side * 0.6,
+                        w.vest,
+                    );
+                }
+                block(&mut m, [0.0, 0.2, -0.155], [0.22, 0.24, 0.08], w.pouch);
+                block(&mut m, [0.0, 0.31, -0.155], [0.224, 0.04, 0.084], w.flap);
+                // The scarf, wound about the neck, an end hanging before.
+                loft(
+                    &mut m,
+                    &[
+                        rg(0.0, 0.5, 0.006, 0.0, 0.0, w.accent),
+                        rg(0.0, 0.499, 0.006, 0.07, 0.074, w.accent),
+                        rg(0.0, 0.48, 0.012, 0.094, 0.098, w.accent),
+                        rg(0.0, 0.445, 0.014, 0.106, 0.104, w.accent),
+                        rg(0.0, 0.42, 0.01, 0.1, 0.096, w.accent),
+                        rg(0.0, 0.419, 0.01, 0.0, 0.0, w.accent),
+                    ],
+                    16,
+                    1,
+                );
+                block(&mut m, [0.03, 0.37, 0.105], [0.08, 0.1, 0.02], w.accent);
+            }
+            shade(&mut m, gear, |p, _| 0.4 * near(p[1], 0.06, 0.05));
         }
-        // From the neck up: a face with a nose, eyes and a brow, hair.
+        // From the neck up: a skull and a face, the jaw and the chin
+        // forward of the neck; the eyes with their whites, the brows, the
+        // nose, the lips, the ears; short hair (the blue team) or a red
+        // knit cap (the red).
         part::HEAD => {
             loft(
                 &mut m,
                 &[
-                    ring(0.262, 0.0, 0.0, HAIR),
-                    ring(0.255, 0.05, 0.06, HAIR),
-                    ring(0.215, 0.086, 0.1, HAIR),
-                    ring(0.175, 0.092, 0.106, HAIR),
-                    ring(0.17, 0.09, 0.104, SKIN),
-                    ring(0.11, 0.088, 0.1, SKIN),
-                    ring(0.055, 0.074, 0.088, SKIN),
-                    ring(0.015, 0.05, 0.062, SKIN),
-                    ring(0.0, 0.0, 0.0, SKIN),
+                    rg(0.0, 0.0, 0.0, 0.0, 0.0, SKIN),
+                    rg(0.0, 0.012, 0.004, 0.048, 0.054, SKIN),
+                    rg(0.0, 0.04, 0.014, 0.056, 0.068, SKIN),
+                    rg(0.0, 0.058, 0.012, 0.07, 0.082, SKIN),
+                    rg(0.0, 0.085, 0.006, 0.08, 0.092, SKIN),
+                    rg(0.0, 0.115, 0.003, 0.086, 0.098, SKIN),
+                    rg(0.0, 0.145, 0.0, 0.088, 0.1, SKIN),
+                    rg(0.0, 0.17, -0.002, 0.089, 0.101, SKIN),
+                    rg(0.0, 0.2, -0.004, 0.087, 0.1, SKIN),
+                    rg(0.0, 0.23, -0.006, 0.076, 0.09, SKIN),
+                    rg(0.0, 0.252, -0.008, 0.052, 0.066, SKIN),
+                    rg(0.0, 0.264, -0.008, 0.0, 0.0, SKIN),
                 ],
-                12,
+                16,
                 1,
             );
-            block(
-                &mut m,
-                [0.0, 0.105, 0.102],
-                [0.026, 0.045, 0.03],
-                [196, 150, 118],
-            );
-            for side in [-1.0f32, 1.0] {
-                block(
+            // The jaw a shade darker, as a shaven face is; the eyes deeper
+            // under the brow, and the cheeks under the bones.
+            shade(&mut m, 0, |p, n| {
+                let front = n[2].max(0.0);
+                0.25 * near(p[1], 0.05, 0.05) * front
+                    + 0.35 * near(p[1], 0.145, 0.03) * near(p[0].abs(), 0.035, 0.035) * front
+                    + 0.2 * near(p[1], 0.1, 0.03) * near(p[0].abs(), 0.06, 0.03)
+            });
+            if blue {
+                // Short hair: a cap over the top, down at the back.
+                loft(
                     &mut m,
-                    [side * 0.036, 0.142, 0.094],
-                    [0.026, 0.014, 0.012],
-                    [30, 26, 24],
+                    &[
+                        rg(0.0, 0.196, -0.004, 0.0, 0.0, HAIR),
+                        rg(0.0, 0.197, -0.004, 0.091, 0.104, HAIR),
+                        rg(0.0, 0.232, -0.007, 0.079, 0.093, HAIR),
+                        rg(0.0, 0.255, -0.009, 0.054, 0.068, HAIR),
+                        rg(0.0, 0.268, -0.009, 0.0, 0.0, HAIR),
+                    ],
+                    16,
+                    1,
                 );
-                block(
+                loft(
                     &mut m,
-                    [side * 0.036, 0.162, 0.094],
-                    [0.036, 0.01, 0.014],
-                    HAIR,
+                    &[
+                        rg(0.0, 0.07, -0.028, 0.0, 0.0, HAIR),
+                        rg(0.0, 0.071, -0.028, 0.072, 0.074, HAIR),
+                        rg(0.0, 0.13, -0.03, 0.091, 0.08, HAIR),
+                        rg(0.0, 0.2, -0.026, 0.09, 0.082, HAIR),
+                        rg(0.0, 0.201, -0.026, 0.0, 0.0, HAIR),
+                    ],
+                    16,
+                    1,
                 );
-                block(
+            } else {
+                // A knit cap, rolled up at its edge.
+                loft(
                     &mut m,
-                    [side * 0.094, 0.12, 0.0],
-                    [0.014, 0.05, 0.03],
-                    [196, 150, 118],
+                    &[
+                        rg(0.0, 0.178, -0.004, 0.0, 0.0, w.accent),
+                        rg(0.0, 0.179, -0.004, 0.095, 0.108, w.accent),
+                        rg(0.0, 0.2, -0.005, 0.094, 0.107, w.accent),
+                        rg(0.0, 0.205, -0.005, 0.09, 0.103, w.accent),
+                        rg(0.0, 0.24, -0.008, 0.08, 0.094, w.accent),
+                        rg(0.0, 0.265, -0.01, 0.054, 0.066, w.accent),
+                        rg(0.0, 0.28, -0.01, 0.0, 0.0, w.accent),
+                    ],
+                    16,
+                    1,
+                );
+                loft(
+                    &mut m,
+                    &[
+                        rg(0.0, 0.09, -0.03, 0.0, 0.0, HAIR),
+                        rg(0.0, 0.091, -0.03, 0.074, 0.074, HAIR),
+                        rg(0.0, 0.18, -0.03, 0.09, 0.08, HAIR),
+                        rg(0.0, 0.181, -0.03, 0.0, 0.0, HAIR),
+                    ],
+                    16,
+                    1,
                 );
             }
+            let face = m.vertices();
+            for side in [-1.0f32, 1.0] {
+                let x = side * 0.033;
+                block(&mut m, [x, 0.145, 0.0935], [0.026, 0.013, 0.008], EYE_WHITE);
+                block(&mut m, [x, 0.145, 0.0975], [0.011, 0.011, 0.004], w.iris);
+                block(&mut m, [x, 0.1535, 0.094], [0.03, 0.005, 0.01], SKIN_DARK);
+                slab_at(
+                    &mut m,
+                    [x, 0.164, 0.095],
+                    [0.036, 0.008, 0.012],
+                    side * -0.15,
+                    HAIR,
+                );
+                // An ear.
+                block(
+                    &mut m,
+                    [side * 0.09, 0.135, -0.004],
+                    [0.016, 0.048, 0.032],
+                    SKIN_DARK,
+                );
+            }
+            // The nose, its tip and the wings about it.
+            slab_at(
+                &mut m,
+                [0.0, 0.124, 0.099],
+                [0.018, 0.038, 0.016],
+                -0.3,
+                SKIN_DARK,
+            );
             block(
                 &mut m,
-                [0.0, 0.058, 0.086],
-                [0.04, 0.008, 0.012],
-                [150, 96, 84],
+                [0.0, 0.108, 0.103],
+                [0.028, 0.012, 0.014],
+                SKIN_DARK,
             );
+            // The lips.
+            block(&mut m, [0.0, 0.085, 0.093], [0.036, 0.009, 0.01], LIP);
+            shade(&mut m, face, |_, _| 0.0);
         }
-        // A helmet over the head, with a rim and a strap.
+        // A helmet over the head: the shell, its rim, rails at the sides,
+        // a strap to the chin; the blue team's a mount before for what is
+        // worn over the eyes.
         part::HELMET => {
             loft(
                 &mut m,
                 &[
-                    ring(0.29, 0.0, 0.0, w.helmet),
-                    ring(0.282, 0.06, 0.07, w.helmet),
-                    ring(0.245, 0.102, 0.116, w.helmet),
-                    ring(0.19, 0.112, 0.126, w.helmet),
-                    ring(0.155, 0.114, 0.128, w.helmet),
-                    ring(0.15, 0.1, 0.112, w.helmet),
+                    rg(0.0, 0.292, -0.01, 0.0, 0.0, w.helmet),
+                    rg(0.0, 0.287, -0.01, 0.06, 0.07, w.helmet),
+                    rg(0.0, 0.265, -0.012, 0.096, 0.11, w.helmet),
+                    rg(0.0, 0.225, -0.012, 0.113, 0.126, w.helmet),
+                    rg(0.0, 0.185, -0.012, 0.118, 0.131, w.helmet),
+                    rg(0.0, 0.16, -0.012, 0.119, 0.132, w.helmet),
+                    rg(0.0, 0.152, -0.012, 0.121, 0.134, w.helmet),
+                    rg(0.0, 0.148, -0.012, 0.106, 0.118, w.helmet),
                 ],
-                12,
+                16,
                 1,
             );
-            block(&mut m, [0.0, 0.158, 0.125], [0.14, 0.014, 0.05], w.helmet);
             for side in [-1.0f32, 1.0] {
                 block(
                     &mut m,
-                    [side * 0.094, 0.08, 0.02],
-                    [0.008, 0.15, 0.02],
-                    BELT,
+                    [side * 0.118, 0.19, -0.01],
+                    [0.014, 0.022, 0.13],
+                    w.flap,
+                );
+                block(
+                    &mut m,
+                    [side * 0.094, 0.09, 0.02],
+                    [0.008, 0.15, 0.018],
+                    w.belt,
                 );
             }
+            block(&mut m, [0.0, 0.0405, 0.068], [0.08, 0.016, 0.02], w.belt);
+            if blue {
+                block(
+                    &mut m,
+                    [0.0, 0.228, 0.126],
+                    [0.05, 0.04, 0.02],
+                    [24, 24, 26],
+                );
+            }
+            shade(&mut m, 0, |p, _| 0.3 * near(p[1], 0.15, 0.02));
         }
-        // From the shoulder to the elbow.
-        part::UPPER_ARM => loft(
-            &mut m,
-            &[
-                ring(0.03, 0.0, 0.0, w.shirt),
-                ring(0.02, 0.05, 0.05, w.shirt),
-                ring(-0.06, 0.06, 0.062, w.shirt),
-                ring(-0.2, 0.052, 0.054, w.shirt),
-                ring(-0.29, 0.046, 0.048, w.shirt),
-                ring(-0.31, 0.0, 0.0, w.shirt),
-            ],
-            8,
-            1,
-        ),
-        // From the elbow to the wrist: a sleeve, a pad at the elbow.
-        part::FOREARM => loft(
-            &mut m,
-            &[
-                ring(0.03, 0.0, 0.0, w.pouch),
-                ring(0.02, 0.05, 0.052, w.pouch),
-                ring(-0.03, 0.052, 0.054, w.pouch),
-                ring(-0.04, 0.048, 0.05, w.shirt),
-                ring(-0.16, 0.042, 0.044, w.shirt),
-                ring(-0.25, 0.036, 0.038, w.shirt),
-                ring(-0.27, 0.0, 0.0, w.shirt),
-            ],
-            8,
-            1,
-        ),
+        // From the shoulder to the elbow: the sleeve, with a fold at the
+        // elbow; the red team's red band about the arm.
+        part::UPPER_ARM => {
+            loft(
+                &mut m,
+                &[
+                    rg(0.0, 0.03, 0.0, 0.0, 0.0, w.shirt),
+                    rg(0.0, 0.02, 0.0, 0.052, 0.052, w.shirt),
+                    rg(0.0, -0.05, 0.002, 0.064, 0.064, w.shirt),
+                    rg(0.0, -0.14, 0.004, 0.06, 0.062, w.shirt),
+                    rg(0.0, -0.22, 0.0, 0.054, 0.056, w.shirt),
+                    rg(0.0, -0.27, -0.004, 0.052, 0.054, w.shirt),
+                    rg(0.0, -0.29, 0.0, 0.048, 0.05, w.shirt),
+                    rg(0.0, -0.31, 0.0, 0.0, 0.0, w.shirt),
+                ],
+                14,
+                1,
+            );
+            if !blue {
+                loft(
+                    &mut m,
+                    &[
+                        rg(0.0, -0.06, 0.002, 0.0, 0.0, w.accent),
+                        rg(0.0, -0.061, 0.002, 0.067, 0.067, w.accent),
+                        rg(0.0, -0.11, 0.003, 0.066, 0.067, w.accent),
+                        rg(0.0, -0.111, 0.003, 0.0, 0.0, w.accent),
+                    ],
+                    14,
+                    1,
+                );
+            }
+            shade(&mut m, 0, |p, _| 0.3 * near(p[1], 0.03, 0.06));
+        }
+        // From the elbow to the wrist: the blue team's sleeve with a pad
+        // at the elbow; the red team's sleeve rolled up, the forearm bare.
+        part::FOREARM => {
+            if blue {
+                loft(
+                    &mut m,
+                    &[
+                        rg(0.0, 0.03, 0.0, 0.0, 0.0, w.vest),
+                        rg(0.0, 0.025, 0.0, 0.054, 0.056, w.vest),
+                        rg(0.0, -0.035, 0.0, 0.056, 0.058, w.vest),
+                        rg(0.0, -0.04, 0.0, 0.0, 0.0, w.vest),
+                    ],
+                    14,
+                    1,
+                );
+                loft(
+                    &mut m,
+                    &[
+                        rg(0.0, 0.01, 0.0, 0.0, 0.0, w.shirt),
+                        rg(0.0, 0.0, 0.0, 0.05, 0.052, w.shirt),
+                        rg(0.0, -0.1, 0.004, 0.047, 0.05, w.shirt),
+                        rg(0.0, -0.2, 0.0, 0.04, 0.042, w.shirt),
+                        rg(0.0, -0.25, 0.0, 0.038, 0.04, w.shirt),
+                        rg(0.0, -0.27, 0.0, 0.0, 0.0, w.shirt),
+                    ],
+                    14,
+                    1,
+                );
+            } else {
+                loft(
+                    &mut m,
+                    &[
+                        rg(0.0, 0.03, 0.0, 0.0, 0.0, w.shirt),
+                        rg(0.0, 0.02, 0.0, 0.052, 0.054, w.shirt),
+                        rg(0.0, -0.04, 0.002, 0.056, 0.058, w.shirt),
+                        rg(0.0, -0.08, 0.002, 0.058, 0.06, w.shirt),
+                        rg(0.0, -0.081, 0.002, 0.0, 0.0, w.shirt),
+                    ],
+                    14,
+                    1,
+                );
+                loft(
+                    &mut m,
+                    &[
+                        rg(0.0, -0.07, 0.002, 0.0, 0.0, SKIN),
+                        rg(0.0, -0.071, 0.002, 0.045, 0.047, SKIN),
+                        rg(0.0, -0.15, 0.004, 0.041, 0.043, SKIN),
+                        rg(0.0, -0.24, 0.0, 0.033, 0.035, SKIN),
+                        rg(0.0, -0.27, 0.0, 0.0, 0.0, SKIN),
+                    ],
+                    14,
+                    1,
+                );
+            }
+            shade(&mut m, 0, |_, _| 0.0);
+        }
         // A gloved hand, closed about what it holds: a cuff, the palm
         // and the back of the hand, four fingers of three joints each
         // curled forward, and a thumb along the side; the knuckles and
         // the finger tips a shade darker.
         part::HAND => {
+            let cuff = w.flap;
             loft(
                 &mut m,
                 &[
-                    ring(0.012, 0.0, 0.0, CUFF),
-                    ring(0.01, 0.038, 0.04, CUFF),
-                    ring(-0.012, 0.038, 0.04, CUFF),
-                    ring(-0.016, 0.034, 0.03, GLOVE),
-                    ring(-0.045, 0.043, 0.026, GLOVE),
-                    ring(-0.072, 0.044, 0.024, GLOVE),
-                    ring(-0.08, 0.04, 0.02, GLOVE),
-                    ring(-0.082, 0.0, 0.0, GLOVE),
+                    rg(0.0, 0.012, 0.0, 0.0, 0.0, cuff),
+                    rg(0.0, 0.01, 0.0, 0.038, 0.04, cuff),
+                    rg(0.0, -0.012, 0.0, 0.038, 0.04, cuff),
+                    rg(0.0, -0.016, 0.0, 0.034, 0.03, w.glove),
+                    rg(0.0, -0.045, 0.0, 0.043, 0.026, w.glove),
+                    rg(0.0, -0.072, 0.0, 0.044, 0.024, w.glove),
+                    rg(0.0, -0.08, 0.0, 0.04, 0.02, w.glove),
+                    rg(0.0, -0.082, 0.0, 0.0, 0.0, w.glove),
                 ],
-                8,
+                12,
                 1,
             );
-            let knuckle: Rgb = [52, 54, 52];
-            // Index to little finger: across the hand, each a little
-            // shorter than the middle one but the little one shorter
-            // still.
+            let knuckle = w.glove.map(|c| (u16::from(c) * 4 / 5) as u8);
             for (x, long) in [(-0.029, 0.94), (-0.0095, 1.0), (0.0095, 0.95), (0.028, 0.8)] {
-                let w = if long < 0.9 { 0.014 } else { 0.0165 };
+                let fw = if long < 0.9 { 0.014 } else { 0.0165 };
                 block(
                     &mut m,
                     [x, -0.08, 0.004],
-                    [w + 0.002, 0.012, 0.022],
+                    [fw + 0.002, 0.012, 0.022],
                     knuckle,
                 );
                 block(
                     &mut m,
                     [x, -0.094 * long, 0.012],
-                    [w, 0.028 * long, 0.019],
-                    GLOVE,
+                    [fw, 0.028 * long, 0.019],
+                    w.glove,
                 );
                 block(
                     &mut m,
                     [x, -0.108 * long, 0.033 * long],
-                    [w, 0.017, 0.026 * long],
-                    GLOVE,
+                    [fw, 0.017, 0.026 * long],
+                    w.glove,
                 );
                 block(
                     &mut m,
                     [x, -0.097 * long, 0.05 * long],
-                    [w - 0.001, 0.022 * long, 0.015],
+                    [fw - 0.001, 0.022 * long, 0.015],
                     knuckle,
                 );
             }
-            // The thumb, from the root of the palm forward and round.
             block(
                 &mut m,
                 [-0.038, -0.036, 0.018],
                 [0.018, 0.034, 0.022],
-                GLOVE,
+                w.glove,
             );
-            block(&mut m, [-0.033, -0.054, 0.042], [0.016, 0.022, 0.03], GLOVE);
+            block(
+                &mut m,
+                [-0.033, -0.054, 0.042],
+                [0.016, 0.022, 0.03],
+                w.glove,
+            );
             block(
                 &mut m,
                 [-0.024, -0.064, 0.058],
                 [0.015, 0.018, 0.018],
                 knuckle,
             );
+            shade(&mut m, 0, |_, _| 0.0);
         }
-        // From the hip to the knee.
-        part::THIGH => loft(
-            &mut m,
-            &[
-                ring(0.04, 0.0, 0.0, w.legs),
-                ring(0.03, 0.07, 0.075, w.legs),
-                ring(-0.06, 0.09, 0.098, w.legs),
-                ring(-0.26, 0.076, 0.082, w.legs),
-                ring(-0.44, 0.062, 0.066, w.legs),
-                ring(-0.48, 0.0, 0.0, w.legs),
-            ],
-            10,
-            1,
-        ),
+        // From the hip to the knee: the trouser leg, a cargo pocket on
+        // its front.
+        part::THIGH => {
+            loft(
+                &mut m,
+                &[
+                    rg(0.0, 0.04, 0.0, 0.0, 0.0, w.legs),
+                    rg(0.0, 0.03, 0.0, 0.072, 0.076, w.legs),
+                    rg(0.0, -0.06, 0.004, 0.09, 0.098, w.legs),
+                    rg(0.0, -0.18, 0.006, 0.084, 0.09, w.legs),
+                    rg(0.0, -0.3, 0.004, 0.074, 0.08, w.legs),
+                    rg(0.0, -0.42, 0.0, 0.064, 0.068, w.legs),
+                    rg(0.0, -0.48, 0.0, 0.0, 0.0, w.legs),
+                ],
+                14,
+                1,
+            );
+            let pocket = w.legs.map(|c| (u16::from(c) * 9 / 10) as u8);
+            block(&mut m, [0.0, -0.2, 0.09], [0.09, 0.13, 0.03], pocket);
+            block(&mut m, [0.0, -0.145, 0.096], [0.094, 0.035, 0.034], w.legs);
+            shade(&mut m, 0, |p, _| 0.35 * near(p[1], 0.04, 0.08));
+        }
         // From the knee to the ankle: a pad at the knee, the calf, the
-        // top of the boot.
-        part::SHIN => loft(
-            &mut m,
-            &[
-                ring(0.04, 0.0, 0.0, w.pouch),
-                ring(0.03, 0.06, 0.066, w.pouch),
-                ring(-0.05, 0.062, 0.07, w.pouch),
-                ring(-0.06, 0.058, 0.062, w.legs),
-                Ring {
-                    at: [0.0, -0.17, -0.012],
-                    r: [0.058, 0.066],
-                    c: w.legs,
-                },
-                ring(-0.3, 0.046, 0.05, w.legs),
-                ring(-0.31, 0.05, 0.054, BOOT),
-                ring(-0.44, 0.046, 0.05, BOOT),
-                ring(-0.46, 0.0, 0.0, BOOT),
-            ],
-            10,
-            1,
-        ),
-        // A boot about the ankle: the heel, the foot forward, the sole.
+        // top of the boot laced up.
+        part::SHIN => {
+            let pad = if blue {
+                w.vest
+            } else {
+                w.legs.map(|c| (u16::from(c) * 85 / 100) as u8)
+            };
+            loft(
+                &mut m,
+                &[
+                    rg(0.0, 0.04, 0.0, 0.0, 0.0, w.legs),
+                    rg(0.0, 0.03, 0.0, 0.062, 0.068, w.legs),
+                    rg(0.0, -0.06, 0.0, 0.06, 0.066, w.legs),
+                    rg(0.0, -0.17, -0.012, 0.058, 0.066, w.legs),
+                    rg(0.0, -0.29, 0.0, 0.048, 0.052, w.legs),
+                    rg(0.0, -0.3, 0.0, 0.054, 0.058, w.boot),
+                    rg(0.0, -0.44, 0.0, 0.048, 0.052, w.boot),
+                    rg(0.0, -0.46, 0.0, 0.0, 0.0, w.boot),
+                ],
+                14,
+                1,
+            );
+            block(&mut m, [0.0, -0.01, 0.062], [0.09, 0.1, 0.03], pad);
+            for k in 0..4 {
+                block(
+                    &mut m,
+                    [0.0, -0.33 - 0.03 * k as f32, 0.05],
+                    [0.05, 0.006, 0.008],
+                    [150, 140, 120],
+                );
+            }
+            shade(&mut m, 0, |_, _| 0.0);
+        }
+        // A boot about the ankle: the heel, the foot forward to a rounded
+        // toe, laces over the instep, a thick sole with a heel to it.
         _ => {
-            block(&mut m, [0.0, -0.035, 0.0], [0.1, 0.09, 0.12], BOOT);
-            block(&mut m, [0.0, -0.05, 0.1], [0.098, 0.06, 0.14], BOOT);
-            block(&mut m, [0.0, -0.058, 0.185], [0.09, 0.044, 0.05], BOOT);
-            block(&mut m, [0.0, -0.085, 0.07], [0.104, 0.014, 0.29], SOLE);
+            block(&mut m, [0.0, -0.035, -0.005], [0.1, 0.09, 0.12], w.boot);
+            block(&mut m, [0.0, -0.05, 0.1], [0.098, 0.062, 0.14], w.boot);
+            loft(
+                &mut m,
+                &[
+                    rg(0.0, -0.055, 0.16, 0.0, 0.0, w.boot),
+                    rg(0.0, -0.055, 0.162, 0.048, 0.034, w.boot),
+                    rg(0.0, -0.055, 0.2, 0.046, 0.03, w.boot),
+                    rg(0.0, -0.055, 0.22, 0.03, 0.022, w.boot),
+                    rg(0.0, -0.055, 0.226, 0.0, 0.0, w.boot),
+                ],
+                12,
+                2,
+            );
+            for k in 0..3 {
+                block(
+                    &mut m,
+                    [0.0, -0.016 + 0.002 * k as f32, 0.05 + 0.03 * k as f32],
+                    [0.06, 0.006, 0.008],
+                    [150, 140, 120],
+                );
+            }
+            block(&mut m, [0.0, -0.088, 0.085], [0.106, 0.018, 0.31], SOLE);
+            block(&mut m, [0.0, -0.07, -0.04], [0.1, 0.02, 0.08], SOLE);
+            shade(&mut m, 0, |_, _| 0.0);
         }
     }
     m
@@ -1678,6 +2055,11 @@ fn built(pieces: &[crate::arms::Piece]) -> Model {
         }
     }
     m
+}
+
+/// A worked box tilted by `tilt` about x (see [`bevelled`]).
+fn slab_at(m: &mut Model, c: V3, s: V3, tilt: f32, col: Rgb) {
+    bevelled(m, c, s, tilt, col);
 }
 
 /// A worked box: about its middle `c`, `s` across, tilted by `tilt`
