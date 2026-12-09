@@ -1009,7 +1009,18 @@ impl Client {
                         // the head by its name, and one through another
                         // figure.
                         let out = name(h.b);
-                        let text = if how & out::BODY != 0 {
+                        // One of the player's own team: said as such,
+                        // with what it cost (granskning 0061, fynd 3).
+                        let mate = self.world.setup.mode != mode::LAST
+                            && h.a != h.b
+                            && w.fig.get(usize::from(h.a)).map(FigureView::team)
+                                == w.fig.get(usize::from(h.b)).map(FigureView::team);
+                        let text = if mate {
+                            format!(
+                                "Du slog ut din lagkamrat {out} – {} $",
+                                arena_rules::TEAM_KILL_COST
+                            )
+                        } else if how & out::BODY != 0 {
                             format!("Genom två! Du slog ut {out}")
                         } else if how & out::HEAD != 0 {
                             format!("Huvudskott! Du slog ut {out}")
@@ -2022,14 +2033,24 @@ impl Client {
     }
 
     /// For a weapon slow to fire again (a bolt to work, a pump), how far
-    /// the next shot is from ready, 0 just after a shot to 1 ready; `None`
-    /// for a quick one, and when it is ready.
+    /// the next shot is from ready, 0 just after a shot or as it is taken
+    /// out to 1 ready; `None` for a quick one, and when it is ready.
     pub fn next_shot(&self, room: i64) -> Option<f32> {
         let w = weapons::get(self.weapon());
-        if w.magazine == 0 || w.interval < SLOW_SHOT || room >= self.next_fire {
+        if w.magazine == 0 || w.interval < SLOW_SHOT {
             return None;
         }
-        let left = (self.next_fire - room) as f32 / f32::from(w.interval);
+        // While it is still being taken out, the time that takes
+        // (granskning 0061).
+        let (until, span) = if self.ready > self.next_fire {
+            (self.ready, w.draw)
+        } else {
+            (self.next_fire, w.interval)
+        };
+        if room >= until {
+            return None;
+        }
+        let left = (until - room) as f32 / f32::from(span.max(1));
         Some((1.0 - left).clamp(0.0, 1.0))
     }
 

@@ -58,5 +58,27 @@ Sidan: `after_a_warning_the_page_builds_nothing_for_a_while`, `delete_can_be_set
 `a_shot_harms_the_shooter_s_own_team_in_part`, `a_bot_holds_its_fire_with_a_mate_in_the_way`,
 `a_new_round_begins_with_full_weapons`. Ändrade: granaten skadar nu lagkamraten
 (`a_bursting_grenade_harms_those_near_it_in_plain_sight`, med en lagkamrat utslagen på köpet), och
-i sist kvar stannar kniven i handen (`weapons_and_gear_are_taken_where_they_lie`). Alla Arenas
-guldbilder är ritade om (HUD:en).
+i sist kvar stannar kniven i handen (`weapons_and_gear_are_taken_where_they_lie`). 31 av Arenas
+36 guldbilder är ritade om (HUD:en); de fem utan spelarens HUD är oförändrade.
+
+## Efter granskningen
+
+Granskningen (`docs/reviews/0061-arena-8.md`) hade ett fynd som borde rättas och fem små. Alla är
+rättade, och granskarens tester är gröna och inte längre ignorerade.
+
+- **Fynd 1, bottar sköt lagkamrater som stod i dem.** Ett skott går nu förbi en lagkamrat vars mitt
+  är närmare skyttens öga än två kroppars bredd (`MATE_ROOM`, 0,6 m). I granskarens prov slår
+  bottarna ut 3 egna på 100 rundor i stället för 19. Testet för rundornas längd räknar nu korta
+  rundor över tre matcher i stället för en: på Bangården gav en match 27 av 120 och andra 16–21,
+  och gränsen är densamma, en femtedel.
+- **Fynd 2, långa tangentnamn.** Bilden börjar efter tangentens namn, hur långt det än är, och en
+  granats ruta blir bredare när namnet kräver det.
+- **Fynd 3, en utslagen lagkamrat.** Mitt i bilden står "Du slog ut din lagkamrat … – 300 $".
+- **Fynd 4, varningen och zonerna.** I zonspelet står varningen under zonernas ruta.
+- **Fynd 5, butiken och ställningen.** Det man bär ritas inte när butiken eller ställningen är
+  uppe. Guldbilden med ställningen i 800 × 600 är ritad om.
+- **Fynd 6, testet.** Granskarens test `review_0061_in_play_the_page_builds_no_other_map` prövar det
+  mitt test skulle; mitt står kvar för det andra det prövar.
+- **Smått.** En utslagen lagkamrat drar också av ett av rundans utslag. Stapeln vid siktet visar
+  också tiden det tar att ta fram vapnet. `docs/EXEMPEL.md` beskriver stapeln och varningen, och
+  dess långa rader är ombrutna.

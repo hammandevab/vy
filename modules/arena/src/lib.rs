@@ -1073,7 +1073,11 @@ impl Page {
             }
             // What the player carries, over the weapon: each weapon a
             // picture with its key, the one in hand lit; the grenades in
-            // a row under them, each a picture with its key.
+            // a row under them, each a picture with its key. Not under
+            // the shop or the score table (granskning 0061, fynd 5).
+            let table_up = ((self.locked || self.no_lock) && self.menu.keys.down(act::SCORES))
+                || w.phase == Phase::MatchEnd;
+            let carried = !self.shop && !table_up;
             let held = c.hand;
             let lit = Color::rgba(0x3A, 0x4C, 0x70, 0xF0);
             let (cw, row) = (176.0, 30.0);
@@ -1088,35 +1092,35 @@ impl Page {
             }
             slots.push((2, weapons::KNIFE, fig.blade));
             let mut ry = y - 8.0 - 6.0 - if nades.is_empty() { 0.0 } else { row + 4.0 };
-            for &(slot, id, make) in slots.iter().rev() {
+            // Each picture begins after its key's name, however long
+            // ("Mus 5", "Mittenknappen"; granskning 0061, fynd 2).
+            for &(slot, id, make) in slots.iter().rev().filter(|_| carried) {
                 ry -= row;
                 let r = Rect::new(cx, ry, cw, row - 4.0);
                 f.rect(r, 6.0, if held == slot { lit } else { PANEL })?;
                 let key = self.menu.keys.first(act::LONG + usize::from(slot));
                 f.text(r.x + 8.0, r.y + 5.0, 0.0, self.s.small, &key)?;
+                let pic = (8.0 + text_measure(self.s.small, 0.0, &key)?.w + 6.0).max(30.0);
                 shop::picture(
                     f,
-                    Rect::new(r.x + 30.0, r.y - 4.0, r.w - 34.0, r.h + 8.0),
+                    Rect::new(r.x + pic, r.y - 4.0, r.w - pic - 4.0, r.h + 8.0),
                     id,
                     make,
                 )?;
             }
-            if !nades.is_empty() {
+            if carried && !nades.is_empty() {
                 let mut gx = ww - 14.0;
                 let gy = y - 8.0 - 6.0 - row;
                 for &k in nades.iter().rev() {
-                    let wide = 52.0;
+                    let key = self.menu.keys.first(act::HE + k);
+                    let pic = (6.0 + text_measure(self.s.small, 0.0, &key)?.w + 4.0).max(24.0);
+                    let wide = pic + 28.0;
                     gx -= wide + 4.0;
                     let r = Rect::new(gx + 4.0, gy, wide, row - 4.0);
                     let in_hand = c.nade_in_hand() == Some(k as u8);
                     f.rect(r, 6.0, if in_hand { lit } else { PANEL })?;
-                    let key = self.menu.keys.first(act::HE + k);
                     f.text(r.x + 6.0, r.y + 5.0, 0.0, self.s.small, &key)?;
-                    icons::nade(
-                        f,
-                        Rect::new(r.x + 24.0, r.y + 2.0, 22.0, r.h - 4.0),
-                        k as u8,
-                    )?;
+                    icons::nade(f, Rect::new(r.x + pic, r.y + 2.0, 22.0, r.h - 4.0), k as u8)?;
                 }
             }
         }
@@ -1141,7 +1145,10 @@ impl Page {
         if now < self.spare_until {
             let text = "Datorn hann inte med en bild – ritar enklare en stund";
             let size = text_measure(self.s.small, 0.0, text)?;
-            let r = Rect::new((ww - size.w) / 2.0 - 10.0, 72.0, size.w + 20.0, 24.0);
+            // Under the zones' panel when that is up (granskning 0061,
+            // fynd 4).
+            let top = if zones { 120.0 } else { 72.0 };
+            let r = Rect::new((ww - size.w) / 2.0 - 10.0, top, size.w + 20.0, 24.0);
             f.rect(r, 6.0, PANEL)?;
             f.text(r.x + 10.0, r.y + 4.0, 0.0, self.s.small, text)?;
         }

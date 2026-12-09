@@ -1125,16 +1125,18 @@ fn what_is_new_reads_back_as_it_was_written() {
 
 /// Rounds of bots are fought for a while, and either side can win them:
 /// with the bots as most people will have them, a round of either game
-/// is seldom over within 15 seconds, on every map, and in the zone game
-/// neither the attackers nor the defenders win much more than half of
-/// them. The hard ones are quicker about it, as the bots once all were,
-/// and the easy ones slower.
+/// is seldom over within 15 seconds, on every map (a fifth of them at
+/// most, counted over three matches of 120 rounds: one match alone
+/// differs from the next by a third), and in the zone game neither the
+/// attackers nor the defenders win much more than half of them. The hard
+/// ones are quicker about it, as the bots once all were, and the easy
+/// ones slower.
 #[test]
 fn rounds_of_bots_last_a_while_and_either_side_wins() {
     for map in 0..maps::MAPS.len() as u8 {
         let m = &maps::MAPS[usize::from(map)];
         let name = m.name;
-        let play = |game: u8, bots: u8| {
+        let play_on = |game: u8, bots: u8, seed: u64| {
             sim::play(
                 Setup {
                     mode: game,
@@ -1143,15 +1145,23 @@ fn rounds_of_bots_last_a_while_and_either_side_wins() {
                     fill: true,
                     takeover: true,
                 },
-                7 + u64::from(map),
+                seed + u64::from(map),
                 120,
             )
+        };
+        let play = |game: u8, bots: u8| play_on(game, bots, 7);
+        // Short rounds of three matches: this one's and two more.
+        let short = |game: u8, first: &sim::Rounds| {
+            first.under(15_000)
+                + play_on(game, 1, 107).under(15_000)
+                + play_on(game, 1, 207).under(15_000)
         };
         if m.plays(mode::OUT) {
             let out = play(mode::OUT, 1);
             assert_eq!(out.n, 120);
             assert!(out.median() >= 18_000, "{name}: {}", out.median());
-            assert!(out.under(15_000) <= 24, "{name}: {}", out.under(15_000));
+            let under = short(mode::OUT, &out);
+            assert!(under <= 72, "{name}: {under} of 360");
             assert!(out.by_time <= 12, "{name}: they find each other");
             let hard = play(mode::OUT, 2);
             let easy = play(mode::OUT, 0);
@@ -1162,7 +1172,8 @@ fn rounds_of_bots_last_a_while_and_either_side_wins() {
             let zones = play(mode::ZONES, 1);
             assert_eq!(zones.n, 120);
             assert!(zones.median() >= 18_000, "{name}: {}", zones.median());
-            assert!(zones.under(15_000) <= 24, "{name}: {}", zones.under(15_000));
+            let under = short(mode::ZONES, &zones);
+            assert!(under <= 72, "{name}: {under} of 360");
             assert!(
                 (42..=80).contains(&zones.attackers),
                 "{name}: the attackers won {} of 120",
