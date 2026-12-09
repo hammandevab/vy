@@ -2,7 +2,7 @@
 //! conformance cases of the page give it as its server's answers
 //! (`conformance/cases.toml`, the `arena` cases).
 //!
-//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<id>] [blade:<k>] [ground] [out] [cloud:<x>,<y>]… [shot:<x>,<y>,<z>]… [holes:<n>] [at:<x>,<y>,<yaw>]
+//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<id>] [blade:<k>] [ground] [out] [cloud:<x>,<y>]… [shot:<x>,<y>,<z>]… [holes:<n>] [helmets] [at:<x>,<y>,<yaw>]
 //!
 //! prints the answer to a player's `join` and to its `sync`, in
 //! hexadecimal, and what the moment holds. The room is one player, who
@@ -29,7 +29,7 @@
 //! that ended at that point (in tenths of a metre, z up) and hit nobody:
 //! the page draws where it took. With `holes:<n>` as many such shots
 //! have just ended where the player looks, spread a little about it and
-//! below it.
+//! below it. With `helmets` everyone wears a vest and a helmet.
 //! With `feed` five figures have been put out in the last three seconds,
 //! in every way the feed shows: in the head through a wall with help,
 //! two with one shot by the player with help by blinding, through smoke
@@ -268,6 +268,12 @@ fn main() {
                 at: (end.0 as i32, end.1 as i32, end.2 as i32),
             };
             room.hap_seq += 1;
+        }
+    }
+    if has("helmets") {
+        for f in room.fig.iter_mut() {
+            f.armour = 100;
+            f.helmet = true;
         }
     }
     if has("feed") {
