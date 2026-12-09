@@ -353,23 +353,11 @@ pub fn knife(make: u8) -> Vec<Piece> {
             point(m, [0.0, -0.008, 0.295], 0.058, 0.04, blade);
             block(m, [0.0, 0.016, 0.15], [0.0055, 0.004, 0.16], STEEL);
         }
-        // The butterfly knife: two handles of blue steel with windows
-        // through them on either side of a slim blade, bright pins at the
-        // pivot and a catch at the end.
+        // The butterfly knife: its handles and its blade
+        // ([`butterfly`]).
         7 => {
-            let blue: Rgb = [56, 96, 176];
-            let hole: Rgb = [24, 28, 40];
-            for x in [-0.009f32, 0.009] {
-                block(m, [x, 0.0, 0.0], [0.009, 0.026, 0.12], blue);
-                for z in [-0.035f32, -0.01, 0.015] {
-                    block(m, [x, 0.0, z], [0.0095, 0.01, 0.016], hole);
-                }
-            }
-            bar(m, 0.0, 0.0, 0.054, 0.064, 0.011, BRASS);
-            block(m, [0.0, 0.0, -0.064], [0.03, 0.012, 0.008], BRIGHT);
-            block(m, [0.0, 0.002, 0.12], [0.005, 0.026, 0.11], BRIGHT);
-            block(m, [0.0, 0.008, 0.12], [0.0058, 0.004, 0.09], STEEL);
-            point(m, [0.0, 0.002, 0.175], 0.026, 0.04, BRIGHT);
+            m.extend(butterfly(false));
+            m.extend(butterfly(true));
         }
         // The knife every figure has: a handle, a guard and a blade.
         _ => {
@@ -378,6 +366,37 @@ pub fn knife(make: u8) -> Vec<Piece> {
             block(m, [0.0, 0.006, 0.15], [0.006, 0.034, 0.17], BRIGHT);
             block(m, [0.0, -0.002, 0.245], [0.005, 0.018, 0.03], BRIGHT);
         }
+    }
+    core::mem::take(m)
+}
+
+/// Where the butterfly knife's blade turns between its handles: about
+/// the line along x through this point, its pins.
+pub const PIVOT: [f32; 3] = [0.0, 0.0, 0.059];
+
+/// The butterfly knife's blade, or (`blade` false) the rest of it: two
+/// handles of blue steel with windows through them on either side of
+/// the slim blade, bright pins at the pivot ([`PIVOT`]) and a catch at
+/// the end. In the hand the blade turns between the handles as the knife
+/// is flipped open and shut.
+pub fn butterfly(blade: bool) -> Vec<Piece> {
+    let mut m = Vec::new();
+    let m = &mut m;
+    if blade {
+        block(m, [0.0, 0.002, 0.12], [0.005, 0.026, 0.11], BRIGHT);
+        block(m, [0.0, 0.008, 0.12], [0.0058, 0.004, 0.09], STEEL);
+        point(m, [0.0, 0.002, 0.175], 0.026, 0.04, BRIGHT);
+    } else {
+        let blue: Rgb = [56, 96, 176];
+        let hole: Rgb = [24, 28, 40];
+        for x in [-0.009f32, 0.009] {
+            block(m, [x, 0.0, 0.0], [0.009, 0.026, 0.12], blue);
+            for z in [-0.035f32, -0.01, 0.015] {
+                block(m, [x, 0.0, z], [0.0095, 0.01, 0.016], hole);
+            }
+        }
+        bar(m, 0.0, 0.0, 0.054, 0.064, 0.011, BRASS);
+        block(m, [0.0, 0.0, -0.064], [0.03, 0.012, 0.008], BRIGHT);
     }
     core::mem::take(m)
 }

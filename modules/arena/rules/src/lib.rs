@@ -2235,7 +2235,7 @@ impl State {
 
     /// Whether figure `i` stood behind figure `j` at `at`: `j` faced away
     /// from it, within sixty degrees either way.
-    fn from_behind(&self, i: usize, j: usize, at: i64) -> bool {
+    fn stood_behind(&self, i: usize, j: usize, at: i64) -> bool {
         let (a, b) = (self.pos_at(i, at), self.pos_at(j, at));
         let v = (i64::from(b.0 - a.0), i64::from(b.1 - a.1));
         let far = geo::isqrt(v.0 * v.0 + v.1 * v.1);
@@ -2437,7 +2437,7 @@ impl State {
                 };
                 let (hp, ar) = shot::harm(&w, zone, t.units(), g.armour, g.helmet, left);
                 // A knife in the back does twice the harm.
-                let hp = if w.magazine == 0 && self.from_behind(i, j, at) {
+                let hp = if w.magazine == 0 && self.stood_behind(i, j, at) {
                     hp.saturating_mul(2)
                 } else {
                     hp

@@ -1,6 +1,6 @@
 # Arena 9: kniven, att inte gå igenom varandra, boost och bottarna
 
-Steg 3 och 4 av ägarens lista: rörelse, kniv och bottar. Allt är Arenas eget (sidan och dess
+Steg 3, 4 och 5 av ägarens lista: rörelse, kniv, bottar och knivarnas granskning. Allt är Arenas eget (sidan och dess
 regler); inget fryst är rört.
 
 ## Vad som ändrades
@@ -9,7 +9,7 @@ regler); inget fryst är rört.
   figuren framför inom knivens räckvidd, om inget står emellan och den ligger inom drygt 30° från
   siktet (`KNIFE_CONE`). Det träffar den del av figuren som ligger närmast siktet, så ett snett hugg
   blir inte ett huvudhugg. Ett hugg bakifrån (offret vänt bort, inom 60° åt vardera hållet) gör
-  dubbel skada (`State::from_behind`).
+  dubbel skada (`State::stood_behind`).
 - **Ingen går igenom någon annan.** Varje figurs kurs har de andra figurerna nära den som hinder
   (`Course::blocks`, högst tre, de närmaste inom två meter). Varje hinder är en låda som rymmer
   figuren under de kommande 100 ms, som den går (`sweep`). Kursen tas om var 100:e ms medan någon av
@@ -39,13 +39,22 @@ regler); inget fryst är rört.
     mot en motståndare de just tappat, spränggranat där den gömmer sig, och rök mellan sig och
     motståndaren när de är illa skadade (`bot::nade_for`).
 
+- **Granska kniven, olika för varje kniv.** Varje kniv har sina egna sätt att granskas
+  (`three::trick`): kastas upp och fångas, snurras, vänds för att visa sidorna, knycks över med
+  handleden. Den böjda kniven snurras runt fingret i ringen, med handen vriden så att bladet går runt
+  framför ögat. Fjärilskniven slås igen och upp: bladet vrids mellan skaften, som är en egen modell
+  (`arms::butterfly`, vridpunkten `arms::PIVOT`), och handleden rullar med. Varje granskning är
+  knivens nästa trick, och trycker spelaren F igen medan kniven granskas följer nästa trick direkt
+  utan att kniven sänks (`INSPECT_CHAIN`). Fallet `arena-1280x800@1-fjarilsflipp` visar bladet mitt i
+  sitt varv. Vapnen visar som förut sina sidor.
+
 ## Tester
 
-Reglerna, `tests8.rs`: `a_knife_lands_a_little_off_and_twice_from_behind`. `tests9.rs`:
+Reglerna, `tests8.rs`: `a_knife_lands_a_little_off_and_twice_stood_behind`. `tests9.rs`:
 `nobody_walks_through_another`, `one_stands_on_another_s_head`,
 `the_others_in_a_course_s_way_go_over_the_wire`, `a_jump_that_ducks_reaches_higher`,
 `bots_throw_every_kind_of_grenade`, `bots_take_chance_shots`. Sidan:
-`the_page_walks_the_player_into_nobody`.
+`the_page_walks_the_player_into_nobody`, `each_knife_has_its_own_tricks`.
 
 Ändrade tester från tidigare granskningar, för att reglerna ändrats med avsikt:
 
@@ -59,5 +68,5 @@ Reglerna, `tests8.rs`: `a_knife_lands_a_little_off_and_twice_from_behind`. `test
 
 ## Inte ändrat
 
-- Det som återstår av ägarens lista: inspektion per kniv, serverlistor och serverägarens verktyg,
-  ranking och statistik, sparade inställningar och en genomgång av menyerna.
+- Det som återstår av ägarens lista: serverlistor och serverägarens verktyg, ranking och
+  statistik, sparade inställningar och en genomgång av menyerna.
