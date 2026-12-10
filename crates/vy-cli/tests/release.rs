@@ -822,3 +822,51 @@ fn spec_9_7_1_sha256sums_covers_every_release_asset() {
     }
     assert_eq!(attached.matches("dist/").count(), 3);
 }
+
+/// The Windows test build is where the owner tries Vy-ID before any
+/// client is released with it (ABI 1.4 is under work): "Prova Vy-ID.cmd"
+/// opens the reference page Intyg from the little server on the same
+/// machine, which is an ID service whichever of the two start files
+/// started it, for they start it with the same line. A server started
+/// while the folder is built makes a key and a directory of accounts:
+/// the workflow removes them, and fails when a key is left, before the
+/// folder is saved. The owner's server makes its own.
+#[test]
+fn the_windows_test_build_tries_vy_id_and_ships_no_key() {
+    let prov = |name: &str| {
+        let path = root().join("tools/windows_prov").join(name);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let start = |cmd: &str| {
+        cmd.lines()
+            .find(|l| l.starts_with("start \"Vy-server\""))
+            .map(|l| l.trim_end().to_string())
+            .expect("the line that starts the server")
+    };
+    let (arena, id) = (prov("Spela Arena.cmd"), prov("Prova Vy-ID.cmd"));
+    assert_eq!(
+        start(&arena),
+        start(&id),
+        "one server, started the same way by either file"
+    );
+    assert!(start(&id).contains("--id-dir \"%~dp0vy-id-konton\""));
+    assert!(id.contains("vy://127.0.0.1:%PORT%/intyg"));
+    // The file waits for the ID service, at the address a service has.
+    assert!(id.contains(&format!("http://127.0.0.1:%PORT%{}", vy_id::WELL_KNOWN)));
+    assert!(prov("Instruktioner.txt").contains("Prova Vy-ID.cmd"));
+
+    let workflow = code(&workflow("windows-prov.yml"));
+    assert!(workflow.contains("--out stage/arena-sajt/intyg.vyp"));
+    assert!(workflow.contains("\"tools/windows_prov/Prova Vy-ID.cmd\""));
+    let removed = workflow
+        .find("rm -rf stage/vy-id-konton")
+        .expect("what an ID service kept is removed");
+    let checked = workflow
+        .find("find stage -name '*.key'")
+        .expect("and the folder is searched for a key");
+    let saved = workflow.find("path: stage/").expect("the folder is saved");
+    assert!(
+        removed < checked && checked < saved,
+        "before the folder is saved"
+    );
+}

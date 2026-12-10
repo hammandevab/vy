@@ -5,6 +5,8 @@ Det här är inte en release. Det är ett provbygge, och det byggs om varje gån
 provbygget ändras. Sidorna här använder ABI 1.1 (sprites och 3D-lagret), som
 finns i den släppta klienten från version 0.4.0. Arena använder dessutom
 ABI 1.3 (ljud), som finns i den släppta klienten från version 0.6.0.
+Sidan Intyg använder ABI 1.4 (Vy-ID), som är under arbete och inte finns i
+någon släppt klient: den går bara att prova här.
 
 Så här provar du
 ----------------
@@ -124,7 +126,11 @@ Spela Tassar via servern.cmd  öppnar Tassar från servern och sparar loggen i
 Spela Arena.cmd               startar en liten server och öppnar Arena mot den
 Spela Arena via servern.cmd   öppnar Arena från servern och sparar loggen i
                               vy-logg-arena-servern.txt
+Prova Vy-ID.cmd               startar samma lilla server och öppnar sidan Intyg,
+                              där du skapar ett Vy-ID och loggar in
 vy-serve.exe, arena-sajt\     den lilla servern och det den serverar
+vy-id-konton\                 kontona du skapar med Prova Vy-ID.cmd (kommer till
+                              när servern startas)
 
 Arena
 -----
@@ -142,7 +148,7 @@ hur svåra bottarna är. I menyn finns också musens känslighet, ljudstyrkan
 och omvänd mus.
 
 Spelet räknas på en server, inte i Vy. Här startar en liten server på din
-egen dator (ett litet fönster som heter "Vy-server Arena") och Vy öppnas mot
+egen dator (ett litet fönster som heter "Vy-server") och Vy öppnas mot
 den. Ingenting lämnar datorn.
 
 - Musen låses när du kommer in i ett rum. Musen vrider, vänster knapp
@@ -180,7 +186,7 @@ ingen har hört dem än. Om ett vapen låter fel, säg vilket.
 
 - Dubbelklicka på "Spela Arena.cmd" en gång till för att få ett fönster
   till: en spelare till i samma rum. Servern startas bara första gången.
-- Stäng fönstret "Vy-server Arena" när du har spelat klart.
+- Stäng fönstret "Vy-server" när du har spelat klart.
 
 Skicka gärna filen vy-logg-arena.txt om något ser eller låter fel (det andra
 fönstrets logg heter vy-logg-arena-2.txt).
@@ -202,3 +208,46 @@ En äldre Vy (0.4.0) frågar inte. Där fungerar ett klick på den grå knappen
 "net" också, men genom ett fel i 0.4.0 som är rättat i det här provbygget.
 
 Skicka filen vy-logg-arena-servern.txt om något ser fel ut.
+
+Vy-ID
+-----
+Dubbelklicka på "Prova Vy-ID.cmd". Det är här du provar inloggningen: att
+vara någon i Vy, och låta en sida få veta det.
+
+Filen startar den lilla servern (samma som Arena använder) och öppnar sidan
+Intyg. Servern är också ID-tjänst: det är den som håller ditt konto. Allt
+finns bara på din dator.
+
+1. Tryck på knappen "Visa vem jag är" i sidan.
+2. Under adressfältet står nu en gul rad: sidan vill veta vem du är, och du
+   är inte inloggad. Välj "Logga in". ("Nej" går också: då får sidan ett
+   nej och frågar inte mer.)
+3. En ruta öppnas till höger, över sidan. ID-tjänsten är redan ifylld.
+   Skriv ett namn (3-20 tecken: små bokstäver a-z, siffror och _, med en
+   bokstav först) och ett lösenord, och välj "Skapa konto". Det tar någon
+   sekund.
+4. Nu frågar Vy om sidan får veta vem du är, och säger vad den får: ditt
+   namn, ditt kontonummer och din ID-tjänst. Välj "Tillåt".
+5. Sidan visar ditt namn och kontonummer. I adressfältet lyser "identity".
+
+Prova gärna också:
+- Klicka på "identity" i adressfältet. Då tas det tillbaka, och sidan
+  glömmer vem du är. Tryck på sidans knapp igen, så får du frågan igen.
+- Svara "Neka". Sidan får ett nej och frågar inte mer. Ångrar du dig:
+  klicka på "identity" i adressfältet, så ställer Vy frågan igen.
+- Knappen "Vy-ID" längst till höger visar vem du är. Där loggar du ut.
+- Stäng Vy, dubbelklicka på filen igen: du är fortfarande inloggad, och
+  sidan får veta vem du är så fort du trycker på dess knapp, utan fråga.
+- Logga ut och logga in igen med samma namn och lösenord ("Logga in" i
+  stället för "Skapa konto").
+
+Det jag vill veta:
+- Förstod du frågorna, och var det tydligt vad sidan fick veta?
+- Kändes det säkert att skriva lösenordet i rutan? Den öppnas bara från
+  Vys egen rad, aldrig av en sida.
+- Något som såg konstigt ut, eller hamnade fel i ett smalt fönster.
+
+Logga ut när du har provat klart. Kontot finns bara i mappen vy-id-konton
+här bredvid, och den lilla servern måste vara igång för att du ska kunna
+logga in. Om något inte fungerar, skicka filen vy-logg-intyg.txt till mig.
+
