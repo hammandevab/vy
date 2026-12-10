@@ -982,14 +982,19 @@ impl Service {
 
 /// How a file that holds a secret is opened: for its owner alone, where
 /// the system has such a thing.
+#[cfg(unix)]
 fn secret_options() -> std::fs::OpenOptions {
+    use std::os::unix::fs::OpenOptionsExt;
     let mut options = std::fs::OpenOptions::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
+    options.mode(0o600);
     options
+}
+
+/// Where a file has no mode, what keeps it the owner's is the directory
+/// it lies in.
+#[cfg(not(unix))]
+fn secret_options() -> std::fs::OpenOptions {
+    std::fs::OpenOptions::new()
 }
 
 /// Write `text` as the whole of the file `path`, for its owner alone,
