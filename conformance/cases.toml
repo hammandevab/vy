@@ -1674,7 +1674,7 @@ shell = true
 
 [[case]]
 name = "shell-chat-800x600@1-ask"              # signerad sida på en annan origin än manifestets net-origin:
-module = "chat"                                # frågan om `net` ligger över sidytan utan att flytta den (SPEC-8.2.3)
+module = "chat"                                # frågan om `net` står i klientens rad och flyttar inte sidan (SPEC-8.2.3, SPEC-11.3.8)
 width = 800
 height = 600
 scale = 1
