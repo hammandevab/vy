@@ -35,6 +35,11 @@ pub const TICKET: usize = 16;
 /// The most characters of a room code.
 pub const MAX_CODE: usize = 8;
 
+/// In the length of a joining player's room code: the room, if this
+/// opens it, may be counted ([`Rooms::count`]). A code is never so long
+/// that its length has this bit.
+pub const LISTED: u8 = 0x80;
+
 /// The most rooms one count asks about ([`Rooms::count`]).
 pub const MAX_COUNT: usize = 32;
 
@@ -390,6 +395,10 @@ struct Room {
     code: String,
     /// The first open room may be given to whoever asks for any.
     public: bool,
+    /// Its first player asked for it to be counted ([`LISTED`]): a room
+    /// a page opens for anyone. Only such a room is told of by
+    /// [`Rooms::count`].
+    listed: bool,
     opened: u64,
     machine: Machine,
     players: Vec<Player>,
@@ -609,6 +618,7 @@ impl Rooms {
         page: &str,
         code: String,
         public: bool,
+        listed: bool,
     ) -> Result<usize, Refusal> {
         if self.rooms.len() >= self.limits.rooms {
             return Err(Refusal::Full);
@@ -629,6 +639,7 @@ impl Rooms {
             page: page.to_string(),
             code,
             public,
+            listed,
             opened: now,
             machine,
             players: Vec::new(),
@@ -687,14 +698,16 @@ impl Rooms {
 
     /// A player wants in. `body` is the length of a room code, the code
     /// (none: any open room, or a new one) and what the page's module is
-    /// to know of the player. The answer is the player's ticket, its
-    /// place and the room's code.
+    /// to know of the player. The length may have [`LISTED`] in it: a room
+    /// that this opens is one a page opens for anyone, and may be counted.
+    /// The answer is the player's ticket, its place and the room's code.
     pub fn join(&mut self, now: u64, page: &str, body: &[u8]) -> Result<Vec<u8>, Refusal> {
         if !self.has(page) {
             return Err(Refusal::NoRooms);
         }
         self.sweep(now);
-        let (&n, rest) = body.split_first().ok_or(Refusal::Malformed)?;
+        let (&first, rest) = body.split_first().ok_or(Refusal::Malformed)?;
+        let (n, listed) = (first & !LISTED, first & LISTED != 0);
         if rest.len() < n as usize {
             return Err(Refusal::Malformed);
         }
@@ -724,7 +737,7 @@ impl Rooms {
                 }
             }
             let code = self.new_code(page);
-            let index = self.open_room(now, page, code, true)?;
+            let index = self.open_room(now, page, code, true, false)?;
             return self.seat_in_new(now, index, payload);
         }
         match self
@@ -734,7 +747,7 @@ impl Rooms {
         {
             Some(index) => self.seat(now, index, payload)?.ok_or(Refusal::Full),
             None => {
-                let index = self.open_room(now, page, code, false)?;
+                let index = self.open_room(now, page, code, false, listed)?;
                 self.seat_in_new(now, index, payload)
             }
         }
@@ -815,10 +828,12 @@ impl Rooms {
 
     /// How many players are in each of the rooms of `page` that `body`
     /// names: the number of codes, then each code's length and the code.
-    /// The answer is a byte a code, 0 for a code no room has. Only a
-    /// room one names is told of, so that a room behind a code nobody
-    /// was given stays unseen; a page names the rooms it opens for
-    /// anyone, to show where people play. At most [`MAX_COUNT`] codes.
+    /// The answer is a byte a code, 0 for a code no room has. Only a room
+    /// its first player asked to be counted ([`LISTED`]), or one given to
+    /// whoever asks for any, is told of: a room of one's own behind a code
+    /// stays unseen to whoever names every code (granskning 0064, fynd 1). A page names the rooms it
+    /// opens for anyone, to show where people play. At most
+    /// [`MAX_COUNT`] codes.
     pub fn count(&mut self, now: u64, page: &str, body: &[u8]) -> Result<Vec<u8>, Refusal> {
         if !self.has(page) {
             return Err(Refusal::NoRooms);
@@ -841,7 +856,7 @@ impl Rooms {
             let players = self
                 .rooms
                 .iter()
-                .find(|r| r.page == page && r.code == code)
+                .find(|r| r.page == page && r.code == code && (r.listed || r.public))
                 .map_or(0, |r| r.players.len());
             answer.push(players.min(255) as u8);
             rest = after;

@@ -73,6 +73,8 @@ pub struct Nav {
     spawns: [P; 10],
     places: [P; SPOTS],
     ready: bool,
+    /// The map it is worked out for ([`Nav::build_for`]), or none.
+    map: u8,
 }
 
 impl Default for Nav {
@@ -99,6 +101,7 @@ impl Nav {
             spawns: [(0, 0); 10],
             places: [(0, 0); SPOTS],
             ready: false,
+            map: u8::MAX,
         }
     }
 
@@ -142,11 +145,21 @@ impl Nav {
         (c as i32 + WAYS[k].1 * i32::from(self.w) + WAYS[k].0) as usize
     }
 
+    /// [`Nav::build`] for map number `k`, unless it is worked out for it
+    /// already: a map's ways are the same from one match to the next.
+    pub fn build_for(&mut self, k: u8, map: &Map) {
+        if self.map != k {
+            self.build(map);
+            self.map = k;
+        }
+    }
+
     /// Work out the heights and the ways for a map. What is worked out
     /// from them is left for the first time it is asked for
     /// ([`Nav::ready`]): a match begins in one call, and the bots first
     /// ask seconds later.
     pub fn build(&mut self, map: &Map) {
+        self.map = u8::MAX;
         self.hx = map.hx;
         self.hy = map.hy;
         self.w = ((2 * map.hx / M) as u16).min(64);

@@ -643,3 +643,44 @@ fn a_first_line_in_a_version_the_server_does_not_speak_is_answered_and_let_go() 
     handle.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// granskning 0064
+
+/// `count` over HTTP (green): a body that is not a count is `400`, one
+/// longer than a room request may be `413`, a page without rooms or
+/// that is not there `404`; another page's room under the same code is
+/// not counted, and the rooms are as they were after it all.
+#[test]
+fn review_0064_count_over_http_is_refused_as_what_it_is() {
+    let (dir, site) = site_with_rooms();
+    // A room opened to be counted (after the review only such a room
+    // is, granskning 0064, fynd 1).
+    let joined = post(
+        &site,
+        "/_vy/room/docs/intro/join",
+        &[4 | vy_room::LISTED, b'K', b'A', b'T', b'T'],
+    );
+    assert_eq!(joined.status, 200);
+    let katt = [1, 4, b'K', b'A', b'T', b'T'];
+    let counted = post(&site, "/_vy/room/docs/intro/count", &katt);
+    assert_eq!((counted.status, counted.body), (200, vec![1]));
+    let other = post(&site, "/_vy/room/hello/count", &katt);
+    assert_eq!((other.status, other.body), (200, vec![0]));
+    for bad in [&[][..], &[1, 9, b'A'], &[33], &[1, 2, b'A', b'-'], &[0, 0]] {
+        assert_eq!(
+            post(&site, "/_vy/room/hello/count", bad).status,
+            400,
+            "{bad:?}"
+        );
+    }
+    let long = vec![0u8; crate::rooms::max_body(&vy_room::Limits::default()) + 1];
+    assert_eq!(post(&site, "/_vy/room/hello/count", &long).status, 413);
+    assert_eq!(post(&site, "/_vy/room/nope/count", &katt).status, 404);
+    let census = text(&get(&site, "/_vy/room/hello", "*/*"));
+    assert!(
+        census.contains("rooms on this server: 1 of 64")
+            && census.contains("players on this server: 1"),
+        "{census}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

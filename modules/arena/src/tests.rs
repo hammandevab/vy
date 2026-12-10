@@ -1650,7 +1650,10 @@ impl Table {
     fn answer(&mut self, url: &str, body: &[u8]) -> (i32, Vec<u8>) {
         let now = self.now;
         if url.ends_with("/join") {
-            let n = usize::from(body[0]);
+            // The length, and whether the room may be counted (`LISTED`):
+            // the page says so of its open rooms, which are those with no
+            // host here.
+            let n = usize::from(body[0] & !crate::LISTED);
             let code = std::string::String::from_utf8_lossy(&body[1..1 + n]).into_owned();
             self.asked.push(code.clone());
             if let Some(status) = self.refuse_join {
@@ -1680,7 +1683,9 @@ impl Table {
             answer.extend_from_slice(code.as_bytes());
             (200, answer)
         } else if url.ends_with("/count") {
-            // How many people are in each room named, as `vy-room` says.
+            // How many people are in each room named, as `vy-room` says:
+            // only of rooms opened to be counted, those with no host
+            // (granskning 0064, fynd 1).
             let mut answer = Vec::new();
             let mut rest = &body[1..];
             for _ in 0..body[0] {
@@ -1690,7 +1695,7 @@ impl Table {
                 let people = self
                     .rooms
                     .iter()
-                    .find(|r| r.0 == code)
+                    .find(|r| r.0 == code && r.1.host().is_none())
                     .map_or(0, |r| r.1.people());
                 answer.push(people as u8);
             }
@@ -2590,7 +2595,9 @@ fn review_0052_play_now_goes_past_rooms_that_are_not_open_rooms_of_its_game() {
     t.frames(70);
     t.key(key::ENTER);
     t.frames(12);
-    assert_eq!(t.asked, ["UT1", "UT2", "UT3"]);
+    // (After granskning 0064 the server counts only open rooms: `UT2`, one
+    // there, is tried first, and `UT1` not at all.)
+    assert_eq!(t.asked, ["UT2", "UT3"]);
     assert!(t.page.client.live && t.locked);
     assert_eq!(t.page.code, "UT3");
     let room = t.room();
@@ -6879,11 +6886,42 @@ fn the_host_starts_the_match_afresh_from_the_pause_menu() {
         .menu
         .places(W, H, crate::menu::Shown::Pause { host: true })
         .restart;
+    // Once asks (granskning 0064), again starts it afresh.
+    t.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    t.frames(10);
+    assert_eq!(t.room().matches, before, "asked first");
+    assert!(says(&mut t, "Klicka igen för att starta om"));
     t.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
     t.frames(10);
     assert_eq!(t.room().matches, before.wrapping_add(1), "a new match");
     let (text, _) = t.page.client.message.clone().expect("said");
     assert_eq!(text, "Värden startade om matchen");
+}
+
+/// "Spela nu" into the fullest open room, which has filled since the
+/// server last said: on to the next, and round from the last to the
+/// first, rather than "Det är fullt just nu" with places left
+/// (granskning 0064, smått).
+#[test]
+fn play_now_goes_round_from_the_last_open_room_to_the_first() {
+    let mut t = Table::new();
+    let mut room = State::new();
+    room.open(9);
+    for k in 0..arena_rules::SLOTS - 1 {
+        room.join_as(format!("P{k}").as_bytes(), Some(Setup::DEFAULT), true)
+            .unwrap();
+    }
+    t.rooms.push(("UT9".into(), room, t.now, 0));
+    t.frames(70);
+    assert_eq!(t.page.menu.played[0][8], 9, "UT9, as the server said");
+    t.rooms[0]
+        .1
+        .join_as(b"Sist", Some(Setup::DEFAULT), true)
+        .unwrap();
+    t.key(key::ENTER);
+    t.frames(12);
+    assert_eq!(t.asked, ["UT9", "UT1"]);
+    assert!(t.page.client.live && t.page.code == "UT1");
 }
 
 /// A key set for one act that another act had is taken from it, and the
@@ -6910,4 +6948,440 @@ fn a_key_taken_from_another_act_is_said() {
         crate::keys::NAMES[act::USE]
     );
     assert!(says(&mut t, &said), "{said}");
+}
+
+// ---- granskning 0064 ----
+//
+// Written by the reviewer of PR 17 (docs/reviews/0064-arena-10.md), who
+// did not write the page. A test that is red on the branch as reviewed is
+// ignored and names its finding.
+
+/// Answer every request the page has open, as the table does, and say
+/// how many of them asked how many play in the open rooms. (The table
+/// is to be `silent`, so that this is the only one that answers.)
+fn review_0064_serve(t: &mut Table) -> usize {
+    let open: Vec<(i32, std::string::String, Vec<u8>)> = mock::with(|h| {
+        h.fetches
+            .iter()
+            .filter(|f| f.answer.is_none())
+            .map(|f| (f.id, f.url.clone(), f.body.clone()))
+            .collect()
+    });
+    let mut counts = 0;
+    for (id, url, body) in open {
+        counts += usize::from(url.ends_with("/count"));
+        let (status, answer) = t.answer(&url, &body);
+        mock::with(|h| h.answer_fetch(id, answer.clone()));
+        t.page.event(Event::FetchDone {
+            request: id,
+            status,
+            bytes: answer.len() as i32,
+        });
+    }
+    counts
+}
+
+/// `n` frames, the table answering; how many asked how many play.
+fn review_0064_frames(t: &mut Table, n: u32) -> usize {
+    (0..n)
+        .map(|_| {
+            t.frame();
+            review_0064_serve(t)
+        })
+        .sum()
+}
+
+/// Answer the page's open questions of how many play with `status` and
+/// `body`, as a server of one's own choosing would.
+fn review_0064_answer_counts(t: &mut Table, status: i32, body: &[u8]) {
+    let open: Vec<i32> = mock::with(|h| {
+        h.fetches
+            .iter()
+            .filter(|f| f.answer.is_none() && f.url.ends_with("/count"))
+            .map(|f| f.id)
+            .collect()
+    });
+    for id in open {
+        mock::with(|h| h.answer_fetch(id, body.to_vec()));
+        t.page.event(Event::FetchDone {
+            request: id,
+            status,
+            bytes: body.len() as i32,
+        });
+    }
+}
+
+/// A room of `people`, playing `game`, under `code`: an open room or one
+/// of their own (`public`).
+fn review_0064_room(t: &mut Table, code: &str, game: u8, people: usize, public: bool) {
+    let mut room = State::new();
+    room.open(3 + t.rooms.len() as u64);
+    let setup = Setup {
+        mode: game,
+        map: arena_rules::ANY_MAP,
+        bots: 1,
+        fill: true,
+        takeover: true,
+    };
+    for k in 0..people {
+        room.join_as(format!("P{k}").as_bytes(), Some(setup), public)
+            .expect("a place");
+    }
+    let now = t.now;
+    t.rooms
+        .push((std::string::String::from(code), room, now, 0));
+}
+
+/// The start menu asks how many play only while it is up, every four
+/// seconds and one question at a time: not in a room, not paused in it,
+/// and not again while a question has had no answer (green).
+#[test]
+fn review_0064_the_start_menu_asks_how_many_play_only_while_it_is_up() {
+    let mut t = Table::new();
+    t.silent = true;
+    assert_eq!(review_0064_frames(&mut t, 70), 1, "at once");
+    assert_eq!(review_0064_frames(&mut t, 250), 1, "four seconds on");
+    t.key(key::ENTER);
+    review_0064_serve(&mut t);
+    let mut asked = review_0064_frames(&mut t, 8);
+    t.click(W / 2.0, H / 2.0);
+    asked += review_0064_serve(&mut t);
+    assert!(t.page.client.live);
+    asked += review_0064_frames(&mut t, 600);
+    t.escape();
+    asked += review_0064_serve(&mut t);
+    assert!(matches!(
+        t.page.menu_shown(),
+        Some(crate::menu::Shown::Pause { .. })
+    ));
+    asked += review_0064_frames(&mut t, 300);
+    assert_eq!(asked, 0, "in a room, paused or not");
+    t.page.leave(t.now);
+    assert_eq!(
+        review_0064_frames(&mut t, 200),
+        1,
+        "back in the start menu, at once"
+    );
+    // Nobody answers: one question on its way, and no other after it.
+    let before = mock::with(|h| h.last_fetch);
+    t.frames(1_000);
+    let open = mock::with(|h| {
+        h.fetches
+            .iter()
+            .filter(|f| f.url.ends_with("/count") && f.id > before)
+            .count()
+    });
+    assert_eq!(open, 1, "one without an answer");
+}
+
+/// Whatever the server answers how many play (an older server's 404,
+/// too few bytes, nonsense, no contact), the start menu stands and
+/// "Spela nu" goes into a room (green).
+#[test]
+fn review_0064_the_start_menu_stands_whatever_the_server_says_of_who_plays() {
+    let answers: [(i32, Vec<u8>); 4] = [
+        (404, b"not found\n".to_vec()),
+        (200, vec![1; 5]),
+        (200, vec![255; 27]),
+        (-1, Vec::new()),
+    ];
+    for (status, body) in answers {
+        let mut t = Table::new();
+        t.silent = true;
+        for _ in 0..70 {
+            t.frame();
+            review_0064_answer_counts(&mut t, status, &body);
+        }
+        assert!(t.refused.is_empty(), "{status}: {:?}", t.refused);
+        assert_eq!(t.page.menu_shown(), Some(crate::menu::Shown::Start));
+        t.silent = false;
+        t.key(key::ENTER);
+        t.frames(8);
+        assert!(t.page.client.live, "{status}: in a room");
+        assert_eq!(t.asked.last().map(|c| c.as_str()), Some("UT1"), "{status}");
+    }
+}
+
+/// Finding 3. Every room the start menu lists is one a click goes into:
+/// a click on a row either does nothing or takes the player into the
+/// room the row names. On the branch the list shows a room some friends
+/// made by hand under an open room's code ("Utslagning 1 · 3 spelare"),
+/// and an open room that is full ("Zoner 1 · 10 spelare"); a click on
+/// either is refused by the room, and the page goes on to the next code
+/// and puts the player in an empty room (UT2, ZON2) without a word.
+#[test]
+fn review_0064_the_start_menu_lists_only_rooms_a_click_goes_into() {
+    for (code, game, people, public, row) in [
+        ("UT1", mode::OUT, 3, false, "Utslagning 1 · 3 spelare"),
+        (
+            "ZON1",
+            mode::ZONES,
+            arena_rules::SLOTS,
+            true,
+            "Zoner 1 · 10 spelare",
+        ),
+    ] {
+        let mut t = Table::new();
+        review_0064_room(&mut t, code, game, people, public);
+        t.frames(70);
+        if !says(&mut t, row) {
+            continue;
+        }
+        let first = t.page.menu.places(W, H, crate::menu::Shown::Start).listed[0];
+        let asked = t.asked.len();
+        t.click(first.x + first.w / 2.0, first.y + first.h / 2.0);
+        t.frames(8);
+        if t.asked.len() > asked {
+            let at = t.at.map(|k| t.rooms[k].0.clone());
+            assert_eq!(
+                at.as_deref(),
+                Some(code),
+                "a click on \"{row}\" asked for {:?}",
+                &t.asked[asked..]
+            );
+        }
+    }
+}
+
+/// The others in a room of one's own have no button to start the match
+/// afresh, and a click where the host has it does nothing; when the host
+/// starts it afresh, or changes the game, they are told (green).
+#[test]
+fn review_0064_the_others_are_told_of_the_host_s_restart_and_have_no_button_for_it() {
+    let mut t = Table::new();
+    let mut room = State::new();
+    room.open(4);
+    let setup = Setup {
+        mode: mode::OUT,
+        map: arena_rules::ANY_MAP,
+        bots: 0,
+        fill: false,
+        takeover: true,
+    };
+    let ada = room.join_with(b"Ada", Some(setup)).unwrap();
+    let now = t.now;
+    t.rooms
+        .push((std::string::String::from("KATT"), room, now, 0));
+    t.frames(70);
+    t.page.menu.set_code("KATT");
+    let now = t.now;
+    t.page.enter(true, now);
+    t.frames(8);
+    t.click(W / 2.0, H / 2.0);
+    assert!(t.page.client.live && !t.page.client.hosts());
+    t.escape();
+    assert_eq!(
+        t.page.menu_shown(),
+        Some(crate::menu::Shown::Pause { host: false })
+    );
+    assert!(!says(&mut t, "Starta om matchen"));
+    let r = t
+        .page
+        .menu
+        .places(W, H, crate::menu::Shown::Pause { host: true })
+        .restart;
+    let matches = t.room().matches;
+    t.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    t.frames(10);
+    assert_eq!(t.room().matches, matches, "nothing started afresh");
+    t.page.resume();
+    t.frames(10);
+    t.room().input(ada, Input::Restart { seq: 1 });
+    t.frames(10);
+    let said = t.page.client.message.clone().map(|m| m.0);
+    assert_eq!(said.as_deref(), Some("Värden startade om matchen"));
+    let zones = Setup {
+        mode: mode::ZONES,
+        ..setup
+    };
+    t.room().input(
+        ada,
+        Input::Setup {
+            seq: 2,
+            setup: zones,
+        },
+    );
+    t.frames(10);
+    let said = t.page.client.message.clone().map(|m| m.0);
+    assert_eq!(said.as_deref(), Some("Värden har bytt spel: ny match"));
+}
+
+/// Finding 4. A host whose page is of the branch, in a room run by the
+/// rules of Arena 9 (as a server runs them until it is started again
+/// after an update, docs/multiplayer/README.md), presses "Starta om
+/// matchen" and then walks: the figure walks, or the page says that the
+/// server runs another version. Here the room is one of Arena 9: it
+/// reads questions of version 9 up to an input it does not know (the
+/// restart, 11) and answers in version 9. On the branch the restart is
+/// never taken, the page says it again in every question, nothing after
+/// it is taken either, and the figure stands where it stood, without a
+/// word.
+#[test]
+fn review_0064_a_restart_in_a_room_of_the_wire_before_leaves_nobody_stuck() {
+    /// Answer the page's open requests; questions as a room of Arena 9.
+    fn serve_as_9(t: &mut Table) {
+        let open: Vec<(i32, std::string::String, Vec<u8>)> = mock::with(|h| {
+            h.fetches
+                .iter()
+                .filter(|f| f.answer.is_none())
+                .map(|f| (f.id, f.url.clone(), f.body.clone()))
+                .collect()
+        });
+        for (id, url, body) in open {
+            let (status, answer) = match (url.ends_with("/sync"), t.at) {
+                (true, Some(k)) => {
+                    let now = t.now;
+                    let (_, room, opened, slot) = &mut t.rooms[k];
+                    room.advance(now - *opened);
+                    let slot = *slot;
+                    let ask = &body[16..];
+                    if ask.first() == Some(&9) {
+                        let mut unknown = false;
+                        let _ = wire::read_ask(ask, |i| {
+                            unknown |= matches!(i, Input::Restart { .. });
+                            if !unknown {
+                                room.input(slot, i);
+                            }
+                        });
+                    }
+                    let mut view = [0u8; wire::MAX_VIEW];
+                    let n = wire::write_view(room, slot as u8, &mut view);
+                    view[0] = 9;
+                    (200, view[..n].to_vec())
+                }
+                _ => t.answer(&url, &body),
+            };
+            mock::with(|h| h.answer_fetch(id, answer.clone()));
+            t.page.event(Event::FetchDone {
+                request: id,
+                status,
+                bytes: answer.len() as i32,
+            });
+        }
+    }
+    let mut t = Table::new();
+    t.page.menu.show_setup(Setup {
+        mode: mode::OUT,
+        map: arena_rules::ANY_MAP,
+        bots: 0,
+        fill: false,
+        takeover: true,
+    });
+    t.frames(70);
+    let now = t.now;
+    t.page.enter(true, now);
+    t.silent = true;
+    let step = |t: &mut Table, n: u32| {
+        for _ in 0..n {
+            t.frame();
+            serve_as_9(t);
+        }
+    };
+    step(&mut t, 8);
+    t.click(W / 2.0, H / 2.0);
+    serve_as_9(&mut t);
+    // A page that tells the room's version from its own is not let in.
+    let mut moved = false;
+    if t.page.client.live {
+        assert!(t.page.client.hosts());
+        for _ in 0..100 {
+            if t.room().phase == Phase::Play {
+                break;
+            }
+            step(&mut t, 10);
+        }
+        t.escape();
+        serve_as_9(&mut t);
+        let r = t
+            .page
+            .menu
+            .places(W, H, crate::menu::Shown::Pause { host: true })
+            .restart;
+        t.click(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        serve_as_9(&mut t);
+        step(&mut t, 5);
+        let me = t.slot();
+        let at = t.room().t;
+        let before = t.room().pos_at(me, at);
+        let forward = t.page.menu.keys.set[crate::keys::act::FORWARD][0];
+        mock::with(|h| h.keys_down.push(forward));
+        t.page.event(Event::KeyDown {
+            code: forward,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        step(&mut t, 120);
+        let at = t.room().t;
+        let after = t.room().pos_at(me, at);
+        moved = arena_rules::geo::dist2(before, after) > i64::from(M).pow(2);
+    }
+    let said = says(&mut t, "annan version");
+    assert!(
+        moved || said,
+        "two seconds of W: the figure stood still and nothing was said"
+    );
+}
+
+/// Finding 5. The start menu says what the chosen game is (three games,
+/// and this is the only place that tells them apart) also while people
+/// play. On the branch the list of rooms takes the description's place
+/// whenever anyone plays in an open room.
+#[test]
+fn review_0064_the_start_menu_says_what_the_game_is_also_while_people_play() {
+    let mut t = Table::new();
+    review_0064_room(&mut t, "UT1", mode::OUT, 2, true);
+    t.frames(70);
+    assert!(says(&mut t, "Utslagning 1 · 2 spelare"));
+    assert!(says(&mut t, "Två lag om fem"));
+}
+
+/// Finding 5. In a window 800 wide every row of the list fits in its
+/// button, as the client measures text. On the branch "Utslagning 1 · 10
+/// spelare", a full room, is wider than its button: in the client it
+/// runs over the button's edges at both ends.
+#[test]
+fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
+    let mut t = Table::new();
+    t.page.resize(Window {
+        width: 800.0,
+        height: 600.0,
+        scale: 1.0,
+    });
+    review_0064_room(&mut t, "UT1", mode::OUT, arena_rules::SLOTS, true);
+    review_0064_room(&mut t, "SIST1", mode::LAST, 2, true);
+    t.frames(70);
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let ops = mock::with(|h| {
+        let ops = h.frame_ops().to_vec();
+        h.ops.clear();
+        ops
+    });
+    let places = t.page.menu.places(800.0, 600.0, crate::menu::Shown::Start);
+    let mut over = Vec::new();
+    for (k, row) in places.listed.iter().enumerate() {
+        for o in &ops {
+            if let Op::Text {
+                y, text, style_id, ..
+            } = o
+            {
+                if *y >= row.y && *y <= row.y + row.h && text.contains("spelare") {
+                    let wide = vy_sdk::text_measure(vy_sdk::StyleId(*style_id), 0.0, text)
+                        .unwrap()
+                        .w;
+                    // The stand-in measures 0.6 of the size a letter;
+                    // the client's font comes to about 0.57 for these
+                    // words (212 of the stand-in's 225 pixels, in the
+                    // case drawn by the client at 800 by 600).
+                    let wide = wide * 0.95;
+                    let x = row.x + (row.w - wide) / 2.0;
+                    if x < row.x || x + wide > row.x + row.w {
+                        over.push((k, text.clone(), wide, row.w));
+                    }
+                }
+            }
+        }
+    }
+    assert!(over.is_empty(), "{over:?}");
 }

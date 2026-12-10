@@ -69,6 +69,35 @@ räknar nu bara frågorna om att komma in, eftersom startmenyn också frågar hu
 Fallet `arena-1280x800@1-rumslista` visar listan; guldbilden med pausmenyn har den nya knappen, och
 menyernas bilder har den bredare kolumnen med banor.
 
+## Efter granskningen
+
+Granskningen (`docs/reviews/0064-arena-10.md`) hade två fynd som borde rättas och fyra små. Alla är
+rättade. Granskarens tester är gröna och inte längre ignorerade.
+
+- **Fynd 1, ett eget rum gick att hitta.** `count` räknar nu bara rum som får räknas: den första
+  spelaren i ett rum säger det med biten `0x80` i rumskodens längd (`vy_room::LISTED`), och sidan
+  sätter den bara för sina öppna rum. Ett eget rum svarar 0, också för den som nämner varje kod.
+  `docs/multiplayer/README.md` och hotanalysen (`docs/reviews/hotanalys-rum.md`, punkt 9) beskriver
+  det.
+- **Fynd 2, omstarter kostade.** Bottarnas vägar räknas inte om när banan är densamma
+  (`nav::Nav::build_for`). Värden får starta högst två matcher i rad och sedan en i sekunden
+  (`NEW_MATCH_EVERY`): ett byte som kommer tätare väntar och tas när det får, en omstart tas inte.
+- **Fynd 3, listan visade rum man inte kom in i.** Fulla rum listas inte, och egna rum räknas inte
+  (fynd 1). "Spela nu" går från ett fullt rum till nästa och runt till det första, i stället för att
+  säga att det är fullt när det finns plats.
+- **Fynd 4, ny fråga i samma version.** Svarets version är 10, och CI väntar sig den.
+- **Fynd 5, startmenyn.** En rad om vad spelet är står kvar ovanför listan. En rad som inte ryms i
+  sin knapp skriver rummets kod i stället för spelets namn ("UT1 · 9 spelare").
+- **Fynd 6, ägarens beslut.** En omstart i "Sist kvar" behåller vinsterna från spelen före, som när
+  ett spel tar slut av sig självt. Jag valde så; säg till om du vill ha det tvärtom.
+- **Smått.** "Starta om matchen" kräver två klick ("Klicka igen för att starta om"), och kommer före
+  den högra kolumnen för den som läser med skärmläsare.
+
+Tester som ändrats för att protokollet ändrats med avsikt: granskarens och mina prov av `count` går
+in i rummen med biten för att få räknas. `review_0052_play_now_goes_past_rooms_that_are_not_open_rooms_of_its_game`
+frågar inte längre efter UT1, eftersom ett eget rum där inte räknas. Provtabellen i sidans tester
+räknar bara rum utan värd, som servern bara räknar öppna rum.
+
 ## Inte ändrat
 
 - **Statistik för att balansera spelet.** Servern ser bara byte; vad som händer i ett rum vet bara
