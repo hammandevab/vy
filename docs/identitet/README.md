@@ -27,9 +27,8 @@ Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilag
   inloggad. Ett klick öppnar en ruta över sidan: ID-tjänst, namn, lösenord, "Logga in" och
   "Skapa konto"; eller vem du är och "Logga ut".
 - **När en sida frågar vem du är** blir klientens egen rad, den där adressen står, gul och ställer
-  frågan. Där kan ingen sida rita: en fråga om vem du är som står någon annanstans är inte Vys.
-  (Frågor om nät och urklipp står än så länge överst i sidan; de flyttas till raden.) Frågan
-  säger vilken sajt som frågar. Ett namn som är för långt visas med sitt slut, från en punkt i
+  frågan. Där kan ingen sida rita, och där står allt Vy frågar dig: en fråga som står någon
+  annanstans är inte Vys. Frågan säger vilken sajt som frågar. Ett namn som är för långt visas med sitt slut, från en punkt i
   namnet: `….annan.test`. Är du inloggad säger frågan vad sajten får veta: ditt namn, ditt
   kontonummer och din ID-tjänst. Svaren är "Tillåt" och "Neka". Är du inte inloggad är svaren "Logga in" och
   "Nej": du kan alltså säga nej utan att ha något Vy-ID, och sidan ser ingen skillnad. Loggar du
@@ -49,13 +48,13 @@ Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilag
 - **Identiteten** ligger i filen `identity` i klientens datakatalog, läsbar bara för dig. Det är
   samma fil som `vy-cli id --file` skriver. **Den som har filen är du**: lösenordet behövs inte
   för att använda den.
-- **Rutan öppnas bara från klientens rad:** från frågan där, eller från knappen "Vy-ID". Medan
-  rutan är öppen står frågan i raden eller så lyser knappen blått. En ruta som dyker upp utan
-  något av det är inte Vys. (Rutan ligger över sidans övre högra hörn. Nästa ändring flyttar
-  lösenordet upp i klientens egen yta, där ingen sida kan rita en likadan ruta.)
-- **Lösenordet** skrivs bara i den här rutan. Det sparas aldrig. Medan rutan är öppen får ingen
-  sida några tangenter eller klick: stäng rutan för att komma tillbaka till sidan.
-- **ID-tjänsten** i rutan är den du själv valde förra gången, aldrig sajten du råkar titta på.
+- **Inloggningen öppnas bara från klientens rad:** från frågan där, eller från knappen
+  "Vy-ID". Den tar då hela klientens övre del, där flikarna och adressen annars står: ID-tjänst,
+  namn och lösenord i en rad, med knapparna ovanför. **Lösenordet skrivs bara där.** Ingen sida
+  kan rita där, så ett lösenordsfält nere i en sida är aldrig Vys.
+- **Lösenordet** sparas aldrig. Medan inloggningen är öppen får ingen sida några tangenter
+  eller klick: stäng den ("Avbryt" eller Esc) för att komma tillbaka till sidan.
+- **ID-tjänsten** som står ifylld är den du själv valde förra gången, aldrig sajten du råkar titta på.
   Första gången är fältet tomt.
 
 ## Tanken på en minut

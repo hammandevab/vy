@@ -224,12 +224,13 @@ finns bara på din dator.
    och frågar inte mer.) Frågan står i Vys egen rad, där ingen sida kan
    rita: en fråga om vem du är som står nere i sidan är inte Vys.
    "Tillåt" och "Logga in" räknas först när frågan har synts en stund.
-3. En ruta öppnas till höger, under raden. ID-tjänsten är redan ifylld
-   (filen du startade valde den lilla servern åt dig). Skriv ett namn
+3. Vys övre del, där flikarna och adressen står, blir ett formulär.
+   ID-tjänsten är redan ifylld (filen du startade valde den lilla
+   servern åt dig). Skriv ett namn
    (3-20 tecken: små bokstäver a-z, siffror och _, med en bokstav först)
    och ett lösenord på minst tio tecken, och välj "Skapa konto". Det tar
-   någon sekund. Medan rutan är öppen får sidan inga tangenter och inga
-   klick: stäng rutan med "Avbryt" om du vill tillbaka till sidan.
+   någon sekund. Medan formuläret är öppet får sidan inga tangenter och
+   inga klick: stäng det med "Avbryt" om du vill tillbaka till sidan.
 4. Nu frågar Vy om sidan får veta vem du är, och säger vad den får: ditt
    namn, ditt kontonummer och din ID-tjänst. Välj "Tillåt".
 5. Sidan visar ditt namn och kontonummer. I adressfältet lyser "identity".
@@ -247,13 +248,10 @@ Prova gärna också:
 
 Det jag vill veta:
 - Förstod du frågorna, och var det tydligt vad sidan fick veta?
-- Kändes det säkert att skriva lösenordet i rutan? Frågan står i Vys
-  egen rad, där ingen sida kan rita. Rutan ligger över sidans övre högra
-  hörn: en sida skulle kunna rita något som liknar den, men inte den gula
-  raden ovanför, och inte knappen "Vy-ID", som lyser blått när du själv
-  öppnar rutan därifrån. Jag kommer att flytta lösenordet upp i Vys egen
-  yta, så att det aldrig skrivs där en sida kan rita. Säg gärna vad du
-  tycker om rutan som den är.
+- Kändes det säkert att skriva lösenordet? Både frågan och formuläret
+  står överst i fönstret, i Vys egen yta, där ingen sida kan rita.
+  Regeln är enkel: Vy frågar aldrig efter lösenordet nere i en sida.
+  Säg gärna om formuläret är för trångt eller om något är otydligt.
 - Något som såg konstigt ut, eller hamnade fel i ett smalt fönster.
 
 Logga ut när du har provat klart. Kontot finns bara i mappen vy-id-konton

@@ -118,18 +118,20 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    yta, som sidan inte kan rita över (SPEC-9.6.1). Gränsen 30 id per minut räknas för instansen:
    en sida som laddar om sig själv får en ny kvot, men före ett ja kostar varje fråga ändå ett
    nytt tryck, och efter ett ja kostar en begäran klienten en signatur och sidan en laddning.
-6. Lösenordet skrivs aldrig i en sidas yta (SPEC-G.2.5): inloggningen sker i en ruta som
-   klienten lägger över sidan, ogenomskinlig. Medan rutan är öppen går ingen tangent, ingen text
+6. Lösenordet skrivs aldrig i en sidas yta (SPEC-G.2.5): inloggningen ligger över klientens
+   egna rader, flikraden och adressraden, från kant till kant och ogenomskinlig, där ingen sida
+   ritar ens när inloggningen inte visas. Medan den är öppen går ingen tangent, ingen text
    och inget tryck till någon sida, vilket fält som än har tangenterna, och släppet av en tangent
    som trycktes där går inte heller dit när rutan har stängts. Lösenordet visas som en punkt per
    tecken, går inte att kopiera ut, ligger i ett enda block som aldrig växer och skrivs över när
    ett tecken tas bort, när det lämnas vidare och när rutan stängs (SPEC-9.5.5). Inmatningsmetoden
-   är av i det fältet. En sida har ingen import som tar emot ett lösenord. Rutan står på samma
-   plats och är lika stor vem som än är inloggad, och flyttar sig inte när en fråga eller
-   sökfältet kommer eller går: sökfältet stängs när rutan öppnas, och rutan stängs när
-   användaren börjar söka eller skriva en adress, så att det som skrivs alltid hamnar i ett fält
-   som syns. Det som återstår är punkt 16: en sida kan rita en falsk ruta i sin egen yta, och den
-   riktiga ligger också över sidans yta. Det enda som inte går att förfalska är klientens rad.
+   är av i det fältet. En sida har ingen import som tar emot ett lösenord. Inloggningen står på
+   samma plats och är lika stor vem som än är inloggad, och flyttar sig inte när en fråga eller
+   sökfältet kommer eller går: sökfältet stängs när den öppnas, och den stängs när användaren
+   börjar söka eller skriva en adress, så att det som skrivs alltid hamnar i ett fält som syns.
+   En sida kan fortfarande rita ett lösenordsfält i sin egen yta (punkt 16), men aldrig där
+   klientens står: regeln för användaren är att lösenordet bara skrivs överst i fönstret, där
+   flikarna och adressen annars är.
    Det här är den svagaste punkten, och den delas med varje inloggning som sker med lösenord.
 7. Nyckeln finns bara i den process som har fönstret (SPEC-G.2.5), och där i en enda tråd
    (`vy_id::wallet`, som `vy-shell` startar): resten av klienten ber den tråden om ett intyg och får veta vem
@@ -195,17 +197,14 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     tjänst kan begära har ett tak i klienten (steg 1).
 16. Frågan om identitet står i klientens egen rad, över adressraden från kant till kant: där
     ritar ingen sida någonsin, så ingen sida kan måla en fråga där den riktiga står
-    (SPEC-G.2.5). Frågorna om nät, urklipp och lagring står kvar över sidans övre del, där en
-    sida kan rita en likadan rad: de leder inte till något lösenord, men de flyttas till raden i
-    nästa ändring, så att allt klienten frågar står på ett ställe. Inloggningen öppnas bara från
-    raden: från frågan, eller från knappen "Vy-ID". Medan rutan är öppen står frågan i raden
-    eller så lyser knappen, i varje fönster: knappen ger aldrig upp sin plats medan rutan är
-    öppen. Själva rutan ligger fortfarande över sidans övre högra hörn, och en sida kan rita
-    något som liknar den; det som skiljer är raden ovanför, och att sidan inte får några
-    tangenter medan den riktiga rutan är öppen. Beslutet (granskning 0070, fynd 9) är att
-    lösenordet ska skrivas i klientens egen yta: det görs i nästa ändring, och till dess står
-    det röda testet ignorerat. En sida som ritar en falsk ruta och får användaren att skriva i
-    den kan ingen klient hindra, men den riktiga ska stå där ingen falsk kan stå.
+    (SPEC-G.2.5). Det gäller varje fråga klienten ställer: också de om nät, urklipp, en
+    obekräftad utgivare och att rensa lagring står i raden och nämner sajten (SPEC-11.3.8), så
+    att en gul rad någon annanstans aldrig är klientens. Inloggningen öppnas bara från raden,
+    från frågan eller från knappen "Vy-ID", och ligger sedan över flikraden och adressraden
+    (granskning 0070, fynd 9): fälten, knapparna och det tjänsten svarar står alla där, och
+    ingenting av inloggningen står i sidans yta. En sida som ritar ett eget lösenordsfält och
+    får användaren att skriva i det kan ingen klient hindra, men den kan inte rita det där
+    klientens står.
 17. Frågan nämner alltid sajten. Ett namn som är för långt visas med "…" och sitt slut från en
     punkt i namnet, minst de två sista leden, aldrig kapat inne i ett led; ett led som ensamt är
     för långt visas med sin början, som `xxxxxxxxxx….test` (SPEC-11.3.8). Fönstret är aldrig
@@ -260,7 +259,7 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 15 | `review_0069_the_login_form_names_no_service_the_user_did_not_choose` | `vy-cli` |
 | 16 | `review_0069_where_the_question_stands_is_not_the_pages_to_paint`, `review_0070_no_page_draws_in_the_shells_row`, `review_0070_a_click_on_the_question_reaches_its_answers_and_nothing_under` | `vy-cli` |
 | 16 | `review_0070_the_login_opens_from_the_row_alone_and_the_row_says_so`, `review_0070_an_open_panel_has_its_sign_in_the_row`, `review_0070_the_lit_button_says_what_the_button_says`, `review_0070_the_panel_does_not_move_when_a_question_comes` | `vy-cli` |
-| 16 | `review_0070_where_the_login_form_stands_is_not_the_pages_to_paint` (**rött, ignorerat**: rutan flyttas i nästa ändring) | `vy-cli` |
+| 16 | `review_0070_where_the_login_form_stands_is_not_the_pages_to_paint`, `review_0070_the_other_questions_stand_in_the_row_too`, `spec_8_2_3_capability_question_overlays_and_arms_late`, `spec_g_2_5_the_account_button_and_the_panel_are_the_shells` | `vy-cli`, `vy-shell` |
 | 17 | `review_0069_the_question_says_who_asks_whatever_the_length_of_its_name`, `spec_g_2_1_a_long_name_is_named_by_its_end`, `spec_9_6_1_a_long_address_is_shown_by_the_end_of_its_host` | `vy-cli`, `vy-shell` |
 | 17 | `review_0070_a_long_name_is_not_cut_to_another_sites_name`, `review_0070_the_first_line_names_the_site_from_480_up`, `review_0070_the_question_is_whole_in_any_window`, `spec_11_3_8_the_narrowest_window_has_room_for_the_question`, `review_0070_an_address_being_edited_can_be_seen_to_its_end`, `review_0070_the_address_field_shows_the_host_before_the_path` | `vy-cli`, `vy-shell` |
 | 18 | `review_0070_no_click_answers_a_question_that_has_not_been_in_sight`, `review_0070_no_key_answers_a_question_and_it_comes_back_when_the_address_is_left`, `spec_11_3_8_a_click_where_the_pointer_stood_is_no_yes` | `vy-cli` |
@@ -295,14 +294,12 @@ hela vägen i den huvudlösa klienten: tryck, fråga, svar, bild.
 
 ## Inte prövat
 
-- **Rutan ligger över sidans yta** (punkt 16; granskning 0070, fynd 9). Frågan gör det inte
-  längre. Beslutet är att lösenordet ska skrivas i klientens egen yta, och att frågorna om nät,
-  urklipp och lagring ska stå i raden som frågan om identitet. Det är nästa ändring. Bilaga G
-  ska inte frysas före den.
+- **Den som inte vet var Vy frågar.** Allt klienten frågar och inloggningen står nu överst i
+  fönstret, där ingen sida ritar. Det hjälper den som vet det; en sida kan fortfarande rita
+  en gul rad eller ett lösenordsfält i sin egen yta, och inget test kan visa att ingen låter
+  sig luras.
 - **Ett fönster som systemet gör smalare än 480 punkter** trots klientens minsta mått: där kapas
   frågans rader i slutet.
-- **En falsk inloggningsruta som en sida ritar** (punkt 6). Inget test kan visa att en användare
-  inte låter sig luras; det enda som skiljer den riktiga rutan är var den öppnas ifrån.
 - **Ett ja sparas med kontots nummer, inte med tjänsten.** Två tjänster kan ge samma nummer. Det
   nås bara om identitetsfilen byts medan klienten är stängd, och sajtens server godtar ändå bara
   de tjänster den litar på.

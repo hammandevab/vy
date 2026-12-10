@@ -17,7 +17,7 @@ echo.
 echo   1. Tryck på knappen "Visa vem jag är" i sidan.
 echo   2. Raden med adressen blir gul: Vy frågar om du vill logga in.
 echo      Välj "Logga in".
-echo   3. En ruta öppnas till höger. ID-tjänsten är redan ifylld
+echo   3. Vys övre del blir ett formulär. ID-tjänsten är redan ifylld
 echo      (127.0.0.1:%PORT%, den lilla servern). Skriv ett namn, 3-20 tecken:
 echo      små bokstäver a-z, siffror och _, med en bokstav först.
 echo      Skriv ett lösenord på minst tio tecken och välj "Skapa konto".
