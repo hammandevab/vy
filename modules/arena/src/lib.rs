@@ -700,9 +700,11 @@ impl Page {
     /// room what the game asks for. A tune for a round won or lost is
     /// played in place of the game's own short sound for it; with the
     /// music off, or before the tune is made, that sound is what is
-    /// heard.
+    /// heard. The sound's own strength is the strength of everything the
+    /// page plays, the music too: with it at nothing the page is silent.
     fn play_music(&mut self, now: i64) {
-        self.music.set_level(self.menu.music(), now);
+        self.music
+            .set_level(self.menu.music() * self.menu.volume(), now);
         if self.want.is_none() {
             self.client.tune = None;
             self.music.around(music::Tune::Menu, now);
@@ -2659,6 +2661,21 @@ impl App for Page {
 
     fn event(&mut self, event: Event<'_>) -> bool {
         let now = now_ms();
+        match event {
+            // A press: from now on the client plays what it is asked to
+            // (SPEC-F.2.5), and the music asks.
+            Event::PointerDown { .. } | Event::KeyDown { repeat: false, .. } => {
+                self.music.pressed();
+            }
+            // A button or a key let go with a menu up: what was set
+            // there is kept now, and not first when the game goes on.
+            // One who turns the music off in the start menu and closes
+            // the tab has it off at the next visit.
+            Event::PointerUp { .. } | Event::KeyUp { .. } if self.menu_shown().is_some() => {
+                self.menu.keep();
+            }
+            _ => {}
+        }
         // What is not the player's doing first: answers, the tab, the
         // lock.
         match event {

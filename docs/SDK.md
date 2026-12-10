@@ -258,7 +258,8 @@ use vy_sdk::{qoa, snd};
 
 static PLING: &[u8] = include_bytes!("../res/pling.qoa");
 
-// Ett kort ljud på en gång …
+// Ett kort ljud på en gång. Vilka byte som helst går att ge den: den tror inte på vad
+// filen säger om sin längd, och ber aldrig om mer minne än byten själva kan rymma.
 if let Some((pcm, rate)) = qoa::decode(PLING) {
     let id = snd::sample(&pcm, rate)?;
 }

@@ -66,3 +66,35 @@ eltrummor": musik i menyn och efter och mellan rundor och matcher.
 - **ABI 1.4** kan ge ljud ur paketets resurser som klienten avkodar, slingor och ett handtag att
   tysta med. Då behövs varken delarna eller avkodaren i sidan. Det är en ny import och kräver
   hotanalys och ägarens beslut.
+
+## Efter granskningen
+
+Granskningen (`docs/reviews/0066-arena-musik.md`) hade två fynd som borde rättas före merge och fyra
+som kunde vänta. Alla sex är rättade, och granskarens åtta röda tester är gröna och inte längre
+ignorerade.
+
+- **Fynd 1, `qoa::decode` trodde på filens längd.** Den reserverade minne efter talet i filens
+  huvud innan den läst en frame: 32 byte som sa hundra miljoner prover bad om 200 MB. Nu reserverar
+  den aldrig mer än byten kan rymma (20 prover per 8 byte).
+- **Fynd 2, en begäran per frame före första trycket.** Klienten spelar ingenting före ett tryck
+  och loggar varje nekad begäran. Spelaren frågar nu en gång, och sedan först när sidan har fått
+  ett tryck (`Music::pressed`).
+- **Fynd 3, ljudstyrkan gällde inte musiken.** Ägarens beslut enligt granskaren; jag har valt det
+  dokumentationen redan sa: ljudstyrkan gäller allt sidan spelar. Musikens styrka är de två
+  reglagen gånger varandra. Med reglagen där de står från början spelas musiken därför något
+  svagare än förut (0,48 av sitt mesta i stället för 0,6).
+- **Fynd 4, reglaget sparades bara på väg in i ett rum.** Det som ställs in i en meny sparas nu
+  när knappen eller tangenten släpps.
+- **Fynd 5.** Stängs musiken av medan ett stycke i två delar spelas tystnar det, och den andra
+  delen börjar inte. Menyns stycke börjar alltid på den styrka reglagen visar.
+- **Fynd 6.** Ett stycke som begärs igen medan det spelar sin musik får fortsätta. En del som
+  klienten inte hade plats för sparas avkodad och erbjuds igen efter 120 anrop, omkring två
+  sekunder.
+
+Granskarens tester är ändrade på två ställen, båda följder av fynd 3: talet för musikens styrka med
+reglagen där de står från början (372 blev 297), och jämförelsen i testet av reglaget, som nu räknar
+med ljudstyrkan.
+
+Utanför grenen såg granskaren att reglernas pengar vid förlust går över sitt tal efter 129
+förluster i rad utan vinst. Det kräver att varje runda blir oavgjord i över fyra timmar. Det är
+inte rättat här.

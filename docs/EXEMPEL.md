@@ -1025,7 +1025,11 @@ och två i ett rum, aldrig under en runda, och lämnas till klienten en i taget;
 omkring fyra sekunder efter att sidan öppnats. Menyns stycke slutar när spelaren går in i ett
 rum: den del som spelar tystas (`snd_drop`) och görs om senare. Rundans korta egna signal för
 vunnet och förlorat spelas bara när musiken är av eller inte hunnit göras. Musiken har ett eget
-reglage i menyn, som sparas med de andra inställningarna.
+reglage i menyn. Ljudstyrkan gäller allt sidan spelar, musiken också: musikens styrka är de två
+reglagen gånger varandra, och med ljudstyrkan på noll är sidan tyst. Stängs musiken av medan ett
+stycke spelas tystnar det. Det som ställs in i en meny sparas när knappen eller tangenten släpps,
+också i startmenyn. Före det första trycket i sidan spelar klienten ingenting (SPEC-F.2.5): sidan
+ber då om en spelning en enda gång, och väntar sedan på trycket.
 
 **Från en adress, och med rätten att nå servern.** Sidan behöver `net` mot sin egen origin. På
 `localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS, som den publika
