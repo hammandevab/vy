@@ -6880,7 +6880,6 @@ mod tests {
     /// keeps nothing and the page is told nothing, but the address
     /// field now says that the page knows who the user is.
     #[test]
-    #[ignore = "granskning 0068, fynd 3: ett klick på märket identity visar rätten som beviljad"]
     fn review_0068_the_identity_badge_never_says_granted() {
         let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
         let tab = shell.open_tab_loaded(trusted_page("intyg", &[]));
@@ -6911,7 +6910,6 @@ mod tests {
     /// take the no back. Neither is so, and the place it points to is
     /// the badge of finding 3.
     #[test]
-    #[ignore = "granskning 0068, fynd 4: Intyg säger i klienten med fönster att användaren har svarat nej"]
     fn review_0068_intyg_says_nothing_untrue_in_the_client_with_a_window() {
         let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
         let tab = shell.open_tab_loaded(trusted_page("intyg", &[]));
