@@ -861,6 +861,13 @@ impl Runtime {
             host.pressed_since_release = true;
             // And for sound: nothing is played before one (SPEC-F.2.5).
             host.sounds.pressed = true;
+            // And for identity, when the page is given the press as
+            // that event: a Tab is the host's, and the page is told of
+            // a focus that moved or of nothing (SPEC-G.2.2,
+            // SPEC-10.3.1).
+            if !(kind == event::KEY_DOWN && a == key::TAB) {
+                host.id_press_ms = Some(host.clock_ms);
+            }
         }
         match kind {
             event::POINTER_LOCK => return self.lock_answer(a, b),
@@ -1055,17 +1062,19 @@ impl Runtime {
         if self.host().id_waiting != Some(id) {
             return Ok(false);
         }
-        self.host_mut().id_waiting = None;
         let assertion = match answer {
             Ok(bytes) if !bytes.is_empty() && i32::try_from(bytes.len()).is_ok() => bytes,
-            Ok(_) => return self.deliver(event::ID_SIGNED, id, err::E_DENIED, 0, 0),
+            Ok(_) => return self.id_answer(id, err::E_DENIED, 0, 0),
             Err(code) => {
                 let code = if code < 0 { code } else { err::E_DENIED };
-                return self.deliver(event::ID_SIGNED, id, code, 0, 0);
+                return self.id_answer(id, code, 0, 0);
             }
         };
         let len = assertion.len() as i32;
         let alloc = self.exports.alloc.clone();
+        // The request waits until its answer is handed to `vy_event`: a
+        // page that asks again from `vy_alloc` is told `E_RATE`
+        // (SPEC-G.2.2).
         let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
         let memory = self.host().memory.expect("memory");
         let room = usize::try_from(ptr)
@@ -1081,10 +1090,17 @@ impl Runtime {
                     "ID_SIGNED without its assertion: vy_alloc({len}) returned {ptr} (SPEC-5.1.6)"
                 ),
             );
-            return self.deliver(event::ID_SIGNED, id, err::E_OOM, 0, 0);
+            return self.id_answer(id, err::E_OOM, 0, 0);
         };
         memory.data_mut(&mut self.store)[range].copy_from_slice(assertion);
-        self.deliver(event::ID_SIGNED, id, err::OK, ptr, len)
+        self.id_answer(id, err::OK, ptr, len)
+    }
+
+    /// Hand the page the one answer to the request `id`, which from here
+    /// on does not wait: the handler may ask again (SPEC-G.2.3).
+    fn id_answer(&mut self, id: i32, code: i32, ptr: i32, len: i32) -> Result<bool, Error> {
+        self.host_mut().id_waiting = None;
+        self.deliver(event::ID_SIGNED, id, code, ptr, len)
     }
 
     fn event_unlocked(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {

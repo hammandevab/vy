@@ -141,7 +141,6 @@ fn said(wasm: &[u8], who: Who<'_>, events: Vec<ScriptedEvent>) -> Vec<String> {
 /// with an identity can say no, so the one thing the page learns is the
 /// thing the user declined to tell it: that there is a Vy-ID here.
 #[test]
-#[ignore = "granskning 0068, fynd 1: efter ett nej ser sidan att användaren har ett Vy-ID"]
 fn review_0068_a_no_tells_the_page_nothing_about_the_user() {
     let wasm = page(false);
     let no = persona(false);
@@ -164,7 +163,6 @@ fn review_0068_a_no_tells_the_page_nothing_about_the_user() {
 /// request with an id gets exactly one answer). `answer_lock`, beside
 /// it, goes round until the page asks nothing more.
 #[test]
-#[ignore = "granskning 0068, fynd 6: en begäran som görs i svaret på en annan får sitt svar för sent eller aldrig"]
 fn review_0068_a_request_made_in_an_answer_is_answered_before_the_next_event() {
     let wasm = page(true);
     let ada = persona(true);
@@ -189,13 +187,17 @@ fn review_0068_a_request_made_in_an_answer_is_answered_before_the_next_event() {
     );
 }
 
-/// Finding 8. SPEC-G.2.2: `E_RATE` when the page has got 30 ids in the
-/// last minute. The runtime counts for the instance: a page that is
-/// loaded again (it can navigate to itself, SPEC-5.2.10) starts from
-/// nothing within the same minute.
+/// Finding 8. SPEC-G.2.2 said `E_RATE` when "the page" has got 30 ids in
+/// the last minute, and the runtime counts for the instance: a page that
+/// is loaded again (it can navigate to itself, SPEC-5.2.10) starts from
+/// nothing within the same minute. The review gave two ways out, and the
+/// one taken is the text: the sentence now says the instance. This test
+/// asked for the other; it holds the sentence as it reads now, so that
+/// the count is the instance's by decision and not by accident. What a
+/// page that loads itself again costs the client is in the threat
+/// analysis (point 5).
 #[test]
-#[ignore = "granskning 0068, fynd 8: en sida som laddas om får 30 nya id samma minut"]
-fn review_0068_thirty_ids_a_minute_also_for_a_page_that_is_loaded_again() {
+fn review_0068_thirty_ids_a_minute_are_the_instances() {
     let wasm = page(false);
     let ada = persona(true);
     let mut events = vec![down()];
@@ -209,8 +211,8 @@ fn review_0068_thirty_ids_a_minute_also_for_a_page_that_is_loaded_again() {
     assert_eq!(*returns[30], returned(E_RATE), "the thirty-first");
     assert_eq!(
         *returns[31],
-        returned(E_RATE),
-        "the thirty-first, from the page loaded again in the same minute"
+        returned(1),
+        "the first of the page loaded again: a new instance (SPEC-G.2.2)"
     );
 }
 
@@ -221,7 +223,6 @@ fn review_0068_thirty_ids_a_minute_also_for_a_page_that_is_loaded_again() {
 /// sign for an origin no client that fetches a page would ever write,
 /// and no test anywhere holds an origin to the sentence.
 #[test]
-#[ignore = "granskning 0068, fynd 9: ett fall får ange en origin som ingen klient skulle skriva"]
 fn review_0068_a_case_names_an_origin_a_client_would_sign_for() {
     let case = |origin: &str| {
         format!(

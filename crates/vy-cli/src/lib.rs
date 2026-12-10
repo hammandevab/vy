@@ -373,8 +373,8 @@ pub enum Who<'a> {
     /// `id_sign` is `E_DENIED` (SPEC-G.2.2).
     #[default]
     NotAsked,
-    /// The manifest asks and the run has no identity: there is nobody to
-    /// ask about, and a request that got an id is answered `E_DENIED`.
+    /// The manifest asks and the run has no identity: the answer to the
+    /// question is no, and it is kept as anybody's no is.
     Nobody,
     /// The manifest asks, and this is who the host is.
     Is(&'a Persona),
@@ -664,36 +664,44 @@ fn answer_lock(rt: &mut Runtime) -> Result<(), vy_runtime::Error> {
 }
 
 /// A host without a user answers a page's request for an assertion at
-/// once, as the one running it has said (SPEC-G.2.8): with no identity
-/// there is nobody to ask about and the answer is `E_DENIED`; with one,
-/// the user's answer to the question is the persona's, a yes is told the
-/// page with `CAPABILITY` before the first assertion (SPEC-G.2.6), and a
-/// no is kept, so that the page's next `id_sign` is `E_DENIED`
-/// (SPEC-G.2.2). The same run gives the same assertion, byte for byte:
-/// the signature has no randomness in it.
+/// once, as the one running it has said (SPEC-G.2.8). The answer is a
+/// yes only where the run has an identity whose user says yes: the page
+/// is told with `CAPABILITY` before the first assertion (SPEC-G.2.6).
+/// Anything else is a no, and a no is kept whoever gives it: the page's
+/// next `id_sign` is `E_DENIED` (SPEC-G.2.2), the same with an identity
+/// and without one, so that a no does not tell a page that there is an
+/// identity here (review 0068:1). The same run gives the same
+/// assertion, byte for byte: the signature has no randomness in it.
+///
+/// It goes round until the page asks nothing more, as `answer_lock`
+/// does: a page may ask again from the handler of an answer, and that
+/// request is answered before the next event too (review 0068:6). The
+/// runtime ends a page that never stops: 30 ids in a minute of its
+/// clock, which does not move here.
 fn answer_identity(rt: &mut Runtime, who: Who<'_>) -> Result<(), vy_runtime::Error> {
-    for asked in rt.take_id_requests() {
-        let persona = match who {
-            Who::Is(persona) => persona,
-            Who::NotAsked | Who::Nobody => {
+    loop {
+        let asked = rt.take_id_requests();
+        if asked.is_empty() {
+            return Ok(());
+        }
+        for asked in asked {
+            let assertion = match who {
+                Who::Is(persona) if persona.yes => {
+                    persona.identity.assert(&persona.origin, &asked.challenge)
+                }
+                Who::Is(_) | Who::Nobody | Who::NotAsked => None,
+            };
+            let Some(assertion) = assertion else {
+                rt.set_id_grant(IdGrant::Off);
                 rt.id_signed(asked.id, Err(vy_abi::err::E_DENIED))?;
                 continue;
+            };
+            if rt.id_grant() != IdGrant::On {
+                rt.set_identity(IdGrant::On)?;
             }
-        };
-        if !persona.yes {
-            rt.set_id_grant(IdGrant::Off);
-            rt.id_signed(asked.id, Err(vy_abi::err::E_DENIED))?;
-            continue;
+            rt.id_signed(asked.id, Ok(&assertion))?;
         }
-        if rt.id_grant() != IdGrant::On {
-            rt.set_identity(IdGrant::On)?;
-        }
-        match persona.identity.assert(&persona.origin, &asked.challenge) {
-            Some(assertion) => rt.id_signed(asked.id, Ok(&assertion))?,
-            None => rt.id_signed(asked.id, Err(vy_abi::err::E_DENIED))?,
-        };
     }
-    Ok(())
 }
 
 /// What `vy-cli render` renders a module file with.
@@ -1225,11 +1233,11 @@ mod tests {
 
     /// SPEC-G.2.8: a host without a user answers `id_sign` as the
     /// appendix says, with the identity and the answer it was told.
-    /// Without an identity there is nobody to ask about: a request that
-    /// passes the tests of SPEC-G.2.2 is answered `E_DENIED`. With one, a
-    /// yes is told the page with `CAPABILITY` 7 and then the assertion,
-    /// which the page's server takes for the origin and the question; a
-    /// no is `E_DENIED`, and stays so. The answer is the origin's: a new
+    /// Without an identity the answer is no. With one, a yes is told
+    /// the page with `CAPABILITY` 7 and then the assertion, which the
+    /// page's server takes for the origin and the question; a no is
+    /// `E_DENIED`, and stays so, the same with an identity and without
+    /// one. The answer is the origin's: a new
     /// instance of the page is not asked again. The same run gives the
     /// same assertion, byte for byte.
     #[test]
@@ -1270,15 +1278,15 @@ mod tests {
         // No manifest, or one that does not ask: denied, whatever the press.
         assert_eq!(said(Who::NotAsked, vec![down()]), [returned(E_DENIED)]);
 
-        // The manifest asks and the run has nobody.
+        // The manifest asks and the run has nobody: a no, kept as the
+        // no of somebody with an identity is.
         assert_eq!(
             said(Who::Nobody, vec![moved(), down(), down()]),
             [
                 returned(E_GESTURE),
                 returned(1),
                 answered(1, E_DENIED),
-                returned(2),
-                answered(2, E_DENIED),
+                returned(E_DENIED),
             ]
         );
 

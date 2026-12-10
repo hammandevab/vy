@@ -696,11 +696,14 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   (`VyError::Gesture`) och bara medan fliken visas i ett fönster med fokus. Manifestet ska ha
   `"abi": "1.3"`.
 - Identitet (ABI 1.4, **under arbete: ingen släppt klient har den, så använd den inte i en sida
-  som ska publiceras nu**; capability `identity`): `vy_sdk::id::sign(&question) -> i32` ber
-  klienten intyga för sidans server vem användaren är, över en fråga (1–1 024 byte) som servern
-  har gjort; anropa från ett klick. Svaret kommer som `Event::IdSigned { request, assertion }`,
-  där `assertion` är `Ok(bytes)` att skicka till servern eller `Err(VyError::Denied | Net | Oom)`.
-  Sidan kan inte pröva intyget; det gör servern.
+  som ska publiceras nu**; capability `identity`): `vy_sdk::id::sign(&question) ->
+  Result<i32, VyError>` ber klienten intyga för sidans server vem användaren är, över en fråga
+  (1–1 024 byte) som servern har gjort. Fråga när sidan startar: den som har sagt ja förut får
+  sitt intyg utan att trycka. `Err(VyError::Gesture)` betyder att klienten måste fråga
+  användaren: visa då en knapp och fråga igen från dess klick (ett tryck räcker till en fråga).
+  Svaret kommer som `Event::IdSigned { request, assertion }`, där `assertion` är `Ok(bytes)` att
+  skicka till servern eller `Err(VyError::Denied | Net | Oom)`. Sidan kan inte pröva intyget;
+  det gör servern.
 - Nät (`net`): `fetch_begin(Method::Get | Post | Put | Delete, url, body) -> Request`;
   svaret kommer som `Event::FetchDone`, därefter `fetch_poll(req)` (1 = klart) och
   `fetch_read(req, &mut buf) -> usize` tills 0; `fetch_cancel(req)`. Bara origins i manifestet.
