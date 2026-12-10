@@ -30,7 +30,7 @@ echo.
 echo Bottar fyller lagen, så du kan spela direkt.
 echo Vill du se en spelare till: dubbelklicka på den här filen en gång till.
 echo.
-echo Servern syns som ett litet fönster som heter "Vy-server Arena".
+echo Servern syns som ett litet fönster som heter "Vy-server".
 echo Stäng det när du har spelat klart.
 
 rem Servern startas om den inte redan svarar, och klienten öppnas först när
@@ -78,5 +78,7 @@ echo Servern startas.
 rem STARTAD läses av arbetsflödet som bygger provbygget, för att se att
 rem servern startas första gången och inte den andra.
 set STARTAD=1
-start "Vy-server Arena" /min "%~dp0vy-serve.exe" --dir "%~dp0arena-sajt" --port %PORT% --bind 127.0.0.1 --host-name 127.0.0.1:%PORT% --public-key "%~dp0arena-sajt\dev.key.pub" --quiet
+rem Servern är också ID-tjänst (docs/identitet/README.md), för "Prova Vy-ID.cmd":
+rem kontona ligger i mappen vy-id-konton här bredvid.
+start "Vy-server" /min "%~dp0vy-serve.exe" --dir "%~dp0arena-sajt" --port %PORT% --bind 127.0.0.1 --host-name 127.0.0.1:%PORT% --public-key "%~dp0arena-sajt\dev.key.pub" --id-dir "%~dp0vy-id-konton" --quiet
 exit /b 0

@@ -8,6 +8,12 @@
 # Hopp 3D vem som ritade 3D-lagret (SPEC-11.3.3, SPEC-11.3.4) och hur lång tid
 # bilderna tog i fönstrets tråd.
 #
+# Samma lilla server är också ID-tjänst (docs/identitet/README.md), och
+# referenssidan Intyg ligger på den: "Prova Vy-ID.cmd" är där ägaren provar
+# att skapa ett Vy-ID, logga in och svara på frågan om en sida får veta vem
+# han är (ABI 1.4, SPEC bilaga G). Tjänstens nyckel och konton görs på den
+# dator där filen körs. Det servern gjorde här tas bort innan mappen sparas.
+#
 # Det är till för att pröva GL-vägen på en riktig dator med ett riktigt
 # grafikkort, vilket ingen maskin i CI har: självprovet för sprites
 # (vy_render::gl, SPEC-D.3.2) körs när fönstret öppnas och loggraden säger hur
@@ -102,6 +108,11 @@ jobs:
             --origin "http://127.0.0.1:$port"
           target/release/vy-publish.exe pubkey --key "$key" --out stage/arena-sajt/dev.key.pub > /dev/null
           cp target/rooms/arena.wasm stage/arena-sajt/arena.room.wasm
+          # Intyg (referenssida 14) på samma sajt: sidan där en inloggning
+          # prövas, mot servern som ID-tjänst.
+          target/release/vy-publish.exe build --manifest conformance/manifests/intyg.json \
+            --module target/wasm/intyg.wasm --key "$key" --out stage/arena-sajt/intyg.vyp \
+            --origin "http://127.0.0.1:$port"
           printf '%s\r\n' "$port" > stage/arena-sajt/port.txt
           rm -f "$key"
           cp target/release/vy-shell.exe target/release/vy-serve.exe stage/
@@ -109,11 +120,13 @@ jobs:
             "tools/windows_prov/Spela Hopp 3D.cmd" "tools/windows_prov/Spela Tassar.cmd" \
             "tools/windows_prov/Spela Tassar via servern.cmd" \
             "tools/windows_prov/Spela Arena.cmd" "tools/windows_prov/Spela Arena via servern.cmd" \
+            "tools/windows_prov/Prova Vy-ID.cmd" \
             tools/windows_prov/Instruktioner.txt stage/
           # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
           # grep: on Windows it drops the CR before it looks (grep -U).
           for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd" "Spela Tassar.cmd" \
-            "Spela Tassar via servern.cmd" "Spela Arena.cmd" "Spela Arena via servern.cmd"; do
+            "Spela Tassar via servern.cmd" "Spela Arena.cmd" "Spela Arena via servern.cmd" \
+            "Prova Vy-ID.cmd"; do
             if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
               echo "::error::$cmd was checked out without CRLF"
               exit 1
@@ -230,6 +243,31 @@ jobs:
           ping -n 2 127.0.0.1 >nul
           del vy-logg-arena.txt vy-logg-arena-2.txt 2>nul
           echo ::notice title=windows-prov::Spela Arena.cmd twice: one server started, two windows with a log each, and the server's rooms took a player
+      # "Prova Vy-ID.cmd", as cmd.exe runs it: no server is there, so the
+      # file starts one, and that server is an ID service (it answers at
+      # /.well-known/vy-id, which a server without --id-dir does not) that
+      # keeps its key beside the file. The client fetches Intyg from it;
+      # in picture mode nobody presses the page's button, so what is
+      # checked is that the page came. What the service made is removed.
+      - name: Prova Vy-ID.cmd starts the server as an ID service and opens Intyg
+        shell: cmd
+        run: |
+          cd stage
+          set /p PORT=<arena-sajt\port.txt
+          taskkill /im vy-serve.exe /f >nul 2>&1
+          set VY_PROV_ARGS=--screenshot ..\intyg-fonster.png --size 800x600
+          set STARTAD=
+          call "Prova Vy-ID.cmd"
+          if errorlevel 1 (echo ::error::the window failed & type vy-logg-intyg.txt & exit /b 1)
+          if not "%STARTAD%"=="1" (echo ::error::the file did not start the server & exit /b 1)
+          if not exist ..\intyg-fonster.png (echo ::error::no picture of Intyg & exit /b 1)
+          curl.exe -fsS -o nul http://127.0.0.1:%PORT%/.well-known/vy-id
+          if errorlevel 1 (echo ::error::the server the file started is no ID service & exit /b 1)
+          if not exist vy-id-konton\issuer.key (echo ::error::the ID service keeps nothing beside the file & exit /b 1)
+          taskkill /im vy-serve.exe /f >nul
+          ping -n 2 127.0.0.1 >nul
+          del vy-logg-intyg.txt 2>nul
+          echo ::notice title=windows-prov::Prova Vy-ID.cmd: the server it started is an ID service, and Intyg was fetched from it
       # What the .cmd leans on, as cmd.exe runs a batch file: a windowed
       # vy-shell.exe writes to a stderr redirected to a file, and the batch
       # file waits for it to end before it reads the file.
@@ -307,6 +345,17 @@ jobs:
             }
           }
           Write-Output 'the six logs give the six verdicts'
+      # The servers the steps above started were ID services, with a key
+      # and a directory of accounts made on this machine. None of it goes
+      # with the folder: the owner's server makes its own.
+      - name: Nothing an ID service kept goes with the folder
+        run: |
+          rm -rf stage/vy-id-konton
+          if [ -n "$(find stage -name '*.key' -o -name 'vy-id-konton')" ]; then
+            find stage -name '*.key' -o -name 'vy-id-konton'
+            echo "::error::a key or an ID service's directory is in the folder"
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.abi.outputs.artifact }}
@@ -323,4 +372,5 @@ jobs:
             arena.png
             arena-fonster-1.png
             arena-fonster-2.png
+            intyg-fonster.png
           retention-days: 14
