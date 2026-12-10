@@ -291,9 +291,18 @@ och just den fråga sidans server ställde.
 ```rust
 use vy_sdk::id;
 
-// I hanteraren för ett klick eller en tangent. `question` är 1–1 024 byte från sidans server:
-// nya slumpade byte varje gång, som servern minns och tar emot en gång.
-let request = id::sign(&question)?;
+// `question` är 1–1 024 byte från sidans server: nya slumpade byte varje gång, som servern
+// minns och tar emot en gång. Fråga när sidan startar: den som har sagt ja förut får sitt
+// intyg utan att trycka på något.
+match id::sign(&question) {
+    Ok(request) => { /* svaret kommer som Event::IdSigned med det numret */ }
+    // Klienten måste fråga användaren, och det gör den bara efter ett tryck i sidan:
+    // visa en knapp ("Logga in") och anropa id::sign igen i hanteraren för dess klick.
+    Err(VyError::Gesture) => { /* visa knappen */ }
+    // Användaren har sagt nej till sajten, eller manifestet begär inte identity.
+    Err(VyError::Denied) => { /* sidan utan inloggning */ }
+    Err(why) => return Err(why),
+}
 
 // Svaret kommer som en händelse, ett för varje begäran som fick ett nummer.
 fn event(&mut self, event: Event<'_>) -> bool {
@@ -309,17 +318,31 @@ fn event(&mut self, event: Event<'_>) -> bool {
 ```
 
 Manifestet begär `"capabilities": {"identity": {}}` och anger `"abi": "1.4"`. Klienten frågar
-användaren första gången sidan ber om ett intyg, och minns svaret för sajten. Därför:
-`VyError::Gesture` om klienten skulle behöva fråga och sidan inte fått ett tryck den senaste
-sekunden (be alltid från ett klick), `VyError::Rate` medan en begäran väntar eller efter 30 på en
-minut, och `VyError::Denied` om manifestet inte begär `identity` eller användaren har sagt nej.
+användaren första gången sidan ber om ett intyg, och minns svaret för sajten. Felen kommer i den
+här ordningen:
+
+- `VyError::Denied`: manifestet begär inte `identity`, eller användaren har sagt nej.
+- `VyError::Arg`: frågan är tom eller längre än 1 024 byte.
+- `VyError::Rate`: en begäran väntar redan på sitt svar, eller sidan har fått 30 nummer på en
+  minut. Fråga inte igen medan du väntar: ett dubbelklick ska inte ge två frågor.
+- `VyError::Gesture`: klienten skulle behöva fråga användaren, och sidan har inget oanvänt
+  tryck från den senaste sekunden. **Ett tryck räcker till en fråga.** Tab räknas inte.
+
 `Event::Capability { cap: Capability::Identity, granted }` säger när användaren ger rätten och när
-den tas tillbaka; glöm då det sidan visade.
+den tas tillbaka. När den ges utan att sidan väntar på något (användaren ändrade sig i
+adressfältet) kan sidan fråga direkt; när den tas tillbaka ska sidan glömma det den visade.
+
+Ett svar `Denied` på en begäran betyder att användaren sade nej, eller att klienten inte fick
+fråga just då (en annan fråga väntade, eller fönstret hade inte fokus). Sidan kan inte se om
+användaren har ett Vy-ID förrän den får ett ja, och ska inte försöka.
 
 Intyget prövas av sidans server (`vy_id::verify_assertion`), aldrig av sidan. `id::said(bytes)`
 läser vad ett intyg säger – namn, kontonummer, tjänst – utan att pröva något: bra för att visa ett
-namn medan servern svarar, fel för att avgöra något. `modules/intyg` är en hel sida som frågar och
-visar svaret, och i tester ställs teststödet in med `mock::with(|h| h.caps.identity = true)`.
+namn medan servern svarar, fel för att avgöra något. Ett intyg säger att användarens klient
+svarade på serverns fråga hos den här sajten. Det säger aldrig att användaren har sett eller
+godkänt det som står i frågan: använd det för att veta vem som är där, inte som en underskrift.
+`modules/intyg` är en hel sida som frågar och visar svaret, och i tester ställs teststödet in med
+`mock::with(|h| h.caps.identity = true)`.
 
 ABI 1.4 är under arbete: ingen släppt klient har den (`docs/identitet/README.md`).
 

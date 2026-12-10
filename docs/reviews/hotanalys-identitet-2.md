@@ -11,6 +11,10 @@ halvor. Först den som inte har något fönster: importen i körmiljön, SDK:t, 
 huvudlösa klienten och en referenssida. Sedan fönstrets: frågan till användaren, inloggningen i
 klientens egen yta, och tråden som håller nyckeln. Vad som ändå inte är prövat står sist.
 
+Den första halvan granskades av en agent som inte skrev den (`docs/reviews/0068-vy-id-2.md`).
+Granskningen fann att tre punkter här lovade mer än koden höll (5, 8 och 10) och att två hot
+saknades (13 och 14). Bilagan och koden ändrades efter det, och den här sidan säger hur det är nu.
+
 ## Vad
 
 En import, nummer 42, en event-typ, nummer 21, och en capability, nummer 7.
@@ -53,15 +57,25 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     intyget, eller återanvänder sin fråga.
 12. **Den som kör sviten:** identiteten i ett konformansfall har nycklar som står i klartext i
     fallet.
+13. **En sajt som visar upp intyget för någon annan:** intyget är en signatur som vem som helst
+    kan pröva. Sajten kan visa en tredje part att kontot svarade på just dess fråga, och välja
+    frågan så att den ser ut som en text användaren har godkänt.
+14. **En annan sida på samma värd:** ett ja gäller en origin, och på en värd kan det ligga sidor
+    av flera utgivare.
 
 ## Hur begränsas det
 
 1. Ingenting utan ett ja (SPEC-G.2.1, SPEC-8.2.5): utan `identity` i manifestet är svaret
    `E_DENIED`, capabilityn beviljas aldrig automatiskt och aldrig vid laddning, och klienten säger
-   i frågan vilken sajt som frågar och vad den får veta. Ett ja gäller en origin. Kontots nummer
-   är detsamma hos alla sajter som användaren säger ja till: två sajter som båda fått ett ja kan
-   se att det är samma konto. Det är meningen (en identitet, inte en per sajt), och det står i
-   frågan. En sajt som inte fått ett ja får ingenting.
+   i frågan vilken sajt som frågar och vad den får veta. Ett ja gäller en origin och det konto
+   det gavs för (SPEC-G.2.6): det glöms vid utloggning, och ett annat konto i samma klient har
+   inget ja. Märket i adressfältet säger vad sidan har och ger aldrig något självt: ett klick där
+   tar tillbaka ett ja eller ställer frågan igen. Kontots nummer är detsamma hos alla sajter som
+   användaren säger ja till: två sajter som båda fått ett ja kan se att det är samma konto. Det
+   är meningen (en identitet, inte en per sajt), och det står i frågan. Intyget bär mer än frågan
+   räknar upp (SPEC-G.2.4): identitetens publika nyckel, som är lika beständig som kontots
+   nummer, nivån, och på sekunden när certifikatet utfärdades, alltså när klienten senast loggade
+   in eller förnyade det. En sajt som inte fått ett ja får ingenting.
 2. Intyget gäller en origin, och det är klienten som skriver den (SPEC-G.2.4, SPEC-G.2.5): origin
    är den värd och port klienten hämtade sidan från, aldrig något sidan uppger. Banken prövar mot
    sin egen origin, och ett intyg som bär den luriga sidans origin faller på signaturen.
@@ -72,10 +86,18 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    därefter origin och fråga med sina längder. Det nyckeln signerar för ID-tjänsten börjar med
    andra ord, och certifikat signeras med tjänstens nyckel, inte användarens. Ingen fråga kan
    väljas så att signaturen blir giltig som något annat.
-5. Klienten frågar bara direkt efter ett tryck i sidan (`E_GESTURE` annars, SPEC-G.2.2), bara en
-   begäran i taget kan vänta (`E_RATE`), högst 30 i minuten, och ett nej som användaren gett minns
+5. Ett tryck räcker till en fråga (SPEC-G.2.2, SPEC-G.2.5). Klienten frågar bara direkt efter
+   ett tryck som användaren gjorde i sidan och som sidan fick som den händelsen: inte en Tab,
+   som är klientens, och inte en tangent som fönstersystemet hittar på när fönstret får fokus.
+   Trycket är använt när det har lett till en fråga, så en ruta som användaren stänger kommer
+   inte tillbaka av samma tryck. Frågan går inte att besvara förrän den har stått en stund, alltså
+   inte med det tryck som fick fram den. Bara en begäran i taget kan vänta (`E_RATE`), och
+   ingenting frågas medan en annan fråga väntar, i en flik som inte visas eller i ett fönster
+   utan fokus. Vem som helst kan svara nej, också den som inte har något Vy-ID, och ett nej minns
    klienten: sidan får `E_DENIED` utan att användaren störs igen. Frågan står i klientens egen
-   yta, som sidan inte kan rita över (SPEC-G.2.5, SPEC-9.6.1).
+   yta, som sidan inte kan rita över (SPEC-9.6.1). Gränsen 30 id per minut räknas för instansen:
+   en sida som laddar om sig själv får en ny kvot, men före ett ja kostar varje fråga ändå ett
+   nytt tryck, och efter ett ja kostar en begäran klienten en signatur och sidan en laddning.
 6. Lösenordet skrivs aldrig i en sidas yta (SPEC-G.2.5): inloggningen sker i en ruta som
    klienten lägger över sidan, ogenomskinlig, och som öppnas från knappen "Vy-ID" bredvid
    adressfältet – en plats ingen sida kan rita på. Medan ett av rutans fält har tangenterna når
@@ -98,22 +120,27 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    sagt ja till den sajten. Identitetens fil (SPEC-9.5.5) kan den inte läsa där sandlådan är hel
    (SPEC-9.1.3); där klienten säger "sandlåda: delvis" är filen lika utsatt som användarens
    andra filer.
-8. Före ett ja ser en sida med och en utan Vy-ID likadan ut: utan tryck `E_GESTURE`, med tryck
-   ett nummer och sedan `E_DENIED` om användaren säger nej eller inte har och inte skaffar en
-   identitet – samma kod för båda. Ett sparat nej ger `E_DENIED` direkt nästa gång, och det gör
-   inte ett avbrutet "skaffa konto". En sida kan alltså efteråt skilja "sade uttryckligen nej"
-   från "avbröt". Det är en bit, den kommer först efter att användaren själv valt, och
-   alternativet (att också ett avbrott blir ett sparat nej) gör att den som tvekar första gången
-   inte kan ångra sig utan att leta i adressfältet.
+8. En sida som inte har fått ett ja ser detsamma från den som har ett Vy-ID och den som inte
+   har det. Utan tryck `E_GESTURE`, med tryck ett nummer. Båda får en fråga, och båda kan svara
+   nej: den utan identitet får välja mellan att logga in och att säga nej. Ett nej ger `E_DENIED`
+   på begäran och sedan `E_DENIED` direkt från `id_sign`, lika för båda, och sparas lika
+   (SPEC-G.2.1). Ett nej säger alltså inte att det finns en identitet. Att stänga inloggningen
+   är inget svar: frågan står kvar. Det enda svar som inte sparas är det klienten ger när den
+   inte fick fråga (punkt 5), och det beror inte på vem användaren är. Hur länge svaret dröjer
+   ser sidan, och den som först loggar in dröjer längre; det säger inte mer än att användaren
+   dröjde. Först granskningen visade att det förra sättet (bara den med identitet kunde ge ett
+   nej som sparades) avslöjade just det som användaren tackade nej till att säga.
 9. Frågan kopieras en gång, högst 1 024 byte, och debiteras frame-budgeten som annat värdarbete.
    Svaret läggs i modulens minne genom `vy_alloc` som texten i `TEXT_INPUT`; en pekare som inte
    rymmer intyget ger `ID_SIGNED` med `E_OOM` och ingenting skrivs (SPEC-G.2.3).
 10. En sida i begränsat läge får aldrig `identity`, utom den vars nyckel dess origin serverar men
     DNS inte bekräftar (SPEC-7.4.7, SPEC-G.2.7). Den frågas om som andra, klienten säger att
     utgivaren inte är bekräftad, och svaret sparas för origin och nyckel tillsammans. Den som
-    tagit över webbservern kan då be om ett intyg – för den origin den redan styr, där ingen
-    annan server än dens egen prövar det. Det användaren riskerar är att ha sagt vem den är till
-    fel part, och det är vad frågan varnar för.
+    tagit över webbservern kan då be om ett intyg för den origin den styr. Var det intyget
+    prövas kan klienten inte veta: har sajten den server som prövar intyg på en annan maskin än
+    den som lämnar ut sidan, får den som tagit över webbservern intyg som den servern godtar.
+    För en sajt utan DNS-post vilar identiteten alltså på webbservern ensam. Det är vad frågan
+    varnar för, och skälet för en sajt att lägga in sin DNS-post.
 11. Servern får ett verktyg som inte går att använda halvt: `verify_assertion` tar origin, fråga,
     tid och betrodda tjänster och prövar alltihop eller nekar. SDK:ts `id::said` läser vad ett
     intyg säger utan att pröva något, heter så, och är dokumenterad som en sak för att visa,
@@ -123,7 +150,18 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     litar på dem om den inte själv lagt in fallets tjänstenyckel. `Identity::told`, som gör en
     sådan identitet, signerar certifikatet med en nyckel som anroparen ger: en klient med användare
     har aldrig en tjänsts nyckel och kan inte göra ett certifikat som en riktig tjänsts servrar
-    godtar.
+    godtar. Ett falls origin måste vara skriven som en klient skriver den (SPEC-G.2.4).
+13. Ett intyg säger att klienten med identitetens nyckel svarade sidan vid en origin på en
+    fråga, och ingenting annat (SPEC-G.2.4): aldrig att användaren har sett eller godkänt vad
+    frågan innehåller. Användaren ser aldrig frågan. Det signaturen täcker börjar alltid med
+    `"vy-id assert 1"`, så den som prövar den vet vad den är. Men den går inte att förneka: en
+    sajt som fått ett intyg kan visa att kontot var där. Det följer av att intyget ska gå att
+    pröva av en server som inte delar någon hemlighet med klienten, och det är samma sak som
+    gäller en plånboks signatur.
+14. Ett ja gäller origin: värd och port (SPEC-9.5.1), som lagring och nät. Alla sidor på en värd
+    delar det, och frågan nämner värden, inte sidan. Sajtens server ser ändå bara origin och kan
+    inte skilja sidorna åt. Den som lägger sidor av flera utgivare på en värd låter dem dela allt
+    som är per origin; en utgivare som vill ha sitt eget har sin egen värd.
 
 ## Test som bevisar begränsningen
 
@@ -137,26 +175,36 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 4 | `spec_g_2_4_a_page_cannot_have_a_request_signed` (en fråga som är en begäran till tjänsten: signaturen godtas inte som den) | `vy-id` |
 | 4 | `a_signature_for_one_purpose_is_not_one_for_another` | `vy-id` |
 | 5 | `spec_g_2_2_id_sign_is_tried_in_order` (`E_GESTURE` utan tryck, `E_RATE` medan en väntar) | `vy-runtime` |
-| 5 | `spec_g_2_2_thirty_requests_a_minute` | `vy-runtime` |
+| 5 | `review_0068_a_press_is_good_for_one_question`, `review_0068_a_key_the_page_never_got_is_no_press` | `vy-runtime` |
+| 5 | `spec_g_2_2_thirty_requests_a_minute`; `review_0068_thirty_ids_a_minute_are_the_instances` (en ny instans börjar om) | `vy-runtime`, `vy-cli` |
 | 5 | `spec_g_2_8_a_case_says_who_the_user_is` (efter ett nej: `E_DENIED`, också i en ny instans) | `vy-cli` |
-| 1, 5 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (ingen fråga vid laddning; frågan är beväpnad först efter en stund; svaret gäller origin) | `vy-shell` |
+| 1, 5 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (ingen fråga vid laddning; frågan går inte att besvara med trycket som fick fram den; svaret gäller origin) | `vy-shell` |
 | 1 | `spec_g_2_1_the_question_says_who_asks_and_what_is_told` (varje formulering säger namn, konto och tjänst) | `vy-shell` |
-| 5 | `spec_g_2_3_a_no_is_kept_and_a_closed_login_is_not` | `vy-shell` |
+| 1 | `spec_g_2_6_taken_back_at_the_badge_and_by_logging_out`, `review_0068_the_identity_badge_never_says_granted` (märket ger inget självt; utloggning glömmer varje ja) | `vy-shell` |
+| 1 | `spec_g_2_1_identity_is_not_granted_or_asked_at_load` (ett ja är kontots: ett annat konto har inget) | `vy-shell` |
+| 5 | `spec_g_2_5_nothing_is_asked_while_another_question_waits` | `vy-shell` |
+| 5, 8 | `spec_g_2_1_a_no_is_anybodys_and_a_login_is_not_a_yes` (nej utan identitet sparas; att stänga inloggningen är inget svar; frågan efter inloggningen kan inte besvaras direkt) | `vy-shell` |
+| 8 | `spec_g_2_1_with_nobody_logged_in_the_answers_are_login_and_no` | `vy-shell` |
 | 6 | `spec_g_2_5_what_is_typed_in_the_panel_never_reaches_a_page`, `spec_g_2_5_the_login_form_keeps_the_password_to_itself`, `a_password_is_only_counted` | `vy-shell` |
 | 6 | `spec_g_2_5_the_account_button_and_the_panel_are_the_shells` (rutan är ogenomskinlig och ritar bara punkter av lösenordet) | `vy-shell` |
 | 7 | `spec_g_2_5_the_runtime_asks_and_never_signs` | `vy-runtime` |
-| 7 | `spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press` (förfalskad begäran utan tryck, från fel flik, utan fokus, för en sida som inte begär `identity`) | `vy-shell` |
+| 5, 7 | `spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press` (förfalskad begäran utan tryck, efter en Tab, efter en påhittad tangent, på ett använt tryck, från fel flik, utan fokus, för en sida som inte begär `identity`) | `vy-shell` |
 | 7 | `spec_g_2_5_the_wallet_holds_the_identity_and_says_only_who` | `vy-shell` |
 | 2 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (intyget håller för den origin skalet hämtade sidan från och ingen annan) | `vy-shell` |
-| 8 | `spec_g_2_8_a_case_says_who_the_user_is` (ingen identitet och ett nej ger samma svar på begäran) | `vy-cli` |
+| 8 | `review_0068_a_no_tells_the_page_nothing_about_the_user`, `spec_g_2_8_a_case_says_who_the_user_is` (ingen identitet och ett nej ger samma svar, också efteråt) | `vy-cli` |
 | 9 | `spec_g_2_3_each_request_has_one_answer` (`vy_alloc` ger 0, en plats utanför minnet eller ett negativt tal: `E_OOM`) | `vy-runtime` |
+| 9 | `review_0068_no_new_request_while_an_answer_is_on_its_way`, `review_0068_a_request_made_in_an_answer_is_answered_before_the_next_event` | `vy-runtime`, `vy-cli` |
 | 9 | `spec_g_2_2_id_sign_is_tried_in_order` (0 byte, 1 025 byte, utanför minnet: `E_ARG`) | `vy-runtime` |
 | 10 | `spec_8_2_5_identity_needs_abi_1_4_and_a_question` (`unconfirmed_grants`: fråga, aldrig mer) | `vy-manifest` |
 | 10 | `spec_g_2_7_an_unconfirmed_publisher_is_said_in_the_question` (frågan säger det; svaret gäller origin och nyckel; annan begränsning ger ingenting) | `vy-shell` |
 | 10 | `spec_7_4_7_an_unconfirmed_page_may_be_asked_who_the_user_is` | `vy-proto` |
 | 11 | `spec_g_2_4_what_an_assertion_says` (läser, prövar inget, och säger ingenting om byte i annan form) | `vy-sdk` |
+| 11 | `review_0068_said_reads_no_name_an_account_cannot_have`, `review_0068_said_takes_any_bytes` | `vy-sdk` |
 | 11 | `spec_g_2_3_every_answer_has_its_words` (sidan säger att inget är prövat) | `modules/intyg` |
 | 12 | `spec_g_2_8_a_case_names_an_identity`, `spec_g_2_4_an_assertion_is_these_bytes` (`told` ger samma identitet som delarna) | `vy-cli`, `vy-id` |
+| 12 | `review_0068_a_case_names_an_origin_a_client_would_sign_for`, `review_0068_an_origin_has_one_spelling` | `vy-cli`, `vy-id` |
+| 13 | `review_0068_what_a_page_has_signed_is_an_assertion_whatever_it_asks` (ingen fråga ger en signatur som gäller som något annat) | `vy-id` |
+| 14 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (en annan flik med samma origin har samma ja) | `vy-shell` |
 
 Konformansfallen `intyg-800x600@1-ja`, `-nej`, `-nej-igen`, `-ingen` och `intyg-400x700@2-ja` kör
 hela vägen i den huvudlösa klienten: tryck, fråga, svar, bild.
@@ -179,6 +227,12 @@ hela vägen i den huvudlösa klienten: tryck, fråga, svar, bild.
 - **Byte av en stulen identitet.** Den som har identitetsfilen kan förnya certifikatet för
   alltid; ett nytt lösenord hjälper inte, för nyckeln är densamma. Det stod öppet efter steg 1
   och gör det fortfarande.
+- **Att ett intyg inte går att förneka** (punkt 13) är en egenskap, inte något ett test kan ta
+  bort. Det står här för att ägaren ska veta det innan bilagan fryses.
+- **Tiden i certifikatet** (punkt 1) säger sajten när klienten senast förnyade det. ID-tjänsten
+  skulle kunna runda den; det är inte gjort.
+- **Den som byter identitetsfilen på disken** får sina egna ja, inte den förres: ett ja är kontots.
+  Men den som kan skriva i klientens datakatalog kan mer än så.
 - **Tid i den huvudlösa klienten:** den prövar inte om ett certifikat har gått ut och ger aldrig
   `E_NET`. Klienten med fönster gör det
   (`spec_g_2_3_a_certificate_that_has_run_out_is_renewed_or_e_net`).
