@@ -88,7 +88,7 @@ Granskningen (`docs/reviews/0063-arena-9.md`) hade fem fynd som borde rättas oc
 rättade. Granskarens tester är gröna och inte längre ignorerade.
 
 - **Fynd 1, rummets arbete.** Rummet hämtar ikapp tio sekunder med nio bottar för 27 miljoner
-  bränsle på Byn och 33 i ett öppet rum, mot taket 33,3. Före rättningen var det 42. Det dyraste var
+  bränsle på Byn och 32 i ett öppet rum, mot taket 33,3. Före rättningen var det 42. Det dyraste var
   en bot som gled längs en vägg vid en trappa, en eller två millisekunder per sträcka, i flera
   sekunder. Rättningarna:
   - En bot som glider långsamt längs något går snett i stället, en åttondels varv åt det håll den

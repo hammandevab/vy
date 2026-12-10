@@ -1631,9 +1631,9 @@ impl State {
 
     /// When figure `i`, whose course began at `from`, takes it afresh:
     /// every [`BLOCK_EVERY`] while others in its way move and it moves or
-    /// stands on one of them; while it moves, also when it could first
-    /// come near one not in its way, or still in it, going their fastest;
-    /// else never. One that stands on the ground needs nothing
+    /// stands on one of them; else while it moves, when it could first
+    /// come near one not in its way, going their fastest, whichever way
+    /// they go; else never. One that stands on the ground needs nothing
     /// of those about it, and a still one in its way stays where its box
     /// is (granskning 0063, fynd 1): one that sets out again has it take
     /// its course afresh ([`State::set_course`]).
@@ -1656,9 +1656,9 @@ impl State {
             }
             soon
         };
-        let at = if blockers_go && moving {
-            (from + BLOCK_EVERY).min(near())
-        } else if blockers_go && self.on_another(i) {
+        // (One not in the way while others in it move is further than
+        // they could come in that time, or past the most it may have.)
+        let at = if blockers_go && (moving || self.on_another(i)) {
             from + BLOCK_EVERY
         } else if moving {
             near()
