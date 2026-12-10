@@ -6871,3 +6871,162 @@ fn spec_g_2_6_capability_seven_is_told() {
     // The ids of 1.0 are as they were: 7 is not one of `set_capability`'s.
     assert!(rt.set_capability(7, true).is_err());
 }
+
+// ---- granskning 0068 (docs/reviews/0068-vy-id-2.md) ----
+//
+// A test that is ignored is red on the branch and names its finding; it
+// asks for the right behaviour, and turns green when the finding is
+// fixed. The others hold.
+
+/// Finding 2. One press is good for every question the page can fit into
+/// the second after it. The lock takes a press back when the user or the
+/// client lets go (`pressed_since_release`, SPEC-E.2.1); `id_sign` looks
+/// at the time of the press alone and does not use it up. A user who
+/// closes the client's question without a yes or a no that is kept (no
+/// identity, or "not now") gets it again from the same press, for as
+/// long as the second lasts: here 30 requests, all the minute allows,
+/// each one a question in a client with a window.
+#[test]
+#[ignore = "granskning 0068, fynd 2: ett tryck räcker till alla frågor som ryms på en sekund"]
+fn review_0068_a_press_is_good_for_one_question() {
+    let mut rt = id_runtime(IdGrant::Ask);
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    let mut questions = 0;
+    loop {
+        let id = id_ask(&mut rt);
+        if id < 0 {
+            break;
+        }
+        let asked = rt.take_id_requests();
+        assert!(asked[0].pressed, "the client may ask the user (SPEC-G.2.5)");
+        questions += 1;
+        // The user closed the question: no yes, and no no that is kept.
+        rt.id_signed(id, Err(err::E_DENIED)).unwrap();
+        rt.frame_with_dt(0).unwrap();
+    }
+    assert_eq!(
+        questions, 1,
+        "questions the client was asked to put for one press"
+    );
+}
+
+/// Finding 2, second part. SPEC-G.2.2 says "the instance has not had a
+/// press". A Tab is the host's (SPEC-10.3.1): with nothing to focus the
+/// page is not called at all, and the runtime still counts the key as the
+/// page's press.
+#[test]
+#[ignore = "granskning 0068, fynd 2: en Tab som sidan aldrig får räknas som sidans tryck"]
+fn review_0068_a_key_the_page_never_got_is_no_press() {
+    let mut rt = id_runtime(IdGrant::Ask);
+    let mut seen = 0;
+    rt.event(event::KEY_DOWN, key::TAB, 0, 0, 0).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [] as [[i32; 5]; 0],
+        "the page was told of no key"
+    );
+    assert_eq!(id_ask(&mut rt), err::E_GESTURE);
+}
+
+/// Finding 10. SPEC-G.2.2: `E_RATE` while one of the page's requests
+/// waits for its answer. The runtime forgets the request that waits
+/// before it calls `vy_alloc` for the assertion, so a page that asks from
+/// `vy_alloc` gets a new id while the answer to the one before is still
+/// on its way.
+#[test]
+#[ignore = "granskning 0068, fynd 10: id_sign inifrån vy_alloc ger ett nytt id medan svaret är på väg"]
+fn review_0068_no_new_request_while_an_answer_is_on_its_way() {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "id_sign" (func $sign (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "question-from-the-server")
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.eq (local.get 0) (i32.const 200)) (then
+                    (return (call $sign (i32.const 16) (i32.const 24)))))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32)
+                (i32.store (i32.const 4000) (call $sign (i32.const 16) (i32.const 24)))
+                i32.const 32768))"#
+    ));
+    let options = Options {
+        identity: IdGrant::On,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), options).unwrap();
+    rt.init(640, 480, 1.0).unwrap();
+    rt.event(200, 0, 0, 0, 0).unwrap();
+    assert_eq!(rt.last_event_result(), 1);
+    rt.id_signed(1, Ok(b"VYA1")).unwrap();
+    let from_alloc = i32::from_le_bytes(rt.read_memory(4000, 4).try_into().unwrap());
+    assert_eq!(
+        from_alloc,
+        err::E_RATE,
+        "id_sign from vy_alloc, before the page has the answer to request 1"
+    );
+}
+
+/// Holds. The threat analysis, point 7: the runtime has no key and makes
+/// no assertion. It cannot: the crate has nothing to sign with. What
+/// signs is `vy-id`, which the runtime does not link.
+#[test]
+fn review_0068_the_runtime_has_nothing_to_sign_with() {
+    let dependencies: Vec<&str> = include_str!("../Cargo.toml")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect();
+    for signer in ["vy-id", "ed25519"] {
+        assert!(
+            dependencies.iter().all(|l| !l.contains(signer)),
+            "vy-runtime depends on {signer}"
+        );
+    }
+}
+
+/// Holds. What the client answers is all a page is told, whatever the
+/// client hands the runtime (SPEC-G.2.3): a code that is no code and an
+/// assertion of no bytes are a no, an id that does not wait is nothing,
+/// and when the grant is taken back the request that waited still gets
+/// its one answer. A page whose grant is `Off` never reaches the client:
+/// nothing is handed over, whatever it asks and however it presses.
+#[test]
+fn review_0068_a_page_without_the_grant_reaches_nobody() {
+    let mut rt = id_runtime(IdGrant::Off);
+    let mut seen = 0;
+    for _ in 0..40 {
+        rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+        assert_eq!(id_ask(&mut rt), err::E_DENIED);
+        assert_eq!(id_call(&mut rt, 16, 1024), err::E_DENIED);
+    }
+    assert!(rt.take_id_requests().is_empty());
+    assert!(!rt.id_signed(1, Ok(b"VYA1")).unwrap());
+    let told: Vec<[i32; 5]> = id_log(&mut rt, &mut seen)
+        .into_iter()
+        .filter(|e| e[0] == event::ID_SIGNED || e[0] == event::CAPABILITY)
+        .collect();
+    assert_eq!(told, [] as [[i32; 5]; 0]);
+    // Asked while the user may be asked, and the user says no: the
+    // request is answered once, and nothing is asked after it.
+    let mut rt = id_runtime(IdGrant::Ask);
+    let mut seen = 0;
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    assert_eq!(id_ask(&mut rt), 1);
+    rt.set_id_grant(IdGrant::Off);
+    assert_eq!(
+        id_ask(&mut rt),
+        err::E_DENIED,
+        "denied comes before one waits"
+    );
+    assert!(rt.id_signed(1, Err(err::E_DENIED)).is_ok());
+    assert!(!rt.id_signed(1, Err(err::E_DENIED)).unwrap(), "once");
+    let answers: Vec<[i32; 5]> = id_log(&mut rt, &mut seen)
+        .into_iter()
+        .filter(|e| e[0] == event::ID_SIGNED)
+        .collect();
+    assert_eq!(answers, [[event::ID_SIGNED, 1, err::E_DENIED, 0, 0]]);
+    assert_eq!(rt.take_id_requests().len(), 1, "the one that was asked");
+}

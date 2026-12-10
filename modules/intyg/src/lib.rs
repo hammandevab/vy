@@ -577,4 +577,32 @@ mod tests {
             assert_eq!(buttons, 1);
         }
     }
+
+    // ---- granskning 0068 (docs/reviews/0068-vy-id-2.md) ----
+
+    /// Finding 5. A second press while the client asks the user (a
+    /// double click on the button, or Enter held a moment too long)
+    /// is answered `E_RATE`, and the page then forgets that it waits:
+    /// when the answer to the first request comes, with the assertion
+    /// the user just said yes to, the page drops it and goes on saying
+    /// "För många frågor".
+    #[test]
+    #[ignore = "granskning 0068, fynd 5: ett andra tryck medan svaret väntar gör att sidan tappar svaret"]
+    fn review_0068_a_second_press_does_not_lose_the_answer() {
+        let mut p = page(true);
+        press(&mut p);
+        assert_eq!(p.status, Status::Waiting(1));
+        press(&mut p);
+        let bytes = assertion("ada", "id.example");
+        p.event(Event::IdSigned {
+            request: 1,
+            assertion: Ok(&bytes),
+        });
+        assert!(
+            matches!(p.status, Status::Shown { .. }),
+            "the user said yes and the page shows {:?}",
+            p.status
+        );
+        assert!(texts(&p).iter().any(|t| t == "Namn: ada"));
+    }
 }
