@@ -40,6 +40,11 @@ vy-abi.workspace = true
 vy-dl.workspace = true
 vy-manifest.workspace = true
 vy-proto.workspace = true
+# The user's identity (SPEC appendix G): the key is held in a thread of
+# the main process, and what a page gets is an assertion made there. A
+# workspace crate; what it brings (argon2, zeroize, ring, which rustls
+# already uses) came into the tree with vy-cli's `id`.
+vy-id = { workspace = true, features = ["client"] }
 vy-render.workspace = true
 vy-runtime.workspace = true
 getrandom.workspace = true

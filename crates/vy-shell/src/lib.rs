@@ -10,6 +10,7 @@
 #![deny(missing_docs)]
 
 pub mod a11y;
+pub mod account;
 pub mod address;
 pub mod audio;
 pub mod chrome;
@@ -24,6 +25,7 @@ pub mod gl;
 pub mod grants;
 pub mod headless;
 pub mod history;
+pub mod identity;
 pub mod ipc;
 #[cfg(feature = "window")]
 pub mod keymap;
@@ -40,6 +42,9 @@ pub mod storage;
 pub mod tab;
 #[cfg(feature = "window")]
 pub mod window;
+
+#[cfg(test)]
+mod identity_tests;
 
 #[cfg(test)]
 mod tests {
@@ -262,6 +267,8 @@ mod tests {
             zoom: 1.0,
             find: false,
             devtools: false,
+            account: None,
+            panel: None,
         };
         crate::chrome::draw(&view, &mut text, &styles).0
     }
@@ -5713,6 +5720,7 @@ mod tests {
             scale: 1.0,
             clock_ms: 1_000,
             clipboard: None,
+            identity: crate::ipc::ID_OFF,
         };
         let mut script = vec![ToTab::Load(Box::new(load.clone()))];
         let mut clock = 1_000;

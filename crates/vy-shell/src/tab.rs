@@ -199,6 +199,34 @@ impl<T: IpcTransport> TabLoop<T> {
                     self.settle(r.map(|_| ()))?;
                 }
             }
+            ToTab::Identity { grant, tell } => {
+                if let Some(rt) = self.alive() {
+                    let grant = crate::ipc::id_grant(grant);
+                    if tell {
+                        let r = rt.set_identity(grant);
+                        self.settle(r.map(|_| ()))?;
+                    } else {
+                        rt.set_id_grant(grant);
+                    }
+                }
+            }
+            ToTab::IdSigned {
+                id,
+                code,
+                assertion,
+            } => {
+                if let Some(rt) = self.alive() {
+                    // An answer that says yes and carries nothing is the
+                    // runtime's to turn into a no (SPEC-G.2.3).
+                    let answer = if code == vy_abi::err::OK {
+                        Ok(&assertion[..])
+                    } else {
+                        Err(code)
+                    };
+                    let r = rt.id_signed(id, answer);
+                    self.settle(r.map(|_| ()))?;
+                }
+            }
             ToTab::FetchResponse { id, status, body } => {
                 if let Some(rt) = self.alive() {
                     let r = rt.fetch_complete(id, status, body);
@@ -311,9 +339,7 @@ impl<T: IpcTransport> TabLoop<T> {
             random: req.random,
             transport: Transport::External,
             navigation: true,
-            // The window's question and the identity itself are not in
-            // this client yet: a page that asks is told no (SPEC-G.2.2).
-            identity: vy_runtime::IdGrant::Off,
+            identity: crate::ipc::id_grant(req.identity),
             compile_cache: match code_cache {
                 None => CompileCache::Off,
                 Some(code) => CompileCache::Host { code },
@@ -556,6 +582,16 @@ impl<T: IpcTransport> TabLoop<T> {
         for on in rt.take_lock_requests() {
             out.push(ToShell::PointerLock(on));
         }
+        // What the page asked of identity (SPEC-G.2.2): this process has
+        // no key and makes no assertion (SPEC-G.2.5). The main process
+        // goes by the presses it delivered itself, so whether the runtime
+        // saw one is not passed on.
+        for asked in rt.take_id_requests() {
+            out.push(ToShell::IdRequest {
+                id: asked.id,
+                challenge: asked.challenge,
+            });
+        }
         // What the page asked of sound, in order (SPEC appendix F): this
         // process reaches no sound device (SPEC-F.2.9).
         for sound in rt.take_sounds() {
@@ -659,6 +695,7 @@ mod tests {
             scale: 1.0,
             clock_ms: 0,
             clipboard: None,
+            identity: crate::ipc::ID_OFF,
         }
     }
 

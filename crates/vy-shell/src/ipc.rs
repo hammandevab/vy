@@ -403,6 +403,30 @@ pub struct LoadRequest {
     pub clock_ms: i64,
     /// The shell's clipboard, if it has one (SPEC-5.2.12).
     pub clipboard: Option<Vec<u8>>,
+    /// What the page may ask of identity when it starts (SPEC-G.2.2):
+    /// [`ID_OFF`], [`ID_ASK`] or [`ID_ON`]. Decided here, in the main
+    /// process: the manifest asks for `identity` or not, and the user
+    /// has answered for the origin or not.
+    pub identity: u8,
+}
+
+/// `id_sign` is `E_DENIED`: the manifest does not ask for `identity`,
+/// the page is one nothing is granted, or the user has said no.
+pub const ID_OFF: u8 = 0;
+/// The page may ask, and the main process has to ask the user something
+/// before it can answer: a press is needed (SPEC-G.2.2).
+pub const ID_ASK: u8 = 1;
+/// The user has said yes for the origin and the client has an identity.
+pub const ID_ON: u8 = 2;
+
+/// The runtime's word for [`ID_OFF`], [`ID_ASK`] and [`ID_ON`]; anything
+/// else is off.
+pub fn id_grant(byte: u8) -> vy_runtime::IdGrant {
+    match byte {
+        ID_ASK => vy_runtime::IdGrant::Ask,
+        ID_ON => vy_runtime::IdGrant::On,
+        _ => vy_runtime::IdGrant::Off,
+    }
 }
 
 /// Messages from the main process to a tab process.
@@ -461,6 +485,28 @@ pub enum ToTab {
         cap: i32,
         /// True to grant.
         granted: bool,
+    },
+    /// What the page may ask of identity from now on (SPEC-G.2.2):
+    /// [`ID_OFF`], [`ID_ASK`] or [`ID_ON`]. With `tell`, the page is
+    /// told with `CAPABILITY` 7 that `identity` was granted or taken
+    /// back (SPEC-G.2.6); without, nothing is delivered: a no to the
+    /// question is no capability taken back.
+    Identity {
+        /// The grant.
+        grant: u8,
+        /// Deliver `CAPABILITY`.
+        tell: bool,
+    },
+    /// The answer to a [`ToShell::IdRequest`] (SPEC-G.2.3): the
+    /// assertion when `code` is 0, else a code of appendix A and no
+    /// bytes. The main process made it; this process has no key.
+    IdSigned {
+        /// The request.
+        id: i32,
+        /// 0, or `E_DENIED`, `E_NET`.
+        code: i32,
+        /// The assertion.
+        assertion: Vec<u8>,
     },
     /// The response to a [`ToShell::FetchRequest`] (SPEC-5.2.7).
     FetchResponse {
@@ -643,6 +689,18 @@ pub enum ToShell {
     /// after its own checks (SPEC-E.2.7) and answers a lock with
     /// `POINTER_LOCK`.
     PointerLock(bool),
+    /// The page asked for an assertion over `challenge` and its runtime
+    /// gave the request this id (SPEC-G.2.2). A request only: the main
+    /// process has the identity and decides, after its own checks
+    /// (SPEC-G.2.5), and answers with [`ToTab::IdSigned`]. Whether the
+    /// page had a press is not said here: the main process goes by the
+    /// presses it delivered itself.
+    IdRequest {
+        /// The request's id.
+        id: i32,
+        /// The question of the page's server.
+        challenge: Vec<u8>,
+    },
     /// Something the page asked of sound (SPEC appendix F): a sound it
     /// made, one it dropped, or a play. The runtime has held the page to
     /// its quotas; the main process tries each again before it takes it
@@ -691,6 +749,8 @@ const T_COPY_GESTURE: u8 = 13;
 const T_STOP_RECORDING: u8 = 14;
 const T_CODE_CACHE: u8 = 15;
 const T_SAVE_STORAGE: u8 = 16;
+const T_IDENTITY: u8 = 17;
+const T_ID_SIGNED: u8 = 18;
 
 const S_LOADED: u8 = 64;
 const S_FRAME: u8 = 65;
@@ -714,6 +774,11 @@ const S_MODEL: u8 = 82;
 const S_MODEL_DROP: u8 = 83;
 const S_POINTER_LOCK: u8 = 84;
 const S_SOUND: u8 = 85;
+const S_ID_REQUEST: u8 = 86;
+
+/// The most bytes of an assertion the main process hands a tab: a
+/// certificate with two names of at most 255 bytes, and its framing.
+pub const MAX_ASSERTION_BYTES: usize = 1024;
 
 fn put_random(w: &mut Writer, r: RandomSource) {
     match r {
@@ -826,6 +891,7 @@ impl ToTab {
                 w.f32(l.scale);
                 w.i64(l.clock_ms);
                 w.opt_bytes(l.clipboard.as_deref());
+                w.u8(l.identity);
                 w.finish()
             }
             Self::Tick { clock_ms } => {
@@ -875,6 +941,23 @@ impl ToTab {
                 let mut w = Writer::new(T_GRANT);
                 w.i32(*cap);
                 w.bool(*granted);
+                w.finish()
+            }
+            Self::Identity { grant, tell } => {
+                let mut w = Writer::new(T_IDENTITY);
+                w.u8(*grant);
+                w.bool(*tell);
+                w.finish()
+            }
+            Self::IdSigned {
+                id,
+                code,
+                assertion,
+            } => {
+                let mut w = Writer::new(T_ID_SIGNED);
+                w.i32(*id);
+                w.i32(*code);
+                w.bytes(assertion);
                 w.finish()
             }
             Self::FetchResponse { id, status, body } => {
@@ -951,6 +1034,7 @@ impl ToTab {
                 let scale = r.f32()?;
                 let clock_ms = r.i64()?;
                 let clipboard = r.opt_bytes()?.map(<[u8]>::to_vec);
+                let identity = r.u8()?;
                 Self::Load(Box::new(LoadRequest {
                     wasm,
                     sha256,
@@ -967,6 +1051,7 @@ impl ToTab {
                     scale,
                     clock_ms,
                     clipboard,
+                    identity,
                 }))
             }
             T_TICK => Self::Tick { clock_ms: r.i64()? },
@@ -994,6 +1079,15 @@ impl ToTab {
             T_GRANT => Self::Grant {
                 cap: r.i32()?,
                 granted: r.bool()?,
+            },
+            T_IDENTITY => Self::Identity {
+                grant: r.u8()?,
+                tell: r.bool()?,
+            },
+            T_ID_SIGNED => Self::IdSigned {
+                id: r.i32()?,
+                code: r.i32()?,
+                assertion: r.bytes_max(MAX_ASSERTION_BYTES, "assertion")?.to_vec(),
             },
             T_FETCH_RESPONSE => Self::FetchResponse {
                 id: r.i32()?,
@@ -1187,6 +1281,12 @@ impl ToShell {
             Self::PointerLock(on) => {
                 let mut w = Writer::new(S_POINTER_LOCK);
                 w.bool(*on);
+                w.finish()
+            }
+            Self::IdRequest { id, challenge } => {
+                let mut w = Writer::new(S_ID_REQUEST);
+                w.i32(*id);
+                w.bytes(challenge);
                 w.finish()
             }
             Self::Sound(sound) => {
@@ -1391,6 +1491,12 @@ impl ToShell {
             }),
             S_FOCUS => Self::Focus(if r.bool()? { Some(r.i32()?) } else { None }),
             S_POINTER_LOCK => Self::PointerLock(r.bool()?),
+            S_ID_REQUEST => Self::IdRequest {
+                id: r.i32()?,
+                challenge: r
+                    .bytes_max(vy_abi::id::MAX_CHALLENGE as usize, "challenge")?
+                    .to_vec(),
+            },
             S_SOUND => Self::Sound(match r.u8()? {
                 0 => vy_runtime::Sound::Sample {
                     id: r.u32()?,
@@ -1461,6 +1567,7 @@ mod tests {
             scale: 1.5,
             clock_ms: 123_456_789_012,
             clipboard: Some(b"urklipp".to_vec()),
+            identity: ID_ASK,
         }
     }
 
@@ -1470,6 +1577,7 @@ mod tests {
             ToTab::Load(Box::new(LoadRequest {
                 random: RandomSource::Xorshift(42),
                 clipboard: None,
+                identity: ID_OFF,
                 resources: vec![],
                 storage: vec![],
                 net_origins: vec![],
@@ -1500,6 +1608,24 @@ mod tests {
             ToTab::Grant {
                 cap: 3,
                 granted: true,
+            },
+            ToTab::Identity {
+                grant: ID_ON,
+                tell: true,
+            },
+            ToTab::Identity {
+                grant: ID_OFF,
+                tell: false,
+            },
+            ToTab::IdSigned {
+                id: 3,
+                code: 0,
+                assertion: vec![0xA5; MAX_ASSERTION_BYTES],
+            },
+            ToTab::IdSigned {
+                id: 4,
+                code: vy_abi::err::E_NET,
+                assertion: Vec::new(),
             },
             ToTab::FetchResponse {
                 id: 7,
@@ -1598,6 +1724,14 @@ mod tests {
             ToShell::Ime(None),
             ToShell::PointerLock(true),
             ToShell::PointerLock(false),
+            ToShell::IdRequest {
+                id: 3,
+                challenge: b"question-from-the-server".to_vec(),
+            },
+            ToShell::IdRequest {
+                id: i32::MAX,
+                challenge: vec![0xFF; vy_abi::id::MAX_CHALLENGE as usize],
+            },
             ToShell::Sound(vy_runtime::Sound::Sample {
                 id: 7,
                 rate: 22_050,
@@ -1677,8 +1811,8 @@ mod tests {
             assert!(ToTab::decode(&body).is_err(), "tags are disjoint: {m:?}");
             shell_tags.insert(body[0]);
         }
-        assert_eq!(tab_tags.len(), 16, "every ToTab variant is covered");
-        assert_eq!(shell_tags.len(), 22, "every ToShell variant is covered");
+        assert_eq!(tab_tags.len(), 18, "every ToTab variant is covered");
+        assert_eq!(shell_tags.len(), 23, "every ToShell variant is covered");
         assert!(tab_tags.is_disjoint(&shell_tags));
         // Over a byte stream: lengths first, little-endian.
         let mut pipe = Vec::new();

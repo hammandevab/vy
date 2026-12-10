@@ -14,8 +14,9 @@
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::Write;
 use std::path::Path;
-use vy_id::client::{self, Identity, Transport};
-use vy_proto::{NetClass, Options, Requester};
+use vy_id::client::{self, Identity};
+use vy_id::keep::Keep;
+use vy_shell::identity::Http;
 
 /// What `vy-cli id` is asked with.
 pub const USAGE: &str = "\
@@ -27,65 +28,6 @@ vy-cli id register <host> <name> --file <identity>   (the password: VY_ID_PASSWO
   vy-cli id assert <origin> <challenge hex> --file <identity>
   vy-cli id password --file <identity>                 (a new password, read as above)
   vy-cli id delete --file <identity>";
-
-/// The most bytes of an answer from a service.
-const ANSWER_MAX: u64 = 4096;
-
-/// A service over HTTPS, or over HTTP when it is this machine
-/// (SPEC-7.1.3).
-struct Http {
-    requester: Requester,
-    base: String,
-    class: NetClass,
-}
-
-impl Http {
-    fn to(host: &str) -> Http {
-        let name = host.rsplit_once(':').map_or(host, |(name, port)| {
-            if port.bytes().all(|b| b.is_ascii_digit()) {
-                name
-            } else {
-                host
-            }
-        });
-        let local = matches!(name, "localhost" | "127.0.0.1" | "[::1]");
-        Http {
-            // Nothing is cached: the directory is never made.
-            requester: Requester::new(&Options::new(std::env::temp_dir().join("vy-cli-id"))),
-            base: format!("{}://{host}", if local { "http" } else { "https" }),
-            class: if local {
-                NetClass::Loopback
-            } else {
-                NetClass::Public
-            },
-        }
-    }
-
-    fn ask(&self, method: &str, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-        self.requester
-            .request(
-                method,
-                &format!("{}{path}", self.base),
-                body,
-                self.class,
-                ANSWER_MAX,
-            )
-            .map_err(|e| e.to_string())
-    }
-}
-
-impl Transport for Http {
-    fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-        self.ask("POST", &format!("{}{verb}", vy_id::PREFIX), body)
-    }
-
-    fn key_file(&mut self) -> Result<String, String> {
-        match self.ask("GET", vy_id::WELL_KNOWN, b"")? {
-            (200, body) => String::from_utf8(body).map_err(|e| e.to_string()),
-            (status, _) => Err(format!("{} answered {status}", vy_id::WELL_KNOWN)),
-        }
-    }
-}
 
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -107,33 +49,22 @@ pub fn password_from_env_or_stdin() -> Result<String> {
 }
 
 fn load(file: &Path) -> Result<Identity> {
-    let bytes = std::fs::read(file).with_context(|| file.display().to_string())?;
-    Identity::from_bytes(&bytes).ok_or_else(|| anyhow!("{}: not an identity", file.display()))
+    match Keep::at(file).load() {
+        Ok(Some(identity)) => Ok(identity),
+        Ok(None) => bail!("{}: no such file", file.display()),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            bail!("{}: not an identity", file.display())
+        }
+        Err(e) => Err(e).with_context(|| file.display().to_string()),
+    }
 }
 
-/// Write the identity for its owner alone: the file is the account.
-/// Also when a file was there before, whoever could read that one.
+/// Write the identity for its owner alone: the file is the account
+/// (`vy_id::keep`, the same file a client with a window keeps).
 fn save(file: &Path, identity: &Identity) -> Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let write = || -> std::io::Result<()> {
-        let mut f = options.open(file)?;
-        // A file that was there keeps the mode it had: made the
-        // owner's alone before anything of the key is in it.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        }
-        f.set_len(0)?;
-        f.write_all(&identity.to_bytes())
-    };
-    write().with_context(|| file.display().to_string())
+    Keep::at(file)
+        .save(identity)
+        .with_context(|| file.display().to_string())
 }
 
 fn hex_bytes(text: &str) -> Option<Vec<u8>> {

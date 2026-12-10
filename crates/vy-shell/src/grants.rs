@@ -42,7 +42,7 @@ impl GrantStore {
             else {
                 continue;
             };
-            if parts.next().is_some() || vy_abi::cap::id(cap).is_none() {
+            if parts.next().is_some() || vy_abi::cap::id_any(cap).is_none() {
                 continue;
             }
             let allow = match decision {
@@ -91,6 +91,22 @@ impl GrantStore {
         self.save();
     }
 
+    /// The user's answer to whether pages of `scope` may know who they
+    /// are (SPEC-G.2.1), if they have given one. Kept with the other
+    /// decisions and apart from them: it is the answer to a question a
+    /// page's request raised, never something [`GrantStore::resolve`]
+    /// gives a page at its load.
+    pub fn identity(&self, scope: &str) -> Option<bool> {
+        self.decision(scope, IDENTITY)
+    }
+
+    /// Keep the user's answer about identity for `scope`.
+    pub fn set_identity(&mut self, scope: &str, allow: bool) {
+        self.decisions
+            .insert((scope.to_string(), IDENTITY.to_string()), allow);
+        self.save();
+    }
+
     /// Forget a decision, so the default policy applies again.
     pub fn clear(&mut self, origin: &str, cap: &str) {
         self.decisions
@@ -132,6 +148,10 @@ impl GrantStore {
             .collect()
     }
 }
+
+/// The capability a page asks for to be told who the user is
+/// (SPEC-8.2.5).
+pub const IDENTITY: &str = "identity";
 
 /// Where the answers about a page SPEC-7.4.7 covers are kept: its origin
 /// and the key its origin serves, which DNS does not confirm. Another
@@ -188,6 +208,20 @@ mod tests {
         );
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("identity"), "{text}");
+        assert_eq!(store.identity("vy://a.example"), None, "nobody was asked");
+
+        // The answer to the question a request raised is kept, for the
+        // origin it was given for, and is still nothing at a load.
+        store.set_identity("vy://a.example", true);
+        store.set_identity("vy://b.example", false);
+        let again = GrantStore::open(&path);
+        assert_eq!(again.identity("vy://a.example"), Some(true));
+        assert_eq!(again.identity("vy://b.example"), Some(false));
+        assert_eq!(again.identity("vy://c.example"), None);
+        assert_eq!(
+            at_load(&again),
+            [("clipboard", true, false), ("identity", false, false)]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
