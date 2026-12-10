@@ -382,7 +382,9 @@ impl ApplicationHandler<UserEvent> for App {
             .with_visible(false)
             .with_title("Vy")
             .with_inner_size(LogicalSize::new(1024.0, 720.0))
-            .with_min_inner_size(LogicalSize::new(320.0, 240.0));
+            // No narrower than a question about identity needs for
+            // its two lines (SPEC-11.3.8).
+            .with_min_inner_size(LogicalSize::new(crate::chrome::MIN_WINDOW_W, 240.0));
         let (window, gpu, no_gl) = match gpu::open(el, attributes) {
             Ok((w, g, why)) => (Rc::new(w), g, why),
             Err(e) => {

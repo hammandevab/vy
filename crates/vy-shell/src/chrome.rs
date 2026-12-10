@@ -4,10 +4,11 @@
 //! fallback, stopped). All of it is a display list rasterized by
 //! `vy-render` with the bundled faces, like a page; no toolkit. A page can
 //! never draw here: its own display list is rasterized into its own area
-//! and composited under the chrome's (see `compose`). The capability
-//! question is the one piece drawn over the page area instead of above
-//! it ([`draw_dialog`]): the page keeps its place, so a page cannot move
-//! what is under the user's pointer by making the shell ask.
+//! and composited under the chrome's (see `compose`). A question about
+//! a capability is drawn over the top of the page area ([`draw_dialog`])
+//! and one about identity over the address row, where no page draws
+//! (SPEC-G.2.5): either way the page keeps its place, so a page cannot
+//! move what is under the user's pointer by making the shell ask.
 //!
 //! Everything is laid out in logical pixels and depends only on the
 //! [`View`], so a screenshot of the same state is the same pixels
@@ -34,6 +35,9 @@ pub const TAB_W: f32 = 184.0;
 /// The room, in logical pixels, the address text keeps before the
 /// restricted marker gives up its reason (SPEC-7.4.3).
 pub const MIN_ADDRESS_ROOM: f32 = 200.0;
+/// The least width of the shell's window (SPEC-11.3.8): what the two
+/// lines of a question about identity need beside their answers.
+pub const MIN_WINDOW_W: f32 = 480.0;
 
 const CHROME_BG: u32 = 0xECEB_E7FF;
 const STRIP_BG: u32 = 0xDEDC_D6FF;
@@ -163,9 +167,8 @@ pub enum Ask<'a> {
     /// May the page know who the user is (SPEC-G.2.1)? Asked when the
     /// page first asks for an assertion. The question says what the site
     /// is told: the account's name, its number and that an ID service
-    /// vouches for it. It stands right under the address field, which
-    /// shows which site asks; the wordings a wide window has room for
-    /// name the site and the service too.
+    /// vouches for it. It stands in the shell's own row, over the
+    /// address, so every wording of it names the site.
     Identity {
         /// The site that asks: the page's host.
         host: &'a str,
@@ -288,6 +291,9 @@ impl Ask<'_> {
                 ),
                 format!("Den får: namn ({name}), kontonummer, ID-tjänst."),
                 format!("Namn ({name}), konto, ID-tjänst."),
+                // What the site is told, without the name itself: for
+                // the longest name in the narrowest window.
+                "Namn, kontonummer, ID-tjänst.".to_string(),
             ],
             _ => vec![
                 "Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej."
@@ -311,9 +317,9 @@ impl Ask<'_> {
 
 /// An address as its field shows it while nobody edits it, in `room`:
 /// whole when it has room; else its host before anything of its path;
-/// else the host by its end, which is the part that says whose the site
-/// is (review 0069:5). Cut from the start, a long name would show the
-/// part anybody can choose.
+/// else the host by its end ([`host_tail`]), which is the part that says
+/// whose the site is (review 0069:5). Cut from the start, a long name
+/// would show the part anybody can choose.
 fn address_shown(text: &mut TextEngine, style: u16, address: &str, room: f32) -> String {
     let mut fits = |s: &str| text.measure(style, 0.0, s).map_or(0.0, |m| m.w) <= room;
     let Some(rest) = address.strip_prefix("vy://").filter(|_| !fits(address)) else {
@@ -324,23 +330,45 @@ fn address_shown(text: &mut TextEngine, style: u16, address: &str, room: f32) ->
     if fits(&cut) {
         return cut;
     }
-    (4..host.chars().count())
-        .rev()
-        .map(|most| format!("vy://{}", host_tail(host, most)))
+    // The host by its end, and with no room for that, without "vy://".
+    let ends = |lead: &'static str| {
+        (8..host.chars().count())
+            .rev()
+            .map(move |most| format!("{lead}{}", host_tail(host, most)))
+    };
+    ends("vy://")
+        .chain(ends(""))
         .find(|s| fits(s))
-        .unwrap_or_else(|| address.to_string())
+        .unwrap_or_else(|| host_tail(host, 8))
 }
 
-/// A site's host as a question names it: whole, or its last `most`
-/// characters after "…". The end of a host is what says whose it is, so
-/// that is the part a long name keeps (review 0069:5).
+/// A site's host as a question names it, in at most `most` characters:
+/// whole, or "…" and its end from a dot on, at least its last two
+/// labels. The end of a host says whose it is (review 0069:5), and only
+/// whole labels do: cut inside one, `xxxxbank.test` would read as a
+/// site of `bank.test` (review 0070:2). When the last two labels have no
+/// room, the last but one is shown by its start: `xxxx….test`.
 pub fn host_tail(host: &str, most: usize) -> String {
-    let count = host.chars().count();
-    if count <= most {
+    let len = |s: &str| s.chars().count();
+    if len(host) <= most {
         return host.to_string();
     }
-    let tail: String = host.chars().skip(count - (most - 1)).collect();
-    format!("…{tail}")
+    let mut ends = host.match_indices('.').map(|(at, _)| &host[at..]);
+    if let Some(end) = ends.find(|e| len(e) < most && e.matches('.').count() > 1) {
+        return format!("…{end}");
+    }
+    let start = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    let Some((rest, last)) = host.rsplit_once('.') else {
+        return format!("{}…", start(host, most.saturating_sub(1)));
+    };
+    let (lead, label) = match rest.rsplit_once('.') {
+        Some((_, label)) => ("….", label),
+        None => ("", rest),
+    };
+    match most.checked_sub(len(lead) + len(last) + 3) {
+        Some(n) => format!("{lead}{}….{last}", start(label, n + 1)),
+        None => format!("{}…", start(host, most.saturating_sub(1))),
+    }
 }
 
 /// The marker of a page whose 3D world is left out for want of a GPU
@@ -410,8 +438,9 @@ pub struct View<'a> {
     pub loading: bool,
     /// Capabilities requested by the page: name and whether granted (SPEC-9.2.1).
     pub badges: &'a [(&'static str, bool)],
-    /// What the user is being asked: about a capability (SPEC-8.2.3), or
-    /// whether to clear the page's storage.
+    /// What the user is being asked: about a capability (SPEC-8.2.3),
+    /// whether to clear the page's storage, or who they are to a page
+    /// (SPEC-G.2.1).
     pub ask: Option<Ask<'a>>,
     /// The page area's content.
     pub page: PageView<'a>,
@@ -704,6 +733,9 @@ pub struct Layout {
     pub address: Rect,
     /// Where the address text starts and its style, for caret placement.
     pub address_text_x: f32,
+    /// How far a field with the keys has moved its text to the left to
+    /// keep the caret in it.
+    pub address_shift: f32,
     /// Capability badges: name and rectangle; a click revokes or re-grants.
     pub badges: Vec<(&'static str, Rect)>,
     /// The "mouse is locked" marker, while it shows (SPEC-E.2.5).
@@ -711,8 +743,9 @@ pub struct Layout {
     /// The marker of a page that sounds, while it shows (SPEC-F.2.8): a
     /// click silences the tab or lets it sound again.
     pub sound: Option<Rect>,
-    /// The question ([`Ask`]), over the top of the page area: what is
-    /// under it is the shell's, not the page's.
+    /// The question ([`Ask`]): over the top of the page area, or over
+    /// the address row when it is about identity ([`Ask::in_row`]). What
+    /// is under it is the shell's, not the page's.
     pub dialog: Option<Rect>,
     /// The answer that does it: "Tillåt" in a capability question,
     /// "Rensa" in the question about the page's storage.
@@ -954,13 +987,56 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     layout.forward = button(&mut dl, text, 42.0, "›", view.can_forward);
     layout.reload = button(&mut dl, text, 76.0, "↻", true);
 
+    // What the markers that always stand in the field take of it; the
+    // account button and the capability badges give way to them and to
+    // the address (review 0070:5).
+    let pill_w = |text: &mut TextEngine, style: u16, label: &str| {
+        text.measure(style, 0.0, label).unwrap_or_default().w + 14.0 + 4.0
+    };
+    let mut fixed = 0.0;
+    if view.close_again {
+        fixed += pill_w(text, styles.small_badge, CLOSE_AGAIN);
+    }
+    if view.locked {
+        fixed += pill_w(text, styles.small_badge, LOCKED);
+    }
+    if let Some(silenced) = view.sound {
+        let label = if silenced { SILENCED } else { SOUNDS };
+        fixed += pill_w(text, styles.small_badge, label);
+    }
+    if view.zoom != 1.0 {
+        let zoom = format!("{} %", (view.zoom * 100.0).round() as i32);
+        fixed += pill_w(text, styles.small_muted, &zoom);
+    }
+    if let Some(sandbox) = view.sandbox {
+        fixed += pill_w(text, styles.small_restricted, sandbox);
+    }
+    if view.inaccessible {
+        fixed += pill_w(text, styles.small_muted, "otillgänglig");
+    }
+    if view.needs_gpu {
+        fixed += pill_w(text, styles.small_restricted, NEEDS_GPU);
+    }
     // The account button stands right of the address field, outside it:
     // a marker in the field says something of the page, and this is the
     // client's own.
     let account_w = view.account.map_or(0.0, |label| {
-        let wide = text.measure(styles.small, 0.0, label).unwrap_or_default().w + 20.0;
-        // Never so wide that the address has no room.
-        wide.min((w - 122.0 - MIN_ADDRESS_ROOM).max(0.0))
+        // As wide lit as not: lit, its words are bold (review 0070:8).
+        let wide = [styles.small, styles.small_white]
+            .map(|style| text.measure(style, 0.0, label).unwrap_or_default().w)
+            .into_iter()
+            .fold(0.0, f32::max)
+            + 20.0;
+        // Never so wide that the address has no room. While its panel
+        // is open the button comes first: it is the sign in the row
+        // that the panel is the shell's (review 0070:7).
+        let address = if view.panel.is_some() {
+            40.0
+        } else {
+            MIN_ADDRESS_ROOM
+        };
+        let most = (w - 128.0 - address - fixed).max(56.0);
+        wide.min(most).min((w - 162.0).max(0.0))
     });
     let account_gap = if account_w > 0.0 { 6.0 } else { 0.0 };
     let field = Rect::new(
@@ -980,7 +1056,13 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             None => (BUTTON_PLAIN, styles.small),
         };
         let _ = dl.rect(r.x, r.y, r.w, r.h, 6.0, ground);
-        let label = fit(text, style, label, r.w - 12.0);
+        // With no room for its words it says what it is.
+        let cut = fit(text, style, label, r.w - 12.0);
+        let label = if r.w < 100.0 && cut != label {
+            "Vy-ID".to_string()
+        } else {
+            cut
+        };
         centred_both(&mut dl, text, style, r, &label);
         layout.account = Some(r);
     }
@@ -1002,33 +1084,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             return alone;
         };
         let long = format!("{alone}: {why}");
-        let pill_w = |text: &mut TextEngine, style: u16, label: &str| {
-            text.measure(style, 0.0, label).unwrap_or_default().w + 14.0 + 4.0
-        };
-        let mut others = 0.0;
-        if view.close_again {
-            others += pill_w(text, styles.small_badge, CLOSE_AGAIN);
-        }
-        if view.locked {
-            others += pill_w(text, styles.small_badge, LOCKED);
-        }
-        if let Some(silenced) = view.sound {
-            let label = if silenced { SILENCED } else { SOUNDS };
-            others += pill_w(text, styles.small_badge, label);
-        }
-        if view.zoom != 1.0 {
-            let zoom = format!("{} %", (view.zoom * 100.0).round() as i32);
-            others += pill_w(text, styles.small_muted, &zoom);
-        }
-        if let Some(sandbox) = view.sandbox {
-            others += pill_w(text, styles.small_restricted, sandbox);
-        }
-        if view.inaccessible {
-            others += pill_w(text, styles.small_muted, "otillgänglig");
-        }
-        if view.needs_gpu {
-            others += pill_w(text, styles.small_restricted, NEEDS_GPU);
-        }
+        let mut others = fixed;
         for (name, granted) in view.badges {
             let style = if *granted {
                 styles.small_badge
@@ -1104,17 +1160,54 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             NEEDS_GPU,
         );
     }
-    for (name, granted) in view.badges.iter().rev() {
-        let r = if *granted {
-            mark(&mut dl, text, styles.small_badge, BADGE_BG, name)
+    // The address keeps the room it needs to say whose the site is,
+    // whatever a page asks for: the badges that would take it fold into
+    // a count (review 0070:5).
+    let text_x = field.x + 10.0;
+    let keep = if view.address.focused() {
+        MIN_ADDRESS_ROOM
+    } else {
+        let style = styles.address;
+        let least = address_shown(text, style, view.address.text(), MIN_ADDRESS_ROOM);
+        let wide = text.measure(style, 0.0, &least).map_or(0.0, |m| m.w);
+        wide.min(MIN_ADDRESS_ROOM)
+    };
+    let pill_y = field.y + 5.0;
+    let mut folded = 0;
+    for (i, (name, granted)) in view.badges.iter().enumerate().rev() {
+        let (style, bg) = if *granted {
+            (styles.small_badge, BADGE_BG)
         } else {
-            mark(&mut dl, text, styles.small_muted, BADGE_OFF_BG, name)
+            (styles.small_muted, BADGE_OFF_BG)
         };
+        let pw = text.measure(style, 0.0, name).unwrap_or_default().w + 14.0;
+        // Room for the count too, while a badge is left to fold.
+        let count = if i > 0 { 34.0 } else { 0.0 };
+        if right - pw - 8.0 - count - text_x < keep {
+            folded = i + 1;
+            break;
+        }
+        let r = pill(&mut dl, text, style, bg, (right - pw, pill_y, 20.0), name);
+        right -= pw + 4.0;
         layout.badges.push((name, r));
+    }
+    if folded > 0 {
+        let (style, label) = (styles.small_muted, format!("+{folded}"));
+        let pw = text.measure(style, 0.0, &label).unwrap_or_default().w + 14.0;
+        if right - pw - 8.0 - text_x >= keep {
+            pill(
+                &mut dl,
+                text,
+                style,
+                BADGE_OFF_BG,
+                (right - pw, pill_y, 20.0),
+                &label,
+            );
+            right -= pw + 4.0;
+        }
     }
     layout.badges.reverse();
     // The address text, clipped to the room left of the markers.
-    let text_x = field.x + 10.0;
     layout.address_text_x = text_x;
     let room = (right - 4.0 - text_x).max(0.0);
     let _ = dl.clip_push(text_x, field.y + 1.0, room, field.h - 2.0, 0.0);
@@ -1128,6 +1221,18 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     };
     let line_h = 14.0 * vy_render::text::LINE_HEIGHT_FACTOR;
     let text_y = field.y + (field.h - line_h) / 2.0;
+    // A field with the keys follows its caret: the end of a long
+    // address can be seen there, not only its start (review 0070:3).
+    let caret_x = text
+        .caret(style, shown, view.address.caret())
+        .map_or(0.0, |c| c.0);
+    let shift = if view.address.focused() {
+        (caret_x + 2.0 - room).max(0.0)
+    } else {
+        0.0
+    };
+    layout.address_shift = shift;
+    let text_x = text_x - shift;
     if view.address.focused() {
         if let Some((a, b)) = view.address.selection() {
             let x0 = text.caret(style, shown, a).map_or(0.0, |c| c.0);
@@ -1150,10 +1255,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         let _ = dl.text(text_x, text_y, 0.0, style, shown.as_bytes());
     }
     if view.address.focused() {
-        let cx = text
-            .caret(style, shown, view.address.caret())
-            .map_or(0.0, |c| c.0);
-        let _ = dl.rect(text_x + cx, text_y + 1.0, 1.0, line_h - 2.0, 0.0, INK);
+        let _ = dl.rect(text_x + caret_x, text_y + 1.0, 1.0, line_h - 2.0, 0.0, INK);
     }
     let _ = dl.clip_pop();
 
@@ -1223,16 +1325,16 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         layout.find_close = Some(at(parts.4));
     }
 
-    // The account panel lies over the top right of the page area, under
-    // the find bar if it is there; its pixels come from `draw_panel`.
+    // The account panel lies over the top right of the page area; its
+    // pixels come from `draw_panel`.
     if let Some(form) = view.panel {
         let pw = PANEL_W.min(page.w - 16.0).max(200.0);
         let ph = if form { PANEL_FORM_H } else { PANEL_WHO_H };
-        // Right under the shell's row (or the find bar), whatever a page
-        // is asked about: the panel does not move under the pointer when
-        // a question comes or goes (review 0069:2), and it lies over a
-        // question about the page, which waits until the panel is closed.
-        let top = layout.find.map_or(page.y, |f| f.bottom()) + 8.0;
+        // Right under the shell's row, whatever else is there: the
+        // panel does not move under the pointer when a question or the
+        // find bar comes or goes (review 0069:2, 0070:6). It lies over
+        // both; the shell closes the find bar when it opens the panel.
+        let top = page.y + 8.0;
         let panel = Rect::new(page.right() - pw - 8.0, top, pw, ph);
         let parts = panel_parts(pw, form);
         let at = |r: Rect| {
@@ -2108,7 +2210,6 @@ mod tests {
                     lower.contains("namn") && lower.contains("konto") && lower.contains("tjänst"),
                     "{w}"
                 );
-                assert!(w.contains("ada"), "{w}");
             }
             assert_eq!(ask.answers(), ("Tillåt", "Neka"));
             for width in [1280.0, 800.0, 480.0] {
@@ -2118,19 +2219,63 @@ mod tests {
         }
     }
 
-    /// SPEC-G.2.1: a site with a long name is named by the end of it,
-    /// which is the part that says whose the site is, in every wording
-    /// of the line that says who asks, for both questions and at every
-    /// width (review 0069:5).
+    /// SPEC-11.3.8: the window is no narrower than the question about
+    /// identity needs. In the narrowest, both its lines are whole
+    /// wordings (`row_shown`), for the longest name of a site, the
+    /// longest name of an account and a publisher that is not confirmed;
+    /// the first names the site and says that the publisher is not
+    /// confirmed (review 0070:4).
+    #[test]
+    fn spec_11_3_8_the_narrowest_window_has_room_for_the_question() {
+        let mut text = TextEngine::new();
+        let styles = Styles::register(&mut text);
+        assert_eq!(MIN_WINDOW_W, 480.0);
+        let host = format!("spel.example.{}.annan.test", "a".repeat(56));
+        for name in ["ada", "abcdefghijklmnopqrst"] {
+            let ask = Ask::Identity {
+                host: &host,
+                name,
+                service: "id.exempel.test",
+                unconfirmed: true,
+            };
+            let shown = row_shown(&mut text, &styles, &ask, MIN_WINDOW_W);
+            assert!(
+                shown[0].starts_with("Obekräftad: ….annan.test"),
+                "{shown:?}"
+            );
+        }
+    }
+
+    /// SPEC-G.2.1, SPEC-11.3.8: a site with a long name is named by
+    /// the end of it, which is the part that says whose the site is, in
+    /// every wording of the line that says who asks, for both questions
+    /// and at every width (review 0069:5). The end is whole labels: cut
+    /// inside one, a name would read as a site of another's (review
+    /// 0070:2). A label too long for the row is shown by its start.
     #[test]
     fn spec_g_2_1_a_long_name_is_named_by_its_end() {
         let mut text = TextEngine::new();
         let styles = Styles::register(&mut text);
         assert_eq!(host_tail("spel.example", 24), "spel.example");
         let host = format!("spel.example.{}.annan.test", "a".repeat(56));
-        let tail = host_tail(&host, 24);
-        assert_eq!(tail.chars().count(), 24);
-        assert!(tail.starts_with('…') && tail.ends_with(".annan.test"));
+        for most in [12, 24, 48] {
+            assert_eq!(host_tail(&host, most), "….annan.test");
+        }
+        let bank = "bank.example.attacker.test";
+        assert_eq!(host_tail(bank, 24), "….example.attacker.test");
+        assert_eq!(host_tail(bank, 16), "….attacker.test");
+        assert_eq!(host_tail(bank, 12), "….atta….test");
+        let long = format!("{}storbanken.test", "x".repeat(20));
+        assert_eq!(host_tail(&long, 16), "xxxxxxxxxx….test");
+        assert_eq!(host_tail("127.0.0.1:20555", 12), "….0.1:20555");
+        assert_eq!(host_tail("enlångvärdutanpunkt", 8), "enlångv…");
+        for most in 8..40 {
+            for host in [host.as_str(), bank, long.as_str()] {
+                let tail = host_tail(host, most);
+                assert!(tail.chars().count() <= most, "{most}: {tail}");
+                assert!(!tail.contains("…storbanken"), "{tail}");
+            }
+        }
         for unconfirmed in [false, true] {
             let asks = [
                 Ask::Identity {
@@ -2269,16 +2414,18 @@ mod tests {
         v.account = Some(ACCOUNT_NOBODY);
         let (list, _) = draw(&v, &mut text, &styles);
         assert!(drawn_texts(&list).contains(&ACCOUNT_NOBODY.to_string()));
-        // A window too narrow for it keeps its address field.
+        // With no room for its words the button says what it is: it is
+        // the sign of the shell's panel in the row (review 0070:7).
         v.width = 300.0;
-        let (_, narrow) = draw(&v, &mut text, &styles);
-        assert_eq!(narrow.account, None);
+        let (list, narrow) = draw(&v, &mut text, &styles);
+        assert!(narrow.account.is_some_and(|r| r.right() <= 296.0));
+        assert!(drawn_texts(&list).contains(&"Vy-ID".to_string()));
         v.width = 800.0;
         v.account = None;
         let (again, _) = draw(&v, &mut text, &styles);
         assert_eq!(again, plain_list, "no identity: the chrome as before");
 
-        // The panel: over the page, under a question and the find bar.
+        // The panel: over the page, right under the row.
         for (form, ask, find) in [
             (true, false, false),
             (false, false, false),
@@ -2292,14 +2439,9 @@ mod tests {
             let page = layout.page;
             assert!(panel.x >= page.x && panel.right() <= page.right());
             assert!(panel.y >= page.y && panel.bottom() <= page.bottom());
-            // In the same place whether a question is asked or not,
-            // while the find bar is not in the way.
-            if !find {
-                assert_eq!(panel.y, page.y + 8.0);
-            }
-            if find {
-                assert!(panel.y >= layout.find.unwrap().bottom());
-            }
+            // In the same place whether a question is asked or not and
+            // whether the find bar is there or not (review 0070:6).
+            assert_eq!(panel.y, page.y + 8.0);
             let parts = layout.panel_parts;
             let mut inside = vec![parts.close];
             if form {
