@@ -1,0 +1,10 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 24, "y": 24, "w": 560, "h": 269.25, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 44, "w": 520, "h": 35, "text": "Intyg"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 91, "w": 520, "h": 56.25, "text": "Den här sidan ber klienten intyga vem du är. Klienten frågar dig först, och sidan får aldrig din nyckel eller ditt lösenord: bara ett intyg som gäller för just den här sajten."},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 167.25, "w": 200, "h": 40, "text": "Visa vem jag är"},
+    {"id": 4, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 227.25, "w": 520, "h": 21.25, "text": "Sidan vet inte vem du är"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 254.5, "w": 520, "h": 18.75, "text": "Tryck på knappen, så frågar klienten om sidan får veta det."}
+  ]
+}

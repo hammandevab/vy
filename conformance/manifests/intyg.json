@@ -1,0 +1,11 @@
+{
+  "abi": "1.4",
+  "name": "Intyg",
+  "summary": "Referensmodul 14: id_sign (ABI 1.4). En knapp ber klienten intyga vem användaren är; klienten frågar användaren först, och sidan visar vad intyget säger och att ingenting i det är prövat här.",
+  "lang": "sv",
+  "memory_max": 64,
+  "published": "2026-12-10",
+  "capabilities": {"identity": {}},
+  "fallback": "# Intyg\n\nSidan ber klienten intyga vem du är med `id_sign`, som kom med ABI 1.4. Den kräver en Vy-klient som har den.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/intyg"
+}

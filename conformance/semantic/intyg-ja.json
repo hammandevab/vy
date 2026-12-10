@@ -1,0 +1,15 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 24, "y": 24, "w": 560, "h": 441, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 44, "w": 520, "h": 35, "text": "Intyg"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 91, "w": 520, "h": 56.25, "text": "Den här sidan ber klienten intyga vem du är. Klienten frågar dig först, och sidan får aldrig din nyckel eller ditt lösenord: bara ett intyg som gäller för just den här sajten."},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 167.25, "w": 200, "h": 40, "text": "Visa vem jag är"},
+    {"id": 4, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 227.25, "w": 520, "h": 21.25, "text": "Klienten intygar"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 254.5, "w": 520, "h": 18.75, "text": "Intyget är 223 byte och gäller bara här."},
+    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 285.25, "w": 520, "h": 18.75, "text": "Namn: ada"},
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 310, "w": 520, "h": 18.75, "text": "Konto: 0123 4567 89ab cdef …"},
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 334.75, "w": 520, "h": 18.75, "text": "ID-tjänst: id.exempel.test"},
+    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 359.5, "w": 520, "h": 18.75, "text": "Styrkt med: namn och lösenord"},
+    {"id": 10, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 396.25, "w": 520, "h": 48.75, "text": "Sidan kan läsa intyget men inte pröva det. Det gör sidans server, som också ställer frågan som intyget svarar på. Den här sidan har ingen server: frågan är slumpad här, och ingenting ovan är prövat."}
+  ]
+}

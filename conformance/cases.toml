@@ -32,6 +32,13 @@
 # noden under pekaren först; ett scriptat focus sätter värdens fokus direkt. Modulen följer
 # värdens fokus och kan inte begära det; en fokuserad nod som inte registreras i en frame
 # förlorar fokus (SPEC-10.3.2).
+# `identity = {name, account, key, service, service_key, issued, expires, origin, answer}` är vem
+# användaren är för en sida vars manifest begär `identity` (SPEC-G.2.8): kontots namn och nummer
+# (16 byte i hexadecimal), identitetens nyckel och tjänstens nyckel som frön (32 byte i
+# hexadecimal; fallet är sin egen tjänst, och nycklarna finns bara här), tjänstens värd,
+# certifikatets tider i sekunder sedan 1970, den origin sidan räknas som hämtad från, och
+# användarens svar på frågan, "yes" eller "no". Utan `identity` finns ingen att fråga om, och
+# en begäran får `E_DENIED`.
 
 [[case]]
 name = "hello-800x600@1"
@@ -5483,4 +5490,73 @@ events = [
   {kind = "fetch_done", after_frames = 50},         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
   {kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)
+]
+
+# intyg: referensmodul 14 (modules/intyg) – id_sign, ABI 1.4 (SPEC bilaga G). En knapp ber
+# klienten intyga vem användaren är. Fallen är sin egen ID-tjänst: nycklarna nedan är påhittade
+# och finns bara här.
+
+[[case]]
+name = "intyg-800x600@1"
+module = "intyg"
+width = 800
+height = 600
+scale = 1
+semantic = "intyg"
+
+[[case]]
+name = "intyg-800x600@1-ja"
+module = "intyg"
+width = 800
+height = 600
+scale = 1
+semantic = "intyg-ja"
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "id.exempel.test", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://exempel.test", answer = "yes"}
+events = [
+  {kind = "pointer_down", x = 140, y = 187},  # knappen: klienten frågar, användaren svarar ja, intyget kommer
+]
+
+[[case]]
+name = "intyg-800x600@1-nej"
+module = "intyg"
+width = 800
+height = 600
+scale = 1
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "id.exempel.test", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://exempel.test", answer = "no"}
+events = [
+  {kind = "pointer_down", x = 140, y = 187},  # användaren svarar nej: inget intyg
+]
+
+[[case]]
+name = "intyg-800x600@1-nej-igen"
+module = "intyg"
+width = 800
+height = 600
+scale = 1
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "id.exempel.test", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://exempel.test", answer = "no"}
+events = [
+  {kind = "pointer_down", x = 140, y = 187},
+  {kind = "pointer_up", x = 140, y = 187},
+  {kind = "pointer_down", x = 140, y = 187},  # efter ett nej frågas användaren inte igen: id_sign ger E_DENIED
+]
+
+[[case]]
+name = "intyg-800x600@1-ingen"
+module = "intyg"
+width = 800
+height = 600
+scale = 1
+events = [
+  {kind = "pointer_down", x = 140, y = 187},  # ingen identitet i fallet: ingen att fråga om
+]
+
+[[case]]
+name = "intyg-400x700@2-ja"
+module = "intyg"
+width = 400
+height = 700
+scale = 2
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "id.exempel.test", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://exempel.test", answer = "yes"}
+events = [
+  {kind = "pointer_down", x = 140, y = 225},
 ]
