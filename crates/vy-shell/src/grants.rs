@@ -93,6 +93,24 @@ impl GrantStore {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
+        // The file names the account of each yes about identity: it is
+        // the user's alone where the system has such a thing for a file
+        // (review 0069).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let opened = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(path);
+            if let Ok(mut file) = opened {
+                let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+                let _ = std::io::Write::write_all(&mut file, text.as_bytes());
+            }
+        }
+        #[cfg(not(unix))]
         let _ = std::fs::write(path, text);
     }
 
@@ -300,6 +318,12 @@ mod tests {
             at_load(&again),
             [("clipboard", true, false), ("identity", false, false)]
         );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "the file names an account");
+        }
         // A yes whose line names no account, as somebody might write
         // one by hand, is no answer.
         let text = std::fs::read_to_string(&path).unwrap();

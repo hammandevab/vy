@@ -19,7 +19,7 @@ echo   2. Under adressfältet frågar Vy om du vill logga in. Välj "Logga in".
 echo   3. En ruta öppnas till höger. ID-tjänsten är redan ifylld
 echo      (127.0.0.1:%PORT%, den lilla servern). Skriv ett namn, 3-20 tecken:
 echo      små bokstäver a-z, siffror och _, med en bokstav först.
-echo      Skriv ett lösenord och välj "Skapa konto".
+echo      Skriv ett lösenord på minst tio tecken och välj "Skapa konto".
 echo   4. Vy frågar om sidan får veta vem du är. Välj "Tillåt".
 echo   5. Sidan visar ditt namn och kontonummer.
 echo.
@@ -60,6 +60,10 @@ call :starta
 ping -n 3 127.0.0.1 >nul
 
 :uppe
+rem Klienten fyller bara i den ID-tjänst du själv har valt, aldrig sajtens
+rem egen. Här väljer den här filen åt dig: den lilla servern. Efter en
+rem inloggning minns klienten tjänsten själv.
+set "VY_ID_SERVICE=127.0.0.1:%PORT%"
 rem VY_PROV_ARGS är tom när du dubbelklickar. Arbetsflödet som bygger
 rem provbygget sätter den, så att klienten tar en bild och avslutar i
 rem stället för att öppna ett fönster.

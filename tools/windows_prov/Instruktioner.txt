@@ -222,10 +222,12 @@ finns bara på din dator.
 2. Under adressfältet står nu en gul rad: sidan vill veta vem du är, och du
    är inte inloggad. Välj "Logga in". ("Nej" går också: då får sidan ett
    nej och frågar inte mer.)
-3. En ruta öppnas till höger, över sidan. ID-tjänsten är redan ifylld.
-   Skriv ett namn (3-20 tecken: små bokstäver a-z, siffror och _, med en
-   bokstav först) och ett lösenord, och välj "Skapa konto". Det tar någon
-   sekund.
+3. En ruta öppnas till höger, över sidan. ID-tjänsten är redan ifylld
+   (filen du startade valde den lilla servern åt dig). Skriv ett namn
+   (3-20 tecken: små bokstäver a-z, siffror och _, med en bokstav först)
+   och ett lösenord på minst tio tecken, och välj "Skapa konto". Det tar
+   någon sekund. Medan rutan är öppen får sidan inga tangenter och inga
+   klick: stäng rutan med "Avbryt" om du vill tillbaka till sidan.
 4. Nu frågar Vy om sidan får veta vem du är, och säger vad den får: ditt
    namn, ditt kontonummer och din ID-tjänst. Välj "Tillåt".
 5. Sidan visar ditt namn och kontonummer. I adressfältet lyser "identity".
@@ -243,8 +245,11 @@ Prova gärna också:
 
 Det jag vill veta:
 - Förstod du frågorna, och var det tydligt vad sidan fick veta?
-- Kändes det säkert att skriva lösenordet i rutan? Den öppnas bara från
-  Vys egen rad, aldrig av en sida.
+- Kändes det säkert att skriva lösenordet i rutan? En sak ska du veta:
+  den gula raden och rutan ligger över sidans övre del, och en sida kan
+  rita något som liknar dem. Det enda en sida inte kan rita på är Vys
+  egen rad överst, med adressen och knappen "Vy-ID". Jag kommer att
+  flytta frågan dit. Säg gärna vad du tycker om det.
 - Något som såg konstigt ut, eller hamnade fel i ett smalt fönster.
 
 Logga ut när du har provat klart. Kontot finns bara i mappen vy-id-konton

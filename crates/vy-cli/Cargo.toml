@@ -40,3 +40,6 @@ serde_json.workspace = true
 vy-publish.workspace = true
 vy-serve.workspace = true
 wat.workspace = true
+# The ID service in the process that the shell's identity tests log in to
+# (identity_tests.rs).
+vy-id = { workspace = true, features = ["client", "test-world"] }

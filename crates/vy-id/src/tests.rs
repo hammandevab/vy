@@ -1348,7 +1348,7 @@ fn an_assertion_is_made_with_a_certificate_in_its_time() {
     // Days left: nobody is asked.
     let mut silent = Silent { asked: 0 };
     let at = made + week - RENEW_AHEAD_S - 1;
-    let got = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", at)
+    let got = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", at, true)
         .unwrap()
         .unwrap();
     assert!(!got.renewed);
@@ -1357,7 +1357,7 @@ fn an_assertion_is_made_with_a_certificate_in_its_time() {
 
     // The last day, and the service is silent: the old one still holds.
     let at = made + week - RENEW_AHEAD_S;
-    let got = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", at)
+    let got = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", at, true)
         .unwrap()
         .unwrap();
     assert!(!got.renewed && silent.asked > 0);
@@ -1365,7 +1365,7 @@ fn an_assertion_is_made_with_a_certificate_in_its_time() {
     // The last day, and the service answers: a new certificate.
     let mut t = Direct::new(&mut s);
     t.now = at * 1000;
-    let got = assertion_now(&mut t, &mut ada, ORIGIN, b"q", at)
+    let got = assertion_now(&mut t, &mut ada, ORIGIN, b"q", at, true)
         .unwrap()
         .unwrap();
     assert!(got.renewed);
@@ -1378,7 +1378,7 @@ fn an_assertion_is_made_with_a_certificate_in_its_time() {
     let gone = at + week;
     let before = ada.to_bytes();
     let mut silent = Silent { asked: 0 };
-    let why = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", gone).unwrap_err();
+    let why = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", gone, true).unwrap_err();
     assert!(matches!(why, Failure::Network(_)), "{why:?}");
     assert_eq!(ada.to_bytes(), before);
     assert_eq!(
@@ -1389,7 +1389,7 @@ fn an_assertion_is_made_with_a_certificate_in_its_time() {
     // Run out, and the service answers: renewed without a password.
     let mut t = Direct::new(&mut s);
     t.now = gone * 1000;
-    let got = assertion_now(&mut t, &mut ada, ORIGIN, b"q", gone)
+    let got = assertion_now(&mut t, &mut ada, ORIGIN, b"q", gone, true)
         .unwrap()
         .unwrap();
     assert!(got.renewed);
@@ -1399,7 +1399,7 @@ fn an_assertion_is_made_with_a_certificate_in_its_time() {
     // What no identity signs is nothing, and not a failure of the service.
     let mut silent = Silent { asked: 0 };
     assert_eq!(
-        assertion_now(&mut silent, &mut ada, ORIGIN, b"", gone),
+        assertion_now(&mut silent, &mut ada, ORIGIN, b"", gone, true),
         Ok(None)
     );
     // An account that is gone gets no new certificate: the service's no.
@@ -1407,6 +1407,6 @@ fn an_assertion_is_made_with_a_certificate_in_its_time() {
     let mut t = Direct::new(&mut s);
     t.now = far * 1000;
     client::delete(&mut t, &ada).unwrap();
-    let why = assertion_now(&mut t, &mut ada, ORIGIN, b"q", far).unwrap_err();
+    let why = assertion_now(&mut t, &mut ada, ORIGIN, b"q", far, true).unwrap_err();
     assert!(!matches!(why, Failure::Network(_)), "{why:?}");
 }

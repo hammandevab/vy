@@ -1847,6 +1847,8 @@ mod budget_tests;
 #[cfg(test)]
 mod id_tests;
 #[cfg(test)]
+mod identity_tests;
+#[cfg(test)]
 mod koncept3d_tests;
 #[cfg(test)]
 mod raster_tests;

@@ -203,6 +203,10 @@ enum IdAsk {
     Who(crate::identity::Who),
 }
 
+/// The file in the data directory that names the ID service of the last
+/// login that went well.
+const ID_SERVICE_FILE: &str = "id-service.txt";
+
 /// A page's request for an assertion, while it has no answer
 /// (SPEC-G.2.3).
 struct IdPending {
@@ -328,6 +332,9 @@ struct Tab {
     /// the user, that has not led to a question about identity
     /// (SPEC-G.2.5): a press is good for one.
     id_press_ms: Option<i64>,
+    /// When the page's requests of the last minute came: the shell
+    /// counts them itself (SPEC-G.2.5).
+    id_times: std::collections::VecDeque<i64>,
     /// Clock reading at which the question now shown for this tab
     /// appeared, for arming its "Tillåt" or "Rensa" (`DIALOG_ARM_MS`).
     ask_since: Option<i64>,
@@ -453,6 +460,7 @@ impl Tab {
             id_pending: None,
             id_ask: None,
             id_press_ms: None,
+            id_times: std::collections::VecDeque::new(),
             ask_since: None,
             clear_ask: false,
             copy_gesture_ms: None,
@@ -800,8 +808,19 @@ pub struct Shell {
     id_ticket: u64,
     /// The account panel, while open.
     panel: Option<crate::account::Panel>,
-    /// The ID service's host as it was last typed, for the next login.
+    /// The ID service the user chose, which is what the login form is
+    /// filled in with: the one the client was started for
+    /// (`VY_ID_SERVICE`), else the one of the last login that went well,
+    /// kept across runs, else nothing. Never a host a page names (review
+    /// 0069:4).
     last_service: String,
+    /// Keys that went down while the login form was open: their
+    /// releases are nobody's, also when the form has closed since
+    /// (review 0069:12).
+    form_keys: Vec<i32>,
+    /// What is wrong with the account that is logged in, when its
+    /// service gives it no certificate (`Done::Trouble`); else empty.
+    id_trouble: String,
     /// The devtools panel, while open.
     devtools: Option<Devtools>,
     /// Live reload of localhost pages (devtools "Studio"), and when the
@@ -906,6 +925,8 @@ impl Shell {
             find: None,
             wallet: None,
             id_ticket: 0,
+            form_keys: Vec::new(),
+            id_trouble: String::new(),
             panel: None,
             last_service: String::new(),
             devtools: None,
@@ -917,6 +938,16 @@ impl Shell {
         };
         // The user's identity: only where there is a user (SPEC-G.2.8).
         if !shell.config.headless {
+            // The one the client was started for, by whoever started it,
+            // else the one of the last login.
+            let kept = shell.config.data_dir.join(ID_SERVICE_FILE);
+            let named = std::env::var("VY_ID_SERVICE")
+                .ok()
+                .or_else(|| std::fs::read_to_string(kept).ok());
+            shell.last_service = named
+                .map(|s| s.trim().to_string())
+                .filter(|s| s.len() <= 255 && s.chars().all(|c| c.is_ascii_graphic()))
+                .unwrap_or_default();
             let keep = vy_id::keep::Keep::at(shell.config.data_dir.join("identity"));
             shell.start_wallet(
                 keep,
@@ -1201,14 +1232,14 @@ impl Shell {
         if self.find_focused() {
             return self.layout.find_field;
         }
-        // A field of the account panel: the keys are the shell's there,
-        // and so is where they compose.
-        if let Some(field) = self
-            .panel
-            .as_ref()
-            .and_then(|p| p.form.as_ref())
-            .and_then(|f| f.focus)
-        {
+        // A field of the login form: the keys are the shell's there, and
+        // so is where they compose. Not the password: an input method
+        // shows what is typed in a window of its own, so there is none
+        // there. And no page composes while the form is open.
+        if let Some(form) = self.panel.as_ref().and_then(|p| p.form.as_ref()) {
+            let field = form
+                .focus
+                .filter(|f| *f != crate::account::Field::Password)?;
             let at = crate::account::Field::ALL
                 .iter()
                 .position(|f| *f == field)?;
@@ -1673,6 +1704,10 @@ impl Shell {
                 // and its sounds are let go (SPEC-F.2.6).
                 self.forget_sounds(id);
                 self.mark_sound();
+                // And what it asked about who the user is: no question
+                // outlives its page (SPEC-G.2.3; review 0069:13).
+                self.drop_identity(id);
+                self.relayout();
                 if let Some(tab) = find_tab(&mut self.tabs, id) {
                     let status = tab
                         .conn
@@ -1934,6 +1969,7 @@ impl Shell {
         tab.id_pending = None;
         tab.id_ask = None;
         tab.id_press_ms = None;
+        tab.id_times.clear();
         tab.id_state = id_state;
         tab.ask_shown(clock_ms);
         tab.caps = resolved;
@@ -2793,7 +2829,10 @@ impl Shell {
         let account = self.wallet.as_ref().filter(|w| w.known()).map(|w| {
             w.who().map_or_else(
                 || chrome::ACCOUNT_NOBODY.to_string(),
-                |who| chrome::account_label(&who.name),
+                |who| {
+                    let mark = if self.id_trouble.is_empty() { "" } else { " !" };
+                    chrome::account_label(&format!("{}{mark}", who.name))
+                },
             )
         });
         let view = View {
@@ -3362,13 +3401,20 @@ impl Shell {
                     password_chars: form.password.chars(),
                     password_focused: form.focus == Some(crate::account::Field::Password),
                     asked_by,
-                    note: &panel.note,
+                    // What the form has to say, else what is wrong
+                    // with the identity (a logout that left its file).
+                    note: if panel.note.is_empty() {
+                        &self.id_trouble
+                    } else {
+                        &panel.note
+                    },
                     busy,
                 }),
                 (None, Some(who), Some(account)) => Some(chrome::PanelView::Who {
                     name: &who.name,
                     service: &who.service,
                     account,
+                    note: &self.id_trouble,
                 }),
                 _ => None,
             };
@@ -3586,10 +3632,24 @@ impl Shell {
         let pressed = tab
             .id_press_ms
             .is_some_and(|at| now - at <= GESTURE_WINDOW_MS);
-        let may_ask = pressed && shown && tab.running() && !tab.hidden && tab.question().is_none();
+        let may_ask = pressed
+            && shown
+            && tab.running()
+            && !tab.hidden
+            && tab.question().is_none()
+            && !self.form_open();
         let Some(tab) = self.tab_mut(id) else {
             return;
         };
+        // 30 in a minute, counted here too: a tab process that has been
+        // taken over is held to what its runtime would hold a page to.
+        while tab.id_times.front().is_some_and(|at| now - at >= 60_000) {
+            tab.id_times.pop_front();
+        }
+        let sane = sane && tab.id_times.len() < vy_abi::id::MAX_REQUESTS_PER_MINUTE as usize;
+        if sane {
+            tab.id_times.push_back(now);
+        }
         if !sane || state == crate::ipc::ID_OFF {
             tab.log(format!(
                 "[host] id_sign {request}: E_DENIED (decided by the main process)"
@@ -3622,7 +3682,7 @@ impl Shell {
         if !may_ask {
             if let Some(tab) = self.tab_mut(id) {
                 tab.log(format!(
-                    "[host] id_sign {request}: E_DENIED (the client may not ask now: no unused press of the user's given to the page within {GESTURE_WINDOW_MS} ms, its tab is not the one shown in a window with the focus, or another question waits)"
+                    "[host] id_sign {request}: E_DENIED (the client may not ask now: no unused press of the user's given to the page within {GESTURE_WINDOW_MS} ms, its tab is not the one shown in a window with the focus, or another question or a login waits)"
                 ));
             }
             self.id_answer(id, Err(vy_abi::err::E_DENIED));
@@ -3688,6 +3748,36 @@ impl Shell {
             self.refresh_identity(id, false);
             self.id_answer(id, Err(vy_abi::err::E_DENIED));
         }
+        self.settle_identity();
+    }
+
+    /// The answer about identity changed for some origin: every open
+    /// page of it is told and shows what it has (SPEC-G.2.6), not only
+    /// the one in whose tab the answer was given, and a question or a
+    /// request of theirs that the answer settles is settled (review
+    /// 0069:3).
+    fn settle_identity(&mut self) {
+        let now = self.now_ms();
+        let ids: Vec<TabId> = self.tabs.iter().map(|t| t.id).collect();
+        for id in ids {
+            self.refresh_identity(id, true);
+            let Some(tab) = self.tab_mut(id) else {
+                continue;
+            };
+            let state = tab.id_state;
+            if tab.id_ask.is_none() || state == crate::ipc::ID_ASK {
+                continue;
+            }
+            tab.id_ask = None;
+            tab.ask_shown(now);
+            if state == crate::ipc::ID_ON {
+                self.id_sign_for(id);
+            } else {
+                self.id_answer(id, Err(vy_abi::err::E_DENIED));
+            }
+        }
+        self.relayout();
+        self.frame_dirty = true;
     }
 
     /// Have the wallet make the assertion tab `id`'s page waits for, for
@@ -3766,6 +3856,10 @@ impl Shell {
                 }
                 self.frame_dirty = true;
             }
+            Done::Trouble(why) => {
+                self.id_trouble = why;
+                self.frame_dirty = true;
+            }
             Done::Who(Some(who)) => {
                 // Logged in. The panel has done its work. Every page the
                 // account has said yes to before has `identity`, and a
@@ -3773,6 +3867,15 @@ impl Shell {
                 // any page is: logging in is not saying yes.
                 let now = self.now_ms();
                 self.panel = None;
+                self.id_trouble.clear();
+                // The service the user chose, for the next login.
+                self.last_service = who.service.clone();
+                if !self.config.headless {
+                    let _ = std::fs::write(
+                        self.config.data_dir.join(ID_SERVICE_FILE),
+                        &self.last_service,
+                    );
+                }
                 let ids: Vec<TabId> = self.tabs.iter().map(|t| t.id).collect();
                 for id in ids {
                     self.refresh_identity(id, true);
@@ -3805,25 +3908,25 @@ impl Shell {
             Done::Who(None) => {
                 // Nobody is logged in: at the start, or after a logout,
                 // which takes `identity` back from every page and
-                // forgets every yes (SPEC-G.2.6). A request that waited
-                // for an assertion, or for the answer to a question
-                // about the account that left, is answered no
-                // (SPEC-G.2.3); a page that waits for a login still
-                // does.
+                // forgets every yes (SPEC-G.2.6). A request the wallet
+                // was making an assertion for is answered no
+                // (SPEC-G.2.3). A question about the account that left
+                // becomes the question whether to log in, and its
+                // request waits on: a page that has not been told yes
+                // sees nothing of a logout (review 0069:6).
                 let now = self.now_ms();
+                self.id_trouble.clear();
                 self.grants.forget_identity_yeses();
                 let ids: Vec<TabId> = self.tabs.iter().map(|t| t.id).collect();
                 for id in ids {
                     let Some(tab) = self.tab_mut(id) else {
                         continue;
                     };
-                    let asked_who = matches!(tab.id_ask, Some(IdAsk::Who(_)));
-                    let signing = tab.id_pending.as_ref().is_some_and(|p| p.ticket.is_some());
-                    if asked_who {
-                        tab.id_ask = None;
+                    if matches!(tab.id_ask, Some(IdAsk::Who(_))) {
+                        tab.id_ask = Some(IdAsk::Login);
                         tab.ask_shown(now);
                     }
-                    if asked_who || signing {
+                    if tab.id_pending.as_ref().is_some_and(|p| p.ticket.is_some()) {
                         self.id_answer(id, Err(vy_abi::err::E_DENIED));
                     }
                     self.refresh_identity(id, true);
@@ -3859,8 +3962,13 @@ impl Shell {
             self.grants.forget_identity(&scope);
             // Taken back before an answer came: a no (SPEC-G.2.3).
             self.id_answer(id, Err(vy_abi::err::E_DENIED));
-            self.refresh_identity(id, true);
+            self.settle_identity();
         } else if has_user && tab.running() && !tab.hidden && tab.question().is_none() {
+            // The user asks to be asked: a no that was kept is forgotten
+            // with that, so that a login on the way to the answer is
+            // followed by the question (review 0069:14).
+            self.grants.forget_identity(&scope);
+            self.settle_identity();
             self.ask_identity(id);
         }
         self.relayout();
@@ -3870,10 +3978,12 @@ impl Shell {
     /// The page of tab `id` is gone: what it waited for is nobody's, and
     /// a login it opened is the user's own from here on.
     fn drop_identity(&mut self, id: TabId) {
+        let now = self.now_ms();
         if let Some(tab) = self.tab_mut(id) {
             tab.id_pending = None;
             tab.id_ask = None;
             tab.id_press_ms = None;
+            tab.ask_shown(now);
         }
         if let Some(panel) = self.panel.as_mut().filter(|p| p.for_tab == Some(id)) {
             panel.for_tab = None;
@@ -3888,9 +3998,20 @@ impl Shell {
             .is_some_and(crate::account::Panel::typing)
     }
 
+    /// The login form is open. While it is, no key, no text and no
+    /// press goes to a page, whichever field has the keys or none: the
+    /// form covers a corner of the page, the page draws the rest, and
+    /// what is typed with the form in sight is a password (review
+    /// 0069:1, 0069:2).
+    fn form_open(&self) -> bool {
+        self.panel.as_ref().is_some_and(|p| p.form.is_some())
+    }
+
     /// Open the login form, for tab `for_tab` when a page's request is
-    /// why. The service's host is filled in with the one used last, or
-    /// the host of the page shown.
+    /// why. The service's host is filled in with the one the user chose
+    /// last, and with no other: never the host of the page shown, which
+    /// would make a login to the site in front of the user of a name
+    /// and a password typed without a thought (review 0069:4).
     fn open_login(&mut self, for_tab: Option<TabId>) {
         // A form the user already has open stays as it is, with what is
         // typed in it: a page that asks does not empty it or take the
@@ -3902,16 +4023,7 @@ impl Shell {
             self.frame_dirty = true;
             return;
         }
-        let service = if self.last_service.is_empty() {
-            self.tabs
-                .get(self.active)
-                .and_then(|t| t.origin.as_deref())
-                .and_then(|o| o.strip_prefix("vy://"))
-                .unwrap_or("")
-                .to_string()
-        } else {
-            self.last_service.clone()
-        };
+        let service = self.last_service.clone();
         self.address.blur();
         self.blur_find();
         if self.lock.is_some() {
@@ -3981,11 +4093,14 @@ impl Shell {
                 .zip(parts.fields)
                 .find(|(_, r)| form && r.contains(x, y))
                 .map(|(f, _)| f);
-            if let Some(f) = self.panel.as_mut().and_then(|p| p.form.as_mut()) {
+            // A click beside the fields leaves the keys where they are.
+            if field.is_some() && form {
                 self.address.blur();
-                f.focus(field);
+                self.blur_find();
+                if let Some(f) = self.panel.as_mut().and_then(|p| p.form.as_mut()) {
+                    f.focus(field);
+                }
             }
-            self.blur_find();
             Action::None
         };
         self.panel_act(action);
@@ -4014,7 +4129,7 @@ impl Shell {
                 }
                 let (service, name) = form.who();
                 let note = if service.is_empty() {
-                    "Skriv ID-tjänstens adress, till exempel sajtens."
+                    "Skriv din ID-tjänsts adress."
                 } else if name.is_empty() {
                     "Skriv ditt namn."
                 } else if form.password.is_empty() {
@@ -4582,13 +4697,9 @@ impl Shell {
                 }
                 self.frame_dirty = true;
             }
-            if down && self.panel_typing() {
-                // The keys go back to the page: nothing typed from here
-                // on is the panel's.
-                if let Some(form) = self.panel.as_mut().and_then(|p| p.form.as_mut()) {
-                    form.focus(None);
-                }
-                self.frame_dirty = true;
+            if self.form_open() {
+                // Not the page's: neither the press nor its release.
+                return;
             }
             let link = self
                 .tabs
@@ -5026,11 +5137,25 @@ impl Shell {
             }
             return true;
         }
-        if self.panel_typing() {
-            // Every key is the panel's while one of its fields has them,
-            // the releases too: nothing of a password reaches a page.
+        if !down {
+            if let Some(at) = self.form_keys.iter().position(|k| *k == code) {
+                // The release of a key that went down in the form.
+                self.form_keys.swap_remove(at);
+                return true;
+            }
+        }
+        if self.form_open() {
+            // Every key is the form's while it is open, the releases
+            // too: nothing of a password reaches a page.
             if down {
-                self.panel_key(code, ctrl, shift);
+                if !self.form_keys.contains(&code) {
+                    self.form_keys.push(code);
+                }
+                if self.panel_typing() {
+                    self.panel_key(code, ctrl, shift);
+                } else if code == key::ESCAPE {
+                    self.close_panel();
+                }
             }
             return true;
         }
@@ -6056,8 +6181,8 @@ impl Shell {
             self.find_edited();
             return;
         }
-        if self.panel_typing() {
-            if let Some(panel) = self.panel.as_mut() {
+        if self.form_open() {
+            if let Some(panel) = self.panel.as_mut().filter(|p| p.typing()) {
                 panel.text(text);
             }
             self.frame_dirty = true;

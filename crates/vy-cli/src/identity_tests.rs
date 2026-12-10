@@ -1,15 +1,11 @@
 //! The shell's part in identity (SPEC appendix G): the question, the
 //! login, and who decides what. Each test runs a shell whose tabs are
 //! threads, a wallet over an ID service in this process
-//! (`vy_id::wallet::world::World`), and a page that asks at every press and
-//! logs what it is told.
+//! (`vy_id::wallet::world::World`), and a page that asks at every press
+//! and logs what it is told. They stand here and not in `vy-shell`
+//! because that crate is near its size (SPEC-12.3.1) and they need
+//! nothing of the shell that it does not show anybody.
 
-use crate::chrome::Rect;
-use crate::headless::{headless_shell, settle};
-use crate::ipc::ToShell;
-use crate::page::LoadedPage;
-use crate::process::Inbound;
-use crate::shell::{Incoming, Shell, DIALOG_ARM_MS};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vy_abi::err::{E_DENIED, E_GESTURE, E_RATE};
@@ -17,6 +13,12 @@ use vy_abi::{button, key};
 use vy_id::keep::Keep;
 use vy_id::wallet::world::{World, HOST, NOW, PASSWORD};
 use vy_manifest::{Draft, Grant, SigningKey};
+use vy_shell::chrome::Rect;
+use vy_shell::headless::{headless_shell, settle};
+use vy_shell::ipc::ToShell;
+use vy_shell::page::LoadedPage;
+use vy_shell::process::Inbound;
+use vy_shell::shell::{Incoming, Shell, DIALOG_ARM_MS};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const QUESTION: &[u8] = b"question-from-the-server";
@@ -360,8 +362,8 @@ fn spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origi
 /// the answer is no, and nothing is kept. A press is one the user made
 /// and the page was given as that event: not a key the window system
 /// made up, and not a Tab. After such a press a request is a request,
-/// whoever made it: the user is asked, once, for a press is good for
-/// one question (review 0068:2).
+/// whoever made it: the user is asked, once (that a press is good for
+/// one question is the runtime's to show, review 0068:2).
 #[test]
 fn spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press() {
     let dir = scratch("decides");
@@ -444,24 +446,18 @@ fn spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press() {
     forge(&mut shell, tab, 10);
     let question = shell.question().expect("asked after the user's press");
     assert!(question.contains("spel.example"), "{question}");
-    // The question goes away unanswered when the user logs out, and
-    // nothing is kept. The press has been used: the same press, still
-    // within its second, raises no second question.
-    shell.toggle_panel();
-    shell.frame();
-    let logout = shell.layout().panel_parts.logout;
-    click_at(&mut shell, logout);
-    until(&mut shell, "the logout", |s| s.who().is_none());
-    pump(&mut shell);
-    assert_eq!(shell.question(), None);
+    // While the user is asked, a second request is nobody's to make,
+    // and after a no neither is any.
     forge(&mut shell, tab, 11);
-    assert_eq!(shell.question(), None, "one press, one question");
     assert_eq!(denied(&shell, tab), 6);
-    // A new press is good for a new one.
+    assert_eq!(shell.question().as_deref(), Some(question.as_str()));
+    answer(&mut shell, false);
+    assert_eq!(shell.question(), None);
     shell.key(0x04, true, 0, false);
     shell.key(0x04, false, 0, false);
     forge(&mut shell, tab, 12);
-    assert!(shell.question().is_some(), "a new press, a new question");
+    assert_eq!(shell.question(), None, "a no is kept");
+    assert_eq!(denied(&shell, tab), 7);
 
     // The tab is not the one shown.
     let front = shell.open_tab_loaded(page_at("fram.example", false));
@@ -598,7 +594,7 @@ fn spec_g_2_1_a_no_is_anybodys_and_a_login_is_not_a_yes() {
     click_at(&mut shell, parts.fields[0]);
     // The page's own host is filled in as the service; this test's
     // service is another.
-    assert!(shell.key(crate::shell::hid::A, true, vy_abi::modifier::CTRL, false));
+    assert!(shell.key(vy_shell::shell::hid::A, true, vy_abi::modifier::CTRL, false));
     shell.text_input(HOST);
     assert!(shell.key(key::TAB, true, 0, false));
     shell.text_input("ada");
@@ -759,10 +755,10 @@ fn spec_g_2_6_taken_back_at_the_badge_and_by_logging_out() {
 }
 
 /// SPEC-G.2.5, SPEC-9.5.5: a password is typed in the shell's own surface
-/// and nowhere else. While a field of the panel has the keys, no key and no
-/// text reaches the page; the panel lies over the page, opaque, and a
-/// press on it is not the page's; and what is drawn of the password is
-/// a dot for each character.
+/// and nowhere else. While the login form is open, no key, no text and
+/// no press reaches the page; the panel lies over the page, opaque, and
+/// a press on it is not the page's; and what is drawn of the password
+/// is a dot for each character.
 #[test]
 fn spec_g_2_5_what_is_typed_in_the_panel_never_reaches_a_page() {
     let dir = scratch("typed");
@@ -810,31 +806,33 @@ fn spec_g_2_5_what_is_typed_in_the_panel_never_reaches_a_page() {
         at(layout.page.x + 6.0, layout.page.bottom() - 6.0),
         "the panel's own ground, not the page's"
     );
-    // A press in the page gives it the keys back. The page asks who the
-    // user is at that press, and the user is asked whether to log in:
-    // the form that is open stays as it is, with what was typed, and
-    // does not take the keys again.
+    // While the form is open the page gets no press and no key, also
+    // after a press where the page shows: the form covers a corner of
+    // the page and the page draws the rest (review 0069:1, 0069:2). A
+    // click in the form beside its fields leaves the keys with the
+    // field that had them.
     press_in_page(&mut shell);
-    assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
-    assert!(shell
-        .question()
-        .is_some_and(|q| q.contains("inte inloggad")));
-    shell.frame();
-    assert_eq!(
-        shell.layout().panel.map(|r| (r.x, r.w, r.h)),
-        Some((panel.x, panel.w, panel.h)),
-        "the same panel, under the question"
+    click_at(
+        &mut shell,
+        Rect::new(parts.fields[2].x + 4.0, parts.fields[2].y - 10.0, 2.0, 2.0),
     );
-    assert_eq!(shell.panel_note(), Some(""), "and nothing new in it");
     shell.key(0x04, true, 0, false);
     shell.text_input("a");
-    pump(&mut shell);
-    assert_eq!(said(&shell, tab, &mut seen), ["k", "t"]);
-    // Closing the form is no answer to the page.
-    shell.close_panel();
+    shell.key(0x04, false, 0, false);
     pump(&mut shell);
     assert_eq!(said(&shell, tab, &mut seen), [] as [String; 0]);
-    assert!(shell.question().is_some());
+    assert_eq!(shell.question(), None, "and so the page asked nothing");
+    shell.frame();
+    assert_eq!(shell.layout().panel, Some(panel), "the same panel");
+    // Closed, the page has its keys and its presses again.
+    shell.close_panel();
+    shell.key(0x04, true, 0, false);
+    shell.text_input("a");
+    shell.key(0x04, false, 0, false);
+    pump(&mut shell);
+    assert_eq!(said(&shell, tab, &mut seen), ["k", "t"]);
+    press_in_page(&mut shell);
+    assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
