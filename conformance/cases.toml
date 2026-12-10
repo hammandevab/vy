@@ -3787,8 +3787,8 @@ events = [
 # SPEC bilaga E). Sidan börjar i sin startmeny och ber om ett rum först när spelaren väljer det; Enter i
 # menyn är "Spela nu". Under tiden räknar den fram sina modeller, en per frame: när den bana den börjar
 # på går att rita (50 frames) kan den be sin server om rummet. Sedan gör den sina ljud, ett per frame
-# (35 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), och de andra banornas modeller;
-# servern bestämmer allt.
+# (35 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), sin musik, lite per frame och inte
+# under en runda (200 frames), och de andra banornas modeller; servern bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
 #   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [crowd] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
@@ -4521,8 +4521,43 @@ resources = [
 ]
 semantic = "arena-tangenter"
 events = [
-  {kind = "pointer_down", x = 946, y = 429, after_frames = 3},  # knappen Tangenter och knappar
-  {kind = "pointer_up", x = 946, y = 429},
+  {kind = "pointer_down", x = 946, y = 491, after_frames = 3},  # knappen Tangenter och knappar
+  {kind = "pointer_up", x = 946, y = 491},
+]
+
+[[case]]
+name = "arena-1280x800@1-musik"                     # startmenyn i fem sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 300
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+]
+events = [
+  {kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)
+  {kind = "pointer_up", x = 640, y = 150},
 ]
 
 [[case]]

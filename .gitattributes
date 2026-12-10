@@ -8,6 +8,8 @@
 *.zst binary
 *.wasm binary
 *.vyp binary
+*.vym binary
+*.qoa binary
 # Utom filerna i Windows-provbygget, som en människa öppnar i Windows: en
 # .cmd läses av cmd.exe, som vill ha CRLF (tools/windows_prov/).
 tools/windows_prov/* text eol=crlf

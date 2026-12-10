@@ -7385,3 +7385,180 @@ fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
     }
     assert!(over.is_empty(), "{over:?}");
 }
+
+// ---- the music -------------------------------------------------------------
+
+/// The game asks for its tunes: before a round when most of the pause
+/// is left, when a round is won or lost (as the game's own short sound
+/// for it says), and when a match is.
+#[test]
+fn the_game_asks_for_its_tunes() {
+    use crate::music::Tune;
+    use crate::sound::cue;
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    // Came in as the pause before the first round began (the room's
+    // clock is the page's less five seconds): its tune.
+    let mut now = net.round_trip(&mut c, 5_000);
+    assert_eq!(c.world.phase, Phase::Freeze);
+    assert_eq!(c.tune.take(), Some(Tune::Buy));
+    let (mut rounds, mut pauses, mut matches) = (0, 0, 0);
+    let mut phase = c.world.phase;
+    while matches == 0 {
+        now += 250;
+        now = net.round_trip(&mut c, now);
+        let cues: Vec<usize> = c.cues.drain(..).map(|q| q.kind).collect();
+        let tune = c.tune.take();
+        let was = core::mem::replace(&mut phase, c.world.phase);
+        match (was, phase) {
+            (Phase::Play, Phase::RoundEnd) => {
+                rounds += 1;
+                let said = if cues.contains(&cue::WON) {
+                    Some(Tune::Won)
+                } else if cues.contains(&cue::LOST) {
+                    Some(Tune::Lost)
+                } else {
+                    None
+                };
+                assert_eq!(tune, said, "round {rounds}");
+            }
+            (Phase::RoundEnd, Phase::MatchEnd) => {
+                matches += 1;
+                let mine = c.me().unwrap().team();
+                let want = if net.room.winner == mine {
+                    Tune::MatchWon
+                } else {
+                    Tune::MatchLost
+                };
+                assert_eq!(tune, Some(want));
+            }
+            (Phase::RoundEnd | Phase::MatchEnd, Phase::Freeze) => {
+                pauses += 1;
+                assert_eq!(tune, Some(Tune::Buy));
+            }
+            _ => assert_eq!(tune, None, "{was:?} to {phase:?}"),
+        }
+        assert!(now < 60 * 60_000, "a match ends");
+    }
+    assert!(
+        rounds >= 5 && pauses >= 4,
+        "{rounds} rounds, {pauses} pauses"
+    );
+    // One who comes in when the pause is nearly over hears no tune for
+    // it: the tune leads up to the round's beginning.
+    let mut net = Net::new(3);
+    let mut late = Client::new();
+    net.round_trip(&mut late, 5_000 + FREEZE - 2_000);
+    assert_eq!(late.world.phase, Phase::Freeze);
+    assert_eq!(late.tune, None);
+}
+
+/// The strength of a play of music at the slider's first place: 0.6 of
+/// the music's most (`music::FULL`).
+const MUSIC_AT_FIRST: i32 = 372;
+
+/// The page plays its music: the menu's tune from when its first part
+/// is made, made a little a frame with nothing refused; a room ends it,
+/// and the pause before the round has its own; a round won is heard as
+/// its tune, in place of the game's own short sound for it.
+#[test]
+fn the_page_plays_its_music() {
+    use crate::music::Tune;
+    use crate::sound::cue;
+    let mut t = Table::new();
+    let mut frames = 0;
+    while !t.page.music.made(Tune::MatchLost) {
+        t.frame();
+        frames += 1;
+        assert!(frames < 900, "the music is made in the menu");
+    }
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+    let plays = mock::with(|h| core::mem::take(&mut h.plays));
+    assert!(!plays.is_empty());
+    assert!(
+        plays
+            .iter()
+            .all(|p| (p.1, p.2, p.3) == (MUSIC_AT_FIRST, MUSIC_AT_FIRST, 1000)),
+        "{plays:?}"
+    );
+    assert_eq!(t.page.music.tune(), Some(Tune::Menu));
+    // Into a room.
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live, "in a room");
+    assert_eq!(t.page.music.tune(), None);
+    assert!(
+        !t.page.music.made(Tune::Menu),
+        "the part that played was silenced"
+    );
+    let plays = mock::with(|h| core::mem::take(&mut h.plays));
+    assert_eq!(plays.len(), 1, "the tune of the pause: {plays:?}");
+    assert_eq!(plays[0].1, MUSIC_AT_FIRST);
+    // A round won.
+    let won = crate::client::Cue {
+        kind: cue::WON,
+        at: None,
+        gain: 1.0,
+    };
+    t.page.client.cues.push(won);
+    t.page.client.tune = Some(Tune::Won);
+    t.frame();
+    let plays = mock::with(|h| core::mem::take(&mut h.plays));
+    let own = t.page.sounds[cue::WON].unwrap().0 as i32;
+    assert_eq!(plays.len(), 1, "{plays:?}");
+    assert!(plays[0].0 != own && plays[0].1 == MUSIC_AT_FIRST);
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+    // Back in the menu its tune begins again, once its part is made
+    // again.
+    t.page.leave(t.now);
+    t.frames(40);
+    assert_eq!(t.page.music.tune(), Some(Tune::Menu));
+    let plays = mock::with(|h| core::mem::take(&mut h.plays));
+    assert!(plays.iter().any(|p| p.1 == MUSIC_AT_FIRST), "{plays:?}");
+}
+
+/// With the music off nothing of it is played, and a round won is heard
+/// as the game's own sound. The strength is kept with the other
+/// settings; what an earlier version kept has the music where it
+/// stands at first.
+#[test]
+fn the_music_can_be_turned_off_and_is_kept() {
+    use crate::music::Tune;
+    use crate::sound::cue;
+    // The fourth layout: the version, the mouse, the sound, the mouse
+    // turned, the game, two maps, the bots, taking over, the third map,
+    // the music, and a name of no length.
+    let mut t = Table::with_store(&[4, 44, 80, 0, 0, 0, 0, 2, 1, 0, 0, 0]);
+    assert_eq!(t.page.menu.music(), 0.0);
+    let mut frames = 0;
+    while !t.page.music.made(Tune::MatchLost) {
+        t.frame();
+        frames += 1;
+        assert!(frames < 900);
+    }
+    assert!(mock::with(|h| h.plays.is_empty()));
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live, "in a room");
+    assert!(mock::with(|h| h.plays.is_empty()));
+    t.page.client.cues.push(crate::client::Cue {
+        kind: cue::WON,
+        at: None,
+        gain: 1.0,
+    });
+    t.page.client.tune = Some(Tune::Won);
+    t.frame();
+    let plays = mock::with(|h| core::mem::take(&mut h.plays));
+    let own = t.page.sounds[cue::WON].unwrap().0 as i32;
+    assert_eq!(plays.len(), 1, "{plays:?}");
+    assert_eq!(plays[0].0, own);
+    // Kept by the third layout: everything as it was, and the music as
+    // at first.
+    let t = Table::with_store(&[3, 30, 55, 1, 1, 0, 1, 3, 0, 0, 0]);
+    assert_eq!(t.page.menu.music(), 0.6);
+    assert_eq!(t.page.menu.volume(), 0.55);
+    assert!(t.page.menu.inverted());
+    let t = Table::with_store(&[4, 30, 55, 1, 1, 0, 1, 3, 0, 0, 35, 0]);
+    assert_eq!(t.page.menu.music(), 0.35);
+    assert_eq!(t.page.menu.volume(), 0.55);
+}

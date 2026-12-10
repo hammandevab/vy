@@ -27,10 +27,11 @@ pub const SENSE_LEAST: f64 = 0.8;
 pub const SENSE_MOST: f64 = 40.0;
 const SENSE_FIRST: i32 = 44;
 const VOLUME_FIRST: i32 = 80;
+const MUSIC_FIRST: i32 = 60;
 
 /// The key the settings are kept under, and the version of their layout.
 const KEPT: &str = "arena";
-const KEPT_VERSION: u8 = 3;
+const KEPT_VERSION: u8 = 4;
 
 /// What the player did in a menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +96,7 @@ pub struct Places {
     pub(crate) listed: [Rect; LISTED],
     sense: Rect,
     volume: Rect,
+    music: Rect,
     invert: Rect,
     keys: Rect,
 }
@@ -114,6 +116,7 @@ pub struct Menu {
     takeover: Checkbox,
     sense: Slider,
     volume: Slider,
+    music: Slider,
     invert: Checkbox,
     play: Button,
     room: Button,
@@ -246,6 +249,7 @@ impl Menu {
             takeover: Checkbox::new(-43, true),
             sense: Slider::new(-40, 1, 100, SENSE_FIRST),
             volume: Slider::new(-41, 0, 100, VOLUME_FIRST).with_step(5),
+            music: Slider::new(-44, 0, 100, MUSIC_FIRST).with_step(5),
             invert: Checkbox::new(-42, false),
             play: Button::new(-3),
             room: Button::secondary(-4),
@@ -387,6 +391,11 @@ impl Menu {
         self.volume.value() as f32 / 100.0
     }
 
+    /// How loud the music is, 0 to 1.
+    pub fn music(&self) -> f32 {
+        self.music.value() as f32 / 100.0
+    }
+
     /// Whether the mouse looks up when it is pulled back.
     pub fn inverted(&self) -> bool {
         self.invert.checked
@@ -409,6 +418,7 @@ impl Menu {
             self.bots.selected as u8,
             u8::from(self.takeover.checked),
             self.maps[2].selected as u8,
+            self.music.value() as u8,
         ];
         let name = self.name.text().as_bytes();
         b.push(name.len().min(48) as u8);
@@ -426,10 +436,12 @@ impl Menu {
         // What was kept in the first layout is taken up but the map: the
         // maps were counted otherwise then.
         // The second layout had no map for the last one standing.
+        // The third had no strength for the music.
         let name_at = match b.first() {
             Some(1) if b.len() >= 8 => 7,
             Some(2) if b.len() >= 10 => 9,
-            Some(&KEPT_VERSION) if b.len() >= 11 => 10,
+            Some(3) if b.len() >= 11 => 10,
+            Some(&KEPT_VERSION) if b.len() >= 12 => 11,
             _ => return,
         };
         self.sense.set_value(i32::from(b[1]).clamp(1, 100));
@@ -441,8 +453,11 @@ impl Menu {
             self.maps[1].selected = usize::from(b[6]).min(self.maps[1].len() - 1);
             self.bots.selected = usize::from(b[7]).min(3);
             self.takeover.checked = b[8] != 0;
-            if name_at == 10 {
+            if name_at >= 10 {
                 self.maps[2].selected = usize::from(b[9]).min(self.maps[2].len() - 1);
+            }
+            if name_at >= 11 {
+                self.music.set_value(i32::from(b[10]).clamp(0, 100));
             }
         } else {
             self.bots.selected = usize::from(b[6]).min(3);
@@ -490,8 +505,9 @@ impl Menu {
             cols,
             sense: row(c, 62.0, 30.0),
             volume: row(c, 124.0, 30.0),
-            invert: row(c, 166.0, 26.0),
-            controls: row(c, 206.0, 38.0),
+            music: row(c, 186.0, 30.0),
+            invert: row(c, 228.0, 26.0),
+            controls: row(c, 268.0, 38.0),
             keys: Rect::new(panel.x + pad, panel.y + ph - 66.0, pw - 2.0 * pad, 56.0),
             ..Places::default()
         };
@@ -661,6 +677,7 @@ impl Menu {
         }
         self.sense.event(ui, p.sense, t);
         self.volume.event(ui, p.volume, t);
+        self.music.event(ui, p.music, t);
         self.invert.event(ui, p.invert, t);
         if self.controls.event(ui, p.controls, t).activated() {
             self.editing = true;
@@ -907,6 +924,8 @@ impl Menu {
             "Ljudstyrka",
         )?;
         self.volume.draw(f, p.volume, t, "Ljudstyrka")?;
+        label(f, Rect::new(p.music.x, p.music.y - 20.0, 0.0, 0.0), "Musik")?;
+        self.music.draw(f, p.music, t, "Musik")?;
         self.invert.draw(f, p.invert, t, "Omvänd mus")?;
         self.controls.draw(
             f,

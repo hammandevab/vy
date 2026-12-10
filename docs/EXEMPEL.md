@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 437 KB och 21 bilder om 4,4 MB, och en regelmodul om 507 KB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 1,6 MB (varav musiken 1,1) och 21 bilder om 4,4 MB, och en regelmodul om 550 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -725,7 +725,7 @@ vad som är ägarens beslut står i `docs/multiplayer/README.md`.
 
 **Startmenyn och rummen.** Sidan börjar i en meny över en långsam vy av banan och går inte in i
 något rum av sig själv. Där står spelarens namn, vilket spel, och inställningarna: musens
-känslighet, ljudstyrkan och omvänd mus. "Spela nu" (eller Enter) går in i ett öppet rum för det
+känslighet, ljudstyrkan, musikens styrka och omvänd mus. "Spela nu" (eller Enter) går in i ett öppet rum för det
 valda spelet, där vem som helst hamnar: det fullaste av spelets öppna rum som har plats, eller det
 första när ingen spelar; är det fullt tar sidan nästa. När någon spelar listar menyn under spelen de
 fullaste öppna rummen med hur många som är där, under en rad om vad spelet är, och ett klick på ett
@@ -1011,6 +1011,21 @@ ifrån. Stegen hörs på omkring femton meter och skotten över hela banan. Den 
 eller duckar hörs inte. Det som skulle ha hörts medan fliken var dold spelas inte när den visas
 igen. Ctrl+M i Vy tystar fliken, och adressfältet säger "tystad" tills samma tangent ger ljudet
 tillbaka.
+
+**Musiken.** Sex stycken, inspelade och inte framräknade i sidan: menyns (16 takter som går runt),
+sekunderna inför en runda, en vunnen och en förlorad runda, en vunnen och en förlorad match. De är
+komponerade och framräknade av `res/make_music.py` (stråkar, piano, harpa, horn, trumskinn och en
+sal att stå i), en kanal vid 24 000 Hz, och ligger i sidan som QOA (`res/musik.vym`, 1,1 MB), som
+sidan avkodar själv (`vy_sdk::qoa`): klienten har ingen avkodare. En spelning har ingen slinga och
+inget handtag, och en frame rymmer bara några sekunders ljud. Därför är ett stycke delat i delar
+om högst 7,75 sekunder: så mycket musik (menyns delar är två takter, 5 sekunder) och därefter det
+som klingar ut. Nästa del börjar ett steg efter den förra, över dess svans, så ingenting behöver
+mötas på provet när (`music.rs`). Delarna avkodas efter ljuden, fyra frames QOA per frame i menyn
+och två i ett rum, aldrig under en runda, och lämnas till klienten en i taget; allt är klart
+omkring fyra sekunder efter att sidan öppnats. Menyns stycke slutar när spelaren går in i ett
+rum: den del som spelar tystas (`snd_drop`) och görs om senare. Rundans korta egna signal för
+vunnet och förlorat spelas bara när musiken är av eller inte hunnit göras. Musiken har ett eget
+reglage i menyn, som sparas med de andra inställningarna.
 
 **Från en adress, och med rätten att nå servern.** Sidan behöver `net` mot sin egen origin. På
 `localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS, som den publika

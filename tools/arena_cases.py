@@ -46,8 +46,8 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # SPEC bilaga E). Sidan börjar i sin startmeny och ber om ett rum först när spelaren väljer det; Enter i
 # menyn är "Spela nu". Under tiden räknar den fram sina modeller, en per frame: när den bana den börjar
 # på går att rita (50 frames) kan den be sin server om rummet. Sedan gör den sina ljud, ett per frame
-# (35 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), och de andra banornas modeller;
-# servern bestämmer allt.
+# (35 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), sin musik, lite per frame och inte
+# under en runda (200 frames), och de andra banornas modeller; servern bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
 #   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [crowd] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
@@ -108,7 +108,9 @@ cases = [
     case("arena-1280x800@1-pistoler", "Hamnen när rundan just börjat (frö 3, 7,2 s): den tunga pistolen i handen, blank med trägrepp; handen med fingrar om greppet", 1280, 800, 67, 3, 7200, how=["map:0", "heavy"],
          events=IN + turn(1200, 120, 3)),
     case("arena-1280x800@1-tangenter", "startmenyn: Tangenter och knappar, varje sak man gör och dess två tangenter", 1280, 800, 6, semantic="arena-tangenter",
-         events=['{kind = "pointer_down", x = 946, y = 429, after_frames = 3},  # knappen Tangenter och knappar', '{kind = "pointer_up", x = 946, y = 429},']),
+         events=['{kind = "pointer_down", x = 946, y = 491, after_frames = 3},  # knappen Tangenter och knappar', '{kind = "pointer_up", x = 946, y = 491},']),
+    case("arena-1280x800@1-musik", "startmenyn i fem sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten", 1280, 800, 300,
+         events=['{kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)', '{kind = "pointer_up", x = 640, y = 150},']),
     case("arena-1280x800@1-rok", "Hamnen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["map:0", "nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 33, after_frames = 3},  # 4 tar spränggranaten']),
     case("arena-1280x800@1-rokkant", "Hamnen (frö 3, 9 s): spelaren ställd i kanten av sitt eget rökmoln, där bollarna och det grå möts; rasteriseringen ryms i budgeten (granskning 0052, fynd 1)", 1280, 800, 67, 3, 9000, how=["map:0", "nades", "smoke:49152", "at:-245,80,16384"],
