@@ -513,7 +513,7 @@ mod tests {
     /// from it, and a click aimed at page content lands where it was
     /// aimed.
     #[test]
-    fn spec_8_2_3_capability_question_overlays_and_arms_late() {
+    fn spec_8_2_3_a_capability_question_stands_in_the_row_and_arms_late() {
         use crate::chrome::{Rect, ADDRESS_H, DIALOG_H, TAB_STRIP_H};
         let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
         let tab = shell.open_tab_loaded(trusted_page("chat", &["clipboard"]));
@@ -3968,7 +3968,7 @@ mod tests {
         assert_eq!(shell.pending_ask(), None);
         same_as_afresh(&mut shell, "denied");
         frames_as_afresh(&mut shell, tab, 3, "denied");
-        // The question about the page's storage, asked over the page in
+        // The question about the page's storage, asked of the page in
         // play, and denied; and asked again at once after a denial.
         shell.ask_clear_storage();
         assert!(shell.question().is_some());

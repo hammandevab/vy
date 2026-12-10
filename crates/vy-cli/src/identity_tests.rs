@@ -293,7 +293,7 @@ fn spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origi
         question.contains("kontonummer"),
         "what the site is told: {question}"
     );
-    // The question is the shell's: over the page, and armed late.
+    // The question is the shell's: in its own row, and armed late.
     shell.frame();
     let allow = shell.layout().allow.unwrap();
     click_at(&mut shell, allow);
@@ -756,7 +756,7 @@ fn spec_g_2_6_taken_back_at_the_badge_and_by_logging_out() {
 
 /// SPEC-G.2.5, SPEC-9.5.5: a password is typed in the shell's own surface
 /// and nowhere else. While the login form is open, no key, no text and
-/// no press reaches the page; the panel lies over the page, opaque, and
+/// no press reaches the page; the panel lies over the shell's own rows, opaque, and
 /// a press on it is not the page's; and what is drawn of the password
 /// is a dot for each character.
 #[test]

@@ -1,8 +1,8 @@
 //! The account panel: the client's own surface for logging in to an ID
 //! service and out of it (SPEC-G.2.5, docs/identitet/README.md).
 //!
-//! It lies over the page area, where a page cannot draw while it is
-//! there, and its fields are the shell's: what is typed while the login
+//! It lies over the shell's own rows, the tab strip and the address row,
+//! where no page ever draws, and its fields are the shell's: what is typed while the login
 //! form is open goes to the thread that holds the identity
 //! (`vy_id::wallet`) and to no page. The password is held as bytes that
 //! are wiped when it is handed over, when the panel closes and when the

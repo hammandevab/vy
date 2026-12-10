@@ -27,7 +27,7 @@ use vy_render::TextEngine;
 pub const TAB_STRIP_H: f32 = 34.0;
 /// Height of the address row.
 pub const ADDRESS_H: f32 = 44.0;
-/// Height of the capability question, laid over the top of the page area.
+/// Height of a question, laid over the address row.
 pub const DIALOG_H: f32 = 40.0;
 /// Height of the loading bar under the address row.
 pub const LOADING_H: f32 = 3.0;
@@ -153,7 +153,7 @@ pub enum PageView<'a> {
     },
 }
 
-/// What the user is being asked, over the top of the page area.
+/// What the user is being asked, in the shell's own row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask<'a> {
     /// May the page of this host (empty for a page that is a file) use
@@ -213,7 +213,7 @@ impl Ask<'_> {
     pub fn row_lines(&self) -> (Vec<String>, Vec<String>) {
         let own = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
         let who = |host: &str, say: &dyn Fn(&str, u8) -> String| {
-            [(48, 0), (32, 0), (24, 1), (16, 2), (12, 2)]
+            [(48, 0), (32, 0), (24, 1), (16, 2), (12, 2), (12, 3)]
                 .map(|(most, short)| match host {
                     "" => say("Sidan", short),
                     host => say(&host_tail(host, most), short),
@@ -298,10 +298,12 @@ impl Ask<'_> {
 fn id_asks(site: &str, unconfirmed: bool, short: u8) -> String {
     match (unconfirmed, short) {
         (false, 0) => format!("{site} vill veta vem du är."),
+        (false, 3) => format!("{site} frågar."),
         (false, _) => format!("{site} frågar vem du är."),
         (true, 0) => format!("Obekräftad utgivare: {site} vill veta vem du är."),
         (true, 1) => format!("Obekräftad: {site} frågar vem du är."),
-        (true, _) => format!("Obekräftad: {site} frågar."),
+        (true, 2) => format!("Obekräftad: {site} frågar."),
+        (true, _) => format!("Obekräftad: {site}"),
     }
 }
 
@@ -332,12 +334,14 @@ fn address_shown(text: &mut TextEngine, style: u16, address: &str, room: f32) ->
         .unwrap_or_else(|| host_tail(host, 8))
 }
 
-/// A site's host as a question names it, in at most `most` characters:
+/// A site's host as a question names it, in about `most` characters:
 /// whole, or "…" and its end from a dot on, at least its last two
 /// labels. The end of a host says whose it is (review 0069:5), and only
 /// whole labels do: cut inside one, `xxxxbank.test` would read as a
 /// site of `bank.test` (review 0070:2). When the last two labels have no
-/// room, the last but one is shown by its start: `xxxx….test`.
+/// room, the last but one is shown by its start, `xxxx….test`, and with
+/// no room for that the last alone, whole, whatever `most` is: never
+/// the start of the name, which anybody chooses (review 0071:2).
 pub fn host_tail(host: &str, most: usize) -> String {
     let len = |s: &str| s.chars().count();
     if len(host) <= most {
@@ -349,7 +353,9 @@ pub fn host_tail(host: &str, most: usize) -> String {
     }
     let start = |s: &str, n: usize| s.chars().take(n).collect::<String>();
     let Some((rest, last)) = host.rsplit_once('.') else {
-        return format!("{}…", start(host, most.saturating_sub(1)));
+        // One label: by its end.
+        let cut = len(host) - most.saturating_sub(1);
+        return format!("…{}", host.chars().skip(cut).collect::<String>());
     };
     let (lead, label) = match rest.rsplit_once('.') {
         Some((_, label)) => ("….", label),
@@ -357,7 +363,7 @@ pub fn host_tail(host: &str, most: usize) -> String {
     };
     match most.checked_sub(len(lead) + len(last) + 3) {
         Some(n) => format!("{lead}{}….{last}", start(label, n + 1)),
-        None => format!("{}…", start(host, most.saturating_sub(1))),
+        None => format!("….{last}"),
     }
 }
 
@@ -515,9 +521,12 @@ pub struct PanelParts {
     pub close: Rect,
 }
 
-/// The parts of a panel `w` wide, with the form or without: the buttons
-/// in its first line, from the right, and the form's three fields in
-/// its second, each under its name.
+/// The parts of a panel `w` wide, with the form or without. The buttons
+/// stand in its first line, from the right, and the service's field
+/// before them; the name's field and the password's in its second line,
+/// each under its name, and not under where the answers of a question
+/// stand ([`dialog_buttons`]): what the pointer is on when the panel
+/// goes is never an answer (review 0071:4).
 pub fn panel_parts(w: f32, form: bool) -> PanelParts {
     let button = |right: f32, bw: f32| Rect::new(w - right - bw, 5.0, bw, 26.0);
     let close = button(8.0, 60.0);
@@ -528,20 +537,39 @@ pub fn panel_parts(w: f32, form: bool) -> PanelParts {
             ..PanelParts::default()
         };
     }
-    let room = (w - 28.0).max(90.0);
-    let (a, b) = ((room * 0.42).floor(), (room * 0.26).floor());
-    let field = |x: f32, fw: f32| Rect::new(x, 50.0, fw, 24.0);
+    let login = button(168.0, 70.0);
+    let room = (w - 198.0).max(90.0);
+    let name = (room * 0.58).floor();
     PanelParts {
         fields: [
-            field(8.0, a),
-            field(14.0 + a, b),
-            field(20.0 + a + b, room - a - b),
+            Rect::new(94.0, 6.0, (login.x - 102.0).max(40.0), 24.0),
+            Rect::new(8.0, 50.0, name, 24.0),
+            Rect::new(14.0 + name, 50.0, room - name, 24.0),
         ],
-        login: button(168.0, 70.0),
+        login,
         register: button(74.0, 88.0),
         logout: Rect::default(),
         close,
     }
+}
+
+/// `s` in at most two lines of `room`, broken at a space; the second is
+/// cut when it has no room either.
+fn two_lines(text: &mut TextEngine, style: u16, s: &str, room: f32) -> (String, String) {
+    let mut fits = |s: &str| text.measure(style, 0.0, s).map_or(0.0, |m| m.w) <= room;
+    if fits(s) {
+        return (s.to_string(), String::new());
+    }
+    let at = s
+        .match_indices(' ')
+        .map(|(at, _)| at)
+        .filter(|at| fits(&s[..*at]))
+        .last()
+        .unwrap_or(0);
+    (
+        s[..at].to_string(),
+        fit(text, style, s[at..].trim_start(), room),
+    )
 }
 
 /// A host as a field that is not being edited shows it in `room`: whole,
@@ -576,12 +604,13 @@ pub fn draw_panel(
     dl.begin().expect("fresh list");
     let _ = dl.rect(0.0, 0.0, w, h, 0.0, CHROME_BG);
     let _ = dl.rect(0.0, h - 2.0, w, 2.0, 0.0, ACCENT);
-    // A line of text from `x`, cut to what is left of the first button.
-    let first = if form { parts.login.x } else { parts.logout.x };
+    // A line of text from `at`, cut at `to`; nothing for no text.
     let line =
-        |dl: &mut DisplayList, text: &mut TextEngine, style: u16, at: (f32, f32), s: &str| {
-            let s = fit(text, style, s, (first - 8.0 - at.0).max(20.0));
-            let _ = dl.text(at.0, at.1, 0.0, style, s.as_bytes());
+        |dl: &mut DisplayList, text: &mut TextEngine, style: u16, at: (f32, f32, f32), s: &str| {
+            if !s.is_empty() {
+                let s = fit(text, style, s, (at.2 - at.0).max(20.0));
+                let _ = dl.text(at.0, at.1, 0.0, style, s.as_bytes());
+            }
         };
     let plain = |dl: &mut DisplayList, text: &mut TextEngine, r: Rect, s: &str| {
         let _ = dl.rect(r.x, r.y, r.w, r.h, 5.0, BUTTON_PLAIN);
@@ -594,11 +623,23 @@ pub fn draw_panel(
             account,
             note,
         } => {
-            let who = format!("Vy-ID: inloggad som {name}");
-            line(&mut dl, text, styles.ui_bold, (10.0, 9.0), &who);
+            let who = format!("Inloggad som {name}");
+            let to = parts.logout.x - 8.0;
+            line(&mut dl, text, styles.ui_bold, (10.0, 9.0, to), &who);
             let whose = format!("{service} · konto {account}");
-            line(&mut dl, text, styles.small_muted, (10.0, 34.0), &whose);
-            line(&mut dl, text, styles.small_restricted, (10.0, 54.0), note);
+            line(
+                &mut dl,
+                text,
+                styles.small_muted,
+                (10.0, 30.0, w - 10.0),
+                &whose,
+            );
+            // What is wrong with the account, in two lines when one has
+            // no room: it says what to do.
+            let style = styles.small_restricted;
+            let (first, second) = two_lines(text, style, note, w - 20.0);
+            line(&mut dl, text, style, (10.0, 45.0, w), &first);
+            line(&mut dl, text, style, (10.0, 59.0, w), &second);
             plain(&mut dl, text, parts.logout, "Logga ut");
             plain(&mut dl, text, parts.close, "Stäng");
         }
@@ -611,27 +652,28 @@ pub fn draw_panel(
             note,
             busy,
         } => {
-            line(&mut dl, text, styles.ui_bold, (10.0, 9.0), "Vy-ID");
-            // Beside it, what is going on or why the form is here.
-            let room = parts.login.x - 66.0;
-            let mut fits = |s: &str| {
-                text.measure(styles.small_muted, 0.0, s)
-                    .map_or(0.0, |m| m.w)
-                    <= room
-            };
+            line(
+                &mut dl,
+                text,
+                styles.ui_bold,
+                (10.0, 9.0, 92.0),
+                "Vy-ID hos",
+            );
+            // At the right of the second line, where no field stands:
+            // what is going on, or who asked.
             let why = match asked_by {
                 _ if busy => "Frågar tjänsten …".to_string(),
-                Some(host) => {
-                    let long = format!("{} frågar vem du är.", host_tail(host, 24));
-                    if fits(&long) {
-                        long
-                    } else {
-                        format!("{} frågar.", host_tail(host, 16))
-                    }
-                }
-                None => "Logga in eller skapa ett konto.".to_string(),
+                Some(host) => format!("{} frågar.", host_tail(host, 16)),
+                None => String::new(),
             };
-            line(&mut dl, text, styles.small_muted, (58.0, 11.0), &why);
+            let from = parts.fields[2].right() + 10.0;
+            line(
+                &mut dl,
+                text,
+                styles.small_muted,
+                (from, 55.0, w - 8.0),
+                &why,
+            );
             // What the last try said stands over the fields, from edge
             // to edge, in place of their names: it is read whole.
             if !note.is_empty() {
@@ -640,13 +682,12 @@ pub fn draw_panel(
                 } else {
                     styles.small_restricted
                 };
-                let said = fit(text, style, note, w - 16.0);
-                let _ = dl.text(8.0, 35.0, 0.0, style, said.as_bytes());
+                line(&mut dl, text, style, (8.0, 35.0, w - 8.0), note);
             }
             let line_h = 13.0 * vy_render::text::LINE_HEIGHT_FACTOR;
-            let labels = ["ID-tjänst", "Namn", "Lösenord (bara här)"];
+            let labels = ["", "Namn", "Lösenord (bara här)"];
             for (i, f) in parts.fields.iter().enumerate() {
-                if note.is_empty() {
+                if note.is_empty() && i > 0 {
                     let label = fit(text, styles.small_muted, labels[i], f.w);
                     let _ = dl.text(f.x, f.y - 15.0, 0.0, styles.small_muted, label.as_bytes());
                 }
@@ -1085,7 +1126,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             right -= pw + 4.0;
             r
         };
-    if view.close_again {
+    // Not under a question or the panel: the shell shows neither while
+    // it says this (SPEC-11.3.7).
+    if view.close_again && view.ask.is_none() && view.panel.is_none() {
         mark(&mut dl, text, styles.small_badge, BADGE_BG, CLOSE_AGAIN);
     }
     if view.locked {
@@ -1251,8 +1294,30 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     // paint one that stands where a real one does (SPEC-G.2.5; review
     // 0069:10). Its pixels come from `draw_dialog`; here only where it
     // is and where its answers are.
+    //
+    // While the shell asks, there or with the account panel, the mark
+    // of a page that sounds stands beside what it asks, in a place of
+    // its own at the right of the row: in sight, and a click on it
+    // silences the tab, whatever lies over the field it otherwise
+    // stands in (SPEC-F.2.8; review 0071:9).
+    let mut over_w = w;
+    if let Some(silenced) = view
+        .sound
+        .filter(|_| view.ask.is_some() || view.panel.is_some())
+    {
+        let label = if silenced { "tystad" } else { "ljud" };
+        let pw = text
+            .measure(styles.small_badge, 0.0, label)
+            .map_or(0.0, |m| m.w)
+            + 14.0;
+        over_w = (w - pw - 8.0).max(1.0);
+        let top = if view.panel.is_some() { 0.0 } else { row_y };
+        let _ = dl.rect(over_w, top, w - over_w, y - top, 0.0, CHROME_BG);
+        let at = (over_w + 4.0, row_y + 12.0, 20.0);
+        layout.sound = Some(pill(&mut dl, text, styles.small_badge, BADGE_BG, at, label));
+    }
     if view.ask.is_some() {
-        let dialog = Rect::new(4.0, row_y + 2.0, (w - 8.0).max(1.0), DIALOG_H);
+        let dialog = Rect::new(4.0, row_y + 2.0, (over_w - 8.0).max(1.0), DIALOG_H);
         let (allow, deny) = dialog_buttons(dialog.w);
         let at = |r: Rect| Rect::new(dialog.x + r.x, dialog.y + r.y, r.w, r.h);
         layout.dialog = Some(dialog);
@@ -1278,8 +1343,8 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     // from the window's corner: its parts are where `panel_parts` has
     // them, and its pixels come from `draw_panel`.
     if let Some(form) = view.panel {
-        layout.panel = Some(Rect::new(0.0, 0.0, w, PANEL_H));
-        layout.panel_parts = panel_parts(w, form);
+        layout.panel = Some(Rect::new(0.0, 0.0, over_w, PANEL_H));
+        layout.panel_parts = panel_parts(over_w, form);
     }
 
     // The page area, when the shell draws it.
@@ -1696,8 +1761,8 @@ mod tests {
     /// SPEC-9.6.1, SPEC-8.2.3: the chrome is a display list of the shell's
     /// own with the address text in it; its layout gives the page area
     /// below the chrome and places every button; the same view draws the
-    /// same bytes. A capability question lies over the top of the page
-    /// area as its own list and moves neither the chrome nor the page.
+    /// same bytes. A capability question lies over the address row as
+    /// its own list and moves neither the chrome nor the page.
     #[test]
     fn spec_9_6_1_chrome_layout_is_deterministic() {
         let mut text = TextEngine::new();
@@ -2124,18 +2189,19 @@ mod tests {
         }
     }
 
-    /// SPEC-11.3.8: the window is no narrower than the question about
-    /// identity needs. In the narrowest, both its lines are whole
-    /// wordings (`row_shown`), for the longest name of a site, the
-    /// longest name of an account and a publisher that is not confirmed;
-    /// the first names the site and says that the publisher is not
-    /// confirmed (review 0070:4).
+    /// SPEC-11.3.8: the window is no narrower than a question needs. In
+    /// the narrowest, both lines of every question are whole wordings
+    /// (`row_shown`), for the longest name of a site, the longest name
+    /// of an account and a publisher that is not confirmed; the first
+    /// line names the site by its end and says that the publisher is not
+    /// confirmed (review 0070:4, 0071:10).
     #[test]
     fn spec_11_3_8_the_narrowest_window_has_room_for_the_question() {
         let mut text = TextEngine::new();
         let styles = Styles::register(&mut text);
         assert_eq!(MIN_WINDOW_W, 480.0);
         let host = format!("spel.example.{}.annan.test", "a".repeat(56));
+        let origin = format!("vy://{host}");
         for name in ["ada", "abcdefghijklmnopqrst"] {
             let ask = Ask::Identity {
                 host: &host,
@@ -2148,6 +2214,15 @@ mod tests {
                 shown[0].starts_with("Obekräftad: ….annan.test"),
                 "{shown:?}"
             );
+        }
+        for ask in [
+            Ask::Capability(&host, "persist_frame"),
+            Ask::Capability(&host, "hires_time"),
+            Ask::Unconfirmed(&host),
+            Ask::ClearStorage(&origin),
+        ] {
+            let shown = row_shown(&mut text, &styles, &ask, MIN_WINDOW_W);
+            assert!(shown[0].contains("….annan.test"), "{shown:?}");
         }
     }
 
@@ -2173,11 +2248,23 @@ mod tests {
         let long = format!("{}storbanken.test", "x".repeat(20));
         assert_eq!(host_tail(&long, 16), "xxxxxxxxxx….test");
         assert_eq!(host_tail("127.0.0.1:20555", 12), "….0.1:20555");
-        assert_eq!(host_tail("enlångvärdutanpunkt", 8), "enlångv…");
+        assert_eq!(host_tail("enlångvärdutanpunkt", 8), "…anpunkt");
+        // The last label is whole whatever room there is: never the
+        // start of the name (review 0071:2).
+        let far = "bank.example.attacker.international";
+        assert_eq!(host_tail(far, 24), "….attacker.international");
+        assert_eq!(host_tail(far, 12), "….international");
+        assert_eq!(host_tail("attacker.test:8443", 12), "a….test:8443");
+        assert_eq!(host_tail("a.attacker.test:8443", 12), "….test:8443");
         for most in 8..40 {
-            for host in [host.as_str(), bank, long.as_str()] {
+            for host in [host.as_str(), bank, long.as_str(), far] {
                 let tail = host_tail(host, most);
-                assert!(tail.chars().count() <= most, "{most}: {tail}");
+                let last = host.rsplit('.').next().unwrap();
+                assert!(tail.ends_with(last), "{most}: {tail}");
+                assert!(
+                    tail.chars().count() <= most.max(last.len() + 2),
+                    "{most}: {tail}"
+                );
                 assert!(!tail.contains("…storbanken"), "{tail}");
             }
         }
@@ -2287,9 +2374,9 @@ mod tests {
     /// SPEC-G.2.5: the account button stands right of the address field,
     /// in the shell's own row and outside the field; a client that holds
     /// no identity has none and its chrome is as before. The panel lies
-    /// over the page area, with every part inside it; the form says that
-    /// a password is typed here and never in a page, and of the password
-    /// it draws a dot for each character and nothing else.
+    /// over the tab strip and the row, with every part inside it and
+    /// none where an answer of a question stands; of the password it
+    /// draws a dot for each character and nothing else.
     #[test]
     fn spec_g_2_5_the_account_button_and_the_panel_are_the_shells() {
         let mut text = TextEngine::new();
@@ -2367,6 +2454,19 @@ mod tests {
                     "{r:?} in {panel:?}"
                 );
             }
+            // Nothing of the panel that takes a click lies where an
+            // answer of a question stands (review 0071:4).
+            let (allow, deny) = dialog_buttons(width - 8.0);
+            for r in &inside {
+                let under = |a: Rect| {
+                    let a = Rect::new(a.x + 4.0, a.y + TAB_STRIP_H + 2.0, a.w, a.h);
+                    !(a.right() <= r.x
+                        || r.right() <= a.x
+                        || a.bottom() <= r.y
+                        || r.bottom() <= a.y)
+                };
+                assert!(!under(allow) && !under(deny), "{r:?} under an answer");
+            }
             for (i, a) in inside.iter().enumerate() {
                 for b in &inside[i + 1..] {
                     let apart = a.right() <= b.x
@@ -2396,7 +2496,8 @@ mod tests {
         assert_eq!((w, h), (800.0, PANEL_H));
         let shown = drawn_texts(&list);
         for part in [
-            "Vy-ID",
+            "Vy-ID hos",
+            "spel.example frågar.",
             "id.exempel.test",
             "ada",
             "•••••••",
@@ -2420,8 +2521,7 @@ mod tests {
         };
         let (list, _, _) = draw_panel(&mut text, &styles, &asked, MIN_WINDOW_W);
         let shown = drawn_texts(&list);
-        assert!(shown.contains(&"spel.example frågar.".to_string()));
-        let parts = ["ID-tjänst", "Namn", "Lösenord (bara här)"];
+        let parts = ["spel.example frågar.", "Namn", "Lösenord (bara här)"];
         for part in parts.into_iter().chain(["id.exempel.test", "ada"]) {
             assert!(shown.iter().any(|s| s == part), "{part}: {shown:?}");
         }
@@ -2451,10 +2551,7 @@ mod tests {
         // size (review 0069:6).
         assert_eq!(h, PANEL_H);
         let shown = drawn_texts(&list);
-        assert!(
-            shown.contains(&"Vy-ID: inloggad som ada".to_string()),
-            "{shown:?}"
-        );
+        assert!(shown.contains(&"Inloggad som ada".to_string()), "{shown:?}");
         assert!(shown.iter().any(|s| s.contains("inget nytt certifikat")));
         assert!(shown.iter().any(|s| s.contains("0123 4567 89ab cdef")));
         assert!(shown.contains(&"Logga ut".to_string()));
