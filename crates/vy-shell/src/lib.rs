@@ -505,12 +505,13 @@ mod tests {
         shell.shutdown();
     }
 
-    /// SPEC-8.2.3, SPEC-9.6.1: the capability question lies over the top
-    /// of the page area without moving the page, and a click on "Tillåt"
-    /// counts only once the question has been up for `DIALOG_ARM_MS`;
-    /// "Neka" counts at once. So a page that makes the shell ask right
-    /// under the user's next click gets no grant from it, and a click
-    /// aimed at page content lands where it was aimed.
+    /// SPEC-8.2.3, SPEC-9.6.1: the capability question lies over the
+    /// shell's own row, where no page draws, without moving the page,
+    /// and a click on "Tillåt" counts only once the question has been up
+    /// for `DIALOG_ARM_MS`; "Neka" counts at once. So a page that makes
+    /// the shell ask right under the user's next click gets no grant
+    /// from it, and a click aimed at page content lands where it was
+    /// aimed.
     #[test]
     fn spec_8_2_3_capability_question_overlays_and_arms_late() {
         use crate::chrome::{Rect, ADDRESS_H, DIALOG_H, TAB_STRIP_H};
@@ -521,7 +522,7 @@ mod tests {
         let frame = shell.frame().clone();
         let layout = shell.layout().clone();
         // The page area is where it is without a question; the question
-        // covers its top and holds both buttons.
+        // covers the row above it and holds both buttons.
         let page = Rect::new(
             0.0,
             TAB_STRIP_H + ADDRESS_H,
@@ -530,23 +531,24 @@ mod tests {
         );
         assert_eq!(layout.page, page);
         let dialog = layout.dialog.unwrap();
-        assert_eq!(dialog, Rect::new(page.x, page.y, page.w, DIALOG_H));
+        assert_eq!(dialog, Rect::new(4.0, TAB_STRIP_H + 2.0, 792.0, DIALOG_H));
+        assert!(dialog.bottom() <= page.y, "above the page");
         let (allow, deny) = (layout.allow.unwrap(), layout.deny.unwrap());
         assert!(dialog.contains(allow.x, allow.y) && dialog.contains(deny.x, deny.y));
-        // The question's pixels are the shell's, over the page's frame.
+        // The question's pixels are the shell's, over its own row.
         let dialog_bg = [0xFF, 0xF4, 0xD6, 0xFF];
-        assert_eq!(frame.pixel(4, dialog.y as u32 + 2), Some(dialog_bg));
+        assert_eq!(frame.pixel(12, dialog.y as u32 + 4), Some(dialog_bg));
         assert_eq!(
-            frame.pixel(400, dialog.y as u32 + 2),
+            frame.pixel(400, dialog.y as u32 + 4),
             Some(dialog_bg),
-            "opaque: nothing of the page shows through"
+            "opaque: nothing of the row shows through"
         );
         assert_ne!(
-            frame.pixel(4, dialog.bottom() as u32 + 2),
+            frame.pixel(12, page.y as u32 + 4),
             Some(dialog_bg),
-            "the page below the question"
+            "the page below is the page's"
         );
-        // Over the question, the pointer is not in the page.
+        // Over the question, the pointer is on no field.
         shell.pointer_move(allow.x + 5.0, allow.y + 5.0);
         assert_eq!(shell.cursor(), Cursor::Arrow);
         // A click on "Tillåt" right away is ignored and logged...
@@ -4907,7 +4909,9 @@ mod tests {
         );
         assert_eq!(
             shell.question().as_deref(),
-            Some("Sidan vill använda urklippet (clipboard).")
+            Some(
+                "hello.example vill använda urklippet (clipboard). Ett ja gäller sajten tills du tar tillbaka det i adressfältet."
+            )
         );
         // A local file: nothing either. Widgets asks for text input and
         // the clipboard.

@@ -820,8 +820,11 @@ fn review_0069_the_panel_tells_a_page_nothing_of_who_is_logged_in() {
         let _ = std::fs::remove_dir_all(&dir);
         moves
     };
+    // Changed by the author after review 0070 (finding 9): the panel
+    // lies over the shell's own rows and no longer over the page, so the
+    // pointer never leaves the page for it. The test held that it did.
     let (nobody, somebody) = (seen_by_the_page(false), seen_by_the_page(true));
-    assert!(nobody.iter().any(|l| l.starts_with('l')), "{nobody:?}");
+    assert!(!nobody.is_empty(), "the page sees the pointer move");
     assert!(
         nobody == somebody,
         "with nobody logged in the page saw {} moves of the pointer, with somebody {}",

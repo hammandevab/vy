@@ -778,7 +778,7 @@ fn spec_g_2_5_what_is_typed_in_the_panel_never_reaches_a_page() {
     shell.frame();
     let layout = shell.layout().clone();
     let panel = layout.panel.expect("the login form");
-    assert!(layout.page.contains(panel.x, panel.y));
+    assert!(panel.bottom() <= layout.page.y, "in the shell's own rows");
     let parts = layout.panel_parts;
     click_at(&mut shell, parts.fields[2]);
     for c in PASSWORD.chars() {
@@ -871,7 +871,7 @@ fn spec_g_2_7_an_unconfirmed_publisher_is_said_in_the_question() {
     press_in_page(&mut shell);
     assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
     let question = shell.question().expect("asked");
-    assert!(question.contains("inte bekräftad"), "{question}");
+    assert!(question.contains("Obekräftad utgivare"), "{question}");
     answer(&mut shell, true);
     let lines = said_at_least(&mut shell, tab, &mut seen, 3);
     assert_eq!(lines[..2], [two('c', 7, 1), two('a', 1, 0)], "{lines:?}");
