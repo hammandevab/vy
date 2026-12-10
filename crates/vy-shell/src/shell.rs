@@ -835,8 +835,12 @@ pub struct Shell {
     /// The question now shown, by the time it came (`ask_since`), and
     /// where the pointer stood then (`watch_row`).
     ask_seen: (Option<i64>, (f32, f32)),
-    /// The last press of the pointer was an answer to a question.
+    /// The last press of the pointer was an answer to a question, and
+    /// since then the pointer has not moved, no key has gone to a page
+    /// and no other tab has been shown (review 0071:3).
     answering: bool,
+    /// When and where a click shut the account panel.
+    panel_shut: Option<(i64, (f32, f32))>,
     /// The devtools panel, while open.
     devtools: Option<Devtools>,
     /// Live reload of localhost pages (devtools "Studio"), and when the
@@ -946,6 +950,7 @@ impl Shell {
             row_hidden: false,
             ask_seen: (None, (0.0, 0.0)),
             answering: false,
+            panel_shut: None,
             panel: None,
             last_service: String::new(),
             devtools: None,
@@ -1134,9 +1139,9 @@ impl Shell {
             .and_then(|t| t.asks.front().copied())
     }
 
-    /// The question laid over the active tab's page now, as the user
-    /// reads it: about a capability, or whether to clear the page's
-    /// storage.
+    /// The question asked about the active tab's page now, as one
+    /// sentence: about a capability, about who the user is, or whether
+    /// to clear the page's storage.
     pub fn question(&self) -> Option<String> {
         self.tabs
             .get(self.active)
@@ -1433,6 +1438,7 @@ impl Shell {
             }
         }
         self.active = index;
+        self.answering = false;
         // A question the tab has pending appears now, with the tab.
         self.tabs[index].ask_shown(now);
         let display = self.tabs[index].display.clone();
@@ -2883,7 +2889,7 @@ impl Shell {
             // is: while the user types an address it is out of the way.
             ask: tab
                 .and_then(Tab::question)
-                .filter(|_| !self.address.focused()),
+                .filter(|_| !self.address.focused() && !self.close_again_shown()),
             page: page_view,
             zoom: tab.map_or(1.0, |t| t.zoom),
             find: self.find.is_some(),
@@ -3155,7 +3161,9 @@ impl Shell {
     /// link's address. `None` when the page is drawn into the frame (the
     /// CPU path), when no page shows, and when any of those does.
     fn plain_layer(&self) -> Option<LayerPlace> {
+        // The account panel is drawn outside the chrome's list too.
         if !self.page_layer
+            || self.panel.is_some()
             || self.find.is_some()
             || self.devtools.is_some()
             || self.layout.devtools.is_some()
@@ -3388,8 +3396,8 @@ impl Shell {
         if left_out_changed {
             self.compose_again = true;
         }
-        // The capability question over the top of the page area, after
-        // the page: the page is where it would be without the question.
+        // The question over the shell's own row, after the page: the
+        // page is where it would be without the question.
         let ask = self.tabs.get(self.active).and_then(Tab::question);
         if let Some((ask, r)) = ask.zip(self.layout.dialog) {
             let (dl, w, h) = chrome::draw_dialog(&mut self.chrome_text, &self.styles, &ask, r.w);
@@ -4026,9 +4034,8 @@ impl Shell {
 
     /// The login form is open. While it is, no key, no text and no
     /// press goes to a page, whichever field has the keys or none: the
-    /// form covers a corner of the page, the page draws the rest, and
-    /// what is typed with the form in sight is a password (review
-    /// 0069:1, 0069:2).
+    /// page draws under the form as ever, and what is typed with the
+    /// form in sight is a password (review 0069:1, 0069:2).
     fn form_open(&self) -> bool {
         self.panel.as_ref().is_some_and(|p| p.form.is_some())
     }
@@ -4074,6 +4081,7 @@ impl Shell {
         } else if self.who().is_some() {
             self.address.blur();
             self.close_find();
+            self.release_lock(vy_abi::lock::BY_CLIENT);
             self.panel = Some(crate::account::Panel::account());
             self.relayout();
             self.frame_dirty = true;
@@ -4129,6 +4137,9 @@ impl Shell {
             }
             Action::None
         };
+        if matches!(action, Action::Close | Action::Logout) {
+            self.panel_shut = Some((self.now_ms(), (x, y)));
+        }
         self.panel_act(action);
         self.frame_dirty = true;
     }
@@ -4273,6 +4284,7 @@ impl Shell {
             && !tab.under_min
             && self.focused
             && tab.question().is_none()
+            && self.panel.is_none()
     }
 
     /// Let go of the lock and tell the page why: the user's Escape or the
@@ -4547,6 +4559,7 @@ impl Shell {
         // (SPEC-5.2.12): a page granted `clipboard` is handed the current
         // one first, when it changed since the last time.
         let fresh_press = kind == event::POINTER_DOWN || (kind == event::KEY_DOWN && c == 0);
+        self.answering &= kind != event::KEY_DOWN;
         if fresh_press
             && self
                 .tabs
@@ -4640,6 +4653,7 @@ impl Shell {
     /// The pointer moved to `(x, y)` logical window pixels.
     pub fn pointer_move(&mut self, x: f32, y: f32) {
         self.watch_row();
+        self.answering &= (x, y) == self.pointer;
         self.pointer = (x, y);
         // A locked mouse moves the page, not the pointer (SPEC-E.2.3).
         if self.lock.is_some() {
@@ -4791,7 +4805,7 @@ impl Shell {
     /// at before every key, press and move of the pointer, and at every
     /// frame.
     fn watch_row(&mut self) {
-        let covered = self.address.focused() || self.panel.is_some();
+        let covered = self.address.focused() || self.panel.is_some() || self.close_again_shown();
         let hidden = covered && self.row_question();
         if self.row_hidden && !hidden {
             let now = self.now_ms();
@@ -4845,6 +4859,27 @@ impl Shell {
 
     fn click_chrome(&mut self, x: f32, y: f32) {
         let layout = self.layout.clone();
+        // A second click where the one that shut the panel landed is
+        // not a click on what lay under it (review 0071:8).
+        let now = self.now_ms();
+        if self.panel_shut.is_some_and(|(at, (px, py))| {
+            now - at < DIALOG_ARM_MS && (x - px).abs() <= 2.0 && (y - py).abs() <= 2.0
+        }) {
+            return;
+        }
+        // While the shell asks, the mark of a page that sounds stands
+        // beside the question or the panel (SPEC-F.2.8): a click there
+        // is the mark's, and beside it in the row nothing's.
+        let asked = layout.dialog.filter(|_| self.row_question());
+        if let Some(over) = layout.panel.or(asked) {
+            if layout.sound.is_some_and(|r| r.contains(x, y)) {
+                self.toggle_sound();
+                return;
+            }
+            if x >= over.right() && y >= over.y - 2.0 && y < layout.chrome_h {
+                return;
+            }
+        }
         // The account panel lies over the tab strip and the row: a click
         // on it reaches its parts and nothing that lies under it.
         if layout.panel.is_some_and(|r| r.contains(x, y)) {
@@ -5155,7 +5190,11 @@ impl Shell {
                         if by_ctrl && held_lock && repeat {
                             return true;
                         }
-                        if !(by_ctrl && self.close_asks_again(id)) {
+                        if by_ctrl && self.close_asks_again(id) {
+                            // The panel gives way: what the shell
+                            // says now stands in the row under it.
+                            self.close_panel();
+                        } else {
                             self.close_tab(id);
                         }
                     }
@@ -5458,6 +5497,7 @@ impl Shell {
         match a11y::request(req) {
             a11y::Request::FocusAddress => {
                 self.blur_find();
+                self.close_panel();
                 self.address.focus_all();
                 self.frame_dirty = true;
                 true
@@ -5474,6 +5514,11 @@ impl Shell {
     /// a delivered `FOCUS` as its own focus too. Only a focusable node
     /// (SPEC-10.3.2); keys go to the page afterwards.
     pub fn focus_node(&mut self, id: i32) -> bool {
+        // Nothing reaches a page while the login form is open, whoever
+        // asks (review 0071:6).
+        if self.form_open() {
+            return false;
+        }
         let now = self.now_ms();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return false;
@@ -5513,6 +5558,9 @@ impl Shell {
     /// change a press makes, SPEC-10.3.1), and a link the page registered
     /// under that point is followed as for a click.
     pub fn activate_node(&mut self, id: i32) -> bool {
+        if self.form_open() {
+            return false;
+        }
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
@@ -5664,8 +5712,8 @@ impl Shell {
     }
 
     /// The user chose "Rensa sidans lagring" for the active tab: ask
-    /// before doing it, with the question over the top of the page area
-    /// that capabilities are asked with, armed the same way
+    /// before doing it, with the question in the shell's row that
+    /// capabilities are asked with, armed the same way
     /// (`DIALOG_ARM_MS`). Nothing for a page without an origin, which
     /// has nothing saved.
     pub fn ask_clear_storage(&mut self) {

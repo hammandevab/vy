@@ -453,7 +453,6 @@ fn overlap(a: Rect, b: Rect) -> bool {
 /// half is older than the branch: the button used to light, which made
 /// the chrome's list another and the panel appear.
 #[test]
-#[ignore = "granskning 0071, fynd 1: där fönstret ritar sidan (GL-vägen) visas inte inloggningen när den öppnas från knappen, och inte det som skrivs i den"]
 fn review_0071_the_login_shows_where_the_window_draws_the_page() {
     let dir = scratch("gl");
     let mut shell = shell_over(&World::new(), &dir, 800.0);
@@ -503,7 +502,6 @@ fn review_0071_the_login_shows_where_the_window_draws_the_page() {
 /// form's own line. Here every first line must show the name's last
 /// label, whole.
 #[test]
-#[ignore = "granskning 0071, fynd 2: ett namn vars sista led är långt, eller har en port, visas med sin början (bank.example.at… frågar vem du är)"]
 fn review_0071_a_name_is_never_shown_by_its_start() {
     let (mut text, styles) = chrome();
     let mut read = BTreeSet::new();
@@ -572,7 +570,6 @@ fn review_0071_a_name_is_never_shown_by_its_start() {
 /// a yes. (With no answer before, the same click is none:
 /// `spec_11_3_8_a_click_where_the_pointer_stood_is_no_yes`.)
 #[test]
-#[ignore = "granskning 0071, fynd 3: efter ett svar, hur gammalt som helst, räknas ett ja utan att pekaren har flyttats (answering nollas bara av nästa musknapp)"]
 fn review_0071_an_answer_long_ago_does_not_stand_in_for_a_move_of_the_pointer() {
     let dir = scratch("old-answer");
     let mut shell = shell_over(&World::new(), &dir, 800.0);
@@ -620,7 +617,6 @@ fn review_0071_an_answer_long_ago_does_not_stand_in_for_a_move_of_the_pointer() 
 /// half of the field, the next click there is "Neka", at once, and the
 /// site the user logged in for is kept a no.
 #[test]
-#[ignore = "granskning 0071, fynd 4: lösenordsfältet ligger över båda svaren; ett klick där fältet stod, när inloggningen är klar, är ett sparat nej"]
 fn review_0071_a_click_where_the_password_was_typed_answers_nothing() {
     let dir = scratch("password-field");
     let mut shell = shell_over(&World::new(), &dir, 800.0);
@@ -633,16 +629,24 @@ fn review_0071_a_click_where_the_password_was_typed_answers_nothing() {
     let layout = seen(&mut shell);
     let (login, no) = (layout.allow.unwrap(), layout.deny.unwrap());
     click_at(&mut shell, login);
+    // Changed by the author after the review: the password's field lay
+    // over both answers, and the test clicked in it at the middle of
+    // "Neka". No field and no button of the form lies over an answer
+    // now, so the test holds that, and clicks in the field where it is.
     let parts = seen(&mut shell).panel_parts;
     let password = parts.fields[2];
     for answer in [login, no] {
-        let (x, y) = middle(answer);
-        assert!(password.contains(x, y), "the field lies over the answer");
+        for part in parts
+            .fields
+            .into_iter()
+            .chain([parts.login, parts.register, parts.close])
+        {
+            assert!(!overlap(part, answer), "{part:?} lies over an answer");
+        }
     }
     click_at(&mut shell, parts.fields[1]);
     shell.text_input("ada");
-    let (x, y) = middle(no);
-    click(&mut shell, x, y);
+    click_at(&mut shell, password);
     shell.text_input(PASSWORD);
     tap(&mut shell, key::ENTER, 0);
     until(&mut shell, "the login", |s| s.who().is_some());
@@ -673,7 +677,6 @@ fn review_0071_a_click_where_the_password_was_typed_answers_nothing() {
 /// lock is held, stands in the address field, under the form. (The lock
 /// is older than the branch; the mark under the form is new.)
 #[test]
-#[ignore = "granskning 0071, fynd 5: en sida kan ta muslåset medan formuläret är öppet; ett klick på Avbryt går då till sidan, och märket om låset ligger under formuläret"]
 fn review_0071_no_page_takes_the_mouse_while_the_login_is_open() {
     let dir = scratch("lock");
     let mut shell = shell_over(&World::new(), &dir, 800.0);
@@ -717,7 +720,6 @@ fn review_0071_no_page_takes_the_mouse_while_the_login_is_open() {
 /// so what is typed is typed unseen, in the clear, and Enter loads it;
 /// and a click on a node of the page is a press in the page.
 #[test]
-#[ignore = "granskning 0071, fynd 6: på ett hjälpmedels begäran tar adressfältet under formuläret tangenterna, och sidan får ett tryck"]
 fn review_0071_the_keys_stay_with_the_login_whatever_asks_for_them() {
     let dir = scratch("a11y");
     let mut shell = shell_over(&World::new(), &dir, 800.0);
@@ -766,7 +768,6 @@ fn review_0071_the_keys_stay_with_the_login_whatever_asks_for_them() {
 /// field there has room for 17 dots: of a longer password the dots say
 /// nothing more.)
 #[test]
-#[ignore = "granskning 0071, fynd 7: vid 480 kapas formulärets egen första rad, ett långt kontonamn i \"inloggad som\" och i namnfältet, och det som är fel med kontot"]
 fn review_0071_the_narrowest_login_says_what_it_says_whole() {
     let (mut text, styles) = chrome();
     let mut cut = Vec::new();
@@ -781,8 +782,19 @@ fn review_0071_the_narrowest_login_says_what_it_says_whole() {
     if !form.iter().any(|t| t == LONG_NAME) {
         cut.push(format!("the name in the form: {form:?}"));
     }
-    if !form.iter().any(|t| t == "Logga in eller skapa ett konto.") {
-        cut.push(format!("why the form is here: {:?}", form[1]));
+    // Changed by the author after the review: the form no longer says
+    // "Logga in eller skapa ett konto.", which had no room. Its title,
+    // the names of its fields and its buttons are whole.
+    for part in [
+        "Vy-ID hos",
+        "Namn",
+        "Lösenord (bara här)",
+        "Logga in",
+        "Skapa konto",
+    ] {
+        if !form.iter().any(|t| t == part) {
+            cut.push(format!("{part}: {form:?}"));
+        }
     }
     // What the wallet says of an account whose service gives it no new
     // certificate, and what to do about it.
@@ -797,8 +809,14 @@ fn review_0071_the_narrowest_login_says_what_it_says_whole() {
     if !who.iter().any(|t| t.ends_with(LONG_NAME)) {
         cut.push(format!("who is logged in: {:?}", who[0]));
     }
-    if !who.iter().any(|t| t == trouble) {
-        cut.push(format!("what is wrong with the account: {:?}", who[2]));
+    // Changed by the author after the review: a hundred characters
+    // have no room in one line of a window 480 wide, so what is wrong
+    // with the account stands in two lines, broken at a space.
+    if !who
+        .windows(2)
+        .any(|t| format!("{} {}", t[0], t[1]) == trouble)
+    {
+        cut.push(format!("what is wrong with the account: {who:?}"));
     }
     assert!(cut.is_empty(), "{cut:#?}");
 }
@@ -810,7 +828,6 @@ fn review_0071_the_narrowest_login_says_what_it_says_whole() {
 /// there closes the login and the tab. (The question in the row is held
 /// against a second click, SPEC-11.3.8; the tabs are not.)
 #[test]
-#[ignore = "granskning 0071, fynd 8: ett dubbelklick på Avbryt når det som ligger under; vid 480 med tre flikar stängs en flik"]
 fn review_0071_a_second_click_on_avbryt_is_not_a_click_on_what_lies_under() {
     let dir = scratch("second-click");
     let mut shell = shell_over(&World::new(), &dir, 480.0);
@@ -843,7 +860,6 @@ fn review_0071_a_second_click_on_avbryt_is_not_a_click_on_what_lies_under() {
 /// sounds as ever; and the login, which with who is logged in leaves
 /// the page its keys and presses.
 #[test]
-#[ignore = "granskning 0071, fynd 9: märket för en sida som låter (SPEC-F.2.8, fryst) och \"Ctrl+W igen\" ligger under varje fråga i raden och under inloggningen (beslut före frysning)"]
 fn review_0071_the_marks_of_the_row_are_in_sight_while_the_shell_asks() {
     let (mut text, styles) = chrome();
     let (tabs, address) = (one_tab(), committed("vy://spel.example/"));
@@ -1117,11 +1133,13 @@ fn review_0071_the_logins_buttons_stand_clear_of_the_answers() {
                 }
             }
         }
-        // The password's field, over the middle of both answers.
-        let password = panel_parts(width, true).fields[2];
-        for answer in answers {
-            let (x, y) = middle(answer);
-            assert!(password.contains(x, y), "{width}: {answer:?}");
+        // Changed by the author after the review (finding 4): the
+        // password's field lay over the middle of both answers, and the
+        // test held that it did. No field lies over an answer now.
+        for field in panel_parts(width, true).fields {
+            for answer in answers {
+                assert!(!overlap(field, answer), "{width}: {field:?}");
+            }
         }
     }
 }
@@ -1368,7 +1386,10 @@ fn review_0071_the_keys_are_the_logins_while_it_is_open() {
 #[test]
 fn review_0071_the_form_says_what_the_wallet_says_and_whole() {
     let (mut text, styles) = chrome();
-    let names = ["ID-tjänst", "Namn", "Lösenord (bara här)"];
+    // Changed by the author after the review: the service's field
+    // stands in the first line after the words "Vy-ID hos", which are
+    // its name; it was "ID-tjänst", over the field.
+    let names = ["Vy-ID hos", "Namn", "Lösenord (bara här)"];
     let plain = form_drawn(&mut text, &styles, MIN_WINDOW_W, (HOST, "ada"), None, "");
     for name in names {
         assert!(plain.iter().any(|t| t == name), "{name}: {plain:?}");
@@ -1385,7 +1406,10 @@ fn review_0071_the_form_says_what_the_wallet_says_and_whole() {
     ] {
         let form = form_drawn(&mut text, &styles, MIN_WINDOW_W, (HOST, "ada"), None, said);
         assert!(form.iter().any(|t| t == said), "{said}: {form:?}");
-        assert!(names.iter().all(|n| !form.iter().any(|t| t == n)), "{said}");
+        // The names of the two fields under it give way; the first
+        // line stands (changed with the names above).
+        let gone = |n: &&str| !form.iter().any(|t| t == *n);
+        assert!(names[1..].iter().all(gone) && !gone(&names[0]), "{said}");
     }
     // A field with the keys, and one without.
     let long = format!("id.{}.exempel.test", "a".repeat(80));

@@ -577,67 +577,6 @@ fn review_0070_the_panel_does_not_move_when_a_question_comes() {
     );
 }
 
-/// Finding 7. SPEC-G.2.5: the login opens only from the shell's row, and
-/// what tells the shell's panel from one a page paints is the row above
-/// it: the question there, or the account button, lit. A window under
-/// 362 wide has no account button. There the panel is opened from the
-/// question, and when the page that asked goes (it leaves, or its
-/// process ends) the question goes with it and the panel stays, with
-/// nothing in the row to say that it is the shell's.
-///
-/// Changed by the author after the review (finding 9): the panel no
-/// longer hangs under the row with a sign above it. It lies over the
-/// tab strip and the row themselves, where no page draws, and that is
-/// what the test now holds it to.
-#[test]
-fn review_0070_an_open_panel_has_its_sign_in_the_row() {
-    let dir = scratch("sign");
-    let mut shell = shell_over(&World::new(), &dir, 340.0);
-    let tab = shell.open_tab_loaded(page_at("spel.example", 2, IDENTITY));
-    settle(&mut shell, 1, TIMEOUT).unwrap();
-    press_in_page(&mut shell);
-    shell.advance_clock(DIALOG_ARM_MS);
-    let login = seen(&mut shell).allow.expect("\"Logga in\"");
-    click_at(&mut shell, login);
-    assert!(seen(&mut shell).panel.is_some() && in_sight(&mut shell));
-    say(&mut shell, tab, Inbound::Gone { error: None });
-    let layout = seen(&mut shell);
-    assert!(
-        layout.panel.is_none_or(|p| p.bottom() <= layout.page.y),
-        "the login form is open, and not in the shell's own rows"
-    );
-    done(shell, &dir);
-}
-
-/// Finding 8. SPEC-G.2.5: the account button is lit while its panel is
-/// open, and is then the sign that the panel is the shell's. Its width is
-/// measured for the words as they stand when it is not lit; lit, they
-/// are bold and have no room, so the button that says "Vy-ID: ada" says
-/// "Vy-ID: a…" for as long as the panel is open.
-///
-/// Changed by the author after the review (finding 9): the button no
-/// longer lights, for the panel lies over it. The test still holds that
-/// it says the same with the panel open as without.
-#[test]
-fn review_0070_the_lit_button_says_what_the_button_says() {
-    let (mut text, styles) = chrome();
-    let (tabs, address) = (one_tab(), committed("vy://spel.example/"));
-    for label in ["Vy-ID: ada", "Vy-ID: logga in"] {
-        let said: Vec<Vec<String>> = [None, Some(false)]
-            .into_iter()
-            .map(|panel| {
-                let mut v = view(&tabs, &address, 800.0);
-                (v.account, v.panel) = (Some(label), panel);
-                let (list, _) = draw(&v, &mut text, &styles);
-                let all = texts(&list).into_iter().map(|t| t.1);
-                all.filter(|t| t.starts_with("Vy-ID")).collect()
-            })
-            .collect();
-        assert_eq!(said[1], said[0], "lit, and not");
-        assert_eq!(said[0], [label]);
-    }
-}
-
 /// Finding 9, the half of review 0069:10 that is left. SPEC-G.2.5: "Ett
 /// lösenord skrivs aldrig i en sidas yta." The question moved to the
 /// row; the panel where the password is typed hangs under it, over the
@@ -1092,7 +1031,7 @@ fn review_0070_the_address_field_shows_the_host_before_the_path() {
 /// with the form and with who is logged in. It covers the button, so it
 /// is closed at its own button or with Escape.
 #[test]
-fn review_0070_the_login_opens_from_the_row_alone_and_the_row_says_so() {
+fn review_0070_the_login_opens_from_the_row_alone() {
     let (mut shell, tab, dir) = shell_with_page("opens", 2, None);
     let held = |shell: &mut Shell, when: &str| -> Option<Rect> {
         let layout = seen(shell);
