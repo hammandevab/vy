@@ -58,7 +58,7 @@ arbete**. Ingen klient släpps med den förrän ägaren säger ja till att frysa
   (+59), `form` 32 709 → 32 924 (+215), `widgets` 57 924 → 58 167 (+243). Första försöket kostade
   +361 i `form`; avkodningen går nu genom samma funktion som varje imports statuskod. `form` har
   376 byte kvar till sitt tak (33 300).
-- `intyg.wasm` är 22 689 byte.
+- `intyg.wasm` var 22 515 byte när halvan granskades (noteringen sade först 22 689, vilket var fel), och är 22 674 efter rättningarna.
 - Formatet i SPEC-G.2.4 stämde med koden från steg 1 vid första körningen
   (`spec_g_2_4_an_assertion_is_these_bytes` bygger intyget för hand ur meningen).
 

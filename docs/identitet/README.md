@@ -26,14 +26,19 @@ Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilag
 - **Knappen "Vy-ID"** står till höger om adressfältet. Den säger "logga in" eller vem som är
   inloggad. Ett klick öppnar en ruta över sidan: ID-tjänst, namn, lösenord, "Logga in" och
   "Skapa konto"; eller vem du är och "Logga ut".
-- **När en sida frågar vem du är** och ingen är inloggad öppnas samma ruta. Loggar du in frågar
-  klienten sedan om just den sidan får veta det. Stänger du rutan får sidan ett nej, och det
-  sparas inte.
-- **Frågan** ligger under adressfältet, där en sida inte kan rita. Ett ja eller nej sparas för
-  sajten. `identity` i adressfältet visar att sidan har fått veta vem du är; ett klick på den tar
-  tillbaka det, och ett till ger det igen.
-- **Loggar du ut** tas `identity` tillbaka från varje sida och filen med din identitet skrivs över
-  och tas bort.
+- **När en sida frågar vem du är** ställer klienten en fråga under adressfältet, där en sida
+  inte kan rita. Är du inloggad säger frågan vad sajten får veta: ditt namn, ditt kontonummer
+  och din ID-tjänst. Svaren är "Tillåt" och "Neka". Är du inte inloggad är svaren "Logga in" och
+  "Nej": du kan alltså säga nej utan att ha något Vy-ID, och sidan ser ingen skillnad. Loggar du
+  in får du sedan frågan om just den sidan. Att logga in är inte att säga ja.
+- **Ett tryck, en fråga.** Sidan får bara fråga direkt efter att du tryckt i den, och samma tryck
+  räcker inte till en fråga till. Frågan går inte att besvara i samma ögonblick som den kommer.
+- **Ett ja eller nej sparas för sajten.** Ett ja gäller dessutom bara det konto du var inloggad
+  med. `identity` i adressfältet lyser när sidan har fått veta vem du är. Ett klick på den tar
+  tillbaka det, och sidan får då fråga igen. Har du sagt nej och ångrar dig: klicka på
+  `identity`, så ställer klienten frågan igen.
+- **Loggar du ut** tas `identity` tillbaka från varje sida, varje ja glöms, och filen med din
+  identitet skrivs över och tas bort.
 - **Identiteten** ligger i filen `identity` i klientens datakatalog, läsbar bara för dig. Det är
   samma fil som `vy-cli id --file` skriver. **Den som har filen är du**: lösenordet behövs inte
   för att använda den.
