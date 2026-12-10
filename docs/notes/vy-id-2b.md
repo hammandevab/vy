@@ -66,6 +66,37 @@ Mindre: SDK:ts avkodning slår upp bufferten på ett ställe (granskarens försl
 inte använder identitet växer med 46 byte (`hello`), 136 (`form`) och 138 (`widgets`) mot ABI 1.3.
 `intyg.wasm` är 22 674 byte.
 
+## Efter granskning 0069
+
+Den andra halvan granskades av en annan agent (`docs/reviews/0069-vy-id-2b.md`): femton fynd.
+Fjorton är rättade här och granskarens tretton röda tester för dem är gröna och inte längre
+ignorerade. Det femtonde (fynd 10) är nästa ändring, och dess test är ignorerat tills dess.
+
+| Fynd | Vad som gjordes |
+| --- | --- |
+| 1 Ett klick i rutan bredvid ett fält gav sidan tangenterna | Ett klick som inte träffar ett fält låter tangenterna vara. |
+| 2 Efter ett tryck i sidan gick tangenterna dit medan rutan stod kvar | Medan inloggningen är öppen får ingen sida tangenter, text eller tryck. Rutan stängs med Avbryt eller Escape. Den flyttar sig inte längre när en fråga kommer eller går. |
+| 3 En annan flik med samma sajt fick intyg medan märket sade nej | Efter varje svar och varje klick på märket gås alla flikar igenom: de får `CAPABILITY`, visar det, och en fråga eller begäran som svaret avgör avgörs. |
+| 4 Rutan föreslog sidans egen värd som ID-tjänst | Rutan fyller bara i den tjänst användaren själv valde: den klienten startades för (`VY_ID_SERVICE`, som provbyggets fil sätter), annars den förra inloggningens (sparas i `id-service.txt`). Annars tomt. |
+| 5 En sajt med långt namn frågade utan att nämnas | Frågan nämner sajten med slutet av namnet (`host_tail`) i varje formulering utom den för ett mycket smalt fönster. Adressfältet ändras med fynd 10. |
+| 6 Sidan såg på rutans höjd om någon var inloggad | Rutan är lika stor för alla. Den som loggar ut medan frågan står ger sidan ingenting: frågan blir frågan om att logga in. |
+| 7 En fil som inte gick att läsa skrevs över av en inloggning | Inloggningen nekas, och rutan säger vilken fil det gäller. |
+| 8 En tjänst som inte svarar frågades vid varje begäran | En minuts paus efter ett misslyckat försök. Fönstrets process räknar också själv 30 begäranden i minuten per flik. |
+| 9 Ett certifikat som tjänsten inte förnyar blev användarens nej | Sidan får `E_NET`, och SPEC-G.2.3 säger det. Användaren får veta: knappen visar ett utropstecken och rutan säger varför. |
+| 10 Frågan och rutan står i sidans yta | **Inte rättat här.** Nästa ändring flyttar frågan in i klientens rad och hänger rutan i knappen. Guiderna och instruktionerna säger nu som det är. |
+| 11 Lösenordsfältet lämnade det skrivna i minnet | Ett block, begärt en gång, som aldrig växer; det som suddas skrivs över. |
+| 12 Släppet av en tangent gick till sidan när rutan stängts | Tangenter som trycktes medan rutan var öppen får aldrig sitt släpp levererat till en sida. |
+| 13 Frågan stod kvar när sidans process dött | Den går med sidan. |
+| 14 Den som ändrade ett nej vid märket och loggade in fick aldrig frågan | Klicket på märket glömmer nejet innan det frågar. |
+| 15 Bilagan och koden sade olika | SPEC-G.2.2 (begränsat läge), G.2.3 (`E_NET`), G.2.5 (fönstrets egen räkning), G.2.6 (varje öppen sida), 9.5.5 (filens rättigheter där systemet har sådana). |
+
+Smått som också är gjort: `grants.txt` är bara ägarens (den bär nu kontonummer), inmatningsmetoden
+är av i lösenordsfältet, en utloggning som inte kan ta bort filen säger det till användaren, och
+referenssidan säger rätt sak vid `E_NET`.
+
+För att få plats (SPEC-12.3.1) flyttades skalets identitetstester till `vy-cli`
+(`identity_tests.rs`), där granskaren också lade sina. De kör `vy-shell` utifrån.
+
 ## Storleken (SPEC-12.3.1)
 
 Inloggningen tog två av grindarna i SPEC-12.3.1 över taket, och båda upptäcktes först när hela
@@ -77,8 +108,9 @@ grenen kördes:
   `pace.rs`) är den naturliga.
 - **Binären:** Linux-klienten blev 25 018 120 byte i CI mot 25 000 000 (24 785 928 före
   fönsterhalvan). Tre av klientens egna crates som ingen frame kör byggs nu för storlek, som
-  HTTPS-stacken redan gör: `vy-id`, `vy-proto` och `vy-manifest`. Mätt här, samma bygge som CI:s
-  storlekssteg (här blir binären ungefär 8 000 byte mindre än i CI, för att sökvägarna är kortare):
+  HTTPS-stacken redan gör: `vy-id`, `vy-proto` och `vy-manifest`. CI mätte sedan 24 955 272 byte:
+  62 848 mindre, och 44 728 under taket. Stegen mättes här, med samma bygge som CI:s storlekssteg.
+  Det sista ger samma tal som CI; det första gav 8 064 byte mindre än CI, och jag vet inte varför:
 
   | Bygge | Byte | Mot före |
   | --- | --- | --- |
@@ -115,11 +147,13 @@ grenen kördes:
 
 ## Inte gjort, inte prövat
 
+- **Frågan och rutan ligger över sidans yta** (granskning 0069, fynd 10). Nästa ändring. Bilaga G
+  fryses inte före den.
 - **Ingen har loggat in i ett riktigt fönster.** Testerna kör klientens modell utan fönster och
   med flikar som trådar; flödet med en riktig flikprocess går genom samma meddelanden, som är
   prövade för sig.
-- **Provbygget för Windows har inte inloggningen med sig än.** Det är vägen för ägaren att prova
-  utan release: en lokal server som också är ID-tjänst, och sidan Intyg mot den.
+- **Provbygget för Windows** har `Prova Vy-ID.cmd`, men arbetsflödet som bygger det går bara på
+  GitHubs Windows-maskin och körs först när grenen ligger på `main`.
 - **En sidas server prövar inget intyg än**, och Arena vet inte vem en spelare är.
 - **Skärmläsare** når varken rutan eller frågan (klientens träd har adressfältet och sidan).
 - **Ingen mätning mot SPEC §13.** Klienten startar en tråd till och läser en liten fil vid

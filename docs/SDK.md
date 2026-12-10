@@ -321,7 +321,8 @@ Manifestet begär `"capabilities": {"identity": {}}` och anger `"abi": "1.4"`. K
 användaren första gången sidan ber om ett intyg, och minns svaret för sajten. Felen kommer i den
 här ordningen:
 
-- `VyError::Denied`: manifestet begär inte `identity`, eller användaren har sagt nej.
+- `VyError::Denied`: manifestet begär inte `identity`, sidan körs i begränsat läge, eller
+  användaren har sagt nej.
 - `VyError::Arg`: frågan är tom eller längre än 1 024 byte.
 - `VyError::Rate`: en begäran väntar redan på sitt svar, eller sidan har fått 30 nummer på en
   minut. Fråga inte igen medan du väntar: ett dubbelklick ska inte ge två frågor.
@@ -333,7 +334,9 @@ den tas tillbaka. När den ges utan att sidan väntar på något (användaren ä
 adressfältet) kan sidan fråga direkt; när den tas tillbaka ska sidan glömma det den visade.
 
 Ett svar `Denied` på en begäran betyder att användaren sade nej, eller att klienten inte fick
-fråga just då (en annan fråga väntade, eller fönstret hade inte fokus). Sidan kan inte se om
+fråga just då (en annan fråga väntade, eller fönstret hade inte fokus). `Net` betyder att
+användarens ID-tjänst inte gav något certifikat som gäller: försök igen senare. Det är aldrig
+användarens nej. Sidan kan inte se om
 användaren har ett Vy-ID förrän den får ett ja, och ska inte försöka.
 
 Intyget prövas av sidans server (`vy_id::verify_assertion`), aldrig av sidan. `id::said(bytes)`
