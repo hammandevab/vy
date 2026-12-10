@@ -47,9 +47,10 @@ En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilag
 (`release.yml` vägrar när statusraden säger "under arbete").
 
 ABI 1.4 (SPEC bilaga G: identitet, en import, en event-typ och capabilityn `identity`) är under
-arbete: bilagan får ändras tills den fryses, `docs/ABI-1.4.md` följer `vy-abi` utan att vara låst,
-och klienten med fönster svarar nej på `id_sign` tills frågan och inloggningen är byggda
-(`docs/identitet/README.md`).
+arbete: bilagan får ändras tills den fryses, och `docs/ABI-1.4.md` följer `vy-abi` utan att vara
+låst. Användarens identitet hålls av en tråd i fönstrets process (`vy-shell`, `identity.rs`) och
+ingen annanstans; lösenord skrivs bara i klientens egen ruta (`account.rs`). Läget står i
+`docs/identitet/README.md`.
 
 ## Sex principer (SPEC §2) – när två kolliderar vinner den som står högre
 
