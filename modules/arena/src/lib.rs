@@ -27,6 +27,9 @@
 //!   the rest are worked out by the page when it begins (`sound.rs`) and
 //!   played where they happen, louder the nearer and to the side they
 //!   are on. Ctrl+M in Vy silences the tab.
+//! - There is music: in the menu, before a round, after one and when a
+//!   match is over. It is recorded sound that the page carries and
+//!   decodes itself, played a part at a time (`music.rs`).
 //! - A shot reaches its mark at once. The room tests it against where
 //!   everyone was when the player saw them (`arena_rules::LAG`).
 //! - The room decides everything (docs/multiplayer/README.md). Its rules
@@ -51,6 +54,7 @@ mod keys;
 mod math;
 mod menu;
 mod models;
+mod music;
 mod rig;
 mod shop;
 mod sound;
@@ -317,6 +321,8 @@ pub struct Page {
     /// tried to make, and how many plays it has asked for.
     sounds: [Option<vy_sdk::snd::SoundId>; sound::cue::COUNT],
     sounds_made: usize,
+    /// The music: its tunes, made after the sounds, and what plays.
+    music: music::Music,
     played: u32,
 }
 
@@ -688,6 +694,31 @@ impl Page {
             let pitch = 960 + (self.played.wrapping_mul(2_654_435_761) >> 24) as i32 % 80;
             let _ = vy_sdk::snd::play_thousandths(id, left, right, pitch);
         }
+    }
+
+    /// The music: the menu's tune while the start menu is up, and in a
+    /// room what the game asks for. A tune for a round won or lost is
+    /// played in place of the game's own short sound for it; with the
+    /// music off, or before the tune is made, that sound is what is
+    /// heard.
+    fn play_music(&mut self, now: i64) {
+        self.music.set_level(self.menu.music(), now);
+        if self.want.is_none() {
+            self.client.tune = None;
+            self.music.around(music::Tune::Menu, now);
+        } else {
+            if self.music.tune() == Some(music::Tune::Menu) {
+                self.music.end(now);
+            }
+            if let Some(tune) = self.client.tune.take() {
+                if self.music.once(tune, now) {
+                    self.client
+                        .cues
+                        .retain(|c| !matches!(c.kind, sound::cue::WON | sound::cue::LOST));
+                }
+            }
+        }
+        self.music.frame(now);
     }
 
     /// Make the mouse quicker or slower by a step.
@@ -2422,6 +2453,7 @@ impl App for Page {
             held_slot: 255,
             sounds: [None; sound::cue::COUNT],
             sounds_made: 0,
+            music: music::Music::new(),
             played: 0,
         })
     }
@@ -2437,22 +2469,30 @@ impl App for Page {
         let map = usize::from(self.client.world.map);
         // The models first, one a frame; the room is asked for once the
         // map the page begins on can be drawn. Then the grenades, then
-        // the sounds, one a frame, before the models of the other maps,
-        // which are built only between rounds and out of a room: in play
+        // the sounds, one a frame, and the music, a little of a tune a
+        // frame, before the models of the other maps. The music and
+        // those models are made only between rounds and out of a room:
+        // in play
         // a frame has room for little besides drawing. Nothing is built
         // for a while after the client's warning that a frame cost more
         // than a frame may: a second such frame in a row would stop the
         // page (SPEC-5.3.3).
         let calm = now >= self.spare_until;
         let playing = self.client.live && self.client.world.phase == Phase::Play;
+        let pace = if self.client.live {
+            music::ROOM_PACE
+        } else {
+            music::MENU_PACE
+        };
         if calm {
-            if !self.three.ready(map)
-                || !self.three.nades_ready()
-                || self.sounds_made >= sound::cue::COUNT
-            {
+            if !self.three.ready(map) || !self.three.nades_ready() {
                 self.three.build(map, !playing)?;
-            } else {
+            } else if self.sounds_made < sound::cue::COUNT {
                 self.make_sound();
+            } else if playing || !self.music.work(pace) {
+                // The music after the sounds and before the other maps,
+                // a little a frame, and not in a round.
+                self.three.build(map, !playing)?;
             }
         }
         let ready = self.three.ready(map);
@@ -2512,6 +2552,7 @@ impl App for Page {
         self.frames[self.n_frames % self.frames.len()] = now;
         self.n_frames += 1;
         let eye = self.eye(now);
+        self.play_music(now);
         self.play_cues(&eye);
         if self.client.live && ready {
             let me = usize::from(self.client.you).min(arena_rules::SLOTS - 1);
@@ -2634,6 +2675,8 @@ impl App for Page {
                 // What was to be heard while the page was not shown is
                 // not heard when it is shown again: it is old by then.
                 self.client.cues.clear();
+                self.client.tune = None;
+                self.music.hushed(now);
                 return true;
             }
             // The user has let the page reach its server: it asks for a

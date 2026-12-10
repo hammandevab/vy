@@ -249,6 +249,32 @@ adressfältet), en flik utan fokus och en klient utan ljudenhet får samma svar 
 `snd_sample` kostar 4 bränsle per byte, så gör långa ljud i en egen frame, ett i taget.
 `modules/arena/src/sound.rs` räknar fram ett spels alla ljud och spelar dem där de händer.
 
+**Inspelat ljud.** Klienten avkodar inget, så en sida som har inspelat ljud bär det komprimerat och
+avkodar det själv. `vy_sdk::qoa` är avkodaren för QOA ("Quite OK Audio", en kanal): omkring 3,2
+bitar per prov, och `tools/ljud/qoa.py` skriver sådana filer från WAV.
+
+```rust
+use vy_sdk::{qoa, snd};
+
+static PLING: &[u8] = include_bytes!("../res/pling.qoa");
+
+// Ett kort ljud på en gång …
+if let Some((pcm, rate)) = qoa::decode(PLING) {
+    let id = snd::sample(&pcm, rate)?;
+}
+// … och ett långt lite i taget: en frame om 5 120 prover per anrop.
+let mut q = qoa::Qoa::open(PLING).ok_or(VyError::Arg)?;
+let mut pcm = Vec::new();
+while q.frame(&mut pcm) { /* i verkligheten: några anrop per vy_frame */ }
+```
+
+Att avkoda kostar omkring 125 bränsle per prov (en frame QOA är 0,64 ms av frame-budgetens 8), och
+att lämna ljudet till klienten 4 per byte: en sekund vid 24 000 Hz är 3 ms att avkoda och 0,2 ms
+att lämna över. Musik längre än några sekunder delas därför i delar som var och en är ett eget
+ljud, med en svans som klingar ut över nästa del: en spelning har ingen slinga, och nästa del
+börjar en frame hit eller dit. `modules/arena/src/music.rs` spelar musik så, och
+`modules/arena/res/make_music.py` gör delarna.
+
 ABI 1.3 finns i klienten från v0.6.0, och manifestet ska ange `"abi": "1.3"`. Samma version ger
 sidan tangenterna med Ctrl medan musen är låst (SPEC-F.3.1): ett spel kan ha duck på Ctrl utan att
 Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft musen låst med Ctrl+W först

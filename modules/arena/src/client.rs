@@ -21,6 +21,7 @@
 //! Nothing here touches the host: the tests drive it against the rules
 //! themselves.
 
+use crate::music::Tune;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -237,6 +238,10 @@ pub struct Cue {
     pub at: Option<[f32; 3]>,
     pub gain: f32,
 }
+
+/// The tune before a round is played when at least this much of the
+/// pause is left, in ms: it leads up to the round's beginning.
+const BUY_TUNE_MS: i64 = 5_200;
 
 /// A figure runs at least this fast, in metres a second, for its steps
 /// to be heard: one that sneaks or ducks goes quietly.
@@ -461,6 +466,9 @@ pub struct Client {
     pub message: Option<(String, i64)>,
     /// What is to be heard that the page has not played yet.
     pub cues: Vec<Cue>,
+    /// The tune the game asks for, until the page has taken it: a round
+    /// is about to begin, a round or a match was won or lost.
+    pub tune: Option<Tune>,
     /// Which figures were reloading at the last answer, and the
     /// player's money then.
     reloading: [bool; SLOTS],
@@ -575,6 +583,7 @@ impl Client {
             hurt_self: false,
             message: None,
             cues: Vec::new(),
+            tune: None,
             reloading: [false; SLOTS],
             blasts: Vec::new(),
             threw_at: i64::MIN / 2,
@@ -902,6 +911,14 @@ impl Client {
         self.happenings(now);
         // What is heard of the answer besides: the round beginning,
         // others loading their weapons, the player's own purchase.
+        // The seconds before a round have their tune, when most of them
+        // are left: one who comes in late hears none.
+        if (first || phase_before != Phase::Freeze)
+            && self.world.phase == Phase::Freeze
+            && self.world.phase_end - self.room_now(now) >= BUY_TUNE_MS
+        {
+            self.tune = Some(Tune::Buy);
+        }
         if !first {
             if phase_before == Phase::Freeze && self.world.phase == Phase::Play {
                 self.cue(crate::sound::cue::ROUND, None, 1.0);
@@ -1107,6 +1124,7 @@ impl Client {
                             crate::sound::cue::LOST
                         };
                         self.cue(kind, None, 1.0);
+                        self.tune = Some(if won { Tune::Won } else { Tune::Lost });
                     }
                     let name = w
                         .fig
@@ -1125,12 +1143,14 @@ impl Client {
                 hap::ROUND => {
                     self.mvp = (usize::from(h.c) < SLOTS).then_some(h.c);
                     if let (0 | 1, Some(me)) = (h.a, self.me()) {
-                        let kind = if me.team() == h.a {
+                        let won = me.team() == h.a;
+                        let kind = if won {
                             crate::sound::cue::WON
                         } else {
                             crate::sound::cue::LOST
                         };
                         self.cue(kind, None, 1.0);
+                        self.tune = Some(if won { Tune::Won } else { Tune::Lost });
                     }
                     // Who won, and in the zone game how: by holding a
                     // zone (2) or by keeping them until the time was
@@ -1151,8 +1171,21 @@ impl Client {
                     };
                     self.message = Some((text, now));
                 }
-                hap::MATCH if self.world.setup.mode == mode::LAST => {}
+                // The last one standing has won a game of one round: it
+                // hears so; the others have heard that they lost.
+                hap::MATCH if self.world.setup.mode == mode::LAST => {
+                    if h.a == self.you && self.me().is_some() {
+                        self.tune = Some(Tune::MatchWon);
+                    }
+                }
                 hap::MATCH => {
+                    if let (0 | 1, Some(me)) = (h.a, self.me()) {
+                        self.tune = Some(if me.team() == h.a {
+                            Tune::MatchWon
+                        } else {
+                            Tune::MatchLost
+                        });
+                    }
                     let text = match h.a {
                         0 | 1 => format!("{} vann matchen", TEAMS[usize::from(h.a)]),
                         _ => String::from("Matchen är slut"),

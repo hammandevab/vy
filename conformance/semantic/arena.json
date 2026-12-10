@@ -23,7 +23,8 @@
     {"id": -4, "parent_id": 1, "role": 4, "role_name": "button", "x": 508, "y": 546, "w": 264, "h": 46, "text": "Gå med eller skapa"},
     {"id": -40, "parent_id": 1, "role": 23, "role_name": "slider", "x": 814, "y": 266, "w": 264, "h": 30, "text": "Musens känslighet: 44"},
     {"id": -41, "parent_id": 1, "role": 23, "role_name": "slider", "x": 814, "y": 328, "w": 264, "h": 30, "text": "Ljudstyrka: 80"},
-    {"id": -42, "parent_id": 1, "role": 6, "role_name": "checkbox", "x": 814, "y": 370, "w": 264, "h": 26, "text": "Omvänd mus"},
-    {"id": -8, "parent_id": 1, "role": 4, "role_name": "button", "x": 814, "y": 410, "w": 264, "h": 38, "text": "Tangenter och knappar …"}
+    {"id": -44, "parent_id": 1, "role": 23, "role_name": "slider", "x": 814, "y": 390, "w": 264, "h": 30, "text": "Musik: 60"},
+    {"id": -42, "parent_id": 1, "role": 6, "role_name": "checkbox", "x": 814, "y": 432, "w": 264, "h": 26, "text": "Omvänd mus"},
+    {"id": -8, "parent_id": 1, "role": 4, "role_name": "button", "x": 814, "y": 472, "w": 264, "h": 38, "text": "Tangenter och knappar …"}
   ]
 }
