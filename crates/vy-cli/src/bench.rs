@@ -291,6 +291,7 @@ pub(crate) fn cache_hit_times(exe: &Path, wasm: &[u8], runs: usize) -> Result<Ve
                 scale: 1.0,
                 clock_ms: 0,
                 clipboard: None,
+                identity: vy_shell::ipc::ID_OFF,
             };
             conn.send(offer);
             conn.send(&ToTab::Load(Box::new(request)));
@@ -682,6 +683,7 @@ fn tab_cold_start(exe: &Path, wasm: &[u8], runs: usize) -> Result<Row> {
             scale: 1.0,
             clock_ms: 0,
             clipboard: None,
+            identity: vy_shell::ipc::ID_OFF,
         };
         conn.send(&ToTab::Load(Box::new(request)));
         conn.send(&ToTab::Tick { clock_ms: 16 });

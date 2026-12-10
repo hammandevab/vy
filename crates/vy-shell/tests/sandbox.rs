@@ -160,6 +160,7 @@ fn spec_9_1_3_recording_and_replay_are_sandboxed() {
         scale: 1.0,
         clock_ms: 0,
         clipboard: None,
+        identity: vy_shell::ipc::ID_OFF,
     }));
     let script = [load, ToTab::Tick { clock_ms: 16 }, ToTab::Shutdown];
     // The report comes first, then what the page's init says, then the answer.
