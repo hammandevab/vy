@@ -135,6 +135,7 @@ docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
 docs/EXEMPEL.md      de tolv exempelsidorna och hur de körs lokalt
 docs/multiplayer/    rum och en motor utan tick, och muslåsningen i ABI 1.2: vad som är byggt
 docs/3d-lager/       bakgrunden till 3D-lagret: förslaget som det såg ut, och facit
+docs/webb/           förstudie: Vy i de stora webbläsarna, som webbklient och som tillägg
 docs/reviews/        granskningssidor, en per PR
 docs/notes/          byggagentens noteringar per gren
 ```
