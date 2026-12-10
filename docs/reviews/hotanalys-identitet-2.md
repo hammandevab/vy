@@ -17,6 +17,8 @@ saknades (13 och 14). Den andra halvan granskades sedan av en annan (`docs/revie
 som fann att punkt 1, 6 och 8 fortfarande lovade för mycket och att tre hot till saknades (15–17).
 Bilagan och koden ändrades efter båda, och den här sidan säger hur det är nu. Det sista fyndet,
 att frågan låg över sidans yta, är rättat i en egen ändring: frågan står nu i klientens egen rad.
+Den ändringen granskades i 0070 (`0070-fragan-i-raden.md`): tio fynd, där punkt 17 till 19 och
+delar av 5, 6 och 16 kommer ifrån.
 
 ## Vad
 
@@ -71,7 +73,13 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 16. **En sida som ritar klientens fråga:** den gula raden och rutan ligger över sidans övre del.
     När de inte visas ritar sidan där.
 17. **En sajt med ett långt namn:** `bank.example.<femtio tecken>.annan.test` visas från början,
-    och slutet, som säger vems sajten är, klipps.
+    och slutet, som säger vems sajten är, klipps. Eller tvärtom: `xxxxstorbanken.test` kapas
+    mitt i ett ord, och det som står kvar läses som en annan sajts namn.
+18. **En sida som får frågan att vänta osedd:** frågan göms medan användaren skriver en adress.
+    En sida som frågar i det ögonblick Ctrl går ner (Ctrl+L) får en fråga som aldrig har synts,
+    och som står under pekaren när den kommer fram.
+19. **En sida som tränger undan adressen:** märkena i adressfältet är så många som sidan begär
+    capabilities, och tar platsen där sajtens namn skulle stå.
 
 ## Hur begränsas det
 
@@ -100,8 +108,10 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    ett tryck som användaren gjorde i sidan och som sidan fick som den händelsen: inte en Tab,
    som är klientens, och inte en tangent som fönstersystemet hittar på när fönstret får fokus.
    Trycket är använt när det har lett till en fråga, så en ruta som användaren stänger kommer
-   inte tillbaka av samma tryck. Frågan går inte att besvara förrän den har stått en stund, alltså
-   inte med det tryck som fick fram den. Bara en begäran i taget kan vänta (`E_RATE`), och
+   inte tillbaka av samma tryck. Ett ja räknas först när frågan har synts i 0,7 s utan avbrott
+   (SPEC-11.3.8), alltså inte med det tryck som fick fram den; ett nej räknas genast, och ett
+   klick som var på väg någon annanstans kan därför bli ett nej, som användaren tar tillbaka med
+   märket `identity`. Bara en begäran i taget kan vänta (`E_RATE`), och
    ingenting frågas medan en annan fråga väntar, i en flik som inte visas eller i ett fönster
    utan fokus. Vem som helst kan svara nej, också den som inte har något Vy-ID, och ett nej minns
    klienten: sidan får `E_DENIED` utan att användaren störs igen. Frågan står i klientens egen
@@ -115,8 +125,10 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    tecken, går inte att kopiera ut, ligger i ett enda block som aldrig växer och skrivs över när
    ett tecken tas bort, när det lämnas vidare och när rutan stängs (SPEC-9.5.5). Inmatningsmetoden
    är av i det fältet. En sida har ingen import som tar emot ett lösenord. Rutan står på samma
-   plats och är lika stor vem som än är inloggad, och flyttar sig inte när en fråga kommer eller
-   går. Det som återstår är punkt 16: en sida kan rita en falsk ruta i sin egen yta, och den
+   plats och är lika stor vem som än är inloggad, och flyttar sig inte när en fråga eller
+   sökfältet kommer eller går: sökfältet stängs när rutan öppnas, och rutan stängs när
+   användaren börjar söka eller skriva en adress, så att det som skrivs alltid hamnar i ett fält
+   som syns. Det som återstår är punkt 16: en sida kan rita en falsk ruta i sin egen yta, och den
    riktiga ligger också över sidans yta. Det enda som inte går att förfalska är klientens rad.
    Det här är den svagaste punkten, och den delas med varje inloggning som sker med lösenord.
 7. Nyckeln finns bara i den process som har fönstret (SPEC-G.2.5), och där i en enda tråd
@@ -183,14 +195,33 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     tjänst kan begära har ett tak i klienten (steg 1).
 16. Frågan om identitet står i klientens egen rad, över adressraden från kant till kant: där
     ritar ingen sida någonsin, så ingen sida kan måla en fråga där den riktiga står
-    (SPEC-G.2.5). Inloggningen öppnas bara från den raden: från frågan, eller från knappen
-    "Vy-ID", som lyser medan rutan är öppen. Själva rutan ligger fortfarande över sidans övre
-    högra hörn, och en sida kan rita något som liknar den; det som skiljer är raden ovanför, och
-    att sidan inte får några tangenter medan den riktiga rutan är öppen. En sida som ritar en
-    falsk ruta och får användaren att skriva i den kan ingen klient hindra.
-17. Frågan nämner alltid sajten, med slutet av dess namn när namnet är långt, vid varje bredd.
-    Adressfältet visar en lång adress med värden först och sökvägen kapad, och en värd som inte
-    får plats med slutet av sitt namn.
+    (SPEC-G.2.5). Frågorna om nät, urklipp och lagring står kvar över sidans övre del, där en
+    sida kan rita en likadan rad: de leder inte till något lösenord, men de flyttas till raden i
+    nästa ändring, så att allt klienten frågar står på ett ställe. Inloggningen öppnas bara från
+    raden: från frågan, eller från knappen "Vy-ID". Medan rutan är öppen står frågan i raden
+    eller så lyser knappen, i varje fönster: knappen ger aldrig upp sin plats medan rutan är
+    öppen. Själva rutan ligger fortfarande över sidans övre högra hörn, och en sida kan rita
+    något som liknar den; det som skiljer är raden ovanför, och att sidan inte får några
+    tangenter medan den riktiga rutan är öppen. Beslutet (granskning 0070, fynd 9) är att
+    lösenordet ska skrivas i klientens egen yta: det görs i nästa ändring, och till dess står
+    det röda testet ignorerat. En sida som ritar en falsk ruta och får användaren att skriva i
+    den kan ingen klient hindra, men den riktiga ska stå där ingen falsk kan stå.
+17. Frågan nämner alltid sajten. Ett namn som är för långt visas med "…" och sitt slut från en
+    punkt i namnet, minst de två sista leden, aldrig kapat inne i ett led; ett led som ensamt är
+    för långt visas med sin början, som `xxxxxxxxxx….test` (SPEC-11.3.8). Fönstret är aldrig
+    smalare än 480 punkter, och där har frågans två rader plats hela. Adressfältet visar en lång
+    adress med värden först och sökvägen kapad, en värd som inte får plats på samma sätt som
+    frågan, och ett fält som användaren skriver i följer markören, så att slutet av en lång
+    adress går att se.
+18. En fråga som har varit gömd bakom adressfältet räknas som ny när den syns igen: ett ja
+    räknas först 0,7 s efter det (SPEC-G.2.5, SPEC-11.3.8). Det gäller också en fråga som aldrig
+    har synts. Frågan lägger sig över klientens egna knappar, så ett ja räknas inte heller
+    medan pekaren står kvar där den stod när frågan kom fram: den som klickar en gång till på
+    det som låg där har inte svarat.
+19. Adressen får den plats den behöver för att säga vems sajten är innan sidans märken får sin:
+    märken som inte ryms viks ihop till ett antal ("+3"), och klientens knapp krymper till
+    "Vy-ID". Märkena som klienten alltid visar (låst mus, ljud, otillgänglig, begränsat läge)
+    viker inte.
 
 ## Test som bevisar begränsningen
 
@@ -225,8 +256,13 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 5 | `review_0069_no_question_outlives_the_page_that_asked` | `vy-cli` |
 | 9 | `review_0069_a_renewal_the_service_refuses_is_not_the_users_no` (`E_NET`, inte användarens nej) | `vy-id` |
 | 15 | `review_0069_the_login_form_names_no_service_the_user_did_not_choose` | `vy-cli` |
-| 16 | `review_0069_where_the_question_stands_is_not_the_pages_to_paint` | `vy-cli` |
+| 16 | `review_0069_where_the_question_stands_is_not_the_pages_to_paint`, `review_0070_no_page_draws_in_the_shells_row`, `review_0070_a_click_on_the_question_reaches_its_answers_and_nothing_under` | `vy-cli` |
+| 16 | `review_0070_the_login_opens_from_the_row_alone_and_the_row_says_so`, `review_0070_an_open_panel_has_its_sign_in_the_row`, `review_0070_the_lit_button_says_what_the_button_says`, `review_0070_the_panel_does_not_move_when_a_question_comes` | `vy-cli` |
+| 16 | `review_0070_where_the_login_form_stands_is_not_the_pages_to_paint` (**rött, ignorerat**: rutan flyttas i nästa ändring) | `vy-cli` |
 | 17 | `review_0069_the_question_says_who_asks_whatever_the_length_of_its_name`, `spec_g_2_1_a_long_name_is_named_by_its_end`, `spec_9_6_1_a_long_address_is_shown_by_the_end_of_its_host` | `vy-cli`, `vy-shell` |
+| 17 | `review_0070_a_long_name_is_not_cut_to_another_sites_name`, `review_0070_the_first_line_names_the_site_from_480_up`, `review_0070_the_question_is_whole_in_any_window`, `spec_11_3_8_the_narrowest_window_has_room_for_the_question`, `review_0070_an_address_being_edited_can_be_seen_to_its_end`, `review_0070_the_address_field_shows_the_host_before_the_path` | `vy-cli`, `vy-shell` |
+| 18 | `review_0070_no_click_answers_a_question_that_has_not_been_in_sight`, `review_0070_no_key_answers_a_question_and_it_comes_back_when_the_address_is_left`, `spec_11_3_8_a_click_where_the_pointer_stood_is_no_yes` | `vy-cli` |
+| 19 | `review_0070_the_address_keeps_its_room_whatever_a_page_asks_for` | `vy-cli` |
 | 7 | `spec_g_2_5_the_runtime_asks_and_never_signs` | `vy-runtime` |
 | 5, 7 | `spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press` (förfalskad begäran utan tryck, efter en Tab, efter en påhittad tangent, på ett använt tryck, från fel flik, utan fokus, för en sida som inte begär `identity`) | `vy-cli` |
 | 7 | `spec_g_2_5_the_wallet_holds_the_identity_and_says_only_who`, `review_0069_the_thread_says_nothing_of_the_key_or_the_password` | `vy-id` |
@@ -248,7 +284,8 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 13 | `review_0068_what_a_page_has_signed_is_an_assertion_whatever_it_asks` (ingen fråga ger en signatur som gäller som något annat) | `vy-id` |
 | 14 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (en annan flik med samma origin har samma ja) | `vy-cli` |
 
-Testerna av klientens beslut ligger i `vy-cli` (`identity_tests.rs`, `review_0069.rs`) och kör
+Testerna av klientens beslut ligger i `vy-cli` (`identity_tests.rs`, `review_0069.rs`,
+`review_0070.rs`) och kör
 `vy-shell` utifrån: skalet ligger nära sitt tak i SPEC-12.3.1.
 
 Konformansfallen `intyg-800x600@1-ja`, `-nej`, `-nej-igen`, `-ingen` och `intyg-400x700@2-ja` kör
@@ -256,8 +293,12 @@ hela vägen i den huvudlösa klienten: tryck, fråga, svar, bild.
 
 ## Inte prövat
 
-- **Rutan ligger över sidans yta** (punkt 16). Frågan gör det inte längre. Om rutan också ska
-  upp i klientens rad, eller få något annat som en sida inte kan härma, är inte avgjort.
+- **Rutan ligger över sidans yta** (punkt 16; granskning 0070, fynd 9). Frågan gör det inte
+  längre. Beslutet är att lösenordet ska skrivas i klientens egen yta, och att frågorna om nät,
+  urklipp och lagring ska stå i raden som frågan om identitet. Det är nästa ändring. Bilaga G
+  ska inte frysas före den.
+- **Ett fönster som systemet gör smalare än 480 punkter** trots klientens minsta mått: där kapas
+  frågans rader i slutet.
 - **En falsk inloggningsruta som en sida ritar** (punkt 6). Inget test kan visa att en användare
   inte låter sig luras; det enda som skiljer den riktiga rutan är var den öppnas ifrån.
 - **Ett ja sparas med kontots nummer, inte med tjänsten.** Två tjänster kan ge samma nummer. Det
