@@ -141,7 +141,7 @@ jobs:
       # (Enter in the menu), and the picture mode cannot press a key, so
       # the room is asked by hand here, as a page asks it: in with a name,
       # then a question with the ticket and no revision. The answer is a
-      # world: version 8 of the wire (arena_rules::wire::VERSION) and the
+      # world: version 9 of the wire (arena_rules::wire::VERSION) and the
       # player's place, the first. The server writes no line for a
       # question it answers; its status page counts them.
       - name: Arena opens from its server, and the server's rooms answer
@@ -166,7 +166,7 @@ jobs:
           { head -c 16 join.bin; printf '\0\0\0\0'; } \
             | curl -fsS -X POST --data-binary @- -o view.bin "http://127.0.0.1:$port/_vy/room/arena/sync"
           head="$(head -c 2 view.bin | od -An -tu1 | tr -d '\r' | tr -s ' ')"
-          [ "$head" = " 8 0" ] || { cat serve.log; echo "::error::the room's answer begins$head"; exit 1; }
+          [ "$head" = " 9 0" ] || { cat serve.log; echo "::error::the room's answer begins$head"; exit 1; }
           status=$(curl -fsS "http://127.0.0.1:$port/_vy/room/arena")
           kill "$server" || true
           printf '%s\n' "$status"
