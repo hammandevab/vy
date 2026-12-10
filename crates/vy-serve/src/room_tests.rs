@@ -46,6 +46,7 @@ fn ask(site: &Site, method: &str, url: &str, body: &[u8]) -> Reply {
         if_none_match: None,
         host: None,
         body: body.to_vec(),
+        from: None,
     })
 }
 

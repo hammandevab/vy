@@ -14,6 +14,7 @@ members = [
     "crates/vy-serve",
     "crates/vy-room",
     "crates/vy-dev",
+    "crates/vy-id",
 ]
 # modules/* byggs separat för wasm32 (tools/build_modules.sh); vendor/* är andras kod
 # (se [patch.crates-io] sist i filen)
@@ -69,6 +70,18 @@ tiny_http = "0.12"
 # OS entropy for `vy-publish keygen` and the key of each tab's CSPRNG in
 # vy-shell (same version ring uses).
 getrandom = "0.2"
+# Vy-ID (vy-id); motiveringar i docs/notes/vy-id-1.md.
+vy-id = { path = "crates/vy-id" }
+# Argon2id for the key a password gives (RFC 9106), without the PHC string
+# format, its base64 and its password-hash traits: the parameters travel as
+# numbers. Pure Rust; brings blake2.
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+# ChaCha20-Poly1305 for the seal on an identity key. The crate and version
+# rustls already brings through ureq; here named, to be used directly.
+ring = { version = "0.17", default-features = false }
+# Wipes a password's keys and an identity key from memory when they are let
+# go of. The crate and version rustls already brings.
+zeroize = { version = "1", default-features = false }
 # M3 del 2 (vy-shell); motiveringar i docs/notes/m3-shell.md.
 # Window, input and DPI on Windows, macOS, X11 and Wayland. No client-side
 # decorations on Wayland (saves sctk-adwaita and a font stack); X11 and
@@ -110,6 +123,14 @@ glutin-winit = { version = "0.5", default-features = false, features = ["egl", "
 # one run.
 [profile.dev.package.vy-render]
 opt-level = 2
+
+# Argon2id is meant to be heavy: a password's key takes 64 MiB and three
+# passes (vy_id::Kdf). Unoptimized, each of the tests that make or open an
+# account would take seconds for that alone.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

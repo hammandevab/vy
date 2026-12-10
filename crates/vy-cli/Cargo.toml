@@ -23,6 +23,9 @@ vy-shell = { workspace = true, default-features = false }
 # The network class of a shell case's page (SPEC-9.5.3); already in the
 # tree through vy-shell.
 vy-proto.workspace = true
+# `vy-cli id`: an account at an ID service as a client has it
+# (docs/identitet/README.md).
+vy-id = { workspace = true, features = ["client"] }
 anyhow.workspace = true
 png.workspace = true
 # `bench --json` and its committed baselines (SPEC-12.2.3); both crates are

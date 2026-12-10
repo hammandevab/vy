@@ -1,0 +1,25 @@
+[package]
+name = "vy-id"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Vy-ID: an identity a client holds as a key, the accounts that keep it, and the proofs a page's server checks"
+
+[features]
+# What a client needs to make and open an account: the password's key
+# (Argon2id) and the seal on the identity key (ChaCha20-Poly1305). A server
+# and a page's own backend check signatures only and build without it.
+client = ["dep:argon2", "dep:ring", "dep:zeroize"]
+
+[dependencies]
+ed25519-dalek.workspace = true
+sha2.workspace = true
+getrandom.workspace = true
+argon2 = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
+
+# The tests make accounts and open them: with what a client has.
+[dev-dependencies]
+vy-id = { path = ".", features = ["client"] }

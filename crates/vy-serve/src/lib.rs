@@ -63,6 +63,7 @@ pub const PACKAGE_EXTENSION: &str = "vyp";
 /// Worker threads taking connections.
 pub const WORKERS: usize = 4;
 
+mod id;
 mod rooms;
 pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
 
@@ -80,6 +81,13 @@ pub struct Config {
     pub host_name: Option<String>,
     /// A `vy-key` text file served at `/.well-known/vy-key`.
     pub public_key_file: Option<PathBuf>,
+    /// A directory for accounts: with one, the site is an ID service
+    /// (docs/identitet/README.md) under `/_vy/id/`.
+    pub id_dir: Option<PathBuf>,
+    /// The server is reached through a proxy that puts the asker's
+    /// address in `X-Real-IP` and replaces any a caller sends (Railway's
+    /// edge does). Without it the address is the connection's own.
+    pub behind_proxy: bool,
 }
 
 impl Config {
@@ -91,6 +99,8 @@ impl Config {
             port: 0,
             host_name: None,
             public_key_file: None,
+            id_dir: None,
+            behind_proxy: false,
         }
     }
 }
@@ -137,6 +147,8 @@ pub struct Stats {
     pub previews: AtomicU64,
     /// Room requests answered (docs/multiplayer/README.md).
     pub rooms: AtomicU64,
+    /// Requests to the ID service answered (docs/identitet/README.md).
+    pub ids: AtomicU64,
     /// 304 answers.
     pub not_modified: AtomicU64,
     /// 404 answers.
@@ -164,6 +176,8 @@ pub struct StatsSnapshot {
     pub previews: u64,
     /// Room requests answered.
     pub rooms: u64,
+    /// Requests to the ID service answered.
+    pub ids: u64,
     /// 304 answers.
     pub not_modified: u64,
     /// 404 answers.
@@ -185,6 +199,7 @@ impl Stats {
             index: get(&self.index),
             previews: get(&self.previews),
             rooms: get(&self.rooms),
+            ids: get(&self.ids),
             not_modified: get(&self.not_modified),
             not_found: get(&self.not_found),
             rejected: get(&self.rejected),
@@ -207,9 +222,13 @@ pub struct RequestInfo {
     /// links when no host name was configured (SPEC-7.1.1: the address a
     /// browser reached us on is the address a Vy client uses).
     pub host: Option<String>,
-    /// The body of a request for a room, when it is one a server reads
-    /// (see `serve_one`); empty for every other request.
+    /// The body of a request for a room or to the ID service, when it
+    /// is one a server reads (see `serve_one`); empty for every other
+    /// request.
     pub body: Vec<u8>,
+    /// The asker's address, when it is known: what the ID service's
+    /// limits count by.
+    pub from: Option<std::net::IpAddr>,
 }
 
 /// What the router decided.
@@ -258,6 +277,7 @@ impl Reply {
             (200, Counted::Index) => &stats.index,
             (200, Counted::Preview) => &stats.previews,
             (200, Counted::Room) => &stats.rooms,
+            (200, Counted::Id) => &stats.ids,
             _ => &stats.rejected,
         };
         counter.fetch_add(1, Ordering::Relaxed);
@@ -274,6 +294,7 @@ enum Counted {
     Index,
     Preview,
     Room,
+    Id,
     None,
 }
 
@@ -307,6 +328,7 @@ pub struct Site {
     stats: Stats,
     rooms: rooms::Hosted,
     refused_rooms: Mutex<Vec<(String, String)>>,
+    id: id::Hosted,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -392,6 +414,7 @@ impl Site {
             stats: Stats::default(),
             rooms: rooms::Hosted::new(),
             refused_rooms: Mutex::new(Vec::new()),
+            id: id::Hosted::new(),
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
@@ -400,6 +423,20 @@ impl Site {
     /// The most bytes a room request's body may have.
     pub fn max_body(&self) -> usize {
         self.rooms.max_body()
+    }
+
+    /// Make the site an ID service that keeps its key and accounts in
+    /// `dir` and signs as the site's host name, which must be set: how
+    /// many accounts it has, and how many lines of its file it could not
+    /// read (docs/identitet/README.md).
+    pub fn open_id(&self, dir: &Path) -> Result<(usize, usize), Error> {
+        let host = self.host_name.lock().unwrap().clone();
+        self.id.open(dir, &host).map_err(Error::Io)
+    }
+
+    /// The key the ID service signs with, as hex, when the site is one.
+    pub fn id_key(&self) -> Option<String> {
+        self.id.public_key()
     }
 
     /// The answer to a room request whose body the server does not read
@@ -670,6 +707,10 @@ impl Site {
             }
             return (reply, Counted::Room);
         }
+        if let Some(verb) = path.strip_prefix(vy_id::PREFIX) {
+            let reply = self.id.reply(&req.method, verb, &req.body, req.from);
+            return (reply, Counted::Id);
+        }
         if req.method != "GET" && req.method != "HEAD" {
             return (
                 Reply::new(
@@ -688,6 +729,16 @@ impl Site {
             return match &self.key_text {
                 Some(text) => (
                     Reply::new(200, text.as_bytes().to_vec(), "text/plain; charset=utf-8")
+                        .header("Cache-Control", CACHE_CONTROL_PAGE),
+                    Counted::Keys,
+                ),
+                None => (self.not_found(path, accept), Counted::None),
+            };
+        }
+        if path == vy_id::WELL_KNOWN {
+            return match self.id.key_file() {
+                Some(text) => (
+                    Reply::new(200, text.into_bytes(), "text/plain; charset=utf-8")
                         .header("Cache-Control", CACHE_CONTROL_PAGE),
                     Counted::Keys,
                 ),
@@ -982,6 +1033,21 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             .clone()
             .unwrap_or_else(|| format!("localhost:{port}")),
     );
+    if let Some(dir) = &config.id_dir {
+        let (accounts, dropped) = site.open_id(dir)?;
+        if log {
+            eprintln!(
+                "id: {accounts} account(s) in {}{}",
+                dir.display(),
+                if dropped == 0 {
+                    String::new()
+                } else {
+                    format!("; {dropped} line(s) that could not be read were left out")
+                }
+            );
+        }
+    }
+    let behind_proxy = config.behind_proxy;
     let server = Arc::new(server);
     let workers = (0..WORKERS)
         .map(|_| {
@@ -989,7 +1055,7 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             let site = Arc::clone(&site);
             std::thread::spawn(move || {
                 while let Ok(request) = server.recv() {
-                    serve_one(&site, request, log);
+                    serve_one(&site, request, log, behind_proxy);
                 }
             })
         })
@@ -1006,15 +1072,24 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
 /// thread, before it hands a request to a worker.
 const READ_AHEAD: usize = 1024;
 
-fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool) {
-    // Only a request for a room has a body anyone reads, and a worker
-    // never waits for one: it takes a body that is already in memory and
-    // refuses every other without reading it. Such a request is the last
-    // on its connection (vendor/tiny_http/VY.md), so what is left unread
-    // is taken for nothing. `a_room_body_is_one_that_was_read_ahead`
-    // holds the limit under what is read ahead.
-    let room = request.method() == &tiny_http::Method::Post
-        && request.url().starts_with(rooms::ROOM_PREFIX);
+fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_proxy: bool) {
+    // Only a request for a room or to the ID service has a body anyone
+    // reads, and a worker never waits for one: it takes a body that is
+    // already in memory and refuses every other without reading it. Such
+    // a request is the last on its connection (vendor/tiny_http/VY.md),
+    // so what is left unread is taken for nothing.
+    // `a_room_body_is_one_that_was_read_ahead` holds the limit under what
+    // is read ahead.
+    let to_id =
+        request.method() == &tiny_http::Method::Post && request.url().starts_with(vy_id::PREFIX);
+    let most = if to_id {
+        vy_id::MAX_BODY
+    } else {
+        site.max_body()
+    };
+    let room = to_id
+        || request.method() == &tiny_http::Method::Post
+            && request.url().starts_with(rooms::ROOM_PREFIX);
     let upgrade = request.headers().iter().any(|h| {
         h.field.equiv("Connection") && h.value.as_str().to_ascii_lowercase().contains("upgrade")
     });
@@ -1025,7 +1100,7 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool) {
             _ if upgrade => 400,
             // Chunked: of no stated length.
             None => 411,
-            Some(n) if n > site.max_body().min(READ_AHEAD) => 413,
+            Some(n) if n > most.min(READ_AHEAD) => 413,
             // Sent only after a go-ahead (`Expect: 100-continue`).
             Some(_) => 417,
         });
@@ -1054,6 +1129,14 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool) {
         if_none_match: header("If-None-Match"),
         host: header("X-Forwarded-Host").or_else(|| header("Host")),
         body,
+        // Behind a proxy the connection is the proxy's: the asker's
+        // address is the one the proxy wrote. A caller's own copy of the
+        // header never gets here (`Config::behind_proxy`).
+        from: if behind_proxy {
+            header("X-Real-IP").and_then(|v| v.trim().parse().ok())
+        } else {
+            request.remote_addr().map(|a| a.ip())
+        },
     };
     let reply = match unread {
         Some(status) => site.refuse_unread(status),
@@ -1061,7 +1144,7 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool) {
     };
     // A player asks many times a second: an answered question is counted
     // (the room's status page shows how many), not written.
-    if log && !(room && reply.status == 200) {
+    if log && !(room && !to_id && reply.status == 200) {
         eprintln!(
             "{} {} {} {}",
             info.method,
@@ -1160,6 +1243,7 @@ mod tests {
             if_none_match: None,
             host: None,
             body: Vec::new(),
+            from: None,
         })
     }
 
@@ -1217,6 +1301,7 @@ mod tests {
             if_none_match: Some(etag),
             host: None,
             body: Vec::new(),
+            from: None,
         });
         assert_eq!(same.status, 304);
         assert!(same.body.is_empty());
@@ -1228,6 +1313,7 @@ mod tests {
             if_none_match: None,
             host: None,
             body: Vec::new(),
+            from: None,
         });
         assert_eq!(head.status, 200);
         assert!(head.body.is_empty());
@@ -1302,6 +1388,7 @@ mod tests {
                 if_none_match: None,
                 host: host.map(str::to_string),
                 body: Vec::new(),
+                from: None,
             });
             String::from_utf8(r.body).unwrap()
         };
@@ -1358,6 +1445,7 @@ mod tests {
             if_none_match: None,
             host: None,
             body: Vec::new(),
+            from: None,
         });
         assert_eq!((head.status, head.body.len()), (200, 0));
         let both = "application/vy-package+zstd, application/vy-manifest+cbor";
@@ -1405,6 +1493,7 @@ mod tests {
             if_none_match: Some(etag),
             host: None,
             body: Vec::new(),
+            from: None,
         });
         assert_eq!((same.status, same.body.len()), (304, 0));
 
@@ -1479,6 +1568,7 @@ mod tests {
             if_none_match: None,
             host: None,
             body: Vec::new(),
+            from: None,
         });
         assert_eq!(post.status, 405);
         // Without a key file the route is 404.
@@ -1534,6 +1624,7 @@ mod tests {
             if_none_match: None,
             host: Some("sajt.example:8443".into()),
             body: Vec::new(),
+            from: None,
         });
         assert!(String::from_utf8(r.body)
             .unwrap()

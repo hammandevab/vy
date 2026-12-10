@@ -13,12 +13,17 @@ path = "src/main.rs"
 [dependencies]
 vy-manifest.workspace = true
 vy-room.workspace = true
+# The ID service (docs/identitet/README.md): what it checks is signatures,
+# so without the crate's `client` feature and what that brings.
+vy-id.workspace = true
 tiny_http.workspace = true
 # Tickets and seeds for rooms; the crate the tree already has (vy-publish,
 # vy-shell, ring).
 getrandom.workspace = true
 
 [dev-dependencies]
+# What a client does with the ID service (tests/id.rs).
+vy-id = { workspace = true, features = ["client"] }
 vy-publish.workspace = true
 vy-proto.workspace = true
 vy-runtime.workspace = true
