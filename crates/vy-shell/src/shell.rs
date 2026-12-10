@@ -3757,7 +3757,7 @@ impl Shell {
                 // A page that left before its answer came gets none
                 // (SPEC-G.2.3).
                 if let Some(id) = waiting {
-                    self.id_answer(id, answer);
+                    self.id_answer(id, answer.map_err(crate::identity::code));
                 }
             }
             Done::Refused(why) => {

@@ -11,6 +11,9 @@ description = "Vy-ID: an identity a client holds as a key, the accounts that kee
 # (Argon2id) and the seal on the identity key (ChaCha20-Poly1305). A server
 # and a page's own backend check signatures only and build without it.
 client = ["dep:argon2", "dep:ring", "dep:zeroize"]
+# `wallet::world`: an ID service in the process, for the tests of a
+# client that holds an identity (vy-shell's).
+test-world = ["client"]
 
 [dependencies]
 ed25519-dalek.workspace = true
