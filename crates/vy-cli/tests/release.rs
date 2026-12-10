@@ -301,10 +301,11 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 /// sounds, for ABI 1.3 (SPEC-F.1.2).
 /// `tools/publish_site.sh` leaves out a draft that needs an ABI no
 /// released client has unless `VY_SITE_AHEAD` names it, and refuses a
-/// name that is not such a draft before it builds anything; today there
-/// is no such draft, so every name is refused, and neither the public
-/// server's image nor a workflow names one. (How a page ahead of its
-/// release is published is tried in `the_site_script_publishes_what_it_lists`.)
+/// name that is not such a draft before it builds anything. Today there
+/// is one such draft: `intyg`, which asks who the user is, for ABI 1.4,
+/// which is under work (SPEC-G.1.2). Neither the public server's image
+/// nor a workflow names it. (How a page ahead of its release is
+/// published is tried in `the_site_script_publishes_what_it_lists`.)
 #[test]
 fn a_site_holds_the_pages_a_released_client_opens() {
     let list = |ahead: Option<&str>| {
@@ -328,7 +329,8 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         )
     };
     // The drafts, by the ABI they need.
-    let (mut first, mut second, mut third) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut first, mut second, mut third, mut fourth) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
@@ -340,20 +342,27 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             first.push(name);
         } else if draft.contains("\"abi\": \"1.1\"") {
             second.push(name);
-        } else {
+        } else if draft.contains("\"abi\": \"1.3\"") {
             // No draft is for 1.2 alone any more: Arena, the page 1.2
             // came with, sounds since 1.3.
-            assert!(draft.contains("\"abi\": \"1.3\""), "{name}");
             third.push(name);
+        } else {
+            assert!(draft.contains("\"abi\": \"1.4\""), "{name}");
+            fourth.push(name);
         }
     }
     second.sort();
     assert_eq!(first.len(), 20, "{first:?}");
     assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
     assert_eq!(third, ["arena"]);
+    // ABI 1.4 is under work (SPEC-G.1.2): `intyg` needs it, and no
+    // released client has it. In the commit that freezes 1.4 the
+    // script's list of released versions gets it and the page joins the
+    // site.
+    assert_eq!(fourth, ["intyg"]);
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
-        (1, 3),
+        (1, 4),
         "a client with a newer ABI: its pages join the site with its release"
     );
     let mut all = [first, second, third].concat();
@@ -362,11 +371,25 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     let (ok, names, said) = list(None);
     assert!(ok, "{said}");
     assert_eq!(names, all, "a site holds what a released client opens");
-    assert!(!said.contains("not on the site"), "{said}");
+    assert_eq!(
+        said.lines()
+            .filter(|l| l.starts_with("not on the site"))
+            .collect::<Vec<_>>(),
+        ["not on the site: intyg needs ABI 1.4"],
+        "{said}"
+    );
+    // Named, the page that is ahead is on the site: one for a client
+    // that is not released, like a test build's.
+    let (ok, names, said) = list(Some("intyg"));
+    assert!(ok, "{said}");
+    let mut with_intyg = all.clone();
+    with_intyg.push("intyg".to_string());
+    with_intyg.sort();
+    assert_eq!(names, with_intyg);
 
-    // No draft is ahead of its release, so no name is taken: not one of
-    // the pages for 1.1 or 1.3, not a misspelt one, not a page every client
-    // opens and not the one that is only run locally.
+    // No other name is taken: not one of the pages for 1.1 or 1.3, not a
+    // misspelt one, not a page every client opens and not the one that is
+    // only run locally.
     for wrong in [
         "tassar",
         "arena",
@@ -374,6 +397,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         "hello",
         "studio",
         "hopp3d hello",
+        "intyg tasar",
     ] {
         let (ok, _, said) = list(Some(wrong));
         assert!(!ok, "VY_SITE_AHEAD={wrong} was taken");
