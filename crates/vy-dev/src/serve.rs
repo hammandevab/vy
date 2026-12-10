@@ -200,6 +200,8 @@ fn site_config(dir: &Path, port: u16, pub_path: &Path) -> Config {
         port,
         host_name: Some(format!("localhost:{port}")),
         public_key_file: Some(pub_path.to_path_buf()),
+        id_dir: None,
+        behind_proxy: false,
     }
 }
 
@@ -432,8 +434,10 @@ fn request_info(request: &tiny_http::Request) -> RequestInfo {
         accept: header("Accept"),
         if_none_match: header("If-None-Match"),
         host: header("Host"),
-        // The development server has no rooms: a body is never read.
+        // The development server has no rooms and is no ID service: a
+        // body is never read, and nothing counts by address.
         body: Vec::new(),
+        from: None,
     }
 }
 

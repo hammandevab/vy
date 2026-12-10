@@ -116,11 +116,12 @@ crates/vy-dl         display list-buffert och validering
 crates/vy-runtime    wasmtime-instans, ABI-importer, budget
 crates/vy-render     rasterisering (mjukvara som referens, OpenGL i fönstret), text
 crates/vy-shell      fönster, flikar, adressfält (rörs ej före M3)
-crates/vy-cli        headless: render, check-abi, conformance, bench
+crates/vy-cli        headless: render, check-abi, conformance, bench, id
 crates/vy-publish    keygen, build, inspect – utkast + modul + resurser till signerat paket
-crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, och rum under /_vy/room/
+crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, rum under /_vy/room/ och ID-tjänst under /_vy/id/
 crates/vy-room       rum för sidor med flera spelare: en sidas regelmodul (wasm utan importer) körd med bränsle och minnestak
 crates/vy-dev        new, build, serve – projektmallen och utvecklingsservern för Studio
+crates/vy-id         Vy-ID: identiteten som en nyckel i klienten, kontona som håller den, och intygen en sidas server kontrollerar
 vendor/tiny_http     tiny_http 0.12.0 med en rättning (VY.md där); byggs in genom [patch.crates-io]
 modules/hello        referensmodul 0 – text och en rektangel
 modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt genom vy-dev
@@ -135,6 +136,7 @@ tools/koncept3d      konceptet och 3D-provet som 3D-lagret byggdes efter; inte e
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
 docs/EXEMPEL.md      de tolv exempelsidorna och hur de körs lokalt
 docs/multiplayer/    rum och en motor utan tick, och muslåsningen i ABI 1.2: vad som är byggt
+docs/identitet/      Vy-ID: tanken, stegen och ID-tjänsten över HTTP
 docs/3d-lager/       bakgrunden till 3D-lagret: förslaget som det såg ut, och facit
 docs/webb/           förstudie: Vy i de stora webbläsarna, som webbvisning och som plånbok för Vy-ID
 docs/reviews/        granskningssidor, en per PR

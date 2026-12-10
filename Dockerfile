@@ -75,6 +75,10 @@ RUN set -eu; \
 FROM scratch
 COPY --from=build /src/target/x86_64-unknown-linux-musl/release/vy-serve /vy-serve
 COPY --from=build /srv /srv
-ENV VY_DIR=/srv VY_PUBLIC_KEY=/srv/dev.key.pub PORT=8080
+# Sajten är också en ID-tjänst (docs/identitet/README.md) med kontona och tjänstens
+# nyckel i /data/id. Utan en volym på /data börjar den om från noll vid varje ny bild:
+# kontona försvinner och tjänsten får en ny nyckel. På Railway: lägg till en volym
+# med monteringsvägen /data.
+ENV VY_DIR=/srv VY_PUBLIC_KEY=/srv/dev.key.pub PORT=8080 VY_ID_DIR=/data/id
 EXPOSE 8080
 ENTRYPOINT ["/vy-serve"]

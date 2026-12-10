@@ -6,6 +6,7 @@
 pub mod abi_doc;
 pub mod bench;
 pub mod conformance;
+pub mod id;
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::fs;
@@ -1548,6 +1549,8 @@ mod tests {
 mod bench_tests;
 #[cfg(test)]
 mod budget_tests;
+#[cfg(test)]
+mod id_tests;
 #[cfg(test)]
 mod koncept3d_tests;
 #[cfg(test)]

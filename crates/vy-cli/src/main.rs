@@ -16,7 +16,9 @@ fn usage() -> ExitCode {
          vy-cli conformance [--update] [--stats] [--root <dir>] [case-prefix..]   (--stats: what each case's frames cost, SPEC-12.2.4;\n  \
          \x20   under <dir>: conformance/cases.toml, conformance/manifests/<module>.json, target/wasm/<module>.wasm)\n  \
          vy-cli abi-dump [1.1|1.2|1.3] (the frozen ABI 1.0 listing, docs/ABI-1.0.md; with 1.1, 1.2 or 1.3 what it adds)\n  \
-         vy-cli bench [--runs N] [--only <row-prefix>] [--json] [--compare <baseline.json>] [--root <dir>]   (SPEC §13, headless; --compare: SPEC-12.2.3)"
+         vy-cli bench [--runs N] [--only <row-prefix>] [--json] [--compare <baseline.json>] [--root <dir>]   (SPEC §13, headless; --compare: SPEC-12.2.3)\n  \
+         {}   (an account at an ID service, docs/identitet/README.md)",
+        vy_cli::id::USAGE
     );
     ExitCode::from(2)
 }
@@ -54,6 +56,12 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Some("bench") => bench(&args[1..]),
+        Some("id") => vy_cli::id::run(
+            &args[1..],
+            &mut vy_cli::id::password_from_env_or_stdin,
+            &mut std::io::stdout(),
+        )
+        .map(|()| ExitCode::SUCCESS),
         _ => return usage(),
     };
     match result {

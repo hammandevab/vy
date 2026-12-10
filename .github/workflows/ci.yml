@@ -188,6 +188,32 @@ jobs:
           curl -fsS -o /dev/null http://localhost:8099/arena
           curl -fsS -H 'Accept: application/vy-package+zstd' -o arena.vyp http://localhost:8099/arena
           [ -s arena.vyp ]
+      # The site is an ID service (docs/identitet/README.md): it shows the
+      # key it signs with, as the host it was started as, and gives a nonce
+      # (the version and 88 bytes). With a volume on /data the key is the
+      # same after the container is replaced, as on Railway; without one a
+      # new container has a new key.
+      - name: The server is an ID service, and keeps its key on a volume
+        run: |
+          docker logs vy 2>&1 | grep -q "id: this site is an ID service; it signs as localhost:8099"
+          curl -fsS http://localhost:8099/.well-known/vy-id | tee id-key.txt
+          grep -Eqx "vy-id1 localhost:8099 [0-9a-f]{64}" id-key.txt
+          printf '\1' | curl -fsS -X POST --data-binary @- -o nonce.bin http://localhost:8099/_vy/id/nonce
+          [ "$(wc -c < nonce.bin)" -eq 89 ] || { echo "::error::nonce answered $(wc -c < nonce.bin) bytes"; exit 1; }
+          code=$(head -c 2000 /dev/zero | curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary @- http://localhost:8099/_vy/id/register || true)
+          [ "$code" = 413 ] || { echo "::error::a body over the limit was answered with $code"; exit 1; }
+          docker rm -f vy
+          key() {
+            docker run -d --name vy -p 8099:8080 -e VY_HOST_NAME=localhost:8099 "$@" vy-serve > /dev/null
+            for i in $(seq 1 30); do
+              curl -fsS http://localhost:8099/.well-known/vy-id 2> /dev/null | grep vy-id1 && break
+              sleep 1
+            done
+            docker rm -f vy > /dev/null
+          }
+          first=$(key -v vy-id-data:/data); again=$(key -v vy-id-data:/data); without=$(key)
+          [ -n "$first" ] && [ "$first" = "$again" ] || { echo "::error::the key changed on a volume"; exit 1; }
+          [ "$first" != "$without" ] || { echo "::error::a container without the volume had its key"; exit 1; }
 
   # SPEC §13 in release (a debug build only reports the budgets), then the
   # SPEC-12.2.3 gate: no row's P50 more than 5 % plus a noise floor over the

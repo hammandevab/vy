@@ -5,9 +5,13 @@
 //! default `0.0.0.0`), `--host-name` (`VY_HOST_NAME`, then Railway's
 //! `RAILWAY_PUBLIC_DOMAIN`, the host in `vy://` links, default
 //! `localhost:<port>`), `--public-key` (`VY_PUBLIC_KEY`, a `vy-key` file
-//! served at `/.well-known/vy-key`). At startup it prints the DNS TXT
-//! records a client's first visit needs (SPEC-7.4.5), which are also
-//! served at `/.well-known/vy-dns`.
+//! served at `/.well-known/vy-key`), `--id-dir` (`VY_ID_DIR`, a directory
+//! for accounts: with one, the site is an ID service,
+//! docs/identitet/README.md), `--behind-proxy` (`VY_BEHIND_PROXY`, on by
+//! itself on Railway: the asker's address is the one the proxy in front
+//! wrote in `X-Real-IP`). At startup it prints the DNS TXT records a
+//! client's first visit needs (SPEC-7.4.5), which are also served at
+//! `/.well-known/vy-dns`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -15,7 +19,7 @@ use vy_serve::{start, Config};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--quiet]"
+        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--quiet]"
     );
     ExitCode::from(2)
 }
@@ -28,6 +32,11 @@ fn main() -> ExitCode {
     let mut bind = env("VY_BIND").unwrap_or_else(|| "0.0.0.0".into());
     let mut host_name = env("VY_HOST_NAME").or_else(|| env("RAILWAY_PUBLIC_DOMAIN"));
     let mut public_key = env("VY_PUBLIC_KEY");
+    let mut id_dir = env("VY_ID_DIR");
+    // Railway's edge replaces `X-Real-IP` on every request it forwards,
+    // and nothing else reaches a service's public port.
+    let mut behind_proxy =
+        env("VY_BEHIND_PROXY").is_some_and(|v| v != "0") || env("RAILWAY_PUBLIC_DOMAIN").is_some();
     let mut quiet = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -38,6 +47,8 @@ fn main() -> ExitCode {
             "--bind" => bind = value().unwrap_or_default(),
             "--host-name" => host_name = value(),
             "--public-key" => public_key = value(),
+            "--id-dir" => id_dir = value(),
+            "--behind-proxy" => behind_proxy = true,
             "--quiet" => quiet = true,
             _ => return usage(),
         }
@@ -52,6 +63,8 @@ fn main() -> ExitCode {
         port,
         host_name,
         public_key_file: public_key.map(PathBuf::from),
+        id_dir: id_dir.map(PathBuf::from),
+        behind_proxy,
     };
     let handle = match start(config.clone(), !quiet) {
         Ok(h) => h,
@@ -90,6 +103,21 @@ fn main() -> ExitCode {
     }
     for (page, why) in handle.site().refused_room_modules() {
         eprintln!("warning: {page}.{}: {why}", vy_serve::ROOM_EXTENSION);
+    }
+    // An ID service (docs/identitet/README.md): the key is the public
+    // one, which a server that trusts this service is given.
+    if let Some(key) = handle.site().id_key() {
+        let host = config
+            .host_name
+            .clone()
+            .unwrap_or_else(|| format!("localhost:{}", handle.port()));
+        eprintln!(
+            "id: this site is an ID service; it signs as {host} with the key {key} ({})",
+            vy_id::WELL_KNOWN
+        );
+        if config.host_name.is_none() {
+            eprintln!("id: no --host-name: the certificates are for {host} and hold nowhere else");
+        }
     }
     // The DNS half of the trust chain (SPEC-7.4.2, SPEC-7.4.5) is the
     // operator's to publish; without it every first visit is restricted.
