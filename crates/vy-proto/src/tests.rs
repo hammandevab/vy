@@ -1952,6 +1952,90 @@ fn spec_7_4_7_a_page_dns_says_nothing_about_may_ask_for_its_own_server() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A package signed by `key` that asks for `identity` (ABI 1.4) and for
+/// storage.
+fn identity_package(key: &SigningKey) -> Package {
+    let mut d = draft();
+    d.abi = "1.4".parse().unwrap();
+    d.capabilities.identity = Some(vy_manifest::Empty {});
+    d.capabilities.storage = Some(vy_manifest::StorageRequest { quota_kb: 64 });
+    let wasm = module();
+    let mut manifest = d.finish(&wasm, &[]);
+    manifest.sign(key);
+    Package {
+        manifest,
+        module: wasm,
+        resources: vec![],
+    }
+}
+
+/// SPEC-7.4.7, SPEC-G.2.7: from ABI 1.4 a page DNS says nothing about,
+/// signed by a key its origin serves, can be asked about `identity` as
+/// about `net`, and still about nothing else. A page restricted for any
+/// other reason cannot; and once DNS confirms the key, `identity` is the
+/// question it is for every trusted page, never a grant.
+#[test]
+fn spec_7_4_7_an_unconfirmed_page_may_be_asked_who_the_user_is() {
+    let publisher = key(0);
+    let stranger = key(4);
+    let a = Address::parse("vy://exempel.test/hello").unwrap();
+    let name = vy_manifest::dns_txt_name(a.host());
+    let site_with = |package: Package, keys: &[SigningKey]| {
+        let site = Site::new(package, Form::Package, keys);
+        site.lock().unwrap().cache_control = None;
+        site
+    };
+
+    let site = site_with(
+        identity_package(&publisher),
+        std::slice::from_ref(&publisher),
+    );
+    let server = serve(&site);
+    let dns = FakeResolver::default();
+    let (f, dir) = remote_fetcher("unconfirmed-identity", &server, &dns);
+    let page = f.fetch(&a).unwrap();
+    assert!(!page.trusted());
+    assert_eq!(
+        page.restriction(),
+        Some(&Restriction::DnsNoRecord { name: name.clone() })
+    );
+    assert!(page.unconfirmed_key().is_some());
+    assert_eq!(
+        page.grants(),
+        [("storage", Grant::Denied), ("identity", Grant::Ask)]
+    );
+    // Confirmed by DNS: trusted, and `identity` is still only a question.
+    dns.set(
+        &name,
+        Ok(vec![vy_manifest::dns_txt_record(&publisher.public())]),
+    );
+    let trusted = f.fetch(&a).unwrap();
+    assert!(trusted.trusted());
+    assert_eq!(
+        trusted.grants(),
+        [("storage", Grant::Auto), ("identity", Grant::Ask)]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+
+    // Signed by a key the origin does not serve: restricted, and nothing
+    // to ask about, `identity` included.
+    let site = site_with(
+        identity_package(&stranger),
+        std::slice::from_ref(&publisher),
+    );
+    let server = serve(&site);
+    let dns = FakeResolver::default();
+    let (f, dir) = remote_fetcher("stranger-identity", &server, &dns);
+    let page = f.fetch(&a).unwrap();
+    assert!(!page.trusted());
+    assert_eq!(page.unconfirmed_key(), None);
+    assert_eq!(
+        page.grants(),
+        [("storage", Grant::Denied), ("identity", Grant::Denied)]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// SPEC-7.4.7: only a missing record lets a page ask. A record that names
 /// another key (the owner has said which key is right), a lookup that
 /// fails, a key the origin does not serve, a signature that does not
