@@ -4,11 +4,12 @@
 //! fallback, stopped). All of it is a display list rasterized by
 //! `vy-render` with the bundled faces, like a page; no toolkit. A page can
 //! never draw here: its own display list is rasterized into its own area
-//! and composited under the chrome's (see `compose`). A question about
-//! a capability is drawn over the top of the page area ([`draw_dialog`])
-//! and one about identity over the address row, where no page draws
-//! (SPEC-G.2.5): either way the page keeps its place, so a page cannot
-//! move what is under the user's pointer by making the shell ask.
+//! and composited under the chrome's (see `compose`). What the shell
+//! asks the user it asks here too, where no page draws (SPEC-G.2.5): a
+//! question over the address row ([`draw_dialog`]), and the account
+//! panel, where a password is typed, over the tab strip and the row
+//! ([`draw_panel`]). The page keeps its place, so a page cannot move
+//! what is under the user's pointer by making the shell ask.
 //!
 //! Everything is laid out in logical pixels and depends only on the
 //! [`View`], so a screenshot of the same state is the same pixels
@@ -155,8 +156,9 @@ pub enum PageView<'a> {
 /// What the user is being asked, over the top of the page area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask<'a> {
-    /// May the page use this capability (SPEC-8.2.3)?
-    Capability(&'static str),
+    /// May the page of this host (empty for a page that is a file) use
+    /// this capability (SPEC-8.2.3)?
+    Capability(&'a str, &'static str),
     /// May pages of this host, whose publisher DNS does not confirm, send
     /// to and receive from their own server (SPEC-7.4.7)? The host.
     Unconfirmed(&'a str),
@@ -194,124 +196,112 @@ pub enum Ask<'a> {
 }
 
 impl Ask<'_> {
-    /// The question as the user reads it.
+    /// The question as one sentence, for whoever reads it as text.
     pub fn question(&self) -> String {
-        self.wordings().swap_remove(0)
+        let (who, what) = self.row_lines();
+        format!("{} {}", who[0], what[0])
     }
 
-    /// The question in the words a dialog of any width can show, longest
-    /// first: the dialog shows the first that fits, and cuts the last
-    /// only when none does. A shorter wording drops the host, which the
-    /// address field above shows; every wording of the question about an
-    /// unconfirmed publisher says that it is unconfirmed (SPEC-7.4.7).
-    pub fn wordings(&self) -> Vec<String> {
-        match self {
-            Ask::Capability(cap) => vec![format!(
-                "Sidan vill använda {} ({}).",
-                cap_label(cap),
-                cap
-            )],
-            Ask::Unconfirmed(host) => vec![
-                format!(
-                    "Utgivaren av {host} är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin server?"
+    /// The question as the shell's row shows it (SPEC-G.2.5,
+    /// SPEC-11.3.8): what is asked and of which site, and under it what
+    /// an answer means, each in wordings from the longest to the
+    /// shortest. Every wording of the first line names the site, by the
+    /// end of its name when it is long ([`host_tail`]), for the address
+    /// is not in sight while the question is (review 0069:5); when the
+    /// publisher is not confirmed, every wording of the first line says
+    /// so (SPEC-7.4.7, SPEC-G.2.7).
+    pub fn row_lines(&self) -> (Vec<String>, Vec<String>) {
+        let own = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        let who = |host: &str, say: &dyn Fn(&str, u8) -> String| {
+            [(48, 0), (32, 0), (24, 1), (16, 2), (12, 2)]
+                .map(|(most, short)| match host {
+                    "" => say("Sidan", short),
+                    host => say(&host_tail(host, most), short),
+                })
+                .to_vec()
+        };
+        match *self {
+            Ask::Capability(host, cap) => (
+                who(host, &|site, short| match short {
+                    0 => format!("{site} vill använda {} ({cap}).", cap_label(cap)),
+                    1 => format!("{site}: {} ({cap})?", cap_label(cap)),
+                    _ => format!("{site}: {cap}?"),
+                }),
+                own(&[
+                    "Ett ja gäller sajten tills du tar tillbaka det i adressfältet.",
+                    "Ett ja gäller tills du tar tillbaka det.",
+                    "Gäller tills du ångrar dig.",
+                ]),
+            ),
+            Ask::Unconfirmed(host) => (
+                who(host, &|site, short| match short {
+                    0 => format!("Utgivaren av {site} är inte bekräftad."),
+                    1 => format!("Obekräftad utgivare: {site}."),
+                    _ => format!("Obekräftad: {site}."),
+                }),
+                own(&[
+                    "Får sidor därifrån skicka och ta emot data från sin server?",
+                    "Får sidan skicka och ta emot data från sin server?",
+                    "Får sidan nå sin server?",
+                ]),
+            ),
+            Ask::ClearStorage(origin) => (
+                who(
+                    origin.strip_prefix("vy://").unwrap_or(origin),
+                    &|site, short| match short {
+                        0 => format!("Rensa allt som vy://{site} har sparat?"),
+                        _ => format!("Rensa {site}?"),
+                    },
                 ),
-                "Utgivaren är inte bekräftad. Får sidan skicka och ta emot data från sin server?"
-                    .to_string(),
-                "Obekräftad utgivare. Får sidan nå sin server?".to_string(),
-                "Obekräftad: får sidan nå sin server?".to_string(),
-            ],
-            Ask::ClearStorage(origin) => vec![format!(
-                "Rensa allt som {origin} har sparat? Det går inte att ångra."
-            )],
-            // The questions about identity are drawn in two lines
-            // ([`Ask::row_lines`]); this is the whole of each as one
-            // sentence, for whoever reads the question as text.
+                own(&["Det går inte att ångra."]),
+            ),
             Ask::Identity {
                 host,
                 name,
                 service,
                 unconfirmed,
-            } => vec![format!(
-                "{}{host} vill veta vem du är. Den får ditt namn ({name}), ditt kontonummer och din ID-tjänst ({service}).",
-                if *unconfirmed {
-                    "Utgivaren är inte bekräftad. "
-                } else {
-                    ""
-                }
-            )],
-            Ask::Login { host, unconfirmed } => vec![format!(
-                "{}{host} vill veta vem du är. Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej.",
-                if *unconfirmed {
-                    "Utgivaren är inte bekräftad. "
-                } else {
-                    ""
-                }
-            )],
+            } => (
+                who(host, &|site, short| id_asks(site, unconfirmed, short)),
+                vec![
+                    format!(
+                        "Den får ditt namn ({name}), ditt kontonummer och din ID-tjänst ({service})."
+                    ),
+                    format!("Den får: namn ({name}), kontonummer, ID-tjänst."),
+                    format!("Namn ({name}), konto, ID-tjänst."),
+                    // What the site is told, without the name itself: for
+                    // the longest name in the narrowest window.
+                    "Namn, kontonummer, ID-tjänst.".to_string(),
+                ],
+            ),
+            Ask::Login { host, unconfirmed } => (
+                who(host, &|site, short| id_asks(site, unconfirmed, short)),
+                own(&[
+                    "Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej.",
+                    "Du är inte inloggad med Vy-ID.",
+                    "Inte inloggad.",
+                ]),
+            ),
         }
-    }
-
-    /// True for the questions about identity, which stand in the shell's
-    /// own row and not over the page (SPEC-G.2.5).
-    pub fn in_row(&self) -> bool {
-        matches!(self, Ask::Identity { .. } | Ask::Login { .. })
-    }
-
-    /// A question about identity as the shell's row shows it: who asks,
-    /// and under it what the site is told or that nobody is logged in,
-    /// each in wordings from the longest to the shortest. Every wording
-    /// of the first line names the site, by the end of its name when it
-    /// is long, for the address is not in sight while the question is
-    /// (review 0069:5); when the publisher is not confirmed, every
-    /// wording of the first line says so (SPEC-G.2.7).
-    pub fn row_lines(&self) -> (Vec<String>, Vec<String>) {
-        let (host, unconfirmed) = match self {
-            Ask::Identity {
-                host, unconfirmed, ..
-            }
-            | Ask::Login { host, unconfirmed } => (*host, *unconfirmed),
-            _ => return (self.wordings(), Vec::new()),
-        };
-        let who = [(48, 0), (32, 0), (24, 1), (16, 2), (12, 2)]
-            .into_iter()
-            .map(|(most, short)| {
-                let site = host_tail(host, most);
-                match (unconfirmed, short) {
-                    (false, 0) => format!("{site} vill veta vem du är."),
-                    (false, _) => format!("{site} frågar vem du är."),
-                    (true, 0) => format!("Obekräftad utgivare: {site} vill veta vem du är."),
-                    (true, 1) => format!("Obekräftad: {site} frågar vem du är."),
-                    (true, _) => format!("Obekräftad: {site} frågar."),
-                }
-            })
-            .collect();
-        let what = match self {
-            Ask::Identity { name, service, .. } => vec![
-                format!(
-                    "Den får ditt namn ({name}), ditt kontonummer och din ID-tjänst ({service})."
-                ),
-                format!("Den får: namn ({name}), kontonummer, ID-tjänst."),
-                format!("Namn ({name}), konto, ID-tjänst."),
-                // What the site is told, without the name itself: for
-                // the longest name in the narrowest window.
-                "Namn, kontonummer, ID-tjänst.".to_string(),
-            ],
-            _ => vec![
-                "Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej."
-                    .to_string(),
-                "Du är inte inloggad med Vy-ID.".to_string(),
-                "Inte inloggad.".to_string(),
-            ],
-        };
-        (who, what)
     }
 
     /// The two answers: the one that does it and the one that does not.
     pub fn answers(&self) -> (&'static str, &'static str) {
         match self {
-            Ask::Capability(_) | Ask::Unconfirmed(_) | Ask::Identity { .. } => ("Tillåt", "Neka"),
+            Ask::Capability(..) | Ask::Unconfirmed(_) | Ask::Identity { .. } => ("Tillåt", "Neka"),
             Ask::Login { .. } => ("Logga in", "Nej"),
             Ask::ClearStorage(_) => ("Rensa", "Avbryt"),
         }
+    }
+}
+
+/// Who asks who the user is, as the first line of the question says it.
+fn id_asks(site: &str, unconfirmed: bool, short: u8) -> String {
+    match (unconfirmed, short) {
+        (false, 0) => format!("{site} vill veta vem du är."),
+        (false, _) => format!("{site} frågar vem du är."),
+        (true, 0) => format!("Obekräftad utgivare: {site} vill veta vem du är."),
+        (true, 1) => format!("Obekräftad: {site} frågar vem du är."),
+        (true, _) => format!("Obekräftad: {site} frågar."),
     }
 }
 
@@ -468,16 +458,12 @@ pub fn account_label(name: &str) -> String {
     format!("Vy-ID: {name}")
 }
 
-/// The account panel's width, and its height with the login form and
-/// with who is logged in.
-pub const PANEL_W: f32 = 340.0;
-/// See [`PANEL_W`].
-pub const PANEL_FORM_H: f32 = 268.0;
-/// See [`PANEL_W`]. The same as the form's: a page is told when the
-/// pointer leaves its area for the panel and where it comes back, and
-/// must not learn from the panel's size whether somebody is logged in
-/// (review 0069:6).
-pub const PANEL_WHO_H: f32 = PANEL_FORM_H;
+/// The account panel's height: the tab strip and the address row. It
+/// lies over both from edge to edge, where no page ever draws, so that
+/// no page can paint a panel where the shell's stands, and a password is
+/// never typed in a page's area (SPEC-G.2.5; review 0070:9). The same
+/// with the form and with who is logged in.
+pub const PANEL_H: f32 = TAB_STRIP_H + ADDRESS_H;
 
 /// What the account panel shows.
 #[derive(Clone, Copy, Debug)]
@@ -529,33 +515,54 @@ pub struct PanelParts {
     pub close: Rect,
 }
 
-/// The parts of a panel `w` wide, with the form or without.
+/// The parts of a panel `w` wide, with the form or without: the buttons
+/// in its first line, from the right, and the form's three fields in
+/// its second, each under its name.
 pub fn panel_parts(w: f32, form: bool) -> PanelParts {
-    let field = |y: f32| Rect::new(12.0, y, (w - 24.0).max(40.0), 26.0);
-    if form {
-        PanelParts {
-            fields: [field(70.0), field(116.0), field(162.0)],
-            login: Rect::new(12.0, 228.0, 92.0, 28.0),
-            register: Rect::new(110.0, 228.0, 108.0, 28.0),
-            logout: Rect::default(),
-            close: Rect::new(w - 12.0 - 76.0, 228.0, 76.0, 28.0),
-        }
-    } else {
-        PanelParts {
-            fields: [Rect::default(); 3],
-            login: Rect::default(),
-            register: Rect::default(),
-            logout: Rect::new(12.0, 228.0, 92.0, 28.0),
-            close: Rect::new(w - 12.0 - 76.0, 228.0, 76.0, 28.0),
-        }
+    let button = |right: f32, bw: f32| Rect::new(w - right - bw, 5.0, bw, 26.0);
+    let close = button(8.0, 60.0);
+    if !form {
+        return PanelParts {
+            logout: button(74.0, 76.0),
+            close,
+            ..PanelParts::default()
+        };
+    }
+    let room = (w - 28.0).max(90.0);
+    let (a, b) = ((room * 0.42).floor(), (room * 0.26).floor());
+    let field = |x: f32, fw: f32| Rect::new(x, 50.0, fw, 24.0);
+    PanelParts {
+        fields: [
+            field(8.0, a),
+            field(14.0 + a, b),
+            field(20.0 + a + b, room - a - b),
+        ],
+        login: button(168.0, 70.0),
+        register: button(74.0, 88.0),
+        logout: Rect::default(),
+        close,
     }
 }
 
+/// A host as a field that is not being edited shows it in `room`: whole,
+/// or by its end ([`host_tail`]).
+fn host_shown(text: &mut TextEngine, style: u16, host: &str, room: f32) -> String {
+    let mut fits = |s: &str| text.measure(style, 0.0, s).map_or(0.0, |m| m.w) <= room;
+    if fits(host) {
+        return host.to_string();
+    }
+    (8..host.chars().count())
+        .rev()
+        .map(|most| host_tail(host, most))
+        .find(|s| fits(s))
+        .unwrap_or_else(|| host_tail(host, 8))
+}
+
 /// The account panel (SPEC-G.2.5) `width` wide: its own display list,
-/// `(bytes, width, height)` in logical pixels, composited over the page
-/// area after the page. Opaque, and where no page can draw: this is
-/// where a password is typed, and the panel says so. The password is
-/// drawn as one dot for each character and nothing else of it is here.
+/// `(bytes, width, height)` in logical pixels, composited over the tab
+/// strip and the address row. Opaque, and where no page ever draws: this
+/// is where a password is typed. The password is drawn as one dot for
+/// each character and nothing else of it is here.
 pub fn draw_panel(
     text: &mut TextEngine,
     styles: &Styles,
@@ -563,19 +570,19 @@ pub fn draw_panel(
     width: f32,
 ) -> (Vec<u8>, f32, f32) {
     let form = matches!(view, PanelView::Form { .. });
-    let (w, h) = (
-        width.max(1.0),
-        if form { PANEL_FORM_H } else { PANEL_WHO_H },
-    );
+    let (w, h) = (width.max(1.0), PANEL_H);
     let parts = panel_parts(w, form);
     let mut dl = DisplayList::new();
     dl.begin().expect("fresh list");
-    let _ = dl.rect(0.0, 0.0, w, h, 8.0, RULE);
-    let _ = dl.rect(1.0, 1.0, w - 2.0, h - 2.0, 7.0, CHROME_BG);
-    let line = |dl: &mut DisplayList, text: &mut TextEngine, style: u16, y: f32, s: &str| {
-        let s = fit(text, style, s, w - 24.0);
-        let _ = dl.text(12.0, y, 0.0, style, s.as_bytes());
-    };
+    let _ = dl.rect(0.0, 0.0, w, h, 0.0, CHROME_BG);
+    let _ = dl.rect(0.0, h - 2.0, w, 2.0, 0.0, ACCENT);
+    // A line of text from `x`, cut to what is left of the first button.
+    let first = if form { parts.login.x } else { parts.logout.x };
+    let line =
+        |dl: &mut DisplayList, text: &mut TextEngine, style: u16, at: (f32, f32), s: &str| {
+            let s = fit(text, style, s, (first - 8.0 - at.0).max(20.0));
+            let _ = dl.text(at.0, at.1, 0.0, style, s.as_bytes());
+        };
     let plain = |dl: &mut DisplayList, text: &mut TextEngine, r: Rect, s: &str| {
         let _ = dl.rect(r.x, r.y, r.w, r.h, 5.0, BUTTON_PLAIN);
         centred_both(dl, text, styles.small, r, s);
@@ -587,22 +594,11 @@ pub fn draw_panel(
             account,
             note,
         } => {
-            line(&mut dl, text, styles.small_restricted, 86.0, note);
-            line(&mut dl, text, styles.ui_bold, 12.0, "Vy-ID");
-            line(
-                &mut dl,
-                text,
-                styles.ui,
-                34.0,
-                &format!("Inloggad som {name}"),
-            );
-            line(
-                &mut dl,
-                text,
-                styles.small_muted,
-                56.0,
-                &format!("{service} · konto {account}"),
-            );
+            let who = format!("Vy-ID: inloggad som {name}");
+            line(&mut dl, text, styles.ui_bold, (10.0, 9.0), &who);
+            let whose = format!("{service} · konto {account}");
+            line(&mut dl, text, styles.small_muted, (10.0, 34.0), &whose);
+            line(&mut dl, text, styles.small_restricted, (10.0, 54.0), note);
             plain(&mut dl, text, parts.logout, "Logga ut");
             plain(&mut dl, text, parts.close, "Stäng");
         }
@@ -615,95 +611,87 @@ pub fn draw_panel(
             note,
             busy,
         } => {
-            line(&mut dl, text, styles.ui_bold, 12.0, "Logga in med Vy-ID");
-            let why = match asked_by {
-                Some(host) => format!("{host} vill veta vem du är."),
-                None => "Ett konto, för de Vy-sidor du säger ja till.".to_string(),
+            line(&mut dl, text, styles.ui_bold, (10.0, 9.0), "Vy-ID");
+            // Beside it, what is going on or why the form is here.
+            let room = parts.login.x - 66.0;
+            let mut fits = |s: &str| {
+                text.measure(styles.small_muted, 0.0, s)
+                    .map_or(0.0, |m| m.w)
+                    <= room
             };
-            line(&mut dl, text, styles.small_muted, 33.0, &why);
+            let why = match asked_by {
+                _ if busy => "Frågar tjänsten …".to_string(),
+                Some(host) => {
+                    let long = format!("{} frågar vem du är.", host_tail(host, 24));
+                    if fits(&long) {
+                        long
+                    } else {
+                        format!("{} frågar.", host_tail(host, 16))
+                    }
+                }
+                None => "Logga in eller skapa ett konto.".to_string(),
+            };
+            line(&mut dl, text, styles.small_muted, (58.0, 11.0), &why);
+            // What the last try said stands over the fields, from edge
+            // to edge, in place of their names: it is read whole.
+            if !note.is_empty() {
+                let style = if busy {
+                    styles.small_muted
+                } else {
+                    styles.small_restricted
+                };
+                let said = fit(text, style, note, w - 16.0);
+                let _ = dl.text(8.0, 35.0, 0.0, style, said.as_bytes());
+            }
             let line_h = 13.0 * vy_render::text::LINE_HEIGHT_FACTOR;
-            let labels = ["ID-tjänst", "Namn", "Lösenord"];
+            let labels = ["ID-tjänst", "Namn", "Lösenord (bara här)"];
             for (i, f) in parts.fields.iter().enumerate() {
-                let _ = dl.text(
-                    f.x,
-                    f.y - 16.0,
-                    0.0,
-                    styles.small_muted,
-                    labels[i].as_bytes(),
-                );
+                if note.is_empty() {
+                    let label = fit(text, styles.small_muted, labels[i], f.w);
+                    let _ = dl.text(f.x, f.y - 15.0, 0.0, styles.small_muted, label.as_bytes());
+                }
                 let _ = dl.rect(f.x, f.y, f.w, f.h, 4.0, RULE);
                 let _ = dl.rect(f.x + 1.0, f.y + 1.0, f.w - 2.0, f.h - 2.0, 3.0, FIELD_BG);
-                let tx = f.x + 6.0;
+                let (tx, room) = (f.x + 6.0, f.w - 12.0);
                 let ty = f.y + (f.h - line_h) / 2.0;
-                let _ = dl.clip_push(tx, f.y + 1.0, f.w - 10.0, f.h - 2.0, 0.0);
-                let field = match i {
-                    0 => Some(service),
-                    1 => Some(name),
-                    _ => None,
-                };
-                match field {
-                    Some(field) => {
-                        let shown = field.text();
-                        if field.focused() {
-                            if let Some((a, b)) = field.selection() {
-                                let x0 = text.caret(styles.ui, shown, a).map_or(0.0, |c| c.0);
-                                let x1 = text.caret(styles.ui, shown, b).map_or(0.0, |c| c.0);
-                                let _ = dl.rect(tx + x0, ty, x1 - x0, line_h, 2.0, SELECTION);
-                            }
-                        }
-                        let _ = dl.text(tx, ty, 0.0, styles.ui, shown.as_bytes());
-                        if field.focused() {
-                            let cx = text
-                                .caret(styles.ui, shown, field.caret())
-                                .map_or(0.0, |c| c.0);
-                            let _ = dl.rect(tx + cx, ty + 1.0, 1.0, line_h - 2.0, 0.0, INK);
-                        }
+                let _ = dl.clip_push(tx, f.y + 1.0, room, f.h - 2.0, 0.0);
+                // A field with the keys follows its caret; one without
+                // them shows a host by its end.
+                let (shown, caret, selection) = match [Some(service), Some(name), None][i] {
+                    Some(field) if field.focused() => {
+                        let at = text.caret(styles.ui, field.text(), field.caret());
+                        let caret = at.map_or(0.0, |c| c.0);
+                        (field.text().to_string(), Some(caret), field.selection())
                     }
+                    Some(field) => (host_shown(text, styles.ui, field.text(), room), None, None),
                     None => {
                         // One dot for each character: all that is ever
                         // drawn of a password.
                         let dots = "•".repeat(password_chars);
-                        let _ = dl.text(tx, ty, 0.0, styles.ui, dots.as_bytes());
-                        if password_focused {
-                            let cx = text.measure(styles.ui, 0.0, &dots).map_or(0.0, |m| m.w);
-                            let _ = dl.rect(tx + cx, ty + 1.0, 1.0, line_h - 2.0, 0.0, INK);
-                        }
+                        let end = text.measure(styles.ui, 0.0, &dots).map_or(0.0, |m| m.w);
+                        (dots, password_focused.then_some(end), None)
                     }
+                };
+                let tx = tx - caret.map_or(0.0, |c| (c + 2.0 - room).max(0.0));
+                if let Some((a, b)) = selection {
+                    let x0 = text.caret(styles.ui, &shown, a).map_or(0.0, |c| c.0);
+                    let x1 = text.caret(styles.ui, &shown, b).map_or(0.0, |c| c.0);
+                    let _ = dl.rect(tx + x0, ty, x1 - x0, line_h, 2.0, SELECTION);
+                }
+                let _ = dl.text(tx, ty, 0.0, styles.ui, shown.as_bytes());
+                if let Some(c) = caret {
+                    let _ = dl.rect(tx + c, ty + 1.0, 1.0, line_h - 2.0, 0.0, INK);
                 }
                 let _ = dl.clip_pop();
             }
-            let said = if busy && note.is_empty() {
-                "Räknar fram nyckeln och frågar tjänsten …"
+            let (ground, style) = if busy {
+                (BUTTON_PLAIN, styles.small)
             } else {
-                note
+                (BUTTON_BG, styles.small_white)
             };
-            let style = if busy {
-                styles.small_muted
-            } else {
-                styles.small_restricted
-            };
-            line(&mut dl, text, style, 192.0, said);
-            line(
-                &mut dl,
-                text,
-                styles.small_muted,
-                208.0,
-                "Lösenordet skrivs bara här, aldrig i en sida.",
-            );
-            let _ = dl.rect(
-                parts.login.x,
-                parts.login.y,
-                parts.login.w,
-                parts.login.h,
-                5.0,
-                if busy { BUTTON_PLAIN } else { BUTTON_BG },
-            );
-            let login_style = if busy {
-                styles.small
-            } else {
-                styles.small_white
-            };
-            centred_both(&mut dl, text, login_style, parts.login, "Logga in");
+            let r = parts.login;
+            let _ = dl.rect(r.x, r.y, r.w, r.h, 5.0, ground);
+            centred_both(&mut dl, text, style, r, "Logga in");
             plain(&mut dl, text, parts.register, "Skapa konto");
             plain(&mut dl, text, parts.close, "Avbryt");
         }
@@ -743,9 +731,7 @@ pub struct Layout {
     /// The marker of a page that sounds, while it shows (SPEC-F.2.8): a
     /// click silences the tab or lets it sound again.
     pub sound: Option<Rect>,
-    /// The question ([`Ask`]): over the top of the page area, or over
-    /// the address row when it is about identity ([`Ask::in_row`]). What
-    /// is under it is the shell's, not the page's.
+    /// The question ([`Ask`]), over the address row.
     pub dialog: Option<Rect>,
     /// The answer that does it: "Tillåt" in a capability question,
     /// "Rensa" in the question about the page's storage.
@@ -1021,21 +1007,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     // a marker in the field says something of the page, and this is the
     // client's own.
     let account_w = view.account.map_or(0.0, |label| {
-        // As wide lit as not: lit, its words are bold (review 0070:8).
-        let wide = [styles.small, styles.small_white]
-            .map(|style| text.measure(style, 0.0, label).unwrap_or_default().w)
-            .into_iter()
-            .fold(0.0, f32::max)
-            + 20.0;
-        // Never so wide that the address has no room. While its panel
-        // is open the button comes first: it is the sign in the row
-        // that the panel is the shell's (review 0070:7).
-        let address = if view.panel.is_some() {
-            40.0
-        } else {
-            MIN_ADDRESS_ROOM
-        };
-        let most = (w - 128.0 - address - fixed).max(56.0);
+        let wide = text.measure(styles.small, 0.0, label).unwrap_or_default().w + 20.0;
+        // Never so wide that the address has no room.
+        let most = (w - 128.0 - MIN_ADDRESS_ROOM - fixed).max(56.0);
         wide.min(most).min((w - 162.0).max(0.0))
     });
     let account_gap = if account_w > 0.0 { 6.0 } else { 0.0 };
@@ -1048,13 +1022,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     layout.address = field;
     if let Some(label) = view.account.filter(|_| account_w >= 40.0) {
         let r = Rect::new(field.right() + account_gap, field.y, account_w, field.h);
-        // Lit while its panel is open: the one sign of the panel that
-        // stands where no page draws. A panel without it is not the
-        // shell's (review 0069:10).
-        let (ground, style) = match view.panel {
-            Some(_) => (BUTTON_BG, styles.small_white),
-            None => (BUTTON_PLAIN, styles.small),
-        };
+        let (ground, style) = (BUTTON_PLAIN, styles.small);
         let _ = dl.rect(r.x, r.y, r.w, r.h, 6.0, ground);
         // With no room for its words it says what it is.
         let cut = fit(text, style, label, r.w - 12.0);
@@ -1278,44 +1246,25 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         let _ = dl.rect(r.x, r.y, r.w, r.h, 0.0, CHROME_BG);
     }
     let page = layout.page;
-    // The capability question lies over the top of the page area and
-    // moves nothing: its pixels come from `draw_dialog`, composited after
-    // the page; here only where it is and where its buttons are. A
-    // question about identity stands in the shell's own row instead,
-    // over the address row from edge to edge: where no page ever draws,
-    // so that no page can paint one that stands where a real one does
-    // (SPEC-G.2.5; review 0069:10).
-    if let Some(ask) = &view.ask {
-        let dialog = if ask.in_row() {
-            Rect::new(4.0, row_y + 2.0, (w - 8.0).max(1.0), DIALOG_H)
-        } else {
-            Rect::new(page.x, page.y, page.w, DIALOG_H)
-        };
+    // A question stands in the shell's own row, over the address row
+    // from edge to edge: where no page ever draws, so that no page can
+    // paint one that stands where a real one does (SPEC-G.2.5; review
+    // 0069:10). Its pixels come from `draw_dialog`; here only where it
+    // is and where its answers are.
+    if view.ask.is_some() {
+        let dialog = Rect::new(4.0, row_y + 2.0, (w - 8.0).max(1.0), DIALOG_H);
         let (allow, deny) = dialog_buttons(dialog.w);
+        let at = |r: Rect| Rect::new(dialog.x + r.x, dialog.y + r.y, r.w, r.h);
         layout.dialog = Some(dialog);
-        layout.allow = Some(Rect::new(
-            dialog.x + allow.x,
-            dialog.y + allow.y,
-            allow.w,
-            allow.h,
-        ));
-        layout.deny = Some(Rect::new(
-            dialog.x + deny.x,
-            dialog.y + deny.y,
-            deny.w,
-            deny.h,
-        ));
+        layout.allow = Some(at(allow));
+        layout.deny = Some(at(deny));
     }
 
-    // The find bar lies over the top right of the page area (below the
-    // question, if there is one); its pixels come from `draw_find`.
+    // The find bar lies over the top right of the page area; its pixels
+    // come from `draw_find`.
     if view.find {
         let fw = FIND_W.min(page.w - 16.0).max(160.0);
-        // Below a question that lies over the page; one in the shell's
-        // row is not in the way.
-        let over_page = view.ask.as_ref().is_some_and(|a| !a.in_row());
-        let top = page.y + 8.0 + if over_page { DIALOG_H } else { 0.0 };
-        let bar = Rect::new(page.right() - fw - 8.0, top, fw, FIND_H);
+        let bar = Rect::new(page.right() - fw - 8.0, page.y + 8.0, fw, FIND_H);
         let parts = find_parts(fw);
         let at = |r: Rect| Rect::new(bar.x + r.x, bar.y + r.y, r.w, r.h);
         layout.find = Some(bar);
@@ -1325,33 +1274,12 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         layout.find_close = Some(at(parts.4));
     }
 
-    // The account panel lies over the top right of the page area; its
-    // pixels come from `draw_panel`.
+    // The account panel lies over the tab strip and the address row,
+    // from the window's corner: its parts are where `panel_parts` has
+    // them, and its pixels come from `draw_panel`.
     if let Some(form) = view.panel {
-        let pw = PANEL_W.min(page.w - 16.0).max(200.0);
-        let ph = if form { PANEL_FORM_H } else { PANEL_WHO_H };
-        // Right under the shell's row, whatever else is there: the
-        // panel does not move under the pointer when a question or the
-        // find bar comes or goes (review 0069:2, 0070:6). It lies over
-        // both; the shell closes the find bar when it opens the panel.
-        let top = page.y + 8.0;
-        let panel = Rect::new(page.right() - pw - 8.0, top, pw, ph);
-        let parts = panel_parts(pw, form);
-        let at = |r: Rect| {
-            if r == Rect::default() {
-                r
-            } else {
-                Rect::new(panel.x + r.x, panel.y + r.y, r.w, r.h)
-            }
-        };
-        layout.panel = Some(panel);
-        layout.panel_parts = PanelParts {
-            fields: parts.fields.map(at),
-            login: at(parts.login),
-            register: at(parts.register),
-            logout: at(parts.logout),
-            close: at(parts.close),
-        };
+        layout.panel = Some(Rect::new(0.0, 0.0, w, PANEL_H));
+        layout.panel_parts = panel_parts(w, form);
     }
 
     // The page area, when the shell draws it.
@@ -1652,13 +1580,10 @@ fn dialog_buttons(w: f32) -> (Rect, Rect) {
     )
 }
 
-/// The question `ask` (a capability, SPEC-8.2.3, or clearing the page's
-/// storage), laid over the top of the page area without moving it: its
-/// own display list, `(bytes, width, height)` in logical pixels,
-/// composited after the page (see `compose`). Full width, so it is the
-/// same question wherever the pointer is, and opaque, so nothing a page
-/// draws shows through it. A question about identity ([`Ask::in_row`])
-/// is drawn for the shell's own row instead, in two lines.
+/// The question `ask`, for the shell's own row: its own display list,
+/// `(bytes, width, height)` in logical pixels, composited over the
+/// address row (see `compose`). As wide as the row, and opaque. Two
+/// lines, and the two answers at their right.
 pub fn draw_dialog(
     text: &mut TextEngine,
     styles: &Styles,
@@ -1678,28 +1603,15 @@ pub fn draw_dialog(
             .cloned()
             .unwrap_or_else(|| fit(text, style, wordings.last().expect("a wording"), room))
     };
-    if ask.in_row() {
-        // In the shell's row: a field of the question's colour, who
-        // asks, and under it what the site is told.
-        let _ = dl.rect(0.0, 0.0, w, h, 6.0, RULE);
-        let _ = dl.rect(1.0, 1.0, w - 2.0, h - 2.0, 5.0, DIALOG_BG);
-        let (who, what) = ask.row_lines();
-        let who = pick(text, styles.ui_bold, &who);
-        let what = pick(text, styles.small, &what);
-        let _ = dl.text(12.0, 3.0, 0.0, styles.ui_bold, who.as_bytes());
-        let _ = dl.text(12.0, 21.0, 0.0, styles.small, what.as_bytes());
-    } else {
-        let _ = dl.rect(0.0, 0.0, w, h, 0.0, DIALOG_BG);
-        let _ = dl.rect(0.0, h - 1.0, w, 1.0, 0.0, RULE);
-        let question = pick(text, styles.ui, &ask.wordings());
-        centred_text(
-            &mut dl,
-            text,
-            styles.ui,
-            Rect::new(12.0, 0.0, room, h),
-            &question,
-        );
-    }
+    // A field of the question's colour, what is asked and of whom, and
+    // under it what an answer means.
+    let _ = dl.rect(0.0, 0.0, w, h, 6.0, RULE);
+    let _ = dl.rect(1.0, 1.0, w - 2.0, h - 2.0, 5.0, DIALOG_BG);
+    let (who, what) = ask.row_lines();
+    let who = pick(text, styles.ui_bold, &who);
+    let what = pick(text, styles.small, &what);
+    let _ = dl.text(12.0, 3.0, 0.0, styles.ui_bold, who.as_bytes());
+    let _ = dl.text(12.0, 21.0, 0.0, styles.small, what.as_bytes());
     let (allow, deny) = dialog_buttons(w);
     let _ = dl.rect(allow.x, allow.y, allow.w, allow.h, 5.0, BUTTON_BG);
     centred_both(&mut dl, text, styles.small_white, allow, yes);
@@ -1833,21 +1745,22 @@ mod tests {
         assert!(layout.allow.is_none() && layout.dialog.is_none());
 
         let mut asking = view(&tabs, &address);
-        asking.ask = Some(Ask::Capability("clipboard"));
+        asking.ask = Some(Ask::Capability("docs.example", "clipboard"));
         asking.badges = &[("net", true), ("clipboard", false)];
         asking.restricted = true;
         asking.inaccessible = true;
         asking.zoom = 1.25;
         let (asking_bytes, layout) = draw(&asking, &mut text, &styles);
         // The question moves nothing: the chrome's height and the page
-        // area are those of the view without it; the question lies over
-        // the top of the page area, its buttons inside it.
+        // area are those of the view without it. The question lies over
+        // the address row, where no page draws, its buttons inside it.
         assert_eq!(layout.chrome_h, TAB_STRIP_H + ADDRESS_H);
         assert_eq!(layout.page, Rect::new(0.0, 78.0, 800.0, 522.0));
         let dialog = layout.dialog.unwrap();
-        assert_eq!(dialog, Rect::new(0.0, 78.0, 800.0, DIALOG_H));
+        assert_eq!(dialog, Rect::new(4.0, 36.0, 792.0, DIALOG_H));
+        assert!(dialog.bottom() <= layout.page.y);
         let allow = layout.allow.unwrap();
-        assert!(allow.contains(800.0 - 168.0 + 10.0, 78.0 + 20.0));
+        assert!(allow.contains(796.0 - 168.0 + 10.0, 36.0 + 20.0));
         assert!(layout.deny.unwrap().x > allow.right());
         for r in [allow, layout.deny.unwrap()] {
             assert!(r.y >= dialog.y && r.bottom() <= dialog.bottom());
@@ -1890,10 +1803,11 @@ mod tests {
                 .any(|t| t == "Tillåt" || t.contains("urklippet")),
             "the question is not part of the chrome's list: {texts:?}"
         );
-        let ask = Ask::Capability("clipboard");
+        let ask = Ask::Capability("docs.example", "clipboard");
         let (dialog_bytes, dw, dh) = draw_dialog(&mut text, &styles, &ask, dialog.w);
-        assert_eq!((dw, dh), (800.0, DIALOG_H));
+        assert_eq!((dw, dh), (792.0, DIALOG_H));
         let texts = decode(&dialog_bytes);
+        assert_eq!(texts[0], "docs.example vill använda urklippet (clipboard).");
         assert!(texts.contains(&"Tillåt".to_string()));
         assert!(texts.contains(&"Neka".to_string()));
         // The question about the page's storage: the same surface and
@@ -1907,11 +1821,12 @@ mod tests {
         assert_eq!(clearing_layout.deny, layout.deny);
         let (bytes, _, _) = draw_dialog(&mut text, &styles, &clear, dialog.w);
         let asked = decode(&bytes);
-        assert!(
-            asked.contains(
-                &"Rensa allt som vy://docs.example har sparat? Det går inte att ångra.".to_string()
-            ),
-            "{asked:?}"
+        assert_eq!(
+            asked[..2],
+            [
+                "Rensa allt som vy://docs.example har sparat?",
+                "Det går inte att ångra."
+            ]
         );
         assert!(asked.contains(&"Rensa".to_string()) && asked.contains(&"Avbryt".to_string()));
         assert!(!asked.contains(&"Tillåt".to_string()));
@@ -1922,35 +1837,26 @@ mod tests {
             "deterministic"
         );
         // SPEC-7.4.7: the question about a publisher DNS does not confirm
-        // names the host in a wide window, and is whole, in fewer words,
-        // in a narrow one, down to the narrowest window there is (320).
-        let ask = Ask::Unconfirmed("vy-production-d83b.up.railway.app");
-        let shown = |text: &mut TextEngine, w: f32| {
-            let (bytes, _, _) = draw_dialog(text, &styles, &ask, w);
-            let texts = decode(&bytes);
-            assert_eq!(texts[1..], ["Tillåt", "Neka"], "{w}");
-            texts[0].clone()
-        };
-        let wordings = ask.wordings();
-        assert_eq!(shown(&mut text, 1280.0), wordings[0]);
-        assert_eq!(ask.question(), wordings[0]);
-        assert!(wordings[0].contains("vy-production-d83b.up.railway.app"));
-        // Each wording is shown whole from the width it needs, and every
-        // one is shorter than the one before.
-        let mut needs = Vec::new();
-        for wording in &wordings {
-            let w = text.measure(styles.ui, 0.0, wording).unwrap().w + 200.0;
-            assert_eq!(&shown(&mut text, w.ceil()), wording, "{w}");
-            needs.push(w);
+        // names the host and says that it is not confirmed in its first
+        // line, at every width down to the narrowest window, each line a
+        // whole wording (`row_shown`).
+        let host = "vy-production-d83b.up.railway.app";
+        let ask = Ask::Unconfirmed(host);
+        let (who, what) = ask.row_lines();
+        assert_eq!(ask.question(), format!("{} {}", who[0], what[0]));
+        assert!(who[0].contains(host) && what[0].contains("sin server"));
+        for line in &who {
+            assert!(line.contains("ekräftad"), "{line}");
         }
-        assert!(needs.windows(2).all(|p| p[0] > p[1]), "{needs:?}");
-        assert!(needs[1] <= 800.0, "{needs:?}");
-        for wording in &wordings {
-            assert!(wording.contains("ekräftad"), "{wording}");
+        for width in [1280.0, 800.0, MIN_WINDOW_W] {
+            let shown = row_shown(&mut text, &styles, &ask, width);
+            assert!(shown[0].contains(".railway.app"), "{width}: {shown:?}");
+            assert_eq!(shown[2..], ["Tillåt", "Neka"]);
         }
-        assert!(shown(&mut text, 320.0).starts_with("Obekräftad"));
-        let (narrow_dialog, _, _) =
-            draw_dialog(&mut text, &styles, &Ask::Capability("persist_frame"), 150.0);
+        // A page that is a file has no host: it is "Sidan".
+        let file = Ask::Capability("", "persist_frame");
+        assert!(file.question().starts_with("Sidan vill använda"));
+        let (narrow_dialog, _, _) = draw_dialog(&mut text, &styles, &file, 150.0);
         assert!(!narrow_dialog.is_empty());
 
         // Error and fallback views draw their content in the page area.
@@ -2193,12 +2099,11 @@ mod tests {
                 service: "id.exempel.test",
                 unconfirmed,
             };
-            assert!(ask.in_row());
             let whole = ask.question();
             for part in ["spel.example", "ada", "id.exempel.test", "kontonummer"] {
                 assert!(whole.contains(part), "{part}: {whole}");
             }
-            assert_eq!(whole.contains("inte bekräftad"), unconfirmed, "{whole}");
+            assert_eq!(whole.contains("Obekräftad"), unconfirmed, "{whole}");
             let (who, what) = ask.row_lines();
             for w in &who {
                 assert!(w.contains("spel.example"), "{w}");
@@ -2360,7 +2265,6 @@ mod tests {
                 host: "spel.example",
                 unconfirmed,
             };
-            assert!(ask.in_row());
             assert_eq!(ask.answers(), ("Logga in", "Nej"));
             let whole = ask.question();
             assert!(whole.contains("spel.example") && whole.contains("inte inloggad"));
@@ -2414,8 +2318,7 @@ mod tests {
         v.account = Some(ACCOUNT_NOBODY);
         let (list, _) = draw(&v, &mut text, &styles);
         assert!(drawn_texts(&list).contains(&ACCOUNT_NOBODY.to_string()));
-        // With no room for its words the button says what it is: it is
-        // the sign of the shell's panel in the row (review 0070:7).
+        // With no room for its words the button says what it is.
         v.width = 300.0;
         let (list, narrow) = draw(&v, &mut text, &styles);
         assert!(narrow.account.is_some_and(|r| r.right() <= 296.0));
@@ -2425,23 +2328,24 @@ mod tests {
         let (again, _) = draw(&v, &mut text, &styles);
         assert_eq!(again, plain_list, "no identity: the chrome as before");
 
-        // The panel: over the page, right under the row.
-        for (form, ask, find) in [
-            (true, false, false),
-            (false, false, false),
-            (true, true, true),
+        // The panel: over the tab strip and the row from edge to edge,
+        // and nowhere in the page's area (review 0070:9). In the same
+        // place whether a question is asked or not and whether the find
+        // bar is there or not, at every width a window has.
+        for (form, ask, find, width) in [
+            (true, false, false, 800.0),
+            (false, false, false, 800.0),
+            (true, true, true, MIN_WINDOW_W),
+            (false, true, true, 1920.0),
         ] {
+            v.width = width;
             v.panel = Some(form);
             v.find = find;
-            v.ask = ask.then_some(Ask::Capability("clipboard"));
+            v.ask = ask.then_some(Ask::Capability("spel.example", "clipboard"));
             let (_, layout) = draw(&v, &mut text, &styles);
             let panel = layout.panel.expect("the panel");
-            let page = layout.page;
-            assert!(panel.x >= page.x && panel.right() <= page.right());
-            assert!(panel.y >= page.y && panel.bottom() <= page.bottom());
-            // In the same place whether a question is asked or not and
-            // whether the find bar is there or not (review 0070:6).
-            assert_eq!(panel.y, page.y + 8.0);
+            assert_eq!(panel, Rect::new(0.0, 0.0, width, PANEL_H));
+            assert_eq!(panel.bottom(), layout.page.y, "above the page");
             let parts = layout.panel_parts;
             let mut inside = vec![parts.close];
             if form {
@@ -2488,42 +2392,76 @@ mod tests {
             note: "Fel namn eller lösenord.",
             busy: false,
         };
-        let (list, w, h) = draw_panel(&mut text, &styles, &form, PANEL_W);
-        assert_eq!((w, h), (PANEL_W, PANEL_FORM_H));
+        let (list, w, h) = draw_panel(&mut text, &styles, &form, 800.0);
+        assert_eq!((w, h), (800.0, PANEL_H));
         let shown = drawn_texts(&list);
         for part in [
-            "Logga in med Vy-ID",
-            "spel.example vill veta vem du är.",
+            "Vy-ID",
             "id.exempel.test",
             "ada",
             "•••••••",
             "Fel namn eller lösenord.",
-            "Lösenordet skrivs bara här, aldrig i en sida.",
             "Logga in",
             "Skapa konto",
             "Avbryt",
         ] {
             assert!(shown.iter().any(|s| s == part), "{part}: {shown:?}");
         }
+        // With nothing to say of a try, it says why it is here; and in
+        // the narrowest window every field has its name and its room.
+        let asked = PanelView::Form {
+            service: &service,
+            name: &name,
+            password_chars: 0,
+            password_focused: false,
+            asked_by: Some("spel.example"),
+            note: "",
+            busy: false,
+        };
+        let (list, _, _) = draw_panel(&mut text, &styles, &asked, MIN_WINDOW_W);
+        let shown = drawn_texts(&list);
+        assert!(shown.contains(&"spel.example frågar.".to_string()));
+        let parts = ["ID-tjänst", "Namn", "Lösenord (bara här)"];
+        for part in parts.into_iter().chain(["id.exempel.test", "ada"]) {
+            assert!(shown.iter().any(|s| s == part), "{part}: {shown:?}");
+        }
+        // A service with a long name is shown by its end while its
+        // field does not have the keys.
+        let mut long = AddressField::default();
+        long.set_committed(&format!("id.{}.annan.test", "a".repeat(60)));
+        let long = PanelView::Form {
+            service: &long,
+            name: &name,
+            password_chars: 0,
+            password_focused: false,
+            asked_by: None,
+            note: "",
+            busy: false,
+        };
+        let (list, _, _) = draw_panel(&mut text, &styles, &long, MIN_WINDOW_W);
+        assert!(drawn_texts(&list).contains(&"….annan.test".to_string()));
         let who = PanelView::Who {
             name: "ada",
             service: "id.exempel.test",
             account: "0123 4567 89ab cdef …",
             note: "ID-tjänsten ger inget nytt certifikat.",
         };
-        let (list, _, h) = draw_panel(&mut text, &styles, &who, PANEL_W);
+        let (list, _, h) = draw_panel(&mut text, &styles, &who, 800.0);
         // As large as the form: a page learns nothing from the panel's
         // size (review 0069:6).
-        assert_eq!(h, PANEL_FORM_H);
+        assert_eq!(h, PANEL_H);
         let shown = drawn_texts(&list);
-        assert!(shown.contains(&"Inloggad som ada".to_string()), "{shown:?}");
+        assert!(
+            shown.contains(&"Vy-ID: inloggad som ada".to_string()),
+            "{shown:?}"
+        );
         assert!(shown.iter().any(|s| s.contains("inget nytt certifikat")));
         assert!(shown.iter().any(|s| s.contains("0123 4567 89ab cdef")));
         assert!(shown.contains(&"Logga ut".to_string()));
         // Both are opaque from edge to edge: the first thing drawn
         // covers the whole panel.
         for view in [form, who] {
-            let (list, w, h) = draw_panel(&mut text, &styles, &view, PANEL_W);
+            let (list, w, h) = draw_panel(&mut text, &styles, &view, 800.0);
             let ops = vy_dl::decode(&list).unwrap();
             assert!(
                 matches!(ops[0], vy_dl::Op::Rect { x, y, w: rw, h: rh, color, .. }

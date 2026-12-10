@@ -21,7 +21,7 @@ use vy_render::TextEngine;
 use vy_shell::address::AddressField;
 use vy_shell::chrome::{
     draw, draw_dialog, host_tail, Ask, Layout, PageView, Rect, Styles, TabInfo, View, DIALOG_H,
-    MIN_WINDOW_W,
+    MIN_WINDOW_W, PANEL_H,
 };
 use vy_shell::headless::{headless_shell, settle};
 use vy_shell::ipc::ToShell;
@@ -33,7 +33,6 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// What the page of these tests paints everywhere it can.
 const RED: [u8; 4] = [0xFF, 0, 0, 0xFF];
 /// The account button while its panel is open (`chrome::BUTTON_BG`).
-const LIT: [u8; 4] = [0x2F, 0x5B, 0xD6, 0xFF];
 const IDENTITY: &str = r#""identity": {}"#;
 /// A name as long as an account's may be.
 const LONG_NAME: &str = "abcdefghijklmnopqrst";
@@ -229,21 +228,6 @@ fn seen(shell: &mut Shell) -> Layout {
 fn in_sight(shell: &mut Shell) -> bool {
     let layout = seen(shell);
     layout.dialog.is_some_and(|d| d.bottom() <= layout.page.y)
-}
-
-/// True when the frame the user sees has the account button, lit.
-fn lit(shell: &mut Shell) -> bool {
-    if in_sight(shell) {
-        // The question covers the row, the button with it.
-        return false;
-    }
-    let Some(r) = shell.layout().account else {
-        return false;
-    };
-    shell
-        .frame()
-        .pixel((r.x + 4.0) as u32, (r.y + r.h / 2.0) as u32)
-        == Some(LIT)
 }
 
 // ---- the chrome's own drawing -----------------------------------------
@@ -573,7 +557,7 @@ fn review_0070_the_panel_does_not_move_when_a_question_comes() {
     let (tabs, address) = (one_tab(), committed("vy://spel.example/"));
     let asks = [
         None,
-        Some(Ask::Capability("clipboard")),
+        Some(Ask::Capability("spel.example", "clipboard")),
         Some(Ask::Login {
             host: "spel.example",
             unconfirmed: false,
@@ -600,6 +584,11 @@ fn review_0070_the_panel_does_not_move_when_a_question_comes() {
 /// question, and when the page that asked goes (it leaves, or its
 /// process ends) the question goes with it and the panel stays, with
 /// nothing in the row to say that it is the shell's.
+///
+/// Changed by the author after the review (finding 9): the panel no
+/// longer hangs under the row with a sign above it. It lies over the
+/// tab strip and the row themselves, where no page draws, and that is
+/// what the test now holds it to.
 #[test]
 fn review_0070_an_open_panel_has_its_sign_in_the_row() {
     let dir = scratch("sign");
@@ -612,10 +601,10 @@ fn review_0070_an_open_panel_has_its_sign_in_the_row() {
     click_at(&mut shell, login);
     assert!(seen(&mut shell).panel.is_some() && in_sight(&mut shell));
     say(&mut shell, tab, Inbound::Gone { error: None });
-    let open = seen(&mut shell).panel.is_some();
+    let layout = seen(&mut shell);
     assert!(
-        !open || in_sight(&mut shell) || lit(&mut shell),
-        "the login form is open, and the row has neither the question nor a lit button"
+        layout.panel.is_none_or(|p| p.bottom() <= layout.page.y),
+        "the login form is open, and not in the shell's own rows"
     );
     done(shell, &dir);
 }
@@ -625,6 +614,10 @@ fn review_0070_an_open_panel_has_its_sign_in_the_row() {
 /// measured for the words as they stand when it is not lit; lit, they
 /// are bold and have no room, so the button that says "Vy-ID: ada" says
 /// "Vy-ID: a…" for as long as the panel is open.
+///
+/// Changed by the author after the review (finding 9): the button no
+/// longer lights, for the panel lies over it. The test still holds that
+/// it says the same with the panel open as without.
 #[test]
 fn review_0070_the_lit_button_says_what_the_button_says() {
     let (mut text, styles) = chrome();
@@ -651,7 +644,6 @@ fn review_0070_the_lit_button_says_what_the_button_says() {
 /// page's area. A page cannot draw over the panel while it is there, and
 /// draws in the same place when it is not: here it paints it red.
 #[test]
-#[ignore = "granskning 0070, fynd 9: platsen där inloggningsrutan står är sidans när rutan inte visas (beslut före frysning)"]
 fn review_0070_where_the_login_form_stands_is_not_the_pages_to_paint() {
     let (mut shell, _, dir) = shell_with_page("form", 2, None);
     shell.toggle_panel();
@@ -1089,26 +1081,31 @@ fn review_0070_the_address_field_shows_the_host_before_the_path() {
 }
 
 /// SPEC-G.2.5: the login opens from the shell's row alone, from the
-/// question there or from the account button, and while it is open the
-/// row says so: the question stands in it, or the button is lit. Nothing
-/// a page does opens it: not its request, not a request its process
-/// makes without a press, not a press or a key in it. The button is lit
-/// with the form and with who is logged in, and not when the panel is
-/// closed. The panel hangs at the same place under the row with a
-/// question in the row and without one.
+/// question there or from the account button. Nothing a page does opens
+/// it: not its request, not a request its process makes without a
+/// press, not a press or a key in it.
+///
+/// Changed by the author after the review (finding 9): the panel lay
+/// under the row, with the question or a lit button above it as its
+/// sign. It now lies over the tab strip and the row themselves, from
+/// edge to edge, in the same place with a question and without one, and
+/// with the form and with who is logged in. It covers the button, so it
+/// is closed at its own button or with Escape.
 #[test]
 fn review_0070_the_login_opens_from_the_row_alone_and_the_row_says_so() {
     let (mut shell, tab, dir) = shell_with_page("opens", 2, None);
     let held = |shell: &mut Shell, when: &str| -> Option<Rect> {
-        let panel = seen(shell).panel;
-        let (asked, on) = (in_sight(shell), lit(shell));
-        assert_eq!(panel.is_some(), shell.panel_note().is_some(), "{when}");
-        if panel.is_some() {
-            assert!(asked || on, "{when}: open, and the row does not say so");
-        } else {
-            assert!(!on, "{when}: the button is lit over no panel");
+        let layout = seen(shell);
+        assert_eq!(
+            layout.panel.is_some(),
+            shell.panel_note().is_some(),
+            "{when}"
+        );
+        if let Some(panel) = layout.panel {
+            assert_eq!(panel, Rect::new(0.0, 0.0, 800.0, PANEL_H), "{when}");
+            assert_eq!(panel.bottom(), layout.page.y, "{when}: above the page");
         }
-        panel
+        layout.panel
     };
     assert_eq!(held(&mut shell, "at the load"), None);
     let request = ToShell::IdRequest {
@@ -1123,9 +1120,12 @@ fn review_0070_the_login_opens_from_the_row_alone_and_the_row_says_so() {
     let button = seen(&mut shell).account.expect("the account button");
     click_at(&mut shell, button);
     let plain = held(&mut shell, "the button").expect("the form");
-    assert!(lit(&mut shell));
+    // The panel lies over the button: a click there is the panel's.
     click_at(&mut shell, button);
-    assert_eq!(held(&mut shell, "the button again"), None);
+    assert_eq!(held(&mut shell, "the button again"), Some(plain));
+    let close = seen(&mut shell).panel_parts.close;
+    click_at(&mut shell, close);
+    assert_eq!(held(&mut shell, "its own button"), None);
     // The page asks: a question, and no form until the user chooses it.
     press_in_page(&mut shell);
     assert!(in_sight(&mut shell));
@@ -1134,12 +1134,11 @@ fn review_0070_the_login_opens_from_the_row_alone_and_the_row_says_so() {
     let login = seen(&mut shell).allow.unwrap();
     click_at(&mut shell, login);
     let asked = held(&mut shell, "\"Logga in\"").expect("the form");
-    assert_eq!(asked, plain, "the panel hangs where it hung");
-    assert_eq!(plain.y, shell.layout().page.y + 8.0, "right under the row");
-    assert!(in_sight(&mut shell), "and the question stays in the row");
+    assert_eq!(asked, plain, "the panel lies where it lay");
     tap(&mut shell, key::ESCAPE, 0);
     assert_eq!(held(&mut shell, "Escape"), None);
-    // Somebody logged in: the same button, lit over who it is.
+    assert!(in_sight(&mut shell), "and the question is in the row again");
+    // Somebody logged in: the same button, and the same place.
     let deny = seen(&mut shell).deny.unwrap();
     click_at(&mut shell, deny);
     register(&mut shell, "ada");
@@ -1148,41 +1147,52 @@ fn review_0070_the_login_opens_from_the_row_alone_and_the_row_says_so() {
     let button = seen(&mut shell).account.unwrap();
     click_at(&mut shell, button);
     assert_eq!(held(&mut shell, "who is logged in"), Some(plain));
-    assert!(lit(&mut shell));
     done(shell, &dir);
 }
 
-/// SPEC-8.2.3, SPEC-G.2.5: the other questions stand where they stood. A
-/// question about a capability lies over the top of the page's area,
-/// from edge to edge, and the row above it is as ever: the address field
-/// takes the keys by a click, and that puts no such question away. The
-/// find bar opens under it. While it waits a page's request about
-/// identity raises no second question. Answered, the next request puts
-/// its question in the row, above the page. And the panel, which now
-/// hangs right under the row, lies over the answers of a question about
-/// a capability: a click there is the panel's and answers nothing until
-/// the panel is closed.
+/// SPEC-8.2.3, SPEC-G.2.5: the other questions stand in the row too.
+///
+/// Changed by the author after the review, which found that the shell
+/// had two places for its questions and advised one: this test held
+/// that a question about a capability lay over the top of the page's
+/// area (it was `…_stand_where_they_stood`). It now holds that such a
+/// question stands where the one about identity does, over the address
+/// row and above the page; that a click where the address field lies
+/// under it reaches nothing; that Ctrl+L puts it away and Escape brings
+/// it back; that the find bar is where it is without a question; that
+/// a page's request about identity raises no second question while it
+/// waits; and that the panel lies over its answers, so that a click
+/// there is the panel's and answers nothing until the panel is closed.
 #[test]
-fn review_0070_the_other_questions_stand_where_they_stood() {
+fn review_0070_the_other_questions_stand_in_the_row_too() {
     let dir = scratch("others");
     let mut shell = shell_over(&World::new(), &dir, 800.0);
     let caps = r#""identity": {}, "clipboard": {}"#;
     let tab = shell.open_tab_loaded(page_at("spel.example", 2, caps));
     settle(&mut shell, 1, TIMEOUT).unwrap();
     let asked = shell.question().expect("the question of the load");
-    assert!(asked.contains("urklipp"), "{asked}");
+    assert!(
+        asked.contains("spel.example") && asked.contains("urklipp"),
+        "{asked}"
+    );
+    assert!(in_sight(&mut shell));
     let layout = seen(&mut shell);
     let (page, dialog) = (layout.page, layout.dialog.unwrap());
-    assert_eq!(dialog, Rect::new(page.x, page.y, page.w, DIALOG_H));
+    assert_eq!(dialog, Rect::new(4.0, 36.0, 792.0, DIALOG_H));
     let (allow, deny) = (layout.allow.unwrap(), layout.deny.unwrap());
-    assert_eq!((allow.x, allow.y), (page.w - 168.0, page.y + 7.0));
-    assert_eq!((deny.x, deny.y), (page.w - 88.0, page.y + 7.0));
     click_at(&mut shell, layout.address);
-    assert!(shell.address().focused());
-    assert_eq!(seen(&mut shell).dialog, Some(dialog), "still in sight");
+    assert!(
+        !shell.address().focused(),
+        "the field is under the question"
+    );
+    assert_eq!(shell.question(), Some(asked.clone()));
+    ctrl_l(&mut shell);
+    assert!(shell.address().focused() && !in_sight(&mut shell));
+    tap(&mut shell, key::ESCAPE, 0);
+    assert_eq!(seen(&mut shell).dialog, Some(dialog), "in sight again");
     tap(&mut shell, hid::F, modifier::CTRL);
     let find = seen(&mut shell).find.expect("the find bar");
-    assert_eq!(find.y, dialog.bottom() + 8.0);
+    assert_eq!(find.y, page.y + 8.0);
     tap(&mut shell, key::ESCAPE, 0);
     press_in_page(&mut shell);
     assert_eq!(shell.question(), Some(asked.clone()), "one at a time");
@@ -1198,10 +1208,10 @@ fn review_0070_the_other_questions_stand_where_they_stood() {
     click_at(&mut shell, deny);
     pump(&mut shell);
     assert!(shell.tab_badges(tab).contains(&("clipboard", false)));
-    // Now the page's request is the user's to answer, in the row.
+    // Now the page's request is the user's to answer, in the same row.
     press_in_page(&mut shell);
     assert!(shell.question().is_some_and(|q| q.contains("vem du är")));
     assert!(in_sight(&mut shell));
-    assert_eq!(shell.layout().dialog.map(|d| d.y), Some(36.0));
+    assert_eq!(seen(&mut shell).dialog, Some(dialog));
     done(shell, &dir);
 }

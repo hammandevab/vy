@@ -533,7 +533,13 @@ impl Tab {
                         .and_then(|o| o.strip_prefix("vy://"))
                         .unwrap_or(""),
                 ),
-                cap => chrome::Ask::Capability(cap),
+                cap => chrome::Ask::Capability(
+                    self.origin
+                        .as_deref()
+                        .and_then(|o| o.strip_prefix("vy://"))
+                        .unwrap_or(""),
+                    cap,
+                ),
             }),
         }
     }
@@ -1221,7 +1227,8 @@ impl Shell {
         if self.hover.is_some() {
             Cursor::Hand
         } else if (self.layout.address.contains(px, py)
-            && !self.layout.dialog.is_some_and(|d| d.contains(px, py)))
+            && self.layout.dialog.is_none()
+            && self.layout.panel.is_none())
             || self.layout.find_field.is_some_and(|f| f.contains(px, py))
             || (self.layout.panel.is_some()
                 && self
@@ -2876,7 +2883,7 @@ impl Shell {
             // is: while the user types an address it is out of the way.
             ask: tab
                 .and_then(Tab::question)
-                .filter(|q| !(q.in_row() && self.address.focused())),
+                .filter(|_| !self.address.focused()),
             page: page_view,
             zoom: tab.map_or(1.0, |t| t.zoom),
             find: self.find.is_some(),
@@ -4525,18 +4532,9 @@ impl Shell {
         if !page.contains(x, y) || !tab.running() || tab.under_min {
             return None;
         }
-        // The capability question lies over the top of the page area:
-        // what is under it is the shell's, not the page's.
-        if self.layout.dialog.is_some_and(|d| d.contains(x, y)) {
-            return None;
-        }
-        // So does the find bar.
+        // The find bar lies over the top of the page area: what is
+        // under it is the shell's, not the page's.
         if self.layout.find.is_some_and(|f| f.contains(x, y)) {
-            return None;
-        }
-        // And the account panel: where a password is typed is never a
-        // place of the page's.
-        if self.layout.panel.is_some_and(|p| p.contains(x, y)) {
             return None;
         }
         Some(((x - page.x) / tab.zoom, (y - page.y) / tab.zoom))
@@ -4786,13 +4784,15 @@ impl Shell {
     }
 
     /// A question in the shell's row is out of sight while an address is
-    /// typed. Back in sight it is armed anew (`DIALOG_ARM_MS`): the time
+    /// typed and while the account panel lies over the row. Back in
+    /// sight it is armed anew (`DIALOG_ARM_MS`): the time
     /// it waited unseen is no time the user had to read it, and a page
     /// can make it wait from its first moment (review 0070:1). Looked
     /// at before every key, press and move of the pointer, and at every
     /// frame.
     fn watch_row(&mut self) {
-        let hidden = self.address.focused() && self.row_question();
+        let covered = self.address.focused() || self.panel.is_some();
+        let hidden = covered && self.row_question();
         if self.row_hidden && !hidden {
             let now = self.now_ms();
             if let Some(tab) = self.tabs.get_mut(self.active) {
@@ -4814,13 +4814,10 @@ impl Shell {
         }
     }
 
-    /// The question shown is one about identity, which stands in the
-    /// shell's own row and covers it.
+    /// The active tab has a question, which stands in the shell's own
+    /// row and covers it.
     fn row_question(&self) -> bool {
-        self.tabs
-            .get(self.active)
-            .and_then(Tab::question)
-            .is_some_and(|q| q.in_row())
+        self.tabs.get(self.active).and_then(Tab::question).is_some()
     }
 
     /// A click on the question at `(x, y)`: one of its two answers, or
@@ -4848,6 +4845,12 @@ impl Shell {
 
     fn click_chrome(&mut self, x: f32, y: f32) {
         let layout = self.layout.clone();
+        // The account panel lies over the tab strip and the row: a click
+        // on it reaches its parts and nothing that lies under it.
+        if layout.panel.is_some_and(|r| r.contains(x, y)) {
+            self.click_panel(x, y);
+            return;
+        }
         let hit_tab = layout
             .tabs
             .iter()
@@ -4869,9 +4872,9 @@ impl Shell {
             self.frame_dirty = true;
             return;
         }
-        // A question about identity stands in this row and covers it
-        // (SPEC-G.2.5): a click on it reaches its two answers and
-        // nothing that lies under it.
+        // A question stands in this row and covers it (SPEC-G.2.5): a
+        // click on it reaches its two answers and nothing that lies
+        // under it.
         if self.row_question() && layout.dialog.is_some_and(|d| d.contains(x, y)) {
             self.click_answer(x, y, &layout);
             return;
@@ -4896,20 +4899,10 @@ impl Shell {
             self.toggle_panel();
             return;
         }
-        if layout.panel.is_some_and(|r| r.contains(x, y)) {
-            self.click_panel(x, y);
-            return;
-        }
         if let Some((name, _)) = layout.badges.iter().find(|(_, r)| r.contains(x, y)) {
             if let Some(id) = self.active_tab() {
                 self.toggle_capability(id, name);
             }
-            return;
-        }
-        if layout.dialog.is_some_and(|r| r.contains(x, y)) {
-            // The question's own surface: its answers, and else neither
-            // the page's nor a button.
-            self.click_answer(x, y, &layout);
             return;
         }
         if layout.devtools.is_some_and(|r| r.contains(x, y)) {
