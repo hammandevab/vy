@@ -43,3 +43,7 @@ wat.workspace = true
 # The ID service in the process that the shell's identity tests log in to
 # (identity_tests.rs).
 vy-id = { workspace = true, features = ["client", "test-world"] }
+# What an assistive technology asks of the shell (review_0071.rs): the
+# request type of `Shell::a11y_action`; already in the tree through
+# vy-shell.
+accesskit.workspace = true
