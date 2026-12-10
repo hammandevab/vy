@@ -2197,3 +2197,180 @@ fn spec_g_2_4_what_an_assertion_says() {
     not_text[4 + 2 + 4 + 1 + 16 + 32 + 16 + 1] = 0xFF;
     assert_eq!(crate::id::said(&not_text), None, "a name that is not text");
 }
+
+// ---- granskning 0068 (docs/reviews/0068-vy-id-2.md) ----
+//
+// A test that is ignored is red on the branch and names its finding; it
+// asks for the right behaviour, and turns green when the finding is
+// fixed. The others hold.
+
+/// An assertion of the form `VYA1` (SPEC-G.2.4) whose certificate names
+/// `name` at `service`, with signatures that are no signatures.
+fn review_0068_assertion(name: &[u8], service: &[u8]) -> Vec<u8> {
+    let mut cert = b"VYC1".to_vec();
+    cert.push(1);
+    cert.extend([9u8; 16]);
+    cert.extend([4u8; 32]);
+    cert.extend(1_800_000_000u64.to_le_bytes());
+    cert.extend(1_800_086_400u64.to_le_bytes());
+    cert.push(name.len() as u8);
+    cert.extend(name);
+    cert.push(service.len() as u8);
+    cert.extend(service);
+    cert.extend([0xAA; 64]);
+    let mut assertion = b"VYA1".to_vec();
+    assertion.extend((cert.len() as u16).to_le_bytes());
+    assertion.extend(&cert);
+    assertion.extend([0xBB; 64]);
+    assertion
+}
+
+/// Finding 7. `id::said` is for showing a name. A page's server reads
+/// the same bytes with `vy_id::Cert::parse`, which takes a name only
+/// when an account can have it (`vy_id::name_ok`: 3 to 20 of `a`–`z`,
+/// `0`–`9` and `_`, the first a letter). `said` takes any text of up to
+/// 255 bytes: nothing, a line break, capitals that look like another
+/// name, a character that turns the reading direction. What no server
+/// would take as an assertion, a page should not be handed as a name to
+/// put on the screen.
+#[test]
+#[ignore = "granskning 0068, fynd 7: id::said läser namn som inget konto kan ha"]
+fn review_0068_said_reads_no_name_an_account_cannot_have() {
+    let read = |name: &str| {
+        let bytes = review_0068_assertion(name.as_bytes(), b"id.example");
+        crate::id::said(&bytes).map(|s| String::from(s.name))
+    };
+    assert_eq!(read("ada").as_deref(), Some("ada"));
+    assert_eq!(
+        read("ada_lovelace_1815").as_deref(),
+        Some("ada_lovelace_1815")
+    );
+    let long = "a".repeat(21);
+    for name in [
+        "",
+        "ab",
+        "Ada",
+        "1ada",
+        "ada lovelace",
+        "ada\nKonto: 0000 0000",
+        "ada\u{202e}",
+        "\u{430}da",
+        long.as_str(),
+    ] {
+        assert_eq!(read(name), None, "{name:?} is no account's name");
+    }
+}
+
+/// Finding 11. SPEC-G.2.2 gives the order: `E_DENIED` first. `id::sign`
+/// tries the length itself before the host is asked, so a page without
+/// the capability is told `Arg` where the host would say `Denied`
+/// (`VyError`: "the SDK raises the same variant the host would log").
+#[test]
+#[ignore = "granskning 0068, fynd 11: id::sign svarar Arg före Denied"]
+fn review_0068_sign_refuses_in_the_order_of_the_sentence() {
+    crate::mock::reset();
+    assert_eq!(crate::id::sign(b"question"), Err(VyError::Denied));
+    assert_eq!(crate::id::sign(b""), Err(VyError::Denied));
+    assert_eq!(crate::id::sign(&[7; 1025]), Err(VyError::Denied));
+}
+
+/// Holds. `id::said` takes any bytes: it never reads outside them and
+/// never panics, whatever the lengths inside say, and what it gives is
+/// the text that was there. Every length byte and length field of an
+/// assertion set to every value, a quarter of a million assertions with
+/// bytes changed at random, and the longest name and service a
+/// certificate has room for.
+#[test]
+fn review_0068_said_takes_any_bytes() {
+    let whole = review_0068_assertion(b"ada", b"id.example");
+    let at_len = 4;
+    let at_name = 4 + 2 + 4 + 1 + 16 + 32 + 8 + 8;
+    let at_service = at_name + 1 + 3;
+    for at in [at_len, at_len + 1, at_name, at_service] {
+        for value in 0..=255u8 {
+            let mut bytes = whole.clone();
+            bytes[at] = value;
+            let said = crate::id::said(&bytes);
+            assert_eq!(said.is_some(), value == whole[at], "byte {at} = {value}");
+        }
+    }
+    // A generator of the same bytes each run (xorshift64).
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut read = 0;
+    for _ in 0..250_000 {
+        let mut bytes = whole.clone();
+        for _ in 0..1 + next() % 4 {
+            let at = (next() % bytes.len() as u64) as usize;
+            bytes[at] = next() as u8;
+        }
+        let keep = (next() % (bytes.len() as u64 + 1)) as usize;
+        if next() % 4 == 0 {
+            bytes.truncate(keep);
+        }
+        if let Some(said) = crate::id::said(&bytes) {
+            read += 1;
+            assert!(said.name.len() <= 255 && said.service.len() <= 255);
+        }
+    }
+    assert!(read > 0, "some of them still had the form");
+    let (name, service) = ([b'a'; 255], [b'b'; 255]);
+    let longest = review_0068_assertion(&name, &service);
+    let said = crate::id::said(&longest).expect("the form holds");
+    assert_eq!((said.name.len(), said.service.len()), (255, 255));
+    assert_eq!(crate::id::said(&longest[..longest.len() - 1]), None);
+}
+
+/// Holds. `Event::decode` takes bytes where it took text (the assertion
+/// of `ID_SIGNED` is not text). Text is still text: what is not UTF-8 is
+/// no `TextInput` and no `ImeCompose`, an empty text is one, and an
+/// `ID_SIGNED` with a code never looks at the pointer it came with.
+#[test]
+fn review_0068_text_events_are_still_text() {
+    let dispatch = arena::Dispatch::new();
+    let resolve = |p, l| dispatch.bytes(p, l);
+    let (ptr, len) = arena::write("smörgås".as_bytes()).unwrap();
+    assert_eq!(
+        Event::decode(kind::TEXT_INPUT, ptr, len, 0, 0, resolve),
+        Event::TextInput { text: "smörgås" }
+    );
+    assert_eq!(
+        Event::decode(kind::IME_COMPOSE, ptr, len, 3, 0, resolve),
+        Event::ImeCompose {
+            text: "smörgås",
+            caret: 3
+        }
+    );
+    // Cut in the middle of `ö`: not text.
+    for k in [kind::TEXT_INPUT, kind::IME_COMPOSE] {
+        assert!(matches!(
+            Event::decode(k, ptr, 3, 0, 0, resolve),
+            Event::Unknown { .. }
+        ));
+    }
+    assert_eq!(
+        Event::decode(kind::IME_COMPOSE, ptr, 0, 0, 0, resolve),
+        Event::ImeCompose { text: "", caret: 0 }
+    );
+    // The same bytes as an assertion are bytes.
+    assert_eq!(
+        Event::decode(vy_abi::event::ID_SIGNED, 9, 0, ptr, 3, resolve),
+        Event::IdSigned {
+            request: 9,
+            assertion: Ok(&"smörgås".as_bytes()[..3])
+        }
+    );
+    // With a code the pointer is not read, wherever it points.
+    assert_eq!(
+        Event::decode(vy_abi::event::ID_SIGNED, 9, -1, i32::MAX, i32::MAX, resolve),
+        Event::IdSigned {
+            request: 9,
+            assertion: Err(VyError::Denied)
+        }
+    );
+}

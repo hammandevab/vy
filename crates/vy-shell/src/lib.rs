@@ -6858,4 +6858,79 @@ mod tests {
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // ---- granskning 0068 (docs/reviews/0068-vy-id-2.md) ----
+    //
+    // A test that is ignored is red on the branch and names its finding;
+    // it asks for the right behaviour, and turns green when the finding
+    // is fixed.
+
+    /// Finding 3. SPEC-G.2.6: the client shows `identity` among what a
+    /// page has been given while it is granted. This client grants it
+    /// to nobody (SPEC-G.2.1, and the question is not built), and a
+    /// click on the badge turns it to "granted" all the same: the store
+    /// keeps nothing and the page is told nothing, but the address
+    /// field now says that the page knows who the user is.
+    #[test]
+    #[ignore = "granskning 0068, fynd 3: ett klick på märket identity visar rätten som beviljad"]
+    fn review_0068_the_identity_badge_never_says_granted() {
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab_loaded(trusted_page("intyg", &[]));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        assert_eq!(shell.question(), None, "nothing is asked at load");
+        assert_eq!(shell.tab_badges(tab), [("identity", false)]);
+        // The click on the badge (SPEC-9.2.1), through the window's own
+        // path: where the badge is drawn.
+        let _ = shell.frame();
+        let badge = shell.layout().badges[0].1;
+        shell.pointer_move(badge.x + 3.0, badge.y + 3.0);
+        shell.pointer_button(button::PRIMARY, true);
+        shell.pointer_button(button::PRIMARY, false);
+        assert_eq!(
+            shell.tab_badges(tab),
+            [("identity", false)],
+            "the badge says what the page has"
+        );
+        shell.shutdown();
+    }
+
+    /// Finding 4. What the reference page tells the user in this client
+    /// today. Nobody has been asked anything and the manifest does ask
+    /// for `identity`, and the page says, of the two things it knows
+    /// `E_DENIED` from `id_sign` to mean (SPEC-G.2.2), that the manifest
+    /// does not ask or that the user has said no before, and where to
+    /// take the no back. Neither is so, and the place it points to is
+    /// the badge of finding 3.
+    #[test]
+    #[ignore = "granskning 0068, fynd 4: Intyg säger i klienten med fönster att användaren har svarat nej"]
+    fn review_0068_intyg_says_nothing_untrue_in_the_client_with_a_window() {
+        let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let tab = shell.open_tab_loaded(trusted_page("intyg", &[]));
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        // The button, where the suite's cases press it.
+        let page = shell.layout().page;
+        shell.pointer_move(page.x + 140.0, page.y + 187.0);
+        shell.pointer_button(button::PRIMARY, true);
+        shell.pointer_button(button::PRIMARY, false);
+        settle(&mut shell, 2, TIMEOUT).unwrap();
+        let said: Vec<String> = shell
+            .tab_semantic(tab)
+            .into_iter()
+            .map(|n| n.text)
+            .collect();
+        assert!(
+            said.iter().any(|t| t.contains("intyg")) && said.len() >= 5,
+            "the page answered the press: {said:?}"
+        );
+        assert_eq!(shell.question(), None, "the client asked nothing");
+        for untrue in ["svarat nej tidigare", "Ett nej tar du tillbaka"] {
+            assert!(
+                said.iter().all(|t| !t.contains(untrue)),
+                "the page says {untrue:?}: {said:?}"
+            );
+        }
+        shell.shutdown();
+    }
 }
