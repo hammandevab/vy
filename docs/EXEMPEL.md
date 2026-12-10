@@ -728,16 +728,18 @@ något rum av sig själv. Där står spelarens namn, vilket spel, och inställni
 känslighet, ljudstyrkan och omvänd mus. "Spela nu" (eller Enter) går in i ett öppet rum för det
 valda spelet, där vem som helst hamnar: det fullaste av spelets öppna rum som har plats, eller det
 första när ingen spelar; är det fullt tar sidan nästa. När någon spelar listar menyn under spelen de
-fullaste öppna rummen med hur många som är där, och ett klick på ett går in i det (servern svarar
-bara på hur många som är i de rum sidan nämner, så ett eget rum syns aldrig i listan). Ett öppet rum
+fullaste öppna rummen med hur många som är där, under en rad om vad spelet är, och ett klick på ett
+går in i det. Fulla rum listas inte, och servern räknar bara öppna rum, så ett eget rum syns aldrig
+i listan. Är det fullaste rummet fullt när man kommer går sidan till nästa, runt till det första. Ett öppet rum
 spelar alla banor i tur och ordning med bottar på medel. "Eget rum" tar en rumskod på upp till åtta
 bokstäver och siffror: den som skriver en kod som inte finns skapar rummet och väljer spel, bana och
 bottar (inga, lätta, medel eller svåra), och den som skriver en kod som finns kommer in i det
 rummet. Banorna att välja mellan är det valda spelets. En tom kod ger en ny med fyra bokstäver, som
 står i pausmenyn att ge till den man vill spela med. Den som har varit längst i ett eget rum är dess
 värd och kan byta spel, bana, bottar och om den som är ute får ta över en bot från pausmenyn; det
-börjar en ny match. Värden kan också starta om matchen med det rummet spelar, och alla i rummet får
-veta det. Ett öppet rum har ingen värd och spelar det det började med, och den som väljer "Spela nu"
+börjar en ny match. Värden kan också starta om matchen med det rummet spelar (två klick, så att
+ingen gör det av misstag), och alla i rummet får veta det. Värden kan starta högst två matcher i
+rad och sedan en i sekunden; ett byte som kommer tätare väntar sin tur. Ett öppet rum har ingen värd och spelar det det började med, och den som väljer "Spela nu"
 släpps bara in i ett rum som är öppet och spelar det valda spelet: ett rum som någon har gjort för
 hand under ett öppet rums kod går sidan förbi. Namnet och inställningarna sparas mellan besöken
 (capability `storage`, 1 KB).

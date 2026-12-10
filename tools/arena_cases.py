@@ -75,7 +75,7 @@ def turn(dx, dy, after, note=""):
     return ['{kind = "pointer_delta", dx = %d, dy = %d, after_frames = %d},%s' % (dx, dy, after, ("   # " + note) if note else "")]
 cases = [
     case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar", 1280, 800, 53, semantic="arena"),
-    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: under spelen en lista med de fullaste öppna rummen, ett klick går in; svaret på hur många som spelar kommer i andra framen", 1280, 800, 53,
+    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: under spelen en rad om vad spelet är och en lista med de fullaste öppna rummen, ett klick går in; svaret på hur många som spelar kommer i andra framen", 1280, 800, 53,
          count=[6, 3] + [0] * 7 + [2] + [0] * 8 + [4] + [0] * 8,
          events=['{kind = "fetch_done", after_frames = 2},  # hur många som spelar i de öppna rummen']),
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),

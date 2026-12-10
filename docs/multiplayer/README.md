@@ -104,13 +104,16 @@ Fyra anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 
 | Väg | Kropp | Svar |
 | --- | --- | --- |
-| `join` | rumskodens längd, rumskoden (0–8 bokstäver och siffror; ingen = fullaste öppna rum med plats, eller ett nytt) och det spelet vill veta om spelaren | biljett (16 byte), plats, rumskodens längd, rumskoden |
+| `join` | rumskodens längd (med biten `0x80`, `vy_room::LISTED`, när rummet får räknas), rumskoden (0–8 bokstäver och siffror; ingen = fullaste öppna rum med plats, eller ett nytt) och det spelet vill veta om spelaren | biljett (16 byte), plats, rumskodens längd, rumskoden |
 | `sync` | biljett och spelets fråga | spelets svar |
 | `leave` | biljett | tomt |
 | `count` | antalet rumskoder (högst 32), och för varje dess längd och koden | en byte per kod: hur många spelare rummet har, 0 för en kod inget rum har |
 
-`count` visar bara rum man själv nämner. En sida nämner de rum den öppnar för vem som helst, för att
-visa var folk spelar; ett rum bakom en kod som ingen fått syns inte.
+`count` räknar bara rum som får räknas: ett rum vars första spelare satte biten `0x80` i kodens
+längd, och de rum servern ger den som ber om vilket som helst. En sida sätter biten för de rum den
+öppnar för vem som helst, och nämner dem för att visa var folk spelar. Ett eget rum bakom en kod får
+aldrig biten och syns inte, inte heller för den som nämner varje kod (granskning 0064, fynd 1); att
+en annan sätter biten när rummet redan finns ändrar ingenting.
 
 Biljetten är slump från servern och står i kroppen, aldrig i adressen. `404` är en sida utan rum,
 `400` en kropp som inte är en begäran eller är längre än spelet tar emot, `410` en biljett som inte

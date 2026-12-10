@@ -128,6 +128,9 @@ pub struct Menu {
     join: [Button; LISTED],
     /// What each key does; the page reads them.
     pub keys: Keys,
+    /// "Starta om matchen" was pressed once: a second press starts the
+    /// match afresh (granskning 0064).
+    pub confirm_restart: bool,
     /// The page of the keys is up, and the place waiting for a key, if
     /// one is: an act and which of its two.
     editing: bool,
@@ -258,6 +261,7 @@ impl Menu {
                 Button::secondary(-16),
             ],
             keys: Keys::load(),
+            confirm_restart: false,
             editing: false,
             waiting: None,
             moved: None,
@@ -511,11 +515,13 @@ impl Menu {
             p.name = row(a, 60.0, 34.0);
             p.mode = row(a, 130.0, GAMES.len() as f32 * radio);
             p.play = row(a, ch - 58.0, 46.0);
+            // Under the games, a line of what the chosen one is, and then
+            // the rooms where people play (granskning 0064, fynd 5).
             for (k, r) in p.listed.iter_mut().enumerate() {
                 *r = row(
                     a,
-                    130.0 + GAMES.len() as f32 * radio + 32.0 + k as f32 * 32.0,
-                    28.0,
+                    130.0 + GAMES.len() as f32 * radio + 46.0 + k as f32 * 28.0,
+                    26.0,
                 );
             }
             p.code_label = row(b, 40.0, 18.0);
@@ -572,9 +578,10 @@ impl Menu {
     /// room for above the play button.
     fn listed(&self, p: &Places) -> Vec<(usize, usize, u8)> {
         let mut all: Vec<(usize, usize, u8)> = Vec::new();
+        // Not a full one: a click would not go in (granskning 0064, fynd 3).
         for (g, rooms) in self.played.iter().enumerate() {
             for (n, &players) in rooms.iter().enumerate() {
-                if players > 0 {
+                if players > 0 && usize::from(players) < arena_rules::SLOTS {
                     all.push((g, n, players));
                 }
             }
@@ -641,8 +648,13 @@ impl Menu {
                     if self.apply.event(ui, p.apply, t).activated() {
                         act = Act::SetUp;
                     }
+                    // Once to ask, again to start the match afresh: it is
+                    // everyone's match (granskning 0064).
                     if self.restart.event(ui, p.restart, t).activated() {
-                        act = Act::Restart;
+                        if self.confirm_restart {
+                            act = Act::Restart;
+                        }
+                        self.confirm_restart = !self.confirm_restart;
                     }
                 }
             }
@@ -729,7 +741,12 @@ impl Menu {
             .collect();
         let bots = ["Inga", "Lätta", "Medel", "Svåra"];
         let games = ["Utslagning", "Zoner", "Sist kvar"];
-        // What the chosen game is, in a few lines.
+        // What the chosen game is, in a line, and in a few.
+        let short = match game {
+            1 => "Lagen anfaller varannan runda.",
+            2 => "Var och en för sig på en stor bana.",
+            _ => "Två lag om fem.",
+        };
         let about = match game {
             1 => "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Ett lag som slås ut har förlorat rundan. Egna, större banor.",
             2 => "Var och en för sig på en stor bana. Du vaknar med en kniv, hittar vapen där de ligger och går in i husen och upp i tornet. En ring drar ihop sig och skadar den som är utanför. Den sista som står vinner.",
@@ -756,16 +773,30 @@ impl Menu {
                         about,
                     )?;
                 } else {
+                    f.text(
+                        p.mode.x,
+                        p.mode.y + p.mode.h + 6.0,
+                        p.mode.w,
+                        self.dim,
+                        short,
+                    )?;
                     // Where people play now, the fullest first: a click
-                    // goes in.
+                    // goes in. Where the game's name makes the row too
+                    // long for its button, the room's code says it.
                     label(
                         f,
-                        Rect::new(p.mode.x, p.listed[0].y - 22.0, 0.0, 0.0),
+                        Rect::new(p.mode.x, p.listed[0].y - 20.0, 0.0, 0.0),
                         "Spelas nu",
                     )?;
                     for (k, (g, n, players)) in listed.into_iter().enumerate() {
-                        let text = format!("{} {} · {} spelare", games[g], n + 1, players);
-                        self.join[k].draw(f, p.listed[k], t, &text)?;
+                        let r = p.listed[k];
+                        let mut text = format!("{} {} · {} spelare", games[g], n + 1, players);
+                        let wide =
+                            text_measure(t.button_secondary, 0.0, &text).map_or(0.0, |m| m.w);
+                        if wide > r.w - 16.0 {
+                            text = format!("{}{} · {} spelare", crate::PUBLIC[g], n + 1, players);
+                        }
+                        self.join[k].draw(f, r, t, &text)?;
                     }
                 }
                 self.play.draw(f, p.play, t, "Spela nu")?;
@@ -803,6 +834,16 @@ impl Menu {
                         "Ge koden till den du vill spela med.",
                     )?;
                 }
+                // In the left column, and before the right one for a
+                // reader of the screen (granskning 0064).
+                if host {
+                    let restart = if self.confirm_restart {
+                        "Klicka igen för att starta om"
+                    } else {
+                        "Starta om matchen"
+                    };
+                    self.restart.draw(f, p.restart, t, restart)?;
+                }
                 head(f, b, "Rummet spelar")?;
                 if host {
                     self.mode.draw(f, p.mode, t, &games)?;
@@ -812,7 +853,6 @@ impl Menu {
                         self.takeover.draw(f, p.takeover, t, take)?;
                     }
                     self.apply.draw(f, p.apply, t, "Byt (ny match)")?;
-                    self.restart.draw(f, p.restart, t, "Starta om matchen")?;
                 } else {
                     let lines = [
                         format!("Spel: {}", games[choice_of(plays.mode)]),

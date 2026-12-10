@@ -44,6 +44,8 @@ mod review_0061;
 #[cfg(test)]
 mod review_0063;
 #[cfg(test)]
+mod review_0064;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests10;
@@ -95,6 +97,14 @@ pub const BLOCK_EVERY: i64 = 100;
 /// Half the width of a figure as another meets it: the middles of two
 /// figures side by side are this and [`geo::FIGURE`] apart.
 pub const BLOCK_HALF: i32 = 25 * M / 100;
+/// The host starts a match (afresh, or with another setup) at most this
+/// often, in ms, after the first [`NEW_MATCHES`] in a row: each takes the
+/// bots' ways to be worked out, and a page could ask for many in one
+/// question (granskning 0064, fynd 2). A setup asked for sooner waits;
+/// a restart asked for sooner is not taken.
+pub const NEW_MATCH_EVERY: i64 = 1_000;
+/// How many matches the host may start one after another.
+pub const NEW_MATCHES: i64 = 2;
 /// A course is taken afresh for another's change at most this often, in
 /// ms, and only with room to spare in its memory: the moves of its
 /// player come first.
@@ -1207,6 +1217,10 @@ pub struct State {
     pub paths: ways::Paths,
     /// How many woke when the game began.
     pub woke: u8,
+    /// When the host may next start a match, and the host's setup that
+    /// waits for it ([`NEW_MATCH_EVERY`]).
+    pub match_due: i64,
+    pub pending: Option<(u8, Setup)>,
 }
 
 impl Default for State {
@@ -1261,6 +1275,8 @@ impl State {
             storm_at: NEVER,
             paths: ways::Paths::new(),
             woke: 0,
+            match_due: i64::MIN / 4,
+            pending: None,
         }
     }
 
@@ -1307,6 +1323,41 @@ impl State {
     }
 
     /// Take `setup` as what the room plays, and begin a match of it.
+    /// Whether the host may start a match now ([`NEW_MATCH_EVERY`]); if
+    /// so, it counts as started.
+    fn may_start_match(&mut self) -> bool {
+        let now = self.t;
+        if self.match_due - now > (NEW_MATCHES - 1) * NEW_MATCH_EVERY {
+            return false;
+        }
+        self.match_due = self.match_due.max(now) + NEW_MATCH_EVERY;
+        true
+    }
+
+    /// When the host's setup that waits may be taken.
+    fn pending_at(&self) -> i64 {
+        self.match_due - (NEW_MATCHES - 1) * NEW_MATCH_EVERY
+    }
+
+    /// The host's setup that waited, if it may be taken now, and its
+    /// host is still the host.
+    fn take_pending(&mut self) {
+        let Some((i, setup)) = self.pending else {
+            return;
+        };
+        if self.t < self.pending_at() {
+            return;
+        }
+        self.pending = None;
+        if self.host() == Some(usize::from(i))
+            && setup.clean() != self.setup
+            && self.may_start_match()
+        {
+            self.happened(hap::SETUP, i, 0, 0, (0, 0, 0));
+            self.set_up(setup);
+        }
+    }
+
     fn set_up(&mut self, setup: Setup) {
         self.setup = setup.clean();
         self.pick_map();
@@ -1749,7 +1800,8 @@ impl State {
         if self.alone() {
             self.paths.clear();
         } else {
-            self.nav.build(self.the_map());
+            // The same map's ways are the same (granskning 0064, fynd 2).
+            self.nav.build_for(self.map, self.the_map());
         }
         for f in self.fig.iter_mut() {
             f.money = START_MONEY;
@@ -2177,6 +2229,7 @@ impl State {
         let was = self.t;
         let now = was + 1;
         self.t = now;
+        self.take_pending();
         let ground = self.ground();
 
         // Steps. Every figure takes one ([`geo::Ground::step`]); until
@@ -2357,6 +2410,9 @@ impl State {
         }
         for n in self.nades.iter().filter(|n| n.kind != nade::FREE) {
             next = next.min(soonest(n.step_at.min(n.fuse)));
+        }
+        if self.pending.is_some() {
+            next = next.min(soonest(self.pending_at()));
         }
         // A team put out between two ticks ends the round at the next;
         // where everyone is on their own, the last one standing (or none)
@@ -3407,16 +3463,23 @@ impl State {
             // than what is played.
             Input::Setup { setup, .. } => {
                 if self.host() == Some(i) && setup.clean() != self.setup {
-                    self.happened(hap::SETUP, i as u8, 0, 0, (0, 0, 0));
-                    self.set_up(setup);
+                    if self.may_start_match() {
+                        self.happened(hap::SETUP, i as u8, 0, 0, (0, 0, 0));
+                        self.set_up(setup);
+                    } else {
+                        self.pending = Some((i as u8, setup));
+                    }
                 }
             }
             // Only the host's, and not in the lobby, where nothing is
-            // played to start again.
+            // played to start again. Where everyone is on their own the
+            // wins of the games before are kept, as when a game ends
+            // (granskning 0064, fynd 6).
             Input::Restart { .. } => {
-                if self.host() == Some(i) && self.phase != Phase::Lobby {
+                if self.host() == Some(i) && self.phase != Phase::Lobby && self.may_start_match() {
                     self.happened(hap::RESTART, i as u8, 0, 0, (0, 0, 0));
-                    self.start_match(false);
+                    self.pending = None;
+                    self.start_match(self.alone());
                 }
             }
         }

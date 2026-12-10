@@ -82,6 +82,14 @@ fn asking(code: &str, payload: &[u8]) -> Vec<u8> {
     body
 }
 
+/// [`asking`] for a room a page opens for anyone, which may be counted
+/// (`LISTED`).
+fn listing(code: &str, payload: &[u8]) -> Vec<u8> {
+    let mut body = asking(code, payload);
+    body[0] |= LISTED;
+    body
+}
+
 struct Seat {
     ticket: Vec<u8>,
     slot: u8,
@@ -795,12 +803,16 @@ fn a_count_tells_how_many_play_in_the_rooms_one_names() {
         }
         body
     };
-    seat(&rooms.join(0, "echo", &asking("UT1", b"")).unwrap());
+    seat(&rooms.join(0, "echo", &listing("UT1", b"")).unwrap());
+    // The second need not say so: the first opened the room.
     seat(&rooms.join(1, "echo", &asking("UT1", b"")).unwrap());
     seat(&rooms.join(2, "echo", &asking("HEMLIG", b"")).unwrap());
+    // One of one's own is not told of, even to one who names it, nor is
+    // one made counted later by another who says it may be.
+    seat(&rooms.join(2, "echo", &listing("HEMLIG", b"")).unwrap());
     assert_eq!(
-        rooms.count(3, "echo", &count(&["UT1", "ut2", "ZON1"])),
-        Ok(vec![2, 0, 0])
+        rooms.count(3, "echo", &count(&["UT1", "ut2", "ZON1", "HEMLIG"])),
+        Ok(vec![2, 0, 0, 0])
     );
     assert_eq!(rooms.count(3, "echo", &count(&[])), Ok(vec![]));
     // Malformed: an empty code, a short body, bytes left over, too many.
@@ -823,4 +835,114 @@ fn a_count_tells_how_many_play_in_the_rooms_one_names() {
         rooms.count(3, "nope", &count(&["UT1"])),
         Err(Refusal::NoRooms)
     );
+}
+
+// granskning 0064
+
+/// A count's body: how many codes, and each code with its length.
+fn counting_of(codes: &[String]) -> Vec<u8> {
+    let mut body = vec![codes.len() as u8];
+    for c in codes {
+        body.push(c.len() as u8);
+        body.extend_from_slice(c.as_bytes());
+    }
+    body
+}
+
+/// Finding 1. A room of one's own is not told of by `count`, not even to
+/// one who names every code a page makes: Arena's page makes four
+/// letters of 22 (`a_code`), and its example is KATT. On the branch the
+/// first count that names KATT says that one plays there; naming every
+/// code of four such letters, 32 to a count, finds the room in at most
+/// 7 321 counts, without a room opened or anyone told.
+#[test]
+fn review_0064_a_count_does_not_find_a_room_of_one_s_own() {
+    let mut rooms = rooms();
+    // A room of one's own behind a code, as Arena's page asks for one.
+    seat(&rooms.join(0, "echo", &asking("KATT", b"")).unwrap());
+    const LETTERS: &[u8] = b"ABCDEFGHJKLMNPRSTUVXYZ";
+    let all: Vec<String> = (0..LETTERS.len().pow(4))
+        .map(|mut k| {
+            (0..4)
+                .map(|_| {
+                    let c = LETTERS[k % LETTERS.len()] as char;
+                    k /= LETTERS.len();
+                    c
+                })
+                .collect()
+        })
+        .collect();
+    let mut found = Vec::new();
+    for (k, codes) in all.chunks(MAX_COUNT).enumerate() {
+        // A count a millisecond: the whole is over well within the time
+        // a quiet player stays.
+        let now = 1 + k as u64;
+        if let Ok(answer) = rooms.count(now, "echo", &counting_of(codes)) {
+            for (code, &n) in codes.iter().zip(&answer) {
+                if n > 0 {
+                    found.push((code.clone(), k + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "found by naming every code (the code, and after how many counts): {found:?}"
+    );
+}
+
+/// What `count` tells holds (green): only players who are there, of the
+/// page asked about, are counted, and counting keeps nobody in.
+#[test]
+fn review_0064_a_count_tells_only_of_those_who_are_there_and_keeps_nobody() {
+    let mut rooms = rooms();
+    rooms.add_module("other", &echo()).unwrap();
+    let code = |c: &str| vec![c.to_string()];
+    // (Open rooms, which may be counted: after the review only those
+    // are, granskning 0064, fynd 1.)
+    let ada = seat(&rooms.join(0, "echo", &listing("UT1", b"")).unwrap());
+    let bo = seat(&rooms.join(0, "echo", &listing("UT1", b"")).unwrap());
+    seat(&rooms.join(0, "other", &listing("UT1", b"")).unwrap());
+    // Another page's room under the same code is not this page's.
+    assert_eq!(
+        rooms.count(10, "echo", &counting_of(&code("UT1"))),
+        Ok(vec![2])
+    );
+    // Lower case is the same code; a code too long or not of letters and
+    // digits refuses the whole count.
+    assert_eq!(
+        rooms.count(10, "echo", &counting_of(&code("ut1"))),
+        Ok(vec![2])
+    );
+    for bad in ["UT-1", "ABCDEFGHI"] {
+        assert_eq!(
+            rooms.count(10, "echo", &counting_of(&code(bad))),
+            Err(Refusal::Malformed),
+            "{bad}"
+        );
+    }
+    // Ada asks; Bo is quiet past the idle time and is not counted.
+    for now in (1_000..=12_000).step_by(1_000) {
+        rooms.sync(now, "echo", &with(&ada.ticket, b"")).unwrap();
+        assert!(rooms.count(now, "echo", &counting_of(&code("UT1"))).is_ok());
+    }
+    assert_eq!(
+        rooms.count(12_500, "echo", &counting_of(&code("UT1"))),
+        Ok(vec![1])
+    );
+    assert_eq!(
+        rooms.sync(12_500, "echo", &with(&bo.ticket, b"")),
+        Err(Refusal::Gone)
+    );
+    // Counted every second, the room is let go once Ada is quiet too:
+    // a count is no sign of life.
+    for now in (13_000..=24_000).step_by(1_000) {
+        let _ = rooms.count(now, "echo", &counting_of(&code("UT1")));
+    }
+    assert_eq!(
+        rooms.count(24_500, "echo", &counting_of(&code("UT1"))),
+        Ok(vec![0])
+    );
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (0, 0, 0));
 }

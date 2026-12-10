@@ -15,7 +15,7 @@ use crate::storm::Storm;
 use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte.
-pub const VERSION: u8 = 9;
+pub const VERSION: u8 = 10;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it

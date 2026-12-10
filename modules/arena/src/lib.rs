@@ -195,6 +195,10 @@ fn a_name() -> String {
 const PUBLIC: [&str; 3] = ["UT", "ZON", "SIST"];
 /// How often the start menu asks how many play in the open rooms.
 const COUNT_EVERY_MS: i64 = 4_000;
+/// In the length of the code of a room the page opens for anyone: the
+/// server may count it (`vy_room::LISTED`, granskning 0064, fynd 1). A
+/// room of the player's own is never counted.
+const LISTED: u8 = 0x80;
 
 /// What the page says of a room that answers in another version of the
 /// wire: one of the two is from before an update.
@@ -211,6 +215,9 @@ struct Want {
     /// Which of the public rooms of its game, counted from 1; 0 for a
     /// room of the player's own.
     public: u8,
+    /// The public room tried first: a full one leads to the next, round
+    /// to the first and on, until this one comes again.
+    first: u8,
 }
 
 /// A code nobody has thought of: four letters that are hard to mistake
@@ -329,7 +336,8 @@ impl Page {
         // who comes in: the room to play if the player is first, and the
         // name.
         let mut body = Vec::with_capacity(64);
-        body.push(want.code.len() as u8);
+        let listed = if want.public > 0 { LISTED } else { 0 };
+        body.push(want.code.len() as u8 | listed);
         body.extend_from_slice(want.code.as_bytes());
         let mut said = [0u8; 64];
         let name = self.menu.name();
@@ -373,6 +381,7 @@ impl Page {
                 code,
                 setup: self.menu.setup(),
                 public: 0,
+                first: 0,
             }
         } else {
             let game = self.menu.game();
@@ -394,6 +403,7 @@ impl Page {
                     takeover: true,
                 },
                 public: n as u8 + 1,
+                first: n as u8 + 1,
             }
         };
         self.want = Some(want);
@@ -460,6 +470,7 @@ impl Page {
                 takeover: true,
             },
             public: n as u8 + 1,
+            first: n as u8 + 1,
         });
         self.trouble = None;
         self.menu.keep();
@@ -583,13 +594,14 @@ impl Page {
                     };
                 } else {
                     // A public room that is full: the next one of the
-                    // same game, as far as they go.
+                    // same game, round to the first, until the one tried
+                    // first comes again (granskning 0064).
                     let next = match (&mut self.want, status) {
-                        (Some(want), 503) if (1..9).contains(&want.public) => {
-                            want.public += 1;
+                        (Some(want), 503) if want.public > 0 => {
+                            want.public = want.public % menu::OPEN_ROOMS as u8 + 1;
                             let game = menu::choice_of(want.setup.mode);
                             want.code = format!("{}{}", PUBLIC[game], want.public);
-                            true
+                            want.public != want.first
                         }
                         _ => false,
                     };
@@ -785,6 +797,7 @@ impl Page {
     /// Back into the game from the pause menu.
     fn resume(&mut self) {
         self.paused = false;
+        self.menu.confirm_restart = false;
         self.menu.close_keys();
         self.menu.keep();
         if !self.no_lock {

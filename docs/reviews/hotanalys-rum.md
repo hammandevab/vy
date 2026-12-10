@@ -14,7 +14,7 @@ granskningssidan under "Efter granskningen" och "Efter uppföljningen".
 ## Vad
 
 En sida som har en rumsmodul bredvid sitt paket (`<namn>.room.wasm` bredvid `<namn>.vyp`) har rum
-under `/_vy/room/<namn>/`: `join`, `sync` och `leave`, alla `POST` med en liten binär kropp, och
+under `/_vy/room/<namn>/`: `join`, `sync`, `leave` och `count`, alla `POST` med en liten binär kropp, och
 `GET /_vy/room/<namn>` som svarar i klartext hur många rum och spelare som finns.
 
 Rumsmodulen är WebAssembly utan en enda import, med sex exporter. `vy-room` kör den med wasmtime,
@@ -42,6 +42,8 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
    oftare än reglerna medger, röra sig genom väggar.
 6. **En spelare som vill ta sönder ett rum för de andra**: en kropp som får modulen att fälla.
 7. **Den som läser serverns logg eller statusrad.**
+9. **Den som vill hitta ett eget rum** genom att fråga `count` om varje kod: sidans egna koder är
+   fyra bokstäver av 22, och `count` tar 32 koder åt gången (granskning 0064, fynd 1).
 8. **Olika svar på olika servrar.** Sidan kan inte se det, men den som vill granska ett rum, eller
    flytta ett spel till en annan server, kan.
 
@@ -133,6 +135,16 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 8. **Samma anrop, samma svar.** Utan importer har modulen bara sina argument. Arenas rumsmodul,
    körd av värden, ger byte för byte samma svar som reglerna körda direkt, genom fyra minuters
    spel med bottar.
+9. **`count` räknar bara rum som får räknas.** Den första spelaren i ett rum säger om rummet får
+   räknas (biten `0x80` i rumskodens längd). Sidan sätter den bara för de rum den öppnar för vem
+   som helst; ett eget rum har den aldrig, och den som sätter den senare ändrar ingenting. För
+   varje annan kod svarar `count` 0, så den som nämner varje kod får inte veta något. Ett anrop
+   har högst 32 koder.
+
+   Värden i ett eget rum kan starta en ny match med en fråga, och en ny match kostar: reglerna
+   räknar ut bottarnas vägar. Bottarnas vägar räknas inte om för samma bana, och värden får starta
+   högst två matcher i rad och sedan en i sekunden; ett byte som kommer tätare väntar, en omstart
+   tas inte (granskning 0064, fynd 2).
 
 ## Test som bevisar begränsningen
 
@@ -160,6 +172,8 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 | 6 kroppen | `no_answer_is_longer_than_its_buffer_and_no_bytes_break_the_reader`, `a_question_is_read_as_it_was_written` |
 | 6 en kropp längre än modulen tar emot | `a_question_longer_than_the_module_takes_is_refused_and_the_room_stands` (vy-room), `nothing_a_player_sends_closes_an_arena_room` (`tests/arena.rs`) |
 | 8 samma svar | `the_same_requests_give_the_same_answers`, `the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes` |
+| 9 egna rum syns inte | `review_0064_a_count_does_not_find_a_room_of_one_s_own`, `a_count_tells_how_many_play_in_the_rooms_one_names` (vy-room) |
+| 9 nya matcher | `review_0064_a_question_full_of_restarts_does_not_close_the_room`, `review_0064_a_second_of_a_host_s_restarts_holds_the_server_a_tenth_of_it_at_most`, `review_0064_a_question_full_of_setups_in_turn_does_not_close_the_room` (`tests/arena.rs`) |
 
 ## Vad som inte är prövat
 

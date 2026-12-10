@@ -558,3 +558,129 @@ fn a_question_too_long_for_the_module_is_no_sign_of_life() {
         Err(vy_room::Refusal::Gone)
     );
 }
+
+// granskning 0064
+
+/// A room behind a code on the zone game's last map, the castle, with
+/// bots, as its host asked for it, played for five seconds: the rooms,
+/// the host's ticket and the time.
+fn hosted_on_the_castle() -> (Rooms, Vec<u8>, u64) {
+    let castle = arena_rules::maps::for_game(mode::ZONES).last().unwrap();
+    let zones = Setup {
+        mode: mode::ZONES,
+        map: castle,
+        bots: 2,
+        fill: true,
+        takeover: true,
+    };
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let ada = rooms
+        .join(0, "arena", &join_with(b"PROV", zones, false, b"Ada"))
+        .unwrap();
+    let ticket = ada[..TICKET].to_vec();
+    let mut ask = [0u8; wire::MAX_ASK];
+    let n = wire::write_ask((0, 0), &[], &mut ask);
+    for k in 1..=50u64 {
+        rooms
+            .sync(k * 100, "arena", &[&ticket[..], &ask[..n]].concat())
+            .unwrap();
+    }
+    (rooms, ticket, 5_000)
+}
+
+/// A question with `inputs`, as many of them as the module reads.
+fn question(inputs: &[Input]) -> Vec<u8> {
+    let mut ask = [0u8; wire::MAX_ASK];
+    let n = wire::write_ask((0, 0), inputs, &mut ask);
+    ask[..n].to_vec()
+}
+
+/// Finding 2. Nothing the host of a room sends closes it: a question
+/// full of restarts (158 of them, all that fit) is answered, and costs a
+/// third of a call's fuel at most, as catching up the longest a page can
+/// stay away does. On the branch each restart works out the bots' ways
+/// over the whole map afresh, about 4 M fuel on the castle and 2.7 M on
+/// the maps of the first game; 25 in one question use up a call's 100 M
+/// and the room is closed for everyone in it.
+#[test]
+fn review_0064_a_question_full_of_restarts_does_not_close_the_room() {
+    let (mut rooms, ticket, now) = hosted_on_the_castle();
+    let restarts: Vec<Input> = (1..=wire::MAX_ASK as u16)
+        .map(|seq| Input::Restart { seq })
+        .collect();
+    let answer = rooms.sync(
+        now + 100,
+        "arena",
+        &[&ticket[..], &question(&restarts)].concat(),
+    );
+    assert!(answer.is_ok(), "{answer:?}");
+    let census = rooms.census();
+    assert_eq!(census.broken, 0);
+    assert!(
+        census.peak_fuel < Limits::default().fuel / 3,
+        "{} of {}",
+        census.peak_fuel,
+        Limits::default().fuel
+    );
+}
+
+/// Finding 2, and so it was before the branch: the same with the host's
+/// setup, two maps of the zone game in turn (67 fit in a question; each
+/// starts a match on the other map).
+#[test]
+fn review_0064_a_question_full_of_setups_in_turn_does_not_close_the_room() {
+    let (mut rooms, ticket, now) = hosted_on_the_castle();
+    let maps: Vec<u8> = arena_rules::maps::for_game(mode::ZONES).collect();
+    let (one, other) = (maps[maps.len() - 2], maps[maps.len() - 1]);
+    let setups: Vec<Input> = (1..=wire::MAX_ASK as u16)
+        .map(|seq| Input::Setup {
+            seq,
+            setup: Setup {
+                mode: mode::ZONES,
+                map: if seq % 2 == 0 { other } else { one },
+                bots: 2,
+                fill: true,
+                takeover: true,
+            },
+        })
+        .collect();
+    let answer = rooms.sync(
+        now + 100,
+        "arena",
+        &[&ticket[..], &question(&setups)].concat(),
+    );
+    assert!(answer.is_ok(), "{answer:?}");
+    let census = rooms.census();
+    assert_eq!(census.broken, 0);
+    assert!(census.peak_fuel < Limits::default().fuel / 3);
+}
+
+/// Finding 2. A host who asks as often as a player may (120 questions in
+/// a second), with 20 restarts in each, which keeps every call within
+/// its fuel, holds the server's rooms (one lock for all of them) for at
+/// most a tenth of that second. On the branch it takes about 450 ms
+/// (against under 1 ms for the same second without restarts): two such
+/// hosts keep a core busy, and every other room on the server waits.
+#[test]
+fn review_0064_a_second_of_a_host_s_restarts_holds_the_server_a_tenth_of_it_at_most() {
+    let (mut rooms, ticket, now) = hosted_on_the_castle();
+    let mut seq = 0u16;
+    let started = std::time::Instant::now();
+    for k in 0..120u64 {
+        let restarts: Vec<Input> = (0..20)
+            .map(|_| {
+                seq += 1;
+                Input::Restart { seq }
+            })
+            .collect();
+        let at = now + 100 + k * 1_000 / 120;
+        let _ = rooms.sync(at, "arena", &[&ticket[..], &question(&restarts)].concat());
+    }
+    let took = started.elapsed();
+    assert_eq!(rooms.census().broken, 0);
+    assert!(
+        took < std::time::Duration::from_millis(100),
+        "a second of restarts held the rooms for {took:?}"
+    );
+}
