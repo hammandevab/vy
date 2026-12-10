@@ -174,10 +174,17 @@ impl<'a> Qoa<'a> {
 }
 
 /// All of a QOA file of one channel at once, and its rate: for short
-/// sounds. `None` when `data` is not such a file, whole.
+/// sounds. `None` when `data` is not such a file, whole. Any bytes may
+/// be given it: it asks for no more memory than twice and a half their
+/// number.
 pub fn decode(data: &[u8]) -> Option<(Vec<i16>, u32)> {
     let mut q = Qoa::open(data)?;
-    let mut out = Vec::with_capacity(q.samples() as usize);
+    // Room for what the file says it has, but for no more than its
+    // bytes could hold (20 samples in every 8): a file is not believed
+    // about its length before it is read, and a few bytes that say a
+    // hundred million samples do not ask for the memory of them.
+    let could_hold = data.len() / 8 * SLICE;
+    let mut out = Vec::with_capacity((q.samples() as usize).min(could_hold));
     while q.frame(&mut out) {}
     (out.len() == q.samples() as usize).then_some((out, q.rate()))
 }
@@ -355,6 +362,308 @@ mod tests {
                 }
             }
             let _ = decode(&f);
+        }
+    }
+
+    // ---- granskning 0066 ----
+    //
+    // The reviewer's tests (docs/reviews/0066-arena-musik.md). The red
+    // one, on what `decode` asks of the allocator, is a test binary of
+    // its own: `crates/vy-sdk/tests/review_0066_qoa.rs`.
+
+    /// The scales as the format's own text lists them
+    /// (`qoa_scalefactor_tab` of the reference `qoa.h`), not worked out
+    /// as `DEQUANT` says it is.
+    const REVIEW_0066_SCALES: [i32; 16] = [
+        1, 7, 21, 45, 84, 138, 211, 304, 421, 562, 731, 928, 1157, 1419, 1715, 2048,
+    ];
+
+    /// The decoder as the reference has it, written out plainly: the
+    /// state read as eight numbers of 16 bits, the prediction a sum in 32
+    /// bits (which wrap, as they do where the reference is run), and each
+    /// weight moved by the sign of its sample with a branch. It checks
+    /// nothing: it is for files `Qoa` has taken.
+    fn review_0066_by_the_book(data: &[u8]) -> Vec<i16> {
+        let total = u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as usize;
+        let mut out = Vec::new();
+        let mut p = 8;
+        while out.len() < total {
+            let count = usize::from(u16::from_be_bytes([data[p + 4], data[p + 5]]));
+            let word = |at: usize| i32::from(i16::from_be_bytes([data[at], data[at + 1]]));
+            let mut history = [0i32; 4];
+            let mut weights = [0i32; 4];
+            for i in 0..4 {
+                history[i] = word(p + 8 + 2 * i);
+                weights[i] = word(p + 16 + 2 * i);
+            }
+            p += 24;
+            let mut done = 0;
+            while done < count {
+                let mut slice = u64::from_be_bytes([
+                    data[p],
+                    data[p + 1],
+                    data[p + 2],
+                    data[p + 3],
+                    data[p + 4],
+                    data[p + 5],
+                    data[p + 6],
+                    data[p + 7],
+                ]);
+                p += 8;
+                let scale = REVIEW_0066_SCALES[(slice >> 60) as usize];
+                slice <<= 4;
+                for _ in 0..(count - done).min(20) {
+                    let mut sum = 0i32;
+                    for i in 0..4 {
+                        sum = sum.wrapping_add(weights[i].wrapping_mul(history[i]));
+                    }
+                    let quantized = (slice >> 61) as usize;
+                    slice <<= 3;
+                    // 0.75, 2.5, 4.5 and 7 times the scale, in quarters,
+                    // rounded away from zero; the odd ones negative.
+                    let step = [3, 10, 18, 28][quantized / 2] * scale;
+                    let size = (step + 2) / 4;
+                    let dequantized = if quantized.is_multiple_of(2) {
+                        size
+                    } else {
+                        -size
+                    };
+                    let sample = (sum >> 13).wrapping_add(dequantized).clamp(-32768, 32767);
+                    let delta = dequantized >> 4;
+                    for i in 0..4 {
+                        weights[i] =
+                            weights[i].wrapping_add(if history[i] < 0 { -delta } else { delta });
+                    }
+                    history = [history[1], history[2], history[3], sample];
+                    out.push(sample as i16);
+                    done += 1;
+                }
+            }
+        }
+        out
+    }
+
+    /// Numbers in a row that are the same every time.
+    struct Review0066Dice(u64);
+
+    impl Review0066Dice {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: u64) -> u64 {
+            (self.next() >> 11) % n
+        }
+    }
+
+    /// A file that is a QOA file in everything but what it holds:
+    /// `counts` samples in each frame, the predictor's state and every
+    /// slice any bits at all. `loud`: the state at the ends of its 16
+    /// bits, where the sum leaves 32.
+    fn review_0066_any_file(dice: &mut Review0066Dice, counts: &[usize], loud: bool) -> Vec<u8> {
+        let total: usize = counts.iter().sum();
+        let mut f = Vec::from(*b"qoaf");
+        f.extend((total as u32).to_be_bytes());
+        for &count in counts {
+            f.push(1);
+            f.extend(&24_000u32.to_be_bytes()[1..]);
+            f.extend((count as u16).to_be_bytes());
+            f.extend(((24 + count.div_ceil(20) * 8) as u16).to_be_bytes());
+            for _ in 0..8 {
+                let v = if loud {
+                    [i16::MIN, i16::MAX, -32_767, 32_000][dice.below(4) as usize]
+                } else {
+                    dice.next() as i16
+                };
+                f.extend(v.to_be_bytes());
+            }
+            for _ in 0..count.div_ceil(20) {
+                f.extend(dice.next().to_be_bytes());
+            }
+        }
+        f
+    }
+
+    /// Claim 1, the heart of it: the decoder gives the samples the
+    /// reference gives, for what the encoder writes and for any bits at
+    /// all in a file of the right shape. That holds the table, the shift
+    /// of the prediction, the clamp, the rewrite of the weights' step
+    /// without a branch (`(delta ^ sign) - sign`), and what happens when
+    /// the sum leaves its 32 bits.
+    #[test]
+    fn review_0066_the_decoder_is_the_reference_decoder() {
+        // What the encoder writes: a sound, and the loudest there is, a
+        // square wave from end to end of the 16 bits and noise as loud.
+        let mut dice = Review0066Dice(0x0066_0066_0066_0066);
+        let square: Vec<i16> = (0..FRAME + 333)
+            .map(|k| {
+                if (k / 37) % 2 == 0 {
+                    i16::MAX
+                } else {
+                    i16::MIN
+                }
+            })
+            .collect();
+        let noise: Vec<i16> = (0..FRAME + 41).map(|_| dice.next() as i16).collect();
+        for pcm in [sound(2 * FRAME + 1234), square, noise] {
+            let file = encode(&pcm, 24_000);
+            let (ours, _) = decode(&file).expect("a file of the encoder's");
+            assert_eq!(ours, review_0066_by_the_book(&file));
+        }
+        // Any bits: 400 files, the last frame of any length, half of them
+        // with the state where the sum of the prediction wraps.
+        let mut wrapped = 0;
+        for round in 0..400 {
+            let last = 1 + dice.below(FRAME as u64) as usize;
+            let counts = match round % 4 {
+                0 => vec![last],
+                1 => vec![FRAME, last],
+                2 => vec![FRAME, FRAME, last],
+                // Short frames that are not the last: the reference
+                // takes them too.
+                _ => vec![1 + dice.below(60) as usize, last],
+            };
+            let loud = round % 2 == 1;
+            let file = review_0066_any_file(&mut dice, &counts, loud);
+            let (ours, rate) = decode(&file).expect("a file of the right shape");
+            assert_eq!(rate, 24_000);
+            let book = review_0066_by_the_book(&file);
+            assert_eq!(ours.len(), counts.iter().sum::<usize>());
+            assert!(ours == book, "round {round}");
+            // The loud ones do leave 32 bits: with weights and samples
+            // at the ends of 16 bits, four products of 2^30 each.
+            wrapped += u32::from(loud);
+        }
+        assert_eq!(wrapped, 200);
+        // And one worked by hand, so that the two above are not the same
+        // mistake twice: weights (0, 0, -8192, 16384) and samples
+        // (0, 0, 100, 200) predict 2 * 200 - 100 = 300; residual 0 at
+        // scale 0 is 1, so the sample is 301 and the weights stay (the
+        // step is 1 >> 4 = 0); then 2 * 301 - 200 = 402, and residual 7
+        // at scale 0 is -7: 395.
+        let mut file = Vec::from(*b"qoaf");
+        file.extend(2u32.to_be_bytes());
+        file.extend([1, 0, 0x5D, 0xC0, 0, 2, 0, 32]);
+        for v in [0i16, 0, 100, 200, 0, 0, -8192, 16384] {
+            file.extend(v.to_be_bytes());
+        }
+        // Scale 0, then the residuals 0 and 7.
+        file.extend((7u64 << 54).to_be_bytes());
+        assert_eq!(decode(&file), Some((vec![301, 395], 24_000)));
+        // The same at the largest scale, where the weights do move: the
+        // residual 0 is 1536 and its step 96; the samples are (0, 0,
+        // 100, 200), none below zero, so every weight goes up by 96.
+        // 300 + 1536 = 1836; then (96 * 0 + 96 * 100 - 8096 * 200 +
+        // 16480 * 1836) >> 13 = 3497, and 3497 - 1536 = 1961.
+        let at = file.len() - 8;
+        // Scale 15, then the residuals 0 and 1.
+        file[at..].copy_from_slice(&((15u64 << 60) | (1u64 << 54)).to_be_bytes());
+        assert_eq!(decode(&file), Some((vec![1836, 1961], 24_000)));
+        // A sample below zero takes the step the other way: with (0, 0,
+        // -100, -200) the first sample is -300 + 1536 = 1236, and the
+        // weights are (96, 96, -8288, 16288): (96 * 0 - 96 * 100 +
+        // 8288 * 200 + 16288 * 1236) >> 13 = 2658, less 1536: 1122.
+        for (k, v) in [0i16, 0, -100, -200].into_iter().enumerate() {
+            file[16 + 2 * k..18 + 2 * k].copy_from_slice(&v.to_be_bytes());
+        }
+        assert_eq!(decode(&file), Some((vec![1236, 1122], 24_000)));
+    }
+
+    /// Claim 1, the two decoders. Arena's pack holds the Python tool's
+    /// decoder against this one over its fifteen parts (in the page's
+    /// tests); here are two files the tool's encoder wrote, of one
+    /// sample and of twenty (a ramp from -16 000 up in steps of 1 600),
+    /// with the samples the tool's decoder gave for them. (Eight more
+    /// were held the same way for the review, as loud as a sound can
+    /// be; they are not kept.)
+    #[test]
+    fn review_0066_what_the_python_tool_wrote_is_decoded_as_the_tool_decodes_it() {
+        let head = [
+            0x71, 0x6F, 0x61, 0x66, 0, 0, 0, 0x14, 1, 0, 0x5D, 0xC0, 0, 0x14, 0, 0x20, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0xE0, 0, 0x40, 0,
+        ];
+        let mut twenty = Vec::from(head);
+        twenty.extend([0xFF, 0x98, 0x64, 0x06, 0x9A, 0x25, 0x34, 0x53]);
+        let heard = [
+            -14336, -12768, -13527, -10259, -9477, -9460, -7635, -3749, -4564, -529, -1689, 2214,
+            4137, 3957, 8341, 6864, 9449, 10002, 14807, 14618,
+        ];
+        assert_eq!(decode(&twenty), Some((Vec::from(heard), 24_000)));
+        let mut one = Vec::from(head);
+        one[7] = 1;
+        one[13] = 1;
+        one.extend([0xFE, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(decode(&one), Some((vec![-14336], 24_000)));
+        assert_eq!(review_0066_by_the_book(&twenty), heard);
+    }
+
+    /// Claim 1, the rest of it: any bytes at all are decoded or not, and
+    /// never a stop, a loop without end or more samples than the bytes
+    /// can hold. The branch's own trial changes one byte in sixteen
+    /// after the twelfth; here every byte is anything, the beginning
+    /// too, and the file is cut anywhere.
+    #[test]
+    fn review_0066_any_bytes_are_decoded_or_not_and_never_more_than_they_hold() {
+        let mut dice = Review0066Dice(0x6600_6600_6600_6601);
+        let good = encode(&sound(FRAME + 700), 24_000);
+        for round in 0..3_000 {
+            let mut f = match round % 3 {
+                // Any bytes after the four letters.
+                0 => {
+                    let n = dice.below(600) as usize;
+                    let mut f = Vec::from(*b"qoaf");
+                    f.extend((0..n).map(|_| dice.next() as u8));
+                    f
+                }
+                // A true file with some bytes of its two headers
+                // changed.
+                1 => {
+                    let mut f = good.clone();
+                    for _ in 0..1 + dice.below(4) {
+                        let at = dice.below(32) as usize;
+                        f[at] = dice.next() as u8;
+                    }
+                    f
+                }
+                // A file of the right shape whose first frame says
+                // whatever it says.
+                _ => {
+                    let mut f = review_0066_any_file(&mut dice, &[FRAME, 77], round % 2 == 0);
+                    for b in f.iter_mut().take(16).skip(4) {
+                        if dice.below(3) == 0 {
+                            *b = dice.next() as u8;
+                        }
+                    }
+                    f
+                }
+            };
+            f.truncate(f.len() - dice.below(f.len() as u64 / 4 + 1) as usize);
+            let Some(mut q) = Qoa::open(&f) else {
+                continue;
+            };
+            let said = q.samples() as usize;
+            let mut out = Vec::new();
+            let mut calls = 0;
+            loop {
+                let before = out.len();
+                let more = q.frame(&mut out);
+                calls += 1;
+                // A frame at a time: no call gives more than a frame.
+                assert!(out.len() - before <= FRAME);
+                assert_eq!(more, out.len() > before);
+                assert_eq!(q.left() as usize, if more { said - out.len() } else { 0 });
+                if !more {
+                    break;
+                }
+            }
+            // A frame is 24 bytes and a slice of 8 for every 20 samples.
+            assert!(calls <= f.len() / 32 + 1);
+            assert!(out.len() <= said && out.len() <= (f.len() - 8) / 8 * 20);
+            // Done is done.
+            assert!(!q.frame(&mut out));
         }
     }
 }

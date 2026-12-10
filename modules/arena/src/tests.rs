@@ -7453,9 +7453,10 @@ fn the_game_asks_for_its_tunes() {
     assert_eq!(late.tune, None);
 }
 
-/// The strength of a play of music at the slider's first place: 0.6 of
-/// the music's most (`music::FULL`).
-const MUSIC_AT_FIRST: i32 = 372;
+/// The strength of a play of music with the sliders at their first
+/// places: the music's 0.6 of the sound's 0.8 of the music's most
+/// (`music::FULL`, 620).
+const MUSIC_AT_FIRST: i32 = 297;
 
 /// The page plays its music: the menu's tune from when its first part
 /// is made, made a little a frame with nothing refused; a room ends it,
@@ -7561,4 +7562,1125 @@ fn the_music_can_be_turned_off_and_is_kept() {
     let t = Table::with_store(&[4, 30, 55, 1, 1, 0, 1, 3, 0, 0, 35, 0]);
     assert_eq!(t.page.menu.music(), 0.35);
     assert_eq!(t.page.menu.volume(), 0.55);
+}
+
+// ---- granskning 0066 ----
+//
+// Written by the reviewer of PR 19 (docs/reviews/0066-arena-musik.md),
+// who did not write the page. A test that is red on the branch as
+// reviewed is ignored and names its finding.
+
+/// The plays the client has answered since the last look, apart: those
+/// of the game's own sounds by their kind (`sound::cue`), and those of
+/// the music by how long their sound is in ms and how loud.
+fn review_0066_plays(t: &Table) -> (Vec<usize>, Vec<(i64, i32)>) {
+    let plays = mock::with(|h| core::mem::take(&mut h.plays));
+    let (mut cues, mut music) = (Vec::new(), Vec::new());
+    for p in plays {
+        match t
+            .page
+            .sounds
+            .iter()
+            .position(|s| s.map(|s| s.0 as i32) == Some(p.0))
+        {
+            Some(kind) => cues.push(kind),
+            None => {
+                // (A part that was silenced since is no longer there.)
+                let (bytes, rate) = mock::with(|h| h.sounds.get(&p.0).copied()).unwrap_or((0, 1));
+                music.push((bytes as i64 * 500 / i64::from(rate), p.1));
+            }
+        }
+    }
+    (cues, music)
+}
+
+/// The frames of a `Table` until `done` says so, `most` at the most.
+fn review_0066_until(t: &mut Table, most: u32, mut done: impl FnMut(&mut Table) -> bool) -> u32 {
+    let mut frames = 0;
+    while !done(t) {
+        t.frame();
+        frames += 1;
+        assert!(frames <= most, "{most} frames and not there");
+    }
+    frames
+}
+
+/// The page with all its music made, in the start menu: how many frames
+/// that took.
+fn review_0066_made(t: &mut Table) -> u32 {
+    review_0066_until(t, 900, |t| t.page.music.made(crate::music::Tune::MatchLost))
+}
+
+/// Put figures of the room out: `whom` says which, by place and team.
+fn review_0066_fell(room: &mut State, whom: impl Fn(usize, u8) -> bool) {
+    for (i, f) in room.fig.iter_mut().enumerate() {
+        if f.present && whom(i, f.team) {
+            f.alive = false;
+            f.hp = 0;
+        }
+    }
+}
+
+/// What the player is to hear of an answer in which the room went from
+/// `was` to `is`, as the page's documents have it (docs/EXEMPEL.md,
+/// docs/notes/arena-musik.md): the tune, and the game's own short sound.
+fn review_0066_due(
+    room: &State,
+    slot: usize,
+    alone: bool,
+    (was, is): (Phase, Phase),
+    left: i64,
+) -> (Option<crate::music::Tune>, Option<usize>) {
+    use crate::music::Tune;
+    use crate::sound::cue;
+    let mine = if alone {
+        slot as u8
+    } else {
+        room.fig[slot].team
+    };
+    match (was, is) {
+        (Phase::Play, Phase::RoundEnd) if room.winner == mine => (Some(Tune::Won), Some(cue::WON)),
+        // Another won; alone, also when nobody stands at the end.
+        (Phase::Play, Phase::RoundEnd) if alone || room.winner < 2 => {
+            (Some(Tune::Lost), Some(cue::LOST))
+        }
+        (Phase::RoundEnd, Phase::MatchEnd) if room.winner == mine => (Some(Tune::MatchWon), None),
+        (Phase::RoundEnd, Phase::MatchEnd) if !alone && room.winner < 2 => {
+            (Some(Tune::MatchLost), None)
+        }
+        (was, Phase::Freeze) if was != Phase::Freeze && left >= 5_200 => (Some(Tune::Buy), None),
+        _ => (None, None),
+    }
+}
+
+/// Claim 5, the game's side. In each of the three games, with answers
+/// 60 ms apart and 1.3 s apart, through rounds the player's side wins,
+/// loses, draws and plays out by itself (the player standing, out or
+/// in): every answer asks for the tune the documents promise and for no
+/// other, the game's own short sound for a round comes with the round's
+/// tune and says the same, and no tune is asked for twice. A drawn
+/// round between teams has neither; alone, a game nobody is left
+/// standing in is lost by all.
+#[test]
+fn review_0066_each_game_asks_for_the_tune_the_player_is_due_and_no_other() {
+    use crate::music::Tune;
+    use crate::sound::cue;
+    for (game, every) in [
+        (mode::OUT, 60i64),
+        (mode::OUT, 1_300),
+        (mode::ZONES, 60),
+        (mode::LAST, 60),
+        (mode::LAST, 1_300),
+    ] {
+        let alone = game == mode::LAST;
+        let mut room = State::new();
+        room.open(66 + u64::from(game));
+        let setup = Setup {
+            mode: game,
+            ..Setup::DEFAULT
+        };
+        let slot = room.join_as(b"Prov", Some(setup), false).unwrap();
+        let mut net = Net {
+            room,
+            slot,
+            skew: 5_000,
+            delay: 30,
+        };
+        let mut c = Client::new();
+        let mut now = net.round_trip(&mut c, 5_000);
+        assert_eq!(
+            (c.world.phase, c.tune.take()),
+            (Phase::Freeze, Some(Tune::Buy))
+        );
+        let mut phase = Phase::Freeze;
+        let mut heard = [0u32; crate::music::TUNES];
+        let (mut draws, mut rounds, mut matches) = (0, 0u32, 0);
+        while matches < if alone { 9 } else { 3 } {
+            now += every;
+            now = net.round_trip(&mut c, now);
+            let cues: Vec<usize> = c
+                .cues
+                .drain(..)
+                .map(|q| q.kind)
+                .filter(|k| [cue::WON, cue::LOST].contains(k))
+                .collect();
+            let tune = c.tune.take();
+            let was = core::mem::replace(&mut phase, c.world.phase);
+            let left = c.world.phase_end - c.room_now(now);
+            let due = review_0066_due(&net.room, slot, alone, (was, phase), left);
+            assert_eq!(
+                (tune, cues.as_slice()),
+                (due.0, due.1.as_slice()),
+                "game {game} every {every}: {was:?} to {phase:?} at {now}, winner {}",
+                net.room.winner
+            );
+            if let Some(tune) = tune {
+                heard[tune as usize] += 1;
+            }
+            if was != phase {
+                match phase {
+                    Phase::Play => {
+                        // The round is decided at once, three times in
+                        // four: for the player's side, against it, for
+                        // nobody. The fourth goes to the player's side
+                        // in the first match and against it in the
+                        // second, and is played out in the third (alone,
+                        // where a match is a round, in every fourth).
+                        rounds += 1;
+                        let team = net.room.fig[slot].team;
+                        let turn = match (rounds % 4, matches) {
+                            (0, 0) if !alone => 1,
+                            (0, 1) if !alone => 2,
+                            (turn, _) => turn,
+                        };
+                        match turn {
+                            1 if alone => review_0066_fell(&mut net.room, |i, _| i != slot),
+                            1 => review_0066_fell(&mut net.room, |_, t| t != team),
+                            2 if alone => review_0066_fell(&mut net.room, |i, _| i == slot),
+                            2 => review_0066_fell(&mut net.room, |_, t| t == team),
+                            3 => review_0066_fell(&mut net.room, |_, _| true),
+                            _ => {}
+                        }
+                    }
+                    Phase::RoundEnd => draws += u32::from(net.room.winner == arena_rules::NOBODY),
+                    Phase::MatchEnd => matches += 1,
+                    _ => {}
+                }
+            }
+            assert!(now < 3 * 60 * 60_000, "the matches end");
+        }
+        // Every tune there is was due, and a draw was seen.
+        let [_, buy, won, lost, match_won, match_lost] = heard;
+        assert!(won >= 2 && lost >= 2 && draws >= 2, "{heard:?}");
+        // The pause's tune is asked for when the answer that tells of
+        // the pause comes within 0.8 s of its beginning: always with
+        // answers 60 ms apart, now and then with answers 1.3 s apart.
+        assert!(buy >= if every == 60 { 8 } else { 1 }, "{heard:?}");
+        assert!(match_won >= 1, "game {game}: {heard:?}");
+        assert_eq!(match_lost >= 1, !alone, "game {game}: {heard:?}");
+    }
+}
+
+/// The plays of a `Table` frame by frame through a match: what the room
+/// went from and to, what the game then asked for, and what was played
+/// in the frame after.
+struct Review0066Heard {
+    /// `(the page's clock, what the room came to, the tune asked for)`.
+    asked: Vec<(i64, Phase, crate::music::Tune)>,
+    /// `(the page's clock, how long the sound is in ms, how loud)` of
+    /// each play of music.
+    music: Vec<(i64, i64, i32)>,
+    /// The plays of the game's own short sounds for a round won or lost.
+    signals: Vec<(i64, usize)>,
+    /// The most sounds the client held, and the most bytes.
+    held: (usize, usize),
+}
+
+/// Play rounds at a `Table` that is in a room: each is decided as soon
+/// as it begins, for the player's team and against it in turn, until
+/// `matches` matches are over and the pause after the last has begun.
+/// `each` is called before every frame.
+fn review_0066_play(
+    t: &mut Table,
+    matches: u32,
+    mut each: impl FnMut(&mut Table),
+) -> Review0066Heard {
+    use crate::sound::cue;
+    let me = t.slot();
+    let mut heard = Review0066Heard {
+        asked: Vec::new(),
+        music: Vec::new(),
+        signals: Vec::new(),
+        held: (0, 0),
+    };
+    let mut phase = t.room().phase;
+    let (mut rounds, mut over, mut done) = (0, 0, false);
+    for _ in 0..40_000 {
+        each(t);
+        t.frame();
+        let now = t.now;
+        let (cues, music) = review_0066_plays(t);
+        heard
+            .music
+            .extend(music.into_iter().map(|(ms, gain)| (now, ms, gain)));
+        heard.signals.extend(
+            cues.into_iter()
+                .filter(|k| [cue::WON, cue::LOST].contains(k))
+                .map(|k| (now, k)),
+        );
+        let held = mock::with(|h| (h.sounds.len(), h.sounds.values().map(|s| s.0).sum()));
+        heard.held = (heard.held.0.max(held.0), heard.held.1.max(held.1));
+        if done {
+            return heard;
+        }
+        // What the answer that came after the frame asks for.
+        let is = t.room().phase;
+        if let Some(tune) = t.page.client.tune {
+            heard.asked.push((now, is, tune));
+        }
+        if is != phase {
+            phase = is;
+            match is {
+                Phase::Play => {
+                    rounds += 1;
+                    let team = t.room().fig[me].team;
+                    let lose = rounds % 2 == 0;
+                    review_0066_fell(t.room(), |_, of| (of != team) != lose);
+                }
+                Phase::MatchEnd => over += 1,
+                // One frame more, for what the pause asks for.
+                Phase::Freeze if over == matches => done = true,
+                _ => {}
+            }
+        }
+    }
+    panic!("the matches did not end");
+}
+
+/// The strength of a play of music with the sliders where they are at
+/// first. (372 as reviewed; since the review the sound's own strength,
+/// 0.8 at first, is the strength of the music too, fynd 3.)
+const REVIEW_0066_AT_FIRST: i32 = 297;
+
+/// Claim 5, the page's side, with the music on and made. A whole match
+/// of nine rounds, won and lost in turn and won at the last: each
+/// round's end is heard as its tune and never as the game's own short
+/// sound too; each pause before a round has its tune; the match's end
+/// has its tune in two parts, the second 4.75 s after the first, and
+/// the pause after it its own. Nothing is asked for twice and nothing
+/// is played twice; in all 20 plays of music, each in the frame after
+/// it was asked for.
+#[test]
+fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
+    use crate::music::Tune;
+    let mut t = Table::new();
+    let frames = review_0066_made(&mut t);
+    // "About four seconds after the page was opened" (docs/EXEMPEL.md),
+    // at 16 ms a frame.
+    assert!((200..=300).contains(&frames), "{frames} frames");
+    t.enter_a_room();
+    // The menu's tune was played in the menu, and its part was silenced
+    // at the door; the pause the room was in has its tune.
+    let (_, before) = review_0066_plays(&t);
+    assert_eq!(before.last().map(|p| p.0), Some(7_500));
+    assert_eq!(t.page.music.tune(), None);
+    let heard = review_0066_play(&mut t, 1, |_| {});
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+    // What was asked for: a round lost or won and the pause after it,
+    // eight times; the ninth round, the match, the pause.
+    let asked: Vec<Tune> = heard.asked.iter().map(|a| a.2).collect();
+    let mut due = Vec::new();
+    for round in 1..=9 {
+        due.push(if round % 2 == 1 {
+            Tune::Won
+        } else {
+            Tune::Lost
+        });
+        due.push(if round < 9 { Tune::Buy } else { Tune::MatchWon });
+    }
+    due.push(Tune::Buy);
+    assert_eq!(asked, due);
+    // What was played: each tune in the frame after it was asked for, at
+    // the slider's strength, and the match's second part a step later.
+    let mut plays = heard.music.iter();
+    for (at, _, tune) in &heard.asked {
+        let ms = match tune {
+            Tune::Won | Tune::Lost => 7_000,
+            Tune::MatchWon | Tune::MatchLost => 7_750,
+            _ => 7_500,
+        };
+        assert_eq!(
+            plays.next(),
+            Some(&(at + 16, ms, REVIEW_0066_AT_FIRST)),
+            "{tune:?}"
+        );
+        if *tune == Tune::MatchWon {
+            let second = plays.next().unwrap();
+            assert!(
+                (4_750..4_750 + 16).contains(&(second.0 - at - 16)),
+                "{second:?}"
+            );
+            assert_eq!((second.1, second.2), (7_750, REVIEW_0066_AT_FIRST));
+        }
+    }
+    assert_eq!(plays.next(), None);
+    assert_eq!(heard.music.len(), 20);
+    assert_eq!(heard.signals, []);
+    // Nothing was silenced to make room for the next (each tune's music
+    // is over when the next is due), so nothing had to be made again
+    // but the menu's part: 50 sounds, 6.0 MB of the 16 MiB a page may
+    // hold (SPEC-F.2.2).
+    assert_eq!(heard.held, (50, 5_999_754));
+    assert_eq!(mock::with(|h| h.last_sound), 51);
+}
+
+/// Claim 5, the other two states. With the music off, and with the
+/// music on but not yet made (the client has warned of the budget all
+/// along, so nothing was built), a round's end is heard as the game's
+/// own short sound, once, and no music is played; never both and never
+/// neither.
+#[test]
+fn review_0066_with_the_music_off_or_not_made_a_round_ends_with_the_game_s_own_sound() {
+    use crate::music::Tune;
+    use crate::sound::cue;
+    for off in [true, false] {
+        let mut t = if off {
+            Table::with_store(&[4, 44, 80, 0, 0, 0, 0, 2, 1, 0, 0, 0])
+        } else {
+            Table::new()
+        };
+        // The game's own sounds are made; then, with the music on, the
+        // client warns every other second from here on.
+        review_0066_until(&mut t, 200, |t| t.page.sounds_made == cue::COUNT);
+        let warn = |t: &mut Table| {
+            if !off && t.frames.is_multiple_of(100) {
+                t.page.event(Event::Budget {
+                    used_ms: 9,
+                    allowed_ms: 8,
+                    last_warning: false,
+                });
+            }
+        };
+        if off {
+            review_0066_made(&mut t);
+        } else {
+            warn(&mut t);
+        }
+        t.key(key::ENTER);
+        for _ in 0..8 {
+            warn(&mut t);
+            t.frame();
+        }
+        assert!(t.page.client.live, "in a room");
+        t.click(W / 2.0, H / 2.0);
+        mock::with(|h| h.plays.clear());
+        let heard = review_0066_play(&mut t, 1, warn);
+        assert_eq!(t.page.music.made(Tune::Won), off);
+        assert_eq!(heard.music, [], "music off: {off}");
+        // Nine rounds: nine signals, won and lost in turn, each in the
+        // frame after the game asked for the round's tune.
+        let kinds: Vec<usize> = heard.signals.iter().map(|s| s.1).collect();
+        let due: Vec<usize> = (1..=9)
+            .map(|r| if r % 2 == 1 { cue::WON } else { cue::LOST })
+            .collect();
+        assert_eq!(kinds, due, "music off: {off}");
+        let asked: Vec<i64> = heard
+            .asked
+            .iter()
+            .filter(|a| matches!(a.2, Tune::Won | Tune::Lost))
+            .map(|a| a.0 + 16)
+            .collect();
+        assert_eq!(heard.signals.iter().map(|s| s.0).collect::<Vec<_>>(), asked);
+        assert!(t.refused.is_empty(), "{:?}", t.refused);
+    }
+}
+
+/// Fynd 2. Before the user has pressed anything in the page the client
+/// plays nothing (SPEC-F.2.5), and the page is told: a play is answered
+/// `E_GESTURE`. The menu's tune asks again in every frame all the same,
+/// from when its first part is made until the first press. Each refusal
+/// is a line in the client's log of the page. The window shows the last
+/// 200 lines of a tab (`vy-shell`, `MAX_TAB_LOGS`): after three seconds
+/// they are all this one, and whatever else the page logged is gone
+/// from them. The tab's own log keeps 10 000 lines and then no more
+/// (`vy_runtime::MAX_LOG_ENTRIES`): a page left on its menu untouched
+/// fills it in under three minutes, and nothing the page logs after
+/// that is kept. Held here: ten seconds of the menu with nobody
+/// pressing ask a handful of times at the most. (The press that lets
+/// the page play is one the page is told of, so it can wait for it.)
+#[test]
+fn review_0066_before_the_first_press_the_page_does_not_ask_to_play_in_every_frame() {
+    let mut t = Table::new();
+    mock::with(|h| h.play_refusal = vy_sdk::VyError::Gesture.code());
+    t.frames(625);
+    let asked = t.refused.iter().filter(|r| r.contains("snd_play")).count();
+    assert!(
+        asked <= 10,
+        "{asked} plays asked for and refused in ten seconds: {:.0} a second, and the log holds 10 000",
+        asked as f32 / 10.0
+    );
+}
+
+/// Claim 3, `E_GESTURE`, what does hold: nothing is played before the
+/// press, the tune begins in the first frame after it, from its first
+/// part, and the beat is counted from there.
+#[test]
+fn review_0066_the_menu_s_tune_begins_at_the_first_press() {
+    let mut t = Table::new();
+    mock::with(|h| h.play_refusal = vy_sdk::VyError::Gesture.code());
+    review_0066_made(&mut t);
+    t.frames(200);
+    assert!(mock::with(|h| h.plays.is_empty()));
+    // A press anywhere in the page that is no button.
+    mock::with(|h| h.play_refusal = 0);
+    t.click(W / 2.0, 30.0);
+    t.refused.clear();
+    t.frame();
+    let pressed = t.now;
+    assert_eq!(review_0066_plays(&t).1, [(7_500, REVIEW_0066_AT_FIRST)]);
+    let mut second = None;
+    for _ in 0..400 {
+        t.frame();
+        if !review_0066_plays(&t).1.is_empty() {
+            second.get_or_insert(t.now);
+        }
+    }
+    assert_eq!(second, Some(pressed + 5_008));
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+}
+
+/// Claim 4, the order of the making, as far as it shows without the
+/// client's count of fuel (that is in the review: the cases and a long
+/// run of the round's end). The music is made after the game's sounds,
+/// a part handed over in a frame of its own with frames of decoding
+/// between (nine in the menu, eighteen in a room); nothing is made for
+/// three seconds after the client's warning; and nothing is made while
+/// a round is played.
+#[test]
+fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
+    use crate::sound::cue;
+    let mut t = Table::new();
+    let held = || mock::with(|h| h.sounds.len());
+    review_0066_until(&mut t, 200, |t| t.page.sounds_made == cue::COUNT);
+    assert_eq!(held(), cue::COUNT);
+    // In the menu: a part every ten frames.
+    let mut gaps = Vec::new();
+    let (mut last, mut since) = (held(), 0);
+    while held() < cue::COUNT + 3 {
+        t.frame();
+        since += 1;
+        assert!(held() <= last + 1);
+        if held() > last {
+            gaps.push(since);
+            (last, since) = (held(), 0);
+        }
+    }
+    assert_eq!(gaps, [10, 10, 10]);
+    // The client warns: three seconds without a part, and then on.
+    t.frames(3);
+    t.page.event(Event::Budget {
+        used_ms: 9,
+        allowed_ms: 8,
+        last_warning: false,
+    });
+    let quiet = review_0066_until(&mut t, 400, |_| held() > cue::COUNT + 3);
+    // The 187 frames that begin within the three seconds, and then the
+    // seven that were left of the part: six of decoding and its own.
+    assert_eq!(crate::SPARE_MS, 3_000);
+    assert_eq!(quiet, 187 + 7);
+    // Into a room, and warned until its round is on: then left alone.
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live, "in a room");
+    t.click(W / 2.0, H / 2.0);
+    while t.room().phase != Phase::Play || !t.page.client.live {
+        if t.frames.is_multiple_of(100) {
+            t.page.event(Event::Budget {
+                used_ms: 9,
+                allowed_ms: 8,
+                last_warning: false,
+            });
+        }
+        t.frame();
+    }
+    t.frames((crate::SPARE_MS / 16) as u32 + 10);
+    assert_eq!(t.page.client.world.phase, Phase::Play);
+    let before = mock::with(|h| h.last_sound);
+    assert!(before < 50, "there is music left to make");
+    // Ten seconds of the round: not a part.
+    t.frames(625);
+    assert_eq!(t.page.client.world.phase, Phase::Play);
+    assert_eq!(mock::with(|h| h.last_sound), before);
+    // The round ends: the making goes on, a part every nineteen frames
+    // or twenty (a part of 7.75 s is a frame of QOA longer).
+    let me = t.slot();
+    let team = t.room().fig[me].team;
+    review_0066_fell(t.room(), |_, of| of != team);
+    review_0066_until(&mut t, 20, |t| t.page.client.world.phase == Phase::RoundEnd);
+    let mut gaps = Vec::new();
+    let (mut last, mut since) = (mock::with(|h| h.last_sound), 0);
+    while t.page.client.world.phase == Phase::RoundEnd {
+        t.frame();
+        since += 1;
+        let now = mock::with(|h| h.last_sound);
+        assert!(now <= last + 1);
+        if now > last {
+            gaps.push(since);
+            (last, since) = (now, 0);
+        }
+    }
+    assert!(
+        gaps.len() >= 10 && gaps[1..].iter().all(|g| (18..=20).contains(g)),
+        "{gaps:?}"
+    );
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+}
+
+/// The controls the page drew in its last frame, by their ids, and
+/// where "Musik" is written over its slider.
+fn review_0066_drawn(t: &mut Table) -> (Vec<(i32, vy_sdk::Rect)>, Option<vy_sdk::Rect>) {
+    use vy_sdk::Rect;
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let nodes = mock::with(|h| {
+        h.sem
+            .iter()
+            .filter(|n| n.id < 0)
+            .map(|n| (n.id, Rect::new(n.x, n.y, n.w, n.h)))
+            .collect()
+    });
+    let written = mock::with(|h| {
+        h.frame_ops().iter().find_map(|o| match o {
+            Op::Text {
+                x,
+                y,
+                text,
+                style_id,
+                ..
+            } if text == "Musik" => Some((*x, *y, *style_id)),
+            _ => None,
+        })
+    });
+    let label = written.map(|(x, y, style)| {
+        let m = vy_sdk::text_measure(vy_sdk::StyleId(style), 0.0, "Musik").unwrap();
+        Rect::new(x, y, m.w, m.h)
+    });
+    mock::with(|h| h.ops.clear());
+    t.serve();
+    (nodes, label)
+}
+
+/// Claim 6, the slider's place. In the start menu and in the pause
+/// menu, in windows of 1280 by 800, 800 by 600, the smallest the page
+/// is made for (400 by 600) and the largest (1600 by 1000): the
+/// settings stand under each other in their column in the order mouse,
+/// sound, music, the mouse turned, the keys; none of them touches
+/// another control or leaves the window, and "Musik" is written between
+/// the sound's slider and its own.
+#[test]
+fn review_0066_the_music_s_slider_has_a_place_of_its_own_in_both_menus() {
+    use vy_sdk::Rect;
+    let apart = |a: Rect, b: Rect| {
+        a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+    };
+    for paused in [false, true] {
+        for (w, h) in [
+            (1280.0, 800.0),
+            (800.0, 600.0),
+            (400.0, 600.0),
+            (1600.0, 1000.0),
+        ] {
+            let mut t = Table::new();
+            if paused {
+                t.enter_a_room();
+                t.escape_from_lock();
+                assert!(matches!(
+                    t.page.menu_shown(),
+                    Some(crate::menu::Shown::Pause { .. })
+                ));
+            } else {
+                t.frames(70);
+            }
+            t.page.resize(Window {
+                width: w,
+                height: h,
+                scale: 1.0,
+            });
+            t.frames(2);
+            let (nodes, label) = review_0066_drawn(&mut t);
+            let at = |id: i32| {
+                nodes
+                    .iter()
+                    .find(|n| n.0 == id)
+                    .unwrap_or_else(|| panic!("no control {id}"))
+                    .1
+            };
+            // The mouse, the sound, the music, the mouse turned, the
+            // keys: by their ids.
+            let column = [-40, -41, -44, -42, -8];
+            for pair in column.windows(2) {
+                let (above, below) = (at(pair[0]), at(pair[1]));
+                assert!(above.y + above.h < below.y, "{w} by {h}: {pair:?}");
+                assert_eq!((above.x, above.w), (below.x, below.w));
+            }
+            for id in column {
+                let r = at(id);
+                assert!(
+                    r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= w && r.y + r.h <= h,
+                    "{w} by {h}: control {id} at {r:?}"
+                );
+                for (other, o) in &nodes {
+                    assert!(
+                        *other == id || apart(r, *o),
+                        "{w} by {h}, paused {paused}: {id} at {r:?} and {other} at {o:?}"
+                    );
+                }
+            }
+            let label = label.expect("the slider is named");
+            let (sound, music) = (at(-41), at(-44));
+            assert!(
+                label.y >= sound.y + sound.h && label.y + label.h <= music.y + 1.0,
+                "{w} by {h}: {label:?} between {sound:?} and {music:?}"
+            );
+        }
+    }
+}
+
+/// Claim 6, what is kept. The slider's place is kept when it is moved,
+/// in the fourth layout, and taken up at the next visit; the three
+/// layouts before are read as they were, with the music where it stands
+/// at first; and whatever bytes the store holds, of any length, the
+/// page begins, the music's strength is one the slider has, and what
+/// the page then keeps is read back as the same.
+#[test]
+fn review_0066_the_music_s_strength_is_kept_and_rubbish_in_the_store_is_not_taken() {
+    // Moved with a click, and kept.
+    let mut t = Table::new();
+    t.frames(70);
+    let (nodes, _) = review_0066_drawn(&mut t);
+    let slider = nodes.iter().find(|n| n.0 == -44).unwrap().1;
+    t.click(slider.x + slider.w * 0.25, slider.y + slider.h / 2.0);
+    t.frames(2);
+    let level = t.page.menu.music();
+    assert!((0.15..=0.35).contains(&level), "{level}");
+    // Kept when the player goes into a room, as the other settings are
+    // (see `review_0066_the_music_turned_off_in_the_start_menu_stays_off`).
+    t.key(key::ENTER);
+    let kept = mock::with(|h| h.state.get(b"arena".as_slice()).cloned()).expect("kept");
+    assert_eq!((kept[0], kept[10]), (4, (level * 100.0).round() as u8));
+    let t = Table::with_store(&kept);
+    assert_eq!(t.page.menu.music(), level);
+    // The layouts before: the version, then what each had.
+    for (old, volume) in [
+        (vec![1u8, 30, 55, 1, 0, 0, 2, 0], 0.55f32),
+        (vec![2, 30, 45, 1, 1, 0, 1, 3, 0, 0], 0.45),
+        (vec![3, 30, 35, 1, 1, 0, 1, 3, 0, 0, 0], 0.35),
+    ] {
+        let t = Table::with_store(&old);
+        assert_eq!((t.page.menu.music(), t.page.menu.volume()), (0.6, volume));
+        assert!(t.page.menu.inverted());
+    }
+    // The fourth, a byte short: nothing of it is taken.
+    let t = Table::with_store(&[4, 30, 35, 1, 1, 0, 1, 3, 0, 0, 0]);
+    assert_eq!((t.page.menu.music(), t.page.menu.volume()), (0.6, 0.8));
+    // Any bytes.
+    let mut dice = Dice(66);
+    for _ in 0..600 {
+        let n = dice.below(65) as usize;
+        let mut bytes: Vec<u8> = (0..n).map(|_| dice.below(256) as u8).collect();
+        if n > 0 && !dice.one_in(4) {
+            bytes[0] = 1 + dice.below(5) as u8;
+        }
+        if n > 10 && dice.one_in(2) {
+            bytes[10] = [0, 1, 99, 100, 101, 255][dice.below(6) as usize];
+        }
+        let mut t = Table::with_store(&bytes);
+        let music = t.page.menu.music();
+        assert!((0.0..=1.0).contains(&music), "{bytes:?}: {music}");
+        if bytes.first() == Some(&4) && n >= 12 {
+            // The nearest place the slider has: it goes in fives.
+            let kept = f32::from(bytes[10].min(100));
+            let shown = (music * 100.0).round();
+            assert!(
+                (shown - kept).abs() <= 2.5 && shown % 5.0 == 0.0,
+                "{kept}: {shown}"
+            );
+        } else if bytes.first() != Some(&4) {
+            assert_eq!(music, 0.6, "{bytes:?}");
+        }
+        t.frame();
+        assert!(t.refused.is_empty(), "{bytes:?}: {:?}", t.refused);
+        // What the page keeps of it is read back as the same.
+        t.page.menu.set_code("X");
+        t.page.menu.keep();
+        let now = (
+            t.page.menu.music(),
+            t.page.menu.volume(),
+            t.page.menu.sense(),
+            t.page.menu.inverted(),
+        );
+        if let Some(kept) = mock::with(|h| h.state.get(b"arena".as_slice()).cloned()) {
+            if kept != bytes {
+                assert_eq!(kept[0], 4);
+                let t = Table::with_store(&kept);
+                let m = &t.page.menu;
+                assert_eq!((m.music(), m.volume(), m.sense(), m.inverted()), now);
+            }
+        }
+    }
+}
+
+/// Fynd 4. The music plays in the start menu, and its slider is there;
+/// but what the slider is set to is kept only when the player goes into
+/// a room or back into the game from the pause menu, as the other
+/// settings always were. One who turns the music off in the start menu
+/// and closes the tab has it on again at the next visit.
+#[test]
+fn review_0066_the_music_turned_off_in_the_start_menu_stays_off() {
+    let mut t = Table::new();
+    t.frames(70);
+    let (nodes, _) = review_0066_drawn(&mut t);
+    let slider = nodes.iter().find(|n| n.0 == -44).unwrap().1;
+    t.click(slider.x + 1.0, slider.y + slider.h / 2.0);
+    assert_eq!(t.page.menu.music(), 0.0);
+    // A minute in the menu, and the tab is closed.
+    t.frames(3_750);
+    let kept = mock::with(|h| h.state.get(b"arena".as_slice()).cloned());
+    let again = Table::with_store(&kept.unwrap_or_default());
+    assert_eq!(again.page.menu.music(), 0.0, "on again at the next visit");
+}
+
+/// Claim 6, the rest. The slider is drawn along in the start menu while
+/// the menu's tune plays: nothing new is heard while it moves or for a
+/// quarter of a second after it came to rest; then one play, of the
+/// tune's next part, at the strength the slider shows, and the part
+/// that played is silenced and made again.
+#[test]
+fn review_0066_the_slider_is_heard_a_quarter_of_a_second_after_it_rests() {
+    let mut t = Table::new();
+    review_0066_made(&mut t);
+    t.click(W / 2.0, 30.0);
+    t.frames(30);
+    let (_, before) = review_0066_plays(&t);
+    assert_eq!(before, [(7_500, REVIEW_0066_AT_FIRST)]);
+    let (nodes, _) = review_0066_drawn(&mut t);
+    let slider = nodes.iter().find(|n| n.0 == -44).unwrap().1;
+    let y = slider.y + slider.h / 2.0;
+    let modifiers = Modifiers::default();
+    // Down on the slider, along it for twenty frames, and up. The page
+    // sees where the slider is in each frame: `rested` is the last frame
+    // in which it had moved.
+    t.page.event(Event::PointerDown {
+        x: slider.x + slider.w * 0.5,
+        y,
+        button: button::PRIMARY,
+        modifiers,
+    });
+    let (mut level, mut rested) = (t.page.menu.music(), t.now);
+    for k in 0..20 {
+        t.page.event(Event::PointerMove {
+            x: slider.x + slider.w * (0.5 + 0.02 * k as f32),
+            y,
+            buttons: button::mask(button::PRIMARY),
+            modifiers,
+        });
+        t.frame();
+        if t.page.menu.music() != level {
+            (level, rested) = (t.page.menu.music(), t.now);
+        }
+    }
+    t.page.event(Event::PointerUp {
+        x: slider.x + slider.w * 0.88,
+        y,
+        button: button::PRIMARY,
+        modifiers,
+    });
+    assert_eq!(t.page.menu.music(), level);
+    assert_eq!(review_0066_plays(&t).1, []);
+    assert!(level > 0.8, "{level}");
+    let mut heard = Vec::new();
+    for _ in 0..200 {
+        t.frame();
+        let now = t.now;
+        heard.extend(
+            review_0066_plays(&t)
+                .1
+                .into_iter()
+                .map(|p| (now - rested, p.1)),
+        );
+    }
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    let (after, gain) = heard[0];
+    assert!(
+        (250..250 + 16).contains(&after),
+        "{after} ms after it rested"
+    );
+    // (Since the review the sound's own strength is the strength of the
+    // music too, fynd 3.)
+    assert_eq!(gain, (level * t.page.menu.volume() * 620.0) as i32);
+    assert!(t.page.music.made(crate::music::Tune::Menu), "made again");
+    assert_eq!(mock::with(|h| h.sounds.len()), 50);
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+}
+
+/// Fynd 3 (ägarens beslut). The menu has "Ljudstyrka" and under it
+/// "Musik". The first is the strength of the game's own sounds only:
+/// with it at nothing the music plays as before. A player who turns
+/// the sound down to nothing has a page that still sounds.
+#[test]
+fn review_0066_with_the_sound_turned_to_nothing_the_page_is_silent() {
+    // The fourth layout with the sound at 0 and the music at 60.
+    let mut t = Table::with_store(&[4, 44, 0, 0, 0, 0, 0, 2, 1, 0, 60, 0]);
+    assert_eq!((t.page.menu.volume(), t.page.menu.music()), (0.0, 0.6));
+    review_0066_made(&mut t);
+    t.frames(60);
+    let plays = mock::with(|h| core::mem::take(&mut h.plays));
+    assert!(
+        plays.iter().all(|p| p.1 == 0 && p.2 == 0),
+        "played with the sound at nothing: {plays:?}"
+    );
+}
+
+/// Claim 5, nothing stale. A tune the game asked for is not played
+/// when the player left the room before the next frame, or when the
+/// tab was hidden then: the menu's tune plays in the menu, and when the
+/// tab is shown again nothing of what happened while it was hidden is
+/// heard. The menu's tune begins again at its first part when the tab
+/// is shown.
+#[test]
+fn review_0066_nothing_of_a_room_is_heard_in_the_menu_or_after_a_hidden_tab() {
+    use crate::music::Tune;
+    use crate::sound::cue;
+    let mut t = Table::new();
+    review_0066_made(&mut t);
+    t.enter_a_room();
+    review_0066_until(&mut t, 600, |t| {
+        t.room().phase == Phase::Play && t.page.music.made(Tune::Menu)
+    });
+    t.frames(20);
+    review_0066_plays(&t);
+    // The round is won, and the answer that says so has come.
+    let me = t.slot();
+    let team = t.room().fig[me].team;
+    review_0066_fell(t.room(), |_, of| of != team);
+    review_0066_until(&mut t, 20, |t| t.page.client.tune == Some(Tune::Won));
+    assert!(t.page.client.cues.iter().any(|c| c.kind == cue::WON));
+    // Out of the room before the next frame.
+    t.page.leave(t.now);
+    t.frames(3);
+    let (cues, music) = review_0066_plays(&t);
+    assert_eq!(t.page.music.tune(), Some(Tune::Menu));
+    assert_eq!(
+        music,
+        [(7_500, REVIEW_0066_AT_FIRST)],
+        "the menu's tune and no other"
+    );
+    // (The game's own sound for the round was on its way and is heard:
+    // as before the branch.)
+    assert!(cues.iter().all(|k| *k == cue::WON), "{cues:?}");
+
+    // The same with the tab hidden in place of the room left.
+    let mut t = Table::new();
+    review_0066_made(&mut t);
+    t.enter_a_room();
+    review_0066_until(&mut t, 600, |t| {
+        t.room().phase == Phase::Play && t.page.music.made(Tune::Menu)
+    });
+    t.frames(20);
+    review_0066_plays(&t);
+    let me = t.slot();
+    let team = t.room().fig[me].team;
+    review_0066_fell(t.room(), |_, of| of != team);
+    review_0066_until(&mut t, 20, |t| t.page.client.tune == Some(Tune::Won));
+    t.page.event(Event::Visibility { visible: false });
+    t.serve();
+    assert_eq!(t.page.client.tune, None);
+    // Shown again while the round's end still lasts: silence.
+    t.now += 2_000;
+    t.page.event(Event::Visibility { visible: true });
+    t.frames(40);
+    let (cues, music) = review_0066_plays(&t);
+    assert_eq!((cues.len(), music.len()), (0, 0), "{cues:?} {music:?}");
+
+    // In the menu: hidden in the tune's second part, shown ten seconds
+    // later. The tune begins at its first part, in the first frame.
+    let mut t = Table::new();
+    review_0066_made(&mut t);
+    review_0066_plays(&t);
+    review_0066_until(&mut t, 400, |t| !review_0066_plays(t).1.is_empty());
+    t.frames(60);
+    let first = mock::with(|h| h.plays.clone());
+    assert!(first.is_empty());
+    t.page.event(Event::Visibility { visible: false });
+    t.now += 10_000;
+    t.page.event(Event::Visibility { visible: true });
+    t.frame();
+    assert_eq!(review_0066_plays(&t).1, [(7_500, REVIEW_0066_AT_FIRST)]);
+    // And on the beat from there.
+    let shown = t.now;
+    let at = review_0066_until(&mut t, 400, |t| !review_0066_plays(t).1.is_empty());
+    assert_eq!(i64::from(at) * 16, 5_008, "from {shown}");
+    assert_eq!(mock::with(|h| h.sounds.len()), 50);
+}
+
+/// Claim 3, the 32 voices. The client lets 32 of a page's plays sound
+/// at once, and one more silences the one that has sounded longest
+/// (SPEC-F.2.6), which is the music whenever music plays. Two rounds
+/// where a team is put out, one of the zones and a game of the last
+/// one standing, with the bots at it and the player standing where it
+/// began, every play followed for as long as its sound lasts, through
+/// the rounds' ends and the pauses after them: 17 sound at once at the
+/// most in a round and 9 outside one, and no play of music is ever the
+/// one that gives way. (Six rounds of each team game and four games
+/// of the last one standing were run for the review: 20 at once at the
+/// most, 10 outside a round, and no music gave way.)
+#[test]
+fn review_0066_the_music_never_gives_way_to_the_game_s_sounds() {
+    for (game, play) in [(mode::OUT, 2), (mode::ZONES, 1), (mode::LAST, 1)] {
+        let mut t = Table::new();
+        review_0066_made(&mut t);
+        t.page.menu.show_setup(Setup {
+            mode: game,
+            ..Setup::DEFAULT
+        });
+        t.key(key::ENTER);
+        t.frames(8);
+        assert!(t.page.client.live, "in a room");
+        t.click(W / 2.0, H / 2.0);
+        mock::with(|h| h.plays.clear());
+        // The voices: when each was born (in turn), when its sound
+        // ends, and whether it is music.
+        let mut voices: Vec<(u64, i64, bool)> = Vec::new();
+        let (mut born, mut most, mut most_outside, mut music, mut gave_way) = (0u64, 0, 0, 0, 0);
+        // Until the round after the last of them begins: their ends
+        // and the pauses after them are in it.
+        let (mut begun, mut phase) = (0, t.room().phase);
+        while begun <= play {
+            t.frame();
+            let now = t.now;
+            voices.retain(|v| v.1 > now);
+            for p in mock::with(|h| core::mem::take(&mut h.plays)) {
+                let own = t.page.sounds.iter().flatten().any(|s| s.0 as i32 == p.0);
+                let (bytes, rate) =
+                    mock::with(|h| h.sounds.get(&p.0).copied()).unwrap_or((0, 24_000));
+                let lasts = bytes as i64 * 500 / i64::from(rate) * 1_000 / i64::from(p.3);
+                if voices.len() >= 32 {
+                    let oldest = (0..voices.len()).min_by_key(|&k| voices[k].0).unwrap();
+                    gave_way += u32::from(voices.remove(oldest).2);
+                }
+                born += 1;
+                music += u32::from(!own);
+                voices.push((born, now + lasts, !own));
+            }
+            most = most.max(voices.len());
+            let is = t.room().phase;
+            if is != Phase::Play {
+                most_outside = most_outside.max(voices.len());
+            }
+            if is != phase {
+                phase = is;
+                begun += u32::from(is == Phase::Play);
+            }
+            assert!(t.frames < 60_000, "the rounds end");
+        }
+        assert!(music >= 2, "game {game}: {music} plays of music");
+        assert_eq!(gave_way, 0, "game {game}");
+        assert!(
+            most <= 24 && most_outside <= 12,
+            "game {game}: {most} at once, {most_outside} outside a round"
+        );
+        assert!(t.refused.is_empty(), "{:?}", t.refused);
+    }
+}
+
+/// Claim 3, a long session in the page. Twenty times into a room and
+/// out again, with the slider moved in the menu each time: the client
+/// never holds more than the 50 sounds and their 6.0 MB, no call is
+/// refused, and at the end everything is made again. Every time a part
+/// was silenced it took a new id: 3 a visit here, of the 2^31 the
+/// client has.
+#[test]
+fn review_0066_twenty_rooms_in_a_row_leave_fifty_sounds_with_the_client() {
+    use crate::music::Tune;
+    let mut t = Table::new();
+    review_0066_made(&mut t);
+    t.click(W / 2.0, 30.0);
+    let (nodes, _) = review_0066_drawn(&mut t);
+    let slider = nodes.iter().find(|n| n.0 == -44).unwrap().1;
+    let mut most = (0, 0);
+    let mut look = |t: &mut Table, frames: u32| {
+        for _ in 0..frames {
+            t.frame();
+            let held = mock::with(|h| {
+                (
+                    h.sounds.len(),
+                    h.sounds.values().map(|s| s.0).sum::<usize>(),
+                )
+            });
+            most = (most.0.max(held.0), most.1.max(held.1));
+        }
+    };
+    for trip in 0..20 {
+        // The slider somewhere else, and long enough in the menu for
+        // the tune to take it up.
+        t.click(
+            slider.x + slider.w * (0.15 + 0.04 * trip as f32),
+            slider.y + slider.h / 2.0,
+        );
+        look(&mut t, 40);
+        assert_eq!(t.page.music.tune(), Some(Tune::Menu));
+        t.key(key::ENTER);
+        look(&mut t, 8);
+        assert!(t.page.client.live, "trip {trip}: in a room");
+        look(&mut t, 200);
+        t.page.leave(t.now);
+        look(&mut t, 60);
+    }
+    look(&mut t, 400);
+    assert_eq!(most, (50, 5_999_754));
+    assert!(
+        t.refused.is_empty(),
+        "{:?}",
+        &t.refused[..t.refused.len().min(5)]
+    );
+    for tune in [Tune::Menu, Tune::Buy, Tune::Won, Tune::MatchLost] {
+        assert!(t.page.music.made(tune), "{tune:?}");
+    }
+    let ids = mock::with(|h| h.last_sound);
+    // The part of the menu's tune the slider silenced, the one the door
+    // silenced, and most times the pause's tune, silenced on the way
+    // out: 57 parts made again in twenty visits.
+    assert_eq!(ids, 50 + 57);
+}
+
+/// Claim 7. What is heard is no part of what is drawn (SPEC-F.2.1), and
+/// the music does not change it: the page with the music off and the
+/// page with it on draw the same list in every frame of the same
+/// minute in a room, through a pause, a round and its end, and the
+/// same page run twice plays the same sounds in the same frames.
+#[test]
+fn review_0066_the_music_changes_nothing_that_is_drawn() {
+    let run = |music: u8| {
+        let mut t = Table::with_store(&[4, 44, 80, 0, 0, 0, 0, 2, 1, 0, music, 0]);
+        review_0066_made(&mut t);
+        t.enter_a_room();
+        let me = t.slot();
+        let (mut drawn, mut played) = (Vec::new(), Vec::new());
+        for frame in 0..1_500 {
+            // The round is decided a second after it began.
+            if t.room().phase == Phase::Play && t.room().t > t.room().phase_end - 104_000 {
+                let team = t.room().fig[me].team;
+                review_0066_fell(t.room(), |_, of| of != team);
+            }
+            t.now += 16;
+            mock::with(|h| h.now_ms = t.now);
+            mock::run_frame(&mut t.page, 16).unwrap();
+            drawn.push(mock::with(|h| {
+                let ops = h.frame_ops().to_vec();
+                h.ops.clear();
+                (ops, h.sem.len())
+            }));
+            played.extend(
+                mock::with(|h| core::mem::take(&mut h.plays))
+                    .into_iter()
+                    .map(|p| (frame, p)),
+            );
+            t.serve();
+        }
+        assert!(matches!(
+            t.page.client.world.phase,
+            Phase::Freeze | Phase::Play
+        ));
+        (drawn, played)
+    };
+    let (off, silent) = run(0);
+    let (on, heard) = run(60);
+    assert!(silent.iter().all(|(_, p)| p.1 != REVIEW_0066_AT_FIRST));
+    assert!(heard.iter().any(|(_, p)| p.1 == REVIEW_0066_AT_FIRST));
+    for (frame, (a, b)) in off.iter().zip(&on).enumerate() {
+        assert!(a == b, "frame {frame} is drawn otherwise with the music on");
+    }
+    let (again, heard_again) = run(60);
+    assert!(again == on && heard_again == heard);
 }
