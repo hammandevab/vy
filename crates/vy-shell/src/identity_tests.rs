@@ -13,7 +13,7 @@ use crate::process::Inbound;
 use crate::shell::{Incoming, Shell, DIALOG_ARM_MS};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use vy_abi::err::{E_DENIED, E_GESTURE};
+use vy_abi::err::{E_DENIED, E_GESTURE, E_RATE};
 use vy_abi::{button, key};
 use vy_id::keep::Keep;
 use vy_manifest::{Draft, Grant, SigningKey};
@@ -85,12 +85,18 @@ fn asking_wasm() -> Vec<u8> {
 /// makes it (SPEC-8.2.5). With `identity` false its manifest asks for
 /// nothing.
 fn page_at(authority: &str, identity: bool) -> LoadedPage {
-    let wasm = asking_wasm();
     let caps = if identity {
         r#", "capabilities": {"identity": {}}"#
     } else {
         ""
     };
+    page_with(authority, caps)
+}
+
+/// The asking page with the manifest's `capabilities` as `caps` says
+/// them, written as the end of the draft.
+fn page_with(authority: &str, caps: &str) -> LoadedPage {
+    let wasm = asking_wasm();
     let draft = Draft::from_json(&format!(
         r#"{{"abi": "1.4", "name": "Frågar", "summary": "s", "lang": "sv", "memory_max": 32, "published": "2026-12-10"{caps}}}"#
     ))
@@ -351,8 +357,11 @@ fn spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origi
 /// for `identity` is answered no. A request that comes with no press the
 /// shell itself delivered, or from a tab that is not the one shown, or
 /// in a window without the focus, raises no question: nobody is asked,
-/// and the answer is no. After a press the shell delivered, a request is
-/// a request, whoever made it: the user is asked.
+/// the answer is no, and nothing is kept. A press is one the user made
+/// and the page was given as that event: not a key the window system
+/// made up, and not a Tab. After such a press a request is a request,
+/// whoever made it: the user is asked, once, for a press is good for
+/// one question (review 0068:2).
 #[test]
 fn spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press() {
     let dir = scratch("decides");
@@ -393,6 +402,7 @@ fn spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press() {
     forge(&mut shell, plain, 1);
     assert_eq!(shell.question(), None);
     assert_eq!(denied(&shell, plain), 1, "and so does the main process");
+    shell.close_tab(plain);
 
     // A page that may ask, and a tab process that asks without a press.
     let tab = shell.open_tab_loaded(page_at("spel.example", true));
@@ -400,7 +410,7 @@ fn spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press() {
     forge(&mut shell, tab, 1);
     assert_eq!(shell.question(), None, "no press: nobody is asked");
     assert_eq!(denied(&shell, tab), 1);
-    // A press, but too long ago.
+    // A press in a window without the focus.
     let mut seen = 0;
     shell.set_focused(false);
     press_in_page(&mut shell);
@@ -411,60 +421,180 @@ fn spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press() {
     );
     said(&shell, tab, &mut seen);
     shell.set_focused(true);
+    // A press, but too long ago.
     shell.advance_clock(vy_runtime::GESTURE_WINDOW_MS + 1);
     forge(&mut shell, tab, 7);
     assert_eq!(shell.question(), None, "the press is over a second old");
+    // A key the window system made up when the window got the focus,
+    // and a Tab, which is the host's and which the page is never given
+    // as a key (SPEC-10.3.1): neither is a press.
+    shell.key_synthetic(0x04, true, 0);
+    forge(&mut shell, tab, 8);
+    assert_eq!(shell.question(), None, "a made-up key is no press");
+    shell.key_synthetic(0x04, false, 0);
+    shell.key(key::TAB, true, 0, false);
+    shell.key(key::TAB, false, 0, false);
+    forge(&mut shell, tab, 9);
+    assert_eq!(shell.question(), None, "a Tab is no press");
+    assert_eq!(denied(&shell, tab), 5);
+
+    // A key the user pressed in the page: the user is asked.
+    shell.key(0x04, true, 0, false);
+    shell.key(0x04, false, 0, false);
+    forge(&mut shell, tab, 10);
+    let question = shell.question().expect("asked after the user's press");
+    assert!(question.contains("spel.example"), "{question}");
+    // The question goes away unanswered when the user logs out, and
+    // nothing is kept. The press has been used: the same press, still
+    // within its second, raises no second question.
+    shell.toggle_panel();
+    shell.frame();
+    let logout = shell.layout().panel_parts.logout;
+    click_at(&mut shell, logout);
+    until(&mut shell, "the logout", |s| s.who().is_none());
+    pump(&mut shell);
+    assert_eq!(shell.question(), None);
+    forge(&mut shell, tab, 11);
+    assert_eq!(shell.question(), None, "one press, one question");
+    assert_eq!(denied(&shell, tab), 6);
+    // A new press is good for a new one.
+    shell.key(0x04, true, 0, false);
+    shell.key(0x04, false, 0, false);
+    forge(&mut shell, tab, 12);
+    assert!(shell.question().is_some(), "a new press, a new question");
+
     // The tab is not the one shown.
     let front = shell.open_tab_loaded(page_at("fram.example", false));
     settle(&mut shell, 1, TIMEOUT).unwrap();
     press_in_page(&mut shell);
-    forge(&mut shell, tab, 8);
-    assert_eq!(shell.question(), None);
+    let other = shell.open_tab_loaded(page_at("bakom.example", true));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    shell.switch_tab(false);
     assert!(shell.active_tab() == Some(front));
-    // Nothing was kept of any of it, and no page was told a thing.
-    assert_eq!(shell.tab_badges(tab), [("identity", false)]);
-    assert!(said(&shell, tab, &mut seen)
+    press_in_page(&mut shell);
+    forge(&mut shell, other, 1);
+    assert_eq!(shell.question(), None);
+    assert_eq!(denied(&shell, other), 1);
+    // Nothing was kept of any of it, and no page was told who.
+    for id in [tab, other] {
+        assert_eq!(shell.tab_badges(id), [("identity", false)]);
+    }
+    assert!(lines(&shell, tab)
         .iter()
         .all(|l| !l.starts_with('c') && !l.starts_with('v')));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// SPEC-G.2.2, SPEC-G.2.3: a no is `E_DENIED` and is kept: the page's
-/// next `id_sign` is refused and the user is not asked again, in this
-/// page or a new one of the origin. With nobody logged in, a request
-/// opens the login instead; closing it is `E_DENIED` and is not kept:
-/// the next press opens it again. Neither tells the page that
-/// `identity` was taken back, for it never had it.
+/// SPEC-G.2.5: the user is asked one thing at a time. A request that
+/// comes while another question about the page waits for its answer
+/// raises none of its own: it is answered no, and nothing is kept, so
+/// that the page may ask again when the user has answered the first.
 #[test]
-fn spec_g_2_3_a_no_is_kept_and_a_closed_login_is_not() {
+fn spec_g_2_5_nothing_is_asked_while_another_question_waits() {
+    let dir = scratch("waits");
+    let world = World::new();
+    let mut shell = shell_over(&world, &dir);
+    register(&mut shell, "ada");
+    let tab = shell.open_tab_loaded(page_with(
+        "spel.example",
+        r#", "capabilities": {"identity": {}, "clipboard": {}}"#,
+    ));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let first = shell.question().expect("the question of the load");
+    assert!(first.contains("clipboard"), "{first}");
+    let mut seen = 0;
+    press_in_page(&mut shell);
+    assert_eq!(
+        said(&shell, tab, &mut seen),
+        [returned(1), two('a', 1, E_DENIED)]
+    );
+    assert_eq!(shell.question().as_deref(), Some(first.as_str()));
+    answer(&mut shell, false);
+    assert_eq!(shell.question(), None);
+    // Not kept: with nothing else waiting, the page's next request is
+    // the user's to answer.
+    press_in_page(&mut shell);
+    assert_eq!(
+        said(&shell, tab, &mut seen),
+        [two('c', 3, 0), returned(2)],
+        "the no to the clipboard, and a request that waits"
+    );
+    assert!(shell.question().is_some_and(|q| q.contains("ada")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-G.2.1, SPEC-G.2.3: the question is put also when nobody is
+/// logged in to the client, and can then be answered with a no, or with
+/// a login and then the question about the page: logging in is not
+/// saying yes. A no is `E_DENIED` and is kept: the page's next `id_sign`
+/// is refused and the user is not asked again, in this page or a new one
+/// of the origin. It is kept the same whoever gives it, so a page sees
+/// the same after the no of somebody with an identity and of somebody
+/// without (review 0068:1). Closing the login is no answer: the question
+/// stays. No answer tells the page that `identity` was taken back, for
+/// it never had it.
+#[test]
+fn spec_g_2_1_a_no_is_anybodys_and_a_login_is_not_a_yes() {
     let dir = scratch("no");
     let world = World::new();
     let mut shell = shell_over(&world, &dir);
 
-    // Nobody is logged in: the login, for this page.
+    // Nobody is logged in, and the user says no.
+    let first = shell.open_tab_loaded(page_at("annan.example", true));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let mut seen_first = 0;
+    press_in_page(&mut shell);
+    assert_eq!(said(&shell, first, &mut seen_first), [returned(1)]);
+    let question = shell.question().expect("asked, with nobody logged in");
+    assert!(
+        question.contains("annan.example") && question.contains("inte inloggad"),
+        "{question}"
+    );
+    shell.frame();
+    assert!(shell.layout().panel.is_none(), "no login opens by itself");
+    answer(&mut shell, false);
+    let with_nobody = said(&shell, first, &mut seen_first);
+    assert_eq!(with_nobody, [two('a', 1, E_DENIED)]);
+    press_in_page(&mut shell);
+    press_in_page(&mut shell);
+    let after_nobodys_no = said(&shell, first, &mut seen_first);
+    assert_eq!(after_nobodys_no, [returned(E_DENIED), returned(E_DENIED)]);
+    assert_eq!(shell.question(), None, "kept: nobody is asked again");
+    shell.close_tab(first);
+
+    // Nobody is logged in, and the user chooses to log in.
     let tab = shell.open_tab_loaded(page_at("spel.example", true));
     settle(&mut shell, 1, TIMEOUT).unwrap();
     let mut seen = 0;
     press_in_page(&mut shell);
     assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
-    assert_eq!(shell.question(), None);
+    assert!(shell
+        .question()
+        .is_some_and(|q| q.contains("inte inloggad")));
+    answer(&mut shell, true);
     shell.frame();
-    assert!(shell.layout().panel.is_some(), "the login is open");
+    assert!(
+        shell.layout().panel.is_some(),
+        "\"Logga in\" opens the login"
+    );
+    assert!(shell.question().is_some(), "and the question stays");
     assert!(
         shell.key(key::ESCAPE, true, 0, false),
         "Escape is the panel's"
     );
     pump(&mut shell);
     assert!(shell.layout().panel.is_none());
-    assert_eq!(said(&shell, tab, &mut seen), [two('a', 1, E_DENIED)]);
-    // Not kept: asked again at the next press.
+    assert!(shell.question().is_some(), "closing the login is no answer");
+    assert_eq!(said(&shell, tab, &mut seen), [] as [String; 0]);
+    // While it waits the page can ask nothing more.
     press_in_page(&mut shell);
-    assert_eq!(said(&shell, tab, &mut seen), [returned(2)]);
+    assert_eq!(said(&shell, tab, &mut seen), [returned(E_RATE)]);
+    answer(&mut shell, true);
     shell.frame();
     let parts = shell.layout().panel_parts;
     assert!(shell.layout().panel.is_some());
     // This time the user makes an account, and is then asked about the
-    // page: logging in is not saying yes to it.
+    // page.
     click_at(&mut shell, parts.fields[0]);
     // The page's own host is filled in as the service; this test's
     // service is another.
@@ -491,18 +621,34 @@ fn spec_g_2_3_a_no_is_kept_and_a_closed_login_is_not() {
     pump(&mut shell);
     assert!(shell.layout().panel.is_none());
     let question = shell.question().expect("asked about the page now");
-    assert!(question.contains("spel.example"), "{question}");
+    assert!(
+        question.contains("spel.example") && question.contains("ada"),
+        "{question}"
+    );
     assert_eq!(said(&shell, tab, &mut seen), [] as [String; 0]);
+    assert_eq!(shell.tab_badges(tab), [("identity", false)]);
+    // A new question, armed anew: the click that made the account, or
+    // one right after it, is no yes to the page.
+    shell.frame();
+    let allow = shell.layout().allow.unwrap();
+    click_at(&mut shell, allow);
+    pump(&mut shell);
+    assert!(shell.question().is_some(), "a click right away is no yes");
 
     answer(&mut shell, false);
     assert_eq!(shell.question(), None);
-    assert_eq!(said(&shell, tab, &mut seen), [two('a', 2, E_DENIED)]);
+    assert_eq!(
+        said(&shell, tab, &mut seen),
+        with_nobody,
+        "the no of somebody with an identity, as the page sees it"
+    );
     assert_eq!(shell.tab_badges(tab), [("identity", false)]);
+    press_in_page(&mut shell);
     press_in_page(&mut shell);
     assert_eq!(
         said(&shell, tab, &mut seen),
-        [returned(E_DENIED)],
-        "kept: no id, and nobody is asked"
+        after_nobodys_no,
+        "kept, and the same as after the no of nobody"
     );
     assert_eq!(shell.question(), None);
     let again = shell.open_tab_loaded(page_at("spel.example", true));
@@ -510,14 +656,23 @@ fn spec_g_2_3_a_no_is_kept_and_a_closed_login_is_not() {
     let mut seen_again = 0;
     press_in_page(&mut shell);
     assert_eq!(said(&shell, again, &mut seen_again), [returned(E_DENIED)]);
+    // The no that was given with nobody logged in holds for whoever is.
+    let back = shell.open_tab_loaded(page_at("annan.example", true));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let mut seen_back = 0;
+    press_in_page(&mut shell);
+    assert_eq!(said(&shell, back, &mut seen_back), [returned(E_DENIED)]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// SPEC-G.2.6, SPEC-9.5.5: while a page has `identity` the shell's own
-/// surface says so, and a click there takes it back: the page is told `CAPABILITY` 7
-/// with 0 and is refused from then on; a click again gives it back.
-/// Logging out of the client takes it back from every page, and the
-/// next request is a question of who the user is again.
+/// surface says so, and a click there takes it back: the page is told
+/// `CAPABILITY` 7 with 0, the yes is forgotten, and the page is asked
+/// about as the first time. The badge says what the page has and gives
+/// nothing itself: a click on it where the page has nothing puts the
+/// question, also over a no that was kept (review 0068:3). Logging out
+/// of the client takes `identity` back from every page and forgets
+/// every yes: whoever logs in after is asked again.
 #[test]
 fn spec_g_2_6_taken_back_at_the_badge_and_by_logging_out() {
     let dir = scratch("back");
@@ -537,19 +692,35 @@ fn spec_g_2_6_taken_back_at_the_badge_and_by_logging_out() {
         pump(shell);
     };
 
+    // Taken back: told, and asked about as the first time.
     badge(&mut shell);
     assert_eq!(shell.tab_badges(tab), [("identity", false)]);
     assert_eq!(said(&shell, tab, &mut seen), [two('c', 7, 0)]);
+    assert_eq!(shell.question(), None);
+    press_in_page(&mut shell);
+    assert_eq!(said(&shell, tab, &mut seen), [returned(2)]);
+    assert!(shell.question().is_some_and(|q| q.contains("ada")));
+    answer(&mut shell, false);
+    assert_eq!(said(&shell, tab, &mut seen), [two('a', 2, E_DENIED)]);
     press_in_page(&mut shell);
     assert_eq!(said(&shell, tab, &mut seen), [returned(E_DENIED)]);
-    assert_eq!(shell.question(), None, "taken back is a no that is kept");
 
+    // The badge over a no that was kept: the question, from the client,
+    // and nothing given by the click itself.
     badge(&mut shell);
+    assert_eq!(shell.tab_badges(tab), [("identity", false)]);
+    assert!(shell.question().is_some_and(|q| q.contains("ada")));
+    assert_eq!(said(&shell, tab, &mut seen), [] as [String; 0]);
+    answer(&mut shell, true);
     assert_eq!(shell.tab_badges(tab), [("identity", true)]);
-    assert_eq!(said(&shell, tab, &mut seen), [two('c', 7, 1)]);
+    assert_eq!(
+        said(&shell, tab, &mut seen),
+        [two('c', 7, 1)],
+        "told, and no assertion nobody asked for"
+    );
     press_in_page(&mut shell);
     let lines = said_at_least(&mut shell, tab, &mut seen, 3);
-    assert_eq!(lines[..2], [returned(2), two('a', 2, 0)], "{lines:?}");
+    assert_eq!(lines[..2], [returned(3), two('a', 3, 0)], "{lines:?}");
 
     // Logged out, through the panel.
     shell.toggle_panel();
@@ -561,15 +732,29 @@ fn spec_g_2_6_taken_back_at_the_badge_and_by_logging_out() {
     assert_eq!(shell.tab_badges(tab), [("identity", false)]);
     assert_eq!(said(&shell, tab, &mut seen), [two('c', 7, 0)]);
     assert!(!dir.join("identity").exists(), "nothing is kept on disk");
-    // The user's yes for the site stands; who they are is asked anew.
+    // Who the user is is asked anew, and so is the page: the yes went
+    // with the logout.
     press_in_page(&mut shell);
-    assert_eq!(said(&shell, tab, &mut seen), [returned(3)]);
+    assert_eq!(said(&shell, tab, &mut seen), [returned(4)]);
+    assert!(shell
+        .question()
+        .is_some_and(|q| q.contains("inte inloggad")));
+    answer(&mut shell, true);
     shell.frame();
+    let parts = shell.layout().panel_parts;
+    click_at(&mut shell, parts.fields[1]);
+    shell.text_input("ada");
+    assert!(shell.key(key::TAB, true, 0, false));
+    shell.text_input(PASSWORD);
+    assert!(shell.key(key::ENTER, true, 0, false));
+    until(&mut shell, "the login", |s| s.who().is_some());
+    pump(&mut shell);
+    assert_eq!(shell.tab_badges(tab), [("identity", false)]);
     assert!(
-        shell.layout().panel.is_some(),
-        "the login, not the question"
+        shell.question().is_some_and(|q| q.contains("ada")),
+        "logged in again, and asked again"
     );
-    assert_eq!(shell.question(), None);
+    assert_eq!(said(&shell, tab, &mut seen), [] as [String; 0]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -626,20 +811,30 @@ fn spec_g_2_5_what_is_typed_in_the_panel_never_reaches_a_page() {
         "the panel's own ground, not the page's"
     );
     // A press in the page gives it the keys back. The page asks who the
-    // user is at that press: the form that is open stays as it is, with
-    // what was typed, and does not take the keys again.
+    // user is at that press, and the user is asked whether to log in:
+    // the form that is open stays as it is, with what was typed, and
+    // does not take the keys again.
     press_in_page(&mut shell);
     assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
+    assert!(shell
+        .question()
+        .is_some_and(|q| q.contains("inte inloggad")));
     shell.frame();
-    assert_eq!(shell.layout().panel, Some(panel), "the same panel");
+    assert_eq!(
+        shell.layout().panel.map(|r| (r.x, r.w, r.h)),
+        Some((panel.x, panel.w, panel.h)),
+        "the same panel, under the question"
+    );
+    assert_eq!(shell.panel_note(), Some(""), "and nothing new in it");
     shell.key(0x04, true, 0, false);
     shell.text_input("a");
     pump(&mut shell);
     assert_eq!(said(&shell, tab, &mut seen), ["k", "t"]);
-    // Closing it answers the page's request no.
+    // Closing the form is no answer to the page.
     shell.close_panel();
     pump(&mut shell);
-    assert_eq!(said(&shell, tab, &mut seen), [two('a', 1, E_DENIED)]);
+    assert_eq!(said(&shell, tab, &mut seen), [] as [String; 0]);
+    assert!(shell.question().is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

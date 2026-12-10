@@ -192,6 +192,17 @@ enum State {
     Gone(String),
 }
 
+/// The question about identity that is up for a tab (SPEC-G.2.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum IdAsk {
+    /// Nobody is logged in to the client: log in and be asked, or say
+    /// no. A no can be given without an identity, so that a no says
+    /// nothing of whether there is one.
+    Login,
+    /// May the page know that the user is this account?
+    Who(crate::identity::Who),
+}
+
 /// A page's request for an assertion, while it has no answer
 /// (SPEC-G.2.3).
 struct IdPending {
@@ -310,8 +321,13 @@ struct Tab {
     /// waits for.
     id_pending: Option<IdPending>,
     /// The user is asked whether the page may know who they are
-    /// (SPEC-G.2.1): who, as the question says it.
-    id_ask: Option<crate::identity::Who>,
+    /// (SPEC-G.2.1): who, as the question says it, or that nobody is
+    /// logged in.
+    id_ask: Option<IdAsk>,
+    /// Clock reading of the last press the shell gave the page, made by
+    /// the user, that has not led to a question about identity
+    /// (SPEC-G.2.5): a press is good for one.
+    id_press_ms: Option<i64>,
     /// Clock reading at which the question now shown for this tab
     /// appeared, for arming its "Tillåt" or "Rensa" (`DIALOG_ARM_MS`).
     ask_since: Option<i64>,
@@ -436,6 +452,7 @@ impl Tab {
             id_state: crate::ipc::ID_OFF,
             id_pending: None,
             id_ask: None,
+            id_press_ms: None,
             ask_since: None,
             clear_ask: false,
             copy_gesture_ms: None,
@@ -487,12 +504,16 @@ impl Tab {
             // The page asked who the user is, at a press: its question
             // comes before those of its load.
             (Some(origin), false) if self.id_ask.is_some() => {
-                let who = self.id_ask.as_ref()?;
-                Some(chrome::Ask::Identity {
-                    host: origin.strip_prefix("vy://").unwrap_or(origin),
-                    name: &who.name,
-                    service: &who.service,
-                    unconfirmed: self.unconfirmed,
+                let host = origin.strip_prefix("vy://").unwrap_or(origin);
+                let unconfirmed = self.unconfirmed;
+                Some(match self.id_ask.as_ref()? {
+                    IdAsk::Login => chrome::Ask::Login { host, unconfirmed },
+                    IdAsk::Who(who) => chrome::Ask::Identity {
+                        host,
+                        name: &who.name,
+                        service: &who.service,
+                        unconfirmed,
+                    },
                 })
             }
             _ => self.asks.front().map(|cap| match *cap {
@@ -1912,6 +1933,7 @@ impl Shell {
         // (SPEC-G.2.3), and what this one may ask is decided anew.
         tab.id_pending = None;
         tab.id_ask = None;
+        tab.id_press_ms = None;
         tab.id_state = id_state;
         tab.ask_shown(clock_ms);
         tab.caps = resolved;
@@ -2559,12 +2581,22 @@ impl Shell {
             self.frame_dirty = true;
             return;
         }
-        if tab.id_ask.is_some() {
-            // The question whether the page may know who the user is.
-            tab.id_ask = None;
-            tab.ask_shown(now);
+        if let Some(ask) = tab.id_ask.clone() {
             let id = tab.id;
-            self.identity_answered(id, allow);
+            if ask == IdAsk::Login && allow {
+                // "Logga in": the login, in the client's own panel. The
+                // question stays: it is answered with a no, or with a
+                // login and then the question about the page.
+                self.open_login(Some(id));
+            } else {
+                // The question whether the page may know who the user is.
+                tab.id_ask = None;
+                tab.ask_shown(now);
+                if self.panel.as_ref().is_some_and(|p| p.for_tab == Some(id)) {
+                    self.panel = None;
+                }
+                self.identity_answered(id, allow);
+            }
             self.relayout();
             self.frame_dirty = true;
             return;
@@ -3479,16 +3511,17 @@ impl Shell {
     /// What a page whose answers are kept under `scope`, and which may
     /// be granted `grantable`, may ask of identity (SPEC-G.2.2): nothing
     /// when it does not ask for `identity` or may not be granted it, or
-    /// the user has said no; without a question when the user has said
-    /// yes and is logged in; else after a question.
+    /// the user has said no; without a question when the account that
+    /// is logged in has said yes (SPEC-G.2.6); else after a question.
     fn id_state_of(&self, scope: Option<&str>, grantable: &[&'static str]) -> u8 {
         let Some(scope) = scope.filter(|_| grantable.contains(&IDENTITY)) else {
             return crate::ipc::ID_OFF;
         };
-        match self.grants.identity(scope) {
+        let account = self.who().map(|w| w.account);
+        match self.grants.identity(scope, account.as_ref()) {
             Some(false) => crate::ipc::ID_OFF,
-            Some(true) if self.who().is_some() => crate::ipc::ID_ON,
-            _ => crate::ipc::ID_ASK,
+            Some(true) => crate::ipc::ID_ON,
+            None => crate::ipc::ID_ASK,
         }
     }
 
@@ -3531,14 +3564,16 @@ impl Shell {
     /// runs page code, so nothing it says is taken for granted
     /// (SPEC-G.2.5): whether the page may ask at all is decided here,
     /// from the manifest the shell fetched and the user's answer; a
-    /// question to the user is put only when the shell itself delivered
-    /// a press to this tab within the window, to the tab that is shown,
-    /// in a window that has the focus; and the origin the assertion is
-    /// for is the one the shell fetched the page from.
+    /// question to the user is put only when the shell itself gave this
+    /// tab a press the user made, within the window, that has not led to
+    /// a question already, to the tab that is shown, in a window that
+    /// has the focus, while nothing else waits for the user's answer;
+    /// and the origin the assertion is for is the one the shell fetched
+    /// the page from.
     fn id_requested(&mut self, id: TabId, request: i32, challenge: Vec<u8>) {
         let now = self.now_ms();
         let shown = self.index_of(id) == Some(self.active) && self.focused;
-        let logged_in = self.who().is_some();
+        let has_user = self.wallet.is_some();
         let Some(tab) = self.tab(id) else {
             return;
         };
@@ -3549,9 +3584,9 @@ impl Shell {
             && tab.origin.is_some()
             && tab.id_pending.is_none();
         let pressed = tab
-            .lock_gesture_ms
+            .id_press_ms
             .is_some_and(|at| now - at <= GESTURE_WINDOW_MS);
-        let may_ask = pressed && shown && tab.running() && !tab.hidden;
+        let may_ask = pressed && shown && tab.running() && !tab.hidden && tab.question().is_none();
         let Some(tab) = self.tab_mut(id) else {
             return;
         };
@@ -3576,42 +3611,46 @@ impl Shell {
             self.id_sign_for(id);
             return;
         }
+        if !has_user {
+            // A client without a user: the answer is no, and it is kept
+            // as anybody's no is (SPEC-G.2.8).
+            self.identity_answered(id, false);
+            return;
+        }
         // The user has to be asked something: who they are, or whether
         // the page may know it.
         if !may_ask {
             if let Some(tab) = self.tab_mut(id) {
                 tab.log(format!(
-                    "[host] id_sign {request}: E_DENIED (no press delivered to the page within {GESTURE_WINDOW_MS} ms, or its tab is not the one shown: nobody is asked)"
+                    "[host] id_sign {request}: E_DENIED (the client may not ask now: no unused press of the user's given to the page within {GESTURE_WINDOW_MS} ms, its tab is not the one shown in a window with the focus, or another question waits)"
                 ));
             }
             self.id_answer(id, Err(vy_abi::err::E_DENIED));
             return;
         }
-        if logged_in {
-            self.ask_identity(id);
-        } else if self.wallet.is_some() && self.panel.as_ref().is_none_or(|p| p.for_tab.is_none()) {
-            // Nobody is logged in: the login first, for this tab.
-            self.open_login(Some(id));
-        } else {
-            // A client that holds no identity, or one already busy with
-            // another page's login: nobody to ask about.
-            self.id_answer(id, Err(vy_abi::err::E_DENIED));
+        // The press has led to a question, and is used.
+        if let Some(tab) = self.tab_mut(id) {
+            tab.id_press_ms = None;
         }
+        self.ask_identity(id);
     }
 
     /// Put the question whether tab `id`'s page may know who the user
-    /// is (SPEC-G.2.1). The mouse is the user's for it (SPEC-E.2.4).
+    /// is (SPEC-G.2.1), or, when nobody is logged in, whether to log in
+    /// for it or say no. The mouse is the user's for it (SPEC-E.2.4),
+    /// and the question cannot be answered until it has been up a
+    /// moment (`DIALOG_ARM_MS`): not by the press that raised it.
     fn ask_identity(&mut self, id: TabId) {
         let now = self.now_ms();
-        let Some(who) = self.who().cloned() else {
-            self.id_answer(id, Err(vy_abi::err::E_DENIED));
-            return;
+        let ask = match self.who() {
+            Some(who) => IdAsk::Who(who.clone()),
+            None => IdAsk::Login,
         };
         if self.lock == Some(id) {
             self.release_lock(vy_abi::lock::BY_CLIENT);
         }
         if let Some(tab) = self.tab_mut(id) {
-            tab.id_ask = Some(who);
+            tab.id_ask = Some(ask);
             tab.ask_shown(now);
         }
         self.relayout();
@@ -3620,8 +3659,11 @@ impl Shell {
 
     /// The user answered whether tab `id`'s page may know who they are.
     /// The answer is kept for the page's origin (SPEC-G.2.1), or for its
-    /// origin and key when its publisher is not confirmed (SPEC-G.2.7).
+    /// origin and key when its publisher is not confirmed (SPEC-G.2.7):
+    /// a yes for the account that is logged in (SPEC-G.2.6), a no for
+    /// whoever is, also nobody.
     fn identity_answered(&mut self, id: TabId, allow: bool) {
+        let account = self.who().map(|w| w.account);
         let Some(tab) = self.tab(id) else {
             return;
         };
@@ -3630,11 +3672,12 @@ impl Shell {
             .grant_scope
             .clone()
             .filter(|_| tab.grantable.contains(&IDENTITY));
-        let Some(scope) = scope else {
+        let yes_for = account.filter(|_| allow);
+        let Some(scope) = scope.filter(|_| allow == yes_for.is_some()) else {
             self.id_answer(id, Err(vy_abi::err::E_DENIED));
             return;
         };
-        self.grants.set_identity(&scope, allow);
+        self.grants.set_identity(&scope, yes_for);
         if allow {
             // Told before the assertion comes (SPEC-G.2.6).
             self.refresh_identity(id, true);
@@ -3650,6 +3693,9 @@ impl Shell {
     /// Have the wallet make the assertion tab `id`'s page waits for, for
     /// the origin the shell fetched the page from.
     fn id_sign_for(&mut self, id: TabId) {
+        if self.tab(id).is_none_or(|t| t.id_pending.is_none()) {
+            return;
+        }
         self.id_ticket += 1;
         let ticket = self.id_ticket;
         let job = self.tab_mut(id).and_then(|tab| {
@@ -3720,25 +3766,37 @@ impl Shell {
                 }
                 self.frame_dirty = true;
             }
-            Done::Who(Some(_)) => {
-                // Logged in. The panel has done its work; the page that
-                // opened it is asked about now, as any page is, and every
-                // page the user has said yes to before has `identity`.
-                let asked_for = self.panel.take().and_then(|p| p.for_tab);
+            Done::Who(Some(who)) => {
+                // Logged in. The panel has done its work. Every page the
+                // account has said yes to before has `identity`, and a
+                // page that waited for a login is asked about now, as
+                // any page is: logging in is not saying yes.
+                let now = self.now_ms();
+                self.panel = None;
                 let ids: Vec<TabId> = self.tabs.iter().map(|t| t.id).collect();
                 for id in ids {
                     self.refresh_identity(id, true);
-                }
-                if let Some(id) = asked_for {
-                    let state = self.tab(id).map(|t| t.id_state);
-                    let waits = self
-                        .tab(id)
-                        .is_some_and(|t| t.id_pending.as_ref().is_some_and(|p| p.ticket.is_none()));
-                    match (waits, state) {
-                        (true, Some(crate::ipc::ID_ON)) => self.id_sign_for(id),
-                        (true, Some(crate::ipc::ID_ASK)) => self.ask_identity(id),
-                        (true, _) => self.id_answer(id, Err(vy_abi::err::E_DENIED)),
-                        (false, _) => {}
+                    let Some(tab) = self.tab_mut(id) else {
+                        continue;
+                    };
+                    if tab.id_ask != Some(IdAsk::Login) {
+                        continue;
+                    }
+                    match tab.id_state {
+                        crate::ipc::ID_ASK => {
+                            // A new question: it is armed anew.
+                            tab.id_ask = Some(IdAsk::Who(who.clone()));
+                            tab.ask_shown(now);
+                        }
+                        state => {
+                            tab.id_ask = None;
+                            tab.ask_shown(now);
+                            if state == crate::ipc::ID_ON {
+                                self.id_sign_for(id);
+                            } else {
+                                self.id_answer(id, Err(vy_abi::err::E_DENIED));
+                            }
+                        }
                     }
                 }
                 self.relayout();
@@ -3746,19 +3804,27 @@ impl Shell {
             }
             Done::Who(None) => {
                 // Nobody is logged in: at the start, or after a logout,
-                // which takes `identity` back from every page
-                // (SPEC-G.2.6). What waited is answered no (SPEC-G.2.3).
+                // which takes `identity` back from every page and
+                // forgets every yes (SPEC-G.2.6). A request that waited
+                // for an assertion, or for the answer to a question
+                // about the account that left, is answered no
+                // (SPEC-G.2.3); a page that waits for a login still
+                // does.
+                let now = self.now_ms();
+                self.grants.forget_identity_yeses();
                 let ids: Vec<TabId> = self.tabs.iter().map(|t| t.id).collect();
                 for id in ids {
-                    let asking = self
-                        .panel
-                        .as_ref()
-                        .is_some_and(|p| p.for_tab == Some(id) && p.form.is_some());
-                    if !asking {
-                        self.id_answer(id, Err(vy_abi::err::E_DENIED));
-                    }
-                    if let Some(tab) = self.tab_mut(id) {
+                    let Some(tab) = self.tab_mut(id) else {
+                        continue;
+                    };
+                    let asked_who = matches!(tab.id_ask, Some(IdAsk::Who(_)));
+                    let signing = tab.id_pending.as_ref().is_some_and(|p| p.ticket.is_some());
+                    if asked_who {
                         tab.id_ask = None;
+                        tab.ask_shown(now);
+                    }
+                    if asked_who || signing {
+                        self.id_answer(id, Err(vy_abi::err::E_DENIED));
                     }
                     self.refresh_identity(id, true);
                 }
@@ -3771,28 +3837,31 @@ impl Shell {
         }
     }
 
-    /// A click on the `identity` badge of tab `id`: take it back from
-    /// the page, or give it (SPEC-G.2.6). Giving it to a page while
-    /// nobody is logged in opens the login.
+    /// A click on the `identity` badge of tab `id` (SPEC-G.2.6). The
+    /// badge says what the page has. Where the page has `identity`, the
+    /// click takes it back: the yes is forgotten, the page is told, and
+    /// its pages are asked about as the first time. Where it has not,
+    /// the click puts the question, also over a no that was kept: the
+    /// badge never gives anything itself.
     fn toggle_identity(&mut self, id: TabId) {
+        let has_user = self.wallet.is_some();
         let Some(tab) = self.tab(id) else {
             return;
         };
-        let Some(scope) = tab.grant_scope.clone() else {
+        let scope = tab
+            .grant_scope
+            .clone()
+            .filter(|_| tab.grantable.contains(&IDENTITY));
+        let Some(scope) = scope else {
             return;
         };
-        let allow = tab.id_state != crate::ipc::ID_ON;
-        self.grants.set_identity(&scope, allow);
-        if !allow {
+        if tab.id_state == crate::ipc::ID_ON {
+            self.grants.forget_identity(&scope);
             // Taken back before an answer came: a no (SPEC-G.2.3).
-            if let Some(tab) = self.tab_mut(id) {
-                tab.id_ask = None;
-            }
             self.id_answer(id, Err(vy_abi::err::E_DENIED));
-        }
-        self.refresh_identity(id, true);
-        if allow && self.who().is_none() && self.wallet.is_some() && self.panel.is_none() {
-            self.open_login(None);
+            self.refresh_identity(id, true);
+        } else if has_user && tab.running() && !tab.hidden && tab.question().is_none() {
+            self.ask_identity(id);
         }
         self.relayout();
         self.frame_dirty = true;
@@ -3804,6 +3873,7 @@ impl Shell {
         if let Some(tab) = self.tab_mut(id) {
             tab.id_pending = None;
             tab.id_ask = None;
+            tab.id_press_ms = None;
         }
         if let Some(panel) = self.panel.as_mut().filter(|p| p.for_tab == Some(id)) {
             panel.for_tab = None;
@@ -3874,20 +3944,11 @@ impl Shell {
         }
     }
 
-    /// Close the panel. A page whose request opened it and got no login
-    /// is answered no, and nothing is kept of that: it may ask again at
-    /// the next press (SPEC-G.2.3).
+    /// Close the panel. A page's question that it was opened for
+    /// stays where it is: closing the login is not an answer to it.
     pub fn close_panel(&mut self) {
-        let Some(panel) = self.panel.take() else {
+        if self.panel.take().is_none() {
             return;
-        };
-        if let Some(id) = panel.for_tab {
-            let asking = self
-                .tab(id)
-                .is_some_and(|t| t.id_pending.as_ref().is_some_and(|p| p.ticket.is_none()));
-            if asking && self.tab(id).is_some_and(|t| t.id_ask.is_none()) {
-                self.id_answer(id, Err(vy_abi::err::E_DENIED));
-            }
         }
         self.relayout();
         self.frame_dirty = true;
@@ -4349,6 +4410,7 @@ impl Shell {
 
     fn send_page_event(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) {
         let now = self.now_ms();
+        let synthetic = self.synthetic;
         // A gesture lets the page read the clipboard for a second
         // (SPEC-5.2.12): a page granted `clipboard` is handed the current
         // one first, when it changed since the last time.
@@ -4396,6 +4458,15 @@ impl Shell {
                 if kind == event::POINTER_DOWN || (kind == event::KEY_DOWN && c == 0) {
                     tab.lock_gesture_ms = Some(now);
                     tab.gesture_since_release = true;
+                    // And for a question about identity, when the user
+                    // made it and the page is given it as that event
+                    // (SPEC-G.2.2, SPEC-G.2.5): not a key the window
+                    // system made up, not a Tab, which is the host's,
+                    // and nothing in a recording played back.
+                    let users = !synthetic && tab.replay.is_none();
+                    if users && !(kind == event::KEY_DOWN && a == key::TAB) {
+                        tab.id_press_ms = Some(now);
+                    }
                     // And the press without which its page is not
                     // heard (SPEC-F.2.5, SPEC-F.2.9).
                     tab.sound_pressed = true;

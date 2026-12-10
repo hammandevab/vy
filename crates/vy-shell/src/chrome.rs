@@ -177,6 +177,17 @@ pub enum Ask<'a> {
         /// wording says so.
         unconfirmed: bool,
     },
+    /// The page asks who the user is and nobody is logged in to the
+    /// client (SPEC-G.2.1): log in, and be asked about the page then, or
+    /// say no. The no is kept as the no of somebody logged in is, so
+    /// that it tells the page nothing of whether the user has an
+    /// identity.
+    Login {
+        /// The site that asks: the page's host.
+        host: &'a str,
+        /// The page's publisher is not confirmed (SPEC-G.2.7).
+        unconfirmed: bool,
+    },
 }
 
 impl Ask<'_> {
@@ -237,6 +248,30 @@ impl Ask<'_> {
                 format!("Obekräftad utgivare. Får sidan veta vem du är? Namn ({name}), konto, ID-tjänst."),
                 "Obekräftad: visa namn, konto, tjänst?".to_string(),
             ],
+            Ask::Login {
+                host,
+                unconfirmed: false,
+            } => vec![
+                format!(
+                    "{host} vill veta vem du är. Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej."
+                ),
+                format!("{host} vill veta vem du är. Du är inte inloggad med Vy-ID."),
+                "Sidan vill veta vem du är. Du är inte inloggad.".to_string(),
+                "Sidan frågar vem du är.".to_string(),
+            ],
+            Ask::Login {
+                host,
+                unconfirmed: true,
+            } => vec![
+                format!(
+                    "Utgivaren av {host} är inte bekräftad. Den vill veta vem du är. Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej."
+                ),
+                format!(
+                    "Obekräftad utgivare: {host} vill veta vem du är. Du är inte inloggad med Vy-ID."
+                ),
+                "Obekräftad utgivare. Sidan vill veta vem du är.".to_string(),
+                "Obekräftad: sidan frågar vem du är.".to_string(),
+            ],
         }
     }
 
@@ -244,6 +279,7 @@ impl Ask<'_> {
     pub fn answers(&self) -> (&'static str, &'static str) {
         match self {
             Ask::Capability(_) | Ask::Unconfirmed(_) | Ask::Identity { .. } => ("Tillåt", "Neka"),
+            Ask::Login { .. } => ("Logga in", "Nej"),
             Ask::ClearStorage(_) => ("Rensa", "Avbryt"),
         }
     }
@@ -1967,6 +2003,54 @@ mod tests {
                     .unwrap_or_else(|| panic!("{width}: {:?} is no wording", shown[0]));
                 assert!(at >= least, "{width}: wording {at}");
                 assert_eq!(shown[1..], ["Tillåt", "Neka"]);
+            }
+        }
+    }
+
+    /// SPEC-G.2.1, SPEC-G.2.7: with nobody logged in the question says
+    /// that a site asks who the user is, in every wording, and its two
+    /// answers are to log in and no: a no can be given without an
+    /// identity. The two longest name the site and say that nobody is
+    /// logged in; when the publisher is not confirmed, every wording
+    /// says so; and the dialog shows the longest wording that fits.
+    #[test]
+    fn spec_g_2_1_with_nobody_logged_in_the_answers_are_login_and_no() {
+        let mut text = TextEngine::new();
+        let styles = Styles::register(&mut text);
+        for unconfirmed in [false, true] {
+            let ask = Ask::Login {
+                host: "spel.example",
+                unconfirmed,
+            };
+            let wordings = ask.wordings();
+            assert_eq!(wordings.len(), 4);
+            assert_eq!(ask.answers(), ("Logga in", "Nej"));
+            for w in &wordings[..2] {
+                assert!(
+                    w.contains("spel.example") && w.contains("inte inloggad"),
+                    "{w}"
+                );
+            }
+            for w in &wordings {
+                let lower = w.to_lowercase();
+                assert!(lower.contains("vem du är"), "{w}");
+                assert_eq!(lower.contains("bekräftad"), unconfirmed, "{w}");
+            }
+            let widths: Vec<f32> = wordings
+                .iter()
+                .map(|w| text.measure(styles.ui, 0.0, w).unwrap().w)
+                .collect();
+            assert!(widths.windows(2).all(|p| p[0] > p[1]), "{widths:?}");
+            for (width, least) in [(1280.0, 0), (480.0, 2)] {
+                let (list, w, h) = draw_dialog(&mut text, &styles, &ask, width);
+                assert_eq!((w, h), (width, DIALOG_H));
+                let shown = drawn_texts(&list);
+                let at = wordings
+                    .iter()
+                    .position(|w| *w == shown[0])
+                    .unwrap_or_else(|| panic!("{width}: {:?} is no wording", shown[0]));
+                assert!(at >= least, "{width}: wording {at}");
+                assert_eq!(shown[1..], ["Logga in", "Nej"]);
             }
         }
     }

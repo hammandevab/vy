@@ -4,6 +4,10 @@
 //! A text file, one decision per line: `origin TAB capability TAB allow|deny`.
 //! Only names 1.0 defines are kept (SPEC-8.2.1); a line that does not
 //! parse is dropped on load, never guessed at.
+//!
+//! The answer about `identity` is kept here too, and apart: a yes is
+//! for the account it was given for (SPEC-G.2.6), whose number is a
+//! fourth field of its line, and a yes without one is no answer.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,6 +18,8 @@ use vy_manifest::Grant;
 pub struct GrantStore {
     path: Option<PathBuf>,
     decisions: BTreeMap<(String, String), bool>,
+    /// The account each yes about `identity` was given for, by scope.
+    identity_for: BTreeMap<String, [u8; 16]>,
 }
 
 impl GrantStore {
@@ -26,7 +32,7 @@ impl GrantStore {
     pub fn open(path: &Path) -> Self {
         let mut store = Self {
             path: Some(path.to_path_buf()),
-            decisions: BTreeMap::new(),
+            ..Self::default()
         };
         if let Ok(text) = std::fs::read_to_string(path) {
             store.load(&text);
@@ -42,6 +48,7 @@ impl GrantStore {
             else {
                 continue;
             };
+            let account = parts.next();
             if parts.next().is_some() || vy_abi::cap::id_any(cap).is_none() {
                 continue;
             }
@@ -50,6 +57,15 @@ impl GrantStore {
                 "deny" => false,
                 _ => continue,
             };
+            // The account is the fourth field of a yes about identity
+            // and of no other line.
+            match (cap == IDENTITY && allow, account.map(account_of)) {
+                (true, Some(Some(account))) => {
+                    self.identity_for.insert(origin.to_string(), account);
+                }
+                (false, None) => {}
+                _ => continue,
+            }
             self.decisions
                 .insert((origin.to_string(), cap.to_string()), allow);
         }
@@ -66,6 +82,12 @@ impl GrantStore {
             text.push_str(cap);
             text.push('\t');
             text.push_str(if *allow { "allow" } else { "deny" });
+            if let Some(account) = self.identity_for.get(origin).filter(|_| cap == IDENTITY) {
+                text.push('\t');
+                for byte in account {
+                    text.push_str(&format!("{byte:02x}"));
+                }
+            }
             text.push('\n');
         }
         if let Some(dir) = path.parent() {
@@ -92,18 +114,50 @@ impl GrantStore {
     }
 
     /// The user's answer to whether pages of `scope` may know who they
-    /// are (SPEC-G.2.1), if they have given one. Kept with the other
-    /// decisions and apart from them: it is the answer to a question a
-    /// page's request raised, never something [`GrantStore::resolve`]
-    /// gives a page at its load.
-    pub fn identity(&self, scope: &str) -> Option<bool> {
-        self.decision(scope, IDENTITY)
+    /// are (SPEC-G.2.1), if they have given one that holds for whoever
+    /// is logged in now, `account`. A no is anybody's: it can be given
+    /// with nobody logged in, and holds whoever is. A yes is for the
+    /// account it was given for and for no other (SPEC-G.2.6). Kept with
+    /// the other decisions and apart from them: it is the answer to a
+    /// question, never something [`GrantStore::resolve`] gives a page at
+    /// its load.
+    pub fn identity(&self, scope: &str, account: Option<&[u8; 16]>) -> Option<bool> {
+        match self.decision(scope, IDENTITY)? {
+            false => Some(false),
+            true => (account.is_some() && self.identity_for.get(scope) == account).then_some(true),
+        }
     }
 
-    /// Keep the user's answer about identity for `scope`.
-    pub fn set_identity(&mut self, scope: &str, allow: bool) {
+    /// Keep the user's answer about identity for `scope`: a yes for the
+    /// account logged in, or a no.
+    pub fn set_identity(&mut self, scope: &str, yes_for: Option<[u8; 16]>) {
         self.decisions
-            .insert((scope.to_string(), IDENTITY.to_string()), allow);
+            .insert((scope.to_string(), IDENTITY.to_string()), yes_for.is_some());
+        match yes_for {
+            Some(account) => self.identity_for.insert(scope.to_string(), account),
+            None => self.identity_for.remove(scope),
+        };
+        self.save();
+    }
+
+    /// Forget the answer about identity for `scope`: its pages are
+    /// asked about as the first time (SPEC-G.2.6).
+    pub fn forget_identity(&mut self, scope: &str) {
+        self.decisions
+            .remove(&(scope.to_string(), IDENTITY.to_string()));
+        self.identity_for.remove(scope);
+        self.save();
+    }
+
+    /// Forget every yes about identity, as when the user logs out of
+    /// the client (SPEC-G.2.6). A no stays: it was never about who.
+    pub fn forget_identity_yeses(&mut self) {
+        if self.identity_for.is_empty() {
+            return;
+        }
+        self.decisions
+            .retain(|(_, cap), allow| !(cap == IDENTITY && *allow));
+        self.identity_for.clear();
         self.save();
     }
 
@@ -152,6 +206,19 @@ impl GrantStore {
 /// The capability a page asks for to be told who the user is
 /// (SPEC-8.2.5).
 pub const IDENTITY: &str = "identity";
+
+/// An account's number from the 32 hexadecimal digits of a line.
+fn account_of(text: &str) -> Option<[u8; 16]> {
+    let digits = text.as_bytes();
+    if digits.len() != 32 || !digits.iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    let mut account = [0u8; 16];
+    for (byte, pair) in account.iter_mut().zip(text.as_bytes().chunks(2)) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(account)
+}
 
 /// Where the answers about a page SPEC-7.4.7 covers are kept: its origin
 /// and the key its origin serves, which DNS does not confirm. Another
@@ -208,19 +275,54 @@ mod tests {
         );
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("identity"), "{text}");
-        assert_eq!(store.identity("vy://a.example"), None, "nobody was asked");
+        let (ada, bo) = ([0xAD; 16], [0xB0; 16]);
+        assert_eq!(
+            store.identity("vy://a.example", Some(&ada)),
+            None,
+            "nobody was asked"
+        );
 
-        // The answer to the question a request raised is kept, for the
-        // origin it was given for, and is still nothing at a load.
-        store.set_identity("vy://a.example", true);
-        store.set_identity("vy://b.example", false);
-        let again = GrantStore::open(&path);
-        assert_eq!(again.identity("vy://a.example"), Some(true));
-        assert_eq!(again.identity("vy://b.example"), Some(false));
-        assert_eq!(again.identity("vy://c.example"), None);
+        // The answer to the question is kept, for the origin it was
+        // given for, and is still nothing at a load. A yes is for the
+        // account it was given for (SPEC-G.2.6): another account in the
+        // client, or nobody, has no yes. A no is anybody's.
+        store.set_identity("vy://a.example", Some(ada));
+        store.set_identity("vy://b.example", None);
+        let mut again = GrantStore::open(&path);
+        assert_eq!(again.identity("vy://a.example", Some(&ada)), Some(true));
+        assert_eq!(again.identity("vy://a.example", Some(&bo)), None);
+        assert_eq!(again.identity("vy://a.example", None), None);
+        for who in [Some(&ada), Some(&bo), None] {
+            assert_eq!(again.identity("vy://b.example", who), Some(false));
+            assert_eq!(again.identity("vy://c.example", who), None);
+        }
         assert_eq!(
             at_load(&again),
             [("clipboard", true, false), ("identity", false, false)]
+        );
+        // A yes whose line names no account, as somebody might write
+        // one by hand, is no answer.
+        let text = std::fs::read_to_string(&path).unwrap();
+        let hand = format!("{text}vy://d.example\tidentity\tallow\n");
+        std::fs::write(&path, hand).unwrap();
+        assert_eq!(
+            GrantStore::open(&path).identity("vy://d.example", Some(&ada)),
+            None
+        );
+        // Logging out forgets every yes and no no; taking an answer
+        // back forgets that one.
+        again.set_identity("vy://e.example", Some(ada));
+        again.forget_identity_yeses();
+        again.forget_identity("vy://c.example");
+        let third = GrantStore::open(&path);
+        assert_eq!(third.identity("vy://a.example", Some(&ada)), None);
+        assert_eq!(third.identity("vy://e.example", Some(&ada)), None);
+        assert_eq!(third.identity("vy://b.example", Some(&ada)), Some(false));
+        let mut third = third;
+        third.forget_identity("vy://b.example");
+        assert_eq!(
+            GrantStore::open(&path).identity("vy://b.example", None),
+            None
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
