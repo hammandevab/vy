@@ -46,6 +46,11 @@ En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilag
 `spec:`-commit som ändrar statusraden i `SPEC.md`. **Ingen klient släpps före det**
 (`release.yml` vägrar när statusraden säger "under arbete").
 
+ABI 1.4 (SPEC bilaga G: identitet, en import, en event-typ och capabilityn `identity`) är under
+arbete: bilagan får ändras tills den fryses, `docs/ABI-1.4.md` följer `vy-abi` utan att vara låst,
+och klienten med fönster svarar nej på `id_sign` tills frågan och inloggningen är byggda
+(`docs/identitet/README.md`).
+
 ## Sex principer (SPEC §2) – när två kolliderar vinner den som står högre
 
 1. Maskinen är den primära författaren. Ett kanoniskt sätt att göra varje sak. Inga alias.
@@ -127,6 +132,7 @@ modules/hello        referensmodul 0 – text och en rektangel
 modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt genom vy-dev
 modules/widgets      referenssida 12 – alla komponenter i vy_sdk::ui
 modules/sprites      referenssida 13 – dl_sprite (ABI 1.1): ett ark i delar, speglat och skalat
+modules/intyg        referenssida 14 – id_sign (ABI 1.4): en sida som ber klienten intyga vem användaren är
 modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite,hopp3d,tassar,arena}  exempelsidorna (docs/EXEMPEL.md)
 modules/arena/{rules,room}  Arenas regler utan tick och dess regelmodul för servern (target/rooms/arena.wasm)
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
