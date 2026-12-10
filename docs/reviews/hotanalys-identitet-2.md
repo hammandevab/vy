@@ -13,7 +13,10 @@ klientens egen yta, och tråden som håller nyckeln. Vad som ändå inte är pr�
 
 Den första halvan granskades av en agent som inte skrev den (`docs/reviews/0068-vy-id-2.md`).
 Granskningen fann att tre punkter här lovade mer än koden höll (5, 8 och 10) och att två hot
-saknades (13 och 14). Bilagan och koden ändrades efter det, och den här sidan säger hur det är nu.
+saknades (13 och 14). Den andra halvan granskades sedan av en annan (`docs/reviews/0069-vy-id-2b.md`),
+som fann att punkt 1, 6 och 8 fortfarande lovade för mycket och att tre hot till saknades (15–17).
+Bilagan och koden ändrades efter båda, och den här sidan säger hur det är nu. En sak är inte
+rättad än och står sist: frågan och rutan ligger över sidans yta, inte i klientens egen rad.
 
 ## Vad
 
@@ -62,6 +65,13 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     frågan så att den ser ut som en text användaren har godkänt.
 14. **En annan sida på samma värd:** ett ja gäller en origin, och på en värd kan det ligga sidor
     av flera utgivare.
+15. **En sajt som gör sig till ID-tjänst:** användaren skriver namn och lösenord mot den tjänst
+    som står i rutan. En tjänst får aldrig lösenordet, men den väljer salt och kostnad och får en
+    signatur gjord med nyckeln som lösenordet gav: nog för att pröva lösenord mot i lugn och ro.
+16. **En sida som ritar klientens fråga:** den gula raden och rutan ligger över sidans övre del.
+    När de inte visas ritar sidan där.
+17. **En sajt med ett långt namn:** `bank.example.<femtio tecken>.annan.test` visas från början,
+    och slutet, som säger vems sajten är, klipps.
 
 ## Hur begränsas det
 
@@ -99,15 +109,16 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    en sida som laddar om sig själv får en ny kvot, men före ett ja kostar varje fråga ändå ett
    nytt tryck, och efter ett ja kostar en begäran klienten en signatur och sidan en laddning.
 6. Lösenordet skrivs aldrig i en sidas yta (SPEC-G.2.5): inloggningen sker i en ruta som
-   klienten lägger över sidan, ogenomskinlig, och som öppnas från knappen "Vy-ID" bredvid
-   adressfältet – en plats ingen sida kan rita på. Medan ett av rutans fält har tangenterna når
-   ingen tangent och ingen text sidan, lösenordet visas som en punkt per tecken, går inte att
-   kopiera ut, och skrivs över i minnet när det lämnas vidare eller rutan stängs (SPEC-9.5.5).
-   En sida har ingen import som tar emot ett lösenord. Mot en sida som ändå ritar en falsk ruta
-   i sin egen yta hjälper bara att användaren vet var den riktiga sitter: rutan säger
-   "Lösenordet skrivs bara här, aldrig i en sida", men det kan en falsk ruta också skriva. Det
-   som inte går att förfalska är knappen i klientens rad. Det här är den svagaste punkten, och
-   den delas med varje inloggning som sker med lösenord.
+   klienten lägger över sidan, ogenomskinlig. Medan rutan är öppen går ingen tangent, ingen text
+   och inget tryck till någon sida, vilket fält som än har tangenterna, och släppet av en tangent
+   som trycktes där går inte heller dit när rutan har stängts. Lösenordet visas som en punkt per
+   tecken, går inte att kopiera ut, ligger i ett enda block som aldrig växer och skrivs över när
+   ett tecken tas bort, när det lämnas vidare och när rutan stängs (SPEC-9.5.5). Inmatningsmetoden
+   är av i det fältet. En sida har ingen import som tar emot ett lösenord. Rutan står på samma
+   plats och är lika stor vem som än är inloggad, och flyttar sig inte när en fråga kommer eller
+   går. Det som återstår är punkt 16: en sida kan rita en falsk ruta i sin egen yta, och den
+   riktiga ligger också över sidans yta. Det enda som inte går att förfalska är klientens rad.
+   Det här är den svagaste punkten, och den delas med varje inloggning som sker med lösenord.
 7. Nyckeln finns bara i den process som har fönstret (SPEC-G.2.5), och där i en enda tråd
    (`vy_id::wallet`, som `vy-shell` startar): resten av klienten ber den tråden om ett intyg och får veta vem
    som är inloggad, aldrig nyckeln. Körmiljön, som kör sidan, har ingen nyckel och gör inga
@@ -119,7 +130,9 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    flikprocess kan som mest få intyg för sin egen sidas origin, och bara om användaren redan
    sagt ja till den sajten. Identitetens fil (SPEC-9.5.5) kan den inte läsa där sandlådan är hel
    (SPEC-9.1.3); där klienten säger "sandlåda: delvis" är filen lika utsatt som användarens
-   andra filer.
+   andra filer. Fönstrets process räknar själv sidans begäranden, 30 i minuten, så att en
+   övertagen flikprocess inte kan fråga utan gräns, och plånboken lämnar en tjänst som inte
+   svarar i fred en minut i stället för att försöka vid varje begäran.
 8. En sida som inte har fått ett ja ser detsamma från den som har ett Vy-ID och den som inte
    har det. Utan tryck `E_GESTURE`, med tryck ett nummer. Båda får en fråga, och båda kan svara
    nej: den utan identitet får välja mellan att logga in och att säga nej. Ett nej ger `E_DENIED`
@@ -128,7 +141,8 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    är inget svar: frågan står kvar. Det enda svar som inte sparas är det klienten ger när den
    inte fick fråga (punkt 5), och det beror inte på vem användaren är. Hur länge svaret dröjer
    ser sidan, och den som först loggar in dröjer längre; det säger inte mer än att användaren
-   dröjde. Först granskningen visade att det förra sättet (bara den med identitet kunde ge ett
+   dröjde. Den som loggar ut medan frågan står ger sidan ingenting: frågan blir frågan om att
+   logga in. Rutan är lika stor för alla, så sidan ser inget på var pekaren lämnar dess yta. Först granskningen visade att det förra sättet (bara den med identitet kunde ge ett
    nej som sparades) avslöjade just det som användaren tackade nej till att säga.
 9. Frågan kopieras en gång, högst 1 024 byte, och debiteras frame-budgeten som annat värdarbete.
    Svaret läggs i modulens minne genom `vy_alloc` som texten i `TEXT_INPUT`; en pekare som inte
@@ -161,7 +175,19 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 14. Ett ja gäller origin: värd och port (SPEC-9.5.1), som lagring och nät. Alla sidor på en värd
     delar det, och frågan nämner värden, inte sidan. Sajtens server ser ändå bara origin och kan
     inte skilja sidorna åt. Den som lägger sidor av flera utgivare på en värd låter dem dela allt
-    som är per origin; en utgivare som vill ha sitt eget har sin egen värd.
+    som är per origin; en utgivare som vill ha sitt eget har sin egen värd. Varje öppen flik med
+    samma origin får veta när svaret ändras, och visar det.
+15. Rutan fyller bara i den ID-tjänst användaren själv har valt: den som klienten startades för,
+    annars den förra inloggningens. Aldrig värden för sidan som visas. Den som själv skriver en
+    främmande tjänsts namn litar på den tjänsten; det kan klienten inte hindra. Kostnaden en
+    tjänst kan begära har ett tak i klienten (steg 1).
+16. Inte rättat än. Frågan går inte att besvara med trycket som fick fram den, och rutan tar
+    inga tangenter från en sida, men platsen de står på är sidans när de inte visas. Nästa
+    ändring flyttar frågan in i klientens rad och hänger rutan i knappen "Vy-ID", så att
+    SPEC-G.2.5 håller som den lyder.
+17. Frågan nämner sajten med slutet av dess namn när namnet är långt, i varje formulering utom
+    den för ett fönster som är för smalt för något annat. Adressfältet visar ännu början av en
+    lång adress; det ändras med punkt 16.
 
 ## Test som bevisar begränsningen
 
@@ -178,25 +204,38 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 5 | `review_0068_a_press_is_good_for_one_question`, `review_0068_a_key_the_page_never_got_is_no_press` | `vy-runtime` |
 | 5 | `spec_g_2_2_thirty_requests_a_minute`; `review_0068_thirty_ids_a_minute_are_the_instances` (en ny instans börjar om) | `vy-runtime`, `vy-cli` |
 | 5 | `spec_g_2_8_a_case_says_who_the_user_is` (efter ett nej: `E_DENIED`, också i en ny instans) | `vy-cli` |
-| 1, 5 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (ingen fråga vid laddning; frågan går inte att besvara med trycket som fick fram den; svaret gäller origin) | `vy-shell` |
+| 1, 5 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (ingen fråga vid laddning; frågan går inte att besvara med trycket som fick fram den; svaret gäller origin) | `vy-cli` |
 | 1 | `spec_g_2_1_the_question_says_who_asks_and_what_is_told` (varje formulering säger namn, konto och tjänst) | `vy-shell` |
-| 1 | `spec_g_2_6_taken_back_at_the_badge_and_by_logging_out`, `review_0068_the_identity_badge_never_says_granted` (märket ger inget självt; utloggning glömmer varje ja) | `vy-shell` |
+| 1 | `spec_g_2_6_taken_back_at_the_badge_and_by_logging_out`, `review_0068_the_identity_badge_never_says_granted` (märket ger inget självt; utloggning glömmer varje ja) | `vy-cli` |
 | 1 | `spec_g_2_1_identity_is_not_granted_or_asked_at_load` (ett ja är kontots: ett annat konto har inget) | `vy-shell` |
-| 5 | `spec_g_2_5_nothing_is_asked_while_another_question_waits` | `vy-shell` |
-| 5, 8 | `spec_g_2_1_a_no_is_anybodys_and_a_login_is_not_a_yes` (nej utan identitet sparas; att stänga inloggningen är inget svar; frågan efter inloggningen kan inte besvaras direkt) | `vy-shell` |
+| 5 | `spec_g_2_5_nothing_is_asked_while_another_question_waits` | `vy-cli` |
+| 5, 8 | `spec_g_2_1_a_no_is_anybodys_and_a_login_is_not_a_yes` (nej utan identitet sparas; att stänga inloggningen är inget svar; frågan efter inloggningen kan inte besvaras direkt) | `vy-cli` |
 | 8 | `spec_g_2_1_with_nobody_logged_in_the_answers_are_login_and_no` | `vy-shell` |
-| 6 | `spec_g_2_5_what_is_typed_in_the_panel_never_reaches_a_page`, `spec_g_2_5_the_login_form_keeps_the_password_to_itself`, `a_password_is_only_counted` | `vy-shell` |
+| 6 | `spec_g_2_5_what_is_typed_in_the_panel_never_reaches_a_page` (medan rutan är öppen: ingen tangent, ingen text, inget tryck) | `vy-cli` |
+| 6 | `spec_g_2_5_the_login_form_keeps_the_password_to_itself`, `a_password_is_only_counted` | `vy-shell` |
 | 6 | `spec_g_2_5_the_account_button_and_the_panel_are_the_shells` (rutan är ogenomskinlig och ritar bara punkter av lösenordet) | `vy-shell` |
+| 6 | `review_0069_nothing_typed_reaches_a_page_while_the_login_form_is_open`, `review_0069_a_press_in_the_page_does_not_leave_the_form_open_and_deaf`, `review_0069_a_key_let_up_after_the_form_closed_is_not_the_pages` | `vy-cli` |
+| 6 | `review_0069_a_password_typed_key_by_key_is_written_over`, `review_0069_a_password_handed_over_is_written_over` | `vy-shell` |
+| 8 | `review_0069_the_panel_tells_a_page_nothing_of_who_is_logged_in` | `vy-cli` |
+| 1, 14 | `review_0069_every_tab_of_the_origin_is_told_and_shows_what_it_has`, `review_0069_the_badge_asks_and_its_question_is_armed`, `review_0069_a_login_from_the_badge_over_a_no_is_followed_by_the_question` | `vy-cli` |
+| 1 | `review_0069_a_file_of_answers_written_by_hand_gives_nothing_it_should_not` | `vy-cli` |
+| 5 | `review_0069_no_question_outlives_the_page_that_asked` | `vy-cli` |
+| 9 | `review_0069_a_renewal_the_service_refuses_is_not_the_users_no` (`E_NET`, inte användarens nej) | `vy-id` |
+| 15 | `review_0069_the_login_form_names_no_service_the_user_did_not_choose` | `vy-cli` |
+| 16 | `review_0069_where_the_question_stands_is_not_the_pages_to_paint` (**rött, ignorerat**: inte rättat än) | `vy-cli` |
+| 17 | `review_0069_the_question_says_who_asks_whatever_the_length_of_its_name`, `spec_g_2_1_a_long_name_is_named_by_its_end` | `vy-cli`, `vy-shell` |
 | 7 | `spec_g_2_5_the_runtime_asks_and_never_signs` | `vy-runtime` |
-| 5, 7 | `spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press` (förfalskad begäran utan tryck, efter en Tab, efter en påhittad tangent, på ett använt tryck, från fel flik, utan fokus, för en sida som inte begär `identity`) | `vy-shell` |
-| 7 | `spec_g_2_5_the_wallet_holds_the_identity_and_says_only_who` | `vy-shell` |
-| 2 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (intyget håller för den origin skalet hämtade sidan från och ingen annan) | `vy-shell` |
+| 5, 7 | `spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press` (förfalskad begäran utan tryck, efter en Tab, efter en påhittad tangent, på ett använt tryck, från fel flik, utan fokus, för en sida som inte begär `identity`) | `vy-cli` |
+| 7 | `spec_g_2_5_the_wallet_holds_the_identity_and_says_only_who`, `review_0069_the_thread_says_nothing_of_the_key_or_the_password` | `vy-id` |
+| 7 | `review_0069_a_tab_process_gets_nothing_by_asking_twice_or_leaving` | `vy-cli` |
+| 7 | `review_0069_a_service_that_is_away_is_not_asked_at_every_request`, `review_0069_a_file_that_is_no_identity_is_not_written_over_by_a_login` | `vy-id` |
+| 2 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (intyget håller för den origin skalet hämtade sidan från och ingen annan) | `vy-cli` |
 | 8 | `review_0068_a_no_tells_the_page_nothing_about_the_user`, `spec_g_2_8_a_case_says_who_the_user_is` (ingen identitet och ett nej ger samma svar, också efteråt) | `vy-cli` |
 | 9 | `spec_g_2_3_each_request_has_one_answer` (`vy_alloc` ger 0, en plats utanför minnet eller ett negativt tal: `E_OOM`) | `vy-runtime` |
 | 9 | `review_0068_no_new_request_while_an_answer_is_on_its_way`, `review_0068_a_request_made_in_an_answer_is_answered_before_the_next_event` | `vy-runtime`, `vy-cli` |
 | 9 | `spec_g_2_2_id_sign_is_tried_in_order` (0 byte, 1 025 byte, utanför minnet: `E_ARG`) | `vy-runtime` |
 | 10 | `spec_8_2_5_identity_needs_abi_1_4_and_a_question` (`unconfirmed_grants`: fråga, aldrig mer) | `vy-manifest` |
-| 10 | `spec_g_2_7_an_unconfirmed_publisher_is_said_in_the_question` (frågan säger det; svaret gäller origin och nyckel; annan begränsning ger ingenting) | `vy-shell` |
+| 10 | `spec_g_2_7_an_unconfirmed_publisher_is_said_in_the_question` (frågan säger det; svaret gäller origin och nyckel; annan begränsning ger ingenting) | `vy-cli` |
 | 10 | `spec_7_4_7_an_unconfirmed_page_may_be_asked_who_the_user_is` | `vy-proto` |
 | 11 | `spec_g_2_4_what_an_assertion_says` (läser, prövar inget, och säger ingenting om byte i annan form) | `vy-sdk` |
 | 11 | `review_0068_said_reads_no_name_an_account_cannot_have`, `review_0068_said_takes_any_bytes` | `vy-sdk` |
@@ -204,15 +243,24 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 12 | `spec_g_2_8_a_case_names_an_identity`, `spec_g_2_4_an_assertion_is_these_bytes` (`told` ger samma identitet som delarna) | `vy-cli`, `vy-id` |
 | 12 | `review_0068_a_case_names_an_origin_a_client_would_sign_for`, `review_0068_an_origin_has_one_spelling` | `vy-cli`, `vy-id` |
 | 13 | `review_0068_what_a_page_has_signed_is_an_assertion_whatever_it_asks` (ingen fråga ger en signatur som gäller som något annat) | `vy-id` |
-| 14 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (en annan flik med samma origin har samma ja) | `vy-shell` |
+| 14 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (en annan flik med samma origin har samma ja) | `vy-cli` |
+
+Testerna av klientens beslut ligger i `vy-cli` (`identity_tests.rs`, `review_0069.rs`) och kör
+`vy-shell` utifrån: skalet ligger nära sitt tak i SPEC-12.3.1.
 
 Konformansfallen `intyg-800x600@1-ja`, `-nej`, `-nej-igen`, `-ingen` och `intyg-400x700@2-ja` kör
 hela vägen i den huvudlösa klienten: tryck, fråga, svar, bild.
 
 ## Inte prövat
 
+- **Frågan och rutan ligger över sidans yta** (punkt 16, granskning 0069 fynd 10). Det röda
+  testet är ignorerat tills frågan har flyttat in i klientens rad. Bilaga G ska inte frysas före
+  det.
 - **En falsk inloggningsruta som en sida ritar** (punkt 6). Inget test kan visa att en användare
   inte låter sig luras; det enda som skiljer den riktiga rutan är var den öppnas ifrån.
+- **Ett ja sparas med kontots nummer, inte med tjänsten.** Två tjänster kan ge samma nummer. Det
+  nås bara om identitetsfilen byts medan klienten är stängd, och sajtens server godtar ändå bara
+  de tjänster den litar på.
 - **Rutan i ett riktigt fönster.** Testerna kör klientens modell utan fönster: samma kod som
   fönstret anropar, men ingen har tryckt på en riktig tangent i den. Ägaren är den första.
 - **Rutan och frågan för den som använder skärmläsare.** Klientens tillgänglighetsträd har

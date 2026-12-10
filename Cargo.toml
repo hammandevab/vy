@@ -157,8 +157,8 @@ strip = true
 # signatures are ed25519-dalek, which stay at opt-level 3), vy-proto
 # (addresses, the fetch and its caches, around the HTTPS stack above) and
 # vy-manifest (a manifest is read and checked once for a page; its hash and
-# its signature are sha2 and ed25519-dalek): 54 784 bytes together, measured
-# in docs/notes/vy-id-2b.md.
+# its signature are sha2 and ed25519-dalek): 62 848 bytes together in CI's
+# build, measured in docs/notes/vy-id-2b.md.
 [profile.release.package]
 accesskit_atspi_common = { opt-level = "s" }
 accesskit_unix = { opt-level = "s" }
