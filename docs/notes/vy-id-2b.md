@@ -103,8 +103,9 @@ Inloggningen tog två av grindarna i SPEC-12.3.1 över taket, och båda upptäck
 grenen kördes:
 
 - **Kodbasen:** `crates/vy-shell` med `SPEC.md` och `CLAUDE.md` blev 400 403 tokens mot 400 000.
-  Plånboken flyttades till `vy_id::wallet` (den behöver inget av ett fönster). Efter det: 394 583,
-  alltså 5 417 kvar. Nästa sak som växer i skalet behöver en delning till; ljudet (`audio.rs`,
+  Plånboken flyttades till `vy_id::wallet` (den behöver inget av ett fönster), och skalets
+  identitetstester till `vy-cli`. Efter det och rättningarna efter granskning 0069: 389 290,
+  alltså 10 710 kvar. Nästa större sak i skalet behöver en delning till; ljudet (`audio.rs`,
   `pace.rs`) är den naturliga.
 - **Binären:** Linux-klienten blev 25 018 120 byte i CI mot 25 000 000 (24 785 928 före
   fönsterhalvan). Tre av klientens egna crates som ingen frame kör byggs nu för storlek, som
@@ -118,6 +119,21 @@ grenen kördes:
   | `vy-id` för storlek | 24 991 368 | −18 688 |
   | och `vy-proto` | 24 967 304 | −42 752 |
   | och `vy-manifest` | 24 955 272 | −54 784 |
+
+  **Tiden, före och efter** (granskning 0069 bad om den före merge). `vy-cli bench` på samma
+  maskin i samma session, 100 körningar per rad, bygget före `c168b27` mot grenens huvud:
+
+  | Rad | Före (P50) | Efter (P50) | Budget |
+  | --- | --- | --- | --- |
+  | flikprocess: start, laddning, första display list (hello) | 14,69 ms | 15,06 och 14,80 ms | 150 ms |
+  | Enter till första bild (hello, lokal fil) | 29,33 ms | 29,11 och 28,81 ms | 100 ms |
+  | Enter till första bild (text, lokal fil) | 39,27 ms | 39,19 och 39,28 ms | 100 ms |
+  | pekarhändelse till pixel (dashboard) | 2,75 ms | 2,73 ms | 16 ms |
+
+  Det är raderna där `vy-manifest` och `vy-proto` är med, och ingen har flyttat sig. Hela
+  jämförelsen flaggade två av 27 kompileringsrader (`document` 30,22 till 33,71 ms, `form` 42,16
+  till 45,78), som inte rör de tre crates. Mätta om tre gånger var gav de 30,51 till 32,09 och
+  41,57 till 43,24, utan anmärkning: brus på den här maskinen.
 
   Prövat och inte använt: `arboard` (binären blev större, 24 996 616 med `vy-id`) och `glow`
   (−3 968, och den ligger i GL-vägen). Det tunga i en inloggning, lösenordets nyckel (argon2) och
