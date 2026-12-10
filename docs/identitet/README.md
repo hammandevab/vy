@@ -24,8 +24,9 @@ Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilag
 ## I klienten
 
 - **Knappen "Vy-ID"** står till höger om adressfältet. Den säger "logga in" eller vem som är
-  inloggad. Ett klick öppnar en ruta över sidan: ID-tjänst, namn, lösenord, "Logga in" och
-  "Skapa konto"; eller vem du är och "Logga ut".
+  inloggad. Ett klick öppnar inloggningen överst i fönstret, där flikarna och adressen annars
+  står: ID-tjänst, namn, lösenord, "Logga in" och "Skapa konto"; eller vem du är och
+  "Logga ut".
 - **När en sida frågar vem du är** blir klientens egen rad, den där adressen står, gul och ställer
   frågan. Där kan ingen sida rita, och där står allt Vy frågar dig: en fråga som står någon
   annanstans är inte Vys. Frågan säger vilken sajt som frågar. Ett namn som är för långt visas med sitt slut, från en punkt i

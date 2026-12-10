@@ -64,7 +64,8 @@ beslut, som står sist.
    (`spec_11_3_8_a_click_where_the_pointer_stood_is_no_yes`). Undantaget är en fråga som följer
    på ett svar: den som har svarat "Logga in" och sedan får frågan om sidan, eller svarar på
    två frågor i rad, har pekaren kvar på svaret och ska inte behöva flytta den
-   (`spec_8_2_3_capability_question_overlays_and_arms_late` höll emot den första versionen av
+   (`spec_8_2_3_a_capability_question_stands_in_the_row_and_arms_late`, som då hette
+   `..._overlays_and_arms_late`, höll emot den första versionen av
    regeln, som inte hade undantaget).
 2. **Ett långt namn kapades mitt i ett ord**, så att `xxxxstorbanken.test` blev
    "…storbanken.test". Nu kapas ett namn bara vid en punkt, och behåller minst sina två sista
