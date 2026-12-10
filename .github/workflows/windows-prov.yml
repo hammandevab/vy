@@ -109,10 +109,11 @@ jobs:
           target/release/vy-publish.exe pubkey --key "$key" --out stage/arena-sajt/dev.key.pub > /dev/null
           cp target/rooms/arena.wasm stage/arena-sajt/arena.room.wasm
           # Intyg (referenssida 14) på samma sajt: sidan där en inloggning
-          # prövas, mot servern som ID-tjänst.
+          # prövas, mot servern som ID-tjänst. Utan --origin: sidan ber
+          # inte om nät och talar inte med någon server, och ett intyg
+          # gäller den adress sidan hämtades från (SPEC-G.2.4).
           target/release/vy-publish.exe build --manifest conformance/manifests/intyg.json \
-            --module target/wasm/intyg.wasm --key "$key" --out stage/arena-sajt/intyg.vyp \
-            --origin "http://127.0.0.1:$port"
+            --module target/wasm/intyg.wasm --key "$key" --out stage/arena-sajt/intyg.vyp
           printf '%s\r\n' "$port" > stage/arena-sajt/port.txt
           rm -f "$key"
           cp target/release/vy-shell.exe target/release/vy-serve.exe stage/
