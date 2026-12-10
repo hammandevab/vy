@@ -47,3 +47,78 @@ till något lösenord, och de är inte nya.
 - GL-vägen i fönstret: frågan ritas i klientens egen bild, som resten av raden, och sidan under.
   Det är samma väg som adressraden tar, men den här ändringen är inte körd där.
 - Skärmläsare når inte frågan.
+
+## Efter granskning 0070
+
+Granskningen (`docs/reviews/0070-fragan-i-raden.md`) fann tio saker. Nio är rättade här, och
+granskarens röda tester för dem är gröna och inte längre ignorerade. Den tionde (fynd 9) är ett
+beslut, som står sist.
+
+1. **En fråga som väntat gömd gick att besvara i samma ögonblick som den syntes.** Två klick på
+   knappen "Vy-ID" kunde ge sidan identiteten. Nu räknas tiden från att frågan syns: varje gång
+   den kommer tillbaka från bakom adressfältet räknas den som ny, och ett ja gäller först efter
+   0,7 s i sikte (`watch_row`). Granskaren föreslog också att svaren inte ska stå över något
+   som går att klicka på. Raden har inget sådant ställe, så regeln blev en annan: ett ja räknas
+   inte medan pekaren står kvar där den stod när frågan kom fram. Ett andra klick på knappen
+   "Vy-ID", som frågan har lagt sig över, är därför aldrig ett ja, hur sent det än kommer
+   (`spec_11_3_8_a_click_where_the_pointer_stood_is_no_yes`).
+2. **Ett långt namn kapades mitt i ett ord**, så att `xxxxstorbanken.test` blev
+   "…storbanken.test". Nu kapas ett namn bara vid en punkt, och behåller minst sina två sista
+   led: `….annan.test`. Ett led som ensamt är för långt visas med sin början:
+   `xxxxxxxxxx….test` (`host_tail`). Adressfältet följer samma regel.
+3. **Adressfältet visade bara början av en lång adress när man skrev i det.** Nu följer fältet
+   markören, så Ctrl+L visar slutet av adressen.
+4. **Under 480 punkters bredd kapades frågan.** Raden har inte plats för frågan där. Fönstret är
+   därför aldrig smalare än 480 punkter (det var 320), och vid 480 får båda raderna plats hela,
+   också för det längsta kontonamnet: då säger andra raden "Namn, kontonummer, ID-tjänst." utan
+   själva namnet.
+5. **En sidas märken tog adressens plats.** Nu får adressen först den plats den behöver för att
+   säga vems sajten är. Märken som inte ryms viks ihop till ett antal ("+3"), och knappen
+   "Vy-ID: namn" krymper till "Vy-ID". Märkena klienten alltid visar (låst mus, ljud,
+   otillgänglig, begränsat läge) viker inte.
+6. **Rutan flyttade sig 40 punkter** när sökfältet var öppet och en fråga kom. Nu hänger rutan
+   alltid på samma plats. Sökfältet stängs när rutan öppnas, och rutan stängs när användaren
+   börjar söka (Ctrl+F), skriva en adress (Ctrl+L) eller öppna en ny flik (Ctrl+T): det som
+   skrivs hamnar alltid i ett fält som syns.
+7. **I ett smalt fönster kunde rutan stå öppen utan något tecken i raden.** Nu ger knappen inte
+   upp sin plats medan rutan är öppen.
+8. **Knappen kapade sin text medan den lyste.** Den är nu lika bred tänd som släckt.
+10. **Texterna.** SPEC-G.2.5 säger att frågan inte visas medan en adress skrivs och när ett ja
+    räknas. Den nya SPEC-11.3.8 har klientens mått: minsta fönster, hur ett långt namn visas, de
+    0,7 sekunderna. Guiden och provbyggets instruktioner säger inte längre att varje fråga nere
+    i sidan är falsk. Hotanalysen har tre nya punkter (17 till 19) och säger i punkt 5, 6 och 16
+    vad som faktiskt hålls.
+
+Smått ur granskningen: pekaren är en pil över frågan, inte ett textstreck. Kommentarerna i
+`chrome.rs` säger var frågan står.
+
+### Granskarens tester som ändrades
+
+Tre av granskarens tester utgick från något som fynden själva ändrade. Vart och ett säger i sin
+kommentar vad som ändrades:
+
+- `review_0070_the_question_is_whole_in_any_window` prövade bredderna 320 till 480. Beslutet
+  blev ett minsta fönster, och testet prövar nu från det (480 till 600).
+- Samma test och `review_0070_the_first_line_names_the_site_from_480_up` kände igen sajten på
+  namnets sista tolv tecken. Efter fynd 2 känner de igen den på en av formerna `host_tail` ger.
+- `review_0070_the_address_field_shows_the_host_before_the_path` väntade sig
+  `vy://…ample.attacker.test`, kapat mitt i ett led. Nu `vy://….attacker.test`.
+
+### Beslut
+
+- **Fynd 9: lösenordet ska skrivas i klientens egen yta.** Rutan ligger kvar över sidans övre
+  högra hörn i den här ändringen, och granskarens röda test står ignorerat. Nästa ändring
+  flyttar inloggningen upp i klientens rader, och i samma ändring flyttas frågorna om nät,
+  urklipp och lagring till raden, som granskaren föreslår: då står allt klienten frågar på ett
+  ställe, där ingen sida ritar. Bilaga G ska inte frysas före det.
+- **Minsta fönster 480 punkter** i stället för en fråga på fler rader. Raden är 44 punkter hög
+  och har två rader text. Ett fönster som systemet ändå gör smalare kapar raderna i slutet.
+- **"Neka" räknas genast**, som förut. Frågan står nu över klientens egna knappar, så ett klick
+  på väg mot "bakåt" i det ögonblick frågan kommer kan bli ett nej. Det tas tillbaka med märket
+  `identity`. Att låta också ett nej vänta 0,7 s är möjligt; jag har inte gjort det.
+
+### Provbygget
+
+`windows-prov` föll på `main` efter PR 21: Intyg byggdes med `--origin`, som `vy-publish` vägrar
+för en sida utan nät. Rättat i den här grenen (`d70faf0`) och kört för hand på grenen: hela
+arbetsflödet är grönt, också steget som kör `Prova Vy-ID.cmd` på GitHubs Windows-maskin.

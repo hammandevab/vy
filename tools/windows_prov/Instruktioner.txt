@@ -222,7 +222,8 @@ finns bara på din dator.
 2. Raden där adressen står blir gul: sidan vill veta vem du är, och du är
    inte inloggad. Välj "Logga in". ("Nej" går också: då får sidan ett nej
    och frågar inte mer.) Frågan står i Vys egen rad, där ingen sida kan
-   rita: en fråga som står nere i sidan är inte Vys.
+   rita: en fråga om vem du är som står nere i sidan är inte Vys.
+   "Tillåt" och "Logga in" räknas först när frågan har synts en stund.
 3. En ruta öppnas till höger, under raden. ID-tjänsten är redan ifylld
    (filen du startade valde den lilla servern åt dig). Skriv ett namn
    (3-20 tecken: små bokstäver a-z, siffror och _, med en bokstav först)
@@ -250,7 +251,9 @@ Det jag vill veta:
   egen rad, där ingen sida kan rita. Rutan ligger över sidans övre högra
   hörn: en sida skulle kunna rita något som liknar den, men inte den gula
   raden ovanför, och inte knappen "Vy-ID", som lyser blått när du själv
-  öppnar rutan därifrån. Säg gärna om det borde vara tydligare.
+  öppnar rutan därifrån. Jag kommer att flytta lösenordet upp i Vys egen
+  yta, så att det aldrig skrivs där en sida kan rita. Säg gärna vad du
+  tycker om rutan som den är.
 - Något som såg konstigt ut, eller hamnade fel i ett smalt fönster.
 
 Logga ut när du har provat klart. Kontot finns bara i mappen vy-id-konton
