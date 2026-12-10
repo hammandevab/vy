@@ -321,8 +321,7 @@ läser vad ett intyg säger – namn, kontonummer, tjänst – utan att pröva n
 namn medan servern svarar, fel för att avgöra något. `modules/intyg` är en hel sida som frågar och
 visar svaret, och i tester ställs teststödet in med `mock::with(|h| h.caps.identity = true)`.
 
-ABI 1.4 är under arbete: ingen släppt klient har den, och klienten med fönster svarar tills
-vidare nej på varje fråga (`docs/identitet/README.md`).
+ABI 1.4 är under arbete: ingen släppt klient har den (`docs/identitet/README.md`).
 
 ## 5. Determinism
 

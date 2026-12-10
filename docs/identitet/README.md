@@ -13,13 +13,32 @@ borta står i `docs/reviews/hotanalys-identitet.md`.
 | --- | --- | --- |
 | 1 | Konton, nycklar och ID-tjänsten på servern (`crates/vy-id`, `/_vy/id/` i `vy-serve`, `vy-cli id`) | **byggt** |
 | 2 | Att en sida får fråga vem du är (ABI 1.4, SPEC bilaga G): importen, SDK:t, manifestet, den huvudlösa klienten och referenssidan `modules/intyg` | **byggt, under arbete** (bilagan är inte fryst) |
-| 2 | Inloggningen i klienten med fönster, och frågan till dig i klientens egen yta | nästa |
+| 2 | Inloggningen i klienten med fönster, och frågan till dig i klientens egen yta | **byggt, under arbete** |
+| 2 | Att en sidas server prövar intyget, och att Arena vet vem en spelare är | nästa |
 | 3 | Säkrare inloggning än lösenord, till exempel BankID, och att godkänna en åtgärd i klientens egen ruta | senare |
 
 Steg 1 ändrar ingenting i klienten eller ABI:t. Steg 2 gör det, och är delat i två: först det en
 sida ser (`id_sign`, byggt och prövat utan fönster), sedan det du ser (inloggningen och frågan).
-Tills den andra halvan finns svarar klienten med fönster nej på varje fråga från en sida, och ingen
-klient släpps med ABI 1.4.
+Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilaga G.
+
+## I klienten
+
+- **Knappen "Vy-ID"** står till höger om adressfältet. Den säger "logga in" eller vem som är
+  inloggad. Ett klick öppnar en ruta över sidan: ID-tjänst, namn, lösenord, "Logga in" och
+  "Skapa konto"; eller vem du är och "Logga ut".
+- **När en sida frågar vem du är** och ingen är inloggad öppnas samma ruta. Loggar du in frågar
+  klienten sedan om just den sidan får veta det. Stänger du rutan får sidan ett nej, och det
+  sparas inte.
+- **Frågan** ligger under adressfältet, där en sida inte kan rita. Ett ja eller nej sparas för
+  sajten. `identity` i adressfältet visar att sidan har fått veta vem du är; ett klick på den tar
+  tillbaka det, och ett till ger det igen.
+- **Loggar du ut** tas `identity` tillbaka från varje sida och filen med din identitet skrivs över
+  och tas bort.
+- **Identiteten** ligger i filen `identity` i klientens datakatalog, läsbar bara för dig. Det är
+  samma fil som `vy-cli id --file` skriver. **Den som har filen är du**: lösenordet behövs inte
+  för att använda den.
+- **Lösenordet** skrivs bara i den här rutan. Det sparas aldrig, och ingen sida ser tangenterna
+  medan du skriver det.
 
 ## Tanken på en minut
 
@@ -235,8 +254,6 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
 
 ## Det som inte är byggt än
 
-- Inloggningen i klienten med fönster och frågan till användaren (andra halvan av steg 2). Bilaga
-  G fryses inte före det.
 - En sidas server som prövar ett intyg: `vy-serve` har ingen väg för det än, och rummen
   (`/_vy/room/`) vet inte vem en spelare är.
 - Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
