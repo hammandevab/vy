@@ -829,6 +829,8 @@ pub struct Shell {
     /// The question now shown, by the time it came (`ask_since`), and
     /// where the pointer stood then (`watch_row`).
     ask_seen: (Option<i64>, (f32, f32)),
+    /// The last press of the pointer was an answer to a question.
+    answering: bool,
     /// The devtools panel, while open.
     devtools: Option<Devtools>,
     /// Live reload of localhost pages (devtools "Studio"), and when the
@@ -937,6 +939,7 @@ impl Shell {
             id_trouble: String::new(),
             row_hidden: false,
             ask_seen: (None, (0.0, 0.0)),
+            answering: false,
             panel: None,
             last_service: String::new(),
             devtools: None,
@@ -4610,10 +4613,13 @@ impl Shell {
     /// `DIALOG_ARM_MS`, so that a click on "Tillåt" counts, and the
     /// pointer is not where it stood when the question came: a second
     /// click on what the question now covers is no yes (review 0070:1).
+    /// A question that came of an answer to the one before it, where the
+    /// pointer then stands, needs no move.
     fn dialog_armed(&self) -> bool {
         let now = self.now_ms();
         let (seen, (x, y)) = self.ask_seen;
-        let moved = (self.pointer.0 - x).abs() > 2.0 || (self.pointer.1 - y).abs() > 2.0;
+        let stood = (self.pointer.0 - x).abs() <= 2.0 && (self.pointer.1 - y).abs() <= 2.0;
+        let moved = !stood;
         let since = self.tabs.get(self.active).and_then(|t| t.ask_since);
         moved && since == seen && since.is_some_and(|since| now - since >= DIALOG_ARM_MS)
     }
@@ -4680,6 +4686,7 @@ impl Shell {
     /// pointer position.
     pub fn pointer_button(&mut self, button: i32, down: bool) {
         self.watch_row();
+        self.answering &= !down;
         let mask = vy_abi::button::mask(button);
         if down {
             self.buttons |= mask;
@@ -4796,7 +4803,14 @@ impl Shell {
         // Where the pointer stood when the question now shown came.
         let since = self.tabs.get(self.active).and_then(|t| t.ask_since);
         if since != self.ask_seen.0 {
-            self.ask_seen = (since, self.pointer);
+            // Nowhere, when the last press was an answer: the user is
+            // answering, and the next question comes where they are.
+            let stood = if self.answering {
+                (f32::NAN, f32::NAN)
+            } else {
+                self.pointer
+            };
+            self.ask_seen = (since, stood);
         }
     }
 
@@ -4818,6 +4832,7 @@ impl Shell {
             // (a reload on pointer movement) gets no grant from it.
             self.watch_row();
             if self.dialog_armed() {
+                self.answering = true;
                 self.answer_ask(true);
             } else if let Some(tab) = self.tabs.get_mut(self.active) {
                 let yes = tab.question().map_or("Tillåt", |q| q.answers().0);
@@ -4826,6 +4841,7 @@ impl Shell {
                 ));
             }
         } else if layout.deny.is_some_and(|r| r.contains(x, y)) {
+            self.answering = true;
             self.answer_ask(false);
         }
     }

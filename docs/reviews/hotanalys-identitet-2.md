@@ -217,7 +217,9 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     räknas först 0,7 s efter det (SPEC-G.2.5, SPEC-11.3.8). Det gäller också en fråga som aldrig
     har synts. Frågan lägger sig över klientens egna knappar, så ett ja räknas inte heller
     medan pekaren står kvar där den stod när frågan kom fram: den som klickar en gång till på
-    det som låg där har inte svarat.
+    det som låg där har inte svarat. En fråga som följer på ett svar (inloggning och sedan
+    frågan om sidan, eller två frågor i rad) kräver ingen flytt: där är det användaren själv
+    som har ställt pekaren på svaret.
 19. Adressen får den plats den behöver för att säga vems sajten är innan sidans märken får sin:
     märken som inte ryms viks ihop till ett antal ("+3"), och klientens knapp krymper till
     "Vy-ID". Märkena som klienten alltid visar (låst mus, ljud, otillgänglig, begränsat läge)

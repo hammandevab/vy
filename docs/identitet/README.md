@@ -35,8 +35,9 @@ Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilag
   "Nej": du kan alltså säga nej utan att ha något Vy-ID, och sidan ser ingen skillnad. Loggar du
   in får du sedan frågan om just den sidan. Att logga in är inte att säga ja.
 - **Ett tryck, en fråga.** Sidan får bara fråga direkt efter att du tryckt i den, och samma tryck
-  räcker inte till en fråga till. Ett ja räknas först när frågan har synts en stund (0,7 s) och du
-  har flyttat pekaren till svaret: ett klick som redan var på väg någon annanstans är inget ja.
+  räcker inte till en fråga till. Ett ja räknas först när frågan har synts en stund (0,7 s). Om
+  frågan dyker upp rakt under pekaren måste du dessutom röra pekaren innan ett ja räknas: ett
+  klick som var på väg till något annat är inget ja.
   Medan du skriver en adress är frågan undanställd, och den räknas som ny när den kommer
   tillbaka.
 - **Ett ja eller nej sparas för sajten.** Ett ja gäller dessutom bara det konto du var inloggad
