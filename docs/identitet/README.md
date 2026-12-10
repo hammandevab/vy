@@ -26,9 +26,9 @@ Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilag
 - **Knappen "Vy-ID"** står till höger om adressfältet. Den säger "logga in" eller vem som är
   inloggad. Ett klick öppnar en ruta över sidan: ID-tjänst, namn, lösenord, "Logga in" och
   "Skapa konto"; eller vem du är och "Logga ut".
-- **När en sida frågar vem du är** ställer klienten en fråga i en gul rad under adressfältet.
-  (Raden ligger över sidans övre del; nästa ändring flyttar den in i klientens egen rad, där en
-  sida aldrig kan rita.) Är du inloggad säger frågan vad sajten får veta: ditt namn, ditt kontonummer
+- **När en sida frågar vem du är** blir klientens egen rad, den där adressen står, gul och ställer
+  frågan. Där kan ingen sida rita: en fråga som står någon annanstans är inte Vys. Frågan säger
+  vilken sajt som frågar. Är du inloggad säger den vad sajten får veta: ditt namn, ditt kontonummer
   och din ID-tjänst. Svaren är "Tillåt" och "Neka". Är du inte inloggad är svaren "Logga in" och
   "Nej": du kan alltså säga nej utan att ha något Vy-ID, och sidan ser ingen skillnad. Loggar du
   in får du sedan frågan om just den sidan. Att logga in är inte att säga ja.
@@ -43,6 +43,8 @@ Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilag
 - **Identiteten** ligger i filen `identity` i klientens datakatalog, läsbar bara för dig. Det är
   samma fil som `vy-cli id --file` skriver. **Den som har filen är du**: lösenordet behövs inte
   för att använda den.
+- **Rutan öppnas bara från klientens rad:** från frågan där, eller från knappen "Vy-ID", som
+  lyser blått medan rutan är öppen. En ruta som dyker upp utan det är inte Vys.
 - **Lösenordet** skrivs bara i den här rutan. Det sparas aldrig. Medan rutan är öppen får ingen
   sida några tangenter eller klick: stäng rutan för att komma tillbaka till sidan.
 - **ID-tjänsten** i rutan är den du själv valde förra gången, aldrig sajten du råkar titta på.

@@ -219,10 +219,11 @@ Intyg. Servern är också ID-tjänst: det är den som håller ditt konto. Allt
 finns bara på din dator.
 
 1. Tryck på knappen "Visa vem jag är" i sidan.
-2. Under adressfältet står nu en gul rad: sidan vill veta vem du är, och du
-   är inte inloggad. Välj "Logga in". ("Nej" går också: då får sidan ett
-   nej och frågar inte mer.)
-3. En ruta öppnas till höger, över sidan. ID-tjänsten är redan ifylld
+2. Raden där adressen står blir gul: sidan vill veta vem du är, och du är
+   inte inloggad. Välj "Logga in". ("Nej" går också: då får sidan ett nej
+   och frågar inte mer.) Frågan står i Vys egen rad, där ingen sida kan
+   rita: en fråga som står nere i sidan är inte Vys.
+3. En ruta öppnas till höger, under raden. ID-tjänsten är redan ifylld
    (filen du startade valde den lilla servern åt dig). Skriv ett namn
    (3-20 tecken: små bokstäver a-z, siffror och _, med en bokstav först)
    och ett lösenord på minst tio tecken, och välj "Skapa konto". Det tar
@@ -245,11 +246,11 @@ Prova gärna också:
 
 Det jag vill veta:
 - Förstod du frågorna, och var det tydligt vad sidan fick veta?
-- Kändes det säkert att skriva lösenordet i rutan? En sak ska du veta:
-  den gula raden och rutan ligger över sidans övre del, och en sida kan
-  rita något som liknar dem. Det enda en sida inte kan rita på är Vys
-  egen rad överst, med adressen och knappen "Vy-ID". Jag kommer att
-  flytta frågan dit. Säg gärna vad du tycker om det.
+- Kändes det säkert att skriva lösenordet i rutan? Frågan står i Vys
+  egen rad, där ingen sida kan rita. Rutan ligger över sidans övre högra
+  hörn: en sida skulle kunna rita något som liknar den, men inte den gula
+  raden ovanför, och inte knappen "Vy-ID", som lyser blått när du själv
+  öppnar rutan därifrån. Säg gärna om det borde vara tydligare.
 - Något som såg konstigt ut, eller hamnade fel i ett smalt fönster.
 
 Logga ut när du har provat klart. Kontot finns bara i mappen vy-id-konton

@@ -15,8 +15,8 @@ Den första halvan granskades av en agent som inte skrev den (`docs/reviews/0068
 Granskningen fann att tre punkter här lovade mer än koden höll (5, 8 och 10) och att två hot
 saknades (13 och 14). Den andra halvan granskades sedan av en annan (`docs/reviews/0069-vy-id-2b.md`),
 som fann att punkt 1, 6 och 8 fortfarande lovade för mycket och att tre hot till saknades (15–17).
-Bilagan och koden ändrades efter båda, och den här sidan säger hur det är nu. En sak är inte
-rättad än och står sist: frågan och rutan ligger över sidans yta, inte i klientens egen rad.
+Bilagan och koden ändrades efter båda, och den här sidan säger hur det är nu. Det sista fyndet,
+att frågan låg över sidans yta, är rättat i en egen ändring: frågan står nu i klientens egen rad.
 
 ## Vad
 
@@ -181,13 +181,16 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     annars den förra inloggningens. Aldrig värden för sidan som visas. Den som själv skriver en
     främmande tjänsts namn litar på den tjänsten; det kan klienten inte hindra. Kostnaden en
     tjänst kan begära har ett tak i klienten (steg 1).
-16. Inte rättat än. Frågan går inte att besvara med trycket som fick fram den, och rutan tar
-    inga tangenter från en sida, men platsen de står på är sidans när de inte visas. Nästa
-    ändring flyttar frågan in i klientens rad och hänger rutan i knappen "Vy-ID", så att
-    SPEC-G.2.5 håller som den lyder.
-17. Frågan nämner sajten med slutet av dess namn när namnet är långt, i varje formulering utom
-    den för ett fönster som är för smalt för något annat. Adressfältet visar ännu början av en
-    lång adress; det ändras med punkt 16.
+16. Frågan om identitet står i klientens egen rad, över adressraden från kant till kant: där
+    ritar ingen sida någonsin, så ingen sida kan måla en fråga där den riktiga står
+    (SPEC-G.2.5). Inloggningen öppnas bara från den raden: från frågan, eller från knappen
+    "Vy-ID", som lyser medan rutan är öppen. Själva rutan ligger fortfarande över sidans övre
+    högra hörn, och en sida kan rita något som liknar den; det som skiljer är raden ovanför, och
+    att sidan inte får några tangenter medan den riktiga rutan är öppen. En sida som ritar en
+    falsk ruta och får användaren att skriva i den kan ingen klient hindra.
+17. Frågan nämner alltid sajten, med slutet av dess namn när namnet är långt, vid varje bredd.
+    Adressfältet visar en lång adress med värden först och sökvägen kapad, och en värd som inte
+    får plats med slutet av sitt namn.
 
 ## Test som bevisar begränsningen
 
@@ -222,8 +225,8 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 5 | `review_0069_no_question_outlives_the_page_that_asked` | `vy-cli` |
 | 9 | `review_0069_a_renewal_the_service_refuses_is_not_the_users_no` (`E_NET`, inte användarens nej) | `vy-id` |
 | 15 | `review_0069_the_login_form_names_no_service_the_user_did_not_choose` | `vy-cli` |
-| 16 | `review_0069_where_the_question_stands_is_not_the_pages_to_paint` (**rött, ignorerat**: inte rättat än) | `vy-cli` |
-| 17 | `review_0069_the_question_says_who_asks_whatever_the_length_of_its_name`, `spec_g_2_1_a_long_name_is_named_by_its_end` | `vy-cli`, `vy-shell` |
+| 16 | `review_0069_where_the_question_stands_is_not_the_pages_to_paint` | `vy-cli` |
+| 17 | `review_0069_the_question_says_who_asks_whatever_the_length_of_its_name`, `spec_g_2_1_a_long_name_is_named_by_its_end`, `spec_9_6_1_a_long_address_is_shown_by_the_end_of_its_host` | `vy-cli`, `vy-shell` |
 | 7 | `spec_g_2_5_the_runtime_asks_and_never_signs` | `vy-runtime` |
 | 5, 7 | `spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press` (förfalskad begäran utan tryck, efter en Tab, efter en påhittad tangent, på ett använt tryck, från fel flik, utan fokus, för en sida som inte begär `identity`) | `vy-cli` |
 | 7 | `spec_g_2_5_the_wallet_holds_the_identity_and_says_only_who`, `review_0069_the_thread_says_nothing_of_the_key_or_the_password` | `vy-id` |
@@ -253,9 +256,8 @@ hela vägen i den huvudlösa klienten: tryck, fråga, svar, bild.
 
 ## Inte prövat
 
-- **Frågan och rutan ligger över sidans yta** (punkt 16, granskning 0069 fynd 10). Det röda
-  testet är ignorerat tills frågan har flyttat in i klientens rad. Bilaga G ska inte frysas före
-  det.
+- **Rutan ligger över sidans yta** (punkt 16). Frågan gör det inte längre. Om rutan också ska
+  upp i klientens rad, eller få något annat som en sida inte kan härma, är inte avgjort.
 - **En falsk inloggningsruta som en sida ritar** (punkt 6). Inget test kan visa att en användare
   inte låter sig luras; det enda som skiljer den riktiga rutan är var den öppnas ifrån.
 - **Ett ja sparas med kontots nummer, inte med tjänsten.** Två tjänster kan ge samma nummer. Det
