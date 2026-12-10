@@ -123,6 +123,11 @@ pub enum Done {
     /// A login or a new account did not go: why, in the user's words.
     /// Whoever was logged in before still is.
     Refused(String),
+    /// The service was reached and gave no new certificate for the
+    /// identity (the account is gone there, or the service is at fault):
+    /// why, in the user's words, for the client to show beside who is
+    /// logged in. An empty text takes it back: a certificate came.
+    Trouble(String),
     /// The answer to an [`Wallet::assert`]: the assertion, or why there
     /// is none (SPEC-G.2.3).
     Asserted {
@@ -139,8 +144,9 @@ pub enum Unsigned {
     /// Nobody is logged in, or the identity signs nothing for this: the
     /// page is told `E_DENIED`.
     Denied,
-    /// The certificate has run out and its service could not be reached
-    /// for a new one: the page is told `E_NET`.
+    /// The certificate has run out and no new one came: its service
+    /// could not be reached, or gave none. The page is told `E_NET`,
+    /// which is not the user's no.
     Net,
 }
 
@@ -238,10 +244,15 @@ impl Wallet {
                 self.entering = false;
             }
             Done::Refused(_) => self.entering = false,
-            Done::Asserted { .. } => {}
+            Done::Asserted { .. } | Done::Trouble(_) => {}
         }
     }
 }
+
+/// How long the service is left alone after a try for a new certificate
+/// gave none, in seconds: a request for an assertion within that time
+/// is made with the certificate there is, or fails as the last did.
+pub const RENEW_RETRY_S: u64 = 60;
 
 /// Why a login or a new account did not go, for the user.
 fn words(why: &Failure) -> String {
@@ -274,18 +285,25 @@ fn run(
     asked: &Receiver<Job>,
     report: &dyn Fn(Done),
 ) {
+    // A file that is there and is not an identity this client reads (a
+    // later client's, or one a disk gave back wrong) is nobody logged
+    // in, and is left as it is: no login writes over it.
+    let mut unread = false;
     let mut identity = match keep.load() {
         Ok(identity) => identity,
         Err(e) => {
-            // Left as it is: a file that is not an identity is not
-            // written over by a login it was not meant for.
             eprintln!(
                 "vy-id: the identity in {} is not read: {e}",
                 keep.path().display()
             );
+            unread = true;
             None
         }
     };
+    // When a try for a new certificate last gave none, by the clock: the
+    // service is not asked again at every request (`RENEW_RETRY_S`).
+    let mut renew_failed: Option<u64> = None;
+    let mut troubled = false;
     report(Done::Who(identity.as_ref().map(Who::of)));
     for job in asked {
         match job {
@@ -295,6 +313,15 @@ fn run(
                 name,
                 mut password,
             } => {
+                if unread {
+                    password.fill(0);
+                    std::hint::black_box(&password);
+                    report(Done::Refused(format!(
+                        "Filen {} finns redan och går inte att läsa som en identitet. Den skrivs inte över: flytta undan den och försök igen.",
+                        keep.path().display()
+                    )));
+                    continue;
+                }
                 let mut service = Lazy {
                     connect,
                     host: host.clone(),
@@ -318,25 +345,42 @@ fn run(
                         }
                         report(Done::Who(Some(Who::of(&entered))));
                         identity = Some(entered);
+                        renew_failed = None;
+                        troubled = false;
                     }
                     Err(why) => report(Done::Refused(words(&why))),
                 }
             }
             Job::Leave => {
                 identity = None;
-                if let Err(e) = keep.forget() {
+                renew_failed = None;
+                troubled = false;
+                let left = keep.forget();
+                report(Done::Who(None));
+                if let Err(e) = left {
                     eprintln!(
                         "vy-id: logged out, but {} is not removed: {e}",
                         keep.path().display()
                     );
+                    // Said to the user too: at the next start the file
+                    // would be an identity again.
+                    report(Done::Trouble(format!(
+                        "Du är utloggad nu, men filen {} gick inte att ta bort: ta bort den själv, annars är du inloggad igen nästa gång Vy startar.",
+                        keep.path().display()
+                    )));
                 }
-                report(Done::Who(None));
             }
             Job::Assert {
                 ticket,
                 origin,
                 challenge,
             } => {
+                let now = clock();
+                let renew_now =
+                    renew_failed.is_none_or(|at| now >= at.saturating_add(RENEW_RETRY_S));
+                // What a try for a new certificate gave, when it gave none.
+                let mut failed = None;
+                let mut renewed = false;
                 let answer = match identity.as_mut() {
                     None => Err(Unsigned::Denied),
                     Some(identity) => {
@@ -345,22 +389,53 @@ fn run(
                             host: identity.issuer().to_string(),
                             made: None,
                         };
-                        match assertion_now(&mut service, identity, &origin, &challenge, clock()) {
+                        let made = assertion_now(
+                            &mut service,
+                            identity,
+                            &origin,
+                            &challenge,
+                            now,
+                            renew_now,
+                        );
+                        match made {
                             Ok(Some(made)) => {
                                 if made.renewed {
                                     // Not saved, it is asked for again
                                     // at the next start: nothing is lost.
                                     let _ = keep.save(identity);
+                                    renewed = true;
                                 }
+                                failed = made.failed;
                                 Ok(made.assertion)
                             }
                             Ok(None) => Err(Unsigned::Denied),
-                            Err(Failure::Network(_)) => Err(Unsigned::Net),
-                            Err(_) => Err(Unsigned::Denied),
+                            // No certificate that holds: not the
+                            // user's no (SPEC-G.2.3).
+                            Err(why) => {
+                                failed = Some(why);
+                                Err(Unsigned::Net)
+                            }
                         }
                     }
                 };
                 report(Done::Asserted { ticket, answer });
+                if renewed {
+                    renew_failed = None;
+                    if std::mem::take(&mut troubled) {
+                        report(Done::Trouble(String::new()));
+                    }
+                } else if let Some(why) = failed.filter(|_| renew_now) {
+                    renew_failed = Some(now);
+                    // A service that is away says nothing of the
+                    // account; one that answers and gives none does.
+                    if !matches!(why, Failure::Network(_)) && !troubled {
+                        troubled = true;
+                        report(Done::Trouble(format!(
+                            "ID-tjänsten ger inget nytt certifikat för kontot: {} Logga ut och in igen.",
+                            words(&why)
+                        )));
+                    }
+                }
             }
         }
     }
@@ -661,7 +736,8 @@ mod tests {
 
     /// SPEC-G.2.3: a certificate that has run out is renewed with the key
     /// alone when the page asks, and kept; when the service cannot be
-    /// reached the answer is `E_NET`, and the identity is as it was.
+    /// reached the answer is `E_NET`, the identity is as it was, and the
+    /// service is not asked again for a minute.
     #[test]
     fn spec_g_2_3_a_certificate_that_has_run_out_is_renewed_or_e_net() {
         let dir = scratch("renew");
@@ -687,10 +763,26 @@ mod tests {
         );
         assert_eq!(std::fs::read(keep.path()).unwrap(), kept);
 
+        // The service is left alone for a while after that: a request
+        // right away is answered as the last was, and asks nobody
+        // (review 0069:8).
         *world.down.lock().unwrap() = false;
+        let asked = world.asked.load(Ordering::SeqCst);
         assert!(w.assert(2, "vy://spel.example", b"q".to_vec()));
+        assert_eq!(
+            next(&mut w, &heard),
+            Done::Asserted {
+                ticket: 2,
+                answer: Err(Unsigned::Net)
+            }
+        );
+        assert_eq!(world.asked.load(Ordering::SeqCst), asked);
+
+        let later = later + RENEW_RETRY_S;
+        world.now.store(later, Ordering::SeqCst);
+        assert!(w.assert(3, "vy://spel.example", b"q".to_vec()));
         let Done::Asserted {
-            ticket: 2,
+            ticket: 3,
             answer: Ok(assertion),
         } = next(&mut w, &heard)
         else {

@@ -565,7 +565,6 @@ fn review_0069_a_file_of_answers_written_by_hand_gives_nothing_it_should_not() {
 /// form and the form stays open: what the user types next, looking at
 /// the client's own form, goes to the page, key by key and as text.
 #[test]
-#[ignore = "granskning 0069, fynd 1: ett klick i inloggningsrutan utanför fälten ger sidan tangenterna"]
 fn review_0069_nothing_typed_reaches_a_page_while_the_login_form_is_open() {
     let dir = scratch("typed");
     let net = Net::new();
@@ -609,7 +608,6 @@ fn review_0069_nothing_typed_reaches_a_page_while_the_login_form_is_open() {
 /// like more of the form. One press there, and the rest of the
 /// password is the page's.
 #[test]
-#[ignore = "granskning 0069, fynd 2: efter ett tryck i sidan går tangenterna till sidan medan inloggningsrutan står kvar"]
 fn review_0069_a_press_in_the_page_does_not_leave_the_form_open_and_deaf() {
     let dir = scratch("deaf");
     let net = Net::new();
@@ -646,7 +644,6 @@ fn review_0069_a_press_in_the_page_does_not_leave_the_form_open_and_deaf() {
 /// badge says that the page has nothing; and when the yes is taken back
 /// in one tab, the other's badge goes on saying that it has it.
 #[test]
-#[ignore = "granskning 0069, fynd 3: en annan flik med samma origin får intyg medan märket säger att sidan inget har"]
 fn review_0069_every_tab_of_the_origin_is_told_and_shows_what_it_has() {
     let dir = scratch("tabs");
     let net = Net::new();
@@ -700,7 +697,6 @@ fn review_0069_every_tab_of_the_origin_is_told_and_shows_what_it_has() {
 /// site is handed a signature made with it, which is what it takes to
 /// try passwords against at leisure.
 #[test]
-#[ignore = "granskning 0069, fynd 4: inloggningsrutan föreslår sidans egen värd som ID-tjänst"]
 fn review_0069_the_login_form_names_no_service_the_user_did_not_choose() {
     let dir = scratch("service");
     let net = Net::new();
@@ -736,7 +732,6 @@ fn review_0069_the_login_form_names_no_service_the_user_did_not_choose() {
 /// does not fit: the end of the name, which is the part that says whose
 /// the site is.
 #[test]
-#[ignore = "granskning 0069, fynd 5: en sajt med långt namn frågar utan att frågan eller adressfältet säger vem den är"]
 fn review_0069_the_question_says_who_asks_whatever_the_length_of_its_name() {
     let dir = scratch("long");
     let net = Net::new();
@@ -794,7 +789,6 @@ fn review_0069_the_question_says_who_asks_whatever_the_length_of_its_name() {
 /// page that watches its pointer while the user looks at the panel
 /// learns which, and nobody has been asked anything.
 #[test]
-#[ignore = "granskning 0069, fynd 6: sidan ser på rutans höjd om någon är inloggad"]
 fn review_0069_the_panel_tells_a_page_nothing_of_who_is_logged_in() {
     let seen_by_the_page = |logged_in: bool| {
         let dir = scratch(if logged_in { "seen-in" } else { "seen-out" });
@@ -844,7 +838,6 @@ fn review_0069_the_panel_tells_a_page_nothing_of_who_is_logged_in() {
 /// to the page: the code of the last key of what was typed, to a page
 /// that never saw it go down.
 #[test]
-#[ignore = "granskning 0069, fynd 12: släppet av en tangent som trycktes i lösenordsfältet går till sidan när rutan har stängts"]
 fn review_0069_a_key_let_up_after_the_form_closed_is_not_the_pages() {
     let dir = scratch("up");
     let net = Net::new();
@@ -882,7 +875,6 @@ fn review_0069_a_key_let_up_after_the_form_closed_is_not_the_pages() {
 /// goes on asking whether the site may know who the user is, over a
 /// page that is no longer there, and keeps the answer.
 #[test]
-#[ignore = "granskning 0069, fynd 13: frågan står kvar när sidans process är borta"]
 fn review_0069_no_question_outlives_the_page_that_asked() {
     let dir = scratch("gone");
     let net = Net::new();
@@ -913,7 +905,6 @@ fn review_0069_no_question_outlives_the_page_that_asked() {
 /// that was kept answers in its place, and the badge has to be clicked
 /// a second time.
 #[test]
-#[ignore = "granskning 0069, fynd 14: den som ändrar ett nej vid märket och loggar in får aldrig frågan om sidan"]
 fn review_0069_a_login_from_the_badge_over_a_no_is_followed_by_the_question() {
     let dir = scratch("badge-login");
     let net = Net::new();

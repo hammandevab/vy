@@ -97,7 +97,7 @@ impl Status {
             ),
             Status::Unsigned(VyError::Net) => (
                 "Inget intyg",
-                s("Din ID-tjänst gick inte att nå, så certifikatet kunde inte förnyas. Försök igen om en stund."),
+                s("Din ID-tjänst gick inte att nå eller gav inget nytt certifikat. Försök igen om en stund, eller logga ut och in igen."),
             ),
             Status::Unsigned(_) => (
                 "Inget intyg",

@@ -198,8 +198,9 @@ impl Ask<'_> {
 
     /// The question in the words a dialog of any width can show, longest
     /// first: the dialog shows the first that fits, and cuts the last
-    /// only when none does. A shorter wording drops the host, which the
-    /// address field above shows; every wording of the question about an
+    /// only when none does. The questions about identity name the site
+    /// in every wording but the last, which is for a window too narrow
+    /// for anything else; every wording of the question about an
     /// unconfirmed publisher says that it is unconfirmed (SPEC-7.4.7).
     pub fn wordings(&self) -> Vec<String> {
         match self {
@@ -225,53 +226,65 @@ impl Ask<'_> {
                 name,
                 service,
                 unconfirmed: false,
-            } => vec![
-                format!(
-                    "{host} vill veta vem du är. Den får ditt namn ({name}), ditt kontonummer och din ID-tjänst ({service})."
-                ),
-                format!("{host} vill veta vem du är: namn ({name}), kontonummer och ID-tjänst."),
-                format!("Får sidan veta vem du är? Namn ({name}), kontonummer och ID-tjänst."),
-                "Visa namn, konto, ID-tjänst?".to_string(),
-            ],
+            } => {
+                let (site, short) = (host_tail(host, 48), host_tail(host, 24));
+                vec![
+                    format!(
+                        "{site} vill veta vem du är. Den får ditt namn ({name}), ditt kontonummer och din ID-tjänst ({service})."
+                    ),
+                    format!("{site} vill veta vem du är: namn ({name}), kontonummer och ID-tjänst."),
+                    format!("{short} vill veta vem du är: namn ({name}), konto, ID-tjänst."),
+                    "Visa namn, konto, ID-tjänst?".to_string(),
+                ]
+            }
             Ask::Identity {
                 host,
                 name,
                 service,
                 unconfirmed: true,
-            } => vec![
-                format!(
-                    "Utgivaren av {host} är inte bekräftad. Den vill veta vem du är och får ditt namn ({name}), ditt kontonummer och din ID-tjänst ({service})."
-                ),
-                format!(
-                    "Obekräftad utgivare: {host} vill veta vem du är: namn ({name}), kontonummer och ID-tjänst."
-                ),
-                format!("Obekräftad utgivare. Får sidan veta vem du är? Namn ({name}), konto, ID-tjänst."),
-                "Obekräftad: visa namn, konto, tjänst?".to_string(),
-            ],
+            } => {
+                let (site, short) = (host_tail(host, 48), host_tail(host, 24));
+                vec![
+                    format!(
+                        "Utgivaren av {site} är inte bekräftad. Den vill veta vem du är och får ditt namn ({name}), ditt kontonummer och din ID-tjänst ({service})."
+                    ),
+                    format!(
+                        "Obekräftad utgivare: {site} vill veta vem du är: namn ({name}), kontonummer och ID-tjänst."
+                    ),
+                    format!("Obekräftad: {short} vill veta vem du är: namn ({name}), konto, tjänst."),
+                    "Obekräftad: visa namn, konto, tjänst?".to_string(),
+                ]
+            }
             Ask::Login {
                 host,
                 unconfirmed: false,
-            } => vec![
-                format!(
-                    "{host} vill veta vem du är. Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej."
-                ),
-                format!("{host} vill veta vem du är. Du är inte inloggad med Vy-ID."),
-                "Sidan vill veta vem du är. Du är inte inloggad.".to_string(),
-                "Sidan frågar vem du är.".to_string(),
-            ],
+            } => {
+                let (site, short) = (host_tail(host, 48), host_tail(host, 24));
+                vec![
+                    format!(
+                        "{site} vill veta vem du är. Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej."
+                    ),
+                    format!("{site} vill veta vem du är. Du är inte inloggad med Vy-ID."),
+                    format!("{short} vill veta vem du är. Du är inte inloggad."),
+                    "Sidan frågar vem du är.".to_string(),
+                ]
+            }
             Ask::Login {
                 host,
                 unconfirmed: true,
-            } => vec![
-                format!(
-                    "Utgivaren av {host} är inte bekräftad. Den vill veta vem du är. Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej."
-                ),
-                format!(
-                    "Obekräftad utgivare: {host} vill veta vem du är. Du är inte inloggad med Vy-ID."
-                ),
-                "Obekräftad utgivare. Sidan vill veta vem du är.".to_string(),
-                "Obekräftad: sidan frågar vem du är.".to_string(),
-            ],
+            } => {
+                let (site, short) = (host_tail(host, 48), host_tail(host, 24));
+                vec![
+                    format!(
+                        "Utgivaren av {site} är inte bekräftad. Den vill veta vem du är. Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej."
+                    ),
+                    format!(
+                        "Obekräftad utgivare: {site} vill veta vem du är. Du är inte inloggad med Vy-ID."
+                    ),
+                    format!("Obekräftad: {short} vill veta vem du är. Du är inte inloggad."),
+                    "Obekräftad: sidan frågar vem du är.".to_string(),
+                ]
+            }
         }
     }
 
@@ -283,6 +296,18 @@ impl Ask<'_> {
             Ask::ClearStorage(_) => ("Rensa", "Avbryt"),
         }
     }
+}
+
+/// A site's host as a question names it: whole, or its last `most`
+/// characters after "…". The end of a host is what says whose it is, so
+/// that is the part a long name keeps (review 0069:5).
+pub fn host_tail(host: &str, most: usize) -> String {
+    let count = host.chars().count();
+    if count <= most {
+        return host.to_string();
+    }
+    let tail: String = host.chars().skip(count - (most - 1)).collect();
+    format!("…{tail}")
 }
 
 /// The marker of a page whose 3D world is left out for want of a GPU
@@ -386,8 +411,11 @@ pub fn account_label(name: &str) -> String {
 pub const PANEL_W: f32 = 340.0;
 /// See [`PANEL_W`].
 pub const PANEL_FORM_H: f32 = 268.0;
-/// See [`PANEL_W`].
-pub const PANEL_WHO_H: f32 = 122.0;
+/// See [`PANEL_W`]. The same as the form's: a page is told when the
+/// pointer leaves its area for the panel and where it comes back, and
+/// must not learn from the panel's size whether somebody is logged in
+/// (review 0069:6).
+pub const PANEL_WHO_H: f32 = PANEL_FORM_H;
 
 /// What the account panel shows.
 #[derive(Clone, Copy, Debug)]
@@ -418,6 +446,9 @@ pub enum PanelView<'a> {
         service: &'a str,
         /// The account's number, as a person reads it.
         account: &'a str,
+        /// What is wrong with the account, when its service gives it no
+        /// certificate; else empty.
+        note: &'a str,
     },
 }
 
@@ -452,8 +483,8 @@ pub fn panel_parts(w: f32, form: bool) -> PanelParts {
             fields: [Rect::default(); 3],
             login: Rect::default(),
             register: Rect::default(),
-            logout: Rect::new(12.0, 82.0, 92.0, 28.0),
-            close: Rect::new(w - 12.0 - 76.0, 82.0, 76.0, 28.0),
+            logout: Rect::new(12.0, 228.0, 92.0, 28.0),
+            close: Rect::new(w - 12.0 - 76.0, 228.0, 76.0, 28.0),
         }
     }
 }
@@ -492,7 +523,9 @@ pub fn draw_panel(
             name,
             service,
             account,
+            note,
         } => {
+            line(&mut dl, text, styles.small_restricted, 86.0, note);
             line(&mut dl, text, styles.ui_bold, 12.0, "Vy-ID");
             line(
                 &mut dl,
@@ -1137,15 +1170,15 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     }
 
     // The account panel lies over the top right of the page area, under
-    // the question and the find bar if they are there; its pixels come
-    // from `draw_panel`.
+    // the question's place and the find bar if it is there; its pixels
+    // come from `draw_panel`.
     if let Some(form) = view.panel {
         let pw = PANEL_W.min(page.w - 16.0).max(200.0);
         let ph = if form { PANEL_FORM_H } else { PANEL_WHO_H };
-        let top = page.y
-            + 8.0
-            + if view.ask.is_some() { DIALOG_H } else { 0.0 }
-            + if view.find { FIND_H + 8.0 } else { 0.0 };
+        // Under where a question stands, whether one is asked or not:
+        // the panel does not move under the pointer when a page's
+        // question comes or goes (review 0069:2).
+        let top = page.y + 8.0 + DIALOG_H + if view.find { FIND_H + 8.0 } else { 0.0 };
         let panel = Rect::new(page.right() - pw - 8.0, top, pw, ph);
         let parts = panel_parts(pw, form);
         let at = |r: Rect| {
@@ -1973,7 +2006,11 @@ mod tests {
             for part in ["spel.example", "ada", "id.exempel.test", "kontonummer"] {
                 assert!(wordings[0].contains(part), "{part}: {}", wordings[0]);
             }
-            assert!(wordings[1].contains("spel.example") && wordings[1].contains("ada"));
+            // Which site asks, in every wording but the one for a window
+            // too narrow for it (review 0069:5).
+            for w in &wordings[..3] {
+                assert!(w.contains("spel.example"), "{w}");
+            }
             for w in &wordings {
                 let lower = w.to_lowercase();
                 assert!(lower.contains("namn"), "{w}");
@@ -2007,6 +2044,46 @@ mod tests {
         }
     }
 
+    /// SPEC-G.2.1: a site with a long name is named by the end of it,
+    /// which is the part that says whose the site is, in the wordings
+    /// of both questions that name the site, and one of them is what a
+    /// window of 800 shows (review 0069:5).
+    #[test]
+    fn spec_g_2_1_a_long_name_is_named_by_its_end() {
+        let mut text = TextEngine::new();
+        let styles = Styles::register(&mut text);
+        assert_eq!(host_tail("spel.example", 24), "spel.example");
+        let host = format!("spel.example.{}.annan.test", "a".repeat(56));
+        let tail = host_tail(&host, 24);
+        assert_eq!(tail.chars().count(), 24);
+        assert!(tail.starts_with('…') && tail.ends_with(".annan.test"));
+        for unconfirmed in [false, true] {
+            let asks = [
+                Ask::Identity {
+                    host: &host,
+                    name: "ada",
+                    service: "id.exempel.test",
+                    unconfirmed,
+                },
+                Ask::Login {
+                    host: &host,
+                    unconfirmed,
+                },
+            ];
+            for ask in asks {
+                let wordings = ask.wordings();
+                for w in &wordings[..3] {
+                    assert!(w.contains(".annan.test"), "{w}");
+                    assert!(!w.contains("spel.example"), "the start is what goes: {w}");
+                }
+                // In a window of 800 the one shown names the site.
+                let (list, _, _) = draw_dialog(&mut text, &styles, &ask, 800.0);
+                let shown = drawn_texts(&list);
+                assert!(shown[0].contains(".annan.test"), "{}", shown[0]);
+            }
+        }
+    }
+
     /// SPEC-G.2.1, SPEC-G.2.7: with nobody logged in the question says
     /// that a site asks who the user is, in every wording, and its two
     /// answers are to log in and no: a no can be given without an
@@ -2025,11 +2102,9 @@ mod tests {
             let wordings = ask.wordings();
             assert_eq!(wordings.len(), 4);
             assert_eq!(ask.answers(), ("Logga in", "Nej"));
-            for w in &wordings[..2] {
-                assert!(
-                    w.contains("spel.example") && w.contains("inte inloggad"),
-                    "{w}"
-                );
+            for w in &wordings[..3] {
+                assert!(w.contains("inte inloggad"), "{w}");
+                assert!(w.contains("spel.example"), "{w}");
             }
             for w in &wordings {
                 let lower = w.to_lowercase();
@@ -2185,11 +2260,15 @@ mod tests {
             name: "ada",
             service: "id.exempel.test",
             account: "0123 4567 89ab cdef …",
+            note: "ID-tjänsten ger inget nytt certifikat.",
         };
         let (list, _, h) = draw_panel(&mut text, &styles, &who, PANEL_W);
-        assert_eq!(h, PANEL_WHO_H);
+        // As large as the form: a page learns nothing from the panel's
+        // size (review 0069:6).
+        assert_eq!(h, PANEL_FORM_H);
         let shown = drawn_texts(&list);
         assert!(shown.contains(&"Inloggad som ada".to_string()), "{shown:?}");
+        assert!(shown.iter().any(|s| s.contains("inget nytt certifikat")));
         assert!(shown.iter().any(|s| s.contains("0123 4567 89ab cdef")));
         assert!(shown.contains(&"Logga ut".to_string()));
         // Both are opaque from edge to edge: the first thing drawn

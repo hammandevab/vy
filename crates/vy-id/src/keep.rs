@@ -139,37 +139,53 @@ pub struct Asserted {
     /// The identity got a new certificate on the way: the one who keeps
     /// it saves it.
     pub renewed: bool,
+    /// A new certificate was due and none came, and the one there is
+    /// still held: why none came.
+    pub failed: Option<Failure>,
 }
 
 /// An assertion for the page at `origin` and its server's `challenge`
 /// that a server takes at `now` (seconds since 1970): made with a
 /// certificate in its time. A certificate that has run out, or does
 /// within [`RENEW_AHEAD_S`], is asked for anew first, with the identity
-/// key and no password. When the service cannot be reached, a
-/// certificate still in its time is used as it is, and one that has run
-/// out is the failure the service's silence gave: the page is told that
-/// the service could not be reached, not shown a certificate no server
-/// takes (SPEC-G.2.3).
+/// key and no password, when the caller lets it (`renew`: a client that
+/// was just told that the service is away does not ask it again at every
+/// request). When no new certificate comes, one still in its time is
+/// used as it is, and one that has run out is the failure: the page is
+/// told that there is no certificate, not shown one no server takes
+/// (SPEC-G.2.3).
 ///
 /// `None` in `Ok` is an origin or a challenge no identity signs
-/// ([`Identity::assert`]).
+/// ([`Identity::assert`]). `failed` is what a try for a new certificate
+/// gave when it gave none, also when the assertion was made without.
 pub fn assertion_now(
     t: &mut dyn Transport,
     identity: &mut Identity,
     origin: &str,
     challenge: &[u8],
     now: u64,
+    renew_now: bool,
 ) -> Result<Option<Asserted>, Failure> {
     let expires = identity.who().expires;
     let mut renewed = false;
+    let mut failed = None;
     if now.saturating_add(RENEW_AHEAD_S) >= expires {
-        match renew(t, identity, now) {
+        let tried = if renew_now {
+            renew(t, identity, now)
+        } else {
+            Err(Failure::Network("not asked again so soon".into()))
+        };
+        match tried {
             Ok(()) => renewed = true,
-            Err(_) if now < expires => {}
+            Err(why) if now < expires => failed = Some(why),
             Err(why) => return Err(why),
         }
     }
     Ok(identity
         .assert(origin, challenge)
-        .map(|assertion| Asserted { assertion, renewed }))
+        .map(|assertion| Asserted {
+            assertion,
+            renewed,
+            failed,
+        }))
 }

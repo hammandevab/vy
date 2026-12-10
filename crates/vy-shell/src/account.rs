@@ -1,12 +1,13 @@
 //! The account panel: the client's own surface for logging in to an ID
 //! service and out of it (SPEC-G.2.5, docs/identitet/README.md).
 //!
-//! It lies over the page area, where a page cannot draw, and its fields
-//! are the shell's: what is typed here goes to the thread that holds the
-//! identity (`crate::identity`) and to no page. The password is held as
-//! bytes that are wiped when it is handed over, when the panel closes and
-//! when the field is emptied; it is never put on the clipboard and never
-//! shown, only counted.
+//! It lies over the page area, where a page cannot draw while it is
+//! there, and its fields are the shell's: what is typed while the login
+//! form is open goes to the thread that holds the identity
+//! (`vy_id::wallet`) and to no page. The password is held as bytes that
+//! are wiped when it is handed over, when the panel closes and when the
+//! field is emptied; it is never put on the clipboard and never shown,
+//! only counted.
 
 use crate::address::{AddressField, Edit};
 use crate::clipboard::{self, ClipboardBackend};
@@ -42,9 +43,12 @@ impl Secret {
     /// up to [`PASSWORD_MAX_CHARS`].
     pub fn push(&mut self, text: &str) {
         let room = PASSWORD_MAX_CHARS.saturating_sub(self.chars());
-        // Room for what is added, so that growing does not leave a copy
-        // of the bytes behind in memory that nobody wipes.
-        self.bytes.reserve(PASSWORD_MAX_CHARS * 4);
+        // One block for all it can ever hold, asked for once: a field
+        // that grew would leave its old block behind in memory with the
+        // bytes in it, and nobody wipes that (review 0069:11).
+        if self.bytes.capacity() == 0 {
+            self.bytes = Vec::with_capacity(PASSWORD_MAX_CHARS * 4);
+        }
         for c in text.chars().filter(|c| !c.is_control()).take(room) {
             let mut utf8 = [0u8; 4];
             self.bytes
@@ -52,13 +56,18 @@ impl Secret {
         }
     }
 
-    /// Take away the last character.
+    /// Take away the last character: its bytes are written over.
     pub fn pop(&mut self) {
-        while let Some(b) = self.bytes.pop() {
-            if b & 0xC0 != 0x80 {
+        let mut keep = self.bytes.len();
+        while keep > 0 {
+            keep -= 1;
+            if self.bytes[keep] & 0xC0 != 0x80 {
                 break;
             }
         }
+        self.bytes[keep..].fill(0);
+        std::hint::black_box(&self.bytes);
+        self.bytes.truncate(keep);
     }
 
     /// Empty the field: the bytes are written over first.
@@ -137,9 +146,10 @@ pub struct Form {
 /// The panel, while it is open.
 #[derive(Debug)]
 pub struct Panel {
-    /// The tab whose page asked who the user is and so opened the panel,
-    /// if one did: closing the panel without a login answers its request
-    /// no (SPEC-G.2.3).
+    /// The tab whose page's question the user answered with "Logga in",
+    /// if that is how the panel was opened: the form says which site
+    /// asks. Closing the panel is no answer to the question, which
+    /// stays.
     pub for_tab: Option<TabId>,
     /// The form, when nobody is logged in; `None` shows who is.
     pub form: Option<Form>,

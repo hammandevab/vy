@@ -151,7 +151,7 @@ fn review_0069_every_job_is_answered_in_its_turn() {
         got.push(match next(&mut w, &heard) {
             Done::Asserted { ticket, answer } => format!("{ticket}:{}", answer.is_ok()),
             Done::Who(who) => format!("who:{}", who.is_some()),
-            Done::Refused(why) => why,
+            Done::Refused(why) | Done::Trouble(why) => why,
         });
     }
     assert_eq!(
@@ -176,7 +176,6 @@ fn review_0069_every_job_is_answered_in_its_turn() {
 /// newer client wrote, or one a disk gave back wrong: the user is shown
 /// "logga in", does, and it is gone.
 #[test]
-#[ignore = "granskning 0069, fynd 7: en identitetsfil som inte går att läsa skrivs över av nästa inloggning"]
 fn review_0069_a_file_that_is_no_identity_is_not_written_over_by_a_login() {
     let dir = scratch("over");
     let keep = Keep::at(dir.join("identity"));
@@ -203,7 +202,6 @@ fn review_0069_a_file_that_is_no_identity_is_not_written_over_by_a_login() {
 /// behind it, and a page with a yes may ask 30 times a minute and start
 /// over by loading itself again.
 #[test]
-#[ignore = "granskning 0069, fynd 8: en tjänst som inte svarar frågas på nytt vid varje begäran"]
 fn review_0069_a_service_that_is_away_is_not_asked_at_every_request() {
     let dir = scratch("away");
     let keep = Keep::at(dir.join("identity"));
@@ -241,7 +239,6 @@ fn review_0069_a_service_that_is_away_is_not_asked_at_every_request() {
 /// it is told when the user says no, and the client goes on showing the
 /// user as logged in to an account that gets no assertion any more.
 #[test]
-#[ignore = "granskning 0069, fynd 9: ett certifikat som tjänsten inte förnyar blir användarens nej"]
 fn review_0069_a_renewal_the_service_refuses_is_not_the_users_no() {
     let dir = scratch("refused");
     let keep = Keep::at(dir.join("identity"));

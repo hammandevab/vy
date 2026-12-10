@@ -107,7 +107,6 @@ fn review_0069_a_password_handed_over_is_written_over() {
 /// end that `clear` wipes up to: a password typed and taken away again
 /// key by key is whole in the block the field gives back.
 #[test]
-#[ignore = "granskning 0069, fynd 11: lösenordsfältet lämnar det skrivna i minne som ingen skriver över"]
 fn review_0069_a_password_typed_key_by_key_is_written_over() {
     let grown = watched(|| {
         let mut field = Secret::default();
