@@ -54,10 +54,13 @@ sidan inte kan rita över, och klienten signerar just den texten.
 1. Du väljer namn och lösenord.
 2. Klienten gör en ny nyckel, din identitet.
 3. Klienten räknar fram två saker ur lösenordet med Argon2id, en långsam räkning som gör det dyrt
-   att gissa: en inloggningsnyckel och en låsnyckel.
+   att gissa: en inloggningsnyckel och en låsnyckel. Hur tung räkningen ska vara säger tjänsten,
+   och den är lika tung för alla konton. Klienten går bara med på en räkning som varken är för
+   lätt (då vore lösenordet billigt att gissa) eller orimligt tung.
 4. Klienten låser identiteten med låsnyckeln och skickar till tjänsten: namnet, den *publika* halvan
    av inloggningsnyckeln, den *publika* halvan av identiteten och den låsta identiteten.
-5. Tjänsten svarar med ett certifikat: "kontot heter så här och har den här nyckeln", signerat.
+5. Tjänsten ger kontot ett nummer, som den själv slumpar, och svarar med ett certifikat: "kontot
+   heter så här, har det här numret och den här nyckeln", signerat.
 
 **Logga in från en annan dator:**
 
@@ -79,11 +82,17 @@ sidan inte kan rita över, och klienten signerar just den texten.
 
 Per konto: namnet, kontots nummer, hur lösenordet räknas om (ett salt och Argon2id:s tre tal), två
 publika nycklar och den låsta identiteten. Det ligger i `accounts.log` i tjänstens katalog, en rad
-per konto. Bredvid ligger `issuer.key`, tjänstens egen nyckel, som den signerar certifikat med.
+per konto. Bredvid ligger `issuer.key`, tjänstens egen nyckel, som den signerar certifikat med, och
+`lock`, en tom fil som tjänsten håller låst så länge den kör: två tjänster på samma katalog skulle
+skriva över varandras konton, så den andra startar inte.
 
-Den som stjäl filen kan inte logga in som någon. Den kan börja gissa lösenord, och varje gissning
-kostar då 64 MiB minne och tre varv Argon2id. Därför är ett långt lösenord viktigt: minst tio tecken
-krävs, och en fras är bäst.
+Den som stjäl **kontofilen** kan inte logga in som någon. Den kan börja gissa lösenord, och varje
+gissning kostar då 64 MiB minne och tre varv Argon2id. Därför är ett långt lösenord viktigt: minst
+tio tecken krävs, och en fras är bäst.
+
+Den som stjäl **`issuer.key`** kan däremot skriva ett certifikat för vilket namn som helst, och en
+sidas server tror på det. Den filen är tjänstens hela trovärdighet. Den ska aldrig in i repot eller
+en logg, och den som misstänker att den läckt byter nyckel (det ingår i steg 2).
 
 **Glömt lösenord går inte att återställa i steg 1.** Identiteten är låst under lösenordet och ingen
 annan kan öppna den, som i en plånbok. I steg 3 kan ett konto som är knutet till BankID få en ny
@@ -92,14 +101,19 @@ nyckel i stället: kontots nummer är detsamma, och det är numret som sidor kä
 ## Regler
 
 - **Namn:** 3–20 tecken av `a`–`z`, `0`–`9` och `_`, det första en bokstav. Inga versaler och inga
-  bokstäver som liknar andra, så att ett namn har en enda stavning.
-- **Lösenord:** minst 10 tecken, och inte samma som namnet.
+  tecken utanför dem, så att ett namn har en enda stavning. Tecken som liknar varandra finns kvar
+  (`l` och `1`, `o` och `0`, `rn` och `m`): två olika namn kan se lika ut.
+- **Lösenord:** minst 10 tecken, och inte samma som namnet. Det är klienten som kontrollerar det:
+  tjänsten får aldrig se lösenordet och kan inte veta hur långt det är.
 - **Certifikat:** gäller i sju dagar. Klienten förnyar det med identiteten, utan lösenord.
 - **Fel lösenord:** fyra försök är fria. Efter det femte måste namnet vänta 30 sekunder, och varje
-  nytt fel dubblar väntan, högst en timme. Den som redan är inloggad märker ingenting, för ett
-  certifikat förnyas med nyckeln.
-- **Ta bort konto:** allt utom namnet försvinner från tjänsten. Namnet förblir upptaget, så att
-  ingen annan kan bli du.
+  nytt fel dubblar väntan, högst en timme. Felen räknas i kontot självt, så ingen kan få dem glömda
+  genom att gissa på andra namn. Den som redan är inloggad märker ingenting, för ett certifikat
+  förnyas med nyckeln.
+- **Ta bort konto:** allt utom namnet och kontots nummer försvinner från tjänsten. Båda förblir
+  upptagna, så att ingen annan kan bli du.
+- **Adresser:** högst 120 anrop i minuten och tio nya konton om dygnet från en adress. Ett helt
+  IPv6-nät (de första 64 bitarna) räknas som en adress.
 
 ## För den som bygger en sidas server
 
@@ -113,11 +127,18 @@ let who = vy_id::verify_assertion(
     now_in_seconds,
     &[vy_id::Issuer { host: "id.example", key: issuer_key }],
 )?;
-// who.uid är kontot: det servern sparar saker under. who.name är namnet att visa.
+// who.issuer och who.uid tillsammans är kontot: det servern sparar saker under.
+// who.name är namnet att visa.
 ```
 
-Tre saker är serverns ansvar: frågan ska vara färsk och slumpad, den ska användas en gång, och
-adressen ska vara serverns egen och inte tas ur en begäran.
+Fyra saker är serverns ansvar: frågan ska vara färsk och slumpad, den ska användas en gång,
+adressen ska vara serverns egen och inte tas ur en begäran, och det som sparas om en person ska
+sparas under **tjänsten och numret tillsammans**. Numret är bara unikt hos den tjänst som gav det:
+en server som litar på två tjänster och sparar under numret ensamt låter ett konto hos den ena bli
+ett konto hos den andra.
+
+En tjänst som byter nyckel har två under en tid. Ge då `verify_assertion` båda, med samma värdnamn:
+ett certifikat från någon av dem duger.
 
 En sida utan egen server kan låta ID-tjänsten svara, när sidan ligger på samma sajt: `nonce` ger en
 fråga och `check` säger vem intyget är från.
@@ -133,17 +154,23 @@ med versionen 1. Ett svar med annan status än 200 är några ord på engelska.
 
 | Verb | Kropp efter versionen | Svar efter versionen |
 | --- | --- | --- |
-| `nonce` | – | en fråga att signera över: 88 byte som gäller i två minuter, en gång |
+| `nonce` | – | en fråga att signera över (88 byte som gäller i två minuter, en gång) och vad ett lösenord kostar att räkna om här (tre tal) |
 | `params` | namnet | hur lösenordet räknas om: tre tal och ett salt |
-| `register` | namn, kontonummer, omräkning, salt, inloggningsnyckel, identitet, låst identitet, nonce, signatur | certifikatet |
+| `register` | namn, omräkning (tjänstens egen, annars nekas den), salt, inloggningsnyckel, identitet, låst identitet, nonce, signatur | certifikatet, med numret tjänsten gav kontot |
 | `login` | namn, nonce, signatur med inloggningsnyckeln | den låsta identiteten och certifikatet |
 | `renew` | kontonummer, nonce, signatur | ett nytt certifikat |
-| `password` | kontonummer, ny omräkning, salt, inloggningsnyckel, låst identitet, nonce, signatur | – |
+| `password` | kontonummer, omräkning (tjänstens egen), nytt salt, inloggningsnyckel, låst identitet, nonce, signatur | – |
 | `delete` | kontonummer, nonce, signatur | – |
 | `check` | nonce, intyg | nivå, kontonummer och namn |
 
-Signaturerna är Ed25519. Varje signerad sak börjar med en egen etikett (`vy_id::tag`) och tjänstens
-värdnamn, så att en signatur gjord för ett ändamål eller en tjänst aldrig gäller för ett annat.
+Signaturerna är Ed25519. Varje signerad sak börjar med en egen etikett (`vy_id::tag`), så att en
+signatur gjord för ett ändamål aldrig gäller för ett annat. Varje begäran till tjänsten har
+dessutom tjänstens värdnamn under signaturen, och ett certifikat har det i sig, så att det som
+gjorts för en tjänst inte gäller hos en annan.
+
+Bakom en proxy räknas den som frågar efter adressen i `X-Real-IP`. En begäran med två sådana huvuden
+har ett som någon annan än proxyn skrev: då tros ingen av dem, och den som frågar delar gräns med
+dem som saknar adress.
 Exakt vilka byte som står var finns i `crates/vy-id/src/service.rs` och `client.rs`.
 
 ## Prova utan fönster
@@ -160,13 +187,30 @@ Filen som `--file` pekar ut **är** identiteten: den som läser den är kontot.
 
 ## På Railway
 
-Bilden startar tjänsten med kontona i `/data/id`. Utan en volym på `/data` börjar tjänsten om från
-noll vid varje ny version: kontona försvinner och tjänsten får en ny nyckel. Lägg därför till en
-volym i Railway med monteringsvägen `/data`. Serverns logg säger vid start hur många konton den har.
+Bilden pekar ut `/data/id` för kontona. Utan en volym där skulle tjänsten börja om från noll vid
+varje ny version: kontona försvann, tjänsten fick en ny nyckel och alla namn blev lediga för vem som
+helst. Därför är sajten **ingen ID-tjänst på Railway förrän en volym är monterad** som rymmer
+katalogen: servern läser `RAILWAY_VOLUME_MOUNT_PATH`, som Railway sätter när en volym finns, och
+säger annars i loggen varför den inte är en ID-tjänst. Sidorna och rummen serveras som vanligt.
+
+Lägg till en volym i Railway med monteringsvägen `/data`. Sedan säger loggen vid start hur många
+konton tjänsten har och vilken nyckel den signerar med. Två saker att veta:
+
+- **Värdnamnet är permanent i praktiken.** Det står i varje certifikat och under varje signatur.
+  Byter sajten namn slutar alla sparade identiteter att gälla; kontona finns kvar och öppnas med
+  namn och lösenord under det nya namnet. Bestäm namnet innan folk skaffar konton.
+- **Ett kort avbrott vid varje ny version.** Med en volym kör Railway inte den gamla och den nya
+  versionen samtidigt, så sajten är borta några sekunder när en ny version tas i drift.
+
+Går katalogen inte att använda (nyckeln saknas medan kontona finns, en annan tjänst har den, den
+går inte att skriva i) startar sajten ändå, utan ID-tjänst, och loggen säger varför.
 
 ## Det som inte är byggt än
 
 - Inloggningen i klienten och frågan från en sida (steg 2, ABI 1.4).
+- Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
+  identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
+  är densamma (steg 2).
 - Återställning av ett glömt lösenord, och inloggning med något säkrare än lösenord (steg 3).
 - Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
   bara på sig själv.

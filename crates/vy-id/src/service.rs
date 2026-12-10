@@ -25,8 +25,8 @@ use crate::{
 };
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use std::collections::HashMap;
-use std::io::Write;
-use std::net::IpAddr;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 
 /// A nonce as it travels: 16 random bytes, when it stops holding
@@ -40,6 +40,10 @@ pub const SEALED: usize = 12 + 32 + 16;
 pub const KEY_FILE: &str = "issuer.key";
 /// Where the accounts are kept.
 pub const ACCOUNTS_FILE: &str = "accounts.log";
+/// The file a service holds locked while it has the directory: two
+/// services on one directory would each write the accounts from what it
+/// has in memory, over what the other added.
+pub const LOCK_FILE: &str = "lock";
 
 /// Names nobody may take: they read as the service's own voice.
 const RESERVED: &[&str] = &[
@@ -82,8 +86,13 @@ pub struct Limits {
     /// milliseconds: each has the accounts written anew.
     pub password_ms: u64,
     /// The most of each thing remembered for the limits above: used
-    /// nonces, addresses and names that failed.
+    /// nonces, addresses, and names without an account that failed.
     pub remembered: usize,
+    /// What a password costs to turn into a key at this service: every
+    /// account is made with it and every new password, so that how a
+    /// name's password becomes a key says nothing of whether the name
+    /// has an account.
+    pub kdf: Kdf,
 }
 
 impl Default for Limits {
@@ -99,6 +108,7 @@ impl Default for Limits {
             cert_s: 7 * 24 * 3600,
             password_ms: 60_000,
             remembered: 65_536,
+            kdf: Kdf::DEFAULT,
         }
     }
 }
@@ -112,6 +122,10 @@ pub struct Answer {
     /// The answer.
     pub body: Vec<u8>,
 }
+
+/// What a request for an account or a new password is refused with when
+/// its password was not turned into a key at the service's cost.
+const COST: &str = "the password's key is not made at the cost this service says";
 
 fn refuse(status: u16, why: &str) -> Answer {
     Answer {
@@ -199,6 +213,21 @@ impl Account {
         };
         Some(Account { uid, name, live })
     }
+
+    /// What a line that is not whole still says, when its beginning can
+    /// be read: that the number and the name are somebody's. They stay
+    /// taken, as a removed account's do.
+    fn taken(line: &str) -> Option<Account> {
+        let mut f = line.split('\t');
+        let _kind = f.next()?;
+        let uid = from_hex(f.next()?)?;
+        let name = f.next()?.to_string();
+        name_ok(&name).then_some(Account {
+            uid,
+            name,
+            live: None,
+        })
+    }
 }
 
 /// So many of something since a moment.
@@ -240,7 +269,28 @@ pub struct Service {
     changed: HashMap<Uid, u64>,
     asked: HashMap<IpAddr, Window>,
     made: HashMap<IpAddr, Window>,
-    failed: HashMap<String, Failed>,
+    /// Failed logins for the names that are somebody's, by account:
+    /// there are no more of those than accounts, and no other name's
+    /// failures can take their place.
+    failed: HashMap<Uid, Failed>,
+    /// And for the names that are nobody's, which wait like the others
+    /// so that they are not told from them: as many as are remembered.
+    failed_unknown: HashMap<String, Failed>,
+    /// The lock on the directory, held as long as the service is.
+    _lock: Option<std::fs::File>,
+}
+
+/// The address a limit is counted for: an IPv4 address as it is, and an
+/// IPv6 address by its network (the first 64 bits), which is what one
+/// household or one rented machine has all of.
+fn counted(from: IpAddr) -> IpAddr {
+    match from {
+        IpAddr::V4(_) => from,
+        IpAddr::V6(a) => match a.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6(Ipv6Addr::from(u128::from(a) & !u128::from(u64::MAX))),
+        },
+    }
 }
 
 /// Count one more for `who` in a window of `span` milliseconds; whether
@@ -289,21 +339,54 @@ impl Service {
             asked: HashMap::new(),
             made: HashMap::new(),
             failed: HashMap::new(),
+            failed_unknown: HashMap::new(),
+            _lock: None,
         }
     }
 
     /// The service that keeps its key and its accounts in `dir`, which is
-    /// made if it is not there. A first start makes the key. A line of
-    /// the accounts that cannot be read is left out and counted in the
+    /// made if it is not there, and which no other service may have at
+    /// the same time. A first start makes the key. A line of the
+    /// accounts that cannot be read is left out and counted in the
     /// second of what is returned: a half-written last line after a
-    /// crash is one.
+    /// crash is one, and a second account with a name that is taken is
+    /// another. When the beginning of such a line can be read, its
+    /// number and its name stay taken.
     pub fn open(
         dir: &Path,
         host: &str,
         limits: Limits,
         mut random: Random,
     ) -> Result<(Service, usize), String> {
+        // The host is in every certificate and under every signature:
+        // a service signs as somebody a client can ask for.
+        if host.is_empty()
+            || host.len() > 255
+            || host.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(format!(
+                "{host:?} is not a host name an ID service can sign as"
+            ));
+        }
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let lock_path = dir.join(LOCK_FILE);
+        let lock = secret_options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|e| format!("{}: {e}", lock_path.display()))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(format!(
+                    "{} is another ID service's: two on one directory would lose each other's accounts",
+                    dir.display()
+                ));
+            }
+            // A file system without locks: as before there were any.
+            Err(std::fs::TryLockError::Error(_)) => {}
+        }
         let key_path = dir.join(KEY_FILE);
         let seed: [u8; 32] = match std::fs::read_to_string(&key_path) {
             Ok(text) => {
@@ -333,15 +416,33 @@ impl Service {
         };
         let mut service = Service::in_memory(host, &seed, limits, random);
         service.dir = Some(dir.to_path_buf());
+        service._lock = Some(lock);
         let path = dir.join(ACCOUNTS_FILE);
         let mut dropped = 0;
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                for line in text.lines().filter(|l| !l.is_empty()) {
-                    match Account::parse(line) {
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                for line in String::from_utf8_lossy(&bytes)
+                    .lines()
+                    .filter(|l| !l.is_empty())
+                {
+                    let whole = Account::parse(line);
+                    let Some(a) = whole.clone().or_else(|| Account::taken(line)) else {
+                        dropped += 1;
+                        continue;
+                    };
+                    // One name is one account and one number is one
+                    // name, whatever the file says: the first has it.
+                    let named = service.by_name.get(&a.name).copied();
+                    let numbered = service.accounts.get(&a.uid).map(|b| b.name.clone());
+                    let same = named == Some(a.uid) && numbered.as_deref() == Some(a.name.as_str());
+                    if whole.is_some() && (same || (named.is_none() && numbered.is_none())) {
                         // A later line of an account is what it became.
-                        Some(a) => service.keep(a),
-                        None => dropped += 1,
+                        service.keep(a);
+                    } else {
+                        dropped += 1;
+                        if named.is_none() && numbered.is_none() {
+                            service.keep(a);
+                        }
                     }
                 }
             }
@@ -382,11 +483,34 @@ impl Service {
             return Ok(());
         };
         let mut file = secret_options()
+            .read(true)
             .append(true)
             .create(true)
             .open(dir.join(ACCOUNTS_FILE))?;
-        file.write_all(a.line().as_bytes())?;
-        file.sync_data()
+        let before = file.metadata()?.len();
+        // After a line that was cut short (the server stopped in the
+        // middle of it, or the disk was full) a new line begins: the
+        // account is not written onto the end of that one, where the
+        // next start could not read it.
+        let mut text = String::new();
+        if before > 0 {
+            let mut last = [0u8; 1];
+            file.seek(SeekFrom::End(-1))?;
+            file.read_exact(&mut last)?;
+            if last[0] != b'\n' {
+                text.push('\n');
+            }
+        }
+        text.push_str(&a.line());
+        let written = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_data());
+        if written.is_err() {
+            // What got there of it is taken away again: the account was
+            // not made, and half a line of it is not left behind.
+            let _ = file.set_len(before);
+        }
+        written
     }
 
     /// Write the accounts on disk anew, each as it is now: what a line
@@ -400,7 +524,13 @@ impl Service {
         let text: String = all.iter().map(|a| a.line()).collect();
         let tmp = dir.join(format!("{ACCOUNTS_FILE}.tmp"));
         write_secret(&tmp, &text)?;
-        std::fs::rename(&tmp, dir.join(ACCOUNTS_FILE))
+        std::fs::rename(&tmp, dir.join(ACCOUNTS_FILE))?;
+        // The new name on disk too, where a directory can be asked for
+        // that: after a power cut the accounts are the new ones.
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+        Ok(())
     }
 
     /// A nonce that holds from now.
@@ -471,7 +601,7 @@ impl Service {
             return refuse(413, "body too large");
         }
         self.born.get_or_insert(now);
-        let from = from.unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+        let from = counted(from.unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)));
         let (most, room) = (self.limits.per_address_minute, self.limits.remembered);
         if !within(&mut self.asked, from, now, 60_000, most, room) {
             return refuse(429, "too many requests");
@@ -481,9 +611,12 @@ impl Service {
             return refuse(400, "malformed");
         }
         let answer = match verb {
+            // A nonce, and what a password costs here: who makes an
+            // account or a new password asks for a nonce first.
             "nonce" => r.done().then(|| {
                 let mut w = W::new();
                 w.u8(VERSION).put(&self.nonce(now));
+                self.limits.kdf.write(&mut w);
                 ok(w)
             }),
             "params" => self.params(r),
@@ -509,9 +642,12 @@ impl Service {
             .get(name)
             .and_then(|uid| self.accounts.get(uid))
             .and_then(|a| a.live.as_ref());
+        // The salt of a name without an account is worked out for every
+        // name, so that the answer takes as long for one as for another.
+        let decoy = self.decoy_salt(name);
         let (kdf, salt) = match live {
             Some(l) => (l.kdf, l.salt),
-            None => (Kdf::DEFAULT, self.decoy_salt(name)),
+            None => (self.limits.kdf, decoy),
         };
         let mut w = W::new();
         w.u8(VERSION);
@@ -523,7 +659,6 @@ impl Service {
     /// A new account.
     fn register(&mut self, body: &[u8], mut r: R<'_>, now: u64, from: IpAddr) -> Option<Answer> {
         let name = std::str::from_utf8(r.str8()?).ok()?.to_string();
-        let uid: Uid = r.arr()?;
         let kdf = Kdf::read(&mut r)?;
         let salt: [u8; 16] = r.arr()?;
         let auth: [u8; 32] = r.arr()?;
@@ -537,8 +672,8 @@ impl Service {
         if !name_ok(&name) || RESERVED.contains(&name.as_str()) {
             return Some(refuse(400, "the name is not allowed"));
         }
-        if !kdf.acceptable() {
-            return Some(refuse(400, "the password's key is too weak or too heavy"));
+        if kdf != self.limits.kdf {
+            return Some(refuse(400, COST));
         }
         // Two keys, both points, and the one that speaks for the account
         // signed the whole of it: nobody makes an account for a key they
@@ -559,12 +694,22 @@ impl Service {
         if !within(&mut self.made, from, now, 86_400_000, most, room) {
             return Some(refuse(429, "too many accounts from this address today"));
         }
-        if self.by_name.contains_key(&name) || self.accounts.contains_key(&uid) {
+        if self.by_name.contains_key(&name) {
             return Some(refuse(409, "the name is taken"));
         }
         if self.accounts.len() >= self.limits.accounts {
             return Some(refuse(507, "no room for more accounts"));
         }
+        // The account's number is the service's to give: it is what a
+        // page's server keeps a person's things under, and nobody gets
+        // one they chose.
+        let uid = loop {
+            let mut uid: Uid = [0u8; 16];
+            (self.random)(&mut uid);
+            if !self.accounts.contains_key(&uid) {
+                break uid;
+            }
+        };
         let live = Live {
             kdf,
             salt,
@@ -606,7 +751,7 @@ impl Service {
         if !r.done() || !name_ok(&name) {
             return None;
         }
-        if self.failed.get(&name).is_some_and(|f| now < f.until) {
+        if self.failures(&name).is_some_and(|f| now < f.until) {
             return Some(refuse(429, "too many failed logins: wait"));
         }
         if !self.take(&nonce, now) {
@@ -625,24 +770,42 @@ impl Service {
             self.fail(&name, now);
             return Some(refuse(403, "the name or the password is wrong"));
         };
-        self.failed.remove(&name);
+        self.failed.remove(&a.uid);
         let mut w = W::new();
         w.u8(VERSION).put(&l.sealed).put(&self.cert(&a, &l, now));
         Some(ok(w))
     }
 
+    /// The failed logins counted for `name`.
+    fn failures(&self, name: &str) -> Option<&Failed> {
+        match self.by_name.get(name) {
+            Some(uid) => self.failed.get(uid),
+            None => self.failed_unknown.get(name),
+        }
+    }
+
     /// One more failed login for a name.
     fn fail(&mut self, name: &str, now: u64) {
-        if !self.failed.contains_key(name) && self.failed.len() >= self.limits.remembered {
-            self.failed.retain(|_, f| f.until > now);
-            if self.failed.len() >= self.limits.remembered {
-                // No room to count in: nobody is locked out, and the
-                // limit per address still holds.
-                return;
-            }
-        }
         let limits = self.limits;
-        let f = self.failed.entry(name.to_string()).or_default();
+        let f = match self.by_name.get(name) {
+            Some(uid) => self.failed.entry(*uid).or_default(),
+            None => {
+                let table = &mut self.failed_unknown;
+                if !table.contains_key(name) && table.len() >= limits.remembered {
+                    // No room: the name whose wait is over first, or
+                    // that had none, gives up its place. It is nobody's
+                    // name, and somebody's is never counted here.
+                    let first = table
+                        .iter()
+                        .min_by_key(|(_, f)| f.until)
+                        .map(|(n, _)| n.clone());
+                    if let Some(first) = first {
+                        table.remove(&first);
+                    }
+                }
+                table.entry(name.to_string()).or_default()
+            }
+        };
         f.n = f.n.saturating_add(1);
         if f.n >= limits.login_failures {
             let doubled = (f.n - limits.login_failures).min(20);
@@ -712,8 +875,8 @@ impl Service {
         if !r.done() {
             return None;
         }
-        if !kdf.acceptable() {
-            return Some(refuse(400, "the password's key is too weak or too heavy"));
+        if kdf != self.limits.kdf {
+            return Some(refuse(400, COST));
         }
         if VerifyingKey::from_bytes(&auth).is_err() {
             return Some(refuse(400, "malformed"));
@@ -749,7 +912,7 @@ impl Service {
             }
             return Some(refuse(500, "the account could not be kept"));
         }
-        self.failed.remove(&a.name);
+        self.failed.remove(&uid);
         let mut w = W::new();
         w.u8(VERSION);
         Some(ok(w))

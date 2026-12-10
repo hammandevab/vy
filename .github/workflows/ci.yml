@@ -190,16 +190,18 @@ jobs:
           [ -s arena.vyp ]
       # The site is an ID service (docs/identitet/README.md): it shows the
       # key it signs with, as the host it was started as, and gives a nonce
-      # (the version and 88 bytes). With a volume on /data the key is the
-      # same after the container is replaced, as on Railway; without one a
-      # new container has a new key.
+      # (the version, 88 bytes, and in 12 more what a password costs there).
+      # With a volume on /data the key is the same after the container is
+      # replaced; without one a new container has a new key. (On Railway a
+      # server without a volume is no ID service at all: `vy-serve`'s own
+      # test, `on_railway_without_a_volume_the_site_is_no_id_service`.)
       - name: The server is an ID service, and keeps its key on a volume
         run: |
           docker logs vy 2>&1 | grep -q "id: this site is an ID service; it signs as localhost:8099"
           curl -fsS http://localhost:8099/.well-known/vy-id | tee id-key.txt
           grep -Eqx "vy-id1 localhost:8099 [0-9a-f]{64}" id-key.txt
           printf '\1' | curl -fsS -X POST --data-binary @- -o nonce.bin http://localhost:8099/_vy/id/nonce
-          [ "$(wc -c < nonce.bin)" -eq 89 ] || { echo "::error::nonce answered $(wc -c < nonce.bin) bytes"; exit 1; }
+          [ "$(wc -c < nonce.bin)" -eq 101 ] || { echo "::error::nonce answered $(wc -c < nonce.bin) bytes"; exit 1; }
           code=$(head -c 2000 /dev/zero | curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary @- http://localhost:8099/_vy/id/register || true)
           [ "$code" = 413 ] || { echo "::error::a body over the limit was answered with $code"; exit 1; }
           docker rm -f vy

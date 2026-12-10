@@ -15,7 +15,6 @@ use anyhow::{anyhow, bail, Context, Result};
 use std::io::Write;
 use std::path::Path;
 use vy_id::client::{self, Identity, Transport};
-use vy_id::Kdf;
 use vy_proto::{NetClass, Options, Requester};
 
 /// What `vy-cli id` is asked with.
@@ -113,18 +112,28 @@ fn load(file: &Path) -> Result<Identity> {
 }
 
 /// Write the identity for its owner alone: the file is the account.
+/// Also when a file was there before, whoever could read that one.
 fn save(file: &Path, identity: &Identity) -> Result<()> {
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create(true).truncate(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options
-        .open(file)
-        .and_then(|mut f| f.write_all(&identity.to_bytes()))
-        .with_context(|| file.display().to_string())
+    let write = || -> std::io::Result<()> {
+        let mut f = options.open(file)?;
+        // A file that was there keeps the mode it had: made the
+        // owner's alone before anything of the key is in it.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        f.set_len(0)?;
+        f.write_all(&identity.to_bytes())
+    };
+    write().with_context(|| file.display().to_string())
 }
 
 fn hex_bytes(text: &str) -> Option<Vec<u8>> {
@@ -169,14 +178,7 @@ pub fn run(
     };
     match rest.as_slice() {
         ["register", host, name] => {
-            let identity = client::register(
-                &mut Http::to(host),
-                host,
-                name,
-                &password()?,
-                Kdf::DEFAULT,
-                now(),
-            )?;
+            let identity = client::register(&mut Http::to(host), host, name, &password()?, now())?;
             save(file, &identity)?;
             said(out, &identity)
         }
@@ -197,8 +199,10 @@ pub fn run(
             let mut t = Http::to(identity.issuer());
             let challenge = client::challenge(&mut t)?;
             let origin = format!("vy://{}", identity.issuer());
-            let (level, uid, name) =
-                client::check(&mut t, &challenge, &identity.assert(&origin, &challenge))?;
+            let assertion = identity
+                .assert(&origin, &challenge)
+                .ok_or_else(|| anyhow!("{origin} is too long an address to sign for"))?;
+            let (level, uid, name) = client::check(&mut t, &challenge, &assertion)?;
             writeln!(
                 out,
                 "the service says: {name} (account {}, level {level})",
@@ -212,18 +216,15 @@ pub fn run(
             if challenge.is_empty() || challenge.len() > vy_id::CHALLENGE_MAX {
                 bail!("a challenge is 1 to {} bytes", vy_id::CHALLENGE_MAX);
             }
-            let assertion = load(file)?.assert(origin, &challenge);
+            let assertion = load(file)?
+                .assert(origin, &challenge)
+                .ok_or_else(|| anyhow!("{origin} is too long an address to sign for"))?;
             writeln!(out, "{}", vy_id::hex(&assertion))?;
             Ok(())
         }
         ["password"] => {
             let identity = load(file)?;
-            client::change_password(
-                &mut Http::to(identity.issuer()),
-                &identity,
-                &password()?,
-                Kdf::DEFAULT,
-            )?;
+            client::change_password(&mut Http::to(identity.issuer()), &identity, &password()?)?;
             writeln!(out, "the password is changed")?;
             Ok(())
         }
