@@ -182,6 +182,12 @@ impl Identity {
         &self.issuer
     }
 
+    /// The service's key, as the client has kept it since the account
+    /// was made or opened here.
+    pub fn issuer_key(&self) -> [u8; 32] {
+        self.issuer_key
+    }
+
     /// What the certificate says: the account, its name, until when.
     pub fn who(&self) -> Cert {
         Cert::parse(&self.cert)
@@ -200,6 +206,41 @@ impl Identity {
     /// signs what it was asked to sign or nothing, never a part of it.
     pub fn assert(&self, origin: &str, challenge: &[u8]) -> Option<Vec<u8>> {
         assertion(&self.seed.0, &self.cert, origin, challenge)
+    }
+
+    /// An identity from its parts: the service (its host and its public
+    /// key), the identity's own key, and the service's certificate for
+    /// it. None when the certificate is not that service's word on this
+    /// key. For a client that has no user and is told who it is, as
+    /// headless rendering and the conformance suite are (SPEC-G.2.8); a
+    /// client with a user gets its identity from [`register`] or
+    /// [`login`].
+    pub fn from_parts(
+        issuer: &str,
+        issuer_key: [u8; 32],
+        seed: [u8; 32],
+        cert: Vec<u8>,
+    ) -> Option<Identity> {
+        let identity = Identity {
+            issuer: issuer.to_string(),
+            issuer_key,
+            seed: Secret(seed),
+            cert,
+        };
+        identity.holds(&identity.cert).then_some(identity)
+    }
+
+    /// The identity a host without a user is told to be (SPEC-G.2.8):
+    /// the key `seed`, with a certificate that says of it what `said`
+    /// says, signed here with `service_seed`, the key of the service the
+    /// teller names. None when the certificate's time is no time. This
+    /// is not how a client with a user gets one: there the service
+    /// signs, with a key no client ever has.
+    pub fn told(mut said: Cert, seed: [u8; 32], service_seed: &[u8; 32]) -> Option<Identity> {
+        let service = SigningKey::from_bytes(service_seed);
+        said.key = SigningKey::from_bytes(&seed).verifying_key().to_bytes();
+        let cert = said.signed(&service);
+        Identity::from_parts(&said.issuer, service.verifying_key().to_bytes(), seed, cert)
     }
 
     /// The identity as a client keeps it in a file of its own. **The

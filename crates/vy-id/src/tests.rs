@@ -1077,3 +1077,160 @@ fn the_service_gives_each_account_its_number() {
     assert_eq!(again.who().uid, ada.who().uid);
     assert_eq!(again.who().key, ada.who().key);
 }
+
+/// SPEC-G.2.4: the assertion a 1.4 client gives a page, byte for byte as
+/// the sentence says it, put together here by hand: `VYA1`, the
+/// certificate with its length, and the identity key's signature over the
+/// tag, the origin, the question and the certificate's digest; the
+/// certificate is `VYC1`, level, account, key, times, name and service,
+/// and the service's signature. Numbers are little-endian. It holds for
+/// that origin and that question and nothing else, and the same parts
+/// give the same bytes.
+#[test]
+fn spec_g_2_4_an_assertion_is_these_bytes() {
+    use sha2::{Digest, Sha256};
+    let service_key = SigningKey::from_bytes(&[3; 32]);
+    let service_public = service_key.verifying_key().to_bytes();
+    let seed = [5u8; 32];
+    let key = SigningKey::from_bytes(&seed);
+    let (issued, expires) = (1_800_000_000u64, 1_800_086_400u64);
+
+    let mut cert = b"VYC1".to_vec();
+    cert.push(1);
+    cert.extend([9u8; 16]);
+    cert.extend(key.verifying_key().to_bytes());
+    cert.extend(issued.to_le_bytes());
+    cert.extend(expires.to_le_bytes());
+    cert.push(3);
+    cert.extend(b"ada");
+    cert.push(10);
+    cert.extend(b"id.example");
+    let by_service = service_key.sign(&[b"vy-id cert 1\0".as_slice(), &cert].concat());
+    cert.extend(by_service.to_bytes());
+    let said = Cert {
+        level: level::PASSWORD,
+        uid: [9; 16],
+        key: key.verifying_key().to_bytes(),
+        issued,
+        expires,
+        name: "ada".into(),
+        issuer: HOST.into(),
+    };
+    assert_eq!(said.signed(&service_key), cert, "the certificate");
+
+    let identity = Identity::from_parts(HOST, service_public, seed, cert.clone()).unwrap();
+    assert_eq!(identity.who(), said);
+    // A host that is told who it is makes the same identity of the parts.
+    let told = Identity::told(said.clone(), seed, &[3; 32]).unwrap();
+    assert_eq!(told.to_bytes(), identity.to_bytes());
+    let never = Cert {
+        expires: issued,
+        ..said.clone()
+    };
+    assert!(Identity::told(never, seed, &[3; 32]).is_none());
+    let origin = "vy://spel.example:8443";
+    let question = b"question-from-the-server";
+    let mut message = b"vy-id assert 1\0".to_vec();
+    message.push(origin.len() as u8);
+    message.extend(origin.as_bytes());
+    message.extend((question.len() as u16).to_le_bytes());
+    message.extend(question);
+    message.extend(Sha256::digest(&cert));
+    let mut want = b"VYA1".to_vec();
+    want.extend((cert.len() as u16).to_le_bytes());
+    want.extend(&cert);
+    want.extend(key.sign(&message).to_bytes());
+    let got = identity.assert(origin, question).unwrap();
+    assert_eq!(got, want, "the assertion");
+    assert_eq!(identity.assert(origin, question).unwrap(), want, "twice");
+
+    // The page's server takes it, for its own origin and its question.
+    let trusted = [Issuer {
+        host: HOST,
+        key: service_public,
+    }];
+    let who = verify_assertion(&got, origin, question, issued + 10, &trusted).unwrap();
+    assert_eq!(who, said);
+    for (other, asked) in [
+        ("vy://spel.example", &question[..]),
+        ("vy://annan.example:8443", question),
+        (origin, b"another question"),
+    ] {
+        assert_eq!(
+            verify_assertion(&got, other, asked, issued + 10, &trusted),
+            Err(Error::Signature),
+            "{other}"
+        );
+    }
+    assert_eq!(
+        verify_assertion(&got, origin, question, expires, &trusted),
+        Err(Error::Expired)
+    );
+
+    // An identity is its service's word on its own key, or it is none.
+    assert!(Identity::from_parts(HOST, service_public, [6; 32], cert.clone()).is_none());
+    assert!(Identity::from_parts(HOST, [8; 32], seed, cert.clone()).is_none());
+    assert!(Identity::from_parts("annan.example", service_public, seed, cert.clone()).is_none());
+    let mut bent = cert.clone();
+    bent[5] ^= 1;
+    assert!(Identity::from_parts(HOST, service_public, seed, bent).is_none());
+}
+
+/// SPEC-G.2.4: what a page has the identity key sign is an assertion and
+/// nothing else. A page that picks its "question" to be the body of a
+/// request to the ID service, and hands the signature it gets to the
+/// service as that request's, is refused: for removing the account, for
+/// a new certificate and for a new password alike. The same body signed
+/// for its real purpose is taken, so it is the purpose that is told
+/// apart, not the body.
+#[test]
+fn spec_g_2_4_a_page_cannot_have_a_request_signed() {
+    let mut s = service(limits());
+    let ada = register(&mut s, "ada");
+    let who = ada.who();
+    let nonce = nonce_of(&mut s, NOW);
+    // The body of a renewal, and of a removal: version, account, nonce.
+    let mut body = vec![VERSION];
+    body.extend_from_slice(&who.uid);
+    body.extend_from_slice(&nonce);
+    // As a page's question, to a client that signs for any origin the
+    // page could be at, the service's own among them.
+    for origin in [ORIGIN, "vy://annan.example", "vy://id.example:8443"] {
+        let assertion = ada.assert(origin, &body).unwrap();
+        let by_identity = &assertion[assertion.len() - 64..];
+        let mut request = body.clone();
+        request.extend_from_slice(by_identity);
+        for verb in ["delete", "renew", "password"] {
+            assert_ne!(
+                s.reply(verb, &request, NOW, None).status,
+                200,
+                "{verb} with a signature made for a page at {origin}"
+            );
+        }
+    }
+    assert_eq!(s.accounts(), 1, "nothing was removed");
+    // The question with the service's own framing before it changes
+    // nothing: the assertion's tag still comes first.
+    let mut framed = tag::DELETE.to_vec();
+    framed.push(HOST.len() as u8);
+    framed.extend_from_slice(HOST.as_bytes());
+    framed.extend_from_slice(&body);
+    let assertion = ada.assert(ORIGIN, &framed).unwrap();
+    let mut request = body.clone();
+    request.extend_from_slice(&assertion[assertion.len() - 64..]);
+    assert_eq!(s.reply("delete", &request, NOW, None).status, 403);
+    assert_eq!(s.accounts(), 1);
+    // Signed for its purpose, the same body is a renewal.
+    let seed: [u8; 32] = {
+        let file = ada.to_bytes();
+        let start = 4 + 1 + HOST.len() + 32;
+        file[start..start + 32].try_into().unwrap()
+    };
+    let mut message = tag::RENEW.to_vec();
+    message.push(HOST.len() as u8);
+    message.extend_from_slice(HOST.as_bytes());
+    message.extend_from_slice(&body);
+    let mut request = body.clone();
+    request.extend_from_slice(&SigningKey::from_bytes(&seed).sign(&message).to_bytes());
+    assert_eq!(s.reply("renew", &request, NOW, None).status, 200);
+}

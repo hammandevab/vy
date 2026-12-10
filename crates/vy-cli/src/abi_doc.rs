@@ -687,6 +687,110 @@ pub fn abi_1_1_listing() -> String {
     out
 }
 
+/// Where the listing of what ABI 1.4 adds lives.
+pub const PATH_1_4: &str = "docs/ABI-1.4.md";
+
+/// The human-readable listing of what ABI 1.4 adds, byte for byte what
+/// `docs/ABI-1.4.md` holds (SPEC-G.1.1). ABI 1.4 is under work
+/// (SPEC-G.1.2): the file follows `vy-abi` and is not pinned until the
+/// appendix is frozen.
+pub fn abi_1_4_listing() -> String {
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.4 – tillägg till 1.3");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.4`; testet \\\n\
+         `spec_g_1_1_abi_1_4_listing` i `vy-cli` fallerar när filen avviker från \\\n\
+         konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.3.md` gäller oförändrat; det \\\n\
+         här är det 1.4 lägger till. ABI 1.4 är under arbete: listningen följer `vy-abi` tills \\\n\
+         bilagan fryses (SPEC-G.1.2), och ingen klient släpps med den före det. Normativ text \\\n\
+         står i `SPEC.md` bilaga G; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.4 (`abi_version()` returnerar 104; `vy_init` får `abi_minor` 4)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_4.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    let before = vy_abi::imports().count() - vy_abi::IMPORTS_1_4.len();
+    for (i, s) in vy_abi::IMPORTS_1_4.iter().enumerate() {
+        let group = match s.name {
+            "id_sign" => "identitet, capability `identity` (SPEC-G.2.2)",
+            other => unreachable!("an import of 1.4 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            before + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Event-typer");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Typ | Namn | a | b | c | d |");
+    let _ = writeln!(w, "| --- | --- | --- | --- | --- | --- |");
+    for k in vy_abi::event::ADDED_1_4 {
+        let _ = writeln!(
+            w,
+            "| {} | `{}` | {} | {} | {} | {} |",
+            k.kind, k.name, k.args[0], k.args[1], k.args[2], k.args[3]
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Capability-id (`a` i `CAPABILITY`)");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Id | Capability |");
+    let _ = writeln!(w, "| --- | --- |");
+    for (id, name) in vy_abi::cap::ADDED_1_4 {
+        let _ = writeln!(w, "| {id} | `{name}` |");
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Gräns | Värde | Regel |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    use vy_abi::id;
+    let rows: [(&str, String, &str); 5] = [
+        (
+            "frågans längd (`id_sign.len`)",
+            format!("1–{} byte", id::MAX_CHALLENGE),
+            "SPEC-G.2.2",
+        ),
+        (
+            "begäranden som väntar på svar",
+            "1".to_string(),
+            "SPEC-G.2.2",
+        ),
+        (
+            "begäranden per minut",
+            format!("{}", id::MAX_REQUESTS_PER_MINUTE),
+            "SPEC-G.2.2",
+        ),
+        (
+            "tryckets fönster när klienten behöver fråga",
+            format!("{} ms", vy_runtime::GESTURE_WINDOW_MS),
+            "SPEC-G.2.2",
+        ),
+        (
+            "intygets fyra första byte",
+            format!("`{}`", String::from_utf8_lossy(&id::ASSERTION_MAGIC)),
+            "SPEC-G.2.4",
+        ),
+    ];
+    for (name, value, rule) in rows {
+        let _ = writeln!(w, "| {name} | {value} | {rule} |");
+    }
+    out
+}
+
 /// Where the listing of what ABI 1.3 adds lives.
 pub const PATH_1_3: &str = "docs/ABI-1.3.md";
 
@@ -911,6 +1015,69 @@ mod tests {
              (SPEC-E.1.2): what is wrong is the change to vy-abi, not the file. `cargo run -p \
              vy-cli -- abi-dump 1.2` prints what vy-abi gives now"
         );
+    }
+
+    /// SPEC-G.1.1: the committed listing of what 1.4 adds is exactly what
+    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.4` prints
+    /// it), and nothing of it is in a listing of an earlier version.
+    #[test]
+    fn spec_g_1_1_abi_1_4_listing() {
+        let listing = abi_1_4_listing();
+        assert!(listing.contains("`abi_version()` returnerar 104"));
+        for row in [
+            "| 42 | `id_sign(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | identitet, capability `identity` (SPEC-G.2.2) |",
+            "| 21 | `ID_SIGNED` | begärans id | 0, eller en felkod | ptr | len |",
+            "| 7 | `identity` |",
+            "| frågans längd (`id_sign.len`) | 1–1024 byte | SPEC-G.2.2 |",
+            "| begäranden per minut | 30 | SPEC-G.2.2 |",
+            "| tryckets fönster när klienten behöver fråga | 1000 ms | SPEC-G.2.2 |",
+            "| intygets fyra första byte | `VYA1` | SPEC-G.2.4 |",
+        ] {
+            assert!(listing.contains(row), "{row}\n{listing}");
+        }
+        for old in [
+            abi_listing(),
+            abi_1_1_listing(),
+            abi_1_2_listing(),
+            abi_1_3_listing(),
+        ] {
+            assert!(!old.contains("id_sign") && !old.contains("ID_SIGNED"));
+            assert!(!old.contains("identity"));
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_4);
+        let committed =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            committed == listing,
+            "{PATH_1_4} differs from what vy-abi generates: write it anew with `cargo run -p \
+             vy-cli -- abi-dump 1.4 > {PATH_1_4}` (ABI 1.4 is under work, SPEC-G.1.2)"
+        );
+    }
+
+    /// SPEC-G.1.2: ABI 1.4 is frozen with the first client released with
+    /// it, and not before: until then `SPEC.md` says in its status line
+    /// that the appendix is under work, which is what keeps a client from
+    /// being released (`an_abi_under_work_is_not_released`), and the
+    /// appendix says when it is frozen. Nothing of it is in the file of
+    /// what is frozen.
+    #[test]
+    fn spec_g_1_2_abi_1_4_is_under_work_until_it_is_frozen() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let spec = fs::read_to_string(root.join("SPEC.md")).unwrap();
+        let status = spec
+            .lines()
+            .find(|l| l.starts_with("Version "))
+            .expect("the status line of SPEC.md");
+        assert!(
+            status.contains("ABI 1.4 under arbete (bilaga G)"),
+            "{status}"
+        );
+        assert!(spec.contains("## Bilaga G: ABI 1.4"));
+        assert!(spec.contains("första klient som släpps med `abi_version()` 104 (SPEC-G.1.2)"));
+        let frozen = fs::read_to_string(root.join("docs/SPEC-fryst.txt")).unwrap();
+        assert!(!frozen.contains("SPEC-G."), "appendix G is not frozen yet");
     }
 
     /// SPEC-F.1.1: the committed listing of what 1.3 adds is exactly what

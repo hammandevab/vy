@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 41] = [
+    const BOUND: [&str; 42] = [
         "abi_version",
         "log",
         "request_frame",
@@ -65,6 +65,7 @@ fn spec_5_2_all_imports_bound() {
         "snd_sample",
         "snd_drop",
         "snd_play",
+        "id_sign",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -85,6 +86,7 @@ fn spec_5_2_all_imports_bound() {
     let _: unsafe fn(*const u8, i32, i32) -> i32 = crate::raw::snd_sample;
     let _: unsafe fn(i32) -> i32 = crate::raw::snd_drop;
     let _: unsafe fn(i32, i32, i32, i32) -> i32 = crate::raw::snd_play;
+    let _: unsafe fn(*const u8, i32) -> i32 = crate::raw::id_sign;
     let _: unsafe fn(f32, f32, f32, i32, *const u8, i32) -> i64 = crate::raw::dl_text;
     let _: unsafe fn(f32, f32, f32, f32, i32, i32) -> i32 = crate::raw::dl_image;
     type SpriteFn = unsafe fn(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32;
@@ -574,13 +576,21 @@ fn spec_a_2_1_event_decoding() {
     );
     for c in Capability::ALL {
         assert_eq!(Capability::from_id(c.id()), Some(c));
-        assert_eq!(vy_abi::cap::name(c.id()), Some(c.name()), "{c:?}");
+        assert_eq!(vy_abi::cap::name_any(c.id()), Some(c.name()), "{c:?}");
     }
     assert_eq!(Capability::PersistFrame.id(), vy_abi::cap::PERSIST_FRAME);
     assert_eq!(Capability::Net.name(), "net");
+    assert_eq!(
+        dec(kind::CAPABILITY, 7, 1, 0, 0),
+        Event::Capability {
+            cap: Capability::Identity,
+            granted: true
+        },
+        "capability 7 is `identity` of 1.4 (SPEC-G.2.1)"
+    );
     assert!(
-        matches!(dec(kind::CAPABILITY, 7, 1, 0, 0), Event::Unknown { .. }),
-        "a 1.1 capability id is unknown to a 1.0 SDK (SPEC-A.4.1)"
+        matches!(dec(kind::CAPABILITY, 8, 1, 0, 0), Event::Unknown { .. }),
+        "a later version's capability id is unknown to this SDK (SPEC-A.4.1)"
     );
     assert_eq!(
         dec(99, 1, 2, 3, 4),
@@ -595,7 +605,7 @@ fn spec_a_2_1_event_decoding() {
     // Text events through the arena (SPEC-5.1.6).
     let (ptr, len) = arena::write("åäö".as_bytes()).unwrap();
     let dispatch = arena::Dispatch::new();
-    let resolve = |p, l| dispatch.str(p, l);
+    let resolve = |p, l| dispatch.bytes(p, l);
     assert_eq!(
         Event::decode(kind::TEXT_INPUT, ptr, len, 0, 0, resolve),
         Event::TextInput { text: "åäö" }
@@ -2074,4 +2084,116 @@ fn spec_f_2_4_sound_in_the_sdk() {
     assert_eq!(snd::drop_sound(SoundId(1)), Err(VyError::Arg));
     assert_eq!(snd::play(SoundId(1), 1.0, 1.0, 1.0), Err(VyError::Arg));
     assert_eq!(snd::sample(&tone, 8_000), Ok(SoundId(3)));
+}
+
+/// SPEC-G.2.2, SPEC-G.2.3: identity in the SDK. `id_sign` hands the
+/// challenge over and gives the request's id; a challenge of no bytes or
+/// of more than 1 024 never reaches the host; refusals come back as
+/// errors in the order of the sentence. `ID_SIGNED` decodes to the
+/// assertion as the bytes the host wrote, or to why there is none.
+#[test]
+fn spec_g_2_2_identity_in_the_sdk() {
+    crate::mock::reset();
+    let challenge = b"question-from-the-server";
+    assert_eq!(crate::id::sign(challenge), Err(VyError::Denied));
+    crate::mock::with(|m| m.caps.identity = true);
+    assert_eq!(crate::id::sign(b""), Err(VyError::Arg));
+    assert_eq!(crate::id::sign(&[7; 1025]), Err(VyError::Arg));
+    crate::mock::with(|m| {
+        assert_eq!(m.refusals, ["id_sign: E_DENIED"], "the two never got there");
+        m.id_refusal = vy_abi::err::E_GESTURE;
+    });
+    assert_eq!(crate::id::sign(challenge), Err(VyError::Gesture));
+    crate::mock::with(|m| m.id_refusal = 0);
+    assert_eq!(crate::id::sign(&[7; 1024]), Ok(1));
+    assert_eq!(crate::id::sign(challenge), Err(VyError::Rate), "one waits");
+    crate::mock::with(|m| m.id_waiting = false);
+    assert_eq!(crate::id::sign(challenge), Ok(2));
+    crate::mock::with(|m| {
+        assert_eq!(m.id_challenges, [[7; 1024].to_vec(), challenge.to_vec()]);
+    });
+
+    // The answer: the assertion is bytes, not text.
+    let assertion = [b'V', b'Y', b'A', b'1', 0xFF, 0x00, 0xFE];
+    let (ptr, len) = arena::write(&assertion).unwrap();
+    let dispatch = arena::Dispatch::new();
+    let resolve = |p, l| dispatch.bytes(p, l);
+    let kind = vy_abi::event::ID_SIGNED;
+    assert_eq!(
+        Event::decode(kind, 2, 0, ptr, len, resolve),
+        Event::IdSigned {
+            request: 2,
+            assertion: Ok(&assertion)
+        }
+    );
+    for (code, why) in [
+        (vy_abi::err::E_DENIED, VyError::Denied),
+        (vy_abi::err::E_NET, VyError::Net),
+        (vy_abi::err::E_OOM, VyError::Oom),
+    ] {
+        assert_eq!(
+            Event::decode(kind, 3, code, 0, 0, resolve),
+            Event::IdSigned {
+                request: 3,
+                assertion: Err(why)
+            }
+        );
+    }
+    // An answer that says it has an assertion and has none is not one.
+    assert!(matches!(
+        Event::decode(kind, 4, 0, ptr, len + 1_000_000, resolve),
+        Event::Unknown { .. }
+    ));
+    assert!(matches!(
+        Event::decode(kind, 4, 0, 0, 0, resolve),
+        Event::Unknown { .. }
+    ));
+    assert_eq!(Capability::Identity.name(), "identity");
+    assert_eq!(Capability::from_id(7), Some(Capability::Identity));
+}
+
+/// SPEC-G.2.4: what a page can read in an assertion of the form `VYA1`,
+/// put together here as the sentence says it: the account's name and
+/// number, its service, the level and until when. No signature is
+/// looked at, and bytes of any other form say nothing.
+#[test]
+fn spec_g_2_4_what_an_assertion_says() {
+    let mut cert = b"VYC1".to_vec();
+    cert.push(1);
+    cert.extend([9u8; 16]);
+    cert.extend([4u8; 32]);
+    cert.extend(1_800_000_000u64.to_le_bytes());
+    cert.extend(1_800_086_400u64.to_le_bytes());
+    cert.push(3);
+    cert.extend(b"ada");
+    cert.push(10);
+    cert.extend(b"id.example");
+    cert.extend([0xAA; 64]);
+    let mut assertion = b"VYA1".to_vec();
+    assertion.extend((cert.len() as u16).to_le_bytes());
+    assertion.extend(&cert);
+    assertion.extend([0xBB; 64]);
+    assert_eq!(
+        crate::id::said(&assertion),
+        Some(crate::id::Said {
+            name: "ada",
+            account: [9; 16],
+            service: "id.example",
+            level: 1,
+            expires: 1_800_086_400,
+        })
+    );
+    // Cut anywhere, or with a byte after, or of another form: nothing.
+    for len in 0..assertion.len() {
+        assert_eq!(crate::id::said(&assertion[..len]), None, "{len} bytes");
+    }
+    let mut longer = assertion.clone();
+    longer.push(0);
+    assert_eq!(crate::id::said(&longer), None);
+    let mut other = assertion.clone();
+    other[3] = b'2';
+    assert_eq!(crate::id::said(&other), None, "VYA2 is another form");
+    let mut not_text = assertion.clone();
+    not_text[4 + 2 + 4 + 1 + 16 + 32 + 16 + 1] = 0xFF;
+    assert_eq!(crate::id::said(&not_text), None, "a name that is not text");
 }

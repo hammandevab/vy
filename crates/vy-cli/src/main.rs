@@ -15,7 +15,7 @@ fn usage() -> ExitCode {
          [--resource <file> [--resource-size WxH]].. [--dump-semantic <json>]\n  \
          vy-cli conformance [--update] [--stats] [--root <dir>] [case-prefix..]   (--stats: what each case's frames cost, SPEC-12.2.4;\n  \
          \x20   under <dir>: conformance/cases.toml, conformance/manifests/<module>.json, target/wasm/<module>.wasm)\n  \
-         vy-cli abi-dump [1.1|1.2|1.3] (the frozen ABI 1.0 listing, docs/ABI-1.0.md; with 1.1, 1.2 or 1.3 what it adds)\n  \
+         vy-cli abi-dump [1.1|1.2|1.3|1.4] (the frozen ABI 1.0 listing, docs/ABI-1.0.md; with 1.1 to 1.4 what it adds)\n  \
          vy-cli bench [--runs N] [--only <row-prefix>] [--json] [--compare <baseline.json>] [--root <dir>]   (SPEC §13, headless; --compare: SPEC-12.2.3)\n  \
          {}   (an account at an ID service, docs/identitet/README.md)",
         vy_cli::id::USAGE
@@ -51,6 +51,7 @@ fn main() -> ExitCode {
                 Some("1.1") => print!("{}", vy_cli::abi_doc::abi_1_1_listing()),
                 Some("1.2") => print!("{}", vy_cli::abi_doc::abi_1_2_listing()),
                 Some("1.3") => print!("{}", vy_cli::abi_doc::abi_1_3_listing()),
+                Some("1.4") => print!("{}", vy_cli::abi_doc::abi_1_4_listing()),
                 Some(_) => return usage(),
             }
             return ExitCode::SUCCESS;

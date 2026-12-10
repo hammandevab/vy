@@ -587,7 +587,7 @@ mod tests {
         for bad in ["1", "1.0.0", "01.0", "1.00", "v1.0", "1. 0", ""] {
             assert!(bad.parse::<AbiVersion>().is_err(), "{bad:?}");
         }
-        assert_eq!("1.3".parse::<AbiVersion>().unwrap(), AbiVersion::CURRENT);
+        assert_eq!("1.4".parse::<AbiVersion>().unwrap(), AbiVersion::CURRENT);
     }
 
     /// SPEC-4.3.2: a 1.y module runs on a 1.x client when y <= x.
@@ -867,6 +867,7 @@ mod tests {
             hires_time: Some(Empty {}),
             ime: Some(Empty {}),
             persist_frame: Some(Empty {}),
+            identity: None,
         };
         m.sign(&test_key());
         let bytes: Vec<Vec<u8>> = res.iter().map(|r| r.bytes.clone()).collect();
@@ -1113,6 +1114,7 @@ mod tests {
             hires_time: Some(Empty {}),
             ime: Some(Empty {}),
             persist_frame: Some(Empty {}),
+            identity: None,
         };
         let ids: Vec<i32> = all.iter().map(|r| r.id()).collect();
         assert_eq!(ids, [1, 2, 3, 4, 5, 6]);
@@ -1541,5 +1543,75 @@ mod tests {
             minor: own.minor + 5,
         };
         assert_eq!(m.validate(&wasm, &none), [Problem::AbiMajor { found: 2 }]);
+    }
+    /// SPEC-8.2.5, SPEC-G.2.1: `identity` {} is a capability from ABI 1.4:
+    /// a manifest that declares 1.4 may ask for it and one that declares
+    /// less may not; it is encoded as the others are and takes no
+    /// parameter; its id is 7; and it is never granted automatically, only
+    /// after asking. SPEC-G.2.7: a page DNS does not confirm may be asked
+    /// about it as about `net`, and a page without trust gets nothing.
+    #[test]
+    fn spec_8_2_5_identity_needs_abi_1_4_and_a_question() {
+        let (mut m, wasm) = hello();
+        let none = Vec::<Vec<u8>>::new();
+        m.capabilities.identity = Some(Empty {});
+        for (abi, minor) in [("1.0", 0), ("1.3", 3)] {
+            m.abi = abi.parse().unwrap();
+            let problem = Problem::CapabilityTooNew {
+                name: "identity",
+                since: 4,
+                declared: minor,
+            };
+            assert_eq!(m.validate(&wasm, &none), [problem.clone()]);
+            assert_eq!(
+                problem.to_string(),
+                format!(
+                    "capability identity is ABI 1.4 but the manifest declares {abi} (SPEC-8.2.5)"
+                )
+            );
+        }
+        m.abi = "1.4".parse().unwrap();
+        assert!(m.validate(&wasm, &none).is_empty());
+        // A capability of 1.0 is of every minor version.
+        m.capabilities.identity = None;
+        m.capabilities.ime = Some(Empty {});
+        m.abi = "1.0".parse().unwrap();
+        assert!(m.validate(&wasm, &none).is_empty());
+
+        // Encoded and read back; no parameter is taken.
+        m.abi = "1.4".parse().unwrap();
+        m.capabilities.identity = Some(Empty {});
+        m.sign(&test_key());
+        let encoded = m.encode().unwrap();
+        assert_eq!(Manifest::decode(&encoded).unwrap(), m);
+        let d = Draft::from_json(&minimal_json(r#", "capabilities": {"identity": {}}"#)).unwrap();
+        assert!(d.capabilities.requests("identity"));
+        assert!(Draft::from_json(&minimal_json(
+            r#", "capabilities": {"identity": {"level": 2}}"#
+        ))
+        .is_err());
+
+        // Its id, and the policy's verdict.
+        let asked: Vec<(&str, i32)> = m.capabilities.iter().map(|r| (r.name(), r.id())).collect();
+        assert_eq!(asked, [("ime", 5), ("identity", 7)]);
+        use crate::policy::default_grant;
+        assert_eq!(default_grant(&Requested::Identity, true), Grant::Ask);
+        assert_eq!(default_grant(&Requested::Identity, false), Grant::Ask);
+        let trust = m.verify(&test_key().public()).expect("signed by the key");
+        let own = |_: &NetRequest| true;
+        assert_eq!(
+            m.capabilities.default_grants(Some(&trust), own),
+            [("ime", Grant::Auto), ("identity", Grant::Ask)]
+        );
+        assert_eq!(
+            m.capabilities.default_grants(None, own),
+            [("ime", Grant::Denied), ("identity", Grant::Denied)],
+            "no trust, no question"
+        );
+        assert_eq!(
+            m.capabilities.unconfirmed_grants(&trust, own),
+            [("ime", Grant::Denied), ("identity", Grant::Ask)],
+            "as `net` for a page DNS says nothing about (SPEC-G.2.7)"
+        );
     }
 }

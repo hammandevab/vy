@@ -105,10 +105,21 @@ impl GrantStore {
     /// if the user allowed it, and `ask` is true while they have not
     /// answered; `Denied` is granted only by an explicit allow (the
     /// policy's "nekas som standard" means the user turns it on).
+    ///
+    /// `identity` is not something a page has from its load: the user is
+    /// asked when the page first asks for an assertion (SPEC-G.2.1), so
+    /// it is neither granted nor asked about here, whatever the verdict.
     pub fn resolve(&self, origin: &str, verdicts: &[(&'static str, Grant)]) -> Vec<Resolved> {
         verdicts
             .iter()
             .map(|(name, grant)| {
+                if vy_abi::cap::id(name).is_none() {
+                    return Resolved {
+                        name,
+                        granted: false,
+                        ask: false,
+                    };
+                }
                 let user = self.decision(origin, name);
                 let (granted, ask) = match (grant, user) {
                     (_, Some(allow)) => (allow, false),
@@ -146,6 +157,39 @@ pub struct Resolved {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SPEC-G.2.1: `identity` is never granted when a page loads and
+    /// never asked about then: the question belongs to the page's first
+    /// request for an assertion. A decision is not kept for it among
+    /// those of the capabilities a page has from its load.
+    #[test]
+    fn spec_g_2_1_identity_is_not_granted_or_asked_at_load() {
+        let dir = std::env::temp_dir().join(format!("vy-grants-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("grants.txt");
+        let verdicts = [("clipboard", Grant::Ask), ("identity", Grant::Ask)];
+        let mut store = GrantStore::open(&path);
+        let at_load = |store: &GrantStore| -> Vec<(&str, bool, bool)> {
+            store
+                .resolve("vy://a.example", &verdicts)
+                .iter()
+                .map(|x| (x.name, x.granted, x.ask))
+                .collect()
+        };
+        assert_eq!(
+            at_load(&store),
+            [("clipboard", false, true), ("identity", false, false)]
+        );
+        store.set("vy://a.example", "identity", true);
+        store.set("vy://a.example", "clipboard", true);
+        assert_eq!(
+            at_load(&store),
+            [("clipboard", true, false), ("identity", false, false)]
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("identity"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// SPEC-8.2.3, SPEC-9.2.1, SPEC-9.5.1: the default policy applies
     /// until the user decides; decisions are per origin and capability,

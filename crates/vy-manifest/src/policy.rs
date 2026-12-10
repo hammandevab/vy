@@ -52,6 +52,8 @@ pub enum Requested<'a> {
     Ime,
     /// `persist_frame`.
     PersistFrame,
+    /// `identity`, from ABI 1.4 (SPEC-8.2.5).
+    Identity,
 }
 
 impl Requested<'_> {
@@ -64,19 +66,20 @@ impl Requested<'_> {
             Self::HiresTime => "hires_time",
             Self::Ime => "ime",
             Self::PersistFrame => "persist_frame",
+            Self::Identity => "identity",
         }
     }
 
     /// Capability id (`vy_abi::cap`).
     pub fn id(&self) -> i32 {
-        vy_abi::cap::id(self.name()).expect("known capability")
+        vy_abi::cap::id_any(self.name()).expect("known capability")
     }
 }
 
 impl CapabilityRequests {
     /// The requests in id order.
     pub fn iter(&self) -> impl Iterator<Item = Requested<'_>> {
-        let mut out = Vec::with_capacity(6);
+        let mut out = Vec::with_capacity(7);
         if let Some(n) = &self.net {
             out.push(Requested::Net(n));
         }
@@ -94,6 +97,9 @@ impl CapabilityRequests {
         }
         if self.persist_frame.is_some() {
             out.push(Requested::PersistFrame);
+        }
+        if self.identity.is_some() {
+            out.push(Requested::Identity);
         }
         out.into_iter()
     }
@@ -142,9 +148,10 @@ impl CapabilityRequests {
 
     /// The verdicts for a page in restricted mode whose key its origin
     /// serves but DNS does not confirm (SPEC-7.4.7): `net` is a question
-    /// when it names the page's own origin and nothing else, and every
-    /// other request is [`Grant::Denied`], to stay so whatever the user
-    /// has decided before. The [`Trust`] is the signature's verification
+    /// when it names the page's own origin and nothing else, `identity`
+    /// is the question it always is (SPEC-G.2.7), and every other request
+    /// is [`Grant::Denied`], to stay so whatever the user has decided
+    /// before. The [`Trust`] is the signature's verification
     /// under the key the origin serves; which key that is, and that DNS
     /// has no record for it, is the protocol layer's to know.
     pub fn unconfirmed_grants(
@@ -157,6 +164,7 @@ impl CapabilityRequests {
             .map(|r| {
                 let grant = match r {
                     Requested::Net(n) if !n.origins.is_empty() && net_is_own(n) => Grant::Ask,
+                    Requested::Identity => Grant::Ask,
                     _ => Grant::Denied,
                 };
                 (r.name(), grant)
@@ -168,6 +176,8 @@ impl CapabilityRequests {
 /// The default policy (SPEC-8.2.3): `net` for the page's own origin,
 /// `storage` up to 1 MB and `ime` are granted automatically; `clipboard`
 /// and `persist_frame` after asking; `hires_time` is denied by default.
+/// `identity` (SPEC-8.2.5) is never granted without asking, and the
+/// question comes when the page first asks for an assertion (SPEC-G.2.1).
 /// `net` with foreign origins and `storage` over 1 MB are not covered by
 /// the sentence and are treated as "ask". `net` with no origin at all
 /// names nothing the page could reach (neither the tab nor the main
@@ -197,7 +207,7 @@ pub(crate) fn default_grant(request: &Requested<'_>, origin_is_own: bool) -> Gra
             }
         }
         Requested::Ime => Grant::Auto,
-        Requested::Clipboard | Requested::PersistFrame => Grant::Ask,
+        Requested::Clipboard | Requested::PersistFrame | Requested::Identity => Grant::Ask,
         Requested::HiresTime => Grant::Denied,
     }
 }

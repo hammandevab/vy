@@ -1,5 +1,6 @@
 //! `vy_event` arguments decoded per SPEC appendix A (SPEC-A.2.1, SPEC-5.1.3).
 
+use crate::error::{check, VyError};
 use crate::from_x100;
 use crate::sem::NodeId;
 use vy_abi::{cap, event as kind, modifier};
@@ -11,8 +12,9 @@ pub use vy_abi::button;
 /// Why the mouse lock was let go: `b` of [`Event::PointerLock`] (ABI 1.2).
 pub use vy_abi::lock;
 
-/// The six capabilities of 1.0 (SPEC-8.2.1), numbered as `KIND_CAPABILITY`
-/// carries them (SPEC-A.4.1). A page never needs `vy_abi` for this.
+/// The six capabilities of 1.0 (SPEC-8.2.1) and `identity` of 1.4
+/// (SPEC-G.2.1), numbered as `KIND_CAPABILITY` carries them
+/// (SPEC-A.4.1). A page never needs `vy_abi` for this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub enum Capability {
@@ -28,20 +30,24 @@ pub enum Capability {
     Ime = cap::IME,
     /// `persist_frame`: frames while the tab is hidden.
     PersistFrame = cap::PERSIST_FRAME,
+    /// `identity`: `id_sign` (ABI 1.4). Granted by the user the first
+    /// time the page asks, never before.
+    Identity = cap::IDENTITY,
 }
 
 impl Capability {
-    /// All six, in id order.
-    pub const ALL: [Capability; 6] = [
+    /// All of them, in id order.
+    pub const ALL: [Capability; 7] = [
         Capability::Net,
         Capability::Storage,
         Capability::Clipboard,
         Capability::HiresTime,
         Capability::Ime,
         Capability::PersistFrame,
+        Capability::Identity,
     ];
 
-    /// The capability with this id, or `None` outside 1..=6 (a later
+    /// The capability with this id, or `None` outside 1..=7 (a later
     /// version's capability, SPEC-A.4.1).
     pub fn from_id(id: i32) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.id() == id)
@@ -54,7 +60,7 @@ impl Capability {
 
     /// The canonical manifest name (SPEC-8.2.1).
     pub fn name(self) -> &'static str {
-        cap::name(self.id()).unwrap_or("")
+        cap::name_any(self.id()).unwrap_or("")
     }
 }
 
@@ -165,6 +171,18 @@ pub enum Event<'a> {
     },
     /// The pointer left the page; hover state should be cleared.
     PointerLeave,
+    /// The client's answer to [`crate::id::sign`] (SPEC-G.2.3, ABI 1.4):
+    /// one for each request that got an id.
+    IdSigned {
+        /// The request, as `id::sign` returned it.
+        request: i32,
+        /// The assertion, for the page's server and for this event only:
+        /// copy it or send it before returning. Or why there is none:
+        /// `Denied` (the user said no, or has no identity in the client),
+        /// `Net` (the identity's service could not be reached) or `Oom`
+        /// (the page had no room for it).
+        assertion: Result<&'a [u8], VyError>,
+    },
     /// The mouse was locked for the page, or let go (SPEC-E.2.2, ABI 1.2).
     PointerLock {
         /// True: locked; the page gets [`Event::PointerDelta`] and no
@@ -246,17 +264,22 @@ pub enum Event<'a> {
     },
 }
 
+fn utf8(bytes: &[u8]) -> Option<&str> {
+    core::str::from_utf8(bytes).ok()
+}
+
 impl<'a> Event<'a> {
-    /// Decode the arguments of `vy_event`. `text` resolves the `(ptr, len)`
-    /// of `TEXT_INPUT` and `IME_COMPOSE` into the buffer the host wrote; when
-    /// it returns `None` the event is delivered as [`Event::Unknown`].
+    /// Decode the arguments of `vy_event`. `bytes` resolves the `(ptr, len)`
+    /// of `TEXT_INPUT`, `IME_COMPOSE` and `ID_SIGNED` into the buffer the
+    /// host wrote; when it returns `None`, or the bytes of a text are not
+    /// UTF-8, the event is delivered as [`Event::Unknown`].
     pub fn decode(
         kind: i32,
         a: i32,
         b: i32,
         c: i32,
         d: i32,
-        text: impl FnOnce(i32, i32) -> Option<&'a str>,
+        bytes: impl FnOnce(i32, i32) -> Option<&'a [u8]>,
     ) -> Self {
         let unknown = Event::Unknown { kind, a, b, c, d };
         match kind {
@@ -293,15 +316,29 @@ impl<'a> Event<'a> {
                 code: a,
                 modifiers: Modifiers(b),
             },
-            kind::TEXT_INPUT => match text(a, b) {
+            kind::TEXT_INPUT => match bytes(a, b).and_then(utf8) {
                 Some(text) => Event::TextInput { text },
                 None => unknown,
             },
-            kind::IME_COMPOSE => match text(a, b) {
+            kind::IME_COMPOSE => match bytes(a, b).and_then(utf8) {
                 Some(text) => Event::ImeCompose { text, caret: c },
                 None => unknown,
             },
             kind::POINTER_LEAVE => Event::PointerLeave,
+            // `check` is the function every import's status goes through:
+            // a page that never asks for an assertion pays a call for
+            // this arm, not a second table of codes.
+            kind::ID_SIGNED => match (check(b), bytes(c, d)) {
+                (Err(why), _) => Event::IdSigned {
+                    request: a,
+                    assertion: Err(why),
+                },
+                (Ok(_), Some(assertion)) if !assertion.is_empty() => Event::IdSigned {
+                    request: a,
+                    assertion: Ok(assertion),
+                },
+                _ => unknown,
+            },
             kind::POINTER_LOCK => Event::PointerLock {
                 locked: a == 1,
                 why: b,

@@ -10,7 +10,9 @@
 //! the rasterization of its image in work units: a case over the 8 ms
 //! budget of SPEC-5.3.3 fails unless it scripts the breach itself.
 
-use crate::{render, CannedResponse, RenderOutput, RenderRequest, ScriptedEvent, Step};
+use crate::{
+    render, CannedResponse, Persona, RenderOutput, RenderRequest, ScriptedEvent, Step, Who,
+};
 use anyhow::{anyhow, bail, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -70,6 +72,67 @@ pub struct Case {
     /// Without it a shell case is a local file in restricted mode
     /// (SPEC-7.4.3).
     pub address: Option<String>,
+    /// Who the user is, for a page whose manifest asks for `identity`
+    /// (SPEC-G.2.8). Without it there is nobody to ask about.
+    pub identity: Option<CaseIdentity>,
+}
+
+/// Who a case says the user is (SPEC-G.2.8): the account as its service
+/// certifies it, the origin the page is taken to have been fetched from,
+/// and what the user answers the client's question.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaseIdentity {
+    /// The account's name.
+    pub name: String,
+    /// The account's number.
+    pub account: [u8; 16],
+    /// The identity's key, as its seed.
+    pub key: [u8; 32],
+    /// The service's host.
+    pub service: String,
+    /// The service's key, as its seed: the case is its own service.
+    pub service_key: [u8; 32],
+    /// From when the certificate holds, in seconds since 1970.
+    pub issued: u64,
+    /// Until when.
+    pub expires: u64,
+    /// The page's origin, `vy://host[:port]`.
+    pub origin: String,
+    /// The user's answer to whether the page may know who they are.
+    pub yes: bool,
+}
+
+impl CaseIdentity {
+    /// The identity and the answer as the headless host takes them.
+    pub fn persona(&self) -> Result<Persona> {
+        let said = vy_id::Cert {
+            level: vy_id::level::PASSWORD,
+            uid: self.account,
+            key: [0; 32],
+            issued: self.issued,
+            expires: self.expires,
+            name: self.name.clone(),
+            issuer: self.service.clone(),
+        };
+        let identity = vy_id::client::Identity::told(said, self.key, &self.service_key)
+            .ok_or_else(|| anyhow!("identity: the certificate's time is no time"))?;
+        Ok(Persona {
+            identity,
+            origin: self.origin.clone(),
+            yes: self.yes,
+        })
+    }
+}
+
+/// What the page of a case may ask of identity (SPEC-G.2.8): nothing
+/// when its manifest does not ask for `identity`, else of the case's
+/// persona, or of nobody.
+pub fn who<'a>(requested: &CapabilityRequests, persona: Option<&'a Persona>) -> Who<'a> {
+    match (requested.requests("identity"), persona) {
+        (false, _) => Who::NotAsked,
+        (true, None) => Who::Nobody,
+        (true, Some(persona)) => Who::Is(persona),
+    }
 }
 
 /// Seed of the key the suite signs a shell case's package with when the
@@ -374,6 +437,85 @@ fn parse_state(table: &str, line: usize) -> Result<(Vec<u8>, Vec<u8>)> {
     Ok((key.as_bytes().to_vec(), value))
 }
 
+/// Who the user is, from `{name, account, key, service, service_key,
+/// issued, expires, origin, answer}` (SPEC-G.2.8): `account` is 16 bytes
+/// and the two keys 32, in hexadecimal; the times are seconds since
+/// 1970; `answer` is "yes" or "no".
+fn parse_identity(table: &str, line: usize) -> Result<CaseIdentity> {
+    const KEYS: [&str; 9] = [
+        "name",
+        "account",
+        "key",
+        "service",
+        "service_key",
+        "issued",
+        "expires",
+        "origin",
+        "answer",
+    ];
+    let pairs = parse_table(table, line)?;
+    for (k, _) in &pairs {
+        if !KEYS.contains(&k.as_str()) {
+            bail!("line {line}: identity has no key {k:?}");
+        }
+    }
+    let text = |key: &str| -> Result<&str> {
+        pairs
+            .iter()
+            .find(|(k, _)| k == key)
+            .ok_or_else(|| anyhow!("line {line}: identity needs {key}"))?
+            .1
+            .str(key, line)
+    };
+    fn bytes<const N: usize>(hex: &str, key: &str, line: usize) -> Result<[u8; N]> {
+        parse_hex(hex, line)?
+            .try_into()
+            .map_err(|_| anyhow!("line {line}: identity.{key} is {N} bytes in hexadecimal"))
+    }
+    let time = |key: &str| -> Result<u64> {
+        let v = pairs
+            .iter()
+            .find(|(k, _)| k == key)
+            .ok_or_else(|| anyhow!("line {line}: identity needs {key}"))?
+            .1
+            .int(key, line)?;
+        u64::try_from(v).with_context(|| format!("line {line}: identity.{key} is a time"))
+    };
+    let name = text("name")?;
+    if !vy_id::name_ok(name) {
+        bail!("line {line}: identity.name is not a name an account can have");
+    }
+    let origin = text("origin")?;
+    let host = origin.strip_prefix("vy://").unwrap_or("");
+    if host.is_empty() || host.contains('/') || origin.len() > 255 {
+        bail!("line {line}: identity.origin is vy://host[:port]");
+    }
+    let service = text("service")?;
+    if service.is_empty() || service.len() > 255 {
+        bail!("line {line}: identity.service is a host");
+    }
+    let (issued, expires) = (time("issued")?, time("expires")?);
+    if issued >= expires {
+        bail!("line {line}: identity expires after it is issued");
+    }
+    let yes = match text("answer")? {
+        "yes" => true,
+        "no" => false,
+        other => bail!("line {line}: identity.answer is \"yes\" or \"no\", not {other:?}"),
+    };
+    Ok(CaseIdentity {
+        name: name.to_string(),
+        account: bytes(text("account")?, "account", line)?,
+        key: bytes(text("key")?, "key", line)?,
+        service: service.to_string(),
+        service_key: bytes(text("service_key")?, "service_key", line)?,
+        issued,
+        expires,
+        origin: origin.to_string(),
+        yes,
+    })
+}
+
 /// One step from its inline table: `kind` plus the arguments of that kind,
 /// and `after_frames` for any kind.
 fn parse_event(table: &str, line: usize) -> Result<Step> {
@@ -516,6 +658,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
         state: Vec<(Vec<u8>, Vec<u8>)>,
         shell: bool,
         address: Option<String>,
+        identity: Option<CaseIdentity>,
     }
     fn finish(d: Draft, line: usize) -> Result<Case> {
         let name = d
@@ -526,9 +669,10 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
                 || d.semantic.is_some()
                 || !d.fetch.is_empty()
                 || !d.state.is_empty()
+                || d.identity.is_some()
                 || d.capabilities != Capabilities::default())
         {
-            bail!("case {name}: a shell case has no events, fetch, state, semantic tree or capabilities (the policy grants, SPEC-8.2.3)");
+            bail!("case {name}: a shell case has no events, fetch, state, semantic tree, identity or capabilities (the policy grants, SPEC-8.2.3)");
         }
         // Without the capability the page cannot read what is stored, so
         // a preset would say nothing.
@@ -564,6 +708,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
             state: d.state,
             shell: d.shell,
             address: d.address,
+            identity: d.identity,
             name,
         })
     }
@@ -662,6 +807,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
                     .map(|e| parse_state(e, line))
                     .collect::<Result<_>>()?;
             }
+            "identity" => d.identity = Some(parse_identity(value, line)?),
             other => bail!("line {line}: unknown key {other:?}"),
         }
     }
@@ -1086,6 +1232,14 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
     if let Some(name) = grants_within_manifest(case.capabilities, &manifest.capabilities) {
         bail!("case grants `{name}` but the manifest does not request it (SPEC-8.2.2)");
     }
+    if case.identity.is_some() && !manifest.capabilities.requests("identity") {
+        bail!("case has an identity but the manifest does not request `identity` (SPEC-8.2.2)");
+    }
+    let persona = case
+        .identity
+        .as_ref()
+        .map(CaseIdentity::persona)
+        .transpose()?;
     // What the manifest requests shapes the host (SPEC-5.2.8, SPEC-9.3.1).
     let net_origins = manifest
         .capabilities
@@ -1126,6 +1280,7 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         // An empty in-memory clipboard (conformance/README.md): a copy
         // gesture's or a granted `clipboard_write` lands in it.
         clipboard: Some(&[]),
+        identity: who(&manifest.capabilities, persona.as_ref()),
     };
     let out = render(&req)?;
     let stats = CaseStats::of(case, &out);
@@ -1392,6 +1547,7 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             resources: Vec::new(),
             shell: false,
             address: None,
+            identity: None,
         };
         let golden = |name: &str| scratch.join(format!("conformance/golden/{name}.png"));
 
@@ -1612,6 +1768,135 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
         )
         .is_err());
         assert!(parse_cases("[[case]]\nname = \"x\"\nmodule = \"m\"\nwidth = 1\nheight = 1\n[[case]]\nname = \"x\"\nmodule = \"m\"\nwidth = 1\nheight = 1").is_err());
+    }
+
+    /// SPEC-G.2.8: a case may say who the user is: the account, the key,
+    /// the service and its key, the certificate's times, the origin the
+    /// page is taken to come from, and the user's answer. What it says is
+    /// held to its form, a shell case has none, and the suite's own cases
+    /// name identities whose assertions a server takes for the case's
+    /// origin.
+    #[test]
+    fn spec_g_2_8_a_case_names_an_identity() {
+        let table = |fields: &str| {
+            format!(
+                "[[case]]\nname = \"x\"\nmodule = \"intyg\"\nwidth = 8\nheight = 8\nidentity = {{{fields}}}\n"
+            )
+        };
+        let whole = concat!(
+            "name = \"ada\", account = \"000102030405060708090a0b0c0d0e0f\", ",
+            "key = \"1111111111111111111111111111111111111111111111111111111111111111\", ",
+            "service = \"id.exempel.test\", ",
+            "service_key = \"2222222222222222222222222222222222222222222222222222222222222222\", ",
+            "issued = 1800000000, expires = 1800086400, origin = \"vy://exempel.test:8443\", ",
+            "answer = \"yes\""
+        );
+        let cases = parse_cases(&table(whole)).unwrap();
+        let who = cases[0].identity.clone().unwrap();
+        assert_eq!(
+            who,
+            CaseIdentity {
+                name: "ada".into(),
+                account: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+                key: [0x11; 32],
+                service: "id.exempel.test".into(),
+                service_key: [0x22; 32],
+                issued: 1_800_000_000,
+                expires: 1_800_086_400,
+                origin: "vy://exempel.test:8443".into(),
+                yes: true,
+            }
+        );
+        // The identity holds: its service's word on its key, and an
+        // assertion from it is taken for the case's origin.
+        let persona = who.persona().unwrap();
+        assert!(persona.yes);
+        let assertion = persona.identity.assert(&persona.origin, b"q").unwrap();
+        let service = Persona::service_of(&persona);
+        let said =
+            vy_id::verify_assertion(&assertion, &who.origin, b"q", who.issued, &[service]).unwrap();
+        assert_eq!((said.name.as_str(), said.uid), ("ada", who.account));
+        assert_eq!(said.issuer, "id.exempel.test");
+
+        let no = whole.replace("answer = \"yes\"", "answer = \"no\"");
+        assert!(
+            !parse_cases(&table(&no)).unwrap()[0]
+                .identity
+                .clone()
+                .unwrap()
+                .yes
+        );
+        for (from, to, part) in [
+            (
+                "answer = \"yes\"",
+                "answer = \"maybe\"",
+                "\"yes\" or \"no\"",
+            ),
+            (
+                "answer = \"yes\"",
+                "answer = true",
+                "must be a quoted string",
+            ),
+            (", answer = \"yes\"", "", "identity needs answer"),
+            ("name = \"ada\"", "name = \"Ada Lovelace\"", "not a name"),
+            ("0e0f\"", "0e\"", "identity.account is 16 bytes"),
+            ("key = \"11", "key = \"zz", "hex is pairs"),
+            (
+                "service_key = \"22",
+                "service_key = \"2222",
+                "identity.service_key is 32 bytes",
+            ),
+            (
+                "expires = 1800086400",
+                "expires = 1800000000",
+                "expires after it is issued",
+            ),
+            ("issued = 1800000000", "issued = -1", "is a time"),
+            (
+                "vy://exempel.test:8443",
+                "https://exempel.test",
+                "vy://host[:port]",
+            ),
+            (
+                "vy://exempel.test:8443",
+                "vy://exempel.test/sida",
+                "vy://host[:port]",
+            ),
+            (
+                "answer = \"yes\"",
+                "answer = \"yes\", level = 2",
+                "identity has no key \"level\"",
+            ),
+        ] {
+            assert!(whole.contains(from), "{from}");
+            let err = parse_cases(&table(&whole.replace(from, to))).unwrap_err();
+            assert!(err.to_string().contains(part), "{to}: {err}");
+        }
+        let shell = table(whole) + "shell = true\n";
+        let err = parse_cases(&shell).unwrap_err().to_string();
+        assert!(err.contains("a shell case has no"), "{err}");
+
+        // The suite's own: every case with an identity is of a page whose
+        // manifest asks for `identity`, and its persona can be made.
+        let root = root();
+        let cases = load_cases(&root).unwrap();
+        let named: Vec<&Case> = cases.iter().filter(|c| c.identity.is_some()).collect();
+        assert!(named.len() >= 3, "yes, no and a narrow window");
+        assert!(named.iter().any(|c| !c.identity.as_ref().unwrap().yes));
+        for case in named {
+            let package = load_case_package(&root, case).unwrap();
+            assert!(
+                package.manifest.capabilities.requests("identity"),
+                "{}",
+                case.name
+            );
+            assert_eq!(package.manifest.abi.minor, 4, "{}", case.name);
+            case.identity.as_ref().unwrap().persona().unwrap();
+        }
+        // And a page that asks is run without one too: nobody to ask about.
+        assert!(cases
+            .iter()
+            .any(|c| c.module == "intyg" && c.identity.is_none() && !c.events.is_empty()));
     }
 
     /// SPEC-5.1.3, SPEC-A.2.1, SPEC-8.2.1: a case may grant capabilities by
