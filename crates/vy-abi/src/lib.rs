@@ -9,7 +9,7 @@
 pub const ABI_MAJOR: u32 = 1;
 /// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
 /// 1 was appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 3;
+pub const ABI_MINOR: u32 = 4;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -218,9 +218,27 @@ pub mod event {
         },
     ];
 
+    /// The client's answer to `id_sign` (SPEC-G.2.3): a = the request's
+    /// id, b = 0 or an error code, c = ptr and d = len of the assertion
+    /// (written via `vy_alloc`), both 0 with an error. Since ABI 1.4.
+    pub const ID_SIGNED: i32 = 21;
+
+    /// The kinds ABI 1.4 adds, in numeric order (SPEC appendix G).
+    pub const ADDED_1_4: [Kind; 1] = [Kind {
+        kind: ID_SIGNED,
+        name: "ID_SIGNED",
+        args: ["begärans id", "0, eller en felkod", "ptr", "len"],
+    }];
+
     /// Name of a kind of any minor version, or `None`.
     pub fn name_any(kind: i32) -> Option<&'static str> {
-        name(kind).or_else(|| ADDED_1_2.iter().find(|k| k.kind == kind).map(|k| k.name))
+        name(kind).or_else(|| {
+            ADDED_1_2
+                .iter()
+                .chain(&ADDED_1_4)
+                .find(|k| k.kind == kind)
+                .map(|k| k.name)
+        })
     }
 }
 
@@ -547,6 +565,35 @@ pub mod cap {
     /// Id of a capability name, or `None` for an unknown name.
     pub fn id(name: &str) -> Option<i32> {
         NAMES.iter().position(|n| *n == name).map(|i| i as i32 + 1)
+    }
+
+    /// `identity` (SPEC-G.2.1): the page may ask the client to assert who
+    /// the user is. Since ABI 1.4; ids 1 to 6 are those of 1.0 and never
+    /// change (SPEC-A.4.1).
+    pub const IDENTITY: i32 = 7;
+
+    /// The capabilities ABI 1.4 adds: id and canonical name.
+    pub const ADDED_1_4: [(i32, &str); 1] = [(IDENTITY, "identity")];
+
+    /// Canonical name of a capability id of any minor version.
+    pub fn name_any(id: i32) -> Option<&'static str> {
+        name(id).or_else(|| ADDED_1_4.iter().find(|c| c.0 == id).map(|c| c.1))
+    }
+
+    /// Id of a capability name of any minor version.
+    pub fn id_any(name: &str) -> Option<i32> {
+        id(name).or_else(|| ADDED_1_4.iter().find(|c| c.1 == name).map(|c| c.0))
+    }
+
+    /// The minor version that added the capability `name`: 0 for those
+    /// of 1.0. A manifest of an older minor version may not ask for it
+    /// (SPEC-8.2.5).
+    pub fn since(name: &str) -> Option<u32> {
+        if id(name).is_some() {
+            Some(0)
+        } else {
+            ADDED_1_4.iter().any(|c| c.1 == name).then_some(4)
+        }
     }
 }
 
@@ -1292,6 +1339,25 @@ pub mod snd {
     pub const MAX_VOICES: i32 = 32;
 }
 
+/// The import ABI 1.4 adds, numbered on from the 41 of 1.3: import 42
+/// (SPEC-G.2.2).
+pub const IMPORTS_1_4: &[Sig] = &[Sig {
+    name: "id_sign",
+    params: &[I32, I32],
+    result: Some(I32),
+    args: "ptr: i32, len: i32",
+}];
+
+/// The limits of identity (SPEC appendix G.2).
+pub mod id {
+    /// The most bytes of a server's challenge (SPEC-G.2.2).
+    pub const MAX_CHALLENGE: i32 = 1024;
+    /// The most requests a page gets an id for in a minute (SPEC-G.2.2).
+    pub const MAX_REQUESTS_PER_MINUTE: i32 = 30;
+    /// The first four bytes of an assertion of ABI 1.4 (SPEC-G.2.4).
+    pub const ASSERTION_MAGIC: [u8; 4] = *b"VYA1";
+}
+
 /// Every import of this ABI in number order, each with the minor version
 /// that added it.
 pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
@@ -1301,6 +1367,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .chain(IMPORTS_1_1.iter().map(|s| (s, 1)))
         .chain(IMPORTS_1_2.iter().map(|s| (s, 2)))
         .chain(IMPORTS_1_3.iter().map(|s| (s, 3)))
+        .chain(IMPORTS_1_4.iter().map(|s| (s, 4)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -2070,14 +2137,15 @@ mod tests {
         assert_eq!(lock::NAMES.map(|(v, _)| v), [0, 1, 2, 3, 4]);
     }
 
-    /// SPEC-F.1.1: ABI 1.3 answers 103 and minor 3, and only appends: the
-    /// 38 imports of 1.0, 1.1 and 1.2 keep their numbers, minor versions
-    /// and signatures; no event kind and no opcode is added or changed.
+    /// SPEC-F.1.1: ABI 1.3 only appends: the 38 imports of 1.0, 1.1 and
+    /// 1.2 keep their numbers, minor versions and signatures; no event
+    /// kind and no opcode is added or changed. (A 1.3 client answered
+    /// 103; this one is of a later minor version,
+    /// `spec_g_1_1_abi_1_4_only_adds`.)
     #[test]
     fn spec_f_1_1_abi_1_3_only_adds() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 3, 103));
-        assert_eq!(imports().count(), 41);
-        for (i, (sig, minor)) in imports().enumerate() {
+        assert_eq!(IMPORTS_1_3.len(), 3);
+        for (i, (sig, minor)) in imports().take(41).enumerate() {
             let want = match i {
                 0..=31 => (IMPORTS[i], 0),
                 32..=36 => (IMPORTS_1_1[i - 32], 1),
@@ -2105,6 +2173,7 @@ mod tests {
     fn spec_f_2_1_sound_signatures() {
         let got: std::vec::Vec<_> = imports()
             .skip(38)
+            .take(3)
             .map(|(s, m)| (s.name, s.params.len(), s.result, s.args, m))
             .collect();
         assert_eq!(
@@ -2150,5 +2219,94 @@ mod tests {
             ),
             (1_000, 250, 4_000, 64, 32)
         );
+    }
+
+    /// SPEC-G.1.1: ABI 1.4 answers 104 and minor 4, and only appends: the
+    /// 41 imports of 1.0 to 1.3 keep their numbers, minor versions and
+    /// signatures, the event kinds of 1.0 and 1.2 theirs, and the
+    /// capabilities of 1.0 their ids; no opcode is added or changed.
+    /// SPEC-G.1.2 (the freeze) is held in `vy-cli` when the appendix is
+    /// frozen; until then the status line says that it is under work.
+    #[test]
+    fn spec_g_1_1_abi_1_4_only_adds() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 4, 104));
+        assert_eq!(imports().count(), 42);
+        for (i, (sig, minor)) in imports().enumerate() {
+            let want = match i {
+                0..=31 => (IMPORTS[i], 0),
+                32..=36 => (IMPORTS_1_1[i - 32], 1),
+                37 => (IMPORTS_1_2[0], 2),
+                38..=40 => (IMPORTS_1_3[i - 38], 3),
+                _ => (IMPORTS_1_4[i - 41], 4),
+            };
+            assert_eq!((*sig, minor), want, "import {}", i + 1);
+            assert_eq!(import_since(sig.name), Some(minor));
+        }
+        for (i, (a, _)) in imports().enumerate() {
+            assert!(
+                imports().skip(i + 1).all(|(b, _)| a.name != b.name),
+                "{} twice",
+                a.name
+            );
+        }
+        assert_eq!(event::ALL.len(), 14);
+        assert_eq!(event::ADDED_1_2.len(), 2);
+        assert_eq!(op::ALL.len(), 7);
+        assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
+    }
+
+    /// SPEC-G.2.1, SPEC-8.2.5: `identity` is capability 7, new in 1.4, and
+    /// no capability of 1.0 has moved; a manifest of a lower minor version
+    /// may not ask for it.
+    #[test]
+    fn spec_g_2_1_identity_is_capability_seven() {
+        assert_eq!(cap::IDENTITY, 7);
+        assert_eq!(cap::ADDED_1_4, [(7, "identity")]);
+        assert_eq!(cap::name_any(7), Some("identity"));
+        assert_eq!(cap::id_any("identity"), Some(7));
+        assert_eq!((cap::name(7), cap::id("identity")), (None, None));
+        for (i, name) in cap::NAMES.iter().enumerate() {
+            assert_eq!(cap::id_any(name), Some(i as i32 + 1));
+            assert_eq!(cap::name_any(i as i32 + 1), Some(*name));
+            assert_eq!(cap::since(name), Some(0));
+        }
+        assert_eq!(cap::since("identity"), Some(4));
+        assert_eq!(cap::since("annat"), None);
+        assert_eq!(cap::name_any(8), None);
+    }
+
+    /// SPEC-G.2.2, SPEC-G.2.3: `id_sign` is import 42 of 1.4 with the
+    /// signature of the table, and its answer is event kind 21, which no
+    /// kind of an earlier version has; the limits are those of
+    /// SPEC-G.2.2, and an assertion of 1.4 begins `VYA1` (SPEC-G.2.4).
+    #[test]
+    fn spec_g_2_2_id_sign_signature() {
+        let got: std::vec::Vec<_> = imports()
+            .skip(41)
+            .map(|(s, m)| (s.name, s.params, s.result, s.args, m))
+            .collect();
+        assert_eq!(
+            got,
+            [(
+                "id_sign",
+                &[I32, I32][..],
+                Some(I32),
+                "ptr: i32, len: i32",
+                4
+            )]
+        );
+        assert_eq!(event::ID_SIGNED, 21);
+        assert_eq!(
+            event::ADDED_1_4.map(|k| (k.kind, k.name)),
+            [(21, "ID_SIGNED")]
+        );
+        assert!(event::ALL
+            .iter()
+            .chain(&event::ADDED_1_2)
+            .all(|k| k.kind != event::ID_SIGNED));
+        assert_eq!(event::name_any(21), Some("ID_SIGNED"));
+        assert_eq!(event::name(21), None);
+        assert_eq!((id::MAX_CHALLENGE, id::MAX_REQUESTS_PER_MINUTE), (1024, 30));
+        assert_eq!(&id::ASSERTION_MAGIC, b"VYA1");
     }
 }

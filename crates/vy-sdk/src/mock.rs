@@ -171,6 +171,8 @@ pub struct Caps {
     pub clipboard: bool,
     /// `ime_*`.
     pub ime: bool,
+    /// `id_sign` (ABI 1.4).
+    pub identity: bool,
 }
 
 /// A request a page has open with `fetch_begin` (SPEC-5.2.7).
@@ -215,6 +217,17 @@ pub struct MockHost {
     pub lock_calls: Vec<i32>,
     /// What `pointer_lock(1)` answers: 0, or a code such as `E_GESTURE`.
     pub lock_refusal: i32,
+    /// The challenge of every `id_sign` that got an id, in order; the
+    /// request's id is its place here plus one (SPEC-G.2.2).
+    pub id_challenges: Vec<Vec<u8>>,
+    /// True while a request waits for its `ID_SIGNED`: `id_sign` answers
+    /// `E_RATE`. The mock answers nothing: a test delivers `ID_SIGNED`
+    /// itself and sets this to false.
+    pub id_waiting: bool,
+    /// What `id_sign` answers a call that would get an id, when not 0:
+    /// `E_GESTURE` for a page that asks without a press, `E_RATE` for
+    /// one that has had its 30 of the minute.
+    pub id_refusal: i32,
     /// The living sounds: id to `(bytes, rate)` (SPEC-F.2.2).
     pub sounds: BTreeMap<i32, (usize, i32)>,
     /// The last sound id given.
@@ -944,6 +957,27 @@ impl MockHost {
             return err::OK;
         };
         self.refuse("snd_play", code);
+        code
+    }
+
+    /// `id_sign`, refusing in the order of SPEC-G.2.2: the capability,
+    /// the challenge's length, a request that waits, `id_refusal`. The
+    /// mock signs nothing.
+    pub(crate) fn id_sign(&mut self, challenge: &[u8], len: i32) -> i32 {
+        let code = if !self.caps.identity {
+            err::E_DENIED
+        } else if len <= 0 || len > vy_abi::id::MAX_CHALLENGE {
+            err::E_ARG
+        } else if self.id_waiting {
+            err::E_RATE
+        } else if self.id_refusal != err::OK {
+            self.id_refusal
+        } else {
+            self.id_challenges.push(challenge.to_vec());
+            self.id_waiting = true;
+            return self.id_challenges.len() as i32;
+        };
+        self.refuse("id_sign", code);
         code
     }
 

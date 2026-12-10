@@ -311,6 +311,9 @@ impl<T: IpcTransport> TabLoop<T> {
             random: req.random,
             transport: Transport::External,
             navigation: true,
+            // The window's question and the identity itself are not in
+            // this client yet: a page that asks is told no (SPEC-G.2.2).
+            identity: vy_runtime::IdGrant::Off,
             compile_cache: match code_cache {
                 None => CompileCache::Off,
                 Some(code) => CompileCache::Host { code },

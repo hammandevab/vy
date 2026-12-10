@@ -20,9 +20,9 @@ pub use compile_cache::{
     COMPILE_CACHE_CAP_BYTES, MAX_CODE_BYTES, MAX_CODE_PER_MODULE_BYTE, STAMP_FILE,
 };
 pub use host::{
-    origin_of, plain_http_allowed, CannedResponse, Capabilities, FetchRequest, Link, LogEntry,
-    LogSource, Navigation, SemNode, Sound, Storage, DEFAULT_STORAGE_QUOTA_BYTES, GESTURE_WINDOW_MS,
-    NET_BYTES_PER_MINUTE,
+    origin_of, plain_http_allowed, CannedResponse, Capabilities, FetchRequest, IdGrant, IdRequest,
+    Link, LogEntry, LogSource, Navigation, SemNode, Sound, Storage, DEFAULT_STORAGE_QUOTA_BYTES,
+    GESTURE_WINDOW_MS, NET_BYTES_PER_MINUTE,
 };
 pub use rng::RandomSource;
 pub use vy_render::{RasterReport, Resource};
@@ -278,6 +278,10 @@ pub struct Options {
     /// True when the host carries out `navigate` (SPEC-5.2.10); the
     /// headless host answers `E_DENIED`.
     pub navigation: bool,
+    /// What the page may ask of identity when it starts (SPEC appendix
+    /// G): [`IdGrant::Off`] unless the manifest asks for `identity`, and
+    /// then what the user has said for the origin.
+    pub identity: IdGrant,
     /// How the compiled machine code is got (SPEC-13.1.4): compiled every
     /// time by default, so headless rendering keeps no state; in the
     /// client the main process holds the cache and hands a tab process
@@ -298,6 +302,7 @@ impl Default for Options {
             net_origins: Vec::new(),
             clipboard: None,
             clock: ClockSource::Headless,
+            identity: IdGrant::Off,
             random: RandomSource::default(),
             transport: Transport::Canned,
             navigation: false,
@@ -1003,6 +1008,83 @@ impl Runtime {
     /// True while the mouse is locked for the page (SPEC-E.2.3).
     pub fn locked(&self) -> bool {
         self.host().lock == Lock::On
+    }
+
+    /// What the page may ask of identity from now on (SPEC appendix G):
+    /// the client says it when the page is loaded and whenever it
+    /// changes. Telling the page of a grant given or taken back is
+    /// [`Runtime::set_identity`].
+    pub fn set_id_grant(&mut self, grant: IdGrant) {
+        self.host_mut().id_grant = grant;
+    }
+
+    /// What the page may ask of identity.
+    pub fn id_grant(&self) -> IdGrant {
+        self.host().id_grant
+    }
+
+    /// The capability `identity` was granted to the page or taken back
+    /// (SPEC-G.2.6): what it may ask from now on, and `CAPABILITY` with
+    /// `a = 7` to tell it, `b = 1` when it is [`IdGrant::On`] and 0
+    /// otherwise. A request that waits is not answered by this: the
+    /// client answers it (`E_DENIED` when the grant was taken back,
+    /// SPEC-G.2.3).
+    pub fn set_identity(&mut self, grant: IdGrant) -> Result<bool, Error> {
+        self.gate()?;
+        self.host_mut().id_grant = grant;
+        let granted = i32::from(grant == IdGrant::On);
+        self.deliver(event::CAPABILITY, vy_abi::cap::IDENTITY, granted, 0, 0)
+    }
+
+    /// The requests for an assertion the page has got ids for and the
+    /// host has not taken, in order (SPEC-G.2.2). Each gets exactly one
+    /// answer, through [`Runtime::id_signed`].
+    pub fn take_id_requests(&mut self) -> Vec<IdRequest> {
+        std::mem::take(&mut self.host_mut().id_requests)
+    }
+
+    /// The client's answer to the request `id` (SPEC-G.2.3): the
+    /// assertion, or an error code (`E_DENIED`, `E_NET`). Delivered as
+    /// `ID_SIGNED`, the assertion written into memory obtained from
+    /// `vy_alloc` as the text of `TEXT_INPUT` is (SPEC-5.1.6). An answer
+    /// to a request that does not wait is nothing: `Ok(false)`, and the
+    /// page is not called. An assertion the page has no room for is
+    /// answered `E_OOM`.
+    pub fn id_signed(&mut self, id: i32, answer: Result<&[u8], i32>) -> Result<bool, Error> {
+        self.gate()?;
+        if self.host().id_waiting != Some(id) {
+            return Ok(false);
+        }
+        self.host_mut().id_waiting = None;
+        let assertion = match answer {
+            Ok(bytes) if !bytes.is_empty() && i32::try_from(bytes.len()).is_ok() => bytes,
+            Ok(_) => return self.deliver(event::ID_SIGNED, id, err::E_DENIED, 0, 0),
+            Err(code) => {
+                let code = if code < 0 { code } else { err::E_DENIED };
+                return self.deliver(event::ID_SIGNED, id, code, 0, 0);
+            }
+        };
+        let len = assertion.len() as i32;
+        let alloc = self.exports.alloc.clone();
+        let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
+        let memory = self.host().memory.expect("memory");
+        let room = usize::try_from(ptr)
+            .ok()
+            .filter(|p| *p > 0)
+            .and_then(|start| start.checked_add(assertion.len()).map(|end| start..end))
+            .filter(|range| range.end <= memory.data_size(&self.store));
+        let Some(range) = room else {
+            self.host_mut().log(
+                LogSource::Host,
+                level::WARN,
+                format!(
+                    "ID_SIGNED without its assertion: vy_alloc({len}) returned {ptr} (SPEC-5.1.6)"
+                ),
+            );
+            return self.deliver(event::ID_SIGNED, id, err::E_OOM, 0, 0);
+        };
+        memory.data_mut(&mut self.store)[range].copy_from_slice(assertion);
+        self.deliver(event::ID_SIGNED, id, err::OK, ptr, len)
     }
 
     fn event_unlocked(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {

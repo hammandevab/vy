@@ -27,7 +27,7 @@ use crate::{
     ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE, FUEL_PER_MODEL_BYTE,
     FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
 };
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use vy_abi::{cap, err, fit, level, limits, m3, method, snd, sprite, ABI_VERSION};
 use vy_dl::DisplayList;
 use vy_render::{pack_x100, ImageCache, TextEngine};
@@ -409,6 +409,15 @@ pub struct Host {
     /// The page let go of the lock in the call being made: the runtime
     /// delivers `POINTER_LOCK` 0, 0 after it (SPEC-E.2.2).
     pub(crate) lock_let_go: bool,
+    /// Identity (SPEC appendix G): what the page may ask, the last id
+    /// given, the request that waits for its answer, when ids were given
+    /// in the last minute, and the requests the host has not taken with
+    /// [`crate::Runtime::take_id_requests`].
+    pub(crate) id_grant: IdGrant,
+    pub(crate) id_last: i32,
+    pub(crate) id_waiting: Option<i32>,
+    pub(crate) id_times: VecDeque<i64>,
+    pub(crate) id_requests: Vec<IdRequest>,
     /// The page's sounds and what it asked to have played (SPEC appendix
     /// F).
     pub(crate) sounds: Sounds,
@@ -444,6 +453,7 @@ impl Host {
             random,
             transport,
             navigation,
+            identity,
         } = options;
         Self {
             memory: None,
@@ -485,6 +495,11 @@ impl Host {
             pressed_since_release: true,
             lock_requests: Vec::new(),
             lock_let_go: false,
+            id_grant: identity,
+            id_last: 0,
+            id_waiting: None,
+            id_times: VecDeque::new(),
+            id_requests: Vec::new(),
             sounds: Sounds::default(),
             clipboard_written: None,
             pending_fuel: 0,
@@ -748,6 +763,41 @@ fn slice<'a>(
         .checked_add(len as usize)
         .ok_or(Fault::Code(err::E_ARG))?;
     data.get(start..end).ok_or(Fault::Code(err::E_ARG))
+}
+
+/// What a page may ask of identity (SPEC appendix G), as the client
+/// has told the runtime ([`crate::Runtime::set_id_grant`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IdGrant {
+    /// The manifest does not ask for `identity`, or the user has said no
+    /// for the origin: `id_sign` is `E_DENIED` (SPEC-G.2.2).
+    #[default]
+    Off,
+    /// The manifest asks, and the client has to ask the user something
+    /// before it can answer: whether the page may know who the user is,
+    /// or who the user is. `id_sign` then needs a press within the
+    /// window (SPEC-G.2.2).
+    Ask,
+    /// The user has said yes for the origin and the client has an
+    /// identity: `id_sign` is answered without a question.
+    On,
+}
+
+/// A request for an assertion that the page got an id for (SPEC-G.2.2),
+/// for the client to answer: [`crate::Runtime::take_id_requests`] hands
+/// them over, and [`crate::Runtime::id_signed`] takes the answer. The
+/// runtime has no key and makes no assertion (SPEC-G.2.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdRequest {
+    /// The request's id, `a` of its `ID_SIGNED`.
+    pub id: i32,
+    /// The challenge of the page's server, as the page gave it.
+    pub challenge: Vec<u8>,
+    /// The instance had a press within the window when it asked: the
+    /// client may ask the user something to answer this (SPEC-G.2.5; a
+    /// client that runs the page in a process of its own tests the press
+    /// itself and does not take this for it).
+    pub pressed: bool,
 }
 
 /// Something a page asked of sound (SPEC appendix F), for the client to
@@ -1612,6 +1662,61 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                     err::E_ARG
                 }
             }
+        },
+    )?;
+
+    // identity (SPEC appendix G): the capability `identity`, which is
+    // never granted without asking the user. The page gives the challenge
+    // of its server; the answer comes from the host as `ID_SIGNED`. The
+    // identity's key is never here (SPEC-G.2.5): the runtime holds the
+    // page to the order of SPEC-G.2.2 and passes the request on.
+    linker.func_wrap(
+        m,
+        "id_sign",
+        |mut c: Caller<'_, Host>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let result = (|| {
+                    if host.id_grant == IdGrant::Off {
+                        return Err(Fault::Code(err::E_DENIED));
+                    }
+                    if len == 0 {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    let most = vy_abi::id::MAX_CHALLENGE as u32;
+                    let challenge = slice(data, ptr, len, "challenge", most)?;
+                    let now = host.clock_ms;
+                    while host.id_times.front().is_some_and(|at| now - at >= 60_000) {
+                        host.id_times.pop_front();
+                    }
+                    let a_minute = vy_abi::id::MAX_REQUESTS_PER_MINUTE as usize;
+                    if host.id_waiting.is_some()
+                        || host.id_times.len() >= a_minute
+                        || host.id_last == i32::MAX
+                    {
+                        return Err(Fault::Code(err::E_RATE));
+                    }
+                    let pressed = host
+                        .press_ms
+                        .is_some_and(|at| now - at <= GESTURE_WINDOW_MS);
+                    if host.id_grant == IdGrant::Ask && !pressed {
+                        return Err(Fault::Code(err::E_GESTURE));
+                    }
+                    host.charge(challenge.len());
+                    host.id_last += 1;
+                    host.id_waiting = Some(host.id_last);
+                    host.id_times.push_back(now);
+                    host.id_requests.push(IdRequest {
+                        id: host.id_last,
+                        challenge: challenge.to_vec(),
+                        pressed,
+                    });
+                    Ok(host.id_last)
+                })();
+                match result {
+                    Ok(id) => id,
+                    Err(fault) => host.refuse("id_sign", &fault),
+                }
+            })
         },
     )?;
 

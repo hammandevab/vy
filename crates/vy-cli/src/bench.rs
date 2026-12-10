@@ -479,6 +479,11 @@ fn drive_case(root: &Path, case: &conformance::Case) -> Result<Driven> {
         .as_ref()
         .map(|s| u64::from(s.quota_kb) * 1024)
         .unwrap_or(vy_runtime::DEFAULT_STORAGE_QUOTA_BYTES);
+    let persona = case
+        .identity
+        .as_ref()
+        .map(conformance::CaseIdentity::persona)
+        .transpose()?;
     let req = RenderRequest {
         wasm: &wasm,
         width: case.width,
@@ -497,6 +502,7 @@ fn drive_case(root: &Path, case: &conformance::Case) -> Result<Driven> {
         // An empty in-memory clipboard (conformance/README.md): a copy
         // gesture's or a granted `clipboard_write` lands in it.
         clipboard: Some(&[]),
+        identity: conformance::who(&manifest.capabilities, persona.as_ref()),
     };
     drive(&req).with_context(|| format!("case {}", case.name))
 }

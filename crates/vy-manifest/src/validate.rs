@@ -165,6 +165,16 @@ pub enum Problem {
         /// Requested quota.
         quota_kb: u32,
     },
+    /// A capability of a later minor version than the manifest declares
+    /// (SPEC-8.2.5).
+    CapabilityTooNew {
+        /// The capability's canonical name.
+        name: &'static str,
+        /// The minor version that added it.
+        since: u32,
+        /// The minor version the manifest declares.
+        declared: u32,
+    },
     /// A `links` entry that is not `vy://` or `https://`.
     LinkInvalid(String),
     /// An `embeds` entry that is not `vy://`.
@@ -303,6 +313,15 @@ impl fmt::Display for Problem {
             Self::StorageQuotaTooLarge { quota_kb } => write!(
                 f,
                 "storage quota {quota_kb} KB, at most {MAX_STORAGE_QUOTA_KB} (SPEC-8.2.1)"
+            ),
+            Self::CapabilityTooNew {
+                name,
+                since,
+                declared,
+            } => write!(
+                f,
+                "capability {name} is ABI 1.{since} but the manifest declares 1.{declared} \
+                 (SPEC-8.2.5)"
             ),
             Self::LinkInvalid(l) => write!(f, "link {l:?} is not vy:// or https://"),
             Self::EmbedInvalid(e) => write!(f, "embed {e:?} is not vy://"),
@@ -656,6 +675,18 @@ impl Manifest {
                 p.push(Problem::StorageQuotaTooLarge {
                     quota_kb: s.quota_kb,
                 });
+            }
+        }
+        if self.abi.major == vy_abi::ABI_MAJOR {
+            for r in self.capabilities.iter() {
+                let since = vy_abi::cap::since(r.name()).unwrap_or(0);
+                if since > self.abi.minor {
+                    p.push(Problem::CapabilityTooNew {
+                        name: r.name(),
+                        since,
+                        declared: self.abi.minor,
+                    });
+                }
             }
         }
 

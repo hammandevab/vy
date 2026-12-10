@@ -44,8 +44,8 @@ fn host_logs(rt: &Runtime) -> Vec<String> {
         .collect()
 }
 
-/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-E.2.1, SPEC-F.2.1: every import of the ABI, the
-/// 32 of 1.0 and what 1.1, 1.2 and 1.3 add, is linked with its exact signature, and
+/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-E.2.1, SPEC-F.2.1, SPEC-G.2.2: every import of the
+/// ABI, the 32 of 1.0 and what 1.1 to 1.4 add, is linked with its exact signature, and
 /// nothing else is (SPEC-2.1.3).
 #[test]
 fn spec_5_2_all_imports_linked() {
@@ -88,8 +88,9 @@ fn spec_5_2_all_imports_linked() {
             + vy_abi::IMPORTS_1_1.len()
             + vy_abi::IMPORTS_1_2.len()
             + vy_abi::IMPORTS_1_3.len()
+            + vy_abi::IMPORTS_1_4.len()
     );
-    assert_eq!(linked, 41);
+    assert_eq!(linked, 42);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -3097,10 +3098,10 @@ fn spec_8_2_1_capabilities_from_names() {
     }
 }
 
-/// SPEC-D.1.1, SPEC-E.1.1: a client tells every page what it is. `vy_init`
-/// gets `abi_minor` 2 and `abi_version()` returns 102 in a 1.2 client,
-/// whatever minor version the page's manifest declares: the client's
-/// own, not the page's.
+/// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1: a client tells every page what it
+/// is. `vy_init` gets `abi_minor` 4 and `abi_version()` returns 104 in a
+/// 1.4 client, whatever minor version the page's manifest declares: the
+/// client's own, not the page's.
 #[test]
 fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
     let bytes = wasm(&format!(
@@ -3115,7 +3116,7 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
                 (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
             {STUBS})"#
     ));
-    for declared in [0, 1, 2, 3] {
+    for declared in [0, 1, 2, 3, 4] {
         let opts = Options {
             abi_minor: declared,
             ..Options::default()
@@ -3125,17 +3126,17 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
         rt.frame_with_dt(0).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            3,
+            4,
             "a page that declares 1.{declared} was given another abi_minor"
         );
         rt.frame_with_dt(1).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            103,
+            104,
             "abi_version() for a page that declares 1.{declared}"
         );
     }
-    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (3, 103));
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (4, 104));
 }
 
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
@@ -4547,11 +4548,12 @@ fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
     }
     assert!(load(&sprite, 2).is_ok() && load(&image, 2).is_ok());
     assert!(load(&sprite, 3).is_ok() && load(&image, 3).is_ok());
+    assert!(load(&sprite, 4).is_ok() && load(&image, 4).is_ok());
     for bytes in [&sprite, &image] {
-        match load(bytes, 4) {
+        match load(bytes, 5) {
             Err(Error::Abi(report)) => assert_eq!(
                 report.problems,
-                ["the manifest declares ABI 1.4; this client has 1.3 and the page needs a newer one (SPEC-4.3.3)"]
+                ["the manifest declares ABI 1.5; this client has 1.4 and the page needs a newer one (SPEC-4.3.3)"]
             ),
             other => panic!("a manifest newer than the client: {other:?}"),
         }
@@ -6493,4 +6495,379 @@ fn review_0051_a_drop_costs_no_more_with_much_kept_for_the_host() {
         bare >= PAIRS as u64 && bare <= most && piled <= most && oldest <= most,
         "places gone through by 10 000 drops: {bare} with nothing kept; {piled}, and {oldest} dropping the oldest, with 255 sounds and 64 plays kept"
     );
+}
+
+/// A page for identity (SPEC appendix G): event 200 calls
+/// `id_sign(a, b)` and returns what it returned; event 201 sets what
+/// `vy_alloc` returns from then on; every other event is logged from 4096
+/// as kind, a, b, c, d, the count at 4092. The server's question is the
+/// 24 bytes at 16.
+fn id_runtime(identity: IdGrant) -> Runtime {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "id_sign" (func $sign (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "question-from-the-server")
+            (global $room (mut i32) (i32.const 32768))
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (local $at i32)
+                (if (i32.eq (local.get 0) (i32.const 200)) (then
+                    (return (call $sign (local.get 1) (local.get 2)))))
+                (if (i32.eq (local.get 0) (i32.const 201)) (then
+                    (global.set $room (local.get 1))
+                    (return (i32.const 0))))
+                (local.set $at (i32.add (i32.const 4096)
+                    (i32.mul (i32.load (i32.const 4092)) (i32.const 20))))
+                (i32.store (local.get $at) (local.get 0))
+                (i32.store (i32.add (local.get $at) (i32.const 4)) (local.get 1))
+                (i32.store (i32.add (local.get $at) (i32.const 8)) (local.get 2))
+                (i32.store (i32.add (local.get $at) (i32.const 12)) (local.get 3))
+                (i32.store (i32.add (local.get $at) (i32.const 16)) (local.get 4))
+                (i32.store (i32.const 4092) (i32.add (i32.load (i32.const 4092)) (i32.const 1)))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) global.get $room))"#
+    ));
+    let options = Options {
+        identity,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), options).unwrap();
+    rt.init(640, 480, 1.0).unwrap();
+    rt
+}
+
+const ID_QUESTION: &[u8] = b"question-from-the-server";
+
+fn id_call(rt: &mut Runtime, ptr: i32, len: i32) -> i32 {
+    rt.event(200, ptr, len, 0, 0).unwrap();
+    rt.last_event_result()
+}
+
+/// Ask with the question at 16.
+fn id_ask(rt: &mut Runtime) -> i32 {
+    id_call(rt, 16, ID_QUESTION.len() as i32)
+}
+
+/// The events the identity page has logged since the last call.
+fn id_log(rt: &mut Runtime, seen: &mut usize) -> Vec<[i32; 5]> {
+    let n = i32::from_le_bytes(rt.read_memory(4092, 4).try_into().unwrap()) as usize;
+    let out = (*seen..n)
+        .map(|i| {
+            let b = rt.read_memory(4096 + 20 * i, 20);
+            std::array::from_fn(|k| i32::from_le_bytes(b[4 * k..4 * k + 4].try_into().unwrap()))
+        })
+        .collect();
+    *seen = n;
+    out
+}
+
+/// SPEC-G.2.2: `id_sign` is new in 1.4, so a module that imports it needs
+/// a manifest that declares 1.4 (SPEC-4.3.4).
+#[test]
+fn spec_g_2_2_id_sign_needs_a_1_4_manifest() {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "id_sign" (func $sign (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (call $sign (local.get 1) (local.get 2)))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ));
+    assert_eq!(check_abi_bytes(&bytes).unwrap().abi_minor_needed(), 4);
+    let load = |abi_minor: u32| {
+        let options = Options {
+            abi_minor,
+            ..Options::default()
+        };
+        Runtime::load(&bytes, &sha256(&bytes), options).map(|_| ())
+    };
+    assert!(load(4).is_ok());
+    match load(3) {
+        Err(Error::Abi(report)) => assert_eq!(
+            report.problems,
+            ["import vy::id_sign is ABI 1.4 but the manifest declares 1.3 (SPEC-4.3.4)"]
+        ),
+        other => panic!("a 1.3 module importing id_sign: {other:?}"),
+    }
+}
+
+/// SPEC-G.2.2: `id_sign` tries in the order the sentence gives and returns
+/// the first that holds: `E_DENIED` without the capability, `E_ARG` for a
+/// question of no bytes, of more than 1 024 or outside memory, `E_RATE`
+/// while a request waits, `E_GESTURE` when the user would have to be
+/// asked and no press came within a second; else the request's id, 1 for
+/// the first and one more for each. A refused call is logged and asks the
+/// client nothing.
+#[test]
+fn spec_g_2_2_id_sign_is_tried_in_order() {
+    // Without the capability nothing else is looked at.
+    let mut rt = id_runtime(IdGrant::Off);
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    assert_eq!(id_ask(&mut rt), err::E_DENIED);
+    assert_eq!(id_call(&mut rt, 16, 0), err::E_DENIED, "before E_ARG");
+    assert!(host_logs(&rt).contains(&"id_sign: E_DENIED".to_string()));
+    assert!(rt.take_id_requests().is_empty());
+
+    // The question, before anything is asked of the user.
+    let mut rt = id_runtime(IdGrant::Ask);
+    assert_eq!(id_call(&mut rt, 16, 0), err::E_ARG, "no question");
+    assert_eq!(id_call(&mut rt, 16, -1), err::E_ARG);
+    assert_eq!(id_call(&mut rt, -1, 8), err::E_ARG);
+    assert_eq!(id_call(&mut rt, 16, 1025), err::E_ARG, "over 1 024 bytes");
+    assert_eq!(
+        id_call(&mut rt, 65_536 - 8, 9),
+        err::E_ARG,
+        "outside memory"
+    );
+    assert!(host_logs(&rt).contains(
+        &"id_sign: E_ARG (challenge is 1025 bytes, cap is 1024; nothing copied)".to_string()
+    ));
+    // No press: the client would have to ask, and may not.
+    assert_eq!(id_ask(&mut rt), err::E_GESTURE);
+    rt.event(event::POINTER_MOVE, 10, 10, 0, 0).unwrap();
+    assert_eq!(id_ask(&mut rt), err::E_GESTURE, "a move is no press");
+    assert!(rt.take_id_requests().is_empty());
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    assert_eq!(id_call(&mut rt, 16, 1024), 1, "1 024 bytes are within");
+    let asked = rt.take_id_requests();
+    assert_eq!(asked.len(), 1);
+    assert_eq!((asked[0].id, asked[0].pressed), (1, true));
+    assert_eq!(asked[0].challenge.len(), 1024);
+    assert_eq!(&asked[0].challenge[..ID_QUESTION.len()], ID_QUESTION);
+    // One waits: E_RATE, also for a call that would otherwise be E_GESTURE,
+    // and E_ARG still comes before it.
+    assert_eq!(id_ask(&mut rt), err::E_RATE);
+    assert_eq!(id_call(&mut rt, 16, 0), err::E_ARG, "before E_RATE");
+    for _ in 0..63 {
+        rt.frame_with_dt(0).unwrap();
+    }
+    assert_eq!(id_ask(&mut rt), err::E_RATE, "before E_GESTURE");
+    assert!(rt.take_id_requests().is_empty());
+    // Answered: the next may be asked, with a new press, and gets 2.
+    assert!(rt.id_signed(1, Err(err::E_DENIED)).is_ok());
+    assert_eq!(id_ask(&mut rt), err::E_GESTURE, "the press is 1 008 ms old");
+    rt.event(event::KEY_DOWN, 0x2C, 0, 0, 0).unwrap();
+    for _ in 0..62 {
+        rt.frame_with_dt(0).unwrap();
+    }
+    assert_eq!(id_ask(&mut rt), 2, "1 s after the press: still within");
+    assert_eq!(rt.take_id_requests()[0].id, 2);
+
+    // Granted: nothing has to be asked, so no press is needed.
+    let mut rt = id_runtime(IdGrant::On);
+    assert_eq!(id_ask(&mut rt), 1);
+    let asked = rt.take_id_requests();
+    assert_eq!(
+        asked,
+        [IdRequest {
+            id: 1,
+            challenge: ID_QUESTION.to_vec(),
+            pressed: false,
+        }]
+    );
+}
+
+/// SPEC-G.2.2: a page gets 30 ids a minute of the host's clock and
+/// `E_RATE` for the next, until the oldest of them is a minute old; a
+/// refused call takes none of the 30.
+#[test]
+fn spec_g_2_2_thirty_requests_a_minute() {
+    let mut rt = id_runtime(IdGrant::On);
+    for id in 1..=30 {
+        assert_eq!(id_ask(&mut rt), id);
+        assert_eq!(id_ask(&mut rt), err::E_RATE, "one waits");
+        assert!(rt.id_signed(id, Err(err::E_DENIED)).is_ok());
+        rt.frame_with_dt(0).unwrap();
+    }
+    assert_eq!(rt.take_id_requests().len(), 30);
+    assert_eq!(id_ask(&mut rt), err::E_RATE, "the thirty-first");
+    assert!(host_logs(&rt).contains(&"id_sign: E_RATE".to_string()));
+    // The first was asked at 0 ms and 30 frames have passed: 480 ms. At
+    // 59 984 ms it is not yet a minute old; at 60 000 it is.
+    for _ in 0..(59_984 - 480) / 16 {
+        rt.frame_with_dt(0).unwrap();
+    }
+    assert_eq!(id_ask(&mut rt), err::E_RATE, "59 984 ms after the first");
+    rt.frame_with_dt(0).unwrap();
+    assert_eq!(id_ask(&mut rt), 31, "a minute after the first");
+    assert!(rt.id_signed(31, Err(err::E_DENIED)).is_ok());
+    assert_eq!(id_ask(&mut rt), err::E_RATE, "the second is 16 ms younger");
+    rt.frame_with_dt(0).unwrap();
+    assert_eq!(id_ask(&mut rt), 32);
+    assert_eq!(rt.take_id_requests().len(), 2);
+}
+
+/// SPEC-G.2.3: a request with an id gets exactly one answer, `ID_SIGNED`
+/// with the id in `a`: with `b = 0` the assertion is in the module's
+/// memory at `c`, `d` bytes, put there through `vy_alloc`; with a code,
+/// `c` and `d` are 0; `E_OOM` when `vy_alloc` gave no room. An answer to
+/// a request that does not wait is not delivered.
+#[test]
+fn spec_g_2_3_each_request_has_one_answer() {
+    let mut rt = id_runtime(IdGrant::On);
+    let mut seen = 0;
+    // Nothing asked: an answer is dropped.
+    assert!(!rt.id_signed(1, Ok(b"VYA1...")).unwrap());
+    assert_eq!(id_log(&mut rt, &mut seen), [] as [[i32; 5]; 0]);
+
+    let assertion: Vec<u8> = (0..300u32).map(|i| (i * 7) as u8).collect();
+    assert_eq!(id_ask(&mut rt), 1);
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [] as [[i32; 5]; 0],
+        "no answer yet"
+    );
+    assert!(
+        !rt.id_signed(2, Ok(&assertion)).unwrap(),
+        "not the one that waits"
+    );
+    rt.id_signed(1, Ok(&assertion)).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [[event::ID_SIGNED, 1, err::OK, 32768, 300]]
+    );
+    assert_eq!(rt.read_memory(32768, 300), assertion);
+    // Answered once: a second answer is nothing.
+    assert!(!rt.id_signed(1, Ok(&assertion)).unwrap());
+    assert!(!rt.id_signed(1, Err(err::E_DENIED)).unwrap());
+    assert_eq!(id_log(&mut rt, &mut seen), [] as [[i32; 5]; 0]);
+
+    // The codes of the sentence, with no pointer and no length.
+    for (id, code) in [(2, err::E_DENIED), (3, err::E_NET)] {
+        assert_eq!(id_ask(&mut rt), id);
+        rt.id_signed(id, Err(code)).unwrap();
+        assert_eq!(
+            id_log(&mut rt, &mut seen),
+            [[event::ID_SIGNED, id, code, 0, 0]]
+        );
+    }
+    // What is no code, and an assertion of no bytes, is a no.
+    assert_eq!(id_ask(&mut rt), 4);
+    rt.id_signed(4, Err(0)).unwrap();
+    assert_eq!(id_ask(&mut rt), 5);
+    rt.id_signed(5, Ok(b"")).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [
+            [event::ID_SIGNED, 4, err::E_DENIED, 0, 0],
+            [event::ID_SIGNED, 5, err::E_DENIED, 0, 0]
+        ]
+    );
+
+    // No room from `vy_alloc`: null, or a place outside memory.
+    for (id, room) in [(6, 0), (7, 65_536 - 299), (8, -4)] {
+        rt.event(201, room, 0, 0, 0).unwrap();
+        assert_eq!(id_ask(&mut rt), id);
+        rt.id_signed(id, Ok(&assertion)).unwrap();
+        assert_eq!(
+            id_log(&mut rt, &mut seen),
+            [[event::ID_SIGNED, id, err::E_OOM, 0, 0]],
+            "vy_alloc returned {room}"
+        );
+    }
+    assert!(host_logs(&rt).contains(
+        &"ID_SIGNED without its assertion: vy_alloc(300) returned 0 (SPEC-5.1.6)".to_string()
+    ));
+    // The last byte of memory is room.
+    rt.event(201, 65_536 - 300, 0, 0, 0).unwrap();
+    assert_eq!(id_ask(&mut rt), 9);
+    rt.id_signed(9, Ok(&assertion)).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [[event::ID_SIGNED, 9, err::OK, 65_536 - 300, 300]]
+    );
+}
+
+/// SPEC-G.2.5: the runtime, which runs the page, has no key and makes no
+/// assertion: it passes the question on as the page gave it, with whether
+/// the page had a press, and delivers only what the host answers.
+#[test]
+fn spec_g_2_5_the_runtime_asks_and_never_signs() {
+    let mut rt = id_runtime(IdGrant::Ask);
+    let mut seen = 0;
+    rt.event(event::KEY_DOWN, 0x2C, 0, 0, 0).unwrap();
+    assert_eq!(id_ask(&mut rt), 1);
+    for _ in 0..200 {
+        rt.frame_with_dt(0).unwrap();
+    }
+    assert!(
+        id_log(&mut rt, &mut seen)
+            .iter()
+            .all(|e| e[0] != event::ID_SIGNED),
+        "no answer before the host's"
+    );
+    assert_eq!(
+        rt.take_id_requests(),
+        [IdRequest {
+            id: 1,
+            challenge: ID_QUESTION.to_vec(),
+            pressed: true,
+        }]
+    );
+    assert!(rt.take_id_requests().is_empty(), "handed over once");
+    rt.id_signed(1, Ok(b"from the window's process")).unwrap();
+    let log = id_log(&mut rt, &mut seen);
+    let answer = log.iter().find(|e| e[0] == event::ID_SIGNED).unwrap();
+    assert_eq!(
+        rt.read_memory(answer[3] as usize, answer[4] as usize),
+        b"from the window's process"
+    );
+}
+
+/// SPEC-G.2.6: the page is told with `CAPABILITY`, `a = 7`, `b = 1` when
+/// `identity` is granted and `b = 0` when it is taken back; after that
+/// `id_sign` is `E_DENIED`, and a request that waited still gets its one
+/// answer from the client.
+#[test]
+fn spec_g_2_6_capability_seven_is_told() {
+    assert_eq!(vy_abi::cap::IDENTITY, 7);
+    let mut rt = id_runtime(IdGrant::Ask);
+    let mut seen = 0;
+    assert_eq!(rt.id_grant(), IdGrant::Ask);
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    id_log(&mut rt, &mut seen);
+    assert_eq!(id_ask(&mut rt), 1);
+    // The user says yes: granted, then the assertion.
+    rt.set_identity(IdGrant::On).unwrap();
+    rt.id_signed(1, Ok(b"VYA1")).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [
+            [event::CAPABILITY, 7, 1, 0, 0],
+            [event::ID_SIGNED, 1, err::OK, 32768, 4]
+        ]
+    );
+    for _ in 0..100 {
+        rt.frame_with_dt(0).unwrap();
+    }
+    assert_eq!(id_ask(&mut rt), 2, "granted: no press is needed");
+    // Taken back while one waits.
+    rt.set_identity(IdGrant::Off).unwrap();
+    assert_eq!(id_ask(&mut rt), err::E_DENIED);
+    rt.id_signed(2, Err(err::E_DENIED)).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [
+            [event::CAPABILITY, 7, 0, 0, 0],
+            [event::ID_SIGNED, 2, err::E_DENIED, 0, 0]
+        ]
+    );
+    // The user logged out of the client: the page may ask again, and the
+    // client asks the user again.
+    rt.set_identity(IdGrant::Ask).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [[event::CAPABILITY, 7, 0, 0, 0]]
+    );
+    assert_eq!(id_ask(&mut rt), err::E_GESTURE);
+    // The ids of 1.0 are as they were: 7 is not one of `set_capability`'s.
+    assert!(rt.set_capability(7, true).is_err());
 }

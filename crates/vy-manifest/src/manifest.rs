@@ -259,6 +259,9 @@ pub struct CapabilityRequests {
     /// `persist_frame`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub persist_frame: Option<Empty>,
+    /// `identity`, from ABI 1.4 (SPEC-8.2.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<Empty>,
 }
 
 impl CapabilityRequests {
@@ -270,6 +273,7 @@ impl CapabilityRequests {
             && self.hires_time.is_none()
             && self.ime.is_none()
             && self.persist_frame.is_none()
+            && self.identity.is_none()
     }
 }
 
@@ -620,6 +624,7 @@ fn encode_capabilities(e: &mut Enc, c: &CapabilityRequests) {
         ("hires_time", c.hires_time.is_some()),
         ("ime", c.ime.is_some()),
         ("persist_frame", c.persist_frame.is_some()),
+        ("identity", c.identity.is_some()),
     ] {
         if present {
             w.field(name, |e| MapWriter::new().finish(e));
@@ -716,6 +721,7 @@ fn decode_capabilities<'b>(r: &mut Reader<'b>) -> Result<CapabilityRequests, Err
             "hires_time" => c.hires_time = Some(decode_empty(r, key)?),
             "ime" => c.ime = Some(decode_empty(r, key)?),
             "persist_frame" => c.persist_frame = Some(decode_empty(r, key)?),
+            "identity" => c.identity = Some(decode_empty(r, key)?),
             other => return Err(Error::UnknownField(format!("capabilities.{other}"))),
         }
         Ok(())

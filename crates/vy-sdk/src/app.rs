@@ -126,10 +126,11 @@ pub fn event<A: App>(slot: &Slot<A>, kind: i32, a: i32, b: i32, c: i32, d: i32) 
     let Some(app) = slot.get() else {
         return 0;
     };
-    // The text of a `TEXT_INPUT` lives in the arena for this dispatch only
-    // (SPEC-5.1.6): the event borrows it, and both end with this call.
+    // The text of a `TEXT_INPUT` and the assertion of an `ID_SIGNED` live
+    // in the arena for this dispatch only (SPEC-5.1.6, SPEC-G.2.3): the
+    // event borrows them, and both end with this call.
     let dispatch = arena::Dispatch::new();
-    let ev = Event::decode(kind, a, b, c, d, |ptr, len| dispatch.str(ptr, len));
+    let ev = Event::decode(kind, a, b, c, d, |ptr, len| dispatch.bytes(ptr, len));
     i32::from(app.event(ev))
 }
 

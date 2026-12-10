@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use vy_abi::event as kind;
 use vy_render::RgbaImage;
-use vy_runtime::{Capabilities, LogEntry, Options, Runtime, SemNode, Storage};
+use vy_runtime::{Capabilities, IdGrant, LogEntry, Options, Runtime, SemNode, Storage};
 
 pub use vy_runtime::{check_abi_bytes, AbiReport, CannedResponse, FrameStats, Resource};
 
@@ -335,6 +335,49 @@ pub struct RenderRequest<'a> {
     /// the `clipboard` capability or during a copy gesture (SPEC-8.2.4).
     /// The conformance runner gives an empty one.
     pub clipboard: Option<&'a [u8]>,
+    /// What the page may ask of identity, and who answers (SPEC-G.2.8).
+    pub identity: Who<'a>,
+}
+
+/// Who a host without a user says its user is, for a page that asks for
+/// an assertion (SPEC-G.2.8): told by whoever runs it, as a conformance
+/// case does.
+#[derive(Debug)]
+pub struct Persona {
+    /// The identity: a key and a service's certificate for it.
+    pub identity: vy_id::client::Identity,
+    /// The origin the page is taken to have been fetched from
+    /// (`vy://host[:port]`): what its assertions are for (SPEC-G.2.4).
+    pub origin: String,
+    /// What the user answers when asked whether the page may know who
+    /// they are (SPEC-G.2.1).
+    pub yes: bool,
+}
+
+impl Persona {
+    /// The service that certified the persona, as a server that trusts
+    /// it names it.
+    pub fn service_of(persona: &Persona) -> vy_id::Issuer<'_> {
+        vy_id::Issuer {
+            host: persona.identity.issuer(),
+            key: persona.identity.issuer_key(),
+        }
+    }
+}
+
+/// What a page may ask of identity in a headless run, and of whom
+/// (SPEC-G.2.8).
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Who<'a> {
+    /// The manifest does not ask for `identity`, or there is none:
+    /// `id_sign` is `E_DENIED` (SPEC-G.2.2).
+    #[default]
+    NotAsked,
+    /// The manifest asks and the run has no identity: there is nobody to
+    /// ask about, and a request that got an id is answered `E_DENIED`.
+    Nobody,
+    /// The manifest asks, and this is who the host is.
+    Is(&'a Persona),
 }
 
 impl<'a> RenderRequest<'a> {
@@ -357,6 +400,7 @@ impl<'a> RenderRequest<'a> {
             net_origins: &[],
             storage_quota_bytes: vy_runtime::DEFAULT_STORAGE_QUOTA_BYTES,
             clipboard: None,
+            identity: Who::NotAsked,
         }
     }
 }
@@ -480,8 +524,9 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
     };
     check_scale(req.scale)?;
     let hash = vy_runtime::sha256(req.wasm);
-    let load = |storage: Storage| -> Result<Runtime> {
+    let load = |storage: Storage, identity: IdGrant| -> Result<Runtime> {
         let options = Options {
+            identity,
             abi_minor: req.abi_minor,
             memory_max_pages: req.memory_max_pages,
             capabilities: req.capabilities,
@@ -496,7 +541,13 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
         Runtime::load(req.wasm, &hash, options).map_err(|e| anyhow!("{e}"))
     };
     let (mut width, mut height, mut scale) = (req.width, req.height, req.scale);
-    let mut rt = load(req.state.iter().cloned().collect())?;
+    // Nobody has been asked yet: a page whose manifest asks for
+    // `identity` gets its question at its first request (SPEC-G.2.1).
+    let asks = match req.identity {
+        Who::NotAsked => IdGrant::Off,
+        Who::Nobody | Who::Is(_) => IdGrant::Ask,
+    };
+    let mut rt = load(req.state.iter().cloned().collect(), asks)?;
     rt.init(width, height, scale).map_err(|e| anyhow!("{e}"))?;
     let mut display_list = Vec::new();
     let mut frame_stats: Vec<FrameStats> = Vec::new();
@@ -515,6 +566,8 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                     .to_vec();
                 frame_stats.push(rt.last_frame());
                 answer_lock(rt).map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
+                answer_identity(rt, req.identity)
+                    .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
                 no_sound(rt);
                 ran += 1;
             }
@@ -549,7 +602,10 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                 let storage = rt.take_storage();
                 // The clipboard is the host's, not the instance's.
                 let clipboard = rt.clipboard().map(<[u8]>::to_vec);
-                rt = load(storage)?;
+                // The user's answer is for the origin, not for the
+                // instance (SPEC-G.2.1).
+                let identity = rt.id_grant();
+                rt = load(storage, identity)?;
                 rt.set_clipboard(clipboard);
                 rt.init(width, height, scale)
                     .map_err(|e| anyhow!("event {}: reinit: {e}", i + 1))?;
@@ -567,6 +623,7 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
             }
         }
         answer_lock(&mut rt).map_err(|e| anyhow!("event {}: {e}", i + 1))?;
+        answer_identity(&mut rt, req.identity).map_err(|e| anyhow!("event {}: {e}", i + 1))?;
         no_sound(&mut rt);
     }
     debug_assert!(!frame_stats.is_empty(), "init wants the first frame");
@@ -602,6 +659,39 @@ fn answer_lock(rt: &mut Runtime) -> Result<(), vy_runtime::Error> {
         if asked.last() == Some(&true) {
             rt.event(kind::POINTER_LOCK, 1, 0, 0, 0)?;
         }
+    }
+    Ok(())
+}
+
+/// A host without a user answers a page's request for an assertion at
+/// once, as the one running it has said (SPEC-G.2.8): with no identity
+/// there is nobody to ask about and the answer is `E_DENIED`; with one,
+/// the user's answer to the question is the persona's, a yes is told the
+/// page with `CAPABILITY` before the first assertion (SPEC-G.2.6), and a
+/// no is kept, so that the page's next `id_sign` is `E_DENIED`
+/// (SPEC-G.2.2). The same run gives the same assertion, byte for byte:
+/// the signature has no randomness in it.
+fn answer_identity(rt: &mut Runtime, who: Who<'_>) -> Result<(), vy_runtime::Error> {
+    for asked in rt.take_id_requests() {
+        let persona = match who {
+            Who::Is(persona) => persona,
+            Who::NotAsked | Who::Nobody => {
+                rt.id_signed(asked.id, Err(vy_abi::err::E_DENIED))?;
+                continue;
+            }
+        };
+        if !persona.yes {
+            rt.set_id_grant(IdGrant::Off);
+            rt.id_signed(asked.id, Err(vy_abi::err::E_DENIED))?;
+            continue;
+        }
+        if rt.id_grant() != IdGrant::On {
+            rt.set_identity(IdGrant::On)?;
+        }
+        match persona.identity.assert(&persona.origin, &asked.challenge) {
+            Some(assertion) => rt.id_signed(asked.id, Ok(&assertion))?,
+            None => rt.id_signed(asked.id, Err(vy_abi::err::E_DENIED))?,
+        };
     }
     Ok(())
 }
@@ -1075,6 +1165,203 @@ mod tests {
                 buttons: 1,
                 modifiers: 0
             }
+        );
+    }
+
+    /// A page that asks for an assertion at a `POINTER_DOWN` or a
+    /// `POINTER_MOVE` and logs what it is told, each line a letter and
+    /// bytes in hexadecimal: `s` what `id_sign` returned, `c` the `a` and
+    /// `b` of a `CAPABILITY`, `a` the `a` and `b` of an `ID_SIGNED`, and
+    /// `v` the assertion. The question is the 24 bytes at 16.
+    fn id_page() -> Vec<u8> {
+        wat::parse_str(
+            r#"(module
+                (import "vy" "dl_begin" (func $dl_begin (result i32)))
+                (import "vy" "dl_end" (func $dl_end (result i32)))
+                (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+                (import "vy" "id_sign" (func $sign (param i32 i32) (result i32)))
+                (memory (export "memory") 2)
+                (data (i32.const 16) "question-from-the-server")
+                (data (i32.const 64) "0123456789abcdef")
+                (func $say (param $tag i32) (param $src i32) (param $len i32)
+                    (local $i i32) (local $b i32) (local $at i32)
+                    (i32.store8 (i32.const 2048) (local.get $tag))
+                    (block (loop
+                        (br_if 1 (i32.ge_u (local.get $i) (local.get $len)))
+                        (local.set $b (i32.load8_u (i32.add (local.get $src) (local.get $i))))
+                        (local.set $at (i32.add (i32.const 2049) (i32.shl (local.get $i) (i32.const 1))))
+                        (i32.store8 (local.get $at) (i32.load8_u
+                            (i32.add (i32.const 64) (i32.shr_u (local.get $b) (i32.const 4)))))
+                        (i32.store8 (i32.add (local.get $at) (i32.const 1)) (i32.load8_u
+                            (i32.add (i32.const 64) (i32.and (local.get $b) (i32.const 15)))))
+                        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                        (br 0)))
+                    (drop (call $log (i32.const 1) (i32.const 2048)
+                        (i32.add (i32.const 1) (i32.shl (local.get $len) (i32.const 1))))))
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32)
+                    (drop (call $dl_begin))
+                    (drop (call $dl_end))
+                    i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                    (if (i32.le_u (i32.sub (local.get 0) (i32.const 1)) (i32.const 1)) (then
+                        (i32.store (i32.const 1000) (call $sign (i32.const 16) (i32.const 24)))
+                        (call $say (i32.const 115) (i32.const 1000) (i32.const 4))))
+                    (i32.store (i32.const 1000) (local.get 1))
+                    (i32.store (i32.const 1004) (local.get 2))
+                    (if (i32.eq (local.get 0) (i32.const 32)) (then
+                        (call $say (i32.const 99) (i32.const 1000) (i32.const 8))))
+                    (if (i32.eq (local.get 0) (i32.const 21)) (then
+                        (call $say (i32.const 97) (i32.const 1000) (i32.const 8))
+                        (if (i32.eqz (local.get 2)) (then
+                            (call $say (i32.const 118) (local.get 3) (local.get 4))))))
+                    i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 65536))"#,
+        )
+        .unwrap()
+    }
+
+    /// SPEC-G.2.8: a host without a user answers `id_sign` as the
+    /// appendix says, with the identity and the answer it was told.
+    /// Without an identity there is nobody to ask about: a request that
+    /// passes the tests of SPEC-G.2.2 is answered `E_DENIED`. With one, a
+    /// yes is told the page with `CAPABILITY` 7 and then the assertion,
+    /// which the page's server takes for the origin and the question; a
+    /// no is `E_DENIED`, and stays so. The answer is the origin's: a new
+    /// instance of the page is not asked again. The same run gives the
+    /// same assertion, byte for byte.
+    #[test]
+    fn spec_g_2_8_a_case_says_who_the_user_is() {
+        use vy_abi::err::{E_DENIED, E_GESTURE};
+        let wasm = id_page();
+        assert_eq!(vy_abi::event::CAPABILITY, 32);
+        assert_eq!(vy_abi::event::ID_SIGNED, 21);
+        let down = || ScriptedEvent::PointerDown {
+            x: 1.0,
+            y: 1.0,
+            button: 1,
+            modifiers: 0,
+        };
+        let moved = || ScriptedEvent::PointerMove {
+            x: 2.0,
+            y: 2.0,
+            buttons: 0,
+            modifiers: 0,
+        };
+        let said = |who: Who<'_>, events: Vec<ScriptedEvent>| -> Vec<String> {
+            let events: Vec<Step> = events.into_iter().map(Step::from).collect();
+            let mut req = RenderRequest::new(&wasm, 64, 64);
+            req.events = &events;
+            req.identity = who;
+            let out = render(&req).unwrap();
+            out.logs
+                .iter()
+                .filter(|l| l.source == vy_runtime::LogSource::Module)
+                .map(|l| l.message.clone())
+                .collect()
+        };
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let two = |a: i32, b: i32| hex(&[a.to_le_bytes(), b.to_le_bytes()].concat());
+        let returned = |code: i32| format!("s{}", hex(&code.to_le_bytes()));
+        let answered = |id: i32, code: i32| format!("a{}", two(id, code));
+
+        // No manifest, or one that does not ask: denied, whatever the press.
+        assert_eq!(said(Who::NotAsked, vec![down()]), [returned(E_DENIED)]);
+
+        // The manifest asks and the run has nobody.
+        assert_eq!(
+            said(Who::Nobody, vec![moved(), down(), down()]),
+            [
+                returned(E_GESTURE),
+                returned(1),
+                answered(1, E_DENIED),
+                returned(2),
+                answered(2, E_DENIED),
+            ]
+        );
+
+        let persona = |yes: bool| {
+            let said = vy_id::Cert {
+                level: vy_id::level::PASSWORD,
+                uid: [7; 16],
+                key: [0; 32],
+                issued: 1_800_000_000,
+                expires: 1_800_086_400,
+                name: "ada".into(),
+                issuer: "id.example".into(),
+            };
+            Persona {
+                identity: vy_id::client::Identity::told(said, [5; 32], &[3; 32]).unwrap(),
+                origin: "vy://spel.example".into(),
+                yes,
+            }
+        };
+        let ada = persona(true);
+        let question = b"question-from-the-server";
+        let assertion = ada.identity.assert(&ada.origin, question).unwrap();
+        let shown = format!("v{}", hex(&assertion));
+        // Asked at the press, told yes, then the assertion; after that
+        // nothing has to be asked, so no press is needed.
+        let run = said(Who::Is(&ada), vec![moved(), down(), moved()]);
+        assert_eq!(
+            run,
+            [
+                returned(E_GESTURE),
+                returned(1),
+                format!("c{}", two(7, 1)),
+                answered(1, 0),
+                shown.clone(),
+                returned(2),
+                answered(2, 0),
+                shown.clone(),
+            ]
+        );
+        assert_eq!(
+            said(Who::Is(&ada), vec![moved(), down(), moved()]),
+            run,
+            "the same case, the same assertion"
+        );
+        // The page's server takes it for its origin and its question.
+        let service = Persona::service_of(&ada);
+        let who = vy_id::verify_assertion(
+            &assertion,
+            "vy://spel.example",
+            question,
+            1_800_000_100,
+            &[service],
+        )
+        .unwrap();
+        assert_eq!((who.name.as_str(), who.uid), ("ada", [7; 16]));
+        assert!(vy_id::verify_assertion(
+            &assertion,
+            "vy://annan.example",
+            question,
+            1_800_000_100,
+            &[service]
+        )
+        .is_err());
+        // The yes is the origin's: a new instance asks nobody and is told
+        // nothing new.
+        assert_eq!(
+            said(Who::Is(&ada), vec![down(), ScriptedEvent::Reinit, moved()])[4..],
+            [returned(1), answered(1, 0), shown.clone()]
+        );
+
+        // A no: denied, and denied from then on, with no `CAPABILITY`.
+        let nej = persona(false);
+        assert_eq!(
+            said(
+                Who::Is(&nej),
+                vec![down(), down(), ScriptedEvent::Reinit, down()]
+            ),
+            [
+                returned(1),
+                answered(1, E_DENIED),
+                returned(E_DENIED),
+                returned(E_DENIED),
+            ]
         );
     }
 
