@@ -1562,7 +1562,7 @@ mod tests {
                 since: 4,
                 declared: minor,
             };
-            assert_eq!(m.validate(&wasm, &none), [problem.clone()]);
+            assert_eq!(m.validate(&wasm, &none), std::slice::from_ref(&problem));
             assert_eq!(
                 problem.to_string(),
                 format!(
