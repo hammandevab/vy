@@ -1234,3 +1234,179 @@ fn spec_g_2_4_a_page_cannot_have_a_request_signed() {
     request.extend_from_slice(&SigningKey::from_bytes(&seed).sign(&message).to_bytes());
     assert_eq!(s.reply("renew", &request, NOW, None).status, 200);
 }
+
+/// A service nobody reaches.
+struct Silent {
+    asked: usize,
+}
+
+impl Transport for Silent {
+    fn post(&mut self, _: &str, _: &[u8]) -> Result<(u16, Vec<u8>), String> {
+        self.asked += 1;
+        Err("no route".into())
+    }
+
+    fn key_file(&mut self) -> Result<String, String> {
+        self.asked += 1;
+        Err("no route".into())
+    }
+}
+
+/// SPEC-9.5.5: the file a client keeps its identity in holds one identity
+/// whole and is its owner's alone: also when a file others could read was there
+/// before, and when a run that died left its half-written one. What is
+/// there and is no identity is an error and not nobody, and forgetting
+/// leaves nothing under either name.
+#[test]
+fn an_identity_is_kept_whole_and_its_owners_alone() {
+    use crate::keep::Keep;
+    let dir = std::env::temp_dir().join(format!("vy-id-keep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = service(limits());
+    let ada = register(&mut s, "ada");
+    let bea = register(&mut s, "bea");
+    // The directory is made with the first identity.
+    let keep = Keep::at(dir.join("deep").join("identity"));
+    assert!(keep.load().unwrap().is_none(), "nothing kept yet");
+    keep.save(&ada).unwrap();
+    assert_eq!(keep.load().unwrap().unwrap().to_bytes(), ada.to_bytes());
+    let names = |keep: &Keep| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(keep.path().parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&keep), ["identity"], "nothing is left beside it");
+    #[cfg(unix)]
+    let mode = |path: &std::path::Path| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    };
+    #[cfg(unix)]
+    assert_eq!(mode(keep.path()), 0o600);
+
+    // Over a file that everybody could read, and with a half-written
+    // one in the way.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(keep.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let beside = keep.path().with_file_name("identity.new");
+    std::fs::write(&beside, b"half of somebody").unwrap();
+    keep.save(&bea).unwrap();
+    assert_eq!(keep.load().unwrap().unwrap().who().name, "bea");
+    assert_eq!(names(&keep), ["identity"]);
+    #[cfg(unix)]
+    assert_eq!(
+        mode(keep.path()),
+        0o600,
+        "the new file, not the old one's mode"
+    );
+
+    // Not an identity: an error, and the file is left as it is.
+    let other = Keep::at(dir.join("other"));
+    std::fs::write(other.path(), b"VYI1 and then nothing that holds").unwrap();
+    let err = other.load().unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(other.path().exists());
+    let mut cut = ada.to_bytes();
+    cut.pop();
+    std::fs::write(other.path(), &cut).unwrap();
+    assert!(other.load().is_err(), "an identity cut short is none");
+
+    // Forgotten: gone, and forgetting nothing is no error.
+    std::fs::write(&beside, b"left by a run that died").unwrap();
+    keep.forget().unwrap();
+    assert!(names(&keep).is_empty());
+    assert!(keep.load().unwrap().is_none());
+    keep.forget().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-G.2.3, SPEC-G.2.4: the assertion a client gives a page has a
+/// certificate in its time. One with days left is used as it is and the
+/// service is not asked; in its last day a new one is asked for, and the
+/// old one still does when the service is silent; one that has run out
+/// is renewed with the identity key alone, and when the service is
+/// silent then, no assertion is made at all: that is the page's `E_NET`.
+#[test]
+fn an_assertion_is_made_with_a_certificate_in_its_time() {
+    use crate::keep::{assertion_now, RENEW_AHEAD_S};
+    let mut s = service(limits());
+    let mut ada = register(&mut s, "ada");
+    let trusted = issuers(&s);
+    let made = NOW / 1000;
+    let week = Limits::default().cert_s;
+    assert_eq!(ada.who().expires, made + week);
+    let holds = |assertion: &[u8], at: u64| {
+        verify_assertion(assertion, ORIGIN, b"q", at, &trusted).map(|c| c.expires)
+    };
+
+    // Days left: nobody is asked.
+    let mut silent = Silent { asked: 0 };
+    let at = made + week - RENEW_AHEAD_S - 1;
+    let got = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", at)
+        .unwrap()
+        .unwrap();
+    assert!(!got.renewed);
+    assert_eq!(silent.asked, 0);
+    assert_eq!(holds(&got.assertion, at), Ok(made + week));
+
+    // The last day, and the service is silent: the old one still holds.
+    let at = made + week - RENEW_AHEAD_S;
+    let got = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", at)
+        .unwrap()
+        .unwrap();
+    assert!(!got.renewed && silent.asked > 0);
+    assert_eq!(holds(&got.assertion, at), Ok(made + week));
+    // The last day, and the service answers: a new certificate.
+    let mut t = Direct::new(&mut s);
+    t.now = at * 1000;
+    let got = assertion_now(&mut t, &mut ada, ORIGIN, b"q", at)
+        .unwrap()
+        .unwrap();
+    assert!(got.renewed);
+    assert_eq!(t.sent.last().unwrap().0, "renew");
+    assert_eq!(holds(&got.assertion, at), Ok(at + week));
+    assert_eq!(ada.who().expires, at + week);
+
+    // Run out, and the service is silent: no assertion, and the identity
+    // is as it was.
+    let gone = at + week;
+    let before = ada.to_bytes();
+    let mut silent = Silent { asked: 0 };
+    let why = assertion_now(&mut silent, &mut ada, ORIGIN, b"q", gone).unwrap_err();
+    assert!(matches!(why, Failure::Network(_)), "{why:?}");
+    assert_eq!(ada.to_bytes(), before);
+    assert_eq!(
+        holds(&ada.assert(ORIGIN, b"q").unwrap(), gone),
+        Err(Error::Expired),
+        "what it would have shown the page's server"
+    );
+    // Run out, and the service answers: renewed without a password.
+    let mut t = Direct::new(&mut s);
+    t.now = gone * 1000;
+    let got = assertion_now(&mut t, &mut ada, ORIGIN, b"q", gone)
+        .unwrap()
+        .unwrap();
+    assert!(got.renewed);
+    assert_eq!(holds(&got.assertion, gone), Ok(gone + week));
+    assert!(t.sent.iter().all(|(verb, _)| verb != "login"));
+
+    // What no identity signs is nothing, and not a failure of the service.
+    let mut silent = Silent { asked: 0 };
+    assert_eq!(
+        assertion_now(&mut silent, &mut ada, ORIGIN, b"", gone),
+        Ok(None)
+    );
+    // An account that is gone gets no new certificate: the service's no.
+    let far = gone + week;
+    let mut t = Direct::new(&mut s);
+    t.now = far * 1000;
+    client::delete(&mut t, &ada).unwrap();
+    let why = assertion_now(&mut t, &mut ada, ORIGIN, b"q", far).unwrap_err();
+    assert!(!matches!(why, Failure::Network(_)), "{why:?}");
+}
