@@ -18,7 +18,9 @@ som fann att punkt 1, 6 och 8 fortfarande lovade för mycket och att tre hot til
 Bilagan och koden ändrades efter båda, och den här sidan säger hur det är nu. Det sista fyndet,
 att frågan låg över sidans yta, är rättat i en egen ändring: frågan står nu i klientens egen rad.
 Den ändringen granskades i 0070 (`0070-fragan-i-raden.md`): tio fynd, där punkt 17 till 19 och
-delar av 5, 6 och 16 kommer ifrån.
+delar av 5, 6 och 16 kommer ifrån. Nästa, som flyttade inloggningen och de andra frågorna till
+klientens egen yta, granskades i 0071 (`0071-allt-i-klientens-yta.md`): tio fynd till, i punkt
+17, 18, 20 och 21.
 
 ## Vad
 
@@ -207,8 +209,11 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     klientens står.
 17. Frågan nämner alltid sajten. Ett namn som är för långt visas med "…" och sitt slut från en
     punkt i namnet, minst de två sista leden, aldrig kapat inne i ett led; ett led som ensamt är
-    för långt visas med sin början, som `xxxxxxxxxx….test` (SPEC-11.3.8). Fönstret är aldrig
-    smalare än 480 punkter, och där har frågans två rader plats hela. Adressfältet visar en lång
+    för långt visas med sin början, som `xxxxxxxxxx….test`, och när inte det ryms det sista
+    ledet ensamt och helt, som `….international`: aldrig namnets början (SPEC-11.3.8;
+    granskning 0071, fynd 2). Fönstret är aldrig smalare än 480 punkter, och där har frågans två
+    rader plats för namn av vanlig bredd; en rad som ändå inte ryms kapas i slutet, efter
+    sajtens namn. Adressfältet visar en lång
     adress med värden först och sökvägen kapad, en värd som inte får plats på samma sätt som
     frågan, och ett fält som användaren skriver i följer markören, så att slutet av en lång
     adress går att se.
@@ -218,7 +223,20 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
     medan pekaren står kvar där den stod när frågan kom fram: den som klickar en gång till på
     det som låg där har inte svarat. En fråga som följer på ett svar (inloggning och sedan
     frågan om sidan, eller två frågor i rad) kräver ingen flytt: där är det användaren själv
-    som har ställt pekaren på svaret.
+    som har ställt pekaren på svaret. Undantaget gäller bara så länge pekaren står stilla, ingen
+    tangent har gått till en sida och ingen annan flik har visats (granskning 0071, fynd 3).
+    Inloggningen gömmer frågan på samma sätt som adressfältet gör, och frågan räknas som ny när
+    inloggningen går. Inget fält och ingen knapp i inloggningen står där ett svar står, så det
+    pekaren står på när inloggningen försvinner är aldrig ett svar (fynd 4). Ett andra klick där
+    inloggningen just stängdes når inte heller det som låg under den (fynd 8).
+20. **En sida som låter medan klienten frågar**, eller som tar musen: märket för en sida som
+    låter står kvar bredvid frågan och inloggningen, där ett klick tystar fliken (SPEC-F.2.8),
+    och ingen sida får musen låst medan klienten frågar eller inloggningen är öppen
+    (SPEC-E.2.2; fynd 5 och 9). Beskedet om Ctrl+W (SPEC-11.3.7) går före: frågan ställs undan
+    och inloggningen stängs medan det visas.
+21. **Ett hjälpmedel** som ber om fokus eller ett klick: medan formuläret är öppet når ingen
+    sådan begäran en sida, och en begäran om adressfältet stänger inloggningen först, så att det
+    som skrivs hamnar i ett fält som syns (fynd 6).
 19. Adressen får den plats den behöver för att säga vems sajten är innan sidans märken får sin:
     märken som inte ryms viks ihop till ett antal ("+3"), och klientens knapp krymper till
     "Vy-ID". Märkena som klienten alltid visar (låst mus, ljud, otillgänglig, begränsat läge)
@@ -258,8 +276,12 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 9 | `review_0069_a_renewal_the_service_refuses_is_not_the_users_no` (`E_NET`, inte användarens nej) | `vy-id` |
 | 15 | `review_0069_the_login_form_names_no_service_the_user_did_not_choose` | `vy-cli` |
 | 16 | `review_0069_where_the_question_stands_is_not_the_pages_to_paint`, `review_0070_no_page_draws_in_the_shells_row`, `review_0070_a_click_on_the_question_reaches_its_answers_and_nothing_under` | `vy-cli` |
-| 16 | `review_0070_the_login_opens_from_the_row_alone_and_the_row_says_so`, `review_0070_an_open_panel_has_its_sign_in_the_row`, `review_0070_the_lit_button_says_what_the_button_says`, `review_0070_the_panel_does_not_move_when_a_question_comes` | `vy-cli` |
-| 16 | `review_0070_where_the_login_form_stands_is_not_the_pages_to_paint`, `review_0070_the_other_questions_stand_in_the_row_too`, `spec_8_2_3_capability_question_overlays_and_arms_late`, `spec_g_2_5_the_account_button_and_the_panel_are_the_shells` | `vy-cli`, `vy-shell` |
+| 16 | `review_0070_the_login_opens_from_the_row_alone`, `review_0070_the_panel_does_not_move_when_a_question_comes`, `review_0071_nothing_of_the_login_stands_where_a_page_paints`, `review_0071_the_login_shows_where_the_window_draws_the_page` | `vy-cli` |
+| 16 | `review_0070_where_the_login_form_stands_is_not_the_pages_to_paint`, `review_0070_the_other_questions_stand_in_the_row_too`, `review_0071_the_other_questions_name_the_site_from_480_up`, `spec_8_2_3_a_capability_question_stands_in_the_row_and_arms_late`, `spec_g_2_5_the_account_button_and_the_panel_are_the_shells` | `vy-cli`, `vy-shell` |
+| 17 | `review_0071_a_name_is_never_shown_by_its_start`, `review_0071_the_narrowest_login_says_what_it_says_whole`, `review_0071_the_form_says_what_the_wallet_says_and_whole` | `vy-cli` |
+| 18 | `review_0071_an_answer_long_ago_does_not_stand_in_for_a_move_of_the_pointer`, `review_0071_a_click_where_the_password_was_typed_answers_nothing`, `review_0071_the_logins_buttons_stand_clear_of_the_answers`, `review_0071_a_second_click_on_avbryt_is_not_a_click_on_what_lies_under` | `vy-cli` |
+| 20 | `review_0071_the_marks_of_the_row_are_in_sight_while_the_shell_asks`, `review_0071_no_page_takes_the_mouse_while_the_login_is_open` | `vy-cli` |
+| 21, 6 | `review_0071_the_keys_stay_with_the_login_whatever_asks_for_them`, `review_0071_the_keys_are_the_logins_while_it_is_open` | `vy-cli` |
 | 17 | `review_0069_the_question_says_who_asks_whatever_the_length_of_its_name`, `spec_g_2_1_a_long_name_is_named_by_its_end`, `spec_9_6_1_a_long_address_is_shown_by_the_end_of_its_host` | `vy-cli`, `vy-shell` |
 | 17 | `review_0070_a_long_name_is_not_cut_to_another_sites_name`, `review_0070_the_first_line_names_the_site_from_480_up`, `review_0070_the_question_is_whole_in_any_window`, `spec_11_3_8_the_narrowest_window_has_room_for_the_question`, `review_0070_an_address_being_edited_can_be_seen_to_its_end`, `review_0070_the_address_field_shows_the_host_before_the_path` | `vy-cli`, `vy-shell` |
 | 18 | `review_0070_no_click_answers_a_question_that_has_not_been_in_sight`, `review_0070_no_key_answers_a_question_and_it_comes_back_when_the_address_is_left`, `spec_11_3_8_a_click_where_the_pointer_stood_is_no_yes` | `vy-cli` |
@@ -286,7 +308,7 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
 | 14 | `spec_g_2_1_the_user_is_asked_at_the_first_request_and_the_answer_is_the_origins` (en annan flik med samma origin har samma ja) | `vy-cli` |
 
 Testerna av klientens beslut ligger i `vy-cli` (`identity_tests.rs`, `review_0069.rs`,
-`review_0070.rs`) och kör
+`review_0070.rs`, `review_0071.rs`) och kör
 `vy-shell` utifrån: skalet ligger nära sitt tak i SPEC-12.3.1.
 
 Konformansfallen `intyg-800x600@1-ja`, `-nej`, `-nej-igen`, `-ingen` och `intyg-400x700@2-ja` kör
