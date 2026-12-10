@@ -66,6 +66,31 @@ Mindre: SDK:ts avkodning slår upp bufferten på ett ställe (granskarens försl
 inte använder identitet växer med 46 byte (`hello`), 136 (`form`) och 138 (`widgets`) mot ABI 1.3.
 `intyg.wasm` är 22 674 byte.
 
+## Storleken (SPEC-12.3.1)
+
+Inloggningen tog två av grindarna i SPEC-12.3.1 över taket, och båda upptäcktes först när hela
+grenen kördes:
+
+- **Kodbasen:** `crates/vy-shell` med `SPEC.md` och `CLAUDE.md` blev 400 403 tokens mot 400 000.
+  Plånboken flyttades till `vy_id::wallet` (den behöver inget av ett fönster). Efter det: 394 583,
+  alltså 5 417 kvar. Nästa sak som växer i skalet behöver en delning till; ljudet (`audio.rs`,
+  `pace.rs`) är den naturliga.
+- **Binären:** Linux-klienten blev 25 018 120 byte i CI mot 25 000 000 (24 785 928 före
+  fönsterhalvan). Tre av klientens egna crates som ingen frame kör byggs nu för storlek, som
+  HTTPS-stacken redan gör: `vy-id`, `vy-proto` och `vy-manifest`. Mätt här, samma bygge som CI:s
+  storlekssteg (här blir binären ungefär 8 000 byte mindre än i CI, för att sökvägarna är kortare):
+
+  | Bygge | Byte | Mot före |
+  | --- | --- | --- |
+  | som det var | 25 010 056 | |
+  | `vy-id` för storlek | 24 991 368 | −18 688 |
+  | och `vy-proto` | 24 967 304 | −42 752 |
+  | och `vy-manifest` | 24 955 272 | −54 784 |
+
+  Prövat och inte använt: `arboard` (binären blev större, 24 996 616 med `vy-id`) och `glow`
+  (−3 968, och den ligger i GL-vägen). Det tunga i en inloggning, lösenordets nyckel (argon2) och
+  signaturerna (ed25519-dalek), ligger i egna crates och är orörda.
+
 ## Beslut
 
 - **Logga in är inte att säga ja.** När en sida frågar och ingen är inloggad får användaren

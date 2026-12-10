@@ -150,6 +150,15 @@ strip = true
 # 254 720 bytes, measured when sound (ABI 1.3) took the Linux client 28 616
 # bytes over the cap (docs/notes/v0.6.0.md). The ciphers themselves (ring)
 # stay at opt-level 3.
+#
+# And three crates of the client's own that no frame runs either, when the
+# login (ABI 1.4) took the Linux client 18 120 bytes over the cap: vy-id (the
+# account, the wallet and their wire; the password's key is argon2 and the
+# signatures are ed25519-dalek, which stay at opt-level 3), vy-proto
+# (addresses, the fetch and its caches, around the HTTPS stack above) and
+# vy-manifest (a manifest is read and checked once for a page; its hash and
+# its signature are sha2 and ed25519-dalek): 54 784 bytes together, measured
+# in docs/notes/vy-id-2b.md.
 [profile.release.package]
 accesskit_atspi_common = { opt-level = "s" }
 accesskit_unix = { opt-level = "s" }
@@ -211,6 +220,9 @@ ureq = { opt-level = "s" }
 ureq-proto = { opt-level = "s" }
 utf8-zero = { opt-level = "s" }
 webpki-roots = { opt-level = "s" }
+vy-id = { opt-level = "s" }
+vy-proto = { opt-level = "s" }
+vy-manifest = { opt-level = "s" }
 
 # tiny_http 0.12.0 med en rättning: en begäran som uppgav en orimlig Content-Length avbröt
 # processen (vendor/tiny_http/VY.md, granskning 0047 fynd 8 a).
