@@ -2858,7 +2858,11 @@ impl Shell {
             sound: self.sound_shown,
             loading: tab.is_some_and(|t| t.state == State::Loading),
             badges: &badges,
-            ask: tab.and_then(Tab::question),
+            // A question in the shell's row stands where the address
+            // is: while the user types an address it is out of the way.
+            ask: tab
+                .and_then(Tab::question)
+                .filter(|q| !(q.in_row() && self.address.focused())),
             page: page_view,
             zoom: tab.map_or(1.0, |t| t.zoom),
             find: self.find.is_some(),
@@ -4758,6 +4762,35 @@ impl Shell {
         }
     }
 
+    /// The question shown is one about identity, which stands in the
+    /// shell's own row and covers it.
+    fn row_question(&self) -> bool {
+        self.tabs
+            .get(self.active)
+            .and_then(Tab::question)
+            .is_some_and(|q| q.in_row())
+    }
+
+    /// A click on the question at `(x, y)`: one of its two answers, or
+    /// nothing.
+    fn click_answer(&mut self, x: f32, y: f32, layout: &Layout) {
+        if layout.allow.is_some_and(|r| r.contains(x, y)) {
+            // Not before the question has been up for a moment: a page
+            // that makes the shell ask right under the user's next click
+            // (a reload on pointer movement) gets no grant from it.
+            if self.dialog_armed() {
+                self.answer_ask(true);
+            } else if let Some(tab) = self.tabs.get_mut(self.active) {
+                let yes = tab.question().map_or("Tillåt", |q| q.answers().0);
+                tab.log(format!(
+                    "[host info] click on {yes} ignored: the question has been up for less than {DIALOG_ARM_MS} ms"
+                ));
+            }
+        } else if layout.deny.is_some_and(|r| r.contains(x, y)) {
+            self.answer_ask(false);
+        }
+    }
+
     fn click_chrome(&mut self, x: f32, y: f32) {
         let layout = self.layout.clone();
         let hit_tab = layout
@@ -4779,6 +4812,13 @@ impl Shell {
             self.open_tab(None);
             self.address.focus_all();
             self.frame_dirty = true;
+            return;
+        }
+        // A question about identity stands in this row and covers it
+        // (SPEC-G.2.5): a click on it reaches its two answers and
+        // nothing that lies under it.
+        if self.row_question() && layout.dialog.is_some_and(|d| d.contains(x, y)) {
+            self.click_answer(x, y, &layout);
             return;
         }
         if layout.back.contains(x, y) {
@@ -4811,26 +4851,10 @@ impl Shell {
             }
             return;
         }
-        if layout.allow.is_some_and(|r| r.contains(x, y)) {
-            // Not before the question has been up for a moment: a page
-            // that makes the shell ask right under the user's next click
-            // (a reload on pointer movement) gets no grant from it.
-            if self.dialog_armed() {
-                self.answer_ask(true);
-            } else if let Some(tab) = self.tabs.get_mut(self.active) {
-                let yes = tab.question().map_or("Tillåt", |q| q.answers().0);
-                tab.log(format!(
-                    "[host info] click on {yes} ignored: the question has been up for less than {DIALOG_ARM_MS} ms"
-                ));
-            }
-            return;
-        }
-        if layout.deny.is_some_and(|r| r.contains(x, y)) {
-            self.answer_ask(false);
-            return;
-        }
         if layout.dialog.is_some_and(|r| r.contains(x, y)) {
-            // The question's own surface: neither the page's nor a button.
+            // The question's own surface: its answers, and else neither
+            // the page's nor a button.
+            self.click_answer(x, y, &layout);
             return;
         }
         if layout.devtools.is_some_and(|r| r.contains(x, y)) {

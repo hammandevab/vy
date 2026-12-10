@@ -959,7 +959,6 @@ fn review_0069_a_login_from_the_badge_over_a_no_is_followed_by_the_question() {
 /// the question's ground where the question stands, and nothing is
 /// asked.
 #[test]
-#[ignore = "granskning 0069, fynd 10: platsen där frågan och inloggningsrutan står är sidans egen när de inte visas"]
 fn review_0069_where_the_question_stands_is_not_the_pages_to_paint() {
     let dir = scratch("paint");
     let net = Net::new();
