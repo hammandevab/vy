@@ -282,6 +282,12 @@ impl<'a> Event<'a> {
         bytes: impl FnOnce(i32, i32) -> Option<&'a [u8]>,
     ) -> Self {
         let unknown = Event::Unknown { kind, a, b, c, d };
+        let at = match kind {
+            kind::TEXT_INPUT | kind::IME_COMPOSE => Some((a, b)),
+            kind::ID_SIGNED => Some((c, d)),
+            _ => None,
+        };
+        let buf = at.and_then(|(p, l)| bytes(p, l));
         match kind {
             kind::POINTER_MOVE => Event::PointerMove {
                 x: from_x100(a),
@@ -316,11 +322,11 @@ impl<'a> Event<'a> {
                 code: a,
                 modifiers: Modifiers(b),
             },
-            kind::TEXT_INPUT => match bytes(a, b).and_then(utf8) {
+            kind::TEXT_INPUT => match buf.and_then(utf8) {
                 Some(text) => Event::TextInput { text },
                 None => unknown,
             },
-            kind::IME_COMPOSE => match bytes(a, b).and_then(utf8) {
+            kind::IME_COMPOSE => match buf.and_then(utf8) {
                 Some(text) => Event::ImeCompose { text, caret: c },
                 None => unknown,
             },
@@ -328,7 +334,7 @@ impl<'a> Event<'a> {
             // `check` is the function every import's status goes through:
             // a page that never asks for an assertion pays a call for
             // this arm, not a second table of codes.
-            kind::ID_SIGNED => match (check(b), bytes(c, d)) {
+            kind::ID_SIGNED => match (check(b), buf) {
                 (Err(why), _) => Event::IdSigned {
                     request: a,
                     assertion: Err(why),

@@ -6887,7 +6887,6 @@ fn spec_g_2_6_capability_seven_is_told() {
 /// long as the second lasts: here 30 requests, all the minute allows,
 /// each one a question in a client with a window.
 #[test]
-#[ignore = "granskning 0068, fynd 2: ett tryck räcker till alla frågor som ryms på en sekund"]
 fn review_0068_a_press_is_good_for_one_question() {
     let mut rt = id_runtime(IdGrant::Ask);
     rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
@@ -6915,7 +6914,6 @@ fn review_0068_a_press_is_good_for_one_question() {
 /// page is not called at all, and the runtime still counts the key as the
 /// page's press.
 #[test]
-#[ignore = "granskning 0068, fynd 2: en Tab som sidan aldrig får räknas som sidans tryck"]
 fn review_0068_a_key_the_page_never_got_is_no_press() {
     let mut rt = id_runtime(IdGrant::Ask);
     let mut seen = 0;
@@ -6934,7 +6932,6 @@ fn review_0068_a_key_the_page_never_got_is_no_press() {
 /// `vy_alloc` gets a new id while the answer to the one before is still
 /// on its way.
 #[test]
-#[ignore = "granskning 0068, fynd 10: id_sign inifrån vy_alloc ger ett nytt id medan svaret är på väg"]
 fn review_0068_no_new_request_while_an_answer_is_on_its_way() {
     let bytes = wasm(&format!(
         r#"(module

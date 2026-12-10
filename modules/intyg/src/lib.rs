@@ -93,7 +93,7 @@ impl Status {
             ),
             Status::Unsigned(VyError::Denied) => (
                 "Inget intyg",
-                s("Du svarade nej, eller så finns ingen identitet i klienten. Sidan fick ingenting veta."),
+                s("Du svarade nej, eller så kunde klienten inte fråga dig just nu. Sidan fick ingenting veta."),
             ),
             Status::Unsigned(VyError::Net) => (
                 "Inget intyg",
@@ -105,7 +105,7 @@ impl Status {
             ),
             Status::Refused(VyError::Denied) => (
                 "Klienten säger nej",
-                s("Sidan har inte rätten identity: manifestet begär den inte, eller så har du svarat nej tidigare. Ett nej tar du tillbaka vid sajtens namn i adressfältet."),
+                s("Sidan har inte rätten identity: manifestet begär den inte, eller så har du svarat nej tidigare. Ett nej tar du tillbaka vid märket identity i adressfältet."),
             ),
             Status::Refused(VyError::Rate) => (
                 "För många frågor",
@@ -235,8 +235,14 @@ impl Page {
         })
     }
 
-    /// Ask the client for an assertion over a fresh question.
+    /// Ask the client for an assertion over a fresh question. One
+    /// request at a time: a press while the client asks the user (the
+    /// second of a double click) asks nothing and changes nothing, so
+    /// that the answer on its way is still the one the page waits for.
     fn ask(&mut self) {
+        if matches!(self.status, Status::Waiting(_)) {
+            return;
+        }
         let mut question = [0u8; 32];
         self.status = match random(&mut question).and_then(|()| id::sign(&question)) {
             Ok(request) => Status::Waiting(request),
@@ -408,7 +414,8 @@ mod tests {
 
     /// SPEC-G.2.2: a press on the button asks for an assertion over a
     /// question of 32 bytes, once: while the answer is out, a second
-    /// press is told that one waits.
+    /// press asks nothing, and the page goes on waiting for the first
+    /// (review 0068:5).
     #[test]
     fn spec_g_2_2_the_button_asks_once() {
         let mut p = page(true);
@@ -419,9 +426,12 @@ mod tests {
             assert_eq!(h.id_challenges.len(), 1);
             assert_eq!(h.id_challenges[0].len(), 32);
         });
-        assert!(press(&mut p));
-        assert_eq!(p.status, Status::Refused(VyError::Rate));
-        mock::with(|h| assert_eq!(h.id_challenges.len(), 1, "nothing new was asked"));
+        press(&mut p);
+        assert_eq!(p.status, Status::Waiting(1));
+        mock::with(|h| {
+            assert_eq!(h.id_challenges.len(), 1, "nothing new was asked");
+            assert_eq!(h.refusals, [] as [&str; 0], "and nothing was refused");
+        });
         // A press beside the button asks nothing.
         let mut p = page(true);
         let r = p.layout().unwrap().button;
@@ -587,7 +597,6 @@ mod tests {
     /// the user just said yes to, the page drops it and goes on saying
     /// "För många frågor".
     #[test]
-    #[ignore = "granskning 0068, fynd 5: ett andra tryck medan svaret väntar gör att sidan tappar svaret"]
     fn review_0068_a_second_press_does_not_lose_the_answer() {
         let mut p = page(true);
         press(&mut p);

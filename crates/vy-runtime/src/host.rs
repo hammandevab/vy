@@ -416,6 +416,11 @@ pub struct Host {
     pub(crate) id_grant: IdGrant,
     pub(crate) id_last: i32,
     pub(crate) id_waiting: Option<i32>,
+    /// Clock reading of the last press the page was given as an event
+    /// and has not used for a question (SPEC-G.2.2): a press is good
+    /// for one request the user is asked about. Not the lock's
+    /// `press_ms`, which a Tab the page is never told of sets too.
+    pub(crate) id_press_ms: Option<i64>,
     pub(crate) id_times: VecDeque<i64>,
     pub(crate) id_requests: Vec<IdRequest>,
     /// The page's sounds and what it asked to have played (SPEC appendix
@@ -498,6 +503,7 @@ impl Host {
             id_grant: identity,
             id_last: 0,
             id_waiting: None,
+            id_press_ms: None,
             id_times: VecDeque::new(),
             id_requests: Vec::new(),
             sounds: Sounds::default(),
@@ -1696,10 +1702,15 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         return Err(Fault::Code(err::E_RATE));
                     }
                     let pressed = host
-                        .press_ms
+                        .id_press_ms
                         .is_some_and(|at| now - at <= GESTURE_WINDOW_MS);
-                    if host.id_grant == IdGrant::Ask && !pressed {
-                        return Err(Fault::Code(err::E_GESTURE));
+                    if host.id_grant == IdGrant::Ask {
+                        if !pressed {
+                            return Err(Fault::Code(err::E_GESTURE));
+                        }
+                        // The press is used: the next question needs a
+                        // press of its own.
+                        host.id_press_ms = None;
                     }
                     host.charge(challenge.len());
                     host.id_last += 1;

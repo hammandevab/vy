@@ -2087,9 +2087,10 @@ fn spec_f_2_4_sound_in_the_sdk() {
 }
 
 /// SPEC-G.2.2, SPEC-G.2.3: identity in the SDK. `id_sign` hands the
-/// challenge over and gives the request's id; a challenge of no bytes or
-/// of more than 1 024 never reaches the host; refusals come back as
-/// errors in the order of the sentence. `ID_SIGNED` decodes to the
+/// challenge over and gives the request's id; the SDK tries nothing
+/// itself, so that refusals come back as errors in the order of the
+/// sentence, also for a challenge of no bytes or of more than 1 024
+/// (review 0068:11). `ID_SIGNED` decodes to the
 /// assertion as the bytes the host wrote, or to why there is none.
 #[test]
 fn spec_g_2_2_identity_in_the_sdk() {
@@ -2100,7 +2101,11 @@ fn spec_g_2_2_identity_in_the_sdk() {
     assert_eq!(crate::id::sign(b""), Err(VyError::Arg));
     assert_eq!(crate::id::sign(&[7; 1025]), Err(VyError::Arg));
     crate::mock::with(|m| {
-        assert_eq!(m.refusals, ["id_sign: E_DENIED"], "the two never got there");
+        assert_eq!(
+            m.refusals,
+            ["id_sign: E_DENIED", "id_sign: E_ARG", "id_sign: E_ARG"],
+            "the client refuses, not the SDK"
+        );
         m.id_refusal = vy_abi::err::E_GESTURE;
     });
     assert_eq!(crate::id::sign(challenge), Err(VyError::Gesture));
@@ -2234,7 +2239,6 @@ fn review_0068_assertion(name: &[u8], service: &[u8]) -> Vec<u8> {
 /// would take as an assertion, a page should not be handed as a name to
 /// put on the screen.
 #[test]
-#[ignore = "granskning 0068, fynd 7: id::said läser namn som inget konto kan ha"]
 fn review_0068_said_reads_no_name_an_account_cannot_have() {
     let read = |name: &str| {
         let bytes = review_0068_assertion(name.as_bytes(), b"id.example");
@@ -2266,7 +2270,6 @@ fn review_0068_said_reads_no_name_an_account_cannot_have() {
 /// the capability is told `Arg` where the host would say `Denied`
 /// (`VyError`: "the SDK raises the same variant the host would log").
 #[test]
-#[ignore = "granskning 0068, fynd 11: id::sign svarar Arg före Denied"]
 fn review_0068_sign_refuses_in_the_order_of_the_sentence() {
     crate::mock::reset();
     assert_eq!(crate::id::sign(b"question"), Err(VyError::Denied));
@@ -2315,14 +2318,15 @@ fn review_0068_said_takes_any_bytes() {
         }
         if let Some(said) = crate::id::said(&bytes) {
             read += 1;
-            assert!(said.name.len() <= 255 && said.service.len() <= 255);
+            // A name an account can have (finding 7), and a host.
+            assert!((3..=20).contains(&said.name.len()) && said.service.len() <= 255);
         }
     }
     assert!(read > 0, "some of them still had the form");
-    let (name, service) = ([b'a'; 255], [b'b'; 255]);
+    let (name, service) = ([b'a'; 20], [b'b'; 255]);
     let longest = review_0068_assertion(&name, &service);
     let said = crate::id::said(&longest).expect("the form holds");
-    assert_eq!((said.name.len(), said.service.len()), (255, 255));
+    assert_eq!((said.name.len(), said.service.len()), (20, 255));
     assert_eq!(crate::id::said(&longest[..longest.len() - 1]), None);
 }
 

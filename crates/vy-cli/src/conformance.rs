@@ -485,10 +485,15 @@ fn parse_identity(table: &str, line: usize) -> Result<CaseIdentity> {
     if !vy_id::name_ok(name) {
         bail!("line {line}: identity.name is not a name an account can have");
     }
+    // The origin as a client writes the one it fetched a page from
+    // (SPEC-G.2.4): what `Address` makes of it is the text itself.
     let origin = text("origin")?;
-    let host = origin.strip_prefix("vy://").unwrap_or("");
-    if host.is_empty() || host.contains('/') || origin.len() > 255 {
-        bail!("line {line}: identity.origin is vy://host[:port]");
+    let written = vy_proto::Address::parse(origin).map(|a| a.origin());
+    if written.as_deref() != Ok(origin) || origin.len() > 255 {
+        bail!(
+            "line {line}: identity.origin is vy://host[:port] as a client writes it: \
+             the host in lower case, no port 443, nothing after it"
+        );
     }
     let service = text("service")?;
     if service.is_empty() || service.len() > 255 {
