@@ -109,7 +109,7 @@ Sidan får aldrig nyckeln, lösenordet eller något som gäller hos en annan saj
    som inte går att förfalska är knappen i klientens rad. Det här är den svagaste punkten, och
    den delas med varje inloggning som sker med lösenord.
 7. Nyckeln finns bara i den process som har fönstret (SPEC-G.2.5), och där i en enda tråd
-   (`vy-shell`, `identity.rs`): resten av klienten ber den tråden om ett intyg och får veta vem
+   (`vy_id::wallet`, som `vy-shell` startar): resten av klienten ber den tråden om ett intyg och får veta vem
    som är inloggad, aldrig nyckeln. Körmiljön, som kör sidan, har ingen nyckel och gör inga
    intyg: den håller sidan till ordningen i SPEC-G.2.2 och lämnar frågan vidare. Fönstrets
    process signerar för den origin den själv hämtade sidan från, avgör själv ur manifestet och

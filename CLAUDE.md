@@ -48,9 +48,9 @@ En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilag
 
 ABI 1.4 (SPEC bilaga G: identitet, en import, en event-typ och capabilityn `identity`) är under
 arbete: bilagan får ändras tills den fryses, och `docs/ABI-1.4.md` följer `vy-abi` utan att vara
-låst. Användarens identitet hålls av en tråd i fönstrets process (`vy-shell`, `identity.rs`) och
-ingen annanstans; lösenord skrivs bara i klientens egen ruta (`account.rs`). Läget står i
-`docs/identitet/README.md`.
+låst. Användarens identitet hålls av en tråd i fönstrets process (`vy_id::wallet`, som `vy-shell`
+startar) och ingen annanstans; lösenord skrivs bara i klientens egen ruta (`account.rs`). Läget
+står i `docs/identitet/README.md`.
 
 ## Sex principer (SPEC §2) – när två kolliderar vinner den som står högre
 

@@ -25,6 +25,8 @@ pub mod client;
 #[cfg(feature = "client")]
 pub mod keep;
 pub mod service;
+#[cfg(feature = "client")]
+pub mod wallet;
 mod wire;
 
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};

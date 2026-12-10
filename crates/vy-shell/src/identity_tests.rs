@@ -1,12 +1,11 @@
 //! The shell's part in identity (SPEC appendix G): the question, the
 //! login, and who decides what. Each test runs a shell whose tabs are
 //! threads, a wallet over an ID service in this process
-//! (`identity::tests::World`), and a page that asks at every press and
+//! (`vy_id::wallet::world::World`), and a page that asks at every press and
 //! logs what it is told.
 
 use crate::chrome::Rect;
 use crate::headless::{headless_shell, settle};
-use crate::identity::tests::{World, HOST, NOW, PASSWORD};
 use crate::ipc::ToShell;
 use crate::page::LoadedPage;
 use crate::process::Inbound;
@@ -16,6 +15,7 @@ use std::time::{Duration, Instant};
 use vy_abi::err::{E_DENIED, E_GESTURE, E_RATE};
 use vy_abi::{button, key};
 use vy_id::keep::Keep;
+use vy_id::wallet::world::{World, HOST, NOW, PASSWORD};
 use vy_manifest::{Draft, Grant, SigningKey};
 
 const TIMEOUT: Duration = Duration::from_secs(60);

@@ -10,7 +10,8 @@ arbete**, och ingen klient släpps förrän ägaren säger ja till att frysa den
 - **`vy-id`:** `keep` – filen där en klient sparar sin identitet (bara ägarens, skriven hel,
   överskriven när den glöms), och `assertion_now`, ett intyg som alltid har ett certifikat som
   gäller: ett som går ut inom ett dygn förnyas först, med nyckeln och utan lösenord.
-- **`vy-shell`, `identity.rs`:** en tråd i fönstrets process håller identiteten. Resten av
+- **`vy-id`, `wallet.rs`:** en tråd i fönstrets process håller identiteten (klienten startar
+  den; den ligger i `vy-id` för att `vy-shell` annars inte ryms i SPEC-12.3.1). Resten av
   klienten ber den om saker över en kanal (logga in, skapa konto, logga ut, intyga) och får veta
   vem som är inloggad, aldrig nyckeln. Där görs också det som inte får stoppa fönstret:
   lösenordets nyckel tar någon sekund att räkna fram, och förnyelsen går över nätet.
