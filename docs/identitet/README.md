@@ -12,10 +12,14 @@ borta står i `docs/reviews/hotanalys-identitet.md`.
 | Steg | Vad | Läge |
 | --- | --- | --- |
 | 1 | Konton, nycklar och ID-tjänsten på servern (`crates/vy-id`, `/_vy/id/` i `vy-serve`, `vy-cli id`) | **byggt** |
-| 2 | Inloggningen i klienten, och att en sida får fråga vem du är (ABI 1.4) | nästa |
+| 2 | Att en sida får fråga vem du är (ABI 1.4, SPEC bilaga G): importen, SDK:t, manifestet, den huvudlösa klienten och referenssidan `modules/intyg` | **byggt, under arbete** (bilagan är inte fryst) |
+| 2 | Inloggningen i klienten med fönster, och frågan till dig i klientens egen yta | nästa |
 | 3 | Säkrare inloggning än lösenord, till exempel BankID, och att godkänna en åtgärd i klientens egen ruta | senare |
 
-Steg 1 ändrar ingenting i klienten eller ABI:t. Det syns först i steg 2.
+Steg 1 ändrar ingenting i klienten eller ABI:t. Steg 2 gör det, och är delat i två: först det en
+sida ser (`id_sign`, byggt och prövat utan fönster), sedan det du ser (inloggningen och frågan).
+Tills den andra halvan finns svarar klienten med fönster nej på varje fråga från en sida, och ingen
+klient släpps med ABI 1.4.
 
 ## Tanken på en minut
 
@@ -205,9 +209,36 @@ konton tjänsten har och vilken nyckel den signerar med. Två saker att veta:
 Går katalogen inte att använda (nyckeln saknas medan kontona finns, en annan tjänst har den, den
 går inte att skriva i) startar sajten ändå, utan ID-tjänst, och loggen säger varför.
 
+## En sida frågar: så ser det ut i koden
+
+Sidans manifest begär `identity` och anger `"abi": "1.4"`. I sidan:
+
+```rust
+use vy_sdk::id;
+
+// I hanteraren för ett klick: frågan kom från sidans server.
+let request = id::sign(&question)?;
+
+// Senare, i App::event:
+Event::IdSigned { request, assertion: Ok(bytes) } => { /* skicka bytes till servern */ }
+Event::IdSigned { request, assertion: Err(why) } => { /* Denied, Net eller Oom */ }
+```
+
+På servern prövas intyget med `vy_id::verify_assertion` (avsnittet ovan). Sidan själv kan läsa
+vad intyget säger med `id::said`, för att visa ett namn medan servern svarar, men den kan inte
+pröva det och ska inte låta det avgöra något.
+
+Utan fönster går hela vägen att köra: ett konformansfall anger vem användaren är och vad den svarar
+(`identity = {…}` i `conformance/cases.toml`, SPEC-G.2.8), och `modules/intyg` är en sida som
+frågar och visar svaret. Hoten och vad som begränsar dem står i
+`docs/reviews/hotanalys-identitet-2.md`.
+
 ## Det som inte är byggt än
 
-- Inloggningen i klienten och frågan från en sida (steg 2, ABI 1.4).
+- Inloggningen i klienten med fönster och frågan till användaren (andra halvan av steg 2). Bilaga
+  G fryses inte före det.
+- En sidas server som prövar ett intyg: `vy-serve` har ingen väg för det än, och rummen
+  (`/_vy/room/`) vet inte vem en spelare är.
 - Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
   identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
   är densamma (steg 2).

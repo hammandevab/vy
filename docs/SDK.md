@@ -282,6 +282,48 @@ Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft muse
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
 spelaren märkte det inte stängs under fingrarna.
 
+### Identitet (ABI 1.4, under arbete)
+
+En sida kan be klienten intyga vem användaren är (SPEC bilaga G). Användaren har sin identitet i
+klienten; sidan får aldrig nyckeln eller lösenordet, bara ett intyg som gäller för just den sajten
+och just den fråga sidans server ställde.
+
+```rust
+use vy_sdk::id;
+
+// I hanteraren för ett klick eller en tangent. `question` är 1–1 024 byte från sidans server:
+// nya slumpade byte varje gång, som servern minns och tar emot en gång.
+let request = id::sign(&question)?;
+
+// Svaret kommer som en händelse, ett för varje begäran som fick ett nummer.
+fn event(&mut self, event: Event<'_>) -> bool {
+    match event {
+        Event::IdSigned { request, assertion: Ok(bytes) } => {
+            // Skicka `bytes` till servern nu, eller kopiera dem: de gäller bara här.
+            true
+        }
+        Event::IdSigned { request, assertion: Err(why) } => true, // Denied, Net eller Oom
+        _ => false,
+    }
+}
+```
+
+Manifestet begär `"capabilities": {"identity": {}}` och anger `"abi": "1.4"`. Klienten frågar
+användaren första gången sidan ber om ett intyg, och minns svaret för sajten. Därför:
+`VyError::Gesture` om klienten skulle behöva fråga och sidan inte fått ett tryck den senaste
+sekunden (be alltid från ett klick), `VyError::Rate` medan en begäran väntar eller efter 30 på en
+minut, och `VyError::Denied` om manifestet inte begär `identity` eller användaren har sagt nej.
+`Event::Capability { cap: Capability::Identity, granted }` säger när användaren ger rätten och när
+den tas tillbaka; glöm då det sidan visade.
+
+Intyget prövas av sidans server (`vy_id::verify_assertion`), aldrig av sidan. `id::said(bytes)`
+läser vad ett intyg säger – namn, kontonummer, tjänst – utan att pröva något: bra för att visa ett
+namn medan servern svarar, fel för att avgöra något. `modules/intyg` är en hel sida som frågar och
+visar svaret, och i tester ställs teststödet in med `mock::with(|h| h.caps.identity = true)`.
+
+ABI 1.4 är under arbete: ingen släppt klient har den, och klienten med fönster svarar tills
+vidare nej på varje fråga (`docs/identitet/README.md`).
+
 ## 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).
