@@ -59,7 +59,9 @@ pub const GESTURE_WINDOW_MS: i64 = 1000;
 /// How long the capability question has to have been up before a click
 /// on "Tillåt" counts (SPEC-8.2.3): a page that makes the shell ask
 /// right before the user's next click (a reload on pointer movement)
-/// gets nothing from it. "Neka" always counts.
+/// gets nothing from it. "Neka" always counts. For a question in the
+/// shell's row it is the time the question has been in sight
+/// (SPEC-11.3.8; `watch_row`).
 pub const DIALOG_ARM_MS: i64 = 700;
 
 /// How long after the shell let a page's code run it asks the tab for
@@ -821,6 +823,12 @@ pub struct Shell {
     /// What is wrong with the account that is logged in, when its
     /// service gives it no certificate (`Done::Trouble`); else empty.
     id_trouble: String,
+    /// The question in the shell's row was out of sight, behind an
+    /// address being typed, when last looked at (`watch_row`).
+    row_hidden: bool,
+    /// The question now shown, by the time it came (`ask_since`), and
+    /// where the pointer stood then (`watch_row`).
+    ask_seen: (Option<i64>, (f32, f32)),
     /// The devtools panel, while open.
     devtools: Option<Devtools>,
     /// Live reload of localhost pages (devtools "Studio"), and when the
@@ -927,6 +935,8 @@ impl Shell {
             id_ticket: 0,
             form_keys: Vec::new(),
             id_trouble: String::new(),
+            row_hidden: false,
+            ask_seen: (None, (0.0, 0.0)),
             panel: None,
             last_service: String::new(),
             devtools: None,
@@ -1207,7 +1217,8 @@ impl Shell {
         let (px, py) = self.pointer;
         if self.hover.is_some() {
             Cursor::Hand
-        } else if self.layout.address.contains(px, py)
+        } else if (self.layout.address.contains(px, py)
+            && !self.layout.dialog.is_some_and(|d| d.contains(px, py)))
             || self.layout.find_field.is_some_and(|f| f.contains(px, py))
             || (self.layout.panel.is_some()
                 && self
@@ -3052,6 +3063,7 @@ impl Shell {
     /// The composited frame: chrome, the active page in its area, and the
     /// status pill. Recomposited only when something changed.
     pub fn frame(&mut self) -> &RgbaImage {
+        self.watch_row();
         if self.frame_dirty {
             self.compose();
             self.frame_dirty = std::mem::take(&mut self.compose_again);
@@ -4029,7 +4041,7 @@ impl Shell {
         }
         let service = self.last_service.clone();
         self.address.blur();
-        self.blur_find();
+        self.close_find();
         if self.lock.is_some() {
             self.release_lock(vy_abi::lock::BY_CLIENT);
         }
@@ -4051,7 +4063,7 @@ impl Shell {
             self.close_panel();
         } else if self.who().is_some() {
             self.address.blur();
-            self.blur_find();
+            self.close_find();
             self.panel = Some(crate::account::Panel::account());
             self.relayout();
             self.frame_dirty = true;
@@ -4595,13 +4607,15 @@ impl Shell {
     }
 
     /// True once the active tab's question has been up for
-    /// `DIALOG_ARM_MS`, so that a click on "Tillåt" counts.
+    /// `DIALOG_ARM_MS`, so that a click on "Tillåt" counts, and the
+    /// pointer is not where it stood when the question came: a second
+    /// click on what the question now covers is no yes (review 0070:1).
     fn dialog_armed(&self) -> bool {
         let now = self.now_ms();
-        self.tabs
-            .get(self.active)
-            .and_then(|t| t.ask_since)
-            .is_some_and(|since| now - since >= DIALOG_ARM_MS)
+        let (seen, (x, y)) = self.ask_seen;
+        let moved = (self.pointer.0 - x).abs() > 2.0 || (self.pointer.1 - y).abs() > 2.0;
+        let since = self.tabs.get(self.active).and_then(|t| t.ask_since);
+        moved && since == seen && since.is_some_and(|since| now - since >= DIALOG_ARM_MS)
     }
 
     fn update_hover(&mut self) {
@@ -4621,6 +4635,7 @@ impl Shell {
 
     /// The pointer moved to `(x, y)` logical window pixels.
     pub fn pointer_move(&mut self, x: f32, y: f32) {
+        self.watch_row();
         self.pointer = (x, y);
         // A locked mouse moves the page, not the pointer (SPEC-E.2.3).
         if self.lock.is_some() {
@@ -4664,6 +4679,7 @@ impl Shell {
     /// A pointer button (`vy_abi::button`) went down or up at the last
     /// pointer position.
     pub fn pointer_button(&mut self, button: i32, down: bool) {
+        self.watch_row();
         let mask = vy_abi::button::mask(button);
         if down {
             self.buttons |= mask;
@@ -4762,6 +4778,28 @@ impl Shell {
         }
     }
 
+    /// A question in the shell's row is out of sight while an address is
+    /// typed. Back in sight it is armed anew (`DIALOG_ARM_MS`): the time
+    /// it waited unseen is no time the user had to read it, and a page
+    /// can make it wait from its first moment (review 0070:1). Looked
+    /// at before every key, press and move of the pointer, and at every
+    /// frame.
+    fn watch_row(&mut self) {
+        let hidden = self.address.focused() && self.row_question();
+        if self.row_hidden && !hidden {
+            let now = self.now_ms();
+            if let Some(tab) = self.tabs.get_mut(self.active) {
+                tab.ask_shown(now);
+            }
+        }
+        self.row_hidden = hidden;
+        // Where the pointer stood when the question now shown came.
+        let since = self.tabs.get(self.active).and_then(|t| t.ask_since);
+        if since != self.ask_seen.0 {
+            self.ask_seen = (since, self.pointer);
+        }
+    }
+
     /// The question shown is one about identity, which stands in the
     /// shell's own row and covers it.
     fn row_question(&self) -> bool {
@@ -4778,12 +4816,13 @@ impl Shell {
             // Not before the question has been up for a moment: a page
             // that makes the shell ask right under the user's next click
             // (a reload on pointer movement) gets no grant from it.
+            self.watch_row();
             if self.dialog_armed() {
                 self.answer_ask(true);
             } else if let Some(tab) = self.tabs.get_mut(self.active) {
                 let yes = tab.question().map_or("Tillåt", |q| q.answers().0);
                 tab.log(format!(
-                    "[host info] click on {yes} ignored: the question has been up for less than {DIALOG_ARM_MS} ms"
+                    "[host info] click on {yes} ignored: the question has been up for less than {DIALOG_ARM_MS} ms, or the pointer has not moved since it came"
                 ));
             }
         } else if layout.deny.is_some_and(|r| r.contains(x, y)) {
@@ -4934,7 +4973,7 @@ impl Shell {
     /// The byte offset in the shown address nearest to window x.
     fn address_offset_at(&mut self, x: f32) -> usize {
         let text = self.address.text().to_string();
-        let rel = x - self.layout.address_text_x;
+        let rel = x - self.layout.address_text_x + self.layout.address_shift;
         let style = self.styles.address();
         let mut best = (0usize, f32::MAX);
         for (i, _) in text
@@ -4987,6 +5026,7 @@ impl Shell {
     /// A key (USB HID `code`) went down or up. Returns true when the shell
     /// consumed it; otherwise it went to the page.
     pub fn key(&mut self, code: i32, down: bool, modifiers: i32, repeat: bool) -> bool {
+        self.watch_row();
         let synthetic = self.synthetic;
         if !synthetic {
             self.modifiers = modifiers;
@@ -5075,6 +5115,7 @@ impl Shell {
             match (code, command, alt) {
                 (hid::L, true, _) => {
                     self.blur_find();
+                    self.close_panel();
                     self.address.focus_all();
                     self.frame_dirty = true;
                     return true;
@@ -5088,6 +5129,7 @@ impl Shell {
                     return true;
                 }
                 (hid::T, true, _) => {
+                    self.close_panel();
                     self.open_tab(None);
                     self.address.focus_all();
                     self.frame_dirty = true;
@@ -5946,6 +5988,9 @@ impl Shell {
 
     /// Open the find bar, or focus it and select its query.
     pub fn open_find(&mut self) {
+        // Not with the account panel, which lies where the bar does:
+        // what is typed goes to a field the user can see (review 0070).
+        self.close_panel();
         self.address.blur();
         let f = self.find.get_or_insert_with(Find::new);
         f.field.focus_all();

@@ -21,6 +21,7 @@ use vy_render::TextEngine;
 use vy_shell::address::AddressField;
 use vy_shell::chrome::{
     draw, draw_dialog, host_tail, Ask, Layout, PageView, Rect, Styles, TabInfo, View, DIALOG_H,
+    MIN_WINDOW_W,
 };
 use vy_shell::headless::{headless_shell, settle};
 use vy_shell::ipc::ToShell;
@@ -358,6 +359,15 @@ fn address_drawn(list: &[u8], layout: &Layout) -> (String, f32, Option<f32>) {
     (shown.unwrap_or_default(), room.expect("the field"), caret)
 }
 
+/// True when `line` names the site `host`: whole, or in one of the forms
+/// a long name has in the row, which end at a dot or show a label by its
+/// start (`host_tail`; finding 2).
+fn names(line: &str, host: &str) -> bool {
+    [48, 32, 24, 16, 12]
+        .iter()
+        .any(|most| line.contains(&host_tail(host, *most)))
+}
+
 fn identity<'a>(host: &'a str, name: &'a str, unconfirmed: bool) -> Ask<'a> {
     Ask::Identity {
         host,
@@ -382,7 +392,6 @@ fn identity<'a>(host: &'a str, name: &'a str, unconfirmed: bool) -> Ask<'a> {
 /// with "Tillåt" under the pointer; the click that closes the panel
 /// again says yes.
 #[test]
-#[ignore = "granskning 0070, fynd 1: en fråga som väntat gömd bakom adressfältet går att besvara i samma ögonblick som den syns: två klick på knappen Vy-ID ger sidan identiteten"]
 fn review_0070_no_click_answers_a_question_that_has_not_been_in_sight() {
     let (mut shell, tab, dir) = shell_with_page("unseen", 5, Some("ada_lovelace"));
     let button = seen(&mut shell).account.expect("the account button");
@@ -421,7 +430,6 @@ fn review_0070_no_click_answers_a_question_that_has_not_been_in_sight() {
 /// ends with the letters of another's is then shown as "…" and the
 /// other's whole name, which reads as a site under it.
 #[test]
-#[ignore = "granskning 0070, fynd 2: ett långt namn kapas mitt i ett ord: xxxxstorbanken.test frågar som …storbanken.test"]
 fn review_0070_a_long_name_is_not_cut_to_another_sites_name() {
     let (mut text, styles) = chrome();
     let host = format!("{}storbanken.test", "x".repeat(20));
@@ -466,7 +474,6 @@ fn review_0070_a_long_name_is_not_cut_to_another_sites_name() {
 /// caret, at the end, is drawn outside it. Of a long name the user then
 /// sees the start, which anybody can choose, and never the end.
 #[test]
-#[ignore = "granskning 0070, fynd 3: adressfältet med fokus visar början av en lång adress och kan inte visa slutet"]
 fn review_0070_an_address_being_edited_can_be_seen_to_its_end() {
     let (mut text, styles) = chrome();
     let host = format!("spel.example.{}.annan.test", "a".repeat(56));
@@ -486,23 +493,28 @@ fn review_0070_an_address_being_edited_can_be_seen_to_its_end() {
 /// Finding 4. SPEC-G.2.1: the question says which site asks and what the
 /// site is told (the name, the account's number, the ID service), and
 /// when the publisher is not confirmed it says so (SPEC-G.2.7). A window
-/// may be 320 wide. Under 480 the lines are cut: at 320 the question of
-/// a site whose publisher is not confirmed names no site at all, and at
-/// 480 an account with a long name loses the ID service.
+/// could be 320 wide, and under 480 the lines were cut: at 320 the
+/// question of a site whose publisher is not confirmed named no site at
+/// all, and at 480 an account with a long name lost the ID service.
+///
+/// Changed by the author after the review: the row has no room for the
+/// question under 480, so the window is no narrower than that
+/// (SPEC-11.3.8, `MIN_WINDOW_W`), and the test tries the widths from
+/// there instead of from 320. A long name is named by one of the forms
+/// `host_tail` gives it (finding 2), not by its last twelve characters.
 #[test]
-#[ignore = "granskning 0070, fynd 4: under 480 punkters bredd kapas frågans rader; vid 320 nämns ingen sajt när utgivaren är obekräftad"]
 fn review_0070_the_question_is_whole_in_any_window() {
     let (mut text, styles) = chrome();
     let long = format!("spel.example.{}.annan.test", "a".repeat(56));
     let mut cut = Vec::new();
-    for width in [320.0, 360.0, 400.0, 440.0, 480.0] {
+    assert_eq!(MIN_WINDOW_W, 480.0);
+    for width in [MIN_WINDOW_W, 500.0, 540.0, 600.0] {
         for host in ["spel.example", long.as_str()] {
             for (name, unconfirmed) in [("ada", false), ("ada", true), (LONG_NAME, false)] {
                 let ask = identity(host, name, unconfirmed);
                 let (who, what) = ask.row_lines();
                 let shown = row(&mut text, &styles, &ask, width);
-                let end = host_tail(host, 12);
-                let named = shown.0.contains(end.trim_start_matches('…'));
+                let named = names(&shown.0, host);
                 if !who.contains(&shown.0) || !what.contains(&shown.1) || !named {
                     cut.push(format!("{width}: {} / {}", shown.0, shown.1));
                 }
@@ -521,7 +533,6 @@ fn review_0070_the_question_is_whole_in_any_window() {
 /// window of 800 nothing at all. (Older than this branch; the branch
 /// made the field show the end of a name, where it has room.)
 #[test]
-#[ignore = "granskning 0070, fynd 5: en sidas märken tar adressens plats: i ett fönster på 800 punkter syns ingen adress alls"]
 fn review_0070_the_address_keeps_its_room_whatever_a_page_asks_for() {
     let (mut text, styles) = chrome();
     let (tabs, address) = (one_tab(), committed("vy://bank.example.attacker.test/"));
@@ -557,7 +568,6 @@ fn review_0070_the_address_keeps_its_room_whatever_a_page_asks_for() {
 /// panel hangs under the bar, and a page makes such a question come by
 /// going to a page that asks one at its load.
 #[test]
-#[ignore = "granskning 0070, fynd 6: med sökfältet öppet flyttar sig inloggningsrutan 40 punkter när en fråga över sidan kommer eller går"]
 fn review_0070_the_panel_does_not_move_when_a_question_comes() {
     let (mut text, styles) = chrome();
     let (tabs, address) = (one_tab(), committed("vy://spel.example/"));
@@ -591,7 +601,6 @@ fn review_0070_the_panel_does_not_move_when_a_question_comes() {
 /// process ends) the question goes with it and the panel stays, with
 /// nothing in the row to say that it is the shell's.
 #[test]
-#[ignore = "granskning 0070, fynd 7: i ett fönster smalare än 362 punkter finns ingen knapp Vy-ID: rutan kan stå öppen utan något tecken i raden"]
 fn review_0070_an_open_panel_has_its_sign_in_the_row() {
     let dir = scratch("sign");
     let mut shell = shell_over(&World::new(), &dir, 340.0);
@@ -617,7 +626,6 @@ fn review_0070_an_open_panel_has_its_sign_in_the_row() {
 /// are bold and have no room, so the button that says "Vy-ID: ada" says
 /// "Vy-ID: a…" for as long as the panel is open.
 #[test]
-#[ignore = "granskning 0070, fynd 8: knappen Vy-ID kapar sin text medan den lyser: Vy-ID: ada blir Vy-ID: a…"]
 fn review_0070_the_lit_button_says_what_the_button_says() {
     let (mut text, styles) = chrome();
     let (tabs, address) = (one_tab(), committed("vy://spel.example/"));
@@ -1000,8 +1008,10 @@ fn review_0070_the_first_line_names_the_site_from_480_up() {
                         }
                         let at = format!("{width}: {}", shown.0);
                         assert!(who.contains(&shown.0), "{at}");
-                        let end = host_tail(host, 12);
-                        assert!(shown.0.contains(end.trim_start_matches('…')), "{at}");
+                        // Changed by the author after the review: by a
+                        // form of `host_tail` (finding 2), where it was
+                        // the name's last twelve characters.
+                        assert!(names(&shown.0, host), "{at}");
                         let says = shown.0.to_lowercase().contains("bekräftad");
                         assert_eq!(says, unconfirmed, "{at}");
                         if width >= 640.0 {
@@ -1048,7 +1058,9 @@ fn review_0070_the_address_field_shows_the_host_before_the_path() {
         ),
         (
             "vy://bank.example.attacker.test/".to_string(),
-            "vy://…ample.attacker.test",
+            // Changed by the author after the review: cut at a dot
+            // (finding 2), where it was "vy://…ample.attacker.test".
+            "vy://….attacker.test",
         ),
         (
             "vy://attacker.test/vy://bank.example/".to_string(),

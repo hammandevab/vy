@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vy_abi::err::{E_DENIED, E_GESTURE, E_RATE};
-use vy_abi::{button, key};
+use vy_abi::{button, key, modifier};
 use vy_id::keep::Keep;
 use vy_id::wallet::world::{World, HOST, NOW, PASSWORD};
 use vy_manifest::{Draft, Grant, SigningKey};
@@ -18,7 +18,7 @@ use vy_shell::headless::{headless_shell, settle};
 use vy_shell::ipc::ToShell;
 use vy_shell::page::LoadedPage;
 use vy_shell::process::Inbound;
-use vy_shell::shell::{Incoming, Shell, DIALOG_ARM_MS};
+use vy_shell::shell::{hid, Incoming, Shell, DIALOG_ARM_MS};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const QUESTION: &[u8] = b"question-from-the-server";
@@ -905,5 +905,59 @@ fn spec_g_2_7_an_unconfirmed_publisher_is_said_in_the_question() {
     );
     assert_eq!(shell.question(), None);
     let _ = E_GESTURE;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-11.3.8, SPEC-G.2.5: a yes counts only when the question has been
+/// in sight for a moment and the pointer is not where it stood when the
+/// question came. The question lies over the shell's own row, so what
+/// the user was about to click is under it: a click that was on its way
+/// there, however late it lands, is no yes; a click after the pointer
+/// has been moved to "Tillåt" is. A no counts at once.
+#[test]
+fn spec_11_3_8_a_click_where_the_pointer_stood_is_no_yes() {
+    let dir = scratch("stood");
+    let world = World::new();
+    let mut shell = shell_over(&world, &dir);
+    register(&mut shell, "ada");
+    let tab = shell.open_tab_loaded(page_at("spel.example", true));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    press_in_page(&mut shell);
+    shell.frame();
+    let allow = shell.layout().allow.expect("the question");
+    let (x, y) = (allow.x + allow.w / 2.0, allow.y + allow.h / 2.0);
+    let press = |shell: &mut Shell| {
+        shell.pointer_button(button::PRIMARY, true);
+        shell.pointer_button(button::PRIMARY, false);
+        pump(shell);
+    };
+    // Too soon, though the pointer has moved there.
+    shell.pointer_move(x, y);
+    press(&mut shell);
+    assert_eq!(shell.tab_badges(tab), [("identity", false)]);
+    // The user types an address, which puts the question out of sight,
+    // and moves the pointer meanwhile; Escape brings the question back,
+    // with "Tillåt" under a pointer that then stays where it is.
+    shell.key(hid::L, true, modifier::CTRL, false);
+    shell.key(hid::L, false, modifier::CTRL, false);
+    shell.frame();
+    assert_eq!(shell.layout().allow, None, "out of sight");
+    shell.pointer_move(x, y);
+    shell.key(key::ESCAPE, true, 0, false);
+    shell.key(key::ESCAPE, false, 0, false);
+    shell.frame();
+    assert_eq!(shell.layout().allow, Some(allow), "back in sight");
+    shell.advance_clock(10 * DIALOG_ARM_MS);
+    press(&mut shell);
+    assert_eq!(
+        (shell.tab_badges(tab), shell.question().is_some()),
+        (vec![("identity", false)], true),
+        "a late click where the pointer stood when the question came"
+    );
+    // Moved, the same click is a yes.
+    shell.pointer_move(x + 6.0, y);
+    press(&mut shell);
+    assert_eq!(shell.tab_badges(tab), [("identity", true)]);
+    shell.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
