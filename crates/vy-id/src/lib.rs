@@ -293,20 +293,25 @@ pub(crate) fn assert_message(origin: &str, challenge: &[u8], signed_cert: &[u8])
 }
 
 /// An assertion of the identity `seed` with its certificate, for the page
-/// at `origin` and its server's `challenge`.
+/// at `origin` and its server's `challenge`. None for an origin or a
+/// challenge a server would not take ([`verify_assertion`]): what does
+/// not fit is not cut to fit, and a part of it signed.
 #[cfg(feature = "client")]
 pub(crate) fn assertion(
     seed: &[u8; 32],
     signed_cert: &[u8],
     origin: &str,
     challenge: &[u8],
-) -> Vec<u8> {
+) -> Option<Vec<u8>> {
+    if origin.len() > 255 || challenge.is_empty() || challenge.len() > CHALLENGE_MAX {
+        return None;
+    }
     let sig = SigningKey::from_bytes(seed).sign(&assert_message(origin, challenge, signed_cert));
     let mut w = W::new();
     w.put(ASSERT_MAGIC)
         .bytes16(signed_cert)
         .put(&sig.to_bytes());
-    w.0
+    Some(w.0)
 }
 
 /// Who an assertion is from, for a server to call when a page hands it
@@ -340,11 +345,16 @@ pub fn verify_assertion(
     })();
     let (signed_cert, sig) = read.ok_or(Error::Malformed)?;
     let (claimed, _, _) = Cert::parse(signed_cert)?;
-    let issuer = issuers
-        .iter()
-        .find(|i| i.host == claimed.issuer)
-        .ok_or(Error::Issuer)?;
-    let cert = verify_cert(signed_cert, &issuer.key, now)?;
+    // By any of the trusted keys of the service it names: a service
+    // that changes its key has two for a while.
+    let mut said = Err(Error::Issuer);
+    for issuer in issuers.iter().filter(|i| i.host == claimed.issuer) {
+        said = verify_cert(signed_cert, &issuer.key, now);
+        if !matches!(said, Err(Error::Signature)) {
+            break;
+        }
+    }
+    let cert = said?;
     if !signed_by(
         &cert.key,
         &[&assert_message(origin, challenge, signed_cert)],
@@ -412,5 +422,7 @@ pub const MAX_BODY: usize = 1024;
 /// The first byte of every request and answer.
 pub const VERSION: u8 = 1;
 
+#[cfg(test)]
+mod review_0065;
 #[cfg(test)]
 mod tests;

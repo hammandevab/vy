@@ -103,9 +103,11 @@ fn derive(password: &str, salt: &[u8; 16], kdf: Kdf) -> Result<Keys, Failure> {
     Ok(keys)
 }
 
-/// What the seal is bound to: the account and its identity's public key.
-fn seal_aad(uid: &Uid, public: &[u8; 32]) -> Vec<u8> {
-    [tag::SEAL, uid, public].concat()
+/// What the seal is bound to: the identity's public key. (Not the
+/// account's number, which the service gives when the account is made,
+/// after the key is sealed.)
+fn seal_aad(public: &[u8; 32]) -> Vec<u8> {
+    [tag::SEAL, public].concat()
 }
 
 fn sealing_key(key: &Secret<32>) -> LessSafeKey {
@@ -193,8 +195,10 @@ impl Identity {
     }
 
     /// An assertion for the page at `origin` (`vy://host[:port]`) and
-    /// its server's `challenge` ([`crate::verify_assertion`]).
-    pub fn assert(&self, origin: &str, challenge: &[u8]) -> Vec<u8> {
+    /// its server's `challenge` ([`crate::verify_assertion`]). None for
+    /// an origin or a challenge longer than a server takes: the identity
+    /// signs what it was asked to sign or nothing, never a part of it.
+    pub fn assert(&self, origin: &str, challenge: &[u8]) -> Option<Vec<u8>> {
         assertion(&self.seed.0, &self.cert, origin, challenge)
     }
 
@@ -276,17 +280,41 @@ fn ask(t: &mut dyn Transport, verb: &str, body: &[u8]) -> Result<Vec<u8>, Failur
         200 => Err(Failure::Service("its version")),
         409 => Err(Failure::Taken),
         429 => Err(Failure::Wait),
+        // What a service says is shown to a person, and a service is
+        // not trusted: its first 200 characters, and none that moves a
+        // terminal's cursor or clears its screen.
         _ => Err(Failure::Refused(
             status,
-            String::from_utf8_lossy(&answer).chars().take(200).collect(),
+            String::from_utf8_lossy(&answer)
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect(),
         )),
     }
 }
 
-fn nonce(t: &mut dyn Transport) -> Result<[u8; NONCE], Failure> {
-    ask(t, "nonce", &[VERSION])?
-        .try_into()
-        .map_err(|_| Failure::Service("a nonce"))
+/// A nonce of the service's, and what a password costs to turn into a
+/// key there.
+fn nonce(t: &mut dyn Transport) -> Result<([u8; NONCE], Kdf), Failure> {
+    let answer = ask(t, "nonce", &[VERSION])?;
+    let mut r = R(&answer);
+    match (r.arr::<NONCE>(), Kdf::read(&mut r), r.done()) {
+        (Some(nonce), Some(kdf), true) => Ok((nonce, kdf)),
+        _ => Err(Failure::Service("a nonce")),
+    }
+}
+
+/// A nonce, and the service's cost when a client works with it: a
+/// service that asks for less work than the least would be asking for
+/// the password cheaply; one that asks for more than the most, for the
+/// client's time.
+fn nonce_and_cost(t: &mut dyn Transport) -> Result<([u8; NONCE], Kdf), Failure> {
+    let (nonce, kdf) = nonce(t)?;
+    if !kdf.acceptable() {
+        return Err(Failure::Service("how the password becomes a key"));
+    }
+    Ok((nonce, kdf))
 }
 
 /// The service's host and key, from its key file. The host must be the
@@ -331,13 +359,15 @@ fn taken(
 
 /// Make an account `name` with `password` at the service `host`, reached
 /// through `t`, at `now` (seconds since 1970): a new identity key, made
-/// here, that the service gets only sealed.
+/// here, that the service gets only sealed. The password becomes a key
+/// at the cost the service says, when that is one a client works with;
+/// the account's number is the service's to give, and comes back in the
+/// certificate.
 pub fn register(
     t: &mut dyn Transport,
     host: &str,
     name: &str,
     password: &str,
-    kdf: Kdf,
     now: u64,
 ) -> Result<Identity, Failure> {
     if !name_ok(name) {
@@ -346,11 +376,8 @@ pub fn register(
     if !password_ok(name, password) {
         return Err(Failure::Password);
     }
-    if !kdf.acceptable() {
-        return Err(Failure::Service("how the password becomes a key"));
-    }
     let issuer_key = service_key(t, host)?;
-    let uid: Uid = random()?;
+    let (nonce, kdf) = nonce_and_cost(t)?;
     let salt: [u8; 16] = random()?;
     let seed = Secret(random::<32>()?);
     let identity_key = SigningKey::from_bytes(&seed.0);
@@ -359,15 +386,15 @@ pub fn register(
     let auth = SigningKey::from_bytes(&keys.auth.0)
         .verifying_key()
         .to_bytes();
-    let sealed = seal(&keys.seal, random()?, &seal_aad(&uid, &public), &seed.0);
+    let sealed = seal(&keys.seal, random()?, &seal_aad(&public), &seed.0);
     let mut w = W::new();
-    w.u8(VERSION).str8(name.as_bytes()).put(&uid);
+    w.u8(VERSION).str8(name.as_bytes());
     kdf.write(&mut w);
     w.put(&salt)
         .put(&auth)
         .put(&public)
         .put(&sealed)
-        .put(&nonce(t)?);
+        .put(&nonce);
     let sig = signed(&identity_key, tag::REGISTER, host, &w.0);
     w.put(&sig);
     let cert = ask(t, "register", &w.0)?;
@@ -401,7 +428,7 @@ pub fn login(
         return Err(Failure::Service("how the password becomes a key"));
     }
     let keys = derive(password, &salt, kdf)?;
-    w.put(&nonce(t)?);
+    w.put(&nonce(t)?.0);
     let sig = signed(
         &SigningKey::from_bytes(&keys.auth.0),
         tag::LOGIN,
@@ -419,7 +446,7 @@ pub fn login(
     let sealed: [u8; SEALED] = answer[..SEALED].try_into().expect("SEALED bytes");
     let cert = answer[SEALED..].to_vec();
     let (said, _, _) = Cert::parse(&cert).map_err(|_| Failure::Service("its certificate"))?;
-    let seed = open(&keys.seal, &seal_aad(&said.uid, &said.key), &sealed)
+    let seed = open(&keys.seal, &seal_aad(&said.key), &sealed)
         .ok_or(Failure::Service("the sealed key does not open"))?;
     taken(host, issuer_key, seed, cert, name, now)
 }
@@ -428,7 +455,7 @@ pub fn login(
 /// for with the identity key, and no password.
 pub fn renew(t: &mut dyn Transport, identity: &mut Identity, now: u64) -> Result<(), Failure> {
     let mut w = W::new();
-    w.u8(VERSION).put(&identity.who().uid).put(&nonce(t)?);
+    w.u8(VERSION).put(&identity.who().uid).put(&nonce(t)?.0);
     let sig = identity.sign(tag::RENEW, &w.0);
     w.put(&sig);
     let cert = ask(t, "renew", &w.0)?;
@@ -442,35 +469,27 @@ pub fn renew(t: &mut dyn Transport, identity: &mut Identity, now: u64) -> Result
 }
 
 /// Give the account of `identity` the password `password`: the same
-/// identity key, sealed anew.
+/// identity key, sealed anew, at the cost the service says.
 pub fn change_password(
     t: &mut dyn Transport,
     identity: &Identity,
     password: &str,
-    kdf: Kdf,
 ) -> Result<(), Failure> {
     let who = identity.who();
     if !password_ok(&who.name, password) {
         return Err(Failure::Password);
     }
-    if !kdf.acceptable() {
-        return Err(Failure::Service("how the password becomes a key"));
-    }
+    let (nonce, kdf) = nonce_and_cost(t)?;
     let salt: [u8; 16] = random()?;
     let keys = derive(password, &salt, kdf)?;
     let auth = SigningKey::from_bytes(&keys.auth.0)
         .verifying_key()
         .to_bytes();
-    let sealed = seal(
-        &keys.seal,
-        random()?,
-        &seal_aad(&who.uid, &who.key),
-        &identity.seed.0,
-    );
+    let sealed = seal(&keys.seal, random()?, &seal_aad(&who.key), &identity.seed.0);
     let mut w = W::new();
     w.u8(VERSION).put(&who.uid);
     kdf.write(&mut w);
-    w.put(&salt).put(&auth).put(&sealed).put(&nonce(t)?);
+    w.put(&salt).put(&auth).put(&sealed).put(&nonce);
     let sig = identity.sign(tag::PASSWORD, &w.0);
     w.put(&sig);
     ask(t, "password", &w.0).map(|_| ())
@@ -480,7 +499,7 @@ pub fn change_password(
 /// taken; the identity is good for nothing after.
 pub fn delete(t: &mut dyn Transport, identity: &Identity) -> Result<(), Failure> {
     let mut w = W::new();
-    w.u8(VERSION).put(&identity.who().uid).put(&nonce(t)?);
+    w.u8(VERSION).put(&identity.who().uid).put(&nonce(t)?.0);
     let sig = identity.sign(tag::DELETE, &w.0);
     w.put(&sig);
     ask(t, "delete", &w.0).map(|_| ())
@@ -509,5 +528,5 @@ pub fn check(
 
 /// A challenge from the service, for a page of its own site.
 pub fn challenge(t: &mut dyn Transport) -> Result<[u8; NONCE], Failure> {
-    nonce(t)
+    nonce(t).map(|(nonce, _)| nonce)
 }

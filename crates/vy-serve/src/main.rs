@@ -7,7 +7,9 @@
 //! `localhost:<port>`), `--public-key` (`VY_PUBLIC_KEY`, a `vy-key` file
 //! served at `/.well-known/vy-key`), `--id-dir` (`VY_ID_DIR`, a directory
 //! for accounts: with one, the site is an ID service,
-//! docs/identitet/README.md), `--behind-proxy` (`VY_BEHIND_PROXY`, on by
+//! docs/identitet/README.md; on Railway only when the directory is on a
+//! mounted volume, so that the accounts are not lost at the next
+//! deploy), `--behind-proxy` (`VY_BEHIND_PROXY`, on by
 //! itself on Railway: the asker's address is the one the proxy in front
 //! wrote in `X-Real-IP`). At startup it prints the DNS TXT records a
 //! client's first visit needs (SPEC-7.4.5), which are also served at
@@ -57,6 +59,21 @@ fn main() -> ExitCode {
         eprintln!("error: port {port:?} is not a number");
         return usage();
     };
+    // On Railway a directory that is not on a volume is new at every
+    // deploy: an ID service there would lose its key and every account
+    // each time, and every name would be free for anyone again. Railway
+    // names the volume it has mounted; without one, the site is served
+    // and is no ID service.
+    if let (Some(dir), true) = (&id_dir, env("RAILWAY_PUBLIC_DOMAIN").is_some()) {
+        let mounted = env("RAILWAY_VOLUME_MOUNT_PATH")
+            .is_some_and(|mount| std::path::Path::new(dir).starts_with(mount.trim_end()));
+        if !mounted {
+            eprintln!(
+                "id: NOT an ID service: {dir} is not on a volume (Railway mounts none there), and accounts kept there would be gone at the next deploy. Mount a volume that holds {dir}."
+            );
+            id_dir = None;
+        }
+    }
     let config = Config {
         dir: PathBuf::from(dir),
         bind,

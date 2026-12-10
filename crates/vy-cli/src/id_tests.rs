@@ -120,3 +120,109 @@ fn an_account_from_the_command_line() {
     server.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---- granskning 0065 ----
+//
+// Review 0065 (docs/reviews/0065-vy-id-1.md). A test that is ignored is
+// red on the branch and names its finding; the others hold.
+
+/// An ID service on loopback with no pages and no accounts: the server,
+/// its `localhost:<port>`, and the directory to remove after.
+fn service(name: &str) -> (vy_serve::Handle, String, PathBuf) {
+    let dir = temp_dir(name);
+    let site = dir.join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    let server = vy_serve::start(
+        vy_serve::Config {
+            id_dir: Some(dir.join("id")),
+            ..vy_serve::Config::local(&site)
+        },
+        false,
+    )
+    .unwrap();
+    let host = format!("localhost:{}", server.port());
+    (server, host, dir)
+}
+
+/// Finding 10. The identity's file is its owner's alone, also when a
+/// file was there before with the name it is written under.
+///
+/// On the branch: the mode is given only to a file that is made. Over a
+/// file that was there (an empty one somebody made first, an older
+/// identity copied from a backup, anything a program with the usual
+/// mask wrote) the key is written and the file stays readable by
+/// everyone on the machine.
+#[cfg(unix)]
+#[test]
+fn review_0065_an_identity_written_over_a_file_that_was_there_is_its_owner_s_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let (server, host, dir) = service("review-mode");
+    let file = dir.join("identity");
+    std::fs::write(&file, b"").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let made = id(
+        &format!("register {host} ada --file {}", file.display()),
+        "en lång fras om älgar",
+    );
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+    let holds_a_key = std::fs::read(&file).unwrap().starts_with(b"VYI1");
+    server.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(made.is_ok() && holds_a_key, "{made:?}");
+    assert_eq!(mode & 0o077, 0, "the mode is {:o}", mode & 0o777);
+}
+
+/// Only this machine is asked without TLS, and only under one of its
+/// three names: a host that merely has `localhost` in it, or resolves
+/// to this machine under another spelling, is asked over HTTPS as a
+/// public one or not at all. So no host a person can be talked into
+/// typing has a password's proof or an identity's signature sent in the
+/// clear. Nothing reaches the service here, and no file is written.
+#[test]
+fn review_0065_only_this_machine_under_its_own_name_is_asked_without_tls() {
+    let (server, host, dir) = service("review-hosts");
+    let port = server.port();
+    let file = dir.join("identity");
+    for other in [
+        format!("user@localhost:{port}"),
+        format!("localhost:{port}@127.0.0.1:{port}"),
+        format!("LOCALHOST:{port}"),
+        format!("localhost.:{port}"),
+        format!("127.0.0.2:{port}"),
+        format!("127.1:{port}"),
+        format!("localhost:{port}/x"),
+        format!("localhost:{port}?x="),
+        format!("localhost:{port}#"),
+        format!("http://localhost:{port}"),
+        format!(" localhost:{port}"),
+        "localhost:x".to_string(),
+        String::new(),
+    ] {
+        let args: Vec<String> = ["login", &other, "ada", "--file", file.to_str().unwrap()]
+            .iter()
+            .map(|a| a.to_string())
+            .collect();
+        let mut out = Vec::new();
+        let asked = run(
+            &args,
+            &mut || Ok("en lång fras om älgar".to_string()),
+            &mut out,
+        );
+        assert!(asked.is_err(), "{other:?}");
+        assert!(!file.exists(), "{other:?}");
+    }
+    let stats = server.stats();
+    assert_eq!((stats.ids, stats.keys), (0, 0), "nothing was asked");
+    // The same question under the machine's own name is answered.
+    let wrong = id(
+        &format!("login {host} ada --file {}", file.display()),
+        "en lång fras om älgar",
+    );
+    assert!(
+        wrong.unwrap_err().to_string().contains("is wrong"),
+        "asked, and no such account"
+    );
+    assert!(server.stats().ids >= 2 && !file.exists());
+    server.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}

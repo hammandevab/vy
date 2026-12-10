@@ -426,9 +426,10 @@ impl Site {
     }
 
     /// Make the site an ID service that keeps its key and accounts in
-    /// `dir` and signs as the site's host name, which must be set: how
-    /// many accounts it has, and how many lines of its file it could not
-    /// read (docs/identitet/README.md).
+    /// `dir` and signs as the site's host name: how many accounts it
+    /// has, and how many lines of its file it could not read
+    /// (docs/identitet/README.md). Refused for a site without a host
+    /// name: a service signs as somebody a client can ask for.
     pub fn open_id(&self, dir: &Path) -> Result<(usize, usize), Error> {
         let host = self.host_name.lock().unwrap().clone();
         self.id.open(dir, &host).map_err(Error::Io)
@@ -1034,9 +1035,12 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             .unwrap_or_else(|| format!("localhost:{port}")),
     );
     if let Some(dir) = &config.id_dir {
-        let (accounts, dropped) = site.open_id(dir)?;
-        if log {
-            eprintln!(
+        // A directory that cannot be an ID service's (its key gone and
+        // the accounts there, another service's, not to be written) does
+        // not take the pages and the rooms down with it: the site is
+        // served, says why it is no ID service, and answers 404 there.
+        match site.open_id(dir) {
+            Ok((accounts, dropped)) if log => eprintln!(
                 "id: {accounts} account(s) in {}{}",
                 dir.display(),
                 if dropped == 0 {
@@ -1044,7 +1048,9 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
                 } else {
                     format!("; {dropped} line(s) that could not be read were left out")
                 }
-            );
+            ),
+            Ok(_) => {}
+            Err(e) => eprintln!("id: NOT an ID service: {e}"),
         }
     }
     let behind_proxy = config.behind_proxy;
@@ -1122,6 +1128,20 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
             .find(|h| h.field.equiv(name))
             .map(|h| h.value.to_string())
     };
+    // The proxy's word on who asks is the one `X-Real-IP` there is. A
+    // request with two has one that somebody else wrote, before the
+    // proxy's or after it: neither is believed, and the asker shares the
+    // limit of those without an address.
+    let real_ip = {
+        let mut said = request
+            .headers()
+            .iter()
+            .filter(|h| h.field.equiv("X-Real-IP"));
+        match (said.next(), said.next()) {
+            (Some(one), None) => one.value.as_str().trim().parse().ok(),
+            _ => None,
+        }
+    };
     let info = RequestInfo {
         method: request.method().as_str().to_string(),
         url: request.url().to_string(),
@@ -1130,10 +1150,9 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
         host: header("X-Forwarded-Host").or_else(|| header("Host")),
         body,
         // Behind a proxy the connection is the proxy's: the asker's
-        // address is the one the proxy wrote. A caller's own copy of the
-        // header never gets here (`Config::behind_proxy`).
+        // address is the one the proxy wrote (`Config::behind_proxy`).
         from: if behind_proxy {
-            header("X-Real-IP").and_then(|v| v.trim().parse().ok())
+            real_ip
         } else {
             request.remote_addr().map(|a| a.ip())
         },

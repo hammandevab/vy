@@ -16,6 +16,15 @@ const ORIGIN: &str = "vy://id.example";
 const NOW: u64 = 1_796_860_800_000;
 /// The least work a password's key may take, so that the tests are quick.
 const KDF: Kdf = Kdf::LEAST;
+
+/// The limits as they are, but for what a password costs: the least, so
+/// that the tests are quick.
+fn limits() -> Limits {
+    Limits {
+        kdf: KDF,
+        ..Limits::default()
+    }
+}
 const PASSWORD: &str = "en lång fras om älgar";
 
 /// Bytes that are the same each run and never repeat.
@@ -68,7 +77,7 @@ impl Transport for Direct<'_> {
 }
 
 fn register(s: &mut Service, name: &str) -> Identity {
-    client::register(&mut Direct::new(s), HOST, name, PASSWORD, KDF, NOW / 1000).unwrap()
+    client::register(&mut Direct::new(s), HOST, name, PASSWORD, NOW / 1000).unwrap()
 }
 
 fn login(s: &mut Service, name: &str, password: &str) -> Result<Identity, Failure> {
@@ -110,7 +119,7 @@ fn a_name_has_one_spelling() {
 /// holds for a server that has only the service's public key.
 #[test]
 fn an_account_is_made_here_and_opened_there() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     let here = register(&mut s, "ada");
     assert_eq!(s.accounts(), 1);
     let who = here.who();
@@ -123,7 +132,7 @@ fn an_account_is_made_here_and_opened_there() {
     assert_eq!(there.who().key, who.key);
 
     for identity in [&here, &there] {
-        let assertion = identity.assert("vy://spel.example", b"en gang");
+        let assertion = identity.assert("vy://spel.example", b"en gang").unwrap();
         let said = verify_assertion(
             &assertion,
             "vy://spel.example",
@@ -144,10 +153,10 @@ fn an_account_is_made_here_and_opened_there() {
 fn the_service_never_has_the_password_or_the_key() {
     let dir = std::env::temp_dir().join(format!("vy-id-test-{}-held", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let (mut s, dropped) = Service::open(&dir, HOST, Limits::default(), counting(3)).unwrap();
+    let (mut s, dropped) = Service::open(&dir, HOST, limits(), counting(3)).unwrap();
     assert_eq!(dropped, 0);
     let mut t = Direct::new(&mut s);
-    let identity = client::register(&mut t, HOST, "ada", PASSWORD, KDF, NOW / 1000).unwrap();
+    let identity = client::register(&mut t, HOST, "ada", PASSWORD, NOW / 1000).unwrap();
     let _ = client::login(&mut t, HOST, "ada", PASSWORD, NOW / 1000).unwrap();
     let sent = std::mem::take(&mut t.sent);
     // The identity's own file is the one place the key is.
@@ -191,7 +200,7 @@ fn the_service_never_has_the_password_or_the_key() {
 /// that is the same each time it is asked for.
 #[test]
 fn a_wrong_password_and_no_account_look_alike() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     register(&mut s, "ada");
     assert_eq!(
         login(&mut s, "ada", "en annan lång fras").unwrap_err(),
@@ -217,11 +226,11 @@ fn a_wrong_password_and_no_account_look_alike() {
 /// and for no other, and not when a byte of it is changed.
 #[test]
 fn an_assertion_holds_for_its_origin_and_challenge_only() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     let ada = register(&mut s, "ada");
     let now = NOW / 1000;
     let trusted = issuers(&s);
-    let assertion = ada.assert(ORIGIN, b"fraga 1");
+    let assertion = ada.assert(ORIGIN, b"fraga 1").unwrap();
     assert!(verify_assertion(&assertion, ORIGIN, b"fraga 1", now, &trusted).is_ok());
     // Shown to another site, or as the answer to another question.
     for (origin, challenge) in [
@@ -261,21 +270,28 @@ fn an_assertion_holds_for_its_origin_and_challenge_only() {
         verify_assertion(&longer, ORIGIN, b"fraga 1", now, &trusted),
         Err(Error::Malformed)
     );
-    // No challenge is no question.
+    // No challenge is no question: an identity signs none, and a
+    // server takes none.
+    assert_eq!(ada.assert(ORIGIN, b""), None);
     assert_eq!(
-        verify_assertion(&ada.assert(ORIGIN, b""), ORIGIN, b"", now, &trusted),
+        verify_assertion(&assertion, ORIGIN, b"", now, &trusted),
         Err(Error::Malformed)
     );
+    // Nor one longer than a server takes, or for an address longer than
+    // an address is.
+    assert_eq!(ada.assert(ORIGIN, &[7u8; crate::CHALLENGE_MAX + 1]), None);
+    assert!(ada.assert(ORIGIN, &[7u8; crate::CHALLENGE_MAX]).is_some());
+    assert_eq!(ada.assert(&format!("vy://{}", "a".repeat(251)), b"x"), None);
 }
 
 /// A certificate is believed only from a service that is trusted, by
 /// its key, and only within its time.
 #[test]
 fn a_certificate_is_believed_from_a_trusted_service_in_its_time() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     let ada = register(&mut s, "ada");
     let now = NOW / 1000;
-    let assertion = ada.assert(ORIGIN, b"fraga");
+    let assertion = ada.assert(ORIGIN, b"fraga").unwrap();
     // A server that trusts nobody, another host, or the right host with
     // another key.
     assert_eq!(
@@ -330,7 +346,7 @@ fn a_certificate_is_believed_from_a_trusted_service_in_its_time() {
 fn nonce_of(s: &mut Service, now: u64) -> [u8; NONCE] {
     let a = s.reply("nonce", &[VERSION], now, None);
     assert_eq!(a.status, 200);
-    a.body[1..].try_into().unwrap()
+    a.body[1..1 + NONCE].try_into().unwrap()
 }
 
 /// What the service believes is over a nonce it made, and a nonce is
@@ -338,7 +354,7 @@ fn nonce_of(s: &mut Service, now: u64) -> [u8; NONCE] {
 /// who overheard it would, is refused.
 #[test]
 fn a_request_sent_again_is_refused() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     let ada = register(&mut s, "ada");
     let mut t = Direct::new(&mut s);
     let mut renewed = client::login(&mut t, HOST, "ada", PASSWORD, NOW / 1000).unwrap();
@@ -350,7 +366,7 @@ fn a_request_sent_again_is_refused() {
     }
     // A nonce after its time, and one the service did not make.
     let nonce = nonce_of(&mut s, NOW);
-    let assertion = ada.assert(ORIGIN, &nonce);
+    let assertion = ada.assert(ORIGIN, &nonce).unwrap();
     let late = client::check(
         &mut Direct {
             now: NOW + 120_000,
@@ -362,7 +378,7 @@ fn a_request_sent_again_is_refused() {
     assert!(matches!(late, Err(Failure::Refused(403, _))), "{late:?}");
     let mut made_up = nonce;
     made_up[0] ^= 1;
-    let assertion = ada.assert(ORIGIN, &made_up);
+    let assertion = ada.assert(ORIGIN, &made_up).unwrap();
     let forged = client::check(&mut Direct::new(&mut s), &made_up, &assertion);
     assert!(
         matches!(forged, Err(Failure::Refused(403, _))),
@@ -374,18 +390,18 @@ fn a_request_sent_again_is_refused() {
 /// site, once for each challenge.
 #[test]
 fn the_service_says_who_an_assertion_is_from() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     let ada = register(&mut s, "ada");
     let mut t = Direct::new(&mut s);
     let challenge = client::challenge(&mut t).unwrap();
-    let assertion = ada.assert(ORIGIN, &challenge);
+    let assertion = ada.assert(ORIGIN, &challenge).unwrap();
     let (level, uid, name) = client::check(&mut t, &challenge, &assertion).unwrap();
     assert_eq!((level, uid, name.as_str()), (1, ada.who().uid, "ada"));
     let again = client::check(&mut t, &challenge, &assertion);
     assert!(matches!(again, Err(Failure::Refused(403, _))), "{again:?}");
     // Made for another site's page, it is not for this one.
     let challenge = client::challenge(&mut t).unwrap();
-    let elsewhere = ada.assert("vy://annan.example", &challenge);
+    let elsewhere = ada.assert("vy://annan.example", &challenge).unwrap();
     let no = client::check(&mut t, &challenge, &elsewhere);
     assert!(matches!(no, Err(Failure::Refused(403, _))), "{no:?}");
 }
@@ -394,7 +410,7 @@ fn the_service_says_who_an_assertion_is_from() {
 /// to renew, sent as one to remove the account, removes nothing.
 #[test]
 fn a_signature_for_one_purpose_is_not_one_for_another() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     let mut ada = register(&mut s, "ada");
     let mut t = Direct::new(&mut s);
     // A renewal whose nonce the service never takes: it gets there with
@@ -418,8 +434,7 @@ fn a_signature_for_one_purpose_is_not_one_for_another() {
     assert_eq!(s.accounts(), 1);
     assert_eq!(s.reply("renew", &body, NOW, None).status, 200);
     // And a signature for another service's host is not one for this.
-    let mut elsewhere =
-        Service::in_memory("annan.example", &[7u8; 32], Limits::default(), counting(1));
+    let mut elsewhere = Service::in_memory("annan.example", &[7u8; 32], limits(), counting(1));
     let nonce = nonce_of(&mut elsewhere, NOW);
     let mut body = vec![VERSION];
     body.extend_from_slice(&who.uid);
@@ -440,7 +455,7 @@ fn a_signature_for_one_purpose_is_not_one_for_another() {
 fn a_name_that_fails_must_wait() {
     let limits = Limits {
         per_address_minute: 10_000,
-        ..Limits::default()
+        ..limits()
     };
     let mut s = service(limits);
     let mut ada = register(&mut s, "ada");
@@ -509,17 +524,17 @@ fn a_name_that_fails_must_wait() {
 /// new one opens the same identity.
 #[test]
 fn a_new_password_seals_the_same_key() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     let ada = register(&mut s, "ada");
     let new = "en helt ny lång fras";
-    client::change_password(&mut Direct::new(&mut s), &ada, new, KDF).unwrap();
+    client::change_password(&mut Direct::new(&mut s), &ada, new).unwrap();
     assert_eq!(login(&mut s, "ada", PASSWORD).unwrap_err(), Failure::Wrong);
     let again = login(&mut s, "ada", new).unwrap();
     assert_eq!(again.who().uid, ada.who().uid);
     assert_eq!(again.who().key, ada.who().key);
     // One new password a minute for an account: each has the accounts
     // written anew.
-    let soon = client::change_password(&mut Direct::new(&mut s), &ada, "en tredje lång fras", KDF);
+    let soon = client::change_password(&mut Direct::new(&mut s), &ada, "en tredje lång fras");
     assert_eq!(soon.unwrap_err(), Failure::Wait);
     let later = client::change_password(
         &mut Direct {
@@ -528,38 +543,21 @@ fn a_new_password_seals_the_same_key() {
         },
         &ada,
         new,
-        KDF,
     );
     assert!(later.is_ok(), "{later:?}");
     // Too short, or the name itself, is no password.
     for weak in ["kort", "ada"] {
         assert_eq!(
-            client::change_password(&mut Direct::new(&mut s), &ada, weak, KDF).unwrap_err(),
+            client::change_password(&mut Direct::new(&mut s), &ada, weak).unwrap_err(),
             Failure::Password
         );
     }
     assert_eq!(
-        client::register(
-            &mut Direct::new(&mut s),
-            HOST,
-            "bo",
-            "kort",
-            KDF,
-            NOW / 1000
-        )
-        .unwrap_err(),
+        client::register(&mut Direct::new(&mut s), HOST, "bo", "kort", NOW / 1000).unwrap_err(),
         Failure::Name
     );
     assert_eq!(
-        client::register(
-            &mut Direct::new(&mut s),
-            HOST,
-            "bosse",
-            "kort",
-            KDF,
-            NOW / 1000
-        )
-        .unwrap_err(),
+        client::register(&mut Direct::new(&mut s), HOST, "bosse", "kort", NOW / 1000).unwrap_err(),
         Failure::Password
     );
 }
@@ -571,7 +569,7 @@ fn a_new_password_seals_the_same_key() {
 fn a_removed_account_is_nobody() {
     let dir = std::env::temp_dir().join(format!("vy-id-test-{}-gone", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let (mut s, _) = Service::open(&dir, HOST, Limits::default(), counting(5)).unwrap();
+    let (mut s, _) = Service::open(&dir, HOST, limits(), counting(5)).unwrap();
     let mut ada = register(&mut s, "ada");
     let bo = register(&mut s, "bosse");
     let sealed_key = crate::hex(&ada.who().key);
@@ -585,10 +583,10 @@ fn a_removed_account_is_nobody() {
     );
     let mut t = Direct::new(&mut s);
     let challenge = client::challenge(&mut t).unwrap();
-    let no = client::check(&mut t, &challenge, &ada.assert(ORIGIN, &challenge));
+    let no = client::check(&mut t, &challenge, &ada.assert(ORIGIN, &challenge).unwrap());
     assert!(matches!(no, Err(Failure::Refused(403, _))), "{no:?}");
     assert_eq!(
-        client::register(&mut t, HOST, "ada", PASSWORD, KDF, NOW / 1000).unwrap_err(),
+        client::register(&mut t, HOST, "ada", PASSWORD, NOW / 1000).unwrap_err(),
         Failure::Taken
     );
     let text = std::fs::read_to_string(dir.join(ACCOUNTS_FILE)).unwrap();
@@ -596,18 +594,10 @@ fn a_removed_account_is_nobody() {
     assert!(text.contains("\tada\n") && text.contains(&crate::hex(&bo.who().key)));
     // And so it is after a restart.
     drop(s);
-    let (mut s, dropped) = Service::open(&dir, HOST, Limits::default(), counting(6)).unwrap();
+    let (mut s, dropped) = Service::open(&dir, HOST, limits(), counting(6)).unwrap();
     assert_eq!((s.accounts(), dropped), (1, 0));
     assert_eq!(
-        client::register(
-            &mut Direct::new(&mut s),
-            HOST,
-            "ada",
-            PASSWORD,
-            KDF,
-            NOW / 1000
-        )
-        .unwrap_err(),
+        client::register(&mut Direct::new(&mut s), HOST, "ada", PASSWORD, NOW / 1000).unwrap_err(),
         Failure::Taken
     );
     std::fs::remove_dir_all(&dir).unwrap();
@@ -620,12 +610,12 @@ fn a_removed_account_is_nobody() {
 fn the_accounts_are_there_after_a_restart() {
     let dir = std::env::temp_dir().join(format!("vy-id-test-{}-kept", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let (mut s, _) = Service::open(&dir, HOST, Limits::default(), counting(7)).unwrap();
+    let (mut s, _) = Service::open(&dir, HOST, limits(), counting(7)).unwrap();
     let key = s.public_key();
     let mut ada = register(&mut s, "ada");
     let bo = register(&mut s, "bosse");
     let new = "en helt ny lång fras";
-    client::change_password(&mut Direct::new(&mut s), &bo, new, KDF).unwrap();
+    client::change_password(&mut Direct::new(&mut s), &bo, new).unwrap();
     drop(s);
     // A crash in the middle of a line.
     let path = dir.join(ACCOUNTS_FILE);
@@ -633,7 +623,7 @@ fn the_accounts_are_there_after_a_restart() {
     text.push_str("1\t00112233445566778899aabbccddeeff\tcarl\t65536\t3");
     std::fs::write(&path, text).unwrap();
 
-    let (mut s, dropped) = Service::open(&dir, HOST, Limits::default(), counting(8)).unwrap();
+    let (mut s, dropped) = Service::open(&dir, HOST, limits(), counting(8)).unwrap();
     assert_eq!((s.accounts(), dropped), (2, 1));
     assert_eq!(s.public_key(), key, "the same key signs");
     assert_eq!(
@@ -650,8 +640,8 @@ fn the_accounts_are_there_after_a_restart() {
     // taken then is forgotten.
     let before = nonce_of(&mut s, NOW + 1000);
     drop(s);
-    let (mut s, _) = Service::open(&dir, HOST, Limits::default(), counting(10)).unwrap();
-    let assertion = ada.assert(ORIGIN, &before);
+    let (mut s, _) = Service::open(&dir, HOST, limits(), counting(10)).unwrap();
+    let assertion = ada.assert(ORIGIN, &before).unwrap();
     let late = client::check(
         &mut Direct {
             now: NOW + 2000,
@@ -667,13 +657,13 @@ fn the_accounts_are_there_after_a_restart() {
     drop(s);
     let key_text = std::fs::read_to_string(dir.join(KEY_FILE)).unwrap();
     std::fs::write(dir.join(KEY_FILE), "inte en nyckel\n").unwrap();
-    assert!(Service::open(&dir, HOST, Limits::default(), counting(9)).is_err());
+    assert!(Service::open(&dir, HOST, limits(), counting(9)).is_err());
     std::fs::remove_file(dir.join(KEY_FILE)).unwrap();
-    let gone = Service::open(&dir, HOST, Limits::default(), counting(9));
+    let gone = Service::open(&dir, HOST, limits(), counting(9));
     assert!(gone.is_err_and(|why| why.contains("is missing")));
     assert!(!dir.join(KEY_FILE).exists(), "and no new key is made");
     std::fs::write(dir.join(KEY_FILE), key_text).unwrap();
-    assert!(Service::open(&dir, HOST, Limits::default(), counting(9)).is_ok());
+    assert!(Service::open(&dir, HOST, limits(), counting(9)).is_ok());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -685,7 +675,7 @@ fn the_service_has_limits() {
         accounts: 3,
         per_address_minute: 40,
         registers_per_address_day: 2,
-        ..Limits::default()
+        ..limits()
     };
     let mut s = service(limits);
     let from = |n: u8| Some(IpAddr::V4(Ipv4Addr::new(192, 0, 2, n)));
@@ -699,7 +689,6 @@ fn the_service_has_limits() {
             HOST,
             name,
             PASSWORD,
-            KDF,
             now / 1000,
         )
     };
@@ -741,7 +730,7 @@ fn the_service_has_limits() {
 fn bytes_of_any_kind_are_answered() {
     let limits = Limits {
         per_address_minute: u32::MAX,
-        ..Limits::default()
+        ..limits()
     };
     let mut s = service(limits);
     let ada = register(&mut s, "ada");
@@ -861,28 +850,87 @@ fn a_client_does_not_take_a_service_at_its_word() {
         );
         body
     };
-    let nonce = (200, [vec![VERSION], vec![0u8; NONCE]].concat());
+    let cost = |kdf: Kdf| -> Vec<u8> {
+        [kdf.m_kib, kdf.t, kdf.p]
+            .iter()
+            .flat_map(|n| n.to_le_bytes())
+            .collect()
+    };
+    let nonce = |kdf: Kdf| (200, [vec![VERSION], vec![0u8; NONCE], cost(kdf)].concat());
     for answer in [cert("ada", [2; 32]), cert("eva", public)] {
         let mut t = Lying {
             key_file: good_file.clone(),
-            answers: vec![nonce.clone(), (200, answer)],
+            answers: vec![nonce(KDF), (200, answer)],
         };
-        let refused = client::register(&mut t, HOST, "ada", PASSWORD, KDF, NOW / 1000);
-        assert!(matches!(refused, Err(Failure::Service(_))), "{refused:?}");
+        let refused = client::register(&mut t, HOST, "ada", PASSWORD, NOW / 1000);
+        assert_eq!(
+            refused.unwrap_err(),
+            Failure::Service("its certificate is for another")
+        );
     }
+    // A service that says a new password costs less than the least, or
+    // more than the most, gets no password worked on at all: not for a
+    // new account and not for a new password.
+    let mut real = service(limits());
+    let ada = register(&mut real, "ada");
+    for kdf in [
+        Kdf {
+            m_kib: 8,
+            t: 1,
+            p: 1,
+        },
+        Kdf {
+            m_kib: 4 * 1024 * 1024,
+            ..KDF
+        },
+        Kdf { t: 1_000, ..KDF },
+    ] {
+        let mut t = Lying {
+            key_file: good_file.clone(),
+            answers: vec![nonce(kdf)],
+        };
+        let refused = client::register(&mut t, HOST, "bosse", PASSWORD, NOW / 1000);
+        assert_eq!(
+            refused.unwrap_err(),
+            Failure::Service("how the password becomes a key"),
+            "{kdf:?}"
+        );
+        let mut t = Lying {
+            key_file: good_file.clone(),
+            answers: vec![nonce(kdf)],
+        };
+        let refused = client::change_password(&mut t, &ada, "en helt ny lång fras");
+        assert_eq!(
+            refused.unwrap_err(),
+            Failure::Service("how the password becomes a key"),
+            "{kdf:?}"
+        );
+    }
+    // A nonce without the cost, as before the review, is no nonce.
+    let mut t = Lying {
+        key_file: good_file.clone(),
+        answers: vec![(200, [vec![VERSION], vec![0u8; NONCE]].concat())],
+    };
+    assert_eq!(
+        client::register(&mut t, HOST, "bosse", PASSWORD, NOW / 1000).unwrap_err(),
+        Failure::Service("a nonce")
+    );
 }
 
 /// An identity's file gives the identity back, and one that has been
 /// changed gives nothing.
 #[test]
 fn an_identity_file_is_whole_or_nothing() {
-    let mut s = service(Limits::default());
+    let mut s = service(limits());
     let ada = register(&mut s, "ada");
     let file = ada.to_bytes();
     let back = Identity::from_bytes(&file).unwrap();
     assert_eq!(back.who(), ada.who());
     assert_eq!(back.issuer(), HOST);
-    assert_eq!(back.assert(ORIGIN, b"x"), ada.assert(ORIGIN, b"x"));
+    assert_eq!(
+        back.assert(ORIGIN, b"x").unwrap(),
+        ada.assert(ORIGIN, b"x").unwrap()
+    );
     assert!(format!("{back:?}").contains("ada"));
     // The key bytes changed: the certificate is no longer for it.
     let seed_at = 4 + 1 + HOST.len() + 32;
@@ -892,4 +940,140 @@ fn an_identity_file_is_whole_or_nothing() {
     assert!(Identity::from_bytes(&file[..file.len() - 1]).is_none());
     assert!(Identity::from_bytes(b"VYI1").is_none());
     assert_eq!(SEALED, 60);
+}
+
+// ---- efter granskning 0065 ----
+
+/// Names that are nobody's must wait like the others, in a table of
+/// their own that never has a place for a name that is somebody's: when
+/// it is full, the name whose wait ends first gives up its place, and a
+/// new one is counted all the same.
+#[test]
+fn a_name_that_is_nobodys_is_counted_also_when_the_table_is_full() {
+    let mut s = service(Limits {
+        remembered: 3,
+        per_address_minute: u32::MAX,
+        ..limits()
+    });
+    let ada = register(&mut s, "ada");
+    let mut now = NOW;
+    // More than a nonce's time apart: the table of taken nonces is as
+    // small here, and is not what this is about.
+    fn fail(s: &mut Service, name: &str, now: &mut u64) -> Failure {
+        *now += 121_000;
+        let t = &mut Direct {
+            now: *now,
+            ..Direct::new(s)
+        };
+        client::login(t, HOST, name, "fel fel fel fel", *now / 1000).unwrap_err()
+    }
+    // Ada fails four times; then names nobody has fill the table and go
+    // around it twice.
+    for _ in 0..4 {
+        assert_eq!(fail(&mut s, "ada", &mut now), Failure::Wrong);
+    }
+    for round in 0..2 {
+        for name in ["ingen_a", "ingen_b", "ingen_c", "ingen_d", "ingen_e"] {
+            assert_eq!(
+                fail(&mut s, name, &mut now),
+                Failure::Wrong,
+                "{name}, round {round}"
+            );
+        }
+    }
+    // A sixth name fails five times in a row and must wait: it is
+    // counted, though the table was full when it came.
+    for _ in 0..5 {
+        assert_eq!(fail(&mut s, "ingen_f", &mut now), Failure::Wrong);
+    }
+    // A second after `at`, with the right password or any.
+    let soon = |s: &mut Service, name: &str, at: u64| {
+        let t = &mut Direct {
+            now: at + 1_000,
+            ..Direct::new(s)
+        };
+        client::login(t, HOST, name, PASSWORD, at / 1000).unwrap_err()
+    };
+    assert_eq!(soon(&mut s, "ingen_f", now), Failure::Wait);
+    // And ada's four are not forgotten: the fifth, and then a wait.
+    assert_eq!(fail(&mut s, "ada", &mut now), Failure::Wrong);
+    assert_eq!(soon(&mut s, "ada", now), Failure::Wait);
+    // When the wait is over the right password opens it, and nothing is
+    // counted against it any more.
+    let t = &mut Direct {
+        now: now + 40_000,
+        ..Direct::new(&mut s)
+    };
+    let again = client::login(t, HOST, "ada", PASSWORD, now / 1000).unwrap();
+    assert_eq!(again.who().uid, ada.who().uid);
+}
+
+/// One directory is one service's: a second is refused it while the
+/// first has it, and gets it when the first is gone. And a service
+/// signs as a host a client can ask for, or is none.
+#[test]
+fn a_directory_is_one_services_and_a_service_has_a_name() {
+    let dir = std::env::temp_dir().join(format!("vy-id-test-{}-lock", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (first, _) = Service::open(&dir, HOST, limits(), counting(61)).unwrap();
+    let second = Service::open(&dir, HOST, limits(), counting(62));
+    assert!(
+        second
+            .as_ref()
+            .is_err_and(|e| e.contains("another ID service")),
+        "{:?}",
+        second.err()
+    );
+    drop(first);
+    assert!(Service::open(&dir, HOST, limits(), counting(63)).is_ok());
+    for host in ["", "två ord", "rad\nbrott", &"a".repeat(256)] {
+        assert!(
+            Service::open(&dir, host, limits(), counting(64)).is_err(),
+            "{host:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An IPv4 address is counted as itself however it is written, and the
+/// addresses of one IPv6 network as one; another network is another.
+#[test]
+fn an_asker_is_counted_by_its_network() {
+    use std::net::Ipv6Addr;
+    let mut s = service(Limits {
+        per_address_minute: 3,
+        ..limits()
+    });
+    let mut ask = |from: IpAddr| s.reply("nonce", &[VERSION], NOW, Some(from)).status;
+    let v4 = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+    let mapped = IpAddr::V6(Ipv4Addr::new(192, 0, 2, 1).to_ipv6_mapped());
+    assert_eq!(
+        [ask(v4), ask(mapped), ask(v4), ask(mapped)],
+        [200, 200, 200, 429]
+    );
+    let net = |n: u16, host: u16| IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, n, 0, 0, 0, host));
+    assert_eq!(
+        [
+            ask(net(1, 1)),
+            ask(net(1, 2)),
+            ask(net(1, 3)),
+            ask(net(1, 4))
+        ],
+        [200, 200, 200, 429]
+    );
+    assert_eq!(ask(net(2, 1)), 200);
+}
+
+/// The account's number comes from the service: two accounts made with
+/// the same request but for the name get different ones, and what is
+/// sealed opens with the number the service gave.
+#[test]
+fn the_service_gives_each_account_its_number() {
+    let mut s = service(limits());
+    let (ada, bo) = (register(&mut s, "ada"), register(&mut s, "bosse"));
+    assert_ne!(ada.who().uid, bo.who().uid);
+    assert_ne!(ada.who().uid, [0u8; 16]);
+    let again = login(&mut s, "ada", PASSWORD).unwrap();
+    assert_eq!(again.who().uid, ada.who().uid);
+    assert_eq!(again.who().key, ada.who().key);
 }
