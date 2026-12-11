@@ -191,6 +191,7 @@ impl Hosted {
             "sync" => rooms.sync(now, page, body),
             "leave" => rooms.leave(now, page, body).map(|()| Vec::new()),
             "count" => rooms.count(now, page, body),
+            "list" => rooms.list(now, page, body),
             _ => return text(404, "not found"),
         };
         let logged = Self::log_failures(rooms);

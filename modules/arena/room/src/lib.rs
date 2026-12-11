@@ -1,5 +1,6 @@
 //! Arena's room module: the rules, behind the six functions a room
-//! server calls (docs/multiplayer/README.md).
+//! server calls and the seventh it may (`room_info`,
+//! docs/multiplayer/README.md).
 //!
 //! The module imports nothing. It has no clock, no chance and no way out
 //! of its own memory: the time comes with each call and the seed with the
@@ -21,6 +22,7 @@ struct Room {
     state: State,
     ask: [u8; wire::MAX_ASK],
     view: [u8; wire::MAX_VIEW],
+    info: [u8; wire::INFO_BYTES],
 }
 
 struct Only(UnsafeCell<Room>);
@@ -33,6 +35,7 @@ static ROOM: Only = Only(UnsafeCell::new(Room {
     state: State::new(),
     ask: [0; wire::MAX_ASK],
     view: [0; wire::MAX_VIEW],
+    info: [0; wire::INFO_BYTES],
 }));
 
 fn room() -> &'static mut Room {
@@ -137,4 +140,14 @@ pub extern "C" fn room_sync(now: i64, slot: i32, ptr: i32, len: i32) -> i64 {
     };
     let len = wire::write_view(&room.state, you, &mut room.view);
     ((room.view.as_ptr() as usize as i64) << 32) | len as i64
+}
+
+/// What the room is, for the server's list of rooms (`wire::write_info`):
+/// as it was when last asked, without reckoning what has happened since,
+/// so that a list costs a room next to nothing.
+#[no_mangle]
+pub extern "C" fn room_info(_now: i64) -> i64 {
+    let room = room();
+    wire::write_info(&room.state, &mut room.info);
+    ((room.info.as_ptr() as usize as i64) << 32) | wire::INFO_BYTES as i64
 }

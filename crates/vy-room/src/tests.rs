@@ -946,3 +946,85 @@ fn review_0064_a_count_tells_only_of_those_who_are_there_and_keeps_nobody() {
     let census = rooms.census();
     assert_eq!((census.rooms, census.players, census.broken), (0, 0, 0));
 }
+
+/// The echo module with `room_info`: it says the room's seed and how many
+/// joined, in 9 bytes; with `n` bytes asked instead, that many.
+fn echo_with_info(n: i64) -> Vec<u8> {
+    let info = format!(
+        r#"(func (export "room_info") (param i64) (result i64)
+    (i64.store (i32.const 3072) (global.get $seed))
+    (i32.store8 (i32.const 3080) (global.get $players))
+    (i64.or (i64.shl (i64.const 3072) (i64.const 32)) (i64.const {n})))
+  (func (export "room_abi")"#
+    );
+    wat::parse_str(ECHO.replace(r#"(func (export "room_abi")"#, &info)).unwrap()
+}
+
+/// What a list says: each room's code, players and what its module said.
+fn listed(answer: &[u8]) -> Vec<(String, u8, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut at = 1;
+    for _ in 0..answer[0] {
+        let n = usize::from(answer[at]);
+        let code = String::from_utf8(answer[at + 1..at + 1 + n].to_vec()).unwrap();
+        at += 1 + n;
+        let players = answer[at];
+        let m = usize::from(answer[at + 1]);
+        let info = answer[at + 2..at + 2 + m].to_vec();
+        at += 2 + m;
+        out.push((code, players, info));
+    }
+    assert_eq!(at, answer.len());
+    out
+}
+
+/// A list tells of the rooms a count tells of (those a page opens for
+/// anyone, and those given to whoever asks for any), never of one of
+/// one's own, with how many play in each and what its module says of it;
+/// a module without `room_info` says nothing. Its body is empty.
+#[test]
+fn a_list_tells_of_the_rooms_for_anyone_and_what_their_modules_say() {
+    let mut rooms = rooms();
+    rooms.add_module("said", &echo_with_info(9)).unwrap();
+    seat(&rooms.join(0, "said", &listing("UT1", b"")).unwrap());
+    seat(&rooms.join(1, "said", &asking("UT1", b"")).unwrap());
+    seat(&rooms.join(1, "said", &asking("HEMLIG", b"")).unwrap());
+    seat(&rooms.join(1, "said", &asking("", b"")).unwrap());
+    seat(&rooms.join(1, "echo", &listing("UT1", b"")).unwrap());
+    let list = listed(&rooms.list(2, "said", &[]).unwrap());
+    assert_eq!(list.len(), 2, "{list:?}");
+    let ut1 = list.iter().find(|r| r.0 == "UT1").unwrap();
+    assert_eq!((ut1.1, ut1.2.len(), ut1.2[8]), (2, 9, 2));
+    assert!(list.iter().all(|r| r.0 != "HEMLIG"));
+    assert_eq!(
+        listed(&rooms.list(2, "echo", &[]).unwrap()),
+        vec![(String::from("UT1"), 1, vec![])]
+    );
+    assert_eq!(rooms.list(2, "said", &[0]), Err(Refusal::Malformed));
+    assert_eq!(rooms.list(2, "nope", &[]), Err(Refusal::NoRooms));
+}
+
+/// A module that says more of a room than a list takes has its room
+/// closed, as one that fails any call; and `room_info` of another type
+/// is no room module's.
+#[test]
+fn a_room_whose_module_says_too_much_in_a_list_is_closed() {
+    let mut rooms = rooms();
+    rooms
+        .add_module("much", &echo_with_info(MAX_INFO as i64 + 1))
+        .unwrap();
+    seat(&rooms.join(0, "much", &listing("UT1", b"")).unwrap());
+    assert_eq!(listed(&rooms.list(1, "much", &[]).unwrap()), vec![]);
+    assert_eq!(rooms.census().rooms, 0);
+    let wrong = ECHO.replace(
+        r#"(func (export "room_abi")"#,
+        r#"(func (export "room_info") (param i32) (result i64) (i64.const 0)) (func (export "room_abi")"#,
+    );
+    let why = rooms
+        .add_module("p", &wat::parse_str(wrong).unwrap())
+        .unwrap_err();
+    assert!(
+        format!("{why:?}").contains("room_info has the wrong type"),
+        "{why:?}"
+    );
+}
