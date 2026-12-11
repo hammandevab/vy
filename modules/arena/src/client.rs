@@ -259,6 +259,15 @@ struct Tail {
     at: Option<[f32; 3]>,
 }
 
+/// How often the page looks for whom the player's team sees, in ms; how
+/// long one seen stays on the map after, and how far and how wide a
+/// figure sees: 80 m, and 55 degrees either side of the way it faces
+/// (the cosine).
+const SPOT_EVERY_MS: i64 = 100;
+const SPOT_KEEP_MS: i64 = 1_500;
+const SPOT_REACH_M: i64 = 80;
+const SPOT_WIDE: f64 = 0.57;
+
 /// A salvo has ended when this long has passed after a shot beyond the
 /// weapon's own interval between shots, in ms.
 const TAIL_AFTER_MS: i64 = 90;
@@ -520,6 +529,11 @@ pub struct Client {
     /// The village's answer to each figure's salvo, heard when it has
     /// ended: when, which weight, and from where (Arena 14).
     tails: [Option<Tail>; SLOTS],
+    /// Until when each figure stays on the map as seen by the player's
+    /// team (the page's time), and when that was last looked at
+    /// ([`Client::spot`]).
+    seen_until: [i64; SLOTS],
+    spotted_at: i64,
     held: [u8; SLOTS],
     /// Grenades that went off a moment ago, and when the player last
     /// threw one.
@@ -639,6 +653,8 @@ impl Client {
             later: Vec::new(),
             acts: [0; SLOTS],
             tails: [None; SLOTS],
+            seen_until: [i64::MIN; SLOTS],
+            spotted_at: i64::MIN,
             held: [weapons::NONE; SLOTS],
             blasts: Vec::new(),
             threw_at: i64::MIN / 2,
@@ -1058,6 +1074,62 @@ impl Client {
                 gain,
             });
         }
+    }
+
+    /// Whom the player's team sees, looked for every [`SPOT_EVERY_MS`]: a
+    /// figure of the other team that a figure of the player's (the player
+    /// too) has in front of it, near enough, with nothing between the
+    /// one's eyes and the other's chest. One seen stays seen on the map
+    /// for [`SPOT_KEEP_MS`]. Where everyone is on their own nobody is.
+    pub fn spot(&mut self, now: i64, room: i64) {
+        if now < self.spotted_at.saturating_add(SPOT_EVERY_MS) {
+            return;
+        }
+        self.spotted_at = now;
+        let w = &self.world;
+        if w.setup.mode == mode::LAST {
+            return;
+        }
+        let me = usize::from(self.you);
+        let Some(mine) = w.fig.get(me).map(|f| f.team()) else {
+            return;
+        };
+        let g = self.ground();
+        let reach = SPOT_REACH_M * i64::from(arena_rules::geo::M);
+        let bodies: Vec<_> = (0..SLOTS).map(|i| self.course_body(i, room)).collect();
+        for j in 0..SLOTS {
+            let them = &w.fig[j];
+            if !(them.present && them.alive()) || them.team() == mine {
+                continue;
+            }
+            let chest = shot::chest_of(&bodies[j]);
+            let seen = (0..SLOTS).any(|i| {
+                let us = &w.fig[i];
+                if !(us.present && us.alive()) || us.team() != mine {
+                    return false;
+                }
+                let eye = shot::eye_of(&bodies[i]);
+                let (dx, dy) = (chest.0 - eye.0, chest.1 - eye.1);
+                let far = libm::sqrt((dx * dx + dy * dy) as f64);
+                if far > reach as f64 {
+                    return false;
+                }
+                let yaw = if i == me { self.yaw as u16 } else { us.yaw };
+                let (fx, fy) = arena_rules::trig::flat(yaw);
+                let one = f64::from(arena_rules::trig::ONE);
+                let ahead = (dx as f64 * f64::from(fx) + dy as f64 * f64::from(fy)) / one;
+                (far < f64::from(arena_rules::geo::M) || ahead > SPOT_WIDE * far)
+                    && shot::clear(&g, eye, chest)
+            });
+            if seen {
+                self.seen_until[j] = now + SPOT_KEEP_MS;
+            }
+        }
+    }
+
+    /// Whether figure `i` is on the map as seen by the player's team.
+    pub fn seen(&self, i: usize, now: i64) -> bool {
+        self.seen_until.get(i).is_some_and(|&t| now < t)
     }
 
     /// Figure `i` fired weapon `id` from `at` (`None`: the player's own):
@@ -1790,6 +1862,7 @@ impl Client {
             }
         }
         self.hear_later(now, room);
+        self.spot(now, room);
     }
 
     /// The body of figure `i` at the room's `at`: the frame's own when

@@ -66,6 +66,8 @@ mod three;
 mod review_0074;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests14;
 
 use alloc::format;
 use alloc::string::String;
@@ -1184,7 +1186,7 @@ impl Page {
         // stand, and the ring's time, instead of money and rounds.
         let alone = w.setup.mode == mode::LAST;
         if alone {
-            self.alone_hud(f, ww, wh, room)?;
+            self.alone_hud(f, ww, wh, room, now)?;
         }
         // Money, top left; the shop's hint under it.
         // (On a plate, as everything the screen says is: against smoke
@@ -1200,6 +1202,9 @@ impl Page {
             if hint {
                 f.text(18.0, 44.0, 0.0, self.s.dim, "B: köp")?;
             }
+            // The map under it, in every game (the owner): the team, and
+            // those of the other that the team sees.
+            self.corner_map(f, ww, if hint { 74.0 } else { 54.0 }, room, now)?;
         }
         // Rounds and time, top middle; in the zone game, the zones too.
         if !alone {
@@ -1655,98 +1660,18 @@ impl Page {
     /// the player; top middle how many stand, when the ring next closes or
     /// stops and how many the player has put out; and, outside the ring,
     /// a warning at the edge of the screen and which way the ring is.
-    fn alone_hud(&self, f: &mut Frame, ww: f32, wh: f32, room: i64) -> Result<(), VyError> {
+    fn alone_hud(
+        &self,
+        f: &mut Frame,
+        ww: f32,
+        wh: f32,
+        room: i64,
+        now: i64,
+    ) -> Result<(), VyError> {
         use arena_rules::storm::Doing;
         let c = &self.client;
         let w = &c.world;
-        let map = c.map();
-        let play = matches!(w.phase, Phase::Play | Phase::RoundEnd);
-        // The map.
-        let side = (ww * 0.17).clamp(120.0, 190.0);
-        let mapr = Rect::new(8.0, 8.0, side, side);
-        f.rect(Rect::new(4.0, 4.0, side + 8.0, side + 8.0), 8.0, PANEL)?;
-        f.rect(mapr, 0.0, Color::rgb(0x3E, 0x52, 0x34))?;
-        let (hx, hy) = (map.hx as f32, map.hy as f32);
-        let to = |x: i32, y: i32| {
-            (
-                mapr.x + (x as f32 + hx) / (2.0 * hx) * side,
-                mapr.y + (hy - y as f32) / (2.0 * hy) * side,
-            )
-        };
-        f.clip_push(mapr, 0.0)?;
-        use arena_rules::maps::look;
-        for s in map.solids {
-            let col = match s.look {
-                look::PAVING if s.z1 < arena_rules::geo::M / 4 => Color::rgb(0x9C, 0x96, 0x88),
-                look::ROOF | look::METAL
-                    if s.z0 >= 2 * arena_rules::geo::M
-                        && (s.x1 - s.x0) as i64 * (s.y1 - s.y0) as i64
-                            > 9 * i64::from(arena_rules::geo::M).pow(2) =>
-                {
-                    Color::rgb(0x5A, 0x5E, 0x66)
-                }
-                look::ROCK if s.z0 == 0 => Color::rgb(0x84, 0x80, 0x78),
-                look::CONTAINER_BLUE | look::CONTAINER_RED | look::CONTAINER_GREEN => {
-                    Color::rgb(0x74, 0x6A, 0x5C)
-                }
-                _ => continue,
-            };
-            let (x0, y0) = to(s.x0, s.y1);
-            let (x1, y1) = to(s.x1, s.y0);
-            f.rect(
-                Rect::new(x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0)),
-                0.0,
-                col,
-            )?;
-        }
-        if play {
-            let scale = side / (2.0 * hx);
-            let circle = |f: &mut Frame, mid: (i32, i32), r: i32, col: Color, width: f32| {
-                let (cx, cy) = to(mid.0, mid.1);
-                let r = r as f32 * scale;
-                let mut p = Path::new();
-                let n = 48;
-                for k in 0..=n {
-                    let a = k as f32 / n as f32 * core::f32::consts::TAU;
-                    let (x, y) = (cx + r * libm::sinf(a), cy + r * libm::cosf(a));
-                    if k == 0 {
-                        p.move_to(x, y);
-                    } else {
-                        p.line_to(x, y);
-                    }
-                }
-                f.path(&p, col, width)
-            };
-            let (next_mid, next_r) = w.storm.next(room);
-            let (mid, r) = w.storm.ring(room);
-            if next_r > 0 {
-                circle(f, next_mid, next_r, Color::rgb(0xF4, 0xF4, 0xF0), 1.2)?;
-            }
-            if r > 0 {
-                circle(f, mid, r, Color::rgb(0xB8, 0x6C, 0xFF), 2.2)?;
-            }
-        }
-        // The player, an arrow the way the eye looks; or the one followed.
-        let who = c.followed().unwrap_or(usize::from(c.you));
-        if who < arena_rules::SLOTS && w.fig[who].present {
-            let b = c.course_body(who, room);
-            let (px, py) = to(b.p.0, b.p.1);
-            let yaw = if who == usize::from(c.you) {
-                c.yaw as u16
-            } else {
-                w.fig[who].yaw
-            };
-            let (fx, fy) = arena_rules::trig::flat(yaw);
-            let one = arena_rules::trig::ONE as f32;
-            let (dx, dy) = (fx as f32 / one, -(fy as f32) / one);
-            let mut p = Path::new();
-            p.move_to(px + dx * 7.0, py + dy * 7.0)
-                .line_to(px - dx * 4.0 - dy * 4.0, py - dy * 4.0 + dx * 4.0)
-                .line_to(px - dx * 4.0 + dy * 4.0, py - dy * 4.0 - dx * 4.0)
-                .close();
-            f.path(&p, Color::rgb(0xFF, 0xE0, 0x60), 0.0)?;
-        }
-        f.clip_pop()?;
+        self.corner_map(f, ww, 8.0, room, now)?;
 
         // How many stand, the ring's time, and the player's own count.
         let standing = w.fig.iter().filter(|g| g.present && g.alive()).count();
@@ -1830,6 +1755,168 @@ impl Page {
                 f.path(&p, Color::rgb(0xC8, 0x8C, 0xFF), 0.0)?;
             }
         }
+        Ok(())
+    }
+
+    /// The map in the corner, `top` from the window's top: the ground's
+    /// paving, roofs, rocks and containers (and on the maps of the two
+    /// teams their walls), the ring where everyone is on their own, the
+    /// zones where they are played, the player's team, those of the
+    /// other that the team sees ([`client::Client::seen`]), and the
+    /// player (or the one followed) as an arrow the way it looks.
+    fn corner_map(
+        &self,
+        f: &mut Frame,
+        ww: f32,
+        top: f32,
+        room: i64,
+        now: i64,
+    ) -> Result<(), VyError> {
+        let c = &self.client;
+        let w = &c.world;
+        let map = c.map();
+        let alone = w.setup.mode == mode::LAST;
+        let play = matches!(w.phase, Phase::Play | Phase::RoundEnd);
+        let side = (ww * 0.17).clamp(120.0, 190.0);
+        let mapr = Rect::new(8.0, top, side, side);
+        f.rect(
+            Rect::new(4.0, top - 4.0, side + 8.0, side + 8.0),
+            8.0,
+            PANEL,
+        )?;
+        // The floor, as its theme lays it.
+        let floor = match map.theme {
+            2 | 5 => Color::rgb(0x7E, 0x70, 0x56),
+            6 | 7 => Color::rgb(0x3E, 0x52, 0x34),
+            1 | 4 => Color::rgb(0x56, 0x54, 0x50),
+            _ => Color::rgb(0x46, 0x4A, 0x50),
+        };
+        f.rect(mapr, 0.0, floor)?;
+        let (hx, hy) = (map.hx as f32, map.hy as f32);
+        let to = |x: i32, y: i32| {
+            (
+                mapr.x + (x as f32 + hx) / (2.0 * hx) * side,
+                mapr.y + (hy - y as f32) / (2.0 * hy) * side,
+            )
+        };
+        f.clip_push(mapr, 0.0)?;
+        use arena_rules::maps::look;
+        let m = arena_rules::geo::M;
+        for s in map.solids {
+            let col = match s.look {
+                look::PAVING if s.z1 < m / 4 => Color::rgb(0x9C, 0x96, 0x88),
+                look::ROOF | look::METAL
+                    if s.z0 >= 2 * m
+                        && (s.x1 - s.x0) as i64 * (s.y1 - s.y0) as i64
+                            > 9 * i64::from(m).pow(2) =>
+                {
+                    Color::rgb(0x5A, 0x5E, 0x66)
+                }
+                look::ROCK if s.z0 == 0 => Color::rgb(0x84, 0x80, 0x78),
+                look::CONTAINER_BLUE | look::CONTAINER_RED | look::CONTAINER_GREEN => {
+                    Color::rgb(0x74, 0x6A, 0x5C)
+                }
+                look::CRATE if !alone && s.z1 >= m / 2 => Color::rgb(0x8A, 0x6C, 0x48),
+                // On the maps of the two teams their walls too: what
+                // stands from the ground to above a head.
+                _ if !alone && s.z0 < m / 2 && s.z1 >= 2 * m => Color::rgb(0x2A, 0x2C, 0x30),
+                _ => continue,
+            };
+            let (x0, y0) = to(s.x0, s.y1);
+            let (x1, y1) = to(s.x1, s.y0);
+            f.rect(
+                Rect::new(x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0)),
+                0.0,
+                col,
+            )?;
+        }
+        if play && alone {
+            let scale = side / (2.0 * hx);
+            let circle = |f: &mut Frame, mid: (i32, i32), r: i32, col: Color, width: f32| {
+                let (cx, cy) = to(mid.0, mid.1);
+                let r = r as f32 * scale;
+                let mut p = Path::new();
+                let n = 48;
+                for k in 0..=n {
+                    let a = k as f32 / n as f32 * core::f32::consts::TAU;
+                    let (x, y) = (cx + r * libm::sinf(a), cy + r * libm::cosf(a));
+                    if k == 0 {
+                        p.move_to(x, y);
+                    } else {
+                        p.line_to(x, y);
+                    }
+                }
+                f.path(&p, col, width)
+            };
+            let (next_mid, next_r) = w.storm.next(room);
+            let (mid, r) = w.storm.ring(room);
+            if next_r > 0 {
+                circle(f, next_mid, next_r, Color::rgb(0xF4, 0xF4, 0xF0), 1.2)?;
+            }
+            if r > 0 {
+                circle(f, mid, r, Color::rgb(0xB8, 0x6C, 0xFF), 2.2)?;
+            }
+        }
+        // The zones, by their letters.
+        if map.plays(mode::ZONES) && w.setup.mode == mode::ZONES {
+            for (k, z) in map.zones.iter().enumerate() {
+                let (zx, zy) = to(z.0, z.1);
+                f.rect(Rect::new(zx - 7.0, zy - 7.0, 14.0, 14.0), 3.0, PANEL)?;
+                f.text_centred(
+                    Rect::new(zx - 7.0, zy - 8.0, 14.0, 16.0),
+                    self.s.dim,
+                    if k == 0 { "A" } else { "B" },
+                )?;
+            }
+        }
+        // The team, and those of the other team it sees.
+        let who = c.followed().unwrap_or(usize::from(c.you));
+        if !alone {
+            let mine = c.me().map(|g| g.team());
+            for i in 0..arena_rules::SLOTS {
+                let g = &w.fig[i];
+                if i == who || !(g.present && g.alive()) {
+                    continue;
+                }
+                let ours = Some(g.team()) == mine;
+                if !ours && !c.seen(i, now) {
+                    continue;
+                }
+                let b = c.course_body(i, room);
+                let (x, y) = to(b.p.0, b.p.1);
+                let r = if ours { 3.5 } else { 4.0 };
+                f.rect(
+                    Rect::new(x - r - 1.0, y - r - 1.0, 2.0 * r + 2.0, 2.0 * r + 2.0),
+                    r + 1.0,
+                    Color::rgb(0x10, 0x10, 0x12),
+                )?;
+                f.rect(
+                    Rect::new(x - r, y - r, 2.0 * r, 2.0 * r),
+                    r,
+                    crate::three::team_colour(g.team()),
+                )?;
+            }
+        }
+        // The player, an arrow the way the eye looks; or the one followed.
+        if who < arena_rules::SLOTS && w.fig[who].present {
+            let b = c.course_body(who, room);
+            let (px, py) = to(b.p.0, b.p.1);
+            let yaw = if who == usize::from(c.you) {
+                c.yaw as u16
+            } else {
+                w.fig[who].yaw
+            };
+            let (fx, fy) = arena_rules::trig::flat(yaw);
+            let one = arena_rules::trig::ONE as f32;
+            let (dx, dy) = (fx as f32 / one, -(fy as f32) / one);
+            let mut p = Path::new();
+            p.move_to(px + dx * 7.0, py + dy * 7.0)
+                .line_to(px - dx * 4.0 - dy * 4.0, py - dy * 4.0 + dx * 4.0)
+                .line_to(px - dx * 4.0 + dy * 4.0, py - dy * 4.0 - dx * 4.0)
+                .close();
+            f.path(&p, Color::rgb(0xFF, 0xE0, 0x60), 0.0)?;
+        }
+        f.clip_pop()?;
         Ok(())
     }
 
