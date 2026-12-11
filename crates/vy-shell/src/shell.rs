@@ -764,6 +764,8 @@ pub struct Shell {
     /// page has been told, which happens once the window holds it.
     lock: Option<TabId>,
     lock_told: bool,
+    /// The window is in full screen (SPEC-11.3.9), and only by the user.
+    fullscreen: bool,
     /// The locked mouse's movement not yet given to the page: at most one
     /// `POINTER_DELTA` a frame, with the sum (SPEC-E.2.3).
     lock_delta: (f32, f32),
@@ -922,6 +924,7 @@ impl Shell {
             buttons: 0,
             modifiers: 0,
             lock: None,
+            fullscreen: false,
             lock_told: false,
             lock_delta: (0.0, 0.0),
             escape_held: false,
@@ -1199,6 +1202,18 @@ impl Shell {
     /// The layout of the chrome as last drawn.
     pub fn layout(&self) -> &Layout {
         &self.layout
+    }
+
+    /// Whether the window is to be in full screen (SPEC-11.3.9).
+    pub fn fullscreen(&self) -> bool {
+        self.fullscreen
+    }
+
+    /// To full screen, or back: the user's F11 and button, never a page's
+    /// (SPEC-11.3.9).
+    pub fn toggle_fullscreen(&mut self) {
+        self.fullscreen = !self.fullscreen;
+        self.frame_dirty = true;
     }
 
     /// The active tab's font scale.
@@ -2862,6 +2877,20 @@ impl Shell {
                 },
             )
         });
+        // In full screen, with the mouse locked and nothing of the
+        // shell's open, the rows give way to the page (SPEC-11.3.9).
+        let bare = (self.fullscreen
+            && self.lock.is_some()
+            && self.panel.is_none()
+            && self.find.is_none()
+            && self.devtools.is_none()
+            && !self.address.focused()
+            && !self.close_again_shown()
+            && tab.is_some_and(|t| t.question().is_none()))
+        .then(|| {
+            let origin = tab.and_then(|t| t.origin.as_deref());
+            origin.map_or("en fil", |o| o.strip_prefix("vy://").unwrap_or(o))
+        });
         let view = View {
             width: self.width,
             height: self.height,
@@ -2896,6 +2925,8 @@ impl Shell {
             devtools: self.devtools.is_some(),
             account: account.as_deref(),
             panel: self.panel.as_ref().map(|p| p.form.is_some()),
+            fullscreen: self.fullscreen,
+            bare,
         };
         chrome::draw(&view, &mut self.chrome_text, &self.styles)
     }
@@ -3503,6 +3534,17 @@ impl Shell {
                 let x = (page.x * scale).round() as i64;
                 let y = ((page.bottom() - h) * scale).round() as i64;
                 blend(&mut self.frame, &r.image, x, y);
+            }
+        }
+        // In full screen with the rows given way: the line at the top,
+        // over the page and over everything (SPEC-11.3.9).
+        if let Some((r, line)) = &self.layout.bare {
+            let (dl, w, h) = chrome::draw_bare(&mut self.chrome_text, &self.styles, line);
+            let (bw, bh) = physical(w, h, scale);
+            if let Ok(res) = vy_render::render(&dl, bw, bh, scale, &mut self.chrome_text, &none) {
+                let x = (r.x * scale).round() as i64;
+                let y = (r.y * scale).round() as i64;
+                blend(&mut self.frame, &res.image, x, y);
             }
         }
         // Nothing was drawn in or over the page's area: the next frame
@@ -4907,6 +4949,10 @@ impl Shell {
             self.frame_dirty = true;
             return;
         }
+        if layout.fullscreen.contains(x, y) {
+            self.toggle_fullscreen();
+            return;
+        }
         // A question stands in this row and covers it (SPEC-G.2.5): a
         // click on it reaches its two answers and nothing that lies
         // under it.
@@ -5206,6 +5252,12 @@ impl Shell {
                 }
                 (hid::F5, _, _) => {
                     self.reload();
+                    return true;
+                }
+                (hid::F11, _, _) => {
+                    if !repeat {
+                        self.toggle_fullscreen();
+                    }
                     return true;
                 }
                 (hid::M, true, _) => {
@@ -6641,6 +6693,8 @@ pub mod hid {
     pub const EQUAL: i32 = 0x2E;
     /// F5.
     pub const F5: i32 = 0x3E;
+    /// F11.
+    pub const F11: i32 = 0x44;
     /// F12.
     pub const F12: i32 = 0x45;
     /// Home.

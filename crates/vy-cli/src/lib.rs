@@ -1845,6 +1845,8 @@ mod bench_tests;
 #[cfg(test)]
 mod budget_tests;
 #[cfg(test)]
+mod fullscreen_tests;
+#[cfg(test)]
 mod id_tests;
 #[cfg(test)]
 mod identity_tests;

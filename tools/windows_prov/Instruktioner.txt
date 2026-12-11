@@ -159,6 +159,10 @@ den. Ingenting lämnar datorn.
 - 4, 5 och 6 tar fram spränggranaten, bländgranaten och rökgranaten (köps
   i butiken), och vänster knapp kastar.
 - Plus och minus ändrar musens känslighet, som reglaget i menyn.
+- F11, eller knappen längst upp till höger i Vy (fyra hörn), ger helskärm.
+  Medan musen är låst syns då bara spelet och en rad överst som säger var
+  du är och att Escape släpper musen. Escape tar tillbaka Vys rader, och
+  där lämnar samma knapp (hörnen inåt) eller F11 helskärmen.
 
 LJUDET är det nya i det här provbygget, och det jag vill att du lyssnar på.
 Det hörs först när du har klickat i sidan. Börja med låg volym på datorn,
