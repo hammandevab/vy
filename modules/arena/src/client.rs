@@ -639,6 +639,15 @@ impl Client {
         self.map().ground()
     }
 
+    /// Whether the room takes a shot at its time `room`, as far as the
+    /// page can tell: in a round and in the seconds after one, until they
+    /// are over by the page's reckoning of the room's clock, and not only
+    /// once the room has said so (granskning 0072, fynd 5).
+    pub fn may_fight(&self, room: i64) -> bool {
+        self.world.may_fight()
+            && !(self.world.phase == Phase::RoundEnd && room >= self.world.phase_end)
+    }
+
     /// The player's own figure.
     pub fn me(&self) -> Option<&FigureView> {
         self.world.me()
@@ -1907,7 +1916,7 @@ impl Client {
     /// the shot at once, to where the line of the aim meets a solid.
     pub fn fire(&mut self, now: i64) -> bool {
         let room = self.room_now(now);
-        if !self.alive() || !self.world.may_fight() {
+        if !self.alive() || !self.may_fight(room) {
             self.pulled = false;
             return false;
         }
@@ -1963,7 +1972,7 @@ impl Client {
     /// The knife's heavy blow, when the knife is in hand and may strike.
     pub fn heavy(&mut self, now: i64) -> bool {
         let room = self.room_now(now);
-        if !self.alive() || !self.world.may_fight() || self.weapon() != weapons::KNIFE {
+        if !self.alive() || !self.may_fight(room) || self.weapon() != weapons::KNIFE {
             return false;
         }
         let w = weapons::pull(weapons::KNIFE, arena_rules::FORCE);

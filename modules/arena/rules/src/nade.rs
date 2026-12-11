@@ -11,7 +11,7 @@ use crate::geo::{isqrt, Ground, M};
 use crate::shot::{self, V};
 use crate::trig::{self, ONE};
 use crate::weapons;
-use crate::{bot, hap, Phase, State, SLOTS};
+use crate::{bot, hap, State, SLOTS};
 
 pub use crate::weapons::nade::*;
 
@@ -432,10 +432,11 @@ impl State {
             i64::from(n.p.2) + i64::from(M) / 4,
         );
         match n.kind {
-            // One that goes off when the round is decided harms nobody:
-            // the one who won it is not put out by what was thrown
-            // before, to begin the next round without weapons.
-            HE if self.phase != Phase::Play => {}
+            // One that goes off between rounds harms nobody. In the
+            // seconds after a round it harms as a shot then puts out
+            // (Arena 11: the owner wanted to fight on after a round is
+            // won; granskning 0072, fynd 4).
+            HE if !self.may_fight() => {}
             HE => {
                 let by = usize::from(n.by);
                 for j in 0..SLOTS {

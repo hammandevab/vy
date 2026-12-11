@@ -232,10 +232,12 @@ fn a_round_won_leaves_its_seconds_to_fire_strike_take_up_and_drop() {
     );
 }
 
-/// Within a round's freeze nobody fires: the seconds after a round are
-/// the round's, and the next one begins as ever.
+/// Within a freeze nobody fires: the seconds after a round are the
+/// round's, and the freeze before a round is not. (This is the match's
+/// first freeze; granskning 0072 holds the one after a round, from its
+/// first millisecond: `review_0072_the_freeze_after_a_round_holds_fire_from_its_first_millisecond`.)
 #[test]
-fn nobody_fires_in_the_freeze_after_a_round() {
+fn nobody_fires_in_a_freeze() {
     let mut s = State::new();
     s.open(3);
     let a = s.join(b"Ett").unwrap();

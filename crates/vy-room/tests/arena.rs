@@ -427,12 +427,12 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
 /// times between them; in four rooms, whose games take four courses.
 ///
 /// A game's course is chance, and on Byn the dearest call depends on it:
-/// over twelve rooms it cost 26 to 37 million fuel before Arena 11 and 28
-/// to 41 after (its windows let a ducked figure through, and the games
-/// went otherwise from there), half of them over a third of what a call
-/// may cost. Here the room of the first seed and three more, under half
-/// of it. (Written for one room under a third, which the first seed was
-/// before Arena 11: 26.9 million, and 33.9 after.)
+/// over twelve rooms it cost 26 to 37 million fuel before Arena 11, half
+/// of them over a third of what a call may cost, and 27 to 34 after (its
+/// windows let a ducked figure through, and a figure sliding along a wall
+/// is reckoned in long runs). Here the room of the first seed and three
+/// more, under half of it. (Written for one room under a third, which the
+/// first seed was before Arena 11: 26.9 million, and 33.9 after.)
 #[test]
 fn the_longest_a_page_can_stay_away_from_byn_is_caught_up_well_within_a_call_s_budget() {
     let limits = Limits::default();

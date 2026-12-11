@@ -1788,9 +1788,11 @@ fn review_0055_lay(s: &mut State, weapon: u8, p: (i32, i32, i32)) -> u16 {
 }
 
 /// `Input::Pick` from a page of one's own: nothing farther than the
-/// reach along the floor or up, nothing for one who is out, nothing once
-/// the round is decided, nothing for an id that does not lie; and a
-/// weapon two ask for in the same moment goes to one of them.
+/// reach along the floor or up, nothing for one who is out, nothing for
+/// an id that does not lie; and a weapon two ask for in the same moment
+/// goes to one of them. In the seconds after the round a weapon is taken
+/// and dropped as in it (Arena 11; written for nothing once the round is
+/// decided).
 #[test]
 fn review_0055_a_weapon_is_taken_only_by_one_who_stands_at_it_in_a_round() {
     use drops::{REACH, REACH_UP};

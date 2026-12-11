@@ -7763,7 +7763,15 @@ fn review_0066_each_game_asks_for_the_tune_the_player_is_due_and_no_other() {
         // The pause's tune is asked for when the answer that tells of
         // the pause comes within 0.8 s of its beginning: always with
         // answers 60 ms apart, now and then with answers 1.3 s apart.
-        assert!(buy >= if every == 60 { 8 } else { 1 }, "{heard:?}");
+        // (Now and then is not every game: a round decided here is
+        // decided at an answer, so every pause after one begins as far
+        // from the answers as the others, and in the last one standing
+        // with Arena 11's runs, whose games go otherwise, none of nine
+        // came within the 0.8 s. Whether one does is chance; that it is
+        // asked for when it does is the check above, at every answer.)
+        if every == 60 {
+            assert!(buy >= 8, "game {game}: {heard:?}");
+        }
         assert!(match_won >= 1, "game {game}: {heard:?}");
         assert_eq!(match_lost >= 1, !alone, "game {game}: {heard:?}");
     }
@@ -8796,11 +8804,11 @@ fn the_health_bar_shows_what_a_hit_took_and_lets_it_go() {
     t.room().fig[me].hp = shown;
     t.room().place(me, (0, 0), 0);
     t.frames(2);
-    let now_hp = t.page.client.world.me().unwrap().hp;
-    if now_hp == shown {
-        assert_eq!(bar(&t, light), None, "let go");
-        assert!(!red_edge(&t), "and the edges as they were");
-    }
+    // (In the ring's middle, where it harms nobody: what is checked is
+    // checked every time, granskning 0072.)
+    assert_eq!(t.page.client.world.me().unwrap().hp, shown);
+    assert_eq!(bar(&t, light), None, "let go");
+    assert!(!red_edge(&t), "and the edges as they were");
     // Low: the bar red, the edges glowing.
     t.room().fig[me].hp = 20;
     t.frames(30);
@@ -8845,7 +8853,6 @@ fn the_player_fires_after_the_round_is_won() {
 /// word is on its way. The page knows when the seconds end
 /// (`World::phase_end`) and its own reckoning of the room's clock.
 #[test]
-#[ignore = "granskning 0072, fynd 5: sidan skjuter efter att rummet har slutat ta skott efter rundan"]
 fn review_0072_the_page_fires_no_shot_the_room_will_not_take() {
     let mut t = alone_in_byn(W, H);
     let me = t.slot();

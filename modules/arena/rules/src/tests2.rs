@@ -608,11 +608,14 @@ fn lying(s: &mut State, kind: u8, by: usize, p: (i32, i32)) {
     };
 }
 
-/// A grenade that goes off when the round is decided harms nobody: the
-/// one who won the round is not put out by what was thrown before it
-/// ended, to begin the next without weapons (granskning 0052, fynd 9).
+/// A grenade that goes off when the round is decided harms as a shot
+/// then does, and the round stays the winner's. (Written for one that
+/// harms nobody, so that the one who won was not put out by what was
+/// thrown before and began the next round without weapons, granskning
+/// 0052, fynd 9; changed when the owner wanted to fight on in the seconds
+/// after a round, Arena 11, granskning 0072, fynd 4.)
 #[test]
-fn a_grenade_that_goes_off_after_the_round_harms_nobody() {
+fn a_grenade_that_goes_off_after_the_round_harms_as_a_shot_does() {
     let mut s = State::new();
     s.open(8);
     let setup = Setup {
@@ -631,14 +634,15 @@ fn a_grenade_that_goes_off_after_the_round_harms_nobody() {
     s.advance(s.t + 2);
     assert!(!s.fig[b].alive && s.fig[a].alive);
     assert_eq!((s.phase, s.winner), (Phase::RoundEnd, s.fig[a].team));
-    // Then one at the winner's own feet, thrown before: nothing.
+    // Then one at the winner's own feet: it harms, and the round is
+    // still the winner's.
     let p = s.fig[a].pos(s.t);
-    let (hp, armour) = (s.fig[a].hp, s.fig[a].armour);
+    let hp = s.fig[a].hp;
     lying(&mut s, nade::HE, a, p);
     s.advance(s.t + 2);
     assert!(s.nades.iter().all(|n| n.kind == nade::FREE), "it went off");
-    assert!(s.fig[a].alive);
-    assert_eq!((s.fig[a].hp, s.fig[a].armour), (hp, armour));
+    assert!(!s.fig[a].alive || s.fig[a].hp < hp);
+    assert_eq!((s.phase, s.winner), (Phase::RoundEnd, s.fig[a].team));
 }
 
 /// A round of the zone game goes on past its time while a zone is being

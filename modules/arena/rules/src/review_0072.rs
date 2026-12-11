@@ -711,7 +711,6 @@ fn review_0072_every_window_of_byn_is_jumped_through_ducking_from_either_side() 
 /// the client, the server quiet after the jump, as in the case
 /// `arena-1280x800@1-fonsterhopp`.)
 #[test]
-#[ignore = "granskning 0072, fynd 2: ett hopp som slår i taket mot en vägg räknas en millisekund i taget"]
 fn review_0072_a_jump_that_meets_a_roof_at_a_wall_is_reckoned_in_few_runs() {
     let (_, g) = byn();
     let mut worst = Vec::new();
@@ -753,7 +752,6 @@ fn review_0072_a_jump_that_meets_a_roof_at_a_wall_is_reckoned_in_few_runs() {
 /// straight at it; on the branch before it, at the same windows 1.2
 /// metres high, its costliest frame took 83 %.
 #[test]
-#[ignore = "granskning 0072, fynd 1: ett snett hopp mot Byns högre fönster räknas en millisekund i taget"]
 fn review_0072_a_jump_at_a_window_at_a_slant_is_reckoned_in_few_runs() {
     let (_, g) = byn();
     let all = ground_windows();
@@ -795,7 +793,6 @@ fn review_0072_a_jump_at_a_window_at_a_slant_is_reckoned_in_few_runs() {
 /// the page the same way there (two frames in a row over the budget, 118
 /// and 127 %, the server quiet for half a second; the same on main).
 #[test]
-#[ignore = "granskning 0072, fynd 3: snett uppför en trappa i Byns hus räknas en millisekund i taget"]
 fn review_0072_a_walk_up_a_stair_at_a_slant_is_reckoned_in_few_runs() {
     let (_, g) = byn();
     // The houses of Byn (`byn::BYN`): where they stand and how they are
@@ -1241,7 +1238,6 @@ fn review_0072_the_freeze_after_a_round_holds_fire_from_its_first_millisecond() 
 /// the round is decided harms nobody"), while a shot at the same moment
 /// puts out.
 #[test]
-#[ignore = "granskning 0072, fynd 4: en spränggranat efter rundan skadar ingen men är förbrukad"]
 fn review_0072_an_he_after_the_round_harms_as_a_shot_does() {
     let (mut s, me, _, foe) = won_by_the_time(15);
     s.fig[foe].nades = [1, 0, 0];
