@@ -132,6 +132,7 @@ fn ada(level: u8) -> Persona {
         service_key: [0x22; 32],
         issued: 1_800_000_000,
         expires: 1_800_086_400,
+        level: 1,
         origin: "vy://exempel.test".into(),
         yes: true,
     };
@@ -159,18 +160,25 @@ fn ada(level: u8) -> Persona {
 /// for the same case, and Intyg, the reference page, shows the level: the
 /// golden tree of `intyg-800x600@1-ja` holds "namn och lösenord", which a
 /// client that chose another level fails.
+///
+/// Rättat (byggagenten, `spec: bilaga G efter granskning 0076`): the
+/// sentence names the level, 1 when a case says none, and the case format
+/// has `level`. The test now holds that.
 #[test]
-fn review_0076_the_level_is_in_the_assertion_and_no_case_says_it() {
-    // The text and the case format say nothing of a level.
+fn review_0076_the_level_is_in_the_assertion_and_a_case_says_it() {
+    // The text and the case format name the level.
     let g_2_8 = sentence("SPEC-G.2.8");
-    assert!(g_2_8.contains("certifikatets tider, tjänstens värd och nyckel"));
-    assert!(!g_2_8.contains("nivå"), "{g_2_8}");
+    assert!(
+        g_2_8.contains("certifikatets tider och nivå, 1 när fallet inte anger någon"),
+        "{g_2_8}"
+    );
     let cases = fs::read_to_string(root().join("conformance/cases.toml")).unwrap();
-    let format = cases
+    let format: String = cases
         .lines()
-        .find(|l| l.starts_with("# `identity = {"))
-        .expect("the case format's identity line");
-    assert!(!format.contains("level"), "{format}");
+        .skip_while(|l| !l.starts_with("# `identity = {"))
+        .take_while(|l| l.starts_with('#'))
+        .collect();
+    assert!(format.contains("`level`"), "{format}");
 
     // The assertion has it: the same case at another level is other bytes.
     let one = ada(vy_id::level::PASSWORD);
@@ -215,7 +223,6 @@ fn review_0076_the_level_is_in_the_assertion_and_no_case_says_it() {
 /// the same pull request. Green once the site's ABIs have had their
 /// release in this tree, as after the `release: v0.7.0` commit.
 #[test]
-#[ignore = "granskning 0076, fynd 3: sajten räknar 1.4 som släppt, arbetsytan är 0.6.1"]
 fn review_0076_the_site_holds_only_what_a_release_in_this_tree_has() {
     let version = |text: &str| -> (u32, u32, u32) {
         let mut parts = text.split('.').map(|p| p.parse::<u32>().unwrap());
