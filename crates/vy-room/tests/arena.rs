@@ -470,7 +470,8 @@ fn the_longest_a_page_can_stay_away_from_byn_is_caught_up_well_within_a_call_s_b
 }
 
 /// The same on Bruket, in four rooms too: 22 to 29 million fuel over
-/// twelve rooms, 26 to 28 in these four, when it came.
+/// twelve rooms and 26 to 28 in these four when it came, 22 to 39 over
+/// forty (granskning 0074).
 #[test]
 fn the_longest_a_page_can_stay_away_from_bruket_is_caught_up_well_within_a_call_s_budget() {
     let limits = Limits::default();

@@ -108,12 +108,11 @@ pub mod ground {
 /// What a solid of `look` is to a foot or a shot; `None` for the floor of
 /// a map of `theme`, which is what the theme lays on it (`three.rs`):
 /// asphalt and cobbles, sand, and the grass of the village and the
-/// works. Under the boards or the roof of a house (`roofed`) the floor
-/// is boards.
-pub fn ground_of(solid: Option<u8>, theme: u8, roofed: bool) -> usize {
+/// works. (A house of Byn has a floor of boards of its own, Arena 13; a
+/// roof over the floor makes it no other, granskning 0074, fynd 2.)
+pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
     let Some(l) = solid else {
         return match theme {
-            _ if roofed => ground::WOOD,
             2 | 5 => ground::SAND,
             6 | 7 => ground::GRASS,
             _ => ground::HARD,
@@ -598,20 +597,17 @@ mod tests {
 
     /// A step sounds of what the foot is on: the village's grass, the
     /// boards of a house, a container's roof; the floor of a map is what
-    /// its theme lays on it.
+    /// its theme lays on it, under a roof as well.
     #[test]
     fn a_foot_comes_down_on_what_is_under_it() {
-        assert_eq!(ground_of(None, 6, false), ground::GRASS);
-        assert_eq!(ground_of(None, 6, true), ground::WOOD);
-        assert_eq!(ground_of(None, 2, false), ground::SAND);
-        assert_eq!(ground_of(None, 0, false), ground::HARD);
-        assert_eq!(ground_of(Some(look::FLOOR), 6, false), ground::WOOD);
-        assert_eq!(
-            ground_of(Some(look::CONTAINER_RED), 0, false),
-            ground::METAL
-        );
-        assert_eq!(ground_of(Some(look::ROOF), 6, false), ground::HARD);
-        assert_eq!(ground_of(Some(look::HAY), 6, true), ground::GRASS);
+        assert_eq!(ground_of(None, 6), ground::GRASS);
+        assert_eq!(ground_of(None, 7), ground::GRASS);
+        assert_eq!(ground_of(None, 2), ground::SAND);
+        assert_eq!(ground_of(None, 0), ground::HARD);
+        assert_eq!(ground_of(Some(look::FLOOR), 6), ground::WOOD);
+        assert_eq!(ground_of(Some(look::CONTAINER_RED), 0), ground::METAL);
+        assert_eq!(ground_of(Some(look::ROOF), 6), ground::HARD);
+        assert_eq!(ground_of(Some(look::HAY), 6), ground::GRASS);
     }
 
     /// Each weapon with a magazine has a reload heard from its beginning

@@ -1084,21 +1084,14 @@ impl Client {
             Struck::Floor => None,
             Struck::Solid(l) => Some(l),
         };
-        let narrow = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        let g = self.ground_at((narrow(end.0), narrow(end.1)), narrow(end.2), solid);
+        let g = self.ground_of(solid);
         self.cue(crate::sound::cue::IMPACT + g, Some(at), 0.7);
     }
 
-    /// What `solid` (or the floor, `None`) at `q` and the height `z` is
-    /// to a foot or a shot ([`crate::sound::ground_of`]): the floor of a
-    /// house under its boards or roof is boards.
-    fn ground_at(&self, q: P, z: i32, solid: Option<u8>) -> usize {
-        let roofed = solid.is_none()
-            && matches!(
-                self.ground().above(q, z + arena_rules::geo::STAND),
-                Some(maps::look::FLOOR | maps::look::ROOF)
-            );
-        crate::sound::ground_of(solid, self.map().theme, roofed)
+    /// What `solid` (or the map's floor, `None`) is to a foot or a shot
+    /// ([`crate::sound::ground_of`]).
+    fn ground_of(&self, solid: Option<u8>) -> usize {
+        crate::sound::ground_of(solid, self.map().theme)
     }
 
     /// A bullet from `from` to `to` that passes the player's ear near
@@ -1209,7 +1202,9 @@ impl Client {
                             let end = (i64::from(h.at.0), i64::from(h.at.1), i64::from(h.at.2));
                             self.impact(end, at);
                         }
-                        if wid != weapons::KNIFE {
+                        // (Not one that hit the player: it is felt, not
+                        // heard going past, granskning 0074, fynd 3.)
+                        if wid != weapons::KNIFE && h.b != self.you {
                             self.whiz(from, at, room);
                         }
                         self.plan_cycle(usize::from(h.a), wid, now, 0.8);
@@ -1726,7 +1721,7 @@ impl Client {
             let p = self.drawn(i, room);
             let (at, gain) = if i == me { (None, 0.5) } else { (Some(p), 1.0) };
             let b = &bodies[i];
-            let under = self.ground_at(b.p, b.z, self.ground().underfoot(b.p, b.z));
+            let under = self.ground_of(self.ground().underfoot(b.p, b.z));
             if step.is_some() {
                 self.cue(crate::sound::cue::STEP + under, at, gain);
             }

@@ -42,7 +42,8 @@ const WALL_FAR: i32 = 88 * M / 10;
 /// through it and lands in the room behind it; one that jumps and does
 /// not duck stays outside. A ducked figure is 1.25 metres tall and the
 /// window 1.3 (`byn::window`): it comes down on the sill, crosses it and
-/// drops to the floor inside.
+/// drops to the floor inside (of boards, a twentieth of a metre up, since
+/// Arena 13).
 #[test]
 fn a_jump_that_ducks_goes_through_a_window_of_byn() {
     let (_, g) = byn();
@@ -59,7 +60,7 @@ fn a_jump_that_ducks_goes_through_a_window_of_byn() {
     };
     let ducked = go(true);
     assert!(
-        ducked.p.1 > WALL_FAR + geo::FIGURE && !ducked.air && ducked.z == 0,
+        ducked.p.1 > WALL_FAR + geo::FIGURE && !ducked.air && ducked.z == geo::M / 20,
         "through, on the floor inside: {ducked:?}"
     );
     let plain = go(false);

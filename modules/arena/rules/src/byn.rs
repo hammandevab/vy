@@ -374,7 +374,9 @@ impl Free {
             // Rails about the stair, up there.
             .ob(a, 31, -8, 32, 40, 60, 80, WOOD)
             .ob(a, 32, -9, 42, -8, 60, 80, WOOD)
-            // A table in a corner of the room below.
+            // A floor of boards, a hand high, and a table in a corner of
+            // the room below.
+            .ob(a, -42, -52, 42, 52, 0, 1, FLOOR)
             .ob(a, -42, 22, -30, 34, 0, 15, WOOD)
             // The first floor.
             .wall_x(
@@ -406,18 +408,18 @@ impl Free {
             // table in it, the foot and the head of the stair, the room
             // above.
             .mark(a, 0, -72, 0)
-            .mark(a, 0, -40, 0)
-            .mark(a, -15, 0, 0)
-            .mark(a, 0, 40, 0)
-            .mark(a, -24, 28, 0)
-            .mark(a, 37, -16, 0)
+            .mark(a, 0, -40, 1)
+            .mark(a, -15, 0, 1)
+            .mark(a, 0, 40, 1)
+            .mark(a, -24, 28, 1)
+            .mark(a, 37, -16, 1)
             .mark(a, 37, 47, 60)
             .mark(a, 25, 46, 60)
             .mark(a, -10, 0, 60)
             .mark(a, -28, -42, 60)
             .mark(a, 0, 42, 60)
             .cache(a, -36, 28, 15, false)
-            .cache(a, 25, -40, 0, false)
+            .cache(a, 25, -40, 1, false)
             .cache(a, -30, 40, 60, false)
             .cache(a, 20, -42, 60, true)
     }
@@ -439,15 +441,16 @@ impl Free {
         .wall_y(a, -37, 37, -35, -32, 0, 56, &[window(-6, 0)], w)
         .wall_y(a, -37, 37, 32, 35, 0, 56, &[window(-6, 0)], w)
         .ob(a, -35, -40, 35, 40, 56, 60, ROOF)
+        .ob(a, -32, -37, 32, 37, 0, 1, FLOOR)
         .ob(a, -32, 27, -22, 37, 0, 16, CRATE)
         .mark(a, 0, -56, 0)
-        .mark(a, 0, -25, 0)
-        .mark(a, 5, 10, 0)
+        .mark(a, 0, -25, 1)
+        .mark(a, 5, 10, 1)
         // By the crate, so that the place of the ways nearest what lies
         // on it is inside and not behind the wall.
-        .mark(a, -18, 18, 0)
+        .mark(a, -18, 18, 1)
         .cache(a, -27, 32, 16, false)
-        .cache(a, 18, 18, 0, false)
+        .cache(a, 18, 18, 1, false)
     }
 
     /// A bell tower, 6 by 8 metres, of three floors and a lookout nine
@@ -460,6 +463,7 @@ impl Free {
             .wall_y(a, -37, 37, -30, -27, 0, 56, &[(-4, 4, 26, 42)], w)
             .wall_y(a, -37, 37, 27, 30, 0, 56, &[window(-6, 0)], w)
             .stair(a, 2, 37, -27, -17, 0, 12, WOOD)
+            .ob(a, -27, -37, 27, 37, 0, 1, FLOOR)
             // The first floor, open over the stair.
             .ob(a, -30, -40, -27, 40, 56, 60, FLOOR)
             .ob(a, -17, -40, 30, 40, 56, 60, FLOOR)
@@ -499,8 +503,8 @@ impl Free {
             .ob(a, 24, 34, 30, 40, 202, 240, w)
             .ob(a, -30, -40, 30, 40, 240, 244, ROOF)
             .mark(a, 0, -56, 0)
-            .mark(a, 0, -26, 0)
-            .mark(a, -22, -31, 0)
+            .mark(a, 0, -26, 1)
+            .mark(a, -22, -31, 1)
             .mark(a, -22, 32, 60)
             .mark(a, -10, 32, 60)
             .mark(a, 5, 0, 60)
@@ -570,19 +574,20 @@ impl Free {
             .wall_y(a, -107, 107, -80, -77, 0, 100, &[(-30, 0, 60, 80)], w)
             .wall_y(a, -107, 107, 77, 80, 0, 100, &[DOOR], w)
             .ob(a, -80, -110, 80, 110, 100, 104, METAL)
+            .ob(a, -77, -107, 77, 107, 0, 1, CONCRETE)
             .ob(a, -77, 47, -52, 107, 0, 52, CONTAINER_RED)
             .ob(a, 52, -107, 77, -47, 0, 52, CONTAINER_BLUE)
             .ob(a, -52, 47, -40, 59, 0, 26, CRATE)
             .ob(a, -20, 20, -8, 32, 0, 24, CRATE)
             .mark(a, 0, -125, 0)
-            .mark(a, 0, -88, 0)
-            .mark(a, 0, 0, 0)
+            .mark(a, 0, -88, 1)
+            .mark(a, 0, 0, 1)
             .mark(a, 95, 0, 0)
-            .mark(a, 62, 0, 0)
-            .mark(a, 0, 80, 0)
-            .cache(a, -30, -60, 0, false)
-            .cache(a, 30, 60, 0, false)
-            .cache(a, -40, 75, 0, true)
+            .mark(a, 62, 0, 1)
+            .mark(a, 0, 80, 1)
+            .cache(a, -30, -60, 1, false)
+            .cache(a, 30, 60, 1, false)
+            .cache(a, -40, 75, 1, true)
     }
 
     /// A rock to climb, 14 by 10 metres: a shelf a metre and a half up
@@ -641,6 +646,9 @@ impl Free {
             .mark(a, 0, -20, 1)
             .mark(a, 0, 40, 1)
             .mark(a, -42, -8, 1)
+            // By the weapon at the wall with the door, so that the place
+            // of the ways nearest it is inside (granskning 0074, fynd 1).
+            .mark(a, -30, -84, 1)
             .mark(a, -42, 66, 60)
             .mark(a, 0, 80, 60)
             .mark(a, 35, 80, 60)

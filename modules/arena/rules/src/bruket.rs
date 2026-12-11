@@ -81,7 +81,9 @@ impl Free {
             .mark(a, 87, 20, 60)
             .mark(a, 87, 90, 60)
             .mark(a, 87, 128, 60)
-            .cache(a, 35, -80, 15, false)
+            // (At the foot of the crates and not on them: no bot jumps,
+            // granskning 0074, fynd 1.)
+            .cache(a, 35, -55, 1, false)
             .cache(a, -80, 60, 1, false)
             .cache(a, 87, 110, 60, true)
     }
@@ -106,7 +108,7 @@ pub const BRUKET: Free = Free::new()
     .b(-720, -740, 720, -720, 70, CONCRETE)
     .b(-720, 720, 720, 740, 70, CONCRETE)
     // The street up from the works to the square, on to the north, and
-    // the workers' street; the square itself is gravel, as the works'
+    // the workers' street; the square itself is grass, as the works'
     // yard is.
     .b(-30, -200, 30, -100, 1, PAVING)
     .b(-30, 100, 30, 720, 1, PAVING)

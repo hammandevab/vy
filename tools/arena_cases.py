@@ -45,9 +45,10 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # servern (docs/multiplayer/README.md), ritat genom 3D-lagret (ABI 1.1) och styrt med låst mus (ABI 1.2,
 # SPEC bilaga E). Sidan börjar i sin startmeny och ber om ett rum först när spelaren väljer det; Enter i
 # menyn är "Spela nu". Under tiden räknar den fram sina modeller, en per frame: när den bana den börjar
-# på går att rita (50 frames) kan den be sin server om rummet. Sedan gör den sina ljud, ett per frame
-# (35 frames, ABI 1.3, SPEC bilaga F; headless spelas ingenting), sin musik, lite per frame och inte
-# under en runda (200 frames), och de andra banornas modeller; servern bestämmer allt.
+# på går att rita (50 frames) kan den be sin server om rummet. Sedan avkodar den sina inspelade ljud, lite
+# per frame, och lämnar dem till klienten en tagning i taget (ABI 1.3, SPEC bilaga F; headless spelas
+# ingenting), sin musik på samma sätt och inte under en runda, och de andra banornas modeller; servern
+# bestämmer allt.
 # Headless finns ingen server: utan inspelade svar nekas fetch_begin och sidan säger det; med dem svarar
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
 #   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [crowd] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
