@@ -43,6 +43,17 @@ pub const LISTED: u8 = 0x80;
 /// The most rooms one count asks about ([`Rooms::count`]).
 pub const MAX_COUNT: usize = 32;
 
+/// The most rooms one list tells of ([`Rooms::list`]), and the most
+/// bytes a module may say of a room in it ([`INFO`]).
+pub const MAX_LIST: usize = 64;
+pub const MAX_INFO: usize = 32;
+
+/// An export a room module may have besides [`EXPORTS`]: what the room
+/// is now, in the game's own bytes, for the page's list of rooms
+/// ([`Rooms::list`]): `room_info(now) -> ptr << 32 | len`, at most
+/// [`MAX_INFO`] bytes. A module without it is listed with nothing said.
+pub const INFO: (&str, &[ValType], &[ValType]) = ("room_info", &[ValType::I64], &[ValType::I64]);
+
 /// The exports of a room module, with their WebAssembly types.
 pub const EXPORTS: [(&str, &[ValType], &[ValType]); 6] = [
     ("room_abi", &[], &[ValType::I32]),
@@ -175,7 +186,8 @@ fn engine() -> Result<Engine, NotARoomModule> {
 }
 
 /// Check that `module` is a room module by its shape: no imports, the six
-/// functions with their types and the memory, and no other export.
+/// functions with their types and the memory, perhaps [`INFO`], and no
+/// other export.
 fn check_shape(module: &Module) -> Result<(), NotARoomModule> {
     let bad = |why: String| Err(NotARoomModule(why));
     if let Some(import) = module.imports().next() {
@@ -191,13 +203,19 @@ fn check_shape(module: &Module) -> Result<(), NotARoomModule> {
         match export.ty() {
             ExternType::Memory(_) if export.name() == "memory" => memory = true,
             ExternType::Func(ty) => {
-                let Some(i) = EXPORTS.iter().position(|e| e.0 == export.name()) else {
-                    return bad(format!("it exports the function {}", export.name()));
-                };
                 let same = |have: &mut dyn Iterator<Item = ValType>, want: &[ValType]| {
                     let have: Vec<ValType> = have.collect();
                     have.len() == want.len()
                         && have.iter().zip(want).all(|(a, b)| ValType::eq(a, b))
+                };
+                if export.name() == INFO.0 {
+                    if !same(&mut ty.params(), INFO.1) || !same(&mut ty.results(), INFO.2) {
+                        return bad(format!("{} has the wrong type", export.name()));
+                    }
+                    continue;
+                }
+                let Some(i) = EXPORTS.iter().position(|e| e.0 == export.name()) else {
+                    return bad(format!("it exports the function {}", export.name()));
                 };
                 if !same(&mut ty.params(), EXPORTS[i].1) || !same(&mut ty.results(), EXPORTS[i].2) {
                     return bad(format!("{} has the wrong type", export.name()));
@@ -224,6 +242,7 @@ struct Machine {
     join: TypedFunc<(i64, i32, i32), i32>,
     leave: TypedFunc<(i64, i32), ()>,
     sync: TypedFunc<(i64, i32, i32, i32), i64>,
+    info: Option<TypedFunc<i64, i64>>,
     fuel: u64,
     /// The most fuel any call of any room has used.
     peak: Arc<AtomicU64>,
@@ -275,6 +294,7 @@ impl Machine {
             sync: instance
                 .get_typed_func(&mut store, "room_sync")
                 .map_err(err)?,
+            info: instance.get_typed_func(&mut store, INFO.0).ok(),
             store,
             memory,
             fuel: limits.fuel,
@@ -377,6 +397,30 @@ impl Machine {
             .read(&self.store, ptr, &mut view)
             .map_err(|_| format!("room_sync points outside the memory ({ptr}, {len})"))?;
         Ok(Some(view))
+    }
+}
+
+impl Machine {
+    /// What the module says the room is now, for the list of rooms:
+    /// nothing from a module without [`INFO`].
+    fn info(&mut self, now: i64) -> Result<Vec<u8>, String> {
+        let Some(info) = self.info.clone() else {
+            return Ok(Vec::new());
+        };
+        self.refuel()?;
+        let at = info
+            .call(&mut self.store, now)
+            .map_err(|e| format!("room_info: {e:#}"))?;
+        self.spent();
+        let (ptr, len) = ((at >> 32) as u32 as usize, at as u32 as usize);
+        if len > MAX_INFO {
+            return Err(format!("room_info answers {len} bytes; at most {MAX_INFO}"));
+        }
+        let mut said = vec![0; len];
+        self.memory
+            .read(&self.store, ptr, &mut said)
+            .map_err(|_| format!("room_info points outside the memory ({ptr}, {len})"))?;
+        Ok(said)
     }
 }
 
@@ -863,6 +907,53 @@ impl Rooms {
         }
         if !rest.is_empty() {
             return Err(Refusal::Malformed);
+        }
+        Ok(answer)
+    }
+
+    /// The rooms of `page` that [`Rooms::count`] tells of, at most
+    /// [`MAX_LIST`]: how many there are, then for each its code's length
+    /// and code, how many players it has, and what its module says of it
+    /// ([`INFO`]): that many bytes after their number. The body is empty.
+    /// A room whose module fails to say is closed, as on any call.
+    pub fn list(&mut self, now: u64, page: &str, body: &[u8]) -> Result<Vec<u8>, Refusal> {
+        if !self.has(page) {
+            return Err(Refusal::NoRooms);
+        }
+        if !body.is_empty() {
+            return Err(Refusal::Malformed);
+        }
+        self.sweep(now);
+        let shown: Vec<usize> = (0..self.rooms.len())
+            .filter(|&k| {
+                let r = &self.rooms[k];
+                r.page == page && (r.listed || r.public)
+            })
+            .take(MAX_LIST)
+            .collect();
+        let mut answer = vec![0u8];
+        let mut broken = Vec::new();
+        for k in shown {
+            let room = &mut self.rooms[k];
+            let clock = room.clock(now);
+            let said = match room.machine.info(clock) {
+                Ok(said) => said,
+                Err(why) => {
+                    broken.push((room.id, why));
+                    continue;
+                }
+            };
+            answer[0] += 1;
+            answer.push(room.code.len() as u8);
+            answer.extend_from_slice(room.code.as_bytes());
+            answer.push(room.players.len().min(255) as u8);
+            answer.push(said.len() as u8);
+            answer.extend_from_slice(&said);
+        }
+        for (id, why) in broken {
+            if let Some(index) = self.rooms.iter().position(|r| r.id == id) {
+                self.close_broken(index, &why);
+            }
         }
         Ok(answer)
     }

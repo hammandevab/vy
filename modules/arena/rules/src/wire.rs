@@ -675,6 +675,66 @@ fn phase_of(b: u8) -> Option<Phase> {
     })
 }
 
+/// What a room is now, for the list of rooms a server gives a page
+/// (`room_info`, docs/multiplayer/README.md): its first byte
+/// [`INFO_VERSION`], then the game, the map, the phase, the round, the
+/// two teams' rounds won, and how many figures are in it, how many of
+/// them are bots and how many stand. [`INFO_BYTES`] in all.
+pub const INFO_VERSION: u8 = 1;
+pub const INFO_BYTES: usize = 10;
+
+/// A room as [`write_info`] says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Info {
+    pub mode: u8,
+    pub map: u8,
+    pub phase: u8,
+    pub round: u8,
+    pub score: [u8; 2],
+    pub figures: u8,
+    pub bots: u8,
+    pub standing: u8,
+}
+
+pub fn write_info(s: &State, out: &mut [u8; INFO_BYTES]) {
+    let present = s.fig.iter().filter(|f| f.present);
+    let (mut figures, mut bots, mut standing) = (0u8, 0u8, 0u8);
+    for f in present {
+        figures += 1;
+        bots += u8::from(f.bot);
+        standing += u8::from(f.alive);
+    }
+    *out = [
+        INFO_VERSION,
+        s.setup.mode,
+        s.map,
+        s.phase as u8,
+        s.round,
+        s.score[0],
+        s.score[1],
+        figures,
+        bots,
+        standing,
+    ];
+}
+
+/// What [`write_info`] wrote; none for another version or length.
+pub fn read_info(b: &[u8]) -> Option<Info> {
+    if b.len() != INFO_BYTES || b[0] != INFO_VERSION {
+        return None;
+    }
+    Some(Info {
+        mode: b[1],
+        map: b[2],
+        phase: b[3],
+        round: b[4],
+        score: [b[5], b[6]],
+        figures: b[7],
+        bots: b[8],
+        standing: b[9],
+    })
+}
+
 /// Write the answer for the player at `you` ([`NOBODY`] for none), whose
 /// last input the room has taken is `ack`. The count of bytes written;
 /// `out` holds [`MAX_VIEW`].

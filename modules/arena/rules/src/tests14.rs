@@ -120,3 +120,22 @@ fn the_wire_carries_the_fires_and_the_fourth_grenade() {
     assert!(w.fires.iter().any(|f| f == fire));
     assert_eq!(w.mine.nades[usize::from(nade::FIRE)], 1);
 }
+
+/// What a room is, for the server's list of rooms: written and read back
+/// as it is; anything else is not read.
+#[test]
+fn a_room_says_what_it_is_for_the_list() {
+    let (s, _, _) = two();
+    let mut b = [0u8; wire::INFO_BYTES];
+    wire::write_info(&s, &mut b);
+    let info = wire::read_info(&b).unwrap();
+    assert_eq!(
+        (info.mode, info.map, info.phase, info.round),
+        (s.setup.mode, s.map, s.phase as u8, s.round)
+    );
+    assert_eq!((info.figures, info.bots, info.standing), (2, 0, 2));
+    assert_eq!(wire::read_info(&b[..9]), None);
+    let mut other = b;
+    other[0] = 2;
+    assert_eq!(wire::read_info(&other), None);
+}

@@ -81,7 +81,7 @@ också under `up.railway.app`, eftersom ingen sida kunde nå den därifrån.
 ## Regelmodulen
 
 En regelmodul är WebAssembly core utan importer, med minnet exporterat som `memory` och de här
-funktionerna, och inga andra. `now` är millisekunder sedan rummet öppnades, och varje anrop har
+funktionerna, och inga andra; den sista får saknas. `now` är millisekunder sedan rummet öppnades, och varje anrop har
 ett `now` som inte är mindre än det förra.
 
 | Export | Betydelse |
@@ -92,6 +92,7 @@ ett `now` som inte är mindre än det förra.
 | `room_join(now: i64, ptr: i32, len: i32) -> i32` | en spelare kommer in; svaret är spelarens plats (0–255) eller negativt när rummet är fullt |
 | `room_leave(now: i64, slot: i32)` | spelaren på platsen lämnar |
 | `room_sync(now: i64, slot: i32, ptr: i32, len: i32) -> i64` | spelarens fråga (dess byte är spelets egna); svaret är `ptr << 32 \| len` till det spelaren ska få |
+| `room_info(now: i64) -> i64` | får saknas: vad rummet är nu, i spelets egna byte, för listan av rum (`list`); svaret är `ptr << 32 \| len`, högst 32 byte (`vy_room::MAX_INFO`). Arena räknar inte rummet vidare för den, så en lista kostar nästan inget |
 
 Utan importer kan modulen inte nå klocka, slump, nät, disk eller någon annan sida. Allt den vet
 kommer genom anropen. Samma följd av anrop ger därför samma svar, byte för byte, på vilken server
@@ -100,7 +101,7 @@ håller Arenas modul, körd av värden, mot reglerna körda direkt.
 
 ## Protokollet mellan sida och server
 
-Fyra anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
+Fem anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 
 | Väg | Kropp | Svar |
 | --- | --- | --- |
@@ -108,8 +109,9 @@ Fyra anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 | `sync` | biljett och spelets fråga | spelets svar |
 | `leave` | biljett | tomt |
 | `count` | antalet rumskoder (högst 32), och för varje dess längd och koden | en byte per kod: hur många spelare rummet har, 0 för en kod inget rum har |
+| `list` | tom | antalet rum (högst 64, `vy_room::MAX_LIST`), och för varje rumskodens längd och koden, hur många spelare det har, och längden och byten av det `room_info` säger om det (inget när modulen saknar den) |
 
-`count` räknar bara rum som får räknas: ett rum vars första spelare satte biten `0x80` i kodens
+`count` räknar bara rum som får räknas, och `list` tar bara upp dem: ett rum vars första spelare satte biten `0x80` i kodens
 längd, och de rum servern ger den som ber om vilket som helst. En sida sätter biten för de rum den
 öppnar för vem som helst, och nämner dem för att visa var folk spelar. Ett eget rum bakom en kod får
 aldrig biten och syns inte, inte heller för den som nämner varje kod (granskning 0064, fynd 1); att

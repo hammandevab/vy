@@ -771,3 +771,33 @@ fn the_workflows_expect_the_wire_s_version() {
         assert!(text.contains(&said), "{name} does not say {said}");
     }
 }
+
+/// The server's list of rooms tells what Arena's module says of each
+/// (`room_info`): the game, the map, how many figures and bots; without
+/// reckoning the room on (a list costs a room next to nothing).
+#[test]
+fn the_list_tells_what_each_arena_room_plays() {
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let setup = Setup {
+        mode: mode::LAST,
+        map: arena_rules::maps::first_for(mode::LAST),
+        bots: 2,
+        fill: true,
+        takeover: false,
+    };
+    let mut body = join_with(b"SIST1", setup, false, b"Ada");
+    body[0] |= vy_room::LISTED;
+    rooms.join(0, "arena", &body).unwrap();
+    let before = rooms.census().peak_fuel;
+    let list = rooms.list(1_000, "arena", &[]).unwrap();
+    assert_eq!(rooms.census().peak_fuel, before, "nothing reckoned");
+    assert_eq!(list[0], 1);
+    let n = usize::from(list[1]);
+    assert_eq!(&list[2..2 + n], b"SIST1");
+    assert_eq!(list[2 + n], 1, "one player");
+    let m = usize::from(list[3 + n]);
+    let info = wire::read_info(&list[4 + n..4 + n + m]).unwrap();
+    assert_eq!((info.mode, info.map), (mode::LAST, setup.map));
+    assert_eq!((info.figures, info.bots), (10, 9));
+}

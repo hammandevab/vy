@@ -146,6 +146,14 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
    högst två matcher i rad och sedan en i sekunden; ett byte som kommer tätare väntar, en omstart
    tas inte (granskning 0064, fynd 2).
 
+   Listan av rum (`list`, Arena 14) tar bara upp de rum `count` räknar: de en sida öppnar för vem
+   som helst. Ett eget rum bakom en kod syns aldrig där. Den säger högst 64 rum, och om varje vad
+   modulens `room_info` säger, högst 32 byte. `room_info` körs med samma bränsle och minne som
+   varje annat anrop, och en modul som svarar längre, pekar utanför sitt minne eller faller får
+   sitt rum stängt som annars. En lista kostar som mest 64 sådana anrop, och Arenas modul räknar
+   inte rummet vidare för den: den som ber om listan om och om igen kostar servern ungefär vad den
+   som ber om `count` gör.
+
 ## Test som bevisar begränsningen
 
 | Hot | Test |
@@ -172,7 +180,8 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 | 6 kroppen | `no_answer_is_longer_than_its_buffer_and_no_bytes_break_the_reader`, `a_question_is_read_as_it_was_written` |
 | 6 en kropp längre än modulen tar emot | `a_question_longer_than_the_module_takes_is_refused_and_the_room_stands` (vy-room), `nothing_a_player_sends_closes_an_arena_room` (`tests/arena.rs`) |
 | 8 samma svar | `the_same_requests_give_the_same_answers`, `the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes` |
-| 9 egna rum syns inte | `review_0064_a_count_does_not_find_a_room_of_one_s_own`, `a_count_tells_how_many_play_in_the_rooms_one_names` (vy-room) |
+| 9 egna rum syns inte | `review_0064_a_count_does_not_find_a_room_of_one_s_own`, `a_count_tells_how_many_play_in_the_rooms_one_names`, `a_list_tells_of_the_rooms_for_anyone_and_what_their_modules_say` (vy-room) |
+| 9 listan: för mycket sagt, fel typ, och vad den kostar | `a_room_whose_module_says_too_much_in_a_list_is_closed` (vy-room), `the_list_tells_what_each_arena_room_plays` (`tests/arena.rs`) |
 | 9 nya matcher | `review_0064_a_question_full_of_restarts_does_not_close_the_room`, `review_0064_a_second_of_a_host_s_restarts_holds_the_server_a_tenth_of_it_at_most`, `review_0064_a_question_full_of_setups_in_turn_does_not_close_the_room` (`tests/arena.rs`) |
 
 ## Vad som inte är prövat
