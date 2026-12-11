@@ -166,13 +166,22 @@ den. Ingenting lämnar datorn.
 
 NYTT i det här provbygget:
 
+- Menyn är ny: en list till vänster med flikarna Spela, Eget rum,
+  Inställningar och Tangenter. Under Spela står en lista över rummen på
+  servern med spel, bana, runda och hur många som spelar. Klicka på ett
+  rum och tryck "Gå med", eller klicka två gånger. Ett eget rum syns i
+  listan bara om du kryssar i "Visa rummet i listan".
+- Napalm: en fjärde granat för $ 800 (tangent 7). Den brinner i sju
+  sekunder med blå och orange eld och skadar den som står i den, och mer
+  den som stod nära när den slog ut.
+- Händerna håller runt greppet, med rundade fingrar, och den andra handen
+  under handskyddet. Vapnen har fler detaljer.
+- Köpmenyn visar vapnets riktiga 3D-modell, som vrider sig sakta.
 - Ljudet är omgjort: ett skott är smällen och luften närmast, och byns eko
   hörs en gång när salvan är slut i stället för efter varje skott. Stegen
   har inga korta reflexer längre, och alla ljud är i 48 kHz.
-- Händerna håller vapnet rätt: den högra handen är en högerhand, högt på
-  greppet med fingrarna runt framsidan.
-- Hjulet på musen kan ställas in i menyn under tangenterna ("Hjul upp",
-  "Hjul ner"). Utan inställning byter det vapen som förut.
+- Hjulet på musen kan ställas in under Tangenter ("Hjul upp", "Hjul ner").
+  Utan inställning byter det vapen som förut.
 - Kartan i hörnet finns i alla spel. I lagens spel står laget på den, och
   en motståndare som någon i laget ser syns en stund.
 
