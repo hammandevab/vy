@@ -63,6 +63,8 @@ mod sound;
 mod three;
 
 #[cfg(test)]
+mod review_0074;
+#[cfg(test)]
 mod tests;
 
 use alloc::format;
