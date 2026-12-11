@@ -139,3 +139,43 @@ fn a_room_says_what_it_is_for_the_list() {
     other[0] = 2;
     assert_eq!(wire::read_info(&other), None);
 }
+
+/// The owner (Arena 14's test build): napalm could not be bought. The
+/// price was there and the shop showed it, but the rules sold only the
+/// items up to the smoke grenade's. Every grenade is bought as the
+/// player buys it, with its price, once.
+#[test]
+fn every_grenade_is_bought_napalm_too() {
+    use crate::weapons::{gear, nade as kinds};
+    use crate::Input;
+    let mut s = State::new();
+    s.open(8);
+    let me = s.join(b"Ett").unwrap();
+    assert_eq!(s.phase, crate::Phase::Freeze, "in the time to buy");
+    for kind in 0..kinds::KINDS as u8 {
+        s.fig[me].money = 1_000;
+        s.input(
+            me,
+            Input::Buy {
+                seq: u16::from(kind) * 2 + 1,
+                item: gear::NADE + kind,
+            },
+        );
+        assert_eq!(s.fig[me].nades[usize::from(kind)], 1, "kind {kind}");
+        assert_eq!(
+            s.fig[me].money,
+            1_000 - kinds::PRICE[usize::from(kind)],
+            "kind {kind}"
+        );
+        // Once: a second is not bought.
+        s.input(
+            me,
+            Input::Buy {
+                seq: u16::from(kind) * 2 + 2,
+                item: gear::NADE + kind,
+            },
+        );
+        assert_eq!(s.fig[me].money, 1_000 - kinds::PRICE[usize::from(kind)]);
+    }
+    assert_eq!(gear::LAST_NADE, gear::NADE + kinds::FIRE);
+}
