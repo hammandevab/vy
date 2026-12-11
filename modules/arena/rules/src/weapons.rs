@@ -97,6 +97,8 @@ pub mod gear {
     pub const HELMET_PRICE: u16 = 350;
     /// The grenades (`nade::HE`, `FLASH`, `SMOKE` and `FIRE` from here).
     pub const NADE: u8 = 110;
+    /// The last grenade's item: napalm (`nade::FIRE`).
+    pub const LAST_NADE: u8 = NADE + super::nade::KINDS as u8 - 1;
 }
 
 /// The grenades: what each is, what it costs, and the number a figure

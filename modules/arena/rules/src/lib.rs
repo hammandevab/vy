@@ -2977,7 +2977,7 @@ impl State {
                 };
                 (have != item).then_some(w.price)
             }
-            gear::NADE..=112 => {
+            gear::NADE..=gear::LAST_NADE => {
                 let k = usize::from(item - gear::NADE);
                 (f.nades[k] == 0).then_some(nade::PRICE[k])
             }
@@ -3004,7 +3004,7 @@ impl State {
                 f.armour = FULL;
                 f.helmet = true;
             }
-            gear::NADE..=112 => f.nades[usize::from(item - gear::NADE)] = 1,
+            gear::NADE..=gear::LAST_NADE => f.nades[usize::from(item - gear::NADE)] = 1,
             gear::BLADE..=gear::LAST_BLADE => f.blade = item - gear::BLADE,
             _ => {
                 let w = weapons::get(item);
