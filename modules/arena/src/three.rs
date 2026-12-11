@@ -11,8 +11,8 @@
 
 use crate::client::{Client, Tracer, TEAMS};
 use crate::math::{
-    add, at, cos, dot, facing, mul, scale, shift, sin, sized, sub, turn_x, turn_y, turn_z, turned,
-    unit, M34, V3,
+    add, at, cos, cross, dot, facing, mul, scale, shift, sin, sized, sub, turn_x, turn_y, turn_z,
+    turned, unit, M34, V3,
 };
 use crate::models::{self, part, Lay};
 use crate::rig::{self, Hold, Stance};
@@ -1818,7 +1818,10 @@ impl Three {
             };
             let mut mesh = Mesh::new(mul(base, m));
             // Cloth has a weave; skin and leather have not.
-            if !matches!(p, part::HEAD | part::HAND | part::BOOT | part::HELMET) {
+            if !matches!(
+                p,
+                part::HEAD | part::HAND | part::HAND_ON_FORE | part::BOOT | part::HELMET
+            ) {
                 mesh.image = Some(ResourceId(image::CLOTH));
             }
             mesh.gloss = if p == part::HELMET { 0.3 } else { 0.06 };
@@ -1924,10 +1927,16 @@ impl Three {
             } else {
                 hand
             };
+            // The hand under a fore-end holds it as a fore-end is held.
+            let shape = if k == 0 {
+                part::HAND_ON_FORE
+            } else {
+                part::HAND
+            };
             let parts = [
                 (part::UPPER_ARM, upper),
                 (part::FOREARM, fore),
-                (part::HAND, hand),
+                (shape, hand),
             ];
             self.body(f, team, &Mesh::IDENTITY, &parts, false, false)?;
         }
@@ -2601,25 +2610,36 @@ type Grip = (V3, Option<(V3, V3)>);
 /// other hand first and the trigger hand second (`Three::held`). A gun's
 /// hands are put so that what they close round, the hole of the fist
 /// (`models::FIST`), is its grip and its fore-end (`arms::grip`,
-/// `arms::fore`).
+/// `arms::fore`), and so that it runs through the hole as a grip runs
+/// across a palm (`models::GRIP_SLANT`).
 fn grips(wid: u8) -> [Option<Grip>; 2] {
-    let closed = |at: V3, to_knuckles: V3, palm: V3| -> Grip {
-        let d = unit(to_knuckles, [0.0, 0.0, 1.0]);
-        let y = scale(d, -1.0);
-        let z = unit(sub(palm, scale(y, dot(palm, y))), [-1.0, 0.0, 0.0]);
+    // A hand closed round what runs through `at` towards `top` (the way
+    // its thumb is), its palm facing `palm` (square to `top`): the right
+    // hand (the model mirrored) or the left. In the hand's frame what it
+    // holds runs towards the thumb along (∓1, −GRIP_SLANT, 0); the way
+    // to the knuckles follows from that and from the palm.
+    let closed = |at: V3, top: V3, palm: V3, right: bool| -> Grip {
+        let g = unit(top, [0.0, 1.0, 0.0]);
+        let z = unit(sub(palm, scale(g, dot(palm, g))), [-1.0, 0.0, 0.0]);
+        let k = models::GRIP_SLANT;
+        let across = cross(z, g);
+        let across = if right { scale(across, -1.0) } else { across };
+        let to_knuckles = unit(add(scale(g, k), across), [0.0, 0.0, 1.0]);
+        let y = scale(to_knuckles, -1.0);
         let (fy, fz) = models::FIST;
         let wrist = sub(at, add(scale(y, fy), scale(z, fz)));
-        (wrist, Some((to_knuckles, palm)))
+        (wrist, Some((to_knuckles, z)))
     };
     let (grip_at, rake) = crate::arms::grip(wid);
     let raked = |v: V3| crate::math::turned(&turn_x(rake), v);
-    let trigger = closed(grip_at, raked([-0.2, -0.3, 1.0]), raked([-1.0, 0.0, 0.1]));
+    let trigger = closed(grip_at, raked([0.0, 1.0, 0.0]), [-1.0, 0.0, 0.0], true);
     match hold(wid) {
         Hold::Long => [
             Some(closed(
                 crate::arms::fore(wid),
-                [1.0, 0.25, 0.35],
-                [0.1, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0],
+                false,
             )),
             Some(trigger),
         ],
@@ -3347,6 +3367,75 @@ pub(crate) mod tests {
                 }
                 (Hold::Short, None) => {}
                 (h, o) => panic!("{wid}: {h:?} {o:?}"),
+            }
+        }
+    }
+
+    /// The owner: the hands looked painted by a child. A grip lies across
+    /// a palm slanted, from the heel of the hand to the root of the first
+    /// finger (`models::GRIP_SLANT`): each hand is turned so that the line
+    /// that runs slanted through its fist is the line of its grip or its
+    /// fore-end, the thumb's end of it towards the top of the grip and
+    /// the front of the fore-end.
+    #[test]
+    fn a_grip_runs_across_the_palm_as_in_a_hand() {
+        let hole = [0.0, models::FIST.0, models::FIST.1];
+        let thumbward = [-1.0, -models::GRIP_SLANT, 0.0];
+        let along = |g: Grip, mirrored: bool| -> V3 {
+            let (wrist, how) = g;
+            let (to_knuckles, palm) = how.expect("a gun's hand closes");
+            let hand = crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm);
+            let hand = if mirrored {
+                mul(&hand, &sized([-1.0, 1.0, 1.0]))
+            } else {
+                hand
+            };
+            unit(
+                sub(
+                    at(&hand, add(hole, scale(thumbward, 0.05))),
+                    at(&hand, hole),
+                ),
+                [0.0; 3],
+            )
+        };
+        for wid in 1..weapons::WEAPONS.len() as u8 {
+            let [other, trigger] = grips(wid);
+            let rake = crate::arms::grip(wid).1;
+            let up = crate::math::turned(&turn_x(rake), [0.0, 1.0, 0.0]);
+            let a = along(trigger.expect("a trigger hand"), true);
+            assert!(dot(a, up) > 0.9999, "{wid}: {a:?}");
+            if let Some(o) = other {
+                let f = along(o, false);
+                assert!(dot(f, [0.0, 0.0, 1.0]) > 0.9999, "{wid}: {f:?}");
+            }
+        }
+    }
+
+    /// The fingers that close round a grip lie on it: from the middle
+    /// joint to the tip, none sinks into a grip as deep as a pistol's
+    /// more than a little, nor stands off it, at any finger's place along
+    /// the slanted grip; the first finger too when it goes round a
+    /// fore-end (`models::ROUND_FIRST`).
+    #[test]
+    fn the_fingers_lie_round_the_grip() {
+        let (yc, zc) = models::FIST;
+        let (a, b) = (0.025f32, 0.016f32);
+        let mut fingers: Vec<models::Finger> = models::FINGERS[1..].to_vec();
+        fingers.push(models::Finger {
+            bends: models::ROUND_FIRST,
+            ..models::FINGERS[0]
+        });
+        for f in &fingers {
+            let j = f.joints();
+            let half = |p: V3, q: V3| scale(add(p, q), 0.5);
+            for p in [j[1], half(j[1], j[2]), j[2], half(j[2], j[3]), j[3]] {
+                let (dy, dz) = (p[1] - (yc + models::GRIP_SLANT * p[0]), p[2] - zc);
+                let rho = libm::sqrtf((dy / a) * (dy / a) + (dz / b) * (dz / b));
+                let ang = libm::atan2f(dz / b, dy / a);
+                let (ca, sb) = (a * cos(ang), b * sin(ang));
+                let local = libm::sqrtf(ca * ca + sb * sb);
+                let gap = (rho - 1.0) * local - f.r;
+                assert!((-0.004..0.009).contains(&gap), "{}: {p:?} {gap}", f.x);
             }
         }
     }
