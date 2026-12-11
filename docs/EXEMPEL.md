@@ -1000,17 +1000,30 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   och armarna följer siktet och händerna håller vapnet, en träff rycker till i den, och den som
   slås ut faller baklänges.
 
-**Ljudet** (ABI 1.3). Sidan räknar fram sina 29 ljud när den börjar, ett per frame
-efter den första banans modeller (`sound.rs`): ett skott per vapen (en smäll, en kropp, en duns
-och ett eko av brus och toner), steg, hopp och landning, omladdning, träff, huvudskott, att bli
-träffad, klick, köp, rundans början och slut, ett kast, de tre granaternas smällar, ringningen i
-öronen och zonernas två signaler. Inget ljud är längre än en sekund, så att det ryms i en frame
-med det som ritas. Ljudstyrkan i menyn gäller allt sidan spelar. Det som händer blir något att höra
-(`Client::cues`) och spelas där det händer: starkare ju närmare, och mer åt det håll det kommer
-ifrån. Stegen hörs på omkring femton meter och skotten över hela banan. Den som smyger med Skift
-eller duckar hörs inte. Det som skulle ha hörts medan fliken var dold spelas inte när den visas
-igen. Ctrl+M i Vy tystar fliken, och adressfältet säger "tystad" tills samma tangent ger ljudet
-tillbaka.
+**Ljudet** (ABI 1.3). Spelets ljud är inspelade, som musiken: gjorda och framräknade av
+`res/make_sounds.py`, en kanal vid 24 000 Hz, och liggande i sidan som QOA (`res/ljud.vyl`, 0,74 MB,
+64 ljud i 125 tagningar, 75 sekunder). Ett skott är lager för varje del av det: kulans smäll,
+mynningens tryck och brus, dunsen, vapnets mekanik och hylsan som faller, och byn som svarar med
+eko från husen; varje vapen har sitt eget, och ett skott på mer än 32 meters håll hörs som ett
+avlägset (diskant borta, mer eko). Steg hörs efter vad foten sätts på: gräs, sand, sten, trägolv
+(också bottenvåningen i ett hus, under dess golv eller tak) och plåt, liksom landningen efter ett
+hopp och det en kula slår i. En kula som passerar närmare än 2,5 meter från örat hörs vina förbi.
+Omladdningen är händernas arbete på just det vapnet, ljud för ljud under omladdningens tid
+(magasin ut och in och manteln, pistolens slid, hagelgevärets patroner och pump, slutstycket,
+revolverns trumma, kulsprutans lock och band), och avbryts när ett annat vapen tas; hagelgeväret
+pumpas och prickskyttegeväret och jaktgeväret får slutstycket draget efter varje skott. Dessutom
+träff, huvudskott, att bli träffad, att ta upp och släppa ett vapen, köp, rundans början och slut,
+kast, de tre granaternas smällar, ringningen i öronen och zonernas två signaler. De ofta hörda har
+flera tagningar som spelas i tur, aldrig samma två gånger i rad. Sidan avkodar dem själv efter den
+första banans modeller och före musiken, fyra frames QOA per frame i menyn och två i ett rum, och
+lämnar varje tagning till klienten en gång (`sound.rs`). Ljudstyrkan i menyn gäller allt sidan
+spelar. Det som händer blir något att höra (`Client::cues`) och spelas där det händer: starkare ju
+närmare, och mer åt det håll det kommer ifrån. Stegen hörs på omkring femton meter och skotten
+över hela banan. Den som smyger med Skift eller duckar hörs inte. Klienten låter 32 spelningar
+låta samtidigt och tystar den äldsta för en till; sidan räknar sina och lämnar plats för
+musikens, så att den aldrig är den som tystnar. Det som skulle ha hörts medan fliken var dold
+spelas inte när den visas igen. Ctrl+M i Vy tystar fliken, och adressfältet säger "tystad" tills
+samma tangent ger ljudet tillbaka.
 
 **Musiken.** Sex stycken, inspelade och inte framräknade i sidan: menyns (16 takter som går runt),
 sekunderna inför en runda, en vunnen och en förlorad runda, en vunnen och en förlorad match. De är
@@ -1022,7 +1035,7 @@ om högst 7,75 sekunder: så mycket musik (menyns delar är två takter, 5 sekun
 som klingar ut. Nästa del börjar ett steg efter den förra, över dess svans, så ingenting behöver
 mötas på provet när (`music.rs`). Delarna avkodas efter ljuden, fyra frames QOA per frame i menyn
 och två i ett rum, aldrig under en runda, och lämnas till klienten en i taget; allt är klart
-omkring fyra sekunder efter att sidan öppnats. Menyns stycke slutar när spelaren går in i ett
+omkring fem sekunder efter att sidan öppnats. Menyns stycke slutar när spelaren går in i ett
 rum: den del som spelar tystas (`snd_drop`) och görs om senare. Rundans korta egna signal för
 vunnet och förlorat spelas bara när musiken är av eller inte hunnit göras. Musiken har ett eget
 reglage i menyn. Ljudstyrkan gäller allt sidan spelar, musiken också: musikens styrka är de två
