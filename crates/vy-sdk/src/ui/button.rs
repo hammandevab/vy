@@ -1,6 +1,6 @@
 //! A push button.
 
-use super::{focus_of, ring, Input, Response, Theme, RADIUS};
+use super::{focus_of, ring, Input, Response, Theme};
 use crate::api::text_measure;
 use crate::event::{button, key, Event};
 use crate::frame::Frame;
@@ -85,13 +85,13 @@ impl Button {
     pub fn draw(&self, f: &mut Frame, r: Rect, theme: &Theme, label: &str) -> Result<(), VyError> {
         let p = &theme.palette;
         if self.focused {
-            ring(f, r, RADIUS, theme)?;
+            ring(f, r, theme.radius, theme)?;
         }
-        f.rect(r, RADIUS, p.accent)?;
+        f.rect(r, theme.radius, p.accent)?;
         let style = match self.kind {
             ButtonKind::Primary => theme.button,
             ButtonKind::Secondary => {
-                f.rect(r.inset(1.0), RADIUS - 1.0, p.surface)?;
+                f.rect(r.inset(1.0), (theme.radius - 1.0).max(0.0), p.surface)?;
                 theme.button_secondary
             }
         };

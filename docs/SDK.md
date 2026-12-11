@@ -61,7 +61,8 @@ registrerar sin nod i `draw`, och hanterar sina händelser i `event` mot samma r
 Regler som gäller alla:
 
 - **Ett tema.** `let theme = Theme::new()?;` i `init` registrerar textstilarna. `Theme::custom(palett,
-  typsnitt, storlek)` för andra färger; `theme.words = Words::EN` för engelska tillståndsord.
+  typsnitt, storlek)` för andra färger; `theme.words = Words::EN` för engelska tillståndsord;
+  `theme.radius = 0.0` för fyrkantiga knappar, fält och listor (hörnen är `RADIUS`, 6 px, annars).
 - **Samma form överallt.** `komponent.draw(f, rektangel, &theme, …)` i `frame` och
   `komponent.event(&mut ui, rektangel, &theme, …)` i `event`, med samma rektangel.
 - **Händelser genom `Input`.** I `App::event`: `let mut ui = Input::new(event);`, ge `&mut ui` till

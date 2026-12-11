@@ -1,7 +1,7 @@
 //! A text field: one line or several, with caret, selection, IME and the
 //! clipboard.
 
-use super::{clip_str, focus_of, Input, Response, Theme, CONTROL_H, PAD, RADIUS};
+use super::{clip_str, focus_of, Input, Response, Theme, CONTROL_H, PAD};
 use crate::api::{clipboard_write, ime_begin, ime_end, text_caret, text_measure};
 use crate::event::{button, key, Event, Modifiers};
 use crate::frame::Frame;
@@ -890,9 +890,13 @@ impl Field {
     ) -> Result<(), VyError> {
         let p = &theme.palette;
         let line = if self.focused { 2.0 } else { 1.0 };
-        f.rect(r, RADIUS, if self.focused { p.accent } else { p.border })?;
+        f.rect(
+            r,
+            theme.radius,
+            if self.focused { p.accent } else { p.border },
+        )?;
         let inner = r.inset(line);
-        f.rect(inner, (RADIUS - line).max(0.0), p.surface)?;
+        f.rect(inner, (theme.radius - line).max(0.0), p.surface)?;
         // The field moved (resize, scroll): composition follows it. After
         // the field ended a composition itself, it opens again here.
         if self.ime.is_some_and(|at| at != r) || self.ime_reopen {

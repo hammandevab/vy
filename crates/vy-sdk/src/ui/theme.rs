@@ -105,6 +105,9 @@ pub struct Theme {
     pub button_secondary: StyleId,
     /// Height of one line of `text`, as the host measured it.
     pub line_h: f32,
+    /// The corners of buttons, fields and lists, in logical pixels:
+    /// [`super::RADIUS`] unless the page sets another (0: square).
+    pub radius: f32,
 }
 
 impl Theme {
@@ -125,6 +128,7 @@ impl Theme {
             button: text_style(font, size_px, 600, palette.on_accent)?,
             button_secondary: text_style(font, size_px, 600, palette.accent)?,
             line_h: text_measure(text, 0.0, "Ag")?.h,
+            radius: super::RADIUS,
         })
     }
 }

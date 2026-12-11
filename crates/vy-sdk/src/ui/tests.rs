@@ -745,3 +745,38 @@ fn spec_10_1_1_list() {
     );
     assert!(!l.active());
 }
+
+/// A theme's corners: [`RADIUS`] at first; a page that sets
+/// `theme.radius` to 0 has square buttons, fields and lists, their insides
+/// and the list's clip too (Arena 14's menus).
+#[test]
+fn a_theme_s_radius_is_every_control_s_corners() {
+    let corners = |t: &Theme| {
+        let r = Rect::new(10.0, 10.0, 200.0, 40.0);
+        let mut list = List::new(20.0);
+        let mut field = TextBox::new(-2);
+        let (ops, _) = drawn(|f| {
+            Button::secondary(-1).draw(f, r, t, "OK")?;
+            field.draw(f, r, t, Label::hidden("Namn"), "")?;
+            list.draw(f, Rect::new(10.0, 60.0, 200.0, 100.0), t, &["a", "b"])
+        });
+        ops.iter()
+            .filter_map(|o| match *o {
+                // The controls and their insides, not the list's rows
+                // and rules, nor the field's clip for its text.
+                Op::Rect { w, h, radius, .. } if w >= 190.0 && h >= 30.0 => Some(radius),
+                Op::ClipPush { h, radius, .. } if h >= 90.0 => Some(radius),
+                _ => None,
+            })
+            .collect::<Vec<f32>>()
+    };
+    let mut t = theme();
+    assert_eq!(t.radius, RADIUS);
+    let round = corners(&t);
+    assert_eq!(round.len(), 7, "{round:?}");
+    assert!(round.iter().all(|&r| r > 0.0), "{round:?}");
+    t.radius = 0.0;
+    let square = corners(&t);
+    assert_eq!(square.len(), round.len());
+    assert!(square.iter().all(|&r| r == 0.0), "{square:?}");
+}
