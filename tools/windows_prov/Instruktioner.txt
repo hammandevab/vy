@@ -164,29 +164,34 @@ den. Ingenting lämnar datorn.
   du är och att Escape släpper musen. Escape tar tillbaka Vys rader, och
   där lämnar samma knapp (hörnen inåt) eller F11 helskärmen.
 
-LJUDET är det nya i det här provbygget, och det jag vill att du lyssnar på.
-Det hörs först när du har klickat i sidan. Börja med låg volym på datorn,
-särskilt i hörlurar, och höj sedan: ingen har hört ljuden än. Vy spelar
-aldrig starkare än hälften av vad datorn kan, så det kan mycket väl vara för
-svagt i stället. Säg i så fall det.
+NYTT i det här provbygget:
 
-- Hörs skotten, stegen, omladdningen, träffarna och hoppen?
-- Hörs det åt vilket håll ett skott eller ett steg kommer ifrån (vänster och
-  höger), och om det är nära eller långt bort?
-- Kommer ljudet direkt när du skjuter, eller en stund efter?
-- Är något för starkt, för svagt, eller låter det sprucket eller hackigt?
-- Uppe i adressfältet står det "ljud · Ctrl+M tystar" medan något låter och
-  en liten stund efter. Tryck Ctrl+M: då ska det bli tyst och stå
-  "tystad · Ctrl+M" tills du trycker Ctrl+M igen, som ska ge ljudet tillbaka.
-- Byt till ett annat program (Alt+Tab): då ska Arena tystna. När du kommer
-  tillbaka ska nya ljud höras, men inget gammalt spelas upp i efterhand.
+- Inspelade ljud i stället för de som sidan räknade fram: skott som låter
+  olika för varje vapen (smällen, mekaniken, hylsan och ekot från husen),
+  skott långt borta, steg som låter efter vad du går på (gräs, sand, sten,
+  trä, plåt), hoppet och landningen, kulor som slår i något eller viner
+  förbi nära dig, och omladdningen efter vapnet (magasin ut och in,
+  hagelgevärets patroner och pump, slutstycket).
+- Sist kvar har en bana till, Bruket: ett gammalt bruk med en tegelhall och
+  en gångbro, en skorsten, en järnväg med vagnar, arbetarstugor och en
+  herrgård. Byn har fått en kyrka med läktare, ett skjul, marknadsstånd och
+  fler hus. Öppna rum växlar mellan banorna; i ett eget rum väljer du.
+- Rättat: att hoppa duckad in genom ett fönster stoppade spelet; efter en
+  vunnen runda gick det inte att ta upp vapen eller skjuta; en träff syns
+  nu tydligare, och hälsan står som en stapel längs skärmens nederkant.
+
+Det hörs först när du har klickat i sidan. Börja med låg volym, särskilt i
+hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.
+
+- Låter skotten bra? Säg vilket vapen som låter fel, om något.
+- Hörs det vad du går på, och åt vilket håll ett skott eller steg kommer?
+- Är något för starkt, för svagt, sprucket eller hackigt?
+- Ctrl+M tystar och ger tillbaka ljudet; Alt+Tab till ett annat program
+  tystar Arena.
 - Hörs ingenting alls: skicka filen vy-logg-arena.txt. Där står en rad som
   börjar med "vy-shell: sound output open" om Vy fick tag på datorns
   ljudutgång, och "vy-shell: no sound output" med en orsak om den inte fick
   det.
-
-Säg också hur ljuden låter som ljud: de är räknade fram av sidan själv, och
-ingen har hört dem än. Om ett vapen låter fel, säg vilket.
 
 - Dubbelklicka på "Spela Arena.cmd" en gång till för att få ett fönster
   till: en spelare till i samma rum. Servern startas bara första gången.
@@ -198,8 +203,9 @@ fönstrets logg heter vy-logg-arena-2.txt).
 Arena via servern
 -----------------
 Dubbelklicka på "Spela Arena via servern.cmd". Då hämtas Arena från Vy-servern
-på internet, och rummen finns där. Den Arena som ligger på servern har inget
-ljud än: ljudet finns bara i "Spela Arena.cmd" tills det är släppt. Den som öppnar Arena därifrån samtidigt,
+på internet, och rummen finns där. Den Arena som ligger på servern är den som
+senast lades in; det nya i det här provbygget kommer dit när det är inlagt.
+Den som öppnar Arena därifrån samtidigt,
 på en annan dator med samma provbygge, hamnar i samma rum: så spelar ni mot
 varandra.
 
