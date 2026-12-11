@@ -8,7 +8,7 @@ CSS, ingen JavaScript-motor.
 - `CLAUDE.md` – arbetsbeskrivning för agenterna som bygger klienten.
 - `crates/` – klienten i Rust. `modules/` – referensmoduler. `conformance/` – guldbilder.
 
-## Status: v0.6.0
+## Status: v0.7.0
 
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som

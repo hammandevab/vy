@@ -3322,11 +3322,11 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vy-abi"
-version = "0.6.1"
+version = "0.7.0"
 
 [[package]]
 name = "vy-cli"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3348,7 +3348,7 @@ dependencies = [
 
 [[package]]
 name = "vy-dev"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "getrandom 0.2.17",
@@ -3364,14 +3364,14 @@ dependencies = [
 
 [[package]]
 name = "vy-dl"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "vy-abi",
 ]
 
 [[package]]
 name = "vy-id"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "argon2",
  "ed25519-dalek",
@@ -3384,7 +3384,7 @@ dependencies = [
 
 [[package]]
 name = "vy-manifest"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "ed25519-dalek",
  "minicbor",
@@ -3399,7 +3399,7 @@ dependencies = [
 
 [[package]]
 name = "vy-proto"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "getrandom 0.2.17",
  "minicbor",
@@ -3412,7 +3412,7 @@ dependencies = [
 
 [[package]]
 name = "vy-publish"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "getrandom 0.2.17",
  "vy-abi",
@@ -3423,7 +3423,7 @@ dependencies = [
 
 [[package]]
 name = "vy-render"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "cosmic-text",
  "glow",
@@ -3437,7 +3437,7 @@ dependencies = [
 
 [[package]]
 name = "vy-room"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "arena-rules",
  "wasmtime",
@@ -3446,7 +3446,7 @@ dependencies = [
 
 [[package]]
 name = "vy-runtime"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "crc32fast",
  "libc",
@@ -3461,14 +3461,14 @@ dependencies = [
 
 [[package]]
 name = "vy-sdk"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "vy-abi",
 ]
 
 [[package]]
 name = "vy-serve"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "arena-rules",
  "getrandom 0.2.17",
@@ -3484,7 +3484,7 @@ dependencies = [
 
 [[package]]
 name = "vy-shell"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",

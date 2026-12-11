@@ -41,10 +41,9 @@ capabilityn `identity`) på samma sätt; `docs/ABI-1.4.md` är låst till sin SH
 frågar användaren (SPEC-11.3.8) och var den sparar identiteten (SPEC-9.5.5) står utanför bilagan
 och får ändras, men de åtta meningar bilagan hänvisar till ska finnas kvar och handla om samma sak:
 SPEC-7.4.3, SPEC-7.4.7, SPEC-8.2.5, SPEC-9.2.1, SPEC-9.5.1, SPEC-9.6.1, SPEC-10.3.1 och
-SPEC-11.3.8. Användarens identitet
-hålls av en tråd i fönstrets process (`vy_id::wallet`, som `vy-shell` startar) och ingen
-annanstans; lösenord skrivs bara i klientens egen ruta (`account.rs`). Läget står i
-`docs/identitet/README.md`.
+SPEC-11.3.8. Användarens identitet hålls av en tråd i fönstrets process (`vy_id::wallet`, som
+`vy-shell` startar) och ingen annanstans; lösenord skrivs bara i klientens egen ruta
+(`account.rs`). Läget står i `docs/identitet/README.md`.
 
 Det frysta (§5, bilaga A, C, D, E, F och G) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
 i sin helhet och för varje numrerad mening och tabell, och ett test som fäller bygget när en rad i
