@@ -823,8 +823,18 @@ mod tests {
     fn system_resolver_udp_then_tcp() {
         use std::io::{Read, Write};
         use std::net::{TcpListener, UdpSocket};
-        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let tcp = TcpListener::bind(("127.0.0.1", udp.local_addr().unwrap().port())).unwrap();
+        // A UDP port whose number is free for TCP too: another test, or
+        // another program, may hold the TCP port of the number the system
+        // gave (CI saw "Address already in use"); then another.
+        let (udp, tcp) = (0..64)
+            .find_map(|_| {
+                let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+                let port = udp.local_addr().unwrap().port();
+                TcpListener::bind(("127.0.0.1", port))
+                    .ok()
+                    .map(|tcp| (udp, tcp))
+            })
+            .expect("a port free for both UDP and TCP");
         let port = udp.local_addr().unwrap().port();
         let key = "v=vy1; k=".to_string() + &"cd".repeat(32);
         let served = key.clone();
