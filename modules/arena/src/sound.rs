@@ -1,519 +1,193 @@
-//! What the game sounds like: every sound is worked out here, by numbers,
-//! when the page begins (SPEC appendix F). Nothing is recorded or fetched.
+//! What the game sounds like, but its music.
 //!
-//! A shot is a crack, a body and a thump with a tail; a step is a short
-//! thud; the rest are clicks and tones. Each is one channel of 16 bits at
-//! [`RATE`] samples a second, made the same on every machine: `f32`
-//! arithmetic in a fixed order and `libm`.
+//! The sounds are recorded: made by `res/make_sounds.py` and kept in the
+//! page itself (`res/ljud.vyl`, QOA), as the music is (`music.rs`). The
+//! client has no decoder for any sound format and plays only what a page
+//! hands it (ABI 1.3), so the page decodes them, a little in each calm
+//! frame ([`Bank::work`]), and hands each to the client once.
+//!
+//! Each sound has a few takes ([`Bank::pick`] plays them in turn, never
+//! the same twice in a row), so that a salvo or a run is not one sound
+//! over and over. A step sounds of what the foot comes down on
+//! ([`ground`]), and a shot that ends in something of what it ends in. A
+//! shot from far off is its own sound ([`cue::FAR`]): the high of it is
+//! lost on the way and the village answers more. The hands' work on a
+//! weapon is a row of sounds the page plays in turn while it lasts
+//! ([`reload_plan`], [`cycle_plan`]).
 //!
 //! The page plays them where things happen ([`Ear`]): louder the nearer,
 //! and more to the left or the right the further off to that side.
 
 use alloc::vec::Vec;
+use arena_rules::maps::look;
+use arena_rules::weapons;
+use vy_sdk::qoa::Qoa;
+use vy_sdk::snd::{self, SoundId};
+use vy_sdk::VyError;
 
-/// Samples a second of every sound made here.
-pub const RATE: u32 = 22_050;
-const R: f32 = RATE as f32;
-const TAU: f32 = core::f32::consts::TAU;
-
-/// The sounds, by number.
+/// The sounds, by number, as `res/make_sounds.py` lists them.
 pub mod cue {
+    use arena_rules::weapons::WEAPONS;
+
     /// A shot of each weapon of the rules, by the weapon's number: the
     /// knife's is its swish.
     pub const SHOT: usize = 0;
-    pub const STEP: usize = SHOT + arena_rules::weapons::WEAPONS.len();
-    pub const STEP_B: usize = STEP + 1;
-    pub const JUMP: usize = STEP + 2;
-    pub const LAND: usize = STEP + 3;
-    pub const RELOAD: usize = STEP + 4;
+    /// A shot heard from far off, by [`super::far_of`]: a light weapon's,
+    /// a rifle's, a heavy one's.
+    pub const FAR: usize = SHOT + WEAPONS.len();
+    /// A foot coming down, both feet coming down after a jump, and a shot
+    /// that ends in something: each by what it meets ([`super::ground`]).
+    pub const STEP: usize = FAR + 3;
+    pub const LAND: usize = STEP + super::ground::COUNT;
+    pub const IMPACT: usize = LAND + super::ground::COUNT;
+    pub const JUMP: usize = IMPACT + super::ground::COUNT;
+    /// A bullet going past near the player's ear.
+    pub const WHIZ: usize = JUMP + 1;
+    /// The hands' work on a weapon: a rifle's magazine out and in and its
+    /// bolt drawn; a pistol's magazine out and in and its slide let go; a
+    /// shell into a shotgun and its pump; a rifle's bolt opened and
+    /// closed; a revolver's cylinder out and in; the lid of the machine
+    /// gun and its belt; a weapon taken in hand; the trigger of an empty
+    /// one.
+    pub const MAG_OUT: usize = WHIZ + 1;
+    pub const MAG_IN: usize = MAG_OUT + 1;
+    pub const BOLT: usize = MAG_OUT + 2;
+    pub const PISTOL_OUT: usize = MAG_OUT + 3;
+    pub const PISTOL_IN: usize = MAG_OUT + 4;
+    pub const SLIDE: usize = MAG_OUT + 5;
+    pub const SHELL: usize = MAG_OUT + 6;
+    pub const PUMP: usize = MAG_OUT + 7;
+    pub const BOLT_OPEN: usize = MAG_OUT + 8;
+    pub const BOLT_CLOSE: usize = MAG_OUT + 9;
+    pub const CYL_OPEN: usize = MAG_OUT + 10;
+    pub const CYL_CLOSE: usize = MAG_OUT + 11;
+    pub const LID: usize = MAG_OUT + 12;
+    pub const BELT: usize = MAG_OUT + 13;
+    pub const DRAW: usize = MAG_OUT + 14;
+    pub const DRY: usize = MAG_OUT + 15;
     /// The player's shot hit someone, and hit a head.
-    pub const HIT: usize = STEP + 5;
-    pub const HEAD: usize = STEP + 6;
+    pub const HIT: usize = MAG_OUT + 16;
+    pub const HEAD: usize = HIT + 1;
     /// The player was hit.
-    pub const HURT: usize = STEP + 7;
-    /// An empty magazine; a weapon taken in hand.
-    pub const CLICK: usize = STEP + 8;
-    pub const BUY: usize = STEP + 9;
+    pub const HURT: usize = HIT + 2;
+    pub const BUY: usize = HIT + 3;
     /// A round begins; it was won; it was lost.
-    pub const ROUND: usize = STEP + 10;
-    pub const WON: usize = STEP + 11;
-    pub const LOST: usize = STEP + 12;
-    /// A shot ends in a wall.
-    pub const IMPACT: usize = STEP + 13;
+    pub const ROUND: usize = HIT + 4;
+    pub const WON: usize = HIT + 5;
+    pub const LOST: usize = HIT + 6;
     /// Someone was put out.
-    pub const OUT: usize = STEP + 14;
+    pub const OUT: usize = HIT + 7;
     /// A grenade is thrown; one bursts, one blinds, one begins to smoke.
-    pub const THROW: usize = STEP + 15;
-    pub const BOOM: usize = STEP + 16;
-    pub const POP: usize = STEP + 17;
-    pub const HISS: usize = STEP + 18;
+    pub const THROW: usize = HIT + 8;
+    pub const BOOM: usize = HIT + 9;
+    pub const POP: usize = HIT + 10;
+    pub const HISS: usize = HIT + 11;
     /// A zone is being taken: a tick for those who take it, and a call
     /// for those who are to stop them.
-    pub const TICK: usize = STEP + 19;
-    pub const ALARM: usize = STEP + 20;
+    pub const TICK: usize = HIT + 12;
+    pub const ALARM: usize = HIT + 13;
     /// The ringing in the ears of one who was blinded.
-    pub const RING: usize = STEP + 21;
+    pub const RING: usize = HIT + 14;
     /// A weapon is taken up from the ground; one is dropped.
-    pub const PICK: usize = STEP + 22;
-    pub const DROP: usize = STEP + 23;
-    pub const COUNT: usize = STEP + 24;
+    pub const PICK: usize = HIT + 15;
+    pub const DROP: usize = HIT + 16;
+    pub const COUNT: usize = HIT + 17;
 }
 
-/// Chance, the same every time.
-struct Noise(u32);
+/// What a foot comes down on, or a shot ends in.
+pub mod ground {
+    pub const GRASS: usize = 0;
+    pub const SAND: usize = 1;
+    /// Stone, brick, concrete, asphalt.
+    pub const HARD: usize = 2;
+    pub const WOOD: usize = 3;
+    pub const METAL: usize = 4;
+    pub const COUNT: usize = 5;
+}
 
-impl Noise {
-    /// −1 to 1.
-    fn next(&mut self) -> f32 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.0 = x;
-        (x >> 8) as f32 / 8_388_608.0 - 1.0
+/// What a solid of `look` is to a foot or a shot; `None` for the floor of
+/// a map of `theme`, which is what the theme lays on it (`three.rs`):
+/// asphalt and cobbles, sand, and the village's grass. Under the boards
+/// or the roof of a house (`roofed`) the floor is boards.
+pub fn ground_of(solid: Option<u8>, theme: u8, roofed: bool) -> usize {
+    let Some(l) = solid else {
+        return match theme {
+            _ if roofed => ground::WOOD,
+            2 | 5 => ground::SAND,
+            6 => ground::GRASS,
+            _ => ground::HARD,
+        };
+    };
+    match l {
+        look::CRATE | look::WOOD | look::FLOOR => ground::WOOD,
+        look::CONTAINER_BLUE | look::CONTAINER_RED | look::CONTAINER_GREEN | look::METAL => {
+            ground::METAL
+        }
+        look::LEAVES | look::HAY => ground::GRASS,
+        _ => ground::HARD,
     }
 }
 
-/// One turn of a tone, `p` from 0 to 1: a sine near enough for the ear,
-/// from two parabolas, so that a long tone costs a page little.
-fn wave(p: f32) -> f32 {
-    let x = 2.0 * p - 1.0;
-    let y = -4.0 * x * (1.0 - x.abs());
-    0.225 * (y * y.abs() - y) + y
-}
-
-/// A sound being made: samples from −1 to 1 and beyond, brought into
-/// range when it is done.
-struct Take {
-    s: Vec<f32>,
-}
-
-impl Take {
-    fn new(seconds: f32) -> Take {
-        Take {
-            s: alloc::vec![0.0; (seconds * R) as usize],
-        }
-    }
-
-    /// Noise from `from` seconds on, `level` loud at first and fading to
-    /// a 1000th in `fade` seconds, with what is under `low` Hz and over
-    /// `high` Hz taken out of it (one pole each way).
-    fn noise(&mut self, seed: u32, from: f32, level: f32, fade: f32, low: f32, high: f32) {
-        let mut n = Noise(seed | 1);
-        let k = libm::powf(0.001, 1.0 / (fade * R));
-        let a_high = 1.0 - libm::expf(-TAU * high / R);
-        let a_low = 1.0 - libm::expf(-TAU * low / R);
-        let (mut e, mut under_high, mut under_low) = (level, 0.0f32, 0.0f32);
-        for v in self.s.iter_mut().skip((from * R) as usize) {
-            let x = n.next();
-            under_high += a_high * (x - under_high);
-            under_low += a_low * (under_high - under_low);
-            *v += (under_high - under_low) * e;
-            e *= k;
-            if e < 1e-4 {
-                break;
-            }
-        }
-    }
-
-    /// A tone from `from` seconds on that goes from `f0` to `f1` Hz and
-    /// fades to a 1000th in `fade` seconds.
-    fn tone(&mut self, from: f32, level: f32, fade: f32, f0: f32, f1: f32) {
-        let k = libm::powf(0.001, 1.0 / (fade * R));
-        let n = (fade * R).max(1.0);
-        let (mut e, mut phase) = (level, 0.0f32);
-        for (i, v) in self.s.iter_mut().skip((from * R) as usize).enumerate() {
-            let f = f0 + (f1 - f0) * (i as f32 / n).min(1.0);
-            phase += f / R;
-            if phase >= 1.0 {
-                phase -= 1.0;
-            }
-            // A few ms to come in, so that it does not click.
-            let rise = (i as f32 / (0.002 * R)).min(1.0);
-            *v += wave(phase) * e * rise;
-            e *= k;
-            if e < 1e-4 {
-                break;
-            }
-        }
-    }
-
-    /// A tone that stays at `hz` and fades to a 1000th in `fade` seconds,
-    /// from the start: a sine made from its own two last values, which
-    /// costs a fraction of what `tone` does a sample, for the sounds that
-    /// are long.
-    fn steady(&mut self, level: f32, fade: f32, hz: f32) {
-        let k = libm::powf(0.001, 1.0 / (fade * R));
-        let w = TAU * hz / R;
-        let c = 2.0 * libm::cosf(w);
-        let (mut y1, mut y2) = (0.0f32, -libm::sinf(w));
-        let mut e = level;
-        // A few ms to come in, so that it does not click.
-        let rise = ((0.002 * R) as usize).min(self.s.len());
-        let (first, rest) = self.s.split_at_mut(rise);
-        for (i, v) in first.iter_mut().enumerate() {
-            let y = c * y1 - y2;
-            y2 = y1;
-            y1 = y;
-            *v += y * e * (i as f32 / rise as f32);
-            e *= k;
-        }
-        for v in rest {
-            let y = c * y1 - y2;
-            y2 = y1;
-            y1 = y;
-            *v += y * e;
-            e *= k;
-        }
-    }
-
-    /// The sound as 16 bits: what is too loud is bent, not cut, and the
-    /// last few ms fade out.
-    fn done(mut self, loud: f32) -> Vec<i16> {
-        let n = self.s.len();
-        let tail = ((0.004 * R) as usize).min(n);
-        for (i, v) in self.s[n - tail..].iter_mut().enumerate() {
-            *v *= (tail - i) as f32 / tail as f32;
-        }
-        self.s
-            .iter()
-            .map(|v| {
-                let x = *v * loud;
-                (x / (1.0 + x.abs()) * 32_000.0) as i16
-            })
-            .collect()
+/// Which of the shots heard from far off is weapon `id`'s: a light
+/// weapon's (the pistols and the submachine gun), a heavy one's (the
+/// shotgun and the rifles with a scope), or a rifle's.
+pub fn far_of(id: u8) -> usize {
+    match id {
+        weapons::PISTOL | weapons::HEAVY_PISTOL | weapons::SMG | weapons::REVOLVER => 0,
+        weapons::SHOTGUN | weapons::SNIPER | weapons::HUNTER => 2,
+        _ => 1,
     }
 }
 
-/// A shot: how long, how sharp its crack, how big its body and how deep
-/// its thump, and how long it rings.
-struct Shot {
-    seconds: f32,
-    crack: f32,
-    body: f32,
-    body_high: f32,
-    thump: f32,
-    thump_from: f32,
-    ring: f32,
-}
+/// A shot further off than this, in metres, is heard as one from far
+/// off.
+pub const FAR_M: f32 = 32.0;
 
-fn shot(seed: u32, p: &Shot) -> Vec<i16> {
-    let mut t = Take::new(p.seconds);
-    t.noise(seed, 0.0, p.crack, 0.012, 2_500.0, 9_000.0);
-    t.noise(seed ^ 0x9E37, 0.0, p.body, 0.09, 180.0, p.body_high);
-    t.tone(0.0, p.thump, 0.11, p.thump_from, p.thump_from * 0.35);
-    t.noise(
-        seed ^ 0x51ED,
-        0.01,
-        p.ring * 0.35,
-        p.seconds * 0.9,
-        120.0,
-        1_400.0,
-    );
-    t.done(1.6)
-}
-
-/// Sound `k` of [`cue`].
-pub fn make(k: usize) -> Vec<i16> {
+/// The hands' work on weapon `id` as it is reloaded: each sound and when
+/// it is heard, in thousandths of the reload's time. The last is heard
+/// well before the reload ends, so that one that ends a little early in
+/// the room's answers has had it.
+pub fn reload_plan(id: u8) -> &'static [(u16, usize)] {
     use cue::*;
-    match k {
-        // The knife: a swish.
-        0 => {
-            let mut t = Take::new(0.16);
-            t.noise(7, 0.0, 0.5, 0.14, 900.0, 3_800.0);
-            t.tone(0.0, 0.06, 0.1, 700.0, 300.0);
-            t.done(1.0)
+    match id {
+        weapons::PISTOL | weapons::HEAVY_PISTOL => {
+            &[(110, PISTOL_OUT), (540, PISTOL_IN), (840, SLIDE)]
         }
-        1 => shot(
-            11,
-            &Shot {
-                seconds: 0.32,
-                crack: 1.0,
-                body: 0.9,
-                body_high: 3_200.0,
-                thump: 0.7,
-                thump_from: 230.0,
-                ring: 0.5,
-            },
-        ),
-        2 => shot(
-            12,
-            &Shot {
-                seconds: 0.42,
-                crack: 1.1,
-                body: 1.2,
-                body_high: 2_400.0,
-                thump: 1.1,
-                thump_from: 170.0,
-                ring: 0.7,
-            },
-        ),
-        3 => shot(
-            13,
-            &Shot {
-                seconds: 0.22,
-                crack: 0.9,
-                body: 0.8,
-                body_high: 3_800.0,
-                thump: 0.5,
-                thump_from: 260.0,
-                ring: 0.35,
-            },
-        ),
-        4 => shot(
-            14,
-            &Shot {
-                seconds: 0.6,
-                crack: 0.9,
-                body: 1.7,
-                body_high: 1_900.0,
-                thump: 1.4,
-                thump_from: 140.0,
-                ring: 1.0,
-            },
-        ),
-        5 => shot(
-            15,
-            &Shot {
-                seconds: 0.38,
-                crack: 1.3,
-                body: 1.1,
-                body_high: 2_800.0,
-                thump: 0.9,
-                thump_from: 190.0,
-                ring: 0.6,
-            },
-        ),
-        6 => shot(
-            16,
-            &Shot {
-                seconds: 0.8,
-                crack: 1.6,
-                body: 1.5,
-                body_high: 2_200.0,
-                thump: 1.5,
-                thump_from: 120.0,
-                ring: 1.3,
-            },
-        ),
-        // The revolver: a heavy pistol's, deeper and longer.
-        7 => shot(
-            17,
-            &Shot {
-                seconds: 0.5,
-                crack: 1.2,
-                body: 1.3,
-                body_high: 2_100.0,
-                thump: 1.3,
-                thump_from: 150.0,
-                ring: 0.9,
-            },
-        ),
-        // The automatic rifle: the carbine's, a little sharper and
-        // shorter.
-        8 => shot(
-            18,
-            &Shot {
-                seconds: 0.32,
-                crack: 1.2,
-                body: 0.95,
-                body_high: 3_300.0,
-                thump: 0.75,
-                thump_from: 210.0,
-                ring: 0.5,
-            },
-        ),
-        // The light machine gun: a full body and a deep thump.
-        9 => shot(
-            19,
-            &Shot {
-                seconds: 0.36,
-                crack: 1.1,
-                body: 1.3,
-                body_high: 2_500.0,
-                thump: 1.2,
-                thump_from: 160.0,
-                ring: 0.55,
-            },
-        ),
-        // The hunting rifle: a sharp crack that rings.
-        10 => shot(
-            20,
-            &Shot {
-                seconds: 0.7,
-                crack: 1.5,
-                body: 1.2,
-                body_high: 2_700.0,
-                thump: 1.1,
-                thump_from: 150.0,
-                ring: 1.2,
-            },
-        ),
-        STEP | STEP_B => {
-            let mut t = Take::new(0.09);
-            let (seed, high) = if k == STEP { (21, 700.0) } else { (22, 520.0) };
-            t.noise(seed, 0.0, 0.9, 0.05, 60.0, high);
-            t.noise(seed ^ 77, 0.004, 0.12, 0.03, 1_500.0, 4_000.0);
-            t.done(1.2)
-        }
-        JUMP => {
-            let mut t = Take::new(0.12);
-            t.noise(31, 0.0, 0.35, 0.1, 500.0, 2_000.0);
-            t.done(1.6)
-        }
-        LAND => {
-            let mut t = Take::new(0.16);
-            t.tone(0.0, 0.9, 0.12, 95.0, 48.0);
-            t.noise(41, 0.0, 0.7, 0.07, 80.0, 900.0);
-            t.done(1.2)
-        }
-        RELOAD => {
-            // The magazine out, a new one in, the bolt.
-            let mut t = Take::new(0.75);
-            for (at, level, pitch) in [
-                (0.0, 0.5, 1_900.0),
-                (0.36, 0.7, 1_300.0),
-                (0.62, 0.9, 2_400.0),
-            ] {
-                t.noise(51 + (at * 100.0) as u32, at, level, 0.03, 900.0, 6_000.0);
-                t.tone(at, level * 0.4, 0.035, pitch, pitch * 0.7);
-            }
-            t.done(1.0)
-        }
-        HIT => {
-            let mut t = Take::new(0.06);
-            t.tone(0.0, 0.7, 0.05, 1_250.0, 900.0);
-            t.noise(61, 0.0, 0.3, 0.01, 2_000.0, 8_000.0);
-            t.done(1.0)
-        }
-        HEAD => {
-            let mut t = Take::new(0.3);
-            t.tone(0.0, 0.6, 0.26, 2_100.0, 2_080.0);
-            t.tone(0.0, 0.35, 0.2, 3_170.0, 3_150.0);
-            t.noise(62, 0.0, 0.5, 0.012, 2_500.0, 9_000.0);
-            t.done(1.0)
-        }
-        HURT => {
-            let mut t = Take::new(0.16);
-            t.tone(0.0, 1.0, 0.12, 150.0, 70.0);
-            t.noise(63, 0.0, 0.6, 0.05, 200.0, 1_800.0);
-            t.done(1.3)
-        }
-        CLICK => {
-            let mut t = Take::new(0.05);
-            t.noise(64, 0.0, 0.5, 0.02, 1_200.0, 7_000.0);
-            t.tone(0.0, 0.2, 0.03, 1_700.0, 1_200.0);
-            t.done(1.0)
-        }
-        BUY => {
-            let mut t = Take::new(0.3);
-            t.tone(0.0, 0.4, 0.12, 1_320.0, 1_320.0);
-            t.tone(0.09, 0.45, 0.2, 1_980.0, 1_980.0);
-            t.noise(65, 0.0, 0.2, 0.02, 3_000.0, 9_000.0);
-            t.done(1.0)
-        }
-        ROUND => {
-            let mut t = Take::new(0.3);
-            t.tone(0.0, 0.5, 0.28, 880.0, 880.0);
-            t.tone(0.0, 0.2, 0.2, 1_760.0, 1_760.0);
-            t.done(1.0)
-        }
-        WON | LOST => {
-            // Three tones, up for a round won and down for one lost.
-            let mut t = Take::new(0.72);
-            let notes = if k == WON {
-                [523.25, 659.25, 783.99]
-            } else {
-                [440.0, 349.23, 261.63]
-            };
-            // (A long sound is a frame's work for the page: one tone a
-            // note, and no longer than they ring.)
-            for (i, f) in notes.into_iter().enumerate() {
-                t.tone(i as f32 * 0.16, 0.5, 0.3, f, f);
-            }
-            t.done(1.0)
-        }
-        IMPACT => {
-            let mut t = Take::new(0.2);
-            t.noise(66, 0.0, 0.9, 0.025, 700.0, 6_000.0);
-            t.tone(0.005, 0.12, 0.18, 2_600.0, 1_300.0);
-            t.done(1.0)
-        }
-        OUT => {
-            // Put out: a low fall.
-            let mut t = Take::new(0.3);
-            t.tone(0.0, 0.7, 0.25, 220.0, 70.0);
-            t.noise(67, 0.0, 0.4, 0.1, 100.0, 1_200.0);
-            t.done(1.1)
-        }
-        THROW => {
-            // The pin and the swing of an arm.
-            let mut t = Take::new(0.22);
-            t.noise(68, 0.0, 0.5, 0.012, 2_500.0, 9_000.0);
-            t.noise(69, 0.03, 0.35, 0.16, 300.0, 1_800.0);
-            t.done(1.0)
-        }
-        BOOM => {
-            // A crack, a body that falls an octave, and a low tail. (A
-            // sound is made within a frame, with the frame's drawing, so
-            // none is long: a tone costs some hundred fuel a sample, and
-            // no new sound costs more than the old ones did.)
-            let mut t = Take::new(0.7);
-            t.noise(70, 0.0, 1.2, 0.03, 900.0, 9_000.0);
-            t.noise(71, 0.0, 1.1, 0.35, 60.0, 900.0);
-            t.tone(0.0, 0.9, 0.3, 110.0, 38.0);
-            t.noise(72, 0.05, 0.3, 0.5, 40.0, 300.0);
-            t.done(1.5)
-        }
-        POP => {
-            // A sharp bang with a bright ring.
-            let mut t = Take::new(0.45);
-            t.noise(73, 0.0, 1.2, 0.02, 1_500.0, 10_000.0);
-            t.tone(0.0, 0.5, 0.1, 900.0, 300.0);
-            t.tone(0.01, 0.25, 0.4, 3_900.0, 3_700.0);
-            t.done(1.4)
-        }
-        HISS => {
-            // A pop and gas that pours out.
-            let mut t = Take::new(1.0);
-            t.noise(74, 0.0, 0.7, 0.03, 600.0, 5_000.0);
-            t.noise(75, 0.03, 0.4, 0.9, 2_000.0, 8_000.0);
-            t.done(1.0)
-        }
-        TICK => {
-            let mut t = Take::new(0.09);
-            t.tone(0.0, 0.5, 0.07, 1_480.0, 1_480.0);
-            t.done(1.0)
-        }
-        ALARM => {
-            // Two falling calls.
-            let mut t = Take::new(0.5);
-            t.tone(0.0, 0.5, 0.2, 740.0, 560.0);
-            t.tone(0.22, 0.5, 0.25, 740.0, 560.0);
-            t.done(1.0)
-        }
-        PICK => {
-            // A weapon taken up: a rattle and a click into place.
-            let mut t = Take::new(0.32);
-            t.noise(81, 0.0, 0.45, 0.08, 700.0, 4_500.0);
-            t.noise(82, 0.2, 0.6, 0.03, 1_500.0, 7_000.0);
-            t.tone(0.2, 0.3, 0.04, 1_500.0, 1_100.0);
-            t.done(1.0)
-        }
-        DROP => {
-            // A weapon on the ground: a dull clatter.
-            let mut t = Take::new(0.22);
-            t.noise(83, 0.0, 0.7, 0.06, 150.0, 1_800.0);
-            t.noise(84, 0.07, 0.4, 0.05, 400.0, 3_000.0);
-            t.done(1.2)
-        }
-        _ => {
-            // Ringing: a high tone that dies slowly.
-            let mut t = Take::new(1.0);
-            t.steady(0.45, 0.9, 4_200.0);
-            t.steady(0.15, 0.6, 6_300.0);
-            t.done(1.0)
-        }
+        weapons::REVOLVER => &[(90, CYL_OPEN), (430, SHELL), (820, CYL_CLOSE)],
+        weapons::SHOTGUN => &[
+            (130, SHELL),
+            (290, SHELL),
+            (450, SHELL),
+            (610, SHELL),
+            (830, PUMP),
+        ],
+        weapons::SNIPER | weapons::HUNTER => &[
+            (90, BOLT_OPEN),
+            (300, MAG_OUT),
+            (580, MAG_IN),
+            (830, BOLT_CLOSE),
+        ],
+        weapons::LMG => &[
+            (80, LID),
+            (240, MAG_OUT),
+            (480, MAG_IN),
+            (610, BELT),
+            (760, LID),
+            (880, BOLT),
+        ],
+        weapons::KNIFE => &[],
+        _ => &[(110, MAG_OUT), (540, MAG_IN), (840, BOLT)],
+    }
+}
+
+/// The hands' work on weapon `id` after each shot, in ms after it: the
+/// pump of the shotgun, the bolt of the rifles that have one.
+pub fn cycle_plan(id: u8) -> &'static [(u16, usize)] {
+    match id {
+        weapons::SHOTGUN => &[(380, cue::PUMP)],
+        weapons::SNIPER => &[(480, cue::BOLT_OPEN), (860, cue::BOLT_CLOSE)],
+        weapons::HUNTER => &[(420, cue::BOLT_OPEN), (760, cue::BOLT_CLOSE)],
+        _ => &[],
     }
 }
 
@@ -523,14 +197,16 @@ pub fn reach(k: usize) -> (f32, f32) {
     use cue::*;
     match k {
         0 => (500.0, 4.0),
-        1..STEP => (1_000.0, 20.0),
+        1..FAR => (1_000.0, 20.0),
+        FAR..STEP => (350.0, 60.0),
+        STEP..LAND => (420.0, 5.0),
+        LAND..IMPACT => (600.0, 6.0),
+        IMPACT..JUMP => (600.0, 7.0),
+        JUMP => (300.0, 5.0),
+        WHIZ => (750.0, 3.0),
+        MAG_OUT..HIT => (520.0, 5.0),
         PICK => (500.0, 5.0),
         DROP => (500.0, 6.0),
-        STEP | STEP_B => (420.0, 5.0),
-        JUMP => (300.0, 5.0),
-        LAND => (600.0, 6.0),
-        RELOAD => (500.0, 5.0),
-        IMPACT => (600.0, 7.0),
         OUT => (700.0, 10.0),
         THROW => (450.0, 5.0),
         BOOM => (1_000.0, 30.0),
@@ -538,6 +214,17 @@ pub fn reach(k: usize) -> (f32, f32) {
         HISS => (600.0, 10.0),
         _ => (700.0, 1.0),
     }
+}
+
+/// Whether sound `k` tells the player something rather than being a
+/// thing in the world: it is played at its own pitch, never a little
+/// higher or lower.
+pub fn is_signal(k: usize) -> bool {
+    use cue::*;
+    matches!(
+        k,
+        HIT | HEAD | BUY | ROUND | WON | LOST | TICK | ALARM | RING
+    )
 }
 
 /// Where the player hears from: the eye, and which way it faces.
@@ -549,6 +236,12 @@ pub struct Ear {
 }
 
 impl Ear {
+    /// How far `p` is from the ear, in metres.
+    pub fn far(&self, p: [f32; 3]) -> f32 {
+        let d = [p[0] - self.at[0], p[1] - self.at[1], p[2] - self.at[2]];
+        libm::sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+    }
+
     /// How sound `k` from `from` is heard: the strength left and right,
     /// in thousandths, or `None` when it is too faint to play. A sound
     /// without a place (`None`) is heard as it is, in the middle.
@@ -581,33 +274,363 @@ impl Ear {
     }
 }
 
+/// The sounds as the page was built with them.
+static PACK: &[u8] = include_bytes!("../res/ljud.vyl");
+
+/// How much is decoded in one call to [`Bank::work`], in frames of QOA
+/// (5 120 samples each, 0.64 ms of a frame's 8 by Vy's measure): in the
+/// menu, where little else is done, and in a room, where a frame draws a
+/// world.
+pub const MENU_PACE: usize = 4;
+pub const ROOM_PACE: usize = 2;
+
+/// The longest a take may be, in samples: three seconds.
+const TAKE_MAX: u32 = 72_000;
+
+/// One take of a sound.
+struct Take {
+    data: &'static [u8],
+    /// How long it sounds, in ms at its own pitch.
+    len: i64,
+    /// The sum of its samples, as the one who made it decoded them: the
+    /// tests hold the page's decoder against it.
+    #[cfg(test)]
+    sum: u32,
+    id: Option<SoundId>,
+    /// Not a sound: it is not tried again.
+    broken: bool,
+}
+
+/// What a file of sounds holds: each sound's first take, and the takes
+/// of all sounds in a row. `None` for a file that is not whole or not of
+/// these sounds.
+fn takes_of(pack: &'static [u8]) -> Option<(Vec<usize>, Vec<Take>)> {
+    let u32_at = |at: usize| -> Option<u32> {
+        let b = pack.get(at..at + 4)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    if pack.get(..4)? != b"VYL1" || usize::from(*pack.get(4)?) != cue::COUNT {
+        return None;
+    }
+    let mut at = 5;
+    let mut first = Vec::with_capacity(cue::COUNT + 1);
+    first.push(0);
+    let mut table = Vec::new();
+    for _ in 0..cue::COUNT {
+        let n = usize::from(*pack.get(at)?);
+        at += 1;
+        if n == 0 {
+            return None;
+        }
+        for _ in 0..n {
+            table.push((u32_at(at)?, u32_at(at + 4)?));
+            at += 8;
+        }
+        first.push(table.len());
+    }
+    let mut takes = Vec::with_capacity(table.len());
+    for (size, _sum) in table {
+        let data = pack.get(at..at.checked_add(size as usize)?)?;
+        at += size as usize;
+        let q = Qoa::open(data)?;
+        if q.samples() == 0 || q.samples() > TAKE_MAX || !(8_000..=48_000).contains(&q.rate()) {
+            return None;
+        }
+        takes.push(Take {
+            data,
+            len: i64::from(q.samples()) * 1000 / i64::from(q.rate()),
+            #[cfg(test)]
+            sum: _sum,
+            id: None,
+            broken: false,
+        });
+    }
+    (at == pack.len()).then_some((first, takes))
+}
+
+/// The sounds, as the page makes them and hands them to the client.
+pub struct Bank {
+    first: Vec<usize>,
+    takes: Vec<Take>,
+    /// The take being decoded, and what there is of it.
+    making: Option<(usize, Qoa<'static>, Vec<i16>)>,
+    /// The take of each sound played last.
+    last: Vec<u8>,
+    /// Calls to [`Bank::work`] still to pass before the decoded take the
+    /// client had no room for is offered it again.
+    offer_in: u32,
+}
+
+/// A decoded take the client had no room for is offered again after this
+/// many calls to [`Bank::work`].
+const OFFER_AGAIN: u32 = 120;
+
+impl Bank {
+    pub fn new() -> Bank {
+        Bank::from(PACK)
+    }
+
+    /// A page with the sounds in `pack`: none at all if the file is not
+    /// whole.
+    fn from(pack: &'static [u8]) -> Bank {
+        let (first, takes) = takes_of(pack).unwrap_or((alloc::vec![0; cue::COUNT + 1], Vec::new()));
+        Bank {
+            first,
+            takes,
+            making: None,
+            last: alloc::vec![u8::MAX; cue::COUNT],
+            offer_in: 0,
+        }
+    }
+
+    /// Whether every take that can be a sound is with the client.
+    pub fn done(&self) -> bool {
+        self.making.is_none() && self.takes.iter().all(|t| t.id.is_some() || t.broken)
+    }
+
+    /// A little of the making: `pace` frames of QOA decoded, and each
+    /// take that is whole handed to the client. False when there was
+    /// nothing to do.
+    pub fn work(&mut self, pace: usize) -> bool {
+        if self.offer_in > 0 {
+            self.offer_in -= 1;
+            return false;
+        }
+        let mut left = pace.max(1);
+        let mut did = false;
+        while left > 0 {
+            let (k, mut q, mut pcm) = match self.making.take() {
+                Some(m) => m,
+                None => {
+                    let Some(k) = self.takes.iter().position(|t| t.id.is_none() && !t.broken)
+                    else {
+                        return did;
+                    };
+                    let Some(q) = Qoa::open(self.takes[k].data) else {
+                        self.takes[k].broken = true;
+                        did = true;
+                        continue;
+                    };
+                    let pcm = Vec::with_capacity(q.samples() as usize);
+                    (k, q, pcm)
+                }
+            };
+            did = true;
+            while left > 0 && q.left() > 0 {
+                left -= 1;
+                if !q.frame(&mut pcm) {
+                    break;
+                }
+            }
+            if q.left() > 0 {
+                self.making = Some((k, q, pcm));
+                return true;
+            }
+            if pcm.len() < q.samples() as usize {
+                // A file that ended before it said it would is no sound.
+                self.takes[k].broken = true;
+                continue;
+            }
+            match snd::sample(&pcm, q.rate()) {
+                Ok(id) => self.takes[k].id = Some(id),
+                // No room with the client just now: kept, and offered
+                // again in a while.
+                Err(VyError::Quota) => {
+                    self.making = Some((k, q, pcm));
+                    self.offer_in = OFFER_AGAIN;
+                    return true;
+                }
+                Err(_) => self.takes[k].broken = true,
+            }
+        }
+        did
+    }
+
+    /// A take of sound `k` to play, and how long it sounds in ms at its
+    /// own pitch: the takes in turn from one `salt` picks, never the one
+    /// played last. `None` when none is made yet.
+    pub fn pick(&mut self, k: usize, salt: u32) -> Option<(SoundId, i64)> {
+        let r = *self.first.get(k)?..*self.first.get(k + 1)?;
+        let n = r.len();
+        if n == 0 {
+            return None;
+        }
+        let mut i = salt as usize % n;
+        if n > 1 && i == usize::from(self.last[k]) {
+            i = (i + 1) % n;
+        }
+        // The first take that is made, from that one on.
+        let i = (0..n)
+            .map(|j| (i + j) % n)
+            .find(|&j| self.takes[r.start + j].id.is_some())?;
+        self.last[k] = i as u8;
+        let t = &self.takes[r.start + i];
+        Some((t.id?, t.len))
+    }
+}
+
+#[cfg(test)]
+impl Bank {
+    /// Every take of sound `k`, decoded as the page decodes it.
+    pub fn decoded(k: usize) -> Vec<Vec<i16>> {
+        let (first, takes) = takes_of(PACK).expect("the sounds as the page was built with them");
+        takes[first[k]..first[k + 1]]
+            .iter()
+            .map(|t| vy_sdk::qoa::decode(t.data).expect("a take").0)
+            .collect()
+    }
+
+    /// The sound a take the client knows by `id` is of.
+    pub fn kind_of(&self, id: u32) -> Option<usize> {
+        let t = self
+            .takes
+            .iter()
+            .position(|t| t.id.map(|s| s.0) == Some(id))?;
+        (0..cue::COUNT).find(|&k| (self.first[k]..self.first[k + 1]).contains(&t))
+    }
+
+    /// How many takes there are in all.
+    pub fn takes(&self) -> usize {
+        self.takes.len()
+    }
+
+    /// The rate every take is kept at.
+    pub fn rate() -> u32 {
+        let (_, takes) = takes_of(PACK).unwrap();
+        Qoa::open(takes[0].data).unwrap().rate()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Every sound is made, has a length worth hearing, begins and ends
-    /// near silence so that it does not click, uses the range it has
-    /// without sticking to its limits, and is the same every time.
+    /// FNV-1a over the samples, low byte first, as `res/make_sounds.py`
+    /// sums them.
+    fn sum_of(pcm: &[i16]) -> u32 {
+        pcm.iter()
+            .flat_map(|s| s.to_le_bytes())
+            .fold(0x811C_9DC5u32, |h, b| {
+                (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+            })
+    }
+
+    /// Every sound is in the file, in the page's order, with a take or
+    /// more; each take is decoded by the page as its maker decoded it, has
+    /// a length worth hearing, begins in silence and ends near it so that
+    /// it does not click, and uses its range without sticking to its
+    /// limits.
     #[test]
-    fn every_sound_is_made_and_fits() {
+    fn every_sound_is_in_the_file_and_fits() {
+        let (first, takes) = takes_of(PACK).expect("the sounds as the page was built with them");
+        assert_eq!(first.len(), cue::COUNT + 1);
         for k in 0..cue::COUNT {
-            let s = make(k);
-            assert!(
-                (RATE as usize / 25..=RATE as usize).contains(&s.len()),
-                "sound {k}: {} samples",
-                s.len()
-            );
-            let peak = s.iter().map(|v| i32::from(*v).abs()).max().unwrap();
-            assert!((6_000..=32_000).contains(&peak), "sound {k}: peak {peak}");
-            let last = i32::from(*s.last().unwrap()).abs();
-            assert!(last < 600, "sound {k}: ends at {last}");
-            // It is sound, not a held level: it crosses zero often.
-            let crossings = s.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count();
-            assert!(crossings > 20, "sound {k}: {crossings} crossings");
-            assert_eq!(s, make(k), "sound {k} is the same every time");
+            let r = first[k]..first[k + 1];
+            assert!(!r.is_empty(), "sound {k} has a take");
+            for t in &takes[r] {
+                let (pcm, rate) = vy_sdk::qoa::decode(t.data).unwrap();
+                assert_eq!(rate, 24_000);
+                assert_eq!(sum_of(&pcm), t.sum, "sound {k}: decoded as its maker did");
+                assert!(pcm.len() >= 24_000 / 25, "sound {k}: {} samples", pcm.len());
+                let peak = pcm.iter().map(|v| i32::from(*v).abs()).max().unwrap();
+                assert!((9_000..=32_768).contains(&peak), "sound {k}: peak {peak}");
+                // (Silence in QOA is a sample or two either way.)
+                assert!(
+                    pcm[..20].iter().all(|v| v.abs() <= 4),
+                    "sound {k} begins in silence: {:?}",
+                    &pcm[..20]
+                );
+                let last = i32::from(*pcm.last().unwrap()).abs();
+                assert!(last < 600, "sound {k}: ends at {last}");
+                let crossings = pcm.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count();
+                assert!(crossings > 20, "sound {k}: {crossings} crossings");
+            }
         }
-        // The shots are not each other: a heavier weapon rings longer.
-        assert!(make(6).len() > make(5).len() && make(5).len() > make(3).len());
+        // Each weapon is its own: a heavier one rings longer.
+        let len = |k: usize| Bank::decoded(cue::SHOT + k)[0].len();
+        assert!(len(usize::from(weapons::SNIPER)) > len(usize::from(weapons::RIFLE)));
+        assert!(len(usize::from(weapons::RIFLE)) > len(usize::from(weapons::SMG)));
+        // Steps and shots heard often have several takes.
+        assert!(first[cue::STEP + 1] - first[cue::STEP] >= 4);
+        assert!(first[cue::SHOT + 4] - first[cue::SHOT + 3] >= 3);
+    }
+
+    /// The bank makes every take within a few hundred calls, a little at
+    /// a time, and plays the takes of a sound in turn, never the same
+    /// twice in a row.
+    #[test]
+    fn the_bank_makes_its_takes_and_plays_them_in_turn() {
+        let mut b = Bank::new();
+        assert!(b.pick(cue::STEP, 0).is_none(), "nothing is made yet");
+        let mut calls = 0;
+        while b.work(MENU_PACE) {
+            calls += 1;
+            assert!(calls < 1_000);
+        }
+        assert!(b.done());
+        assert!(calls > 50, "a little at a time: {calls}");
+        let mut last = None;
+        let mut seen = alloc::collections::BTreeSet::new();
+        for salt in [0u32, 0, 0, 7, 7, 3, 1, 1, 9, 4] {
+            let (id, ms) = b.pick(cue::STEP + ground::WOOD, salt).unwrap();
+            assert!(ms > 100 && ms < 600, "{ms}");
+            assert_ne!(Some(id), last, "the same take twice in a row");
+            last = Some(id);
+            seen.insert(id.0);
+        }
+        assert!(seen.len() >= 3, "{seen:?}");
+    }
+
+    /// A file that is cut short, or of other sounds, gives no sounds at
+    /// all, and the game goes on without them.
+    #[test]
+    fn a_broken_file_is_no_sounds() {
+        let cut: &'static [u8] = Vec::leak(PACK[..PACK.len() - 1].to_vec());
+        assert!(takes_of(cut).is_none());
+        let mut other = PACK.to_vec();
+        other[4] = 3;
+        assert!(takes_of(Vec::leak(other)).is_none());
+        let mut b = Bank::from(cut);
+        assert!(!b.work(MENU_PACE));
+        assert!(b.pick(cue::SHOT + 1, 0).is_none());
+    }
+
+    /// A step sounds of what the foot is on: the village's grass, the
+    /// boards of a house, a container's roof; the floor of a map is what
+    /// its theme lays on it.
+    #[test]
+    fn a_foot_comes_down_on_what_is_under_it() {
+        assert_eq!(ground_of(None, 6, false), ground::GRASS);
+        assert_eq!(ground_of(None, 6, true), ground::WOOD);
+        assert_eq!(ground_of(None, 2, false), ground::SAND);
+        assert_eq!(ground_of(None, 0, false), ground::HARD);
+        assert_eq!(ground_of(Some(look::FLOOR), 6, false), ground::WOOD);
+        assert_eq!(
+            ground_of(Some(look::CONTAINER_RED), 0, false),
+            ground::METAL
+        );
+        assert_eq!(ground_of(Some(look::ROOF), 6, false), ground::HARD);
+        assert_eq!(ground_of(Some(look::HAY), 6, true), ground::GRASS);
+    }
+
+    /// Each weapon with a magazine has a reload heard from its beginning
+    /// to well before its end, in order; the knife has none.
+    #[test]
+    fn every_reload_is_heard_in_order() {
+        for (id, w) in weapons::WEAPONS.iter().enumerate() {
+            let plan = reload_plan(id as u8);
+            if w.magazine == 0 {
+                assert!(plan.is_empty());
+                continue;
+            }
+            assert!(plan.len() >= 3, "{}", w.name);
+            assert!(plan.windows(2).all(|p| p[0].0 < p[1].0), "{}", w.name);
+            assert!(plan.iter().all(|p| (50..=900).contains(&p.0)), "{}", w.name);
+            // Each after-shot sound comes before the weapon may fire again.
+            for (ms, _) in cycle_plan(id as u8) {
+                assert!(u32::from(*ms) + 150 < u32::from(w.interval), "{}", w.name);
+            }
+        }
     }
 
     /// A sound is louder the nearer it is, to the side it is on, and not
@@ -629,14 +652,17 @@ mod tests {
         assert_eq!((left.0, left.1), (right.1, right.0));
         // Turned a quarter to the right, what was to the right is ahead.
         let turned = Ear {
-            yaw: TAU / 4.0,
+            yaw: core::f32::consts::TAU / 4.0,
             ..ear
         };
         let ahead = turned.hear(1, Some([5.0, 1.6, 0.0]), 1.0).unwrap();
         assert!((ahead.0 - ahead.1).abs() <= 1, "{ahead:?}");
-        // A step is not heard across the ground; a shot is.
+        // A step is not heard across the ground; a shot is, as one from
+        // far off.
         assert!(ear.hear(cue::STEP, Some([0.0, 0.0, 60.0]), 1.0).is_none());
-        assert!(ear.hear(4, Some([0.0, 0.0, 60.0]), 1.0).is_some());
+        assert!(ear
+            .hear(cue::FAR + 1, Some([0.0, 0.0, 120.0]), 1.0)
+            .is_some());
         assert_eq!(ear.hear(cue::HIT, None, 1.0), Some((700, 700)));
         // Never over full strength.
         let most = ear.hear(6, Some([0.0, 1.6, 0.0]), 3.0).unwrap();

@@ -371,7 +371,7 @@ fn what_happens_is_to_be_heard() {
         }
         heard.append(&mut c.cues);
     }
-    let step = |q: &Cue| q.kind == cue::STEP || q.kind == cue::STEP_B;
+    let step = |q: &Cue| (cue::STEP..cue::LAND).contains(&q.kind);
     assert!(heard.iter().any(|q| q.kind == cue::ROUND && q.at.is_none()));
     let (mine, theirs) = (
         heard.iter().filter(|q| step(q) && q.at.is_none()).count(),
@@ -381,11 +381,16 @@ fn what_happens_is_to_be_heard() {
         mine >= 4 && theirs >= 4,
         "steps: {mine} of mine, {theirs} of others"
     );
-    assert!(
-        heard.iter().any(|q| q.kind == cue::STEP) && heard.iter().any(|q| q.kind == cue::STEP_B)
-    );
+    // The steps sound of the yard's ground, and so does the landing.
+    let floor = crate::sound::ground_of(None, c.map().theme, false);
+    assert!(heard
+        .iter()
+        .filter(|q| step(q) && q.at.is_none())
+        .all(|q| q.kind == cue::STEP + floor));
     assert!(heard.iter().any(|q| q.kind == cue::JUMP && q.at.is_none()));
-    assert!(heard.iter().any(|q| q.kind == cue::LAND && q.at.is_none()));
+    assert!(heard
+        .iter()
+        .any(|q| q.kind == cue::LAND + floor && q.at.is_none()));
     // Sneaking: the same way on, quietly.
     for _ in 0..40 {
         now += 16;
@@ -411,15 +416,12 @@ fn what_happens_is_to_be_heard() {
     c.trigger(false);
     let shot = cue::SHOT + usize::from(weapons::PISTOL);
     assert!(c.cues.iter().any(|q| q.kind == shot && q.at.is_none()));
-    assert!(c
-        .cues
-        .iter()
-        .any(|q| q.kind == cue::IMPACT && q.at.is_some()));
-    // Another weapon in hand clicks.
+    assert!(c.cues.iter().any(|q| is_impact(q.kind) && q.at.is_some()));
+    // Another weapon taken in hand is heard.
     c.cues.clear();
     c.take(now, 2);
     assert_eq!(c.cues.len(), 1);
-    assert_eq!(c.cues[0].kind, cue::CLICK);
+    assert_eq!(c.cues[0].kind, cue::DRAW);
 }
 
 /// What a figure does shows in how it is drawn: its pace follows where
@@ -1195,11 +1197,15 @@ fn into_the_round(net: &mut Net, c: &mut Client) -> i64 {
 }
 
 fn is_shot(kind: usize) -> bool {
-    (crate::sound::cue::SHOT..crate::sound::cue::STEP).contains(&kind)
+    (crate::sound::cue::SHOT..crate::sound::cue::FAR).contains(&kind)
 }
 
 fn is_step(kind: usize) -> bool {
-    kind == crate::sound::cue::STEP || kind == crate::sound::cue::STEP_B
+    (crate::sound::cue::STEP..crate::sound::cue::LAND).contains(&kind)
+}
+
+fn is_impact(kind: usize) -> bool {
+    (crate::sound::cue::IMPACT..crate::sound::cue::JUMP).contains(&kind)
 }
 
 /// Granskning 0051: the player's own shot is heard once. The page plays
@@ -1224,7 +1230,7 @@ fn review_0051_the_players_own_shot_and_reload_are_heard_once() {
     heard.append(&mut c.cues);
     let ended: Vec<[f32; 3]> = heard
         .iter()
-        .filter(|q| q.kind == cue::IMPACT)
+        .filter(|q| is_impact(q.kind))
         .filter_map(|q| q.at)
         .collect();
     assert_eq!(ended.len(), 1, "where the shot ended, once");
@@ -1253,28 +1259,38 @@ fn review_0051_the_players_own_shot_and_reload_are_heard_once() {
     );
     let again = heard
         .iter()
-        .filter(|q| q.kind == cue::IMPACT && q.at.is_some_and(|p| near(p, ended[0], 0.5)))
+        .filter(|q| is_impact(q.kind) && q.at.is_some_and(|p| near(p, ended[0], 0.5)))
         .count();
     assert_eq!(again, 1, "where it ended, once");
 
-    // Loading: R twice, heard once; the room's answers add nothing.
+    // Loading: R twice, heard once, each of the hands' sounds of it in
+    // its turn (changed when the reload became a row of sounds, Arena
+    // 12); the room's answers add nothing.
     heard.clear();
     c.reload(now);
     c.reload(now + 5);
     heard.append(&mut c.cues);
-    for _ in 0..10 {
+    let until = now + i64::from(weapons::get(weapons::PISTOL).reload);
+    while now < until {
         now += 16;
         c.place(now, 16.0);
         c.reload(now);
-        now = net.round_trip(&mut c, now);
+        if now % 48 < 16 {
+            now = net.round_trip(&mut c, now);
+        }
         heard.append(&mut c.cues);
     }
-    let loads: Vec<_> = heard.iter().filter(|q| q.kind == cue::RELOAD).collect();
-    assert_eq!(
-        loads.iter().filter(|q| q.at.is_none()).count(),
-        1,
-        "{loads:?}"
-    );
+    let plan: Vec<usize> = crate::sound::reload_plan(weapons::PISTOL)
+        .iter()
+        .map(|p| p.1)
+        .collect();
+    let loads: Vec<_> = heard.iter().filter(|q| plan.contains(&q.kind)).collect();
+    let own: Vec<usize> = loads
+        .iter()
+        .filter(|q| q.at.is_none())
+        .map(|q| q.kind)
+        .collect();
+    assert_eq!(own, plan, "{loads:?}");
     assert!(
         !loads
             .iter()
@@ -1316,11 +1332,11 @@ fn review_0051_steps_come_with_the_feet_and_not_with_the_frames() {
             mine.extend(own);
             c.cues.clear();
         }
-        assert!(
-            mine.windows(2).all(|w| w[0] != w[1]),
-            "left and right in turn: {mine:?}"
-        );
-        assert!(mine.contains(&cue::STEP) && mine.contains(&cue::STEP_B));
+        // Each of the yard's ground (changed when a step came to sound
+        // of what the foot is on, Arena 12: left and right in turn are
+        // now the takes the page plays in turn, never the same twice).
+        let floor = cue::STEP + crate::sound::ground_of(None, c.map().theme, false);
+        assert!(mine.iter().all(|&k| k == floor), "{mine:?}");
         counts.push(mine.len());
     }
     // Three seconds: a few steps, and at most five a second.
@@ -1399,16 +1415,24 @@ fn what_was_to_be_heard_while_hidden_is_not_played_later() {
 /// them most.
 #[test]
 fn review_0051_a_firefight_stays_under_the_clients_own_loudness() {
-    use crate::sound::{cue, make, Ear, RATE};
+    use crate::sound::{cue, Bank, Ear};
     let ceiling = 32_767i64 * 1_000;
     let ear = Ear {
         at: [0.0, 1.6, 0.0],
         yaw: 0.0,
     };
-    let at = |ms: usize| ms * RATE as usize / 1_000;
-    for (weapon, interval) in [(weapons::SMG, 75), (weapons::RIFLE, 100)] {
+    let rate = Bank::rate() as usize;
+    let at = |ms: usize| ms * rate / 1_000;
+    for (weapon, interval) in [
+        (weapons::SMG, 75),
+        (weapons::RIFLE, 100),
+        (weapons::LMG, 80),
+        (weapons::AUTO_RIFLE, 90),
+    ] {
         let k = cue::SHOT + usize::from(weapon);
-        let (shot, step) = (make(k), make(cue::STEP));
+        // (Each shot a take in turn, as the page plays them.)
+        let shots = Bank::decoded(k);
+        let step = &Bank::decoded(cue::STEP + crate::sound::ground::HARD)[0];
         let own = i64::from(ear.hear(k, None, 1.0).unwrap().0);
         let near = i64::from(ear.hear(k, Some([0.0, 1.6, 3.0]), 1.0).unwrap().0);
         let far = i64::from(ear.hear(k, Some([0.0, 1.6, 8.0]), 1.0).unwrap().0);
@@ -1422,11 +1446,12 @@ fn review_0051_a_firefight_stays_under_the_clients_own_loudness() {
         };
         for shot_no in 0..20 {
             let t = shot_no * interval;
-            add(&shot, own, at(t));
-            add(&shot, near, at(t + 20));
-            add(&shot, far, at(t + 50));
+            let take = |k: usize| &shots[(shot_no + k) % shots.len()];
+            add(take(0), own, at(t));
+            add(take(1), near, at(t + 20));
+            add(take(2), far, at(t + 50));
             if shot_no % 4 == 0 {
-                add(&step, feet, at(t));
+                add(step, feet, at(t));
             }
         }
         let peak = sum.iter().map(|v| v.abs()).max().unwrap();
@@ -2408,7 +2433,7 @@ fn review_0052_the_settings_do_what_they_say() {
         // (Once every sound is made: the models of the room's map come
         // first, and it may not be the one the page began with.)
         for _ in 0..200 {
-            if t.page.sounds_made >= crate::sound::cue::COUNT {
+            if t.page.bank.done() {
                 break;
             }
             t.frame();
@@ -2419,7 +2444,7 @@ fn review_0052_the_settings_do_what_they_say() {
         for kind in [
             crate::sound::cue::SHOT + 1,
             crate::sound::cue::BOOM,
-            crate::sound::cue::CLICK,
+            crate::sound::cue::DRAW,
         ] {
             t.page.client.cues.push(crate::client::Cue {
                 kind,
@@ -7513,9 +7538,9 @@ fn the_page_plays_its_music() {
     t.page.client.tune = Some(Tune::Won);
     t.frame();
     let plays = mock::with(|h| core::mem::take(&mut h.plays));
-    let own = t.page.sounds[cue::WON].unwrap().0 as i32;
     assert_eq!(plays.len(), 1, "{plays:?}");
-    assert!(plays[0].0 != own && plays[0].1 == MUSIC_AT_FIRST);
+    assert!(t.page.bank.kind_of(plays[0].0 as u32) != Some(cue::WON));
+    assert_eq!(plays[0].1, MUSIC_AT_FIRST);
     assert!(t.refused.is_empty(), "{:?}", t.refused);
     // Back in the menu its tune begins again, once its part is made
     // again.
@@ -7558,9 +7583,8 @@ fn the_music_can_be_turned_off_and_is_kept() {
     t.page.client.tune = Some(Tune::Won);
     t.frame();
     let plays = mock::with(|h| core::mem::take(&mut h.plays));
-    let own = t.page.sounds[cue::WON].unwrap().0 as i32;
     assert_eq!(plays.len(), 1, "{plays:?}");
-    assert_eq!(plays[0].0, own);
+    assert_eq!(t.page.bank.kind_of(plays[0].0 as u32), Some(cue::WON));
     // Kept by the third layout: everything as it was, and the music as
     // at first.
     let t = Table::with_store(&[3, 30, 55, 1, 1, 0, 1, 3, 0, 0, 0]);
@@ -7585,12 +7609,7 @@ fn review_0066_plays(t: &Table) -> (Vec<usize>, Vec<(i64, i32)>) {
     let plays = mock::with(|h| core::mem::take(&mut h.plays));
     let (mut cues, mut music) = (Vec::new(), Vec::new());
     for p in plays {
-        match t
-            .page
-            .sounds
-            .iter()
-            .position(|s| s.map(|s| s.0 as i32) == Some(p.0))
-        {
+        match t.page.bank.kind_of(p.0 as u32) {
             Some(kind) => cues.push(kind),
             None => {
                 // (A part that was silenced since is no longer there.)
@@ -7858,6 +7877,10 @@ fn review_0066_play(
 /// 0.8 at first, is the strength of the music too, fynd 3.)
 const REVIEW_0066_AT_FIRST: i32 = 297;
 
+/// The bytes of everything the page hands the client, once: the game's
+/// takes and the music's parts.
+const REVIEW_0066_HELD_BYTES: usize = 9_018_862;
+
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each
 /// round's end is heard as its tune and never as the game's own short
@@ -7873,7 +7896,8 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     let frames = review_0066_made(&mut t);
     // "About four seconds after the page was opened" (docs/EXEMPEL.md),
     // at 16 ms a frame.
-    assert!((200..=300).contains(&frames), "{frames} frames");
+    // (Five since the game's sounds became recorded takes, Arena 12.)
+    assert!((280..=380).contains(&frames), "{frames} frames");
     t.enter_a_room();
     // The menu's tune was played in the menu, and its part was silenced
     // at the door; the pause the room was in has its tune.
@@ -7924,10 +7948,12 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     assert_eq!(heard.signals, []);
     // Nothing was silenced to make room for the next (each tune's music
     // is over when the next is due), so nothing had to be made again
-    // but the menu's part: 50 sounds, 6.0 MB of the 16 MiB a page may
-    // hold (SPEC-F.2.2).
-    assert_eq!(heard.held, (50, 5_999_754));
-    assert_eq!(mock::with(|h| h.last_sound), 51);
+    // but the menu's part: the game's takes and the music's 15 parts,
+    // 9.0 MB of the 16 MiB a page may hold (SPEC-F.2.2). (50 sounds and
+    // 6.0 MB before the game's sounds became recorded takes, Arena 12.)
+    let held = t.page.bank.takes() + 15;
+    assert_eq!(heard.held, (held, REVIEW_0066_HELD_BYTES));
+    assert_eq!(mock::with(|h| h.last_sound), held as i32 + 1);
 }
 
 /// Claim 5, the other two states. With the music off, and with the
@@ -7947,7 +7973,7 @@ fn review_0066_with_the_music_off_or_not_made_a_round_ends_with_the_game_s_own_s
         };
         // The game's own sounds are made; then, with the music on, the
         // client warns every other second from here on.
-        review_0066_until(&mut t, 200, |t| t.page.sounds_made == cue::COUNT);
+        review_0066_until(&mut t, 400, |t| t.page.bank.done());
         let warn = |t: &mut Table| {
             if !off && t.frames.is_multiple_of(100) {
                 t.page.event(Event::Budget {
@@ -8054,15 +8080,15 @@ fn review_0066_the_menu_s_tune_begins_at_the_first_press() {
 /// a round is played.
 #[test]
 fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
-    use crate::sound::cue;
     let mut t = Table::new();
     let held = || mock::with(|h| h.sounds.len());
-    review_0066_until(&mut t, 200, |t| t.page.sounds_made == cue::COUNT);
-    assert_eq!(held(), cue::COUNT);
+    review_0066_until(&mut t, 400, |t| t.page.bank.done());
+    let takes = t.page.bank.takes();
+    assert_eq!(held(), takes);
     // In the menu: a part every ten frames.
     let mut gaps = Vec::new();
     let (mut last, mut since) = (held(), 0);
-    while held() < cue::COUNT + 3 {
+    while held() < takes + 3 {
         t.frame();
         since += 1;
         assert!(held() <= last + 1);
@@ -8079,7 +8105,7 @@ fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
         allowed_ms: 8,
         last_warning: false,
     });
-    let quiet = review_0066_until(&mut t, 400, |_| held() > cue::COUNT + 3);
+    let quiet = review_0066_until(&mut t, 400, |_| held() > takes + 3);
     // The 187 frames that begin within the three seconds, and then the
     // seven that were left of the part: six of decoding and its own.
     assert_eq!(crate::SPARE_MS, 3_000);
@@ -8102,7 +8128,10 @@ fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
     t.frames((crate::SPARE_MS / 16) as u32 + 10);
     assert_eq!(t.page.client.world.phase, Phase::Play);
     let before = mock::with(|h| h.last_sound);
-    assert!(before < 50, "there is music left to make");
+    assert!(
+        before < (t.page.bank.takes() + 15) as i32,
+        "there is music left to make"
+    );
     // Ten seconds of the round: not a part.
     t.frames(625);
     assert_eq!(t.page.client.world.phase, Phase::Play);
@@ -8125,8 +8154,12 @@ fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
             (last, since) = (now, 0);
         }
     }
+    // (How many parts are left for the round's end depends on how many
+    // calm frames there were in the room before its first warning; at
+    // least six since the game's sounds became recorded takes, Arena
+    // 12, and ten before.)
     assert!(
-        gaps.len() >= 10 && gaps[1..].iter().all(|g| (18..=20).contains(g)),
+        gaps.len() >= 6 && gaps[1..].iter().all(|g| (18..=20).contains(g)),
         "{gaps:?}"
     );
     assert!(t.refused.is_empty(), "{:?}", t.refused);
@@ -8416,7 +8449,7 @@ fn review_0066_the_slider_is_heard_a_quarter_of_a_second_after_it_rests() {
     // music too, fynd 3.)
     assert_eq!(gain, (level * t.page.menu.volume() * 620.0) as i32);
     assert!(t.page.music.made(crate::music::Tune::Menu), "made again");
-    assert_eq!(mock::with(|h| h.sounds.len()), 50);
+    assert_eq!(mock::with(|h| h.sounds.len()), t.page.bank.takes() + 15);
     assert!(t.refused.is_empty(), "{:?}", t.refused);
 }
 
@@ -8517,7 +8550,7 @@ fn review_0066_nothing_of_a_room_is_heard_in_the_menu_or_after_a_hidden_tab() {
     let shown = t.now;
     let at = review_0066_until(&mut t, 400, |t| !review_0066_plays(t).1.is_empty());
     assert_eq!(i64::from(at) * 16, 5_008, "from {shown}");
-    assert_eq!(mock::with(|h| h.sounds.len()), 50);
+    assert_eq!(mock::with(|h| h.sounds.len()), t.page.bank.takes() + 15);
 }
 
 /// Claim 3, the 32 voices. The client lets 32 of a page's plays sound
@@ -8526,9 +8559,11 @@ fn review_0066_nothing_of_a_room_is_heard_in_the_menu_or_after_a_hidden_tab() {
 /// where a team is put out, one of the zones and a game of the last
 /// one standing, with the bots at it and the player standing where it
 /// began, every play followed for as long as its sound lasts, through
-/// the rounds' ends and the pauses after them: 17 sound at once at the
-/// most in a round and 9 outside one, and no play of music is ever the
-/// one that gives way. (Six rounds of each team game and four games
+/// the rounds' ends and the pauses after them: no play of music is ever
+/// the one that gives way. (17 sounded at once at the most in a round
+/// and 9 outside one; since the game's sounds became recorded takes with
+/// their echo, Arena 12, 23 and 17, and the page counts its plays and
+/// leaves room for the music's.) (Six rounds of each team game and four games
 /// of the last one standing were run for the review: 20 at once at the
 /// most, 10 outside a round, and no music gave way.)
 #[test]
@@ -8557,7 +8592,7 @@ fn review_0066_the_music_never_gives_way_to_the_game_s_sounds() {
             let now = t.now;
             voices.retain(|v| v.1 > now);
             for p in mock::with(|h| core::mem::take(&mut h.plays)) {
-                let own = t.page.sounds.iter().flatten().any(|s| s.0 as i32 == p.0);
+                let own = t.page.bank.kind_of(p.0 as u32).is_some();
                 let (bytes, rate) =
                     mock::with(|h| h.sounds.get(&p.0).copied()).unwrap_or((0, 24_000));
                 let lasts = bytes as i64 * 500 / i64::from(rate) * 1_000 / i64::from(p.3);
@@ -8583,7 +8618,7 @@ fn review_0066_the_music_never_gives_way_to_the_game_s_sounds() {
         assert!(music >= 2, "game {game}: {music} plays of music");
         assert_eq!(gave_way, 0, "game {game}");
         assert!(
-            most <= 24 && most_outside <= 12,
+            most < 32 && most_outside < 32,
             "game {game}: {most} at once, {most_outside} outside a round"
         );
         assert!(t.refused.is_empty(), "{:?}", t.refused);
@@ -8592,12 +8627,13 @@ fn review_0066_the_music_never_gives_way_to_the_game_s_sounds() {
 
 /// Claim 3, a long session in the page. Twenty times into a room and
 /// out again, with the slider moved in the menu each time: the client
-/// never holds more than the 50 sounds and their 6.0 MB, no call is
-/// refused, and at the end everything is made again. Every time a part
-/// was silenced it took a new id: 3 a visit here, of the 2^31 the
-/// client has.
+/// never holds more than the game's takes and the music's 15 parts and
+/// their 9.0 MB, no call is refused, and at the end everything is made
+/// again. Every time a part was silenced it took a new id: 3 a visit
+/// here, of the 2^31 the client has. (Written as fifty sounds and 6.0
+/// MB, before the game's sounds became recorded takes, Arena 12.)
 #[test]
-fn review_0066_twenty_rooms_in_a_row_leave_fifty_sounds_with_the_client() {
+fn review_0066_twenty_rooms_in_a_row_leave_no_more_sounds_with_the_client() {
     use crate::music::Tune;
     let mut t = Table::new();
     review_0066_made(&mut t);
@@ -8634,7 +8670,7 @@ fn review_0066_twenty_rooms_in_a_row_leave_fifty_sounds_with_the_client() {
         look(&mut t, 60);
     }
     look(&mut t, 400);
-    assert_eq!(most, (50, 5_999_754));
+    assert_eq!(most, (t.page.bank.takes() + 15, REVIEW_0066_HELD_BYTES));
     assert!(
         t.refused.is_empty(),
         "{:?}",
@@ -8647,7 +8683,7 @@ fn review_0066_twenty_rooms_in_a_row_leave_fifty_sounds_with_the_client() {
     // The part of the menu's tune the slider silenced, the one the door
     // silenced, and most times the pause's tune, silenced on the way
     // out: 57 parts made again in twenty visits.
-    assert_eq!(ids, 50 + 57);
+    assert_eq!(ids, (t.page.bank.takes() + 15) as i32 + 57);
 }
 
 /// Claim 7. What is heard is no part of what is drawn (SPEC-F.2.1), and
@@ -9061,4 +9097,342 @@ fn review_0072_the_bar_and_the_red_stay_in_the_window_and_cost_little() {
             );
         }
     }
+}
+
+// ---- Arena 12: the sounds ----
+
+/// Byn with the player as good as alone: the ring still, the bots
+/// minding nothing, every sound made and nothing of the beginning left
+/// to hear.
+fn heard_in_byn() -> Table {
+    let mut t = alone_in_byn(1280.0, 800.0);
+    let room = t.room();
+    room.storm.c = [(0, 0); arena_rules::storm::PHASES + 1];
+    for j in 0..arena_rules::SLOTS {
+        room.fig[j].mind.think_at = i64::MAX;
+        room.fig[j].trigger = false;
+    }
+    let mut n = 0;
+    while !t.page.bank.done() {
+        t.frame();
+        n += 1;
+        assert!(n < 600, "the sounds are made");
+    }
+    mock::with(|h| h.plays.clear());
+    t
+}
+
+/// The game's own sounds the client played since the last look, by
+/// kind.
+fn kinds_played(t: &Table) -> Vec<usize> {
+    mock::with(|h| core::mem::take(&mut h.plays))
+        .iter()
+        .filter_map(|p| t.page.bank.kind_of(p.0 as u32))
+        .collect()
+}
+
+/// A place in Byn where a figure on the floor or on what is under it at
+/// the height `z` or lower can run `metres` towards `yaw` (0, a quarter,
+/// a half, three quarters) on the same ground, open or under a roof:
+/// `on` is what it stands on and `roofed` whether a floor or a roof is
+/// over its head.
+fn a_run_in_byn(on: Option<u8>, roofed: bool, z: i32, metres: i32) -> (arena_rules::geo::P, u16) {
+    use arena_rules::geo::STAND;
+    use arena_rules::maps::look;
+    let map = arena_rules::maps::get(byn());
+    let g = map.ground();
+    let is = |q: arena_rules::geo::P| {
+        let b = g.stand(q, z);
+        g.fits(q, b.z, STAND)
+            && g.underfoot(q, b.z) == on
+            && (on.is_some()
+                || matches!(g.above(q, b.z + STAND), Some(look::FLOOR | look::ROOF)) == roofed)
+    };
+    let step = M / 4;
+    for x in (-map.hx + 2 * M..map.hx - 2 * M).step_by(M as usize) {
+        for y in (-map.hy + 2 * M..map.hy - 2 * M).step_by(M as usize) {
+            for (yaw, d) in [
+                (0u16, (0, 1)),
+                (16_384, (1, 0)),
+                (32_768, (0, -1)),
+                (49_152, (-1, 0)),
+            ] {
+                if (0..=metres * 4).all(|k| is((x + d.0 * k * step, y + d.1 * k * step))) {
+                    return ((x, y), yaw);
+                }
+            }
+        }
+    }
+    panic!("no run of {metres} m on {on:?}, roofed {roofed}");
+}
+
+/// The player put at `p`, on what is there at the height `z` or lower,
+/// facing `yaw`, runs ahead for `ms`: the steps it heard of its own.
+fn steps_heard(t: &mut Table, p: arena_rules::geo::P, z: i32, yaw: u16, ms: i64) -> Vec<usize> {
+    use crate::sound::cue;
+    let me = t.slot();
+    t.room().place_on(me, p, z, yaw);
+    t.frames(6);
+    let c = &mut t.page.client;
+    c.turn(f64::from(yaw) - c.yaw, 0.0);
+    t.frames(2);
+    kinds_played(t);
+    mock::with(|h| h.keys_down = vec![crate::KEY_W]);
+    t.frames((ms / 16) as u32);
+    mock::with(|h| h.keys_down.clear());
+    t.frames(2);
+    kinds_played(t)
+        .into_iter()
+        .filter(|k| (cue::STEP..cue::LAND).contains(k))
+        .collect()
+}
+
+/// Arena 12: a step sounds of what the foot comes down on. In Byn: the
+/// village's grass out in the open, boards on a house's floor under its
+/// roof, and boards up on its upper floor.
+#[test]
+fn a_step_sounds_of_what_the_foot_is_on() {
+    use crate::sound::{cue, ground};
+    use arena_rules::maps::look;
+    let mut t = heard_in_byn();
+    let (open, yaw) = a_run_in_byn(None, false, 0, 6);
+    let steps = steps_heard(&mut t, open, 0, yaw, 1_100);
+    assert!(steps.len() >= 2, "{steps:?}");
+    assert!(
+        steps.iter().all(|&k| k == cue::STEP + ground::GRASS),
+        "{steps:?}"
+    );
+    let (inside, yaw) = a_run_in_byn(None, true, 0, 4);
+    let steps = steps_heard(&mut t, inside, 0, yaw, 750);
+    assert!(!steps.is_empty(), "{steps:?}");
+    assert!(
+        steps.iter().all(|&k| k == cue::STEP + ground::WOOD),
+        "{steps:?}"
+    );
+    let up = 60 * M / 20;
+    let (upstairs, yaw) = a_run_in_byn(Some(look::FLOOR), false, up, 4);
+    let steps = steps_heard(&mut t, upstairs, up, yaw, 750);
+    assert!(!steps.is_empty(), "{steps:?}");
+    assert!(
+        steps.iter().all(|&k| k == cue::STEP + ground::WOOD),
+        "{steps:?}"
+    );
+}
+
+/// Arena 12: the player's shot ends in the ground at its feet and is
+/// heard as the ground; one into the sky ends nowhere and nothing is
+/// heard of its end. Each is the weapon's own shot.
+#[test]
+fn a_shot_is_heard_ending_in_what_it_meets() {
+    use crate::sound::{cue, ground};
+    let mut t = heard_in_byn();
+    let (open, yaw) = a_run_in_byn(None, false, 0, 6);
+    let me = t.slot();
+    t.room().place_on(me, open, 0, yaw);
+    // (The last one standing begins with the knife alone.)
+    let w = weapons::get(weapons::PISTOL);
+    let f = &mut t.room().fig[me];
+    f.secondary = weapons::PISTOL;
+    f.mag[1] = w.magazine;
+    f.spare[1] = w.spare;
+    t.frames(10);
+    t.page.client.take(t.now, 1);
+    t.frames(60);
+    let fired = |t: &mut Table, pitch: f64| {
+        let c = &mut t.page.client;
+        c.turn(f64::from(yaw) - c.yaw, c.pitch - pitch);
+        c.cues.clear();
+        c.trigger(true);
+        assert!(c.fire(t.now));
+        c.trigger(false);
+        let kinds: Vec<usize> = c.cues.iter().map(|q| q.kind).collect();
+        t.frames(40);
+        kinds
+    };
+    let down = fired(&mut t, -12_000.0);
+    assert!(
+        down.contains(&(cue::SHOT + usize::from(weapons::PISTOL))),
+        "{down:?}"
+    );
+    assert!(down.contains(&(cue::IMPACT + ground::GRASS)), "{down:?}");
+    let up = fired(&mut t, 12_000.0);
+    assert!(
+        up.contains(&(cue::SHOT + usize::from(weapons::PISTOL))),
+        "{up:?}"
+    );
+    assert!(
+        !up.iter().any(|k| (cue::IMPACT..cue::JUMP).contains(k)),
+        "{up:?}"
+    );
+}
+
+/// Arena 12: a bullet heard going past. One of another's that passes a
+/// metre from the player's ear is heard there; one that ends before it
+/// comes to the ear, one that passes five metres off and one that ends
+/// in the player are not.
+#[test]
+fn a_bullet_that_passes_near_is_heard_going_past() {
+    use crate::sound::cue;
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let now = into_the_round(&mut net, &mut c);
+    let room = c.room_now(now);
+    let me = usize::from(c.you);
+    let p = c.my_drawn(room);
+    let ear = [p[0], p[1] + c.eye_height(me), p[2]];
+    let at = |dx: f32, dy: f32, dz: f32| [ear[0] + dx, ear[1] + dy, ear[2] + dz];
+    let heard = |c: &mut Client, from: [f32; 3], to: [f32; 3]| {
+        c.cues.clear();
+        c.whiz(from, to, room);
+        c.cues
+            .iter()
+            .filter(|q| q.kind == cue::WHIZ)
+            .map(|q| q.at)
+            .collect::<Vec<_>>()
+    };
+    let past = heard(&mut c, at(-20.0, 1.0, 0.0), at(20.0, 1.0, 0.0));
+    assert_eq!(past.len(), 1);
+    let w = past[0].unwrap();
+    assert!(
+        (w[0] - ear[0]).abs() < 0.1 && (w[1] - ear[1] - 1.0).abs() < 0.1,
+        "{w:?}"
+    );
+    assert!(heard(&mut c, at(-20.0, 1.0, 0.0), at(-2.0, 1.0, 0.0)).is_empty());
+    assert!(heard(&mut c, at(-20.0, 5.0, 0.0), at(20.0, 5.0, 0.0)).is_empty());
+    assert!(heard(&mut c, at(-20.0, 0.0, 0.0), ear).is_empty());
+}
+
+/// Arena 12: a reload is heard as the hands' work on the weapon, each
+/// sound in its turn over the reload's time; another weapon taken in
+/// hand cuts the rest of it short. A shotgun's shot is followed by its
+/// pump.
+#[test]
+fn the_hands_are_heard_at_their_work() {
+    use crate::sound::{cue, reload_plan};
+    let mut net = Net::new(3);
+    let mut c = Client::new();
+    let mut now = into_the_round(&mut net, &mut c);
+    let run = |c: &mut Client, net: &mut Net, now: &mut i64, ms: i64| {
+        let mut heard = Vec::new();
+        let until = *now + ms;
+        while *now < until {
+            *now += 16;
+            c.place(*now, 16.0);
+            if *now % 48 < 16 {
+                *now = net.round_trip(c, *now);
+            }
+            heard.extend(c.cues.drain(..).filter(|q| q.at.is_none()).map(|q| q.kind));
+        }
+        heard
+    };
+    // A pistol shot, then the reload of the magazine.
+    c.trigger(true);
+    assert!(c.fire(now));
+    c.trigger(false);
+    run(&mut c, &mut net, &mut now, 300);
+    c.reload(now);
+    let heard = run(&mut c, &mut net, &mut now, 2_400);
+    let plan: Vec<usize> = reload_plan(weapons::PISTOL).iter().map(|p| p.1).collect();
+    let hands: Vec<usize> = heard.into_iter().filter(|k| plan.contains(k)).collect();
+    assert_eq!(hands, plan);
+    // Again, and the knife taken in hand after the first sound of it:
+    // the rest is not heard.
+    c.trigger(true);
+    assert!(c.fire(now));
+    c.trigger(false);
+    run(&mut c, &mut net, &mut now, 300);
+    c.reload(now);
+    let first = run(&mut c, &mut net, &mut now, 600);
+    assert!(first.contains(&cue::PISTOL_OUT), "{first:?}");
+    c.take(now, 2);
+    let rest = run(&mut c, &mut net, &mut now, 2_400);
+    assert!(rest.contains(&cue::DRAW), "{rest:?}");
+    assert!(!rest.iter().any(|k| plan.contains(k)), "{rest:?}");
+    // A shotgun: its shot, and its pump a moment after.
+    let me = net.slot;
+    let w = weapons::get(weapons::SHOTGUN);
+    let f = &mut net.room.fig[me];
+    f.primary = weapons::SHOTGUN;
+    f.mag[0] = w.magazine;
+    f.spare[0] = w.spare;
+    now = net.round_trip(&mut c, now + 16);
+    c.take(now, 0);
+    run(&mut c, &mut net, &mut now, 1_500);
+    c.trigger(true);
+    assert!(c.fire(now));
+    c.trigger(false);
+    let after = run(&mut c, &mut net, &mut now, 700);
+    let shot = cue::SHOT + usize::from(weapons::SHOTGUN);
+    let (s, p) = (
+        after.iter().position(|&k| k == shot),
+        after.iter().position(|&k| k == cue::PUMP),
+    );
+    assert!(s.is_some() && p.is_some() && s < p, "{after:?}");
+}
+
+/// Arena 12: a shot from far off is heard as one: its own sound, of its
+/// kind, quieter the further off. Near by it is the weapon's own shot.
+#[test]
+fn a_shot_from_far_off_is_heard_as_one() {
+    use crate::sound::{cue, far_of};
+    let mut t = heard_in_byn();
+    let eye = t.page.client.my_drawn(t.page.client.room_now(t.now));
+    let shot = cue::SHOT + usize::from(weapons::SNIPER);
+    let heard = |t: &mut Table, metres: f32| {
+        t.page.client.cues.clear();
+        t.page.client.cues.push(crate::client::Cue {
+            kind: shot,
+            at: Some([eye[0] + metres, eye[1] + 1.6, eye[2]]),
+            gain: 1.0,
+        });
+        mock::with(|h| h.plays.clear());
+        t.frame();
+        let plays = mock::with(|h| h.plays.clone());
+        let kinds: Vec<usize> = plays
+            .iter()
+            .filter_map(|p| t.page.bank.kind_of(p.0 as u32))
+            .collect();
+        let loud = plays.iter().map(|p| p.1.max(p.2)).max().unwrap_or(0);
+        (kinds, loud)
+    };
+    let (near, _) = heard(&mut t, 10.0);
+    assert!(near.contains(&shot), "{near:?}");
+    let far = cue::FAR + far_of(weapons::SNIPER);
+    let (k1, at_50) = heard(&mut t, 50.0);
+    let (k2, at_120) = heard(&mut t, 120.0);
+    assert!(k1.contains(&far) && k2.contains(&far), "{k1:?} {k2:?}");
+    assert!(at_50 > at_120 && at_120 > 0, "{at_50} {at_120}");
+}
+
+/// Arena 12: however much happens at once, the page never has more of
+/// its own sounds sounding than leave room for the music's (SPEC-F.2.6:
+/// a play over 32 silences the one that has sounded longest, the
+/// music's). Forty loud shots a frame for ten frames.
+#[test]
+fn the_page_leaves_room_for_the_music() {
+    use crate::sound::cue;
+    let mut t = heard_in_byn();
+    let mut sounding: Vec<i64> = Vec::new();
+    let mut most = 0;
+    for _ in 0..10 {
+        for k in 0..40 {
+            t.page.client.cues.push(crate::client::Cue {
+                kind: cue::SHOT + 1 + k % 10,
+                at: None,
+                gain: 1.0,
+            });
+        }
+        t.frame();
+        let now = t.now;
+        sounding.retain(|&end| end > now);
+        for p in mock::with(|h| core::mem::take(&mut h.plays)) {
+            if t.page.bank.kind_of(p.0 as u32).is_some() {
+                let (bytes, rate) = mock::with(|h| h.sounds.get(&p.0).copied()).unwrap();
+                sounding.push(now + bytes as i64 * 500 / i64::from(rate) * 1_000 / i64::from(p.3));
+            }
+        }
+        most = most.max(sounding.len() + t.page.music.voices());
+    }
+    assert!(most > 20, "{most}: many at once");
+    assert!(most < 32, "{most} with the music's");
 }
