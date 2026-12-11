@@ -250,6 +250,19 @@ struct Later {
     gain: f32,
 }
 
+/// The village's answer to a figure's salvo: heard at `due` (the page's
+/// time) unless the figure fires again first.
+#[derive(Clone, Copy, Debug)]
+struct Tail {
+    due: i64,
+    kind: usize,
+    at: Option<[f32; 3]>,
+}
+
+/// A salvo has ended when this long has passed after a shot beyond the
+/// weapon's own interval between shots, in ms.
+const TAIL_AFTER_MS: i64 = 90;
+
 /// A bullet that passes the player's ear closer than this, in metres,
 /// is heard going past.
 const WHIZ_M: f32 = 2.5;
@@ -504,6 +517,9 @@ pub struct Client {
     /// figure held when last looked at.
     later: Vec<Later>,
     acts: [u32; SLOTS],
+    /// The village's answer to each figure's salvo, heard when it has
+    /// ended: when, which weight, and from where (Arena 14).
+    tails: [Option<Tail>; SLOTS],
     held: [u8; SLOTS],
     /// Grenades that went off a moment ago, and when the player last
     /// threw one.
@@ -622,6 +638,7 @@ impl Client {
             reloading: [false; SLOTS],
             later: Vec::new(),
             acts: [0; SLOTS],
+            tails: [None; SLOTS],
             held: [weapons::NONE; SLOTS],
             blasts: Vec::new(),
             threw_at: i64::MIN / 2,
@@ -1043,9 +1060,32 @@ impl Client {
         }
     }
 
+    /// Figure `i` fired weapon `id` from `at` (`None`: the player's own):
+    /// the village answers when the salvo has ended, unless it fires
+    /// again before that. Not the knife's.
+    fn tail_after(&mut self, i: usize, id: u8, at: Option<[f32; 3]>, now: i64) {
+        if i >= SLOTS || id == weapons::KNIFE {
+            return;
+        }
+        let w = weapons::get(id);
+        self.tails[i] = Some(Tail {
+            due: now + i64::from(w.interval) + TAIL_AFTER_MS,
+            kind: crate::sound::cue::TAIL + crate::sound::far_of(id),
+            at,
+        });
+    }
+
     /// The hands' work that is due, heard from where each figure is, if
-    /// the figure has not begun anything else since and is still in.
+    /// the figure has not begun anything else since and is still in; and
+    /// the village's answer to each salvo that has ended, from where it
+    /// was fired.
     fn hear_later(&mut self, now: i64, room: i64) {
+        for i in 0..SLOTS {
+            if let Some(t) = self.tails[i].filter(|t| t.due <= now) {
+                self.tails[i] = None;
+                self.cue(t.kind, t.at, 1.0);
+            }
+        }
         if self.later.is_empty() {
             return;
         }
@@ -1198,6 +1238,7 @@ impl Client {
                         });
                         let wid = wid.min(weapons::WEAPONS.len() as u8 - 1);
                         self.cue(crate::sound::cue::SHOT + usize::from(wid), Some(from), 1.0);
+                        self.tail_after(usize::from(h.a), wid, Some(from), now);
                         if h.b == NOBODY {
                             let end = (i64::from(h.at.0), i64::from(h.at.1), i64::from(h.at.2));
                             self.impact(end, at);
@@ -2204,6 +2245,7 @@ impl Client {
         let wid = wid.min(weapons::WEAPONS.len() as u8 - 1);
         self.cue(crate::sound::cue::SHOT + usize::from(wid), None, 1.0);
         let me = usize::from(self.you).min(SLOTS - 1);
+        self.tail_after(me, wid, None, now);
         self.plan_cycle(me, wid, now, 1.0);
         let throw = 1.0 + f32::from(w.kick) / 16.0;
         self.punch = (
