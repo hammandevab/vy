@@ -46,17 +46,38 @@ Trådformatet har version 11 (fler vapen på marken).
   håll; banan har färre klossar än Byn och solen står i söder som på Byn, så att ytorna ligger längs
   skuggkartans axlar.
 - **Rummet på servern.** Att hinna ikapp tio sekunder: på Byn 28–36 miljoner bränsle i tolv rum
-  och 42 i ett (förut 27–34), på Bruket 22–29. Testerna håller dem under hälften av en begärans
-  100 miljoner.
+  och 42 i ett (förut 27–34), på Bruket 22–29 i tolv rum; granskningen mätte fyrtio rum av varje
+  slag, och på Bruket blev det 22–39. Testerna håller dem under hälften av en begärans 100
+  miljoner.
 
 ## Golven
 
 Kyrkan har golv av brädor och hallen av betong, fem centimeter höga, så att man inte går på gräs
-inomhus där. Stegen låter efter golvet. Husen på Byn har fortfarande gräs på bottenvåningen; det
-är som förut.
+inomhus där. Stegen låter efter golvet. Efter granskningen har också husen, stugorna och tornet
+golv av brädor och lagerhuset av betong (se nedan).
 
 ## Konformans
 
 Två nya fall: `arena-1280x800@1-bruket` (hallen och skorstenen från torget) och
 `arena-1280x800@1-hallen` (inne i hallen). Byns sex fall har nya bilder: de nya byggnaderna syns,
 och spelen går annorlunda när bottarna har andra vägar.
+
+## Efter granskningen
+
+Granskningen (`docs/reviews/0074-arena-ljud-banor.md`) hade två fynd som borde rättas före merge
+och två små. Rättat, med granskarens tester påslagna:
+
+- **Fynd 1.** Två vapen på Bruket nådde bottarna aldrig: ett i kyrkan vid väggen med dörren, där
+  platsen närmast det låg utanför väggen, och ett mitt på hallens hög med lårar, dit ingen bot
+  hoppar. Kyrkan har nu en plats vid det vapnet (också på Byn), och hallens vapen ligger vid foten
+  av högen.
+- **Fynd 2, och ägarens beslut som jag fattade.** Under varje tak på varje bana lät stegen som
+  brädor, också på asfalt och sand. Regeln var tänkt för bottenvåningen i Byns hus, som var gräs
+  att se på men brädor att höra. Nu har husen, stugorna och tornet golv av brädor och lagerhuset
+  golv av betong, fem centimeter höga som kyrkans, och stegen låter efter det som syns: regeln om
+  tak är borta. Ladan och skjulet har jordgolv och låter som gräs. Fönstren är desamma; testerna
+  av hoppen genom dem står nu på golvet inne i huset.
+- **Fynd 3.** Ett skott uppifrån som träffar spelaren hördes vina förbi. Nu viner bara det som
+  inte träffar spelaren.
+- **Fynd 4.** Siffrorna för rummets bränsle i texterna är rättade efter granskningens fyrtio rum
+  av varje slag, och huvudet i `conformance/cases.toml` beskriver de inspelade ljuden.

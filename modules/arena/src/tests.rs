@@ -382,7 +382,7 @@ fn what_happens_is_to_be_heard() {
         "steps: {mine} of mine, {theirs} of others"
     );
     // The steps sound of the yard's ground, and so does the landing.
-    let floor = crate::sound::ground_of(None, c.map().theme, false);
+    let floor = crate::sound::ground_of(None, c.map().theme);
     assert!(heard
         .iter()
         .filter(|q| step(q) && q.at.is_none())
@@ -1335,7 +1335,7 @@ fn review_0051_steps_come_with_the_feet_and_not_with_the_frames() {
         // Each of the yard's ground (changed when a step came to sound
         // of what the foot is on, Arena 12: left and right in turn are
         // now the takes the page plays in turn, never the same twice).
-        let floor = cue::STEP + crate::sound::ground_of(None, c.map().theme, false);
+        let floor = cue::STEP + crate::sound::ground_of(None, c.map().theme);
         assert!(mine.iter().all(|&k| k == floor), "{mine:?}");
         counts.push(mine.len());
     }
@@ -9155,8 +9155,7 @@ fn a_run_in_byn(on: Option<u8>, roofed: bool, z: i32, metres: i32) -> (arena_rul
         let b = g.stand(q, z);
         g.fits(q, b.z, STAND)
             && g.underfoot(q, b.z) == on
-            && (on.is_some()
-                || matches!(g.above(q, b.z + STAND), Some(look::FLOOR | look::ROOF)) == roofed)
+            && matches!(g.above(q, b.z + STAND), Some(look::FLOOR | look::ROOF)) == roofed
     };
     let step = M / 4;
     for x in (-map.hx + 2 * M..map.hx - 2 * M).step_by(M as usize) {
@@ -9198,8 +9197,10 @@ fn steps_heard(t: &mut Table, p: arena_rules::geo::P, z: i32, yaw: u16, ms: i64)
 }
 
 /// Arena 12: a step sounds of what the foot comes down on. In Byn: the
-/// village's grass out in the open, boards on a house's floor under its
-/// roof, and boards up on its upper floor.
+/// village's grass out in the open, the boards of a house's floor (its
+/// own since Arena 13), boards up on its upper floor, and the grass under
+/// a roof that has no floor of its own (the barn, the shed; granskning
+/// 0074, fynd 2).
 #[test]
 fn a_step_sounds_of_what_the_foot_is_on() {
     use crate::sound::{cue, ground};
@@ -9212,15 +9213,23 @@ fn a_step_sounds_of_what_the_foot_is_on() {
         steps.iter().all(|&k| k == cue::STEP + ground::GRASS),
         "{steps:?}"
     );
-    let (inside, yaw) = a_run_in_byn(None, true, 0, 4);
-    let steps = steps_heard(&mut t, inside, 0, yaw, 750);
+    let boards = M / 20;
+    let (inside, yaw) = a_run_in_byn(Some(look::FLOOR), true, boards, 4);
+    let steps = steps_heard(&mut t, inside, boards, yaw, 750);
     assert!(!steps.is_empty(), "{steps:?}");
     assert!(
         steps.iter().all(|&k| k == cue::STEP + ground::WOOD),
         "{steps:?}"
     );
+    let (barn, yaw) = a_run_in_byn(None, true, 0, 4);
+    let steps = steps_heard(&mut t, barn, 0, yaw, 750);
+    assert!(!steps.is_empty(), "{steps:?}");
+    assert!(
+        steps.iter().all(|&k| k == cue::STEP + ground::GRASS),
+        "{steps:?}"
+    );
     let up = 60 * M / 20;
-    let (upstairs, yaw) = a_run_in_byn(Some(look::FLOOR), false, up, 4);
+    let (upstairs, yaw) = a_run_in_byn(Some(look::FLOOR), true, up, 4);
     let steps = steps_heard(&mut t, upstairs, up, yaw, 750);
     assert!(!steps.is_empty(), "{steps:?}");
     assert!(

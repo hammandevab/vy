@@ -636,7 +636,9 @@ fn review_0072_every_window_of_byn_is_jumped_through_ducking_from_either_side() 
     let mut wrong = Vec::new();
     for w in &all {
         for side in [-1, 1] {
-            let floor = if w.sill > M { 3 * M } else { 0 };
+            // The ground or the floor above; inside a house of Arena 13 a
+            // floor of boards a twentieth of a metre up on either.
+            let base = if w.sill > M { 3 * M } else { 0 };
             // Straight at it from two metres, nothing in the way: at the
             // wall at the floor's height.
             let (p, d) = before_window(w, side, 2 * M, 0, 250);
@@ -644,7 +646,11 @@ fn review_0072_every_window_of_byn_is_jumped_through_ducking_from_either_side() 
                 d: [d, geo::step_towards(d, 110)],
                 duck: false,
             };
-            let b = g.stand(p, floor);
+            let b = g.stand(p, base + M / 20);
+            let floor = b.z;
+            if floor != base && floor != base + M / 20 {
+                continue;
+            }
             let thick = (w.x1 - w.x0).min(w.y1 - w.y0);
             let at_wall = g.walk(b, &go, 1_500);
             if b.z != floor

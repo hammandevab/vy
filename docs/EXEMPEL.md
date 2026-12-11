@@ -974,9 +974,10 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
 - `modules/arena/room`: rummets modul, reglerna bakom sex exporter och utan en enda import.
   `tools/build_modules.sh` bygger den till `target/rooms/arena.wasm`, med profilen `room` som
   bygger för fart och inte för storlek, och servern kör den (`crates/vy-room`). Tio sekunders
-  spel med nio bottar räknas på omkring 19 miljoner av en begärans 100 miljoner bränsle, på
-  Byn på 28–42 miljoner och på Bruket på 22–29; testerna i `crates/vy-room/tests/arena.rs`
-  håller det första under en tredjedel och de andra under hälften. Rummets regler har ett finare register över vad som står var
+  spel med nio bottar räknas på 27–39 miljoner av en begärans 100 miljoner bränsle, på Byn på
+  28–42 miljoner och på Bruket på 22–39 (fyrtio rum av varje slag, granskning 0074); testerna i
+  `crates/vy-room/tests/arena.rs` håller ett rum av lagens spel under en tredjedel och fyra rum
+  på Byn och på Bruket under hälften. Rummets regler har ett finare register över vad som står var
   (funktionen `fine`), som sidan inte bär med sig.
 - `modules/arena`: sidan. Den frågar sin server med `fetch_begin`, en fråga i taget, och ritar
   rummet genom 3D-lagret ur spelarens egna ögon: banans ytor med bilder ur paketet
@@ -1012,8 +1013,8 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
 mynningens tryck och brus, dunsen, vapnets mekanik och hylsan som faller, och byn som svarar med
 eko från husen; varje vapen har sitt eget, och ett skott på mer än 32 meters håll hörs som ett
 avlägset (diskant borta, mer eko). Steg hörs efter vad foten sätts på: gräs, sand, sten, trägolv
-(också bottenvåningen i ett hus, under dess golv eller tak) och plåt, liksom landningen efter ett
-hopp och det en kula slår i. En kula som passerar närmare än 2,5 meter från örat hörs vina förbi.
+(husens golv) och plåt, liksom landningen efter ett hopp och det en kula slår i. En kula som
+passerar närmare än 2,5 meter från örat hörs vina förbi, men inte en som träffar spelaren.
 Omladdningen är händernas arbete på just det vapnet, ljud för ljud under omladdningens tid
 (magasin ut och in och manteln, pistolens slid, hagelgevärets patroner och pump, slutstycket,
 revolverns trumma, kulsprutans lock och band), och avbryts när ett annat vapen tas; hagelgeväret

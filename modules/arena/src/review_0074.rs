@@ -78,7 +78,6 @@ impl Net {
 /// the hits where the room finds them; a miss a metre over the ear is
 /// heard, as it should be.
 #[test]
-#[ignore = "granskning 0074, fynd 3: a shot from above that hits the player is heard whizzing past"]
 fn review_0074_a_bullet_that_hits_the_player_is_not_heard_going_past() {
     let span = 5 * M;
     // A map of the two teams with something to stand on, 2 to 6 m up,
@@ -326,7 +325,6 @@ fn review_0074_the_grid_finds_every_solid_that_touches_another_anywhere() {
 /// into that floor, `Client::impact`). Here the player walks 5 m on the
 /// open floor under a roof on each map of the two teams that has one.
 #[test]
-#[ignore = "granskning 0074, fynd 2: under a roof on the teams' maps the floor sounds of boards"]
 fn review_0074_a_step_under_a_roof_on_the_teams_maps_sounds_of_their_floor() {
     use crate::sound::{ground, ground_of};
     use arena_rules::maps::{self, look};
@@ -407,7 +405,7 @@ fn review_0074_a_step_under_a_roof_on_the_teams_maps_sounds_of_their_floor() {
             );
         }
         assert!(!steps.is_empty(), "{}: steps under the roof", map.name);
-        let floor = ground_of(None, map.theme, false);
+        let floor = ground_of(None, map.theme);
         assert_ne!(floor, ground::WOOD);
         heard.push((map.name, floor, steps));
     }

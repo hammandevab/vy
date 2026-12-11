@@ -104,7 +104,6 @@ fn a_bot_fetches(
 /// but for one place in the open in its north-west corner, from the
 /// east: the same on main, and not of this branch.)
 #[test]
-#[ignore = "granskning 0074, fynd 1: bots on Bruket stand against the church wall and the hall's crates"]
 fn review_0074_a_bot_reaches_every_weapon_it_goes_for_on_bruket() {
     let t = M / 10;
     let mut missed = Vec::new();
