@@ -1369,26 +1369,24 @@ fn tube(m: &mut Model, path: &[(V3, f32, Rgb)], sides: usize) {
         let b = path[(j + 1).min(n - 1)].0;
         unit(sub(b, a), [0.0, -1.0, 0.0])
     };
-    // The rounds: the path's own, then two closing the tip.
+    // The rounds: the path's own, then three closing the tip as a half
+    // ball, each with how far its skin leans forward.
     let last = path[n - 1];
     let end = along(n - 1);
-    let mut rounds: alloc::vec::Vec<(V3, V3, f32, Rgb)> = path
+    let mut rounds: alloc::vec::Vec<(V3, V3, f32, Rgb, f32)> = path
         .iter()
         .enumerate()
-        .map(|(j, p)| (p.0, along(j), p.1, p.2))
+        .map(|(j, p)| (p.0, along(j), p.1, p.2, 0.0))
         .collect();
-    rounds.push((
-        add(last.0, scale(end, last.1 * 0.55)),
-        end,
-        last.1 * 0.75,
-        last.2,
-    ));
-    rounds.push((
-        add(last.0, scale(end, last.1 * 0.95)),
-        end,
-        last.1 * 0.25,
-        last.2,
-    ));
+    for lean in [0.45f32, 0.78, 0.96] {
+        rounds.push((
+            add(last.0, scale(end, last.1 * lean)),
+            end,
+            last.1 * libm::sqrtf(1.0 - lean * lean),
+            last.2,
+            lean,
+        ));
+    }
     let base = m.vertices() as u16;
     // Across the first round: any way not along it.
     let t0 = rounds[0].1;
@@ -1399,17 +1397,18 @@ fn tube(m: &mut Model, path: &[(V3, f32, Rgb)], sides: usize) {
     };
     let mut side = unit(cross(t0, pick), [0.0, 0.0, 1.0]);
     let mut centres = alloc::vec::Vec::with_capacity(rounds.len());
-    for (c, t, r, col) in &rounds {
+    for (c, t, r, col, lean) in &rounds {
         // The way across, carried on from the round before.
         side = unit(sub(side, scale(*t, dot(side, *t))), side);
         let other = cross(*t, side);
+        let flat = libm::sqrtf(1.0 - lean * lean);
         for i in 0..sides {
             let a = i as f32 / sides as f32 * TAU;
             let out = add(scale(side, cos(a)), scale(other, sin(a)));
             corner(
                 m,
                 add(*c, scale(out, *r)),
-                out,
+                add(scale(out, flat), scale(*t, *lean)),
                 [i as f32 / sides as f32, 0.0],
                 *col,
             );
@@ -1497,12 +1496,111 @@ pub mod part {
     pub const THIGH: usize = 7;
     pub const SHIN: usize = 8;
     pub const BOOT: usize = 9;
-    pub const PARTS: usize = 10;
+    /// The hand under a long gun's fore-end in the first person: as
+    /// `HAND`, its thumb along the near side of what it holds and its
+    /// first finger round it with the others (`super::hand`).
+    pub const HAND_ON_FORE: usize = 10;
+    pub const PARTS: usize = 11;
 }
 
-/// The middle of the hole of a closed hand, in its frame (y and z):
-/// what it holds runs along x through it (`part::HAND`).
-pub const FIST: (f32, f32) = (-0.098, 0.028);
+/// The middle of the hole of a closed hand, in its frame (y and z, at
+/// x = 0): what it holds runs through it across the palm, slanted
+/// (`GRIP_SLANT`, `part::HAND`).
+pub const FIST: (f32, f32) = (-0.07, 0.032);
+
+/// How what a closed hand holds runs across the palm: towards the thumb
+/// (−x) by one, it comes this much farther from the wrist (−y), as a
+/// grip lies in a hand from the heel of it to the root of the first
+/// finger.
+pub const GRIP_SLANT: f32 = 0.3;
+
+/// A finger of the hand (`part::HAND`): where its knuckle is (x and y),
+/// how long its three bones are from the knuckle out, how thick it is,
+/// and how far it bends at each of its three joints, in degrees towards
+/// the palm (+z), each on from the one before.
+#[derive(Clone, Copy)]
+pub struct Finger {
+    pub x: f32,
+    pub y: f32,
+    pub bones: [f32; 3],
+    pub r: f32,
+    pub bends: [f32; 3],
+}
+
+/// The hand's fingers, the first to the little: the first lies along
+/// the trigger, the others round a grip as deep as a pistol's (`FIST`).
+pub const FINGERS: [Finger; 4] = [
+    Finger {
+        x: -0.027,
+        y: -0.094,
+        bones: [0.044, 0.026, 0.021],
+        r: 0.0092,
+        bends: [10.0, 48.0, 22.0],
+    },
+    Finger {
+        x: -0.009,
+        y: -0.098,
+        bones: [0.048, 0.029, 0.023],
+        r: 0.0096,
+        bends: [78.0, 84.0, 20.0],
+    },
+    Finger {
+        x: 0.0095,
+        y: -0.096,
+        bones: [0.045, 0.027, 0.022],
+        r: 0.0092,
+        bends: [84.0, 72.0, 25.0],
+    },
+    Finger {
+        x: 0.027,
+        y: -0.088,
+        bones: [0.036, 0.021, 0.019],
+        r: 0.0082,
+        bends: [76.0, 56.0, 35.0],
+    },
+];
+
+/// How the first finger bends when it goes round what is held with the
+/// others (`part::HAND_ON_FORE`).
+pub const ROUND_FIRST: [f32; 3] = [60.0, 84.0, 30.0];
+
+impl Finger {
+    /// The joints of the finger, from the knuckle to the tip's end.
+    pub fn joints(&self) -> [V3; 4] {
+        let mut p = [self.x, self.y, 0.001];
+        let mut out = [p; 4];
+        let mut a = 0.0f32;
+        for k in 0..3 {
+            a += self.bends[k] / 360.0 * TAU;
+            p = add(p, scale([0.0, -cos(a), sin(a)], self.bones[k]));
+            out[k + 1] = p;
+        }
+        out
+    }
+
+    /// The finger as a tube (`tube`): from inside the palm through its
+    /// knuckle and its joints to its tip, which rounds off within the
+    /// last bone; the joints `dark`.
+    fn path(&self, c: Rgb, dark: Rgb) -> alloc::vec::Vec<(V3, f32, Rgb)> {
+        let j = self.joints();
+        let r = self.r;
+        let mut path = alloc::vec![
+            (add(j[0], [0.0, 0.018, -0.002]), r * 1.25, c),
+            (j[0], r * 1.15, dark),
+        ];
+        for k in 0..3 {
+            let thin = 1.0 - 0.06 * k as f32;
+            path.push((scale(add(j[k], j[k + 1]), 0.5), r * thin, c));
+            if k < 2 {
+                path.push((j[k + 1], r * (thin - 0.03), dark));
+            }
+        }
+        // The tip's middle, its radius back from the end.
+        let end = unit(sub(j[3], j[2]), [0.0, -1.0, 0.0]);
+        path.push((sub(j[3], scale(end, r * 0.85)), r * 0.86, c));
+        path
+    }
+}
 
 const SKIN: Rgb = [206, 160, 126];
 const SKIN_DARK: Rgb = [178, 130, 100];
@@ -1511,6 +1609,110 @@ const EYE_WHITE: Rgb = [222, 216, 208];
 const HAIR: Rgb = [54, 40, 32];
 const SOLE: Rgb = [24, 22, 20];
 const METAL: Rgb = [150, 152, 156];
+
+/// A gloved hand, closed about what it holds, built as a hand is: the
+/// cuff, the palm and the back of the hand from the wrist to the
+/// knuckles, the ball of the little finger's side, the web between the
+/// thumb and the first finger, four fingers of three bones each bent at
+/// their joints round what is held, and the thumb, thick at its root
+/// with the ball of the thumb; the joints a shade darker. It is a left
+/// hand (the fingers along −y from the wrist at the origin, the palm
+/// facing +z, the thumb on −x): a right hand is drawn as it mirrored in
+/// x. What it holds runs across the palm as in a hand, slanted
+/// (`GRIP_SLANT`): the first finger's end of it farther from the wrist
+/// than the little finger's. On a grip (`part::HAND`) the first finger
+/// lies along the trigger and the thumb goes round the back of the grip
+/// and forward along its far side; on a fore-end (`part::HAND_ON_FORE`)
+/// the first finger goes round with the others and the thumb lies
+/// forward along the near side.
+fn hand(m: &mut Model, w: &Wear, fore: bool) {
+    let glove = w.glove;
+    let joint = glove.map(|c| (u16::from(c) * 3 / 4) as u8);
+    loft(
+        m,
+        &[
+            rg(0.0, 0.016, 0.0, 0.0, 0.0, w.flap),
+            rg(0.0, 0.014, 0.0, 0.034, 0.024, w.flap),
+            rg(0.0, -0.004, 0.0, 0.034, 0.024, w.flap),
+            rg(0.0, -0.008, 0.0, 0.029, 0.0165, glove),
+            rg(-0.002, -0.03, 0.001, 0.035, 0.017, glove),
+            rg(-0.002, -0.055, 0.002, 0.04, 0.0165, glove),
+            rg(0.0, -0.078, 0.002, 0.0425, 0.0155, glove),
+            rg(0.0, -0.094, 0.002, 0.04, 0.0135, glove),
+            rg(0.0, -0.103, 0.002, 0.033, 0.0105, glove),
+            rg(0.0, -0.107, 0.002, 0.0, 0.0, glove),
+        ],
+        14,
+        1,
+    );
+    // The ball of the little finger's side.
+    tube(
+        m,
+        &[
+            ([0.02, -0.01, 0.004], 0.0105, glove),
+            ([0.025, -0.04, 0.005], 0.0105, glove),
+            ([0.025, -0.062, 0.004], 0.0075, glove),
+        ],
+        8,
+    );
+    for (k, f) in FINGERS.iter().enumerate() {
+        let wrapped = Finger {
+            bends: if fore && k == 0 { ROUND_FIRST } else { f.bends },
+            ..*f
+        };
+        tube(m, &wrapped.path(glove, joint), 8);
+    }
+    if fore {
+        // The web, and the thumb forward along the near side.
+        tube(
+            m,
+            &[
+                ([-0.026, -0.086, 0.0], 0.0095, glove),
+                ([-0.033, -0.064, 0.008], 0.011, glove),
+                ([-0.036, -0.05, 0.016], 0.0115, glove),
+            ],
+            9,
+        );
+        tube(
+            m,
+            &[
+                ([-0.012, -0.008, 0.001], 0.0175, glove),
+                ([-0.026, -0.024, 0.01], 0.0172, glove),
+                ([-0.04, -0.036, 0.022], 0.0132, joint),
+                ([-0.055, -0.046, 0.03], 0.0116, glove),
+                ([-0.069, -0.051, 0.034], 0.011, joint),
+                ([-0.081, -0.055, 0.036], 0.0104, glove),
+            ],
+            10,
+        );
+    } else {
+        // The web round the back of the grip, and the thumb: its bone in
+        // the palm, thick with the ball of the thumb, round the back of
+        // the grip, and its two joints forward along its far side.
+        tube(
+            m,
+            &[
+                ([-0.026, -0.086, 0.0], 0.0095, glove),
+                ([-0.034, -0.062, 0.006], 0.0115, glove),
+                ([-0.04, -0.047, 0.02], 0.012, glove),
+            ],
+            9,
+        );
+        tube(
+            m,
+            &[
+                ([-0.012, -0.008, 0.001], 0.0175, glove),
+                ([-0.026, -0.028, 0.012], 0.0175, glove),
+                ([-0.038, -0.045, 0.03], 0.0135, joint),
+                ([-0.046, -0.06, 0.045], 0.0118, glove),
+                ([-0.051, -0.074, 0.053], 0.011, joint),
+                ([-0.054, -0.086, 0.056], 0.0104, glove),
+            ],
+            10,
+        );
+    }
+    shade(m, 0, |_, _| 0.0);
+}
 
 /// What a team wears. The blue team: a navy uniform, a black plate
 /// carrier with its pouches, black gloves and boots, a black helmet, a
@@ -1543,7 +1745,7 @@ fn wear(team: u8) -> Wear {
             flap: [32, 36, 42],
             helmet: [38, 42, 50],
             accent: [64, 116, 206],
-            glove: [40, 42, 44],
+            glove: [64, 66, 70],
             boot: [34, 32, 30],
             belt: [28, 28, 30],
             iris: [58, 84, 110],
@@ -2056,70 +2258,8 @@ pub fn figure_part(k: usize, team: u8) -> Model {
             }
             shade(&mut m, 0, |_, _| 0.0);
         }
-        // A gloved hand, closed about what it holds: a cuff, the palm
-        // and the back of the hand, four fingers of three joints each
-        // curled forward, and a thumb along the side; the knuckles and
-        // the finger tips a shade darker. It is a left hand (with the
-        // fingers down along −y and curled towards +z, the thumb is on
-        // −x): a right hand is drawn as it mirrored in x.
-        part::HAND => {
-            let cuff = w.flap;
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.012, 0.0, 0.0, 0.0, cuff),
-                    rg(0.0, 0.01, 0.0, 0.038, 0.04, cuff),
-                    rg(0.0, -0.012, 0.0, 0.038, 0.04, cuff),
-                    rg(0.0, -0.016, 0.0, 0.034, 0.03, w.glove),
-                    rg(0.0, -0.045, 0.0, 0.043, 0.026, w.glove),
-                    rg(0.0, -0.072, 0.0, 0.044, 0.024, w.glove),
-                    rg(0.0, -0.08, 0.0, 0.04, 0.02, w.glove),
-                    rg(0.0, -0.082, 0.0, 0.0, 0.0, w.glove),
-                ],
-                12,
-                1,
-            );
-            let knuckle = w.glove.map(|c| (u16::from(c) * 4 / 5) as u8);
-            // Each finger round what the hand holds, which runs along x
-            // through the fist (`FIST`): from the knuckle back and up,
-            // down under it, forward and up its front, a shorter finger
-            // less far. The hole is as deep along y as a grip and as wide
-            // along z.
-            let (yc, zc) = FIST;
-            for (x, long) in [(-0.029, 0.94), (-0.0095, 1.0), (0.0095, 0.95), (0.028, 0.8)] {
-                let r = if long < 0.9 { 0.0072 } else { 0.0084 };
-                let on = |deg: f32| -> V3 {
-                    let a = deg / 360.0 * TAU;
-                    [x, yc - 0.034 * sin(a), zc - 0.024 * cos(a)]
-                };
-                let reach = -30.0 + 235.0 * long;
-                let path: alloc::vec::Vec<(V3, f32, Rgb)> = [
-                    (-48.0, r * 1.1, w.glove),
-                    (-30.0, r * 1.08, knuckle),
-                    (8.0, r, w.glove),
-                    (46.0, r * 0.98, w.glove),
-                    (46.0 + (reach - 46.0) * 0.5, r * 0.95, knuckle),
-                    (reach, r * 0.9, w.glove),
-                ]
-                .iter()
-                .map(|&(deg, r, c)| (on(deg), r, c))
-                .collect();
-                tube(&mut m, &path, 7);
-            }
-            // The thumb, along the side and over the front.
-            tube(
-                &mut m,
-                &[
-                    ([-0.03, -0.022, 0.004], 0.0115, w.glove),
-                    ([-0.039, -0.04, 0.018], 0.0105, w.glove),
-                    ([-0.038, -0.054, 0.036], 0.0098, knuckle),
-                    ([-0.03, -0.063, 0.052], 0.009, w.glove),
-                    ([-0.02, -0.068, 0.062], 0.0085, w.glove),
-                ],
-                7,
-            );
-            shade(&mut m, 0, |_, _| 0.0);
-        }
+        part::HAND => hand(&mut m, &w, false),
+        part::HAND_ON_FORE => hand(&mut m, &w, true),
         // From the hip to the knee: the trouser leg, a cargo pocket on
         // its front.
         part::THIGH => {
