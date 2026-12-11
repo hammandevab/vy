@@ -160,7 +160,7 @@ fn render(args: &[String]) -> Result<ExitCode> {
                 .collect()
         })
         .unwrap_or_default();
-    let capabilities = vy_runtime::Capabilities::from_names(names)
+    let (capabilities, identity) = vy_cli::grants(&names)
         .map_err(|n| anyhow!("--grant: unknown capability {n:?} (SPEC-8.2.1)"))?;
     // `--resource <file>` in order gives resource ids 1, 2, .. (SPEC-4.5.1);
     // `--resource-size WxH` states the manifest's size for the one before it
@@ -189,6 +189,7 @@ fn render(args: &[String]) -> Result<ExitCode> {
         scale,
         frames,
         capabilities,
+        identity,
         resources,
         dump_semantic: a.value("dump-semantic").map(PathBuf::from),
     };

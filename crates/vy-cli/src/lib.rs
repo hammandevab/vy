@@ -717,10 +717,26 @@ pub struct FileRender {
     pub frames: u32,
     /// Capabilities granted (`--grant`).
     pub capabilities: Capabilities,
+    /// The page's manifest asks for `identity` (`--grant identity`): a
+    /// render has no user, so the answer to the page's question is no
+    /// ([`Who::Nobody`], SPEC-G.2.8).
+    pub identity: bool,
     /// Resources by id (`--resource`, `--resource-size`; SPEC-4.5.1).
     pub resources: Vec<Resource>,
     /// Where to write the semantic tree (`--dump-semantic`, SPEC-10.2.3).
     pub dump_semantic: Option<PathBuf>,
+}
+
+/// The capabilities a render grants by their names (`--grant`, SPEC-8.2.1),
+/// and whether one of them is `identity`, which the runtime does not grant
+/// but the host answers for (SPEC-G.2.8): a page whose manifest asks for
+/// it is rendered as for a host with nobody to say yes, as the site's
+/// previews of a page that asks who the user is are. The first name that
+/// is no capability is the error.
+pub fn grants(names: &[&str]) -> std::result::Result<(Capabilities, bool), String> {
+    let identity = names.contains(&"identity");
+    let caps = Capabilities::from_names(names.iter().copied().filter(|n| *n != "identity"))?;
+    Ok((caps, identity))
 }
 
 /// `render` for a module file; writes the PNG and optionally the semantic JSON.
@@ -734,6 +750,9 @@ pub fn render_to_files(module: &str, out: &Path, settings: &FileRender) -> Resul
     req.frames = settings.frames;
     req.capabilities = settings.capabilities;
     req.resources = &settings.resources;
+    if settings.identity {
+        req.identity = Who::Nobody;
+    }
     let output = render(&req)?;
     fs::write(out, output.image.encode_png()?)
         .with_context(|| format!("writing {}", out.display()))?;
@@ -749,6 +768,22 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::time::Instant;
+
+    /// SPEC-G.2.8, SPEC-8.2.1: `--grant` takes `identity` beside the
+    /// capabilities the runtime grants, as the site's preview of Intyg asks
+    /// for it; the host has nobody to say yes. A name that is no
+    /// capability is still an error, the first of them.
+    #[test]
+    fn spec_g_2_8_a_render_is_granted_identity_and_has_nobody() {
+        let (caps, identity) = grants(&["identity", "net"]).unwrap();
+        assert!(identity && caps.net && !caps.storage);
+        let (caps, identity) = grants(&["storage"]).unwrap();
+        assert!(!identity && caps.storage);
+        assert_eq!(
+            grants(&["identity", "nope", "neither"]),
+            Err("nope".to_string())
+        );
+    }
 
     /// `hoppsprite`'s robot faces the way the page thinks it does
     /// (granskning 0032:3): its sheet, decoded, has the lit eyes only in
@@ -906,6 +941,7 @@ mod tests {
                 scale: 1.0,
                 frames: 1,
                 capabilities: Capabilities::default(),
+                identity: false,
                 resources: Vec::new(),
                 dump_semantic: Some(json.clone()),
             },
