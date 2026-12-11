@@ -320,12 +320,16 @@ fn spec_11_3_9_the_line_says_what_the_rows_would() {
         };
         let (_, layout) = draw(&view, &mut text, &styles);
         let (r, line) = layout.bare.expect("the line");
-        assert_eq!(line, bare_line("spel.example", Some(false)));
+        assert_eq!(line, bare_line("spel.example", Some(false), false));
         assert!(line.contains(SOUNDS), "{line}");
         assert!(r.x >= 0.0 && r.right() <= width, "{width}: {r:?}");
         assert_eq!(layout.page, Rect::new(0.0, 0.0, width, H));
         assert!(layout.tabs.is_empty(), "no tab strip under the line");
     }
-    assert_ne!(bare_line("a", Some(true)), bare_line("a", Some(false)));
-    assert_eq!(bare_line("a", None), format!("a · {LOCKED}"));
+    assert_ne!(
+        bare_line("a", Some(true), false),
+        bare_line("a", Some(false), false)
+    );
+    assert!(bare_line("a", None, true).ends_with("begränsat läge"));
+    assert_eq!(bare_line("a", None, false), format!("a · {LOCKED}"));
 }

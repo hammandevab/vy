@@ -764,8 +764,10 @@ pub struct Shell {
     /// page has been told, which happens once the window holds it.
     lock: Option<TabId>,
     lock_told: bool,
-    /// The window is in full screen (SPEC-11.3.9), and only by the user.
+    /// The window is in full screen (SPEC-11.3.9), and only by the user;
+    /// and whether its rows had given way at the last tick.
     fullscreen: bool,
+    was_bare: bool,
     /// The locked mouse's movement not yet given to the page: at most one
     /// `POINTER_DELTA` a frame, with the sum (SPEC-E.2.3).
     lock_delta: (f32, f32),
@@ -925,6 +927,7 @@ impl Shell {
             modifiers: 0,
             lock: None,
             fullscreen: false,
+            was_bare: false,
             lock_told: false,
             lock_delta: (0.0, 0.0),
             escape_held: false,
@@ -1207,6 +1210,22 @@ impl Shell {
     /// Whether the window is to be in full screen (SPEC-11.3.9).
     pub fn fullscreen(&self) -> bool {
         self.fullscreen
+    }
+
+    /// In full screen, with the mouse locked and nothing of the shell's
+    /// open: the rows give way to the page (SPEC-11.3.9).
+    fn bare_now(&self) -> bool {
+        self.fullscreen
+            && self.lock.is_some()
+            && self.panel.is_none()
+            && self.find.is_none()
+            && self.devtools.is_none()
+            && !self.address.focused()
+            && !self.close_again_shown()
+            && self
+                .tabs
+                .get(self.active)
+                .is_some_and(|t| t.question().is_none())
     }
 
     /// To full screen, or back: the user's F11 and button, never a page's
@@ -2879,15 +2898,7 @@ impl Shell {
         });
         // In full screen, with the mouse locked and nothing of the
         // shell's open, the rows give way to the page (SPEC-11.3.9).
-        let bare = (self.fullscreen
-            && self.lock.is_some()
-            && self.panel.is_none()
-            && self.find.is_none()
-            && self.devtools.is_none()
-            && !self.address.focused()
-            && !self.close_again_shown()
-            && tab.is_some_and(|t| t.question().is_none()))
-        .then(|| {
+        let bare = self.bare_now().then(|| {
             let origin = tab.and_then(|t| t.origin.as_deref());
             origin.map_or("en fil", |o| o.strip_prefix("vy://").unwrap_or(o))
         });
@@ -3216,7 +3227,14 @@ impl Shell {
 
     fn compose(&mut self) {
         let (chrome_dl, layout) = self.draw_chrome();
+        // The page's area changed with the shell's state (the rows that
+        // give way in full screen, SPEC-11.3.9): the page is told its
+        // size (granskning 0073:1).
+        let moved = layout.page != self.layout.page;
         self.layout = layout;
+        if moved {
+            self.show_active();
+        }
         let (pw, ph) = physical(self.width, self.height, self.scale);
         let none = ImageCache::empty(0);
         // A page that moves under chrome that stands still, with nothing
@@ -3527,7 +3545,10 @@ impl Shell {
                 }
             }
         }
-        if let Some(url) = self.hover.clone() {
+        // A link's address is not shown over a page that holds the mouse:
+        // with the rows given way it would stand over the whole window
+        // (granskning 0073:7).
+        if let Some(url) = self.hover.clone().filter(|_| self.lock.is_none()) {
             let (dl, w, h) = chrome::draw_status(&mut self.chrome_text, &self.styles, &url, page.w);
             let (sw, sh) = physical(w, h, scale);
             if let Ok(r) = vy_render::render(&dl, sw, sh, scale, &mut self.chrome_text, &none) {
@@ -3557,6 +3578,17 @@ impl Shell {
     /// Send a tick to the active tab when one is due and none is pending
     /// (SPEC-6.2.1); the headless clock advances by a frame.
     pub fn tick(&mut self) {
+        // The rows gave way or came back since the last tick: the page is
+        // told its size before it draws (granskning 0073:1).
+        let bare = self.bare_now();
+        if bare != self.was_bare {
+            self.was_bare = bare;
+            let before = self.layout.page;
+            self.relayout();
+            if self.layout.page != before {
+                self.show_active();
+            }
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -5255,7 +5287,9 @@ impl Shell {
                     return true;
                 }
                 (hid::F11, _, _) => {
-                    if !repeat {
+                    // The user's press, not one the window system made up
+                    // (granskning 0073:6).
+                    if !repeat && !synthetic {
                         self.toggle_fullscreen();
                     }
                     return true;

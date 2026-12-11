@@ -45,3 +45,30 @@ klicka på något sidan ritar, och raden överst, som sidan inte kan rita över,
   utan fönster; `set_fullscreen` är winits.
 - Om något i operativsystemet lämnar helskärmen åt Vy (på macOS den gröna knappen): då tror Vy att
   det är i helskärm tills F11 eller knappen.
+
+## Efter granskningen
+
+Granskningen (`docs/reviews/0073-helskarm.md`) hade tre fynd som måste rättas före merge, ett som
+borde, ett som var ägarens beslut och tre små. Rättat:
+
+- **Fynd 1.** Sidan fick inte veta att den hade fått hela fönstret: den ritade vidare för ytan under
+  raderna, och fönstrets nedersta 78 punkter blev vita. Nu får sidan sin storlek vid nästa tick när
+  raderna ger vika eller kommer tillbaka (`Shell::bare_now`, `tick`), och `compose` säger den
+  också när ytan har ändrats av något annat skäl.
+- **Fynd 2.** Raden kapades i slutet: en lång värd trängde ut märkena och visades med sin början.
+  Nu står märkena alltid hela och värden får det rum som är kvar, kapad som i adressraden
+  (`host_shown`, SPEC-11.3.8). Ett `spec:`-commit säger det i SPEC-11.3.9.
+- **Fynd 3.** Ett äldre test (granskning 0071:8) utgick från att den tredje flikens kryss låg under
+  "Avbryt" i ett fönster 480 brett. Nu ligger "+" där. Testet letar upp det som ligger under knappen
+  (ett kryss eller "+") och prövar som förut att ett andra klick inte ändrar flikarna.
+- **Fynd 4.** Flikarnas bredd räknar nu med mellanrummen, "+" och knappen, så knappen står alltid
+  i fönstret (som minst 40 punkter breda flikar i stället för 60).
+- **Fynd 5, ägarens beslut som jag fattade.** Raden säger "begränsat läge" när sidan körs så, som
+  adressraden. (Det står i SPEC-11.3.9.)
+- **Fynd 6.** En F11 som fönstersystemet hittar på (när fönstret får fokus) slår inte på helskärm.
+- **Fynd 7.** En länks adress visas inte längst ner medan musen är låst.
+- **Fynd 8** (en inmatningsmetods ruta kan läggas över raden, äldre än grenen) är inte rättat: det
+  kräver att sidan inte får placera rutan utanför sin yta, och det rör IME-vägen. Testet står kvar
+  som ignorerat.
+
+`vy-shell` har nu 2 834 tokens kvar.
