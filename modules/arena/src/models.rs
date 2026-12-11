@@ -303,8 +303,13 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
     let mut m = Model::new();
     let n = all.iter().filter(|s| s.look == look).count();
     let parts = n.div_ceil(LOOK_CHUNK).clamp(1, LOOK_PARTS);
+    if n == 0 || usize::from(part) >= parts {
+        return m;
+    }
     let each = n.div_ceil(parts).max(1);
+    let grid = Grid::of(all);
     let mut rank = 0usize;
+    let mut maybe = alloc::vec::Vec::new();
     for (i, s) in all.iter().enumerate() {
         if s.look != look {
             continue;
@@ -313,12 +318,14 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
         if (rank - 1) / each != usize::from(part) {
             continue;
         }
-        // Only what touches the solid can hide any of it.
-        let near: alloc::vec::Vec<&Solid> = all
+        // Only what touches the solid can hide any of it; in the order
+        // of the map's list, as the faces are cut by them in turn.
+        grid.about(s, &mut maybe);
+        let near: alloc::vec::Vec<&Solid> = maybe
             .iter()
-            .enumerate()
-            .filter(|(j, t)| {
-                *j != i
+            .map(|&j| (usize::from(j), &all[usize::from(j)]))
+            .filter(|&(j, t)| {
+                j != i
                     && t.x0 <= s.x1
                     && t.x1 >= s.x0
                     && t.y0 <= s.y1
@@ -391,6 +398,76 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
         }
     }
     m
+}
+
+/// The solids of a map by the squares of a coarse grid over it that they
+/// reach into, so that what touches a solid is looked for among the few
+/// in its squares and not among them all: the village has near a
+/// thousand, and one model of a look a frame, its solids each against
+/// every other, came to nine tenths of a frame's budget (Arena 13).
+pub(crate) struct Grid {
+    x0: i32,
+    y0: i32,
+    w: usize,
+    cells: alloc::vec::Vec<alloc::vec::Vec<u16>>,
+}
+
+impl Grid {
+    /// Eight metres square: a house or two.
+    const CELL: i32 = 8 * M;
+
+    pub(crate) fn of(all: &[Solid]) -> Grid {
+        let (x0, y0, x1, y1) = all.iter().fold(
+            (i32::MAX, i32::MAX, i32::MIN, i32::MIN),
+            |(a, b, c, d), t| (a.min(t.x0), b.min(t.y0), c.max(t.x1), d.max(t.y1)),
+        );
+        let (x0, y0) = (x0.min(x1), y0.min(y1));
+        let w = ((x1 - x0) / Self::CELL) as usize + 1;
+        let h = ((y1 - y0) / Self::CELL) as usize + 1;
+        let mut grid = Grid {
+            x0,
+            y0,
+            w,
+            cells: alloc::vec![alloc::vec::Vec::new(); w * h],
+        };
+        for (j, t) in all.iter().enumerate() {
+            let (a, b, c, d) = grid.span(t);
+            for y in c..=d {
+                for x in a..=b {
+                    grid.cells[y * w + x].push(j as u16);
+                }
+            }
+        }
+        grid
+    }
+
+    /// The columns and the rows of the squares `s` reaches into, its
+    /// edges in each of them, first to last: two that only touch share a
+    /// square.
+    fn span(&self, s: &Solid) -> (usize, usize, usize, usize) {
+        let at = |v: i32, o: i32| ((v - o) / Self::CELL) as usize;
+        (
+            at(s.x0, self.x0),
+            at(s.x1, self.x0),
+            at(s.y0, self.y0),
+            at(s.y1, self.y0),
+        )
+    }
+
+    /// Into `out`, in the order of the map's list and each once, every
+    /// solid that shares a square with `s`: every one that touches it,
+    /// and some more.
+    pub(crate) fn about(&self, s: &Solid, out: &mut alloc::vec::Vec<u16>) {
+        out.clear();
+        let (a, b, c, d) = self.span(s);
+        for y in c..=d {
+            for x in a..=b {
+                out.extend_from_slice(&self.cells[y * self.w + x]);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+    }
 }
 
 /// How much darker the floor is right at the foot of something that

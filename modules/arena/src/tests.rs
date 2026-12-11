@@ -4885,6 +4885,13 @@ fn byn() -> u8 {
         .unwrap() as u8
 }
 
+fn bruket() -> u8 {
+    arena_rules::maps::MAPS
+        .iter()
+        .position(|m| m.name == "Bruket")
+        .unwrap() as u8
+}
+
 /// From the start menu into a room of the last one standing on Byn, its
 /// game under way.
 fn alone_in_byn(w: f32, h: f32) -> Table {
@@ -4919,9 +4926,12 @@ fn alone_in_byn(w: f32, h: f32) -> Table {
 fn the_menu_offers_the_last_one_standing_on_byn() {
     assert_eq!(crate::menu::GAMES, [mode::OUT, mode::ZONES, mode::LAST]);
     assert_eq!(crate::menu::choice_of(mode::LAST), 2);
-    assert_eq!(crate::menu::maps_of(2), [byn()]);
-    assert!(!crate::menu::maps_of(0).contains(&byn()));
-    assert!(!crate::menu::maps_of(1).contains(&byn()));
+    // The village and the works, and nothing else.
+    assert_eq!(crate::menu::maps_of(2), [byn(), bruket()]);
+    for small in [0, 1] {
+        assert!(!crate::menu::maps_of(small).contains(&byn()));
+        assert!(!crate::menu::maps_of(small).contains(&bruket()));
+    }
 }
 
 /// In the game the page shows how many stand and the ring's time, the
@@ -9435,4 +9445,35 @@ fn the_page_leaves_room_for_the_music() {
     }
     assert!(most > 20, "{most}: many at once");
     assert!(most < 32, "{most} with the music's");
+}
+
+/// What touches a solid is looked for in the squares of a grid it reaches
+/// into (Arena 13): on every map, each solid that touches another is
+/// among those in its squares, so the models of the looks are what they
+/// were when every solid was tried against every other.
+#[test]
+fn every_solid_that_touches_another_shares_a_square_with_it() {
+    let mut maybe = Vec::new();
+    for map in arena_rules::maps::MAPS.iter() {
+        let grid = crate::models::Grid::of(map.solids);
+        for s in map.solids {
+            grid.about(s, &mut maybe);
+            assert!(
+                maybe.windows(2).all(|w| w[0] < w[1]),
+                "{}: in order, once",
+                map.name
+            );
+            for (j, t) in map.solids.iter().enumerate() {
+                let touches = t.x0 <= s.x1
+                    && t.x1 >= s.x0
+                    && t.y0 <= s.y1
+                    && t.y1 >= s.y0
+                    && t.z0 <= s.z1
+                    && t.z1 >= s.z0;
+                if touches {
+                    assert!(maybe.contains(&(j as u16)), "{}: solid {j}", map.name);
+                }
+            }
+        }
+    }
 }

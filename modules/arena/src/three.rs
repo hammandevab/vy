@@ -200,6 +200,23 @@ fn weather(theme: u8) -> Weather {
             fog_most: 0.8,
             sky_tint: [1.2, 1.28, 1.36],
         },
+        // The works in autumn: the sun low in the south through a thin
+        // haze, the grass gone yellow. (In the south, as on Byn: the
+        // faces of the works lie along the world's axes, and so along
+        // the shadow map's.)
+        7 => Weather {
+            floor: image::GRASS,
+            floor_tint: [0.98, 0.88, 0.62],
+            sun_dir: [-0.06, 0.5, -0.86],
+            sun: [1.25, 1.0, 0.74],
+            sky: [0.56, 0.56, 0.62],
+            ground: [0.38, 0.32, 0.22],
+            fog: [0.8, 0.76, 0.7],
+            fog_start: 30.0,
+            fog_full: 210.0,
+            fog_most: 0.82,
+            sky_tint: [1.3, 1.22, 1.14],
+        },
         // The ruins: the sun high and hard.
         _ => Weather {
             floor: image::SAND,
@@ -553,9 +570,10 @@ impl Three {
             }
             Job::Horizon(k, p) => {
                 let map = &MAPS[k];
-                // The village has hills and firs about it.
+                // The village and the works have hills and firs about
+                // them.
                 models::horizon(
-                    if map.theme == 6 { 3 } else { map.theme % 3 },
+                    if map.theme >= 6 { 3 } else { map.theme % 3 },
                     models::metres(map.hx),
                     models::metres(map.hy),
                     p,
