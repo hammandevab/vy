@@ -137,7 +137,7 @@ cases = [
          events=['{kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)', '{kind = "pointer_up", x = 640, y = 150},']),
     case("arena-1280x800@1-rok", "Hamnen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["map:0", "nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 33, after_frames = 3},  # 4 tar spränggranaten']),
-    case("arena-1280x800@1-napalm", "Hamnen (frö 3, 9 s): napalm brinner sex meter framför spelaren på gården, fullvuxen sedan en och en halv sekund: marken svart, eldtungorna blå vid foten och orange och gula upp mot spetsen", 1280, 800, 129, 3, 9000, how=["map:0", "at:-245,-20,16384", "fire:-185,-20"],
+    case("arena-1280x800@1-napalm", "Hamnen (frö 3, 9 s): napalm brinner sex meter framför och två meter till vänster om spelaren, intill en container, fullvuxen sedan en och en halv sekund: marken svart, eldtungorna blå vid foten och orange och gula upp mot spetsen, och inga på andra sidan containerns vägg", 1280, 800, 129, 3, 9000, how=["map:0", "at:-245,-20,16384", "fire:-185,0"],
          events=IN),
     case("arena-1280x800@1-ielden", "Hamnen (frö 3, 9 s): spelaren står i kanten av napalm som brinner; inga tungor närmare ögat än en meter, och bilden ryms i budgeten", 1280, 800, 129, 3, 9000, how=["map:0", "at:-245,-20,16384", "fire:-220,-20"],
          events=IN),

@@ -1287,11 +1287,13 @@ impl Three {
     /// Where napalm burns: the ground blackened under it, and tongues of
     /// fire on it, each flickering and turning a little, as many as it
     /// is wide; they sink in its last second. None within a metre of the
-    /// eye, so that one who stands in it still sees.
+    /// eye, so that one who stands in it still sees, and none on the far
+    /// side of a wall, where the fire does not burn (`Fire::reaches`).
     fn fires(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
         let (Some(flame), Some(scorch)) = (self.flame.id(), self.scorch.id()) else {
             return Ok(());
         };
+        let ground = MAPS[usize::from(c.world.map) % MAPS.len()].ground();
         let t = v.now as f32 / 1_000.0;
         for (q, fire) in c.world.fires.iter().enumerate() {
             let r = fire.r(v.room);
@@ -1318,6 +1320,14 @@ impl Three {
                 let out = rm * 0.9 * libm::sqrtf((k as f32 + 0.5) / n as f32);
                 let at = [mid[0] + out * sin(a), mid[1], mid[2] + out * cos(a)];
                 if away(v.eye.at, at) < 1.0 {
+                    continue;
+                }
+                let unit = arena_rules::geo::M as f32;
+                let on = (
+                    fire.p.0 + (out * sin(a) * unit) as i32,
+                    fire.p.1 + (out * cos(a) * unit) as i32,
+                );
+                if !fire.reaches(&ground, on, fire.p.2) {
                     continue;
                 }
                 let kf = k as f32;
@@ -3350,3 +3360,7 @@ pub(crate) mod tests {
         nearest_first(&mut none, |x| *x);
     }
 }
+
+#[cfg(test)]
+#[path = "review_0075.rs"]
+mod review_0075;

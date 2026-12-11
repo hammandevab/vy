@@ -63,8 +63,6 @@ const DARK: Rgb = [84, 88, 94];
 const BRIGHT: Rgb = [206, 210, 216];
 const BRASS: Rgb = [198, 160, 78];
 
-/// The point of a blade `high` high whose end is at `end`: its back
-/// falls and its edge rises to it over `long`.
 /// A trigger guard under a gun's body, from `z0` back to `z1` (its
 /// front and back), hanging from `top` down by `deep`, with the trigger
 /// in it: a loop, not a plate, so that the light comes through it.
@@ -139,6 +137,8 @@ fn rail(out: &mut Vec<Piece>, y: f32, z0: f32, z1: f32) {
     }
 }
 
+/// The point of a blade `high` high whose end is at `end`: its back
+/// falls and its edge rises to it over `long`.
 fn point(out: &mut Vec<Piece>, end: [f32; 3], high: f32, long: f32, col: Rgb) {
     let c = [end[0], end[1], end[2] + long / 2.0 - 0.004];
     let tilt = libm::atanf(high / 2.0 / long);

@@ -123,6 +123,9 @@ pub const FIRE_HARM: u8 = 6;
 /// It reaches this far above its floor, and a little below (a step).
 pub const FIRE_HIGH: i32 = 3 * M / 2;
 pub const FIRE_LOW: i32 = M / 2;
+/// How high above its floor a fire reaches over what lies on it, and
+/// above a figure's feet it is reached ([`Fire::reaches`]).
+pub const FIRE_OVER: i32 = M / 4;
 /// The burst as it goes off: within this reach, at most this much, the
 /// way a bursting grenade's falls off (`bursts`), through any vest.
 pub const FIRE_BURST_REACH: i32 = 7 * M / 2;
@@ -158,11 +161,32 @@ impl Fire {
     }
 
     /// Whether a figure that stands at `p` with its feet at `z` is in it
-    /// at `t`.
-    pub fn burns(&self, t: i64, p: (i32, i32), z: i32) -> bool {
+    /// at `t`: near enough and at about its height, and with nothing of
+    /// `ground` between the fire's middle and its feet a hand above the
+    /// floor (granskning 0075, fynd 1: it burnt through walls). What is
+    /// lower than that, a kerb or a step, it goes over.
+    pub fn burns(&self, ground: &Ground<'_>, t: i64, p: (i32, i32), z: i32) -> bool {
         let r = i64::from(self.r(t));
         let (dx, dy) = (i64::from(p.0 - self.p.0), i64::from(p.1 - self.p.1));
-        r > 0 && dx * dx + dy * dy < r * r && z >= self.p.2 - FIRE_LOW && z <= self.p.2 + FIRE_HIGH
+        let near = r > 0
+            && dx * dx + dy * dy < r * r
+            && z >= self.p.2 - FIRE_LOW
+            && z <= self.p.2 + FIRE_HIGH;
+        near && self.reaches(ground, p, z)
+    }
+
+    /// Whether nothing of `ground` stands between the fire's middle and
+    /// a point at `p`, `z`, each [`FIRE_OVER`] above its floor: the fire
+    /// burns, and is drawn, only on its own side of a wall.
+    pub fn reaches(&self, ground: &Ground<'_>, p: (i32, i32), z: i32) -> bool {
+        let lift = i64::from(FIRE_OVER);
+        let from: V = (
+            i64::from(self.p.0),
+            i64::from(self.p.1),
+            i64::from(self.p.2) + lift,
+        );
+        let to: V = (i64::from(p.0), i64::from(p.1), i64::from(z) + lift);
+        shot::clear(ground, from, to)
     }
 }
 
@@ -175,6 +199,21 @@ pub fn flares(far: i64) -> u8 {
     }
     let left = reach - far;
     (FIRE_BURST_MOST * left * left / (reach * reach)) as u8
+}
+
+/// Whether one of `clouds` that is there at `t` hides `b` from `a`: as
+/// the room judges it ([`State::smoked`]), and as a client does from the
+/// clouds it is told of.
+pub fn hidden(clouds: &[Cloud], t: i64, a: V, b: V) -> bool {
+    clouds.iter().any(|c| {
+        c.until > t
+            && through(
+                a,
+                b,
+                (i64::from(c.p.0), i64::from(c.p.1), i64::from(c.p.2)),
+                i64::from(CLOUD_R),
+            )
+    })
 }
 
 /// A cloud of smoke about `p`, from `t0` until `until`.
@@ -629,6 +668,7 @@ impl State {
     pub(crate) fn fire_beat(&mut self) {
         let now = self.t;
         let fight = self.may_fight();
+        let ground = self.ground();
         for k in 0..FIRES {
             let fire = self.fires[k];
             if fire.until <= now || !fight {
@@ -640,7 +680,7 @@ impl State {
                     continue;
                 }
                 let body = g.body(now);
-                if fire.burns(now, body.p, body.z) {
+                if fire.burns(&ground, now, body.p, body.z) {
                     let chest = shot::chest_of(&body);
                     self.burn(usize::from(fire.by), fire.team, j, FIRE_HARM, chest);
                 }
@@ -695,15 +735,6 @@ impl State {
 
     /// Whether smoke hides `b` from `a` now.
     pub fn smoked(&self, a: V, b: V) -> bool {
-        let now = self.t;
-        self.clouds.iter().any(|c| {
-            c.until > now
-                && through(
-                    a,
-                    b,
-                    (i64::from(c.p.0), i64::from(c.p.1), i64::from(c.p.2)),
-                    i64::from(CLOUD_R),
-                )
-        })
+        hidden(&self.clouds, self.t, a, b)
     }
 }

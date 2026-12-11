@@ -767,8 +767,9 @@ tangent som helst utom Escape; Backsteg tömmer en ruta, och en tangent som en a
 från den, vilket sidan säger); inställningen sparas. Från början går W, A, S och D, Skift smyger,
 mellanslag hoppar och Ctrl (och C) duckar; vänster knapp skjuter och höger knapp fäller upp
 kikarsiktet på de två gevär som har ett. R laddar om, 1, 2 och 3 tar fram det långa vapnet, pistolen
-och kniven, 4, 5 och 6 spränggranaten, bländgranaten och rökgranaten, Q det förra vapnet och hjulet
-bläddrar genom det spelaren bär (det står i bild nere till höger, med en tangent för varje sak). B
+och kniven, 4, 5, 6 och 7 spränggranaten, bländgranaten, rökgranaten och napalmen, Q det förra
+vapnet och hjulet bläddrar genom det spelaren bär (hjulet upp och ner kan också läggas på en sak,
+som "Hjul upp" och "Hjul ner") (det står i bild nere till höger, med en tangent för varje sak). B
 öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns, eller leker med
 kniven, varje kniv på sina sätt), G släpper det, E tar upp ett vapen på marken i utbyte mot det man
 har eller tar över en bot, och Tab visar ställningen. Tangenter som sparats före F och G fanns läses
@@ -783,8 +784,10 @@ ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och 
 tunga pistolen), tunga (hagelgeväret, k-pisten och den lätta kulsprutan med hundra skott i
 magasinet), gevär (jaktgeväret med kikare, karbinen, automatkarbinen och prickskyttegeväret),
 skydd, granater och knivar. En siffra väljer grupp och en till köper ur den (0 går tillbaka), och
-ett klick köper det pekaren står på. Det pekaren står på visas i en bild från sidan, ritad ur samma
-bitar som vapnets modell, med skada, magasin, takt och fart. Knivarna (fällkniv 100 $, dolk 150 $,
+ett klick köper det pekaren står på. Det pekaren står på visas som vapnets egen 3D-modell, som
+vrider sig sakta på ett kort i butiken (`three::Showcase`, Arena 14), med skada, magasin, takt och
+fart; innan banan är byggd, och i rök, en bländning eller ett sken, är bilden platt, ritad ur samma
+bitar som modellen. Knivarna (fällkniv 100 $, dolk 150 $,
 bajonett 200 $, jaktkniv 250 $, machete 300 $, fjärilskniv 350 $, böjd kniv 400 $) står i två
 spalter, skär som den vanliga kniven och har man kvar rundan ut, vad som än händer; nästa runda
 börjar med den vanliga.
@@ -916,7 +919,8 @@ ny mitt inne i den förra ringen, till 55, 30, 15 och 6 meter och till sist till
 tar skada varje sekund, 1 i första steget och sedan 2, 4, 7, 10 och 15, rakt igenom västen; den
 som ringen slår ut har ingen slagit ut. Hela planen görs när spelet börjar, så sidan räknar fram
 ringen själv ur samma plan som rummet. En karta uppe till vänster visar banan, ringen och nästa
-ring, och utanför ringen lyser skärmens kant och en rad säger hur långt in den är och åt vilket
+ring (kartan i hörnet finns i alla spel sedan Arena 14: i lagens spel visar den laget och de
+motståndare någon i laget ser, i en och en halv sekund efter att de senast syntes), och utanför ringen lyser skärmens kant och en rad säger hur långt in den är och åt vilket
 håll. Mitt upptill står hur många som står kvar, när ringen krymper och hur många spelaren har
 slagit ut. När en enda står kvar har den vunnit, ställningen räknar segrarna över rummets spel,
 och nästa spel börjar efter en stund. Den som kommer in medan ett spel delas ut vaknar så långt från
@@ -933,14 +937,18 @@ gränser). Bottarna hittar vägen genom husen, upp i tornet och upp på loftet l
 fram ur banan och följer med den (`rules/src/ways_byn.rs`, skriven av `rules/examples/ways.rs`; ett
 test prövar att filen är vad banan ger och att varje ställe går att nå från varje annat).
 
-**Granaterna.** Butiken säljer en spränggranat (300), en bländgranat (200) och en rökgranat
-(300); man bär högst en av varje. Den tas fram med 4, 5 eller 6 och kastas med vänster knapp dit
+**Granaterna.** Butiken säljer en spränggranat (300), en bländgranat (200), en rökgranat (300)
+och napalm (800); man bär högst en av varje. Den tas fram med 4, 5, 6 eller 7 och kastas med vänster knapp dit
 man siktar, i en båge som studsar mot väggar och golv, och går av efter 1,6 sekunder.
 Spränggranaten skadar inom sju meter, mest intill (upp till 110, och västen tar en del), också den
 som kastade; en som går av när rundan redan är avgjord skadar ingen. Bländgranaten bländar den som har den inom synhåll: skärmen blir vit och det ringer i
 öronen, upp till tre och en halv sekund för den som stod nära och såg rakt på den, och mycket
 kortare för den som såg bort. Rökgranaten ger ett moln med tre och en halv meters radie i fjorton
 sekunder, som ingen ser igenom, inte heller bottarna, och den som står i det ser bara grått.
+Napalmen skadar upp till 35 inom tre och en halv meter när den går av, och brinner sedan i sju
+sekunder med blå och orange eld som växer till tre meters radie: den som står i elden tar 6 var
+fjärdedels sekund, rakt igenom västen, men bara på eldens egen sida av en vägg. Bottarna köper den
+inte.
 
 **Bottarna** har tre nivåer. Lätta reagerar långsamt, siktar brett och träffar aldrig huvudet
 med flit; medel är förvalet och ungefär som en ovan spelare; svåra är bottarna som de var före
@@ -1009,14 +1017,19 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   gör: fötterna tar steg i den takt och åt det håll den rör sig och benen böjs för att nå dem,
   höften sjunker när den duckar och gungar när den springer, benen dras upp i ett hopp, överkroppen
   och armarna följer siktet och händerna håller vapnet, en träff rycker till i den, och den som
-  slås ut faller baklänges.
+  slås ut faller baklänges. Handen är en vänsterhand med rundade fingrar och tumme som sluter sig
+  om ett hål lika djupt som ett grepp (`models::FIST`); den högra är den speglad. I förstapersonen
+  läggs handen så att hålet är vapnets grepp och den andra handens hål handskyddet eller pumpen
+  (`arms::grip`, `arms::fore`).
 
 **Ljudet** (ABI 1.3). Spelets ljud är inspelade, som musiken: gjorda och framräknade av
-`res/make_sounds.py`, en kanal vid 24 000 Hz, och liggande i sidan som QOA (`res/ljud.vyl`, 0,74 MB,
-64 ljud i 125 tagningar, 75 sekunder). Ett skott är lager för varje del av det: kulans smäll,
-mynningens tryck och brus, dunsen, vapnets mekanik och hylsan som faller, och byn som svarar med
-eko från husen; varje vapen har sitt eget, och ett skott på mer än 32 meters håll hörs som ett
-avlägset (diskant borta, mer eko). Steg hörs efter vad foten sätts på: gräs, sand, sten, trägolv
+`res/make_sounds.py`, en kanal vid 48 000 Hz, klientens egen takt, och liggande i sidan som QOA
+(`res/ljud.vyl`, 1,37 MB, 69 ljud i 134 tagningar, 70 sekunder). Ett skott är lager för varje del
+av det: kulans smäll, mynningens tryck och brus, dunsen, vapnets mekanik och hylsan som faller, och
+luften närmast, under 0,6 sekunder; varje vapen har sitt eget, och ett skott på mer än 32 meters håll
+hörs som ett avlägset (diskant borta). Byns eko efter skotten är ett eget ljud för lätta, medel och
+tunga vapen (1,5–2,6 sekunder), som spelas en gång när en salva är slut, inte efter varje skott
+(Arena 14: ett eko efter varje skott lade sig på varandra och lät som i en skål). Steg hörs efter vad foten sätts på: gräs, sand, sten, trägolv
 (husens golv) och plåt, liksom landningen efter ett hopp och det en kula slår i. En kula som
 passerar närmare än 2,5 meter från örat hörs vina förbi, men inte en som träffar spelaren.
 Omladdningen är händernas arbete på just det vapnet, ljud för ljud under omladdningens tid

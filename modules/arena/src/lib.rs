@@ -375,6 +375,9 @@ pub struct Page {
     /// The shop is open, and where its pointer is: with the mouse
     /// locked the page moves its own.
     shop: bool,
+    /// The shop's picture of a weapon as its model this frame, if it is
+    /// drawn so (`three::Showcase`): the panel has a hole there.
+    showing: Option<three::Showcase>,
     /// The wheel's turn since its last notch, in pixels.
     wheel: f32,
     /// The group of the shop a digit picked, for the next to buy from.
@@ -891,8 +894,13 @@ impl Page {
                 self.resume();
                 return true;
             }
-            if code == key::ENTER && !paused && !self.menu.writing() {
-                self.enter(false, now);
+            // On the tab of one's own room Enter makes it or goes into it
+            // (granskning 0075, fynd 3); with the list of rooms taken up,
+            // Enter is the list's, and goes into the room chosen in it.
+            let own = self.menu.tab == menu::Tab::Own;
+            let listing = self.menu.tab == menu::Tab::Play && self.menu.list.active();
+            if code == key::ENTER && !paused && !self.menu.writing() && !listing {
+                self.enter(own, now);
                 return true;
             }
         }
@@ -944,6 +952,8 @@ impl Page {
         self.client.hold_back();
         self.menu.keys.release();
         self.menu.show_setup(self.client.world.setup);
+        // The pause menu opens on the room.
+        self.menu.tab = menu::Tab::Own;
     }
 
     /// Back into the game from the pause menu.
@@ -2425,9 +2435,9 @@ impl Page {
         let l = self.shop_layout();
         let panel = l.panel;
         // Round the picture when it is the weapon's model, drawn under
-        // the panel in the scene: the panel and its card have a hole
-        // there.
-        let hole = self.showcase().map(|s| s.r);
+        // the panel in the scene this frame: the panel and its card have
+        // a hole there.
+        let hole = self.showing.map(|s| s.r);
         around(f, panel, hole, PLATE)?;
         let title = if c.may_buy() {
             format!("Köp – du har $ {money}")
@@ -2752,6 +2762,7 @@ impl App for Page {
             asked_lock: false,
             no_lock: false,
             shop: false,
+            showing: None,
             wheel: 0.0,
             shop_group: None,
             cursor: (0.0, 0.0),
@@ -2894,10 +2905,20 @@ impl App for Page {
                 about,
                 spare: now < self.spare_until,
                 scale: self.window.scale,
-                showcase: self.showcase(),
+                showcase: None,
+            };
+            // The shop's picture as the model only in clear air: in smoke,
+            // a blinding or a glare the scene's fog begins before it, and
+            // it is drawn flat (granskning 0075, fynd 4).
+            let clear = about.smoke == 0.0 && about.blind == 0.0 && about.glare == 0.0;
+            self.showing = self.showcase().filter(|_| clear);
+            let view = View {
+                showcase: self.showing,
+                ..view
             };
             self.three.draw(f, &self.client, &view)?;
         } else {
+            self.showing = None;
             // Behind the start menu, once it can be drawn: the map the
             // page begins on, seen from above by an eye that goes slowly
             // round it. (A scene is the first thing in a frame's list.)

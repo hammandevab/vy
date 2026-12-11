@@ -113,9 +113,10 @@ Fem anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 
 `count` räknar bara rum som får räknas, och `list` tar bara upp dem: ett rum vars första spelare satte biten `0x80` i kodens
 längd, och de rum servern ger den som ber om vilket som helst. En sida sätter biten för de rum den
-öppnar för vem som helst, och nämner dem för att visa var folk spelar. Ett eget rum bakom en kod får
-aldrig biten och syns inte, inte heller för den som nämner varje kod (granskning 0064, fynd 1); att
-en annan sätter biten när rummet redan finns ändrar ingenting.
+öppnar för vem som helst, och för ett eget rum bara när den som skapar det har bett om det (i Arena
+rutan "Visa rummet i listan", Arena 14). Ett annat eget rum bakom en kod får aldrig biten och syns
+inte, inte heller för den som nämner varje kod (granskning 0064, fynd 1); att en annan sätter biten
+när rummet redan finns ändrar ingenting.
 
 Biljetten är slump från servern och står i kroppen, aldrig i adressen. `404` är en sida utan rum,
 `400` en kropp som inte är en begäran eller är längre än spelet tar emot, `410` en biljett som inte

@@ -136,8 +136,9 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
    körd av värden, ger byte för byte samma svar som reglerna körda direkt, genom fyra minuters
    spel med bottar.
 9. **`count` räknar bara rum som får räknas.** Den första spelaren i ett rum säger om rummet får
-   räknas (biten `0x80` i rumskodens längd). Sidan sätter den bara för de rum den öppnar för vem
-   som helst; ett eget rum har den aldrig, och den som sätter den senare ändrar ingenting. För
+   räknas (biten `0x80` i rumskodens längd). Sidan sätter den för de rum den öppnar för vem som
+   helst, och för ett eget rum bara när den som skapar det har bett om det (Arena 14: "Visa rummet
+   i listan"); ett annat eget rum har den aldrig, och den som sätter den senare ändrar ingenting. För
    varje annan kod svarar `count` 0, så den som nämner varje kod får inte veta något. Ett anrop
    har högst 32 koder.
 
@@ -147,12 +148,14 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
    tas inte (granskning 0064, fynd 2).
 
    Listan av rum (`list`, Arena 14) tar bara upp de rum `count` räknar: de en sida öppnar för vem
-   som helst. Ett eget rum bakom en kod syns aldrig där. Den säger högst 64 rum, och om varje vad
+   som helst och de egna rum vars skapare bad om det. Ett annat eget rum bakom en kod syns aldrig
+   där. Den säger högst 64 rum, och om varje vad
    modulens `room_info` säger, högst 32 byte. `room_info` körs med samma bränsle och minne som
    varje annat anrop, och en modul som svarar längre, pekar utanför sitt minne eller faller får
    sitt rum stängt som annars. En lista kostar som mest 64 sådana anrop, och Arenas modul räknar
-   inte rummet vidare för den: den som ber om listan om och om igen kostar servern ungefär vad den
-   som ber om `count` gör.
+   inte rummet vidare för den. En lista kostar servern omkring nio gånger vad en `count` gör
+   (granskning 0075 mätte 0,16 ms mot 0,019 ms), men båda är små, och en sida ber om listan var
+   fjärde sekund medan startmenyn är uppe.
 
 ## Test som bevisar begränsningen
 

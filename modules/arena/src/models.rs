@@ -2495,8 +2495,6 @@ pub fn grenade(kind: u8) -> Model {
     m
 }
 
-/// A cube of side 1 about its middle, painted pale: tracers, puffs and
-/// marks are made of it.
 /// A tongue of fire, a metre high and a metre wide at its foot, in three
 /// planes through its middle a third of a turn apart, so that it is seen
 /// from any side: blue at the foot, orange in its body and red at the
@@ -2562,6 +2560,8 @@ pub fn scorch() -> Model {
     m
 }
 
+/// A cube of side 1 about its middle, painted pale: tracers, puffs and
+/// marks are made of it.
 pub fn cube() -> Model {
     let mut m = Model::new();
     cuboid(
