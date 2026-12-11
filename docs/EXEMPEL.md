@@ -724,13 +724,17 @@ spelare kan spela direkt. Bakgrunden, protokollet och
 vad som är ägarens beslut står i `docs/multiplayer/README.md`.
 
 **Startmenyn och rummen.** Sidan börjar i en meny över en långsam vy av banan och går inte in i
-något rum av sig själv. Där står spelarens namn, vilket spel, och inställningarna: musens
-känslighet, ljudstyrkan, musikens styrka och omvänd mus. "Spela nu" (eller Enter) går in i ett öppet rum för det
-valda spelet, där vem som helst hamnar: det fullaste av spelets öppna rum som har plats, eller det
-första när ingen spelar; är det fullt tar sidan nästa. När någon spelar listar menyn under spelen de
-fullaste öppna rummen med hur många som är där, under en rad om vad spelet är, och ett klick på ett
-går in i det. Fulla rum listas inte, och servern räknar bara öppna rum, så ett eget rum syns aldrig
-i listan. Är det fullaste rummet fullt när man kommer går sidan till nästa, runt till det första. Ett öppet rum
+något rum av sig själv. Menyn är en list nedför vänsterkanten med spelets namn, spelarens namn och
+fyra flikar, och bredvid den en panel med det fliken har: **Spela**, **Eget rum**,
+**Inställningar** (musens känslighet, ljudstyrkan, musikens styrka och omvänd mus) och
+**Tangenter**. Under Spela väljer man spel, och "Spela nu" (eller Enter) går in i ett öppet rum för
+det valda spelet, där vem som helst hamnar: det fullaste av spelets öppna rum som har plats, eller
+det första när ingen spelar; är det fullt tar sidan nästa, runt till det första. Under det står
+listan över rummen på servern (`list`, `docs/multiplayer/README.md`): varje rum med spel, bana, hur
+långt det kommit (runda och ställning, eller hur många som står kvar) och hur många som spelar och
+hur många bottar, de fullaste först. Ett klick väljer ett rum, och "Gå med" eller ett klick till går
+in; ett fullt rum syns men går inte att gå in i. Servern listar bara öppna rum och de egna rum vars
+skapare kryssat i "Visa rummet i listan", så ett annat eget rum syns aldrig där. Ett öppet rum
 spelar alla banor i tur och ordning med bottar på medel. "Eget rum" tar en rumskod på upp till åtta
 bokstäver och siffror: den som skriver en kod som inte finns skapar rummet och väljer spel, bana och
 bottar (inga, lätta, medel eller svåra), och den som skriver en kod som finns kommer in i det
@@ -758,7 +762,7 @@ luckorna mellan vagnarna på Bangården: det som står nära en vägg står inti
 tills spelaren trycker Escape, som visar pausmenyn (fortsätt, lämna rummet, rummets kod,
 inställningarna). Också butiken sköts med låst mus: sidan ritar en egen pekare som musen flyttar, så
 ingen runda börjar med ett klick för att komma tillbaka in. Vad varje tangent och knapp gör ställer
-spelaren in under "Tangenter och knappar" i menyn, två tangenter eller musknappar per sak (vilken
+spelaren in under fliken "Tangenter" i menyn, två tangenter eller musknappar per sak (vilken
 tangent som helst utom Escape; Backsteg tömmer en ruta, och en tangent som en annan sak hade tas
 från den, vilket sidan säger); inställningen sparas. Från början går W, A, S och D, Skift smyger,
 mellanslag hoppar och Ctrl (och C) duckar; vänster knapp skjuter och höger knapp fäller upp
