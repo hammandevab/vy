@@ -3852,7 +3852,7 @@ resources = [
 semantic = "arena"
 
 [[case]]
-name = "arena-1280x800@1-rumslista"                 # startmenyn när folk spelar: under spelen en rad om vad spelet är och en lista med de fullaste öppna rummen, ett klick går in; svaret på hur många som spelar kommer i andra framen
+name = "arena-1280x800@1-rumslista"                 # startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen
 module = "arena"
 width = 1280
 height = 800
@@ -3883,10 +3883,12 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
 ]
 fetch = [
-  {url = "http://localhost:8080/_vy/room/arena/count", hex = "060300000000000000020000000000000000040000000000000000"},
+  {url = "http://localhost:8080/_vy/room/arena/list", hex = "0503555431060a010000020402010a0407055349535431040a010206020100000a0609044b415454030a01000101020100030003045a4f4e31020a010104010100000a080a035554320a0a010003030704020a0006"},
 ]
 events = [
-  {kind = "fetch_done", after_frames = 2},  # hur många som spelar i de öppna rummen
+  {kind = "fetch_done", after_frames = 2},  # listan över rummen
+  {kind = "pointer_down", x = 700, y = 480, after_frames = 40},  # ett klick väljer det andra rummet
+  {kind = "pointer_up", x = 700, y = 480},
 ]
 
 [[case]]
@@ -4499,7 +4501,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-1280x800@1-tangenter"                 # startmenyn: Tangenter och knappar, varje sak man gör och dess två tangenter
+name = "arena-1280x800@1-tangenter"                 # startmenyn: fliken Tangenter, varje sak man gör och dess två tangenter
 module = "arena"
 width = 1280
 height = 800
@@ -4530,8 +4532,78 @@ resources = [
 ]
 semantic = "arena-tangenter"
 events = [
-  {kind = "pointer_down", x = 946, y = 491, after_frames = 3},  # knappen Tangenter och knappar
-  {kind = "pointer_up", x = 946, y = 491},
+  {kind = "pointer_down", x = 100, y = 332, after_frames = 3},  # fliken Tangenter
+  {kind = "pointer_up", x = 100, y = 332},
+]
+
+[[case]]
+name = "arena-1280x800@1-egetrum"                   # startmenyn: fliken Eget rum, en kod, spelet, banan, bottarna och om rummet syns i listan
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 6
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+]
+events = [
+  {kind = "pointer_down", x = 100, y = 244, after_frames = 3},  # fliken Eget rum
+  {kind = "pointer_up", x = 100, y = 244},
+]
+
+[[case]]
+name = "arena-800x600@1-installningar"              # startmenyn i ett mindre fönster: fliken Inställningar, musen, ljudet och musiken
+module = "arena"
+width = 800
+height = 600
+scale = 1
+frames = 6
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+]
+events = [
+  {kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar
+  {kind = "pointer_up", x = 80, y = 288},
 ]
 
 [[case]]

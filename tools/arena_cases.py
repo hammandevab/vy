@@ -13,6 +13,15 @@ def moment(seed, ms, how=()):
 
 res = "\n".join(f'  {{path = "modules/arena/res/{x}.png", w = 512, h = 512}},' for x in RES)
 
+def listing(rooms):
+    """The server's answer to `list`: how many rooms, then for each its
+    code, its players and what it says of itself (wire::write_info: the
+    version 1, game, map, phase, round, score, figures, bots, standing)."""
+    out = [len(rooms)]
+    for code, players, info in rooms:
+        out += [len(code)] + list(code.encode()) + [players, 10, 1] + info
+    return out
+
 def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semantic=None, count=None):
     out = [f'[[case]]', f'name = "{name}"'.ljust(52) + f'# {note}', 'module = "arena"', f'width = {w}', f'height = {h}', 'scale = 1', f'frames = {frames}']
     if seed is not None or count is not None:
@@ -27,9 +36,9 @@ def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semant
                 f'  {{url = "http://localhost:8080/_vy/room/arena/sync", hex = "{m["sync"]}"}},',
                 ']']
     if count is not None:
-        # How many play in each open room: UT1–UT9, ZON1–ZON9, SIST1–SIST9.
+        # The rooms the server lists (`listing`).
         out += ['fetch = [',
-                f'  {{url = "http://localhost:8080/_vy/room/arena/count", hex = "{bytes(count).hex()}"}},',
+                f'  {{url = "http://localhost:8080/_vy/room/arena/list", hex = "{bytes(count).hex()}"}},',
                 ']']
     if events:
         out.append('events = [')
@@ -77,9 +86,18 @@ def turn(dx, dy, after, note=""):
     return ['{kind = "pointer_delta", dx = %d, dy = %d, after_frames = %d},%s' % (dx, dy, after, ("   # " + note) if note else "")]
 cases = [
     case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar", 1280, 800, 53, semantic="arena"),
-    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: under spelen en rad om vad spelet är och en lista med de fullaste öppna rummen, ett klick går in; svaret på hur många som spelar kommer i andra framen", 1280, 800, 53,
-         count=[6, 3] + [0] * 7 + [2] + [0] * 8 + [4] + [0] * 8,
-         events=['{kind = "fetch_done", after_frames = 2},  # hur många som spelar i de öppna rummen']),
+    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 53,
+         count=listing([
+             # game, map, phase, round, score, figures, bots, standing
+             ("UT1", 6, [0, 0, 2, 4, 2, 1, 10, 4, 7]),
+             ("SIST1", 4, [2, 6, 2, 1, 0, 0, 10, 6, 9]),
+             ("KATT", 3, [0, 1, 1, 2, 1, 0, 3, 0, 3]),
+             ("ZON1", 2, [1, 4, 1, 1, 0, 0, 10, 8, 10]),
+             ("UT2", 10, [0, 3, 3, 7, 4, 2, 10, 0, 6]),
+         ]),
+         events=['{kind = "fetch_done", after_frames = 2},  # listan över rummen',
+                 '{kind = "pointer_down", x = 700, y = 480, after_frames = 40},  # ett klick väljer det andra rummet',
+                 '{kind = "pointer_up", x = 700, y = 480},']),
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),
     case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den", 1280, 800, 55,
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),
@@ -109,8 +127,12 @@ cases = [
          events=IN),
     case("arena-1280x800@1-pistoler", "Hamnen när rundan just börjat (frö 3, 7,2 s): den tunga pistolen i handen, blank med trägrepp; handen med fingrar om greppet", 1280, 800, 67, 3, 7200, how=["map:0", "heavy"],
          events=IN + turn(1200, 120, 3)),
-    case("arena-1280x800@1-tangenter", "startmenyn: Tangenter och knappar, varje sak man gör och dess två tangenter", 1280, 800, 6, semantic="arena-tangenter",
-         events=['{kind = "pointer_down", x = 946, y = 491, after_frames = 3},  # knappen Tangenter och knappar', '{kind = "pointer_up", x = 946, y = 491},']),
+    case("arena-1280x800@1-tangenter", "startmenyn: fliken Tangenter, varje sak man gör och dess två tangenter", 1280, 800, 6, semantic="arena-tangenter",
+         events=['{kind = "pointer_down", x = 100, y = 332, after_frames = 3},  # fliken Tangenter', '{kind = "pointer_up", x = 100, y = 332},']),
+    case("arena-1280x800@1-egetrum", "startmenyn: fliken Eget rum, en kod, spelet, banan, bottarna och om rummet syns i listan", 1280, 800, 6,
+         events=['{kind = "pointer_down", x = 100, y = 244, after_frames = 3},  # fliken Eget rum', '{kind = "pointer_up", x = 100, y = 244},']),
+    case("arena-800x600@1-installningar", "startmenyn i ett mindre fönster: fliken Inställningar, musen, ljudet och musiken", 800, 600, 6,
+         events=['{kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar', '{kind = "pointer_up", x = 80, y = 288},']),
     case("arena-1280x800@1-musik", "startmenyn i fem sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten", 1280, 800, 300,
          events=['{kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)', '{kind = "pointer_up", x = 640, y = 150},']),
     case("arena-1280x800@1-rok", "Hamnen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["map:0", "nades", "smoke:24576"],

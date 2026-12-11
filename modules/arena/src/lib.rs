@@ -207,10 +207,11 @@ fn a_name() -> String {
 /// The names of the grenades, by kind, and of the room's public rooms,
 /// by game.
 const PUBLIC: [&str; 3] = ["UT", "ZON", "SIST"];
-/// How often the start menu asks how many play in the open rooms.
-const COUNT_EVERY_MS: i64 = 4_000;
-/// In the length of the code of a room the page opens for anyone: the
-/// server may count it (`vy_room::LISTED`, granskning 0064, fynd 1). A
+/// How often the start menu asks the server for its list of the rooms.
+const LIST_EVERY_MS: i64 = 4_000;
+/// In the length of the code of a room the page opens for anyone, or one
+/// of the player's own that he shows: the server may count it and show
+/// it in its list (`vy_room::LISTED`, granskning 0064, fynd 1). Another
 /// room of the player's own is never counted.
 const LISTED: u8 = 0x80;
 
@@ -232,6 +233,46 @@ struct Want {
     /// The public room tried first: a full one leads to the next, round
     /// to the first and on, until this one comes again.
     first: u8,
+    /// A room of the player's own that he shows in the server's list,
+    /// if he opens it.
+    listed: bool,
+}
+
+/// The rooms in the server's answer to `list` (docs/multiplayer): its
+/// number of rooms, then for each its code's length and code, how many
+/// players it has, and what its module says of it, that many bytes after
+/// their number. `None` when the answer does not read so to its end. A
+/// room whose code is one of the page's open rooms' (`PUBLIC` and a
+/// number) is that room.
+fn read_list(body: &[u8]) -> Option<Vec<menu::Listed>> {
+    let (&n, mut rest) = body.split_first()?;
+    let mut rooms = Vec::with_capacity(usize::from(n));
+    for _ in 0..n {
+        let (&len, after) = rest.split_first()?;
+        let code = after.get(..usize::from(len))?;
+        let code = String::from(core::str::from_utf8(code).ok()?);
+        let after = &after[usize::from(len)..];
+        let (&players, after) = after.split_first()?;
+        let (&said, after) = after.split_first()?;
+        let info = after.get(..usize::from(said))?;
+        rest = &after[usize::from(said)..];
+        let open = PUBLIC.iter().enumerate().find_map(|(g, pre)| {
+            let k = code.strip_prefix(pre)?;
+            match k.as_bytes() {
+                [d @ b'1'..=b'9'] if usize::from(d - b'0') <= menu::OPEN_ROOMS => {
+                    Some((g, usize::from(d - b'1')))
+                }
+                _ => None,
+            }
+        });
+        rooms.push(menu::Listed {
+            code,
+            open,
+            players,
+            info: wire::read_info(info),
+        });
+    }
+    rest.is_empty().then_some(rooms)
 }
 
 /// A code nobody has thought of: four letters that are hard to mistake
@@ -293,10 +334,10 @@ pub struct Page {
     trouble: Option<&'static str>,
     /// The page may not use the net at all, and says what that means.
     denied: bool,
-    /// The question of how many play in the open rooms, on its way, and
-    /// when it was last asked (`count`).
-    counting: Option<Request>,
-    counted_at: i64,
+    /// The question for the server's list of the rooms, on its way, and
+    /// when it was last asked (`ask_list`).
+    listing: Option<Request>,
+    listed_at: i64,
     /// Until when the scene is drawn sparely, after the client's warning.
     spare_until: i64,
     /// The mouse is locked for the page; it has asked for it; it could
@@ -365,7 +406,11 @@ impl Page {
         // who comes in: the room to play if the player is first, and the
         // name.
         let mut body = Vec::with_capacity(64);
-        let listed = if want.public > 0 { LISTED } else { 0 };
+        let listed = if want.public > 0 || want.listed {
+            LISTED
+        } else {
+            0
+        };
         body.push(want.code.len() as u8 | listed);
         body.extend_from_slice(want.code.as_bytes());
         let mut said = [0u8; 64];
@@ -411,6 +456,7 @@ impl Page {
                 setup: self.menu.setup(),
                 public: 0,
                 first: 0,
+                listed: self.menu.show.checked,
             }
         } else {
             let game = self.menu.game();
@@ -433,6 +479,7 @@ impl Page {
                 },
                 public: n as u8 + 1,
                 first: n as u8 + 1,
+                listed: false,
             }
         };
         self.want = Some(want);
@@ -449,38 +496,33 @@ impl Page {
         }
     }
 
-    /// With the start menu up, ask now and then how many play in the
-    /// open rooms, to list them there (`menu::Act::Join`).
-    fn count(&mut self, now: i64) {
+    /// With the start menu up, ask the server now and then for its list
+    /// of the rooms where people play (`list`, docs/multiplayer), to show
+    /// them there.
+    fn ask_list(&mut self, now: i64) {
         if self.want.is_some()
             || self.denied
-            || self.counting.is_some()
-            || now - self.counted_at < COUNT_EVERY_MS
+            || self.listing.is_some()
+            || now - self.listed_at < LIST_EVERY_MS
         {
             return;
         }
-        self.counted_at = now;
-        let mut body = alloc::vec![(PUBLIC.len() * menu::OPEN_ROOMS) as u8];
-        for game in PUBLIC {
-            for n in 1..=menu::OPEN_ROOMS {
-                let code = format!("{game}{n}");
-                body.push(code.len() as u8);
-                body.extend_from_slice(code.as_bytes());
-            }
-        }
-        let url = format!("{}{ROOMS}count", self.origin);
-        self.counting = fetch_begin(Method::Post, &url, &body).ok();
+        self.listed_at = now;
+        let url = format!("{}{ROOMS}list", self.origin);
+        self.listing = fetch_begin(Method::Post, &url, &[]).ok();
     }
 
-    /// How many play in the open rooms came: a byte a room, by game and
-    /// number.
-    fn counted(&mut self, status: i32, body: &[u8]) {
-        self.counting = None;
-        if status != 200 || body.len() != PUBLIC.len() * menu::OPEN_ROOMS {
+    /// The server's list came: how many rooms, then for each its code's
+    /// length and code, how many players it has, and what the room says
+    /// of itself, that many bytes after their number. A list that does
+    /// not read so is let be.
+    fn listed(&mut self, status: i32, body: &[u8]) {
+        self.listing = None;
+        if status != 200 {
             return;
         }
-        for (g, rooms) in self.menu.played.iter_mut().enumerate() {
-            rooms.copy_from_slice(&body[g * menu::OPEN_ROOMS..(g + 1) * menu::OPEN_ROOMS]);
+        if let Some(rooms) = read_list(body) {
+            self.menu.told(rooms);
         }
     }
 
@@ -500,6 +542,7 @@ impl Page {
             },
             public: n as u8 + 1,
             first: n as u8 + 1,
+            listed: false,
         });
         self.trouble = None;
         self.menu.keep();
@@ -524,6 +567,7 @@ impl Page {
         self.shop = false;
         self.client.forget();
         self.code.clear();
+        self.menu.tab = menu::Tab::Play;
         if self.locked {
             self.lock(false);
         }
@@ -605,8 +649,8 @@ impl Page {
                 }
             }
         }
-        if self.counting.is_some_and(|r| r.0 == request) {
-            self.counted(status, &body);
+        if self.listing.is_some_and(|r| r.0 == request) {
+            self.listed(status, &body);
             return;
         }
         match &mut self.link {
@@ -804,7 +848,7 @@ impl Page {
             ..
         } = event
         {
-            if self.menu.close_keys() {
+            if !paused && self.menu.close_keys() {
                 return true;
             }
         }
@@ -831,6 +875,10 @@ impl Page {
         match self.menu.event(&mut ui, &places, shown) {
             Act::Play => self.enter(false, now),
             Act::Join(game, n) => self.enter_open(game, n, now),
+            Act::JoinCode(code) => {
+                self.menu.set_code(&code);
+                self.enter(true, now);
+            }
             Act::Room => self.enter(true, now),
             Act::Resume => self.resume(),
             Act::Leave => self.leave(now),
@@ -2628,8 +2676,8 @@ impl App for Page {
             code: String::new(),
             trouble: None,
             denied: false,
-            counting: None,
-            counted_at: i64::MIN / 2,
+            listing: None,
+            listed_at: i64::MIN / 2,
             spare_until: 0,
             locked: false,
             asked_lock: false,
@@ -2735,7 +2783,7 @@ impl App for Page {
         self.client.place(now, dt);
         self.client.age(now, dt);
         self.ask(now);
-        self.count(now);
+        self.ask_list(now);
 
         // The weapon's raising after it was taken.
         let room = self.client.room_now(now);
