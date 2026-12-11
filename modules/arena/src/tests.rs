@@ -1531,6 +1531,9 @@ struct Table {
     /// that cover the window without being opaque in one, the frames
     /// with more than one such, and what the page said it would not do.
     most_meshes: usize,
+    /// What the last frame drew, when asked to keep it.
+    keep_ops: bool,
+    last_ops: Vec<Op>,
     most_veils: usize,
     frames_with_veils: u32,
     refused: Vec<std::string::String>,
@@ -1591,6 +1594,8 @@ impl Table {
             asked: Vec::new(),
             locked: false,
             most_meshes: 0,
+            keep_ops: false,
+            last_ops: Vec::new(),
             most_veils: 0,
             frames_with_veils: 0,
             refused: Vec::new(),
@@ -1760,6 +1765,9 @@ impl Table {
             })
             .count();
         self.most_meshes = self.most_meshes.max(meshes);
+        if self.keep_ops {
+            self.last_ops = ops.clone();
+        }
         self.most_veils = self.most_veils.max(veils);
         self.frames_with_veils += u32::from(veils > 1);
         self.serve();
@@ -8683,4 +8691,143 @@ fn review_0066_the_music_changes_nothing_that_is_drawn() {
     }
     let (again, heard_again) = run(60);
     assert!(again == on && heard_again == heard);
+}
+
+// ---- Arena 11: the health bar, the red edges, and after a round ----------
+
+/// The rectangles of the last frame of a colour, as (x, y, w, h).
+fn rects_of(t: &Table, color: u32) -> Vec<(f32, f32, f32, f32)> {
+    t.last_ops
+        .iter()
+        .filter_map(|o| match *o {
+            Op::Rect {
+                x,
+                y,
+                w,
+                h,
+                color: c,
+                ..
+            } if c == color => Some((x, y, w, h)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The player harmed by the ring in a corner of Byn, nobody else
+/// thinking: as `review_0058_the_ring_s_harm_is_no_hit_of_the_player_s`.
+fn harmed_in_byn() -> Table {
+    let mut t = alone_in_byn(1280.0, 800.0);
+    let me = t.slot();
+    let room = t.room();
+    room.storm.c = [(0, 0); arena_rules::storm::PHASES + 1];
+    for j in 0..arena_rules::SLOTS {
+        room.fig[j].mind.think_at = i64::MAX;
+        room.fig[j].trigger = false;
+    }
+    let corner = arena_rules::maps::get(byn()).hx - 6 * M;
+    room.place(me, (-corner, -corner), 0);
+    let until = room.storm.t0 + arena_rules::storm::WAIT[0] + arena_rules::storm::CLOSE[0];
+    while t.room().t < until {
+        t.now += 500;
+        t.room().fig[me].hp = 100;
+        t.frames(1);
+    }
+    t
+}
+
+/// Health runs along the bottom edge of the screen, as long as the
+/// window is wide less a margin: green when whole. What a hit took is
+/// shown light beside it for a moment and then goes; the edges of the
+/// screen go red with the hit and fade. Low on health the bar is red and
+/// the edges glow.
+#[test]
+fn the_health_bar_shows_what_a_hit_took_and_lets_it_go() {
+    use crate::client::{TRAIL_HOLD_MS, TRAIL_PER_S};
+    let mut t = harmed_in_byn();
+    let me = t.slot();
+    t.keep_ops = true;
+    let bar = |t: &Table, color: u32| {
+        rects_of(t, color)
+            .into_iter()
+            .find(|r| r.1 == H - 9.0 && r.3 == 5.0)
+            .map(|r| r.2)
+    };
+    let green = vy_sdk::Color::rgb(0x5C, 0xE0, 0x7A).0;
+    let light = vy_sdk::Color::rgba(0xFF, 0xE4, 0xD8, 0xE0).0;
+    let full = W - 28.0;
+    let part = |v: u8| full * f32::from(v) / 100.0;
+    // Inside the ring and whole again: nothing light once what the ring
+    // took has gone.
+    let room_t = t.room().t;
+    let corner = t.room().body_at(me, room_t).p;
+    t.room().place(me, (0, 0), 0);
+    t.room().fig[me].hp = 100;
+    t.now += 3_000;
+    t.frames(3);
+    let near = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 0.01);
+    assert!(near(bar(&t, green), full), "whole");
+    assert_eq!(bar(&t, light), None);
+    // Out in the corner again the ring takes its part, every second.
+    t.room().place(me, corner, 0);
+    let hp = t.page.client.world.me().unwrap().hp;
+    let mut k = 0;
+    while t.page.client.world.me().unwrap().hp == hp && k < 40 {
+        t.now += 100;
+        t.frames(1);
+        k += 1;
+    }
+    let shown = t.page.client.world.me().unwrap().hp;
+    assert!(shown < hp, "the ring harmed the player");
+    assert_eq!(t.page.client.hurt_took, hp - shown);
+    t.frames(1);
+    assert!(near(bar(&t, light), part(hp)), "what it took, light");
+    let red_edge = |t: &Table| {
+        t.last_ops.iter().any(|o| {
+            matches!(*o, Op::Rect { x, y, w, color, .. }
+                if x == 0.0 && y == 0.0 && w == W && color >> 8 == 0xE01008)
+        })
+    };
+    assert!(red_edge(&t), "the edges red");
+    // A moment on the light part is still there; later it is gone, and
+    // so is the red.
+    let gone_ms =
+        (TRAIL_HOLD_MS + i64::from(hp - shown) * 1_000 / TRAIL_PER_S).max(crate::HURT_MS) + 100;
+    t.now += gone_ms;
+    t.room().fig[me].hp = shown;
+    t.room().place(me, (0, 0), 0);
+    t.frames(2);
+    let now_hp = t.page.client.world.me().unwrap().hp;
+    if now_hp == shown {
+        assert_eq!(bar(&t, light), None, "let go");
+        assert!(!red_edge(&t), "and the edges as they were");
+    }
+    // Low: the bar red, the edges glowing.
+    t.room().fig[me].hp = 20;
+    t.frames(30);
+    let red = vy_sdk::Color::rgb(0xF0, 0x3C, 0x2C).0;
+    assert!(near(bar(&t, red), part(20)), "red");
+    assert!(red_edge(&t), "low on health, the edges glow");
+}
+
+/// After the round is won the player may still fire: the page sends the
+/// shot, and the room takes it (Arena 11, `State::may_fight`).
+#[test]
+fn the_player_fires_after_the_round_is_won() {
+    let mut t = alone_in_byn(1280.0, 800.0);
+    let me = t.slot();
+    for j in 0..arena_rules::SLOTS {
+        if j != me {
+            t.room().fig[j].alive = false;
+        }
+        t.room().fig[j].mind.think_at = i64::MAX;
+    }
+    t.room().fig[me].secondary = weapons::PISTOL;
+    t.room().fig[me].hand = 1;
+    t.room().fig[me].mag[1] = 10;
+    t.frames(10);
+    assert_eq!(t.room().phase, Phase::RoundEnd, "the last one standing");
+    let before = t.room().fig[me].mag[1];
+    t.click(W / 2.0, H / 2.0);
+    t.frames(10);
+    assert!(t.room().fig[me].mag[1] < before, "a shot after the round");
 }

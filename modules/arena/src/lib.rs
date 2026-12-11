@@ -107,6 +107,10 @@ const KEY_DOWN: i32 = 0x51;
 const KEY_UP: i32 = 0x52;
 
 const PANEL: Color = Color::rgba(0x0E, 0x12, 0x1C, 0xC8);
+/// How long the screen shows a hit, and the health at which its edges
+/// glow until the player is healed or out.
+const HURT_MS: i64 = 650;
+const LOW_HP: u8 = 25;
 /// The ground of what is big on the screen (the score table, the shop):
 /// opaque, and drawn with square corners. A surface that is neither goes
 /// through the client's raster pipeline at sixteen times the cost a
@@ -547,7 +551,10 @@ impl Page {
             return;
         }
         let busy = self.client.live
-            && matches!(self.client.world.phase, Phase::Play | Phase::Freeze)
+            && matches!(
+                self.client.world.phase,
+                Phase::Play | Phase::Freeze | Phase::RoundEnd
+            )
             || self.client.pressing(now);
         if !busy && now - *asked < IDLE_ASK_MS {
             return;
@@ -1097,17 +1104,45 @@ impl Page {
                 f.path(&p, col, 2.0)?;
             }
         }
-        // Being hit: red at the edge the shot came from.
-        if now - c.hurt_at < 600 && alive && !c.hurt_self {
-            let rel = c.hurt_from.wrapping_sub(c.yaw as u16) as i16;
-            let a = f32::from(rel) / 32_768.0 * core::f32::consts::PI;
-            let fade = 1.0 - (now - c.hurt_at) as f32 / 600.0;
-            let red = Color::rgba(0xE0, 0x20, 0x18, (fade * 150.0) as u8);
-            let (cx, cy) = (
-                ww / 2.0 + libm::sinf(a) * 130.0,
-                wh / 2.0 - libm::cosf(a) * 130.0,
-            );
-            f.rect(Rect::new(cx - 22.0, cy - 22.0, 44.0, 44.0), 22.0, red)?;
+        // Being hit: the edges of the screen go red, the more the more
+        // the hit took, and fade; an arc about the crosshair points the
+        // way it came from. Low on health, the edges glow and dim slowly.
+        if alive {
+            let since = now - c.hurt_at;
+            let hurt = if since < HURT_MS {
+                let fade = 1.0 - since as f32 / HURT_MS as f32;
+                fade * (0.45 + f32::from(c.hurt_took) / 60.0).min(1.0)
+            } else {
+                0.0
+            };
+            let hp = me.map_or(100, |fig| fig.hp);
+            let low = if hp <= LOW_HP {
+                let beat = libm::sinf(now as f32 / 260.0) * 0.5 + 0.5;
+                0.22 + 0.18 * beat
+            } else {
+                0.0
+            };
+            let glow = hurt.max(low);
+            if glow > 0.01 {
+                red_edges(f, ww, wh, glow)?;
+            }
+            if since < HURT_MS && !c.hurt_self {
+                let rel = c.hurt_from.wrapping_sub(c.yaw as u16) as i16;
+                let a = f32::from(rel) / 32_768.0 * core::f32::consts::PI;
+                let fade = 1.0 - since as f32 / HURT_MS as f32;
+                let r = (ww.min(wh) * 0.2).max(90.0);
+                let mut p = Path::new();
+                for k in 0..=8 {
+                    let t = a + (k as f32 / 8.0 - 0.5) * 0.8;
+                    let (x, y) = (ww / 2.0 + libm::sinf(t) * r, wh / 2.0 - libm::cosf(t) * r);
+                    if k == 0 {
+                        p.move_to(x, y);
+                    } else {
+                        p.line_to(x, y);
+                    }
+                }
+                f.path(&p, Color::rgba(0xF0, 0x28, 0x1C, (fade * 220.0) as u8), 9.0)?;
+            }
         }
 
         // Where everyone is on their own: the map with the ring, how many
@@ -1154,7 +1189,43 @@ impl Page {
         }
 
         // Strength and armour, bottom left; the weapon, bottom right.
+        // And health along the bottom edge of the screen: green, yellow
+        // under 60, red under 30, with what the last hits took light
+        // until it goes; armour a thin blue line over it.
         if let (Some(fig), true) = (me, alive) {
+            let (x0, bw) = (14.0, ww - 28.0);
+            let by = wh - 9.0;
+            let part = |v: u8| bw * (f32::from(v) / 100.0).min(1.0);
+            f.rect(
+                Rect::new(x0, by, bw, 5.0),
+                2.5,
+                Color::rgba(0x0E, 0x12, 0x1C, 0xB0),
+            )?;
+            let trail = c.trail(now, fig.hp);
+            if trail > fig.hp {
+                f.rect(
+                    Rect::new(x0, by, part(trail), 5.0),
+                    2.5,
+                    Color::rgba(0xFF, 0xE4, 0xD8, 0xE0),
+                )?;
+            }
+            let col = if fig.hp < 30 {
+                Color::rgb(0xF0, 0x3C, 0x2C)
+            } else if fig.hp < 60 {
+                Color::rgb(0xF2, 0xC2, 0x30)
+            } else {
+                Color::rgb(0x5C, 0xE0, 0x7A)
+            };
+            if fig.hp > 0 {
+                f.rect(Rect::new(x0, by, part(fig.hp), 5.0), 2.5, col)?;
+            }
+            if fig.armour > 0 {
+                f.rect(
+                    Rect::new(x0, by - 4.0, part(fig.armour), 2.0),
+                    1.0,
+                    Color::rgb(0x5A, 0x9C, 0xF0),
+                )?;
+            }
             let y = wh - 58.0;
             f.rect(Rect::new(14.0, y - 8.0, 250.0, 52.0), 8.0, PANEL)?;
             f.text(28.0, y, 0.0, self.s.big, &format!("+ {}", fig.hp))?;
@@ -2892,3 +2963,21 @@ impl App for Page {
 }
 
 vy_sdk::export!(Page);
+
+/// The edges of the screen red, `glow` from 0 to 1: four bands on each
+/// side, each over the one inside it, so that the red is deepest at the
+/// edge and thins inwards. Narrow, so that what is in the middle is left
+/// to be seen and the frame costs little more to draw.
+fn red_edges(f: &mut Frame, ww: f32, wh: f32, glow: f32) -> Result<(), VyError> {
+    let a = (glow.clamp(0.0, 1.0) * 62.0) as u8;
+    let red = Color::rgba(0xE0, 0x10, 0x08, a);
+    let unit = (wh.min(ww) / 800.0).max(0.6);
+    for k in [5.0, 12.0, 22.0, 36.0] {
+        let t = k * unit;
+        f.rect(Rect::new(0.0, 0.0, ww, t), 0.0, red)?;
+        f.rect(Rect::new(0.0, wh - t, ww, t), 0.0, red)?;
+        f.rect(Rect::new(0.0, t, t, wh - 2.0 * t), 0.0, red)?;
+        f.rect(Rect::new(ww - t, t, t, wh - 2.0 * t), 0.0, red)?;
+    }
+    Ok(())
+}

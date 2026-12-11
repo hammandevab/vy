@@ -332,6 +332,11 @@ impl Pace {
     }
 }
 
+/// How long what a hit took stays light on the health bar, and how
+/// fast it goes after that, in health a second.
+pub const TRAIL_HOLD_MS: i64 = 400;
+pub const TRAIL_PER_S: i64 = 90;
+
 /// The page's picture of its room.
 pub struct Client {
     pub world: World,
@@ -462,6 +467,11 @@ pub struct Client {
     /// Whether the last harm was of the player on itself (the ring, its
     /// own grenade): it came from no way.
     pub hurt_self: bool,
+    /// What the last harm took of the player's health; and the health
+    /// the bar along the bottom of the screen shows light (what harm took
+    /// and the bar has not yet let go), from when ([`Client::trail`]).
+    pub hurt_took: u8,
+    pub hp_trail: (u8, i64),
     /// A line in the middle of the screen, and since when.
     pub message: Option<(String, i64)>,
     /// What is to be heard that the page has not played yet.
@@ -581,6 +591,8 @@ impl Client {
             hurt_at: i64::MIN / 2,
             hurt_from: 0,
             hurt_self: false,
+            hurt_took: 0,
+            hp_trail: (0, i64::MIN / 2),
             message: None,
             cues: Vec::new(),
             tune: None,
@@ -760,7 +772,19 @@ impl Client {
         let round_before = self.world.round;
         let phase_before = self.world.phase;
         let was_out = self.live && self.world.me().is_some_and(|f| !f.alive());
+        let hp_before = self.world.me().map(|f| f.hp);
         self.world = world;
+        // Harm: what it took is shown light on the bar for a moment,
+        // from where the bar stood (a second hit before the first has
+        // let go adds to it); health that comes back is shown at once.
+        if let (Some(before), Some(hp)) = (hp_before, self.world.me().map(|f| f.hp)) {
+            if hp < before && !new_match {
+                self.hp_trail = (self.trail(now, before).max(before), now);
+                self.hurt_took = before - hp;
+            } else if hp > before {
+                self.hp_trail = (hp, now);
+            }
+        }
         self.answers = self.answers.wrapping_add(1);
         self.you = self.world.you;
         self.live = true;
@@ -1883,7 +1907,7 @@ impl Client {
     /// the shot at once, to where the line of the aim meets a solid.
     pub fn fire(&mut self, now: i64) -> bool {
         let room = self.room_now(now);
-        if !self.alive() || self.world.phase != Phase::Play {
+        if !self.alive() || !self.world.may_fight() {
             self.pulled = false;
             return false;
         }
@@ -1939,7 +1963,7 @@ impl Client {
     /// The knife's heavy blow, when the knife is in hand and may strike.
     pub fn heavy(&mut self, now: i64) -> bool {
         let room = self.room_now(now);
-        if !self.alive() || self.world.phase != Phase::Play || self.weapon() != weapons::KNIFE {
+        if !self.alive() || !self.world.may_fight() || self.weapon() != weapons::KNIFE {
             return false;
         }
         let w = weapons::pull(weapons::KNIFE, arena_rules::FORCE);
@@ -2311,7 +2335,7 @@ impl Client {
             1 => f.secondary != weapons::NONE,
             _ => false,
         };
-        if !f.alive() || !has || !matches!(self.world.phase, Phase::Freeze | Phase::Play) {
+        if !f.alive() || !has || !(self.world.phase == Phase::Freeze || self.world.may_fight()) {
             return;
         }
         self.push(|seq| Input::Drop { seq });
@@ -2341,7 +2365,7 @@ impl Client {
     /// of its slot, so that it is taken without giving anything for it.
     pub fn drop_near(&self, now: i64) -> Option<(usize, bool)> {
         let f = self.me()?;
-        if !f.alive() || !matches!(self.world.phase, Phase::Freeze | Phase::Play) {
+        if !f.alive() || !(self.world.phase == Phase::Freeze || self.world.may_fight()) {
             return None;
         }
         let b = self.my_body(self.room_now(now));
@@ -2418,6 +2442,17 @@ impl Client {
         self.push(|seq| Input::Pick { seq, id });
         self.picked = (id, now);
         self.cue(crate::sound::cue::PICK, None, 1.0);
+    }
+
+    /// The health the bar shows light at `now`, above the health `hp`:
+    /// what harm took stays a moment ([`TRAIL_HOLD_MS`]) and then goes
+    /// at [`TRAIL_PER_S`] a second.
+    pub fn trail(&self, now: i64, hp: u8) -> u8 {
+        let (from, since) = self.hp_trail;
+        // (Ten seconds are more than any health takes to go.)
+        let gone =
+            (now.saturating_sub(since) - TRAIL_HOLD_MS).clamp(0, 10_000) * TRAIL_PER_S / 1_000;
+        (i64::from(from) - gone).clamp(i64::from(hp), 255) as u8
     }
 
     /// Whether the player may buy now, as the room last said.
