@@ -50,6 +50,8 @@ mod tests;
 #[cfg(test)]
 mod tests10;
 #[cfg(test)]
+mod tests11;
+#[cfg(test)]
 mod tests2;
 #[cfg(test)]
 mod tests3;
@@ -1452,6 +1454,15 @@ impl State {
 
     /// Whether figures may walk now.
     fn may_walk(&self) -> bool {
+        self.phase == Phase::Play || self.phase == Phase::RoundEnd
+    }
+
+    /// Whether a player may fire, strike, throw, take up and drop: in a
+    /// round, and in the seconds after it was won, as in the game Arena
+    /// follows. Who won a round is said when it ends; what is done after
+    /// that counts for the players (who put out whom, what they hold)
+    /// and changes nothing of the round.
+    pub fn may_fight(&self) -> bool {
         self.phase == Phase::Play || self.phase == Phase::RoundEnd
     }
 
@@ -3068,7 +3079,7 @@ impl State {
     fn pulled(&mut self, i: usize, at: i64, yaw: u16, pitch: i16, force: u8) {
         let now = self.t;
         let f = &self.fig[i];
-        if self.phase != Phase::Play || !f.alive {
+        if !self.may_fight() || !f.alive {
             return;
         }
         if f.nade_in_hand().is_some() {

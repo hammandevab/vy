@@ -1829,7 +1829,9 @@ fn review_0055_a_weapon_is_taken_only_by_one_who_stands_at_it_in_a_round() {
     review_0055_ask(&mut s, a, |seq| Input::Pick { seq, id });
     assert!(rifle(&s, b) && !rifle(&s, a));
     assert!(!s.drops.iter().any(|d| d.lies()));
-    // The round decided: nothing is taken, and nothing dropped.
+    // The round decided: in the seconds after it a weapon is taken and
+    // dropped as in the round. (Changed after the owner asked for it,
+    // Arena 11: before, nothing was taken and nothing dropped then.)
     let (mut s, a, b, at) = review_0055_two_in_a_round();
     s.place(a, at, 0);
     let id = review_0055_lay(&mut s, weapons::RIFLE, (at.0, at.1, 0));
@@ -1837,9 +1839,13 @@ fn review_0055_a_weapon_is_taken_only_by_one_who_stands_at_it_in_a_round() {
     s.advance(s.t + 1);
     assert_eq!(s.phase, Phase::RoundEnd);
     review_0055_ask(&mut s, a, |seq| Input::Pick { seq, id });
-    review_0055_ask(&mut s, a, |seq| Input::Drop { seq });
-    assert!(!rifle(&s, a));
+    assert!(rifle(&s, a), "taken after the round");
+    // Into its empty slot, so the pistol is still in hand: that is what
+    // is dropped.
     assert_eq!(s.fig[a].secondary, weapons::PISTOL);
+    review_0055_ask(&mut s, a, |seq| Input::Drop { seq });
+    assert_eq!(s.fig[a].secondary, weapons::NONE, "dropped after the round");
+    assert!(rifle(&s, a));
 }
 
 /// A knife of another make is not bought by one who is out, out of the

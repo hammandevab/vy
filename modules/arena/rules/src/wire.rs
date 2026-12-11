@@ -597,6 +597,11 @@ impl Default for World {
 }
 
 impl World {
+    /// [`crate::State::may_fight`], as the room last said its phase.
+    pub fn may_fight(&self) -> bool {
+        matches!(self.phase, Phase::Play | Phase::RoundEnd)
+    }
+
     pub const fn new() -> World {
         World {
             you: NOBODY,

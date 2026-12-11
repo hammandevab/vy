@@ -1385,10 +1385,7 @@ impl<'a> Ground<'a> {
     /// near its place, as it did before.
     pub(crate) fn run_with(&self, b: &Body, w: &Want, few: bool) -> Run {
         // Ducking or standing up is the first thing a step does.
-        // In the air a ducked figure that would stand up takes its steps
-        // one at a time: where it can let its feet down is for each step
-        // to find ([`Ground::stand_up`]).
-        if w.duck != b.ducked && (w.duck || b.air || self.fits(b.p, b.z, STAND)) {
+        if w.duck != b.ducked && (w.duck || self.stand_up(b).is_some()) {
             return Run {
                 s: (0, 0),
                 vz: 0,
@@ -1453,6 +1450,29 @@ impl<'a> Ground<'a> {
                 self.none(few, &after, 1, Kind::Wall, STAND)
                     .saturating_add(1),
             );
+            // In the air it may stand up with its feet let down by
+            // [`TUCK`] ([`Ground::stand_up`]): not before its feet would
+            // be above the floor, nothing under them would be a step up
+            // and it would have the room, each of which is a step found
+            // here. Before this every step of such a body was taken for
+            // itself.
+            if b.air {
+                let low = Line {
+                    zb: after.zb - i64::from(TUCK),
+                    ..after
+                };
+                let above = if low.zb + low.vz >= 0 {
+                    1
+                } else if low.vz > 0 {
+                    div_ceil(-low.zb, low.vz).max(1)
+                } else {
+                    NEVER
+                };
+                let both = above
+                    .max(self.none(few, &low, 1, Kind::Up, STAND))
+                    .max(self.none(few, &low, 1, Kind::Wall, STAND));
+                first = first.min(both.saturating_add(1));
+            }
         }
         // A slide goes on while the ways it did not take are shut for
         // sure: by something that is in the way wherever the feet would
@@ -1482,21 +1502,60 @@ impl<'a> Ground<'a> {
                 shut(d);
                 shut((d.0, 0));
             }
-            // In the air what is in the way now may not be a moment on.
-            Mode::Stay if d != (0, 0) => {
-                shut(d);
-                if d.0 != 0 && d.1 != 0 {
-                    shut((d.0, 0));
-                    shut((0, d.1));
-                }
-            }
             _ => {}
+        }
+        // In the air what is in the way now may not be a moment on. A
+        // body that stays where it is only rises or falls, and the
+        // walking rule can choose otherwise only where its feet come to
+        // a height at which something over a way it wants changes what
+        // it is to it ([`Ground::turns`]). Reckoned from the kinds alone,
+        // a step up that opened the way was taken for an opening even
+        // where the body does not fit on it: under the lintel of a
+        // window a ducked body pressed to it took every millisecond for
+        // itself, and the page that walks it again each frame from the
+        // room's last word went over its budget.
+        if mode == Mode::Stay && d != (0, 0) {
+            let n = if d.0 != 0 && d.1 != 0 { 3 } else { 1 };
+            for &to in &[d, (d.0, 0), (0, d.1)][..n] {
+                first = first.min(self.turns(add(p, to), b.z, vz, h));
+            }
         }
         Run {
             s,
             vz,
             n: if first == NEVER { NEVER } else { first - 1 },
         }
+    }
+
+    /// The first step `k >= 2` of a body that stays where it is and
+    /// rises or falls `vz` a step from feet at `z`, `h` tall, at which
+    /// [`Ground::clear`] may say otherwise of `q`: where its feet, at
+    /// `z + (k - 1)·vz` before the step, have come within a unit of or
+    /// past a height at which a solid over `q` changes what it is to
+    /// them. What `clear` asks of each solid changes only there: whether
+    /// it is under the feet within a step (`z1 - STEP`), well over them
+    /// (`z1 - 2·STEP`), over the head (`z0 - h`), and whether the feet
+    /// are above what is under them (`z1`).
+    fn turns(&self, q: P, z: i32, vz: i32, h: i32) -> i64 {
+        let reach = |c: i32| {
+            let (gap, vz) = (i64::from(c) - i64::from(z), i64::from(vz));
+            if gap.abs() <= 1 {
+                2
+            } else if vz == 0 || (gap > 0) != (vz > 0) {
+                NEVER
+            } else {
+                1 + div_ceil(gap.abs() - 1, vz.abs())
+            }
+        };
+        let mut first = NEVER;
+        for w in self.near_point(q) {
+            if over(q, w) {
+                for c in [w.z1 - STEP, w.z1 - 2 * STEP, w.z0 - h, w.z1] {
+                    first = first.min(reach(c));
+                }
+            }
+        }
+        first
     }
 
     /// Where a body that starts as `b` and wants `w` is after `ms` steps.

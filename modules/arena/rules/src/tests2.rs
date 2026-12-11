@@ -2082,13 +2082,14 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                 h => panic!("seed {seed} at {now}: {h} in hand by {input:?}"),
             }
             if s.nade_seq != nade_seq {
-                // One throw: of what it held, while it stood in a round.
+                // One throw: of what it held, while it stood in a round or
+                // in the seconds after it (Arena 11).
                 assert_eq!(s.nade_seq, nade_seq.wrapping_add(1));
                 let kind = before.nade_in_hand().expect("a grenade in hand");
                 assert_eq!(before.nades[usize::from(kind)], 1);
                 assert_eq!(f.nades[usize::from(kind)], 0);
                 assert!(
-                    before.alive && phase == Phase::Play,
+                    before.alive && matches!(phase, Phase::Play | Phase::RoundEnd),
                     "seed {seed}: {phase:?}"
                 );
                 assert!(
