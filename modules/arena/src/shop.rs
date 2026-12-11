@@ -324,6 +324,9 @@ pub fn words(item: u8) -> Vec<String> {
             n if n == gear::NADE + nade::FLASH => {
                 out.push(String::from("Bländar dem som ser den smälla."))
             }
+            n if n == gear::NADE + nade::FIRE => out.push(String::from(
+                "Brinner där den landar och skadar den som står i elden.",
+            )),
             _ => out.push(String::from("Ett moln som ingen ser igenom.")),
         },
     }
