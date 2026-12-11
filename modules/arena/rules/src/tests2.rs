@@ -2082,7 +2082,9 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                 0 => assert_ne!(f.primary, weapons::NONE),
                 1 => assert_ne!(f.secondary, weapons::NONE),
                 2 => {}
-                h @ 3..=5 => assert_eq!(f.nades[usize::from(h - 3)], 1, "seed {seed}: in hand"),
+                h if (3..3 + nade::KINDS as u8).contains(&h) => {
+                    assert_eq!(f.nades[usize::from(h - 3)], 1, "seed {seed}: in hand")
+                }
                 h => panic!("seed {seed} at {now}: {h} in hand by {input:?}"),
             }
             if s.nade_seq != nade_seq {
