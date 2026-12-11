@@ -45,6 +45,14 @@ pub const JUMP: i32 = 300;
 /// Nothing falls faster.
 pub const FASTEST_FALL: i32 = -1_600;
 
+/// What a shot ended in ([`Ground::struck`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
+    Air,
+    Floor,
+    Solid(u8),
+}
+
 /// A box from (`x0`, `y0`, `z0`) to (`x1`, `y1`, `z1`); `look` is what it
 /// is made of, for the page to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1114,6 +1122,66 @@ impl<'a> Ground<'a> {
             }
         }
         top
+    }
+
+    /// What the feet of a figure at `z` over `q` stand on, for the page
+    /// to make its steps heard: the look of the solid whose top is under
+    /// them ([`Ground::support`]), the one under its middle where there
+    /// are two, or `None` on the floor.
+    pub fn underfoot(&self, q: P, z: i32) -> Option<u8> {
+        let top = self.support(q, z);
+        if top == 0 {
+            return None;
+        }
+        let mut found = None;
+        for w in self.near_point(q) {
+            if w.z1 == top && over(q, w) {
+                if q.0 >= w.x0 && q.0 <= w.x1 && q.1 >= w.y0 && q.1 <= w.y1 {
+                    return Some(w.look);
+                }
+                found.get_or_insert(w.look);
+            }
+        }
+        found
+    }
+
+    /// The look of the lowest solid over the point `q` whose bottom is at
+    /// `z` or higher: what is over a figure's head, for the page to know
+    /// a room's floor from the open ground.
+    pub fn above(&self, q: P, z: i32) -> Option<u8> {
+        let mut low: Option<(i32, u8)> = None;
+        for w in self.near_point(q) {
+            let over = q.0 >= w.x0 && q.0 <= w.x1 && q.1 >= w.y0 && q.1 <= w.y1;
+            if over && w.z0 >= z && low.is_none_or(|l| w.z0 < l.0) {
+                low = Some((w.z0, w.look));
+            }
+        }
+        low.map(|l| l.1)
+    }
+
+    /// What a shot that ended at `p` (along the floor, then up) ended in,
+    /// for the page to make it heard: a solid it is at, within a
+    /// centimetre; the floor; or neither, in the air at the end of its
+    /// reach.
+    pub fn struck(&self, p: (i64, i64, i64)) -> Struck {
+        let e = i64::from(M / 100);
+        let narrow = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        for w in self.near_point((narrow(p.0), narrow(p.1))) {
+            if p.0 >= i64::from(w.x0) - e
+                && p.0 <= i64::from(w.x1) + e
+                && p.1 >= i64::from(w.y0) - e
+                && p.1 <= i64::from(w.y1) + e
+                && p.2 >= i64::from(w.z0) - e
+                && p.2 <= i64::from(w.z1) + e
+            {
+                return Struck::Solid(w.look);
+            }
+        }
+        if p.2 <= e {
+            Struck::Floor
+        } else {
+            Struck::Air
+        }
     }
 
     /// Whether a figure `h` tall fits with its feet at `z` over `q`: on
