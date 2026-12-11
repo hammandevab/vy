@@ -9536,3 +9536,55 @@ fn a_salvo_is_answered_by_the_village_once_when_it_ends() {
     let heard = kinds_played(&t);
     assert_eq!(heard.iter().filter(|k| **k == tail).count(), 1, "{heard:?}");
 }
+
+/// The mouse's wheel can be set to an act (the owner: "man kan inte
+/// binda scrollhjulet"): up and down are each a place of their own,
+/// named in the menu, and a notch is the act pressed and let go. Unset,
+/// a notch goes through what the player carries, as before; a pad's
+/// small turns make a notch together.
+#[test]
+fn the_wheel_can_be_set_to_an_act() {
+    use crate::keys::{act, key_name, settable, WHEEL_DOWN, WHEEL_UP};
+    assert!(settable(WHEEL_UP) && settable(WHEEL_DOWN));
+    assert_eq!(key_name(WHEEL_UP), "Hjul upp");
+    assert_eq!(key_name(WHEEL_DOWN), "Hjul ner");
+    let mut t = Table::new();
+    t.enter_a_room();
+    t.frames(30);
+    assert!(t.page.locked);
+    let turn = |t: &mut Table, dy: f32, lines: bool| {
+        t.page.event(Event::Scroll {
+            dx: 0.0,
+            dy,
+            lines,
+            modifiers: Modifiers::default(),
+        });
+        t.frames(2);
+    };
+    // Unset: through what is carried, the pistol and the knife here.
+    let now = t.now;
+    t.page.client.take(now, 2);
+    t.frames(20);
+    turn(&mut t, -1.0, true);
+    t.frames(20);
+    assert_eq!(t.page.client.hand, 1, "the pistol after the knife");
+    // A pad's turn of a few pixels is not a notch; several are.
+    turn(&mut t, 15.0, false);
+    assert_eq!(t.page.client.hand, 1);
+    turn(&mut t, 15.0, false);
+    turn(&mut t, 15.0, false);
+    t.frames(20);
+    assert_eq!(t.page.client.hand, 2, "the knife after the pistol");
+    // Set to the knife and the pistol: down takes the knife, up the
+    // pistol, whatever was in hand.
+    let taken = t.page.menu.keys.bind(act::KNIFE, 1, WHEEL_DOWN);
+    assert_eq!(taken, None);
+    t.page.menu.keys.bind(act::PISTOL, 1, WHEEL_UP);
+    turn(&mut t, -1.0, true);
+    t.frames(20);
+    assert_eq!(t.page.client.hand, 2, "the knife");
+    turn(&mut t, 1.0, true);
+    t.frames(20);
+    assert_eq!(t.page.client.hand, 1, "the pistol");
+    assert_eq!(t.page.menu.keys.act_of(WHEEL_UP), Some(act::PISTOL));
+}

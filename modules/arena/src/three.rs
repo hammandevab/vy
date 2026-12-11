@@ -1682,14 +1682,33 @@ impl Three {
         } else {
             usize::from(c.me().map_or(0, |f| f.team().min(1)))
         };
-        let wrists = match hold(wid) {
-            Hold::Long => [Some([0.0, -0.075, 0.2]), Some([0.01, -0.07, -0.08])],
-            Hold::Short => [None, Some([0.01, -0.075, -0.08])],
-            Hold::Blade => [None, Some([0.0, -0.06, -0.07])],
+        // How each hand holds, in the weapon's frame: where the wrist is,
+        // and for a gun the way from it to the knuckles and the way the
+        // palm faces (the fingers curl that way). The trigger hand is at
+        // the grip, its palm to the left of it and its fingers round the
+        // front; the other under the fore-end, palm up, its fingers round
+        // the right of it. A knife's hand goes on along the forearm. (The
+        // model is a left hand: the right one is it mirrored,
+        // `models::part::HAND`.)
+        type Grip = (V3, Option<(V3, V3)>);
+        let trigger: Grip = (
+            [0.022, -0.03, -0.08],
+            Some(([-0.2, -0.3, 1.0], [-1.0, 0.0, 0.1])),
+        );
+        let grips: [Option<Grip>; 2] = match hold(wid) {
+            Hold::Long => [
+                Some((
+                    [-0.075, -0.07, 0.19],
+                    Some(([1.0, 0.25, 0.35], [0.1, 1.0, 0.0])),
+                )),
+                Some(trigger),
+            ],
+            Hold::Short => [None, Some(trigger)],
+            Hold::Blade => [None, Some(([0.0, -0.06, -0.07], None))],
         };
         let front = turned(&world, [0.0, 0.0, 1.0]);
-        for (k, wrist) in wrists.into_iter().enumerate() {
-            let Some(wrist) = wrist else {
+        for (k, grip) in grips.into_iter().enumerate() {
+            let Some((wrist, how)) = grip else {
                 continue;
             };
             let side = if k == 0 { -1.0 } else { 1.0 };
@@ -1702,8 +1721,21 @@ impl Three {
                 },
             );
             let pole = turned(&world, [side * 0.8, -1.0, -0.2]);
-            let (upper, fore) = rig::arm(shoulder, at(&place, wrist), pole, front);
-            let hand = mul(&fore, &shift([0.0, -rig::FORE, 0.0]));
+            let wrist = at(&place, wrist);
+            let (upper, fore) = rig::arm(shoulder, wrist, pole, front);
+            let hand = match how {
+                Some((to_knuckles, palm)) => crate::math::limb(
+                    wrist,
+                    unit(turned(&place, to_knuckles), [0.0, -1.0, 0.0]),
+                    turned(&place, palm),
+                ),
+                None => mul(&fore, &shift([0.0, -rig::FORE, 0.0])),
+            };
+            let hand = if k == 1 {
+                mul(&hand, &crate::math::sized([-1.0, 1.0, 1.0]))
+            } else {
+                hand
+            };
             let parts = [
                 (part::UPPER_ARM, upper),
                 (part::FOREARM, fore),

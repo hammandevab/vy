@@ -691,6 +691,18 @@ impl Menu {
     /// key or button for it; a click while one waits is that button.
     fn keys_event(&mut self, ui: &mut Input<'_>, p: &Places) {
         let (boxes, reset, done) = Self::key_places(p);
+        // The wheel turned while a place waits: up or down is set.
+        if let Event::Scroll { dy, .. } = ui.event() {
+            if self.waiting.is_some() && dy != 0.0 {
+                self.press(if dy > 0.0 {
+                    keys::WHEEL_UP
+                } else {
+                    keys::WHEEL_DOWN
+                });
+                ui.take();
+                return;
+            }
+        }
         if let Event::PointerDown { x, y, button, .. } = ui.event() {
             if self.waiting.is_some() {
                 self.press(keys::MOUSE + button);

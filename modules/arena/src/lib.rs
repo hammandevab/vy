@@ -305,6 +305,8 @@ pub struct Page {
     /// The shop is open, and where its pointer is: with the mouse
     /// locked the page moves its own.
     shop: bool,
+    /// The wheel's turn since its last notch, in pixels.
+    wheel: f32,
     /// The group of the shop a digit picked, for the next to buy from.
     shop_group: Option<usize>,
     cursor: (f32, f32),
@@ -334,6 +336,10 @@ pub struct Page {
     music: music::Music,
     played: u32,
 }
+
+/// A notch of the mouse's wheel, in pixels: a pad that scrolls smoothly
+/// sends many small turns, a wheel lines of one each.
+const WHEEL_PIXELS: f32 = 40.0;
 
 /// A pause longer than this is not walked through by the weapon's bob.
 const REST_MS: i64 = 250;
@@ -2541,6 +2547,7 @@ impl App for Page {
             asked_lock: false,
             no_lock: false,
             shop: false,
+            wheel: 0.0,
             shop_group: None,
             cursor: (0.0, 0.0),
             chase: (0.0, 0.0),
@@ -2959,8 +2966,24 @@ impl App for Page {
                     self.released(a);
                 }
             }
-            Event::Scroll { dy, .. } if self.locked && !self.shop => {
-                // Through what the player carries: the weapons, the
+            Event::Scroll { dy, lines, .. } if self.locked && !self.shop => {
+                // A notch of the wheel: a line, or so many pixels of a
+                // pad that turns smoothly.
+                self.wheel += if lines { dy * WHEEL_PIXELS } else { dy };
+                if self.wheel.abs() < WHEEL_PIXELS {
+                    return true;
+                }
+                let up = self.wheel > 0.0;
+                self.wheel = 0.0;
+                // Set to an act in the menu, it is that act, pressed and
+                // let go.
+                let code = if up { keys::WHEEL_UP } else { keys::WHEEL_DOWN };
+                if let Some(a) = self.menu.keys.act_of(code) {
+                    self.pressed(a, now);
+                    self.released(a);
+                    return true;
+                }
+                // Else through what the player carries: the weapons, the
                 // knife, and the grenades there are.
                 let mut order: Vec<u8> = alloc::vec![0, 1, 2];
                 for k in 0..nade::KINDS as u8 {
@@ -2973,11 +2996,7 @@ impl App for Page {
                     .iter()
                     .position(|s| *s == self.client.hand)
                     .unwrap_or(1);
-                let next = if dy > 0.0 {
-                    (at + 1) % n
-                } else {
-                    (at + n - 1) % n
-                };
+                let next = if up { (at + 1) % n } else { (at + n - 1) % n };
                 self.take(now, order[next]);
             }
             _ => {}

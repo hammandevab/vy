@@ -1953,7 +1953,9 @@ pub fn figure_part(k: usize, team: u8) -> Model {
         // A gloved hand, closed about what it holds: a cuff, the palm
         // and the back of the hand, four fingers of three joints each
         // curled forward, and a thumb along the side; the knuckles and
-        // the finger tips a shade darker.
+        // the finger tips a shade darker. It is a left hand (with the
+        // fingers down along −y and curled towards +z, the thumb is on
+        // −x): a right hand is drawn as it mirrored in x.
         part::HAND => {
             let cuff = w.flap;
             loft(
