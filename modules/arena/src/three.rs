@@ -521,6 +521,79 @@ impl Three {
         self.arms.get(usize::from(wid)).and_then(|up| up.id())
     }
 
+    /// Whether weapon `id`'s model is uploaded, the knife's of make
+    /// `make`: then the shop shows it ([`Showcase`]).
+    pub fn has_arm(&self, id: u8, make: u8) -> bool {
+        self.arm(id, make).is_some() && self.cube.id().is_some()
+    }
+
+    /// The shop's picture ([`Showcase`]): its card, unlit, a little
+    /// larger than its place so that the panel's edge round it is the
+    /// panel's; and the weapon, side on with the barrel to the right, as
+    /// large as the place allows, turned to and fro by a sixth of a
+    /// quarter turn either way. The scene's sun lights it as it lights
+    /// the world from where the eye looks, and more so when the sun is
+    /// before the eye and the side seen is in its shadow.
+    fn showcase(&self, f: &mut Frame, v: &View, sun: V3) -> Result<(), VyError> {
+        let Some(s) = v.showcase else {
+            return Ok(());
+        };
+        let (Some(gun), Some(card)) = (self.arm(s.id, s.make), self.cube.id()) else {
+            return Ok(());
+        };
+        let eye = &v.eye;
+        let world = eye.world();
+        // A place in the window, at a depth along the eye's line.
+        let across = |x: f32, depth: f32| (x - eye.centre[0]) * depth / eye.focal;
+        let up = |y: f32| -(y - eye.centre[1]);
+        let r = s.r;
+        let (d, k) = (SHOWCASE_BACK, SHOWCASE_BACK / eye.focal);
+        let mid = [across(r.x + r.w / 2.0, d), up(r.y + r.h / 2.0) * k, d];
+        let card_m = mul(
+            &world,
+            &mul(
+                &shift(mid),
+                &crate::math::sized([(r.w + 6.0) * k, (r.h + 6.0) * k, 0.001]),
+            ),
+        );
+        let mut m = Mesh::new(card_m);
+        m.unlit = true;
+        m.casts = false;
+        m.receives = false;
+        m.tint = s.back.map(|c| f32::from(c) / 255.0);
+        put(f, card, &m)?;
+        // The weapon: its side's bounds, fitted to the place.
+        let flats = crate::arms::side(&crate::arms::pieces_of(s.id, s.make));
+        let [z0, y0, z1, y1] = crate::arms::bounds(&flats);
+        let (w, h) = ((z1 - z0).max(0.01), (y1 - y0).max(0.01));
+        let d = SHOWCASE_AT;
+        let k = d / eye.focal;
+        let fit = ((r.w - 44.0) / w).min((r.h - 24.0) / h) * k;
+        let at = [across(r.x + r.w / 2.0, d), up(r.y + r.h / 2.0) * k, d];
+        let sway = 0.26 * sin(v.now as f32 / 1000.0 * 0.9);
+        let sun = unit(sun, [0.0, 1.0, 0.0]);
+        let ahead = eye.axes().2;
+        let behind = dot(sun, ahead).max(0.0);
+        let model = mul(
+            &shift(at),
+            &mul(
+                &turn_y(TAU / 4.0 + sway),
+                &mul(
+                    &crate::math::sized([fit, fit, fit]),
+                    &shift([0.0, -(y0 + y1) / 2.0, -(z0 + z1) / 2.0]),
+                ),
+            ),
+        );
+        let mut m = Mesh::new(mul(&world, &model));
+        m.image = Some(ResourceId(image::METAL));
+        m.gloss = 0.5;
+        m.casts = false;
+        m.receives = false;
+        let lift = 1.25 + 0.6 * behind;
+        m.tint = [lift, lift, lift];
+        put(f, gun, &m)
+    }
+
     /// Whether the grenades are uploaded, and the fire of napalm.
     pub fn nades_ready(&self) -> bool {
         self.nades.iter().all(|u| u.done()) && self.flame.done() && self.scorch.done()
@@ -732,7 +805,27 @@ pub struct View {
     /// How many of the window's own pixels there are to one of the
     /// page's (SPEC-6.3.1): what a frame may cost goes by the window's.
     pub scale: f32,
+    /// The shop's picture of a weapon, if it shows one.
+    pub showcase: Option<Showcase>,
 }
+
+/// The shop's picture of weapon `id` (the knife of make `make`): its
+/// model, turning a little to and fro, in front of a card of `back` in
+/// the place `r` of the window, nearer the eye than anything else, and
+/// the shop's panel drawn round it (`Showcase::fits`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Showcase {
+    pub r: vy_sdk::Rect,
+    pub id: u8,
+    pub make: u8,
+    pub back: [u8; 3],
+}
+
+/// How far in front of the eye the shop's picture is, and its card just
+/// behind it: nearer than a wall the player stands against, further than
+/// what the eye sees from (`NEAR`).
+const SHOWCASE_AT: f32 = 0.1;
+const SHOWCASE_BACK: f32 = 0.14;
 
 /// What lies over the whole view, each 0 to 1: the grey of smoke about
 /// the eye, the white of a blinding grenade, the light of an explosion
@@ -1170,11 +1263,19 @@ impl Three {
         self.thrown(f, c, v, if hidden { &[] } else { &clouds }, &shares)?;
         self.fires(f, c, v)?;
 
-        // The player's own weapon, last: in front of everything near.
+        // The player's own weapon, last: in front of everything near;
+        // and the shop's picture, in front of that.
         if c.alive() {
             self.held(f, c, v)?;
         }
-        Ok(())
+        self.showcase(f, v, w.sun_dir)
+    }
+
+    /// The id of weapon `id`'s model (the knife's of make `make`), once
+    /// it is made.
+    #[cfg(test)]
+    pub(crate) fn arm_id(&self, id: u8, make: u8) -> Option<i32> {
+        self.arm(id, make).map(|m| m.get() as i32)
     }
 
     /// The id of the model of a tongue of fire, once it is made.
@@ -1782,22 +1883,7 @@ impl Three {
         // the right of it. A knife's hand goes on along the forearm. (The
         // model is a left hand: the right one is it mirrored,
         // `models::part::HAND`.)
-        type Grip = (V3, Option<(V3, V3)>);
-        let trigger: Grip = (
-            [0.022, -0.03, -0.08],
-            Some(([-0.2, -0.3, 1.0], [-1.0, 0.0, 0.1])),
-        );
-        let grips: [Option<Grip>; 2] = match hold(wid) {
-            Hold::Long => [
-                Some((
-                    [-0.075, -0.07, 0.19],
-                    Some(([1.0, 0.25, 0.35], [0.1, 1.0, 0.0])),
-                )),
-                Some(trigger),
-            ],
-            Hold::Short => [None, Some(trigger)],
-            Hold::Blade => [None, Some(([0.0, -0.06, -0.07], None))],
-        };
+        let grips = grips(wid);
         let front = turned(&world, [0.0, 0.0, 1.0]);
         for (k, grip) in grips.into_iter().enumerate() {
             let Some((wrist, how)) = grip else {
@@ -2497,6 +2583,41 @@ fn hold(wid: u8) -> Hold {
     }
 }
 
+/// How a hand holds, in the weapon's frame: where the wrist is, and for a
+/// gun the way from it to the knuckles and the way the palm faces.
+type Grip = (V3, Option<(V3, V3)>);
+
+/// How the player's two hands hold weapon `wid` in the first person, the
+/// other hand first and the trigger hand second (`Three::held`). A gun's
+/// hands are put so that what they close round, the hole of the fist
+/// (`models::FIST`), is its grip and its fore-end (`arms::grip`,
+/// `arms::fore`).
+fn grips(wid: u8) -> [Option<Grip>; 2] {
+    let closed = |at: V3, to_knuckles: V3, palm: V3| -> Grip {
+        let d = unit(to_knuckles, [0.0, 0.0, 1.0]);
+        let y = scale(d, -1.0);
+        let z = unit(sub(palm, scale(y, dot(palm, y))), [-1.0, 0.0, 0.0]);
+        let (fy, fz) = models::FIST;
+        let wrist = sub(at, add(scale(y, fy), scale(z, fz)));
+        (wrist, Some((to_knuckles, palm)))
+    };
+    let (grip_at, rake) = crate::arms::grip(wid);
+    let raked = |v: V3| crate::math::turned(&turn_x(rake), v);
+    let trigger = closed(grip_at, raked([-0.2, -0.3, 1.0]), raked([-1.0, 0.0, 0.1]));
+    match hold(wid) {
+        Hold::Long => [
+            Some(closed(
+                crate::arms::fore(wid),
+                [1.0, 0.25, 0.35],
+                [0.1, 1.0, 0.0],
+            )),
+            Some(trigger),
+        ],
+        Hold::Short => [None, Some(trigger)],
+        Hold::Blade => [None, Some(([0.0, -0.06, -0.07], None))],
+    }
+}
+
 /// How far before its grip the muzzle of weapon `wid` is.
 fn muzzle(wid: u8) -> f32 {
     match wid {
@@ -3183,6 +3304,41 @@ pub(crate) mod tests {
         // The same picture at twice the pixels each way has more room,
         // not less.
         assert!(at(1280.0, 800.0, 2.0, 1.0) > usual);
+    }
+
+    /// The owner: the hands held the weapon the wrong way, the fingers
+    /// round nothing beside the grip. Each gun's trigger hand closes round
+    /// its grip, and a long gun's other hand round its fore-end: the hole
+    /// of the fist lies where `arms` says, whichever way the hand is
+    /// turned and whether the model is mirrored for the right hand.
+    #[test]
+    fn the_hands_close_round_the_grip_and_the_fore_end() {
+        let hole = [0.0, models::FIST.0, models::FIST.1];
+        for wid in 1..weapons::WEAPONS.len() as u8 {
+            let [other, trigger] = grips(wid);
+            let held = |g: Grip, mirrored: bool| -> V3 {
+                let (wrist, how) = g;
+                let (to_knuckles, palm) = how.expect("a gun's hand closes");
+                let hand = crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm);
+                let hand = if mirrored {
+                    mul(&hand, &crate::math::sized([-1.0, 1.0, 1.0]))
+                } else {
+                    hand
+                };
+                at(&hand, hole)
+            };
+            let near = |a: V3, b: V3| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-4);
+            let g = held(trigger.expect("a trigger hand"), true);
+            assert!(near(g, crate::arms::grip(wid).0), "{wid}: {g:?}");
+            match (hold(wid), other) {
+                (Hold::Long, Some(o)) => {
+                    let f = held(o, false);
+                    assert!(near(f, crate::arms::fore(wid)), "{wid}: {f:?}");
+                }
+                (Hold::Short, None) => {}
+                (h, o) => panic!("{wid}: {h:?} {o:?}"),
+            }
+        }
     }
 
     #[test]

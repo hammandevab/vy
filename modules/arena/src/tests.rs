@@ -4271,6 +4271,12 @@ fn the_shop_sells_in_groups_and_shows_what_is_under_the_pointer() {
         buttons: 0,
         modifiers: Modifiers::default(),
     });
+    // Before the scene can be drawn, the picture is drawn flat.
+    let map = usize::from(t.page.client.world.map);
+    assert!(
+        !t.page.three.ready(map),
+        "the test begins before the map is made"
+    );
     t.now += 16;
     mock::with(|h| h.now_ms = t.now);
     let _ = mock::run_frame(&mut t.page, 16);
@@ -4288,6 +4294,41 @@ fn the_shop_sells_in_groups_and_shows_what_is_under_the_pointer() {
         paths >= 2 * crate::arms::weapon(weapons::HUNTER).len(),
         "{paths}"
     );
+    assert!(named);
+    // Arena 14: with the scene, the picture is the rifle's own model, a
+    // hand's width before the eye, and the shop's panel has a hole where
+    // it is; nothing is drawn flat over it.
+    while !t.page.three.ready(map) {
+        t.frames(10);
+    }
+    t.now += 16;
+    mock::with(|h| h.now_ms = t.now);
+    let _ = mock::run_frame(&mut t.page, 16);
+    let model = t.page.three.arm_id(weapons::HUNTER, 0).expect("made");
+    let pic = t.page.showcase().expect("a picture").r;
+    let (shown, covered, named) = mock::with(|h| {
+        let ops = h.frame_ops();
+        let shown = ops
+            .iter()
+            .any(|o| matches!(o, Op::Mesh { model: m, .. } if *m == model));
+        let (cx, cy) = (pic.x + pic.w / 2.0, pic.y + pic.h / 2.0);
+        // No rectangle over it, and not the flat picture's paths (the
+        // HUD has a few of its own).
+        let paths = ops.iter().filter(|o| matches!(o, Op::Path { .. })).count();
+        let covered = paths >= 2 * crate::arms::weapon(weapons::HUNTER).len()
+            || ops.iter().any(|o| match o {
+                Op::Rect { x, y, w, h, .. } => *x <= cx && cx <= x + w && *y <= cy && cy <= y + h,
+                _ => false,
+            });
+        let named = ops
+            .iter()
+            .any(|o| matches!(o, Op::Text { text, .. } if text.contains("kikarsikte")));
+        h.ops.clear();
+        (shown, covered, named)
+    });
+    t.serve();
+    assert!(shown, "the rifle's model");
+    assert!(!covered, "the picture is not drawn over");
     assert!(named);
     t.key(crate::KEY_B);
     assert!(!t.page.shop);
