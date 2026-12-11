@@ -122,6 +122,33 @@ const LOW_HP: u8 = 25;
 /// through the client's raster pipeline at sixteen times the cost a
 /// pixel (granskning 0052, fynd 1 och U3).
 const PLATE: Color = Color::rgb(0x12, 0x16, 0x22);
+/// The card the shop's picture and words are on.
+const PREVIEW_CARD: [u8; 3] = [0x1A, 0x1F, 0x2C];
+
+/// `outer` filled with `c` but for `hole`, if there is one, in up to four
+/// rectangles: above it, below it, and beside it on either hand.
+fn around(f: &mut Frame, outer: Rect, hole: Option<Rect>, c: Color) -> Result<(), VyError> {
+    let Some(h) = hole else {
+        return f.rect(outer, 0.0, c);
+    };
+    let (x0, y0) = (h.x.max(outer.x), h.y.max(outer.y));
+    let (x1, y1) = (h.right().min(outer.right()), h.bottom().min(outer.bottom()));
+    if x0 >= x1 || y0 >= y1 {
+        return f.rect(outer, 0.0, c);
+    }
+    let parts = [
+        Rect::new(outer.x, outer.y, outer.w, y0 - outer.y),
+        Rect::new(outer.x, y1, outer.w, outer.bottom() - y1),
+        Rect::new(outer.x, y0, x0 - outer.x, y1 - y0),
+        Rect::new(x1, y0, outer.right() - x1, y1 - y0),
+    ];
+    for p in parts {
+        if p.w > 0.0 && p.h > 0.0 {
+            f.rect(p, 0.0, c)?;
+        }
+    }
+    Ok(())
+}
 const CROSS: Color = Color::rgba(0x7C, 0xFF, 0x9A, 0xF0);
 const CROSS_EDGE: Color = Color::rgba(0x00, 0x00, 0x00, 0x90);
 
@@ -2348,12 +2375,60 @@ impl Page {
         }
     }
 
+    /// Where the shop's picture of what is under the pointer goes, if
+    /// anything is: beside the groups the picture is on top and the
+    /// words under it; under them the picture is on the left.
+    fn shop_picture(&self) -> Option<(Rect, shop::Ware)> {
+        let l = self.shop_layout();
+        let r = l.preview;
+        let (g, k) = l.at(self.cursor.0, self.cursor.1)?;
+        if r.h <= 0.0 {
+            return None;
+        }
+        let tall = r.h > 2.0 * r.w / 3.0;
+        let pic = if tall {
+            Rect::new(r.x, r.y + 8.0, r.w, (r.w * 0.42).min(r.h * 0.45))
+        } else {
+            Rect::new(r.x, r.y, (r.w * 0.5).min(320.0), r.h)
+        };
+        // On whole pixels: the panel is drawn round it in pieces, and
+        // pieces that meet within a pixel let what is under them through
+        // along the seam.
+        let (x0, y0) = (libm::ceilf(pic.x), libm::ceilf(pic.y));
+        let (x1, y1) = (libm::floorf(pic.right()), libm::floorf(pic.bottom()));
+        let pic = Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0));
+        Some((pic, shop::GROUPS[g].1[k]))
+    }
+
+    /// The shop's picture of a weapon as its model, when the shop is up,
+    /// a weapon is under the pointer and its model is made
+    /// (`three::Showcase`); otherwise the shop draws it flat.
+    fn showcase(&self) -> Option<three::Showcase> {
+        // (Only when the scene is drawn, as `frame` draws it.)
+        let map = usize::from(self.client.world.map);
+        if !self.shop || !self.client.live || !self.three.ready(map) {
+            return None;
+        }
+        let (r, ware) = self.shop_picture()?;
+        let (id, make) = shop::weapon_of(ware.item)?;
+        self.three.has_arm(id, make).then_some(three::Showcase {
+            r,
+            id,
+            make,
+            back: PREVIEW_CARD,
+        })
+    }
+
     fn shop_panel(&self, f: &mut Frame) -> Result<(), VyError> {
         let c = &self.client;
         let money = c.me().map_or(0, |f| f.money);
         let l = self.shop_layout();
         let panel = l.panel;
-        f.rect(panel, 0.0, PLATE)?;
+        // Round the picture when it is the weapon's model, drawn under
+        // the panel in the scene: the panel and its card have a hole
+        // there.
+        let hole = self.showcase().map(|s| s.r);
+        around(f, panel, hole, PLATE)?;
         let title = if c.may_buy() {
             format!("Köp – du har $ {money}")
         } else {
@@ -2431,25 +2506,19 @@ impl Page {
         // words on it.
         let r = l.preview;
         if r.h > 0.0 {
-            f.rect(r, 0.0, Color::rgb(0x1A, 0x1F, 0x2C))?;
+            let [cr, cg, cb] = PREVIEW_CARD;
+            around(f, r, hole, Color::rgb(cr, cg, cb))?;
         }
-        if let (Some((g, k)), true) = (under, r.h > 0.0) {
-            let ware = shop::GROUPS[g].1[k];
-            // Beside the groups the picture is on top and the words under
-            // it; under them the picture is on the left.
+        if let Some((pic, ware)) = self.shop_picture() {
             let tall = r.h > 2.0 * r.w / 3.0;
-            let pic = if tall {
-                Rect::new(r.x, r.y + 8.0, r.w, (r.w * 0.42).min(r.h * 0.45))
-            } else {
-                Rect::new(r.x, r.y, (r.w * 0.5).min(320.0), r.h)
-            };
             let (words_x, words_y) = if tall {
                 (r.x + 14.0, pic.y + pic.h + 8.0)
             } else {
                 (pic.x + pic.w + 12.0, r.y + 12.0)
             };
-            if let Some((id, make)) = shop::weapon_of(ware.item) {
-                shop::picture(f, pic, id, make)?;
+            match shop::weapon_of(ware.item) {
+                Some((id, make)) if hole.is_none() => shop::picture(f, pic, id, make)?,
+                _ => {}
             }
             let words_x = if shop::weapon_of(ware.item).is_some() || tall {
                 words_x
@@ -2825,6 +2894,7 @@ impl App for Page {
                 about,
                 spare: now < self.spare_until,
                 scale: self.window.scale,
+                showcase: self.showcase(),
             };
             self.three.draw(f, &self.client, &view)?;
         } else {
@@ -2855,6 +2925,7 @@ impl App for Page {
                     },
                     spare: false,
                     scale: self.window.scale,
+                    showcase: None,
                 };
                 self.three.draw(f, &self.client, &view)?;
             } else {

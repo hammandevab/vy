@@ -7,7 +7,7 @@
 //! laid on it in metres of the world, so that the bricks of a long wall
 //! are as big as those of a short one.
 
-use crate::math::{cos, cross, dot, sin, sub, V3};
+use crate::math::{add, cos, cross, dot, scale, sin, sub, unit, V3};
 use arena_rules::geo::{Solid, M};
 use vy_sdk::m3::Model;
 
@@ -1354,6 +1354,108 @@ fn loft(m: &mut Model, rings: &[Ring], sides: usize, axis: usize) {
     }
 }
 
+/// A smooth tube through `path`, each point with its radius and colour:
+/// a finger, a thumb. Its rounds stand across the path, each turned from
+/// the one before as little as the path lets it, so that the skin does not
+/// twist; past the last point it closes in a rounded tip, and before the
+/// first in a flat end.
+fn tube(m: &mut Model, path: &[(V3, f32, Rgb)], sides: usize) {
+    let n = path.len();
+    if n < 2 {
+        return;
+    }
+    let along = |j: usize| -> V3 {
+        let a = path[j.saturating_sub(1)].0;
+        let b = path[(j + 1).min(n - 1)].0;
+        unit(sub(b, a), [0.0, -1.0, 0.0])
+    };
+    // The rounds: the path's own, then two closing the tip.
+    let last = path[n - 1];
+    let end = along(n - 1);
+    let mut rounds: alloc::vec::Vec<(V3, V3, f32, Rgb)> = path
+        .iter()
+        .enumerate()
+        .map(|(j, p)| (p.0, along(j), p.1, p.2))
+        .collect();
+    rounds.push((
+        add(last.0, scale(end, last.1 * 0.55)),
+        end,
+        last.1 * 0.75,
+        last.2,
+    ));
+    rounds.push((
+        add(last.0, scale(end, last.1 * 0.95)),
+        end,
+        last.1 * 0.25,
+        last.2,
+    ));
+    let base = m.vertices() as u16;
+    // Across the first round: any way not along it.
+    let t0 = rounds[0].1;
+    let pick = if t0[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let mut side = unit(cross(t0, pick), [0.0, 0.0, 1.0]);
+    let mut centres = alloc::vec::Vec::with_capacity(rounds.len());
+    for (c, t, r, col) in &rounds {
+        // The way across, carried on from the round before.
+        side = unit(sub(side, scale(*t, dot(side, *t))), side);
+        let other = cross(*t, side);
+        for i in 0..sides {
+            let a = i as f32 / sides as f32 * TAU;
+            let out = add(scale(side, cos(a)), scale(other, sin(a)));
+            corner(
+                m,
+                add(*c, scale(out, *r)),
+                out,
+                [i as f32 / sides as f32, 0.0],
+                *col,
+            );
+        }
+        centres.push(*c);
+    }
+    let w = sides;
+    for j in 0..rounds.len() - 1 {
+        for i in 0..sides {
+            let k = [
+                j * w + i,
+                j * w + (i + 1) % w,
+                (j + 1) * w + i,
+                (j + 1) * w + (i + 1) % w,
+            ];
+            let pts = k.map(|v| m.positions[usize::from(base) + v]);
+            let idx = k.map(|v| base + v as u16);
+            let mid = scale(add(centres[j], centres[j + 1]), 0.5);
+            let quad = scale(add(pts[0], pts[3]), 0.5);
+            let out = sub(quad, mid);
+            tri_out(m, [idx[0], idx[1], idx[2]], [pts[0], pts[1], pts[2]], out);
+            tri_out(m, [idx[2], idx[1], idx[3]], [pts[2], pts[1], pts[3]], out);
+        }
+    }
+    // The tip's last round closed to a point, and the flat first end.
+    let tip = add(last.0, scale(end, last.1));
+    let at = corner(m, tip, end, [0.5, 1.0], last.2);
+    let k = rounds.len() - 1;
+    for i in 0..sides {
+        let (a, b) = (
+            base + (k * w + i) as u16,
+            base + (k * w + (i + 1) % w) as u16,
+        );
+        let (pa, pb) = (m.positions[usize::from(a)], m.positions[usize::from(b)]);
+        tri_out(m, [a, b, at], [pa, pb, tip], end);
+    }
+    let first = rounds[0];
+    let back = scale(first.1, -1.0);
+    let at = corner(m, first.0, back, [0.5, 0.0], first.3);
+    for i in 0..sides {
+        let (a, b) = (base + i as u16, base + ((i + 1) % w) as u16);
+        let (pa, pb) = (m.positions[usize::from(a)], m.positions[usize::from(b)]);
+        tri_out(m, [a, b, at], [pa, pb, first.0], back);
+    }
+}
+
 /// A round bar along z from `z0` to `z1`, `r` thick, about (`x`, `y`).
 fn bar(m: &mut Model, x: f32, y: f32, z0: f32, z1: f32, r: f32, c: Rgb) {
     let at = |z: f32, r: f32| Ring {
@@ -1397,6 +1499,10 @@ pub mod part {
     pub const BOOT: usize = 9;
     pub const PARTS: usize = 10;
 }
+
+/// The middle of the hole of a closed hand, in its frame (y and z):
+/// what it holds runs along x through it (`part::HAND`).
+pub const FIST: (f32, f32) = (-0.098, 0.028);
 
 const SKIN: Rgb = [206, 160, 126];
 const SKIN_DARK: Rgb = [178, 130, 100];
@@ -1974,50 +2080,43 @@ pub fn figure_part(k: usize, team: u8) -> Model {
                 1,
             );
             let knuckle = w.glove.map(|c| (u16::from(c) * 4 / 5) as u8);
+            // Each finger round what the hand holds, which runs along x
+            // through the fist (`FIST`): from the knuckle back and up,
+            // down under it, forward and up its front, a shorter finger
+            // less far. The hole is as deep along y as a grip and as wide
+            // along z.
+            let (yc, zc) = FIST;
             for (x, long) in [(-0.029, 0.94), (-0.0095, 1.0), (0.0095, 0.95), (0.028, 0.8)] {
-                let fw = if long < 0.9 { 0.014 } else { 0.0165 };
-                block(
-                    &mut m,
-                    [x, -0.08, 0.004],
-                    [fw + 0.002, 0.012, 0.022],
-                    knuckle,
-                );
-                block(
-                    &mut m,
-                    [x, -0.094 * long, 0.012],
-                    [fw, 0.028 * long, 0.019],
-                    w.glove,
-                );
-                block(
-                    &mut m,
-                    [x, -0.108 * long, 0.033 * long],
-                    [fw, 0.017, 0.026 * long],
-                    w.glove,
-                );
-                block(
-                    &mut m,
-                    [x, -0.097 * long, 0.05 * long],
-                    [fw - 0.001, 0.022 * long, 0.015],
-                    knuckle,
-                );
+                let r = if long < 0.9 { 0.0072 } else { 0.0084 };
+                let on = |deg: f32| -> V3 {
+                    let a = deg / 360.0 * TAU;
+                    [x, yc - 0.034 * sin(a), zc - 0.024 * cos(a)]
+                };
+                let reach = -30.0 + 235.0 * long;
+                let path: alloc::vec::Vec<(V3, f32, Rgb)> = [
+                    (-48.0, r * 1.1, w.glove),
+                    (-30.0, r * 1.08, knuckle),
+                    (8.0, r, w.glove),
+                    (46.0, r * 0.98, w.glove),
+                    (46.0 + (reach - 46.0) * 0.5, r * 0.95, knuckle),
+                    (reach, r * 0.9, w.glove),
+                ]
+                .iter()
+                .map(|&(deg, r, c)| (on(deg), r, c))
+                .collect();
+                tube(&mut m, &path, 7);
             }
-            block(
+            // The thumb, along the side and over the front.
+            tube(
                 &mut m,
-                [-0.038, -0.036, 0.018],
-                [0.018, 0.034, 0.022],
-                w.glove,
-            );
-            block(
-                &mut m,
-                [-0.033, -0.054, 0.042],
-                [0.016, 0.022, 0.03],
-                w.glove,
-            );
-            block(
-                &mut m,
-                [-0.024, -0.064, 0.058],
-                [0.015, 0.018, 0.018],
-                knuckle,
+                &[
+                    ([-0.03, -0.022, 0.004], 0.0115, w.glove),
+                    ([-0.039, -0.04, 0.018], 0.0105, w.glove),
+                    ([-0.038, -0.054, 0.036], 0.0098, knuckle),
+                    ([-0.03, -0.063, 0.052], 0.009, w.glove),
+                    ([-0.02, -0.068, 0.062], 0.0085, w.glove),
+                ],
+                7,
             );
             shade(&mut m, 0, |_, _| 0.0);
         }

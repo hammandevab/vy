@@ -65,6 +65,80 @@ const BRASS: Rgb = [198, 160, 78];
 
 /// The point of a blade `high` high whose end is at `end`: its back
 /// falls and its edge rises to it over `long`.
+/// A trigger guard under a gun's body, from `z0` back to `z1` (its
+/// front and back), hanging from `top` down by `deep`, with the trigger
+/// in it: a loop, not a plate, so that the light comes through it.
+fn guard(out: &mut Vec<Piece>, top: f32, deep: f32, z0: f32, z1: f32, col: Rgb) {
+    let low = top - deep;
+    block(
+        out,
+        [0.0, low, (z0 + z1) / 2.0],
+        [0.008, 0.005, z0 - z1],
+        col,
+    );
+    tilted(
+        out,
+        [0.0, low + deep / 2.0, z0 - 0.003],
+        [0.008, deep, 0.005],
+        -0.25,
+        col,
+    );
+    // The trigger, curved back.
+    tilted(
+        out,
+        [0.0, top - deep * 0.42, z1 + (z0 - z1) * 0.45],
+        [0.006, deep * 0.7, 0.006],
+        0.35,
+        BLACK,
+    );
+}
+
+/// Grooves across both sides of a slide or a receiver, `n` of them from
+/// `z0` on, `gap` apart, at height `y` and `high` tall, on a body `wide`
+/// across.
+#[allow(clippy::too_many_arguments)]
+fn grooves(
+    out: &mut Vec<Piece>,
+    wide: f32,
+    y: f32,
+    high: f32,
+    z0: f32,
+    gap: f32,
+    n: usize,
+    col: Rgb,
+) {
+    for k in 0..n {
+        for side in [-1.0f32, 1.0] {
+            block(
+                out,
+                [side * (wide / 2.0 + 0.0004), y, z0 + k as f32 * gap],
+                [0.0016, high, gap * 0.4],
+                col,
+            );
+        }
+    }
+}
+
+/// A rail on top of a long gun from `z0` to `z1` at height `y`: a bar
+/// with its teeth.
+fn rail(out: &mut Vec<Piece>, y: f32, z0: f32, z1: f32) {
+    block(
+        out,
+        [0.0, y, (z0 + z1) / 2.0],
+        [0.02, 0.008, z1 - z0],
+        BLACK,
+    );
+    let n = ((z1 - z0) / 0.012) as usize;
+    for k in 0..n {
+        block(
+            out,
+            [0.0, y + 0.006, z0 + 0.006 + k as f32 * 0.012],
+            [0.022, 0.004, 0.006],
+            BLACK,
+        );
+    }
+}
+
 fn point(out: &mut Vec<Piece>, end: [f32; 3], high: f32, long: f32, col: Rgb) {
     let c = [end[0], end[1], end[2] + long / 2.0 - 0.004];
     let tilt = libm::atanf(high / 2.0 / long);
@@ -115,9 +189,19 @@ pub fn weapon(id: u8) -> Vec<Piece> {
                 slide,
             );
             bar(m, 0.0, 0.026, 0.14 * long, 0.165 * long, 0.009, BLACK);
-            block(m, [0.0, -0.025, 0.045], [0.008, 0.035, 0.05], BLACK);
+            guard(m, -0.014, 0.03, 0.07, 0.012, frame);
             block(m, [0.0, 0.046, 0.14 * long], [0.006, 0.01, 0.012], BLACK);
             block(m, [0.0, 0.046, -0.03], [0.02, 0.01, 0.01], BLACK);
+            // Grooves at the back of the slide to pull it by, the port the
+            // cases fly from, and the magazine's foot under the grip.
+            grooves(m, 0.034, 0.026, 0.022, -0.036, 0.0065, 5, BLACK);
+            block(
+                m,
+                [0.0175, 0.032, 0.055 * long],
+                [0.002, 0.014, 0.04],
+                BLACK,
+            );
+            block(m, [0.0, -0.113, -0.012], [0.033, 0.008, 0.054], BLACK);
         }
         // The machine pistol: a box of a body, a long magazine, a short
         // barrel, a folding stock, a sight rail.
@@ -126,7 +210,9 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             block(m, [0.0, -0.09, 0.07], [0.028, 0.17, 0.04], BLACK);
             block(m, [0.0, -0.05, -0.03], [0.03, 0.09, 0.045], BLACK);
             bar(m, 0.0, 0.03, 0.23, 0.36, 0.012, BLACK);
-            block(m, [0.0, 0.062, 0.08], [0.02, 0.014, 0.2], BLACK);
+            rail(m, 0.06, -0.01, 0.2);
+            guard(m, -0.015, 0.03, 0.03, -0.01, BLACK);
+            grooves(m, 0.048, 0.03, 0.03, 0.14, 0.01, 4, BLACK);
             block(m, [0.0, 0.02, -0.16], [0.02, 0.02, 0.2], STEEL);
             block(m, [0.0, -0.01, -0.26], [0.03, 0.09, 0.02], STEEL);
         }
@@ -136,7 +222,10 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             bar(m, 0.0, 0.035, 0.05, 0.62, 0.014, DARK);
             bar(m, 0.0, 0.006, 0.05, 0.5, 0.013, STEEL);
             block(m, [0.0, 0.004, 0.26], [0.044, 0.044, 0.17], WOOD);
+            grooves(m, 0.044, 0.004, 0.03, 0.2, 0.016, 8, [100, 66, 40]);
             block(m, [0.0, 0.016, -0.03], [0.044, 0.075, 0.2], DARK);
+            guard(m, -0.021, 0.03, 0.02, -0.04, BLACK);
+            block(m, [0.0225, 0.03, -0.01], [0.002, 0.02, 0.06], BLACK);
             block(m, [0.0, -0.04, -0.07], [0.028, 0.07, 0.04], BLACK);
             block(m, [0.0, -0.012, -0.26], [0.04, 0.085, 0.27], WOOD);
             block(m, [0.0, -0.03, -0.39], [0.042, 0.11, 0.02], BLACK);
@@ -148,6 +237,10 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             bar(m, 0.0, 0.03, 0.2, 0.62, 0.011, BLACK);
             block(m, [0.0, 0.022, 0.3], [0.05, 0.055, 0.2], WOOD);
             block(m, [0.0, 0.07, 0.52], [0.008, 0.04, 0.012], BLACK);
+            // The gas tube over the barrel, the cover's ribs, the guard.
+            bar(m, 0.0, 0.056, 0.2, 0.5, 0.007, DARK);
+            grooves(m, 0.046, 0.03, 0.03, -0.08, 0.012, 3, BLACK);
+            guard(m, -0.0175, 0.03, 0.04, -0.03, BLACK);
             block(m, [0.0, -0.075, 0.1], [0.03, 0.12, 0.055], BLACK);
             block(m, [0.0, -0.15, 0.125], [0.03, 0.06, 0.05], BLACK);
             block(m, [0.0, -0.05, -0.06], [0.03, 0.1, 0.04], BLACK);
@@ -166,6 +259,8 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             bar(m, 0.0, 0.105, -0.14, -0.09, 0.027, BLACK);
             block(m, [0.0, 0.07, 0.0], [0.014, 0.03, 0.02], BLACK);
             block(m, [0.0, 0.07, 0.15], [0.014, 0.03, 0.02], BLACK);
+            guard(m, -0.0175, 0.032, 0.0, -0.06, BLACK);
+            grooves(m, 0.05, 0.02, 0.05, 0.16, 0.014, 5, [52, 64, 50]);
             block(m, [0.0, -0.07, 0.08], [0.032, 0.1, 0.07], BLACK);
             block(m, [0.0, -0.05, -0.08], [0.03, 0.1, 0.04], BLACK);
             block(m, [0.0, 0.0, -0.3], [0.046, 0.11, 0.3], green);
@@ -180,7 +275,8 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             bar(m, 0.0, 0.03, 0.058, 0.23, 0.01, DARK);
             block(m, [0.0, 0.014, 0.14], [0.02, 0.016, 0.16], DARK);
             block(m, [0.0, 0.042, -0.024], [0.01, 0.02, 0.016], BLACK);
-            block(m, [0.0, -0.026, 0.03], [0.008, 0.03, 0.04], BLACK);
+            guard(m, -0.017, 0.028, 0.05, 0.004, BLACK);
+            grooves(m, 0.048, 0.012, 0.03, 0.006, 0.0115, 5, DARK);
             block(m, [0.0, 0.046, 0.215], [0.006, 0.012, 0.012], BLACK);
         }
         // The automatic rifle: black, with a sand-coloured handguard and
@@ -192,7 +288,9 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             block(m, [0.0, 0.022, 0.3], [0.05, 0.056, 0.22], tan);
             bar(m, 0.0, 0.03, 0.2, 0.64, 0.01, BLACK);
             bar(m, 0.0, 0.03, 0.62, 0.68, 0.014, DARK);
-            block(m, [0.0, 0.066, 0.12], [0.02, 0.014, 0.42], BLACK);
+            rail(m, 0.062, -0.09, 0.33);
+            guard(m, -0.015, 0.032, 0.04, -0.03, BLACK);
+            grooves(m, 0.05, 0.022, 0.036, 0.22, 0.02, 8, [126, 108, 80]);
             block(m, [0.0, 0.084, -0.06], [0.02, 0.024, 0.03], BLACK);
             block(m, [0.0, 0.086, 0.38], [0.008, 0.026, 0.014], BLACK);
             tilted(m, [0.0, -0.085, 0.11], [0.026, 0.13, 0.05], 0.16, DARK);
@@ -210,6 +308,8 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             bar(m, 0.0, 0.03, 0.2, 0.8, 0.013, BLACK);
             bar(m, 0.0, 0.03, 0.78, 0.84, 0.018, BLACK);
             block(m, [0.0, 0.1, 0.25], [0.012, 0.02, 0.12], BLACK);
+            guard(m, -0.025, 0.032, 0.0, -0.065, BLACK);
+            grooves(m, 0.06, 0.03, 0.04, -0.12, 0.016, 4, BLACK);
             block(m, [0.0, -0.09, 0.06], [0.09, 0.1, 0.13], olive);
             block(m, [0.0, 0.0, 0.66], [0.03, 0.012, 0.2], BLACK);
             tilted(m, [0.0, -0.06, -0.08], [0.03, 0.1, 0.04], -0.3, BLACK);
@@ -232,10 +332,41 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             block(m, [0.03, 0.026, -0.04], [0.04, 0.01, 0.01], STEEL);
             block(m, [0.05, 0.026, -0.04], [0.016, 0.016, 0.016], BLACK);
             block(m, [0.0, -0.035, 0.07], [0.026, 0.04, 0.06], BLACK);
+            guard(m, -0.052, 0.026, 0.03, -0.025, BLACK);
         }
         _ => return knife(0),
     }
     core::mem::take(m)
+}
+
+/// Where the trigger hand closes round gun `id`'s grip: the middle of
+/// the grip where the hand's middle finger goes, in the weapon's frame,
+/// and how far the grip is raked back (as [`Piece::Block`]'s tilt).
+pub fn grip(id: u8) -> ([f32; 3], f32) {
+    match id {
+        weapons::PISTOL | weapons::HEAVY_PISTOL => ([0.0, -0.058, -0.012], 0.0),
+        weapons::REVOLVER => ([0.0, -0.056, -0.02], -0.28),
+        weapons::SMG => ([0.0, -0.054, -0.03], 0.0),
+        weapons::SHOTGUN => ([0.0, -0.046, -0.07], 0.0),
+        weapons::SNIPER => ([0.0, -0.054, -0.08], 0.0),
+        weapons::AUTO_RIFLE => ([0.0, -0.054, -0.06], -0.3),
+        weapons::LMG => ([0.0, -0.064, -0.08], -0.3),
+        weapons::HUNTER => ([0.0, -0.046, -0.05], -0.35),
+        _ => ([0.0, -0.054, -0.06], 0.0),
+    }
+}
+
+/// Where the other hand closes round long gun `id`, under its fore-end
+/// or pump, in the weapon's frame.
+pub fn fore(id: u8) -> [f32; 3] {
+    match id {
+        weapons::SMG => [0.0, 0.0, 0.17],
+        weapons::SHOTGUN => [0.0, 0.0, 0.26],
+        weapons::SNIPER => [0.0, 0.0, 0.2],
+        weapons::LMG => [0.0, -0.005, 0.3],
+        weapons::HUNTER => [0.0, 0.004, 0.22],
+        _ => [0.0, 0.016, 0.3],
+    }
 }
 
 /// The pieces of knife `make` (`weapons::blade`).
