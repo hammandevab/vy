@@ -70,8 +70,12 @@ pub const NAMES: [&str; act::ACTS] = [
 ];
 
 /// The mouse's buttons are set as this and their number: 1 the left, 2
-/// the right, 3 the middle, 4 and 5 the side buttons.
+/// the right, 3 the middle, 4 and 5 the side buttons; and its wheel,
+/// turned up ([`WHEEL_UP`]) or down ([`WHEEL_DOWN`]), which is a press
+/// and a release at once.
 pub const MOUSE: i32 = 0x100;
+pub const WHEEL_UP: i32 = MOUSE + 6;
+pub const WHEEL_DOWN: i32 = MOUSE + 7;
 /// No key: the place is empty.
 pub const NONE: i32 = 0;
 
@@ -293,10 +297,10 @@ impl Keys {
 }
 
 /// Whether `code` may do an act: a key of the keyboard other than
-/// Escape, or one of the mouse's five buttons.
+/// Escape, one of the mouse's five buttons, or its wheel up or down.
 pub fn settable(code: i32) -> bool {
     match code {
-        c if c >= MOUSE => (1..=5).contains(&(c - MOUSE)),
+        c if c >= MOUSE => (1..=7).contains(&(c - MOUSE)),
         0x29 => false,
         c => (0x04..=0xE7).contains(&c),
     }
@@ -346,6 +350,8 @@ pub fn key_name(code: i32) -> String {
         c if c == MOUSE + 3 => "Mittenknappen",
         c if c == MOUSE + 4 => "Mus 4",
         c if c == MOUSE + 5 => "Mus 5",
+        WHEEL_UP => "Hjul upp",
+        WHEEL_DOWN => "Hjul ner",
         _ => "",
     };
     if !fixed.is_empty() {

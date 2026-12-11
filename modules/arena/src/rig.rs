@@ -252,8 +252,14 @@ pub fn pose(s: &Stance) -> Pose {
         // The elbow hangs down and out.
         let pole = crate::math::turned(&chest, [side * 0.7, -1.0, -0.35]);
         let (upper, forearm) = arm(shoulder, wrist, pole, front);
-        // The hand goes on along the forearm.
+        // The hand goes on along the forearm; the right one is the
+        // model mirrored (it is a left hand, `models::part::HAND`).
         let hand = mul(&forearm, &shift([0.0, -FORE, 0.0]));
+        let hand = if side > 0.0 {
+            mul(&hand, &crate::math::sized([-1.0, 1.0, 1.0]))
+        } else {
+            hand
+        };
         arms[k] = (upper, forearm, hand);
     }
 
@@ -397,5 +403,44 @@ mod tests {
             assert!(origin(m)[1] < 0.5, "{:?}", origin(m));
         }
         assert!(!lying.armed);
+    }
+
+    fn det(m: &M34) -> f32 {
+        m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])
+            + m[2] * (m[4] * m[9] - m[5] * m[8])
+    }
+
+    /// The model of a hand is a left hand (`models::part::HAND`): a
+    /// figure's right hand is it mirrored, and its left is not, however
+    /// it holds (the owner: the hands held the weapon the wrong way).
+    #[test]
+    fn a_figure_s_right_hand_is_the_left_mirrored() {
+        for hold in [Hold::Long, Hold::Short, Hold::Blade] {
+            let p = pose(&Stance {
+                speed: 0.0,
+                heading: 0.0,
+                stride: 0.0,
+                low: 0.0,
+                air: 0.0,
+                rise: 0.0,
+                landed: 1_000.0,
+                pitch: 0.0,
+                hold,
+                fired: 1_000.0,
+                hurt: 1_000.0,
+                reloading: false,
+                out: -1.0,
+                t: 0.0,
+            });
+            let hands: Vec<f32> = p
+                .parts
+                .iter()
+                .filter(|(k, _)| *k == crate::models::part::HAND)
+                .map(|(_, m)| det(m))
+                .collect();
+            assert_eq!(hands.len(), 2);
+            assert!(hands[0] > 0.5, "{hold:?}: the left {hands:?}");
+            assert!(hands[1] < -0.5, "{hold:?}: the right {hands:?}");
+        }
     }
 }
