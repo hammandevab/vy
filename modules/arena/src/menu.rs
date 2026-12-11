@@ -417,14 +417,13 @@ impl Menu {
     }
 
     /// Show `setup` as what is chosen: what the room plays, when the
-    /// pause menu opens; its panel shows the room.
+    /// pause menu opens.
     pub fn show_setup(&mut self, setup: Setup) {
         let (game, map, bots, takeover) = chosen(setup);
         self.mode.selected = game;
         self.maps[game].selected = map;
         self.bots.selected = bots;
         self.takeover.checked = takeover;
-        self.tab = Tab::Own;
     }
 
     /// The tab of the keys up, as its tab in the bar opens it.

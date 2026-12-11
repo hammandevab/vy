@@ -1124,6 +1124,7 @@ impl Client {
                 let ahead = (dx as f64 * f64::from(fx) + dy as f64 * f64::from(fy)) / one;
                 (far < f64::from(arena_rules::geo::M) || ahead > SPOT_WIDE * far)
                     && shot::clear(&g, eye, chest)
+                    && !arena_rules::nade::hidden(&w.clouds, room, eye, chest)
             });
             if seen {
                 self.seen_until[j] = now + SPOT_KEEP_MS;
