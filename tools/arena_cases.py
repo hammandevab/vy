@@ -149,6 +149,10 @@ cases = [
          events=IN + ['{kind = "key_down", code = 9, after_frames = 3},  # F: kniven slås igen och upp']),
     case("arena-1280x800@1-byn", "sist kvar på Byn (frö 3, 8 s): spelaren på torget med kniven, blicken mot klocktornet och husen; kartan med ringen uppe till vänster, hur många som står och ringens tid; vapen på marken", 1280, 800, 129, 3, 8000, how=["map:6", "at:-60,-60,8192"],
          events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-fonsterhopp", "sist kvar på Byn (frö 3, 20 s): spelaren springer mot ett fönster i ett hus, duckar i hoppet och kommer in genom det; förut tog framen strax efter hoppet mer än budgeten och sidan stoppades (Arena 11)", 1280, 800, 112, 3, 20000, how=["map:6", "at:401,81,0"],
+         events=IN + ['{kind = "key_down", code = 224, after_frames = 20},  # vänster Ctrl: ducka',
+                      '{kind = "key_down", code = 26, after_frames = 1},  # W: framåt, mot fönstret',
+                      '{kind = "key_down", code = 44, after_frames = 6},  # mellanslag: hopp']),
     case("arena-1280x800@1-tornet", "sist kvar på Byn (frö 3, 20 s): spelaren uppe i klocktornets utkik nio meter upp, blicken ut över byn mot sydväst", 1280, 800, 129, 3, 20000, how=["map:6", "at:205,215,40960,90"],
          events=IN + turn(0, 500, 71, "blicken lite ner över taken")),
     case("arena-1366x768@1-utkik", "sist kvar på Byn (frö 3, 20 s) i en vanlig bärbar skärm: från klocktornets utkik, blicken ner över byn mot nordväst, den dyraste utsikten att rita (granskning 0058, fynd 1)", 1366, 768, 129, 3, 20000, how=["map:6", "at:205,215,57344,90"],
@@ -163,7 +167,11 @@ cases = [
 p = f"{ROOT}/conformance/cases.toml"
 s = open(p, encoding="utf-8").read()
 a = s.index("# arena: exempelsidan Arena")
-open(p, "w", encoding="utf-8").write(s[:a] + head + "\n".join(cases))
+# The block ends where the next module's block begins, if one comes after
+# it (the intyg cases do).
+m = re.compile(r"\n# (?!arena)[a-z0-9]+: ").search(s, a + 1)
+rest = s[m.start() + 1:] if m else ""
+open(p, "w", encoding="utf-8").write(s[:a] + head + "\n".join(cases) + ("\n" + rest if rest else ""))
 
 p = f"{ROOT}/conformance/manifests/arena.json"
 s = open(p, encoding="utf-8").read()
