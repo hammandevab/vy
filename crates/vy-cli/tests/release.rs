@@ -297,15 +297,14 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 
 /// A site holds the pages a released client opens: every draft but
 /// Studio, since v0.4.0 those for ABI 1.1 too (SPEC-D.1.2), since
-/// v0.5.0 those for ABI 1.2 (SPEC-E.1.2), and since v0.6.0 Arena, which
-/// sounds, for ABI 1.3 (SPEC-F.1.2).
+/// v0.5.0 those for ABI 1.2 (SPEC-E.1.2), since v0.6.0 Arena, which
+/// sounds, for ABI 1.3 (SPEC-F.1.2), and since v0.7.0 Intyg, which asks
+/// who the user is, for ABI 1.4 (SPEC-G.1.2).
 /// `tools/publish_site.sh` leaves out a draft that needs an ABI no
 /// released client has unless `VY_SITE_AHEAD` names it, and refuses a
-/// name that is not such a draft before it builds anything. Today there
-/// is one such draft: `intyg`, which asks who the user is, for ABI 1.4,
-/// which is under work (SPEC-G.1.2). Neither the public server's image
-/// nor a workflow names it. (How a page ahead of its release is
-/// published is tried in `the_site_script_publishes_what_it_lists`.)
+/// name that is not such a draft before it builds anything; today there
+/// is none. (How a page ahead of its release is published is tried in
+/// `the_site_script_publishes_what_it_lists`.)
 #[test]
 fn a_site_holds_the_pages_a_released_client_opens() {
     let list = |ahead: Option<&str>| {
@@ -355,49 +354,31 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     assert_eq!(first.len(), 20, "{first:?}");
     assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
     assert_eq!(third, ["arena"]);
-    // ABI 1.4 is under work (SPEC-G.1.2): `intyg` needs it, and no
-    // released client has it. In the commit that freezes 1.4 the
-    // script's list of released versions gets it and the page joins the
-    // site.
     assert_eq!(fourth, ["intyg"]);
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
         (1, 4),
         "a client with a newer ABI: its pages join the site with its release"
     );
-    let mut all = [first, second, third].concat();
+    let mut all = [first, second, third, fourth].concat();
     all.sort();
 
     let (ok, names, said) = list(None);
     assert!(ok, "{said}");
     assert_eq!(names, all, "a site holds what a released client opens");
-    assert_eq!(
-        said.lines()
-            .filter(|l| l.starts_with("not on the site"))
-            .collect::<Vec<_>>(),
-        ["not on the site: intyg needs ABI 1.4"],
-        "{said}"
-    );
-    // Named, the page that is ahead is on the site: one for a client
-    // that is not released, like a test build's.
-    let (ok, names, said) = list(Some("intyg"));
-    assert!(ok, "{said}");
-    let mut with_intyg = all.clone();
-    with_intyg.push("intyg".to_string());
-    with_intyg.sort();
-    assert_eq!(names, with_intyg);
+    assert!(!said.contains("not on the site"), "{said}");
 
-    // No other name is taken: not one of the pages for 1.1 or 1.3, not a
-    // misspelt one, not a page every client opens and not the one that is
-    // only run locally.
+    // No draft is ahead of its release, so no name is taken: not one of
+    // the pages for 1.1, 1.3 or 1.4, not a misspelt one, not a page every
+    // client opens and not the one that is only run locally.
     for wrong in [
         "tassar",
         "arena",
+        "intyg",
         "tasar",
         "hello",
         "studio",
         "hopp3d hello",
-        "intyg tasar",
     ] {
         let (ok, _, said) = list(Some(wrong));
         assert!(!ok, "VY_SITE_AHEAD={wrong} was taken");
@@ -555,7 +536,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
 /// 1000, Arena's at 6 and every other at the first. Arena, the page with
 /// a server of its own, is fitted to the site's origin and gets its room
 /// module beside its package; no other page does. A draft for an ABI no released
-/// client has (here one made up for 1.4) is left out unless it is named,
+/// client has (here one made up for 1.5) is left out unless it is named,
 /// and a wrong name stops the script before a tool is called (granskning
 /// 0044:1).
 #[test]
@@ -600,12 +581,12 @@ fn the_site_script_publishes_what_it_lists() {
     std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
     // Left behind by a page that has no room module any more.
     std::fs::write(dir.join("target/rooms/hello.wasm"), b"old rules").unwrap();
-    // A page ahead of its release: hello under a manifest that says 1.4.
+    // A page ahead of its release: hello under a manifest that says 1.5.
     let hello = std::fs::read_to_string(dir.join("conformance/manifests/hello.json")).unwrap();
     assert!(hello.contains("\"abi\": \"1.0\""));
     std::fs::write(
         dir.join("conformance/manifests/framtid.json"),
-        hello.replace("\"abi\": \"1.0\"", "\"abi\": \"1.4\""),
+        hello.replace("\"abi\": \"1.0\"", "\"abi\": \"1.5\""),
     )
     .unwrap();
     // `vy-publish`: a key, a public key, and for `build` an empty package
@@ -727,10 +708,10 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(None, "out-plain");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
-    assert_eq!(packages.len(), 25);
+    assert_eq!(packages.len(), 26);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 25, "a preview of each");
+    assert_eq!(shots.len(), 26, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
@@ -748,9 +729,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(Some("framtid"), "out-ahead");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
-    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 26);
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 27);
     let shots = previews(&log);
-    assert_eq!(shots.len(), 26, "a preview of each");
+    assert_eq!(shots.len(), 27, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
@@ -823,8 +804,8 @@ fn spec_9_7_1_sha256sums_covers_every_release_asset() {
     assert_eq!(attached.matches("dist/").count(), 3);
 }
 
-/// The Windows test build is where the owner tries Vy-ID before any
-/// client is released with it (ABI 1.4 is under work): "Prova Vy-ID.cmd"
+/// The Windows test build is where the owner tries Vy-ID with a server
+/// of his own on the same machine: "Prova Vy-ID.cmd"
 /// opens the reference page Intyg from the little server on the same
 /// machine, which is an ID service whichever of the two start files
 /// started it, for they start it with the same line. A server started

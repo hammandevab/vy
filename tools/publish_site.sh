@@ -26,9 +26,9 @@
 # not part of the public site.
 #
 # A draft whose page needs an ABI that no released client has is skipped too
-# (`released` below; today every draft is for 1.0, 1.1 or 1.3, and all of them are
-# released, so none is). It joins the site with the release that carries its
-# ABI.
+# (`released` below; today every draft is for 1.0, 1.1, 1.3 or 1.4, and all of
+# them are released, so none is). It joins the site with the release that
+# carries its ABI.
 #
 # Unless the draft is named in VY_SITE_AHEAD (names separated by spaces): the
 # pages the owner has put on a site ahead of that release, to be tried there
@@ -60,8 +60,9 @@ usage() {
 }
 
 # The ABI versions a released client has: 1.1 since v0.4.0 (SPEC-D.1.2), 1.2
-# since v0.5.0 (SPEC-E.1.2), 1.3 since v0.6.0 (SPEC-F.1.2).
-released=" 1.0 1.1 1.2 1.3 "
+# since v0.5.0 (SPEC-E.1.2), 1.3 since v0.6.0 (SPEC-F.1.2), 1.4 since v0.7.0
+# (SPEC-G.1.2).
+released=" 1.0 1.1 1.2 1.3 1.4 "
 
 # The names of the drafts this run publishes, one per line in the order they
 # are published; on stderr, which are left out for their ABI.

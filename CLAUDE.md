@@ -14,7 +14,7 @@ och körs i en sandbox. Ingen HTML, ingen CSS, ingen JavaScript-motor.
    En klient som passerar sviten är en Vy-klient. Inget annat krävs eller räcker.
 3. **Koden** – får skrivas om helt så länge 1 och 2 är gröna.
 
-## ABI 1.0, 1.1, 1.2 och 1.3 är frysta
+## ABI 1.0, 1.1, 1.2, 1.3 och 1.4 är frysta
 
 Sedan M2 gäller SPEC-5.3.5: inget i SPEC §5, bilaga A eller bilaga C får ändras. `docs/ABI-1.0.md`
 genereras ur `vy-abi` och ett test fäller bygget om listningen glider. En ny import, event-typ eller
@@ -36,21 +36,25 @@ Ctrl medan musen är låst) på samma sätt; `docs/ABI-1.3.md` är låst till si
 mått för ljudet och för tangenterna kring låset står utanför bilagan och får ändras (SPEC-9.3.5,
 SPEC-11.3.6, SPEC-11.3.7), men meningarna ska finnas kvar.
 
-Det frysta (§5, bilaga A, C, D, E och F) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
+Sedan v0.7.0 gäller SPEC-G.1.2 för ABI 1.4 (SPEC bilaga G: identitet, en import, en event-typ och
+capabilityn `identity`) på samma sätt; `docs/ABI-1.4.md` är låst till sin SHA-256. Hur klienten
+frågar användaren (SPEC-11.3.8) och var den sparar identiteten (SPEC-9.5.5) står utanför bilagan
+och får ändras, men de åtta meningar bilagan hänvisar till ska finnas kvar och handla om samma sak:
+SPEC-7.4.3, SPEC-7.4.7, SPEC-8.2.5, SPEC-9.2.1, SPEC-9.5.1, SPEC-9.6.1, SPEC-10.3.1 och
+SPEC-11.3.8. Användarens identitet
+hålls av en tråd i fönstrets process (`vy_id::wallet`, som `vy-shell` startar) och ingen
+annanstans; lösenord skrivs bara i klientens egen ruta (`account.rs`). Läget står i
+`docs/identitet/README.md`.
+
+Det frysta (§5, bilaga A, C, D, E, F och G) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
 i sin helhet och för varje numrerad mening och tabell, och ett test som fäller bygget när en rad i
 en fryst del ändras, kommer till eller försvinner. Ändra aldrig en rad i den filen. Det en senare
-minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D, 1.2 i bilaga E och 1.3 i
-bilaga F. Den publika sajten visar bara sidor för släppta ABI-versioner (`tools/publish_site.sh`).
+minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D, 1.2 i bilaga E, 1.3 i
+bilaga F och 1.4 i bilaga G. Den publika sajten visar bara sidor för släppta ABI-versioner (`tools/publish_site.sh`).
 
 En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilaga, med ett
 `spec:`-commit som ändrar statusraden i `SPEC.md`. **Ingen klient släpps före det**
 (`release.yml` vägrar när statusraden säger "under arbete").
-
-ABI 1.4 (SPEC bilaga G: identitet, en import, en event-typ och capabilityn `identity`) är under
-arbete: bilagan får ändras tills den fryses, och `docs/ABI-1.4.md` följer `vy-abi` utan att vara
-låst. Användarens identitet hålls av en tråd i fönstrets process (`vy_id::wallet`, som `vy-shell`
-startar) och ingen annanstans; lösenord skrivs bara i klientens egen ruta (`account.rs`). Läget
-står i `docs/identitet/README.md`.
 
 ## Sex principer (SPEC §2) – när två kolliderar vinner den som står högre
 

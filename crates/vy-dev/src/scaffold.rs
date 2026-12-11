@@ -666,7 +666,7 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   `ImeCompose { text, caret }`, `Focus { node, gained, keyboard }`,
   `FetchDone { request, status, bytes }`, `Visibility { visible }`,
   `PointerLock { locked, why }`, `PointerDelta { dx, dy, buttons, modifiers }` (ABI 1.2),
-  `IdSigned { request, assertion }` (ABI 1.4, under arbete),
+  `IdSigned { request, assertion }` (ABI 1.4),
   `Budget { used_ms, allowed_ms, last_warning }`, `Capability { cap, granted }`,
   `Unknown { kind, a, b, c, d }`. Tangentkoder (USB HID) i `vy_sdk::event::key`: `ENTER`,
   `ESCAPE`, `BACKSPACE`, `SPACE`, `DELETE`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`, `LEFT`,
@@ -695,8 +695,7 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   takt 0,25–4), `snd::drop_sound(id)` släpper det. Inget hörs före ett tryck i sidan
   (`VyError::Gesture`) och bara medan fliken visas i ett fönster med fokus. Manifestet ska ha
   `"abi": "1.3"`.
-- Identitet (ABI 1.4, **under arbete: ingen släppt klient har den, så använd den inte i en sida
-  som ska publiceras nu**; capability `identity`): `vy_sdk::id::sign(&question) ->
+- Identitet (ABI 1.4, från v0.7.0; capability `identity`): `vy_sdk::id::sign(&question) ->
   Result<i32, VyError>` ber klienten intyga för sidans server vem användaren är, över en fråga
   (1–1 024 byte) som servern har gjort. Fråga när sidan startar: den som har sagt ja förut får
   sitt intyg utan att trycka. `Err(VyError::Gesture)` betyder att klienten måste fråga

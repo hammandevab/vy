@@ -13,13 +13,15 @@ CSS, ingen JavaScript-motor.
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som
 referens och reserv överallt). På Mac är klienten programmet `Vy.app`, för Apple Silicon och
-Intel (`docs/MAC.md`). ABI 1.0, 1.1, 1.2 och 1.3 är frysta. 1.1 lägger till sprites (`dl_sprite`: en del
+Intel (`docs/MAC.md`). ABI 1.0, 1.1, 1.2, 1.3 och 1.4 är frysta. 1.1 lägger till sprites (`dl_sprite`: en del
 av en bild till en rektangel, med spegling) och ett 3D-lager (modeller, en scen, ljus, skuggor och
 dimma), och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`). 1.2 lägger till
 muslåsning: en sida kan efter ett klick låsa och dölja pekaren och få musens rörelse, och Escape
 släpper alltid (`docs/notes/frysning-1.2.md`, från v0.5.0). 1.3 lägger till ljud, som en sida
 själv räknar fram och spelar efter ett klick, och ger sidan tangenterna med Ctrl medan musen är
-låst (`docs/notes/frysning-1.3.md`, från v0.6.0).
+låst (`docs/notes/frysning-1.3.md`, från v0.6.0). 1.4 lägger till identitet: en sida kan be
+klienten intyga för sidans server vem användaren är, efter användarens ja
+(`docs/notes/frysning-1.4.md`, från v0.7.0).
 Under `modules/` finns tjugosex sidor på `vy-sdk`: tretton referenssidor, Studio och tolv större
 exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D, ett samarbetsspel för två och
 Arena, ett lagspel i förstaperson för upp till tio, med köp, sju vapen och tre banor, som räknas i
