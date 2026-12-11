@@ -2225,8 +2225,8 @@ mod tests {
     /// 41 imports of 1.0 to 1.3 keep their numbers, minor versions and
     /// signatures, the event kinds of 1.0 and 1.2 theirs, and the
     /// capabilities of 1.0 their ids; no opcode is added or changed.
-    /// SPEC-G.1.2 (the freeze) is held in `vy-cli` when the appendix is
-    /// frozen; until then the status line says that it is under work.
+    /// SPEC-G.1.2 (the freeze) is held in `vy-cli`
+    /// (`spec_g_1_2_abi_1_4_listing_is_frozen`).
     #[test]
     fn spec_g_1_1_abi_1_4_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 4, 104));

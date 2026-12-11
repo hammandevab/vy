@@ -12,7 +12,7 @@ en GitHub Release:
 | --- | --- |
 | `vy-<version>-<mål>.zip` | `vy-cli`, `vy-dev`, `vy-publish`, `vy-serve`, `vy-shell`, `studio.vyp` och `LICENSE`, för `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` och `x86_64-pc-windows-msvc` |
 | `vy-<version>-macos-app.zip` | `Vy.app`: klienten som Mac-program, för Apple Silicon och Intel i en binär (`tools/macos_app.sh`, `docs/MAC.md`) |
-| `vy-site-<version>.zip` | den publika sajtens tjugofem paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt; ett utkast för en ABI som ingen släppt klient har hoppas över, om det inte namnges i `VY_SITE_AHEAD`), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
+| `vy-site-<version>.zip` | den publika sajtens tjugosex paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt; ett utkast för en ABI som ingen släppt klient har hoppas över, om det inte namnges i `VY_SITE_AHEAD`), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
 | `vy-conformance-<version>.zip` | konformanssviten för andra klienter (`tools/package_conformance.sh`, SPEC-12.1.2) |
 | `SHA256SUMS` | SHA-256 för varje tillgång, i den form `sha256sum -c` läser: plattformszipparna och varje fil i dem, Mac-appens zip, sajt- och konformanszippen (innehållet täcks av zippens egen summa) och `BUILD.md` |
 | `BUILD.md` | byggreceptet: commit, `SOURCE_DATE_EPOCH`, maskinerna och verktygskedjan per mål, kommandona, och `studio.vyp`:s paketidentitet per mål (ur `tools/BUILD.md.in`) |
@@ -94,8 +94,9 @@ tillbaka (SPEC-5.3.5, SPEC-D.1.2). Så länge statusraden överst i `SPEC.md` s�
 ABI-version är "under arbete" släpps ingen klient: bilagan fryses först, genom ett `spec:`-commit
 på ägarens beslut som ändrar statusraden. Jobbet `version` i `release.yml` vägrar annars; en
 generalrepetition (`dry_run`) bygger ändå, med en varning. I dag är ingen version under arbete:
-ABI 1.0, 1.1, 1.2 och 1.3 är frysta; 1.1 släpptes med v0.4.0 (`docs/notes/frysning-1.1.md`), 1.2
-med v0.5.0 (`docs/notes/frysning-1.2.md`) och 1.3 med v0.6.0 (`docs/notes/frysning-1.3.md`). Medan en
+ABI 1.0, 1.1, 1.2, 1.3 och 1.4 är frysta; 1.1 släpptes med v0.4.0 (`docs/notes/frysning-1.1.md`),
+1.2 med v0.5.0 (`docs/notes/frysning-1.2.md`), 1.3 med v0.6.0 (`docs/notes/frysning-1.3.md`) och
+1.4 med v0.7.0 (`docs/notes/frysning-1.4.md`). Medan en
 version är under arbete finns provbyggen att hämta som artefakter i Actions, med namn som säger
 att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
 `vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och några sidor med var sin `.cmd` som
