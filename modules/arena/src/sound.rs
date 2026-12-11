@@ -107,14 +107,15 @@ pub mod ground {
 
 /// What a solid of `look` is to a foot or a shot; `None` for the floor of
 /// a map of `theme`, which is what the theme lays on it (`three.rs`):
-/// asphalt and cobbles, sand, and the village's grass. Under the boards
-/// or the roof of a house (`roofed`) the floor is boards.
+/// asphalt and cobbles, sand, and the grass of the village and the
+/// works. Under the boards or the roof of a house (`roofed`) the floor
+/// is boards.
 pub fn ground_of(solid: Option<u8>, theme: u8, roofed: bool) -> usize {
     let Some(l) = solid else {
         return match theme {
             _ if roofed => ground::WOOD,
             2 | 5 => ground::SAND,
-            6 => ground::GRASS,
+            6 | 7 => ground::GRASS,
             _ => ground::HARD,
         };
     };
