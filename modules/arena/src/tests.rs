@@ -1551,6 +1551,8 @@ struct Table {
     silent: bool,
     /// The codes the page has asked for, in order.
     asked: Vec<std::string::String>,
+    /// The rooms opened to be listed (`LISTED`), by code.
+    shown: Vec<std::string::String>,
     locked: bool,
     /// What was drawn: the most meshes in a frame, the most rectangles
     /// that cover the window without being opaque in one, the frames
@@ -1617,6 +1619,7 @@ impl Table {
             refuse_join: None,
             silent: false,
             asked: Vec::new(),
+            shown: Vec::new(),
             locked: false,
             most_meshes: 0,
             keep_ops: false,
@@ -1686,6 +1689,7 @@ impl Table {
             let n = usize::from(body[0] & !crate::LISTED);
             let code = std::string::String::from_utf8_lossy(&body[1..1 + n]).into_owned();
             self.asked.push(code.clone());
+            let shown = body[0] & crate::LISTED != 0;
             if let Some(status) = self.refuse_join {
                 return (status, Vec::new());
             }
@@ -1697,6 +1701,9 @@ impl Table {
                     let mut room = State::new();
                     room.open(7 + self.rooms.len() as u64);
                     self.rooms.push((code.clone(), room, now, 0));
+                    if shown {
+                        self.shown.push(code.clone());
+                    }
                     self.rooms.len() - 1
                 }
             };
@@ -1712,22 +1719,26 @@ impl Table {
             answer.push(code.len() as u8);
             answer.extend_from_slice(code.as_bytes());
             (200, answer)
-        } else if url.ends_with("/count") {
-            // How many people are in each room named, as `vy-room` says:
-            // only of rooms opened to be counted, those with no host
-            // (granskning 0064, fynd 1).
-            let mut answer = Vec::new();
-            let mut rest = &body[1..];
-            for _ in 0..body[0] {
-                let n = usize::from(rest[0]);
-                let code = std::string::String::from_utf8_lossy(&rest[1..1 + n]).into_owned();
-                rest = &rest[1 + n..];
-                let people = self
-                    .rooms
-                    .iter()
-                    .find(|r| r.0 == code && r.1.host().is_none())
-                    .map_or(0, |r| r.1.people());
-                answer.push(people as u8);
+        } else if url.ends_with("/list") {
+            // The rooms, as `vy-room` lists them: only those opened to be
+            // listed, here those with no host and those opened so
+            // (granskning 0064, fynd 1), each with what it says of
+            // itself.
+            assert!(body.is_empty(), "a list is asked for with nothing");
+            let mut answer = vec![0u8];
+            for (code, room, opened, _) in &mut self.rooms {
+                if room.host().is_some() && !self.shown.contains(code) {
+                    continue;
+                }
+                room.advance(now - *opened);
+                let mut info = [0u8; wire::INFO_BYTES];
+                wire::write_info(room, &mut info);
+                answer[0] += 1;
+                answer.push(code.len() as u8);
+                answer.extend_from_slice(code.as_bytes());
+                answer.push(room.people() as u8);
+                answer.push(info.len() as u8);
+                answer.extend_from_slice(&info);
             }
             (200, answer)
         } else if url.ends_with("/sync") {
@@ -2275,7 +2286,7 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     t.escape_from_lock();
     assert!(t.page.paused);
     // A click beside the menu goes back too.
-    t.click(4.0, 4.0);
+    t.click(W - 4.0, 4.0);
     assert!(t.page.menu_shown().is_none() && t.locked);
     // A client that will not lock the mouse now: no menu in the way, and
     // the next click asks again.
@@ -6883,10 +6894,15 @@ fn the_start_menu_lists_where_people_play() {
     t.frames(70);
     assert_eq!(t.page.menu.played[0][1], 1, "UT2");
     assert_eq!(t.page.menu.played[1][2], 2, "ZON3");
-    assert!(says(&mut t, "Zoner 3 · 2 spelare"), "listed");
+    assert!(says(&mut t, "Öppet rum 3"), "listed");
+    assert!(says(&mut t, "Öppet rum 2"), "listed");
+    // The fullest first: a click chooses it, and "Gå med" goes in.
     let places = t.page.menu.places(W, H, crate::menu::Shown::Start);
-    let first = places.listed[0];
+    let first = t.page.menu.room_row(&places, 0);
     t.click(first.x + first.w / 2.0, first.y + first.h / 2.0);
+    t.frames(2);
+    assert!(t.asked.is_empty(), "only chosen");
+    t.click(places.join.x + 10.0, places.join.y + 10.0);
     t.frames(4);
     assert_eq!(
         t.asked.last().map(|c| c.as_str()),
@@ -7013,7 +7029,7 @@ fn review_0064_serve(t: &mut Table) -> usize {
     });
     let mut counts = 0;
     for (id, url, body) in open {
-        counts += usize::from(url.ends_with("/count"));
+        counts += usize::from(url.ends_with("/list"));
         let (status, answer) = t.answer(&url, &body);
         mock::with(|h| h.answer_fetch(id, answer.clone()));
         t.page.event(Event::FetchDone {
@@ -7041,7 +7057,7 @@ fn review_0064_answer_counts(t: &mut Table, status: i32, body: &[u8]) {
     let open: Vec<i32> = mock::with(|h| {
         h.fetches
             .iter()
-            .filter(|f| f.answer.is_none() && f.url.ends_with("/count"))
+            .filter(|f| f.answer.is_none() && f.url.ends_with("/list"))
             .map(|f| f.id)
             .collect()
     });
@@ -7112,7 +7128,7 @@ fn review_0064_the_start_menu_asks_how_many_play_only_while_it_is_up() {
     let open = mock::with(|h| {
         h.fetches
             .iter()
-            .filter(|f| f.url.ends_with("/count") && f.id > before)
+            .filter(|f| f.url.ends_with("/list") && f.id > before)
             .count()
     });
     assert_eq!(open, 1, "one without an answer");
@@ -7156,14 +7172,8 @@ fn review_0064_the_start_menu_stands_whatever_the_server_says_of_who_plays() {
 #[test]
 fn review_0064_the_start_menu_lists_only_rooms_a_click_goes_into() {
     for (code, game, people, public, row) in [
-        ("UT1", mode::OUT, 3, false, "Utslagning 1 · 3 spelare"),
-        (
-            "ZON1",
-            mode::ZONES,
-            arena_rules::SLOTS,
-            true,
-            "Zoner 1 · 10 spelare",
-        ),
+        ("UT1", mode::OUT, 3, false, "Öppet rum 1"),
+        ("ZON1", mode::ZONES, arena_rules::SLOTS, true, "Fullt"),
     ] {
         let mut t = Table::new();
         review_0064_room(&mut t, code, game, people, public);
@@ -7171,8 +7181,15 @@ fn review_0064_the_start_menu_lists_only_rooms_a_click_goes_into() {
         if !says(&mut t, row) {
             continue;
         }
-        let first = t.page.menu.places(W, H, crate::menu::Shown::Start).listed[0];
+        // Arena 14: the row is chosen, and "Gå med" goes in; or a click
+        // on the row chosen.
+        let places = t.page.menu.places(W, H, crate::menu::Shown::Start);
+        let first = t.page.menu.room_row(&places, 0);
         let asked = t.asked.len();
+        t.click(first.x + first.w / 2.0, first.y + first.h / 2.0);
+        t.frames(2);
+        t.click(places.join.x + 10.0, places.join.y + 10.0);
+        t.frames(2);
         t.click(first.x + first.w / 2.0, first.y + first.h / 2.0);
         t.frames(8);
         if t.asked.len() > asked {
@@ -7375,14 +7392,15 @@ fn review_0064_the_start_menu_says_what_the_game_is_also_while_people_play() {
     let mut t = Table::new();
     review_0064_room(&mut t, "UT1", mode::OUT, 2, true);
     t.frames(70);
-    assert!(says(&mut t, "Utslagning 1 · 2 spelare"));
+    assert!(says(&mut t, "Öppet rum 1"));
     assert!(says(&mut t, "Två lag om fem"));
 }
 
 /// Finding 5. In a window 800 wide every row of the list fits in its
 /// button, as the client measures text. On the branch "Utslagning 1 · 10
 /// spelare", a full room, is wider than its button: in the client it
-/// runs over the button's edges at both ends.
+/// runs over the button's edges at both ends. Arena 14 lists the rooms in
+/// columns: each cell of the widest rows fits its column.
 #[test]
 fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
     let mut t = Table::new();
@@ -7391,9 +7409,35 @@ fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
         height: 600.0,
         scale: 1.0,
     });
-    review_0064_room(&mut t, "UT1", mode::OUT, arena_rules::SLOTS, true);
+    review_0064_room(&mut t, "UT9", mode::OUT, arena_rules::SLOTS, true);
     review_0064_room(&mut t, "SIST1", mode::LAST, 2, true);
+    review_0064_room(&mut t, "ZON8", mode::ZONES, 9, true);
     t.frames(70);
+    // The widest a room's state and its people can be said.
+    let mut info = arena_rules::wire::Info {
+        mode: mode::ZONES,
+        map: 3,
+        phase: arena_rules::Phase::Play as u8,
+        round: 12,
+        score: [4, 4],
+        figures: 10,
+        bots: 9,
+        standing: 10,
+    };
+    let mut rooms = t.page.menu.rooms.clone();
+    for r in &mut rooms {
+        if r.open.is_some_and(|(g, _)| g == 1) {
+            r.info = Some(info);
+        }
+    }
+    info.mode = mode::OUT;
+    rooms.push(crate::menu::Listed {
+        code: "WWWWWWWW".into(),
+        open: None,
+        players: 1,
+        info: Some(info),
+    });
+    t.page.menu.told(rooms);
     t.now += 16;
     mock::with(|h| h.now_ms = t.now);
     let _ = mock::run_frame(&mut t.page, 16);
@@ -7403,30 +7447,41 @@ fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
         ops
     });
     let places = t.page.menu.places(800.0, 600.0, crate::menu::Shown::Start);
+    let list = places.list;
+    let starts: Vec<f32> = (0..5)
+        .map(|k| list.x + 12.0 + crate::menu::column_x(list.w, k))
+        .collect();
     let mut over = Vec::new();
-    for (k, row) in places.listed.iter().enumerate() {
-        for o in &ops {
-            if let Op::Text {
-                y, text, style_id, ..
-            } = o
-            {
-                if *y >= row.y && *y <= row.y + row.h && text.contains("spelare") {
-                    let wide = vy_sdk::text_measure(vy_sdk::StyleId(*style_id), 0.0, text)
-                        .unwrap()
-                        .w;
-                    // The stand-in measures 0.6 of the size a letter;
-                    // the client's font comes to about 0.57 for these
-                    // words (212 of the stand-in's 225 pixels, in the
-                    // case drawn by the client at 800 by 600).
-                    let wide = wide * 0.95;
-                    let x = row.x + (row.w - wide) / 2.0;
-                    if x < row.x || x + wide > row.x + row.w {
-                        over.push((k, text.clone(), wide, row.w));
-                    }
-                }
+    let mut cells = 0;
+    for o in &ops {
+        if let Op::Text {
+            x,
+            y,
+            text,
+            style_id,
+            ..
+        } = o
+        {
+            if *y < list.y || *y > list.bottom() {
+                continue;
+            }
+            let Some(k) = starts.iter().position(|s| (s - x).abs() < 0.5) else {
+                continue;
+            };
+            cells += 1;
+            let wide = vy_sdk::text_measure(vy_sdk::StyleId(*style_id), 0.0, text)
+                .unwrap()
+                .w;
+            // The stand-in measures 0.6 of the size a letter; the
+            // client's font comes to about 0.57 for these words.
+            let wide = wide * 0.95;
+            let end = starts.get(k + 1).map_or(list.right() - 12.0, |s| s - 8.0);
+            if x + wide > end {
+                over.push((k, text.clone(), wide, end - x));
             }
         }
     }
+    assert!(cells >= 4 * 5, "{cells} cells");
     assert!(over.is_empty(), "{over:?}");
 }
 
@@ -8183,6 +8238,8 @@ fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
 /// where "Musik" is written over its slider.
 fn review_0066_drawn(t: &mut Table) -> (Vec<(i32, vy_sdk::Rect)>, Option<vy_sdk::Rect>) {
     use vy_sdk::Rect;
+    // The settings have a tab of their own (Arena 14).
+    t.page.menu.tab = crate::menu::Tab::Settings;
     t.now += 16;
     mock::with(|h| h.now_ms = t.now);
     let _ = mock::run_frame(&mut t.page, 16);
@@ -8259,9 +8316,9 @@ fn review_0066_the_music_s_slider_has_a_place_of_its_own_in_both_menus() {
                     .unwrap_or_else(|| panic!("no control {id}"))
                     .1
             };
-            // The mouse, the sound, the music, the mouse turned, the
-            // keys: by their ids.
-            let column = [-40, -41, -44, -42, -8];
+            // The mouse, the sound, the music and the mouse turned, by
+            // their ids. (The keys have a tab of their own, Arena 14.)
+            let column = [-40, -41, -44, -42];
             for pair in column.windows(2) {
                 let (above, below) = (at(pair[0]), at(pair[1]));
                 assert!(above.y + above.h < below.y, "{w} by {h}: {pair:?}");
@@ -8670,6 +8727,7 @@ fn review_0066_twenty_rooms_in_a_row_leave_no_more_sounds_with_the_client() {
     for trip in 0..20 {
         // The slider somewhere else, and long enough in the menu for
         // the tune to take it up.
+        t.page.menu.tab = crate::menu::Tab::Settings;
         t.click(
             slider.x + slider.w * (0.15 + 0.04 * trip as f32),
             slider.y + slider.h / 2.0,
@@ -8696,8 +8754,10 @@ fn review_0066_twenty_rooms_in_a_row_leave_no_more_sounds_with_the_client() {
     let ids = mock::with(|h| h.last_sound);
     // The part of the menu's tune the slider silenced, the one the door
     // silenced, and most times the pause's tune, silenced on the way
-    // out: 57 parts made again in twenty visits.
-    assert_eq!(ids, (t.page.bank.takes() + 15) as i32 + 57);
+    // out: 58 parts made again in twenty visits. (57 with Arena 13's
+    // narrower slider, where one more trip set the level the trip
+    // before had set.)
+    assert_eq!(ids, (t.page.bank.takes() + 15) as i32 + 58);
 }
 
 /// Claim 7. What is heard is no part of what is drawn (SPEC-F.2.1), and
