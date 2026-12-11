@@ -269,6 +269,8 @@ mod tests {
             devtools: false,
             account: None,
             panel: None,
+            fullscreen: false,
+            bare: None,
         };
         crate::chrome::draw(&view, &mut text, &styles).0
     }

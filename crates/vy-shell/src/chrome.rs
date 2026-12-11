@@ -454,6 +454,43 @@ pub struct View<'a> {
     /// The account panel is open: `Some(true)` with the login form,
     /// `Some(false)` with who is logged in.
     pub panel: Option<bool>,
+    /// The window is in full screen (SPEC-11.3.9).
+    pub fullscreen: bool,
+    /// In full screen with the mouse locked and nothing of the shell's
+    /// open: the page's host. The rows give way to the page, and only
+    /// the line at the top stands ([`bare_line`]).
+    pub bare: Option<&'a str>,
+}
+
+/// The line at the top of a window in full screen whose rows have given
+/// way to the page (SPEC-11.3.9): the page's host, that the mouse is
+/// locked (SPEC-E.2.5) and whether the page sounds (SPEC-F.2.8).
+pub fn bare_line(host: &str, sound: Option<bool>) -> String {
+    let sound = sound.map_or("", |silenced| if silenced { SILENCED } else { SOUNDS });
+    let sep = if sound.is_empty() { "" } else { " · " };
+    format!("{host} · {LOCKED}{sep}{sound}")
+}
+
+/// The line drawn by itself, over the page ([`bare_line`]).
+pub fn draw_bare(text: &mut TextEngine, styles: &Styles, line: &str) -> (Vec<u8>, f32, f32) {
+    // Square, unlike the pill in the rows: what it is drawn into is its
+    // own size, and corners left out would be white over the page.
+    let size = text
+        .measure(styles.small_badge, 0.0, line)
+        .unwrap_or_default();
+    let (w, h) = (size.w + 14.0, 22.0);
+    let mut dl = DisplayList::new();
+    dl.begin().expect("fresh list");
+    let _ = dl.rect(0.0, 0.0, w, h, 0.0, BADGE_BG);
+    let _ = dl.text(
+        7.0,
+        (h - size.h) / 2.0,
+        0.0,
+        styles.small_badge,
+        line.as_bytes(),
+    );
+    dl.end().expect("balanced list");
+    (dl.bytes().to_vec(), w, h)
 }
 
 /// The account button's words when nobody is logged in.
@@ -769,6 +806,12 @@ pub struct Layout {
     pub badges: Vec<(&'static str, Rect)>,
     /// The "mouse is locked" marker, while it shows (SPEC-E.2.5).
     pub locked: Option<Rect>,
+    /// The button at the right of the tab strip that goes to full screen
+    /// and back (SPEC-11.3.9).
+    pub fullscreen: Rect,
+    /// In full screen with the rows given way to the page: the line at
+    /// the top over the page, and what it says ([`bare_line`]).
+    pub bare: Option<(Rect, String)>,
     /// The marker of a page that sounds, while it shows (SPEC-F.2.8): a
     /// click silences the tab or lets it sound again.
     pub sound: Option<Rect>,
@@ -945,10 +988,38 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     let mut layout = Layout::default();
     let (w, h) = (view.width, view.height);
 
+    // In full screen with the mouse locked the page has the window, and
+    // only the line at the top stands, drawn over the page after it
+    // (SPEC-11.3.9). It is drawn here too, so that the shell's list says
+    // what it says.
+    if let Some(host) = view.bare {
+        let line = bare_line(host, view.sound);
+        let line = fit(text, styles.small_badge, &line, (w - 40.0).max(40.0));
+        let lw = text
+            .measure(styles.small_badge, 0.0, &line)
+            .unwrap_or_default()
+            .w
+            + 14.0;
+        let r = pill(
+            &mut dl,
+            text,
+            styles.small_badge,
+            BADGE_BG,
+            ((w - lw) / 2.0, 6.0, 22.0),
+            &line,
+        );
+        layout.locked = Some(r);
+        layout.bare = Some((r, line));
+        layout.page = Rect::new(0.0, 0.0, w.max(1.0), h.max(0.0));
+        dl.end().expect("balanced list");
+        return (dl.bytes().to_vec(), layout);
+    }
+
     // Tab strip.
     let _ = dl.rect(0.0, 0.0, w, TAB_STRIP_H, 0.0, STRIP_BG);
     let mut x = 8.0;
-    let tab_w = TAB_W.min(((w - 60.0) / view.tabs.len().max(1) as f32).max(60.0));
+    // (Room at the right for the button of full screen.)
+    let tab_w = TAB_W.min(((w - 96.0) / view.tabs.len().max(1) as f32).max(60.0));
     for (i, tab) in view.tabs.iter().enumerate() {
         let r = Rect::new(x, 6.0, tab_w, TAB_STRIP_H - 6.0);
         let active = i == view.active;
@@ -983,6 +1054,27 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     layout.new_tab = Rect::new(x, 8.0, 26.0, 24.0);
     let _ = dl.rect(x, 8.0, 26.0, 24.0, 5.0, TAB_INACTIVE);
     centred_both(&mut dl, text, styles.ui, layout.new_tab, "+");
+    // Full screen and back (SPEC-11.3.9): four corners, out to go to it
+    // and in to leave it.
+    let r = Rect::new(
+        (w - 34.0).max(layout.new_tab.right() + 6.0),
+        8.0,
+        26.0,
+        24.0,
+    );
+    layout.fullscreen = r;
+    let _ = dl.rect(r.x, r.y, r.w, r.h, 5.0, TAB_INACTIVE);
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        // The corner's point, and the way its two arms go from it.
+        let (px, py, ax, ay) = if view.fullscreen {
+            (cx + sx * 2.0, cy + sy * 2.0, sx, sy)
+        } else {
+            (cx + sx * 7.0, cy + sy * 6.0, -sx, -sy)
+        };
+        let _ = dl.rect(px.min(px + ax * 5.0), py - 0.75, 5.0, 1.5, 0.0, INK);
+        let _ = dl.rect(px - 0.75, py.min(py + ay * 4.0), 1.5, 4.0, 0.0, INK);
+    }
 
     // Address row.
     let row_y = TAB_STRIP_H;
@@ -1755,6 +1847,8 @@ mod tests {
             devtools: false,
             account: None,
             panel: None,
+            fullscreen: false,
+            bare: None,
         }
     }
 

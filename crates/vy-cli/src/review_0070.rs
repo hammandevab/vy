@@ -280,6 +280,8 @@ fn view<'a>(tabs: &'a [TabInfo], address: &'a AddressField, width: f32) -> View<
         devtools: false,
         account: Some("Vy-ID: ada"),
         panel: None,
+        fullscreen: false,
+        bare: None,
     }
 }
 

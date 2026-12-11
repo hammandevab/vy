@@ -37,7 +37,7 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{CursorGrabMode, CursorIcon, Window, WindowAttributes, WindowId};
+use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Window, WindowAttributes, WindowId};
 
 /// The user events of the loop.
 #[derive(Debug)]
@@ -90,6 +90,9 @@ struct App {
     /// whether the window system only confines it, so that it is put back
     /// in the middle after each event (X11).
     locked: Option<bool>,
+    /// The window is in full screen, as the shell last asked
+    /// (SPEC-11.3.9).
+    full: bool,
 }
 
 impl App {
@@ -159,6 +162,11 @@ impl App {
                     adapter.update_if_active(|| crate::a11y::tree_update(&snap));
                 }
             }
+        }
+        let full = shell.fullscreen();
+        if full != self.full {
+            self.full = full;
+            window.set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
         }
         let cursor = shell.cursor();
         if cursor != self.cursor {
@@ -1008,6 +1016,7 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         cursor: Cursor::Arrow,
         ime_allowed: false,
         locked: None,
+        full: false,
     };
     let ran = event_loop.run_app(&mut app).map_err(|e| e.to_string());
     if let Some(line) = layer_times(&app.layer_frames) {
