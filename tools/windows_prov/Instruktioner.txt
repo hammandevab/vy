@@ -166,24 +166,21 @@ den. Ingenting lämnar datorn.
 
 NYTT i det här provbygget:
 
-- Inspelade ljud i stället för de som sidan räknade fram: skott som låter
-  olika för varje vapen (smällen, mekaniken, hylsan och ekot från husen),
-  skott långt borta, steg som låter efter vad du går på (gräs, sand, sten,
-  trä, plåt), hoppet och landningen, kulor som slår i något eller viner
-  förbi nära dig, och omladdningen efter vapnet (magasin ut och in,
-  hagelgevärets patroner och pump, slutstycket).
-- Sist kvar har en bana till, Bruket: ett gammalt bruk med en tegelhall och
-  en gångbro, en skorsten, en järnväg med vagnar, arbetarstugor och en
-  herrgård. Byn har fått en kyrka med läktare, ett skjul, marknadsstånd och
-  fler hus. Öppna rum växlar mellan banorna; i ett eget rum väljer du.
-- Rättat: att hoppa duckad in genom ett fönster stoppade spelet; efter en
-  vunnen runda gick det inte att ta upp vapen eller skjuta; en träff syns
-  nu tydligare, och hälsan står som en stapel längs skärmens nederkant.
+- Ljudet är omgjort: ett skott är smällen och luften närmast, och byns eko
+  hörs en gång när salvan är slut i stället för efter varje skott. Stegen
+  har inga korta reflexer längre, och alla ljud är i 48 kHz.
+- Händerna håller vapnet rätt: den högra handen är en högerhand, högt på
+  greppet med fingrarna runt framsidan.
+- Hjulet på musen kan ställas in i menyn under tangenterna ("Hjul upp",
+  "Hjul ner"). Utan inställning byter det vapen som förut.
+- Kartan i hörnet finns i alla spel. I lagens spel står laget på den, och
+  en motståndare som någon i laget ser syns en stund.
 
 Det hörs först när du har klickat i sidan. Börja med låg volym, särskilt i
 hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.
 
-- Låter skotten bra? Säg vilket vapen som låter fel, om något.
+- Låter skotten bra nu, eller fortfarande som i en skål? Säg vilket vapen
+  som låter fel, om något.
 - Hörs det vad du går på, och åt vilket håll ett skott eller steg kommer?
 - Är något för starkt, för svagt, sprucket eller hackigt?
 - Ctrl+M tystar och ger tillbaka ljudet; Alt+Tab till ett annat program
