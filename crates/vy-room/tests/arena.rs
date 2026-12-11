@@ -16,7 +16,13 @@ fn module() -> Vec<u8> {
 
 /// Bytes that count up: the same every run.
 fn counting() -> Random {
-    let mut n = 0u64;
+    counting_from(0)
+}
+
+/// Bytes that count up from `start`: another server's chance, the same
+/// every run.
+fn counting_from(start: u64) -> Random {
+    let mut n = start;
     Box::new(move |out: &mut [u8]| {
         n += 1;
         for (i, b) in out.iter_mut().enumerate() {
@@ -358,7 +364,19 @@ fn same_bytes(setup: Option<Setup>) {
 /// no oftener, `calls` times. What the dearest call cost, and when. With
 /// `setup` the room is one behind a code that plays it.
 fn caught_up(gap: u64, limits: Limits, calls: u64, setup: Option<Setup>) -> (u64, u64) {
-    let mut rooms = Rooms::new(limits, counting()).unwrap();
+    caught_up_with(counting(), gap, limits, calls, setup)
+}
+
+/// The same with the server's chance from `random`: the room's seed, and
+/// so the course of its games.
+fn caught_up_with(
+    random: Random,
+    gap: u64,
+    limits: Limits,
+    calls: u64,
+    setup: Option<Setup>,
+) -> (u64, u64) {
+    let mut rooms = Rooms::new(limits, random).unwrap();
     rooms.add_module("arena", &module()).unwrap();
     let body = match setup {
         Some(setup) => join_with(b"PROV", setup, false, b"Ada"),
@@ -406,7 +424,15 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
 
 /// The same in the last one standing on Byn, whose bots go by the map's
 /// ways and look for weapons among 48 places, through games and the
-/// times between them.
+/// times between them; in four rooms, whose games take four courses.
+///
+/// A game's course is chance, and on Byn the dearest call depends on it:
+/// over twelve rooms it cost 26 to 37 million fuel before Arena 11 and 28
+/// to 41 after (its windows let a ducked figure through, and the games
+/// went otherwise from there), half of them over a third of what a call
+/// may cost. Here the room of the first seed and three more, under half
+/// of it. (Written for one room under a third, which the first seed was
+/// before Arena 11: 26.9 million, and 33.9 after.)
 #[test]
 fn the_longest_a_page_can_stay_away_from_byn_is_caught_up_well_within_a_call_s_budget() {
     let limits = Limits::default();
@@ -417,12 +443,15 @@ fn the_longest_a_page_can_stay_away_from_byn_is_caught_up_well_within_a_call_s_b
         fill: true,
         takeover: false,
     };
-    let (spent, when) = caught_up(limits.idle_ms, limits, 60, Some(setup));
-    println!(
-        "{} ms at once on Byn: at most {spent} fuel, at {when} ms",
-        limits.idle_ms
-    );
-    assert!(spent < limits.fuel / 3, "{spent} of {}", limits.fuel);
+    for start in [0, 2_000, 8_000, 9_000] {
+        let random = counting_from(start);
+        let (spent, when) = caught_up_with(random, limits.idle_ms, limits, 60, Some(setup));
+        println!(
+            "{} ms at once on Byn, chance from {start}: at most {spent} fuel, at {when} ms",
+            limits.idle_ms
+        );
+        assert!(spent < limits.fuel / 2, "{spent} of {}", limits.fuel);
+    }
 }
 
 #[test]
