@@ -753,3 +753,20 @@ fn review_0064_a_second_of_a_host_s_restarts_holds_the_server_a_tenth_of_it_at_m
         "a second of restarts held the rooms for {took:?}"
     );
 }
+
+/// The two workflows that start a server and ask its Arena room for a
+/// world check the world's first byte, the wire's version: they ask for
+/// this one. (Version 11 came without them, and the Windows test build
+/// failed on it.)
+#[test]
+fn the_workflows_expect_the_wire_s_version() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for name in ["ci.yml", "windows-prov.yml"] {
+        let path = root.join(".github/workflows").join(name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let head = format!("[ \"$head\" = \" {} 0\" ]", wire::VERSION);
+        assert!(text.contains(&head), "{name} does not check for {head}");
+        let said = format!("version {} of the wire", wire::VERSION);
+        assert!(text.contains(&said), "{name} does not say {said}");
+    }
+}
