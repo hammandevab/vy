@@ -435,7 +435,7 @@ fn a_grenade_goes_as_far_as_it_is_thrown() {
         let spot = stretch(&s);
         let a = spot.expect("an open stretch");
         s.place(me, a, 16_384);
-        s.fig[me].nades = [0, 0, 1];
+        s.fig[me].nades = [0, 0, 1, 0];
         s.fig[me].hand = nade::SLOT + nade::SMOKE;
         s.fig[me].ready = 0;
         let t = s.t;

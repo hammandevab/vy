@@ -1079,7 +1079,7 @@ impl Menu {
                 keys::NAMES[b.min(keys::act::ACTS - 1)]
             ),
             None => String::from(
-                "Klicka på en ruta och tryck en tangent eller musknapp. Backsteg tömmer rutan, Escape låter den vara.",
+                "Klicka på en ruta och tryck en tangent eller musknapp, eller rulla hjulet. Backsteg tömmer rutan, Escape låter den vara.",
             ),
         };
         f.text_centred(

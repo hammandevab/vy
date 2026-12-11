@@ -95,7 +95,11 @@ pub mod cue {
     /// A weapon is taken up from the ground; one is dropped.
     pub const PICK: usize = HIT + 15;
     pub const DROP: usize = HIT + 16;
-    pub const COUNT: usize = HIT + 17;
+    /// Napalm catching, and a fire burning: two seconds of it, faded in
+    /// and out, played again and again while it burns (Arena 14).
+    pub const IGNITE: usize = HIT + 17;
+    pub const BURN: usize = HIT + 18;
+    pub const COUNT: usize = HIT + 19;
 }
 
 /// What a foot comes down on, or a shot ends in.
@@ -217,6 +221,8 @@ pub fn reach(k: usize) -> (f32, f32) {
         BOOM => (1_000.0, 30.0),
         POP => (1_000.0, 22.0),
         HISS => (600.0, 10.0),
+        IGNITE => (1_000.0, 25.0),
+        BURN => (650.0, 10.0),
         _ => (700.0, 1.0),
     }
 }

@@ -1020,7 +1020,7 @@ fn a_grenade_in_the_air_is_followed_as_the_room_flies_it() {
     let mut now = into_the_round(&mut net, &mut c);
     // The player throws a smoke grenade, a little upwards.
     let slot = net.slot;
-    net.room.fig[slot].nades = [0, 0, 1];
+    net.room.fig[slot].nades = [0, 0, 1, 0];
     net.room.fig[slot].hand = nade::SLOT + nade::SMOKE;
     let (t, yaw) = (net.room.t, net.room.fig[slot].yaw);
     net.room.input(
@@ -1111,7 +1111,7 @@ fn an_answer_puts_a_grenade_in_the_air_where_the_room_has_it() {
     let mut c = Client::new();
     let mut now = into_the_round(&mut net, &mut c);
     let slot = net.slot;
-    net.room.fig[slot].nades = [0, 0, 1];
+    net.room.fig[slot].nades = [0, 0, 1, 0];
     net.room.fig[slot].hand = nade::SLOT + nade::SMOKE;
     let (t, yaw) = (net.room.t, net.room.fig[slot].yaw);
     net.room.input(
@@ -1934,7 +1934,7 @@ fn a_whole_game(frames: u32, seed: u64) -> Table {
         let room = t.room();
         if room.fig[me].alive {
             room.fig[me].hp = 100;
-            room.fig[me].nades = [1, 1, 1];
+            room.fig[me].nades = [1, 1, 1, 0];
         }
         // The keys held: walk about, sneak, duck.
         if dice.one_in(40) {
@@ -2505,7 +2505,7 @@ fn review_0052_the_keys_do_one_thing_each() {
         t.frames(10);
     }
     t.room().fig[me].money = 5_000;
-    t.room().fig[me].nades = [1, 1, 1];
+    t.room().fig[me].nades = [1, 1, 1, 0];
     t.frames(10);
     assert!(t.page.client.has_nade(0) && t.page.client.may_buy());
     // The shop open: 3 and 2 buy the second thing of the third group,
@@ -2546,7 +2546,7 @@ fn review_0052_the_keys_do_one_thing_each() {
         "not yet"
     );
     t.frames(3);
-    assert_eq!(t.room().fig[me].nades, [1, 1, 1]);
+    assert_eq!(t.room().fig[me].nades, [1, 1, 1, 0]);
     // And then the rifle is back.
     t.frames(30);
     t.click(W / 2.0, H / 2.0);
@@ -2554,7 +2554,7 @@ fn review_0052_the_keys_do_one_thing_each() {
     let f = t.room().fig[me];
     assert_eq!(
         (f.nades, f.hand),
-        ([1, 0, 1], 0),
+        ([1, 0, 1, 0], 0),
         "thrown, the rifle in hand"
     );
     assert_eq!(t.page.client.hand, 0);
@@ -3714,7 +3714,7 @@ fn a_grenade_goes_as_hard_as_it_was_held() {
         let mut c = Client::new();
         let mut now = into_the_round(&mut net, &mut c);
         let me = net.slot;
-        net.room.fig[me].nades = [1, 1, 1];
+        net.room.fig[me].nades = [1, 1, 1, 0];
         now = net.round_trip(&mut c, now);
         c.take(now, nade::SLOT + nade::SMOKE);
         now = net.round_trip(&mut c, now);
@@ -3746,7 +3746,7 @@ fn a_grenade_goes_as_hard_as_it_was_held() {
     let mut net = Net::new(3);
     let mut c = Client::new();
     let mut now = into_the_round(&mut net, &mut c);
-    net.room.fig[net.slot].nades = [1, 1, 1];
+    net.room.fig[net.slot].nades = [1, 1, 1, 0];
     now = net.round_trip(&mut c, now);
     c.take(now, nade::SLOT + nade::HE);
     now = net.round_trip(&mut c, now);
@@ -4472,7 +4472,7 @@ fn review_0055_in_the_shop_4_5_and_6_take_no_grenade() {
         t.frames(10);
     }
     t.room().fig[me].money = 5_000;
-    t.room().fig[me].nades = [1, 1, 1];
+    t.room().fig[me].nades = [1, 1, 1, 0];
     t.frames(10);
     assert!(t.page.client.may_buy());
     let hand = t.page.client.hand;
@@ -6403,7 +6403,7 @@ fn review_0061_a_key_s_name_stays_clear_of_its_picture() {
     t.page.menu.keys.bind(act::KNIFE, 0, 0x4C);
     t.enter_a_room();
     let me = t.slot();
-    t.room().fig[me].nades = [0, 1, 0];
+    t.room().fig[me].nades = [0, 1, 0, 0];
     t.frames(5);
     let ops = review_0061_ops(&mut t);
     let mut over = Vec::new();
@@ -6507,7 +6507,7 @@ fn review_0061_what_is_carried_is_not_half_under_the_shop() {
         f.primary = weapons::RIFLE;
         f.mag[0] = 30;
         f.spare[0] = 90;
-        f.nades = [1, 1, 1];
+        f.nades = [1, 1, 1, 0];
     }
     t.frames(5);
     t.key(0x05);
@@ -7890,8 +7890,8 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 
 /// The bytes of everything the page hands the client, once: the game's
 /// takes and the music's parts. (9 018 862 until the takes were at
-/// 48 000 a second, Arena 14.)
-const REVIEW_0066_HELD_BYTES: usize = 11_648_870;
+/// 48 000 a second, Arena 14, and 11 648 870 before napalm's two.)
+const REVIEW_0066_HELD_BYTES: usize = 12_137_330;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each
@@ -7962,7 +7962,7 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // Nothing was silenced to make room for the next (each tune's music
     // is over when the next is due), so nothing had to be made again
     // but the menu's part: the game's takes and the music's 15 parts,
-    // 11.6 MB of the 16 MiB a page may hold (SPEC-F.2.2). (50 sounds and
+    // 12.1 MB of the 16 MiB a page may hold (SPEC-F.2.2). (50 sounds and
     // 6.0 MB before the game's sounds became recorded takes, Arena 12;
     // 9.0 MB before they were at 48 000 a second, Arena 14.)
     let held = t.page.bank.takes() + 15;
@@ -9587,4 +9587,45 @@ fn the_wheel_can_be_set_to_an_act() {
     t.frames(20);
     assert_eq!(t.page.client.hand, 1, "the pistol");
     assert_eq!(t.page.menu.keys.act_of(WHEEL_UP), Some(act::PISTOL));
+}
+
+/// Napalm burning in front of the player is drawn: the ground blackened
+/// under it and tongues of fire on it, unlit; when it has gone out, not.
+#[test]
+fn burning_napalm_is_drawn() {
+    use vy_sdk::mock::Op;
+    let mut t = Table::new();
+    t.enter_a_room();
+    t.frames(200);
+    let me = t.slot();
+    let now_t = t.room().t;
+    let at = t.room().fig[me].pos(now_t);
+    let yaw = t.room().fig[me].yaw;
+    let (fx, fy) = arena_rules::trig::flat(yaw);
+    let one = arena_rules::trig::ONE;
+    let ahead = |f: i32| (i64::from(6 * M) * i64::from(f) / i64::from(one)) as i32;
+    let p = (at.0 + ahead(fx), at.1 + ahead(fy));
+    let room_t = t.room().t;
+    t.room().fires[0] = arena_rules::nade::Fire {
+        p: (p.0, p.1, 0),
+        t0: room_t,
+        until: room_t + arena_rules::nade::FIRE_MS,
+        by: me as u8,
+        team: 0,
+    };
+    let c = &mut t.page.client;
+    c.turn(f64::from(yaw) - c.yaw, 0.0);
+    t.keep_ops = true;
+    t.frames(30);
+    let flame = t.page.three.flame_id().expect("the flame is made");
+    let count = |t: &Table| {
+        t.last_ops
+            .iter()
+            .filter(|o| matches!(o, Op::Mesh { model, .. } if *model == flame))
+            .count()
+    };
+    assert!(count(&t) >= 10, "{} tongues", count(&t));
+    t.room().fires[0].until = t.room().t;
+    t.frames(10);
+    assert_eq!(count(&t), 0);
 }

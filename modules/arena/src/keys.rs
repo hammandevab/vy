@@ -40,7 +40,9 @@ pub mod act {
     /// before they were come back to the acts they were set for.
     pub const INSPECT: usize = 20;
     pub const DROP: usize = 21;
-    pub const ACTS: usize = 22;
+    /// The napalm grenade (Arena 14); last, as the two before it.
+    pub const NAPALM: usize = 22;
+    pub const ACTS: usize = 23;
 }
 
 /// What the menu calls each act.
@@ -67,6 +69,7 @@ pub const NAMES: [&str; act::ACTS] = [
     "Ställningen",
     "Granska vapnet",
     "Släpp vapnet",
+    "Napalm",
 ];
 
 /// The mouse's buttons are set as this and their number: 1 the left, 2
@@ -103,6 +106,7 @@ const FIRST: [[i32; 2]; act::ACTS] = [
     [0x2B, NONE],      // Tab
     [0x09, NONE],      // F
     [0x0A, NONE],      // G
+    [0x24, NONE],      // 7
 ];
 
 /// Acts there were before the last two came, and the key that fired as
@@ -157,7 +161,8 @@ impl Keys {
     fn read(&mut self, b: &[u8]) {
         let acts = b.get(1).map_or(0, |n| usize::from(*n));
         let whole = b.len() == 2 + 4 * acts && b[0] == KEPT_VERSION;
-        if !whole || !(acts == act::ACTS || acts == ACTS_BEFORE) {
+        // (22 acts before the napalm came, Arena 14.)
+        if !whole || !(ACTS_BEFORE..=act::ACTS).contains(&acts) {
             return;
         }
         // (A key that came twice does the first of its acts: what the
@@ -415,7 +420,8 @@ mod tests {
     /// Keys kept before the acts to look a weapon over and to drop it
     /// came are read as they were set: the second key that fired, F as a
     /// new game had it, looks the weapon over now, and G drops it unless
-    /// the player had set it to something; keys of now read back whole.
+    /// the player had set it to something; so too the napalm's 7 for
+    /// keys kept before it came; keys of now read back whole.
     #[test]
     fn keys_kept_before_the_new_acts_are_read_as_they_were() {
         let before = |set: &[[i32; 2]]| {
@@ -446,6 +452,21 @@ mod tests {
         let mut again = Keys::new();
         again.read(&k.blob());
         assert_eq!(again.set, k.set);
+        // Kept before the napalm came (22 acts): read whole, and 7 takes
+        // the napalm unless the player had set it to something.
+        let mut k22 = before(&FIRST[..22]);
+        k22[1] = 22;
+        let mut k = Keys::new();
+        k.read(&k22);
+        assert_eq!(k.set[act::NAPALM], [0x24, NONE]);
+        let mut was = FIRST;
+        was[act::JUMP] = [0x24, NONE];
+        let mut k22 = before(&was[..22]);
+        k22[1] = 22;
+        let mut k = Keys::new();
+        k.read(&k22);
+        assert_eq!(k.act_of(0x24), Some(act::JUMP));
+        assert_eq!(k.set[act::NAPALM], [NONE, NONE]);
         // Anything else is not read.
         let mut k = Keys::new();
         k.read(&[KEPT_VERSION, 7, 0, 0]);

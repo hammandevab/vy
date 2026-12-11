@@ -60,6 +60,8 @@ mod tests11;
 #[cfg(test)]
 mod tests12;
 #[cfg(test)]
+mod tests14;
+#[cfg(test)]
 mod tests2;
 #[cfg(test)]
 mod tests3;
@@ -1224,6 +1226,10 @@ pub struct State {
     /// harms those outside it, and the ways the bots have been sent along.
     pub storm: storm::Storm,
     pub storm_at: i64,
+    /// The fires of napalm burning, and when they next harm those in
+    /// them (`nade::FIRE_BEAT`).
+    pub fires: [nade::Fire; nade::FIRES],
+    pub fire_at: i64,
     pub paths: ways::Paths,
     /// How many woke when the game began.
     pub woke: u8,
@@ -1283,6 +1289,8 @@ impl State {
             harm: [[0; SLOTS]; SLOTS],
             storm: storm::Storm::NONE,
             storm_at: NEVER,
+            fires: [nade::Fire::NONE; nade::FIRES],
+            fire_at: NEVER,
             paths: ways::Paths::new(),
             woke: 0,
             match_due: i64::MIN / 4,
@@ -1857,6 +1865,8 @@ impl State {
         self.zone_at = NEVER;
         self.nades = [nade::Nade::NONE; nade::NADES];
         self.clouds = [nade::Cloud::NONE; nade::CLOUDS];
+        self.fires = [nade::Fire::NONE; nade::FIRES];
+        self.fire_at = NEVER;
         self.drops = [drops::Drop::NONE; drops::DROPS];
         self.harm = [[0; SLOTS]; SLOTS];
         self.storm_at = NEVER;
@@ -2331,6 +2341,9 @@ impl State {
         if self.phase == Phase::Play && now >= self.storm_at {
             self.storm_beat();
         }
+        if now >= self.fire_at {
+            self.fire_beat();
+        }
 
         self.settle();
 
@@ -2426,6 +2439,9 @@ impl State {
         }
         if play && self.zone_at != NEVER {
             next = next.min(soonest(self.zone_at));
+        }
+        if self.fire_at != NEVER {
+            next = next.min(soonest(self.fire_at));
         }
         for n in self.nades.iter().filter(|n| n.kind != nade::FREE) {
             next = next.min(soonest(n.step_at.min(n.fuse)));
@@ -2887,7 +2903,9 @@ impl State {
             0 => f.primary != NONE,
             1 => f.secondary != NONE,
             2 => true,
-            3..=5 => f.nades[usize::from(slot - nade::SLOT)] > 0,
+            s if (nade::SLOT..nade::SLOT + nade::KINDS as u8).contains(&s) => {
+                f.nades[usize::from(s - nade::SLOT)] > 0
+            }
             _ => false,
         };
         if !f.alive || !has || f.hand == slot {

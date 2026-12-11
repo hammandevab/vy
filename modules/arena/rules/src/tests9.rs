@@ -239,7 +239,14 @@ fn bots_throw_every_kind_of_grenade() {
         }
     }
     assert!(rounds >= 30);
-    assert!(thrown.iter().all(|&n| n > 0), "every kind: {thrown:?}");
+    // Every kind they buy: napalm they do not (Arena 14: it is the
+    // players', and a bot that bought it would change every match the
+    // tests know).
+    assert!(
+        thrown[..usize::from(nade::FIRE)].iter().all(|&n| n > 0),
+        "every kind: {thrown:?}"
+    );
+    assert_eq!(thrown[usize::from(nade::FIRE)], 0);
     let all: u32 = thrown.iter().sum();
     assert!(all >= rounds, "{all} grenades in {rounds} rounds");
 }

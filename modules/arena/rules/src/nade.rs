@@ -1,4 +1,5 @@
-//! Grenades: one that bursts, one that blinds and one that smokes.
+//! Grenades: one that bursts, one that blinds, one that smokes, and one
+//! that bursts into a fire on the floor (napalm, Arena 14).
 //!
 //! A grenade is thrown from the eye the way its thrower looks. It flies
 //! in beats of 20 ms, falls, and bounces off the floor, the solids and
@@ -20,6 +21,9 @@ pub use crate::weapons::nade::*;
 pub const NADES: usize = 12;
 /// The most clouds of smoke at once; one more takes the oldest's place.
 pub const CLOUDS: usize = 6;
+/// The most fires at once; one more takes the place of the one that
+/// ends first.
+pub const FIRES: usize = 4;
 /// `Nade::kind` of a place with no grenade in it.
 pub const FREE: u8 = 255;
 const NEVER: i64 = i64::MAX;
@@ -103,6 +107,74 @@ impl Nade {
         step_at: NEVER,
         fuse: NEVER,
     };
+}
+
+/// A fire of napalm: from where it went off it spreads on the floor to
+/// [`FIRE_R`] in [`FIRE_GROW`] ms, and burns until `until`; it harms those
+/// in it every [`FIRE_BEAT`] ms by [`FIRE_HARM`], through any vest. Who
+/// threw it, and for which team (a part of it to the thrower's own, as a
+/// bursting one).
+pub const FIRE_R: i32 = 3 * M;
+pub const FIRE_FIRST_R: i32 = M;
+pub const FIRE_GROW: i64 = 700;
+pub const FIRE_MS: i64 = 7_000;
+pub const FIRE_BEAT: i64 = 250;
+pub const FIRE_HARM: u8 = 6;
+/// It reaches this far above its floor, and a little below (a step).
+pub const FIRE_HIGH: i32 = 3 * M / 2;
+pub const FIRE_LOW: i32 = M / 2;
+/// The burst as it goes off: within this reach, at most this much, the
+/// way a bursting grenade's falls off (`bursts`), through any vest.
+pub const FIRE_BURST_REACH: i32 = 7 * M / 2;
+pub const FIRE_BURST_MOST: i64 = 35;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fire {
+    /// On the floor where it went off.
+    pub p: (i32, i32, i32),
+    pub t0: i64,
+    pub until: i64,
+    pub by: u8,
+    pub team: u8,
+}
+
+impl Fire {
+    pub const NONE: Fire = Fire {
+        p: (0, 0, 0),
+        t0: 0,
+        until: 0,
+        by: 0,
+        team: 0,
+    };
+
+    /// How far it reaches at `t`: nothing before it began or after it
+    /// ended.
+    pub fn r(&self, t: i64) -> i32 {
+        if t < self.t0 || t >= self.until {
+            return 0;
+        }
+        let grown = (t - self.t0).min(FIRE_GROW);
+        FIRE_FIRST_R + ((i64::from(FIRE_R - FIRE_FIRST_R) * grown) / FIRE_GROW) as i32
+    }
+
+    /// Whether a figure that stands at `p` with its feet at `z` is in it
+    /// at `t`.
+    pub fn burns(&self, t: i64, p: (i32, i32), z: i32) -> bool {
+        let r = i64::from(self.r(t));
+        let (dx, dy) = (i64::from(p.0 - self.p.0), i64::from(p.1 - self.p.1));
+        r > 0 && dx * dx + dy * dy < r * r && z >= self.p.2 - FIRE_LOW && z <= self.p.2 + FIRE_HIGH
+    }
+}
+
+/// What the burst of a fire grenade does to one `far` from it: harm only,
+/// through any vest.
+pub fn flares(far: i64) -> u8 {
+    let reach = i64::from(FIRE_BURST_REACH);
+    if far >= reach {
+        return 0;
+    }
+    let left = reach - far;
+    (FIRE_BURST_MOST * left * left / (reach * reach)) as u8
 }
 
 /// A cloud of smoke about `p`, from `t0` until `until`.
@@ -509,6 +581,35 @@ impl State {
                     }
                 }
             }
+            FIRE => {
+                // It burns where it went off, on what is under it.
+                let floor = (n.p.2 - R).max(0);
+                let k = (0..FIRES).min_by_key(|&k| self.fires[k].until).unwrap_or(0);
+                self.fires[k] = Fire {
+                    p: (n.p.0, n.p.1, floor),
+                    t0: now,
+                    until: now + FIRE_MS,
+                    by: n.by,
+                    team: n.team,
+                };
+                self.fire_at = self.fire_at.min(now + FIRE_BEAT);
+                if self.may_fight() {
+                    let by = usize::from(n.by);
+                    for j in 0..SLOTS {
+                        let g = self.fig[j];
+                        if !g.present || !g.alive {
+                            continue;
+                        }
+                        let body = g.body(now);
+                        let chest = shot::chest_of(&body);
+                        if !shot::clear(&ground, o, chest) {
+                            continue;
+                        }
+                        let harm = flares(apart(o, chest));
+                        self.burn(by, n.team, j, harm, chest);
+                    }
+                }
+            }
             _ => {
                 // The place of a cloud that is over, or the oldest's.
                 let k = (0..CLOUDS)
@@ -519,6 +620,75 @@ impl State {
                     t0: now,
                     until: now + CLOUD_MS,
                 };
+            }
+        }
+    }
+
+    /// The fires harm those in them, and are looked at again in a beat
+    /// while one burns. Between rounds, and before one, they harm nobody.
+    pub(crate) fn fire_beat(&mut self) {
+        let now = self.t;
+        let fight = self.may_fight();
+        for k in 0..FIRES {
+            let fire = self.fires[k];
+            if fire.until <= now || !fight {
+                continue;
+            }
+            for j in 0..SLOTS {
+                let g = self.fig[j];
+                if !g.present || !g.alive {
+                    continue;
+                }
+                let body = g.body(now);
+                if fire.burns(now, body.p, body.z) {
+                    let chest = shot::chest_of(&body);
+                    self.burn(usize::from(fire.by), fire.team, j, FIRE_HARM, chest);
+                }
+            }
+        }
+        self.fire_at = if self.fires.iter().any(|f| f.until > now) {
+            now + FIRE_BEAT
+        } else {
+            NEVER
+        };
+    }
+
+    /// Figure `j` is burnt by `harm` from a fire of `by`'s (of `team`):
+    /// a part of it when `by` is of its own team and not itself, as a
+    /// bursting grenade's; through any vest.
+    fn burn(&mut self, by: usize, team: u8, j: usize, harm: u8, at: V) {
+        let g = self.fig[j];
+        let own = !self.alone() && g.team == team && j != by;
+        let harm = if own {
+            crate::team_harm(harm, crate::TEAM_HARM_NADE)
+        } else {
+            harm
+        };
+        if harm == 0 {
+            return;
+        }
+        // Its thrower may have left, and someone else have the place:
+        // then it is nobody's.
+        let from = if by < SLOTS && self.fig[by].present && self.fig[by].team == team {
+            by
+        } else {
+            j
+        };
+        let taken = harm.min(g.hp);
+        self.dealt_by_nade(from, j, u16::from(taken));
+        self.happened(
+            hap::HIT,
+            from as u8,
+            j as u8,
+            taken,
+            (at.0 as i32, at.1 as i32, at.2 as i32),
+        );
+        if harm >= g.hp {
+            self.put_out(j, from, AS_WEAPON, 0);
+        } else {
+            self.fig[j].hp = g.hp - harm;
+            if !own && from != j {
+                bot::hurt(self, j, from);
             }
         }
     }
