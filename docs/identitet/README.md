@@ -12,14 +12,15 @@ borta står i `docs/reviews/hotanalys-identitet.md`.
 | Steg | Vad | Läge |
 | --- | --- | --- |
 | 1 | Konton, nycklar och ID-tjänsten på servern (`crates/vy-id`, `/_vy/id/` i `vy-serve`, `vy-cli id`) | **byggt** |
-| 2 | Att en sida får fråga vem du är (ABI 1.4, SPEC bilaga G): importen, SDK:t, manifestet, den huvudlösa klienten och referenssidan `modules/intyg` | **byggt, under arbete** (bilagan är inte fryst) |
-| 2 | Inloggningen i klienten med fönster, och frågan till dig i klientens egen yta | **byggt, under arbete** |
+| 2 | Att en sida får fråga vem du är (ABI 1.4, SPEC bilaga G): importen, SDK:t, manifestet, den huvudlösa klienten och referenssidan `modules/intyg` | **byggt, fryst** (släpps med v0.7.0) |
+| 2 | Inloggningen i klienten med fönster, och frågan till dig i klientens egen yta | **byggt** |
 | 2 | Att en sidas server prövar intyget, och att Arena vet vem en spelare är | nästa |
 | 3 | Säkrare inloggning än lösenord, till exempel BankID, och att godkänna en åtgärd i klientens egen ruta | senare |
 
 Steg 1 ändrar ingenting i klienten eller ABI:t. Steg 2 gör det, och är delat i två: först det en
 sida ser (`id_sign`, byggt och prövat utan fönster), sedan det du ser (inloggningen och frågan).
-Ingen klient släpps med ABI 1.4 förrän ägaren säger ja till att frysa bilaga G.
+Ägaren sade ja till att frysa bilaga G den 10 december (`docs/notes/frysning-1.4.md`); den första
+klient som släpps med den är v0.7.0.
 
 ## I klienten
 

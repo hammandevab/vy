@@ -1,11 +1,10 @@
 # Vy ABI 1.4 – tillägg till 1.3
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.4`; testet \
-`spec_g_1_1_abi_1_4_listing` i `vy-cli` fallerar när filen avviker från \
+`spec_g_1_2_abi_1_4_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
 konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.3.md` gäller oförändrat; det \
-här är det 1.4 lägger till. ABI 1.4 är under arbete: listningen följer `vy-abi` tills \
-bilagan fryses (SPEC-G.1.2), och ingen klient släpps med den före det. Normativ text \
-står i `SPEC.md` bilaga G; detta är registret.
+här är det 1.4 lägger till. ABI 1.4 är fryst sedan v0.7.0 (SPEC-G.1.2). Normativ \
+text står i `SPEC.md` bilaga G; detta är registret.
 
 - ABI-version: 1.4 (`abi_version()` returnerar 104; `vy_init` får `abi_minor` 4).
 

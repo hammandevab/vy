@@ -282,7 +282,7 @@ Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft muse
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
 spelaren märkte det inte stängs under fingrarna.
 
-### Identitet (ABI 1.4, under arbete)
+### Identitet (ABI 1.4)
 
 En sida kan be klienten intyga vem användaren är (SPEC bilaga G). Användaren har sin identitet i
 klienten; sidan får aldrig nyckeln eller lösenordet, bara ett intyg som gäller för just den sajten
@@ -347,7 +347,8 @@ godkänt det som står i frågan: använd det för att veta vem som är där, in
 `modules/intyg` är en hel sida som frågar och visar svaret, och i tester ställs teststödet in med
 `mock::with(|h| h.caps.identity = true)`.
 
-ABI 1.4 är under arbete: ingen släppt klient har den (`docs/identitet/README.md`).
+ABI 1.4 är fryst och finns i klienten från v0.7.0 (`docs/identitet/README.md`). Manifestet ska ha
+`"abi": "1.4"`; en äldre klient visar sidans reserv i stället (SPEC-4.3.3).
 
 ## 5. Determinism
 
