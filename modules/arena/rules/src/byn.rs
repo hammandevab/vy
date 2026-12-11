@@ -103,10 +103,12 @@ const fn max(a: i32, b: i32) -> i32 {
 type Gap = (i32, i32, i32, i32);
 
 /// A doorway 1.6 metres wide and 2.2 high, about the middle; a window
-/// 1.2 metres wide from 0.9 to 2.1 metres up, from `a` along the wall.
+/// 1.2 metres wide from 0.9 to 2.2 metres up, from `a` along the wall:
+/// 1.3 metres, room for a figure that ducks ([`crate::geo::DUCK`]), so
+/// that a jump that ducks goes through it.
 const DOOR: Gap = (-8, 8, 0, 44);
 const fn window(a: i32, base: i32) -> Gap {
-    (a, a + 12, base + 18, base + 42)
+    (a, a + 12, base + 18, base + 44)
 }
 
 /// A window high in the wall of a barn, 1.5 metres wide, from 3.5 to 4.5

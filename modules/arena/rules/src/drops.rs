@@ -204,7 +204,7 @@ impl State {
     pub(crate) fn drop_held(&mut self, i: usize) {
         let now = self.t;
         let f = self.fig[i];
-        if !f.alive || !matches!(self.phase, Phase::Freeze | Phase::Play) || f.hand > 1 {
+        if !f.alive || !(self.phase == Phase::Freeze || self.may_fight()) || f.hand > 1 {
             return;
         }
         let slot = usize::from(f.hand);
@@ -249,7 +249,7 @@ impl State {
     pub fn pick(&mut self, i: usize, id: u16) {
         let now = self.t;
         let f = self.fig[i];
-        if !f.alive || !matches!(self.phase, Phase::Freeze | Phase::Play) || id == 0 {
+        if !f.alive || !(self.phase == Phase::Freeze || self.may_fight()) || id == 0 {
             return;
         }
         let Some(k) = self.drops.iter().position(|d| d.lies() && d.id == id) else {
