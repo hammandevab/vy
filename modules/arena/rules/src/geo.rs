@@ -170,6 +170,44 @@ fn inside(a: P, s: P, w: &Solid, margin: i32) -> (i64, i64) {
     )
 }
 
+/// The heights of the feet at which [`Ground::clear`] may say otherwise
+/// of `w` for a body `h` tall: where `w` comes to be under the feet within
+/// a step, well over them, over the head, and under the feet at all.
+fn turning(w: &Solid, h: i32) -> [i32; 4] {
+    [w.z1 - STEP, w.z1 - 2 * STEP, w.z0 - h, w.z1]
+}
+
+/// The first step `k >= 2` at which feet at `z + (k - 1)·vz` before it
+/// have come within a unit of the height `c` or past it; never for feet
+/// that go the other way or stay.
+fn crosses(c: i32, z: i32, vz: i32) -> i64 {
+    let (gap, vz) = (i64::from(c) - i64::from(z), i64::from(vz));
+    if vz == 0 || (gap.abs() > 1 && (gap > 0) != (vz > 0)) {
+        NEVER
+    } else if gap.abs() <= 1 {
+        2
+    } else {
+        1 + div_ceil(gap.abs() - 1, vz.abs())
+    }
+}
+
+/// The first step `k >= 2` at which a place on a line is in the range of
+/// steps `r` where it was not at step 1, or out of it where it was.
+fn edge_of(r: (i64, i64)) -> i64 {
+    let (lo, hi) = r;
+    if lo > hi || hi < 1 {
+        NEVER
+    } else if lo <= 1 {
+        if hi == NEVER {
+            NEVER
+        } else {
+            hi + 1
+        }
+    } else {
+        lo
+    }
+}
+
 /// How a figure takes its next step on the floor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -1493,6 +1531,14 @@ impl<'a> Ground<'a> {
                     plain = plain.min(self.none(few, &l, 2, Kind::On, h));
                 }
                 open = open.max(plain);
+                // Or, reckoned exactly, while nothing about the way
+                // changes at all: a step up the body does not fit on (a
+                // sill under a lintel, a stair under the floor above) is
+                // no opening, and was taken for one each millisecond
+                // (granskning 0072, fynd 1 and 3).
+                if open < first {
+                    open = open.max(self.changes(few, &l, b.z, vz, h));
+                }
             }
             first = first.min(open);
         };
@@ -1537,21 +1583,38 @@ impl<'a> Ground<'a> {
     /// (`z1 - 2·STEP`), over the head (`z0 - h`), and whether the feet
     /// are above what is under them (`z1`).
     fn turns(&self, q: P, z: i32, vz: i32, h: i32) -> i64 {
-        let reach = |c: i32| {
-            let (gap, vz) = (i64::from(c) - i64::from(z), i64::from(vz));
-            if gap.abs() <= 1 {
-                2
-            } else if vz == 0 || (gap > 0) != (vz > 0) {
-                NEVER
-            } else {
-                1 + div_ceil(gap.abs() - 1, vz.abs())
-            }
-        };
+        // A body that neither rises nor falls stays where it is: nothing
+        // changes, even with its feet at one of those heights (its head
+        // against a roof until the next beat, granskning 0072, fynd 2).
+        if vz == 0 {
+            return NEVER;
+        }
         let mut first = NEVER;
         for w in self.near_point(q) {
             if over(q, w) {
-                for c in [w.z1 - STEP, w.z1 - 2 * STEP, w.z0 - h, w.z1] {
-                    first = first.min(reach(c));
+                for c in turning(w, h) {
+                    first = first.min(crosses(c, z, vz));
+                }
+            }
+        }
+        first
+    }
+
+    /// The first step `k >= 2` of a line at which [`Ground::clear`] may
+    /// say otherwise of the place `a + k·s` than of `a + s`, for a body
+    /// `h` tall whose feet are at `z + (k - 1)·vz` before the step: where
+    /// the place comes onto or off the floor's area or a solid, grown by
+    /// half a figure, or the feet come to a height at which a solid over
+    /// it changes what it is to them ([`Ground::turns`]). What `clear`
+    /// asks of each solid changes only there.
+    fn changes(&self, few: Few<'_>, l: &Line, z: i32, vz: i32, h: i32) -> i64 {
+        let mut first = edge_of(self.on_floor(l.a, l.s, FIGURE));
+        for w in self.among(few) {
+            let across = inside(l.a, l.s, w, FIGURE);
+            first = first.min(edge_of(across));
+            if across.0 <= 1 && 1 <= across.1 && vz != 0 {
+                for c in turning(w, h) {
+                    first = first.min(crosses(c, z, vz));
                 }
             }
         }

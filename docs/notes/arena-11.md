@@ -90,3 +90,44 @@ intygets fall. Det stannar nu där nästa sidas block börjar. Ögonblicken har 
   ritar bågen bara i koden.
 - Hopp ut genom fönster på övervåningen: det går (ett fall på 3,9 m), och reglerna har ingen
   fallskada.
+
+## Efter granskningen
+
+Granskningen (`docs/reviews/0072-arena-11.md`) hade ett fynd som måste rättas före merge, två som
+borde, ett som var ägarens beslut och ett litet. Alla är rättade och granskarens tester är gröna
+och inte längre ignorerade.
+
+- **Fynd 1 och 3, glidningen.** En figur som glider längs en vägg (snett mot ett fönster i ett
+  hopp, snett uppför en trappa under golvet ovanför) räknades en millisekund i taget: ett
+  trappsteg den inte får plats på togs för en öppning. Rättning: en run som glider slutar nu
+  först där något om vägen den inte tog ändras alls, räknat exakt (`Ground::changes`): där
+  platsen kommer in på eller lämnar golvet eller en kropp, eller där fötterna når en höjd där en
+  kropp över platsen blir något annat för dem. Samma räkning som `Ground::turns` för en figur som
+  står still. Egenskapstesterna att en run är exakt stegen är gröna, också granskarens.
+- **Fynd 2, taket.** En figur vars huvud slagit i ett tak står i luften utan fart till nästa takt:
+  `Ground::turns` svarar nu "aldrig" när farten är noll.
+- **Fynd 4, ägarens beslut, som jag fattade.** En spränggranat efter rundan skadar nu som ett skott
+  då slår ut. Förut smällde den utan att skada (granskning 0052, fynd 9, för att vinnaren inte
+  skulle börja nästa runda utan vapen), men nu går det att skjuta efter rundan, och en granat som
+  går åt utan att göra något är värre. `a_grenade_that_goes_off_after_the_round_harms_nobody`
+  heter nu `..._harms_as_a_shot_does`. Ägaren kan vända på det.
+- **Fynd 5.** Sidan skjuter inte efter rundans sekunder enligt sin egen räkning av rummets klocka
+  (`Client::may_fight`), och inte bara när rummet sagt att de är över.
+- **Smått.** Kommentaren till granskning 0055:s test stämmer med testet. Mitt test av frysningen
+  heter `nobody_fires_in_a_freeze` och säger vilken frysning det prövar; granskarens prövar den
+  efter en runda. Mätarens test prövar att spåret släpps varje gång.
+
+Längre runs ändrar hur figurer möter varandra (rummet räknar en annans väg ur dess runs), och
+därmed hur en match går. Två saker följer av det:
+
+- Konformansfallet `ringen` har ett nytt svar från rummet (frö 1 efter 86 s); bilden är densamma.
+- Granskning 0066:s test av musiken räknade med att pausens stycke begärs "då och då" med svar
+  var 1,3 s. I sist kvar avgörs rundan där vid ett svar, så varje paus börjar lika långt från
+  svaren; med de nya runs kom ingen av nio inom 0,8 s. Att stycket begärs när svaret kommer i tid
+  prövas fortfarande vid varje svar; antalet prövas bara med svar var 60 ms.
+
+**Rummets arbete.** CI föll också på att Byns ikapphämtning (tio sekunder på en gång) kostade
+33,9 M bränsle i testets rum, mot gränsen en tredjedel av 100 M. Över tolv rum kostade den 26–37 M
+redan före Arena 11; testet hade tur med sitt. Med de exakta glidningarna kostar den 27–34 M.
+Testet prövar nu fyra rum, vart och ett under hälften (33,9, 30,4, 31,0 och 31,8 M), och det
+öppna rummet som förut under en tredjedel (31,9 M).
