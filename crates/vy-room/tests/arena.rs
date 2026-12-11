@@ -183,6 +183,19 @@ fn the_module_and_the_rules_give_the_same_bytes_alone_on_byn() {
     }));
 }
 
+/// The same on Bruket, the other map of the last one standing: its hall
+/// with a catwalk, its railway and its rows of cottages.
+#[test]
+fn the_module_and_the_rules_give_the_same_bytes_alone_on_bruket() {
+    same_bytes(Some(Setup {
+        mode: mode::LAST,
+        map: arena_rules::maps::for_game(mode::LAST).last().unwrap(),
+        bots: 2,
+        fill: true,
+        takeover: false,
+    }));
+}
+
 /// Five minutes of two players and eight bots, asked every few ms through
 /// the server and the built module, and the same calls made on the rules
 /// here: every answer is the same bytes. (Four until Arena 5: a zone
@@ -430,7 +443,9 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
 /// over twelve rooms it cost 26 to 37 million fuel before Arena 11, half
 /// of them over a third of what a call may cost, and 27 to 34 after (its
 /// windows let a ducked figure through, and a figure sliding along a wall
-/// is reckoned in long runs). Here the room of the first seed and three
+/// is reckoned in long runs). With the church, the shed and the stalls of
+/// Arena 13 it was 28 to 36 million over twelve rooms, and 42 in the room
+/// of the seed from 9000 here. Here the room of the first seed and three
 /// more, under half of it. (Written for one room under a third, which the
 /// first seed was before Arena 11: 26.9 million, and 33.9 after.)
 #[test]
@@ -448,6 +463,31 @@ fn the_longest_a_page_can_stay_away_from_byn_is_caught_up_well_within_a_call_s_b
         let (spent, when) = caught_up_with(random, limits.idle_ms, limits, 60, Some(setup));
         println!(
             "{} ms at once on Byn, chance from {start}: at most {spent} fuel, at {when} ms",
+            limits.idle_ms
+        );
+        assert!(spent < limits.fuel / 2, "{spent} of {}", limits.fuel);
+    }
+}
+
+/// The same on Bruket, in four rooms too: 22 to 29 million fuel over
+/// twelve rooms, 26 to 28 in these four, when it came.
+#[test]
+fn the_longest_a_page_can_stay_away_from_bruket_is_caught_up_well_within_a_call_s_budget() {
+    let limits = Limits::default();
+    let bruket = arena_rules::maps::for_game(mode::LAST).last().unwrap();
+    assert_eq!(arena_rules::maps::MAPS[usize::from(bruket)].name, "Bruket");
+    let setup = Setup {
+        mode: mode::LAST,
+        map: bruket,
+        bots: 2,
+        fill: true,
+        takeover: false,
+    };
+    for start in [0, 2_000, 8_000, 9_000] {
+        let random = counting_from(start);
+        let (spent, when) = caught_up_with(random, limits.idle_ms, limits, 60, Some(setup));
+        println!(
+            "{} ms at once on Bruket, chance from {start}: at most {spent} fuel, at {when} ms",
             limits.idle_ms
         );
         assert!(spent < limits.fuel / 2, "{spent} of {}", limits.fuel);

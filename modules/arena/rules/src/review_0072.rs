@@ -615,7 +615,8 @@ fn ground_windows() -> Vec<Window> {
         .collect()
 }
 
-/// Every window of Byn (104: 52 on ground floors, 52 above), from either
+/// Every window of Byn (132 since Arena 13's house and three cottages;
+/// 104 when it was written), from either
 /// side where a figure can stand at it on the floor and run straight at it
 /// unhindered: a jump from half a metre or a metre off, ducking at the
 /// jump, 60 or 150 ms after it, or ducked from the start, goes through,
@@ -627,7 +628,7 @@ fn ground_windows() -> Vec<Window> {
 fn review_0072_every_window_of_byn_is_jumped_through_ducking_from_either_side() {
     let (_, g) = byn();
     let all = windows_of_byn();
-    assert_eq!(all.len(), 104);
+    assert_eq!(all.len(), 132);
     assert!(all
         .iter()
         .all(|w| w.lintel - w.sill == 13 * M / 10 && w.lintel - w.sill > DUCK));

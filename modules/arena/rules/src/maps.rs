@@ -926,7 +926,7 @@ const LAST_ONLY: u8 = 1 << crate::mode::LAST;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 7] = [
+pub const MAPS: [Map; 8] = [
     Map {
         name: "Hamnen",
         hx: 280 * T,
@@ -1095,6 +1095,25 @@ pub const MAPS: [Map; 7] = [
         games: LAST_ONLY,
         wake: &crate::byn::BYN_WAKE,
         loot: crate::byn::BYN.loot(),
+    },
+    Map {
+        name: "Bruket",
+        hx: crate::byn::HALF * T,
+        hy: crate::byn::HALF * T,
+        solids: crate::bruket::BRUKET.solids(),
+        index: &crate::bruket::BRUKET_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &crate::bruket::BRUKET_FINE,
+        spawns: [(0, 0); 5],
+        spawn_z: 0,
+        facing: 0,
+        buy: (0, 0, 0, 0),
+        spots: &[],
+        zones: [(0, 0); 2],
+        theme: 7,
+        games: LAST_ONLY,
+        wake: &crate::bruket::BRUKET_WAKE,
+        loot: crate::bruket::BRUKET.loot(),
     },
 ];
 

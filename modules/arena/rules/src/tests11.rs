@@ -208,7 +208,7 @@ fn a_round_won_leaves_its_seconds_to_fire_strike_take_up_and_drop() {
     let dropped = s
         .drops
         .iter()
-        .find(|d| d.lies() && d.weapon == weapons::PISTOL);
+        .find(|d| d.lies() && d.weapon == weapons::PISTOL && usize::from(d.by) == me);
     let id = dropped.expect("the pistol on the ground").id;
     assert_eq!(s.fig[me].secondary, weapons::NONE);
     input(&mut s, &|seq, _| Input::Pick { seq, id });

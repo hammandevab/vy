@@ -23,6 +23,7 @@
 #![cfg_attr(not(test), no_std)]
 
 mod bot;
+pub mod bruket;
 pub mod byn;
 pub mod drops;
 pub mod geo;
@@ -33,6 +34,7 @@ pub mod shot;
 pub mod storm;
 pub mod trig;
 pub mod ways;
+mod ways_bruket;
 mod ways_byn;
 pub mod weapons;
 pub mod wire;

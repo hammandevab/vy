@@ -84,8 +84,9 @@ pub fn loot(chance: u64, good: bool) -> (u8, u8, u8) {
     }
 }
 
-/// The most weapons that lie at once.
-pub const DROPS: usize = 48;
+/// The most weapons that lie at once. (64 since Byn's church, house,
+/// cottages and shed of Arena 13 have their own; 48 before.)
+pub const DROPS: usize = 64;
 /// How near a figure's middle must be to a weapon to take it, along the
 /// floor and up or down. Its page asks a little later than it stood
 /// there, so this is somewhat more than a figure's own size.

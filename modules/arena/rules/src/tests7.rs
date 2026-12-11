@@ -11,6 +11,14 @@ use crate::weapons::{gear, NONE};
 use crate::*;
 
 /// The map of the game.
+/// The maps of the game where the last one standing wins: Byn and
+/// Bruket.
+fn last_maps() -> Vec<(u8, &'static maps::Map)> {
+    let ks: Vec<u8> = maps::for_game(mode::LAST).collect();
+    assert_eq!(ks.len(), 2);
+    ks.into_iter().map(|k| (k, maps::get(k))).collect()
+}
+
 fn byn() -> (u8, &'static maps::Map) {
     let k = maps::MAPS
         .iter()
@@ -43,36 +51,49 @@ fn room(seed: u64) -> (State, usize) {
     (s, me)
 }
 
-/// The ways kept with Byn are what its ground says: the places, and the
-/// ways between them, worked out again as `examples/ways.rs` does.
+/// The ways kept with Byn and with Bruket are what their grounds say:
+/// the places, and the ways between them, worked out again as
+/// `examples/ways.rs` does.
 #[test]
 fn the_ways_of_byn_are_what_its_ground_says() {
-    let (k, map) = byn();
-    let kept = ways::of(k);
-    let ground = map.ground();
-    let at: Vec<Spot> = ways::places(&ground, byn::BYN.marks(), map.hx).collect();
-    assert_eq!(kept.at, &at[..], "the places");
-    for k in 0..at.len() {
-        let to: Vec<u16> = ways::ways_from(&ground, &at, k).collect();
-        assert_eq!(kept.from(k), &to[..], "the ways from place {k}");
-        for &j in &to {
-            assert!(kept.into(usize::from(j)).contains(&(k as u16)));
+    for (k, map) in last_maps() {
+        let kept = ways::of(k);
+        let ground = map.ground();
+        let marks = byn::free_of(map.name).unwrap().marks();
+        let at: Vec<Spot> = ways::places(&ground, marks, map.hx).collect();
+        assert_eq!(kept.at, &at[..], "{}: the places", map.name);
+        for k in 0..at.len() {
+            let to: Vec<u16> = ways::ways_from(&ground, &at, k).collect();
+            assert_eq!(
+                kept.from(k),
+                &to[..],
+                "{}: the ways from place {k}",
+                map.name
+            );
+            for &j in &to {
+                assert!(kept.into(usize::from(j)).contains(&(k as u16)));
+            }
         }
+        assert!(ways::lengths_hold(kept));
     }
     assert!(ways::of(0).is_empty());
-    assert!(ways::lengths_hold(kept));
 }
 
 /// From every place of Byn's ways a walk leads to every other: its
 /// houses, the floors of the tower and the barn's loft are all reached
-/// and all left.
+/// and all left. The same on Bruket.
 #[test]
 fn every_place_of_byn_leads_to_every_other() {
-    let (k, _) = byn();
+    for (k, map) in last_maps() {
+        every_place_leads_to_every_other(k, map.name);
+    }
+}
+
+fn every_place_leads_to_every_other(k: u8, name: &str) {
     let w = ways::of(k);
     let n = w.len();
     let start = w.nearest((0, 0), 0).unwrap();
-    for (name, step) in [("to", true), ("from", false)] {
+    for step in [true, false] {
         let mut seen = vec![false; n];
         let mut todo = vec![start];
         seen[start] = true;
@@ -89,11 +110,12 @@ fn every_place_of_byn_leads_to_every_other() {
         let missed: Vec<usize> = (0..n).filter(|&k| !seen[k]).collect();
         assert!(
             missed.is_empty(),
-            "places a walk does not lead {name}: {missed:?}"
+            "{name}: places a walk does not lead {}: {missed:?}",
+            if step { "to" } else { "from" }
         );
     }
     // Places on every floor: the tower's lookout nine metres up.
-    assert!(w.at.iter().any(|s| s.2 == 9 * M));
+    assert!(w.at.iter().any(|s| s.2 == 9 * M), "{name}");
 }
 
 /// The whole square root is the root rounded down, for small numbers,
@@ -461,7 +483,12 @@ fn a_grenade_through_the_index_flies_as_asking_every_solid_had_it() {
 /// and reach them, by a place of the ways near it.
 #[test]
 fn byn_has_room_to_wake_and_its_weapons_can_be_reached() {
-    let (k, map) = byn();
+    for (k, map) in last_maps() {
+        room_to_wake_and_weapons_reached(k, map);
+    }
+}
+
+fn room_to_wake_and_weapons_reached(k: u8, map: &maps::Map) {
     let ground = map.ground();
     let w = ways::of(k);
     assert!(map.wake.len() >= SLOTS, "a place to wake for each");
@@ -744,11 +771,14 @@ fn everyone_is_a_foe() {
 }
 
 /// Bots alone on Byn find weapons, keep in the ring and fight it out: the
-/// games end with one standing within the ring's time.
+/// games end with one standing within the ring's time. The same on
+/// Bruket.
 #[test]
 fn bots_play_byn_to_its_end() {
-    let (k, _) = byn();
-    for seed in 0..3u64 {
+    for (k, seed) in last_maps()
+        .into_iter()
+        .flat_map(|(k, _)| (0..3u64).map(move |seed| (k, seed)))
+    {
         let mut s = State::new();
         s.open(seed);
         let a = s
