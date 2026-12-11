@@ -164,7 +164,8 @@ pub fn of_how(how: i32) -> impl Iterator<Item = Mark> {
 
 /// A grenade of kind `kind` (`nade`) standing in `r`: the bursting one
 /// round and dark green with its lever, the blinding one a pale can, the
-/// smoking one a grey-green can with a band.
+/// smoking one a grey-green can with a band, the napalm a squat red can
+/// with a yellow band between black ones.
 pub fn nade(f: &mut Frame, r: Rect, kind: u8) -> Result<(), VyError> {
     let (cx, w, h) = (r.x + r.w / 2.0, r.w.min(r.h * 0.7), r.h);
     let edge = Color::rgb(0x1A, 0x1C, 0x1E);
@@ -187,6 +188,26 @@ pub fn nade(f: &mut Frame, r: Rect, kind: u8) -> Result<(), VyError> {
         circle(&mut p, cx, top + (h - (top - r.y)) / 2.0, w * 0.42);
         f.path(&p, body, 0.0)?;
         f.path(&p, edge, 1.0)?;
+    } else if kind == 3 {
+        let can = Rect::new(
+            cx - w * 0.42,
+            top + h * 0.1,
+            w * 0.84,
+            r.y + h - top - h * 0.1,
+        );
+        f.rect(can, 2.0, Color::rgb(0x96, 0x28, 0x1E))?;
+        for (y, col) in [
+            (0.22, Color::rgb(0x1A, 0x18, 0x18)),
+            (0.34, Color::rgb(0xD6, 0xAA, 0x28)),
+            (0.46, Color::rgb(0x1A, 0x18, 0x18)),
+        ] {
+            f.rect(
+                Rect::new(can.x, can.y + can.h * y, can.w, can.h * 0.12),
+                0.0,
+                col,
+            )?;
+        }
+        f.rect(can, 2.0, Color::rgba(0, 0, 0, 0))?;
     } else {
         let body = if kind == 1 {
             Color::rgb(0xC8, 0xCA, 0xC6)

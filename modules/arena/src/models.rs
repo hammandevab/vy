@@ -2302,6 +2302,34 @@ pub fn grenade(kind: u8) -> Model {
             }
             0.094
         }
+        3 => {
+            // Napalm: a squat red can with two black bands and a yellow
+            // one between, and a wide cap.
+            let red: Rgb = [150, 40, 30];
+            let black: Rgb = [26, 24, 24];
+            let yellow: Rgb = [214, 170, 40];
+            loft(
+                &mut m,
+                &[
+                    ring(0.0, 0.0, 0.0, red),
+                    ring(0.0, 0.03, 0.03, red),
+                    ring(0.018, 0.03, 0.03, red),
+                    ring(0.018, 0.0306, 0.0306, black),
+                    ring(0.028, 0.0306, 0.0306, black),
+                    ring(0.028, 0.0306, 0.0306, yellow),
+                    ring(0.04, 0.0306, 0.0306, yellow),
+                    ring(0.04, 0.0306, 0.0306, black),
+                    ring(0.05, 0.0306, 0.0306, black),
+                    ring(0.05, 0.03, 0.03, red),
+                    ring(0.082, 0.03, 0.03, red),
+                    ring(0.088, 0.022, 0.022, red),
+                    ring(0.088, 0.0, 0.0, red),
+                ],
+                12,
+                1,
+            );
+            0.088
+        }
         _ => {
             // A taller can, dark, with a white band and holes on top.
             let can: Rgb = [58, 66, 62];
@@ -2370,6 +2398,71 @@ pub fn grenade(kind: u8) -> Model {
 
 /// A cube of side 1 about its middle, painted pale: tracers, puffs and
 /// marks are made of it.
+/// A tongue of fire, a metre high and a metre wide at its foot, in three
+/// planes through its middle a third of a turn apart, so that it is seen
+/// from any side: blue at the foot, orange in its body and red at the
+/// tip, and brighter, yellow, along its middle than at its edges. It is
+/// drawn unlit (it is the light).
+pub fn flame() -> Model {
+    let mut m = Model::new();
+    // Up the tongue: how high, how wide either side, the colour at its
+    // edges and along its middle.
+    let rows: [(f32, f32, Rgb, Rgb); 5] = [
+        (0.0, 0.3, [40, 90, 255], [130, 180, 255]),
+        (0.16, 0.48, [240, 90, 20], [255, 205, 90]),
+        (0.45, 0.38, [255, 115, 25], [255, 238, 150]),
+        (0.75, 0.18, [230, 75, 20], [255, 175, 60]),
+        (1.0, 0.0, [200, 50, 15], [200, 50, 15]),
+    ];
+    for k in 0..3 {
+        let a = k as f32 * TAU / 6.0;
+        let (sx, sz) = (cos(a), sin(a));
+        let n = [-sz, 0.0, sx];
+        let mut prev: Option<[u16; 3]> = None;
+        for &(y, w, edge, mid) in &rows {
+            let row = [
+                corner(&mut m, [-sx * w, y, -sz * w], n, [0.0; 2], edge),
+                corner(&mut m, [0.0, y, 0.0], n, [0.0; 2], mid),
+                corner(&mut m, [sx * w, y, sz * w], n, [0.0; 2], edge),
+            ];
+            if let Some(p) = prev {
+                for j in 0..2 {
+                    m.triangle(p[j], p[j + 1], row[j + 1]);
+                    m.triangle(p[j], row[j + 1], row[j]);
+                }
+            }
+            prev = Some(row);
+        }
+    }
+    m
+}
+
+/// The ground where napalm burns, a metre about: black in the middle and
+/// a dark brown at its edge.
+pub fn scorch() -> Model {
+    let mut m = Model::new();
+    let up = [0.0, 1.0, 0.0];
+    let mid = corner(&mut m, [0.0, 0.0, 0.0], up, [0.0; 2], [22, 18, 16]);
+    let n = 24;
+    let rim: alloc::vec::Vec<u16> = (0..n)
+        .map(|k| {
+            let a = k as f32 * TAU / n as f32;
+            let r = 1.0 - 0.12 * chance(k as u32, 7);
+            corner(
+                &mut m,
+                [sin(a) * r, 0.0, cos(a) * r],
+                up,
+                [0.0; 2],
+                [58, 46, 36],
+            )
+        })
+        .collect();
+    for k in 0..n {
+        m.triangle(mid, rim[(k + 1) % n], rim[k]);
+    }
+    m
+}
+
 pub fn cube() -> Model {
     let mut m = Model::new();
     cuboid(

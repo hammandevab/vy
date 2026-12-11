@@ -58,7 +58,8 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # (med buy har spelaren köpt karbin, väst och hjälm; med zones spelar rummet zonspelet; med nades har
 # spelaren en granat av varje sort; med smoke har spelaren kastat en rökgranat rakt fram när rundan
 # började, eller åt ett visst håll med smoke:<vinkel>; med scope har spelaren prickskyttegeväret med
-# kikarsiktet uppe; med cloud:<x>,<y> står ett fullvuxet rökmoln på en plats, så många som rummet rymmer;
+# kikarsiktet uppe; med cloud:<x>,<y> står ett fullvuxet rökmoln på en plats, så många som rummet rymmer, och med
+# fire:<x>,<y> brinner napalm där;
 # med heavy har spelaren den tunga pistolen i handen; med weapon:<nr> reglernas vapen med det numret, och
 # med blade:<k> en kniv av ett annat slag; med ground ligger de fyra nya vapnen på marken framför
 # spelaren; med out är spelaren ute och blicken följer laget; med feed har fem slagits ut de senaste tre
@@ -114,6 +115,10 @@ cases = [
          events=['{kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)', '{kind = "pointer_up", x = 640, y = 150},']),
     case("arena-1280x800@1-rok", "Hamnen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["map:0", "nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 33, after_frames = 3},  # 4 tar spränggranaten']),
+    case("arena-1280x800@1-napalm", "Hamnen (frö 3, 9 s): napalm brinner sex meter framför spelaren på gården, fullvuxen sedan en och en halv sekund: marken svart, eldtungorna blå vid foten och orange och gula upp mot spetsen", 1280, 800, 129, 3, 9000, how=["map:0", "at:-245,-20,16384", "fire:-185,-20"],
+         events=IN),
+    case("arena-1280x800@1-ielden", "Hamnen (frö 3, 9 s): spelaren står i kanten av napalm som brinner; inga tungor närmare ögat än en meter, och bilden ryms i budgeten", 1280, 800, 129, 3, 9000, how=["map:0", "at:-245,-20,16384", "fire:-220,-20"],
+         events=IN),
     case("arena-1280x800@1-rokkant", "Hamnen (frö 3, 9 s): spelaren ställd i kanten av sitt eget rökmoln, där bollarna och det grå möts; rasteriseringen ryms i budgeten (granskning 0052, fynd 1)", 1280, 800, 67, 3, 9000, how=["map:0", "nades", "smoke:49152", "at:-245,80,16384"],
          events=IN),
     case("arena-1280x800@1-rokfyra", "Hamnen (frö 3, 9 s): fyra rökmoln framför spelaren, två av dem fem meter bort, och ställningen uppe: bollarna ritas och tar det mesta av sin del av bilden (granskning 0052, fynd U3)", 1280, 800, 67, 3, 9000,

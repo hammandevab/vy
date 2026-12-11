@@ -10,15 +10,16 @@
 
 use crate::drops::{Drop, DROPS};
 use crate::geo::{Body, Solid, Want};
-use crate::nade::{Cloud, Nade, CLOUDS, FREE, KINDS, NADES};
+use crate::nade::{Cloud, Fire, Nade, CLOUDS, FIRES, FREE, KINDS, NADES};
 use crate::storm::Storm;
 use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte. (11 since a view may
 /// carry 64 weapons on the ground, Arena 13: a page that reads 48 at most
 /// leaves the room as one of another version, and is not left with
-/// answers it cannot read.)
-pub const VERSION: u8 = 11;
+/// answers it cannot read. 12 since it carries the fires of napalm and a
+/// fourth grenade, Arena 14.)
+pub const VERSION: u8 = 12;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -584,6 +585,8 @@ pub struct World {
     pub nades: [Nade; NADES],
     pub n_nades: usize,
     pub clouds: [Cloud; CLOUDS],
+    /// The fires of napalm burning (`until` 0 for none).
+    pub fires: [Fire; FIRES],
     /// The weapons on the ground, the first `n_drops` of them.
     pub drops: [Drop; DROPS],
     pub n_drops: usize,
@@ -638,6 +641,7 @@ impl World {
             nades: [Nade::NONE; NADES],
             n_nades: 0,
             clouds: [Cloud::NONE; CLOUDS],
+            fires: [Fire::NONE; FIRES],
             drops: [Drop::NONE; DROPS],
             n_drops: 0,
             storm: Storm::NONE,
@@ -717,7 +721,10 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
             w.u16(f.shots);
             w.u32(time32(f.settled));
             w.u8(u8::from(s.may_buy(usize::from(you))));
-            w.u8(f.nades[0].min(1) | f.nades[1].min(1) << 1 | f.nades[2].min(1) << 2);
+            w.u8(f.nades[0].min(1)
+                | f.nades[1].min(1) << 1
+                | f.nades[2].min(1) << 2
+                | f.nades[3].min(1) << 3);
             w.u32(time32(f.blind_t));
             w.u32(time32(f.blind));
         }
@@ -805,6 +812,16 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.u32(time32(c.t0));
         w.u32(time32(c.until));
     }
+    w.u8(s.fires.iter().filter(|f| f.until > s.t).count() as u8);
+    for f in s.fires.iter().filter(|f| f.until > s.t) {
+        w.i32(f.p.0);
+        w.i32(f.p.1);
+        w.i32(f.p.2);
+        w.u32(time32(f.t0));
+        w.u32(time32(f.until));
+        w.u8(f.by);
+        w.u8(f.team);
+    }
     w.u8(s.drops.iter().filter(|d| d.lies()).count() as u8);
     for d in s.drops.iter().filter(|d| d.lies()) {
         w.u16(d.id);
@@ -877,7 +894,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         may_buy: r.u8()? != 0,
         nades: {
             let b = r.u8()?;
-            [b & 1, b >> 1 & 1, b >> 2 & 1]
+            [b & 1, b >> 1 & 1, b >> 2 & 1, b >> 3 & 1]
         },
         blind_t: time64(r.u32()?),
         blind: time64(r.u32()?),
@@ -984,6 +1001,19 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
             p: (r.i32()?, r.i32()?, r.i32()?),
             t0: time64(r.u32()?),
             until: time64(r.u32()?),
+        };
+    }
+    let n = usize::from(r.u8()?);
+    if n > FIRES {
+        return None;
+    }
+    for k in 0..n {
+        world.fires[k] = Fire {
+            p: (r.i32()?, r.i32()?, r.i32()?),
+            t0: time64(r.u32()?),
+            until: time64(r.u32()?),
+            by: r.u8()?,
+            team: r.u8()?,
         };
     }
     let n = usize::from(r.u8()?);

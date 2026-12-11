@@ -95,7 +95,7 @@ pub mod gear {
     pub const VEST_HELMET_PRICE: u16 = 1000;
     /// A helmet alone, with a vest already on.
     pub const HELMET_PRICE: u16 = 350;
-    /// The three grenades (`nade::HE`, `FLASH` and `SMOKE` from here).
+    /// The grenades (`nade::HE`, `FLASH`, `SMOKE` and `FIRE` from here).
     pub const NADE: u8 = 110;
 }
 
@@ -108,15 +108,18 @@ pub mod nade {
     pub const FLASH: u8 = 1;
     /// It leaves a cloud nobody sees through.
     pub const SMOKE: u8 = 2;
-    pub const KINDS: usize = 3;
-    pub const PRICE: [u16; KINDS] = [300, 200, 300];
+    /// It bursts into a fire that spreads on the floor and burns a while
+    /// (`nade::Fire`, Arena 14).
+    pub const FIRE: u8 = 3;
+    pub const KINDS: usize = 4;
+    pub const PRICE: [u16; KINDS] = [300, 200, 300, 800];
     /// What a figure gets for putting someone out with one.
     pub const REWARD: u16 = 300;
     /// The weapon a figure put out by a grenade is said to be put out
     /// with: one past the weapons.
     pub const AS_WEAPON: u8 = super::WEAPONS.len() as u8;
     /// A figure takes this long to get one in hand, and holds one in
-    /// each of these slots (`Figure::hand`): 3, 4 and 5.
+    /// each of these slots (`Figure::hand`): 3, 4, 5 and 6.
     pub const DRAW: u16 = 350;
     pub const SLOT: u8 = 3;
 }

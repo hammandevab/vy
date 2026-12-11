@@ -62,6 +62,7 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
             ware(gear::NADE + nade::HE, "Spränggranat"),
             ware(gear::NADE + nade::FLASH, "Bländgranat"),
             ware(gear::NADE + nade::SMOKE, "Rökgranat"),
+            ware(gear::NADE + nade::FIRE, "Napalm"),
         ],
     ),
     (

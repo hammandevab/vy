@@ -294,6 +294,8 @@ pub struct Three {
     /// ground, and the wall of the ring.
     vest: Up,
     wall: Up,
+    flame: Up,
+    scorch: Up,
     /// The ball's corners and triangles, kept to reckon what the client
     /// charges for drawing one ([`Shape::charge`]).
     round: Shape,
@@ -341,6 +343,8 @@ enum Job {
     Nade(u8),
     Vest,
     Wall,
+    Flame,
+    Scorch,
 }
 
 /// How many models the map `k` is drawn with of its own: all but its
@@ -365,7 +369,7 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
         .chain([Job::Butterfly(false), Job::Butterfly(true)])
         .chain((0..nade::KINDS as u8).map(Job::Nade))
-        .chain([Job::Vest, Job::Wall]);
+        .chain([Job::Vest, Job::Wall, Job::Flame, Job::Scorch]);
     let own = |k: usize| {
         [
             Job::Floor(k),
@@ -424,6 +428,8 @@ impl Three {
             nades: [Up::Not; nade::KINDS],
             vest: Up::Not,
             wall: Up::Not,
+            flame: Up::Not,
+            scorch: Up::Not,
             ring: Up::Not,
             hole: Up::Not,
             round: Shape::default(),
@@ -472,6 +478,8 @@ impl Three {
             Job::Nade(k) => &mut self.nades[usize::from(k)],
             Job::Vest => &mut self.vest,
             Job::Wall => &mut self.wall,
+            Job::Flame => &mut self.flame,
+            Job::Scorch => &mut self.scorch,
         }
     }
 
@@ -496,6 +504,8 @@ impl Three {
             Job::Nade(k) => self.nades[usize::from(k)],
             Job::Vest => self.vest,
             Job::Wall => self.wall,
+            Job::Flame => self.flame,
+            Job::Scorch => self.scorch,
         };
         up.done()
     }
@@ -511,9 +521,9 @@ impl Three {
         self.arms.get(usize::from(wid)).and_then(|up| up.id())
     }
 
-    /// Whether the grenades are uploaded.
+    /// Whether the grenades are uploaded, and the fire of napalm.
     pub fn nades_ready(&self) -> bool {
-        self.nades.iter().all(|u| u.done())
+        self.nades.iter().all(|u| u.done()) && self.flame.done() && self.scorch.done()
     }
 
     /// Whether everything the map `k` is drawn with is uploaded.
@@ -604,6 +614,8 @@ impl Three {
             Job::Hole => models::hole(),
             Job::Vest => models::vest(),
             Job::Wall => models::ring_wall(),
+            Job::Flame => models::flame(),
+            Job::Scorch => models::scorch(),
         };
         // A look no solid of the map has is an empty model: none is
         // uploaded.
@@ -1156,10 +1168,74 @@ impl Three {
         self.zones(f, c, v)?;
         self.storm(f, c, v)?;
         self.thrown(f, c, v, if hidden { &[] } else { &clouds }, &shares)?;
+        self.fires(f, c, v)?;
 
         // The player's own weapon, last: in front of everything near.
         if c.alive() {
             self.held(f, c, v)?;
+        }
+        Ok(())
+    }
+
+    /// The id of the model of a tongue of fire, once it is made.
+    #[cfg(test)]
+    pub(crate) fn flame_id(&self) -> Option<i32> {
+        self.flame.id().map(|id| id.get() as i32)
+    }
+
+    /// Where napalm burns: the ground blackened under it, and tongues of
+    /// fire on it, each flickering and turning a little, as many as it
+    /// is wide; they sink in its last second. None within a metre of the
+    /// eye, so that one who stands in it still sees.
+    fn fires(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        let (Some(flame), Some(scorch)) = (self.flame.id(), self.scorch.id()) else {
+            return Ok(());
+        };
+        let t = v.now as f32 / 1_000.0;
+        for (q, fire) in c.world.fires.iter().enumerate() {
+            let r = fire.r(v.room);
+            if r == 0 {
+                continue;
+            }
+            let rm = models::metres(r);
+            let mid = [
+                models::metres(fire.p.0),
+                models::metres(fire.p.2),
+                models::metres(fire.p.1),
+            ];
+            let fade = ((fire.until - v.room) as f32 / 900.0).clamp(0.0, 1.0);
+            let mut m = Mesh::new(mul(
+                &shift([mid[0], mid[1] + 0.01, mid[2]]),
+                &sized([rm * 1.05, 1.0, rm * 1.05]),
+            ));
+            m.casts = false;
+            m.gloss = 0.0;
+            put(f, scorch, &m)?;
+            let n = (5.0 + rm * 6.0) as usize;
+            for k in 0..n {
+                let a = k as f32 * 2.399_963 + q as f32;
+                let out = rm * 0.9 * libm::sqrtf((k as f32 + 0.5) / n as f32);
+                let at = [mid[0] + out * sin(a), mid[1], mid[2] + out * cos(a)];
+                if away(v.eye.at, at) < 1.0 {
+                    continue;
+                }
+                let kf = k as f32;
+                let flick = 0.72 + 0.28 * sin(t * 11.0 + kf * 1.9) * sin(t * 6.7 + kf * 0.7);
+                let tall = (0.7 + 0.7 * models::chance(k as u32, q as u32 + 11)) * flick * fade;
+                let wide =
+                    (0.35 + 0.25 * models::chance(k as u32, q as u32 + 23)) * (0.6 + 0.4 * fade);
+                let mut m = Mesh::new(mul(
+                    &shift(at),
+                    &mul(
+                        &turn_y(a + 0.4 * sin(t * 1.3 + kf)),
+                        &sized([wide, tall, wide]),
+                    ),
+                ));
+                m.unlit = true;
+                m.casts = false;
+                m.receives = false;
+                put(f, flame, &m)?;
+            }
         }
         Ok(())
     }
@@ -1439,6 +1515,22 @@ impl Three {
                         [smoke * 0.7, smoke * 0.6, smoke * 0.7],
                         [dark, dark * 0.95, dark * 0.9],
                         true,
+                    ));
+                }
+                nade::FIRE => {
+                    // A flat burst of fire along the floor, and no smoke.
+                    let t = age / crate::client::BLAST_MS as f32;
+                    let swell = if t < 0.2 {
+                        t / 0.2
+                    } else {
+                        (1.0 - (t - 0.2) / 0.8).max(0.0)
+                    };
+                    let wide = 0.3 + 2.4 * swell;
+                    balls[0] = Some((
+                        [b.at[0], b.at[1] + 0.25, b.at[2]],
+                        [wide, 0.3 + 0.9 * swell, wide],
+                        [2.2, 1.2 - 0.6 * t, 0.35],
+                        false,
                     ));
                 }
                 nade::FLASH if age < 140.0 => {

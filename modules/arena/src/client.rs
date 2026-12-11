@@ -534,6 +534,9 @@ pub struct Client {
     /// ([`Client::spot`]).
     seen_until: [i64; SLOTS],
     spotted_at: i64,
+    /// Each fire burning, by when it began, and when its sound is next
+    /// played again.
+    burning: Vec<(i64, i64)>,
     held: [u8; SLOTS],
     /// Grenades that went off a moment ago, and when the player last
     /// threw one.
@@ -655,6 +658,7 @@ impl Client {
             tails: [None; SLOTS],
             seen_until: [i64::MIN; SLOTS],
             spotted_at: i64::MIN,
+            burning: Vec::new(),
             held: [weapons::NONE; SLOTS],
             blasts: Vec::new(),
             threw_at: i64::MIN / 2,
@@ -1152,6 +1156,28 @@ impl Client {
     /// the village's answer to each salvo that has ended, from where it
     /// was fired.
     fn hear_later(&mut self, now: i64, room: i64) {
+        // Each fire is heard burning, a play every 1.7 s of its two.
+        let fires = self.world.fires;
+        self.burning
+            .retain(|(t0, _)| fires.iter().any(|f| f.t0 == *t0 && f.until > room));
+        for f in fires.iter().filter(|f| f.until > room && f.t0 <= room) {
+            let at = [
+                m(i64::from(f.p.0)),
+                m(i64::from(f.p.2)) + 0.5,
+                m(i64::from(f.p.1)),
+            ];
+            match self.burning.iter().position(|(t0, _)| *t0 == f.t0) {
+                Some(k) if now >= self.burning[k].1 => {
+                    self.burning[k].1 = now + 1_700;
+                    self.cue(crate::sound::cue::BURN, Some(at), 1.0);
+                }
+                Some(_) => {}
+                None => {
+                    // The first after its catching.
+                    self.burning.push((f.t0, now + 600));
+                }
+            }
+        }
         for i in 0..SLOTS {
             if let Some(t) = self.tails[i].filter(|t| t.due <= now) {
                 self.tails[i] = None;
@@ -1505,6 +1531,7 @@ impl Client {
                     let kind = match h.b {
                         nade::HE => crate::sound::cue::BOOM,
                         nade::FLASH => crate::sound::cue::POP,
+                        nade::FIRE => crate::sound::cue::IGNITE,
                         _ => crate::sound::cue::HISS,
                     };
                     self.cue(kind, Some(at), 1.0);
@@ -2469,7 +2496,9 @@ impl Client {
             0 => f.primary != weapons::NONE,
             1 => f.secondary != weapons::NONE,
             2 => true,
-            3..=5 => self.has_nade(slot - nade::SLOT),
+            s if (nade::SLOT..nade::SLOT + nade::KINDS as u8).contains(&s) => {
+                self.has_nade(s - nade::SLOT)
+            }
             _ => false,
         };
         if !has || slot == self.hand || !f.alive() {

@@ -1004,7 +1004,7 @@ fn review_0072_a_shot_after_the_round_puts_out_and_changes_nothing_of_the_round(
 fn review_0072_one_who_is_out_after_the_round_does_nothing() {
     let (mut s, me, _, foe) = won_by_the_time(12);
     s.fig[foe].primary = weapons::RIFLE;
-    s.fig[foe].nades = [1, 1, 1];
+    s.fig[foe].nades = [1, 1, 1, 0];
     fire_until_out(&mut s, me, foe);
     assert!(!s.fig[foe].alive);
     let before = s.fig[foe];
@@ -1139,7 +1139,7 @@ fn review_0072_nothing_is_done_when_the_match_is_over() {
     s.fig[me].hand = 0;
     s.fig[me].mag[0] = 30;
     s.fig[me].ready = 0;
-    s.fig[me].nades = [1, 0, 0];
+    s.fig[me].nades = [1, 0, 0, 0];
     let p = s.pos_at(me, s.t);
     s.drop_seq = s.drop_seq.wrapping_add(1).max(1);
     let k = s.drops.iter().position(|d| !d.lies()).unwrap();
@@ -1185,7 +1185,7 @@ fn review_0072_nothing_is_done_when_the_match_is_over() {
         pitch: 0,
         force: FORCE,
     });
-    assert_eq!(s.fig[me].nades, [1, 0, 0], "not thrown");
+    assert_eq!(s.fig[me].nades, [1, 0, 0, 0], "not thrown");
     assert_eq!(s.phase, Phase::MatchEnd);
 }
 
@@ -1247,7 +1247,7 @@ fn review_0072_the_freeze_after_a_round_holds_fire_from_its_first_millisecond() 
 #[test]
 fn review_0072_an_he_after_the_round_harms_as_a_shot_does() {
     let (mut s, me, _, foe) = won_by_the_time(15);
-    s.fig[foe].nades = [1, 0, 0];
+    s.fig[foe].nades = [1, 0, 0, 0];
     let ask = |s: &mut State, make: &dyn Fn(u16, i64) -> Input| {
         let seq = s.fig[foe].ack.wrapping_add(1);
         let t = s.t;
@@ -1268,7 +1268,7 @@ fn review_0072_an_he_after_the_round_harms_as_a_shot_does() {
         pitch: -4_000,
         force: 0,
     });
-    assert_eq!(s.fig[foe].nades, [0, 0, 0], "thrown");
+    assert_eq!(s.fig[foe].nades, [0, 0, 0, 0], "thrown");
     let t = s.t;
     s.advance(t + nade::FUSE + 500);
     assert_eq!(s.phase, Phase::RoundEnd);
@@ -1286,7 +1286,7 @@ fn review_0072_an_he_after_the_round_harms_as_a_shot_does() {
 #[test]
 fn review_0072_a_grenade_thrown_at_the_last_moment_is_gone_with_the_round() {
     let (mut s, me, _, _) = won_by_the_time(16);
-    s.fig[me].nades = [0, 1, 0];
+    s.fig[me].nades = [0, 1, 0, 0];
     let seq = s.fig[me].ack.wrapping_add(1);
     s.input(
         me,
@@ -1308,7 +1308,7 @@ fn review_0072_a_grenade_thrown_at_the_last_moment_is_gone_with_the_round() {
             force: FORCE,
         },
     );
-    assert_eq!(s.fig[me].nades, [0, 0, 0], "thrown");
+    assert_eq!(s.fig[me].nades, [0, 0, 0, 0], "thrown");
     assert!(s.nades.iter().any(|n| n.kind != nade::FREE));
     s.advance(end + nade::FUSE + 100);
     assert_eq!(s.phase, Phase::Freeze);
@@ -1317,6 +1317,6 @@ fn review_0072_a_grenade_thrown_at_the_last_moment_is_gone_with_the_round() {
         !s.haps.iter().any(|h| h.kind == hap::BANG && h.t >= end),
         "nothing went off in the freeze"
     );
-    assert_eq!(s.fig[me].nades, [0, 0, 0]);
+    assert_eq!(s.fig[me].nades, [0, 0, 0, 0]);
     assert!(s.fig.iter().all(|f| f.blind <= s.t));
 }

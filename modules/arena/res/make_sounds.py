@@ -937,6 +937,34 @@ def cue_sound(name, take):
         k.add(k.u(0.08, 0.12), clack(k, 1300.0, t60=0.04, seconds=0.15), 0.4)
         k.add(k.u(0.17, 0.22), clack(k, 1700.0, t60=0.03, seconds=0.12), 0.2)
         return finish(room(k.x, NEAR, 0.2), peak=0.75)
+    if name == "ignite":
+        # Napalm catching: a soft thump, and a roar of air that swells
+        # in a fifth of a second and falls away over a second, low.
+        n = make(1.6)
+        x = np.zeros(n)
+        th = thud(k, 0.25, 140.0, 0.08)
+        x[: len(th)] += th * 1.2
+        whoosh = bandpass(k.rng.standard_normal(n), 120.0, 2600.0, order=2)
+        env = np.minimum(times(n) / 0.18, 1.0) ** 1.5 * decay(n, 1.0, attack=0.0, hold=0.18)
+        x += whoosh * env / (np.abs(whoosh).max() + 1e-9) * 1.6
+        x += lowpass(k.rng.standard_normal(n), 90.0, order=3) * env * 5.0
+        x = drive(x, 2.2)
+        return finish(room(x, CLOSE, 0.3), peak=0.85, gate=-50.0)
+    if name == "burn":
+        # A fire burning, two seconds of it: a low roar that does not end
+        # (it fades in and out, so that one play goes on into the next),
+        # full of crackles and pops.
+        n = make(2.0)
+        t = times(n)
+        roar = bandpass(k.rng.standard_normal(n), 80.0, 1400.0, order=2)
+        roar *= 0.8 + 0.2 * np.sin(2 * np.pi * 3.1 * t + k.u(0, 6)) * np.sin(2 * np.pi * 1.7 * t)
+        x = roar / (np.abs(roar).max() + 1e-9) * 0.5
+        pops = grains(n, 90, np.ones(n), 1200.0, 7000.0, k.rng, width=(0.0004, 0.002))
+        x += pops / (np.abs(pops).max() + 1e-9) * 0.7
+        edge = int(0.25 * SR)
+        x[:edge] *= np.sin(np.linspace(0.0, np.pi / 2, edge)) ** 2
+        x[-edge:] *= np.cos(np.linspace(0.0, np.pi / 2, edge)) ** 2
+        return finish(room(x, CLOSE, 0.25), peak=0.6, gate=-60.0)
     raise ValueError(name)
 
 
@@ -950,7 +978,7 @@ FAR_OF = ["pistol", "carbine", "sniper"]
 MECH = ["mag_out", "mag_in", "bolt", "pistol_out", "pistol_in", "slide", "shell", "pump",
         "bolt_open", "bolt_close", "cyl_open", "cyl_close", "lid", "belt", "draw", "dry"]
 CUES = ["hit", "head", "hurt", "buy", "round", "won", "lost", "out", "throw", "boom", "pop", "hiss",
-        "tick", "alarm", "ring", "pick", "drop"]
+        "tick", "alarm", "ring", "pick", "drop", "ignite", "burn"]
 
 
 def catalogue():
@@ -977,7 +1005,7 @@ def catalogue():
     for m in MECH:
         out.append(("mech/" + m, [lambda m=m, t=t: mech(m, t) for t in range(1)]))
     for c in CUES:
-        takes = 2 if c in ("hurt", "boom", "out") else 1
+        takes = 2 if c in ("hurt", "boom", "out", "burn") else 1
         out.append((c, [lambda c=c, t=t: cue_sound(c, t) for t in range(takes)]))
     return out
 

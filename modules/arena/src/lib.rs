@@ -2543,6 +2543,7 @@ impl Page {
             }
             act::LONG | act::PISTOL | act::KNIFE => self.take(now, (a - act::LONG) as u8),
             act::HE | act::FLASH | act::SMOKE => self.take(now, nade::SLOT + (a - act::HE) as u8),
+            act::NAPALM => self.take(now, nade::SLOT + nade::FIRE),
             _ => {}
         }
     }

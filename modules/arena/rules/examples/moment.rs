@@ -2,7 +2,7 @@
 //! conformance cases of the page give it as its server's answers
 //! (`conformance/cases.toml`, the `arena` cases).
 //!
-//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<id>] [blade:<k>] [ground] [out] [cloud:<x>,<y>]… [shot:<x>,<y>,<z>]… [holes:<n>] [helmets] [hp:<n>] [at:<x>,<y>,<yaw>]
+//!   cargo run -p arena-rules --example moment -- <seed> <ms into the room> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<id>] [blade:<k>] [ground] [out] [cloud:<x>,<y>]… [fire:<x>,<y>]… [shot:<x>,<y>,<z>]… [holes:<n>] [helmets] [hp:<n>] [at:<x>,<y>,<yaw>]
 //!
 //! prints the answer to a player's `join` and to its `sync`, in
 //! hexadecimal, and what the moment holds. The room is one player, who
@@ -24,7 +24,8 @@
 //! out at the moment, and the eye follows the team.
 //! With `cloud:<x>,<y>` a cloud of smoke stands at that place at the
 //! moment, full grown, as if a grenade had gone off on the ground there
-//! two seconds before; as many of them as a room holds.
+//! two seconds before; as many of them as a room holds. With
+//! `fire:<x>,<y>` napalm burns there, full grown, a second and a half on.
 //! With `shot:<x>,<y>,<z>` a bot of the other team has just fired a shot
 //! that ended at that point (in tenths of a metre, z up) and hit nobody:
 //! the page draws where it took. With `holes:<n>` as many such shots
@@ -257,6 +258,29 @@ fn main() {
                 p: (x * 6_400, y * 6_400, nade::CLOUD_UP),
                 t0: room.t - 2_000,
                 until: room.t - 2_000 + nade::CLOUD_MS,
+            };
+        }
+    }
+    // Fires of napalm: full grown, a second and a half burning, thrown by
+    // a bot of the other team.
+    let burning = args
+        .iter()
+        .skip(2)
+        .filter_map(|a| a.strip_prefix("fire:"))
+        .take(nade::FIRES);
+    for (k, place) in burning.enumerate() {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y] = n[..] {
+            let team = room.fig[slot].team;
+            let by = (0..SLOTS)
+                .find(|&j| j != slot && room.fig[j].present && room.fig[j].team != team)
+                .unwrap_or(slot);
+            room.fires[k] = nade::Fire {
+                p: (x * 6_400, y * 6_400, 0),
+                t0: room.t - 1_500,
+                until: room.t - 1_500 + nade::FIRE_MS,
+                by: by as u8,
+                team: room.fig[by].team,
             };
         }
     }
