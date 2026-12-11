@@ -1015,7 +1015,10 @@ fn review_0065_the_readers_take_any_bytes() {
             let mut bent = whole.clone();
             bent[i] ^= 0x80;
             tries.push(bent);
-            if i < 60 {
+            // (Not where the byte is 0xff already: a byte of the key that
+            // happens to be 0xff left the file as it was, and an identity,
+            // one run in forty or so.)
+            if i < 60 && whole[i] != 0xff {
                 let mut long = whole.clone();
                 long[i] = 0xff;
                 tries.push(long);
