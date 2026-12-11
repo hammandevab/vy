@@ -35,9 +35,13 @@ pub mod cue {
     /// A shot heard from far off, by [`super::far_of`]: a light weapon's,
     /// a rifle's, a heavy one's.
     pub const FAR: usize = SHOT + WEAPONS.len();
+    /// The village's answer to a salvo, heard once when it has ended, by
+    /// the same three weights ([`super::far_of`]): a shot itself is its
+    /// blast and the room close about it, without the long echo (Arena 14).
+    pub const TAIL: usize = FAR + 3;
     /// A foot coming down, both feet coming down after a jump, and a shot
     /// that ends in something: each by what it meets ([`super::ground`]).
-    pub const STEP: usize = FAR + 3;
+    pub const STEP: usize = TAIL + 3;
     pub const LAND: usize = STEP + super::ground::COUNT;
     pub const IMPACT: usize = LAND + super::ground::COUNT;
     pub const JUMP: usize = IMPACT + super::ground::COUNT;
@@ -198,7 +202,8 @@ pub fn reach(k: usize) -> (f32, f32) {
     match k {
         0 => (500.0, 4.0),
         1..FAR => (1_000.0, 20.0),
-        FAR..STEP => (350.0, 60.0),
+        FAR..TAIL => (350.0, 60.0),
+        TAIL..STEP => (450.0, 60.0),
         STEP..LAND => (420.0, 5.0),
         LAND..IMPACT => (600.0, 6.0),
         IMPACT..JUMP => (600.0, 7.0),
@@ -285,7 +290,7 @@ pub const MENU_PACE: usize = 4;
 pub const ROOM_PACE: usize = 2;
 
 /// The longest a take may be, in samples: three seconds.
-const TAKE_MAX: u32 = 72_000;
+const TAKE_MAX: u32 = 144_000;
 
 /// One take of a sound.
 struct Take {
@@ -529,9 +534,9 @@ mod tests {
             assert!(!r.is_empty(), "sound {k} has a take");
             for t in &takes[r] {
                 let (pcm, rate) = vy_sdk::qoa::decode(t.data).unwrap();
-                assert_eq!(rate, 24_000);
+                assert_eq!(rate, 48_000);
                 assert_eq!(sum_of(&pcm), t.sum, "sound {k}: decoded as its maker did");
-                assert!(pcm.len() >= 24_000 / 25, "sound {k}: {} samples", pcm.len());
+                assert!(pcm.len() >= 48_000 / 25, "sound {k}: {} samples", pcm.len());
                 let peak = pcm.iter().map(|v| i32::from(*v).abs()).max().unwrap();
                 assert!((9_000..=32_768).contains(&peak), "sound {k}: peak {peak}");
                 // (Silence in QOA is a sample or two either way.)
@@ -546,10 +551,22 @@ mod tests {
                 assert!(crossings > 20, "sound {k}: {crossings} crossings");
             }
         }
-        // Each weapon is its own: a heavier one rings longer.
-        let len = |k: usize| Bank::decoded(cue::SHOT + k)[0].len();
-        assert!(len(usize::from(weapons::SNIPER)) > len(usize::from(weapons::RIFLE)));
-        assert!(len(usize::from(weapons::RIFLE)) > len(usize::from(weapons::SMG)));
+        // A heavier weapon's salvo rings longer: the village's answer to
+        // it, which is a sound of its own since Arena 14 (a shot is its
+        // blast and the room close about it).
+        let len = |k: usize| Bank::decoded(k)[0].len();
+        let tail = |id: u8| len(cue::TAIL + far_of(id));
+        assert!(tail(weapons::SNIPER) > tail(weapons::RIFLE));
+        assert!(tail(weapons::RIFLE) > tail(weapons::SMG));
+        // A shot alone is short: under 0.6 s, so that a salvo is not
+        // shots over each other's echo.
+        for k in 1..weapons::WEAPONS.len() {
+            assert!(
+                len(cue::SHOT + k) < 48_000 * 6 / 10,
+                "shot {k}: {}",
+                len(cue::SHOT + k)
+            );
+        }
         // Steps and shots heard often have several takes.
         assert!(first[cue::STEP + 1] - first[cue::STEP] >= 4);
         assert!(first[cue::SHOT + 4] - first[cue::SHOT + 3] >= 3);

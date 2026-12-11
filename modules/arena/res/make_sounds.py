@@ -17,8 +17,18 @@ in, steps for each ground a foot can come down on, the hands' work on each
 weapon, and what a bullet hits. Each sound has a few takes, which the page
 plays in turn so that a salvo or a run is not one sound over and over.
 
-One channel at 24 000 samples a second, kept as QOA (tools/ljud/qoa.py), as
-the music is.
+One channel at 48 000 samples a second, kept as QOA (tools/ljud/qoa.py).
+(At 24 000 until Arena 14: Vy plays at 48 000, and a sound at half of it
+is played with each sample between two drawn straight, which leaves a
+mirror of its high in the top octave, heard as a tinny ring.)
+
+A shot is its blast and the room close about it, short; the village's
+answer, the long echo off the houses, is a sound of its own (`tail/...`)
+that the page plays once when a salvo ends. Until Arena 14 each shot
+carried its own echo of two seconds, and a salvo of ten was ten echoes
+over each other: heard as a shot in a bowl. Nothing near the body (a step,
+the hands' work) has a single reflection a few ms after it, which colours
+a sound as if it were in a box: the room about it is diffuse.
 
 The file (little-endian):
 
@@ -46,7 +56,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools", "ljud"))
 import qoa  # noqa: E402
 
-SR = 24000
+SR = 48000
 
 # --------------------------------------------------------------------------
 # Means: noise, filters, envelopes, resonances, a village to hear them in.
@@ -272,7 +282,14 @@ VILLAGE = ir(
      (0.151, 0.22), (0.196, 0.2), (0.262, 0.15), (0.337, 0.12)],
     seed=1,
 )
-NEAR = ir(0.5, 0.22, [(0.011, 0.4), (0.019, 0.3), (0.031, 0.25)], seed=2, bright=6000.0)
+NEAR = ir(0.5, 0.2, [], seed=2, bright=6000.0)
+# What is close about a shot: no reflection of its own, a short air; a
+# heavy weapon's fills more of it, and longer.
+CLOSE = ir(0.45, 0.16, [], seed=4, bright=7000.0)
+CLOSE_BIG = ir(0.9, 0.34, [], seed=6, bright=5000.0)
+BIG = ("heavy", "shotgun", "sniper", "revolver", "hunter")
+# What a shot far off comes with: the air between, and no more.
+AWAY = ir(0.7, 0.45, [], seed=5, bright=1600.0)
 FAR = ir(2.6, 1.6, [(0.09, 0.4), (0.21, 0.35), (0.38, 0.3), (0.55, 0.2)], seed=3, bright=1800.0)
 
 
@@ -358,10 +375,80 @@ GUNS = {
 }
 
 
+def body_seconds(g, big=False):
+    """How long a shot is heard close by without the village's answer:
+    its thump and rumble, and the case when there is one; a heavy
+    weapon's air about it."""
+    s = 0.12 + 2.4 * g.boom_t60
+    if g.case:
+        s = max(s, g.case[0] + 0.42)
+    if big:
+        s = max(s, 0.95)
+    return min(g.seconds, s)
+
+
 def gunshot(name, take, far=False):
     g = GUNS[name]
-    seconds = g.seconds + (1.0 if far else 0.0)
+    big = name in BIG
+    seconds = (0.35 + 0.5 * body_seconds(g)) if far else body_seconds(g, big)
     k = Take(name + ("/far" if far else ""), take, seconds)
+    x = dry_shot(g, k, far)
+    n = k.n()
+    if far:
+        # Far off: the high is lost on the way, the air between answers,
+        # and the crack comes before the rest. (The village's answer is
+        # the salvo's tail, as close by.)
+        dry = lowpass(x, 1400.0, order=2) * 0.6
+        if g.crack > 0:
+            m = int(0.0009 * SR)
+            snap = np.zeros(n)
+            snap[:m] = np.linspace(1.0, -1.0, m)
+            dry += 0.35 * g.crack * highpass(snap, 1500.0) * np.abs(x).max()
+        y = room(dry, AWAY, 0.8)
+    else:
+        y = room(x, CLOSE_BIG, 0.4) if big else room(x, CLOSE, 0.3)
+        if g.case:
+            when, f = g.case
+            y += 0.03 * np.abs(y).max() * pad(tinkle(k, 0.4, f * k.u(0.95, 1.05)), n, when + k.u(-0.03, 0.04))
+    # The weapons that fire fast a little under the rest: a salvo of the
+    # player's own with others firing the same near by stays under what
+    # the client lets through (granskning 0051).
+    peak = {"smg": 0.78, "carbine": 0.78, "auto": 0.66, "lmg": 0.78}.get(name, 0.88) if not far else 0.88
+    return finish(y, peak=peak, gate=-54.0 if not far else -50.0)
+
+
+# The village's answer to a salvo, by the weight of the weapon (as the
+# shots far off are): its shots' echo off the near houses and the air,
+# and the far houses last, low and long.
+TAILS = {"light": ("pistol", 1.5), "rifle": ("carbine", 2.0), "heavy": ("sniper", 2.6)}
+
+
+def tail(cls, take):
+    name, seconds = TAILS[cls]
+    g = GUNS[name]
+    k = Take("tail/" + cls, take, seconds)
+    n = k.n()
+    x = dry_shot(g, k, False)
+    x = np.concatenate([x, np.zeros(max(0, n - len(x)))])[:n]
+    w = signal.fftconvolve(x, VILLAGE)[:n]
+    echo = signal.fftconvolve(lowpass(x, 900.0), FAR)[:n]
+    d = int(k.u(0.16, 0.24) * SR)
+    late = np.zeros(n)
+    late[d:] = echo[: n - d]
+    y = w / (np.abs(w).max() + 1e-9) + 0.45 * late / (np.abs(late).max() + 1e-9)
+    # It is played when the salvo has ended, a moment after the last
+    # shot: what is heard is the village still answering, so the first
+    # of the answer is left out and the rest comes in softly.
+    skip = int(0.07 * SR)
+    y = y[skip:]
+    fade = int(0.03 * SR)
+    y[:fade] *= np.sin(np.linspace(0.0, np.pi / 2, fade)) ** 2
+    return finish(y, peak=0.6, gate=-50.0)
+
+
+def dry_shot(g, k, far):
+    """A shot as the weapon makes it, before any room: the crack, the
+    blast, the thump and, close by, the action."""
     n = k.n()
     t = times(n)
     x = np.zeros(n)
@@ -375,14 +462,14 @@ def gunshot(name, take, far=False):
     push[t > 12 * T] = 0.0
     x += g.blast * 2.0 * push
     # ... full of noise that falls fast and then slower.
-    raw = bandpass(k.noise(seconds), g.lo, g.hi)
+    raw = bandpass(k.rng.standard_normal(n), g.lo, g.hi)
     env = 0.75 * decay(n, g.blast_t60 * 0.4, attack=0.0002) + 0.25 * decay(n, g.blast_t60 * 2.2, attack=0.0002)
     grit = raw * env
     x += g.grit * grit / (np.abs(grit).max() + 1e-9) * 1.6
     # The thump: low, falling, a little longer.
     f0 = g.boom_f * k.u(0.94, 1.06)
     thump = sweep(n, f0 * 1.8, f0 * 0.55, 0.025, k.rng) * decay(n, g.boom_t60, attack=0.0015)
-    rumble = lowpass(k.noise(seconds), 220.0, order=3) * decay(n, g.boom_t60 * 1.8, attack=0.003)
+    rumble = lowpass(k.rng.standard_normal(n), 220.0, order=3) * decay(n, g.boom_t60 * 1.8, attack=0.003)
     x += g.boom * (thump + 0.8 * rumble / (np.abs(rumble).max() + 1e-9))
     # The action: steel on steel, just after.
     if not far:
@@ -392,36 +479,7 @@ def gunshot(name, take, far=False):
             i = int(when * SR)
             j = min(n, i + len(c))
             x[i:j] += level * c[: j - i]
-    x = drive(x, g.drive)
-    if far:
-        # Far off: the high is lost on the way, the village answers more,
-        # and the crack comes before the rest.
-        dry = lowpass(x, 1400.0, order=2) * 0.6
-        if g.crack > 0:
-            m = int(0.0009 * SR)
-            snap = np.zeros(n)
-            snap[:m] = np.linspace(1.0, -1.0, m)
-            dry += 0.35 * g.crack * highpass(snap, 1500.0) * np.abs(x).max()
-        y = room(dry, FAR, 1.4)
-        y = room(y, VILLAGE, 0.4)
-    else:
-        y = room(x, VILLAGE, g.wet)
-        if g.roll > 0:
-            # The far houses answer last, low and long.
-            echo = lowpass(x, 900.0)
-            echo = signal.fftconvolve(echo, FAR)[:n]
-            d = int(k.u(0.16, 0.24) * SR)
-            late = np.zeros(n)
-            late[d:] = echo[: n - d]
-            y += g.roll * late * (np.abs(x).max() / (np.abs(late).max() + 1e-9)) * 0.35
-        if g.case:
-            when, f = g.case
-            y += 0.03 * np.abs(y).max() * pad(tinkle(k, 0.4, f * k.u(0.95, 1.05)), n, when + k.u(-0.03, 0.04))
-    # The weapons that fire fast a little under the rest: a salvo of the
-    # player's own with others firing the same near by stays under what
-    # the client lets through (granskning 0051).
-    peak = {"smg": 0.78, "carbine": 0.78, "auto": 0.66, "lmg": 0.78}.get(name, 0.88) if not far else 0.88
-    return finish(y, peak=peak, gate=-54.0 if not far else -50.0)
+    return drive(x, g.drive)
 
 
 def pad(y, n, at):
@@ -906,6 +964,8 @@ def catalogue():
             out.append(("shot/" + w, [lambda w=w, t=t: gunshot(w, t) for t in range(takes)]))
     for w in FAR_OF:
         out.append(("far/" + w, [lambda w=w, t=t: gunshot(w, t, far=True) for t in range(2)]))
+    for c in TAILS:
+        out.append(("tail/" + c, [lambda c=c, t=t: tail(c, t) for t in range(2)]))
     for s in SURFACES:
         out.append(("step/" + s, [lambda s=s, t=t: step(s, t) for t in range(5)]))
     for s in SURFACES:
@@ -944,20 +1004,18 @@ def write_wav(path, samples, rate=SR, channels=1):
 def demo(made, path):
     """The sounds in a row, as a player meets them, in two channels."""
     by = dict(made)
-    out = []
+    out = np.zeros((300 * SR, 2))
+    used = [0]
     pos = [0.0]
 
     def put(name, take=0, level=1.0, pan=0.0, at=None, gap=0.0):
         x = by[name][take % len(by[name])].astype(np.float64) / 32768.0
         start = pos[0] if at is None else at
         i = int(start * SR)
-        need = i + len(x)
-        while len(out) < need:
-            out.append((0.0, 0.0))
         l, r = level * (1.0 - max(pan, 0.0)), level * (1.0 + min(pan, 0.0))
-        for j, v in enumerate(x):
-            a, b = out[i + j]
-            out[i + j] = (a + l * v, b + r * v)
+        out[i : i + len(x), 0] += l * x
+        out[i : i + len(x), 1] += r * x
+        used[0] = max(used[0], i + len(x))
         if at is None:
             pos[0] = start + gap
 
@@ -971,19 +1029,34 @@ def demo(made, path):
         put("jump", 0, 0.5, gap=0.42)
         put("land/" + s, 0, 0.6, gap=0.9)
     rest(0.5)
+
+    def tail_of(w):
+        if w in ("pistol", "heavy", "smg", "revolver"):
+            return "tail/light"
+        if w in ("shotgun", "sniper", "hunter"):
+            return "tail/heavy"
+        return "tail/rifle"
+
+    def salvo(w, shots, gap, first=0):
+        # As the page plays it: the shots, and the village's answer once
+        # the salvo has ended (a shot's gap and 90 ms after the last).
+        last = 0.0
+        for i in range(shots):
+            last = pos[0]
+            put("shot/" + w, first + i, 0.8, gap=gap)
+        put(tail_of(w), shots, 0.8 * 0.5, at=last + gap + 0.09)
+
     for w in WEAPONS[1:]:
         g = {"smg": 0.075, "auto": 0.09, "lmg": 0.08}.get(w)
         if g:
-            for i in range(9):
-                put("shot/" + w, i, 0.8, gap=g)
+            salvo(w, 9, g)
             rest(0.8)
-            for i in range(4):
-                put("shot/" + w, i, 0.8, gap=g)
+            salvo(w, 4, g)
             rest(1.2)
         else:
             gap = {"shotgun": 0.9, "sniper": 1.5, "hunter": 1.3, "revolver": 0.45}.get(w, 0.32)
             for i in range(3):
-                put("shot/" + w, i, 0.8, gap=gap)
+                salvo(w, 1, gap, i)
                 if w == "shotgun":
                     put("mech/pump", 0, 0.6, at=pos[0] - gap + 0.42)
                 if w in ("sniper", "hunter"):
@@ -1039,7 +1112,7 @@ def demo(made, path):
     put("alarm", 0, 0.8, gap=1.2)
     put("won", 0, 0.8, gap=1.8)
     put("lost", 0, 0.8, gap=1.8)
-    a = np.array(out)
+    a = out[: used[0]]
     a = a / max(1.0, np.abs(a).max() / 0.95)
     pcm = to16(a.reshape(-1))
     wav = path + ".wav"

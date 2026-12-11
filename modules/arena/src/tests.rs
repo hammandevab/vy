@@ -2431,8 +2431,9 @@ fn review_0052_the_settings_do_what_they_say() {
         assert_eq!(t.page.menu.volume(), f32::from(volume) / 100.0);
         t.enter_a_room();
         // (Once every sound is made: the models of the room's map come
-        // first, and it may not be the one the page began with.)
-        for _ in 0..200 {
+        // first, and it may not be the one the page began with. Twice
+        // as many frames since the takes are at 48 000 a second.)
+        for _ in 0..400 {
             if t.page.bank.done() {
                 break;
             }
@@ -7888,8 +7889,9 @@ fn review_0066_play(
 const REVIEW_0066_AT_FIRST: i32 = 297;
 
 /// The bytes of everything the page hands the client, once: the game's
-/// takes and the music's parts.
-const REVIEW_0066_HELD_BYTES: usize = 9_018_862;
+/// takes and the music's parts. (9 018 862 until the takes were at
+/// 48 000 a second, Arena 14.)
+const REVIEW_0066_HELD_BYTES: usize = 11_648_870;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each
@@ -7906,8 +7908,9 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     let frames = review_0066_made(&mut t);
     // "About four seconds after the page was opened" (docs/EXEMPEL.md),
     // at 16 ms a frame.
-    // (Five since the game's sounds became recorded takes, Arena 12.)
-    assert!((280..=380).contains(&frames), "{frames} frames");
+    // (Five since the game's sounds became recorded takes, Arena 12,
+    // and six or seven since they are at 48 000 a second, Arena 14.)
+    assert!((280..=460).contains(&frames), "{frames} frames");
     t.enter_a_room();
     // The menu's tune was played in the menu, and its part was silenced
     // at the door; the pause the room was in has its tune.
@@ -7959,8 +7962,9 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // Nothing was silenced to make room for the next (each tune's music
     // is over when the next is due), so nothing had to be made again
     // but the menu's part: the game's takes and the music's 15 parts,
-    // 9.0 MB of the 16 MiB a page may hold (SPEC-F.2.2). (50 sounds and
-    // 6.0 MB before the game's sounds became recorded takes, Arena 12.)
+    // 11.6 MB of the 16 MiB a page may hold (SPEC-F.2.2). (50 sounds and
+    // 6.0 MB before the game's sounds became recorded takes, Arena 12;
+    // 9.0 MB before they were at 48 000 a second, Arena 14.)
     let held = t.page.bank.takes() + 15;
     assert_eq!(heard.held, (held, REVIEW_0066_HELD_BYTES));
     assert_eq!(mock::with(|h| h.last_sound), held as i32 + 1);
@@ -9485,4 +9489,50 @@ fn every_solid_that_touches_another_shares_a_square_with_it() {
             }
         }
     }
+}
+
+/// Arena 14: a salvo is heard as its shots and then, once, the village's
+/// answer to it, a moment after the last shot: three shots of the pistol
+/// in quick turn are one tail and not three, and a shot after a pause is
+/// answered again. A shot itself carries no long echo (`sound::cue::TAIL`).
+#[test]
+fn a_salvo_is_answered_by_the_village_once_when_it_ends() {
+    use crate::sound::{cue, far_of};
+    let mut t = heard_in_byn();
+    let (open, yaw) = a_run_in_byn(None, false, 0, 6);
+    let me = t.slot();
+    t.room().place_on(me, open, 0, yaw);
+    let w = weapons::get(weapons::PISTOL);
+    let f = &mut t.room().fig[me];
+    f.secondary = weapons::PISTOL;
+    f.mag[1] = w.magazine;
+    f.spare[1] = w.spare;
+    t.frames(10);
+    t.page.client.take(t.now, 1);
+    t.frames(60);
+    kinds_played(&t);
+    let tail = cue::TAIL + far_of(weapons::PISTOL);
+    let shot = cue::SHOT + usize::from(weapons::PISTOL);
+    let fire = |t: &mut Table| {
+        let c = &mut t.page.client;
+        c.trigger(true);
+        assert!(c.fire(t.now));
+        c.trigger(false);
+    };
+    for _ in 0..3 {
+        fire(&mut t);
+        // The pistol's interval, and not the 90 ms more that end a salvo.
+        t.frames((u32::from(w.interval) + 40) / 16);
+    }
+    t.frames(30);
+    let heard = kinds_played(&t);
+    assert_eq!(heard.iter().filter(|k| **k == shot).count(), 3, "{heard:?}");
+    assert_eq!(heard.iter().filter(|k| **k == tail).count(), 1, "{heard:?}");
+    // The tail comes after the last shot.
+    let last_shot = heard.iter().rposition(|k| *k == shot).unwrap();
+    assert!(heard.iter().position(|k| *k == tail).unwrap() > last_shot);
+    fire(&mut t);
+    t.frames(40);
+    let heard = kinds_played(&t);
+    assert_eq!(heard.iter().filter(|k| **k == tail).count(), 1, "{heard:?}");
 }
