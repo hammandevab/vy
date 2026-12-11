@@ -37,7 +37,8 @@
 # (16 byte i hexadecimal), identitetens nyckel och tjänstens nyckel som frön (32 byte i
 # hexadecimal; fallet är sin egen tjänst, och nycklarna finns bara här), tjänstens värd,
 # certifikatets tider i sekunder sedan 1970, den origin sidan räknas som hämtad från, och
-# användarens svar på frågan, "yes" eller "no". Utan `identity` finns ingen att fråga om, och
+# användarens svar på frågan, "yes" eller "no"; `level` (valfri) är certifikatets nivå, 1 (namn
+# och lösenord) när fallet inte anger den. Utan `identity` finns ingen att fråga om, och
 # en begäran får `E_DENIED`.
 
 [[case]]

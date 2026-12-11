@@ -8,7 +8,8 @@
   `identity = {name, account, key, service, service_key, issued, expires, origin, answer}` är vem
   användaren är för en sida vars manifest begär `identity` (SPEC-G.2.8): fallet är sin egen
   ID-tjänst, med påhittade nycklar som bara finns i fallet, och `answer` är användarens svar på
-  klientens fråga, `"yes"` eller `"no"`. Utan den finns ingen att fråga om.
+  klientens fråga, `"yes"` eller `"no"`. `level` (valfri, 1–255) är certifikatets nivå, 1 (namn och
+  lösenord) när fallet inte anger den. Utan `identity` finns ingen att fråga om.
   Ett fall utan `storage` bland sina `capabilities` kör en sida som begär lagring utan den. Strängar skrivs `"…"` utan escapes eller som TOML-literalsträngar `'…'`,
   som får innehålla `"` (ett inspelat JSON-svar i `body`) men inte `'`. Händelserna är både indata (pekare, tangenter, text, rullning, fokus)
   och värdhändelser: `visibility`, `budget`, `resize`, `suspend`, `reinit` och `fetch_done`,

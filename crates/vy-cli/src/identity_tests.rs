@@ -428,8 +428,10 @@ fn spec_g_2_5_the_main_process_decides_and_asks_only_after_its_own_press() {
     forge(&mut shell, tab, 7);
     assert_eq!(shell.question(), None, "the press is over a second old");
     // A key the window system made up when the window got the focus,
-    // and a Tab, which is the host's and which the page is never given
-    // as a key (SPEC-10.3.1): neither is a press.
+    // and a Tab, which is never a press (SPEC-G.2.2): not when the host
+    // takes it (SPEC-10.3.1), and not when the page is given it while
+    // the mouse is locked (SPEC-E.2.6; granskning 0076, fynd 1, and its
+    // test `review_0076_a_tab_under_the_lock_reaches_the_page_and_is_no_press`).
     shell.key_synthetic(0x04, true, 0);
     forge(&mut shell, tab, 8);
     assert_eq!(shell.question(), None, "a made-up key is no press");
