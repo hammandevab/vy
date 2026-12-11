@@ -363,7 +363,7 @@ pub fn fore(id: u8) -> [f32; 3] {
         weapons::SMG => [0.0, 0.0, 0.17],
         weapons::SHOTGUN => [0.0, 0.0, 0.26],
         weapons::SNIPER => [0.0, 0.0, 0.2],
-        weapons::LMG => [0.0, 0.022, 0.26],
+        weapons::LMG => [0.0, 0.03, 0.26],
         weapons::HUNTER => [0.0, 0.008, 0.22],
         _ => [0.0, 0.016, 0.26],
     }

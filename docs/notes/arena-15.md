@@ -12,8 +12,11 @@ Gren `arena-15`. Ägaren den 11 december, med testklienten för Arena 14:
 
 Butiken sålde granaterna `gear::NADE..=112`, ett tal som stod kvar från när det fanns tre granater;
 napalm är 113. Nu säljs `gear::NADE..=gear::LAST_NADE`, och ett test köper varje granat. I
-konformansfallen med granater köper spelaren nu också napalm, så att den syns i händerna och i
-listan.
+konformansfallen med granater köper spelaren nu också napalm, så att den syns i listan över
+granater nere till höger, med sin egen tangent (7): listan visade napalmens tangent som Q, föregående
+vapen, eftersom den räknade granaternas tangenter i ordning från spränggranaten och napalmens
+kommer efter Q (`keys::act::nade`, granskning 0077). Butiken beskriver napalm som eld och inte som
+rök.
 
 ## Händerna (2)
 
@@ -41,7 +44,9 @@ Två hållningar av samma hand:
 - under framstycket på ett långt vapen (`part::HAND_ON_FORE`, ny del 10): tummen fram längs den
   sida som spelaren ser, och pekfingret runt med de andra.
 
-Kulsprutans hand sitter nu på kylmanteln och inte under den, och jaktgevärets på framstocken.
+Kulsprutans hand sitter nu runt kylmantelns mitt och inte under den, så att fingrarna ligger runt
+den runda manteln i stället för att sticka upp genom den (granskning 0077), och jaktgevärets på
+framstocken.
 Karbinen, automatkarbinen och kulsprutan hålls 4 cm längre bak, så att armen når handleden
 (granskning 0075:s test `review_0075_the_hands_are_on_their_arms`). Det blå lagets handskar är
 ljusare grå (64, 66, 70 i stället för 40, 42, 44), så att handens form syns mot ett mörkt vapen.

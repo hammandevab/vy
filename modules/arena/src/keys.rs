@@ -42,6 +42,15 @@ pub mod act {
     pub const DROP: usize = 21;
     /// The napalm grenade (Arena 14); last, as the two before it.
     pub const NAPALM: usize = 22;
+
+    /// The act that takes grenade `kind` (`nade`): the three of the first
+    /// rounds in order, and the napalm, which came last (Arena 14).
+    pub fn nade(kind: u8) -> usize {
+        match kind {
+            arena_rules::nade::FIRE => NAPALM,
+            k => HE + usize::from(k),
+        }
+    }
     pub const ACTS: usize = 23;
 }
 
@@ -443,6 +452,19 @@ mod tests {
         assert_eq!(b.len(), 2 + 4 * act::ACTS);
         k.reset();
         assert_eq!(k, Keys::new());
+    }
+
+    /// Granskning 0077, fynd 1: each grenade's key is its own act, the
+    /// napalm's too, which is not the act after the smoke's (that one
+    /// takes the weapon before).
+    #[test]
+    fn each_grenade_has_its_own_act() {
+        use arena_rules::nade;
+        assert_eq!(act::nade(nade::HE), act::HE);
+        assert_eq!(act::nade(nade::FLASH), act::FLASH);
+        assert_eq!(act::nade(nade::SMOKE), act::SMOKE);
+        assert_eq!(act::nade(nade::FIRE), act::NAPALM);
+        assert_ne!(act::nade(nade::FIRE), act::LAST);
     }
 
     /// Keys kept before the acts to look a weapon over and to drop it

@@ -1459,7 +1459,7 @@ impl Page {
                 let mut gx = ww - 14.0;
                 let gy = y - 8.0 - 6.0 - row;
                 for &k in nades.iter().rev() {
-                    let key = self.menu.keys.first(act::HE + k);
+                    let key = self.menu.keys.first(act::nade(k as u8));
                     let pic = (6.0 + text_measure(self.s.small, 0.0, &key)?.w + 4.0).max(24.0);
                     let wide = pic + 28.0;
                     gx -= wide + 4.0;

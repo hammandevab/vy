@@ -5603,7 +5603,10 @@ fn review_0059_no_skirt_lies_past_the_floor_in_the_open() {
 /// needs are built one model a frame before it asks: 45 frames before
 /// this branch, 48 with it (a sky, a second part of the horizon and two
 /// parts of skirts for every map, the shared sky gone). Byn, which a
-/// room can change to, takes 57 (54 before).
+/// room can change to, takes 57 (54 before). Arena 15's hand under a
+/// fore-end (`models::part::HAND_ON_FORE`, a model for each team) makes
+/// it 49 of the 50 (granskning 0077, fynd 4): one model more of what the
+/// first map needs, and the cases must give the page more frames.
 #[test]
 fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
     vy_sdk::mock::reset();
