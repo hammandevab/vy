@@ -1,7 +1,12 @@
 //! The places and the ways of the maps of the game where the last one
-//! standing wins (`arena_rules::ways`), as Rust for `src/ways_byn.rs`:
+//! standing wins (`arena_rules::ways`), as Rust for `src/ways_byn.rs` and
+//! `src/ways_bruket.rs`:
 //!
 //!   cargo run --release -p arena-rules --example ways > src/ways_byn.rs
+//!   cargo run --release -p arena-rules --example ways Bruket > src/ways_bruket.rs
+//!
+//! (Into a file of its own first, and then over the old: the rules are
+//! built with the file being written.)
 //!
 //! The places are those the buildings name and those of the lattice out
 //! in the open where a figure stands on the floor and is not within a
@@ -14,12 +19,14 @@ use arena_rules::byn::Spot;
 use arena_rules::{byn, maps, ways};
 
 fn main() {
+    let name = std::env::args().nth(1).unwrap_or_else(|| "Byn".to_string());
     let map = maps::MAPS
         .iter()
-        .find(|m| m.name == "Byn")
-        .expect("the map Byn");
+        .find(|m| m.name == name)
+        .expect("a map of the game where the last one standing wins");
+    let free = byn::free_of(&name).expect("drawn building by building");
     let ground = map.ground();
-    let at: Vec<Spot> = ways::places(&ground, byn::BYN.marks(), map.hx).collect();
+    let at: Vec<Spot> = ways::places(&ground, free.marks(), map.hx).collect();
     let to: Vec<Vec<u16>> = (0..at.len())
         .map(|k| ways::ways_from(&ground, &at, k).collect())
         .collect();
@@ -58,7 +65,7 @@ fn main() {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    println!("//! The places and the ways of Byn, as `examples/ways.rs` worked them out");
+    println!("//! The places and the ways of {name}, as `examples/ways.rs` worked them out");
     println!("//! (`crate::ways`); `tests7` works them out again and holds them to this.");
     println!("//! Written by that example: not by hand.");
     println!();
@@ -88,7 +95,7 @@ fn main() {
         list(&back_len)
     );
     println!();
-    println!("pub const BYN_WAYS: Ways = Ways {{");
+    println!("pub const {}_WAYS: Ways = Ways {{", name.to_uppercase());
     println!("    at: &AT,");
     println!("    start: &START,");
     println!("    to: &TO,");

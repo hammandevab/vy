@@ -14,8 +14,11 @@ use crate::nade::{Cloud, Nade, CLOUDS, FREE, KINDS, NADES};
 use crate::storm::Storm;
 use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS};
 
-/// The version of both layouts, their first byte.
-pub const VERSION: u8 = 10;
+/// The version of both layouts, their first byte. (11 since a view may
+/// carry 64 weapons on the ground, Arena 13: a page that reads 48 at most
+/// leaves the room as one of another version, and is not left with
+/// answers it cannot read.)
+pub const VERSION: u8 = 11;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it

@@ -1,8 +1,9 @@
 //! Byn: the ground of the game where the last one standing wins
 //! ([`crate::mode::LAST`]). A village 144 metres square, with roads that
-//! cross in a square, houses of two storeys with stairs inside, cottages,
-//! a bell tower with a lookout nine metres up, a barn with a hay loft,
-//! a warehouse with containers, a rock to climb, field walls and trees.
+//! cross in a square with stalls of a market, houses of two storeys with
+//! stairs inside, cottages, a church with a loft, a bell tower with a
+//! lookout nine metres up, a barn with a hay loft, a warehouse with
+//! containers, a shed, a rock to climb, field walls and trees.
 //!
 //! Nothing here is turned for another team: everyone is on their own.
 //! The buildings are drawn once each (`Free::house`, `Free::cottage`,
@@ -17,14 +18,14 @@ use crate::geo::{Solid, M};
 use crate::maps::look::*;
 
 /// A tenth of a metre along the floor, and a twentieth upwards.
-const T: i32 = M / 10;
-const Z: i32 = M / 20;
+pub(crate) const T: i32 = M / 10;
+pub(crate) const Z: i32 = M / 20;
 
 /// The most solids, marks and places for weapons a ground of this kind
 /// has.
 pub const MOST: usize = 1024;
 pub const MARKS: usize = 256;
-pub const LOOT: usize = 64;
+pub const LOOT: usize = 96;
 
 /// Half the floor's side, in tenths of a metre.
 pub const HALF: i32 = 720;
@@ -60,19 +61,19 @@ pub struct Free {
 /// Where a building stands: its middle in tenths of a metre, and how many
 /// quarter turns it is turned (counterclockwise, from +x towards +y).
 #[derive(Clone, Copy, Debug)]
-struct At {
+pub(crate) struct At {
     x: i32,
     y: i32,
     r: u8,
 }
 
-const fn at(x: i32, y: i32, r: u8) -> At {
+pub(crate) const fn at(x: i32, y: i32, r: u8) -> At {
     At { x, y, r }
 }
 
 impl At {
     /// A point of the building, in the world.
-    const fn pt(self, x: i32, y: i32) -> (i32, i32) {
+    pub(crate) const fn pt(self, x: i32, y: i32) -> (i32, i32) {
         let (a, b) = match self.r % 4 {
             0 => (x, y),
             1 => (-y, x),
@@ -100,20 +101,20 @@ const fn max(a: i32, b: i32) -> i32 {
 }
 
 /// An opening in a wall: from `a0` to `a1` along it, from `z0` to `z1`.
-type Gap = (i32, i32, i32, i32);
+pub(crate) type Gap = (i32, i32, i32, i32);
 
 /// A doorway 1.6 metres wide and 2.2 high, about the middle; a window
 /// 1.2 metres wide from 0.9 to 2.2 metres up, from `a` along the wall:
 /// 1.3 metres, room for a figure that ducks ([`crate::geo::DUCK`]), so
 /// that a jump that ducks goes through it.
-const DOOR: Gap = (-8, 8, 0, 44);
-const fn window(a: i32, base: i32) -> Gap {
+pub(crate) const DOOR: Gap = (-8, 8, 0, 44);
+pub(crate) const fn window(a: i32, base: i32) -> Gap {
     (a, a + 12, base + 18, base + 44)
 }
 
 /// A window high in the wall of a barn, 1.5 metres wide, from 3.5 to 4.5
 /// metres up.
-const fn high(a: i32) -> Gap {
+pub(crate) const fn high(a: i32) -> Gap {
     (a, a + 15, 70, 90)
 }
 
@@ -144,7 +145,7 @@ impl Free {
         self.loot.split_at(self.nl).0
     }
 
-    const fn add(mut self, w: Solid) -> Free {
+    pub(crate) const fn add(mut self, w: Solid) -> Free {
         assert!(self.n < MOST, "too many solids");
         self.s[self.n] = w;
         self.n += 1;
@@ -153,7 +154,16 @@ impl Free {
 
     /// A box from `z0` to `z1` twentieths up, in the world.
     #[allow(clippy::too_many_arguments)]
-    const fn o(self, x0: i32, y0: i32, x1: i32, y1: i32, z0: i32, z1: i32, look: u8) -> Free {
+    pub(crate) const fn o(
+        self,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        z0: i32,
+        z1: i32,
+        look: u8,
+    ) -> Free {
         assert!(x0 < x1 && y0 < y1 && z0 < z1, "a box has a size");
         self.add(Solid {
             x0: x0 * T,
@@ -167,13 +177,23 @@ impl Free {
     }
 
     /// A box from the floor, `h` twentieths high, in the world.
-    const fn b(self, x0: i32, y0: i32, x1: i32, y1: i32, h: i32, look: u8) -> Free {
+    pub(crate) const fn b(self, x0: i32, y0: i32, x1: i32, y1: i32, h: i32, look: u8) -> Free {
         self.o(x0, y0, x1, y1, 0, h, look)
     }
 
     /// A box of the building at `a`.
     #[allow(clippy::too_many_arguments)]
-    const fn ob(self, a: At, x0: i32, y0: i32, x1: i32, y1: i32, z0: i32, z1: i32, l: u8) -> Free {
+    pub(crate) const fn ob(
+        self,
+        a: At,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        z0: i32,
+        z1: i32,
+        l: u8,
+    ) -> Free {
         let (ax, ay) = a.pt(x0, y0);
         let (bx, by) = a.pt(x1, y1);
         self.o(
@@ -189,7 +209,7 @@ impl Free {
 
     /// A place of the building at `a` that a walk may lead to, its feet
     /// `z` twentieths up.
-    const fn mark(mut self, a: At, x: i32, y: i32, z: i32) -> Free {
+    pub(crate) const fn mark(mut self, a: At, x: i32, y: i32, z: i32) -> Free {
         assert!(self.nm < MARKS, "too many marks");
         let (px, py) = a.pt(x, y);
         self.marks[self.nm] = (px * T, py * T, z * Z);
@@ -199,7 +219,7 @@ impl Free {
 
     /// A place of the building at `a` where a weapon lies, `z` twentieths
     /// up; something better when `good`.
-    const fn cache(mut self, a: At, x: i32, y: i32, z: i32, good: bool) -> Free {
+    pub(crate) const fn cache(mut self, a: At, x: i32, y: i32, z: i32, good: bool) -> Free {
         assert!(self.nl < LOOT, "too many places for weapons");
         let (px, py) = a.pt(x, y);
         self.loot[self.nl] = Cache {
@@ -214,7 +234,7 @@ impl Free {
     /// `y1` thick, from `z0` to `z1`, with openings: what is under and
     /// over each, and the wall between them.
     #[allow(clippy::too_many_arguments)]
-    const fn wall_x(
+    pub(crate) const fn wall_x(
         mut self,
         a: At,
         x0: i32,
@@ -250,7 +270,7 @@ impl Free {
 
     /// The same along y.
     #[allow(clippy::too_many_arguments)]
-    const fn wall_y(
+    pub(crate) const fn wall_y(
         mut self,
         a: At,
         y0: i32,
@@ -289,7 +309,7 @@ impl Free {
     /// up, rising along `way` (0 towards +x, 1 towards −x, 2 towards +y,
     /// 3 towards −y) to the edge `top`, from `a0` to `a1` across.
     #[allow(clippy::too_many_arguments)]
-    const fn stair(
+    pub(crate) const fn stair(
         mut self,
         a: At,
         way: u8,
@@ -318,7 +338,7 @@ impl Free {
     /// A house of two storeys, 9 by 11 metres, its door in the middle of
     /// the side towards −y: a room on each floor, a stair along the +x
     /// wall up to the first, a flat roof at six metres.
-    const fn house(self, a: At, w: u8) -> Free {
+    pub(crate) const fn house(self, a: At, w: u8) -> Free {
         self
             // The ground floor.
             .wall_x(
@@ -403,7 +423,7 @@ impl Free {
     }
 
     /// A cottage, 7 by 8 metres, of one storey: its door towards −y.
-    const fn cottage(self, a: At, w: u8) -> Free {
+    pub(crate) const fn cottage(self, a: At, w: u8) -> Free {
         self.wall_x(
             a,
             -35,
@@ -423,6 +443,9 @@ impl Free {
         .mark(a, 0, -56, 0)
         .mark(a, 0, -25, 0)
         .mark(a, 5, 10, 0)
+        // By the crate, so that the place of the ways nearest what lies
+        // on it is inside and not behind the wall.
+        .mark(a, -18, 18, 0)
         .cache(a, -27, 32, 16, false)
         .cache(a, 18, 18, 0, false)
     }
@@ -430,7 +453,7 @@ impl Free {
     /// A bell tower, 6 by 8 metres, of three floors and a lookout nine
     /// metres up under its roof: the door towards −y, and a stair up each
     /// floor, by turns along the −x and the +x wall.
-    const fn tower(self, a: At) -> Free {
+    pub(crate) const fn tower(self, a: At) -> Free {
         let w = SANDSTONE;
         self.wall_x(a, -30, 30, -40, -37, 0, 56, &[DOOR], w)
             .wall_x(a, -30, 30, 37, 40, 0, 56, &[window(4, 0)], w)
@@ -498,7 +521,7 @@ impl Free {
     /// A barn, 12 by 18 metres and six high: a wide door at each end, a
     /// hay loft three metres up over the half towards +y and a stair up
     /// to it along the −x wall, bales of hay below and above.
-    const fn barn(self, a: At) -> Free {
+    pub(crate) const fn barn(self, a: At) -> Free {
         let w = WOOD;
         self.wall_x(a, -60, 60, -90, -87, 0, 116, &[(-15, 15, 0, 80)], w)
             .wall_x(a, -60, 60, 87, 90, 0, 116, &[(-15, 15, 0, 80)], w)
@@ -530,7 +553,7 @@ impl Free {
     /// A warehouse, 16 by 22 metres and five high: a wide door towards
     /// −y and a narrow one towards +x, containers inside along its walls,
     /// one with a crate before it to climb by (with a jump: no bot does).
-    const fn warehouse(self, a: At) -> Free {
+    pub(crate) const fn warehouse(self, a: At) -> Free {
         let w = CONCRETE;
         self.wall_x(a, -80, 80, -110, -107, 0, 100, &[(-20, 20, 0, 80)], w)
             .wall_x(
@@ -565,7 +588,7 @@ impl Free {
     /// A rock to climb, 14 by 10 metres: a shelf a metre and a half up
     /// with steps cut to it, and over it a block three metres up with
     /// steps to it from the shelf and a boulder on top.
-    const fn rock(self, a: At) -> Free {
+    pub(crate) const fn rock(self, a: At) -> Free {
         self.ob(a, -70, -50, 70, 50, 0, 30, ROCK)
             .stair(a, 2, -50, -10, 10, 0, 6, ROCK)
             .ob(a, -30, -20, 30, 40, 0, 60, ROCK)
@@ -583,8 +606,81 @@ impl Free {
             .cache(a, 15, 5, 60, true)
     }
 
+    /// A church, 10 by 20 metres and eight high: its door in the gable
+    /// towards −y, tall windows along its sides, rows of pews to duck
+    /// behind on either side of the aisle, and a loft at the back three
+    /// metres up, with a stair along the −x wall and a rail at its edge.
+    pub(crate) const fn church(mut self, a: At) -> Free {
+        let w = PLASTER;
+        let tall: &[Gap] = &[(-70, -58, 30, 110), (-30, -18, 30, 110), (10, 22, 30, 110)];
+        self = self
+            .wall_x(a, -50, 50, -100, -97, 0, 160, &[DOOR], w)
+            .wall_x(a, -50, 50, 97, 100, 0, 160, &[(-8, 8, 80, 130)], w)
+            .wall_y(a, -97, 97, -50, -47, 0, 160, tall, w)
+            .wall_y(a, -97, 97, 47, 50, 0, 160, tall, w)
+            .ob(a, -50, -100, 50, 100, 160, 166, ROOF)
+            // A floor of boards, a hand high, under it all.
+            .ob(a, -47, -97, 47, 97, 0, 1, FLOOR);
+        // The pews, four rows on each side of the aisle, from the walls
+        // (no way between a pew and a wall narrower than a figure goes
+        // through) to the aisle, well short of the stair.
+        let mut k = 0;
+        while k < 4 {
+            let y = -75 + k * 15;
+            self = self
+                .ob(a, -47, y, -10, y + 5, 0, 10, WOOD)
+                .ob(a, 10, y, 47, y + 5, 0, 10, WOOD);
+            k += 1;
+        }
+        self.stair(a, 2, 60, -47, -37, 0, 12, WOOD)
+            .ob(a, -50, 60, 50, 97, 56, 60, FLOOR)
+            .ob(a, -37, 60, 47, 62, 60, 80, WOOD)
+            .mark(a, 0, -118, 0)
+            .mark(a, 0, -85, 1)
+            .mark(a, 0, -50, 1)
+            .mark(a, 0, -20, 1)
+            .mark(a, 0, 40, 1)
+            .mark(a, -42, -8, 1)
+            .mark(a, -42, 66, 60)
+            .mark(a, 0, 80, 60)
+            .mark(a, 35, 80, 60)
+            .cache(a, 25, 40, 1, false)
+            .cache(a, -30, -88, 1, false)
+            .cache(a, 35, 85, 60, true)
+    }
+
+    /// A shed, 6 by 4 metres, open towards −y: a roof on its three walls
+    /// and a workbench along the back.
+    pub(crate) const fn shed(self, a: At) -> Free {
+        let w = WOOD;
+        self.ob(a, -30, 17, 30, 20, 0, 52, w)
+            .ob(a, -30, -20, -27, 17, 0, 52, w)
+            .ob(a, 27, -20, 30, 17, 0, 52, w)
+            .ob(a, -30, -20, 30, 20, 52, 55, ROOF)
+            .ob(a, -27, 9, 27, 17, 0, 15, WOOD)
+            .mark(a, 0, -32, 0)
+            .mark(a, 0, -5, 0)
+            .cache(a, 15, 13, 15, false)
+    }
+
+    /// A stall of a market, 3 by 2.4 metres: a counter at the front with a
+    /// post at each end, boards at the back, and a cloth over it all at
+    /// 2.3 metres.
+    pub(crate) const fn stall(self, a: At) -> Free {
+        // (No gap narrower than a metre and a half between its parts: the
+        // counter and the boards at the back stand that far apart.)
+        self.ob(a, -15, -12, 15, -6, 0, 20, CRATE)
+            .ob(a, -15, -12, -14, -11, 20, 46, WOOD)
+            .ob(a, 14, -12, 15, -11, 20, 46, WOOD)
+            .ob(a, -15, 10, 15, 12, 0, 46, WOOD)
+            .ob(a, -16, -13, 16, 12, 46, 47, HAY)
+            // (It stands on the square: a figure's feet are on its paving.)
+            .mark(a, 0, -24, 1)
+            .mark(a, 0, 2, 1)
+    }
+
     /// A fir: a trunk and three layers of branches, each narrower.
-    const fn fir(self, x: i32, y: i32) -> Free {
+    pub(crate) const fn fir(self, x: i32, y: i32) -> Free {
         self.b(x - 2, y - 2, x + 2, y + 2, 30, WOOD)
             .o(x - 10, y - 10, x + 10, y + 10, 30, 60, LEAVES)
             .o(x - 7, y - 7, x + 7, y + 7, 60, 84, LEAVES)
@@ -592,7 +688,7 @@ impl Free {
     }
 
     /// A place out in the open where a weapon lies.
-    const fn out_cache(self, x: i32, y: i32, good: bool) -> Free {
+    pub(crate) const fn out_cache(self, x: i32, y: i32, good: bool) -> Free {
         self.cache(at(0, 0, 0), x, y, 0, good)
     }
 }
@@ -617,16 +713,22 @@ pub const BYN: Free = Free::new()
     .b(-30, 100, 30, 720, 1, PAVING)
     .b(-100, -100, 100, 100, 1, PAVING)
     .b(-10, -10, 10, 10, 16, SANDSTONE)
+    // Two stalls of the market on it.
+    .stall(at(-60, 55, 0))
+    .stall(at(60, -55, 2))
     // The north-east: the bell tower, two houses and a cottage.
     .tower(at(200, 220, 0))
     .house(at(430, 140, 0), PLASTER)
     .house(at(600, 330, 3), BRICK)
     .cottage(at(350, 420, 0), PLASTER)
+    .cottage(at(600, 580, 2), BRICK)
+    .cottage(at(600, 180, 1), PLASTER)
     // The north-west: the rock, two cottages and a house.
     .rock(at(-450, 450, 0))
     .cottage(at(-200, 200, 0), BRICK)
     .cottage(at(-300, 600, 2), PLASTER)
     .house(at(-560, 150, 0), PLASTER)
+    .church(at(-180, 520, 0))
     // The south-west: the farm, its barn and fields walled in stone.
     .barn(at(-400, -380, 0))
     .house(at(-180, -170, 2), BRICK)
@@ -636,11 +738,14 @@ pub const BYN: Free = Free::new()
     .b(-650, -700, -647, -560, 18, ROCK)
     .b(-300, -470, -276, -458, 16, HAY)
     .b(-300, -440, -276, -428, 16, HAY)
+    .house(at(-140, -470, 0), PLASTER)
+    .cottage(at(-620, -120, 3), BRICK)
     // The south-east: the warehouse, a house, a cottage, containers and
     // a lorry.
     .warehouse(at(420, -380, 2))
     .house(at(200, -170, 2), BRICK)
     .cottage(at(100, -420, 0), BRICK)
+    .shed(at(260, -590, 0))
     .b(560, -640, 620, -615, 52, CONTAINER_BLUE)
     .b(560, -560, 620, -535, 52, CONTAINER_RED)
     .o(560, -560, 620, -535, 52, 104, CONTAINER_GREEN)
@@ -667,6 +772,16 @@ pub const BYN: Free = Free::new()
     .out_cache(620, -400, false)
     .out_cache(-640, 640, false)
     .out_cache(500, 650, false);
+
+/// The ground of the game where the last one standing wins that the map
+/// named `name` is drawn from, building by building: Byn or Bruket.
+pub fn free_of(name: &str) -> Option<&'static Free> {
+    match name {
+        "Byn" => Some(&BYN),
+        "Bruket" => Some(&crate::bruket::BRUKET),
+        _ => None,
+    }
+}
 
 crate::index_of!(pub BYN_INDEX, BYN.solids(), HALF * T, HALF * T);
 #[cfg(feature = "fine")]
