@@ -403,7 +403,13 @@ fn view<'a>(tabs: &'a [TabInfo], address: &'a AddressField, width: f32) -> View<
 fn names_by_end(host: &str, line: &str) -> bool {
     let shown = line.split(" · ").next().unwrap_or("");
     let last = host.rsplit('.').next().unwrap_or(host);
-    shown == host || (shown.starts_with('…') && shown.ends_with(&format!(".{last}")))
+    // (Or as the address row shows a name too long for it, SPEC-11.3.8:
+    // the end that names the site, and the start of its one label before
+    // the top domain; changed by the author, who made the line show the
+    // host as the row does.)
+    shown == host
+        || (shown.starts_with('…') && shown.ends_with(&format!(".{last}")))
+        || (8..host.chars().count()).any(|k| vy_shell::chrome::host_tail(host, k) == shown)
 }
 
 // ---- what does not hold ------------------------------------------------
@@ -419,7 +425,6 @@ fn names_by_end(host: &str, line: &str) -> bool {
 /// window's bottom must be its red; after Escape it must be told the
 /// smaller area again ("rows").
 #[test]
-#[ignore = "granskning 0073, fynd 1: sidan får inte veta att den har fått hela fönstret, och fönstrets nedersta 78 punkter blir utan sida"]
 fn review_0073_the_page_is_told_it_has_the_whole_window() {
     let (mut shell, tab) = shell_with(page("spel.example", false, 0, 0), W, 1.0);
     tap(&mut shell, hid::F11, 0);
@@ -467,7 +472,6 @@ fn review_0073_the_page_is_told_it_has_the_whole_window() {
 /// Here every line, at every width from 480 and with each sound mark,
 /// must hold both marks whole and name the host whole or by its end.
 #[test]
-#[ignore = "granskning 0073, fynd 2: en lång värd visas med sin början, och \"musen är låst · Esc släpper\" och ljudets märke kapas bort"]
 fn review_0073_the_line_names_a_long_host_by_its_end_and_keeps_its_marks() {
     let (mut text, styles) = chrome();
     let tabs = tabs(1);
@@ -529,7 +533,6 @@ fn review_0073_the_line_names_a_long_host_by_its_end_and_keeps_its_marks() {
 /// narrowest (60 points) beside "+" and the button, the button stands
 /// wholly in the window and clear of every tab and of "+".
 #[test]
-#[ignore = "granskning 0073, fynd 4: knappen hamnar utanför fönstret med sex flikar eller fler (vid 800) eller tio (vid 1 920)"]
 fn review_0073_the_button_stands_in_the_window_whatever_the_tabs() {
     let (mut text, styles) = chrome();
     let address = committed("vy://spel.example/");
@@ -576,7 +579,6 @@ fn review_0073_the_button_stands_in_the_window_whatever_the_tabs() {
 /// host does. SPEC-11.3.9 lists what the line says, and restricted mode
 /// is not among it; here the line says it.
 #[test]
-#[ignore = "granskning 0073, fynd 5 (ägarens beslut): raden överst säger inte att sidan körs i begränsat läge"]
 fn review_0073_the_line_says_restricted_mode_as_the_row_does() {
     let mut said = Vec::new();
     for unconfirmed in [false, true] {
@@ -600,7 +602,6 @@ fn review_0073_the_line_says_restricted_mode_as_the_row_does() {
 /// 0056:2): a made-up Ctrl+L focuses nothing. A made-up F11 turns full
 /// screen on or off. (F5 and F12 do their commands too; that is older.)
 #[test]
-#[ignore = "granskning 0073, fynd 6: en F11 som fönstersystemet hittar på slår på helskärm"]
 fn review_0073_a_made_up_f11_is_no_press_of_the_user() {
     let (mut shell, _) = shell_with(page("spel.example", true, 0, 0), W, 1.0);
     shell.key_synthetic(hid::L, true, modifier::CTRL);
@@ -620,7 +621,6 @@ fn review_0073_a_made_up_f11_is_no_press_of_the_user() {
 /// bottom shows the address the page chose, in the shell's own style,
 /// with no pointer on the screen and no address row to read it against.
 #[test]
-#[ignore = "granskning 0073, fynd 7: en länks adress står i fönstrets nederkant medan musen är låst"]
 fn review_0073_no_link_address_stands_over_a_page_with_the_whole_window() {
     let (mut shell, tab) = shell_with(page("spel.example", true, 0, 0), W, 1.0);
     tap(&mut shell, hid::F11, 0);
@@ -1140,7 +1140,10 @@ fn review_0073_the_button_turns_full_screen_on_and_off() {
             let v = view(&tabs, &address, width);
             let (_, layout) = draw(&v, &mut text, &styles);
             let before = 184.0f32.min(((width - 60.0) / n as f32).max(60.0));
-            let now = 184.0f32.min(((width - 96.0) / n as f32).max(60.0));
+            // (As the author made the tabs after finding 4: room for "+",
+            // the button and a gap after each tab.)
+            let nf = n as f32;
+            let now = 184.0f32.min(((width - 80.0 - 6.0 * nf) / nf).max(40.0));
             for (_, r, _) in &layout.tabs {
                 assert_eq!(r.w, now);
             }
@@ -1187,7 +1190,11 @@ fn review_0073_a_second_click_on_avbryt_still_closes_no_tab() {
                 shell.open_tab(None);
             }
             let tabs = shell.tab_ids();
-            let crosses: Vec<Rect> = seen(&mut shell).tabs.iter().map(|t| t.2).collect();
+            // (And "+": with the tabs as wide as the author left them,
+            // it is "+" that lies under the button.)
+            let layout = seen(&mut shell);
+            let mut crosses: Vec<Rect> = layout.tabs.iter().map(|t| t.2).collect();
+            crosses.push(layout.new_tab);
             shell.toggle_panel();
             let close = seen(&mut shell).panel_parts.close;
             let under = crosses.iter().find(|c| overlap(**c, close)).copied();

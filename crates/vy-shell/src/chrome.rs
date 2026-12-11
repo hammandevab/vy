@@ -464,11 +464,23 @@ pub struct View<'a> {
 
 /// The line at the top of a window in full screen whose rows have given
 /// way to the page (SPEC-11.3.9): the page's host, that the mouse is
-/// locked (SPEC-E.2.5) and whether the page sounds (SPEC-F.2.8).
-pub fn bare_line(host: &str, sound: Option<bool>) -> String {
-    let sound = sound.map_or("", |silenced| if silenced { SILENCED } else { SOUNDS });
-    let sep = if sound.is_empty() { "" } else { " · " };
-    format!("{host} · {LOCKED}{sep}{sound}")
+/// locked (SPEC-E.2.5), whether the page sounds (SPEC-F.2.8), and that it
+/// runs in restricted mode.
+pub fn bare_line(host: &str, sound: Option<bool>, restricted: bool) -> String {
+    format!("{host} · {}", bare_marks(sound, restricted))
+}
+
+/// What the line says besides the host: always whole (granskning 0073:2).
+fn bare_marks(sound: Option<bool>, restricted: bool) -> String {
+    let mut marks = LOCKED.to_string();
+    if let Some(silenced) = sound {
+        marks += " · ";
+        marks += if silenced { SILENCED } else { SOUNDS };
+    }
+    if restricted {
+        marks += " · begränsat läge";
+    }
+    marks
 }
 
 /// The line drawn by itself, over the page ([`bare_line`]).
@@ -993,8 +1005,14 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     // (SPEC-11.3.9). It is drawn here too, so that the shell's list says
     // what it says.
     if let Some(host) = view.bare {
-        let line = bare_line(host, view.sound);
-        let line = fit(text, styles.small_badge, &line, (w - 40.0).max(40.0));
+        // The marks whole, and the host in the room they leave, by its end
+        // as everywhere the shell names a site (SPEC-11.3.8).
+        let marks = format!(" · {}", bare_marks(view.sound, view.restricted));
+        let marks_w = text
+            .measure(styles.small_badge, 0.0, &marks)
+            .map_or(0.0, |m| m.w);
+        let room = (w - 40.0 - 14.0 - marks_w).max(40.0);
+        let line = host_shown(text, styles.small_badge, host, room) + &marks;
         let lw = text
             .measure(styles.small_badge, 0.0, &line)
             .unwrap_or_default()
@@ -1018,8 +1036,10 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     // Tab strip.
     let _ = dl.rect(0.0, 0.0, w, TAB_STRIP_H, 0.0, STRIP_BG);
     let mut x = 8.0;
-    // (Room at the right for the button of full screen.)
-    let tab_w = TAB_W.min(((w - 96.0) / view.tabs.len().max(1) as f32).max(60.0));
+    // Room at the right for "+" and the button of full screen, and a gap
+    // after each tab (granskning 0073:4).
+    let n = view.tabs.len().max(1) as f32;
+    let tab_w = TAB_W.min(((w - 8.0 - 32.0 - 40.0 - 6.0 * n) / n).max(40.0));
     for (i, tab) in view.tabs.iter().enumerate() {
         let r = Rect::new(x, 6.0, tab_w, TAB_STRIP_H - 6.0);
         let active = i == view.active;
@@ -1056,12 +1076,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     centred_both(&mut dl, text, styles.ui, layout.new_tab, "+");
     // Full screen and back (SPEC-11.3.9): four corners, out to go to it
     // and in to leave it.
-    let r = Rect::new(
-        (w - 34.0).max(layout.new_tab.right() + 6.0),
-        8.0,
-        26.0,
-        24.0,
-    );
+    let r = Rect::new(w - 34.0, 8.0, 26.0, 24.0);
     layout.fullscreen = r;
     let _ = dl.rect(r.x, r.y, r.w, r.h, 5.0, TAB_INACTIVE);
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);

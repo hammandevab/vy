@@ -833,15 +833,33 @@ fn review_0071_the_narrowest_login_says_what_it_says_whole() {
 fn review_0071_a_second_click_on_avbryt_is_not_a_click_on_what_lies_under() {
     let dir = scratch("second-click");
     let mut shell = shell_over(&World::new(), &dir, 480.0);
-    shell.open_tab(None);
-    shell.open_tab(None);
-    shell.open_tab(None);
+    // As many tabs as it takes for a tab's cross, or "+", to lie under the
+    // button (the third tab's cross when this was written; how wide a
+    // tab is changed with the button of full screen, SPEC-11.3.9, and
+    // "+" lies there now, granskning 0073:3): a second click on either
+    // would change the tabs.
+    let mut found = None;
+    for _ in 0..6 {
+        shell.open_tab(None);
+        let layout = seen(&mut shell);
+        let mut crosses: Vec<Rect> = layout.tabs.iter().map(|t| t.2).collect();
+        crosses.push(layout.new_tab);
+        shell.toggle_panel();
+        let close = seen(&mut shell).panel_parts.close;
+        shell.toggle_panel();
+        let point = |c: &Rect| {
+            let (x, y) = (c.x.max(close.x) + 1.0, c.y.max(close.y) + 1.0);
+            (c.contains(x, y) && close.contains(x, y)).then_some((x, y))
+        };
+        if let Some(at) = crosses.iter().find_map(point) {
+            found = Some(at);
+            break;
+        }
+    }
+    let (x, y) = found.expect("a cross or \"+\" lies under the button");
     let tabs = shell.tab_ids();
-    let (_, _, cross) = seen(&mut shell).tabs[2];
     shell.toggle_panel();
-    let close = seen(&mut shell).panel_parts.close;
-    let (x, y) = (close.x + 12.0, close.y + close.h / 2.0);
-    assert!(cross.contains(x, y), "the cross lies under the button");
+    seen(&mut shell);
     click(&mut shell, x, y);
     assert_eq!(shell.panel_note(), None, "closed by its own button");
     press(&mut shell);
