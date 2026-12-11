@@ -218,6 +218,13 @@ impl Music {
         self.playing.map(|p| p.tune)
     }
 
+    /// How many of the music's plays may still sound: the page's other
+    /// sounds leave room for them (SPEC-F.2.6: a play over 32 silences
+    /// the one that has sounded longest, which would be the music's).
+    pub fn voices(&self) -> usize {
+        self.sounding.len()
+    }
+
     /// Whether every part that can be a sound is with the client: there
     /// is nothing left to make.
     #[cfg(test)]

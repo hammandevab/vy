@@ -25,7 +25,7 @@ use crate::music::Tune;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use arena_rules::geo::{Body, Ground, Want, M, P};
+use arena_rules::geo::{Body, Ground, Struck, Want, M, P};
 use arena_rules::wire::{self, flag, FigureView, World};
 use arena_rules::{
     hap, maps, mode, nade, newer, out, shot, trig, want_of, weapons, Blocks, Course, Input, Phase,
@@ -238,6 +238,21 @@ pub struct Cue {
     pub at: Option<[f32; 3]>,
     pub gain: f32,
 }
+
+/// A sound of a figure's hands, to be heard at `due` (the page's time) if
+/// the figure has begun nothing else since it was planned.
+#[derive(Clone, Copy, Debug)]
+struct Later {
+    due: i64,
+    kind: usize,
+    who: u8,
+    act: u32,
+    gain: f32,
+}
+
+/// A bullet that passes the player's ear closer than this, in metres,
+/// is heard going past.
+const WHIZ_M: f32 = 2.5;
 
 /// The tune before a round is played when at least this much of the
 /// pause is left, in ms: it leads up to the round's beginning.
@@ -482,6 +497,14 @@ pub struct Client {
     /// Which figures were reloading at the last answer, and the
     /// player's money then.
     reloading: [bool; SLOTS],
+    /// The hands' work still to be heard (a reload, a pump after a
+    /// shot), and for each figure the count of what it began: work of
+    /// an earlier count was cut short (another weapon taken, the figure
+    /// put out, the reload broken off) and is not heard. The weapon each
+    /// figure held when last looked at.
+    later: Vec<Later>,
+    acts: [u32; SLOTS],
+    held: [u8; SLOTS],
     /// Grenades that went off a moment ago, and when the player last
     /// threw one.
     pub blasts: Vec<Blast>,
@@ -597,6 +620,9 @@ impl Client {
             cues: Vec::new(),
             tune: None,
             reloading: [false; SLOTS],
+            later: Vec::new(),
+            acts: [0; SLOTS],
+            held: [weapons::NONE; SLOTS],
             blasts: Vec::new(),
             threw_at: i64::MIN / 2,
             flights: [Flight::NONE; nade::NADES],
@@ -964,12 +990,12 @@ impl Client {
             let f = &self.world.fig[i];
             let loading = f.present && f.alive() && f.has(flag::RELOADING);
             if loading && !self.reloading[i] && !first && i != usize::from(self.you) {
-                let at = self.drawn(i, room);
-                self.cue(
-                    crate::sound::cue::RELOAD,
-                    Some([at[0], at[1] + 1.2, at[2]]),
-                    0.8,
-                );
+                let id = f.weapon();
+                self.plan_reload(i, id, now, 0.8);
+            } else if !loading && self.reloading[i] && i != usize::from(self.you) {
+                // Over, or broken off: what was still to come of it is
+                // not heard.
+                self.acts[i] = self.acts[i].wrapping_add(1);
             }
             self.reloading[i] = loading;
         }
@@ -982,6 +1008,124 @@ impl Client {
         // More than a frame can play is not kept.
         if self.cues.len() < 48 {
             self.cues.push(Cue { kind, at, gain });
+        }
+    }
+
+    /// The work of figure `i`'s hands on weapon `id` as it reloads, heard
+    /// from `now` over the reload's time; what they were at before is cut
+    /// short.
+    fn plan_reload(&mut self, i: usize, id: u8, now: i64, gain: f32) {
+        let w = weapons::get(id);
+        self.acts[i] = self.acts[i].wrapping_add(1);
+        for &(at, kind) in crate::sound::reload_plan(id) {
+            let due = now + i64::from(w.reload) * i64::from(at) / 1_000;
+            self.plan(i, due, kind, gain);
+        }
+    }
+
+    /// The work of figure `i`'s hands on weapon `id` after a shot: the
+    /// pump, the bolt.
+    fn plan_cycle(&mut self, i: usize, id: u8, now: i64, gain: f32) {
+        for &(ms, kind) in crate::sound::cycle_plan(id) {
+            self.plan(i, now + i64::from(ms), kind, gain);
+        }
+    }
+
+    fn plan(&mut self, i: usize, due: i64, kind: usize, gain: f32) {
+        if i < SLOTS && self.later.len() < 64 {
+            self.later.push(Later {
+                due,
+                kind,
+                who: i as u8,
+                act: self.acts[i],
+                gain,
+            });
+        }
+    }
+
+    /// The hands' work that is due, heard from where each figure is, if
+    /// the figure has not begun anything else since and is still in.
+    fn hear_later(&mut self, now: i64, room: i64) {
+        if self.later.is_empty() {
+            return;
+        }
+        let mut due = Vec::new();
+        self.later.retain(|l| {
+            let is = l.due <= now;
+            if is {
+                due.push(*l);
+            }
+            !is
+        });
+        let me = usize::from(self.you);
+        for l in due {
+            let i = usize::from(l.who);
+            let f = &self.world.fig[i];
+            if l.act != self.acts[i] || !(f.present && f.alive()) {
+                continue;
+            }
+            let at = if i == me {
+                None
+            } else {
+                let p = self.drawn(i, room);
+                Some([p[0], p[1] + 1.2, p[2]])
+            };
+            self.cue(l.kind, at, l.gain);
+        }
+    }
+
+    /// A shot that ended at `end` (the room's units: along the floor,
+    /// then up), which is `at` in the page's metres, heard as what it
+    /// ended in. One that ended in the air, at the end of its reach, is
+    /// not heard.
+    fn impact(&mut self, end: (i64, i64, i64), at: [f32; 3]) {
+        let solid = match self.ground().struck(end) {
+            Struck::Air => return,
+            Struck::Floor => None,
+            Struck::Solid(l) => Some(l),
+        };
+        let narrow = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        let g = self.ground_at((narrow(end.0), narrow(end.1)), narrow(end.2), solid);
+        self.cue(crate::sound::cue::IMPACT + g, Some(at), 0.7);
+    }
+
+    /// What `solid` (or the floor, `None`) at `q` and the height `z` is
+    /// to a foot or a shot ([`crate::sound::ground_of`]): the floor of a
+    /// house under its boards or roof is boards.
+    fn ground_at(&self, q: P, z: i32, solid: Option<u8>) -> usize {
+        let roofed = solid.is_none()
+            && matches!(
+                self.ground().above(q, z + arena_rules::geo::STAND),
+                Some(maps::look::FLOOR | maps::look::ROOF)
+            );
+        crate::sound::ground_of(solid, self.map().theme, roofed)
+    }
+
+    /// A bullet from `from` to `to` that passes the player's ear near
+    /// enough is heard going past, where it passed nearest. One that ends
+    /// before it comes to the ear, or in the player, is not.
+    pub(crate) fn whiz(&mut self, from: [f32; 3], to: [f32; 3], room: i64) {
+        let me = usize::from(self.you);
+        if me >= SLOTS || !self.alive() {
+            return;
+        }
+        let p = self.my_drawn(room);
+        let ear = [p[0], p[1] + self.eye_height(me), p[2]];
+        let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        if len2 < 1.0 {
+            return;
+        }
+        let e = [ear[0] - from[0], ear[1] - from[1], ear[2] - from[2]];
+        let t = (e[0] * d[0] + e[1] * d[1] + e[2] * d[2]) / len2;
+        if t <= 0.0 || t >= 1.0 {
+            return;
+        }
+        let c = [from[0] + d[0] * t, from[1] + d[1] * t, from[2] + d[2] * t];
+        let off = [ear[0] - c[0], ear[1] - c[1], ear[2] - c[2]];
+        let near = libm::sqrtf(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]);
+        if (0.3..WHIZ_M).contains(&near) {
+            self.cue(crate::sound::cue::WHIZ, Some(c), 1.0 - 0.6 * near / WHIZ_M);
         }
     }
 
@@ -1059,12 +1203,16 @@ impl Client {
                             to: at,
                             since: now,
                         });
-                        let shot = crate::sound::cue::SHOT
-                            + usize::from(wid.min(weapons::WEAPONS.len() as u8 - 1));
-                        self.cue(shot, Some(from), 1.0);
+                        let wid = wid.min(weapons::WEAPONS.len() as u8 - 1);
+                        self.cue(crate::sound::cue::SHOT + usize::from(wid), Some(from), 1.0);
                         if h.b == NOBODY {
-                            self.cue(crate::sound::cue::IMPACT, Some(at), 0.7);
+                            let end = (i64::from(h.at.0), i64::from(h.at.1), i64::from(h.at.2));
+                            self.impact(end, at);
                         }
+                        if wid != weapons::KNIFE {
+                            self.whiz(from, at, room);
+                        }
+                        self.plan_cycle(usize::from(h.a), wid, now, 0.8);
                     }
                     self.mark(at, h.b != NOBODY, wid == weapons::KNIFE, now);
                 }
@@ -1577,16 +1725,35 @@ impl Client {
             }
             let p = self.drawn(i, room);
             let (at, gain) = if i == me { (None, 0.5) } else { (Some(p), 1.0) };
-            if let Some(which) = step {
-                self.cue(crate::sound::cue::STEP + which, at, gain);
+            let b = &bodies[i];
+            let under = self.ground_at(b.p, b.z, self.ground().underfoot(b.p, b.z));
+            if step.is_some() {
+                self.cue(crate::sound::cue::STEP + under, at, gain);
             }
             if self.off_at[i] == now && self.pace[i].rise > 1.0 {
                 self.cue(crate::sound::cue::JUMP, at, gain);
             }
             if self.down_at[i] == now {
-                self.cue(crate::sound::cue::LAND, at, gain);
+                self.cue(crate::sound::cue::LAND + under, at, gain);
             }
         }
+        // What a figure's hands were at is cut short when it takes another
+        // weapon or is put out; what is due of the rest is heard.
+        for i in 0..SLOTS {
+            let f = &self.world.fig[i];
+            let held = if !(f.present && f.alive()) {
+                weapons::NONE
+            } else if i == me {
+                self.weapon()
+            } else {
+                f.weapon()
+            };
+            if held != self.held[i] {
+                self.held[i] = held;
+                self.acts[i] = self.acts[i].wrapping_add(1);
+            }
+        }
+        self.hear_later(now, room);
     }
 
     /// The body of figure `i` at the room's `at`: the frame's own when
@@ -1991,7 +2158,7 @@ impl Client {
         let (mag, spare) = self.rounds();
         if w.magazine > 0 && mag == 0 {
             if self.pulled {
-                self.cue(crate::sound::cue::CLICK, None, 1.0);
+                self.cue(crate::sound::cue::DRY, None, 1.0);
             }
             self.pulled = false;
             if spare > 0 {
@@ -2037,13 +2204,12 @@ impl Client {
                 to,
                 since: now,
             });
-            self.cue(crate::sound::cue::IMPACT, Some(to), 0.7);
+            self.impact(end, to);
         }
-        self.cue(
-            crate::sound::cue::SHOT + usize::from(wid.min(weapons::WEAPONS.len() as u8 - 1)),
-            None,
-            1.0,
-        );
+        let wid = wid.min(weapons::WEAPONS.len() as u8 - 1);
+        self.cue(crate::sound::cue::SHOT + usize::from(wid), None, 1.0);
+        let me = usize::from(self.you).min(SLOTS - 1);
+        self.plan_cycle(me, wid, now, 1.0);
         let throw = 1.0 + f32::from(w.kick) / 16.0;
         self.punch = (
             self.punch.0 + kick.0 as f32 * 0.08 * throw,
@@ -2056,7 +2222,8 @@ impl Client {
         }
         if w.magazine > 0 && mag == 1 && spare > 0 {
             self.reload_until = room + i64::from(w.reload);
-            self.cue(crate::sound::cue::RELOAD, None, 1.0);
+            let me = usize::from(self.you).min(SLOTS - 1);
+            self.plan_reload(me, wid, now, 1.0);
         }
         true
     }
@@ -2091,7 +2258,8 @@ impl Client {
         self.reload_until = room + i64::from(w.reload);
         self.scoped = false;
         self.inspect_at = None;
-        self.cue(crate::sound::cue::RELOAD, None, 1.0);
+        let me = usize::from(self.you).min(SLOTS - 1);
+        self.plan_reload(me, self.weapon(), now, 1.0);
         self.push(|seq| Input::Reload { seq });
     }
 
@@ -2202,7 +2370,7 @@ impl Client {
         self.burst = 0;
         self.charge_at = None;
         self.inspect_at = None;
-        self.cue(crate::sound::cue::CLICK, None, 0.8);
+        self.cue(crate::sound::cue::DRAW, None, 0.8);
         let room = self.room_now(now);
         self.ready = room
             + i64::from(if slot >= nade::SLOT {

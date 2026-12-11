@@ -23,10 +23,12 @@
 //!   shows a picture drawn from the weapon's own pieces (`arms.rs`).
 //! - The grounds have heights: stairs to walk up, crates to jump onto,
 //!   low walls to duck behind. A shot in the head counts four times.
-//! - The game is heard (ABI 1.3, SPEC appendix F): shots, steps, hits and
-//!   the rest are worked out by the page when it begins (`sound.rs`) and
-//!   played where they happen, louder the nearer and to the side they
-//!   are on. Ctrl+M in Vy silences the tab.
+//! - The game is heard (ABI 1.3, SPEC appendix F): shots, steps, hits,
+//!   the hands' work on each weapon and the rest are recorded sound the
+//!   page carries and decodes itself (`sound.rs`), played where they
+//!   happen, louder the nearer and to the side they are on. A step
+//!   sounds of what the foot is on, a shot that ends in something of what
+//!   it ends in. Ctrl+M in Vy silences the tab.
 //! - There is music: in the menu, before a round, after one and when a
 //!   match is over. It is recorded sound that the page carries and
 //!   decodes itself, played a part at a time (`music.rs`).
@@ -321,10 +323,11 @@ pub struct Page {
     /// When the weapon in hand was taken.
     taken_at: i64,
     held_slot: u8,
-    /// The sounds the page has made, by `sound::cue`, how many it has
-    /// tried to make, and how many plays it has asked for.
-    sounds: [Option<vy_sdk::snd::SoundId>; sound::cue::COUNT],
-    sounds_made: usize,
+    /// The sounds, as the page makes them and hands them to the client;
+    /// when each of the plays it asked for ends; and how many plays it
+    /// has asked for.
+    bank: sound::Bank,
+    voices: Vec<i64>,
     /// The music: its tunes, made after the sounds, and what plays.
     music: music::Music,
     played: u32,
@@ -332,6 +335,12 @@ pub struct Page {
 
 /// A pause longer than this is not walked through by the weapon's bob.
 const REST_MS: i64 = 250;
+
+/// How many of a page's plays the client lets sound at once
+/// (SPEC-F.2.6), and how strong a play is, in thousandths, below which
+/// it gives way first when many sound.
+const VOICES: usize = 32;
+const QUIET: i32 = 350;
 
 /// For this long after the client's warning that a frame cost more than
 /// a frame may, the scene is drawn sparely.
@@ -670,36 +679,54 @@ impl Page {
         }
     }
 
-    /// Make the next sound and hand it to the client. One that could not
-    /// be made is not played; the game goes on without it.
-    fn make_sound(&mut self) {
-        let k = self.sounds_made;
-        let pcm = sound::make(k);
-        self.sounds[k] = vy_sdk::snd::sample(&pcm, sound::RATE).ok();
-        self.sounds_made += 1;
-    }
-
     /// Play what there is to hear, from where the player's eye is. Before
     /// the player has clicked in the page nothing is played (SPEC-F.2.5),
-    /// and what was to be heard then is not kept for later.
-    fn play_cues(&mut self, eye: &Eye) {
+    /// and what was to be heard then is not kept for later. A sound not
+    /// made yet is not heard.
+    ///
+    /// The client lets 32 of a page's plays sound at once, and a play
+    /// over that silences the one that has sounded longest (SPEC-F.2.6),
+    /// which would be the music's. So the page counts its own and leaves
+    /// room for the music's: when many sound at once, the quiet ones (far
+    /// off) give way first, and past the room left nothing new is played.
+    fn play_cues(&mut self, eye: &Eye, now: i64) {
+        use sound::cue;
         let ear = sound::Ear {
             at: eye.at,
             yaw: eye.yaw,
         };
-        for cue in core::mem::take(&mut self.client.cues) {
-            let Some(id) = self.sounds.get(cue.kind).copied().flatten() else {
+        self.voices.retain(|&end| end > now);
+        let most = VOICES.saturating_sub(self.music.voices() + 1);
+        for c in core::mem::take(&mut self.client.cues) {
+            let mut kind = c.kind;
+            // A shot from far off is heard as one.
+            if (cue::SHOT + 1..cue::FAR).contains(&kind)
+                && c.at.is_some_and(|p| ear.far(p) > sound::FAR_M)
+            {
+                kind = cue::FAR + sound::far_of((kind - cue::SHOT) as u8);
+            }
+            let Some((left, right)) = ear.hear(kind, c.at, c.gain * self.menu.volume()) else {
                 continue;
             };
-            let Some((left, right)) = ear.hear(cue.kind, cue.at, cue.gain * self.menu.volume())
-            else {
+            let busy = self.voices.len();
+            if busy >= most || (busy >= most * 3 / 4 && left.max(right) < QUIET) {
                 continue;
-            };
-            // A little higher or lower each time: a salvo is not one
-            // sound over and over.
+            }
             self.played = self.played.wrapping_add(1);
-            let pitch = 960 + (self.played.wrapping_mul(2_654_435_761) >> 24) as i32 % 80;
-            let _ = vy_sdk::snd::play_thousandths(id, left, right, pitch);
+            let salt = self.played.wrapping_mul(2_654_435_761) >> 12;
+            let Some((id, ms)) = self.bank.pick(kind, salt) else {
+                continue;
+            };
+            // A little higher or lower each time, but for what tells the
+            // player something.
+            let pitch = if sound::is_signal(kind) {
+                1_000
+            } else {
+                960 + (salt >> 8) as i32 % 80
+            };
+            if vy_sdk::snd::play_thousandths(id, left, right, pitch).is_ok() {
+                self.voices.push(now + ms * 1_000 / i64::from(pitch) + 20);
+            }
         }
     }
 
@@ -2524,8 +2551,8 @@ impl App for Page {
             last_frame: 0,
             taken_at: 0,
             held_slot: 255,
-            sounds: [None; sound::cue::COUNT],
-            sounds_made: 0,
+            bank: sound::Bank::new(),
+            voices: Vec::new(),
             music: music::Music::new(),
             played: 0,
         })
@@ -2560,8 +2587,12 @@ impl App for Page {
         if calm {
             if !self.three.ready(map) || !self.three.nades_ready() {
                 self.three.build(map, !playing)?;
-            } else if self.sounds_made < sound::cue::COUNT {
-                self.make_sound();
+            } else if !self.bank.done() {
+                self.bank.work(if self.client.live {
+                    sound::ROOM_PACE
+                } else {
+                    sound::MENU_PACE
+                });
             } else if playing || !self.music.work(pace) {
                 // The music after the sounds and before the other maps,
                 // a little a frame, and not in a round.
@@ -2626,7 +2657,7 @@ impl App for Page {
         self.n_frames += 1;
         let eye = self.eye(now);
         self.play_music(now);
-        self.play_cues(&eye);
+        self.play_cues(&eye, now);
         if self.client.live && ready {
             let me = usize::from(self.client.you).min(arena_rules::SLOTS - 1);
             // Smoke about the eye, the white of a blinding grenade and
