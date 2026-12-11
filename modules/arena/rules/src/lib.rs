@@ -46,6 +46,8 @@ mod review_0063;
 #[cfg(test)]
 mod review_0064;
 #[cfg(test)]
+mod review_0072;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests10;

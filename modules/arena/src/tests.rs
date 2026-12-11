@@ -8831,3 +8831,227 @@ fn the_player_fires_after_the_round_is_won() {
     t.frames(10);
     assert!(t.room().fig[me].mag[1] < before, "a shot after the round");
 }
+
+// ---- granskning 0072 (Arena 11) ---------------------------------------------
+//
+// Written by the reviewer of PR 24, who did not write the code. A test
+// that is red on the branch as reviewed is ignored and names its finding
+// in `docs/reviews/0072-arena-11.md`.
+
+/// The page told that the round is won, then nothing more while the room
+/// passes the end of the seconds after it: the player fires. The room
+/// takes no shot then (`State::may_fight`), but the page draws it, plays
+/// it and counts it off the magazine it shows, for as long as the room's
+/// word is on its way. The page knows when the seconds end
+/// (`World::phase_end`) and its own reckoning of the room's clock.
+#[test]
+#[ignore = "granskning 0072, fynd 5: sidan skjuter efter att rummet har slutat ta skott efter rundan"]
+fn review_0072_the_page_fires_no_shot_the_room_will_not_take() {
+    let mut t = alone_in_byn(W, H);
+    let me = t.slot();
+    for j in 0..arena_rules::SLOTS {
+        if j != me {
+            t.room().fig[j].alive = false;
+        }
+        t.room().fig[j].mind.think_at = i64::MAX;
+    }
+    t.room().fig[me].secondary = weapons::PISTOL;
+    t.room().fig[me].hand = 1;
+    t.room().fig[me].mag[1] = 10;
+    t.frames(10);
+    assert_eq!(t.room().phase, Phase::RoundEnd);
+    // On to a frame before the end, as the room has it; then the server
+    // is quiet for a fifth of a second past it.
+    let k = t.at.unwrap();
+    let opened = t.rooms[k].2;
+    let end = opened + t.room().phase_end;
+    while t.now < end - 40 {
+        t.frames(1);
+    }
+    assert_eq!(t.page.client.world.phase, Phase::RoundEnd);
+    t.silent = true;
+    while t.now < end + 200 {
+        t.frames(1);
+    }
+    let past = t.page.client.room_now(t.now) - t.page.client.world.phase_end;
+    assert!(past > 0, "the page reckons the round's seconds over");
+    let tracers = t.page.client.tracers.len();
+    t.click(W / 2.0, H / 2.0);
+    t.frames(1);
+    let drawn = t.page.client.tracers.len() > tracers;
+    t.silent = false;
+    t.frames(5);
+    assert_ne!(t.room().phase, Phase::RoundEnd);
+    assert_eq!(t.room().fig[me].mag[1], 10, "the room took no shot");
+    assert!(
+        !drawn,
+        "the page drew a shot {past} ms after the round's seconds, as it reckons them"
+    );
+}
+
+/// The light part of the bar is what the hits took, from where the bar
+/// stood before the first of them: two hits in a row show both, light
+/// from the health before the first; once it has gone a third shows only
+/// its own. Health that comes back (a new game) shows none, and the
+/// bar's parts are never wider than the bar nor narrower than nothing.
+/// (Green.)
+#[test]
+fn review_0072_the_light_part_is_what_the_hits_in_a_row_took() {
+    use crate::client::{TRAIL_HOLD_MS, TRAIL_PER_S};
+    let mut t = alone_in_byn(W, H);
+    let me = t.slot();
+    for j in 0..arena_rules::SLOTS {
+        t.room().fig[j].mind.think_at = i64::MAX;
+        t.room().fig[j].trigger = false;
+    }
+    t.room().place(me, (0, 0), 0);
+    t.keep_ops = true;
+    let full = W - 28.0;
+    let part = |v: u8| full * f32::from(v) / 100.0;
+    let bar = |t: &Table, color: u32| {
+        rects_of(t, color)
+            .into_iter()
+            .find(|r| r.1 == H - 9.0 && r.3 == 5.0)
+            .map(|r| r.2)
+    };
+    let light = vy_sdk::Color::rgba(0xFF, 0xE4, 0xD8, 0xE0).0;
+    let green = vy_sdk::Color::rgb(0x5C, 0xE0, 0x7A).0;
+    let yellow = vy_sdk::Color::rgb(0xF2, 0xC2, 0x30).0;
+    let red = vy_sdk::Color::rgb(0xF0, 0x3C, 0x2C).0;
+    let near = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 0.01);
+    let set = |t: &mut Table, hp: u8, ms: i64| {
+        t.room().fig[me].hp = hp;
+        let until = t.now + ms;
+        while t.now < until {
+            t.frames(1);
+        }
+        assert_eq!(t.page.client.world.me().unwrap().hp, hp);
+    };
+    set(&mut t, 100, 100);
+    assert!(
+        near(bar(&t, green), full) && bar(&t, light).is_none(),
+        "whole"
+    );
+    set(&mut t, 70, 100);
+    assert!(near(bar(&t, light), part(100)) && near(bar(&t, green), part(70)));
+    assert_eq!(t.page.client.hurt_took, 30);
+    set(&mut t, 40, 100);
+    assert!(
+        near(bar(&t, light), part(100)),
+        "light from before the first hit"
+    );
+    assert!(near(bar(&t, yellow), part(40)));
+    assert_eq!(t.page.client.hurt_took, 30);
+    // Gone in its time: held, then 90 a second.
+    set(&mut t, 40, TRAIL_HOLD_MS + 60 * 1_000 / TRAIL_PER_S + 50);
+    assert!(bar(&t, light).is_none(), "let go");
+    set(&mut t, 20, 50);
+    assert!(near(bar(&t, light), part(40)) && near(bar(&t, red), part(20)));
+    // Every part of the bar within it.
+    for color in [light, green, yellow, red] {
+        for r in rects_of(&t, color).into_iter().filter(|r| r.1 == H - 9.0) {
+            assert!(
+                r.0 >= 14.0 && r.2 >= 0.0 && r.0 + r.2 <= 14.0 + full + 0.01,
+                "{r:?}"
+            );
+        }
+    }
+    // A new game: whole, and nothing light (everyone put out by the
+    // test, the game over, the next begun).
+    for j in 0..arena_rules::SLOTS {
+        t.room().fig[j].hp = 0;
+        t.room().fig[j].alive = false;
+    }
+    let mut k = 0;
+    while t.page.client.alive() && k < 100 {
+        t.frames(1);
+        k += 1;
+    }
+    assert!(!t.page.client.alive(), "out");
+    while !(t.page.client.alive() && t.room().phase == Phase::Play) && k < 2_000 {
+        t.frames(5);
+        k += 1;
+    }
+    t.frames(3);
+    assert!(t.page.client.alive(), "in the next game");
+    assert_eq!(t.page.client.world.me().unwrap().hp, 100);
+    assert!(
+        near(bar(&t, green), full) && bar(&t, light).is_none(),
+        "whole again, nothing light"
+    );
+}
+
+/// The bar, the red edges and the arc of a hit are drawn inside the
+/// window, small or large, and the edges, glowing with health low, cost
+/// under a tenth of what the client lets a frame draw (its raster budget:
+/// 64 layers of the window, at least 64 × 2^20 units; a translucent
+/// pixel 16 units, an op 64). (Green.)
+#[test]
+fn review_0072_the_bar_and_the_red_stay_in_the_window_and_cost_little() {
+    let mut t = harmed_in_byn();
+    let me = t.slot();
+    t.keep_ops = true;
+    for (w, h) in [
+        (480.0f32, 320.0f32),
+        (800.0, 600.0),
+        (1280.0, 800.0),
+        (2560.0, 1440.0),
+    ] {
+        t.page.resize(Window {
+            width: w,
+            height: h,
+            scale: 1.0,
+        });
+        t.room().place(me, (0, 0), 0);
+        t.room().fig[me].hp = 20;
+        t.frames(3);
+        let edges: Vec<(f32, f32, f32, f32)> = t
+            .last_ops
+            .iter()
+            .filter_map(|o| match *o {
+                Op::Rect {
+                    x, y, w, h, color, ..
+                } if color >> 8 == 0xE01008 => Some((x, y, w, h)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(edges.len(), 16, "{w} × {h}: the edges glow");
+        let mut units = 0f64;
+        for r in &edges {
+            assert!(
+                r.0 >= 0.0
+                    && r.1 >= 0.0
+                    && r.2 > 0.0
+                    && r.3 > 0.0
+                    && r.0 + r.2 <= w
+                    && r.1 + r.3 <= h,
+                "{w} × {h}: {r:?}"
+            );
+            units += f64::from(r.2) * f64::from(r.3) * 16.0 + 64.0;
+        }
+        let budget = (f64::from(w) * f64::from(h) * 64.0).max(f64::from(64u32 << 20));
+        assert!(
+            units < budget / 10.0,
+            "{w} × {h}: the edges cost {:.1} % of the budget",
+            100.0 * units / budget
+        );
+        // The bar, along the bottom, inside.
+        let bar: Vec<(f32, f32, f32, f32)> = t
+            .last_ops
+            .iter()
+            .filter_map(|o| match *o {
+                Op::Rect {
+                    x, y, w: rw, h: rh, ..
+                } if y == h - 9.0 && rh == 5.0 => Some((x, y, rw, rh)),
+                _ => None,
+            })
+            .collect();
+        assert!(!bar.is_empty(), "{w} × {h}: the bar");
+        for r in bar {
+            assert!(
+                r.0 >= 0.0 && r.0 + r.2 <= w && r.1 + r.3 <= h,
+                "{w} × {h}: {r:?}"
+            );
+        }
+    }
+}
