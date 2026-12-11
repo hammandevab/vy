@@ -637,7 +637,8 @@ fn review_0069_a_press_in_the_page_does_not_leave_the_form_open_and_deaf() {
 
 /// Finding 3. SPEC-G.2.6: while a page has `identity` the client shows
 /// it among what the page has been given, and the page is told with
-/// `CAPABILITY` when it is granted and when it is taken back. A yes is
+/// `CAPABILITY` when it is granted and when it is taken back; the client,
+/// not the page, shows it for each of them (granskning 0076, fynd 4). A yes is
 /// the origin's, and only the tab where it was given is told and shows
 /// it. Another tab of the origin that was open already gets its
 /// assertions from then on, at a press and with no question, while its
@@ -985,6 +986,45 @@ fn review_0069_where_the_question_stands_is_not_the_pages_to_paint() {
         painted, QUESTION_GROUND,
         "the page painted the ground of the client's question where the question stands"
     );
+    shell.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-G.2.5 (granskning 0076, fynd 4): the main process counts a
+/// page's requests itself and answers `E_DENIED` to the one that is over
+/// 30 in a minute, whatever the tab process says; a minute later the
+/// page may ask again.
+#[test]
+fn review_0076_the_main_process_denies_the_thirty_first_in_a_minute() {
+    let dir = scratch("thirty");
+    let net = Net::new();
+    let mut shell = shell_over(&net, &dir);
+    register(&mut shell, "ada");
+    let tab = shell.open_tab_loaded(page_at("spel.example"));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let generation = shell.tab_generation(tab);
+    let mut seen = 0;
+    press_in_page(&mut shell);
+    assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
+    answer(&mut shell, true);
+    let by_main = |shell: &Shell| {
+        shell
+            .tab_logs(tab)
+            .iter()
+            .filter(|l| l.contains("decided by the main process"))
+            .count()
+    };
+    // The first was one; with the yes given the rest are signed, one
+    // after the other.
+    for id in 2..=30 {
+        forge(&mut shell, tab, generation, id, QUESTION);
+    }
+    assert_eq!(by_main(&shell), 0, "thirty in a minute are the page's");
+    forge(&mut shell, tab, generation, 31, QUESTION);
+    assert_eq!(by_main(&shell), 1, "the thirty-first is denied");
+    shell.advance_clock(60_000);
+    forge(&mut shell, tab, generation, 32, QUESTION);
+    assert_eq!(by_main(&shell), 1, "a minute later the page may ask");
     shell.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }

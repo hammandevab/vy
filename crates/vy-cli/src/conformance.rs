@@ -96,6 +96,9 @@ pub struct CaseIdentity {
     pub issued: u64,
     /// Until when.
     pub expires: u64,
+    /// The certificate's level (`vy_id::level`): 1, a name and a
+    /// password, when the case says none (SPEC-G.2.8).
+    pub level: u8,
     /// The page's origin, `vy://host[:port]`.
     pub origin: String,
     /// The user's answer to whether the page may know who they are.
@@ -106,7 +109,7 @@ impl CaseIdentity {
     /// The identity and the answer as the headless host takes them.
     pub fn persona(&self) -> Result<Persona> {
         let said = vy_id::Cert {
-            level: vy_id::level::PASSWORD,
+            level: self.level,
             uid: self.account,
             key: [0; 32],
             issued: self.issued,
@@ -442,7 +445,7 @@ fn parse_state(table: &str, line: usize) -> Result<(Vec<u8>, Vec<u8>)> {
 /// and the two keys 32, in hexadecimal; the times are seconds since
 /// 1970; `answer` is "yes" or "no".
 fn parse_identity(table: &str, line: usize) -> Result<CaseIdentity> {
-    const KEYS: [&str; 9] = [
+    const KEYS: [&str; 10] = [
         "name",
         "account",
         "key",
@@ -450,6 +453,7 @@ fn parse_identity(table: &str, line: usize) -> Result<CaseIdentity> {
         "service_key",
         "issued",
         "expires",
+        "level",
         "origin",
         "answer",
     ];
@@ -508,6 +512,14 @@ fn parse_identity(table: &str, line: usize) -> Result<CaseIdentity> {
         "no" => false,
         other => bail!("line {line}: identity.answer is \"yes\" or \"no\", not {other:?}"),
     };
+    // The certificate's level, 1 when the case says none (SPEC-G.2.8).
+    let level = match pairs.iter().find(|(k, _)| k == "level") {
+        None => vy_id::level::PASSWORD,
+        Some((_, v)) => u8::try_from(v.int("level", line)?)
+            .ok()
+            .filter(|l| *l >= 1)
+            .ok_or_else(|| anyhow!("line {line}: identity.level is 1 to 255"))?,
+    };
     Ok(CaseIdentity {
         name: name.to_string(),
         account: bytes(text("account")?, "account", line)?,
@@ -516,6 +528,7 @@ fn parse_identity(table: &str, line: usize) -> Result<CaseIdentity> {
         service_key: bytes(text("service_key")?, "service_key", line)?,
         issued,
         expires,
+        level,
         origin: origin.to_string(),
         yes,
     })
@@ -1776,8 +1789,9 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
     }
 
     /// SPEC-G.2.8: a case may say who the user is: the account, the key,
-    /// the service and its key, the certificate's times, the origin the
-    /// page is taken to come from, and the user's answer. What it says is
+    /// the service and its key, the certificate's times and level (1 when
+    /// it says none; granskning 0076, fynd 2), the origin the page is
+    /// taken to come from, and the user's answer. What it says is
     /// held to its form, a shell case has none, and the suite's own cases
     /// name identities whose assertions a server takes for the case's
     /// origin.
@@ -1808,6 +1822,7 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
                 service_key: [0x22; 32],
                 issued: 1_800_000_000,
                 expires: 1_800_086_400,
+                level: 1,
                 origin: "vy://exempel.test:8443".into(),
                 yes: true,
             }
@@ -1822,6 +1837,28 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             vy_id::verify_assertion(&assertion, &who.origin, b"q", who.issued, &[service]).unwrap();
         assert_eq!((said.name.as_str(), said.uid), ("ada", who.account));
         assert_eq!(said.issuer, "id.exempel.test");
+        assert_eq!(
+            said.level, 1,
+            "a name and a password when the case says none"
+        );
+        // A level the case names is the certificate's.
+        let higher = whole.replace("answer = \"yes\"", "answer = \"yes\", level = 2");
+        let who2 = parse_cases(&table(&higher)).unwrap()[0]
+            .identity
+            .clone()
+            .unwrap();
+        assert_eq!(who2.level, 2);
+        let persona2 = who2.persona().unwrap();
+        let assertion2 = persona2.identity.assert(&persona2.origin, b"q").unwrap();
+        let said2 = vy_id::verify_assertion(
+            &assertion2,
+            &who2.origin,
+            b"q",
+            who2.issued,
+            &[Persona::service_of(&persona2)],
+        )
+        .unwrap();
+        assert_eq!(said2.level, 2);
 
         let no = whole.replace("answer = \"yes\"", "answer = \"no\"");
         assert!(
@@ -1869,8 +1906,13 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             ),
             (
                 "answer = \"yes\"",
-                "answer = \"yes\", level = 2",
-                "identity has no key \"level\"",
+                "answer = \"yes\", level = 0",
+                "identity.level is 1 to 255",
+            ),
+            (
+                "answer = \"yes\"",
+                "answer = \"yes\", grade = 2",
+                "identity has no key \"grade\"",
             ),
         ] {
             assert!(whole.contains(from), "{from}");
