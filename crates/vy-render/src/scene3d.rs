@@ -1262,7 +1262,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 let nv = dot3(n, vdir);
                                 let r: [f32; 3] =
                                     core::array::from_fn(|i| 2.0 * nv * n[i] - vdir[i]);
-                                let f = 0.04 + 0.96 * (1.0 - nv.max(0.0)).powi(5);
+                                let f = 0.04
+                                    + (mesh.gloss - 0.04).max(0.0) * (1.0 - nv.max(0.0)).powi(5);
                                 for (i, ci) in c.iter_mut().enumerate() {
                                     *ci += mesh.gloss
                                         * f
@@ -3424,6 +3425,36 @@ mod tests {
             &[],
         );
         assert!(flat.pixel(16, 16).unwrap()[0] > 0, "the sky in it");
+    }
+
+    /// SPEC-H.3.3: the sky shines in a surface as much as it shines: a
+    /// glossy floor seen at a flat angle mirrors the sky, a matte one
+    /// (gloss 0,04) only as much as straight on.
+    #[test]
+    fn spec_h_3_3_the_sky_shines_as_the_surface_shines() {
+        let mut sc = dark();
+        sc.sky = [1.0; 3];
+        // A floor under the eye, seen at a flat angle down the window.
+        let floor = quad(
+            [
+                [-20.0, -1.0, 1.0],
+                [20.0, -1.0, 1.0],
+                [20.0, -1.0, 80.0],
+                [-20.0, -1.0, 80.0],
+            ],
+            [0.0, 1.0, 0.0],
+            [0; 3],
+        );
+        let draw = |gloss: f32| {
+            let mut m = mesh(1, 0);
+            m.gloss = gloss;
+            draw_h(&sc, vec![floor.clone()], &[m], Some(no_look()), &[], &[])
+                .pixel(16, 17)
+                .unwrap()[0]
+        };
+        let (matte, glossy) = (draw(0.04), draw(1.0));
+        assert!(matte <= tone(0.04 * 0.04 * 1.0) + 1, "{matte}");
+        assert!(glossy > 4 * matte.max(1), "{glossy} {matte}");
     }
 
     /// SPEC-H.3.4: the glow spreads what is brighter than `bloom_from` to
