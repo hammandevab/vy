@@ -224,13 +224,18 @@ void main() {
 "#;
 
 /// The rows of a texture counted down from its top, as the reference counts
-/// them (the framebuffers count up). What blending took past a half float,
-/// infinite or not a number, is read as the most SPEC-H.3.3 allows.
+/// them (the framebuffers count up). `frame` reads the picture itself: what
+/// blending took past a half float, infinite or not a number, is read as
+/// the most SPEC-H.3.3 allows. The glow's sizes, in full floats, are read
+/// as they are (granskning 0081, fynd 4).
 const IMAGE_ROWS: &str = r#"
 vec3 at(sampler2D t, ivec2 p) {
     ivec2 size = textureSize(t, 0);
     p = clamp(p, ivec2(0), size - 1);
-    vec3 v = texelFetch(t, ivec2(p.x, size.y - 1 - p.y), 0).rgb;
+    return texelFetch(t, ivec2(p.x, size.y - 1 - p.y), 0).rgb;
+}
+vec3 frame(sampler2D t, ivec2 p) {
+    vec3 v = at(t, p);
     return mix(min(v, vec3(65504.0)), vec3(65504.0), isnan(v));
 }
 ivec2 here(ivec2 size) {
@@ -253,9 +258,11 @@ void main() {
     vec3 sum = vec3(0.0);
     for (int dy = 0; dy <= 1; dy++) {
         for (int dx = 0; dx <= 1; dx++) {
-            vec3 v = at(u_src, 2 * p + ivec2(dx, dy));
+            vec3 v;
             if (u_first) {
-                v = max(v * u_exposure - u_from, 0.0);
+                v = max(frame(u_src, 2 * p + ivec2(dx, dy)) * u_exposure - u_from, 0.0);
+            } else {
+                v = at(u_src, 2 * p + ivec2(dx, dy));
             }
             sum += v;
         }
@@ -299,7 +306,7 @@ vec3 level(sampler2D t, ivec2 p, float scale) {
 }
 void main() {
     ivec2 p = here(u_size);
-    vec3 q = at(u_hdr, p) * u_exposure;
+    vec3 q = frame(u_hdr, p) * u_exposure;
     if (u_bloom > 0.0) {
         vec3 g = level(u_level[0], p, 2.0) + level(u_level[1], p, 4.0)
             + level(u_level[2], p, 8.0) + level(u_level[3], p, 16.0)
