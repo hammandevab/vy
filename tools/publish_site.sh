@@ -26,9 +26,8 @@
 # not part of the public site.
 #
 # A draft whose page needs an ABI that no released client has is skipped too
-# (`released` below; today every draft is for 1.0, 1.1, 1.3 or 1.4, and all of
-# them are released, so none is). It joins the site with the release that
-# carries its ABI.
+# (`released` below; today Arena, which needs 1.5). It joins the site with the
+# release that carries its ABI.
 #
 # Unless the draft is named in VY_SITE_AHEAD (names separated by spaces): the
 # pages the owner has put on a site ahead of that release, to be tried there
