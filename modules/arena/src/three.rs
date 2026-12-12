@@ -122,7 +122,7 @@ pub(crate) fn lin(c: V3) -> V3 {
 /// the haze shines towards the sun, most in the harbour's evening.
 fn look_of(theme: u8) -> Look {
     let (exposure, haze) = match theme {
-        3 => (0.95, 0.6),
+        3 => (1.6, 0.6),
         4 => (1.0, 0.15),
         _ => (0.95, 0.3),
     };
@@ -344,11 +344,67 @@ struct After {
     glass: Vec<(f32, ModelId, Glass)>,
     /// Where the eye is this frame.
     eye: V3,
+    /// The eye, for how much of the view a light may reach.
+    view: Option<Eye>,
+    /// What the lights may cost this frame, in the client's units, and
+    /// what the world's polygons cost at most in the window
+    /// ([`world_parts`]).
+    light_budget: f32,
+    world: f32,
 }
 
 /// The most point lights a frame draws: each makes what it lights cost
 /// more to draw (SPEC-9.3.3).
 const MOST_LIGHTS: usize = 4;
+
+/// The lights a frame draws of `lights` (each with its weight), the
+/// heaviest first, at most [`MOST_LIGHTS`], none that lights nothing seen,
+/// and as many as `budget` pays for: a light makes what it reaches cost a quarter more (SPEC-9.3.3),
+/// and it may reach as much of the world's polygons in the window
+/// (`world`, [`world_parts`]) as it covers of the view ([`covers`]).
+fn chosen(lights: &mut [(f32, Light)], eye: Option<&Eye>, budget: f32, world: f32) -> Vec<Light> {
+    lights.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut spent = 0.0;
+    let mut out = Vec::new();
+    for (_, l) in lights.iter() {
+        if out.len() == MOST_LIGHTS {
+            break;
+        }
+        let seen = covers(eye, l);
+        let cost = 0.25 * world * seen;
+        // One whose reach is all behind the eye lights nothing seen.
+        if seen <= 0.0 || spent + cost > budget {
+            continue;
+        }
+        spent += cost;
+        out.push(*l);
+    }
+    out
+}
+
+/// How much of the view light `l` may reach, 0 to 1: nothing when its
+/// reach is all behind the eye, the disc its reach makes in the window as
+/// a part of it, and with the eye in its reach half the view: what is
+/// beyond its reach there, the far half of what is seen, it does not
+/// reach. In Arena's cases a fire about the eye adds about a fiftieth of
+/// the frame's budget (`ielden`, `napalm`), where this reckons a
+/// thirtieth.
+fn covers(eye: Option<&Eye>, l: &Light) -> f32 {
+    let Some(eye) = eye else {
+        return 1.0;
+    };
+    let rel = sub(l.at, eye.at);
+    if dot(rel, rel) <= l.reach * l.reach {
+        return 0.5;
+    }
+    let ahead = dot(rel, eye.axes().2);
+    if ahead + l.reach <= NEAR {
+        return 0.0;
+    }
+    let r = eye.focal * l.reach / ahead.max(l.reach);
+    let window = 4.0 * eye.centre[0] * eye.centre[1];
+    (core::f32::consts::PI * r * r / window.max(1.0)).min(0.5)
+}
 
 impl Job {
     /// The map the model is of, if it is of one.
@@ -520,11 +576,16 @@ impl Three {
     /// and the glass gathered while they were drawn (SPEC-H.2.1).
     fn finish(&self, f: &mut Frame, look: &Look) -> Result<(), VyError> {
         let mut after = self.after.borrow_mut();
-        let After { lights, glass, .. } = &mut *after;
+        let (after_budget, after_world) = (after.light_budget, after.world);
+        let After {
+            lights,
+            glass,
+            view,
+            ..
+        } = &mut *after;
         f.look(look)?;
-        lights.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, l) in lights.iter().take(MOST_LIGHTS) {
-            f.light(l)?;
+        for l in chosen(lights, view.as_ref(), after_budget, after_world) {
+            f.light(&l)?;
         }
         glass.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, id, g) in glass.iter() {
@@ -950,6 +1011,7 @@ impl Three {
             after.lights.clear();
             after.glass.clear();
             after.eye = v.eye.at;
+            after.view = Some(v.eye);
         }
         let k = usize::from(c.world.map) % MAPS.len();
         let map = &MAPS[k];
@@ -981,6 +1043,15 @@ impl Three {
         } else {
             ((spent - shares.smoke * 0.7) / (shares.smoke * 0.3)).clamp(0.0, 1.0)
         };
+        // The lights have what the clouds leave of their share: all of
+        // it with no smoke in the view, none when drawn sparely.
+        {
+            let scale = v.scale.clamp(0.5, 4.0);
+            let pixels = 4.0 * eye.centre[0] * eye.centre[1] * scale * scale;
+            let mut after = self.after.borrow_mut();
+            after.light_budget = (shares.smoke - spent.min(shares.smoke)) * pixels;
+            after.world = world_parts(eye, scale).1;
+        }
         let air = v.about;
         // Smoke about the eye itself, and the white of a blinding: all of
         // either, and nothing is seen from a hand's width on; with some,
@@ -2215,17 +2286,28 @@ fn budget(pixels: f32) -> f32 {
 /// `review_0053_the_world_costs_no_more_than_the_page_reckons_in_any_window`
 /// have the numbers.
 fn world(eye: &Eye, scale: f32) -> f32 {
+    let (all, _) = world_parts(eye, scale);
+    all
+}
+
+/// [`world`], and of it what goes by the window's pixels: the boxes the
+/// world's polygons make in the window, which a light that reaches them
+/// makes cost a quarter more (SPEC-9.3.3); the rest is mostly the
+/// shadows, which no light changes.
+fn world_parts(eye: &Eye, scale: f32) -> (f32, f32) {
     let (w, h) = (2.0 * eye.centre[0], 2.0 * eye.centre[1]);
     let pixels = w * h * scale * scale;
     // By the window's shape: more in one that is wide and low, and a
     // little more in one that is tall and narrow.
     let shape = w / h.max(1.0);
     let wide = 1.0 + 0.175 * (shape - 1.8).max(0.0) + 0.06 * (1.3 - shape).max(0.0);
-    let level = 30.5e6 + 16.3 * wide * pixels + 1.0e6 * (scale * scale - 1.0);
+    let window = 16.3 * wide * pixels;
+    let level = 30.5e6 + window + 1.0e6 * (scale * scale - 1.0);
     // The way up and down a screen holds without the scope is 74
     // degrees (`Arena::eye`).
     let scoped = eye.focal * 0.7536 > 1.5 * eye.centre[1];
-    level * 1.045 * if scoped { 1.22 } else { 1.0 }
+    let k = 1.045 * if scoped { 1.22 } else { 1.0 };
+    (level * k, window * k)
 }
 
 /// What the balls and what shots leave may cost the client to draw in a
@@ -2252,9 +2334,10 @@ impl Shares {
 
     /// The shares in the window of `eye` at `scale` pixels to the page's
     /// one: what is left of a frame's budget when the world has had its
-    /// most ([`world`]), the score table and the other things on the
-    /// screen theirs, and a fiftieth is kept. In 1280 x 800 that is 14
-    /// windows of the frame's 64, in 1920 x 1080 twice that, so that
+    /// most ([`world`]), the picture in linear light, the score table and
+    /// the other things on the screen theirs, and a fiftieth is kept. In
+    /// 1280 x 800 that is 12 windows of the frame's 64, in 1920 x 1080 twice
+    /// that, so that
     /// every cloud is drawn as it is; in a window that is wide and low,
     /// or through the scope, it is a few. Never less than three: what
     /// that may come to cost is what the client's warning is for
@@ -2264,7 +2347,11 @@ impl Shares {
         let pixels = (4.0 * eye.centre[0] * eye.centre[1] * scale * scale).max(1.0);
         let all = budget(pixels);
         let screen = 1.5e6 * scale * scale;
-        let left = ((all - world(eye, scale) - screen - all / 50.0) / pixels).clamp(3.0, 36.0);
+        // The picture in linear light: two units a pixel and its op
+        // (SPEC-9.3.3).
+        let look = 2.0 * pixels + 64.0;
+        let left =
+            ((all - world(eye, scale) - screen - look - all / 50.0) / pixels).clamp(3.0, 36.0);
         Shares {
             smoke: 0.62 * left,
             puffs: 0.10 * left,
@@ -2712,13 +2799,13 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> Looked {
         // along the blade and over end over end once, and caught.
         Trick::Toss => {
             let s = ((t - 0.2) / 0.5).clamp(0.0, 1.0);
-            let high = 0.2 * sin(core::f32::consts::PI * s);
-            in_hand(mul(&shift([0.0, 0.0, high]), &turn_x(-ease(s) * TAU)))
+            let high = 0.28 * sin(core::f32::consts::PI * s);
+            in_hand(mul(&shift([0.0, 0.0, high]), &turn_x(ease(s) * TAU)))
         }
         // Turned over in the fist to the blade down, and back.
         Trick::Flick => {
             let over = span(0.15, 0.32) - span(0.55, 0.72);
-            in_hand(turn_x(core::f32::consts::PI * over))
+            in_hand(turn_x(1.9 * over))
         }
         Trick::Ring(n) => {
             // Let down in the fist to the ring at the handle's end, a
@@ -2738,17 +2825,26 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> Looked {
             }
         }
         Trick::Flip(n) => {
-            let turns = f32::from(n) * span(0.12, 0.8);
-            // The wrist rolls the handles over with each half turn.
+            let along = span(0.12, 0.8);
+            let turns = f32::from(n) * along;
+            // The wrist rolls the handles over with each half turn, and
+            // the fist lets them out along its length while the blade
+            // goes round, so that the blade passes the handles' end clear
+            // of the wrist.
             let roll = 0.5 * sin(turns * TAU);
+            let out = FLIP_OUT * ease((along * 6.0).min((1.0 - along) * 6.0).clamp(0.0, 1.0));
             Looked {
                 hand: mul(&lifted, &turn_z(roll)),
-                in_hand: Mesh::IDENTITY,
+                in_hand: shift([0.0, 0.0, out]),
                 fold: turns * TAU,
             }
         }
     }
 }
+
+/// How far the butterfly knife's handles go out of the fist while it is
+/// flipped, in metres.
+const FLIP_OUT: f32 = 0.06;
 
 /// Where the knife's fist is held, right, down and ahead of the eye.
 pub(crate) const BLADE_AT: (f32, f32, f32) = (0.15, -0.19, 0.38);
@@ -3525,9 +3621,11 @@ pub(crate) mod tests {
             sum
         };
         let usual = at(1280.0, 800.0, 1.0, 1.0);
-        assert!((14.0..15.2).contains(&usual), "{usual}");
+        // Two windows fewer than before ABI 1.5: the picture in linear
+        // light costs two units a pixel (SPEC-9.3.3).
+        assert!((12.0..13.2).contains(&usual), "{usual}");
         let big = at(1920.0, 1080.0, 1.0, 1.0);
-        assert!((27.0..30.0).contains(&big), "{big}");
+        assert!((25.0..28.0).contains(&big), "{big}");
         assert!(at(2560.0, 1440.0, 1.0, 1.0) > big);
         let low = at(2048.0, 512.0, 1.0, 1.0);
         assert!((3.0..8.0).contains(&low), "{low}");

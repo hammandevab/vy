@@ -9,8 +9,8 @@ Arena kräver nu ABI 1.5 (`conformance/manifests/arena.json`, `abi` 1.5): en kli
 ## Linjärt ljus
 
 Varje frame ritas i linjärt ljus med en filmisk tonkurva och glöd (`three::look_of`, `dl_look`):
-exponering 0,95 (1,0 på den grå dagen), glöd 0,3 över 1,0, och dis mot solen efter kartans väder
-(mest i hamnen på kvällen).
+exponering 0,95 (1,0 på den grå dagen och 1,6 i kvällsvädret på Lagret), glöd 0,3 över 1,0, och dis mot solen efter kartans väder
+(mest på Lagret, i kvällsvädret).
 
 Sidans egna färger, vädrets ljus, dimman och nyanserna på allt som ritas, är gjorda som ögat ser
 dem. I linjärt ljus läses de som ljus, med varje kanal upphöjd till 2,2 (`three::lin`), som
