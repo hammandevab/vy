@@ -2,5 +2,10 @@
 # and a test keeps more than one copy of it on its stack in a debug build: more
 # than the two megabytes a test's thread has by default. The room keeps its one
 # state in its own memory, never on a stack, and the page keeps none.
+#
+# Cargo reads this file when it runs in modules/arena or below, as
+# tools/test_modules.sh runs it; from elsewhere (`--manifest-path`) set
+# RUST_MIN_STACK yourself, or a test of a zone's round runs out of stack
+# (granskning 0082, fynd 3).
 [env]
 RUST_MIN_STACK = "16777216"

@@ -169,6 +169,20 @@ fn the_module_and_the_rules_give_the_same_bytes_with_zones_grenades_and_a_host()
     }));
 }
 
+/// The same in the zone game on the shipyard, the largest map of the two
+/// teams (Arena 17): the bots' first ways over all of it are the dearest
+/// call there is in a game of teams (granskning 0082, fynd 2).
+#[test]
+fn the_module_and_the_rules_give_the_same_bytes_with_zones_on_the_shipyard() {
+    same_bytes(Some(Setup {
+        mode: mode::ZONES,
+        map: arena_rules::maps::for_game(mode::ZONES).last().unwrap(),
+        bots: 2,
+        fill: true,
+        takeover: false,
+    }));
+}
+
 /// The same in a room of the last one standing on Byn: weapons and gear
 /// lying about, ten figures waking alone, the ring and its harm, bots
 /// going by the map's ways, and the host changing the game half way.
@@ -358,15 +372,15 @@ fn same_bytes(setup: Option<Setup>) {
     }
 
     // What the dearest call cost, against what a call may cost. (A
-    // twelfth: the zone game's maps are half as big again as the
-    // others, and the call in which the bots first head for every place
-    // on one works out the way there over all of it; that was 5.4 % of
-    // what a call may cost, under a fifteenth, and is 7.2 % since Arena
-    // 17's shipyard, twice the floor of the first zone maps.)
+    // tenth: the call in which the bots first head for every place on a
+    // map works out the way there over all of it. That was 5.4 % of what
+    // a call may cost on the zone game's maps, under a fifteenth, until
+    // Arena 17's maps of twice the floor: 7.2 % on the canal, and 9.6 %
+    // on the shipyard, the largest, granskning 0082, fynd 2.)
     let census = rooms.census();
     assert_eq!(census.broken, 0);
     assert!(
-        census.peak_fuel < Limits::default().fuel / 12,
+        census.peak_fuel < Limits::default().fuel / 10,
         "the dearest call used {} of {}",
         census.peak_fuel,
         Limits::default().fuel
@@ -430,8 +444,10 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
     // (Under a third of what a call may cost, until Arena 17: 32.1
     // million fuel, at the start of the first round in the town.
     // The room of this chance begins on the canal since, twice as large,
-    // and the bots' first ways over all of it cost 40.6 million: under
-    // half, as on Byn.)
+    // and the bots' first ways over all of it cost 40.6 million; with
+    // the figures seen on the ramps' slopes (granskning 0082, fynd 1) the
+    // dearest is 46.6 million, five and a half minutes on: under half, as
+    // on Byn.)
     let limits = Limits::default();
     let (spent, when) = caught_up(limits.idle_ms, limits, 60, None);
     println!(
