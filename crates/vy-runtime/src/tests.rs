@@ -44,8 +44,8 @@ fn host_logs(rt: &Runtime) -> Vec<String> {
         .collect()
 }
 
-/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-E.2.1, SPEC-F.2.1, SPEC-G.2.2: every import of the
-/// ABI, the 32 of 1.0 and what 1.1 to 1.4 add, is linked with its exact signature, and
+/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-E.2.1, SPEC-F.2.1, SPEC-G.2.2, SPEC-H.2.2: every import
+/// of the ABI, the 32 of 1.0 and what 1.1 to 1.5 add, is linked with its exact signature, and
 /// nothing else is (SPEC-2.1.3).
 #[test]
 fn spec_5_2_all_imports_linked() {
@@ -89,8 +89,9 @@ fn spec_5_2_all_imports_linked() {
             + vy_abi::IMPORTS_1_2.len()
             + vy_abi::IMPORTS_1_3.len()
             + vy_abi::IMPORTS_1_4.len()
+            + vy_abi::IMPORTS_1_5.len()
     );
-    assert_eq!(linked, 42);
+    assert_eq!(linked, 45);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -7026,4 +7027,290 @@ fn review_0068_a_page_without_the_grant_reaches_nobody() {
         .collect();
     assert_eq!(answers, [[event::ID_SIGNED, 1, err::E_DENIED, 0, 0]]);
     assert_eq!(rt.take_id_requests().len(), 1, "the one that was asked");
+}
+
+// ---- ABI 1.5: light, glass and the layer in linear light (appendix H) ----
+
+fn look_bytes(exposure: f32, bloom: f32, bloom_from: f32, haze: f32) -> Vec<u8> {
+    [exposure, bloom, bloom_from, haze]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect()
+}
+
+fn light_bytes(color: [f32; 3], reach: f32) -> Vec<u8> {
+    [0.0f32, 1.0, 2.0, color[0], color[1], color[2], reach]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect()
+}
+
+fn glass_bytes(image: i32, opacity: f32, flags: i32) -> Vec<u8> {
+    let mut b = Vec::new();
+    for v in [
+        1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+    ] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&image.to_le_bytes());
+    for v in [3.0f32, 1.5, 0.5, 0.2, opacity] {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&flags.to_le_bytes());
+    b
+}
+
+/// A module of ABI 1.5 that calls one import an event and returns what it
+/// returned: kind 0 `m3_model` (a triangle at 0), 2 `dl_begin`, 3
+/// `dl_scene` (at 1024), 4 `dl_mesh` (model `a`, the mesh at 2048), 5
+/// `dl_end`, 6 `dl_rect`, 7 stores byte `b` at `a`, 8 `dl_look(a)`, 9
+/// `dl_light(a)`, 10 `dl_glass(a, b)`. Its memory holds a look at 3072, a
+/// light at 3328, a glass without an image at 3584 and one with image 1 at
+/// 3840. Its frame with `dt` 5 lays a scene, the look, the light and the
+/// glass of model 1.
+fn h_module() -> Vec<u8> {
+    let one = model_bytes(1);
+    wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "dl_rect" (func $dl_rect (param f32 f32 f32 f32 f32 i32) (result i32)))
+            (import "vy" "m3_model" (func $m3_model (param i32 i32) (result i32)))
+            (import "vy" "dl_scene" (func $dl_scene (param i32) (result i32)))
+            (import "vy" "dl_mesh" (func $dl_mesh (param i32 i32) (result i32)))
+            (import "vy" "dl_look" (func $dl_look (param i32) (result i32)))
+            (import "vy" "dl_light" (func $dl_light (param i32) (result i32)))
+            (import "vy" "dl_glass" (func $dl_glass (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 0) "{one}")
+            (data (i32.const 1024) "{scene}")
+            (data (i32.const 2048) "{mesh}")
+            (data (i32.const 3072) "{look}")
+            (data (i32.const 3328) "{light}")
+            (data (i32.const 3584) "{glass}")
+            (data (i32.const 3840) "{glass1}")
+            {INIT_OK}
+            (func (export "vy_frame") (param $dt i32) (result i32)
+                (if (i32.eq (local.get $dt) (i32.const 5)) (then
+                    (drop (call $dl_begin))
+                    (drop (call $dl_scene (i32.const 1024)))
+                    (drop (call $dl_look (i32.const 3072)))
+                    (drop (call $dl_light (i32.const 3328)))
+                    (drop (call $dl_glass (i32.const 1) (i32.const 3584)))
+                    (drop (call $dl_end))))
+                (i32.const 0))
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.eq (local.get 0) (i32.const 0)) (then (return (call $m3_model (i32.const 0) (i32.const {one_len})))))
+                (if (i32.eq (local.get 0) (i32.const 2)) (then (return (call $dl_begin))))
+                (if (i32.eq (local.get 0) (i32.const 3)) (then (return (call $dl_scene (i32.const 1024)))))
+                (if (i32.eq (local.get 0) (i32.const 4)) (then (return (call $dl_mesh (local.get 1) (i32.const 2048)))))
+                (if (i32.eq (local.get 0) (i32.const 5)) (then (return (call $dl_end))))
+                (if (i32.eq (local.get 0) (i32.const 6)) (then (return
+                    (call $dl_rect (f32.const 0) (f32.const 0) (f32.const 1) (f32.const 1) (f32.const 0) (i32.const -1)))))
+                (if (i32.eq (local.get 0) (i32.const 8)) (then (return (call $dl_look (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 9)) (then (return (call $dl_light (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 10)) (then (return (call $dl_glass (local.get 1) (local.get 2)))))
+                (i32.store8 (local.get 1) (local.get 2))
+                (i32.const 0))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        one = wat_data(&one),
+        scene = wat_data(&scene_bytes()),
+        mesh = wat_data(&mesh_bytes(0, 7)),
+        look = wat_data(&look_bytes(1.0, 0.3, 1.0, 0.5)),
+        light = wat_data(&light_bytes([8.0, 4.0, 1.5], 6.0)),
+        glass = wat_data(&glass_bytes(0, 0.6, 3)),
+        glass1 = wat_data(&glass_bytes(1, 0.6, 3)),
+        one_len = one.len(),
+    ))
+}
+
+/// Writes `bytes` at `at` in an `h_module` instance, a byte an event.
+fn h_store(rt: &mut Runtime, at: i32, bytes: &[u8]) {
+    for (i, b) in bytes.iter().enumerate() {
+        m3_call(rt, 7, at + i as i32, i32::from(*b));
+    }
+}
+
+fn h_runtime(resources: Vec<vy_render::Resource>) -> Runtime {
+    let bytes = h_module();
+    let opts = Options {
+        resources,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), opts).unwrap();
+    rt.init(64, 64, 1.0).unwrap();
+    assert_eq!(m3_call(&mut rt, 0, 0, 0), 1);
+    rt
+}
+
+/// SPEC-H.2.2: `dl_look` tries the list's state (SPEC-H.2.1), then its
+/// room, then the bytes and that `2^-20 ≤ exposure ≤ 64`, `0 ≤ bloom ≤ 1`,
+/// `0 ≤ bloom_from ≤ 64` and `0 ≤ haze ≤ 4`; a refused call lays nothing.
+#[test]
+fn spec_h_2_2_dl_look_refuses_what_is_out_of_range() {
+    let mut rt = h_runtime(Vec::new());
+    assert_eq!(m3_call(&mut rt, 8, 3072, 0), err::E_DL_STATE, "no list");
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 8, 3072, 0), err::E_DL_STATE, "no SCENE");
+    assert_eq!(m3_call(&mut rt, 3, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 8, 65_530, 0), err::E_ARG, "outside memory");
+    for (i, bad) in [
+        look_bytes(0.0, 0.3, 1.0, 0.5),
+        look_bytes(64.5, 0.3, 1.0, 0.5),
+        look_bytes(f32::NAN, 0.3, 1.0, 0.5),
+        look_bytes(1.0, 1.5, 1.0, 0.5),
+        look_bytes(1.0, 0.3, -1.0, 0.5),
+        look_bytes(1.0, 0.3, 65.0, 0.5),
+        look_bytes(1.0, 0.3, 1.0, 4.5),
+    ]
+    .iter()
+    .enumerate()
+    {
+        h_store(&mut rt, 4000, bad);
+        assert_eq!(m3_call(&mut rt, 8, 4000, 0), err::E_ARG, "look {i}");
+    }
+    assert_eq!(m3_call(&mut rt, 8, 3072, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 8, 3072, 0),
+        err::E_DL_STATE,
+        "a second LOOK"
+    );
+    assert_eq!(m3_call(&mut rt, 5, 0, 0), err::OK);
+}
+
+/// SPEC-H.2.3: `dl_light` tries the list's state (SPEC-H.2.1), its room
+/// and its sixteen lights, then the bytes and the values: finite, at
+/// most 2^20, a colour in 0–64 and a reach of at least 2^-20.
+#[test]
+fn spec_h_2_3_dl_light_refuses_what_is_out_of_range() {
+    let mut rt = h_runtime(Vec::new());
+    assert_eq!(m3_call(&mut rt, 9, 3328, 0), err::E_DL_STATE, "no list");
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 9, 3328, 0), err::E_DL_STATE, "no SCENE");
+    assert_eq!(m3_call(&mut rt, 3, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 9, 65_530, 0), err::E_ARG, "outside memory");
+    for (i, bad) in [
+        light_bytes([64.5, 1.0, 1.0], 6.0),
+        light_bytes([-1.0, 1.0, 1.0], 6.0),
+        light_bytes([1.0, f32::NAN, 1.0], 6.0),
+        light_bytes([1.0, 1.0, 1.0], 0.0),
+        light_bytes([1.0, 1.0, 1.0], 2_000_000.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        h_store(&mut rt, 4000, bad);
+        assert_eq!(m3_call(&mut rt, 9, 4000, 0), err::E_ARG, "light {i}");
+    }
+    for _ in 0..vy_abi::m3::MAX_LIGHTS {
+        assert_eq!(m3_call(&mut rt, 9, 3328, 0), err::OK);
+    }
+    assert_eq!(m3_call(&mut rt, 9, 3328, 0), err::E_DL_FULL, "a 17th");
+    // State before room: after a 2D op the 17th is E_DL_STATE.
+    assert_eq!(m3_call(&mut rt, 10, 1, 3584), err::OK);
+    assert_eq!(m3_call(&mut rt, 9, 3328, 0), err::E_DL_STATE, "after GLASS");
+    assert_eq!(m3_call(&mut rt, 8, 3072, 0), err::E_DL_STATE, "LOOK after");
+    assert_eq!(m3_call(&mut rt, 4, 1, 0), err::E_DL_STATE, "MESH after");
+}
+
+/// SPEC-H.2.4: `dl_glass` tries as `dl_mesh` does: the list's state, its
+/// room, the bytes and the model, the image, then the values (a tint in
+/// 0–64, gloss and opacity in 0–1, only bits 0 to 2 in the flags); and
+/// SPEC-H.2.1: a `GLASS` counts as a `MESH`, and none comes before a `MESH`.
+#[test]
+fn spec_h_2_4_dl_glass_refuses_a_bad_model_image_or_value() {
+    let tile = png(4, 4, [255, 255, 255, 128]);
+    let wide = png(4, 2, [255, 255, 255, 255]);
+    let mut rt = h_runtime(vec![
+        vy_render::Resource::new(tile),
+        vy_render::Resource::new(wide),
+    ]);
+    assert_eq!(m3_call(&mut rt, 10, 1, 3584), err::E_DL_STATE, "no list");
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 10, 1, 3584), err::E_DL_STATE, "no SCENE");
+    assert_eq!(m3_call(&mut rt, 3, 0, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 10, 1, 65_500),
+        err::E_ARG,
+        "outside memory"
+    );
+    assert_eq!(m3_call(&mut rt, 10, 9, 3584), err::E_ARG, "no such model");
+    let mut b = glass_bytes(99, 0.6, 3);
+    h_store(&mut rt, 4000, &b);
+    assert_eq!(m3_call(&mut rt, 10, 1, 4000), err::E_RESOURCE, "image 99");
+    b = glass_bytes(2, 0.6, 3);
+    h_store(&mut rt, 4000, &b);
+    assert_eq!(m3_call(&mut rt, 10, 1, 4000), err::E_ARG, "4 x 2");
+    for (i, bad) in [
+        glass_bytes(0, 1.5, 3),
+        glass_bytes(0, -0.1, 3),
+        glass_bytes(0, 0.5, 8),
+        glass_bytes(0, 0.5, -1),
+    ]
+    .iter()
+    .enumerate()
+    {
+        h_store(&mut rt, 4000, bad);
+        assert_eq!(m3_call(&mut rt, 10, 1, 4000), err::E_ARG, "glass {i}");
+    }
+    // A tint over 64.
+    let mut b = glass_bytes(0, 0.5, 3);
+    b[52..56].copy_from_slice(&64.5f32.to_le_bytes());
+    h_store(&mut rt, 4000, &b);
+    assert_eq!(m3_call(&mut rt, 10, 1, 4000), err::E_ARG, "tint 64.5");
+    assert_eq!(
+        m3_call(&mut rt, 10, 1, 3840),
+        err::OK,
+        "a 4 x 4 image with alpha"
+    );
+    assert_eq!(m3_call(&mut rt, 10, 1, 3584), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 4, 1, 0),
+        err::E_DL_STATE,
+        "a MESH after GLASS"
+    );
+    assert_eq!(m3_call(&mut rt, 6, 0, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 10, 1, 3584),
+        err::E_DL_STATE,
+        "after a RECT"
+    );
+    assert_eq!(m3_call(&mut rt, 5, 0, 0), err::OK);
+}
+
+/// SPEC-9.3.4: `dl_look`, `dl_light` and `dl_glass` are charged their
+/// opcode's bytes at the draw rate, and a `dl_glass` that lays its
+/// `GLASS` its model's triangles more, as `dl_mesh`; one that is refused
+/// lays nothing and is charged no triangle.
+#[test]
+fn spec_9_3_4_what_light_and_glass_are_charged() {
+    let mut rt = h_runtime(Vec::new());
+    rt.frame_with_dt(5).unwrap();
+    assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
+    let bytes =
+        vy_dl::SCENE_BYTES + vy_dl::LOOK_BYTES + vy_dl::LIGHT_BYTES + vy_dl::GLASS_BYTES + 1;
+    assert_eq!(
+        rt.last_frame().host_fuel,
+        bytes as u64 * FUEL_PER_DRAW_BYTE + FUEL_PER_TRIANGLE
+    );
+    let ops = vy_dl::decode(rt.frame_with_dt(5).unwrap()).unwrap();
+    assert!(
+        matches!(
+            ops[..],
+            [
+                vy_dl::Op::Scene(_),
+                vy_dl::Op::Look(_),
+                vy_dl::Op::Light(_),
+                vy_dl::Op::Glass(_)
+            ]
+        ),
+        "{ops:?}"
+    );
+    // The glass's flags at 3584 + 72 made unknown: refused, no triangle.
+    m3_call(&mut rt, 7, 3584 + 72, 8);
+    rt.frame_with_dt(5).unwrap();
+    let bytes = vy_dl::SCENE_BYTES + vy_dl::LOOK_BYTES + vy_dl::LIGHT_BYTES + 1;
+    assert_eq!(rt.last_frame().host_fuel, bytes as u64 * FUEL_PER_DRAW_BYTE);
 }

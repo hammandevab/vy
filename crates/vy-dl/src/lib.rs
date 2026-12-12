@@ -132,6 +132,13 @@ pub enum Op {
     Scene(Scene),
     /// A model drawn in the 3D layer, since ABI 1.1 (SPEC-D.6.2).
     Mesh(Mesh),
+    /// The 3D layer in linear light, since ABI 1.5 (SPEC-H.2.5).
+    Look(Look),
+    /// A point light in the 3D layer, since ABI 1.5 (SPEC-H.2.5).
+    Light(Light),
+    /// A model drawn see-through or adding its light, since ABI 1.5
+    /// (SPEC-H.2.5).
+    Glass(Glass),
 }
 
 /// The fields of `SCENE` (SPEC-D.6.1): 43 `f32`, in this order on the wire.
@@ -292,6 +299,95 @@ impl Mesh {
     }
 }
 
+/// The fields of `LOOK` (SPEC-H.2.5): the layer drawn in linear light,
+/// with an exposure, a glow and a haze towards the sun (SPEC-H.3.3 to
+/// SPEC-H.3.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// What the pixels are multiplied by before the glow and the curve.
+    pub exposure: f32,
+    /// How much of the glow is added, 0–1.
+    pub bloom: f32,
+    /// What glows: the light above this.
+    pub bloom_from: f32,
+    /// How much the fog shines towards the sun, 0–4.
+    pub haze: f32,
+}
+
+/// Bytes of a `LOOK` op on the wire (SPEC-H.2.5).
+pub const LOOK_BYTES: usize = 17;
+/// Bytes of a `LIGHT` op on the wire (SPEC-H.2.5).
+pub const LIGHT_BYTES: usize = 29;
+/// Bytes of a `GLASS` op on the wire (SPEC-H.2.5).
+pub const GLASS_BYTES: usize = 76;
+
+impl Look {
+    /// True when the values are as SPEC-H.2.2 requires.
+    pub fn values_valid(&self) -> bool {
+        let (least, most) = vy_abi::m3::EXPOSURE;
+        (least..=most).contains(&self.exposure)
+            && (0.0..=1.0).contains(&self.bloom)
+            && (0.0..=vy_abi::m3::MAX_BLOOM_FROM).contains(&self.bloom_from)
+            && (0.0..=vy_abi::m3::MAX_HAZE).contains(&self.haze)
+    }
+}
+
+/// The fields of `LIGHT` (SPEC-H.2.5): a point light.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    /// Where it is in the world.
+    pub at: [f32; 3],
+    /// Its colour, 0–64 a channel.
+    pub color: [f32; 3],
+    /// How far it reaches.
+    pub reach: f32,
+}
+
+impl Light {
+    /// True when the values are as SPEC-H.2.3 requires: finite with a
+    /// magnitude of at most 2^20, a colour in 0–64 and a reach of at least
+    /// 2^-20.
+    pub fn values_valid(&self) -> bool {
+        self.at.iter().chain(&self.color).all(|&v| within(v))
+            && within(self.reach)
+            && colour(self.color, vy_abi::m3::MAX_LIGHT_COLOUR)
+            && self.reach >= vy_abi::m3::MIN_REACH
+    }
+}
+
+/// The fields of `GLASS` (SPEC-H.2.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glass {
+    /// The model's id (SPEC-D.5.1).
+    pub model: u32,
+    /// Model to world, 3 x 4, row by row.
+    pub matrix: [f32; 12],
+    /// The image's resource id; 0 for none.
+    pub image: u16,
+    /// Multiplies the colour, per channel, 0–64.
+    pub tint: [f32; 3],
+    /// 0–1.
+    pub gloss: f32,
+    /// How much it covers what is behind it, 0–1.
+    pub opacity: f32,
+    /// `vy_abi::m3::UNLIT`, `ADDITIVE`, `RECEIVES`.
+    pub flags: u8,
+}
+
+impl Glass {
+    /// True when the values are as SPEC-H.2.4 requires: a finite matrix
+    /// with magnitudes of at most 2^20, a tint in 0–64, a gloss and an
+    /// opacity in 0–1 and no unknown flag. Whether the model and the image
+    /// exist is for whoever has them to say.
+    pub fn values_valid(&self) -> bool {
+        self.matrix.iter().all(|&v| within(v))
+            && colour(self.tint, vy_abi::m3::MAX_LIGHT_COLOUR)
+            && (0.0..=1.0).contains(&self.gloss)
+            && (0.0..=1.0).contains(&self.opacity)
+            && i32::from(self.flags) & !vy_abi::m3::GLASS_KNOWN == 0
+    }
+}
+
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
 ///
 /// Every method that can fail returns the ABI status code from `vy_abi::err`.
@@ -304,11 +400,17 @@ pub struct DisplayList {
     open: bool,
     /// The list has a `SCENE` (SPEC-D.4.2).
     scene: bool,
-    /// `MESH` in the list and the triangles and vertices of their models
-    /// (SPEC-D.4.3).
+    /// `MESH` and `GLASS` in the list and the triangles and vertices of
+    /// their models (SPEC-D.4.3, SPEC-H.2.1).
     meshes: u32,
     triangles: u64,
     vertices: u64,
+    /// Ops of the list's 3D part, and the opcode of the last of them
+    /// (SPEC-D.4.2, SPEC-H.2.1).
+    layer_ops: u32,
+    last: u8,
+    /// `LIGHT` in the list (SPEC-H.2.1).
+    lights: u32,
 }
 
 impl DisplayList {
@@ -334,6 +436,9 @@ impl DisplayList {
         self.meshes = 0;
         self.triangles = 0;
         self.vertices = 0;
+        self.layer_ops = 0;
+        self.last = 0;
+        self.lights = 0;
         Ok(())
     }
 
@@ -397,10 +502,17 @@ impl DisplayList {
         Ok(())
     }
 
-    /// The list's last op is its `SCENE` or a `MESH`: every op in it is one
-    /// of them (SPEC-D.4.2).
-    fn in_layer(&self) -> bool {
-        self.scene && self.ops == self.meshes + 1
+    /// The list has a `SCENE` and its last op is one of `after`: every op
+    /// in it belongs to its 3D part (SPEC-D.4.2, SPEC-H.2.1).
+    fn in_layer(&self, after: &[u8]) -> bool {
+        self.scene && self.ops == self.layer_ops && after.contains(&self.last)
+    }
+
+    /// An op of the 3D part was written.
+    fn layered(&mut self, code: u8) {
+        self.ops += 1;
+        self.layer_ops += 1;
+        self.last = code;
     }
 
     /// `dl_scene` may write its op, as SPEC-D.5.3 tries it: the list is
@@ -422,16 +534,110 @@ impl DisplayList {
     /// for the op, one more `MESH`, the triangles and the vertices
     /// (SPEC-D.4.3).
     pub fn may_mesh(&self, triangles: u64, vertices: u64) -> Result<(), i32> {
-        if !self.open || !self.in_layer() {
+        if !self.open || !self.in_layer(&[op::SCENE, op::MESH]) {
             return Err(err::E_DL_STATE);
         }
-        if !self.has_room(MESH_BYTES)
+        self.room_for_model(MESH_BYTES, triangles, vertices)
+    }
+
+    /// Room for an op of `size` bytes that draws a model of `triangles`
+    /// triangles and `vertices` vertices: one more `MESH` or `GLASS`
+    /// (SPEC-D.4.3, SPEC-H.2.1).
+    fn room_for_model(&self, size: usize, triangles: u64, vertices: u64) -> Result<(), i32> {
+        if !self.has_room(size)
             || self.meshes >= vy_abi::m3::MAX_MESHES
             || self.triangles.saturating_add(triangles) > vy_abi::m3::MAX_TRIANGLES
             || self.vertices.saturating_add(vertices) > vy_abi::m3::MAX_LIST_VERTICES
         {
             return Err(err::E_DL_FULL);
         }
+        Ok(())
+    }
+
+    /// `dl_look` may write a `LOOK`, as SPEC-H.2.2 tries it: the list is
+    /// open with a `SCENE` and only `MESH` after it (SPEC-H.2.1), then has
+    /// room. The values are the caller's to check, after this.
+    pub fn may_look(&self) -> Result<(), i32> {
+        if !self.open || !self.in_layer(&[op::SCENE, op::MESH]) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(LOOK_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `dl_light` may write a `LIGHT`, as SPEC-H.2.3 tries it: the list's
+    /// last op is its `SCENE`, a `MESH`, its `LOOK` or a `LIGHT`
+    /// (SPEC-H.2.1), then it has room and fewer than 16 `LIGHT`.
+    pub fn may_light(&self) -> Result<(), i32> {
+        if !self.open || !self.in_layer(&[op::SCENE, op::MESH, op::LOOK, op::LIGHT]) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(LIGHT_BYTES) || self.lights >= vy_abi::m3::MAX_LIGHTS {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `dl_glass` may write a `GLASS` for a model of `triangles` triangles
+    /// and `vertices` vertices, as SPEC-H.2.4 tries it: the list's last op
+    /// is any of its 3D part's (SPEC-H.2.1), then it has room for the op,
+    /// and for one more `MESH` or `GLASS` and their triangles and vertices.
+    pub fn may_glass(&self, triangles: u64, vertices: u64) -> Result<(), i32> {
+        let after = [op::SCENE, op::MESH, op::LOOK, op::LIGHT, op::GLASS];
+        if !self.open || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        self.room_for_model(GLASS_BYTES, triangles, vertices)
+    }
+
+    /// `LOOK` (SPEC-H.2.5), after [`DisplayList::may_look`] and the
+    /// caller's check of the values.
+    pub fn look(&mut self, look: &Look) -> Result<(), i32> {
+        self.may_look()?;
+        self.buf.push(op::LOOK);
+        for v in [look.exposure, look.bloom, look.bloom_from, look.haze] {
+            self.f(v);
+        }
+        self.layered(op::LOOK);
+        Ok(())
+    }
+
+    /// `LIGHT` (SPEC-H.2.5), after [`DisplayList::may_light`] and the
+    /// caller's check of the values.
+    pub fn light(&mut self, light: &Light) -> Result<(), i32> {
+        self.may_light()?;
+        self.buf.push(op::LIGHT);
+        for v in light.at.iter().chain(&light.color).chain([&light.reach]) {
+            self.f(*v);
+        }
+        self.layered(op::LIGHT);
+        self.lights += 1;
+        Ok(())
+    }
+
+    /// `GLASS` (SPEC-H.2.5) for a model of `triangles` triangles and
+    /// `vertices` vertices, after [`DisplayList::may_glass`] and the
+    /// caller's checks.
+    pub fn glass(&mut self, glass: &Glass, triangles: u64, vertices: u64) -> Result<(), i32> {
+        self.may_glass(triangles, vertices)?;
+        self.buf.push(op::GLASS);
+        self.u32(glass.model);
+        for v in glass.matrix {
+            self.f(v);
+        }
+        self.u16(glass.image);
+        for v in glass.tint {
+            self.f(v);
+        }
+        self.f(glass.gloss);
+        self.f(glass.opacity);
+        self.buf.push(glass.flags);
+        self.layered(op::GLASS);
+        self.meshes += 1;
+        self.triangles += triangles;
+        self.vertices += vertices;
         Ok(())
     }
 
@@ -443,7 +649,7 @@ impl DisplayList {
         for v in scene.values() {
             self.f(v);
         }
-        self.ops += 1;
+        self.layered(op::SCENE);
         self.scene = true;
         Ok(())
     }
@@ -464,7 +670,7 @@ impl DisplayList {
         }
         self.f(mesh.gloss);
         self.buf.push(mesh.flags);
-        self.ops += 1;
+        self.layered(op::MESH);
         self.meshes += 1;
         self.triangles += triangles;
         self.vertices += vertices;
@@ -815,6 +1021,33 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                     image: c.u16()?,
                     tint: [c.f32()?, c.f32()?, c.f32()?],
                     gloss: c.f32()?,
+                    flags: c.u8()?,
+                }));
+            }
+            op::LOOK => out.push(Op::Look(Look {
+                exposure: c.f32()?,
+                bloom: c.f32()?,
+                bloom_from: c.f32()?,
+                haze: c.f32()?,
+            })),
+            op::LIGHT => out.push(Op::Light(Light {
+                at: [c.f32()?, c.f32()?, c.f32()?],
+                color: [c.f32()?, c.f32()?, c.f32()?],
+                reach: c.f32()?,
+            })),
+            op::GLASS => {
+                let model = c.u32()?;
+                let mut matrix = [0.0; 12];
+                for x in &mut matrix {
+                    *x = c.f32()?;
+                }
+                out.push(Op::Glass(Glass {
+                    model,
+                    matrix,
+                    image: c.u16()?,
+                    tint: [c.f32()?, c.f32()?, c.f32()?],
+                    gloss: c.f32()?,
+                    opacity: c.f32()?,
                     flags: c.u8()?,
                 }));
             }
@@ -1419,5 +1652,218 @@ mod tests {
         assert_eq!(dl.mesh(&mesh(3), 1, 1), Err(err::E_DL_FULL));
         assert_eq!(dl.bytes().len(), before);
         assert_eq!(dl.may_mesh(1, 0), Ok(()));
+    }
+
+    fn look() -> Look {
+        Look {
+            exposure: 1.0,
+            bloom: 0.3,
+            bloom_from: 1.0,
+            haze: 0.5,
+        }
+    }
+
+    fn light() -> Light {
+        Light {
+            at: [1.0, 2.0, 3.0],
+            color: [8.0, 4.0, 1.5],
+            reach: 6.0,
+        }
+    }
+
+    fn glass(model: u32) -> Glass {
+        Glass {
+            model,
+            matrix: [1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 1.5, 0.0, 0.0, 1.0, -2.0],
+            image: 0,
+            tint: [3.0, 1.5, 0.5],
+            gloss: 0.2,
+            opacity: 0.6,
+            flags: (vy_abi::m3::ADDITIVE | vy_abi::m3::UNLIT) as u8,
+        }
+    }
+
+    /// SPEC-H.2.5: `LOOK`, `LIGHT` and `GLASS` on the wire: their codes,
+    /// their fields in order, little-endian, and 17, 29 and 76 bytes with
+    /// the opcode; they decode to what was written.
+    #[test]
+    fn spec_h_2_5_look_light_and_glass_on_the_wire() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(7), 1, 3).unwrap();
+        let at = dl.bytes().len();
+        dl.look(&look()).unwrap();
+        dl.light(&light()).unwrap();
+        dl.glass(&glass(9), 2, 4).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, LOOK_BYTES + LIGHT_BYTES + GLASS_BYTES + 1);
+        assert_eq!((LOOK_BYTES, LIGHT_BYTES, GLASS_BYTES), (17, 29, 76));
+        assert_eq!(b[at], 0x0C);
+        assert_eq!(&b[at + 1..at + 5], &1.0f32.to_le_bytes());
+        assert_eq!(b[at + 17], 0x0D);
+        assert_eq!(&b[at + 18..at + 22], &1.0f32.to_le_bytes());
+        assert_eq!(&b[at + 42..at + 46], &6.0f32.to_le_bytes());
+        let g = at + 17 + 29;
+        assert_eq!(b[g], 0x0E);
+        assert_eq!(&b[g + 1..g + 5], &9u32.to_le_bytes());
+        assert_eq!(&b[g + 53..g + 55], &0u16.to_le_bytes());
+        assert_eq!(&b[g + 67..g + 71], &0.2f32.to_le_bytes());
+        assert_eq!(&b[g + 71..g + 75], &0.6f32.to_le_bytes());
+        assert_eq!(b[g + 75], 3);
+        assert_eq!(
+            decode(b).unwrap()[2..],
+            [Op::Look(look()), Op::Light(light()), Op::Glass(glass(9))]
+        );
+    }
+
+    /// SPEC-H.2.2 to SPEC-H.2.4: the values the calls try, which the one
+    /// who draws tries again (SPEC-H.2.6).
+    #[test]
+    fn spec_h_2_5_look_light_and_glass_values_are_checked() {
+        assert!(look().values_valid());
+        let broken: [fn(&mut Look); 9] = [
+            |l| l.exposure = 0.0,
+            |l| l.exposure = 64.5,
+            |l| l.exposure = f32::NAN,
+            |l| l.bloom = -0.1,
+            |l| l.bloom = 1.1,
+            |l| l.bloom_from = -1.0,
+            |l| l.bloom_from = 65.0,
+            |l| l.haze = 4.5,
+            |l| l.haze = f32::INFINITY,
+        ];
+        for (i, b) in broken.iter().enumerate() {
+            let mut l = look();
+            b(&mut l);
+            assert!(!l.values_valid(), "look {i}");
+        }
+        let edge = Look {
+            exposure: vy_abi::m3::EXPOSURE.0,
+            bloom: 1.0,
+            bloom_from: 64.0,
+            haze: 4.0,
+        };
+        assert!(edge.values_valid());
+        assert!(light().values_valid());
+        let broken: [fn(&mut Light); 6] = [
+            |l| l.at[0] = f32::NAN,
+            |l| l.at[2] = 2_000_000.0,
+            |l| l.color[1] = -0.5,
+            |l| l.color[2] = 64.5,
+            |l| l.reach = 0.0,
+            |l| l.reach = f32::INFINITY,
+        ];
+        for (i, b) in broken.iter().enumerate() {
+            let mut l = light();
+            b(&mut l);
+            assert!(!l.values_valid(), "light {i}");
+        }
+        assert!(glass(1).values_valid());
+        let broken: [fn(&mut Glass); 8] = [
+            |g| g.matrix[3] = f32::NAN,
+            |g| g.matrix[0] = -2_000_000.0,
+            |g| g.tint[0] = 64.5,
+            |g| g.tint[1] = -1.0,
+            |g| g.gloss = 1.5,
+            |g| g.opacity = -0.1,
+            |g| g.opacity = 1.1,
+            |g| g.flags = 8,
+        ];
+        for (i, b) in broken.iter().enumerate() {
+            let mut g = glass(1);
+            b(&mut g);
+            assert!(!g.values_valid(), "glass {i}");
+        }
+    }
+
+    /// SPEC-H.2.1: after the `SCENE` and its `MESH`, at most one `LOOK`,
+    /// then at most 16 `LIGHT`, then `GLASS`; a `MESH` after any of them is
+    /// `E_DL_STATE` (SPEC-D.4.2), and a refused call writes nothing.
+    #[test]
+    fn spec_h_2_1_the_order_of_the_3d_part() {
+        // No list, and no SCENE.
+        let mut dl = DisplayList::new();
+        assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+        assert_eq!(dl.light(&light()), Err(err::E_DL_STATE));
+        assert_eq!(dl.glass(&glass(1), 1, 3), Err(err::E_DL_STATE));
+        let mut dl = open();
+        assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+        assert_eq!(dl.light(&light()), Err(err::E_DL_STATE));
+        assert_eq!(dl.glass(&glass(1), 1, 3), Err(err::E_DL_STATE));
+        // Straight after the SCENE, each may come.
+        for k in 0..3 {
+            let mut dl = open();
+            dl.scene(&hopp_scene()).unwrap();
+            match k {
+                0 => dl.look(&look()).unwrap(),
+                1 => dl.light(&light()).unwrap(),
+                _ => dl.glass(&glass(1), 1, 3).unwrap(),
+            }
+            assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        }
+        // In order: what comes after another may not come before it again.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        dl.look(&look()).unwrap();
+        assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+        dl.light(&light()).unwrap();
+        assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+        dl.glass(&glass(1), 1, 3).unwrap();
+        dl.glass(&glass(2), 1, 3).unwrap();
+        let before = (dl.bytes().len(), dl.op_count());
+        assert_eq!(dl.light(&light()), Err(err::E_DL_STATE));
+        assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        assert_eq!((dl.bytes().len(), dl.op_count()), before);
+        // After a 2D op the 3D part has ended.
+        dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
+        assert_eq!(dl.glass(&glass(3), 1, 3), Err(err::E_DL_STATE));
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
+        assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+        assert_eq!(dl.light(&light()), Err(err::E_DL_STATE));
+        // A new list starts over.
+        dl.end().unwrap();
+        dl.begin().unwrap();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.look(&look()).unwrap();
+        assert_eq!(dl.op_count(), 2);
+    }
+
+    /// SPEC-H.2.1, SPEC-H.2.3: at most 16 `LIGHT`, the 17th `E_DL_FULL`;
+    /// and every `GLASS` counts as a `MESH` against SPEC-D.4.3's limits.
+    #[test]
+    fn spec_h_2_1_at_most_sixteen_lights_and_glass_counts_as_mesh() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        for _ in 0..vy_abi::m3::MAX_LIGHTS {
+            dl.light(&light()).unwrap();
+        }
+        let before = dl.bytes().len();
+        assert_eq!(dl.light(&light()), Err(err::E_DL_FULL));
+        assert_eq!(dl.bytes().len(), before);
+        dl.glass(&glass(1), 1, 3).unwrap();
+        // MESH and GLASS together: 4 096.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        for _ in 0..vy_abi::m3::MAX_MESHES - 1 {
+            dl.mesh(&mesh(1), 1, 3).unwrap();
+        }
+        dl.glass(&glass(1), 1, 3).unwrap();
+        assert_eq!(dl.glass(&glass(1), 1, 3), Err(err::E_DL_FULL));
+        // Triangles and vertices together.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 999_990, 3).unwrap();
+        dl.glass(&glass(2), 10, 3).unwrap();
+        assert_eq!(dl.glass(&glass(3), 1, 3), Err(err::E_DL_FULL));
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.glass(&glass(1), 1, 999_999).unwrap();
+        assert_eq!(dl.glass(&glass(2), 1, 2), Err(err::E_DL_FULL));
+        assert_eq!(dl.may_glass(1, 1), Ok(()));
     }
 }

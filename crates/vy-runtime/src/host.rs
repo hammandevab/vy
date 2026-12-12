@@ -1453,6 +1453,165 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
             })
         },
     )?;
+    // Light, glass and the layer in linear light (SPEC appendix H).
+    linker.func_wrap(
+        m,
+        "dl_look",
+        |mut c: Caller<'_, Host>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let before = host.dl.bytes().len();
+                // SPEC-H.2.2: the list's state and room, then the bytes and
+                // their values.
+                let result = (|| {
+                    host.dl.may_look()?;
+                    let bytes = slice(
+                        data,
+                        ptr,
+                        m3::LOOK_ARG_BYTES as i32,
+                        "look",
+                        m3::LOOK_ARG_BYTES,
+                    )?;
+                    let f =
+                        |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let look = vy_dl::Look {
+                        exposure: f(0),
+                        bloom: f(1),
+                        bloom_from: f(2),
+                        haze: f(3),
+                    };
+                    if !look.values_valid() {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.dl.look(&look)?;
+                    Ok(())
+                })();
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+                match result {
+                    Ok(()) => err::OK,
+                    Err(fault) => host.refuse("dl_look", &fault),
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_light",
+        |mut c: Caller<'_, Host>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let before = host.dl.bytes().len();
+                // SPEC-H.2.3: the list's state, room and lights, then the
+                // bytes and their values.
+                let result = (|| {
+                    host.dl.may_light()?;
+                    let bytes = slice(
+                        data,
+                        ptr,
+                        m3::LIGHT_ARG_BYTES as i32,
+                        "light",
+                        m3::LIGHT_ARG_BYTES,
+                    )?;
+                    let f =
+                        |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let light = vy_dl::Light {
+                        at: [f(0), f(1), f(2)],
+                        color: [f(3), f(4), f(5)],
+                        reach: f(6),
+                    };
+                    if !light.values_valid() {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.dl.light(&light)?;
+                    Ok(())
+                })();
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+                match result {
+                    Ok(()) => err::OK,
+                    Err(fault) => host.refuse("dl_light", &fault),
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_glass",
+        |mut c: Caller<'_, Host>, model: i32, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let before = host.dl.bytes().len();
+                let mut triangles = 0;
+                // Tried in the order SPEC-H.2.4 gives, which is
+                // `dl_mesh`'s (SPEC-D.5.4).
+                let result = (|| {
+                    let living = u32::try_from(model)
+                        .ok()
+                        .and_then(|id| host.images.models.get(id));
+                    triangles = living.map_or(0, |m| m.triangles());
+                    let vertices = living.map_or(0, |m| m.positions.len() as u64);
+                    host.dl.may_glass(triangles, vertices)?;
+                    let bytes = slice(
+                        data,
+                        ptr,
+                        m3::GLASS_ARG_BYTES as i32,
+                        "glass",
+                        m3::GLASS_ARG_BYTES,
+                    )?;
+                    if living.is_none() {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    let f =
+                        |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let word =
+                        |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let (image, flags) = (word(12), word(18));
+                    let image = match image {
+                        0 => 0,
+                        id => {
+                            // As `dl_image` (SPEC-6.5.1): decoded at first
+                            // use, outside the frame budget.
+                            let id = match u16::try_from(id) {
+                                Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+                                _ => return Err(Fault::Code(err::E_RESOURCE)),
+                            };
+                            host.images.ensure(id);
+                            let side = match host.images.get(id) {
+                                Ok(img) => (img.width == img.height).then_some(img.width),
+                                Err(e) => {
+                                    host.host_log(format!("dl_glass: resource {id}: {e}"));
+                                    return Err(Fault::Code(e.code()));
+                                }
+                            };
+                            if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE)
+                            {
+                                return Err(Fault::Code(err::E_ARG));
+                            }
+                            id
+                        }
+                    };
+                    let glass = vy_dl::Glass {
+                        model: model as u32,
+                        matrix: core::array::from_fn(f),
+                        image,
+                        tint: [f(13), f(14), f(15)],
+                        gloss: f(16),
+                        opacity: f(17),
+                        flags: u8::try_from(flags).unwrap_or(u8::MAX),
+                    };
+                    if !(0..=m3::GLASS_KNOWN).contains(&flags) || !glass.values_valid() {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.dl.glass(&glass, triangles, vertices)?;
+                    Ok(())
+                })();
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+                match result {
+                    Ok(()) => {
+                        host.owe(triangles.saturating_mul(FUEL_PER_TRIANGLE));
+                        err::OK
+                    }
+                    Err(fault) => host.refuse("dl_glass", &fault),
+                }
+            })
+        },
+    )?;
     linker.func_wrap(
         m,
         "dl_path",

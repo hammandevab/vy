@@ -44,6 +44,9 @@ mod ffi {
         pub fn m3_drop(model: i32) -> i32;
         pub fn dl_scene(ptr: *const u8) -> i32;
         pub fn dl_mesh(model: i32, ptr: *const u8) -> i32;
+        pub fn dl_look(ptr: *const u8) -> i32;
+        pub fn dl_light(ptr: *const u8) -> i32;
+        pub fn dl_glass(model: i32, ptr: *const u8) -> i32;
         pub fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32;
         pub fn text_measure(style_id: i32, max_w: f32, ptr: *const u8, len: i32) -> i64;
         pub fn text_caret(style_id: i32, ptr: *const u8, len: i32, byte_offset: i32) -> i64;
@@ -190,6 +193,18 @@ mod ffi {
     pub unsafe fn dl_mesh(model: i32, ptr: *const u8) -> i32 {
         let b = bytes(ptr, vy_abi::m3::MESH_ARG_BYTES as i32);
         with(|m| m.dl_mesh(model, b))
+    }
+    pub unsafe fn dl_look(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::LOOK_ARG_BYTES as i32);
+        with(|m| m.dl_look(b))
+    }
+    pub unsafe fn dl_light(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::LIGHT_ARG_BYTES as i32);
+        with(|m| m.dl_light(b))
+    }
+    pub unsafe fn dl_glass(model: i32, ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::GLASS_ARG_BYTES as i32);
+        with(|m| m.dl_glass(model, b))
     }
     pub unsafe fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32 {
         with(|m| m.text_style(font_resource_id, size_px, weight, color))

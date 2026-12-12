@@ -107,6 +107,20 @@ pub enum Op {
         /// Matrix, image, tint, gloss and flags as the module wrote them.
         args: [u8; 72],
     },
+    /// `dl_look` (ABI 1.5): exposure, bloom, bloom_from and haze
+    /// (SPEC-H.2.2).
+    Look([f32; 4]),
+    /// `dl_light` (ABI 1.5): at, color and reach (SPEC-H.2.3).
+    Light([f32; 7]),
+    /// `dl_glass` (ABI 1.5): the model's id and the 76 bytes it read
+    /// (SPEC-H.2.4).
+    Glass {
+        /// The model's id.
+        model: i32,
+        /// Matrix, image, tint, gloss, opacity and flags as the module
+        /// wrote them.
+        args: [u8; 76],
+    },
     /// `dl_sprite` (ABI 1.1).
     Sprite {
         /// Left of the destination.
@@ -781,6 +795,150 @@ impl MockHost {
         args.copy_from_slice(b);
         self.op_count += 1;
         self.ops.push(Op::Mesh { model, args });
+        err::OK
+    }
+
+    /// Where the list's 3D part stands (SPEC-D.4.2, SPEC-H.2.1): every op
+    /// of the list is of it, and the last is one of `after`.
+    fn layer_after(&self, after: &[u8]) -> bool {
+        let layer = self.list();
+        let code = |o: &Op| match o {
+            Op::Scene(_) => Some(vy_abi::op::SCENE),
+            Op::Mesh { .. } => Some(vy_abi::op::MESH),
+            Op::Look(_) => Some(vy_abi::op::LOOK),
+            Op::Light(_) => Some(vy_abi::op::LIGHT),
+            Op::Glass { .. } => Some(vy_abi::op::GLASS),
+            _ => None,
+        };
+        matches!(layer.first(), Some(Op::Scene(_)))
+            && layer.iter().all(|o| code(o).is_some())
+            && layer
+                .last()
+                .and_then(code)
+                .is_some_and(|c| after.contains(&c))
+    }
+
+    /// `dl_look`, refusing in the order of SPEC-H.2.2.
+    pub(crate) fn dl_look(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        if !self.dl_open || !self.layer_after(&[op::SCENE, op::MESH]) {
+            self.refuse("dl_look", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_look", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        let v: [f32; 4] = core::array::from_fn(|i| {
+            f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+        });
+        let valid = (m3::EXPOSURE.0..=m3::EXPOSURE.1).contains(&v[0])
+            && (0.0..=1.0).contains(&v[1])
+            && (0.0..=m3::MAX_BLOOM_FROM).contains(&v[2])
+            && (0.0..=m3::MAX_HAZE).contains(&v[3]);
+        if b.len() != m3::LOOK_ARG_BYTES as usize || !valid {
+            self.refuse("dl_look", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Look(v));
+        err::OK
+    }
+
+    /// `dl_light`, refusing in the order of SPEC-H.2.3.
+    pub(crate) fn dl_light(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        if !self.dl_open || !self.layer_after(&[op::SCENE, op::MESH, op::LOOK, op::LIGHT]) {
+            self.refuse("dl_light", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let lights = self
+            .list()
+            .iter()
+            .filter(|o| matches!(o, Op::Light(_)))
+            .count() as u32;
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || lights >= m3::MAX_LIGHTS {
+            self.refuse("dl_light", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        let v: [f32; 7] = core::array::from_fn(|i| {
+            f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+        });
+        let valid = v
+            .iter()
+            .all(|x| x.is_finite() && x.abs() <= m3::MAX_MAGNITUDE)
+            && (3..6).all(|i| (0.0..=m3::MAX_LIGHT_COLOUR).contains(&v[i]))
+            && v[6] >= m3::MIN_REACH;
+        if b.len() != m3::LIGHT_ARG_BYTES as usize || !valid {
+            self.refuse("dl_light", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Light(v));
+        err::OK
+    }
+
+    /// `dl_glass`, refusing in the order of SPEC-H.2.4, which is
+    /// `dl_mesh`'s.
+    pub(crate) fn dl_glass(&mut self, model: i32, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [op::SCENE, op::MESH, op::LOOK, op::LIGHT, op::GLASS];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_glass", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let (mut drawn, mut tris, mut verts) = (0u32, 0u64, 0u64);
+        for o in self.list() {
+            if let Op::Mesh { model, .. } | Op::Glass { model, .. } = o {
+                drawn += 1;
+                if let Some(m) = self.models.get(model) {
+                    tris += m.1;
+                    verts += m.2;
+                }
+            }
+        }
+        let this = self.models.get(&model).copied().unwrap_or((0, 0, 0));
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || drawn >= m3::MAX_MESHES
+            || tris + this.1 > m3::MAX_TRIANGLES
+            || verts + this.2 > m3::MAX_LIST_VERTICES
+        {
+            self.refuse("dl_glass", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::GLASS_ARG_BYTES as usize || !self.models.contains_key(&model) {
+            self.refuse("dl_glass", err::E_ARG);
+            return err::E_ARG;
+        }
+        let f = |i: usize| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let word =
+            |i: usize| i32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let (image, flags) = (word(12), word(18));
+        if image != 0 {
+            if image < 0 || image > i32::from(u16::MAX) {
+                self.refuse("dl_glass", err::E_RESOURCE);
+                return err::E_RESOURCE;
+            }
+            if let Some(&(w, h)) = self.image_sizes.get(&image) {
+                if w != h || !w.is_power_of_two() || w > m3::MAX_IMAGE_SIDE {
+                    self.refuse("dl_glass", err::E_ARG);
+                    return err::E_ARG;
+                }
+            }
+        }
+        let valid = (0..12).all(|i| f(i).is_finite() && f(i).abs() <= m3::MAX_MAGNITUDE)
+            && (13..16).all(|i| (0.0..=m3::MAX_LIGHT_COLOUR).contains(&f(i)))
+            && (0.0..=1.0).contains(&f(16))
+            && (0.0..=1.0).contains(&f(17))
+            && (0..=m3::GLASS_KNOWN).contains(&flags);
+        if !valid {
+            self.refuse("dl_glass", err::E_ARG);
+            return err::E_ARG;
+        }
+        let mut args = [0u8; 76];
+        args.copy_from_slice(b);
+        self.op_count += 1;
+        self.ops.push(Op::Glass { model, args });
         err::OK
     }
 

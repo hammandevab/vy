@@ -214,6 +214,33 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Look(l) => OpInfo {
+                name: "LOOK",
+                bytes: vy_dl::LOOK_BYTES,
+                detail: format!(
+                    "exponering {:.2} glöd {:.2} från {:.2} dis {:.2}",
+                    l.exposure, l.bloom, l.bloom_from, l.haze
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Light(l) => OpInfo {
+                name: "LIGHT",
+                bytes: vy_dl::LIGHT_BYTES,
+                detail: format!(
+                    "vid {:.1},{:.1},{:.1} färg {:.1},{:.1},{:.1} räckvidd {:.1}",
+                    l.at[0], l.at[1], l.at[2], l.color[0], l.color[1], l.color[2], l.reach
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Glass(g) => OpInfo {
+                name: "GLASS",
+                bytes: vy_dl::GLASS_BYTES,
+                detail: format!(
+                    "modell {} bild {} täcker {:.2} flaggor {}",
+                    g.model, g.image, g.opacity, g.flags
+                ),
+                rect: None,
+            },
             vy_dl::Op::Image {
                 x,
                 y,
