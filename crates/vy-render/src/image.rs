@@ -328,9 +328,9 @@ pub struct ImageCache {
     pub models: crate::Models,
     /// Each image's smaller sizes for the 3D layer (SPEC-D.7.3), made the
     /// first time a mesh draws it and kept with it. They are not counted
-    /// in [`MAX_IMAGE_CACHE_BYTES`]: at most a quarter of the image's
-    /// decoded bytes (three bytes a texel, a third of its pixels), so a
-    /// page's images with all their smaller sizes stay under 1.25 times
+    /// in [`MAX_IMAGE_CACHE_BYTES`]: at most a third of the image's
+    /// decoded bytes (four bytes a texel, a third of its pixels), so a
+    /// page's images with all their smaller sizes stay under 1.34 times
     /// the limit.
     mips: Vec<std::sync::OnceLock<crate::scene3d::Mips>>,
 }

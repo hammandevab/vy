@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use vy_abi::m3;
-use vy_dl::{Mesh, Op, Scene};
+use vy_dl::{Light, Look, Mesh, Op, Scene};
 
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
@@ -31,11 +31,19 @@ const fn sample(i: usize) -> (f32, f32) {
 
 const SHADOW: usize = m3::SHADOW_MAP_SIDE as usize;
 
-/// The layer of a list, as SPEC-D.4.2, D.4.3 and D.6.1 allow one: its
-/// `SCENE` and the `MESH` right after it whose model and image the drawer
-/// has. `None` when the list has no `SCENE`, or one that is not first or
-/// not valid, or more `MESH`, triangles or vertices than allowed, or a `SCENE` or
-/// `MESH` anywhere after its 3D part (SPEC-D.6.3).
+/// What a `LOOK` costs a pixel of the window, for the glow and the curve
+/// (SPEC-9.3.3).
+pub const LOOK_UNITS_PER_PIXEL: u64 = 2;
+
+/// The layer of a list, as SPEC-D.4.2, D.4.3 and D.6.1 allow one, and
+/// SPEC-H.2.1 to H.2.6 in ABI 1.5: its `SCENE`, the `MESH` right after it,
+/// then its `LOOK`, its `LIGHT` and its `GLASS`, of which the `MESH` and
+/// `GLASS` whose model and image the drawer has are drawn, in the list's
+/// order. `None` when the list has no `SCENE`, or one that is not first or
+/// not valid, or a 3D part out of order, or more `MESH` and `GLASS`,
+/// triangles, vertices or `LIGHT` than allowed, or a `LOOK` or `LIGHT` with
+/// a value out of range, or an op of the 3D part anywhere after it
+/// (SPEC-D.6.3, SPEC-H.2.6).
 pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let Some(Op::Scene(scene)) = ops.first() else {
         return None;
@@ -43,27 +51,71 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     if !scene.is_valid() {
         return None;
     }
-    let count = ops[1..]
-        .iter()
-        .take_while(|op| matches!(op, Op::Mesh(_)))
-        .count();
-    if ops[1 + count..]
-        .iter()
-        .any(|op| matches!(op, Op::Scene(_) | Op::Mesh(_)))
-        || count > m3::MAX_MESHES as usize
+    let stage = |op: &Op| match op {
+        Op::Mesh(_) => Some(0),
+        Op::Look(_) => Some(1),
+        Op::Light(_) => Some(2),
+        Op::Glass(_) => Some(3),
+        _ => None,
+    };
+    let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
+    let part = &ops[1..1 + count];
+    let in_order = part
+        .windows(2)
+        .all(|w| stage(&w[0]) <= stage(&w[1]) && !matches!(w, [Op::Look(_), Op::Look(_)]));
+    let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
+    for op in part {
+        match op {
+            Op::Mesh(_) | Op::Glass(_) => models += 1,
+            Op::Look(l) => look = Some(*l),
+            Op::Light(l) => lights.push(*l),
+            _ => {}
+        }
+    }
+    if !in_order
+        || ops[1 + count..]
+            .iter()
+            .any(|op| matches!(op, Op::Scene(_)) || stage(op).is_some())
+        || models > m3::MAX_MESHES as usize
+        || lights.len() > m3::MAX_LIGHTS as usize
+        || look.is_some_and(|l: Look| !l.values_valid())
+        || lights.iter().any(|l| !l.values_valid())
     {
         return None;
     }
-    let mut meshes = Vec::with_capacity(count);
+    let mut meshes = Vec::with_capacity(models);
     let (mut triangles, mut vertices) = (0u64, 0u64);
     for (at, op) in ops.iter().enumerate().take(count + 1).skip(1) {
-        let Op::Mesh(mesh) = op else { unreachable!() };
+        // A GLASS is drawn as a MESH that does not cast and is blended
+        // (SPEC-H.3.2): its flags but `ADDITIVE` are a MESH's.
+        let (mesh, blend) = match op {
+            Op::Mesh(m) => (*m, None),
+            Op::Glass(g) => (
+                Mesh {
+                    model: g.model,
+                    matrix: g.matrix,
+                    image: g.image,
+                    tint: g.tint,
+                    gloss: g.gloss,
+                    flags: g.flags & (m3::UNLIT | m3::RECEIVES) as u8,
+                },
+                Some(Blend {
+                    opacity: g.opacity,
+                    additive: i32::from(g.flags) & m3::ADDITIVE != 0,
+                }),
+            ),
+            _ => continue,
+        };
         let Some(model) = images.models.get(mesh.model) else {
             continue;
         };
         triangles += model.triangles();
         vertices += model.positions.len() as u64;
-        if !mesh.values_valid() {
+        let valid = match op {
+            Op::Glass(g) => g.values_valid(),
+            _ => mesh.values_valid(),
+        };
+        if !valid {
             continue;
         }
         let image = match mesh.image {
@@ -84,6 +136,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             model,
             image,
             at,
+            blend,
         });
     }
     if triangles > m3::MAX_TRIANGLES || vertices > m3::MAX_LIST_VERTICES {
@@ -93,31 +146,50 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         scene,
         meshes,
         images,
+        look,
+        lights,
     })
 }
 
-/// A list's layer: its scene and the meshes that may be drawn.
+/// A list's layer: its scene, the meshes and glass that may be drawn, in
+/// the list's order, and in ABI 1.5 its look and its lights.
 pub struct Layer<'a> {
     pub(crate) scene: &'a Scene,
     pub(crate) meshes: Vec<Drawn<'a>>,
     /// Where the images' smaller sizes are kept.
     pub(crate) images: &'a ImageCache,
+    /// The layer is drawn in linear light (SPEC-H.3.3).
+    pub(crate) look: Option<Look>,
+    /// Its point lights (SPEC-H.3.1).
+    pub(crate) lights: Vec<Light>,
 }
 
-/// A `MESH` the drawer has the model and image of (SPEC-D.6.3).
+/// How a `GLASS` is laid over what is behind it (SPEC-H.3.2).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Blend {
+    pub(crate) opacity: f32,
+    pub(crate) additive: bool,
+}
+
+/// A `MESH` or `GLASS` the drawer has the model and image of (SPEC-D.6.3,
+/// SPEC-H.2.6). A `GLASS` is held as the `MESH` it would be, with how it is
+/// blended.
 pub(crate) struct Drawn<'a> {
-    pub(crate) mesh: &'a Mesh,
+    pub(crate) mesh: Mesh,
     pub(crate) model: &'a Arc<Model>,
     pub(crate) image: Option<&'a RgbaImage>,
     /// Its index in the list.
     at: usize,
+    /// `None` for a `MESH`.
+    pub(crate) blend: Option<Blend>,
 }
 
 impl Drawn<'_> {
-    /// It is drawn into the shadow map (SPEC-D.7.5).
+    /// It is drawn into the shadow map (SPEC-D.7.5); a `GLASS` never is
+    /// (SPEC-H.3.2).
     pub(crate) fn casts(&self) -> bool {
         let f = i32::from(self.mesh.flags);
-        f & m3::UNLIT == 0 && f & m3::CASTS != 0
+        self.blend.is_none() && f & m3::UNLIT == 0 && f & m3::CASTS != 0
     }
 
     /// It looks the shadow map up.
@@ -210,10 +282,11 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         .clamp(1, 8);
     // A few meshes are counted on this thread alone.
     let triangles: usize = meshes.iter().map(|d| d.model.indices.len() / 3).sum();
+    let lights = layer.lights.len() as u64;
     if threads == 1 || triangles < 50_000 {
         let mut scratch = Scratch::default();
         for (u, d) in units.iter_mut().zip(meshes) {
-            *u = mesh_units(d, sc, &sun, scale, w, h, &mut scratch);
+            *u = mesh_units(d, sc, &sun, scale, w, h, lights, &mut scratch);
         }
     } else {
         // Chunks of about the same number of triangles each.
@@ -238,13 +311,19 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
                 s.spawn(move || {
                     let mut scratch = Scratch::default();
                     for (u, d) in part.iter_mut().zip(chunk) {
-                        *u = mesh_units(d, sc, sun, scale, w, h, &mut scratch);
+                        *u = mesh_units(d, sc, sun, scale, w, h, lights, &mut scratch);
                     }
                 });
             }
         });
     }
+    // The `SCENE`, and with it its `LOOK`, with two units a pixel of the
+    // window, and its `LIGHT` (SPEC-H.2.7).
     let mut used = OP_UNITS;
+    if layer.look.is_some() {
+        used = used.saturating_add(OP_UNITS + LOOK_UNITS_PER_PIXEL * (w * h) as u64);
+    }
+    used = used.saturating_add(OP_UNITS * lights);
     for (k, (d, &u)) in meshes.iter().zip(&units).enumerate() {
         if used.saturating_add(u) > budget {
             return Charge {
@@ -327,6 +406,7 @@ fn boxes_units(a: [u32; 4], b: [u32; 4], c: [u32; 4]) -> u64 {
 /// triangle whose three vertices need no clipping takes the box round
 /// those boxes, which is what [`tri_units`] gives it, and one that does is
 /// clipped as [`tri_units`] clips it.
+#[allow(clippy::too_many_arguments)]
 fn mesh_units(
     d: &Drawn,
     sc: &Scene,
@@ -334,9 +414,20 @@ fn mesh_units(
     scale: f32,
     w: usize,
     h: usize,
+    lights: u64,
     s: &mut Scratch,
 ) -> u64 {
     let mut units = OP_UNITS;
+    // With `n` lights a polygon of a lit mesh costs (4 + n) / 4 of its
+    // box (SPEC-9.3.3).
+    let lit = i32::from(d.mesh.flags) & m3::UNLIT == 0 && lights > 0;
+    let window = |u: u64| {
+        if lit {
+            u.saturating_mul(4 + lights) / 4
+        } else {
+            u
+        }
+    };
     let casts = d.casts();
     let (positions, m) = (&d.model.positions, &d.mesh.matrix);
     s.win.clear();
@@ -363,7 +454,7 @@ fn mesh_units(
     for t in d.model.indices.chunks_exact(3) {
         let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
         let (pa, pb, pc) = (s.win[a], s.win[b], s.win[c]);
-        units = units.saturating_add(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
+        units = units.saturating_add(window(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
             boxes_units(pa, pb, pc)
         } else {
             tri_units(
@@ -374,7 +465,7 @@ fn mesh_units(
                 w,
                 h,
             )
-        });
+        }));
         if casts {
             let (pa, pb, pc) = (s.map[a], s.map[b], s.map[c]);
             units = units.saturating_add(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
@@ -394,21 +485,22 @@ fn mesh_units(
     units
 }
 
-/// An image's smaller sizes (SPEC-D.7.3), RGB, each side a power of two
+/// An image's smaller sizes (SPEC-D.7.3), RGBA, each side a power of two
 /// down to 1. The image itself is level 0 and is not copied, so that they
-/// add a quarter of its bytes to the image cache (granskning 0037, fynd 3).
+/// add a third of its bytes to the image cache (granskning 0037, fynd 3).
+/// The alpha is made as the colour is: a `GLASS` reads it (SPEC-H.3.2).
 pub(crate) struct Mips {
     /// Levels 1 and down: side and texels.
-    pub(crate) smaller: Vec<(usize, Vec<[u8; 3]>)>,
+    pub(crate) smaller: Vec<(usize, Vec<[u8; 4]>)>,
 }
 
 impl Mips {
     pub(crate) fn new(img: &RgbaImage) -> Self {
-        let mut smaller: Vec<(usize, Vec<[u8; 3]>)> = Vec::new();
+        let mut smaller: Vec<(usize, Vec<[u8; 4]>)> = Vec::new();
         let mut s = img.width as usize;
         while s > 1 {
             let h = s / 2;
-            let mut next = vec![[0u8; 3]; h * h];
+            let mut next = vec![[0u8; 4]; h * h];
             {
                 // The size above: the image itself first.
                 let at = |yy: usize, xx: usize, c: usize| -> u16 {
@@ -436,6 +528,21 @@ impl Mips {
     }
 }
 
+/// A byte of sRGB as linear light (SPEC-H.3.3).
+pub(crate) fn srgb_to_linear(b: u8) -> f32 {
+    static TABLE: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        core::array::from_fn(|i| {
+            let x = i as f64 / 255.0;
+            (if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }) as f32
+        })
+    })[usize::from(b)]
+}
+
 /// An image with its smaller sizes, as the 3D layer samples it.
 #[derive(Clone, Copy)]
 pub(crate) struct Texels<'a> {
@@ -457,18 +564,26 @@ impl Texels<'_> {
         }
     }
 
-    /// Texel `i` of size `level`, row by row.
-    fn texel(&self, level: usize, i: usize) -> [u8; 3] {
+    /// Texel `i` of size `level`, row by row, with its alpha.
+    fn texel(&self, level: usize, i: usize) -> [u8; 4] {
         match level {
             0 => {
-                let p = &self.base.data[i * 4..i * 4 + 3];
-                [p[0], p[1], p[2]]
+                let p = &self.base.data[i * 4..i * 4 + 4];
+                [p[0], p[1], p[2], p[3]]
             }
             l => self.mips.smaller[l - 1].1[i],
         }
     }
 
-    fn bilinear(&self, level: usize, u: f32, v: f32) -> [f32; 3] {
+    /// The four texels round `(u, v)` in size `level`, each as `get`
+    /// makes it, and the weights between them.
+    fn quad<T>(
+        &self,
+        level: usize,
+        u: f32,
+        v: f32,
+        get: impl Fn([u8; 4]) -> T,
+    ) -> ([T; 4], f32, f32) {
         let side = self.side(level);
         let n = side as i64;
         let (x, y) = (u * side as f32 - 0.5, v * side as f32 - 0.5);
@@ -478,15 +593,24 @@ impl Texels<'_> {
         // overflow (review 0034, finding 8).
         let (x0, y0) = ((fx as i64).rem_euclid(n), (fy as i64).rem_euclid(n));
         let at = |xx: i64, yy: i64| {
-            let t = self.texel(level, (yy.rem_euclid(n) * n + xx.rem_euclid(n)) as usize);
-            [f32::from(t[0]), f32::from(t[1]), f32::from(t[2])]
+            get(self.texel(level, (yy.rem_euclid(n) * n + xx.rem_euclid(n)) as usize))
         };
-        let (a, b, c, d) = (
-            at(x0, y0),
-            at(x0 + 1, y0),
-            at(x0, y0 + 1),
-            at(x0 + 1, y0 + 1),
-        );
+        (
+            [
+                at(x0, y0),
+                at(x0 + 1, y0),
+                at(x0, y0 + 1),
+                at(x0 + 1, y0 + 1),
+            ],
+            ax,
+            ay,
+        )
+    }
+
+    fn bilinear(&self, level: usize, u: f32, v: f32) -> [f32; 3] {
+        let ([a, b, c, d], ax, ay) = self.quad(level, u, v, |t| {
+            [f32::from(t[0]), f32::from(t[1]), f32::from(t[2])]
+        });
         core::array::from_fn(|i| {
             let top = a[i] + (b[i] - a[i]) * ax;
             let bottom = c[i] + (d[i] - c[i]) * ax;
@@ -494,22 +618,62 @@ impl Texels<'_> {
         })
     }
 
+    /// The colour and alpha, the colour as linear light when `linear`
+    /// (SPEC-H.3.2, SPEC-H.3.3): each texel's bytes made numbers first, then
+    /// weighed. Without `linear` the colour is [`Texels::bilinear`]'s.
+    fn bilinear4(&self, level: usize, u: f32, v: f32, linear: bool) -> [f32; 4] {
+        let ([a, b, c, d], ax, ay) = self.quad(level, u, v, |t| {
+            if linear {
+                [
+                    srgb_to_linear(t[0]),
+                    srgb_to_linear(t[1]),
+                    srgb_to_linear(t[2]),
+                    f32::from(t[3]) / 255.0,
+                ]
+            } else {
+                [
+                    f32::from(t[0]),
+                    f32::from(t[1]),
+                    f32::from(t[2]),
+                    f32::from(t[3]),
+                ]
+            }
+        });
+        core::array::from_fn(|i| {
+            let top = a[i] + (b[i] - a[i]) * ax;
+            let bottom = c[i] + (d[i] - c[i]) * ax;
+            let v = top + (bottom - top) * ay;
+            if linear {
+                v
+            } else {
+                v / 255.0
+            }
+        })
+    }
+
     /// Trilinear, repeated, at level of detail `lambda` (SPEC-D.7.3).
     fn sample(&self, u: f32, v: f32, lambda: f32) -> [f32; 3] {
+        self.trilinear(lambda, |l| self.bilinear(l, u, v))
+    }
+
+    /// [`Texels::sample`] with the alpha, linear or not (SPEC-H.3.2,
+    /// SPEC-H.3.3).
+    fn sample4(&self, u: f32, v: f32, lambda: f32, linear: bool) -> [f32; 4] {
+        self.trilinear(lambda, |l| self.bilinear4(l, u, v, linear))
+    }
+
+    fn trilinear<const N: usize>(&self, lambda: f32, at: impl Fn(usize) -> [f32; N]) -> [f32; N] {
         let top = (self.levels() - 1) as f32;
         if lambda <= 0.0 || !lambda.is_finite() && lambda < 0.0 {
-            return self.bilinear(0, u, v);
+            return at(0);
         }
         let lambda = lambda.min(top);
         let d1 = lambda.floor();
         if d1 >= top {
-            return self.bilinear(top as usize, u, v);
+            return at(top as usize);
         }
         let t = lambda - d1;
-        let (a, b) = (
-            self.bilinear(d1 as usize, u, v),
-            self.bilinear(d1 as usize + 1, u, v),
-        );
+        let (a, b) = (at(d1 as usize), at(d1 as usize + 1));
         core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
     }
 }
@@ -874,18 +1038,23 @@ impl Plane {
     }
 }
 
-/// Draws the first `meshes` meshes of a list's layer, those that fit in
-/// the budget ([`charge`]), into `w` x `h` physical pixels at scale
+/// Draws the first `meshes` meshes and glass of a list's layer, those that
+/// fit in the budget ([`charge`]), into `w` x `h` physical pixels at scale
 /// `scale`: opaque RGBA, the canvas the list's other ops are drawn on.
-/// Nothing but the canvas is made when no mesh is drawn, and no shadow
-/// map when none casts or none receives a shadow, which would change
-/// nothing.
+/// Nothing but the canvas is made when nothing is drawn in a layer without
+/// a `LOOK`, and no shadow map when none casts or none receives a shadow,
+/// which would change nothing.
+///
+/// Without a `LOOK` a sample's colour is kept in 8 bits (SPEC-D.7.2); with
+/// one it is kept as a number, and the pixels get the glow and the curve
+/// after (SPEC-H.3.3 to SPEC-H.3.5).
 pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8> {
     let (w, h) = (w as usize, h as usize);
     let sc = layer.scene;
+    let look = layer.look;
     let clear = sc.clear.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     let drawn = &layer.meshes[..meshes.min(layer.meshes.len())];
-    if drawn.is_empty() {
+    if drawn.is_empty() && look.is_none() {
         let mut out = vec![255u8; w * h * 4];
         for o in out.chunks_exact_mut(4) {
             o[..3].copy_from_slice(&clear);
@@ -894,10 +1063,15 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     }
     // The samples' colours and depths, in buffers kept between frames:
     // fresh ones of a 4K window cost more than drawing a small scene
-    // (granskning 0035, fynd 5).
+    // (granskning 0035, fynd 5). In linear light the colours are numbers.
     let (mut colour, mut depth) = SAMPLE_BUFFERS.with(|b| std::mem::take(&mut *b.borrow_mut()));
+    let mut light: Vec<[f32; 3]> = Vec::new();
     colour.clear();
-    colour.resize(w * h * 4, clear);
+    if look.is_some() {
+        light.resize(w * h * 4, sc.clear);
+    } else {
+        colour.resize(w * h * 4, clear);
+    }
     depth.clear();
     depth.resize(w * h * 4, f32::INFINITY);
     let sun = Sun::new(sc);
@@ -911,6 +1085,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let zb = -2.0 * far * near / (far - near);
     let offset = shadow_offset(sc.shadow_radius);
     let margin = SHADOW_MARGIN;
+    let linear = look.is_some();
     for d in drawn {
         let (mesh, model) = (d.mesh, d.model);
         // The image's smaller sizes, made the first time it is drawn and
@@ -920,6 +1095,15 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         let unlit = flags & m3::UNLIT != 0;
         let receives = flags & m3::RECEIVES != 0;
         let nm = normal_matrix(&mesh.matrix);
+        // A vertex's colour as a number: its bytes, or in linear light
+        // the light they say in sRGB (SPEC-H.3.3).
+        let byte = |c: u8| {
+            if linear {
+                srgb_to_linear(c)
+            } else {
+                f32::from(c) / 255.0
+            }
+        };
         let verts: Vec<Vtx> = (0..model.positions.len())
             .map(|i| {
                 let world = apply(&mesh.matrix, model.positions[i]);
@@ -931,7 +1115,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                         nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]
                     }),
                     uv: model.uvs[i],
-                    color: model.colors[i].map(|c| f32::from(c) / 255.0),
+                    color: model.colors[i].map(byte),
                 }
             })
             .collect();
@@ -990,6 +1174,9 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                         let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
                         let iw = wp.at(cx, cy);
                         let get = |p: &Plane| p.at(cx, cy) / iw;
+                        // The colour and, for a GLASS, the image's alpha
+                        // (SPEC-H.3.2).
+                        let mut alpha = 1.0f32;
                         let base_rgb = {
                             let c: [f32; 3] = core::array::from_fn(|i| get(&color[i]));
                             let t = match tex {
@@ -997,18 +1184,24 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                     let (u, vv) = (get(&uv[0]), get(&uv[1]));
                                     // d(a/w ÷ 1/w): the derivative of a
                                     // perspective interpolant at the centre.
-                                    let d = |p: &Plane, dx: bool| {
+                                    let deriv = |p: &Plane, dx: bool| {
                                         let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
                                         (pa * iw - p.at(cx, cy) * wa) / (iw * iw)
                                     };
                                     let (dudx, dvdx) =
-                                        (d(&uv[0], true) * side, d(&uv[1], true) * side);
+                                        (deriv(&uv[0], true) * side, deriv(&uv[1], true) * side);
                                     let (dudy, dvdy) =
-                                        (d(&uv[0], false) * side, d(&uv[1], false) * side);
+                                        (deriv(&uv[0], false) * side, deriv(&uv[1], false) * side);
                                     let rho = (dudx * dudx + dvdx * dvdx)
                                         .sqrt()
                                         .max((dudy * dudy + dvdy * dvdy).sqrt());
-                                    m.sample(u, vv, rho.log2())
+                                    if d.blend.is_none() && !linear {
+                                        m.sample(u, vv, rho.log2())
+                                    } else {
+                                        let s = m.sample4(u, vv, rho.log2(), linear);
+                                        alpha = s[3];
+                                        [s[0], s[1], s[2]]
+                                    }
                                 }
                                 None => [1.0; 3],
                             };
@@ -1019,15 +1212,15 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             ]
                         };
                         let pos: [f32; 3] = core::array::from_fn(|i| get(&world[i]));
+                        let vdir = norm3([
+                            eye_world[0] - pos[0],
+                            eye_world[1] - pos[1],
+                            eye_world[2] - pos[2],
+                        ]);
                         let mut c = if unlit {
                             base_rgb
                         } else {
                             let n = norm3(core::array::from_fn(|i| get(&normal[i])));
-                            let vdir = norm3([
-                                eye_world[0] - pos[0],
-                                eye_world[1] - pos[1],
-                                eye_world[2] - pos[2],
-                            ]);
                             let hv = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
                             let nl = dot3(n, l);
                             let s = if nl > 0.0 {
@@ -1053,33 +1246,97 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                         + sc.ground[i] * down
                                         + sc.sun[i] * nl.max(0.0) * s)
                             });
+                            let exponent = m3::GLOSS_EXPONENT.0 + m3::GLOSS_EXPONENT.1 * mesh.gloss;
                             if nl > 0.0 {
-                                let spec = mesh.gloss
-                                    * dot3(n, hv).max(0.0).powf(
-                                        m3::GLOSS_EXPONENT.0 + m3::GLOSS_EXPONENT.1 * mesh.gloss,
-                                    )
-                                    * s;
+                                let spec = mesh.gloss * dot3(n, hv).max(0.0).powf(exponent) * s;
                                 for (ci, sun) in c.iter_mut().zip(sc.sun) {
                                     *ci += sun * spec;
                                 }
                             }
+                            // The point lights (SPEC-H.3.1).
+                            for li in &layer.lights {
+                                lit_by(&mut c, li, pos, n, vdir, base_rgb, mesh.gloss, exponent);
+                            }
+                            // The sky in what shines (SPEC-H.3.3).
+                            if linear {
+                                let nv = dot3(n, vdir);
+                                let r: [f32; 3] =
+                                    core::array::from_fn(|i| 2.0 * nv * n[i] - vdir[i]);
+                                let f = 0.04 + 0.96 * (1.0 - nv.max(0.0)).powi(5);
+                                for (i, ci) in c.iter_mut().enumerate() {
+                                    *ci += mesh.gloss
+                                        * f
+                                        * (sc.sky[i] * (0.5 + 0.5 * r[1])
+                                            + sc.ground[i] * (0.5 - 0.5 * r[1]));
+                                }
+                            }
                             c
                         };
-                        let d = get(&ez);
-                        let t = ((d - sc.fog_start) / (sc.fog_full - sc.fog_start)).clamp(0.0, 1.0)
+                        let dz = get(&ez);
+                        let t = ((dz - sc.fog_start) / (sc.fog_full - sc.fog_start))
+                            .clamp(0.0, 1.0)
                             * sc.fog_most;
-                        for (ci, fog) in c.iter_mut().zip(sc.fog) {
-                            *ci += (fog - *ci) * t;
+                        // The fog shines towards the sun (SPEC-H.3.3).
+                        let fog: [f32; 3] = match look {
+                            Some(lk) => {
+                                let towards = (-dot3(vdir, l)).max(0.0).powi(8) * lk.haze;
+                                core::array::from_fn(|i| sc.fog[i] + sc.sun[i] * towards)
+                            }
+                            None => sc.fog,
+                        };
+                        let additive = d.blend.is_some_and(|b| b.additive);
+                        if !additive {
+                            for (ci, fog) in c.iter_mut().zip(fog) {
+                                *ci += (fog - *ci) * t;
+                            }
                         }
-                        let out = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-                        for s in 0..4 {
-                            if wins[s] {
-                                // The depth again: `wins` was decided before
-                                // shading, and nothing else wrote in between.
-                                let (ox, oy) = SAMPLES[s];
-                                depth[base + s] =
-                                    zp.at(x as f64 + f64::from(ox), y as f64 + f64::from(oy));
-                                colour[base + s] = out;
+                        match d.blend {
+                            None => {
+                                let store = |s: usize, colour: &mut Vec<[u8; 3]>, light: &mut Vec<[f32; 3]>| {
+                                    if linear {
+                                        light[base + s] = c.map(|v| v.max(0.0));
+                                    } else {
+                                        colour[base + s] =
+                                            c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                                    }
+                                };
+                                for s in 0..4 {
+                                    if wins[s] {
+                                        // The depth again: `wins` was decided
+                                        // before shading, and nothing else
+                                        // wrote in between.
+                                        let (ox, oy) = SAMPLES[s];
+                                        depth[base + s] = zp
+                                            .at(x as f64 + f64::from(ox), y as f64 + f64::from(oy));
+                                        store(s, &mut colour, &mut light);
+                                    }
+                                }
+                            }
+                            Some(b) => {
+                                // SPEC-H.3.2: laid over the sample, its
+                                // depth left as it is.
+                                let a = b.opacity * alpha;
+                                let over = |k: [f32; 3]| -> [f32; 3] {
+                                    core::array::from_fn(|i| {
+                                        if additive {
+                                            k[i] + c[i].max(0.0) * a * (1.0 - t)
+                                        } else {
+                                            c[i].max(0.0) * a + k[i] * (1.0 - a)
+                                        }
+                                    })
+                                };
+                                for s in 0..4 {
+                                    if !wins[s] {
+                                        continue;
+                                    }
+                                    if linear {
+                                        light[base + s] = over(light[base + s]).map(|v| v.max(0.0));
+                                    } else {
+                                        let k = colour[base + s].map(|v| f32::from(v) / 255.0);
+                                        colour[base + s] = over(k)
+                                            .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                                    }
+                                }
                             }
                         }
                     }
@@ -1088,16 +1345,173 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         }
     }
     let mut out = vec![255u8; w * h * 4];
-    for (px, o) in out.chunks_exact_mut(4).enumerate() {
-        for c in 0..3 {
-            let sum: u16 = (0..4).map(|s| u16::from(colour[px * 4 + s][c])).sum();
-            o[c] = ((sum + 2) / 4) as u8;
+    match look {
+        None => {
+            for (px, o) in out.chunks_exact_mut(4).enumerate() {
+                for c in 0..3 {
+                    let sum: u16 = (0..4).map(|s| u16::from(colour[px * 4 + s][c])).sum();
+                    o[c] = ((sum + 2) / 4) as u8;
+                }
+            }
+        }
+        Some(lk) => {
+            // SPEC-H.3.3: the pixel is the exposure times the mean of its
+            // samples; then the glow and the curve.
+            let pixels: Vec<[f32; 3]> = (0..w * h)
+                .map(|px| {
+                    core::array::from_fn(|c| {
+                        let sum: f32 = (0..4).map(|s| light[px * 4 + s][c]).sum();
+                        lk.exposure * sum / 4.0
+                    })
+                })
+                .collect();
+            let glow = (lk.bloom > 0.0).then(|| bloom(&pixels, w, h, lk.bloom_from));
+            for (px, o) in out.chunks_exact_mut(4).enumerate() {
+                for c in 0..3 {
+                    let q = match &glow {
+                        Some(g) => pixels[px][c] + lk.bloom * g[px][c],
+                        None => pixels[px][c],
+                    };
+                    o[c] = tone(q);
+                }
+            }
         }
     }
     if w * h <= KEEP_SAMPLES_UP_TO {
         SAMPLE_BUFFERS.with(|b| *b.borrow_mut() = (colour, depth));
     }
     out
+}
+
+/// What point light `li` adds to colour `c` at `pos` with normal `n`,
+/// `vdir` towards the eye, `base` the colour lit and `gloss` and
+/// `exponent` the highlight's (SPEC-H.3.1).
+#[allow(clippy::too_many_arguments)]
+fn lit_by(
+    c: &mut [f32; 3],
+    li: &Light,
+    pos: [f32; 3],
+    n: [f32; 3],
+    vdir: [f32; 3],
+    base: [f32; 3],
+    gloss: f32,
+    exponent: f32,
+) {
+    let to = [li.at[0] - pos[0], li.at[1] - pos[1], li.at[2] - pos[2]];
+    let d = dot3(to, to).sqrt();
+    let near = (1.0 - (d / li.reach).powi(4)).max(0.0);
+    let weight = near * near / (1.0 + d * d);
+    if weight <= 0.0 {
+        return;
+    }
+    let l = norm3(to);
+    let nl = dot3(n, l);
+    if nl <= 0.0 {
+        return;
+    }
+    let h = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
+    let spec = gloss * dot3(n, h).max(0.0).powf(exponent);
+    for i in 0..3 {
+        c[i] += li.color[i] * weight * (base[i] * nl + spec);
+    }
+}
+
+/// The glow of `pixels` (SPEC-H.3.4): the light above `from`, made five
+/// times smaller, each size blurred, and their mean read back at every
+/// pixel.
+pub(crate) fn bloom(pixels: &[[f32; 3]], w: usize, h: usize, from: f32) -> Vec<[f32; 3]> {
+    let mut level: Vec<[f32; 3]> = pixels
+        .iter()
+        .map(|p| p.map(|v| (v - from).max(0.0)))
+        .collect();
+    let (mut lw, mut lh) = (w, h);
+    let mut sizes: Vec<(Vec<[f32; 3]>, usize, usize)> = Vec::new();
+    for _ in 0..m3::BLOOM_LEVELS {
+        let (nw, nh) = (lw.div_ceil(2), lh.div_ceil(2));
+        let at = |x: usize, y: usize| level[y.min(lh - 1) * lw + x.min(lw - 1)];
+        let smaller: Vec<[f32; 3]> = (0..nw * nh)
+            .map(|i| {
+                let (x, y) = (i % nw, i / nw);
+                let (a, b, c, d) = (
+                    at(2 * x, 2 * y),
+                    at(2 * x + 1, 2 * y),
+                    at(2 * x, 2 * y + 1),
+                    at(2 * x + 1, 2 * y + 1),
+                );
+                core::array::from_fn(|k| (a[k] + b[k] + c[k] + d[k]) / 4.0)
+            })
+            .collect();
+        level = smaller;
+        lw = nw;
+        lh = nh;
+        sizes.push((blur(&level, lw, lh), lw, lh));
+    }
+    let mut out = vec![[0.0f32; 3]; w * h];
+    for (k, (img, lw, lh)) in sizes.iter().enumerate() {
+        let scale = (1u32 << (k + 1)) as f32;
+        for y in 0..h {
+            let fy = ((y as f32 + 0.5) / scale - 0.5).clamp(0.0, (*lh - 1) as f32);
+            let y0 = fy.floor() as usize;
+            let (y1, ay) = ((y0 + 1).min(lh - 1), fy - y0 as f32);
+            for x in 0..w {
+                let fx = ((x as f32 + 0.5) / scale - 0.5).clamp(0.0, (*lw - 1) as f32);
+                let x0 = fx.floor() as usize;
+                let (x1, ax) = ((x0 + 1).min(lw - 1), fx - x0 as f32);
+                let p = |xx: usize, yy: usize| img[yy * lw + xx];
+                let (a, b, c, d) = (p(x0, y0), p(x1, y0), p(x0, y1), p(x1, y1));
+                let o = &mut out[y * w + x];
+                for i in 0..3 {
+                    let top = a[i] + (b[i] - a[i]) * ax;
+                    let bottom = c[i] + (d[i] - c[i]) * ax;
+                    o[i] += (top + (bottom - top) * ay) / m3::BLOOM_LEVELS as f32;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// One size of the glow blurred with (1, 4, 6, 4, 1) / 16 along its rows
+/// and then its columns, an index outside replaced by the nearest
+/// (SPEC-H.3.4).
+fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
+    let taps = m3::BLOOM_TAPS.map(|t| t as f32 / 16.0);
+    let pass = |src: &[[f32; 3]], along_x: bool| -> Vec<[f32; 3]> {
+        (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w) as i64, (i / w) as i64);
+                let mut o = [0.0f32; 3];
+                for (k, t) in taps.iter().enumerate() {
+                    let off = k as i64 - 2;
+                    let (xx, yy) = if along_x {
+                        ((x + off).clamp(0, w as i64 - 1), y)
+                    } else {
+                        (x, (y + off).clamp(0, h as i64 - 1))
+                    };
+                    let p = src[(yy as usize) * w + xx as usize];
+                    for c in 0..3 {
+                        o[c] += p[c] * t;
+                    }
+                }
+                o
+            })
+            .collect()
+    };
+    let rows = pass(img, true);
+    pass(&rows, false)
+}
+
+/// The curve (SPEC-H.3.5): a channel of linear light to its 8-bit sRGB
+/// byte.
+pub(crate) fn tone(x: f32) -> u8 {
+    let x = x.max(0.0);
+    let y = (x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0);
+    let s = if y <= 0.003_130_8 {
+        12.92 * y
+    } else {
+        1.055 * y.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8
 }
 
 /// The largest window, in pixels, whose sample buffers [`draw`] keeps for
@@ -1404,7 +1818,8 @@ mod tests {
         };
         assert_eq!(mips.levels(), 2);
         // (0+1+2+3+2)/4 = 2, (10+11+12+12+2)/4 = 11, (255·3+254+2)/4 = 255.
-        assert_eq!(smaller.smaller, vec![(1, vec![[2, 11, 255]])]);
+        // The alpha is made the same way: (255·4 + 2)/4 = 255.
+        assert_eq!(smaller.smaller, vec![(1, vec![[2, 11, 255, 255]])]);
         // Magnified, level 0; minified past the last level, the last.
         assert_eq!(mips.sample(0.25, 0.25, -1.0), [0.0, 10.0 / 255.0, 1.0]);
         assert_eq!(mips.sample(0.5, 0.5, 5.0), [2.0 / 255.0, 11.0 / 255.0, 1.0]);
@@ -2509,10 +2924,11 @@ mod tests {
         let m = mesh(1, m3::CASTS);
         let written = |model: &Arc<Model>| {
             let d = Drawn {
-                mesh: &m,
+                mesh: m,
                 model,
                 image: None,
                 at: 1,
+                blend: None,
             };
             let map = ShadowMap::draw(&[d], &sun);
             let lit: Vec<usize> = (0..map.depth.len())
@@ -2713,5 +3129,510 @@ mod tests {
                 .unwrap();
             assert_eq!(renderer.info().layer, crate::LayerFate::None);
         }
+    }
+
+    // ---- ABI 1.5: light, glass and the layer in linear light ----
+
+    fn glass(model: u32, opacity: f32, flags: i32) -> vy_dl::Glass {
+        vy_dl::Glass {
+            model,
+            matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            image: 0,
+            tint: [1.0; 3],
+            gloss: 0.0,
+            opacity,
+            flags: flags as u8,
+        }
+    }
+
+    fn no_look() -> Look {
+        Look {
+            exposure: 1.0,
+            bloom: 0.0,
+            bloom_from: 1.0,
+            haze: 0.0,
+        }
+    }
+
+    /// The reference's picture of `scene` with `models`: `meshes`, then
+    /// `look`, `lights` and `glass`, in a 32 x 32 window.
+    fn draw_h(
+        scene: &Scene,
+        models: Vec<Model>,
+        meshes: &[Mesh],
+        look: Option<Look>,
+        lights: &[Light],
+        glass: &[vy_dl::Glass],
+    ) -> RgbaImage {
+        let mut images = ImageCache::empty(0);
+        for m in models {
+            images.models.add(m).unwrap();
+        }
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(scene).unwrap();
+        for m in meshes {
+            dl.mesh(m, 2, 4).unwrap();
+        }
+        if let Some(l) = look {
+            dl.look(&l).unwrap();
+        }
+        for l in lights {
+            dl.light(l).unwrap();
+        }
+        for g in glass {
+            dl.glass(g, 2, 4).unwrap();
+        }
+        dl.end().unwrap();
+        crate::raster::render(dl.bytes(), 32, 32, 1.0, &mut TextEngine::new(), &images)
+            .unwrap()
+            .image
+    }
+
+    fn dark() -> Scene {
+        let mut sc = scene();
+        sc.sun = [0.0; 3];
+        sc.sky = [0.0; 3];
+        sc.ground = [0.0; 3];
+        sc
+    }
+
+    /// SPEC-H.3.1: in the dark, a white wall is lit by a light before it,
+    /// `color · w · max(0, n·l)` with `w = max(0, 1 − (d / reach)^4)^2 /
+    /// (1 + d^2)`: at the middle about 0.49 of white; it fades towards the
+    /// edges, nothing reaches past `reach`, and an unlit wall is not lit.
+    #[test]
+    fn spec_h_3_1_a_light_lights_what_is_near_it() {
+        let li = Light {
+            at: [0.0, 0.0, 4.0],
+            color: [1.0, 1.0, 1.0],
+            reach: 3.0,
+        };
+        let lit = draw_h(
+            &dark(),
+            vec![wall(5.0, [255; 3])],
+            &[mesh(1, 0)],
+            None,
+            &[li],
+            &[],
+        );
+        let centre = lit.pixel(16, 16).unwrap()[0];
+        // d is a little over 1 in the pixel's middle: w just under 0.488.
+        assert!((122..=125).contains(&centre), "{centre}");
+        assert!(lit.pixel(1, 1).unwrap()[0] < centre);
+        let far = Light { reach: 0.9, ..li };
+        let none = draw_h(
+            &dark(),
+            vec![wall(5.0, [255; 3])],
+            &[mesh(1, 0)],
+            None,
+            &[far],
+            &[],
+        );
+        assert_eq!(none.pixel(16, 16), Some([0, 0, 0, 255]));
+        let unlit = draw_h(
+            &dark(),
+            vec![wall(5.0, [100; 3])],
+            &[mesh(1, m3::UNLIT)],
+            None,
+            &[li],
+            &[],
+        );
+        assert_eq!(unlit.pixel(16, 16), Some([100, 100, 100, 255]));
+        // Behind the wall it lights nothing of the side the eye sees.
+        let behind = Light {
+            at: [0.0, 0.0, 6.0],
+            ..li
+        };
+        let back = draw_h(
+            &dark(),
+            vec![wall(5.0, [255; 3])],
+            &[mesh(1, 0)],
+            None,
+            &[behind],
+            &[],
+        );
+        assert_eq!(back.pixel(16, 16), Some([0, 0, 0, 255]));
+    }
+
+    /// SPEC-H.3.1: a light's weight is never more than 1, and a light at
+    /// the point adds nothing (its direction has no length).
+    #[test]
+    fn spec_h_3_1_a_light_s_weight_is_at_most_one() {
+        let li = Light {
+            at: [0.0, 0.0, 0.0],
+            color: [64.0; 3],
+            reach: 1_048_576.0,
+        };
+        let mut c = [0.0f32; 3];
+        lit_by(
+            &mut c,
+            &li,
+            [0.0; 3],
+            [0.0, 0.0, -1.0],
+            [0.0, 0.0, -1.0],
+            [1.0; 3],
+            1.0,
+            128.0,
+        );
+        assert_eq!(c, [0.0; 3]);
+        for k in 0..2000 {
+            let d = k as f32 * 0.01 + 1e-6;
+            let mut c = [0.0f32; 3];
+            let li = Light {
+                at: [0.0, 0.0, -d],
+                color: [1.0; 3],
+                reach: 5.0,
+            };
+            lit_by(
+                &mut c,
+                &li,
+                [0.0; 3],
+                [0.0, 0.0, -1.0],
+                [0.0, 0.0, -1.0],
+                [1.0; 3],
+                0.0,
+                8.0,
+            );
+            assert!(c[0] <= 1.0 && c[0] >= 0.0, "{d}: {c:?}");
+            if d >= 5.0 {
+                assert_eq!(c[0], 0.0, "{d}");
+            }
+        }
+    }
+
+    /// SPEC-H.3.2: glass is laid over what is behind it: half of white
+    /// over red, light added over red, nothing over what is nearer than it,
+    /// and two panes each over the other, since glass leaves the depth.
+    #[test]
+    fn spec_h_3_2_glass_lies_over_what_is_behind_it() {
+        let red = || wall(5.0, [255, 0, 0]);
+        let pane = |z: f32, rgb: [u8; 3]| wall(z, rgb);
+        let half = draw_h(
+            &dark(),
+            vec![red(), pane(3.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            None,
+            &[],
+            &[glass(2, 0.5, m3::UNLIT)],
+        );
+        assert_eq!(half.pixel(16, 16), Some([255, 128, 128, 255]));
+        let added = draw_h(
+            &dark(),
+            vec![red(), pane(3.0, [0, 128, 0])],
+            &[mesh(1, m3::UNLIT)],
+            None,
+            &[],
+            &[glass(2, 1.0, m3::UNLIT | m3::ADDITIVE)],
+        );
+        assert_eq!(added.pixel(16, 16), Some([255, 128, 0, 255]));
+        let hidden = draw_h(
+            &dark(),
+            vec![red(), pane(7.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            None,
+            &[],
+            &[glass(2, 0.5, m3::UNLIT)],
+        );
+        assert_eq!(hidden.pixel(16, 16), Some([255, 0, 0, 255]));
+        // Two panes of half white over black, the nearer laid first: each
+        // goes over the other, the sample rounded to 8 bits between.
+        let two = draw_h(
+            &dark(),
+            vec![wall(5.0, [0; 3]), pane(3.0, [255; 3]), pane(4.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            None,
+            &[],
+            &[glass(2, 0.5, m3::UNLIT), glass(3, 0.5, m3::UNLIT)],
+        );
+        let first = (0.5f32 * 255.0).round() / 255.0;
+        let second = ((0.5 + first * 0.5) * 255.0).round() as u8;
+        assert_eq!(two.pixel(16, 16), Some([second, second, second, 255]));
+        // A pane in the image's alpha: a quarter-opaque image at full
+        // opacity is a quarter.
+    }
+
+    /// SPEC-H.3.3, SPEC-H.3.5: with a `LOOK` the colours are sRGB read as
+    /// linear light, and the pixel goes through the curve: an unlit wall
+    /// of 128 is the curve of 128's light, not 128.
+    #[test]
+    fn spec_h_3_3_a_look_draws_in_linear_light() {
+        let wall128 = draw_h(
+            &dark(),
+            vec![wall(5.0, [128; 3])],
+            &[mesh(1, m3::UNLIT)],
+            Some(no_look()),
+            &[],
+            &[],
+        );
+        let want = tone(srgb_to_linear(128));
+        assert_eq!(wall128.pixel(16, 16), Some([want, want, want, 255]));
+        assert_ne!(want, 128);
+        // Twice the exposure is the curve of twice the light.
+        let brighter = draw_h(
+            &dark(),
+            vec![wall(5.0, [128; 3])],
+            &[mesh(1, m3::UNLIT)],
+            Some(Look {
+                exposure: 2.0,
+                ..no_look()
+            }),
+            &[],
+            &[],
+        );
+        let want2 = tone(2.0 * srgb_to_linear(128));
+        assert_eq!(brighter.pixel(16, 16), Some([want2, want2, want2, 255]));
+        // The clear colour goes through the curve too.
+        let mut sc = dark();
+        sc.clear = [0.5, 0.0, 0.0];
+        let empty = draw_h(&sc, vec![], &[], Some(no_look()), &[], &[]);
+        assert_eq!(empty.pixel(3, 3), Some([tone(0.5), 0, 0, 255]));
+        // The fog shines towards the sun: a wall fully in fog, the sun
+        // straight ahead.
+        let mut sc = dark();
+        sc.sun_dir = [0.0, 0.0, 1.0];
+        sc.sun = [1.0, 1.0, 1.0];
+        sc.fog = [0.1, 0.1, 0.1];
+        sc.fog_start = 0.0;
+        sc.fog_full = 1.0;
+        sc.fog_most = 1.0;
+        let hazy = draw_h(
+            &sc,
+            vec![wall(5.0, [0; 3])],
+            &[mesh(1, m3::UNLIT)],
+            Some(Look {
+                haze: 0.5,
+                ..no_look()
+            }),
+            &[],
+            &[],
+        );
+        let p = hazy.pixel(16, 16).unwrap()[0];
+        assert!(p > tone(0.1), "{p}");
+        // A glossy wall in the sky's light shines more in linear light.
+        let mut sc = dark();
+        sc.sky = [1.0; 3];
+        sc.ground = [1.0; 3];
+        let mut glossy = mesh(1, 0);
+        glossy.gloss = 1.0;
+        let flat = draw_h(
+            &sc,
+            vec![wall(5.0, [0; 3])],
+            &[glossy],
+            Some(no_look()),
+            &[],
+            &[],
+        );
+        assert!(flat.pixel(16, 16).unwrap()[0] > 0, "the sky in it");
+    }
+
+    /// SPEC-H.3.4: the glow spreads what is brighter than `bloom_from` to
+    /// the pixels round it, and without glow they stay dark.
+    #[test]
+    fn spec_h_3_4_the_glow_spreads_what_is_bright() {
+        let spot = quad(
+            [
+                [-0.2, -0.2, 2.0],
+                [0.2, -0.2, 2.0],
+                [0.2, 0.2, 2.0],
+                [-0.2, 0.2, 2.0],
+            ],
+            [0.0, 0.0, -1.0],
+            [255; 3],
+        );
+        let mut bright = mesh(1, m3::UNLIT);
+        bright.tint = [2.0; 3];
+        let glow = Look {
+            bloom: 1.0,
+            bloom_from: 1.0,
+            ..no_look()
+        };
+        let with = draw_h(&dark(), vec![spot.clone()], &[bright], Some(glow), &[], &[]);
+        let without = draw_h(&dark(), vec![spot], &[bright], Some(no_look()), &[], &[]);
+        // The spot covers 12.8 pixels across the middle; four pixels
+        // beside it nothing is drawn.
+        assert_eq!(without.pixel(16, 4), Some([0, 0, 0, 255]));
+        assert!(with.pixel(16, 4).unwrap()[0] > 0);
+        assert!(with.pixel(16, 16).unwrap()[0] >= without.pixel(16, 16).unwrap()[0]);
+    }
+
+    /// SPEC-H.3.5: the curve ends in 8 bits: black is 0, anything very
+    /// bright 255, and it never falls as the light grows.
+    #[test]
+    fn spec_h_3_5_the_curve_ends_in_eight_bits() {
+        assert_eq!(tone(0.0), 0);
+        assert_eq!(tone(-1.0), 0);
+        assert_eq!(tone(f32::NAN), 0);
+        assert_eq!(tone(1e9), 255);
+        let mut last = 0;
+        for k in 0..10_000 {
+            let t = tone(k as f32 / 1000.0);
+            assert!(t >= last, "{k}");
+            last = t;
+        }
+        assert_eq!(srgb_to_linear(0), 0.0);
+        assert_eq!(srgb_to_linear(255), 1.0);
+    }
+
+    /// SPEC-H.2.6: the drawer trusts no list. Out of order, too many or
+    /// out of range, the layer is not drawn; a GLASS whose model is not
+    /// there is not drawn, and the rest is.
+    #[test]
+    fn spec_h_2_6_the_drawer_trusts_no_list() {
+        let white_canvas = |img: &RgbaImage| img.data.iter().all(|&b| b == 255);
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255, 0, 0])).unwrap();
+        images.models.add(wall(3.0, [255; 3])).unwrap();
+        let render = |bytes: &[u8]| {
+            crate::raster::render(bytes, 32, 32, 1.0, &mut TextEngine::new(), &images)
+                .unwrap()
+                .image
+        };
+        let mut sc_dl = DisplayList::new();
+        sc_dl.begin().unwrap();
+        sc_dl.scene(&scene()).unwrap();
+        let scene_op = sc_dl.bytes().to_vec();
+        // Each op's bytes, cut from a list that has a SCENE before it.
+        let op_of = |f: &dyn Fn(&mut DisplayList)| {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.scene(&scene()).unwrap();
+            f(&mut dl);
+            dl.bytes()[vy_dl::SCENE_BYTES..].to_vec()
+        };
+        let mesh_op = op_of(&|dl| dl.mesh(&mesh(1, m3::UNLIT), 2, 4).unwrap());
+        let look_op = op_of(&|dl| dl.look(&no_look()).unwrap());
+        let li = Light {
+            at: [0.0; 3],
+            color: [1.0; 3],
+            reach: 1.0,
+        };
+        let light_op = op_of(&|dl| dl.light(&li).unwrap());
+        let glass_op =
+            |model: u32| op_of(&|dl| dl.glass(&glass(model, 0.5, m3::UNLIT), 2, 4).unwrap());
+        let list = |ops: &[Vec<u8>]| {
+            let mut b = scene_op.clone();
+            for o in ops {
+                b.extend_from_slice(o);
+            }
+            b.push(vy_abi::op::END);
+            b
+        };
+        let good = render(&list(&[mesh_op.clone(), light_op.clone(), glass_op(2)]));
+        assert_eq!(good.pixel(16, 16), Some([255, 128, 128, 255]));
+        for (i, ops) in [
+            vec![look_op.clone(), mesh_op.clone()],
+            vec![light_op.clone(), look_op.clone()],
+            vec![look_op.clone(), look_op.clone()],
+            vec![glass_op(2), light_op.clone()],
+            vec![glass_op(2), mesh_op.clone()],
+            vec![mesh_op.clone(); 1]
+                .into_iter()
+                .chain(core::iter::repeat_n(light_op.clone(), 17))
+                .collect(),
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(white_canvas(&render(&list(ops))), "list {i}");
+        }
+        // A LOOK or LIGHT out of range, written as a forged tab would.
+        let mut bad_look = look_op.clone();
+        bad_look[1..5].copy_from_slice(&0.0f32.to_le_bytes());
+        assert!(white_canvas(&render(&list(&[mesh_op.clone(), bad_look]))));
+        let mut bad_light = light_op.clone();
+        bad_light[25..29].copy_from_slice(&0.0f32.to_le_bytes());
+        assert!(white_canvas(&render(&list(&[mesh_op.clone(), bad_light]))));
+        // An op of the 3D part after a RECT.
+        let mut b = list(std::slice::from_ref(&mesh_op));
+        b.pop();
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
+        b.extend_from_slice(dl.bytes());
+        b.extend_from_slice(&glass_op(2));
+        b.push(vy_abi::op::END);
+        assert!(white_canvas(&render(&b)));
+        // A GLASS whose model is not there, or whose opacity is out of
+        // range, is not drawn; the rest is.
+        let missing = render(&list(&[mesh_op.clone(), glass_op(9)]));
+        assert_eq!(missing.pixel(16, 16), Some([255, 0, 0, 255]));
+        let mut bad_glass = glass_op(2);
+        bad_glass[71..75].copy_from_slice(&1.5f32.to_le_bytes());
+        let bad = render(&list(&[mesh_op.clone(), bad_glass]));
+        assert_eq!(bad.pixel(16, 16), Some([255, 0, 0, 255]));
+    }
+
+    /// SPEC-H.2.7, SPEC-9.3.3: a GLASS is charged as a MESH that does not
+    /// cast, after the MESH; the LOOK and the LIGHT with the SCENE. What
+    /// does not fit is cut where it stands in the list.
+    #[test]
+    fn spec_h_2_7_glass_is_charged_and_cut_like_mesh() {
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255, 0, 0])).unwrap();
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&scene()).unwrap();
+        dl.mesh(&mesh(1, m3::UNLIT), 2, 4).unwrap();
+        dl.look(&no_look()).unwrap();
+        for g in 0..3 {
+            dl.glass(&glass(1, 0.5 + 0.1 * g as f32, m3::UNLIT), 2, 4)
+                .unwrap();
+        }
+        dl.end().unwrap();
+        let ops = vy_dl::decode(dl.bytes()).unwrap();
+        let lay = layer(&ops, &images).unwrap();
+        let each = OP_UNITS + 2 * 32 * 32;
+        let head = OP_UNITS + OP_UNITS + LOOK_UNITS_PER_PIXEL * 32 * 32;
+        let all = charge(&lay, 32, 32, 1.0, u64::MAX);
+        assert_eq!(
+            all,
+            Charge {
+                meshes: 4,
+                units: head + 4 * each,
+                cut: None
+            }
+        );
+        let two = charge(&lay, 32, 32, 1.0, head + 3 * each - 1);
+        // The MESH and the first GLASS fit; the second GLASS, op 4, does not.
+        assert_eq!(
+            two,
+            Charge {
+                meshes: 2,
+                units: head + 2 * each,
+                cut: Some(4)
+            }
+        );
+    }
+
+    /// SPEC-9.3.3: with `n` lights a polygon of a lit mesh costs `(4 + n)
+    /// / 4` of its box; an unlit mesh's polygons cost their box.
+    #[test]
+    fn spec_9_3_3_lights_raise_what_a_lit_pixel_costs() {
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255; 3])).unwrap();
+        let units = |flags: i32, lights: usize| {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.scene(&scene()).unwrap();
+            dl.mesh(&mesh(1, flags), 2, 4).unwrap();
+            for _ in 0..lights {
+                dl.light(&Light {
+                    at: [0.0; 3],
+                    color: [1.0; 3],
+                    reach: 1.0,
+                })
+                .unwrap();
+            }
+            dl.end().unwrap();
+            let ops = vy_dl::decode(dl.bytes()).unwrap();
+            let lay = layer(&ops, &images).unwrap();
+            charge(&lay, 32, 32, 1.0, u64::MAX).units
+        };
+        let boxes = 2 * 32 * 32;
+        assert_eq!(units(0, 0), 2 * OP_UNITS + boxes);
+        assert_eq!(units(0, 4), 2 * OP_UNITS + 4 * OP_UNITS + 2 * boxes);
+        assert_eq!(units(0, 16), 2 * OP_UNITS + 16 * OP_UNITS + 5 * boxes);
+        assert_eq!(units(m3::UNLIT, 16), 2 * OP_UNITS + 16 * OP_UNITS + boxes);
     }
 }
