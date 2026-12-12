@@ -161,6 +161,14 @@ strip = true
 # vy-manifest (a manifest is read and checked once for a page; its hash and
 # its signature are sha2 and ed25519-dalek): 62 848 bytes together in CI's
 # build, measured in docs/notes/vy-id-2b.md.
+#
+# And winit itself, with arboard, when light and glass (ABI 1.5) took the
+# Linux client 63 744 bytes over the cap: winit turns the window system's
+# events into the shell's and back, microseconds an event and nothing of a
+# frame's drawing, and arboard is the clipboard, used when the user copies
+# or pastes. 127 848 bytes together, measured locally before and after
+# (docs/notes/abi-1.5.md). softbuffer stays at opt-level 3: it copies the
+# picture to the window in every frame.
 [profile.release.package]
 accesskit_atspi_common = { opt-level = "s" }
 accesskit_unix = { opt-level = "s" }
@@ -225,6 +233,8 @@ webpki-roots = { opt-level = "s" }
 vy-id = { opt-level = "s" }
 vy-proto = { opt-level = "s" }
 vy-manifest = { opt-level = "s" }
+winit = { opt-level = "s" }
+arboard = { opt-level = "s" }
 
 # tiny_http 0.12.0 med en rättning: en begäran som uppgav en orimlig Content-Length avbröt
 # processen (vendor/tiny_http/VY.md, granskning 0047 fynd 8 a).
