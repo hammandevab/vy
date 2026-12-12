@@ -56,8 +56,10 @@ statuskoder, som för `dl_mesh`.
    opkoderna står i fel ordning, är fler än tillåtet eller har ett värde utanför reglerna, och
    ingen `GLASS` vars modell eller bild saknas. Avkodningen av listan prövar varje fält.
 3. **Arbetet har ett tak** (SPEC-H.2.7, SPEC-9.3.3).
-   - Högst 16 ljus per lista (SPEC-H.2.1). Med `n` ljus kostar varje pixel av en upplyst yta
-     `(4 + n) / 4` enheter i budgeten, så att sexton ljus kostar fem gånger så mycket som inga.
+   - Högst 16 ljus per lista (SPEC-H.2.1). Varje pixel av en upplyst triangel som `k` ljus når
+     kostar `(4 + k) / 4` enheter i budgeten, så att sexton ljus kostar fem gånger så mycket som
+     inga där alla når. Referensen räknar bara de ljus som når triangeln, så måttet följer arbetet;
+     ett ljus som inte når något kostar bara sin opkod (granskning 0079, fynd 1).
    - Glas räknas mot samma gräns som `MESH`: högst 4 096 tillsammans och en miljon trianglar och
      hörn tillsammans (SPEC-H.2.1), och varje glas kostar sina rutors pixlar som en `MESH`. Det
      som inte ryms ritas inte och redovisas som `KIND_BUDGET`.

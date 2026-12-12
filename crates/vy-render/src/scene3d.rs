@@ -286,7 +286,7 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         .clamp(1, 8);
     // A few meshes are counted on this thread alone.
     let triangles: usize = meshes.iter().map(|d| d.model.indices.len() / 3).sum();
-    let lights = layer.lights.len() as u64;
+    let lights = &layer.lights[..];
     if threads == 1 || triangles < 50_000 {
         let mut scratch = Scratch::default();
         for (u, d) in units.iter_mut().zip(meshes) {
@@ -327,7 +327,7 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     if layer.look.is_some() {
         used = used.saturating_add(OP_UNITS + LOOK_UNITS_PER_PIXEL * (w * h) as u64);
     }
-    used = used.saturating_add(OP_UNITS * lights);
+    used = used.saturating_add(OP_UNITS * lights.len() as u64);
     for (k, (d, &u)) in meshes.iter().zip(&units).enumerate() {
         if used.saturating_add(u) > budget {
             return Charge {
@@ -353,6 +353,31 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
 struct Scratch {
     win: Vec<[u32; 4]>,
     map: Vec<[u32; 4]>,
+    /// Where each vertex is in the world, for the lights (SPEC-9.3.3).
+    world: Vec<[f32; 3]>,
+}
+
+/// Which of `lights` reach the triangle with corners `tri` in the world,
+/// one bit each in their order: those nearer the box about its corners,
+/// with sides along the axes, than their reach (SPEC-9.3.3). One that
+/// does not adds nothing to any point of it (SPEC-H.3.1: `w` is 0 at its
+/// reach and beyond).
+pub(crate) fn reaching(lights: &[Light], tri: [[f32; 3]; 3]) -> u32 {
+    let lo: [f32; 3] = core::array::from_fn(|i| tri[0][i].min(tri[1][i]).min(tri[2][i]));
+    let hi: [f32; 3] = core::array::from_fn(|i| tri[0][i].max(tri[1][i]).max(tri[2][i]));
+    let mut mask = 0;
+    for (k, li) in lights.iter().enumerate() {
+        let d2: f32 = (0..3)
+            .map(|i| {
+                let d = (lo[i] - li.at[i]).max(li.at[i] - hi[i]).max(0.0);
+                d * d
+            })
+            .sum();
+        if d2 < li.reach * li.reach {
+            mask |= 1 << k;
+        }
+    }
+    mask
 }
 
 /// A vertex that the eye or the sun does not hold: its triangles are
@@ -418,26 +443,23 @@ fn mesh_units(
     scale: f32,
     w: usize,
     h: usize,
-    lights: u64,
+    lights: &[Light],
     s: &mut Scratch,
 ) -> u64 {
     let mut units = OP_UNITS;
-    // With `n` lights a polygon of a lit mesh costs (4 + n) / 4 of its
-    // box (SPEC-9.3.3).
-    let lit = i32::from(d.mesh.flags) & m3::UNLIT == 0 && lights > 0;
-    let window = |u: u64| {
-        if lit {
-            u.saturating_mul(4 + lights) / 4
-        } else {
-            u
-        }
-    };
+    // A polygon of a lit mesh costs (4 + k) / 4 of its box, with `k` the
+    // lights that reach the triangle it is of (SPEC-9.3.3).
+    let lit = i32::from(d.mesh.flags) & m3::UNLIT == 0 && !lights.is_empty();
     let casts = d.casts();
     let (positions, m) = (&d.model.positions, &d.mesh.matrix);
     s.win.clear();
     s.map.clear();
+    s.world.clear();
     for &p in positions {
         let world = apply(m, p);
+        if lit {
+            s.world.push(world);
+        }
         let e = apply(&sc.view, world);
         s.win.push(if e[2] >= sc.near && e[2] <= sc.far {
             point_bounds(to_window(sc, scale, e), w, h)
@@ -458,6 +480,12 @@ fn mesh_units(
     for t in d.model.indices.chunks_exact(3) {
         let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
         let (pa, pb, pc) = (s.win[a], s.win[b], s.win[c]);
+        let k = if lit {
+            reaching(lights, [s.world[a], s.world[b], s.world[c]]).count_ones()
+        } else {
+            0
+        };
+        let window = |u: u64| u.saturating_mul(4 + u64::from(k)) / 4;
         units = units.saturating_add(window(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
             boxes_units(pa, pb, pc)
         } else {
@@ -1142,6 +1170,20 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                 verts[t[1] as usize],
                 verts[t[2] as usize],
             ];
+            // The lights that reach the triangle: the others add nothing
+            // to it (SPEC-H.3.1, SPEC-9.3.3).
+            let reached = if unlit || layer.lights.is_empty() {
+                0
+            } else {
+                reaching(
+                    &layer.lights,
+                    poly.iter()
+                        .map(|v| v.world)
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .expect("three"),
+                )
+            };
             let poly = clip(poly, |v| v.eye[2], near, far, lerp_vtx);
             for k in 1..poly.len().saturating_sub(1) {
                 let tri = [poly[0], poly[k], poly[k + 1]];
@@ -1270,8 +1312,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 }
                             }
                             // The point lights (SPEC-H.3.1).
-                            for li in &layer.lights {
-                                lit_by(&mut c, li, pos, n, vdir, base_rgb, mesh.gloss, exponent);
+                            for (k, li) in layer.lights.iter().enumerate() {
+                                if reached & (1 << k) != 0 {
+                                    lit_by(
+                                        &mut c, li, pos, n, vdir, base_rgb, mesh.gloss, exponent,
+                                    );
+                                }
                             }
                             // The sky in what shines (SPEC-H.3.3).
                             if linear {
@@ -3777,22 +3823,29 @@ mod tests {
         );
     }
 
-    /// SPEC-9.3.3: with `n` lights a polygon of a lit mesh costs `(4 + n)
-    /// / 4` of its box; an unlit mesh's polygons cost their box.
+    /// SPEC-9.3.3: a polygon of a lit mesh costs `(4 + k) / 4` of its box
+    /// with `k` the lights that reach its triangle, nearer the box about
+    /// its corners than their reach; an unlit mesh's polygons cost their
+    /// box. A light that reaches nothing costs only its op (granskning
+    /// 0079, fynd 1).
     #[test]
     fn spec_9_3_3_lights_raise_what_a_lit_pixel_costs() {
         let mut images = ImageCache::empty(0);
         images.models.add(wall(5.0, [255; 3])).unwrap();
-        let units = |flags: i32, lights: usize| {
+        // The wall lies at z = 5, from -9 to 9 in x and y.
+        let units = |flags: i32, near: usize, far: usize| {
             let mut dl = DisplayList::new();
             dl.begin().unwrap();
             dl.scene(&scene()).unwrap();
             dl.mesh(&mesh(1, flags), 2, 4).unwrap();
-            for _ in 0..lights {
+            for k in 0..near + far {
+                // Half a metre before the wall, or a metre and a half
+                // before it with a reach of one and a half: just short.
+                let (z, reach) = if k < near { (4.5, 1.0) } else { (3.5, 1.5) };
                 dl.light(&Light {
-                    at: [0.0; 3],
+                    at: [0.0, 0.0, z],
                     color: [1.0; 3],
-                    reach: 1.0,
+                    reach,
                 })
                 .unwrap();
             }
@@ -3802,9 +3855,35 @@ mod tests {
             charge(&lay, 32, 32, 1.0, u64::MAX).units
         };
         let boxes = 2 * 32 * 32;
-        assert_eq!(units(0, 0), 2 * OP_UNITS + boxes);
-        assert_eq!(units(0, 4), 2 * OP_UNITS + 4 * OP_UNITS + 2 * boxes);
-        assert_eq!(units(0, 16), 2 * OP_UNITS + 16 * OP_UNITS + 5 * boxes);
-        assert_eq!(units(m3::UNLIT, 16), 2 * OP_UNITS + 16 * OP_UNITS + boxes);
+        assert_eq!(units(0, 0, 0), 2 * OP_UNITS + boxes);
+        assert_eq!(units(0, 4, 0), 2 * OP_UNITS + 4 * OP_UNITS + 2 * boxes);
+        assert_eq!(units(0, 16, 0), 2 * OP_UNITS + 16 * OP_UNITS + 5 * boxes);
+        assert_eq!(
+            units(m3::UNLIT, 16, 0),
+            2 * OP_UNITS + 16 * OP_UNITS + boxes
+        );
+        // Out of reach: the op, and nothing of the wall.
+        assert_eq!(units(0, 0, 4), 2 * OP_UNITS + 4 * OP_UNITS + boxes);
+        assert_eq!(units(0, 4, 12), 2 * OP_UNITS + 16 * OP_UNITS + 2 * boxes);
+        // The box is the triangle's: a light beside a corner of it, out
+        // of reach of the rest, reaches it.
+        let tri = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let at = |at: [f32; 3], reach: f32| Light {
+            at,
+            color: [1.0; 3],
+            reach,
+        };
+        assert_eq!(
+            reaching(
+                &[
+                    at([1.5, 1.5, 0.0], 0.8),
+                    at([1.5, 1.5, 0.0], 0.7),
+                    at([0.5, 0.5, -2.0], 2.0),
+                    at([0.5, 0.5, -2.0], 2.1),
+                ],
+                tri
+            ),
+            0b1001
+        );
     }
 }
