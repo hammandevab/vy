@@ -1,11 +1,10 @@
 # Vy ABI 1.5 – tillägg till 1.4
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.5`; testet \
-`spec_h_1_1_abi_1_5_listing` i `vy-cli` fallerar när filen avviker från \
+`spec_h_1_2_abi_1_5_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
 konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.4.md` gäller oförändrat; det \
-här är det 1.5 lägger till. ABI 1.5 är under arbete: listningen följer `vy-abi` tills \
-bilagan fryses (SPEC-H.1.2), och ingen klient släpps med den före det. Normativ text \
-står i `SPEC.md` bilaga H; detta är registret.
+här är det 1.5 lägger till. ABI 1.5 är fryst sedan v0.8.0 (SPEC-H.1.2). Normativ \
+text står i `SPEC.md` bilaga H; detta är registret.
 
 - ABI-version: 1.5 (`abi_version()` returnerar 105; `vy_init` får `abi_minor` 5).
 
@@ -35,6 +34,7 @@ står i `SPEC.md` bilaga H; detta är registret.
 | `dl_glass` läser | m[12]: f32; image: i32; tint[3], gloss, opacity: f32; flags: i32 | SPEC-H.2.4 |
 | `exposure` | 2^-20–64 | SPEC-H.2.2 |
 | `bloom`, `bloom_from`, `haze` | 0–1, 0–64, 0–4 | SPEC-H.2.2 |
+| ljusets `reach` | minst 2^-20 | SPEC-H.2.3 |
 | ljusets `color` och glasets `tint`, per kanal | 0–64 | SPEC-H.2.3, SPEC-H.2.4 |
 | `GLASS`:s `flags` | bit 0 olyst (1), bit 1 adderande (2), bit 2 tar emot skugga (4) | SPEC-H.2.5 |
 | glödens storlekar och vikter | 5, (1, 4, 6, 4, 1) / 16 | SPEC-H.3.4 |
