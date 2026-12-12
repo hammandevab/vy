@@ -299,7 +299,7 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 /// Studio, since v0.4.0 those for ABI 1.1 too (SPEC-D.1.2), since
 /// v0.5.0 those for ABI 1.2 (SPEC-E.1.2), since v0.6.0 Arena, which
 /// sounds, for ABI 1.3 (SPEC-F.1.2), and since v0.7.0 Intyg, which asks
-/// who the user is, for ABI 1.4 (SPEC-G.1.2).
+/// who the user is, for ABI 1.4 (SPEC-G.1.2). ABI 1.5 is under work.
 /// `tools/publish_site.sh` leaves out a draft that needs an ABI no
 /// released client has unless `VY_SITE_AHEAD` names it, and refuses a
 /// name that is not such a draft before it builds anything; today there
@@ -355,10 +355,24 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
     assert_eq!(third, ["arena"]);
     assert_eq!(fourth, ["intyg"]);
+    // The client has ABI 1.5, which is under work (SPEC appendix H): no
+    // client with it is released, and a page for it joins the site with
+    // the release that freezes it.
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
-        (1, 4),
+        (1, 5),
         "a client with a newer ABI: its pages join the site with its release"
+    );
+    let spec = std::fs::read_to_string(root().join("SPEC.md")).unwrap();
+    assert!(
+        spec.contains("ABI 1.5 under arbete"),
+        "1.5 frozen: release it"
+    );
+    assert!(
+        std::fs::read_to_string(root().join("tools/publish_site.sh"))
+            .unwrap()
+            .contains("\nreleased=\" 1.0 1.1 1.2 1.3 1.4 \"\n"),
+        "the site's released versions"
     );
     let mut all = [first, second, third, fourth].concat();
     all.sort();

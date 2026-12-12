@@ -51,6 +51,10 @@ en fryst del ändras, kommer till eller försvinner. Ändra aldrig en rad i den 
 minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D, 1.2 i bilaga E, 1.3 i
 bilaga F och 1.4 i bilaga G. Den publika sajten visar bara sidor för släppta ABI-versioner (`tools/publish_site.sh`).
 
+ABI 1.5 (SPEC bilaga H: ljus, glas och linjärt ljus i 3D-lagret, tre importer och tre opkoder) är
+under arbete; `docs/ABI-1.5.md` genereras men är inte låst. Hotanalysen står i
+`docs/reviews/hotanalys-ljus-och-glas.md`.
+
 En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilaga, med ett
 `spec:`-commit som ändrar statusraden i `SPEC.md`. **Ingen klient släpps före det**
 (`release.yml` vägrar när statusraden säger "under arbete").

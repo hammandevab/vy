@@ -64,12 +64,20 @@ statuskoder, som för `dl_mesh`.
    - Glöden görs på fem storlekar som var och en är en fjärdedel av den förra, så att den kostar
      mindre än en halv gång fönstrets pixlar till; `LOOK` kostar två enheter per pixel.
    - Ett fönster som ritar i mjukvara lämnar ett lager som kostar mer än fönstrets pixlar oritat,
-     som förut (SPEC-11.3.4).
+     som förut (SPEC-11.3.4). Ett lager med `LOOK` kostar alltid mer, så i ett fönster behöver det
+     ett grafikkort; utan ett fylls ytan med `clear` direkt, och inget av ljuset, glöden eller
+     kurvan räknas för ett lager som inte ritas (granskning 0078, fynd 4).
 4. **Inga oändligheter når bilden.** Alla tal är begränsade (punkt 1), och ljusets vikt är
    `max(0, 1 − (d / räckvidd)^4)^2 / (1 + d^2)`, som aldrig är större än 1 och aldrig delar med
-   noll. Tonkurvan klämmer till 0–1 innan bilden blir 8 bitar. På grafikkortet ritas lagret i
-   16-bitars flyttal, som räcker för 64 gånger 64 och mer; ett kort som inte kan rita i flyttal
-   ritar lagret som ett fönster utan grafikkort (SPEC-11.3.4).
+   noll. Tonkurvan klämmer till 0–1 innan bilden blir 8 bitar. Ett prov i linjärt ljus kläms till
+   0–65 504, det största 16-bitars flyttalet (SPEC-H.3.3), i referensen efter varje lager och på
+   grafikkortet när färgen skrivs. Glas som läggs ovanpå kan ändå ta summan förbi det på kortet;
+   därför läses bilden alltid så att en oändlighet eller ett NaN blir 65 504, och glödens storlekar
+   ligger i 32-bitars flyttal, eftersom exponeringen kan ta dem förbi 65 504 (granskning 0078,
+   fynd 3). Det enda som då kan skilja är ett helt ogenomskinligt glas över ett prov som redan gått
+   förbi gränsen: kortet kan få NaN av `∞ · 0` och visar vitt där referensen visar glaset. Det
+   drabbar bara sidans egen bild. Ett kort som inte kan rita i flyttal ritar lagret som ett
+   fönster utan grafikkort (SPEC-11.3.4).
 5. **Ett mått på skillnaden.** Referensen är reglerna i H.3, skrivna i reella tal (SPEC-D.7.7), och
    grafikkortet får skilja sig lika mycket som för resten av lagret (SPEC-11.3.3). Glöden är
    definierad som en fast pyramid av storlekar och ett fast filter, inte som ett filter med en
@@ -87,7 +95,8 @@ statuskoder, som för `dl_mesh`.
 | 1 | `spec_h_2_2_dl_look_refuses_what_is_out_of_range`, `spec_h_2_3_dl_light_refuses_what_is_out_of_range` och `spec_h_2_4_dl_glass_refuses_a_bad_model_image_or_value` (vy-runtime) |
 | 2 | `spec_h_2_6_the_drawer_trusts_no_list` (vy-render) och `spec_h_2_5_look_light_and_glass_values_are_checked` (vy-dl) |
 | 3 | `spec_h_2_1_at_most_sixteen_lights_and_glass_counts_as_mesh` (vy-dl), `spec_h_2_7_glass_is_charged_and_cut_like_mesh` och `spec_9_3_3_lights_raise_what_a_lit_pixel_costs` (vy-render) |
-| 4 | `spec_h_3_1_a_light_s_weight_is_at_most_one` och `spec_h_3_5_the_curve_ends_in_eight_bits` (vy-render) |
-| 5 | `spec_11_3_3_the_gpu_draws_light_and_glass_within_the_tolerance` (vy-shell, med grafikkort) och konformansfallen för referenssida 15 |
+| 3 (fönstret) | `spec_11_3_4_a_layer_with_a_look_needs_a_gpu_in_a_window` (vy-render) |
+| 4 | `spec_h_3_1_a_light_s_weight_is_at_most_one`, `spec_h_3_5_the_curve_ends_in_eight_bits` och `spec_h_3_3_a_sample_holds_at_most_a_half_float` (vy-render), och fallet "past a half float" i `spec_11_3_3_the_gpu_draws_light_and_glass_within_the_tolerance` (vy-shell, med grafikkort) |
+| 5 | `spec_11_3_3_the_gpu_draws_light_and_glass_within_the_tolerance` (vy-shell, med grafikkort) och Arenas konformansfall, som ritar med ABI 1.5 från Arena 16 |
 | 6 | Inget nytt: sidan får bara statuskoder, som `spec_h_2_4_*` visar |
 | 7 | `spec_4_3_4_*` gäller också de nya importerna, genom `vy_abi::import_since` |

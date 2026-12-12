@@ -2132,9 +2132,13 @@ pub fn render_limited(
             } else {
                 LayerFate::Drawn
             };
-            // Left out: drawn with none of its meshes, the clear colour.
-            let meshes = if left_out { 0 } else { charge.meshes };
-            let start = crate::scene3d::draw(&layer, width, height, scale, meshes);
+            // Left out: the clear colour, and nothing of the layer is made,
+            // not even the light and the curve of a `LOOK`.
+            let start = if left_out {
+                crate::scene3d::left_out(&layer, width, height)
+            } else {
+                crate::scene3d::draw(&layer, width, height, scale, charge.meshes)
+            };
             (start, charge.units, charge.cut)
         }
         None => (vec![255; width as usize * height as usize * 4], 0, None),

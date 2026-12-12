@@ -35,6 +35,10 @@ const SHADOW: usize = m3::SHADOW_MAP_SIDE as usize;
 /// (SPEC-9.3.3).
 pub const LOOK_UNITS_PER_PIXEL: u64 = 2;
 
+/// The most a sample's colour is in linear light, the largest half float
+/// (SPEC-H.3.3): what the GPU's frame holds.
+pub const LINEAR_MOST: f32 = 65_504.0;
+
 /// The layer of a list, as SPEC-D.4.2, D.4.3 and D.6.1 allow one, and
 /// SPEC-H.2.1 to H.2.6 in ABI 1.5: its `SCENE`, the `MESH` right after it,
 /// then its `LOOK`, its `LIGHT` and its `GLASS`, of which the `MESH` and
@@ -1038,6 +1042,22 @@ impl Plane {
     }
 }
 
+/// The layer's area as a window without a GPU leaves it out (SPEC-D.7.8,
+/// SPEC-11.3.4): `clear`, each channel `⌊c · 255 + ½⌋`, and nothing else.
+/// Also with a `LOOK`: no light, glow or curve is made for a layer that is
+/// not drawn.
+pub fn left_out(layer: &Layer, w: u32, h: u32) -> Vec<u8> {
+    let clear = layer
+        .scene
+        .clear
+        .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let mut out = vec![255u8; w as usize * h as usize * 4];
+    for o in out.chunks_exact_mut(4) {
+        o[..3].copy_from_slice(&clear);
+    }
+    out
+}
+
 /// Draws the first `meshes` meshes and glass of a list's layer, those that
 /// fit in the budget ([`charge`]), into `w` x `h` physical pixels at scale
 /// `scale`: opaque RGBA, the canvas the list's other ops are drawn on.
@@ -1049,18 +1069,14 @@ impl Plane {
 /// one it is kept as a number, and the pixels get the glow and the curve
 /// after (SPEC-H.3.3 to SPEC-H.3.5).
 pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8> {
-    let (w, h) = (w as usize, h as usize);
-    let sc = layer.scene;
     let look = layer.look;
-    let clear = sc.clear.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     let drawn = &layer.meshes[..meshes.min(layer.meshes.len())];
     if drawn.is_empty() && look.is_none() {
-        let mut out = vec![255u8; w * h * 4];
-        for o in out.chunks_exact_mut(4) {
-            o[..3].copy_from_slice(&clear);
-        }
-        return out;
+        return left_out(layer, w, h);
     }
+    let (w, h) = (w as usize, h as usize);
+    let sc = layer.scene;
+    let clear = sc.clear.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     // The samples' colours and depths, in buffers kept between frames:
     // fresh ones of a 4K window cost more than drawing a small scene
     // (granskning 0035, fynd 5). In linear light the colours are numbers.
@@ -1295,7 +1311,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             None => {
                                 let store = |s: usize, colour: &mut Vec<[u8; 3]>, light: &mut Vec<[f32; 3]>| {
                                     if linear {
-                                        light[base + s] = c.map(|v| v.max(0.0));
+                                        light[base + s] = c.map(|v| v.clamp(0.0, LINEAR_MOST));
                                     } else {
                                         colour[base + s] =
                                             c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
@@ -1316,13 +1332,17 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             Some(b) => {
                                 // SPEC-H.3.2: laid over the sample, its
                                 // depth left as it is.
+                                // `c` as SPEC-D.7.6 holds it, to 0–1, or
+                                // in linear light to 0–65 504 (H.3.3).
                                 let a = b.opacity * alpha;
+                                let most = if linear { LINEAR_MOST } else { 1.0 };
+                                let c = c.map(|v| v.clamp(0.0, most));
                                 let over = |k: [f32; 3]| -> [f32; 3] {
                                     core::array::from_fn(|i| {
                                         if additive {
-                                            k[i] + c[i].max(0.0) * a * (1.0 - t)
+                                            k[i] + c[i] * a * (1.0 - t)
                                         } else {
-                                            c[i].max(0.0) * a + k[i] * (1.0 - a)
+                                            c[i] * a + k[i] * (1.0 - a)
                                         }
                                     })
                                 };
@@ -1331,7 +1351,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                         continue;
                                     }
                                     if linear {
-                                        light[base + s] = over(light[base + s]).map(|v| v.max(0.0));
+                                        light[base + s] = over(light[base + s])
+                                            .map(|v| v.clamp(0.0, LINEAR_MOST));
                                     } else {
                                         let k = colour[base + s].map(|v| f32::from(v) / 255.0);
                                         colour[base + s] = over(k)
@@ -3132,6 +3153,53 @@ mod tests {
         }
     }
 
+    /// SPEC-11.3.4, SPEC-9.3.3: a `LOOK` costs two units a pixel, more
+    /// than a window has pixels, so a layer in linear light needs a GPU in
+    /// a window. Left out it is `clear` as it stands, with no light, glow
+    /// or curve made for it (granskning 0078, fynd 4); the 2D
+    /// part and the report are as when it is drawn.
+    #[test]
+    fn spec_11_3_4_a_layer_with_a_look_needs_a_gpu_in_a_window() {
+        let mut small = ImageCache::empty(0);
+        let e = 2.0 / 32.0;
+        small
+            .models
+            .add(quad(
+                [[-e, -e, 1.0], [e, -e, 1.0], [e, e, 1.0], [-e, e, 1.0]],
+                [0.0, 0.0, -1.0],
+                [255, 0, 0],
+            ))
+            .unwrap();
+        let mut sc = scene();
+        sc.clear = [0.2, 0.5, 1.0];
+        let look = Look {
+            bloom: 0.5,
+            bloom_from: 0.5,
+            ..no_look()
+        };
+        let list = list_of(&sc, &[mesh(1, m3::UNLIT)], |dl| {
+            dl.look(&look).unwrap();
+            dl.rect(0.0, 0.0, 8.0, 8.0, 0.0, 0x00FF_00FF).unwrap();
+        });
+        let mut text = TextEngine::new();
+        let drawn = crate::raster::render(&list, 32, 32, 1.0, &mut text, &small).unwrap();
+        assert!(drawn.report.units > 32 * 32, "{:?}", drawn.report);
+        let clear = Some([51, 128, 255, 255]);
+        assert_ne!(drawn.image.pixel(30, 30), clear, "drawn: through the curve");
+        for path in [crate::RasterPath::Reference, crate::RasterPath::Fast] {
+            let mut renderer = crate::Renderer::new(path);
+            renderer.set_light_layers_only(true);
+            let report = renderer
+                .render(&list, 32, 32, 1.0, &mut text, &small)
+                .unwrap();
+            assert_eq!(renderer.info().layer, crate::LayerFate::LeftOut, "{path:?}");
+            assert_eq!(report, drawn.report);
+            assert_eq!(renderer.image().pixel(30, 30), clear, "{path:?}");
+            assert_eq!(renderer.image().pixel(16, 16), clear, "{path:?}");
+            assert_eq!(renderer.image().pixel(2, 2), Some([0, 255, 0, 255]));
+        }
+    }
+
     // ---- ABI 1.5: light, glass and the layer in linear light ----
 
     fn glass(model: u32, opacity: f32, flags: i32) -> vy_dl::Glass {
@@ -3349,8 +3417,81 @@ mod tests {
         let first = (0.5f32 * 255.0).round() / 255.0;
         let second = ((0.5 + first * 0.5) * 255.0).round() as u8;
         assert_eq!(two.pixel(16, 16), Some([second, second, second, 255]));
-        // A pane in the image's alpha: a quarter-opaque image at full
-        // opacity is a quarter.
+        // Without a LOOK the colour is held to 0-1 before it is laid
+        // (SPEC-D.7.6): a pane four times white at half is half white.
+        let mut bright = glass(2, 0.5, m3::UNLIT);
+        bright.tint = [4.0; 3];
+        let held = draw_h(
+            &dark(),
+            vec![wall(5.0, [0; 3]), pane(3.0, [255; 3])],
+            &[mesh(1, m3::UNLIT)],
+            None,
+            &[],
+            &[bright],
+        );
+        assert_eq!(held.pixel(16, 16), Some([128, 128, 128, 255]));
+        // A pane in the image's alpha: a white image a quarter opaque, at
+        // full opacity, over black is a quarter white.
+        let mut images = ImageCache::empty(2);
+        assert!(images.set_decoded(
+            1,
+            RgbaImage {
+                width: 2,
+                height: 2,
+                data: [255, 255, 255, 64].repeat(4),
+            }
+        ));
+        images.models.add(wall(5.0, [0; 3])).unwrap();
+        images.models.add(pane(3.0, [255; 3])).unwrap();
+        let mut quarter = glass(2, 1.0, m3::UNLIT);
+        quarter.image = 1;
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&dark()).unwrap();
+        dl.mesh(&mesh(1, m3::UNLIT), 2, 4).unwrap();
+        dl.glass(&quarter, 2, 4).unwrap();
+        dl.end().unwrap();
+        let drawn = crate::raster::render(dl.bytes(), 32, 32, 1.0, &mut TextEngine::new(), &images)
+            .unwrap()
+            .image;
+        assert_eq!(drawn.pixel(16, 16), Some([64, 64, 64, 255]));
+    }
+
+    /// SPEC-H.3.3: in linear light a sample holds at most 65 504, the
+    /// largest half float and what the GPU's frame holds, also when glass
+    /// adds to it (granskning 0078, fynd 3). 2048 panes of 64 add 131 072;
+    /// the pixel is 65 504 through the exposure.
+    #[test]
+    fn spec_h_3_3_a_sample_holds_at_most_a_half_float() {
+        let n = 2048u16;
+        let mut stack = wall(3.0, [255; 3]);
+        let one = stack.clone();
+        for k in 1..n {
+            stack.positions.extend(&one.positions);
+            stack.normals.extend(&one.normals);
+            stack.uvs.extend(&one.uvs);
+            stack.colors.extend(&one.colors);
+            stack.indices.extend(one.indices.iter().map(|i| i + 4 * k));
+        }
+        stack.len = 8 + u64::from(n) * (4 * 36 + 12);
+        let mut pane = glass(2, 1.0, m3::UNLIT | m3::ADDITIVE);
+        pane.tint = [64.0; 3];
+        let exposure = 1.0 / 65_536.0;
+        let look = Look {
+            exposure,
+            ..no_look()
+        };
+        let drawn = draw_h(
+            &dark(),
+            vec![wall(5.0, [0; 3]), stack],
+            &[mesh(1, m3::UNLIT)],
+            Some(look),
+            &[],
+            &[pane],
+        );
+        let want = tone(LINEAR_MOST * exposure);
+        assert_ne!(want, tone(131_072.0 * exposure));
+        assert_eq!(drawn.pixel(16, 16), Some([want, want, want, 255]));
     }
 
     /// SPEC-H.3.3, SPEC-H.3.5: with a `LOOK` the colours are sRGB read as
