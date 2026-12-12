@@ -1,7 +1,8 @@
 //! The way to the places worth going to, for the bots.
 //!
 //! How high a figure stands is worked out on a lattice of half metres:
-//! at each point, the top of what is piled under a figure there. The
+//! at each point, the top of what is piled under a figure there, and how
+//! much room there is over its head. The
 //! floor is cut into squares a metre wide, and from a square a figure can
 //! walk to the next when no half metre of the way rises more than a step:
 //! a stair is a way, a crate is not, and down goes anywhere. For every
@@ -16,8 +17,10 @@ use crate::geo::{FIGURE, M, P, STAND, STEP};
 const _: () = assert!(FIGURE < M / 2);
 use crate::maps::Map;
 
-/// The most squares a floor has: 64 by 64.
-pub const CELLS: usize = 64 * 64;
+/// The most squares a floor has: 96 by 80, or as many otherwise laid.
+pub const CELLS: usize = 96 * 80;
+/// The most squares along a side of a floor.
+pub const SQUARES: usize = 96;
 /// The most spots, turned ones included.
 pub const SPOTS: usize = 14;
 /// No way there.
@@ -26,12 +29,19 @@ pub const FAR: u16 = u16::MAX;
 /// one more than they are, so that a new room is all zeros.
 const NONE: u16 = 0;
 
-/// The lattice: 129 points a side at most.
-const SIDE: usize = 129;
-/// A height on the lattice is in units of this many.
-const FINE: i32 = 128;
-/// No figure stands there: off the floor.
-const OFF: i16 = i16::MAX;
+/// The lattice: a point at each corner and each middle of every square
+/// and of every edge, `2·w + 1` by `2·h + 1` for `w` by `h` squares.
+const POINTS: usize = 4 * CELLS + 4 * SQUARES + 1;
+/// The most solids of a map it looks at.
+const SOLIDS: usize = 512;
+/// A height on the lattice is in units of this many: a fortieth of a
+/// metre, which every height of the maps of the two teams is made of
+/// (twentieths, and a ramp's steps half a twentieth off them), up to six
+/// metres and a third: what is higher than that is a wall to the bots
+/// as it is.
+const FINE: i32 = M / 40;
+/// No figure stands there: off the floor; or nothing over its head.
+const OFF: u8 = u8::MAX;
 
 /// The eight ways out of a square, the four straight ones first; way `k`
 /// and way `BACK[k]` are each other's opposite.
@@ -53,8 +63,12 @@ pub struct Nav {
     pub h: u16,
     hx: i32,
     hy: i32,
-    /// How high a figure stands at each point of the lattice.
-    level: [i16; SIDE * SIDE],
+    /// How high a figure stands at each point of the lattice, and how
+    /// high over that the lowest of what it stands under begins ([`OFF`]
+    /// for nothing); a row of the lattice is `side` points.
+    level: [u8; POINTS],
+    ceiling: [u8; POINTS],
+    side: usize,
     /// For each square, the ways a figure can walk out of it: bit `k` for
     /// way `k`; and the ways by which one can walk into it: bit `k` for
     /// the square next to it by way `k`.
@@ -90,7 +104,9 @@ impl Nav {
             h: 0,
             hx: 0,
             hy: 0,
-            level: [0; SIDE * SIDE],
+            level: [0; POINTS],
+            ceiling: [0; POINTS],
+            side: 1,
             ways: [0; CELLS],
             from: [0; CELLS],
             open: [false; CELLS],
@@ -132,7 +148,7 @@ impl Nav {
     /// How high a figure stands in the middle of a square, in units.
     pub fn height(&self, c: usize) -> i32 {
         let (x, y) = (c % usize::from(self.w), c / usize::from(self.w));
-        i32::from(self.level[(2 * y + 1) * SIDE + 2 * x + 1]) * FINE
+        i32::from(self.level[(2 * y + 1) * self.side + 2 * x + 1]) * FINE
     }
 
     /// Whether a figure can walk out of square `c` by way `k`.
@@ -162,29 +178,34 @@ impl Nav {
         self.map = u8::MAX;
         self.hx = map.hx;
         self.hy = map.hy;
-        self.w = ((2 * map.hx / M) as u16).min(64);
-        self.h = ((2 * map.hy / M) as u16).min(64);
-        let (w, h) = (usize::from(self.w), usize::from(self.h));
+        let w = ((2 * map.hx / M) as usize).min(SQUARES);
+        let h = ((2 * map.hy / M) as usize)
+            .min(SQUARES)
+            .min(CELLS / w.max(1));
+        (self.w, self.h) = (w as u16, h as u16);
+        let side = 2 * w + 1;
+        self.side = side;
         let half = i64::from(M / 2);
         let (hx, hy) = (i64::from(map.hx), i64::from(map.hy));
         // The floor, where a figure's middle may be: all of the lattice
         // but its outermost points, which are nearer the edge than half
         // a figure.
         for j in 0..=2 * h {
-            let row = &mut self.level[j * SIDE..j * SIDE + 2 * w + 1];
+            let row = &mut self.level[j * side..(j + 1) * side];
             row.fill(if j == 0 || j == 2 * h { OFF } else { 0 });
             row[0] = OFF;
             row[2 * w] = OFF;
         }
+        self.ceiling[..(2 * h + 1) * side].fill(OFF);
         // The solids from the lowest bottom up, so that what is piled on
         // a thing is laid on it: those that stand on the floor as they
         // come, then the others in the order of their bottoms.
-        let n = map.solids.len().min(255);
-        let mut order = [0u8; 255];
+        let n = map.solids.len().min(SOLIDS);
+        let mut order = [0u16; SOLIDS];
         let mut m = 0;
         for k in 0..n {
             if map.solids[k].z0 == 0 {
-                order[m] = k as u8;
+                order[m] = k as u16;
                 m += 1;
             }
         }
@@ -196,7 +217,7 @@ impl Nav {
                     order[j] = order[j - 1];
                     j -= 1;
                 }
-                order[j] = k as u8;
+                order[j] = k as u16;
                 m += 1;
             }
         }
@@ -215,38 +236,52 @@ impl Nav {
             let (j0, j1) = range(-hy, i64::from(s.y0) - f, i64::from(s.y1) + f, 2 * h as i64);
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    let at = &mut self.level[j as usize * SIDE + i as usize];
+                    let point = j as usize * side + i as usize;
+                    let at = &mut self.level[point];
                     let l = i32::from(*at);
                     if *at == OFF || z1 <= l {
                         continue;
                     }
                     // A step, or in the way: a figure stands on it if
-                    // anywhere. Over its head: it stands under it.
+                    // anywhere. Over its head: it stands under it, and
+                    // the first such, the lowest, is what it stands
+                    // under (nothing after it is laid on what is under
+                    // the figure: it begins higher still).
                     if z1 <= l + step || z0 < l + stand {
-                        *at = z1.min(i32::from(OFF) - 1) as i16;
+                        *at = z1.min(i32::from(OFF) - 1) as u8;
+                    } else {
+                        let c = &mut self.ceiling[point];
+                        *c = (*c).min((z0 - l).min(i32::from(OFF) - 1) as u8);
                     }
                 }
             }
         }
-        // The ways: no half metre of one rises more than a step.
-        let level = &self.level;
+        // The ways: no half metre of one rises more than a step, and
+        // none goes from where a figure stands under something it would
+        // walk into at that height: from a bridge, it walks onto it and
+        // does not drop to the floor under it.
+        let (level, ceiling) = (&self.level, &self.ceiling);
         let rise = |a: usize, b: usize| -> bool {
-            level[a] != OFF && level[b] != OFF && i32::from(level[b]) - i32::from(level[a]) <= step
+            let (la, lb) = (i32::from(level[a]), i32::from(level[b]));
+            level[a] != OFF
+                && level[b] != OFF
+                && lb - la <= step
+                && (ceiling[b] == OFF || lb + i32::from(ceiling[b]) >= la.max(lb) + stand)
         };
         for c in 0..w * h {
             self.ways[c] = 0;
         }
         for y in 0..h {
             for x in 0..w {
-                let mid = (2 * y + 1) * SIDE + 2 * x + 1;
+                let mid = (2 * y + 1) * side + 2 * x + 1;
                 let mut ways = 0u8;
                 for (k, (dx, dy)) in WAYS.into_iter().enumerate() {
                     let (nx, ny) = (x as i32 + dx, y as i32 + dy);
                     if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
                         continue;
                     }
-                    let one = (mid as i32 + dy * SIDE as i32 + dx) as usize;
-                    let two = (mid as i32 + 2 * (dy * SIDE as i32 + dx)) as usize;
+                    let one = (mid as i32 + dy * side as i32 + dx) as usize;
+                    let two = (mid as i32 + 2 * (dy * side as i32 + dx)) as usize;
                     if rise(mid, one) && rise(one, two) {
                         ways |= 1 << k;
                     }

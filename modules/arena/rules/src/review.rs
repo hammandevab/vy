@@ -798,7 +798,14 @@ fn review_the_ways_of_the_bots_lead_to_the_spots_on_foot() {
             }
         }
         assert_eq!(there, walks, "{}", map.name);
-        assert!(longest < 25_000, "{}: {longest} ms", map.name);
+        // (Arena 17: on the maps twice as large, which the bots cross by
+        // way of the canal's bed, half again as long.)
+        let most = if map.hx > 32 * M || map.hy > 32 * M {
+            37_500
+        } else {
+            25_000
+        };
+        assert!(longest < most, "{}: {longest} ms", map.name);
     }
 }
 
@@ -1955,7 +1962,13 @@ fn review_0055_whole(s: &State) {
             }
         }
         if f.alive {
-            assert!(f.hand <= 5, "{i}");
+            // (Arena 17: up to the last grenade's slot, napalm's 6: the
+            // bound was 5 from before napalm, and no throw of this test
+            // had left napalm in a hand until the maps changed.)
+            assert!(
+                usize::from(f.hand) < usize::from(weapons::nade::SLOT) + weapons::nade::KINDS,
+                "{i}"
+            );
             assert!(
                 f.hand != 0 || f.primary != weapons::NONE,
                 "{i}: the long one in hand, none carried"

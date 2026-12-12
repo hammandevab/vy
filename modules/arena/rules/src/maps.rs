@@ -40,7 +40,40 @@ pub mod look {
     pub const LEAVES: u8 = 15;
     pub const HAY: u8 = 16;
     pub const ROCK: u8 = 17;
-    pub const LOOKS: usize = 18;
+    /// The steps of a ramp, rising towards +x, −x, +y and −y: each
+    /// [`RAMP_RISE`] higher than the one before it, which a figure walks
+    /// up as it walks up a stair, and which the page draws as the slope
+    /// they make, and draws a figure on.
+    pub const RAMP_PX: u8 = 18;
+    pub const RAMP_NX: u8 = 19;
+    pub const RAMP_PY: u8 = 20;
+    pub const RAMP_NY: u8 = 21;
+    pub const LOOKS: usize = 22;
+
+    /// How much higher a step of a ramp is than the one before it, and
+    /// how deep it is: a stair's step, a quarter of a metre up and half a
+    /// metre along. (Steps of a tenth made a ramp of two and a half
+    /// metres twenty-five things to walk up and to look among, and cost
+    /// the page a fifth of a frame more where figures walk them.)
+    pub const RAMP_RISE: i32 = crate::geo::M / 4;
+    pub const RAMP_TREAD: i32 = crate::geo::M / 2;
+
+    /// The way a ramp of `look` rises (0 towards +x, 1 −x, 2 +y, 3 −y),
+    /// or none for what is no ramp.
+    pub const fn ramp(look: u8) -> Option<u8> {
+        match look {
+            RAMP_PX..=RAMP_NY => Some(look - RAMP_PX),
+            _ => None,
+        }
+    }
+
+    /// The look of a solid turned half a turn: a ramp rises the other way.
+    pub const fn turned(look: u8) -> u8 {
+        match ramp(look) {
+            Some(way) => RAMP_PX + (way ^ 1),
+            None => look,
+        }
+    }
 
     /// What a shot loses going through a solid of `look`: a part for
     /// going in at all, and a part for each metre of it, in the units of
@@ -206,7 +239,7 @@ const RISER: i32 = 5;
 const TREAD: i32 = 5;
 
 /// The most solids a side is drawn with.
-const MOST: usize = 120;
+const MOST: usize = 240;
 
 /// A side of a ground as it is drawn: solids, and how many.
 struct Side {
@@ -221,8 +254,17 @@ pub struct Both {
 }
 
 impl Both {
-    const fn solids(&self) -> &[Solid] {
-        self.s.split_at(self.n).0
+    /// Its solids, in an array of just as many: what a map keeps. (The
+    /// whole `Both`, room for twice [`MOST`], is only worked out with.)
+    const fn exact<const N: usize>(&self) -> [Solid; N] {
+        assert!(N == self.n, "as many as there are");
+        let mut out = [Solid::EMPTY; N];
+        let mut i = 0;
+        while i < N {
+            out[i] = self.s[i];
+            i += 1;
+        }
+        out
     }
 }
 
@@ -287,6 +329,45 @@ impl Side {
                 2 => self.b(a0, top - far, a1, top - near, h, look),
                 _ => self.b(a0, top + near, a1, top + far, h, look),
             };
+            k += 1;
+        }
+        self
+    }
+
+    /// A ramp from the height `from` up by `rise` (twentieths, whole
+    /// steps of [`look::RAMP_RISE`]), rising along `way` as [`Side::stair`]
+    /// does and ending at the edge `top`, from `a0` to `a1` across: a
+    /// stair's steps, standing on the floor, each half a step lower than
+    /// a stair's. So the highest is half a step under where the ramp ends
+    /// and the lowest half a step over where it begins, and the slope the
+    /// page draws through the middles of their tops meets both.
+    #[allow(clippy::too_many_arguments)]
+    const fn ramp(mut self, way: u8, top: i32, a0: i32, a1: i32, from: i32, rise: i32) -> Side {
+        assert!(
+            RAMP_RISE == RISER * Z && RAMP_TREAD == TREAD * T && rise > 0 && rise % RISER == 0,
+            "a ramp rises by whole steps"
+        );
+        let look = RAMP_PX + way;
+        let mut k = 0;
+        while k < rise / RISER {
+            // Step `k` from the top: the highest first.
+            let h = (from + rise - RISER * k) * Z - RAMP_RISE / 2;
+            let (near, far) = (TREAD * k, TREAD * (k + 1));
+            let (x0, y0, x1, y1) = match way {
+                0 => (top - far, a0, top - near, a1),
+                1 => (top + near, a0, top + far, a1),
+                2 => (a0, top - far, a1, top - near),
+                _ => (a0, top + near, a1, top + far),
+            };
+            self = self.add(Solid {
+                x0: x0 * T,
+                y0: y0 * T,
+                x1: x1 * T,
+                y1: y1 * T,
+                z0: 0,
+                z1: h,
+                look,
+            });
             k += 1;
         }
         self
@@ -418,9 +499,10 @@ const HARBOUR: Both = Side::new()
     .o(-280, -64, -268, -60, 96, 100, METAL)
     .both();
 
-crate::index_of!(HARBOUR_INDEX, HARBOUR.solids(), 280 * T, 200 * T);
+const HARBOUR_SOLIDS: [Solid; HARBOUR.n] = HARBOUR.exact();
+crate::index_of!(HARBOUR_INDEX, &HARBOUR_SOLIDS, 280 * T, 200 * T);
 #[cfg(feature = "fine")]
-crate::fine_of!(HARBOUR_FINE, HARBOUR.solids(), 280 * T, 200 * T);
+crate::fine_of!(HARBOUR_FINE, &HARBOUR_SOLIDS, 280 * T, 200 * T);
 
 const HARBOUR_SPOTS: [(i32, i32); 6] = [
     tp(-170, 140),
@@ -515,9 +597,10 @@ const TOWN: Both = Side::new()
     .o(-170, -140, -163, -100, 60, 64, PAVING)
     .both();
 
-crate::index_of!(TOWN_INDEX, TOWN.solids(), 260 * T, 220 * T);
+const TOWN_SOLIDS: [Solid; TOWN.n] = TOWN.exact();
+crate::index_of!(TOWN_INDEX, &TOWN_SOLIDS, 260 * T, 220 * T);
 #[cfg(feature = "fine")]
-crate::fine_of!(TOWN_FINE, TOWN.solids(), 260 * T, 220 * T);
+crate::fine_of!(TOWN_FINE, &TOWN_SOLIDS, 260 * T, 220 * T);
 
 const TOWN_SPOTS: [(i32, i32); 6] = [
     tp(-165, 200),
@@ -612,9 +695,10 @@ const RUINS: Both = Side::new()
     .b(-240, 96, -232, 104, 70, SANDSTONE)
     .both();
 
-crate::index_of!(RUINS_INDEX, RUINS.solids(), 240 * T, 240 * T);
+const RUINS_SOLIDS: [Solid; RUINS.n] = RUINS.exact();
+crate::index_of!(RUINS_INDEX, &RUINS_SOLIDS, 240 * T, 240 * T);
 #[cfg(feature = "fine")]
-crate::fine_of!(RUINS_FINE, RUINS.solids(), 240 * T, 240 * T);
+crate::fine_of!(RUINS_FINE, &RUINS_SOLIDS, 240 * T, 240 * T);
 
 const RUINS_SPOTS: [(i32, i32); 6] = [
     tp(-158, 135),
@@ -713,9 +797,10 @@ const DEPOT: Both = Side::new()
     .o(-120, -180, -106, -166, 98, 112, METAL)
     .both();
 
-crate::index_of!(DEPOT_INDEX, DEPOT.solids(), 320 * T, 280 * T);
+const DEPOT_SOLIDS: [Solid; DEPOT.n] = DEPOT.exact();
+crate::index_of!(DEPOT_INDEX, &DEPOT_SOLIDS, 320 * T, 280 * T);
 #[cfg(feature = "fine")]
-crate::fine_of!(DEPOT_FINE, DEPOT.solids(), 320 * T, 280 * T);
+crate::fine_of!(DEPOT_FINE, &DEPOT_SOLIDS, 320 * T, 280 * T);
 
 const DEPOT_SPOTS: [(i32, i32); 6] = [
     tp(-270, 210),
@@ -798,9 +883,10 @@ const FREIGHT: Both = Side::new()
     .o(-160, 216, -16, 220, 100, 104, METAL)
     .both();
 
-crate::index_of!(FREIGHT_INDEX, FREIGHT.solids(), 300 * T, 220 * T);
+const FREIGHT_SOLIDS: [Solid; FREIGHT.n] = FREIGHT.exact();
+crate::index_of!(FREIGHT_INDEX, &FREIGHT_SOLIDS, 300 * T, 220 * T);
 #[cfg(feature = "fine")]
-crate::fine_of!(FREIGHT_FINE, FREIGHT.solids(), 300 * T, 220 * T);
+crate::fine_of!(FREIGHT_FINE, &FREIGHT_SOLIDS, 300 * T, 220 * T);
 
 const FREIGHT_SPOTS: [(i32, i32); 6] = [
     tp(-230, 100),
@@ -906,9 +992,10 @@ const CASTLE: Both = Side::new()
     .o(-238, 26, -228, 58, 80, 90, SANDSTONE)
     .both();
 
-crate::index_of!(CASTLE_INDEX, CASTLE.solids(), 300 * T, 300 * T);
+const CASTLE_SOLIDS: [Solid; CASTLE.n] = CASTLE.exact();
+crate::index_of!(CASTLE_INDEX, &CASTLE_SOLIDS, 300 * T, 300 * T);
 #[cfg(feature = "fine")]
-crate::fine_of!(CASTLE_FINE, CASTLE.solids(), 300 * T, 300 * T);
+crate::fine_of!(CASTLE_FINE, &CASTLE_SOLIDS, 300 * T, 300 * T);
 
 const CASTLE_SPOTS: [(i32, i32); 6] = [
     tp(-176, 40),
@@ -919,6 +1006,285 @@ const CASTLE_SPOTS: [(i32, i32); 6] = [
     tp(-40, -100),
 ];
 
+/// The canal, 80 by 60 metres, twice the floor of the first maps: a
+/// drained canal runs north and south between the teams, twelve metres
+/// wide, and the town on either side stands two and a half metres over
+/// its bed. Two bridges and the walk on a lock gate in the middle cross
+/// it up there; down to it a stair comes along each quay's wall and a
+/// slipway (a ramp) cut into each quay, barges lie on the bed, and a
+/// culvert comes out of each quay. Each team begins in a goods yard down at the bed's height, with
+/// a ramp up into the town, a stair up to the street north of it, and a
+/// lane south of it into the culvert: a tunnel under the town to a court
+/// open to the sky, with a stair up each side of it, and on under the
+/// quay to the canal. Bit by bit, from the first team's end.
+const CANAL: Both = Side::new()
+    // The wall about it all, outside the floor, as high as the houses.
+    .b(-420, -320, -400, 320, 110, BRICK)
+    .b(-420, 300, 0, 320, 110, BRICK)
+    .b(-420, -320, 0, -300, 110, BRICK)
+    // The town and the quay, two and a half metres up: walls of dressed
+    // stone under a paved top, wherever the yard, the lane, the culvert,
+    // the court and the canal are not.
+    .b(-400, 120, -300, 300, 48, SANDSTONE)
+    .o(-400, 120, -300, 300, 48, 50, PAVING)
+    .b(-400, -300, -340, -120, 48, SANDSTONE)
+    .o(-400, -300, -340, -120, 48, 50, PAVING)
+    .b(-340, -300, -300, -230, 48, SANDSTONE)
+    .o(-340, -300, -300, -230, 48, 50, PAVING)
+    .b(-300, -190, -230, 300, 48, SANDSTONE)
+    .o(-300, -190, -230, 300, 48, 50, PAVING)
+    .b(-300, -300, -230, -230, 48, SANDSTONE)
+    .o(-300, -300, -230, -230, 48, 50, PAVING)
+    .b(-230, -150, -150, 300, 48, SANDSTONE)
+    .o(-230, -150, -150, 300, 48, 50, PAVING)
+    .b(-230, -300, -150, -270, 48, SANDSTONE)
+    .o(-230, -300, -150, -270, 48, 50, PAVING)
+    .b(-150, -190, -110, 300, 48, SANDSTONE)
+    .o(-150, -190, -110, 300, 48, 50, PAVING)
+    .b(-110, -86, -60, 300, 48, SANDSTONE)
+    .o(-110, -86, -60, 300, 48, 50, PAVING)
+    .b(-110, -190, -60, -110, 48, SANDSTONE)
+    .o(-110, -190, -60, -110, 48, 50, PAVING)
+    .b(-150, -300, -60, -230, 48, SANDSTONE)
+    .o(-150, -300, -60, -230, 48, 50, PAVING)
+    // The culvert's roofs: the street goes over them.
+    .o(-300, -230, -230, -190, 44, 50, CONCRETE)
+    .o(-150, -230, -60, -190, 44, 50, CONCRETE)
+    // The yard's ways up: the ramp into the town, the stair north.
+    .ramp(0, -300, -20, 20, 0, 50)
+    .stair(2, 120, -370, -340, 0, 10, CONCRETE)
+    // The court's stairs, along its north and its south walls.
+    .stair(1, -230, -170, -150, 0, 10, CONCRETE)
+    .stair(0, -150, -270, -250, 0, 10, CONCRETE)
+    // In the yard: crates, a container.
+    .b(-400, -120, -376, -96, 50, CONTAINER_BLUE)
+    .b(-330, 60, -318, 72, 24, CRATE)
+    .b(-330, -76, -318, -64, 24, CRATE)
+    .o(-330, -76, -318, -64, 24, 48, CRATE)
+    .b(-312, -76, -300, -64, 14, CRATE)
+    // In the lane and the court.
+    .b(-340, -200, -328, -188, 24, CRATE)
+    .b(-196, -216, -184, -204, 24, CRATE)
+    // The town: houses about a street east from the ramp, a house before
+    // the ramp's top, so that nobody looks down the street from the
+    // yard.
+    .o(-270, -60, -236, 30, 50, 170, HOUSE_PLASTER)
+    .o(-290, 60, -252, 120, 50, 160, HOUSE_PLASTER)
+    .o(-290, 210, -240, 290, 50, 190, HOUSE_BRICK)
+    .o(-290, -150, -240, -100, 50, 160, HOUSE_BRICK)
+    .o(-220, -120, -170, -70, 50, 150, HOUSE_PLASTER)
+    .o(-225, 210, -165, 290, 50, 170, HOUSE_BRICK)
+    .o(-390, 200, -310, 290, 50, 150, BRICK)
+    .o(-390, -290, -350, -170, 50, 150, BRICK)
+    // The store over the quay, its flat roof five metres up with a wall
+    // to duck behind along the canal side, and its stair from the north.
+    .o(-210, 30, -160, 120, 50, 100, BRICK)
+    .o(-164, 30, -160, 120, 100, 122, BRICK)
+    .o(-210, 116, -200, 120, 100, 108, METAL)
+    .o(-180, 116, -164, 120, 100, 108, METAL)
+    .stair(3, 120, -200, -180, 50, 10, CONCRETE)
+    // In the streets: crates, a low wall, a cart.
+    .o(-226, -30, -214, -18, 50, 74, CRATE)
+    .o(-200, -20, -188, -8, 50, 64, CRATE)
+    .o(-280, 130, -268, 142, 50, 74, CRATE)
+    .o(-300, 160, -294, 196, 50, 70, CONCRETE)
+    .o(-180, 160, -150, 172, 50, 72, WOOD)
+    .o(-280, -220, -268, -208, 50, 74, CRATE)
+    .o(-200, -296, -188, -284, 50, 74, CRATE)
+    // The quay: a store at its north end, containers stacked two high in
+    // the middle of it, so that nobody looks along all of it; a kiosk,
+    // crates and a container to hide behind, trees, bollards along its
+    // edge.
+    .o(-150, 236, -110, 300, 50, 150, HOUSE_BRICK)
+    .o(-140, -40, -115, 20, 50, 100, CONTAINER_GREEN)
+    .o(-140, -40, -115, 20, 100, 150, CONTAINER_BLUE)
+    .o(-102, 188, -98, 192, 50, 90, WOOD)
+    .o(-110, 180, -90, 200, 90, 140, LEAVES)
+    .o(-102, -228, -98, -224, 50, 90, WOOD)
+    .o(-110, -236, -90, -216, 90, 140, LEAVES)
+    .o(-150, -100, -126, -60, 50, 100, WOOD)
+    .o(-120, 60, -95, 120, 50, 100, CONTAINER_RED)
+    .o(-130, 220, -118, 232, 50, 74, CRATE)
+    .o(-118, 220, -106, 232, 50, 64, CRATE)
+    .o(-100, -10, -88, 2, 50, 74, CRATE)
+    .o(-130, -170, -118, -158, 50, 74, CRATE)
+    .o(-72, 180, -66, 186, 50, 58, METAL)
+    .o(-72, -30, -66, -24, 50, 58, METAL)
+    .o(-72, 250, -66, 256, 50, 58, METAL)
+    // The canal. Its stair down the west quay, along the quay's wall,
+    // and its slipway, cut into the quay.
+    .stair(3, 40, -60, -40, 0, 10, CONCRETE)
+    .ramp(1, -110, -110, -86, 0, 50)
+    // The bridges, north and south, half of each: the other half is the
+    // same turned. Their decks leave room to walk under; rails along
+    // them.
+    .o(-60, 120, 0, 160, 44, 50, CONCRETE)
+    .o(-60, 120, 0, 122, 50, 70, METAL)
+    .o(-60, 158, 0, 160, 50, 70, METAL)
+    .o(-60, -160, 0, -120, 44, 50, CONCRETE)
+    .o(-60, -160, 0, -158, 50, 70, METAL)
+    .o(-60, -122, 0, -120, 50, 70, METAL)
+    // The lock gate in the middle: its walk at the quay's height, and a
+    // sluice in the middle of it to go through below.
+    .b(-60, -6, -8, 6, 50, CONCRETE)
+    .o(-8, -6, 0, 6, 44, 50, METAL)
+    // On the bed: a barge with its cabin, crates, a boat drawn up.
+    .b(-44, 200, -6, 280, 24, WOOD)
+    .o(-40, 250, -10, 276, 24, 56, WOOD)
+    .o(-41, 249, -9, 277, 56, 60, ROOF)
+    .b(-36, 80, -24, 92, 24, CRATE)
+    .b(-24, 80, -12, 92, 14, CRATE)
+    .b(-60, -280, -44, -250, 16, WOOD)
+    .b(-20, -260, -8, -248, 24, CRATE)
+    // Lamps.
+    .o(-154, -150, -150, -146, 50, 130, METAL)
+    .o(-64, 96, -60, 100, 50, 130, METAL)
+    .b(-304, -124, -300, -120, 130, METAL)
+    .both();
+
+const CANAL_SOLIDS: [Solid; CANAL.n] = CANAL.exact();
+crate::index_of!(CANAL_INDEX, &CANAL_SOLIDS, 400 * T, 300 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(CANAL_FINE, &CANAL_SOLIDS, 400 * T, 300 * T);
+
+const CANAL_SPOTS: [(i32, i32); 6] = [
+    tp(-320, -170),
+    tp(-215, -190),
+    tp(-110, 150),
+    tp(-20, -40),
+    tp(-225, 50),
+    tp(-110, -120),
+];
+
+/// The shipyard, 96 by 80 metres, of the zone game, twice the floor of
+/// its first maps: zone A is in the boat hall at the north of the
+/// defenders' end, with a gallery two and a half metres up along its
+/// back; zone B down in a dock basin at the south, with quays two and a
+/// half metres high on three sides, a ramp up one of them, and a tunnel
+/// under another to where the defenders begin. In the middle a ship
+/// stands on its blocks: its deck five metres up is reached by a stair
+/// to a scaffold and a ramp from it, and under its hull is room to walk
+/// through. The hall and the dock at the attackers' end are the same,
+/// turned. Bit by bit, from the attackers' end.
+const YARD: Both = Side::new()
+    // The wall about it all, outside the floor.
+    .b(-500, -420, -480, 420, 110, BRICK)
+    .b(-500, 400, 0, 420, 110, BRICK)
+    .b(-500, -420, 0, -400, 110, BRICK)
+    // The dock (zone B, turned): quays of concrete under a paved top on
+    // three sides, open to the middle; a tunnel under the west quay, a
+    // ramp up the north quay from the basin, stairs up the outsides.
+    .b(-400, 140, -360, 200, 48, CONCRETE)
+    .o(-400, 140, -360, 200, 48, 50, PAVING)
+    .b(-400, 240, -360, 400, 48, CONCRETE)
+    .o(-400, 240, -360, 400, 48, 50, PAVING)
+    .o(-400, 200, -360, 240, 44, 50, CONCRETE)
+    .b(-360, 320, -180, 400, 48, CONCRETE)
+    .o(-360, 320, -180, 400, 48, 50, PAVING)
+    .b(-220, 140, -180, 320, 48, CONCRETE)
+    .o(-220, 140, -180, 320, 48, 50, PAVING)
+    .ramp(2, 320, -300, -276, 0, 50)
+    .stair(1, -180, 200, 220, 0, 10, CONCRETE)
+    .stair(0, -400, 300, 320, 0, 10, CONCRETE)
+    // In the basin: a boat drawn up, crates; on the quays, bollards and
+    // a crate to duck behind.
+    .b(-340, 170, -310, 250, 30, WOOD)
+    .b(-250, 280, -238, 292, 24, CRATE)
+    .b(-250, 160, -238, 172, 24, CRATE)
+    .o(-250, 160, -238, 172, 24, 48, CRATE)
+    .o(-214, 260, -202, 272, 50, 74, CRATE)
+    .o(-226, 324, -220, 330, 50, 58, METAL)
+    .o(-386, 290, -380, 296, 50, 58, METAL)
+    // The boat hall (zone A, turned): brick walls five metres high with
+    // a door west, north and east, a roof over it all; a gallery along
+    // its back with a rail and a stair up to it.
+    .b(-360, -320, -356, -260, 100, BRICK)
+    .b(-360, -236, -356, -160, 100, BRICK)
+    .o(-360, -260, -356, -236, 46, 100, BRICK)
+    .b(-244, -320, -240, -260, 100, BRICK)
+    .b(-244, -236, -240, -160, 100, BRICK)
+    .o(-244, -260, -240, -236, 46, 100, BRICK)
+    .b(-356, -164, -300, -160, 100, BRICK)
+    .b(-276, -164, -244, -160, 100, BRICK)
+    .o(-300, -164, -276, -160, 46, 100, BRICK)
+    .b(-356, -320, -244, -316, 100, BRICK)
+    .o(-362, -322, -238, -158, 100, 106, ROOF)
+    .b(-356, -316, -268, -292, 48, BRICK)
+    .o(-356, -316, -268, -292, 48, 50, METAL)
+    .o(-356, -294, -300, -292, 50, 70, METAL)
+    .stair(3, -292, -300, -280, 0, 10, CONCRETE)
+    // In the hall: a boat on the floor, crates, a container.
+    .b(-340, -250, -320, -196, 30, WOOD)
+    .b(-290, -200, -278, -188, 24, CRATE)
+    .o(-290, -200, -278, -188, 24, 48, CRATE)
+    .b(-278, -200, -266, -188, 14, CRATE)
+    .b(-268, -316, -244, -296, 50, CONTAINER_BLUE)
+    // Between the hall and the dock: an office, containers, crates.
+    .b(-340, -60, -290, 20, 70, HOUSE_PLASTER)
+    .o(-342, -62, -288, 22, 70, 74, ROOF)
+    .b(-260, 60, -236, 120, 50, CONTAINER_GREEN)
+    .b(-260, -120, -236, -60, 50, CONTAINER_RED)
+    .b(-310, 90, -298, 102, 24, CRATE)
+    // Before the start: containers across the ways out, so that nobody
+    // looks down them from where the team begins.
+    .b(-400, -140, -376, -80, 50, CONTAINER_BLUE)
+    .b(-390, 60, -366, 120, 50, CONTAINER_RED)
+    .o(-390, 60, -366, 120, 50, 100, CONTAINER_GREEN)
+    .b(-420, -200, -408, -188, 24, CRATE)
+    // The scaffold by the ship, a stair up to it from the south and the
+    // ramp from it up to the deck.
+    .b(-150, -40, -100, 40, 48, CONCRETE)
+    .o(-150, -40, -100, 40, 48, 50, PAVING)
+    .stair(2, -40, -150, -130, 0, 10, CONCRETE)
+    .ramp(0, -50, -12, 12, 50, 50)
+    // The ship on its blocks, half of it: the other half is the same
+    // turned. Room to walk under its hull; a rail along its deck but
+    // where the ramp comes up; a wheelhouse at each end.
+    .b(-10, -180, 0, -160, 40, CONCRETE)
+    .b(-10, -50, 0, -30, 40, CONCRETE)
+    .b(-10, 30, 0, 50, 40, CONCRETE)
+    .b(-10, 160, 0, 180, 40, CONCRETE)
+    .b(-44, -110, -34, -90, 40, WOOD)
+    .b(-44, 90, -34, 110, 40, WOOD)
+    .o(-50, -180, 0, 180, 40, 100, METAL)
+    .o(-30, 180, 0, 200, 40, 100, METAL)
+    .o(-30, -200, 0, -180, 40, 100, METAL)
+    .o(-50, -180, -48, -12, 100, 116, METAL)
+    .o(-50, 12, -48, 180, 100, 116, METAL)
+    .o(-30, 100, 0, 160, 100, 160, PLASTER)
+    .o(-30, -160, 0, -100, 100, 160, PLASTER)
+    .o(-32, 98, 0, 162, 160, 164, ROOF)
+    .o(-32, -162, 0, -98, 160, 164, ROOF)
+    // About the ship's ends and in the middle yard: containers two high,
+    // crates, a low wall.
+    .b(-130, 250, -105, 310, 50, CONTAINER_BLUE)
+    .o(-130, 250, -105, 310, 50, 100, CONTAINER_RED)
+    .b(-200, -320, -140, -295, 50, CONTAINER_GREEN)
+    .b(-90, -280, -78, -268, 24, CRATE)
+    .o(-90, -280, -78, -268, 24, 48, CRATE)
+    .b(-78, -280, -66, -268, 14, CRATE)
+    .b(-60, 290, -48, 302, 24, CRATE)
+    .b(-200, 60, -194, 110, 22, CONCRETE)
+    .b(-210, -150, -198, -138, 24, CRATE)
+    // Lamps.
+    .b(-184, 136, -180, 140, 130, METAL)
+    .b(-154, 40, -150, 44, 130, METAL)
+    .both();
+
+const YARD_SOLIDS: [Solid; YARD.n] = YARD.exact();
+crate::index_of!(YARD_INDEX, &YARD_SOLIDS, 480 * T, 400 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(YARD_FINE, &YARD_SOLIDS, 480 * T, 400 * T);
+
+const YARD_SPOTS: [(i32, i32); 6] = [
+    tp(-300, 60),
+    tp(-200, 0),
+    tp(-120, -250),
+    tp(-170, 250),
+    tp(-25, 0),
+    tp(-430, 260),
+];
+
 /// The games of the first maps, and of those of the zone game.
 const OUT_ONLY: u8 = 1 << crate::mode::OUT;
 const ZONES_ONLY: u8 = 1 << crate::mode::ZONES;
@@ -926,12 +1292,12 @@ const LAST_ONLY: u8 = 1 << crate::mode::LAST;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 8] = [
+pub const MAPS: [Map; 10] = [
     Map {
         name: "Hamnen",
         hx: 280 * T,
         hy: 200 * T,
-        solids: HARBOUR.solids(),
+        solids: &HARBOUR_SOLIDS,
         index: &HARBOUR_INDEX,
         #[cfg(feature = "fine")]
         fine: &HARBOUR_FINE,
@@ -956,7 +1322,7 @@ pub const MAPS: [Map; 8] = [
         name: "Kvarteret",
         hx: 260 * T,
         hy: 220 * T,
-        solids: TOWN.solids(),
+        solids: &TOWN_SOLIDS,
         index: &TOWN_INDEX,
         #[cfg(feature = "fine")]
         fine: &TOWN_FINE,
@@ -981,7 +1347,7 @@ pub const MAPS: [Map; 8] = [
         name: "Ruinen",
         hx: 240 * T,
         hy: 240 * T,
-        solids: RUINS.solids(),
+        solids: &RUINS_SOLIDS,
         index: &RUINS_INDEX,
         #[cfg(feature = "fine")]
         fine: &RUINS_FINE,
@@ -1006,7 +1372,7 @@ pub const MAPS: [Map; 8] = [
         name: "Bangården",
         hx: 300 * T,
         hy: 220 * T,
-        solids: FREIGHT.solids(),
+        solids: &FREIGHT_SOLIDS,
         index: &FREIGHT_INDEX,
         #[cfg(feature = "fine")]
         fine: &FREIGHT_FINE,
@@ -1031,7 +1397,7 @@ pub const MAPS: [Map; 8] = [
         name: "Lagret",
         hx: 320 * T,
         hy: 280 * T,
-        solids: DEPOT.solids(),
+        solids: &DEPOT_SOLIDS,
         index: &DEPOT_INDEX,
         #[cfg(feature = "fine")]
         fine: &DEPOT_FINE,
@@ -1056,7 +1422,7 @@ pub const MAPS: [Map; 8] = [
         name: "Borgen",
         hx: 300 * T,
         hy: 300 * T,
-        solids: CASTLE.solids(),
+        solids: &CASTLE_SOLIDS,
         index: &CASTLE_INDEX,
         #[cfg(feature = "fine")]
         fine: &CASTLE_FINE,
@@ -1114,6 +1480,56 @@ pub const MAPS: [Map; 8] = [
         games: LAST_ONLY,
         wake: &crate::bruket::BRUKET_WAKE,
         loot: crate::bruket::BRUKET.loot(),
+    },
+    Map {
+        name: "Kanalen",
+        hx: 400 * T,
+        hy: 300 * T,
+        solids: &CANAL_SOLIDS,
+        index: &CANAL_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &CANAL_FINE,
+        spawns: [
+            tp(-375, -80),
+            tp(-360, -40),
+            tp(-385, 0),
+            tp(-360, 40),
+            tp(-375, 80),
+        ],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-400 * T, -120 * T, -300 * T, 120 * T),
+        spots: &CANAL_SPOTS,
+        zones: [tp(30, -60), tp(100, 40)],
+        theme: 1,
+        games: OUT_ONLY,
+        wake: &[],
+        loot: &[],
+    },
+    Map {
+        name: "Varvet",
+        hx: 480 * T,
+        hy: 400 * T,
+        solids: &YARD_SOLIDS,
+        index: &YARD_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &YARD_FINE,
+        spawns: [
+            tp(-450, -60),
+            tp(-440, -30),
+            tp(-460, 0),
+            tp(-440, 30),
+            tp(-450, 60),
+        ],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-480 * T, -120 * T, -400 * T, 120 * T),
+        spots: &YARD_SPOTS,
+        zones: [tp(270, 215), tp(265, -215)],
+        theme: 0,
+        games: ZONES_ONLY,
+        wake: &[],
+        loot: &[],
     },
 ];
 
