@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 use arena_rules::maps::{self, look, MAPS, ZONE_R};
 use arena_rules::wire::flag;
 use arena_rules::{mode, nade, weapons, Phase, SLOTS};
-use vy_sdk::m3::{self, Mesh, Model, ModelId, Scene};
+use vy_sdk::m3::{self, Glass, Light, Look, Mesh, Model, ModelId, Scene};
 use vy_sdk::prelude::*;
 
 const TAU: f32 = core::f32::consts::TAU;
@@ -108,6 +108,30 @@ struct Weather {
     fog_full: f32,
     fog_most: f32,
     sky_tint: V3,
+}
+
+/// A colour as the eye sees it (as the page's colours were made, before
+/// ABI 1.5) as light: each channel to the power 2.2, as sRGB is read
+/// (SPEC-H.3.3). Above 1 it goes on the same way.
+pub(crate) fn lin(c: V3) -> V3 {
+    c.map(|x| libm::powf(x.max(0.0), 2.2))
+}
+
+/// How a map's picture is drawn in linear light (SPEC-H.3.3 to H.3.5):
+/// the exposure, the glow round what is brighter than white, and how much
+/// the haze shines towards the sun, most in the harbour's evening.
+fn look_of(theme: u8) -> Look {
+    let (exposure, haze) = match theme {
+        3 => (0.95, 0.6),
+        4 => (1.0, 0.15),
+        _ => (0.95, 0.3),
+    };
+    Look {
+        exposure,
+        bloom: 0.3,
+        bloom_from: 1.0,
+        haze,
+    }
 }
 
 fn weather(theme: u8) -> Weather {
@@ -303,7 +327,28 @@ pub struct Three {
     flat: Shape,
     /// Models built so far, out of all.
     pub built: usize,
+    /// What a frame draws after its meshes, gathered while they are
+    /// drawn (ABI 1.5): the lights and the glass.
+    after: core::cell::RefCell<After>,
 }
+
+/// The point lights and the glass of a frame (SPEC appendix H), drawn
+/// after its meshes: the brightest lights near the eye, and the glass
+/// from the farthest to the nearest, so that each is laid over what is
+/// behind it.
+#[derive(Default)]
+struct After {
+    /// Each light with how much it is seen: brighter and nearer first.
+    lights: Vec<(f32, Light)>,
+    /// Each glass with how far it is from the eye.
+    glass: Vec<(f32, ModelId, Glass)>,
+    /// Where the eye is this frame.
+    eye: V3,
+}
+
+/// The most point lights a frame draws: each makes what it lights cost
+/// more to draw (SPEC-9.3.3).
+const MOST_LIGHTS: usize = 4;
 
 impl Job {
     /// The map the model is of, if it is of one.
@@ -435,7 +480,59 @@ impl Three {
             round: Shape::default(),
             flat: Shape::default(),
             built: 0,
+            after: core::cell::RefCell::new(After::default()),
         }
+    }
+
+    /// A point light this frame at `at`, of `color`, reaching `reach`
+    /// (SPEC-H.3.1), seen from `eye`: the brightest and nearest are drawn.
+    fn shine(&self, at: V3, color: V3, reach: f32, eye: V3) {
+        let d = away(eye, at);
+        let bright = color[0].max(color[1]).max(color[2]);
+        if bright <= 0.0 || d > reach + FAR {
+            return;
+        }
+        let weight = bright * reach / (1.0 + d * d);
+        self.after.borrow_mut().lights.push((
+            weight,
+            Light {
+                at,
+                color: color.map(|c| c.clamp(0.0, 64.0)),
+                reach,
+            },
+        ));
+    }
+
+    /// A glass this frame (SPEC-H.3.2), drawn after the meshes with the
+    /// others from the farthest from `eye` to the nearest.
+    fn lay(&self, id: ModelId, g: &Glass, eye: V3) {
+        let at = [g.matrix[3], g.matrix[7], g.matrix[11]];
+        let mut g = *g;
+        for c in &mut g.tint {
+            *c = c.clamp(0.0, 64.0);
+        }
+        g.gloss = g.gloss.clamp(0.0, 1.0);
+        g.opacity = g.opacity.clamp(0.0, 1.0);
+        self.after.borrow_mut().glass.push((away(eye, at), id, g));
+    }
+
+    /// After the meshes: the layer in linear light (`look`), the lights
+    /// and the glass gathered while they were drawn (SPEC-H.2.1).
+    fn finish(&self, f: &mut Frame, look: &Look) -> Result<(), VyError> {
+        let mut after = self.after.borrow_mut();
+        let After { lights, glass, .. } = &mut *after;
+        f.look(look)?;
+        lights.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, l) in lights.iter().take(MOST_LIGHTS) {
+            f.light(l)?;
+        }
+        glass.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, id, g) in glass.iter() {
+            f.glass(*id, g)?;
+        }
+        lights.clear();
+        glass.clear();
+        Ok(())
     }
 
     /// Whether `model` is the ball, as the client has it, and what the
@@ -848,6 +945,12 @@ impl Three {
     /// Draw the scene: the 3D part of the frame. It comes first in the
     /// list (SPEC-D.4.2).
     pub fn draw(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        {
+            let mut after = self.after.borrow_mut();
+            after.lights.clear();
+            after.glass.clear();
+            after.eye = v.eye.at;
+        }
         let k = usize::from(c.world.map) % MAPS.len();
         let map = &MAPS[k];
         let w = weather(map.theme);
@@ -947,6 +1050,7 @@ impl Three {
         for c in &mut fog {
             *c *= 1.0 - 0.5 * dusk;
         }
+        let fog = lin(fog).map(|c| c.clamp(0.0, 2.0));
         let clear = [fog[0].min(1.0), fog[1].min(1.0), fog[2].min(1.0)];
         let len = libm::sqrtf(
             w.sun_dir[0] * w.sun_dir[0] + w.sun_dir[1] * w.sun_dir[1] + w.sun_dir[2] * w.sun_dir[2],
@@ -958,9 +1062,12 @@ impl Three {
             near: NEAR,
             far: FAR,
             sun_dir: [w.sun_dir[0] / len, w.sun_dir[1] / len, w.sun_dir[2] / len],
-            sun: lit(w.sun, 1.2, 0.55),
-            sky: lit(w.sky, 2.0, 0.5),
-            ground: lit(w.ground, 2.0, 0.5),
+            // The weather's colours are as the eye sees them: in linear
+            // light (ABI 1.5) they are light (`lin`), as the client reads
+            // the images' and the vertices' colours.
+            sun: lit(lin(w.sun), 1.2, 0.55),
+            sky: lit(lin(w.sky), 2.0, 0.5),
+            ground: lit(lin(w.ground), 2.0, 0.5),
             fog,
             fog_start,
             fog_full,
@@ -1095,12 +1202,11 @@ impl Three {
                     continue;
                 }
                 spent += cost;
-                let mut m = Mesh::new(mul(&shift(k.at), &sized([size, size, size])));
-                m.tint = [0.7, 0.05, 0.04];
-                m.unlit = true;
-                m.casts = false;
-                m.receives = false;
-                mesh(f, self.cube, m)?;
+                if let Some(id) = self.cube.id() {
+                    let mut g = Glass::new(mul(&shift(k.at), &sized([size, size, size])), 0.8);
+                    g.tint = lin([0.7, 0.05, 0.04]);
+                    self.lay(id, &g, eye.at);
+                }
                 continue;
             }
             let (chips, dust, metal) = struck(k.on);
@@ -1161,11 +1267,11 @@ impl Three {
                         }
                         spent += cost;
                         let shade = 0.8 + 0.12 * chance(100 + p);
-                        let mut m = Mesh::new(mul(&shift(at), &sized([r, r * 0.8, r])));
-                        m.tint = scale(dust, shade);
-                        m.casts = false;
-                        m.receives = false;
-                        put(f, ball, &m)?;
+                        let mut g =
+                            Glass::new(mul(&shift(at), &sized([r, r * 0.8, r])), 0.7 * fall);
+                        g.tint = lin(scale(dust, shade));
+                        g.unlit = false;
+                        self.lay(ball, &g, eye.at);
                     }
                 }
                 let t = age / 1000.0;
@@ -1218,12 +1324,12 @@ impl Three {
                         break;
                     }
                     spent += cost;
-                    let mut m = Mesh::new(bar(tail, head));
-                    m.tint = [2.0, 1.6, 0.8];
-                    m.unlit = true;
-                    m.casts = false;
-                    m.receives = false;
-                    mesh(f, self.cube, m)?;
+                    if let Some(id) = self.cube.id() {
+                        let mut g = Glass::new(bar(tail, head), 1.0 - t * 0.6);
+                        g.tint = [5.0, 3.6, 1.4];
+                        g.additive = true;
+                        self.lay(id, &g, eye.at);
+                    }
                 }
             }
         }
@@ -1249,17 +1355,17 @@ impl Three {
                     break 'lines;
                 }
                 spent += cost;
-                let mut m = Mesh::new(bar(a, b));
-                m.tint = [2.0, 1.75, 1.1];
-                m.unlit = true;
-                m.casts = false;
-                m.receives = false;
-                mesh(f, self.cube, m)?;
+                if let Some(id) = self.cube.id() {
+                    let mut g = Glass::new(bar(a, b), 0.9);
+                    g.tint = [4.0, 3.4, 2.0];
+                    g.additive = true;
+                    self.lay(id, &g, eye.at);
+                }
             }
         }
 
         self.zones(f, c, v)?;
-        self.storm(f, c, v)?;
+        self.storm(c, v)?;
         self.thrown(f, c, v, if hidden { &[] } else { &clouds }, &shares)?;
         self.fires(f, c, v)?;
 
@@ -1268,7 +1374,11 @@ impl Three {
         if c.alive() {
             self.held(f, c, v)?;
         }
-        self.showcase(f, v, w.sun_dir)
+        self.showcase(f, v, w.sun_dir)?;
+        // Then, after every mesh: the picture in linear light, with its
+        // glow, the lights of fire and shots, and what is see-through
+        // or shines (ABI 1.5).
+        self.finish(f, &look_of(map.theme))
     }
 
     /// The id of weapon `id`'s model (the knife's of make `make`), once
@@ -1335,25 +1445,36 @@ impl Three {
                 let tall = (0.7 + 0.7 * models::chance(k as u32, q as u32 + 11)) * flick * fade;
                 let wide =
                     (0.35 + 0.25 * models::chance(k as u32, q as u32 + 23)) * (0.6 + 0.4 * fade);
-                let mut m = Mesh::new(mul(
-                    &shift(at),
-                    &mul(
-                        &turn_y(a + 0.4 * sin(t * 1.3 + kf)),
-                        &sized([wide, tall, wide]),
+                let mut g = Glass::new(
+                    mul(
+                        &shift(at),
+                        &mul(
+                            &turn_y(a + 0.4 * sin(t * 1.3 + kf)),
+                            &sized([wide, tall, wide]),
+                        ),
                     ),
-                ));
-                m.unlit = true;
-                m.casts = false;
-                m.receives = false;
-                put(f, flame, &m)?;
+                    0.9,
+                );
+                g.tint = [3.0, 2.4, 2.2];
+                g.additive = true;
+                self.lay(flame, &g, v.eye.at);
             }
+            // Its light on the ground and the walls about it, flickering.
+            let flick = 0.8 + 0.2 * sin(t * 9.0 + q as f32) * sin(t * 5.3);
+            let k = fade * flick;
+            self.shine(
+                [mid[0], mid[1] + 0.7, mid[2]],
+                [5.0 * k, 2.3 * k, 0.7 * k],
+                rm + 4.0,
+                v.eye.at,
+            );
         }
         Ok(())
     }
 
     /// Where everyone is on their own, the wall of the ring: bars of
     /// violet light as high as the houses, about the ring as it is now.
-    fn storm(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+    fn storm(&self, c: &Client, v: &View) -> Result<(), VyError> {
         let w = &c.world;
         if w.setup.mode != mode::LAST || !matches!(w.phase, Phase::Play | Phase::RoundEnd) {
             return Ok(());
@@ -1375,12 +1496,10 @@ impl Three {
         }
         let at = [models::metres(mid.0), -0.2, models::metres(mid.1)];
         let beat = 1.0 + 0.15 * sin(v.now as f32 / 420.0);
-        let mut m = Mesh::new(mul(&shift(at), &sized([r, 40.0, r])));
-        m.tint = [0.72 * beat, 0.44 * beat, 1.3 * beat];
-        m.unlit = true;
-        m.casts = false;
-        m.receives = false;
-        put(f, id, &m)
+        let mut g = Glass::new(mul(&shift(at), &sized([r, 40.0, r])), 0.55);
+        g.tint = lin([0.72 * beat, 0.44 * beat, 1.3 * beat]);
+        self.lay(id, &g, v.eye.at);
+        Ok(())
     }
 
     /// The two zones of the zone game: a ring on the ground about each
@@ -1444,14 +1563,6 @@ impl Three {
     ) -> Result<(), VyError> {
         let Some(ball) = self.ball.id() else {
             return Ok(());
-        };
-        let plain = |at: V3, size: V3, tint: V3, lit: bool| {
-            let mut m = Mesh::new(mul(&shift(at), &sized(size)));
-            m.tint = tint;
-            m.unlit = !lit;
-            m.casts = false;
-            m.receives = false;
-            m
         };
         let w = &c.world;
         for (k, n) in w.nades[..w.n_nades].iter().enumerate() {
@@ -1582,14 +1693,13 @@ impl Three {
             for n in 0..lumps.len() {
                 let (at, size) = place(n);
                 let shade = 0.5 + 0.03 * n as f32;
-                let mut m = plain(
-                    at,
-                    [size, size * 0.82, size],
-                    [shade, shade, shade * 1.02],
-                    true,
-                );
-                m.receives = true;
-                put(f, ball, &m)?;
+                // See-through at their edges (ABI 1.5): the cloud's own
+                // ball under them stays whole, as the rules have it.
+                let mut g = Glass::new(mul(&shift(at), &sized([size, size * 0.82, size])), 0.75);
+                g.tint = lin([shade, shade, shade * 1.02]);
+                g.unlit = false;
+                g.receives = true;
+                self.lay(ball, &g, v.eye.at);
             }
         }
         // The explosions, nearest first: a ball of fire that swells and
@@ -1663,7 +1773,39 @@ impl Three {
                     continue;
                 }
                 spent += cost;
-                put(f, ball, &plain(at, size, tint, lit))?;
+                // The fire adds its light to what is behind it, twice as
+                // bright, so that it glows; the smoke lies over it.
+                let mut g = Glass::new(mul(&shift(at), &sized(size)), if lit { 0.85 } else { 1.0 });
+                g.tint = if lit {
+                    lin(tint)
+                } else {
+                    scale(lin(tint), 2.0)
+                };
+                g.unlit = !lit;
+                g.additive = !lit;
+                self.lay(ball, &g, v.eye.at);
+            }
+            // Its light on all about it, for as long as it burns.
+            let t = (age / crate::client::BLAST_MS as f32).clamp(0.0, 1.0);
+            let k = (1.0 - t) * (1.0 - t);
+            match b.kind {
+                nade::HE => self.shine(
+                    [b.at[0], b.at[1] + 0.8, b.at[2]],
+                    [12.0 * k, 7.0 * k, 2.4 * k],
+                    10.0,
+                    v.eye.at,
+                ),
+                nade::FIRE => self.shine(
+                    [b.at[0], b.at[1] + 0.5, b.at[2]],
+                    [9.0 * k, 4.2 * k, 1.2 * k],
+                    8.0,
+                    v.eye.at,
+                ),
+                nade::FLASH if age < 220.0 => {
+                    let k = 1.0 - age / 220.0;
+                    self.shine(b.at, [24.0 * k, 24.0 * k, 22.0 * k], 14.0, v.eye.at)
+                }
+                _ => {}
             }
         }
         Ok(())
@@ -1789,12 +1931,13 @@ impl Three {
             if let Some(when) = flash.filter(|_| weapons::get(wid).magazine > 0) {
                 if let Some(fl) = self.flash.id() {
                     let at = mul(&gun, &shift([0.0, 0.03, muzzle(wid)]));
-                    let mut m = Mesh::new(mul(&at, &models::flash_turn(when)));
-                    m.tint = [1.5, 1.3, 1.0];
-                    m.unlit = true;
-                    m.casts = false;
-                    m.receives = false;
-                    put(f, fl, &m)?;
+                    let mut g = Glass::new(mul(&at, &models::flash_turn(when)), 1.0);
+                    g.tint = [3.6, 3.0, 2.0];
+                    g.additive = true;
+                    let p = [at[3], at[7], at[11]];
+                    let eye = self.after.borrow().eye;
+                    self.lay(fl, &g, eye);
+                    self.shine(p, [3.0, 2.2, 1.0], 4.0, eye);
                 }
             }
         }
@@ -2024,12 +2167,12 @@ impl Three {
         if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
             if let Some(fl) = self.flash.id() {
                 let at = mul(&place, &shift([0.0, 0.03, muzzle(wid)]));
-                let mut m = Mesh::new(mul(&at, &models::flash_turn(c.flash_until)));
-                m.tint = [1.5, 1.3, 1.0];
-                m.unlit = true;
-                m.casts = false;
-                m.receives = false;
-                put(f, fl, &m)?;
+                let mut g = Glass::new(mul(&at, &models::flash_turn(c.flash_until)), 1.0);
+                g.tint = [3.6, 3.0, 2.0];
+                g.additive = true;
+                self.lay(fl, &g, v.eye.at);
+                // The flash lights the hands, the gun and what is near.
+                self.shine([at[3], at[7], at[11]], [3.5, 2.6, 1.2], 5.0, v.eye.at);
             }
         }
         Ok(())
@@ -2367,6 +2510,9 @@ fn nearest_first<T>(all: &mut [T], far: impl Fn(&T) -> f32) {
 /// bright as can be.
 fn within(m: &Mesh) -> Mesh {
     let mut m = *m;
+    // The tint is a colour as the eye sees it: as light in the layer's
+    // linear light (`lin`).
+    m.tint = lin(m.tint);
     for c in &mut m.tint {
         *c = c.clamp(0.0, 2.0);
     }
@@ -2866,10 +3012,13 @@ pub(crate) mod tests {
         let w = within(&m);
         assert_eq!(w.tint, [2.0, 0.0, 1.0]);
         assert_eq!(w.gloss, 1.0);
-        // What is within is as it was.
-        m.tint = [0.3, 2.0, 0.0];
+        // What is within is as it was, the tint as light (ABI 1.5): a
+        // colour as the eye sees it to the power 2.2.
+        m.tint = [0.0, 1.0, 0.5];
         m.gloss = 0.55;
-        assert_eq!(within(&m), m);
+        let w = within(&m);
+        assert_eq!(w.tint, [0.0, 1.0, libm::powf(0.5, 2.2)]);
+        assert_eq!(w.gloss, 0.55);
     }
 
     /// What the client charges for the model placed by `m`, in windows,
