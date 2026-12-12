@@ -352,6 +352,30 @@ ABI 1.4 är fryst och finns i klienten från v0.7.0 (`docs/identitet/README.md`)
 `"abi": "1.4"`. En klient före v0.7.0 känner inte capabilityn `identity` och avvisar manifestet
 som ogiltigt (SPEC-8.1.2) utan att visa sidans reserv, så en sida som begär den kräver v0.7.0.
 
+### Ljus, glas och linjärt ljus (ABI 1.5, under arbete)
+
+ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen efter
+`Frame::scene` och alla `Frame::mesh`: högst en `Frame::look`, högst 16 `Frame::light` och sedan
+`Frame::glass`. Står de i fel ordning ritas inget lager.
+
+- **`m3::Look` ritar lagret i linjärt ljus**: bildernas och hörnens färger läses som sRGB,
+  provens ljus får gå över vitt, och bilden får glöd (`bloom`, det som är ljusare än
+  `bloom_from`), dis mot solen (`haze`) och en tonkurva före 8 bitar. Färgerna i `Scene`, `tint`
+  och ljusen är då linjära: en färg som var `c` i en sida utan `LOOK` blir ungefär `c^2,2`. Ett
+  prov håller högst 65 504.
+- **`m3::Light` är ett punktljus** med färg 0–64 per kanal och en räckvidd; det lyser upp det som
+  står nära och kastar ingen skugga. Lägg de närmaste eller starkaste först om sidan har fler än
+  16.
+- **`m3::Glass` är en modell som ritas genomskinlig** (`opacity` gånger bildens alfa) eller
+  `additive`, som lägger sitt ljus på det bakom, som eld och mynningsflammor. Glas ritas efter
+  alla `MESH`, döljer inget bakom sig och skriver inget djup: rita det som är längst bort först.
+- **Det kostar.** En `LOOK` kostar två enheter per pixel i bildens budget, och varje ljus gör
+  upplysta pixlar dyrare (SPEC-9.3.3). Ett lager med `LOOK` ritas därför bara med grafikkort i ett
+  fönster; utan ett fylls ytan med `clear` och klienten säger att sidan behöver ett grafikkort.
+
+ABI 1.5 är under arbete: ingen klient släpps med den förrän bilagan är fryst. En sida som
+använder den skriver `"abi": "1.5"` i sitt manifest. Arena använder den från Arena 16.
+
 ## 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).

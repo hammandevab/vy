@@ -187,12 +187,12 @@ void main() {
     if (u_blend != 2) {
         c += (fog - c) * t;
     }
-    c = max(c, 0.0);
-    // SPEC-H.3.2, premultiplied: what a GLASS lays is its colour times its
-    // alpha, not clamped first, so that a byte buffer's clamp falls where
-    // the reference's does.
+    // SPEC-D.7.6 holds the colour to 0-1, and in linear light to 0-65504,
+    // the most a half float holds (SPEC-H.3.3); a GLASS lays that colour
+    // (SPEC-H.3.2), premultiplied: times its alpha.
+    c = clamp(c, 0.0, u_linear ? 65504.0 : 1.0);
     if (u_blend == 0) {
-        f_color = vec4(u_linear ? c : min(c, 1.0), 1.0);
+        f_color = vec4(c, 1.0);
     } else if (u_blend == 1) {
         f_color = vec4(c * alpha, alpha);
     } else {
@@ -224,12 +224,14 @@ void main() {
 "#;
 
 /// The rows of a texture counted down from its top, as the reference counts
-/// them (the framebuffers count up).
+/// them (the framebuffers count up). What blending took past a half float,
+/// infinite or not a number, is read as the most SPEC-H.3.3 allows.
 const IMAGE_ROWS: &str = r#"
 vec3 at(sampler2D t, ivec2 p) {
     ivec2 size = textureSize(t, 0);
     p = clamp(p, ivec2(0), size - 1);
-    return texelFetch(t, ivec2(p.x, size.y - 1 - p.y), 0).rgb;
+    vec3 v = texelFetch(t, ivec2(p.x, size.y - 1 - p.y), 0).rgb;
+    return mix(min(v, vec3(65504.0)), vec3(65504.0), isnan(v));
 }
 ivec2 here(ivec2 size) {
     ivec2 p = ivec2(gl_FragCoord.xy);
@@ -524,20 +526,28 @@ impl Gl3d {
         })
     }
 
-    /// A texture of `w` x `h` half floats with a framebuffer into it, read
-    /// a texel at a time.
-    unsafe fn target(gl: &glow::Context, w: i32, h: i32) -> Result<Target, GlError> {
+    /// A texture of `w` x `h` floats with a framebuffer into it, read a
+    /// texel at a time: half floats for the frame, which the multisampled
+    /// one is resolved into and must match, and full ones for the glow's
+    /// sizes, which the exposure may take past what a half float holds
+    /// (granskning 0078, fynd 3).
+    unsafe fn target(gl: &glow::Context, w: i32, h: i32, full: bool) -> Result<Target, GlError> {
         let tex = gl.create_texture().map_err(GlError::Draw)?;
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        let (format, kind) = if full {
+            (glow::RGBA32F, glow::FLOAT)
+        } else {
+            (glow::RGBA16F, glow::HALF_FLOAT)
+        };
         gl.tex_image_2d(
             glow::TEXTURE_2D,
             0,
-            glow::RGBA16F as i32,
+            format as i32,
             w,
             h,
             0,
             glow::RGBA,
-            glow::HALF_FLOAT,
+            kind,
             glow::PixelUnpackData::Slice(None),
         );
         for (k, v) in [
@@ -562,7 +572,7 @@ impl Gl3d {
         if status != glow::FRAMEBUFFER_COMPLETE {
             gl.delete_framebuffer(fbo);
             gl.delete_texture(tex);
-            return Err(GlError::Unsupported("a framebuffer of half floats"));
+            return Err(GlError::Unsupported("a framebuffer of floats"));
         }
         Ok(Target { tex, fbo, w, h })
     }
@@ -605,13 +615,15 @@ impl Gl3d {
             Self::drop_target(gl, b);
         }
         post.size = (w, h);
-        post.hdr = Some(Self::target(gl, w as i32, h as i32)?);
+        post.hdr = Some(Self::target(gl, w as i32, h as i32, false)?);
         let (mut lw, mut lh) = (w as i32, h as i32);
         for _ in 0..m3::BLOOM_LEVELS {
             lw = (lw + 1) / 2;
             lh = (lh + 1) / 2;
-            post.levels
-                .push([Self::target(gl, lw, lh)?, Self::target(gl, lw, lh)?]);
+            post.levels.push([
+                Self::target(gl, lw, lh, true)?,
+                Self::target(gl, lw, lh, true)?,
+            ]);
         }
         Ok(())
     }

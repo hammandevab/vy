@@ -1566,7 +1566,9 @@ mod imp {
     /// A floor and a back wall, a textured box with an alpha, three point
     /// lights, a pane of glass and an added glow, at 640 x 400: the layer
     /// of ABI 1.5 with and without a `LOOK`.
-    fn light_and_glass(look: Option<vy_dl::Look>) -> (Vec<u8>, ImageCache) {
+    /// `hot`: 2048 panes of flame at 64 added on top, past what a half
+    /// float holds (SPEC-H.3.3, granskning 0078, fynd 3).
+    fn light_and_glass(look: Option<vy_dl::Look>, hot: bool) -> (Vec<u8>, ImageCache) {
         // A 16 x 16 checker with a soft alpha, for the glass.
         let mut img = RgbaImage::new(16, 16);
         for (i, p) in img.data.chunks_exact_mut(4).enumerate() {
@@ -1629,7 +1631,18 @@ mod imp {
             [0.0, 0.0, -1.0],
             [255, 150, 40],
         );
-        for m in [floor, wall, pane, flame] {
+        let mut stack = flame.clone();
+        for k in 1..2048u16 {
+            stack.positions.extend(&flame.positions);
+            stack.normals.extend(&flame.normals);
+            stack.uvs.extend(&flame.uvs);
+            stack.colors.extend(&flame.colors);
+            stack
+                .indices
+                .extend(flame.indices.iter().map(|i| i + 4 * k));
+        }
+        stack.len = 8 + 2048 * (4 * 36 + 12);
+        for m in [floor, wall, pane, flame, stack] {
             images.models.add(m).unwrap();
         }
         let scene = vy_dl::Scene {
@@ -1702,6 +1715,22 @@ mod imp {
             4,
         )
         .unwrap();
+        if hot {
+            dl.glass(
+                &vy_dl::Glass {
+                    model: 5,
+                    matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                    image: 0,
+                    tint: [64.0; 3],
+                    gloss: 0.0,
+                    opacity: 1.0,
+                    flags: (vy_abi::m3::UNLIT | vy_abi::m3::ADDITIVE) as u8,
+                },
+                2,
+                4,
+            )
+            .unwrap();
+        }
         dl.rect(10.0, 10.0, 40.0, 40.0, 0.0, 0xFFFF_FFFF).unwrap();
         dl.end().unwrap();
         (dl.bytes().to_vec(), images)
@@ -1709,15 +1738,22 @@ mod imp {
 
     /// SPEC-11.3.3 for ABI 1.5 (SPEC appendix H): the GPU draws point
     /// lights, glass laid over and added, and a layer in linear light with
-    /// its glow and curve within the tolerance of the reference.
+    /// its glow and curve within the tolerance of the reference, also when
+    /// glass adds past what the GPU's half floats hold.
     fn spec_11_3_3_the_gpu_draws_light_and_glass_within_the_tolerance(
         ctx: &mut GlContext,
         failures: &mut Vec<String>,
     ) -> Result<String, String> {
         let (w, h) = (640, 400);
         let mut lines = Vec::new();
-        for (what, look) in [
-            ("bytes", None),
+        let hot = vy_dl::Look {
+            exposure: 1.0 / 65_536.0,
+            bloom: 0.8,
+            bloom_from: 0.7,
+            haze: 0.6,
+        };
+        for (what, look, hot) in [
+            ("bytes", None, false),
             (
                 "linear",
                 Some(vy_dl::Look {
@@ -1726,6 +1762,7 @@ mod imp {
                     bloom_from: 1.0,
                     haze: 0.6,
                 }),
+                false,
             ),
             (
                 "linear with glow",
@@ -1735,9 +1772,11 @@ mod imp {
                     bloom_from: 0.7,
                     haze: 0.6,
                 }),
+                false,
             ),
+            ("past a half float", Some(hot), true),
         ] {
-            let (list, images) = light_and_glass(look);
+            let (list, images) = light_and_glass(look, hot);
             let mut text = TextEngine::new();
             let want = vy_render::render(&list, w, h, 1.0, &mut text, &images)
                 .map_err(|e| e.to_string())?;
@@ -1799,7 +1838,7 @@ mod imp {
         Ok(format!("light and glass: {}", lines.join("; ")))
     }
 
-    /// Granskning 0037, fynd 2: the layer's buffers age by page frames,    /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
+    /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
     /// model and image; a layer drawn after that has them made again.

@@ -3099,9 +3099,9 @@ fn spec_8_2_1_capabilities_from_names() {
     }
 }
 
-/// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1: a client tells every page what it
-/// is. `vy_init` gets `abi_minor` 4 and `abi_version()` returns 104 in a
-/// 1.4 client, whatever minor version the page's manifest declares: the
+/// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1, SPEC-H.1.1: a client tells every
+/// page what it is. `vy_init` gets `abi_minor` 5 and `abi_version()`
+/// returns 105 in a 1.5 client, whatever minor version the page's manifest declares: the
 /// client's own, not the page's.
 #[test]
 fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
@@ -3117,7 +3117,7 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
                 (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
             {STUBS})"#
     ));
-    for declared in [0, 1, 2, 3, 4] {
+    for declared in [0, 1, 2, 3, 4, 5] {
         let opts = Options {
             abi_minor: declared,
             ..Options::default()
@@ -3127,17 +3127,17 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
         rt.frame_with_dt(0).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            4,
+            5,
             "a page that declares 1.{declared} was given another abi_minor"
         );
         rt.frame_with_dt(1).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            104,
+            105,
             "abi_version() for a page that declares 1.{declared}"
         );
     }
-    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (4, 104));
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (5, 105));
 }
 
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
@@ -4550,11 +4550,12 @@ fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
     assert!(load(&sprite, 2).is_ok() && load(&image, 2).is_ok());
     assert!(load(&sprite, 3).is_ok() && load(&image, 3).is_ok());
     assert!(load(&sprite, 4).is_ok() && load(&image, 4).is_ok());
+    assert!(load(&sprite, 5).is_ok() && load(&image, 5).is_ok());
     for bytes in [&sprite, &image] {
-        match load(bytes, 5) {
+        match load(bytes, 6) {
             Err(Error::Abi(report)) => assert_eq!(
                 report.problems,
-                ["the manifest declares ABI 1.5; this client has 1.4 and the page needs a newer one (SPEC-4.3.3)"]
+                ["the manifest declares ABI 1.6; this client has 1.5 and the page needs a newer one (SPEC-4.3.3)"]
             ),
             other => panic!("a manifest newer than the client: {other:?}"),
         }
@@ -7313,4 +7314,32 @@ fn spec_9_3_4_what_light_and_glass_are_charged() {
     rt.frame_with_dt(5).unwrap();
     let bytes = vy_dl::SCENE_BYTES + vy_dl::LOOK_BYTES + vy_dl::LIGHT_BYTES + 1;
     assert_eq!(rt.last_frame().host_fuel, bytes as u64 * FUEL_PER_DRAW_BYTE);
+}
+
+/// Granskning 0078: SPEC-4.3.4 for ABI 1.5. A module that imports
+/// `dl_look`, `dl_light` and `dl_glass` and whose manifest declares 1.4 is
+/// refused before it loads, one problem for each import; with 1.5 it loads.
+#[test]
+fn review_0078_a_1_4_page_may_not_import_light_or_glass() {
+    let bytes = h_module();
+    assert_eq!(check_abi_bytes(&bytes).unwrap().abi_minor_needed(), 5);
+    let load = |abi_minor: u32| {
+        let options = Options {
+            abi_minor,
+            ..Options::default()
+        };
+        Runtime::load(&bytes, &sha256(&bytes), options).map(|_| ())
+    };
+    assert!(load(5).is_ok());
+    match load(4) {
+        Err(Error::Abi(report)) => assert_eq!(
+            report.problems,
+            [
+                "import vy::dl_look is ABI 1.5 but the manifest declares 1.4 (SPEC-4.3.4)",
+                "import vy::dl_light is ABI 1.5 but the manifest declares 1.4 (SPEC-4.3.4)",
+                "import vy::dl_glass is ABI 1.5 but the manifest declares 1.4 (SPEC-4.3.4)",
+            ]
+        ),
+        other => panic!("a 1.4 module importing dl_look, dl_light and dl_glass: {other:?}"),
+    }
 }
