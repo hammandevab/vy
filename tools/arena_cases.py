@@ -62,8 +62,8 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
 #   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [crowd] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
 # är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar,
-# på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, zonspelets 4 Lagret och 5 Borgen, och 6 Byn och
-# 7 Bruket där den sista som står vinner)
+# på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, zonspelets 4 Lagret och 5 Borgen, 6 Byn och
+# 7 Bruket där den sista som står vinner, och från Arena 17 8 Kanalen och zonspelets 9 Varvet)
 # (med buy har spelaren köpt karbin, väst och hjälm; med zones spelar rummet zonspelet; med nades har
 # spelaren en granat av varje sort; med smoke har spelaren kastat en rökgranat rakt fram när rundan
 # började, eller åt ett visst håll med smoke:<vinkel>; med scope har spelaren prickskyttegeväret med
