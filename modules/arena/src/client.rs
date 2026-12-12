@@ -121,56 +121,11 @@ pub struct Mark {
     pub on: u8,
 }
 
-/// How high a figure that stands as `b` is drawn: on the slope of a ramp
-/// where it stands on one, and else where it stands. The rules stand a
-/// figure on the highest of what is under any of its square, so on a
-/// ramp, whose steps the page draws as one slope (`models::Slope`), on
-/// the step ahead of where its middle is: up to a step and a half over
-/// the slope there. Drawn on the slope it is never higher than it stands
-/// nor lower than what is under its middle; the eye goes with it.
+/// How high a figure that stands as `b` is drawn: as the rules see it
+/// and hit it ([`shot::shown`]), on the slope of a ramp where it stands
+/// on one of the ramp's steps; the eye goes with it.
 pub fn drawn_z(map: &maps::Map, b: &Body) -> i32 {
-    use arena_rules::geo::FIGURE;
-    use maps::look::{ramp, RAMP_RISE};
-    if b.air {
-        return b.z;
-    }
-    let p = b.p;
-    let (mut line, mut under) = (None::<(i32, bool)>, 0);
-    for s in map.ground().near(p) {
-        let inside = p.0 >= s.x0 && p.0 < s.x1 && p.1 >= s.y0 && p.1 < s.y1;
-        let way = ramp(s.look);
-        if inside && s.z1 <= b.z {
-            under = under.max(s.z1 - if way.is_some() { RAMP_RISE / 2 } else { 0 });
-        }
-        let Some(way) = way else {
-            continue;
-        };
-        let near = p.0 > s.x0 - FIGURE
-            && p.0 < s.x1 + FIGURE
-            && p.1 > s.y0 - FIGURE
-            && p.1 < s.y1 + FIGURE;
-        if !near || s.z1 > b.z || b.z - s.z1 > RAMP_RISE + RAMP_RISE / 2 {
-            continue;
-        }
-        // The slope through the middles of the steps' tops, along the
-        // axis the ramp rises on: the same line from every step of it.
-        let (a, lo, hi) = match way {
-            0 => (p.0, s.x0, s.x1),
-            1 => (p.0, s.x1, s.x0),
-            2 => (p.1, s.y0, s.y1),
-            _ => (p.1, s.y1, s.y0),
-        };
-        let z = i64::from(s.z1 - RAMP_RISE / 2)
-            + i64::from(RAMP_RISE) * i64::from(a - lo) / i64::from(hi - lo);
-        let z = z.clamp(i64::from(i32::MIN / 2), i64::from(i32::MAX / 2)) as i32;
-        if line.is_none_or(|(_, was_inside)| inside && !was_inside) {
-            line = Some((z, inside));
-        }
-    }
-    match line {
-        Some((z, _)) => z.min(b.z).max(under),
-        None => b.z,
-    }
+    shot::shown(&map.ground(), b).z
 }
 
 /// What a mark on the ground is on.
@@ -475,6 +430,10 @@ pub struct Client {
     at: i64,
     bodies: [Body; SLOTS],
     pub height: [f32; SLOTS],
+    /// In the air: how much lower than where the rules have it each
+    /// figure left the ground, drawn on a ramp's slope; it comes to
+    /// nothing in a few frames (`place`).
+    lift: [f32; SLOTS],
     /// How far each is down in a duck, 0 to 1, and when each last left
     /// the ground and came down on it.
     pub low: [f32; SLOTS],
@@ -654,6 +613,7 @@ impl Client {
             at: i64::MIN,
             bodies: [Body::REST; SLOTS],
             height: [0.0; SLOTS],
+            lift: [0.0; SLOTS],
             low: [0.0; SLOTS],
             off_at: [i64::MIN / 2; SLOTS],
             down_at: [i64::MIN / 2; SLOTS],
@@ -1839,10 +1799,23 @@ impl Client {
             let z = m(i64::from(drawn_z(&map, b)));
             let gap = z - self.height[i];
             // In the air and after a long way it is where it is; on the
-            // ground it comes to its height in a few frames.
-            self.height[i] = if b.air || gap.abs() > 0.7 || dt <= 0.0 {
+            // ground it comes to its height in a few frames. Off the
+            // ground from a ramp's slope, a little under where the rules
+            // have it in the air, it comes up to that in a few frames
+            // too, and not in one (granskning 0082, fynd 1).
+            let before = self.bodies[i];
+            let from_slope = !before.air && drawn_z(&map, &before) < before.z;
+            if b.air && !self.was_air[i] && from_slope && gap.abs() <= 0.7 && dt > 0.0 {
+                self.lift[i] = -gap;
+            }
+            self.height[i] = if b.air && dt > 0.0 {
+                self.lift[i] *= libm::expf(-dt / 55.0);
+                z + self.lift[i]
+            } else if b.air || gap.abs() > 0.7 || dt <= 0.0 {
+                self.lift[i] = 0.0;
                 z
             } else {
+                self.lift[i] = 0.0;
                 z - gap * libm::expf(-dt / 55.0)
             };
             let want = if b.ducked { 1.0 } else { 0.0 };

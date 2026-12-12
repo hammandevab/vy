@@ -282,7 +282,7 @@ impl Slope {
     fn of(s: &Solid) -> Option<Slope> {
         let way = arena_rules::maps::look::ramp(s.look)?;
         let axis = usize::from(way / 2);
-        let up = if way % 2 == 0 { 1 } else { -1 };
+        let up = if way.is_multiple_of(2) { 1 } else { -1 };
         let (a0, a1) = if axis == 0 {
             (s.x0, s.x1)
         } else {

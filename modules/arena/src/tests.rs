@@ -729,7 +729,10 @@ fn models_draw_a_ramp_as_a_slope() {
                 continue;
             }
             let way = look::ramp(l).unwrap();
-            let (axis, up) = (usize::from(way / 2), if way % 2 == 0 { 1 } else { -1 });
+            let (axis, up) = (
+                usize::from(way / 2),
+                if way.is_multiple_of(2) { 1 } else { -1 },
+            );
             let mut model = vy_sdk::m3::Model::new();
             for part in 0..models::LOOK_PARTS as u8 {
                 let m = models::solids(
@@ -818,8 +821,10 @@ fn models_draw_a_ramp_as_a_slope() {
 /// stand it on the highest step under any of its square, up to a step and
 /// a half over the slope under its middle, and the page draws it where
 /// the slope is under its middle, never higher than the rules stand it.
-/// Up the ramp of the canal's yard it is drawn higher and higher, from
-/// the floor to the top, by no more than the slope rises.
+/// Where its square reaches the top the ramp leads up to, it stands on
+/// that and is drawn there (granskning 0082, fynd 1). Up the ramp of the
+/// canal's yard it is drawn higher and higher, from the floor to the top,
+/// by no more than a step at a time.
 #[test]
 fn a_figure_on_a_ramp_is_drawn_on_its_slope() {
     use arena_rules::maps::MAPS;
@@ -834,12 +839,14 @@ fn a_figure_on_a_ramp_is_drawn_on_its_slope() {
         assert!(z <= b.z, "{x}: {z} over {}", b.z);
         let slope = (i64::from(x - foot) * i64::from(5 * M / 2) / i64::from(top - foot))
             .clamp(0, i64::from(5 * M / 2)) as i32;
-        if x > foot && x < top {
+        if x > foot && x <= top - arena_rules::geo::FIGURE {
             assert!(
                 (z - slope).abs() <= M / 100,
                 "{x}: drawn at {z}, the slope is at {slope}, stands at {}",
                 b.z
             );
+        } else if x > foot && x < top {
+            assert_eq!(z, 5 * M / 2, "{x}: on the top");
         }
         assert!(z >= was && z - was <= M / 4, "{x}: {was} to {z}");
         was = z;
