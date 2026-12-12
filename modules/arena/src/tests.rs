@@ -855,6 +855,93 @@ fn a_figure_on_a_ramp_is_drawn_on_its_slope() {
     assert_eq!(was, 5 * M / 2);
 }
 
+/// Arena 17: the settings and the keys follow the player's Vy-ID account
+/// (`account.rs`). The page asks its server's ID service for a nonce at
+/// once, and the client signs it only after a press, where it must ask
+/// the player; with the assertion the server opens a session, and what it
+/// kept takes the place of what the client had. What changes after is
+/// saved there. A server that keeps nothing is asked once, and a player
+/// who says no is not asked again.
+#[test]
+fn the_settings_and_keys_follow_the_account() {
+    let kept_on_server = {
+        let keys = crate::keys::Keys::new();
+        let mut menu = vec![4u8, 77, 35, 1, 0, 0, 0, 2, 1, 0, 60, 3];
+        menu.extend_from_slice(b"Ada");
+        let keys = keys.blob();
+        let mut b = vec![1u8, menu.len() as u8];
+        b.extend_from_slice(&menu);
+        b.push(keys.len() as u8);
+        b.extend_from_slice(&keys);
+        b
+    };
+    let mut t = Table::new();
+    t.keeping = Some(kept_on_server.clone());
+    mock::with(|h| {
+        h.caps.identity = true;
+        h.id_refusal = vy_sdk::VyError::Gesture.code();
+    });
+    t.frames(3);
+    // The nonce came, and the client would have to ask: it waits.
+    assert!(mock::with(|h| h.id_challenges.is_empty()));
+    assert!(matches!(
+        t.page.account.step,
+        crate::account::Step::Ready { .. }
+    ));
+    // A press: now it signs.
+    mock::with(|h| h.id_refusal = 0);
+    t.key(key::SHIFT_LEFT);
+    assert_eq!(mock::with(|h| h.id_challenges.clone()), vec![vec![7u8; 88]]);
+    mock::with(|h| h.id_waiting = false);
+    t.page.event(Event::IdSigned {
+        request: 1,
+        assertion: Ok(b"VYA1 an assertion"),
+    });
+    t.frames(2);
+    assert!(matches!(
+        t.page.account.step,
+        crate::account::Step::Open { .. }
+    ));
+    // What the server kept is the page's now, and the client's store's.
+    assert_eq!(t.page.menu.volume(), 0.35);
+    assert!(t.page.menu.inverted());
+    assert_eq!(t.page.menu.account_blob(), kept_on_server);
+    assert_eq!(
+        mock::with(|h| h.state.get(b"arena".as_slice()).cloned()),
+        Some(kept_on_server[2..2 + usize::from(kept_on_server[1])].to_vec())
+    );
+    // A change is saved there.
+    t.page.menu.sense_step(true);
+    t.frames(2);
+    assert_eq!(t.keeping.as_ref(), Some(&t.page.menu.account_blob()));
+    assert_ne!(t.keeping.as_ref(), Some(&kept_on_server));
+
+    // A server that keeps nothing: asked once, and never again.
+    let mut t = Table::new();
+    mock::with(|h| h.caps.identity = true);
+    t.frames(200);
+    t.key(key::SHIFT_LEFT);
+    t.frames(10);
+    assert_eq!(t.page.account.step, crate::account::Step::Off);
+    let asked = t.urls.iter().filter(|u| u.ends_with("/_vy/id/nonce"));
+    assert_eq!(asked.count(), 1);
+    assert!(mock::with(|h| h.id_challenges.is_empty()));
+
+    // A player who says no: the page stops, and asks nothing more.
+    let mut t = Table::new();
+    t.keeping = Some(kept_on_server);
+    mock::with(|h| h.caps.identity = true);
+    t.frames(3);
+    t.page.event(Event::IdSigned {
+        request: 1,
+        assertion: Err(vy_sdk::VyError::Denied),
+    });
+    t.frames(200);
+    t.key(key::SHIFT_LEFT);
+    assert_eq!(t.page.account.step, crate::account::Step::Off);
+    assert_eq!(mock::with(|h| h.id_challenges.len()), 1);
+}
+
 /// The models of a map's solids ([`crate::models::solids`]) leave out
 /// what cannot be seen. This holds them against a rule that knows
 /// nothing of how they are made: a place on a face of a solid can be
@@ -1705,6 +1792,12 @@ struct Table {
     /// What the server answers a request to come in with, if not a room:
     /// a status.
     refuse_join: Option<i32>,
+    /// What the server keeps under the player's account, when it is an
+    /// ID service that keeps things for its pages (Arena 17); none when
+    /// it is not, and answers the page's nonce with 404.
+    keeping: Option<Vec<u8>>,
+    /// Every address the page asked, in order.
+    urls: Vec<std::string::String>,
     /// The server answers nothing.
     silent: bool,
     /// The codes the page has asked for, in order.
@@ -1775,6 +1868,8 @@ impl Table {
             rooms: Vec::new(),
             at: None,
             refuse_join: None,
+            keeping: None,
+            urls: Vec::new(),
             silent: false,
             asked: Vec::new(),
             shown: Vec::new(),
@@ -1826,6 +1921,7 @@ impl Table {
                 .collect()
         });
         for (id, url, body) in open {
+            self.urls.push(url.clone());
             let (status, answer) = self.answer(&url, &body);
             mock::with(|h| h.answer_fetch(id, answer.clone()));
             self.page.event(Event::FetchDone {
@@ -1910,6 +2006,38 @@ impl Table {
             let mut view = [0u8; wire::MAX_VIEW];
             let n = wire::write_view(room, slot as u8, &mut view);
             (200, view[..n].to_vec())
+        } else if url.ends_with("/_vy/id/nonce") {
+            // The ID service's nonce, and what a password costs: the
+            // nonce is sevens, here.
+            match &self.keeping {
+                None => (404, Vec::new()),
+                Some(_) => {
+                    let mut a = vec![1u8];
+                    a.extend_from_slice(&[7u8; 88]);
+                    a.extend_from_slice(&[0u8; 12]);
+                    (200, a)
+                }
+            }
+        } else if url.ends_with("/_vy/keep/arena/open") {
+            // A session, its token fives, and what is kept.
+            let Some(kept) = &self.keeping else {
+                return (404, Vec::new());
+            };
+            assert_eq!(body[0], 1);
+            assert_eq!(&body[1..89], &[7u8; 88][..], "the nonce signed");
+            let mut a = vec![1u8];
+            a.extend_from_slice(&[5u8; 32]);
+            a.extend_from_slice(&(kept.len() as u16).to_le_bytes());
+            a.extend_from_slice(kept);
+            (200, a)
+        } else if url.ends_with("/_vy/keep/arena/save") {
+            assert_eq!(
+                &body[..33],
+                &[&[1u8][..], &[5u8; 32]].concat()[..],
+                "the token"
+            );
+            self.keeping = Some(body[33..].to_vec());
+            (200, vec![1])
         } else {
             if let Some(k) = self.at.take() {
                 let (_, room, opened, slot) = &mut self.rooms[k];

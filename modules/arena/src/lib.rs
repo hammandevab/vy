@@ -49,6 +49,7 @@ extern crate std;
 
 extern crate alloc;
 
+mod account;
 mod arms;
 mod client;
 mod icons;
@@ -353,6 +354,11 @@ pub struct Page {
     origin: String,
     /// The start menu and the pause menu, with the settings.
     menu: Menu,
+    /// The settings and keys kept on the server under the player's
+    /// Vy-ID account, and what the client had kept of them when the page
+    /// began (`account.rs`).
+    account: account::Account,
+    began_with: Vec<u8>,
     /// The room the player has asked for; none in the start menu.
     want: Option<Want>,
     /// In a room with the mouse free and the pause menu up.
@@ -679,6 +685,19 @@ impl Page {
                     let _ = fetch_cancel(Request(request));
                     break;
                 }
+            }
+        }
+        match self.account.answered(request, status, &body, now) {
+            account::Came::NotOurs => {}
+            account::Came::Taken => return,
+            account::Came::Kept(kept) => {
+                // What the server keeps takes the place of what the client
+                // had, unless the player has changed something since the
+                // page began: then that goes to the server.
+                if !kept.is_empty() && self.menu.account_blob() == self.began_with {
+                    self.menu.take_up_account(&kept);
+                }
+                return;
             }
         }
         if self.listing.is_some_and(|r| r.0 == request) {
@@ -2736,6 +2755,8 @@ impl App for Page {
     fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
         let white = Color::rgb(0xFF, 0xFF, 0xFF);
         let style = |size: f32, weight: u16, col: Color| text_style(Font::Sans, size, weight, col);
+        let menu = Menu::new(&a_name())?;
+        let began_with = menu.account_blob();
         Ok(Self {
             window,
             s: Styles {
@@ -2759,7 +2780,9 @@ impl App for Page {
             client: Client::new(),
             link: Link::Out { again: 0 },
             origin: origin(),
-            menu: Menu::new(&a_name())?,
+            menu,
+            account: account::Account::new(),
+            began_with,
             want: None,
             paused: false,
             code: String::new(),
@@ -2795,6 +2818,10 @@ impl App for Page {
 
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         let now = now_ms();
+        if self.account.step != account::Step::Off {
+            self.account
+                .tick(&self.origin, now, &self.menu.account_blob());
+        }
         let dt = if now - self.last_frame > REST_MS {
             0.0
         } else {
@@ -3015,6 +3042,9 @@ impl App for Page {
             // (SPEC-F.2.5), and the music asks.
             Event::PointerDown { .. } | Event::KeyDown { repeat: false, .. } => {
                 self.music.pressed();
+                // A nonce waiting for a press is signed with this one: the
+                // client may ask the player who it is (`account.rs`).
+                self.account.pressed(&self.origin, now);
             }
             // A button or a key let go with a menu up: what was set
             // there is kept now, and not first when the game goes on.
@@ -3032,6 +3062,11 @@ impl App for Page {
                 request, status, ..
             } => {
                 self.answered(request, status, now);
+                return true;
+            }
+            // The client signed the nonce for the server, or did not.
+            Event::IdSigned { request, assertion } => {
+                self.account.signed(request, assertion, &self.origin, now);
                 return true;
             }
             Event::Visibility { visible } => {

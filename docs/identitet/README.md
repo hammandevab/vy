@@ -14,7 +14,8 @@ borta står i `docs/reviews/hotanalys-identitet.md`.
 | 1 | Konton, nycklar och ID-tjänsten på servern (`crates/vy-id`, `/_vy/id/` i `vy-serve`, `vy-cli id`) | **byggt** |
 | 2 | Att en sida får fråga vem du är (ABI 1.4, SPEC bilaga G): importen, SDK:t, manifestet, den huvudlösa klienten och referenssidan `modules/intyg` | **byggt, fryst** (släpps med v0.7.0) |
 | 2 | Inloggningen i klienten med fönster, och frågan till dig i klientens egen yta | **byggt** |
-| 2 | Att en sidas server prövar intyget, och att Arena vet vem en spelare är | nästa |
+| 2 | Att en sidas server prövar intyget och sparar något under kontot: `/_vy/keep/` i `vy-serve`, och Arenas inställningar och tangenter där | **byggt** |
+| 2 | Att rummen vet vem en spelare är | nästa |
 | 3 | Säkrare inloggning än lösenord, till exempel BankID, och att godkänna en åtgärd i klientens egen ruta | senare |
 
 Steg 1 ändrar ingenting i klienten eller ABI:t. Steg 2 gör det, och är delat i två: först det en
@@ -185,6 +186,38 @@ ett certifikat från någon av dem duger.
 En sida utan egen server kan låta ID-tjänsten svara, när sidan ligger på samma sajt: `nonce` ger en
 fråga och `check` säger vem intyget är från.
 
+## Det en sida sparar
+
+En sajt som är en ID-tjänst sparar också lite åt sina sidor under varje konto, så att det följer
+kontot från klient till klient: Arena sparar inställningarna och tangenterna där. Klientens egen
+lagring (`state_put`) gäller per origin och dator, och en ny klient börjar med den tom.
+
+1. Sidan ber om en fråga: `POST /_vy/id/nonce` (tabellen nedan).
+2. Sidan ber klienten signera den (`id::sign`). Första gången på sajten frågar klienten användaren,
+   och bara direkt efter ett tryck i sidan. Har användaren sagt ja signerar klienten sedan utan att
+   fråga, också vid nästa besök. Har användaren sagt nej frågar sidan inte igen.
+3. `POST /_vy/keep/<sida>/open` med versionen 1, frågan och intyget. Servern prövar intyget med
+   sin egen `check` (frågan tas en gång, origin är sajtens egen) och svarar med versionen, en
+   biljett på 32 slumpade byte och det som är sparat, med längden i två byte först.
+4. `POST /_vy/keep/<sida>/save` med versionen, biljetten och högst 991 byte sparar dem i stället
+   för det som fanns. Högst en gång i halvsekunden per biljett.
+
+Det sparade ligger i `keep/<sida>/<kontonummer>` i tjänstens katalog, på Railway alltså på
+volymen. Bara sidor som sajten själv har får något sparat, under sitt eget namn. En biljett gäller
+tolv timmar och glöms när servern startar om; sidan öppnar då en ny, utan att fråga användaren.
+
+Vad som kan gå fel och vad som hindrar det:
+
+- **Någon annan läser eller skriver mitt.** Biljetten fås bara med ett intyg för just den här
+  sajten och en färsk fråga från den, och filen väljs av kontonumret i det prövade
+  certifikatet, aldrig av något i begäran. Biljetten är slumpad och visas aldrig i en logg.
+- **En annan sajt använder mitt intyg.** Intyget gäller sajtens origin och en fråga som bara den
+  här tjänsten har gjort, en gång (SPEC-G.2.4).
+- **Någon fyller disken.** En fil per konto och sida, högst ett kilobyte, och bara sidor som
+  finns. Konton kan bara skapas i den takt tjänsten tillåter (tio om dygnet från en adress).
+- **Någon tar slut på minnet.** Högst 10 000 biljetter på en gång: är de så många glöms de som
+  gått ut, och finns ingen sådan får ingen ny förrän en går ut.
+
 ## Tjänsten över HTTP
 
 En `vy-serve` som startas med en katalog för konton (`--id-dir`, `VY_ID_DIR`) är en ID-tjänst. Den
@@ -273,13 +306,11 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
 
 ## Det som inte är byggt än
 
-- En sidas server som prövar ett intyg: `vy-serve` har ingen väg för det än, och rummen
-  (`/_vy/room/`) vet inte vem en spelare är.
+- Rummen (`/_vy/room/`) vet inte vem en spelare är.
 - Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
   identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
   är densamma (steg 2).
 - Återställning av ett glömt lösenord, och inloggning med något säkrare än lösenord (steg 3).
 - Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
   bara på sig själv.
-- Arena använder inte identiteten än. När den gör det kan inställningar, tangenter och statistik
-  sparas på servern under kontot.
+- Arena sparar inställningar och tangenter under kontot, men ingen statistik än.
