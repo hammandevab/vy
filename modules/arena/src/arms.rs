@@ -404,8 +404,14 @@ pub fn knife(make: u8) -> Vec<Piece> {
         // point like a claw.
         3 => {
             let red: Rgb = [150, 36, 34];
-            tilted(m, [0.0, 0.0, 0.0], [0.028, 0.032, 0.1], 0.2, BLACK);
-            tilted(m, [0.0, 0.0, 0.0], [0.03, 0.005, 0.1], 0.2, red);
+            tilted(
+                m,
+                [0.0, 0.0, 0.0],
+                [0.028, 0.032, 0.1],
+                CURVED_HANDLE,
+                BLACK,
+            );
+            tilted(m, [0.0, 0.0, 0.0], [0.03, 0.005, 0.1], CURVED_HANDLE, red);
             block(m, [0.0, -0.012, -0.068], [0.012, 0.008, 0.036], BRASS);
             block(m, [0.0, -0.044, -0.068], [0.012, 0.008, 0.036], BRASS);
             block(m, [0.0, -0.028, -0.086], [0.012, 0.04, 0.008], BRASS);
@@ -500,6 +506,13 @@ pub fn knife(make: u8) -> Vec<Piece> {
     }
     core::mem::take(m)
 }
+
+/// How far the curved knife's handle is tilted up at its front.
+pub const CURVED_HANDLE: f32 = 0.2;
+
+/// The middle of the ring at the curved knife's handle's end, which a
+/// finger goes through when it is spun (`three::Trick::Ring`).
+pub const RING: [f32; 3] = [0.0, -0.028, -0.068];
 
 /// Where the butterfly knife's blade turns between its handles: about
 /// the line along x through this point, its pins.
