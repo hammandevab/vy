@@ -2528,9 +2528,15 @@ impl State {
         (v.0 * i64::from(f.0) + v.1 * i64::from(f.1)) * 1000 / (far * i64::from(trig::ONE)) >= 500
     }
 
-    /// Where figure `i`'s eye was at `at`.
+    /// Where figure `i`'s eye was at `at`: on a ramp's slope, as it is
+    /// seen ([`shot::shown`]).
     pub fn eye_at(&self, i: usize, at: i64) -> V {
-        shot::eye_of(&self.body_at(i, at))
+        shot::eye_of(&self.shown_at(i, at))
+    }
+
+    /// Figure `i` at `at` as it is seen and hit ([`shot::shown`]).
+    pub fn shown_at(&self, i: usize, at: i64) -> Body {
+        shot::shown(&self.ground(), &self.body_at(i, at))
     }
 
     /// How far a shot of figure `i` at `at` strays, in 65 536ths of a
@@ -2585,7 +2591,7 @@ impl State {
         for (j, slot_pos) in at_pos.iter_mut().enumerate() {
             let g = &self.fig[j];
             if g.present && g.alive && j != i {
-                *slot_pos = self.body_at(j, at);
+                *slot_pos = shot::shown(&ground, &self.body_at(j, at));
             }
         }
         let shots = self.fig[i].shots;

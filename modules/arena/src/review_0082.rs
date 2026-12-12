@@ -2,13 +2,14 @@
 //! slope (`client::drawn_z`), against where the rules stand them.
 //!
 //! Written by the reviewer of PR 35, who did not write the code. Every
-//! test here is green on the branch as reviewed; where one shows a flaw it
-//! says so, and `docs/reviews/0082-arena-17.md` names the finding.
+//! test here was green on the branch as reviewed and showed finding 1 of
+//! `docs/reviews/0082-arena-17.md`; since the finding was mended
+//! (`shot::shown`), each holds the mend, and says what it showed.
 
 use crate::client::drawn_z;
 use arena_rules::geo::{Body, FIGURE, M, STAND};
 use arena_rules::maps::{look, MAPS};
-use arena_rules::shot::HEAD_R;
+use arena_rules::shot::{self, HEAD_R};
 
 extern crate std;
 use std::println;
@@ -16,14 +17,15 @@ use std::println;
 /// Along the middle of every ramp of every map, a figure standing still
 /// is drawn, and its eye is put, lower than the rules stand it: by up to
 /// 0.325 m, and by more than a head's radius over much of each step.
-/// The rules shoot from their own eye, along the way the player looks
-/// from the drawn one (`State::fire`, `shot::eye_of`), so the shot goes
-/// that much over the cross; and a figure on a ramp is hit where the
-/// rules have it, that much over where it is drawn. In the air the
-/// figure is where the rules have it at once: it jumps by the same gap
-/// as it leaves the ramp.
+/// As reviewed the rules shot from where they stand it, along the way the
+/// player looks from the drawn eye (`State::fire`), so the shot went that
+/// much over the cross, and a figure on a ramp was hit that much over
+/// where it is drawn. Mended: the rules see, shoot from and hit a figure
+/// as it is shown (`shot::shown`), where the page draws it: the eye, the
+/// head and the chest. In the air the figure is where the rules have it
+/// (the page lets it come up to that in a few frames, `Client::place`).
 #[test]
-fn review_0082_on_a_ramp_the_rules_stand_a_figure_higher_than_it_is_drawn() {
+fn review_0082_on_a_ramp_a_figure_is_seen_and_hit_where_it_is_drawn() {
     let (mut samples, mut over_head, mut most) = (0u32, 0u32, 0i32);
     for map in MAPS.iter() {
         let ground = map.ground();
@@ -45,6 +47,12 @@ fn review_0082_on_a_ramp_the_rules_stand_a_figure_higher_than_it_is_drawn() {
                 assert!(ground.fits(p, b.z, STAND), "{}: {p:?}", map.name);
                 let z = drawn_z(map, &b);
                 assert!(z <= b.z);
+                // The eye it shoots from and the head it is hit in are
+                // where it is drawn.
+                let seen = shot::shown(&ground, &b);
+                assert_eq!(seen.z, z);
+                assert_eq!(shot::eye_of(&seen).2, i64::from(z) + shot::EYE);
+                assert_eq!(shot::head_of(&seen).2, i64::from(z) + shot::UP.head);
                 let gap = b.z - z;
                 most = most.max(gap);
                 samples += 1;
@@ -54,6 +62,7 @@ fn review_0082_on_a_ramp_the_rules_stand_a_figure_higher_than_it_is_drawn() {
                 // Off the ground, where the rules have it.
                 let air = Body { air: true, ..b };
                 assert_eq!(drawn_z(map, &air), b.z);
+                assert_eq!(shot::shown(&ground, &air), air);
                 a += M / 100;
             }
         }
@@ -71,15 +80,14 @@ fn review_0082_on_a_ramp_the_rules_stand_a_figure_higher_than_it_is_drawn() {
 
 /// On the canal's quay, along the wall of the slipway cut into it, a
 /// figure stands on the quay (the rules: the highest of what is under any
-/// of its square), with its middle over the slipway. Near the slipway's
-/// top it is drawn on the slope under its middle, sinking as the slope
-/// goes down, by up to 0.7 m; a few steps on no step near it is within a
-/// step and a half of where it stands, and it is drawn on the quay again:
-/// a jump of just under 0.7 m from one centimetre to the next, which the
-/// page glides over in a few frames (`Client::place` glides what is under
-/// 0.7 m). Its eye is as far under the rules' eye there.
+/// of its square), with its middle over the slipway. As reviewed it was
+/// drawn on the slope under its middle near the slipway's top, sinking by
+/// up to 0.7 m, and on the quay again a few steps on: a jump of just under
+/// 0.7 m from one centimetre to the next. Mended: a figure is drawn on a
+/// slope only when it stands on one of the ramp's steps, and this one
+/// stands on the quay all along, drawn there.
 #[test]
-fn review_0082_beside_the_slipway_a_figure_sinks_and_comes_up_again() {
+fn review_0082_beside_the_slipway_a_figure_stays_on_the_quay() {
     let map = MAPS.iter().find(|m| m.name == "Kanalen").unwrap();
     let ground = map.ground();
     // The slipway on the first team's side: the steps rising to -x.
@@ -113,15 +121,6 @@ fn review_0082_beside_the_slipway_a_figure_sinks_and_comes_up_again() {
         was = Some(z);
         x += M / 100;
     }
-    println!(
-        "beside the slipway: drawn down to {} cm under the quay; a jump of {} cm at x = {} cm",
-        (quay - lowest) * 100 / M,
-        jump * 100 / M,
-        jump_at * 100 / M
-    );
-    assert!(
-        quay - lowest >= 69 * M / 100,
-        "drawn {lowest} on a quay at {quay}"
-    );
-    assert!(jump >= 69 * M / 100, "a jump of {jump}");
+    assert_eq!(lowest, quay, "drawn {lowest} on a quay at {quay}");
+    assert_eq!(jump, 0, "a jump of {jump} at {jump_at}");
 }

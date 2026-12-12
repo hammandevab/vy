@@ -135,6 +135,8 @@ fn sees(s: &State, eye: V, yaw: u16, b: &Body) -> bool {
         }
     }
     let ground = s.ground();
+    // As it is seen: on a ramp's slope (`shot::shown`).
+    let b = &shot::shown(&ground, b);
     let (chest, head) = (shot::chest_of(b), shot::head_of(b));
     (shot::clear(&ground, eye, chest) && !s.smoked(eye, chest))
         || (shot::clear(&ground, eye, head) && !s.smoked(eye, head))
@@ -248,7 +250,7 @@ pub fn think(s: &mut State, i: usize) {
     let me = s.fig[i];
     let body = me.body(now);
     let p = body.p;
-    let eye = shot::eye_of(&body);
+    let eye = shot::eye_of(&shot::shown(&s.ground(), &body));
     let zones = s.setup.mode == mode::ZONES;
     let (react, first_error, rest_error, settle, head) = tune(s.setup.bots, me.mind.skill);
     // Blinded, it sees nobody and stays where it is.
@@ -302,7 +304,7 @@ pub fn think(s: &mut State, i: usize) {
             m.burst = 0;
         }
         let g = s.fig[j];
-        let there = g.body(now);
+        let there = shot::shown(&s.ground(), &g.body(now));
         // Where the foe will be a moment on.
         let step = g.step();
         let q = (there.p.0 + step.0 * 60, there.p.1 + step.1 * 60);
@@ -1005,7 +1007,7 @@ fn spray(s: &mut State, i: usize, body: Body) -> bool {
     {
         return false;
     }
-    let eye = shot::eye_of(&body);
+    let eye = shot::eye_of(&shot::shown(&s.ground(), &body));
     let lead = f.mind.lead;
     let to = (
         i64::from(lead.0),

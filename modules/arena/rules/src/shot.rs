@@ -57,6 +57,69 @@ pub fn build(b: &Body) -> &'static Build {
     }
 }
 
+/// A body as it is seen and hit: where the rules stand it, but on the
+/// slope of a ramp when it stands on one of the ramp's steps. The rules
+/// stand a figure on the highest of what is under any of its square, so
+/// on a ramp on the step ahead of its middle, up to a step and a half
+/// over the slope there; the page draws the steps as that slope and the
+/// figure on it (`client::drawn_z`), and its eye there. So the eye a
+/// figure shoots from, and the head and chest it is hit in, are where
+/// the player sees them (granskning 0082, fynd 1). Never higher than it
+/// stands, nor lower than what is under its middle; in the air, and on
+/// what is no ramp's step (a quay beside a slipway, the top a ramp leads
+/// up to), as it stands.
+pub fn shown(ground: &Ground<'_>, b: &Body) -> Body {
+    use crate::geo::FIGURE;
+    use crate::maps::look::{ramp, RAMP_RISE};
+    // A ramp's step is half a step off every height of the maps: what
+    // stands at another height stands on no ramp, and is let be without
+    // looking (the bots ask for every figure they might see).
+    if b.air || b.z.rem_euclid(RAMP_RISE) != RAMP_RISE / 2 {
+        return *b;
+    }
+    let p = b.p;
+    let (mut line, mut under, mut on_step) = (None::<(i64, bool)>, 0, false);
+    for s in ground.near(p) {
+        let way = ramp(s.look);
+        let inside = p.0 >= s.x0 && p.0 < s.x1 && p.1 >= s.y0 && p.1 < s.y1;
+        if inside && s.z1 <= b.z {
+            under = under.max(s.z1 - if way.is_some() { RAMP_RISE / 2 } else { 0 });
+        }
+        let Some(way) = way else {
+            continue;
+        };
+        // Under its square, as the rules find what it stands on.
+        let near = p.0 > s.x0 - FIGURE
+            && p.0 < s.x1 + FIGURE
+            && p.1 > s.y0 - FIGURE
+            && p.1 < s.y1 + FIGURE;
+        if !near || s.z1 > b.z || b.z - s.z1 > RAMP_RISE + RAMP_RISE / 2 {
+            continue;
+        }
+        on_step |= s.z1 == b.z;
+        // The slope through the middles of the steps' tops, along the
+        // axis the ramp rises on: the same line from every step of it.
+        let (a, lo, hi) = match way {
+            0 => (p.0, s.x0, s.x1),
+            1 => (p.0, s.x1, s.x0),
+            2 => (p.1, s.y0, s.y1),
+            _ => (p.1, s.y1, s.y0),
+        };
+        let z = i64::from(s.z1 - RAMP_RISE / 2)
+            + i64::from(RAMP_RISE) * i64::from(a - lo) / i64::from(hi - lo);
+        if line.is_none_or(|(_, was_inside)| inside && !was_inside) {
+            line = Some((z, inside));
+        }
+    }
+    match line {
+        Some((z, _)) if on_step => Body {
+            z: z.clamp(i64::from(under), i64::from(b.z)) as i32,
+            ..*b
+        },
+        _ => *b,
+    }
+}
+
 /// Where a body's eye is.
 pub fn eye_of(b: &Body) -> V {
     let up = if b.ducked { EYE_DUCKED } else { EYE };
