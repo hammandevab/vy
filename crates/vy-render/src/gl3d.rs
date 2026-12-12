@@ -174,7 +174,7 @@ void main() {
         if (u_linear) {
             float nv = dot(n, v);
             vec3 r = 2.0 * nv * n - v;
-            float f = 0.04 + 0.96 * pow(1.0 - max(nv, 0.0), 5.0);
+            float f = 0.04 + max(u_gloss - 0.04, 0.0) * pow(1.0 - max(nv, 0.0), 5.0);
             c += u_gloss * f * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
         }
     }
