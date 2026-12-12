@@ -43,6 +43,7 @@ uniform mat4 u_model;
 uniform mat3 u_normal;
 uniform mat4 u_view;
 uniform mat4 u_proj;
+uniform bool u_linear;
 in vec3 in_pos;
 in vec3 in_norm;
 in vec2 in_uv;
@@ -58,7 +59,10 @@ void main() {
     v_world = wp.xyz;
     v_norm = u_normal * in_norm;
     v_uv = in_uv;
-    v_col = in_col;
+    // SPEC-H.3.3: in linear light a vertex's bytes are sRGB.
+    v_col = u_linear
+        ? mix(in_col / 12.92, pow((in_col + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), in_col))
+        : in_col;
     v_depth = e.z;
     gl_Position = u_proj * e;
 }
@@ -85,6 +89,16 @@ uniform float u_offset;
 uniform float u_margin;
 uniform sampler2D u_shadow;
 uniform mat4 u_light;
+// ABI 1.5 (SPEC appendix H).
+uniform bool u_linear;
+uniform float u_haze;
+uniform int u_lights;
+uniform vec3 u_light_at[16];
+uniform vec3 u_light_color[16];
+uniform float u_light_reach[16];
+// 0 a MESH, 1 a GLASS laid over, 2 a GLASS that adds its light.
+uniform int u_blend;
+uniform float u_opacity;
 in vec3 v_world;
 in vec3 v_norm;
 in vec2 v_uv;
@@ -114,9 +128,15 @@ float shadow(vec3 n) {
 
 void main() {
     vec3 base = v_col * u_tint;
+    float alpha = u_opacity;
     if (u_has_tex) {
-        base *= texture(u_tex, v_uv).rgb;
+        // In linear light the texture is sRGB: decoded before it is
+        // filtered (SPEC-H.3.3).
+        vec4 texel = texture(u_tex, v_uv);
+        base *= texel.rgb;
+        alpha *= texel.a;
     }
+    vec3 v = normalize(u_eye - v_world);
     vec3 c;
     if (u_unlit) {
         c = base;
@@ -124,20 +144,60 @@ void main() {
         // SPEC-D.7.4.
         vec3 n = normalize(v_norm);
         vec3 l = u_sun_dir;
-        vec3 v = normalize(u_eye - v_world);
         vec3 h = normalize(l + v);
         float nl = dot(n, l);
         float sh = nl > 0.0 ? ((u_receive && u_shadows) ? shadow(n) : 1.0) : 0.0;
         vec3 ambient = u_sky * (0.5 + 0.5 * n.y) + u_ground * (0.5 - 0.5 * n.y);
         c = base * (ambient + u_sun * max(nl, 0.0) * sh);
+        float exponent = 8.0 + 120.0 * u_gloss;
         if (nl > 0.0) {
-            c += u_sun * (u_gloss * pow(max(dot(n, h), 0.0), 8.0 + 120.0 * u_gloss) * sh);
+            c += u_sun * (u_gloss * pow(max(dot(n, h), 0.0), exponent) * sh);
+        }
+        // SPEC-H.3.1: the point lights.
+        for (int i = 0; i < u_lights; i++) {
+            vec3 to = u_light_at[i] - v_world;
+            float d = length(to);
+            float q = d / u_light_reach[i];
+            float near = max(1.0 - q * q * q * q, 0.0);
+            float w = near * near / (1.0 + d * d);
+            if (w > 0.0 && d > 0.0) {
+                vec3 li = to / d;
+                float nli = dot(n, li);
+                if (nli > 0.0) {
+                    vec3 hi = normalize(li + v);
+                    c += u_light_color[i] * w
+                        * (base * nli + u_gloss * pow(max(dot(n, hi), 0.0), exponent));
+                }
+            }
+        }
+        // SPEC-H.3.3: the sky in what shines.
+        if (u_linear) {
+            float nv = dot(n, v);
+            vec3 r = 2.0 * nv * n - v;
+            float f = 0.04 + 0.96 * pow(1.0 - max(nv, 0.0), 5.0);
+            c += u_gloss * f * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
         }
     }
-    // SPEC-D.7.6.
+    // SPEC-D.7.6, and SPEC-H.3.3's haze towards the sun.
     float t = clamp((v_depth - u_fog_start) / (u_fog_full - u_fog_start), 0.0, 1.0) * u_fog_most;
-    c += (u_fog - c) * t;
-    f_color = vec4(clamp(c, 0.0, 1.0), 1.0);
+    vec3 fog = u_fog;
+    if (u_linear) {
+        fog += u_sun * u_haze * pow(max(-dot(v, u_sun_dir), 0.0), 8.0);
+    }
+    if (u_blend != 2) {
+        c += (fog - c) * t;
+    }
+    c = max(c, 0.0);
+    // SPEC-H.3.2, premultiplied: what a GLASS lays is its colour times its
+    // alpha, not clamped first, so that a byte buffer's clamp falls where
+    // the reference's does.
+    if (u_blend == 0) {
+        f_color = vec4(u_linear ? c : min(c, 1.0), 1.0);
+    } else if (u_blend == 1) {
+        f_color = vec4(c * alpha, alpha);
+    } else {
+        f_color = vec4(c * alpha * (1.0 - t), 0.0);
+    }
 }
 "#;
 
@@ -154,6 +214,125 @@ const SHADOW_FRAGMENT: &str = r#"
 void main() {}
 "#;
 
+/// A triangle over the whole target, for the passes after the layer in
+/// linear light (SPEC-H.3.4, SPEC-H.3.5).
+const POST_VERTEX: &str = r#"
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"#;
+
+/// The rows of a texture counted down from its top, as the reference counts
+/// them (the framebuffers count up).
+const IMAGE_ROWS: &str = r#"
+vec3 at(sampler2D t, ivec2 p) {
+    ivec2 size = textureSize(t, 0);
+    p = clamp(p, ivec2(0), size - 1);
+    return texelFetch(t, ivec2(p.x, size.y - 1 - p.y), 0).rgb;
+}
+ivec2 here(ivec2 size) {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    return ivec2(p.x, size.y - 1 - p.y);
+}
+"#;
+
+/// SPEC-H.3.4: a size of the glow, half the one before; the first from
+/// the pixels times the exposure, less what does not glow.
+const DOWN: &str = r#"
+uniform sampler2D u_src;
+uniform ivec2 u_size;
+uniform bool u_first;
+uniform float u_exposure;
+uniform float u_from;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    vec3 sum = vec3(0.0);
+    for (int dy = 0; dy <= 1; dy++) {
+        for (int dx = 0; dx <= 1; dx++) {
+            vec3 v = at(u_src, 2 * p + ivec2(dx, dy));
+            if (u_first) {
+                v = max(v * u_exposure - u_from, 0.0);
+            }
+            sum += v;
+        }
+    }
+    f_color = vec4(sum / 4.0, 1.0);
+}
+"#;
+
+/// SPEC-H.3.4: (1, 4, 6, 4, 1) / 16 along the rows or the columns.
+const BLUR: &str = r#"
+uniform sampler2D u_src;
+uniform ivec2 u_size;
+uniform ivec2 u_step;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    vec3 c = (at(u_src, p - 2 * u_step) + at(u_src, p + 2 * u_step)) * (1.0 / 16.0)
+        + (at(u_src, p - u_step) + at(u_src, p + u_step)) * (4.0 / 16.0)
+        + at(u_src, p) * (6.0 / 16.0);
+    f_color = vec4(c, 1.0);
+}
+"#;
+
+/// SPEC-H.3.3 to SPEC-H.3.5: the pixel times the exposure, the glow's five
+/// sizes read bilinearly and added, the curve and sRGB.
+const COMPOSITE: &str = r#"
+uniform sampler2D u_hdr;
+uniform sampler2D u_level[5];
+uniform ivec2 u_size;
+uniform float u_exposure;
+uniform float u_bloom;
+out vec4 f_color;
+vec3 level(sampler2D t, ivec2 p, float scale) {
+    ivec2 size = textureSize(t, 0);
+    vec2 q = clamp((vec2(p) + 0.5) / scale - 0.5, vec2(0.0), vec2(size - 1));
+    ivec2 i = ivec2(floor(q));
+    vec2 a = q - vec2(i);
+    vec3 top = mix(at(t, i), at(t, i + ivec2(1, 0)), a.x);
+    vec3 bottom = mix(at(t, i + ivec2(0, 1)), at(t, i + ivec2(1, 1)), a.x);
+    return mix(top, bottom, a.y);
+}
+void main() {
+    ivec2 p = here(u_size);
+    vec3 q = at(u_hdr, p) * u_exposure;
+    if (u_bloom > 0.0) {
+        vec3 g = level(u_level[0], p, 2.0) + level(u_level[1], p, 4.0)
+            + level(u_level[2], p, 8.0) + level(u_level[3], p, 16.0)
+            + level(u_level[4], p, 32.0);
+        q += u_bloom * g / 5.0;
+    }
+    vec3 x = max(q, 0.0);
+    vec3 y = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    vec3 s = mix(12.92 * y, 1.055 * pow(y, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), y));
+    f_color = vec4(s, 1.0);
+}
+"#;
+
+/// A texture with a framebuffer that draws into it.
+struct Target {
+    tex: glow::Texture,
+    fbo: glow::Framebuffer,
+    w: i32,
+    h: i32,
+}
+
+/// What the layer in linear light needs after the frame: the programs of
+/// the glow and the curve, the resolved frame and the glow's sizes, each
+/// blurred through a second texture of its size.
+struct Post {
+    down: glow::Program,
+    blur: glow::Program,
+    composite: glow::Program,
+    vao: glow::VertexArray,
+    /// The frame and its sizes, for a window of `size`.
+    size: (u32, u32),
+    hdr: Option<Target>,
+    levels: Vec<[Target; 2]>,
+}
+
 /// A model's buffers.
 struct GpuModel {
     vao: glow::VertexArray,
@@ -162,12 +341,14 @@ struct GpuModel {
     used: u64,
 }
 
-/// The multisampled frame, of the page's size.
+/// The multisampled frame, of the page's size: bytes, or in linear light
+/// half floats.
 struct Msaa {
     fbo: glow::Framebuffer,
     buffers: [glow::Renderbuffer; 2],
     w: u32,
     h: u32,
+    hdr: bool,
 }
 
 /// The 3D layer's programs, shadow map, frame and buffers, one per GL
@@ -181,9 +362,13 @@ pub(crate) struct Gl3d {
     /// By image cache and model id: ids are never given twice in a cache
     /// (SPEC-D.5.1), and every cache has an id of its own.
     models: HashMap<(u64, u32), GpuModel>,
-    /// By image cache and resource id, with their smaller sizes.
-    images: HashMap<(u64, u16), (glow::Texture, u64)>,
+    /// By image cache and resource id, with their smaller sizes, and
+    /// whether it is read as sRGB (in linear light, SPEC-H.3.3).
+    images: HashMap<(u64, u16, bool), (glow::Texture, u64)>,
     frame: u64,
+    /// The `#version` and precision lines, for the programs made later.
+    header: String,
+    post: Option<Post>,
 }
 
 unsafe fn compile(
@@ -334,7 +519,196 @@ impl Gl3d {
             models: HashMap::new(),
             images: HashMap::new(),
             frame: 0,
+            header: header.to_string(),
+            post: None,
         })
+    }
+
+    /// A texture of `w` x `h` half floats with a framebuffer into it, read
+    /// a texel at a time.
+    unsafe fn target(gl: &glow::Context, w: i32, h: i32) -> Result<Target, GlError> {
+        let tex = gl.create_texture().map_err(GlError::Draw)?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA16F as i32,
+            w,
+            h,
+            0,
+            glow::RGBA,
+            glow::HALF_FLOAT,
+            glow::PixelUnpackData::Slice(None),
+        );
+        for (k, v) in [
+            (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
+            (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+        }
+        let fbo = gl.create_framebuffer().map_err(GlError::Draw)?;
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+        gl.framebuffer_texture_2d(
+            glow::FRAMEBUFFER,
+            glow::COLOR_ATTACHMENT0,
+            glow::TEXTURE_2D,
+            Some(tex),
+            0,
+        );
+        let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        if status != glow::FRAMEBUFFER_COMPLETE {
+            gl.delete_framebuffer(fbo);
+            gl.delete_texture(tex);
+            return Err(GlError::Unsupported("a framebuffer of half floats"));
+        }
+        Ok(Target { tex, fbo, w, h })
+    }
+
+    unsafe fn drop_target(gl: &glow::Context, t: Target) {
+        gl.delete_framebuffer(t.fbo);
+        gl.delete_texture(t.tex);
+    }
+
+    /// The passes after the layer in linear light, with the frame and the
+    /// glow's sizes for a `w` x `h` window, made the first time and when the
+    /// window changes.
+    unsafe fn ensure_post(&mut self, gl: &glow::Context, w: u32, h: u32) -> Result<(), GlError> {
+        if self.post.is_none() {
+            let shared = |src: &str| format!("{IMAGE_ROWS}{src}");
+            let header = self.header.clone();
+            let down = compile(gl, &header, POST_VERTEX, &shared(DOWN), &[])?;
+            let blur = compile(gl, &header, POST_VERTEX, &shared(BLUR), &[])?;
+            let composite = compile(gl, &header, POST_VERTEX, &shared(COMPOSITE), &[])?;
+            let vao = gl.create_vertex_array().map_err(GlError::Setup)?;
+            self.post = Some(Post {
+                down,
+                blur,
+                composite,
+                vao,
+                size: (0, 0),
+                hdr: None,
+                levels: Vec::new(),
+            });
+        }
+        let post = self.post.as_mut().expect("made above");
+        if post.size == (w, h) && post.hdr.is_some() {
+            return Ok(());
+        }
+        if let Some(t) = post.hdr.take() {
+            Self::drop_target(gl, t);
+        }
+        for [a, b] in post.levels.drain(..) {
+            Self::drop_target(gl, a);
+            Self::drop_target(gl, b);
+        }
+        post.size = (w, h);
+        post.hdr = Some(Self::target(gl, w as i32, h as i32)?);
+        let (mut lw, mut lh) = (w as i32, h as i32);
+        for _ in 0..m3::BLOOM_LEVELS {
+            lw = (lw + 1) / 2;
+            lh = (lh + 1) / 2;
+            post.levels
+                .push([Self::target(gl, lw, lh)?, Self::target(gl, lw, lh)?]);
+        }
+        Ok(())
+    }
+
+    /// SPEC-H.3.3 to SPEC-H.3.5: the multisampled frame in linear light
+    /// resolved, its glow made, and the curve drawn into `target`.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn finish_linear(
+        &mut self,
+        gl: &glow::Context,
+        msaa: glow::Framebuffer,
+        target: glow::Framebuffer,
+        w: u32,
+        h: u32,
+        look: &vy_dl::Look,
+    ) -> Result<(), GlError> {
+        self.ensure_post(gl, w, h)?;
+        let post = self.post.as_ref().expect("made above");
+        let hdr = post.hdr.as_ref().expect("made above");
+        // The samples' mean: GL's resolve of the half floats.
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(msaa));
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(hdr.fbo));
+        gl.blit_framebuffer(
+            0,
+            0,
+            w as i32,
+            h as i32,
+            0,
+            0,
+            w as i32,
+            h as i32,
+            glow::COLOR_BUFFER_BIT,
+            glow::NEAREST,
+        );
+        gl.disable(glow::BLEND);
+        gl.disable(glow::DEPTH_TEST);
+        gl.bind_vertex_array(Some(post.vao));
+        gl.active_texture(glow::TEXTURE0);
+        let pass = |program: glow::Program, into: &Target| {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(into.fbo));
+            gl.viewport(0, 0, into.w, into.h);
+            gl.use_program(Some(program));
+            let at = |name: &str| gl.get_uniform_location(program, name);
+            gl.uniform_2_i32(at("u_size").as_ref(), into.w, into.h);
+            gl.uniform_1_i32(at("u_src").as_ref(), 0);
+        };
+        if look.bloom > 0.0 {
+            // The sizes, each half the one before (SPEC-H.3.4) ...
+            let mut src = hdr.tex;
+            for (k, [down, _]) in post.levels.iter().enumerate() {
+                let p = post.down;
+                pass(p, down);
+                let at = |name: &str| gl.get_uniform_location(p, name);
+                gl.uniform_1_i32(at("u_first").as_ref(), i32::from(k == 0));
+                gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
+                gl.uniform_1_f32(at("u_from").as_ref(), look.bloom_from);
+                gl.bind_texture(glow::TEXTURE_2D, Some(src));
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                src = down.tex;
+            }
+            // ... then each blurred: along the rows into its second
+            // texture, and along the columns back into its first.
+            let b = post.blur;
+            for [down, across] in &post.levels {
+                for (from, into, step) in [(down, across, (1, 0)), (across, down, (0, 1))] {
+                    pass(b, into);
+                    gl.uniform_2_i32(
+                        gl.get_uniform_location(b, "u_step").as_ref(),
+                        step.0,
+                        step.1,
+                    );
+                    gl.bind_texture(glow::TEXTURE_2D, Some(from.tex));
+                    gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                }
+            }
+        }
+        let p = post.composite;
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target));
+        gl.viewport(0, 0, w as i32, h as i32);
+        gl.use_program(Some(p));
+        let at = |name: &str| gl.get_uniform_location(p, name);
+        gl.uniform_2_i32(at("u_size").as_ref(), w as i32, h as i32);
+        gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
+        gl.uniform_1_f32(at("u_bloom").as_ref(), look.bloom);
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(hdr.tex));
+        gl.uniform_1_i32(at("u_hdr").as_ref(), 0);
+        for (k, [down, _]) in post.levels.iter().enumerate() {
+            gl.active_texture(glow::TEXTURE1 + k as u32);
+            gl.bind_texture(glow::TEXTURE_2D, Some(down.tex));
+            gl.uniform_1_i32(at(&format!("u_level[{k}]")).as_ref(), 1 + k as i32);
+        }
+        gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_vertex_array(None);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        Ok(())
     }
 
     unsafe fn ensure_msaa(
@@ -342,8 +716,13 @@ impl Gl3d {
         gl: &glow::Context,
         w: u32,
         h: u32,
+        hdr: bool,
     ) -> Result<glow::Framebuffer, GlError> {
-        if let Some(m) = self.msaa.as_ref().filter(|m| (m.w, m.h) == (w, h)) {
+        if let Some(m) = self
+            .msaa
+            .as_ref()
+            .filter(|m| (m.w, m.h, m.hdr) == (w, h, hdr))
+        {
             return Ok(m.fbo);
         }
         if let Some(m) = self.msaa.take() {
@@ -354,7 +733,8 @@ impl Gl3d {
         }
         let color = gl.create_renderbuffer().map_err(GlError::Setup)?;
         gl.bind_renderbuffer(glow::RENDERBUFFER, Some(color));
-        gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, 4, glow::RGBA8, w as i32, h as i32);
+        let format = if hdr { glow::RGBA16F } else { glow::RGBA8 };
+        gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, 4, format, w as i32, h as i32);
         let depth = gl.create_renderbuffer().map_err(GlError::Setup)?;
         gl.bind_renderbuffer(glow::RENDERBUFFER, Some(depth));
         gl.renderbuffer_storage_multisample(
@@ -386,8 +766,14 @@ impl Gl3d {
             buffers: [color, depth],
             w,
             h,
+            hdr,
         });
         if status != glow::FRAMEBUFFER_COMPLETE {
+            if hdr {
+                // A context that cannot draw half floats draws the layers
+                // without a LOOK; the CPU draws those with one.
+                return Err(GlError::Unsupported("a multisampled frame of half floats"));
+            }
             return Err(GlError::Setup(format!(
                 "no 4 x multisampled framebuffer: 0x{status:04X}"
             )));
@@ -458,10 +844,11 @@ impl Gl3d {
         gl: &glow::Context,
         images: &ImageCache,
         id: u16,
+        srgb: bool,
     ) -> Result<glow::Texture, GlError> {
         let cache = images.id();
         let frame = self.frame;
-        if let Some((t, used)) = self.images.get_mut(&(cache, id)) {
+        if let Some((t, used)) = self.images.get_mut(&(cache, id, srgb)) {
             *used = frame;
             return Ok(*t);
         }
@@ -473,7 +860,8 @@ impl Gl3d {
         gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
         gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
         // Every size RGBA, as the image itself is kept: a texture's sizes
-        // share one format. The shader takes the colour, not the alpha.
+        // share one format. A `MESH` takes the colour, a `GLASS` the alpha
+        // too (SPEC-H.3.2).
         for level in 0..mips.levels() {
             let side = mips.side(level);
             let rgba: Vec<u8>;
@@ -483,7 +871,8 @@ impl Gl3d {
                     rgba = mips.mips.smaller[l - 1]
                         .1
                         .iter()
-                        .flat_map(|t| [t[0], t[1], t[2], 255])
+                        .flatten()
+                        .copied()
                         .collect();
                     &rgba[..]
                 }
@@ -491,7 +880,11 @@ impl Gl3d {
             gl.tex_image_2d(
                 glow::TEXTURE_2D,
                 level as i32,
-                glow::RGBA8 as i32,
+                if srgb {
+                    glow::SRGB8_ALPHA8
+                } else {
+                    glow::RGBA8
+                } as i32,
                 side as i32,
                 side as i32,
                 0,
@@ -513,7 +906,7 @@ impl Gl3d {
             glow::TEXTURE_MAX_LEVEL,
             (mips.levels() - 1) as i32,
         );
-        self.images.insert((cache, id), (t, frame));
+        self.images.insert((cache, id, srgb), (t, frame));
         Ok(t)
     }
 
@@ -539,7 +932,8 @@ impl Gl3d {
         let cache = images.id();
         let sc = layer.scene;
         let drawn = &layer.meshes[..meshes.min(layer.meshes.len())];
-        let msaa = self.ensure_msaa(gl, w, h)?;
+        let linear = layer.look.is_some();
+        let msaa = self.ensure_msaa(gl, w, h, linear)?;
         let sun = Sun::new(sc);
         let light = light(&sun);
         let shadows = drawn.iter().any(|d| d.casts()) && drawn.iter().any(|d| d.receives());
@@ -603,6 +997,21 @@ impl Gl3d {
         f1("u_offset", scene3d::shadow_offset(sc.shadow_radius));
         f1("u_margin", scene3d::SHADOW_MARGIN);
         gl.uniform_1_i32(at("u_shadows").as_ref(), i32::from(shadows));
+        // ABI 1.5: linear light, the haze and the point lights (SPEC
+        // appendix H).
+        gl.uniform_1_i32(at("u_linear").as_ref(), i32::from(linear));
+        f1("u_haze", layer.look.map_or(0.0, |l| l.haze));
+        let lights = &layer.lights[..layer.lights.len().min(m3::MAX_LIGHTS as usize)];
+        gl.uniform_1_i32(at("u_lights").as_ref(), lights.len() as i32);
+        if !lights.is_empty() {
+            let flat = |f: &dyn Fn(&vy_dl::Light) -> [f32; 3]| -> Vec<f32> {
+                lights.iter().flat_map(f).collect()
+            };
+            gl.uniform_3_f32_slice(at("u_light_at[0]").as_ref(), &flat(&|l| l.at));
+            gl.uniform_3_f32_slice(at("u_light_color[0]").as_ref(), &flat(&|l| l.color));
+            let reach: Vec<f32> = lights.iter().map(|l| l.reach).collect();
+            gl.uniform_1_f32_slice(at("u_light_reach[0]").as_ref(), &reach);
+        }
         gl.active_texture(glow::TEXTURE1);
         gl.bind_texture(glow::TEXTURE_2D, Some(self.shadow_map));
         gl.uniform_1_i32(at("u_shadow").as_ref(), 1);
@@ -611,9 +1020,31 @@ impl Gl3d {
         let (model_at, normal_at) = (at("u_model"), at("u_normal"));
         let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
         let (unlit_at, receive_at, has_tex_at) = (at("u_unlit"), at("u_receive"), at("u_has_tex"));
+        let (blend_at, opacity_at) = (at("u_blend"), at("u_opacity"));
         for (d, &(vao, count)) in drawn.iter().zip(&buffers) {
             let mesh = d.mesh;
             let flags = i32::from(mesh.flags);
+            // SPEC-H.3.2: a GLASS is laid over the samples, premultiplied,
+            // and leaves their depth.
+            match d.blend {
+                None => {
+                    gl.disable(glow::BLEND);
+                    gl.depth_mask(true);
+                    gl.uniform_1_i32(blend_at.as_ref(), 0);
+                    gl.uniform_1_f32(opacity_at.as_ref(), 1.0);
+                }
+                Some(b) => {
+                    gl.enable(glow::BLEND);
+                    gl.depth_mask(false);
+                    if b.additive {
+                        gl.blend_func(glow::ONE, glow::ONE);
+                    } else {
+                        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+                    }
+                    gl.uniform_1_i32(blend_at.as_ref(), if b.additive { 2 } else { 1 });
+                    gl.uniform_1_f32(opacity_at.as_ref(), b.opacity);
+                }
+            }
             gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&mesh.matrix));
             let nm = scene3d::normal_matrix(&mesh.matrix);
             let mut cols = [0.0f32; 9];
@@ -629,7 +1060,7 @@ impl Gl3d {
             gl.uniform_1_i32(receive_at.as_ref(), i32::from(d.receives()));
             gl.uniform_1_i32(has_tex_at.as_ref(), i32::from(d.image.is_some()));
             if d.image.is_some() {
-                let t = self.image(gl, images, mesh.image)?;
+                let t = self.image(gl, images, mesh.image, linear)?;
                 gl.bind_texture(glow::TEXTURE_2D, Some(t));
             }
             gl.bind_vertex_array(Some(vao));
@@ -637,6 +1068,14 @@ impl Gl3d {
         }
         gl.bind_vertex_array(None);
         gl.disable(glow::DEPTH_TEST);
+        gl.disable(glow::BLEND);
+        gl.depth_mask(true);
+        if let Some(look) = layer.look {
+            // The glow and the curve, into the page.
+            self.finish_linear(gl, msaa, target, w, h, &look)?;
+            self.let_go(gl, cache, images);
+            return Ok(());
+        }
         // The resolve, into the page.
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(msaa));
         gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(target));
@@ -696,6 +1135,16 @@ impl Gl3d {
                     gl.delete_renderbuffer(b);
                 }
             }
+            if let Some(post) = self.post.as_mut() {
+                if let Some(t) = post.hdr.take() {
+                    Self::drop_target(gl, t);
+                }
+                for [a, b] in post.levels.drain(..) {
+                    Self::drop_target(gl, a);
+                    Self::drop_target(gl, b);
+                }
+                post.size = (0, 0);
+            }
         }
         let frame = self.frame;
         let stale: Vec<(u64, u32)> = self
@@ -707,7 +1156,7 @@ impl Gl3d {
         for k in stale {
             self.drop_model(gl, k);
         }
-        let stale: Vec<(u64, u16)> = self
+        let stale: Vec<(u64, u16, bool)> = self
             .images
             .iter()
             .filter(|(_, (_, used))| frame - used > TTL_FRAMES)
