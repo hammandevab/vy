@@ -20,6 +20,8 @@ pub mod raster;
 #[cfg(test)]
 mod raster_reference;
 pub mod renderer;
+#[cfg(test)]
+mod review_0078;
 pub mod scene3d;
 pub mod text;
 
