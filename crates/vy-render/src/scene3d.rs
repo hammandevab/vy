@@ -1262,7 +1262,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 let nv = dot3(n, vdir);
                                 let r: [f32; 3] =
                                     core::array::from_fn(|i| 2.0 * nv * n[i] - vdir[i]);
-                                let f = 0.04 + 0.96 * (1.0 - nv.max(0.0)).powi(5);
+                                let f = 0.04
+                                    + (mesh.gloss - 0.04).max(0.0) * (1.0 - nv.max(0.0)).powi(5);
                                 for (i, ci) in c.iter_mut().enumerate() {
                                     *ci += mesh.gloss
                                         * f
