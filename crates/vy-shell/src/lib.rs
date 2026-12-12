@@ -12,7 +12,7 @@
 pub mod a11y;
 pub mod account;
 pub mod address;
-pub mod audio;
+pub use vy_audio as audio;
 pub mod chrome;
 pub mod clipboard;
 pub mod code_cache;

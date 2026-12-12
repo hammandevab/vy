@@ -124,6 +124,7 @@ crates/vy-proto      vy://-adresser, hämtning, cache, signatur
 crates/vy-dl         display list-buffert och validering
 crates/vy-runtime    wasmtime-instans, ABI-importer, budget
 crates/vy-render     rasterisering (mjukvara som referens, OpenGL i fönstret), text
+crates/vy-audio      ljudet: sidornas ljud blandat och skickat till systemets utgång (bilaga F)
 crates/vy-shell      fönster, flikar, adressfält (rörs ej före M3)
 crates/vy-cli        headless: render, check-abi, conformance, bench, id
 crates/vy-publish    keygen, build, inspect – utkast + modul + resurser till signerat paket

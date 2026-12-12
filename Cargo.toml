@@ -8,6 +8,7 @@ members = [
     "crates/vy-runtime",
     "crates/vy-render",
     "crates/vy-sdk",
+    "crates/vy-audio",
     "crates/vy-shell",
     "crates/vy-cli",
     "crates/vy-publish",
@@ -32,6 +33,7 @@ vy-abi = { path = "crates/vy-abi" }
 vy-dl = { path = "crates/vy-dl" }
 vy-manifest = { path = "crates/vy-manifest" }
 vy-render = { path = "crates/vy-render" }
+vy-audio = { path = "crates/vy-audio" }
 vy-runtime = { path = "crates/vy-runtime" }
 vy-room = { path = "crates/vy-room" }
 vy-sdk = { path = "crates/vy-sdk" }

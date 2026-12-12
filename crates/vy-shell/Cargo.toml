@@ -47,6 +47,8 @@ vy-proto.workspace = true
 vy-id = { workspace = true, features = ["client"] }
 vy-render.workspace = true
 vy-runtime.workspace = true
+# Sound (SPEC appendix F, SPEC-11.3.6): its own crate, as the shell grew.
+vy-audio.workspace = true
 getrandom.workspace = true
 winit = { workspace = true, optional = true }
 softbuffer = { workspace = true, optional = true }
@@ -66,15 +68,11 @@ glutin-winit = { workspace = true, optional = true }
 # The tab sandbox (SPEC-9.1.3, src/sandbox.rs): job objects, AppContainer,
 # token integrity, mitigation policies, pipes. More features of the same
 # crate; no new crate.
-#
-# Sound (SPEC-11.3.6, src/audio.rs): the system's wave output, `waveOut*` of
-# winmm. One more feature of the same crate; no new crate.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Foundation",
-    "Win32_Media_Audio",
     "Win32_Security",
     "Win32_Security_Isolation",
     "Win32_Storage_FileSystem",
