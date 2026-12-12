@@ -358,14 +358,15 @@ fn same_bytes(setup: Option<Setup>) {
     }
 
     // What the dearest call cost, against what a call may cost. (A
-    // fifteenth: the zone game's maps are half as big again as the
+    // twelfth: the zone game's maps are half as big again as the
     // others, and the call in which the bots first head for every place
-    // on one works out the way there over all of it; that is 5.4 % of
-    // what a call may cost.)
+    // on one works out the way there over all of it; that was 5.4 % of
+    // what a call may cost, under a fifteenth, and is 7.2 % since Arena
+    // 17's shipyard, twice the floor of the first zone maps.)
     let census = rooms.census();
     assert_eq!(census.broken, 0);
     assert!(
-        census.peak_fuel < Limits::default().fuel / 15,
+        census.peak_fuel < Limits::default().fuel / 12,
         "the dearest call used {} of {}",
         census.peak_fuel,
         Limits::default().fuel
@@ -426,13 +427,18 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
     // gone quiet is let go without a call. A full room of bots at it all
     // the while is the most there is to catch up, and here it is caught
     // up that much at a time through ten minutes of matches.
+    // (Under a third of what a call may cost, until Arena 17: 32.1
+    // million fuel, at the start of the first round in the town.
+    // The room of this chance begins on the canal since, twice as large,
+    // and the bots' first ways over all of it cost 40.6 million: under
+    // half, as on Byn.)
     let limits = Limits::default();
     let (spent, when) = caught_up(limits.idle_ms, limits, 60, None);
     println!(
         "{} ms at once: at most {spent} fuel, at {when} ms",
         limits.idle_ms
     );
-    assert!(spent < limits.fuel / 3, "{spent} of {}", limits.fuel);
+    assert!(spent < limits.fuel / 2, "{spent} of {}", limits.fuel);
 }
 
 /// The same in the last one standing on Byn, whose bots go by the map's
