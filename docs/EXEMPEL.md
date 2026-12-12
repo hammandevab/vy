@@ -53,7 +53,8 @@ visar i en webbläsare hur många rum och spelare den har.
 
 Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d`, `tassar` och referenssidan `sprites`) är med på
 sajten sedan v0.4.0, den första klient som har 1.1, och `arena` sedan v0.5.0; sedan v0.6.0 kräver
-`arena` ABI 1.3, för ljudet.
+`arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som ingen släppt
+klient har än: den ligger på den publika servern före sin release (`docs/RELEASING.md`).
 En äldre klient visar deras reservtext. Ett
 paket går också att bygga själv och öppna som en fil:
 
@@ -1115,16 +1116,21 @@ rutan kring varje triangel (SPEC-9.3.3), och en lång vägg eller väg som ligge
 ruta över halva kartan. På Byn står därför solen nästan rakt i söder, så att byns ytor, som ligger
 längs världens axlar, ligger längs kartans också. Från utkiken kostar bilden då högst 54 % (2048 ×
 512), där den förut kunde kosta mer än en bild får (granskning 0058, fynd 1).
-Därför läggs ingenting över hela bilden som en ruta. Rök om ögat, det vita efter en bländgranat
-och skenet av en spränggranat är scenens egen dimma och eget ljus, som inte kostar något, och
-menyernas, ställningens och butikens ytor är täckande och raka i kanten.
+Därför läggs ingenting över hela bilden som en ruta. Rök om ögat och det vita efter en bländgranat
+är scenens egen dimma, som inte kostar något, och menyernas, ställningens och butikens ytor är
+täckande och raka i kanten. Bilden i linjärt ljus (`LOOK`, ABI 1.5) kostar två fönsterytor, som
+sidan räknar av före allt annat. Ett punktljus (eld, mynningsflammor, explosioner) gör det det når
+en fjärdedel dyrare (SPEC-9.3.3); sidan ritar bara de ljus som bilden har råd med av det röken
+lämnar av sin del, inga som bara lyser bakom ögat, och inga alls när den ritar sparsamt
+(`three::chosen`).
 
 Rökens och explosionernas bollar, och det skott lämnar efter sig (märken, blod, spårljus), är det
 som kan kosta. Sidan räknar därför själv, på samma sätt som klienten (SPEC-9.3.3), vad varje
 boll kommer att kosta innan den ritar den, och håller dem inom var sin del av bilden. Delarna
 följer fönstret: de är det som blir över av en bild när världen har fått sitt mesta i just det
-fönstret (`three::Shares`). I 1280 × 800 är det fjorton fönsterytor av bildens sextiofyra:
-molnens bollar nio, tussarna på dem en och en halv, explosionerna två, och det skott lämnar två.
+fönstret och bilden i linjärt ljus sitt (`three::Shares`). I 1280 × 800 är det tolv fönsterytor av
+bildens sextiofyra: molnens bollar knappt åtta, tussarna på dem drygt en, explosionerna knappt två
+och det skott lämnar drygt en och en halv.
 I 1920 × 1080 är det dubbelt så mycket, och i ett brett, lågt fönster, i ett litet fönster med
 två pixlar per pixel och genom kikarsiktet några få.
 

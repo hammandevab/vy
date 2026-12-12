@@ -359,6 +359,20 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
     assert_eq!(ahead, ["arena"]);
+    // A page ahead of its release says so in its fallback, and one whose
+    // ABI is released does not any more (granskning 0079, fynd 2;
+    // docs/RELEASING.md).
+    let unreleased = "ingen sådan klient är släppt än";
+    for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        let draft = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            draft.contains(unreleased),
+            ahead.contains(&name),
+            "{name}: the fallback and the release"
+        );
+    }
     // The client has ABI 1.5, which is under work (SPEC appendix H): no
     // client with it is released, and a page for it joins the site with
     // the release that freezes it.
