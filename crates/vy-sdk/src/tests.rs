@@ -17,13 +17,13 @@ fn style() -> StyleId {
     text_style(Font::Sans, 16.0, 400, Color::rgb(0, 0, 0)).unwrap()
 }
 
-/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-2.1.3: the SDK binds every import of
-/// namespace `vy` exactly once, the 32 of 1.0 and the five of 1.1
-/// (`dl_sprite` and the 3D layer's, SPEC-D.5.1–D.5.4), and binds nothing
-/// the ABI does not have.
+/// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-H.2.2, SPEC-2.1.3: the SDK binds
+/// every import of namespace `vy` exactly once, the 32 of 1.0, the five of
+/// 1.1 (`dl_sprite` and the 3D layer's, SPEC-D.5.1–D.5.4) and those of 1.2
+/// to 1.5, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 42] = [
+    const BOUND: [&str; 45] = [
         "abi_version",
         "log",
         "request_frame",
@@ -66,6 +66,9 @@ fn spec_5_2_all_imports_bound() {
         "snd_drop",
         "snd_play",
         "id_sign",
+        "dl_look",
+        "dl_light",
+        "dl_glass",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -2376,5 +2379,100 @@ fn review_0068_text_events_are_still_text() {
             request: 9,
             assertion: Err(VyError::Denied)
         }
+    );
+}
+
+/// SPEC-H.2.1 to SPEC-H.2.5: the SDK writes a look, lights and glass as
+/// the host reads them, and the mock holds a page to their order: after
+/// the scene and the meshes, one look, at most sixteen lights, then glass;
+/// a mesh after any of them is `DlState`, and a value out of range `Arg`.
+#[test]
+fn spec_h_2_1_the_sdk_lays_look_light_and_glass_in_order() {
+    use crate::m3::{self, Glass, Light, Look, Mesh, Model, Scene};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    };
+    let look = Look {
+        exposure: 1.0,
+        bloom: 0.4,
+        bloom_from: 1.0,
+        haze: 0.5,
+    };
+    let light = Light {
+        at: [1.0, 2.0, 3.0],
+        color: [8.0, 4.0, 1.0],
+        reach: 6.0,
+    };
+    let mut fire = Glass::new(Mesh::IDENTITY, 0.8);
+    fire.additive = true;
+    fire.tint = [6.0, 3.0, 1.0];
+    let mut f = Frame::begin();
+    assert_eq!(f.look(&look), Err(VyError::DlState), "no scene");
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.look(&look).unwrap();
+    assert_eq!(f.look(&look), Err(VyError::DlState), "a second look");
+    for _ in 0..16 {
+        f.light(&light).unwrap();
+    }
+    assert_eq!(f.light(&light), Err(VyError::DlFull), "a 17th light");
+    let mut bad = fire;
+    bad.opacity = 1.5;
+    assert_eq!(f.glass(id, &bad), Err(VyError::Arg));
+    f.glass(id, &fire).unwrap();
+    assert_eq!(
+        f.light(&light),
+        Err(VyError::DlState),
+        "a light after glass"
+    );
+    assert_eq!(
+        f.mesh(id, &Mesh::new(Mesh::IDENTITY)),
+        Err(VyError::DlState),
+        "a mesh after glass"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops.iter().position(|o| matches!(o, Op::Look(_))).unwrap();
+    assert_eq!(ops[at], Op::Look([1.0, 0.4, 1.0, 0.5]));
+    assert_eq!(ops[at + 1], Op::Light([1.0, 2.0, 3.0, 8.0, 4.0, 1.0, 6.0]));
+    let Op::Glass { model, args } = &ops[at + 17] else {
+        panic!("{:?}", ops[at + 17]);
+    };
+    assert_eq!(model.clone(), id.get() as i32);
+    assert_eq!(&args[52..56], &6.0f32.to_le_bytes(), "the tint");
+    assert_eq!(&args[68..72], &0.8f32.to_le_bytes(), "the opacity");
+    assert_eq!(
+        i32::from_le_bytes(args[72..76].try_into().unwrap()),
+        vy_abi::m3::UNLIT | vy_abi::m3::ADDITIVE
     );
 }

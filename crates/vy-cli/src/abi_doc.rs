@@ -716,7 +716,8 @@ pub fn abi_1_4_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
     let _ = writeln!(w, "| --- | --- | --- | --- |");
-    let before = vy_abi::imports().count() - vy_abi::IMPORTS_1_4.len();
+    // The imports of 1.0 to 1.3 come before: numbered on from them.
+    let before = vy_abi::imports().filter(|(_, minor)| *minor < 4).count();
     for (i, s) in vy_abi::IMPORTS_1_4.iter().enumerate() {
         let group = match s.name {
             "id_sign" => "identitet, capability `identity` (SPEC-G.2.2)",
@@ -781,6 +782,138 @@ pub fn abi_1_4_listing() -> String {
             "intygets fyra första byte",
             format!("`{}`", String::from_utf8_lossy(&id::ASSERTION_MAGIC)),
             "SPEC-G.2.4",
+        ),
+    ];
+    for (name, value, rule) in rows {
+        let _ = writeln!(w, "| {name} | {value} | {rule} |");
+    }
+    out
+}
+
+/// Where the listing of what ABI 1.5 adds lives.
+pub const PATH_1_5: &str = "docs/ABI-1.5.md";
+
+/// The human-readable listing of what ABI 1.5 adds, byte for byte what
+/// `docs/ABI-1.5.md` holds (SPEC-H.1.1). ABI 1.5 is under work: the
+/// listing follows `vy-abi` until the appendix is frozen (SPEC-H.1.2).
+pub fn abi_1_5_listing() -> String {
+    use vy_abi::m3;
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.5 – tillägg till 1.4");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.5`; testet \\\n\
+         `spec_h_1_1_abi_1_5_listing` i `vy-cli` fallerar när filen avviker från \\\n\
+         konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.4.md` gäller oförändrat; det \\\n\
+         här är det 1.5 lägger till. ABI 1.5 är under arbete: listningen följer `vy-abi` tills \\\n\
+         bilagan fryses (SPEC-H.1.2), och ingen klient släpps med den före det. Normativ text \\\n\
+         står i `SPEC.md` bilaga H; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.5 (`abi_version()` returnerar 105; `vy_init` får `abi_minor` 5)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_5.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    // The imports of 1.0 to 1.4 come before: numbered on from them.
+    let before = vy_abi::imports().filter(|(_, minor)| *minor < 5).count();
+    for (i, s) in vy_abi::IMPORTS_1_5.iter().enumerate() {
+        let group = match s.name {
+            "dl_look" => "3D-lagret i linjärt ljus (SPEC-H.2.2)",
+            "dl_light" => "3D-lagret, punktljus (SPEC-H.2.3)",
+            "dl_glass" => "3D-lagret, glas (SPEC-H.2.4)",
+            other => unreachable!("an import of 1.5 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            before + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Opkoder");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Op | Namn | Fält | Byte |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    for o in vy_abi::op::ADDED_1_5 {
+        let _ = writeln!(
+            w,
+            "| 0x{:02X} | `{}` | {} | {} |",
+            o.code, o.name, o.fields, o.bytes
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Gräns | Värde | Regel |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let rows: [(&str, String, &str); 9] = [
+        (
+            "`LIGHT` i en lista",
+            format!("högst {}", m3::MAX_LIGHTS),
+            "SPEC-H.2.1",
+        ),
+        (
+            "`MESH` och `GLASS` i en lista",
+            format!("högst {} tillsammans", m3::MAX_MESHES),
+            "SPEC-H.2.1",
+        ),
+        (
+            "vad `dl_look`, `dl_light` och `dl_glass` läser",
+            format!(
+                "{}, {} och {} byte",
+                m3::LOOK_ARG_BYTES,
+                m3::LIGHT_ARG_BYTES,
+                m3::GLASS_ARG_BYTES
+            ),
+            "SPEC-H.2.2–H.2.4",
+        ),
+        (
+            "`dl_glass` läser",
+            m3::GLASS_ARG_FIELDS.to_string(),
+            "SPEC-H.2.4",
+        ),
+        (
+            "`exposure`",
+            format!("2^-20–{}", m3::EXPOSURE.1),
+            "SPEC-H.2.2",
+        ),
+        (
+            "`bloom`, `bloom_from`, `haze`",
+            format!("0–1, 0–{}, 0–{}", m3::MAX_BLOOM_FROM, m3::MAX_HAZE),
+            "SPEC-H.2.2",
+        ),
+        (
+            "ljusets `color` och glasets `tint`, per kanal",
+            format!("0–{}", m3::MAX_LIGHT_COLOUR),
+            "SPEC-H.2.3, SPEC-H.2.4",
+        ),
+        (
+            "`GLASS`:s `flags`",
+            format!(
+                "bit 0 olyst ({}), bit 1 adderande ({}), bit 2 tar emot skugga ({})",
+                m3::UNLIT,
+                m3::ADDITIVE,
+                m3::RECEIVES
+            ),
+            "SPEC-H.2.5",
+        ),
+        (
+            "glödens storlekar och vikter",
+            format!(
+                "{}, ({}) / 16",
+                m3::BLOOM_LEVELS,
+                m3::BLOOM_TAPS.map(|t| t.to_string()).join(", ")
+            ),
+            "SPEC-H.3.4",
         ),
     ];
     for (name, value, rule) in rows {
@@ -1049,6 +1182,47 @@ mod tests {
         assert!(
             committed == listing,
             "{PATH_1_4} differs from what vy-abi generates: ABI 1.4 is frozen (SPEC-G.1.2)"
+        );
+    }
+
+    /// SPEC-H.1.1: the committed listing of what 1.5 adds is exactly what
+    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.5` prints
+    /// it), and nothing of it is in a listing of an earlier version.
+    #[test]
+    fn spec_h_1_1_abi_1_5_listing() {
+        let listing = abi_1_5_listing();
+        assert!(listing.contains("`abi_version()` returnerar 105"));
+        for row in [
+            "| 43 | `dl_look(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret i linjärt ljus (SPEC-H.2.2) |",
+            "| 44 | `dl_light(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, punktljus (SPEC-H.2.3) |",
+            "| 45 | `dl_glass(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, glas (SPEC-H.2.4) |",
+            "| 0x0C | `LOOK` | exposure, bloom, bloom_from, haze: f32 | 17 |",
+            "| 0x0D | `LIGHT` | at[3], color[3], reach: f32 | 29 |",
+            "| 0x0E | `GLASS` | model: u32; m[12]: f32; image: u16; tint[3], gloss, opacity: f32; flags: u8 | 76 |",
+            "| `LIGHT` i en lista | högst 16 | SPEC-H.2.1 |",
+        ] {
+            assert!(listing.contains(row), "{row}\n{listing}");
+        }
+        for old in [
+            abi_listing(),
+            abi_1_1_listing(),
+            abi_1_2_listing(),
+            abi_1_3_listing(),
+            abi_1_4_listing(),
+        ] {
+            for name in ["dl_look", "dl_light", "dl_glass", "LOOK", "LIGHT", "GLASS"] {
+                assert!(!old.contains(name), "{name}");
+            }
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_5);
+        let committed =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            committed == listing,
+            "{PATH_1_5} differs from what vy-abi generates: run `cargo run -p vy-cli -- \
+             abi-dump 1.5 > {PATH_1_5}` (ABI 1.5 is under work, SPEC-H.1.2)"
         );
     }
 
@@ -1535,18 +1709,18 @@ mod tests {
         }
     }
 
-    /// SPEC-5.3.5, SPEC-D.1.2: an ABI version that is not frozen is not
-    /// released. A minor version under work is said to be so in the
+    /// SPEC-5.3.5, SPEC-D.1.2, SPEC-H.1.2: an ABI version that is not
+    /// frozen is not released. A minor version under work is said to be so in the
     /// status line of `SPEC.md`, in the very words the release workflow
     /// refuses to release on and the Mac and Windows workflows name their
     /// test builds by; all three look for those words.
     ///
     /// The line has the words exactly when this build carries a minor
-    /// version that is not frozen. Today it carries 1.4, which is frozen
-    /// and has its listing pinned (`spec_g_1_2_abi_1_4_listing_is_frozen`),
-    /// so the line does not have them. A build with `ABI_MINOR` 5 fails
-    /// here until the line has them, and `FROZEN_MINOR` is raised only
-    /// in the commit that freezes that version and pins its listing.
+    /// version that is not frozen. Today it carries 1.5, which is under
+    /// work (SPEC appendix H), so the line has them, and 1.4 is the highest
+    /// frozen, with its listing pinned (`spec_g_1_2_abi_1_4_listing_is_frozen`).
+    /// `FROZEN_MINOR` is raised only in the commit that freezes 1.5 and
+    /// pins its listing.
     #[test]
     fn an_abi_under_work_is_not_released() {
         const WORDS: &str = "under arbete (bilaga";

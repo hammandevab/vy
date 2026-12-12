@@ -9,7 +9,7 @@
 pub const ABI_MAJOR: u32 = 1;
 /// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
 /// 1 was appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 4;
+pub const ABI_MINOR: u32 = 5;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -523,6 +523,42 @@ pub mod m3 {
     /// The side of the square of texels a point's shadow is the share of
     /// (SPEC-D.7.5): 3 × 3.
     pub const SHADOW_TAPS: u32 = 3;
+
+    /// `flags` bit 1 of `dl_glass` and `GLASS`: its light is added to what
+    /// is behind it (SPEC-H.2.5, SPEC-H.3.2). Bit 0 is [`UNLIT`] and bit 2
+    /// [`RECEIVES`], as for a `MESH`; a `GLASS` casts no shadow.
+    pub const ADDITIVE: i32 = 2;
+    /// Every bit of a `GLASS`'s `flags` that means something; any other bit
+    /// set is `E_ARG` (SPEC-H.2.4).
+    pub const GLASS_KNOWN: i32 = UNLIT | ADDITIVE | RECEIVES;
+    /// Most `LIGHT` in a list (SPEC-H.2.1).
+    pub const MAX_LIGHTS: u32 = 16;
+    /// Bytes `dl_look` reads: the four `f32` of `LOOK` (SPEC-H.2.2).
+    pub const LOOK_ARG_BYTES: u32 = 16;
+    /// Bytes `dl_light` reads: the seven `f32` of `LIGHT` (SPEC-H.2.3).
+    pub const LIGHT_ARG_BYTES: u32 = 28;
+    /// Bytes `dl_glass` reads (SPEC-H.2.4).
+    pub const GLASS_ARG_BYTES: u32 = 76;
+    /// What `dl_glass` reads at `ptr`, little-endian (SPEC-H.2.4): as the
+    /// fields of `GLASS` after the model, but `image` and `flags` are `i32`.
+    pub const GLASS_ARG_FIELDS: &str =
+        "m[12]: f32; image: i32; tint[3], gloss, opacity: f32; flags: i32";
+    /// Largest channel of a `LIGHT`'s `color` and of a `GLASS`'s `tint`
+    /// (SPEC-H.2.3, SPEC-H.2.4): light that is brighter than white, for
+    /// the glow (SPEC-H.3.4).
+    pub const MAX_LIGHT_COLOUR: f32 = 64.0;
+    /// Least `reach` of a `LIGHT`, 2^-20 (SPEC-H.2.3).
+    pub const MIN_REACH: f32 = 1.0 / 1_048_576.0;
+    /// Least and largest `exposure` of a `LOOK` (SPEC-H.2.2).
+    pub const EXPOSURE: (f32, f32) = (1.0 / 1_048_576.0, 64.0);
+    /// Largest `bloom_from` of a `LOOK` (SPEC-H.2.2).
+    pub const MAX_BLOOM_FROM: f32 = 64.0;
+    /// Largest `haze` of a `LOOK` (SPEC-H.2.2).
+    pub const MAX_HAZE: f32 = 4.0;
+    /// The smaller sizes the glow is made of (SPEC-H.3.4).
+    pub const BLOOM_LEVELS: u32 = 5;
+    /// The weights of the glow's blur, over 16 (SPEC-H.3.4).
+    pub const BLOOM_TAPS: [u32; 5] = [1, 4, 6, 4, 1];
 }
 
 /// Capability ids as delivered in `KIND_CAPABILITY` events (SPEC-A.4.1,
@@ -800,6 +836,16 @@ pub mod op {
     /// A model drawn in the 3D layer, since ABI 1.1: model: u32;
     /// m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8 (SPEC-D.6.2).
     pub const MESH: u8 = 0x0B;
+    /// The layer in linear light, since ABI 1.5: exposure, bloom,
+    /// bloom_from, haze: f32 (SPEC-H.2.5).
+    pub const LOOK: u8 = 0x0C;
+    /// A point light in the 3D layer, since ABI 1.5: at[3], color[3],
+    /// reach: f32 (SPEC-H.2.5).
+    pub const LIGHT: u8 = 0x0D;
+    /// A model drawn see-through or adding its light, since ABI 1.5:
+    /// model: u32; m[12]: f32; image: u16; tint[3], gloss, opacity: f32;
+    /// flags: u8 (SPEC-H.2.5).
+    pub const GLASS: u8 = 0x0E;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -888,6 +934,28 @@ pub mod op {
             name: "MESH",
             fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8",
             bytes: "72",
+        },
+    ];
+
+    /// The opcodes ABI 1.5 adds (SPEC-H.2.5).
+    pub const ADDED_1_5: [Desc; 3] = [
+        Desc {
+            code: LOOK,
+            name: "LOOK",
+            fields: "exposure, bloom, bloom_from, haze: f32",
+            bytes: "17",
+        },
+        Desc {
+            code: LIGHT,
+            name: "LIGHT",
+            fields: "at[3], color[3], reach: f32",
+            bytes: "29",
+        },
+        Desc {
+            code: GLASS,
+            name: "GLASS",
+            fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss, opacity: f32; flags: u8",
+            bytes: "76",
         },
     ];
 }
@@ -1348,6 +1416,29 @@ pub const IMPORTS_1_4: &[Sig] = &[Sig {
     args: "ptr: i32, len: i32",
 }];
 
+/// The imports ABI 1.5 adds, numbered on from the 42 of 1.4: imports 43
+/// to 45 (SPEC-H.2.2 to SPEC-H.2.4).
+pub const IMPORTS_1_5: &[Sig] = &[
+    Sig {
+        name: "dl_look",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_light",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_glass",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "model: i32, ptr: i32",
+    },
+];
+
 /// The limits of identity (SPEC appendix G.2).
 pub mod id {
     /// The most bytes of a server's challenge (SPEC-G.2.2).
@@ -1368,6 +1459,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .chain(IMPORTS_1_2.iter().map(|s| (s, 2)))
         .chain(IMPORTS_1_3.iter().map(|s| (s, 3)))
         .chain(IMPORTS_1_4.iter().map(|s| (s, 4)))
+        .chain(IMPORTS_1_5.iter().map(|s| (s, 5)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -2221,17 +2313,16 @@ mod tests {
         );
     }
 
-    /// SPEC-G.1.1: ABI 1.4 answers 104 and minor 4, and only appends: the
-    /// 41 imports of 1.0 to 1.3 keep their numbers, minor versions and
-    /// signatures, the event kinds of 1.0 and 1.2 theirs, and the
-    /// capabilities of 1.0 their ids; no opcode is added or changed.
-    /// SPEC-G.1.2 (the freeze) is held in `vy-cli`
-    /// (`spec_g_1_2_abi_1_4_listing_is_frozen`).
+    /// SPEC-G.1.1: ABI 1.4 only appends: the 41 imports of 1.0 to 1.3 keep
+    /// their numbers, minor versions and signatures, the event kinds of 1.0
+    /// and 1.2 theirs, and the capabilities of 1.0 their ids; no opcode is
+    /// added or changed. SPEC-G.1.2 (the freeze) is held in `vy-cli`
+    /// (`spec_g_1_2_abi_1_4_listing_is_frozen`); that a 1.5 client answers
+    /// 105 is `spec_h_1_1_abi_1_5_only_adds`.
     #[test]
     fn spec_g_1_1_abi_1_4_only_adds() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 4, 104));
-        assert_eq!(imports().count(), 42);
-        for (i, (sig, minor)) in imports().enumerate() {
+        assert_eq!(IMPORTS_1_4.len(), 1);
+        for (i, (sig, minor)) in imports().take(42).enumerate() {
             let want = match i {
                 0..=31 => (IMPORTS[i], 0),
                 32..=36 => (IMPORTS_1_1[i - 32], 1),
@@ -2253,6 +2344,103 @@ mod tests {
         assert_eq!(event::ADDED_1_2.len(), 2);
         assert_eq!(op::ALL.len(), 7);
         assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
+    }
+
+    /// SPEC-H.1.1: ABI 1.5 answers 105 and minor 5, and only appends: the
+    /// 42 imports of 1.0 to 1.4 keep their numbers, minor versions and
+    /// signatures, and 1.5 adds imports 43 to 45 and the opcodes 0x0C to
+    /// 0x0E, which no earlier version has and none reserves; no event kind
+    /// or capability is added.
+    #[test]
+    fn spec_h_1_1_abi_1_5_only_adds() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 5, 105));
+        assert_eq!(imports().count(), 45);
+        for (i, (sig, minor)) in imports().enumerate() {
+            let want = match i {
+                0..=31 => (IMPORTS[i], 0),
+                32..=36 => (IMPORTS_1_1[i - 32], 1),
+                37 => (IMPORTS_1_2[0], 2),
+                38..=40 => (IMPORTS_1_3[i - 38], 3),
+                41 => (IMPORTS_1_4[0], 4),
+                _ => (IMPORTS_1_5[i - 42], 5),
+            };
+            assert_eq!((*sig, minor), want, "import {}", i + 1);
+            assert_eq!(import_since(sig.name), Some(minor));
+        }
+        for (i, (a, _)) in imports().enumerate() {
+            assert!(
+                imports().skip(i + 1).all(|(b, _)| a.name != b.name),
+                "{} twice",
+                a.name
+            );
+        }
+        let earlier: std::vec::Vec<u8> = op::ALL
+            .iter()
+            .chain(&op::ADDED_1_1)
+            .map(|o| o.code)
+            .chain(op::RESERVED)
+            .chain([op::END])
+            .collect();
+        assert_eq!(
+            op::ADDED_1_5.map(|o| (o.code, o.name, o.bytes)),
+            [
+                (0x0C, "LOOK", "17"),
+                (0x0D, "LIGHT", "29"),
+                (0x0E, "GLASS", "76")
+            ]
+        );
+        for o in op::ADDED_1_5 {
+            assert!(!earlier.contains(&o.code), "{:#04x}", o.code);
+        }
+        assert_eq!(event::ALL.len(), 14);
+        assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
+    }
+
+    /// SPEC-H.2.2 to SPEC-H.2.5: `dl_look`, `dl_light` and `dl_glass` are
+    /// imports 43 to 45 with the signatures of the table; what they read
+    /// is 16, 28 and 76 bytes, the opcodes' fields after the opcode (with
+    /// `image` and `flags` as `i32` for `dl_glass`), and the limits are
+    /// the appendix's.
+    #[test]
+    fn spec_h_2_2_light_and_glass_signatures() {
+        let got: std::vec::Vec<_> = imports()
+            .skip(42)
+            .map(|(s, m)| (s.name, s.params, s.result, s.args, m))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("dl_look", &[I32][..], Some(I32), "ptr: i32", 5),
+                ("dl_light", &[I32][..], Some(I32), "ptr: i32", 5),
+                (
+                    "dl_glass",
+                    &[I32, I32][..],
+                    Some(I32),
+                    "model: i32, ptr: i32",
+                    5
+                ),
+            ]
+        );
+        assert_eq!(
+            (m3::LOOK_ARG_BYTES, m3::LIGHT_ARG_BYTES, m3::GLASS_ARG_BYTES),
+            (16, 28, 76)
+        );
+        // The opcode is one byte, `model` four, and `image` and `flags`
+        // two and three bytes fewer than the call's `i32`s.
+        assert_eq!(1 + m3::LOOK_ARG_BYTES, 17);
+        assert_eq!(1 + m3::LIGHT_ARG_BYTES, 29);
+        assert_eq!(1 + 4 + m3::GLASS_ARG_BYTES - 2 - 3, 76);
+        assert_eq!(
+            (m3::UNLIT, m3::ADDITIVE, m3::RECEIVES, m3::GLASS_KNOWN),
+            (1, 2, 4, 7)
+        );
+        assert_eq!(m3::MAX_LIGHTS, 16);
+        assert_eq!(m3::MAX_LIGHT_COLOUR, 64.0);
+        assert_eq!(m3::MIN_REACH, 1.0 / 1_048_576.0);
+        assert_eq!(m3::EXPOSURE, (1.0 / 1_048_576.0, 64.0));
+        assert_eq!((m3::MAX_BLOOM_FROM, m3::MAX_HAZE), (64.0, 4.0));
+        assert_eq!(m3::BLOOM_LEVELS, 5);
+        assert_eq!(m3::BLOOM_TAPS.iter().sum::<u32>(), 16);
     }
 
     /// SPEC-G.2.1, SPEC-8.2.5: `identity` is capability 7, new in 1.4, and
@@ -2283,6 +2471,7 @@ mod tests {
     fn spec_g_2_2_id_sign_signature() {
         let got: std::vec::Vec<_> = imports()
             .skip(41)
+            .take(1)
             .map(|(s, m)| (s.name, s.params, s.result, s.args, m))
             .collect();
         assert_eq!(

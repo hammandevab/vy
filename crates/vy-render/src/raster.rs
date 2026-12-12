@@ -1944,7 +1944,10 @@ impl<'a> Canvas<'a> {
             // The 3D layer was charged and drawn before the canvas
             // (SPEC-D.4.1); its ops draw nothing here, cost nothing more and
             // have no footprint.
-            if matches!(op, Op::Scene(_) | Op::Mesh(_)) {
+            if matches!(
+                op,
+                Op::Scene(_) | Op::Mesh(_) | Op::Look(_) | Op::Light(_) | Op::Glass(_)
+            ) {
                 if let Some(r) = record.as_deref_mut() {
                     r.push(None);
                 }
@@ -2024,7 +2027,7 @@ impl<'a> Canvas<'a> {
                 | Op::Sprite { .. } => Ok(()),
                 // The 3D layer is drawn under the list, before it
                 // (SPEC-D.4.1): no footprint, nothing in this pass.
-                Op::Scene(_) | Op::Mesh(_) => Ok(()),
+                Op::Scene(_) | Op::Mesh(_) | Op::Look(_) | Op::Light(_) | Op::Glass(_) => Ok(()),
             };
             if drawn.is_err() {
                 truncated = true;

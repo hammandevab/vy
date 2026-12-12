@@ -1209,7 +1209,7 @@ pub fn render(
             | Op::Path { .. }
             | Op::Sprite { .. } => Ok(()),
             // The M1 reference knows no 3D layer (SPEC-D.4.1).
-            Op::Scene(_) | Op::Mesh(_) => Ok(()),
+            Op::Scene(_) | Op::Mesh(_) | Op::Look(_) | Op::Light(_) | Op::Glass(_) => Ok(()),
         };
         if drawn.is_err() {
             truncated = true;

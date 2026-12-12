@@ -1247,6 +1247,9 @@ mod tests {
                     .unwrap(),
                 Op::Scene(sc) => dl.scene(sc).unwrap(),
                 Op::Mesh(m) => dl.mesh(m, 1, 3).unwrap(),
+                Op::Look(l) => dl.look(l).unwrap(),
+                Op::Light(l) => dl.light(l).unwrap(),
+                Op::Glass(g) => dl.glass(g, 1, 3).unwrap(),
             }
         }
         dl.end().unwrap();
@@ -1282,7 +1285,12 @@ mod tests {
                         *flags ^= 1 << g.below(2);
                     }
                 }
-                Op::ClipPop | Op::Scene(_) | Op::Mesh(_) => {}
+                Op::ClipPop
+                | Op::Scene(_)
+                | Op::Mesh(_)
+                | Op::Look(_)
+                | Op::Light(_)
+                | Op::Glass(_) => {}
             },
             2 if i < n => match &mut ops[i] {
                 Op::Rect { x, y, .. }
@@ -1297,7 +1305,12 @@ mod tests {
                     *w *= 0.75;
                 }
                 Op::Path { stroke_w, .. } => *stroke_w = if *stroke_w > 0.0 { 0.0 } else { 1.5 },
-                Op::ClipPop | Op::Scene(_) | Op::Mesh(_) => {}
+                Op::ClipPop
+                | Op::Scene(_)
+                | Op::Mesh(_)
+                | Op::Look(_)
+                | Op::Light(_)
+                | Op::Glass(_) => {}
             },
             3 if i < n && !matches!(ops[i], Op::ClipPush { .. } | Op::ClipPop) => {
                 ops.remove(i);
