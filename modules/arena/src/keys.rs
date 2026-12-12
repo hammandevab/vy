@@ -233,7 +233,13 @@ impl Keys {
         }
     }
 
-    fn blob(&self) -> Vec<u8> {
+    /// Take up keys kept as [`Keys::blob`] makes them; none of what is
+    /// not.
+    pub fn take_up(&mut self, b: &[u8]) {
+        self.read(b);
+    }
+
+    pub(crate) fn blob(&self) -> Vec<u8> {
         let mut b = alloc::vec![KEPT_VERSION, act::ACTS as u8];
         for place in &self.set {
             for code in place {
