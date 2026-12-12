@@ -3242,8 +3242,11 @@ fn scene_and_balls(t: &mut Table) -> ([f32; 43], Vec<Ball>) {
             .frame_ops()
             .iter()
             .filter_map(|o| {
-                let Op::Mesh { model, args } = o else {
-                    return None;
+                // A glass is laid out as a mesh up to its tint.
+                let (model, args): (&i32, &[u8]) = match o {
+                    Op::Mesh { model, args } => (model, &args[..]),
+                    Op::Glass { model, args } => (model, &args[..]),
+                    _ => return None,
                 };
                 let f = |i: usize| {
                     f32::from_le_bytes([
@@ -3404,8 +3407,11 @@ fn scene_and_meshes(t: &mut Table) -> ([f32; 43], Vec<Ball>) {
             .frame_ops()
             .iter()
             .filter_map(|o| {
-                let Op::Mesh { model, args } = o else {
-                    return None;
+                // A glass is laid out as a mesh up to its tint.
+                let (model, args): (&i32, &[u8]) = match o {
+                    Op::Mesh { model, args } => (model, &args[..]),
+                    Op::Glass { model, args } => (model, &args[..]),
+                    _ => return None,
                 };
                 let f = |i: usize| {
                     f32::from_le_bytes([
@@ -3495,16 +3501,18 @@ fn after_the_client_s_warning_the_scene_is_drawn_sparely() {
         let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-3);
         let smoke = all
             .iter()
-            .filter(|(id, _, tint)| t.page.three.ball_is(*id) && near(*tint, [0.56, 0.56, 0.575]))
+            .filter(|(id, _, tint)| {
+                t.page.three.ball_is(*id) && near(*tint, crate::three::lin([0.56, 0.56, 0.575]))
+            })
             .count();
         let fire = all
             .iter()
             // (Not the sun, which is a ball of light too, and paler.)
-            .filter(|(id, _, tint)| t.page.three.ball_is(*id) && tint[0] == 2.0 && tint[1] <= 1.5)
+            .filter(|(id, _, tint)| t.page.three.ball_is(*id) && tint[0] > 4.0)
             .count();
         let lines = all
             .iter()
-            .filter(|(_, _, tint)| near(*tint, [2.0, 1.75, 1.1]))
+            .filter(|(_, _, tint)| near(*tint, [4.0, 3.4, 2.0]))
             .count();
         t.page.client.blasts.clear();
         t.page.client.tracers.clear();
@@ -5785,8 +5793,11 @@ fn review_0060_meshes(t: &mut Table) -> Vec<(i32, [f32; 12])> {
             .frame_ops()
             .iter()
             .filter_map(|o| {
-                let Op::Mesh { model, args } = o else {
-                    return None;
+                // A glass is laid out as a mesh up to its tint.
+                let (model, args): (&i32, &[u8]) = match o {
+                    Op::Mesh { model, args } => (model, &args[..]),
+                    Op::Glass { model, args } => (model, &args[..]),
+                    _ => return None,
                 };
                 let f = |i: usize| {
                     f32::from_le_bytes([
@@ -9725,11 +9736,106 @@ fn burning_napalm_is_drawn() {
     let count = |t: &Table| {
         t.last_ops
             .iter()
-            .filter(|o| matches!(o, Op::Mesh { model, .. } if *model == flame))
+            .filter(|o| matches!(o, Op::Mesh { model, .. } | Op::Glass { model, .. } if *model == flame))
             .count()
     };
     assert!(count(&t) >= 10, "{} tongues", count(&t));
     t.room().fires[0].until = t.room().t;
     t.frames(10);
     assert_eq!(count(&t), 0);
+}
+
+/// ABI 1.5 (Arena 16): the frame is drawn in linear light, with a glow
+/// (`LOOK`); burning napalm lights what is about it (a `LIGHT` over the
+/// fire) and its tongues add their light to what is behind them (additive
+/// `GLASS`); and the glass comes after every mesh, the farthest first, so
+/// that each is laid over what is behind it.
+#[test]
+fn a_fire_lights_its_surroundings_and_glass_is_drawn_far_to_near() {
+    use vy_sdk::mock::Op;
+    let mut t = Table::new();
+    t.enter_a_room();
+    t.frames(200);
+    let me = t.slot();
+    let now_t = t.room().t;
+    let at = t.room().fig[me].pos(now_t);
+    let yaw = t.room().fig[me].yaw;
+    let (fx, fy) = arena_rules::trig::flat(yaw);
+    let one = arena_rules::trig::ONE;
+    let ahead = |f: i32| (i64::from(6 * M) * i64::from(f) / i64::from(one)) as i32;
+    let p = (at.0 + ahead(fx), at.1 + ahead(fy));
+    let room_t = t.room().t;
+    t.room().fires[0] = arena_rules::nade::Fire {
+        p: (p.0, p.1, 0),
+        t0: room_t,
+        until: room_t + arena_rules::nade::FIRE_MS,
+        by: me as u8,
+        team: 0,
+    };
+    let c = &mut t.page.client;
+    c.turn(f64::from(yaw) - c.yaw, 0.0);
+    t.keep_ops = true;
+    t.frames(30);
+    let ops = &t.last_ops;
+    let look = ops.iter().position(|o| matches!(o, Op::Look(_)));
+    let look = look.expect("the frame is drawn in linear light");
+    let Op::Look(v) = ops[look] else {
+        unreachable!()
+    };
+    assert!(v[1] > 0.0, "with a glow: {v:?}");
+    assert!(
+        ops[..look]
+            .iter()
+            .all(|o| !matches!(o, Op::Light(_) | Op::Glass { .. })),
+        "the look comes right after the meshes"
+    );
+    assert!(
+        ops[look..].iter().all(|o| !matches!(o, Op::Mesh { .. })),
+        "no mesh after the look"
+    );
+    // A light over the fire, orange.
+    let fire = [
+        crate::client::m(i64::from(p.0)),
+        0.0,
+        crate::client::m(i64::from(p.1)),
+    ];
+    let lit = ops.iter().any(|o| match o {
+        Op::Light(l) => {
+            let d = ((l[0] - fire[0]).powi(2) + (l[2] - fire[2]).powi(2)).sqrt();
+            d < 0.5 && l[1] > 0.3 && l[3] > l[4] && l[4] > l[5]
+        }
+        _ => false,
+    });
+    assert!(
+        lit,
+        "{:?}",
+        ops.iter()
+            .filter(|o| matches!(o, Op::Light(_)))
+            .collect::<Vec<_>>()
+    );
+    // The tongues: additive glass of the flame.
+    let flame = t.page.three.flame_id().expect("the flame is made");
+    let eye = t.page.eye(t.now).at;
+    let mut far = f32::MAX;
+    let mut tongues = 0;
+    for o in ops {
+        let Op::Glass { model, args } = o else {
+            continue;
+        };
+        let f = |i: usize| f32::from_le_bytes(args[4 * i..4 * i + 4].try_into().unwrap());
+        let at = [f(3), f(7), f(11)];
+        let d =
+            ((at[0] - eye[0]).powi(2) + (at[1] - eye[1]).powi(2) + (at[2] - eye[2]).powi(2)).sqrt();
+        assert!(
+            d <= far + 1e-3,
+            "the glass from the farthest to the nearest"
+        );
+        far = d;
+        if *model == flame {
+            tongues += 1;
+            let flags = i32::from_le_bytes(args[72..76].try_into().unwrap());
+            assert_eq!(flags & 2, 2, "added: bit 1 (SPEC-H.2.5)");
+        }
+    }
+    assert!(tongues >= 10, "{tongues} tongues");
 }
