@@ -66,3 +66,14 @@ och vid granskningen vreds hela armen med kniven, också när kniven snurrade el
   kniven också, och granskning 0063:s test av granskningar som följer på varandra jämför både
   handen och kniven i den.
 - Tolv av Arenas bilder ändrades: de där kniven eller en granat är i handen.
+
+## Arena på den publika servern
+
+Arena kräver nu ABI 1.5, som ingen släppt klient har, och `tools/publish_site.sh` hoppar över en
+sådan sida. Utan något mer hade Arena försvunnit från den publika servern tills 1.5 släpps. Ägaren
+spelar Arena där med provbygget ("Spela Arena via servern"), så avbilden som Railway bygger
+publicerar den före sin release: `VY_SITE_AHEAD="arena"` i `Dockerfile`, som för Tassar före
+v0.4.0. Mitt beslut, efter ägarens besked att bygga vidare på den senaste versionen; han kan ändra
+det. Den som har den släppta klienten v0.7.0 får sidans reservtext, som säger att sidan kräver ABI
+1.5 och att ingen sådan klient är släppt än. Vad som ändras tillbaka med releasen står i
+`docs/RELEASING.md`.
