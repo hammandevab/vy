@@ -78,7 +78,9 @@ fn the_maps_are_open_where_they_have_to_be() {
             );
         }
         assert!(map.solids.len() > 60, "{}", map.name);
-        assert!(map.hx <= 32 * M && map.hy <= 32 * M);
+        // The bots' lattice holds the whole floor.
+        let (w, h) = ((2 * map.hx / M) as usize, (2 * map.hy / M) as usize);
+        assert!(w <= nav::SQUARES && h <= nav::SQUARES && w * h <= nav::CELLS);
         // The index leaves out nothing a figure can touch where it is.
         let plain = Ground::plain(map.solids, map.hx, map.hy);
         for _ in 0..4_000 {
@@ -1044,8 +1046,13 @@ fn the_answer_reads_back_as_it_was_written() {
 
 #[test]
 fn the_figure_walks_where_the_page_works_it_out() {
-    // The page walks a figure from its course; so does the room.
-    let (mut s, me) = room(6);
+    // The page walks a figure from its course; so does the room. (On
+    // the harbour, as before Arena 17 added a map and changed the map a
+    // seed opens on. Where a bot walks into the figure its course is
+    // worked out anew, and the page is sent the new one: the second
+    // assertion.)
+    let (mut s, me) = room(0);
+    assert_eq!(s.map, 0);
     s.advance(FREEZE + 100);
     s.input(
         me,

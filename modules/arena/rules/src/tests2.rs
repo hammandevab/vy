@@ -484,18 +484,28 @@ fn a_grenade_bounces_off_what_it_meets_and_comes_to_lie() {
         seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
         mix(seed) % n
     };
+    let mut nav = nav::Nav::new();
     for map in maps::MAPS.iter() {
         let ground = map.ground();
+        nav.build(map);
         let (mut lay, mut bounced) = (0, 0);
         for throw in 0..300 {
-            // From a spot or a starting place, at eye height.
-            let from = if throw % 2 == 0 {
-                map.spot(dice(map.spot_count() as u64) as usize)
+            // From a spot or a starting place, at eye height over where a
+            // figure stands there (on a quay, on the floor of the maps
+            // where everyone is on their own).
+            let (from, under) = if throw % 2 == 0 {
+                let p = map.spot(dice(map.spot_count() as u64) as usize);
+                let under = match nav.cell(p) {
+                    Some(c) if !map.plays(mode::LAST) => nav.height(c),
+                    _ => 0,
+                };
+                (p, under)
             } else {
-                map.spawn((throw % 4 / 2) as u8, dice(5) as usize)
+                let p = map.spawn((throw % 4 / 2) as u8, dice(5) as usize);
+                (p, ground.stand(p, map.spawn_z).z)
             };
             let d = trig::dir(dice(65_536) as u16, dice(12_000) as i16 - 3_000);
-            let mut p = (from.0, from.1, shot::EYE as i32);
+            let mut p = (from.0, from.1, under + shot::EYE as i32);
             let mut v = (
                 d.0 * nade::THROW / trig::ONE,
                 d.1 * nade::THROW / trig::ONE,

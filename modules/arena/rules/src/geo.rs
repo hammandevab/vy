@@ -84,6 +84,7 @@ impl Solid {
             y0: -self.y1,
             x1: -self.x0,
             y1: -self.y0,
+            look: crate::maps::look::turned(self.look),
             ..self
         }
     }
