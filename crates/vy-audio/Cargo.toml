@@ -1,0 +1,28 @@
+[package]
+name = "vy-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Vy's sound: what the pages play, mixed and sent to the system's own output"
+
+# Its own crate, out of vy-shell, to keep each crate with SPEC.md and
+# CLAUDE.md under SPEC-12.3.1's 400 000 tokens (docs/notes/vy-id-2b.md
+# saw it coming). It needs nothing of a window.
+[dependencies]
+vy-abi.workspace = true
+
+# The system's wave output, `waveOut*` of winmm (SPEC-11.3.6). The same
+# crate and version vy-shell and softbuffer already use on Windows: nothing
+# new in the tree. ALSA on Linux is opened at run time and needs no crate.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Media",
+    "Win32_Media_Audio",
+] }
+
+# `dlopen` of libasound.so.2 on Linux: the libc crate the tree already has
+# (getrandom, wasmtime, vy-shell), no new crate.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
