@@ -703,6 +703,13 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   Svaret kommer som `Event::IdSigned { request, assertion }`, där `assertion` är `Ok(bytes)` att
   skicka till servern eller `Err(VyError::Denied | Net | Oom)`. Sidan kan inte pröva intyget;
   det gör servern.
+- Ljus och glas i 3D-lagret (ABI 1.5, från v0.8.0; ingen capability): efter `Frame::scene` och
+  alla `Frame::mesh`, i den ordningen, högst en `Frame::look(&m3::Look { exposure, bloom,
+  bloom_from, haze })` (bilden i linjärt ljus, med glöd och tonkurva; färgerna räknas då som
+  linjära), högst 16 `Frame::light(&m3::Light { at, color, reach })` (punktljus, färg 0–64) och
+  sedan `Frame::glass(model, &m3::Glass::new(matrix, opacity))` (genomskinligt, eller med
+  `additive: true` adderat, som eld; längst bort först). En `LOOK` kostar två enheter per pixel, och
+  ett ljus gör det det når en fjärdedel dyrare. Manifestet ska ha `"abi": "1.5"`.
 - Nät (`net`): `fetch_begin(Method::Get | Post | Put | Delete, url, body) -> Request`;
   svaret kommer som `Event::FetchDone`, därefter `fetch_poll(req)` (1 = klart) och
   `fetch_read(req, &mut buf) -> usize` tills 0; `fetch_cancel(req)`. Bara origins i manifestet.

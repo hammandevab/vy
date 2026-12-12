@@ -352,7 +352,7 @@ ABI 1.4 är fryst och finns i klienten från v0.7.0 (`docs/identitet/README.md`)
 `"abi": "1.4"`. En klient före v0.7.0 känner inte capabilityn `identity` och avvisar manifestet
 som ogiltigt (SPEC-8.1.2) utan att visa sidans reserv, så en sida som begär den kräver v0.7.0.
 
-### Ljus, glas och linjärt ljus (ABI 1.5, under arbete)
+### Ljus, glas och linjärt ljus (ABI 1.5)
 
 ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen efter
 `Frame::scene` och alla `Frame::mesh`: högst en `Frame::look`, högst 16 `Frame::light` och sedan
@@ -373,8 +373,8 @@ ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen e
   upplysta pixlar dyrare (SPEC-9.3.3). Ett lager med `LOOK` ritas därför bara med grafikkort i ett
   fönster; utan ett fylls ytan med `clear` och klienten säger att sidan behöver ett grafikkort.
 
-ABI 1.5 är under arbete: ingen klient släpps med den förrän bilagan är fryst. En sida som
-använder den skriver `"abi": "1.5"` i sitt manifest. Arena använder den från Arena 16.
+ABI 1.5 finns från v0.8.0. En sida som använder den skriver `"abi": "1.5"` i sitt manifest; en
+äldre klient avvisar sidan innan något körs och visar dess reservtext. Arena använder den.
 
 ## 5. Determinism
 

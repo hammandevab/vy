@@ -2318,7 +2318,8 @@ mod tests {
     /// and 1.2 theirs, and the capabilities of 1.0 their ids; no opcode is
     /// added or changed. SPEC-G.1.2 (the freeze) is held in `vy-cli`
     /// (`spec_g_1_2_abi_1_4_listing_is_frozen`); that a 1.5 client answers
-    /// 105 is `spec_h_1_1_abi_1_5_only_adds`.
+    /// 105 is `spec_h_1_1_abi_1_5_only_adds`, and 1.5 is frozen too
+    /// (`spec_h_1_2_abi_1_5_listing_is_frozen`).
     #[test]
     fn spec_g_1_1_abi_1_4_only_adds() {
         assert_eq!(IMPORTS_1_4.len(), 1);

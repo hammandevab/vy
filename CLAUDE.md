@@ -14,7 +14,7 @@ och körs i en sandbox. Ingen HTML, ingen CSS, ingen JavaScript-motor.
    En klient som passerar sviten är en Vy-klient. Inget annat krävs eller räcker.
 3. **Koden** – får skrivas om helt så länge 1 och 2 är gröna.
 
-## ABI 1.0, 1.1, 1.2, 1.3 och 1.4 är frysta
+## ABI 1.0, 1.1, 1.2, 1.3, 1.4 och 1.5 är frysta
 
 Sedan M2 gäller SPEC-5.3.5: inget i SPEC §5, bilaga A eller bilaga C får ändras. `docs/ABI-1.0.md`
 genereras ur `vy-abi` och ett test fäller bygget om listningen glider. En ny import, event-typ eller
@@ -45,15 +45,18 @@ SPEC-11.3.8. Användarens identitet hålls av en tråd i fönstrets process (`vy
 `vy-shell` startar) och ingen annanstans; lösenord skrivs bara i klientens egen ruta
 (`account.rs`). Läget står i `docs/identitet/README.md`.
 
-Det frysta (§5, bilaga A, C, D, E, F och G) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
+Det frysta (§5, bilaga A, C, D, E, F, G och H) hålls av `docs/SPEC-fryst.txt`: en kontrollsumma för varje del
 i sin helhet och för varje numrerad mening och tabell, och ett test som fäller bygget när en rad i
 en fryst del ändras, kommer till eller försvinner. Ändra aldrig en rad i den filen. Det en senare
 minor-version lägger till står i en egen bilaga, som 1.1 står i bilaga D, 1.2 i bilaga E, 1.3 i
-bilaga F och 1.4 i bilaga G. Den publika sajten visar bara sidor för släppta ABI-versioner (`tools/publish_site.sh`).
+bilaga F, 1.4 i bilaga G och 1.5 i bilaga H. Den publika sajten visar bara sidor för släppta ABI-versioner (`tools/publish_site.sh`).
 
-ABI 1.5 (SPEC bilaga H: ljus, glas och linjärt ljus i 3D-lagret, tre importer och tre opkoder) är
-under arbete; `docs/ABI-1.5.md` genereras men är inte låst. Hotanalysen står i
-`docs/reviews/hotanalys-ljus-och-glas.md`.
+Sedan v0.8.0 gäller SPEC-H.1.2 för ABI 1.5 (SPEC bilaga H: ljus, glas och linjärt ljus i
+3D-lagret, tre importer och tre opkoder) på samma sätt; `docs/ABI-1.5.md` är låst till sin
+SHA-256. Klientens mått för ljuset och glaset står utanför bilagan och får ändras (SPEC-9.3.3,
+SPEC-9.3.4, SPEC-11.3.3, SPEC-11.3.4), men de fem meningar utanför de frysta delarna som bilagan
+hänvisar till ska finnas kvar och handla om samma sak: SPEC-6.1.6, SPEC-6.5.1, SPEC-9.3.2,
+SPEC-9.3.3 och SPEC-11.3.3. Hotanalysen står i `docs/reviews/hotanalys-ljus-och-glas.md`.
 
 En ny minor-version är under arbete tills ägaren beslutar att frysa dess bilaga, med ett
 `spec:`-commit som ändrar statusraden i `SPEC.md`. **Ingen klient släpps före det**
