@@ -58,8 +58,10 @@ statuskoder, som för `dl_mesh`.
 3. **Arbetet har ett tak** (SPEC-H.2.7, SPEC-9.3.3).
    - Högst 16 ljus per lista (SPEC-H.2.1). Varje pixel av en upplyst triangel som `k` ljus når
      kostar `(4 + k) / 4` enheter i budgeten, så att sexton ljus kostar fem gånger så mycket som
-     inga där alla når. Referensen räknar bara de ljus som når triangeln, så måttet följer arbetet;
-     ett ljus som inte når något kostar bara sin opkod (granskning 0079, fynd 1).
+     inga där alla når. Referensen räknar bara de ljus som når triangeln, så måttet följer dess
+     arbete; ett ljus som inte når något kostar bara sin opkod (granskning 0079, fynd 1).
+     Grafikkortet räknar varje ljus i varje pixel, men det gör det på kortet, och i
+     fönstret följer tiden inte budgeten ändå (SPEC-11.3.4, granskning 0080, fynd 3).
    - Glas räknas mot samma gräns som `MESH`: högst 4 096 tillsammans och en miljon trianglar och
      hörn tillsammans (SPEC-H.2.1), och varje glas kostar sina rutors pixlar som en `MESH`. Det
      som inte ryms ritas inte och redovisas som `KIND_BUDGET`.

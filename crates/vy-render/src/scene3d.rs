@@ -362,11 +362,35 @@ struct Scratch {
 /// with sides along the axes, than their reach (SPEC-9.3.3). One that
 /// does not adds nothing to any point of it (SPEC-H.3.1: `w` is 0 at its
 /// reach and beyond).
+#[cfg(test)]
 pub(crate) fn reaching(lights: &[Light], tri: [[f32; 3]; 3]) -> u32 {
-    let lo: [f32; 3] = core::array::from_fn(|i| tri[0][i].min(tri[1][i]).min(tri[2][i]));
-    let hi: [f32; 3] = core::array::from_fn(|i| tri[0][i].max(tri[1][i]).max(tri[2][i]));
+    let (lo, hi) = bounds3(&tri);
+    reaching_box(lights, lo, hi, u32::MAX)
+}
+
+/// The least and the most of `points` on each axis.
+fn bounds3(points: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for p in points {
+        for i in 0..3 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
+        }
+    }
+    (lo, hi)
+}
+
+/// Which of `lights` among those in `among` (one bit each) are nearer
+/// the box from `lo` to `hi` than their reach. A triangle's box lies in
+/// its mesh's, so the lights that reach a triangle are among those that
+/// reach its mesh (granskning 0080, fynd 2).
+fn reaching_box(lights: &[Light], lo: [f32; 3], hi: [f32; 3], among: u32) -> u32 {
     let mut mask = 0;
     for (k, li) in lights.iter().enumerate() {
+        if among & (1 << k) == 0 {
+            continue;
+        }
         let d2: f32 = (0..3)
             .map(|i| {
                 let d = (lo[i] - li.at[i]).max(li.at[i] - hi[i]).max(0.0);
@@ -477,11 +501,19 @@ fn mesh_units(
     }
     let eye = |i: usize| apply(&sc.view, apply(m, positions[i]));
     let light = |i: usize| sun.apply(apply(m, positions[i]));
+    // The lights that reach the mesh's box: a triangle's are among them.
+    let near = if lit {
+        let (lo, hi) = bounds3(&s.world);
+        reaching_box(lights, lo, hi, u32::MAX)
+    } else {
+        0
+    };
     for t in d.model.indices.chunks_exact(3) {
         let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
         let (pa, pb, pc) = (s.win[a], s.win[b], s.win[c]);
-        let k = if lit {
-            reaching(lights, [s.world[a], s.world[b], s.world[c]]).count_ones()
+        let k = if near != 0 {
+            let (lo, hi) = bounds3(&[s.world[a], s.world[b], s.world[c]]);
+            reaching_box(lights, lo, hi, near).count_ones()
         } else {
             0
         };
@@ -1164,6 +1196,17 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
             })
             .collect();
         let side = tex.map_or(1.0, |t| t.side(0) as f32);
+        // The lights that reach the mesh's box, and every light: a pixel
+        // whose centre may lie outside its triangle is lit by all of them
+        // (granskning 0080, fynd 1).
+        let every = (1u32 << layer.lights.len()) - 1;
+        let mesh_near = if unlit || layer.lights.is_empty() {
+            0
+        } else {
+            let corners: Vec<[f32; 3]> = verts.iter().map(|v| v.world).collect();
+            let (lo, hi) = bounds3(&corners);
+            reaching_box(&layer.lights, lo, hi, every)
+        };
         for t in model.indices.chunks_exact(3) {
             let poly = vec![
                 verts[t[0] as usize],
@@ -1171,18 +1214,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                 verts[t[2] as usize],
             ];
             // The lights that reach the triangle: the others add nothing
-            // to it (SPEC-H.3.1, SPEC-9.3.3).
-            let reached = if unlit || layer.lights.is_empty() {
+            // to a point of it (SPEC-H.3.1, SPEC-9.3.3).
+            let reached = if mesh_near == 0 {
                 0
             } else {
-                reaching(
-                    &layer.lights,
-                    poly.iter()
-                        .map(|v| v.world)
-                        .collect::<Vec<_>>()
-                        .try_into()
-                        .expect("three"),
-                )
+                let (lo, hi) = bounds3(&[poly[0].world, poly[1].world, poly[2].world]);
+                reaching_box(&layer.lights, lo, hi, mesh_near)
             };
             let poly = clip(poly, |v| v.eye[2], near, far, lerp_vtx);
             for k in 1..poly.len().saturating_sub(1) {
@@ -1216,10 +1253,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                 for y in y0..y1 {
                     for x in x0..x1 {
                         let mut wins = [false; 4];
+                        let mut covered = 0;
                         let base = (y * w + x) * 4;
                         for (s, &(ox, oy)) in SAMPLES.iter().enumerate() {
                             let (sx, sy) = (x as f64 + f64::from(ox), y as f64 + f64::from(oy));
                             if edges.covers(sx, sy) {
+                                covered += 1;
                                 let z = zp.at(sx, sy);
                                 if z < depth[base + s] {
                                     wins[s] = true;
@@ -1312,8 +1351,14 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 }
                             }
                             // The point lights (SPEC-H.3.1).
+                            // With all four samples on the triangle its
+                            // centre is on it, and only the lights that
+                            // reach it can light it; with fewer the centre
+                            // may lie outside it (SPEC-D.7.2), and every
+                            // light is tried.
+                            let here = if covered == 4 { reached } else { every };
                             for (k, li) in layer.lights.iter().enumerate() {
-                                if reached & (1 << k) != 0 {
+                                if here & (1 << k) != 0 {
                                     lit_by(
                                         &mut c, li, pos, n, vdir, base_rgb, mesh.gloss, exponent,
                                     );
@@ -3885,5 +3930,42 @@ mod tests {
             ),
             0b1001
         );
+        // The triangle's box, not the mesh's: of two triangles, one left
+        // and one right of the middle, a light by one makes only that one
+        // dearer, and what the two such lights add is what one by both
+        // adds.
+        let mut two = ImageCache::empty(0);
+        let half = |x0: f32, x1: f32| [[x0, -4.0, 5.0], [x1, -4.0, 5.0], [x0, 4.0, 5.0]];
+        let (l, r) = (half(-9.0, -1.0), half(9.0, 1.0));
+        two.models
+            .add(Model {
+                positions: [l, r].concat(),
+                normals: vec![[0.0, 0.0, -1.0]; 6],
+                uvs: vec![[0.0; 2]; 6],
+                colors: vec![[255; 3]; 6],
+                indices: vec![0, 1, 2, 3, 5, 4],
+                len: 8 + 6 * 36 + 12,
+            })
+            .unwrap();
+        let with = |lights: &[Light]| {
+            let mut dl = DisplayList::new();
+            dl.begin().unwrap();
+            dl.scene(&scene()).unwrap();
+            dl.mesh(&mesh(1, 0), 2, 4).unwrap();
+            for l in lights {
+                dl.light(l).unwrap();
+            }
+            dl.end().unwrap();
+            let ops = vy_dl::decode(dl.bytes()).unwrap();
+            charge(&layer(&ops, &two).unwrap(), 32, 32, 1.0, u64::MAX).units
+                - lights.len() as u64 * OP_UNITS
+        };
+        let none = with(&[]);
+        let left = with(&[at([-5.0, 0.0, 4.5], 1.0)]);
+        let right = with(&[at([5.0, 0.0, 4.5], 1.0)]);
+        let both = with(&[at([0.0, 0.0, 4.5], 1.5)]);
+        assert!(left > none && right > none, "{left} {right} {none}");
+        assert!(left < both && right < both, "{left} {right} {both}");
+        assert_eq!((left - none) + (right - none), both - none);
     }
 }
