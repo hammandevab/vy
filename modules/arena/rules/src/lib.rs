@@ -701,7 +701,8 @@ pub struct Figure {
     /// this match (counted in `dmg_round` and `dmg_match` too).
     pub nade_round: u16,
     pub nade_match: u16,
-    /// The make of its knife this round (`weapons::blade`).
+    /// The make of its knife (`weapons::blade`): the one every figure
+    /// has, or the last it bought, kept from round to round.
     pub blade: u8,
 
     /// The body it was at `t`. Since then it has gone `run` each ms,
@@ -1875,7 +1876,9 @@ impl State {
             f.nade_round = 0;
             f.kills_round = 0;
             f.zone_round = 0;
-            f.blade = 0;
+            // A knife of another make is the figure's from when it is
+            // bought: it is kept from round to round and match to match
+            // (the owner: the knives went after a round).
         }
         if self.alone() {
             self.wake();

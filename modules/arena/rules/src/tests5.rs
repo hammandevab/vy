@@ -101,11 +101,11 @@ fn the_new_weapons_are_bought_and_carried() {
     assert_eq!(weapons::get(weapons::LMG).magazine, 100);
 }
 
-/// A knife of another make costs what its make costs and is kept for
-/// the rest of the round, whatever happens; the next round begins with
-/// the knife every figure has.
+/// A knife of another make costs what its make costs and is kept,
+/// whatever happens: put out, in the next round and in the next match
+/// (the owner: the knives went after a round).
 #[test]
-fn a_knife_of_another_make_is_kept_for_the_round() {
+fn a_knife_of_another_make_is_kept() {
     let (mut s, me, _) = room();
     s.fig[me].money = 2_000;
     for k in 1..blade::KINDS as u8 {
@@ -135,7 +135,13 @@ fn a_knife_of_another_make_is_kept_for_the_round() {
         now += 1_000;
         s.advance(now);
     }
-    assert_eq!(s.fig[me].blade, 0);
+    assert_eq!(s.fig[me].blade, last, "in the next round");
+    let matches = s.matches;
+    while s.matches == matches {
+        now += 1_000;
+        s.advance(now);
+    }
+    assert_eq!(s.fig[me].blade, last, "in the next match");
 }
 
 /// A knife is not bought where nothing is: out of the yard, or after the
