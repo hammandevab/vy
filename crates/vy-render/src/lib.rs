@@ -24,6 +24,8 @@ pub mod renderer;
 mod review_0078;
 #[cfg(test)]
 mod review_0080;
+#[cfg(test)]
+mod review_0081;
 pub mod scene3d;
 pub mod text;
 
