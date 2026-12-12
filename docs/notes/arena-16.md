@@ -46,3 +46,23 @@ döljer (`State::smoked`), och genom glas skulle man se.
 Himlens spegling i det som glänser (SPEC-H.3.3) tog först `0,04 + 0,96·(1 − n·v)^5`, och då speglade
 containrarna, med glans 0,35, himlen i flacka vinklar som om de vore blanka. Nu följer speglingen
 glansen: `F = 0,04 + max(0, gloss − 0,04)·(1 − n·v)^5`. Ändringen görs i bilaga H i PR:en för ABI 1.5.
+
+## Kniven och granaten i handen
+
+Ägaren den 12 december: kniven och knivarnas granskning (F) såg "helt efterblivna" ut, annars
+började handen se bra ut. Handen höll inte kniven: den låg öppen längs underarmen bredvid skaftet,
+och vid granskningen vreds hela armen med kniven, också när kniven snurrade eller kastades.
+
+- **Handen sluter sig om skaftet** (`three::grips`, `Hold::Blade`), som om en kulsprutas pipa: alla
+  fyra fingrar runt och tummen längs skaftet mot bladet (`part::HAND_ON_FORE`, ingen ny modell).
+  Kniven ligger i näven med bladet uppåt och framåt, lutad in mot mitten och vriden så att bladets
+  sida syns (`blade_in_hand`, `BLADE_AT`).
+- **Granskningen rör kniven i handen** (`Looked`): handen lyfts och vrids, och kniven snurrar,
+  kastas, vänds med bladet nedåt eller går runt fingret i ringen i näven, som sluter sig där den
+  var. Den böjda kniven glider ner i näven till ringen innan den snurras.
+- **En granat hålls i näven** på samma sätt (`round_nade`), i stället för att ligga under en öppen
+  hand.
+- Testet `the_hand_closes_round_the_knife_s_handle`; granskning 0075:s test av armarna gäller nu
+  kniven också, och granskning 0063:s test av granskningar som följer på varandra jämför både
+  handen och kniven i den.
+- Tolv av Arenas bilder ändrades: de där kniven eller en granat är i handen.

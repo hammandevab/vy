@@ -420,7 +420,7 @@ fn review_0075_enter_on_the_tab_of_one_s_own_room_makes_that_room() {
 fn arm_of(wid: u8, k: usize, grip: Grip) -> (f32, f32) {
     let world: M34 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     let (right, down, ahead) = match hold(wid) {
-        Hold::Blade => (0.17, -0.2, 0.36),
+        Hold::Blade => crate::three::BLADE_AT,
         Hold::Short => (0.14, -0.16, 0.42),
         Hold::Long => (0.13, -0.16, 0.3),
     };
@@ -429,6 +429,12 @@ fn arm_of(wid: u8, k: usize, grip: Grip) -> (f32, f32) {
         &mul(&turn_x(0.0), &turn_y(-0.04)),
     );
     let place = mul(&world, &local);
+    // A knife's hand closes round its handle in the knife's frame.
+    let place = if hold(wid) == Hold::Blade {
+        mul(&place, &crate::three::blade_in_hand())
+    } else {
+        place
+    };
     let side = if k == 0 { -1.0 } else { 1.0 };
     let shoulder: V3 = if k == 0 {
         [-0.1, -0.3, 0.02]
@@ -460,8 +466,8 @@ fn arm_of(wid: u8, k: usize, grip: Grip) -> (f32, f32) {
 #[test]
 fn review_0075_the_hands_are_on_their_arms() {
     let mut worst: Vec<String> = Vec::new();
-    for wid in 1..weapons::WEAPONS.len() as u8 {
-        for (k, g) in grips(wid).into_iter().enumerate() {
+    for wid in 0..weapons::WEAPONS.len() as u8 {
+        for (k, g) in grips(wid, 0).into_iter().enumerate() {
             let Some(g) = g else { continue };
             let (gap, bend) = arm_of(wid, k, g);
             std::println!(

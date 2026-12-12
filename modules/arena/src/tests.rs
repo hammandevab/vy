@@ -4402,8 +4402,8 @@ fn each_knife_has_its_own_tricks() {
     );
     // The butterfly knife's blade turns between its handles mid-flip,
     // and is open again at the end.
-    let (_, half) = inspected(Trick::Flip(1), 0.46, false);
-    let (_, end) = inspected(Trick::Flip(1), 0.95, false);
+    let half = inspected(Trick::Flip(1), 0.46, false).fold;
+    let end = inspected(Trick::Flip(1), 0.95, false).fold;
     assert!(
         (half - core::f32::consts::PI).abs() < 0.6,
         "shut mid-flip: {half}"
@@ -6849,15 +6849,18 @@ fn review_0063_a_chained_look_goes_on_from_where_the_last_left_the_weapon() {
         for k in 0..6u8 {
             // The end of one (itself chained or not) and the start of the
             // next, chained.
-            let (end, fold_end) = inspected(trick(wid, make, k), INSPECT_CHAIN, k % 2 == 1);
-            let (start, fold_start) = inspected(trick(wid, make, k.wrapping_add(1)), 0.0, true);
+            // Where the hand is and where the knife is in it, both.
+            let end = inspected(trick(wid, make, k), INSPECT_CHAIN, k % 2 == 1);
+            let start = inspected(trick(wid, make, k.wrapping_add(1)), 0.0, true);
             let apart = end
+                .hand
                 .iter()
-                .zip(&start)
+                .zip(&start.hand)
+                .chain(end.in_hand.iter().zip(&start.in_hand))
                 .map(|(a, b)| (a - b).abs())
                 .fold(0.0f32, f32::max);
             let turned = libm::fabsf(libm::remainderf(
-                fold_end - fold_start,
+                end.fold - start.fold,
                 core::f32::consts::TAU,
             ));
             if apart > 0.02 || turned > 0.05 {
