@@ -91,6 +91,12 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         look::LEAVES => (image::LEAVES, Lay::World { tile: 1.6 }, [1.0; 3], 0.03),
         look::HAY => (image::HAY, Lay::World { tile: 1.2 }, [1.0; 3], 0.02),
         look::ROCK => (image::ROCK, Lay::World { tile: 3.6 }, [1.0; 3], 0.06),
+        look::RAMP_PX..=look::RAMP_NY => (
+            image::CONCRETE,
+            Lay::World { tile: 3.2 },
+            [0.94, 0.92, 0.88],
+            0.07,
+        ),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }

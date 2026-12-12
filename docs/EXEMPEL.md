@@ -714,12 +714,19 @@ tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden
 som slås ut har förlorat. Först till fem rundor vinner matchen. Varje spel har sina banor, som
 turas om. Utslagning spelas på Hamnen (containrar, en lastkaj och ett lagerhus med ett loft),
 Kvarteret (hus med fönster, gränder, ett upphöjt torg och ett hus med takterrass), Ruinen
-(sandsten, ett tempel i två avsatser och en tornstump) och Bangården (två godståg med containrar
-på vagnarna, luckor mellan vagnarna och ett ställverk mitt emellan, en grå dag). Zoner spelas på
-två större banor där zonerna ligger inne i något med några få ingångar: Lagret (64 × 56 meter,
-kväll; zon A i en lagerhall under tak, zon B på en gård inom betongmurar) och Borgen (60 × 60
+(sandsten, ett tempel i två avsatser och en tornstump), Bangården (två godståg med containrar
+på vagnarna, luckor mellan vagnarna och ett ställverk mitt emellan, en grå dag) och Kanalen (80 × 60
+meter, dubbla ytan: en torrlagd kanal mellan lagen och staden två och en halv meter över dess
+botten, två broar och en gång på en slussport över den, en trappa och en slipramp ner i den från
+varje kaj, och en kulvert under staden till en gård och vidare ut i kanalen). Zoner spelas på
+tre större banor där zonerna ligger inne i något med några få ingångar: Lagret (64 × 56 meter,
+kväll; zon A i en lagerhall under tak, zon B på en gård inom betongmurar), Borgen (60 × 60
 meter, skymning; zon A i en borggård bakom en port, en lucka i muren och en smal dörr, zon B i ett
-kapell). I **Sist kvar** är var och en för sig: alla vaknar med bara en kniv på olika ställen i en
+kapell) och Varvet (96 × 80 meter, dubbla ytan; zon A i en båthall med ett galleri längs ena
+väggen, zon B nere i en docka med kajer på tre sidor, en ramp upp och en tunnel ut, och mitt på ett
+fartyg på sina pallar: däcket fem meter upp nås av en trappa och en ramp, och under skrovet går man
+igenom). En ramp går man på som i en trappa, men sidan ritar den som en slät lutning och figurerna
+på lutningen; bottarna går under broarna och fartyget, inte över dem. I **Sist kvar** är var och en för sig: alla vaknar med bara en kniv på olika ställen i en
 by, letar upp vapen och den som står kvar sist vinner (se nedan). Bottar fyller lagen, så en ensam
 spelare kan spela direkt. Bakgrunden, protokollet och
 vad som är ägarens beslut står i `docs/multiplayer/README.md`.

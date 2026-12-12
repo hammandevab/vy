@@ -676,7 +676,9 @@ fn review_the_page_s_own_figure_is_the_room_s_at_every_question() {
             room.open(seed);
             usize::from(room.map)
         };
-        if maps_seen[map] {
+        // (The first three maps: since Arena 17 a seed may open a room
+        // on the canal too.)
+        if map >= maps_seen.len() || maps_seen[map] {
             continue;
         }
         maps_seen[map] = true;
@@ -708,6 +710,144 @@ fn review_the_page_s_own_figure_is_the_room_s_at_every_question() {
     );
 }
 
+/// A ramp's steps are drawn as one slope (Arena 17): the top of each step
+/// is a slope from half a step under its top at its low end to half a
+/// step over it at its high end, which is where the next step's slope
+/// begins; so a ramp's slope begins on what it rises from (the floor,
+/// the shipyard's scaffold) and ends at the top of what it leads up to. Its sides go up to the slope, and nothing of a
+/// step is drawn higher than the slope over it.
+#[test]
+fn models_draw_a_ramp_as_a_slope() {
+    use crate::models::{self, Lay};
+    use arena_rules::maps::{look, MAPS};
+    let units = |v: f32| -> i32 { libm::roundf(v * (M as f32) / 100.0) as i32 * 100 };
+    let mut ramps = 0;
+    for map in MAPS.iter() {
+        for l in (0..look::LOOKS as u8).filter(|&l| look::ramp(l).is_some()) {
+            let steps: Vec<_> = map.solids.iter().filter(|s| s.look == l).collect();
+            if steps.is_empty() {
+                continue;
+            }
+            let way = look::ramp(l).unwrap();
+            let (axis, up) = (usize::from(way / 2), if way % 2 == 0 { 1 } else { -1 });
+            let mut model = vy_sdk::m3::Model::new();
+            for part in 0..models::LOOK_PARTS as u8 {
+                let m = models::solids(
+                    map.solids,
+                    l,
+                    part,
+                    Lay::World { tile: 3.2 },
+                    map.hx,
+                    map.hy,
+                );
+                model.positions.extend_from_slice(&m.positions);
+            }
+            let r = look::RAMP_RISE;
+            for s in &steps {
+                let (lo, hi) = match (axis, up > 0) {
+                    (0, true) => (s.x0, s.x1),
+                    (0, false) => (s.x1, s.x0),
+                    (_, true) => (s.y0, s.y1),
+                    (_, false) => (s.y1, s.y0),
+                };
+                // Every corner of the model over this step's floor is at
+                // the slope's height at its place along the ramp, or
+                // lower (its sides).
+                for p in model.positions.iter() {
+                    let (x, y, z) = (units(p[0]), units(p[2]), units(p[1]));
+                    if x <= s.x0 || x >= s.x1 || y <= s.y0 || y >= s.y1 {
+                        continue;
+                    }
+                    let a = if axis == 0 { x } else { y };
+                    let slope = s.z1 - r / 2 + r * (a - lo) / (hi - lo);
+                    assert!(
+                        z <= slope + 100,
+                        "{}: {s:?} drawn at {z} over {slope}",
+                        map.name
+                    );
+                }
+                // The slope goes on where the step it rises from ends:
+                // on the floor at the lowest, and the top of what the
+                // highest leads up to.
+                let before = steps.iter().find(|t| {
+                    if axis == 0 {
+                        (if up > 0 { t.x1 } else { t.x0 }) == lo && t.y0 == s.y0
+                    } else {
+                        (if up > 0 { t.y1 } else { t.y0 }) == lo && t.x0 == s.x0
+                    }
+                });
+                match before {
+                    Some(t) => assert_eq!(t.z1 + r / 2, s.z1 - r / 2, "{}", map.name),
+                    None => {
+                        // What a figure stands on just past the foot of
+                        // the ramp, clear of its steps.
+                        let back = -up * (arena_rules::geo::FIGURE + M / 20);
+                        let at = if axis == 0 {
+                            (lo + back, (s.y0 + s.y1) / 2)
+                        } else {
+                            ((s.x0 + s.x1) / 2, lo + back)
+                        };
+                        let base = map.ground().stand(at, s.z1).z;
+                        assert_eq!(s.z1 - r / 2, base, "{}: {s:?} begins off {base}", map.name);
+                    }
+                }
+                let after = steps.iter().any(|t| {
+                    if axis == 0 {
+                        (if up > 0 { t.x0 } else { t.x1 }) == hi && t.y0 == s.y0
+                    } else {
+                        (if up > 0 { t.y0 } else { t.y1 }) == hi && t.x0 == s.x0
+                    }
+                });
+                if !after {
+                    ramps += 1;
+                    let at = if axis == 0 {
+                        (hi + up * M / 20, (s.y0 + s.y1) / 2)
+                    } else {
+                        ((s.x0 + s.x1) / 2, hi + up * M / 20)
+                    };
+                    let top = map.ground().stand(at, 10 * M).z;
+                    assert_eq!(top, s.z1 + r / 2, "{}: {s:?} ends at {top}", map.name);
+                }
+            }
+        }
+    }
+    assert!(ramps >= 4, "{ramps} ramps");
+}
+
+/// A figure on a ramp is drawn on its slope, as the eye is: the rules
+/// stand it on the highest step under any of its square, up to a step and
+/// a half over the slope under its middle, and the page draws it where
+/// the slope is under its middle, never higher than the rules stand it.
+/// Up the ramp of the canal's yard it is drawn higher and higher, from
+/// the floor to the top, by no more than the slope rises.
+#[test]
+fn a_figure_on_a_ramp_is_drawn_on_its_slope() {
+    use arena_rules::maps::MAPS;
+    let map = MAPS.iter().find(|m| m.name == "Kanalen").unwrap();
+    let ground = map.ground();
+    let (foot, top) = (-35 * M, -30 * M);
+    let mut was = 0;
+    let mut x = foot - M;
+    while x <= top + M {
+        let b = ground.stand((x, 0), 10 * M);
+        let z = crate::client::drawn_z(map, &b);
+        assert!(z <= b.z, "{x}: {z} over {}", b.z);
+        let slope = (i64::from(x - foot) * i64::from(5 * M / 2) / i64::from(top - foot))
+            .clamp(0, i64::from(5 * M / 2)) as i32;
+        if x > foot && x < top {
+            assert!(
+                (z - slope).abs() <= M / 100,
+                "{x}: drawn at {z}, the slope is at {slope}, stands at {}",
+                b.z
+            );
+        }
+        assert!(z >= was && z - was <= M / 4, "{x}: {was} to {z}");
+        was = z;
+        x += M / 20;
+    }
+    assert_eq!(was, 5 * M / 2);
+}
+
 /// The models of a map's solids ([`crate::models::solids`]) leave out
 /// what cannot be seen. This holds them against a rule that knows
 /// nothing of how they are made: a place on a face of a solid can be
@@ -732,11 +872,13 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
     let (mut seen, mut hidden) = (0u64, 0u64);
     for map in MAPS.iter() {
         let all = map.solids;
+        // (A ramp's steps are half a twentieth off it: Arena 17.)
+        let ramp = |s: &Solid| look::ramp(s.look).is_some();
         for s in all {
             assert!(
                 [s.x0, s.x1, s.y0, s.y1].iter().all(|v| v % A == 0)
                     && s.z0 % Z == 0
-                    && s.z1 % Z == 0,
+                    && (s.z1 % Z == 0 || ramp(s) && s.z1 % (Z / 2) == 0),
                 "{}: {s:?} is off the lattice",
                 map.name
             );
@@ -745,7 +887,11 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
         // and 3 across y, 4 up, 5 down) and their plane: for a side,
         // along the wall and up; for a level, x and y.
         let mut drawn: BTreeMap<(u8, i32), Vec<[i32; 4]>> = BTreeMap::new();
-        for l in 0..look::LOOKS as u8 {
+        // A ramp's steps are drawn as the slope they make, which this
+        // rule does not know: they are held to it nowhere, and they hide
+        // what stands against them up to the lowest of their slope
+        // (`models::hides_to`). The slope is `models_draw_a_ramp_as_a_slope`'s.
+        for l in (0..look::LOOKS as u8).filter(|&l| look::ramp(l).is_none()) {
             let lay = if l == look::CRATE {
                 Lay::Each
             } else {
@@ -800,7 +946,7 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
                     .any(|r| r[0] < a && a < r[2] && r[1] < b && b < r[3])
             })
         };
-        for (i, s) in all.iter().enumerate() {
+        for (i, s) in all.iter().enumerate().filter(|(_, s)| !ramp(s)) {
             // The others that touch it: only they can hold a point just
             // outside it.
             let near: Vec<&Solid> = all
@@ -818,9 +964,14 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
                 .map(|(_, t)| t)
                 .collect();
             let free = |x: i32, y: i32, z: i32| -> bool {
-                !near
-                    .iter()
-                    .any(|t| t.x0 < x && x < t.x1 && t.y0 < y && y < t.y1 && t.z0 < z && z < t.z1)
+                !near.iter().any(|t| {
+                    let top = if ramp(t) {
+                        t.z1 - look::RAMP_RISE / 2
+                    } else {
+                        t.z1
+                    };
+                    t.x0 < x && x < t.x1 && t.y0 < y && y < t.y1 && t.z0 < z && z < top
+                })
             };
             let mut hold = |want: bool, face: u8, plane: i32, a: i32, b: i32| {
                 assert_eq!(
@@ -4279,8 +4430,12 @@ fn the_shop_sells_in_groups_and_shows_what_is_under_the_pointer() {
         buttons: 0,
         modifiers: Modifiers::default(),
     });
-    // Before the scene can be drawn, the picture is drawn flat.
+    // Before the scene can be drawn, the picture is drawn flat. (The
+    // room's map is made before now since Arena 17 added a map, and the
+    // seed's map is one of few looks: the page begins again without its
+    // models.)
     let map = usize::from(t.page.client.world.map);
+    t.page.three = crate::three::Three::new();
     assert!(
         !t.page.three.ready(map),
         "the test begins before the map is made"

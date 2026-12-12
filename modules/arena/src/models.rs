@@ -264,6 +264,189 @@ fn wall(m: &mut Model, s: &Solid, axis: usize, sign: i32, r: Part, lay: Lay) {
     }
 }
 
+/// The slope a step of a ramp is drawn as ([`look::ramp`]): along which
+/// of the rules' axes it rises (0 x, 1 y), towards which end (1 the
+/// greater, -1 the lesser), and how high it is over a place along that
+/// axis: half a step lower than the step's top at its low end and half a
+/// step higher at its high end, so that the steps' slopes make one.
+#[derive(Clone, Copy)]
+struct Slope {
+    axis: usize,
+    up: i32,
+    lo: i32,
+    hi: i32,
+    z1: i32,
+}
+
+impl Slope {
+    fn of(s: &Solid) -> Option<Slope> {
+        let way = arena_rules::maps::look::ramp(s.look)?;
+        let axis = usize::from(way / 2);
+        let up = if way % 2 == 0 { 1 } else { -1 };
+        let (a0, a1) = if axis == 0 {
+            (s.x0, s.x1)
+        } else {
+            (s.y0, s.y1)
+        };
+        let (lo, hi) = if up > 0 { (a0, a1) } else { (a1, a0) };
+        Some(Slope {
+            axis,
+            up,
+            lo,
+            hi,
+            z1: s.z1,
+        })
+    }
+
+    /// The height of the slope at `a` along its axis, in metres.
+    fn at(&self, a: i32) -> f32 {
+        let half = metres(arena_rules::maps::look::RAMP_RISE) / 2.0;
+        let t = (a - self.lo) as f32 / (self.hi - self.lo) as f32;
+        metres(self.z1) - half + 2.0 * half * t
+    }
+
+    /// The slope's height at its low end, in the rules' units: what of a
+    /// side of the step is under it all along.
+    fn under(&self) -> i32 {
+        self.z1 - arena_rules::maps::look::RAMP_RISE / 2
+    }
+}
+
+/// The part of a side of a ramp's step `s` from `a0` to `a1` along it
+/// between `under` (the slope's lowest) and the slope: the side across
+/// `axis` facing `sign`, the slope along the other axis.
+#[allow(clippy::too_many_arguments)]
+fn slope_side(
+    m: &mut Model,
+    s: &Solid,
+    axis: usize,
+    sign: i32,
+    a0: i32,
+    a1: i32,
+    under: i32,
+    sl: Slope,
+    tile: f32,
+) {
+    let plane = metres(if sign > 0 {
+        if axis == 0 {
+            s.x1
+        } else {
+            s.y1
+        }
+    } else if axis == 0 {
+        s.x0
+    } else {
+        s.y0
+    });
+    let n: V3 = if axis == 0 {
+        [sign as f32, 0.0, 0.0]
+    } else {
+        [0.0, 0.0, sign as f32]
+    };
+    let k: f32 = if (axis == 1) == (sign > 0) { 1.0 } else { -1.0 };
+    let at = |a: f32, y: f32| -> V3 {
+        if axis == 0 {
+            [plane, y, a]
+        } else {
+            [a, y, plane]
+        }
+    };
+    let y = metres(under);
+    let (ya, yb) = (sl.at(a0), sl.at(a1));
+    let (fa, fb) = (metres(a0), metres(a1));
+    quad(
+        m,
+        [at(fa, y), at(fa, ya), at(fb, yb), at(fb, y)],
+        n,
+        [
+            [k * fa / tile, -y / tile],
+            [k * fa / tile, -ya / tile],
+            [k * fb / tile, -yb / tile],
+            [k * fb / tile, -y / tile],
+        ],
+        [WHITE; 4],
+    );
+}
+
+/// The part `r` (the rules' x and y) of the slope of a ramp's step.
+fn slope_top(m: &mut Model, r: Part, sl: Slope, tile: f32) {
+    let (x0, z0, x1, z1) = (metres(r.0), metres(r.1), metres(r.2), metres(r.3));
+    let h = |x: i32, y: i32| sl.at(if sl.axis == 0 { x } else { y });
+    let rise = metres(arena_rules::maps::look::RAMP_RISE) / metres(sl.hi - sl.lo).abs();
+    let g = rise * sl.up as f32;
+    let n = unit(
+        if sl.axis == 0 {
+            [-g, 1.0, 0.0]
+        } else {
+            [0.0, 1.0, -g]
+        },
+        [0.0, 1.0, 0.0],
+    );
+    let uv = |x: f32, zw: f32| [x / tile, zw / tile];
+    quad(
+        m,
+        [
+            [x0, h(r.0, r.1), z0],
+            [x0, h(r.0, r.3), z1],
+            [x1, h(r.2, r.3), z1],
+            [x1, h(r.2, r.1), z0],
+        ],
+        n,
+        [uv(x0, z0), uv(x0, z1), uv(x1, z1), uv(x1, z0)],
+        [WHITE; 4],
+    );
+}
+
+/// The longest a face of a solid is drawn in one piece, along each of
+/// its sides: the client charges every triangle the box in the window
+/// about it, and in the shadow map (SPEC-9.3.3), and a large face seen
+/// along a street, a quay of the canal, is two triangles whose boxes
+/// are most of the window each. In pieces it is charged nearer what it
+/// covers. Nothing smaller is cut. (Four metres cost the village's
+/// heaviest model a quarter of a frame more to build and send, for
+/// little; eight about what they cost before.)
+const PIECE: i32 = 8 * M;
+
+/// The pieces of `a0`..`a1` along one side of a face: the whole when it
+/// is no longer than [`PIECE`], else cut where the world's lines every
+/// `PIECE` cross it.
+fn pieces(a0: i32, a1: i32) -> impl Iterator<Item = (i32, i32)> {
+    let whole = a1 - a0 <= PIECE;
+    let first = if whole {
+        a1
+    } else {
+        (a0.div_euclid(PIECE) + 1) * PIECE
+    };
+    let mut at = a0;
+    let mut next = first.min(a1);
+    core::iter::from_fn(move || {
+        if at >= a1 {
+            return None;
+        }
+        let piece = (at, next);
+        at = next;
+        next = (next + PIECE).min(a1);
+        Some(piece)
+    })
+}
+
+/// How high `t` hides what of `s` it stands against: its top, but a
+/// step of a ramp only up to the lowest of the slope it is drawn as
+/// (the rest of the step is not drawn), unless `s` is a step of the same
+/// ramp, whose sides go up to the slope as well.
+fn hides_to(s: &Solid, t: &Solid) -> i32 {
+    match Slope::of(t) {
+        Some(sl) if t.look != s.look => sl.under(),
+        _ => t.z1,
+    }
+}
+
+/// The part `r` cut in pieces along both its sides ([`PIECE`]).
+fn in_pieces(r: Part) -> impl Iterator<Item = Part> {
+    pieces(r.0, r.2)
+        .flat_map(move |(a0, a1)| pieces(r.1, r.3).map(move |(b0, b1)| (a0, b0, a1, b1)))
+}
+
 /// The part `r` (the rules' x and y) of the top or the underside of the
 /// solid `s`, at the height `z`.
 fn level(m: &mut Model, s: &Solid, r: Part, z: i32, up: bool, lay: Lay) {
@@ -320,6 +503,7 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
         }
         // Only what touches the solid can hide any of it; in the order
         // of the map's list, as the faces are cut by them in turn.
+        let slope = Slope::of(s);
         grid.about(s, &mut maybe);
         let near: alloc::vec::Vec<&Solid> = maybe
             .iter()
@@ -369,21 +553,62 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
                     } else {
                         (t.x0, t.x1)
                     };
-                    cut(&mut parts, (b0, t.z0, b1, t.z1));
+                    cut(&mut parts, (b0, t.z0, b1, hides_to(s, t)));
                 }
             }
+            let tile = match lay {
+                Lay::World { tile } | Lay::Fit { tile } => tile,
+                Lay::Each => 1.0,
+            };
             for r in parts {
-                wall(&mut m, s, axis, sign, r, lay);
+                match slope {
+                    // The low end of a ramp's step: only under its slope,
+                    // which the step before it hides but at the first.
+                    Some(sl) if sl.axis == axis && sign == -sl.up => {
+                        let top = r.3.min(sl.under());
+                        if r.1 < top {
+                            wall(&mut m, s, axis, sign, (r.0, r.1, r.2, top), lay);
+                        }
+                    }
+                    // Its sides: up to the slope.
+                    Some(sl) if sl.axis != axis && r.3 == s.z1 => {
+                        let under = sl.under().max(r.1);
+                        if r.1 < under {
+                            wall(&mut m, s, axis, sign, (r.0, r.1, r.2, under), lay);
+                        }
+                        slope_side(&mut m, s, axis, sign, r.0, r.2, under, sl, tile);
+                    }
+                    _ => {
+                        for piece in in_pieces(r) {
+                            wall(&mut m, s, axis, sign, piece, lay);
+                        }
+                    }
+                }
             }
         }
         let mut top = alloc::vec![(s.x0, s.y0, s.x1, s.y1)];
         for t in near.iter() {
-            if t.z0 <= s.z1 && s.z1 < t.z1 {
+            if t.z0 <= s.z1 && s.z1 < hides_to(s, t) {
                 cut(&mut top, (t.x0, t.y0, t.x1, t.y1));
             }
         }
         for r in top {
-            level(&mut m, s, r, s.z1, true, lay);
+            match slope {
+                Some(sl) => slope_top(
+                    &mut m,
+                    r,
+                    sl,
+                    match lay {
+                        Lay::World { tile } | Lay::Fit { tile } => tile,
+                        Lay::Each => 1.0,
+                    },
+                ),
+                None => {
+                    for piece in in_pieces(r) {
+                        level(&mut m, s, piece, s.z1, true, lay);
+                    }
+                }
+            }
         }
         if s.z0 > 0 {
             let mut under = alloc::vec![(s.x0, s.y0, s.x1, s.y1)];
@@ -393,7 +618,9 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
                 }
             }
             for r in under {
-                level(&mut m, s, r, s.z0, false, lay);
+                for piece in in_pieces(r) {
+                    level(&mut m, s, piece, s.z0, false, lay);
+                }
             }
         }
     }

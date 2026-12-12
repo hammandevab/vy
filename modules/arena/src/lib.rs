@@ -1890,6 +1890,14 @@ impl Page {
         for s in map.solids {
             let col = match s.look {
                 look::PAVING if s.z1 < m / 4 => Color::rgb(0x9C, 0x96, 0x88),
+                // What is walked on higher up, a ramp to it, and a deck
+                // over a way: paler the higher it is.
+                look::PAVING | look::RAMP_PX..=look::RAMP_NY
+                    if s.z1 - s.z0 < m / 2 || look::ramp(s.look).is_some() =>
+                {
+                    let up = (s.z1 / (m / 4)).min(20) as u8;
+                    Color::rgb(0x8E + 2 * up, 0x8A + 2 * up, 0x80 + 2 * up)
+                }
                 look::ROOF | look::METAL
                     if s.z0 >= 2 * m
                         && (s.x1 - s.x0) as i64 * (s.y1 - s.y0) as i64
