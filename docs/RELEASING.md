@@ -93,10 +93,13 @@ stage/vy-publish inspect stage/studio.vyp                                       
 tillbaka (SPEC-5.3.5, SPEC-D.1.2). Så länge statusraden överst i `SPEC.md` säger att en
 ABI-version är "under arbete" släpps ingen klient: bilagan fryses först, genom ett `spec:`-commit
 på ägarens beslut som ändrar statusraden. Jobbet `version` i `release.yml` vägrar annars; en
-generalrepetition (`dry_run`) bygger ändå, med en varning. I dag är ingen version under arbete:
-ABI 1.0, 1.1, 1.2, 1.3 och 1.4 är frysta; 1.1 släpptes med v0.4.0 (`docs/notes/frysning-1.1.md`),
+generalrepetition (`dry_run`) bygger ändå, med en varning. I dag är ABI 1.5 under arbete
+(bilaga H, ljus och glas), och ABI 1.0, 1.1, 1.2, 1.3 och 1.4 är frysta; 1.1 släpptes med v0.4.0 (`docs/notes/frysning-1.1.md`),
 1.2 med v0.5.0 (`docs/notes/frysning-1.2.md`), 1.3 med v0.6.0 (`docs/notes/frysning-1.3.md`) och
-1.4 med v0.7.0 (`docs/notes/frysning-1.4.md`). Medan en
+1.4 med v0.7.0 (`docs/notes/frysning-1.4.md`). Arena kräver 1.5 och ligger på den publika
+servern före sin release (`VY_SITE_AHEAD="arena"` i `Dockerfile`); med releasen som bär 1.5 tas
+namnet bort där, 1.5 läggs till i `released` i `tools/publish_site.sh`, och meningen "ingen sådan
+klient är släppt än" stryks ur Arenas reservtext (`conformance/manifests/arena.json`). Medan en
 version är under arbete finns provbyggen att hämta som artefakter i Actions, med namn som säger
 att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
 `vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och några sidor med var sin `.cmd` som

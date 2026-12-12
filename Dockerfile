@@ -52,7 +52,10 @@ ARG RAILWAY_PUBLIC_DOMAIN=
 # Sajten har varje utkast vars ABI en släppt klient har (tools/publish_site.sh):
 # sedan v0.4.0 också sidorna för ABI 1.1. En äldre klient (v0.3.x) avvisar en
 # sådan sidas modul innan något körs, för importerna den inte har (SPEC-5.2),
-# och visar sidans reservtext (SPEC-8.3.1).
+# och visar sidans reservtext (SPEC-8.3.1). Arena ritar med ljus och glas (ABI
+# 1.5), som ingen släppt klient har: den ligger här före sin release, för
+# ägaren som spelar den med ett provbygge av klienten (VY_SITE_AHEAD, som
+# Tassar före v0.4.0, docs/notes/arena-16.md).
 RUN set -eu; \
     key=""; \
     if [ -n "$VY_KEY" ]; then \
@@ -69,7 +72,7 @@ RUN set -eu; \
     if [ "$rooms" = 0 ]; then \
         echo "rooms: left out. With no address given no page can reach them; with the site's address in VY_SITE_ORIGIN, or RAILWAY_PUBLIC_DOMAIN, they are published."; \
     fi; \
-    VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" tools/publish_site.sh /srv $key; \
+    VY_SITE_AHEAD="arena" VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key
 
 FROM scratch
