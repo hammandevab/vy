@@ -1998,7 +1998,7 @@ impl Three {
         // Where the grip is held: a pistol further out, a long weapon
         // nearer the shoulder.
         let (right, down, ahead) = match hold(wid) {
-            Hold::Blade => (0.17, -0.2, 0.36),
+            Hold::Blade => BLADE_AT,
             Hold::Short => (0.14, -0.16, 0.42),
             Hold::Long => (0.13, -0.16, 0.3),
         };
@@ -2016,15 +2016,39 @@ impl Three {
         // Looked over: turned to show one side and then the other, or
         // the knife played with in the fingers, each make in its ways.
         let make = c.me().map_or(0, |f| f.blade);
-        let (local, fold) = match c.inspect_state(v.now) {
+        let (local, in_hand, fold) = match c.inspect_state(v.now) {
             Some((k, t, chained)) => {
-                let (m, fold) = inspected(trick(wid, make, k), t, chained);
-                (mul(&local, &m), fold)
+                let l = inspected(trick(wid, make, k), t, chained);
+                (mul(&local, &l.hand), l.in_hand, l.fold)
             }
-            None => (local, 0.0),
+            None => (local, Mesh::IDENTITY, 0.0),
         };
         let world = v.eye.world();
         let place = mul(&world, &local);
+        // A knife lies in the fist with its blade up (`blade_in_hand`):
+        // the hand closes round its handle there, and a trick moves the
+        // knife in the hand, the hand staying closed.
+        let grip_frame = if hold(wid) == Hold::Blade {
+            mul(&place, &blade_in_hand())
+        } else {
+            place
+        };
+        let drawn = mul(&grip_frame, &in_hand);
+        // A grenade is held in the fist where the knife's would be, and
+        // drawn back with the arm when it is held back to be thrown far.
+        let back = c.charge(v.now).unwrap_or(0.0);
+        let nade_frame = mul(
+            &place,
+            &mul(
+                &shift([0.02 * back, -0.06 + 0.05 * back, -0.12 * back]),
+                &turn_x(-0.5 * back),
+            ),
+        );
+        let nade = c.nade_in_hand();
+        let (grip_frame, grips) = match nade {
+            Some(_) => (nade_frame, [None, Some(round_nade())]),
+            None => (grip_frame, grips(wid, make)),
+        };
         // The arms: from shoulders beside the eye to the weapon.
         let team = if c.world.setup.mode == mode::LAST {
             0
@@ -2039,7 +2063,6 @@ impl Three {
         // the right of it. A knife's hand goes on along the forearm. (The
         // model is a left hand: the right one is it mirrored,
         // `models::part::HAND`.)
-        let grips = grips(wid);
         let front = turned(&world, [0.0, 0.0, 1.0]);
         for (k, grip) in grips.into_iter().enumerate() {
             let Some((wrist, how)) = grip else {
@@ -2055,13 +2078,13 @@ impl Three {
                 },
             );
             let pole = turned(&world, [side * 0.8, -1.0, -0.2]);
-            let wrist = at(&place, wrist);
+            let wrist = at(&grip_frame, wrist);
             let (upper, fore) = rig::arm(shoulder, wrist, pole, front);
             let hand = match how {
                 Some((to_knuckles, palm)) => crate::math::limb(
                     wrist,
-                    unit(turned(&place, to_knuckles), [0.0, -1.0, 0.0]),
-                    turned(&place, palm),
+                    unit(turned(&grip_frame, to_knuckles), [0.0, -1.0, 0.0]),
+                    turned(&grip_frame, palm),
                 ),
                 None => mul(&fore, &shift([0.0, -rig::FORE, 0.0])),
             };
@@ -2070,8 +2093,11 @@ impl Three {
             } else {
                 hand
             };
-            // The hand under a fore-end holds it as a fore-end is held.
-            let shape = if k == 0 {
+            // The hand under a fore-end holds it as a fore-end is held,
+            // and so does the hand round a knife's handle: every finger
+            // round it and the thumb along it towards the blade. Only a
+            // gun's trigger hand has its first finger along the trigger.
+            let shape = if k == 0 || hold(wid) == Hold::Blade || nade.is_some() {
                 part::HAND_ON_FORE
             } else {
                 part::HAND
@@ -2083,31 +2109,16 @@ impl Three {
             ];
             self.body(f, team, &Mesh::IDENTITY, &parts, false, false)?;
         }
-        if let Some(kind) = c.nade_in_hand() {
-            // A grenade in the hand, where the knife's grip would be; held
-            // back, it is drawn back with the arm.
-            let back = c.charge(v.now).unwrap_or(0.0);
+        if let Some(kind) = nade {
             if let Some(id) = self.nades[usize::from(kind).min(nade::KINDS - 1)].id() {
-                let mut m = Mesh::new(mul(
-                    &place,
-                    &mul(
-                        &shift([0.02 * back, -0.06 + 0.05 * back, -0.12 * back]),
-                        &turn_x(-0.5 * back),
-                    ),
-                ));
+                let mut m = Mesh::new(nade_frame);
                 m.image = Some(ResourceId(image::METAL));
                 m.gloss = 0.35;
                 m.casts = false;
                 put(f, id, &m)?;
             }
         } else if let Some(id) = self.arm(wid, make) {
-            // The curved knife's blade bends down from its handle: held
-            // with its point up, it is seen.
-            let place = if wid == weapons::KNIFE && make == 3 {
-                mul(&place, &mul(&shift([0.0, 0.03, 0.0]), &turn_x(-0.7)))
-            } else {
-                place
-            };
+            let place = drawn;
             let shown = |at: M34| {
                 let mut m = Mesh::new(at);
                 m.image = Some(ResourceId(image::METAL));
@@ -2621,13 +2632,25 @@ pub(crate) fn trick(wid: u8, make: u8, k: u8) -> Trick {
     ways[usize::from(k) % ways.len()]
 }
 
-/// The weapon in hand looked over by `trick`, `t` of the way (0 to 1),
-/// and how far the butterfly knife's blade has turned from open. Each
-/// trick is done by [`crate::client::INSPECT_CHAIN`] of its time and the
-/// weapon back where the trick began, held up, where the next may follow
-/// without a jump (granskning 0063, fynd 7); one that follows
+/// A weapon looked over: where the hand is, as a move of the weapon's
+/// frame, and where a knife is in the hand, as a move in the knife's own
+/// frame (`blade_in_hand`), which the hand does not follow: a knife that
+/// spins, is tossed or is flicked over leaves the fist closed where it
+/// was. `fold` is how far the butterfly knife's blade has turned from
+/// open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Looked {
+    pub hand: M34,
+    pub in_hand: M34,
+    pub fold: f32,
+}
+
+/// The weapon in hand looked over by `trick`, `t` of the way (0 to 1).
+/// Each trick is done by [`crate::client::INSPECT_CHAIN`] of its time
+/// and the weapon back where the trick began, held up, where the next
+/// may follow without a jump (granskning 0063, fynd 7); one that follows
 /// (`chained`) is not brought up first.
-pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> (M34, f32) {
+pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> Looked {
     let ease = |a: f32| a * a * (3.0 - 2.0 * a);
     // `a` to `b` of the way: 0 before, 1 after, eased between.
     let span = |a: f32, b: f32| ease(((t - a) / (b - a)).clamp(0.0, 1.0));
@@ -2639,10 +2662,11 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> (M34, f32) {
         ease((t / 0.12).min(1.0))
     };
     let up = rise * ease(((1.0 - t) / 0.12).min(1.0));
-    // A knife is held up before the eye, turned a little.
+    // A knife is held up before the eye, the fist turned in so that the
+    // blade's side is seen.
     let lifted = mul(
-        &shift([-0.06 * up, 0.05 * up, -0.04 * up]),
-        &mul(&turn_y(0.6 * up), &turn_x(-0.5 * up)),
+        &shift([LIFT[0] * up, LIFT[1] * up, LIFT[2] * up]),
+        &mul(&turn_y(LIFT_TURN[0] * up), &turn_z(LIFT_TURN[1] * up)),
     );
     // Left side, a hold, right side, a hold, and back to the middle.
     let side = || {
@@ -2653,91 +2677,97 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> (M34, f32) {
         };
         s * (1.0 - span(0.66, 0.84)) * up
     };
+    let hand = |hand: M34| Looked {
+        hand,
+        in_hand: Mesh::IDENTITY,
+        fold: 0.0,
+    };
+    let in_hand = |in_hand: M34| Looked {
+        hand: lifted,
+        in_hand,
+        fold: 0.0,
+    };
     match trick {
         Trick::Sides => {
             let side = side();
-            (
-                mul(
-                    &shift([-0.06 * up, 0.03 * up, 0.12 * up]),
-                    &mul(&turn_y(0.75 * side + 0.15 * up), &turn_z(-0.45 * side)),
-                ),
-                0.0,
-            )
+            hand(mul(
+                &shift([-0.06 * up, 0.03 * up, 0.12 * up]),
+                &mul(&turn_y(0.75 * side + 0.15 * up), &turn_z(-0.45 * side)),
+            ))
         }
+        // The fist turned to show one side of the blade and the other.
         Trick::Show => {
             let side = side();
-            (
-                mul(&lifted, &mul(&turn_y(0.75 * side), &turn_z(-0.45 * side))),
-                0.0,
-            )
+            hand(mul(
+                &lifted,
+                &mul(&turn_y(0.9 * side), &turn_z(0.25 * side)),
+            ))
         }
+        // Rolled round its length in the fingers, twice.
         Trick::Spin => {
             let spin = span(0.1, 0.42) + span(0.5, 0.82);
-            (mul(&lifted, &turn_z(spin * TAU)), 0.0)
+            in_hand(turn_z(spin * TAU))
         }
+        // Out of the hand from a fifth of the way to seven tenths, up
+        // along the blade and over end over end once, and caught.
         Trick::Toss => {
-            // Out of the hand from a fifth of the way to seven tenths.
             let s = ((t - 0.2) / 0.5).clamp(0.0, 1.0);
-            let high = 0.16 * sin(core::f32::consts::PI * s);
-            (
-                mul(
-                    &lifted,
-                    &mul(&shift([0.0, high, 0.0]), &turn_x(-ease(s) * TAU)),
-                ),
-                0.0,
-            )
+            let high = 0.2 * sin(core::f32::consts::PI * s);
+            in_hand(mul(&shift([0.0, 0.0, high]), &turn_x(-ease(s) * TAU)))
         }
+        // Turned over in the fist to the blade down, and back.
         Trick::Flick => {
             let over = span(0.15, 0.32) - span(0.55, 0.72);
-            (
-                mul(
-                    &lifted,
-                    &mul(
-                        &shift([0.0, 0.0, -0.05]),
-                        &mul(
-                            &turn_x(-core::f32::consts::PI * over),
-                            &shift([0.0, 0.0, 0.05]),
-                        ),
-                    ),
-                ),
-                0.0,
-            )
+            in_hand(turn_x(core::f32::consts::PI * over))
         }
         Trick::Ring(n) => {
-            // About the ring at the handle's end, on a finger: the hand
-            // up and turned so that the blade goes round before the eye.
-            let ring = [0.0, -0.028, -0.068];
+            // Let down in the fist to the ring at the handle's end, a
+            // finger through it, and spun round it with the blade before
+            // the eye; and taken up again by the end.
+            let ring = crate::arms::RING;
             let a = f32::from(n) * TAU * span(0.15, 0.8);
-            // From the knife's way of being held up to the hand turned,
-            // and back by the end.
             let k = up * (span(0.02, 0.14) - span(0.8, 0.86));
-            let shown = mul(
-                &shift([
-                    -0.06 * up + 0.03 * k,
-                    0.05 * up + 0.05 * k,
-                    -0.04 * up + 0.02 * k,
-                ]),
-                &mul(&turn_y(0.6 * up + 0.85 * k), &turn_x(-0.5 * up + 0.2 * k)),
+            let round = mul(
+                &shift(ring),
+                &mul(&turn_x(a), &shift([-ring[0], -ring[1], -ring[2]])),
             );
-            (
-                mul(
-                    &shown,
-                    &mul(
-                        &shift(ring),
-                        &mul(&turn_x(a), &shift([-ring[0], -ring[1], -ring[2]])),
-                    ),
-                ),
-                0.0,
-            )
+            Looked {
+                hand: mul(&lifted, &turn_y(0.5 * k)),
+                in_hand: mul(&shift(scale(ring, -k)), &round),
+                fold: 0.0,
+            }
         }
         Trick::Flip(n) => {
             let turns = f32::from(n) * span(0.12, 0.8);
             // The wrist rolls the handles over with each half turn.
             let roll = 0.5 * sin(turns * TAU);
-            (mul(&lifted, &turn_z(roll)), turns * TAU)
+            Looked {
+                hand: mul(&lifted, &turn_z(roll)),
+                in_hand: Mesh::IDENTITY,
+                fold: turns * TAU,
+            }
         }
     }
 }
+
+/// Where the knife's fist is held, right, down and ahead of the eye.
+pub(crate) const BLADE_AT: (f32, f32, f32) = (0.15, -0.19, 0.38);
+/// How far the fist is brought up and in when a knife is looked over,
+/// and turned (about up, and about ahead).
+const LIFT: V3 = [-0.07, 0.07, 0.0];
+const LIFT_TURN: [f32; 2] = [-0.5, 0.3];
+
+/// How a knife lies in the fist, from the frame its hand is held in
+/// (`Hold::Blade`): its blade up and forward, leaning in towards the
+/// middle of the view, and rolled so that its side is seen.
+pub(crate) fn blade_in_hand() -> M34 {
+    mul(
+        &turn_z(BLADE_TILT[2]),
+        &mul(&turn_x(-BLADE_TILT[0]), &turn_z(BLADE_TILT[1])),
+    )
+}
+/// Up from ahead, rolled about its length, leaning to the left.
+const BLADE_TILT: [f32; 3] = [0.95, -0.5, 0.3];
 
 /// How weapon `wid` is held.
 fn hold(wid: u8) -> Hold {
@@ -2758,24 +2788,35 @@ type Grip = (V3, Option<(V3, V3)>);
 /// (`models::FIST`), is its grip and its fore-end (`arms::grip`,
 /// `arms::fore`), and so that it runs through the hole as a grip runs
 /// across a palm (`models::GRIP_SLANT`).
-fn grips(wid: u8) -> [Option<Grip>; 2] {
-    // A hand closed round what runs through `at` towards `top` (the way
-    // its thumb is), its palm facing `palm` (square to `top`): the right
-    // hand (the model mirrored) or the left. In the hand's frame what it
-    // holds runs towards the thumb along (∓1, −GRIP_SLANT, 0); the way
-    // to the knuckles follows from that and from the palm.
-    let closed = |at: V3, top: V3, palm: V3, right: bool| -> Grip {
-        let g = unit(top, [0.0, 1.0, 0.0]);
-        let z = unit(sub(palm, scale(g, dot(palm, g))), [-1.0, 0.0, 0.0]);
-        let k = models::GRIP_SLANT;
-        let across = cross(z, g);
-        let across = if right { scale(across, -1.0) } else { across };
-        let to_knuckles = unit(add(scale(g, k), across), [0.0, 0.0, 1.0]);
-        let y = scale(to_knuckles, -1.0);
-        let (fy, fz) = models::FIST;
-        let wrist = sub(at, add(scale(y, fy), scale(z, fz)));
-        (wrist, Some((to_knuckles, z)))
-    };
+/// A hand closed round what runs through `at` towards `top` (the way its
+/// thumb is), its palm facing `palm` (square to `top`): the right hand
+/// (the model mirrored) or the left. In the hand's frame what it holds
+/// runs towards the thumb along (∓1, −GRIP_SLANT, 0); the way to the
+/// knuckles follows from that and from the palm.
+fn closed(at: V3, top: V3, palm: V3, right: bool) -> Grip {
+    let g = unit(top, [0.0, 1.0, 0.0]);
+    let z = unit(sub(palm, scale(g, dot(palm, g))), [-1.0, 0.0, 0.0]);
+    let k = models::GRIP_SLANT;
+    let across = cross(z, g);
+    let across = if right { scale(across, -1.0) } else { across };
+    let to_knuckles = unit(add(scale(g, k), across), [0.0, 0.0, 1.0]);
+    let y = scale(to_knuckles, -1.0);
+    let (fy, fz) = models::FIST;
+    let wrist = sub(at, add(scale(y, fy), scale(z, fz)));
+    (wrist, Some((to_knuckles, z)))
+}
+
+/// The middle of a grenade, in its own frame (`models::grenade`): what
+/// the hand that holds it closes round.
+pub(crate) const NADE_MIDDLE: V3 = [0.0, 0.036, 0.0];
+
+/// The right hand closed round a grenade, upright in the fist, in the
+/// grenade's frame.
+pub(crate) fn round_nade() -> Grip {
+    closed(NADE_MIDDLE, [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], true)
+}
+
+fn grips(wid: u8, make: u8) -> [Option<Grip>; 2] {
     let (grip_at, rake) = crate::arms::grip(wid);
     let raked = |v: V3| crate::math::turned(&turn_x(rake), v);
     let trigger = closed(grip_at, raked([0.0, 1.0, 0.0]), [-1.0, 0.0, 0.0], true);
@@ -2790,7 +2831,21 @@ fn grips(wid: u8) -> [Option<Grip>; 2] {
             Some(trigger),
         ],
         Hold::Short => [None, Some(trigger)],
-        Hold::Blade => [None, Some(([0.0, -0.06, -0.07], None))],
+        // The knife's handle, in the knife's frame: along it, or for the
+        // curved knife tilted up as its handle is (`arms::knife`). The
+        // fist closes round it with the thumb towards the blade.
+        Hold::Blade => {
+            let along = if make == 3 {
+                [
+                    0.0,
+                    sin(crate::arms::CURVED_HANDLE),
+                    cos(crate::arms::CURVED_HANDLE),
+                ]
+            } else {
+                [0.0, 0.0, 1.0]
+            };
+            [None, Some(closed([0.0; 3], along, [-1.0, 0.0, 0.0], true))]
+        }
     }
 }
 
@@ -3494,7 +3549,7 @@ pub(crate) mod tests {
     fn the_hands_close_round_the_grip_and_the_fore_end() {
         let hole = [0.0, models::FIST.0, models::FIST.1];
         for wid in 1..weapons::WEAPONS.len() as u8 {
-            let [other, trigger] = grips(wid);
+            let [other, trigger] = grips(wid, 0);
             let held = |g: Grip, mirrored: bool| -> V3 {
                 let (wrist, how) = g;
                 let (to_knuckles, palm) = how.expect("a gun's hand closes");
@@ -3518,6 +3573,52 @@ pub(crate) mod tests {
                 (h, o) => panic!("{wid}: {h:?} {o:?}"),
             }
         }
+    }
+
+    /// The owner: the knife and its looks were silly, the hand open
+    /// beside the knife. The hand closes round every knife's handle, the
+    /// hole of its fist on the handle's middle, the handle running through
+    /// it as a grip runs across a palm, the thumb's end towards the blade;
+    /// and only one hand holds it. A grenade is held in the fist too.
+    #[test]
+    fn the_hand_closes_round_the_knife_s_handle() {
+        let hole = [0.0, models::FIST.0, models::FIST.1];
+        let thumbward = [-1.0, -models::GRIP_SLANT, 0.0];
+        for make in 0..weapons::blade::KINDS as u8 {
+            let [other, trigger] = grips(weapons::KNIFE, make);
+            assert!(other.is_none(), "{make}");
+            let (wrist, how) = trigger.expect("a hand round the handle");
+            let (to_knuckles, palm) = how.expect("closed");
+            let hand = mul(
+                &crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm),
+                &sized([-1.0, 1.0, 1.0]),
+            );
+            let middle = at(&hand, hole);
+            assert!(middle.iter().all(|v| v.abs() < 1e-4), "{make}: {middle:?}");
+            let along = unit(
+                sub(at(&hand, add(hole, scale(thumbward, 0.05))), middle),
+                [0.0; 3],
+            );
+            let handle = if make == 3 {
+                let a = crate::arms::CURVED_HANDLE;
+                [0.0, libm::sinf(a), libm::cosf(a)]
+            } else {
+                [0.0, 0.0, 1.0]
+            };
+            assert!(dot(along, handle) > 0.9999, "{make}: {along:?}");
+        }
+        // And a grenade in the hand: the fist round its middle.
+        let (wrist, how) = round_nade();
+        let (to_knuckles, palm) = how.expect("closed");
+        let hand = mul(
+            &crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm),
+            &sized([-1.0, 1.0, 1.0]),
+        );
+        let middle = at(&hand, hole);
+        assert!(
+            (0..3).all(|i| (middle[i] - NADE_MIDDLE[i]).abs() < 1e-4),
+            "{middle:?}"
+        );
     }
 
     /// The owner: the hands looked painted by a child. A grip lies across
@@ -3548,7 +3649,7 @@ pub(crate) mod tests {
             )
         };
         for wid in 1..weapons::WEAPONS.len() as u8 {
-            let [other, trigger] = grips(wid);
+            let [other, trigger] = grips(wid, 0);
             let rake = crate::arms::grip(wid).1;
             let up = crate::math::turned(&turn_x(rake), [0.0, 1.0, 0.0]);
             let a = along(trigger.expect("a trigger hand"), true);
