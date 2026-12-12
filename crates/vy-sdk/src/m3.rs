@@ -284,3 +284,147 @@ pub(crate) fn mesh(model: ModelId, mesh: &Mesh) -> Result<(), VyError> {
     // SAFETY: `b` holds the 72 bytes `dl_mesh` reads.
     check(unsafe { raw::dl_mesh(model.0 as i32, b.as_ptr()) }).map(drop)
 }
+
+/// The layer drawn in linear light (SPEC-H.2.2, SPEC-H.3.3 to H.3.5),
+/// ABI 1.5: the colours of images and vertices are sRGB, glossy surfaces
+/// shine with the sky, the fog shines towards the sun, and the picture
+/// gets an exposure, a glow round what is brighter than `bloom_from` and a
+/// filmic curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// What the light is multiplied by, 2^-20 to 64.
+    pub exposure: f32,
+    /// How much glow, 0–1; 0 for none.
+    pub bloom: f32,
+    /// What glows: light above this, 0–64.
+    pub bloom_from: f32,
+    /// How much the fog shines towards the sun, 0–4.
+    pub haze: f32,
+}
+
+impl Look {
+    fn bytes(&self) -> [u8; m3::LOOK_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::LOOK_ARG_BYTES as usize];
+        for (d, v) in
+            out.chunks_exact_mut(4)
+                .zip([self.exposure, self.bloom, self.bloom_from, self.haze])
+        {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// A point light (SPEC-H.2.3, SPEC-H.3.1), ABI 1.5: fire, a muzzle's flash,
+/// a blast. It casts no shadow. At most 16 a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    /// Where it is in the world.
+    pub at: [f32; 3],
+    /// Its colour, 0–64 a channel: brighter than white near it.
+    pub color: [f32; 3],
+    /// How far it reaches; past that it lights nothing.
+    pub reach: f32,
+}
+
+impl Light {
+    fn bytes(&self) -> [u8; m3::LIGHT_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::LIGHT_ARG_BYTES as usize];
+        let v = [
+            self.at[0],
+            self.at[1],
+            self.at[2],
+            self.color[0],
+            self.color[1],
+            self.color[2],
+            self.reach,
+        ];
+        for (d, v) in out.chunks_exact_mut(4).zip(v) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// A model drawn see-through or adding its light (SPEC-H.2.4, SPEC-H.3.2),
+/// ABI 1.5: smoke, glass, fire, a flash. Drawn after every mesh, in order,
+/// over what is behind it and not over what is in front of it; it hides
+/// nothing behind it and casts no shadow. Draw the far ones first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glass {
+    /// Model to world, 3 x 4, row by row.
+    pub matrix: [f32; 12],
+    /// An image of the package, as for a [`Mesh`]; its alpha is read too.
+    pub image: Option<ResourceId>,
+    /// Multiplies the colour, 0–64 a channel: brighter than white glows.
+    pub tint: [f32; 3],
+    /// 0–1.
+    pub gloss: f32,
+    /// How much it covers what is behind it, 0–1, times the image's alpha.
+    pub opacity: f32,
+    /// Its colour as it is: no light, no shadow, but fog.
+    pub unlit: bool,
+    /// Its light is added to what is behind it, as fire and a flash's.
+    pub additive: bool,
+    /// Receives shadows.
+    pub receives: bool,
+}
+
+impl Glass {
+    /// An unlit glass laid over what is behind it at `opacity`.
+    pub fn new(matrix: [f32; 12], opacity: f32) -> Self {
+        Self {
+            matrix,
+            image: None,
+            tint: [1.0; 3],
+            gloss: 0.0,
+            opacity,
+            unlit: true,
+            additive: false,
+            receives: false,
+        }
+    }
+
+    fn bytes(&self) -> [u8; m3::GLASS_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::GLASS_ARG_BYTES as usize];
+        let flags = (if self.unlit { m3::UNLIT } else { 0 })
+            | (if self.additive { m3::ADDITIVE } else { 0 })
+            | (if self.receives { m3::RECEIVES } else { 0 });
+        let mut words = [[0u8; 4]; 19];
+        for (w, v) in words.iter_mut().zip(self.matrix) {
+            *w = v.to_le_bytes();
+        }
+        words[12] = self.image.map_or(0, |r| i32::from(r.0)).to_le_bytes();
+        words[13] = self.tint[0].to_le_bytes();
+        words[14] = self.tint[1].to_le_bytes();
+        words[15] = self.tint[2].to_le_bytes();
+        words[16] = self.gloss.to_le_bytes();
+        words[17] = self.opacity.to_le_bytes();
+        words[18] = flags.to_le_bytes();
+        for (d, w) in out.chunks_exact_mut(4).zip(words) {
+            d.copy_from_slice(&w);
+        }
+        out
+    }
+}
+
+/// `dl_look` with `look`'s bytes (SPEC-H.2.2).
+pub(crate) fn look(look: &Look) -> Result<(), VyError> {
+    let b = look.bytes();
+    // SAFETY: `b` holds the 16 bytes `dl_look` reads.
+    check(unsafe { raw::dl_look(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_light` with `light`'s bytes (SPEC-H.2.3).
+pub(crate) fn light(light: &Light) -> Result<(), VyError> {
+    let b = light.bytes();
+    // SAFETY: `b` holds the 28 bytes `dl_light` reads.
+    check(unsafe { raw::dl_light(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_glass` with `glass`'s bytes (SPEC-H.2.4).
+pub(crate) fn glass(model: ModelId, glass: &Glass) -> Result<(), VyError> {
+    let b = glass.bytes();
+    // SAFETY: `b` holds the 76 bytes `dl_glass` reads.
+    check(unsafe { raw::dl_glass(model.0 as i32, b.as_ptr()) }).map(drop)
+}

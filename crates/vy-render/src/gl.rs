@@ -2015,7 +2015,7 @@ impl GlRaster {
                         }
                         // The 3D layer, drawn under the list
                         // (SPEC-D.4.1): never a footprint, so never here.
-                        Op::Scene(_) | Op::Mesh(_) => {}
+                        Op::Scene(_) | Op::Mesh(_) | Op::Look(_) | Op::Light(_) | Op::Glass(_) => {}
                         Op::Text { .. } => {
                             let Some(Some(t)) = f.text_ops.get(i) else {
                                 continue;

@@ -587,7 +587,7 @@ mod tests {
         for bad in ["1", "1.0.0", "01.0", "1.00", "v1.0", "1. 0", ""] {
             assert!(bad.parse::<AbiVersion>().is_err(), "{bad:?}");
         }
-        assert_eq!("1.4".parse::<AbiVersion>().unwrap(), AbiVersion::CURRENT);
+        assert_eq!("1.5".parse::<AbiVersion>().unwrap(), AbiVersion::CURRENT);
     }
 
     /// SPEC-4.3.2: a 1.y module runs on a 1.x client when y <= x.

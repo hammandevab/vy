@@ -327,6 +327,40 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_look`: the 3D layer in linear light, with an exposure, a glow
+    /// and a filmic curve (SPEC-H.2.2), after the scene and the meshes and
+    /// before the lights and the glass (SPEC-H.2.1). ABI 1.5.
+    pub fn look(&mut self, look: &crate::m3::Look) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::look(look)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_light`: a point light (SPEC-H.2.3), after the scene, the meshes
+    /// and the look, and before the glass (SPEC-H.2.1); at most 16 a frame,
+    /// past which it is `DlFull`. ABI 1.5.
+    pub fn light(&mut self, light: &crate::m3::Light) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::light(light)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_glass`: draws `model` see-through or adding its light
+    /// (SPEC-H.2.4), last in the 3D layer (SPEC-H.2.1); it counts as a mesh
+    /// against the limits of [`Frame::mesh`]. ABI 1.5.
+    pub fn glass(
+        &mut self,
+        model: crate::m3::ModelId,
+        glass: &crate::m3::Glass,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::glass(model, glass)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_path`: fill (`stroke_w == 0`) or stroke a path.
     pub fn path(&mut self, path: &Path, color: Color, stroke_w: f32) -> Result<(), VyError> {
         self.slot()?;
