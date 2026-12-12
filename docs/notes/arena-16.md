@@ -1,0 +1,48 @@
+# Arena 16: Arena i den nya grafikmotorn (ABI 1.5)
+
+Gren `arena-16`, efter `arena-15` och ABI 1.5 (bilaga H, `abi-15`). Ägaren den 11 december: äkta
+genomskinlighet, eld som lyser upp omgivningen, och en motor som är dubbelt så snygg.
+
+Arena kräver nu ABI 1.5 (`conformance/manifests/arena.json`, `abi` 1.5): en klient med 1.4 eller
+äldre, som v0.7.0, kan inte öppna den. Den släpps med nästa klient, när bilaga H är fryst.
+
+## Linjärt ljus
+
+Varje frame ritas i linjärt ljus med en filmisk tonkurva och glöd (`three::look_of`, `dl_look`):
+exponering 0,95 (1,0 på den grå dagen), glöd 0,3 över 1,0, och dis mot solen efter kartans väder
+(mest i hamnen på kvällen).
+
+Sidans egna färger, vädrets ljus, dimman och nyanserna på allt som ritas, är gjorda som ögat ser
+dem. I linjärt ljus läses de som ljus, med varje kanal upphöjd till 2,2 (`three::lin`), som
+klienten läser bildernas och hörnens färger (SPEC-H.3.3). Utan det blev allt blekt: en nyans
+som 0,42 av rött multiplicerad i linjärt ljus ger mycket mindre färg än samma nyans i sRGB.
+Bilden har samma ljushet som förut i genomsnitt, mer kontrast och djupare skuggor, och det som är
+ljusare än vitt rullar av i stället för att klippas.
+
+## Ljus
+
+Punktljus (`three::shine`, `dl_light`), de fyra som syns mest i en frame (`MOST_LIGHTS`): varje
+ljus gör det det lyser på dyrare att rita (SPEC-9.3.3).
+
+- napalm som brinner: orange, flimrar, räcker fyra meter utanför elden;
+- mynningsflammor, spelarens egen och andras, en kort stund efter skottet;
+- spränggranatens eldklot, napalmens första flamma och bländgranatens blixt, som falnar.
+
+## Glas
+
+Det som är genomskinligt eller lyser ritas efter alla andra modeller, från det som är längst bort
+till det som är närmast (`three::lay`, `dl_glass`):
+
+- adderande, så att det lyser över det bakom: eldtungorna, mynningsflammorna, spårljusen,
+  gnistorna och explosionernas eld, ljusare än vitt så att de glöder;
+- genomskinligt: rökens tussar i molnens kanter, dammet ur kulhål, blodet, röken efter en
+  spränggranat och ringens vägg när alla är på egen hand.
+
+Rökmolnets eget klot är kvar som en hel modell: det döljer för spelaren det reglerna säger att det
+döljer (`State::smoked`), och genom glas skulle man se.
+
+## Det som ändrades i motorn under arbetet
+
+Himlens spegling i det som glänser (SPEC-H.3.3) tog först `0,04 + 0,96·(1 − n·v)^5`, och då speglade
+containrarna, med glans 0,35, himlen i flacka vinklar som om de vore blanka. Nu följer speglingen
+glansen: `F = 0,04 + max(0, gloss − 0,04)·(1 − n·v)^5`. Ändringen görs i bilaga H i PR:en för ABI 1.5.
