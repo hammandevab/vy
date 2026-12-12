@@ -64,7 +64,9 @@ pub const PACKAGE_EXTENSION: &str = "vyp";
 pub const WORKERS: usize = 4;
 
 mod id;
+mod keep;
 mod rooms;
+pub use keep::KEEP_PREFIX;
 pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
 
 /// Server settings.
@@ -329,6 +331,7 @@ pub struct Site {
     rooms: rooms::Hosted,
     refused_rooms: Mutex<Vec<(String, String)>>,
     id: id::Hosted,
+    kept: keep::Kept,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -415,6 +418,7 @@ impl Site {
             rooms: rooms::Hosted::new(),
             refused_rooms: Mutex::new(Vec::new()),
             id: id::Hosted::new(),
+            kept: keep::Kept::new(),
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
@@ -432,7 +436,10 @@ impl Site {
     /// name: a service signs as somebody a client can ask for.
     pub fn open_id(&self, dir: &Path) -> Result<(usize, usize), Error> {
         let host = self.host_name.lock().unwrap().clone();
-        self.id.open(dir, &host).map_err(Error::Io)
+        let opened = self.id.open(dir, &host).map_err(Error::Io)?;
+        // What pages keep for an account is kept beside the accounts.
+        self.kept.open(dir);
+        Ok(opened)
     }
 
     /// The key the ID service signs with, as hex, when the site is one.
@@ -710,6 +717,16 @@ impl Site {
         }
         if let Some(verb) = path.strip_prefix(vy_id::PREFIX) {
             let reply = self.id.reply(&req.method, verb, &req.body, req.from);
+            return (reply, Counted::Id);
+        }
+        if let Some(rest) = path.strip_prefix(KEEP_PREFIX) {
+            let has_page = |name: &str| {
+                package_name(&format!("/{name}"))
+                    .is_some_and(|n| n == name && self.load(&n).is_some())
+            };
+            let reply = self
+                .kept
+                .reply(&req.method, rest, &req.body, req.from, has_page, &self.id);
             return (reply, Counted::Id);
         }
         if req.method != "GET" && req.method != "HEAD" {
@@ -1086,8 +1103,10 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
     // so what is left unread is taken for nothing.
     // `a_room_body_is_one_that_was_read_ahead` holds the limit under what
     // is read ahead.
-    let to_id =
-        request.method() == &tiny_http::Method::Post && request.url().starts_with(vy_id::PREFIX);
+    // (What a page keeps for an account is asked for as the ID service
+    // is, with as small a body.)
+    let to_id = request.method() == &tiny_http::Method::Post
+        && (request.url().starts_with(vy_id::PREFIX) || request.url().starts_with(KEEP_PREFIX));
     let most = if to_id {
         vy_id::MAX_BODY
     } else {
@@ -1182,6 +1201,8 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
     let _ = request.respond(response);
 }
 
+#[cfg(test)]
+mod keep_tests;
 #[cfg(test)]
 mod room_tests;
 
