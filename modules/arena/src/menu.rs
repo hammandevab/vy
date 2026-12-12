@@ -42,6 +42,9 @@ const MUSIC_FIRST: i32 = 60;
 /// The key the settings are kept under, and the version of their layout.
 const KEPT: &str = "arena";
 const KEPT_VERSION: u8 = 4;
+/// The layout of what is kept on the server under the player's account
+/// ([`Menu::account_blob`]).
+const ACCOUNT_VERSION: u8 = 1;
 
 /// What the player did in a menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -537,7 +540,7 @@ impl Menu {
         self.name.focused() || self.code.focused() || self.waiting.is_some()
     }
 
-    fn blob(&self) -> Vec<u8> {
+    pub(crate) fn blob(&self) -> Vec<u8> {
         let mut b = alloc::vec![
             KEPT_VERSION,
             self.sense.value() as u8,
@@ -563,7 +566,14 @@ impl Menu {
         let Ok(n) = state_get(KEPT, &mut b) else {
             return;
         };
-        let b = &b[..n.min(64)];
+        if self.take_up(&b[..n.min(64)]) {
+            self.kept = self.blob();
+        }
+    }
+
+    /// Take up settings and a name kept as [`Menu::blob`] makes them, in
+    /// any of its layouts, and say so; nothing of what is not one.
+    fn take_up(&mut self, b: &[u8]) -> bool {
         // What was kept in the first layout is taken up but the map: the
         // maps were counted otherwise then.
         // The second layout had no map for the last one standing.
@@ -573,7 +583,7 @@ impl Menu {
             Some(2) if b.len() >= 10 => 9,
             Some(3) if b.len() >= 11 => 10,
             Some(&KEPT_VERSION) if b.len() >= 12 => 11,
-            _ => return,
+            _ => return false,
         };
         self.sense.set_value(i32::from(b[1]).clamp(1, 100));
         self.volume.set_value(i32::from(b[2]).clamp(0, 100));
@@ -599,7 +609,45 @@ impl Menu {
                 self.name.set_text(name);
             }
         }
-        self.kept = self.blob();
+        true
+    }
+
+    /// What the page keeps of the player, both parts of it, as it is kept
+    /// on the server under the player's account (`account.rs`): the
+    /// version, then the settings and the name ([`Menu::blob`]) and the
+    /// keys, each with its length first.
+    pub fn account_blob(&self) -> Vec<u8> {
+        let (menu, keys) = (self.blob(), self.keys.blob());
+        let mut b = alloc::vec![ACCOUNT_VERSION, menu.len() as u8];
+        b.extend_from_slice(&menu);
+        b.push(keys.len() as u8);
+        b.extend_from_slice(&keys);
+        b
+    }
+
+    /// Take up what the server kept under the player's account, and keep
+    /// it in the client's store too; nothing of what is not of
+    /// [`Menu::account_blob`]'s layout.
+    pub fn take_up_account(&mut self, b: &[u8]) {
+        let Some((&ACCOUNT_VERSION, rest)) = b.split_first() else {
+            return;
+        };
+        let Some((&m, rest)) = rest.split_first() else {
+            return;
+        };
+        let Some((menu, rest)) = rest.split_at_checked(usize::from(m)) else {
+            return;
+        };
+        let Some((&k, rest)) = rest.split_first() else {
+            return;
+        };
+        if rest.len() != usize::from(k) {
+            return;
+        }
+        self.take_up(menu);
+        self.keys.take_up(rest);
+        self.keep();
+        self.keys.keep();
     }
 
     /// Keep the settings and the name, if they have changed and the page

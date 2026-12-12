@@ -726,7 +726,9 @@ kapell) och Varvet (96 × 80 meter, dubbla ytan; zon A i en båthall med ett gal
 väggen, zon B nere i en docka med kajer på tre sidor, en ramp upp och en tunnel ut, och mitt på ett
 fartyg på sina pallar: däcket fem meter upp nås av en trappa och en ramp, och under skrovet går man
 igenom). En ramp går man på som i en trappa, men sidan ritar den som en slät lutning och figurerna
-på lutningen; bottarna går under broarna och fartyget, inte över dem. I **Sist kvar** är var och en för sig: alla vaknar med bara en kniv på olika ställen i en
+på lutningen; bottarna går under broarna och fartyget, inte över dem. Med ett Vy-ID följer
+inställningarna och tangenterna kontot: sidan frågar en gång, efter ett tryck, om den får veta vem
+spelaren är, och sparar dem sedan på sin server (`docs/identitet/README.md`, "Det en sida sparar"). I **Sist kvar** är var och en för sig: alla vaknar med bara en kniv på olika ställen i en
 by, letar upp vapen och den som står kvar sist vinner (se nedan). Bottar fyller lagen, så en ensam
 spelare kan spela direkt. Bakgrunden, protokollet och
 vad som är ägarens beslut står i `docs/multiplayer/README.md`.
