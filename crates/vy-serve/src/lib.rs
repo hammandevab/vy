@@ -717,6 +717,16 @@ impl Site {
         }
         if let Some(verb) = path.strip_prefix(vy_id::PREFIX) {
             let reply = self.id.reply(&req.method, verb, &req.body, req.from);
+            // A deleted account: what pages kept for it goes too.
+            if verb == "delete" && reply.status == 200 {
+                if let Some(uid) = req
+                    .body
+                    .get(1..17)
+                    .and_then(|u| <[u8; 16]>::try_from(u).ok())
+                {
+                    self.kept.forget(uid);
+                }
+            }
             return (reply, Counted::Id);
         }
         if let Some(rest) = path.strip_prefix(KEEP_PREFIX) {
