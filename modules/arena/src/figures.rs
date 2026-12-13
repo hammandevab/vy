@@ -247,7 +247,7 @@ struct Head {
 }
 
 fn head() -> Head {
-    assert_eq!(&PACK[..4], b"VYF1", "res/figurer.vyf is not a figures file");
+    assert_eq!(&PACK[..4], b"VYF2", "res/figurer.vyf is not a figures file");
     Head {
         shapes: usize::from(PACK[4]),
         agents: usize::from(PACK[5]),
@@ -259,14 +259,22 @@ fn head() -> Head {
 /// and light.
 const CORNER: usize = 6 + 2 + 4 + 2;
 
-/// Which shape agent `agent` wears as part `part`, if any.
+/// Which shape agent `agent` wears as part `part`, if any: as it is seen
+/// near. The file holds each shape twice, near and from far off, the far
+/// ones after all the near ones in the same order (`far_of`).
 pub fn shape_of(agent: usize, part: usize) -> Option<usize> {
     let h = head();
     if agent >= h.agents || part >= h.parts {
         return None;
     }
     let s = PACK[7 + agent * h.parts + part];
-    (usize::from(s) < h.shapes).then_some(usize::from(s))
+    (usize::from(s) < h.shapes / 2).then_some(usize::from(s))
+}
+
+/// Shape `k`, seen near, as it is seen from far off: thinned to a fifth
+/// or so (`res/make_figures.py`, granskning 0087, fynd 1).
+pub fn far_of(k: usize) -> usize {
+    k + head().shapes / 2
 }
 
 /// Where shape `k` begins in the file, and its corners and triangles.
@@ -339,10 +347,11 @@ pub fn figure(agent: usize, part: usize) -> Model {
 /// frame much of its budget the long way (the client normalises the
 /// normals, and they are not here). Empty for a part the agent has none
 /// of.
-pub fn figure_bytes(agent: usize, part: usize) -> alloc::vec::Vec<u8> {
+pub fn figure_bytes(agent: usize, part: usize, far: bool) -> alloc::vec::Vec<u8> {
     let Some(k) = shape_of(agent, part) else {
         return alloc::vec::Vec::new();
     };
+    let k = if far { far_of(k) } else { k };
     let colours = &PALETTES[agent.min(AGENTS - 1)];
     let (at, nv, nt) = find(k);
     let mut out = alloc::vec![0u8; 8 + 36 * nv + 6 * nt];

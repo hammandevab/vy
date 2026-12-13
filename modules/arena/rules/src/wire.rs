@@ -18,8 +18,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// carry 64 weapons on the ground, Arena 13: a page that reads 48 at most
 /// leaves the room as one of another version, and is not left with
 /// answers it cannot read. 12 since it carries the fires of napalm and a
-/// fourth grenade, Arena 14.)
-pub const VERSION: u8 = 13;
+/// fourth grenade, Arena 14. 13 since weapon 11 is the grenade launcher
+/// and grenade kind 4 its round, and 14 since map 10 is Staden, Arena
+/// 18.)
+pub const VERSION: u8 = 14;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it

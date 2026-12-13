@@ -1133,8 +1133,9 @@ ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget moln och
 Fem visar Sist kvar på Byn: torget, tornets utsiktsplats åt två håll (det ena med blicken ner,
 den dyraste utsikten att rita, i 1366 × 768), spelaren utanför ringen och ställningen när spelaren
 är ute; ett hur spelaren duckar och hoppar in genom ett fönster. Två visar Bruket: hallen och
-skorstenen från torget, och hallen inifrån. Fyra visar Staden: huvudgatan, torget på höjden,
-en gränd mellan två rader och tre andra tätt runt spelaren på huvudgatan. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
+skorstenen från torget, och hallen inifrån. Sex visar Staden: huvudgatan, torget på höjden,
+en gränd mellan två rader, tre andra tätt runt spelaren på huvudgatan, och utsikten från tornet
+över hela staden, utan och med tre andra intill (den dyraste av alla fall, 98 %). Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
 framför spelaren med ställningen uppe (79 % av vad en bild får kosta), sex moln, där luften blir
 tjock i stället för att bollarna ritas (65 %), samma sex moln i 1920 × 1080, där alla ritas
 (63 %), och den dyraste utsikten genom kikarsiktet (82 %, det dyraste av fallen). En granat som går av syns inte i något fall: det sidan ritar då kommer

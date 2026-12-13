@@ -22,6 +22,7 @@ use alloc::vec::Vec;
 use arena_rules::maps::{self, look, MAPS, ZONE_R};
 use arena_rules::wire::flag;
 use arena_rules::{mode, nade, weapons, Phase, SLOTS};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use vy_sdk::m3::{self, Glass, Grade, Light, Look, Mesh, Model, ModelId, Relief, Scene, Shade};
 use vy_sdk::prelude::*;
 
@@ -325,7 +326,6 @@ fn weather(theme: u8) -> Weather {
 }
 
 /// Where the sun of a theme is: the way towards it.
-#[cfg(test)]
 pub(crate) fn sun_of(theme: u8) -> V3 {
     weather(theme).sun_dir
 }
@@ -369,6 +369,8 @@ pub struct Three {
     /// The shade on the floor about the foot of what stands on it.
     skirts: [[Up; models::SKIRT_PARTS]; MAPS.len()],
     parts: [[Up; part::PARTS]; figures::AGENTS],
+    /// The same as seen from far off ([`FIGURE_FAR`]).
+    far_parts: [[Up; part::PARTS]; figures::AGENTS],
     arms: [Up; weapons::WEAPONS.len()],
     /// The knives of other makes, by make (the first is the knife of
     /// `arms`, and is not used).
@@ -407,6 +409,15 @@ pub struct Three {
     /// The props' shapes (`props::shape`), shared by every map that has
     /// them.
     props: [Up; props::SHAPES],
+    /// Whether to hold back what is dear to build: a map's skirts, the
+    /// smoke's heap, a weapon or a knife of pieces, an agent's part as
+    /// seen from far off. Set by the page in play after a frame that drew
+    /// much (granskning 0087, fynd 1).
+    pub hold: bool,
+    /// Every figure drawn, out of view too: for the tests of which part
+    /// is drawn.
+    #[cfg(test)]
+    pub see_all: bool,
     /// Models built so far, out of all.
     pub built: usize,
     /// What a frame draws after its meshes, gathered while they are
@@ -518,6 +529,8 @@ enum Job {
     /// A prop's shape (`props::shape`), of a map that has it.
     Prop(usize, usize),
     Part(usize, usize),
+    /// The same as seen from far off (`figures::far_of`).
+    FarPart(usize, usize),
     Arm(u8),
     Blade(u8),
     Butterfly(bool),
@@ -573,6 +586,19 @@ fn other_parts() -> impl Iterator<Item = Job> {
         })
 }
 
+/// Every agent's parts as they are seen from far off: each that it wears,
+/// but a head under a helmet that is its head.
+fn far_parts() -> impl Iterator<Item = Job> {
+    (0..figures::AGENTS * part::PARTS)
+        .map(|k| (k / part::PARTS, k % part::PARTS))
+        .filter(|&(a, p)| figures::shape_of(a, p).is_some())
+        .filter(|&(a, p)| {
+            p != part::HEAD_BARE
+                || figures::shape_of(a, part::HEAD_BARE) != figures::shape_of(a, part::HEAD)
+        })
+        .map(|(a, p)| Job::FarPart(a, p))
+}
+
 /// All the jobs, the map `first` first.
 fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let maps = (0..MAPS.len()).map(move |k| (first + k) % MAPS.len());
@@ -621,10 +647,14 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     // after what the first map needs to be played: none is often in a
     // hand in the first seconds, and none is drawn until its model is
     // up.)
+    // The agents' parts as they are seen from far off come after the rest
+    // of what every map needs: until one is up, a figure's part is drawn
+    // as near.
     own(first)
         .chain(shared)
         .chain(skirts(first))
         .chain(later)
+        .chain(far_parts())
         .chain(rest)
 }
 
@@ -646,6 +676,7 @@ impl Three {
             domes: [Up::Not; MAPS.len()],
             skirts: [[Up::Not; models::SKIRT_PARTS]; MAPS.len()],
             parts: [[Up::Not; part::PARTS]; figures::AGENTS],
+            far_parts: [[Up::Not; part::PARTS]; figures::AGENTS],
             arms: [Up::Not; weapons::WEAPONS.len()],
             blades: [Up::Not; weapons::blade::KINDS],
             butterfly: [Up::Not; 2],
@@ -669,9 +700,27 @@ impl Three {
             grid: None,
             weights: None,
             props: [Up::Not; props::SHAPES],
+            hold: false,
+            #[cfg(test)]
+            see_all: false,
             built: 0,
             after: core::cell::RefCell::new(After::default()),
         }
+    }
+
+    /// Whether every model is built, the map `first`'s first.
+    #[cfg(test)]
+    pub fn all_built(&self, first: usize) -> bool {
+        jobs(first).all(|j| self.done(j))
+    }
+
+    /// Forget the agents' parts as seen from far off, so that every
+    /// figure is drawn with its near ones, and draw every figure, in view
+    /// or not: for the tests of which part is drawn.
+    #[cfg(test)]
+    pub fn without_far_parts(&mut self) {
+        self.far_parts = [[Up::Not; part::PARTS]; figures::AGENTS];
+        self.see_all = true;
     }
 
     /// A point light this frame at `at`, of `color`, reaching `reach`
@@ -776,6 +825,7 @@ impl Three {
             Job::Dome(k) => &mut self.domes[k],
             Job::Skirts(k, p) => &mut self.skirts[k][p],
             Job::Part(t, p) => &mut self.parts[t][p],
+            Job::FarPart(t, p) => &mut self.far_parts[t][p],
             Job::Arm(a) => &mut self.arms[usize::from(a)],
             Job::Blade(k) => &mut self.blades[usize::from(k)],
             Job::Butterfly(b) => &mut self.butterfly[usize::from(b)],
@@ -806,6 +856,7 @@ impl Three {
             Job::Dome(k) => self.domes[k],
             Job::Skirts(k, p) => self.skirts[k][p],
             Job::Part(t, p) => self.parts[t][p],
+            Job::FarPart(t, p) => self.far_parts[t][p],
             Job::Arm(a) => self.arms[usize::from(a)],
             Job::Blade(k) => self.blades[usize::from(k)],
             Job::Butterfly(b) => self.butterfly[usize::from(b)],
@@ -939,24 +990,37 @@ impl Three {
     /// Build the next model, and say what came of it; none when every
     /// model is built.
     fn build_one(&mut self, first: usize, others: bool) -> Result<Option<Up>, VyError> {
-        let Some(job) =
-            jobs(first).find(|j| !self.done(*j) && (others || j.map().is_none_or(|k| k == first)))
-        else {
+        let dear = |j: &Job| {
+            matches!(
+                j,
+                Job::Skirts(..)
+                    | Job::Cloud
+                    | Job::Arm(_)
+                    | Job::Blade(_)
+                    | Job::Butterfly(_)
+                    | Job::FarPart(..)
+            )
+        };
+        let Some(job) = jobs(first).find(|j| {
+            !self.done(*j)
+                && (others || j.map().is_none_or(|k| k == first))
+                && !(self.hold && dear(j))
+        }) else {
             return Ok(None);
         };
         // An agent's part is read from the figures' file straight into
         // what is uploaded (`figures::figure_bytes`).
         if let Job::Prop(_, k) = job {
-            *self.slot(job) = Up::Is(m3::upload(&props::prop_bytes(k))?);
+            *self.slot(job) = up(&props::prop_bytes(k))?;
             self.built += 1;
             return Ok(Some(*self.slot(job)));
         }
-        if let Job::Part(a, p) = job {
-            let bytes = figures::figure_bytes(a, p);
+        if let Job::Part(a, p) | Job::FarPart(a, p) = job {
+            let bytes = figures::figure_bytes(a, p, matches!(job, Job::FarPart(..)));
             let up = if bytes.len() <= 8 {
                 Up::Empty
             } else {
-                Up::Is(m3::upload(&bytes)?)
+                up(&bytes)?
             };
             *self.slot(job) = up;
             self.built += 1;
@@ -1036,14 +1100,14 @@ impl Three {
                     self.away[k][usize::from(l)][usize::from(p)] = if away.triangles() == 0 {
                         Up::Empty
                     } else {
-                        Up::Is(m3::upload(&away.to_bytes())?)
+                        up(&away.to_bytes())?
                     };
                     toward
                 }
             }
             Job::Dome(k) => models::dome(150.0, 32, 10, weather(MAPS[k].theme).sun_dir),
             Job::Skirts(k, p) => models::skirts(&MAPS[k], 4.0, p),
-            Job::Part(a, p) => models::figure_part(p, a),
+            Job::Part(a, p) | Job::FarPart(a, p) => models::figure_part(p, a),
             Job::Prop(..) => Model::new(),
             Job::Arm(a) => models::weapon(a),
             Job::Blade(k) => models::knife(k),
@@ -1065,7 +1129,7 @@ impl Three {
         let up = if model.triangles() == 0 {
             Up::Empty
         } else {
-            Up::Is(m3::upload(&model.to_bytes())?)
+            up(&model.to_bytes())?
         };
         if job == Job::Cloud {
             self.lumpy = Shape::of(&model);
@@ -1081,6 +1145,15 @@ impl Three {
         Ok(Some(up))
     }
 }
+
+/// How far off, in metres, weapons and gear on the ground are drawn: past
+/// it one is a few pixels.
+const DROPS_SEEN: f32 = 45.0;
+
+/// How far off, in metres, a figure is drawn with its parts as they are
+/// seen from far off (`figures::far_of`): six figures in view were a
+/// sixth of a frame (granskning 0087, fynd 1).
+pub const FIGURE_FAR: f32 = 12.0;
 
 /// The eye: where it is, which way it looks and how wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1442,16 +1515,22 @@ impl Three {
                 mesh(f, part, away)?;
             }
         }
-        // The props, where they may be seen: nothing of one wholly behind
-        // the eye.
+        // The props, where they or their shadows may be seen: nothing of
+        // one wholly outside the view (`props::reach`), and one far off
+        // as its far shapes.
         let mut at = Vec::new();
+        let sun = sun_of(map.theme);
+        let len = libm::sqrtf(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+        let sun = [sun[0] / len, sun[1] / len, sun[2] / len];
         for p in map.props {
-            let (mid, r) = props::reach(map, p);
-            if seen(eye, mid).1 < -r {
+            let (mid, r) = props::reach(map, p, sun);
+            if !in_view(eye, mid, r) {
                 continue;
             }
+            let far = away(eye.at, mid) - r > props::FAR;
             props::places(map, p, &mut at);
             for &(k, tinted) in props::shapes_of(p) {
+                let k = if far { k + props::NEAR_SHAPES } else { k };
                 let Some(id) = self.props[k].id() else {
                     continue;
                 };
@@ -1482,6 +1561,19 @@ impl Three {
             // A bot taken over is not drawn falling where a player now
             // stands.
             if !fig.alive() && c.taken[i] {
+                continue;
+            }
+            // Nor one out of view, with its shadow and the light of its
+            // shot about it (granskning 0087, fynd 1: the town's tower
+            // sees most of it).
+            let foot = c.drawn(i, v.room);
+            let (mid, r) =
+                props::with_shadow([foot[0], foot[1] + 0.9, foot[2]], 4.0, foot[1], 1.9, sun);
+            #[cfg(test)]
+            let out = !in_view(eye, mid, r) && !self.see_all;
+            #[cfg(not(test))]
+            let out = !in_view(eye, mid, r);
+            if out {
                 continue;
             }
             self.figure(f, c, i, v)?;
@@ -1886,7 +1978,7 @@ impl Three {
                 continue;
             }
             let at = c.nade_drawn(k, v.room);
-            if away(v.eye.at, at) < NEAR_BY {
+            if away(v.eye.at, at) < NEAR_BY || !in_view(&v.eye, at, 0.5) {
                 continue;
             }
             let Some(id) = self.nades[usize::from(n.kind).min(nade::KINDS)].id() else {
@@ -1925,8 +2017,18 @@ impl Three {
             m.casts = false;
             put(f, id, &m)?;
         }
-        // The weapons on the ground, on their sides, each its own way.
+        // The weapons on the ground, on their sides, each its own way:
+        // those in view and within `DROPS_SEEN` (granskning 0087, fynd 1:
+        // the town's sixty-two, from its tower).
         for d in &w.drops[..w.n_drops] {
+            let on = [
+                models::metres(d.p.0),
+                models::metres(d.p.2),
+                models::metres(d.p.1),
+            ];
+            if away(v.eye.at, on) > DROPS_SEEN || !in_view(&v.eye, on, 1.0) {
+                continue;
+            }
             // Gear: a grenade stands as it is, a vest lies flat.
             if arena_rules::drops::is_gear(d.weapon) {
                 let (up, lying) = if d.weapon == weapons::gear::VEST_HELMET {
@@ -2240,7 +2342,8 @@ impl Three {
             },
             t: v.now as f32 / 1000.0 + i as f32 * 1.7,
         });
-        let base = mul(&shift(c.drawn(i, v.room)), &turn_y(yaw));
+        let at = c.drawn(i, v.room);
+        let base = mul(&shift(at), &turn_y(yaw));
         let flash = (v.now - pace.fired_at < 50).then_some(pace.fired_at);
         let arm = (wid, fig.blade);
         self.posed(
@@ -2251,10 +2354,12 @@ impl Three {
             arm,
             fig.has(flag::HELMET),
             flash,
+            away(v.eye.at, at) > FIGURE_FAR,
         )
     }
 
-    /// A figure in a pose, with its weapon.
+    /// A figure in a pose, with its weapon; `far` off, as its parts seen
+    /// from far off.
     #[allow(clippy::too_many_arguments)]
     fn posed(
         &self,
@@ -2265,8 +2370,9 @@ impl Three {
         (wid, make): (u8, u8),
         helmet: bool,
         flash: Option<i64>,
+        far: bool,
     ) -> Result<(), VyError> {
-        self.body(f, agent, base, &pose.parts, helmet, true)?;
+        self.body(f, agent, base, &pose.parts, helmet, true, far)?;
         if !pose.armed {
             return Ok(());
         }
@@ -2296,6 +2402,7 @@ impl Three {
     /// The parts of a body of `agent` (`figures`), each placed by `parts`
     /// and all by `base`; under a helmet, the head without what the agent
     /// wears on it.
+    #[allow(clippy::too_many_arguments)]
     fn body(
         &self,
         f: &mut Frame,
@@ -2304,26 +2411,32 @@ impl Three {
         parts: &[(usize, M34)],
         helmet: bool,
         casts: bool,
+        far: bool,
     ) -> Result<(), VyError> {
         let agent = agent.min(figures::AGENTS - 1);
         // An agent not yet built is drawn as the first of its side, and a
-        // head under a helmet not yet built as the head.
+        // head under a helmet not yet built as the head; one far off as
+        // its parts seen from far off, those that are up.
         let first = agent - agent % figures::TO_A_SIDE;
-        let model =
-            |a: usize, p: usize| self.parts[a][p].id().or_else(|| self.parts[first][p].id());
+        let model = |a: usize, p: usize| {
+            far.then(|| self.far_parts[a][p].id())
+                .flatten()
+                .or_else(|| self.parts[a][p].id())
+                .or_else(|| self.parts[first][p].id())
+        };
         let mut draw = |p: usize, m: &M34| -> Result<(), VyError> {
             // Under a helmet: the agent's own head without what it wears
             // on it, or its head when that is the same shape (one who
             // wears nothing on it), and only then the first's (granskning
             // 0085, fynd 3).
             let shown = if p == part::HEAD && helmet {
-                self.parts[agent][part::HEAD_BARE]
-                    .id()
-                    .or_else(|| {
-                        let same = figures::shape_of(agent, part::HEAD_BARE)
-                            == figures::shape_of(agent, part::HEAD);
-                        same.then(|| self.parts[agent][part::HEAD].id()).flatten()
-                    })
+                let same = figures::shape_of(agent, part::HEAD_BARE)
+                    == figures::shape_of(agent, part::HEAD);
+                let head = if same { part::HEAD } else { part::HEAD_BARE };
+                far.then(|| self.far_parts[agent][head].id())
+                    .flatten()
+                    .or_else(|| self.parts[agent][part::HEAD_BARE].id())
+                    .or_else(|| same.then(|| self.parts[agent][part::HEAD].id()).flatten())
                     .or_else(|| model(first, part::HEAD_BARE))
                     .or_else(|| model(agent, part::HEAD))
             } else {
@@ -2481,7 +2594,7 @@ impl Three {
                 (part::FOREARM, rig::sided(fore, side)),
                 (shape, hand),
             ];
-            self.body(f, you, &Mesh::IDENTITY, &parts, false, false)?;
+            self.body(f, you, &Mesh::IDENTITY, &parts, false, false, false)?;
         }
         if let Some(kind) = nade {
             if let Some(id) = self.nades[usize::from(kind).min(nade::KINDS - 1)].id() {
@@ -2961,9 +3074,36 @@ fn within(m: &Mesh) -> Mesh {
 
 /// Put a mesh in the frame's list. Everything the page draws in the
 /// world goes through here, so that a colour worked out too bright (the
-/// fire of an explosion, the sun) never costs the frame.
+/// fire of an explosion, the sun) never costs the frame; and its
+/// triangles are counted ([`drawn`]).
 fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
+    if let Some(n) = TRIANGLES.get(id.get() as usize) {
+        DRAWN.fetch_add(u64::from(n.load(Relaxed)), Relaxed);
+    }
     f.mesh(id, &within(m))
+}
+
+/// The triangles of each model the page has uploaded, by its id, and
+/// those of the meshes put since [`drawn`] was last asked: the client
+/// charges a frame for each (SPEC-9.3.4), and with the rest of a frame's
+/// work they say how much room it leaves.
+static TRIANGLES: [AtomicU32; 8192] = [const { AtomicU32::new(0) }; 8192];
+static DRAWN: AtomicU64 = AtomicU64::new(0);
+
+/// Upload a model of `m3` bytes, and keep its triangles.
+fn up(bytes: &[u8]) -> Result<Up, VyError> {
+    let id = m3::upload(bytes)?;
+    let tris = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) / 3;
+    if let Some(n) = TRIANGLES.get(id.get() as usize) {
+        n.store(tris, Relaxed);
+    }
+    Ok(Up::Is(id))
+}
+
+/// The triangles of the meshes put since this was last asked: those of
+/// the frame before, asked at the start of a frame.
+pub fn drawn() -> u64 {
+    DRAWN.swap(0, Relaxed)
 }
 
 /// How the knife in the player's hand is moved by its latest swing, if
@@ -3363,6 +3503,23 @@ fn bar(a: V3, b: V3) -> M34 {
         &mul(&shift(mid), &mul(&turn_y(yaw), &turn_x(-pitch))),
         &sized([LINE, LINE, len]),
     )
+}
+
+/// Whether anything of a ball about `mid` of radius `r` is within the
+/// view of `eye`: before it, and within the sides of its window.
+fn in_view(eye: &Eye, mid: V3, r: f32) -> bool {
+    let (right, up, ahead) = eye.axes();
+    let d = sub(mid, eye.at);
+    let z = dot(d, ahead);
+    if z < -r {
+        return false;
+    }
+    // The window's sides, a plane each through the eye: the ball is out
+    // when it is wholly beyond one.
+    let (sx, sy) = (eye.centre[0] / eye.focal, eye.centre[1] / eye.focal);
+    let side =
+        |along: f32, slope: f32| (along.abs() - slope * z) / libm::sqrtf(1.0 + slope * slope) <= r;
+    side(dot(d, right), sx) && side(dot(d, up), sy)
 }
 
 /// Where the point `p` is seen in the window of `eye`, and how far

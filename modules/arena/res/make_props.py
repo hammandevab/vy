@@ -148,14 +148,15 @@ def car_field(p):
     # The body: a rounded box, its bonnet sloping down to the front and
     # its boot a little, its sides tucked in at the bottom.
     body = box(p, (0, 0.58, 0), (2.08, 0.32, 0.88), 0.16)
-    body = smax(body, plane(p, (0.28, 1, 0), (1.3, 0.9, 0)), 0.12)
-    body = smax(body, plane(p, (-0.2, 1, 0), (-1.5, 0.92, 0)), 0.1)
+    body = smax(body, plane(p, (0.07, 1, 0), (1.3, 0.9, 0)), 0.04)
+    body = smax(body, plane(p, (-0.05, 1, 0), (-1.5, 0.9, 0)), 0.04)
     body = smax(body, plane(p, (0, -1, 0.35), (0, 0.32, 0.9)), 0.05)
     body = smax(body, plane(p, (0, -1, -0.35), (0, 0.32, -0.9)), 0.05)
-    # The cabin: narrower at its roof, raked at the screen and the back.
-    cab = box(p, (-0.12, 1.12, 0), (1.15, 0.32, 0.84), 0.12)
-    cab = smax(cab, plane(p, (0.62, 1, 0), (0.62, 1.12, 0)), 0.1)
-    cab = smax(cab, plane(p, (-0.5, 1, 0), (-0.85, 1.12, 0)), 0.1)
+    # The cabin: narrower at its roof, raked at the screen and the back,
+    # over the rules' cabin in two steps (`Free::car`).
+    cab = box(p, (0.0, 1.12, 0), (1.12, 0.32, 0.84), 0.12)
+    cab = smax(cab, plane(p, (0.55, 1, 0), (0.76, 1.12, 0)), 0.06)
+    cab = smax(cab, plane(p, (-0.55, 1, 0), (-0.76, 1.12, 0)), 0.06)
     cab = smax(cab, plane(p, (0, 1, 2.6), (0, 1.0, 0.86)), 0.06)
     cab = smax(cab, plane(p, (0, 1, -2.6), (0, 1.0, -0.86)), 0.06)
     cab = smax(cab, y - 1.42, 0.08)
@@ -166,7 +167,7 @@ def car_field(p):
     out = Field(p, shell, PAINT)
     # The glass: a band round the cabin, the pillars left in paint.
     band = (y > 0.96) & (y < 1.36)
-    pillar = (np.abs(x - 0.02) < 0.05) | (np.abs(x + 0.55) < 0.05)
+    pillar = (np.abs(x) < 0.05) | (np.abs(np.abs(x) - 0.62) < 0.05)
     out.paint((out.m == PAINT) & band & ~pillar & (shell > -0.03), GLASS)
     # The grille, the bumpers, the lamps, the mirrors.
     out.add(box(p, (2.08, 0.5, 0), (0.03, 0.08, 0.5), 0.02), TRIM, 0.01)
@@ -175,7 +176,7 @@ def car_field(p):
     for s in (-1, 1):
         out.add(ellipsoid(p, (2.02, 0.66, s * 0.62), (0.07, 0.06, 0.16)), LAMP, 0.01)
         out.add(box(p, (-2.07, 0.7, s * 0.66), (0.03, 0.06, 0.14), 0.02), TAIL, 0.01)
-        out.add(box(p, (0.62, 1.02, s * 0.93), (0.07, 0.05, 0.05), 0.02), PAINT, 0.01)
+        out.add(box(p, (0.78, 0.98, s * 0.93), (0.07, 0.05, 0.05), 0.02), PAINT, 0.01)
     out.add(box(p, (2.12, 0.46, 0), (0.01, 0.05, 0.2)), PLATE, 0.005)
     out.add(box(p, (-2.13, 0.5, 0), (0.01, 0.05, 0.2)), PLATE, 0.005)
     wheels(p, out, (-1.32, 1.3), 0.76, 0.31, 0.2)
@@ -298,8 +299,10 @@ def vehicle(field, lo, hi, cell, target):
 
 
 # Each job: its names (a vehicle is two shapes, its paint and the rest),
-# and what makes its field, its box, its cell, how many triangles at
-# most and how far its hollows reach for their shade.
+# and what makes its field, its box, its cell, how many triangles it is
+# thinned towards (it stops before, where thinning more would move its
+# surface more than TOL cells) and how far its hollows reach for their
+# shade.
 JOBS = [
     (('tree_a',), lambda: tree(7)),
     (('tree_b',), lambda: tree(23)),
@@ -323,15 +326,13 @@ def coloured(name, V, N, S, ao, T, rest=False):
     return name, V, N, np.clip(np.round(col), 0, 255).astype(np.uint8), T
 
 
-def build(k):
-    names, make = JOBS[k]
-    spec = make()
-    f, lo, hi, cell, target, ao_reach = spec[:6]
-    split = len(spec) > 6
-    V, T = mesh(f, lo, hi, cell)
-    V = project(f, V, cell * 0.25)
-    S = f(V).m
-    V, T, S = reduce(V, T, S, target, cell * TOL)
+# A prop seen from far off (`props::FAR`) is drawn as a coarser shape of
+# itself: thinned towards a fifth, to many times the tolerance.
+FAR_SHARE = 5
+FAR_TOL = 6.0
+
+
+def shaped(names, f, V, T, S, cell, ao_reach, split):
     V, N, S, ao = finish(f, V, T, cell * 0.25, ao_reach)
     if not split:
         return [coloured(names[0], V, N, S, ao, T)]
@@ -344,6 +345,23 @@ def build(k):
         coloured(names[0], V, N, S, ao, T[painted]),
         coloured(names[1], V, N, S, ao, T[~painted], rest=True),
     ]
+
+
+def build(k):
+    """The shapes of job `k` as they are seen near, and as from far off."""
+    names, make = JOBS[k]
+    spec = make()
+    f, lo, hi, cell, target, ao_reach = spec[:6]
+    split = len(spec) > 6
+    V, T = mesh(f, lo, hi, cell)
+    V = project(f, V, cell * 0.25)
+    S = f(V).m
+    V, T, S = reduce(V, T, S, target, cell * TOL)
+    near = shaped(names, f, V, T, S, cell, ao_reach, split)
+    # (A vehicle's windows keep their edges: let go, they fray.)
+    Vf, Tf, Sf = reduce(V, T, S, max(len(T) // FAR_SHARE, 120), cell * FAR_TOL, keep_edges=split)
+    far = shaped([n + '_far' for n in names], f, Vf, Tf, Sf, cell, ao_reach, split)
+    return near, far
 
 
 def octa(n):
@@ -372,7 +390,9 @@ def pack(built):
 
 def main():
     with Pool() as pool:
-        built = [shape for job in pool.map(build, range(len(JOBS))) for shape in job]
+        jobs = pool.map(build, range(len(JOBS)))
+    # The near shapes, then the far ones in the same order.
+    built = [shape for near, _ in jobs for shape in near] + [shape for _, far in jobs for shape in far]
     data = pack(built)
     OUT.write_bytes(data)
     for name, V, N, C, T in built:
