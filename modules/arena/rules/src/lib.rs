@@ -64,6 +64,8 @@ mod tests12;
 #[cfg(test)]
 mod tests14;
 #[cfg(test)]
+mod tests18;
+#[cfg(test)]
 mod tests2;
 #[cfg(test)]
 mod tests3;
@@ -2581,6 +2583,26 @@ impl State {
             if w.magazine > 0 {
                 f.mag[slot] -= 1;
             }
+        }
+        // A launcher's round flies (`nade::SHELL`): it is no shot that
+        // reaches at once. It is heard and seen fired as a shot that
+        // meets nothing, at the eye.
+        if wid == weapons::LAUNCHER {
+            let kick = weapons::kick(&w, self.fig[i].burst);
+            let y = (i32::from(yaw) + kick.0) as u16;
+            let p = (i32::from(pitch) + kick.1)
+                .clamp(-i32::from(trig::PITCH_MAX), i32::from(trig::PITCH_MAX))
+                as i16;
+            self.launch(i, at, y, p);
+            let eye = self.eye_at(i, at);
+            self.happened(
+                hap::SHOT,
+                i as u8,
+                NOBODY,
+                shown,
+                (eye.0 as i32, eye.1 as i32, eye.2 as i32),
+            );
+            return;
         }
         let spread = self.spread(i, at);
         let kick = weapons::kick(&w, self.fig[i].burst);

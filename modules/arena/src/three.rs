@@ -382,7 +382,8 @@ pub struct Three {
     ring: Up,
     hole: Up,
     /// The grenades, by kind.
-    nades: [Up; nade::KINDS],
+    /// The grenades', and after them a launcher's round (`nade::SHELL`).
+    nades: [Up; nade::KINDS + 1],
     /// Where everyone is on their own: a vest with a helmet on the
     /// ground, and the wall of the ring.
     vest: Up,
@@ -572,7 +573,7 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     .chain((FIRST_ARMS..weapons::WEAPONS.len() as u8).map(Job::Arm))
     .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
     .chain([Job::Butterfly(false), Job::Butterfly(true)])
-    .chain((0..nade::KINDS as u8).map(Job::Nade))
+    .chain((0..=nade::KINDS as u8).map(Job::Nade))
     .chain(other_parts())
     .chain([Job::Vest, Job::Wall, Job::Flame, Job::Scorch]);
     let own = |k: usize| {
@@ -635,7 +636,7 @@ impl Three {
                 at: Vec::new(),
                 tri: Vec::new(),
             },
-            nades: [Up::Not; nade::KINDS],
+            nades: [Up::Not; nade::KINDS + 1],
             vest: Up::Not,
             wall: Up::Not,
             flame: Up::Not,
@@ -1788,12 +1789,26 @@ impl Three {
             if away(v.eye.at, at) < NEAR_BY {
                 continue;
             }
-            let Some(id) = self.nades[usize::from(n.kind).min(nade::KINDS - 1)].id() else {
+            let Some(id) = self.nades[usize::from(n.kind).min(nade::KINDS)].id() else {
                 continue;
             };
+            let lying = c.nade_lies(k);
+            // A launcher's round flies nose first, and is gone where it
+            // meets something (it bursts there).
+            if n.kind == nade::SHELL {
+                if lying {
+                    continue;
+                }
+                let way = c.nade_way(k).unwrap_or(v.eye.axes().2);
+                let mut m = Mesh::new(mul(&crate::math::facing(way, at), &sized([1.3, 1.3, 1.3])));
+                m.image = Some(ResourceId(image::METAL));
+                m.gloss = 0.4;
+                m.casts = false;
+                put(f, id, &m)?;
+                continue;
+            }
             // It tumbles in the air and lies on its side on the ground; a
             // little larger than it is, to be seen.
-            let lying = c.nade_lies(k);
             let spin = if lying {
                 turn_z(core::f32::consts::FRAC_PI_2)
             } else {
@@ -3182,6 +3197,7 @@ fn muzzle(wid: u8) -> f32 {
         weapons::AUTO_RIFLE => 0.68,
         weapons::LMG => 0.84,
         weapons::HUNTER => 0.84,
+        weapons::LAUNCHER => 0.42,
         _ => 0.64,
     }
 }

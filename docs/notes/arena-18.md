@@ -1,10 +1,9 @@
 # Arena 18: agenterna och röken
 
-Gren `agenter`. Ägarens önskemål (13 december): gubbar, armar, händer och vapen som ser
+Gren `agenter`, och `granatkastare` för granatkastaren. Ägarens önskemål (13 december): gubbar, armar, händer och vapen som ser
 modellerade ut i stället för ett hopplock av sfärer och cylindrar, kanske tre olika agenter på
 varje sida; rökgranater som inte briserar i luften, och rök som är utsmält i stället för sfärisk.
-Granatkastaren och Sist kvar (en tätare stad, höjder, växter, fordon, en cykel) kommer i egna
-grenar.
+Sist kvar (en tätare stad, höjder, växter, fordon, en cykel) kommer i en egen gren.
 
 ## Vad som är gjort
 
@@ -41,6 +40,15 @@ grenar.
   (`models::heap_reach`, granskning 0085, fynd 2), bara toppen är bucklig,
   och runt den tolv mjuka tussar i glas: fem låga och breda längs marken, fyra kring mitten och tre
   överst, som vrider sig sakta. Det rullar ut snabbt och avtar mot slutet.
+
+- **Granatkastaren** (`weapons::LAUNCHER`, gren `granatkastare`). Ett långt vapen för 3 200 i
+  gruppen Tunga, med en trumma om fyra och åtta i reserv. Ett skott lägger en granat i luften
+  (`nade::SHELL`, ingen sort en figur bär) längs siktet med 2 000 enheter per ms. Den faller som en
+  kastad och smäller där den först träffar golv, vägg eller figur (`nade::flight` med `stop`,
+  `State::shell_hits`), med upp till 115 inom fem meter, och skytten står som den som slog ut. Den
+  passerar skytten de första 150 ms. Sidan ritar den nosen först, utan ljusstreck, och låter den
+  smälla som en spränggranat. Ljudet är en dov duns utan smäll (`make_sounds.py`, `shot/launcher`),
+  omladdningen trumman. Bottarna köper den inte. Fallet `granatkastare` visar den i handen.
 
 ## Mått
 

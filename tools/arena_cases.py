@@ -167,6 +167,8 @@ cases = [
          events=IN + turn(0, 900, 3, "blicken ner mot marken")),
     case("arena-1280x800@1-kulspruta", "Hamnen när rundan just börjat (frö 3, 7,2 s): den lätta kulsprutan i handen", 1280, 800, 67, 3, 7200, how=["map:0", "weapon:9"],
          events=IN + turn(1200, 120, 3)),
+    case("arena-1280x800@1-granatkastare", "Hamnen när rundan just börjat (frö 3, 7,2 s): granatkastaren i handen, trumman och den korta grova pipan", 1280, 800, 67, 3, 7200, how=["map:0", "weapon:11"],
+         events=IN + turn(1200, 120, 3)),
     case("arena-1280x800@1-granska", "Hamnen när rundan just börjat (frö 3, 7,2 s): automatkarbinen granskas, vriden så att dess vänstra sida syns", 1280, 800, 105, 3, 7200, how=["map:0", "weapon:8"],
          events=IN + ['{kind = "key_down", code = 9, after_frames = 3},  # F granskar vapnet']),
     case("arena-1280x800@1-kniv", "Hamnen när rundan just börjat (frö 3, 7,2 s): den böjda kniven i handen, hållen med spetsen uppåt så att bladets böj syns", 1280, 800, 67, 3, 7200, how=["map:0", "blade:3"],

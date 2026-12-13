@@ -55,6 +55,18 @@ pub const FUSE: i64 = 1_600;
 /// goes off `SMOKE_LATEST` after it was thrown.
 pub const SETTLE: i64 = 300;
 pub const SMOKE_LATEST: i64 = 6_000;
+/// A grenade launcher's round (`weapons::LAUNCHER`, Arena 18): not one a
+/// figure carries in its hand. It leaves the muzzle at `SHELL_SPEED`
+/// along the aim, falls as a grenade does, and bursts where it first
+/// meets something or someone, within `SHELL_REACH`, at most
+/// `SHELL_MOST`; one that meets nothing bursts `SHELL_LIFE` after it was
+/// fired. For its first `SHELL_SAFE` it passes its own shooter.
+pub const SHELL: u8 = 4;
+pub const SHELL_SPEED: i32 = 2_000;
+pub const SHELL_REACH: i32 = 5 * M;
+pub const SHELL_MOST: i64 = 115;
+pub const SHELL_LIFE: i64 = 4_000;
+pub const SHELL_SAFE: i64 = 150;
 /// A grenade is this far from what it touches: its own size.
 pub const R: i32 = 6 * M / 100;
 /// What it keeps, in 256ths, of its speed into what it hits, of its
@@ -275,6 +287,18 @@ fn meets(a: [i64; 3], d: [i64; 3], lo: [i64; 3], hi: [i64; 3]) -> Option<(i64, u
 /// One beat of a grenade's flight over `ground`, from `p` at speed `v`.
 /// True when it lies still after it.
 pub fn step(ground: &Ground<'_>, p: &mut (i32, i32, i32), v: &mut (i32, i32, i32)) -> bool {
+    flight(ground, p, v, false).0
+}
+
+/// A beat of a flight, as [`step`]: whether it lies after it, and whether
+/// it met something. With `stop` it stops where it first meets
+/// something, and goes no further (a launcher's round, [`SHELL`]).
+pub fn flight(
+    ground: &Ground<'_>,
+    p: &mut (i32, i32, i32),
+    v: &mut (i32, i32, i32),
+    stop: bool,
+) -> (bool, bool) {
     v.2 = (v.2 - FALL).max(FASTEST_FALL);
     let r = i64::from(R);
     let (hx, hy) = (i64::from(ground.hx) - r, i64::from(ground.hy) - r);
@@ -283,6 +307,7 @@ pub fn step(ground: &Ground<'_>, p: &mut (i32, i32, i32), v: &mut (i32, i32, i32
     // What is left of the beat, in parts of `WHOLE`.
     let mut left = WHOLE;
     let mut lies = false;
+    let mut met = false;
     // It meets a few things in a beat at most; after them it stays
     // where it is until the next.
     for _ in 0..4 {
@@ -347,6 +372,10 @@ pub fn step(ground: &Ground<'_>, p: &mut (i32, i32, i32), v: &mut (i32, i32, i32
             a[k] += d[k] * t / WHOLE;
         }
         a[side] = at;
+        met = true;
+        if stop {
+            break;
+        }
         left -= left * t / WHOLE + 1;
         let down = side == 2 && vel[2] < 0;
         vel[side] = -vel[side] * i64::from(BOUNCE) / 256;
@@ -367,7 +396,7 @@ pub fn step(ground: &Ground<'_>, p: &mut (i32, i32, i32), v: &mut (i32, i32, i32
     }
     *p = (a[0] as i32, a[1] as i32, a[2] as i32);
     *v = (vel[0] as i32, vel[1] as i32, vel[2] as i32);
-    lies
+    (lies, met)
 }
 
 /// The distance between two points.
@@ -431,12 +460,18 @@ pub fn blinds(o: V, eye: V, yaw: u16, pitch: i16) -> i64 {
 /// What a bursting grenade `far` away takes of a figure's strength and
 /// armour, with `armour` on it.
 pub fn bursts(far: i64, armour: u8) -> (u8, u8) {
-    let reach = i64::from(HE_REACH);
+    bursts_in(far, armour, HE_REACH, HE_MOST)
+}
+
+/// As [`bursts`], for a burst that harms within `reach`, `most` at none
+/// (a launcher's round, [`SHELL`]).
+pub fn bursts_in(far: i64, armour: u8, reach: i32, most: i64) -> (u8, u8) {
+    let reach = i64::from(reach);
     if far >= reach {
         return (0, 0);
     }
     let left = reach - far;
-    let harm = HE_MOST * left * left / (reach * reach);
+    let harm = most * left * left / (reach * reach);
     if armour > 0 {
         let worn = (harm * 35 / 100).clamp(1, i64::from(armour));
         ((harm * 65 / 100).min(255) as u8, worn as u8)
@@ -465,6 +500,83 @@ fn free(ground: &Ground<'_>, p: (i64, i64, i64)) -> bool {
 impl State {
     /// Figure `i` throws the grenade in its hand the way `yaw` and
     /// `pitch` say, and takes its weapon again.
+    /// Figure `i` fires a launcher's round ([`SHELL`]) the way `yaw` and
+    /// `pitch` say: from half a metre before its eye, or from the eye
+    /// when something is nearer, at [`SHELL_SPEED`]. With no place for
+    /// it in the table, the round is spent and nothing flies.
+    pub(crate) fn launch(&mut self, i: usize, at: i64, yaw: u16, pitch: i16) {
+        let now = self.t;
+        let Some(k) = self.nades.iter().position(|n| n.kind == FREE) else {
+            return;
+        };
+        let eye = self.eye_at(i, at);
+        let d = trig::dir(yaw, pitch);
+        let reach = i64::from(M) / 2;
+        let muzzle = (
+            eye.0 + i64::from(d.0) * reach / i64::from(ONE),
+            eye.1 + i64::from(d.1) * reach / i64::from(ONE),
+            eye.2 + i64::from(d.2) * reach / i64::from(ONE),
+        );
+        let ground = self.ground();
+        let from = if shot::clear(&ground, eye, muzzle) && free(&ground, muzzle) {
+            muzzle
+        } else {
+            eye
+        };
+        self.nades[k] = Nade {
+            kind: SHELL,
+            by: i as u8,
+            team: self.fig[i].team,
+            id: self.nade_seq,
+            p: (from.0 as i32, from.1 as i32, (from.2 as i32).max(R)),
+            v: (
+                d.0 * SHELL_SPEED / ONE,
+                d.1 * SHELL_SPEED / ONE,
+                d.2 * SHELL_SPEED / ONE,
+            ),
+            step_at: now + BEAT,
+            fuse: now + SHELL_LIFE,
+        };
+        self.nade_seq = self.nade_seq.wrapping_add(1);
+    }
+
+    /// Where a launcher's round `n`, which went from `from` to where it is
+    /// in a beat, first met a figure on the way, if it did: any but its
+    /// shooter in its first [`SHELL_SAFE`].
+    fn shell_hits(&self, n: &Nade, from: (i32, i32, i32), now: i64) -> Option<(i32, i32, i32)> {
+        let a: V = (i64::from(from.0), i64::from(from.1), i64::from(from.2));
+        let b: V = (i64::from(n.p.0), i64::from(n.p.1), i64::from(n.p.2));
+        let len = apart(a, b);
+        if len == 0 {
+            return None;
+        }
+        let one = i64::from(ONE);
+        let d = (
+            ((b.0 - a.0) * one / len) as i32,
+            ((b.1 - a.1) * one / len) as i32,
+            ((b.2 - a.2) * one / len) as i32,
+        );
+        let young = now - (n.fuse - SHELL_LIFE) < SHELL_SAFE;
+        let ground = self.ground();
+        let mut first: Option<shot::Frac> = None;
+        for j in 0..SLOTS {
+            let g = &self.fig[j];
+            if !g.present || !g.alive || (young && j == usize::from(n.by)) {
+                continue;
+            }
+            let body = shot::shown(&ground, &g.body(now));
+            if let Some((t, _)) = shot::ray_figure(a, d, &body) {
+                if t.units() <= len && first.is_none_or(|f| t.lt(f)) {
+                    first = Some(t);
+                }
+            }
+        }
+        first.map(|t| {
+            let p = t.at(a, d);
+            (p.0 as i32, p.1 as i32, (p.2 as i32).max(R))
+        })
+    }
+
     pub(crate) fn throw(&mut self, i: usize, yaw: u16, pitch: i16, force: u8) {
         let now = self.t;
         let Some(kind) = self.fig[i].nade_in_hand() else {
@@ -531,6 +643,22 @@ impl State {
         if now >= n.fuse {
             self.nades[k] = Nade::NONE;
             self.goes_off(&n);
+        } else if n.kind == SHELL && now >= n.step_at {
+            // A launcher's round: to what it meets first in this beat,
+            // the ground or a figure, and it bursts there.
+            let from = n.p;
+            let (_, met) = flight(&self.ground(), &mut n.p, &mut n.v, true);
+            let hit = self.shell_hits(&n, from, now);
+            if let Some(at) = hit {
+                n.p = at;
+            }
+            if met || hit.is_some() {
+                self.nades[k] = Nade::NONE;
+                self.goes_off(&n);
+            } else {
+                n.step_at = now + BEAT;
+                self.nades[k] = n;
+            }
         } else if now >= n.step_at {
             let lies = step(&self.ground(), &mut n.p, &mut n.v);
             n.step_at = if lies { NEVER } else { now + BEAT };
@@ -556,8 +684,13 @@ impl State {
             // seconds after a round it harms as a shot then puts out
             // (Arena 11: the owner wanted to fight on after a round is
             // won; granskning 0072, fynd 4).
-            HE if !self.may_fight() => {}
-            HE => {
+            HE | SHELL if !self.may_fight() => {}
+            HE | SHELL => {
+                let (reach, most, weapon) = if n.kind == SHELL {
+                    (SHELL_REACH, SHELL_MOST, weapons::LAUNCHER)
+                } else {
+                    (HE_REACH, HE_MOST, AS_WEAPON)
+                };
                 let by = usize::from(n.by);
                 for j in 0..SLOTS {
                     let g = self.fig[j];
@@ -572,7 +705,7 @@ impl State {
                     if !shot::clear(&ground, o, chest) && !shot::clear(&ground, o, head) {
                         continue;
                     }
-                    let (harm, worn) = bursts(apart(o, chest), g.armour);
+                    let (harm, worn) = bursts_in(apart(o, chest), g.armour, reach, most);
                     let (harm, worn) = if own {
                         (
                             crate::team_harm(harm, crate::TEAM_HARM_NADE),
@@ -601,7 +734,7 @@ impl State {
                         (chest.0 as i32, chest.1 as i32, chest.2 as i32),
                     );
                     if harm >= g.hp {
-                        self.put_out(j, from, AS_WEAPON, 0);
+                        self.put_out(j, from, weapon, 0);
                     } else {
                         self.fig[j].hp = g.hp - harm;
                         if !own {

@@ -142,7 +142,7 @@ pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
 pub fn far_of(id: u8) -> usize {
     match id {
         weapons::PISTOL | weapons::HEAVY_PISTOL | weapons::SMG | weapons::REVOLVER => 0,
-        weapons::SHOTGUN | weapons::SNIPER | weapons::HUNTER => 2,
+        weapons::SHOTGUN | weapons::SNIPER | weapons::HUNTER | weapons::LAUNCHER => 2,
         _ => 1,
     }
 }
@@ -162,6 +162,15 @@ pub fn reload_plan(id: u8) -> &'static [(u16, usize)] {
             &[(110, PISTOL_OUT), (540, PISTOL_IN), (840, SLIDE)]
         }
         weapons::REVOLVER => &[(90, CYL_OPEN), (430, SHELL), (820, CYL_CLOSE)],
+        // The launcher's drum: opened, four rounds in, closed.
+        weapons::LAUNCHER => &[
+            (90, CYL_OPEN),
+            (300, SHELL),
+            (450, SHELL),
+            (600, SHELL),
+            (750, SHELL),
+            (880, CYL_CLOSE),
+        ],
         weapons::SHOTGUN => &[
             (130, SHELL),
             (290, SHELL),

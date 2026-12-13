@@ -8314,8 +8314,9 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 
 /// The bytes of everything the page hands the client, once: the game's
 /// takes and the music's parts. (9 018 862 until the takes were at
-/// 48 000 a second, Arena 14, and 11 648 870 before napalm's two.)
-const REVIEW_0066_HELD_BYTES: usize = 12_137_330;
+/// 48 000 a second, Arena 14, 11 648 870 before napalm's two, and
+/// 12 137 330 before the grenade launcher's, Arena 18.)
+const REVIEW_0066_HELD_BYTES: usize = 12_216_324;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each
@@ -8333,8 +8334,9 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // "About four seconds after the page was opened" (docs/EXEMPEL.md),
     // at 16 ms a frame.
     // (Five since the game's sounds became recorded takes, Arena 12,
-    // and six or seven since they are at 48 000 a second, Arena 14.)
-    assert!((280..=460).contains(&frames), "{frames} frames");
+    // six or seven since they are at 48 000 a second, Arena 14, and a
+    // little more with the agents and the launcher, Arena 18.)
+    assert!((280..=480).contains(&frames), "{frames} frames");
     t.enter_a_room();
     // The menu's tune was played in the menu, and its part was silenced
     // at the door; the pause the room was in has its tune.
