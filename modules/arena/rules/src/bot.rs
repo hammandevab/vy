@@ -764,6 +764,8 @@ fn wanted_drop(s: &State, i: usize, p: P, z: i32) -> Option<Spot> {
         }
         let wants = if crate::drops::is_gear(d.weapon) {
             s.wants_gear(i, d.weapon)
+        } else if d.weapon == crate::weapons::LAUNCHER {
+            false
         } else if crate::drops::slot_of(d.weapon) == 0 {
             f.primary == NONE
         } else {

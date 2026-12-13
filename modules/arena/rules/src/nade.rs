@@ -498,8 +498,6 @@ fn free(ground: &Ground<'_>, p: (i64, i64, i64)) -> bool {
 }
 
 impl State {
-    /// Figure `i` throws the grenade in its hand the way `yaw` and
-    /// `pitch` say, and takes its weapon again.
     /// Figure `i` fires a launcher's round ([`SHELL`]) the way `yaw` and
     /// `pitch` say: from half a metre before its eye, or from the eye
     /// when something is nearer, at [`SHELL_SPEED`]. With no place for
@@ -558,11 +556,22 @@ impl State {
         );
         let young = now - (n.fuse - SHELL_LIFE) < SHELL_SAFE;
         let ground = self.ground();
+        let by = usize::from(n.by).min(SLOTS - 1);
+        let from_at = self.fig[by].pos(now);
         let mut first: Option<shot::Frac> = None;
         for j in 0..SLOTS {
             let g = &self.fig[j];
-            if !g.present || !g.alive || (young && j == usize::from(n.by)) {
+            if !g.present || !g.alive || (young && j == by) {
                 continue;
+            }
+            // Nor at first a teammate its shooter stands in, as a shot
+            // passes one (`crate::MATE_ROOM`, granskning 0086, fynd 1).
+            if young && !self.foes(by, j) {
+                let p = g.pos(now);
+                let (dx, dy) = (i64::from(p.0 - from_at.0), i64::from(p.1 - from_at.1));
+                if dx * dx + dy * dy < crate::MATE_ROOM * crate::MATE_ROOM {
+                    continue;
+                }
             }
             let body = shot::shown(&ground, &g.body(now));
             if let Some((t, _)) = shot::ray_figure(a, d, &body) {
@@ -577,6 +586,8 @@ impl State {
         })
     }
 
+    /// Figure `i` throws the grenade in its hand the way `yaw` and
+    /// `pitch` say, and takes its weapon again.
     pub(crate) fn throw(&mut self, i: usize, yaw: u16, pitch: i16, force: u8) {
         let now = self.t;
         let Some(kind) = self.fig[i].nade_in_hand() else {
@@ -674,11 +685,26 @@ impl State {
         let now = self.t;
         let ground = self.ground();
         self.happened(hap::BANG, n.by, n.kind, 0, n.p);
-        let o: V = (
-            i64::from(n.p.0),
-            i64::from(n.p.1),
-            i64::from(n.p.2) + i64::from(M) / 4,
-        );
+        // A grenade bursts a hand over where it is; a launcher's round,
+        // which stopped where it met something, a little back the way it
+        // came, so that the burst is on this side of what it met, above
+        // or below (granskning 0086, fynd 2).
+        let o: V = if n.kind == SHELL {
+            let v = (i64::from(n.v.0), i64::from(n.v.1), i64::from(n.v.2));
+            let speed = isqrt(v.0 * v.0 + v.1 * v.1 + v.2 * v.2).max(1);
+            let back = i64::from(M) * 15 / 100;
+            (
+                i64::from(n.p.0) - v.0 * back / speed,
+                i64::from(n.p.1) - v.1 * back / speed,
+                i64::from(n.p.2) - v.2 * back / speed,
+            )
+        } else {
+            (
+                i64::from(n.p.0),
+                i64::from(n.p.1),
+                i64::from(n.p.2) + i64::from(M) / 4,
+            )
+        };
         match n.kind {
             // One that goes off between rounds harms nobody. In the
             // seconds after a round it harms as a shot then puts out
