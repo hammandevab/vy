@@ -361,6 +361,9 @@ pub struct Page {
     /// began (`account.rs`).
     account: account::Account,
     began_with: Vec<u8>,
+    /// A press in a menu with the mouse free, for the account to sign
+    /// after in the next frame.
+    pressed_at: Option<i64>,
     /// The room the player has asked for; none in the start menu.
     want: Option<Want>,
     /// In a room with the mouse free and the pause menu up.
@@ -694,10 +697,15 @@ impl Page {
             account::Came::Taken => return,
             account::Came::Kept(kept) => {
                 // What the server keeps takes the place of what the client
-                // had, unless the player has changed something since the
-                // page began: then that goes to the server.
-                if !kept.is_empty() && self.menu.account_blob() == self.began_with {
-                    self.menu.take_up_account(&kept);
+                // had, but what the player has changed since the page
+                // began, setting by setting and key by key: that goes to
+                // the server (granskning 0083, fynd 2).
+                if !kept.is_empty() {
+                    let now_kept = self.menu.account_blob();
+                    let merged = account::merge(&self.began_with, &now_kept, &kept);
+                    if merged != now_kept {
+                        self.menu.take_up_account(&merged);
+                    }
                 }
                 return;
             }
@@ -2785,6 +2793,7 @@ impl App for Page {
             menu,
             account: account::Account::new(),
             began_with,
+            pressed_at: None,
             want: None,
             paused: false,
             code: String::new(),
@@ -2820,6 +2829,16 @@ impl App for Page {
 
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         let now = now_ms();
+        // The client may have to ask the player who it is: only after a
+        // press in a menu with the mouse free that did not ask for the
+        // mouse, never with the press that goes into a room nor in play,
+        // where its question would take the mouse (granskning 0083,
+        // fynd 1). The press is less than a second old.
+        if let Some(at) = self.pressed_at.take() {
+            if now - at < 500 && self.menu_shown().is_some() && !self.locked && !self.asked_lock {
+                self.account.pressed(&self.origin, now);
+            }
+        }
         if self.account.step != account::Step::Off {
             self.account
                 .tick(&self.origin, now, &self.menu.account_blob());
@@ -3044,9 +3063,12 @@ impl App for Page {
             // (SPEC-F.2.5), and the music asks.
             Event::PointerDown { .. } | Event::KeyDown { repeat: false, .. } => {
                 self.music.pressed();
-                // A nonce waiting for a press is signed with this one: the
-                // client may ask the player who it is (`account.rs`).
-                self.account.pressed(&self.origin, now);
+                // A press in a menu with the mouse free: a nonce waiting
+                // for one is signed after it (`account.rs`, in `frame`),
+                // unless the press asked for the mouse.
+                if self.menu_shown().is_some() && !self.locked {
+                    self.pressed_at = Some(now);
+                }
             }
             // A button or a key let go with a menu up: what was set
             // there is kept now, and not first when the game goes on.
@@ -3091,6 +3113,7 @@ impl App for Page {
                 if let Link::Out { again } = &mut self.link {
                     *again = (*again).min(now);
                 }
+                self.account.net_granted(now);
                 return true;
             }
             Event::PointerLock { locked, why } => {
