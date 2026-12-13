@@ -31,11 +31,13 @@ pub mod maps;
 pub mod nade;
 pub mod nav;
 pub mod shot;
+pub mod staden;
 pub mod storm;
 pub mod trig;
 pub mod ways;
 mod ways_bruket;
 mod ways_byn;
+mod ways_staden;
 pub mod weapons;
 pub mod wire;
 
@@ -1985,7 +1987,9 @@ impl State {
             }
             self.woke += 1;
             let yaw = trig::yaw_of(-i64::from(w.0), -i64::from(w.1));
-            self.place(i, (w.0, w.1), yaw);
+            // On what is under the place at its own height: Staden's
+            // places on its height are 3.5 m up (Arena 18).
+            self.place_on(i, (w.0, w.1), w.2, yaw);
             if self.fig[i].bot {
                 let ways = ways::of(self.map).len().max(1) as u32;
                 let think = now + 200 + i64::from(self.below(600));
@@ -3291,9 +3295,8 @@ impl State {
             self.harm[k][i] = 0;
         }
         let t = self.t;
-        let (p, face) = self.home(i);
-        let map = self.the_map();
-        self.fig[i].b = self.ground().stand(p, map.spawn_z);
+        let (p, z, face) = self.home(i);
+        self.fig[i].b = self.ground().stand(p, z);
         self.fig[i].t = t;
         self.fig[i].yaw = face;
         self.rewalk(i);
@@ -3308,7 +3311,7 @@ impl State {
                 Self::bare_alone(f);
                 self.woke = self.woke.saturating_add(1);
             }
-            self.place(i, p, face);
+            self.place_on(i, p, z, face);
             if self.fig[i].bot && !self.alone() {
                 bot::buy(self, i);
             }
@@ -3319,7 +3322,7 @@ impl State {
     /// its team's place, or where everyone is on their own the place of
     /// the map's where figures wake that is furthest from everyone who
     /// stands (the first of them, when as far), facing the middle.
-    fn home(&self, i: usize) -> (P, u16) {
+    fn home(&self, i: usize) -> (P, i32, u16) {
         let map = self.the_map();
         if self.alone() && !map.wake.is_empty() {
             let now = self.t;
@@ -3338,10 +3341,14 @@ impl State {
                 }
             }
             let w = best.0;
-            ((w.0, w.1), trig::yaw_of(-i64::from(w.0), -i64::from(w.1)))
+            (
+                (w.0, w.1),
+                w.2,
+                trig::yaw_of(-i64::from(w.0), -i64::from(w.1)),
+            )
         } else {
             let side = self.side(self.fig[i].team);
-            (map.spawn(side, i / 2), map.facing(side))
+            (map.spawn(side, i / 2), map.spawn_z, map.facing(side))
         }
     }
 

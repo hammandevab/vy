@@ -16,6 +16,7 @@
 
 use crate::geo::{Solid, M};
 use crate::maps::look::*;
+use crate::maps::Prop;
 
 /// A tenth of a metre along the floor, and a twentieth upwards.
 pub(crate) const T: i32 = M / 10;
@@ -23,8 +24,10 @@ pub(crate) const Z: i32 = M / 20;
 
 /// The most solids, marks and places for weapons a ground of this kind
 /// has.
-pub const MOST: usize = 1024;
-pub const MARKS: usize = 256;
+pub const MOST: usize = 2304;
+pub const MARKS: usize = 512;
+/// The most props (`maps::Prop`) a ground has.
+pub const PROPS: usize = 64;
 pub const LOOT: usize = 96;
 
 /// Half the floor's side, in tenths of a metre.
@@ -52,23 +55,33 @@ impl Cache {
 pub struct Free {
     n: usize,
     s: [Solid; MOST],
+    np: usize,
+    props: [Prop; PROPS],
     nm: usize,
     marks: [Spot; MARKS],
     nl: usize,
     loot: [Cache; LOOT],
 }
 
-/// Where a building stands: its middle in tenths of a metre, and how many
-/// quarter turns it is turned (counterclockwise, from +x towards +y).
+/// Where a building stands: its middle in tenths of a metre, how many
+/// quarter turns it is turned (counterclockwise, from +x towards +y), and
+/// how high the ground under it is, in twentieths (Staden has a town on
+/// a height, Arena 18).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct At {
     x: i32,
     y: i32,
     r: u8,
+    z: i32,
 }
 
 pub(crate) const fn at(x: i32, y: i32, r: u8) -> At {
-    At { x, y, r }
+    At { x, y, r, z: 0 }
+}
+
+/// A building standing on ground `z` twentieths up.
+pub(crate) const fn at_z(x: i32, y: i32, r: u8, z: i32) -> At {
+    At { x, y, r, z }
 }
 
 impl At {
@@ -123,6 +136,14 @@ impl Free {
         Free {
             n: 0,
             s: [Solid::EMPTY; MOST],
+            np: 0,
+            props: [Prop {
+                kind: 0,
+                first: 0,
+                solids: 0,
+                along_x: true,
+                tint: 0,
+            }; PROPS],
             nm: 0,
             marks: [(0, 0, 0); MARKS],
             nl: 0,
@@ -133,6 +154,31 @@ impl Free {
     /// The solids drawn.
     pub const fn solids(&self) -> &[Solid] {
         self.s.split_at(self.n).0
+    }
+
+    /// What is drawn as a shape of its own (`maps::Prop`).
+    pub const fn props(&self) -> &[Prop] {
+        self.props.split_at(self.np).0
+    }
+
+    /// The solids added since the `first`th are a thing of `kind`, drawn
+    /// as a shape of its own (`maps::Prop`).
+    pub(crate) const fn prop(mut self, kind: u8, first: usize, along_x: bool, tint: u8) -> Free {
+        assert!(self.np < PROPS, "too many props");
+        self.props[self.np] = Prop {
+            kind,
+            first: first as u16,
+            solids: (self.n - first) as u8,
+            along_x,
+            tint,
+        };
+        self.np += 1;
+        self
+    }
+
+    /// How many solids there are so far.
+    pub(crate) const fn count(&self) -> usize {
+        self.n
     }
 
     /// The places a walk may lead to that the buildings name.
@@ -201,8 +247,8 @@ impl Free {
             min(ay, by),
             max(ax, bx),
             max(ay, by),
-            z0,
-            z1,
+            z0 + a.z,
+            z1 + a.z,
             l,
         )
     }
@@ -212,7 +258,7 @@ impl Free {
     pub(crate) const fn mark(mut self, a: At, x: i32, y: i32, z: i32) -> Free {
         assert!(self.nm < MARKS, "too many marks");
         let (px, py) = a.pt(x, y);
-        self.marks[self.nm] = (px * T, py * T, z * Z);
+        self.marks[self.nm] = (px * T, py * T, (z + a.z) * Z);
         self.nm += 1;
         self
     }
@@ -223,7 +269,7 @@ impl Free {
         assert!(self.nl < LOOT, "too many places for weapons");
         let (px, py) = a.pt(x, y);
         self.loot[self.nl] = Cache {
-            at: (px * T, py * T, z * Z),
+            at: (px * T, py * T, (z + a.z) * Z),
             good,
         };
         self.nl += 1;
@@ -695,6 +741,46 @@ impl Free {
             .o(x - 4, y - 4, x + 4, y + 4, 84, 104, LEAVES)
     }
 
+    /// A ramp in the world rising along `way` (0 towards +x, 1 −x, 2 +y,
+    /// 3 −y) to the edge `top`, from `a0` to `a1` across, from the floor
+    /// `from` twentieths up by `rise`: steps of a stair, each half a step
+    /// lower, which the page draws as one slope (`maps::look::ramp`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) const fn ramp(
+        mut self,
+        way: u8,
+        top: i32,
+        a0: i32,
+        a1: i32,
+        from: i32,
+        rise: i32,
+    ) -> Free {
+        assert!(rise > 0 && rise % 5 == 0, "a ramp rises by whole steps");
+        let look = RAMP_PX + way;
+        let mut k = 0;
+        while k < rise / 5 {
+            let h = (from + rise - 5 * k) * Z - RAMP_RISE / 2;
+            let (near, far) = (5 * k, 5 * (k + 1));
+            let (x0, y0, x1, y1) = match way {
+                0 => (top - far, a0, top - near, a1),
+                1 => (top + near, a0, top + far, a1),
+                2 => (a0, top - far, a1, top - near),
+                _ => (a0, top + near, a1, top + far),
+            };
+            self = self.add(Solid {
+                x0: x0 * T,
+                y0: y0 * T,
+                x1: x1 * T,
+                y1: y1 * T,
+                z0: 0,
+                z1: h,
+                look,
+            });
+            k += 1;
+        }
+        self
+    }
+
     /// A place out in the open where a weapon lies.
     pub(crate) const fn out_cache(self, x: i32, y: i32, good: bool) -> Free {
         self.cache(at(0, 0, 0), x, y, 0, good)
@@ -787,6 +873,7 @@ pub fn free_of(name: &str) -> Option<&'static Free> {
     match name {
         "Byn" => Some(&BYN),
         "Bruket" => Some(&crate::bruket::BRUKET),
+        "Staden" => Some(&crate::staden::STADEN),
         _ => None,
     }
 }

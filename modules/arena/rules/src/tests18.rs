@@ -160,3 +160,50 @@ fn a_round_passes_its_shooter_at_first() {
         "still flying past its shooter"
     );
 }
+
+/// Staden's props (`maps::Prop`): the solids of each of its trees, cars,
+/// its bus and its van, planters and hedges, as many as its kind is made
+/// of and of the looks it is made of, and no other map has any. A car,
+/// the bus and the van are painted as the look of their body.
+#[test]
+fn staden_s_props_are_its_trees_and_vehicles() {
+    use crate::maps::{look, prop, MAPS};
+    for map in MAPS.iter().filter(|m| m.name != "Staden") {
+        assert!(map.props.is_empty(), "{}", map.name);
+    }
+    let map = MAPS.iter().find(|m| m.name == "Staden").unwrap();
+    let mut kinds = [0usize; prop::KINDS];
+    let mut end = 0;
+    for p in map.props {
+        let first = usize::from(p.first);
+        assert!(first >= end, "props in order and apart: {p:?}");
+        end = first + usize::from(p.solids);
+        assert!(end <= map.solids.len());
+        let looks: Vec<u8> = map.solids[first..end].iter().map(|s| s.look).collect();
+        let want: &[u8] = match p.kind {
+            prop::TREE => &[look::WOOD, look::LEAVES, look::LEAVES],
+            prop::CAR => &[p.tint, look::METAL, look::ROCK],
+            prop::BUS => &[look::CONTAINER_GREEN, look::METAL, look::ROCK],
+            prop::VAN => &[p.tint, look::METAL, look::ROCK],
+            prop::PLANTER => &[look::CONCRETE, look::LEAVES],
+            prop::HEDGE => &[look::LEAVES],
+            k => panic!("kind {k}"),
+        };
+        assert_eq!(looks, want, "{p:?}");
+        kinds[usize::from(p.kind)] += 1;
+    }
+    assert!(kinds.iter().all(|&n| n > 0), "{kinds:?}");
+    assert!(kinds[usize::from(prop::CAR)] >= 10, "{kinds:?}");
+    // Every leaf of the town is a prop's.
+    for (i, s) in map.solids.iter().enumerate() {
+        if s.look == look::LEAVES {
+            assert!(map.props.iter().any(|p| {
+                let first = usize::from(p.first);
+                (first..first + usize::from(p.solids)).contains(&i)
+            }));
+        }
+    }
+    // Its weapons fit in the room's drops with room to spare for those
+    // dropped, as Byn's do.
+    assert!(map.loot.len() + 2 <= crate::drops::DROPS);
+}

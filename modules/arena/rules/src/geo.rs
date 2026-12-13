@@ -791,8 +791,10 @@ pub fn fine(solids: &'static [Solid], hx: i32, hy: i32) -> &'static Index {
 }
 
 /// Words of the bits a set of solids is kept in ([`Ground::set_along`]):
-/// room for 1 024.
-pub const SET_WORDS: usize = 16;
+/// room for as many as a map has at most (`byn::MOST`, 2 304: Staden has
+/// over 2 000, and a shot or a look on it asked them all, Arena 18).
+pub const SET_WORDS: usize = 36;
+const _: () = assert!(64 * SET_WORDS >= crate::byn::MOST);
 
 /// The most solids of a square a run sorts out the few it asks from.
 const FEW: usize = 160;

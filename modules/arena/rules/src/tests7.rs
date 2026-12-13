@@ -11,11 +11,11 @@ use crate::weapons::{gear, NONE};
 use crate::*;
 
 /// The map of the game.
-/// The maps of the game where the last one standing wins: Byn and
-/// Bruket.
+/// The maps of the game where the last one standing wins: Byn, Bruket
+/// and Staden (Arena 18).
 fn last_maps() -> Vec<(u8, &'static maps::Map)> {
     let ks: Vec<u8> = maps::for_game(mode::LAST).collect();
-    assert_eq!(ks.len(), 2);
+    assert_eq!(ks.len(), 3);
     ks.into_iter().map(|k| (k, maps::get(k))).collect()
 }
 
@@ -60,7 +60,7 @@ fn the_ways_of_byn_are_what_its_ground_says() {
         let kept = ways::of(k);
         let ground = map.ground();
         let marks = byn::free_of(map.name).unwrap().marks();
-        let at: Vec<Spot> = ways::places(&ground, marks, map.hx).collect();
+        let at: Vec<Spot> = ways::places(&ground, marks, map.hx, ways::levels(map.name)).collect();
         assert_eq!(kept.at, &at[..], "{}: the places", map.name);
         for k in 0..at.len() {
             let to: Vec<u16> = ways::ways_from(&ground, &at, k).collect();
@@ -493,9 +493,11 @@ fn room_to_wake_and_weapons_reached(k: u8, map: &maps::Map) {
     let w = ways::of(k);
     assert!(map.wake.len() >= SLOTS, "a place to wake for each");
     for (i, a) in map.wake.iter().enumerate() {
-        let b = ground.stand((a.0, a.1), 0);
+        // On the floor, or on what stands at the place's own height
+        // (Staden's height, Arena 18).
+        let b = ground.stand((a.0, a.1), a.2);
         assert!(
-            b.z <= STEP && ground.fits((a.0, a.1), b.z, STAND),
+            (b.z - a.2).abs() <= STEP && ground.fits((a.0, a.1), b.z, STAND),
             "wake {i} {a:?}"
         );
         for c in &map.wake[i + 1..] {

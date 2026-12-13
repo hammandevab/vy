@@ -99,6 +99,30 @@ pub mod look {
     }
 }
 
+/// A thing on a map that the page draws as a shape of its own, over the
+/// solids it is made of in the rules, which it does not draw: `solids`
+/// of them from the `first`th of the map's. It stands where they do,
+/// along x or along y, and a car is painted as `tint`, a look (Arena 18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Prop {
+    pub kind: u8,
+    pub first: u16,
+    pub solids: u8,
+    pub along_x: bool,
+    pub tint: u8,
+}
+
+/// The kinds of [`Prop`].
+pub mod prop {
+    pub const TREE: u8 = 0;
+    pub const CAR: u8 = 1;
+    pub const BUS: u8 = 2;
+    pub const VAN: u8 = 3;
+    pub const PLANTER: u8 = 4;
+    pub const HEDGE: u8 = 5;
+    pub const KINDS: usize = 6;
+}
+
 /// A ground and where the teams begin on it.
 #[derive(Clone, Copy, Debug)]
 pub struct Map {
@@ -140,6 +164,9 @@ pub struct Map {
     /// `crate::ways::of`: a page has no use for them.)
     pub wake: &'static [Spot],
     pub loot: &'static [Cache],
+    /// What the page draws as a shape of its own over the solids it is
+    /// made of (a tree, a car), in place of their boxes (Arena 18).
+    pub props: &'static [Prop],
 }
 
 impl Map {
@@ -1292,7 +1319,7 @@ const LAST_ONLY: u8 = 1 << crate::mode::LAST;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 10] = [
+pub const MAPS: [Map; 11] = [
     Map {
         name: "Hamnen",
         hx: 280 * T,
@@ -1317,6 +1344,7 @@ pub const MAPS: [Map; 10] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
+        props: &[],
     },
     Map {
         name: "Kvarteret",
@@ -1342,6 +1370,7 @@ pub const MAPS: [Map; 10] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
+        props: &[],
     },
     Map {
         name: "Ruinen",
@@ -1367,6 +1396,7 @@ pub const MAPS: [Map; 10] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
+        props: &[],
     },
     Map {
         name: "Bangården",
@@ -1392,6 +1422,7 @@ pub const MAPS: [Map; 10] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
+        props: &[],
     },
     Map {
         name: "Lagret",
@@ -1417,6 +1448,7 @@ pub const MAPS: [Map; 10] = [
         games: ZONES_ONLY,
         wake: &[],
         loot: &[],
+        props: &[],
     },
     Map {
         name: "Borgen",
@@ -1442,6 +1474,7 @@ pub const MAPS: [Map; 10] = [
         games: ZONES_ONLY,
         wake: &[],
         loot: &[],
+        props: &[],
     },
     Map {
         name: "Byn",
@@ -1461,6 +1494,7 @@ pub const MAPS: [Map; 10] = [
         games: LAST_ONLY,
         wake: &crate::byn::BYN_WAKE,
         loot: crate::byn::BYN.loot(),
+        props: &[],
     },
     Map {
         name: "Bruket",
@@ -1480,6 +1514,7 @@ pub const MAPS: [Map; 10] = [
         games: LAST_ONLY,
         wake: &crate::bruket::BRUKET_WAKE,
         loot: crate::bruket::BRUKET.loot(),
+        props: &[],
     },
     Map {
         name: "Kanalen",
@@ -1505,6 +1540,7 @@ pub const MAPS: [Map; 10] = [
         games: OUT_ONLY,
         wake: &[],
         loot: &[],
+        props: &[],
     },
     Map {
         name: "Varvet",
@@ -1530,6 +1566,27 @@ pub const MAPS: [Map; 10] = [
         games: ZONES_ONLY,
         wake: &[],
         loot: &[],
+        props: &[],
+    },
+    Map {
+        name: "Staden",
+        hx: crate::staden::HALF * T,
+        hy: crate::staden::HALF * T,
+        solids: crate::staden::STADEN.solids(),
+        index: &crate::staden::STADEN_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &crate::staden::STADEN_FINE,
+        spawns: [(0, 0); 5],
+        spawn_z: 0,
+        facing: 0,
+        buy: (0, 0, 0, 0),
+        spots: &[],
+        zones: [(0, 0); 2],
+        theme: 1,
+        games: LAST_ONLY,
+        wake: &crate::staden::STADEN_WAKE,
+        loot: crate::staden::STADEN.loot(),
+        props: crate::staden::STADEN.props(),
     },
 ];
 
