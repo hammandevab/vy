@@ -26,7 +26,8 @@ fn main() {
         .expect("a map of the game where the last one standing wins");
     let free = byn::free_of(&name).expect("drawn building by building");
     let ground = map.ground();
-    let at: Vec<Spot> = ways::places(&ground, free.marks(), map.hx).collect();
+    let at: Vec<Spot> =
+        ways::places(&ground, free.marks(), map.hx, ways::levels(map.name)).collect();
     let to: Vec<Vec<u16>> = (0..at.len())
         .map(|k| ways::ways_from(&ground, &at, k).collect())
         .collect();

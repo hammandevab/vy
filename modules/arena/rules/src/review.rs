@@ -3299,15 +3299,16 @@ fn review_0058_shots_on_the_index_s_edges_and_past_the_floor_cross_as_every_soli
     }
 }
 
-/// A ground of more solids than the set of a shot's solids holds (1 024)
-/// asks them all, and shots and lines of sight on it are what asking all
-/// says; its index is that of the tests.
+/// A ground of more solids than the set of a shot's solids holds (1 024
+/// when it was written, 2 304 since Arena 18) asks them all, and shots
+/// and lines of sight on it are what asking all says; its index is that
+/// of the tests.
 #[test]
 fn review_0058_a_ground_of_more_solids_than_the_set_holds_asks_them_all() {
     let mut dice = Review0058Dice(0x0058_0003);
     let (hx, hy) = (60 * M, 60 * M);
     let mut solids = Vec::new();
-    for _ in 0..1_100 {
+    for _ in 0..64 * crate::geo::SET_WORDS + 76 {
         let (x, y) = (
             dice.within(i64::from(hx)) as i32,
             dice.within(i64::from(hy)) as i32,

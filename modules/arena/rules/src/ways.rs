@@ -116,6 +116,7 @@ pub fn of(k: u8) -> &'static Ways {
     match crate::maps::get(k).name {
         "Byn" => &crate::ways_byn::BYN_WAYS,
         "Bruket" => &crate::ways_bruket::BRUKET_WAYS,
+        "Staden" => &crate::ways_staden::STADEN_WAYS,
         _ => &Ways::NONE,
     }
 }
@@ -134,8 +135,24 @@ pub fn lattice(half: i32) -> impl Iterator<Item = geo::P> {
 /// A place of the lattice where a figure stands on the floor: its feet,
 /// on whatever low thing is there; none where it does not fit.
 pub fn on_floor(ground: &Ground<'_>, p: geo::P) -> Option<Spot> {
-    let b = ground.stand(p, 0);
-    (b.z <= STEP && ground.fits(p, b.z, STAND)).then_some((p.0, p.1, b.z))
+    on_level(ground, p, 0)
+}
+
+/// The same on the ground `z` up: what a figure stands on there is
+/// within a step of it.
+pub fn on_level(ground: &Ground<'_>, p: geo::P, z: i32) -> Option<Spot> {
+    let b = ground.stand(p, z);
+    ((b.z - z).abs() <= STEP && ground.fits(p, b.z, STAND)).then_some((p.0, p.1, b.z))
+}
+
+/// The heights of the open ground of the map named `name` that the
+/// lattice of places is laid on: the floor, and on Staden its height in
+/// the north too (Arena 18).
+pub fn levels(name: &str) -> &'static [i32] {
+    match name {
+        "Staden" => &[0, crate::staden::HEIGHT * crate::byn::Z],
+        _ => &[0],
+    }
 }
 
 /// Whether a figure standing at `a` and walking straight towards `b`
@@ -175,9 +192,10 @@ pub fn places<'a>(
     ground: &'a Ground<'a>,
     marks: &'a [Spot],
     half: i32,
+    levels: &'a [i32],
 ) -> impl Iterator<Item = Spot> + 'a {
     let open = lattice(half)
-        .filter_map(move |p| on_floor(ground, p))
+        .flat_map(move |p| levels.iter().filter_map(move |&z| on_level(ground, p, z)))
         .filter(move |s| {
             marks
                 .iter()
