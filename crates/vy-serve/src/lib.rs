@@ -1204,6 +1204,8 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
 #[cfg(test)]
 mod keep_tests;
 #[cfg(test)]
+mod review_0083;
+#[cfg(test)]
 mod room_tests;
 
 #[cfg(test)]
