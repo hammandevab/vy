@@ -404,7 +404,8 @@ mod tests {
     /// import, both versions and what to write; under 1.1 it builds; a
     /// module of 1.0 imports builds under either; and a draft that
     /// declares a minor version this tool does not have fails too. The
-    /// same for each later minor version, light and glass of 1.5 the last.
+    /// same for each later minor version, the shadow in corners and relief
+    /// of 1.6 the last.
     #[test]
     fn spec_4_3_4_the_dev_build_holds_the_module_to_its_draft() {
         use vy_manifest::AbiVersion;
@@ -414,7 +415,7 @@ mod tests {
         };
         let v = |minor| AbiVersion { major: 1, minor };
         let own = AbiVersion::CURRENT;
-        assert_eq!(own, v(5), "ABI 1.5 is what this test was written for");
+        assert_eq!(own, v(6), "ABI 1.6 is what this test was written for");
         let sprite = ["dl_begin", "dl_sprite", "dl_end"];
         let plain = ["dl_begin", "dl_image", "dl_end"];
 
@@ -460,6 +461,14 @@ mod tests {
             "{why}"
         );
         assert_eq!(held_to_draft(report(&glass), v(5)), Ok(()));
+        // And how light falls of 1.6 under a draft that says 1.5.
+        let shade = ["dl_begin", "dl_shade", "dl_relief", "dl_end"];
+        let why = held_to_draft(report(&shade), v(5)).unwrap_err();
+        assert!(
+            why.starts_with("import vy::dl_shade is ABI 1.6 but the manifest declares 1.5"),
+            "{why}"
+        );
+        assert_eq!(held_to_draft(report(&shade), v(6)), Ok(()));
         // A problem the ABI check already had is not this check's.
         let mut broken = report(&plain);
         broken
@@ -469,7 +478,7 @@ mod tests {
 
         let newer = held_to_draft(report(&plain), v(own.minor + 1)).unwrap_err();
         assert!(
-            newer.contains("\"abi\": \"1.6\"") && newer.contains("this vy-dev has ABI 1.5"),
+            newer.contains("\"abi\": \"1.7\"") && newer.contains("this vy-dev has ABI 1.6"),
             "{newer}"
         );
         assert!(newer.contains("SPEC-4.3.3"), "{newer}");
