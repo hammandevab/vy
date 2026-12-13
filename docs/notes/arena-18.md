@@ -55,9 +55,37 @@ Sist kvar (en tätare stad, höjder, växter, fordon, en cykel) kommer i en egen
   köper den inte och tar inte upp den. `wire::VERSION` är 13. Fallet `granatkastare` visar den i
   handen.
 
+- **Staden** (`staden.rs`, bana 10, gren `staden`). En tredje bana för Sist kvar, 120 × 120 m,
+  byggd med `byn::Free` som Byn: radhus i rader vägg i vägg (`Free::terrace`, 6 × 9 m och två
+  våningar, en trappa i var tredje och en gång genom raden på första våningen), en höjd 3,5 m upp i
+  norr med trappa, ramper (`Free::ramp`), tunnel, nedsänkt gård och gångbro, och på höjden torg,
+  kyrka, klocktorn och fler rader. `byn::At` har en höjd (`at_z`), och vakenplatserna står på sin
+  höjd (`State::place_on`). Gränserna för en bana: 2 304 solider, 512 märken, 64 ting
+  (`byn::MOST`, `MARKS`, `PROPS`). Bottarnas vägar är utskrivna av `examples/ways.rs` med två
+  höjder (`ways::levels`).
+- **Ting** (`maps::Prop`, `props.rs`, `res/make_props.py` och `res/ting.vyp`). Stadens träd, bilar,
+  buss, skåpbil, planteringar och häckar är formade som agenterna, ur avståndsfält, och ritas över
+  soliderna de är gjorda av i reglerna, som inte ritas som lådor och inte skär bort något av det
+  som står intill (`props::hidden`, `models::Grid::of`). En bils, bussens och skåpbilens lack är en
+  egen form som färgas som karossens utseende. En häck läggs av bitar om 1,25 m. Ett ting helt
+  bakom ögat ritas inte.
+- **Billigare skuggor.** Klienten tar betalt för varje triangel i en modell som kastar skugga med
+  rutan kring den i skuggkartan (SPEC-9.3.3), och i en tät stad är det mer än hälften av bilden.
+  Varje del av ett utseende byggs nu som två modeller (`models::solids_by`): sidorna mot solen, som
+  kastar skugga, och de andra, som inte gör det; skuggan blir densamma. Där en sida vid golvets
+  kant, som inte ritas, vetter mot solen kastar alla sidor av den soliden och det som rör den, så
+  att inget ljus kommer in den vägen (`the_faces_towards_the_sun_cast_every_shadow` strålar mot
+  solen från golvet på alla banor). Gränden kostade 100 % av rasteriseringen och kostar nu 80 %;
+  de andra banornas bilder är oförändrade.
+- **Utseendets delar efter tyngd.** Ett utseende delas i upp till fem modeller efter hur trångt det
+  står kring soliderna (`Grid::crowd`), i stället för hur många de är, och kartans rutnät och
+  tyngderna byggs en gång och behålls mellan delarna. Kjolarna delas i upp till 40 delar. Ett
+  utseende som banan inte har kostar ingenting att hoppa över.
+
 ## Mått
 
-- Konformansfallen: dyraste frame 90 % av budgeten (fonsterhopp), rasteriseringen högst 66 %. En del av en agent kostar en frame mycket att läsa och ladda upp: tre delar per frame gick
+- Konformansfallen: dyraste frame 94 % av budgeten (fonsterhopp), rasteriseringen högst 80 %
+  (gränden på Staden). Stadens fall kostar högst 89 % och en frame i spel där 71–76 %. En del av en agent kostar en frame mycket att läsa och ladda upp: tre delar per frame gick
   upp till 137 %, så det är en per frame.
 - Musiken blir klar efter högst 460 frames (`review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice`):
   agenternas delar kommer före den, och därför byggs inte huvudet under hjälmen för den agent som
@@ -66,6 +94,9 @@ Sist kvar (en tätare stad, höjder, växter, fordon, en cykel) kommer i en egen
   för sidans egen räkning av vad molnen kostar går triangel för triangel. Högen är nu 24 × 12.
 
 ## Öppet
+
+- Cyklar att ta och cykla genom Staden, som ägaren föreslog: nästa steg.
+- Vapnen i handen och tingen på Byn och Bruket (deras träd och höbalar) är fortfarande lådor.
 
 - Vapnen är fortfarande lådor och stänger (`arms.rs`); butikens bild av ett vapen ritas ur samma
   delar, så att de inte kan skilja sig. Att skulptera dem kräver att butikens bild ritas ur något

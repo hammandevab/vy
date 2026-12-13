@@ -910,7 +910,7 @@ mäter det, och `rounds_of_bots_last_a_while_and_either_side_wins` håller det i
 På Lagret avgörs var femte runda av en zon; på Borgen nästan ingen, för där slår bottarna oftast ut
 varandra vid porten. Vad zonspelet blir mellan människor vet ingen än.
 
-**Sist kvar.** Spelet har två egna banor som spelas i tur, Byn och Bruket. Byn är 144 × 144
+**Sist kvar.** Spelet har tre egna banor som spelas i tur, Byn, Bruket och Staden. Byn är 144 × 144
 meter, en klar sommardag, med två vägar som korsas på ett stenlagt torg med en brunn och två
 marknadsstånd. Runt torget står hus i två våningar med en trappa inomhus, stugor, ett klocktorn
 med tre våningar och en utsiktsplats nio meter upp, en kyrka med bänkar och en läktare, en lada med
@@ -919,9 +919,16 @@ gård med stenmurar kring åkrarna, höbalar, granar och en lastbil. Bruket är 
 med solen lågt i söder: ett gammalt bruk med en hall av tegel, maskiner och en gångbro tre meter
 upp längs ena väggen, en skorsten, en järnväg tvärs över banan med vagnar att gå mellan, en
 brädgård, ett lagerhus, arbetarnas stugor i två rader, en herrgård bakom en trädgårdsmur,
-kyrkan, ladan och klocktornet. Alla tio vaknar på var sitt ställe, minst tjugo meter från
+kyrkan, ladan och klocktornet. Staden (Arena 18) är 120 × 120 meter och tät: radhus i två
+våningar vägg i vägg längs en huvudgata, med gränder bakom dem och mellan raderna, några så smala
+att man går en i taget, och på första våningen en lång gång genom varje rad. I norr ligger en höjd
+tre och en halv meter upp, med en bred trappa, två ramper, en tunnel in under den till en nedsänkt
+gård och en gångbro över huvudgatan; uppe på den ett torg med stånd och en brunn, kyrkan,
+klocktornet och fler rader. På gatorna står bilar, en buss och en skåpbil, träd, planteringar och
+häckar, formade som figurerna i stället för lådor, och en liten marknad och ett hörn med
+containrar. Alla tio vaknar på var sitt ställe, minst tjugo meter från
 varandra, med kniven, full hälsa och inga pengar; ingen butik finns och ingen bot tas över. På Byn
-ligger det något på 62 ställen när spelet börjar och på Bruket på 48, de flesta inne i husen eller
+ligger det något på 62 ställen när spelet börjar, på Bruket på 48 och på Staden på 62, de flesta inne i husen eller
 uppe i tornet: ett vapen med fullt magasin, en granat eller en väst med hjälm. Tolv av ställena på
 Byn och tio på Bruket, högt upp eller längst in, har bättre saker (oftare gevär och
 prickskyttegevär). Det tas upp som andra vapen
@@ -1126,7 +1133,8 @@ ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget moln och
 Fem visar Sist kvar på Byn: torget, tornets utsiktsplats åt två håll (det ena med blicken ner,
 den dyraste utsikten att rita, i 1366 × 768), spelaren utanför ringen och ställningen när spelaren
 är ute; ett hur spelaren duckar och hoppar in genom ett fönster. Två visar Bruket: hallen och
-skorstenen från torget, och hallen inifrån. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
+skorstenen från torget, och hallen inifrån. Fyra visar Staden: huvudgatan, torget på höjden,
+en gränd mellan två rader och tre andra tätt runt spelaren på huvudgatan. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
 framför spelaren med ställningen uppe (79 % av vad en bild får kosta), sex moln, där luften blir
 tjock i stället för att bollarna ritas (65 %), samma sex moln i 1920 × 1080, där alla ritas
 (63 %), och den dyraste utsikten genom kikarsiktet (82 %, det dyraste av fallen). En granat som går av syns inte i något fall: det sidan ritar då kommer

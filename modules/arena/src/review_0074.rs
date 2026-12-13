@@ -288,7 +288,7 @@ fn review_0074_the_grid_finds_every_solid_that_touches_another_anywhere() {
                 });
             }
         }
-        let grid = Grid::of(&all);
+        let grid = Grid::of(&all, &[]);
         for s in &all {
             grid.about(s, &mut out);
             assert!(

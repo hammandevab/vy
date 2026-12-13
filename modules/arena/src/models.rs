@@ -475,50 +475,157 @@ fn level(m: &mut Model, s: &Solid, r: Part, z: i32, up: bool, lay: Lay) {
 /// face that another solid stands against (most of each step of a
 /// stair), and not the faces that look away from the floor at its edge.
 /// What is not there is not drawn, and casts no shadow twice.
-/// A look of a map with more than [`LOOK_CHUNK`] solids of it is built in
-/// as many models as it takes, up to [`LOOK_PARTS`], its solids shared
-/// out evenly, so that no one frame builds and uploads too much (the
-/// village's walls); no map of the two teams has so many of one look.
-pub const LOOK_PARTS: usize = 2;
-pub const LOOK_CHUNK: usize = 140;
+/// A look of a map that weighs more than [`LOOK_CHUNK`] is built in as
+/// many models as it takes, up to [`LOOK_PARTS`], its weight shared out
+/// evenly, so that no one frame builds and uploads too much (the
+/// village's walls; the town's houses, Arena 18). A solid weighs one,
+/// and one more for each solid in the squares of the map's grid it
+/// reaches into ([`Grid::crowd`]): what touches it is looked for among
+/// them, and cuts its faces into pieces. No map of the two teams has so
+/// much of one look.
+pub const LOOK_PARTS: usize = 5;
+pub const LOOK_CHUNK: usize = 4500;
 
+/// What touches `s`, the `i`th of `all`, of what `grid` holds about it
+/// (which holds no prop's solids: they are not drawn as boxes, and so
+/// hide nothing).
+fn touching<'a>(
+    all: &'a [Solid],
+    grid: &Grid,
+    i: usize,
+    s: &Solid,
+    maybe: &mut alloc::vec::Vec<u16>,
+) -> alloc::vec::Vec<&'a Solid> {
+    grid.about(s, maybe);
+    maybe
+        .iter()
+        .map(|&j| (usize::from(j), &all[usize::from(j)]))
+        .filter(|&(j, t)| {
+            j != i
+                && t.x0 <= s.x1
+                && t.x1 >= s.x0
+                && t.y0 <= s.y1
+                && t.y1 >= s.y0
+                && t.z0 <= s.z1
+                && t.z1 >= s.z0
+        })
+        .map(|(_, t)| t)
+        .collect()
+}
+
+/// The weight of each solid of look `look` of `all`, in the map's
+/// order, `grid` being `all`'s.
+/// A prop's solids weigh nothing: they are drawn as its shape
+/// (`crate::props`), not here.
+pub fn look_weights(
+    all: &[Solid],
+    props: &[arena_rules::maps::Prop],
+    grid: &Grid,
+    look: u8,
+) -> alloc::vec::Vec<usize> {
+    all.iter()
+        .enumerate()
+        .filter(|(_, s)| s.look == look)
+        .map(|(i, s)| {
+            if crate::props::hidden(props, i) {
+                0
+            } else {
+                1 + grid.crowd(s)
+            }
+        })
+        .collect()
+}
+
+/// How many models a look of solids of `weights` is built in.
+pub fn look_parts(weights: &[usize]) -> usize {
+    weights
+        .iter()
+        .sum::<usize>()
+        .div_ceil(LOOK_CHUNK)
+        .clamp(1, LOOK_PARTS)
+}
+
+#[cfg(test)]
 pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> Model {
-    let mut m = Model::new();
-    let n = all.iter().filter(|s| s.look == look).count();
-    let parts = n.div_ceil(LOOK_CHUNK).clamp(1, LOOK_PARTS);
-    if n == 0 || usize::from(part) >= parts {
-        return m;
+    if !all.iter().any(|s| s.look == look) {
+        return Model::new();
     }
-    let each = n.div_ceil(parts).max(1);
-    let grid = Grid::of(all);
-    let mut rank = 0usize;
+    let grid = Grid::of(all, &[]);
+    let weights = look_weights(all, &[], &grid, look);
+    let [mut m, away] = solids_by(
+        all,
+        &[],
+        &grid,
+        &weights,
+        look,
+        part,
+        lay,
+        hx,
+        hy,
+        [0.0, 1.0, 0.0],
+    );
+    let base = m.positions.len() as u16;
+    m.positions.extend_from_slice(&away.positions);
+    m.normals.extend_from_slice(&away.normals);
+    m.uvs.extend_from_slice(&away.uvs);
+    m.colors.extend_from_slice(&away.colors);
+    m.indices.extend(away.indices.iter().map(|i| i + base));
+    m
+}
+
+/// [`solids`], with the grid of `all` and the weights of the look's
+/// solids ([`look_weights`]) at hand: the page keeps them from one part
+/// to the next. In two models: the faces that look towards `sun` (the
+/// way to it), which cast the shadows, and those that look away from it,
+/// which need not: the faces towards it shut out all the light the
+/// solids do, and the client charges each triangle of a mesh that casts
+/// the box about it in the shadow map once more (SPEC-9.3.3; the town's
+/// floors and walls, Arena 18). Where a face at the floor's edge, which
+/// is not drawn, looks towards the sun, all the faces of the solid and of
+/// what touches it cast.
+#[allow(clippy::too_many_arguments)]
+pub fn solids_by(
+    all: &[Solid],
+    props: &[arena_rules::maps::Prop],
+    grid: &Grid,
+    weights: &[usize],
+    look: u8,
+    part: u8,
+    lay: Lay,
+    hx: i32,
+    hy: i32,
+    sun: [f32; 3],
+) -> [Model; 2] {
+    let mut out = [Model::new(), Model::new()];
+    let parts = look_parts(weights);
+    if weights.is_empty() || usize::from(part) >= parts {
+        return out;
+    }
+    // A solid is in the part its weight begins in, the weight shared out
+    // evenly.
+    let each = weights.iter().sum::<usize>().div_ceil(parts).max(1);
+    let (mut rank, mut before) = (0usize, 0usize);
     let mut maybe = alloc::vec::Vec::new();
     for (i, s) in all.iter().enumerate() {
         if s.look != look {
             continue;
         }
+        let at = before;
+        before += weights[rank];
         rank += 1;
-        if (rank - 1) / each != usize::from(part) {
+        if at / each != usize::from(part) || crate::props::hidden(props, i) {
             continue;
         }
         // Only what touches the solid can hide any of it; in the order
         // of the map's list, as the faces are cut by them in turn.
         let slope = Slope::of(s);
-        grid.about(s, &mut maybe);
-        let near: alloc::vec::Vec<&Solid> = maybe
-            .iter()
-            .map(|&j| (usize::from(j), &all[usize::from(j)]))
-            .filter(|&(j, t)| {
-                j != i
-                    && t.x0 <= s.x1
-                    && t.x1 >= s.x0
-                    && t.y0 <= s.y1
-                    && t.y1 >= s.y0
-                    && t.z0 <= s.z1
-                    && t.z1 >= s.z0
-            })
-            .map(|(_, t)| t)
-            .collect();
+        let near = touching(all, grid, i, s, &mut maybe);
+        let at_edge = |axis: usize, sign: i32| at_edge(s, axis, sign, hx, hy);
+        let toward = |axis: usize, sign: i32| toward(sun, axis, sign);
+        // A solid whose face at the edge, which is not drawn, looks
+        // towards the sun is open to it there, and so is light that comes
+        // in through what touches it: all their faces cast.
+        let open = open_to(s, sun, hx, hy) || near.iter().any(|t| open_to(t, sun, hx, hy));
         for (axis, sign) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1)] {
             let plane = match (axis, sign > 0) {
                 (0, false) => s.x0,
@@ -526,9 +633,11 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
                 (_, false) => s.y0,
                 (_, true) => s.y1,
             };
-            if sign * plane >= if axis == 0 { hx } else { hy } {
+            if at_edge(axis, sign) {
                 continue;
             }
+            let toward = toward(axis, sign);
+            let m = &mut out[usize::from(!(toward || open))];
             let (a0, a1) = if axis == 0 {
                 (s.y0, s.y1)
             } else {
@@ -567,25 +676,26 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
                     Some(sl) if sl.axis == axis && sign == -sl.up => {
                         let top = r.3.min(sl.under());
                         if r.1 < top {
-                            wall(&mut m, s, axis, sign, (r.0, r.1, r.2, top), lay);
+                            wall(m, s, axis, sign, (r.0, r.1, r.2, top), lay);
                         }
                     }
                     // Its sides: up to the slope.
                     Some(sl) if sl.axis != axis && r.3 == s.z1 => {
                         let under = sl.under().max(r.1);
                         if r.1 < under {
-                            wall(&mut m, s, axis, sign, (r.0, r.1, r.2, under), lay);
+                            wall(m, s, axis, sign, (r.0, r.1, r.2, under), lay);
                         }
-                        slope_side(&mut m, s, axis, sign, r.0, r.2, under, sl, tile);
+                        slope_side(m, s, axis, sign, r.0, r.2, under, sl, tile);
                     }
                     _ => {
                         for piece in in_pieces(r) {
-                            wall(&mut m, s, axis, sign, piece, lay);
+                            wall(m, s, axis, sign, piece, lay);
                         }
                     }
                 }
             }
         }
+        let m = &mut out[usize::from(sun[1] <= 0.0)];
         let mut top = alloc::vec![(s.x0, s.y0, s.x1, s.y1)];
         for t in near.iter() {
             if t.z0 <= s.z1 && s.z1 < hides_to(s, t) {
@@ -595,7 +705,7 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
         for r in top {
             match slope {
                 Some(sl) => slope_top(
-                    &mut m,
+                    m,
                     r,
                     sl,
                     match lay {
@@ -605,12 +715,14 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
                 ),
                 None => {
                     for piece in in_pieces(r) {
-                        level(&mut m, s, piece, s.z1, true, lay);
+                        level(m, s, piece, s.z1, true, lay);
                     }
                 }
             }
         }
         if s.z0 > 0 {
+            let toward = sun[1] < 0.0;
+            let m = &mut out[usize::from(!(toward || open))];
             let mut under = alloc::vec![(s.x0, s.y0, s.x1, s.y1)];
             for t in near.iter() {
                 if t.z0 < s.z0 && s.z0 <= t.z1 {
@@ -619,12 +731,38 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
             }
             for r in under {
                 for piece in in_pieces(r) {
-                    level(&mut m, s, piece, s.z0, false, lay);
+                    level(m, s, piece, s.z0, false, lay);
                 }
             }
         }
     }
-    m
+    out
+}
+
+/// Whether the face of `s` along `axis` (0 the rules' x, 1 their y) on
+/// the side `sign` is at the edge of a floor of `2·hx` by `2·hy`: looking
+/// out of it, and not drawn.
+fn at_edge(s: &Solid, axis: usize, sign: i32, hx: i32, hy: i32) -> bool {
+    let plane = match (axis, sign > 0) {
+        (0, false) => s.x0,
+        (0, true) => s.x1,
+        (_, false) => s.y0,
+        (_, true) => s.y1,
+    };
+    sign * plane >= if axis == 0 { hx } else { hy }
+}
+
+/// Whether that face looks towards `sun`, the way to it in the page's
+/// frame: its x is the rules' x, its z their y.
+fn toward(sun: [f32; 3], axis: usize, sign: i32) -> bool {
+    sign as f32 * if axis == 0 { sun[0] } else { sun[2] } > 0.0
+}
+
+/// Whether `s` has a face at the floor's edge that looks towards `sun`.
+fn open_to(s: &Solid, sun: [f32; 3], hx: i32, hy: i32) -> bool {
+    [(0usize, -1i32), (0, 1), (1, -1), (1, 1)]
+        .into_iter()
+        .any(|(axis, sign)| at_edge(s, axis, sign, hx, hy) && toward(sun, axis, sign))
 }
 
 /// The solids of a map by the squares of a coarse grid over it that they
@@ -643,7 +781,8 @@ impl Grid {
     /// Eight metres square: a house or two.
     const CELL: i32 = 8 * M;
 
-    pub(crate) fn of(all: &[Solid]) -> Grid {
+    /// The solids of `all` but those of `props` (`crate::props`).
+    pub(crate) fn of(all: &[Solid], props: &[arena_rules::maps::Prop]) -> Grid {
         let (x0, y0, x1, y1) = all.iter().fold(
             (i32::MAX, i32::MAX, i32::MIN, i32::MIN),
             |(a, b, c, d), t| (a.min(t.x0), b.min(t.y0), c.max(t.x1), d.max(t.y1)),
@@ -658,6 +797,9 @@ impl Grid {
             cells: alloc::vec![alloc::vec::Vec::new(); w * h],
         };
         for (j, t) in all.iter().enumerate() {
+            if crate::props::hidden(props, j) {
+                continue;
+            }
             let (a, b, c, d) = grid.span(t);
             for y in c..=d {
                 for x in a..=b {
@@ -666,6 +808,16 @@ impl Grid {
             }
         }
         grid
+    }
+
+    /// How many solids the squares `s` reaches into hold, counted in
+    /// each: what looking for what touches it costs.
+    pub(crate) fn crowd(&self, s: &Solid) -> usize {
+        let (a, b, c, d) = self.span(s);
+        (c..=d)
+            .flat_map(|y| (a..=b).map(move |x| (x, y)))
+            .map(|(x, y)| self.cells[y * self.w + x].len())
+            .sum()
     }
 
     /// The columns and the rows of the squares `s` reaches into, its
@@ -731,8 +883,9 @@ const SKIRT_PIECE: f32 = 3.0;
 /// They are built in [`skirt_parts`] models, part `part` of them the
 /// solids of every such place in the map's list from `part`, so that no
 /// one frame builds and uploads too much: a frame of play has room for a
-/// model besides, and the village's skirts are many.
-pub const SKIRT_PARTS: usize = 16;
+/// model besides, and the village's skirts are many, and the town's
+/// more (Arena 18).
+pub const SKIRT_PARTS: usize = 40;
 
 /// The solids of a map in one part of its skirts, at most.
 const SKIRT_SOLIDS: usize = 48;

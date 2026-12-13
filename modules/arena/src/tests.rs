@@ -5257,6 +5257,13 @@ fn bruket() -> u8 {
         .unwrap() as u8
 }
 
+fn staden() -> u8 {
+    arena_rules::maps::MAPS
+        .iter()
+        .position(|m| m.name == "Staden")
+        .unwrap() as u8
+}
+
 /// From the start menu into a room of the last one standing on Byn, its
 /// game under way.
 fn alone_in_byn(w: f32, h: f32) -> Table {
@@ -5286,16 +5293,17 @@ fn alone_in_byn(w: f32, h: f32) -> Table {
 }
 
 /// The menu has three games, the last one standing third, with Byn its
-/// map and the only one: no map of the other games is played alone.
+/// first map: no map of the other games is played alone.
 #[test]
 fn the_menu_offers_the_last_one_standing_on_byn() {
     assert_eq!(crate::menu::GAMES, [mode::OUT, mode::ZONES, mode::LAST]);
     assert_eq!(crate::menu::choice_of(mode::LAST), 2);
-    // The village and the works, and nothing else.
-    assert_eq!(crate::menu::maps_of(2), [byn(), bruket()]);
+    // The village, the works and the town (Arena 18), and nothing else.
+    assert_eq!(crate::menu::maps_of(2), [byn(), bruket(), staden()]);
     for small in [0, 1] {
-        assert!(!crate::menu::maps_of(small).contains(&byn()));
-        assert!(!crate::menu::maps_of(small).contains(&bruket()));
+        for alone in [byn(), bruket(), staden()] {
+            assert!(!crate::menu::maps_of(small).contains(&alone));
+        }
     }
 }
 
@@ -9899,8 +9907,11 @@ fn the_page_leaves_room_for_the_music() {
 fn every_solid_that_touches_another_shares_a_square_with_it() {
     let mut maybe = Vec::new();
     for map in arena_rules::maps::MAPS.iter() {
-        let grid = crate::models::Grid::of(map.solids);
-        for s in map.solids {
+        // (But a prop's solids, which are drawn as its shape and hide
+        // nothing: they are in no square, Arena 18.)
+        let grid = crate::models::Grid::of(map.solids, map.props);
+        let hidden = |j: usize| crate::props::hidden(map.props, j);
+        for (i, s) in map.solids.iter().enumerate() {
             grid.about(s, &mut maybe);
             assert!(
                 maybe.windows(2).all(|w| w[0] < w[1]),
@@ -9914,7 +9925,7 @@ fn every_solid_that_touches_another_shares_a_square_with_it() {
                     && t.y1 >= s.y0
                     && t.z0 <= s.z1
                     && t.z1 >= s.z0;
-                if touches {
+                if touches && !hidden(i) && !hidden(j) {
                     assert!(maybe.contains(&(j as u16)), "{}: solid {j}", map.name);
                 }
             }
