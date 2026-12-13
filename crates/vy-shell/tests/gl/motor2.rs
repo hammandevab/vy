@@ -1,33 +1,19 @@
 //! Granskning 0084 (motor 2, ABI 1.6, SPEC bilaga I): the GPU path
-//! against the reference for lists harder than the builder's GL case
-//! (`spec_11_3_3_the_gpu_draws_motor_two_within_the_tolerance`, whose
-//! relief is a smooth ramp 8 cm deep and whose colour is mild): images
-//! whose height has edges like Arena's mortar and joints, Arena's own
-//! values, the strongest values the calls allow, a box at the eye like a
-//! weapon held in the hand, a floor seen far away, and a low table with
-//! the view at full and at half scale (fynd 2). Each is drawn by
-//! `Renderer::render_gl` and by `vy_render::render` and compared with
-//! SPEC-11.3.3's tolerance: at most 0.5 % of the pixels more than 16 of
-//! 255 off in some channel.
-//!
-//! An ordinary test on a hidden window: winit's event loop is made off the
-//! main thread (`with_any_thread`), so it needs X11 or Wayland. Without a
-//! GL context it passes with a line on stderr, unless `VY_GL_REQUIRED` is
-//! set: `xvfb-run -a -s "-screen 0 1600x1200x24" env VY_GL_REQUIRED=1
-//! cargo test -p vy-shell --features gl --test review_0084`. One event
-//! loop a process: the ignored test (fynd 2) runs alone, with `--ignored`.
-#![cfg(all(feature = "gl", target_os = "linux"))]
+//! against the reference for lists harder than the builder's: images whose
+//! height has edges like Arena's mortar and joints, Arena's own values, the
+//! strongest values the calls allow, a box at the eye like a weapon held in
+//! the hand, a floor seen far away, and a low table with the view at full
+//! and at half scale (fynd 2). Each is drawn by `Renderer::render_gl` and by
+//! `vy_render::render` and compared with SPEC-11.3.3's tolerance: at most
+//! 0.5 % of the pixels more than 16 of 255 off in some channel. Run by
+//! `tests/gl.rs` on its window (one event loop a process).
 
 use vy_dl::{DisplayList, Grade, Look, Mesh, Relief, Scene, Shade};
 use vy_render::{ImageCache, Model, RasterPath, Renderer, RgbaImage, TextEngine};
 use vy_shell::gl::GlContext;
-use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::window::{Window, WindowAttributes, WindowId};
 
 /// A case: what it is, its list and its images.
-type Case = (&'static str, Vec<u8>, ImageCache);
+pub(crate) type Case = (&'static str, Vec<u8>, ImageCache);
 
 /// SPEC-11.3.3's tolerance.
 const LAYER_SHARE: f64 = 0.005;
@@ -296,7 +282,7 @@ fn street(
 }
 
 /// The cases: what each is, its list and its images.
-fn cases() -> Vec<Case> {
+pub(crate) fn cases() -> Vec<Case> {
     let arena = Shade {
         ao_radius: 1.0,
         ao_strength: 1.0,
@@ -391,7 +377,7 @@ fn cases() -> Vec<Case> {
 /// and every point that is not a number is passed over. Measured with
 /// Mesa llvmpipe: 0.627 % of the pixels more than 16 off, the worst 68;
 /// at full scale 0.053 %.
-fn half_scale() -> Vec<Case> {
+pub(crate) fn half_scale() -> Vec<Case> {
     let shade = Shade {
         ao_radius: 0.5,
         ao_strength: 1.0,
@@ -405,7 +391,10 @@ fn half_scale() -> Vec<Case> {
 
 /// Each case drawn on `ctx` and by the reference: a line each, and the
 /// cases over the tolerance.
-fn run(ctx: &mut GlContext, cases: Vec<Case>) -> Result<(Vec<String>, Vec<String>), String> {
+pub(crate) fn run(
+    ctx: &mut GlContext,
+    cases: Vec<Case>,
+) -> Result<(Vec<String>, Vec<String>), String> {
     let (w, h) = (640u32, 400u32);
     let (mut lines, mut over) = (Vec::new(), Vec::new());
     for (what, list, images) in cases {
@@ -476,114 +465,4 @@ fn run(ctx: &mut GlContext, cases: Vec<Case>) -> Result<(Vec<String>, Vec<String
         lines.push(line);
     }
     Ok((lines, over))
-}
-
-enum Found {
-    NoContext(String),
-    Broke(String),
-    Ran(Vec<String>, Vec<String>),
-}
-
-struct App {
-    cases: fn() -> Vec<Case>,
-    window: Option<Window>,
-    found: Option<Found>,
-}
-
-impl ApplicationHandler for App {
-    fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.found.is_some() {
-            return;
-        }
-        let attrs = WindowAttributes::default()
-            .with_visible(false)
-            .with_inner_size(winit::dpi::PhysicalSize::new(800, 600))
-            .with_title("vy granskning 0084");
-        self.found = Some(match vy_shell::gl::open(el, attrs) {
-            Ok((window, mut ctx)) => {
-                let out = run(&mut ctx, (self.cases)());
-                drop(ctx);
-                self.window = Some(window);
-                match out {
-                    Ok((lines, over)) => Found::Ran(lines, over),
-                    Err(e) => Found::Broke(e),
-                }
-            }
-            Err(e) => Found::NoContext(format!("no GL context: {}", e.why)),
-        });
-        el.exit();
-    }
-
-    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-}
-
-/// The cases of `cases` on a hidden window: skipped without a GL context
-/// unless `VY_GL_REQUIRED` is set; the lines, and the cases over the
-/// tolerance. One event loop a process: run the tests here one at a time
-/// (the ignored one with `--ignored`, alone).
-fn on_a_window(cases: fn() -> Vec<Case>) -> Option<Vec<String>> {
-    let required = std::env::var_os("VY_GL_REQUIRED").is_some();
-    let skip = |why: String| {
-        assert!(!required, "VY_GL_REQUIRED is set and {why}");
-        eprintln!("review_0084: skipped, {why}");
-        None
-    };
-    let mut builder = EventLoop::builder();
-    winit::platform::x11::EventLoopBuilderExtX11::with_any_thread(&mut builder, true);
-    winit::platform::wayland::EventLoopBuilderExtWayland::with_any_thread(&mut builder, true);
-    let el = match builder.build() {
-        Ok(el) => el,
-        Err(e) => return skip(format!("no event loop: {e}")),
-    };
-    let mut app = App {
-        cases,
-        window: None,
-        found: None,
-    };
-    if let Err(e) = el.run_app(&mut app) {
-        return skip(format!("event loop: {e}"));
-    }
-    match app.found {
-        None => skip("the event loop never resumed".into()),
-        Some(Found::NoContext(why)) => skip(why),
-        Some(Found::Broke(why)) => panic!("{why}"),
-        Some(Found::Ran(lines, over)) => {
-            for l in &lines {
-                eprintln!("  {l}");
-            }
-            Some(over)
-        }
-    }
-}
-
-/// SPEC-11.3.3 for ABI 1.6 with images like Arena's, Arena's values, the
-/// strongest values, a box at the eye and a floor seen far away, and a
-/// table at full scale: all within the tolerance (measured with Mesa
-/// llvmpipe: at most 0.107 % of the pixels more than 16 off).
-///
-/// After the fix of fynd 2 (the pass's normal normed, SPEC-I.3.1) the
-/// view at half scale is among them: one event loop a process, so one
-/// test draws them all.
-#[test]
-fn review_0084_the_gpu_draws_harder_lists_within_the_tolerance() {
-    if let Some(over) = on_a_window(all_cases) {
-        assert!(over.is_empty(), "over the tolerance: {over:#?}");
-    }
-}
-
-/// Every case: the harder lists and the view at half scale.
-fn all_cases() -> Vec<Case> {
-    let mut all = cases();
-    all.extend(half_scale());
-    all
-}
-
-/// Fynd 2: the same street with its table, the view at half scale, is
-/// drawn by the test above with the others.
-#[test]
-fn review_0084_the_gpu_and_the_reference_part_on_a_view_at_half_scale() {
-    let names: Vec<&str> = all_cases().iter().map(|c| c.0).collect();
-    for (name, _, _) in half_scale() {
-        assert!(names.contains(&name), "{name}");
-    }
 }

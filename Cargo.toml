@@ -169,6 +169,14 @@ strip = true
 # or pastes. 127 848 bytes together, measured locally before and after
 # (docs/notes/abi-1.5.md). softbuffer stays at opt-level 3: it copies the
 # picture to the window in every frame.
+#
+# And the PNG decoder with its inflate (png, fdeflate, miniz_oxide), when
+# motor 2 (ABI 1.6) took the Linux client 6 040 bytes over the cap in CI: an
+# image is decoded once, at its first use, outside the frame budget
+# (SPEC-6.5.1), and never in a frame's drawing. 17 920 bytes together,
+# measured locally before and after (docs/notes/motor-2.md). Optimizing
+# fontdb, flate2, serde_json, gimli and object for size made the client
+# larger, not smaller, and wasmprinter is not in it at all.
 [profile.release.package]
 accesskit_atspi_common = { opt-level = "s" }
 accesskit_unix = { opt-level = "s" }
@@ -235,6 +243,9 @@ vy-proto = { opt-level = "s" }
 vy-manifest = { opt-level = "s" }
 winit = { opt-level = "s" }
 arboard = { opt-level = "s" }
+png = { opt-level = "s" }
+fdeflate = { opt-level = "s" }
+miniz_oxide = { opt-level = "s" }
 
 # tiny_http 0.12.0 med en rättning: en begäran som uppgav en orimlig Content-Length avbröt
 # processen (vendor/tiny_http/VY.md, granskning 0047 fynd 8 a).

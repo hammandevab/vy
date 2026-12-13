@@ -72,6 +72,17 @@ ligger grafikkortet 0,000 % av pixlarna mer än 16 ifrån referensen i de tre li
 - Arenas bildfärg är mildare (mättnad 1,05, kontrast 1,04, hörnen 0,2, halva värmen), och gräsets
   relief 6 mm (fynd 6).
 
+## Klientens storlek och kodens omfång (SPEC-12.3.1)
+
+- Motor 2 tog Linux-klienten 6 040 byte över taket på 25 MB i CI (64 kB mer än main). PNG-avkodaren
+  och dess inflate (`png`, `fdeflate`, `miniz_oxide`) är nu optimerade för storlek: en bild avkodas
+  en gång, vid första användningen och utanför framens budget. Det sparade 17 920 byte, mätt lokalt
+  före och efter (25 001 944 till 24 984 024). Att också optimera `fontdb`, `flate2`, `serde_json`,
+  `gimli` och `object` för storlek gjorde klienten 50 kB större, och `wasmprinter` finns inte i den.
+- `vy-shell` med `SPEC.md` och `CLAUDE.md` gick 344 tokens över 400 000. Granskarens GL-fall ligger
+  nu i `vy-shell/tests/gl/motor2.rs` och körs av `tests/gl.rs` på dess fönster, i stället för mitt
+  eget GL-prov och en egen testfil med en egen händelseloop: 2 058 tokens under taket.
+
 ## Öppet
 
 - Klientens mått för bilaga I (SPEC-9.3.3) följer inte arbetet: med `soft` 4, `sharp` 16 och
