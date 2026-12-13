@@ -121,6 +121,18 @@ pub enum Op {
         /// wrote them.
         args: [u8; 76],
     },
+    /// `dl_shade` (ABI 1.6): the 20 bytes it read (SPEC-I.2.2).
+    Shade([u8; 20]),
+    /// `dl_grade` (ABI 1.6): saturation, contrast, warmth and vignette
+    /// (SPEC-I.2.3).
+    Grade([f32; 4]),
+    /// `dl_relief` (ABI 1.6): the image and the depth (SPEC-I.2.4).
+    Relief {
+        /// The image's resource id.
+        image: i32,
+        /// How deep its height is.
+        depth: f32,
+    },
     /// `dl_sprite` (ABI 1.1).
     Sprite {
         /// Left of the destination.
@@ -808,6 +820,9 @@ impl MockHost {
             Op::Look(_) => Some(vy_abi::op::LOOK),
             Op::Light(_) => Some(vy_abi::op::LIGHT),
             Op::Glass { .. } => Some(vy_abi::op::GLASS),
+            Op::Shade(_) => Some(vy_abi::op::SHADE),
+            Op::Grade(_) => Some(vy_abi::op::GRADE),
+            Op::Relief { .. } => Some(vy_abi::op::RELIEF),
             _ => None,
         };
         matches!(layer.first(), Some(Op::Scene(_)))
@@ -882,7 +897,16 @@ impl MockHost {
     /// `dl_mesh`'s.
     pub(crate) fn dl_glass(&mut self, model: i32, b: &[u8]) -> i32 {
         use vy_abi::op;
-        let after = [op::SCENE, op::MESH, op::LOOK, op::LIGHT, op::GLASS];
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::GLASS,
+        ];
         if !self.dl_open || !self.layer_after(&after) {
             self.refuse("dl_glass", err::E_DL_STATE);
             return err::E_DL_STATE;
@@ -939,6 +963,120 @@ impl MockHost {
         args.copy_from_slice(b);
         self.op_count += 1;
         self.ops.push(Op::Glass { model, args });
+        err::OK
+    }
+
+    /// The list has a `LOOK` (SPEC-I.2.1).
+    fn has_look(&self) -> bool {
+        self.list().iter().any(|o| matches!(o, Op::Look(_)))
+    }
+
+    /// `dl_shade`, refusing in the order of SPEC-I.2.2.
+    pub(crate) fn dl_shade(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        if !self.dl_open || !self.has_look() || !self.layer_after(&[op::LOOK, op::LIGHT]) {
+            self.refuse("dl_shade", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_shade", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        let f = |i: usize| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let word =
+            |i: usize| i32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let valid = b.len() == m3::SHADE_ARG_BYTES as usize
+            && (m3::AO_RADIUS.0..=m3::AO_RADIUS.1).contains(&f(0))
+            && (0.0..=1.0).contains(&f(1))
+            && (0..=m3::MAX_SOFT).contains(&word(2))
+            && (1..=m3::MAX_SHARP).contains(&word(3))
+            && (0.0..=m3::MAX_SHAFTS).contains(&f(4));
+        if !valid {
+            self.refuse("dl_shade", err::E_ARG);
+            return err::E_ARG;
+        }
+        let mut args = [0u8; 20];
+        args.copy_from_slice(b);
+        self.op_count += 1;
+        self.ops.push(Op::Shade(args));
+        err::OK
+    }
+
+    /// `dl_grade`, refusing in the order of SPEC-I.2.3.
+    pub(crate) fn dl_grade(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        if !self.dl_open || !self.has_look() || !self.layer_after(&[op::LOOK, op::LIGHT, op::SHADE])
+        {
+            self.refuse("dl_grade", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_grade", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        let v: [f32; 4] = core::array::from_fn(|i| {
+            f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+        });
+        let valid = b.len() == m3::GRADE_ARG_BYTES as usize
+            && v.iter()
+                .zip(m3::GRADE_RANGES)
+                .all(|(x, (least, most))| (least..=most).contains(x));
+        if !valid {
+            self.refuse("dl_grade", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Grade(v));
+        err::OK
+    }
+
+    /// `dl_relief`, refusing in the order of SPEC-I.2.4.
+    pub(crate) fn dl_relief(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [op::LOOK, op::LIGHT, op::SHADE, op::GRADE, op::RELIEF];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_relief", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let reliefs: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Relief { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || reliefs.len() as u32 >= m3::MAX_RELIEFS {
+            self.refuse("dl_relief", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::RELIEF_ARG_BYTES as usize {
+            self.refuse("dl_relief", err::E_ARG);
+            return err::E_ARG;
+        }
+        let image = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let depth = f32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        if image == 0 {
+            self.refuse("dl_relief", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_relief", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let side_ok = self
+            .image_sizes
+            .get(&image)
+            .is_none_or(|&(w, h)| w == h && w.is_power_of_two() && w <= m3::MAX_IMAGE_SIDE);
+        if !side_ok
+            || reliefs.contains(&image)
+            || !(m3::RELIEF_DEPTH.0..=m3::RELIEF_DEPTH.1).contains(&depth)
+        {
+            self.refuse("dl_relief", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Relief { image, depth });
         err::OK
     }
 

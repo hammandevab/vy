@@ -1250,6 +1250,9 @@ mod tests {
                 Op::Look(l) => dl.look(l).unwrap(),
                 Op::Light(l) => dl.light(l).unwrap(),
                 Op::Glass(g) => dl.glass(g, 1, 3).unwrap(),
+                Op::Shade(sh) => dl.shade(sh).unwrap(),
+                Op::Grade(gr) => dl.grade(gr).unwrap(),
+                Op::Relief(r) => dl.relief(r).unwrap(),
             }
         }
         dl.end().unwrap();
@@ -1290,7 +1293,10 @@ mod tests {
                 | Op::Mesh(_)
                 | Op::Look(_)
                 | Op::Light(_)
-                | Op::Glass(_) => {}
+                | Op::Glass(_)
+                | Op::Shade(_)
+                | Op::Grade(_)
+                | Op::Relief(_) => {}
             },
             2 if i < n => match &mut ops[i] {
                 Op::Rect { x, y, .. }
@@ -1310,7 +1316,10 @@ mod tests {
                 | Op::Mesh(_)
                 | Op::Look(_)
                 | Op::Light(_)
-                | Op::Glass(_) => {}
+                | Op::Glass(_)
+                | Op::Shade(_)
+                | Op::Grade(_)
+                | Op::Relief(_) => {}
             },
             3 if i < n && !matches!(ops[i], Op::ClipPush { .. } | Op::ClipPop) => {
                 ops.remove(i);

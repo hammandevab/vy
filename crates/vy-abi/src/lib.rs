@@ -9,7 +9,7 @@
 pub const ABI_MAJOR: u32 = 1;
 /// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
 /// 1 was appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 5;
+pub const ABI_MINOR: u32 = 6;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -559,6 +559,45 @@ pub mod m3 {
     pub const BLOOM_LEVELS: u32 = 5;
     /// The weights of the glow's blur, over 16 (SPEC-H.3.4).
     pub const BLOOM_TAPS: [u32; 5] = [1, 4, 6, 4, 1];
+
+    /// Bytes `dl_shade` reads: `ao_radius`, `ao_strength: f32`, `soft`,
+    /// `sharp: i32`, `shafts: f32` (SPEC-I.2.2).
+    pub const SHADE_ARG_BYTES: u32 = 20;
+    /// What `dl_shade` reads at `ptr`, little-endian (SPEC-I.2.2).
+    pub const SHADE_ARG_FIELDS: &str = "ao_radius, ao_strength: f32; soft, sharp: i32; shafts: f32";
+    /// Bytes `dl_grade` reads: the four `f32` of `GRADE` (SPEC-I.2.3).
+    pub const GRADE_ARG_BYTES: u32 = 16;
+    /// Bytes `dl_relief` reads: `image: i32`, `depth: f32` (SPEC-I.2.4).
+    pub const RELIEF_ARG_BYTES: u32 = 8;
+    /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
+    pub const RELIEF_ARG_FIELDS: &str = "image: i32; depth: f32";
+    /// Least and largest `ao_radius` of a `SHADE`, in the world's units
+    /// (SPEC-I.2.2).
+    pub const AO_RADIUS: (f32, f32) = (1.0 / 1_048_576.0, 16.0);
+    /// Largest `soft` of a `SHADE` (SPEC-I.2.2): the shadow is read from
+    /// up to 9 × 9 texels (SPEC-I.3.4).
+    pub const MAX_SOFT: i32 = 4;
+    /// Largest `sharp` of a `SHADE` (SPEC-I.2.2): an image is read at up
+    /// to 16 points (SPEC-I.3.5).
+    pub const MAX_SHARP: i32 = 16;
+    /// Largest `shafts` of a `SHADE` (SPEC-I.2.2).
+    pub const MAX_SHAFTS: f32 = 4.0;
+    /// `saturation`, `contrast`, `warmth` and `vignette` of a `GRADE`:
+    /// least and largest of each (SPEC-I.2.3).
+    pub const GRADE_RANGES: [(f32, f32); 4] = [(0.0, 2.0), (0.5, 2.0), (-1.0, 1.0), (0.0, 1.0)];
+    /// Least and largest `depth` of a `RELIEF`, in the world's units
+    /// (SPEC-I.2.4).
+    pub const RELIEF_DEPTH: (f32, f32) = (1.0 / 1_048_576.0, 1.0);
+    /// Most `RELIEF` in a list (SPEC-I.2.1).
+    pub const MAX_RELIEFS: u32 = 64;
+    /// The points round a pixel that its shadow in corners is taken from
+    /// (SPEC-I.3.2).
+    pub const AO_POINTS: u32 = 16;
+    /// The order of the turns of those points over 4 × 4 pixels, by
+    /// `4 · (y mod 4) + (x mod 4)` (SPEC-I.3.2).
+    pub const AO_TURNS: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    /// Steps the sun's shafts take towards the sun (SPEC-I.3.7).
+    pub const SHAFT_STEPS: u32 = 32;
 }
 
 /// Capability ids as delivered in `KIND_CAPABILITY` events (SPEC-A.4.1,
@@ -846,6 +885,15 @@ pub mod op {
     /// model: u32; m[12]: f32; image: u16; tint[3], gloss, opacity: f32;
     /// flags: u8 (SPEC-H.2.5).
     pub const GLASS: u8 = 0x0E;
+    /// How light falls in the layer, since ABI 1.6: ao_radius,
+    /// ao_strength: f32; soft, sharp: u8; shafts: f32 (SPEC-I.2.5).
+    pub const SHADE: u8 = 0x0F;
+    /// How the picture is finished, since ABI 1.6: saturation, contrast,
+    /// warmth, vignette: f32 (SPEC-I.2.5).
+    pub const GRADE: u8 = 0x10;
+    /// An image's height in its alpha, since ABI 1.6: image: u16;
+    /// depth: f32 (SPEC-I.2.5).
+    pub const RELIEF: u8 = 0x11;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -956,6 +1004,28 @@ pub mod op {
             name: "GLASS",
             fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss, opacity: f32; flags: u8",
             bytes: "76",
+        },
+    ];
+
+    /// The opcodes ABI 1.6 adds (SPEC-I.2.5).
+    pub const ADDED_1_6: [Desc; 3] = [
+        Desc {
+            code: SHADE,
+            name: "SHADE",
+            fields: "ao_radius, ao_strength: f32; soft, sharp: u8; shafts: f32",
+            bytes: "15",
+        },
+        Desc {
+            code: GRADE,
+            name: "GRADE",
+            fields: "saturation, contrast, warmth, vignette: f32",
+            bytes: "17",
+        },
+        Desc {
+            code: RELIEF,
+            name: "RELIEF",
+            fields: "image: u16; depth: f32",
+            bytes: "7",
         },
     ];
 }
@@ -1439,6 +1509,29 @@ pub const IMPORTS_1_5: &[Sig] = &[
     },
 ];
 
+/// The imports ABI 1.6 adds, numbered on from the 45 of 1.5: imports 46
+/// to 48 (SPEC-I.2.2 to SPEC-I.2.4).
+pub const IMPORTS_1_6: &[Sig] = &[
+    Sig {
+        name: "dl_shade",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_grade",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_relief",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+];
+
 /// The limits of identity (SPEC appendix G.2).
 pub mod id {
     /// The most bytes of a server's challenge (SPEC-G.2.2).
@@ -1460,6 +1553,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .chain(IMPORTS_1_3.iter().map(|s| (s, 3)))
         .chain(IMPORTS_1_4.iter().map(|s| (s, 4)))
         .chain(IMPORTS_1_5.iter().map(|s| (s, 5)))
+        .chain(IMPORTS_1_6.iter().map(|s| (s, 6)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -2347,16 +2441,15 @@ mod tests {
         assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
     }
 
-    /// SPEC-H.1.1: ABI 1.5 answers 105 and minor 5, and only appends: the
-    /// 42 imports of 1.0 to 1.4 keep their numbers, minor versions and
-    /// signatures, and 1.5 adds imports 43 to 45 and the opcodes 0x0C to
-    /// 0x0E, which no earlier version has and none reserves; no event kind
-    /// or capability is added.
+    /// SPEC-H.1.1: ABI 1.5 only appends: the 42 imports of 1.0 to 1.4 keep
+    /// their numbers, minor versions and signatures, and 1.5 adds imports
+    /// 43 to 45 and the opcodes 0x0C to 0x0E, which no earlier version has
+    /// and none reserves; no event kind or capability is added. That a 1.6
+    /// client answers 106 is `spec_i_1_1_abi_1_6_only_adds`.
     #[test]
     fn spec_h_1_1_abi_1_5_only_adds() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 5, 105));
-        assert_eq!(imports().count(), 45);
-        for (i, (sig, minor)) in imports().enumerate() {
+        assert_eq!(IMPORTS_1_5.len(), 3);
+        for (i, (sig, minor)) in imports().take(45).enumerate() {
             let want = match i {
                 0..=31 => (IMPORTS[i], 0),
                 32..=36 => (IMPORTS_1_1[i - 32], 1),
@@ -2406,6 +2499,7 @@ mod tests {
     fn spec_h_2_2_light_and_glass_signatures() {
         let got: std::vec::Vec<_> = imports()
             .skip(42)
+            .take(3)
             .map(|(s, m)| (s.name, s.params, s.result, s.args, m))
             .collect();
         assert_eq!(
@@ -2442,6 +2536,105 @@ mod tests {
         assert_eq!((m3::MAX_BLOOM_FROM, m3::MAX_HAZE), (64.0, 4.0));
         assert_eq!(m3::BLOOM_LEVELS, 5);
         assert_eq!(m3::BLOOM_TAPS.iter().sum::<u32>(), 16);
+    }
+
+    /// SPEC-I.1.1: ABI 1.6 answers 106 and minor 6, and only appends: the
+    /// 45 imports of 1.0 to 1.5 keep their numbers, minor versions and
+    /// signatures, and 1.6 adds imports 46 to 48 and the opcodes 0x0F to
+    /// 0x11, which no earlier version has and none reserves; no event kind
+    /// or capability is added.
+    #[test]
+    fn spec_i_1_1_abi_1_6_only_adds() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 6, 106));
+        assert_eq!(imports().count(), 48);
+        for (i, (sig, minor)) in imports().enumerate() {
+            let want = match i {
+                0..=31 => (IMPORTS[i], 0),
+                32..=36 => (IMPORTS_1_1[i - 32], 1),
+                37 => (IMPORTS_1_2[0], 2),
+                38..=40 => (IMPORTS_1_3[i - 38], 3),
+                41 => (IMPORTS_1_4[0], 4),
+                42..=44 => (IMPORTS_1_5[i - 42], 5),
+                _ => (IMPORTS_1_6[i - 45], 6),
+            };
+            assert_eq!((*sig, minor), want, "import {}", i + 1);
+            assert_eq!(import_since(sig.name), Some(minor));
+        }
+        for (i, (a, _)) in imports().enumerate() {
+            assert!(
+                imports().skip(i + 1).all(|(b, _)| a.name != b.name),
+                "{} twice",
+                a.name
+            );
+        }
+        let earlier: std::vec::Vec<u8> = op::ALL
+            .iter()
+            .chain(&op::ADDED_1_1)
+            .chain(&op::ADDED_1_5)
+            .map(|o| o.code)
+            .chain(op::RESERVED)
+            .chain([op::END])
+            .collect();
+        assert_eq!(
+            op::ADDED_1_6.map(|o| (o.code, o.name, o.bytes)),
+            [
+                (0x0F, "SHADE", "15"),
+                (0x10, "GRADE", "17"),
+                (0x11, "RELIEF", "7")
+            ]
+        );
+        for o in op::ADDED_1_6 {
+            assert!(!earlier.contains(&o.code), "{:#04x}", o.code);
+        }
+        assert_eq!(event::ALL.len(), 14);
+        assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
+    }
+
+    /// SPEC-I.2.2 to SPEC-I.2.5: `dl_shade`, `dl_grade` and `dl_relief`
+    /// are imports 46 to 48 with the signatures of the table; what they
+    /// read is 20, 16 and 8 bytes, the opcodes' fields after the opcode
+    /// (with `soft`, `sharp` and `image` as `i32`), and the limits are the
+    /// appendix's.
+    #[test]
+    fn spec_i_2_2_shade_grade_and_relief_signatures() {
+        let got: std::vec::Vec<_> = imports()
+            .skip(45)
+            .map(|(s, m)| (s.name, s.params, s.result, s.args, m))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("dl_shade", &[I32][..], Some(I32), "ptr: i32", 6),
+                ("dl_grade", &[I32][..], Some(I32), "ptr: i32", 6),
+                ("dl_relief", &[I32][..], Some(I32), "ptr: i32", 6),
+            ]
+        );
+        assert_eq!(
+            (
+                m3::SHADE_ARG_BYTES,
+                m3::GRADE_ARG_BYTES,
+                m3::RELIEF_ARG_BYTES
+            ),
+            (20, 16, 8)
+        );
+        // The opcode is one byte; `soft` and `sharp` three bytes fewer each
+        // than the call's `i32`s, and `image` two.
+        assert_eq!(1 + m3::SHADE_ARG_BYTES - 3 - 3, 15);
+        assert_eq!(1 + m3::GRADE_ARG_BYTES, 17);
+        assert_eq!(1 + m3::RELIEF_ARG_BYTES - 2, 7);
+        assert_eq!(m3::AO_RADIUS, (1.0 / 1_048_576.0, 16.0));
+        assert_eq!((m3::MAX_SOFT, m3::MAX_SHARP, m3::MAX_SHAFTS), (4, 16, 4.0));
+        assert_eq!(
+            m3::GRADE_RANGES,
+            [(0.0, 2.0), (0.5, 2.0), (-1.0, 1.0), (0.0, 1.0)]
+        );
+        assert_eq!(m3::RELIEF_DEPTH, (1.0 / 1_048_576.0, 1.0));
+        assert_eq!(m3::MAX_RELIEFS, 64);
+        assert_eq!(m3::AO_POINTS, 16);
+        let mut turns = m3::AO_TURNS;
+        turns.sort_unstable();
+        assert_eq!(turns, core::array::from_fn(|i| i as u8));
+        assert_eq!(m3::SHAFT_STEPS, 32);
     }
 
     /// SPEC-G.2.1, SPEC-8.2.5: `identity` is capability 7, new in 1.4, and

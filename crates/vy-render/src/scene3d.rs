@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use vy_abi::m3;
-use vy_dl::{Light, Look, Mesh, Op, Scene};
+use vy_dl::{Grade, Light, Look, Mesh, Op, Relief, Scene, Shade};
 
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
@@ -59,23 +59,42 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Mesh(_) => Some(0),
         Op::Look(_) => Some(1),
         Op::Light(_) => Some(2),
-        Op::Glass(_) => Some(3),
+        Op::Shade(_) => Some(3),
+        Op::Grade(_) => Some(4),
+        Op::Relief(_) => Some(5),
+        Op::Glass(_) => Some(6),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
     let part = &ops[1..1 + count];
-    let in_order = part
-        .windows(2)
-        .all(|w| stage(&w[0]) <= stage(&w[1]) && !matches!(w, [Op::Look(_), Op::Look(_)]));
+    // One LOOK, SHADE and GRADE at most: two of a kind in a row are out of
+    // order (SPEC-H.2.1, SPEC-I.2.1).
+    let in_order = part.windows(2).all(|w| {
+        stage(&w[0]) <= stage(&w[1])
+            && !matches!(
+                w,
+                [Op::Look(_), Op::Look(_)]
+                    | [Op::Shade(_), Op::Shade(_)]
+                    | [Op::Grade(_), Op::Grade(_)]
+            )
+    });
     let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
+    let (mut shade, mut grade, mut reliefs) = (None, None, Vec::<Relief>::new());
     for op in part {
         match op {
             Op::Mesh(_) | Op::Glass(_) => models += 1,
             Op::Look(l) => look = Some(*l),
             Op::Light(l) => lights.push(*l),
+            Op::Shade(sh) => shade = Some(*sh),
+            Op::Grade(g) => grade = Some(*g),
+            Op::Relief(r) => reliefs.push(*r),
             _ => {}
         }
     }
+    let twice = reliefs
+        .iter()
+        .enumerate()
+        .any(|(i, a)| reliefs[i + 1..].iter().any(|b| a.image == b.image));
     if !in_order
         || ops[1 + count..]
             .iter()
@@ -84,9 +103,27 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         || lights.len() > m3::MAX_LIGHTS as usize
         || look.is_some_and(|l: Look| !l.values_valid())
         || lights.iter().any(|l| !l.values_valid())
+        // SPEC-I.2.1, SPEC-I.2.6: SHADE, GRADE and RELIEF need a LOOK, at
+        // most 64 RELIEF and one an image, and values in range.
+        || (look.is_none() && (shade.is_some() || grade.is_some() || !reliefs.is_empty()))
+        || reliefs.len() > m3::MAX_RELIEFS as usize
+        || twice
+        || shade.is_some_and(|sh: Shade| !sh.values_valid())
+        || grade.is_some_and(|g: Grade| !g.values_valid())
     {
         return None;
     }
+    // A RELIEF whose image is not there, or not square with a side a
+    // power of two of at most 1024, or whose depth is out of range, does
+    // not hold: its image's MESH are drawn without (SPEC-I.2.6).
+    reliefs.retain(|r| {
+        r.values_valid()
+            && images.get(r.image).is_ok_and(|img| {
+                img.width == img.height
+                    && img.width.is_power_of_two()
+                    && img.width <= m3::MAX_IMAGE_SIDE
+            })
+    });
     let mut meshes = Vec::with_capacity(models);
     let (mut triangles, mut vertices) = (0u64, 0u64);
     for (at, op) in ops.iter().enumerate().take(count + 1).skip(1) {
@@ -152,6 +189,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         images,
         look,
         lights,
+        shade,
+        grade,
+        reliefs,
     })
 }
 
@@ -166,6 +206,32 @@ pub struct Layer<'a> {
     pub(crate) look: Option<Look>,
     /// Its point lights (SPEC-H.3.1).
     pub(crate) lights: Vec<Light>,
+    /// How light falls, in ABI 1.6 (SPEC-I.3.1 to SPEC-I.3.7).
+    pub(crate) shade: Option<Shade>,
+    /// How the picture is finished (SPEC-I.3.8).
+    pub(crate) grade: Option<Grade>,
+    /// The images with a height in their alpha that hold (SPEC-I.2.6,
+    /// SPEC-I.3.6).
+    pub(crate) reliefs: Vec<Relief>,
+}
+
+impl Layer<'_> {
+    /// The depth of the relief of image `image`, if it has one that holds
+    /// (SPEC-I.3.6).
+    pub(crate) fn relief_of(&self, image: u16) -> Option<f32> {
+        if image == 0 {
+            return None;
+        }
+        self.reliefs
+            .iter()
+            .find(|r| r.image == image)
+            .map(|r| r.depth)
+    }
+
+    /// The pass before the layer is drawn (SPEC-I.3.1).
+    pub(crate) fn needs_depths(&self) -> bool {
+        self.shade.is_some_and(|sh| sh.needs_depths())
+    }
 }
 
 /// How a `GLASS` is laid over what is behind it (SPEC-H.3.2).
