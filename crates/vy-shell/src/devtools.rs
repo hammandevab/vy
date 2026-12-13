@@ -254,8 +254,8 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 name: "GRADE",
                 bytes: vy_dl::GRADE_BYTES,
                 detail: format!(
-                    "mättnad {:.2} kontrast {:.2} värme {:.2} hörn {:.2}",
-                    gr.saturation, gr.contrast, gr.warmth, gr.vignette
+                    "mättnad {:.2} kontrast {:.2} värme {:.2} hörn {:.2} skärpa {:.2}",
+                    gr.saturation, gr.contrast, gr.warmth, gr.vignette, gr.sharpen
                 ),
                 rect: None,
             },

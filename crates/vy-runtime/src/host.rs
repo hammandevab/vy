@@ -1684,6 +1684,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         contrast: f(1),
                         warmth: f(2),
                         vignette: f(3),
+                        sharpen: f(4),
                     };
                     if !grade.values_valid() {
                         return Err(Fault::Code(err::E_ARG));
