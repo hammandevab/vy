@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 use arena_rules::maps::{self, look, MAPS, ZONE_R};
 use arena_rules::wire::flag;
 use arena_rules::{mode, nade, weapons, Phase, SLOTS};
-use vy_sdk::m3::{self, Glass, Light, Look, Mesh, Model, ModelId, Scene};
+use vy_sdk::m3::{self, Glass, Grade, Light, Look, Mesh, Model, ModelId, Relief, Scene, Shade};
 use vy_sdk::prelude::*;
 
 const TAU: f32 = core::f32::consts::TAU;
@@ -139,6 +139,64 @@ fn look_of(theme: u8) -> Look {
         haze,
     }
 }
+
+/// How light falls on a map in ABI 1.6 (SPEC-I.3.1 to SPEC-I.3.7): dark
+/// corners and contact shadows half a metre round, soft shadows, the
+/// ground sharp to the horizon, and shafts where the sun is low.
+fn shade_of(theme: u8) -> Shade {
+    let shafts = match theme {
+        3 | 5 | 7 => 0.7,
+        4 => 0.0,
+        _ => 0.4,
+    };
+    Shade {
+        ao_radius: 1.0,
+        ao_strength: 1.0,
+        soft: 2,
+        sharp: 8,
+        shafts,
+    }
+}
+
+/// How a map's picture is finished (SPEC-I.3.8): a little more colour and
+/// contrast, darker corners, warmer in the evening and colder on the grey
+/// day.
+fn grade_of(theme: u8) -> Grade {
+    let warmth = match theme {
+        3 | 5 => 0.35,
+        7 | 1 => 0.2,
+        4 => -0.25,
+        _ => 0.05,
+    };
+    Grade {
+        saturation: 1.1,
+        contrast: 1.08,
+        warmth,
+        vignette: 0.22,
+        sharpen: 0.35,
+    }
+}
+
+/// The images with a height in their alpha, and how deep it is in metres
+/// (SPEC-I.3.6): mortar, joints, a stone's round, planks and corrugation.
+pub(crate) const RELIEFS: [(u16, f32); 16] = [
+    (image::ASPHALT, 0.012),
+    (image::CONCRETE, 0.02),
+    (image::GRASS, 0.02),
+    (image::HOUSE_PLASTER, 0.03),
+    (image::HOUSE_BRICK, 0.03),
+    (image::COBBLE, 0.06),
+    (image::SAND, 0.015),
+    (image::BRICK, 0.03),
+    (image::CRATE, 0.025),
+    (image::CONTAINER, 0.04),
+    (image::SANDSTONE, 0.03),
+    (image::PLASTER, 0.008),
+    (image::ROOF, 0.05),
+    (image::WOOD, 0.01),
+    (image::PAVING, 0.025),
+    (image::ROCK, 0.1),
+];
 
 fn weather(theme: u8) -> Weather {
     match theme {
@@ -578,9 +636,11 @@ impl Three {
         self.after.borrow_mut().glass.push((away(eye, at), id, g));
     }
 
-    /// After the meshes: the layer in linear light (`look`), the lights
-    /// and the glass gathered while they were drawn (SPEC-H.2.1).
-    fn finish(&self, f: &mut Frame, look: &Look) -> Result<(), VyError> {
+    /// After the meshes: the layer in linear light (`look`), the lights,
+    /// how light falls and the picture is finished on map `theme`, the
+    /// images' relief (SPEC-I.2.1), and the glass gathered while they were
+    /// drawn (SPEC-H.2.1).
+    fn finish(&self, f: &mut Frame, look: &Look, theme: u8) -> Result<(), VyError> {
         let mut after = self.after.borrow_mut();
         let (after_budget, after_world) = (after.light_budget, after.world);
         let After {
@@ -592,6 +652,14 @@ impl Three {
         f.look(look)?;
         for l in chosen(lights, view.as_ref(), after_budget, after_world) {
             f.light(&l)?;
+        }
+        f.shade(&shade_of(theme))?;
+        f.grade(&grade_of(theme))?;
+        for (image, depth) in RELIEFS {
+            f.relief(&Relief {
+                image: ResourceId(image),
+                depth,
+            })?;
         }
         glass.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, id, g) in glass.iter() {
@@ -1455,7 +1523,7 @@ impl Three {
         // Then, after every mesh: the picture in linear light, with its
         // glow, the lights of fire and shots, and what is see-through
         // or shines (ABI 1.5).
-        self.finish(f, &look_of(map.theme))
+        self.finish(f, &look_of(map.theme), map.theme)
     }
 
     /// The id of weapon `id`'s model (the knife's of make `make`), once
