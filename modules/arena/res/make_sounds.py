@@ -287,7 +287,7 @@ NEAR = ir(0.5, 0.2, [], seed=2, bright=6000.0)
 # heavy weapon's fills more of it, and longer.
 CLOSE = ir(0.45, 0.16, [], seed=4, bright=7000.0)
 CLOSE_BIG = ir(0.9, 0.34, [], seed=6, bright=5000.0)
-BIG = ("heavy", "shotgun", "sniper", "revolver", "hunter")
+BIG = ("heavy", "shotgun", "sniper", "revolver", "hunter", "launcher")
 # What a shot far off comes with: the air between, and no more.
 AWAY = ir(0.7, 0.45, [], seed=5, bright=1600.0)
 FAR = ir(2.6, 1.6, [(0.09, 0.4), (0.21, 0.35), (0.38, 0.3), (0.55, 0.2)], seed=3, bright=1800.0)
@@ -372,6 +372,12 @@ GUNS = {
     "hunter": Gun(crack=0.8, punch=0.0055, grit=0.75, boom=0.9, boom_f=100.0,
                   blast_t60=0.12, boom_t60=0.22, mech=[(0.008, 0.1, 1500.0)],
                   drive=3.3, wet=0.6, roll=0.5, seconds=1.55),
+    # The grenade launcher (Arena 18): no crack, a deep hollow thump as
+    # the round leaves the short fat barrel, and the drum turning.
+    "launcher": Gun(crack=0.0, punch=0.008, blast=0.55, grit=0.35, lo=60.0, hi=2400.0,
+                    blast_t60=0.05, boom=1.0, boom_f=62.0, boom_t60=0.14,
+                    mech=[(0.012, 0.3, 900.0), (0.09, 0.25, 1300.0)],
+                    drive=2.0, wet=0.4, roll=0.2, seconds=1.0),
 }
 
 
@@ -972,7 +978,8 @@ def cue_sound(name, take):
 # The sounds in the page's order (sound::cue in src/sound.rs), with their
 # takes.
 
-WEAPONS = ["knife", "pistol", "heavy", "smg", "shotgun", "carbine", "sniper", "revolver", "auto", "lmg", "hunter"]
+WEAPONS = ["knife", "pistol", "heavy", "smg", "shotgun", "carbine", "sniper", "revolver", "auto", "lmg", "hunter",
+           "launcher"]
 # Shots heard from far off, by kind: light weapons, rifles, heavy ones.
 FAR_OF = ["pistol", "carbine", "sniper"]
 MECH = ["mag_out", "mag_in", "bolt", "pistol_out", "pistol_in", "slide", "shell", "pump",
@@ -1082,7 +1089,7 @@ def demo(made, path):
             salvo(w, 4, g)
             rest(1.2)
         else:
-            gap = {"shotgun": 0.9, "sniper": 1.5, "hunter": 1.3, "revolver": 0.45}.get(w, 0.32)
+            gap = {"shotgun": 0.9, "sniper": 1.5, "hunter": 1.3, "revolver": 0.45, "launcher": 0.8}.get(w, 0.32)
             for i in range(3):
                 salvo(w, 1, gap, i)
                 if w == "shotgun":
@@ -1096,6 +1103,8 @@ def demo(made, path):
             "pistol": [(0.25, "pistol_out"), (1.2, "pistol_in"), (1.85, "slide")],
             "heavy": [(0.25, "pistol_out"), (1.2, "pistol_in"), (1.85, "slide")],
             "revolver": [(0.2, "cyl_open"), (1.0, "shell"), (1.95, "cyl_close")],
+            "launcher": [(0.3, "cyl_open"), (1.0, "shell"), (1.5, "shell"), (2.0, "shell"), (2.5, "shell"),
+                         (3.0, "cyl_close")],
             "shotgun": [(0.35, "shell"), (0.75, "shell"), (1.15, "shell"), (1.55, "shell"), (2.1, "pump")],
             "sniper": [(0.35, "bolt_open"), (1.1, "mag_out"), (2.1, "mag_in"), (3.0, "bolt_close")],
             "hunter": [(0.3, "bolt_open"), (0.9, "mag_out"), (1.7, "mag_in"), (2.45, "bolt_close")],

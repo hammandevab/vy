@@ -793,9 +793,13 @@ ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och 
 (SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
 
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
-tunga pistolen), tunga (hagelgeväret, k-pisten och den lätta kulsprutan med hundra skott i
-magasinet), gevär (jaktgeväret med kikare, karbinen, automatkarbinen och prickskyttegeväret),
-skydd, granater och knivar. En siffra väljer grupp och en till köper ur den (0 går tillbaka), och
+tunga pistolen), tunga (hagelgeväret, k-pisten, den lätta kulsprutan med hundra skott i
+magasinet och granatkastaren), gevär (jaktgeväret med kikare, karbinen, automatkarbinen och
+prickskyttegeväret), skydd, granater och knivar. Granatkastaren (3 200, Arena 18) har en trumma
+med fyra granater och åtta i reserv. Dess granat flyger från mynningen i drygt 30 meter i sekunden
+och faller som en kastad. Den smäller där den först träffar något, golv, vägg eller figur, med upp
+till 115 i skada inom fem meter, men passerar den som sköt under sina första 0,15 sekunder.
+Bottarna köper den inte. En siffra väljer grupp och en till köper ur den (0 går tillbaka), och
 ett klick köper det pekaren står på. Det pekaren står på visas som vapnets egen 3D-modell, som
 vrider sig sakta på ett kort i butiken (`three::Showcase`, Arena 14), med skada, magasin, takt och
 fart; innan banan är byggd, och i rök, en bländning eller ett sken, är bilden platt, ritad ur samma
