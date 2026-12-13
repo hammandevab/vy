@@ -7,7 +7,7 @@
 //! laid on it in metres of the world, so that the bricks of a long wall
 //! are as big as those of a short one.
 
-use crate::math::{add, cos, cross, dot, scale, sin, sub, unit, V3};
+use crate::math::{cos, cross, dot, scale, sin, sub, unit, V3};
 use arena_rules::geo::{Solid, M};
 use vy_sdk::m3::Model;
 
@@ -1581,107 +1581,6 @@ fn loft(m: &mut Model, rings: &[Ring], sides: usize, axis: usize) {
     }
 }
 
-/// A smooth tube through `path`, each point with its radius and colour:
-/// a finger, a thumb. Its rounds stand across the path, each turned from
-/// the one before as little as the path lets it, so that the skin does not
-/// twist; past the last point it closes in a rounded tip, and before the
-/// first in a flat end.
-fn tube(m: &mut Model, path: &[(V3, f32, Rgb)], sides: usize) {
-    let n = path.len();
-    if n < 2 {
-        return;
-    }
-    let along = |j: usize| -> V3 {
-        let a = path[j.saturating_sub(1)].0;
-        let b = path[(j + 1).min(n - 1)].0;
-        unit(sub(b, a), [0.0, -1.0, 0.0])
-    };
-    // The rounds: the path's own, then three closing the tip as a half
-    // ball, each with how far its skin leans forward.
-    let last = path[n - 1];
-    let end = along(n - 1);
-    let mut rounds: alloc::vec::Vec<(V3, V3, f32, Rgb, f32)> = path
-        .iter()
-        .enumerate()
-        .map(|(j, p)| (p.0, along(j), p.1, p.2, 0.0))
-        .collect();
-    for lean in [0.45f32, 0.78, 0.96] {
-        rounds.push((
-            add(last.0, scale(end, last.1 * lean)),
-            end,
-            last.1 * libm::sqrtf(1.0 - lean * lean),
-            last.2,
-            lean,
-        ));
-    }
-    let base = m.vertices() as u16;
-    // Across the first round: any way not along it.
-    let t0 = rounds[0].1;
-    let pick = if t0[0].abs() < 0.9 {
-        [1.0, 0.0, 0.0]
-    } else {
-        [0.0, 1.0, 0.0]
-    };
-    let mut side = unit(cross(t0, pick), [0.0, 0.0, 1.0]);
-    let mut centres = alloc::vec::Vec::with_capacity(rounds.len());
-    for (c, t, r, col, lean) in &rounds {
-        // The way across, carried on from the round before.
-        side = unit(sub(side, scale(*t, dot(side, *t))), side);
-        let other = cross(*t, side);
-        let flat = libm::sqrtf(1.0 - lean * lean);
-        for i in 0..sides {
-            let a = i as f32 / sides as f32 * TAU;
-            let out = add(scale(side, cos(a)), scale(other, sin(a)));
-            corner(
-                m,
-                add(*c, scale(out, *r)),
-                add(scale(out, flat), scale(*t, *lean)),
-                [i as f32 / sides as f32, 0.0],
-                *col,
-            );
-        }
-        centres.push(*c);
-    }
-    let w = sides;
-    for j in 0..rounds.len() - 1 {
-        for i in 0..sides {
-            let k = [
-                j * w + i,
-                j * w + (i + 1) % w,
-                (j + 1) * w + i,
-                (j + 1) * w + (i + 1) % w,
-            ];
-            let pts = k.map(|v| m.positions[usize::from(base) + v]);
-            let idx = k.map(|v| base + v as u16);
-            let mid = scale(add(centres[j], centres[j + 1]), 0.5);
-            let quad = scale(add(pts[0], pts[3]), 0.5);
-            let out = sub(quad, mid);
-            tri_out(m, [idx[0], idx[1], idx[2]], [pts[0], pts[1], pts[2]], out);
-            tri_out(m, [idx[2], idx[1], idx[3]], [pts[2], pts[1], pts[3]], out);
-        }
-    }
-    // The tip's last round closed to a point, and the flat first end.
-    let tip = add(last.0, scale(end, last.1));
-    let at = corner(m, tip, end, [0.5, 1.0], last.2);
-    let k = rounds.len() - 1;
-    for i in 0..sides {
-        let (a, b) = (
-            base + (k * w + i) as u16,
-            base + (k * w + (i + 1) % w) as u16,
-        );
-        let (pa, pb) = (m.positions[usize::from(a)], m.positions[usize::from(b)]);
-        tri_out(m, [a, b, at], [pa, pb, tip], end);
-    }
-    let first = rounds[0];
-    let back = scale(first.1, -1.0);
-    let at = corner(m, first.0, back, [0.5, 0.0], first.3);
-    for i in 0..sides {
-        let (a, b) = (base + i as u16, base + ((i + 1) % w) as u16);
-        let (pa, pb) = (m.positions[usize::from(a)], m.positions[usize::from(b)]);
-        tri_out(m, [a, b, at], [pa, pb, first.0], back);
-    }
-}
-
 /// A round bar along z from `z0` to `z1`, `r` thick, about (`x`, `y`).
 fn bar(m: &mut Model, x: f32, y: f32, z0: f32, z1: f32, r: f32, c: Rgb) {
     let at = |z: f32, r: f32| Ring {
@@ -1725,9 +1624,12 @@ pub mod part {
     pub const BOOT: usize = 9;
     /// The hand under a long gun's fore-end in the first person: as
     /// `HAND`, its thumb along the near side of what it holds and its
-    /// first finger round it with the others (`super::hand`).
+    /// first finger round it with the others.
     pub const HAND_ON_FORE: usize = 10;
-    pub const PARTS: usize = 11;
+    /// The head under a helmet: as `HEAD` with what the agent wears on
+    /// it taken off.
+    pub const HEAD_BARE: usize = 11;
+    pub const PARTS: usize = 12;
 }
 
 /// The middle of the hole of a closed hand, in its frame (y and z, at
@@ -1744,7 +1646,11 @@ pub const GRIP_SLANT: f32 = 0.3;
 /// A finger of the hand (`part::HAND`): where its knuckle is (x and y),
 /// how long its three bones are from the knuckle out, how thick it is,
 /// and how far it bends at each of its three joints, in degrees towards
-/// the palm (+z), each on from the one before.
+/// the palm (+z), each on from the one before. The sculpted hand
+/// (`res/make_figures.py`) bends its fingers so, and the weapons are put
+/// in it by `FIST` and `GRIP_SLANT`; a test holds the hand to these
+/// (`the_sculpted_hand_closes_where_its_fingers_bend`).
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub struct Finger {
     pub x: f32,
@@ -1756,6 +1662,7 @@ pub struct Finger {
 
 /// The hand's fingers, the first to the little: the first lies along
 /// the trigger, the others round a grip as deep as a pistol's (`FIST`).
+#[cfg(test)]
 pub const FINGERS: [Finger; 4] = [
     Finger {
         x: -0.027,
@@ -1789,8 +1696,10 @@ pub const FINGERS: [Finger; 4] = [
 
 /// How the first finger bends when it goes round what is held with the
 /// others (`part::HAND_ON_FORE`).
+#[cfg(test)]
 pub const ROUND_FIRST: [f32; 3] = [60.0, 84.0, 30.0];
 
+#[cfg(test)]
 impl Finger {
     /// The joints of the finger, from the knuckle to the tip's end.
     pub fn joints(&self) -> [V3; 4] {
@@ -1799,784 +1708,17 @@ impl Finger {
         let mut a = 0.0f32;
         for k in 0..3 {
             a += self.bends[k] / 360.0 * TAU;
-            p = add(p, scale([0.0, -cos(a), sin(a)], self.bones[k]));
+            p = crate::math::add(p, scale([0.0, -cos(a), sin(a)], self.bones[k]));
             out[k + 1] = p;
         }
         out
     }
-
-    /// The finger as a tube (`tube`): from inside the palm through its
-    /// knuckle and its joints to its tip, which rounds off within the
-    /// last bone; the joints `dark`.
-    fn path(&self, c: Rgb, dark: Rgb) -> alloc::vec::Vec<(V3, f32, Rgb)> {
-        let j = self.joints();
-        let r = self.r;
-        let mut path = alloc::vec![
-            (add(j[0], [0.0, 0.018, -0.002]), r * 1.25, c),
-            (j[0], r * 1.15, dark),
-        ];
-        for k in 0..3 {
-            let thin = 1.0 - 0.06 * k as f32;
-            path.push((scale(add(j[k], j[k + 1]), 0.5), r * thin, c));
-            if k < 2 {
-                path.push((j[k + 1], r * (thin - 0.03), dark));
-            }
-        }
-        // The tip's middle, its radius back from the end.
-        let end = unit(sub(j[3], j[2]), [0.0, -1.0, 0.0]);
-        path.push((sub(j[3], scale(end, r * 0.85)), r * 0.86, c));
-        path
-    }
 }
 
-const SKIN: Rgb = [206, 160, 126];
-const SKIN_DARK: Rgb = [178, 130, 100];
-const LIP: Rgb = [156, 96, 84];
-const EYE_WHITE: Rgb = [222, 216, 208];
-const HAIR: Rgb = [54, 40, 32];
-const SOLE: Rgb = [24, 22, 20];
-const METAL: Rgb = [150, 152, 156];
-
-/// A gloved hand, closed about what it holds, built as a hand is: the
-/// cuff, the palm and the back of the hand from the wrist to the
-/// knuckles, the ball of the little finger's side, the web between the
-/// thumb and the first finger, four fingers of three bones each bent at
-/// their joints round what is held, and the thumb, thick at its root
-/// with the ball of the thumb; the joints a shade darker. It is a left
-/// hand (the fingers along −y from the wrist at the origin, the palm
-/// facing +z, the thumb on −x): a right hand is drawn as it mirrored in
-/// x. What it holds runs across the palm as in a hand, slanted
-/// (`GRIP_SLANT`): the first finger's end of it farther from the wrist
-/// than the little finger's. On a grip (`part::HAND`) the first finger
-/// lies along the trigger and the thumb goes round the back of the grip
-/// and forward along its far side; on a fore-end (`part::HAND_ON_FORE`)
-/// the first finger goes round with the others and the thumb lies
-/// forward along the near side.
-fn hand(m: &mut Model, w: &Wear, fore: bool) {
-    let glove = w.glove;
-    let joint = glove.map(|c| (u16::from(c) * 3 / 4) as u8);
-    loft(
-        m,
-        &[
-            rg(0.0, 0.016, 0.0, 0.0, 0.0, w.flap),
-            rg(0.0, 0.014, 0.0, 0.034, 0.024, w.flap),
-            rg(0.0, -0.004, 0.0, 0.034, 0.024, w.flap),
-            rg(0.0, -0.008, 0.0, 0.029, 0.0165, glove),
-            rg(-0.002, -0.03, 0.001, 0.035, 0.017, glove),
-            rg(-0.002, -0.055, 0.002, 0.04, 0.0165, glove),
-            rg(0.0, -0.078, 0.002, 0.0425, 0.0155, glove),
-            rg(0.0, -0.094, 0.002, 0.04, 0.0135, glove),
-            rg(0.0, -0.103, 0.002, 0.033, 0.0105, glove),
-            rg(0.0, -0.107, 0.002, 0.0, 0.0, glove),
-        ],
-        14,
-        1,
-    );
-    // The ball of the little finger's side.
-    tube(
-        m,
-        &[
-            ([0.02, -0.01, 0.004], 0.0105, glove),
-            ([0.025, -0.04, 0.005], 0.0105, glove),
-            ([0.025, -0.062, 0.004], 0.0075, glove),
-        ],
-        8,
-    );
-    for (k, f) in FINGERS.iter().enumerate() {
-        let wrapped = Finger {
-            bends: if fore && k == 0 { ROUND_FIRST } else { f.bends },
-            ..*f
-        };
-        tube(m, &wrapped.path(glove, joint), 8);
-    }
-    if fore {
-        // The web, and the thumb forward along the near side.
-        tube(
-            m,
-            &[
-                ([-0.026, -0.086, 0.0], 0.0095, glove),
-                ([-0.033, -0.064, 0.008], 0.011, glove),
-                ([-0.036, -0.05, 0.016], 0.0115, glove),
-            ],
-            9,
-        );
-        tube(
-            m,
-            &[
-                ([-0.012, -0.008, 0.001], 0.0175, glove),
-                ([-0.026, -0.024, 0.01], 0.0172, glove),
-                ([-0.04, -0.036, 0.022], 0.0132, joint),
-                ([-0.055, -0.046, 0.03], 0.0116, glove),
-                ([-0.069, -0.051, 0.034], 0.011, joint),
-                ([-0.081, -0.055, 0.036], 0.0104, glove),
-            ],
-            10,
-        );
-    } else {
-        // The web round the back of the grip, and the thumb: its bone in
-        // the palm, thick with the ball of the thumb, round the back of
-        // the grip, and its two joints forward along its far side.
-        tube(
-            m,
-            &[
-                ([-0.026, -0.086, 0.0], 0.0095, glove),
-                ([-0.034, -0.062, 0.006], 0.0115, glove),
-                ([-0.04, -0.047, 0.02], 0.012, glove),
-            ],
-            9,
-        );
-        tube(
-            m,
-            &[
-                ([-0.012, -0.008, 0.001], 0.0175, glove),
-                ([-0.026, -0.028, 0.012], 0.0175, glove),
-                ([-0.038, -0.045, 0.03], 0.0135, joint),
-                ([-0.046, -0.06, 0.045], 0.0118, glove),
-                ([-0.051, -0.074, 0.053], 0.011, joint),
-                ([-0.054, -0.086, 0.056], 0.0104, glove),
-            ],
-            10,
-        );
-    }
-    shade(m, 0, |_, _| 0.0);
-}
-
-/// What a team wears. The blue team: a navy uniform, a black plate
-/// carrier with its pouches, black gloves and boots, a black helmet, a
-/// blue patch. The red team: a rust-red jacket, tan trousers, a chest rig
-/// of brown canvas, a red scarf and a red band about the arm, a red knit
-/// cap, brown gloves and boots.
-struct Wear {
-    team: u8,
-    shirt: Rgb,
-    legs: Rgb,
-    vest: Rgb,
-    pouch: Rgb,
-    flap: Rgb,
-    helmet: Rgb,
-    accent: Rgb,
-    glove: Rgb,
-    boot: Rgb,
-    belt: Rgb,
-    iris: Rgb,
-}
-
-fn wear(team: u8) -> Wear {
-    if team == 0 {
-        Wear {
-            team,
-            shirt: [50, 68, 112],
-            legs: [42, 54, 84],
-            vest: [36, 40, 48],
-            pouch: [46, 52, 62],
-            flap: [32, 36, 42],
-            helmet: [38, 42, 50],
-            accent: [64, 116, 206],
-            glove: [64, 66, 70],
-            boot: [34, 32, 30],
-            belt: [28, 28, 30],
-            iris: [58, 84, 110],
-        }
-    } else {
-        Wear {
-            team,
-            shirt: [150, 74, 54],
-            legs: [140, 120, 88],
-            vest: [104, 88, 62],
-            pouch: [118, 100, 70],
-            flap: [92, 78, 54],
-            helmet: [120, 96, 66],
-            accent: [184, 50, 40],
-            glove: [96, 74, 52],
-            boot: [74, 54, 38],
-            belt: [64, 48, 32],
-            iris: [58, 40, 28],
-        }
-    }
-}
-
-/// A round of a loft about `(x, y, z)`.
-fn rg(x: f32, y: f32, z: f32, rx: f32, rz: f32, c: Rgb) -> Ring {
-    Ring {
-        at: [x, y, z],
-        r: [rx, rz],
-        c,
-    }
-}
-
-/// The corners of `m` from `from` on, darker where less of the sky's
-/// light reaches: what faces down a little, and where `hollow` says, 0
-/// in the open to 1 at the deepest of a fold. Colours are what a figure
-/// has for its shading besides the sun: the client lights it, but has
-/// nothing for the hollows between its parts.
-fn shade(m: &mut Model, from: usize, hollow: impl Fn(V3, V3) -> f32) {
-    for i in from..m.vertices() {
-        let (p, n) = (m.positions[i], m.normals[i]);
-        let sky = 0.8 + 0.2 * (n[1] * 0.5 + 0.5);
-        let k = sky * (1.0 - 0.4 * hollow(p, n).clamp(0.0, 1.0));
-        m.colors[i] = m.colors[i].map(|c| (f32::from(c) * k) as u8);
-    }
-}
-
-/// How near `v` is to `at`, 1 there and 0 from `reach` on.
-fn near(v: f32, at: f32, reach: f32) -> f32 {
-    (1.0 - (v - at).abs() / reach).max(0.0)
-}
-
-/// A pouch: a box of canvas with a flap over its top, a shade darker.
-fn pouch(m: &mut Model, c: V3, s: V3, w: &Wear) {
-    block(m, c, s, w.pouch);
-    block(
-        m,
-        [c[0], c[1] + s[1] * 0.38, c[2] + 0.002],
-        [s[0] + 0.004, s[1] * 0.3, s[2] + 0.006],
-        w.flap,
-    );
-}
-
-/// Part `k` of a figure of `team` (`part`), in metres about its joint.
-pub fn figure_part(k: usize, team: u8) -> Model {
-    let mut m = Model::new();
-    let w = wear(team);
-    let blue = w.team == 0;
-    match k {
-        // The hips, from the crotch to the waist: the trousers, a belt
-        // with a buckle, and on the right a holster with a pistol's grip
-        // (the blue team) or a pouch (the red).
-        part::PELVIS => {
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.16, 0.0, 0.0, 0.0, w.legs),
-                    rg(0.0, 0.155, 0.0, 0.15, 0.104, w.legs),
-                    rg(0.0, 0.1, 0.004, 0.166, 0.114, w.legs),
-                    rg(0.0, 0.02, 0.006, 0.176, 0.12, w.legs),
-                    rg(0.0, -0.06, 0.004, 0.17, 0.118, w.legs),
-                    rg(0.0, -0.12, 0.0, 0.14, 0.104, w.legs),
-                    rg(0.0, -0.165, 0.0, 0.07, 0.07, w.legs),
-                    rg(0.0, -0.17, 0.0, 0.0, 0.0, w.legs),
-                ],
-                16,
-                1,
-            );
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.148, 0.004, 0.0, 0.0, w.belt),
-                    rg(0.0, 0.147, 0.004, 0.172, 0.12, w.belt),
-                    rg(0.0, 0.1, 0.006, 0.178, 0.124, w.belt),
-                    rg(0.0, 0.099, 0.006, 0.0, 0.0, w.belt),
-                ],
-                16,
-                1,
-            );
-            block(&mut m, [0.0, 0.124, 0.13], [0.05, 0.04, 0.012], METAL);
-            if blue {
-                block(&mut m, [0.19, -0.04, 0.01], [0.035, 0.17, 0.1], w.vest);
-                block(
-                    &mut m,
-                    [0.19, 0.06, -0.01],
-                    [0.03, 0.06, 0.035],
-                    [24, 24, 26],
-                );
-            } else {
-                pouch(&mut m, [0.18, 0.06, -0.02], [0.05, 0.09, 0.08], &w);
-            }
-            // A pouch at the back of the belt.
-            pouch(&mut m, [0.0, 0.08, -0.13], [0.14, 0.07, 0.04], &w);
-            shade(&mut m, 0, |p, _| {
-                near(p[1], -0.17, 0.12) + 0.5 * near(p[1], 0.1, 0.02)
-            });
-        }
-        // From the waist to the neck: the shirt over chest and shoulders,
-        // the collar, the neck; over it, the blue team's plate carrier
-        // (plates before and behind, a band about the waist, straps over
-        // the shoulders, three magazine pouches and one above them, a
-        // radio with its aerial, a blue patch) or the red team's chest rig
-        // (four pouches, a pack behind) and red scarf.
-        part::CHEST => {
-            let start = m.vertices();
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.53, 0.0, 0.0, 0.0, SKIN),
-                    rg(0.0, 0.525, 0.004, 0.05, 0.052, SKIN),
-                    rg(0.0, 0.47, 0.006, 0.056, 0.06, SKIN),
-                    rg(0.0, 0.452, 0.004, 0.09, 0.076, w.shirt),
-                    rg(0.0, 0.43, 0.0, 0.16, 0.096, w.shirt),
-                    rg(0.0, 0.4, 0.004, 0.2, 0.112, w.shirt),
-                    rg(0.0, 0.34, 0.012, 0.205, 0.122, w.shirt),
-                    rg(0.0, 0.26, 0.014, 0.196, 0.124, w.shirt),
-                    rg(0.0, 0.16, 0.008, 0.18, 0.116, w.shirt),
-                    rg(0.0, 0.05, 0.004, 0.162, 0.108, w.shirt),
-                    rg(0.0, -0.06, 0.0, 0.152, 0.1, w.shirt),
-                    rg(0.0, -0.07, 0.0, 0.0, 0.0, w.shirt),
-                ],
-                16,
-                1,
-            );
-            for side in [-1.0f32, 1.0] {
-                ball(&mut m, [side * 0.198, 0.372, 0.002], 0.074, 14, w.shirt);
-            }
-            // The collar.
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.47, 0.004, 0.068, 0.072, w.shirt),
-                    rg(0.0, 0.445, 0.004, 0.084, 0.084, w.shirt),
-                    rg(0.0, 0.444, 0.004, 0.0, 0.0, w.shirt),
-                ],
-                16,
-                1,
-            );
-            shade(&mut m, start, |p, n| {
-                // Under the arms, and the neck under the chin.
-                near(p[1], 0.3, 0.12) * near(p[0].abs(), 0.2, 0.05)
-                    + near(p[1], 0.47, 0.03) * n[2].max(0.0) * 0.6
-            });
-            let gear = m.vertices();
-            if blue {
-                // The plates.
-                block(&mut m, [0.0, 0.24, 0.134], [0.29, 0.3, 0.046], w.vest);
-                block(&mut m, [0.0, 0.25, -0.134], [0.29, 0.32, 0.046], w.vest);
-                // The band about the waist.
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.17, 0.006, 0.0, 0.0, w.vest),
-                        rg(0.0, 0.169, 0.006, 0.19, 0.13, w.vest),
-                        rg(0.0, 0.06, 0.004, 0.178, 0.124, w.vest),
-                        rg(0.0, 0.059, 0.004, 0.0, 0.0, w.vest),
-                    ],
-                    16,
-                    1,
-                );
-                // The straps over the shoulders.
-                for side in [-1.0f32, 1.0] {
-                    block(
-                        &mut m,
-                        [side * 0.1, 0.405, 0.0],
-                        [0.055, 0.03, 0.27],
-                        w.vest,
-                    );
-                }
-                // Three magazines, a pouch over them, the patch.
-                for x in [-0.085f32, 0.0, 0.085] {
-                    pouch(&mut m, [x, 0.15, 0.172], [0.07, 0.13, 0.04], &w);
-                }
-                pouch(&mut m, [0.0, 0.3, 0.166], [0.17, 0.09, 0.03], &w);
-                block(&mut m, [-0.09, 0.36, 0.158], [0.07, 0.04, 0.008], w.accent);
-                // The radio at the left side, its aerial up behind.
-                pouch(&mut m, [-0.18, 0.2, -0.06], [0.05, 0.13, 0.065], &w);
-                block(
-                    &mut m,
-                    [-0.18, 0.4, -0.08],
-                    [0.01, 0.28, 0.01],
-                    [20, 20, 22],
-                );
-            } else {
-                // The rig: a band of canvas across the chest, four pouches
-                // on it, straps over the shoulders from it down the back
-                // to a pack (granskning 0062, fynd 1: they lie on the
-                // back).
-                block(&mut m, [0.0, 0.17, 0.124], [0.32, 0.18, 0.04], w.vest);
-                for x in [-0.111f32, -0.037, 0.037, 0.111] {
-                    pouch(&mut m, [x, 0.17, 0.158], [0.062, 0.13, 0.035], &w);
-                }
-                for side in [-1.0f32, 1.0] {
-                    block(
-                        &mut m,
-                        [side * 0.1, 0.405, 0.005],
-                        [0.045, 0.026, 0.27],
-                        w.vest,
-                    );
-                    block(
-                        &mut m,
-                        [side * 0.1, 0.355, -0.128],
-                        [0.045, 0.1, 0.02],
-                        w.vest,
-                    );
-                }
-                block(&mut m, [0.0, 0.2, -0.155], [0.22, 0.24, 0.08], w.pouch);
-                block(&mut m, [0.0, 0.31, -0.155], [0.224, 0.04, 0.084], w.flap);
-                // The scarf, wound about the neck, an end hanging before.
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.5, 0.006, 0.0, 0.0, w.accent),
-                        rg(0.0, 0.499, 0.006, 0.07, 0.074, w.accent),
-                        rg(0.0, 0.48, 0.012, 0.094, 0.098, w.accent),
-                        rg(0.0, 0.445, 0.014, 0.106, 0.104, w.accent),
-                        rg(0.0, 0.42, 0.01, 0.1, 0.096, w.accent),
-                        rg(0.0, 0.419, 0.01, 0.0, 0.0, w.accent),
-                    ],
-                    16,
-                    1,
-                );
-                block(&mut m, [0.03, 0.37, 0.105], [0.08, 0.1, 0.02], w.accent);
-            }
-            shade(&mut m, gear, |p, _| 0.4 * near(p[1], 0.06, 0.05));
-        }
-        // From the neck up: a skull and a face, the jaw and the chin
-        // forward of the neck; the eyes with their whites, the brows, the
-        // nose, the lips, the ears; short hair (the blue team) or a red
-        // knit cap (the red).
-        part::HEAD => {
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.0, 0.0, 0.0, 0.0, SKIN),
-                    rg(0.0, 0.012, 0.004, 0.048, 0.054, SKIN),
-                    rg(0.0, 0.04, 0.014, 0.056, 0.068, SKIN),
-                    rg(0.0, 0.058, 0.012, 0.07, 0.082, SKIN),
-                    rg(0.0, 0.085, 0.006, 0.08, 0.092, SKIN),
-                    rg(0.0, 0.115, 0.003, 0.086, 0.098, SKIN),
-                    rg(0.0, 0.145, 0.0, 0.088, 0.1, SKIN),
-                    rg(0.0, 0.17, -0.002, 0.089, 0.101, SKIN),
-                    rg(0.0, 0.2, -0.004, 0.087, 0.1, SKIN),
-                    rg(0.0, 0.23, -0.006, 0.076, 0.09, SKIN),
-                    rg(0.0, 0.252, -0.008, 0.052, 0.066, SKIN),
-                    rg(0.0, 0.264, -0.008, 0.0, 0.0, SKIN),
-                ],
-                16,
-                1,
-            );
-            // The jaw a shade darker, as a shaven face is; the eyes deeper
-            // under the brow, and the cheeks under the bones.
-            shade(&mut m, 0, |p, n| {
-                let front = n[2].max(0.0);
-                0.25 * near(p[1], 0.05, 0.05) * front
-                    + 0.35 * near(p[1], 0.145, 0.03) * near(p[0].abs(), 0.035, 0.035) * front
-                    + 0.2 * near(p[1], 0.1, 0.03) * near(p[0].abs(), 0.06, 0.03)
-            });
-            let hair = m.vertices();
-            if blue {
-                // Short hair: a cap over the top, down at the back.
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.196, -0.004, 0.0, 0.0, HAIR),
-                        rg(0.0, 0.197, -0.004, 0.091, 0.104, HAIR),
-                        rg(0.0, 0.232, -0.007, 0.079, 0.093, HAIR),
-                        rg(0.0, 0.255, -0.009, 0.054, 0.068, HAIR),
-                        rg(0.0, 0.268, -0.009, 0.0, 0.0, HAIR),
-                    ],
-                    16,
-                    1,
-                );
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.07, -0.028, 0.0, 0.0, HAIR),
-                        rg(0.0, 0.071, -0.028, 0.072, 0.074, HAIR),
-                        rg(0.0, 0.13, -0.03, 0.091, 0.08, HAIR),
-                        rg(0.0, 0.2, -0.026, 0.09, 0.082, HAIR),
-                        rg(0.0, 0.201, -0.026, 0.0, 0.0, HAIR),
-                    ],
-                    16,
-                    1,
-                );
-            } else {
-                // A knit cap, rolled up at its edge.
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.178, -0.004, 0.0, 0.0, w.accent),
-                        rg(0.0, 0.179, -0.004, 0.095, 0.108, w.accent),
-                        rg(0.0, 0.2, -0.005, 0.094, 0.107, w.accent),
-                        rg(0.0, 0.205, -0.005, 0.09, 0.103, w.accent),
-                        rg(0.0, 0.24, -0.008, 0.08, 0.094, w.accent),
-                        rg(0.0, 0.265, -0.01, 0.054, 0.066, w.accent),
-                        rg(0.0, 0.28, -0.01, 0.0, 0.0, w.accent),
-                    ],
-                    16,
-                    1,
-                );
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.09, -0.03, 0.0, 0.0, HAIR),
-                        rg(0.0, 0.091, -0.03, 0.074, 0.074, HAIR),
-                        rg(0.0, 0.18, -0.03, 0.09, 0.08, HAIR),
-                        rg(0.0, 0.181, -0.03, 0.0, 0.0, HAIR),
-                    ],
-                    16,
-                    1,
-                );
-            }
-            // The hair and the cap lit as the rest is.
-            shade(&mut m, hair, |_, _| 0.0);
-            let face = m.vertices();
-            for side in [-1.0f32, 1.0] {
-                let x = side * 0.033;
-                block(&mut m, [x, 0.145, 0.0935], [0.026, 0.013, 0.008], EYE_WHITE);
-                block(&mut m, [x, 0.145, 0.0975], [0.011, 0.011, 0.004], w.iris);
-                block(&mut m, [x, 0.1535, 0.094], [0.03, 0.005, 0.01], SKIN_DARK);
-                bevelled(
-                    &mut m,
-                    [x, 0.164, 0.095],
-                    [0.036, 0.008, 0.012],
-                    side * -0.15,
-                    HAIR,
-                );
-                // An ear.
-                block(
-                    &mut m,
-                    [side * 0.09, 0.135, -0.004],
-                    [0.016, 0.048, 0.032],
-                    SKIN_DARK,
-                );
-            }
-            // The nose, its tip and the wings about it.
-            bevelled(
-                &mut m,
-                [0.0, 0.124, 0.099],
-                [0.018, 0.038, 0.016],
-                -0.3,
-                SKIN_DARK,
-            );
-            block(
-                &mut m,
-                [0.0, 0.108, 0.103],
-                [0.028, 0.012, 0.014],
-                SKIN_DARK,
-            );
-            // The lips.
-            block(&mut m, [0.0, 0.085, 0.095], [0.036, 0.009, 0.01], LIP);
-            shade(&mut m, face, |_, _| 0.0);
-        }
-        // A helmet over the head: the shell, its rim, rails at the sides,
-        // a strap to the chin; the blue team's a mount before for what is
-        // worn over the eyes.
-        part::HELMET => {
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.292, -0.01, 0.0, 0.0, w.helmet),
-                    rg(0.0, 0.287, -0.01, 0.06, 0.07, w.helmet),
-                    rg(0.0, 0.265, -0.012, 0.096, 0.11, w.helmet),
-                    rg(0.0, 0.225, -0.012, 0.113, 0.126, w.helmet),
-                    rg(0.0, 0.185, -0.012, 0.118, 0.131, w.helmet),
-                    rg(0.0, 0.16, -0.012, 0.119, 0.132, w.helmet),
-                    // The rim over the brows (granskning 0062, fynd 3).
-                    rg(0.0, 0.158, -0.012, 0.121, 0.134, w.helmet),
-                    rg(0.0, 0.154, -0.012, 0.106, 0.118, w.helmet),
-                ],
-                16,
-                1,
-            );
-            for side in [-1.0f32, 1.0] {
-                block(
-                    &mut m,
-                    [side * 0.118, 0.19, -0.01],
-                    [0.014, 0.022, 0.13],
-                    w.flap,
-                );
-                // The strap down the cheek to the jaw.
-                block(
-                    &mut m,
-                    [side * 0.092, 0.128, 0.02],
-                    [0.008, 0.056, 0.018],
-                    w.belt,
-                );
-                block(
-                    &mut m,
-                    [side * 0.08, 0.075, 0.03],
-                    [0.008, 0.05, 0.018],
-                    w.belt,
-                );
-            }
-            if blue {
-                block(
-                    &mut m,
-                    [0.0, 0.228, 0.126],
-                    [0.05, 0.04, 0.02],
-                    [24, 24, 26],
-                );
-            }
-            shade(&mut m, 0, |p, _| 0.3 * near(p[1], 0.15, 0.02));
-        }
-        // From the shoulder to the elbow: the sleeve, with a fold at the
-        // elbow; the red team's red band about the arm.
-        part::UPPER_ARM => {
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.03, 0.0, 0.0, 0.0, w.shirt),
-                    rg(0.0, 0.02, 0.0, 0.052, 0.052, w.shirt),
-                    rg(0.0, -0.05, 0.002, 0.064, 0.064, w.shirt),
-                    rg(0.0, -0.14, 0.004, 0.06, 0.062, w.shirt),
-                    rg(0.0, -0.22, 0.0, 0.054, 0.056, w.shirt),
-                    rg(0.0, -0.27, -0.004, 0.052, 0.054, w.shirt),
-                    rg(0.0, -0.29, 0.0, 0.048, 0.05, w.shirt),
-                    rg(0.0, -0.31, 0.0, 0.0, 0.0, w.shirt),
-                ],
-                14,
-                1,
-            );
-            if !blue {
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, -0.06, 0.002, 0.0, 0.0, w.accent),
-                        rg(0.0, -0.061, 0.002, 0.067, 0.067, w.accent),
-                        rg(0.0, -0.11, 0.003, 0.066, 0.067, w.accent),
-                        rg(0.0, -0.111, 0.003, 0.0, 0.0, w.accent),
-                    ],
-                    14,
-                    1,
-                );
-            }
-            shade(&mut m, 0, |p, _| 0.3 * near(p[1], 0.03, 0.06));
-        }
-        // From the elbow to the wrist: the blue team's sleeve with a pad
-        // at the elbow; the red team's sleeve rolled up, the forearm bare.
-        part::FOREARM => {
-            if blue {
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.03, 0.0, 0.0, 0.0, w.vest),
-                        rg(0.0, 0.025, 0.0, 0.054, 0.056, w.vest),
-                        rg(0.0, -0.035, 0.0, 0.056, 0.058, w.vest),
-                        rg(0.0, -0.04, 0.0, 0.0, 0.0, w.vest),
-                    ],
-                    14,
-                    1,
-                );
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.01, 0.0, 0.0, 0.0, w.shirt),
-                        rg(0.0, 0.0, 0.0, 0.05, 0.052, w.shirt),
-                        rg(0.0, -0.1, 0.004, 0.047, 0.05, w.shirt),
-                        rg(0.0, -0.2, 0.0, 0.04, 0.042, w.shirt),
-                        rg(0.0, -0.25, 0.0, 0.038, 0.04, w.shirt),
-                        rg(0.0, -0.27, 0.0, 0.0, 0.0, w.shirt),
-                    ],
-                    14,
-                    1,
-                );
-            } else {
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, 0.03, 0.0, 0.0, 0.0, w.shirt),
-                        rg(0.0, 0.02, 0.0, 0.052, 0.054, w.shirt),
-                        rg(0.0, -0.04, 0.002, 0.056, 0.058, w.shirt),
-                        rg(0.0, -0.08, 0.002, 0.058, 0.06, w.shirt),
-                        rg(0.0, -0.081, 0.002, 0.0, 0.0, w.shirt),
-                    ],
-                    14,
-                    1,
-                );
-                loft(
-                    &mut m,
-                    &[
-                        rg(0.0, -0.07, 0.002, 0.0, 0.0, SKIN),
-                        rg(0.0, -0.071, 0.002, 0.045, 0.047, SKIN),
-                        rg(0.0, -0.15, 0.004, 0.041, 0.043, SKIN),
-                        rg(0.0, -0.24, 0.0, 0.033, 0.035, SKIN),
-                        rg(0.0, -0.27, 0.0, 0.0, 0.0, SKIN),
-                    ],
-                    14,
-                    1,
-                );
-            }
-            shade(&mut m, 0, |_, _| 0.0);
-        }
-        part::HAND => hand(&mut m, &w, false),
-        part::HAND_ON_FORE => hand(&mut m, &w, true),
-        // From the hip to the knee: the trouser leg, a cargo pocket on
-        // its front.
-        part::THIGH => {
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.04, 0.0, 0.0, 0.0, w.legs),
-                    rg(0.0, 0.03, 0.0, 0.072, 0.076, w.legs),
-                    rg(0.0, -0.06, 0.004, 0.09, 0.098, w.legs),
-                    rg(0.0, -0.18, 0.006, 0.084, 0.09, w.legs),
-                    rg(0.0, -0.3, 0.004, 0.074, 0.08, w.legs),
-                    rg(0.0, -0.42, 0.0, 0.064, 0.068, w.legs),
-                    rg(0.0, -0.48, 0.0, 0.0, 0.0, w.legs),
-                ],
-                14,
-                1,
-            );
-            let pocket = w.legs.map(|c| (u16::from(c) * 9 / 10) as u8);
-            block(&mut m, [0.0, -0.2, 0.09], [0.09, 0.13, 0.03], pocket);
-            block(&mut m, [0.0, -0.145, 0.096], [0.094, 0.035, 0.034], w.legs);
-            shade(&mut m, 0, |p, _| 0.35 * near(p[1], 0.04, 0.08));
-        }
-        // From the knee to the ankle: a pad at the knee, the calf, the
-        // top of the boot laced up.
-        part::SHIN => {
-            let pad = if blue {
-                w.vest
-            } else {
-                w.legs.map(|c| (u16::from(c) * 85 / 100) as u8)
-            };
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, 0.04, 0.0, 0.0, 0.0, w.legs),
-                    rg(0.0, 0.03, 0.0, 0.062, 0.068, w.legs),
-                    rg(0.0, -0.06, 0.0, 0.06, 0.066, w.legs),
-                    rg(0.0, -0.17, -0.012, 0.058, 0.066, w.legs),
-                    rg(0.0, -0.29, 0.0, 0.048, 0.052, w.legs),
-                    rg(0.0, -0.3, 0.0, 0.054, 0.058, w.boot),
-                    rg(0.0, -0.44, 0.0, 0.048, 0.052, w.boot),
-                    rg(0.0, -0.46, 0.0, 0.0, 0.0, w.boot),
-                ],
-                14,
-                1,
-            );
-            block(&mut m, [0.0, -0.01, 0.062], [0.09, 0.1, 0.03], pad);
-            for k in 0..4 {
-                block(
-                    &mut m,
-                    [0.0, -0.33 - 0.03 * k as f32, 0.05],
-                    [0.05, 0.006, 0.008],
-                    [150, 140, 120],
-                );
-            }
-            shade(&mut m, 0, |_, _| 0.0);
-        }
-        // A boot about the ankle: the heel, the foot forward to a rounded
-        // toe, laces over the instep, a thick sole with a heel to it.
-        _ => {
-            block(&mut m, [0.0, -0.035, -0.005], [0.1, 0.09, 0.12], w.boot);
-            block(&mut m, [0.0, -0.05, 0.1], [0.098, 0.062, 0.14], w.boot);
-            loft(
-                &mut m,
-                &[
-                    rg(0.0, -0.055, 0.16, 0.0, 0.0, w.boot),
-                    rg(0.0, -0.055, 0.162, 0.048, 0.034, w.boot),
-                    rg(0.0, -0.055, 0.2, 0.046, 0.03, w.boot),
-                    rg(0.0, -0.055, 0.22, 0.03, 0.022, w.boot),
-                    rg(0.0, -0.055, 0.226, 0.0, 0.0, w.boot),
-                ],
-                12,
-                2,
-            );
-            // The laces lie on the instep, forward of the shaft.
-            for k in 0..3 {
-                block(
-                    &mut m,
-                    [0.0, -0.016, 0.07 + 0.03 * k as f32],
-                    [0.06, 0.006, 0.008],
-                    [150, 140, 120],
-                );
-            }
-            block(&mut m, [0.0, -0.088, 0.085], [0.106, 0.018, 0.31], SOLE);
-            // The heel as wide as the sole: no side of it in the boot's
-            // (granskning 0062, fynd 2).
-            block(&mut m, [0.0, -0.07, -0.04], [0.106, 0.02, 0.08], SOLE);
-            shade(&mut m, 0, |_, _| 0.0);
-        }
-    }
-    m
+/// Part `k` of agent `agent` (`part`, `crate::figures`), in metres
+/// about its joint.
+pub fn figure_part(k: usize, agent: usize) -> Model {
+    crate::figures::figure(agent, k)
 }
 
 /// Weapon `id` of the rules, its grip at the origin and its barrel along
@@ -2947,6 +2089,104 @@ pub fn cube() -> Model {
 pub fn sphere() -> Model {
     let mut m = Model::new();
     ball(&mut m, [0.0, 0.0, 0.0], 1.0, 12, WHITE);
+    m
+}
+
+/// The lumps a cloud of smoke is heaped of (`cloud`): each a middle and a
+/// radius, in the cloud's unit, a large one about the middle and smaller
+/// ones on it, more of them low, where smoke spreads along the ground.
+pub const LUMPS: [(V3, f32); 14] = [
+    ([0.0, 0.05, 0.0], 0.86),
+    ([0.38, 0.1, 0.12], 0.7),
+    ([-0.34, 0.14, -0.2], 0.72),
+    ([0.1, 0.12, 0.4], 0.66),
+    ([-0.16, 0.08, 0.36], 0.64),
+    ([0.22, 0.12, -0.38], 0.66),
+    ([0.0, 0.42, 0.06], 0.62),
+    ([0.25, 0.36, -0.12], 0.58),
+    ([-0.24, 0.38, 0.14], 0.58),
+    ([0.5, -0.12, -0.18], 0.56),
+    ([-0.5, -0.12, 0.22], 0.57),
+    ([0.2, -0.14, 0.5], 0.56),
+    ([-0.28, -0.14, -0.46], 0.56),
+    ([0.0, 0.6, -0.1], 0.42),
+];
+
+/// How far the heap of [`LUMPS`] reaches from the middle along `dir` (a
+/// unit long): the lumps' far sides along it, blended where they meet so
+/// that one rolls into the next as smoke does, and not in a crease.
+pub fn cloud_reach(dir: V3) -> f32 {
+    let mut sum = 0.0f32;
+    for (c, r) in LUMPS {
+        let b = dot(dir, c);
+        let disc = b * b - dot(c, c) + r * r;
+        if disc > 0.0 {
+            let t = b + libm::sqrtf(disc);
+            if t > 0.0 {
+                let t8 = t * t * t * t;
+                sum += t8 * t8;
+            }
+        }
+    }
+    // The eighth root: three square roots.
+    libm::sqrtf(libm::sqrtf(libm::sqrtf(sum)))
+}
+
+/// A cloud of smoke's heap, the size of a unit: [`LUMPS`] heaped about
+/// the middle, every corner where [`cloud_reach`] says, lighter on top
+/// where the sky falls on it. It holds the ball of radius 0.86 about
+/// the middle, and so most of the ball the room's rule hides behind
+/// (`nade::CLOUD_R`), drawn as the old cloud was, a little flattened.
+pub fn cloud() -> Model {
+    let mut m = Model::new();
+    let (around, up) = (24usize, 12usize);
+    let mut pts = alloc::vec::Vec::new();
+    for j in 0..=up {
+        let a = j as f32 / up as f32 * (TAU / 2.0);
+        for i in 0..=around {
+            let b = i as f32 / around as f32 * TAU;
+            let dir = [sin(a) * cos(b), cos(a), sin(a) * sin(b)];
+            pts.push(scale(dir, cloud_reach(dir)));
+        }
+    }
+    let w = around + 1;
+    let at = |j: usize, i: usize| pts[j * w + i];
+    // Each corner's normal from those about it on the surface.
+    for j in 0..=up {
+        for i in 0..=around {
+            let p = at(j, i);
+            let n = if j == 0 {
+                [0.0, 1.0, 0.0]
+            } else if j == up {
+                [0.0, -1.0, 0.0]
+            } else {
+                let e = sub(at(j, (i + 1) % around), at(j, (i + around - 1) % around));
+                let f = sub(at(j + 1, i), at(j - 1, i));
+                let n = cross(f, e);
+                let n = unit(n, unit(p, [0.0, 1.0, 0.0]));
+                if dot(n, p) < 0.0 {
+                    scale(n, -1.0)
+                } else {
+                    n
+                }
+            };
+            let light = 0.62 + 0.38 * (p[1] * 0.5 + 0.5).clamp(0.0, 1.0);
+            let c = (255.0 * light) as u8;
+            m.vertex(
+                p,
+                n,
+                [i as f32 / around as f32 * 4.0, j as f32 / up as f32 * 2.0],
+                [c, c, c],
+            );
+        }
+    }
+    for j in 0..up {
+        for i in 0..around {
+            let k = |jj: usize, ii: usize| (jj * w + ii) as u16;
+            m.triangle(k(j, i), k(j + 1, i), k(j, i + 1));
+            m.triangle(k(j, i + 1), k(j + 1, i), k(j + 1, i + 1));
+        }
+    }
     m
 }
 

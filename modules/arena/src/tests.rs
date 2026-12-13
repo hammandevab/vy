@@ -3018,7 +3018,10 @@ fn balls(t: &mut Table) -> Vec<Ball> {
 /// Whether a ball of half-widths `s` is a puff of smoke: one flattened
 /// to 0.82 of its width (`three::thrown`), and nothing else is.
 fn is_a_puff(s: [f32; 3]) -> bool {
-    s[0] > 0.3 && s[0] == s[2] && (s[1] / s[0] - 0.82).abs() < 0.004
+    // A cloud's heap and the puffs about it are flatter than round, an
+    // explosion's balls are round (Arena 18: the puffs low on a cloud
+    // are flatter than those on its top).
+    s[0] > 0.3 && s[0] == s[2] && s[1] / s[0] > 0.5 && s[1] / s[0] < 0.9
 }
 
 /// How many of the straight lines from `eye` to the places `to` are
@@ -3161,15 +3164,21 @@ fn review_0052_a_cloud_hides_what_it_hides_whatever_other_clouds_are_near_the_ey
                 ]);
             }
         }
-        // Every ball of the model the puffs are, whatever its shape.
-        let model = all
-            .iter()
-            .find(|(_, _, s)| is_a_puff(*s))
-            .map(|(model, _, _)| *model);
+        // Every ball of smoke, whatever its shape: the puffs, and the
+        // heaps as the ball each holds (`models::LUMPS`, the first).
+        let inner = crate::models::LUMPS[0].1;
         let smoke: Vec<([f32; 3], [f32; 3])> = all
             .iter()
-            .filter(|(m, _, s)| Some(*m) == model && s[0] > 0.3)
-            .map(|(_, c, s)| (*c, *s))
+            .filter(|(m, _, s)| {
+                (t.page.three.ball_is(*m) || t.page.three.heap_is(*m)) && s[0] > 0.3
+            })
+            .map(|(m, c, s)| {
+                if t.page.three.heap_is(*m) {
+                    (*c, s.map(|v| v * inner))
+                } else {
+                    (*c, *s)
+                }
+            })
             .collect();
         Some((stopped(eye, &to, &smoke), to.len()))
     };
@@ -3263,6 +3272,7 @@ fn the_balls_of_a_frame_cost_no_more_than_their_share() {
     let room = t.room();
     let p = room.fig[me].pos(room.t);
     let model = crate::models::sphere();
+    let lumps = crate::models::cloud();
     let mut dice = 0x9E37_79B9u32;
     let mut next = |n: u32| {
         dice ^= dice << 13;
@@ -3360,7 +3370,8 @@ fn the_balls_of_a_frame_cost_no_more_than_their_share() {
             // Not the grenades themselves, which are a hand's width, nor
             // the sun, which is a ball far off and a part of the world.
             let far = (0..3).map(|k| (c[k] - eye.at[k]).powi(2)).sum::<f32>();
-            if !t.page.three.ball_is(*id) || s[0] < 0.2 || far > 60.0 * 60.0 {
+            let heap = t.page.three.heap_is(*id);
+            if !(t.page.three.ball_is(*id) || heap) || s[0] < 0.2 || far > 60.0 * 60.0 {
                 continue;
             }
             n += 1;
@@ -3370,8 +3381,9 @@ fn the_balls_of_a_frame_cost_no_more_than_their_share() {
                 (false, _) => 2,
             };
             let m = mul(&shift(*c), &sized(*s));
+            let shape = if heap { &lumps } else { &model };
             for (k, scale) in [1.0, 2.0].into_iter().enumerate() {
-                cost[which][k] += charged_by_the_client(&model, &m, &eye, scale);
+                cost[which][k] += charged_by_the_client(shape, &m, &eye, scale);
             }
         }
         for (k, what) in ["the clouds' balls", "the puffs", "the explosions"]
@@ -3789,7 +3801,8 @@ fn after_the_client_s_warning_the_scene_is_drawn_sparely() {
         let smoke = all
             .iter()
             .filter(|(id, _, tint)| {
-                t.page.three.ball_is(*id) && near(*tint, crate::three::lin([0.56, 0.56, 0.575]))
+                (t.page.three.ball_is(*id) || t.page.three.heap_is(*id))
+                    && near(*tint, crate::three::lin([0.5, 0.5, 0.515]))
             })
             .count();
         let fire = all
@@ -5905,7 +5918,9 @@ fn review_0059_no_skirt_lies_past_the_floor_in_the_open() {
 /// room can change to, takes 57 (54 before). Arena 15's hand under a
 /// fore-end (`models::part::HAND_ON_FORE`, a model for each team) makes
 /// it 49 of the 50 (granskning 0077, fynd 4): one model more of what the
-/// first map needs, and the cases must give the page more frames.
+/// first map needs, and the cases must give the page more frames. Of
+/// Arena 18's six agents only the first of each side is in what a map
+/// needs (`three::first_parts`); the others come after.
 #[test]
 fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
     vy_sdk::mock::reset();
@@ -6894,19 +6909,17 @@ fn review_0061_what_is_carried_is_not_half_under_the_shop() {
 
 // ---- granskning 0062 ----
 
-/// The red team's chest rig has two straps crossed on the back, down to
-/// its pack (`models::figure_part`, the chest, Grafik 3): they lie on the
-/// back, and nothing of the chest stands out further behind than the
-/// pack, 0.155 m behind the middle and 0.084 m deep with its flap. The
-/// straps are turned about x, the way a figure leans forward, and not
-/// about z, the way two straps cross: one stands up and out over the top
-/// of the pack like a board, the other out under it (granskning 0062,
-/// fynd 1).
+/// The red side's chest rig has its straps down the back to its pack
+/// (`figures`, the chest of the first red agent, Arena 18; Grafik 3 had
+/// them crossed): they lie on the back, and nothing of the chest stands
+/// out further behind than the pack, 0.16 m behind the middle and 0.045
+/// m deep from there. Straps turned the wrong way stood up and out over
+/// the top of the pack like a board (granskning 0062, fynd 1).
 #[test]
 fn review_0062_the_straps_on_the_back_lie_on_it() {
     use crate::models::{figure_part, part};
-    let m = figure_part(part::CHEST, 1);
-    let pack_back = -(0.155 + 0.084 / 2.0) - 0.001;
+    let m = figure_part(part::CHEST, crate::figures::TO_A_SIDE);
+    let pack_back = -(0.16 + 0.045) - 0.006;
     let out: Vec<[f32; 3]> = m
         .positions
         .iter()
@@ -6914,13 +6927,9 @@ fn review_0062_the_straps_on_the_back_lie_on_it() {
         .filter(|p| p[2] < pack_back)
         .collect();
     let furthest = out.iter().map(|p| p[2]).fold(0.0f32, f32::min);
-    let (low, high) = out
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
     assert!(
         out.is_empty(),
-        "{} corners of the red chest stand behind its pack ({pack_back} m), \
-         out to {furthest:.3} m, from {low:.3} to {high:.3} m up (the pack is 0.08 to 0.33)",
+        "{} corners of the red chest stand behind its pack ({pack_back} m), out to {furthest:.3} m",
         out.len()
     );
 }
@@ -6928,16 +6937,20 @@ fn review_0062_the_straps_on_the_back_lie_on_it() {
 /// No two faces of a figure's part lie side by side in one plane, facing
 /// the same way, in different colours: the client cannot tell which is
 /// in front (SPEC-D.7.2), and where they overlap the one shows through
-/// the other in specks that change as the figure moves. The heel of the
-/// new boot is as wide as the boot, 0.1 m, so their sides lie in one
-/// plane at the heel: on the side of the boot there are dark specks of
-/// the sole's colour (granskning 0062, fynd 2). (Tops and bottoms are
-/// left out: where two boxes stand on each other the faces between them
-/// are inside, and are not seen.)
+/// the other in specks that change as the figure moves. The heel of a
+/// boot of boxes was as wide as the boot, so their sides lay in one
+/// plane at the heel: on the side of the boot there were dark specks of
+/// the sole's colour (granskning 0062, fynd 2). The sculpted figures
+/// (Arena 18) are one surface each, and this holds that they stay so.
+/// (Tops and bottoms are left out: where two boxes stand on each other
+/// the faces between them are inside, and are not seen.)
 #[test]
 fn review_0062_no_two_sides_of_a_part_lie_in_one_plane() {
     use crate::models::{figure_part, part};
+    use alloc::collections::BTreeMap;
     type P = [f64; 3];
+    // A side: its corners, its colour and its normal.
+    type Side = ([P; 3], [u8; 3], P);
     let sub = |a: P, b: P| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let dot = |a: P, b: P| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let normal = |t: &[P; 3]| {
@@ -6991,37 +7004,50 @@ fn review_0062_no_two_sides_of_a_part_lie_in_one_plane() {
         }
     };
     let mut found = Vec::new();
-    for team in 0..2u8 {
+    for agent in 0..crate::figures::AGENTS {
         for k in 0..part::PARTS {
-            let m = figure_part(k, team);
-            let tris: Vec<([P; 3], [u8; 3], P)> = m
-                .indices
-                .chunks_exact(3)
-                .filter_map(|i| {
-                    let at = |j: u16| m.positions[usize::from(j)].map(f64::from);
-                    let t = [at(i[0]), at(i[1]), at(i[2])];
-                    let n = normal(&t)?;
-                    // Sides only: not what faces up or down.
-                    (n[1].abs() < 0.5).then_some((t, m.colors[usize::from(i[0])], n))
-                })
-                .collect();
-            for (a, (ta, ca, na)) in tris.iter().enumerate() {
-                let d = dot(*na, ta[0]);
-                for (tb, cb, nb) in &tris[a + 1..] {
-                    if ca == cb
-                        || dot(*na, *nb) < 0.999
-                        || tb.iter().any(|q| (dot(*na, *q) - d).abs() > 2e-5)
-                    {
-                        continue;
-                    }
-                    let ax = if na[0].abs() > na[2].abs() { 0 } else { 2 };
-                    let flat = |t: &[P; 3]| t.map(|q| [q[(ax + 1) % 3], q[(ax + 2) % 3]]);
-                    let both = common(&flat(ta), &flat(tb));
-                    if both > 1e-6 {
-                        found.push(format!(
-                            "team {team} part {k}: {ca:?} and {cb:?} at {d:.3} m along {na:.2?}, {:.0} mm2",
-                            both * 1e6
-                        ));
+            let m = figure_part(k, agent);
+            // The sides by the plane they lie in, rounded: only those in
+            // one bucket can lie in one plane.
+            let mut planes: BTreeMap<[i64; 4], Vec<Side>> = BTreeMap::new();
+            for i in m.indices.chunks_exact(3) {
+                let at = |j: u16| m.positions[usize::from(j)].map(f64::from);
+                let t = [at(i[0]), at(i[1]), at(i[2])];
+                let Some(n) = normal(&t) else { continue };
+                if n[1].abs() >= 0.5 {
+                    continue;
+                }
+                let d = dot(n, t[0]);
+                let key = [
+                    (n[0] * 200.0).round() as i64,
+                    (n[1] * 200.0).round() as i64,
+                    (n[2] * 200.0).round() as i64,
+                    (d * 5e3).round() as i64,
+                ];
+                planes
+                    .entry(key)
+                    .or_default()
+                    .push((t, m.colors[usize::from(i[0])], n));
+            }
+            for tris in planes.values() {
+                for (a, (ta, ca, na)) in tris.iter().enumerate() {
+                    let d = dot(*na, ta[0]);
+                    for (tb, cb, nb) in &tris[a + 1..] {
+                        if ca == cb
+                            || dot(*na, *nb) < 0.999
+                            || tb.iter().any(|q| (dot(*na, *q) - d).abs() > 2e-5)
+                        {
+                            continue;
+                        }
+                        let ax = if na[0].abs() > na[2].abs() { 0 } else { 2 };
+                        let flat = |t: &[P; 3]| t.map(|q| [q[(ax + 1) % 3], q[(ax + 2) % 3]]);
+                        let both = common(&flat(ta), &flat(tb));
+                        if both > 1e-6 {
+                            found.push(format!(
+                                "agent {agent} part {k}: {ca:?} and {cb:?} at {d:.3} m along {na:.2?}, {:.0} mm2",
+                                both * 1e6
+                            ));
+                        }
                     }
                 }
             }
@@ -7036,27 +7062,21 @@ fn review_0062_no_two_sides_of_a_part_lie_in_one_plane() {
 }
 
 /// A helmet leaves the eyes free: nothing of it before the face comes
-/// lower than the top of the whites of the eyes. The new face has its
-/// eyes higher than the old one, under the brow (Grafik 3), and the
-/// helmet's rim, which is where it was, now lies over their upper half
-/// and the brows: under a helmet a figure looks out through a slit
-/// (granskning 0062, fynd 3).
+/// lower than the top of the whites of the eyes, of every agent's head
+/// as it is worn under a helmet (`part::HEAD_BARE`). A rim over the
+/// eyes and the brows has a figure look out through a slit (granskning
+/// 0062, fynd 3).
 #[test]
 fn review_0062_the_helmet_leaves_the_eyes_free() {
+    use crate::figures::{corners_of, stuff, AGENTS};
     use crate::models::{figure_part, part};
-    for team in 0..2u8 {
-        let head = figure_part(part::HEAD, team);
-        // The whites of the eyes are the only corners of the head that
-        // are near white (skin, lips, irises and hair are not).
-        let eyes = head
-            .positions
+    for agent in 0..AGENTS {
+        let eyes = corners_of(agent, part::HEAD_BARE, stuff::EYE)
             .iter()
-            .zip(&head.colors)
-            .filter(|(_, c)| c[2] > 150)
-            .map(|(p, _)| p[1])
+            .map(|p| p[1])
             .fold(f32::MIN, f32::max);
         assert!(eyes > 0.1 && eyes < 0.2, "the eyes' top at {eyes}");
-        let helmet = figure_part(part::HELMET, team);
+        let helmet = figure_part(part::HELMET, agent);
         // Before the face: forward of the cheeks and between the eyes'
         // outer corners.
         let lowest = helmet
@@ -7067,7 +7087,7 @@ fn review_0062_the_helmet_leaves_the_eyes_free() {
             .fold(f32::MAX, f32::min);
         assert!(
             lowest >= eyes,
-            "team {team}: the helmet comes down to {lowest:.4} m before the face, \
+            "agent {agent}: the helmet comes down to {lowest:.4} m before the face, \
              the whites of the eyes reach up to {eyes:.4} m"
         );
     }

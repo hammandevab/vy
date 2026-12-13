@@ -458,12 +458,16 @@ fn a_grenade_is_bought_taken_in_hand_and_thrown() {
             force: 0,
         },
     );
-    s.advance(t + nade::FUSE + 1);
+    // It goes off where it comes to lie, a moment after (Arena 18): its
+    // cloud stands on the floor, and not in the air over it.
+    s.advance(t + nade::SMOKE_LATEST + 1);
     let c = s.clouds.iter().find(|c| c.until > s.t).copied().unwrap();
-    assert_eq!(
-        (c.t0, c.until),
-        (t + nade::FUSE, t + nade::FUSE + nade::CLOUD_MS)
+    assert!(
+        c.t0 > t + nade::SETTLE && c.t0 <= t + nade::SMOKE_LATEST,
+        "{c:?}"
     );
+    assert_eq!(c.until, c.t0 + nade::CLOUD_MS);
+    assert!(c.p.2 <= nade::R + nade::CLOUD_UP + M / 20, "{c:?}");
     // Carried over a round by one who stands; lost by one put out.
     let mut one = s.clone();
     one.fig[me].nades = [1, 0, 0, 0];
@@ -2186,7 +2190,7 @@ fn review_0052_more_grenades_and_clouds_than_the_tables_hold() {
     // for all of it.
     let mut buf = [0u8; wire::MAX_VIEW];
     assert!(wire::write_view(&s, me as u8, &mut buf) > 0);
-    s.advance(s.t + nade::FUSE + 1);
+    s.advance(s.t + nade::SMOKE_LATEST + 1);
     assert!(s.nades.iter().all(|n| n.kind == nade::FREE));
     // Clouds: more than the table holds, a second apart.
     s.clouds = [Cloud::NONE; nade::CLOUDS];
