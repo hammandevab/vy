@@ -54,6 +54,8 @@ mod review_0074;
 #[cfg(test)]
 mod review_0082;
 #[cfg(test)]
+mod review_0086;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests10;
@@ -2588,9 +2590,16 @@ impl State {
         // reaches at once. It is heard and seen fired as a shot that
         // meets nothing, at the eye.
         if wid == weapons::LAUNCHER {
+            // It strays as the crosshair says, as a shot does (granskning
+            // 0086, fynd 4).
             let kick = weapons::kick(&w, self.fig[i].burst);
-            let y = (i32::from(yaw) + kick.0) as u16;
-            let p = (i32::from(pitch) + kick.1)
+            let spread = self.spread(i, at);
+            let shots = self.fig[i].shots;
+            self.fig[i].shots = shots.wrapping_add(1);
+            let k = mix(self.seed ^ (i as u64) << 40 ^ u64::from(shots) << 8);
+            let (sx, sy) = weapons::STRAY[(k & 31) as usize];
+            let y = (i32::from(yaw) + kick.0 + i32::from(sx) * spread / 1000) as u16;
+            let p = (i32::from(pitch) + kick.1 + i32::from(sy) * spread / 1000)
                 .clamp(-i32::from(trig::PITCH_MAX), i32::from(trig::PITCH_MAX))
                 as i16;
             self.launch(i, at, y, p);

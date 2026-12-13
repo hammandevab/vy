@@ -349,9 +349,9 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             block(m, [0.0, 0.0, -0.06], [0.04, 0.05, 0.12], BLACK);
             tilted(m, [0.0, -0.06, -0.06], [0.032, 0.1, 0.044], -0.3, BLACK);
             guard(m, -0.025, 0.03, -0.02, -0.08, BLACK);
-            // The fore-grip under the barrel, and the barrel's guard.
-            block(m, [0.0, 0.016, 0.24], [0.05, 0.014, 0.18], olive);
-            tilted(m, [0.0, -0.04, 0.26], [0.03, 0.08, 0.034], 0.1, BLACK);
+            // The fore-end under the barrel, along it, for the other hand
+            // (granskning 0086, fynd 5).
+            block(m, [0.0, 0.0, 0.24], [0.044, 0.04, 0.18], olive);
             // The ladder sight and the front post.
             block(m, [0.0, 0.098, 0.04], [0.03, 0.028, 0.02], BLACK);
             block(m, [0.0, 0.112, 0.04], [0.024, 0.006, 0.016], olive);
@@ -393,7 +393,7 @@ pub fn fore(id: u8) -> [f32; 3] {
         weapons::SNIPER => [0.0, 0.0, 0.2],
         weapons::LMG => [0.0, 0.03, 0.26],
         weapons::HUNTER => [0.0, 0.008, 0.22],
-        weapons::LAUNCHER => [0.0, -0.062, 0.26],
+        weapons::LAUNCHER => [0.0, 0.0, 0.26],
         _ => [0.0, 0.016, 0.26],
     }
 }

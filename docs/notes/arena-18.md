@@ -46,9 +46,14 @@ Sist kvar (en tätare stad, höjder, växter, fordon, en cykel) kommer i en egen
   (`nade::SHELL`, ingen sort en figur bär) längs siktet med 2 000 enheter per ms. Den faller som en
   kastad och smäller där den först träffar golv, vägg eller figur (`nade::flight` med `stop`,
   `State::shell_hits`), med upp till 115 inom fem meter, och skytten står som den som slog ut. Den
-  passerar skytten de första 150 ms. Sidan ritar den nosen först, utan ljusstreck, och låter den
-  smälla som en spränggranat. Ljudet är en dov duns utan smäll (`make_sounds.py`, `shot/launcher`),
-  omladdningen trumman. Bottarna köper den inte. Fallet `granatkastare` visar den i handen.
+  passerar skytten de första 150 ms, och en lagkamrat som skytten står i (`MATE_ROOM`), som skotten
+  gör. Den avviker som ett skott, så mycket som siktet har öppnat sig. Skadan räknas från en punkt
+  15 cm bakåt längs banan från där den stannade, så att den smäller på rätt sida av det den mötte,
+  också ett tak underifrån. Sidan ritar den nosen först, utan ljusstreck, och låter den smälla som
+  en spränggranat. Ljudet är en dov duns utan smäll (`make_sounds.py`, `shot/launcher`), också på
+  långt håll, omladdningen trumman. Den andra handen håller om ett framstycke längs pipan. Bottarna
+  köper den inte och tar inte upp den. `wire::VERSION` är 13. Fallet `granatkastare` visar den i
+  handen.
 
 ## Mått
 
