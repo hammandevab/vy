@@ -90,8 +90,9 @@ fn spec_5_2_all_imports_linked() {
             + vy_abi::IMPORTS_1_3.len()
             + vy_abi::IMPORTS_1_4.len()
             + vy_abi::IMPORTS_1_5.len()
+            + vy_abi::IMPORTS_1_6.len()
     );
-    assert_eq!(linked, 45);
+    assert_eq!(linked, 48);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -3099,10 +3100,10 @@ fn spec_8_2_1_capabilities_from_names() {
     }
 }
 
-/// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1, SPEC-H.1.1: a client tells every
-/// page what it is. `vy_init` gets `abi_minor` 5 and `abi_version()`
-/// returns 105 in a 1.5 client, whatever minor version the page's manifest declares: the
-/// client's own, not the page's.
+/// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1, SPEC-H.1.1, SPEC-I.1.1: a client
+/// tells every page what it is. `vy_init` gets `abi_minor` 6 and
+/// `abi_version()` returns 106 in a 1.6 client, whatever minor version the
+/// page's manifest declares: the client's own, not the page's.
 #[test]
 fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
     let bytes = wasm(&format!(
@@ -3117,7 +3118,7 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
                 (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
             {STUBS})"#
     ));
-    for declared in [0, 1, 2, 3, 4, 5] {
+    for declared in [0, 1, 2, 3, 4, 5, 6] {
         let opts = Options {
             abi_minor: declared,
             ..Options::default()
@@ -3127,17 +3128,17 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
         rt.frame_with_dt(0).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            5,
+            6,
             "a page that declares 1.{declared} was given another abi_minor"
         );
         rt.frame_with_dt(1).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            105,
+            106,
             "abi_version() for a page that declares 1.{declared}"
         );
     }
-    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (5, 105));
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (6, 106));
 }
 
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
@@ -4551,11 +4552,12 @@ fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
     assert!(load(&sprite, 3).is_ok() && load(&image, 3).is_ok());
     assert!(load(&sprite, 4).is_ok() && load(&image, 4).is_ok());
     assert!(load(&sprite, 5).is_ok() && load(&image, 5).is_ok());
+    assert!(load(&sprite, 6).is_ok() && load(&image, 6).is_ok());
     for bytes in [&sprite, &image] {
-        match load(bytes, 6) {
+        match load(bytes, 7) {
             Err(Error::Abi(report)) => assert_eq!(
                 report.problems,
-                ["the manifest declares ABI 1.6; this client has 1.5 and the page needs a newer one (SPEC-4.3.3)"]
+                ["the manifest declares ABI 1.7; this client has 1.6 and the page needs a newer one (SPEC-4.3.3)"]
             ),
             other => panic!("a manifest newer than the client: {other:?}"),
         }
@@ -7341,5 +7343,329 @@ fn review_0078_a_1_4_page_may_not_import_light_or_glass() {
             ]
         ),
         other => panic!("a 1.4 module importing dl_look, dl_light and dl_glass: {other:?}"),
+    }
+}
+
+// ---- ABI 1.6: shadow in corners, soft shadows, sharp images, shafts,
+// the picture's colour and relief (appendix I) ----
+
+fn shade_bytes(ao_radius: f32, ao_strength: f32, soft: i32, sharp: i32, shafts: f32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&ao_radius.to_le_bytes());
+    b.extend_from_slice(&ao_strength.to_le_bytes());
+    b.extend_from_slice(&soft.to_le_bytes());
+    b.extend_from_slice(&sharp.to_le_bytes());
+    b.extend_from_slice(&shafts.to_le_bytes());
+    b
+}
+
+fn grade_bytes(saturation: f32, contrast: f32, warmth: f32, vignette: f32) -> Vec<u8> {
+    [saturation, contrast, warmth, vignette]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect()
+}
+
+fn relief_bytes(image: i32, depth: f32) -> Vec<u8> {
+    let mut b = image.to_le_bytes().to_vec();
+    b.extend_from_slice(&depth.to_le_bytes());
+    b
+}
+
+/// A module of ABI 1.6: `h_module`'s calls, and kind 40 `dl_shade(a)`, 41
+/// `dl_grade(a)`, 42 `dl_relief(a)` (11 and 12 are the lock's events). Its memory holds a shade at 4352, a
+/// grade at 4608 and a relief of image 1 at 4864, besides `h_module`'s.
+/// Its frame with `dt` 6 lays a scene, the look, the shade, the grade and
+/// the relief.
+fn i_module() -> Vec<u8> {
+    let one = model_bytes(1);
+    wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "dl_rect" (func $dl_rect (param f32 f32 f32 f32 f32 i32) (result i32)))
+            (import "vy" "m3_model" (func $m3_model (param i32 i32) (result i32)))
+            (import "vy" "dl_scene" (func $dl_scene (param i32) (result i32)))
+            (import "vy" "dl_mesh" (func $dl_mesh (param i32 i32) (result i32)))
+            (import "vy" "dl_look" (func $dl_look (param i32) (result i32)))
+            (import "vy" "dl_light" (func $dl_light (param i32) (result i32)))
+            (import "vy" "dl_glass" (func $dl_glass (param i32 i32) (result i32)))
+            (import "vy" "dl_shade" (func $dl_shade (param i32) (result i32)))
+            (import "vy" "dl_grade" (func $dl_grade (param i32) (result i32)))
+            (import "vy" "dl_relief" (func $dl_relief (param i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 0) "{one}")
+            (data (i32.const 1024) "{scene}")
+            (data (i32.const 2048) "{mesh}")
+            (data (i32.const 3072) "{look}")
+            (data (i32.const 3328) "{light}")
+            (data (i32.const 3584) "{glass}")
+            (data (i32.const 4352) "{shade}")
+            (data (i32.const 4608) "{grade}")
+            (data (i32.const 4864) "{relief}")
+            {INIT_OK}
+            (func (export "vy_frame") (param $dt i32) (result i32)
+                (if (i32.eq (local.get $dt) (i32.const 6)) (then
+                    (drop (call $dl_begin))
+                    (drop (call $dl_scene (i32.const 1024)))
+                    (drop (call $dl_look (i32.const 3072)))
+                    (drop (call $dl_shade (i32.const 4352)))
+                    (drop (call $dl_grade (i32.const 4608)))
+                    (drop (call $dl_relief (i32.const 4864)))
+                    (drop (call $dl_end))))
+                (i32.const 0))
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.eq (local.get 0) (i32.const 0)) (then (return (call $m3_model (i32.const 0) (i32.const {one_len})))))
+                (if (i32.eq (local.get 0) (i32.const 2)) (then (return (call $dl_begin))))
+                (if (i32.eq (local.get 0) (i32.const 3)) (then (return (call $dl_scene (i32.const 1024)))))
+                (if (i32.eq (local.get 0) (i32.const 4)) (then (return (call $dl_mesh (local.get 1) (i32.const 2048)))))
+                (if (i32.eq (local.get 0) (i32.const 5)) (then (return (call $dl_end))))
+                (if (i32.eq (local.get 0) (i32.const 6)) (then (return
+                    (call $dl_rect (f32.const 0) (f32.const 0) (f32.const 1) (f32.const 1) (f32.const 0) (i32.const -1)))))
+                (if (i32.eq (local.get 0) (i32.const 8)) (then (return (call $dl_look (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 9)) (then (return (call $dl_light (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 10)) (then (return (call $dl_glass (local.get 1) (local.get 2)))))
+                (if (i32.eq (local.get 0) (i32.const 40)) (then (return (call $dl_shade (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 41)) (then (return (call $dl_grade (local.get 1)))))
+                (if (i32.eq (local.get 0) (i32.const 42)) (then (return (call $dl_relief (local.get 1)))))
+                (i32.store8 (local.get 1) (local.get 2))
+                (i32.const 0))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        one = wat_data(&one),
+        scene = wat_data(&scene_bytes()),
+        mesh = wat_data(&mesh_bytes(0, 7)),
+        look = wat_data(&look_bytes(1.0, 0.3, 1.0, 0.5)),
+        light = wat_data(&light_bytes([8.0, 4.0, 1.5], 6.0)),
+        glass = wat_data(&glass_bytes(0, 0.6, 3)),
+        shade = wat_data(&shade_bytes(0.75, 0.6, 2, 8, 0.5)),
+        grade = wat_data(&grade_bytes(1.1, 1.05, 0.2, 0.25)),
+        relief = wat_data(&relief_bytes(1, 0.02)),
+        one_len = one.len(),
+    ))
+}
+
+fn i_runtime(resources: Vec<vy_render::Resource>) -> Runtime {
+    let bytes = i_module();
+    let opts = Options {
+        resources,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), opts).unwrap();
+    rt.init(64, 64, 1.0).unwrap();
+    assert_eq!(m3_call(&mut rt, 0, 0, 0), 1);
+    rt
+}
+
+/// SPEC-I.2.2: `dl_shade` tries the list's state (SPEC-I.2.1: a LOOK, and
+/// last the LOOK or a LIGHT), then its room, then the bytes and that
+/// `2^-20 ≤ ao_radius ≤ 16`, `0 ≤ ao_strength ≤ 1`, `0 ≤ soft ≤ 4`,
+/// `1 ≤ sharp ≤ 16` and `0 ≤ shafts ≤ 4`; a refused call lays nothing.
+#[test]
+fn spec_i_2_2_dl_shade_refuses_what_is_out_of_range() {
+    let mut rt = i_runtime(Vec::new());
+    assert_eq!(m3_call(&mut rt, 40, 4352, 0), err::E_DL_STATE, "no list");
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 3, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 40, 4352, 0), err::E_DL_STATE, "no LOOK");
+    assert_eq!(m3_call(&mut rt, 8, 3072, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 9, 3328, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 40, 65_530, 0),
+        err::E_ARG,
+        "outside memory"
+    );
+    for (i, bad) in [
+        shade_bytes(0.0, 0.6, 2, 8, 0.5),
+        shade_bytes(16.5, 0.6, 2, 8, 0.5),
+        shade_bytes(f32::NAN, 0.6, 2, 8, 0.5),
+        shade_bytes(0.75, 1.5, 2, 8, 0.5),
+        shade_bytes(0.75, 0.6, -1, 8, 0.5),
+        shade_bytes(0.75, 0.6, 5, 8, 0.5),
+        shade_bytes(0.75, 0.6, 2, 0, 0.5),
+        shade_bytes(0.75, 0.6, 2, 17, 0.5),
+        shade_bytes(0.75, 0.6, 2, 8, 4.5),
+        shade_bytes(0.75, 0.6, 256 + 2, 8, 0.5),
+    ]
+    .iter()
+    .enumerate()
+    {
+        h_store(&mut rt, 5120, bad);
+        assert_eq!(m3_call(&mut rt, 40, 5120, 0), err::E_ARG, "shade {i}");
+    }
+    assert_eq!(m3_call(&mut rt, 40, 4352, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 40, 4352, 0),
+        err::E_DL_STATE,
+        "a second SHADE"
+    );
+    assert_eq!(m3_call(&mut rt, 9, 3328, 0), err::E_DL_STATE, "LIGHT after");
+    assert_eq!(m3_call(&mut rt, 5, 0, 0), err::OK);
+}
+
+/// SPEC-I.2.3: `dl_grade` tries the list's state, its room, then the
+/// bytes and that `0 ≤ saturation ≤ 2`, `0.5 ≤ contrast ≤ 2`,
+/// `−1 ≤ warmth ≤ 1` and `0 ≤ vignette ≤ 1`.
+#[test]
+fn spec_i_2_3_dl_grade_refuses_what_is_out_of_range() {
+    let mut rt = i_runtime(Vec::new());
+    assert_eq!(m3_call(&mut rt, 41, 4608, 0), err::E_DL_STATE, "no list");
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 3, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 41, 4608, 0), err::E_DL_STATE, "no LOOK");
+    assert_eq!(m3_call(&mut rt, 8, 3072, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 41, 65_530, 0),
+        err::E_ARG,
+        "outside memory"
+    );
+    for (i, bad) in [
+        grade_bytes(-0.1, 1.0, 0.0, 0.0),
+        grade_bytes(2.1, 1.0, 0.0, 0.0),
+        grade_bytes(1.0, 0.4, 0.0, 0.0),
+        grade_bytes(1.0, 2.5, 0.0, 0.0),
+        grade_bytes(1.0, 1.0, -1.5, 0.0),
+        grade_bytes(1.0, 1.0, 0.0, 1.5),
+        grade_bytes(1.0, f32::NAN, 0.0, 0.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        h_store(&mut rt, 5120, bad);
+        assert_eq!(m3_call(&mut rt, 41, 5120, 0), err::E_ARG, "grade {i}");
+    }
+    assert_eq!(m3_call(&mut rt, 41, 4608, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 40, 4352, 0),
+        err::E_DL_STATE,
+        "SHADE after"
+    );
+    assert_eq!(
+        m3_call(&mut rt, 41, 4608, 0),
+        err::E_DL_STATE,
+        "a second GRADE"
+    );
+}
+
+/// SPEC-I.2.4: `dl_relief` tries the list's state, its room and its 64
+/// reliefs, then the bytes and image 0, the image as `dl_glass` does,
+/// then its side, a second relief for it, and the depth.
+#[test]
+fn spec_i_2_4_dl_relief_refuses_a_bad_image_or_depth() {
+    let tile = png(4, 4, [255, 255, 255, 128]);
+    let wide = png(4, 2, [255, 255, 255, 255]);
+    let mut rt = i_runtime(vec![
+        vy_render::Resource::new(tile),
+        vy_render::Resource::new(wide),
+    ]);
+    assert_eq!(m3_call(&mut rt, 42, 4864, 0), err::E_DL_STATE, "no list");
+    assert_eq!(m3_call(&mut rt, 2, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 3, 0, 0), err::OK);
+    assert_eq!(m3_call(&mut rt, 42, 4864, 0), err::E_DL_STATE, "no LOOK");
+    assert_eq!(m3_call(&mut rt, 8, 3072, 0), err::OK);
+    assert_eq!(
+        m3_call(&mut rt, 42, 65_530, 0),
+        err::E_ARG,
+        "outside memory"
+    );
+    for (i, (bad, want)) in [
+        (relief_bytes(0, 0.02), err::E_ARG),
+        (relief_bytes(99, 0.02), err::E_RESOURCE),
+        (relief_bytes(-1, 0.02), err::E_RESOURCE),
+        (relief_bytes(70_000, 0.02), err::E_RESOURCE),
+        (relief_bytes(2, 0.02), err::E_ARG),
+        (relief_bytes(1, 0.0), err::E_ARG),
+        (relief_bytes(1, 1.5), err::E_ARG),
+        (relief_bytes(1, f32::NAN), err::E_ARG),
+    ]
+    .iter()
+    .enumerate()
+    {
+        h_store(&mut rt, 5120, bad);
+        assert_eq!(m3_call(&mut rt, 42, 5120, 0), *want, "relief {i}");
+    }
+    assert_eq!(m3_call(&mut rt, 42, 4864, 0), err::OK, "image 1, 4 x 4");
+    assert_eq!(
+        m3_call(&mut rt, 42, 4864, 0),
+        err::E_ARG,
+        "a second for image 1"
+    );
+    assert_eq!(
+        m3_call(&mut rt, 41, 4608, 0),
+        err::E_DL_STATE,
+        "GRADE after"
+    );
+    assert_eq!(m3_call(&mut rt, 10, 1, 3584), err::OK, "GLASS after");
+    assert_eq!(
+        m3_call(&mut rt, 42, 4864, 0),
+        err::E_DL_STATE,
+        "after GLASS"
+    );
+}
+
+/// SPEC-9.3.4: `dl_shade`, `dl_grade` and `dl_relief` are charged per
+/// byte of their opcode, as every `dl_*`; a refused call lays nothing and
+/// is charged as a call.
+#[test]
+fn spec_9_3_4_what_shade_grade_and_relief_are_charged() {
+    let tile = png(4, 4, [255, 255, 255, 128]);
+    let mut rt = i_runtime(vec![vy_render::Resource::new(tile)]);
+    rt.frame_with_dt(6).unwrap();
+    assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
+    let bytes = vy_dl::SCENE_BYTES
+        + vy_dl::LOOK_BYTES
+        + vy_dl::SHADE_BYTES
+        + vy_dl::GRADE_BYTES
+        + vy_dl::RELIEF_BYTES
+        + 1;
+    assert_eq!(rt.last_frame().host_fuel, bytes as u64 * FUEL_PER_DRAW_BYTE);
+    let ops = vy_dl::decode(rt.frame_with_dt(6).unwrap()).unwrap();
+    assert!(
+        matches!(
+            ops[..],
+            [
+                vy_dl::Op::Scene(_),
+                vy_dl::Op::Look(_),
+                vy_dl::Op::Shade(_),
+                vy_dl::Op::Grade(_),
+                vy_dl::Op::Relief(vy_dl::Relief { image: 1, .. })
+            ]
+        ),
+        "{ops:?}"
+    );
+    // The grade's contrast made 0: refused, nothing laid.
+    h_store(&mut rt, 4608 + 4, &0.0f32.to_le_bytes());
+    rt.frame_with_dt(6).unwrap();
+    let bytes =
+        vy_dl::SCENE_BYTES + vy_dl::LOOK_BYTES + vy_dl::SHADE_BYTES + vy_dl::RELIEF_BYTES + 1;
+    assert_eq!(rt.last_frame().host_fuel, bytes as u64 * FUEL_PER_DRAW_BYTE);
+}
+
+/// SPEC-I.1.1 with SPEC-4.3.4: a module that imports `dl_shade`,
+/// `dl_grade` and `dl_relief` and whose manifest declares 1.5 is refused
+/// before it loads, one problem for each import; with 1.6 it loads.
+#[test]
+fn spec_i_1_1_a_1_5_page_may_not_import_shade_grade_or_relief() {
+    let bytes = i_module();
+    assert_eq!(check_abi_bytes(&bytes).unwrap().abi_minor_needed(), 6);
+    let load = |abi_minor: u32| {
+        let options = Options {
+            abi_minor,
+            ..Options::default()
+        };
+        Runtime::load(&bytes, &sha256(&bytes), options).map(|_| ())
+    };
+    assert!(load(6).is_ok());
+    match load(5) {
+        Err(Error::Abi(report)) => assert_eq!(
+            report.problems,
+            [
+                "import vy::dl_shade is ABI 1.6 but the manifest declares 1.5 (SPEC-4.3.4)",
+                "import vy::dl_grade is ABI 1.6 but the manifest declares 1.5 (SPEC-4.3.4)",
+                "import vy::dl_relief is ABI 1.6 but the manifest declares 1.5 (SPEC-4.3.4)",
+            ]
+        ),
+        other => panic!("a 1.5 module importing dl_shade, dl_grade and dl_relief: {other:?}"),
     }
 }

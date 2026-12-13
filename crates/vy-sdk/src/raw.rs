@@ -47,6 +47,9 @@ mod ffi {
         pub fn dl_look(ptr: *const u8) -> i32;
         pub fn dl_light(ptr: *const u8) -> i32;
         pub fn dl_glass(model: i32, ptr: *const u8) -> i32;
+        pub fn dl_shade(ptr: *const u8) -> i32;
+        pub fn dl_grade(ptr: *const u8) -> i32;
+        pub fn dl_relief(ptr: *const u8) -> i32;
         pub fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32;
         pub fn text_measure(style_id: i32, max_w: f32, ptr: *const u8, len: i32) -> i64;
         pub fn text_caret(style_id: i32, ptr: *const u8, len: i32, byte_offset: i32) -> i64;
@@ -205,6 +208,18 @@ mod ffi {
     pub unsafe fn dl_glass(model: i32, ptr: *const u8) -> i32 {
         let b = bytes(ptr, vy_abi::m3::GLASS_ARG_BYTES as i32);
         with(|m| m.dl_glass(model, b))
+    }
+    pub unsafe fn dl_shade(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::SHADE_ARG_BYTES as i32);
+        with(|m| m.dl_shade(b))
+    }
+    pub unsafe fn dl_grade(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::GRADE_ARG_BYTES as i32);
+        with(|m| m.dl_grade(b))
+    }
+    pub unsafe fn dl_relief(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::RELIEF_ARG_BYTES as i32);
+        with(|m| m.dl_relief(b))
     }
     pub unsafe fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32 {
         with(|m| m.text_style(font_resource_id, size_px, weight, color))

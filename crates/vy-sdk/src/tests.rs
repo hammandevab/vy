@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.5, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 45] = [
+    const BOUND: [&str; 48] = [
         "abi_version",
         "log",
         "request_frame",
@@ -69,6 +69,9 @@ fn spec_5_2_all_imports_bound() {
         "dl_look",
         "dl_light",
         "dl_glass",
+        "dl_shade",
+        "dl_grade",
+        "dl_relief",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -2475,4 +2478,118 @@ fn spec_h_2_1_the_sdk_lays_look_light_and_glass_in_order() {
         i32::from_le_bytes(args[72..76].try_into().unwrap()),
         vy_abi::m3::UNLIT | vy_abi::m3::ADDITIVE
     );
+}
+
+/// SPEC-I.2.1 to SPEC-I.2.5: the SDK writes a shade, a grade and reliefs
+/// as the host reads them, and the mock holds a page to their order: they
+/// need a look, come after its lights and before the glass, one shade, one
+/// grade and one relief an image; a value out of range is `Arg`.
+#[test]
+fn spec_i_2_1_the_sdk_lays_shade_grade_and_relief_in_order() {
+    use crate::m3::{self, Glass, Grade, Light, Look, Mesh, Model, Relief, Scene, Shade};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    };
+    let look = Look {
+        exposure: 1.0,
+        bloom: 0.4,
+        bloom_from: 1.0,
+        haze: 0.5,
+    };
+    let light = Light {
+        at: [1.0, 2.0, 3.0],
+        color: [8.0, 4.0, 1.0],
+        reach: 6.0,
+    };
+    let shade = Shade {
+        ao_radius: 0.75,
+        ao_strength: 0.6,
+        soft: 2,
+        sharp: 8,
+        shafts: 0.5,
+    };
+    let grade = Grade {
+        saturation: 1.1,
+        contrast: 1.05,
+        warmth: 0.2,
+        vignette: 0.25,
+    };
+    let relief = |image: u16| Relief {
+        image: ResourceId(image),
+        depth: 0.02,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.shade(&shade), Err(VyError::DlState), "no look");
+    assert_eq!(f.relief(&relief(1)), Err(VyError::DlState), "no look");
+    f.look(&look).unwrap();
+    f.light(&light).unwrap();
+    let mut bad = shade;
+    bad.sharp = 0;
+    assert_eq!(f.shade(&bad), Err(VyError::Arg));
+    f.shade(&shade).unwrap();
+    assert_eq!(f.shade(&shade), Err(VyError::DlState), "a second shade");
+    assert_eq!(f.light(&light), Err(VyError::DlState), "a light after");
+    let mut bad = grade;
+    bad.contrast = 3.0;
+    assert_eq!(f.grade(&bad), Err(VyError::Arg));
+    f.grade(&grade).unwrap();
+    f.relief(&relief(1)).unwrap();
+    assert_eq!(f.relief(&relief(1)), Err(VyError::Arg), "twice an image");
+    assert_eq!(f.relief(&relief(0)), Err(VyError::Arg), "image 0");
+    f.relief(&relief(2)).unwrap();
+    assert_eq!(f.grade(&grade), Err(VyError::DlState), "a grade after");
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    assert_eq!(f.relief(&relief(3)), Err(VyError::DlState), "after glass");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops.iter().position(|o| matches!(o, Op::Shade(_))).unwrap();
+    let Op::Shade(args) = &ops[at] else {
+        unreachable!()
+    };
+    assert_eq!(&args[0..4], &0.75f32.to_le_bytes());
+    assert_eq!(i32::from_le_bytes(args[8..12].try_into().unwrap()), 2);
+    assert_eq!(i32::from_le_bytes(args[12..16].try_into().unwrap()), 8);
+    assert_eq!(ops[at + 1], Op::Grade([1.1, 1.05, 0.2, 0.25]));
+    assert_eq!(
+        ops[at + 2],
+        Op::Relief {
+            image: 1,
+            depth: 0.02
+        }
+    );
+    assert!(matches!(ops[at + 3], Op::Relief { image: 2, .. }));
+    assert!(matches!(ops[at + 4], Op::Glass { .. }));
 }

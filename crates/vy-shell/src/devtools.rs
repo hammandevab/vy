@@ -241,6 +241,30 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Shade(sh) => OpInfo {
+                name: "SHADE",
+                bytes: vy_dl::SHADE_BYTES,
+                detail: format!(
+                    "vrår {:.2} m styrka {:.2} mjuk {} skarp {} strålar {:.2}",
+                    sh.ao_radius, sh.ao_strength, sh.soft, sh.sharp, sh.shafts
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Grade(gr) => OpInfo {
+                name: "GRADE",
+                bytes: vy_dl::GRADE_BYTES,
+                detail: format!(
+                    "mättnad {:.2} kontrast {:.2} värme {:.2} hörn {:.2}",
+                    gr.saturation, gr.contrast, gr.warmth, gr.vignette
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Relief(r) => OpInfo {
+                name: "RELIEF",
+                bytes: vy_dl::RELIEF_BYTES,
+                detail: format!("bild {} djup {:.3} m", r.image, r.depth),
+                rect: None,
+            },
             vy_dl::Op::Image {
                 x,
                 y,

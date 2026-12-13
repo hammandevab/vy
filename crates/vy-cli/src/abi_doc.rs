@@ -926,6 +926,151 @@ pub fn abi_1_5_listing() -> String {
     out
 }
 
+/// Where the listing of what ABI 1.6 adds lives.
+pub const PATH_1_6: &str = "docs/ABI-1.6.md";
+
+/// The human-readable listing of what ABI 1.6 adds, byte for byte what
+/// `docs/ABI-1.6.md` holds (SPEC-I.1.1). ABI 1.6 is under work (SPEC
+/// appendix I): the file is generated anew when the tables change, and
+/// pinned to its bytes when the appendix is frozen (SPEC-I.1.2).
+pub fn abi_1_6_listing() -> String {
+    use vy_abi::m3;
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.6 – tillägg till 1.5");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.6`; testet \\\n\
+         `spec_i_1_1_abi_1_6_listing` i `vy-cli` fallerar när filen avviker från \\\n\
+         konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.5.md` gäller oförändrat; det \\\n\
+         här är det 1.6 lägger till. ABI 1.6 är under arbete (SPEC bilaga I). Normativ \\\n\
+         text står i `SPEC.md` bilaga I; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.6 (`abi_version()` returnerar 106; `vy_init` får `abi_minor` 6)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_6.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    // The imports of 1.0 to 1.5 come before: numbered on from them.
+    let before = vy_abi::imports().filter(|(_, minor)| *minor < 6).count();
+    for (i, s) in vy_abi::IMPORTS_1_6.iter().enumerate() {
+        let group = match s.name {
+            "dl_shade" => "3D-lagret, hur ljuset faller (SPEC-I.2.2)",
+            "dl_grade" => "3D-lagret, bildens färg (SPEC-I.2.3)",
+            "dl_relief" => "3D-lagret, relief i en bild (SPEC-I.2.4)",
+            other => unreachable!("an import of 1.6 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            before + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Opkoder");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Op | Namn | Fält | Byte |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    for o in vy_abi::op::ADDED_1_6 {
+        let _ = writeln!(
+            w,
+            "| 0x{:02X} | `{}` | {} | {} |",
+            o.code, o.name, o.fields, o.bytes
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Gräns | Värde | Regel |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    // Numbers as the appendix writes them: a decimal comma and a minus.
+    let num = |v: f32| format!("{v}").replace('.', ",").replace('-', "−");
+    let range = |r: (f32, f32)| format!("{}–{}", num(r.0), num(r.1));
+    let rows: [(&str, String, &str); 9] = [
+        (
+            "`RELIEF` i en lista",
+            format!("högst {}, en för varje bild", m3::MAX_RELIEFS),
+            "SPEC-I.2.1",
+        ),
+        (
+            "vad `dl_shade`, `dl_grade` och `dl_relief` läser",
+            format!(
+                "{}, {} och {} byte",
+                m3::SHADE_ARG_BYTES,
+                m3::GRADE_ARG_BYTES,
+                m3::RELIEF_ARG_BYTES
+            ),
+            "SPEC-I.2.2–I.2.4",
+        ),
+        (
+            "`dl_shade` läser",
+            m3::SHADE_ARG_FIELDS.to_string(),
+            "SPEC-I.2.2",
+        ),
+        (
+            "`dl_relief` läser",
+            m3::RELIEF_ARG_FIELDS.to_string(),
+            "SPEC-I.2.4",
+        ),
+        (
+            "`ao_radius`, `ao_strength`",
+            format!(
+                "2^{}–{}, 0–1",
+                m3::AO_RADIUS.0.log2() as i32,
+                m3::AO_RADIUS.1
+            ),
+            "SPEC-I.2.2",
+        ),
+        (
+            "`soft`, `sharp`, `shafts`",
+            format!(
+                "0–{}, 1–{}, 0–{}",
+                m3::MAX_SOFT,
+                m3::MAX_SHARP,
+                m3::MAX_SHAFTS
+            ),
+            "SPEC-I.2.2",
+        ),
+        (
+            "`saturation`, `contrast`, `warmth`, `vignette`",
+            m3::GRADE_RANGES.map(range).join(", "),
+            "SPEC-I.2.3",
+        ),
+        (
+            "reliefens `depth`",
+            format!(
+                "2^{}–{}",
+                m3::RELIEF_DEPTH.0.log2() as i32,
+                m3::RELIEF_DEPTH.1
+            ),
+            "SPEC-I.2.4",
+        ),
+        (
+            "skuggan i vrår och strålarna",
+            format!(
+                "{} punkter i {} vridningar ({}), {} steg",
+                m3::AO_POINTS,
+                m3::AO_TURNS.len(),
+                m3::AO_TURNS.map(|t| t.to_string()).join(", "),
+                m3::SHAFT_STEPS
+            ),
+            "SPEC-I.3.2, SPEC-I.3.7",
+        ),
+    ];
+    for (name, value, rule) in rows {
+        let _ = writeln!(w, "| {name} | {value} | {rule} |");
+    }
+    out
+}
+
 /// Where the listing of what ABI 1.3 adds lives.
 pub const PATH_1_3: &str = "docs/ABI-1.3.md";
 
@@ -1226,6 +1371,55 @@ mod tests {
         assert!(
             committed == listing,
             "{PATH_1_5} differs from what vy-abi generates: ABI 1.5 is frozen (SPEC-H.1.2)"
+        );
+    }
+
+    /// SPEC-I.1.1: the committed listing of what 1.6 adds is exactly what
+    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.6` prints
+    /// it), and nothing of it is in a listing of an earlier version.
+    #[test]
+    fn spec_i_1_1_abi_1_6_listing() {
+        let listing = abi_1_6_listing();
+        assert!(listing.contains("`abi_version()` returnerar 106"));
+        for row in [
+            "| 46 | `dl_shade(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, hur ljuset faller (SPEC-I.2.2) |",
+            "| 47 | `dl_grade(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, bildens färg (SPEC-I.2.3) |",
+            "| 48 | `dl_relief(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, relief i en bild (SPEC-I.2.4) |",
+            "| 0x0F | `SHADE` | ao_radius, ao_strength: f32; soft, sharp: u8; shafts: f32 | 15 |",
+            "| 0x10 | `GRADE` | saturation, contrast, warmth, vignette: f32 | 17 |",
+            "| 0x11 | `RELIEF` | image: u16; depth: f32 | 7 |",
+            "| `RELIEF` i en lista | högst 64, en för varje bild | SPEC-I.2.1 |",
+        ] {
+            assert!(listing.contains(row), "{row}\n{listing}");
+        }
+        for old in [
+            abi_listing(),
+            abi_1_1_listing(),
+            abi_1_2_listing(),
+            abi_1_3_listing(),
+            abi_1_4_listing(),
+            abi_1_5_listing(),
+        ] {
+            for name in [
+                "dl_shade",
+                "dl_grade",
+                "dl_relief",
+                "SHADE",
+                "GRADE",
+                "RELIEF",
+            ] {
+                assert!(!old.contains(name), "{name}");
+            }
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_6);
+        let committed =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            committed == listing,
+            "{PATH_1_6} differs from what vy-abi generates: run `cargo run -p vy-cli -- \
+             abi-dump 1.6 > {PATH_1_6}` (ABI 1.6 is under work, SPEC-I.1.2)"
         );
     }
 
@@ -1761,10 +1955,11 @@ mod tests {
     /// test builds by; all three look for those words.
     ///
     /// The line has the words exactly when this build carries a minor
-    /// version that is not frozen. Today it carries 1.5, which is frozen
-    /// with its listing pinned (`spec_h_1_2_abi_1_5_listing_is_frozen`),
-    /// so the line does not have them. `FROZEN_MINOR` is raised only in
-    /// the commit that freezes a later minor version and pins its listing.
+    /// version that is not frozen. Today it carries 1.6, which is under
+    /// work (SPEC appendix I), so the line has them, and 1.5 is the highest
+    /// frozen, with its listing pinned (`spec_h_1_2_abi_1_5_listing_is_frozen`).
+    /// `FROZEN_MINOR` is raised only in the commit that freezes 1.6 and
+    /// pins its listing.
     #[test]
     fn an_abi_under_work_is_not_released() {
         const WORDS: &str = "under arbete (bilaga";

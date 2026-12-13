@@ -53,6 +53,7 @@ fn main() -> ExitCode {
                 Some("1.3") => print!("{}", vy_cli::abi_doc::abi_1_3_listing()),
                 Some("1.4") => print!("{}", vy_cli::abi_doc::abi_1_4_listing()),
                 Some("1.5") => print!("{}", vy_cli::abi_doc::abi_1_5_listing()),
+                Some("1.6") => print!("{}", vy_cli::abi_doc::abi_1_6_listing()),
                 Some(_) => return usage(),
             }
             return ExitCode::SUCCESS;

@@ -361,6 +361,39 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_shade`: how light falls in the layer, the shadow in corners,
+    /// soft shadows, sharp images and the sun's shafts (SPEC-I.2.2), after
+    /// the look and the lights and before the glass (SPEC-I.2.1); it needs
+    /// a [`Frame::look`]. ABI 1.6.
+    pub fn shade(&mut self, shade: &crate::m3::Shade) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::shade(shade)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_grade`: how the picture is finished after the curve, its
+    /// saturation, contrast, warmth and darker corners (SPEC-I.2.3), after
+    /// the shade and before the reliefs and the glass (SPEC-I.2.1); it
+    /// needs a [`Frame::look`]. ABI 1.6.
+    pub fn grade(&mut self, grade: &crate::m3::Grade) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::grade(grade)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_relief`: the image's alpha is a height `depth` deep, and every
+    /// lit mesh with the image is drawn with it (SPEC-I.2.4, SPEC-I.3.6),
+    /// after the grade and before the glass (SPEC-I.2.1); one an image, at
+    /// most 64 a frame, and it needs a [`Frame::look`]. ABI 1.6.
+    pub fn relief(&mut self, relief: &crate::m3::Relief) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::relief(relief)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_path`: fill (`stroke_w == 0`) or stroke a path.
     pub fn path(&mut self, path: &Path, color: Color, stroke_w: f32) -> Result<(), VyError> {
         self.slot()?;

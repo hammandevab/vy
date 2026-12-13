@@ -1946,7 +1946,14 @@ impl<'a> Canvas<'a> {
             // have no footprint.
             if matches!(
                 op,
-                Op::Scene(_) | Op::Mesh(_) | Op::Look(_) | Op::Light(_) | Op::Glass(_)
+                Op::Scene(_)
+                    | Op::Mesh(_)
+                    | Op::Look(_)
+                    | Op::Light(_)
+                    | Op::Glass(_)
+                    | Op::Shade(_)
+                    | Op::Grade(_)
+                    | Op::Relief(_)
             ) {
                 if let Some(r) = record.as_deref_mut() {
                     r.push(None);
@@ -2027,7 +2034,14 @@ impl<'a> Canvas<'a> {
                 | Op::Sprite { .. } => Ok(()),
                 // The 3D layer is drawn under the list, before it
                 // (SPEC-D.4.1): no footprint, nothing in this pass.
-                Op::Scene(_) | Op::Mesh(_) | Op::Look(_) | Op::Light(_) | Op::Glass(_) => Ok(()),
+                Op::Scene(_)
+                | Op::Mesh(_)
+                | Op::Look(_)
+                | Op::Light(_)
+                | Op::Glass(_)
+                | Op::Shade(_)
+                | Op::Grade(_)
+                | Op::Relief(_) => Ok(()),
             };
             if drawn.is_err() {
                 truncated = true;

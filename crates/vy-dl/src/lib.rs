@@ -139,6 +139,12 @@ pub enum Op {
     /// A model drawn see-through or adding its light, since ABI 1.5
     /// (SPEC-H.2.5).
     Glass(Glass),
+    /// How light falls in the layer, since ABI 1.6 (SPEC-I.2.5).
+    Shade(Shade),
+    /// How the picture is finished, since ABI 1.6 (SPEC-I.2.5).
+    Grade(Grade),
+    /// An image's height in its alpha, since ABI 1.6 (SPEC-I.2.5).
+    Relief(Relief),
 }
 
 /// The fields of `SCENE` (SPEC-D.6.1): 43 `f32`, in this order on the wire.
@@ -388,6 +394,92 @@ impl Glass {
     }
 }
 
+/// The fields of `SHADE` (SPEC-I.2.5): the shadow in corners, the
+/// sun's soft shadows, sharp images and the sun's shafts (SPEC-I.3.1 to
+/// SPEC-I.3.7).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shade {
+    /// How far round a point other surfaces darken it, in the world's
+    /// units.
+    pub ao_radius: f32,
+    /// How dark the corners get, 0–1; 0 for none.
+    pub ao_strength: f32,
+    /// How soft the sun's shadow is, 0–4; 0 as SPEC-D.7.5.
+    pub soft: u8,
+    /// How many points an image is read at, 1–16; 1 as SPEC-D.7.3.
+    pub sharp: u8,
+    /// How strong the sun's shafts are, 0–4; 0 for none.
+    pub shafts: f32,
+}
+
+impl Shade {
+    /// True when the values are as SPEC-I.2.2 requires.
+    pub fn values_valid(&self) -> bool {
+        let (least, most) = vy_abi::m3::AO_RADIUS;
+        (least..=most).contains(&self.ao_radius)
+            && (0.0..=1.0).contains(&self.ao_strength)
+            && i32::from(self.soft) <= vy_abi::m3::MAX_SOFT
+            && (1..=vy_abi::m3::MAX_SHARP).contains(&i32::from(self.sharp))
+            && (0.0..=vy_abi::m3::MAX_SHAFTS).contains(&self.shafts)
+    }
+
+    /// True when the layer has the pass before it (SPEC-I.3.1): the shadow
+    /// in corners or the shafts are on.
+    pub fn needs_depths(&self) -> bool {
+        self.ao_strength > 0.0 || self.shafts > 0.0
+    }
+}
+
+/// The fields of `GRADE` (SPEC-I.2.5): what is done to the picture after
+/// the curve (SPEC-I.3.8).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grade {
+    /// 0–2: 0 grey, 1 as it is.
+    pub saturation: f32,
+    /// 0.5–2: 1 as it is.
+    pub contrast: f32,
+    /// −1–1: above 0 redder, below bluer.
+    pub warmth: f32,
+    /// 0–1: how much darker the corners are.
+    pub vignette: f32,
+}
+
+impl Grade {
+    /// True when the values are as SPEC-I.2.3 requires.
+    pub fn values_valid(&self) -> bool {
+        [self.saturation, self.contrast, self.warmth, self.vignette]
+            .iter()
+            .zip(vy_abi::m3::GRADE_RANGES)
+            .all(|(v, (least, most))| (least..=most).contains(v))
+    }
+}
+
+/// The fields of `RELIEF` (SPEC-I.2.5): image `image` has a height in its
+/// alpha, `depth` deep (SPEC-I.3.6).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Relief {
+    /// The image's resource id.
+    pub image: u16,
+    /// How deep the height is, in the world's units.
+    pub depth: f32,
+}
+
+impl Relief {
+    /// True when the depth is as SPEC-I.2.4 requires; whether the image
+    /// exists is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        let (least, most) = vy_abi::m3::RELIEF_DEPTH;
+        self.image != 0 && (least..=most).contains(&self.depth)
+    }
+}
+
+/// Bytes of a `SHADE` op on the wire (SPEC-I.2.5).
+pub const SHADE_BYTES: usize = 15;
+/// Bytes of a `GRADE` op on the wire (SPEC-I.2.5).
+pub const GRADE_BYTES: usize = 17;
+/// Bytes of a `RELIEF` op on the wire (SPEC-I.2.5).
+pub const RELIEF_BYTES: usize = 7;
+
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
 ///
 /// Every method that can fail returns the ABI status code from `vy_abi::err`.
@@ -411,6 +503,10 @@ pub struct DisplayList {
     last: u8,
     /// `LIGHT` in the list (SPEC-H.2.1).
     lights: u32,
+    /// The list has a `LOOK` (SPEC-I.2.1).
+    look: bool,
+    /// The images of the list's `RELIEF`, in order (SPEC-I.2.1).
+    reliefs: Vec<u16>,
 }
 
 impl DisplayList {
@@ -439,6 +535,8 @@ impl DisplayList {
         self.layer_ops = 0;
         self.last = 0;
         self.lights = 0;
+        self.look = false;
+        self.reliefs.clear();
         Ok(())
     }
 
@@ -585,7 +683,16 @@ impl DisplayList {
     /// is any of its 3D part's (SPEC-H.2.1), then it has room for the op,
     /// and for one more `MESH` or `GLASS` and their triangles and vertices.
     pub fn may_glass(&self, triangles: u64, vertices: u64) -> Result<(), i32> {
-        let after = [op::SCENE, op::MESH, op::LOOK, op::LIGHT, op::GLASS];
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::GLASS,
+        ];
         if !self.open || !self.in_layer(&after) {
             return Err(err::E_DL_STATE);
         }
@@ -601,6 +708,100 @@ impl DisplayList {
             self.f(v);
         }
         self.layered(op::LOOK);
+        self.look = true;
+        Ok(())
+    }
+
+    /// `dl_shade` may write a `SHADE`, as SPEC-I.2.2 tries it: the list has
+    /// a `LOOK` and its last op is the `LOOK` or a `LIGHT` (SPEC-I.2.1),
+    /// then it has room. The values are the caller's to check, after this.
+    pub fn may_shade(&self) -> Result<(), i32> {
+        if !self.open || !self.look || !self.in_layer(&[op::LOOK, op::LIGHT]) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(SHADE_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `dl_grade` may write a `GRADE`, as SPEC-I.2.3 tries it: the list
+    /// has a `LOOK` and its last op is the `LOOK`, a `LIGHT` or the `SHADE`
+    /// (SPEC-I.2.1), then it has room.
+    pub fn may_grade(&self) -> Result<(), i32> {
+        if !self.open || !self.look || !self.in_layer(&[op::LOOK, op::LIGHT, op::SHADE]) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(GRADE_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `dl_relief` may write a `RELIEF`, as SPEC-I.2.4 tries it: the list
+    /// has a `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`,
+    /// the `GRADE` or a `RELIEF` (SPEC-I.2.1), then it has room and fewer
+    /// than 64 `RELIEF`. Whether the image is there and has one already is
+    /// the caller's to check, after this ([`DisplayList::has_relief`]).
+    pub fn may_relief(&self) -> Result<(), i32> {
+        let after = [op::LOOK, op::LIGHT, op::SHADE, op::GRADE, op::RELIEF];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(RELIEF_BYTES) || self.reliefs.len() as u32 >= vy_abi::m3::MAX_RELIEFS {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// True when the list has a `RELIEF` for image `image` (SPEC-I.2.4).
+    pub fn has_relief(&self, image: u16) -> bool {
+        self.reliefs.contains(&image)
+    }
+
+    /// `SHADE` (SPEC-I.2.5), after [`DisplayList::may_shade`] and the
+    /// caller's check of the values.
+    pub fn shade(&mut self, shade: &Shade) -> Result<(), i32> {
+        self.may_shade()?;
+        self.buf.push(op::SHADE);
+        self.f(shade.ao_radius);
+        self.f(shade.ao_strength);
+        self.buf.push(shade.soft);
+        self.buf.push(shade.sharp);
+        self.f(shade.shafts);
+        self.layered(op::SHADE);
+        Ok(())
+    }
+
+    /// `GRADE` (SPEC-I.2.5), after [`DisplayList::may_grade`] and the
+    /// caller's check of the values.
+    pub fn grade(&mut self, grade: &Grade) -> Result<(), i32> {
+        self.may_grade()?;
+        self.buf.push(op::GRADE);
+        for v in [
+            grade.saturation,
+            grade.contrast,
+            grade.warmth,
+            grade.vignette,
+        ] {
+            self.f(v);
+        }
+        self.layered(op::GRADE);
+        Ok(())
+    }
+
+    /// `RELIEF` (SPEC-I.2.5), after [`DisplayList::may_relief`] and the
+    /// caller's checks; a second `RELIEF` for the same image is `E_ARG`.
+    pub fn relief(&mut self, relief: &Relief) -> Result<(), i32> {
+        self.may_relief()?;
+        if self.has_relief(relief.image) {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::RELIEF);
+        self.u16(relief.image);
+        self.f(relief.depth);
+        self.layered(op::RELIEF);
+        self.reliefs.push(relief.image);
         Ok(())
     }
 
@@ -1034,6 +1235,23 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 at: [c.f32()?, c.f32()?, c.f32()?],
                 color: [c.f32()?, c.f32()?, c.f32()?],
                 reach: c.f32()?,
+            })),
+            op::SHADE => out.push(Op::Shade(Shade {
+                ao_radius: c.f32()?,
+                ao_strength: c.f32()?,
+                soft: c.u8()?,
+                sharp: c.u8()?,
+                shafts: c.f32()?,
+            })),
+            op::GRADE => out.push(Op::Grade(Grade {
+                saturation: c.f32()?,
+                contrast: c.f32()?,
+                warmth: c.f32()?,
+                vignette: c.f32()?,
+            })),
+            op::RELIEF => out.push(Op::Relief(Relief {
+                image: c.u16()?,
+                depth: c.f32()?,
             })),
             op::GLASS => {
                 let model = c.u32()?;
@@ -1865,5 +2083,212 @@ mod tests {
         dl.glass(&glass(1), 1, 999_999).unwrap();
         assert_eq!(dl.glass(&glass(2), 1, 2), Err(err::E_DL_FULL));
         assert_eq!(dl.may_glass(1, 1), Ok(()));
+    }
+
+    fn shade() -> Shade {
+        Shade {
+            ao_radius: 0.75,
+            ao_strength: 0.6,
+            soft: 2,
+            sharp: 8,
+            shafts: 0.5,
+        }
+    }
+
+    fn grade() -> Grade {
+        Grade {
+            saturation: 1.1,
+            contrast: 1.05,
+            warmth: 0.2,
+            vignette: 0.25,
+        }
+    }
+
+    fn relief(image: u16) -> Relief {
+        Relief { image, depth: 0.02 }
+    }
+
+    /// A list with its `SCENE`, a `MESH` and its `LOOK`.
+    fn looked() -> DisplayList {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        dl.look(&look()).unwrap();
+        dl
+    }
+
+    /// SPEC-I.2.5: `SHADE`, `GRADE` and `RELIEF` on the wire: their codes,
+    /// their fields in order, little-endian, and 15, 17 and 7 bytes with
+    /// the opcode; they decode to what was written.
+    #[test]
+    fn spec_i_2_5_shade_grade_and_relief_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.shade(&shade()).unwrap();
+        dl.grade(&grade()).unwrap();
+        dl.relief(&relief(4)).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, SHADE_BYTES + GRADE_BYTES + RELIEF_BYTES + 1);
+        assert_eq!((SHADE_BYTES, GRADE_BYTES, RELIEF_BYTES), (15, 17, 7));
+        assert_eq!(b[at], 0x0F);
+        assert_eq!(&b[at + 1..at + 5], &0.75f32.to_le_bytes());
+        assert_eq!(&b[at + 5..at + 9], &0.6f32.to_le_bytes());
+        assert_eq!((b[at + 9], b[at + 10]), (2, 8));
+        assert_eq!(&b[at + 11..at + 15], &0.5f32.to_le_bytes());
+        let g = at + 15;
+        assert_eq!(b[g], 0x10);
+        assert_eq!(&b[g + 1..g + 5], &1.1f32.to_le_bytes());
+        assert_eq!(&b[g + 13..g + 17], &0.25f32.to_le_bytes());
+        let r = g + 17;
+        assert_eq!(b[r], 0x11);
+        assert_eq!(&b[r + 1..r + 3], &4u16.to_le_bytes());
+        assert_eq!(&b[r + 3..r + 7], &0.02f32.to_le_bytes());
+        assert_eq!(
+            decode(b).unwrap()[3..],
+            [
+                Op::Shade(shade()),
+                Op::Grade(grade()),
+                Op::Relief(relief(4))
+            ]
+        );
+    }
+
+    /// SPEC-I.2.2 to SPEC-I.2.4: the values the calls try, which the one
+    /// who draws tries again (SPEC-I.2.6).
+    #[test]
+    fn spec_i_2_2_shade_grade_and_relief_values_are_checked() {
+        assert!(shade().values_valid());
+        let broken: [fn(&mut Shade); 10] = [
+            |s| s.ao_radius = 0.0,
+            |s| s.ao_radius = 16.5,
+            |s| s.ao_radius = f32::NAN,
+            |s| s.ao_strength = -0.1,
+            |s| s.ao_strength = 1.1,
+            |s| s.soft = 5,
+            |s| s.sharp = 0,
+            |s| s.sharp = 17,
+            |s| s.shafts = 4.5,
+            |s| s.shafts = f32::INFINITY,
+        ];
+        for (i, b) in broken.iter().enumerate() {
+            let mut sh = shade();
+            b(&mut sh);
+            assert!(!sh.values_valid(), "shade {i}");
+        }
+        let edge = Shade {
+            ao_radius: vy_abi::m3::AO_RADIUS.0,
+            ao_strength: 0.0,
+            soft: 0,
+            sharp: 1,
+            shafts: 0.0,
+        };
+        assert!(edge.values_valid() && !edge.needs_depths());
+        assert!(Shade {
+            soft: 4,
+            sharp: 16,
+            ao_radius: 16.0,
+            ao_strength: 1.0,
+            shafts: 4.0
+        }
+        .values_valid());
+        assert!(grade().values_valid());
+        let broken: [fn(&mut Grade); 9] = [
+            |g| g.saturation = -0.1,
+            |g| g.saturation = 2.1,
+            |g| g.contrast = 0.4,
+            |g| g.contrast = 2.1,
+            |g| g.warmth = -1.1,
+            |g| g.warmth = 1.1,
+            |g| g.vignette = -0.1,
+            |g| g.vignette = 1.1,
+            |g| g.contrast = f32::NAN,
+        ];
+        for (i, b) in broken.iter().enumerate() {
+            let mut gr = grade();
+            b(&mut gr);
+            assert!(!gr.values_valid(), "grade {i}");
+        }
+        assert!(relief(1).values_valid());
+        for depth in [0.0, 1.5, f32::NAN, -0.01] {
+            assert!(!Relief { image: 1, depth }.values_valid(), "{depth}");
+        }
+        assert!(!relief(0).values_valid());
+        assert!(Relief {
+            image: 1,
+            depth: 1.0
+        }
+        .values_valid());
+    }
+
+    /// SPEC-I.2.1: `SHADE`, `GRADE` and `RELIEF` need a `LOOK`, stand after
+    /// its `LOOK` and `LIGHT` and before its `GLASS`, in that order, one
+    /// `SHADE`, one `GRADE` and at most 64 `RELIEF`, one an image; nothing
+    /// of the 3D part before them may come after them, and a refused call
+    /// writes nothing.
+    #[test]
+    fn spec_i_2_1_the_order_of_shade_grade_and_relief() {
+        // No list, no SCENE, no LOOK.
+        let mut dl = DisplayList::new();
+        assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        dl.light(&light()).unwrap();
+        assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
+        assert_eq!(dl.grade(&grade()), Err(err::E_DL_STATE));
+        assert_eq!(dl.relief(&relief(1)), Err(err::E_DL_STATE));
+        // Straight after the LOOK, or after its LIGHT, each may come.
+        for k in 0..3 {
+            for lit in [false, true] {
+                let mut dl = looked();
+                if lit {
+                    dl.light(&light()).unwrap();
+                }
+                match k {
+                    0 => dl.shade(&shade()).unwrap(),
+                    1 => dl.grade(&grade()).unwrap(),
+                    _ => dl.relief(&relief(1)).unwrap(),
+                }
+                assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+                assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+                assert_eq!(dl.light(&light()), Err(err::E_DL_STATE));
+                dl.glass(&glass(1), 1, 3).unwrap();
+            }
+        }
+        // In order, one SHADE and one GRADE.
+        let mut dl = looked();
+        dl.shade(&shade()).unwrap();
+        assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
+        dl.grade(&grade()).unwrap();
+        assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
+        assert_eq!(dl.grade(&grade()), Err(err::E_DL_STATE));
+        dl.relief(&relief(1)).unwrap();
+        assert_eq!(dl.grade(&grade()), Err(err::E_DL_STATE));
+        // One RELIEF an image: a second is E_ARG and writes nothing.
+        let before = (dl.bytes().len(), dl.op_count());
+        assert_eq!(dl.relief(&relief(1)), Err(err::E_ARG));
+        assert_eq!((dl.bytes().len(), dl.op_count()), before);
+        assert!(dl.has_relief(1) && !dl.has_relief(2));
+        dl.relief(&relief(2)).unwrap();
+        dl.glass(&glass(1), 1, 3).unwrap();
+        let before = (dl.bytes().len(), dl.op_count());
+        assert_eq!(dl.relief(&relief(3)), Err(err::E_DL_STATE));
+        assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
+        assert_eq!(dl.grade(&grade()), Err(err::E_DL_STATE));
+        assert_eq!((dl.bytes().len(), dl.op_count()), before);
+        // At most 64 RELIEF.
+        let mut dl = looked();
+        for i in 1..=vy_abi::m3::MAX_RELIEFS as u16 {
+            dl.relief(&relief(i)).unwrap();
+        }
+        assert_eq!(dl.relief(&relief(65)), Err(err::E_DL_FULL));
+        // A new list starts over: no LOOK, no RELIEF.
+        dl.end().unwrap();
+        dl.begin().unwrap();
+        dl.scene(&hopp_scene()).unwrap();
+        assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
+        dl.look(&look()).unwrap();
+        dl.relief(&relief(1)).unwrap();
     }
 }

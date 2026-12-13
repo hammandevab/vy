@@ -1612,6 +1612,146 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
             })
         },
     )?;
+    // Shadow in corners, soft shadows, sharp images, the sun's shafts,
+    // the picture's colour and relief (SPEC appendix I).
+    linker.func_wrap(
+        m,
+        "dl_shade",
+        |mut c: Caller<'_, Host>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let before = host.dl.bytes().len();
+                // SPEC-I.2.2: the list's state and room, then the bytes and
+                // their values.
+                let result = (|| {
+                    host.dl.may_shade()?;
+                    let bytes = slice(
+                        data,
+                        ptr,
+                        m3::SHADE_ARG_BYTES as i32,
+                        "shade",
+                        m3::SHADE_ARG_BYTES,
+                    )?;
+                    let f =
+                        |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let word =
+                        |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let (soft, sharp) = (word(2), word(3));
+                    let shade = vy_dl::Shade {
+                        ao_radius: f(0),
+                        ao_strength: f(1),
+                        soft: u8::try_from(soft).unwrap_or(u8::MAX),
+                        sharp: u8::try_from(sharp).unwrap_or(0),
+                        shafts: f(4),
+                    };
+                    if !(0..=m3::MAX_SOFT).contains(&soft)
+                        || !(1..=m3::MAX_SHARP).contains(&sharp)
+                        || !shade.values_valid()
+                    {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.dl.shade(&shade)?;
+                    Ok(())
+                })();
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+                match result {
+                    Ok(()) => err::OK,
+                    Err(fault) => host.refuse("dl_shade", &fault),
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_grade",
+        |mut c: Caller<'_, Host>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let before = host.dl.bytes().len();
+                // SPEC-I.2.3: the list's state and room, then the bytes and
+                // their values.
+                let result = (|| {
+                    host.dl.may_grade()?;
+                    let bytes = slice(
+                        data,
+                        ptr,
+                        m3::GRADE_ARG_BYTES as i32,
+                        "grade",
+                        m3::GRADE_ARG_BYTES,
+                    )?;
+                    let f =
+                        |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+                    let grade = vy_dl::Grade {
+                        saturation: f(0),
+                        contrast: f(1),
+                        warmth: f(2),
+                        vignette: f(3),
+                    };
+                    if !grade.values_valid() {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.dl.grade(&grade)?;
+                    Ok(())
+                })();
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+                match result {
+                    Ok(()) => err::OK,
+                    Err(fault) => host.refuse("dl_grade", &fault),
+                }
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_relief",
+        |mut c: Caller<'_, Host>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |data, host| {
+                let before = host.dl.bytes().len();
+                // Tried in the order SPEC-I.2.4 gives: the list, the bytes
+                // and image 0, the image as `dl_glass` tries it, then its
+                // side, a second RELIEF for it and the depth.
+                let result = (|| {
+                    host.dl.may_relief()?;
+                    let bytes = slice(
+                        data,
+                        ptr,
+                        m3::RELIEF_ARG_BYTES as i32,
+                        "relief",
+                        m3::RELIEF_ARG_BYTES,
+                    )?;
+                    let image = i32::from_le_bytes(bytes[0..4].try_into().unwrap());
+                    let depth = f32::from_le_bytes(bytes[4..8].try_into().unwrap());
+                    if image == 0 {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    let id = match u16::try_from(image) {
+                        Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+                        _ => return Err(Fault::Code(err::E_RESOURCE)),
+                    };
+                    host.images.ensure(id);
+                    let side = match host.images.get(id) {
+                        Ok(img) => (img.width == img.height).then_some(img.width),
+                        Err(e) => {
+                            host.host_log(format!("dl_relief: resource {id}: {e}"));
+                            return Err(Fault::Code(e.code()));
+                        }
+                    };
+                    let relief = vy_dl::Relief { image: id, depth };
+                    if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE)
+                        || host.dl.has_relief(id)
+                        || !relief.values_valid()
+                    {
+                        return Err(Fault::Code(err::E_ARG));
+                    }
+                    host.dl.relief(&relief)?;
+                    Ok(())
+                })();
+                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+                match result {
+                    Ok(()) => err::OK,
+                    Err(fault) => host.refuse("dl_relief", &fault),
+                }
+            })
+        },
+    )?;
     linker.func_wrap(
         m,
         "dl_path",

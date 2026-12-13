@@ -428,3 +428,107 @@ pub(crate) fn glass(model: ModelId, glass: &Glass) -> Result<(), VyError> {
     // SAFETY: `b` holds the 76 bytes `dl_glass` reads.
     check(unsafe { raw::dl_glass(model.0 as i32, b.as_ptr()) }).map(drop)
 }
+
+/// How light falls in the layer (SPEC-I.2.2, SPEC-I.3.1 to SPEC-I.3.7),
+/// ABI 1.6. It needs a [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shade {
+    /// How far round a point other surfaces darken it, in the world's
+    /// units, 2^-20 to 16.
+    pub ao_radius: f32,
+    /// How dark corners, creases and the ground under things get, 0–1; 0
+    /// for none.
+    pub ao_strength: f32,
+    /// How soft the sun's shadow is, 0–4; 0 as in 1.5.
+    pub soft: u8,
+    /// How many points an image seen at a slant is read at, 1–16; 1 as in
+    /// 1.5. The ground ahead stays sharp to the horizon.
+    pub sharp: u8,
+    /// How strong the sun's shafts past what stands in its way are, 0–4;
+    /// 0 for none.
+    pub shafts: f32,
+}
+
+impl Shade {
+    fn bytes(&self) -> [u8; m3::SHADE_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::SHADE_ARG_BYTES as usize];
+        let words = [
+            self.ao_radius.to_le_bytes(),
+            self.ao_strength.to_le_bytes(),
+            i32::from(self.soft).to_le_bytes(),
+            i32::from(self.sharp).to_le_bytes(),
+            self.shafts.to_le_bytes(),
+        ];
+        for (d, w) in out.chunks_exact_mut(4).zip(words) {
+            d.copy_from_slice(&w);
+        }
+        out
+    }
+}
+
+/// How the picture is finished after the curve (SPEC-I.2.3, SPEC-I.3.8),
+/// ABI 1.6. It needs a [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grade {
+    /// 0–2: 0 grey, 1 as it is, 2 twice as colourful.
+    pub saturation: f32,
+    /// 0.5–2: 1 as it is.
+    pub contrast: f32,
+    /// −1 to 1: above 0 warmer, below 0 colder.
+    pub warmth: f32,
+    /// 0–1: how much darker the corners are.
+    pub vignette: f32,
+}
+
+impl Grade {
+    fn bytes(&self) -> [u8; m3::GRADE_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::GRADE_ARG_BYTES as usize];
+        let v = [self.saturation, self.contrast, self.warmth, self.vignette];
+        for (d, v) in out.chunks_exact_mut(4).zip(v) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// An image of the package with a height in its alpha (SPEC-I.2.4,
+/// SPEC-I.3.6), ABI 1.6: every lit mesh with the image is drawn with
+/// normals that follow it, so that joints, cracks and grain catch and lose
+/// the light. It needs a [`Look`]. One an image, at most 64 a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Relief {
+    /// The image.
+    pub image: ResourceId,
+    /// How deep its height is, in the world's units, 2^-20 to 1.
+    pub depth: f32,
+}
+
+impl Relief {
+    fn bytes(&self) -> [u8; m3::RELIEF_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::RELIEF_ARG_BYTES as usize];
+        out[..4].copy_from_slice(&i32::from(self.image.0).to_le_bytes());
+        out[4..].copy_from_slice(&self.depth.to_le_bytes());
+        out
+    }
+}
+
+/// `dl_shade` with `shade`'s bytes (SPEC-I.2.2).
+pub(crate) fn shade(shade: &Shade) -> Result<(), VyError> {
+    let b = shade.bytes();
+    // SAFETY: `b` holds the 20 bytes `dl_shade` reads.
+    check(unsafe { raw::dl_shade(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_grade` with `grade`'s bytes (SPEC-I.2.3).
+pub(crate) fn grade(grade: &Grade) -> Result<(), VyError> {
+    let b = grade.bytes();
+    // SAFETY: `b` holds the 16 bytes `dl_grade` reads.
+    check(unsafe { raw::dl_grade(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_relief` with `relief`'s bytes (SPEC-I.2.4).
+pub(crate) fn relief(relief: &Relief) -> Result<(), VyError> {
+    let b = relief.bytes();
+    // SAFETY: `b` holds the 8 bytes `dl_relief` reads.
+    check(unsafe { raw::dl_relief(b.as_ptr()) }).map(drop)
+}
