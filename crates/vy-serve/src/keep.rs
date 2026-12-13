@@ -41,8 +41,12 @@ pub const TOKEN: usize = 32;
 pub const MOST: usize = 1024 - 1 - TOKEN;
 /// How long a session lasts.
 pub const SESSION_MS: u64 = 12 * 3600 * 1000;
-/// The most sessions held at once.
+/// The most sessions held at once, and of one account on one page: a new
+/// one takes the place of the account's that runs out first, and in a
+/// full table of the one of all that runs out first (granskning 0083,
+/// fynd 4).
 const SESSIONS: usize = 10_000;
+const PER_ACCOUNT: usize = 4;
 /// A session saves at most once in this long.
 const SAVE_EVERY_MS: u64 = 500;
 /// The length of a nonce of the ID service (`vy_id::service`).
@@ -114,6 +118,24 @@ impl Kept {
     /// Keep things in `keep/` of `id_dir`, the ID service's directory.
     pub(crate) fn open(&self, id_dir: &Path) {
         self.inner().dir = Some(id_dir.join("keep"));
+    }
+
+    /// Forget all of account `uid`: what each page kept for it and its
+    /// sessions, as the ID service has deleted it (granskning 0083, fynd
+    /// 3: a deleted account keeps its name and its number, nothing else).
+    pub(crate) fn forget(&self, uid: [u8; 16]) {
+        let mut inner = self.inner();
+        inner.sessions.retain(|_, s| s.uid != uid);
+        let Some(dir) = inner.dir.clone() else {
+            return;
+        };
+        drop(inner);
+        let Ok(pages) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        for page in pages.flatten() {
+            let _ = std::fs::remove_file(page.path().join(hex(&uid)));
+        }
     }
 
     /// Answer a request under [`KEEP_PREFIX`]: `rest` is the path after
@@ -198,10 +220,28 @@ impl Kept {
         let kept = &kept[..kept.len().min(MOST)];
         {
             let mut inner = self.inner();
+            // The account's on this page, but the newest few.
+            let mut own: Vec<([u8; TOKEN], u64)> = inner
+                .sessions
+                .iter()
+                .filter(|(_, s)| s.uid == uid && s.page == page)
+                .map(|(t, s)| (*t, s.until))
+                .collect();
+            own.sort_by_key(|&(_, until)| until);
+            for (t, _) in own.iter().take((own.len() + 1).saturating_sub(PER_ACCOUNT)) {
+                inner.sessions.remove(t);
+            }
             if inner.sessions.len() >= SESSIONS {
                 inner.sessions.retain(|_, s| s.until > now);
-                if inner.sessions.len() >= SESSIONS {
-                    return text(503, "too many sessions");
+            }
+            if inner.sessions.len() >= SESSIONS {
+                let first = inner
+                    .sessions
+                    .iter()
+                    .min_by_key(|(_, s)| s.until)
+                    .map(|(t, _)| *t);
+                if let Some(t) = first {
+                    inner.sessions.remove(&t);
                 }
             }
             inner.sessions.insert(
