@@ -1936,6 +1936,11 @@ impl Depths {
     }
 }
 
+/// The direction towards the sun in the eye, normalized (SPEC-I.3.7).
+pub(crate) fn sun_in_eye(sc: &Scene) -> [f32; 3] {
+    norm3(to_eye_dir(&sc.view, sc.sun_dir))
+}
+
 /// The shadow in corners of every pixel, smoothed (SPEC-I.3.2,
 /// SPEC-I.3.3): 1 where nothing darkens it.
 pub(crate) fn occlusion(
@@ -2043,7 +2048,7 @@ pub(crate) fn smooth(raw: &[f32], depth: &[f32], w: usize, h: usize) -> Vec<f32>
 /// The sun's shafts of every pixel, before the exposure, `σ` and the sun's
 /// colour (SPEC-I.3.7): `None` when the sun is not in front of the eye.
 pub(crate) fn shafts(d: &Depths, sc: &Scene, w: usize, h: usize, scale: f32) -> Option<Vec<f32>> {
-    let l = norm3(to_eye_dir(&sc.view, sc.sun_dir));
+    let l = sun_in_eye(sc);
     if l[2] <= 0.0 {
         return None;
     }

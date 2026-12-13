@@ -99,6 +99,13 @@ uniform float u_light_reach[16];
 // 0 a MESH, 1 a GLASS laid over, 2 a GLASS that adds its light.
 uniform int u_blend;
 uniform float u_opacity;
+// ABI 1.6 (SPEC appendix I): the shadow in corners, sharp images, soft
+// shadows and relief.
+uniform bool u_has_ao;
+uniform sampler2D u_ao;
+uniform int u_sharp;
+uniform int u_soft;
+uniform float u_relief;
 in vec3 v_world;
 in vec3 v_norm;
 in vec2 v_uv;
@@ -108,7 +115,8 @@ out vec4 f_color;
 
 // SPEC-D.7.5: the share of the 3 x 3 texels round the point, moved along
 // its normal, that are not nearer the sun than it less the margin; outside
-// the map, lit.
+// the map, lit. With `u_soft` k (SPEC-I.3.4) the (2k + 1)^2 round it,
+// weighed by (k + 1 - |i|)(k + 1 - |j|).
 float shadow(vec3 n) {
     vec3 s = (u_light * vec4(v_world + n * u_offset, 1.0)).xyz * 0.5 + 0.5;
     if (any(lessThan(s, vec3(0.0))) || any(greaterThan(s, vec3(1.0)))) {
@@ -116,23 +124,92 @@ float shadow(vec3 n) {
     }
     ivec2 size = textureSize(u_shadow, 0);
     ivec2 at = ivec2(floor(s.xy * vec2(size)));
+    if (u_soft == 0) {
+        float lit = 0.0;
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                ivec2 q = clamp(at + ivec2(dx, dy), ivec2(0), size - 1);
+                lit += (s.z - u_margin <= texelFetch(u_shadow, q, 0).r) ? 1.0 : 0.0;
+            }
+        }
+        return lit / 9.0;
+    }
     float lit = 0.0;
-    for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
+    float all = 0.0;
+    for (int dy = -4; dy <= 4; dy++) {
+        for (int dx = -4; dx <= 4; dx++) {
+            if (abs(dx) > u_soft || abs(dy) > u_soft) {
+                continue;
+            }
+            float w = float((u_soft + 1 - abs(dx)) * (u_soft + 1 - abs(dy)));
+            all += w;
             ivec2 q = clamp(at + ivec2(dx, dy), ivec2(0), size - 1);
-            lit += (s.z - u_margin <= texelFetch(u_shadow, q, 0).r) ? 1.0 : 0.0;
+            lit += (s.z - u_margin <= texelFetch(u_shadow, q, 0).r) ? w : 0.0;
         }
     }
-    return lit / 9.0;
+    return lit / all;
+}
+
+// SPEC-I.3.5: read along the way the image is drawn out, up to u_sharp
+// times, at the level of detail of the longer derivative over the reads.
+vec4 sharp(vec2 uv, vec2 dx, vec2 dy) {
+    float side = float(textureSize(u_tex, 0).x);
+    float rx = length(dx) * side;
+    float ry = length(dy) * side;
+    float big = max(rx, ry);
+    float small = min(rx, ry);
+    int k = 1;
+    if (big > 0.0) {
+        k = small > 0.0 ? int(clamp(ceil(big / small), 1.0, float(u_sharp))) : u_sharp;
+    }
+    float lod = big > 0.0 ? log2(big / float(k)) : 0.0;
+    vec2 along = rx >= ry ? dx : dy;
+    vec4 sum = vec4(0.0);
+    for (int j = 0; j < 16; j++) {
+        if (j >= k) {
+            break;
+        }
+        float f = (float(j) + 0.5) / float(k) - 0.5;
+        sum += textureLod(u_tex, uv + f * along, lod);
+    }
+    return sum / float(k);
+}
+
+// SPEC-I.3.6: how the height in the image's alpha rises along u and v in
+// size `l`.
+vec2 slope_at(vec2 uv, float l) {
+    float w = float(textureSize(u_tex, int(l)).x);
+    float st = 1.0 / w;
+    return vec2(
+        textureLod(u_tex, uv + vec2(st, 0.0), l).a - textureLod(u_tex, uv - vec2(st, 0.0), l).a,
+        textureLod(u_tex, uv + vec2(0.0, st), l).a - textureLod(u_tex, uv - vec2(0.0, st), l).a
+    ) * w / 2.0;
+}
+
+// The slope at the level of detail of SPEC-D.7.3, two sizes blended.
+vec2 slope(vec2 uv, vec2 dx, vec2 dy) {
+    float side = float(textureSize(u_tex, 0).x);
+    float top = floor(log2(side) + 0.5);
+    float rho = max(length(dx), length(dy)) * side;
+    float lam = rho > 0.0 ? clamp(log2(rho), 0.0, top) : 0.0;
+    float l0 = floor(lam);
+    vec2 s0 = slope_at(uv, l0);
+    vec2 s1 = l0 < top ? slope_at(uv, l0 + 1.0) : s0;
+    return mix(s0, s1, lam - l0);
 }
 
 void main() {
+    // The derivatives first, where every fragment of the quad runs them.
+    vec2 uvx = dFdx(v_uv);
+    vec2 uvy = dFdy(v_uv);
+    vec3 px = dFdx(v_world);
+    vec3 py = dFdy(v_world);
     vec3 base = v_col * u_tint;
     float alpha = u_opacity;
     if (u_has_tex) {
         // In linear light the texture is sRGB: decoded before it is
         // filtered (SPEC-H.3.3).
-        vec4 texel = texture(u_tex, v_uv);
+        vec4 texel = u_sharp >= 2 ? sharp(v_uv, uvx, uvy) : texture(u_tex, v_uv);
         base *= texel.rgb;
         alpha *= texel.a;
     }
@@ -141,13 +218,30 @@ void main() {
     if (u_unlit) {
         c = base;
     } else {
-        // SPEC-D.7.4.
-        vec3 n = normalize(v_norm);
+        // SPEC-D.7.4, with the relief's normal (SPEC-I.3.6) but for the
+        // shadow's offset.
+        vec3 geo = normalize(v_norm);
+        vec3 n = geo;
+        if (u_relief > 0.0 && u_has_tex) {
+            vec2 s = slope(v_uv, uvx, uvy);
+            vec3 r1 = cross(py, geo);
+            vec3 r2 = cross(geo, px);
+            float det = dot(px, r1);
+            if (det != 0.0) {
+                vec3 gu = (uvx.x * r1 + uvy.x * r2) / det;
+                vec3 gv = (uvx.y * r1 + uvy.y * r2) / det;
+                vec3 bent = geo - u_relief * (s.x * gu + s.y * gv);
+                n = length(bent) > 0.0 ? normalize(bent) : bent;
+            }
+        }
         vec3 l = u_sun_dir;
         vec3 h = normalize(l + v);
         float nl = dot(n, l);
-        float sh = nl > 0.0 ? ((u_receive && u_shadows) ? shadow(n) : 1.0) : 0.0;
-        vec3 ambient = u_sky * (0.5 + 0.5 * n.y) + u_ground * (0.5 - 0.5 * n.y);
+        float sh = nl > 0.0 ? ((u_receive && u_shadows) ? shadow(geo) : 1.0) : 0.0;
+        // SPEC-I.3.3: the shadow in corners darkens a MESH's light from the
+        // sky and the ground, and its sky in what shines.
+        float corner = (u_has_ao && u_blend == 0) ? texelFetch(u_ao, ivec2(gl_FragCoord.xy), 0).r : 1.0;
+        vec3 ambient = (u_sky * (0.5 + 0.5 * n.y) + u_ground * (0.5 - 0.5 * n.y)) * corner;
         c = base * (ambient + u_sun * max(nl, 0.0) * sh);
         float exponent = 8.0 + 120.0 * u_gloss;
         if (nl > 0.0) {
@@ -175,7 +269,7 @@ void main() {
             float nv = dot(n, v);
             vec3 r = 2.0 * nv * n - v;
             float f = 0.04 + max(u_gloss - 0.04, 0.0) * pow(1.0 - max(nv, 0.0), 5.0);
-            c += u_gloss * f * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
+            c += u_gloss * f * corner * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
         }
     }
     // SPEC-D.7.6, and SPEC-H.3.3's haze towards the sun.
@@ -214,6 +308,186 @@ const SHADOW_FRAGMENT: &str = r#"
 void main() {}
 "#;
 
+/// SPEC-I.3.1: the pass before the layer, a lit MESH's depth `e.z` and its
+/// normal in the eye, turned towards the eye, at each pixel's centre.
+const DEPTHS_VERTEX: &str = r#"
+uniform mat4 u_model;
+uniform mat3 u_normal;
+uniform mat4 u_view;
+uniform mat4 u_proj;
+in vec3 in_pos;
+in vec3 in_norm;
+out vec3 v_norm;
+out vec3 v_eye;
+void main() {
+    vec4 wp = u_model * vec4(in_pos, 1.0);
+    vec4 e = u_view * wp;
+    v_norm = u_normal * in_norm;
+    v_eye = e.xyz;
+    gl_Position = u_proj * e;
+}
+"#;
+
+const DEPTHS_FRAGMENT: &str = r#"
+uniform mat4 u_view;
+in vec3 v_norm;
+in vec3 v_eye;
+out vec4 f_color;
+void main() {
+    vec3 w = length(v_norm) > 0.0 ? normalize(v_norm) : vec3(0.0);
+    vec3 n = mat3(u_view) * w;
+    if (dot(n, v_eye) > 0.0) {
+        n = -n;
+    }
+    f_color = vec4(n, v_eye.z);
+}
+"#;
+
+/// The pass's surface at pixel `p` counted from the top: the normal and
+/// the depth, 0 for none.
+const SURFACE: &str = r#"
+uniform sampler2D u_depths;
+vec4 surface(ivec2 p) {
+    ivec2 size = textureSize(u_depths, 0);
+    return texelFetch(u_depths, ivec2(p.x, size.y - 1 - p.y), 0);
+}
+"#;
+
+/// SPEC-I.3.2: the shadow in corners of a pixel, before it is smoothed.
+const OCCLUSION: &str = r#"
+uniform ivec2 u_size;
+uniform float u_scale;
+uniform float u_focal;
+uniform vec2 u_centre;
+uniform float u_near;
+uniform float u_radius;
+uniform float u_strength;
+out vec4 f_color;
+const int TURNS[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+void main() {
+    ivec2 p = here(u_size);
+    vec4 d = surface(p);
+    if (d.w <= 0.0) {
+        f_color = vec4(1.0);
+        return;
+    }
+    float z = d.w;
+    vec3 n = d.xyz;
+    vec3 at = vec3(((float(p.x) + 0.5) / u_scale - u_centre.x) * z / u_focal,
+        (u_centre.y - (float(p.y) + 0.5) / u_scale) * z / u_focal, z);
+    vec3 axis = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 t = normalize(cross(axis, n));
+    vec3 b = cross(n, t);
+    float phi = 6.2831853 * float(TURNS[4 * (p.y % 4) + (p.x % 4)]) / 16.0;
+    vec3 t2 = t * cos(phi) + b * sin(phi);
+    vec3 b2 = cross(n, t2);
+    int hidden = 0;
+    for (int i = 0; i < 16; i++) {
+        float q = (float(i) + 0.5) / 16.0;
+        float a = 2.399963 * float(i);
+        float kk = (float((5 * i) % 16) + 0.5) / 16.0;
+        float l = 0.1 + 0.9 * kk * kk;
+        vec3 k = vec3(sqrt(q) * cos(a) * l, sqrt(q) * sin(a) * l, sqrt(1.0 - q) * l);
+        vec3 s = at + u_radius * (k.x * t2 + k.y * b2 + k.z * n);
+        if (s.z < u_near) {
+            continue;
+        }
+        float x = u_scale * (u_centre.x + u_focal * s.x / s.z);
+        float y = u_scale * (u_centre.y - u_focal * s.y / s.z);
+        if (!(x >= 0.0 && y >= 0.0 && x < float(u_size.x) && y < float(u_size.y))) {
+            continue;
+        }
+        float zz = surface(ivec2(floor(x), floor(y))).w;
+        if (zz > 0.0 && s.z - zz > u_radius / 50.0 && z - zz < u_radius) {
+            hidden++;
+        }
+    }
+    f_color = vec4(1.0 - u_strength * float(hidden) / 16.0, 0.0, 0.0, 1.0);
+}
+"#;
+
+/// SPEC-I.3.3: the shadow in corners smoothed over the 4 x 4 pixels from
+/// one before to two after, of about the same depth.
+const SMOOTH: &str = r#"
+uniform sampler2D u_raw;
+uniform ivec2 u_size;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    float z = surface(p).w;
+    if (z <= 0.0) {
+        f_color = vec4(1.0);
+        return;
+    }
+    float sum = 0.0;
+    float count = 0.0;
+    for (int j = -1; j <= 2; j++) {
+        for (int i = -1; i <= 2; i++) {
+            ivec2 q = p + ivec2(i, j);
+            if (q.x < 0 || q.y < 0 || q.x >= u_size.x || q.y >= u_size.y) {
+                continue;
+            }
+            float zz = surface(q).w;
+            if (zz > 0.0 && abs(zz - z) <= z / 16.0) {
+                sum += at(u_raw, q).r;
+                count += 1.0;
+            }
+        }
+    }
+    f_color = vec4(sum / max(count, 1.0), 0.0, 0.0, 1.0);
+}
+"#;
+
+/// SPEC-I.3.7: the sun's shafts of a pixel, before the exposure, `shafts`
+/// and the sun's colour.
+const SHAFTS: &str = r#"
+uniform ivec2 u_size;
+uniform float u_scale;
+uniform float u_focal;
+uniform vec2 u_centre;
+uniform vec3 u_l;
+uniform vec2 u_q;
+out vec4 f_color;
+float shine(ivec2 p) {
+    if (surface(p).w > 0.0) {
+        return 0.0;
+    }
+    vec3 v = normalize(vec3(((float(p.x) + 0.5) / u_scale - u_centre.x) / u_focal,
+        (u_centre.y - (float(p.y) + 0.5) / u_scale) / u_focal, 1.0));
+    return pow(max(dot(v, u_l), 0.0), 128.0);
+}
+void main() {
+    ivec2 p = here(u_size);
+    vec2 c = vec2(p) + 0.5;
+    float sum = 0.0;
+    float w = 1.0;
+    for (int i = 0; i < 32; i++) {
+        vec2 s = c + (u_q - c) * (float(i) / 40.0);
+        if (s.x >= 0.0 && s.y >= 0.0 && s.x < float(u_size.x) && s.y < float(u_size.y)) {
+            sum += w * shine(ivec2(floor(s)));
+        }
+        w *= 0.96;
+    }
+    f_color = vec4(sum / 32.0, 0.0, 0.0, 1.0);
+}
+"#;
+
+/// SPEC-I.3.8: the finished picture sharpened against the four pixels
+/// next to each, a neighbour outside the window the nearest in it.
+const SHARPEN: &str = r#"
+uniform sampler2D u_src;
+uniform ivec2 u_size;
+uniform float u_sharpen;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    vec3 s = at(u_src, p);
+    vec3 m = (at(u_src, p - ivec2(1, 0)) + at(u_src, p + ivec2(1, 0))
+        + at(u_src, p - ivec2(0, 1)) + at(u_src, p + ivec2(0, 1))) / 4.0;
+    f_color = vec4(clamp(s + u_sharpen * (s - m), 0.0, 1.0), 1.0);
+}
+"#;
+
 /// A triangle over the whole target, for the passes after the layer in
 /// linear light (SPEC-H.3.4, SPEC-H.3.5).
 const POST_VERTEX: &str = r#"
@@ -248,6 +522,8 @@ ivec2 here(ivec2 size) {
 /// the pixels times the exposure, less what does not glow.
 const DOWN: &str = r#"
 uniform sampler2D u_src;
+uniform sampler2D u_shafts;
+uniform vec3 u_shaft;
 uniform ivec2 u_size;
 uniform bool u_first;
 uniform float u_exposure;
@@ -260,7 +536,10 @@ void main() {
         for (int dx = 0; dx <= 1; dx++) {
             vec3 v;
             if (u_first) {
-                v = max(frame(u_src, 2 * p + ivec2(dx, dy)) * u_exposure - u_from, 0.0);
+                ivec2 q = 2 * p + ivec2(dx, dy);
+                // SPEC-I.3.7: the shafts are in the pixel before the glow.
+                vec3 lit = frame(u_src, q) * u_exposure + u_shaft * at(u_shafts, q).r;
+                v = max(lit - u_from, 0.0);
             } else {
                 v = at(u_src, 2 * p + ivec2(dx, dy));
             }
@@ -291,9 +570,17 @@ void main() {
 const COMPOSITE: &str = r#"
 uniform sampler2D u_hdr;
 uniform sampler2D u_level[5];
+uniform sampler2D u_shafts;
+uniform vec3 u_shaft;
 uniform ivec2 u_size;
 uniform float u_exposure;
 uniform float u_bloom;
+// SPEC-I.3.8: the picture's colour, before it is sharpened.
+uniform bool u_grade;
+uniform float u_saturation;
+uniform float u_contrast;
+uniform float u_warmth;
+uniform float u_vignette;
 out vec4 f_color;
 vec3 level(sampler2D t, ivec2 p, float scale) {
     ivec2 size = textureSize(t, 0);
@@ -306,7 +593,7 @@ vec3 level(sampler2D t, ivec2 p, float scale) {
 }
 void main() {
     ivec2 p = here(u_size);
-    vec3 q = frame(u_hdr, p) * u_exposure;
+    vec3 q = frame(u_hdr, p) * u_exposure + u_shaft * at(u_shafts, p).r;
     if (u_bloom > 0.0) {
         vec3 g = level(u_level[0], p, 2.0) + level(u_level[1], p, 4.0)
             + level(u_level[2], p, 8.0) + level(u_level[3], p, 16.0)
@@ -315,7 +602,18 @@ void main() {
     }
     vec3 x = max(q, 0.0);
     vec3 y = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    if (u_grade) {
+        y.r *= 1.0 + 0.1 * u_warmth;
+        y.b *= 1.0 - 0.1 * u_warmth;
+        float lum = dot(y, vec3(0.2126, 0.7152, 0.0722));
+        y = clamp(lum + u_saturation * (y - lum), 0.0, 1.0);
+    }
     vec3 s = mix(12.92 * y, 1.055 * pow(y, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), y));
+    if (u_grade) {
+        vec2 half_size = vec2(u_size) / 2.0;
+        vec2 d = vec2(p) + 0.5 - half_size;
+        s = (0.5 + u_contrast * (s - 0.5)) * (1.0 - u_vignette * dot(d, d) / dot(half_size, half_size));
+    }
     f_color = vec4(s, 1.0);
 }
 "#;
@@ -340,6 +638,27 @@ struct Post {
     size: (u32, u32),
     hdr: Option<Target>,
     levels: Vec<[Target; 2]>,
+    /// ABI 1.6: the programs and pictures of SPEC appendix I, made the
+    /// first time a layer has them.
+    shade: Option<Shading>,
+}
+
+/// The programs of SPEC appendix I and their pictures for a window of
+/// `size`: the pass before the layer with its depth, the shadow in corners
+/// before and after it is smoothed, the shafts, and the finished picture
+/// before it is sharpened.
+struct Shading {
+    depths_program: glow::Program,
+    occlusion: glow::Program,
+    smooth: glow::Program,
+    shafts: glow::Program,
+    sharpen: glow::Program,
+    size: (u32, u32),
+    depths: Option<(Target, glow::Renderbuffer)>,
+    raw: Option<Target>,
+    ao: Option<Target>,
+    rays: Option<Target>,
+    graded: Option<Target>,
 }
 
 /// A model's buffers.
@@ -420,6 +739,18 @@ unsafe fn compile(
         )));
     }
     Ok(p)
+}
+
+/// The normal matrix of `m` (SPEC-D.7.4) as GL's 3 x 3, column by column.
+fn normal_cols(m: &[f32; 12]) -> [f32; 9] {
+    let nm = scene3d::normal_matrix(m);
+    let mut cols = [0.0f32; 9];
+    for c in 0..3 {
+        for r in 0..3 {
+            cols[c * 3 + r] = nm[r][c];
+        }
+    }
+    cols
 }
 
 /// A row-major 3 x 4 matrix as GL's 4 x 4, column by column.
@@ -539,13 +870,25 @@ impl Gl3d {
     /// sizes, which the exposure may take past what a half float holds
     /// (granskning 0078, fynd 3).
     unsafe fn target(gl: &glow::Context, w: i32, h: i32, full: bool) -> Result<Target, GlError> {
+        if full {
+            Self::target_of(gl, w, h, glow::RGBA32F, glow::RGBA, glow::FLOAT)
+        } else {
+            Self::target_of(gl, w, h, glow::RGBA16F, glow::RGBA, glow::HALF_FLOAT)
+        }
+    }
+
+    /// A texture of `w` x `h` of `format` with a framebuffer into it, read
+    /// a texel at a time.
+    unsafe fn target_of(
+        gl: &glow::Context,
+        w: i32,
+        h: i32,
+        format: u32,
+        channels: u32,
+        kind: u32,
+    ) -> Result<Target, GlError> {
         let tex = gl.create_texture().map_err(GlError::Draw)?;
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-        let (format, kind) = if full {
-            (glow::RGBA32F, glow::FLOAT)
-        } else {
-            (glow::RGBA16F, glow::HALF_FLOAT)
-        };
         gl.tex_image_2d(
             glow::TEXTURE_2D,
             0,
@@ -553,7 +896,7 @@ impl Gl3d {
             w,
             h,
             0,
-            glow::RGBA,
+            channels,
             kind,
             glow::PixelUnpackData::Slice(None),
         );
@@ -608,6 +951,7 @@ impl Gl3d {
                 size: (0, 0),
                 hdr: None,
                 levels: Vec::new(),
+                shade: None,
             });
         }
         let post = self.post.as_mut().expect("made above");
@@ -635,6 +979,203 @@ impl Gl3d {
         Ok(())
     }
 
+    /// The programs and pictures of SPEC appendix I for a `w` x `h`
+    /// window, made the first time and when the window changes; after
+    /// [`Gl3d::ensure_post`].
+    unsafe fn ensure_shading(&mut self, gl: &glow::Context, w: u32, h: u32) -> Result<(), GlError> {
+        let header = self.header.clone();
+        let post = self.post.as_mut().expect("made before");
+        if post.shade.is_none() {
+            let shared = |src: &str| format!("{IMAGE_ROWS}{SURFACE}{src}");
+            let depths_program = compile(
+                gl,
+                &header,
+                DEPTHS_VERTEX,
+                DEPTHS_FRAGMENT,
+                &["in_pos", "in_norm"],
+            )?;
+            let occlusion = compile(gl, &header, POST_VERTEX, &shared(OCCLUSION), &[])?;
+            let smooth = compile(gl, &header, POST_VERTEX, &shared(SMOOTH), &[])?;
+            let shafts = compile(gl, &header, POST_VERTEX, &shared(SHAFTS), &[])?;
+            let sharpen = compile(
+                gl,
+                &header,
+                POST_VERTEX,
+                &format!("{IMAGE_ROWS}{SHARPEN}"),
+                &[],
+            )?;
+            post.shade = Some(Shading {
+                depths_program,
+                occlusion,
+                smooth,
+                shafts,
+                sharpen,
+                size: (0, 0),
+                depths: None,
+                raw: None,
+                ao: None,
+                rays: None,
+                graded: None,
+            });
+        }
+        let sh = post.shade.as_mut().expect("made above");
+        if sh.size == (w, h) && sh.depths.is_some() {
+            return Ok(());
+        }
+        Self::drop_shading_pictures(gl, sh);
+        let (wi, hi) = (w as i32, h as i32);
+        // The pass's depth and normal in full floats, with a depth buffer.
+        let depths = Self::target(gl, wi, hi, true)?;
+        let rb = gl.create_renderbuffer().map_err(GlError::Draw)?;
+        gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rb));
+        gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, wi, hi);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(depths.fbo));
+        gl.framebuffer_renderbuffer(
+            glow::FRAMEBUFFER,
+            glow::DEPTH_ATTACHMENT,
+            glow::RENDERBUFFER,
+            Some(rb),
+        );
+        let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+        sh.depths = Some((depths, rb));
+        if status != glow::FRAMEBUFFER_COMPLETE {
+            return Err(GlError::Unsupported("a framebuffer of floats with depth"));
+        }
+        let one = |gl: &glow::Context| {
+            Self::target_of(gl, wi, hi, glow::R16F, glow::RED, glow::HALF_FLOAT)
+        };
+        sh.raw = Some(one(gl)?);
+        sh.ao = Some(one(gl)?);
+        sh.rays = Some(one(gl)?);
+        sh.graded = Some(Self::target(gl, wi, hi, false)?);
+        sh.size = (w, h);
+        Ok(())
+    }
+
+    unsafe fn drop_shading_pictures(gl: &glow::Context, sh: &mut Shading) {
+        if let Some((t, rb)) = sh.depths.take() {
+            Self::drop_target(gl, t);
+            gl.delete_renderbuffer(rb);
+        }
+        for t in [
+            sh.raw.take(),
+            sh.ao.take(),
+            sh.rays.take(),
+            sh.graded.take(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            Self::drop_target(gl, t);
+        }
+        sh.size = (0, 0);
+    }
+
+    /// SPEC-I.3.1 to SPEC-I.3.3 and SPEC-I.3.7: the pass before the layer,
+    /// then the shadow in corners and the shafts it gives. Whether each was
+    /// made: (corners, shafts).
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn shade_passes(
+        &mut self,
+        gl: &glow::Context,
+        w: u32,
+        h: u32,
+        scale: f32,
+        layer: &Layer,
+        drawn: &[scene3d::Drawn],
+        buffers: &[(glow::VertexArray, i32)],
+        shade: &vy_dl::Shade,
+    ) -> Result<(bool, bool), GlError> {
+        self.ensure_post(gl, w, h)?;
+        self.ensure_shading(gl, w, h)?;
+        let sc = layer.scene;
+        let post = self.post.as_ref().expect("made above");
+        let sh = post.shade.as_ref().expect("made above");
+        let (depths, _) = sh.depths.as_ref().expect("made above");
+        // SPEC-I.3.1: the pass, one sample at each pixel's centre.
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(depths.fbo));
+        gl.viewport(0, 0, w as i32, h as i32);
+        gl.disable(glow::BLEND);
+        gl.enable(glow::DEPTH_TEST);
+        gl.depth_func(glow::LESS);
+        gl.depth_mask(true);
+        gl.clear_color(0.0, 0.0, 0.0, 0.0);
+        gl.clear_depth_f32(1.0);
+        gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+        let p = sh.depths_program;
+        gl.use_program(Some(p));
+        let at = |name: &str| gl.get_uniform_location(p, name);
+        gl.uniform_matrix_4_f32_slice(at("u_view").as_ref(), false, &mat4(&sc.view));
+        gl.uniform_matrix_4_f32_slice(at("u_proj").as_ref(), false, &projection(sc, w, h, scale));
+        let (model_at, normal_at) = (at("u_model"), at("u_normal"));
+        for (d, &(vao, count)) in drawn.iter().zip(buffers) {
+            if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 {
+                continue;
+            }
+            gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
+            gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &normal_cols(&d.mesh.matrix));
+            gl.bind_vertex_array(Some(vao));
+            gl.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
+        }
+        gl.bind_vertex_array(None);
+        gl.disable(glow::DEPTH_TEST);
+        gl.bind_vertex_array(Some(post.vao));
+        let screen = |p: glow::Program, into: &Target| {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(into.fbo));
+            gl.viewport(0, 0, into.w, into.h);
+            gl.use_program(Some(p));
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            gl.uniform_2_i32(at("u_size").as_ref(), into.w, into.h);
+            gl.uniform_1_f32(at("u_scale").as_ref(), scale);
+            gl.uniform_1_f32(at("u_focal").as_ref(), sc.focal);
+            gl.uniform_2_f32(at("u_centre").as_ref(), sc.centre[0], sc.centre[1]);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(depths.tex));
+            gl.uniform_1_i32(at("u_depths").as_ref(), 0);
+        };
+        let corners = shade.ao_strength > 0.0;
+        if corners {
+            let (raw, ao) = (
+                sh.raw.as_ref().expect("made"),
+                sh.ao.as_ref().expect("made"),
+            );
+            let p = sh.occlusion;
+            screen(p, raw);
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            gl.uniform_1_f32(at("u_near").as_ref(), sc.near);
+            gl.uniform_1_f32(at("u_radius").as_ref(), shade.ao_radius);
+            gl.uniform_1_f32(at("u_strength").as_ref(), shade.ao_strength);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            let p = sh.smooth;
+            screen(p, ao);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, Some(raw.tex));
+            gl.uniform_1_i32(gl.get_uniform_location(p, "u_raw").as_ref(), 1);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        }
+        // SPEC-I.3.7: the shafts, when the sun is in front of the eye.
+        let l = scene3d::sun_in_eye(sc);
+        let rays = shade.shafts > 0.0 && l[2] > 0.0;
+        if rays {
+            let p = sh.shafts;
+            screen(p, sh.rays.as_ref().expect("made"));
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            gl.uniform_3_f32(at("u_l").as_ref(), l[0], l[1], l[2]);
+            gl.uniform_2_f32(
+                at("u_q").as_ref(),
+                scale * (sc.centre[0] + sc.focal * l[0] / l[2]),
+                scale * (sc.centre[1] - sc.focal * l[1] / l[2]),
+            );
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        }
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_vertex_array(None);
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        Ok((corners, rays))
+    }
+
     /// SPEC-H.3.3 to SPEC-H.3.5: the multisampled frame in linear light
     /// resolved, its glow made, and the curve drawn into `target`.
     #[allow(clippy::too_many_arguments)]
@@ -646,10 +1187,22 @@ impl Gl3d {
         w: u32,
         h: u32,
         look: &vy_dl::Look,
+        shafts: Option<[f32; 3]>,
+        grade: Option<&vy_dl::Grade>,
     ) -> Result<(), GlError> {
         self.ensure_post(gl, w, h)?;
+        if grade.is_some() {
+            self.ensure_shading(gl, w, h)?;
+        }
         let post = self.post.as_ref().expect("made above");
         let hdr = post.hdr.as_ref().expect("made above");
+        // SPEC-I.3.7: the shafts' picture and what it is multiplied by, or
+        // the frame itself and 0.
+        let rays = post.shade.as_ref().and_then(|sh| sh.rays.as_ref());
+        let (rays_tex, shaft) = match (shafts, rays) {
+            (Some(k), Some(r)) => (r.tex, k),
+            _ => (hdr.tex, [0.0; 3]),
+        };
         // The samples' mean: GL's resolve of the half floats.
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(msaa));
         gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(hdr.fbo));
@@ -687,6 +1240,11 @@ impl Gl3d {
                 gl.uniform_1_i32(at("u_first").as_ref(), i32::from(k == 0));
                 gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
                 gl.uniform_1_f32(at("u_from").as_ref(), look.bloom_from);
+                gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
+                gl.active_texture(glow::TEXTURE6);
+                gl.bind_texture(glow::TEXTURE_2D, Some(rays_tex));
+                gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
+                gl.active_texture(glow::TEXTURE0);
                 gl.bind_texture(glow::TEXTURE_2D, Some(src));
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
                 src = down.tex;
@@ -708,13 +1266,31 @@ impl Gl3d {
             }
         }
         let p = post.composite;
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target));
+        // With a GRADE the finished picture is sharpened after (SPEC-I.3.8).
+        let graded = grade.and_then(|_| post.shade.as_ref().and_then(|sh| sh.graded.as_ref()));
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(graded.map_or(target, |g| g.fbo)));
         gl.viewport(0, 0, w as i32, h as i32);
         gl.use_program(Some(p));
         let at = |name: &str| gl.get_uniform_location(p, name);
         gl.uniform_2_i32(at("u_size").as_ref(), w as i32, h as i32);
         gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
         gl.uniform_1_f32(at("u_bloom").as_ref(), look.bloom);
+        gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
+        gl.active_texture(glow::TEXTURE6);
+        gl.bind_texture(glow::TEXTURE_2D, Some(rays_tex));
+        gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
+        let g = grade.copied().unwrap_or(vy_dl::Grade {
+            saturation: 1.0,
+            contrast: 1.0,
+            warmth: 0.0,
+            vignette: 0.0,
+            sharpen: 0.0,
+        });
+        gl.uniform_1_i32(at("u_grade").as_ref(), i32::from(graded.is_some()));
+        gl.uniform_1_f32(at("u_saturation").as_ref(), g.saturation);
+        gl.uniform_1_f32(at("u_contrast").as_ref(), g.contrast);
+        gl.uniform_1_f32(at("u_warmth").as_ref(), g.warmth);
+        gl.uniform_1_f32(at("u_vignette").as_ref(), g.vignette);
         gl.active_texture(glow::TEXTURE0);
         gl.bind_texture(glow::TEXTURE_2D, Some(hdr.tex));
         gl.uniform_1_i32(at("u_hdr").as_ref(), 0);
@@ -724,6 +1300,20 @@ impl Gl3d {
             gl.uniform_1_i32(at(&format!("u_level[{k}]")).as_ref(), 1 + k as i32);
         }
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        if let (Some(src), Some(sh)) = (graded, post.shade.as_ref()) {
+            // SPEC-I.3.8: sharpened, held to 0-1, into the page.
+            let p = sh.sharpen;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target));
+            gl.viewport(0, 0, w as i32, h as i32);
+            gl.use_program(Some(p));
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            gl.uniform_2_i32(at("u_size").as_ref(), w as i32, h as i32);
+            gl.uniform_1_f32(at("u_sharpen").as_ref(), g.sharpen);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(src.tex));
+            gl.uniform_1_i32(at("u_src").as_ref(), 0);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        }
         gl.active_texture(glow::TEXTURE0);
         gl.bind_vertex_array(None);
         gl.bind_framebuffer(glow::FRAMEBUFFER, None);
@@ -989,6 +1579,18 @@ impl Gl3d {
                 gl.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
             }
         }
+        // ABI 1.6: the pass before the layer, the shadow in corners and the
+        // shafts (SPEC-I.3.1 to SPEC-I.3.3, SPEC-I.3.7).
+        let shade = layer.shade.filter(|_| linear);
+        let (corners, rays) = match shade {
+            Some(sh) if layer.needs_depths() => {
+                self.shade_passes(gl, w, h, scale, layer, drawn, &buffers, &sh)?
+            }
+            _ => (false, false),
+        };
+        gl.enable(glow::DEPTH_TEST);
+        gl.depth_func(glow::LESS);
+        gl.depth_mask(true);
         // The frame, 4 x multisampled.
         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(msaa));
         gl.viewport(0, 0, w as i32, h as i32);
@@ -1013,7 +1615,21 @@ impl Gl3d {
         f1("u_fog_start", sc.fog_start);
         f1("u_fog_full", sc.fog_full);
         f1("u_fog_most", sc.fog_most);
-        f1("u_offset", scene3d::shadow_offset(sc.shadow_radius));
+        // SPEC-I.3.4: soft shadows move the point further along the normal.
+        let soft = shade.map_or(0, |sh| i32::from(sh.soft));
+        f1(
+            "u_offset",
+            if soft > 0 {
+                (1.4 + 1.4 * soft as f32) * sc.shadow_radius / SIDE as f32
+            } else {
+                scene3d::shadow_offset(sc.shadow_radius)
+            },
+        );
+        gl.uniform_1_i32(at("u_soft").as_ref(), soft);
+        gl.uniform_1_i32(
+            at("u_sharp").as_ref(),
+            shade.map_or(1, |sh| i32::from(sh.sharp)),
+        );
         f1("u_margin", scene3d::SHADOW_MARGIN);
         gl.uniform_1_i32(at("u_shadows").as_ref(), i32::from(shadows));
         // ABI 1.5: linear light, the haze and the point lights (SPEC
@@ -1035,7 +1651,20 @@ impl Gl3d {
         gl.bind_texture(glow::TEXTURE_2D, Some(self.shadow_map));
         gl.uniform_1_i32(at("u_shadow").as_ref(), 1);
         gl.uniform_1_i32(at("u_tex").as_ref(), 0);
+        // SPEC-I.3.3: the smoothed shadow in corners, read at the pixel.
+        let ao_tex = self
+            .post
+            .as_ref()
+            .and_then(|p| p.shade.as_ref())
+            .and_then(|sh| sh.ao.as_ref())
+            .filter(|_| corners)
+            .map(|t| t.tex);
+        gl.uniform_1_i32(at("u_has_ao").as_ref(), i32::from(ao_tex.is_some()));
+        gl.active_texture(glow::TEXTURE2);
+        gl.bind_texture(glow::TEXTURE_2D, ao_tex.or(Some(self.shadow_map)));
+        gl.uniform_1_i32(at("u_ao").as_ref(), 2);
         gl.active_texture(glow::TEXTURE0);
+        let relief_at = at("u_relief");
         let (model_at, normal_at) = (at("u_model"), at("u_normal"));
         let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
         let (unlit_at, receive_at, has_tex_at) = (at("u_unlit"), at("u_receive"), at("u_has_tex"));
@@ -1065,19 +1694,19 @@ impl Gl3d {
                 }
             }
             gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&mesh.matrix));
-            let nm = scene3d::normal_matrix(&mesh.matrix);
-            let mut cols = [0.0f32; 9];
-            for c in 0..3 {
-                for r in 0..3 {
-                    cols[c * 3 + r] = nm[r][c];
-                }
-            }
-            gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &cols);
+            gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &normal_cols(&mesh.matrix));
             gl.uniform_3_f32(tint_at.as_ref(), mesh.tint[0], mesh.tint[1], mesh.tint[2]);
             gl.uniform_1_f32(gloss_at.as_ref(), mesh.gloss);
             gl.uniform_1_i32(unlit_at.as_ref(), i32::from(flags & m3::UNLIT != 0));
             gl.uniform_1_i32(receive_at.as_ref(), i32::from(d.receives()));
             gl.uniform_1_i32(has_tex_at.as_ref(), i32::from(d.image.is_some()));
+            // SPEC-I.3.6: a lit MESH whose image has a relief.
+            let relief = if d.blend.is_none() && flags & m3::UNLIT == 0 {
+                layer.relief_of(mesh.image).unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            gl.uniform_1_f32(relief_at.as_ref(), relief);
             if d.image.is_some() {
                 let t = self.image(gl, images, mesh.image, linear)?;
                 gl.bind_texture(glow::TEXTURE_2D, Some(t));
@@ -1090,8 +1719,12 @@ impl Gl3d {
         gl.disable(glow::BLEND);
         gl.depth_mask(true);
         if let Some(look) = layer.look {
-            // The glow and the curve, into the page.
-            self.finish_linear(gl, msaa, target, w, h, &look)?;
+            // The shafts, the glow, the curve and the picture's colour,
+            // into the page.
+            let shafts = shade
+                .filter(|_| rays)
+                .map(|sh| sc.sun.map(|c| look.exposure * sh.shafts * c));
+            self.finish_linear(gl, msaa, target, w, h, &look, shafts, layer.grade.as_ref())?;
             self.let_go(gl, cache, images);
             return Ok(());
         }
@@ -1163,6 +1796,9 @@ impl Gl3d {
                     Self::drop_target(gl, b);
                 }
                 post.size = (0, 0);
+                if let Some(sh) = post.shade.as_mut() {
+                    Self::drop_shading_pictures(gl, sh);
+                }
             }
         }
         let frame = self.frame;

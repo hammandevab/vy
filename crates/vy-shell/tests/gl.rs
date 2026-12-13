@@ -1838,6 +1838,173 @@ mod imp {
         Ok(format!("light and glass: {}", lines.join("; ")))
     }
 
+    /// The light-and-glass list with ABI 1.6's ops before its glass: a
+    /// SHADE, a GRADE and a RELIEF of the checker, whose alpha rises along
+    /// u, on the wall; the sun ahead of the eye when `ahead`.
+    fn motor_two(
+        shade: vy_dl::Shade,
+        grade: Option<vy_dl::Grade>,
+        ahead: bool,
+    ) -> (Vec<u8>, ImageCache) {
+        let look = vy_dl::Look {
+            exposure: 1.2,
+            bloom: 0.5,
+            bloom_from: 0.9,
+            haze: 0.4,
+        };
+        let (list, images) = light_and_glass(Some(look), false);
+        let ops = vy_dl::decode(&list).unwrap();
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        for op in &ops {
+            match op {
+                vy_dl::Op::Scene(sc) => {
+                    let mut sc = *sc;
+                    if ahead {
+                        sc.sun_dir = [0.25, 0.35, 1.0];
+                    }
+                    dl.scene(&sc).unwrap();
+                }
+                vy_dl::Op::Mesh(m) => {
+                    let mut m = *m;
+                    // The wall gets the image, and with it the relief.
+                    if m.model == 2 {
+                        m.image = 1;
+                    }
+                    dl.mesh(&m, 2, 4).unwrap();
+                }
+                vy_dl::Op::Look(l) => dl.look(l).unwrap(),
+                vy_dl::Op::Light(l) => dl.light(l).unwrap(),
+                vy_dl::Op::Glass(g) => {
+                    if dl.may_shade().is_ok() {
+                        dl.shade(&shade).unwrap();
+                        if let Some(gr) = grade {
+                            dl.grade(&gr).unwrap();
+                        }
+                        dl.relief(&vy_dl::Relief {
+                            image: 1,
+                            depth: 0.08,
+                        })
+                        .unwrap();
+                    }
+                    dl.glass(g, 2, 4).unwrap();
+                }
+                vy_dl::Op::Rect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    radius,
+                    color,
+                } => dl.rect(*x, *y, *w, *h, *radius, *color).unwrap(),
+                other => panic!("{other:?}"),
+            }
+        }
+        dl.end().unwrap();
+        (dl.bytes().to_vec(), images)
+    }
+
+    /// SPEC-11.3.3 for ABI 1.6 (SPEC appendix I): the GPU draws the pass
+    /// before the layer, the shadow in corners, soft shadows, sharp
+    /// images, relief, the shafts and the picture's colour and edges within
+    /// the tolerance of the reference.
+    fn spec_11_3_3_the_gpu_draws_motor_two_within_the_tolerance(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (w, h) = (640, 400);
+        let mut lines = Vec::new();
+        let full = vy_dl::Shade {
+            ao_radius: 1.5,
+            ao_strength: 1.0,
+            soft: 2,
+            sharp: 8,
+            shafts: 1.0,
+        };
+        let grade = vy_dl::Grade {
+            saturation: 1.2,
+            contrast: 1.1,
+            warmth: 0.3,
+            vignette: 0.3,
+            sharpen: 0.5,
+        };
+        for (what, shade, grade, ahead) in [
+            ("corners and relief", full, None, false),
+            (
+                "soft and sharp",
+                vy_dl::Shade {
+                    ao_strength: 0.0,
+                    shafts: 0.0,
+                    soft: 4,
+                    ..full
+                },
+                None,
+                false,
+            ),
+            ("shafts and colour", full, Some(grade), true),
+        ] {
+            let (list, images) = motor_two(shade, grade, ahead);
+            let mut text = TextEngine::new();
+            let want = vy_render::render(&list, w, h, 1.0, &mut text, &images)
+                .map_err(|e| e.to_string())?;
+            let mut r = Renderer::new(RasterPath::Fast);
+            let report = r
+                .render_gl(
+                    &ctx.gl,
+                    &mut ctx.raster,
+                    &list,
+                    w,
+                    h,
+                    1.0,
+                    &mut text,
+                    &images,
+                )
+                .map_err(|e| e.to_string())?;
+            let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
+            if report != want.report {
+                failures.push(format!(
+                    "motor 2 {what}: the GL path's report {report:?} is not the reference's {:?}",
+                    want.report
+                ));
+            }
+            if !r.info().gpu {
+                failures.push(format!(
+                    "motor 2 {what}: drawn by the CPU ({:?})",
+                    ctx.raster.layer3d_failed()
+                ));
+            }
+            let over = got
+                .data
+                .chunks_exact(4)
+                .zip(want.image.data.chunks_exact(4))
+                .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > LAYER_STEP))
+                .count() as f64
+                / f64::from(w * h);
+            if over > LAYER_SHARE {
+                failures.push(format!(
+                    "motor 2 {what}: {:.3} % of pixels differ by more than {LAYER_STEP}",
+                    over * 100.0
+                ));
+            }
+            if let Some(dir) = std::env::var_os("VY_GL_DUMP") {
+                let dir = PathBuf::from(dir);
+                let name = what.replace(' ', "-");
+                std::fs::write(
+                    dir.join(format!("i-{name}-gl.png")),
+                    got.encode_png().unwrap(),
+                )
+                .unwrap();
+                std::fs::write(
+                    dir.join(format!("i-{name}-ref.png")),
+                    want.image.encode_png().unwrap(),
+                )
+                .unwrap();
+            }
+            lines.push(format!("{what}: {:.3} % off", over * 100.0));
+        }
+        Ok(format!("motor 2: {}", lines.join("; ")))
+    }
+
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
@@ -2694,6 +2861,10 @@ mod imp {
         lines.push(
             spec_11_3_3_the_gpu_draws_light_and_glass_within_the_tolerance(ctx, &mut failures)?,
         );
+        lines.push(spec_11_3_3_the_gpu_draws_motor_two_within_the_tolerance(
+            ctx,
+            &mut failures,
+        )?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {
