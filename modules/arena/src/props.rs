@@ -27,7 +27,14 @@ pub mod shape {
     pub const PLANTER: usize = 8;
     pub const HEDGE: usize = 9;
 }
-pub const SHAPES: usize = 10;
+/// The near shapes, and after them the same shapes as seen from far off
+/// ([`FAR`]): `shape::X + NEAR_SHAPES` is shape X's far one.
+pub const NEAR_SHAPES: usize = 10;
+pub const SHAPES: usize = 2 * NEAR_SHAPES;
+/// How far off, in metres, a prop is drawn as its far shapes: thinned to
+/// a third or a fifth (`res/make_props.py`), for every triangle of a mesh
+/// costs the frame (SPEC-9.3.4) and the town's props are many.
+pub const FAR: f32 = 18.0;
 
 /// A corner in the file: three positions, a normal, a colour.
 const CORNER: usize = 11;
@@ -86,8 +93,9 @@ pub fn prop_bytes(k: usize) -> alloc::vec::Vec<u8> {
     out
 }
 
-/// The shapes prop `p` is drawn with, and whether each is painted as its
-/// tint: a vehicle is its paint and the rest of it.
+/// The shapes prop `p` is drawn with near, and whether each is painted as
+/// its tint: a vehicle is its paint and the rest of it. From far off it is
+/// drawn with the far ones of the same ([`NEAR_SHAPES`]).
 pub fn shapes_of(p: &Prop) -> &'static [(usize, bool)] {
     match p.kind {
         prop::TREE if p.along_x => &[(shape::TREE_A, false)],
@@ -100,11 +108,11 @@ pub fn shapes_of(p: &Prop) -> &'static [(usize, bool)] {
     }
 }
 
-/// Whether map `map` has a prop drawn with shape `k`.
+/// Whether map `map` has a prop drawn with shape `k`, near or far.
 pub fn uses(map: &Map, k: usize) -> bool {
     map.props
         .iter()
-        .any(|p| shapes_of(p).iter().any(|&(s, _)| s == k))
+        .any(|p| shapes_of(p).iter().any(|&(s, _)| s == k % NEAR_SHAPES))
 }
 
 /// Whether the `i`th solid of a map with `props` is a prop's, drawn as
@@ -140,9 +148,12 @@ fn bounds(map: &Map, p: &Prop) -> ([f32; 2], [f32; 2], f32) {
     ([m(x0), m(x1)], [m(y0), m(y1)], m(z0))
 }
 
-/// Where prop `p` of `map` is seen from: the middle of its box and how
-/// far from it its shape reaches, in the page's frame (y up).
-pub fn reach(map: &Map, p: &Prop) -> ([f32; 3], f32) {
+/// What prop `p` of `map` can be seen in, in the page's frame (y up): a
+/// ball about its shape and the shadow it casts on the ground it stands
+/// on, away from `sun` (the way to the sun, a unit long): a prop out of
+/// sight still casts its shadow where it is seen (granskning 0087, fynd
+/// 2). Its middle and its radius.
+pub fn reach(map: &Map, p: &Prop, sun: [f32; 3]) -> ([f32; 3], f32) {
     let (x, y, z) = bounds(map, p);
     let (w, d) = (x[1] - x[0], y[1] - y[0]);
     let high = match p.kind {
@@ -152,9 +163,27 @@ pub fn reach(map: &Map, p: &Prop) -> ([f32; 3], f32) {
         prop::CAR => 1.6,
         _ => 1.3,
     };
+    let mid = [(x[0] + x[1]) / 2.0, z + high / 2.0, (y[0] + y[1]) / 2.0];
+    let r = libm::sqrtf(w * w + d * d + high * high) / 2.0 + 0.5;
+    with_shadow(mid, r, z, high, sun)
+}
+
+/// A ball about something `high` that stands on the ground `z` with its
+/// middle at `mid`, within `r` of it, grown to hold the shadow its top
+/// casts away from `sun` (the way to it, a unit long) too: the sun no
+/// lower than a tenth up.
+pub fn with_shadow(mid: [f32; 3], r: f32, z: f32, high: f32, sun: [f32; 3]) -> ([f32; 3], f32) {
+    let up = sun[1].max(0.1);
+    let tip = [mid[0] - sun[0] / up * high, z, mid[2] - sun[2] / up * high];
+    let half = [
+        (tip[0] - mid[0]) / 2.0,
+        (tip[1] - mid[1]) / 2.0,
+        (tip[2] - mid[2]) / 2.0,
+    ];
+    let along = libm::sqrtf(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
     (
-        [(x[0] + x[1]) / 2.0, z + high / 2.0, (y[0] + y[1]) / 2.0],
-        libm::sqrtf(w * w + d * d + high * high) / 2.0 + 0.5,
+        [mid[0] + half[0], mid[1] + half[1], mid[2] + half[2]],
+        r + along,
     )
 }
 

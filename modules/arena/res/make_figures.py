@@ -28,8 +28,11 @@ palm facing +z, the fingers along −y), closed about what it holds, as
 
 The file (little-endian):
 
-    "VYF1", u8 shapes, u8 agents, u8 parts
+    "VYF2", u8 shapes, u8 agents, u8 parts
     per agent: u8 shape per part (255: none)
+    the shapes: first each as it is seen near, then each again, in the
+        same order, as it is seen from far off (`FAR_SHARE`): shape k's
+        far one is k + shapes / 2
     per shape: u16 corners, u16 triangles, then per corner
         i16 x, y, z (1/32768 m), i8 normal (octahedral, 2), i16 u, v
         (1/4096), u8 stuff, u8 light (255: all of the sky)
@@ -56,6 +59,11 @@ OUT = Path(__file__).resolve().parent / 'figurer.vyf'
 # surface more than this many cells on the mean (granskning 0085, fynd 1:
 # with only a count to stop at, it made the boots' shafts a spike).
 TOL = 1.6
+# A figure seen from far off (`three::FIGURE_FAR`) is drawn with its parts
+# thinned towards a fifth, to a few times the tolerance (granskning 0087,
+# fynd 1: six figures in view were a sixth of a frame).
+FAR_SHARE = 5
+FAR_TOL = 9.0
 
 # ---- what things are made of (`models::stuff`) ------------------------------------
 SKIN, LIP, EYE, IRIS, HAIR, BROW = 0, 1, 2, 3, 4, 5
@@ -900,6 +908,7 @@ CLOTH_PARTS = {'pelvis', 'chest', 'upper', 'fore', 'thigh', 'shin'}
 
 
 def build(job):
+    """A part as it is seen near, and as from far off."""
     key, (maker, agent) = job
     f, lo, hi, cell, target = MAKERS[maker](AGENTS[agent])
     V, T = mesh(f, lo, hi, cell)
@@ -907,12 +916,20 @@ def build(job):
     V = project(f, V, cell * 0.25)
     S = f(V).m
     V, T, S = reduce(V, T, S, target, cell * TOL)
+    near = finished(key, f, V, T, S, cell, True)
+    # (The borders between stuffs let go: from far off a seam that wanders
+    # a centimetre is not seen, and kept they hold the most corners.)
+    Vf, Tf, Sf = reduce(V, T, S, max(len(T) // FAR_SHARE, 150), cell * FAR_TOL, keep_edges=False)
+    return near, finished(key, f, Vf, Tf, Sf, cell, False)
+
+
+def finished(key, f, V, T, S, cell, near):
     V, N, S, ao = finish(f, V, T, cell * 0.25, 0.03 if key[0] in ('chest', 'pelvis') else 0.015)
     # How far the surface is from the field: at each triangle's middle
     # and the middles of its edges (granskning 0085, fynd 1).
     mids = [V[T].mean(axis=1)] + [(V[T[:, i]] + V[T[:, (i + 1) % 3]]) * 0.5 for i in range(3)]
     off = max(float(np.abs(f(p.astype(F)).d).max()) for p in mids)
-    assert off < 0.012, (key, off)
+    assert off < (0.012 if near else 0.04), (key, off)
     if key[0] in CLOTH_PARTS:
         src, T, uv = cylinder_uv(V, T)
         V, N, S, ao = V[src], N[src], S[src], ao[src]
@@ -930,7 +947,7 @@ def octa(n):
 
 
 def pack(built, table):
-    out = bytearray(b'VYF1')
+    out = bytearray(b'VYF2')
     out += struct.pack('<BBB', len(built), len(AGENTS), PARTS)
     for row in table:
         out += bytes(row)
@@ -956,7 +973,8 @@ def pack(built, table):
 def main():
     shapes, table = jobs()
     with Pool() as pool:
-        built = pool.map(build, shapes)
+        both = pool.map(build, shapes)
+    built = [near for near, _ in both] + [far for _, far in both]
     data = pack(built, table)
     OUT.write_bytes(data)
     tris = sum(len(b[6]) for b in built)

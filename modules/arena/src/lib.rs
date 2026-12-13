@@ -76,6 +76,8 @@ mod review_0085;
 #[cfg(test)]
 mod review_0086;
 #[cfg(test)]
+mod review_0087;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests14;
@@ -257,6 +259,13 @@ const LISTED: u8 = 0x80;
 
 /// What the page says of a room that answers in another version of the
 /// wire: one of the two is from before an update.
+/// Triangles drawn in a frame of the last one standing past which the
+/// next frame builds nothing dear ([`three::drawn`], `Three::hold`): from
+/// the town's tower with figures about a frame draws more and costs over
+/// four fifths of its budget, and a skirt, the smoke's heap or a weapon
+/// built besides went over (granskning 0087, fynd 1).
+const HEAVY: u64 = 260_000;
+
 const OTHER_VERSION: &str = "Servern kör en annan version av Arena. Ladda om sidan.";
 
 /// The room the player wants to be in.
@@ -2870,6 +2879,13 @@ impl App for Page {
         // page (SPEC-5.3.3).
         let calm = now >= self.spare_until;
         let playing = self.client.live && self.client.world.phase == Phase::Play;
+        // In play where the last one standing wins, a frame that drew
+        // much leaves no room in the next to build what is dear to build
+        // as well (`Three::hold`). (A frame of the two teams' game costs
+        // under four fifths of its budget with all ten in view, and their
+        // weapons are to be built in it.)
+        let alone = self.client.world.setup.mode == mode::LAST;
+        self.three.hold = playing && alone && three::drawn() > HEAVY;
         let pace = if self.client.live {
             music::ROOM_PACE
         } else {

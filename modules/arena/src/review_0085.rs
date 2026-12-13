@@ -53,6 +53,9 @@ fn scene(seed: u64) -> (State, usize, Scene) {
     let mut three = Three::new();
     let map = usize::from(room.map);
     while three.build(map, false).unwrap() {}
+    // The parts as they are near: the figures here stand further off
+    // than `three::FIGURE_FAR` (granskning 0087, fynd 1).
+    three.without_far_parts();
     let eye = Eye {
         at: [0.0, 1.6, 0.0],
         yaw: 0.0,
@@ -613,14 +616,19 @@ fn review_0085_from_the_knee_up_the_heap_hides_what_the_ball_hid() {
 #[test]
 fn review_0085_the_figures_file_reads_to_its_end() {
     let b: &[u8] = include_bytes!("../res/figurer.vyf");
-    assert_eq!(&b[..4], b"VYF1");
+    // (Since granskning 0087, fynd 1, "VYF2": each shape twice, near and
+    // as seen from far off, the far ones after the near ones; the table
+    // names the near ones, and a far one is worn with its near one.)
+    assert_eq!(&b[..4], b"VYF2");
     let (shapes, agents, parts) = (usize::from(b[4]), usize::from(b[5]), usize::from(b[6]));
     assert_eq!((agents, parts), (AGENTS, part::PARTS));
+    assert_eq!(shapes % 2, 0);
     let table = &b[7..7 + agents * parts];
     let mut worn = alloc::vec![false; shapes];
     for &s in table {
-        assert!(usize::from(s) < shapes, "shape {s} of {shapes}");
+        assert!(usize::from(s) < shapes / 2, "shape {s} of {shapes}");
         worn[usize::from(s)] = true;
+        worn[usize::from(s) + shapes / 2] = true;
     }
     assert!(worn.iter().all(|&w| w), "a shape nobody wears");
     let u16_at = |at: usize| usize::from(u16::from_le_bytes([b[at], b[at + 1]]));

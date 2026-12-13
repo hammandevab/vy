@@ -67,25 +67,42 @@ Sist kvar (en tätare stad, höjder, växter, fordon, en cykel) kommer i en egen
   buss, skåpbil, planteringar och häckar är formade som agenterna, ur avståndsfält, och ritas över
   soliderna de är gjorda av i reglerna, som inte ritas som lådor och inte skär bort något av det
   som står intill (`props::hidden`, `models::Grid::of`). En bils, bussens och skåpbilens lack är en
-  egen form som färgas som karossens utseende. En häck läggs av bitar om 1,25 m. Ett ting helt
-  bakom ögat ritas inte.
+  egen form som färgas som karossens utseende. En häck läggs av bitar om 1,25 m. Bilens kaross
+  är plan till 0,9 m där man står på den, och hytten i reglerna är i två steg under den ritade
+  rutan (granskning 0087, fynd 3). Ett ting ritas när det eller dess skugga kan synas
+  (`props::reach`, fynd 2), och längre bort än 18 m med en grövre form om en tredjedel till en
+  femtedel av trianglarna (`props::FAR`).
 - **Billigare skuggor.** Klienten tar betalt för varje triangel i en modell som kastar skugga med
   rutan kring den i skuggkartan (SPEC-9.3.3), och i en tät stad är det mer än hälften av bilden.
   Varje del av ett utseende byggs nu som två modeller (`models::solids_by`): sidorna mot solen, som
   kastar skugga, och de andra, som inte gör det; skuggan blir densamma. Där en sida vid golvets
   kant, som inte ritas, vetter mot solen kastar alla sidor av den soliden och det som rör den, så
   att inget ljus kommer in den vägen (`the_faces_towards_the_sun_cast_every_shadow` strålar mot
-  solen från golvet på alla banor). Gränden kostade 100 % av rasteriseringen och kostar nu 80 %;
-  de andra banornas bilder är oförändrade.
+  solen från golvet på alla banor). Gränden kostade 100 % av rasteriseringen och kostar nu 78 %;
+  de andra banornas bilder skiljer sig i högst några få pixlar, inom grinden.
 - **Utseendets delar efter tyngd.** Ett utseende delas i upp till fem modeller efter hur trångt det
   står kring soliderna (`Grid::crowd`), i stället för hur många de är, och kartans rutnät och
   tyngderna byggs en gång och behålls mellan delarna. Kjolarna delas i upp till 40 delar. Ett
   utseende som banan inte har kostar ingenting att hoppa över.
+- **Det som syns från tornet** (granskning 0087, fynd 1). Från Stadens torn syns nästan hela
+  staden, och med tre andra intill gick en frame över budgeten. Nu ritas figurer, granater och
+  vapen på marken bara när de eller deras skuggor kan synas, vapen på marken bara inom 45 m, och
+  agenternas delar finns också grövre för figurer längre bort än 12 m (`figures::far_of`,
+  `three::FIGURE_FAR`, `make_figures.py` skriver "VYF2" med en grov form efter varje), byggda sist
+  av det varje bana behöver. Sidan räknar trianglarna den ritar (`three::drawn`), och i Sist kvar
+  bygger den inget dyrt (kjolar, rökens hög, vapen, grova delar) i en frame efter en som ritade
+  mer än 260 000 (`Three::hold`). Fallen `stadentornet` och `stadentornettrangsel` står där.
 
 ## Mått
 
-- Konformansfallen: dyraste frame 94 % av budgeten (fonsterhopp), rasteriseringen högst 80 %
-  (gränden på Staden). Stadens fall kostar högst 89 % och en frame i spel där 71–76 %. En del av en agent kostar en frame mycket att läsa och ladda upp: tre delar per frame gick
+- Konformansfallen: dyraste frame 98 % av budgeten (tornet på Staden med tre andra intill),
+  rasteriseringen högst 78 % (gränden). Stadens övriga fall kostar högst 86 % (tornet utan andra),
+  och Byns `fonsterhopp` nu 61 %: figurer och vapen utanför bilden ritas inte längre. Står spelaren kvar i tornet medan bottarna samlas runt det kan en enstaka
+  frame efter några sekunder gå över (107 % i ett försök på 400 frames); klienten varnar då, och
+  sidan ritar en stund utan det den kan vara utan (`View::spare`).
+- Rummet: tio sekunder ikapp på Staden kostar högst 54 miljoner bränsle (fem rum, varav det
+  dyraste av 104 som granskaren prövade). Testet kräver under tre femtedelar av ett anrop, inte
+  hälften som på Byn och Bruket (granskning 0087, fynd 4). En del av en agent kostar en frame mycket att läsa och ladda upp: tre delar per frame gick
   upp till 137 %, så det är en per frame.
 - Musiken blir klar efter högst 460 frames (`review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice`):
   agenternas delar kommer före den, och därför byggs inte huvudet under hjälmen för den agent som

@@ -9149,6 +9149,12 @@ fn review_0066_the_music_changes_nothing_that_is_drawn() {
     let run = |music: u8| {
         let mut t = Table::with_store(&[4, 44, 80, 0, 0, 0, 0, 2, 1, 0, music, 0]);
         review_0066_made(&mut t);
+        // And every model: the agents' parts as seen from far off come
+        // after the music, and a figure is drawn with them once they are
+        // up (granskning 0087, fynd 1).
+        while !t.page.three.all_built(0) {
+            t.frames(1);
+        }
         t.enter_a_room();
         let me = t.slot();
         let (mut drawn, mut played) = (Vec::new(), Vec::new());

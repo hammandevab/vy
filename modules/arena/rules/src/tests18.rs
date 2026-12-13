@@ -182,7 +182,7 @@ fn staden_s_props_are_its_trees_and_vehicles() {
         let looks: Vec<u8> = map.solids[first..end].iter().map(|s| s.look).collect();
         let want: &[u8] = match p.kind {
             prop::TREE => &[look::WOOD, look::LEAVES, look::LEAVES],
-            prop::CAR => &[p.tint, look::METAL, look::ROCK],
+            prop::CAR => &[p.tint, look::METAL, look::METAL, look::ROCK],
             prop::BUS => &[look::CONTAINER_GREEN, look::METAL, look::ROCK],
             prop::VAN => &[p.tint, look::METAL, look::ROCK],
             prop::PLANTER => &[look::CONCRETE, look::LEAVES],

@@ -149,7 +149,7 @@ fn a_part_is_uploaded_as_it_is_built() {
     for a in 0..AGENTS {
         for p in 0..part::PARTS {
             let m = models::figure_part(p, a);
-            let b = figures::figure_bytes(a, p);
+            let b = figures::figure_bytes(a, p, false);
             let (n, k) = (m.vertices(), m.indices.len());
             assert_eq!(b.len(), 8 + 36 * n + 2 * k, "agent {a} part {p}");
             for i in 0..n {
@@ -328,7 +328,7 @@ fn every_prop_s_shape_is_a_model_within_its_box() {
         );
         assert_eq!(b.len(), 8 + 36 * nv + 2 * ni);
         let f = |at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-        let (half_x, high, half_z) = match k {
+        let (half_x, high, half_z) = match k % crate::props::NEAR_SHAPES {
             shape::TREE_A | shape::TREE_B => (1.3, 5.5, 1.3),
             shape::CAR_PAINT | shape::CAR_REST => (2.15, 1.5, 1.0),
             shape::BUS_PAINT | shape::BUS_REST => (6.1, 3.1, 1.4),
@@ -453,6 +453,44 @@ fn a_prop_is_drawn_in_place_of_its_solids() {
                         assert!(!inside, "look {l} draws within a car at {mid:?}");
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Every part an agent wears is there as seen from far off too
+/// (`figures::far_of`, `three::FIGURE_FAR`): at most seven tenths of its
+/// triangles (a body is under three fifths),
+/// within a centimetre and a half of where the near one is, and coloured
+/// as it is (granskning 0087, fynd 1).
+#[test]
+fn every_part_has_a_coarser_one_for_far_off() {
+    let tris = |b: &[u8]| u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize / 3;
+    let corners = |b: &[u8]| -> Vec<[f32; 3]> {
+        let n = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
+        let f = |at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        (0..n)
+            .map(|i| [f(8 + 36 * i), f(12 + 36 * i), f(16 + 36 * i)])
+            .collect()
+    };
+    for a in 0..AGENTS {
+        for p in 0..part::PARTS {
+            let (near, far) = (
+                figures::figure_bytes(a, p, false),
+                figures::figure_bytes(a, p, true),
+            );
+            assert!(
+                tris(&far) > 100 && 10 * tris(&far) <= 7 * tris(&near),
+                "agent {a} part {p}"
+            );
+            let (n, f) = (corners(&near), corners(&far));
+            let lo = |c: &[[f32; 3]], k: usize| c.iter().map(|v| v[k]).fold(f32::MAX, f32::min);
+            let hi = |c: &[[f32; 3]], k: usize| c.iter().map(|v| v[k]).fold(f32::MIN, f32::max);
+            for k in 0..3 {
+                assert!(
+                    lo(&f, k) >= lo(&n, k) - 0.015 && hi(&f, k) <= hi(&n, k) + 0.015,
+                    "agent {a} part {p}"
+                );
             }
         }
     }

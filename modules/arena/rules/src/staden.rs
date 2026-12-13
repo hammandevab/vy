@@ -119,14 +119,18 @@ impl Free {
         self
     }
 
-    /// A car along x about (`x`, `y`) of `look`, on ground `z` twentieths
-    /// up: a body a metre high you jump onto, and the cabin over it.
+    /// A car about (`x`, `y`) of `look`, along x or along y, on ground
+    /// `z` twentieths up: a body 4.2 by 1.8 m, 0.9 m high, you jump onto,
+    /// and the cabin over it in two steps, as its shape rises to its roof
+    /// (`res/make_props.py`; granskning 0087, fynd 3).
     pub(crate) const fn car(self, x: i32, y: i32, along_x: bool, look: u8, z: i32) -> Free {
         let (hx, hy) = if along_x { (21, 9) } else { (9, 21) };
-        let (cx, cy) = if along_x { (11, 8) } else { (8, 11) };
+        let (cx, cy) = (7, 7);
+        let (tx, ty) = if along_x { (3, 6) } else { (6, 3) };
         let first = self.count();
         self.o(x - hx, y - hy, x + hx, y + hy, z + 3, z + 18, look)
-            .o(x - cx, y - cy, x + cx, y + cy, z + 18, z + 28, METAL)
+            .o(x - cx, y - cy, x + cx, y + cy, z + 18, z + 23, METAL)
+            .o(x - tx, y - ty, x + tx, y + ty, z + 23, z + 28, METAL)
             .o(
                 x - hx + 4,
                 y - hy + 2,
