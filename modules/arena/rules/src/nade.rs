@@ -5,7 +5,7 @@
 //! in beats of 20 ms, falls, and bounces off the floor, the solids and
 //! the edge of the map, losing most of its speed each time, until it
 //! lies still. It goes off a fixed time after the throw, wherever it is
-//! then. Its flight is whole numbers from beginning to end, so the room
+//! then; a smoke grenade a moment after it comes to lie. Its flight is whole numbers from beginning to end, so the room
 //! and every page find the same one.
 
 use crate::geo::{isqrt, Ground, M};
@@ -49,6 +49,12 @@ pub const FALL: i32 = 16;
 pub const FASTEST_FALL: i32 = -2_400;
 /// A grenade goes off this long after it was thrown.
 pub const FUSE: i64 = 1_600;
+/// A smoke grenade goes off where it comes to lie, this long after it
+/// lies (Arena 18): its smoke rises from the ground, and does not burst
+/// out in the air over where it was going. One that never comes to lie
+/// goes off `SMOKE_LATEST` after it was thrown.
+pub const SETTLE: i64 = 300;
+pub const SMOKE_LATEST: i64 = 6_000;
 /// A grenade is this far from what it touches: its own size.
 pub const R: i32 = 6 * M / 100;
 /// What it keeps, in 256ths, of its speed into what it hits, of its
@@ -503,7 +509,7 @@ impl State {
                 )
             },
             step_at: now + BEAT,
-            fuse: now + FUSE,
+            fuse: now + if kind == SMOKE { SMOKE_LATEST } else { FUSE },
         };
         self.nade_seq = self.nade_seq.wrapping_add(1);
         let f = &mut self.fig[i];
@@ -528,6 +534,9 @@ impl State {
         } else if now >= n.step_at {
             let lies = step(&self.ground(), &mut n.p, &mut n.v);
             n.step_at = if lies { NEVER } else { now + BEAT };
+            if lies && n.kind == SMOKE {
+                n.fuse = n.fuse.min(now + SETTLE);
+            }
             self.nades[k] = n;
         }
     }

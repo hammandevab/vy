@@ -951,12 +951,16 @@ test prövar att filen är vad banan ger och att varje ställe går att nå frå
 
 **Granaterna.** Butiken säljer en spränggranat (300), en bländgranat (200), en rökgranat (300)
 och napalm (800); man bär högst en av varje. Den tas fram med 4, 5, 6 eller 7 och kastas med vänster knapp dit
-man siktar, i en båge som studsar mot väggar och golv, och går av efter 1,6 sekunder.
+man siktar, i en båge som studsar mot väggar och golv, och går av efter 1,6 sekunder; rökgranaten
+går av där den blir liggande, 0,3 sekunder efter (senast sex sekunder efter kastet).
 Spränggranaten skadar inom sju meter, mest intill (upp till 110, och västen tar en del), också den
 som kastade; en som går av när rundan redan är avgjord skadar ingen. Bländgranaten bländar den som har den inom synhåll: skärmen blir vit och det ringer i
 öronen, upp till tre och en halv sekund för den som stod nära och såg rakt på den, och mycket
 kortare för den som såg bort. Rökgranaten ger ett moln med tre och en halv meters radie i fjorton
-sekunder, som ingen ser igenom, inte heller bottarna, och den som står i det ser bara grått.
+sekunder, som ingen ser igenom, inte heller bottarna, och den som står i det ser bara grått. Det
+väller ut ur granaten på marken och ritas som en hög av tussar som rullar in i varandra
+(`models::cloud`), mörkare nertill, med mjuka tussar runt om: fem låga och breda längs marken,
+fyra kring mitten och tre överst, som vrider sig sakta.
 Napalmen skadar upp till 35 inom tre och en halv meter när den går av, och brinner sedan i sju
 sekunder med blå och orange eld som växer till tre meters radie: den som står i elden tar 6 var
 fjärdedels sekund, rakt igenom västen, men bara på eldens egen sida av en vägg. Bottarna köper den
@@ -1024,13 +1028,25 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   rör på lagerhusets tak, lyktor, skorstenar, balkonger, överliggare och kolonner. En
   spränggranat nära kastar blicken och lyser upp skärmen ett ögonblick. Banans modeller innehåller bara det
   som går att se: inte den del av en yta som en annan låda står mot, och inte det som vetter ut
-  från banan. Figurerna är byggda av rundade delar (höft, bål med väst, huvud, hjälm, över- och
-  underarm, hand, lår, underben, känga) i lagets kläder. `rig.rs` ställer delarna efter vad figuren
+  från banan. Figurerna är sex agenter, tre på varje sida (Arena 18): på den blå en i plåtväst
+  med headset, en i mössa och softshell med ryggsäck och en i keps och lätt väst med glasögon; på
+  den röda en i stickmössa och bröstsele med halsduk, en med en sjal lindad om huvudet och ett
+  patronbälte, och en rakad och skäggig i öppen väst. En figur är den agent av sin sida som följer
+  av hur många av sidan som står före den i rummets lista, och den som är ensam (Sist kvar) ser alla
+  andra som röda. Varje del (höft, bål, huvud, hjälm, över- och underarm, hand, lår, underben,
+  känga, och huvudet utan det agenten bär på det, för hjälmen) är skulpterad som ett avståndsfält
+  av rundade former som flyter ihop, kläderna lagda på kroppen med veck, sömmar och fickor, och
+  gjord till en yta i `res/make_figures.py` (`res/figurer.vyf`, 0,9 MB, 72 000 trianglar för de
+  36 formerna). Varje hörn vet vad det är av och hur mycket av himlen en fördjupning släpper in, och
+  sidan färgar det efter agenten (`figures::PALETTES`). Ett ben eller en arm är den högra, och den
+  vänstra ritas speglad (`rig::sided`). Varje sidas första agent byggs med det banan behöver, de
+  andra efter, och till dess ritas de som den första. `rig.rs` ställer delarna efter vad figuren
   gör: fötterna tar steg i den takt och åt det håll den rör sig och benen böjs för att nå dem,
   höften sjunker när den duckar och gungar när den springer, benen dras upp i ett hopp, överkroppen
   och armarna följer siktet och händerna håller vapnet, en träff rycker till i den, och den som
-  slås ut faller baklänges. Handen är en vänsterhand med rundade fingrar och tumme som sluter sig
-  om ett hål lika djupt som ett grepp (`models::FIST`); den högra är den speglad. I förstapersonen
+  slås ut faller baklänges. Handen är en vänsterhand med fingrar och tumme som sluter sig om ett
+  hål lika djupt som ett grepp (`models::FIST`), böjda som `models::FINGERS` säger; den högra är
+  den speglad. I förstapersonen
   läggs handen så att hålet är vapnets grepp och den andra handens hål handskyddet eller pumpen
   (`arms::grip`, `arms::fore`).
 

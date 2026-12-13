@@ -115,6 +115,18 @@ pub fn arm(shoulder: V3, wrist: V3, pole: V3, front: V3) -> (M34, M34) {
     )
 }
 
+/// A part of a limb, which is modelled as the right one, placed by `m`
+/// on the figure's `side` (−1 its left, 1 its right): on the left it is
+/// mirrored, so that what is on the outside of the right limb is on the
+/// outside of the left.
+pub fn sided(m: M34, side: f32) -> M34 {
+    if side < 0.0 {
+        mul(&m, &crate::math::sized([-1.0, 1.0, 1.0]))
+    } else {
+        m
+    }
+}
+
 /// The figure placed for `s`.
 pub fn pose(s: &Stance) -> Pose {
     let run = (s.speed / 4.6).clamp(0.0, 1.0);
@@ -201,7 +213,8 @@ pub fn pose(s: &Stance) -> Pose {
         // behind and in the air.
         let toe = 0.5 * (sin(p)).max(0.0) * run * ground + 0.45 * s.air;
         let boot = mul(&shift(foot), &mul(&turn_y(side * 0.12), &turn_x(toe)));
-        legs[k] = (thigh, shin, boot);
+        // The parts are the right leg's: the left is them mirrored.
+        legs[k] = (sided(thigh, side), sided(shin, side), sided(boot, side));
     }
 
     // The weapon, along the aim from the chest; and the hands on it.
@@ -260,7 +273,8 @@ pub fn pose(s: &Stance) -> Pose {
         } else {
             hand
         };
-        arms[k] = (upper, forearm, hand);
+        // The arm's parts are the right arm's: the left is them mirrored.
+        arms[k] = (sided(upper, side), sided(forearm, side), hand);
     }
 
     let mut parts = [

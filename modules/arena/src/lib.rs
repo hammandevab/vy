@@ -52,6 +52,7 @@ extern crate alloc;
 mod account;
 mod arms;
 mod client;
+mod figures;
 mod icons;
 mod keys;
 mod math;
@@ -73,6 +74,8 @@ mod review_0083;
 mod tests;
 #[cfg(test)]
 mod tests14;
+#[cfg(test)]
+mod tests18;
 
 use alloc::format;
 use alloc::string::String;

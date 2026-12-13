@@ -10,6 +10,7 @@
 //! the fog hides the far end of the world.
 
 use crate::client::{Client, Tracer, TEAMS};
+use crate::figures;
 use crate::math::{
     add, at, cos, cross, dot, facing, mul, scale, shift, sin, sized, sub, turn_x, turn_y, turn_z,
     turned, unit, M34, V3,
@@ -363,7 +364,7 @@ pub struct Three {
     domes: [Up; MAPS.len()],
     /// The shade on the floor about the foot of what stands on it.
     skirts: [[Up; models::SKIRT_PARTS]; MAPS.len()],
-    parts: [[Up; part::PARTS]; 2],
+    parts: [[Up; part::PARTS]; figures::AGENTS],
     arms: [Up; weapons::WEAPONS.len()],
     /// The knives of other makes, by make (the first is the knife of
     /// `arms`, and is not used).
@@ -374,6 +375,10 @@ pub struct Three {
     cube: Up,
     flash: Up,
     ball: Up,
+    /// A cloud of smoke's heap (`models::cloud`), and its shape for what
+    /// it costs to draw.
+    cloud: Up,
+    lumpy: Shape,
     ring: Up,
     hole: Up,
     /// The grenades, by kind.
@@ -503,6 +508,7 @@ enum Job {
     Cube,
     Flash,
     Ball,
+    Cloud,
     Ring,
     Hole,
     Nade(u8),
@@ -516,24 +522,52 @@ enum Job {
 /// skirts, which it can be played without (they are shade on the floor),
 /// and which come once what every map needs is up.
 const OWN_JOBS: usize = 4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS;
-const SHARED_JOBS: usize = 5 + 2 * part::PARTS + FIRST_ARMS as usize;
+const SHARED_JOBS: usize = 5 + 2 * (part::PARTS - 1) + FIRST_ARMS as usize;
 /// The weapons there were before Arena 5, whose models come with what
 /// every map needs; those that came then, and the knives of other makes,
 /// come after it, with the grenades.
 const FIRST_ARMS: u8 = 7;
+
+/// The parts of each side's first agent (`figures`), but the head under
+/// a helmet: what a map needs to be played. Until the other agents are
+/// built, each is drawn as the first of its side ([`Three::body`]).
+fn first_parts() -> impl Iterator<Item = Job> {
+    [0, figures::TO_A_SIDE].into_iter().flat_map(|a| {
+        (0..part::PARTS)
+            .filter(|&p| p != part::HEAD_BARE)
+            .map(move |p| Job::Part(a, p))
+    })
+}
+
+/// The other parts of every agent, built after what a map needs; but
+/// a head under a helmet that is the agent's head (one who wears nothing
+/// on it), which is drawn as the head ([`Three::body`]).
+fn other_parts() -> impl Iterator<Item = Job> {
+    (0..figures::AGENTS * part::PARTS)
+        .map(|k| Job::Part(k / part::PARTS, k % part::PARTS))
+        .filter(|j| !first_parts().any(|f| f == *j))
+        .filter(|j| match *j {
+            Job::Part(a, p) if p == part::HEAD_BARE => {
+                figures::shape_of(a, part::HEAD_BARE) != figures::shape_of(a, part::HEAD)
+            }
+            _ => true,
+        })
+}
 
 /// All the jobs, the map `first` first.
 fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let maps = (0..MAPS.len()).map(move |k| (first + k) % MAPS.len());
     let shared = [Job::Cube, Job::Flash, Job::Ball, Job::Ring, Job::Hole]
         .into_iter()
-        .chain((0..2 * part::PARTS).map(|k| Job::Part(k / part::PARTS, k % part::PARTS)))
+        .chain(first_parts())
         .chain((0..FIRST_ARMS).map(Job::Arm));
-    let later = (FIRST_ARMS..weapons::WEAPONS.len() as u8)
-        .map(Job::Arm)
+    let later = [Job::Cloud]
+        .into_iter()
+        .chain((FIRST_ARMS..weapons::WEAPONS.len() as u8).map(Job::Arm))
         .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
         .chain([Job::Butterfly(false), Job::Butterfly(true)])
         .chain((0..nade::KINDS as u8).map(Job::Nade))
+        .chain(other_parts())
         .chain([Job::Vest, Job::Wall, Job::Flame, Job::Scorch]);
     let own = |k: usize| {
         [
@@ -583,13 +617,18 @@ impl Three {
             marks: [Up::Not; MAPS.len()],
             domes: [Up::Not; MAPS.len()],
             skirts: [[Up::Not; models::SKIRT_PARTS]; MAPS.len()],
-            parts: [[Up::Not; part::PARTS]; 2],
+            parts: [[Up::Not; part::PARTS]; figures::AGENTS],
             arms: [Up::Not; weapons::WEAPONS.len()],
             blades: [Up::Not; weapons::blade::KINDS],
             butterfly: [Up::Not; 2],
             cube: Up::Not,
             flash: Up::Not,
             ball: Up::Not,
+            cloud: Up::Not,
+            lumpy: Shape {
+                at: Vec::new(),
+                tri: Vec::new(),
+            },
             nades: [Up::Not; nade::KINDS],
             vest: Up::Not,
             wall: Up::Not,
@@ -678,6 +717,12 @@ impl Three {
         self.ball.id().is_some_and(|id| id.get() as i32 == model)
     }
 
+    /// Whether `model` is a cloud of smoke's heap (`models::cloud`).
+    #[cfg(test)]
+    pub(crate) fn heap_is(&self, model: i32) -> bool {
+        self.cloud.id().is_some_and(|id| id.get() as i32 == model)
+    }
+
     #[cfg(test)]
     pub(crate) fn shares(eye: &Eye, scale: f32) -> [f32; 3] {
         let all = Shares::of(eye, scale);
@@ -705,6 +750,7 @@ impl Three {
             Job::Cube => &mut self.cube,
             Job::Flash => &mut self.flash,
             Job::Ball => &mut self.ball,
+            Job::Cloud => &mut self.cloud,
             Job::Ring => &mut self.ring,
             Job::Hole => &mut self.hole,
             Job::Nade(k) => &mut self.nades[usize::from(k)],
@@ -731,6 +777,7 @@ impl Three {
             Job::Cube => self.cube,
             Job::Flash => self.flash,
             Job::Ball => self.ball,
+            Job::Cloud => self.cloud,
             Job::Ring => self.ring,
             Job::Hole => self.hole,
             Job::Nade(k) => self.nades[usize::from(k)],
@@ -907,13 +954,14 @@ impl Three {
             }
             Job::Dome(k) => models::dome(150.0, 32, 10, weather(MAPS[k].theme).sun_dir),
             Job::Skirts(k, p) => models::skirts(&MAPS[k], 4.0, p),
-            Job::Part(t, p) => models::figure_part(p, t as u8),
+            Job::Part(a, p) => models::figure_part(p, a),
             Job::Arm(a) => models::weapon(a),
             Job::Blade(k) => models::knife(k),
             Job::Butterfly(b) => models::butterfly(b),
             Job::Cube => models::cube(),
             Job::Flash => models::flash(),
             Job::Ball => models::sphere(),
+            Job::Cloud => models::cloud(),
             Job::Nade(k) => models::grenade(k),
             Job::Ring => models::zone_ring(),
             Job::Hole => models::hole(),
@@ -929,6 +977,9 @@ impl Three {
         } else {
             Up::Is(m3::upload(&model.to_bytes())?)
         };
+        if job == Job::Cloud {
+            self.lumpy = Shape::of(&model);
+        }
         if job == Job::Ball {
             self.round = Shape::of(&model);
         }
@@ -1790,11 +1841,17 @@ impl Three {
         // (`State::smoked`), whatever else is in the view. From inside a
         // cloud one sees the scene's own fog instead (`Air::smoke`), and
         // with the air all smoke there are none here.
+        // It is a heap of lumps (`models::cloud`), and the ball until the
+        // heap is built.
         for cloud in clouds {
-            let mut m = Mesh::new(puff(cloud.mid, cloud.r));
-            m.tint = [0.56, 0.56, 0.575];
+            let (id, at) = match self.cloud.id() {
+                Some(id) => (id, heap(cloud.mid, cloud.r)),
+                None => (ball, puff(cloud.mid, cloud.r)),
+            };
+            let mut m = Mesh::new(at);
+            m.tint = [0.5, 0.5, 0.515];
             m.casts = false;
-            put(f, ball, &m)?;
+            put(f, id, &m)?;
         }
         // Then small puffs on the clouds, to break their outline: on
         // those that are far off first, for as long as they are within
@@ -1807,27 +1864,26 @@ impl Three {
             if before < 0.5 {
                 continue;
             }
-            let lumps: [(V3, f32); 5] = [
-                ([0.0, 0.62, 0.0], 0.4),
-                ([0.62, 0.3, 0.2], 0.36),
-                ([-0.55, 0.34, -0.3], 0.38),
-                ([0.15, 0.28, 0.66], 0.34),
-                ([-0.2, 0.3, -0.64], 0.35),
-            ];
+            // Puffs about it, softer than it: a skirt of them low, where
+            // smoke spreads along the ground, a ring of them about its
+            // middle and a few on top; all turning slowly, each rising and
+            // falling a little.
+            let turn = v.room as f32 / 14_000.0 + cloud.k as f32 * 1.3;
             let drift = |n: f32| 0.05 * sin(v.room as f32 / 900.0 + n * 2.1 + cloud.k as f32);
             let place = |n: usize| {
-                let (off, size) = lumps[n];
-                let n = n as f32;
+                let (a, out, up, size, flat) = PUFFS[n];
+                let a = a + turn;
+                let nf = n as f32;
                 let at = [
-                    cloud.mid[0] + (off[0] + drift(n)) * s,
-                    cloud.mid[1] + (off[1] + drift(n + 0.5)) * s,
-                    cloud.mid[2] + (off[2] + drift(n + 1.0)) * s,
+                    cloud.mid[0] + (out * cos(a) + drift(nf)) * s,
+                    cloud.mid[1] + (up + drift(nf + 0.5)) * s,
+                    cloud.mid[2] + (out * sin(a) + drift(nf + 1.0)) * s,
                 ];
-                (at, size * s)
+                (at, size * s, flat)
             };
-            let cost: f32 = (0..lumps.len())
+            let cost: f32 = (0..PUFFS.len())
                 .map(|n| {
-                    let (at, size) = place(n);
+                    let (at, size, _) = place(n);
                     whole(&v.eye, at, size)
                 })
                 .sum();
@@ -1835,12 +1891,13 @@ impl Three {
                 break;
             }
             spent += cost;
-            for n in 0..lumps.len() {
-                let (at, size) = place(n);
-                let shade = 0.5 + 0.03 * n as f32;
+            for (n, puff) in PUFFS.iter().enumerate() {
+                let (at, size, flat) = place(n);
+                // Lighter the higher they are.
+                let shade = 0.5 + 0.08 * puff.2;
                 // See-through at their edges (ABI 1.5): the cloud's own
-                // ball under them stays whole, as the rules have it.
-                let mut g = Glass::new(mul(&shift(at), &sized([size, size * 0.82, size])), 0.75);
+                // heap under them stays whole, as the rules have it.
+                let mut g = Glass::new(mul(&shift(at), &sized([size, size * flat, size])), 0.7);
                 g.tint = lin([shade, shade, shade * 1.02]);
                 g.unlit = false;
                 g.receives = true;
@@ -1971,7 +2028,10 @@ impl Three {
             }
             let age = (v.room - cloud.t0) as f32;
             let left = (cloud.until - v.room) as f32;
-            let grown = (age / 500.0).min(1.0) * (left / 1_500.0).min(1.0);
+            // It rolls out of the grenade on the ground, quickly at first,
+            // and thins away at its end.
+            let rise = 1.0 - (age / 700.0).min(1.0);
+            let grown = (1.0 - rise * rise * rise) * (left / 1_500.0).min(1.0);
             let full = models::metres(nade::CLOUD_R);
             let r = full * grown;
             let mid = [
@@ -1992,6 +2052,8 @@ impl Three {
             } else if v.spare {
                 // (Any cost will do: there is no share to be within.)
                 1.0
+            } else if self.cloud.id().is_some() {
+                self.lumpy.charge(&heap(mid, r), &v.eye)
             } else {
                 self.round.charge(&puff(mid, r), &v.eye)
             };
@@ -2038,16 +2100,17 @@ impl Three {
             t: v.now as f32 / 1000.0 + i as f32 * 1.7,
         });
         let base = mul(&shift(c.drawn(i, v.room)), &turn_y(yaw));
-        // Where everyone is on their own, everyone else is in the other
-        // team's clothes.
-        let team = if c.world.setup.mode == mode::LAST {
-            usize::from(i != usize::from(c.you))
-        } else {
-            usize::from(fig.team().min(1))
-        };
         let flash = (v.now - pace.fired_at < 50).then_some(pace.fired_at);
         let arm = (wid, fig.blade);
-        self.posed(f, &pose, &base, team, arm, fig.has(flag::HELMET), flash)
+        self.posed(
+            f,
+            &pose,
+            &base,
+            agent(c, i),
+            arm,
+            fig.has(flag::HELMET),
+            flash,
+        )
     }
 
     /// A figure in a pose, with its weapon.
@@ -2057,12 +2120,12 @@ impl Three {
         f: &mut Frame,
         pose: &rig::Pose,
         base: &M34,
-        team: usize,
+        agent: usize,
         (wid, make): (u8, u8),
         helmet: bool,
         flash: Option<i64>,
     ) -> Result<(), VyError> {
-        self.body(f, team, base, &pose.parts, helmet, true)?;
+        self.body(f, agent, base, &pose.parts, helmet, true)?;
         if !pose.armed {
             return Ok(());
         }
@@ -2089,26 +2152,43 @@ impl Three {
         Ok(())
     }
 
-    /// The parts of a body of `team`, each placed by `parts` and all by
-    /// `base`.
+    /// The parts of a body of `agent` (`figures`), each placed by `parts`
+    /// and all by `base`; under a helmet, the head without what the agent
+    /// wears on it.
     fn body(
         &self,
         f: &mut Frame,
-        team: usize,
+        agent: usize,
         base: &M34,
         parts: &[(usize, M34)],
         helmet: bool,
         casts: bool,
     ) -> Result<(), VyError> {
+        let agent = agent.min(figures::AGENTS - 1);
+        // An agent not yet built is drawn as the first of its side, and a
+        // head under a helmet not yet built as the head.
+        let first = agent - agent % figures::TO_A_SIDE;
+        let model =
+            |a: usize, p: usize| self.parts[a][p].id().or_else(|| self.parts[first][p].id());
         let mut draw = |p: usize, m: &M34| -> Result<(), VyError> {
-            let Some(id) = self.parts[team][p].id() else {
+            let shown = if p == part::HEAD && helmet {
+                model(agent, part::HEAD_BARE).or_else(|| model(agent, part::HEAD))
+            } else {
+                model(agent, p)
+            };
+            let Some(id) = shown else {
                 return Ok(());
             };
             let mut mesh = Mesh::new(mul(base, m));
             // Cloth has a weave; skin and leather have not.
             if !matches!(
                 p,
-                part::HEAD | part::HAND | part::HAND_ON_FORE | part::BOOT | part::HELMET
+                part::HEAD
+                    | part::HEAD_BARE
+                    | part::HAND
+                    | part::HAND_ON_FORE
+                    | part::BOOT
+                    | part::HELMET
             ) {
                 mesh.image = Some(ResourceId(image::CLOTH));
             }
@@ -2195,11 +2275,7 @@ impl Three {
             None => (grip_frame, grips(wid, make)),
         };
         // The arms: from shoulders beside the eye to the weapon.
-        let team = if c.world.setup.mode == mode::LAST {
-            0
-        } else {
-            usize::from(c.me().map_or(0, |f| f.team().min(1)))
-        };
+        let you = agent(c, usize::from(c.you));
         // How each hand holds, in the weapon's frame: where the wrist is,
         // and for a gun the way from it to the knuckles and the way the
         // palm faces (the fingers curl that way). The trigger hand is at
@@ -2248,11 +2324,11 @@ impl Three {
                 part::HAND
             };
             let parts = [
-                (part::UPPER_ARM, upper),
-                (part::FOREARM, fore),
+                (part::UPPER_ARM, rig::sided(upper, side)),
+                (part::FOREARM, rig::sided(fore, side)),
                 (shape, hand),
             ];
-            self.body(f, team, &Mesh::IDENTITY, &parts, false, false)?;
+            self.body(f, you, &Mesh::IDENTITY, &parts, false, false)?;
         }
         if let Some(kind) = nade {
             if let Some(id) = self.nades[usize::from(kind).min(nade::KINDS - 1)].id() {
@@ -2333,6 +2409,26 @@ impl Three {
         }
         Ok(())
     }
+}
+
+/// Which agent (`figures`) figure `i` of the world is: of its side, the
+/// one that comes of how many of its side are before it in the world.
+/// Where everyone is on their own, everyone else is of the other side,
+/// and the player of the blue.
+fn agent(c: &Client, i: usize) -> usize {
+    let alone = c.world.setup.mode == mode::LAST;
+    let side = |j: usize| {
+        if alone {
+            usize::from(j != usize::from(c.you))
+        } else {
+            usize::from(c.world.fig[j].team().min(1))
+        }
+    };
+    let s = side(i.min(SLOTS - 1));
+    let before = (0..i.min(SLOTS))
+        .filter(|&j| c.world.fig[j].present && side(j) == s)
+        .count();
+    figures::agent_of(s, before)
 }
 
 /// How near the eye the scene is drawn from, and how far.
@@ -2572,6 +2668,30 @@ fn puff(mid: V3, r: f32) -> M34 {
         &shift([mid[0], mid[1] + 0.12 * r, mid[2]]),
         &sized([r, r * 0.82, r]),
     )
+}
+
+/// The puffs about a cloud of smoke, in its unit: the angle about it
+/// they are at, how far out and how high, how large, and how much flatter
+/// than round. Five low and wide, four about its middle, three on top.
+const PUFFS: [(f32, f32, f32, f32, f32); 12] = [
+    (0.0, 1.0, -0.2, 0.5, 0.55),
+    (1.257, 0.98, -0.22, 0.48, 0.55),
+    (2.513, 1.02, -0.2, 0.52, 0.55),
+    (3.770, 0.97, -0.22, 0.49, 0.55),
+    (5.027, 1.0, -0.2, 0.5, 0.55),
+    (0.628, 0.78, 0.3, 0.46, 0.8),
+    (2.199, 0.8, 0.28, 0.44, 0.8),
+    (3.770, 0.76, 0.32, 0.46, 0.8),
+    (5.341, 0.79, 0.3, 0.45, 0.8),
+    (0.35, 0.34, 0.72, 0.42, 0.85),
+    (2.44, 0.36, 0.7, 0.4, 0.85),
+    (4.54, 0.33, 0.74, 0.41, 0.85),
+];
+
+/// Where the heap of a cloud of smoke (`models::cloud`) is drawn: where
+/// the ball was, which it holds most of.
+fn heap(mid: V3, r: f32) -> M34 {
+    puff(mid, r)
 }
 
 /// A cloud of smoke as it is drawn: its middle, its size now, what its
