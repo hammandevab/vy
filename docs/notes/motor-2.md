@@ -65,7 +65,19 @@ ligger grafikkortet 0,000 % av pixlarna mer än 16 ifrån referensen i de tre li
 - Reliefen med djup om några millimeter syntes inte; djupen är fördubblade.
 - Skärpan lades till i `GRADE` efter de första bilderna, för att bilden ska bli krispare.
 
+## Efter granskningen (0084)
+
+- Förpassets normal är normerad och skuggan i vrår tas inom `min(ao_radius, z / 4)`: det som är
+  nära ögat, som händerna, skuggas i sin egen skala (fynd 2 och 6).
+- Arenas bildfärg är mildare (mättnad 1,05, kontrast 1,04, hörnen 0,2, halva värmen), och gräsets
+  relief 6 mm (fynd 6).
+
 ## Öppet
+
+- Klientens mått för bilaga I (SPEC-9.3.3) följer inte arbetet: med `soft` 4, `sharp` 16 och
+  relief överallt tar referensen omkring 2,5 gånger så lång tid för samma budget, och skuggan i vrår
+  och strålarna mer per enhet än resten (granskning 0084, fynd 3). Arena räknar sina egna
+  kostnader efter samma mått, så en ändring av måttet görs tillsammans med Arenas räkning.
 
 - Ägaren har inte sett det i sin klient än: det kräver en klient med 1.6 (provbygget för Windows).
 - Bilaga I fryses med den första klient som släpps med den, på ägarens beslut.
