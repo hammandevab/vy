@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 1,6 MB (varav musiken 1,1) och 21 bilder om 4,4 MB, och en regelmodul om 550 KB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 1,6 MB (varav musiken 1,1) och 21 bilder om 7,1 MB (sexton med sin höjd i alfa), och en regelmodul om 550 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -53,7 +53,8 @@ visar i en webbläsare hur många rum och spelare den har.
 
 Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d`, `tassar` och referenssidan `sprites`) är med på
 sajten sedan v0.4.0, den första klient som har 1.1, och `arena` sedan v0.5.0; sedan v0.6.0 kräver
-`arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som ingen släppt
+`arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som v0.8.0
+har. Med motor 2 kräver den ABI 1.6, för skugga i vrår, relief och bildens färg, som ingen släppt
 klient har än: den ligger på den publika servern före sin release (`docs/RELEASING.md`).
 En äldre klient visar deras reservtext. Ett
 paket går också att bygga själv och öppna som en fil:
@@ -1129,7 +1130,8 @@ längs världens axlar, ligger längs kartans också. Från utkiken kostar bilde
 Därför läggs ingenting över hela bilden som en ruta. Rök om ögat och det vita efter en bländgranat
 är scenens egen dimma, som inte kostar något, och menyernas, ställningens och butikens ytor är
 täckande och raka i kanten. Bilden i linjärt ljus (`LOOK`, ABI 1.5) kostar två fönsterytor, som
-sidan räknar av före allt annat. Ett punktljus (eld, mynningsflammor, explosioner) gör det det når
+sidan räknar av före allt annat, och hur ljuset faller (`SHADE`, ABI 1.6) en till; förpasset för
+skuggan i vrår gör varje upplyst yta en sextondel dyrare (`docs/notes/motor-2.md`). Ett punktljus (eld, mynningsflammor, explosioner) gör det det når
 en fjärdedel dyrare (SPEC-9.3.3); sidan ritar bara de ljus som bilden har råd med av det röken
 lämnar av sin del, inga som bara lyser bakom ögat, och inga alls när den ritar sparsamt
 (`three::chosen`).

@@ -8,10 +8,11 @@ writes the PNG files beside it (all of them, or those named, as
 `brick`). Each tiles: its right edge meets its left and its bottom its
 top. Nothing is taken from anywhere else.
 
-The images are 512 by 512. Most have a height as well as a colour, and
-are lit by it from the upper left (`relief`): mortar lies deeper than
-brick, a plank's edge catches the light, a stone is round. The light of
-the scene comes on top of that, so the images keep it soft.
+The images are 512 by 512. Most have a height as well as a colour: mortar
+lies deeper than brick, a plank's edge catches the light, a stone is
+round. Those carry the height in their alpha, which the client lights the
+surface by in ABI 1.6 (`RELIEF`, SPEC-I.3.6); the colour keeps a little of
+it, lit from the upper left (`relief`), for the light from the sky alone.
 """
 import math
 import struct
@@ -27,12 +28,12 @@ S = N / 256
 HERE = Path(__file__).resolve().parent
 
 
-def png(path, w, h, rows):
+def png(path, w, h, rows, alpha=False):
     raw = b"".join(b"\x00" + bytes(r) for r in rows)
     def chunk(kind, data):
         c = kind + data
         return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
-    head = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    head = struct.pack(">IIBBBBB", w, h, 8, 6 if alpha else 2, 0, 0, 0)
     data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
     path.write_bytes(data)
 
@@ -177,13 +178,23 @@ def smoothstep(a, b, x):
 D = 1.0 / N
 
 
+# How much of the light from the upper left the colour keeps: the client
+# lights the height itself (SPEC-I.3.6), from where the light comes.
+BAKED = 0.4
+
+# The height of the pixel last made, for its alpha (`rows_of`).
+_height = [None]
+
+
 def relief(height, u, v, k):
     """How a surface of `height` (0..1 over the image) at `u, v` is lit from
-    the upper left, as a factor about 1: `k` how much its slopes tell."""
+    the upper left, as a factor about 1: `k` how much its slopes tell. The
+    height is kept for the pixel's alpha."""
     h = height(u, v)
     hx = height((u - D) % 1.0, v)
     hy = height(u, (v - D) % 1.0)
-    return h, 1.0 + k * ((h - hx) + (h - hy)) * N / 256
+    _height[0] = h
+    return h, 1.0 + BAKED * k * ((h - hx) + (h - hy)) * N / 256
 
 
 # ---- floors -----------------------------------------------------------------
@@ -202,10 +213,13 @@ def asphalt(u, v, x, y):
     c = mul(c, 0.92 + 0.16 * grit)
     # Cracks, dark, with their edges a little sunk.
     cr = ridge(u, v, 3, 4, 9)
+    _height[0] = 0.55 + 0.25 * grit + 0.2 * n
     if cr < 0.016:
         c = mul(c, 0.5 + 0.4 * cr / 0.016)
+        _height[0] = 0.1 + 0.4 * cr / 0.016
     elif cr < 0.04:
         c = mul(c, 0.94)
+        _height[0] -= 0.1
     fine = ridge(u, v, 8, 3, 10)
     if fine < 0.01 and fbm(u, v, 4, 2, 12) > 0.55:
         c = mul(c, 0.75)
@@ -281,19 +295,24 @@ def concrete(u, v, x, y):
     if stain > 0.6:
         c = mul(c, 1 - (stain - 0.6) * 0.6)
     # Pores, small and dark.
+    _height[0] = 0.7 + 0.2 * n
     if rnd(x, y, 35) > 0.993:
         c = mul(c, 0.6)
+        _height[0] = 0.4
     # The lines of the formwork, sunk, and its tie holes.
     gx, gy = X % 128, Y % 128
     line = min(gx, 128 - gx, gy, 128 - gy)
     if line < 1.2:
         c = mul(c, 0.72)
+        _height[0] = 0.25
     elif line < 2.2:
         c = mul(c, 1.08 if (gx < 64) == (gy < 64) else 0.92)
+        _height[0] = 0.5
     for hx, hy in ((32, 32), (96, 32), (32, 96), (96, 96)):
         d = math.hypot(gx - hx, gy - hy)
         if d < 3.6:
             c = mul(c, 0.45 + 0.1 * d)
+            _height[0] = 0.1 + 0.15 * d
         elif d < 5:
             c = mul(c, 1.06 if gx + gy < hx + hy else 0.94)
     return c
@@ -570,26 +589,32 @@ def house(wall, frame, shutter, band):
         if Y >= 256 - 9:
             # The band between the storeys, its top lit.
             k = 1.1 if Y < 256 - 7.5 else (1.0 if Y < 256 - 6 else 0.78)
+            _height[0] = 1.0 if Y < 256 - 6 else 0.8
             return mul(band, k * (0.9 + 0.15 * fbm(u, v, 16, 3, 151)))
         if shutter and y0 - 2 <= Y <= y1 + 2 and (x0 - 27 <= X < x0 - 4 or x1 + 4 < X <= x1 + 27):
             # Shutters, open against the wall: slats, and a frame.
             sx = X - (x0 - 27) if X < x0 else X - (x1 + 5)
             slat = (Y - y0) % 5
             k = 0.78 + 0.26 * smoothstep(0.5, 2.5, slat) - 0.1 * smoothstep(3.5, 5, slat)
+            _height[0] = 0.75 + 0.2 * smoothstep(0.5, 2.5, slat)
             if sx < 2 or sx > 20 or Y < y0 or Y > y1:
                 k = 0.72 if sx < 1 or sx > 21 or Y < y0 - 1 or Y > y1 + 1 else 0.9
+                _height[0] = 0.95
             return mul(shutter, k * (0.9 + 0.15 * fbm(u, v, 16, 3, 153)))
         if x0 - 8 <= X <= x1 + 8 and y1 < Y <= y1 + 9:
             # The sill, lit from above, its shadow under it.
+            _height[0] = 1.0 if Y < y1 + 6 else 0.75
             return mul(band, 1.14 if Y < y1 + 3 else (1.0 if Y < y1 + 6 else 0.7))
         if x0 - 5 <= X <= x1 + 5 and y0 - 9 <= Y < y0 - 4:
             # The lintel.
+            _height[0] = 0.9
             return mul(band, 0.96 if Y > y0 - 8 else 1.06)
         if x0 - 4 <= X <= x1 + 4 and y0 - 4 <= Y <= y1:
             inside = x0 <= X <= x1 and y0 <= Y <= y1 - 1
             mx = abs(X - (x0 + x1) / 2) < 2
             my = abs(Y - (y0 + (y1 - y0) / 3)) < 2
             if not inside or mx or my:
+                _height[0] = 0.8
                 k = 0.92 + 0.1 * fbm(u, v, 32, 2, 155)
                 # The frame's edge towards the glass in shade.
                 if inside and (abs(X - (x0 + x1) / 2) > 1.2 and abs(Y - (y0 + (y1 - y0) / 3)) > 1.2):
@@ -598,6 +623,7 @@ def house(wall, frame, shutter, band):
             # Glass: the sky in it, darker downwards, a curtain's edge
             # and a streak of light across.
             t = (Y - y0) / (y1 - y0)
+            _height[0] = 0.15
             c = mix((98, 128, 156), (32, 42, 56), t ** 0.8)
             sx = (X - x0) + (Y - y0) * 0.6
             if 60 < sx < 74:
@@ -633,10 +659,13 @@ def grass(u, v, x, y):
     # Blades: short strokes, lighter at their tips.
     b = fbm(u * 4, v, 64, 2, 175)
     blade = rnd(x // 1, y // 3, 165)
+    _height[0] = 0.35 + 0.3 * n + 0.15 * b
     if blade > 0.86:
         c = mul(c, 1.18 + 0.12 * b)
+        _height[0] += 0.2
     elif blade < 0.14:
         c = mul(c, 0.7)
+        _height[0] -= 0.2
     earth = fbm(u, v, 16, 3, 167)
     if earth > 0.7:
         c = mix(c, (104, 86, 58), (earth - 0.7) * 2.2)
@@ -728,15 +757,40 @@ IMAGES = [
 ]
 
 
+# The images with a height, whose alpha holds it (SPEC-I.3.6).
+HEIGHTS = {
+    "asphalt.png",
+    "concrete.png",
+    "grass.png",
+    "house_plaster.png",
+    "house_brick.png",
+    "cobble.png",
+    "sand.png",
+    "brick.png",
+    "crate.png",
+    "container.png",
+    "sandstone.png",
+    "plaster.png",
+    "roof.png",
+    "wood.png",
+    "paving.png",
+    "rock.png",
+}
+
+
 def rows_of(job):
     name, y0, y1 = job
     f = dict(IMAGES)[name]
+    alpha = name in HEIGHTS
     out = []
     for y in range(y0, y1):
         row = []
         for x in range(N):
+            _height[0] = None
             r, g, b = f(x / N, y / N, x, y)
             row += [clamp(r), clamp(g), clamp(b)]
+            if alpha:
+                row.append(clamp(255 * _height[0]))
         out.append(row)
     return out
 
@@ -745,7 +799,7 @@ def image(name, pool):
     step = 32
     parts = pool.map(rows_of, [(name, y, y + step) for y in range(0, N, step)])
     rows = [r for p in parts for r in p]
-    png(HERE / name, N, N, rows)
+    png(HERE / name, N, N, rows, alpha=name in HEIGHTS)
     print(name)
 
 

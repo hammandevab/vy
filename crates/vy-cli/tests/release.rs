@@ -301,10 +301,12 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 /// sounds, for ABI 1.3 (SPEC-F.1.2), and since v0.7.0 Intyg, which asks
 /// who the user is, for ABI 1.4 (SPEC-G.1.2), and since v0.8.0 Arena
 /// again, which draws with light and glass, for ABI 1.5 (SPEC-H.1.2).
-/// `tools/publish_site.sh` leaves out a draft that needs an ABI no
-/// released client has unless `VY_SITE_AHEAD` names it, and refuses a
-/// name that is not such a draft before it builds anything; today there
-/// is none. (How a page ahead of its release is published is tried in
+/// ABI 1.6 is under work. `tools/publish_site.sh` leaves out a draft that
+/// needs an ABI no released client has unless `VY_SITE_AHEAD` names it,
+/// and refuses a name that is not such a draft before it builds anything;
+/// today that is Arena, which draws with the shadow in corners, relief
+/// and the picture's colour (ABI 1.6) and which the public server's image
+/// names. (How a page ahead of its release is published is tried in
 /// `the_site_script_publishes_what_it_lists`.)
 #[test]
 fn a_site_holds_the_pages_a_released_client_opens() {
@@ -329,7 +331,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         )
     };
     // The drafts, by the ABI they need.
-    let (mut first, mut second, mut fourth, mut fifth) =
+    let (mut first, mut second, mut fourth, mut ahead) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
@@ -343,36 +345,42 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         } else if draft.contains("\"abi\": \"1.1\"") {
             second.push(name);
         } else if draft.contains("\"abi\": \"1.4\"") {
-            // No draft is for 1.2 or 1.3 alone any more: Arena, the page
-            // they came with, draws with light and glass since 1.5.
+            // No draft is for 1.2, 1.3 or 1.5 alone any more: Arena, the
+            // page they came with, draws with ABI 1.6 since motor 2.
             fourth.push(name);
         } else {
-            assert!(draft.contains("\"abi\": \"1.5\""), "{name}");
-            fifth.push(name);
+            assert!(draft.contains("\"abi\": \"1.6\""), "{name}");
+            ahead.push(name);
         }
     }
     second.sort();
     assert_eq!(first.len(), 20, "{first:?}");
     assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
     assert_eq!(fourth, ["intyg"]);
-    // Arena draws with light and glass, ABI 1.5, released with v0.8.0.
-    assert_eq!(fifth, ["arena"]);
-    // No page is ahead of its release, so no fallback says that no client
-    // for it is released (granskning 0079, fynd 2; docs/RELEASING.md).
+    // Arena needs ABI 1.6, which no released client has: it is on the
+    // public server ahead of its release (the Dockerfile below names it),
+    // where the owner plays it with a test build of the client.
+    assert_eq!(ahead, ["arena"]);
+    // The fallback of a page ahead of its release says that no client for
+    // it is released, and no other does (granskning 0079, fynd 2;
+    // docs/RELEASING.md).
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
         let draft = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            !draft.contains("ingen sådan klient är släppt än"),
+        assert_eq!(
+            draft.contains("ingen sådan klient är släppt än"),
+            ahead.contains(&name),
             "{}: the fallback and the release",
             path.display()
         );
     }
-    // The client has ABI 1.5, and 1.5 is released: when a client has a
-    // newer ABI, its pages join the site with its release.
+    // The client has ABI 1.6, which is under work (SPEC appendix I): no
+    // client with it is released, and a page for it joins the site with
+    // the release that freezes it.
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
-        (1, 5),
+        (1, 6),
         "a client with a newer ABI: its pages join the site with its release"
     );
     assert!(
@@ -381,20 +389,29 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             .contains("\nreleased=\" 1.0 1.1 1.2 1.3 1.4 1.5 \"\n"),
         "the site's released versions"
     );
-    let mut all = [first, second, fourth, fifth].concat();
+    let mut all = [first, second, fourth].concat();
     all.sort();
 
     let (ok, names, said) = list(None);
     assert!(ok, "{said}");
     assert_eq!(names, all, "a site holds what a released client opens");
-    assert!(!said.contains("not on the site"), "{said}");
+    assert!(
+        said.contains("not on the site: arena needs ABI 1.6"),
+        "{said}"
+    );
+    // Named, Arena is on it too.
+    let (ok, names, said) = list(Some("arena"));
+    assert!(ok, "{said}");
+    let mut with_arena = [all.clone(), vec!["arena".to_string()]].concat();
+    with_arena.sort();
+    assert_eq!(names, with_arena);
 
-    // No draft is ahead of its release, so no name is taken: not one of
-    // the pages for 1.1, 1.4 or 1.5, not a misspelt one, not a page every
-    // client opens and not the one that is only run locally.
+    // No other name is taken: not one of the pages for 1.1 or 1.4, not a
+    // misspelt one, not a page every client opens and not the one that is
+    // only run locally.
     for wrong in [
         "tassar",
-        "arena",
+        "arena intyg",
         "intyg",
         "tasar",
         "hello",
@@ -435,8 +452,9 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         assert!(first.contains(&format!("\nframes = {frames}\n")), "{first}");
     }
 
-    // The public server's image names no page ahead of a release, and
-    // the step fails when the script does; nor does a workflow.
+    // The public server's image names Arena ahead of its release and no
+    // other page, and the step fails when the script does; no workflow
+    // names a page.
     let docker = std::fs::read_to_string(root().join("Dockerfile")).unwrap();
     let published: Vec<&str> = docker
         .lines()
@@ -445,7 +463,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         .collect();
     assert_eq!(
         published,
-        ["VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" tools/publish_site.sh /srv $key; \\"]
+        ["VY_SITE_AHEAD=\"arena\" VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" tools/publish_site.sh /srv $key; \\"]
     );
     // The origin the image's site is built for: the one given, else the
     // host name Railway gives the build, else none, and then the build
@@ -528,7 +546,11 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             && docker.contains("echo \"site origin: none given"),
         "the build does not say which origin it took"
     );
-    assert!(!docker.contains("VY_SITE_AHEAD="), "the image names a page");
+    assert_eq!(
+        docker.matches("VY_SITE_AHEAD=").count(),
+        docker.matches("VY_SITE_AHEAD=\"arena\" ").count(),
+        "the image names another page"
+    );
     for name in ["release.yml", "macos-app.yml"] {
         assert!(
             !code(&workflow(name)).contains("VY_SITE_AHEAD"),
@@ -602,6 +624,15 @@ fn the_site_script_publishes_what_it_lists() {
     std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
     // Left behind by a page that has no room module any more.
     std::fs::write(dir.join("target/rooms/hello.wasm"), b"old rules").unwrap();
+    // Arena, ahead of its release on the public server, is published here
+    // as a released page: it is the script that is tried here.
+    let arena = std::fs::read_to_string(dir.join("conformance/manifests/arena.json")).unwrap();
+    assert!(arena.contains("\"abi\": \"1.6\""));
+    std::fs::write(
+        dir.join("conformance/manifests/arena.json"),
+        arena.replace("\"abi\": \"1.6\"", "\"abi\": \"1.5\""),
+    )
+    .unwrap();
     // A page ahead of its release: hello under a manifest that says 1.6.
     let hello = std::fs::read_to_string(dir.join("conformance/manifests/hello.json")).unwrap();
     assert!(hello.contains("\"abi\": \"1.0\""));

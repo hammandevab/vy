@@ -93,14 +93,15 @@ stage/vy-publish inspect stage/studio.vyp                                       
 tillbaka (SPEC-5.3.5, SPEC-D.1.2). Så länge statusraden överst i `SPEC.md` säger att en
 ABI-version är "under arbete" släpps ingen klient: bilagan fryses först, genom ett `spec:`-commit
 på ägarens beslut som ändrar statusraden. Jobbet `version` i `release.yml` vägrar annars; en
-generalrepetition (`dry_run`) bygger ändå, med en varning. I dag är ingen version under arbete:
-ABI 1.0, 1.1, 1.2, 1.3, 1.4 och 1.5 är frysta; 1.1 släpptes med v0.4.0 (`docs/notes/frysning-1.1.md`),
-1.2 med v0.5.0 (`docs/notes/frysning-1.2.md`), 1.3 med v0.6.0 (`docs/notes/frysning-1.3.md`) och
-1.4 med v0.7.0 (`docs/notes/frysning-1.4.md`) och 1.5 med v0.8.0 (`docs/notes/frysning-1.5.md`).
-En sida som kräver en version som ingen släppt klient har kan ligga på den publika servern före
-sin release (`VY_SITE_AHEAD` i `Dockerfile`, som Arena före v0.8.0); med releasen tas namnet bort
-där, versionen läggs till i `released` i `tools/publish_site.sh`, och sidans reservtext slutar
-säga att ingen sådan klient är släppt. Medan en
+generalrepetition (`dry_run`) bygger ändå, med en varning. I dag är ABI 1.6 under arbete
+(bilaga I, motor 2), och ABI 1.0, 1.1, 1.2, 1.3, 1.4 och 1.5 är frysta; 1.1 släpptes med v0.4.0
+(`docs/notes/frysning-1.1.md`), 1.2 med v0.5.0 (`docs/notes/frysning-1.2.md`), 1.3 med v0.6.0
+(`docs/notes/frysning-1.3.md`), 1.4 med v0.7.0 (`docs/notes/frysning-1.4.md`) och 1.5 med v0.8.0
+(`docs/notes/frysning-1.5.md`). En sida som kräver en version som ingen släppt klient har kan ligga
+på den publika servern före sin release (`VY_SITE_AHEAD` i `Dockerfile`): Arena kräver 1.6 och
+ligger där nu, som före v0.8.0. Med releasen som bär 1.6 tas namnet bort där, 1.6 läggs till i
+`released` i `tools/publish_site.sh`, och meningen "ingen sådan klient är släppt än" stryks ur
+Arenas reservtext (`conformance/manifests/arena.json`). Medan en
 version är under arbete finns provbyggen att hämta som artefakter i Actions, med namn som säger
 att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
 `vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och några sidor med var sin `.cmd` som

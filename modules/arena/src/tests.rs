@@ -10133,3 +10133,63 @@ fn a_fire_lights_its_surroundings_and_glass_is_drawn_far_to_near() {
     }
     assert!(tongues >= 10, "{tongues} tongues");
 }
+
+/// ABI 1.6 (SPEC-I.2.1): a frame in a room lays how light falls and how
+/// the picture is finished, once each, then a relief for every image with
+/// a height, after the lights and before the glass; the shafts are off on
+/// the grey day and on where the sun is low.
+#[test]
+fn a_frame_lays_how_light_falls_and_the_reliefs() {
+    use vy_sdk::mock::Op;
+    let mut t = Table::new();
+    t.enter_a_room();
+    t.keep_ops = true;
+    t.frames(60);
+    let ops = &t.last_ops;
+    let at = |want: fn(&Op) -> bool| ops.iter().position(want);
+    let shade = at(|o| matches!(o, Op::Shade(_))).expect("a SHADE");
+    let grade = at(|o| matches!(o, Op::Grade(_))).expect("a GRADE");
+    let look = at(|o| matches!(o, Op::Look(_))).expect("a LOOK");
+    assert!(look < shade && shade + 1 == grade, "{look} {shade} {grade}");
+    assert!(ops[look..shade]
+        .iter()
+        .skip(1)
+        .all(|o| matches!(o, Op::Light(_))));
+    let reliefs: Vec<(i32, f32)> = ops[grade + 1..]
+        .iter()
+        .take_while(|o| matches!(o, Op::Relief { .. }))
+        .map(|o| match o {
+            Op::Relief { image, depth } => (*image, *depth),
+            _ => unreachable!(),
+        })
+        .collect();
+    assert_eq!(reliefs.len(), crate::three::RELIEFS.len());
+    for ((image, depth), (want_image, want_depth)) in reliefs.iter().zip(crate::three::RELIEFS) {
+        assert_eq!((*image, *depth), (i32::from(want_image), want_depth));
+    }
+    assert!(ops[grade + 1 + reliefs.len()..]
+        .iter()
+        .all(|o| matches!(o, Op::Glass { .. }) || !is_layer(o)));
+    let Op::Shade(args) = &ops[shade] else {
+        unreachable!()
+    };
+    let shafts = f32::from_le_bytes(args[16..20].try_into().unwrap());
+    let theme = arena_rules::maps::MAPS[usize::from(t.room().map)].theme;
+    assert_eq!(shafts == 0.0, theme == 4, "theme {theme}: shafts {shafts}");
+}
+
+/// An op of the 3D part.
+fn is_layer(o: &vy_sdk::mock::Op) -> bool {
+    use vy_sdk::mock::Op;
+    matches!(
+        o,
+        Op::Scene(_)
+            | Op::Mesh { .. }
+            | Op::Look(_)
+            | Op::Light(_)
+            | Op::Shade(_)
+            | Op::Grade(_)
+            | Op::Relief { .. }
+            | Op::Glass { .. }
+    )
+}
