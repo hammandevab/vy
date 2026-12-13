@@ -2,7 +2,7 @@
 
 Byggagenten skrev den före koden, som CLAUDE.md kräver för en ny ABI-import. Den täcker tre
 importer, `dl_shade`, `dl_grade` och `dl_relief`, och tre opkoder, `SHADE` (0x0F, 15 byte),
-`GRADE` (0x10, 17 byte) och `RELIEF` (0x11, 7 byte). Normativ text finns i `SPEC.md` bilaga I.
+`GRADE` (0x10, 21 byte) och `RELIEF` (0x11, 7 byte). Normativ text finns i `SPEC.md` bilaga I.
 Lagret de lägger till är 3D-lagret i bilaga D i linjärt ljus (bilaga H), och deras hotanalyser
 (`hotanalys-3d-lager.md`, `hotanalys-ljus-och-glas.md`) gäller fortfarande för allt som inte står
 här.
@@ -23,8 +23,8 @@ sina `GLASS`. Alla tre kräver en `LOOK`.
     läses i upp till 16 punkter längs det håll den dras ut, i stället för suddigare;
   - *solstrålar* (`shafts`, 0–4): ljus från solens punkt i fönstret, skymt av det som står i
     vägen.
-- **`dl_grade`** säger hur bilden färdigställs efter tonkurvan: mättnad, kontrast, värme och mörkare
-  hörn.
+- **`dl_grade`** säger hur bilden färdigställs efter tonkurvan: mättnad, kontrast, värme, mörkare
+  hörn och skärpa mot de fyra pixlarna intill.
 - **`dl_relief`** säger att en bild i paketet har en höjd i sin alfa, och hur djup den är i meter:
   varje upplyst `MESH` med den bilden ritas med normaler som följer höjden, så att fogar,
   sprickor och ådring fångar och skuggar ljuset.
@@ -59,7 +59,7 @@ statuskoder, som för `dl_look`.
 
 1. **Allt prövas innan det används** (SPEC-I.2.2–I.2.4). Varje tal ska ligga i sitt intervall,
    vilket inget NaN och ingen oändlighet gör: radien 2^-20–16 meter, styrkan 0–1, `soft` 0–4,
-   `sharp` 1–16, strålarna 0–4, mättnad 0–2, kontrast 0,5–2, värme −1–1, hörnen 0–1, reliefens
+   `sharp` 1–16, strålarna 0–4, mättnad 0–2, kontrast 0,5–2, värme −1–1, hörnen 0–1, skärpan 0–1, reliefens
    djup 2^-20–1 meter. `dl_relief` prövar bilden som `dl_glass` och tar högst en `RELIEF` per bild
    och högst 64 per lista. Ett fel lägger ingenting.
 2. **Huvudprocessen litar inte på fliken** (SPEC-I.2.6). Den ritar inget lager när de nya opkoderna
@@ -76,7 +76,10 @@ statuskoder, som för `dl_look`.
      av bilden och 81 texlar. På ett grafikkort är det mest läsningar ur cachen; budgeten följer
      inte tiden i fönstret ändå (SPEC-11.3.4, granskning 0080, fynd 3), och det som blir långsamt
      är sidans egen frame. Det dyraste en lista kan göra är fortfarande att fylla budgeten med
-     `MESH` över hela fönstret, som i 1.5.
+     `MESH` över hela fönstret, som i 1.5, men med `soft` 4, `sharp` 16 och relief på varje yta tar
+     referensen omkring 2,5 gånger så lång tid för samma budget, och skuggan i vrår och strålarna
+     mer per enhet än resten (granskning 0084, fynd 3). Klientens mått (SPEC-9.3.3, utanför den
+     frysta bilagan) ska följa det arbetet bättre; det är öppet (`docs/notes/motor-2.md`).
    - Ett fönster som ritar i mjukvara ritar inget lager med `LOOK` (SPEC-11.3.4), och alla tre
      kräver en `LOOK`: ingenting av det nya ritas på processorn i ett fönster. Headless och
      konformanssviten ritar det, utan klocka.
@@ -101,7 +104,8 @@ statuskoder, som för `dl_look`.
 ## Test som bevisar begränsningen
 
 - Importernas prövning, ordningen och opkodernas byte: `spec_i_2_*` i `vy-runtime` och `vy-dl`.
-- Att den som ritar inte litar på listan: `spec_i_2_6_*` i `vy-dl` och `vy-render`.
+- Att den som ritar inte litar på listan: `spec_i_2_6_the_drawer_trusts_no_list` i `vy-render`, och
+  prövningen av värdena i `vy-dl` (`spec_i_2_2_shade_grade_and_relief_values_are_checked`).
 - Budgeten: `spec_9_3_3_*` och `spec_i_2_7_*` i `vy-render`.
 - Reglerna för hur det ritas: `spec_i_3_*` i `vy-render`, och grafikkortets väg mot referensen i
   `vy-shell/tests/gl.rs`.

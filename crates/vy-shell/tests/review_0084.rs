@@ -560,18 +560,30 @@ fn on_a_window(cases: fn() -> Vec<Case>) -> Option<Vec<String>> {
 /// strongest values, a box at the eye and a floor seen far away, and a
 /// table at full scale: all within the tolerance (measured with Mesa
 /// llvmpipe: at most 0.107 % of the pixels more than 16 off).
+///
+/// After the fix of fynd 2 (the pass's normal normed, SPEC-I.3.1) the
+/// view at half scale is among them: one event loop a process, so one
+/// test draws them all.
 #[test]
 fn review_0084_the_gpu_draws_harder_lists_within_the_tolerance() {
-    if let Some(over) = on_a_window(cases) {
+    if let Some(over) = on_a_window(all_cases) {
         assert!(over.is_empty(), "over the tolerance: {over:#?}");
     }
 }
 
-/// Fynd 2: the same street with its table, the view at half scale.
+/// Every case: the harder lists and the view at half scale.
+fn all_cases() -> Vec<Case> {
+    let mut all = cases();
+    all.extend(half_scale());
+    all
+}
+
+/// Fynd 2: the same street with its table, the view at half scale, is
+/// drawn by the test above with the others.
 #[test]
-#[ignore = "granskning 0084, fynd 2"]
 fn review_0084_the_gpu_and_the_reference_part_on_a_view_at_half_scale() {
-    if let Some(over) = on_a_window(half_scale) {
-        assert!(over.is_empty(), "over the tolerance: {over:#?}");
+    let names: Vec<&str> = all_cases().iter().map(|c| c.0).collect();
+    for (name, _, _) in half_scale() {
+        assert!(names.contains(&name), "{name}");
     }
 }

@@ -1919,7 +1919,7 @@ impl Depths {
                             let get = |p: &Plane| p.at(cx, cy) / iw;
                             let zz = get(&ez);
                             let nw = norm3(core::array::from_fn(|i| get(&normal[i])));
-                            let mut ne = to_eye_dir(v, nw);
+                            let mut ne = norm3(to_eye_dir(v, nw));
                             if dot3(ne, eye_point(sc, scale, x, y, zz)) > 0.0 {
                                 ne = ne.map(|c| -c);
                             }
@@ -1976,6 +1976,8 @@ pub(crate) fn occlusion(
             }
             let p = eye_point(sc, scale, x, y, z);
             let nn = d.n[px];
+            // Near the eye in its own scale (SPEC-I.3.2).
+            let radius = radius.min(z / 4.0);
             let axis = if nn[1].abs() < 0.9 {
                 [0.0, 1.0, 0.0]
             } else {

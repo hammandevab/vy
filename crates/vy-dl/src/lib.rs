@@ -2129,7 +2129,7 @@ mod tests {
     }
 
     /// SPEC-I.2.5: `SHADE`, `GRADE` and `RELIEF` on the wire: their codes,
-    /// their fields in order, little-endian, and 15, 17 and 7 bytes with
+    /// their fields in order, little-endian, and 15, 21 and 7 bytes with
     /// the opcode; they decode to what was written.
     #[test]
     fn spec_i_2_5_shade_grade_and_relief_on_the_wire() {

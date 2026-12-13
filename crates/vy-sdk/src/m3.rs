@@ -530,7 +530,7 @@ pub(crate) fn shade(shade: &Shade) -> Result<(), VyError> {
 /// `dl_grade` with `grade`'s bytes (SPEC-I.2.3).
 pub(crate) fn grade(grade: &Grade) -> Result<(), VyError> {
     let b = grade.bytes();
-    // SAFETY: `b` holds the 16 bytes `dl_grade` reads.
+    // SAFETY: `b` holds the 20 bytes `dl_grade` reads.
     check(unsafe { raw::dl_grade(b.as_ptr()) }).map(drop)
 }
 

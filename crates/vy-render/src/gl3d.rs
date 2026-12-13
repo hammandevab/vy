@@ -336,6 +336,7 @@ out vec4 f_color;
 void main() {
     vec3 w = length(v_norm) > 0.0 ? normalize(v_norm) : vec3(0.0);
     vec3 n = mat3(u_view) * w;
+    n = length(n) > 0.0 ? normalize(n) : vec3(0.0);
     if (dot(n, v_eye) > 0.0) {
         n = -n;
     }
@@ -373,10 +374,13 @@ void main() {
     }
     float z = d.w;
     vec3 n = d.xyz;
+    // Near the eye in its own scale (SPEC-I.3.2).
+    float r = min(u_radius, z / 4.0);
     vec3 at = vec3(((float(p.x) + 0.5) / u_scale - u_centre.x) * z / u_focal,
         (u_centre.y - (float(p.y) + 0.5) / u_scale) * z / u_focal, z);
     vec3 axis = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 t = normalize(cross(axis, n));
+    vec3 across = cross(axis, n);
+    vec3 t = length(across) > 0.0 ? normalize(across) : vec3(0.0);
     vec3 b = cross(n, t);
     float phi = 6.2831853 * float(TURNS[4 * (p.y % 4) + (p.x % 4)]) / 16.0;
     vec3 t2 = t * cos(phi) + b * sin(phi);
@@ -388,7 +392,7 @@ void main() {
         float kk = (float((5 * i) % 16) + 0.5) / 16.0;
         float l = 0.1 + 0.9 * kk * kk;
         vec3 k = vec3(sqrt(q) * cos(a) * l, sqrt(q) * sin(a) * l, sqrt(1.0 - q) * l);
-        vec3 s = at + u_radius * (k.x * t2 + k.y * b2 + k.z * n);
+        vec3 s = at + r * (k.x * t2 + k.y * b2 + k.z * n);
         if (s.z < u_near) {
             continue;
         }
@@ -398,7 +402,7 @@ void main() {
             continue;
         }
         float zz = surface(ivec2(floor(x), floor(y))).w;
-        if (zz > 0.0 && s.z - zz > u_radius / 50.0 && z - zz < u_radius) {
+        if (zz > 0.0 && s.z - zz > r / 50.0 && z - zz < r) {
             hidden++;
         }
     }
