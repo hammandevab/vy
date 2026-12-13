@@ -2,9 +2,9 @@
 //! the player's Vy-ID account (`account.rs`), tried against the page.
 //!
 //! Written by the reviewer of PR 36, who did not write the code. Every
-//! test here is green on the branch as reviewed; where one shows a flaw it
-//! says so, and `docs/reviews/0083-konto-installningar.md` names the
-//! finding. What the window's process does with a question and the mouse
+//! test here was green on the branch as reviewed; where one showed a flaw,
+//! `docs/reviews/0083-konto-installningar.md` names the finding, and since
+//! it was mended the test holds the mend and says what it showed. What the window's process does with a question and the mouse
 //! (`vy-shell`, `Shell::lock_may_hold` and `Shell::ask_identity`) is not
 //! in the mock: where a test needs it, it says so and delivers the event
 //! the window would.
@@ -268,68 +268,86 @@ fn keys_part(b: &[u8]) -> &[u8] {
     &b[3 + m..]
 }
 
-/// Finding 3: on a new client (nothing in its store) a player who
-/// changes one setting before the session opens, here the mouse a notch
-/// quicker while the client's question is up, puts the new client's
-/// defaults over everything the account had: the keys set on another
-/// client are gone from the server, and the page keeps its defaults. The
-/// rule "changed since the page began" is for the whole of what is kept.
+/// Finding 2 of the page: on a new client (nothing in its store) a
+/// player who changed one setting before the session opened, here the
+/// mouse a notch quicker while the client's question is up, put the new
+/// client's defaults over everything the account had, the keys set on
+/// another client too. Mended: what the player changed since the page
+/// began is kept as changed, setting by setting and key by key, and the
+/// rest comes from the server (`account::merge`).
 #[test]
-fn review_0083_one_change_before_the_session_opens_puts_a_new_clients_keys_over_the_accounts() {
+fn review_0083_one_change_before_the_session_opens_keeps_the_accounts_keys() {
     let (server, custom) = kept_on_server();
     let mut d = Desk::new(true, Some(server.clone()));
+    let quicker = {
+        let mut m = crate::menu::Menu::new("x").unwrap();
+        m.sense_step(true);
+        m.sense_shown()
+    };
     d.frames(3);
     assert!(matches!(d.page.account.step, Step::Ready { .. }));
-    // A press: the client asks the player.
+    // A press in the menu: the client asks the player.
     mock::with(|h| h.id_refusal = 0);
     d.key(key::SHIFT_LEFT);
+    d.frame();
     assert_eq!(mock::with(|h| h.id_challenges.len()), 1);
     // While the question is up the player makes the mouse a notch quicker.
     d.page.menu.sense_step(true);
     d.signed();
     d.frames(3);
     assert!(matches!(d.page.account.step, Step::Open { .. }));
+    // The keys and the other settings are the account's; the mouse is as
+    // the player set it here, and that goes to the server.
+    assert_eq!(d.page.menu.keys.set, custom.set);
+    assert_eq!(d.page.menu.volume(), 0.35);
+    assert!(d.page.menu.inverted());
+    assert_eq!(d.page.menu.sense_shown(), quicker);
     let now_kept = d.keeping.clone().unwrap();
-    assert_ne!(now_kept, server, "the server's was saved over");
-    assert_eq!(keys_part(&now_kept), &Keys::new().blob()[..]);
-    assert_ne!(keys_part(&now_kept), &custom.blob()[..]);
-    assert_eq!(d.page.menu.keys.set, Keys::new().set);
+    assert_eq!(keys_part(&now_kept), &custom.blob()[..]);
+    assert_eq!(now_kept, d.page.menu.account_blob());
+    assert_ne!(now_kept, server);
 }
 
-/// Finding 4 (with the mouse): the question comes at the first press,
-/// and that is often "Spela nu" (Enter, or the button), which asks for
-/// the mouse in the same press. The window does not lock the mouse while
-/// it asks (`Shell::lock_may_hold`, SPEC-11.3.8), so the player comes
-/// into the room with the mouse free and cannot take it until the
-/// question is answered.
+/// Finding 1 of the page (with the mouse): the question came at the
+/// first press, and that is often "Spela nu" (Enter, or the button), which
+/// asks for the mouse in the same press; the window does not lock the
+/// mouse while it asks (`Shell::lock_may_hold`, SPEC-11.3.8), so the
+/// player came into the room with the mouse free. Mended: the page signs
+/// only after a press in a menu with the mouse free that did not ask for
+/// the mouse. Here Enter goes into the room and raises no question; in
+/// the pause menu a key does.
 #[test]
-fn review_0083_the_question_comes_with_the_press_that_enters_a_room() {
+fn review_0083_the_press_that_enters_a_room_raises_no_question() {
     let (server, _) = kept_on_server();
     let mut d = Desk::new(true, Some(server));
     d.frames(70);
     assert!(matches!(d.page.account.step, Step::Ready { .. }));
     mock::with(|h| h.id_refusal = 0);
-    d.page.event(Event::KeyDown {
-        code: key::ENTER,
-        modifiers: Modifiers::default(),
-        repeat: false,
+    d.key(key::ENTER);
+    d.frames(8);
+    assert!(d.page.client.live, "in a room");
+    assert_eq!(mock::with(|h| h.id_challenges.len()), 0);
+    d.click(W / 2.0, H / 2.0);
+    assert!(d.locked && d.page.locked);
+    // Escape: the client lets the mouse go, and the pause menu is up.
+    d.locked = false;
+    d.page.event(Event::PointerLock {
+        locked: false,
+        why: lock::BY_USER,
     });
-    let (asked, lock) = mock::with(|h| (h.id_challenges.len(), h.lock_calls.clone()));
-    assert_eq!(asked, 1, "the client is asked who the player is");
-    assert_eq!(lock, [1], "and for the mouse, at the same press");
-    assert!(d.page.want.is_some(), "on the way into a room");
+    assert!(d.page.paused);
+    d.key(key::SHIFT_LEFT);
+    d.frame();
+    assert_eq!(mock::with(|h| h.id_challenges.len()), 1);
 }
 
-/// Finding 4 (in a game): a nonce that came late (here the server took
-/// its time with it) waits for the next press, and that is a press in a
-/// game with the mouse locked. The page asks the client then, and the
-/// window takes the mouse back to ask (`Shell::ask_identity` lets go of
-/// the lock as the client's doing, SPEC-E.2.4): the page goes to its
-/// pause menu in the middle of a round. The same comes of a nonce asked
-/// for again after a press more than 90 s after the first came, and of a
-/// server that answered the first with an error (asked again in 30 s).
+/// Finding 1 of the page (in a game): a nonce that came late waited for
+/// the next press, and that was a press in a game with the mouse locked:
+/// the window took the mouse back to ask (`Shell::ask_identity`), and the
+/// page went to its pause menu in the middle of a round. Mended: a press
+/// in play raises no question; the next in a menu does.
 #[test]
-fn review_0083_a_press_in_a_locked_game_raises_the_question_and_pauses_the_round() {
+fn review_0083_a_press_in_play_raises_no_question() {
     let (server, _) = kept_on_server();
     let mut d = Desk::new(true, Some(server));
     d.hold_nonce = true;
@@ -344,7 +362,7 @@ fn review_0083_a_press_in_a_locked_game_raises_the_question_and_pauses_the_round
     d.hold_nonce = false;
     d.frames(2);
     assert!(matches!(d.page.account.step, Step::Ready { .. }));
-    // The player fires.
+    // The player fires: no question, and the round goes on.
     mock::with(|h| h.id_refusal = 0);
     d.page.event(Event::PointerDown {
         x: W / 2.0,
@@ -352,23 +370,18 @@ fn review_0083_a_press_in_a_locked_game_raises_the_question_and_pauses_the_round
         button: button::PRIMARY,
         modifiers: Modifiers::default(),
     });
-    assert_eq!(mock::with(|h| h.id_challenges.len()), 1);
-    assert!(d.page.locked, "asked with the mouse locked, in the round");
-    // What the window does to ask: the mouse is the user's.
-    d.page.event(Event::PointerLock {
-        locked: false,
-        why: lock::BY_CLIENT,
-    });
-    assert!(d.page.paused, "the round goes on behind the pause menu");
+    d.frame();
+    assert_eq!(mock::with(|h| h.id_challenges.len()), 0);
+    assert!(d.page.locked && !d.page.paused);
 }
 
-/// Finding 5: an open the server refuses with 403 (an identity from
+/// Finding 5: an open the server refused with 403 (an identity from
 /// another ID service, whose assertion `check` never takes, or an
-/// account removed) is tried again every 30 s for as long as the page is
-/// open: a nonce, a signature by the client and an open, each time. Here
-/// 40 rounds, 20 minutes, and the page has not stopped.
+/// account removed) was tried again every 30 s for as long as the page
+/// was open. Mended: once more soon (the nonce may have run out while the
+/// player answered), and then no more.
 #[test]
-fn review_0083_a_refused_open_is_tried_again_every_half_minute_for_ever() {
+fn review_0083_a_refused_open_is_tried_once_more_and_then_no_more() {
     mock::reset();
     mock::with(|h| {
         h.caps.net = true;
@@ -385,7 +398,7 @@ fn review_0083_a_refused_open_is_tried_again_every_half_minute_for_ever() {
     };
     let mut nonce = vec![1u8];
     nonce.extend_from_slice(&[7u8; 88]);
-    for _ in 0..40 {
+    for round in 0..2 {
         a.tick(origin, now, &[1, 2, 3]);
         let (id, url) = newest();
         assert!(url.ends_with("/_vy/id/nonce"), "{url}");
@@ -398,38 +411,38 @@ fn review_0083_a_refused_open_is_tried_again_every_half_minute_for_ever() {
         let (id, url) = newest();
         assert!(url.ends_with("/_vy/keep/arena/open"), "{url}");
         a.answered(id, 403, b"the assertion does not hold\n", now);
-        assert_eq!(a.step, Step::Later(now + crate::account::AGAIN_MS));
-        now += crate::account::AGAIN_MS;
+        match (round, &a.step) {
+            (0, Step::Later(at)) => now = *at,
+            (1, Step::Off) => {}
+            (_, step) => panic!("round {round}: {step:?}"),
+        }
     }
-    assert_eq!(mock::with(|h| h.id_challenges.len()), 40);
-    assert_ne!(a.step, Step::Off);
+    for _ in 0..100 {
+        now += crate::account::AGAIN_MS;
+        a.tick(origin, now, &[1, 2, 3]);
+    }
+    assert_eq!(mock::with(|h| h.id_challenges.len()), 2);
+    assert_eq!(a.step, Step::Off);
 }
 
 /// Finding 6: a page that may not reach its server when it begins (an
 /// address that has not confirmed its key in DNS: the client asks first,
-/// SPEC-7.4.7) stops its account for the visit and does not begin it
-/// when the user lets it reach the server, as the rooms do.
+/// SPEC-7.4.7) stopped its account for the visit. Mended: it waits, and
+/// begins when the user lets it reach the server, as the rooms do.
 #[test]
-fn review_0083_the_account_does_not_begin_when_the_net_is_granted_later() {
+fn review_0083_the_account_begins_when_the_net_is_granted() {
     let (server, _) = kept_on_server();
     let mut d = Desk::new(false, Some(server));
     d.frames(3);
-    assert_eq!(d.page.account.step, Step::Off);
+    assert_eq!(d.page.account.step, Step::NoNet);
     mock::with(|h| h.caps.net = true);
     d.page.event(Event::Capability {
         cap: Capability::Net,
         granted: true,
     });
-    d.frames(200);
-    // "Spela nu": the page reaches its server now.
-    d.key(key::ENTER);
-    d.frames(8);
-    assert!(d.page.client.live, "in a room");
-    assert_eq!(d.page.account.step, Step::Off);
-    assert!(
-        !d.urls.iter().any(|u| u.ends_with("/_vy/id/nonce")),
-        "but asks for no nonce"
-    );
+    d.frames(3);
+    assert!(d.urls.iter().any(|u| u.ends_with("/_vy/id/nonce")));
+    assert!(matches!(d.page.account.step, Step::Ready { .. }));
 }
 
 /// What the author was asked about, and holds: a session the server

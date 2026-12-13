@@ -172,3 +172,30 @@ kört.
 
 **Rekommendation.** Slå ihop efter fynd 1, 2 och 3. Fynd 4 är några rader i `keep.rs` och bör tas
 samtidigt. Fynd 5–7 är små och kan tas i samma vända.
+
+## Efter granskningen
+
+Rättat av byggaren på grenen, efter sidan ovan. Granskarens tester som visade ett fel prövar nu
+rättningen och säger vad de visade.
+
+- **Fynd 1.** Sidan ber klienten signera först efter ett tryck i en meny med fri mus, och inte om
+  trycket bad om musen: aldrig med trycket som går in i ett rum, och aldrig mitt i spelet. Den som
+  går direkt till "Spela nu" får frågan nästa gång den trycker i en meny, till exempel i pausmenyn.
+  Tester: `review_0083_the_press_that_enters_a_room_raises_no_question` och
+  `review_0083_a_press_in_play_raises_no_question`.
+- **Fynd 2.** Det spelaren ändrat sedan sidan började behålls inställning för inställning och
+  tangent för tangent; resten kommer från servern (`account::merge`). Test:
+  `review_0083_one_change_before_the_session_opens_keeps_the_accounts_keys`.
+- **Fynd 3.** När ID-tjänsten tagit bort ett konto tar servern bort `keep/*/<konto>` och kontots
+  biljetter. Test: `review_0083_a_deleted_account_takes_its_keeping_and_its_sessions_with_it`.
+- **Fynd 4.** Högst fyra biljetter per konto och sida; en ny tar platsen av den som går ut först,
+  och i en full tabell av den av alla som går ut först. Test:
+  `review_0083_one_account_holds_a_few_sessions_on_a_page`.
+- **Fynd 5.** En öppning som nekas med 403 prövas en gång till och sedan inte mer. Test:
+  `review_0083_a_refused_open_is_tried_once_more_and_then_no_more`.
+- **Fynd 6.** En sida som inte får nå sin server än väntar och börjar när nätet beviljas. Test:
+  `review_0083_the_account_begins_when_the_net_is_granted`.
+- **Fynd 7.** README säger little-endian, att varje fil tar ett block och försvinner med kontot, att
+  sajtens sidor har samma origin och kan öppna varandras förvaring, och tar upp fynd 3 och 4 bland
+  hoten. EXEMPEL och manifestet säger att det är klienten (Vy) som frågar.
+

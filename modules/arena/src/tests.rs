@@ -857,11 +857,11 @@ fn a_figure_on_a_ramp_is_drawn_on_its_slope() {
 
 /// Arena 17: the settings and the keys follow the player's Vy-ID account
 /// (`account.rs`). The page asks its server's ID service for a nonce at
-/// once, and the client signs it only after a press, where it must ask
-/// the player; with the assertion the server opens a session, and what it
-/// kept takes the place of what the client had. What changes after is
-/// saved there. A server that keeps nothing is asked once, and a player
-/// who says no is not asked again.
+/// once, and the client signs it only after a press in a menu, where it
+/// must ask the player; with the assertion the server opens a session,
+/// and what it kept takes the place of what the client had. What changes
+/// after is saved there. A server that keeps nothing is asked once, and a
+/// player who says no is not asked again.
 #[test]
 fn the_settings_and_keys_follow_the_account() {
     let kept_on_server = {
@@ -888,9 +888,10 @@ fn the_settings_and_keys_follow_the_account() {
         t.page.account.step,
         crate::account::Step::Ready { .. }
     ));
-    // A press: now it signs.
+    // A press in the menu: it signs after it, in the next frame.
     mock::with(|h| h.id_refusal = 0);
     t.key(key::SHIFT_LEFT);
+    t.frames(1);
     assert_eq!(mock::with(|h| h.id_challenges.clone()), vec![vec![7u8; 88]]);
     mock::with(|h| h.id_waiting = false);
     t.page.event(Event::IdSigned {
