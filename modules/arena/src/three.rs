@@ -163,16 +163,16 @@ fn shade_of(theme: u8) -> Shade {
 /// day.
 fn grade_of(theme: u8) -> Grade {
     let warmth = match theme {
-        3 | 5 => 0.35,
-        7 | 1 => 0.2,
-        4 => -0.25,
-        _ => 0.05,
+        3 | 5 => 0.2,
+        7 | 1 => 0.1,
+        4 => -0.15,
+        _ => 0.03,
     };
     Grade {
-        saturation: 1.1,
-        contrast: 1.08,
+        saturation: 1.05,
+        contrast: 1.04,
         warmth,
-        vignette: 0.22,
+        vignette: 0.2,
         sharpen: 0.35,
     }
 }
@@ -182,7 +182,7 @@ fn grade_of(theme: u8) -> Grade {
 pub(crate) const RELIEFS: [(u16, f32); 16] = [
     (image::ASPHALT, 0.012),
     (image::CONCRETE, 0.02),
-    (image::GRASS, 0.02),
+    (image::GRASS, 0.006),
     (image::HOUSE_PLASTER, 0.03),
     (image::HOUSE_BRICK, 0.03),
     (image::COBBLE, 0.06),
