@@ -373,7 +373,8 @@ impl Frame {
     }
 
     /// `dl_grade`: how the picture is finished after the curve, its
-    /// saturation, contrast, warmth and darker corners (SPEC-I.2.3), after
+    /// saturation, contrast, warmth, darker corners and sharpness
+    /// (SPEC-I.2.3), after
     /// the shade and before the reliefs and the glass (SPEC-I.2.1); it
     /// needs a [`Frame::look`]. ABI 1.6.
     pub fn grade(&mut self, grade: &crate::m3::Grade) -> Result<(), VyError> {

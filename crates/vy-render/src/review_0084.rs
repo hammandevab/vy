@@ -242,6 +242,9 @@ fn corners_by_the_sentence(
             if !zz.is_finite() {
                 continue;
             }
+            // Within r = min(ao_radius, z / 4) (SPEC-I.3.2 after granskning
+            // 0084).
+            let radius = radius.min(zz / 4.0);
             let p = [
                 ((x as f64 + 0.5) / s - cx) * zz / f,
                 (cy - (y as f64 + 0.5) / s) * zz / f,
@@ -765,7 +768,6 @@ fn review_0084_the_measure_does_not_follow_the_work_of_appendix_i() {
 /// part by more than SPEC-11.3.3 allows, 0.627 % of the pixels more than
 /// 16 off (`crates/vy-shell/tests/review_0084.rs`).
 #[test]
-#[ignore = "granskning 0084, fynd 2"]
 fn review_0084_the_corners_change_with_the_scale_of_the_view() {
     let (w, h, s) = (64usize, 48usize, 1.0f32);
     let images = cache(room(), Vec::new());
@@ -834,7 +836,6 @@ fn review_0084_the_corners_change_with_the_scale_of_the_view() {
 /// no `sharpen`. It also names `spec_i_2_6_*` tests in `vy-dl`, which has
 /// none.
 #[test]
-#[ignore = "granskning 0084, fynd 5"]
 fn review_0084_the_threat_analysis_has_the_grade_of_the_appendix() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let threat = std::fs::read_to_string(root.join("docs/reviews/hotanalys-motor-2.md")).unwrap();
