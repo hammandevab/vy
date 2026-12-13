@@ -34,6 +34,12 @@ const SHADOW: usize = m3::SHADOW_MAP_SIDE as usize;
 /// What a `LOOK` costs a pixel of the window, for the glow and the curve
 /// (SPEC-9.3.3).
 pub const LOOK_UNITS_PER_PIXEL: u64 = 2;
+/// Units a `SHADE` costs per pixel of the window besides its op, for the
+/// shadow in corners, its smoothing and the shafts (SPEC-9.3.3, ABI 1.6).
+pub const SHADE_UNITS_PER_PIXEL: u64 = 1;
+/// A polygon of a lit `MESH` costs this part of its box more when the
+/// layer has the pass before it (SPEC-9.3.3, SPEC-I.3.1): a sixteenth.
+pub const DEPTHS_SHARE: u64 = 16;
 
 /// The most a sample's colour is in linear light, the largest half float
 /// (SPEC-H.3.3): what the GPU's frame holds.
@@ -116,6 +122,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // A RELIEF whose image is not there, or not square with a side a
     // power of two of at most 1024, or whose depth is out of range, does
     // not hold: its image's MESH are drawn without (SPEC-I.2.6).
+    let relief_ops = reliefs.len();
     reliefs.retain(|r| {
         r.values_valid()
             && images.get(r.image).is_ok_and(|img| {
@@ -192,6 +199,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         shade,
         grade,
         reliefs,
+        relief_ops,
     })
 }
 
@@ -213,6 +221,9 @@ pub struct Layer<'a> {
     /// The images with a height in their alpha that hold (SPEC-I.2.6,
     /// SPEC-I.3.6).
     pub(crate) reliefs: Vec<Relief>,
+    /// The list's `RELIEF`, those that hold and those that do not, for
+    /// what they cost (SPEC-9.3.3).
+    relief_ops: usize,
 }
 
 impl Layer<'_> {
@@ -353,10 +364,11 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     // A few meshes are counted on this thread alone.
     let triangles: usize = meshes.iter().map(|d| d.model.indices.len() / 3).sum();
     let lights = &layer.lights[..];
+    let pre = layer.needs_depths();
     if threads == 1 || triangles < 50_000 {
         let mut scratch = Scratch::default();
         for (u, d) in units.iter_mut().zip(meshes) {
-            *u = mesh_units(d, sc, &sun, scale, w, h, lights, &mut scratch);
+            *u = mesh_units(d, sc, &sun, scale, w, h, lights, pre, &mut scratch);
         }
     } else {
         // Chunks of about the same number of triangles each.
@@ -381,7 +393,7 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
                 s.spawn(move || {
                     let mut scratch = Scratch::default();
                     for (u, d) in part.iter_mut().zip(chunk) {
-                        *u = mesh_units(d, sc, sun, scale, w, h, lights, &mut scratch);
+                        *u = mesh_units(d, sc, sun, scale, w, h, lights, pre, &mut scratch);
                     }
                 });
             }
@@ -394,6 +406,15 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         used = used.saturating_add(OP_UNITS + LOOK_UNITS_PER_PIXEL * (w * h) as u64);
     }
     used = used.saturating_add(OP_UNITS * lights.len() as u64);
+    // And in ABI 1.6 its SHADE, with a unit a pixel, its GRADE and its
+    // RELIEF (SPEC-I.2.7).
+    if layer.shade.is_some() {
+        used = used.saturating_add(OP_UNITS + SHADE_UNITS_PER_PIXEL * (w * h) as u64);
+    }
+    if layer.grade.is_some() {
+        used = used.saturating_add(OP_UNITS);
+    }
+    used = used.saturating_add(OP_UNITS * layer.relief_ops as u64);
     for (k, (d, &u)) in meshes.iter().zip(&units).enumerate() {
         if used.saturating_add(u) > budget {
             return Charge {
@@ -534,9 +555,13 @@ fn mesh_units(
     w: usize,
     h: usize,
     lights: &[Light],
+    depths: bool,
     s: &mut Scratch,
 ) -> u64 {
     let mut units = OP_UNITS;
+    // With the pass before the layer a polygon of a lit MESH costs a
+    // sixteenth of its box more (SPEC-9.3.3, SPEC-I.3.1).
+    let pre = depths && i32::from(d.mesh.flags) & m3::UNLIT == 0 && d.blend.is_none();
     // A polygon of a lit mesh costs (4 + k) / 4 of its box, with `k` the
     // lights that reach the triangle it is of (SPEC-9.3.3).
     let lit = i32::from(d.mesh.flags) & m3::UNLIT == 0 && !lights.is_empty();
@@ -583,7 +608,10 @@ fn mesh_units(
         } else {
             0
         };
-        let window = |u: u64| u.saturating_mul(4 + u64::from(k)) / 4;
+        let window = |u: u64| {
+            let pass = if pre { u / DEPTHS_SHARE } else { 0 };
+            (u.saturating_mul(4 + u64::from(k)) / 4).saturating_add(pass)
+        };
         units = units.saturating_add(window(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
             boxes_units(pa, pb, pc)
         } else {
@@ -1225,7 +1253,30 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let (near, far) = (sc.near, sc.far);
     let za = (far + near) / (far - near);
     let zb = -2.0 * far * near / (far - near);
-    let offset = shadow_offset(sc.shadow_radius);
+    // ABI 1.6: the pass before the layer, the shadow in corners and the
+    // shafts it gives, soft shadows and sharp images (SPEC appendix I).
+    let shade = layer.shade.filter(|_| look.is_some());
+    let depths = layer
+        .needs_depths()
+        .then(|| Depths::draw(drawn, sc, w, h, scale));
+    let ao = match (shade, &depths) {
+        (Some(sh), Some(dp)) if sh.ao_strength > 0.0 => {
+            Some(occlusion(dp, sc, w, h, scale, sh.ao_radius, sh.ao_strength))
+        }
+        _ => None,
+    };
+    let shafted = match (shade, &depths) {
+        (Some(sh), Some(dp)) if sh.shafts > 0.0 => shafts(dp, sc, w, h, scale),
+        _ => None,
+    };
+    drop(depths);
+    let soft = shade.map_or(0, |sh| i64::from(sh.soft));
+    let sharp = shade.map_or(1, |sh| sh.sharp);
+    let offset = if soft > 0 {
+        (1.4 + 1.4 * soft as f32) * sc.shadow_radius / SHADOW as f32
+    } else {
+        shadow_offset(sc.shadow_radius)
+    };
     let margin = SHADOW_MARGIN;
     let linear = look.is_some();
     for d in drawn {
@@ -1236,6 +1287,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         let flags = i32::from(mesh.flags);
         let unlit = flags & m3::UNLIT != 0;
         let receives = flags & m3::RECEIVES != 0;
+        // A lit MESH whose image has a relief (SPEC-I.3.6).
+        let relief = if unlit || d.blend.is_some() {
+            None
+        } else {
+            layer.relief_of(mesh.image).filter(|_| tex.is_some())
+        };
         let nm = normal_matrix(&mesh.matrix);
         // A vertex's colour as a number: its bytes, or in linear light
         // the light they say in sRGB (SPEC-H.3.3).
@@ -1340,25 +1397,45 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                         // The colour and, for a GLASS, the image's alpha
                         // (SPEC-H.3.2).
                         let mut alpha = 1.0f32;
+                        // d(a/w ÷ 1/w): the derivative of a perspective
+                        // interpolant at the centre, along x or y.
+                        let deriv = |p: &Plane, dx: bool| {
+                            let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
+                            (pa * iw - p.at(cx, cy) * wa) / (iw * iw)
+                        };
+                        // For the relief: the image's slope, and the
+                        // derivatives of u and v (SPEC-I.3.6).
+                        let mut bumps: Option<([f32; 2], [f32; 2], [f32; 2])> = None;
                         let base_rgb = {
                             let c: [f32; 3] = core::array::from_fn(|i| get(&color[i]));
                             let t = match tex {
                                 Some(m) => {
                                     let (u, vv) = (get(&uv[0]), get(&uv[1]));
-                                    // d(a/w ÷ 1/w): the derivative of a
-                                    // perspective interpolant at the centre.
-                                    let deriv = |p: &Plane, dx: bool| {
-                                        let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
-                                        (pa * iw - p.at(cx, cy) * wa) / (iw * iw)
-                                    };
-                                    let (dudx, dvdx) =
-                                        (deriv(&uv[0], true) * side, deriv(&uv[1], true) * side);
-                                    let (dudy, dvdy) =
-                                        (deriv(&uv[0], false) * side, deriv(&uv[1], false) * side);
+                                    let du = [deriv(&uv[0], true), deriv(&uv[0], false)];
+                                    let dv = [deriv(&uv[1], true), deriv(&uv[1], false)];
+                                    let (dudx, dvdx) = (du[0] * side, dv[0] * side);
+                                    let (dudy, dvdy) = (du[1] * side, dv[1] * side);
                                     let rho = (dudx * dudx + dvdx * dvdx)
                                         .sqrt()
                                         .max((dudy * dudy + dvdy * dvdy).sqrt());
-                                    if d.blend.is_none() && !linear {
+                                    if relief.is_some() {
+                                        bumps = Some((m.slope(u, vv, rho.log2()), du, dv));
+                                    }
+                                    if sharp >= 2 {
+                                        // SPEC-I.3.5: read along the way it
+                                        // is drawn out.
+                                        let s = read_sharp(
+                                            u,
+                                            vv,
+                                            [du[0], dv[0]],
+                                            [du[1], dv[1]],
+                                            side,
+                                            sharp,
+                                            |a, b, l| m.sample4(a, b, l, linear),
+                                        );
+                                        alpha = s[3];
+                                        [s[0], s[1], s[2]]
+                                    } else if d.blend.is_none() && !linear {
                                         m.sample(u, vv, rho.log2())
                                     } else {
                                         let s = m.sample4(u, vv, rho.log2(), linear);
@@ -1383,26 +1460,49 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                         let mut c = if unlit {
                             base_rgb
                         } else {
-                            let n = norm3(core::array::from_fn(|i| get(&normal[i])));
+                            let geo = norm3(core::array::from_fn(|i| get(&normal[i])));
+                            // The relief's normal, in place of the
+                            // surface's but for the shadow's offset
+                            // (SPEC-I.3.6).
+                            let n = match (relief, bumps) {
+                                (Some(depth), Some((slope, du, dv))) => {
+                                    let px: [f32; 3] =
+                                        core::array::from_fn(|i| deriv(&world[i], true));
+                                    let py: [f32; 3] =
+                                        core::array::from_fn(|i| deriv(&world[i], false));
+                                    relief_normal(geo, depth, slope, px, py, du, dv)
+                                }
+                                _ => geo,
+                            };
                             let hv = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
                             let nl = dot3(n, l);
                             let s = if nl > 0.0 {
                                 if let (true, Some(shadows)) = (receives, &shadows) {
                                     let p = [
-                                        pos[0] + n[0] * offset,
-                                        pos[1] + n[1] * offset,
-                                        pos[2] + n[2] * offset,
+                                        pos[0] + geo[0] * offset,
+                                        pos[1] + geo[1] * offset,
+                                        pos[2] + geo[2] * offset,
                                     ];
                                     let q = sun.apply(p).map(|v| v * 0.5 + 0.5);
-                                    shadows.lit(q, margin)
+                                    if soft > 0 {
+                                        soft_lit(&shadows.depth, q, margin, soft)
+                                    } else {
+                                        shadows.lit(q, margin)
+                                    }
                                 } else {
                                     1.0
                                 }
                             } else {
                                 0.0
                             };
-                            let up = 0.5 + 0.5 * n[1];
-                            let down = 0.5 - 0.5 * n[1];
+                            // The shadow in corners darkens a MESH's
+                            // light from the sky (SPEC-I.3.3).
+                            let corner = match (&ao, d.blend) {
+                                (Some(a), None) => a[y * w + x],
+                                _ => 1.0,
+                            };
+                            let up = (0.5 + 0.5 * n[1]) * corner;
+                            let down = (0.5 - 0.5 * n[1]) * corner;
                             let mut c: [f32; 3] = core::array::from_fn(|i| {
                                 base_rgb[i]
                                     * (sc.sky[i] * up
@@ -1440,6 +1540,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 for (i, ci) in c.iter_mut().enumerate() {
                                     *ci += mesh.gloss
                                         * f
+                                        * corner
                                         * (sc.sky[i] * (0.5 + 0.5 * r[1])
                                             + sc.ground[i] * (0.5 - 0.5 * r[1]));
                                 }
@@ -1536,22 +1637,44 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         Some(lk) => {
             // SPEC-H.3.3: the pixel is the exposure times the mean of its
             // samples; then the glow and the curve.
+            // And in ABI 1.6 the sun's shafts, before the glow (SPEC-I.3.7).
+            let sigma = shade.map_or(0.0, |sh| sh.shafts);
             let pixels: Vec<[f32; 3]> = (0..w * h)
                 .map(|px| {
                     core::array::from_fn(|c| {
                         let sum: f32 = (0..4).map(|s| light[px * 4 + s][c]).sum();
-                        lk.exposure * sum / 4.0
+                        let shaft = shafted
+                            .as_ref()
+                            .map_or(0.0, |r| lk.exposure * sigma * sc.sun[c] * r[px]);
+                        lk.exposure * sum / 4.0 + shaft
                     })
                 })
                 .collect();
             let glow = (lk.bloom > 0.0).then(|| bloom(&pixels, w, h, lk.bloom_from));
-            for (px, o) in out.chunks_exact_mut(4).enumerate() {
-                for c in 0..3 {
-                    let q = match &glow {
-                        Some(g) => pixels[px][c] + lk.bloom * g[px][c],
-                        None => pixels[px][c],
-                    };
-                    o[c] = tone(q);
+            let q = |px: usize| -> [f32; 3] {
+                core::array::from_fn(|c| match &glow {
+                    Some(g) => pixels[px][c] + lk.bloom * g[px][c],
+                    None => pixels[px][c],
+                })
+            };
+            // The picture's colour and edges (SPEC-I.3.8), or the curve
+            // alone.
+            match &layer.grade {
+                Some(g) => {
+                    let done: Vec<[f32; 3]> = (0..w * h)
+                        .map(|px| finished(q(px), g, px % w, px / w, w, h))
+                        .collect();
+                    for (o, rgb) in out
+                        .chunks_exact_mut(4)
+                        .zip(sharpened(&done, g.sharpen, w, h))
+                    {
+                        o[..3].copy_from_slice(&rgb);
+                    }
+                }
+                None => {
+                    for (px, o) in out.chunks_exact_mut(4).enumerate() {
+                        o[..3].copy_from_slice(&q(px).map(tone));
+                    }
                 }
             }
         }
@@ -1682,15 +1805,458 @@ fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
 
 /// The curve (SPEC-H.3.5): a channel of linear light to its 8-bit sRGB
 /// byte.
-pub(crate) fn tone(x: f32) -> u8 {
+// ---- ABI 1.6 (SPEC appendix I) ----
+
+fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// `R · v` for `view = [R | t]`: a direction of the world in the eye.
+fn to_eye_dir(view: &[f32; 12], v: [f32; 3]) -> [f32; 3] {
+    core::array::from_fn(|r| view[4 * r] * v[0] + view[4 * r + 1] * v[1] + view[4 * r + 2] * v[2])
+}
+
+/// The point in the eye of pixel `(x, y)`'s centre at depth `z`
+/// (SPEC-I.3.1).
+fn eye_point(sc: &Scene, scale: f32, x: usize, y: usize, z: f32) -> [f32; 3] {
+    let px = (x as f32 + 0.5) / scale;
+    let py = (y as f32 + 0.5) / scale;
+    [
+        (px - sc.centre[0]) * z / sc.focal,
+        (sc.centre[1] - py) * z / sc.focal,
+        z,
+    ]
+}
+
+/// What the pass before the layer keeps of each pixel (SPEC-I.3.1): the
+/// depth `e.z` of its surface, infinite for none, and the surface's normal
+/// in the eye, turned towards it.
+pub(crate) struct Depths {
+    pub(crate) z: Vec<f32>,
+    pub(crate) n: Vec<[f32; 3]>,
+}
+
+impl Depths {
+    /// The pass: every lit `MESH` of `drawn`, one sample at each pixel's
+    /// centre, the nearest by the depth of SPEC-D.7.2 and the first of
+    /// equals.
+    pub(crate) fn draw(drawn: &[Drawn], sc: &Scene, w: usize, h: usize, scale: f32) -> Self {
+        let mut z = vec![f32::INFINITY; w * h];
+        let mut n = vec![[0.0f32; 3]; w * h];
+        let mut gl = vec![f32::INFINITY; w * h];
+        let v = &sc.view;
+        let (near, far) = (sc.near, sc.far);
+        let za = (far + near) / (far - near);
+        let zb = -2.0 * far * near / (far - near);
+        for d in drawn {
+            if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 {
+                continue;
+            }
+            let (mesh, model) = (d.mesh, d.model);
+            let nm = normal_matrix(&mesh.matrix);
+            let verts: Vec<Vtx> = (0..model.positions.len())
+                .map(|i| {
+                    let world = apply(&mesh.matrix, model.positions[i]);
+                    let nn = model.normals[i];
+                    Vtx {
+                        eye: apply(v, world),
+                        world,
+                        normal: core::array::from_fn(|r| {
+                            nm[r][0] * nn[0] + nm[r][1] * nn[1] + nm[r][2] * nn[2]
+                        }),
+                        uv: [0.0; 2],
+                        color: [0.0; 3],
+                    }
+                })
+                .collect();
+            for t in model.indices.chunks_exact(3) {
+                let poly = vec![
+                    verts[t[0] as usize],
+                    verts[t[1] as usize],
+                    verts[t[2] as usize],
+                ];
+                let poly = clip(poly, |v| v.eye[2], near, far, lerp_vtx);
+                for k in 1..poly.len().saturating_sub(1) {
+                    let tri = [poly[0], poly[k], poly[k + 1]];
+                    let win: [[f64; 2]; 3] = tri.map(|p| to_window(sc, scale, p.eye));
+                    let Some(edges) = Edges::new(win) else {
+                        continue;
+                    };
+                    let (x0, x1, y0, y1) = bounds(&win, w, h);
+                    if x0 >= x1 || y0 >= y1 {
+                        continue;
+                    }
+                    let inv_w = tri.map(|p| 1.0 / p.eye[2]);
+                    let zp = Plane::new(&win, tri.map(|p| (za * p.eye[2] + zb) / p.eye[2]));
+                    let wp = Plane::new(&win, inv_w);
+                    let over = |f: &dyn Fn(&Vtx) -> f32| {
+                        Plane::new(
+                            &win,
+                            [
+                                f(&tri[0]) * inv_w[0],
+                                f(&tri[1]) * inv_w[1],
+                                f(&tri[2]) * inv_w[2],
+                            ],
+                        )
+                    };
+                    let normal: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.normal[i]));
+                    let ez = over(&|p| p.eye[2]);
+                    for y in y0..y1 {
+                        for x in x0..x1 {
+                            let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+                            if !edges.covers(cx, cy) {
+                                continue;
+                            }
+                            let depth = zp.at(cx, cy);
+                            let px = y * w + x;
+                            if depth >= gl[px] {
+                                continue;
+                            }
+                            gl[px] = depth;
+                            let iw = wp.at(cx, cy);
+                            let get = |p: &Plane| p.at(cx, cy) / iw;
+                            let zz = get(&ez);
+                            let nw = norm3(core::array::from_fn(|i| get(&normal[i])));
+                            let mut ne = to_eye_dir(v, nw);
+                            if dot3(ne, eye_point(sc, scale, x, y, zz)) > 0.0 {
+                                ne = ne.map(|c| -c);
+                            }
+                            z[px] = zz;
+                            n[px] = ne;
+                        }
+                    }
+                }
+            }
+        }
+        Depths { z, n }
+    }
+}
+
+/// The shadow in corners of every pixel, smoothed (SPEC-I.3.2,
+/// SPEC-I.3.3): 1 where nothing darkens it.
+pub(crate) fn occlusion(
+    d: &Depths,
+    sc: &Scene,
+    w: usize,
+    h: usize,
+    scale: f32,
+    radius: f32,
+    strength: f32,
+) -> Vec<f32> {
+    // The 16 points round a pixel, in the frame of its normal.
+    let kernel: [[f32; 3]; 16] = core::array::from_fn(|i| {
+        let q = (i as f32 + 0.5) / 16.0;
+        let a = 2.399_963 * i as f32;
+        let k = (((5 * i) % 16) as f32 + 0.5) / 16.0;
+        let l = 0.1 + 0.9 * k * k;
+        [
+            q.sqrt() * a.cos() * l,
+            q.sqrt() * a.sin() * l,
+            (1.0 - q).sqrt() * l,
+        ]
+    });
+    let turns: [(f32, f32); 16] = core::array::from_fn(|r| {
+        let phi = core::f32::consts::TAU * r as f32 / 16.0;
+        (phi.cos(), phi.sin())
+    });
+    let mut raw = vec![1.0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let px = y * w + x;
+            let z = d.z[px];
+            if !z.is_finite() {
+                continue;
+            }
+            let p = eye_point(sc, scale, x, y, z);
+            let nn = d.n[px];
+            let axis = if nn[1].abs() < 0.9 {
+                [0.0, 1.0, 0.0]
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            let t = norm3(cross3(axis, nn));
+            let b = cross3(nn, t);
+            let r = usize::from(m3::AO_TURNS[4 * (y % 4) + (x % 4)]);
+            let (c, sn) = turns[r];
+            let t2: [f32; 3] = core::array::from_fn(|i| t[i] * c + b[i] * sn);
+            let b2 = cross3(nn, t2);
+            let mut hidden = 0u32;
+            for k in &kernel {
+                let at: [f32; 3] = core::array::from_fn(|i| {
+                    p[i] + radius * (k[0] * t2[i] + k[1] * b2[i] + k[2] * nn[i])
+                });
+                if at[2] < sc.near {
+                    continue;
+                }
+                let sx = scale * (sc.centre[0] + sc.focal * at[0] / at[2]);
+                let sy = scale * (sc.centre[1] - sc.focal * at[1] / at[2]);
+                if !(sx >= 0.0 && sy >= 0.0 && sx < w as f32 && sy < h as f32) {
+                    continue;
+                }
+                let zz = d.z[sy.floor() as usize * w + sx.floor() as usize];
+                if zz.is_finite() && at[2] - zz > radius / 50.0 && z - zz < radius {
+                    hidden += 1;
+                }
+            }
+            raw[px] = 1.0 - strength * hidden as f32 / 16.0;
+        }
+    }
+    smooth(&raw, &d.z, w, h)
+}
+
+/// The shadow in corners `raw` smoothed over 4 x 4 pixels of about the
+/// same depth `z` (SPEC-I.3.3); 1 where there is no surface.
+pub(crate) fn smooth(raw: &[f32], depth: &[f32], w: usize, h: usize) -> Vec<f32> {
+    let mut out = vec![1.0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let px = y * w + x;
+            let z = depth[px];
+            if !z.is_finite() {
+                continue;
+            }
+            let (mut sum, mut count) = (0.0f32, 0u32);
+            for j in -1i64..=2 {
+                for i in -1i64..=2 {
+                    let (xx, yy) = (x as i64 + i, y as i64 + j);
+                    if xx < 0 || yy < 0 || xx >= w as i64 || yy >= h as i64 {
+                        continue;
+                    }
+                    let q = yy as usize * w + xx as usize;
+                    let zz = depth[q];
+                    if zz.is_finite() && (zz - z).abs() <= z / 16.0 {
+                        sum += raw[q];
+                        count += 1;
+                    }
+                }
+            }
+            out[px] = sum / count.max(1) as f32;
+        }
+    }
+    out
+}
+
+/// The sun's shafts of every pixel, before the exposure, `σ` and the sun's
+/// colour (SPEC-I.3.7): `None` when the sun is not in front of the eye.
+pub(crate) fn shafts(d: &Depths, sc: &Scene, w: usize, h: usize, scale: f32) -> Option<Vec<f32>> {
+    let l = norm3(to_eye_dir(&sc.view, sc.sun_dir));
+    if l[2] <= 0.0 {
+        return None;
+    }
+    let q = [
+        scale * (sc.centre[0] + sc.focal * l[0] / l[2]),
+        scale * (sc.centre[1] - sc.focal * l[1] / l[2]),
+    ];
+    let mask: Vec<f32> = (0..w * h)
+        .map(|px| {
+            if d.z[px].is_finite() {
+                return 0.0;
+            }
+            let (x, y) = (px % w, px / w);
+            let v = norm3([
+                ((x as f32 + 0.5) / scale - sc.centre[0]) / sc.focal,
+                (sc.centre[1] - (y as f32 + 0.5) / scale) / sc.focal,
+                1.0,
+            ]);
+            dot3(v, l).max(0.0).powi(128)
+        })
+        .collect();
+    let weights: [f32; 32] = core::array::from_fn(|i| 0.96f32.powi(i as i32));
+    let mut out = vec![0.0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let mut sum = 0.0;
+            for (i, wt) in weights.iter().enumerate() {
+                let t = i as f32 / 40.0;
+                let (sx, sy) = (cx + (q[0] - cx) * t, cy + (q[1] - cy) * t);
+                if sx >= 0.0 && sy >= 0.0 && sx < w as f32 && sy < h as f32 {
+                    sum += wt * mask[sy.floor() as usize * w + sx.floor() as usize];
+                }
+            }
+            out[y * w + x] = sum / 32.0;
+        }
+    }
+    Some(out)
+}
+
+/// An image read at up to `most` points along the way it is drawn out
+/// (SPEC-I.3.5): `dx` and `dy` are the derivatives of `(u, v)` along the
+/// window's x and y, `side` the image's, and `read` reads it once at a
+/// point and a level of detail.
+fn read_sharp<const N: usize>(
+    u: f32,
+    v: f32,
+    dx: [f32; 2],
+    dy: [f32; 2],
+    side: f32,
+    most: u8,
+    read: impl Fn(f32, f32, f32) -> [f32; N],
+) -> [f32; N] {
+    let rx = (dx[0] * dx[0] + dx[1] * dx[1]).sqrt() * side;
+    let ry = (dy[0] * dy[0] + dy[1] * dy[1]).sqrt() * side;
+    let (big, small) = (rx.max(ry), rx.min(ry));
+    let k = if big <= 0.0 {
+        1
+    } else if small <= 0.0 {
+        u32::from(most)
+    } else {
+        ((big / small).ceil() as u32).clamp(1, u32::from(most))
+    };
+    let lambda = (big / k as f32).log2();
+    let along = if rx >= ry { dx } else { dy };
+    let mut sum = [0.0f32; N];
+    for j in 0..k {
+        let f = (j as f32 + 0.5) / k as f32 - 0.5;
+        let c = read(u + f * along[0], v + f * along[1], lambda);
+        for (s, c) in sum.iter_mut().zip(c) {
+            *s += c;
+        }
+    }
+    sum.map(|s| s / k as f32)
+}
+
+impl Texels<'_> {
+    /// The height, the alpha as a number, bilinear in size `level`
+    /// (SPEC-I.3.6).
+    fn height(&self, level: usize, u: f32, v: f32) -> f32 {
+        let ([a, b, c, d], ax, ay) = self.quad(level, u, v, |t| f32::from(t[3]) / 255.0);
+        let top = a + (b - a) * ax;
+        let bottom = c + (d - c) * ax;
+        top + (bottom - top) * ay
+    }
+
+    /// How the height rises along `u` and `v`, at level of detail
+    /// `lambda` (SPEC-I.3.6).
+    fn slope(&self, u: f32, v: f32, lambda: f32) -> [f32; 2] {
+        self.trilinear(lambda, |l| {
+            let side = self.side(l) as f32;
+            let step = 1.0 / side;
+            [
+                (self.height(l, u + step, v) - self.height(l, u - step, v)) * side / 2.0,
+                (self.height(l, u, v + step) - self.height(l, u, v - step)) * side / 2.0,
+            ]
+        })
+    }
+}
+
+/// The normal `n` of a surface with relief `depth` deep (SPEC-I.3.6):
+/// `slope` is how its height rises along `u` and `v`, `px` and `py` the
+/// derivatives of its point in the world along the window's x and y, and
+/// `du` and `dv` those of `u` and `v` (each along x, then y).
+fn relief_normal(
+    n: [f32; 3],
+    depth: f32,
+    slope: [f32; 2],
+    px: [f32; 3],
+    py: [f32; 3],
+    du: [f32; 2],
+    dv: [f32; 2],
+) -> [f32; 3] {
+    let r1 = cross3(py, n);
+    let r2 = cross3(n, px);
+    let det = dot3(px, r1);
+    if det == 0.0 || !det.is_finite() {
+        return n;
+    }
+    let gu: [f32; 3] = core::array::from_fn(|i| (du[0] * r1[i] + du[1] * r2[i]) / det);
+    let gv: [f32; 3] = core::array::from_fn(|i| (dv[0] * r1[i] + dv[1] * r2[i]) / det);
+    norm3(core::array::from_fn(|i| {
+        n[i] - depth * (slope[0] * gu[i] + slope[1] * gv[i])
+    }))
+}
+
+/// The share of the `(2k + 1)²` texels round the point's own that are lit,
+/// weighed by `(k + 1 − |i|)·(k + 1 − |j|)` (SPEC-I.3.4).
+fn soft_lit(map: &[f32], s: [f32; 3], margin: f32, k: i64) -> f32 {
+    if !(0.0..=1.0).contains(&s[0]) || !(0.0..=1.0).contains(&s[1]) || !(0.0..=1.0).contains(&s[2])
+    {
+        return 1.0;
+    }
+    let side = SHADOW as i64;
+    let (x, y) = (
+        (s[0] * SHADOW as f32).floor() as i64,
+        (s[1] * SHADOW as f32).floor() as i64,
+    );
+    let (mut lit, mut all) = (0i64, 0i64);
+    for dy in -k..=k {
+        for dx in -k..=k {
+            let weight = (k + 1 - dx.abs()) * (k + 1 - dy.abs());
+            all += weight;
+            let (qx, qy) = ((x + dx).clamp(0, side - 1), (y + dy).clamp(0, side - 1));
+            if s[2] - margin <= map[(qy * side + qx) as usize] {
+                lit += weight;
+            }
+        }
+    }
+    lit as f32 / all as f32
+}
+
+/// The tone curve's `y` (SPEC-H.3.5), before it is sRGB.
+fn curve(x: f32) -> f32 {
     let x = x.max(0.0);
-    let y = (x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0);
-    let s = if y <= 0.003_130_8 {
+    (x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
+}
+
+/// `y` as sRGB (SPEC-H.3.5).
+fn encode(y: f32) -> f32 {
+    if y <= 0.003_130_8 {
         12.92 * y
     } else {
         1.055 * y.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// A pixel of `q` with its colour finished by `g` (SPEC-I.3.8), before it
+/// is sharpened, held to 0–1 and rounded: `(x, y)` in a window of
+/// `w` x `h`.
+pub(crate) fn finished(q: [f32; 3], g: &Grade, x: usize, y: usize, w: usize, h: usize) -> [f32; 3] {
+    let mut c = q.map(curve);
+    c[0] *= 1.0 + 0.1 * g.warmth;
+    c[2] *= 1.0 - 0.1 * g.warmth;
+    let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let (hw, hh) = (w as f32 / 2.0, h as f32 / 2.0);
+    let (dx, dy) = (x as f32 + 0.5 - hw, y as f32 + 0.5 - hh);
+    let corner = 1.0 - g.vignette * (dx * dx + dy * dy) / (hw * hw + hh * hh);
+    c.map(|v| {
+        let v = (lum + g.saturation * (v - lum)).clamp(0.0, 1.0);
+        (0.5 + g.contrast * (encode(v) - 0.5)) * corner
+    })
+}
+
+/// The picture of the finished pixels `s` sharpened by `sharpen`, each
+/// against the mean of the four next to it (a neighbour outside the
+/// window is the nearest pixel in it), held to 0–1 and rounded
+/// (SPEC-I.3.8).
+pub(crate) fn sharpened(s: &[[f32; 3]], sharpen: f32, w: usize, h: usize) -> Vec<[u8; 3]> {
+    let at = |x: i64, y: i64| {
+        s[(y.clamp(0, h as i64 - 1) as usize) * w + x.clamp(0, w as i64 - 1) as usize]
     };
-    (s * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8
+    (0..w * h)
+        .map(|px| {
+            let (x, y) = ((px % w) as i64, (px / w) as i64);
+            let (l, r, u, d) = (at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1));
+            core::array::from_fn(|c| {
+                let me = s[px][c];
+                let v = me + sharpen * (me - (l[c] + r[c] + u[c] + d[c]) / 4.0);
+                (v.clamp(0.0, 1.0) * 255.0 + 0.5).floor() as u8
+            })
+        })
+        .collect()
+}
+
+/// One pixel of `q` finished by `g` without sharpening (SPEC-I.3.8).
+#[cfg(test)]
+pub(crate) fn graded(q: [f32; 3], g: &Grade, x: usize, y: usize, w: usize, h: usize) -> [u8; 3] {
+    finished(q, g, x, y, w, h).map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5).floor() as u8)
+}
+
+pub(crate) fn tone(x: f32) -> u8 {
+    (encode(curve(x)) * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8
 }
 
 /// The largest window, in pixels, whose sample buffers [`draw`] keeps for
@@ -4033,5 +4599,680 @@ mod tests {
         assert!(left > none && right > none, "{left} {right} {none}");
         assert!(left < both && right < both, "{left} {right} {both}");
         assert_eq!((left - none) + (right - none), both - none);
+    }
+
+    // ---- ABI 1.6 (appendix I) ----
+
+    fn shade_of(ao: f32, soft: u8, sharp: u8, shafts: f32) -> Shade {
+        Shade {
+            ao_radius: 1.0,
+            ao_strength: ao,
+            soft,
+            sharp,
+            shafts,
+        }
+    }
+
+    /// A floor at `y`, from `z0` to `z1`, facing up.
+    fn floor(y: f32, z0: f32, z1: f32, rgb: [u8; 3]) -> Model {
+        quad(
+            [[-9.0, y, z0], [9.0, y, z0], [9.0, y, z1], [-9.0, y, z1]],
+            [0.0, 1.0, 0.0],
+            rgb,
+        )
+    }
+
+    /// The reference's picture with the ops of `ops` after the `SCENE`,
+    /// in a 32 x 32 window, and the layer it made.
+    fn draw_ops(models: Vec<Model>, images: Vec<RgbaImage>, ops: Vec<Op>) -> RgbaImage {
+        let mut cache = ImageCache::empty(images.len());
+        for m in models {
+            cache.models.add(m).unwrap();
+        }
+        for (i, img) in images.into_iter().enumerate() {
+            assert!(cache.set_decoded(i as u16 + 1, img));
+        }
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        for op in &ops {
+            match op {
+                Op::Scene(sc) => dl.scene(sc).unwrap(),
+                Op::Mesh(m) => dl.mesh(m, 2, 4).unwrap(),
+                Op::Look(l) => dl.look(l).unwrap(),
+                Op::Light(l) => dl.light(l).unwrap(),
+                Op::Shade(sh) => dl.shade(sh).unwrap(),
+                Op::Grade(g) => dl.grade(g).unwrap(),
+                Op::Relief(r) => dl.relief(r).unwrap(),
+                Op::Glass(g) => dl.glass(g, 2, 4).unwrap(),
+                other => panic!("{other:?}"),
+            }
+        }
+        dl.end().unwrap();
+        crate::raster::render(dl.bytes(), 32, 32, 1.0, &mut TextEngine::new(), &cache)
+            .unwrap()
+            .image
+    }
+
+    /// The pass before the layer of `ops` with `models`.
+    fn depths_of(models: Vec<Model>, ops: &[Op]) -> Depths {
+        let mut cache = ImageCache::empty(0);
+        for m in models {
+            cache.models.add(m).unwrap();
+        }
+        let layer = layer(ops, &cache).unwrap();
+        Depths::draw(&layer.meshes, layer.scene, 32, 32, 1.0)
+    }
+
+    /// SPEC-I.3.1: the pass keeps, at each pixel's centre, the nearest lit
+    /// MESH's depth and its normal in the eye, turned towards the eye; an
+    /// unlit MESH and a GLASS are not in it, and where nothing is there is
+    /// no surface.
+    #[test]
+    fn spec_i_3_1_the_pass_keeps_the_nearest_surface_at_each_centre() {
+        let small = quad(
+            [
+                [-0.3, -0.3, 3.0],
+                [0.3, -0.3, 3.0],
+                [0.3, 0.3, 3.0],
+                [-0.3, 0.3, 3.0],
+            ],
+            // Facing away from the eye: turned towards it in the pass.
+            [0.0, 0.0, 1.0],
+            [255; 3],
+        );
+        let ops = [
+            Op::Scene(scene()),
+            Op::Mesh(mesh(1, 0)),
+            Op::Mesh(mesh(2, 0)),
+            Op::Mesh(mesh(3, m3::UNLIT)),
+            Op::Look(no_look()),
+            Op::Glass(glass(3, 0.5, 0)),
+        ];
+        let near_unlit = quad(
+            [
+                [-9.0, -9.0, 1.0],
+                [9.0, -9.0, 1.0],
+                [9.0, 9.0, 1.0],
+                [-9.0, 9.0, 1.0],
+            ],
+            [0.0, 0.0, -1.0],
+            [255; 3],
+        );
+        let d = depths_of(vec![wall(5.0, [255; 3]), small, near_unlit], &ops);
+        let at = |x: usize, y: usize| (d.z[y * 32 + x], d.n[y * 32 + x]);
+        let (z, n) = at(16, 16);
+        assert!((z - 3.0).abs() < 1e-5, "{z}");
+        assert_eq!(n, [0.0, 0.0, -1.0]);
+        let (z, n) = at(1, 1);
+        assert!((z - 5.0).abs() < 1e-5, "{z}");
+        assert_eq!(n, [0.0, 0.0, -1.0]);
+        // Nothing lit at all: no surface anywhere.
+        let ops = [
+            Op::Scene(scene()),
+            Op::Mesh(mesh(1, m3::UNLIT)),
+            Op::Look(no_look()),
+        ];
+        let d = depths_of(vec![wall(5.0, [255; 3])], &ops);
+        assert!(d.z.iter().all(|z| z.is_infinite()));
+    }
+
+    /// SPEC-I.3.2, SPEC-I.3.3: a wall alone has no corner: every point
+    /// round it lies before it, and the picture is the one without a
+    /// SHADE. Where a floor meets it the sky's light is less, near the
+    /// corner most, on the wall and on the floor; the sun's is not.
+    #[test]
+    fn spec_i_3_2_corners_are_darker() {
+        let mut sc = scene();
+        sc.sun = [0.0; 3];
+        sc.sky = [0.6; 3];
+        sc.ground = [0.6; 3];
+        let look = no_look();
+        let with = |shade: Option<Shade>, models: Vec<Model>, meshes: &[Mesh]| {
+            let mut ops = vec![Op::Scene(sc)];
+            ops.extend(meshes.iter().map(|m| Op::Mesh(*m)));
+            ops.push(Op::Look(look));
+            ops.extend(shade.map(Op::Shade));
+            draw_ops(models, Vec::new(), ops)
+        };
+        let alone = with(None, vec![wall(5.0, [255; 3])], &[mesh(1, 0)]);
+        let shaded = with(
+            Some(shade_of(1.0, 0, 1, 0.0)),
+            vec![wall(5.0, [255; 3])],
+            &[mesh(1, 0)],
+        );
+        assert_eq!(alone.data, shaded.data, "a flat wall has no corner");
+        let corner = || vec![wall(5.0, [255; 3]), floor(-1.0, 1.0, 5.0, [255; 3])];
+        let meshes = [mesh(1, 0), mesh(2, 0)];
+        let open = with(None, corner(), &meshes);
+        let dark = with(Some(shade_of(1.0, 0, 1, 0.0)), corner(), &meshes);
+        // The corner's line lies at row 16 + 32 / 5 = 22.4.
+        let lum = |img: &RgbaImage, y: u32| img.pixel(16, y).unwrap()[0];
+        assert!(lum(&dark, 21) < lum(&open, 21), "the wall at the corner");
+        assert!(lum(&dark, 23) < lum(&open, 23), "the floor at the corner");
+        assert!(lum(&dark, 21) < lum(&dark, 12), "darker nearer the corner");
+        assert_eq!(lum(&dark, 4), lum(&open, 4), "far from it nothing");
+        // Strength 0: no shadow in corners.
+        let none = with(Some(shade_of(0.0, 0, 1, 0.0)), corner(), &meshes);
+        assert_eq!(none.data, open.data);
+    }
+
+    /// SPEC-I.3.3: the shadow in corners is the mean of the 4 x 4 pixels
+    /// from one before to two after, of those with about the same depth.
+    #[test]
+    fn spec_i_3_3_the_shadow_in_corners_is_smoothed() {
+        let (w, h) = (8, 8);
+        let mut raw = vec![1.0f32; w * h];
+        let mut z = vec![5.0f32; w * h];
+        raw[3 * w + 3] = 0.0;
+        let a = smooth(&raw, &z, w, h);
+        // Every pixel whose 4 x 4 holds (3, 3): x and y from 1 to 4.
+        for y in 0..h {
+            for x in 0..w {
+                let near = (1..=4).contains(&x) && (1..=4).contains(&y);
+                let want = if near { 15.0 / 16.0 } else { 1.0 };
+                assert!(
+                    (a[y * w + x] - want).abs() < 1e-6,
+                    "{x} {y} {}",
+                    a[y * w + x]
+                );
+            }
+        }
+        // A neighbour more than a sixteenth of the depth away is not
+        // counted, nor one without a surface.
+        z[3 * w + 3] = 6.0;
+        let a = smooth(&raw, &z, w, h);
+        assert_eq!(a[3 * w + 4], 1.0);
+        assert_eq!(a[3 * w + 3], 0.0, "itself alone");
+        z[3 * w + 3] = f32::INFINITY;
+        let a = smooth(&raw, &z, w, h);
+        assert_eq!((a[3 * w + 3], a[3 * w + 4]), (1.0, 1.0));
+    }
+
+    /// SPEC-I.3.4: with `soft` k the shadow is the share of the
+    /// (2k + 1)² texels round the point's, weighed by (k + 1 − |i|)·(k + 1 − |j|).
+    #[test]
+    fn spec_i_3_4_soft_shadows_weigh_the_texels() {
+        let side = SHADOW;
+        // Everything to the right of column 1000 is nearer the sun.
+        let map: Vec<f32> = (0..side * side)
+            .map(|i| if i % side > 1000 { 0.0 } else { 1.0 })
+            .collect();
+        let at = [1000.5 / side as f32, 0.5, 0.5];
+        // k = 1: columns -1, 0 of weights 1, 2 of 1 + 2 + 1.
+        assert!((soft_lit(&map, at, 0.0, 1) - 0.75).abs() < 1e-6);
+        // k = 2: 1 + 2 + 3 of 9.
+        assert!((soft_lit(&map, at, 0.0, 2) - 6.0 / 9.0).abs() < 1e-6);
+        // k = 4: 1 + 2 + 3 + 4 + 5 of 25.
+        assert!((soft_lit(&map, at, 0.0, 4) - 15.0 / 25.0).abs() < 1e-6);
+        // Outside the map, lit.
+        assert_eq!(soft_lit(&map, [1.5, 0.5, 0.5], 0.0, 2), 1.0);
+        // The point moves further along its normal the softer the shadow:
+        // (1.4 + 1.4 k) of a texel of the map's 2 · shadow_r.
+        let sc = scene();
+        for k in 1..=4i64 {
+            let want = (1.4 + 1.4 * k as f32) * sc.shadow_radius / SHADOW as f32;
+            assert!(want >= shadow_offset(sc.shadow_radius) - 1e-6);
+        }
+        // In a picture: a floor in the shadow's edge of a wall above it is
+        // softer, more grey levels between lit and dark.
+        let mut sc = scene();
+        sc.view = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 6.0];
+        sc.sun_dir = [0.3, 1.0, 0.0];
+        sc.shadow_centre = [0.0; 3];
+        // Texels of a fifth of a metre, about a pixel on the ground.
+        sc.shadow_radius = 200.0;
+        let blocker = quad(
+            [
+                [0.0, 1.0, -9.0],
+                [9.0, 1.0, -9.0],
+                [9.0, 1.0, 9.0],
+                [0.0, 1.0, 9.0],
+            ],
+            [0.0, 1.0, 0.0],
+            [255; 3],
+        );
+        let ground = floor(0.0, -9.0, 9.0, [255; 3]);
+        let levels = |soft: u8| {
+            let ops = vec![
+                Op::Scene(sc),
+                Op::Mesh(mesh(1, m3::CASTS)),
+                Op::Mesh(mesh(2, m3::RECEIVES)),
+                Op::Look(no_look()),
+                Op::Shade(shade_of(0.0, soft, 1, 0.0)),
+            ];
+            let img = draw_ops(vec![blocker.clone(), ground.clone()], Vec::new(), ops);
+            let mut seen: Vec<u8> = (0..32).map(|x| img.pixel(x, 16).unwrap()[0]).collect();
+            seen.sort_unstable();
+            seen.dedup();
+            seen.len()
+        };
+        assert!(levels(4) > levels(0), "{} {}", levels(4), levels(0));
+    }
+
+    /// SPEC-I.3.5: an image is read K = min(⌈ρ+ / ρ−⌉, M) times along the
+    /// derivative that is longer, at λ = log2(ρ+ / K), and the reads are
+    /// averaged.
+    #[test]
+    fn spec_i_3_5_sharp_images_are_read_along_their_stretch() {
+        use std::cell::RefCell;
+        let seen = RefCell::new(Vec::new());
+        let read = |u: f32, v: f32, l: f32| {
+            seen.borrow_mut().push((u, v, l));
+            [u]
+        };
+        // ρx = 1, ρy = 8 in an image 32 across: 8 reads along y, λ 0.
+        let got = read_sharp(
+            0.5,
+            0.5,
+            [1.0 / 32.0, 0.0],
+            [0.0, 8.0 / 32.0],
+            32.0,
+            16,
+            read,
+        );
+        let reads = seen.take();
+        assert_eq!(reads.len(), 8);
+        for (j, (u, v, l)) in reads.iter().enumerate() {
+            assert_eq!(*u, 0.5);
+            let f = (j as f32 + 0.5) / 8.0 - 0.5;
+            assert!((v - (0.5 + f * 0.25)).abs() < 1e-6);
+            assert!(l.abs() < 1e-6);
+        }
+        assert!((got[0] - 0.5).abs() < 1e-6);
+        // At most M: 4 reads, λ = log2(8 / 4) = 1.
+        read_sharp(
+            0.5,
+            0.5,
+            [1.0 / 32.0, 0.0],
+            [0.0, 8.0 / 32.0],
+            32.0,
+            4,
+            read,
+        );
+        let reads = seen.take();
+        assert_eq!(reads.len(), 4);
+        assert!(reads.iter().all(|r| (r.2 - 1.0).abs() < 1e-6));
+        // Not drawn out: one read; no derivative at all: one, λ −∞.
+        read_sharp(
+            0.5,
+            0.5,
+            [2.0 / 32.0, 0.0],
+            [0.0, 2.0 / 32.0],
+            32.0,
+            16,
+            read,
+        );
+        assert_eq!(seen.take().len(), 1);
+        read_sharp(0.5, 0.5, [0.0, 0.0], [0.0, 0.0], 32.0, 16, read);
+        assert_eq!(seen.take().len(), 1);
+        // One of them 0: M reads.
+        read_sharp(0.5, 0.5, [0.0, 0.0], [0.0, 1.0 / 32.0], 32.0, 6, read);
+        assert_eq!(seen.take().len(), 6);
+    }
+
+    /// An image of `side` x `side` of colour `rgb` whose alpha is `height`.
+    fn heights(side: u32, rgb: [u8; 3], height: impl Fn(u32, u32) -> u8) -> RgbaImage {
+        let mut img = RgbaImage::new(side, side);
+        for y in 0..side {
+            for x in 0..side {
+                let i = ((y * side + x) * 4) as usize;
+                img.data[i..i + 3].copy_from_slice(&rgb);
+                img.data[i + 3] = height(x, y);
+            }
+        }
+        img
+    }
+
+    /// SPEC-I.3.6: the normal of a surface with relief is
+    /// normerad(n − d · (h_u · g_u + h_v · g_v)): on a surface where u runs
+    /// along x, a height rising along u tilts it back along x; the shadow
+    /// keeps the surface's own. A height read from the alpha: a ramp gives
+    /// its slope.
+    #[test]
+    fn spec_i_3_6_relief_turns_the_normal() {
+        let n = relief_normal(
+            [0.0, 0.0, 1.0],
+            0.1,
+            [1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0],
+            [0.0, 1.0],
+        );
+        let want = norm3([-0.1, 0.0, 1.0]);
+        for i in 0..3 {
+            assert!((n[i] - want[i]).abs() < 1e-6, "{n:?}");
+        }
+        // No way along the surface: the normal as it is.
+        let flat = relief_normal(
+            [0.0, 0.0, 1.0],
+            0.1,
+            [1.0, 1.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0],
+            [0.0, 1.0],
+        );
+        assert_eq!(flat, [0.0, 0.0, 1.0]);
+        // A height that rises 4 a texel along u in an image 16 across.
+        let img = heights(16, [255; 3], |x, _| (x * 4) as u8);
+        let mips = Mips::new(&img);
+        let t = Texels {
+            base: &img,
+            mips: &mips,
+        };
+        let s = t.slope(0.5, 0.5, 0.0);
+        assert!((s[0] - 4.0 * 16.0 / 255.0).abs() < 1e-4, "{s:?}");
+        assert!(s[1].abs() < 1e-6, "{s:?}");
+        // In a picture: a wall with bumps under a sun from the side is not
+        // one colour; without its RELIEF, or with one that does not hold,
+        // it is.
+        let mut sc = scene();
+        sc.sun_dir = [1.0, 0.0, -0.3];
+        // Stripes along u, raised and sunk.
+        let bumps = heights(16, [200; 3], |x, _| if (x / 4) % 2 == 0 { 255 } else { 0 });
+        let picture = |relief: Option<Relief>| {
+            let mut m = mesh(1, 0);
+            m.image = 1;
+            let mut ops = vec![Op::Scene(sc), Op::Mesh(m), Op::Look(no_look())];
+            ops.extend(relief.map(Op::Relief));
+            draw_ops(vec![wall(5.0, [255; 3])], vec![bumps.clone()], ops)
+        };
+        let colours = |img: &RgbaImage| {
+            let mut c: Vec<u8> = (0..32).map(|x| img.pixel(x, 16).unwrap()[0]).collect();
+            c.sort_unstable();
+            c.dedup();
+            c.len()
+        };
+        let flat = picture(None);
+        let bumped = picture(Some(Relief {
+            image: 1,
+            depth: 0.05,
+        }));
+        eprintln!(
+            "flat {:?}",
+            (0..32)
+                .map(|x| flat.pixel(x, 16).unwrap()[0])
+                .collect::<Vec<_>>()
+        );
+        eprintln!(
+            "bump {:?}",
+            (0..32)
+                .map(|x| bumped.pixel(x, 16).unwrap()[0])
+                .collect::<Vec<_>>()
+        );
+        eprintln!(
+            "bumpcol {:?}",
+            (0..32)
+                .map(|y| bumped.pixel(16, y).unwrap()[0])
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            colours(&bumped) > colours(&flat),
+            "{} {}",
+            colours(&bumped),
+            colours(&flat)
+        );
+        // Image 1 without a relief in the list, as one that does not
+        // hold (SPEC-I.2.6), is drawn flat: the same picture.
+        assert_eq!(
+            picture(None).data,
+            flat.data,
+            "drawn alike without and with a RELIEF that is not there"
+        );
+    }
+
+    /// SPEC-I.3.7: the shafts: with no surface anywhere and the sun right
+    /// ahead, the middle pixel gets Σ 0.96^i / 32 of the sun; with the sun
+    /// behind the eye nothing; a surface over the sun's point hides it.
+    #[test]
+    fn spec_i_3_7_shafts_come_from_the_sun() {
+        let mut sc = scene();
+        sc.sun_dir = [0.0, 0.0, 1.0];
+        let empty = Depths {
+            z: vec![f32::INFINITY; 32 * 32],
+            n: vec![[0.0; 3]; 32 * 32],
+        };
+        let r = shafts(&empty, &sc, 32, 32, 1.0).unwrap();
+        let v = norm3([0.5 / 32.0, -0.5 / 32.0, 1.0])[2].powi(128);
+        let want: f32 = (0..32).map(|i| 0.96f32.powi(i)).sum::<f32>() * v / 32.0;
+        assert!((r[16 * 32 + 16] - want).abs() < 1e-4, "{}", r[16 * 32 + 16]);
+        assert!(r[0] < r[16 * 32 + 16]);
+        sc.sun_dir = [0.0, 0.0, -1.0];
+        assert!(shafts(&empty, &sc, 32, 32, 1.0).is_none());
+        sc.sun_dir = [0.0, 0.0, 1.0];
+        let covered = Depths {
+            z: vec![5.0; 32 * 32],
+            n: vec![[0.0, 0.0, -1.0]; 32 * 32],
+        };
+        let r = shafts(&covered, &sc, 32, 32, 1.0).unwrap();
+        assert!(r.iter().all(|&x| x == 0.0));
+    }
+
+    /// SPEC-I.3.8: the picture's colour: with saturation 1, contrast 1,
+    /// warmth 0 and no vignette the curve alone; saturation 0 is grey;
+    /// warmth makes red more and blue less; the vignette darkens the
+    /// corners and not the middle.
+    #[test]
+    fn spec_i_3_8_the_picture_is_finished() {
+        let plain = Grade {
+            saturation: 1.0,
+            contrast: 1.0,
+            warmth: 0.0,
+            vignette: 0.0,
+            sharpen: 0.0,
+        };
+        for q in [[0.0, 0.1, 0.2], [0.5, 1.0, 4.0], [100.0, 0.02, 0.7]] {
+            assert_eq!(graded(q, &plain, 3, 3, 32, 32), q.map(tone));
+        }
+        let grey = Grade {
+            saturation: 0.0,
+            ..plain
+        };
+        let g = graded([0.8, 0.2, 0.1], &grey, 3, 3, 32, 32);
+        assert!(g[0] == g[1] && g[1] == g[2], "{g:?}");
+        let warm = Grade {
+            warmth: 1.0,
+            ..plain
+        };
+        let w = graded([0.3; 3], &warm, 3, 3, 32, 32);
+        let p = graded([0.3; 3], &plain, 3, 3, 32, 32);
+        assert!(w[0] > p[0] && w[2] < p[2] && w[1] == p[1], "{w:?} {p:?}");
+        let dark = Grade {
+            vignette: 1.0,
+            ..plain
+        };
+        assert!(graded([0.5; 3], &dark, 0, 0, 32, 32)[0] < p[0] + 40);
+        assert!(
+            graded([0.5; 3], &dark, 0, 0, 32, 32)[0] < graded([0.5; 3], &plain, 0, 0, 32, 32)[0]
+        );
+        let middle = graded([0.5; 3], &dark, 16, 16, 32, 32)[0];
+        let unmoved = graded([0.5; 3], &plain, 16, 16, 32, 32)[0];
+        assert!(unmoved - middle <= 1, "{middle} {unmoved}");
+        let hard = Grade {
+            contrast: 2.0,
+            ..plain
+        };
+        assert!(
+            graded([0.05; 3], &hard, 3, 3, 32, 32)[0] < graded([0.05; 3], &plain, 3, 3, 32, 32)[0]
+        );
+        assert!(
+            graded([2.0; 3], &hard, 3, 3, 32, 32)[0] > graded([2.0; 3], &plain, 3, 3, 32, 32)[0]
+        );
+        // Sharpening: a pixel brighter than the four next to it is made
+        // brighter by `sharpen` times the difference to their mean; a flat
+        // picture stays as it is.
+        let mut field = vec![[0.5f32; 3]; 9];
+        field[4] = [0.7; 3];
+        let crisp = sharpened(&field, 1.0, 3, 3);
+        assert_eq!(crisp[4], [(0.9f32 * 255.0 + 0.5).floor() as u8; 3]);
+        assert_eq!(crisp[1], [(0.45f32 * 255.0 + 0.5).floor() as u8; 3]);
+        let flat = sharpened(&[[0.25f32; 3]; 9], 1.0, 3, 3);
+        assert!(flat.iter().all(|p| *p == [64; 3]));
+    }
+
+    /// SPEC-I.2.6, SPEC-I.2.1: the one who draws trusts no list: no layer
+    /// when a SHADE, GRADE or RELIEF comes without a LOOK, out of order,
+    /// twice or with a value out of range, or when a RELIEF names an image
+    /// twice; a RELIEF whose image is not there does not hold, and the
+    /// layer is drawn without it.
+    #[test]
+    fn spec_i_2_6_the_drawer_trusts_no_list() {
+        let mut cache = ImageCache::empty(2);
+        cache.models.add(wall(5.0, [255; 3])).unwrap();
+        assert!(cache.set_decoded(1, heights(16, [255; 3], |_, _| 9)));
+        let mut wide = RgbaImage::new(16, 8);
+        wide.data.fill(255);
+        assert!(cache.set_decoded(2, wide));
+        let relief = |image| Op::Relief(Relief { image, depth: 0.01 });
+        let base = || {
+            vec![
+                Op::Scene(scene()),
+                Op::Mesh(mesh(1, 0)),
+                Op::Look(no_look()),
+            ]
+        };
+        let shade = Op::Shade(shade_of(0.5, 1, 4, 0.5));
+        let grade = Op::Grade(Grade {
+            saturation: 1.0,
+            contrast: 1.0,
+            warmth: 0.0,
+            vignette: 0.0,
+            sharpen: 0.0,
+        });
+        let has = |ops: Vec<Op>| layer(&ops, &cache).is_some();
+        let mut ok = base();
+        ok.extend([shade.clone(), grade.clone(), relief(1)]);
+        assert!(has(ok));
+        for (i, bad) in [
+            vec![Op::Scene(scene()), Op::Mesh(mesh(1, 0)), shade.clone()],
+            vec![Op::Scene(scene()), grade.clone()],
+            vec![Op::Scene(scene()), relief(1)],
+            [base(), vec![grade.clone(), shade.clone()]].concat(),
+            [base(), vec![relief(1), grade.clone()]].concat(),
+            [base(), vec![shade.clone(), shade.clone()]].concat(),
+            [base(), vec![grade.clone(), grade.clone()]].concat(),
+            [base(), vec![relief(1), relief(1)]].concat(),
+            [base(), vec![Op::Glass(glass(1, 0.5, 0)), shade.clone()]].concat(),
+            [
+                base(),
+                vec![
+                    shade.clone(),
+                    Op::Light(Light {
+                        at: [0.0; 3],
+                        color: [1.0; 3],
+                        reach: 1.0,
+                    }),
+                ],
+            ]
+            .concat(),
+            [
+                base(),
+                vec![Op::Shade(Shade {
+                    sharp: 0,
+                    ..shade_of(0.5, 1, 4, 0.5)
+                })],
+            ]
+            .concat(),
+            [
+                base(),
+                vec![Op::Shade(Shade {
+                    ao_radius: 20.0,
+                    ..shade_of(0.5, 1, 4, 0.5)
+                })],
+            ]
+            .concat(),
+            [
+                base(),
+                vec![Op::Grade(Grade {
+                    contrast: 0.1,
+                    saturation: 1.0,
+                    warmth: 0.0,
+                    vignette: 0.0,
+                    sharpen: 0.0,
+                })],
+            ]
+            .concat(),
+            [base(), vec![Op::Mesh(mesh(1, 0))], vec![shade.clone()]].concat(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            // The last but one: a MESH after the LOOK is out of order.
+            assert!(!has(bad), "list {i}");
+        }
+        let too_many: Vec<Op> = [base(), (1..=65).map(relief).collect()].concat();
+        assert!(!has(too_many));
+        // Images 2 (not square) and 99 (not there), and a depth out of
+        // range: they do not hold, and the layer is drawn.
+        let mut some = base();
+        some.extend([relief(1), relief(2), relief(99)]);
+        let l = layer(&some, &cache).unwrap();
+        assert_eq!(l.relief_of(1), Some(0.01));
+        assert_eq!(
+            (l.relief_of(2), l.relief_of(99), l.relief_of(0)),
+            (None, None, None)
+        );
+        let mut deep = base();
+        deep.push(Op::Relief(Relief {
+            image: 1,
+            depth: 2.0,
+        }));
+        assert_eq!(layer(&deep, &cache).unwrap().relief_of(1), None);
+    }
+
+    /// SPEC-9.3.3, SPEC-I.2.7: a SHADE costs its op and a unit a pixel of
+    /// the window, a GRADE and each RELIEF their op; with the shadow in
+    /// corners or the shafts on, a lit MESH's polygon costs a sixteenth of
+    /// its box more, and an unlit one nothing more.
+    #[test]
+    fn spec_i_2_7_shade_grade_and_relief_are_charged() {
+        let mut cache = ImageCache::empty(1);
+        cache.models.add(wall(5.0, [255; 3])).unwrap();
+        assert!(cache.set_decoded(1, heights(16, [255; 3], |_, _| 9)));
+        let cost = |flags: i32, extra: Vec<Op>| {
+            let mut ops = vec![
+                Op::Scene(scene()),
+                Op::Mesh(mesh(1, flags)),
+                Op::Look(no_look()),
+            ];
+            ops.extend(extra);
+            charge(&layer(&ops, &cache).unwrap(), 32, 32, 1.0, u64::MAX).units
+        };
+        let plain = cost(0, Vec::new());
+        let px = 32 * 32;
+        let grade = Op::Grade(Grade {
+            saturation: 1.0,
+            contrast: 1.0,
+            warmth: 0.0,
+            vignette: 0.0,
+            sharpen: 0.0,
+        });
+        let relief = Op::Relief(Relief {
+            image: 1,
+            depth: 0.01,
+        });
+        assert_eq!(cost(0, vec![grade.clone()]), plain + OP_UNITS);
+        assert_eq!(cost(0, vec![relief.clone()]), plain + OP_UNITS);
+        // No pass: soft and sharp alone.
+        assert_eq!(
+            cost(0, vec![Op::Shade(shade_of(0.0, 2, 8, 0.0))]),
+            plain + OP_UNITS + SHADE_UNITS_PER_PIXEL * px
+        );
+        // With the pass: both triangles' boxes are the whole window.
+        let pass = 2 * px / DEPTHS_SHARE;
+        assert_eq!(
+            cost(0, vec![Op::Shade(shade_of(0.5, 0, 1, 0.0))]),
+            plain + OP_UNITS + SHADE_UNITS_PER_PIXEL * px + pass
+        );
+        assert_eq!(
+            cost(0, vec![Op::Shade(shade_of(0.0, 0, 1, 0.5))]),
+            plain + OP_UNITS + SHADE_UNITS_PER_PIXEL * px + pass
+        );
+        let unlit = cost(m3::UNLIT, Vec::new());
+        assert_eq!(
+            cost(m3::UNLIT, vec![Op::Shade(shade_of(0.5, 0, 1, 0.0))]),
+            unlit + OP_UNITS + SHADE_UNITS_PER_PIXEL * px
+        );
     }
 }
