@@ -194,17 +194,25 @@ lagring (`state_put`) gäller per origin och dator, och en ny klient börjar med
 
 1. Sidan ber om en fråga: `POST /_vy/id/nonce` (tabellen nedan).
 2. Sidan ber klienten signera den (`id::sign`). Första gången på sajten frågar klienten användaren,
-   och bara direkt efter ett tryck i sidan. Har användaren sagt ja signerar klienten sedan utan att
-   fråga, också vid nästa besök. Har användaren sagt nej frågar sidan inte igen.
+   i sin egen rad, och bara direkt efter ett tryck i sidan; Arena ber om det först efter ett tryck i
+   sin meny med fri mus, aldrig med trycket som går in i ett rum eller mitt i spelet. Har användaren
+   sagt ja signerar klienten sedan utan att fråga, också vid nästa besök. Har användaren sagt nej
+   frågar sidan inte igen.
 3. `POST /_vy/keep/<sida>/open` med versionen 1, frågan och intyget. Servern prövar intyget med
    sin egen `check` (frågan tas en gång, origin är sajtens egen) och svarar med versionen, en
-   biljett på 32 slumpade byte och det som är sparat, med längden i två byte först.
+   biljett på 32 slumpade byte och det som är sparat, med längden i två byte först (little-endian).
+   Arena tar upp det servern har, utom det spelaren ändrat i klienten sedan sidan började: det
+   behåller sidan, inställning för inställning och tangent för tangent, och sparar det på servern.
 4. `POST /_vy/keep/<sida>/save` med versionen, biljetten och högst 991 byte sparar dem i stället
    för det som fanns. Högst en gång i halvsekunden per biljett.
 
 Det sparade ligger i `keep/<sida>/<kontonummer>` i tjänstens katalog, på Railway alltså på
-volymen. Bara sidor som sajten själv har får något sparat, under sitt eget namn. En biljett gäller
-tolv timmar och glöms när servern startar om; sidan öppnar då en ny, utan att fråga användaren.
+volymen, en fil per konto och sida (ett block på disken, oftast 4 KiB). Bara sidor som sajten själv
+har får något sparat. Sidans namn är en plats, inte en vägg: sajtens sidor har samma origin, och ett
+intyg en av dem fått öppnar en annan sidas förvaring på samma sajt, som klientens egen lagring också
+gäller per origin. En biljett gäller tolv timmar och glöms när servern startar om; sidan öppnar då en
+ny, utan att fråga användaren. Ett konto har högst fyra biljetter per sida: en ny tar platsen av den
+som går ut först. Tas kontot bort försvinner det sparade och kontots biljetter med det.
 
 Vad som kan gå fel och vad som hindrar det:
 
@@ -215,8 +223,12 @@ Vad som kan gå fel och vad som hindrar det:
   här tjänsten har gjort, en gång (SPEC-G.2.4).
 - **Någon fyller disken.** En fil per konto och sida, högst ett kilobyte, och bara sidor som
   finns. Konton kan bara skapas i den takt tjänsten tillåter (tio om dygnet från en adress).
+- **Ett konto tar alla biljetter.** Högst fyra per konto och sida; en ny tar platsen av kontots
+  äldsta (granskning 0083, fynd 4).
 - **Någon tar slut på minnet.** Högst 10 000 biljetter på en gång: är de så många glöms de som
-  gått ut, och finns ingen sådan får ingen ny förrän en går ut.
+  gått ut, och finns ingen sådan den som går ut först.
+- **Ett borttaget konto finns kvar.** När tjänsten tagit bort ett konto tar servern bort det sidor
+  sparat under det och kontots biljetter (granskning 0083, fynd 3).
 
 ## Tjänsten över HTTP
 

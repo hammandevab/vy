@@ -38,9 +38,11 @@ const KEEP_PATH: &str = "/_vy/keep/arena/";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Nothing more: the server keeps nothing, the page may not reach it,
-    /// or the player said no.
+    /// Nothing more: the server keeps nothing, or the player said no.
     Off,
+    /// The page may not reach its server yet: it begins when it may
+    /// (granskning 0083, fynd 6).
+    NoNet,
     /// Asking the server for a nonce.
     Nonce(i32),
     /// A nonce to sign, from `at`, waiting for a press: the client must
@@ -58,6 +60,85 @@ pub enum Step {
     },
     /// Begin again at `at`.
     Later(i64),
+}
+
+/// What is kept under the account after a session opens: what the
+/// server had, but what the player changed on this client since the page
+/// began (from `began` to `now`) as the player changed it, setting by
+/// setting and key by key, so that one change on a new client does not
+/// put its other settings and keys over the account's (granskning 0083,
+/// fynd 2). Each of the three in the layout of `Menu::account_blob`; when
+/// the server's is not, the page's as it is.
+pub fn merge(began: &[u8], now: &[u8], server: &[u8]) -> Vec<u8> {
+    let (Some((bm, bk)), Some((nm, nk)), Some((sm, sk))) =
+        (parts(began), parts(now), parts(server))
+    else {
+        return if parts(server).is_some() {
+            server.to_vec()
+        } else {
+            now.to_vec()
+        };
+    };
+    let whole = |b: &[u8], n: &[u8], s: &[u8]| if n == b { s.to_vec() } else { n.to_vec() };
+    // The settings: one byte each after the layout's version, then the
+    // name with its length.
+    const SETTINGS: usize = 11;
+    let menu = if [bm, nm, sm]
+        .iter()
+        .all(|m| m.len() > SETTINGS && m[0] == bm[0])
+    {
+        let mut m = sm[..SETTINGS].to_vec();
+        for i in 1..SETTINGS {
+            if nm[i] != bm[i] {
+                m[i] = nm[i];
+            }
+        }
+        m.extend_from_slice(if nm[SETTINGS..] != bm[SETTINGS..] {
+            &nm[SETTINGS..]
+        } else {
+            &sm[SETTINGS..]
+        });
+        m
+    } else {
+        whole(bm, nm, sm)
+    };
+    // The keys: the layout's version and the number of acts, then four
+    // bytes an act.
+    let keys = if bk.len() == nk.len()
+        && bk.len() == sk.len()
+        && bk.len() >= 2
+        && bk[..2] == sk[..2]
+        && bk[..2] == nk[..2]
+    {
+        let mut k = sk.to_vec();
+        let mut at = 2;
+        while at + 4 <= k.len() {
+            if nk[at..at + 4] != bk[at..at + 4] {
+                k[at..at + 4].copy_from_slice(&nk[at..at + 4]);
+            }
+            at += 4;
+        }
+        k
+    } else {
+        whole(bk, nk, sk)
+    };
+    let mut out = alloc::vec![1u8, menu.len() as u8];
+    out.extend_from_slice(&menu);
+    out.push(keys.len() as u8);
+    out.extend_from_slice(&keys);
+    out
+}
+
+/// The two parts of what is kept: the settings and the name, and the
+/// keys; none for what is not in the layout.
+fn parts(b: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (&1, rest) = b.split_first()? else {
+        return None;
+    };
+    let (&m, rest) = rest.split_first()?;
+    let (menu, rest) = rest.split_at_checked(usize::from(m))?;
+    let (&k, keys) = rest.split_first()?;
+    (keys.len() == usize::from(k)).then_some((menu, keys))
 }
 
 /// What came of an answer, for the page.
@@ -79,6 +160,10 @@ pub struct Account {
     /// A session that was refused once opens again, once: the server
     /// started anew and forgot it.
     reopened: bool,
+    /// An open the server refused is tried once more (the nonce may have
+    /// run out while the player answered the client), then no more
+    /// (granskning 0083, fynd 5).
+    refused: bool,
     /// No save before this: the server said the last came too soon.
     not_before: i64,
 }
@@ -95,6 +180,7 @@ impl Account {
             step: Step::Later(0),
             sent: Vec::new(),
             reopened: false,
+            refused: false,
             not_before: 0,
         }
     }
@@ -104,10 +190,18 @@ impl Account {
         let url = alloc::format!("{origin}{NONCE_PATH}");
         self.step = match fetch_begin(Method::Post, &url, &[1]) {
             Ok(r) => Step::Nonce(r.0),
-            // Not in a client that may reach the server, or not now.
             Err(VyError::Rate) => Step::Later(now + AGAIN_MS),
-            Err(_) => Step::Off,
+            // Not yet let reach the server (SPEC-7.4.7), or never.
+            Err(_) => Step::NoNet,
         };
+    }
+
+    /// The page may reach its server now: an account that waited for it
+    /// begins.
+    pub fn net_granted(&mut self, now: i64) {
+        if self.step == Step::NoNet {
+            self.step = Step::Later(now);
+        }
     }
 
     /// Sign `nonce`, now if the client need not ask the player or the
@@ -226,6 +320,17 @@ impl Account {
                     // No keeping on this server, or not for this page.
                     (404, ..) => {
                         self.step = Step::Off;
+                        Came::Taken
+                    }
+                    // The assertion does not hold here: once more, with a
+                    // new nonce, and then no more.
+                    (403, ..) => {
+                        self.step = if self.refused {
+                            Step::Off
+                        } else {
+                            Step::Later(now + SOON_MS)
+                        };
+                        self.refused = true;
                         Came::Taken
                     }
                     _ => {
