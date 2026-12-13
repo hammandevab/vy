@@ -2,9 +2,9 @@
 //! (`keep.rs`), tried from outside.
 //!
 //! Written by the reviewer of PR 36, who did not write the code. Every
-//! test here is green on the branch as reviewed. Where one shows a flaw
-//! it says so in its name and its comment, and
-//! `docs/reviews/0083-konto-installningar.md` names the finding.
+//! test here was green on the branch as reviewed. Where one showed a
+//! flaw, `docs/reviews/0083-konto-installningar.md` names the finding;
+//! since it was mended the test holds the mend, and says what it showed.
 
 use crate::keep::{MOST, TOKEN};
 use crate::tests::{config, get, site_dir};
@@ -246,72 +246,76 @@ fn review_0083_two_sessions_of_one_account_saving_at_once_leave_a_whole_file() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Finding 2: deleting an account leaves what its pages kept. The
-/// service says that all but the name and the number go when an account
-/// is deleted (docs/identitet/README.md, "Ta bort konto"), but
-/// `keep/<page>/<uid>` stays, and a session opened before goes on saving
-/// for up to twelve hours; only a new session is refused.
+/// Finding 3 of the page (2 in the order written here): deleting an
+/// account left what its pages kept, and a session opened before saved
+/// on for up to twelve hours. Mended: when the ID service has deleted an
+/// account, `keep/<page>/<uid>` goes and so do its sessions; a new one is
+/// refused, as before.
 #[test]
-fn review_0083_a_deleted_account_leaves_its_keeping_and_its_session_still_saves() {
+fn review_0083_a_deleted_account_takes_its_keeping_and_its_sessions_with_it() {
     let (site, dir, id) = site();
     let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now_s()).unwrap();
+    let bosse = client::register(&mut Direct(&site), HOST, "bosse", PASSWORD, now_s()).unwrap();
     let (_, token, _) = open_from(&site, "hello", &ada, None);
     let token = token.unwrap();
+    let (_, other, _) = open_from(&site, "hello", &bosse, None);
+    let other = other.unwrap();
     assert_eq!(
         save_at(&site, "hello", &token, b"Ada, sens 77", now_ms()),
         200
     );
+    assert_eq!(save_at(&site, "hello", &other, b"Bosse", now_ms()), 200);
     client::delete(&mut Direct(&site), &ada).unwrap();
     let file = id.join("keep/hello").join(vy_id::hex(&ada.who().uid));
-    assert_eq!(std::fs::read(&file).unwrap(), b"Ada, sens 77", "still kept");
-    // The session from before still saves for the deleted account.
+    assert!(!file.exists(), "gone with the account");
+    // The session from before is gone too.
     assert_eq!(
         save_at(&site, "hello", &token, b"after", now_ms() + 1_000),
-        200
+        403
     );
-    assert_eq!(std::fs::read(&file).unwrap(), b"after");
+    assert!(!file.exists());
     // A new one is refused: the account is nobody now.
     assert_eq!(open_from(&site, "hello", &ada, None).0, 403);
+    // Another account's is as it was.
+    let kept = id.join("keep/hello").join(vy_id::hex(&bosse.who().uid));
+    assert_eq!(std::fs::read(kept).unwrap(), b"Bosse");
+    assert_eq!(save_at(&site, "hello", &other, b"B", now_ms() + 1_000), 200);
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Finding 1: one account holds as many sessions as it opens. Each open
-/// costs the asker two requests of the ID service's 120 a minute from an
-/// address (a nonce and the check), so one address opens 60 a minute,
-/// all of one account, and nothing counts them by account. At 10 000 the
-/// table is full and, while none has run out (twelve hours), every other
-/// open is refused with 503: one account from one address fills it in
-/// under three hours. Here 60 from one address in one minute; every one
-/// saves, each with a limit of its own.
+/// Finding 4 of the page (1 in the order written here): one account held
+/// as many sessions as it opened, 60 a minute from one address, so that
+/// one account could fill the table of 10 000 in under three hours, and
+/// every other open was refused until they ran out. Mended: an account
+/// holds at most four on a page; a new one takes the place of the one of
+/// them that runs out first (and in a full table, of the one of all).
+/// Here 60 from one address in one minute: the last four save, the
+/// others are gone.
 #[test]
-fn review_0083_one_account_holds_as_many_sessions_as_it_opens() {
+fn review_0083_one_account_holds_a_few_sessions_on_a_page() {
     let (site, dir, _) = site();
     let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now_s()).unwrap();
     let from = Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)));
     let mut tokens = Vec::new();
-    let began = std::time::Instant::now();
     for _ in 0..60 {
         let (status, token, _) = open_from(&site, "hello", &ada, from);
         assert_eq!(status, 200);
         tokens.push(token.unwrap());
     }
-    let took = began.elapsed();
     // The 121st request of the minute from the address is refused.
     let r = post_from(&site, &format!("{}nonce", vy_id::PREFIX), &[1], from);
     assert_eq!(r.status, 429);
-    let mut distinct = tokens.clone();
-    distinct.sort();
-    distinct.dedup();
-    assert_eq!(distinct.len(), 60);
-    // Every one of them is a live session of the one account: 60 saves of
-    // one file in the same millisecond.
     let at = now_ms();
-    for t in &tokens {
-        assert_eq!(save_at(&site, "hello", t, b"x", at), 200);
-    }
-    std::println!(
-        "60 sessions of one account from one address in {took:?}; 10 000 at 60 a minute take {} minutes",
-        10_000 / 60
-    );
+    let saved: Vec<u16> = tokens
+        .iter()
+        .map(|t| save_at(&site, "hello", t, b"x", at))
+        .collect();
+    assert!(saved[..56].iter().all(|&s| s == 403), "{saved:?}");
+    assert!(saved[56..].iter().all(|&s| s == 200), "{saved:?}");
+    // One on another page is the account's too, and takes none of these.
+    let (status, token, _) = open_from(&site, "other", &ada, None);
+    assert_eq!(status, 200);
+    assert_eq!(save_at(&site, "other", &token.unwrap(), b"y", at), 200);
+    assert_eq!(save_at(&site, "hello", &tokens[59], b"z", at + 1_000), 200);
     let _ = std::fs::remove_dir_all(dir);
 }
