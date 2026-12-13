@@ -570,10 +570,13 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         Job::Part(figures::TO_A_SIDE, part::HEAD_BARE),
     ]
     .into_iter()
-    .chain((FIRST_ARMS..weapons::WEAPONS.len() as u8).map(Job::Arm))
+    .chain((FIRST_ARMS..weapons::LAUNCHER).map(Job::Arm))
     .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
     .chain([Job::Butterfly(false), Job::Butterfly(true)])
     .chain((0..=nade::KINDS as u8).map(Job::Nade))
+    // The launcher after what was there before it (Arena 18), and its
+    // round.
+    .chain((weapons::LAUNCHER..weapons::WEAPONS.len() as u8).map(Job::Arm))
     .chain(other_parts())
     .chain([Job::Vest, Job::Wall, Job::Flame, Job::Scorch]);
     let own = |k: usize| {
