@@ -38,6 +38,7 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
             ware(weapons::SHOTGUN, "Hagelgevär"),
             ware(weapons::SMG, "K-pist"),
             ware(weapons::LMG, "Lätt kulspruta"),
+            ware(weapons::LAUNCHER, "Granatkastare"),
         ],
     ),
     (
@@ -290,6 +291,16 @@ pub fn words(item: u8) -> Vec<String> {
         Some((weapons::KNIFE, _)) => {
             out.push(String::from("Skär som kniven du har."));
             out.push(String::from("Din rundan ut, vad som än händer."));
+        }
+        Some((weapons::LAUNCHER, _)) => {
+            let w = weapons::get(weapons::LAUNCHER);
+            out.push(String::from("Granater som smäller där de slår i."));
+            out.push(alloc::format!(
+                "Skada upp till {} · trumma {}",
+                arena_rules::nade::SHELL_MOST,
+                w.magazine
+            ));
+            out.push(String::from("I en båge: sikta högre långt bort."));
         }
         Some((id, _)) => {
             let w = weapons::get(id);

@@ -1340,7 +1340,14 @@ impl Client {
                     // (The knife's heavy blow is said with a bit of its
                     // own; it is heard as the knife.)
                     let wid = h.c & !weapons::HEAVY;
-                    if h.a != self.you {
+                    // A launcher's round flies and is drawn as it does
+                    // (`nade::SHELL`): no line of light, nothing hit.
+                    let flies = wid == weapons::LAUNCHER;
+                    if h.a != self.you && flies {
+                        let from = self.muzzle_of(usize::from(h.a), room);
+                        self.cue(crate::sound::cue::SHOT + usize::from(wid), Some(from), 1.0);
+                        self.tail_after(usize::from(h.a), wid, Some(from), now);
+                    } else if h.a != self.you {
                         let from = self.muzzle_of(usize::from(h.a), room);
                         self.tracers.push(Tracer {
                             from,
@@ -1361,7 +1368,9 @@ impl Client {
                         }
                         self.plan_cycle(usize::from(h.a), wid, now, 0.8);
                     }
-                    self.mark(at, h.b != NOBODY, wid == weapons::KNIFE, now);
+                    if !flies {
+                        self.mark(at, h.b != NOBODY, wid == weapons::KNIFE, now);
+                    }
                 }
                 hap::HIT => {
                     if let Some(p) = self.pace.get_mut(usize::from(h.b)) {
@@ -1542,19 +1551,21 @@ impl Client {
                 }
                 hap::BANG => {
                     let kind = match h.b {
-                        nade::HE => crate::sound::cue::BOOM,
+                        nade::HE | nade::SHELL => crate::sound::cue::BOOM,
                         nade::FLASH => crate::sound::cue::POP,
                         nade::FIRE => crate::sound::cue::IGNITE,
                         _ => crate::sound::cue::HISS,
                     };
                     self.cue(kind, Some(at), 1.0);
+                    // A launcher's round bursts as a grenade does.
+                    let bursts = h.b == nade::HE || h.b == nade::SHELL;
                     self.blasts.push(Blast {
                         at,
-                        kind: h.b,
+                        kind: if bursts { nade::HE } else { h.b },
                         since: now,
                     });
                     // An explosion near by throws the view.
-                    if h.b == nade::HE {
+                    if bursts {
                         let near = self.near(at, 12.0, room);
                         self.punch.0 += 900.0 * near * if h.t % 2 == 0 { 1.0 } else { -1.0 };
                         self.punch.1 += 1_400.0 * near;
@@ -1646,7 +1657,11 @@ impl Client {
             for _ in 0..4 {
                 if !f.primed {
                     (f.q, f.w) = (f.p, f.v);
-                    f.lies_next = nade::step(&ground, &mut f.q, &mut f.w);
+                    // A launcher's round stops where it meets something:
+                    // the room bursts it there.
+                    let shell = f.kind == nade::SHELL;
+                    let (lies, met) = nade::flight(&ground, &mut f.q, &mut f.w, shell);
+                    f.lies_next = lies || (shell && met);
                     f.primed = true;
                 }
                 if f.at > room {
@@ -1666,6 +1681,15 @@ impl Client {
     /// Whether grenade `k` lies still on the ground.
     pub fn nade_lies(&self, k: usize) -> bool {
         self.flights[k.min(nade::NADES - 1)].lies
+    }
+
+    /// The way grenade `k` flies, in the page's axes (x, up, z); none
+    /// when it does not move.
+    pub fn nade_way(&self, k: usize) -> Option<[f32; 3]> {
+        let v = self.flights[k.min(nade::NADES - 1)].v;
+        let w = [v.0 as f32, v.2 as f32, v.1 as f32];
+        let l = libm::sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+        (l > 1.0).then(|| [w[0] / l, w[1] / l, w[2] / l])
     }
 
     /// Where the grenade in place `k` of the room's list is at the room's
@@ -2363,7 +2387,8 @@ impl Client {
             .at(eye, d);
         let to = [m(end.0), m(end.2), m(end.1)];
         let from = self.muzzle(room);
-        if w.magazine > 0 {
+        // (A launcher's round flies, and is drawn as it does.)
+        if w.magazine > 0 && wid != weapons::LAUNCHER {
             self.tracers.push(Tracer {
                 from,
                 to,
@@ -2382,7 +2407,7 @@ impl Client {
             self.punch.1 + 18.0 * throw + (kick.1 as f32 * 0.06),
         );
         self.flash_until = now + 45;
-        if w.magazine > 0 {
+        if w.magazine > 0 && wid != weapons::LAUNCHER {
             self.cases.rotate_right(1);
             self.cases[0] = now;
         }

@@ -1848,6 +1848,9 @@ pub fn grenade(kind: u8) -> Model {
     let mut m = Model::new();
     let steel: Rgb = [150, 154, 160];
     let dark: Rgb = [70, 72, 76];
+    if kind == arena_rules::nade::SHELL {
+        return shell();
+    }
     let top = match kind {
         0 => {
             // An egg of olive, grooved.
@@ -2001,6 +2004,42 @@ pub fn grenade(kind: u8) -> Model {
     block(&mut m, [cx + r, cy, 0.0], [0.003, 0.003, 2.0 * r], dark);
     block(&mut m, [cx, cy, -r], [2.0 * r, 0.003, 0.003], dark);
     block(&mut m, [cx, cy, r], [2.0 * r, 0.003, 0.003], dark);
+    m
+}
+
+/// A launcher's round (`nade::SHELL`), along +z, nose forward: a short
+/// fat case of brass, a band of copper, and an olive head rounding to a
+/// point of steel.
+fn shell() -> Model {
+    let mut m = Model::new();
+    let brass: Rgb = [176, 140, 70];
+    let copper: Rgb = [150, 88, 52];
+    let olive: Rgb = [84, 96, 60];
+    let steel: Rgb = [150, 154, 160];
+    let at = |z: f32, r: f32, c: Rgb| Ring {
+        at: [0.0, 0.0, z],
+        r: [r, r],
+        c,
+    };
+    loft(
+        &mut m,
+        &[
+            at(-0.05, 0.0, brass),
+            at(-0.05, 0.021, brass),
+            at(-0.046, 0.021, brass),
+            at(-0.045, 0.02, brass),
+            at(0.0, 0.02, brass),
+            at(0.0, 0.0205, copper),
+            at(0.008, 0.0205, copper),
+            at(0.008, 0.02, olive),
+            at(0.03, 0.019, olive),
+            at(0.045, 0.014, olive),
+            at(0.052, 0.008, steel),
+            at(0.056, 0.0, steel),
+        ],
+        12,
+        2,
+    );
     m
 }
 

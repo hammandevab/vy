@@ -334,6 +334,33 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             block(m, [0.0, -0.035, 0.07], [0.026, 0.04, 0.06], BLACK);
             guard(m, -0.052, 0.026, 0.03, -0.025, BLACK);
         }
+        // The grenade launcher: a short fat barrel over a drum of four
+        // rounds, a frame with a raked grip, a fore-grip under the barrel,
+        // a folding stock, a ladder sight; olive and black.
+        weapons::LAUNCHER => {
+            let olive: Rgb = [78, 90, 62];
+            // The barrel and its muzzle, the drum behind it.
+            bar(m, 0.0, 0.05, 0.1, 0.42, 0.03, BLACK);
+            bar(m, 0.0, 0.05, 0.38, 0.42, 0.034, DARK);
+            bar(m, 0.0, 0.03, 0.0, 0.11, 0.058, olive);
+            grooves(m, 0.09, 0.02, 0.01, 0.1, 0.016, 4, BLACK);
+            bar(m, 0.0, 0.03, -0.012, 0.0, 0.03, STEEL);
+            // The frame, the raked grip, the guard and trigger.
+            block(m, [0.0, 0.0, -0.06], [0.04, 0.05, 0.12], BLACK);
+            tilted(m, [0.0, -0.06, -0.06], [0.032, 0.1, 0.044], -0.3, BLACK);
+            guard(m, -0.025, 0.03, -0.02, -0.08, BLACK);
+            // The fore-grip under the barrel, and the barrel's guard.
+            block(m, [0.0, 0.016, 0.24], [0.05, 0.014, 0.18], olive);
+            tilted(m, [0.0, -0.04, 0.26], [0.03, 0.08, 0.034], 0.1, BLACK);
+            // The ladder sight and the front post.
+            block(m, [0.0, 0.098, 0.04], [0.03, 0.028, 0.02], BLACK);
+            block(m, [0.0, 0.112, 0.04], [0.024, 0.006, 0.016], olive);
+            block(m, [0.0, 0.092, 0.39], [0.006, 0.024, 0.008], BLACK);
+            // The stock, folded out: two bars and a butt.
+            bar(m, 0.022, 0.0, -0.36, -0.1, 0.008, BLACK);
+            bar(m, -0.022, 0.0, -0.36, -0.1, 0.008, BLACK);
+            block(m, [0.0, -0.02, -0.37], [0.03, 0.12, 0.02], olive);
+        }
         _ => return knife(0),
     }
     core::mem::take(m)
@@ -352,6 +379,7 @@ pub fn grip(id: u8) -> ([f32; 3], f32) {
         weapons::AUTO_RIFLE => ([0.0, -0.054, -0.06], -0.3),
         weapons::LMG => ([0.0, -0.064, -0.08], -0.3),
         weapons::HUNTER => ([0.0, -0.046, -0.05], -0.35),
+        weapons::LAUNCHER => ([0.0, -0.058, -0.056], -0.3),
         _ => ([0.0, -0.054, -0.06], 0.0),
     }
 }
@@ -365,6 +393,7 @@ pub fn fore(id: u8) -> [f32; 3] {
         weapons::SNIPER => [0.0, 0.0, 0.2],
         weapons::LMG => [0.0, 0.03, 0.26],
         weapons::HUNTER => [0.0, 0.008, 0.22],
+        weapons::LAUNCHER => [0.0, -0.062, 0.26],
         _ => [0.0, 0.016, 0.26],
     }
 }

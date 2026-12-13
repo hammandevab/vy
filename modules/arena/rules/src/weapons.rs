@@ -8,11 +8,12 @@
 //! second with the knife out and less with anything heavier. The names
 //! are plain words, not those of any real weapon.
 //!
-//! Eleven weapons: the knife; three pistols (the one every figure has, a
+//! Twelve weapons: the knife; three pistols (the one every figure has, a
 //! heavy one and a revolver); the machine pistol and the shotgun; two
 //! rifles (the carbine, hard-hitting, and the automatic rifle, more
-//! accurate and dearer); the light machine gun; and two with a scope (the
-//! hunting rifle, light and cheap, and the heavy rifle).
+//! accurate and dearer); the light machine gun; two with a scope (the
+//! hunting rifle, light and cheap, and the heavy rifle); and the grenade
+//! launcher, whose rounds burst where they land (Arena 18).
 
 use crate::geo::M;
 
@@ -155,7 +156,7 @@ pub const STORM: u8 = WEAPONS.len() as u8 + 1;
 
 /// Every weapon, by number. 0 is the knife, 1 the pistol each figure
 /// starts with.
-pub const WEAPONS: [Weapon; 11] = [
+pub const WEAPONS: [Weapon; 12] = [
     Weapon {
         name: "Kniv",
         slot: Slot::Knife,
@@ -420,6 +421,32 @@ pub const WEAPONS: [Weapon; 11] = [
         pierce: 1500,
         scope: 10,
     },
+    // Its rounds are grenades (`nade::SHELL`): `damage` and `reach` are
+    // not used, the burst is (`nade::SHELL_REACH`, `SHELL_MOST`).
+    Weapon {
+        name: "Granatkastare",
+        slot: Slot::Primary,
+        price: 3200,
+        damage: 0,
+        pellets: 1,
+        through_armour: 1000,
+        falloff: 0,
+        reach: m(4000),
+        interval: 800,
+        automatic: false,
+        magazine: 4,
+        spare: 8,
+        reload: 3400,
+        draw: 1000,
+        speed: 280,
+        spread: 260,
+        running: 1400,
+        burst: 0,
+        kick: 40,
+        reward: 300,
+        pierce: 0,
+        scope: 0,
+    },
 ];
 
 pub const KNIFE: u8 = 0;
@@ -436,6 +463,9 @@ pub const REVOLVER: u8 = 7;
 pub const AUTO_RIFLE: u8 = 8;
 pub const LMG: u8 = 9;
 pub const HUNTER: u8 = 10;
+/// Its rounds are grenades that burst where they meet something
+/// (`nade::SHELL`, Arena 18).
+pub const LAUNCHER: u8 = 11;
 /// No weapon in a slot.
 pub const NONE: u8 = 255;
 
