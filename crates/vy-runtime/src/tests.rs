@@ -7360,7 +7360,7 @@ fn shade_bytes(ao_radius: f32, ao_strength: f32, soft: i32, sharp: i32, shafts: 
 }
 
 fn grade_bytes(saturation: f32, contrast: f32, warmth: f32, vignette: f32) -> Vec<u8> {
-    [saturation, contrast, warmth, vignette]
+    [saturation, contrast, warmth, vignette, 0.5]
         .iter()
         .flat_map(|v| v.to_le_bytes())
         .collect()
@@ -7506,7 +7506,7 @@ fn spec_i_2_2_dl_shade_refuses_what_is_out_of_range() {
 
 /// SPEC-I.2.3: `dl_grade` tries the list's state, its room, then the
 /// bytes and that `0 ≤ saturation ≤ 2`, `0.5 ≤ contrast ≤ 2`,
-/// `−1 ≤ warmth ≤ 1` and `0 ≤ vignette ≤ 1`.
+/// `−1 ≤ warmth ≤ 1`, `0 ≤ vignette ≤ 1` and `0 ≤ sharpen ≤ 1`.
 #[test]
 fn spec_i_2_3_dl_grade_refuses_what_is_out_of_range() {
     let mut rt = i_runtime(Vec::new());
@@ -7528,6 +7528,11 @@ fn spec_i_2_3_dl_grade_refuses_what_is_out_of_range() {
         grade_bytes(1.0, 1.0, -1.5, 0.0),
         grade_bytes(1.0, 1.0, 0.0, 1.5),
         grade_bytes(1.0, f32::NAN, 0.0, 0.0),
+        {
+            let mut b = grade_bytes(1.0, 1.0, 0.0, 0.0);
+            b[16..20].copy_from_slice(&1.5f32.to_le_bytes());
+            b
+        },
     ]
     .iter()
     .enumerate()

@@ -123,9 +123,9 @@ pub enum Op {
     },
     /// `dl_shade` (ABI 1.6): the 20 bytes it read (SPEC-I.2.2).
     Shade([u8; 20]),
-    /// `dl_grade` (ABI 1.6): saturation, contrast, warmth and vignette
-    /// (SPEC-I.2.3).
-    Grade([f32; 4]),
+    /// `dl_grade` (ABI 1.6): saturation, contrast, warmth, vignette and
+    /// sharpen (SPEC-I.2.3).
+    Grade([f32; 5]),
     /// `dl_relief` (ABI 1.6): the image and the depth (SPEC-I.2.4).
     Relief {
         /// The image's resource id.
@@ -1014,7 +1014,11 @@ impl MockHost {
             self.refuse("dl_grade", err::E_DL_FULL);
             return err::E_DL_FULL;
         }
-        let v: [f32; 4] = core::array::from_fn(|i| {
+        if b.len() != m3::GRADE_ARG_BYTES as usize {
+            self.refuse("dl_grade", err::E_ARG);
+            return err::E_ARG;
+        }
+        let v: [f32; 5] = core::array::from_fn(|i| {
             f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
         });
         let valid = b.len() == m3::GRADE_ARG_BYTES as usize

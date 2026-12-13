@@ -2544,6 +2544,7 @@ fn spec_i_2_1_the_sdk_lays_shade_grade_and_relief_in_order() {
         contrast: 1.05,
         warmth: 0.2,
         vignette: 0.25,
+        sharpen: 0.5,
     };
     let relief = |image: u16| Relief {
         image: ResourceId(image),
@@ -2582,7 +2583,7 @@ fn spec_i_2_1_the_sdk_lays_shade_grade_and_relief_in_order() {
     assert_eq!(&args[0..4], &0.75f32.to_le_bytes());
     assert_eq!(i32::from_le_bytes(args[8..12].try_into().unwrap()), 2);
     assert_eq!(i32::from_le_bytes(args[12..16].try_into().unwrap()), 8);
-    assert_eq!(ops[at + 1], Op::Grade([1.1, 1.05, 0.2, 0.25]));
+    assert_eq!(ops[at + 1], Op::Grade([1.1, 1.05, 0.2, 0.25, 0.5]));
     assert_eq!(
         ops[at + 2],
         Op::Relief {

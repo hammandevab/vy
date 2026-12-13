@@ -565,8 +565,8 @@ pub mod m3 {
     pub const SHADE_ARG_BYTES: u32 = 20;
     /// What `dl_shade` reads at `ptr`, little-endian (SPEC-I.2.2).
     pub const SHADE_ARG_FIELDS: &str = "ao_radius, ao_strength: f32; soft, sharp: i32; shafts: f32";
-    /// Bytes `dl_grade` reads: the four `f32` of `GRADE` (SPEC-I.2.3).
-    pub const GRADE_ARG_BYTES: u32 = 16;
+    /// Bytes `dl_grade` reads: the five `f32` of `GRADE` (SPEC-I.2.3).
+    pub const GRADE_ARG_BYTES: u32 = 20;
     /// Bytes `dl_relief` reads: `image: i32`, `depth: f32` (SPEC-I.2.4).
     pub const RELIEF_ARG_BYTES: u32 = 8;
     /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
@@ -582,9 +582,10 @@ pub mod m3 {
     pub const MAX_SHARP: i32 = 16;
     /// Largest `shafts` of a `SHADE` (SPEC-I.2.2).
     pub const MAX_SHAFTS: f32 = 4.0;
-    /// `saturation`, `contrast`, `warmth` and `vignette` of a `GRADE`:
-    /// least and largest of each (SPEC-I.2.3).
-    pub const GRADE_RANGES: [(f32, f32); 4] = [(0.0, 2.0), (0.5, 2.0), (-1.0, 1.0), (0.0, 1.0)];
+    /// `saturation`, `contrast`, `warmth`, `vignette` and `sharpen` of a
+    /// `GRADE`: least and largest of each (SPEC-I.2.3).
+    pub const GRADE_RANGES: [(f32, f32); 5] =
+        [(0.0, 2.0), (0.5, 2.0), (-1.0, 1.0), (0.0, 1.0), (0.0, 1.0)];
     /// Least and largest `depth` of a `RELIEF`, in the world's units
     /// (SPEC-I.2.4).
     pub const RELIEF_DEPTH: (f32, f32) = (1.0 / 1_048_576.0, 1.0);
@@ -889,7 +890,7 @@ pub mod op {
     /// ao_strength: f32; soft, sharp: u8; shafts: f32 (SPEC-I.2.5).
     pub const SHADE: u8 = 0x0F;
     /// How the picture is finished, since ABI 1.6: saturation, contrast,
-    /// warmth, vignette: f32 (SPEC-I.2.5).
+    /// warmth, vignette, sharpen: f32 (SPEC-I.2.5).
     pub const GRADE: u8 = 0x10;
     /// An image's height in its alpha, since ABI 1.6: image: u16;
     /// depth: f32 (SPEC-I.2.5).
@@ -1018,8 +1019,8 @@ pub mod op {
         Desc {
             code: GRADE,
             name: "GRADE",
-            fields: "saturation, contrast, warmth, vignette: f32",
-            bytes: "17",
+            fields: "saturation, contrast, warmth, vignette, sharpen: f32",
+            bytes: "21",
         },
         Desc {
             code: RELIEF,
@@ -2579,7 +2580,7 @@ mod tests {
             op::ADDED_1_6.map(|o| (o.code, o.name, o.bytes)),
             [
                 (0x0F, "SHADE", "15"),
-                (0x10, "GRADE", "17"),
+                (0x10, "GRADE", "21"),
                 (0x11, "RELIEF", "7")
             ]
         );
@@ -2592,7 +2593,7 @@ mod tests {
 
     /// SPEC-I.2.2 to SPEC-I.2.5: `dl_shade`, `dl_grade` and `dl_relief`
     /// are imports 46 to 48 with the signatures of the table; what they
-    /// read is 20, 16 and 8 bytes, the opcodes' fields after the opcode
+    /// read is 20, 20 and 8 bytes, the opcodes' fields after the opcode
     /// (with `soft`, `sharp` and `image` as `i32`), and the limits are the
     /// appendix's.
     #[test]
@@ -2615,18 +2616,18 @@ mod tests {
                 m3::GRADE_ARG_BYTES,
                 m3::RELIEF_ARG_BYTES
             ),
-            (20, 16, 8)
+            (20, 20, 8)
         );
         // The opcode is one byte; `soft` and `sharp` three bytes fewer each
         // than the call's `i32`s, and `image` two.
         assert_eq!(1 + m3::SHADE_ARG_BYTES - 3 - 3, 15);
-        assert_eq!(1 + m3::GRADE_ARG_BYTES, 17);
+        assert_eq!(1 + m3::GRADE_ARG_BYTES, 21);
         assert_eq!(1 + m3::RELIEF_ARG_BYTES - 2, 7);
         assert_eq!(m3::AO_RADIUS, (1.0 / 1_048_576.0, 16.0));
         assert_eq!((m3::MAX_SOFT, m3::MAX_SHARP, m3::MAX_SHAFTS), (4, 16, 4.0));
         assert_eq!(
             m3::GRADE_RANGES,
-            [(0.0, 2.0), (0.5, 2.0), (-1.0, 1.0), (0.0, 1.0)]
+            [(0.0, 2.0), (0.5, 2.0), (-1.0, 1.0), (0.0, 1.0), (0.0, 1.0)]
         );
         assert_eq!(m3::RELIEF_DEPTH, (1.0 / 1_048_576.0, 1.0));
         assert_eq!(m3::MAX_RELIEFS, 64);

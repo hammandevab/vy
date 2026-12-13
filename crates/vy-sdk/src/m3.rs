@@ -478,12 +478,20 @@ pub struct Grade {
     pub warmth: f32,
     /// 0–1: how much darker the corners are.
     pub vignette: f32,
+    /// 0–1: how much crisper edges are.
+    pub sharpen: f32,
 }
 
 impl Grade {
     fn bytes(&self) -> [u8; m3::GRADE_ARG_BYTES as usize] {
         let mut out = [0u8; m3::GRADE_ARG_BYTES as usize];
-        let v = [self.saturation, self.contrast, self.warmth, self.vignette];
+        let v = [
+            self.saturation,
+            self.contrast,
+            self.warmth,
+            self.vignette,
+            self.sharpen,
+        ];
         for (d, v) in out.chunks_exact_mut(4).zip(v) {
             d.copy_from_slice(&v.to_le_bytes());
         }

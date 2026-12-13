@@ -1040,7 +1040,7 @@ pub fn abi_1_6_listing() -> String {
             "SPEC-I.2.2",
         ),
         (
-            "`saturation`, `contrast`, `warmth`, `vignette`",
+            "`saturation`, `contrast`, `warmth`, `vignette`, `sharpen`",
             m3::GRADE_RANGES.map(range).join(", "),
             "SPEC-I.2.3",
         ),
@@ -1386,7 +1386,7 @@ mod tests {
             "| 47 | `dl_grade(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, bildens färg (SPEC-I.2.3) |",
             "| 48 | `dl_relief(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, relief i en bild (SPEC-I.2.4) |",
             "| 0x0F | `SHADE` | ao_radius, ao_strength: f32; soft, sharp: u8; shafts: f32 | 15 |",
-            "| 0x10 | `GRADE` | saturation, contrast, warmth, vignette: f32 | 17 |",
+            "| 0x10 | `GRADE` | saturation, contrast, warmth, vignette, sharpen: f32 | 21 |",
             "| 0x11 | `RELIEF` | image: u16; depth: f32 | 7 |",
             "| `RELIEF` i en lista | högst 64, en för varje bild | SPEC-I.2.1 |",
         ] {

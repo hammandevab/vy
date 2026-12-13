@@ -442,15 +442,23 @@ pub struct Grade {
     pub warmth: f32,
     /// 0–1: how much darker the corners are.
     pub vignette: f32,
+    /// 0–1: how much crisper the edges are.
+    pub sharpen: f32,
 }
 
 impl Grade {
     /// True when the values are as SPEC-I.2.3 requires.
     pub fn values_valid(&self) -> bool {
-        [self.saturation, self.contrast, self.warmth, self.vignette]
-            .iter()
-            .zip(vy_abi::m3::GRADE_RANGES)
-            .all(|(v, (least, most))| (least..=most).contains(v))
+        [
+            self.saturation,
+            self.contrast,
+            self.warmth,
+            self.vignette,
+            self.sharpen,
+        ]
+        .iter()
+        .zip(vy_abi::m3::GRADE_RANGES)
+        .all(|(v, (least, most))| (least..=most).contains(v))
     }
 }
 
@@ -476,7 +484,7 @@ impl Relief {
 /// Bytes of a `SHADE` op on the wire (SPEC-I.2.5).
 pub const SHADE_BYTES: usize = 15;
 /// Bytes of a `GRADE` op on the wire (SPEC-I.2.5).
-pub const GRADE_BYTES: usize = 17;
+pub const GRADE_BYTES: usize = 21;
 /// Bytes of a `RELIEF` op on the wire (SPEC-I.2.5).
 pub const RELIEF_BYTES: usize = 7;
 
@@ -783,6 +791,7 @@ impl DisplayList {
             grade.contrast,
             grade.warmth,
             grade.vignette,
+            grade.sharpen,
         ] {
             self.f(v);
         }
@@ -1248,6 +1257,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 contrast: c.f32()?,
                 warmth: c.f32()?,
                 vignette: c.f32()?,
+                sharpen: c.f32()?,
             })),
             op::RELIEF => out.push(Op::Relief(Relief {
                 image: c.u16()?,
@@ -2101,6 +2111,7 @@ mod tests {
             contrast: 1.05,
             warmth: 0.2,
             vignette: 0.25,
+            sharpen: 0.5,
         }
     }
 
@@ -2130,7 +2141,7 @@ mod tests {
         dl.end().unwrap();
         let b = dl.bytes();
         assert_eq!(b.len() - at, SHADE_BYTES + GRADE_BYTES + RELIEF_BYTES + 1);
-        assert_eq!((SHADE_BYTES, GRADE_BYTES, RELIEF_BYTES), (15, 17, 7));
+        assert_eq!((SHADE_BYTES, GRADE_BYTES, RELIEF_BYTES), (15, 21, 7));
         assert_eq!(b[at], 0x0F);
         assert_eq!(&b[at + 1..at + 5], &0.75f32.to_le_bytes());
         assert_eq!(&b[at + 5..at + 9], &0.6f32.to_le_bytes());
@@ -2140,7 +2151,8 @@ mod tests {
         assert_eq!(b[g], 0x10);
         assert_eq!(&b[g + 1..g + 5], &1.1f32.to_le_bytes());
         assert_eq!(&b[g + 13..g + 17], &0.25f32.to_le_bytes());
-        let r = g + 17;
+        assert_eq!(&b[g + 17..g + 21], &0.5f32.to_le_bytes());
+        let r = g + 21;
         assert_eq!(b[r], 0x11);
         assert_eq!(&b[r + 1..r + 3], &4u16.to_le_bytes());
         assert_eq!(&b[r + 3..r + 7], &0.02f32.to_le_bytes());
@@ -2193,7 +2205,7 @@ mod tests {
         }
         .values_valid());
         assert!(grade().values_valid());
-        let broken: [fn(&mut Grade); 9] = [
+        let broken: [fn(&mut Grade); 11] = [
             |g| g.saturation = -0.1,
             |g| g.saturation = 2.1,
             |g| g.contrast = 0.4,
@@ -2203,6 +2215,8 @@ mod tests {
             |g| g.vignette = -0.1,
             |g| g.vignette = 1.1,
             |g| g.contrast = f32::NAN,
+            |g| g.sharpen = -0.1,
+            |g| g.sharpen = 1.1,
         ];
         for (i, b) in broken.iter().enumerate() {
             let mut gr = grade();
