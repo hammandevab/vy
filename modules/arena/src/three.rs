@@ -546,6 +546,8 @@ fn other_parts() -> impl Iterator<Item = Job> {
     (0..figures::AGENTS * part::PARTS)
         .map(|k| Job::Part(k / part::PARTS, k % part::PARTS))
         .filter(|j| !first_parts().any(|f| f == *j))
+        .filter(|&j| j != Job::Part(0, part::HEAD_BARE))
+        .filter(|&j| j != Job::Part(figures::TO_A_SIDE, part::HEAD_BARE))
         .filter(|j| match *j {
             Job::Part(a, p) if p == part::HEAD_BARE => {
                 figures::shape_of(a, part::HEAD_BARE) != figures::shape_of(a, part::HEAD)
@@ -561,14 +563,18 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         .into_iter()
         .chain(first_parts())
         .chain((0..FIRST_ARMS).map(Job::Arm));
-    let later = [Job::Cloud]
-        .into_iter()
-        .chain((FIRST_ARMS..weapons::WEAPONS.len() as u8).map(Job::Arm))
-        .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
-        .chain([Job::Butterfly(false), Job::Butterfly(true)])
-        .chain((0..nade::KINDS as u8).map(Job::Nade))
-        .chain(other_parts())
-        .chain([Job::Vest, Job::Wall, Job::Flame, Job::Scorch]);
+    let later = [
+        Job::Cloud,
+        Job::Part(0, part::HEAD_BARE),
+        Job::Part(figures::TO_A_SIDE, part::HEAD_BARE),
+    ]
+    .into_iter()
+    .chain((FIRST_ARMS..weapons::WEAPONS.len() as u8).map(Job::Arm))
+    .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
+    .chain([Job::Butterfly(false), Job::Butterfly(true)])
+    .chain((0..nade::KINDS as u8).map(Job::Nade))
+    .chain(other_parts())
+    .chain([Job::Vest, Job::Wall, Job::Flame, Job::Scorch]);
     let own = |k: usize| {
         [
             Job::Floor(k),
@@ -909,6 +915,19 @@ impl Three {
         else {
             return Ok(None);
         };
+        // An agent's part is read from the figures' file straight into
+        // what is uploaded (`figures::figure_bytes`).
+        if let Job::Part(a, p) = job {
+            let bytes = figures::figure_bytes(a, p);
+            let up = if bytes.len() <= 8 {
+                Up::Empty
+            } else {
+                Up::Is(m3::upload(&bytes)?)
+            };
+            *self.slot(job) = up;
+            self.built += 1;
+            return Ok(Some(up));
+        }
         let model: Model = match job {
             Job::Floor(k) => {
                 // A large map's floor in larger squares: fewer of them to
@@ -1836,8 +1855,9 @@ impl Three {
             m.casts = false;
             put(f, id, &m)?;
         }
-        // Smoke. Each cloud is one ball the size the room's rule has it,
-        // so that it hides from the player what it hides from everyone
+        // Smoke. Each cloud is a heap that holds the ball the room's rule
+        // has it, and is no larger than it where figures stand, so that
+        // it hides from the player what it hides from everyone
         // (`State::smoked`), whatever else is in the view. From inside a
         // cloud one sees the scene's own fog instead (`Air::smoke`), and
         // with the air all smoke there are none here.
@@ -2044,7 +2064,13 @@ impl Three {
             }
             // One that is not in the window at all costs its mesh; the
             // others are counted.
-            let [across, upward] = spans(&v.eye, [mid[0], mid[1] + 0.12 * r, mid[2]], r);
+            // (As large as the heap reaches, which is more than the
+            // ball did on its top: granskning 0085, fynd 4.)
+            let [across, upward] = spans(
+                &v.eye,
+                [mid[0], mid[1] + 0.12 * r, mid[2]],
+                r * models::HEAP_MOST,
+            );
             // (Drawn sparely, one in the window is not counted either: it
             // is not drawn, and the air is thick instead.)
             let cost = if across == 0.0 || upward == 0.0 {
@@ -2171,8 +2197,20 @@ impl Three {
         let model =
             |a: usize, p: usize| self.parts[a][p].id().or_else(|| self.parts[first][p].id());
         let mut draw = |p: usize, m: &M34| -> Result<(), VyError> {
+            // Under a helmet: the agent's own head without what it wears
+            // on it, or its head when that is the same shape (one who
+            // wears nothing on it), and only then the first's (granskning
+            // 0085, fynd 3).
             let shown = if p == part::HEAD && helmet {
-                model(agent, part::HEAD_BARE).or_else(|| model(agent, part::HEAD))
+                self.parts[agent][part::HEAD_BARE]
+                    .id()
+                    .or_else(|| {
+                        let same = figures::shape_of(agent, part::HEAD_BARE)
+                            == figures::shape_of(agent, part::HEAD);
+                        same.then(|| self.parts[agent][part::HEAD].id()).flatten()
+                    })
+                    .or_else(|| model(first, part::HEAD_BARE))
+                    .or_else(|| model(agent, part::HEAD))
             } else {
                 model(agent, p)
             };
@@ -2412,23 +2450,17 @@ impl Three {
 }
 
 /// Which agent (`figures`) figure `i` of the world is: of its side, the
-/// one that comes of how many of its side are before it in the world.
-/// Where everyone is on their own, everyone else is of the other side,
-/// and the player of the blue.
+/// one its place in the world's list says, so that it keeps its clothes
+/// when others come and go, and every page sees the same (granskning
+/// 0085, fynd 5). Where everyone is on their own, everyone else is of the
+/// other side, and the player of the blue.
 fn agent(c: &Client, i: usize) -> usize {
-    let alone = c.world.setup.mode == mode::LAST;
-    let side = |j: usize| {
-        if alone {
-            usize::from(j != usize::from(c.you))
-        } else {
-            usize::from(c.world.fig[j].team().min(1))
-        }
+    let side = if c.world.setup.mode == mode::LAST {
+        usize::from(i != usize::from(c.you))
+    } else {
+        usize::from(c.world.fig[i.min(SLOTS - 1)].team().min(1))
     };
-    let s = side(i.min(SLOTS - 1));
-    let before = (0..i.min(SLOTS))
-        .filter(|&j| c.world.fig[j].present && side(j) == s)
-        .count();
-    figures::agent_of(s, before)
+    figures::agent_of(side, i)
 }
 
 /// How near the eye the scene is drawn from, and how far.

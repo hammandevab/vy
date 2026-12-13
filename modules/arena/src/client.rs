@@ -1702,8 +1702,10 @@ impl Client {
                     + (eye[1] - mid[1]) * (eye[1] - mid[1])
                     + (eye[2] - mid[2]) * (eye[2] - mid[2]),
             );
-            let grown = ((room - c.t0) as f32 / 500.0).min(1.0)
-                * ((c.until - room) as f32 / 1_500.0).min(1.0);
+            // As the heap rolls out (`three::smoke_in_view`, granskning
+            // 0085, fynd 7): quickly at first.
+            let rise = 1.0 - ((room - c.t0) as f32 / 700.0).min(1.0);
+            let grown = (1.0 - rise * rise * rise) * ((c.until - room) as f32 / 1_500.0).min(1.0);
             // None a little outside the cloud's puffs, all of it where
             // the puffs are no longer drawn (`three::thrown`): there is
             // no way in on which the world is seen through the cloud.

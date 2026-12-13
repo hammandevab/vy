@@ -2132,11 +2132,37 @@ pub fn cloud_reach(dir: V3) -> f32 {
     libm::sqrtf(libm::sqrtf(libm::sqrtf(sum)))
 }
 
-/// A cloud of smoke's heap, the size of a unit: [`LUMPS`] heaped about
-/// the middle, every corner where [`cloud_reach`] says, lighter on top
-/// where the sky falls on it. It holds the ball of radius 0.86 about
-/// the middle, and so most of the ball the room's rule hides behind
-/// (`nade::CLOUD_R`), drawn as the old cloud was, a little flattened.
+/// How far a cloud's heap reaches at most, in its unit: the lumps on its
+/// top (`heap_reach`). The page asks whether a heap is in the window
+/// with a ball of this size (granskning 0085, fynd 4).
+pub const HEAP_MOST: f32 = 1.25;
+
+/// How far the heap reaches along `dir`, in its unit as the page draws
+/// it (`three::heap`: 0.12 of the cloud's size up and flattened to 0.82):
+/// the ball the old cloud was, or the lumps where they reach further; but
+/// where a figure stands, up to as high as a figure on a roof's eye, no
+/// further than the room's ball of smoke (`nade::CLOUD_R` about the
+/// cloud's middle), so that one outside the rule's smoke is outside the
+/// heap too and sees out (granskning 0085, fynd 2). Only the top is
+/// lumpy; its puffs of glass give the rest its shape.
+pub fn heap_reach(dir: V3) -> f32 {
+    let lumps = cloud_reach(dir).max(1.0);
+    if dir[1] > 0.45 {
+        return lumps.min(HEAP_MOST);
+    }
+    // Where the line along `dir` leaves the rule's ball: |(t x, 0.12 +
+    // 0.82 t y, t z)| = 1.
+    let a = dir[0] * dir[0] + 0.6724 * dir[1] * dir[1] + dir[2] * dir[2];
+    let b = 2.0 * 0.12 * 0.82 * dir[1];
+    let c = 0.0144 - 1.0;
+    let rule = (-b + libm::sqrtf(b * b - 4.0 * a * c)) / (2.0 * a);
+    lumps.min(rule.max(1.0))
+}
+
+/// A cloud of smoke's heap, the size of a unit: as far out as
+/// [`heap_reach`] says along every way from the middle, lighter on top
+/// where the sky falls on it. It holds the ball the old cloud was, and
+/// where figures stand it is no larger than the room's ball of smoke.
 pub fn cloud() -> Model {
     let mut m = Model::new();
     let (around, up) = (24usize, 12usize);
@@ -2146,7 +2172,7 @@ pub fn cloud() -> Model {
         for i in 0..=around {
             let b = i as f32 / around as f32 * TAU;
             let dir = [sin(a) * cos(b), cos(a), sin(a) * sin(b)];
-            pts.push(scale(dir, cloud_reach(dir)));
+            pts.push(scale(dir, heap_reach(dir)));
         }
     }
     let w = around + 1;
