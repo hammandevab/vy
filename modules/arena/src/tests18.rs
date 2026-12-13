@@ -177,3 +177,283 @@ fn a_part_is_uploaded_as_it_is_built() {
         }
     }
 }
+
+// ---- the town (Staden) and its props --------------------------------------
+
+/// A triangle in the page's frame.
+type Tri = [[f32; 3]; 3];
+
+/// Where `o` sees the sun along `d` through `t`: the ray from it crosses
+/// the triangle a little beyond it (Möller and Trumbore).
+fn crosses(o: [f32; 3], d: [f32; 3], t: &Tri) -> bool {
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (e1, e2) = (sub(t[1], t[0]), sub(t[2], t[0]));
+    let p = cross(d, e2);
+    let det = dot(e1, p);
+    if det.abs() < 1e-9 {
+        return false;
+    }
+    let s = sub(o, t[0]);
+    let u = dot(s, p) / det;
+    let q = cross(s, e1);
+    let v = dot(d, q) / det;
+    (0.0..=1.0).contains(&u) && v >= 0.0 && u + v <= 1.0 && dot(e2, q) / det > 0.01
+}
+
+/// The faces of a map's looks that look towards the sun cast shadows,
+/// and those that look away do not (`models::solids_by`): the client
+/// charges a mesh that casts each triangle's box in the shadow map, and
+/// the town's are many (Arena 18). What the faces towards the sun shade
+/// is all that the solids shade: on every map, nowhere on the floor or a
+/// metre over it is in the shadow of a face looking away and of none
+/// looking towards the sun, at the edge of the floor too, where the
+/// faces looking out are not drawn.
+#[test]
+fn the_faces_towards_the_sun_cast_every_shadow() {
+    use crate::models::{Grid, Lay};
+    use arena_rules::maps::{look, MAPS};
+    for map in MAPS.iter() {
+        let sun = crate::three::sun_of(map.theme);
+        let l = libm::sqrtf(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+        let sun = [sun[0] / l, sun[1] / l, sun[2] / l];
+        let grid = Grid::of(map.solids, map.props);
+        // The triangles, in squares of a metre and a half of the plane
+        // across the sun that they are seen in from it.
+        let across = |p: [f32; 3]| -> (i32, i32) {
+            let (a, b) = (
+                [sun[2], 0.0, -sun[0]],
+                [
+                    -sun[0] * sun[1],
+                    sun[0] * sun[0] + sun[2] * sun[2],
+                    -sun[2] * sun[1],
+                ],
+            );
+            let d = |v: [f32; 3]| p[0] * v[0] + p[1] * v[1] + p[2] * v[2];
+            (
+                libm::floorf(d(a) / 1.5) as i32,
+                libm::floorf(d(b) / 1.5) as i32,
+            )
+        };
+        let mut squares: std::collections::HashMap<(i32, i32), Vec<(Tri, bool)>> =
+            std::collections::HashMap::new();
+        for l in 0..look::LOOKS as u8 {
+            let w = models::look_weights(map.solids, map.props, &grid, l);
+            let lay = if l == look::CRATE {
+                Lay::Each
+            } else {
+                Lay::World { tile: 2.0 }
+            };
+            for p in 0..models::LOOK_PARTS as u8 {
+                let ms = models::solids_by(
+                    map.solids, map.props, &grid, &w, l, p, lay, map.hx, map.hy, sun,
+                );
+                for (k, m) in ms.iter().enumerate() {
+                    for t in m.indices.chunks(3) {
+                        let tri: Tri = core::array::from_fn(|c| m.positions[usize::from(t[c])]);
+                        let sq: Vec<(i32, i32)> = tri.iter().map(|&c| across(c)).collect();
+                        let (x0, x1) = (
+                            sq.iter().map(|s| s.0).min().unwrap(),
+                            sq.iter().map(|s| s.0).max().unwrap(),
+                        );
+                        let (y0, y1) = (
+                            sq.iter().map(|s| s.1).min().unwrap(),
+                            sq.iter().map(|s| s.1).max().unwrap(),
+                        );
+                        for x in x0..=x1 {
+                            for y in y0..=y1 {
+                                squares.entry((x, y)).or_default().push((tri, k == 0));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let (hx, hy) = (models::metres(map.hx), models::metres(map.hy));
+        let (mut odd, mut shaded) = (Vec::new(), 0);
+        for gx in 0..(hx / 0.75) as i32 {
+            for gz in 0..(hy / 0.75) as i32 {
+                // (Off the round numbers the maps are laid on, so that no
+                // ray only grazes an edge.)
+                for up in [0.0213, 1.0137] {
+                    let o = [
+                        -hx + gx as f32 * 1.5 + 0.4371,
+                        up,
+                        -hy + gz as f32 * 1.5 + 0.3913,
+                    ];
+                    let Some(near) = squares.get(&across(o)) else {
+                        continue;
+                    };
+                    let towards = near.iter().any(|(t, cast)| *cast && crosses(o, sun, t));
+                    shaded += usize::from(towards);
+                    if !towards && near.iter().any(|(t, cast)| !cast && crosses(o, sun, t)) {
+                        odd.push(o);
+                    }
+                }
+            }
+        }
+        // (And there are shadows: the walls and the houses cast them.)
+        assert!(shaded > 100, "{}: {shaded}", map.name);
+        assert!(
+            odd.is_empty(),
+            "{}: lit through at {:?}",
+            map.name,
+            &odd[..odd.len().min(4)]
+        );
+    }
+}
+
+/// Every shape of a prop is a model: corners and triangles, its normals
+/// a unit long, and within the box it is drawn about (`props::places`):
+/// a tree a metre and a quarter from its trunk and five and a half high,
+/// the vehicles within a few centimetres more than their solids, a
+/// planter and a piece of hedge within theirs.
+#[test]
+fn every_prop_s_shape_is_a_model_within_its_box() {
+    use crate::props::{prop_bytes, shape, SHAPES};
+    for k in 0..SHAPES {
+        let b = prop_bytes(k);
+        let nv = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
+        let ni = u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize;
+        assert!(
+            nv > 100 && ni > 300 && ni.is_multiple_of(3),
+            "shape {k}: {nv} corners"
+        );
+        assert_eq!(b.len(), 8 + 36 * nv + 2 * ni);
+        let f = |at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let (half_x, high, half_z) = match k {
+            shape::TREE_A | shape::TREE_B => (1.3, 5.5, 1.3),
+            shape::CAR_PAINT | shape::CAR_REST => (2.15, 1.5, 1.0),
+            shape::BUS_PAINT | shape::BUS_REST => (6.1, 3.1, 1.4),
+            shape::VAN_PAINT | shape::VAN_REST => (2.85, 2.65, 1.1),
+            shape::PLANTER => (0.82, 1.2, 0.82),
+            _ => (0.8, 1.1, 0.5),
+        };
+        for i in 0..nv {
+            let at = 8 + 36 * i;
+            let (x, y, z) = (f(at), f(at + 4), f(at + 8));
+            assert!(
+                x.abs() <= half_x && (-0.05..=high).contains(&y) && z.abs() <= half_z,
+                "shape {k}: corner {i} at {x} {y} {z}"
+            );
+            let n = [f(at + 12), f(at + 16), f(at + 20)];
+            assert!(
+                n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 0.5,
+                "shape {k}: {n:?}"
+            );
+        }
+        for t in b[8 + 36 * nv..].chunks_exact(2) {
+            assert!(usize::from(u16::from_le_bytes([t[0], t[1]])) < nv);
+        }
+    }
+}
+
+/// A prop is drawn over the box of its solids: each piece of it (one, or
+/// a hedge's pieces end to end) stands on the ground of its solids with
+/// its middle over theirs, along the way they are long; and the boxes
+/// of its solids are drawn by none of the map's looks.
+#[test]
+fn a_prop_is_drawn_in_place_of_its_solids() {
+    use crate::models::{Grid, Lay};
+    use arena_rules::maps::{look, prop, MAPS};
+    let map = MAPS.iter().find(|m| m.name == "Staden").unwrap();
+    let mut at = Vec::new();
+    for p in map.props {
+        let first = usize::from(p.first);
+        let of = &map.solids[first..first + usize::from(p.solids)];
+        let m = models::metres;
+        let (x0, x1) = (
+            m(of.iter().map(|s| s.x0).min().unwrap()),
+            m(of.iter().map(|s| s.x1).max().unwrap()),
+        );
+        let (y0, y1) = (
+            m(of.iter().map(|s| s.y0).min().unwrap()),
+            m(of.iter().map(|s| s.y1).max().unwrap()),
+        );
+        let z0 = m(of.iter().map(|s| s.z0).min().unwrap());
+        crate::props::places(map, p, &mut at);
+        assert!(!at.is_empty());
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for mx in &at {
+            // The foot on the ground, up as up.
+            assert!((mx[7] - z0).abs() < 1e-4 && mx[5] > 0.0, "{p:?}");
+            let (cx, cz) = (mx[3], mx[11]);
+            assert!((x0..=x1).contains(&cx) && (y0..=y1).contains(&cz), "{p:?}");
+            // Along x the shape's x is the rules' x; along y their y.
+            let along = if p.along_x { mx[0] } else { mx[8] };
+            assert!(along > 0.0, "{p:?}: {mx:?}");
+            let c = if p.along_x || p.kind != prop::HEDGE {
+                cx
+            } else {
+                cz
+            };
+            lo = lo.min(c);
+            hi = hi.max(c);
+        }
+        if p.kind == prop::HEDGE {
+            let long = (x1 - x0).max(y1 - y0);
+            assert!(
+                at.len() as f32 >= long / 1.25 - 1.0,
+                "{p:?}: {} pieces",
+                at.len()
+            );
+        } else {
+            assert_eq!(at.len(), 1);
+            assert!(
+                ((x0 + x1) / 2.0 - at[0][3]).abs() < 1e-3
+                    && ((y0 + y1) / 2.0 - at[0][11]).abs() < 1e-3
+            );
+        }
+        assert!(hi >= lo);
+    }
+    // No look draws a box where a prop's solids are: the leaves are all
+    // props', and a car's body no look's.
+    let grid = Grid::of(map.solids, map.props);
+    for l in 0..look::LOOKS as u8 {
+        let w = models::look_weights(map.solids, map.props, &grid, l);
+        let lay = Lay::World { tile: 2.0 };
+        for part in 0..models::LOOK_PARTS as u8 {
+            for mo in models::solids_by(
+                map.solids,
+                map.props,
+                &grid,
+                &w,
+                l,
+                part,
+                lay,
+                map.hx,
+                map.hy,
+                [0.0, 1.0, 0.0],
+            ) {
+                if l == look::LEAVES {
+                    assert_eq!(mo.triangles(), 0);
+                }
+                for q in mo.indices.chunks(3) {
+                    let c = |i: u16| mo.positions[usize::from(i)];
+                    let mid = [
+                        (c(q[0])[0] + c(q[1])[0] + c(q[2])[0]) / 3.0,
+                        (c(q[0])[1] + c(q[1])[1] + c(q[2])[1]) / 3.0,
+                        (c(q[0])[2] + c(q[1])[2] + c(q[2])[2]) / 3.0,
+                    ];
+                    for p in map.props.iter().filter(|p| p.kind == prop::CAR) {
+                        let body = &map.solids[usize::from(p.first)];
+                        let inside = mid[0] > models::metres(body.x0) + 0.01
+                            && mid[0] < models::metres(body.x1) - 0.01
+                            && mid[2] > models::metres(body.y0) + 0.01
+                            && mid[2] < models::metres(body.y1) - 0.01
+                            && mid[1] > models::metres(body.z0) + 0.01
+                            && mid[1] < models::metres(body.z1) - 0.01;
+                        assert!(!inside, "look {l} draws within a car at {mid:?}");
+                    }
+                }
+            }
+        }
+    }
+}

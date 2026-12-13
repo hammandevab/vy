@@ -59,6 +59,7 @@ mod math;
 mod menu;
 mod models;
 mod music;
+mod props;
 mod rig;
 mod shop;
 mod sound;

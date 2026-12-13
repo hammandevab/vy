@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Arena's props: the trees, the cars, the bus, the van, the planters and
+the hedges of Staden (Arena 18), sculpted.
+
+    python3 modules/arena/res/make_props.py
+
+writes modules/arena/res/ting.vyp.
+
+Each is a distance field (figsdf.py) turned into a fine surface, thinned
+where it is flat and put on the field again with its normals, as the
+figures are (make_figures.py). Each corner is coloured here, its colour
+darkened by how much a hollow about it shuts out the sky: a prop is
+drawn as it is, but for the paint of a car, the bus and the van, which
+is a shape of its own, pale, that the page tints as the look of the
+vehicle's solids (`maps::Prop::tint`).
+
+Lengths are metres in the prop's own frame: y up from the ground it
+stands on, x along it (the rules' x for one along x), z across it (the
+rules' y), its middle over x = z = 0. The rules' solids of a prop
+(`staden.rs`) are what the figures stand on and are stopped by; the
+shape is drawn about the box they fill, within a few centimetres of it
+where a figure touches (the body of a car, the trunk of a tree), and
+out past it where nothing does (a crown's twigs, a hedge's leaves).
+
+The file (little-endian):
+
+    b'VYP1', u8 shapes
+    for each shape: f32 half (metres), u16 corners, u16 triangles,
+        then each corner: i16 x, y, z (times half / 32767), i8 x 2 its
+        normal on an octahedron, u8 r, g, b;
+        then u16 x 3 for each triangle.
+"""
+import math
+import struct
+from multiprocessing import Pool
+from pathlib import Path
+
+import numpy as np
+
+from figsdf import (F, Field, box, capsule, cone, cylinder, ellipsoid, fbm, finish, mesh,
+                    noise, plane, project, reduce, rot, smax, smin, sphere)
+
+OUT = Path(__file__).resolve().parent / 'ting.vyp'
+# The thinning stops where a corner would leave the field by more than
+# this many cells (make_figures.py's TOL): a prop is seen from further
+# off than a figure in the hand, and every triangle of it is charged
+# each frame it is drawn (SPEC-9.3.4), so more than a figure's.
+TOL = 3.0
+
+# ---- stuffs --------------------------------------------------------------------------
+
+PAINT, GLASS, TYRE, RIM, TRIM, LAMP, TAIL, PLATE, UNDER, BARK, LEAF, LEAF2, STONE, SOIL, ROOF_W, SIGN, CHROME = range(17)
+
+COLOURS = {
+    PAINT: (228, 228, 228),
+    GLASS: (38, 48, 58),
+    TYRE: (30, 30, 32),
+    RIM: (150, 152, 156),
+    TRIM: (44, 45, 48),
+    LAMP: (236, 232, 214),
+    TAIL: (170, 30, 26),
+    PLATE: (224, 222, 210),
+    UNDER: (36, 36, 38),
+    BARK: (82, 66, 52),
+    LEAF: (62, 98, 40),
+    LEAF2: (96, 124, 52),
+    STONE: (168, 164, 156),
+    SOIL: (64, 50, 38),
+    ROOF_W: (214, 214, 208),
+    SIGN: (40, 40, 44),
+    CHROME: (180, 182, 186),
+}
+
+
+def along(p, a, b):
+    """Where `p` is between `a` and `b` on x, 0 to 1."""
+    return np.clip((p[:, 0] - a) / (b - a), 0.0, 1.0)
+
+
+# ---- the trees -----------------------------------------------------------------------
+
+def tree(seed):
+    """A street tree: a trunk with a flare at its foot, three or four
+    boughs into a crown of lumps of leaves, no wider than a metre and a
+    tenth from the trunk and from two and a half metres to five and a
+    quarter (the rules' crown is a metre each way, 2.5 to 5.2 m up)."""
+    rng = np.random.default_rng(seed)
+    lean = (rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05))
+    lumps = [((0.0, 3.5, 0.0), 0.85)]
+    for k in range(9):
+        a = k / 9 * math.tau + rng.uniform(-0.25, 0.25)
+        out = rng.uniform(0.5, 0.62)
+        up = rng.uniform(2.85, 4.2)
+        lumps.append(((out * math.cos(a), up, out * math.sin(a)), rng.uniform(0.46, 0.6)))
+    lumps.append(((rng.uniform(-0.1, 0.1), 4.6, rng.uniform(-0.1, 0.1)), 0.55))
+    boughs = []
+    for k in range(4):
+        a = k / 4 * math.tau + rng.uniform(-0.4, 0.4)
+        h = rng.uniform(1.9, 2.5)
+        boughs.append(((lean[0] * h, h, lean[1] * h),
+                       (0.55 * math.cos(a), h + rng.uniform(0.8, 1.2), 0.55 * math.sin(a))))
+
+    def f(p):
+        y = p[:, 1]
+        top = (lean[0] * 2.7, 2.7, lean[1] * 2.7)
+        trunk = cone(p, (0, 0, 0), top, 0.19, 0.11)
+        trunk = smin(trunk, cone(p, (0, -0.02, 0), (0, 0.35, 0), 0.27, 0.14), 0.12)
+        for a, b in boughs:
+            trunk = smin(trunk, cone(p, a, b, 0.075, 0.035), 0.06)
+        # Bark: ridges up the trunk.
+        trunk = trunk - 0.012 * (noise(p * np.array([1.0, 0.18, 1.0], F), 0.05, seed) - 0.5)
+        out = Field(p, trunk, BARK)
+        crown = np.full(len(p), 1e3, F)
+        for c, r in lumps:
+            crown = smin(crown, sphere(p, c, r), 0.3)
+        # Lumpy, as leaves are, and gaps between the lumps.
+        crown = crown - 0.22 * (fbm(p, 0.75, 3, seed + 1) - 0.5) - 0.08 * (noise(p, 0.22, seed + 2) - 0.5)
+        # No wider than the rules' crown allows, and not below it.
+        crown = smax(crown, length_xz(p) - 1.15, 0.1)
+        crown = smax(crown, 2.3 - y, 0.15)
+        out.add(crown, LEAF, 0.05)
+        light = fbm(p, 0.5, 2, seed + 3) > 0.52
+        out.paint((out.m == LEAF) & light, LEAF2)
+        return out
+    return f, (-1.25, -0.05, -1.25), (1.25, 5.45, 1.25), 0.035, 1500, 0.25
+
+
+def length_xz(p):
+    return np.sqrt(p[:, 0] ** 2 + p[:, 2] ** 2)
+
+
+# ---- the vehicles --------------------------------------------------------------------
+
+def wheels(p, out, xs, track, r, w):
+    """Tyres and rims at `xs` along, `track` either side of the middle."""
+    for x in xs:
+        for s in (-1, 1):
+            c = (x, r, s * track)
+            out.add(cylinder(p, c, (0, 0, 1), r, w / 2, 0.05), TYRE, 0.01)
+            out.cut(cylinder(p, (x, r, s * (track + w / 2)), (0, 0, 1), r * 0.62, 0.025, 0.01), 0.01, RIM)
+            out.add(cylinder(p, (x, r, s * (track + w / 2 - 0.03)), (0, 0, 1), r * 0.25, 0.02, 0.01), RIM, 0.01)
+
+
+def car_field(p):
+    """A small car 4.2 m long, 1.8 wide, 1.42 high (the rules' body is
+    4.2 by 1.8 from 0.15 to 0.9 m, its cabin 2.2 by 1.6 to 1.4)."""
+    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    # The body: a rounded box, its bonnet sloping down to the front and
+    # its boot a little, its sides tucked in at the bottom.
+    body = box(p, (0, 0.58, 0), (2.08, 0.32, 0.88), 0.16)
+    body = smax(body, plane(p, (0.28, 1, 0), (1.3, 0.9, 0)), 0.12)
+    body = smax(body, plane(p, (-0.2, 1, 0), (-1.5, 0.92, 0)), 0.1)
+    body = smax(body, plane(p, (0, -1, 0.35), (0, 0.32, 0.9)), 0.05)
+    body = smax(body, plane(p, (0, -1, -0.35), (0, 0.32, -0.9)), 0.05)
+    # The cabin: narrower at its roof, raked at the screen and the back.
+    cab = box(p, (-0.12, 1.12, 0), (1.15, 0.32, 0.84), 0.12)
+    cab = smax(cab, plane(p, (0.62, 1, 0), (0.62, 1.12, 0)), 0.1)
+    cab = smax(cab, plane(p, (-0.5, 1, 0), (-0.85, 1.12, 0)), 0.1)
+    cab = smax(cab, plane(p, (0, 1, 2.6), (0, 1.0, 0.86)), 0.06)
+    cab = smax(cab, plane(p, (0, 1, -2.6), (0, 1.0, -0.86)), 0.06)
+    cab = smax(cab, y - 1.42, 0.08)
+    shell = smin(body, cab, 0.05)
+    # The arches over the wheels.
+    for wx in (-1.32, 1.3):
+        shell = smax(shell, -cylinder(p, (wx, 0.32, 0), (0, 0, 1), 0.4, 1.2, 0.02), 0.03)
+    out = Field(p, shell, PAINT)
+    # The glass: a band round the cabin, the pillars left in paint.
+    band = (y > 0.96) & (y < 1.36)
+    pillar = (np.abs(x - 0.02) < 0.05) | (np.abs(x + 0.55) < 0.05)
+    out.paint((out.m == PAINT) & band & ~pillar & (shell > -0.03), GLASS)
+    # The grille, the bumpers, the lamps, the mirrors.
+    out.add(box(p, (2.08, 0.5, 0), (0.03, 0.08, 0.5), 0.02), TRIM, 0.01)
+    out.add(box(p, (2.1, 0.32, 0), (0.05, 0.08, 0.86), 0.04), TRIM, 0.02)
+    out.add(box(p, (-2.1, 0.34, 0), (0.05, 0.08, 0.86), 0.04), TRIM, 0.02)
+    for s in (-1, 1):
+        out.add(ellipsoid(p, (2.02, 0.66, s * 0.62), (0.07, 0.06, 0.16)), LAMP, 0.01)
+        out.add(box(p, (-2.07, 0.7, s * 0.66), (0.03, 0.06, 0.14), 0.02), TAIL, 0.01)
+        out.add(box(p, (0.62, 1.02, s * 0.93), (0.07, 0.05, 0.05), 0.02), PAINT, 0.01)
+    out.add(box(p, (2.12, 0.46, 0), (0.01, 0.05, 0.2)), PLATE, 0.005)
+    out.add(box(p, (-2.13, 0.5, 0), (0.01, 0.05, 0.2)), PLATE, 0.005)
+    wheels(p, out, (-1.32, 1.3), 0.76, 0.31, 0.2)
+    return out
+
+
+def bus_field(p):
+    """A town bus 12 m long, 2.6 wide, 3 high (the rules' 12 by 2.6 from
+    0.2 to 2.8 m and its roof to 3), its doors on the +z side."""
+    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    body = box(p, (0, 1.6, 0), (5.98, 1.32, 1.28), 0.22)
+    body = smax(body, plane(p, (0.12, 1, 0), (5.7, 2.85, 0)), 0.2)
+    for wx in (-3.4, 3.9):
+        body = smax(body, -cylinder(p, (wx, 0.45, 0), (0, 0, 1), 0.58, 1.6, 0.03), 0.04)
+    out = Field(p, body, PAINT)
+    # The windows down both sides, the screen, the doors.
+    window = (y > 1.35) & (y < 2.45) & (x > -5.6) & (x < 5.5)
+    posts = np.abs(((x + 5.6) % 2.2) - 1.1) > 1.03
+    out.paint((out.m == PAINT) & window & ~posts & (np.abs(z) > 1.0), GLASS)
+    screen = (x > 5.85) & (y > 1.2) & (y < 2.55) & (np.abs(z) < 1.12)
+    out.paint((out.m == PAINT) & screen, GLASS)
+    for dx in (4.6, 0.2):
+        door = (np.abs(x - dx) < 0.6) & (y > 0.4) & (y < 2.45) & (z > 1.0)
+        out.paint((out.m == PAINT) & door, GLASS)
+    back = (x < -5.85) & (y > 1.7) & (y < 2.45) & (np.abs(z) < 1.0)
+    out.paint((out.m == PAINT) & back, GLASS)
+    # The sign over the screen, the lamps, the bumpers, the box on the roof.
+    out.add(box(p, (5.97, 2.65, 0), (0.04, 0.12, 0.85), 0.02), SIGN, 0.01)
+    for s in (-1, 1):
+        out.add(ellipsoid(p, (5.95, 0.7, s * 1.0), (0.06, 0.08, 0.14)), LAMP, 0.01)
+        out.add(box(p, (-5.98, 0.75, s * 1.05), (0.03, 0.18, 0.08), 0.02), TAIL, 0.01)
+        out.add(box(p, (5.88, 2.3, s * 1.32), (0.1, 0.04, 0.04), 0.02), TRIM, 0.01)
+    out.add(box(p, (6.0, 0.45, 0), (0.06, 0.12, 1.26), 0.04), TRIM, 0.02)
+    out.add(box(p, (-6.0, 0.45, 0), (0.06, 0.12, 1.26), 0.04), TRIM, 0.02)
+    out.add(box(p, (-1.0, 2.98, 0), (1.4, 0.1, 0.8), 0.06), ROOF_W, 0.03)
+    wheels(p, out, (-3.4, 3.9), 1.1, 0.5, 0.3)
+    return out
+
+
+def van_field(p):
+    """A van 5.4 m long, 2 wide, 2.4 high, its cab at −x and a rack on
+    the roof at the back (the rules' 2 by 5.4 from 0.2 to 2.4 m and a
+    rack to 2.6 over its last 1.5 m)."""
+    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    body = box(p, (0, 1.32, 0), (2.68, 1.08, 0.98), 0.14)
+    # The cab: the bonnet low at the front, the screen raked.
+    body = smax(body, plane(p, (-0.55, 1, 0), (-2.0, 2.3, 0)), 0.12)
+    body = smax(body, plane(p, (-1.0, 0.35, 0), (-2.66, 1.0, 0)), 0.1)
+    for wx in (-1.75, 1.75):
+        body = smax(body, -cylinder(p, (wx, 0.36, 0), (0, 0, 1), 0.44, 1.2, 0.02), 0.03)
+    out = Field(p, body, PAINT)
+    screen = (x < -1.6) & (x > -2.6) & (y > 1.45) & (y < 2.2) & (np.abs(z) < 0.9)
+    out.paint((out.m == PAINT) & screen, GLASS)
+    side = (x > -1.85) & (x < -1.05) & (y > 1.45) & (y < 2.05) & (np.abs(z) > 0.9)
+    out.paint((out.m == PAINT) & side, GLASS)
+    for s in (-1, 1):
+        out.add(ellipsoid(p, (-2.62, 0.78, s * 0.72), (0.06, 0.07, 0.14)), LAMP, 0.01)
+        out.add(box(p, (2.69, 0.9, s * 0.86), (0.02, 0.16, 0.06), 0.015), TAIL, 0.01)
+        out.add(box(p, (-1.62, 1.75, s * 1.02), (0.06, 0.07, 0.04), 0.02), TRIM, 0.01)
+    # The rear doors' seam, the bumpers, the grille, the plates.
+    out.cut(box(p, (2.68, 1.3, 0), (0.05, 0.95, 0.006)), 0.004, TRIM)
+    out.add(box(p, (-2.72, 0.42, 0), (0.06, 0.1, 0.96), 0.04), TRIM, 0.02)
+    out.add(box(p, (2.72, 0.42, 0), (0.06, 0.1, 0.96), 0.04), TRIM, 0.02)
+    out.add(box(p, (-2.7, 0.75, 0), (0.02, 0.1, 0.45), 0.02), TRIM, 0.01)
+    out.add(box(p, (-2.79, 0.42, 0), (0.01, 0.05, 0.2)), PLATE, 0.005)
+    # The rack: two rails and bars across, on feet.
+    for s in (-1, 1):
+        out.add(capsule(p, (1.2, 2.55, s * 0.85), (2.6, 2.55, s * 0.85), 0.025), CHROME, 0.01)
+        for fx in (1.3, 2.5):
+            out.add(capsule(p, (fx, 2.38, s * 0.85), (fx, 2.55, s * 0.85), 0.02), CHROME, 0.01)
+    for bx in (1.4, 1.9, 2.4):
+        out.add(capsule(p, (bx, 2.56, -0.85), (bx, 2.56, 0.85), 0.018), CHROME, 0.008)
+    wheels(p, out, (-1.75, 1.75), 0.84, 0.35, 0.24)
+    return out
+
+
+# ---- planters and hedges -------------------------------------------------------------
+
+def planter():
+    """A planter of concrete 1.6 m square and half a metre high, with a
+    shrub in it to 1.1 m (the rules' 1.6 by 0.5 and a shrub 1.4 square
+    to 1.1)."""
+    def f(p):
+        y = p[:, 1]
+        trough = box(p, (0, 0.25, 0), (0.8, 0.25, 0.8), 0.03)
+        trough = smax(trough, -box(p, (0, 0.5, 0), (0.7, 0.08, 0.7), 0.02), 0.01)
+        out = Field(p, trough, STONE)
+        out.add(box(p, (0, 0.4, 0), (0.71, 0.03, 0.71), 0.01), SOIL, 0.005)
+        shrub = ellipsoid(p, (0, 0.72, 0), (0.68, 0.4, 0.68))
+        shrub = smin(shrub, ellipsoid(p, (0.2, 0.82, -0.15), (0.42, 0.3, 0.42)), 0.15)
+        shrub = shrub - 0.12 * (fbm(p, 0.35, 3, 41) - 0.5) - 0.04 * (noise(p, 0.1, 42) - 0.5)
+        shrub = smax(shrub, np.maximum(np.abs(p[:, 0]), np.abs(p[:, 2])) - 0.74, 0.05)
+        shrub = smax(shrub, 0.42 - y, 0.02)
+        out.add(shrub, LEAF, 0.03)
+        light = fbm(p, 0.3, 2, 43) > 0.5
+        out.paint((out.m == LEAF) & light, LEAF2)
+        return out
+    return f, (-0.9, -0.05, -0.9), (0.9, 1.25, 0.9), 0.03, 700, 0.12
+
+
+def hedge():
+    """A piece of hedge 1.25 m long, 0.8 deep and a metre high, which the
+    page lays end to end along a hedge (the rules' a metre high)."""
+    def f(p):
+        y = p[:, 1]
+        d = box(p, (0, 0.5, 0), (0.68, 0.5, 0.42), 0.14)
+        d = d - 0.09 * (fbm(p, 0.32, 3, 51) - 0.5) - 0.035 * (noise(p, 0.09, 52) - 0.5)
+        d = smax(d, -y, 0.02)
+        out = Field(p, d, LEAF)
+        light = fbm(p, 0.28, 2, 53) > 0.52
+        out.paint(light, LEAF2)
+        return out
+    return f, (-0.8, -0.05, -0.55), (0.8, 1.15, 0.55), 0.032, 320, 0.12
+
+
+# ---- the file ------------------------------------------------------------------------
+
+def vehicle(field, lo, hi, cell, target):
+    return field, lo, hi, cell, target, 0.15, True
+
+
+# Each job: its names (a vehicle is two shapes, its paint and the rest),
+# and what makes its field, its box, its cell, how many triangles at
+# most and how far its hollows reach for their shade.
+JOBS = [
+    (('tree_a',), lambda: tree(7)),
+    (('tree_b',), lambda: tree(23)),
+    (('car_paint', 'car_rest'), lambda: vehicle(car_field, (-2.25, -0.03, -1.05), (2.25, 1.55, 1.05), 0.024, 2400)),
+    (('bus_paint', 'bus_rest'), lambda: vehicle(bus_field, (-6.2, -0.03, -1.45), (6.2, 3.2, 1.45), 0.045, 4000)),
+    (('van_paint', 'van_rest'), lambda: vehicle(van_field, (-2.9, -0.03, -1.15), (2.9, 2.75, 1.15), 0.032, 2600)),
+    (('planter',), planter),
+    (('hedge',), hedge),
+]
+
+
+def coloured(name, V, N, S, ao, T, rest=False):
+    used = np.unique(T)
+    remap = -np.ones(len(V), np.int64)
+    remap[used] = np.arange(len(used))
+    V, N, S, ao, T = V[used], N[used], S[used], ao[used], remap[T]
+    col = np.array([COLOURS[int(s)] for s in S], float)
+    if rest:
+        col[S == PAINT] = COLOURS[TRIM]
+    col = col * ao[:, None]
+    return name, V, N, np.clip(np.round(col), 0, 255).astype(np.uint8), T
+
+
+def build(k):
+    names, make = JOBS[k]
+    spec = make()
+    f, lo, hi, cell, target, ao_reach = spec[:6]
+    split = len(spec) > 6
+    V, T = mesh(f, lo, hi, cell)
+    V = project(f, V, cell * 0.25)
+    S = f(V).m
+    V, T, S = reduce(V, T, S, target, cell * TOL)
+    V, N, S, ao = finish(f, V, T, cell * 0.25, ao_reach)
+    if not split:
+        return [coloured(names[0], V, N, S, ao, T)]
+    # A vehicle in two: a triangle with two corners of paint or three is
+    # the paint's, the rest the rest's. A corner of paint in the rest, at
+    # the edge of a window, is dark there, as the rubber about the glass
+    # is.
+    painted = (S == PAINT)[T].sum(axis=1) >= 2
+    return [
+        coloured(names[0], V, N, S, ao, T[painted]),
+        coloured(names[1], V, N, S, ao, T[~painted], rest=True),
+    ]
+
+
+def octa(n):
+    n = n / np.abs(n).sum(1, keepdims=True)
+    x, y, z = n[:, 0], n[:, 1], n[:, 2]
+    ox = np.where(z >= 0, x, (1 - np.abs(y)) * np.sign(x + 1e-30))
+    oy = np.where(z >= 0, y, (1 - np.abs(x)) * np.sign(y + 1e-30))
+    return np.clip(np.round(np.stack([ox, oy], 1) * 127), -127, 127).astype(np.int8)
+
+
+def pack(built):
+    out = bytearray(b'VYP1')
+    out += struct.pack('<B', len(built))
+    for name, V, N, C, T in built:
+        assert len(V) < 65536 and len(T) < 65536, name
+        half = float(np.abs(V).max()) * 1.001
+        out += struct.pack('<fHH', half, len(V), len(T))
+        rec = np.zeros(len(V), dtype=[('p', '<i2', 3), ('n', 'i1', 2), ('c', 'u1', 3)])
+        rec['p'] = np.clip(np.round(V / half * 32767), -32767, 32767).astype('<i2')
+        rec['n'] = octa(N.astype(np.float64))
+        rec['c'] = C
+        out += rec.tobytes()
+        out += T.astype('<u2').tobytes()
+    return bytes(out)
+
+
+def main():
+    with Pool() as pool:
+        built = [shape for job in pool.map(build, range(len(JOBS))) for shape in job]
+    data = pack(built)
+    OUT.write_bytes(data)
+    for name, V, N, C, T in built:
+        print(f'  {name}: {len(V)} corners, {len(T)} triangles')
+    tris = sum(len(b[4]) for b in built)
+    print(f'{OUT.name}: {len(built)} shapes, {tris} triangles, {len(data)} bytes')
+
+
+if __name__ == '__main__':
+    main()

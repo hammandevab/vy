@@ -63,7 +63,8 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 #   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [crowd] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
 # är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar,
 # på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, zonspelets 4 Lagret och 5 Borgen, 6 Byn och
-# 7 Bruket där den sista som står vinner, och från Arena 17 8 Kanalen och zonspelets 9 Varvet)
+# 7 Bruket där den sista som står vinner, och från Arena 17 8 Kanalen och zonspelets 9 Varvet, och
+# från Arena 18 10 Staden där den sista som står vinner)
 # (med buy har spelaren köpt karbin, väst och hjälm; med zones spelar rummet zonspelet; med nades har
 # spelaren en granat av varje sort; med smoke har spelaren kastat en rökgranat rakt fram när rundan
 # började, eller åt ett visst håll med smoke:<vinkel>; med scope har spelaren prickskyttegeväret med
@@ -198,6 +199,14 @@ cases = [
     case("arena-1280x800@1-bruket", "sist kvar på Bruket (frö 3, 8 s): spelaren vid torget, blicken mot sydväst över järnvägen och vagnarna mot hallen och skorstenen", 1280, 800, 129, 3, 8000, how=["map:7", "at:-100,-120,37600"],
          events=IN + turn(0, 150, 71)),
     case("arena-1280x800@1-hallen", "sist kvar på Bruket (frö 3, 20 s): spelaren inne i hallen, blicken mot maskinerna, transportbandet och gångbron längs den östra väggen", 1280, 800, 129, 3, 20000, how=["map:7", "at:-430,-590,4096"],
+         events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-staden", "sist kvar på Staden (frö 3, 8 s, Arena 18): spelaren i huvudgatans västra ände, blicken österut längs bilarna, träden och raderna mot gångbron och bussen, höjden till vänster", 1280, 800, 129, 3, 8000, how=["map:10", "at:-575,10,15500"],
+         events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-hojden", "sist kvar på Staden (frö 3, 20 s): spelaren uppe på höjden vid torget, blicken mot nordväst över stånden och brunnen mot kyrkan och klocktornet", 1280, 800, 129, 3, 20000, how=["map:10", "at:120,200,54000,35"],
+         events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-stadentrangsel", "sist kvar på Staden (frö 3, 20 s, crowd): tre andra tätt runt spelaren på huvudgatan, blicken österut längs bilarna och träden; en tät stad med figurer nära inom budgeten", 1280, 800, 140, 3, 20000, how=["map:10", "crowd", "at:-300,0,16384"],
+         events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-granden", "sist kvar på Staden (frö 3, 20 s): spelaren i gränden mellan två rader hus, blicken österut", 1280, 800, 129, 3, 20000, how=["map:10", "at:-400,-177,16384"],
          events=IN + turn(0, 150, 71)),
     case("arena-1280x800@1-paus", "pausmenyn (Hamnen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),

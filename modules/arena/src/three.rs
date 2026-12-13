@@ -16,6 +16,7 @@ use crate::math::{
     turned, unit, M34, V3,
 };
 use crate::models::{self, part, Lay};
+use crate::props;
 use crate::rig::{self, Hold, Stance};
 use alloc::vec::Vec;
 use arena_rules::maps::{self, look, MAPS, ZONE_R};
@@ -356,6 +357,9 @@ impl Up {
 /// clothes, the weapons, the small things.
 pub struct Three {
     looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
+    /// The faces of each that look away from the sun, which cast no
+    /// shadow (`models::solids_by`), built with it.
+    away: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
     floors: [Up; MAPS.len()],
     outskirts: [Up; MAPS.len()],
     horizons: [[Up; models::HORIZON_PARTS]; MAPS.len()],
@@ -395,6 +399,14 @@ pub struct Three {
     round: Shape,
     /// The hole's corners and triangles, for what a shot's hole costs.
     flat: Shape,
+    /// The grid of the solids of the map whose looks are being built,
+    /// and the weights of the solids of the look being built (map, look),
+    /// kept from one of its parts to the next (`models::solids_by`).
+    grid: Option<(usize, models::Grid)>,
+    weights: Option<(usize, u8, Vec<usize>)>,
+    /// The props' shapes (`props::shape`), shared by every map that has
+    /// them.
+    props: [Up; props::SHAPES],
     /// Models built so far, out of all.
     pub built: usize,
     /// What a frame draws after its meshes, gathered while they are
@@ -486,7 +498,8 @@ impl Job {
             | Job::Marks(k)
             | Job::Dome(k)
             | Job::Skirts(k, _)
-            | Job::Look(k, _, _) => Some(k),
+            | Job::Look(k, _, _)
+            | Job::Prop(k, _) => Some(k),
             _ => None,
         }
     }
@@ -502,6 +515,8 @@ enum Job {
     Dome(usize),
     Skirts(usize, usize),
     Look(usize, u8, u8),
+    /// A prop's shape (`props::shape`), of a map that has it.
+    Prop(usize, usize),
     Part(usize, usize),
     Arm(u8),
     Blade(u8),
@@ -522,7 +537,8 @@ enum Job {
 /// How many models the map `k` is drawn with of its own: all but its
 /// skirts, which it can be played without (they are shade on the floor),
 /// and which come once what every map needs is up.
-const OWN_JOBS: usize = 4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS;
+const OWN_JOBS: usize =
+    4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS + props::SHAPES;
 const SHARED_JOBS: usize = 5 + 2 * (part::PARTS - 1) + FIRST_ARMS as usize;
 /// The weapons there were before Arena 5, whose models come with what
 /// every map needs; those that came then, and the knives of other makes,
@@ -595,6 +611,7 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
                 j % models::LOOK_PARTS as u8,
             )
         }))
+        .chain((0..props::SHAPES).map(move |s| Job::Prop(k, s)))
     };
     let skirts = |k: usize| (0..models::skirt_parts(&MAPS[k])).map(move |p| Job::Skirts(k, p));
     let rest = maps.skip(1).flat_map(move |k| own(k).chain(skirts(k)));
@@ -621,6 +638,7 @@ impl Three {
     pub fn new() -> Three {
         Three {
             looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
+            away: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             floors: [Up::Not; MAPS.len()],
             outskirts: [Up::Not; MAPS.len()],
             horizons: [[Up::Not; models::HORIZON_PARTS]; MAPS.len()],
@@ -648,6 +666,9 @@ impl Three {
             hole: Up::Not,
             round: Shape::default(),
             flat: Shape::default(),
+            grid: None,
+            weights: None,
+            props: [Up::Not; props::SHAPES],
             built: 0,
             after: core::cell::RefCell::new(After::default()),
         }
@@ -751,6 +772,7 @@ impl Three {
             Job::Horizon(k, p) => &mut self.horizons[k][p],
             Job::Marks(k) => &mut self.marks[k],
             Job::Look(k, l, p) => &mut self.looks[k][usize::from(l)][usize::from(p)],
+            Job::Prop(_, s) => &mut self.props[s],
             Job::Dome(k) => &mut self.domes[k],
             Job::Skirts(k, p) => &mut self.skirts[k][p],
             Job::Part(t, p) => &mut self.parts[t][p],
@@ -778,6 +800,9 @@ impl Three {
             Job::Horizon(k, p) => self.horizons[k][p],
             Job::Marks(k) => self.marks[k],
             Job::Look(k, l, p) => self.looks[k][usize::from(l)][usize::from(p)],
+            // A shape the map has no prop of is none of its own.
+            Job::Prop(k, s) if !props::uses(&MAPS[k], s) => return true,
+            Job::Prop(_, s) => self.props[s],
             Job::Dome(k) => self.domes[k],
             Job::Skirts(k, p) => self.skirts[k][p],
             Job::Part(t, p) => self.parts[t][p],
@@ -921,6 +946,11 @@ impl Three {
         };
         // An agent's part is read from the figures' file straight into
         // what is uploaded (`figures::figure_bytes`).
+        if let Job::Prop(_, k) = job {
+            *self.slot(job) = Up::Is(m3::upload(&props::prop_bytes(k))?);
+            self.built += 1;
+            return Ok(Some(*self.slot(job)));
+        }
         if let Job::Part(a, p) = job {
             let bytes = figures::figure_bytes(a, p);
             let up = if bytes.len() <= 8 {
@@ -972,12 +1002,49 @@ impl Three {
                 models::markings(k, letters)
             }
             Job::Look(k, l, p) => {
+                // A look the map has none of is nothing, at once; for one
+                // it has, the map's grid and the look's weights are made
+                // once and kept for its other parts.
                 let map = &MAPS[k];
-                models::solids(map.solids, l, p, paint(l).1, map.hx, map.hy)
+                if !map.solids.iter().any(|s| s.look == l) {
+                    Model::new()
+                } else {
+                    if self.grid.as_ref().is_none_or(|g| g.0 != k) {
+                        self.grid = Some((k, models::Grid::of(map.solids, map.props)));
+                        self.weights = None;
+                    }
+                    let grid = &self.grid.as_ref().expect("made above").1;
+                    if self.weights.as_ref().is_none_or(|w| (w.0, w.1) != (k, l)) {
+                        self.weights =
+                            Some((k, l, models::look_weights(map.solids, map.props, grid, l)));
+                    }
+                    let weights = &self.weights.as_ref().expect("made above").2;
+                    let [toward, away] = models::solids_by(
+                        map.solids,
+                        map.props,
+                        grid,
+                        weights,
+                        l,
+                        p,
+                        paint(l).1,
+                        map.hx,
+                        map.hy,
+                        weather(map.theme).sun_dir,
+                    );
+                    // The faces away from the sun go up first, with the
+                    // others, in the same frame.
+                    self.away[k][usize::from(l)][usize::from(p)] = if away.triangles() == 0 {
+                        Up::Empty
+                    } else {
+                        Up::Is(m3::upload(&away.to_bytes())?)
+                    };
+                    toward
+                }
             }
             Job::Dome(k) => models::dome(150.0, 32, 10, weather(MAPS[k].theme).sun_dir),
             Job::Skirts(k, p) => models::skirts(&MAPS[k], 4.0, p),
             Job::Part(a, p) => models::figure_part(p, a),
+            Job::Prop(..) => Model::new(),
             Job::Arm(a) => models::weapon(a),
             Job::Blade(k) => models::knife(k),
             Job::Butterfly(b) => models::butterfly(b),
@@ -1368,6 +1435,36 @@ impl Three {
             m.gloss = gloss;
             for part in self.looks[k][usize::from(l)] {
                 mesh(f, part, m)?;
+            }
+            let mut away = m;
+            away.casts = false;
+            for part in self.away[k][usize::from(l)] {
+                mesh(f, part, away)?;
+            }
+        }
+        // The props, where they may be seen: nothing of one wholly behind
+        // the eye.
+        let mut at = Vec::new();
+        for p in map.props {
+            let (mid, r) = props::reach(map, p);
+            if seen(eye, mid).1 < -r {
+                continue;
+            }
+            props::places(map, p, &mut at);
+            for &(k, tinted) in props::shapes_of(p) {
+                let Some(id) = self.props[k].id() else {
+                    continue;
+                };
+                for &matrix in &at {
+                    let mut m = Mesh::new(matrix);
+                    if tinted {
+                        m.tint = props::tint_of(p.tint);
+                        m.gloss = 0.45;
+                    } else {
+                        m.gloss = 0.12;
+                    }
+                    put(f, id, &m)?;
+                }
             }
         }
 
@@ -3391,6 +3488,9 @@ pub(crate) mod tests {
     pub(crate) fn other_maps_built(three: &Three, map: usize) -> usize {
         jobs(map)
             .filter(|j| j.map().is_some_and(|k| k != map) && three.done(*j))
+            // (A shape of a prop that a map has none of is no model of
+            // its own: it counts as done.)
+            .filter(|j| !matches!(*j, Job::Prop(k, s) if !props::uses(&MAPS[k], s)))
             .count()
     }
     use super::*;
