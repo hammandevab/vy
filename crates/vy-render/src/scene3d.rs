@@ -1803,8 +1803,6 @@ fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
     pass(&rows, false)
 }
 
-/// The curve (SPEC-H.3.5): a channel of linear light to its 8-bit sRGB
-/// byte.
 // ---- ABI 1.6 (SPEC appendix I) ----
 
 fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -2260,6 +2258,8 @@ pub(crate) fn graded(q: [f32; 3], g: &Grade, x: usize, y: usize, w: usize, h: us
     finished(q, g, x, y, w, h).map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5).floor() as u8)
 }
 
+/// The curve (SPEC-H.3.5): a channel of linear light to its 8-bit sRGB
+/// byte.
 pub(crate) fn tone(x: f32) -> u8 {
     (encode(curve(x)) * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8
 }
