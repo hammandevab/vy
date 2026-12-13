@@ -421,8 +421,9 @@ pub const WEAPONS: [Weapon; 12] = [
         pierce: 1500,
         scope: 10,
     },
-    // Its rounds are grenades (`nade::SHELL`): `damage` and `reach` are
-    // not used, the burst is (`nade::SHELL_REACH`, `SHELL_MOST`).
+    // Its rounds are grenades (`nade::SHELL`): `damage` is not used, the
+    // burst is (`nade::SHELL_REACH`, `SHELL_MOST`); `reach` is how far
+    // the bots shoot it (granskning 0086, fynd 4).
     Weapon {
         name: "Granatkastare",
         slot: Slot::Primary,

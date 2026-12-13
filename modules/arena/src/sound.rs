@@ -141,8 +141,14 @@ pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
 /// shotgun and the rifles with a scope), or a rifle's.
 pub fn far_of(id: u8) -> usize {
     match id {
-        weapons::PISTOL | weapons::HEAVY_PISTOL | weapons::SMG | weapons::REVOLVER => 0,
-        weapons::SHOTGUN | weapons::SNIPER | weapons::HUNTER | weapons::LAUNCHER => 2,
+        // (The launcher's dull thump too: no crack far off, granskning
+        // 0086, fynd 6.)
+        weapons::PISTOL
+        | weapons::HEAVY_PISTOL
+        | weapons::SMG
+        | weapons::REVOLVER
+        | weapons::LAUNCHER => 0,
+        weapons::SHOTGUN | weapons::SNIPER | weapons::HUNTER => 2,
         _ => 1,
     }
 }

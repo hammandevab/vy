@@ -19,7 +19,7 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// leaves the room as one of another version, and is not left with
 /// answers it cannot read. 12 since it carries the fires of napalm and a
 /// fourth grenade, Arena 14.)
-pub const VERSION: u8 = 12;
+pub const VERSION: u8 = 13;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it

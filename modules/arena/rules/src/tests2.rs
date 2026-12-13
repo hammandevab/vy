@@ -1138,7 +1138,9 @@ fn what_is_new_reads_back_as_it_was_written() {
         wire::read_join(&[wire::JOIN_SETUP, 1, 2]),
         (None, &[1u8, 1, 2][..])
     );
-    assert_eq!(wire::VERSION, 12);
+    // (13 since Arena 18: weapon 11 is the launcher, and grenade kind 4
+    // its round.)
+    assert_eq!(wire::VERSION, 13);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
