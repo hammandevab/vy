@@ -360,12 +360,13 @@ def _plane_q(a, b, c):
     return np.einsum('ni,nj->nij', pl, pl) * area[:, None, None]
 
 
-def reduce(V, T, stuff, target, keep_edges=True):
+def reduce(V, T, stuff, target, tol, keep_edges=True):
     """Collapses edges, the cheapest first by the quadric error of the
-    planes about them (Garland and Heckbert), until `target` triangles
-    are left. An edge between two stuffs is kept as it lies: a corner on
-    it goes only along it, and a corner of one stuff never into
-    another's."""
+    planes about them (Garland and Heckbert) over the area they stand for,
+    until `target` triangles are left or the cheapest would move the
+    surface more than about `tol` metres. An edge between two stuffs is
+    kept as it lies: a corner on it goes only along it, and a corner of
+    one stuff never into another's."""
     V = [tuple(map(float, v)) for v in V]
     nV = len(V)
     Tl = [list(map(int, t)) for t in T]
@@ -377,6 +378,13 @@ def reduce(V, T, stuff, target, keep_edges=True):
     for k in range(3):
         np.add.at(Q, Ta[:, k], q)
     Q = [Q[i] for i in range(nV)]
+    # The area each corner stands for, a third of each triangle about it.
+    tri_area = 0.5 * np.linalg.norm(np.cross(Va[Ta[:, 1]] - Va[Ta[:, 0]], Va[Ta[:, 2]] - Va[Ta[:, 0]]), axis=1)
+    area = np.zeros(nV)
+    for k in range(3):
+        np.add.at(area, Ta[:, k], tri_area / 3.0)
+    area = [float(x) for x in area]
+    tol2 = float(tol) ** 2
     vt = [set() for _ in range(nV)]
     for i, t in enumerate(Tl):
         for v in t:
@@ -425,8 +433,9 @@ def reduce(V, T, stuff, target, keep_edges=True):
             c = float(h @ Qs @ h)
             if bc is None or c < bc:
                 best, bc = o, c
-        # Limit how far a corner moves from the edge it replaces.
-        return bc, best
+        # The error over the area: how far, squared, the surface moves on
+        # the mean where the two corners were.
+        return bc / max(area[a] + area[b], 1e-12), best
 
     ver = [0] * nV
     alive_v = [True] * nV
@@ -477,6 +486,9 @@ def reduce(V, T, stuff, target, keep_edges=True):
         c, a, b, va, vb, to = heapq.heappop(heap)
         if not (alive_v[a] and alive_v[b]) or ver[a] != va or ver[b] != vb:
             continue
+        if c > tol2:
+            # The cheapest left would move the surface too far.
+            break
         # The link: only two corners may be next to both.
         na, nb = neighbours(a), neighbours(b)
         if len(na & nb) != 2:
@@ -514,6 +526,7 @@ def reduce(V, T, stuff, target, keep_edges=True):
         # b goes into a.
         V[a] = to
         Q[a] = Q[a] + Q[b]
+        area[a] += area[b]
         border[a] = border[a] or border[b]
         for t in list(vt[b]):
             tri = Tl[t]

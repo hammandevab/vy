@@ -52,6 +52,11 @@ from figsdf import (  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / 'figurer.vyf'
 
+# The thinning stops where the cheapest collapse left would move the
+# surface more than this many cells on the mean (granskning 0085, fynd 1:
+# with only a count to stop at, it made the boots' shafts a spike).
+TOL = 1.6
+
 # ---- what things are made of (`models::stuff`) ------------------------------------
 SKIN, LIP, EYE, IRIS, HAIR, BROW = 0, 1, 2, 3, 4, 5
 SHIRT, LEGS, VEST, POUCH, STRAP, ACCENT = 6, 7, 8, 9, 10, 11
@@ -901,8 +906,13 @@ def build(job):
     from figsdf import project
     V = project(f, V, cell * 0.25)
     S = f(V).m
-    V, T, S = reduce(V, T, S, target)
+    V, T, S = reduce(V, T, S, target, cell * TOL)
     V, N, S, ao = finish(f, V, T, cell * 0.25, 0.03 if key[0] in ('chest', 'pelvis') else 0.015)
+    # How far the surface is from the field: at each triangle's middle
+    # and the middles of its edges (granskning 0085, fynd 1).
+    mids = [V[T].mean(axis=1)] + [(V[T[:, i]] + V[T[:, (i + 1) % 3]]) * 0.5 for i in range(3)]
+    off = max(float(np.abs(f(p.astype(F)).d).max()) for p in mids)
+    assert off < 0.012, (key, off)
     if key[0] in CLOTH_PARTS:
         src, T, uv = cylinder_uv(V, T)
         V, N, S, ao = V[src], N[src], S[src], ao[src]

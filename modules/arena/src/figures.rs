@@ -333,10 +333,62 @@ pub fn figure(agent: usize, part: usize) -> Model {
     m
 }
 
-/// Which agent the figure `i` of the world is: its side's, and of them
-/// the one that comes of how many of its side are before it.
-pub fn agent_of(side: usize, before: usize) -> usize {
-    side.min(1) * TO_A_SIDE + before % TO_A_SIDE
+/// Part `part` of agent `agent` as `m3_model` takes it (SPEC-D.5.1),
+/// written straight from the file without a `Model` in between: a part
+/// is read in the frame it is uploaded in, and the larger ones cost a
+/// frame much of its budget the long way (the client normalises the
+/// normals, and they are not here). Empty for a part the agent has none
+/// of.
+pub fn figure_bytes(agent: usize, part: usize) -> alloc::vec::Vec<u8> {
+    let Some(k) = shape_of(agent, part) else {
+        return alloc::vec::Vec::new();
+    };
+    let colours = &PALETTES[agent.min(AGENTS - 1)];
+    let (at, nv, nt) = find(k);
+    let mut out = alloc::vec![0u8; 8 + 36 * nv + 6 * nt];
+    out[..4].copy_from_slice(&(nv as u32).to_le_bytes());
+    out[4..8].copy_from_slice(&((3 * nt) as u32).to_le_bytes());
+    for i in 0..nv {
+        let c = at + i * CORNER;
+        let (x, y) = (f32::from(PACK[c + 6] as i8), f32::from(PACK[c + 7] as i8));
+        let z = 127.0 - x.abs() - y.abs();
+        let (x, y) = if z < 0.0 {
+            (
+                (127.0 - y.abs()) * if x >= 0.0 { 1.0 } else { -1.0 },
+                (127.0 - x.abs()) * if y >= 0.0 { 1.0 } else { -1.0 },
+            )
+        } else {
+            (x, y)
+        };
+        let floats = [
+            i16_at(PACK, c) / 32768.0,
+            i16_at(PACK, c + 2) / 32768.0,
+            i16_at(PACK, c + 4) / 32768.0,
+            x,
+            y,
+            z,
+            i16_at(PACK, c + 8) / 4096.0,
+            i16_at(PACK, c + 10) / 4096.0,
+        ];
+        let dst = &mut out[8 + 36 * i..8 + 36 * (i + 1)];
+        for (d, v) in dst[..32].chunks_exact_mut(4).zip(floats) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        let s = usize::from(PACK[c + 12]).min(stuff::STUFFS - 1);
+        let light = u16::from(PACK[c + 13]);
+        for ch in 0..3 {
+            dst[32 + ch] = ((u16::from(colours[s][ch]) * light + 127) / 255) as u8;
+        }
+    }
+    let t0 = at + nv * CORNER;
+    out[8 + 36 * nv..].copy_from_slice(&PACK[t0..t0 + 6 * nt]);
+    out
+}
+
+/// Which agent the figure in place `i` of the world's list is, of `side`
+/// (0 the blue, 1 the red): the place says which of the side's three.
+pub fn agent_of(side: usize, i: usize) -> usize {
+    side.min(1) * TO_A_SIDE + i % TO_A_SIDE
 }
 
 /// The corners of agent `agent`'s part `part` made of `stuff`, for tests.

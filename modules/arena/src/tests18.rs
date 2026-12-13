@@ -139,3 +139,41 @@ fn the_left_limbs_are_the_right_ones_mirrored() {
     let (out, inside) = band.fold((0.0f32, 0.0f32), |(o, i), q| (o.max(q[0]), i.max(-q[0])));
     assert!(out > inside + 0.008, "out {out}, in {inside}");
 }
+
+/// What is uploaded for a part (`figures::figure_bytes`, written straight
+/// from the file) is the part as `models::figure_part` builds it: the same
+/// corners and triangles, its normals the same way, its colours within one.
+#[test]
+fn a_part_is_uploaded_as_it_is_built() {
+    let f32_at = |b: &[u8], at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    for a in 0..AGENTS {
+        for p in 0..part::PARTS {
+            let m = models::figure_part(p, a);
+            let b = figures::figure_bytes(a, p);
+            let (n, k) = (m.vertices(), m.indices.len());
+            assert_eq!(b.len(), 8 + 36 * n + 2 * k, "agent {a} part {p}");
+            for i in 0..n {
+                let at = 8 + 36 * i;
+                for c in 0..3 {
+                    assert_eq!(f32_at(&b, at + 4 * c), m.positions[i][c]);
+                }
+                let v = [
+                    f32_at(&b, at + 12),
+                    f32_at(&b, at + 16),
+                    f32_at(&b, at + 20),
+                ];
+                let l = libm::sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                for c in 0..3 {
+                    assert!((v[c] / l - m.normals[i][c]).abs() < 1e-4);
+                    assert!(b[at + 32 + c].abs_diff(m.colors[i][c]) <= 1);
+                }
+                assert_eq!(f32_at(&b, at + 24), m.uvs[i][0]);
+            }
+            let idx: alloc::vec::Vec<u16> = b[8 + 36 * n..]
+                .chunks_exact(2)
+                .map(|w| u16::from_le_bytes([w[0], w[1]]))
+                .collect();
+            assert_eq!(idx, m.indices);
+        }
+    }
+}
