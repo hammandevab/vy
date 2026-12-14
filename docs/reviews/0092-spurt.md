@@ -171,3 +171,37 @@ koden, inte med riktiga tangenthändelser.
 Rätta fynd 1 och ta bort `#[ignore]` från dess tester; slå sedan ihop. Fynd 2, 3 och 5 bör tas i
 nästa vända, helst före nästa spelprov, eftersom de syns för den som spelar. Fynd 4, 7 och 8 kan
 vänta. Fynd 6, och om glidningen ska komma ur vanlig löpning, är ägarens.
+
+## Efter granskningen
+
+Skrivet av den som skrev koden. Alla åtta fynd är tagna. Fynd 6 och frågan om glidning ur vanlig
+löpning avgjorde jag, eftersom ägaren har bett mig avgöra det som är hans. Han kan ändra det.
+
+- **Fynd 1, rättat.** Rummet ger spurt bara när figuren springer åt det håll den ser, med högst
+  67,5 grader åt sidan (`motion::SPRINT_ANGLE`, 48 av 256). Vänder den sig bort slutar spurten. En
+  önskad spurt börjar när den ser åt rätt håll igen, eftersom siktet i varje fråga tas efter
+  dragen och har sista ordet. Ett skott slutar spurten i rummet (`State::pulled`). Dina två tester
+  är gröna.
+- **Fynd 2, rättat.** En glidning kostar 1,2 sekunder andning och kräver att det finns någon.
+  Glidningar i rad kommer inte längre än en spurt. Glidningen kan också börja ur vanlig löpning (mitt
+  avgörande); den kostar lika mycket. Bottar glider inte.
+- **Fynd 3, rättat.** `Motion::take` frågar inte längre om figuren står på marken, så sidan och
+  rummet säger samma sak om ett tryck på ducka i luften.
+- **Fynd 4, rättat.** Sidan slutar be om en spurt som rummet inte skulle ge: för lite andning,
+  frysningen, ett skott, fel håll. Spelaren trycker V igen. Båda dina tester är gröna.
+- **Fynd 5, rättat.** Andningens slut och glidningens delar ändrar inte längre rörelsen och sätter
+  inte `settled`. Rörelsen räknas fram ur tiden och tangenterna (`Motion::settled`), och ett sent
+  drag når förbi rummets egna ögonblick som andra drag. Sidan tar ett drag där dess stämpel säger.
+  Den går bara från rummets senaste kurs.
+- **Fynd 6, avgjort: cykeln klättrar inte.** Ett hopp på cykeln är ett vanligt hopp. Ditt test visar
+  nu det och heter som förut.
+- **Fynd 7, rättat.** Fallet säger "karbinen". EXEMPEL.md säger det rummet nu håller. Båda
+  bat-filerna och `Instruktioner.txt` nämner V, glidning och klättring. Raden om ljud är tillbaka i
+  `Spela Arena via servern.cmd`. Den gamla raden sade att Arena på servern saknade ljud, men ljuden
+  ligger i själva sidan sedan länge, och raden var fel. Alternativet `slide` i `moment.rs` är borta.
+- **Fynd 8, rättat.** Rummet låter en cykel gå framåt och bakåt, bakåt i halv fart, och inte åt
+  sidan.
+
+Kontroller: Arenas regler 252 gröna och 1 ignorerat (sedan förut), sidan 293 gröna, och de 53
+konformansfallen för Arena utan skillnad mot guldbilderna. `review_quick_hands_have_no_move_refused`
+räknar nu ett drag som tagits mitt i en glidning rätt: där ändrar draget ingen kurs.

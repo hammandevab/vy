@@ -1221,14 +1221,32 @@ fn quick_hands(seed: u64, tap: u32, arms: bool, frames: u32) -> Hands {
             assert!(wire::read_ask(&q[..n], |i| {
                 let before = room.fig[slot];
                 room.input(slot, i);
-                if let Input::Move { seq, jump, .. } = i {
+                if let Input::Move {
+                    seq,
+                    jump,
+                    dir,
+                    moving,
+                    walking,
+                    duck,
+                    ..
+                } = i
+                {
                     if arena_rules::newer(seq, before.ack) {
                         let f = &room.fig[slot];
                         out.moves += 1;
                         // A move the room takes begins a course, or
                         // changes the newest; one it refuses leaves all
-                        // as it was.
-                        if f.course() == before.course() && f.settled == before.settled {
+                        // as it was, its keys too. (In a slide a move it
+                        // takes may change no course: the slide goes its
+                        // own way, Arena 20.)
+                        let had = (before.dir, before.moving, before.walking, before.duck);
+                        let kept = (f.dir, f.moving, f.walking, f.duck);
+                        let refused = if before.motion.sliding_at(room.t) {
+                            kept == had && (dir, moving, walking, duck) != had
+                        } else {
+                            f.course() == before.course() && f.settled == before.settled
+                        };
+                        if refused {
                             out.refused += 1;
                             out.jumps_lost += u32::from(jump && !before.body(room.t).air);
                         }

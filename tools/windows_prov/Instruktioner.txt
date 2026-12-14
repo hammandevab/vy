@@ -176,7 +176,9 @@ den. Ingenting lämnar datorn.
   skjuter, höger siktar med prickskyttegeväret. Escape släpper musen och
   visar pausmenyn (fortsätt, lämna rummet, rummets kod, inställningarna).
 - W A S D går, mellanslag hoppar, Ctrl duckar, Skift smyger, R laddar,
-  B köper.
+  B köper. V (eller W två gånger snabbt) spurtar framåt så länge andningen
+  räcker, Ctrl när du springer glider, och ett hopp mot en kant klättrar
+  upp på den.
 - 4, 5 och 6 tar fram spränggranaten, bländgranaten och rökgranaten (köps
   i butiken), och vänster knapp kastar.
 - Plus och minus ändrar musens känslighet, som reglaget i menyn.

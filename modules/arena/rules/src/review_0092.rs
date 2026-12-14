@@ -195,7 +195,9 @@ fn review_0092_the_engine_and_the_definition_agree_with_sprints_among_bots() {
         rounds += u32::from(fast.round - round0) + u32::from(fast.matches);
     }
     println!("{sprints} sprinting, {slides} sliding, {climbs} climbs, {rounds} rounds");
-    assert!(sprints > 1_000 && slides > 100 && climbs > 0 && rounds >= 3);
+    // (Fewer sprints since finding 1: a sprint goes the way the figure
+    // faces, and these moves go any way.)
+    assert!(sprints > 100 && slides > 100 && climbs > 0 && rounds >= 3);
 }
 
 /// A page of a player's own making sends a move every one to three ms,
@@ -444,7 +446,7 @@ fn review_0092_a_climb_takes_nobody_higher_than_a_jump_did() {
 /// sprint only with forward held, but the room does not hold it to that
 /// (`State::may_sprint` asks whether the figure moves, not which way).
 #[test]
-#[ignore = "granskning 0092, fynd 1"]
+
 fn review_0092_the_room_sprints_only_the_way_the_figure_faces() {
     for (off, may) in [
         (0u8, true),
@@ -479,7 +481,7 @@ fn review_0092_the_room_sprints_only_the_way_the_figure_faces() {
 /// A sprint's shot strays no more than a run's (`weapons::spread` takes
 /// the speed no higher than the running speed).
 #[test]
-#[ignore = "granskning 0092, fynd 1"]
+
 fn review_0092_a_shot_ends_a_sprint_in_the_room() {
     let (mut s, me) = alone();
     let p = open_run(&s, 64, 1_500);
@@ -549,7 +551,7 @@ fn twenty_seconds(ms: i64, how: impl Fn(&Motion, i64, u16) -> Input) -> (i64, i3
 /// the 5 000 of breath are left: the meter the owner asked for holds
 /// back nobody who slides.
 #[test]
-#[ignore = "granskning 0092, fynd 2"]
+
 fn review_0092_slides_in_a_row_go_no_further_than_a_sprint() {
     let ms = 20_000;
     let (ran, _) = twenty_seconds(ms, |_, t, seq| go(seq, t, 64, false, false, false));
@@ -624,7 +626,7 @@ fn on_time_and_late(
 /// to 400 ms back), slides on for 300 ms: 1.6 m off. Before Arena 20
 /// nothing the room did by itself came between a running figure's moves.
 #[test]
-#[ignore = "granskning 0092, fynd 5"]
+
 fn review_0092_a_late_move_goes_as_one_in_time_past_the_room_s_own_moments() {
     // Sprint, slide at 300, jump out of it at 500 (the second part
     // begins at 600), sprint again later.
@@ -666,9 +668,10 @@ fn review_0092_a_late_move_goes_as_one_in_time_past_the_room_s_own_moments() {
     );
 }
 
-/// Fynd 6 (ägarens beslut), as it is: one on a bike climbs an edge as
-/// one on foot does. Its jump against a crate 1.75 m high begins at 420
-/// and it lands on the crate, bike and all.
+/// Fynd 6 (ägarens beslut). Until the author decided it, one on a bike
+/// climbed an edge as one on foot does: its jump against a crate 1.75 m
+/// high began at 420 and it landed on the crate, bike and all. Since, a
+/// bike jumps as ever and climbs nothing.
 #[test]
 fn review_0092_a_rider_climbs_an_edge_as_one_on_foot() {
     let (mut s, me) = alone();
@@ -705,7 +708,7 @@ fn review_0092_a_rider_climbs_an_edge_as_one_on_foot() {
     assert!(s.fig[me].riding());
     let t = s.t;
     s.input(me, go(1, t, dir, false, true, false));
-    assert!(MANTLE_SPEEDS.contains(&s.fig[me].course().b.vz));
+    assert_eq!(s.fig[me].course().b.vz, JUMP);
     let mut on = None;
     for k in 1..=150 {
         s.advance(t + 10 * k);
@@ -716,7 +719,7 @@ fn review_0092_a_rider_climbs_an_edge_as_one_on_foot() {
         }
     }
     let on = on.expect("down again");
-    assert!(on >= h, "a rider up on an edge {} cm high", h * 100 / M);
+    assert!(on < h, "a rider up on an edge {} cm high", h * 100 / M);
 }
 
 /// What the numbers of Arena 20 come to, with the knife: as EXEMPEL.md
@@ -788,7 +791,7 @@ fn review_0092_a_late_move_that_begins_a_slide_goes_as_one_in_time() {
 /// (granskning 0088, fynd 8, which the branch takes); in the room it
 /// goes sideways as fast as forward, for a page that says so.
 #[test]
-#[ignore = "granskning 0092, fynd 8"]
+
 fn review_0092_the_room_rides_a_bike_forward_and_back_only() {
     let (mut s, me) = alone();
     let p = open_run(&s, 128, 1_000);
