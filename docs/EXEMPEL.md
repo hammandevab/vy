@@ -821,10 +821,13 @@ prövar att den gör det. Tolv vapen kan ligga samtidigt, och de försvinner nä
 och från vänster om vartannat; höger knapp är ett tungt slag (65 i stället för 40, en gång i
 sekunden), som dras bakåt och stöts fram. Ett hugg är ett svep: det träffar den närmaste framför
 inom räckhåll också när siktet är upp till drygt 30° fel, på den del som ligger närmast siktet, och
-ett hugg i ryggen gör dubbel skada. F med kniven i handen granskar den på knivens eget sätt:
-kniven snurras, kastas upp och fångas, vänds eller knycks över; den böjda kniven snurras runt
-fingret i ringen och fjärilskniven slås igen och upp. F igen medan kniven granskas låter nästa trick
-följa direkt. En granat i handen hålls tillbaka så länge knappen hålls
+ett hugg i ryggen gör dubbel skada. Ett hugg hörs som ett svep genom luften, och mot det det når:
+sten och betong, metall, trä, gräs och sand låter var för sig, och en kropp som en dov, blöt stöt
+(Arena 19). F med kniven i handen granskar den på knivens eget sätt, och kniven lämnar aldrig
+handen: näven vänds så att båda sidorna syns, underarmen rullar kniven till ryggen och tillbaka,
+eller handleden knycker spetsen ner framför ögat; den böjda kniven snurras runt fingret i ringen och
+fjärilskniven slås igen och upp med handtagen kvar i näven. F igen medan kniven granskas låter nästa
+trick följa direkt. En granat i handen hålls tillbaka så länge knappen hålls
 in, och kastas när den släpps: ett tryck lobbar den kort, med tre fjärdedelar av den fart en bot
 kastar med och ungefär halva vägen, och 0,7 sekunder in kastar den en femtedel hårdare än en bot. En
 stapel vid siktet visar hur hårt.
