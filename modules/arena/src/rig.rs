@@ -35,6 +35,9 @@ pub enum Hold {
     Short,
     /// In one hand.
     Blade,
+    /// Nothing: both hands on a bike's bar, the feet on its pedals
+    /// (Arena 19, [`ride`]).
+    Bike,
 }
 
 /// What a figure is doing at one moment.
@@ -127,8 +130,130 @@ pub fn sided(m: M34, side: f32) -> M34 {
     }
 }
 
+/// Where a bike is, in the frame of the figure that rides it: its feet
+/// at the origin over the bike's middle, +z the way the bike goes. The
+/// bike's shapes are made with x along it and z across it
+/// (`res/make_props.py`): its +x is the figure's +z and its +z the
+/// figure's −x ([`BIKE_FRAME`]).
+pub mod bike {
+    /// The top of the saddle.
+    pub const SADDLE: [f32; 3] = [0.0, 0.935, -0.19];
+    /// The middle of the right grip; the left is across.
+    pub const GRIP: [f32; 3] = [0.2825, 0.99, 0.215];
+    /// The axle of the cranks, how long they are, and how far out the
+    /// middle of a pedal is.
+    pub const AXLE: [f32; 3] = [0.0, 0.30, 0.0];
+    pub const CRANK: f32 = 0.17;
+    pub const PEDAL: f32 = 0.13;
+    /// How far the cranks are turned in the shape as it is made: the
+    /// one on the figure's left ahead and up.
+    pub const MADE_AT: f32 = 0.6;
+    /// How far a turn of the cranks takes the bike, in metres.
+    pub const TURN: f32 = 4.4;
+}
+
+/// The bike's shapes' frame in the frame of its rider ([`bike`]).
+pub const BIKE_FRAME: M34 = [
+    0.0, 0.0, -1.0, 0.0, //
+    0.0, 1.0, 0.0, 0.0, //
+    1.0, 0.0, 0.0, 0.0,
+];
+
+/// How far a bike's cranks are turned when its rider is `stride` through
+/// a turn of them (`Stance::stride`): forward as it goes forward, that is
+/// against the turn about the shapes' z.
+pub fn crank(stride: f32) -> f32 {
+    -stride
+}
+
+/// Where the middle of the pedal on the figure's `side` is (−1 its left,
+/// 1 its right) with the cranks turned by `turned` ([`crank`]).
+pub fn pedal(turned: f32, side: f32) -> V3 {
+    let a = bike::MADE_AT + turned + if side > 0.0 { TAU / 2.0 } else { 0.0 };
+    [
+        side * bike::PEDAL,
+        bike::AXLE[1] + bike::CRANK * sin(a),
+        bike::AXLE[2] + bike::CRANK * cos(a),
+    ]
+}
+
+/// The figure on a bike: on its saddle, leaning to the bar, each hand on
+/// its grip and each foot on its pedal as the cranks turn with the
+/// stride (`Stance::stride` is how far through a turn of them it is),
+/// the head up to the aim.
+pub fn ride(s: &Stance) -> Pose {
+    let turned = crank(s.stride);
+    let lean = 0.5;
+    let roll = 0.035 * sin(turned) * (s.speed / 4.0).clamp(0.0, 1.0);
+    let pelvis = mul(
+        &shift([0.0, bike::SADDLE[1] + 0.065, bike::SADDLE[2]]),
+        &mul(&turn_x(lean * 0.4), &crate::math::turn_z(roll)),
+    );
+    let chest = mul(
+        &mul(&pelvis, &shift([0.0, WAIST, 0.0])),
+        &turn_x(lean * 0.6 - s.pitch * 0.15),
+    );
+    let head = mul(
+        &mul(&chest, &shift([0.0, NECK, 0.0])),
+        &turn_x(-lean * 0.85 - s.pitch * 0.6),
+    );
+    let mut legs = [([0.0f32; 12], [0.0f32; 12], [0.0f32; 12]); 2];
+    for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let on = pedal(turned, side);
+        // The ball of the foot on the pedal, the heel a little down.
+        let ankle = [on[0], on[1] + ANKLE, on[2] - 0.08];
+        let hip = at(&pelvis, [side * 0.1, -0.03, 0.0]);
+        let pole = [side * 0.12, 0.3, 1.0];
+        let (thigh, shin) = leg(hip, ankle, pole);
+        let boot = mul(&shift(ankle), &mul(&turn_y(side * 0.06), &turn_x(0.12)));
+        legs[k] = (sided(thigh, side), sided(shin, side), sided(boot, side));
+    }
+    let front = crate::math::turned(&chest, [0.0, 0.0, 1.0]);
+    let mut arms = [([0.0f32; 12], [0.0f32; 12], [0.0f32; 12]); 2];
+    for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let shoulder = at(&chest, [side * 0.2, 0.36, 0.0]);
+        let grip = [side * bike::GRIP[0], bike::GRIP[1], bike::GRIP[2]];
+        // The wrist behind the grip and over it: the hand goes on along
+        // the forearm round the grip.
+        let wrist = [grip[0] - side * 0.01, grip[1] + 0.03, grip[2] - 0.07];
+        let pole = crate::math::turned(&chest, [side * 0.9, -0.6, -0.3]);
+        let (upper, forearm) = arm(shoulder, wrist, pole, front);
+        let hand = mul(&forearm, &shift([0.0, -FORE, 0.0]));
+        let hand = if side > 0.0 {
+            mul(&hand, &crate::math::sized([-1.0, 1.0, 1.0]))
+        } else {
+            hand
+        };
+        arms[k] = (sided(upper, side), sided(forearm, side), hand);
+    }
+    Pose {
+        parts: [
+            (part::PELVIS, pelvis),
+            (part::CHEST, chest),
+            (part::HEAD, head),
+            (part::THIGH, legs[0].0),
+            (part::SHIN, legs[0].1),
+            (part::BOOT, legs[0].2),
+            (part::THIGH, legs[1].0),
+            (part::SHIN, legs[1].1),
+            (part::BOOT, legs[1].2),
+            (part::UPPER_ARM, arms[0].0),
+            (part::FOREARM, arms[0].1),
+            (part::HAND, arms[0].2),
+            (part::UPPER_ARM, arms[1].0),
+            (part::FOREARM, arms[1].1),
+            (part::HAND, arms[1].2),
+        ],
+        weapon: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        armed: false,
+    }
+}
+
 /// The figure placed for `s`.
 pub fn pose(s: &Stance) -> Pose {
+    if s.hold == Hold::Bike && s.out < 0.0 {
+        return ride(s);
+    }
     let run = (s.speed / 4.6).clamp(0.0, 1.0);
     let moving = if s.speed > 0.25 { 1.0 } else { s.speed / 0.25 };
     let (sh, ch) = (sin(s.heading), cos(s.heading));
@@ -224,7 +349,7 @@ pub fn pose(s: &Stance) -> Pose {
     let (grip, fore, tilt) = match s.hold {
         Hold::Long => ([0.085, 0.3 + bob, 0.27], Some([0.0, 0.01, 0.3]), 0.0),
         Hold::Short => ([0.03, 0.33 + bob, 0.44], Some([-0.05, -0.03, 0.0]), 0.0),
-        Hold::Blade => ([0.2, 0.16 + bob, 0.3], None, 0.5),
+        Hold::Blade | Hold::Bike => ([0.2, 0.16 + bob, 0.3], None, 0.5),
     };
     let lowered = if s.reloading { 1.0 } else { 0.0 };
     let weapon = mul(
@@ -422,6 +547,61 @@ mod tests {
     fn det(m: &M34) -> f32 {
         m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])
             + m[2] * (m[4] * m[9] - m[5] * m[8])
+    }
+
+    /// On a bike, the figure sits on the saddle, its hands reach their
+    /// grips and its feet their pedals all the way round a turn of the
+    /// cranks, its limbs keep their lengths, and its head is about where
+    /// a shot would look for it (the rules have it 1.62 over the feet).
+    #[test]
+    fn a_rider_sits_with_its_hands_and_feet_where_they_go() {
+        for k in 0..64 {
+            let stride = k as f32 / 64.0 * TAU;
+            let p = pose(&Stance {
+                speed: 6.0,
+                stride,
+                hold: Hold::Bike,
+                pitch: (k as f32 * 0.37) % 1.2 - 0.6,
+                ..stance()
+            });
+            assert!(!p.armed);
+            for (id, m) in p.parts.iter() {
+                assert!(m.iter().all(|v| v.is_finite()), "{stride}: part {id}");
+            }
+            for (a, b, l) in [
+                (3, 4, THIGH),
+                (6, 7, THIGH),
+                (9, 10, UPPER),
+                (12, 13, UPPER),
+            ] {
+                let d = len(sub(origin(&p.parts[a].1), origin(&p.parts[b].1)));
+                assert!((d - l).abs() < 1e-3, "{stride}: {a} to {b} is {d}");
+            }
+            // Each wrist where it was sent: the arm reached it.
+            for (fore, side) in [(10, -1.0f32), (13, 1.0)] {
+                let wrist = at(&p.parts[fore].1, [0.0, -FORE, 0.0]);
+                let want = [
+                    side * bike::GRIP[0] - side * 0.01,
+                    bike::GRIP[1] + 0.03,
+                    bike::GRIP[2] - 0.07,
+                ];
+                assert!(len(sub(wrist, want)) < 0.01, "{stride}: {wrist:?}");
+            }
+            // Each ankle on its pedal: the leg reached it.
+            for (shin, side) in [(4, -1.0f32), (7, 1.0)] {
+                let ankle = at(&p.parts[shin].1, [0.0, -SHIN, 0.0]);
+                let on = pedal(crank(stride), side);
+                let want = [on[0], on[1] + ANKLE, on[2] - 0.08];
+                assert!(len(sub(ankle, want)) < 0.01, "{stride}: {ankle:?}");
+            }
+            let pelvis = origin(&p.parts[0].1);
+            assert!((pelvis[1] - bike::SADDLE[1] - 0.065).abs() < 1e-3);
+            let head = at(&p.parts[2].1, [0.0, 0.13, 0.0]);
+            assert!(
+                (head[1] - 1.62).abs() < 0.12,
+                "{stride}: the head at {head:?}"
+            );
+        }
     }
 
     /// The model of a hand is a left hand (`models::part::HAND`): a

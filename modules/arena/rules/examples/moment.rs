@@ -37,6 +37,9 @@
 //! two with one shot by the player with help by blinding, through smoke
 //! from a rifle with a scope without it up by one who was blinded, and
 //! by a grenade with the player's help.
+//! On Staden (`map:10`), with `ride` the player rides the bike that
+//! stood nearest it, and with `riders` each of a crowd (`crowd`) rides
+//! one, where it stands (Arena 19).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -201,6 +204,39 @@ fn main() {
             i64::from(them.0) - i64::from(me.0),
             i64::from(them.1) - i64::from(me.1),
         );
+    }
+    // Bikes: the nearest ones are brought to the feet of those who are to
+    // ride them, the way they face, and taken.
+    let mount = |room: &mut State, j: usize| {
+        let b = room.fig[j].body(room.t);
+        let near = (0..arena_rules::drops::DROPS)
+            .filter(|&k| room.drops[k].lies() && room.drops[k].weapon == gear::BIKE)
+            .min_by_key(|&k| {
+                let d = &room.drops[k];
+                let (dx, dy) = (i64::from(d.p.0 - b.p.0), i64::from(d.p.1 - b.p.1));
+                dx * dx + dy * dy
+            });
+        if let Some(k) = near {
+            room.drops[k].p = (b.p.0, b.p.1, b.z);
+            room.drops[k].mag = (room.fig[j].yaw >> 8) as u8;
+            let id = room.drops[k].id;
+            room.pick(j, id);
+        }
+    };
+    if has("ride") {
+        mount(&mut room, slot);
+    }
+    if has("riders") {
+        let team = room.fig[slot].team;
+        for j in 0..arena_rules::SLOTS {
+            // (A bot rides no bike of its own will: these hold still on
+            // theirs, or they would take a weapon in hand and get off.)
+            if j != slot && room.fig[j].team == team && room.fig[j].alive {
+                mount(&mut room, j);
+                room.fig[j].mind.think_at = i64::MAX;
+            }
+        }
+        room.advance(room.t + 300);
     }
     if has("scope") {
         room.input(slot, Input::Scope { seq: 200, on: true });

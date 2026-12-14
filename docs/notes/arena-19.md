@@ -1,0 +1,61 @@
+# Arena 19: cyklarna på Staden
+
+Gren `cyklar`. Ägarens önskemål (13 december): "Man kanske kan i sist kvar ta en cykel och cykla
+genom banan?" Det sista av det som skulle göras med Sist kvar innan spelet vrids vidare (14
+december: banorna rensas, knivarna, nya rörelser, förstörbara väggar, fraktioner).
+
+## Vad som är gjort
+
+- **Cyklar i reglerna.** En cykel är något som ligger på marken, som ett vapen
+  (`weapons::gear::BIKE`, `drops::Drop`): `mag` säger åt vilket håll den står (256 på ett varv),
+  `spare` vilken av sex färger den har (`weapons::BIKE_PAINTS`). Staden har åtta
+  (`staden::STADEN_BIKES`, `maps::Map::bikes`): två på huvudgatan, två på gatan i söder, en på
+  torget nedanför höjden och tre uppe på höjden. De läggs ut efter vapnen när ett spel börjar, på
+  det som står under dem.
+- **Att cykla.** En figur tar en cykel bara när dess spelare ber om det (`Input::Pick` med
+  cykelns id): ingen tar en genom att gå över den, och ingen bot cyklar. Den som cyklar har cykeln i
+  handen (`Figure::hand` från `weapons::BIKE_HAND`, en hand för varje färg, `weapons::rides`), och
+  det den håller är `weapons::BIKE`, inget vapen i tabellen. Den åker 512 i stället för knivens
+  320 (8 m/s, tre femtedelar fortare; gående hälften), duckar inte, skjuter inget, kastar inget och
+  tar inte upp några vapen. Den kliver av med `Input::Drop`, eller när den tar ett vapen i handen
+  (`State::alight`): cykeln blir stående vid fötterna åt det håll figuren tittade, i sin färg, och
+  figuren har sitt långa vapen i handen, annars pistolen, annars kniven. Den som slås ut på en
+  cykel lämnar den där den föll (`State::fall_from`).
+- **Tråden.** Ett svar kan bära 80 saker på marken (förut 64), och ett svar får vara 6 144 byte
+  (förut 4 096). `wire::VERSION` är 15. Att en figur cyklar och i vilken färg står i dess hand,
+  som redan gick över tråden; inget nytt fält.
+- **Cykeln.** Formad som tingen (`res/make_props.py`): ramen ur ett avståndsfält, en egen form som
+  färgas; styret svängt bakåt mot den som sitter, sadeln, kedjekransen; hjulen (däck, fälg, nav,
+  sexton ekrar) lagda som polygoner, eftersom en yta ur fältet av något så runt och tunt blev sex
+  tusen trianglar; vevarna med pedalerna en egen form som vrids kring vevaxeln. Nära 2 976
+  trianglar, långt ifrån (över 18 m) 454 av några få stänger. Den står lutad lite åt sidan.
+- **Den som cyklar** (`rig::ride`). Sitter på sadeln, lutar sig 0,5 radianer fram mot styret, har
+  händerna på handtagen och fötterna på pedalerna, som går runt ett varv på 4,4 meter
+  (`rig::bike::TURN`); vevarna ritas vridna lika mycket (`rig::crank`), och huvudet följer siktet.
+  Steget hörs inte på cykel, och blicken guppar inte. Huvudet är inom 12 cm från där reglerna har
+  det (1,62 m).
+- **I förstaperson** (`Three::ridden`). Styret och händerna runt handtagen nederst i bilden, en bit
+  av ramen under, som svajar lite med trampet. Rutan nere till höger säger "cyklar". Vid en cykel
+  visas tangenten som sätter en på den ("E – cykla"), och de första fyra sekunderna på den
+  tangenten som tar en av.
+- **Byggordningen.** Cykelns sex former byggs efter det banan behöver för att spelas och det alla
+  banor behöver, före Stadens kjolar, och inte i en frame efter en som ritade mycket
+  (`Three::hold`). Lades de bland banans egna flyttades allt efter dem sex frames, och tornets
+  dyraste frame hamnade där bilden var dyrare (100 %).
+
+## Mått
+
+- Konformansfallen: tornet med tre andra intill 99 % av budgeten (frame 120 som förut; 98 %
+  före grenen, skillnaden är att svaret är större och att sidan ser efter cyklar). De tre nya
+  fallen 65–69 %. Rasteriseringen som förut, högst 78 % (gränden).
+- Bilderna `hojden` och `stadentrangsel` har ändrats: där syns en cykel. `granden` har ändrats
+  utan att en cykel syns: rummet har plats för fler saker på marken, och ett vapen som förut
+  försvann när en bot släppte sitt ligger nu kvar, så bottarna gör annat och kniven i handen
+  ligger i en annan skugga.
+- `res/ting.vyp` växer från 391 till 433 kB, och sidan till 5,19 MB (gränsen är 8 MB). De tio
+  tingens former är byte för byte som förut.
+
+## Att pröva
+
+- `cargo run -p arena-rules --example moment -- 3 8000 map:10 at:-575,10,15500 ride` och
+  `... crowd riders ...` är fallen `stadencyklar` och `stadencyklister`.

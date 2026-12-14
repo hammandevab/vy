@@ -29,7 +29,9 @@ use crate::{nade, Phase, State, NOBODY};
 /// Whether what lies is gear and not a weapon: a grenade, or a vest with
 /// a helmet.
 pub fn is_gear(what: u8) -> bool {
-    what == gear::VEST_HELMET || (gear::NADE..gear::NADE + nade::KINDS as u8).contains(&what)
+    what == gear::VEST_HELMET
+        || what == gear::BIKE
+        || (gear::NADE..gear::NADE + nade::KINDS as u8).contains(&what)
 }
 
 /// What a place for weapons holds when a game begins, from `chance`: a
@@ -84,9 +86,10 @@ pub fn loot(chance: u64, good: bool) -> (u8, u8, u8) {
     }
 }
 
-/// The most weapons that lie at once. (64 since Byn's church, house,
-/// cottages and shed of Arena 13 have their own; 48 before.)
-pub const DROPS: usize = 64;
+/// The most weapons that lie at once. (80 since Staden's bikes of Arena
+/// 19 stand among them; 64 since Byn's church, house, cottages and shed
+/// of Arena 13 have their own; 48 before.)
+pub const DROPS: usize = 80;
 /// How near a figure's middle must be to a weapon to take it, along the
 /// floor and up or down. Its page asks a little later than it stood
 /// there, so this is somewhat more than a figure's own size.
@@ -178,9 +181,42 @@ impl State {
         f.spare[slot] = 0;
     }
 
+    /// Figure `i` gets off the bike it rides: the bike stands at its feet
+    /// the way the figure faces, and the figure takes its weapon in hand
+    /// (Arena 19).
+    pub(crate) fn alight(&mut self, i: usize) {
+        let now = self.t;
+        let f = self.fig[i];
+        if !f.riding() {
+            return;
+        }
+        let b = f.body(now);
+        let feet = self.ground().stand(b.p, b.z).z;
+        let k = self
+            .drops
+            .iter()
+            .position(|d| !d.lies())
+            .unwrap_or_else(|| (0..DROPS).min_by_key(|&k| self.drops[k].t).unwrap_or(0));
+        self.drop_seq = self.drop_seq.wrapping_add(1).max(1);
+        self.drops[k] = Drop {
+            id: self.drop_seq,
+            weapon: gear::BIKE,
+            mag: (f.yaw >> 8) as u8,
+            spare: f.hand - weapons::BIKE_HAND,
+            by: i as u8,
+            t: now,
+            p: (b.p.0, b.p.1, feet),
+        };
+        self.in_hand_after_drop(i);
+    }
+
     /// Figure `i`, put out, lets fall its long weapon, or its pistol
-    /// when it has none, where it stood.
+    /// when it has none, where it stood; and the bike it rode stands
+    /// there.
     pub(crate) fn fall_from(&mut self, i: usize) {
+        if self.fig[i].riding() {
+            self.alight(i);
+        }
         let f = &self.fig[i];
         let slot = if f.primary != NONE {
             0
@@ -205,6 +241,11 @@ impl State {
     pub(crate) fn drop_held(&mut self, i: usize) {
         let now = self.t;
         let f = self.fig[i];
+        // Off a bike: it stands where it was ridden (Arena 19).
+        if f.alive && f.riding() {
+            self.alight(i);
+            return;
+        }
         if !f.alive || !(self.phase == Phase::Freeze || self.may_fight()) || f.hand > 1 {
             return;
         }
@@ -261,6 +302,25 @@ impl State {
         if !within(b.p, b.z, &d) {
             return;
         }
+        // On a bike, by its player's own word (`Input::Pick`): nobody
+        // takes one by walking over it, and no bot rides (Arena 19).
+        if d.weapon == gear::BIKE {
+            if !f.riding() {
+                self.drops[k] = Drop::NONE;
+                let f = &mut self.fig[i];
+                f.hand = weapons::BIKE_HAND + d.spare.min(weapons::BIKE_PAINTS - 1);
+                f.ready = now;
+                f.reload_end = i64::MAX;
+                f.burst = 0;
+                f.scoped = false;
+                self.rewalk(i);
+            }
+            return;
+        }
+        // Hands on the bar: one who rides takes up no weapon.
+        if f.riding() && !is_gear(d.weapon) {
+            return;
+        }
         if is_gear(d.weapon) {
             if self.wants_gear(i, d.weapon) {
                 self.drops[k] = Drop::NONE;
@@ -306,6 +366,9 @@ impl State {
     /// when it has less, a grenade of a kind it has none of.
     pub fn wants_gear(&self, i: usize, what: u8) -> bool {
         let f = &self.fig[i];
+        if what == gear::BIKE {
+            return false;
+        }
         if what == gear::VEST_HELMET {
             f.armour < 100 || !f.helmet
         } else {

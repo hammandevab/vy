@@ -83,6 +83,8 @@ mod tests;
 mod tests14;
 #[cfg(test)]
 mod tests18;
+#[cfg(test)]
+mod tests19;
 
 use alloc::format;
 use alloc::string::String;
@@ -1120,7 +1122,12 @@ impl Page {
         // The eye goes with the steps on the ground, and dips as the
         // figure comes down from a jump.
         let pace = &c.pace[me];
-        let run = (pace.speed() / 4.6).min(1.0);
+        // (On a bike it does not: the stride is the turn of the cranks.)
+        let run = if c.riding() {
+            0.0
+        } else {
+            (pace.speed() / 4.6).min(1.0)
+        };
         let bob = libm::sinf(2.0 * pace.stride) * 0.022 * run * (1.0 - pace.air);
         let dip = 0.1 * libm::expf(-((now - c.down_at[me]).clamp(0, 10_000) as f32) / 110.0);
         // The way up and down a screen holds: 74 degrees, a quarter of
@@ -1415,7 +1422,10 @@ impl Page {
             // (Wide enough for the longest weapon's name on one line.)
             let x = ww - 300.0;
             f.rect(Rect::new(x, y - 8.0, 286.0, 52.0), 8.0, PANEL)?;
-            if let Some(k) = c.nade_in_hand() {
+            if c.riding() {
+                f.text(x + 14.0, y, 0.0, self.s.big, "cyklar")?;
+                f.text(x + 150.0, y + 10.0, 130.0, self.s.small, "Cykel")?;
+            } else if let Some(k) = c.nade_in_hand() {
                 f.text(x + 14.0, y, 0.0, self.s.big, "kasta")?;
                 f.text(
                     x + 150.0,
@@ -1461,6 +1471,22 @@ impl Page {
                     if empty { "ta upp" } else { "byt till" },
                     weapons::get(d.weapon).name
                 );
+                let size = text_measure(self.s.read, 0.0, &text)?;
+                let r = Rect::new((ww - size.w) / 2.0 - 14.0, wh * 0.62, size.w + 28.0, 32.0);
+                f.rect(r, 8.0, PANEL)?;
+                f.text(r.x + 14.0, r.y + 7.0, 0.0, self.s.read, &text)?;
+            }
+            // At a bike, the key that gets on it; on one, the key that
+            // gets off (Arena 19).
+            let bike = if near.is_some() {
+                None
+            } else if c.just_mounted(now) {
+                Some("kliv av")
+            } else {
+                c.bike_near(now).map(|_| "cykla")
+            };
+            if let Some(what) = bike {
+                let text = format!("{} – {what}", self.menu.keys.first(act::USE));
                 let size = text_measure(self.s.read, 0.0, &text)?;
                 let r = Rect::new((ww - size.w) / 2.0 - 14.0, wh * 0.62, size.w + 28.0, 32.0);
                 f.rect(r, 8.0, PANEL)?;
@@ -2712,6 +2738,7 @@ impl Page {
             act::JUMP => self.jump = true,
             act::RELOAD => self.client.reload(now),
             act::INSPECT => self.client.inspect(now),
+            act::DROP if self.client.riding() => self.client.get_off(now),
             act::DROP => self.client.drop_held(now),
             act::USE => {
                 self.client.pick_up(now);

@@ -1140,7 +1140,7 @@ fn what_is_new_reads_back_as_it_was_written() {
     );
     // (13 since Arena 18: weapon 11 is the launcher, and grenade kind 4
     // its round; 14 with Staden, map 10, granskning 0087, fynd 6.)
-    assert_eq!(wire::VERSION, 14);
+    assert_eq!(wire::VERSION, 15);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:

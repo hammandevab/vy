@@ -384,3 +384,18 @@ pub const STADEN_WAKE: [Spot; 16] = [
     (100 * T, 420 * T, HEIGHT * Z),
     (500 * T, 470 * T, HEIGHT * Z),
 ];
+
+/// Where the bikes stand when a game begins (Arena 19): along the main
+/// street and the street to the south, on the square below the height,
+/// and on the height. Over `(x, y)` on what is under `z`; which way each
+/// stands, 256 to the turn, along its street.
+pub const STADEN_BIKES: [(i32, i32, i32, u8); 8] = [
+    (-280 * T, 10 * T, 0, 64),
+    (240 * T, -10 * T, 0, 192),
+    (-100 * T, 80 * T, 0, 64),
+    (-150 * T, -335 * T, 0, 192),
+    (330 * T, -320 * T, 0, 192),
+    (-20 * T, 205 * T, (HEIGHT + 1) * Z, 64),
+    (230 * T, 300 * T, HEIGHT * Z, 0),
+    (-520 * T, 190 * T, HEIGHT * Z, 64),
+];

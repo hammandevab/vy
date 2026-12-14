@@ -92,6 +92,10 @@ pub mod gear {
     /// 1 to [`LAST_BLADE`] less this.
     pub const BLADE: u8 = 120;
     pub const LAST_BLADE: u8 = BLADE + super::blade::KINDS as u8 - 1;
+    /// A bike standing where the last one standing is played (Arena 19):
+    /// taken, it is ridden (`super::BIKE`). Lying, its `mag` is which way
+    /// it stands, 256 to the turn.
+    pub const BIKE: u8 = 130;
     pub const VEST_PRICE: u16 = 650;
     pub const VEST_HELMET_PRICE: u16 = 1000;
     /// A helmet alone, with a vest already on.
@@ -467,6 +471,22 @@ pub const HUNTER: u8 = 10;
 /// Its rounds are grenades that burst where they meet something
 /// (`nade::SHELL`, Arena 18).
 pub const LAUNCHER: u8 = 11;
+/// What a figure riding a bike has in hand (Arena 19): no weapon of the
+/// table (and none of the numbers past it, `nade::AS_WEAPON`, `STORM`),
+/// but its speed (`BIKE_SPEED`); it fires nothing.
+pub const BIKE: u8 = 40;
+/// The hands of a figure riding a bike (`Figure::riding`): no slot, but
+/// which of `BIKE_PAINTS` paints the bike is, from this on.
+pub const BIKE_HAND: u8 = 9;
+pub const BIKE_PAINTS: u8 = 6;
+
+/// Whether `hand` is a bike's (`BIKE_HAND`).
+pub const fn rides(hand: u8) -> bool {
+    hand >= BIKE_HAND && hand < BIKE_HAND + BIKE_PAINTS
+}
+/// How fast a bike goes: three fifths more than a figure runs with a
+/// knife in hand.
+pub const BIKE_SPEED: i32 = 512;
 /// No weapon in a slot.
 pub const NONE: u8 = 255;
 

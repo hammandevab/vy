@@ -322,8 +322,14 @@ fn every_prop_s_shape_is_a_model_within_its_box() {
         let b = prop_bytes(k);
         let nv = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
         let ni = u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize;
+        // (A bike's far frame is a few bars: `tests19`.)
+        let least = if k % crate::props::NEAR_SHAPES >= shape::BIKE_PAINT {
+            (40, 120)
+        } else {
+            (100, 300)
+        };
         assert!(
-            nv > 100 && ni > 300 && ni.is_multiple_of(3),
+            nv > least.0 && ni > least.1 && ni.is_multiple_of(3),
             "shape {k}: {nv} corners"
         );
         assert_eq!(b.len(), 8 + 36 * nv + 2 * ni);
@@ -334,6 +340,7 @@ fn every_prop_s_shape_is_a_model_within_its_box() {
             shape::BUS_PAINT | shape::BUS_REST => (6.1, 3.1, 1.4),
             shape::VAN_PAINT | shape::VAN_REST => (2.85, 2.65, 1.1),
             shape::PLANTER => (0.82, 1.2, 0.82),
+            shape::BIKE_PAINT | shape::BIKE_REST | shape::BIKE_CRANKS => (0.9, 1.15, 0.36),
             _ => (0.8, 1.1, 0.5),
         };
         for i in 0..nv {

@@ -19,9 +19,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// leaves the room as one of another version, and is not left with
 /// answers it cannot read. 12 since it carries the fires of napalm and a
 /// fourth grenade, Arena 14. 13 since weapon 11 is the grenade launcher
-/// and grenade kind 4 its round, and 14 since map 10 is Staden, Arena
-/// 18.)
-pub const VERSION: u8 = 14;
+/// and grenade kind 4 its round, 14 since map 10 is Staden, Arena 18,
+/// and 15 since a view may carry 80 things on the ground, Staden's bikes
+/// among them, and a figure's hand may be its bike, Arena 19.)
+pub const VERSION: u8 = 15;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -30,8 +31,9 @@ pub const JOIN_SETUP: u8 = 1;
 /// The same for a public room: one that plays what its first player
 /// asked for, and has no host (`State::public`).
 pub const JOIN_OPEN: u8 = 2;
-/// The most bytes an answer has.
-pub const MAX_VIEW: usize = 4096;
+/// The most bytes an answer has. (6 144 since a view may carry 80
+/// things on the ground, Arena 19; 4 096 before.)
+pub const MAX_VIEW: usize = 6144;
 /// The most bytes of a question that are read.
 pub const MAX_ASK: usize = 480;
 /// Happenings an answer carries: the latest.
@@ -510,8 +512,14 @@ impl FigureView {
         match self.hand {
             0 => self.primary,
             1 => self.secondary,
+            h if crate::weapons::rides(h) => crate::weapons::BIKE,
             _ => crate::weapons::KNIFE,
         }
+    }
+
+    /// Whether it rides a bike (Arena 19).
+    pub fn riding(&self) -> bool {
+        crate::weapons::rides(self.hand)
     }
 }
 
