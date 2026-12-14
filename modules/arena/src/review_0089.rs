@@ -629,7 +629,6 @@ fn review_0089_every_knife_has_two_tricks_or_more() {
 /// over alike, look for look; the knife (0) has their two in the other
 /// order, and the folding knife (1) and the dagger (4) share theirs.
 #[test]
-#[ignore = "granskning 0089, fynd 3: jaktkniven och macheten granskas likadant"]
 fn review_0089_no_two_knives_are_looked_over_alike() {
     let ways =
         |make: u8| -> Vec<Trick> { (0..6).map(|k| trick(weapons::KNIFE, make, k)).collect() };
@@ -893,7 +892,6 @@ fn review_0089_the_player_s_knife_is_heard_once() {
 /// same comes of a swing that the room lands on one up to 30 degrees off
 /// the aim (`KNIFE_CONE`) while the aim itself meets a wall.
 #[test]
-#[ignore = "granskning 0089, fynd 1: ett hugg i en kropp framför en vägg hörs också mot väggen"]
 fn review_0089_a_stab_into_one_before_a_wall_is_not_heard_on_the_wall() {
     let mut r = Room::new(map_named("Staden"));
     let mut c = Client::new();
@@ -935,7 +933,6 @@ fn review_0089_a_stab_into_one_before_a_wall_is_not_heard_on_the_wall() {
 /// still going back. (The body it lands in is heard when the room's word
 /// comes, which on a near server is also before the blow goes forward.)
 #[test]
-#[ignore = "granskning 0089, fynd 2: det tunga slaget hörs mot väggen medan kniven dras bakåt"]
 fn review_0089_the_heavy_blow_is_heard_on_the_wall_when_it_gets_there() {
     let mut r = Room::new(map_named("Staden"));
     let mut c = Client::new();
@@ -1099,7 +1096,9 @@ fn review_0089_the_old_sounds_are_as_they_were_and_the_new_whole() {
         for pcm in &takes {
             let ms = pcm.len() * 1000 / 48_000;
             let peak = pcm.iter().map(|v| i32::from(*v).abs()).max().unwrap();
-            assert!((200..=300).contains(&ms), "sound {k}: {ms} ms");
+            // (150 since the knock on wood was made shorter and brighter
+            // after the review; 200 before.)
+            assert!((150..=300).contains(&ms), "sound {k}: {ms} ms");
             assert!((20_000..32_767).contains(&peak), "sound {k}: peak {peak}");
         }
     }
@@ -1125,17 +1124,21 @@ fn brightness(pcm: &[i16]) -> f32 {
 /// stone and the swish 3.4–5.6 kHz; their third-octave spectra differ
 /// by 4.5 dB, nearly as little as the two takes of the body differ from
 /// each other (4.1 dB). Green: it shows the state, which only an ear can judge.
+/// (After the review the wood was made a brighter knock with splinters
+/// and the body a duller, wetter thud: the test now holds them apart.)
 #[test]
-fn review_0089_the_knife_on_wood_is_near_the_knife_in_a_body() {
+fn review_0089_the_knife_on_wood_is_apart_from_the_knife_in_a_body() {
     let of = |k: usize| -> Vec<f32> { Bank::decoded(k).iter().map(|p| brightness(p)).collect() };
     let wood = of(cue::BLADE + ground::WOOD);
     let flesh = of(cue::FLESH);
     let hard = of(cue::BLADE + ground::HARD);
     let swish = of(cue::SHOT + usize::from(weapons::KNIFE));
     std::println!("bright: wood {wood:?}, flesh {flesh:?}, stone {hard:?}, swish {swish:?}");
+    // (Rättat: the knife on wood is a hollow knock and splinters, in a
+    // body a dull wet thud; the wood half again as bright at least.)
     for w in &wood {
         for f in &flesh {
-            assert!((w / f - 1.0).abs() < 0.2, "wood {w} and flesh {f}");
+            assert!(w / f > 1.5, "wood {w} and flesh {f}");
         }
     }
     for h in hard.iter().chain(&swish) {
