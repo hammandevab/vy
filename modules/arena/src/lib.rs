@@ -753,6 +753,8 @@ impl Page {
                 }
             }
         }
+        // (What the client last heard the server keeps, before this answer.)
+        let base = account::confirmed();
         match self.account.answered(request, status, &body, now) {
             account::Came::NotOurs => {}
             account::Came::Taken => return,
@@ -761,9 +763,13 @@ impl Page {
                 // had, but what the player has changed since the page
                 // began, setting by setting and key by key: that goes to
                 // the server (granskning 0083, fynd 2).
+                // Since what the client last heard the server keeps, when
+                // it has: a change at an earlier visit that never reached
+                // the server is the player's too.
                 if !kept.is_empty() {
                     let now_kept = self.menu.account_blob();
-                    let merged = account::merge(&self.began_with, &now_kept, &kept);
+                    let since = base.unwrap_or_else(|| self.began_with.clone());
+                    let merged = account::merge(&since, &now_kept, &kept);
                     if merged != now_kept {
                         self.menu.take_up_account(&merged);
                     }

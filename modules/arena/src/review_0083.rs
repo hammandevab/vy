@@ -39,8 +39,18 @@ struct Desk {
 
 impl Desk {
     fn new(net: bool, keeping: Option<Vec<u8>>) -> Desk {
+        Desk::again(net, keeping, Default::default())
+    }
+
+    /// A new visit on a client whose store holds `store`.
+    fn again(
+        net: bool,
+        keeping: Option<Vec<u8>>,
+        store: std::collections::BTreeMap<Vec<u8>, Vec<u8>>,
+    ) -> Desk {
         mock::reset();
         mock::with(|h| {
+            h.state = store;
             h.caps.net = net;
             h.caps.storage = true;
             h.caps.identity = true;
@@ -572,4 +582,54 @@ fn review_0083_no_blob_from_the_server_puts_the_settings_out_of_range() {
     }
     // Most blobs in the layout are taken up, in part or whole.
     assert!(changed > 5_000, "{changed}");
+}
+
+/// The owner, 14 December: settings and keys did not stay from one visit
+/// to the next. A change made at a visit whose save never reached the
+/// server (the player left at once, or the server was out of reach) was
+/// put back at the next visit by the server's older copy: the merge
+/// counted only what changed since that page began. Mended: the client
+/// keeps what the server last said it keeps, and what the client changed
+/// since then is the player's, at a later visit too.
+#[test]
+fn a_change_that_never_reached_the_server_stays_at_the_next_visit() {
+    let (server, custom) = kept_on_server();
+    let mut d = Desk::new(true, Some(server.clone()));
+    d.frames(3);
+    mock::with(|h| h.id_refusal = 0);
+    d.key(key::SHIFT_LEFT);
+    d.frame();
+    d.signed();
+    d.frames(3);
+    assert!(matches!(d.page.account.step, Step::Open { .. }));
+    assert_eq!(d.page.menu.keys.set, custom.set);
+    // The mouse a notch quicker, kept by the client; the save is not
+    // answered before the player leaves.
+    d.page.menu.sense_step(true);
+    let quicker = d.page.menu.sense_shown();
+    d.page.menu.keep();
+    let store = mock::with(|h| h.state.clone());
+    // The next visit: the server still has what it had.
+    let mut d = Desk::again(true, Some(server.clone()), store);
+    assert_eq!(d.page.menu.sense_shown(), quicker, "the client's store");
+    d.frames(3);
+    mock::with(|h| h.id_refusal = 0);
+    d.key(key::SHIFT_LEFT);
+    d.frame();
+    d.signed();
+    d.frames(3);
+    assert!(
+        matches!(d.page.account.step, Step::Open { .. }),
+        "{:?}",
+        d.page.account.step
+    );
+    assert_eq!(
+        d.page.menu.sense_shown(),
+        quicker,
+        "after the session opened"
+    );
+    assert_eq!(d.page.menu.keys.set, custom.set, "the account's keys");
+    // And it went to the server.
+    d.frames(3);
+    assert_eq!(d.keeping.clone().unwrap(), d.page.menu.account_blob());
 }

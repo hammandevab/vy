@@ -35,6 +35,29 @@ const SOON_MS: i64 = 600;
 /// The ID service's verbs and the page's keeping, under its origin.
 const NONCE_PATH: &str = "/_vy/id/nonce";
 const KEEP_PATH: &str = "/_vy/keep/arena/";
+/// Where the client's store keeps what the server last said it keeps
+/// under the account, in the layout of `Menu::account_blob`.
+const CONFIRMED: &str = "arena-server";
+
+/// What the server last said it keeps, as this client heard it: what the
+/// client changed since then is the client's, at a later visit too (the
+/// owner: settings and keys did not stay from one visit to the next, when
+/// a visit's last change never reached the server). `None` on a client
+/// that never heard.
+pub fn confirmed() -> Option<Vec<u8>> {
+    let mut b = [0u8; 512];
+    match vy_sdk::state_get(CONFIRMED, &mut b) {
+        Ok(n) if n > 0 && n <= b.len() => Some(b[..n].to_vec()),
+        _ => None,
+    }
+}
+
+/// Keep `kept` as what the server keeps now.
+fn confirm(kept: &[u8]) {
+    if !kept.is_empty() {
+        let _ = vy_sdk::state_put(CONFIRMED, kept);
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -311,6 +334,7 @@ impl Account {
                             saving: None,
                         };
                         let kept = body[3 + TOKEN..].to_vec();
+                        confirm(&kept);
                         // What the server has: the page takes it up, and
                         // saves only what changes after; with nothing
                         // there, what the client has goes there.
@@ -344,10 +368,13 @@ impl Account {
                 saving: Some(r),
             } if r == request => {
                 self.step = match status {
-                    200 => Step::Open {
-                        token,
-                        saving: None,
-                    },
+                    200 => {
+                        confirm(&self.sent);
+                        Step::Open {
+                            token,
+                            saving: None,
+                        }
+                    }
                     // Too soon: saved again a little later.
                     429 => {
                         self.sent.clear();
