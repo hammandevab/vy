@@ -1,9 +1,9 @@
 //! The places and the ways of the maps of the game where the last one
-//! standing wins (`arena_rules::ways`), as Rust for `src/ways_byn.rs` and
-//! `src/ways_bruket.rs`:
+//! standing wins (`arena_rules::ways`), as Rust for `src/ways_staden.rs`:
 //!
-//!   cargo run --release -p arena-rules --example ways > src/ways_byn.rs
-//!   cargo run --release -p arena-rules --example ways Bruket > src/ways_bruket.rs
+//!   cargo run --release -p arena-rules --example ways Staden > /tmp/ways.rs
+//!
+//! and then over `src/ways_staden.rs`.
 //!
 //! (Into a file of its own first, and then over the old: the rules are
 //! built with the file being written.)
@@ -12,14 +12,16 @@
 //! in the open where a figure stands on the floor and is not within a
 //! metre and a half of a named one; between two places near enough there
 //! is a way when a figure walks straight from the one to the other
-//! (`ways::walks`). The test `the_ways_of_byn_are_what_its_ground_says`
+//! (`ways::walks`). The test `the_ways_of_the_town_are_what_its_ground_says`
 //! works them out again in the same way.
 
 use arena_rules::byn::Spot;
 use arena_rules::{byn, maps, ways};
 
 fn main() {
-    let name = std::env::args().nth(1).unwrap_or_else(|| "Byn".to_string());
+    let name = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "Staden".to_string());
     let map = maps::MAPS
         .iter()
         .find(|m| m.name == name)

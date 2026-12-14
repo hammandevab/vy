@@ -1,6 +1,7 @@
 //! The seventh round of the rules held against themselves: the game where
-//! the last one standing wins, on Byn: the map and its ways, waking with
-//! a knife, the weapons and gear where they lie, the ring, and the end.
+//! the last one standing wins, on Staden (on Byn until Arena 19): the map
+//! and its ways, waking with a knife, the weapons and gear where they
+//! lie, the ring, and the end.
 
 use crate::byn::{self, Spot};
 use crate::drops::{self, Drop};
@@ -10,26 +11,26 @@ use crate::storm::{self, Doing, Storm};
 use crate::weapons::{gear, NONE};
 use crate::*;
 
-/// The map of the game.
-/// The maps of the game where the last one standing wins: Byn, Bruket
-/// and Staden (Arena 18).
+/// The maps of the game where the last one standing wins: Staden (Byn
+/// and Bruket too until Arena 19).
 fn last_maps() -> Vec<(u8, &'static maps::Map)> {
     let ks: Vec<u8> = maps::for_game(mode::LAST).collect();
-    assert_eq!(ks.len(), 3);
+    assert_eq!(ks.len(), 1);
     ks.into_iter().map(|k| (k, maps::get(k))).collect()
 }
 
-fn byn() -> (u8, &'static maps::Map) {
+/// The map of the game: Staden.
+fn town() -> (u8, &'static maps::Map) {
     let k = maps::MAPS
         .iter()
-        .position(|m| m.name == "Byn")
-        .expect("the map Byn") as u8;
+        .position(|m| m.name == "Staden")
+        .expect("the map Staden") as u8;
     (k, maps::get(k))
 }
 
 /// A room of the game with one person and bots filling it, the game on.
 fn room(seed: u64) -> (State, usize) {
-    let (k, _) = byn();
+    let (k, _) = town();
     let mut s = State::new();
     s.open(seed);
     let me = s
@@ -51,11 +52,11 @@ fn room(seed: u64) -> (State, usize) {
     (s, me)
 }
 
-/// The ways kept with Byn and with Bruket are what their grounds say:
+/// The ways kept with Staden are what its ground says:
 /// the places, and the ways between them, worked out again as
 /// `examples/ways.rs` does.
 #[test]
-fn the_ways_of_byn_are_what_its_ground_says() {
+fn the_ways_of_the_town_are_what_its_ground_says() {
     for (k, map) in last_maps() {
         let kept = ways::of(k);
         let ground = map.ground();
@@ -79,11 +80,11 @@ fn the_ways_of_byn_are_what_its_ground_says() {
     assert!(ways::of(0).is_empty());
 }
 
-/// From every place of Byn's ways a walk leads to every other: its
-/// houses, the floors of the tower and the barn's loft are all reached
-/// and all left. The same on Bruket.
+/// From every place of Staden's ways a walk leads to every other: its
+/// houses, the height, the footbridge and the tower are all reached and
+/// all left.
 #[test]
-fn every_place_of_byn_leads_to_every_other() {
+fn every_place_of_the_town_leads_to_every_other() {
     for (k, map) in last_maps() {
         every_place_leads_to_every_other(k, map.name);
     }
@@ -290,10 +291,10 @@ fn the_fine_index_changes_no_answer() {
 }
 
 /// The buckets that find how far each place is from a goal find what
-/// asking every place each time found, for every goal of Byn.
+/// asking every place each time found, for every goal of Staden.
 #[test]
 fn the_ways_to_each_goal_are_as_asking_every_place_found_them() {
-    let (k, _) = byn();
+    let (k, _) = town();
     let w = ways::of(k);
     for goal in 0..w.len() {
         assert_eq!(
@@ -482,7 +483,7 @@ fn a_grenade_through_the_index_flies_as_asking_every_solid_had_it() {
 /// open, each apart from the others; where weapons lie a figure can stand
 /// and reach them, by a place of the ways near it.
 #[test]
-fn byn_has_room_to_wake_and_its_weapons_can_be_reached() {
+fn the_town_has_room_to_wake_and_its_weapons_can_be_reached() {
     for (k, map) in last_maps() {
         room_to_wake_and_weapons_reached(k, map);
     }
@@ -544,7 +545,7 @@ fn room_to_wake_and_weapons_reached(k: u8, map: &maps::Map) {
 #[test]
 fn everyone_wakes_alone_with_a_knife_and_weapons_lie_about() {
     let (s, me) = room(1);
-    let (_, map) = byn();
+    let (_, map) = town();
     let mut at = Vec::new();
     for (i, f) in s.fig.iter().enumerate() {
         assert!(f.present && f.alive, "{i}");
@@ -557,7 +558,12 @@ fn everyone_wakes_alone_with_a_knife_and_weapons_lie_about() {
         at.push(p);
     }
     assert_eq!(s.woke as usize, SLOTS);
-    let lying: Vec<&Drop> = s.drops.iter().filter(|d| d.lies()).collect();
+    // (And the town's bikes, Arena 19: `tests19`.)
+    let lying: Vec<&Drop> = s
+        .drops
+        .iter()
+        .filter(|d| d.lies() && d.weapon != gear::BIKE)
+        .collect();
     assert_eq!(lying.len(), map.loot.len());
     assert!(lying.iter().any(|d| drops::is_gear(d.weapon)));
     assert!(lying.iter().any(|d| !drops::is_gear(d.weapon)));
@@ -637,7 +643,7 @@ fn weapons_and_gear_are_taken_where_they_lie() {
 /// ring before, to nothing; the plan is the same from the same chance.
 #[test]
 fn the_ring_closes_in_steps_to_nothing() {
-    let half = byn::HALF * (M / 10);
+    let half = crate::staden::HALF * (M / 10);
     for chance in 0..40u64 {
         let p = Storm::plan(1_000, half, chance);
         assert_eq!(p, Storm::plan(1_000, half, chance));
@@ -673,7 +679,7 @@ fn the_ring_harms_those_outside_it() {
         s.fig[j].trigger = false;
     }
     // The player out at a corner, and the ring small, about the middle.
-    let corner = (byn::HALF - 20) * (M / 10);
+    let corner = (crate::staden::HALF - 20) * (M / 10);
     s.place(me, (-corner + 4 * M, -corner + 4 * M), 0);
     s.fig[me].armour = 100;
     s.storm.t0 = s.t - storm::WAIT[0] - storm::CLOSE[0] - storm::WAIT[1] - 1;
@@ -730,7 +736,7 @@ fn the_last_one_standing_wins_and_a_new_game_begins() {
     assert_eq!(s.phase, Phase::Freeze);
     assert!(s.fig.iter().all(|f| f.alive && f.primary == NONE));
     // One alone in a room (no bots) plays on by itself.
-    let (k, _) = byn();
+    let (k, _) = town();
     let mut t = State::new();
     t.open(5);
     t.join_with(
@@ -772,11 +778,11 @@ fn everyone_is_a_foe() {
     assert!(!s.fig[me].alive, "no bot is taken over");
 }
 
-/// Bots alone on Byn find weapons, keep in the ring and fight it out: the
+/// Bots alone on Staden find weapons, keep in the ring and fight it out: the
 /// games end with one standing within the ring's time. The same on
 /// Bruket.
 #[test]
-fn bots_play_byn_to_its_end() {
+fn bots_play_the_town_to_its_end() {
     for (k, seed) in last_maps()
         .into_iter()
         .flat_map(|(k, _)| (0..3u64).map(move |seed| (k, seed)))

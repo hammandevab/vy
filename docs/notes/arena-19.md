@@ -72,6 +72,34 @@ hugg ska höras olika i luften, mot en vägg och mot en fiende.
   Ljuden som lämnas till klienten är 12,5 MB av de 16 MiB en sida får ha (förut 12,2). Musiken blir
   klar efter 473 frames i menyn (464 före grenen; "460" i noteringen för Arena 18 var redan fel).
 
+## Banorna som togs bort (gren `banor`)
+
+Ägarens beslut (14 december): bara de nya banorna med höjd, trappor och ramper blir kvar, en i
+varje spel: Kanalen i Utslagning, Varvet i Zoner och Staden i Sist kvar. Två nya banor i varje
+spel kommer senare.
+
+- **Reglerna.** `maps::MAPS` har tre banor: Kanalen (0), Varvet (1) och Staden (2). Hamnen,
+  Kvarteret, Ruinen, Bangården, Lagret, Borgen, Byn och Bruket är borta, liksom `bruket.rs` och
+  bottarnas vägar på Byn och Bruket (`ways_byn.rs`, `ways_bruket.rs`). `byn.rs` behåller bara det
+  som Staden byggs med. Stadens vägar är räknade om (`ways_staden.rs`, 717 platser): ett av
+  borden fick en markering till, så att bottarna hittar dit.
+- **Testerna** som prövade varje bana prövar de tre; de som bara gällde en borttagen bana är
+  borttagna, och de som prövade något särskilt på Byn (fönster, takhopp, trappor, ljud mot
+  marken, bottarnas väg till saker) prövar samma sak på Staden. En bot som skickas till platsen
+  för sak 17 på Staden från söder blir stående; testet säger det och hoppar över just den
+  (`review_0074`). Rummets tester (`crates/vy-room/tests/arena.rs`) kör sju minuter i stället för
+  fem: en runda Sist kvar på Staden varar längre än de två minuterna innan värden byter spel, och
+  en runda på Kanalen en och en halv till två.
+- **Sidan.** Ringens vägg byggs före kjolarna (`three::Job::Wall`), så att den finns när
+  Staden visas första gången; förut kom den sist och syntes inte i fallen.
+- **Fallen.** Nio fall på de borttagna banorna är borta. De andra står på Kanalen, Varvet och
+  Staden med nya platser; ett fall som börjar med Enter väntar tio frames till, för Kanalen tar
+  56 frames att bygga. Rökmolnen står norr om spelaren, så att solen inte lyser rakt igenom dem
+  mot ögat. Alla 51 Arena-bilder är ritade om.
+- **Bottarna på Varvet** (`rules/examples/rounds.rs`, 120 rundor, nivån medel): anfallarna vinner
+  48 %, en runda tar i median 44 sekunder och var trettonde avgörs av en zon. På Kanalen: median 34
+  sekunder, och det första laget vinner 58 av 120.
+
 ## Mått
 
 - Konformansfallen: tornet med tre andra intill 99 % av budgeten (frame 120 som förut; 98 %
@@ -86,5 +114,5 @@ hugg ska höras olika i luften, mot en vägg och mot en fiende.
 
 ## Att pröva
 
-- `cargo run -p arena-rules --example moment -- 3 8000 map:10 at:-575,10,15500 ride` och
+- `cargo run -p arena-rules --example moment -- 3 8000 map:2 at:-575,10,15500 ride` och
   `... crowd riders ...` är fallen `stadencyklar` och `stadencyklister`.
