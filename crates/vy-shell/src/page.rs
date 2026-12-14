@@ -201,6 +201,16 @@ pub fn load(fetcher: &Fetcher, source: &Source) -> Result<LoadedPage, LoadError>
             let trusted = fetched.trusted();
             let restriction = fetched.restriction().cloned();
             let unconfirmed = fetched.unconfirmed_key().map(str::to_string);
+            // Why a page is restricted, whole, for whoever reads the log:
+            // the chrome has room for a few words only.
+            if let Some(why) = &restriction {
+                let asks = if unconfirmed.is_some() {
+                    "; the publisher is not confirmed, and net may be asked for"
+                } else {
+                    ""
+                };
+                eprintln!("vy-shell: {address} in restricted mode: {why}{asks}");
+            }
             let verdicts = fetched.grants();
             let net_class = fetched.net_class();
             let Package {

@@ -143,3 +143,28 @@ kontroll av loggen, en logg som inte går att läsa tagen för ingen logg, en kn
 svaret sparat för origin i stället för origin och nyckel, och nyckeln tappad mellan hämtningen och
 fönstret. Granskaren planterade femton fel i hämtningen och policyn (granskning 0048); de tre som
 då gick igenom fångas nu av testerna ovan.
+
+## Ändring den 14 december 2026: ett uppslag som misslyckas frågar också
+
+**Vad.** SPEC-7.4.7 gäller nu också när uppslaget av `_vy.<värd>` misslyckas, inte bara när
+posten saknas. Ägaren provade Arena på en ny dator där uppslaget av Railways värd misslyckades
+(skälet "DNS-uppslaget misslyckades"): ingen fråga kom, `net` gick inte att klicka, och spelet
+gick inte att spela. På den gamla datorn kom svaret "ingen post", och frågan.
+
+**Vem kan missbruka.** Den som kan få uppslaget att misslyckas för användaren: den som sitter på
+vägen till användarens namnserver, eller namnservern själv. Den kan i dag lika gärna svara att
+posten inte finns (punkt 5 ovan): DNS utan DNSSEC går att förfalska. Ett misslyckat uppslag ger
+alltså inget som ett förfalskat tomt svar inte redan ger: en fråga om sidans egen server, med
+"utgivaren är inte bekräftad", och inget annat.
+
+**Hur begränsas det.** Som för en saknad post: frågan kommer bara vid första besöket, när
+manifestet verifieras med nyckeln i `/.well-known/vy-key` (och i loggen om origin har en), bara om
+`net` och bara för sidans egen `https://`-origin. Ingen nyckel pinnas. En post som anger en annan
+nyckel eller inte går att läsa ger fortfarande ingen fråga: där har ägaren sagt något. Skälet som
+visas är fortfarande "DNS-uppslaget misslyckades", och klienten skriver nu hela skälet i sin logg
+(`vy-shell: <adress> in restricted mode: ...`), så att felet går att se.
+
+**Test som bevisar begränsningen.** `spec_7_4_7_nothing_else_lets_a_restricted_page_ask`
+(vy-proto): ett uppslag som misslyckas på fyra sätt (tidsgräns, SERVFAIL, ingen namnserver, ett fel
+från systemet) ger skälet `DnsFailed` och frågan om `net`, och inget annat; en post med en annan
+nyckel och en post som inte går att läsa ger ingen fråga, som förut.

@@ -903,3 +903,39 @@ fn the_windows_test_build_tries_vy_id_and_ships_no_key() {
         "before the folder is saved"
     );
 }
+
+/// The Windows test build from main is published for anyone to download
+/// (the owner, 14 December 2026): as the pre-release `provbygge`, never a
+/// release of its own and never marked the latest, made afresh from each
+/// build so that the link to its zip stays the same. Only a build of main
+/// publishes, only the job that does may write to the repository, and the
+/// folder is searched for a key once more, as it is downloaded, before it
+/// is zipped and published.
+#[test]
+fn the_windows_test_build_is_published_as_a_pre_release_with_no_key() {
+    let text = workflow("windows-prov.yml");
+    let all = code(&text);
+    assert_eq!(jobs(&text), ["prov", "publicera"]);
+    let (_, publish) = all
+        .split_once("\n  publicera:\n")
+        .expect("the job publicera");
+    assert!(publish.contains("needs: prov"));
+    assert!(publish.contains("if: github.ref == 'refs/heads/main'"));
+    assert!(publish.contains("contents: write"));
+    // The workflow as a whole reads only; the build job writes nothing.
+    let (head, _) = all.split_once("\njobs:\n").unwrap();
+    assert!(head.contains("permissions:\n  contents: read"));
+    let (build, _) = all.split_once("\n  publicera:\n").unwrap();
+    assert!(!build.contains("contents: write"));
+    // Searched, then zipped, then published.
+    let searched = publish
+        .find("find Vy -name '*.key'")
+        .expect("a search for keys");
+    let zipped = publish.find("zip -qr").expect("a zip");
+    let published = publish
+        .find("gh release create provbygge")
+        .expect("the pre-release");
+    assert!(searched < zipped && zipped < published);
+    assert!(publish.contains("--prerelease --latest=false"));
+    assert!(!publish.contains("release create v"), "no tag of a release");
+}
