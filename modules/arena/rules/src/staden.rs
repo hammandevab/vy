@@ -105,8 +105,13 @@ impl Free {
                     15,
                     WOOD,
                 );
+                // What lies on the table is got to from before it: a walk
+                // leads there (Arena 19; the nearest place was outside,
+                // behind the back wall).
                 if k % 2 == 1 {
-                    self = self.cache(a, left + 6, 36, 15, false);
+                    self = self
+                        .cache(a, left + 6, 36, 15, false)
+                        .mark(a, left + 6, 20, 1);
                 }
             }
             self = self

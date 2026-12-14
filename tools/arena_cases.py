@@ -23,6 +23,11 @@ def listing(rooms):
     return out
 
 def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semantic=None, count=None):
+    # The room is asked for ten frames later since Arena 19 (JOIN): a case
+    # that goes into a room runs ten frames more, and what it shows comes
+    # as many frames later.
+    if any(e.startswith(JOIN) for e in events):
+        frames += 10
     out = [f'[[case]]', f'name = "{name}"'.ljust(52) + f'# {note}', 'module = "arena"', f'width = {w}', f'height = {h}', 'scale = 1', f'frames = {frames}']
     if seed is not None or count is not None:
         out.append('capabilities = ["net"]')
@@ -47,14 +52,14 @@ def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semant
     return "\n".join(out) + "\n"
 
 ENTER = '{kind = "key_down", code = 40, after_frames = 1},'
-JOIN = '{kind = "fetch_done", after_frames = 50},'
+JOIN = '{kind = "fetch_done", after_frames = 60},'
 SYNC = '{kind = "fetch_done", after_frames = 2},'
 
 head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstaperson för två lag om fem i ett rum på
 # servern (docs/multiplayer/README.md), ritat genom 3D-lagret (ABI 1.1), från Arena 16 i linjärt ljus med punktljus och glas
 # (ABI 1.5, SPEC bilaga H), och styrt med låst mus (ABI 1.2, SPEC bilaga E). Sidan börjar i sin startmeny och ber om ett rum först när spelaren väljer det; Enter i
 # menyn är "Spela nu". Under tiden räknar den fram sina modeller, en per frame: när den bana den börjar
-# på går att rita (50 frames) kan den be sin server om rummet. Sedan avkodar den sina inspelade ljud, lite
+# på går att rita (60 frames, Kanalen, från Arena 19) kan den be sin server om rummet. Sedan avkodar den sina inspelade ljud, lite
 # per frame, och lämnar dem till klienten en tagning i taget (ABI 1.3, SPEC bilaga F; headless spelas
 # ingenting), sin musik på samma sätt och inte under en runda, och de andra banornas modeller; servern
 # bestämmer allt.
@@ -62,10 +67,10 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # "servern" som en gjorde i ett ögonblick av en match. Svaren är utskrivna av reglerna själva:
 #   (cd modules/arena && cargo run -p arena-rules --example moment -- <frö> <ms> [map:<k>] [buy] [zones] [nades] [smoke] [scope] [heavy] [weapon:<nr>] [blade:<k>] [ground] [out] [feed] [crowd] [cloud:<x>,<y>]… [at:<x>,<y>,<vinkel>])
 # är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar,
-# på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, zonspelets 4 Lagret och 5 Borgen, 6 Byn och
-# 7 Bruket där den sista som står vinner, och från Arena 17 8 Kanalen och zonspelets 9 Varvet, och
-# från Arena 18 10 Staden där den sista som står vinner; där står från Arena 19 åtta cyklar, och med ride
-# cyklar spelaren på den som stod närmast, med riders var och en i en crowd på sin)
+# på bana k (från Arena 19 0 Kanalen, zonspelets 1 Varvet och 2 Staden där den sista som står vinner;
+# de åtta första banorna är borta: Hamnen, Kvarteret, Ruinen, Bangården, Lagret, Borgen, Byn och Bruket;
+# på Staden står åtta cyklar, och med ride cyklar spelaren på den som stod närmast, med riders var och
+# en i en crowd på sin)
 # (med buy har spelaren köpt karbin, väst och hjälm; med zones spelar rummet zonspelet; med nades har
 # spelaren en granat av varje sort; med smoke har spelaren kastat en rökgranat rakt fram när rundan
 # började, eller åt ett visst håll med smoke:<vinkel>; med scope har spelaren prickskyttegeväret med
@@ -83,7 +88,7 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # skriver om det här blocket när trådformatet eller banorna ändras.
 
 '''
-IN = [ENTER + "  # Enter i startmenyn: spela nu, och musen låses vid det trycket", JOIN + "         # modellerna är byggda efter 50 frames; den femtioförsta ber om ett rum", SYNC + "          # svaret på första frågan: rummets läge"]
+IN = [ENTER + "  # Enter i startmenyn: spela nu, och musen låses vid det trycket", JOIN + "         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum", SYNC + "          # svaret på första frågan: rummets läge"]
 def turn(dx, dy, after, note=""):
     return ['{kind = "pointer_delta", dx = %d, dy = %d, after_frames = %d},%s' % (dx, dy, after, ("   # " + note) if note else "")]
 cases = [
@@ -91,11 +96,12 @@ cases = [
     case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 53,
          count=listing([
              # game, map, phase, round, score, figures, bots, standing
+             # (Banorna från Arena 19: 0 Kanalen, 1 Varvet, 2 Staden.)
              ("UT1", 6, [0, 0, 2, 4, 2, 1, 10, 4, 7]),
-             ("SIST1", 4, [2, 6, 2, 1, 0, 0, 10, 6, 9]),
-             ("KATT", 3, [0, 1, 1, 2, 1, 0, 3, 0, 3]),
-             ("ZON1", 2, [1, 4, 1, 1, 0, 0, 10, 8, 10]),
-             ("UT2", 10, [0, 3, 3, 7, 4, 2, 10, 0, 6]),
+             ("SIST1", 4, [2, 2, 2, 1, 0, 0, 10, 6, 9]),
+             ("KATT", 3, [0, 0, 1, 2, 1, 0, 3, 0, 3]),
+             ("ZON1", 2, [1, 1, 1, 1, 0, 0, 10, 8, 10]),
+             ("UT2", 10, [0, 0, 3, 7, 4, 2, 10, 0, 6]),
          ]),
          events=['{kind = "fetch_done", after_frames = 2},  # listan över rummen',
                  '{kind = "pointer_down", x = 700, y = 480, after_frames = 40},  # ett klick väljer det andra rummet',
@@ -103,35 +109,25 @@ cases = [
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),
     case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den", 1280, 800, 55,
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),
-    case("arena-1280x800@1-kop", "Hamnen i köptiden (frö 3, 2,5 s): startplatsen, butiken öppen med vapen, skydd och granater", 1280, 800, 61, 3, 2500, how=["map:0"], semantic="arena-kop",
+    case("arena-1280x800@1-kop", "Kanalen i köptiden (frö 3, 2,5 s): startplatsen, butiken öppen med vapen, skydd och granater", 1280, 800, 61, 3, 2500, how=["map:0"], semantic="arena-kop",
          events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken']),
-    case("arena-1280x800@1-hjalmar", "Hamnen i köptiden med hjälmar (frö 3, 2,5 s, helmets): spelaren framför laget, vänd mot det, så att ansiktena under hjälmarna syns", 1280, 800, 67, 3, 2500, how=["map:0", "helmets", "at:-228,40,49152"],
+    case("arena-1280x800@1-hjalmar", "Kanalen i köptiden med hjälmar (frö 3, 2,5 s, helmets): spelaren framför laget, vänd mot det, så att ansiktena under hjälmarna syns", 1280, 800, 67, 3, 2500, how=["map:0", "helmets", "at:-330,40,49152"],
          events=IN),
-    case("arena-1280x800@1-runda", "Hamnen när rundan just börjat (frö 3, 7,2 s): musen låst sedan Enter, blicken längs gården där laget springer ut", 1280, 800, 67, 3, 7200, how=["map:0"],
+    case("arena-1280x800@1-runda", "Kanalen när rundan just börjat (frö 3, 7,2 s): musen låst sedan Enter, blicken längs gården där laget springer ut", 1280, 800, 67, 3, 7200, how=["map:0"],
          events=IN + turn(3300, 60, 3, "en knapp kvarts varv åt höger")),
-    case("arena-1280x800@1-trangsel", "Hamnen i spel med tre lagkamrater tätt runt spelaren (frö 3, 6,2 s, crowd): ingen går igenom någon, och sidan förutser sin figur bland dem inom budgeten", 1280, 800, 140, 3, 6200, how=["map:0", "crowd"],
+    case("arena-1280x800@1-trangsel", "Kanalen i spel med tre lagkamrater tätt runt spelaren (frö 3, 6,2 s, crowd): ingen går igenom någon, och sidan förutser sin figur bland dem inom budgeten", 1280, 800, 140, 3, 6200, how=["map:0", "crowd"],
          events=IN),
-    case("arena-1280x800@1-ruinen", "Ruinen i köptiden med karbin, väst och hjälm (frö 1, 2,5 s): sidan bygger först Hamnens modeller, så Ruinens kommer efter svaret", 1280, 800, 129, 1, 2500, how=["map:2", "buy"],
-         events=IN + turn(2000, -200, 71)),
-    case("arena-1280x800@1-kvarteret", "Kvarteret i köptiden (frö 2, 2,5 s): husen med fönster, laget vid starten", 1280, 800, 113, 2, 2500, how=["map:1"],
-         events=IN + turn(-2500, -300, 53)),
-    case("arena-800x600@1-tabell", "Kvarteret (frö 2, 30 s) i ett mindre fönster: Tab under låset visar ställningen (SPEC-E.2.6)", 800, 600, 113, 2, 30000, how=["map:1"],
+    case("arena-800x600@1-tabell", "Kanalen (frö 2, 30 s) i ett mindre fönster: Tab under låset visar ställningen (SPEC-E.2.6)", 800, 600, 113, 2, 30000, how=["map:0"],
          events=IN + ['{kind = "key_down", code = 43, after_frames = 53},  # Tab är sidans medan musen är låst']),
-    case("arena-1280x800@1-lagret", "zonspelet på Lagret (frö 7, 35 s): spelaren i hallen vid zon A, under taket, med lådorna och hyllorna; dörrarna mot mitten och gången", 1280, 800, 129, 7, 35000, how=["map:4", "zones", "at:118,150,7250"],
-         events=IN + turn(0, 500, 71, "blicken lite ner mot ringen")),
-    case("arena-1280x800@1-borgen", "zonspelet på Borgen (frö 5, 30 s), i skymningen: spelaren i borggården vid zon A, brunnen och porten", 1280, 800, 129, 5, 30000, how=["map:5", "zones", "at:140,-40,7500"],
-         events=IN + turn(0, 400, 71)),
-    case("arena-1280x800@1-bangarden", "Bangården i köptiden (frö 3, 2,5 s) en grå dag: godsskjulet, tågen med containrar och rälsen", 1280, 800, 129, 3, 2500, how=["map:3", "at:-235,80,20000"],
-         events=IN + turn(0, 200, 71)),
-    case("arena-1280x800@1-kanalen", "Kanalen i spel (frö 3, 9 s): spelaren på norra bron, två och en halv meter upp, blicken söderut längs den torrlagda kanalen: kajerna, trappan och sliprampen ner, slussporten och södra bron", 1280, 800, 129, 3, 9000, how=["map:8", "at:-20,140,32768,25"],
+    case("arena-1280x800@1-kanalen", "Kanalen i spel (frö 3, 9 s): spelaren på norra bron, två och en halv meter upp, blicken söderut längs den torrlagda kanalen: kajerna, trappan och sliprampen ner, slussporten och södra bron", 1280, 800, 129, 3, 9000, how=["map:0", "at:-20,140,32768,25"],
          events=IN),
-    case("arena-1280x800@1-varvet", "zonspelet på Varvet (frö 5, 30 s): spelaren på ställningen vid fartyget, blicken mot rampen upp till däcket fem meter upp och hallen med zon A bortom", 1280, 800, 129, 5, 30000, how=["map:9", "zones", "at:-140,10,16384,25"],
+    case("arena-1280x800@1-varvet", "zonspelet på Varvet (frö 5, 30 s): spelaren på ställningen vid fartyget, blicken mot rampen upp till däcket fem meter upp och hallen med zon A bortom", 1280, 800, 129, 5, 30000, how=["map:1", "zones", "at:-140,10,16384,25"],
          events=IN),
-    case("arena-1280x800@1-folj", "Hamnen (frö 3, 9 s): spelaren är ute, och blicken följer en lagkamrat bakifrån; den är en bot, och E tar över den", 1280, 800, 67, 3, 9000, how=["map:0", "out"],
+    case("arena-1280x800@1-folj", "Kanalen (frö 3, 9 s): spelaren är ute, och blicken följer en lagkamrat bakifrån; den är en bot, och E tar över den", 1280, 800, 67, 3, 9000, how=["map:0", "out"],
          events=IN),
-    case("arena-1280x800@1-mvp", "Lagret (frö 3, 127 s): rundan är slut på tid, försvararna vann; rundans MVP och spelarens skada i rundan och matchen", 1280, 800, 129, 3, 127000, how=["map:4"],
+    case("arena-1280x800@1-mvp", "zonspelet på Varvet (frö 3, 127 s): rundan är slut; rundans MVP och spelarens skada i rundan och matchen", 1280, 800, 129, 3, 127000, how=["map:1", "zones"],
          events=IN),
-    case("arena-1280x800@1-pistoler", "Hamnen när rundan just börjat (frö 3, 7,2 s): den tunga pistolen i handen, blank med trägrepp; handen med fingrar om greppet", 1280, 800, 67, 3, 7200, how=["map:0", "heavy"],
+    case("arena-1280x800@1-pistoler", "Kanalen när rundan just börjat (frö 3, 7,2 s): den tunga pistolen i handen, blank med trägrepp; handen med fingrar om greppet", 1280, 800, 67, 3, 7200, how=["map:0", "heavy"],
          events=IN + turn(1200, 120, 3)),
     case("arena-1280x800@1-tangenter", "startmenyn: fliken Tangenter, varje sak man gör och dess två tangenter", 1280, 800, 6, semantic="arena-tangenter",
          events=['{kind = "pointer_down", x = 100, y = 332, after_frames = 3},  # fliken Tangenter', '{kind = "pointer_up", x = 100, y = 332},']),
@@ -141,85 +137,77 @@ cases = [
          events=['{kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar', '{kind = "pointer_up", x = 80, y = 288},']),
     case("arena-1280x800@1-musik", "startmenyn i fem sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten", 1280, 800, 300,
          events=['{kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)', '{kind = "pointer_up", x = 640, y = 150},']),
-    case("arena-1280x800@1-rok", "Hamnen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["map:0", "nades", "smoke:24576"],
+    case("arena-1280x800@1-rok", "Kanalen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["map:0", "nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 33, after_frames = 3},  # 4 tar spränggranaten']),
-    case("arena-1280x800@1-napalm", "Hamnen (frö 3, 9 s): napalm brinner sex meter framför och två meter till vänster om spelaren, intill en container, fullvuxen sedan en och en halv sekund: marken svart, eldtungorna blå vid foten och orange och gula upp mot spetsen, och inga på andra sidan containerns vägg", 1280, 800, 129, 3, 9000, how=["map:0", "at:-245,-20,16384", "fire:-185,0"],
+    case("arena-1280x800@1-napalm", "Kanalen (frö 3, 9 s): napalm brinner sex meter framför och två meter till vänster om spelaren på gården där laget börjar, fullvuxen sedan en och en halv sekund: marken svart, eldtungorna blå vid foten och orange och gula upp mot spetsen", 1280, 800, 129, 3, 9000, how=["map:0", "at:-390,-60,16384", "fire:-330,-40"],
          events=IN),
-    case("arena-1280x800@1-ielden", "Hamnen (frö 3, 9 s): spelaren står i kanten av napalm som brinner; inga tungor närmare ögat än en meter, och bilden ryms i budgeten", 1280, 800, 129, 3, 9000, how=["map:0", "at:-245,-20,16384", "fire:-220,-20"],
+    case("arena-1280x800@1-ielden", "Kanalen (frö 3, 9 s): spelaren står i kanten av napalm som brinner; inga tungor närmare ögat än en meter, och bilden ryms i budgeten", 1280, 800, 129, 3, 9000, how=["map:0", "at:-390,-60,16384", "fire:-365,-60"],
          events=IN),
-    case("arena-1280x800@1-rokkant", "Hamnen (frö 3, 9 s): spelaren ställd i kanten av sitt eget rökmoln, där bollarna och det grå möts; rasteriseringen ryms i budgeten (granskning 0052, fynd 1)", 1280, 800, 67, 3, 9000, how=["map:0", "nades", "smoke:49152", "at:-245,80,16384"],
+    case("arena-1280x800@1-rokkant", "Kanalen (frö 3, 9 s): spelaren ställd i kanten av ett rökmoln nere i kanalen, där bollarna och det grå möts; rasteriseringen ryms i budgeten (granskning 0052, fynd 1)", 1280, 800, 67, 3, 9000, how=["map:0", "cloud:-30,55", "at:-30,8,0"],
          events=IN),
-    case("arena-1280x800@1-rokfyra", "Hamnen (frö 3, 9 s): fyra rökmoln framför spelaren, två av dem fem meter bort, och ställningen uppe: bollarna ritas och tar det mesta av sin del av bilden (granskning 0052, fynd U3)", 1280, 800, 67, 3, 9000,
-         how=["map:0", "buy", "cloud:-75,20", "cloud:-75,-20", "cloud:-40,0", "cloud:-40,40", "at:-120,0,16384"],
+    case("arena-1280x800@1-rokfyra", "Kanalen (frö 3, 9 s): fyra rökmoln framför spelaren nere i den torrlagda kanalen, två av dem fem meter bort, och ställningen uppe: bollarna ritas och tar det mesta av sin del av bilden (granskning 0052, fynd U3)", 1280, 800, 67, 3, 9000,
+         how=["map:0", "buy", "cloud:-50,50", "cloud:-10,50", "cloud:-50,85", "cloud:-10,85", "at:-30,6,0"],
          events=IN + ['{kind = "key_down", code = 43, after_frames = 3},  # Tab: ställningen']),
-    case("arena-1280x800@1-roksex", "Hamnen (frö 3, 9 s): sex rökmoln framför spelaren och ställningen uppe, det dyraste granskningen hittade: bollarna skulle kosta mer än sin del, så luften hitom molnen är tjock i stället och ingen boll ritas", 1280, 800, 67, 3, 9000,
-         how=["map:0", "buy", "cloud:-75,20", "cloud:-75,-20", "cloud:-40,0", "cloud:-40,40", "cloud:-40,-35", "cloud:0,0", "at:-120,0,16384"],
+    case("arena-1280x800@1-roksex", "Kanalen (frö 3, 9 s): sex rökmoln framför spelaren nere i kanalen och ställningen uppe, det dyraste granskningen hittade: bollarna skulle kosta mer än sin del, så luften hitom molnen är tjock i stället och ingen boll ritas", 1280, 800, 67, 3, 9000,
+         how=["map:0", "buy", "cloud:-50,50", "cloud:-10,50", "cloud:-50,85", "cloud:-10,85", "cloud:-55,110", "cloud:-5,110", "at:-30,6,0"],
          events=IN + ['{kind = "key_down", code = 43, after_frames = 3},  # Tab: ställningen']),
     case("arena-1920x1080@1-roksex", "samma sex moln i ett större fönster, där världen tar mindre av bilden och bollarnas del är dubbelt så stor: varje moln ritas som det är", 1920, 1080, 67, 3, 9000,
-         how=["map:0", "buy", "cloud:-75,20", "cloud:-75,-20", "cloud:-40,0", "cloud:-40,40", "cloud:-40,-35", "cloud:0,0", "at:-120,0,16384"],
+         how=["map:0", "buy", "cloud:-50,50", "cloud:-10,50", "cloud:-50,85", "cloud:-10,85", "cloud:-55,110", "cloud:-5,110", "at:-30,6,0"],
          events=IN + ['{kind = "key_down", code = 43, after_frames = 3},  # Tab: ställningen']),
-    case("arena-1280x800@1-kikare", "Ruinen (frö 1, 9 s) genom kikarsiktet från den plats och åt det håll där världen kostar mest att rita av 1 200 prövade, med blicken lite sänkt och ett rökmoln tjugofem meter bort: genom siktet har bollarna en mindre del", 1280, 800, 133, 1, 9000,
-         how=["map:2", "scope", "cloud:-57,97", "at:120,-80,57344"],
+    case("arena-1280x800@1-kikare", "Kanalen (frö 1, 9 s) genom kikarsiktet från norra bron, blicken söderut längs kanalen och lite sänkt, ett rökmoln tjugofem meter bort: genom siktet har bollarna en mindre del", 1280, 800, 133, 1, 9000,
+         how=["map:0", "scope", "cloud:-20,-110", "at:-20,140,32768,25"],
          events=IN + turn(0, 600, 71, "blicken lite ner; genom siktet går den en fjärdedel så fort")),
-    case("arena-1280x800@1-kast", "Hamnen (frö 3, 6,9 s): rökgranaten i luften en halv sekund efter kastet, bländgranaten i handen", 1280, 800, 67, 3, 6900, how=["map:0", "nades", "smoke:24576"],
+    case("arena-1280x800@1-kast", "Kanalen (frö 3, 6,9 s): rökgranaten i luften en halv sekund efter kastet, bländgranaten i handen", 1280, 800, 67, 3, 6900, how=["map:0", "nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 34, after_frames = 3},  # 5 tar bländgranaten']),
-    case("arena-1280x800@1-kopbild", "Hamnen i köptiden (frö 3, 2,5 s): butikens sex grupper, och pekaren över automatkarbinen: en bild av den från sidan och dess siffror", 1280, 800, 61, 3, 2500, how=["map:0"],
+    case("arena-1280x800@1-kopbild", "Kanalen i köptiden (frö 3, 2,5 s): butikens sex grupper, och pekaren över automatkarbinen: en bild av den från sidan och dess siffror", 1280, 800, 61, 3, 2500, how=["map:0"],
          events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken'] + turn(160, -1, 1, "sidans egen pekare till automatkarbinens rad")),
-    case("arena-1280x800@1-marken", "Hamnen i köptiden (frö 3, 2,5 s): de fyra nya vapnen ligger på marken framför spelaren, på sidan, vart och ett åt sitt håll", 1280, 800, 61, 3, 2500, how=["map:0", "ground"],
+    case("arena-1280x800@1-marken", "Kanalen i köptiden (frö 3, 2,5 s): de fyra nya vapnen ligger på marken framför spelaren, på sidan, vart och ett åt sitt håll", 1280, 800, 61, 3, 2500, how=["map:0", "at:-30,10,0", "ground"],
          events=IN + turn(0, 900, 3, "blicken ner mot marken")),
-    case("arena-1280x800@1-kulspruta", "Hamnen när rundan just börjat (frö 3, 7,2 s): den lätta kulsprutan i handen", 1280, 800, 67, 3, 7200, how=["map:0", "weapon:9"],
+    case("arena-1280x800@1-kulspruta", "Kanalen när rundan just börjat (frö 3, 7,2 s): den lätta kulsprutan i handen", 1280, 800, 67, 3, 7200, how=["map:0", "weapon:9"],
          events=IN + turn(1200, 120, 3)),
-    case("arena-1280x800@1-granatkastare", "Hamnen när rundan just börjat (frö 3, 7,2 s): granatkastaren i handen, trumman och den korta grova pipan", 1280, 800, 129, 3, 7200, how=["map:0", "weapon:11"],
+    case("arena-1280x800@1-granatkastare", "Kanalen när rundan just börjat (frö 3, 7,2 s): granatkastaren i handen, trumman och den korta grova pipan", 1280, 800, 129, 3, 7200, how=["map:0", "weapon:11"],
          events=IN + turn(1200, 120, 3)),
-    case("arena-1280x800@1-granska", "Hamnen när rundan just börjat (frö 3, 7,2 s): automatkarbinen granskas, vriden så att dess vänstra sida syns", 1280, 800, 105, 3, 7200, how=["map:0", "weapon:8"],
+    case("arena-1280x800@1-granska", "Kanalen när rundan just börjat (frö 3, 7,2 s): automatkarbinen granskas, vriden så att dess vänstra sida syns", 1280, 800, 105, 3, 7200, how=["map:0", "weapon:8"],
          events=IN + ['{kind = "key_down", code = 9, after_frames = 3},  # F granskar vapnet']),
-    case("arena-1280x800@1-kniv", "Hamnen när rundan just börjat (frö 3, 7,2 s): den böjda kniven i handen, hållen med spetsen uppåt så att bladets böj syns", 1280, 800, 67, 3, 7200, how=["map:0", "blade:3"],
+    case("arena-1280x800@1-kniv", "Kanalen när rundan just börjat (frö 3, 7,2 s): den böjda kniven i handen, hållen med spetsen uppåt så att bladets böj syns", 1280, 800, 67, 3, 7200, how=["map:0", "blade:3"],
          events=IN + turn(1200, 120, 3)),
-    case("arena-1280x800@1-flode", "Hamnen (frö 3, 9 s): fem utslagna de senaste tre sekunderna, på alla sätt flödet visar: huvudskott genom vägg med assist, två med ett skott av spelaren med bländassist, genom rök utan kikarsikte av en bländad, och en granat med spelarens assist", 1280, 800, 67, 3, 9000, how=["map:0", "feed"],
+    case("arena-1280x800@1-flode", "Kanalen (frö 3, 9 s): fem utslagna de senaste tre sekunderna, på alla sätt flödet visar: huvudskott genom vägg med assist, två med ett skott av spelaren med bländassist, genom rök utan kikarsikte av en bländad, och en granat med spelarens assist", 1280, 800, 67, 3, 9000, how=["map:0", "feed"],
          events=IN),
-    case("arena-1280x800@1-knivar", "Hamnen i köptiden (frö 3, 2,5 s): butikens sju knivar i två spalter, och pekaren över fjärilskniven", 1280, 800, 61, 3, 2500, how=["map:0"],
+    case("arena-1280x800@1-knivar", "Kanalen i köptiden (frö 3, 2,5 s): butikens sju knivar i två spalter, och pekaren över fjärilskniven", 1280, 800, 61, 3, 2500, how=["map:0"],
          events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken'] + turn(117, 134, 1, "sidans egen pekare till fjärilsknivens rad")),
-    case("arena-1280x800@1-fjarilskniv", "Hamnen när rundan just börjat (frö 3, 7,2 s): fjärilskniven i handen, de blå skaften med hål", 1280, 800, 67, 3, 7200, how=["map:0", "blade:7"],
+    case("arena-1280x800@1-fjarilskniv", "Kanalen när rundan just börjat (frö 3, 7,2 s): fjärilskniven i handen, de blå skaften med hål", 1280, 800, 67, 3, 7200, how=["map:0", "blade:7"],
          events=IN + turn(1200, 120, 3)),
     case("arena-1280x800@1-fjarilsflipp", "som fjarilskniv, men F trycks: kniven slås igen och upp, bladet mitt i sitt varv mellan skaften", 1280, 800, 118, 3, 7200, how=["map:0", "blade:7"],
          events=IN + ['{kind = "key_down", code = 9, after_frames = 3},  # F: kniven slås igen och upp']),
-    case("arena-1280x800@1-byn", "sist kvar på Byn (frö 3, 8 s): spelaren på torget med kniven, blicken mot klocktornet och husen; kartan med ringen uppe till vänster, hur många som står och ringens tid; vapen på marken", 1280, 800, 129, 3, 8000, how=["map:6", "at:-60,-60,8192"],
-         events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-fonsterhopp", "sist kvar på Byn (frö 3, 20 s): spelaren springer mot ett fönster i ett hus, duckar i hoppet och kommer in genom det; förut tog framen strax efter hoppet mer än budgeten och sidan stoppades (Arena 11)", 1280, 800, 112, 3, 20000, how=["map:6", "at:401,81,0"],
+    case("arena-1280x800@1-fonsterhopp", "sist kvar på Staden (frö 3, 20 s): spelaren springer mot ett fönster i ett radhus söder om huvudgatan, duckar i hoppet och kommer in genom det; förut tog framen strax efter hoppet mer än budgeten och sidan stoppades (Arena 11, på Byn)", 1280, 800, 112, 3, 20000, how=["map:2", "at:-350,-310,0"],
          events=IN + ['{kind = "key_down", code = 224, after_frames = 20},  # vänster Ctrl: ducka',
                       '{kind = "key_down", code = 26, after_frames = 1},  # W: framåt, mot fönstret',
                       '{kind = "key_down", code = 44, after_frames = 6},  # mellanslag: hopp']),
-    case("arena-1280x800@1-tornet", "sist kvar på Byn (frö 3, 20 s): spelaren uppe i klocktornets utkik nio meter upp, blicken ut över byn mot sydväst", 1280, 800, 129, 3, 20000, how=["map:6", "at:205,215,40960,90"],
-         events=IN + turn(0, 500, 71, "blicken lite ner över taken")),
-    case("arena-1366x768@1-utkik", "sist kvar på Byn (frö 3, 20 s) i en vanlig bärbar skärm: från klocktornets utkik, blicken ner över byn mot nordväst, den dyraste utsikten att rita (granskning 0058, fynd 1)", 1366, 768, 129, 3, 20000, how=["map:6", "at:205,215,57344,90"],
+    case("arena-1366x768@1-utkik", "sist kvar på Staden (frö 3, 20 s) i en vanlig bärbar skärm: från tornets utsiktsplats, blicken ner över raderna österut (granskning 0058, fynd 1, på Byn)", 1366, 768, 129, 3, 20000, how=["map:2", "at:-420,-530,16384,90"],
          events=IN + turn(0, 900, 71, "blicken ner över taken, 22 grader")),
-    case("arena-1280x800@1-ringen", "sist kvar på Byn (frö 1, 86 s): ringen drar ihop sig och spelaren står utanför den i ett hörn: ringens vägg av ljus, kanten som lyser och vägen in", 1280, 800, 129, 1, 86000, how=["map:6", "at:-660,-660,8192"],
+    case("arena-1280x800@1-ringen", "sist kvar på Staden (frö 5, 110 s): ringen har dragit ihop sig och spelaren står utanför den i huvudgatans västra ände, blicken in mot den längs gatan: ringens vägg av ljus, kanten som lyser och vägen in", 1280, 800, 129, 5, 110000, how=["map:2", "at:-575,10,16384"],
          events=IN + turn(0, 100, 71)),
-    case("arena-800x600@1-sisttabell", "sist kvar på Byn (frö 3, 60 s) i ett mindre fönster: Tab visar en lista för alla, de som står först", 800, 600, 113, 3, 60000, how=["map:6"],
+    case("arena-800x600@1-sisttabell", "sist kvar på Staden (frö 3, 60 s) i ett mindre fönster: Tab visar en lista för alla, de som står först", 800, 600, 113, 3, 60000, how=["map:2"],
          events=IN + ['{kind = "key_down", code = 43, after_frames = 53},  # Tab är sidans medan musen är låst']),
-    case("arena-1280x800@1-bruket", "sist kvar på Bruket (frö 3, 8 s): spelaren vid torget, blicken mot sydväst över järnvägen och vagnarna mot hallen och skorstenen", 1280, 800, 129, 3, 8000, how=["map:7", "at:-100,-120,37600"],
+    case("arena-1280x800@1-staden", "sist kvar på Staden (frö 3, 8 s, Arena 18): spelaren i huvudgatans västra ände, blicken österut längs bilarna, träden och raderna mot gångbron och bussen, höjden till vänster", 1280, 800, 129, 3, 8000, how=["map:2", "at:-575,10,15500"],
          events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-hallen", "sist kvar på Bruket (frö 3, 20 s): spelaren inne i hallen, blicken mot maskinerna, transportbandet och gångbron längs den östra väggen", 1280, 800, 129, 3, 20000, how=["map:7", "at:-430,-590,4096"],
+    case("arena-1280x800@1-hojden", "sist kvar på Staden (frö 3, 20 s): spelaren uppe på höjden vid torget, blicken mot nordväst över stånden och brunnen mot kyrkan och klocktornet", 1280, 800, 129, 3, 20000, how=["map:2", "at:120,200,54000,35"],
          events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-staden", "sist kvar på Staden (frö 3, 8 s, Arena 18): spelaren i huvudgatans västra ände, blicken österut längs bilarna, träden och raderna mot gångbron och bussen, höjden till vänster", 1280, 800, 129, 3, 8000, how=["map:10", "at:-575,10,15500"],
+    case("arena-1280x800@1-stadentrangsel", "sist kvar på Staden (frö 3, 20 s, crowd): tre andra tätt runt spelaren på huvudgatan, blicken mot den första av dem och höjdens mur, tunneln och trappan i norr; en tät stad med figurer nära inom budgeten", 1280, 800, 140, 3, 20000, how=["map:2", "crowd", "at:-300,0,16384"],
          events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-hojden", "sist kvar på Staden (frö 3, 20 s): spelaren uppe på höjden vid torget, blicken mot nordväst över stånden och brunnen mot kyrkan och klocktornet", 1280, 800, 129, 3, 20000, how=["map:10", "at:120,200,54000,35"],
+    case("arena-1280x800@1-stadentornet", "sist kvar på Staden (frö 3, 20 s): spelaren i tornets utsiktsplats nio meter upp i sydväst, blicken mot nordost över hela staden, den dyraste utsikten att rita där (granskning 0087, fynd 1)", 1280, 800, 129, 3, 20000, how=["map:2", "at:-420,-530,8192,90"],
          events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-stadentrangsel", "sist kvar på Staden (frö 3, 20 s, crowd): tre andra tätt runt spelaren på huvudgatan, blicken mot den första av dem och höjdens mur, tunneln och trappan i norr; en tät stad med figurer nära inom budgeten", 1280, 800, 140, 3, 20000, how=["map:10", "crowd", "at:-300,0,16384"],
+    case("arena-1280x800@1-stadentornettrangsel", "samma utsikt med tre andra tätt intill (crowd): förut 102 % av budgeten (granskning 0087, fynd 1)", 1280, 800, 129, 3, 20000, how=["map:2", "crowd", "at:-420,-530,8192,90"],
          events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-stadentornet", "sist kvar på Staden (frö 3, 20 s): spelaren i tornets utsiktsplats nio meter upp i sydväst, blicken mot nordost över hela staden, den dyraste utsikten att rita där (granskning 0087, fynd 1)", 1280, 800, 129, 3, 20000, how=["map:10", "at:-420,-530,8192,90"],
-         events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-stadentornettrangsel", "samma utsikt med tre andra tätt intill (crowd): förut 102 % av budgeten (granskning 0087, fynd 1)", 1280, 800, 129, 3, 20000, how=["map:10", "crowd", "at:-420,-530,8192,90"],
-         events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-stadencykel", "sist kvar på Staden (frö 3, 20 s, Arena 19): spelaren intill en cykel som står på huvudgatan, lutad och vänd längs gatan, blicken ner mot den; tangenten som sätter en på den", 1280, 800, 129, 3, 20000, how=["map:10", "at:-285,2,8000"],
+    case("arena-1280x800@1-stadencykel", "sist kvar på Staden (frö 3, 20 s, Arena 19): spelaren intill en cykel som står på huvudgatan, lutad och vänd längs gatan, blicken ner mot den; tangenten som sätter en på den", 1280, 800, 129, 3, 20000, how=["map:2", "at:-285,2,8000"],
          events=IN + turn(0, 600, 71)),
-    case("arena-1280x800@1-stadencyklar", "sist kvar på Staden (frö 3, 8 s): spelaren cyklar, styret och händerna på handtagen nederst, blicken österut längs huvudgatan", 1280, 800, 129, 3, 8000, how=["map:10", "at:-575,10,15500", "ride"],
+    case("arena-1280x800@1-stadencyklar", "sist kvar på Staden (frö 3, 8 s): spelaren cyklar, styret och händerna på handtagen nederst, blicken österut längs huvudgatan", 1280, 800, 129, 3, 8000, how=["map:2", "at:-575,10,15500", "ride"],
          events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-stadencyklister", "sist kvar på Staden (frö 3, 20 s, crowd, riders): de andra tätt runt spelaren sitter på var sin cykel, händerna på styret och fötterna på pedalerna", 1280, 800, 140, 3, 20000, how=["map:10", "crowd", "riders", "at:-300,0,16384"],
+    case("arena-1280x800@1-stadencyklister", "sist kvar på Staden (frö 3, 20 s, crowd, riders): de andra tätt runt spelaren sitter på var sin cykel, händerna på styret och fötterna på pedalerna", 1280, 800, 140, 3, 20000, how=["map:2", "crowd", "riders", "at:-300,0,16384"],
          events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-granden", "sist kvar på Staden (frö 3, 20 s): spelaren i gränden mellan två rader hus, blicken österut", 1280, 800, 129, 3, 20000, how=["map:10", "at:-400,-177,16384"],
+    case("arena-1280x800@1-granden", "sist kvar på Staden (frö 3, 20 s): spelaren i gränden mellan två rader hus, blicken österut", 1280, 800, 129, 3, 20000, how=["map:2", "at:-400,-177,16384"],
          events=IN + turn(0, 150, 71)),
-    case("arena-1280x800@1-paus", "pausmenyn (Hamnen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
+    case("arena-1280x800@1-paus", "pausmenyn (Kanalen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),
 ]
 p = f"{ROOT}/conformance/cases.toml"

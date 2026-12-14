@@ -15,16 +15,12 @@
     {"id": -11, "parent_id": 5, "role": 7, "role_name": "radio", "x": 339, "y": 302, "w": 280, "h": 28, "text": "Zoner"},
     {"id": -12, "parent_id": 5, "role": 7, "role_name": "radio", "x": 339, "y": 330, "w": 280, "h": 28, "text": "Sist kvar"},
     {"id": -20, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 274, "w": 280, "h": 28, "text": "Alla i tur"},
-    {"id": -21, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 302, "w": 280, "h": 28, "text": "Hamnen (vald)"},
-    {"id": -22, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 330, "w": 280, "h": 28, "text": "Kvarteret"},
-    {"id": -23, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 358, "w": 280, "h": 28, "text": "Ruinen"},
-    {"id": -24, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 386, "w": 280, "h": 28, "text": "Bangården"},
-    {"id": -25, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 414, "w": 280, "h": 28, "text": "Kanalen"},
+    {"id": -21, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 302, "w": 280, "h": 28, "text": "Kanalen (vald)"},
     {"id": -30, "parent_id": 5, "role": 7, "role_name": "radio", "x": 931, "y": 274, "w": 280, "h": 28, "text": "Inga"},
     {"id": -31, "parent_id": 5, "role": 7, "role_name": "radio", "x": 931, "y": 302, "w": 280, "h": 28, "text": "Lätta"},
     {"id": -32, "parent_id": 5, "role": 7, "role_name": "radio", "x": 931, "y": 330, "w": 280, "h": 28, "text": "Medel (vald)"},
     {"id": -33, "parent_id": 5, "role": 7, "role_name": "radio", "x": 931, "y": 358, "w": 280, "h": 28, "text": "Svåra"},
-    {"id": -43, "parent_id": 5, "role": 6, "role_name": "checkbox", "x": 339, "y": 456, "w": 872, "h": 26, "text": "Den som är ute får ta över en bot (markerad)"},
+    {"id": -43, "parent_id": 5, "role": 6, "role_name": "checkbox", "x": 339, "y": 400, "w": 872, "h": 26, "text": "Den som är ute får ta över en bot (markerad)"},
     {"id": -7, "parent_id": 5, "role": 4, "role_name": "button", "x": 339, "y": 596, "w": 200, "h": 40, "text": "Byt (ny match)"},
     {"id": -13, "parent_id": 5, "role": 4, "role_name": "button", "x": 555, "y": 596, "w": 280, "h": 40, "text": "Starta om matchen"}
   ]

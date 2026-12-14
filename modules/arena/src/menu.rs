@@ -1618,7 +1618,8 @@ mod tests {
         );
         assert_eq!(setup_of(0, 0, 2, true), Setup::DEFAULT);
         assert_eq!(chosen(Setup::DEFAULT), (0, 0, 2, true));
-        assert!(maps_of(1).len() >= 2 && maps_of(0).len() >= 4);
+        // (One map of each game since Arena 19.)
+        assert!(maps_of(1).len() == 1 && maps_of(0).len() == 1);
     }
 
     /// The slider's steps go from the least turning to the most, each

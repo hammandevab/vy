@@ -631,7 +631,7 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     // round.
     .chain((weapons::LAUNCHER..weapons::WEAPONS.len() as u8).map(Job::Arm))
     .chain(other_parts())
-    .chain([Job::Vest, Job::Wall, Job::Flame, Job::Scorch]);
+    .chain([Job::Vest, Job::Flame, Job::Scorch]);
     let own = |k: usize| {
         [
             Job::Floor(k),
@@ -679,6 +679,10 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     own(first)
         .chain(shared)
         .chain(bikes(first))
+        // The ring's wall, with what a map of the last one standing needs
+        // to be played (Arena 19: on Staden it came too late after the
+        // map's many own models).
+        .chain([Job::Wall])
         .chain(skirts(first))
         .chain(later)
         .chain(far_parts())

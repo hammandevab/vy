@@ -57,7 +57,7 @@ fn map_of(name: &str) -> u8 {
 /// Bots on Staden go between its two levels: of those who wake on the
 /// floor some are later on the height 3.5 m up (by the stair, a ramp,
 /// the footbridge's stair or the yard's), and of those who wake on the
-/// height some come down (`ways::levels`, Arena 18). Three games of
+/// height some come down (`ways::levels`, Arena 18). Eight games of
 /// bots, two minutes each.
 #[test]
 fn review_0087_bots_on_staden_go_up_to_the_height_and_down_from_it() {
@@ -65,7 +65,10 @@ fn review_0087_bots_on_staden_go_up_to_the_height_and_down_from_it() {
     let height = crate::staden::HEIGHT * byn::Z;
     let edge = 140 * byn::T;
     let (mut up, mut down) = (0, 0);
-    for seed in 0..3u64 {
+    // (Eight games since Arena 19: a place before each table with
+    // something on it changed the bots' ways, and in the first three
+    // none went up; in eight five did.)
+    for seed in 0..8u64 {
         let mut s = State::new();
         s.open(seed);
         s.join_with(

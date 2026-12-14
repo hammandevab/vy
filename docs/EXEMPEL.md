@@ -712,26 +712,22 @@ Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av
 början av varje runda, som i den sortens spel. Tre spel finns. I **Utslagning** vinner det lag
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
-som slås ut har förlorat. Först till fem rundor vinner matchen. Varje spel har sina banor, som
-turas om. Utslagning spelas på Hamnen (containrar, en lastkaj och ett lagerhus med ett loft),
-Kvarteret (hus med fönster, gränder, ett upphöjt torg och ett hus med takterrass), Ruinen
-(sandsten, ett tempel i två avsatser och en tornstump), Bangården (två godståg med containrar
-på vagnarna, luckor mellan vagnarna och ett ställverk mitt emellan, en grå dag) och Kanalen (80 × 60
-meter, dubbla ytan: en torrlagd kanal mellan lagen och staden två och en halv meter över dess
-botten, två broar och en gång på en slussport över den, en trappa och en slipramp ner i den från
-varje kaj, och en kulvert under staden till en gård och vidare ut i kanalen). Zoner spelas på
-tre större banor där zonerna ligger inne i något med några få ingångar: Lagret (64 × 56 meter,
-kväll; zon A i en lagerhall under tak, zon B på en gård inom betongmurar), Borgen (60 × 60
-meter, skymning; zon A i en borggård bakom en port, en lucka i muren och en smal dörr, zon B i ett
-kapell) och Varvet (96 × 80 meter, dubbla ytan; zon A i en båthall med ett galleri längs ena
+som slås ut har förlorat. Först till fem rundor vinner matchen. Varje spel har sin bana.
+Utslagning spelas på Kanalen (80 × 60 meter: en torrlagd kanal mellan lagen och staden två och en
+halv meter över dess botten, två broar och en gång på en slussport över den, en trappa och en
+slipramp ner i den från varje kaj, och en kulvert under staden till en gård och vidare ut i
+kanalen). Zoner spelas på Varvet (96 × 80 meter; zon A i en båthall med ett galleri längs ena
 väggen, zon B nere i en docka med kajer på tre sidor, en ramp upp och en tunnel ut, och mitt på ett
 fartyg på sina pallar: däcket fem meter upp nås av en trappa och en ramp, och under skrovet går man
-igenom). En ramp går man på som i en trappa, men sidan ritar den som en slät lutning och figurerna
+igenom). Sist kvar spelas på Staden (se nedan). Till och med Arena 18 hade spelen fler banor som
+turades om: Hamnen, Kvarteret, Ruinen och Bangården i Utslagning, Lagret och Borgen i Zoner, Byn
+och Bruket i Sist kvar. De togs bort i Arena 19, för ägaren ville bara ha kvar banorna med höjd,
+trappor och ramper; nya banor av det slaget kommer i deras ställe. En ramp går man på som i en trappa, men sidan ritar den som en slät lutning och figurerna
 på lutningen; bottarna går under broarna och fartyget, inte över dem. Med ett Vy-ID följer
 inställningarna och tangenterna kontot: klienten frågar en gång, i sin egen rad, om sidan får veta
 vem spelaren är (efter ett tryck i Arenas meny), och sidan sparar dem sedan på sin server
 (`docs/identitet/README.md`, "Det en sida sparar"). I **Sist kvar** är var och en för sig: alla vaknar med bara en kniv på olika ställen i en
-by, letar upp vapen och den som står kvar sist vinner (se nedan). Bottar fyller lagen, så en ensam
+stad, letar upp vapen och den som står kvar sist vinner (se nedan). Bottar fyller lagen, så en ensam
 spelare kan spela direkt. Bakgrunden, protokollet och
 vad som är ägarens beslut står i `docs/multiplayer/README.md`.
 
@@ -747,10 +743,10 @@ långt det kommit (runda och ställning, eller hur många som står kvar) och hu
 hur många bottar, de fullaste först. Ett klick väljer ett rum, och "Gå med" eller ett klick till går
 in; ett fullt rum syns men går inte att gå in i. Servern listar bara öppna rum och de egna rum vars
 skapare kryssat i "Visa rummet i listan", så ett annat eget rum syns aldrig där. Ett öppet rum
-spelar alla banor i tur och ordning med bottar på medel. "Eget rum" tar en rumskod på upp till åtta
+spelar spelets bana med bottar på medel. "Eget rum" tar en rumskod på upp till åtta
 bokstäver och siffror: den som skriver en kod som inte finns skapar rummet och väljer spel, bana och
 bottar (inga, lätta, medel eller svåra), och den som skriver en kod som finns kommer in i det
-rummet. Banorna att välja mellan är det valda spelets. En tom kod ger en ny med fyra bokstäver, som
+rummet. Banan är det valda spelets. En tom kod ger en ny med fyra bokstäver, som
 står i pausmenyn att ge till den man vill spela med. Den som har varit längst i ett eget rum är dess
 värd och kan byta spel, bana, bottar och om den som är ute får ta över en bot från pausmenyn; det
 börjar en ny match. Värden kan också starta om matchen med det rummet spelar (två klick, så att
@@ -762,12 +758,10 @@ hand under ett öppet rums kod går sidan förbi. Namnet och inställningarna sp
 
 **Banorna har höjd och skydd.** Varje lag börjar på en gård bakom en mur med tre utgångar, och
 ingen ser från den ena gården in i den andra, inte heller från ett hopp eller från en låda på
-gården: det första skottet faller tidigast några sekunder in i rundan. På Hamnen är muren en rad
-containrar i två våningar. Mellan gårdarna finns trappor att gå uppför (en kvarts meter per steg), lådor att hoppa
+gården: det första skottet faller tidigast några sekunder in i rundan. Mellan gårdarna finns trappor att gå uppför (en kvarts meter per steg), lådor att hoppa
 upp på, avsatser och tak att stå på och låga murar att ducka bakom. Inget hänger i luften (en balk,
 en överliggare eller ett rör har något under sig eller bredvid sig inom en meter från båda
-ändarna), och ingen väg mellan två saker i vägen är smalare än en och en halv meter, så breda som
-luckorna mellan vagnarna på Bangården: det som står nära en vägg står intill den. Två tester
+ändarna), och ingen väg mellan två saker i vägen är smalare än en och en halv meter: det som står nära en vägg står intill den. Två tester
 (`nothing_on_a_map_hangs_in_the_air`, `no_way_is_too_narrow_to_go_through`) håller det.
 
 **Styrning.** Musen låses när spelaren kommer in i ett rum (ABI 1.2, SPEC bilaga E) och förblir låst
@@ -907,22 +901,14 @@ och hur långt varje zon har kommit, och ringen byter färg och slår medan den 
 zon hör den ticka, och försvararna hör ett larm när en zon börjar tas och var fjärde sekund medan
 den tas.
 
-Mellan bottar på nivån medel vinner anfallarna 51 % av rundorna på Lagret och 54 % på Borgen, och
-en runda tar i median 29 respektive 26 sekunder (120 rundor per bana; `rules/examples/rounds.rs`
-mäter det, och `rounds_of_bots_last_a_while_and_either_side_wins` håller det inom vidare gränser).
-På Lagret avgörs var femte runda av en zon; på Borgen nästan ingen, för där slår bottarna oftast ut
-varandra vid porten. Vad zonspelet blir mellan människor vet ingen än.
+Mellan bottar på nivån medel vinner anfallarna 48 % av rundorna på Varvet, och en runda tar i
+median 44 sekunder (120 rundor; `rules/examples/rounds.rs` mäter det, och
+`rounds_of_bots_last_a_while_and_either_side_wins` håller det inom vidare gränser). Var trettonde
+runda avgörs av en zon; de flesta slutar med att ett lag slås ut. Vad zonspelet blir mellan
+människor vet ingen än.
 
-**Sist kvar.** Spelet har tre egna banor som spelas i tur, Byn, Bruket och Staden. Byn är 144 × 144
-meter, en klar sommardag, med två vägar som korsas på ett stenlagt torg med en brunn och två
-marknadsstånd. Runt torget står hus i två våningar med en trappa inomhus, stugor, ett klocktorn
-med tre våningar och en utsiktsplats nio meter upp, en kyrka med bänkar och en läktare, en lada med
-ett loft, ett lagerhus med containrar längs väggarna, ett skjul, en klippa att klättra upp på, en
-gård med stenmurar kring åkrarna, höbalar, granar och en lastbil. Bruket är lika stort, en höstdag
-med solen lågt i söder: ett gammalt bruk med en hall av tegel, maskiner och en gångbro tre meter
-upp längs ena väggen, en skorsten, en järnväg tvärs över banan med vagnar att gå mellan, en
-brädgård, ett lagerhus, arbetarnas stugor i två rader, en herrgård bakom en trädgårdsmur,
-kyrkan, ladan och klocktornet. Staden (Arena 18) är 120 × 120 meter och tät: radhus i två
+**Sist kvar.** Spelet har en egen bana, Staden (Arena 18; Byn och Bruket turades om med den tills
+de togs bort i Arena 19). Den är 120 × 120 meter och tät: radhus i två
 våningar vägg i vägg längs en huvudgata, med gränder bakom dem och mellan raderna, några så smala
 att man går en i taget, och på första våningen en lång gång genom varje rad. I norr ligger en höjd
 tre och en halv meter upp, med en bred trappa, två ramper, en tunnel in under den till en nedsänkt
@@ -933,11 +919,9 @@ containrar. Där står också åtta cyklar (Arena 19), i sex färger: E vid en c
 den, och den åker tre femtedelar fortare än den som springer med kniven, men skjuter inte, duckar
 inte och hörs inte; E igen, eller ett vapen i handen, och cykeln blir stående där. Den som slås ut
 på en cykel lämnar den där den föll, och bottarna tar inga. Alla tio vaknar på var sitt ställe, minst tjugo meter från
-varandra, med kniven, full hälsa och inga pengar; ingen butik finns och ingen bot tas över. På Byn
-ligger det något på 62 ställen när spelet börjar, på Bruket på 48 och på Staden på 62, de flesta inne i husen eller
-uppe i tornet: ett vapen med fullt magasin, en granat eller en väst med hjälm. Tolv av ställena på
-Byn och tio på Bruket, högt upp eller längst in, har bättre saker (oftare gevär och
-prickskyttegevär). Det tas upp som andra vapen
+varandra, med kniven, full hälsa och inga pengar; ingen butik finns och ingen bot tas över. Det
+ligger något på 62 ställen när spelet börjar, de flesta inne i husen eller uppe i tornet: ett vapen
+med fullt magasin, en granat eller en väst med hjälm. Det tas upp som andra vapen
 på marken: den som går över det tar det om den inte har något av slaget, och E byter. En väst med
 hjälm tas av den vars väst inte är hel eller som saknar hjälm, och en granat bara av den som inte
 har en av det slaget.
@@ -1020,25 +1004,25 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
 - `modules/arena/room`: rummets modul, reglerna bakom sex exporter och utan en enda import.
   `tools/build_modules.sh` bygger den till `target/rooms/arena.wasm`, med profilen `room` som
   bygger för fart och inte för storlek, och servern kör den (`crates/vy-room`). Tio sekunders
-  spel med nio bottar räknas på 27–39 miljoner av en begärans 100 miljoner bränsle, på Byn på
-  28–42 miljoner och på Bruket på 22–39 (fyrtio rum av varje slag, granskning 0074); testerna i
-  `crates/vy-room/tests/arena.rs` håller ett rum av lagens spel under en tredjedel och fyra rum
-  på Byn och på Bruket under hälften. Rummets regler har ett finare register över vad som står var
+  spel med nio bottar räknades på 27–39 miljoner av en begärans 100 miljoner bränsle (fyrtio rum,
+  granskning 0074), och i Sist kvar på Staden i median på 38 miljoner och som mest 53,6 (104 rum,
+  granskning 0087); testerna i `crates/vy-room/tests/arena.rs` håller ett rum av lagens spel under
+  hälften och fem rum på Staden under tre femtedelar. Rummets regler har ett finare register över vad som står var
   (funktionen `fine`), som sidan inte bär med sig.
 - `modules/arena`: sidan. Den frågar sin server med `fetch_begin`, en fråga i taget, och ritar
   rummet genom 3D-lagret ur spelarens egna ögon: banans ytor med bilder ur paketet
   (`modules/arena/res/`, 512 × 512, ritade av `make_textures.py` i samma katalog med en höjd som
   lyser upp dem snett ovanifrån: fogen ligger djupare än teglet, en plankas kant tar ljuset),
   solens skuggor, en skugga på marken vid foten av det som står på den, som går runt hörnen (där
-  himlens ljus når mindre; inte på Byns stenlagda vägar och inte på golv ovan mark),
+  himlens ljus når mindre; inte på golv ovan mark),
   dimma, en himmel med moln som lyser upp mot banans sol och det som står bortom stängslet (kranar,
-  hustak, klippor, byns runda kullar och granar), vapnet med slipade kanter och armarna som håller
+  hustak och klippor), vapnet med slipade kanter och armarna som håller
   det, mynningsflammor som ser olika ut för varje skott, tomhylsor som kastas ut, spår av skotten och
   hål där de tog, med damm, flisor och gnistor mot metall, solen som en skiva på himlen och
-  det som är målat på marken: kajens gula linjer på Hamnen, gatornas streck och övergångsställen
-  på Kvarteret, rälsen på Bangården, gula linjer på Lagret, och zonernas bokstäver A och B på
-  zonspelets banor. Varje bana har sitt ljus: morgon, eftermiddag, middagssol, kväll, en grå dag
-  och skymning. Händerna är handskar med fyra fingrar i tre leder och en tumme, granaterna har
+  det som är målat på marken: gatornas streck och övergångsställen, och zonernas bokstäver A och
+  B på Varvet. Kanalen och Staden står i stadens dagsljus och Varvet i hamnens; sidan har sex
+  ljus (morgon, eftermiddag, middagssol, kväll, en grå dag och skymning), och kvällen, den grå
+  dagen och skymningen väntar sedan Arena 19 på nya banor. Händerna är handskar med fyra fingrar i tre leder och en tumme, granaterna har
   sina former (en räfflad grön, en grå burk med hål, en högre mörk med vitt band) i handen och i
   luften, och pistolerna skiljs på färgen: pistolen har svart slide och sandfärgat grepp, den
   tunga pistolen är längre, med blank stålslide och trägrepp. På varje bana står också sådant som
@@ -1073,7 +1057,7 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
 (`res/ljud.vyl`, 1,37 MB, 69 ljud i 134 tagningar, 70 sekunder). Ett skott är lager för varje del
 av det: kulans smäll, mynningens tryck och brus, dunsen, vapnets mekanik och hylsan som faller, och
 luften närmast, under 0,6 sekunder; varje vapen har sitt eget, och ett skott på mer än 32 meters håll
-hörs som ett avlägset (diskant borta). Byns eko efter skotten är ett eget ljud för lätta, medel och
+hörs som ett avlägset (diskant borta). Ekot efter skotten är ett eget ljud för lätta, medel och
 tunga vapen (1,5–2,6 sekunder), som spelas en gång när en salva är slut, inte efter varje skott
 (Arena 14: ett eko efter varje skott lade sig på varandra och lät som i en skål). Steg hörs efter vad foten sätts på: gräs, sand, sten, trägolv
 (husens golv) och plåt, liksom landningen efter ett hopp och det en kula slår i. En kula som
@@ -1125,30 +1109,31 @@ eller får figurerna att hoppa. Före sitt första svar säger sidan inget om va
 rummet behåller den riktning figuren får när en runda börjar. Ställningen visar pingen (medel och
 den snabbaste), hur många svar som kommer i sekunden och hur många bilder sidan ritar.
 
-**Konformansfallen** har ingen server. Tre visar startmenyn (över banan, i ett mindre fönster innan
-banan är byggd, och sidan med tangenterna), ett vad sidan säger när den inte når sin server, och
-trettioåtta visar ögonblick ur matcher med serverns svar inspelade ur reglerna själva:
+**Konformansfallen** har ingen server. Sju visar startmenyn (över banan, i ett mindre fönster innan
+banan är byggd, listan över rummen, flikarna Eget rum, Inställningar och Tangenter, och musiken som
+avkodas), ett vad sidan säger när den inte når sin server, och fyrtiotre visar ögonblick ur
+matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200 map:0)` skriver ut ett,
 och `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
 Fallen går in med Enter i startmenyn, och musen låses vid det trycket (headless ges låset direkt,
-SPEC-E.2.8). Ett visar butiken med sidans egen pekare, ett laget mitt i språnget ut från gården,
-ett ställningen med Tab under låset (SPEC-E.2.6), ett varje ny bana (Bangården, Lagret med zon A i
-hallen och Borgen med zon A i borggården), ett den tunga pistolen i handen, ett blicken som följer
-en lagkamrat när spelaren är ute, ett rundans MVP när rundan är slut, ett en granat i luften, ett
-ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget moln och ett pausmenyn.
-Fem visar Sist kvar på Byn: torget, tornets utsiktsplats åt två håll (det ena med blicken ner,
-den dyraste utsikten att rita, i 1366 × 768), spelaren utanför ringen och ställningen när spelaren
-är ute; ett hur spelaren duckar och hoppar in genom ett fönster. Två visar Bruket: hallen och
-skorstenen från torget, och hallen inifrån. Nio visar Staden: huvudgatan, torget på höjden,
-en gränd mellan två rader, tre andra tätt runt spelaren på huvudgatan, och utsikten från tornet
-över hela staden, utan och med tre andra intill (den dyraste av alla fall, 99 %); en cykel som
-står på huvudgatan, spelaren på en cykel med styret och händerna nederst, och de andra tätt runt
-spelaren på var sin cykel. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
-framför spelaren med ställningen uppe (79 % av vad en bild får kosta), sex moln, där luften blir
-tjock i stället för att bollarna ritas (65 %), samma sex moln i 1920 × 1080, där alla ritas
-(63 %), och den dyraste utsikten genom kikarsiktet (82 %, det dyraste av fallen). En granat som går av syns inte i något fall: det sidan ritar då kommer
-med ett senare svar från rummet, och ett fall har bara ett. Det prövas i stället av sidans egna
-tester, som kör hela sidan mot en låtsasklient och ett rum genom ett helt spel fullt av granater
+SPEC-E.2.8). Tjugoåtta är på Kanalen: butiken med sidans egen pekare, laget mitt i språnget ut från
+gården, ställningen med Tab under låset (SPEC-E.2.6), norra bron, vapnen och knivarna i handen,
+blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm, och
+pausmenyn. Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Tretton
+visar Sist kvar på Staden: huvudgatan, torget på höjden, en gränd mellan två rader, tre andra tätt
+runt spelaren, spelaren som duckar och hoppar in genom ett fönster, tornets utsiktsplats (i
+1366 × 768, och i 1280 × 800 utan och med tre andra intill, den dyraste av alla fall, 92 %),
+spelaren utanför ringen och ställningen när spelaren är ute; en cykel som står på huvudgatan,
+spelaren på en cykel med styret och händerna nederst, och de andra tätt runt spelaren på var sin
+cykel. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln framför spelaren
+med ställningen uppe (55 % av vad en bild får kosta), sex moln, där luften blir tjock i stället
+för att bollarna ritas (61 %), samma sex moln i 1920 × 1080, där alla ritas (64 %), och en utsikt
+genom kikarsiktet längs kanalen (48 %). Till och med Arena 18 visade nio fall banorna som togs bort
+i Arena 19 (Bangården, Lagret, Borgen, Byn och Bruket); de fallen som inte gick att flytta togs
+bort med dem, och de andra står nu på Kanalen, Varvet och Staden. En granat som går av syns inte i
+något fall: det sidan ritar då kommer med ett senare svar från rummet, och ett fall har bara ett.
+Det prövas i stället av sidans egna tester, som kör hela sidan mot en låtsasklient och ett rum
+genom ett helt spel fullt av granater
 (`review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game`).
 
 **Vad en bild får kosta.** Klienten räknar vad en bild kostar att rita, och en bild som kostar
@@ -1159,12 +1144,11 @@ meter på de tre banorna, åt åtta håll), upp till 68 % med blicken höjd elle
 andelen mindre: samma utsikter kostar högst 46 % i 1920 × 1080. Trängst är det i fönster om
 ungefär en miljon pixlar som är breda och låga, och i små fönster med två pixlar per pixel:
 från de dyraste platserna kostar världen 71–76 % i 1920 × 540 och 2048 × 512, och 69 % i
-640 × 400 med två pixlar per pixel (granskning 0052, tredje omgången). Byn är större och tätare
-bebyggd, och från klocktornets utkik syns hela byn. Skuggkartan tar där det mesta: klienten tar
-rutan kring varje triangel (SPEC-9.3.3), och en lång vägg eller väg som ligger snett i kartan får en
-ruta över halva kartan. På Byn står därför solen nästan rakt i söder, så att byns ytor, som ligger
-längs världens axlar, ligger längs kartans också. Från utkiken kostar bilden då högst 54 % (2048 ×
-512), där den förut kunde kosta mer än en bild får (granskning 0058, fynd 1).
+640 × 400 med två pixlar per pixel (granskning 0052, tredje omgången). Från ett torn som ser
+över en hel bana tar skuggkartan det mesta: klienten tar rutan kring varje triangel (SPEC-9.3.3),
+och en lång vägg eller väg som ligger snett i kartan får en ruta över halva kartan. Solen står
+därför så att banans ytor, som ligger längs världens axlar, ligger längs kartans också (så var
+det först på Byn, granskning 0058, fynd 1).
 Därför läggs ingenting över hela bilden som en ruta. Rök om ögat och det vita efter en bländgranat
 är scenens egen dimma, som inte kostar något, och menyernas, ställningens och butikens ytor är
 täckande och raka i kanten. Bilden i linjärt ljus (`LOOK`, ABI 1.5) kostar två fönsterytor, som

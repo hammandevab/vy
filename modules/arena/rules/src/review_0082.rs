@@ -214,9 +214,8 @@ fn review_0082_the_lattice_in_bytes_is_the_lattice_in_units() {
         let lost = (0..w * h).filter(|&c| was[c] && !reach[c]).count();
         assert!((0..w * h).all(|c| !reach[c] || was[c]));
         assert_eq!(lost, 0, "{}", map.name);
-        if k < 8 {
-            assert_eq!(taken, 0, "{}: a way taken from the maps before", map.name);
-        }
+        // (The maps before Kanalen, from which the rule took no way, are
+        // gone since Arena 19.)
         let added: u32 = (0..w * h)
             .map(|c| (ways[c] & !before[c]).count_ones())
             .sum();
@@ -228,5 +227,7 @@ fn review_0082_the_lattice_in_bytes_is_the_lattice_in_units() {
             if other > 0 { lowest_other * 100 / i64::from(M) } else { 0 }
         );
     }
-    assert_eq!(maps, 8);
+    // (Kanalen and Varvet since Arena 19; the eight maps of two teams
+    // before.)
+    assert_eq!(maps, 2);
 }

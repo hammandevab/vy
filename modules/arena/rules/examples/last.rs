@@ -1,4 +1,4 @@
-//! How games of the last one standing go between bots on Byn: how long
+//! How games of the last one standing go between bots on Staden: how long
 //! each lasts, how many have a weapon after half a minute and a minute,
 //! how many the ring puts out, and who wins. One person stands out of it,
 //! so the room is open and the other nine are bots on the level asked.
@@ -18,8 +18,8 @@ fn main() {
         .unwrap_or(1);
     let map = maps::MAPS
         .iter()
-        .position(|m| m.name == "Byn")
-        .expect("the map Byn") as u8;
+        .position(|m| m.name == "Staden")
+        .expect("the map Staden") as u8;
     let mut lengths = Vec::new();
     let (mut armed30, mut armed60, mut by_ring, mut outs) = (0, 0, 0, 0);
     for seed in 0..games {

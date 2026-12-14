@@ -110,12 +110,9 @@ impl Ways {
     }
 }
 
-/// The ways of map `k`: those of Byn and of Bruket, none on the other
-/// maps.
+/// The ways of map `k`: those of Staden, none on the other maps.
 pub fn of(k: u8) -> &'static Ways {
     match crate::maps::get(k).name {
-        "Byn" => &crate::ways_byn::BYN_WAYS,
-        "Bruket" => &crate::ways_bruket::BRUKET_WAYS,
         "Staden" => &crate::ways_staden::STADEN_WAYS,
         _ => &Ways::NONE,
     }
