@@ -22,8 +22,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// and grenade kind 4 its round, 14 since map 10 is Staden, Arena 18,
 /// and 15 since a view may carry 80 things on the ground, Staden's bikes
 /// among them, each with its `mag` and `spare` (a bike's way and paint),
-/// and a figure's hand may be its bike, Arena 19.)
-pub const VERSION: u8 = 15;
+/// and a figure's hand may be its bike, Arena 19. 16 since the maps are
+/// three, Kanalen, Varvet and Staden, numbered 0, 1 and 2, later in Arena
+/// 19: a page of 15 would draw another map than the room plays.)
+pub const VERSION: u8 = 16;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it

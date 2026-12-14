@@ -90,6 +90,9 @@ spel kommer senare.
   (`review_0074`). Rummets tester (`crates/vy-room/tests/arena.rs`) kör sju minuter i stället för
   fem: en runda Sist kvar på Staden varar längre än de två minuterna innan värden byter spel, och
   en runda på Kanalen en och en halv till två.
+- **Trådens version** är 16 (`wire::VERSION`): banornas nummer har bytt mening, och en sida av
+  version 15 skulle rita en annan bana än den rummet spelar. Den lämnar rummet som en sida av en
+  annan version, som när en bana kom till i Arena 18.
 - **Sidan.** Ringens vägg byggs före kjolarna (`three::Job::Wall`), så att den finns när
   Staden visas första gången; förut kom den sist och syntes inte i fallen.
 - **Fallen.** Nio fall på de borttagna banorna är borta. De andra står på Kanalen, Varvet och

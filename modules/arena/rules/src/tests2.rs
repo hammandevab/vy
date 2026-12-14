@@ -1144,8 +1144,9 @@ fn what_is_new_reads_back_as_it_was_written() {
         (None, &[1u8, 1, 2][..])
     );
     // (13 since Arena 18: weapon 11 is the launcher, and grenade kind 4
-    // its round; 14 with Staden, map 10, granskning 0087, fynd 6.)
-    assert_eq!(wire::VERSION, 15);
+    // its round; 14 with Staden, map 10, granskning 0087, fynd 6; 15
+    // with the bikes; 16 with the three maps left, Arena 19.)
+    assert_eq!(wire::VERSION, 16);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
