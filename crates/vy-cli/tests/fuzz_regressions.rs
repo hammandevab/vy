@@ -9,7 +9,10 @@
 //! addresses (SPEC-7.1.1), PNG (SPEC-6.5.1), the Markdown fallback
 //! (SPEC-8.3.1) and DNS answers (SPEC-7.4.5).
 //!
-//! `VY_WRITE_FUZZ_SEEDS=1 cargo test -p vy-shell --test fuzz_regressions`
+//! Here and not in vy-shell, which has all the parsers too, since vy-shell
+//! with SPEC.md and CLAUDE.md came to SPEC-12.3.1's 400 000 tokens.
+//!
+//! `VY_WRITE_FUZZ_SEEDS=1 cargo test -p vy-cli --test fuzz_regressions`
 //! writes the generated seeds into `fuzz/corpus/` first.
 
 #[allow(dead_code)]

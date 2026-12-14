@@ -141,14 +141,9 @@ impl<T: IpcTransport> TabLoop<T> {
 
     /// Handle one message; false when the loop should end.
     fn handle(&mut self, msg: ToTab) -> io::Result<bool> {
-        // A page that rests after a forced suspend (SPEC-11.3.10): the
-        // shell's ticks are answered `Again`, which keeps them coming,
-        // until its rest is over, and then it runs again with what came
-        // meanwhile. What a page has nothing to do with (the store, the
-        // clipboard, the end of a recording, how its last frame was
-        // drawn) and a new load or the end are taken at once; a tab
-        // hidden ends the rest, and is hidden at once (granskning 0093,
-        // fynd 2 och 6).
+        // A resting page (SPEC-11.3.10): ticks are answered `Again` until
+        // the rest is over, and what comes for it is held. What is not the
+        // page's, a load and the end are taken at once; hiding ends it.
         if self.resting.is_some() && matches!(msg, ToTab::Visibility { visible: false, .. }) {
             self.wake()?;
             if self.resting.is_some() {

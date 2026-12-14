@@ -209,15 +209,8 @@ fn to_rest(tab: &Tab) -> i64 {
     32 + REST_MS
 }
 
-/// Finding 1. SPEC-11.3.10, SPEC-6.2.1: in the window it is the main
-/// process that sends ticks, and while the page rests the tab answers
-/// each `Idle`, which the main process takes as a page that wants
-/// nothing more (`wants_more = false`). Nothing ticks the tab after
-/// that until the user gives the page input: a page that animates on
-/// its own, or a player in Arena who holds still, stays frozen on its
-/// last frame however long the rest was. (Arena's room drops a player
-/// it has not heard from in 10 s, `vy_room::Limits::idle_ms`.) The
-/// tab-loop test of the PR sends its ticks by hand and does not see it.
+/// Finding 1, SPEC-11.3.10: the window ticks a resting page on without input,
+/// and it runs again.
 #[test]
 fn review_0093_a_resting_page_runs_again_without_input() {
     let dir = std::env::temp_dir().join(format!("vy-review-0093-{}", std::process::id()));
@@ -243,15 +236,8 @@ fn review_0093_a_resting_page_runs_again_without_input() {
     shell.shutdown();
 }
 
-/// Finding 2. SPEC-11.3.10, SPEC-5.3.3: after the rest the budget's
-/// count starts from the beginning. The main process reports how
-/// rasterizing a frame went after the frame (`ToTab::Raster`); the
-/// report for the frame that sent the page to rest arrives while it
-/// rests, is held, and is handed to the runtime after `Runtime::wake`
-/// has cleared the frame's mark that it was already counted. It then
-/// counts as a new breach: the page hears a warning for a frame from
-/// before its rest, and its first frame over the budget after the rest
-/// is the second in a row and sends it to rest again.
+/// Finding 2, SPEC-11.3.10: the raster report of the frame that sent the page
+/// to rest is not counted after the rest.
 #[test]
 fn review_0093_a_raster_report_from_before_the_rest_is_not_counted_after_it() {
     let tab = Tab::start(page(&OVER));
@@ -275,14 +261,8 @@ fn review_0093_a_raster_report_from_before_the_rest_is_not_counted_after_it() {
     assert!(framed(&next), "the page runs a second frame: {next:?}");
 }
 
-/// Finding 3. SPEC-11.3.10's last sentence, as the PR had it: a single
-/// call that reaches the hard limit stops the page. The two calls the
-/// budget itself makes into the module (the warning `vy_event` and the
-/// forced `vy_suspend`, `Runtime::breach`) were made with their results
-/// thrown away, and reached the hard limit without a stop. Since the
-/// review the owner's word is that no page is ever stopped for its time
-/// (SPEC-11.3.10 as it reads now): those calls, like a frame, are cut
-/// short at the hard limit, and the page rests and runs on.
+/// Finding 3 as the owner decided it, SPEC-11.3.10: the budget's own calls
+/// that reach the hard limit are cut short, and the page runs on.
 #[test]
 fn review_0093_a_call_the_budget_makes_that_reaches_the_hard_limit_is_cut_short() {
     for (what, spend) in [
@@ -321,14 +301,8 @@ fn review_0093_a_call_the_budget_makes_that_reaches_the_hard_limit_is_cut_short(
     }
 }
 
-/// Finding 5 (the owner's decision), as the PR has it: a page whose
-/// every frame is over its budget is never stopped. It runs two frames,
-/// rests 250 ms of the shell's clock, and runs two again, as long as the
-/// tab is open and shown; each frame may cost up to the hard limit, 64
-/// ms of logical time. Nothing tells the main process that the page
-/// rests: the user sees a page that draws seven times a second and no
-/// word of why, where before the PR the tab said that the page was
-/// stopped and why.
+/// Finding 5 as decided: a page whose every frame is over its budget runs
+/// two frames, rests 250 ms, and so on, never stopped.
 #[test]
 fn review_0093_a_page_always_over_its_budget_runs_on_without_end() {
     let tab = Tab::start(page(&OVER));
@@ -363,12 +337,8 @@ fn review_0093_a_page_always_over_its_budget_runs_on_without_end() {
     assert_eq!((frames, rests), (16, 8), "frames and rests in 2 s");
 }
 
-/// Finding 6. SPEC-5.1.5, SPEC-9.5.4: a tab that is hidden while its page
-/// rests is not told so then. The `Visibility` is held with the rest; the
-/// page gets its `vy_suspend` and `VISIBILITY` 0 only when the tab is
-/// shown again, right before `VISIBILITY` 1, and the storage that a
-/// hidden tab sends at once (and the shell writes) comes only with the
-/// shell's next ask for it.
+/// Finding 6, SPEC-5.1.5, SPEC-9.5.4: a tab hidden while its page rests is
+/// told at once, and sends its storage.
 #[test]
 fn review_0093_a_tab_hidden_while_its_page_rests_is_told_at_once() {
     let tab = Tab::start(page(&OVER));
@@ -388,9 +358,8 @@ fn review_0093_a_tab_hidden_while_its_page_rests_is_told_at_once() {
     assert_eq!(said(&msgs), ["suspend", "vis 0"], "{msgs:?}");
 }
 
-/// SPEC-11.3.10: what comes for a resting page is given to it in order
-/// before the frame that ends the rest, and a tick before the end of the
-/// rest is answered `Idle`: the rest is 250 ms of the shell's clock.
+/// SPEC-11.3.10: what comes for a resting page is given in order before the
+/// frame that ends the rest; a tick before its end is answered `Again`.
 #[test]
 fn review_0093_what_comes_while_the_page_rests_is_given_in_order() {
     let tab = Tab::start(page(&OVER));
