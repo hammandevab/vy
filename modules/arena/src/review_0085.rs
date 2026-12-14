@@ -354,6 +354,7 @@ fn review_0085_outside_the_rule_s_smoke_the_eye_is_not_inside_the_heap() {
         p: (0, 0, R + CLOUD_UP),
         t0: 0,
         until: nade::CLOUD_MS,
+        ..nade::Cloud::NONE
     };
     let units = |q: V3| {
         let k = f64::from(arena_rules::geo::M);
@@ -415,6 +416,7 @@ fn review_0085_outside_the_rule_s_smoke_the_player_sees_out() {
         p,
         t0: room.t - 3_000,
         until: room.t + nade::CLOUD_MS,
+        ..nade::Cloud::NONE
     };
     let eye = [3.8, 1.6, 0.0];
     s.v.eye.at = eye;

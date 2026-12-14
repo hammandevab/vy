@@ -46,6 +46,13 @@
 //! With `built` every barricade of the map is built, and with `worn`
 //! everything that breaks is half worn down; with `building` the player
 //! has been building the barricade where it stands for 1.5 s (Arena 22).
+//! With `faction:<a>,<b>` the player's team is of faction `a` and the
+//! other of `b`; with `shadow` the first of the player's team (`crowd`)
+//! is in its shadow, with `cry` those of the team near the player are
+//! tougher for a war cry, with `scan` the other team is shown through
+//! walls, with `fireball` the player has thrown its fireball 200 ms
+//! before, and with `gas:<x>,<y>` a cloud of the other team's gas
+//! stands there (Arena 23).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -482,6 +489,64 @@ fn main() {
             };
             room.hap_seq += 1;
         }
+    }
+    // The factions and their abilities (Arena 23).
+    let team = usize::from(room.fig[slot].team);
+    if let Some((a, b)) = args.iter().skip(2).find_map(|a| {
+        let (x, y) = a.strip_prefix("faction:")?.split_once(',')?;
+        Some((x.parse::<u8>().ok()?, y.parse::<u8>().ok()?))
+    }) {
+        room.faction[team] = a;
+        room.faction[1 - team] = b;
+    }
+    let now = room.t;
+    if has("shadow") {
+        if let Some(j) = (0..SLOTS)
+            .find(|&j| j != slot && room.fig[j].present && usize::from(room.fig[j].team) == team)
+        {
+            room.fig[j].ability_t = now - 500;
+        }
+    }
+    if has("cry") {
+        let me = room.fig[slot].pos(now);
+        for j in 0..SLOTS {
+            let p = room.fig[j].pos(now);
+            let (dx, dy) = (i64::from(p.0 - me.0), i64::from(p.1 - me.1));
+            if usize::from(room.fig[j].team) == team
+                && dx * dx + dy * dy < i64::from(arena_rules::faction::CRY_REACH).pow(2)
+            {
+                room.fig[j].tough_until = now + 3_000;
+            }
+        }
+    }
+    if has("scan") {
+        for f in room.fig.iter_mut().filter(|f| usize::from(f.team) != team) {
+            f.scanned_until = now + 2_000;
+        }
+    }
+    for (k, place) in args
+        .iter()
+        .skip(2)
+        .filter_map(|a| a.strip_prefix("gas:"))
+        .enumerate()
+        .take(2)
+    {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y] = n[..] {
+            room.clouds[nade::CLOUDS - 1 - k] = nade::Cloud {
+                p: (x * 6_400, y * 6_400, nade::CLOUD_UP),
+                t0: now - 1_500,
+                until: now + nade::GAS_MS,
+                gas: true,
+                by: slot as u8,
+                team: 1 - team as u8,
+            };
+        }
+    }
+    if has("fireball") {
+        room.fig[slot].ability_ready = now;
+        room.input(slot, Input::Ability { seq: 240 });
+        room.advance(now + 200);
     }
     // With `building` the player has been building the barricade it may
     // build where it stands for a second and a half (Arena 22).

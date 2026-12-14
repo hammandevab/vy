@@ -869,6 +869,7 @@ fn review_0089_the_player_s_knife_is_heard_once() {
         p: (WALL_X + 55 * M / 10, 0, M),
         t0: rt - 1_000,
         until: rt + 20_000,
+        ..nade::Cloud::NONE
     };
     now = r.trip(&mut c, now + 50);
     c.cues.clear();
@@ -1029,6 +1030,7 @@ fn review_0089_another_s_knife_is_heard_as_the_room_says() {
         p: (WALL_X + 45 * M / 10, 0, M),
         t0: rt - 1_000,
         until: rt + 20_000,
+        ..nade::Cloud::NONE
     };
     let (_, heard, h) = try_one(&mut r, &mut c, t, 16_384, 0);
     assert_eq!(usize::from(h.b), r.slot, "the knife goes through smoke");
