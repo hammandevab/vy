@@ -114,7 +114,12 @@ pub mod cue {
     /// squealing when it goes sideways (Arena 21).
     pub const RIDE: usize = CLIMB + 1;
     pub const SCREECH: usize = RIDE + 1;
-    pub const COUNT: usize = SCREECH + 1;
+    /// Wood that breaks (a door, a barricade), plaster that comes down,
+    /// and nails driven into a barricade as it is built (Arena 22).
+    pub const SPLINTER: usize = SCREECH + 1;
+    pub const CRUMBLE: usize = SPLINTER + 1;
+    pub const HAMMER: usize = CRUMBLE + 1;
+    pub const COUNT: usize = HAMMER + 1;
 }
 
 /// What a foot comes down on, or a shot ends in.
@@ -260,6 +265,9 @@ pub fn reach(k: usize) -> (f32, f32) {
         CLIMB => (550.0, 6.0),
         RIDE => (380.0, 5.0),
         SCREECH => (550.0, 14.0),
+        SPLINTER => (950.0, 22.0),
+        CRUMBLE => (900.0, 18.0),
+        HAMMER => (700.0, 10.0),
         _ => (700.0, 1.0),
     }
 }

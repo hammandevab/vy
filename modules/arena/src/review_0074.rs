@@ -108,6 +108,8 @@ fn review_0074_a_bullet_that_hits_the_player_is_not_heard_going_past() {
     let (k, q, top, p) = found.expect("something to stand on with open floor before it");
     let mut net = Net::new(3);
     net.room.map = k;
+    // (And what of it is gone as a round begins, Arena 22.)
+    net.room.gone = arena_rules::maps::get(k).unbuilt();
     let mut c = Client::new();
     let mut now = net.round_trip(&mut c, 10_000);
     while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 200 {
@@ -364,6 +366,8 @@ fn review_0074_a_step_under_a_roof_on_the_teams_maps_sounds_of_their_floor() {
         };
         let mut net = Net::new(3);
         net.room.map = k;
+        // (And what of it is gone as a round begins, Arena 22.)
+        net.room.gone = arena_rules::maps::get(k).unbuilt();
         let mut c = Client::new();
         let mut now = net.round_trip(&mut c, 10_000);
         while c.world.phase == Phase::Freeze || c.room_now(now) < FREEZE + 200 {

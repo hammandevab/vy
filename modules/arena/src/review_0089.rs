@@ -1091,8 +1091,9 @@ fn review_0089_the_old_sounds_are_as_they_were_and_the_new_whole() {
     assert_eq!(cue::BLADE, 70);
     // (Seven more since Arena 20, after them: the slide on each ground,
     // the breath and the climb; and two since Arena 21, a bike rolling and
-    // its squeal.)
-    assert_eq!(cue::COUNT, 85);
+    // its squeal; and three since Arena 22, wood and plaster breaking and
+    // a barricade nailed up.)
+    assert_eq!(cue::COUNT, 88);
     assert_eq!(cue::SKID, 76);
     for k in cue::BLADE..=cue::FLESH {
         let takes = Bank::decoded(k);
@@ -1196,6 +1197,7 @@ fn review_0089_the_music_is_made_nine_frames_later() {
         sounds.is_some_and(|s| s < frames),
         "the game's sounds first"
     );
-    // (509 since Arena 20: seven more sounds, fourteen takes.)
-    assert!((465..=520).contains(&frames), "{frames} frames");
+    // (509 since Arena 20: seven more sounds, fourteen takes; 537 since
+    // Arena 22: five more, twelve takes.)
+    assert!((465..=560).contains(&frames), "{frames} frames");
 }

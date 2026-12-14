@@ -5590,6 +5590,7 @@ fn the_floor_is_shaded_at_the_foot_of_what_stands_on_it() {
                 ];
                 let inside = map.solids.iter().any(|s| {
                     s.z0 == 0
+                        && !crate::models::breaks(s)
                         && metres(s.z1) >= 0.3
                         && metres(s.x0) < mid[0] - 0.01
                         && mid[0] + 0.01 < metres(s.x1)
@@ -5711,7 +5712,8 @@ fn r59_in(q: &[[f64; 2]], p: [f64; 2]) -> bool {
 fn r59_hidden(map: &arena_rules::maps::Map, p: [f64; 2]) -> bool {
     let m = |u: i32| f64::from(crate::models::metres(u));
     map.solids.iter().any(|s| {
-        m(s.z0) <= 0.015
+        !crate::models::breaks(s)
+            && m(s.z0) <= 0.015
             && m(s.z1) > 0.015
             && m(s.x0) < p[0]
             && p[0] < m(s.x1)
@@ -5732,7 +5734,8 @@ fn r59_bare_feet(map: &arena_rules::maps::Map) -> Vec<([f64; 2], bool)> {
     let (hx, hy) = (m(map.hx), m(map.hy));
     let mut bare = Vec::new();
     for s in map.solids {
-        if s.z0 != 0 || m(s.z1 - s.z0) < 0.3 {
+        // (What breaks is in no model of the map, Arena 22.)
+        if s.z0 != 0 || m(s.z1 - s.z0) < 0.3 || crate::models::breaks(s) {
             continue;
         }
         for (axis, sign) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1)] {
@@ -8356,8 +8359,9 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 /// 12 137 330 before the grenade launcher's, Arena 18, 12 216 324
 /// before the knife's meeting walls and bodies, Arena 19, 12 486 402
 /// before the slide, the breath and the climb, Arena 20, and 13 503 522
-/// before a bike's rolling and squeal, Arena 21.)
-const REVIEW_0066_HELD_BYTES: usize = 13_892_562;
+/// before a bike's rolling and squeal, Arena 21, and 13 892 562 before
+/// wood and plaster breaking and a barricade nailed up, Arena 22.)
+const REVIEW_0066_HELD_BYTES: usize = 14_551_324;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each
@@ -8378,8 +8382,9 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // six or seven since they are at 48 000 a second, Arena 14, and a
     // little more with the agents and the launcher, Arena 18.)
     // (And a little more since Arena 19: the knife's twelve takes, and the
-    // page begins on Kanalen; and since Arena 20 the sprint's fourteen.)
-    assert!((280..=530).contains(&frames), "{frames} frames");
+    // page begins on Kanalen; and since Arena 20 the sprint's fourteen;
+    // and since Arena 21 and 22 a bike's and what breaks, twelve.)
+    assert!((280..=570).contains(&frames), "{frames} frames");
     t.enter_a_room();
     // The menu's tune was played in the menu, and its part was silenced
     // at the door; the pause the room was in has its tune.

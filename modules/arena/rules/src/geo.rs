@@ -491,7 +491,7 @@ pub const fn index_cells(hx: i32, hy: i32) -> usize {
 
 /// The length of an index's `ids`: every solid once for each square it
 /// is near.
-pub const fn index_ids(solids: &[Solid], hx: i32, hy: i32) -> usize {
+pub const fn index_ids(solids: &[Solid], hx: i32, hy: i32, skip: u8) -> usize {
     assert!(solids.len() <= u16::MAX as usize, "too many solids");
     let (nx, ny) = squares(hx, hy);
     let mut n = 0;
@@ -501,7 +501,7 @@ pub const fn index_ids(solids: &[Solid], hx: i32, hy: i32) -> usize {
         while i < nx {
             let mut k = 0;
             while k < solids.len() {
-                if near_square(&solids[k], i, j, hx, hy) {
+                if solids[k].look != skip && near_square(&solids[k], i, j, hx, hy) {
                     n += 1;
                 }
                 k += 1;
@@ -515,7 +515,7 @@ pub const fn index_ids(solids: &[Solid], hx: i32, hy: i32) -> usize {
 }
 
 /// Where each square's list begins in `ids`, and the end of the last.
-pub const fn index_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32) -> [u16; C] {
+pub const fn index_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32, skip: u8) -> [u16; C] {
     let (nx, ny) = squares(hx, hy);
     assert!(C == (nx * ny) as usize + 1, "index_cells says how many");
     let mut out = [0u16; C];
@@ -527,7 +527,7 @@ pub const fn index_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32) -> 
             out[(j * nx + i) as usize] = n;
             let mut k = 0;
             while k < solids.len() {
-                if near_square(&solids[k], i, j, hx, hy) {
+                if solids[k].look != skip && near_square(&solids[k], i, j, hx, hy) {
                     n += 1;
                 }
                 k += 1;
@@ -541,7 +541,7 @@ pub const fn index_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32) -> 
 }
 
 /// The solids near each square, square by square.
-pub const fn index_list<const N: usize>(solids: &[Solid], hx: i32, hy: i32) -> [u16; N] {
+pub const fn index_list<const N: usize>(solids: &[Solid], hx: i32, hy: i32, skip: u8) -> [u16; N] {
     let (nx, ny) = squares(hx, hy);
     let mut out = [0u16; N];
     let mut n = 0;
@@ -551,7 +551,7 @@ pub const fn index_list<const N: usize>(solids: &[Solid], hx: i32, hy: i32) -> [
         while i < nx {
             let mut k = 0;
             while k < solids.len() {
-                if near_square(&solids[k], i, j, hx, hy) {
+                if solids[k].look != skip && near_square(&solids[k], i, j, hx, hy) {
                     out[n] = k as u16;
                     n += 1;
                 }
@@ -645,11 +645,16 @@ pub fn index(solids: &[Solid], hx: i32, hy: i32) -> Index {
 #[macro_export]
 macro_rules! index_of {
     ($vis:vis $index:ident, $solids:expr, $hx:expr, $hy:expr) => {
+        $crate::index_of!($vis $index, $solids, $hx, $hy, without u8::MAX);
+    };
+    // Without the solids of one look (the barricades: what the map's
+    // ground asks while none is built, Arena 22).
+    ($vis:vis $index:ident, $solids:expr, $hx:expr, $hy:expr, without $skip:expr) => {
         $vis const $index: $crate::geo::Index = {
             const START: [u16; $crate::geo::index_cells($hx, $hy)] =
-                $crate::geo::index_start($solids, $hx, $hy);
-            const IDS: [u16; $crate::geo::index_ids($solids, $hx, $hy)] =
-                $crate::geo::index_list($solids, $hx, $hy);
+                $crate::geo::index_start($solids, $hx, $hy, $skip);
+            const IDS: [u16; $crate::geo::index_ids($solids, $hx, $hy, $skip)] =
+                $crate::geo::index_list($solids, $hx, $hy, $skip);
             $crate::geo::Index::of($hx, $hy, &START, &IDS)
         };
     };
@@ -697,28 +702,35 @@ pub const fn fine_cells(hx: i32, hy: i32) -> usize {
 
 /// The length of a fine index's `ids`: every solid once for each square
 /// a middle over it can be in.
-pub const fn fine_ids(solids: &[Solid], hx: i32, hy: i32) -> usize {
+pub const fn fine_ids(solids: &[Solid], hx: i32, hy: i32, skip: u8) -> usize {
     let (nx, ny) = fine_squares(hx, hy);
     let mut n = 0;
     let mut k = 0;
     while k < solids.len() {
         let w = &solids[k];
+        k += 1;
+        if w.look == skip {
+            continue;
+        }
         let (i0, i1) = fine_range(w.x0, w.x1, hx, nx);
         let (j0, j1) = fine_range(w.y0, w.y1, hy, ny);
         n += ((i1 - i0 + 1) * (j1 - j0 + 1)) as usize;
-        k += 1;
     }
     assert!(n <= u16::MAX as usize, "too many in the fine index");
     n
 }
 
 /// Where each square's list begins in a fine index's `ids`.
-pub const fn fine_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32) -> [u16; C] {
+pub const fn fine_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32, skip: u8) -> [u16; C] {
     let (nx, ny) = fine_squares(hx, hy);
     let mut count = [0u16; C];
     let mut k = 0;
     while k < solids.len() {
         let w = &solids[k];
+        k += 1;
+        if w.look == skip {
+            continue;
+        }
         let (i0, i1) = fine_range(w.x0, w.x1, hx, nx);
         let (j0, j1) = fine_range(w.y0, w.y1, hy, ny);
         let mut j = j0;
@@ -730,7 +742,6 @@ pub const fn fine_start<const C: usize>(solids: &[Solid], hx: i32, hy: i32) -> [
             }
             j += 1;
         }
-        k += 1;
     }
     let mut c = 1;
     while c < C {
@@ -747,6 +758,7 @@ pub const fn fine_list<const C: usize, const N: usize>(
     hx: i32,
     hy: i32,
     start: &[u16; C],
+    skip: u8,
 ) -> [u16; N] {
     let (nx, ny) = fine_squares(hx, hy);
     let mut out = [0u16; N];
@@ -754,6 +766,10 @@ pub const fn fine_list<const C: usize, const N: usize>(
     let mut k = 0;
     while k < solids.len() {
         let w = &solids[k];
+        k += 1;
+        if w.look == skip {
+            continue;
+        }
         let (i0, i1) = fine_range(w.x0, w.x1, hx, nx);
         let (j0, j1) = fine_range(w.y0, w.y1, hy, ny);
         let mut j = j0;
@@ -761,13 +777,12 @@ pub const fn fine_list<const C: usize, const N: usize>(
             let mut i = i0;
             while i <= i1 {
                 let c = (j * nx + i) as usize;
-                out[at[c] as usize] = k as u16;
+                out[at[c] as usize] = (k - 1) as u16;
                 at[c] += 1;
                 i += 1;
             }
             j += 1;
         }
-        k += 1;
     }
     out
 }
@@ -776,11 +791,14 @@ pub const fn fine_list<const C: usize, const N: usize>(
 #[macro_export]
 macro_rules! fine_of {
     ($vis:vis $index:ident, $solids:expr, $hx:expr, $hy:expr) => {
+        $crate::fine_of!($vis $index, $solids, $hx, $hy, without u8::MAX);
+    };
+    ($vis:vis $index:ident, $solids:expr, $hx:expr, $hy:expr, without $skip:expr) => {
         $vis const $index: $crate::geo::Index = {
             const START: [u16; $crate::geo::fine_cells($hx, $hy)] =
-                $crate::geo::fine_start($solids, $hx, $hy);
-            const IDS: [u16; $crate::geo::fine_ids($solids, $hx, $hy)] =
-                $crate::geo::fine_list($solids, $hx, $hy, &START);
+                $crate::geo::fine_start($solids, $hx, $hy, $skip);
+            const IDS: [u16; $crate::geo::fine_ids($solids, $hx, $hy, $skip)] =
+                $crate::geo::fine_list($solids, $hx, $hy, &START, $skip);
             $crate::geo::Index::fine_of($hx, $hy, &START, &IDS)
         };
     };
@@ -847,21 +865,32 @@ pub struct Near<'a> {
 impl<'a> Iterator for Near<'a> {
     type Item = &'a Solid;
 
+    // Where nothing is gone, as on a map with no barricade places all the
+    // time, the list as it is and nothing more: the walking of figures
+    // asks it more than anything else, and a larger `next` is not inlined
+    // there (a room's calls cost half as much again, Arena 22).
+    #[inline(always)]
     fn next(&mut self) -> Option<&'a Solid> {
-        // Where nothing is gone, as on most maps all the time, the list as
-        // it is: the walking of figures asks it more than anything else.
-        if self.gone == 0 {
-            let k = self.k;
-            self.k += 1;
-            let n = self.ids.map_or(self.solids.len(), <[u16]>::len);
-            if k >= n {
-                return self.extra.get(k - n);
-            }
-            return match self.ids {
-                Some(ids) => self.solids.get(usize::from(ids[k])),
-                None => self.solids.get(k),
-            };
+        if self.gone != 0 {
+            return self.next_there();
         }
+        let k = self.k;
+        self.k += 1;
+        let n = self.ids.map_or(self.solids.len(), <[u16]>::len);
+        if k >= n {
+            return self.extra.get(k - n);
+        }
+        match self.ids {
+            Some(ids) => self.solids.get(usize::from(ids[k])),
+            None => self.solids.get(k),
+        }
+    }
+}
+
+impl<'a> Near<'a> {
+    /// [`Iterator::next`] past the solids that are gone.
+    #[inline(never)]
+    fn next_there(&mut self) -> Option<&'a Solid> {
         loop {
             let k = self.k;
             self.k += 1;
@@ -897,6 +926,24 @@ fn is_gone(breaks: &[u8], gone: u64, id: usize) -> bool {
         && breaks
             .get(id)
             .is_some_and(|&b| b != NOT_BREAK && gone & (1 << b) != 0)
+}
+
+/// The barricades of a list of solids, which are not there until built: a
+/// bit for each by its number among those that break (Arena 22).
+pub const fn unbuilt_of<const N: usize>(solids: &[Solid; N]) -> u64 {
+    let mut out = 0;
+    let mut i = 0;
+    let mut n = 0;
+    while i < N {
+        if crate::maps::look::breaks(solids[i].look).is_some() {
+            if solids[i].look == crate::maps::look::BARRICADE {
+                out |= 1 << n;
+            }
+            n += 1;
+        }
+        i += 1;
+    }
+    out
 }
 
 /// Each solid's number among those that can break, or [`NOT_BREAK`]: by
@@ -943,6 +990,24 @@ pub struct Ground<'a> {
     /// the ground, though it stays in the index.
     pub breaks: &'a [u8],
     pub gone: u64,
+    /// A map's indexes with its barricades and without them
+    /// ([`Indexes`]), and the barricades the index in use leaves out: the
+    /// near lists ask no more of what is gone than what that leaves.
+    pub indexes: Option<&'a Indexes<'a>>,
+    pub open: u64,
+}
+
+/// A map's indexes with its barricades (`all`) and without them (`open`,
+/// for while none of `unbuilt` is built), so that its ground asks nothing
+/// more of every solid near a place while no barricade stands, as is the
+/// case most of the time (Arena 22).
+#[derive(Clone, Copy, Debug)]
+pub struct Indexes<'a> {
+    pub all: &'a Index,
+    pub fine_all: Option<&'a Index>,
+    pub open: &'a Index,
+    pub fine_open: Option<&'a Index>,
+    pub unbuilt: u64,
 }
 
 impl<'a> Ground<'a> {
@@ -958,17 +1023,35 @@ impl<'a> Ground<'a> {
             extra: &[],
             breaks: &[],
             gone: 0,
+            indexes: None,
+            open: 0,
         }
     }
 
-    /// The same ground with the solids of `gone` gone ([`Ground::gone`]).
+    /// The same ground with the solids of `gone` gone ([`Ground::gone`]),
+    /// asked through the index without barricades while none is built.
     pub fn without(self, gone: u64) -> Ground<'a> {
-        Ground { gone, ..self }
+        let mut g = Ground { gone, ..self };
+        if let Some(x) = self.indexes {
+            if gone & x.unbuilt == x.unbuilt {
+                (g.index, g.fine, g.open) = (Some(x.open), x.fine_open, x.unbuilt);
+            } else {
+                (g.index, g.fine, g.open) = (Some(x.all), x.fine_all, 0);
+            }
+        }
+        g
     }
 
     /// Whether solid `id` of the list is there: not one that is gone.
     pub fn present(&self, id: usize) -> bool {
         !is_gone(self.breaks, self.gone, id)
+    }
+
+    /// What is gone of the solids the index in use lists: not the
+    /// barricades it leaves out ([`Ground::open`]).
+    #[inline(always)]
+    fn near_gone(&self) -> u64 {
+        self.gone & !self.open
     }
 
     /// The same ground with `extra` in it as well ([`Ground::extra`]).
@@ -1040,8 +1123,10 @@ impl<'a> Ground<'a> {
             return self.all().all(|s| keep(&s));
         }
         self.lists_along(a, b, |list| {
-            list.iter()
-                .all(|&k| !self.present(usize::from(k)) || keep(&self.solids[usize::from(k)]))
+            let gone = self.near_gone();
+            list.iter().all(|&k| {
+                is_gone(self.breaks, gone, usize::from(k)) || keep(&self.solids[usize::from(k)])
+            })
         })
     }
 
@@ -1056,8 +1141,9 @@ impl<'a> Ground<'a> {
         }
         let mut set = [0u64; SET_WORDS];
         self.lists_along(a, b, |list| {
+            let gone = self.near_gone();
             for &k in list {
-                if self.present(usize::from(k)) {
+                if !is_gone(self.breaks, gone, usize::from(k)) {
                     set[usize::from(k) / 64] |= 1 << (k % 64);
                 }
             }
@@ -1157,7 +1243,7 @@ impl<'a> Ground<'a> {
             k: 0,
             extra: self.extra,
             breaks: self.breaks,
-            gone: self.gone,
+            gone: self.near_gone(),
         }
     }
 
@@ -1179,7 +1265,7 @@ impl<'a> Ground<'a> {
             k: 0,
             extra: self.extra,
             breaks: self.breaks,
-            gone: self.gone,
+            gone: self.near_gone(),
         }
     }
 
@@ -1189,13 +1275,19 @@ impl<'a> Ground<'a> {
             let (i, j) = self.square(ix, p);
             ix.list((j * i32::from(ix.nx) + i) as usize)
         });
+        // (Every solid where there is no index: all that is gone.)
+        let gone = if ids.is_some() {
+            self.near_gone()
+        } else {
+            self.gone
+        };
         Near {
             solids: self.solids,
             ids,
             k: 0,
             extra: self.extra,
             breaks: self.breaks,
-            gone: self.gone,
+            gone,
         }
     }
 
@@ -1518,7 +1610,7 @@ impl<'a> Ground<'a> {
                 k: 0,
                 extra: self.extra,
                 breaks: self.breaks,
-                gone: self.gone,
+                gone: self.near_gone(),
             },
             Few::Near(home) => self.near(home),
         }
@@ -1557,7 +1649,7 @@ impl<'a> Ground<'a> {
         let my = i64::from(FIGURE) + i64::from(d.1.abs()) + i64::from(s.1.abs()) + 2;
         let mut k = 0;
         for &id in list {
-            if !self.present(usize::from(id)) {
+            if is_gone(self.breaks, self.near_gone(), usize::from(id)) {
                 continue;
             }
             let w = &self.solids[usize::from(id)];

@@ -201,6 +201,10 @@ pub struct Map {
     /// [`crate::geo::NOT_BREAK`]; empty on a map where nothing breaks
     /// (Arena 22).
     pub breaks: &'static [u8],
+    /// Its barricades ([`Map::unbuilt`]), and its indexes with and
+    /// without them, on a map that has any.
+    pub unbuilt: u64,
+    pub indexes: Option<&'static crate::geo::Indexes<'static>>,
 }
 
 impl Map {
@@ -215,11 +219,10 @@ impl Map {
     }
 
     /// The barricades of the map, which are not there until built: a bit
-    /// for each by its number.
+    /// for each by its number (worked out with the map, for its ground is
+    /// asked for all the time).
     pub fn unbuilt(&self) -> u64 {
-        self.break_ids()
-            .filter(|&(_, id)| self.solids[id].look == look::BARRICADE)
-            .fold(0, |m, (b, _)| m | 1 << b)
+        self.unbuilt
     }
 
     /// Whether `game` is played on this map.
@@ -242,8 +245,11 @@ impl Map {
             yard: (!self.plays(crate::mode::LAST)).then_some(self.buy),
             extra: &[],
             breaks: self.breaks,
-            gone: self.unbuilt(),
+            gone: 0,
+            indexes: self.indexes,
+            open: 0,
         }
+        .without(self.unbuilt)
     }
 
     /// Where member `k` of `team` begins.
@@ -623,6 +629,22 @@ const CANAL: Both = Side::new()
 
 const CANAL_SOLIDS: [Solid; CANAL.n] = CANAL.exact();
 const CANAL_BREAKS: [u8; CANAL.n] = crate::geo::break_numbers(&CANAL_SOLIDS);
+crate::index_of!(CANAL_OPEN, &CANAL_SOLIDS, 400 * T, 300 * T, without BARRICADE);
+#[cfg(feature = "fine")]
+crate::fine_of!(CANAL_FINE_OPEN, &CANAL_SOLIDS, 400 * T, 300 * T, without BARRICADE);
+const CANAL_INDEXES: crate::geo::Indexes<'static> = crate::geo::Indexes {
+    all: &CANAL_INDEX,
+    #[cfg(feature = "fine")]
+    fine_all: Some(&CANAL_FINE),
+    #[cfg(not(feature = "fine"))]
+    fine_all: None,
+    open: &CANAL_OPEN,
+    #[cfg(feature = "fine")]
+    fine_open: Some(&CANAL_FINE_OPEN),
+    #[cfg(not(feature = "fine"))]
+    fine_open: None,
+    unbuilt: crate::geo::unbuilt_of(&CANAL_SOLIDS),
+};
 crate::index_of!(CANAL_INDEX, &CANAL_SOLIDS, 400 * T, 300 * T);
 #[cfg(feature = "fine")]
 crate::fine_of!(CANAL_FINE, &CANAL_SOLIDS, 400 * T, 300 * T);
@@ -699,6 +721,14 @@ const YARD: Both = Side::new()
     .o(-290, -200, -278, -188, 24, 48, CRATE)
     .b(-278, -200, -266, -188, 14, CRATE)
     .b(-268, -316, -244, -296, 50, CONTAINER_BLUE)
+    // What breaks (Arena 22): a door of boards in the hall's north
+    // doorway, and where the defenders may nail planks across: the hall's
+    // west and east doorways and the tunnel into the dock, at its basin
+    // end.
+    .o(-300, -163, -276, -161, 0, 46, DOOR)
+    .o(-360, -260, -356, -236, 0, 46, BARRICADE)
+    .o(-244, -260, -240, -236, 0, 46, BARRICADE)
+    .o(-362, 200, -360, 240, 0, 44, BARRICADE)
     // Between the hall and the dock: an office, containers, crates.
     .b(-340, -60, -290, 20, 70, HOUSE_PLASTER)
     .o(-342, -62, -288, 22, 70, 74, ROOF)
@@ -753,6 +783,22 @@ const YARD: Both = Side::new()
 
 const YARD_SOLIDS: [Solid; YARD.n] = YARD.exact();
 const YARD_BREAKS: [u8; YARD.n] = crate::geo::break_numbers(&YARD_SOLIDS);
+crate::index_of!(YARD_OPEN, &YARD_SOLIDS, 480 * T, 400 * T, without BARRICADE);
+#[cfg(feature = "fine")]
+crate::fine_of!(YARD_FINE_OPEN, &YARD_SOLIDS, 480 * T, 400 * T, without BARRICADE);
+const YARD_INDEXES: crate::geo::Indexes<'static> = crate::geo::Indexes {
+    all: &YARD_INDEX,
+    #[cfg(feature = "fine")]
+    fine_all: Some(&YARD_FINE),
+    #[cfg(not(feature = "fine"))]
+    fine_all: None,
+    open: &YARD_OPEN,
+    #[cfg(feature = "fine")]
+    fine_open: Some(&YARD_FINE_OPEN),
+    #[cfg(not(feature = "fine"))]
+    fine_open: None,
+    unbuilt: crate::geo::unbuilt_of(&YARD_SOLIDS),
+};
 crate::index_of!(YARD_INDEX, &YARD_SOLIDS, 480 * T, 400 * T);
 #[cfg(feature = "fine")]
 crate::fine_of!(YARD_FINE, &YARD_SOLIDS, 480 * T, 400 * T);
@@ -801,6 +847,8 @@ pub const MAPS: [Map; 3] = [
         props: &[],
         bikes: &[],
         breaks: &CANAL_BREAKS,
+        unbuilt: crate::geo::unbuilt_of(&CANAL_SOLIDS),
+        indexes: Some(&CANAL_INDEXES),
     },
     Map {
         name: "Varvet",
@@ -829,6 +877,8 @@ pub const MAPS: [Map; 3] = [
         props: &[],
         bikes: &[],
         breaks: &YARD_BREAKS,
+        unbuilt: crate::geo::unbuilt_of(&YARD_SOLIDS),
+        indexes: Some(&YARD_INDEXES),
     },
     Map {
         name: "Staden",
@@ -851,6 +901,8 @@ pub const MAPS: [Map; 3] = [
         props: crate::staden::STADEN.props(),
         bikes: &crate::staden::STADEN_BIKES,
         breaks: &[],
+        unbuilt: 0,
+        indexes: None,
     },
 ];
 
