@@ -150,8 +150,10 @@ fn review_0092_a_duck_in_the_air_in_a_sprint_is_the_same_on_the_page_and_in_the_
     }
     now = r.trip(&mut c, now);
     assert!(r.room.fig[r.slot].body(r.room.t).air, "in the air");
-    // Duck in the air, the room not told yet: what the page shows.
+    // Duck in the air, the room not told yet: what the page shows. (The
+    // second of two quick presses, since a slide asks for two, Arena 21.)
     now += 16;
+    c.ask_slide();
     c.keys(now, (1, 0), false, true, false, false);
     c.place(now, 16.0);
     let at = c.room_now(now) + 30;

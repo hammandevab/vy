@@ -105,9 +105,10 @@ impl Room {
 }
 
 /// The page sprints at once when its key is pressed going forward, and
-/// slides at once when the player ducks in the sprint, before the room
-/// has a word of either; and once the room has taken every move the two
-/// agree to the unit.
+/// slides at once when the player presses the duck twice quickly in the
+/// sprint (Arena 21), before the room has a word of either; and once the
+/// room has taken every move the two agree to the unit. The first press
+/// ends the sprint, and the slide is from the run.
 #[test]
 fn the_page_sprints_and_slides_as_the_room_will() {
     let mut r = Room::new();
@@ -118,12 +119,15 @@ fn the_page_sprints_and_slides_as_the_room_will() {
     for k in 0..90 {
         now += 16;
         let sprint = k == 2;
-        let duck = (40..55).contains(&k);
+        let duck = k == 38 || (40..55).contains(&k);
+        if k == 40 {
+            c.ask_slide();
+        }
         c.keys(now, (1, 0), false, duck, false, sprint);
         c.place(now, 16.0);
         let room = c.room_now(now);
         let m = c.my_motion(room);
-        if (3..40).contains(&k) {
+        if (3..38).contains(&k) {
             assert!(m.sprint, "frame {k}: {m:?}");
             sprinted = true;
         }
@@ -240,10 +244,10 @@ fn a_sprint_and_a_slide_are_seen() {
     );
 }
 
-/// On a bike the keys go forward and back only, back at half the speed
-/// (granskning 0088, fynd 8): sideways moves nothing.
+/// On a bike back goes at half the speed (granskning 0088, fynd 8), and
+/// sideways at full speed, skidding (Arena 21: the owner wants to strafe).
 #[test]
-fn a_bike_goes_forward_and_back_only() {
+fn a_bike_goes_back_slowly_and_sideways_in_full() {
     let mut r = Room::new();
     let mut c = Client::new();
     let mut now = r.playing(&mut c);
@@ -266,7 +270,7 @@ fn a_bike_goes_forward_and_back_only() {
         } => Some((moving, walking)),
         _ => None,
     });
-    assert!(last.is_none_or(|l| !l.0), "sideways: no move");
+    assert_eq!(last, Some((true, false)), "sideways: as fast as forward");
     c.keys(now + 16, (-1, 0), false, false, false, false);
     let q: Vec<Input> = c.queue_for_tests();
     let last = q.iter().rev().find_map(|i| match *i {

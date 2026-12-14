@@ -110,7 +110,11 @@ pub mod cue {
     pub const SKID: usize = FLESH + 1;
     pub const BREATH: usize = SKID + super::ground::COUNT;
     pub const CLIMB: usize = BREATH + 1;
-    pub const COUNT: usize = CLIMB + 1;
+    /// A bike rolling, once a half turn of its cranks; and its tyres
+    /// squealing when it goes sideways (Arena 21).
+    pub const RIDE: usize = CLIMB + 1;
+    pub const SCREECH: usize = RIDE + 1;
+    pub const COUNT: usize = SCREECH + 1;
 }
 
 /// What a foot comes down on, or a shot ends in.
@@ -254,6 +258,8 @@ pub fn reach(k: usize) -> (f32, f32) {
         SKID..BREATH => (650.0, 7.0),
         BREATH => (500.0, 1.0),
         CLIMB => (550.0, 6.0),
+        RIDE => (380.0, 5.0),
+        SCREECH => (800.0, 14.0),
         _ => (700.0, 1.0),
     }
 }

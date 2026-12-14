@@ -177,8 +177,9 @@ den. Ingenting lämnar datorn.
   visar pausmenyn (fortsätt, lämna rummet, rummets kod, inställningarna).
 - W A S D går, mellanslag hoppar, Ctrl duckar, Skift smyger, R laddar,
   B köper. V (eller W två gånger snabbt) spurtar framåt så länge andningen
-  räcker, Ctrl när du springer glider, och ett hopp mot en kant klättrar
-  upp på den.
+  räcker, Ctrl två gånger snabbt när du springer glider, och ett hopp mot
+  en kant klättrar upp på den. På en cykel går A och D åt sidan, och då
+  sladdar den.
 - 4, 5 och 6 tar fram spränggranaten, bländgranaten och rökgranaten (köps
   i butiken), och vänster knapp kastar.
 - Plus och minus ändrar musens känslighet, som reglaget i menyn.
@@ -191,8 +192,10 @@ Nytt i Arena den här veckan: cyklar på Staden (E sätter dig på en), knivar s
 stannar i handen när du granskar dem (F) och hörs olika mot väggar och
 kroppar, och bara de tre nya banorna kvar: Kanalen, Varvet och Staden.
 Och spurt, glidning och klättring: V (eller W två gånger) spurtar framåt med
-ett streck för andningen under hälsan, Ctrl när du springer glider, och ett
-hopp mot en kant upp till 1,9 meter tar dig upp på den.
+ett streck för andningen under hälsan, Ctrl två gånger snabbt när du springer
+glider, och ett hopp mot en kant upp till 1,9 meter tar dig upp på den.
+Cykeln hörs när den rullar, och den går åt sidan igen och tjuter då som däck
+som sladdar.
 
 Det hörs först när du har klickat i sidan. Börja med låg volym, särskilt i
 hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.

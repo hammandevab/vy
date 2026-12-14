@@ -297,6 +297,17 @@ const BUY_TUNE_MS: i64 = 5_200;
 /// to be heard: one that sneaks or ducks goes quietly.
 const LOUD_STEPS: f32 = 2.9;
 
+/// A bike goes at least this fast, in metres a second, for its rolling
+/// to be heard (Arena 21).
+const ROLL_SPEED: f32 = 1.5;
+
+/// A bike skids when it goes sideways at least this fast, in metres a
+/// second, and its squeal is begun again every so many ms while it does
+/// (a take is 0.8 s): sideways on the keys it goes 8 m/s, and slantwise
+/// forward 5.7 sideways (Arena 21).
+const SKID_SIDE: f32 = 3.0;
+const SCREECH_EVERY: i64 = 600;
+
 /// A grenade in the air as the page follows it: where it was at the
 /// beat before `at` and how fast, where it is at `at`, and whether it
 /// lies still.
@@ -434,6 +445,9 @@ pub struct Client {
     pub sprint: bool,
     /// What the last move said of it.
     sprint_sent: bool,
+    /// The duck was pressed a second time in quick succession: the move
+    /// that presses it asks for a slide (Arena 21).
+    slide_asked: bool,
     move_sent: i64,
     /// The bodies of all the figures at one moment of the room's clock,
     /// worked out once a frame, and how high each is drawn: a step up a
@@ -450,6 +464,9 @@ pub struct Client {
     pub low: [f32; SLOTS],
     pub off_at: [i64; SLOTS],
     pub down_at: [i64; SLOTS],
+    /// When each one's bike was last heard skidding, on the page's clock
+    /// (Arena 21).
+    screech_at: [i64; SLOTS],
     /// The slide of each figure last heard, by when it began, and whether
     /// the player's own breath running out was heard (Arena 20).
     slid_at: [i64; SLOTS],
@@ -628,6 +645,7 @@ impl Client {
             duck: false,
             sprint: false,
             sprint_sent: false,
+            slide_asked: false,
             move_sent: i64::MIN / 2,
             at: i64::MIN,
             bodies: [Body::REST; SLOTS],
@@ -636,6 +654,7 @@ impl Client {
             low: [0.0; SLOTS],
             off_at: [i64::MIN / 2; SLOTS],
             down_at: [i64::MIN / 2; SLOTS],
+            screech_at: [i64::MIN / 2; SLOTS],
             slid_at: [i64::MAX; SLOTS],
             gasped: false,
             was_air: [false; SLOTS],
@@ -2011,6 +2030,7 @@ impl Client {
         self.at = room;
         // How each moves: from where it is drawn now and was a frame ago.
         let mut steps: [Option<usize>; SLOTS] = [None; SLOTS];
+        let mut rolls = [false; SLOTS];
         for (i, body) in bodies.iter().enumerate() {
             let fig = &self.world.fig[i];
             let at = self.drawn(i, room);
@@ -2053,6 +2073,9 @@ impl Client {
                 {
                     steps[i] = Some(if p.stride < half { 0 } else { 1 });
                 }
+                // A bike rolling is heard each half turn of its cranks
+                // (Arena 21).
+                rolls[i] = foot && alive && fig.riding() && !body.air && p.speed() > ROLL_SPEED;
             }
             p.was = at;
             if p.alive && !alive && fig.present {
@@ -2071,6 +2094,7 @@ impl Client {
             if !(fig.present && fig.alive()) || dt <= 0.0 {
                 continue;
             }
+            let (riding, fig_yaw) = (fig.riding(), fig.yaw);
             let p = self.drawn(i, room);
             let (at, gain) = if i == me { (None, 0.5) } else { (Some(p), 1.0) };
             let b = &bodies[i];
@@ -2082,6 +2106,33 @@ impl Client {
             };
             if step.is_some() {
                 self.cue(crate::sound::cue::STEP + under, at, gain);
+            }
+            // A bike: its tyres heard rolling, and squealing when it goes
+            // sideways, as a car's that drifts; on grass and sand they
+            // scrape as a slide does (Arena 21).
+            if riding && !b.air {
+                if rolls[i] {
+                    self.cue(crate::sound::cue::RIDE, at, gain);
+                }
+                let faces = if i == me {
+                    self.yaw as f32
+                } else {
+                    f32::from(fig_yaw)
+                } / 65_536.0
+                    * core::f32::consts::TAU;
+                let v = self.pace[i].vel;
+                let side = (v[0] * libm::cosf(faces) - v[1] * libm::sinf(faces)).abs();
+                if side > SKID_SIDE && now - self.screech_at[i] >= SCREECH_EVERY {
+                    self.screech_at[i] = now;
+                    let soft =
+                        under == crate::sound::ground::GRASS || under == crate::sound::ground::SAND;
+                    let cue = if soft {
+                        crate::sound::cue::SKID + under
+                    } else {
+                        crate::sound::cue::SCREECH
+                    };
+                    self.cue(cue, at, gain);
+                }
             }
             // A jump that climbs an edge begins faster: the hands and
             // feet on it are heard (Arena 20).
@@ -2412,9 +2463,10 @@ impl Client {
                     duck,
                     jump,
                     sprint,
+                    slide,
                     ..
                 } => {
-                    let pressed = duck && alive && !keys.3;
+                    let pressed = duck && alive && !keys.3 && slide;
                     keys = (dir, moving && alive, walking, duck && alive, sprint);
                     let ask = motion::Ask {
                         sprint,
@@ -2485,13 +2537,9 @@ impl Client {
         sprint: bool,
     ) {
         let alive = self.alive();
-        // On a bike the keys go forward and back only, back at half the
-        // speed: a bike goes no way sideways (granskning 0088, fynd 8).
-        let (forward, right, walking) = if self.riding() {
-            (forward, 0, walking || forward < 0)
-        } else {
-            (forward, right, walking)
-        };
+        // On a bike back goes at half the speed (granskning 0088, fynd 8),
+        // as the room has it; sideways it skids at full speed (Arena 21).
+        let walking = walking || (self.riding() && forward < 0);
         let moving = (forward != 0 || right != 0) && alive;
         // A sprint is asked for with forward held, running, no scope up,
         // no bike and the trigger let go. It is asked no more once the
@@ -2515,6 +2563,8 @@ impl Client {
         // Nobody ducks on a bike: asked for, the room's no would have the
         // move said again and again (granskning 0088, fynd 4).
         let duck = duck && alive && !self.riding();
+        // The second of two quick presses of the duck, if this is it.
+        let slide = core::mem::take(&mut self.slide_asked) && duck && !self.duck;
         // A jump only from the ground, as the page has it.
         let jump = jump && alive && !self.my_body(self.room_now(now)).air;
         // The direction of the keys, turned by the way the player faces.
@@ -2570,9 +2620,17 @@ impl Client {
                 duck,
                 jump,
                 sprint: sprinting,
+                slide,
             });
             self.at = i64::MIN;
         }
+    }
+
+    /// The duck was pressed a second time in quick succession: a slide,
+    /// if the figure runs (Arena 21). The next move that presses the duck
+    /// says so.
+    pub fn ask_slide(&mut self) {
+        self.slide_asked = true;
     }
 
     /// The trigger is pulled or let go.
@@ -2977,6 +3035,7 @@ impl Client {
                 duck,
                 jump: false,
                 sprint: false,
+                slide: false,
             });
         }
     }

@@ -1109,8 +1109,9 @@ pub mod item {
 pub enum Input {
     /// From `t`, move in direction `dir` (256 to the turn, 0 along +y),
     /// or stand; walk instead of run; duck; and jump at `t`; and sprint
-    /// while the breath lasts ([`motion`], Arena 20): ducking in a sprint
-    /// on the ground is a slide, and a jump against an edge climbs it
+    /// while the breath lasts ([`motion`], Arena 20). With `slide`, the
+    /// duck the move presses is the second of two quick ones: in a run
+    /// it is a slide (Arena 21). A jump against an edge climbs it
     /// ([`geo::Ground::leap_speed`]).
     Move {
         seq: u16,
@@ -1121,6 +1122,7 @@ pub enum Input {
         duck: bool,
         jump: bool,
         sprint: bool,
+        slide: bool,
     },
     /// Face this way.
     Aim {
@@ -1630,7 +1632,7 @@ impl State {
 
     /// Figure `i`'s breath at `t` after what its player asks for now
     /// ([`motion::Motion::take`]); `pressed` when the move pressed the
-    /// duck.
+    /// duck for the second time in quick succession.
     fn take_motion(&mut self, i: usize, t: i64, pressed: bool) {
         let ask = motion::Ask {
             sprint: self.fig[i].sprint,
@@ -3272,7 +3274,19 @@ impl State {
         t
     }
 
+    /// A move of figure `i`'s own, as a bot makes it: no slide.
     fn moved(&mut self, i: usize, at: i64, go: (u8, bool, bool, bool), jump: bool, sprint: bool) {
+        self.moved_as(i, at, go, jump, (sprint, false));
+    }
+
+    fn moved_as(
+        &mut self,
+        i: usize,
+        at: i64,
+        go: (u8, bool, bool, bool),
+        jump: bool,
+        (sprint, slide): (bool, bool),
+    ) {
         let now = self.t;
         let from = self.around(i, at.clamp(self.fig[i].settled.max(now - LAG), now));
         // A move that the figure's memory has no room for is not taken;
@@ -3283,17 +3297,18 @@ impl State {
         let mut b = self.body_at(i, from);
         let may = self.may_walk();
         let f = &mut self.fig[i];
-        let (dir, mut moving, mut walking, duck) = go;
-        // On a bike forward, or back slowly, and no way sideways
-        // (granskning 0088, fynd 8; 0092, fynd 8).
-        if f.riding() && moving {
-            if motion::within(dir.wrapping_add(128), f.yaw, motion::SPRINT_ANGLE) {
-                walking = true;
-            } else if !motion::within(dir, f.yaw, motion::SPRINT_ANGLE) {
-                moving = false;
-            }
+        let (dir, moving, mut walking, duck) = go;
+        // On a bike back slowly (granskning 0088, fynd 8; 0092, fynd 8);
+        // sideways it goes as fast as forward, skidding (Arena 21).
+        if f.riding()
+            && moving
+            && motion::within(dir.wrapping_add(128), f.yaw, motion::SPRINT_ANGLE)
+        {
+            walking = true;
         }
-        let pressed = duck && !f.duck;
+        // A slide is the second of two quick presses of the duck: the
+        // page counts them and says so with the move (Arena 21).
+        let pressed = duck && !f.duck && slide;
         (f.dir, f.moving, f.walking, f.duck) = (dir, moving, walking, duck);
         // Bots do not sprint (Arena 20).
         f.sprint = sprint && !f.bot;
@@ -3705,8 +3720,9 @@ impl State {
                 duck,
                 jump,
                 sprint,
+                slide,
                 ..
-            } => self.moved(i, t, (dir, moving, walking, duck), jump, sprint),
+            } => self.moved_as(i, t, (dir, moving, walking, duck), jump, (sprint, slide)),
             Input::Aim { yaw, pitch } => {
                 let now = self.t;
                 let f = &mut self.fig[i];

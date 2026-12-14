@@ -133,6 +133,7 @@ fn crowd(seed: u64, lag: i64, ms: i64) -> (i64, i64, i32) {
                     duck: false,
                     jump: false,
                     sprint: false,
+                    slide: false,
                 },
             );
             seq[k] = seq[k].wrapping_add(1);
@@ -241,6 +242,7 @@ fn review_0063_advance_is_ticks_with_others_in_the_way() {
                 duck: dice.roll(4) == 0,
                 jump: dice.roll(8) == 0,
                 sprint: false,
+                slide: dice.roll(4) == 0,
             };
             seq = seq.wrapping_add(1);
             fast.input(me, input);
@@ -325,6 +327,7 @@ fn review_0063_a_crowd_takes_no_room_from_a_player_s_moves() {
                     duck: dice.roll(5) == 0,
                     jump: dice.roll(10) == 0,
                     sprint: false,
+                    slide: dice.roll(5) == 0,
                 };
                 s.input(me, input);
                 seq = seq.wrapping_add(1);

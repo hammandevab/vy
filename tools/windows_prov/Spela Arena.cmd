@@ -20,7 +20,7 @@ echo   Startmenyn: välj spel och tryck Spela nu (eller Enter).
 echo   Eget rum: skriv en kod och ge den till den du vill spela med.
 echo   Musen låses när du kommer in. Escape släpper den och visar pausmenyn.
 echo   Gå:      W A S D          Smyg: Skift
-echo   Spurta:  V, eller W två gånger snabbt   Glid: Ctrl när du springer
+echo   Spurta:  V, eller W två gånger snabbt   Glid: Ctrl två gånger snabbt
 echo   Hoppa:   mellanslag (mot en kant: klättra upp)   Ducka: Ctrl
 echo   Skjut:   vänster musknapp   Sikte: höger   Ladda: R
 echo   Granater: 4 5 6 tar fram, vänster musknapp kastar

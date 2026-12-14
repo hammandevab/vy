@@ -793,7 +793,9 @@ streck under hälsan medan den inte är hel; den kommer tillbaka 1,2 sekunder ef
 tio sekunder, och en ny spurt börjar först när det finns en halv sekund. Spurten slutar när framåt
 släpps, när man smyger, fäller upp siktet, skjuter, vänder sig bort eller sätter sig på en cykel,
 och när andningen tar slut (då hörs spelaren andas tungt); sedan trycker man V igen. Trycker man
-ducka när man springer eller spurtar glider man: lågt och fort åt det håll man sprang,
+ducka två gånger snabbt (inom 0,3 sekunder) när man springer eller spurtar glider man; sidan räknar
+trycken och säger det med draget (Arena 21, trådens version 18). Man glider lågt och fort åt det
+håll man sprang,
 långsammare och långsammare, i 0,8 sekunder och omkring fem meter med kniven, vad tangenterna än
 säger under tiden; ett hopp avbryter glidningen. En glidning kostar 1,2 sekunder andning, så den
 som glider om och om igen kommer inte längre än den som spurtar (granskning 0092, fynd 2). Hoppar
@@ -804,8 +806,11 @@ visar det genast utan att vänta på rummet; rummet tar ett sent drag där dess 
 mitt i en glidning (fynd 5). Bottarna spurtar, glider och klättrar inte. I spurten bärs vapnet lågt
 och snett över kroppen och studsar mer; den som glider sitter lågt med det ena benet framför sig.
 Glidningen hörs mot det man glider på, och händerna och fötterna mot kanten man klättrar upp på. En
-cykel klättrar inte, och den går bara framåt och bakåt, bakåt i halv fart (granskning 0088, fynd 8;
-0092, fynd 6 och 8): det håller rummet, inte bara sidans tangenter.
+cykel klättrar inte och går bakåt i halv fart (granskning 0088, fynd 8; 0092, fynd 6 och 8). Åt
+sidan går den lika fort som framåt, som ägaren ville (Arena 21): den vrids en bit mot det håll den
+går och lutar sig in, och däcken tjuter som en bils som sladdar, på gräs och sand skrapar de som en
+glidning. Cykeln hörs också när den rullar: navets snabba tickande och däckens sus, en gång varje
+halvt varv av vevarna.
 
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
 tunga pistolen), tunga (hagelgeväret, k-pisten, den lätta kulsprutan med hundra skott i

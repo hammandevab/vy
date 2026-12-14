@@ -259,6 +259,7 @@ fn main() {
             duck: false,
             jump: false,
             sprint: true,
+            slide: false,
         };
         room.input(slot, go);
         room.advance(t + 400);

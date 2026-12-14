@@ -45,6 +45,7 @@ fn go(seq: u16, t: i64, dir: u8, duck: bool, jump: bool, sprint: bool) -> Input 
         duck,
         jump,
         sprint,
+        slide: duck,
     }
 }
 
@@ -415,6 +416,7 @@ fn the_scope_walking_and_the_end_stop_a_sprint() {
             duck: false,
             jump: false,
             sprint: true,
+            slide: false,
         },
     );
     assert!(!s.fig[me].motion.sprint, "not walking");

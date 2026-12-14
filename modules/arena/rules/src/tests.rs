@@ -610,6 +610,7 @@ fn a_room_fills_with_bots_and_begins_a_round() {
             duck: false,
             jump: false,
             sprint: false,
+            slide: false,
         },
     );
     let p = s.fig[me].pos(s.t);
@@ -767,6 +768,7 @@ fn moves_reach_back_no_further_than_lag_allows() {
             duck: false,
             jump: false,
             sprint: false,
+            slide: false,
         },
     );
     let p = s.fig[me].pos(s.t);
@@ -787,6 +789,7 @@ fn moves_reach_back_no_further_than_lag_allows() {
             duck: false,
             jump: false,
             sprint: false,
+            slide: false,
         },
     );
     // Asked for 200 ms back, and taken from there: within LAG of the
@@ -915,6 +918,7 @@ fn the_engine_and_the_definition_agree() {
                     duck: dice.below(5) == 0,
                     jump: dice.below(3) == 0,
                     sprint: false,
+                    slide: dice.below(5) == 0,
                 },
                 4..=6 => Input::Shot {
                     seq,
@@ -1033,6 +1037,7 @@ fn the_answer_reads_back_as_it_was_written() {
             duck: true,
             jump: true,
             sprint: false,
+            slide: true,
         },
         Input::Shot {
             seq: 8,
@@ -1072,6 +1077,7 @@ fn the_figure_walks_where_the_page_works_it_out() {
             duck: false,
             jump: false,
             sprint: false,
+            slide: false,
         },
     );
     let c = s.fig[me].course();
@@ -1112,6 +1118,7 @@ fn jumping_and_ducking_are_the_room_s_too() {
         duck,
         jump,
         sprint: false,
+        slide: duck,
     };
     s.advance(t0 + 100);
     // Stamped 100 ms ago: it is 100 ms into the jump already.

@@ -6,9 +6,9 @@
 //! the figure sprints and, [`REST_MS`] after the sprint ended, comes back
 //! one every [`REGAIN_EVERY`] ms. The sprint ends when the breath does,
 //! or when the player stops asking for it or does something a sprint
-//! leaves no room for. Ducking while sprinting on the ground is a slide:
-//! low and fast the way the figure was going, slower and slower, for
-//! [`SLIDE_MS`], whatever the keys say meanwhile.
+//! leaves no room for. Two quick presses of the duck while sprinting or
+//! running are a slide: low and fast the way the figure was going,
+//! slower and slower, for [`SLIDE_MS`], whatever the keys say meanwhile.
 //!
 //! Everything here is a function of time between the moments the
 //! player asks for something, so the room can skip the ticks between
@@ -18,11 +18,12 @@
 //! that comes late reaches back past those moments as if it had come in
 //! time (granskning 0092, fynd 5).
 //!
-//! A slide costs breath ([`SLIDE_BREATH`]), and is begun by a duck
-//! pressed in a sprint or in a run, as the owner asked (granskning 0092,
-//! fynd 2 and 6); in the air as on the ground, so that the room and the
-//! page, which does not know where its figure is when it asks, agree
-//! (fynd 3).
+//! A slide costs breath ([`SLIDE_BREATH`]), and is begun by the second
+//! of two quick presses of the duck in a sprint or in a run, as the
+//! owner asked (granskning 0092, fynd 2 and 6; Arena 21): the page counts
+//! the presses and says so with the move. In the air as on the ground,
+//! so that the room and the page, which does not know where its figure
+//! is when it asks, agree (fynd 3).
 
 use crate::geo::{Want, P};
 use crate::{step_of, weapons};
@@ -276,7 +277,8 @@ pub struct Ask {
     /// and may: it runs the way it faces, alive, in a round, with no
     /// scope up and no bike.
     pub may: bool,
-    /// It holds the duck, and has just pressed it,
+    /// It holds the duck, and has just pressed it for the second time in
+    /// quick succession (Arena 21),
     pub duck: bool,
     pub pressed: bool,
     /// and may slide from a run: a player's figure that runs, alive, in

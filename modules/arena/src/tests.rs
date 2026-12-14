@@ -8346,9 +8346,10 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 /// takes and the music's parts. (9 018 862 until the takes were at
 /// 48 000 a second, Arena 14, 11 648 870 before napalm's two,
 /// 12 137 330 before the grenade launcher's, Arena 18, 12 216 324
-/// before the knife's meeting walls and bodies, Arena 19, and 12 486 402
-/// before the slide, the breath and the climb, Arena 20.)
-const REVIEW_0066_HELD_BYTES: usize = 13_503_522;
+/// before the knife's meeting walls and bodies, Arena 19, 12 486 402
+/// before the slide, the breath and the climb, Arena 20, and 13 503 522
+/// before a bike's rolling and squeal, Arena 21.)
+const REVIEW_0066_HELD_BYTES: usize = 13_892_562;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each

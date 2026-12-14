@@ -84,6 +84,7 @@ fn review_0064_advance_is_ticks_with_restarts() {
                     duck: dice.roll(4) == 0,
                     jump: dice.roll(8) == 0,
                     sprint: false,
+                    slide: dice.roll(4) == 0,
                 }];
                 seq = seq.wrapping_add(1);
                 if now >= next_restart {

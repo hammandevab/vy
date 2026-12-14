@@ -1090,8 +1090,9 @@ fn review_0089_the_old_sounds_are_as_they_were_and_the_new_whole() {
     assert_eq!(fnv(sums.iter().flat_map(|s| s.to_le_bytes())), 0xE6A7_AD7C);
     assert_eq!(cue::BLADE, 70);
     // (Seven more since Arena 20, after them: the slide on each ground,
-    // the breath and the climb.)
-    assert_eq!(cue::COUNT, 83);
+    // the breath and the climb; and two since Arena 21, a bike rolling and
+    // its squeal.)
+    assert_eq!(cue::COUNT, 85);
     assert_eq!(cue::SKID, 76);
     for k in cue::BLADE..=cue::FLESH {
         let takes = Bank::decoded(k);

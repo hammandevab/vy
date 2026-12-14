@@ -282,6 +282,7 @@ fn same_bytes(setup: Option<Setup>) {
                     duck: dice.below(6) == 0,
                     jump: dice.below(4) == 0,
                     sprint: false,
+                    slide: dice.below(6) == 0,
                 },
                 3..=5 => Input::Shot {
                     seq: seq[who],
@@ -920,6 +921,7 @@ fn review_0088_the_module_and_the_rules_give_the_same_bytes_with_riders_on_stade
                     duck: dice.below(8) == 0,
                     jump: dice.below(10) == 0,
                     sprint: false,
+                    slide: dice.below(8) == 0,
                 });
             }
         }
