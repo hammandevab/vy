@@ -201,6 +201,10 @@ sönder. I början av rundan kan du bygga barrikader: håll E vid en plats (till
 exempel där en bro börjar på Kanalen, eller båthallens dörrar på Varvet) och
 stå still, så står den efter tre sekunder. Bottarna skjuter ner det andra
 lagets barrikader när de står i vägen.
+Varje lag är en fraktion för matchen (utom i Sist kvar): Infiltratörerna,
+Barbarerna, Magikerna, Kemisterna eller Cyborgerna. Fraktionens förmåga ligger
+på X och syns över hälsan: Skugga, Stridsrop, Eldklot, Giftmoln eller
+Skanning. Den är redo när rundan börjar och igen en stund efter.
 
 Det hörs först när du har klickat i sidan. Börja med låg volym, särskilt i
 hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.

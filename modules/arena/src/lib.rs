@@ -116,6 +116,9 @@ pub const FACTIONS: [&str; faction::COUNT as usize] = [
     "Kemisterna",
     "Cyborgerna",
 ];
+/// How long a mage sees through walls one of the other team who fired
+/// (Arena 23).
+pub const MAGE_SEES_MS: i64 = 2_000;
 pub const ABILITIES: [&str; faction::COUNT as usize] =
     ["Skugga", "Stridsrop", "Eldklot", "Giftmoln", "Skanning"];
 use client::Client;
@@ -1244,14 +1247,16 @@ impl Page {
             f.rect(Rect::new(ww - edge, edge, edge, wh - 2.0 * edge), 0.0, glow)?;
         }
         // Those of the other team a scan of the player's team shows, through
-        // anything: a mark over the head and how far (Arena 23).
+        // anything, and to a mage for a while those that fired: a mark over
+        // the head and how far (Arena 23).
         if let Some(mine) = me.filter(|_| !self.shop) {
+            let mage = c.faction() == faction::MAGES;
             for (i, g) in w.fig.iter().enumerate() {
-                if !g.present
-                    || !g.alive()
-                    || g.team() == mine.team()
-                    || g.fx & wire::fx::SCANNED == 0
-                {
+                if !g.present || !g.alive() || g.team() == mine.team() {
+                    continue;
+                }
+                let fired = mage && now - c.pace[i].fired_at < MAGE_SEES_MS;
+                if g.fx & wire::fx::SCANNED == 0 && !fired {
                     continue;
                 }
                 let p = c.drawn(i, room);

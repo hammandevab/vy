@@ -812,6 +812,22 @@ går och lutar sig in, och däcken tjuter som en bils som sladdar, på gräs och
 glidning. Cykeln hörs också när den rullar: navets snabba tickande och däckens sus, en gång varje
 halvt varv av vevarna.
 
+**Fraktionerna** (Arena 23). I utslagning och zonspelet drar rummet en fraktion till varje lag när
+matchen börjar, olika för de två lagen, ur rummets frö och matchens nummer. I Sist kvar har ingen
+någon. Varje fraktion har en egenskap som alltid gäller och en förmåga på X, som är redo när
+rundans spel börjar och igen en stund efter att den använts. Infiltratörerna hörs knappt när de
+går och blir nästan osynliga i fyra sekunder med Skugga, tills de skjuter; en bott ser dem då bara
+inom fyra meter. Barbarerna börjar med 125 i hälsa, deras kniv tar en och en halv gång så mycket,
+och Stridsrop gör laget inom tio meter en tredjedel tåligare i fem sekunder. Magikerna ser den i det
+andra laget som skjuter genom väggar i två sekunder, och Eldklot flyger rakt, smäller och tänder en
+liten eld där det slår ner. Kemisterna bränns inte av eld och ser inte röken, och Giftmoln är ett
+grönt moln som skadar det andra laget i sju sekunder. Cyborgerna får rustning och hjälm varje runda,
+och Skanning visar det andra laget inom trettio meter genom väggar i tre sekunder, för bottarna i
+laget också. Sidan säger i köptiden vilka lagen är, och visar förmågan och hur redo den är över
+hälsan. Svaret säger lagens fraktioner, när spelarens förmåga är redo och vad förmågorna gör med
+varje figur (trådens version 20). De lättaste bottarna använder inte förmågorna. Egna gubbar och
+vapen för varje fraktion kommer i nästa steg (`docs/notes/arena-23.md`).
+
 **Det som går sönder, och barrikaderna** (Arena 22). Kanalen och Varvet har dörrar av bräder
 (DOOR), tunna väggar av gips på reglar (PANEL) och platser för barrikader (BARRICADE): tre nya sorter
 av solid, och de enda som går sönder. Kanalen har en port där varje kulvert mynnar i sin gård, en
