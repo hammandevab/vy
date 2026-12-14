@@ -17,7 +17,7 @@
 //! place (in tenths of a metre) facing that way, at the moment itself,
 //! and with `at:<x>,<y>,<yaw>,<z>` on the floor that far up (a floor of a
 //! house, the lookout of the tower); and stands, whatever befell it. On
-//! a map of the game where the last one standing wins (`map:6`, Byn) the
+//! a map of the game where the last one standing wins (`map:2`, Staden) the
 //! room plays that game.
 //! With `scope` the player has the long rifle, with its scope up; with
 //! `heavy` the heavy pistol in hand. With `out` the player has been put
@@ -37,7 +37,7 @@
 //! two with one shot by the player with help by blinding, through smoke
 //! from a rifle with a scope without it up by one who was blinded, and
 //! by a grenade with the player's help.
-//! On Staden (`map:10`), with `ride` the player rides the bike that
+//! On Staden (`map:2`), with `ride` the player rides the bike that
 //! stood nearest it, and with `riders` each of a crowd (`crowd`) rides
 //! one, where it stands (Arena 19).
 

@@ -4,12 +4,12 @@
 use crate::geo::{self, Body, Ground, Want, DUCK, M, STAND};
 use crate::*;
 
-/// Byn's ground, and its map's number.
-fn byn() -> (u8, Ground<'static>) {
+/// Staden's ground, and its map's number (Byn's until Arena 19).
+fn town() -> (u8, Ground<'static>) {
     let k = maps::MAPS
         .iter()
-        .position(|m| m.name == "Byn")
-        .expect("the map Byn") as u8;
+        .position(|m| m.name == "Staden")
+        .expect("the map Staden") as u8;
     (k, maps::get(k).ground())
 }
 
@@ -31,22 +31,27 @@ fn walk_counted(g: &Ground<'_>, mut b: Body, w: &Want, ms: i64) -> (Body, u32) {
     (b, runs)
 }
 
-/// The window of the first house of the north-east (`byn::BYN`, the
-/// house at (43, 14)): 1.2 metres wide from x 39.5 to 40.7, in the wall
-/// from y 8.5 to 8.8, its sill 0.9 metres up and its top at 2.2.
-const SILL_X: i32 = 401 * M / 10;
-const WALL_NEAR: i32 = 85 * M / 10;
-const WALL_FAR: i32 = 88 * M / 10;
+/// The window below of the second house of Staden's row south of the
+/// main street at (−30, −24.5) (`staden::STADEN`, `Free::terrace`): 1.2
+/// metres wide from x −35.6 to −34.4, in its front wall from y −29.0 to
+/// −28.7, its sill 0.9 metres up and its top at 2.2, the room behind it
+/// to +y. (Byn's window of the first house of the north-east until Arena
+/// 19, as large.)
+const SILL_X: i32 = -350 * M / 10;
+const WALL_NEAR: i32 = -290 * M / 10;
+const WALL_FAR: i32 = -287 * M / 10;
+/// The window of Byn's that the wall the test builds for itself has.
+const OLD_SILL_X: i32 = 401 * M / 10;
 
-/// A figure that runs at a window of a house of Byn, jumps and ducks goes
+/// A figure that runs at a window of a house, jumps and ducks goes
 /// through it and lands in the room behind it; one that jumps and does
 /// not duck stays outside. A ducked figure is 1.25 metres tall and the
 /// window 1.3 (`byn::window`): it comes down on the sill, crosses it and
 /// drops to the floor inside (of boards, a twentieth of a metre up, since
 /// Arena 13).
 #[test]
-fn a_jump_that_ducks_goes_through_a_window_of_byn() {
-    let (_, g) = byn();
+fn a_jump_that_ducks_goes_through_a_window() {
+    let (_, g) = town();
     let go = |duck: bool| {
         let mut b = g.stand((SILL_X, WALL_NEAR - geo::FIGURE - M), 0);
         let w = Want {
@@ -82,7 +87,7 @@ fn a_jump_that_ducks_goes_through_a_window_of_byn() {
 /// was stopped (SPEC-5.3.3).
 #[test]
 fn a_figure_held_in_the_air_by_a_wall_is_reckoned_in_few_runs() {
-    let (_, byn) = byn();
+    let (_, town) = town();
     // A wall with a window as Byn's were: 1.2 metres from 0.9 up, too low
     // for a ducked figure, from x 39.5 to 40.7 in the wall at y 8.5.
     let solid = |x0: i32, x1: i32, z0: i32, z1: i32| geo::Solid {
@@ -103,11 +108,11 @@ fn a_figure_held_in_the_air_by_a_wall_is_reckoned_in_few_runs() {
     let old = Ground::plain(&low, 60 * M, 60 * M);
     let mut most = 0;
     for (g, x) in [
-        (&byn, SILL_X),
-        (&byn, SILL_X + M / 4),
-        (&byn, 420 * M / 10),
-        (&old, SILL_X),
-        (&old, SILL_X + M / 4),
+        (&town, SILL_X),
+        (&town, SILL_X + M / 4),
+        (&town, -331 * M / 10),
+        (&old, OLD_SILL_X),
+        (&old, OLD_SILL_X + M / 4),
     ] {
         for start in [M / 2, M, 2 * M] {
             for (duck, let_go) in [
@@ -139,10 +144,10 @@ fn a_figure_held_in_the_air_by_a_wall_is_reckoned_in_few_runs() {
     assert!(most <= 40, "at most {most} runs for 1.2 seconds");
 }
 
-/// A room of the game the last one standing wins, on Byn, with the player
+/// A room of the game the last one standing wins, on Staden, with the player
 /// and one bot, everyone else out, nobody thinking or firing.
-fn two_in_byn() -> (State, usize, usize) {
-    let (k, _) = byn();
+fn two_in_town() -> (State, usize, usize) {
+    let (k, _) = town();
     let mut s = State::new();
     s.open(5);
     let me = s
@@ -176,7 +181,7 @@ fn two_in_byn() -> (State, usize, usize) {
 /// begins (the freeze) they may not fire.
 #[test]
 fn a_round_won_leaves_its_seconds_to_fire_strike_take_up_and_drop() {
-    let (mut s, me, other) = two_in_byn();
+    let (mut s, me, other) = two_in_town();
     s.place(me, (0, 0), 0);
     s.fig[other].alive = false;
     let t = s.t;

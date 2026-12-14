@@ -1,5 +1,8 @@
 //! Granskning 0072 (Arena 11): runs at windows, walls, roofs and stairs,
 //! what they cost, the windows of Byn, and the seconds after a round.
+//! (On Staden's since Arena 19, when Byn was taken away: its rows of
+//! houses have the windows, the tables, the doorways and the stairs
+//! Byn's houses had.)
 //!
 //! Written by the reviewer of PR 24, who did not write the code. A test
 //! that is red on the branch as reviewed is ignored and names its finding
@@ -8,14 +11,14 @@
 use crate::geo::{self, Body, Ground, Solid, Want, DUCK, FIGURE, M, P, STAND, STEP, TUCK};
 use crate::*;
 
-/// Byn's ground as the room has it (with its fine index where the rules
-/// are built with one, as `cargo test --workspace` builds them), and its
-/// number.
-fn byn() -> (u8, Ground<'static>) {
+/// Staden's ground as the room has it (with its fine index where the
+/// rules are built with one, as `cargo test --workspace` builds them),
+/// and its number.
+fn town() -> (u8, Ground<'static>) {
     let k = maps::MAPS
         .iter()
-        .position(|m| m.name == "Byn")
-        .expect("the map Byn") as u8;
+        .position(|m| m.name == "Staden")
+        .expect("the map Staden") as u8;
     (k, maps::get(k).ground())
 }
 
@@ -454,14 +457,14 @@ fn review_0072_runs_are_steps_at_windows_walls_and_roofs() {
 
 /// Bodies at the edges of what the numbers hold: feet far up, speeds far
 /// beyond a jump's or a fall's, beats of any length, ducking or not,
-/// wanting to stand up or not, against the windows of Byn and on a plain
+/// wanting to stand up or not, against the windows of Staden and on a plain
 /// floor. Nothing the new parts of a run reckon (`Ground::turns`, the
 /// stand-up in the air) overflows (the test profile checks every
 /// addition), and the runs are the steps for as long as a step's own
 /// arithmetic holds. (Green.)
 #[test]
 fn review_0072_a_run_of_a_body_at_the_edges_of_the_numbers_is_its_steps() {
-    let (_, g) = byn();
+    let (_, g) = town();
     let empty = Ground::plain(&[], 60 * M, 60 * M);
     let window = ground_windows()[0];
     let (p, d) = before_window(&window, -1, 0, 0, 250);
@@ -514,9 +517,9 @@ fn review_0072_a_run_of_a_body_at_the_edges_of_the_numbers_is_its_steps() {
     }
 }
 
-// ---- the windows of Byn ------------------------------------------------------
+// ---- the windows of Staden (of Byn until Arena 19) ---------------------------
 
-/// A window of Byn: its opening (the box of its lintel along the floor,
+/// A window of Staden's houses: its opening (the box of its lintel along the floor,
 /// from the top of its sill to the bottom of its lintel), and whether its
 /// wall runs along x.
 #[derive(Clone, Copy, Debug)]
@@ -530,10 +533,11 @@ struct Window {
     along_x: bool,
 }
 
-/// Every window of Byn, found from its solids: a lintel 1.2 metres wide in
+/// Every window of Staden's houses on the floor of the town, found from
+/// its solids (those on the height stand 3.5 metres higher): a lintel 1.2 metres wide in
 /// a wall 0.3 thick, over a sill (or the floor) 1.3 metres below it.
-fn windows_of_byn() -> Vec<Window> {
-    let (_, g) = byn();
+fn windows_of_town() -> Vec<Window> {
+    let (_, g) = town();
     let mut out = Vec::new();
     for w in g.solids {
         let (lx, ly) = (w.x1 - w.x0, w.y1 - w.y0);
@@ -607,16 +611,16 @@ fn past(w: &Window, side: i32, p: P) -> i32 {
     }
 }
 
-/// The windows of Byn's ground floors.
+/// The windows of the ground floors.
 fn ground_windows() -> Vec<Window> {
-    windows_of_byn()
+    windows_of_town()
         .into_iter()
         .filter(|w| w.sill < M)
         .collect()
 }
 
-/// Every window of Byn (132 since Arena 13's house and three cottages;
-/// 104 when it was written), from either
+/// Every window of Staden's houses on the floor of the town (Byn's 132
+/// until Arena 19, 104 when it was written), from either
 /// side where a figure can stand at it on the floor and run straight at it
 /// unhindered: a jump from half a metre or a metre off, ducking at the
 /// jump, 60 or 150 ms after it, or ducked from the start, goes through,
@@ -625,10 +629,10 @@ fn ground_windows() -> Vec<Window> {
 /// goes through. (Green. From two metres off, a duck before 150 ms falls
 /// short: ducking slows a figure in the air to the speed of one ducking.)
 #[test]
-fn review_0072_every_window_of_byn_is_jumped_through_ducking_from_either_side() {
-    let (_, g) = byn();
-    let all = windows_of_byn();
-    assert_eq!(all.len(), 132);
+fn review_0072_every_window_of_the_town_is_jumped_through_ducking_from_either_side() {
+    let (_, g) = town();
+    let all = windows_of_town();
+    assert_eq!(all.len(), 114);
     assert!(all
         .iter()
         .all(|w| w.lintel - w.sill == 13 * M / 10 && w.lintel - w.sill > DUCK));
@@ -704,9 +708,10 @@ fn review_0072_every_window_of_byn_is_jumped_through_ducking_from_either_side() 
 // ---- what a run costs --------------------------------------------------------
 
 /// A jump that meets a roof while the figure presses on a wall (on the
-/// table in the corner of a house of Byn, against its wall; in a doorway,
-/// against its side; on the stair, against the house's wall under the
-/// floor above): after the roof stops it, its speed upwards is nothing
+/// table in the corner of a house, against its wall; in a doorway,
+/// against its side; beside the stair, against it under the floor
+/// above; in a house of Staden's row south of the main street, Byn's
+/// until Arena 19): after the roof stops it, its speed upwards is nothing
 /// until the beat, and `Ground::turns` says that the walking rule may
 /// choose otherwise at the next step when the feet are within a unit of
 /// a height that matters, which they are (the roof's, less the figure's
@@ -719,14 +724,19 @@ fn review_0072_every_window_of_byn_is_jumped_through_ducking_from_either_side() 
 /// `arena-1280x800@1-fonsterhopp`.)
 #[test]
 fn review_0072_a_jump_that_meets_a_roof_at_a_wall_is_reckoned_in_few_runs() {
-    let (_, g) = byn();
+    let (_, g) = town();
     let mut worst = Vec::new();
-    // (x, y, floor, the way pressed): on the table, in the doorway, on
-    // the stair, of the first house of the north-east.
+    // (x, y, floor, the way pressed): on the table of the second house
+    // of the row at (−30, −24.5), against the wall between it and the
+    // first; in its front door, against the door's side; and upstairs in
+    // the doorway from the first house into the second, against its
+    // side. (Byn's: on the table, in a door and on a stair, (392, 168,
+    // 48 000), (427, 86, 0) and (468, 150, 64 000); Staden's stairs have
+    // nothing over them.)
     for (x, y, z, d) in [
-        (392, 168, 48_000, (-250, 0)),
-        (427, 86, 0, (-250, 0)),
-        (468, 150, 64_000, (250, 0)),
+        (-385, -209, 48_000, (-250, 0)),
+        (-376, -288, 0, (-250, 0)),
+        (-392, -273, 192_000, (0, -250)),
     ] {
         let mut b = g.stand((x * M / 10, y * M / 10), z);
         let w = Want {
@@ -736,6 +746,11 @@ fn review_0072_a_jump_that_meets_a_roof_at_a_wall_is_reckoned_in_few_runs() {
         b = g.walk(b, &w, 300);
         assert!(!b.air && g.fits(b.p, b.z, STAND), "{x}, {y}: {b:?}");
         b.jump();
+        // The roof stops it: its feet come no higher than under it, lower
+        // than the same jump with nothing over it goes.
+        let open = Ground::plain(&[], 80 * M, 80 * M);
+        let apex = |g: &Ground<'_>| (1..60).map(|k| g.walk(b, &w, 10 * k).z).max().unwrap();
+        assert!(apex(&g) + M / 20 < apex(&open), "({x}, {y}): no roof met");
         let n = short_runs(&g, b, &w, 1_000);
         if n > 4 {
             worst.push(format!("({x}, {y}): {n} runs of a step or two in a jump"));
@@ -744,7 +759,8 @@ fn review_0072_a_jump_that_meets_a_roof_at_a_wall_is_reckoned_in_few_runs() {
     assert!(worst.is_empty(), "{worst:#?}");
 }
 
-/// A jump without ducking at a window of Byn, at a slant, as a player
+/// A jump without ducking at a window of Staden (Byn's until Arena 19),
+/// at a slant, as a player
 /// runs at it: the figure slides along the wall in the air, and while
 /// its feet are between 0.6 and 0.7 metres up the sill is a step up and
 /// the lintel, now 2.2 metres up, does not yet shut the way for sure.
@@ -760,7 +776,7 @@ fn review_0072_a_jump_that_meets_a_roof_at_a_wall_is_reckoned_in_few_runs() {
 /// metres high, its costliest frame took 83 %.
 #[test]
 fn review_0072_a_jump_at_a_window_at_a_slant_is_reckoned_in_few_runs() {
-    let (_, g) = byn();
+    let (_, g) = town();
     let all = ground_windows();
     let (mut most, mut at) = (0, String::new());
     for w in &all {
@@ -790,8 +806,9 @@ fn review_0072_a_jump_at_a_window_at_a_slant_is_reckoned_in_few_runs() {
     assert!(most <= 4, "{most} runs of a step or two in a jump at {at}");
 }
 
-/// A walk up the stair of a house of Byn at a slant, towards the side
-/// where the floor above hangs over it: a step up there does not fit a
+/// A walk up the stair of a house at a slant, towards the side where the
+/// floor above hangs over it (in Staden's rows of houses on the floor of
+/// the town, Byn's houses until Arena 19): a step up there does not fit a
 /// figure standing (its head would be in the floor above), the walking
 /// rule slides it along the step instead, and the slide's run takes the
 /// step for an opening (as in finding 1) every millisecond. Three to four
@@ -801,17 +818,37 @@ fn review_0072_a_jump_at_a_window_at_a_slant_is_reckoned_in_few_runs() {
 /// and 127 %, the server quiet for half a second; the same on main).
 #[test]
 fn review_0072_a_walk_up_a_stair_at_a_slant_is_reckoned_in_few_runs() {
-    let (_, g) = byn();
-    // The houses of Byn (`byn::BYN`): where they stand and how they are
-    // turned; the stair of each along its +x wall from y −0.8 to 5.2
-    // metres, from x 3.2 to 4.2, the floor above at x under 3.2.
-    let houses = [
-        (430, 140, 0u8),
-        (600, 330, 3),
-        (-560, 150, 0),
-        (-180, -170, 2),
-        (-430, -120, 2),
+    let (_, g) = town();
+    // The houses with a stair of Staden's rows on the floor of the town
+    // (`staden::STADEN`, `Free::terrace`): the middle of each stair's
+    // foot, as its row is turned. The stair runs along the house's wall
+    // towards +x up from its foot at y −1.8 to the back wall, from x 4.7
+    // to 5.7 of the house; the floor above at x under 4.7.
+    let rows: [(i32, i32, u8, i32); 5] = [
+        (-300, -110, 2, 5),
+        (340, -110, 2, 3),
+        (-300, -245, 0, 5),
+        (340, -245, 0, 3),
+        (-330, -400, 2, 4),
     ];
+    let houses: Vec<(i32, i32, u8)> = rows
+        .iter()
+        .flat_map(|&(x, y, r, n)| {
+            (0..n)
+                .step_by(3)
+                .map(move |k| (x, y, r, -30 * n + 60 * k + 52, -18))
+        })
+        .map(|(x, y, r, lx, ly)| {
+            let (dx, dy) = match r % 4 {
+                0 => (lx, ly),
+                1 => (-ly, lx),
+                2 => (-lx, -ly),
+                _ => (ly, -lx),
+            };
+            (x + dx, y + dy, r)
+        })
+        .collect();
+    assert_eq!(houses.len(), 8);
     let turn = |r: u8, (x, y): (i32, i32)| match r % 4 {
         0 => (x, y),
         1 => (-y, x),
@@ -820,10 +857,11 @@ fn review_0072_a_walk_up_a_stair_at_a_slant_is_reckoned_in_few_runs() {
     };
     let mut worst = Vec::new();
     for (hx, hy, r) in houses {
+        // (From the foot, as from Byn's (37, −14), (38, −14) and (37, 0).)
         for (start, way) in [
-            ((37, -14), (-35, 100)),
-            ((38, -14), (-25, 100)),
-            ((37, 0), (-35, 100)),
+            ((0, -8), (-35, 100)),
+            ((1, -8), (-25, 100)),
+            ((0, 6), (-35, 100)),
         ] {
             let (sx, sy) = turn(r, start);
             let p = ((hx + sx) * M / 10, (hy + sy) * M / 10);

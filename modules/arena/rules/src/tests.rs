@@ -986,7 +986,9 @@ fn bots_play_matches_to_the_end() {
             .max(kills);
     }
     assert!(s.matches >= 2, "a match ended: round {} at {now}", s.round);
-    assert_ne!(s.map, map, "the next map");
+    // The next map of the game: the same one while it has one map (since
+    // Arena 19), another when it has more.
+    assert_eq!(s.map, maps::next_for(s.setup.mode, map), "the next map");
     assert!(kills > 5, "bots fought: {kills}");
     let minutes = (now / 60_000).max(1) as u64;
     assert!(ticks / minutes < 25_000, "{ticks} ticks in {minutes} min");

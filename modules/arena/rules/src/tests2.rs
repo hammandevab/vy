@@ -341,7 +341,8 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
     let first = s.map;
     s.end_match(0);
     s.advance(s.phase_end + 1);
-    assert_ne!(s.map, first);
+    // (The same while the zone game has one map, since Arena 19.)
+    assert_eq!(s.map, maps::next_for(mode::ZONES, first));
     assert!(s.the_map().plays(mode::ZONES));
 }
 
@@ -585,6 +586,10 @@ fn about_a_wall(s: &State) -> ((i32, i32), (i32, i32), (i32, i32)) {
                 )
                 && shot::clear(&ground, (eye(a).0, eye(a).1, i64::from(M) / 4), eye(seen))
                 && shot::clear(&ground, eye(a), eye(seen))
+                // A metre further, another sees it too (since Arena 19,
+                // on Kanalen; on Hamnen a metre beside it).
+                && stands((seen.0, seen.1 + M))
+                && shot::clear(&ground, eye(a), eye((seen.0, seen.1 + M)))
             {
                 return (a, hid, seen);
             }
@@ -914,7 +919,7 @@ fn a_blinding_grenade_blinds_those_who_see_it_go_off() {
     // it, and the thrower is behind the wall.
     let to = trig::yaw_of(i64::from(a.0 - seen.0), i64::from(a.1 - seen.1));
     s.place(foe, seen, to);
-    s.place(mate, (seen.0 + M, seen.1), to.wrapping_add(32_768));
+    s.place(mate, (seen.0, seen.1 + M), to.wrapping_add(32_768));
     s.place(me, hid, 0);
     s.fig[foe].pitch = 0;
     s.fig[mate].pitch = 0;

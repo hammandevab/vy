@@ -101,7 +101,8 @@ fn review_0061_a_shot_from_inside_a_mate_passes_it() {
 /// Finding 1, as it comes out in play: rooms of bots alone, four a team
 /// (two people stand out of every round, as in `sim::play`), the game
 /// where a team puts out the other on the four maps that play it, 25
-/// rounds each. On the branch bots put out 19 of their own in these 100
+/// rounds each (since Arena 19 the hundred on Kanalen, the one that is
+/// left). On the branch bots put out 19 of their own in these 100
 /// rounds; nine of ten such stood in the shooter. With a shot that passes
 /// a teammate it begins in (my trial: a teammate whose middle is nearer
 /// the eye than two bodies' width, 0.6 m, is not met), 3. At most one in
@@ -127,7 +128,10 @@ fn review_0061_bots_seldom_put_out_their_own() {
         let mut seen = s.hap_seq;
         let mut played = 0;
         let mut now = 0;
-        while played < 25 && now < 3_600_000 {
+        // (A hundred rounds in all: 25 on each of the four maps that
+        // played it, and since Arena 19 all of them on Kanalen.)
+        let each = 100 / maps::for_game(mode::OUT).count();
+        while played < each && now < 3_600_000 * each as i64 / 25 {
             now += 10;
             s.advance(now);
             if s.phase == Phase::Freeze {

@@ -82,7 +82,7 @@ fn first_view(rooms: &mut Rooms, now: u64, ticket: &[u8]) -> wire::World {
 fn a_room_plays_what_its_first_player_asked_for() {
     let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
     rooms.add_module("arena", &module()).unwrap();
-    // (The castle: a map of the zone game's own.)
+    // (The zone game's last map, Varvet since Arena 19; the castle before.)
     let castle = arena_rules::maps::for_game(mode::ZONES).last().unwrap();
     let zones = Setup {
         mode: mode::ZONES,
@@ -183,20 +183,6 @@ fn the_module_and_the_rules_give_the_same_bytes_with_zones_on_the_shipyard() {
     }));
 }
 
-/// The same in a room of the last one standing on Byn: weapons and gear
-/// lying about, ten figures waking alone, the ring and its harm, bots
-/// going by the map's ways, and the host changing the game half way.
-#[test]
-fn the_module_and_the_rules_give_the_same_bytes_alone_on_byn() {
-    same_bytes(Some(Setup {
-        mode: mode::LAST,
-        map: arena_rules::maps::first_for(mode::LAST),
-        bots: 2,
-        fill: true,
-        takeover: false,
-    }));
-}
-
 /// The map of the last one standing named `name`.
 fn last_map(name: &str) -> u8 {
     arena_rules::maps::for_game(mode::LAST)
@@ -204,21 +190,11 @@ fn last_map(name: &str) -> u8 {
         .unwrap()
 }
 
-/// The same on Bruket, another map of the last one standing: its hall
-/// with a catwalk, its railway and its rows of cottages.
-#[test]
-fn the_module_and_the_rules_give_the_same_bytes_alone_on_bruket() {
-    same_bytes(Some(Setup {
-        mode: mode::LAST,
-        map: last_map("Bruket"),
-        bots: 2,
-        fill: true,
-        takeover: false,
-    }));
-}
-
-/// The same on Staden (Arena 18): its rows of houses and its height
-/// (granskning 0087, fynd 5).
+/// The same in a room of the last one standing on Staden (Arena 18; on
+/// Byn and Bruket before Arena 19): weapons and gear lying about, ten
+/// figures waking alone, the ring and its harm, bots going by the map's
+/// ways, its rows of houses and its height, its bikes, and the host
+/// changing the game half way (granskning 0087, fynd 5).
 #[test]
 fn the_module_and_the_rules_give_the_same_bytes_alone_on_staden() {
     same_bytes(Some(Setup {
@@ -230,12 +206,15 @@ fn the_module_and_the_rules_give_the_same_bytes_alone_on_staden() {
     }));
 }
 
-/// Five minutes of two players and eight bots, asked every few ms through
-/// the server and the built module, and the same calls made on the rules
-/// here: every answer is the same bytes. (Four until Arena 5: a zone
-/// round can last the two minutes until the host changes the game, and
-/// with the maps and weapons of Arena 5 the second round of the other
-/// game ended just after four.) With `setup` the room is one
+/// Seven minutes of two players and eight bots, asked every few ms
+/// through the server and the built module, and the same calls made on
+/// the rules here: every answer is the same bytes. (Four until Arena 5: a
+/// zone round can last the two minutes until the host changes the game,
+/// and with the maps and weapons of Arena 5 the second round of the other
+/// game ended just after four. Five until Arena 19: the round of the last
+/// one standing on Staden outlasts those two minutes, and a round on the
+/// canal, the other game's only map since, lasts one and a half to two;
+/// the first one there ended at 3:51, the second at 5:47.) With `setup` the room is one
 /// behind a code that plays it, and the players use what came with it.
 fn same_bytes(setup: Option<Setup>) {
     let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
@@ -281,7 +260,7 @@ fn same_bytes(setup: Option<Setup>) {
     let (mut hits, mut rounds, mut outs, mut throws, mut bangs) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let mut seen = 0u32;
     let mut changed = false;
-    while now < opened + 300_000 {
+    while now < opened + 420_000 {
         now += 3 + dice.below(40);
         let who = dice.below(2) as usize;
         let room_now = (now - opened) as i64;
@@ -335,7 +314,7 @@ fn same_bytes(setup: Option<Setup>) {
                 seq: seq[who],
                 setup: Setup {
                     mode: mode::OUT,
-                    map: 2,
+                    map: arena_rules::maps::first_for(mode::OUT),
                     bots: 1,
                     fill: who == 0,
                     takeover: true,
@@ -387,7 +366,10 @@ fn same_bytes(setup: Option<Setup>) {
             "{throws} thrown, {bangs} gone off"
         );
         assert!(changed, "the host changed the game");
-        assert_eq!((home.setup.mode, home.setup.map), (mode::OUT, 2));
+        assert_eq!(
+            (home.setup.mode, home.setup.map),
+            (mode::OUT, arena_rules::maps::first_for(mode::OUT))
+        );
         assert!(home.setup.fill, "the host's word, not the other one's");
     }
 
@@ -475,65 +457,6 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
         limits.idle_ms
     );
     assert!(spent < limits.fuel / 2, "{spent} of {}", limits.fuel);
-}
-
-/// The same in the last one standing on Byn, whose bots go by the map's
-/// ways and look for weapons among 48 places, through games and the
-/// times between them; in four rooms, whose games take four courses.
-///
-/// A game's course is chance, and on Byn the dearest call depends on it:
-/// over twelve rooms it cost 26 to 37 million fuel before Arena 11, half
-/// of them over a third of what a call may cost, and 27 to 34 after (its
-/// windows let a ducked figure through, and a figure sliding along a wall
-/// is reckoned in long runs). With the church, the shed and the stalls of
-/// Arena 13 it was 28 to 36 million over twelve rooms, and 42 in the room
-/// of the seed from 9000 here. Here the room of the first seed and three
-/// more, under half of it. (Written for one room under a third, which the
-/// first seed was before Arena 11: 26.9 million, and 33.9 after.)
-#[test]
-fn the_longest_a_page_can_stay_away_from_byn_is_caught_up_well_within_a_call_s_budget() {
-    let limits = Limits::default();
-    let setup = Setup {
-        mode: mode::LAST,
-        map: arena_rules::maps::first_for(mode::LAST),
-        bots: 2,
-        fill: true,
-        takeover: false,
-    };
-    for start in [0, 2_000, 8_000, 9_000] {
-        let random = counting_from(start);
-        let (spent, when) = caught_up_with(random, limits.idle_ms, limits, 60, Some(setup));
-        println!(
-            "{} ms at once on Byn, chance from {start}: at most {spent} fuel, at {when} ms",
-            limits.idle_ms
-        );
-        assert!(spent < limits.fuel / 2, "{spent} of {}", limits.fuel);
-    }
-}
-
-/// The same on Bruket, in four rooms too: 22 to 29 million fuel over
-/// twelve rooms and 26 to 28 in these four when it came, 22 to 39 over
-/// forty (granskning 0074).
-#[test]
-fn the_longest_a_page_can_stay_away_from_bruket_is_caught_up_well_within_a_call_s_budget() {
-    let limits = Limits::default();
-    let bruket = last_map("Bruket");
-    let setup = Setup {
-        mode: mode::LAST,
-        map: bruket,
-        bots: 2,
-        fill: true,
-        takeover: false,
-    };
-    for start in [0, 2_000, 8_000, 9_000] {
-        let random = counting_from(start);
-        let (spent, when) = caught_up_with(random, limits.idle_ms, limits, 60, Some(setup));
-        println!(
-            "{} ms at once on Bruket, chance from {start}: at most {spent} fuel, at {when} ms",
-            limits.idle_ms
-        );
-        assert!(spent < limits.fuel / 2, "{spent} of {}", limits.fuel);
-    }
 }
 
 /// The same on Staden (Arena 18), the town of many houses and two
@@ -702,14 +625,14 @@ fn a_question_too_long_for_the_module_is_no_sign_of_life() {
 
 // granskning 0064
 
-/// A room behind a code on the zone game's last map, the castle, with
-/// bots, as its host asked for it, played for five seconds: the rooms,
-/// the host's ticket and the time.
-fn hosted_on_the_castle() -> (Rooms, Vec<u8>, u64) {
-    let castle = arena_rules::maps::for_game(mode::ZONES).last().unwrap();
+/// A room behind a code on the zone game's last map (Varvet since Arena
+/// 19, the castle before), with two bots, as its host asked for it,
+/// played for five seconds: the rooms, the host's ticket and the time.
+fn hosted_on_the_zone_map() -> (Rooms, Vec<u8>, u64) {
+    let map = arena_rules::maps::for_game(mode::ZONES).last().unwrap();
     let zones = Setup {
         mode: mode::ZONES,
-        map: castle,
+        map,
         bots: 2,
         fill: true,
         takeover: true,
@@ -746,7 +669,7 @@ fn question(inputs: &[Input]) -> Vec<u8> {
 /// and the room is closed for everyone in it.
 #[test]
 fn review_0064_a_question_full_of_restarts_does_not_close_the_room() {
-    let (mut rooms, ticket, now) = hosted_on_the_castle();
+    let (mut rooms, ticket, now) = hosted_on_the_zone_map();
     let restarts: Vec<Input> = (1..=wire::MAX_ASK as u16)
         .map(|seq| Input::Restart { seq })
         .collect();
@@ -767,20 +690,21 @@ fn review_0064_a_question_full_of_restarts_does_not_close_the_room() {
 }
 
 /// Finding 2, and so it was before the branch: the same with the host's
-/// setup, two maps of the zone game in turn (67 fit in a question; each
-/// starts a match on the other map).
+/// setup, two setups of the zone game in turn (67 fit in a question; each
+/// starts a match of the other). Until Arena 19 the zone game had two
+/// maps of its own and the setups named them in turn; since it has one,
+/// Varvet, and they name three and two bots in turn.
 #[test]
 fn review_0064_a_question_full_of_setups_in_turn_does_not_close_the_room() {
-    let (mut rooms, ticket, now) = hosted_on_the_castle();
-    let maps: Vec<u8> = arena_rules::maps::for_game(mode::ZONES).collect();
-    let (one, other) = (maps[maps.len() - 2], maps[maps.len() - 1]);
+    let (mut rooms, ticket, now) = hosted_on_the_zone_map();
+    let map = arena_rules::maps::for_game(mode::ZONES).last().unwrap();
     let setups: Vec<Input> = (1..=wire::MAX_ASK as u16)
         .map(|seq| Input::Setup {
             seq,
             setup: Setup {
                 mode: mode::ZONES,
-                map: if seq % 2 == 0 { other } else { one },
-                bots: 2,
+                map,
+                bots: if seq % 2 == 0 { 2 } else { 3 },
                 fill: true,
                 takeover: true,
             },
@@ -805,7 +729,7 @@ fn review_0064_a_question_full_of_setups_in_turn_does_not_close_the_room() {
 /// hosts keep a core busy, and every other room on the server waits.
 #[test]
 fn review_0064_a_second_of_a_host_s_restarts_holds_the_server_a_tenth_of_it_at_most() {
-    let (mut rooms, ticket, now) = hosted_on_the_castle();
+    let (mut rooms, ticket, now) = hosted_on_the_zone_map();
     let mut seq = 0u16;
     let started = std::time::Instant::now();
     for k in 0..120u64 {

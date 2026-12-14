@@ -8,20 +8,44 @@ use arena_rules::geo::M;
 use arena_rules::wire;
 use arena_rules::{trig, want_of, weapons, Input, Phase, State, FREEZE};
 
-/// Turn the player to look along the yard where it begins (north, yaw
-/// 0): the trials that walk do it there, where nothing is in the way. (A
-/// figure faces the other end of the map when a round begins, and on the
-/// harbour a row of containers stands three metres ahead.)
-fn along_the_yard(c: &mut Client) {
-    c.turn(-c.yaw, 0.0);
+/// Turn the player to look along the yard where it begins: of sixteen
+/// ways, the one it runs furthest along in three seconds, so that the
+/// trials that walk do it where nothing is in the way. (North, yaw 0,
+/// until Arena 19: the first maps' yards were open that way; on
+/// Kanalen's a wall stands two metres north of where they begin.)
+fn along_the_yard(c: &mut Client) -> u16 {
+    let me = usize::from(c.you).min(arena_rules::SLOTS - 1);
+    let b = c.body(me, c.world.now);
+    let g = c.map().ground();
+    let far = |yaw: u16| {
+        let w = want_of(weapons::PISTOL, (yaw >> 8) as u8, true, false, false, false);
+        let e = g.walk(b, &w, 3_000);
+        let (dx, dy) = (i64::from(e.p.0 - b.p.0), i64::from(e.p.1 - b.p.1));
+        dx * dx + dy * dy
+    };
+    let yaw = (0..16u16)
+        .map(|k| k * 4_096)
+        .max_by_key(|&y| far(y))
+        .unwrap();
+    c.turn(f64::from(yaw) - c.yaw, 0.0);
+    yaw
 }
 
-/// The map a room opened with `seed` was on when there were three maps.
-fn first_map(seed: u64) -> u8 {
-    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    ((z ^ (z >> 31)) % 3) as u8
+/// `metres` ahead of `at` the way `yaw` looks.
+fn ahead(at: arena_rules::geo::P, yaw: u16, metres: i32) -> arena_rules::geo::P {
+    let (x, y) = trig::flat(yaw);
+    (
+        at.0 + (i64::from(x) * i64::from(metres * M) / i64::from(trig::ONE)) as i32,
+        at.1 + (i64::from(y) * i64::from(metres * M) / i64::from(trig::ONE)) as i32,
+    )
+}
+
+/// The map a room opened with `seed` plays the trials on: Kanalen, the
+/// map of the game of two teams since Arena 19. (The one the seed opened
+/// a room on when there were three maps before: Hamnen, Kvarteret or
+/// Ruinen.)
+fn first_map(_seed: u64) -> u8 {
+    arena_rules::maps::first_for(arena_rules::mode::OUT)
 }
 
 /// A room with the client's player in it, and a way to carry a question
@@ -158,9 +182,9 @@ fn the_page_walks_the_player_into_nobody() {
             f.alive = false;
         }
     }
-    along_the_yard(&mut c);
+    let yaw = along_the_yard(&mut c);
     let at = net.room.fig[me].pos(net.room.t);
-    net.room.place(other, (at.0, at.1 + 2 * M), 0);
+    net.room.place(other, ahead(at, yaw, 2), 0);
     for _ in 0..3 {
         now += 40;
         now = net.round_trip(&mut c, now);
@@ -352,7 +376,7 @@ fn what_happens_is_to_be_heard() {
     let mut c = Client::new();
     let mut now = 10_000;
     now = net.round_trip(&mut c, now);
-    along_the_yard(&mut c);
+    let _ = along_the_yard(&mut c);
     let mut heard: Vec<Cue> = Vec::new();
     let mut placed = now;
     // Through the freeze and into the round: forward once it begins,
@@ -438,7 +462,7 @@ fn the_page_knows_how_each_figure_moves() {
         now = net.round_trip(&mut c, now);
     }
     let me = net.slot;
-    along_the_yard(&mut c);
+    let _ = along_the_yard(&mut c);
     c.place(now, 0.0);
     assert!(c.pace[me].speed() < 0.01);
     let stride = c.pace[me].stride;
@@ -666,22 +690,10 @@ fn played(seed: u64, delay: i64, lose: u64, frames: u32) -> Played {
 /// `played` holds every time.
 #[test]
 fn review_the_page_s_own_figure_is_the_room_s_at_every_question() {
-    let mut maps_seen = [false; 3];
     let (mut asked, mut same, mut jumps, mut high, mut ducked) = (0u32, 0u32, 0u32, 0u32, 0u32);
-    let mut seed = 0u64;
-    while maps_seen.contains(&false) {
-        seed += 1;
-        let map = {
-            let mut room = State::new();
-            room.open(seed);
-            usize::from(room.map)
-        };
-        // (The first three maps: since Arena 17 a seed may open a room
-        // on the canal too.)
-        if map >= maps_seen.len() || maps_seen[map] {
-            continue;
-        }
-        maps_seen[map] = true;
+    // Three rooms: on the first three maps until Arena 19, one each; on
+    // Kanalen, the one map of the game a room opens on, since.
+    for seed in 1..=3u64 {
         for delay in [8, 30, 90] {
             let p = played(seed, delay, u64::MAX, 1_250);
             assert!(
@@ -1557,7 +1569,7 @@ fn review_0051_steps_come_with_the_feet_and_not_with_the_frames() {
         let mut net = Net::new(3);
         let mut c = Client::new();
         let mut now = into_the_round(&mut net, &mut c);
-        along_the_yard(&mut c);
+        let _ = along_the_yard(&mut c);
         let (start, mut asked) = (now, now);
         let mut mine = Vec::new();
         while now - start < 3_000 {
@@ -4610,7 +4622,9 @@ fn the_shop_sells_in_groups_and_shows_what_is_under_the_pointer() {
     // Arena 14: with the scene, the picture is the rifle's own model, a
     // hand's width before the eye, and the shop's panel has a hole where
     // it is; nothing is drawn flat over it.
-    while !t.page.three.ready(map) {
+    // (And the rifle's model: since Arena 19, on Kanalen, it comes a few
+    // frames after the map is made.)
+    while !t.page.three.ready(map) || t.page.three.arm_id(weapons::HUNTER, 0).is_none() {
         t.frames(10);
     }
     t.now += 16;
@@ -5240,22 +5254,7 @@ fn review_0057_the_shop_s_digits_buy_each_of_the_seven_knives() {
     assert!(prices.windows(2).all(|p| p[0] < p[1]), "{prices:?}");
 }
 
-// ---- Arena 7: the last one standing on Byn -----------------------------------
-
-/// The map of the last one standing.
-fn byn() -> u8 {
-    arena_rules::maps::MAPS
-        .iter()
-        .position(|m| m.name == "Byn")
-        .unwrap() as u8
-}
-
-fn bruket() -> u8 {
-    arena_rules::maps::MAPS
-        .iter()
-        .position(|m| m.name == "Bruket")
-        .unwrap() as u8
-}
+// ---- Arena 7: the last one standing (on Byn until Arena 19, on Staden) -------
 
 fn staden() -> u8 {
     arena_rules::maps::MAPS
@@ -5266,12 +5265,12 @@ fn staden() -> u8 {
 
 /// From the start menu into a room of the last one standing on Byn, its
 /// game under way.
-fn alone_in_byn(w: f32, h: f32) -> Table {
+fn alone_in_town(w: f32, h: f32) -> Table {
     let mut t = Table::new();
     t.frames(70);
     t.page.menu.show_setup(Setup {
         mode: mode::LAST,
-        map: byn(),
+        map: staden(),
         ..Setup::DEFAULT
     });
     t.key(key::ENTER);
@@ -5292,18 +5291,16 @@ fn alone_in_byn(w: f32, h: f32) -> Table {
     t
 }
 
-/// The menu has three games, the last one standing third, with Byn its
-/// first map: no map of the other games is played alone.
+/// The menu has three games, the last one standing third, with Staden
+/// its map: no map of the other games is played alone. (Byn, Bruket and
+/// Staden until Arena 19.)
 #[test]
-fn the_menu_offers_the_last_one_standing_on_byn() {
+fn the_menu_offers_the_last_one_standing_on_staden() {
     assert_eq!(crate::menu::GAMES, [mode::OUT, mode::ZONES, mode::LAST]);
     assert_eq!(crate::menu::choice_of(mode::LAST), 2);
-    // The village, the works and the town (Arena 18), and nothing else.
-    assert_eq!(crate::menu::maps_of(2), [byn(), bruket(), staden()]);
+    assert_eq!(crate::menu::maps_of(2), [staden()]);
     for small in [0, 1] {
-        for alone in [byn(), bruket(), staden()] {
-            assert!(!crate::menu::maps_of(small).contains(&alone));
-        }
+        assert!(!crate::menu::maps_of(small).contains(&staden()));
     }
 }
 
@@ -5312,7 +5309,7 @@ fn the_menu_offers_the_last_one_standing_on_byn() {
 /// and no bot to take over, and the table counts each on its own.
 #[test]
 fn the_last_one_standing_shows_who_stands_and_has_no_shop() {
-    let mut t = alone_in_byn(1280.0, 720.0);
+    let mut t = alone_in_town(1280.0, 720.0);
     let me = t.slot();
     assert!(says(&mut t, "kvar"));
     assert!(says(&mut t, "utslagna"));
@@ -5345,14 +5342,14 @@ fn the_last_one_standing_shows_who_stands_and_has_no_shop() {
 /// Out of the ring the page says so, and how far in it is.
 #[test]
 fn outside_the_ring_the_page_says_how_far_in_it_is() {
-    let mut t = alone_in_byn(1280.0, 720.0);
+    let mut t = alone_in_town(1280.0, 720.0);
     let me = t.slot();
     let room = t.room();
     room.storm.c = [(0, 0); arena_rules::storm::PHASES + 1];
     for j in 0..arena_rules::SLOTS {
         room.fig[j].mind.think_at = i64::MAX;
     }
-    let corner = arena_rules::maps::get(byn()).hx - 6 * M;
+    let corner = arena_rules::maps::get(staden()).hx - 6 * M;
     room.place(me, (-corner, -corner), 0);
     // Time passes until the ring has closed its first step.
     let until = room.storm.t0 + arena_rules::storm::WAIT[0] + arena_rules::storm::CLOSE[0];
@@ -5376,7 +5373,7 @@ fn outside_the_ring_the_page_says_how_far_in_it_is() {
 /// map whichever way the ring lies.
 #[test]
 fn review_0058_the_ring_s_harm_is_no_hit_of_the_player_s() {
-    let mut t = alone_in_byn(1280.0, 720.0);
+    let mut t = alone_in_town(1280.0, 720.0);
     let me = t.slot();
     let room = t.room();
     room.storm.c = [(0, 0); arena_rules::storm::PHASES + 1];
@@ -5384,7 +5381,7 @@ fn review_0058_the_ring_s_harm_is_no_hit_of_the_player_s() {
         room.fig[j].mind.think_at = i64::MAX;
         room.fig[j].trigger = false;
     }
-    let corner = arena_rules::maps::get(byn()).hx - 6 * M;
+    let corner = arena_rules::maps::get(staden()).hx - 6 * M;
     room.place(me, (-corner, -corner), 0);
     // Past the first step, the ring is closing: the player is outside it.
     let until = room.storm.t0 + arena_rules::storm::WAIT[0] + arena_rules::storm::CLOSE[0];
@@ -5916,7 +5913,7 @@ fn review_0059_no_skirt_lies_past_the_floor_in_the_open() {
     );
 }
 
-/// The cases give the page fifty frames from Enter to ask for its room
+/// The cases give the page sixty frames (fifty until Arena 19) from Enter to ask for its room
 /// (`tools/arena_cases.py`: Enter after the first frame, the answer to
 /// the join after fifty more); a `fetch_done` with nothing asked fails
 /// the case. The map the page begins on (Hamnen) and what every map
@@ -5928,7 +5925,9 @@ fn review_0059_no_skirt_lies_past_the_floor_in_the_open() {
 /// it 49 of the 50 (granskning 0077, fynd 4): one model more of what the
 /// first map needs, and the cases must give the page more frames. Of
 /// Arena 18's six agents only the first of each side is in what a map
-/// needs (`three::first_parts`); the others come after.
+/// needs (`three::first_parts`); the others come after. Since Arena 19
+/// the page begins on Kanalen, twice the floor of Hamnen: 56 frames, and
+/// the cases give the page 60.
 #[test]
 fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
     vy_sdk::mock::reset();
@@ -5938,7 +5937,7 @@ fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
         assert!(three.build(0, true).unwrap());
         frames += 1;
     }
-    assert!(frames <= 50, "{frames} frames");
+    assert!(frames <= 60, "{frames} frames");
 }
 
 // ---- Grafik 2: vapnen, flammorna och det skotten lämnar ----
@@ -6009,30 +6008,34 @@ fn every_flash_is_turned_its_own_way() {
 #[test]
 fn a_mark_lies_on_the_face_it_took() {
     use crate::client::{surface, GROUND};
-    let hamnen = &arena_rules::maps::MAPS[0];
-    // The quay's wall, x 0 to 30 m, y -22 to -20 m, 4 m high: its face
+    use arena_rules::maps::look;
+    // On Staden since Arena 19 (on Hamnen's quay and its red container
+    // before).
+    let town = &arena_rules::maps::MAPS[usize::from(staden())];
+    // The town's wall in the south, y −62 to −60 m, 3.5 m high: its face
     // towards +y, which is +z in the page's terms.
     assert_eq!(
-        surface(hamnen, [10.0, 2.0, -20.0]),
-        Some(([0.0, 0.0, 1.0], 0))
+        surface(town, [10.0, 2.0, -60.0]),
+        Some(([0.0, 0.0, 1.0], look::CONCRETE))
     );
-    // The red container on the platform, its face towards +y.
+    // The blue container in the yard by it, x 33 to 39 m, y −57.5 to
+    // −55 m, its face towards +y.
     assert_eq!(
-        surface(hamnen, [6.0, 2.5, -17.5]),
-        Some(([0.0, 0.0, 1.0], arena_rules::maps::look::CONTAINER_RED))
+        surface(town, [36.0, 2.0, -55.0]),
+        Some(([0.0, 0.0, 1.0], look::CONTAINER_BLUE))
     );
     // Its side towards +x, a centimetre off it.
     assert_eq!(
-        surface(hamnen, [9.01, 2.5, -19.0]),
-        Some(([1.0, 0.0, 0.0], arena_rules::maps::look::CONTAINER_RED))
+        surface(town, [39.01, 2.0, -56.0]),
+        Some(([1.0, 0.0, 0.0], look::CONTAINER_BLUE))
     );
-    // The ground, in the open.
+    // The ground, in the open: the main street.
     assert_eq!(
-        surface(hamnen, [-20.0, 0.0, 5.0]),
+        surface(town, [-20.0, 0.0, 2.0]),
         Some(([0.0, 1.0, 0.0], GROUND))
     );
     // In the air.
-    assert_eq!(surface(hamnen, [-20.0, 1.5, 5.0]), None);
+    assert_eq!(surface(town, [-20.0, 1.5, 2.0]), None);
 }
 
 /// The hole a shot leaves is flat, within a unit of its middle, and
@@ -6849,13 +6852,14 @@ fn review_0061_a_teammate_put_out_is_said_as_such() {
             f.trigger = false;
         }
     }
-    along_the_yard(&mut t.page.client);
+    let yaw = along_the_yard(&mut t.page.client);
     t.frames(30);
     let at = {
         let room = t.room();
         room.fig[me].pos(room.t)
     };
-    t.room().place(mate, (at.0, at.1 + 2 * M), 32_768);
+    t.room()
+        .place(mate, ahead(at, yaw, 2), yaw.wrapping_add(32_768));
     t.room().fig[mate].hp = 1;
     t.room().fig[mate].armour = 0;
     t.frames(5);
@@ -8345,7 +8349,9 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // (Five since the game's sounds became recorded takes, Arena 12,
     // six or seven since they are at 48 000 a second, Arena 14, and a
     // little more with the agents and the launcher, Arena 18.)
-    assert!((280..=480).contains(&frames), "{frames} frames");
+    // (And a little more since Arena 19: the knife's twelve takes, and the
+    // page begins on Kanalen.)
+    assert!((280..=500).contains(&frames), "{frames} frames");
     t.enter_a_room();
     // The menu's tune was played in the menu, and its part was silenced
     // at the door; the pause the room was in has its tune.
@@ -9219,8 +9225,8 @@ fn rects_of(t: &Table, color: u32) -> Vec<(f32, f32, f32, f32)> {
 
 /// The player harmed by the ring in a corner of Byn, nobody else
 /// thinking: as `review_0058_the_ring_s_harm_is_no_hit_of_the_player_s`.
-fn harmed_in_byn() -> Table {
-    let mut t = alone_in_byn(1280.0, 800.0);
+fn harmed_in_town() -> Table {
+    let mut t = alone_in_town(1280.0, 800.0);
     let me = t.slot();
     let room = t.room();
     room.storm.c = [(0, 0); arena_rules::storm::PHASES + 1];
@@ -9228,7 +9234,7 @@ fn harmed_in_byn() -> Table {
         room.fig[j].mind.think_at = i64::MAX;
         room.fig[j].trigger = false;
     }
-    let corner = arena_rules::maps::get(byn()).hx - 6 * M;
+    let corner = arena_rules::maps::get(staden()).hx - 6 * M;
     room.place(me, (-corner, -corner), 0);
     let until = room.storm.t0 + arena_rules::storm::WAIT[0] + arena_rules::storm::CLOSE[0];
     while t.room().t < until {
@@ -9247,7 +9253,7 @@ fn harmed_in_byn() -> Table {
 #[test]
 fn the_health_bar_shows_what_a_hit_took_and_lets_it_go() {
     use crate::client::{TRAIL_HOLD_MS, TRAIL_PER_S};
-    let mut t = harmed_in_byn();
+    let mut t = harmed_in_town();
     let me = t.slot();
     t.keep_ops = true;
     let bar = |t: &Table, color: u32| {
@@ -9317,7 +9323,7 @@ fn the_health_bar_shows_what_a_hit_took_and_lets_it_go() {
 /// shot, and the room takes it (Arena 11, `State::may_fight`).
 #[test]
 fn the_player_fires_after_the_round_is_won() {
-    let mut t = alone_in_byn(1280.0, 800.0);
+    let mut t = alone_in_town(1280.0, 800.0);
     let me = t.slot();
     for j in 0..arena_rules::SLOTS {
         if j != me {
@@ -9350,7 +9356,7 @@ fn the_player_fires_after_the_round_is_won() {
 /// (`World::phase_end`) and its own reckoning of the room's clock.
 #[test]
 fn review_0072_the_page_fires_no_shot_the_room_will_not_take() {
-    let mut t = alone_in_byn(W, H);
+    let mut t = alone_in_town(W, H);
     let me = t.slot();
     for j in 0..arena_rules::SLOTS {
         if j != me {
@@ -9401,7 +9407,7 @@ fn review_0072_the_page_fires_no_shot_the_room_will_not_take() {
 #[test]
 fn review_0072_the_light_part_is_what_the_hits_in_a_row_took() {
     use crate::client::{TRAIL_HOLD_MS, TRAIL_PER_S};
-    let mut t = alone_in_byn(W, H);
+    let mut t = alone_in_town(W, H);
     let me = t.slot();
     for j in 0..arena_rules::SLOTS {
         t.room().fig[j].mind.think_at = i64::MAX;
@@ -9491,7 +9497,7 @@ fn review_0072_the_light_part_is_what_the_hits_in_a_row_took() {
 /// pixel 16 units, an op 64). (Green.)
 #[test]
 fn review_0072_the_bar_and_the_red_stay_in_the_window_and_cost_little() {
-    let mut t = harmed_in_byn();
+    let mut t = harmed_in_town();
     let me = t.slot();
     t.keep_ops = true;
     for (w, h) in [
@@ -9564,8 +9570,8 @@ fn review_0072_the_bar_and_the_red_stay_in_the_window_and_cost_little() {
 /// Byn with the player as good as alone: the ring still, the bots
 /// minding nothing, every sound made and nothing of the beginning left
 /// to hear.
-fn heard_in_byn() -> Table {
-    let mut t = alone_in_byn(1280.0, 800.0);
+fn heard_in_town() -> Table {
+    let mut t = alone_in_town(1280.0, 800.0);
     let room = t.room();
     room.storm.c = [(0, 0); arena_rules::storm::PHASES + 1];
     for j in 0..arena_rules::SLOTS {
@@ -9591,15 +9597,16 @@ fn kinds_played(t: &Table) -> Vec<usize> {
         .collect()
 }
 
-/// A place in Byn where a figure on the floor or on what is under it at
+/// A place in Staden (Byn until Arena 19) where a figure on the floor or
+/// on what is under it at
 /// the height `z` or lower can run `metres` towards `yaw` (0, a quarter,
 /// a half, three quarters) on the same ground, open or under a roof:
 /// `on` is what it stands on and `roofed` whether a floor or a roof is
 /// over its head.
-fn a_run_in_byn(on: Option<u8>, roofed: bool, z: i32, metres: i32) -> (arena_rules::geo::P, u16) {
+fn a_run_in_town(on: Option<u8>, roofed: bool, z: i32, metres: i32) -> (arena_rules::geo::P, u16) {
     use arena_rules::geo::STAND;
     use arena_rules::maps::look;
-    let map = arena_rules::maps::get(byn());
+    let map = arena_rules::maps::get(staden());
     let g = map.ground();
     let is = |q: arena_rules::geo::P| {
         let b = g.stand(q, z);
@@ -9646,40 +9653,40 @@ fn steps_heard(t: &mut Table, p: arena_rules::geo::P, z: i32, yaw: u16, ms: i64)
         .collect()
 }
 
-/// Arena 12: a step sounds of what the foot comes down on. In Byn: the
-/// village's grass out in the open, the boards of a house's floor (its
-/// own since Arena 13), boards up on its upper floor, and the grass under
-/// a roof that has no floor of its own (the barn, the shed; granskning
-/// 0074, fynd 2).
+/// Arena 12: a step sounds of what the foot comes down on. In Staden
+/// (Byn until Arena 19, with its grass): the town's hard floor out in the
+/// open, the boards of a house's floor (its own since Arena 13), boards
+/// up on its upper floor, and the floor under a roof that has no floor of
+/// its own (granskning 0074, fynd 2).
 #[test]
 fn a_step_sounds_of_what_the_foot_is_on() {
     use crate::sound::{cue, ground};
     use arena_rules::maps::look;
-    let mut t = heard_in_byn();
-    let (open, yaw) = a_run_in_byn(None, false, 0, 6);
+    let mut t = heard_in_town();
+    let (open, yaw) = a_run_in_town(None, false, 0, 6);
     let steps = steps_heard(&mut t, open, 0, yaw, 1_100);
     assert!(steps.len() >= 2, "{steps:?}");
     assert!(
-        steps.iter().all(|&k| k == cue::STEP + ground::GRASS),
+        steps.iter().all(|&k| k == cue::STEP + ground::HARD),
         "{steps:?}"
     );
     let boards = M / 20;
-    let (inside, yaw) = a_run_in_byn(Some(look::FLOOR), true, boards, 4);
+    let (inside, yaw) = a_run_in_town(Some(look::FLOOR), true, boards, 4);
     let steps = steps_heard(&mut t, inside, boards, yaw, 750);
     assert!(!steps.is_empty(), "{steps:?}");
     assert!(
         steps.iter().all(|&k| k == cue::STEP + ground::WOOD),
         "{steps:?}"
     );
-    let (barn, yaw) = a_run_in_byn(None, true, 0, 4);
+    let (barn, yaw) = a_run_in_town(None, true, 0, 4);
     let steps = steps_heard(&mut t, barn, 0, yaw, 750);
     assert!(!steps.is_empty(), "{steps:?}");
     assert!(
-        steps.iter().all(|&k| k == cue::STEP + ground::GRASS),
+        steps.iter().all(|&k| k == cue::STEP + ground::HARD),
         "{steps:?}"
     );
     let up = 60 * M / 20;
-    let (upstairs, yaw) = a_run_in_byn(Some(look::FLOOR), true, up, 4);
+    let (upstairs, yaw) = a_run_in_town(Some(look::FLOOR), true, up, 4);
     let steps = steps_heard(&mut t, upstairs, up, yaw, 750);
     assert!(!steps.is_empty(), "{steps:?}");
     assert!(
@@ -9694,8 +9701,8 @@ fn a_step_sounds_of_what_the_foot_is_on() {
 #[test]
 fn a_shot_is_heard_ending_in_what_it_meets() {
     use crate::sound::{cue, ground};
-    let mut t = heard_in_byn();
-    let (open, yaw) = a_run_in_byn(None, false, 0, 6);
+    let mut t = heard_in_town();
+    let (open, yaw) = a_run_in_town(None, false, 0, 6);
     let me = t.slot();
     t.room().place_on(me, open, 0, yaw);
     // (The last one standing begins with the knife alone.)
@@ -9723,7 +9730,7 @@ fn a_shot_is_heard_ending_in_what_it_meets() {
         down.contains(&(cue::SHOT + usize::from(weapons::PISTOL))),
         "{down:?}"
     );
-    assert!(down.contains(&(cue::IMPACT + ground::GRASS)), "{down:?}");
+    assert!(down.contains(&(cue::IMPACT + ground::HARD)), "{down:?}");
     let up = fired(&mut t, 12_000.0);
     assert!(
         up.contains(&(cue::SHOT + usize::from(weapons::PISTOL))),
@@ -9844,7 +9851,7 @@ fn the_hands_are_heard_at_their_work() {
 #[test]
 fn a_shot_from_far_off_is_heard_as_one() {
     use crate::sound::{cue, far_of};
-    let mut t = heard_in_byn();
+    let mut t = heard_in_town();
     let eye = t.page.client.my_drawn(t.page.client.room_now(t.now));
     let shot = cue::SHOT + usize::from(weapons::SNIPER);
     let heard = |t: &mut Table, metres: f32| {
@@ -9880,7 +9887,7 @@ fn a_shot_from_far_off_is_heard_as_one() {
 #[test]
 fn the_page_leaves_room_for_the_music() {
     use crate::sound::cue;
-    let mut t = heard_in_byn();
+    let mut t = heard_in_town();
     let mut sounding: Vec<i64> = Vec::new();
     let mut most = 0;
     for _ in 0..10 {
@@ -9947,8 +9954,8 @@ fn every_solid_that_touches_another_shares_a_square_with_it() {
 #[test]
 fn a_salvo_is_answered_by_the_village_once_when_it_ends() {
     use crate::sound::{cue, far_of};
-    let mut t = heard_in_byn();
-    let (open, yaw) = a_run_in_byn(None, false, 0, 6);
+    let mut t = heard_in_town();
+    let (open, yaw) = a_run_in_town(None, false, 0, 6);
     let me = t.slot();
     t.room().place_on(me, open, 0, yaw);
     let w = weapons::get(weapons::PISTOL);

@@ -1078,57 +1078,15 @@ fn seen_from_every_height(map: &maps::Map) -> (u32, Option<(P, i64, P)>) {
 }
 
 /// Finding 1 once more, wider than the first trial. With the second row
-/// of containers nobody on Hamnen sees a head standing in the other yard
+/// of containers nobody on Hamnen saw a head standing in the other yard
 /// from any height it could stand at in its own, nor from a jump there;
-/// on Kvarteret nobody did.
+/// on Kvarteret nobody did. (On every map since Arena 19, when Hamnen,
+/// Kvarteret and Ruinen were taken away.)
 #[test]
-fn review_hamnen_s_and_kvarteret_s_yards_are_hidden_from_every_height_and_jump() {
-    for map in maps::MAPS.iter().filter(|m| m.name != "Ruinen") {
+fn review_the_yards_are_hidden_from_every_height_and_jump() {
+    for map in maps::MAPS.iter() {
         let (seen, first) = seen_from_every_height(map);
         assert_eq!(seen, 0, "{}: e.g. {first:?}", map.name);
-    }
-}
-
-/// On Ruinen the broken wall before each yard is 2.8 to 3.5 m high and
-/// the blocks in the yard 1.2 m. Standing on a block the eye is at 2.8 m
-/// and sees nothing; at the top of a jump from one it is at 3.8 m, over
-/// the wall, and sees heads standing in the other yard. It was so before
-/// the mending of Hamnen too; the first trial did not jump from a block.
-#[test]
-fn review_ruinen_s_yards_are_hidden_from_every_height_and_jump() {
-    let map = &maps::MAPS[2];
-    assert_eq!(map.name, "Ruinen");
-    let (seen, first) = seen_from_every_height(map);
-    assert_eq!(seen, 0, "e.g. {first:?}");
-}
-
-/// The upper row of containers on Hamnen lies over the three ways out of
-/// each yard, 2.5 m up. A figure still walks out by each of them
-/// standing, and jumping as it goes: its head meets the container and it
-/// goes on. (That the bots find their way out is the trial of their ways
-/// on foot, above.)
-#[test]
-fn review_the_ways_out_of_hamnen_s_yards_are_walked_standing_and_jumping() {
-    let map = &maps::MAPS[0];
-    assert_eq!(map.name, "Hamnen");
-    let ground = map.ground();
-    let east = want_of(weapons::KNIFE, 64, true, false, false, false);
-    for gap in [-14, 0, 14] {
-        for jumping in [false, true] {
-            let mut b = ground.stand((-23 * M, gap * M), 0);
-            for _ in 0..12 {
-                if jumping {
-                    b.jump();
-                }
-                b = ground.walk(b, &east, 250);
-                assert!(!b.ducked, "{b:?}");
-            }
-            // Past the row, whose far side is 18.5 m from the middle.
-            assert!(
-                b.p.0 > -18 * M,
-                "the way out at y {gap}, jumping {jumping}: {b:?}"
-            );
-        }
     }
 }
 
@@ -2364,50 +2322,6 @@ fn review_0055_no_slit_hides_behind_what_stands_under_it() {
     assert!(bad.is_empty(), "too narrow:\n{}", bad.join("\n"));
 }
 
-/// Finding 6. Bangården's rounds of bots with thirty other chances than
-/// the test's (`examples/rounds.rs`, its third number): the test's
-/// bounds (`rounds_of_bots_last_a_while_and_either_side_wins`) hold for
-/// 28. With chance 16, 27 of 120 rounds are over within 15 s (24 is the
-/// bound); with 19 the middle round lasts 17.8 s (18 is the bound).
-///
-/// Arena 6: the bounds are those of the thirty together: the middle round
-/// of each in the middle, the rounds the time runs out of on the whole,
-/// and at most 20 of 120 rounds over within 15 s on the whole, 600 of
-/// 3600 (granskning 0057: 24 a run would let them rise by a third). One of
-/// thirty went over the bounds of one with every change to how the bots'
-/// fights go, a shot through two figures (`BODY_PIERCE`) as much as a
-/// stack of sleepers more or less: how many of 120 rounds are short
-/// swings by five or more from one chance to the next, and the thirty
-/// together say what the map is like.
-#[test]
-fn review_0055_bangarden_s_rounds_with_thirty_chances() {
-    let (mut under, mut by_time, mut medians) = (0, 0, Vec::new());
-    for other in 0..30u64 {
-        let map = 3u8;
-        assert_eq!(maps::MAPS[usize::from(map)].name, "Bangården");
-        let s = sim::play(
-            Setup {
-                mode: mode::OUT,
-                map,
-                bots: 1,
-                fill: true,
-                takeover: true,
-            },
-            7 + u64::from(map) + 1000 * other,
-            120,
-        );
-        under += s.under(15_000);
-        by_time += s.by_time;
-        medians.push(s.median());
-    }
-    medians.sort_unstable();
-    let median = medians[medians.len() / 2];
-    assert!(
-        median >= 18_000 && under <= 20 * 30 && by_time <= 12 * 30,
-        "middle of the middle rounds {median} ms, {under} of 3600 under 15 s, {by_time} by time"
-    );
-}
-
 /// `nothing_on_a_map_hangs_in_the_air` asks of each thing that it is held
 /// at both ends by something; two things off the floor could hold each
 /// other. Here what holds must itself be held, back to the floor: on
@@ -2819,15 +2733,16 @@ fn review_0057_one_put_out_through_another_is_told_last() {
 
 // ---- Review 0058 (docs/reviews/0058-arena-7.md) ----
 
-/// The map of the last one standing.
+/// The map of the last one standing: Staden since Arena 19, when Byn,
+/// where these were first tried, was taken away.
 fn review_0058_byn() -> u8 {
     maps::MAPS
         .iter()
-        .position(|m| m.name == "Byn")
-        .expect("Byn") as u8
+        .position(|m| m.name == "Staden")
+        .expect("Staden") as u8
 }
 
-/// A room of the last one standing on Byn with one person and bots, at
+/// A room of the last one standing on Staden with one person and bots, at
 /// `level`, filling it: the game on.
 fn review_0058_room(seed: u64, level: u8) -> (State, usize) {
     let mut s = State::new();
@@ -3176,7 +3091,9 @@ fn review_0058_lines_on_the_index_s_edges_and_past_the_floor_see_as_every_solid_
             );
             checked += 1;
         };
-        for _ in 0..3_000 {
+        // (Five thousand on each of the three maps since Arena 19; three
+        // thousand on each of eleven before.)
+        for _ in 0..5_000 {
             // Both ends on borders of squares, along a border, and on a
             // corner.
             let a = (edge_x(&mut dice), edge_y(&mut dice), z(&mut dice));
