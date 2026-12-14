@@ -73,6 +73,7 @@ fn run(s: &mut State, i: usize, seq: u16, ms: i64) -> i64 {
             duck: false,
             jump: false,
             sprint: false,
+            slide: false,
         },
     );
     s.advance(t + ms);

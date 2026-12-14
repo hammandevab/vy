@@ -402,6 +402,7 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                         duck: dice.one_in(5),
                         jump: dice.one_in(3),
                         sprint: false,
+                        slide: dice.one_in(5),
                     },
                     8 => Input::Hand {
                         seq,
@@ -534,6 +535,7 @@ fn review_a_jump_is_none_in_the_freeze_when_out_or_in_the_air() {
                     duck,
                     jump: true,
                     sprint: false,
+                    slide: duck,
                 },
             );
         };
@@ -1023,6 +1025,7 @@ fn review_a_figure_s_past_is_not_forgotten_for_its_own_moves() {
         duck: false,
         jump: false,
         sprint: false,
+        slide: false,
     };
     // It runs for half a second, as any page would have it.
     let t0 = s.t;
@@ -1137,6 +1140,7 @@ fn full_memory_reaches_back(ways: u8, rounds: u8) {
                     duck: dice.one_in(4),
                     jump: dice.one_in(3),
                     sprint: false,
+                    slide: dice.one_in(4),
                 }
             };
             s.input(other, input);
@@ -1220,6 +1224,7 @@ fn review_a_full_memory_reaches_back_a_lag_after_a_reload_with_the_scope_up() {
                 duck: false,
                 jump: false,
                 sprint: false,
+                slide: false,
             },
         );
     }
@@ -1580,6 +1585,7 @@ fn review_0054_questions_of_any_kind_leave_the_room_whole() {
                         duck: dice.one_in(3),
                         jump: dice.one_in(5),
                         sprint: false,
+                        slide: dice.one_in(3),
                     },
                 });
             }
@@ -2043,6 +2049,7 @@ fn review_0055_drops_and_picks_of_any_kind_make_no_weapon_and_no_rounds() {
                     duck: dice.one_in(5),
                     jump: dice.one_in(5),
                     sprint: false,
+                    slide: dice.one_in(5),
                 },
             };
             let before = review_0055_weapons(&s);
@@ -2848,6 +2855,7 @@ fn review_0058_the_engine_and_the_definition_agree_where_everyone_is_on_their_ow
                     duck: dice.below(5) == 0,
                     jump: dice.below(4) == 0,
                     sprint: false,
+                    slide: dice.below(5) == 0,
                 },
                 4..=7 => Input::Shot {
                     seq,

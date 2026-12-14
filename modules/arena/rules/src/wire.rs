@@ -27,8 +27,9 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// three, Kanalen, Varvet and Staden, numbered 0, 1 and 2, later in Arena
 /// 19: a page of 15 would draw another map than the room plays. 17 since
 /// a move may ask for a sprint and a figure carries its breath, Arena
-/// 20.)
-pub const VERSION: u8 = 17;
+/// 20. 18 since a slide is asked for with two quick presses of the duck,
+/// a flag of the move, Arena 21.)
+pub const VERSION: u8 = 18;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -269,6 +270,7 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 duck,
                 jump,
                 sprint,
+                slide,
             } => {
                 w.u8(ask::MOVE);
                 w.u16(seq);
@@ -278,7 +280,8 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                     | u8::from(walking) << 1
                     | u8::from(duck) << 2
                     | u8::from(jump) << 3
-                    | u8::from(sprint) << 4);
+                    | u8::from(sprint) << 4
+                    | u8::from(slide) << 5);
             }
             Input::Shot {
                 seq,
@@ -388,6 +391,7 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
                     duck: flags & 4 != 0,
                     jump: flags & 8 != 0,
                     sprint: flags & 16 != 0,
+                    slide: flags & 32 != 0,
                 }
             }
             ask::SHOT => {

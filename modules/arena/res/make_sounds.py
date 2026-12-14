@@ -626,6 +626,54 @@ def climb(take):
     return finish(room(y, NEAR, 0.15), peak=0.7)
 
 
+def ride(take):
+    """A bike rolling (Arena 21), heard once a half turn of its cranks and
+    laid over the one before: the hum of the tyres on the road, the
+    freewheel's quick ticking and a creak of the chain, soft at both ends
+    so that one take runs into the next."""
+    k = Take("ride", take, 0.55)
+    n = k.n()
+    hum = bandpass(k.noise(0.55), 90.0, 420.0, order=2)
+    flutter = 1.0 + 0.25 * np.sin(2 * np.pi * k.u(9.0, 13.0) * times(n) + k.u(0.0, 6.0))
+    y = hum * flutter * 1.0
+    y += bandpass(k.noise(0.55), 1200.0, 3800.0) * 0.12
+    # The freewheel: a pawl over a ratchet, twenty-odd ticks a second.
+    rate = k.u(22.0, 28.0)
+    at = k.u(0.0, 0.02)
+    while at < 0.5:
+        click = clack(k, k.u(3800.0, 4600.0), t60=0.006, bright=1.3, seconds=0.02)
+        y += pad(click, n, at) * k.u(0.08, 0.14)
+        at += 1.0 / rate * k.u(0.9, 1.1)
+    # The chain over the teeth, once.
+    y += pad(friction(k, 0.12, 1800.0, 5000.0, rough=0.9), n, k.u(0.1, 0.3)) * 0.12
+    y *= swell(n, 0.3, 0.7)
+    return finish(room(y, NEAR, 0.1), peak=0.5)
+
+
+def screech(take):
+    """A bike's tyres dragged sideways over the road (Arena 21): the squeal
+    of rubber that grips and slips, a few hundred times a second, wavering
+    as the grip comes and goes, over the hiss of the slide."""
+    k = Take("screech", take, 0.8)
+    n = k.n()
+    t = times(n)
+    f0 = k.u(1050.0, 1350.0)
+    wobble = lowpass(k.rng.standard_normal(n), 14.0)
+    wobble /= np.abs(wobble).max() + 1e-9
+    f = f0 * (1.0 + 0.06 * wobble + 0.02 * np.sin(2 * np.pi * k.u(9.0, 14.0) * t))
+    phase = 2 * np.pi * np.cumsum(f) / SR + k.u(0.0, 6.0)
+    # Stick and slip: a tone rich in overtones, not a pure whistle.
+    tone = np.sin(phase) + 0.55 * np.sin(2 * phase + 0.4) + 0.3 * np.sin(3 * phase + 1.1)
+    tone += 0.18 * np.sin(4.02 * phase)
+    grip = lowpass(k.rng.standard_normal(n), 30.0)
+    grip = 0.6 + 0.4 * np.clip(grip / (np.abs(grip).max() + 1e-9) * 1.6, -1.0, 1.0)
+    y = drive(tone * grip, 1.5) * 0.7
+    y += bandpass(k.noise(0.8), 2500.0, 9000.0) * 0.35 * grip
+    y += friction(k, 0.8, 300.0, 1500.0, rough=0.8) * 0.5
+    y *= swell(n, 0.12, 0.88)
+    return finish(room(y, NEAR, 0.2), peak=0.6)
+
+
 # --------------------------------------------------------------------------
 # Feet.
 
@@ -1126,6 +1174,10 @@ def catalogue():
         out.append(("skid/" + s, [lambda s=s, t=t: skid(s, t) for t in range(2)]))
     out.append(("breath", [lambda t=t: breath(t) for t in range(2)]))
     out.append(("climb", [lambda t=t: climb(t) for t in range(2)]))
+    # A bike rolling, and its tyres skidding when it goes sideways
+    # (Arena 21).
+    out.append(("ride", [lambda t=t: ride(t) for t in range(3)]))
+    out.append(("screech", [lambda t=t: screech(t) for t in range(3)]))
     return out
 
 

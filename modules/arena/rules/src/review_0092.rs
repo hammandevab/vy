@@ -60,6 +60,7 @@ fn go(seq: u16, t: i64, dir: u8, duck: bool, jump: bool, sprint: bool) -> Input 
         duck,
         jump,
         sprint,
+        slide: duck,
     }
 }
 
@@ -126,6 +127,7 @@ fn anything(dice: &mut Dice, s: &State, i: usize, seq: u16) -> Input {
             duck: dice.one_in(4),
             jump: dice.one_in(5),
             sprint: !dice.one_in(3),
+            slide: dice.one_in(4),
         },
         8 => Input::Scope {
             seq,
@@ -231,6 +233,7 @@ fn review_0092_a_full_memory_reaches_back_in_sprints_and_slides() {
                 duck: dice.one_in(2),
                 jump: dice.one_in(6),
                 sprint: !dice.one_in(4),
+                slide: dice.one_in(2),
             };
             s.input(other, input);
             let f = &s.fig[other];
@@ -786,12 +789,12 @@ fn review_0092_a_late_move_that_begins_a_slide_goes_as_one_in_time() {
     }
 }
 
-/// Fynd 8, as fynd 1 but so it was before Arena 20: a bike goes forward
-/// and back only, back at half the speed, as the page has it now
-/// (granskning 0088, fynd 8, which the branch takes); in the room it
-/// goes sideways as fast as forward, for a page that says so.
+/// Fynd 8, as fynd 1 but so it was before Arena 20: a bike went forward
+/// and back only on the page, and sideways as fast as forward in the
+/// room. Since Arena 21 the owner wants a bike to strafe: the room and
+/// the page both let it go sideways as fast as forward (4 m in half a
+/// second), and back at half the speed.
 #[test]
-
 fn review_0092_the_room_rides_a_bike_forward_and_back_only() {
     let (mut s, me) = alone();
     let p = open_run(&s, 128, 1_000);
@@ -802,10 +805,16 @@ fn review_0092_the_room_rides_a_bike_forward_and_back_only() {
     s.input(me, go(1, t, 128, false, false, false));
     s.advance(t + 500);
     let went = dist(p, s.fig[me].body(s.t).p);
-    assert_eq!(
-        went,
-        0,
+    assert!(
+        went >= 4 * i64::from(M) - i64::from(M) / 10,
         "sideways on a bike: {} m in half a second",
         went as f64 / f64::from(M)
     );
+    // Back: at half the speed.
+    let p = s.fig[me].body(s.t).p;
+    let t = s.t;
+    s.input(me, go(2, t, 192, false, false, false));
+    s.advance(t + 500);
+    let back = dist(p, s.fig[me].body(s.t).p);
+    assert!(back * 10 < went * 6, "back {back}, sideways {went}");
 }

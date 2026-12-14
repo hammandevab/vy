@@ -442,6 +442,9 @@ pub struct Page {
     /// last frame; and when forward was last pressed (Arena 20).
     sprint: bool,
     forward_at: i64,
+    /// When the duck was last pressed: a second press soon after is a
+    /// slide (Arena 21).
+    duck_at: i64,
     /// The weapon in hand before the last change, for Q.
     last_hand: u8,
     last_frame: i64,
@@ -2782,6 +2785,13 @@ impl Page {
                 }
                 self.forward_at = now;
             }
+            act::DUCK => {
+                // Two quick presses of the duck: a slide (Arena 21).
+                if now - self.duck_at <= DOUBLE_TAP_MS {
+                    self.client.ask_slide();
+                }
+                self.duck_at = now;
+            }
             act::RELOAD => self.client.reload(now),
             act::INSPECT => self.client.inspect(now),
             act::DROP if self.client.riding() => self.client.get_off(now),
@@ -2908,6 +2918,7 @@ impl App for Page {
             jump: false,
             sprint: false,
             forward_at: i64::MIN / 2,
+            duck_at: i64::MIN / 2,
             last_hand: 2,
             last_frame: 0,
             taken_at: 0,

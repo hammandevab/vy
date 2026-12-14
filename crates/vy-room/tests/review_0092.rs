@@ -110,6 +110,7 @@ fn review_0092_the_module_and_the_rules_give_the_same_bytes_with_sprints() {
                     duck: dice.below(4) == 0,
                     jump: dice.below(5) == 0,
                     sprint: dice.below(3) != 0,
+                    slide: dice.below(4) == 0,
                 },
                 5 | 6 => Input::Shot {
                     seq: seq[who],
@@ -235,6 +236,7 @@ fn full_of_moves(sprint: bool, calls: u64) -> u64 {
                     duck: sprint && k % 2 == 1,
                     jump: k % 11 == 0,
                     sprint,
+                    slide: sprint && k % 2 == 1,
                 }
             })
             .collect();
