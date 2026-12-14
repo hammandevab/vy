@@ -33,7 +33,6 @@ fn letters(k: usize) -> Option<[[f32; 2]; 2]> {
 /// what `markings` gives a number it does not know. (Red on Kanalen and
 /// Varvet.)
 #[test]
-#[ignore = "granskning 0090, fynd 1"]
 fn review_0090_nothing_but_the_zone_letters_is_painted_on_the_maps_left() {
     let mut wrong = Vec::new();
     for (k, map) in MAPS.iter().enumerate() {
@@ -99,7 +98,6 @@ fn frames_of_case(cases: &str, name: &str) -> u32 {
 /// (Red: both cases end before the map is built, and the tree has no
 /// such text.)
 #[test]
-#[ignore = "granskning 0090, fynd 2"]
 fn review_0090_the_cases_before_a_room_run_until_the_first_map_is_built() {
     let built = frames_to_build_the_first_map();
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance");
@@ -125,12 +123,13 @@ fn review_0090_the_cases_before_a_room_run_until_the_first_map_is_built() {
 
 /// What the page builds before it asks for a room, counted: Kanalen
 /// takes 56 frames (Hamnen, the first map before the branch, took
-/// fewer: the cases waited 50). Printed. (Green.)
+/// fewer: the cases waited 50). Printed. (Green.) Since finding 1 was
+/// set right 55: Kanalen's paint, which was Hamnen's lanes, is no more.
 #[test]
 fn review_0090_the_first_map_is_built_in_56_frames() {
     let built = frames_to_build_the_first_map();
     std::println!("the first map is built in {built} frames");
-    assert_eq!(built, 56);
+    assert_eq!(built, 55);
 }
 
 /// Finding 6 (the owner's decision). The room's own menu ("Eget rum")

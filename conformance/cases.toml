@@ -3823,12 +3823,12 @@ events = [
 # skriver om det här blocket när trådformatet eller banorna ändras.
 
 [[case]]
-name = "arena-1280x800@1"                           # startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar
+name = "arena-1280x800@1"                           # startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar (Kanalen är byggd efter 56 frames: granskning 0090, fynd 2)
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 53
+frames = 63
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
   {path = "modules/arena/res/cobble.png", w = 512, h = 512},
@@ -3886,7 +3886,7 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
 ]
 fetch = [
-  {url = "http://localhost:8080/_vy/room/arena/list", hex = "0503555431060a010000020402010a0407055349535431040a010202020100000a0609044b415454030a01000001020100030003045a4f4e31020a010101010100000a080a035554320a0a010000030704020a0006"},
+  {url = "http://localhost:8080/_vy/room/arena/list", hex = "0503555431060a020000020402010a0407055349535431040a020202020100000a0609044b415454030a02000001020100030003045a4f4e31020a020101010100000a080a035554320a0a020000030704020a0006"},
 ]
 events = [
   {kind = "fetch_done", after_frames = 2},  # listan över rummen
@@ -3926,12 +3926,12 @@ resources = [
 ]
 
 [[case]]
-name = "arena-1280x800@1-nekad"                     # ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den
+name = "arena-1280x800@1-nekad"                     # ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den (sidan frågar efter ett rum när Kanalen är byggd, efter 56 frames: granskning 0090, fynd 2)
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 55
+frames = 65
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
   {path = "modules/arena/res/cobble.png", w = 512, h = 512},

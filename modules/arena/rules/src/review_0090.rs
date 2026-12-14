@@ -69,7 +69,6 @@ fn review_0090_an_old_map_number_is_each_in_turn() {
 /// new version it would show such a room without a map, as it shows a
 /// room it cannot read. (Red: the version is the one before.)
 #[test]
-#[ignore = "granskning 0090, fynd 3"]
 fn review_0090_the_list_of_rooms_says_the_new_numbers_in_a_new_version() {
     // The maps as a page of version 15 has them, in order.
     const BEFORE: [&str; 11] = [
@@ -116,8 +115,10 @@ fn review_0090_the_list_of_rooms_says_the_new_numbers_in_a_new_version() {
 /// plays, and none starts a match: the test asks nothing of the room any
 /// more. Before the branch it named the zone game's two maps in turn,
 /// and each setup started a match. (Red: the two setups are one.)
+///
+/// (Since the finding the test names one bot and two in turn, and this
+/// test does as it does.)
 #[test]
-#[ignore = "granskning 0090, fynd 4"]
 fn review_0090_the_setups_the_test_of_0064_names_in_turn_are_two() {
     let map = maps::for_game(mode::ZONES).last().unwrap();
     let setup = |bots| {
@@ -132,9 +133,9 @@ fn review_0090_the_setups_the_test_of_0064_names_in_turn_are_two() {
     };
     // As `hosted_on_the_zone_map` in crates/vy-room/tests/arena.rs.
     let hosted = setup(2);
-    assert_ne!(setup(3), setup(2), "the two setups in turn");
+    assert_ne!(setup(1), setup(2), "the two setups in turn");
     assert!(
-        setup(3) != hosted || setup(2) != hosted,
+        setup(1) != hosted || setup(2) != hosted,
         "one of them is something else than what is played"
     );
 }

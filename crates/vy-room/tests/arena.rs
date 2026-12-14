@@ -693,7 +693,8 @@ fn review_0064_a_question_full_of_restarts_does_not_close_the_room() {
 /// setup, two setups of the zone game in turn (67 fit in a question; each
 /// starts a match of the other). Until Arena 19 the zone game had two
 /// maps of its own and the setups named them in turn; since it has one,
-/// Varvet, and they name three and two bots in turn.
+/// Varvet, and they name one bot and two in turn (the room keeps two at
+/// most: granskning 0090, fynd 4).
 #[test]
 fn review_0064_a_question_full_of_setups_in_turn_does_not_close_the_room() {
     let (mut rooms, ticket, now) = hosted_on_the_zone_map();
@@ -704,7 +705,7 @@ fn review_0064_a_question_full_of_setups_in_turn_does_not_close_the_room() {
             setup: Setup {
                 mode: mode::ZONES,
                 map,
-                bots: if seq % 2 == 0 { 2 } else { 3 },
+                bots: if seq % 2 == 0 { 2 } else { 1 },
                 fill: true,
                 takeover: true,
             },

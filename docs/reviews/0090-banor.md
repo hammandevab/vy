@@ -170,3 +170,28 @@ prestandagrinden. Den dyraste utsikten genom siktet har jag inte letat upp (fynd
 Rätta fynd 1 och 2 och ta bort `#[ignore]` från deras tester; slå sedan ihop. Fynd 3 och 4 är en
 rad var och bör tas i samma vända. Fynd 5, 7, 8 och 9 kan vänta till grenen med de nya banorna.
 Fynd 6 är ägarens.
+
+## Efter granskningen
+
+Rättat av författaren i grenen. Granskarens tester för fynd 1–4 är inte längre ignorerade; testet
+för fynd 5 står kvar ignorerat i backloggen.
+
+- **Fynd 1.** Inget målas på marken efter banans nummer längre (`models::markings`): de tre banorna
+  har bara zonbokstäverna, i rödbrunt som förut. En ny banas linjer läggs till efter dess namn.
+  Bilderna `kanalen`, `kikare`, `marken`, `mvp`, `rok`, `rokkant` och `varvet` är ritade om.
+  Kanalen byggs nu på 55 frames.
+- **Fynd 2.** `nekad` kör 65 frames och startmenyn 63: rutan "Arena behöver nå sin server" syns
+  och står i trädet igen, och menyn står över Kanalen. `fjarilskniv` är också ritad om: där syns
+  nu fjärilskniven med sina blå skaft, som fallet säger; förut hann den inte byggas.
+- **Fynd 3.** Rumslistans version är 2 (`wire::INFO_VERSION`), och fallet `rumslista` säger den.
+  En sida av version 15 visar ett rum den inte kan läsa utan bana.
+- **Fynd 4.** Testet från granskning 0064 växlar mellan en och två bottar, så att varje byte
+  startar en match.
+- **Fynd 5** står kvar som ett ignorerat test.
+- **Fynd 6** (ägarens beslut, avgjort av författaren tills ägaren säger annat): "Alla i tur" står
+  kvar, för två nya banor i varje spel kommer härnäst.
+- **Fynd 7.** Vad `theme` betyder står rätt i `maps.rs`, och EXEMPEL.md säger att sex ljus och
+  golven av sand och gräs väntar på de nya banorna. De sparas till dem.
+- **Fynd 8.** EXEMPEL.md har Stadens siffror för bottarna i Sist kvar och rätt fil- och testnamn,
+  och noteringen säger arton bord.
+- **Fynd 9** väntar till grenen med de nya banorna, där den dyraste utsikten letas upp på nytt.
