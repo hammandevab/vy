@@ -1139,7 +1139,8 @@ genom ett helt spel fullt av granater
 (`review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game`).
 
 **Vad en bild får kosta.** Klienten räknar vad en bild kostar att rita, och en bild som kostar
-för mycket ritas inte färdig; två i rad stoppar sidan (SPEC-5.3.3). I 1280 × 800 kostar världen
+för mycket ritas inte färdig; efter två i rad vilar sidan en kvarts sekund och fortsätter sedan
+(SPEC-5.3.3, SPEC-11.3.10; till och med Arena 20 stoppades den). I 1280 × 800 kostar världen
 med det som alltid står på skärmen 21–66 % av det en bild får kosta (1 200 utsikter: var femte
 meter på de tre banorna, åt åtta håll), upp till 68 % med blicken höjd eller sänkt och upp till
 80 % genom kikarsiktet, där allt långt bort är fyra gånger så stort. I ett större fönster är

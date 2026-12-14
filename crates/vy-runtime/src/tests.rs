@@ -7674,3 +7674,36 @@ fn spec_i_1_1_a_1_5_page_may_not_import_shade_grade_or_relief() {
         other => panic!("a 1.5 module importing dl_shade, dl_grade and dl_relief: {other:?}"),
     }
 }
+
+/// SPEC-11.3.10, SPEC-5.3.3: after the forced `vy_suspend` the client may
+/// let the module run again (`Runtime::wake`), as a tab shown again runs:
+/// frames go on, a frame is wanted, the streak starts afresh (one breach
+/// after waking is a warning again, two in a row a suspend again), and
+/// the host's log says so. A module that is not suspended is not touched.
+#[test]
+fn spec_11_3_10_a_suspended_module_runs_again_after_waking() {
+    let slow = 3_000_000;
+    let mut rt = load(&budget_module());
+    rt.init(10, 10, 1.0).unwrap();
+    rt.wake();
+    assert!(!rt.is_suspended());
+    rt.frame_with_dt(slow).unwrap();
+    rt.frame_with_dt(slow).unwrap();
+    assert!(rt.is_suspended());
+    assert!(matches!(rt.frame_with_dt(0), Err(Error::Suspended)));
+    rt.wake();
+    assert!(!rt.is_suspended());
+    assert!(rt.wants_frame());
+    assert!(host_logs(&rt)
+        .iter()
+        .any(|l| l.contains("frames again after a rest")));
+    rt.frame_with_dt(0).unwrap();
+    rt.frame_with_dt(slow).unwrap();
+    assert!(!rt.is_suspended(), "one breach after waking: a warning");
+    rt.frame_with_dt(slow).unwrap();
+    assert!(rt.is_suspended(), "two in a row: suspended again");
+    assert_eq!(
+        module_logs(&rt),
+        ["budget", "budget", "final", "suspend", "budget", "budget", "final", "suspend"]
+    );
+}
