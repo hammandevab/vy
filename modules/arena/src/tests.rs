@@ -3162,6 +3162,7 @@ fn review_0052_a_cloud_hides_what_it_hides_whatever_other_clouds_are_near_the_ey
                 p: *p,
                 t0: room.t - 3_000,
                 until: room.t + CLOUD_MS,
+                ..Cloud::NONE
             };
         }
         t.frames(6);
@@ -3355,6 +3356,7 @@ fn the_balls_of_a_frame_cost_no_more_than_their_share() {
                 p: *at,
                 t0: room.t - 3_000,
                 until: room.t + CLOUD_MS,
+                ..Cloud::NONE
             };
         }
         // Every third time through the scope of the long rifle, where
@@ -3656,6 +3658,7 @@ fn hidden_in_thick_air() -> [f32; 4] {
             p: *p,
             t0: room.t - 3_000,
             until: room.t + CLOUD_MS,
+            ..Cloud::NONE
         };
     }
     t.frames(6);
@@ -3809,6 +3812,7 @@ fn after_the_client_s_warning_the_scene_is_drawn_sparely() {
         p: mid,
         t0: room.t - 3_000,
         until: room.t + CLOUD_MS,
+        ..Cloud::NONE
     };
     t.frames(6);
     // What a frame shows of the smoke, of an explosion eight metres

@@ -1233,6 +1233,16 @@ impl Page {
         let alive = c.alive();
         let zones = w.setup.mode == mode::ZONES;
 
+        // A war cry on the player: the edges of the view glow red while it
+        // holds (Arena 23).
+        if me.is_some_and(|f| alive && f.fx & wire::fx::TOUGH != 0) {
+            let glow = Color::rgba(0xD8, 0x2A, 0x14, 0x38);
+            let edge = 26.0;
+            f.rect(Rect::new(0.0, 0.0, ww, edge), 0.0, glow)?;
+            f.rect(Rect::new(0.0, wh - edge, ww, edge), 0.0, glow)?;
+            f.rect(Rect::new(0.0, edge, edge, wh - 2.0 * edge), 0.0, glow)?;
+            f.rect(Rect::new(ww - edge, edge, edge, wh - 2.0 * edge), 0.0, glow)?;
+        }
         // Those of the other team a scan of the player's team shows, through
         // anything: a mark over the head and how far (Arena 23).
         if let Some(mine) = me.filter(|_| !self.shop) {

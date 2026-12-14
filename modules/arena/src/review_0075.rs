@@ -681,6 +681,7 @@ fn review_0075_the_map_does_not_show_one_hidden_by_smoke() {
         p: ((eye.0 + there.0) / 2, eye.1, 16 * M / 10),
         t0: t - 2_000,
         until: t + 20_000,
+        ..Cloud::NONE
     };
     net.room.place(me, eye, 16_384);
     net.room.place(other, there, 49_152);

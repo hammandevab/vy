@@ -2175,11 +2175,12 @@ impl Three {
             }
             // A mage's fireball: a ball of fire, nothing else (Arena 23).
             if n.kind == nade::FIREBALL {
-                let mut m = Mesh::new(mul(&shift(at), &sized([0.32, 0.32, 0.32])));
+                let mut m = Mesh::new(mul(&shift(at), &sized([0.45, 0.45, 0.45])));
                 m.tint = [3.2, 1.5, 0.35];
                 m.unlit = true;
                 m.casts = false;
                 put(f, ball, &m)?;
+                self.shine(at, [3.0, 1.4, 0.4], 6.0, v.eye.at);
                 continue;
             }
             // A chemist's gas is thrown in a smoke grenade's can.
@@ -3389,7 +3390,7 @@ fn heap(mid: V3, r: f32) -> M34 {
 /// green instead (Arena 23).
 fn cloud_tint(c: &Client, k: usize, grey: V3) -> V3 {
     if c.world.clouds.get(k).is_some_and(|w| w.gas) {
-        [grey[0] * 0.62, grey[1] * 0.92, grey[0] * 0.38]
+        [grey[0] * 0.8, grey[1] * 1.0, grey[0] * 0.55]
     } else {
         grey
     }
