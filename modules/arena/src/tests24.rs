@@ -164,3 +164,95 @@ fn a_hard_fight_about_the_player_rings_its_ears_a_little() {
     let d = c.deafness(now);
     assert!(d > 0.2 && d < 0.5, "{d}");
 }
+
+/// No two faces of a map's solids are drawn in one place, the same way:
+/// two faces in one plane flicker as the view moves, as the edges of
+/// Staden's floors in its houses' outer walls did (the owner, 14
+/// December). On every map, every face along x and y of every look, as
+/// the page builds them, laid on a grid of 20 cm in its plane: no square
+/// is covered twice by faces that look the same way.
+#[test]
+fn no_two_faces_are_drawn_in_one_place() {
+    use crate::models::{self, Grid, Lay};
+    use arena_rules::maps::look;
+    use std::collections::HashMap;
+    for map in MAPS.iter() {
+        let grid = Grid::of(map.solids, map.props);
+        // (axis, sign, plane in mm) to the squares covered, by (u, v).
+        let mut planes: HashMap<(usize, i32, i32), HashMap<(i32, i32), u32>> = HashMap::new();
+        let mut doubled = 0u32;
+        let mut first = None;
+        for l in 0..look::LOOKS as u8 {
+            let w = models::look_weights(map.solids, map.props, &grid, l);
+            for part in 0..models::LOOK_PARTS as u8 {
+                let ms = models::solids_by(
+                    map.solids,
+                    map.props,
+                    &grid,
+                    &w,
+                    l,
+                    part,
+                    Lay::World { tile: 2.0 },
+                    map.hx,
+                    map.hy,
+                    crate::three::sun_of(map.theme),
+                );
+                for m in ms.iter() {
+                    for t in m.indices.chunks(3) {
+                        let n = m.normals[usize::from(t[0])];
+                        // Faces along the page's x (0) and z (the rules' y).
+                        let axis = if n[0].abs() > 0.99 {
+                            0
+                        } else if n[2].abs() > 0.99 {
+                            2
+                        } else {
+                            continue;
+                        };
+                        let sign = if n[axis] > 0.0 { 1 } else { -1 };
+                        let p: [[f32; 3]; 3] =
+                            core::array::from_fn(|c| m.positions[usize::from(t[c])]);
+                        let plane = (p[0][axis] * 1000.0).round() as i32;
+                        let other = 2 - axis;
+                        let uv = |q: &[f32; 3]| (q[other], q[1]);
+                        let (a, b, c) = (uv(&p[0]), uv(&p[1]), uv(&p[2]));
+                        let cell = 0.2f32;
+                        let lo = (a.0.min(b.0).min(c.0), a.1.min(b.1).min(c.1));
+                        let hi = (a.0.max(b.0).max(c.0), a.1.max(b.1).max(c.1));
+                        let squares = planes.entry((axis, sign, plane)).or_default();
+                        let (i0, i1) = ((lo.0 / cell).floor() as i32, (hi.0 / cell).ceil() as i32);
+                        let (j0, j1) = ((lo.1 / cell).floor() as i32, (hi.1 / cell).ceil() as i32);
+                        let side = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
+                            (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+                        };
+                        for i in i0..i1 {
+                            for j in j0..j1 {
+                                // A point of the square off its middle, on no
+                                // edge the faces are cut along.
+                                let q = ((i as f32 + 0.437) * cell, (j as f32 + 0.613) * cell);
+                                let (d0, d1, d2) = (side(a, b, q), side(b, c, q), side(c, a, q));
+                                let inside = (d0 > 0.0 && d1 > 0.0 && d2 > 0.0)
+                                    || (d0 < 0.0 && d1 < 0.0 && d2 < 0.0);
+                                if inside {
+                                    let k = squares.entry((i, j)).or_insert(0);
+                                    *k += 1;
+                                    if *k == 2 {
+                                        doubled += 1;
+                                        first.get_or_insert((axis, sign, plane, q));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let covered: usize = planes.values().map(|q| q.len()).sum();
+        std::println!("{}: {} squares covered", map.name, covered);
+        assert!(covered > 10_000, "{}: {covered}", map.name);
+        assert_eq!(
+            doubled, 0,
+            "{}: {doubled} squares twice, the first {first:?}",
+            map.name
+        );
+    }
+}

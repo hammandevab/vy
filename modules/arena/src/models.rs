@@ -441,6 +441,30 @@ fn hides_to(s: &Solid, t: &Solid) -> i32 {
     }
 }
 
+/// Of two solids with faces in one plane across `axis`, whether `t`'s is
+/// the one drawn: the larger face, and of two alike the one that comes
+/// first in an order of their boxes, so that one of the two always is.
+fn first_of_two(t: &Solid, s: &Solid, axis: usize) -> bool {
+    let face = |u: &Solid| {
+        let along = if axis == 0 { u.y1 - u.y0 } else { u.x1 - u.x0 };
+        i64::from(along) * i64::from(u.z1 - u.z0)
+    };
+    let key = |u: &Solid| {
+        (
+            face(u),
+            u.z1 - u.z0,
+            u.x0,
+            u.y0,
+            u.z0,
+            u.x1,
+            u.y1,
+            u.z1,
+            u.look,
+        )
+    };
+    key(t) > key(s)
+}
+
 /// The part `r` cut in pieces along both its sides ([`PIECE`]).
 fn in_pieces(r: Part) -> impl Iterator<Item = Part> {
     pieces(r.0, r.2)
@@ -663,6 +687,19 @@ pub fn solids_by(
                         (t.x0, t.x1)
                     };
                     cut(&mut parts, (b0, t.z0, b1, hides_to(s, t)));
+                }
+                // What has a face of its own in the same plane, the same
+                // way, and more of it, is drawn there and this is not: two
+                // faces in one place flicker, as a floor's edge in a
+                // house's outer wall did (the owner, 14 December).
+                let same = if sign > 0 { t1 == plane } else { t0 == plane };
+                if same && first_of_two(t, s, axis) {
+                    let (b0, b1) = if axis == 0 {
+                        (t.y0, t.y1)
+                    } else {
+                        (t.x0, t.x1)
+                    };
+                    cut(&mut parts, (b0, t.z0, b1, t.z1));
                 }
             }
             let tile = match lay {
