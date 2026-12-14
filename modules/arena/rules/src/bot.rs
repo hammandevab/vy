@@ -226,7 +226,7 @@ pub fn think(s: &mut State, i: usize) {
         s.fig[i].trigger = false;
         s.fig[i].mind.think_at = now + 400;
         if (me.moving || me.duck) && me.alive {
-            s.moved(i, now, (me.dir, false, false, false), false);
+            s.moved(i, now, (me.dir, false, false, false), false, false);
         }
         return;
     }
@@ -396,7 +396,7 @@ pub fn think(s: &mut State, i: usize) {
         // has no way: nothing to take afresh (granskning 0063, fynd 1).
         let f = s.fig[i];
         if (moving && turned(f.dir, dir8, 3)) || f.moving != moving || f.duck != duck {
-            s.moved(i, now, (dir8, moving, false, duck), false);
+            s.moved(i, now, (dir8, moving, false, duck), false, false);
         }
         s.fig[i].mind.stuck = 0;
         s.fig[i].mind.think_at = now + 80 + i64::from(s.below(40));
@@ -588,7 +588,7 @@ pub fn think(s: &mut State, i: usize) {
         || f.duck != hold
         || jump
     {
-        s.moved(i, now, (dir8, moving, false, hold), jump);
+        s.moved(i, now, (dir8, moving, false, hold), jump, false);
     }
     s.fig[i].mind.think_at = now + (180 + i64::from(s.below(100))).min(arrive);
     slide_past(s, i);
@@ -689,7 +689,7 @@ fn go_alone(s: &mut State, i: usize, body: Body, blind: bool) {
     // nothing is gained by setting out afresh.
     let same_way = f.moving && moving && !turned(f.dir, dir8, 1);
     if !same_way || f.walking || f.duck || jump {
-        s.moved(i, now, (dir8, moving, false, false), jump);
+        s.moved(i, now, (dir8, moving, false, false), jump, false);
     }
     // The further the nearest other is, the less often it looks about:
     // on its way it still thinks when it is where it was sent.
@@ -741,7 +741,7 @@ fn slide_past(s: &mut State, i: usize) {
     }
     let yaw = trig::yaw_of(i64::from(d.0.signum()), i64::from(d.1.signum()));
     let dir8 = (yaw.wrapping_add(128) >> 8) as u8;
-    s.moved(i, now, (dir8, true, f.walking, f.duck), false);
+    s.moved(i, now, (dir8, true, f.walking, f.duck), false, false);
     let m = &mut s.fig[i].mind;
     m.think_at = m.think_at.min(now + 120);
 }
@@ -1041,7 +1041,7 @@ fn spray(s: &mut State, i: usize, body: Body) -> bool {
     f.mind.think_at = now + 250;
     if f.moving {
         let (dir, duck) = (f.dir, f.duck);
-        s.moved(i, now, (dir, false, false, duck), false);
+        s.moved(i, now, (dir, false, false, duck), false, false);
     }
     true
 }

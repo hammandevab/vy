@@ -605,6 +605,7 @@ fn a_player_who_is_out_takes_over_a_bot_of_its_team() {
             walking: false,
             duck: false,
             jump: false,
+            sprint: false,
         },
     );
     s.advance(t + 500);

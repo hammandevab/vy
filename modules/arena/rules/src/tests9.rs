@@ -62,7 +62,13 @@ fn towards(a: P, b: P) -> u8 {
 /// or not; or stands, with `dir` None.
 fn go(s: &mut State, i: usize, dir: Option<u8>, duck: bool, jump: bool) {
     let t = s.t;
-    s.moved(i, t, (dir.unwrap_or(0), dir.is_some(), false, duck), jump);
+    s.moved(
+        i,
+        t,
+        (dir.unwrap_or(0), dir.is_some(), false, duck),
+        jump,
+        false,
+    );
 }
 
 /// How far apart two figures' middles are along the floor, the larger

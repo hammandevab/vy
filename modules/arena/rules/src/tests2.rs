@@ -1145,8 +1145,9 @@ fn what_is_new_reads_back_as_it_was_written() {
     );
     // (13 since Arena 18: weapon 11 is the launcher, and grenade kind 4
     // its round; 14 with Staden, map 10, granskning 0087, fynd 6; 15
-    // with the bikes; 16 with the three maps left, Arena 19.)
-    assert_eq!(wire::VERSION, 16);
+    // with the bikes; 16 with the three maps left, Arena 19; 17 with the
+    // sprint, Arena 20.)
+    assert_eq!(wire::VERSION, 17);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
@@ -1526,6 +1527,7 @@ fn review_0052_the_engine_and_the_definition_agree_with_zones_and_grenades() {
                     walking: dice.below(6) == 0,
                     duck: dice.below(5) == 0,
                     jump: dice.below(3) == 0,
+                    sprint: false,
                 },
                 3..=6 => Input::Shot {
                     seq,
@@ -2012,6 +2014,7 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                     walking: dice.below(2) == 0,
                     duck: dice.below(2) == 0,
                     jump: dice.below(2) == 0,
+                    sprint: false,
                 },
                 2..=5 => Input::Shot {
                     seq,

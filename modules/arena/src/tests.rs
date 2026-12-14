@@ -133,7 +133,7 @@ fn the_page_walks_the_player_as_the_room_will() {
         }
         let duck = (40..60).contains(&k);
         let jump = k == 20 || k == 70;
-        c.keys(now, (1, i32::from(k % 20 > 12)), false, duck, jump);
+        c.keys(now, (1, i32::from(k % 20 > 12)), false, duck, jump, false);
         c.place(now, 16.0);
         let b = c.my_body(c.room_now(now));
         flew |= b.air && b.z > M / 2;
@@ -143,7 +143,7 @@ fn the_page_walks_the_player_as_the_room_will() {
         }
     }
     assert!(flew && ducked, "it jumped ({flew}) and ducked ({ducked})");
-    c.keys(now, (0, 0), false, false, false);
+    c.keys(now, (0, 0), false, false, false, false);
     // Once the room has taken every move, the two agree to the unit.
     for _ in 0..4 {
         now += 40;
@@ -193,7 +193,7 @@ fn the_page_walks_the_player_into_nobody() {
     let mut nearest = i32::MAX;
     for k in 0..90 {
         now += 16;
-        c.keys(now, (1, 0), false, false, false);
+        c.keys(now, (1, 0), false, false, false, false);
         let room = c.room_now(now);
         let (mine, theirs) = (c.my_body(room).p, c.course_body(other, room).p);
         nearest = nearest.min((mine.0 - theirs.0).abs().max((mine.1 - theirs.1).abs()));
@@ -203,7 +203,7 @@ fn the_page_walks_the_player_into_nobody() {
     }
     assert!(nearest >= touch - 2, "came into the other: {nearest} apart");
     assert!(nearest < touch + M / 10, "stopped short: {nearest} apart");
-    c.keys(now, (0, 0), false, false, false);
+    c.keys(now, (0, 0), false, false, false, false);
     for _ in 0..4 {
         now += 40;
         now = net.round_trip(&mut c, now);
@@ -275,7 +275,7 @@ fn keys_move_the_way_the_player_faces() {
     let mut c = Client::new();
     let now = net.round_trip(&mut c, 10_000);
     c.yaw = 16_384.0;
-    c.keys(now, (1, 0), false, false, false);
+    c.keys(now, (1, 0), false, false, false, false);
     let mut q = [0u8; wire::MAX_ASK];
     let n = c.ask(now, &mut q);
     let mut dirs = Vec::new();
@@ -342,10 +342,10 @@ fn a_move_the_room_did_not_take_is_said_again() {
     for k in 0..40 {
         now += 1;
         c.yaw = f64::from(k) * 700.0;
-        c.keys(now, (1, 0), k % 2 == 0, false, false);
+        c.keys(now, (1, 0), k % 2 == 0, false, false, false);
     }
     now += 1;
-    c.keys(now, (0, 0), false, false, false);
+    c.keys(now, (0, 0), false, false, false, false);
     now = net.round_trip(&mut c, now);
     let me = net.slot;
     assert!(
@@ -355,7 +355,7 @@ fn a_move_the_room_did_not_take_is_said_again() {
     // The keys are still up. Within a few answers the room stands too.
     for _ in 0..12 {
         now += 50;
-        c.keys(now, (0, 0), false, false, false);
+        c.keys(now, (0, 0), false, false, false, false);
         now = net.round_trip(&mut c, now);
     }
     assert!(!net.room.fig[me].moving, "the stop was said again");
@@ -387,7 +387,7 @@ fn what_happens_is_to_be_heard() {
         frame += 1;
         let go = c.world.phase == Phase::Play;
         let jump = go && c.room_now(now) > FREEZE + 1_000 && frame % 40 == 0;
-        c.keys(now, (i32::from(go), 0), false, false, jump);
+        c.keys(now, (i32::from(go), 0), false, false, jump, false);
         c.place(now, (now - placed) as f32);
         placed = now;
         if frame % 3 == 0 {
@@ -418,13 +418,13 @@ fn what_happens_is_to_be_heard() {
     // Sneaking: the same way on, quietly.
     for _ in 0..40 {
         now += 16;
-        c.keys(now, (1, 0), true, false, false);
+        c.keys(now, (1, 0), true, false, false, false);
         c.place(now, 16.0);
     }
     c.cues.clear();
     for _ in 0..60 {
         now += 16;
-        c.keys(now, (1, 0), true, false, false);
+        c.keys(now, (1, 0), true, false, false, false);
         c.place(now, 16.0);
     }
     assert!(
@@ -469,7 +469,7 @@ fn the_page_knows_how_each_figure_moves() {
     let mut placed = now;
     for k in 0..40 {
         now += 16;
-        c.keys(now, (1, 0), false, false, false);
+        c.keys(now, (1, 0), false, false, false, false);
         c.place(now, (now - placed) as f32);
         placed = now;
         if k % 3 == 0 {
@@ -480,7 +480,7 @@ fn the_page_knows_how_each_figure_moves() {
     let speed = c.pace[me].speed();
     assert!((4.0..5.6).contains(&speed), "it runs at {speed} m/s");
     assert_ne!(c.pace[me].stride, stride);
-    c.keys(now, (0, 0), false, false, false);
+    c.keys(now, (0, 0), false, false, false, false);
     for _ in 0..40 {
         now += 16;
         c.place(now, 16.0);
@@ -492,7 +492,7 @@ fn the_page_knows_how_each_figure_moves() {
     );
     // The eye is where the rules have it, standing and ducked.
     assert!((c.eye_height(me) - 1.6).abs() < 0.01);
-    c.keys(now, (0, 0), false, true, false);
+    c.keys(now, (0, 0), false, true, false, false);
     for _ in 0..40 {
         now += 16;
         c.place(now, 16.0);
@@ -613,9 +613,9 @@ fn played(seed: u64, delay: i64, lose: u64, frames: u32) -> Played {
         let jump = dice.one_in(45) && !still;
         out.jumps += u32::from(jump && !me.air);
         if still {
-            c.keys(now, (0, 0), false, false, false);
+            c.keys(now, (0, 0), false, false, false, false);
         } else {
-            c.keys(now, (1, right), walking, duck, jump);
+            c.keys(now, (1, right), walking, duck, jump, false);
         }
         c.place(now, 16.0);
         out.ducked += u32::from(me.ducked);
@@ -1209,7 +1209,7 @@ fn quick_hands(seed: u64, tap: u32, arms: bool, frames: u32) -> Hands {
                 c.take(now, 1 + (taps / 12 % 2) as u8);
             }
         }
-        c.keys(now, (i32::from(run), 0), walking, duck, jump);
+        c.keys(now, (i32::from(run), 0), walking, duck, jump, false);
         c.place(now, 16.0);
         if flying.is_none() && now - asked >= 14 {
             asked = now;
@@ -1574,7 +1574,7 @@ fn review_0051_steps_come_with_the_feet_and_not_with_the_frames() {
         let mut mine = Vec::new();
         while now - start < 3_000 {
             now += frame_ms;
-            c.keys(now, (1, 0), false, false, false);
+            c.keys(now, (1, 0), false, false, false, false);
             c.place(now, frame_ms as f32);
             if now - asked >= 48 {
                 now = net.round_trip(&mut c, now);
@@ -1616,7 +1616,7 @@ fn review_0051_what_is_to_be_heard_is_held_to_what_a_frame_may_play() {
     // Ten seconds of a round in which nothing takes what is to be heard.
     for k in 0..600 {
         now += 16;
-        c.keys(now, (1, 0), false, false, k % 40 == 0);
+        c.keys(now, (1, 0), false, false, k % 40 == 0, false);
         c.trigger(k % 10 == 0);
         c.fire(now);
         c.place(now, 16.0);
@@ -4948,7 +4948,7 @@ fn review_0055_a_weapon_run_over_is_taken() {
         // third, for two seconds.
         for k in 0..125 {
             now += 16;
-            c.keys(now, (1, 0), false, false, false);
+            c.keys(now, (1, 0), false, false, false, false);
             c.pick_by_itself(now);
             if k % 3 == 0 {
                 now = net.round_trip(&mut c, now);
@@ -7129,7 +7129,7 @@ fn review_0063_the_page_s_own_figure_costs_no_more_the_longer_an_answer_takes() 
         now = net.round_trip(&mut c, now);
     }
     // Out of the yard with the team, and no answer after this one.
-    c.keys(now, (1, 0), false, false, false);
+    c.keys(now, (1, 0), false, false, false, false);
     now = net.round_trip(&mut c, now);
     let cost = |at: i64| {
         let room = c.room_now(at);
@@ -8327,9 +8327,10 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 /// The bytes of everything the page hands the client, once: the game's
 /// takes and the music's parts. (9 018 862 until the takes were at
 /// 48 000 a second, Arena 14, 11 648 870 before napalm's two,
-/// 12 137 330 before the grenade launcher's, Arena 18, and 12 216 324
-/// before the knife's meeting walls and bodies, Arena 19.)
-const REVIEW_0066_HELD_BYTES: usize = 12_486_402;
+/// 12 137 330 before the grenade launcher's, Arena 18, 12 216 324
+/// before the knife's meeting walls and bodies, Arena 19, and 12 486 402
+/// before the slide, the breath and the climb, Arena 20.)
+const REVIEW_0066_HELD_BYTES: usize = 13_503_522;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each
@@ -8350,8 +8351,8 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // six or seven since they are at 48 000 a second, Arena 14, and a
     // little more with the agents and the launcher, Arena 18.)
     // (And a little more since Arena 19: the knife's twelve takes, and the
-    // page begins on Kanalen.)
-    assert!((280..=500).contains(&frames), "{frames} frames");
+    // page begins on Kanalen; and since Arena 20 the sprint's fourteen.)
+    assert!((280..=530).contains(&frames), "{frames} frames");
     t.enter_a_room();
     // The menu's tune was played in the menu, and its part was silenced
     // at the door; the pause the room was in has its tune.

@@ -44,6 +44,28 @@ pub const FALL: i32 = 40;
 pub const JUMP: i32 = 300;
 /// Nothing falls faster.
 pub const FASTEST_FALL: i32 = -1_600;
+/// A jump against an edge as high as this over the feet, or lower, and
+/// higher than [`MANTLE_FROM`], climbs onto it (Arena 20): the jump
+/// begins faster, enough to bring the feet within a step of its top.
+pub const MANTLE_TOP: i32 = 190 * M / 100;
+pub const MANTLE_FROM: i32 = 100 * M / 100;
+/// How far ahead of a figure's middle, beyond its half width, an edge is
+/// looked for.
+pub const MANTLE_REACH: i32 = 30 * M / 100;
+/// The speeds upwards a climb may begin with, the slowest first: each a
+/// beat longer in the air than the one before.
+pub const MANTLE_SPEEDS: [i32; 3] = [JUMP + FALL, JUMP + 2 * FALL, JUMP + 3 * FALL];
+
+/// How high feet that leave the ground at speed `vz` upwards rise.
+pub const fn rise(vz: i32) -> i32 {
+    let mut v = vz;
+    let mut up = 0;
+    while v > 0 {
+        up += v * BEAT as i32;
+        v -= FALL;
+    }
+    up
+}
 
 /// What a shot ended in ([`Ground::struck`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,9 +328,14 @@ impl Body {
 
     /// Leave the ground upwards, if it stands on it.
     pub fn jump(&mut self) {
+        self.jump_at(JUMP);
+    }
+
+    /// Leave the ground upwards at speed `vz`, if it stands on it.
+    pub fn jump_at(&mut self, vz: i32) {
         if !self.air {
             self.air = true;
-            self.vz = JUMP;
+            self.vz = vz;
             self.beat = BEAT;
         }
     }
@@ -1195,6 +1222,38 @@ impl<'a> Ground<'a> {
             && self
                 .near_point(q)
                 .all(|w| !(w.z0 < z + h && w.z1 > z + STEP && over(q, w)))
+    }
+
+    /// The speed upwards a jump of `b` begins with when it goes the way
+    /// of the step `d`: [`JUMP`], or, against an edge between
+    /// [`MANTLE_FROM`] and [`MANTLE_TOP`] over its feet with room on top
+    /// for a figure ducking, the slowest of [`MANTLE_SPEEDS`] that brings
+    /// its feet within half a step of a step under the top, so that it
+    /// stands up on it as on a stair (Arena 20). A figure that stands
+    /// still, or is in the air, jumps as ever.
+    pub fn leap_speed(&self, b: &Body, d: P) -> i32 {
+        if b.air || d == (0, 0) {
+            return JUMP;
+        }
+        let ahead = step_towards(d, FIGURE + MANTLE_REACH);
+        let q = (b.p.0 + ahead.0, b.p.1 + ahead.1);
+        let top = self.support(q, b.z + MANTLE_TOP - STEP);
+        let high = top - b.z;
+        if !(MANTLE_FROM < high && high <= MANTLE_TOP) || !self.fits(q, top, DUCK) {
+            return JUMP;
+        }
+        let need = high - STEP + STEP / 2;
+        MANTLE_SPEEDS
+            .iter()
+            .copied()
+            .find(|&v| rise(v) >= need)
+            .unwrap_or(JUMP)
+    }
+
+    /// Jump the body `b` going the way of `d`: [`Ground::leap_speed`].
+    pub fn leap(&self, b: &mut Body, d: P) {
+        let vz = self.leap_speed(b, d);
+        b.jump_at(vz);
     }
 
     /// Where the feet of the ducked body `b` are when it stands up, if it
