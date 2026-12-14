@@ -3207,7 +3207,8 @@ impl App for Page {
             }
             // The client's warning: the frame just drawn cost more than
             // a frame may, in fuel or to rasterize, and a second in a row
-            // stops the page (SPEC-5.3.3). For a while the scene is drawn
+            // suspends the page (SPEC-5.3.3), which Vy lets rest a quarter
+            // of a second and then run again (SPEC-11.3.10). For a while the scene is drawn
             // without what it can be drawn without (`View::spare`).
             Event::Budget { .. } => {
                 self.spare_until = now + SPARE_MS;
