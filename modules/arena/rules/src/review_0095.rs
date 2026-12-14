@@ -111,27 +111,38 @@ fn apart(s: &State, i: usize, k: usize) -> i64 {
 /// be begun in is not asked again (`State::built`). So a barricade can
 /// be kept ready all round and slammed shut when the other team comes:
 /// here a minute into the round, three times [`crate::BUILD_WINDOW`].
+///
+/// Efter granskningen: nobody begins where it stands in the way, and a
+/// building that waits gives up after [`crate::BUILD_TRIES`] tries; so
+/// the one kept in the way here is somebody else, as it may be.
 #[test]
-#[ignore = "granskning 0095, fynd 1"]
 fn review_0095_a_barricade_held_back_by_its_builder_is_not_built_past_the_window() {
-    let (mut s, me) = room_of(1);
+    let (mut s, me) = room_of(2);
+    let other = (0..SLOTS)
+        .find(|&j| j != me && s.fig[j].present)
+        .expect("the second");
     let (b, _) = piece(&s, look::BARRICADE, -62);
-    // In the opening at the town end of the north bridge, the key held.
+    // In the opening at the town end of the north bridge, it begins
+    // nothing.
     s.place_on(me, at(-61, 140), QUAY, 16_384);
     let t = s.t;
     s.input(me, build(1, t, true));
+    assert_eq!(s.fig[me].build, NO_BUILD, "begun in the opening");
+    s.input(me, build(2, t, false));
+    // From the quay, with the other in the opening, it does.
+    s.place_on(other, at(-61, 140), QUAY, 16_384);
+    s.place_on(me, at(-70, 140), QUAY, 16_384);
+    let t = s.t;
+    s.input(me, build(3, t, true));
     assert_eq!(s.fig[me].build, b as u8, "begun");
     let late = s.round_t0 + FREEZE + 60_000;
     s.advance(late);
     assert_eq!(s.phase, Phase::Play);
-    assert!(!built(&s, b), "not while it stands in the opening");
-    assert_eq!(s.fig[me].build, b as u8, "still building a minute on");
-    // Half a metre back onto the quay, and the barricade stands.
-    s.input(me, go(2, late, 192, true));
-    s.advance(late + 300);
-    let t = s.t;
-    s.input(me, go(3, t, 192, false));
-    s.advance(t + 300);
+    assert!(!built(&s, b), "not while the other stands in the opening");
+    assert_eq!(s.fig[me].build, NO_BUILD, "still building a minute on");
+    // The other steps out, and the barricade is not built.
+    s.place_on(other, at(-80, 140), QUAY, 16_384);
+    s.advance(late + 600);
     assert!(
         !built(&s, b),
         "built {} s into the round, the window is {} s",
@@ -150,7 +161,6 @@ fn review_0095_a_barricade_held_back_by_its_builder_is_not_built_past_the_window
 /// out, so a person's barricade lasts until the first bot of its own
 /// team comes by.
 #[test]
-#[ignore = "granskning 0095, fynd 2"]
 fn review_0095_a_bot_leaves_its_own_team_s_barricade_standing() {
     let mut s = State::new();
     s.open(7);
@@ -218,7 +228,6 @@ fn review_0095_a_bot_leaves_its_own_team_s_barricade_standing() {
 /// past it (`settled`), so there the stop is taken 100 ms late and the
 /// player stands half a metre further on than the page showed.
 #[test]
-#[ignore = "granskning 0095, fynd 4"]
 fn review_0095_a_door_broken_far_off_does_not_hold_back_a_move_in_flight() {
     let (mut a, me) = room_of(1);
     a.place_on(me, at(-75, 100), QUAY, 32_768);
@@ -259,7 +268,6 @@ fn review_0095_a_door_broken_far_off_does_not_hold_back_a_move_in_flight() {
 /// figure). The same holds for a pellet of the shotgun, which stops in
 /// the first figure.
 #[test]
-#[ignore = "granskning 0095, fynd 7"]
 fn review_0095_a_blow_that_lands_in_a_figure_leaves_the_door_behind_it_whole() {
     let (mut s, me) = room_of(2);
     let foe = (0..SLOTS)
@@ -297,7 +305,6 @@ fn review_0095_a_blow_that_lands_in_a_figure_leaves_the_door_behind_it_whole() {
 /// are up: one who walks six metres off and back within them builds,
 /// and the page shows the bar filling all the while.
 #[test]
-#[ignore = "granskning 0095, fynd 8"]
 fn review_0095_a_builder_who_walks_off_stops_building() {
     let (mut s, me) = room_of(1);
     let (b, k) = piece(&s, look::BARRICADE, -62);

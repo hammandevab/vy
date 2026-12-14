@@ -847,7 +847,7 @@ fn a_figure_on_a_ramp_is_drawn_on_its_slope() {
     let mut x = foot - M;
     while x <= top + M {
         let b = ground.stand((x, 0), 10 * M);
-        let z = crate::client::drawn_z(map, &b);
+        let z = crate::client::drawn_z(&map.ground(), &b);
         assert!(z <= b.z, "{x}: {z} over {}", b.z);
         let slope = (i64::from(x - foot) * i64::from(5 * M / 2) / i64::from(top - foot))
             .clamp(0, i64::from(5 * M / 2)) as i32;
@@ -6044,27 +6044,27 @@ fn a_mark_lies_on_the_face_it_took() {
     // The town's wall in the south, y −62 to −60 m, 3.5 m high: its face
     // towards +y, which is +z in the page's terms.
     assert_eq!(
-        surface(town, [10.0, 2.0, -60.0]),
+        surface(&town.ground(), [10.0, 2.0, -60.0]),
         Some(([0.0, 0.0, 1.0], look::CONCRETE))
     );
     // The blue container in the yard by it, x 33 to 39 m, y −57.5 to
     // −55 m, its face towards +y.
     assert_eq!(
-        surface(town, [36.0, 2.0, -55.0]),
+        surface(&town.ground(), [36.0, 2.0, -55.0]),
         Some(([0.0, 0.0, 1.0], look::CONTAINER_BLUE))
     );
     // Its side towards +x, a centimetre off it.
     assert_eq!(
-        surface(town, [39.01, 2.0, -56.0]),
+        surface(&town.ground(), [39.01, 2.0, -56.0]),
         Some(([1.0, 0.0, 0.0], look::CONTAINER_BLUE))
     );
     // The ground, in the open: the main street.
     assert_eq!(
-        surface(town, [-20.0, 0.0, 2.0]),
+        surface(&town.ground(), [-20.0, 0.0, 2.0]),
         Some(([0.0, 1.0, 0.0], GROUND))
     );
     // In the air.
-    assert_eq!(surface(town, [-20.0, 1.5, 2.0]), None);
+    assert_eq!(surface(&town.ground(), [-20.0, 1.5, 2.0]), None);
 }
 
 /// The hole a shot leaves is flat, within a unit of its middle, and
@@ -6344,7 +6344,7 @@ fn review_0060_a_shot_that_ends_in_the_air_leaves_nothing_there() {
             );
             (yaw, end)
         })
-        .find(|(_, end)| crate::client::surface(map, review_0060_page(*end)).is_none())
+        .find(|(_, end)| crate::client::surface(&map.ground(), review_0060_page(*end)).is_none())
         .expect("air somewhere about the player");
     let at = review_0060_page(end);
     t.page.client.yaw = f64::from(yaw);
@@ -6430,7 +6430,7 @@ fn review_0060_a_hole_in_the_ground_lies_over_the_shade_and_the_paint() {
                 0.0,
                 crate::client::m(i64::from(s.y1 + M / 5)),
             ];
-            let free = surface(map, p) == Some(([0.0, 1.0, 0.0], GROUND));
+            let free = surface(&map.ground(), p) == Some(([0.0, 1.0, 0.0], GROUND));
             let inside = p[0].abs() < crate::client::m(i64::from(map.hx)) - 1.0
                 && p[2].abs() < crate::client::m(i64::from(map.hy)) - 1.0;
             let skirt = skirt_at(p[0], p[2])?;
@@ -6486,11 +6486,11 @@ fn review_0060_a_hole_at_an_edge_keeps_to_its_face() {
             let x = m(i64::from(s.x0 + s.x1) / 2);
             let (top, front) = (m(i64::from(s.z1)), m(i64::from(s.y0)));
             let at = [x, top, front];
-            let face = surface(map, at)?;
+            let face = surface(&map.ground(), at)?;
             // Its front faces -y in the rules, -z in the page's terms;
             // nothing lies on it or stands before it.
-            let alone = surface(map, [x, top + 0.03, front]).is_none()
-                && surface(map, [x, top / 2.0, front - 0.03]).is_none();
+            let alone = surface(&map.ground(), [x, top + 0.03, front]).is_none()
+                && surface(&map.ground(), [x, top / 2.0, front - 0.03]).is_none();
             (face.0 == [0.0, 0.0, -1.0] && alone && far(at) > 1.5).then_some((*s, at, face))
         })
         .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))

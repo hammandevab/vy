@@ -72,3 +72,19 @@ skrevs innan arbetet började; under den står vad som blev av den.
   och gränsen 50.
 - Fall: `barrikad`, `port` och `bygger`. Bottarnas vägar går runt dörrar och gipsväggar, så sju
   fall med bottar fick nya bilder.
+
+## Efter granskning 0095
+
+- Bottarna skjuter bara på det andra lagets barrikader, och inte när någon i det egna laget står
+  nära skottlinjen. En bott som möter sitt eget lags barrikad väljer en ny väg.
+- Bygget börjar inte där spelaren själv står i vägen, väntar högst en sekund på att någon annan
+  flyttar sig, och slutar vid första steget.
+- Varje ruta i indexen har en mask över det som går sönder i rutans lista (`index_masks`,
+  `fine_masks`), så den snabba vägen gäller där inget borta ligger nära. Med indexet med
+  barrikader hela matchen kostar det dyraste anropet 1,5 % mer, mot 13 % utan maskerna.
+- Bara figurer inom åtta meter (`NEAR_CHANGE`) från det som ändrades hålls tillbaka; de andras
+  drag når bakåt som förut.
+- Sidan ritar märken, eld, kamera och hörnkarta med sin egen mark. Trä som går sönder låter som
+  trä. Ett hugg som fastnar i en figur skadar inte dörren bakom.
+- Ägarens beslut, fattade av mig: barrikaden ritas tät upp till toppen, bygget hörs medan det
+  pågår, och granater och napalm verkar fortfarande genom väggar.

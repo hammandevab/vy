@@ -409,9 +409,23 @@ pub fn think(s: &mut State, i: usize) {
         f.trigger = false;
         f.mind.foe = NOBODY;
     }
-    // A barricade built across its way: it stands and shoots it down,
-    // its best weapon in hand (Arena 22).
-    if let Some(mid) = barricade_ahead(s, i, &body) {
+    // A barricade built across its way: one of the other team's it
+    // stands and shoots down, its best weapon in hand, when none of its
+    // own stands near the line; at one of its own team's it goes
+    // somewhere else (Arena 22, granskning 0095, fynd 2).
+    let ahead = barricade_ahead(s, i, &body);
+    if let Some((_, true)) = ahead {
+        s.fig[i].mind.stuck = s.fig[i].mind.stuck.max(6);
+    }
+    if let Some((mid, false)) = ahead {
+        if !no_mate_near(s, i, NOBODY_SLOT, eye, (mid.0 as i32, mid.1 as i32)) {
+            let dir = s.fig[i].dir;
+            if s.fig[i].moving {
+                s.moved(i, now, (dir, false, false, false), false, false);
+            }
+            s.fig[i].mind.think_at = now + 200;
+            return;
+        }
         let want = best(&s.fig[i]);
         if s.fig[i].hand != want {
             s.take(i, want);
@@ -1091,9 +1105,10 @@ pub fn hurt(s: &mut State, i: usize, by: usize) {
 }
 
 /// The middle of a barricade built across the way figure `i` goes, near
-/// before it, if there is one (Arena 22): the bots' ways go where
-/// barricades may stand, as none stands when a round begins.
-fn barricade_ahead(s: &State, i: usize, body: &Body) -> Option<V> {
+/// before it, if there is one, and whether it is on its own team's half
+/// (one its team built) (Arena 22): the bots' ways go where barricades
+/// may stand, as none stands when a round begins.
+fn barricade_ahead(s: &State, i: usize, body: &Body) -> Option<(V, bool)> {
     let f = &s.fig[i];
     let map = s.the_map();
     let ahead = crate::step_of(f.dir, 16 * M / 10);
@@ -1109,10 +1124,14 @@ fn barricade_ahead(s: &State, i: usize, body: &Body) -> Option<V> {
             body.z < w.z1 && body.z + body.height() > w.z0 && (near(at, M) || near(body.p, M / 2))
         })
         .map(|w| {
+            let half = u8::from(w.x0 + w.x1 > 0);
             (
-                i64::from((w.x0 + w.x1) / 2),
-                i64::from((w.y0 + w.y1) / 2),
-                i64::from((w.z0 + w.z1) / 2),
+                (
+                    i64::from((w.x0 + w.x1) / 2),
+                    i64::from((w.y0 + w.y1) / 2),
+                    i64::from((w.z0 + w.z1) / 2),
+                ),
+                half == s.side(f.team),
             )
         })
 }

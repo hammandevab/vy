@@ -147,7 +147,9 @@ pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
         };
     };
     match l {
-        look::CRATE | look::WOOD | look::FLOOR => ground::WOOD,
+        // The doors and barricades that break are of boards too (granskning
+        // 0095, fynd 6).
+        look::CRATE | look::WOOD | look::FLOOR | look::DOOR | look::BARRICADE => ground::WOOD,
         look::CONTAINER_BLUE | look::CONTAINER_RED | look::CONTAINER_GREEN | look::METAL => {
             ground::METAL
         }

@@ -815,25 +815,35 @@ halvt varv av vevarna.
 **Det som går sönder, och barrikaderna** (Arena 22). Kanalen och Varvet har dörrar av bräder
 (DOOR), tunna väggar av gips på reglar (PANEL) och platser för barrikader (BARRICADE): tre nya sorter
 av solid, och de enda som går sönder. Kanalen har en port där varje kulvert mynnar i sin gård, en
-gipsvägg tvärs över en gränd i stan och tre platser för barrikader på var sida: vid stadsänden av
+gipsvägg tvärs över en gränd i var stad och tre platser för barrikader på var sida: vid stadsänden av
 varje bro och av slussporten. Varvet har en dörr i båthallens tredje dörröppning och platser i de
 två andra och i tunneln in till dockan. En dörr tål 220 i skada, en gipsvägg 320 och en barrikad 260.
 Ett skott tar sin skada av det det går igenom och av det det fastnar i, kniven tre gånger så mycket,
 en spränggranat 400 inom två meter och mindre ut till sju, och napalm bränner trä: en dörr eller
 barrikad i elden är borta på fem sekunder. Rummet håller vad som är borta som en bit för varje,
-och marken, skotten och sidans förutsägelse hoppar över det. När något går sönder eller byggs
-börjar alla figurer om från där de står. Det som går sönder ritas för sig, mörkare ju mer det har
-tagit, och det hörs när trä knäcks och gips rasar.
+och marken, skotten och sidans förutsägelse hoppar över det, också sidans märken efter skott, elden
+och hörnkartan. Ett skott som fastnar i en figur skadar inget bakom den. När något går sönder eller
+byggs börjar alla figurer om från där de står, och de inom åtta meter från det kan inte få ett drag
+taget bakåt förbi det ögonblicket; de längre bort kan det, som förut (granskning 0095). Det som går
+sönder ritas för sig, mörkare ju mer det har tagit, och det hörs när trä knäcks och gips rasar.
+Dörrar och barrikader låter som trä när ett skott eller en kniv träffar dem.
 
-En barrikad byggs med E nedhållen vid en plats för en: inom en och en halv meter, på sin egen halva
-och från köptiden till 20 sekunder in i rundan; i zonspelet bara av försvararna, och inte alls där
-var och en är för sig. Efter tre sekunder står den, om ingen står där den ska stå, och det hörs
-hammarslag. Släpper man, skjuter eller går för långt bort blir den inte byggd. Under tiden visar
-sidan en mätare, och vid en plats texten "E – håll för att barrikadera". Svaret säger vad spelaren
-bygger och kan bygga, och vad som är borta och hur slitet varje är (trådens version 19). Bottarnas
-vägar går där barrikader kan stå, och en bott som har en byggd barrikad i vägen skjuter ner den.
-Dörrar och gipsväggar står i deras vägar. Medan ingen barrikad är byggd använder marken ett index
-utan barrikaderna, så ett rums anrop kostar lika mycket som förut.
+En barrikad byggs med E nedhållen vid en plats för en, stilla: inom en och en halv meter, på sin
+egen halva, inte där man själv står i vägen för den, och från köptiden till 20 sekunder in i
+rundan; i zonspelet bara av försvararna, och inte alls där var och en är för sig. Efter tre
+sekunder står den. Står någon där den ska stå väntar bygget en sekund, och sedan måste E släppas
+och hållas igen. Släpper man, tar ett steg, skjuter eller dör blir den inte byggd. Under tiden
+visar sidan en mätare, och vid en plats texten "E – håll för att barrikadera"; den som bygger hör
+hammarslag varje sekund, och när den står hörs de av alla i närheten. Barrikaden ritas som plankor
+kant i kant från marken till toppen, så inget syns igenom den som ett skott inte går igenom. Svaret
+säger vad spelaren bygger och kan bygga, och vad som är borta och hur slitet varje är (trådens
+version 19). Bottarnas vägar går där barrikader kan stå. En bott som har det andra lagets byggda
+barrikad i vägen skjuter ner den, när ingen i det egna laget står nära skottlinjen; en bott som
+möter sitt eget lags barrikad väljer en annan väg. Dörrar och gipsväggar står i deras vägar. Medan
+ingen barrikad är byggd använder marken ett index utan barrikaderna, och varje ruta i indexen vet
+vilka av det som går sönder som ligger nära den, så marken prövar bara det som är borta där något
+borta ligger nära. Ett rum där en barrikad är byggd hela matchen kostar 1,5 % mer än ett där ingen
+är det (13 % före granskning 0095).
 
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
 tunga pistolen), tunga (hagelgeväret, k-pisten, den lätta kulsprutan med hundra skott i

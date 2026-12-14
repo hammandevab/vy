@@ -89,7 +89,6 @@ impl Room {
 /// Varvet's hall, whose planks are thick enough to stop one) leaves no
 /// mark on it: the page finds no face there.
 #[test]
-#[ignore = "granskning 0095, fynd 5"]
 fn review_0095_a_shot_that_ends_on_a_built_barricade_leaves_a_mark_on_it() {
     let mut net = Room::new();
     let mut c = Client::new();
@@ -126,7 +125,6 @@ fn review_0095_a_shot_that_ends_on_a_built_barricade_leaves_a_mark_on_it() {
 /// wood and floors only (`sound::ground_of`), and the marks' chips the
 /// same (`three::struck`). Plaster is stone to them, rightly.
 #[test]
-#[ignore = "granskning 0095, fynd 6"]
 fn review_0095_a_shot_into_wood_that_breaks_sounds_of_wood() {
     use crate::sound::{ground, ground_of};
     for theme in [0, 1] {
@@ -215,4 +213,46 @@ fn review_0095_the_page_builds_with_the_room_and_walks_into_what_it_built() {
         (i64::from(page_x) - i64::from(room_x)).abs() < i64::from(M / 20),
         "page {page_x}, room {room_x}"
     );
+}
+
+/// Efter granskningen (fynd 10, ägarens beslut): the player hears its own
+/// building as it goes, a blow of the hammer each second, three in all
+/// before the room says it stands, and none after the key is let go.
+#[test]
+fn the_player_hears_its_own_building_as_it_goes() {
+    use crate::sound::cue;
+    let mut net = Room::new();
+    let mut c = Client::new();
+    let mut now = net.playing(&mut c);
+    let (b, _) = net.north_bridge();
+    let me = net.slot;
+    net.room.place_on(me, (-75 * T, 140 * T), QUAY, 16_384);
+    now = net.trip(&mut c, now + 50);
+    assert!(c.may_build());
+    c.place(now, 16.0);
+    c.cues.clear();
+    c.build(now, true);
+    let mut blows = 0;
+    while net.room.gone & 1 << b != 0 && now < 60_000 {
+        now = net.trip(&mut c, now + 50);
+        c.place(now, 50.0);
+        blows += c
+            .cues
+            .drain(..)
+            .filter(|q| q.kind == cue::HAMMER && q.at.is_none())
+            .count();
+    }
+    assert!(net.room.gone & 1 << b == 0, "built");
+    assert_eq!(blows, (BUILD_MS / 1_000) as usize, "one each second");
+    c.build(now, false);
+    for _ in 0..20 {
+        now = net.trip(&mut c, now + 50);
+        c.place(now, 50.0);
+    }
+    let after = c
+        .cues
+        .iter()
+        .filter(|q| q.kind == cue::HAMMER && q.at.is_none())
+        .count();
+    assert_eq!(after, 0, "none of its own once it stands");
 }

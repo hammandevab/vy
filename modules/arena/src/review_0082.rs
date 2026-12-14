@@ -45,7 +45,7 @@ fn review_0082_on_a_ramp_a_figure_is_seen_and_hit_where_it_is_drawn() {
                 let p = if along_x { (a, mid) } else { (mid, a) };
                 let b = ground.stand(p, s.z1 + look::RAMP_RISE);
                 assert!(ground.fits(p, b.z, STAND), "{}: {p:?}", map.name);
-                let z = drawn_z(map, &b);
+                let z = drawn_z(&map.ground(), &b);
                 assert!(z <= b.z);
                 // The eye it shoots from and the head it is hit in are
                 // where it is drawn.
@@ -61,7 +61,7 @@ fn review_0082_on_a_ramp_a_figure_is_seen_and_hit_where_it_is_drawn() {
                 }
                 // Off the ground, where the rules have it.
                 let air = Body { air: true, ..b };
-                assert_eq!(drawn_z(map, &air), b.z);
+                assert_eq!(drawn_z(&map.ground(), &air), b.z);
                 assert_eq!(shot::shown(&ground, &air), air);
                 a += M / 100;
             }
@@ -111,7 +111,7 @@ fn review_0082_beside_the_slipway_a_figure_stays_on_the_quay() {
         let b = ground.stand((x, y), quay);
         assert_eq!(b.z, quay, "{x}: the rules stand it on the quay");
         assert!(ground.fits((x, y), b.z, STAND));
-        let z = drawn_z(map, &b);
+        let z = drawn_z(&map.ground(), &b);
         lowest = lowest.min(z);
         if let Some(w) = was {
             if (z - w).abs() > jump {
