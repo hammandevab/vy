@@ -479,6 +479,9 @@ pub struct Client {
     pub yaw: f64,
     pub pitch: f64,
     aim_sent: i64,
+    /// The aim the last question said, which the room has the figure face
+    /// as it takes the moves of the next (granskning 0094, fynd 2).
+    asked_yaw: Option<u16>,
 
     /// The weapon in hand as the page has it, and the scope.
     pub hand: u8,
@@ -662,6 +665,7 @@ impl Client {
             yaw: 0.0,
             pitch: 0.0,
             aim_sent: i64::MIN / 2,
+            asked_yaw: None,
             hand: 1,
             scoped: false,
             trigger: false,
@@ -2094,7 +2098,8 @@ impl Client {
             if !(fig.present && fig.alive()) || dt <= 0.0 {
                 continue;
             }
-            let (riding, fig_yaw) = (fig.riding(), fig.yaw);
+            let (riding, fig_yaw, fig_dir, fig_moving) =
+                (fig.riding(), fig.yaw, fig.dir, fig.has(flag::MOVING));
             let p = self.drawn(i, room);
             let (at, gain) = if i == me { (None, 0.5) } else { (Some(p), 1.0) };
             let b = &bodies[i];
@@ -2114,14 +2119,20 @@ impl Client {
                 if rolls[i] {
                     self.cue(crate::sound::cue::RIDE, at, gain);
                 }
-                let faces = if i == me {
-                    self.yaw as f32
+                // Across the way it faces by the way its keys send it, at
+                // the speed it goes: a turn of the mouse going forward is
+                // no skid (granskning 0094, fynd 3).
+                let (faces, goes, moving) = if i == me {
+                    (self.yaw as f32, f32::from(self.dir) * 256.0, self.moving)
                 } else {
-                    f32::from(fig_yaw)
-                } / 65_536.0
-                    * core::f32::consts::TAU;
-                let v = self.pace[i].vel;
-                let side = (v[0] * libm::cosf(faces) - v[1] * libm::sinf(faces)).abs();
+                    (f32::from(fig_yaw), f32::from(fig_dir) * 256.0, fig_moving)
+                };
+                let off = (goes - faces) / 65_536.0 * core::f32::consts::TAU;
+                let side = if moving {
+                    libm::sinf(off).abs() * self.pace[i].speed()
+                } else {
+                    0.0
+                };
                 if side > SKID_SIDE && now - self.screech_at[i] >= SCREECH_EVERY {
                     self.screech_at[i] = now;
                     let soft =
@@ -2537,9 +2548,6 @@ impl Client {
         sprint: bool,
     ) {
         let alive = self.alive();
-        // On a bike back goes at half the speed (granskning 0088, fynd 8),
-        // as the room has it; sideways it skids at full speed (Arena 21).
-        let walking = walking || (self.riding() && forward < 0);
         let moving = (forward != 0 || right != 0) && alive;
         // A sprint is asked for with forward held, running, no scope up,
         // no bike and the trigger let go. It is asked no more once the
@@ -2581,6 +2589,19 @@ impl Client {
         };
         let a = wrap(self.yaw + rel);
         let dir = (((a + 128.0) as i64 >> 8) & 255) as u8;
+        // On a bike back goes at half the speed (granskning 0088, fynd 8)
+        // and sideways at full speed (Arena 21), as the room tells them
+        // apart: by the way the figure faces as the room has it when it
+        // takes the move, which is the aim of the question before
+        // (granskning 0094, fynd 2).
+        let walking = walking
+            || (self.riding()
+                && moving
+                && motion::within(
+                    dir.wrapping_add(128),
+                    self.judged_yaw(),
+                    motion::SPRINT_ANGLE,
+                ));
         let dir = if moving { dir } else { self.dir };
         let changed_dir = moving && dir != self.dir;
         let big = moving != self.moving
@@ -3270,11 +3291,20 @@ impl Client {
         // Before the first answer the page does not know which way its
         // figure faces, and says no aim: the room keeps the figure's.
         let aim = if self.live {
+            self.asked_yaw = Some(self.aim().0);
             self.aim()
         } else {
             (0, wire::NO_AIM)
         };
         wire::write_ask(aim, &self.queue, out)
+    }
+
+    /// The way the room has the player's figure face when it takes the
+    /// next move: the aim of the last question, which it took after that
+    /// question's moves; before any, the room's own word.
+    fn judged_yaw(&self) -> u16 {
+        self.asked_yaw
+            .unwrap_or_else(|| self.me().map_or(self.yaw as u16, |f| f.yaw))
     }
 
     /// How far a shot of the player's would stray now, in 65 536ths of a

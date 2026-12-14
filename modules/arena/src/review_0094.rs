@@ -343,7 +343,6 @@ fn review_0094_a_second_press_after_a_let_go_in_the_same_frame_slides() {
 /// speed, while the page shows it at full speed: 1.2 m apart after
 /// 0.3 s here. Without the turn the two agree.
 #[test]
-#[ignore = "granskning 0094, fynd 2"]
 fn review_0094_a_strafe_on_a_bike_in_a_quick_turn_goes_as_the_page_shows() {
     let far = |a: Body, b: Body| {
         let (dx, dy) = (f64::from(a.p.0 - b.p.0), f64::from(a.p.1 - b.p.1));
@@ -397,7 +396,6 @@ fn review_0094_a_strafe_on_a_bike_squeals_every_0_6_s() {
 /// pressed: from about 250 degrees a second. (Another rider's squeal is
 /// the same sum, with its aim as each answer brings it; not tried here.)
 #[test]
-#[ignore = "granskning 0094, fynd 3"]
 fn review_0094_a_rider_turning_forward_does_not_squeal() {
     let mut r = Room::new();
     let mut c = Client::new();
@@ -447,12 +445,25 @@ fn review_0094_a_rider_drawn_drifting_has_its_head_out_of_its_ball() {
     let r = arena_rules::shot::HEAD_R as f32 / M as f32;
     let still = len(sub(head, ball));
     assert!(still < r, "upright: {still:.2} m from the ball's middle");
-    // Sideways at full speed: `heading` a quarter turn, `much` 1.
+    // Sideways at full speed: `heading` a quarter turn, `much` 1. (As the
+    // branch drew it, about the feet; since the review about the head,
+    // `rig::bike::HEAD_UP`, and turned 0.4 radians at the most.)
     let (drift, lean) = (0.4 * core::f32::consts::FRAC_PI_2, 0.18);
     let drawn = at(&mul(&turn_y(drift), &turn_z(-lean)), head);
     let off = len(sub(drawn, ball));
     assert!(
         off > r + 0.1,
         "drifting: the head at {drawn:?}, {off:.2} m from the ball's middle"
+    );
+    let up = [0.0, crate::rig::bike::HEAD_UP, 0.0];
+    let about_head = mul(
+        &mul(&crate::math::shift(up), &mul(&turn_y(0.4), &turn_z(-lean))),
+        &crate::math::shift(crate::math::scale(up, -1.0)),
+    );
+    let drawn = at(&about_head, head);
+    let off = len(sub(drawn, ball));
+    assert!(
+        off < r,
+        "drifting about the head: {off:.2} m from the ball's middle"
     );
 }

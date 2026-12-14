@@ -2424,22 +2424,26 @@ impl Three {
         });
         let at = c.drawn(i, v.room);
         // One who rides sideways drifts: the bike turns part of the way
-        // towards where it goes and leans into it (Arena 21).
+        // towards where it goes and leans into it, most going straight
+        // across and less and less towards back (Arena 21). It turns and
+        // leans about the rider's head, so that the wheels slide out under
+        // it and the head is drawn where it is hit (granskning 0094, fynd 5
+        // and 6).
         let (drift, lean) = if alive && fig.riding() && speed > 1.0 {
             let heading = libm::atan2f(right, ahead);
-            let much = ((speed - 1.0) / 4.0).min(1.0);
-            if heading.abs() < 2.4 {
-                (
-                    0.4 * heading.clamp(-1.6, 1.6) * much,
-                    0.18 * sin(heading) * much,
-                )
-            } else {
-                (0.0, 0.0)
-            }
+            let much = ((speed - 1.0) / 4.0).min(1.0) * sin(heading);
+            (0.4 * much, 0.18 * much)
         } else {
             (0.0, 0.0)
         };
-        let base = mul(&mul(&shift(at), &turn_y(yaw + drift)), &turn_z(-lean));
+        let head = [0.0, rig::bike::HEAD_UP, 0.0];
+        let base = mul(
+            &mul(&shift(at), &turn_y(yaw)),
+            &mul(
+                &mul(&shift(head), &mul(&turn_y(drift), &turn_z(-lean))),
+                &shift(scale(head, -1.0)),
+            ),
+        );
         let flash = (v.now - pace.fired_at < 50).then_some(pace.fired_at);
         let arm = (wid, fig.blade);
         let far = away(v.eye.at, at) > FIGURE_FAR;
