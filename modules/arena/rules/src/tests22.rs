@@ -387,3 +387,42 @@ fn bots_shoot_down_barricades_across_their_way() {
     assert!(broken >= 1, "{broken} barricades shot down");
     assert!(by_time <= 3, "{by_time} of 6 rounds ran out of time");
 }
+
+/// Varvet: a door in the boat hall's third doorway, and places for
+/// barricades in its other two and in the tunnel into the dock. In the
+/// zone game only the defenders build them, by the zones on their half.
+#[test]
+fn in_the_zone_game_the_defenders_build() {
+    let mut s = State::new();
+    s.open(22);
+    let varvet = MAPS.iter().position(|m| m.name == "Varvet").unwrap() as u8;
+    let me = s
+        .join_with(
+            b"Prov",
+            Some(Setup {
+                mode: mode::ZONES,
+                map: varvet,
+                bots: 1,
+                fill: false,
+                takeover: false,
+            }),
+        )
+        .unwrap();
+    s.advance(FREEZE + 2_000);
+    let map = s.the_map();
+    let count = |l: u8| {
+        map.break_ids()
+            .filter(|&(_, k)| map.solids[k].look == l)
+            .count()
+    };
+    assert_eq!((count(look::DOOR), count(look::BARRICADE)), (2, 6));
+    // Inside the hall on the defenders' half, a metre from its doorway.
+    s.attack = 1 - s.fig[me].team;
+    assert_eq!(s.side(s.fig[me].team), 1);
+    s.place_on(me, at(345, 248), 0, 16_384);
+    let (_, k) = s.buildable(me).expect("a defender at the doorway");
+    assert_eq!(s.the_map().solids[k].look, look::BARRICADE);
+    // The same place as an attacker: nothing.
+    s.attack = s.fig[me].team;
+    assert_eq!(s.buildable(me), None);
+}

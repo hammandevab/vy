@@ -44,7 +44,8 @@
 //! to the moment, which comes that much later; with `breath:<n>` its
 //! breath is that much when it begins (Arena 20).
 //! With `built` every barricade of the map is built, and with `worn`
-//! everything that breaks is half worn down (Arena 22).
+//! everything that breaks is half worn down; with `building` the player
+//! has been building the barricade where it stands for 1.5 s (Arena 22).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -479,6 +480,14 @@ fn main() {
                 at: (p.0, p.1, out::word(how, assist, flash)),
             };
             room.hap_seq += 1;
+        }
+    }
+    // With `building` the player has been building the barricade it may
+    // build where it stands for a second and a half (Arena 22).
+    if has("building") {
+        if let Some((n, _)) = room.buildable(slot) {
+            room.fig[slot].build = n as u8;
+            room.fig[slot].build_t0 = room.t - 1_500;
         }
     }
     let mut view = [0u8; wire::MAX_VIEW];

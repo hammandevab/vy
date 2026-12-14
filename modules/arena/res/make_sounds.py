@@ -674,6 +674,55 @@ def screech(take):
     return finish(room(y, NEAR, 0.2), peak=0.6)
 
 
+def splinter(take):
+    """Wood giving way (Arena 22): a hard crack, boards splitting with a
+    ragged tearing, and the pieces knocking down after it."""
+    k = Take("splinter", take, 1.3)
+    n = k.n()
+    y = pad(thud(k, 0.18, k.u(140.0, 190.0), 0.08), n, 0.0) * 1.2
+    y += pad(highpass(k.noise(0.05), 1500.0) * decay(int(0.05 * SR), 0.03, attack=0.0), n, 0.0) * 1.0
+    tear = friction(k, 0.45, 600.0, 5500.0, rough=1.0) * decay(int(0.45 * SR), 0.35, attack=0.005)
+    y += pad(tear, n, 0.01) * 0.9
+    y += grains(n, 700, decay(n, 0.5, attack=0.002), 1200.0, 7000.0, k.rng) * 1.1
+    for _ in range(6):
+        f = k.u(150.0, 420.0)
+        knock = modes(int(0.2 * SR), [f, f * 2.4, f * 3.9], [0.12, 0.08, 0.05], [1.0, 0.5, 0.3], k.rng)
+        y += pad(knock, n, k.u(0.15, 0.9)) * k.u(0.15, 0.35)
+    return finish(room(y, VILLAGE, 0.25), peak=0.85)
+
+
+def crumble(take):
+    """A thin wall of plaster coming down (Arena 22): a dull break, then
+    grit and lumps pouring down and a cloud of dust settling."""
+    k = Take("crumble", take, 1.6)
+    n = k.n()
+    y = pad(thud(k, 0.22, k.u(90.0, 130.0), 0.12), n, 0.0) * 1.3
+    pour = bandpass(k.noise(1.4), 300.0, 4500.0) * decay(int(1.4 * SR), 1.0, attack=0.02)
+    y += pad(pour, n, 0.03) * 0.7
+    y += grains(n, 1500, decay(n, 0.8, attack=0.01), 900.0, 6000.0, k.rng) * 1.3
+    for _ in range(8):
+        y += pad(thud(k, 0.08, k.u(180.0, 320.0), 0.03), n, k.u(0.05, 1.0)) * k.u(0.2, 0.45)
+    return finish(room(y, VILLAGE, 0.25), peak=0.8)
+
+
+def hammer(take):
+    """Nails driven into planks (Arena 22): three blows of a hammer, the
+    last a little harder, each with the ring of the board."""
+    k = Take("hammer", take, 0.9)
+    n = k.n()
+    y = np.zeros(n)
+    at = 0.0
+    for b in range(3):
+        level = 1.0 if b == 2 else k.u(0.7, 0.85)
+        hit = clack(k, k.u(1500.0, 1900.0), t60=0.02, bright=1.2, seconds=0.1)
+        y += pad(hit, n, at) * level * 0.8
+        f = k.u(220.0, 300.0)
+        board = modes(int(0.25 * SR), [f, f * 2.2, f * 3.7], [0.15, 0.1, 0.06], [1.0, 0.5, 0.25], k.rng)
+        y += pad(board, n, at) * level * 0.6
+        at += k.u(0.2, 0.26)
+    return finish(room(y, NEAR, 0.2), peak=0.75)
+
+
 # --------------------------------------------------------------------------
 # Feet.
 
@@ -1178,6 +1227,10 @@ def catalogue():
     # (Arena 21).
     out.append(("ride", [lambda t=t: ride(t) for t in range(3)]))
     out.append(("screech", [lambda t=t: screech(t) for t in range(3)]))
+    # Wood and plaster that break, and a barricade nailed up (Arena 22).
+    out.append(("splinter", [lambda t=t: splinter(t) for t in range(2)]))
+    out.append(("crumble", [lambda t=t: crumble(t) for t in range(2)]))
+    out.append(("hammer", [lambda t=t: hammer(t) for t in range(2)]))
     return out
 
 

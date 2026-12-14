@@ -906,9 +906,10 @@ pub fn skirt_parts(map: &arena_rules::maps::Map) -> usize {
 }
 
 /// Whether `s` has skirts: it stands on the floor and is a third of a
-/// metre tall or more.
+/// metre tall or more, and does not break (Arena 22: what may be gone
+/// leaves no shade on the floor of the map's models).
 fn skirted(s: &Solid) -> bool {
-    s.z0 == 0 && metres(s.z1) >= 0.3
+    s.z0 == 0 && metres(s.z1) >= 0.3 && !breaks(s)
 }
 
 /// How far the shade of `s` reaches out from it.

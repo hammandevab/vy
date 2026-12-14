@@ -3408,8 +3408,14 @@ fn review_0058_the_fine_index_answers_as_the_other_far_past_the_edge_and_on_its_
     let mut dice = Review0058Dice(0x0058_0005);
     for k in 0..maps::MAPS.len() as u8 {
         let map = maps::get(k);
+        // (With the index of all the solids, which a fine index made here
+        // is too, barricades and all: what is gone is asked of every
+        // solid, Arena 22.)
         let coarse = Ground {
             fine: None,
+            index: Some(map.index),
+            indexes: None,
+            open: 0,
             ..map.ground()
         };
         let fine = Ground {

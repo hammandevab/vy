@@ -222,8 +222,14 @@ fn the_fine_index_changes_no_answer() {
     };
     for k in 0..maps::MAPS.len() as u8 {
         let map = maps::get(k);
+        // (With the index of all the solids, which a fine index made here
+        // is too, barricades and all: what is gone is asked of every
+        // solid, Arena 22.)
         let coarse = geo::Ground {
             fine: None,
+            index: Some(map.index),
+            indexes: None,
+            open: 0,
             ..map.ground()
         };
         let made = geo::fine(map.solids, map.hx, map.hy);

@@ -109,6 +109,82 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
     }
 }
 
+/// The boxes a solid that breaks is drawn as, each a cube's place, the
+/// look it is painted as and how light (Arena 22), for the box from `lo`
+/// to `hi` (the page's axes, metres): a barricade as three planks across
+/// its opening with gaps between them and two more crossed over them, a
+/// door as its leaf and a handle on either side, a wall of plaster as
+/// itself.
+fn break_parts(l: u8, lo: V3, hi: V3) -> Vec<(M34, u8, f32)> {
+    let size = sub(hi, lo);
+    let mid = scale(add(lo, hi), 0.5);
+    // Thin along the page's x (`across` 0) or z (2); along the other.
+    let (thin, along) = if size[0] <= size[2] { (0, 2) } else { (2, 0) };
+    let (w, h, d) = (size[along], size[1], size[thin]);
+    let at = |a: f32, y: f32, t: f32| -> V3 {
+        let mut p = mid;
+        p[along] += a;
+        p[1] = lo[1] + y;
+        p[thin] += t;
+        p
+    };
+    let box_of = |a: f32, y: f32, t: f32| -> V3 {
+        let mut b = [0.0; 3];
+        b[along] = a;
+        b[1] = y;
+        b[thin] = t;
+        b
+    };
+    let mut out = Vec::new();
+    match l {
+        look::BARRICADE => {
+            for k in [0.18f32, 0.5, 0.82] {
+                out.push((
+                    mul(
+                        &shift(at(0.0, h * k, 0.0)),
+                        &sized(box_of(w + 0.16, 0.22, d * 0.6)),
+                    ),
+                    look::BARRICADE,
+                    1.0 - 0.06 * k,
+                ));
+            }
+            // Crossed, nearer one face: turned about the thin axis.
+            let slant = libm::atan2f(h * 0.8, w);
+            let long = libm::sqrtf(w * w + h * h * 0.64);
+            for sign in [1.0f32, -1.0] {
+                let turn = if thin == 0 {
+                    turn_x(sign * slant)
+                } else {
+                    turn_z(sign * slant)
+                };
+                out.push((
+                    mul(
+                        &mul(&shift(at(0.0, h * 0.5, d * 0.35)), &turn),
+                        &sized(box_of(long, 0.18, d * 0.4)),
+                    ),
+                    look::BARRICADE,
+                    0.9,
+                ));
+            }
+        }
+        look::DOOR => {
+            out.push((mul(&shift(mid), &sized(size)), look::DOOR, 1.0));
+            // A handle a little in from the side, at a metre, on each face.
+            let side = (w * 0.5 - 0.18).max(0.0);
+            out.push((
+                mul(
+                    &shift(at(side, 1.0, 0.0)),
+                    &sized(box_of(0.12, 0.04, d + 0.1)),
+                ),
+                look::METAL,
+                1.0,
+            ));
+        }
+        _ => out.push((mul(&shift(mid), &sized(size)), l, 1.0)),
+    }
+    out
+}
+
 /// The light and the air of a theme.
 struct Weather {
     floor: u16,
@@ -1612,8 +1688,8 @@ impl Three {
             }
         }
 
-        // What breaks, while it stands (Arena 22): each by itself, as a
-        // box of its look, darker the more it has taken.
+        // What breaks, while it stands (Arena 22): each by itself, of
+        // boxes of its look, darker the more it has taken.
         if let Some(id) = self.cube.id() {
             for (b, k) in map.break_ids() {
                 if c.world.gone & 1 << b != 0 {
@@ -1635,13 +1711,15 @@ impl Three {
                 if !in_view(eye, mid, 0.5 * libm::sqrtf(dot(size, size))) {
                     continue;
                 }
-                let (img, _, tint, gloss) = paint(s.look);
                 let worn = 1.0 - 0.45 * f32::from(c.world.wear[b]) / 255.0;
-                let mut m = Mesh::new(mul(&shift(mid), &sized(size)));
-                m.image = Some(ResourceId(img));
-                m.tint = scale(tint, worn);
-                m.gloss = gloss;
-                put(f, id, &m)?;
+                for (matrix, look, shade) in break_parts(s.look, lo, hi) {
+                    let (img, _, tint, gloss) = paint(look);
+                    let mut m = Mesh::new(matrix);
+                    m.image = Some(ResourceId(img));
+                    m.tint = scale(tint, worn * shade);
+                    m.gloss = gloss;
+                    put(f, id, &m)?;
+                }
             }
         }
 

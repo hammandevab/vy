@@ -3982,6 +3982,10 @@ impl State {
             i64::from(b.p.1),
             i64::from(b.z) + i64::from(M),
         );
+        // In the zone game only the defenders build.
+        if self.setup.mode == mode::ZONES && f.team == self.attack {
+            return None;
+        }
         let map = self.the_map();
         let half = self.side(f.team);
         map.break_ids()

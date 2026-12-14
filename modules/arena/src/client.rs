@@ -1752,6 +1752,18 @@ impl Client {
                         self.cue(crate::sound::cue::RING, None, 0.8);
                     }
                 }
+                // What breaks breaks, and a barricade is nailed up (Arena 22).
+                hap::BROKE => {
+                    let kind = if h.c == arena_rules::maps::look::PANEL {
+                        crate::sound::cue::CRUMBLE
+                    } else {
+                        crate::sound::cue::SPLINTER
+                    };
+                    self.cue(kind, Some(at), 1.0);
+                }
+                hap::BUILT => {
+                    self.cue(crate::sound::cue::HAMMER, Some(at), 1.0);
+                }
                 hap::SETUP => {
                     self.message = Some((String::from("Värden har bytt spel: ny match"), now));
                 }
