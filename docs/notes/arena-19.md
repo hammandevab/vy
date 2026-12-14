@@ -81,8 +81,8 @@ spel kommer senare.
 - **Reglerna.** `maps::MAPS` har tre banor: Kanalen (0), Varvet (1) och Staden (2). Hamnen,
   Kvarteret, Ruinen, Bangården, Lagret, Borgen, Byn och Bruket är borta, liksom `bruket.rs` och
   bottarnas vägar på Byn och Bruket (`ways_byn.rs`, `ways_bruket.rs`). `byn.rs` behåller bara det
-  som Staden byggs med. Stadens vägar är räknade om (`ways_staden.rs`, 717 platser): ett av
-  borden fick en markering till, så att bottarna hittar dit.
+  som Staden byggs med. Stadens vägar är räknade om (`ways_staden.rs`, 717 platser i stället för
+  699): de arton borden med något på fick var sin plats, så att bottarna hittar dit.
 - **Testerna** som prövade varje bana prövar de tre; de som bara gällde en borttagen bana är
   borttagna, och de som prövade något särskilt på Byn (fönster, takhopp, trappor, ljud mot
   marken, bottarnas väg till saker) prövar samma sak på Staden. En bot som skickas till platsen

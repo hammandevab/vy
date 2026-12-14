@@ -692,8 +692,10 @@ fn phase_of(b: u8) -> Option<Phase> {
 /// (`room_info`, docs/multiplayer/README.md): its first byte
 /// [`INFO_VERSION`], then the game, the map, the phase, the round, the
 /// two teams' rounds won, and how many figures are in it, how many of
-/// them are bots and how many stand. [`INFO_BYTES`] in all.
-pub const INFO_VERSION: u8 = 1;
+/// them are bots and how many stand. [`INFO_BYTES`] in all. (2 since
+/// the maps are three and numbered anew, Arena 19: a page that reads 1
+/// would name them by its own list; granskning 0090, fynd 3.)
+pub const INFO_VERSION: u8 = 2;
 pub const INFO_BYTES: usize = 10;
 
 /// A room as [`write_info`] says it.

@@ -135,9 +135,12 @@ fn a_room_says_what_it_is_for_the_list() {
     );
     assert_eq!((info.figures, info.bots, info.standing), (2, 0, 2));
     assert_eq!(wire::read_info(&b[..9]), None);
-    let mut other = b;
-    other[0] = 2;
-    assert_eq!(wire::read_info(&other), None);
+    // (Another version, before or after: 1 until Arena 19.)
+    for v in [wire::INFO_VERSION - 1, wire::INFO_VERSION + 1] {
+        let mut other = b;
+        other[0] = v;
+        assert_eq!(wire::read_info(&other), None);
+    }
 }
 
 /// The owner (Arena 14's test build): napalm could not be bought. The

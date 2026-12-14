@@ -944,12 +944,14 @@ att nästa är för båda.
 Bottarna i spelet letar vapen: en bot med bara kniv går inte efter någon som står längre bort än sex
 meter utan till närmaste sak den vill ha. Den som står utanför ringen, eller utanför den ring som
 snart kommer, går in i den. En bot ser ingen längre bort än sjuttio meter, och den ser sig om mer
-sällan ju längre bort den närmaste står. Mellan bottar på medel tar ett spel i median 144 sekunder
-(52–219 i tjugo spel), sex av nio har ett vapen efter en halv minut, och ringen slår ut ungefär var
-fyrtionde (`rules/examples/last.rs` mäter det, `bots_play_byn_to_its_end` håller det inom vidare
-gränser). Bottarna hittar vägen genom husen, upp i tornet och upp på loftet längs vägar som räknas
-fram ur banan och följer med den (`rules/src/ways_byn.rs`, skriven av `rules/examples/ways.rs`; ett
-test prövar att filen är vad banan ger och att varje ställe går att nå från varje annat).
+sällan ju längre bort den närmaste står. Mellan bottar på medel tar ett spel på Staden i median 118
+sekunder (67–191), fyra av nio har ett vapen efter en halv minut, och ringen slår ut ungefär en av
+160 (`rules/examples/last.rs` mäter det, `bots_play_the_town_to_its_end` håller det inom vidare
+gränser). Bottarna hittar vägen genom husen, upp på höjden och upp i tornet längs vägar som räknas
+fram ur banan och följer med den (`rules/src/ways_staden.rs`, skriven av `rules/examples/ways.rs`;
+ett test prövar att filen är vad banan ger och att varje ställe går att nå från varje annat). En
+bot som skickas till vapnet på övervåningen i det västligaste huset söder om huvudgatan söderifrån
+blir stående (granskning 0090, fynd 5, ett ignorerat test).
 
 **Granaterna.** Butiken säljer en spränggranat (300), en bländgranat (200), en rökgranat (300)
 och napalm (800); man bär högst en av varje. Den tas fram med 4, 5, 6 eller 7 och kastas med vänster knapp dit
@@ -1019,10 +1021,10 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   hustak och klippor), vapnet med slipade kanter och armarna som håller
   det, mynningsflammor som ser olika ut för varje skott, tomhylsor som kastas ut, spår av skotten och
   hål där de tog, med damm, flisor och gnistor mot metall, solen som en skiva på himlen och
-  det som är målat på marken: gatornas streck och övergångsställen, och zonernas bokstäver A och
-  B på Varvet. Kanalen och Staden står i stadens dagsljus och Varvet i hamnens; sidan har sex
-  ljus (morgon, eftermiddag, middagssol, kväll, en grå dag och skymning), och kvällen, den grå
-  dagen och skymningen väntar sedan Arena 19 på nya banor. Händerna är handskar med fyra fingrar i tre leder och en tumme, granaterna har
+  det som är målat på marken: zonernas bokstäver A och B på Varvet. Varvet står i en klar
+  morgon och Kanalen och Staden i en varm eftermiddag; sidan har åtta ljus (också middagssol,
+  kväll, en grå dag, skymning, en sommardag och en höstdag), och de sex andra och deras golv av sand
+  och gräs väntar sedan Arena 19 på nya banor. Händerna är handskar med fyra fingrar i tre leder och en tumme, granaterna har
   sina former (en räfflad grön, en grå burk med hål, en högre mörk med vitt band) i handen och i
   luften, och pistolerna skiljs på färgen: pistolen har svart slide och sandfärgat grepp, den
   tunga pistolen är längre, med blank stålslide och trägrepp. På varje bana står också sådant som

@@ -152,9 +152,13 @@ pub struct Map {
     /// is to take and hold one of them ([`ZONE_R`] about each): on the
     /// second team's half, where the defenders begin.
     pub zones: [(i32, i32); 2],
-    /// The floor, sky and light the page draws: 0 harbour, 1 town, 2
-    /// ruins, each by day; 3 the harbour at evening, 4 the town on a grey
-    /// day, 5 the ruins at dusk.
+    /// The floor, sky and light the page draws, of the page's eight
+    /// (`three::weather`): 0 a clear morning (Varvet), 1 a warm afternoon
+    /// (Kanalen, Staden), 2 a high hard sun, 3 an evening, 4 a grey day,
+    /// 5 dusk, 6 a summer's day with grass, 7 autumn with yellow grass.
+    /// The maps left use 0 and 1 since Arena 19; the others, and their
+    /// floors of sand and grass, wait for new maps (granskning 0090,
+    /// fynd 7).
     pub theme: u8,
     /// The games played on it: bit [`crate::mode`] of each.
     pub games: u8,
