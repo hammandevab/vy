@@ -8364,8 +8364,9 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 /// before the knife's meeting walls and bodies, Arena 19, 12 486 402
 /// before the slide, the breath and the climb, Arena 20, and 13 503 522
 /// before a bike's rolling and squeal, Arena 21, and 13 892 562 before
-/// wood and plaster breaking and a barricade nailed up, Arena 22.)
-const REVIEW_0066_HELD_BYTES: usize = 14_551_324;
+/// wood and plaster breaking and a barricade nailed up, Arena 22, and
+/// 14 551 324 before the factions' four, Arena 23.)
+const REVIEW_0066_HELD_BYTES: usize = 15_302_458;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each
@@ -8465,7 +8466,7 @@ fn review_0066_with_the_music_off_or_not_made_a_round_ends_with_the_game_s_own_s
         };
         // The game's own sounds are made; then, with the music on, the
         // client warns every other second from here on.
-        review_0066_until(&mut t, 400, |t| t.page.bank.done());
+        review_0066_until(&mut t, 450, |t| t.page.bank.done());
         let warn = |t: &mut Table| {
             if !off && t.frames.is_multiple_of(100) {
                 t.page.event(Event::Budget {
@@ -8574,7 +8575,7 @@ fn review_0066_the_menu_s_tune_begins_at_the_first_press() {
 fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
     let mut t = Table::new();
     let held = || mock::with(|h| h.sounds.len());
-    review_0066_until(&mut t, 400, |t| t.page.bank.done());
+    review_0066_until(&mut t, 450, |t| t.page.bank.done());
     let takes = t.page.bank.takes();
     assert_eq!(held(), takes);
     // In the menu: a part every ten frames.

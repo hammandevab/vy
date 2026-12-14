@@ -1785,6 +1785,20 @@ impl Client {
                 hap::BUILT => {
                     self.cue(crate::sound::cue::HAMMER, Some(at), 1.0);
                 }
+                // A faction's ability used (Arena 23): heard where it was,
+                // the player's own in its ears.
+                hap::ABILITY => {
+                    use arena_rules::faction;
+                    let kind = match h.b {
+                        faction::INFILTRATORS => crate::sound::cue::SHADOW,
+                        faction::BARBARIANS => crate::sound::cue::CRY,
+                        faction::MAGES => crate::sound::cue::WHOOSH,
+                        faction::CYBORGS => crate::sound::cue::SCAN,
+                        _ => crate::sound::cue::THROW,
+                    };
+                    let place = (h.a != self.you).then_some(at);
+                    self.cue(kind, place, 1.0);
+                }
                 hap::SETUP => {
                     self.message = Some((String::from("Värden har bytt spel: ny match"), now));
                 }
