@@ -524,6 +524,48 @@ def knife(take):
     return finish(room(y, NEAR, 0.15), peak=0.8)
 
 
+def blade(what, take):
+    """The knife meeting something (Arena 19): a wall or the floor of each
+    stuff, or a body. Steel on stone ticks and scrapes, on metal it clangs
+    and rings, on wood it bites in with a knock, on grass and sand it
+    thumps soft; on a body it is a dull, wet blow and cloth tearing, with
+    nothing of the blade's ring."""
+    k = Take("blade/" + what, take, 0.45)
+    n = k.n()
+    y = np.zeros(n)
+    tick = highpass(k.noise(0.012), 3000.0) * decay(int(0.012 * SR), 0.004, attack=0.0)
+    ring = modes(int(0.3 * SR), [k.u(3700.0, 4100.0), k.u(5400.0, 5800.0), k.u(7100.0, 7500.0)],
+                 [0.14, 0.11, 0.08], [1.0, 0.6, 0.4], k.rng)
+    if what == "hard":
+        y += pad(tick, n, 0.0) * 1.4
+        y += pad(friction(k, 0.11, 1800.0, 8000.0, rough=0.8), n, 0.004) * 0.9
+        y += grains(n, 700, decay(n, 0.12, attack=0.004), 1500.0, 7000.0, k.rng) * 1.1
+        y += pad(ring, n, 0.0) * 0.25
+    elif what == "metal":
+        f = k.u(1250.0, 1550.0)
+        clang = modes(int(0.45 * SR), [f, f * 1.48, f * 2.21, f * 3.05, f * 4.3],
+                      [0.38, 0.3, 0.24, 0.18, 0.12], [1.0, 0.7, 0.5, 0.35, 0.2], k.rng)
+        y += pad(clang, n, 0.0) * 0.55
+        y += pad(tick, n, 0.0) * 1.2
+        y += pad(ring, n, 0.0) * 0.45
+    elif what == "wood":
+        f = k.u(240.0, 300.0)
+        knock = modes(int(0.16 * SR), [f, f * 2.1, f * 3.4], [0.06, 0.04, 0.03], [1.0, 0.5, 0.3], k.rng)
+        y += pad(knock, n, 0.0) * 0.9
+        y += pad(lowpass(tick, 5000.0), n, 0.0) * 1.0
+        y += pad(friction(k, 0.05, 900.0, 4000.0, rough=0.6), n, 0.01) * 0.4
+        y += pad(ring, n, 0.0) * 0.1
+    elif what in ("grass", "sand"):
+        y += pad(thud(k, 0.12, 420.0, 0.035), n, 0.0) * 0.8
+        y += grains(n, 1800, decay(n, 0.09, attack=0.003), 1500.0, 6500.0, k.rng) * (2.0 if what == "sand" else 1.2)
+    else:  # flesh
+        y += pad(thud(k, 0.14, k.u(260.0, 320.0), 0.05, attack=0.002), n, 0.0) * 1.0
+        wet = bandpass(k.noise(0.09), 250.0, 1400.0) * decay(int(0.09 * SR), 0.04, attack=0.003)
+        y += pad(wet, n, 0.006) * 0.7
+        y += pad(friction(k, 0.08, 700.0, 3200.0, rough=0.9), n, 0.01) * 0.5
+    return finish(room(y, NEAR, 0.2), peak=0.8, gate=-50.0)
+
+
 # --------------------------------------------------------------------------
 # Feet.
 
@@ -1014,6 +1056,10 @@ def catalogue():
     for c in CUES:
         takes = 2 if c in ("hurt", "boom", "out", "burn") else 1
         out.append((c, [lambda c=c, t=t: cue_sound(c, t) for t in range(takes)]))
+    # The knife meeting a wall or the floor of each stuff, and a body
+    # (Arena 19).
+    for s in SURFACES + ["flesh"]:
+        out.append(("blade/" + s, [lambda s=s, t=t: blade(s, t) for t in range(2)]))
     return out
 
 

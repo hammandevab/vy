@@ -3329,11 +3329,11 @@ pub(crate) enum Trick {
     Sides,
     /// The same of a knife, held up as a knife is for its other tricks.
     Show,
-    /// Tossed round its length in the fingers and caught, twice.
-    Spin,
-    /// Thrown up turning end over end, and caught.
-    Toss,
-    /// Flicked over with the wrist, and back.
+    /// Rolled over with the forearm to the back of the blade and back,
+    /// twice, the knife fast in the fist.
+    Roll,
+    /// Flicked down with the wrist to the point before the eye, and
+    /// back, the knife fast in the fist.
     Flick,
     /// Spun round a finger in its ring, this many times; backwards for
     /// fewer than none.
@@ -3348,25 +3348,28 @@ pub(crate) fn trick(wid: u8, make: u8, k: u8) -> Trick {
     if hold(wid) != Hold::Blade {
         return Trick::Sides;
     }
+    // No knife leaves the hand: none is thrown up or turned in the
+    // fingers (the owner, Arena 19). The curved knife hangs on a finger
+    // in its ring, and the butterfly knife's handles stay in the fist.
     let ways: &[Trick] = match make {
-        1 => &[Trick::Flick, Trick::Spin],
-        2 => &[Trick::Show, Trick::Spin],
+        1 => &[Trick::Flick, Trick::Roll],
+        2 => &[Trick::Show, Trick::Roll],
         3 => &[Trick::Ring(2), Trick::Ring(-3), Trick::Flick],
-        4 => &[Trick::Toss, Trick::Spin],
-        5 => &[Trick::Show, Trick::Toss],
-        6 => &[Trick::Show, Trick::Flick],
-        7 => &[Trick::Flip(1), Trick::Flip(3), Trick::Toss],
-        _ => &[Trick::Spin, Trick::Toss],
+        4 => &[Trick::Roll, Trick::Flick],
+        5 => &[Trick::Show, Trick::Flick],
+        6 => &[Trick::Show, Trick::Roll],
+        7 => &[Trick::Flip(1), Trick::Flip(3), Trick::Show],
+        _ => &[Trick::Roll, Trick::Show],
     };
     ways[usize::from(k) % ways.len()]
 }
 
 /// A weapon looked over: where the hand is, as a move of the weapon's
 /// frame, and where a knife is in the hand, as a move in the knife's own
-/// frame (`blade_in_hand`), which the hand does not follow: a knife that
-/// spins, is tossed or is flicked over leaves the fist closed where it
-/// was. `fold` is how far the butterfly knife's blade has turned from
-/// open.
+/// frame (`blade_in_hand`), which the hand does not follow: only the
+/// curved knife's ring trick moves it there (round a finger) and the
+/// butterfly knife's flip (its handles a little out along the fist).
+/// `fold` is how far the butterfly knife's blade has turned from open.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Looked {
     pub hand: M34,
@@ -3411,11 +3414,6 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> Looked {
         in_hand: Mesh::IDENTITY,
         fold: 0.0,
     };
-    let in_hand = |in_hand: M34| Looked {
-        hand: lifted,
-        in_hand,
-        fold: 0.0,
-    };
     match trick {
         Trick::Sides => {
             let side = side();
@@ -3432,22 +3430,17 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> Looked {
                 &mul(&turn_y(0.9 * side), &turn_z(0.25 * side)),
             ))
         }
-        // Rolled round its length in the fingers, twice.
-        Trick::Spin => {
-            let spin = span(0.1, 0.42) + span(0.5, 0.82);
-            in_hand(turn_z(spin * TAU))
+        // The forearm rolls the fist over to the back of the blade and
+        // back, twice.
+        Trick::Roll => {
+            let roll = (span(0.1, 0.25) - span(0.3, 0.45) + span(0.5, 0.65) - span(0.7, 0.85)) * up;
+            hand(mul(&lifted, &turn_z(-ROLL * roll)))
         }
-        // Out of the hand from a fifth of the way to seven tenths, up
-        // along the blade and over end over end once, and caught.
-        Trick::Toss => {
-            let s = ((t - 0.2) / 0.5).clamp(0.0, 1.0);
-            let high = 0.28 * sin(core::f32::consts::PI * s);
-            in_hand(mul(&shift([0.0, 0.0, high]), &turn_x(ease(s) * TAU)))
-        }
-        // Turned over in the fist to the blade down, and back.
+        // The wrist tips the point down before the eye, holds it, and
+        // brings it up again.
         Trick::Flick => {
-            let over = span(0.15, 0.32) - span(0.55, 0.72);
-            in_hand(turn_x(1.9 * over))
+            let over = (span(0.15, 0.32) - span(0.55, 0.72)) * up;
+            hand(mul(&lifted, &turn_x(FLICK * over)))
         }
         Trick::Ring(n) => {
             // Let down in the fist to the ring at the handle's end, a
@@ -3483,6 +3476,11 @@ pub(crate) fn inspected(trick: Trick, t: f32, chained: bool) -> Looked {
         }
     }
 }
+
+/// How far a knife is rolled over (`Trick::Roll`) and flicked down
+/// (`Trick::Flick`), in radians.
+const ROLL: f32 = 1.2;
+const FLICK: f32 = 0.6;
 
 /// How far the butterfly knife's handles go out of the fist while it is
 /// flipped, in metres.

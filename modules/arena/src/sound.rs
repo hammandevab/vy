@@ -99,7 +99,12 @@ pub mod cue {
     /// and out, played again and again while it burns (Arena 14).
     pub const IGNITE: usize = HIT + 17;
     pub const BURN: usize = HIT + 18;
-    pub const COUNT: usize = HIT + 19;
+    /// The knife meeting a wall or the floor, by what it is
+    /// ([`super::ground`]), and meeting a body (Arena 19): the swish is
+    /// the knife's [`SHOT`].
+    pub const BLADE: usize = HIT + 19;
+    pub const FLESH: usize = BLADE + super::ground::COUNT;
+    pub const COUNT: usize = FLESH + 1;
 }
 
 /// What a foot comes down on, or a shot ends in.
@@ -238,6 +243,8 @@ pub fn reach(k: usize) -> (f32, f32) {
         HISS => (600.0, 10.0),
         IGNITE => (1_000.0, 25.0),
         BURN => (650.0, 10.0),
+        BLADE..FLESH => (650.0, 6.0),
+        FLESH => (700.0, 7.0),
         _ => (700.0, 1.0),
     }
 }

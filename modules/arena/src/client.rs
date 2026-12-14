@@ -76,6 +76,8 @@ const LEAST_FORCE: i64 = 80;
 /// How long the knife's quick slash and its heavy blow are seen to
 /// swing.
 pub const SLASH_MS: i64 = 260;
+/// How long into a swing the knife is heard meeting what it reaches.
+const BLADE_MEETS_MS: i64 = 90;
 pub const BLOW_MS: i64 = 520;
 /// How long a look over the weapon in hand takes.
 pub const INSPECT_MS: i64 = 2_600;
@@ -1312,13 +1314,20 @@ impl Client {
     /// ended in. One that ended in the air, at the end of its reach, is
     /// not heard.
     fn impact(&mut self, end: (i64, i64, i64), at: [f32; 3]) {
+        if let Some(g) = self.met(end) {
+            self.cue(crate::sound::cue::IMPACT + g, Some(at), 0.7);
+        }
+    }
+
+    /// What a shot or the knife that ended at `end` met, to the ear
+    /// ([`crate::sound::ground`]): none when it ended in the air.
+    fn met(&self, end: (i64, i64, i64)) -> Option<usize> {
         let solid = match self.ground().struck(end) {
-            Struck::Air => return,
+            Struck::Air => return None,
             Struck::Floor => None,
             Struck::Solid(l) => Some(l),
         };
-        let g = self.ground_of(solid);
-        self.cue(crate::sound::cue::IMPACT + g, Some(at), 0.7);
+        Some(self.ground_of(solid))
     }
 
     /// What `solid` (or the map's floor, `None`) is to a foot or a shot
@@ -1439,8 +1448,16 @@ impl Client {
                         let wid = wid.min(weapons::WEAPONS.len() as u8 - 1);
                         self.cue(crate::sound::cue::SHOT + usize::from(wid), Some(from), 1.0);
                         self.tail_after(usize::from(h.a), wid, Some(from), now);
-                        if h.b == NOBODY {
-                            let end = (i64::from(h.at.0), i64::from(h.at.1), i64::from(h.at.2));
+                        let end = (i64::from(h.at.0), i64::from(h.at.1), i64::from(h.at.2));
+                        if wid == weapons::KNIFE {
+                            // Another's knife: on a body, or on what it
+                            // reached, or the swish alone (Arena 19).
+                            if h.b != NOBODY {
+                                self.cue(crate::sound::cue::FLESH, Some(at), 1.0);
+                            } else if let Some(g) = self.met(end) {
+                                self.cue(crate::sound::cue::BLADE + g, Some(at), 0.9);
+                            }
+                        } else if h.b == NOBODY {
                             self.impact(end, at);
                         }
                         // (Not one that hit the player: it is felt, not
@@ -1449,6 +1466,10 @@ impl Client {
                             self.whiz(from, at, room);
                         }
                         self.plan_cycle(usize::from(h.a), wid, now, 0.8);
+                    }
+                    // The player's own knife on a body, as the room says.
+                    if h.a == self.you && wid == weapons::KNIFE && h.b != NOBODY {
+                        self.cue(crate::sound::cue::FLESH, Some(at), 1.0);
                     }
                     if !flies {
                         self.mark(at, h.b != NOBODY, wid == weapons::KNIFE, now);
@@ -2484,6 +2505,15 @@ impl Client {
             .at(eye, d);
         let to = [m(end.0), m(end.2), m(end.1)];
         let from = self.muzzle(room);
+        // The knife is heard meeting what it reaches, a moment into the
+        // swing: the swish alone when it meets nothing (Arena 19). Whom
+        // it meets the room says (`hap::SHOT`).
+        if wid == weapons::KNIFE {
+            if let Some(g) = self.met(end) {
+                let me = usize::from(self.you).min(SLOTS - 1);
+                self.plan(me, now + BLADE_MEETS_MS, crate::sound::cue::BLADE + g, 0.9);
+            }
+        }
         // (A launcher's round flies, and is drawn as it does.)
         if w.magazine > 0 && wid != weapons::LAUNCHER {
             self.tracers.push(Tracer {
