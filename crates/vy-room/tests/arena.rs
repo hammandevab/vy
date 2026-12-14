@@ -872,3 +872,165 @@ fn the_list_tells_what_each_arena_room_plays() {
     assert_eq!((info.mode, info.map), (mode::LAST, setup.map));
     assert_eq!((info.figures, info.bots), (10, 9));
 }
+
+/// Granskning 0088 (PR #43, cyklar). Four players on Staden, with no
+/// bots, each going to the nearest bike it sees, getting on it by its
+/// id, riding about, now and then getting off (by the key, or by taking
+/// the knife in hand) and on again, and pulling the trigger on the way;
+/// through the server and the built module, and the same calls on the
+/// rules here: every answer is the same bytes, and several of them rode.
+#[test]
+fn review_0088_the_module_and_the_rules_give_the_same_bytes_with_riders_on_staden() {
+    let setup = Setup {
+        mode: mode::LAST,
+        map: last_map("Staden"),
+        bots: 1,
+        fill: false,
+        takeover: false,
+    };
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let mut twin = counting();
+    let mut seed = [0u8; 8];
+    twin(&mut seed);
+    let mut home = State::new();
+    home.open(u64::from_le_bytes(seed));
+    let opened = 3_600_000u64;
+    let names: [&[u8]; 4] = [b"Ada", b"Bo", b"Cy", b"Di"];
+    let mut slots = Vec::new();
+    let mut tickets: Vec<Vec<u8>> = Vec::new();
+    for (k, name) in names.into_iter().enumerate() {
+        let now = opened + 400 * k as u64;
+        let answer = rooms
+            .join(now, "arena", &join_with(b"CYKEL", setup, false, name))
+            .unwrap();
+        home.advance((now - opened) as i64);
+        let slot = home.join_with(name, Some(setup)).unwrap();
+        assert_eq!(answer[TICKET], slot as u8);
+        slots.push(slot);
+        tickets.push(answer[..TICKET].to_vec());
+    }
+    let n = slots.len();
+    let mut worlds: Vec<Option<wire::World>> = vec![None; n];
+    let mut dice = Dice(88);
+    let mut seq = vec![0u16; n];
+    // Where each was a while ago, and when; and a way of its own to go
+    // until then, when it was stuck.
+    let mut was: Vec<((i32, i32), i64)> = vec![((0, 0), 0); n];
+    let mut astray: Vec<(u8, i64)> = vec![(0, 0); n];
+    let mut rode = [false; arena_rules::SLOTS];
+    let (mut riding_answers, mut got_on) = (0u32, 0u32);
+    let mut now = opened + 400 * n as u64;
+    while now < opened + 300_000 {
+        now += 5 + dice.below(30);
+        let who = dice.below(n as u64) as usize;
+        let room_now = (now - opened) as i64;
+        let mut inputs: Vec<Input> = Vec::new();
+        let next = |seq: &mut Vec<u16>| {
+            seq[who] = seq[who].wrapping_add(1);
+            seq[who]
+        };
+        if let Some(w) = &worlds[who] {
+            let me = &w.fig[slots[who]];
+            let p = me.course.b.p;
+            if me.alive() {
+                if room_now - was[who].1 > 1_500 {
+                    let (dx, dy) = (
+                        i64::from(p.0 - was[who].0 .0),
+                        i64::from(p.1 - was[who].0 .1),
+                    );
+                    if dx * dx + dy * dy < i64::from(arena_rules::geo::M / 2).pow(2) {
+                        astray[who] = (dice.below(256) as u8, room_now + 1_200);
+                    }
+                    was[who] = (p, room_now);
+                }
+                let near = w.drops[..w.n_drops]
+                    .iter()
+                    .filter(|d| d.weapon == arena_rules::weapons::gear::BIKE)
+                    .min_by_key(|d| {
+                        let (dx, dy) = (i64::from(d.p.0 - p.0), i64::from(d.p.1 - p.1));
+                        dx * dx + dy * dy
+                    });
+                let mut dir = dice.below(256) as u8;
+                if me.riding() {
+                    match dice.below(60) {
+                        0 => inputs.push(Input::Drop {
+                            seq: next(&mut seq),
+                        }),
+                        1 => inputs.push(Input::Hand {
+                            seq: next(&mut seq),
+                            slot: 2,
+                        }),
+                        2..=4 => inputs.push(Input::Shot {
+                            seq: next(&mut seq),
+                            t: room_now - dice.below(200) as i64,
+                            yaw: dice.below(65_536) as u16,
+                            pitch: 0,
+                            force: 0,
+                        }),
+                        _ => {}
+                    }
+                } else if let Some(d) = near {
+                    if arena_rules::drops::within(p, me.course.b.z, d) {
+                        inputs.push(Input::Pick {
+                            seq: next(&mut seq),
+                            id: d.id,
+                        });
+                        got_on += 1;
+                    }
+                    let yaw =
+                        arena_rules::trig::yaw_of(i64::from(d.p.0 - p.0), i64::from(d.p.1 - p.1));
+                    dir = ((u32::from(yaw) + 128) >> 8) as u8;
+                }
+                if astray[who].1 > room_now {
+                    dir = astray[who].0;
+                }
+                inputs.push(Input::Move {
+                    seq: next(&mut seq),
+                    t: room_now - dice.below(100) as i64,
+                    dir,
+                    moving: true,
+                    walking: dice.below(8) == 0,
+                    duck: dice.below(8) == 0,
+                    jump: dice.below(10) == 0,
+                });
+            }
+        }
+        let aim = (dice.below(65_536) as u16, 0);
+        let mut ask = [0u8; wire::MAX_ASK];
+        let len = wire::write_ask(aim, &inputs, &mut ask);
+        let body = [&tickets[who][..], &ask[..len]].concat();
+        let answer = rooms.sync(now, "arena", &body).unwrap();
+
+        home.advance(room_now);
+        for input in &inputs {
+            home.input(slots[who], *input);
+        }
+        home.input(
+            slots[who],
+            Input::Aim {
+                yaw: aim.0,
+                pitch: aim.1,
+            },
+        );
+        let mut expected = [0u8; wire::MAX_VIEW];
+        let m = wire::write_view(&home, slots[who] as u8, &mut expected);
+        assert_eq!(answer, &expected[..m], "at {now} for {who}");
+        let world = wire::read_view(&answer).unwrap();
+        for (j, f) in world.fig.iter().enumerate() {
+            if f.present && f.riding() {
+                rode[j] = true;
+                riding_answers += 1;
+            }
+        }
+        worlds[who] = Some(world);
+    }
+    let riders = rode.iter().filter(|r| **r).count();
+    let census = rooms.census();
+    println!(
+        "{riders} rode, in {riding_answers} figures of answers; {got_on} asks to get on; the dearest call {} fuel",
+        census.peak_fuel
+    );
+    assert_eq!(census.broken, 0);
+    assert!(riders >= 2 && riding_answers >= 1_000, "{riders} rode");
+}
