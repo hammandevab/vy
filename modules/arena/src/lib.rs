@@ -1107,7 +1107,7 @@ impl Page {
         );
         let most = 2.6f32;
         let reach = (most * m) as i64;
-        let free = arena_rules::shot::ray_ground(&c.map().ground(), o, d, reach)
+        let free = arena_rules::shot::ray_ground(&c.ground(), o, d, reach)
             .map_or(most, |t| t.units() as f32 / m);
         let far = (free - 0.35).clamp(0.2, most);
         let one = arena_rules::trig::ONE as f32;
@@ -2026,7 +2026,13 @@ impl Page {
         f.clip_push(mapr, 0.0)?;
         use arena_rules::maps::look;
         let m = arena_rules::geo::M;
-        for s in map.solids {
+        // What is gone is not drawn: a door broken, a barricade not built
+        // (granskning 0095, fynd 5).
+        let ground = c.ground();
+        for (k, s) in map.solids.iter().enumerate() {
+            if !ground.present(k) {
+                continue;
+            }
             let col = match s.look {
                 look::PAVING if s.z1 < m / 4 => Color::rgb(0x9C, 0x96, 0x88),
                 // What is walked on higher up, a ramp to it, and a deck

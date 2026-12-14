@@ -130,8 +130,8 @@ pub struct Mark {
 /// How high a figure that stands as `b` is drawn: as the rules see it
 /// and hit it ([`shot::shown`]), on the slope of a ramp where it stands
 /// on one of the ramp's steps; the eye goes with it.
-pub fn drawn_z(map: &maps::Map, b: &Body) -> i32 {
-    shot::shown(&map.ground(), b).z
+pub fn drawn_z(ground: &Ground, b: &Body) -> i32 {
+    shot::shown(ground, b).z
 }
 
 /// What a mark on the ground is on.
@@ -140,17 +140,19 @@ pub const GROUND: u8 = 255;
 /// or a knife's blow. Nothing is drawn for it.
 pub const NOWHERE: u8 = 254;
 
-/// The face of what stands at `at` (metres, y up) that the point lies on
-/// or nearest within two centimetres, and what that is: the way it
-/// faces and its look; the ground when the point is at it and nothing is
-/// nearer, and `None` when nothing is that near.
-pub fn surface(map: &maps::Map, at: [f32; 3]) -> Option<([f32; 3], u8)> {
+/// The face of what stands at `at` (metres, y up) on `ground` that the
+/// point lies on or nearest within two centimetres, and what that is: the
+/// way it faces and its look; the ground when the point is at it and
+/// nothing is nearer, and `None` when nothing is that near. The page asks
+/// its own ground, without what is gone ([`Client::ground`], granskning
+/// 0095, fynd 5).
+pub fn surface(ground: &Ground, at: [f32; 3]) -> Option<([f32; 3], u8)> {
     let u = |v: f32| (v * M as f32) as i32;
     let (px, py, pz) = (u(at[0]), u(at[2]), u(at[1]));
     let near = M / 50;
     let mut best: Option<(i32, [f32; 3], u8)> =
         (pz.abs() <= near).then_some((pz.abs(), [0.0, 1.0, 0.0], GROUND));
-    for s in map.ground().near((px, py)) {
+    for s in ground.near((px, py)) {
         if px < s.x0 - near || px > s.x1 + near || py < s.y0 - near || py > s.y1 + near {
             continue;
         }
@@ -180,14 +182,14 @@ pub fn surface(map: &maps::Map, at: [f32; 3]) -> Option<([f32; 3], u8)> {
 /// the edges of the face of what stands there, so that none of it hangs
 /// out past them, and narrower on a face too small for it. Where no
 /// such face is found (the ground), as it is.
-pub fn on_face(map: &maps::Map, at: [f32; 3], n: [f32; 3], r: f32) -> ([f32; 3], f32) {
+pub fn on_face(ground: &Ground, at: [f32; 3], n: [f32; 3], r: f32) -> ([f32; 3], f32) {
     let Some(axis) = (0..3).find(|&i| n[i] != 0.0) else {
         return (at, r);
     };
     let u = |v: f32| (v * M as f32) as i32;
     let near = 0.02;
     let mut best: Option<([[f32; 2]; 3], f32)> = None;
-    for s in map.ground().near((u(at[0]), u(at[2]))) {
+    for s in ground.near((u(at[0]), u(at[2]))) {
         let m = |v: i32| v as f32 / M as f32;
         // The solid from corner to corner in the page's terms.
         let b = [[m(s.x0), m(s.x1)], [m(s.z0), m(s.z1)], [m(s.y0), m(s.y1)]];
@@ -474,6 +476,9 @@ pub struct Client {
     /// the player's own breath running out was heard (Arena 20).
     slid_at: [i64; SLOTS],
     gasped: bool,
+    /// The player's own barricade and the blow of the hammer last heard
+    /// at it while building, by the second (granskning 0095, fynd 10).
+    hammered: Option<(u8, i64)>,
     was_air: [bool; SLOTS],
     pub pace: [Pace; SLOTS],
 
@@ -664,6 +669,7 @@ impl Client {
             screech_at: [i64::MIN / 2; SLOTS],
             slid_at: [i64::MAX; SLOTS],
             gasped: false,
+            hammered: None,
             was_air: [false; SLOTS],
             pace: [Pace::REST; SLOTS],
             yaw: 0.0,
@@ -759,7 +765,7 @@ impl Client {
         maps::get(self.world.map)
     }
 
-    fn ground(&self) -> Ground<'static> {
+    pub fn ground(&self) -> Ground<'static> {
         self.map().ground().without(self.world.gone)
     }
 
@@ -1976,7 +1982,7 @@ impl Client {
         // A shot that ends where the page finds no face ended in the air
         // (the knife's reach, the shotgun's, the edge of a yard), and a
         // knife leaves no hole: nothing is drawn there.
-        let (n, on) = match surface(self.map(), at) {
+        let (n, on) = match surface(&self.ground(), at) {
             Some(face) if !knife => face,
             _ => ([0.0, 1.0, 0.0], NOWHERE),
         };
@@ -2008,9 +2014,9 @@ impl Client {
                 self.course_body(i, room)
             }
         });
-        let map = *self.map();
+        let ground = self.ground();
         for (i, b) in bodies.iter().enumerate() {
-            let z = m(i64::from(drawn_z(&map, b)));
+            let z = m(i64::from(drawn_z(&ground, b)));
             let gap = z - self.height[i];
             // In the air and after a long way it is where it is; on the
             // ground it comes to its height in a few frames. Off the
@@ -2018,7 +2024,7 @@ impl Client {
             // have it in the air, it comes up to that in a few frames
             // too, and not in one (granskning 0082, fynd 1).
             let before = self.bodies[i];
-            let from_slope = !before.air && drawn_z(&map, &before) < before.z;
+            let from_slope = !before.air && drawn_z(&ground, &before) < before.z;
             if b.air && !self.was_air[i] && from_slope && gap.abs() <= 0.7 && dt > 0.0 {
                 self.lift[i] = -gap;
             }
@@ -2107,6 +2113,19 @@ impl Client {
                 p.out_at = p.out_at.min(now - 10_000);
             }
             p.alive = alive;
+        }
+        // The player's own building is heard as it goes: a few blows each
+        // second, until the room says it stands, whose blows all hear
+        // (granskning 0095, fynd 10).
+        let m = &self.world.mine;
+        if self.building && m.build != arena_rules::NO_BUILD && room >= m.build_t0 {
+            let blow = ((room - m.build_t0) / 1_000).min(arena_rules::BUILD_MS / 1_000 - 1);
+            if self.hammered.is_none_or(|(b, k)| b != m.build || blow > k) {
+                self.hammered = Some((m.build, blow));
+                self.cue(crate::sound::cue::HAMMER, None, 0.6);
+            }
+        } else if !self.building {
+            self.hammered = None;
         }
         // What is heard of it: steps, and leaving and meeting the ground.
         let me = usize::from(self.you);
@@ -2648,6 +2667,11 @@ impl Client {
             self.duck = duck;
             self.sprint_sent = sprinting;
             self.move_sent = now;
+            // A step ends a building, in the room as here (granskning
+            // 0095, fynd 8): the key is let go and held again to build.
+            if moving {
+                self.building = false;
+            }
             let t = self.room_now(now);
             self.push(|seq| Input::Move {
                 seq,

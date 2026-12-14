@@ -781,6 +781,9 @@ pub struct Figure {
     /// when it began (Arena 22).
     pub build: u8,
     pub build_t0: i64,
+    /// How many times its building has waited for somebody in the way
+    /// (granskning 0095, fynd 1).
+    pub build_waits: u8,
     /// Shots in the burst it fires, and when the last of them was fired.
     pub burst: u8,
     pub last_shot: i64,
@@ -865,6 +868,7 @@ impl Figure {
         reload_end: NEVER,
         build: NO_BUILD,
         build_t0: NEVER,
+        build_waits: 0,
         burst: 0,
         last_shot: i64::MIN / 2,
         shots: 0,
@@ -1048,13 +1052,33 @@ pub const WALL_FIRE: u16 = 12;
 
 /// A barricade (Arena 22): how long the key is held to build one, how
 /// near its box a figure's middle is to build it, how long into a round
-/// one may be begun, and how long a building waits for somebody to step
-/// out of where it is to stand. What a figure builds is nothing.
+/// one may be begun, how long a building waits for somebody to step out
+/// of where it is to stand, and how many times before it gives up: a
+/// second in all (granskning 0095, fynd 1). What a figure builds is
+/// nothing.
 pub const BUILD_MS: i64 = 3_000;
 pub const BUILD_REACH: i32 = 3 * M / 2;
 pub const BUILD_WINDOW: i64 = 20_000;
 pub const BUILD_WAIT: i64 = 250;
+pub const BUILD_TRIES: u8 = 4;
 pub const NO_BUILD: u8 = u8::MAX;
+/// How near what broke or was built a figure's feet are, along the floor,
+/// for none of its moves to reach back past the moment: twice what the
+/// fastest goes in [`LAG`] (a slide, 8.5 m/s), and its half width, with
+/// some to spare.
+pub const NEAR_CHANGE: i32 = 8 * M;
+
+/// Whether figure `g` stands where solid `s` is to stand, a figure's
+/// breadth about its box: a barricade is not built through anybody.
+fn in_the_way(g: &Figure, now: i64, s: &Solid) -> bool {
+    let p = g.body(now);
+    p.p.0 > s.x0 - geo::FIGURE
+        && p.p.0 < s.x1 + geo::FIGURE
+        && p.p.1 > s.y0 - geo::FIGURE
+        && p.p.1 < s.y1 + geo::FIGURE
+        && p.z < s.z1
+        && p.z + p.height() > s.z0
+}
 
 /// How far a point is from the nearest of a solid's box, in units.
 fn box_apart(o: (i64, i64, i64), s: &Solid) -> i64 {
@@ -1560,7 +1584,7 @@ impl State {
         self.gone |= 1 << b;
         let mid = ((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2);
         self.happened(hap::BROKE, b, NOBODY, s.look, mid);
-        self.ground_changed();
+        self.ground_changed(&s);
     }
 
     /// A grenade bursting at `o`, harming within `reach`, wears down what
@@ -1605,12 +1629,25 @@ impl State {
         }
     }
 
-    /// The ground changed now: everyone takes their way afresh from where
-    /// they are, and no move reaches back past this moment.
-    fn ground_changed(&mut self) {
+    /// Solid `s` broke or was built now: everyone takes their way afresh
+    /// from where they are. For those within [`NEAR_CHANGE`] of it no
+    /// move reaches back past this moment; one further off cannot have
+    /// come near it in the last [`LAG`] ms, nor can a move of its from
+    /// then bring it there, so its moves reach back as before
+    /// (granskning 0095, fynd 4).
+    fn ground_changed(&mut self, s: &Solid) {
+        let now = self.t;
         for i in 0..SLOTS {
-            if self.fig[i].present && self.fig[i].alive {
+            if !self.fig[i].present || !self.fig[i].alive {
+                continue;
+            }
+            let b = self.fig[i].body(now);
+            let off = |v: i32, lo: i32, hi: i32| i64::from((lo - v).max(v - hi).max(0));
+            let (dx, dy) = (off(b.p.0, s.x0, s.x1), off(b.p.1, s.y0, s.y1));
+            if dx * dx + dy * dy <= i64::from(NEAR_CHANGE).pow(2) {
                 self.rewalk(i);
+            } else {
+                self.set_course(i, now, b);
             }
         }
     }
@@ -2954,13 +2991,16 @@ impl State {
             let (wall, kept, through) = shot::pierced(&crossed, w.pierce);
             // What breaks takes the harm of the shot: what it went
             // through, and what it stopped in (Arena 22).
-            let mut wears = [(0usize, 0u16); shot::CROSSINGS];
+            // What it stops in at last may be a figure before them: then
+            // only what lies before the figure takes harm (granskning
+            // 0095, fynd 7).
+            let mut wears = [(0usize, 0u16, Frac::ZERO); shot::CROSSINGS];
             let mut n_wears = 0;
             for k in 0..crossed.n {
                 let (a, _, look) = crossed.solid[k];
                 let stopped_in = k == through && a.le(wall) && wall.le(a);
                 if (k < through || stopped_in) && maps::look::breaks(look).is_some() {
-                    wears[n_wears] = (usize::from(crossed.id[k]), shot::wall_harm(&w, wid));
+                    wears[n_wears] = (usize::from(crossed.id[k]), shot::wall_harm(&w, wid), a);
                     n_wears += 1;
                 }
             }
@@ -3046,6 +3086,8 @@ impl State {
                 }
             }
             let (mut end, mut victim) = (wall, NOBODY);
+            // Where it stops: in the wall, or in a figure before it.
+            let mut stop = wall;
             let pierce = i64::from(w.pierce);
             for (k, &(t, j, zone)) in hits.iter().take(n).enumerate() {
                 let g = &self.fig[j];
@@ -3062,6 +3104,7 @@ impl State {
                 // walls between: it does not reach this one (granskning
                 // 0057, fynd 1).
                 if k > 0 && rest <= 0 {
+                    stop = hits[k - 1].0;
                     break;
                 }
                 let left = if k == 0 {
@@ -3101,6 +3144,7 @@ impl State {
                 // through two is seen to go through the first.
                 (end, victim) = (t, j as u8);
                 if rest <= BODY_PIERCE || k + 1 >= BODIES {
+                    stop = t;
                     break;
                 }
             }
@@ -3114,8 +3158,10 @@ impl State {
                     (e.0 as i32, e.1 as i32, e.2 as i32),
                 );
             }
-            for &(id, harm) in &wears[..n_wears] {
-                self.wear_down(id, harm);
+            for &(id, harm, a) in &wears[..n_wears] {
+                if a.lt(stop) || stop == wall {
+                    self.wear_down(id, harm);
+                }
             }
         }
         for &j in &order[..n_order] {
@@ -3897,7 +3943,14 @@ impl State {
                 sprint,
                 slide,
                 ..
-            } => self.moved_as(i, t, (dir, moving, walking, duck), jump, (sprint, slide)),
+            } => {
+                // A step ends a building: the key is held standing
+                // (granskning 0095, fynd 8).
+                if moving {
+                    self.fig[i].build = NO_BUILD;
+                }
+                self.moved_as(i, t, (dir, moving, walking, duck), jump, (sprint, slide))
+            }
             Input::Aim { yaw, pitch } => {
                 let now = self.t;
                 let f = &mut self.fig[i];
@@ -3972,7 +4025,8 @@ impl State {
     /// The barricade figure `i` may build, by its number and its place in
     /// the map's list: the nearest not built within [`BUILD_REACH`] of its
     /// middle, on its own team's half, while barricades may be built
-    /// ([`State::may_build`]). None where everyone is on their own.
+    /// ([`State::may_build`]), and not where the figure itself stands in
+    /// its way. None where everyone is on their own.
     pub fn buildable(&self, i: usize) -> Option<(usize, usize)> {
         let f = &self.fig[i];
         if !self.may_build() || !f.alive || f.riding() {
@@ -3995,7 +4049,12 @@ impl State {
                 let s = &map.solids[k];
                 // The first side's half is where x is less than nothing.
                 let ours = u8::from(s.x0 + s.x1 > 0) == half;
-                s.look == maps::look::BARRICADE && self.gone & 1 << n != 0 && ours
+                s.look == maps::look::BARRICADE
+                    && self.gone & 1 << n != 0
+                    && ours
+                    // Not from where it is to stand (granskning 0095,
+                    // fynd 1).
+                    && !in_the_way(f, self.t, s)
             })
             .map(|(n, k)| (box_apart(mid, &map.solids[k]), n, k))
             .filter(|&(far, _, _)| far <= i64::from(BUILD_REACH))
@@ -4032,12 +4091,13 @@ impl State {
         let f = &mut self.fig[i];
         f.build = n as u8;
         f.build_t0 = t.clamp(now - LAG, now);
+        f.build_waits = 0;
     }
 
     /// Figure `i`'s building is done, if it may be: the barricade stands
     /// when it is still not built, the figure still within reach, and
     /// nobody where it is to stand; with somebody there it waits
-    /// [`BUILD_WAIT`] and tries again.
+    /// [`BUILD_WAIT`] and tries again, [`BUILD_TRIES`] times at most.
     fn built(&mut self, i: usize) {
         let n = usize::from(self.fig[i].build);
         let Some((b, k)) = self.buildable(i).filter(|&(b, _)| b == n).or_else(|| {
@@ -4062,20 +4122,20 @@ impl State {
         };
         let now = self.t;
         let s = self.the_map().solids[k];
-        let in_way = self.fig.iter().any(|g| {
-            if !g.present || !g.alive {
-                return false;
-            }
-            let p = g.body(now);
-            p.p.0 > s.x0 - geo::FIGURE
-                && p.p.0 < s.x1 + geo::FIGURE
-                && p.p.1 > s.y0 - geo::FIGURE
-                && p.p.1 < s.y1 + geo::FIGURE
-                && p.z < s.z1
-                && p.z + p.height() > s.z0
-        });
+        let in_way = self
+            .fig
+            .iter()
+            .any(|g| g.present && g.alive && in_the_way(g, now, &s));
         if in_way {
-            self.fig[i].build_t0 += BUILD_WAIT;
+            // It waits a second at most, and then the key is to be let go
+            // and held again (granskning 0095, fynd 1).
+            let f = &mut self.fig[i];
+            if f.build_waits >= BUILD_TRIES {
+                f.build = NO_BUILD;
+            } else {
+                f.build_waits += 1;
+                f.build_t0 += BUILD_WAIT;
+            }
             return;
         }
         self.fig[i].build = NO_BUILD;
@@ -4083,7 +4143,7 @@ impl State {
         self.wear[b] = 0;
         let mid = ((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2);
         self.happened(hap::BUILT, b as u8, i as u8, s.look, mid);
-        self.ground_changed();
+        self.ground_changed(&s);
     }
 
     /// The weapons in the game, for the page.

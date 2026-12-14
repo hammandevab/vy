@@ -238,7 +238,7 @@ fn build(seq: u16, t: i64, on: bool) -> Input {
 }
 
 /// The barricade at the town end of the north bridge on `s`'s map, by
-/// its number and place, and whether team 0 begins on its half.
+/// its number and its place in the map's list.
 fn north_bridge(s: &State) -> (usize, usize) {
     piece(s, look::BARRICADE, -62)
 }
@@ -425,4 +425,60 @@ fn in_the_zone_game_the_defenders_build() {
     // The same place as an attacker: nothing.
     s.attack = s.fig[me].team;
     assert_eq!(s.buildable(me), None);
+}
+
+/// Those further from what broke or was built than [`crate::NEAR_CHANGE`]
+/// keep their moves in flight (granskning 0095, fynd 4): that is safe
+/// only while it is more than twice what the fastest figure goes in
+/// [`crate::LAG`], and its half width. The fastest is a slide begun with
+/// the fastest weapon in hand, or a bike.
+#[test]
+fn near_change_is_more_than_the_fastest_goes_twice_in_lag() {
+    let run = crate::weapons::WEAPONS
+        .iter()
+        .map(|w| w.speed)
+        .max()
+        .unwrap();
+    let slide = crate::motion::SLIDE
+        .iter()
+        .map(|&(_, k)| run * k / 1000)
+        .max()
+        .unwrap();
+    let sprint = run * crate::motion::SPRINT_SPEED / 1000;
+    let fastest = [slide, sprint, crate::weapons::BIKE_SPEED, run]
+        .into_iter()
+        .max()
+        .unwrap();
+    let far = 2 * i64::from(fastest) * crate::LAG + i64::from(crate::geo::FIGURE);
+    assert!(
+        far < i64::from(crate::NEAR_CHANGE),
+        "{far} against {}",
+        crate::NEAR_CHANGE
+    );
+}
+
+/// Each square of a map's indexes knows what in its list can break
+/// (granskning 0095, fynd 3): with that a square near nothing that is
+/// gone is asked as fast as one where nothing is. Every index of every
+/// map (the fine ones too where they are built, as in the room), and
+/// Staden's, where nothing breaks.
+#[test]
+fn each_square_knows_what_in_it_can_break() {
+    let mut tried = 0;
+    for map in MAPS.iter() {
+        let g = map.ground();
+        let mut ixs = vec![map.index];
+        if let Some(x) = map.indexes {
+            ixs.extend([x.all, x.open]);
+            ixs.extend(x.fine_all);
+            ixs.extend(x.fine_open);
+        }
+        ixs.extend(g.fine);
+        for ix in ixs {
+            assert!(ix.masks_hold(g.breaks), "{}", map.name);
+            tried += 1;
+        }
+    }
+    // Three on each of the two maps that break, and Staden's.
+    assert!(tried >= 7, "{tried}");
 }

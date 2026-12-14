@@ -138,14 +138,21 @@ fn break_parts(l: u8, lo: V3, hi: V3) -> Vec<(M34, u8, f32)> {
     let mut out = Vec::new();
     match l {
         look::BARRICADE => {
-            for k in [0.18f32, 0.5, 0.82] {
+            // Boards from the foot to the top, edge to edge, as the rules
+            // have it whole: nothing is seen through it that a shot does
+            // not go through (granskning 0095, fynd 10). Their ends stand
+            // out a little this way and that, and every other is darker.
+            let n = libm::roundf(h / 0.3).max(4.0) as usize;
+            let tall = h / n as f32;
+            for k in 0..n {
+                let out_by = if k % 2 == 0 { 0.04 } else { -0.04 };
                 out.push((
                     mul(
-                        &shift(at(0.0, h * k, 0.0)),
-                        &sized(box_of(w + 0.16, 0.22, d * 0.6)),
+                        &shift(at(out_by, tall * (k as f32 + 0.5), 0.0)),
+                        &sized(box_of(w + 0.16, tall + 0.01, d * 0.6)),
                     ),
                     look::BARRICADE,
-                    1.0 - 0.06 * k,
+                    if k % 2 == 0 { 1.0 } else { 0.9 },
                 ));
             }
             // Crossed, nearer one face: turned about the thin axis.
@@ -1798,7 +1805,7 @@ impl Three {
             // The hole, on the face, turned at random; no wider than keeps
             // it to its face at an edge. On the ground it lies over the
             // shade at the foot of walls and over the paint.
-            let (mid, wide) = crate::client::on_face(c.map(), k.at, k.n, 0.045);
+            let (mid, wide) = crate::client::on_face(&c.ground(), k.at, k.n, 0.045);
             let across = 2.0 * wide;
             if across >= 0.02 {
                 let lift = if k.on == crate::client::GROUND {
@@ -1987,7 +1994,8 @@ impl Three {
         let (Some(flame), Some(scorch)) = (self.flame.id(), self.scorch.id()) else {
             return Ok(());
         };
-        let ground = MAPS[usize::from(c.world.map) % MAPS.len()].ground();
+        // Without what is gone, as the room burns (granskning 0095, fynd 5).
+        let ground = c.ground();
         let t = v.now as f32 / 1_000.0;
         for (q, fire) in c.world.fires.iter().enumerate() {
             let r = fire.r(v.room);
@@ -3962,7 +3970,9 @@ fn cube_cost(eye: &Eye, at: V3, size: f32) -> Option<f32> {
 fn struck(on: u8) -> (V3, V3, bool) {
     match on {
         look::BRICK | look::HOUSE_BRICK => ([1.1, 0.68, 0.52], [0.62, 0.42, 0.34], false),
-        look::CRATE | look::WOOD | look::FLOOR => ([1.3, 1.1, 0.8], [0.6, 0.52, 0.4], false),
+        look::CRATE | look::WOOD | look::FLOOR | look::DOOR | look::BARRICADE => {
+            ([1.3, 1.1, 0.8], [0.6, 0.52, 0.4], false)
+        }
         look::CONTAINER_BLUE
         | look::CONTAINER_RED
         | look::CONTAINER_GREEN
