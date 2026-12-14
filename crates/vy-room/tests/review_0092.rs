@@ -86,6 +86,9 @@ fn review_0092_the_module_and_the_rules_give_the_same_bytes_with_sprints() {
     let mut now = opened + 400;
     let (mut sprinting, mut sliding, mut outs) = (0u32, 0u32, 0u32);
     let mut seen = 0u32;
+    // The way each last moved: since finding 1 a sprint goes the way the
+    // figure faces, and two questions in three aim that way.
+    let mut dir_of = [0u8; 2];
     while now < opened + 300_000 {
         now += 3 + dice.below(40);
         let who = dice.below(2) as usize;
@@ -98,7 +101,10 @@ fn review_0092_the_module_and_the_rules_give_the_same_bytes_with_sprints() {
                 0..=4 => Input::Move {
                     seq: seq[who],
                     t: room_now - back,
-                    dir: dice.below(256) as u8,
+                    dir: {
+                        dir_of[who] = dice.below(256) as u8;
+                        dir_of[who]
+                    },
                     moving: dice.below(6) != 0,
                     walking: dice.below(9) == 0,
                     duck: dice.below(4) == 0,
@@ -118,7 +124,12 @@ fn review_0092_the_module_and_the_rules_give_the_same_bytes_with_sprints() {
                 },
             });
         }
-        let aim = (dice.below(65_536) as u16, dice.within(2_000));
+        let yaw = if dice.below(3) != 0 {
+            u16::from(dir_of[who]) << 8
+        } else {
+            dice.below(65_536) as u16
+        };
+        let aim = (yaw, dice.within(2_000));
         let mut ask = [0u8; wire::MAX_ASK];
         let n = wire::write_ask(aim, &inputs, &mut ask);
         let body = [&tickets[who][..], &ask[..n]].concat();
@@ -157,7 +168,10 @@ fn review_0092_the_module_and_the_rules_give_the_same_bytes_with_sprints() {
         "{sprinting} answers sprinting, {sliding} sliding, {outs} put out; the dearest call {} fuel",
         census.peak_fuel
     );
-    assert!(sprinting > 500 && sliding > 50 && outs >= 10);
+    // (Fewer sprints since findings 1 and 2: a sprint goes the way the
+    // figure faces, and each of the many slides here costs 1.2 s of the
+    // breath.)
+    assert!(sprinting > 100 && sliding > 50 && outs >= 10);
     assert_eq!(census.broken, 0);
     assert!(
         census.peak_fuel < Limits::default().fuel / 10,
@@ -226,7 +240,7 @@ fn full_of_moves(sprint: bool, calls: u64) -> u64 {
             .collect();
         let mut q = [0u8; wire::MAX_ASK];
         let m = wire::write_ask((0, 0), &moves, &mut q);
-        assert_eq!(wire::read_ask(&q[..m], |_| took += 1), true);
+        assert!(wire::read_ask(&q[..m], |_| took += 1));
         let answer = rooms
             .sync(now, "arena", &[&ticket[..], &q[..m]].concat())
             .unwrap();
@@ -249,7 +263,10 @@ fn full_of_moves(sprint: bool, calls: u64) -> u64 {
 /// A page of a player's own making that fills every question with moves
 /// which each begin a slide reaching back as far as the room lets them
 /// costs a call little more than one that fills them with plain moves,
-/// and far below what a call may cost.
+/// and far below what a call may cost. (Since finding 5 a move that
+/// reaches back takes the room's own moments after it afresh, up to
+/// three parts of a slide: under three times plain moves, a twentieth of
+/// what a call may cost.)
 #[test]
 fn review_0092_questions_full_of_slides_cost_little_more_than_full_of_moves() {
     let plain = full_of_moves(false, 200);
@@ -259,5 +276,5 @@ fn review_0092_questions_full_of_slides_cost_little_more_than_full_of_moves() {
         "the dearest call full of moves {plain} fuel, full of slides {slides} fuel, of {limit}"
     );
     assert!(slides < limit / 10, "{slides} of {limit}");
-    assert!(slides < plain * 2, "{slides} against {plain}");
+    assert!(slides < plain * 3, "{slides} against {plain}");
 }
