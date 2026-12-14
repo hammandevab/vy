@@ -196,6 +196,10 @@ ett streck för andningen under hälsan, Ctrl två gånger snabbt när du spring
 glider, och ett hopp mot en kant upp till 1,9 meter tar dig upp på den.
 Cykeln hörs när den rullar, och den går åt sidan igen och tjuter då som däck
 som sladdar.
+Dörrar och tunna gipsväggar på Kanalen och Varvet går att skjuta och spränga
+sönder. I början av rundan kan du bygga barrikader: håll E vid en plats (till
+exempel där en bro börjar på Kanalen, eller båthallens dörrar på Varvet), så
+står den efter tre sekunder. Bottarna skjuter ner barrikader som står i vägen.
 
 Det hörs först när du har klickat i sidan. Börja med låg volym, särskilt i
 hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.
