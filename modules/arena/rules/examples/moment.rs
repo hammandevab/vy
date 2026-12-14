@@ -498,6 +498,13 @@ fn main() {
     }) {
         room.faction[team] = a;
         room.faction[1 - team] = b;
+        // What the factions give, as if they had been so from the start
+        // of the round (granskning 0096, fynd 8).
+        for j in 0..SLOTS {
+            if room.fig[j].present && room.fig[j].alive {
+                room.gifts(j);
+            }
+        }
     }
     let now = room.t;
     if has("shadow") {
@@ -545,7 +552,15 @@ fn main() {
     }
     if has("fireball") {
         room.fig[slot].ability_ready = now;
-        room.input(slot, Input::Ability { seq: 240 });
+        let (yaw, pitch) = (room.fig[slot].yaw, room.fig[slot].pitch);
+        room.input(
+            slot,
+            Input::Ability {
+                seq: 240,
+                yaw,
+                pitch,
+            },
+        );
         room.advance(now + 200);
     }
     // With `building` the player has been building the barricade it may

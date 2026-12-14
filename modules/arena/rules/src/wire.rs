@@ -359,9 +359,11 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 w.u32(time32(t));
                 w.u8(u8::from(on));
             }
-            Input::Ability { seq } => {
+            Input::Ability { seq, yaw, pitch } => {
                 w.u8(ask::ABILITY);
                 w.u16(seq);
+                w.u16(yaw);
+                w.i16(pitch);
             }
             Input::Aim { .. } => continue,
         }
@@ -458,7 +460,10 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
             },
             ask::DROP => Input::Drop { seq },
             ask::RESTART => Input::Restart { seq },
-            ask::ABILITY => Input::Ability { seq },
+            ask::ABILITY => match (r.u16(), r.i16()) {
+                (Some(yaw), Some(pitch)) => Input::Ability { seq, yaw, pitch },
+                _ => return false,
+            },
             ask::BUILD => match (r.u32(), r.u8()) {
                 (Some(t), Some(on)) => Input::Build {
                     seq,

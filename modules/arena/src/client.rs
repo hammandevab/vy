@@ -281,6 +281,9 @@ struct Tail {
 const SPOT_EVERY_MS: i64 = 100;
 const SPOT_KEEP_MS: i64 = 1_500;
 const SPOT_REACH_M: i64 = 80;
+/// How near the team sees one of the other in its shadow on the map in
+/// the corner, in metres: as near as a bot sees one (Arena 23).
+const SHADOW_SEEN_M: f64 = 4.0;
 const SPOT_WIDE: f64 = 0.57;
 
 /// A salvo has ended when this long has passed after a shot beyond the
@@ -994,7 +997,7 @@ impl Client {
                 | Input::Setup { seq, .. }
                 | Input::Take { seq, .. }
                 | Input::Drop { seq }
-                | Input::Ability { seq }
+                | Input::Ability { seq, .. }
                 | Input::Pick { seq, .. }
                 | Input::Restart { seq }
                 | Input::Build { seq, .. } => seq,
@@ -1260,6 +1263,7 @@ impl Client {
             return;
         };
         let g = self.ground();
+        let chemists = self.faction_of_team(mine) == arena_rules::faction::CHEMISTS;
         let reach = SPOT_REACH_M * i64::from(arena_rules::geo::M);
         let bodies: Vec<_> = (0..SLOTS).map(|i| self.course_body(i, room)).collect();
         for j in 0..SLOTS {
@@ -1268,6 +1272,9 @@ impl Client {
                 continue;
             }
             let chest = shot::chest_of(&bodies[j]);
+            // One in its shadow is seen only near, as the bots see it; and a
+            // team of chemists sees through smoke (granskning 0096, fynd 4).
+            let shadow = them.fx & arena_rules::wire::fx::SHADOW != 0;
             let seen = (0..SLOTS).any(|i| {
                 let us = &w.fig[i];
                 if !(us.present && us.alive()) || us.team() != mine {
@@ -1276,7 +1283,7 @@ impl Client {
                 let eye = shot::eye_of(&bodies[i]);
                 let (dx, dy) = (chest.0 - eye.0, chest.1 - eye.1);
                 let far = libm::sqrt((dx * dx + dy * dy) as f64);
-                if far > reach as f64 {
+                if far > reach as f64 || (shadow && far > SHADOW_SEEN_M * f64::from(M)) {
                     return false;
                 }
                 let yaw = if i == me { self.yaw as u16 } else { us.yaw };
@@ -1285,7 +1292,7 @@ impl Client {
                 let ahead = (dx as f64 * f64::from(fx) + dy as f64 * f64::from(fy)) / one;
                 (far < f64::from(arena_rules::geo::M) || ahead > SPOT_WIDE * far)
                     && shot::clear(&g, eye, chest)
-                    && !arena_rules::nade::hidden(&w.clouds, room, eye, chest)
+                    && (chemists || !arena_rules::nade::hidden(&w.clouds, room, eye, chest))
             });
             if seen {
                 self.seen_until[j] = now + SPOT_KEEP_MS;
@@ -1880,9 +1887,10 @@ impl Client {
             for _ in 0..4 {
                 if !f.primed {
                     (f.q, f.w) = (f.p, f.v);
-                    // A launcher's round stops where it meets something:
-                    // the room bursts it there.
-                    let shell = f.kind == nade::SHELL;
+                    // A launcher's round, and a mage's fireball, stops
+                    // where it meets something: the room bursts it there
+                    // (granskning 0096, fynd 6).
+                    let shell = nade::flies(f.kind);
                     let (lies, met) = nade::flight(&ground, &mut f.q, &mut f.w, shell);
                     f.lies_next = lies || (shell && met);
                     f.primed = true;
@@ -2749,8 +2757,6 @@ impl Client {
         Some(done.clamp(0.0, 1.0))
     }
 
-    /// Whether the room says the player may build a barricade where it
-    /// stands, and it builds none now (Arena 22).
     /// The faction of team `team` for the match, or none (Arena 23).
     pub fn faction_of_team(&self, team: u8) -> u8 {
         if self.live {
@@ -2789,9 +2795,14 @@ impl Client {
         if !self.alive() || self.ability_share(room) != Some(1.0) || self.riding() {
             return;
         }
-        self.push(|seq| Input::Ability { seq });
+        // With the aim it was pressed with: the fireball and the gas go
+        // that way (granskning 0096, fynd 3).
+        let (yaw, pitch) = self.aim();
+        self.push(|seq| Input::Ability { seq, yaw, pitch });
     }
 
+    /// Whether the room says the player may build a barricade where it
+    /// stands, and it builds none now (Arena 22).
     pub fn may_build(&self) -> bool {
         self.world.mine.may_build != arena_rules::NO_BUILD && !self.building
     }

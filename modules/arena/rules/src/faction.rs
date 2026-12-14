@@ -16,8 +16,10 @@ pub const NONE: u8 = u8::MAX;
 
 /// A figure's health when a round begins: a barbarian's more.
 pub const fn full(faction: u8) -> u8 {
+    // (125 first; bots of it won 65 % of their rounds, granskning 0096,
+    // fynd 9.)
     if faction == BARBARIANS {
-        125
+        110
     } else {
         crate::FULL
     }

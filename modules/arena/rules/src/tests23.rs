@@ -60,7 +60,8 @@ fn at(x: i32, y: i32) -> P {
 }
 
 fn ability(s: &mut State, i: usize, seq: u16) {
-    s.input(i, Input::Ability { seq });
+    let (yaw, pitch) = (s.fig[i].yaw, s.fig[i].pitch);
+    s.input(i, Input::Ability { seq, yaw, pitch });
 }
 
 fn used(s: &State, i: usize) -> usize {
@@ -119,7 +120,8 @@ fn each_team_has_a_faction_of_its_own_for_the_match() {
 fn a_barbarian_begins_with_more_health_and_a_cyborg_in_armour() {
     let (mut s, me, _, [foe, _]) = room(BARBARIANS, CYBORGS);
     s.start_round();
-    assert_eq!(s.fig[me].hp, 125);
+    assert_eq!(s.fig[me].hp, faction::full(BARBARIANS));
+    assert!(faction::full(BARBARIANS) > FULL);
     assert_eq!((s.fig[me].armour, s.fig[me].helmet), (0, false));
     assert_eq!(s.fig[foe].hp, FULL);
     assert_eq!((s.fig[foe].armour, s.fig[foe].helmet), (FULL, true));
@@ -318,13 +320,20 @@ fn the_engine_is_the_definition_with_the_abilities() {
         let mut fast = slow.clone();
         let mut t = slow.t;
         let end = t + FREEZE + 60_000;
+        let (mut seen, mut uses) = (slow.hap_seq, 0);
         while t < end {
             t += 100;
             slow.advance_by_ticks(t);
             fast.advance(t);
             assert_eq!(slow, fast, "at {t}");
+            // (The happenings are kept a few at a time: counted as they
+            // come.)
+            while seen != slow.hap_seq {
+                let h = slow.haps[seen as usize % crate::HAPS];
+                uses += usize::from(h.kind == hap::ABILITY);
+                seen = seen.wrapping_add(1);
+            }
         }
-        let uses = slow.haps.iter().filter(|h| h.kind == hap::ABILITY).count();
         assert!(uses > 0, "{a} and {b}: the bots use their abilities");
     }
 }

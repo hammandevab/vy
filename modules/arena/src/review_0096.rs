@@ -91,7 +91,6 @@ fn in_sight(k: u8) -> ((i32, i32), (i32, i32)) {
 /// the team sees on the map in the corner, does not ask about the
 /// shadow, and puts it there as a red dot for the whole team.
 #[test]
-#[ignore = "granskning 0096, fynd 4"]
 fn review_0096_the_map_in_the_corner_does_not_show_one_in_its_shadow() {
     let mut net = Net::new(3);
     let mut c = Client::new();
@@ -184,7 +183,6 @@ fn review_0096_x_uses_the_ability_once_and_the_bar_follows_the_room() {
 /// bridge. Here the page hears nothing for a while after the fireball
 /// is let go: it should lie, or be gone, where the room burst it.
 #[test]
-#[ignore = "granskning 0096, fynd 6"]
 fn review_0096_the_page_stops_a_fireball_where_the_room_bursts_it() {
     use arena_rules::nade;
     let mut net = Net::new(3);

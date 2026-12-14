@@ -2175,6 +2175,10 @@ impl Three {
             }
             // A mage's fireball: a ball of fire, nothing else (Arena 23).
             if n.kind == nade::FIREBALL {
+                // (Lying, it has burst: the room says so in its next word.)
+                if c.nade_lies(k) {
+                    continue;
+                }
                 let mut m = Mesh::new(mul(&shift(at), &sized([0.45, 0.45, 0.45])));
                 m.tint = [3.2, 1.5, 0.35];
                 m.unlit = true;
@@ -3384,8 +3388,6 @@ fn heap(mid: V3, r: f32) -> M34 {
     puff(mid, r)
 }
 
-/// A cloud of smoke as it is drawn: its middle, its size now, what its
-/// ball costs to draw, in windows, and its place in the room's list.
 /// The colour of cloud `k`, grey as `grey` is: a chemist's gas sickly
 /// green instead (Arena 23).
 fn cloud_tint(c: &Client, k: usize, grey: V3) -> V3 {
@@ -3396,6 +3398,8 @@ fn cloud_tint(c: &Client, k: usize, grey: V3) -> V3 {
     }
 }
 
+/// A cloud of smoke as it is drawn: its middle, its size now, what its
+/// ball costs to draw, in windows, and its place in the room's list.
 #[derive(Clone, Copy, Debug)]
 struct Smoke {
     mid: V3,

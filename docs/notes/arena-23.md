@@ -21,8 +21,8 @@ fraktion på måfå för matchen. I Sist kvar är alla lika.
 | | Egenskap | Förmåga | Vapen |
 | --- | --- | --- | --- |
 | Infiltratörerna | Stegen hörs på halva avståndet | Skugga: nästan osynlig i fyra sekunder, bryts av ett skott | Ljuddämpad pistol: inget spårljus, tyst |
-| Barbarerna | 125 i hälsa, kniven tar 1,5 gånger | Stridsrop: laget inom 10 m tar en tredjedel mindre skada i fem sekunder | Stridsyxa: längre hugg, tyngre |
-| Magikerna | Ser den i det andra laget som skjuter genom väggar i två sekunder | Eldklot: ett klot som flyger rakt och tänder en liten eld där det slår ner | Stav: skjuter långsamma, lysande skott |
+| Barbarerna | 110 i hälsa (först 125), kniven tar 1,5 gånger | Stridsrop: laget inom 10 m tar en tredjedel mindre skada i fem sekunder | Stridsyxa: längre hugg, tyngre |
+| Magikerna | Ser den i det andra laget som skjuter genom väggar i två sekunder | Eldklot: ett klot som flyger i en båge och tänder en liten eld där det slår ner | Stav: skjuter långsamma, lysande skott |
 | Kemisterna | Elden skadar dem inte, och röken bländar dem inte | Giftmoln: ett grönt moln som skadar motståndare i det | Granater till halva priset, två napalm |
 | Cyborgerna | Rustning och hjälm gratis varje runda | Skanning: motståndare inom 30 m syns genom väggar i tre sekunder för hela laget | Rälsgevär: går igenom väggar |
 
