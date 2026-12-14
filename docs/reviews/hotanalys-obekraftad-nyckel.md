@@ -18,7 +18,8 @@ behålla adressen och ändra regeln.
 
 - det är ett första besök: origin har ingen pinnad nyckel;
 - det enda som saknas är DNS-posten: `_vy.<värd>` har ingen `v=vy1`-post alls. En post som anger
-  en annan nyckel, en post som inte går att läsa, eller ett uppslag som misslyckas, räcker inte;
+  en annan nyckel eller en post som inte går att läsa räcker inte (ett uppslag som misslyckas ger
+  sedan den 14 december 2026 en fråga om `net` och inget annat, SPEC-7.4.8, se sist);
 - manifestet verifieras med den nyckel det anger, och nyckeln står i originens
   `/.well-known/vy-key`, och i nyckelloggen om origin serverar en (SPEC-7.6.2);
 - varje origin i sidans `net`-begäran är sidans egen `https://`-origin, med samma värd och port.
@@ -89,8 +90,9 @@ sida, och tar därför inte bort dem.
    ägare har sagt vilken nyckel som gäller, och att sidan inte är signerad med den. Då finns ingen
    fråga, som förut. Detsamma gäller en post som ska vara en `v=vy1`-post men inte går att läsa
    (versaler, citattecken kvar, inget mellanslag): ägaren har sagt något, och det tas inte för
-   tystnad (skälet "DNS-posten går inte att läsa"). Ett uppslag som misslyckas ger heller ingen
-   fråga: klienten vet då inte vad ägaren har sagt. En origin med pinnad nyckel omfattas aldrig;
+   tystnad (skälet "DNS-posten går inte att läsa"). Ett uppslag som misslyckas gav först heller ingen
+   fråga, eftersom klienten då inte vet vad ägaren har sagt; sedan den 14 december 2026 ger det
+   frågan om `net` och inget annat (SPEC-7.4.8, se sist). En origin med pinnad nyckel omfattas aldrig;
    en okänd nyckel där är okänd och inget annat (SPEC-7.4.4). När något annat än DNS också håller
    sidan utanför (en förfalskad signatur, en nyckel servern inte publicerar, en logg som inte
    listar den eller inte går att läsa) visas det skälet och ingen fråga.
@@ -130,7 +132,7 @@ sida, och tar därför inte bort dem.
 | Hot | Test |
 | --- | --- |
 | 1, 6 frågan bara om `net` till den egna servern, allt annat nekat; origins som bara liknar den egna | `spec_7_4_7_a_page_dns_says_nothing_about_may_ask_for_its_own_server` (vy-proto) |
-| 4, 5 en post med annan nyckel, en post som inte går att läsa, ett misslyckat uppslag, en pinnad origin, en nyckel servern inte publicerar, en förfalskad signatur, en logg utan nyckeln, en logg som inte går att läsa; och skälet som visas | `spec_7_4_7_nothing_else_lets_a_restricted_page_ask` (vy-proto) |
+| 4, 5 en post med annan nyckel, en post som inte går att läsa, en pinnad origin, en nyckel servern inte publicerar, en förfalskad signatur, en logg utan nyckeln, en logg som inte går att läsa; och skälet som visas | `spec_7_4_7_nothing_else_lets_a_restricted_page_ask` (vy-proto) |
 | 3, 4 ingenting sparas: ingen pinne, inget logghuvud, ingen efterträdare | `spec_7_4_7_nothing_is_kept_for_an_unconfirmed_origin` (vy-proto, efter granskarens prov) |
 | 1, 7 hela vägen: hämtningen, frågan, ett nekat anrop före ja, ett anrop till servern efter, och ett nekat till en annan origin | `spec_7_4_7_from_the_fetch_to_a_request` (vy-shell) |
 | 1, 3 frågan, ja och nej, svaret sparat för origin och nyckel, en annan nyckel frågas på nytt, knappen tar tillbaka, inget annat kan beviljas | `spec_7_4_7_the_user_is_asked_and_the_answer_is_kept_for_origin_and_key` (vy-shell) |
@@ -144,27 +146,35 @@ svaret sparat för origin i stället för origin och nyckel, och nyckeln tappad 
 fönstret. Granskaren planterade femton fel i hämtningen och policyn (granskning 0048); de tre som
 då gick igenom fångas nu av testerna ovan.
 
-## Ändring den 14 december 2026: ett uppslag som misslyckas frågar också
+## Ändring den 14 december 2026: ett uppslag som misslyckas frågar om `net` (SPEC-7.4.8)
 
-**Vad.** SPEC-7.4.7 gäller nu också när uppslaget av `_vy.<värd>` misslyckas, inte bara när
-posten saknas. Ägaren provade Arena på en ny dator där uppslaget av Railways värd misslyckades
-(skälet "DNS-uppslaget misslyckades"): ingen fråga kom, `net` gick inte att klicka, och spelet
-gick inte att spela. På den gamla datorn kom svaret "ingen post", och frågan.
+**Vad.** Ägaren provade Arena på en ny dator där uppslaget av Railways värd misslyckades (skälet
+"DNS-uppslaget misslyckades"): ingen fråga kom, `net` gick inte att bevilja, och spelet gick inte
+att spela. På den gamla datorn svarade uppslaget "ingen post", och frågan kom. Nu ger ett
+misslyckat uppslag vid första besöket frågan om `net` för sidans egen `https://`-origin, och
+inget annat: inte `identity`, som en saknad post ger (SPEC-G.2.7 följer SPEC-7.4.7, och den nya
+regeln står i en egen mening, SPEC-7.4.8, så att den frysta bilagan betyder det den betydde).
+Klienten skriver hela skälet i sin logg (`vy-shell: <adress> in restricted mode: ...`).
 
-**Vem kan missbruka.** Den som kan få uppslaget att misslyckas för användaren: den som sitter på
-vägen till användarens namnserver, eller namnservern själv. Den kan i dag lika gärna svara att
-posten inte finns (punkt 5 ovan): DNS utan DNSSEC går att förfalska. Ett misslyckat uppslag ger
-alltså inget som ett förfalskat tomt svar inte redan ger: en fråga om sidans egen server, med
-"utgivaren är inte bekräftad", och inget annat.
+**Vem kan missbruka.** Den som har tagit över en sajts webbserver, för användare vars uppslag
+misslyckas. Det är inte samma sak som att förfalska ett svar utan post (punkt 5): med en namnserver
+som prövar DNSSEC blir ett förfalskat svar SERVFAIL, och DNS över TLS eller HTTPS går att blockera
+men inte förfalska. Och uppslaget misslyckas ofta av sig självt, som på ägarens dator. För en sajt
+som har lagt sin DNS-post skyddar posten alltså nu bara de användare vars uppslag fungerar: de andra
+får frågan, med "utgivaren är inte bekräftad", om sidan får nå sin egen server (granskning 0091,
+fynd 2). Ägaren valde det den 14 december för att Arena ska gå att spela på fler datorer, och kan
+ändra sig när loggen har visat vilket fel hans dator får: är det Windows sätt att säga "ingen post"
+hör rättningen hemma i `dns.rs`.
 
-**Hur begränsas det.** Som för en saknad post: frågan kommer bara vid första besöket, när
-manifestet verifieras med nyckeln i `/.well-known/vy-key` (och i loggen om origin har en), bara om
-`net` och bara för sidans egen `https://`-origin. Ingen nyckel pinnas. En post som anger en annan
-nyckel eller inte går att läsa ger fortfarande ingen fråga: där har ägaren sagt något. Skälet som
-visas är fortfarande "DNS-uppslaget misslyckades", och klienten skriver nu hela skälet i sin logg
-(`vy-shell: <adress> in restricted mode: ...`), så att felet går att se.
+**Hur begränsas det.** Som för en saknad post: bara vid första besöket, bara när manifestet
+verifieras med nyckeln i `/.well-known/vy-key` (och i loggen om origin har en), bara om `net` och
+bara för sidans egen `https://`-origin, och svaret gäller origin och hela nyckeln. Ingen nyckel
+pinnas, och en origin med pinnad nyckel berörs inte. `identity` och allt annat nekas. En post som
+anger en annan nyckel eller inte går att läsa ger fortfarande ingen fråga.
 
-**Test som bevisar begränsningen.** `spec_7_4_7_nothing_else_lets_a_restricted_page_ask`
-(vy-proto): ett uppslag som misslyckas på fyra sätt (tidsgräns, SERVFAIL, ingen namnserver, ett fel
-från systemet) ger skälet `DnsFailed` och frågan om `net`, och inget annat; en post med en annan
-nyckel och en post som inte går att läsa ger ingen fråga, som förut.
+**Test som bevisar begränsningen.** `spec_7_4_8_a_failed_lookup_asks_about_net_alone` (vy-proto):
+fyra sorters misslyckanden ger skälet `DnsFailed`, frågan om `net` och inget annat;
+`review_0091_a_failed_lookup_asks_about_net_and_not_who_the_user_is` (vy-proto): en sida som
+Arena får frågan om `identity` efter en saknad post men inte efter ett misslyckat uppslag;
+`review_0091_each_failure_asks_under_the_whole_key_and_a_later_record_ends_it` (vy-proto): varje
+sorts fel frågar under hela nyckeln, och en post som senare anger en annan nyckel ger ingen fråga.

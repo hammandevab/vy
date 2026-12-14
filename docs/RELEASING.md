@@ -111,8 +111,9 @@ vid varje ändring på main, och artefakterna finns kvar i 14 dagar: de syns fö
 på GitHub, eftersom repot är publikt. Windowsbygget från main läggs dessutom ut för vem som helst
 som förhandsversionen `provbygge` på release-sidan (`Vy-Windows-provbygge.zip`, jobbet `publicera`
 i `windows-prov.yml`, ägarens ja den 14 december 2026), så att vänner kan spela Arena från servern
-utan att logga in. Den görs om vid varje bygge, är märkt som förhandsversion och aldrig som den
-senaste, och rör varken `release.yml` eller taggarna `v*`.
+utan att logga in. Den görs en gång; vid varje bygge byts zip-filen och texten, som säger vilken
+commit det är. Den är märkt som förhandsversion och aldrig som den senaste, och rör varken
+`release.yml` eller taggarna `v*`.
 
 1. Sätt `version` under `[workspace.package]` i `Cargo.toml` till den nya versionen och kör grindarna
    (låsfilerna följer med: `Cargo.lock` och `modules/*/Cargo.lock`, som `build_modules.sh` läser

@@ -152,8 +152,9 @@ impl CapabilityRequests {
     /// is the question it always is (SPEC-G.2.7), and every other request
     /// is [`Grant::Denied`], to stay so whatever the user has decided
     /// before. The [`Trust`] is the signature's verification
-    /// under the key the origin serves; which key that is, and that DNS
-    /// has no record for it, is the protocol layer's to know.
+    /// under the key the origin serves; which key that is, and why DNS
+    /// does not confirm it (no record, or a lookup that failed, which asks
+    /// about `net` alone: SPEC-7.4.8), is the protocol layer's to know.
     pub fn unconfirmed_grants(
         &self,
         trust: &Trust,

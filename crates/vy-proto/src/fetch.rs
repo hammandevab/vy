@@ -346,11 +346,12 @@ pub struct Fetched {
     trust: Option<Trust>,
     /// Why there is no trust, when there is none.
     restriction: Option<Restriction>,
-    /// A first visit restricted only because DNS has no record for the
-    /// origin, whose manifest verifies under a key the origin serves
-    /// (SPEC-7.4.7): the verification, and the key's id. It is not trust:
-    /// it can turn a `net` request for the page's own origin into a
-    /// question, and nothing else.
+    /// A first visit that DNS leaves restricted only by having no record
+    /// for the origin's key (SPEC-7.4.7), or by a lookup that failed
+    /// (SPEC-7.4.8), whose manifest verifies under a key the origin
+    /// serves: the verification, and the key's id. It is not trust: it can
+    /// turn a `net` request for the page's own origin into a question,
+    /// and, after a missing record only, `identity` (SPEC-G.2.7).
     unconfirmed: Option<Unconfirmed>,
     /// Id of the key the manifest names.
     pub key_id: String,
@@ -420,9 +421,22 @@ impl Fetched {
             // be silent), not a `vy://` that no request goes to.
             (None, Some(u)) => {
                 let https = &own_origins[1];
-                requests.unconfirmed_grants(&u.trust, |n: &vy_manifest::NetRequest| {
-                    n.origins.iter().all(|o| o == https)
-                })
+                let mut grants = requests
+                    .unconfirmed_grants(&u.trust, |n: &vy_manifest::NetRequest| {
+                        n.origins.iter().all(|o| o == https)
+                    });
+                // After a lookup that failed, `net` alone (SPEC-7.4.8):
+                // nothing is known of what the owner said in DNS, and the
+                // record is what keeps a server taken over from being told
+                // who the user is (SPEC-G.2.7 follows SPEC-7.4.7 only).
+                if u.lookup_failed {
+                    for (name, grant) in grants.iter_mut() {
+                        if *name != "net" {
+                            *grant = Grant::Denied;
+                        }
+                    }
+                }
+                grants
             }
             (trust, _) => requests.default_grants(trust.as_ref(), own),
         }
@@ -430,11 +444,14 @@ impl Fetched {
 }
 
 /// A manifest's verification under a key its origin serves and DNS does
-/// not confirm (SPEC-7.4.7), and the key as 64 hex digits.
+/// not confirm (SPEC-7.4.7), and the key as 64 hex digits; and whether
+/// that is because the lookup failed (SPEC-7.4.8), which asks about `net`
+/// alone.
 #[derive(Debug)]
 struct Unconfirmed {
     trust: Trust,
     key: String,
+    lookup_failed: bool,
 }
 
 /// Why a page is not trusted (SPEC-7.4.3), and what SPEC-7.4.7 still
@@ -1187,21 +1204,24 @@ impl Fetcher {
                     .map_err(|e| Restriction::KeyFileUnavailable(e.to_string()))?;
                 let agreed = match self.confirmed_in_dns(address, published.clone()) {
                     Ok(agreed) => agreed,
-                    // No record at all, or a lookup that failed: nothing
-                    // the origin's owner said in DNS is known (SPEC-7.4.7).
-                    // (A lookup that fails is no worse than one that says
-                    // nothing: whoever can make it fail can as well make
-                    // it answer that there is no record.) Nothing is
+                    // No record at all: the origin's owner has said
+                    // nothing in DNS (SPEC-7.4.7); or a lookup that
+                    // failed: what the owner said is not known, and only
+                    // `net` may be asked for (SPEC-7.4.8). Nothing is
                     // pinned. When that is not all that keeps the page
                     // from trust, the graver reason is the one shown.
                     Err(
                         why @ (Restriction::DnsNoRecord { .. } | Restriction::DnsFailed { .. }),
                     ) => {
+                        let lookup_failed = matches!(why, Restriction::DnsFailed { .. });
                         return Err(
                             match self.unconfirmed(address, reach, manifest, published, requests) {
                                 Ok(unconfirmed) => Untrusted {
                                     why,
-                                    unconfirmed: Some(unconfirmed),
+                                    unconfirmed: Some(Unconfirmed {
+                                        lookup_failed,
+                                        ..unconfirmed
+                                    }),
                                 },
                                 Err(graver) => graver.into(),
                             },
@@ -1346,6 +1366,7 @@ impl Fetcher {
         Ok(Unconfirmed {
             trust,
             key: key.to_string(),
+            lookup_failed: false,
         })
     }
 
