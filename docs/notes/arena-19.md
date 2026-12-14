@@ -48,6 +48,26 @@ december: banorna rensas, knivarna, nya rörelser, förstörbara väggar, frakti
   som cyklar i tornet på ingenting. Lades de bland banans egna flyttades allt efter dem sex frames,
   och tornets dyraste frame hamnade där bilden var dyrare (100 %).
 
+## Knivarna (gren `knivar`)
+
+Ägarens önskemål (14 december): knivarna kan inte flyga ur handen när man granskar dem, och ett
+hugg ska höras olika i luften, mot en vägg och mot en fiende.
+
+- **I handen.** Inget trick kastar upp kniven eller vrider den i fingrarna längre
+  (`three::Trick`: `Toss` och `Spin` är borta). Nya är `Roll`, där underarmen rullar näven till
+  knivens rygg och tillbaka två gånger, och `Flick`, som nu är handleden som knycker spetsen ner
+  framför ögat och upp igen; kniven ligger fast i näven i båda. Den böjda kniven snurrar som förut
+  runt fingret i ringen, och fjärilsknivens handtag går som förut högst 6 cm ut längs näven när
+  bladet slås runt. `no_knife_leaves_the_hand_when_looked_over` prövar varje trick för varje kniv
+  i varje hundradel. Handleden böjer som mest 104 grader, som förut (granskning 0079).
+- **Ljuden.** Sex nya ljud, två tagningar var (`res/make_sounds.py`, `blade/...`,
+  `sound::cue::BLADE` och `FLESH`): kniven mot sten och betong (ett knäpp och ett skrap), metall
+  (en klang och klingan som ringer), trä (en knackning), gräs och sand (en dov duns), och mot en
+  kropp (en dov, blöt stöt och tyg som rivs, utan klingans ring). Spelarens eget hugg hörs mot det
+  det når inom räckhåll 90 ms in i svepet; att det träffade en kropp hörs när rummet säger det. Ett
+  annats hugg hörs där det slutade, mot det det slutade i. Ljuden som lämnas till klienten är 12,5
+  MB av de 16 MiB en sida får ha (förut 12,2).
+
 ## Mått
 
 - Konformansfallen: tornet med tre andra intill 99 % av budgeten (frame 120 som förut; 98 %

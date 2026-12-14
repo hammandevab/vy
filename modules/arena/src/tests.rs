@@ -8322,9 +8322,10 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 
 /// The bytes of everything the page hands the client, once: the game's
 /// takes and the music's parts. (9 018 862 until the takes were at
-/// 48 000 a second, Arena 14, 11 648 870 before napalm's two, and
-/// 12 137 330 before the grenade launcher's, Arena 18.)
-const REVIEW_0066_HELD_BYTES: usize = 12_216_324;
+/// 48 000 a second, Arena 14, 11 648 870 before napalm's two,
+/// 12 137 330 before the grenade launcher's, Arena 18, and 12 216 324
+/// before the knife's meeting walls and bodies, Arena 19.)
+const REVIEW_0066_HELD_BYTES: usize = 12_493_532;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each
@@ -8396,7 +8397,7 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // Nothing was silenced to make room for the next (each tune's music
     // is over when the next is due), so nothing had to be made again
     // but the menu's part: the game's takes and the music's 15 parts,
-    // 12.1 MB of the 16 MiB a page may hold (SPEC-F.2.2). (50 sounds and
+    // 12.5 MB of the 16 MiB a page may hold (SPEC-F.2.2). (50 sounds and
     // 6.0 MB before the game's sounds became recorded takes, Arena 12;
     // 9.0 MB before they were at 48 000 a second, Arena 14.)
     let held = t.page.bank.takes() + 15;
