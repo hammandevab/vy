@@ -7676,10 +7676,10 @@ fn spec_i_1_1_a_1_5_page_may_not_import_shade_grade_or_relief() {
 }
 
 /// SPEC-11.3.10, SPEC-5.3.3: after the forced `vy_suspend` the client may
-/// let the module run again (`Runtime::wake`), as a tab shown again runs:
-/// frames go on, a frame is wanted, the streak starts afresh (one breach
-/// after waking is a warning again, two in a row a suspend again), and
-/// the host's log says so. A module that is not suspended is not touched.
+/// let the module run again (`Runtime::wake`): frames go on, a frame only
+/// if one was asked for, the streak starts afresh (one breach after
+/// waking is a warning again, two in a row a suspend again), and the
+/// host's log says so. A module that is not suspended is not touched.
 #[test]
 fn spec_11_3_10_a_suspended_module_runs_again_after_waking() {
     let slow = 3_000_000;
@@ -7693,7 +7693,8 @@ fn spec_11_3_10_a_suspended_module_runs_again_after_waking() {
     assert!(matches!(rt.frame_with_dt(0), Err(Error::Suspended)));
     rt.wake();
     assert!(!rt.is_suspended());
-    assert!(rt.wants_frame());
+    // A frame only if it asked for one (SPEC-6.2.1); this one did not.
+    assert!(!rt.wants_frame());
     assert!(host_logs(&rt)
         .iter()
         .any(|l| l.contains("frames again after a rest")));
@@ -7706,4 +7707,33 @@ fn spec_11_3_10_a_suspended_module_runs_again_after_waking() {
         module_logs(&rt),
         ["budget", "budget", "final", "suspend", "budget", "budget", "final", "suspend"]
     );
+}
+
+/// SPEC-11.3.10: a frame cut short at the hard limit stops nothing. It
+/// counts as a breach, the request it was called for still stands, and
+/// after the rest the module runs on with the memory the call left.
+#[test]
+fn spec_11_3_10_a_frame_cut_short_at_the_hard_limit_is_called_again() {
+    let mut rt = load(&budget_module());
+    rt.init(10, 10, 1.0).unwrap();
+    rt.frame_with_dt(0).unwrap();
+    assert!(!rt.wants_frame());
+    assert!(matches!(
+        rt.frame_with_dt(-1),
+        Err(Error::OverBudget { .. })
+    ));
+    assert!(
+        rt.wants_frame(),
+        "the frame it was called for is still owed"
+    );
+    assert!(!rt.is_suspended(), "one breach: a warning");
+    assert!(matches!(
+        rt.frame_with_dt(-1),
+        Err(Error::OverBudget { .. })
+    ));
+    assert!(rt.is_suspended(), "two in a row");
+    rt.wake();
+    assert!(rt.wants_frame());
+    rt.frame_with_dt(0).unwrap();
+    assert!(!rt.is_suspended());
 }

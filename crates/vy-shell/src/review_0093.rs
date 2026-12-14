@@ -155,14 +155,14 @@ impl Tab {
     }
 
     /// A tick at `clock_ms` and its answer: what came, and last the
-    /// `Frame` or `Idle` that ends it, or the `Stopped` of a frame that
-    /// stopped the page.
+    /// `Frame`, `Idle` or `Again` that ends it, or the `Stopped` of a
+    /// frame that stopped the page.
     fn tick(&self, clock_ms: i64) -> Vec<ToShell> {
         self.send(ToTab::Tick { clock_ms });
         self.until(|m| {
             matches!(
                 m,
-                ToShell::Frame { .. } | ToShell::Idle | ToShell::Stopped { .. }
+                ToShell::Frame { .. } | ToShell::Idle | ToShell::Again | ToShell::Stopped { .. }
             )
         })
     }
@@ -219,7 +219,6 @@ fn to_rest(tab: &Tab) -> i64 {
 /// it has not heard from in 10 s, `vy_room::Limits::idle_ms`.) The
 /// tab-loop test of the PR sends its ticks by hand and does not see it.
 #[test]
-#[ignore = "granskning 0093, fynd 1"]
 fn review_0093_a_resting_page_runs_again_without_input() {
     let dir = std::env::temp_dir().join(format!("vy-review-0093-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -254,7 +253,6 @@ fn review_0093_a_resting_page_runs_again_without_input() {
 /// before its rest, and its first frame over the budget after the rest
 /// is the second in a row and sends it to rest again.
 #[test]
-#[ignore = "granskning 0093, fynd 2"]
 fn review_0093_a_raster_report_from_before_the_rest_is_not_counted_after_it() {
     let tab = Tab::start(page(&OVER));
     let until = to_rest(&tab);
@@ -277,18 +275,16 @@ fn review_0093_a_raster_report_from_before_the_rest_is_not_counted_after_it() {
     assert!(framed(&next), "the page runs a second frame: {next:?}");
 }
 
-/// Finding 3. SPEC-11.3.10's last sentence: a single call that reaches
-/// the hard limit stops the page. The two calls the budget itself makes
-/// into the module (the warning `vy_event` and the forced `vy_suspend`,
-/// `Runtime::breach`) are made with their results thrown away. Before
-/// the PR a forced `vy_suspend` that ran into the hard limit was
-/// followed by a stop anyway; now the page rests and runs again, and
-/// spends up to three hard limits (8 × 8 ms each) per rest besides its
-/// frames. A warning that runs into the hard limit was not stopped
-/// before the PR either.
+/// Finding 3. SPEC-11.3.10's last sentence, as the PR had it: a single
+/// call that reaches the hard limit stops the page. The two calls the
+/// budget itself makes into the module (the warning `vy_event` and the
+/// forced `vy_suspend`, `Runtime::breach`) were made with their results
+/// thrown away, and reached the hard limit without a stop. Since the
+/// review the owner's word is that no page is ever stopped for its time
+/// (SPEC-11.3.10 as it reads now): those calls, like a frame, are cut
+/// short at the hard limit, and the page rests and runs on.
 #[test]
-#[ignore = "granskning 0093, fynd 3"]
-fn review_0093_a_call_the_budget_makes_that_reaches_the_hard_limit_stops_the_page() {
+fn review_0093_a_call_the_budget_makes_that_reaches_the_hard_limit_is_cut_short() {
     for (what, spend) in [
         (
             "vy_suspend",
@@ -309,12 +305,18 @@ fn review_0093_a_call_the_budget_makes_that_reaches_the_hard_limit_stops_the_pag
         let mut msgs = tab.tick(16);
         msgs.extend(tab.tick(32));
         msgs.extend(tab.tick(32 + REST_MS));
+        let after = tab.tick(32 + REST_MS + 16);
         tab.end();
-        let reason = stopped(&msgs);
-        assert!(
-            reason.is_some_and(vy_runtime::Error::is_over_budget),
-            "{what} ran into the hard limit and the page was not stopped: {reason:?}, {:?}",
+        let reason = stopped(&msgs).or(stopped(&after));
+        assert_eq!(
+            reason,
+            None,
+            "{what} ran into the hard limit: {:?}",
             said(&msgs)
+        );
+        assert!(
+            framed(&msgs[msgs.len() - 1..]) || framed(&after),
+            "{what}: the page runs on after its rest: {msgs:?} {after:?}"
         );
     }
 }
@@ -344,7 +346,7 @@ fn review_0093_a_page_always_over_its_budget_runs_on_without_end() {
         assert!(
             msgs.iter().all(|m| matches!(
                 m,
-                ToShell::Frame { .. } | ToShell::Idle | ToShell::Log { .. }
+                ToShell::Frame { .. } | ToShell::Idle | ToShell::Again | ToShell::Log { .. }
             )),
             "{msgs:?}"
         );
@@ -368,7 +370,6 @@ fn review_0093_a_page_always_over_its_budget_runs_on_without_end() {
 /// hidden tab sends at once (and the shell writes) comes only with the
 /// shell's next ask for it.
 #[test]
-#[ignore = "granskning 0093, fynd 6"]
 fn review_0093_a_tab_hidden_while_its_page_rests_is_told_at_once() {
     let tab = Tab::start(page(&OVER));
     to_rest(&tab);
@@ -405,7 +406,8 @@ fn review_0093_what_comes_while_the_page_rests_is_given_in_order() {
         });
     }
     let early = tab.tick(until - 1);
-    assert_eq!(early, [ToShell::Idle]);
+    // (Answered `Again` since the review: the shell ticks on.)
+    assert_eq!(early, [ToShell::Again]);
     let woken = tab.tick(until);
     tab.end();
     assert!(framed(&woken), "{woken:?}");
