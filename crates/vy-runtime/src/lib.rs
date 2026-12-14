@@ -1350,6 +1350,27 @@ impl Runtime {
         self.suspended
     }
 
+    /// After a forced suspend (SPEC-5.3.3), let the module run again, as
+    /// a tab that is shown again does (SPEC-11.3.10): the budget's count
+    /// starts afresh and a frame is wanted. Nothing for a module that is
+    /// not suspended, has exited or was never initialized.
+    pub fn wake(&mut self) {
+        if !self.suspended || !self.initialized || self.host().exited.is_some() {
+            return;
+        }
+        self.suspended = false;
+        self.budget_streak = 0;
+        self.frame_over = false;
+        self.host_mut().wants_frame = true;
+        self.host_mut().log(
+            LogSource::Host,
+            level::WARN,
+            "frames again after a rest: the page went over its frame budget twice in a row \
+             (SPEC-5.3.3, SPEC-11.3.10)"
+                .to_string(),
+        );
+    }
+
     /// Code passed to `exit`, if the module called it.
     pub fn exit_code(&self) -> Option<i32> {
         self.host().exited

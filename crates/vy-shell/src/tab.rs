@@ -22,12 +22,23 @@ use vy_runtime::{
     Transport,
 };
 
+/// How long a page rests after a forced suspend before it runs again
+/// (SPEC-11.3.10), in ms of the shell's clock.
+pub const REST_MS: i64 = 250;
+
 /// The tab loop's state around the runtime.
 pub struct TabLoop<T: IpcTransport> {
     transport: T,
     rt: Option<Runtime>,
-    /// Set once the page is dead (trap, exit, hard limit, forced suspend).
+    /// Set once the page is dead (trap, exit, hard limit).
     stopped: bool,
+    /// After a forced suspend (SPEC-5.3.3) the page rests until this
+    /// clock and then runs again (SPEC-11.3.10); what comes for it
+    /// meanwhile is held, in order, and given to it then.
+    resting: Option<i64>,
+    held: Vec<ToTab>,
+    /// The latest clock the shell gave, in ms.
+    clock_ms: i64,
     styles_sent: usize,
     images_sent: Vec<bool>,
     /// The models the shell holds: those sent and not let go since.
@@ -78,6 +89,9 @@ impl<T: IpcTransport> TabLoop<T> {
             transport,
             rt: None,
             stopped: false,
+            resting: None,
+            held: Vec::new(),
+            clock_ms: 0,
             styles_sent: 0,
             images_sent: Vec::new(),
             models_sent: std::collections::BTreeSet::new(),
@@ -127,6 +141,41 @@ impl<T: IpcTransport> TabLoop<T> {
 
     /// Handle one message; false when the loop should end.
     fn handle(&mut self, msg: ToTab) -> io::Result<bool> {
+        // A page that rests after a forced suspend (SPEC-11.3.10): the
+        // shell's ticks are answered idle until its rest is over, and
+        // then it runs again with what came meanwhile. What a page has
+        // nothing to do with (the store, the clipboard, the end of a
+        // recording) and a new load or the end are taken at once.
+        if let Some(until) = self.resting {
+            match &msg {
+                ToTab::Tick { clock_ms } if *clock_ms < until => {
+                    self.clock_ms = *clock_ms;
+                    self.send(&ToShell::Idle)?;
+                    return Ok(true);
+                }
+                ToTab::Tick { .. } => {
+                    self.wake()?;
+                    // (What came meanwhile may have sent it to rest again.)
+                    if self.resting.is_some() {
+                        self.send(&ToShell::Idle)?;
+                        return Ok(true);
+                    }
+                }
+                ToTab::Load(_) => {
+                    self.resting = None;
+                    self.held.clear();
+                }
+                ToTab::Shutdown
+                | ToTab::SaveStorage
+                | ToTab::Clipboard { .. }
+                | ToTab::StopRecording
+                | ToTab::CodeCache { .. } => {}
+                _ => {
+                    self.held.push(msg);
+                    return Ok(true);
+                }
+            }
+        }
         // Spent by this message, whatever it is: the cache was for the
         // load that follows its frame and for nothing later.
         let code_cache = self.code_cache.take();
@@ -397,6 +446,7 @@ impl<T: IpcTransport> TabLoop<T> {
     }
 
     fn tick(&mut self, clock_ms: i64) -> io::Result<()> {
+        self.clock_ms = clock_ms;
         let Some(rt) = self.alive() else {
             return self.send(&ToShell::Idle);
         };
@@ -435,9 +485,10 @@ impl<T: IpcTransport> TabLoop<T> {
                     wants_more,
                     over_budget: stats.over_budget,
                 })?;
-                // A frame may have suspended the module (SPEC-5.3.3).
+                // A frame may have suspended the module (SPEC-5.3.3): it
+                // rests and runs again (SPEC-11.3.10).
                 if self.rt.as_ref().is_some_and(Runtime::is_suspended) {
-                    self.stop("module suspended after repeated budget breaches (SPEC-5.3.3)")?;
+                    self.rest();
                 }
                 Ok(())
             }
@@ -455,12 +506,38 @@ impl<T: IpcTransport> TabLoop<T> {
         match r {
             Ok(()) => {
                 if self.rt.as_ref().is_some_and(Runtime::is_suspended) {
-                    self.stop("module suspended after repeated budget breaches (SPEC-5.3.3)")?;
+                    self.rest();
                 }
                 Ok(())
             }
             Err(e) => self.stop(&e.to_string()),
         }
+    }
+
+    /// The page went over its frame budget twice in a row and was
+    /// suspended (SPEC-5.3.3): it rests [`REST_MS`] and then runs again,
+    /// as a tab that is shown again does (SPEC-11.3.10). It is never
+    /// stopped for that: a page that is always over its budget runs a
+    /// little now and then, and the user decides whether to close it.
+    fn rest(&mut self) {
+        if self.resting.is_none() && !self.stopped {
+            self.resting = Some(self.clock_ms + REST_MS);
+        }
+    }
+
+    /// The rest is over: the page runs again, and what came for it
+    /// meanwhile is given to it, in order.
+    fn wake(&mut self) -> io::Result<()> {
+        self.resting = None;
+        if let Some(rt) = self.rt.as_mut() {
+            rt.wake();
+        }
+        for msg in std::mem::take(&mut self.held) {
+            if !self.handle(msg)? {
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn stop(&mut self, reason: &str) -> io::Result<()> {
@@ -733,6 +810,111 @@ mod tests {
                 return out;
             }
         }
+    }
+
+    /// A page whose every frame is over its budget and that asks for the
+    /// next: 3 million turns of a loop (over 8 ms of fuel, under the hard
+    /// limit), and an event that asks for a frame and logs that it came.
+    fn always_over() -> Vec<u8> {
+        wat::parse_str(
+            r#"(module
+                (import "vy" "request_frame" (func $more))
+                (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (data (i32.const 0) "event")
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                    call $more
+                    i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32)
+                    (local $i i32)
+                    (local.set $i (i32.const 3000000))
+                    (block (loop
+                        (br_if 1 (i32.eqz (local.get $i)))
+                        (local.set $i (i32.sub (local.get $i) (i32.const 1)))
+                        (br 0)))
+                    call $more
+                    i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                    (if (i32.eq (local.get 0) (i32.const 1)) (then
+                        (drop (call $log (i32.const 0) (i32.const 0) (i32.const 5)))))
+                    i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        )
+        .unwrap()
+    }
+
+    /// SPEC-11.3.10, SPEC-5.3.3: a page that goes over its frame budget
+    /// twice in a row is suspended, rests [`REST_MS`] and runs again; it is
+    /// never stopped for it. While it rests the shell's ticks are answered
+    /// idle and what comes for it is held, and it is given that when it
+    /// runs again, before its next frame.
+    #[test]
+    fn spec_11_3_10_a_page_over_its_budget_rests_and_runs_again() {
+        let (tx, rx, h) = start();
+        tx.send(ToTab::Load(Box::new(load_request(always_over(), 0))).encode())
+            .unwrap();
+        recv_until(&rx, |m| matches!(m, ToShell::Loaded { ok: true, .. }));
+        let frame = |m: &ToShell| matches!(m, ToShell::Frame { .. } | ToShell::Idle);
+        let stopped = |msgs: &[ToShell]| msgs.iter().any(|m| matches!(m, ToShell::Stopped { .. }));
+        let mut clock = 0;
+        // Twice over in a row: the second frame suspends it, and it rests.
+        for _ in 0..2 {
+            clock += 16;
+            tx.send(ToTab::Tick { clock_ms: clock }.encode()).unwrap();
+            let msgs = recv_until(&rx, frame);
+            assert!(matches!(
+                msgs.last(),
+                Some(ToShell::Frame {
+                    over_budget: true,
+                    ..
+                })
+            ));
+            assert!(!stopped(&msgs));
+        }
+        let rested_at = clock;
+        // While it rests: idle, and an event is held.
+        clock += 16;
+        tx.send(
+            ToTab::Event {
+                kind: 1,
+                a: 0,
+                b: 0,
+                c: 0,
+                d: 0,
+                clock_ms: clock,
+            }
+            .encode(),
+        )
+        .unwrap();
+        tx.send(ToTab::Tick { clock_ms: clock }.encode()).unwrap();
+        let msgs = recv_until(&rx, frame);
+        assert_eq!(msgs.last(), Some(&ToShell::Idle), "{msgs:?}");
+        assert!(!stopped(&msgs));
+        // After the rest it runs again: the held event first, then a frame.
+        clock = rested_at + REST_MS;
+        tx.send(ToTab::Tick { clock_ms: clock }.encode()).unwrap();
+        let msgs = recv_until(&rx, frame);
+        assert!(!stopped(&msgs), "{msgs:?}");
+        assert!(
+            matches!(msgs.last(), Some(ToShell::Frame { .. })),
+            "{msgs:?}"
+        );
+        let logs: Vec<&str> = msgs
+            .iter()
+            .filter_map(|m| match m {
+                ToShell::Log { message, .. } => Some(message.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            logs.iter().any(|l| l.contains("frames again after a rest")),
+            "{logs:?}"
+        );
+        assert!(logs.contains(&"event"), "{logs:?}");
+        tx.send(ToTab::Shutdown.encode()).unwrap();
+        h.join().unwrap();
     }
 
     /// SPEC-9.1.1, SPEC-5.1.1, SPEC-5.1.2, SPEC-6.2.1: a load answers
