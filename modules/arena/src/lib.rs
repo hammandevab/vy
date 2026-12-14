@@ -2915,6 +2915,13 @@ impl App for Page {
         // weapons are to be built in it.)
         let alone = self.client.world.setup.mode == mode::LAST;
         self.three.hold = playing && alone && three::drawn() > HEAVY;
+        self.three.ridden = self.client.riding()
+            || self
+                .client
+                .world
+                .fig
+                .iter()
+                .any(|f| f.present && f.alive() && f.riding());
         let pace = if self.client.live {
             music::ROOM_PACE
         } else {

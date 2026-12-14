@@ -145,3 +145,25 @@ koden men inte hört eller sett. Den gamla sidans kostnad i tornet byggde jag in
 
 Rätta fynd 1 och gör om bilderna. Ta sedan bort `#[ignore]` från mina tester för de fynd som rättas.
 Fynd 6 bör tas i samma vända. Fynd 2–5 och 7 kan tas nu eller senare, och fynd 8 är ägarens.
+
+## Efter granskningen
+
+Rättat av författaren i grenen, och granskarens tester för fynd 1–7 är inte längre ignorerade:
+
+- **Fynd 1.** Varje sak på marken har med sig `mag` och `spare` över tråden (två byte till; det
+  fullaste svaret är 4 053 av 6 144). Cyklarna står åt sitt håll i sin färg hos alla. Bilderna där
+  en cykel syns är gjorda om: `stadencykel`, `stadencyklar`, `hojden`, `stadentrangsel` och
+  `staden`. Granskarens test av det fullaste svaret räknar nu en sak som 18 byte.
+- **Fynd 2.** Cykeln i förstaperson målas efter sidans egen hand.
+- **Fynd 3.** Den som lämnar rummet på en cykel lämnar den där den var (`State::unseat`).
+- **Fynd 4.** Sidan ber inte om en duck på cykeln, så draget sägs inte om och om igen.
+- **Fynd 5.** Den som cyklar tar inte upp något alls i rummet, som sidan.
+- **Fynd 6.** Cyklarna byggs också när sidan håller igen, om någon cyklar (`Three::ridden`, som
+  sidan sätter). Granskarens test sätter den som sidan gör. Tornet med tre andra intill är
+  fortfarande 99 %.
+- **Fynd 7.** Noteringen förklarar `granden` som granskaren fann. I `stadencykel` står spelaren
+  inom räckhåll och ser ner på cykeln, och tangenten syns.
+- **Fynd 8** (ägarens beslut). Jag föreslår att ägaren låter det vara så här tills vidare, och att
+  en cykel styrs mer som en cykel (full fart bara framåt, långsamt åt sidan och bakåt) när
+  rörelserna görs om med sprint och glidning: det kräver att rummet och sidan räknar farten av
+  riktningen mot blicken på samma sätt, och det hör till det arbetet.

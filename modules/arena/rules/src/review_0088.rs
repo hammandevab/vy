@@ -107,7 +107,6 @@ fn len(p: (i32, i32)) -> f64 {
 /// (`wire::write_view`), and `wire::read_view` leaves the rest 0: every
 /// bike on the page stands the same way, in the first paint.
 #[test]
-#[ignore = "granskning 0088, fynd 1: a bike's way and paint do not go over the wire"]
 fn review_0088_a_lying_bike_s_way_and_paint_go_over_the_wire() {
     let (s, me) = room(19, &[b"Prov"], false);
     let mut buf = [0u8; wire::MAX_VIEW];
@@ -642,7 +641,6 @@ fn review_0088_the_room_of_the_town_s_cases_is_the_same_but_for_the_bikes() {
 /// until the next one. One put out on a bike leaves it where it fell
 /// (`State::fall_from`); one who leaves is to do the same.
 #[test]
-#[ignore = "granskning 0088, fynd 3: a bike is gone when its rider leaves"]
 fn review_0088_a_rider_who_leaves_leaves_the_bike() {
     let (mut s, who) = room(19, &[b"Ett", b"Tva"], false);
     let d = bikes(&s)[4];
@@ -720,13 +718,15 @@ fn review_0088_the_fullest_answer_has_room_and_no_more_is_read() {
     );
     assert!(n + 1_000 < wire::MAX_VIEW, "{n}");
     // One more thing on the ground than there may be: the count says 81
-    // and the 81st follows.
-    let at = n - 4 - 1 - wire::VIEW_HAPS * 20 - 16 * DROPS - 1;
+    // and the 81st follows. (A thing on the ground is 18 bytes since its
+    // way and paint go over the wire, the rättning of fynd 1; 16 before.)
+    const ONE: usize = 18;
+    let at = n - 4 - 1 - wire::VIEW_HAPS * 20 - ONE * DROPS - 1;
     assert_eq!(usize::from(buf[at]), DROPS);
     let mut more = buf[..at].to_vec();
     more.push(DROPS as u8 + 1);
-    more.extend_from_slice(&buf[at + 1..at + 1 + 16 * DROPS]);
-    more.extend_from_slice(&buf[at + 1..at + 1 + 16]);
-    more.extend_from_slice(&buf[at + 1 + 16 * DROPS..n]);
+    more.extend_from_slice(&buf[at + 1..at + 1 + ONE * DROPS]);
+    more.extend_from_slice(&buf[at + 1..at + 1 + ONE]);
+    more.extend_from_slice(&buf[at + 1 + ONE * DROPS..n]);
     assert!(wire::read_view(&more).is_none());
 }
