@@ -391,7 +391,7 @@ fn review_0074_a_step_under_a_roof_on_the_teams_maps_sounds_of_their_floor() {
         let mut steps = Vec::new();
         for i in 0..45 {
             now += 16;
-            c.keys(now, (1, 0), false, false, false);
+            c.keys(now, (1, 0), false, false, false, false);
             c.place(now, 16.0);
             if i % 3 == 0 {
                 now = net.round_trip(&mut c, now);

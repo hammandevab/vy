@@ -10,6 +10,7 @@
 
 use crate::drops::{Drop, DROPS};
 use crate::geo::{Body, Solid, Want};
+use crate::motion::Motion;
 use crate::nade::{Cloud, Fire, Nade, CLOUDS, FIRES, FREE, KINDS, NADES};
 use crate::storm::Storm;
 use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS};
@@ -24,8 +25,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// among them, each with its `mag` and `spare` (a bike's way and paint),
 /// and a figure's hand may be its bike, Arena 19. 16 since the maps are
 /// three, Kanalen, Varvet and Staden, numbered 0, 1 and 2, later in Arena
-/// 19: a page of 15 would draw another map than the room plays.)
-pub const VERSION: u8 = 16;
+/// 19: a page of 15 would draw another map than the room plays. 17 since
+/// a move may ask for a sprint and a figure carries its breath, Arena
+/// 20.)
+pub const VERSION: u8 = 17;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -265,6 +268,7 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 walking,
                 duck,
                 jump,
+                sprint,
             } => {
                 w.u8(ask::MOVE);
                 w.u16(seq);
@@ -273,7 +277,8 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 w.u8(u8::from(moving)
                     | u8::from(walking) << 1
                     | u8::from(duck) << 2
-                    | u8::from(jump) << 3);
+                    | u8::from(jump) << 3
+                    | u8::from(sprint) << 4);
             }
             Input::Shot {
                 seq,
@@ -382,6 +387,7 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
                     walking: flags & 2 != 0,
                     duck: flags & 4 != 0,
                     jump: flags & 8 != 0,
+                    sprint: flags & 16 != 0,
                 }
             }
             ask::SHOT => {
@@ -469,6 +475,9 @@ pub struct FigureView {
     pub pitch: i16,
     pub course: Course,
     pub dir: u8,
+    /// How it runs, and whether its player asks it to sprint (Arena 20).
+    pub motion: Motion,
+    pub sprint: bool,
 }
 
 impl FigureView {
@@ -496,6 +505,8 @@ impl FigureView {
         pitch: 0,
         course: Course::EMPTY,
         dir: 0,
+        motion: Motion::REST,
+        sprint: false,
     };
 
     pub fn has(&self, f: u8) -> bool {
@@ -864,6 +875,13 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
             w.u8(who);
         }
         w.u8(f.dir);
+        // How it runs (Arena 20): its breath, and its sprint or slide.
+        let m = f.motion;
+        w.i16(m.stamina);
+        w.u32(time32(m.since));
+        w.u8(u8::from(m.sprint) | u8::from(f.sprint) << 1);
+        w.u32(time32(m.slide));
+        w.u8(m.slide_dir);
     }
     w.u8(s.nades.iter().filter(|n| n.kind != FREE).count() as u8);
     for n in s.nades.iter().filter(|n| n.kind != FREE) {
@@ -1047,6 +1065,17 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
             );
         }
         f.dir = r.u8()?;
+        let stamina = r.i16()?;
+        let since = time64(r.u32()?);
+        let bits = r.u8()?;
+        f.motion = Motion {
+            stamina,
+            since,
+            sprint: bits & 1 != 0,
+            slide: time64(r.u32()?),
+            slide_dir: r.u8()?,
+        };
+        f.sprint = bits & 2 != 0;
         *world.fig.get_mut(i)? = f;
     }
     let n = usize::from(r.u8()?);

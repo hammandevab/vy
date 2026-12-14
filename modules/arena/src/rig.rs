@@ -69,6 +69,12 @@ pub struct Stance {
     pub out: f32,
     /// A clock for what it does standing still, in seconds.
     pub t: f32,
+    /// How much it sprints and slides, 0 to 1 (Arena 20,
+    /// `three::run_pose`): a sprint carries the weapon low across the
+    /// body and leans into the run; a slide sits low, the leading leg
+    /// out before it and the other bent under, leaning back.
+    pub sprint: f32,
+    pub slide: f32,
 }
 
 /// The parts of a figure placed, and its weapon.
@@ -277,9 +283,16 @@ pub fn pose(s: &Stance) -> Pose {
     let bounce = 0.028 * run * (1.0 - cos(2.0 * phase)) * 0.5 * ground;
     let dip = 0.1 * libm::expf(-s.landed / 110.0) * ground;
     let breath = 0.004 * sin(s.t * 1.9) * (1.0 - run);
-    let hip_y = 0.95 - 0.49 * low - bounce - dip + breath + 0.04 * s.air;
+    let slide = s.slide.clamp(0.0, 1.0);
+    let sprint = s.sprint.clamp(0.0, 1.0) * (1.0 - slide);
+    let hip_y =
+        (0.95 - 0.49 * low - bounce - dip + breath + 0.04 * s.air) * (1.0 - slide) + 0.36 * slide;
     let sway = 0.022 * sin(phase) * run * ground;
-    let lean = 0.05 + 0.1 * run * ch + 0.32 * low - 0.12 * s.air * (s.rise / 4.0).clamp(-1.0, 1.0);
+    let lean = (0.05 + 0.1 * run * ch + 0.32 * low
+        - 0.12 * s.air * (s.rise / 4.0).clamp(-1.0, 1.0)
+        + 0.18 * sprint)
+        * (1.0 - slide)
+        - 0.35 * slide;
     let roll = 0.07 * run * sh;
     let twist = 0.14 * sin(phase) * run * ground;
     let flinch = 0.16 * libm::expf(-s.hurt / 90.0);
@@ -330,6 +343,17 @@ pub fn pose(s: &Stance) -> Pose {
             crate::math::scale(on_ground, ground),
             crate::math::scale(in_air, s.air),
         );
+        // In a slide the leading (left) leg is out before the hips and
+        // the other bent under them.
+        let slid = if side > 0.0 {
+            [0.14, ANKLE, 0.02]
+        } else {
+            [-0.1, ANKLE + 0.02, 0.72]
+        };
+        let foot = add(
+            crate::math::scale(foot, 1.0 - slide),
+            crate::math::scale(slid, slide),
+        );
         let hip = at(&pelvis, [side * 0.1, -0.03, 0.0]);
         // The knee goes forward, and outward in a duck.
         let pole = [side * (0.25 + 0.9 * low) + sh * 0.4, 0.15, 1.0 + ch * 0.2];
@@ -352,14 +376,19 @@ pub fn pose(s: &Stance) -> Pose {
         Hold::Blade | Hold::Bike => ([0.2, 0.16 + bob, 0.3], None, 0.5),
     };
     let lowered = if s.reloading { 1.0 } else { 0.0 };
+    // In a sprint the weapon is carried low, turned across the body.
     let weapon = mul(
         &mul(
             &aim,
-            &shift([grip[0], grip[1] - 0.08 * lowered, grip[2] - 0.035 * kick]),
+            &shift([
+                grip[0] - 0.06 * sprint,
+                grip[1] - 0.08 * lowered - 0.1 * sprint,
+                grip[2] - 0.035 * kick - 0.06 * sprint,
+            ]),
         ),
         &mul(
-            &turn_x(-0.07 * kick + 0.45 * lowered + tilt),
-            &turn_y(-0.25 * lowered),
+            &turn_x(-0.07 * kick + 0.45 * lowered + tilt + 0.55 * sprint),
+            &turn_y(-0.25 * lowered + 0.7 * sprint),
         ),
     );
     let hanging = |side: f32| -> V3 {
@@ -460,6 +489,8 @@ mod tests {
             reloading: false,
             out: -1.0,
             t: 0.0,
+            sprint: 0.0,
+            slide: 0.0,
         }
     }
 
@@ -498,6 +529,8 @@ mod tests {
                     -1.0
                 },
                 t: f * 0.016,
+                sprint: 0.0,
+                slide: 0.0,
             };
             let p = pose(&s);
             for (id, m) in p.parts.iter() {
@@ -625,6 +658,8 @@ mod tests {
                 reloading: false,
                 out: -1.0,
                 t: 0.0,
+                sprint: 0.0,
+                slide: 0.0,
             });
             let hands: Vec<f32> = p
                 .parts

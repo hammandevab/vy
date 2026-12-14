@@ -313,6 +313,8 @@ impl State {
                 f.reload_end = i64::MAX;
                 f.burst = 0;
                 f.scoped = false;
+                // Nobody sprints or slides on a bike (Arena 20).
+                f.motion = f.motion.stopped(now);
                 self.rewalk(i);
             }
             return;

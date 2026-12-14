@@ -132,6 +132,7 @@ fn crowd(seed: u64, lag: i64, ms: i64) -> (i64, i64, i32) {
                     walking: false,
                     duck: false,
                     jump: false,
+                    sprint: false,
                 },
             );
             seq[k] = seq[k].wrapping_add(1);
@@ -154,7 +155,7 @@ fn crowd(seed: u64, lag: i64, ms: i64) -> (i64, i64, i32) {
 /// Figure `i` stands, ducking or not, jumping or not, from now.
 fn stand(s: &mut State, i: usize, duck: bool, jump: bool) {
     let t = s.t;
-    s.moved(i, t, (0, false, false, duck), jump);
+    s.moved(i, t, (0, false, false, duck), jump, false);
 }
 
 /// `top` on the head of `under`, who stands, on open floor at `p` (as
@@ -176,7 +177,7 @@ fn try_on_head(s: &mut State, top: usize, under: usize, p: P) {
     s.advance(s.t + 300);
     s.place(top, (p.0, p.1 - 12 * M / 10), 0);
     let ahead = towards(s.fig[top].pos(s.t), p);
-    s.moved(top, s.t, (ahead, true, false, false), true);
+    s.moved(top, s.t, (ahead, true, false, false), true, false);
     s.advance(s.t + 450);
     stand(s, top, false, false);
     s.advance(s.t + 1_500);
@@ -239,6 +240,7 @@ fn review_0063_advance_is_ticks_with_others_in_the_way() {
                 walking: dice.roll(4) == 0,
                 duck: dice.roll(4) == 0,
                 jump: dice.roll(8) == 0,
+                sprint: false,
             };
             seq = seq.wrapping_add(1);
             fast.input(me, input);
@@ -304,7 +306,7 @@ fn review_0063_a_crowd_takes_no_room_from_a_player_s_moves() {
                             .wrapping_add(dice.roll(128) as u8)
                             .wrapping_sub(64);
                         let go = (dir, dice.roll(3) != 0, false, dice.roll(6) == 0);
-                        s.moved(j, now, go, dice.roll(20) == 0);
+                        s.moved(j, now, go, dice.roll(20) == 0, false);
                     }
                 }
                 let at = s.fig[me].pos(now);
@@ -322,6 +324,7 @@ fn review_0063_a_crowd_takes_no_room_from_a_player_s_moves() {
                     walking: false,
                     duck: dice.roll(5) == 0,
                     jump: dice.roll(10) == 0,
+                    sprint: false,
                 };
                 s.input(me, input);
                 seq = seq.wrapping_add(1);
