@@ -101,6 +101,8 @@ mod tests18;
 mod tests19;
 #[cfg(test)]
 mod tests20;
+#[cfg(test)]
+mod tests24;
 
 use alloc::format;
 use alloc::string::String;
@@ -871,15 +873,22 @@ impl Page {
         };
         self.voices.retain(|&end| end > now);
         let most = VOICES.saturating_sub(self.music.voices() + 1);
+        // Ringing ears hear the rest less (the owner, 14 December).
+        let dull = 1.0 - 0.75 * self.client.deafness(now);
         for c in core::mem::take(&mut self.client.cues) {
             let mut kind = c.kind;
+            let gain = if kind == cue::DEAF {
+                c.gain
+            } else {
+                c.gain * dull
+            };
             // A shot from far off is heard as one.
             if (cue::SHOT + 1..cue::FAR).contains(&kind)
                 && c.at.is_some_and(|p| ear.far(p) > sound::FAR_M)
             {
                 kind = cue::FAR + sound::far_of((kind - cue::SHOT) as u8);
             }
-            let Some((left, right)) = ear.hear(kind, c.at, c.gain * self.menu.volume()) else {
+            let Some((left, right)) = ear.hear(kind, c.at, gain * self.menu.volume()) else {
                 continue;
             };
             let busy = self.voices.len();
@@ -1754,10 +1763,16 @@ impl Page {
         if let Some(j) = followed {
             let fig = &w.fig[j];
             let bot = three::is_bot(c, j);
-            let name = if bot {
-                format!("Följer {} (bot) · {} hp", fig.name(), fig.hp)
+            let who = if bot {
+                format!("{} (bot)", fig.name())
             } else {
-                format!("Följer {} · {} hp", fig.name(), fig.hp)
+                String::from(fig.name())
+            };
+            // The one who put the player out is followed first, for a while.
+            let name = if c.killer.0 == j as u8 && me.is_some_and(|m| m.team() != fig.team()) {
+                format!("Slog ut dig: {who} · {} hp", fig.hp)
+            } else {
+                format!("Följer {who} · {} hp", fig.hp)
             };
             let k = &self.menu.keys;
             let hint = if c.may_take_over().is_some() {

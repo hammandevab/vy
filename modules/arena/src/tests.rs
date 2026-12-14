@@ -8365,8 +8365,9 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 /// before the slide, the breath and the climb, Arena 20, and 13 503 522
 /// before a bike's rolling and squeal, Arena 21, and 13 892 562 before
 /// wood and plaster breaking and a barricade nailed up, Arena 22, and
-/// 14 551 324 before the factions' four, Arena 23.)
-const REVIEW_0066_HELD_BYTES: usize = 15_302_458;
+/// 14 551 324 before the factions' four, Arena 23, and 15 302 458 before
+/// the ears ringing.)
+const REVIEW_0066_HELD_BYTES: usize = 15_546_014;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each

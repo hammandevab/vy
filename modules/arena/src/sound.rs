@@ -125,7 +125,10 @@ pub mod cue {
     pub const CRY: usize = SHADOW + 1;
     pub const WHOOSH: usize = CRY + 1;
     pub const SCAN: usize = WHOOSH + 1;
-    pub const COUNT: usize = SCAN + 1;
+    /// The ears ringing after a blast near by or a hard fight (the
+    /// owner, 14 December).
+    pub const DEAF: usize = SCAN + 1;
+    pub const COUNT: usize = DEAF + 1;
 }
 
 /// What a foot comes down on, or a shot ends in.
@@ -280,6 +283,7 @@ pub fn reach(k: usize) -> (f32, f32) {
         CRY => (900.0, 18.0),
         WHOOSH => (700.0, 10.0),
         SCAN => (500.0, 4.0),
+        DEAF => (500.0, 1.0),
         _ => (700.0, 1.0),
     }
 }
