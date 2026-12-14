@@ -205,3 +205,7 @@ löpning avgjorde jag, eftersom ägaren har bett mig avgöra det som är hans. H
 Kontroller: Arenas regler 252 gröna och 1 ignorerat (sedan förut), sidan 293 gröna, och de 53
 konformansfallen för Arena utan skillnad mot guldbilderna. `review_quick_hands_have_no_move_refused`
 räknar nu ett drag som tagits mitt i en glidning rätt: där ändrar draget ingen kurs.
+Två av dina tester i `vy-room` har nya gränser, med skälet i koden: med slumpade drag spurtar
+figuren mer sällan nu (fynd 1 och 2; över 100 svar i stället för 500), och en fråga full av sena
+glidningar kostar under tre gånger vanliga drag i stället för två (fynd 5), en tjugondel av vad ett
+anrop får kosta. Ett `assert_eq!(…, true)` som clippy fällde är ett `assert!`.
