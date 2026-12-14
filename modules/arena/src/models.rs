@@ -1342,31 +1342,6 @@ fn painted(m: &mut Model, lo: [f32; 2], hi: [f32; 2], c: Rgb) {
     }
 }
 
-/// The same on both halves of a map: what is painted on one side is
-/// painted on the other turned half a turn, as the map itself is.
-fn painted_both(m: &mut Model, lo: [f32; 2], hi: [f32; 2], c: Rgb) {
-    painted(m, lo, hi, c);
-    painted(m, [-hi[0], -hi[1]], [-lo[0], -lo[1]], c);
-}
-
-/// A line of dashes along x (`along` 0) or z (1): from `span.0` to
-/// `span.1` at `at` on the other axis, 14 cm wide, a dash and a gap of
-/// 1.2 metres each.
-fn dashes(m: &mut Model, along: usize, at: f32, span: (f32, f32), c: Rgb) {
-    let (w, dash) = (0.14, 1.2);
-    let mut a = span.0;
-    while a < span.1 {
-        let b = (a + dash).min(span.1);
-        let (lo, hi) = if along == 0 {
-            ([a, at - w / 2.0], [b, at + w / 2.0])
-        } else {
-            ([at - w / 2.0, a], [at + w / 2.0, b])
-        };
-        painted(m, lo, hi, c);
-        a += 2.0 * dash;
-    }
-}
-
 /// A zone's letter, 2 by 2.8 metres, read by one who comes from the
 /// west: its top to the east.
 fn letter(m: &mut Model, rows: [&[u8; 5]; 7], mid: [f32; 2], c: Rgb) {
@@ -1392,13 +1367,14 @@ fn letter(m: &mut Model, rows: [&[u8; 5]; 7], mid: [f32; 2], c: Rgb) {
     }
 }
 
-/// What is painted on the ground of map `k`: the lines of a quay or of a
-/// street, and the letters of its two zones where they are (`zones`, in
-/// metres). It lies flat a little over the floor; what a solid stands
-/// on is not seen.
-pub fn markings(k: usize, zones: Option<[[f32; 2]; 2]>) -> Model {
-    const YELLOW: Rgb = [214, 172, 36];
-    const PALE: Rgb = [224, 224, 214];
+/// What is painted on the ground of map `map`: the letters of its two
+/// zones where they are (`zones`, in metres), in red earth. It lies flat
+/// a little over the floor; what a solid stands on is not seen. (Until
+/// Arena 19 the harbour, the town, the goods yard and the warehouse yard
+/// had lines of their own, chosen by the map's number; the maps left have
+/// none, and the numbers mean other maps since: granskning 0090, fynd 1.
+/// A new map's lines come here by its name.)
+pub fn markings(map: usize, zones: Option<[[f32; 2]; 2]>) -> Model {
     const OCHRE: Rgb = [138, 70, 44];
     const A: [&[u8; 5]; 7] = [
         b".###.", b"#...#", b"#...#", b"#####", b"#...#", b"#...#", b"#...#",
@@ -1406,73 +1382,11 @@ pub fn markings(k: usize, zones: Option<[[f32; 2]; 2]>) -> Model {
     const B: [&[u8; 5]; 7] = [
         b"####.", b"#...#", b"#...#", b"####.", b"#...#", b"#...#", b"####.",
     ];
+    let _ = map;
     let mut m = Model::new();
-    let ink = match k {
-        0 => {
-            // The harbour: the lanes along the quay north and south of
-            // the warehouse, a box about the warehouse, and bars across
-            // the three gaps in each row of containers.
-            for z in [-9.5f32, 9.5] {
-                painted(&mut m, [-17.5, z - 0.08], [17.5, z + 0.08], YELLOW);
-            }
-            for (lo, hi) in [
-                ([-11.4f32, -7.4f32], [11.4f32, -7.25f32]),
-                ([-11.4, 7.25], [11.4, 7.4]),
-                ([-11.4, -7.4], [-11.25, 7.4]),
-                ([11.25, -7.4], [11.4, 7.4]),
-            ] {
-                painted(&mut m, lo, hi, YELLOW);
-            }
-            for gap in [-14.0f32, 0.0, 14.0] {
-                for bar in 0..5 {
-                    let z = gap - 1.8 + bar as f32 * 0.8;
-                    painted_both(&mut m, [-18.3, z], [-17.7, z + 0.4], YELLOW);
-                }
-            }
-            YELLOW
-        }
-        1 => {
-            // The town: a line of dashes down the streets north and
-            // south of the square and the two beside it, and a crossing
-            // over each where they meet the gates.
-            for z in [-10.5f32, 10.5] {
-                dashes(&mut m, 0, z, (-15.0, 15.0), PALE);
-            }
-            for x in [-12.0f32, 12.0] {
-                dashes(&mut m, 1, x, (-7.0, 7.0), PALE);
-            }
-            for bar in 0..6 {
-                let z = -2.75 + bar as f32 * 1.0;
-                painted_both(&mut m, [-16.0, z], [-13.6, z + 0.5], PALE);
-            }
-            PALE
-        }
-        3 => {
-            // The goods yard: the rails under the two trains on either
-            // side of the middle, dark steel on the ground.
-            const RAIL: Rgb = [70, 66, 62];
-            for track in [-13.75f32, -4.75] {
-                for side in [-0.72f32, 0.72] {
-                    let x = track + side;
-                    painted_both(&mut m, [x - 0.04, -22.0], [x + 0.04, 22.0], RAIL);
-                }
-            }
-            PALE
-        }
-        4 => {
-            // The yard: lanes of yellow down the middle way and along the
-            // ends of the halls and yards, and a box about each zone.
-            for z in [-9.0f32, 9.0] {
-                painted(&mut m, [-21.0, z - 0.08], [21.0, z + 0.08], YELLOW);
-            }
-            YELLOW
-        }
-        // The ruins and the castle: nothing but the letters, in red earth.
-        _ => OCHRE,
-    };
     if let Some(zones) = zones {
-        letter(&mut m, A, zones[0], ink);
-        letter(&mut m, B, zones[1], ink);
+        letter(&mut m, A, zones[0], OCHRE);
+        letter(&mut m, B, zones[1], OCHRE);
     }
     m
 }

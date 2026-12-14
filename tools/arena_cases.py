@@ -16,10 +16,11 @@ res = "\n".join(f'  {{path = "modules/arena/res/{x}.png", w = 512, h = 512}},' f
 def listing(rooms):
     """The server's answer to `list`: how many rooms, then for each its
     code, its players and what it says of itself (wire::write_info: the
-    version 1, game, map, phase, round, score, figures, bots, standing)."""
+    version, 2 since Arena 19, then game, map, phase, round, score,
+    figures, bots, standing)."""
     out = [len(rooms)]
     for code, players, info in rooms:
-        out += [len(code)] + list(code.encode()) + [players, 10, 1] + info
+        out += [len(code)] + list(code.encode()) + [players, 10, 2] + info
     return out
 
 def case(name, note, w, h, frames, seed=None, ms=None, how=(), events=(), semantic=None, count=None):
@@ -92,7 +93,7 @@ IN = [ENTER + "  # Enter i startmenyn: spela nu, och musen låses vid det trycke
 def turn(dx, dy, after, note=""):
     return ['{kind = "pointer_delta", dx = %d, dy = %d, after_frames = %d},%s' % (dx, dy, after, ("   # " + note) if note else "")]
 cases = [
-    case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar", 1280, 800, 53, semantic="arena"),
+    case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar (Kanalen är byggd efter 56 frames: granskning 0090, fynd 2)", 1280, 800, 63, semantic="arena"),
     case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 53,
          count=listing([
              # game, map, phase, round, score, figures, bots, standing
@@ -107,7 +108,7 @@ cases = [
                  '{kind = "pointer_down", x = 700, y = 480, after_frames = 40},  # ett klick väljer det andra rummet',
                  '{kind = "pointer_up", x = 700, y = 480},']),
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),
-    case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den", 1280, 800, 55,
+    case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den (sidan frågar efter ett rum när Kanalen är byggd, efter 56 frames: granskning 0090, fynd 2)", 1280, 800, 65,
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),
     case("arena-1280x800@1-kop", "Kanalen i köptiden (frö 3, 2,5 s): startplatsen, butiken öppen med vapen, skydd och granater", 1280, 800, 61, 3, 2500, how=["map:0"], semantic="arena-kop",
          events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken']),
