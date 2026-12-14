@@ -206,3 +206,32 @@ hotanalysens argument (fynd 2), så att beslutet fattas på rätt grund, och sl�
 ägaren köra provbygget en gång och skicka loggraden: säger Windows "ingen post" med en felkod som
 `dns.rs` inte känner, är det där rättningen hör hemma. Fynd 3 och 4 rör samma rader och kan tas i
 samma vända. Fynd 5–7 är små.
+
+## Efter granskningen
+
+Rättat av författaren i grenen. Granskarens tester för fynd 1, 3, 4, 6 och 7 är inte längre
+ignorerade.
+
+- **Fynd 1** (sätt a, som granskaren föreslog). SPEC-7.4.7 säger igen bara "saknar `v=vy1`-post".
+  Ett misslyckat uppslag har en egen mening, SPEC-7.4.8: frågan om `net` och inget annat, inte
+  `identity`. SPEC-G.2.7 betyder alltså det den betydde. SPEC-7.4.3 och SPEC-11.3.8 nämner båda
+  undantagen. Ett nytt test, `spec_7_4_8_a_failed_lookup_asks_about_net_alone`. Följden för ägaren:
+  på en dator där uppslaget misslyckas går Arena att spela, men inställningarna följer inte
+  kontot där förrän uppslaget fungerar.
+- **Fynd 2** (ägarens beslut, avgjort av författaren tills ägaren säger annat): ändringen står
+  kvar, så att Arena går att spela på fler datorer. Hotanalysens nya avsnitt säger nu rakt ut att
+  en sajt med DNS-post bara skyddas för dem vars uppslag fungerar, och att rättningen hör hemma i
+  `dns.rs` om loggen visar att Windows menar "ingen post". Granskarens test för läget visar nu
+  `identity` nekad efter ett misslyckat uppslag.
+- **Fynd 3.** Bara byggjobbet avbryts av en nyare push; publiceringen gör klart det den börjat.
+- **Fynd 4.** Förhandsversionen och taggen görs en gång och står kvar. Vid varje bygge byts
+  zip-filen (`gh release upload --clobber`) och texten (`gh release edit`). Granskarens körning av
+  jobbet med ett eget `gh` väntar sig nu de anropen.
+- **Fynd 5.** Granskarens test står kvar i `crates/vy-cli/tests/review_0091.rs`.
+- **Fynd 6.** Instruktionerna säger att zip-filen ska packas upp först, att Arena kräver ABI 1.6
+  och att Intygs ABI 1.4 finns från 0.7.0, och de nämner frågan om Vy-ID. Listan med nyheter är
+  dagens. Texten till releasen säger, när ABI:t inte är fryst, att man laddar ner igen om Arena
+  slutar fungera.
+- **Fynd 7.** Hotanalysens regel, punkt 4 och tabell, och kommentarerna i `fetch.rs` och
+  `policy.rs` säger det som gäller. SPEC-7.4.8 säger "uppslaget av `_vy.<värd>`".
+

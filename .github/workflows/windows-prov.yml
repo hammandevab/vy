@@ -32,9 +32,10 @@
 # Från main läggs mappen också ut publikt, som en förhandsversion med taggen
 # `provbygge` på projektets release-sida (jobbet `publicera`, ägarens ja den
 # 14 december 2026): en fast länk som vem som helst kan ladda ner utan att
-# logga in, så att vänner kan spela Arena från servern. Den byts ut vid varje
-# bygge, är ingen release och märks aldrig som den senaste; release.yml och
-# taggarna v* är orörda (docs/RELEASING.md).
+# logga in, så att vänner kan spela Arena från servern. Zip-filen och texten
+# byts vid varje bygge; förhandsversionen och taggen står kvar (granskning
+# 0091, fynd 4). Den är ingen release och märks aldrig som den senaste;
+# release.yml och taggarna v* är orörda (docs/RELEASING.md).
 name: windows-prov
 
 on:
@@ -45,16 +46,17 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: windows-prov-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   prov:
     runs-on: windows-latest
+    # A newer build cancels an older one; the publication of a build that
+    # has been made is never cut short (granskning 0091, fynd 3).
+    concurrency:
+      group: windows-prov-${{ github.ref }}
+      cancel-in-progress: true
     outputs:
       artifact: ${{ steps.abi.outputs.artifact }}
     defaults:
@@ -382,8 +384,8 @@ jobs:
             intyg-fonster.png
           retention-days: 14
 
-  # Mappen från main, publikt: förhandsversionen `provbygge`, som tas bort och
-  # görs på nytt för varje bygge, så att länken till zip-filen är densamma
+  # Mappen från main, publikt: förhandsversionen `provbygge`, gjord en gång,
+  # där zip-filen och texten byts vid varje bygge, så att länken är densamma
   # (https://github.com/<repo>/releases/download/provbygge/Vy-Windows-provbygge.zip).
   # Ingen nyckel och inget en ID-tjänst gjort följer med; det prövas en gång
   # till här, på det som faktiskt läggs ut.
@@ -418,12 +420,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          ARTIFACT: ${{ needs.prov.outputs.artifact }}
         run: |
           short=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
           day=$(date -u +%Y-%m-%d)
+          # While an ABI version is under work the build says so, as its
+          # artifact's name does.
+          abi=""
+          case "$ARTIFACT" in
+            *ofryst*) abi="Det har en ABI-version som inte är fryst än: slutar Arena fungera, ladda ner filen igen." ;;
+          esac
           cat > notes.md <<EOF
           Provbygge av Vy för Windows, byggt från main ($short) den $day. Det här är ingen release:
-          programmet är inte signerat, och filen byts ut varje gång något ändras på main.
+          programmet är inte signerat, och filen byts ut varje gång något ändras på main. $abi
 
           **Så spelar du Arena med vänner**
 
@@ -436,7 +445,13 @@ jobs:
 
           Mer om vad som finns i mappen står i Instruktioner.txt.
           EOF
-          gh release delete provbygge --repo "$REPO" --cleanup-tag --yes || true
-          gh release create provbygge Vy-Windows-provbygge.zip --repo "$REPO" --prerelease --latest=false \
-            --target "$GITHUB_SHA" --title "Vy – senaste provbygge för Windows" --notes-file notes.md
+          title="Vy – senaste provbygge för Windows"
+          if gh release view provbygge --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload provbygge Vy-Windows-provbygge.zip --repo "$REPO" --clobber
+            gh release edit provbygge --repo "$REPO" --prerelease --latest=false --title "$title" \
+              --notes-file notes.md
+          else
+            gh release create provbygge Vy-Windows-provbygge.zip --repo "$REPO" --prerelease --latest=false \
+              --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi
           echo "::notice title=provbygge::https://github.com/$REPO/releases/download/provbygge/Vy-Windows-provbygge.zip"

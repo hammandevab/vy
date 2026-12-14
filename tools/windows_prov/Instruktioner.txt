@@ -3,12 +3,17 @@ Vy – provbygge för Windows
 
 Spela Arena med vänner
 ----------------------
-1. Dubbelklicka på "Spela Arena via servern.cmd".
-2. Säger Windows "Windows skyddade datorn": klicka på "Mer information" och
+1. Packa upp zip-filen först (högerklicka, "Extrahera alla"), till exempel
+   på skrivbordet. Startar du filerna inifrån zip-filen hittar Windows inte
+   vy-shell.exe.
+2. Dubbelklicka på "Spela Arena via servern.cmd" i mappen Vy.
+3. Säger Windows "Windows skyddade datorn": klicka på "Mer information" och
    sedan "Kör ändå". Programmet är inte signerat, därför frågar Windows.
-3. Vy frågar om sidan får kontakta sin egen server: svara Tillåt. Svaret
-   sparas, så frågan kommer bara första gången.
-4. "Spela nu" i startmenyn tar dig till ett öppet rum. Vill ni vara i samma
+4. Vy frågar om sidan får kontakta sin egen server: svara Tillåt. Svaret
+   sparas, så frågan kommer bara första gången. Har du ett Vy-ID kan Vy
+   också fråga om sidan får veta vem du är: då följer dina inställningar
+   och tangenter med kontot. Svarar du nej spelar du ändå.
+5. "Spela nu" i startmenyn tar dig till ett öppet rum. Vill ni vara i samma
    rum: välj "Eget rum", skriv en kod och ge den till de andra.
 
 Det svarta fönstret visar tangenterna. Klientens logg hamnar i
@@ -18,11 +23,11 @@ Resten av mappen
 ----------------
 
 Det här är inte en release. Det är ett provbygge, och det byggs om varje gång
-något ändras i projektet. Sidorna här använder ABI 1.1 (sprites och 3D-lagret), som
-finns i den släppta klienten från version 0.4.0. Arena använder dessutom
-ABI 1.3 (ljud), som finns i den släppta klienten från version 0.6.0.
-Sidan Intyg använder ABI 1.4 (Vy-ID), som är under arbete och inte finns i
-någon släppt klient: den går bara att prova här.
+något ändras i projektet. Arena kräver ABI 1.6, som är under arbete och inte
+finns i någon släppt klient: den går bara att spela med ett provbygge som det
+här. Hopp med sprites, Hopp 3D och Tassar använder ABI 1.1 (sprites och
+3D-lagret), som finns i den släppta klienten från version 0.4.0, och sidan
+Intyg ABI 1.4 (Vy-ID), som finns från version 0.7.0.
 
 Så här provar du
 ----------------
@@ -180,26 +185,9 @@ den. Ingenting lämnar datorn.
   du är och att Escape släpper musen. Escape tar tillbaka Vys rader, och
   där lämnar samma knapp (hörnen inåt) eller F11 helskärmen.
 
-NYTT i det här provbygget:
-
-- Menyn är ny: en list till vänster med flikarna Spela, Eget rum,
-  Inställningar och Tangenter. Under Spela står en lista över rummen på
-  servern med spel, bana, runda och hur många som spelar. Klicka på ett
-  rum och tryck "Gå med", eller klicka två gånger. Ett eget rum syns i
-  listan bara om du kryssar i "Visa rummet i listan".
-- Napalm: en fjärde granat för $ 800 (tangent 7). Den brinner i sju
-  sekunder med blå och orange eld och skadar den som står i den, och mer
-  den som stod nära när den slog ut.
-- Händerna håller runt greppet, med rundade fingrar, och den andra handen
-  under handskyddet. Vapnen har fler detaljer.
-- Köpmenyn visar vapnets riktiga 3D-modell, som vrider sig sakta.
-- Ljudet är omgjort: ett skott är smällen och luften närmast, och byns eko
-  hörs en gång när salvan är slut i stället för efter varje skott. Stegen
-  har inga korta reflexer längre, och alla ljud är i 48 kHz.
-- Hjulet på musen kan ställas in under Tangenter ("Hjul upp", "Hjul ner").
-  Utan inställning byter det vapen som förut.
-- Kartan i hörnet finns i alla spel. I lagens spel står laget på den, och
-  en motståndare som någon i laget ser syns en stund.
+Nytt i Arena den här veckan: cyklar på Staden (E sätter dig på en), knivar som
+stannar i handen när du granskar dem (F) och hörs olika mot väggar och
+kroppar, och bara de tre nya banorna kvar: Kanalen, Varvet och Staden.
 
 Det hörs först när du har klickat i sidan. Börja med låg volym, särskilt i
 hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.

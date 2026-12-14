@@ -165,9 +165,10 @@ fn publish(plant: &str) -> Ran {
 /// Finding 5 (it holds; the branch's own test is the weaker one): the
 /// job `publicera` as it runs, with a `gh` of the test's own: it
 /// downloads the build's folder, zips it with the folder `Vy` at the top
-/// (the notes say "i mappen Vy"), deletes the pre-release `provbygge` and
-/// makes it again at the commit built, marked as a pre-release and never
-/// the latest, and nothing else; the notes name the commit. A key in the
+/// (the notes say "i mappen Vy"), replaces the zip and the notes of the
+/// pre-release `provbygge` (since finding 4; it deleted and made it again
+/// before), marked as a pre-release and never the latest, and nothing
+/// else; the notes name the commit. A key in the
 /// folder, or an ID service's directory, stops the job before any
 /// release is touched. Only that job writes, and it reads the run's
 /// artifacts and nothing more. The branch's own test reads the text in
@@ -195,12 +196,15 @@ fn review_0091_the_publication_runs_as_written_and_stops_on_a_key() {
         ran.calls,
         [
             "run download 1 --repo owner/vy --name vy-windows-prov-ofryst-abi --dir Vy".to_string(),
-            "release delete provbygge --repo owner/vy --cleanup-tag --yes".to_string(),
-            format!(
-                "release create provbygge Vy-Windows-provbygge.zip --repo owner/vy --prerelease \
-                 --latest=false --target {SHA} --title Vy – senaste provbygge för Windows \
-                 --notes-file notes.md"
-            ),
+            // (Since finding 4 the pre-release stays: its zip and notes
+            // are replaced. Made when there is none, as the job's last
+            // branch says.)
+            "release view provbygge --repo owner/vy".to_string(),
+            "release upload provbygge Vy-Windows-provbygge.zip --repo owner/vy --clobber"
+                .to_string(),
+            "release edit provbygge --repo owner/vy --prerelease --latest=false --title Vy – \
+             senaste provbygge för Windows --notes-file notes.md"
+                .to_string(),
         ]
     );
     let notes = std::fs::read_to_string(ran.dir.join("notes.md")).unwrap();
@@ -238,7 +242,6 @@ fn review_0091_the_publication_runs_as_written_and_stops_on_a_key() {
 /// `gh release create`, the link to the zip answers 404 until the next
 /// build of main has finished. The cancelling belongs on the build job.
 #[test]
-#[ignore = "granskning 0091, fynd 3"]
 fn review_0091_a_newer_push_does_not_cancel_a_publication_half_done() {
     let (before, _) = halves();
     let (head, prov) = before.split_once("\njobs:\n").unwrap();
@@ -260,7 +263,6 @@ fn review_0091_a_newer_push_does_not_cancel_a_publication_half_done() {
 /// for those who watch the repository's releases. Kept, with the zip
 /// and the notes replaced in it, the link stays the same.
 #[test]
-#[ignore = "granskning 0091, fynd 4"]
 fn review_0091_the_pre_release_and_its_tag_stay_and_the_zip_is_replaced() {
     let (_, job) = halves();
     assert!(!job.contains("--cleanup-tag"), "the tag stays");
@@ -275,7 +277,6 @@ fn review_0091_the_pre_release_and_its_tag_stay_and_the_zip_is_replaced() {
 /// the release's notes say that the ABI is not frozen, as the artifact's
 /// name does, so that nobody takes the build for a release.
 #[test]
-#[ignore = "granskning 0091, fynd 6"]
 fn review_0091_the_instructions_for_friends_are_true_today() {
     let text = read("tools/windows_prov/Instruktioner.txt");
     let friends = text
@@ -339,7 +340,6 @@ fn review_0091_the_instructions_for_friends_are_true_today() {
 /// above the section that changes it; the field `unconfirmed` of
 /// `Fetched` and `unconfirmed_grants` in the policy say "no record".
 #[test]
-#[ignore = "granskning 0091, fynd 7"]
 fn review_0091_no_text_still_says_a_failed_lookup_asks_nothing() {
     let analysis = read("docs/reviews/hotanalys-obekraftad-nyckel.md");
     let (rule, _) = analysis

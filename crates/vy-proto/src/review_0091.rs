@@ -185,9 +185,10 @@ fn review_0091_a_server_taken_over_behind_a_record_is_asked_about_when_the_looku
             Some(taker.public().to_string().as_str()),
             "{error}: the taker's key, whole"
         );
+        // (`net` alone since finding 1 was set right: SPEC-7.4.8.)
         assert_eq!(
             page.grants(),
-            [("net", Grant::Ask), ("identity", Grant::Ask)],
+            [("net", Grant::Ask), ("identity", Grant::Denied)],
             "{error}"
         );
     }
@@ -203,7 +204,6 @@ fn review_0091_a_server_taken_over_behind_a_record_is_asked_about_when_the_looku
 /// asked for and leave appendix G's reach where it was. A missing record
 /// still asks about both.
 #[test]
-#[ignore = "granskning 0091, fynd 1"]
 fn review_0091_a_failed_lookup_asks_about_net_and_not_who_the_user_is() {
     let publisher = key(3);
     let served = Arc::new(Mutex::new(Served {

@@ -2036,14 +2036,13 @@ fn spec_7_4_7_an_unconfirmed_page_may_be_asked_who_the_user_is() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// SPEC-7.4.7: only a missing record, or a lookup that fails, lets a page
-/// ask. A record that names another key (the owner has said which key is
-/// right), a record that does not read, a key the origin does not serve, a
-/// signature that does not verify, a key log that does not list the key,
-/// and an origin that has a pinned key (SPEC-7.4.4) leave the page
-/// restricted with nothing to ask, as before. (A lookup that failed was
-/// among them until 14 December 2026: on a computer whose resolver fails
-/// the lookup of a Railway host, Arena could not be played.)
+/// SPEC-7.4.7: only a missing record lets a page ask about all it may
+/// (and a lookup that fails about `net` alone, SPEC-7.4.8). A record that
+/// names another key (the owner has said which key is right), a record
+/// that does not read, a key the origin does not serve, a signature that
+/// does not verify, a key log that does not list the key, and an origin
+/// that has a pinned key (SPEC-7.4.4) leave the page restricted with
+/// nothing to ask, as before.
 #[test]
 fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
     let publisher = key(0);
@@ -2134,36 +2133,8 @@ fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
     );
     assert_eq!(page.grants()[0], ("net", Grant::Ask));
 
-    // A lookup that fails is no worse than one that says nothing (since
-    // 14 December 2026): whoever can make it fail can as well make it
-    // answer that there is no record. Whatever the failure, the page is
-    // restricted for it, and the question is there.
-    for error in [
-        DnsError::Timeout,
-        DnsError::ServerFailure(2),
-        DnsError::NoResolver,
-        DnsError::Io("DnsQuery_UTF8 failed with 123".into()),
-    ] {
-        let dns = FakeResolver::default();
-        dns.set(&name, Err(error.clone()));
-        let (page, _s) = fresh(
-            "unconfirmed-failed",
-            &site_with(
-                asking_package(&publisher, &own),
-                std::slice::from_ref(&publisher),
-            ),
-            &dns,
-        );
-        assert_eq!(
-            page.restriction(),
-            Some(&Restriction::DnsFailed {
-                name: name.clone(),
-                error: error.clone()
-            })
-        );
-        assert!(page.unconfirmed_key().is_some(), "{error}");
-        assert_eq!(page.grants()[0], ("net", Grant::Ask), "{error}");
-    }
+    // A lookup that fails is SPEC-7.4.8's (since 14 December 2026), and
+    // asks about `net` alone: `spec_7_4_8_a_failed_lookup_asks_about_net_alone`.
 
     // A key the origin does not serve.
     let dns = FakeResolver::default();
@@ -2307,4 +2278,55 @@ fn spec_7_4_7_nothing_is_kept_for_an_unconfirmed_origin() {
     );
     assert!(f.keys().origin(&a.origin()).is_none(), "nothing at all");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// SPEC-7.4.8: a first visit whose lookup of `_vy.<host>` fails, however
+/// it fails, is restricted for that reason and may ask about `net` for its
+/// own `https://` origin and nothing else: not `identity`, which a missing
+/// record does ask about (SPEC-G.2.7 follows SPEC-7.4.7 only). On the
+/// owner's new computer (14 December 2026) the lookup of the Railway host
+/// failed and Arena could not reach its server.
+#[test]
+fn spec_7_4_8_a_failed_lookup_asks_about_net_alone() {
+    let publisher = key(0);
+    let a = Address::parse("vy://exempel.test/hello").unwrap();
+    let name = vy_manifest::dns_txt_name(a.host());
+    let own = ["https://exempel.test"];
+    let site = Site::new(
+        asking_package(&publisher, &own),
+        Form::Package,
+        std::slice::from_ref(&publisher),
+    );
+    site.lock().unwrap().cache_control = None;
+    for error in [
+        DnsError::Timeout,
+        DnsError::ServerFailure(2),
+        DnsError::NoResolver,
+        DnsError::Io("DnsQuery_UTF8 failed with 123".into()),
+    ] {
+        let dns = FakeResolver::default();
+        dns.set(&name, Err(error.clone()));
+        let server = serve(&site);
+        let (f, dir) = remote_fetcher("failed-net-alone", &server, &dns);
+        let page = f.fetch(&a).unwrap();
+        assert!(!page.trusted(), "{error}");
+        assert!(!f.keys().has_pins(&a.origin()), "{error}");
+        assert_eq!(
+            page.restriction(),
+            Some(&Restriction::DnsFailed {
+                name: name.clone(),
+                error: error.clone()
+            })
+        );
+        assert!(page.unconfirmed_key().is_some(), "{error}");
+        for (cap, grant) in page.grants() {
+            let want = if cap == "net" {
+                Grant::Ask
+            } else {
+                Grant::Denied
+            };
+            assert_eq!(grant, want, "{error}: {cap}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
