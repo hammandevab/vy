@@ -1139,9 +1139,25 @@ impl Page {
         );
         let most = 2.6f32;
         let reach = (most * m) as i64;
-        let free = arena_rules::shot::ray_ground(&c.ground(), o, d, reach)
-            .map_or(most, |t| t.units() as f32 / m);
-        let far = (free - 0.35).clamp(0.2, most);
+        // The way straight back, and a little to either side and up: the
+        // view is wide, and an eye that one ray put just short of a wall
+        // saw through it at its edges (the owner, 14 December). Too near
+        // something behind, the eye is the figure's own.
+        let ground = c.ground();
+        let free = [0u16, 2_600, 62_936]
+            .iter()
+            .map(|&off| {
+                let d = arena_rules::trig::dir(
+                    back_yaw.wrapping_add(32_768).wrapping_add(off),
+                    if off == 0 { 1_400 } else { 2_400 },
+                );
+                arena_rules::shot::ray_ground(&ground, o, d, reach)
+                    .map_or(most, |t| t.units() as f32 / m)
+            })
+            .fold(most, f32::min);
+        let far = (free - 0.45).clamp(0.0, most);
+        // (Too near: a little before the head, as if through its eyes.)
+        let far = if far < 0.3 { -0.3 } else { far };
         let one = arena_rules::trig::ONE as f32;
         let eye_at = [
             head[0] + d.0 as f32 / one * far,
