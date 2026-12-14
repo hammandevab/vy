@@ -80,8 +80,10 @@ skrevs innan arbetet började; under den står vad som blev av den.
 - Bygget börjar inte där spelaren själv står i vägen, väntar högst en sekund på att någon annan
   flyttar sig, och slutar vid första steget.
 - Varje ruta i indexen har en mask över det som går sönder i rutans lista (`index_masks`,
-  `fine_masks`), så den snabba vägen gäller där inget borta ligger nära. Med indexet med
-  barrikader hela matchen kostar det dyraste anropet 1,5 % mer, mot 13 % utan maskerna.
+  `fine_masks`), så den snabba vägen gäller där inget borta ligger nära. Det dyraste anropet i
+  `the_longest_a_page_can_stay_away_…` kostar 49,6 miljoner. Med indexet med barrikader hela
+  matchen, som när en barrikad är byggd, kostar det 50,5 miljoner, knappt 2 % mer, mot 13 % utan
+  maskerna. Provets gräns är 50 miljoner, hälften av vad ett anrop får kosta.
 - Bara figurer inom åtta meter (`NEAR_CHANGE`) från det som ändrades hålls tillbaka; de andras
   drag når bakåt som förut.
 - Sidan ritar märken, eld, kamera och hörnkarta med sin egen mark. Trä som går sönder låter som

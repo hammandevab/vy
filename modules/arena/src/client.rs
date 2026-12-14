@@ -766,7 +766,18 @@ impl Client {
     }
 
     pub fn ground(&self) -> Ground<'static> {
-        self.map().ground().without(self.world.gone)
+        self.map().ground().without(self.gone())
+    }
+
+    /// What of the map that breaks is gone, as the room last said; before
+    /// it has said anything, as at the start of a round: the barricades
+    /// are not built, and the doors stand.
+    pub fn gone(&self) -> u64 {
+        if self.live {
+            self.world.gone
+        } else {
+            self.map().unbuilt()
+        }
     }
 
     /// Whether the room takes a shot at its time `room`, as far as the
