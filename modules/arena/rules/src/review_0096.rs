@@ -66,7 +66,6 @@ fn people(a: u8, b: u8) -> (State, usize) {
 /// helmet, and its ability ready when the play begins. It gets 100,
 /// nothing on, and an ability that is never ready that round.
 #[test]
-#[ignore = "granskning 0096, fynd 2"]
 fn review_0096_one_who_comes_in_during_the_freeze_has_its_faction_s_gifts() {
     let mut s = State::new();
     s.open(96);
@@ -100,7 +99,10 @@ fn review_0096_one_who_comes_in_during_the_freeze_has_its_faction_s_gifts() {
             .find(|&j| s.fig[j].present && s.fig[j].bot && s.fig[j].team == team)
             .unwrap()
     };
-    assert_eq!(s.fig[bot_of(&s, mine)].hp, 125);
+    assert_eq!(
+        s.fig[bot_of(&s, mine)].hp,
+        crate::faction::full(crate::faction::BARBARIANS)
+    );
     let b = bot_of(&s, 1 - mine);
     assert_eq!((s.fig[b].armour, s.fig[b].helmet), (FULL, true));
     // The two who came in do not.
@@ -114,7 +116,15 @@ fn review_0096_one_who_comes_in_during_the_freeze_has_its_faction_s_gifts() {
     };
     assert_eq!(
         (got(&s, barbarian), got(&s, cyborg)),
-        ((125, 0, false, begins), (FULL, FULL, true, begins)),
+        (
+            (
+                crate::faction::full(crate::faction::BARBARIANS),
+                0,
+                false,
+                begins
+            ),
+            (FULL, FULL, true, begins)
+        ),
         "(hp, armour, helmet, ability ready) of the barbarian and the cyborg who came in"
     );
 }
@@ -128,7 +138,6 @@ fn review_0096_one_who_comes_in_during_the_freeze_has_its_faction_s_gifts() {
 /// goes the way the player looked when the page asked before, a round
 /// trip earlier. Here the player has turned about since.
 #[test]
-#[ignore = "granskning 0096, fynd 3"]
 fn review_0096_the_fireball_and_the_gas_go_the_way_the_player_looked_when_it_pressed() {
     for (fac, kind) in [(MAGES, nade::FIREBALL), (CHEMISTS, nade::GAS)] {
         let (mut s, me) = people(fac, if fac == MAGES { BARBARIANS } else { MAGES });
@@ -137,7 +146,13 @@ fn review_0096_the_fireball_and_the_gas_go_the_way_the_player_looked_when_it_pre
         s.fig[me].yaw = 16_384;
         s.fig[me].pitch = 0;
         let mut q = [0u8; wire::MAX_ASK];
-        let n = wire::write_ask((49_152, 0), &[Input::Ability { seq: 7 }], &mut q);
+        // (Efter granskningen: the press carries the aim it was made with.)
+        let press = Input::Ability {
+            seq: 7,
+            yaw: 49_152,
+            pitch: 0,
+        };
+        let n = wire::write_ask((49_152, 0), &[press], &mut q);
         assert!(wire::read_ask(&q[..n], |i| s.input(me, i)));
         assert_eq!(s.fig[me].yaw, 49_152, "the room has the new aim");
         let flying = s
@@ -196,7 +211,6 @@ fn walled(s: &State, span: i32) -> ((i32, i32), (i32, i32)) {
 /// with a foe it sees: turns to it, stands or steps aside, and fires at
 /// it, into the wall. Without the scan it does not fire.
 #[test]
-#[ignore = "granskning 0096, fynd 1"]
 fn review_0096_a_bot_does_not_fire_into_a_wall_at_one_it_knows_of_by_the_scan() {
     let mut s = State::new();
     s.open(96);
@@ -282,7 +296,6 @@ fn review_0096_a_bot_does_not_fire_into_a_wall_at_one_it_knows_of_by_the_scan() 
 /// a wall since granskning 0075 (`Fire::reaches`), and a burst harms only
 /// those it reaches (`shot::clear`).
 #[test]
-#[ignore = "granskning 0096, fynd 5"]
 fn review_0096_gas_does_not_harm_through_a_wall() {
     let (mut s, me) = people(CHEMISTS, BARBARIANS);
     let mine = s.fig[me].team;
@@ -326,7 +339,6 @@ fn review_0096_gas_does_not_harm_through_a_wall() {
 /// scan is hidden once a player has it, and one a war cry made tougher is
 /// not, while the player's own from its last life go on.
 #[test]
-#[ignore = "granskning 0096, fynd 7"]
 fn review_0096_one_who_takes_over_a_bot_has_what_the_abilities_did_to_it() {
     let mut s = State::new();
     s.open(96);
@@ -409,7 +421,11 @@ fn review_0096_the_engine_is_the_definition_with_the_player_s_ability() {
             let mut inputs: Vec<Input> = Vec::new();
             let at = t - dice.below(60) as i64;
             match dice.below(10) {
-                0 | 1 => inputs.push(Input::Ability { seq }),
+                0 | 1 => inputs.push(Input::Ability {
+                    seq,
+                    yaw: dice.below(65_536) as u16,
+                    pitch: 0,
+                }),
                 2 => inputs.push(Input::Shot {
                     seq,
                     t: at,

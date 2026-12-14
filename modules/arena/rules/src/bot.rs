@@ -110,14 +110,12 @@ fn tune(level: u8, skill: u8) -> (i64, i32, i32, i32, u32) {
 }
 
 /// Whether bot `i` at `eye` facing `yaw` sees figure `j` (Arena 23): one
-/// its team's scan shows it sees through walls; one in its shadow it
-/// sees only near; a chemist sees through smoke.
+/// in its shadow it sees only near; a chemist sees through smoke. (One
+/// its team's scan shows it does not see: it knows where it is,
+/// [`known`].)
 fn sees_figure(s: &State, i: usize, eye: V, yaw: u16, j: usize) -> bool {
     let now = s.t;
     let b = s.fig[j].body(now);
-    if now < s.fig[j].scanned_until && s.foes(i, j) {
-        return true;
-    }
     if s.shadowed(j) && dist2(b.p, (eye.0 as i32, eye.1 as i32)) > i64::from(SHADOW_SEEN).pow(2) {
         return false;
     }
@@ -157,6 +155,28 @@ fn use_ability(s: &mut State, i: usize, foe: Option<usize>) {
         s.use_ability(i);
     }
 }
+
+/// Where the nearest of the other team stands that bot `i` at `p` knows
+/// of without seeing it (Arena 23): one its team's scan shows, and to a
+/// mage one that fired within [`MAGE_HEARS_MS`].
+fn known(s: &State, i: usize, p: P) -> Option<P> {
+    let now = s.t;
+    let mage = s.faction_of(i) == faction::MAGES;
+    (0..SLOTS)
+        .filter(|&j| {
+            let g = &s.fig[j];
+            g.present
+                && g.alive
+                && s.foes(i, j)
+                && (now < g.scanned_until || (mage && now - g.last_shot < MAGE_HEARS_MS))
+        })
+        .map(|j| s.fig[j].pos(now))
+        .min_by_key(|&q| dist2(p, q))
+}
+
+/// How long a mage knows where one of the other team who fired stands:
+/// as the page shows it to a player (`MAGE_SEES_MS`).
+const MAGE_HEARS_MS: i64 = 2_000;
 
 /// How near a bot sees one in its shadow (Arena 23).
 const SHADOW_SEEN: i32 = 4 * M;
@@ -351,6 +371,15 @@ pub fn think(s: &mut State, i: usize) {
     // Its faction's ability, when it serves (Arena 23).
     if !blind {
         use_ability(s, i, foe.map(|(_, j)| j));
+    }
+    // Seeing nobody, it goes to the nearest it knows of: one its team's
+    // scan shows, or to a mage one that just fired (granskning 0096,
+    // fynd 1: it shot through walls at those the scan showed).
+    if foe.is_none() && !blind {
+        if let Some(q) = known(s, i, p) {
+            s.fig[i].mind.lead = q;
+            s.fig[i].mind.lead_t = now;
+        }
     }
     let skill = me.mind.skill;
     if let Some((_, j)) = foe {

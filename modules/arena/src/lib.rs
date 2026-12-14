@@ -1253,6 +1253,9 @@ impl Page {
         // the head and how far (Arena 23).
         if let Some(mine) = me.filter(|_| !self.shop) {
             let mage = c.faction() == faction::MAGES;
+            // Where a distance was written: one more as near is not written
+            // over it (granskning 0096, fynd 8).
+            let mut said: Vec<(f32, f32)> = Vec::new();
             for (i, g) in w.fig.iter().enumerate() {
                 if !g.present || !g.alive() || g.team() == mine.team() {
                     continue;
@@ -1270,11 +1273,17 @@ impl Page {
                 }
                 let col = Color::rgba(0xFF, 0x5A, 0x3C, 0xE8);
                 f.rect(Rect::new(x - 7.0, y - 7.0, 14.0, 14.0), 3.0, col)?;
-                f.text_centred(
-                    Rect::new(x - 30.0, y + 9.0, 60.0, 14.0),
-                    self.s.dim,
-                    &format!("{} m", far as i32),
-                )?;
+                if said
+                    .iter()
+                    .all(|&(sx, sy)| (sx - x).abs() > 60.0 || (sy - y).abs() > 16.0)
+                {
+                    said.push((x, y));
+                    f.text_centred(
+                        Rect::new(x - 30.0, y + 9.0, 60.0, 14.0),
+                        self.s.dim,
+                        &format!("{} m", far as i32),
+                    )?;
+                }
             }
         }
 

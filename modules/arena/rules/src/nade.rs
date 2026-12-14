@@ -962,8 +962,11 @@ impl State {
                 if !g.present || !g.alive || g.team == c.team {
                     continue;
                 }
-                let chest = shot::chest_of(&g.body(now));
-                if apart(o, chest) < i64::from(CLOUD_R) {
+                let body = g.body(now);
+                let (chest, head) = (shot::chest_of(&body), shot::head_of(&body));
+                // Not through a wall (granskning 0096, fynd 5).
+                let reaches = shot::clear(&ground, o, chest) || shot::clear(&ground, o, head);
+                if apart(o, chest) < i64::from(CLOUD_R) && reaches {
                     self.burn(usize::from(c.by), c.team, j, GAS_HARM, chest);
                 }
             }

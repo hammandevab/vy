@@ -1277,9 +1277,13 @@ pub enum Input {
         t: i64,
         on: bool,
     },
-    /// Use the ability of the figure's faction (Arena 23).
+    /// Use the ability of the figure's faction, looking as `yaw` and
+    /// `pitch` say: the fireball and the gas go that way (Arena 23;
+    /// granskning 0096, fynd 3).
     Ability {
         seq: u16,
+        yaw: u16,
+        pitch: i16,
     },
 }
 
@@ -1303,7 +1307,7 @@ impl Input {
             | Input::Pick { seq, .. }
             | Input::Restart { seq }
             | Input::Build { seq, .. }
-            | Input::Ability { seq } => Some(seq),
+            | Input::Ability { seq, .. } => Some(seq),
         }
     }
 }
@@ -1467,6 +1471,25 @@ impl State {
     /// where everyone is on their own.
     pub fn foes(&self, i: usize, j: usize) -> bool {
         i != j && (self.alone() || self.fig[i].team != self.fig[j].team)
+    }
+
+    /// What figure `i`'s faction gives it when a round begins, or when it
+    /// comes in before the play begins: its health and armour, its ability
+    /// ready when the play begins, and nothing of the abilities on it
+    /// (Arena 23; granskning 0096, fynd 2).
+    pub fn gifts(&mut self, i: usize) {
+        let fac = self.faction_of(i);
+        let ready = self.round_t0 + FREEZE;
+        let f = &mut self.fig[i];
+        f.hp = faction::full(fac);
+        if fac == faction::CYBORGS {
+            f.armour = FULL;
+            f.helmet = true;
+        }
+        f.ability_ready = ready;
+        f.ability_t = i64::MIN / 2;
+        f.tough_until = i64::MIN / 2;
+        f.scanned_until = i64::MIN / 2;
     }
 
     /// The faction of figure `i`'s team (Arena 23): none where everyone
@@ -2265,19 +2288,7 @@ impl State {
                 if f.nade_in_hand().is_some() {
                     f.hand = f.armed_hand();
                 }
-                // What the team's faction gives every round, and its
-                // ability ready when the play begins (Arena 23).
-                let fac = self.faction_of(i);
-                let f = &mut self.fig[i];
-                f.hp = faction::full(fac);
-                if fac == faction::CYBORGS {
-                    f.armour = FULL;
-                    f.helmet = true;
-                }
-                f.ability_ready = now + FREEZE;
-                f.ability_t = i64::MIN / 2;
-                f.tough_until = i64::MIN / 2;
-                f.scanned_until = i64::MIN / 2;
+                self.gifts(i);
                 let face = map.facing(side);
                 self.place(i, p, face);
                 if self.fig[i].bot {
@@ -3735,6 +3746,12 @@ impl State {
         f.blind = b.blind;
         f.blind_t = b.blind_t;
         f.blind_by = b.blind_by;
+        // What the abilities did to the bot, and when its own is ready
+        // again, are the player's now (granskning 0096, fynd 7).
+        f.ability_ready = b.ability_ready;
+        f.ability_t = b.ability_t;
+        f.tough_until = b.tough_until;
+        f.scanned_until = b.scanned_until;
         // What the bot was dealt is the player's now: whoever helped put
         // it out helped put out the player.
         for row in self.harm.iter_mut() {
@@ -3802,6 +3819,8 @@ impl State {
             if alone {
                 Self::bare_alone(f);
                 self.woke = self.woke.saturating_add(1);
+            } else {
+                self.gifts(i);
             }
             self.place_on(i, p, z, face);
             if self.fig[i].bot && !self.alone() {
@@ -4091,7 +4110,14 @@ impl State {
                 }
             }
             Input::Build { t, on, .. } => self.build_at(i, t, on),
-            Input::Ability { .. } => self.use_ability(i),
+            Input::Ability { yaw, pitch, .. } => {
+                if self.fig[i].alive {
+                    let f = &mut self.fig[i];
+                    f.yaw = yaw;
+                    f.pitch = pitch.clamp(-trig::PITCH_MAX, trig::PITCH_MAX);
+                }
+                self.use_ability(i)
+            }
         }
     }
 
