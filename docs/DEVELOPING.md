@@ -67,6 +67,14 @@ bild och ett semantiskt träd att jämföra med. Hur filen ser ut och var den sk
 det finns ännu inget sätt att ge den riktiga klienten inmatning utan fönster. I fönstret sparas
 det sidan lagt i sin lagring inom ett par sekunder och när fliken göms, laddas om eller stängs.
 
+## Med en assistent i en chatt
+
+`vy-dev handbook --out BYGGHANDBOK.md` skriver hela bygghandboken i en fil: hur man arbetar,
+den här guiden, SDK:t, ABI-listningarna och rummen och Vy-ID. Lägg den i ett Claude-projekt, eller
+ge den till en assistent i början av en chatt, och be om sidan eller spelet. Assistenten skriver
+filerna och säger vilka kommandon du ska köra. Handboken för den senaste versionen ligger också i
+repot, i `docs/BYGGHANDBOK.md`.
+
 ## Med Studio
 
 ```sh
