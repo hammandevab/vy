@@ -21,7 +21,8 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// fourth grenade, Arena 14. 13 since weapon 11 is the grenade launcher
 /// and grenade kind 4 its round, 14 since map 10 is Staden, Arena 18,
 /// and 15 since a view may carry 80 things on the ground, Staden's bikes
-/// among them, and a figure's hand may be its bike, Arena 19.)
+/// among them, each with its `mag` and `spare` (a bike's way and paint),
+/// and a figure's hand may be its bike, Arena 19.)
 pub const VERSION: u8 = 15;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
@@ -896,6 +897,9 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     for d in s.drops.iter().filter(|d| d.lies()) {
         w.u16(d.id);
         w.u8(d.weapon);
+        // (A bike's way and paint, Arena 19; a weapon's rounds.)
+        w.u8(d.mag);
+        w.u8(d.spare);
         w.u8(d.by);
         w.i32(d.p.0);
         w.i32(d.p.1);
@@ -1094,6 +1098,8 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         world.drops[k] = Drop {
             id: r.u16()?,
             weapon: r.u8()?,
+            mag: r.u8()?,
+            spare: r.u8()?,
             by: r.u8()?,
             p: (r.i32()?, r.i32()?, r.i32()?),
             ..Drop::NONE

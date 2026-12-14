@@ -2283,7 +2283,9 @@ impl Client {
     ) {
         let alive = self.alive();
         let moving = (forward != 0 || right != 0) && alive;
-        let duck = duck && alive;
+        // Nobody ducks on a bike: asked for, the room's no would have the
+        // move said again and again (granskning 0088, fynd 4).
+        let duck = duck && alive && !self.riding();
         // A jump only from the ground, as the page has it.
         let jump = jump && alive && !self.my_body(self.room_now(now)).air;
         // The direction of the keys, turned by the way the player faces.

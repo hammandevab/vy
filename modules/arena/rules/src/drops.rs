@@ -317,8 +317,9 @@ impl State {
             }
             return;
         }
-        // Hands on the bar: one who rides takes up no weapon.
-        if f.riding() && !is_gear(d.weapon) {
+        // Hands on the bar: one who rides takes up nothing, as its page
+        // offers nothing (granskning 0088, fynd 5).
+        if f.riding() {
             return;
         }
         if is_gear(d.weapon) {

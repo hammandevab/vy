@@ -3413,6 +3413,11 @@ impl State {
     }
 
     fn unseat(&mut self, i: usize) {
+        // One who goes on a bike leaves it where it was (granskning 0088,
+        // fynd 3).
+        if self.fig[i].riding() && self.fig[i].alive {
+            self.alight(i);
+        }
         // One who woke as the game was dealt and goes before it begins
         // was not there when it began: the one in its place is counted
         // instead (granskning 0058, fynd 4).

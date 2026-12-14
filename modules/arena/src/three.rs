@@ -414,6 +414,10 @@ pub struct Three {
     /// seen from far off. Set by the page in play after a frame that drew
     /// much (granskning 0087, fynd 1).
     pub hold: bool,
+    /// Whether someone rides a bike (Arena 19): then a bike's shapes are
+    /// built while the page holds back too, or the rider would sit on
+    /// nothing (granskning 0088, fynd 6).
+    pub ridden: bool,
     /// Every figure drawn, out of view too: for the tests of which part
     /// is drawn.
     #[cfg(test)]
@@ -724,6 +728,7 @@ impl Three {
             weights: None,
             props: [Up::Not; props::SHAPES],
             hold: false,
+            ridden: false,
             #[cfg(test)]
             see_all: false,
             built: 0,
@@ -1022,7 +1027,7 @@ impl Three {
                     | Job::Blade(_)
                     | Job::Butterfly(_)
                     | Job::FarPart(..)
-            ) || matches!(j, Job::Prop(_, s) if is_bike(*s))
+            ) || (!self.ridden && matches!(j, Job::Prop(_, s) if is_bike(*s)))
         };
         let Some(job) = jobs(first).find(|j| {
             !self.done(*j)
@@ -2775,9 +2780,9 @@ impl Three {
     /// closed round the grips, the arms from the shoulders to them. The
     /// bar sways a little as the cranks turn.
     fn ridden(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
-        let paint = c
-            .me()
-            .map_or(0, |f| f.hand.saturating_sub(weapons::BIKE_HAND));
+        // The page's own hand, which has the bike at once (granskning
+        // 0088, fynd 2).
+        let paint = c.hand.saturating_sub(weapons::BIKE_HAND);
         let cranked = rig::crank(v.stride);
         let sway = 0.012 * sin(cranked) * (1.0 - v.air);
         let g = rig::bike::GRIP;

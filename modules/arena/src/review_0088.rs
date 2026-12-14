@@ -131,7 +131,6 @@ fn on_a_bike(names: &[&[u8]], paint: u8) -> (Room, Client, i64, Drop) {
 /// changes colour when the room's word comes. Nor does it know which way
 /// a bike stands: every one is drawn the same way.
 #[test]
-#[ignore = "granskning 0088, fynd 1: the page has no bike's paint nor way"]
 fn review_0088_the_page_gets_on_a_bike_in_the_paint_the_room_gives_it() {
     let mut r = Room::new(&[b"Prov"]);
     let mut c = Client::new();
@@ -240,7 +239,6 @@ fn review_0088_the_keys_on_a_bike_do_on_the_page_what_they_do_in_the_room() {
 /// its keys ask (`Client::keys`, `unsaid`), says the same move four
 /// times a second for as long as Ctrl is held. On foot it says it once.
 #[test]
-#[ignore = "granskning 0088, fynd 4: Ctrl on a bike sends a move four times a second"]
 fn review_0088_ctrl_on_a_bike_is_said_once() {
     let held = |ride: bool| {
         let (mut r, mut c, mut now) = if ride {
@@ -280,7 +278,6 @@ fn review_0088_ctrl_on_a_bike_is_said_once() {
 /// asks rides on with a vest and grenades the others' pages would not
 /// have got them.
 #[test]
-#[ignore = "granskning 0088, fynd 5: the room gives one who rides gear the page never asks for"]
 fn review_0088_what_the_room_gives_one_who_rides_the_page_asks_for() {
     let (mut r, mut c, mut now, _) = on_a_bike(&[b"Prov"], 1);
     let b = r.room.fig[r.slot].body(r.room.t);
@@ -466,7 +463,6 @@ fn case_answer(name: &str) -> wire::World {
 /// bike, and the page shows the key ("E – cykla") only within reach
 /// (`Client::bike_near`, `drops::REACH`, 1.2 m): the picture has no key.
 #[test]
-#[ignore = "granskning 0088, fynd 7: stadencykel shows no key to get on a bike"]
 fn review_0088_the_bike_case_stands_the_player_at_a_bike() {
     let w = case_answer("arena-1280x800@1-stadencykel");
     let me = &w.fig[usize::from(w.you)];
@@ -534,6 +530,9 @@ fn tints() -> Vec<[f32; 3]> {
 fn bikes_drawn(c: Client, now: i64, hold: bool) -> Vec<u8> {
     let mut three = Three::new();
     three.hold = hold;
+    // (As the page tells its scene, `Three::ridden`: added with the
+    // rättning of fynd 6.)
+    three.ridden = c.riding();
     while three.build(usize::from(staden()), false).unwrap() {}
     let v = View {
         eye: Eye {
@@ -572,7 +571,6 @@ fn bikes_drawn(c: Client, now: i64, hold: bool) -> Vec<u8> {
 /// under the player changes colour a moment after it got on. The page's
 /// own hand says the paint (`Client::hand`).
 #[test]
-#[ignore = "granskning 0088, fynd 2: the first person's bike takes its paint from the room's hand"]
 fn review_0088_the_bike_one_rides_is_drawn_in_its_paint_at_once() {
     mock::reset();
     let mut r = Room::new(&[b"Prov"]);
@@ -603,7 +601,6 @@ fn review_0088_the_bike_one_rides_is_drawn_in_its_paint_at_once() {
 /// as it does from the first frame in the tower, and rides a bike the
 /// room has given it.
 #[test]
-#[ignore = "granskning 0088, fynd 6: in a dear view the bikes are never built"]
 fn review_0088_a_bike_ridden_is_drawn_in_a_view_that_costs_much() {
     for hold in [false, true] {
         mock::reset();

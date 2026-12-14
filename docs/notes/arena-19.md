@@ -20,10 +20,14 @@ december: banorna rensas, knivarna, nya rörelser, förstörbara väggar, frakti
   tar inte upp några vapen. Den kliver av med `Input::Drop`, eller när den tar ett vapen i handen
   (`State::alight`): cykeln blir stående vid fötterna åt det håll figuren tittade, i sin färg, och
   figuren har sitt långa vapen i handen, annars pistolen, annars kniven. Den som slås ut på en
-  cykel lämnar den där den föll (`State::fall_from`).
+  cykel lämnar den där den föll (`State::fall_from`), och den som lämnar rummet på en cykel lämnar
+  den där den var (`State::unseat`, fynd 3). Den som cyklar tar inte upp något alls, inte heller
+  väst eller granater, som sidan inte heller erbjuder (fynd 5).
 - **Tråden.** Ett svar kan bära 80 saker på marken (förut 64), och ett svar får vara 6 144 byte
-  (förut 4 096). `wire::VERSION` är 15. Att en figur cyklar och i vilken färg står i dess hand,
-  som redan gick över tråden; inget nytt fält.
+  (förut 4 096). Varje sak på marken har med sig sitt `mag` och `spare`, för en cykel åt vilket
+  håll den står och dess färg (granskning 0088, fynd 1). Det fullaste svaret är 4 053 byte.
+  `wire::VERSION` är 15. Att en figur cyklar och i vilken färg står i dess hand, som redan gick
+  över tråden.
 - **Cykeln.** Formad som tingen (`res/make_props.py`): ramen ur ett avståndsfält, en egen form som
   färgas; styret svängt bakåt mot den som sitter, sadeln, kedjekransen; hjulen (däck, fälg, nav,
   sexton ekrar) lagda som polygoner, eftersom en yta ur fältet av något så runt och tunt blev sex
@@ -40,18 +44,19 @@ december: banorna rensas, knivarna, nya rörelser, förstörbara väggar, frakti
   tangenten som tar en av.
 - **Byggordningen.** Cykelns sex former byggs efter det banan behöver för att spelas och det alla
   banor behöver, före Stadens kjolar, och inte i en frame efter en som ritade mycket
-  (`Three::hold`). Lades de bland banans egna flyttades allt efter dem sex frames, och tornets
-  dyraste frame hamnade där bilden var dyrare (100 %).
+  (`Three::hold`), utom när någon cyklar (`Three::ridden`, granskning 0088, fynd 6): annars satt den
+  som cyklar i tornet på ingenting. Lades de bland banans egna flyttades allt efter dem sex frames,
+  och tornets dyraste frame hamnade där bilden var dyrare (100 %).
 
 ## Mått
 
 - Konformansfallen: tornet med tre andra intill 99 % av budgeten (frame 120 som förut; 98 %
   före grenen, skillnaden är att svaret är större och att sidan ser efter cyklar). De tre nya
   fallen 65–69 %. Rasteriseringen som förut, högst 78 % (gränden).
-- Bilderna `hojden` och `stadentrangsel` har ändrats: där syns en cykel. `granden` har ändrats
-  utan att en cykel syns: rummet har plats för fler saker på marken, och ett vapen som förut
-  försvann när en bot släppte sitt ligger nu kvar, så bottarna gör annat och kniven i handen
-  ligger i en annan skugga.
+- Bilderna `hojden`, `stadentrangsel` och `staden` har ändrats: där syns en cykel. `granden` har
+  ändrats utan att en cykel syns: Stadens kjolar (skuggan längs väggarnas fot) byggs sex frames
+  senare än förut, och nya `granden` efter 135 frames är pixel för pixel den gamla efter 129
+  (granskning 0088, fynd 7; min första förklaring, att rummet gjorde annat, var fel).
 - `res/ting.vyp` växer från 391 till 433 kB, och sidan till 5,19 MB (gränsen är 8 MB). De tio
   tingens former är byte för byte som förut.
 
