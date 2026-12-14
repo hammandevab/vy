@@ -91,13 +91,15 @@ mod tests14;
 mod tests18;
 #[cfg(test)]
 mod tests19;
+#[cfg(test)]
+mod tests20;
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use arena_rules::weapons::{self, gear};
 use arena_rules::wire::{self, flag};
-use arena_rules::{mode, nade, Phase, Setup, ANY_MAP, HOLD, WIN};
+use arena_rules::{mode, motion, nade, Phase, Setup, ANY_MAP, HOLD, WIN};
 use client::Client;
 use keys::act;
 use menu::{Act, Menu, Shown};
@@ -139,6 +141,8 @@ const PANEL: Color = Color::rgba(0x0E, 0x12, 0x1C, 0xC8);
 /// How long the screen shows a hit, and the health at which its edges
 /// glow until the player is healed or out.
 const HURT_MS: i64 = 650;
+/// Two presses of forward within this many ms are a sprint (Arena 20).
+const DOUBLE_TAP_MS: i64 = 300;
 const LOW_HP: u8 = 25;
 /// The ground of what is big on the screen (the score table, the shop):
 /// opaque, and drawn with square corners. A surface that is neither goes
@@ -432,6 +436,10 @@ pub struct Page {
     sense_at: i64,
     /// Space went down since the last frame: a jump.
     jump: bool,
+    /// A press of sprint, or a second quick press of forward, since the
+    /// last frame; and when forward was last pressed (Arena 20).
+    sprint: bool,
+    forward_at: i64,
     /// The weapon in hand before the last change, for Q.
     last_hand: u8,
     last_frame: i64,
@@ -647,7 +655,7 @@ impl Page {
     /// the question that may be on its way.
     fn part(&mut self, now: i64) {
         self.client.trigger(false);
-        self.client.keys(now, (0, 0), false, false, false);
+        self.client.keys(now, (0, 0), false, false, false, false);
         let Link::In { ticket, .. } = &self.link else {
             return;
         };
@@ -1422,6 +1430,28 @@ impl Page {
                 format!("◇ {}", fig.armour)
             };
             f.text(140.0, y, 0.0, self.s.big, &armour)?;
+            // The breath (Arena 20): a thin bar along the panel's foot,
+            // shown while it is not whole or a sprint or slide goes on;
+            // red when little is left.
+            let m = c.my_motion(room);
+            let breath = m.stamina_at(room);
+            if breath < motion::STAMINA || m.sprint || m.sliding_at(room) {
+                let part = breath as f32 / motion::STAMINA as f32;
+                let (bx, bw) = (28.0, 222.0);
+                f.rect(
+                    Rect::new(bx, y + 37.0, bw, 3.0),
+                    1.5,
+                    Color::rgba(0xFF, 0xFF, 0xFF, 0x30),
+                )?;
+                let col = if breath < motion::START_BREATH {
+                    Color::rgb(0xF0, 0x5A, 0x3C)
+                } else {
+                    Color::rgb(0xF4, 0xEC, 0xD8)
+                };
+                if breath > 0 {
+                    f.rect(Rect::new(bx, y + 37.0, bw * part, 3.0), 1.5, col)?;
+                }
+            }
             let wid = c.weapon();
             let (mag, spare) = c.rounds();
             let wpn = weapons::get(wid);
@@ -2742,6 +2772,14 @@ impl Page {
                 }
             }
             act::JUMP => self.jump = true,
+            act::SPRINT => self.sprint = true,
+            act::FORWARD => {
+                // Two quick presses of forward: a sprint.
+                if now - self.forward_at <= DOUBLE_TAP_MS {
+                    self.sprint = true;
+                }
+                self.forward_at = now;
+            }
             act::RELOAD => self.client.reload(now),
             act::INSPECT => self.client.inspect(now),
             act::DROP if self.client.riding() => self.client.get_off(now),
@@ -2866,6 +2904,8 @@ impl App for Page {
             n_frames: 0,
             sense_at: i64::MIN / 2,
             jump: false,
+            sprint: false,
+            forward_at: i64::MIN / 2,
             last_hand: 2,
             last_frame: 0,
             taken_at: 0,
@@ -2957,15 +2997,12 @@ impl App for Page {
         // The keys, the arrows' turning, the trigger.
         let (go, walking, duck) = self.menu.keys.moves();
         let jump = core::mem::take(&mut self.jump);
+        let sprint = core::mem::take(&mut self.sprint);
         let shown = self.menu_shown();
         if !self.shop && shown.is_none() {
-            self.client.keys(
-                now,
-                go,
-                walking,
-                duck,
-                jump && (self.locked || self.no_lock),
-            );
+            let held = self.locked || self.no_lock;
+            self.client
+                .keys(now, go, walking, duck, jump && held, sprint && held);
             // The arrows turn the view, those of them the player has not
             // set to do something else.
             let turn = f64::from(dt) * 4.0;
@@ -2979,7 +3016,7 @@ impl App for Page {
             self.client.fire(now);
             self.client.pick_by_itself(now);
         } else {
-            self.client.keys(now, (0, 0), false, false, false);
+            self.client.keys(now, (0, 0), false, false, false, false);
         }
         // Where everything is this frame, and how it moves.
         self.client.place(now, dt);

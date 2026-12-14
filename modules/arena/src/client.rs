@@ -26,6 +26,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use arena_rules::geo::{Body, Ground, Struck, Want, M, P};
+use arena_rules::motion::{self, Motion};
 use arena_rules::wire::{self, flag, FigureView, World};
 use arena_rules::{
     hap, maps, mode, nade, newer, out, shot, trig, want_of, weapons, Blocks, Course, Input, Phase,
@@ -428,6 +429,11 @@ pub struct Client {
     moving: bool,
     walking: bool,
     duck: bool,
+    /// The player asks to sprint (Arena 20): from a press of its key, or
+    /// two of forward, while forward is held.
+    pub sprint: bool,
+    /// What the last move said of it.
+    sprint_sent: bool,
     move_sent: i64,
     /// The bodies of all the figures at one moment of the room's clock,
     /// worked out once a frame, and how high each is drawn: a step up a
@@ -444,6 +450,10 @@ pub struct Client {
     pub low: [f32; SLOTS],
     pub off_at: [i64; SLOTS],
     pub down_at: [i64; SLOTS],
+    /// The slide of each figure last heard, by when it began, and whether
+    /// the player's own breath running out was heard (Arena 20).
+    slid_at: [i64; SLOTS],
+    gasped: bool,
     was_air: [bool; SLOTS],
     pub pace: [Pace; SLOTS],
 
@@ -616,6 +626,8 @@ impl Client {
             moving: false,
             walking: false,
             duck: false,
+            sprint: false,
+            sprint_sent: false,
             move_sent: i64::MIN / 2,
             at: i64::MIN,
             bodies: [Body::REST; SLOTS],
@@ -624,6 +636,8 @@ impl Client {
             low: [0.0; SLOTS],
             off_at: [i64::MIN / 2; SLOTS],
             down_at: [i64::MIN / 2; SLOTS],
+            slid_at: [i64::MAX; SLOTS],
+            gasped: false,
             was_air: [false; SLOTS],
             pace: [Pace::REST; SLOTS],
             yaw: 0.0,
@@ -2061,11 +2075,39 @@ impl Client {
             let (at, gain) = if i == me { (None, 0.5) } else { (Some(p), 1.0) };
             let b = &bodies[i];
             let under = self.ground_of(self.ground().underfoot(b.p, b.z));
+            let m = if i == me {
+                self.my_motion(room)
+            } else {
+                fig.motion
+            };
             if step.is_some() {
                 self.cue(crate::sound::cue::STEP + under, at, gain);
             }
+            // A jump that climbs an edge begins faster: the hands and
+            // feet on it are heard (Arena 20).
             if self.off_at[i] == now && self.pace[i].rise > 1.0 {
-                self.cue(crate::sound::cue::JUMP, at, gain);
+                let climb = b.air && b.vz > arena_rules::geo::JUMP;
+                let cue = if climb {
+                    crate::sound::cue::CLIMB
+                } else {
+                    crate::sound::cue::JUMP
+                };
+                self.cue(cue, at, gain);
+            }
+            // A slide, once, as it begins.
+            if m.slide != i64::MAX && m.slide != self.slid_at[i] && room - m.slide < 400 {
+                self.slid_at[i] = m.slide;
+                self.cue(crate::sound::cue::SKID + under, at, gain);
+            }
+            // The player's own breath running out, and its coming back.
+            if i == me {
+                let breath = m.stamina_at(room);
+                if breath == 0 && !self.gasped && m.since > room - 400 {
+                    self.gasped = true;
+                    self.cue(crate::sound::cue::BREATH, None, 0.45);
+                } else if breath >= motion::START_BREATH {
+                    self.gasped = false;
+                }
             }
             if self.down_at[i] == now {
                 self.cue(crate::sound::cue::LAND + under, at, gain);
@@ -2245,8 +2287,6 @@ impl Client {
             return Body::REST;
         };
         let ground = self.ground();
-        let alive = f.alive();
-        let wid = self.weapon();
         // From when it may walk: after the freeze, and never outside a
         // round.
         let from = match w.phase {
@@ -2254,24 +2294,92 @@ impl Client {
             Phase::Play | Phase::RoundEnd => i64::MIN,
             _ => i64::MAX,
         };
+        let (wants, _) = self.my_wants(at);
+        walk_among(
+            &ground,
+            f.course.b,
+            &wants,
+            from,
+            at,
+            f.course.blocks,
+            |t, b, w| self.blocks_at(t, b, w),
+        )
+    }
+
+    /// How the player's own figure runs at the room's `at`: its breath,
+    /// and whether it sprints or slides, as the room will have it.
+    pub fn my_motion(&self, at: i64) -> Motion {
+        self.my_wants(at).1.settled(at)
+    }
+
+    /// What the player's own figure wants of the ground from each moment
+    /// on until `at`, and with a jump at some: the room's course first,
+    /// then each move the room has not taken yet, and between them the
+    /// moments its breath runs out or its slide goes on (Arena 20), as
+    /// the room takes them ([`Motion::take`]); and how it runs at the
+    /// last of them.
+    fn my_wants(&self, at: i64) -> (Vec<(i64, Want, bool)>, Motion) {
+        let w = &self.world;
+        let mut wants: Vec<(i64, Want, bool)> = Vec::with_capacity(8);
+        let Some(f) = w.me() else {
+            return (wants, Motion::REST);
+        };
+        let alive = f.alive();
+        let wid = self.weapon();
+        let scoped = self.scoped;
+        let riding = weapons::rides(f.hand);
+        let walks = matches!(w.phase, Phase::Play | Phase::RoundEnd);
         let c = f.course;
+        // The keys as the room has them: direction, moving, walking,
+        // ducking and sprinting. (A slide wants to duck whatever the
+        // keys say: after it the page's own word is the one.)
+        let mut m = f.motion;
+        let mut keys = (
+            f.dir,
+            f.has(flag::MOVING) && alive,
+            f.has(flag::WALKING),
+            if m.sliding_at(c.t) {
+                self.duck
+            } else {
+                c.w.duck
+            },
+            f.sprint,
+        );
+        let want_at = |m: &Motion, t: i64, k: (u8, bool, bool, bool, bool)| {
+            let plain = want_of(wid, k.0, k.1, k.2, scoped, k.3);
+            if walks {
+                m.want(t, wid, plain)
+            } else {
+                plain
+            }
+        };
+        let may =
+            |k: (u8, bool, bool, bool, bool)| k.1 && !k.2 && !scoped && !riding && alive && walks;
         // What it wants from each moment on: the room's course first. In
         // the freeze the room's course stands still, and walks as the
         // keys were when the freeze ends.
         let first = if w.phase == Phase::Freeze {
-            want_of(
-                wid,
-                f.dir,
-                f.has(flag::MOVING) && alive,
-                f.has(flag::WALKING),
-                self.scoped,
-                c.w.duck,
-            )
+            want_of(wid, keys.0, keys.1, keys.2, scoped, c.w.duck)
         } else {
             c.w
         };
-        let mut wants: Vec<(i64, Want, bool)> = Vec::with_capacity(8);
         wants.push((c.t, first, false));
+        let mut since = c.t;
+        let events = |wants: &mut Vec<(i64, Want, bool)>,
+                      m: &mut Motion,
+                      since: &mut i64,
+                      until: i64,
+                      k: (u8, bool, bool, bool, bool)| {
+            loop {
+                let next = m.next_change(*since);
+                if next > until || next == i64::MAX {
+                    break;
+                }
+                *m = m.take(next, k.4, may(k), true, k.3, k.0);
+                wants.push((next, want_at(m, next, k), false));
+                *since = next;
+            }
+        };
         let mut last = c.t.max(w.mine.settled);
         for input in &self.queue {
             if let Input::Move {
@@ -2281,25 +2389,30 @@ impl Client {
                 walking,
                 duck,
                 jump,
+                sprint,
                 ..
             } = *input
             {
                 let t = t.max(last).max(w.now - arena_rules::LAG).min(at.max(c.t));
                 last = t;
-                let want = want_of(
-                    wid,
-                    dir,
-                    moving && alive,
-                    walking,
-                    self.scoped,
-                    duck && alive,
-                );
-                wants.push((t, want, jump && alive));
+                events(&mut wants, &mut m, &mut since, t - 1, keys);
+                keys = (dir, moving && alive, walking, duck && alive, sprint);
+                m = m.take(t.max(m.since), sprint, may(keys), true, keys.3, dir);
+                if jump && m.sliding_at(t) {
+                    m = m.stopped(t);
+                }
+                wants.push((t, want_at(&m, t, keys), jump && alive));
+                since = t;
             }
         }
-        walk_among(&ground, c.b, &wants, from, at, c.blocks, |t, b, w| {
-            self.blocks_at(t, b, w)
-        })
+        events(&mut wants, &mut m, &mut since, at, keys);
+        (wants, m)
+    }
+
+    /// The inputs the room has not taken yet.
+    #[cfg(test)]
+    pub fn queue_for_tests(&self) -> Vec<Input> {
+        self.queue.clone()
     }
 
     /// Where the player's own figure is at the room's `at`.
@@ -2332,9 +2445,34 @@ impl Client {
         walking: bool,
         duck: bool,
         jump: bool,
+        sprint: bool,
     ) {
         let alive = self.alive();
+        // On a bike the keys go forward and back only, back at half the
+        // speed: a bike goes no way sideways (granskning 0088, fynd 8).
+        let (forward, right, walking) = if self.riding() {
+            (forward, 0, walking || forward < 0)
+        } else {
+            (forward, right, walking)
+        };
         let moving = (forward != 0 || right != 0) && alive;
+        // A sprint is asked for with forward held, running, no scope up,
+        // no bike and the trigger let go; it is asked no more when the
+        // breath has run out, and a duck in it is a slide, after which
+        // it is asked for afresh.
+        let room = self.room_now(now);
+        let may =
+            forward == 1 && !walking && !self.scoped && !self.riding() && alive && !self.trigger;
+        if sprint && may {
+            self.sprint = true;
+        }
+        if !may || (self.sprint && self.my_motion(room).stamina_at(room) == 0) {
+            self.sprint = false;
+        }
+        let sprinting = self.sprint;
+        if sprinting && duck {
+            self.sprint = false;
+        }
         // Nobody ducks on a bike: asked for, the room's no would have the
         // move said again and again (granskning 0088, fynd 4).
         let duck = duck && alive && !self.riding();
@@ -2356,7 +2494,11 @@ impl Client {
         let dir = (((a + 128.0) as i64 >> 8) & 255) as u8;
         let dir = if moving { dir } else { self.dir };
         let changed_dir = moving && dir != self.dir;
-        let big = moving != self.moving || walking != self.walking || duck != self.duck || jump;
+        let big = moving != self.moving
+            || walking != self.walking
+            || duck != self.duck
+            || jump
+            || sprinting != self.sprint_sent;
         // The room takes no more moves than it can remember
         // (`arena_rules::HIST`): when none is on its way and the room
         // has the figure doing something else than the keys ask, the
@@ -2369,13 +2511,15 @@ impl Client {
                     && (f.has(flag::MOVING) != self.moving
                         || (self.moving && f.dir != self.dir)
                         || f.has(flag::WALKING) != self.walking
-                        || f.course.w.duck != self.duck)
+                        || f.sprint != self.sprint_sent
+                        || (f.course.w.duck != self.duck && !f.motion.sliding_at(room)))
             });
         if big || unsaid || (changed_dir && now - self.move_sent >= MOVE_EVERY) {
             self.dir = dir;
             self.moving = moving;
             self.walking = walking;
             self.duck = duck;
+            self.sprint_sent = sprinting;
             self.move_sent = now;
             let t = self.room_now(now);
             self.push(|seq| Input::Move {
@@ -2386,6 +2530,7 @@ impl Client {
                 walking,
                 duck,
                 jump,
+                sprint: sprinting,
             });
             self.at = i64::MIN;
         }
@@ -2792,6 +2937,7 @@ impl Client {
                 walking,
                 duck,
                 jump: false,
+                sprint: false,
             });
         }
     }
@@ -3102,8 +3248,10 @@ pub fn walk_among(
     let mut held = first;
     for (k, &(t, want, jump)) in wants.iter().enumerate() {
         let end = wants.get(k + 1).map_or(at, |&(t, _, _)| t).min(at);
+        // A jump against an edge climbs it, as the room has it (Arena 20).
         if jump && t >= from {
-            b.jump();
+            let d = want.d[usize::from(b.ducked)];
+            ground.leap(&mut b, d);
         }
         let still = Want {
             d: [(0, 0); 2],

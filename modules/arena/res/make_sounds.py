@@ -572,6 +572,60 @@ def blade(what, take):
     return finish(room(y, NEAR, 0.2), peak=0.8, gate=-50.0)
 
 
+def skid(surface, take):
+    """A slide along the ground (Arena 20): boots and cloth dragged for
+    most of a second, loud at first and dying away as the slide slows;
+    gritty on stone, a hollow rumble on boards, a ringing rasp on metal,
+    a soft hiss on grass and a sandy one on sand."""
+    k = Take("skid/" + surface, take, 0.95)
+    n = k.n()
+    fade = decay(n, 0.75, attack=0.01)
+    band = {"grass": (600.0, 4000.0), "sand": (900.0, 7000.0), "hard": (700.0, 6000.0),
+            "wood": (250.0, 2500.0), "metal": (900.0, 7500.0)}[surface]
+    y = pad(friction(k, 0.85, band[0], band[1], rough=0.7), n, 0.0) * fade * 1.2
+    cloth = bandpass(k.noise(0.6), 300.0, 2200.0) * decay(int(0.6 * SR), 0.4, attack=0.02)
+    y += pad(cloth, n, 0.0) * 0.5
+    y += pad(thud(k, 0.12, 180.0, 0.05), n, 0.0) * 0.6
+    if surface in ("hard", "sand"):
+        y += grains(n, 900 if surface == "hard" else 1600, fade, 1500.0, 7000.0, k.rng) * 0.8
+    elif surface == "wood":
+        f = k.u(140.0, 180.0)
+        y += pad(modes(int(0.5 * SR), [f, f * 2.1, f * 3.3], [0.2, 0.15, 0.1], [1.0, 0.5, 0.3], k.rng),
+                 n, 0.0) * 0.35
+    elif surface == "metal":
+        f = k.u(900.0, 1100.0)
+        y += pad(modes(int(0.7 * SR), [f, f * 1.5, f * 2.3], [0.4, 0.3, 0.2], [1.0, 0.6, 0.3], k.rng),
+                 n, 0.0) * 0.2
+    return finish(room(y, NEAR, 0.15), peak=0.75)
+
+
+def breath(take):
+    """The player out of breath after a sprint (Arena 20): two deep
+    breaths in and out, close, airy, no voice."""
+    k = Take("breath", take, 1.4)
+    n = k.n()
+    y = np.zeros(n)
+    at = 0.0
+    for b in range(2):
+        for (secs, lo, hi, level) in ((0.32, 500.0, 2600.0, 1.0), (0.38, 300.0, 1800.0, 0.8)):
+            m = int(secs * SR)
+            air = bandpass(k.noise(secs), lo * k.u(0.9, 1.1), hi * k.u(0.9, 1.1))
+            y += pad(air * swell(m, 0.3, 0.7), n, at) * level
+            at += secs + k.u(0.02, 0.05)
+    return finish(y, peak=0.5)
+
+
+def climb(take):
+    """Hands slapped on an edge and a boot scraping up it (Arena 20)."""
+    k = Take("climb", take, 0.45)
+    n = k.n()
+    y = pad(thud(k, 0.08, 900.0, 0.02), n, 0.0) * 0.6
+    y += pad(thud(k, 0.08, 800.0, 0.02), n, k.u(0.03, 0.06)) * 0.5
+    y += pad(friction(k, 0.25, 700.0, 4500.0, rough=0.8), n, 0.08) * 0.6
+    y += pad(thud(k, 0.12, 220.0, 0.04), n, 0.3) * 0.4
+    return finish(room(y, NEAR, 0.15), peak=0.7)
+
+
 # --------------------------------------------------------------------------
 # Feet.
 
@@ -1066,6 +1120,12 @@ def catalogue():
     # (Arena 19).
     for s in SURFACES + ["flesh"]:
         out.append(("blade/" + s, [lambda s=s, t=t: blade(s, t) for t in range(2)]))
+    # A slide along each ground, breath running out, and an edge climbed
+    # (Arena 20).
+    for s in SURFACES:
+        out.append(("skid/" + s, [lambda s=s, t=t: skid(s, t) for t in range(2)]))
+    out.append(("breath", [lambda t=t: breath(t) for t in range(2)]))
+    out.append(("climb", [lambda t=t: climb(t) for t in range(2)]))
     return out
 
 

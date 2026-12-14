@@ -1287,6 +1287,34 @@ pub struct View {
     pub showcase: Option<Showcase>,
 }
 
+/// How much a figure is in its sprint and its slide at `t` (each 0 to
+/// 1), eased in and out: a sprint over 180 ms either way, a slide over
+/// its first 100 ms and its last 150 (Arena 20). After a sprint the
+/// breath is short of whole, and what ended last is taken for one.
+pub fn run_pose(m: &arena_rules::motion::Motion, t: i64) -> (f32, f32) {
+    use arena_rules::motion::{SLIDE_MS, STAMINA};
+    let ease = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let since = (t - m.since).max(0) as f32;
+    let sprint = if m.sprint {
+        ease(since / 180.0)
+    } else if m.slide == i64::MAX && m.stamina_at(m.since) < STAMINA {
+        1.0 - ease(since / 180.0)
+    } else {
+        0.0
+    };
+    let slide = if m.sliding_at(t) {
+        let into = (t - m.slide) as f32;
+        let left = (m.slide + SLIDE_MS - t) as f32;
+        ease(into / 100.0).min(ease(left / 150.0))
+    } else {
+        0.0
+    };
+    (sprint, slide)
+}
+
 /// The shop's picture of weapon `id` (the knife of make `make`): its
 /// model, turning a little to and fro, in front of a card of `back` in
 /// the place `r` of the window, nearer the eye than anything else, and
@@ -2363,6 +2391,11 @@ impl Three {
         let ahead = pace.vel[0] * sy + pace.vel[1] * cy;
         let right = pace.vel[0] * cy - pace.vel[1] * sy;
         let speed = if alive { pace.speed() } else { 0.0 };
+        let run = if alive {
+            run_pose(&fig.motion, v.room)
+        } else {
+            (0.0, 0.0)
+        };
         let pose = rig::pose(&Stance {
             speed,
             heading: if speed > 0.05 {
@@ -2386,6 +2419,8 @@ impl Three {
                 (v.now - pace.out_at).clamp(0, 10_000) as f32
             },
             t: v.now as f32 / 1000.0 + i as f32 * 1.7,
+            sprint: run.0,
+            slide: run.1,
         });
         let at = c.drawn(i, v.room);
         let base = mul(&shift(at), &turn_y(yaw));
@@ -2536,9 +2571,13 @@ impl Three {
             return Ok(());
         }
         let ground = 1.0 - v.air;
+        // In a sprint the weapon is carried low and turned across the
+        // body and bobs more; in a slide it leans (Arena 20).
+        let (sprint, slide) = run_pose(&c.my_motion(v.room), v.room);
+        let sprint = sprint * ground;
         let bob = [
-            sin(v.stride) * 0.008 * ground,
-            (cos(2.0 * v.stride) - 1.0) * 0.005 * ground + 0.02 * v.air,
+            sin(v.stride) * 0.008 * ground * (1.0 + 1.2 * sprint),
+            (cos(2.0 * v.stride) - 1.0) * 0.005 * ground * (1.0 + 1.5 * sprint) + 0.02 * v.air,
         ];
         let kick = (c.punch.1 / 900.0).min(0.06);
         let dip = (1.0 - v.raise) * 0.22;
@@ -2553,6 +2592,27 @@ impl Three {
             &shift([right + bob[0], down + bob[1] - dip, ahead - kick]),
             &mul(&turn_x(-kick * 1.6 - dip * 1.4), &turn_y(-0.04)),
         );
+        let local = if sprint > 0.0 || slide > 0.0 {
+            mul(
+                &local,
+                &mul(
+                    &shift([
+                        -0.04 * sprint,
+                        -0.03 * sprint - 0.02 * slide,
+                        -0.02 * sprint,
+                    ]),
+                    &mul(
+                        &turn_y(-0.5 * sprint),
+                        &mul(
+                            &turn_x(0.25 * sprint),
+                            &turn_z(-0.35 * sprint + 0.22 * slide),
+                        ),
+                    ),
+                ),
+            )
+        } else {
+            local
+        };
         // The knife swings: a quick slash goes across the view from the
         // right and the next from the left, the blade leading; the heavy
         // blow is drawn back and up and then driven forward and down.

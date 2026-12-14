@@ -109,6 +109,8 @@ fn the_left_limbs_are_the_right_ones_mirrored() {
         reloading: false,
         out: -1.0,
         t: 0.0,
+        sprint: 0.0,
+        slide: 0.0,
     };
     let det = |m: &[f32; 12]| {
         m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8])

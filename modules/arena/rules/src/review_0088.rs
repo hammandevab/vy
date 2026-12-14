@@ -217,6 +217,7 @@ fn review_0088_no_inputs_lose_make_or_misuse_a_bike() {
                     walking: dice.below(4) == 0,
                     duck: dice.below(3) == 0,
                     jump: dice.below(5) == 0,
+                    sprint: false,
                 },
                 3 | 4 => Input::Pick {
                     seq: seq[k],
@@ -382,6 +383,7 @@ fn review_0088_a_rider_goes_no_faster_than_a_bike_and_never_ducks() {
                                 walking,
                                 duck,
                                 jump,
+                                sprint: false,
                             },
                         );
                         let a = s.fig[me].body(s.t).p;
