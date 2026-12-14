@@ -123,7 +123,6 @@ impl Room {
 /// the moves the page's figure is set back: what it showed did not
 /// happen.
 #[test]
-#[ignore = "granskning 0092, fynd 3"]
 fn review_0092_a_duck_in_the_air_in_a_sprint_is_the_same_on_the_page_and_in_the_room() {
     let mut r = Room::new();
     let mut c = Client::new();
@@ -176,7 +175,6 @@ fn review_0092_a_duck_in_the_air_in_a_sprint_is_the_same_on_the_page_and_in_the_
 /// it begins at the next move the page happens to send, a turn of the
 /// mouse seconds later. The same for V in the freeze before a round.
 #[test]
-#[ignore = "granskning 0092, fynd 4"]
 fn review_0092_a_sprint_asked_for_too_early_begins_when_it_can_or_is_not_asked_for() {
     let mut r = Room::new();
     let mut c = Client::new();
@@ -216,7 +214,6 @@ fn review_0092_a_sprint_asked_for_too_early_begins_when_it_can_or_is_not_asked_f
 /// has not begun is a wish the room keeps; when the round begins no
 /// sprint begins until the page happens to send a move.
 #[test]
-#[ignore = "granskning 0092, fynd 4"]
 fn review_0092_a_sprint_asked_for_in_the_freeze_begins_with_the_round_or_is_not_asked_for() {
     let mut r = Room::new();
     let mut c = Client::new();

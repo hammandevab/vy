@@ -66,7 +66,8 @@ fn run(s: &mut State, i: usize, seq: u16, ms: i64) -> i64 {
         Input::Move {
             seq,
             t,
-            dir: 0,
+            // (The way it faces: a bike goes no way sideways, Arena 20.)
+            dir: ((s.fig[i].yaw.wrapping_add(128)) >> 8) as u8,
             moving: true,
             walking: false,
             duck: false,

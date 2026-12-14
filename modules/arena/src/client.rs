@@ -2301,6 +2301,7 @@ impl Client {
             &wants,
             from,
             at,
+            !weapons::rides(f.hand),
             f.course.blocks,
             |t, b, w| self.blocks_at(t, b, w),
         )
@@ -2314,10 +2315,11 @@ impl Client {
 
     /// What the player's own figure wants of the ground from each moment
     /// on until `at`, and with a jump at some: the room's course first,
-    /// then each move the room has not taken yet, and between them the
-    /// moments its breath runs out or its slide goes on (Arena 20), as
-    /// the room takes them ([`Motion::take`]); and how it runs at the
-    /// last of them.
+    /// then each move and shot the room has not taken yet, and between
+    /// them the moments its breath runs out or its slide goes on (Arena
+    /// 20), as the room takes them ([`Motion::take`]); and how it runs at
+    /// the last of them. A sprint goes the way the figure faces, as the
+    /// room will have it when the page's next question reaches it.
     fn my_wants(&self, at: i64) -> (Vec<(i64, Want, bool)>, Motion) {
         let w = &self.world;
         let mut wants: Vec<(i64, Want, bool)> = Vec::with_capacity(8);
@@ -2329,6 +2331,7 @@ impl Client {
         let scoped = self.scoped;
         let riding = weapons::rides(f.hand);
         let walks = matches!(w.phase, Phase::Play | Phase::RoundEnd);
+        let yaw = self.yaw as u16;
         let c = f.course;
         // The keys as the room has them: direction, moving, walking,
         // ducking and sprinting. (A slide wants to duck whatever the
@@ -2353,8 +2356,11 @@ impl Client {
                 plain
             }
         };
-        let may =
+        let may_slide =
             |k: (u8, bool, bool, bool, bool)| k.1 && !k.2 && !scoped && !riding && alive && walks;
+        let may = |k: (u8, bool, bool, bool, bool)| {
+            may_slide(k) && motion::within(k.0, yaw, motion::SPRINT_ANGLE)
+        };
         // What it wants from each moment on: the room's course first. In
         // the freeze the room's course stands still, and walks as the
         // keys were when the freeze ends.
@@ -2365,8 +2371,10 @@ impl Client {
         };
         wants.push((c.t, first, false));
         let mut since = c.t;
+        // The moments its breath or slide changes what it wants: the room
+        // takes its course afresh at each and changes nothing else.
         let events = |wants: &mut Vec<(i64, Want, bool)>,
-                      m: &mut Motion,
+                      m: &Motion,
                       since: &mut i64,
                       until: i64,
                       k: (u8, bool, bool, bool, bool)| {
@@ -2375,37 +2383,66 @@ impl Client {
                 if next > until || next == i64::MAX {
                     break;
                 }
-                *m = m.take(next, k.4, may(k), true, k.3, k.0);
                 wants.push((next, want_at(m, next, k), false));
                 *since = next;
             }
         };
-        let mut last = c.t.max(w.mine.settled);
+        // A move is taken where its stamp says, as far back as the room
+        // lets it reach: past the room's own moments too (granskning 0092,
+        // fynd 5). The page has the figure's body only from the room's
+        // last course on, and walks what the move wants from there.
+        let mut last = w.mine.settled;
         for input in &self.queue {
-            if let Input::Move {
-                t,
-                dir,
-                moving,
-                walking,
-                duck,
-                jump,
-                sprint,
-                ..
-            } = *input
-            {
-                let t = t.max(last).max(w.now - arena_rules::LAG).min(at.max(c.t));
-                last = t;
-                events(&mut wants, &mut m, &mut since, t - 1, keys);
-                keys = (dir, moving && alive, walking, duck && alive, sprint);
-                m = m.take(t.max(m.since), sprint, may(keys), true, keys.3, dir);
-                if jump && m.sliding_at(t) {
-                    m = m.stopped(t);
+            let stamp = match *input {
+                Input::Move { t, .. } | Input::Shot { t, .. } => t,
+                _ => continue,
+            };
+            let taken = stamp
+                .max(last)
+                .max(w.now - arena_rules::LAG)
+                .min(at.max(c.t));
+            last = taken;
+            let t = taken.max(c.t);
+            events(&mut wants, &m, &mut since, t - 1, keys);
+            match *input {
+                Input::Move {
+                    dir,
+                    moving,
+                    walking,
+                    duck,
+                    jump,
+                    sprint,
+                    ..
+                } => {
+                    let pressed = duck && alive && !keys.3;
+                    keys = (dir, moving && alive, walking, duck && alive, sprint);
+                    let ask = motion::Ask {
+                        sprint,
+                        may: may(keys),
+                        duck: keys.3,
+                        pressed,
+                        may_slide: may_slide(keys),
+                        dir,
+                    };
+                    m = m.take(taken.max(m.since), ask);
+                    if jump && m.sliding_at(taken) {
+                        m = m.stopped(taken);
+                    }
+                    wants.push((t, want_at(&m, t, keys), jump && alive));
                 }
-                wants.push((t, want_at(&m, t, keys), jump && alive));
-                since = t;
+                // A pull of the trigger ends a sprint (granskning 0092,
+                // fynd 1).
+                _ => {
+                    if !(alive && walks && !riding && m.sprints_at(t)) {
+                        continue;
+                    }
+                    m = m.stopped(t);
+                    wants.push((t, want_at(&m, t, keys), false));
+                }
             }
+            since = t;
         }
-        events(&mut wants, &mut m, &mut since, at, keys);
+        events(&mut wants, &m, &mut since, at, keys);
         (wants, m)
     }
 
@@ -2457,16 +2494,18 @@ impl Client {
         };
         let moving = (forward != 0 || right != 0) && alive;
         // A sprint is asked for with forward held, running, no scope up,
-        // no bike and the trigger let go; it is asked no more when the
-        // breath has run out, and a duck in it is a slide, after which
-        // it is asked for afresh.
+        // no bike and the trigger let go. It is asked no more once the
+        // room would have it end or not begin: the breath has run out or
+        // is too little, a shot or a turn ended it, the round has not
+        // begun (granskning 0092, fynd 4). A duck in it is a slide; after
+        // each it is asked for afresh.
         let room = self.room_now(now);
         let may =
             forward == 1 && !walking && !self.scoped && !self.riding() && alive && !self.trigger;
         if sprint && may {
             self.sprint = true;
         }
-        if !may || (self.sprint && self.my_motion(room).stamina_at(room) == 0) {
+        if !may || (self.sprint && self.sprint_sent && !self.my_motion(room).sprints_at(room)) {
             self.sprint = false;
         }
         let sprinting = self.sprint;
@@ -3218,7 +3257,7 @@ pub fn walk_wanting(
     from: i64,
     at: i64,
 ) -> Body {
-    walk_among(ground, b, wants, from, at, Blocks::NONE, |_, _, _| {
+    walk_among(ground, b, wants, from, at, true, Blocks::NONE, |_, _, _| {
         Blocks::NONE
     })
 }
@@ -3229,13 +3268,16 @@ pub fn walk_wanting(
 /// says for the body at each moment a want begins and every
 /// `BLOCK_EVERY` after while it goes or has others in its way. A body
 /// that stands with nobody in its way is not asked about again until it
-/// sets out: nobody's coming changes where it is.
+/// sets out: nobody's coming changes where it is. With `climb`, a jump
+/// against an edge climbs it; without (on a bike), it is a plain jump.
+#[allow(clippy::too_many_arguments)]
 pub fn walk_among(
     ground: &Ground<'_>,
     mut b: Body,
     wants: &[(i64, Want, bool)],
     from: i64,
     at: i64,
+    climb: bool,
     first: Blocks,
     pick: impl Fn(i64, &mut Body, &Want) -> Blocks,
 ) -> Body {
@@ -3248,10 +3290,15 @@ pub fn walk_among(
     let mut held = first;
     for (k, &(t, want, jump)) in wants.iter().enumerate() {
         let end = wants.get(k + 1).map_or(at, |&(t, _, _)| t).min(at);
-        // A jump against an edge climbs it, as the room has it (Arena 20).
+        // A jump against an edge climbs it, as the room has it (Arena 20);
+        // a bike's does not (granskning 0092, fynd 6).
         if jump && t >= from {
-            let d = want.d[usize::from(b.ducked)];
-            ground.leap(&mut b, d);
+            if climb {
+                let d = want.d[usize::from(b.ducked)];
+                ground.leap(&mut b, d);
+            } else {
+                b.jump();
+            }
         }
         let still = Want {
             d: [(0, 0); 2],

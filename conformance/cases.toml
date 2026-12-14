@@ -4376,7 +4376,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-1280x800@1-spurt"                     # Kanalen när rundan just börjat (frö 3, 7,2 s, Arena 20): spelaren spurtar ut från gården med automatkarbinen buren lågt och vriden över kroppen, och andningen syns som ett streck under hälsan
+name = "arena-1280x800@1-spurt"                     # Kanalen när rundan just börjat (frö 3, 7,2 s, Arena 20): spelaren spurtar ut från gården med karbinen buren lågt och vriden över kroppen, och andningen syns som ett streck under hälsan
 module = "arena"
 width = 1280
 height = 800

@@ -787,21 +787,25 @@ ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och 
 (SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
 
 **Spurt, glidning och klättring** (Arena 20). V, eller två snabba tryck på framåt, är en spurt: 35 %
-fortare än att springa med det man har i handen, så länge andningen räcker. Andningen räcker fem
-sekunder och syns som ett tunt streck under hälsan medan den inte är hel; den kommer tillbaka 1,2
-sekunder efter spurten, hel på tio sekunder, och en ny spurt börjar först när det finns en halv
-sekund. Spurten slutar när framåt släpps, när man smyger, fäller upp siktet, skjuter eller sätter
-sig på en cykel, och när andningen tar slut (då hörs spelaren andas tungt). Duckar man i en spurt på
-marken glider man: lågt och fort åt det håll man sprang, långsammare och långsammare, i 0,8
-sekunder och omkring fem meter med kniven, vad tangenterna än säger under tiden; ett hopp avbryter
-glidningen. Hoppar man mot en kant mellan en och 1,9 meter över fötterna, med plats ovanpå,
-klättrar man upp på den: hoppet börjar så mycket fortare som behövs för att fötterna ska nå upp.
-Allt det är reglernas (`rules/src/motion.rs`, `geo::Ground::leap_speed`), så rummet och sidan räknar
-det lika, och sidan visar det genast utan att vänta på rummet. Bottarna spurtar inte och klättrar
-inte. I spurten bärs vapnet lågt och snett över kroppen och studsar mer; den som glider sitter lågt
-med det ena benet framför sig. Glidningen hörs mot det man glider på, och händerna och fötterna mot
-kanten man klättrar upp på. På en cykel går tangenterna bara framåt och bakåt, bakåt i halv fart
-(granskning 0088, fynd 8).
+fortare än att springa med det man har i handen, så länge andningen räcker. Spurten går bara åt det
+håll man ser, med högst 67,5 grader åt sidan. Andningen räcker fem sekunder och syns som ett tunt
+streck under hälsan medan den inte är hel; den kommer tillbaka 1,2 sekunder efter spurten, hel på
+tio sekunder, och en ny spurt börjar först när det finns en halv sekund. Spurten slutar när framåt
+släpps, när man smyger, fäller upp siktet, skjuter, vänder sig bort eller sätter sig på en cykel,
+och när andningen tar slut (då hörs spelaren andas tungt); sedan trycker man V igen. Trycker man
+ducka när man springer eller spurtar glider man: lågt och fort åt det håll man sprang,
+långsammare och långsammare, i 0,8 sekunder och omkring fem meter med kniven, vad tangenterna än
+säger under tiden; ett hopp avbryter glidningen. En glidning kostar 1,2 sekunder andning, så den
+som glider om och om igen kommer inte längre än den som spurtar (granskning 0092, fynd 2). Hoppar
+man mot en kant mellan en och 1,9 meter över fötterna, med plats ovanpå, klättrar man upp på den:
+hoppet börjar så mycket fortare som behövs för att fötterna ska nå upp. Allt det är reglernas
+(`rules/src/motion.rs`, `geo::Ground::leap_speed`), så rummet och sidan räknar det lika, och sidan
+visar det genast utan att vänta på rummet; rummet tar ett sent drag där dess stämpel säger, också
+mitt i en glidning (fynd 5). Bottarna spurtar, glider och klättrar inte. I spurten bärs vapnet lågt
+och snett över kroppen och studsar mer; den som glider sitter lågt med det ena benet framför sig.
+Glidningen hörs mot det man glider på, och händerna och fötterna mot kanten man klättrar upp på. En
+cykel klättrar inte, och den går bara framåt och bakåt, bakåt i halv fart (granskning 0088, fynd 8;
+0092, fynd 6 och 8): det håller rummet, inte bara sidans tangenter.
 
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
 tunga pistolen), tunga (hagelgeväret, k-pisten, den lätta kulsprutan med hundra skott i

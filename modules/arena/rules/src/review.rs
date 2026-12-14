@@ -430,18 +430,24 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                     // (Later where another has come to where it was:
                     // granskning 0063, fynd 2.)
                     let from = slow.around(i, t.clamp(f.settled.max(now - LAG), now));
-                    let mut b = past[from as usize % PAST][i];
-                    if jump && f.alive && slow.may_walk() {
-                        player_jumps += u32::from(!b.air);
-                        b.jump();
-                    }
+                    let b = past[from as usize % PAST][i];
+                    let jumps = jump && f.alive && slow.may_walk();
                     back += u32::from(from < now);
-                    start = Some((from, b));
+                    start = Some((from, b, jumps));
                 }
                 slow.input(i, input);
                 fast.input(i, input);
-                if let Some((from, start)) = start {
-                    let c = slow.fig[i].course();
+                if let Some((from, mut start, jumps)) = start {
+                    // The course the move set (later ones are the moments
+                    // its slide goes on, Arena 20), and a jump as the room
+                    // has it: against an edge a player's climbs it.
+                    let c = slow.fig[i].course_at(from);
+                    if jumps {
+                        player_jumps += u32::from(!start.air);
+                        let d = c.w.d[usize::from(start.ducked)];
+                        let vz = ground.leap_speed(&start, d);
+                        start.jump_at(vz);
+                    }
                     let start = if lifted(&start, &c.b) { c.b } else { start };
                     assert_eq!(
                         (c.t, c.b),
@@ -449,10 +455,11 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                         "{}: a move at {now}",
                         the_map.name
                     );
-                    assert_eq!(c.w, slow.fig[i].want);
+                    assert_eq!(slow.fig[i].course().w, slow.fig[i].want);
                     let mut b = start;
                     past[from as usize % PAST][i] = b;
                     for t in from + 1..=now {
+                        let c = slow.fig[i].course_at(t - 1);
                         c.ground(&ground).step(&mut b, &c.w);
                         holds(&ground, &b, the_map.name);
                         past[t as usize % PAST][i] = b;

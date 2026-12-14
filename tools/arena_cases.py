@@ -130,7 +130,7 @@ cases = [
          events=IN),
     case("arena-1280x800@1-pistoler", "Kanalen när rundan just börjat (frö 3, 7,2 s): den tunga pistolen i handen, blank med trägrepp; handen med fingrar om greppet", 1280, 800, 67, 3, 7200, how=["map:0", "heavy"],
          events=IN + turn(1200, 120, 3)),
-    case("arena-1280x800@1-spurt", "Kanalen när rundan just börjat (frö 3, 7,2 s, Arena 20): spelaren spurtar ut från gården med automatkarbinen buren lågt och vriden över kroppen, och andningen syns som ett streck under hälsan", 1280, 800, 67, 3, 7200, how=["map:0", "buy", "sprint"],
+    case("arena-1280x800@1-spurt", "Kanalen när rundan just börjat (frö 3, 7,2 s, Arena 20): spelaren spurtar ut från gården med karbinen buren lågt och vriden över kroppen, och andningen syns som ett streck under hälsan", 1280, 800, 67, 3, 7200, how=["map:0", "buy", "sprint"],
          events=IN + ['{kind = "key_down", code = 26, after_frames = 1},  # W: framåt', '{kind = "key_down", code = 25, after_frames = 1},  # V: spurta']),
     case("arena-1280x800@1-glid", "som spurt, men Ctrl trycks i spurten: spelaren glider, lågt och lutad, och sidan förutser glidningen själv (Arena 20)", 1280, 800, 67, 3, 7200, how=["map:0", "buy", "sprint"],
          events=IN + ['{kind = "key_down", code = 26, after_frames = 1},  # W: framåt', '{kind = "key_down", code = 25, after_frames = 1},  # V: spurta', '{kind = "key_down", code = 224, after_frames = 3},  # Ctrl: glid']),

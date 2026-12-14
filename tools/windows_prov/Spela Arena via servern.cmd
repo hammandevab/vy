@@ -15,13 +15,14 @@ echo   Startmenyn: välj spel och tryck Spela nu (eller Enter).
 echo   Eget rum: skriv en kod och ge den till den du vill spela med.
 echo   Musen låses när du kommer in. Escape släpper den och visar pausmenyn.
 echo   Gå:      W A S D          Smyg: Skift
-echo   Spurta:  V, eller W två gånger snabbt   Glid: Ctrl i spurten
+echo   Spurta:  V, eller W två gånger snabbt   Glid: Ctrl när du springer
 echo   Hoppa:   mellanslag (mot en kant: klättra upp)   Ducka: Ctrl
 echo   Skjut:   vänster musknapp   Sikte: höger   Ladda: R
 echo   Vapen:   1 2 3   Granater: 4 5 6 7   Förra vapnet: Q
 echo   Granska vapnet: F   Släpp: G   Ta upp, cykla: E
 echo   Köp:     B                Ställning: Tab
 echo   Tangenter, mus, ljud och musik ställs in i menyn.
+echo   Ljud:    hörs när du har klickat i fönstret. Ctrl+M tystar.
 echo.
 echo Den som öppnar Arena från samma adress samtidigt hamnar i samma rum.
 "%~dp0vy-shell.exe" "vy://vy-production-d83b.up.railway.app/arena" 2> "%~dp0vy-logg-arena-servern.txt"

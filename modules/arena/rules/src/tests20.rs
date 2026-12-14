@@ -92,14 +92,14 @@ fn a_sprint_is_faster_than_a_run_and_costs_breath() {
     let (mut s, me) = room();
     let p = open_run(&s, 64, 1_200);
     s.fig[me].primary = weapons::NONE;
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     s.input(me, Input::Hand { seq: 1, slot: 2 });
     assert_eq!(s.fig[me].weapon(), KNIFE);
     let t = s.t;
     s.input(me, go(2, t, 64, false, false, false));
     s.advance(t + 500);
     let ran = dist(p, s.fig[me].body(s.t).p);
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     let t = s.t;
     assert_eq!(s.fig[me].motion.stamina_at(t), STAMINA);
     s.input(me, go(3, t, 64, false, false, true));
@@ -122,7 +122,7 @@ fn a_sprint_is_faster_than_a_run_and_costs_breath() {
 fn the_sprint_ends_when_the_breath_does_and_the_breath_comes_back() {
     let (mut s, me) = room();
     let p = open_run(&s, 64, 1_200);
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     let t = s.t;
     s.fig[me].motion = Motion {
         stamina: 600,
@@ -134,7 +134,8 @@ fn the_sprint_ends_when_the_breath_does_and_the_breath_comes_back() {
     s.advance(t + 599);
     assert!(s.fig[me].motion.sprint);
     s.advance(t + 600);
-    let m = s.fig[me].motion;
+    // (The end of the breath is worked out from the last move, not kept.)
+    let m = s.fig[me].motion.settled(s.t);
     assert!(!m.sprint, "{m:?}");
     assert_eq!((m.stamina, m.since), (0, t + 600));
     let run = weapons::get(KNIFE).speed;
@@ -155,7 +156,7 @@ fn the_sprint_ends_when_the_breath_does_and_the_breath_comes_back() {
     // And with enough of it the sprint begins.
     let t3 = back + 2 * i64::from(START_BREATH);
     s.advance(t3);
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     s.fig[me].motion = m;
     s.input(me, go(3, s.t, 64, false, false, true));
     assert!(s.fig[me].motion.sprint);
@@ -168,7 +169,7 @@ fn the_sprint_ends_when_the_breath_does_and_the_breath_comes_back() {
 fn ducking_in_a_sprint_is_a_slide_that_goes_its_own_way() {
     let (mut s, me) = room();
     let p = open_run(&s, 64, 1_500);
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     let t = s.t;
     s.input(me, go(1, t, 64, false, false, true));
     s.advance(t + 300);
@@ -198,7 +199,7 @@ fn ducking_in_a_sprint_is_a_slide_that_goes_its_own_way() {
         "{slid}"
     );
     // After it the figure ducks and goes the way its keys ask.
-    assert_eq!(s.fig[me].motion.slide, NEVER);
+    assert_eq!(s.fig[me].motion.settled(s.t).slide, NEVER);
     let w = s.fig[me].want;
     assert!(w.duck);
     assert_eq!(w.d[1], want_of(KNIFE, 192, true, false, false, true).d[1]);
@@ -360,7 +361,7 @@ fn the_room_climbs_for_players_only() {
         }
     }
     let (p, h, dir) = found.expect("an edge to climb on Staden");
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     let t = s.t;
     s.input(me, go(1, t, dir, false, true, false));
     assert!(s.fig[me].b.vz > JUMP || s.fig[me].course().b.vz > JUMP);
@@ -377,7 +378,7 @@ fn the_room_climbs_for_players_only() {
     assert!(on, "on the edge");
     // The same for a bot: a plain jump.
     s.fig[me].bot = true;
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     let t = s.t;
     s.moved(me, t, (dir, true, false, false), true, false);
     assert_eq!(s.fig[me].course().b.vz, JUMP);
@@ -390,7 +391,7 @@ fn the_room_climbs_for_players_only() {
 fn the_scope_walking_and_the_end_stop_a_sprint() {
     let (mut s, me) = room();
     let p = open_run(&s, 64, 600);
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     s.fig[me].primary = weapons::SNIPER;
     s.fig[me].mag[0] = 5;
     s.input(me, Input::Hand { seq: 1, slot: 0 });
@@ -427,7 +428,7 @@ fn the_scope_walking_and_the_end_stop_a_sprint() {
 fn the_wire_carries_the_breath_and_the_sprint() {
     let (mut s, me) = room();
     let p = open_run(&s, 64, 600);
-    s.place_on(me, p, 0, 0);
+    s.place_on(me, p, 0, 64 << 8);
     let t = s.t;
     s.input(me, go(1, t, 64, false, false, true));
     s.advance(t + 200);
@@ -458,6 +459,16 @@ fn a_sprint_standing_still_goes_nowhere() {
         ..Motion::REST
     };
     assert_eq!(m.want(0, KNIFE, Want::NOTHING), Want::NOTHING);
-    let still = Motion::REST.take(0, true, false, true, false, 0);
+    let still = Motion::REST.take(
+        0,
+        motion::Ask {
+            sprint: true,
+            may: false,
+            duck: false,
+            pressed: false,
+            may_slide: false,
+            dir: 0,
+        },
+    );
     assert!(!still.sprint);
 }

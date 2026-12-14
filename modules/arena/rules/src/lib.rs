@@ -925,7 +925,7 @@ impl Figure {
     }
 
     /// The course it was on at `at`, as far back as it remembers.
-    fn course_at(&self, at: i64) -> Course {
+    pub(crate) fn course_at(&self, at: i64) -> Course {
         let mut k = usize::from(self.hist_at);
         for _ in 1..self.hist_len {
             if self.hist[k].t <= at {
@@ -1611,21 +1611,44 @@ impl State {
     /// scope up and no bike.
     fn may_sprint(&self, i: usize) -> bool {
         let f = &self.fig[i];
-        f.alive && f.moving && !f.walking && !f.scoped && !f.riding() && self.may_walk()
+        f.alive
+            && f.moving
+            && !f.walking
+            && !f.scoped
+            && !f.riding()
+            && self.may_walk()
+            && motion::within(f.dir, f.yaw, motion::SPRINT_ANGLE)
+    }
+
+    /// Whether figure `i` may slide from a run: a player's, running, alive,
+    /// in a round, with no scope up and no bike (bots duck as they run and
+    /// do not slide).
+    fn may_slide(&self, i: usize) -> bool {
+        let f = &self.fig[i];
+        !f.bot && f.alive && f.moving && !f.walking && !f.scoped && !f.riding() && self.may_walk()
     }
 
     /// Figure `i`'s breath at `t` after what its player asks for now
-    /// ([`motion::Motion::take`]), its body `b` then.
-    fn take_motion(&mut self, i: usize, t: i64, b: &Body) {
-        let may = self.may_sprint(i);
+    /// ([`motion::Motion::take`]); `pressed` when the move pressed the
+    /// duck.
+    fn take_motion(&mut self, i: usize, t: i64, pressed: bool) {
+        let ask = motion::Ask {
+            sprint: self.fig[i].sprint,
+            may: self.may_sprint(i),
+            duck: self.fig[i].duck,
+            pressed,
+            may_slide: self.may_slide(i),
+            dir: self.fig[i].dir,
+        };
         let f = &mut self.fig[i];
-        f.motion = f.motion.take(t, f.sprint, may, !b.air, f.duck, f.dir);
+        f.motion = f.motion.take(t, ask);
     }
 
     /// Figure `i` takes its course afresh at each moment from `from` up
     /// to now at which its breath or slide changed what it wants: a move
     /// that reaches back may begin a slide whose first part is already
-    /// over.
+    /// over. Nothing of its motion is changed, and a later move may still
+    /// reach back past these moments (granskning 0092, fynd 5).
     fn motion_since(&mut self, i: usize, from: i64) {
         let now = self.t;
         let mut t = from;
@@ -1635,9 +1658,7 @@ impl State {
                 break;
             }
             let b = self.body_at(i, next);
-            self.take_motion(i, next, &b);
             self.set_course(i, next, b);
-            self.fig[i].settled = next;
             t = next;
         }
     }
@@ -2407,9 +2428,10 @@ impl State {
         for i in 0..SLOTS {
             let f = &self.fig[i];
             if f.present && f.alive && f.motion.next_change(was) <= now {
+                // (What the moment changes is worked out from the player's
+                // last word, and a move may reach back past it.)
                 let b = f.body(now);
-                self.take_motion(i, now, &b);
-                self.rewalk(i);
+                self.set_course(i, now, b);
             }
         }
 
@@ -3261,19 +3283,31 @@ impl State {
         let mut b = self.body_at(i, from);
         let may = self.may_walk();
         let f = &mut self.fig[i];
-        (f.dir, f.moving, f.walking, f.duck) = go;
+        let (dir, mut moving, mut walking, duck) = go;
+        // On a bike forward, or back slowly, and no way sideways
+        // (granskning 0088, fynd 8; 0092, fynd 8).
+        if f.riding() && moving {
+            if motion::within(dir.wrapping_add(128), f.yaw, motion::SPRINT_ANGLE) {
+                walking = true;
+            } else if !motion::within(dir, f.yaw, motion::SPRINT_ANGLE) {
+                moving = false;
+            }
+        }
+        let pressed = duck && !f.duck;
+        (f.dir, f.moving, f.walking, f.duck) = (dir, moving, walking, duck);
         // Bots do not sprint (Arena 20).
         f.sprint = sprint && !f.bot;
         f.settled = from;
-        self.take_motion(i, from, &b);
+        self.take_motion(i, from, pressed);
         let f = &self.fig[i];
         if jump && f.alive && may {
             // A jump ends a slide, and a player's jump against an edge
-            // climbs it; a bot jumps as ever.
+            // climbs it; a bot jumps as ever, and so does a bike
+            // (granskning 0092, fynd 6).
             if f.motion.sliding_at(from) {
                 self.fig[i].motion = self.fig[i].motion.stopped(from);
             }
-            if self.fig[i].bot {
+            if self.fig[i].bot || self.fig[i].riding() {
                 b.jump();
             } else {
                 let w = self.wanted_at(i, from);
@@ -3298,6 +3332,12 @@ impl State {
         if !self.may_fight() || !f.alive || f.riding() {
             return;
         }
+        // A pull of the trigger ends a sprint (granskning 0092, fynd 1).
+        if f.motion.sprints_at(now) {
+            self.fig[i].motion = self.fig[i].motion.stopped(now);
+            self.rewalk(i);
+        }
+        let f = &self.fig[i];
         if f.nade_in_hand().is_some() {
             let stamp = at.clamp(now - LAG, now);
             // A throw changes what is in hand, and so how fast the
@@ -3668,9 +3708,25 @@ impl State {
                 ..
             } => self.moved(i, t, (dir, moving, walking, duck), jump, sprint),
             Input::Aim { yaw, pitch } => {
+                let now = self.t;
                 let f = &mut self.fig[i];
                 f.yaw = yaw;
                 f.pitch = pitch.clamp(-trig::PITCH_MAX, trig::PITCH_MAX);
+                // A sprint goes the way the figure faces: it ends when the
+                // figure faces another way, and one asked for begins when
+                // it faces the way it runs (granskning 0092, fynd 1). The
+                // moves of a question are taken before its aim, so a move
+                // made in a quick turn is taken with the aim before it;
+                // this aim has the last word.
+                if self.remembers_after(i, now) {
+                    let was = self.fig[i].motion;
+                    self.take_motion(i, now, false);
+                    if self.fig[i].motion.settled(now) == was.settled(now) {
+                        self.fig[i].motion = was;
+                    } else {
+                        self.rewalk(i);
+                    }
+                }
             }
             Input::Shot {
                 t,

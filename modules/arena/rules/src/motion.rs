@@ -12,7 +12,17 @@
 //!
 //! Everything here is a function of time between the moments the
 //! player asks for something, so the room can skip the ticks between
-//! them as it does for a run ([`Motion::next_change`]).
+//! them as it does for a run ([`Motion::next_change`]). What the breath
+//! running out and the parts of a slide change is worked out from the
+//! last word of the player ([`Motion::settled`]) and never kept: a move
+//! that comes late reaches back past those moments as if it had come in
+//! time (granskning 0092, fynd 5).
+//!
+//! A slide costs breath ([`SLIDE_BREATH`]), and is begun by a duck
+//! pressed in a sprint or in a run, as the owner asked (granskning 0092,
+//! fynd 2 and 6); in the air as on the ground, so that the room and the
+//! page, which does not know where its figure is when it asks, agree
+//! (fynd 3).
 
 use crate::geo::{Want, P};
 use crate::{step_of, weapons};
@@ -38,6 +48,22 @@ pub const SPRINT_SPEED: i32 = 1_350;
 pub const SLIDE: [(i64, i32); 3] = [(300, 1_700), (250, 1_250), (250, 800)];
 /// How long a slide lasts.
 pub const SLIDE_MS: i64 = SLIDE[0].0 + SLIDE[1].0 + SLIDE[2].0;
+/// What a slide costs of the breath, or all that is left of it: slides
+/// one after the other go no further than a sprint (granskning 0092,
+/// fynd 2).
+pub const SLIDE_BREATH: i32 = 1_200;
+/// How far, in 256ths of a turn, the way a figure goes may be from the
+/// way it faces for it to sprint: forward and the two diagonals forward,
+/// and a little for a mouse that turned between a move and the aim
+/// (granskning 0092, fynd 1).
+pub const SPRINT_ANGLE: u8 = 48;
+
+/// Whether going `dir` (256 to the turn) is within `most` of facing
+/// `yaw` (65 536 to the turn).
+pub fn within(dir: u8, yaw: u16, most: u8) -> bool {
+    let off = dir.wrapping_sub((yaw.wrapping_add(128) >> 8) as u8) as i8;
+    off.unsigned_abs() <= most
+}
 
 /// How a figure runs: its breath, and whether it sprints or slides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +93,17 @@ impl Motion {
 
     /// Its breath at `t`, no earlier than `since`.
     pub fn stamina_at(&self, t: i64) -> i32 {
+        self.settled(t).breath(t)
+    }
+
+    /// Whether it sprints at `t`, no earlier than `since`: it asked to,
+    /// and its breath has not run out.
+    pub fn sprints_at(&self, t: i64) -> bool {
+        self.settled(t).sprint
+    }
+
+    /// Its breath at `t` as it is kept, settled or not.
+    fn breath(&self, t: i64) -> i32 {
         let s = i64::from(self.stamina);
         let gone = (t - self.since).max(0);
         let v = if self.sprint {
@@ -156,35 +193,26 @@ impl Motion {
         self
     }
 
-    /// It at `t` (no earlier than `since`) after its player asked for a
-    /// sprint or not (`sprint`), given whether the figure may sprint then
-    /// at all (`may`: it runs, with no scope up and no bike) and whether
-    /// it stands on the ground, and whether the player asked to duck: a
-    /// sprint goes on or begins, ends, or on the ground becomes a slide
-    /// the way `dir` says. A slide goes on whatever is asked.
-    pub fn take(
-        self,
-        t: i64,
-        sprint: bool,
-        may: bool,
-        grounded: bool,
-        duck: bool,
-        dir: u8,
-    ) -> Motion {
+    /// It at `t` (no earlier than `since`) after its player asked what
+    /// `ask` says: a sprint goes on or begins, ends, or becomes a slide
+    /// the way the figure goes. A slide goes on whatever is asked.
+    pub fn take(self, t: i64, ask: Ask) -> Motion {
         let m = self.settled(t);
         if m.sliding_at(t) {
             return m;
         }
-        let breath = m.stamina_at(t);
-        if m.sprint && duck && may && grounded {
+        let breath = m.breath(t);
+        // A duck pressed in a sprint, or in a run where a slide may be.
+        if ask.pressed && breath > 0 && ((m.sprint && ask.may) || ask.may_slide) {
             return Motion {
-                stamina: breath as i16,
+                stamina: (breath - breath.min(SLIDE_BREATH)) as i16,
                 since: t,
                 sprint: false,
                 slide: t,
-                slide_dir: dir,
+                slide_dir: ask.dir,
             };
         }
+        let (sprint, may, duck) = (ask.sprint, ask.may, ask.duck);
         let goes_on = sprint && may && !duck && breath > 0;
         if m.sprint == goes_on {
             return m;
@@ -209,7 +237,7 @@ impl Motion {
             return m;
         }
         Motion {
-            stamina: m.stamina_at(t) as i16,
+            stamina: m.breath(t) as i16,
             since: t,
             sprint: false,
             slide: NEVER,
@@ -221,15 +249,16 @@ impl Motion {
     /// what the player's keys want (`keys`): a sprint is the keys' run
     /// made faster, a slide goes its own way low, whatever the keys say.
     pub fn want(&self, t: i64, w: u8, keys: Want) -> Want {
-        if let Some(k) = self.slide_part(t) {
+        let m = self.settled(t);
+        if let Some(k) = m.slide_part(t) {
             let run = weapons::get(w).speed;
-            let d = step_of(self.slide_dir, run * SLIDE[k].1 / 1000);
+            let d = step_of(m.slide_dir, run * SLIDE[k].1 / 1000);
             return Want {
                 d: [d, d],
                 duck: true,
             };
         }
-        if self.sprint && keys.d[0] != (0, 0) {
+        if m.sprint && keys.d[0] != (0, 0) {
             return Want {
                 d: [faster(keys.d[0]), keys.d[1]],
                 duck: keys.duck,
@@ -237,6 +266,24 @@ impl Motion {
         }
         keys
     }
+}
+
+/// What a figure's player asks for at a moment, for [`Motion::take`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ask {
+    /// It asks to sprint,
+    pub sprint: bool,
+    /// and may: it runs the way it faces, alive, in a round, with no
+    /// scope up and no bike.
+    pub may: bool,
+    /// It holds the duck, and has just pressed it,
+    pub duck: bool,
+    pub pressed: bool,
+    /// and may slide from a run: a player's figure that runs, alive, in
+    /// a round, with no scope up and no bike.
+    pub may_slide: bool,
+    /// The way it goes.
+    pub dir: u8,
 }
 
 /// A step made a sprint's.
