@@ -15,6 +15,8 @@ fn row(seed: u64) -> (State, usize, usize, usize) {
     let me = s.join_with(b"Prov", Some(Setup::on(0))).unwrap();
     s.advance(FREEZE + 1);
     assert_eq!(s.phase, Phase::Play);
+    // (No faction's gifts here: these are of the weapons, Arena 23.)
+    s.faction = [crate::faction::NONE; 2];
     let team = s.fig[me].team;
     let mut foes = (0..SLOTS).filter(|&j| s.fig[j].team != team);
     let (a, b) = (foes.next().unwrap(), foes.next().unwrap());
@@ -22,6 +24,7 @@ fn row(seed: u64) -> (State, usize, usize, usize) {
         s.fig[j].trigger = false;
         s.fig[j].armour = 0;
         s.fig[j].helmet = false;
+        s.fig[j].hp = FULL;
         if j != me && j != a && j != b {
             s.fig[j].alive = false;
         }
@@ -296,6 +299,7 @@ fn how_a_shot_went_is_said_of_whom_it_put_out() {
         p: (p.0 + 3 * M / 2, p.1, M),
         t0: now,
         until: now + 10_000,
+        ..Cloud::NONE
     };
     let aim = at_chest(&s, me, a);
     let o = outs(&pull(&mut s, me, weapons::SNIPER, aim, true));

@@ -335,6 +335,7 @@ fn main() {
                 p: (x * 6_400, y * 6_400, nade::CLOUD_UP),
                 t0: room.t - 2_000,
                 until: room.t - 2_000 + nade::CLOUD_MS,
+                ..nade::Cloud::NONE
             };
         }
     }

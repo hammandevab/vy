@@ -105,7 +105,19 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use arena_rules::weapons::{self, gear};
 use arena_rules::wire::{self, flag};
-use arena_rules::{mode, motion, nade, Phase, Setup, ANY_MAP, HOLD, WIN};
+use arena_rules::{faction, mode, motion, nade, Phase, Setup, ANY_MAP, HOLD, WIN};
+
+/// What the page calls the five factions, and their abilities (Arena 23,
+/// `arena_rules::faction`).
+pub const FACTIONS: [&str; faction::COUNT as usize] = [
+    "Infiltratörerna",
+    "Barbarerna",
+    "Magikerna",
+    "Kemisterna",
+    "Cyborgerna",
+];
+pub const ABILITIES: [&str; faction::COUNT as usize] =
+    ["Skugga", "Stridsrop", "Eldklot", "Giftmoln", "Skanning"];
 use client::Client;
 use keys::act;
 use menu::{Act, Menu, Shown};
@@ -1221,6 +1233,34 @@ impl Page {
         let alive = c.alive();
         let zones = w.setup.mode == mode::ZONES;
 
+        // Those of the other team a scan of the player's team shows, through
+        // anything: a mark over the head and how far (Arena 23).
+        if let Some(mine) = me.filter(|_| !self.shop) {
+            for (i, g) in w.fig.iter().enumerate() {
+                if !g.present
+                    || !g.alive()
+                    || g.team() == mine.team()
+                    || g.fx & wire::fx::SCANNED == 0
+                {
+                    continue;
+                }
+                let p = c.drawn(i, room);
+                let Some((x, y, far)) = Self::on_screen(eye, [p[0], p[1] + 2.1, p[2]]) else {
+                    continue;
+                };
+                if !(0.0..ww).contains(&x) || !(0.0..wh).contains(&y) {
+                    continue;
+                }
+                let col = Color::rgba(0xFF, 0x5A, 0x3C, 0xE8);
+                f.rect(Rect::new(x - 7.0, y - 7.0, 14.0, 14.0), 3.0, col)?;
+                f.text_centred(
+                    Rect::new(x - 30.0, y + 9.0, 60.0, 14.0),
+                    self.s.dim,
+                    &format!("{} m", far as i32),
+                )?;
+            }
+        }
+
         // The zones, where they are from here: a letter, and how far.
         if zones && alive && !self.shop {
             let map = arena_rules::maps::get(w.map);
@@ -1399,6 +1439,9 @@ impl Page {
             let (x0, bw) = (14.0, ww - 28.0);
             let by = wh - 9.0;
             let part = |v: u8| bw * (f32::from(v) / 100.0).min(1.0);
+            // (A barbarian's health is more than a hundred, Arena 23.)
+            let full = f32::from(faction::full(c.faction()));
+            let part_hp = |v: u8| bw * (f32::from(v) / full).min(1.0);
             f.rect(
                 Rect::new(x0, by, bw, 5.0),
                 2.5,
@@ -1407,7 +1450,7 @@ impl Page {
             let trail = c.trail(now, fig.hp);
             if trail > fig.hp {
                 f.rect(
-                    Rect::new(x0, by, part(trail), 5.0),
+                    Rect::new(x0, by, part_hp(trail), 5.0),
                     2.5,
                     Color::rgba(0xFF, 0xE4, 0xD8, 0xE0),
                 )?;
@@ -1420,7 +1463,7 @@ impl Page {
                 Color::rgb(0x5C, 0xE0, 0x7A)
             };
             if fig.hp > 0 {
-                f.rect(Rect::new(x0, by, part(fig.hp), 5.0), 2.5, col)?;
+                f.rect(Rect::new(x0, by, part_hp(fig.hp), 5.0), 2.5, col)?;
             }
             if fig.armour > 0 {
                 f.rect(
@@ -1430,6 +1473,27 @@ impl Page {
                 )?;
             }
             let y = wh - 58.0;
+            // The faction's ability over it (Arena 23): its key and name,
+            // and a bar that fills as it is ready again.
+            if let Some(ready) = c.ability_share(room) {
+                let fac = usize::from(c.faction());
+                let text = format!(
+                    "{} – {}",
+                    self.menu.keys.first(act::ABILITY),
+                    ABILITIES[fac]
+                );
+                let r = Rect::new(14.0, y - 50.0, 250.0, 36.0);
+                f.rect(r, 8.0, PANEL)?;
+                f.text(28.0, r.y + 6.0, 0.0, self.s.read, &text)?;
+                let bar = Rect::new(28.0, r.y + 28.0, 222.0, 3.0);
+                f.rect(bar, 1.5, Color::rgba(0xFF, 0xFF, 0xFF, 0x30))?;
+                let col = if ready >= 1.0 {
+                    Color::rgb(0x7C, 0xD8, 0xF0)
+                } else {
+                    Color::rgb(0x8A, 0x90, 0x9C)
+                };
+                f.rect(Rect::new(bar.x, bar.y, bar.w * ready, 3.0), 1.5, col)?;
+            }
             f.rect(Rect::new(14.0, y - 8.0, 250.0, 52.0), 8.0, PANEL)?;
             f.text(28.0, y, 0.0, self.s.big, &format!("+ {}", fig.hp))?;
             let helmet = fig.has(flag::HELMET);
@@ -1616,6 +1680,17 @@ impl Page {
         if w.phase == Phase::Freeze {
             let left = ((w.phase_end - room).max(0) + 999) / 1000;
             lines.push(format!("Rundan börjar om {left}"));
+            // Who is who this match (Arena 23).
+            if let Some(f) = me {
+                let (ours, theirs) = (c.faction_of_team(f.team()), c.faction_of_team(1 - f.team()));
+                if ours != faction::NONE && theirs != faction::NONE {
+                    lines.push(format!(
+                        "Ni är {} – mot {}",
+                        FACTIONS[usize::from(ours)],
+                        FACTIONS[usize::from(theirs)]
+                    ));
+                }
+            }
         }
         let followed = c.followed();
         if let Some((text, _)) = &c.message {
@@ -2808,6 +2883,7 @@ impl Page {
             }
             act::JUMP => self.jump = true,
             act::SPRINT => self.sprint = true,
+            act::ABILITY => self.client.ability(now),
             act::FORWARD => {
                 // Two quick presses of forward: a sprint.
                 if now - self.forward_at <= DOUBLE_TAP_MS {

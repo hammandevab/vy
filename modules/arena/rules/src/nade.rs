@@ -67,6 +67,37 @@ pub const SHELL_REACH: i32 = 5 * M;
 pub const SHELL_MOST: i64 = 115;
 pub const SHELL_LIFE: i64 = 4_000;
 pub const SHELL_SAFE: i64 = 150;
+/// A mage's fireball (Arena 23): it flies as a launcher's round, slower,
+/// and where it meets something it bursts a little, within
+/// [`FIREBALL_REACH`] at most [`FIREBALL_MOST`], and leaves a fire that
+/// burns [`FIREBALL_FIRE_MS`].
+pub const FIREBALL: u8 = 5;
+pub const FIREBALL_SPEED: i32 = 1_400;
+pub const FIREBALL_REACH: i32 = 5 * M / 2;
+pub const FIREBALL_MOST: i64 = 45;
+pub const FIREBALL_LIFE: i64 = 3_000;
+pub const FIREBALL_FIRE_MS: i64 = 3_500;
+/// A chemist's gas (Arena 23): thrown as a smoke grenade, it is a cloud
+/// that hides as smoke does and for [`GAS_MS`] harms those of the other
+/// team in it by [`GAS_HARM`] a beat of the fires, through any vest.
+pub const GAS: u8 = 6;
+pub const GAS_MS: i64 = 7_000;
+pub const GAS_HARM: u8 = 4;
+
+/// Whether grenades of `kind` fly as a launcher's round: straight on to
+/// what they meet first, and burst there.
+pub const fn flies(kind: u8) -> bool {
+    kind == SHELL || kind == FIREBALL
+}
+
+/// How long a round of `kind` flies at most ([`flies`]).
+const fn life_of(kind: u8) -> i64 {
+    if kind == FIREBALL {
+        FIREBALL_LIFE
+    } else {
+        SHELL_LIFE
+    }
+}
 /// A grenade is this far from what it touches: its own size.
 pub const R: i32 = 6 * M / 100;
 /// What it keeps, in 256ths, of its speed into what it hits, of its
@@ -240,6 +271,10 @@ pub struct Cloud {
     pub p: (i32, i32, i32),
     pub t0: i64,
     pub until: i64,
+    /// A chemist's gas ([`GAS`]), and who threw it for which team.
+    pub gas: bool,
+    pub by: u8,
+    pub team: u8,
 }
 
 impl Cloud {
@@ -247,6 +282,9 @@ impl Cloud {
         p: (0, 0, 0),
         t0: 0,
         until: 0,
+        gas: false,
+        by: 0,
+        team: 0,
     };
 }
 
@@ -503,6 +541,12 @@ impl State {
     /// when something is nearer, at [`SHELL_SPEED`]. With no place for
     /// it in the table, the round is spent and nothing flies.
     pub(crate) fn launch(&mut self, i: usize, at: i64, yaw: u16, pitch: i16) {
+        self.launch_as(i, at, yaw, pitch, SHELL);
+    }
+
+    /// The same with a round of `kind` that [`flies`]: a mage's fireball
+    /// too (Arena 23).
+    pub(crate) fn launch_as(&mut self, i: usize, at: i64, yaw: u16, pitch: i16, kind: u8) {
         let now = self.t;
         let Some(k) = self.nades.iter().position(|n| n.kind == FREE) else {
             return;
@@ -521,19 +565,20 @@ impl State {
         } else {
             eye
         };
+        let speed = if kind == FIREBALL {
+            FIREBALL_SPEED
+        } else {
+            SHELL_SPEED
+        };
         self.nades[k] = Nade {
-            kind: SHELL,
+            kind,
             by: i as u8,
             team: self.fig[i].team,
             id: self.nade_seq,
             p: (from.0 as i32, from.1 as i32, (from.2 as i32).max(R)),
-            v: (
-                d.0 * SHELL_SPEED / ONE,
-                d.1 * SHELL_SPEED / ONE,
-                d.2 * SHELL_SPEED / ONE,
-            ),
+            v: (d.0 * speed / ONE, d.1 * speed / ONE, d.2 * speed / ONE),
             step_at: now + BEAT,
-            fuse: now + SHELL_LIFE,
+            fuse: now + life_of(kind),
         };
         self.nade_seq = self.nade_seq.wrapping_add(1);
     }
@@ -554,7 +599,7 @@ impl State {
             ((b.1 - a.1) * one / len) as i32,
             ((b.2 - a.2) * one / len) as i32,
         );
-        let young = now - (n.fuse - SHELL_LIFE) < SHELL_SAFE;
+        let young = now - (n.fuse - life_of(n.kind)) < SHELL_SAFE;
         let ground = self.ground();
         let by = usize::from(n.by).min(SLOTS - 1);
         let from_at = self.fig[by].pos(now);
@@ -654,7 +699,7 @@ impl State {
         if now >= n.fuse {
             self.nades[k] = Nade::NONE;
             self.goes_off(&n);
-        } else if n.kind == SHELL && now >= n.step_at {
+        } else if flies(n.kind) && now >= n.step_at {
             // A launcher's round: to what it meets first in this beat,
             // the ground or a figure, and it bursts there.
             let from = n.p;
@@ -673,7 +718,7 @@ impl State {
         } else if now >= n.step_at {
             let lies = step(&self.ground(), &mut n.p, &mut n.v);
             n.step_at = if lies { NEVER } else { now + BEAT };
-            if lies && n.kind == SMOKE {
+            if lies && (n.kind == SMOKE || n.kind == GAS) {
                 n.fuse = n.fuse.min(now + SETTLE);
             }
             self.nades[k] = n;
@@ -689,7 +734,7 @@ impl State {
         // which stopped where it met something, a little back the way it
         // came, so that the burst is on this side of what it met, above
         // or below (granskning 0086, fynd 2).
-        let o: V = if n.kind == SHELL {
+        let o: V = if flies(n.kind) {
             let v = (i64::from(n.v.0), i64::from(n.v.1), i64::from(n.v.2));
             let speed = isqrt(v.0 * v.0 + v.1 * v.1 + v.2 * v.2).max(1);
             let back = i64::from(M) * 15 / 100;
@@ -710,12 +755,12 @@ impl State {
             // seconds after a round it harms as a shot then puts out
             // (Arena 11: the owner wanted to fight on after a round is
             // won; granskning 0072, fynd 4).
-            HE | SHELL if !self.may_fight() => {}
-            HE | SHELL => {
-                let (reach, most, weapon) = if n.kind == SHELL {
-                    (SHELL_REACH, SHELL_MOST, weapons::LAUNCHER)
-                } else {
-                    (HE_REACH, HE_MOST, AS_WEAPON)
+            HE | SHELL | FIREBALL if !self.may_fight() => {}
+            HE | SHELL | FIREBALL => {
+                let (reach, most, weapon) = match n.kind {
+                    SHELL => (SHELL_REACH, SHELL_MOST, weapons::LAUNCHER),
+                    FIREBALL => (FIREBALL_REACH, FIREBALL_MOST, AS_WEAPON),
+                    _ => (HE_REACH, HE_MOST, AS_WEAPON),
                 };
                 let by = usize::from(n.by);
                 for j in 0..SLOTS {
@@ -740,6 +785,7 @@ impl State {
                     } else {
                         (harm, worn)
                     };
+                    let harm = self.tough(j, harm);
                     if harm == 0 {
                         continue;
                     }
@@ -770,6 +816,10 @@ impl State {
                 }
                 // What breaks about it is worn down (Arena 22).
                 self.burst_walls(o, reach);
+                // A fireball leaves a fire where it burst (Arena 23).
+                if n.kind == FIREBALL {
+                    self.kindle(n, FIREBALL_FIRE_MS);
+                }
             }
             FLASH => {
                 for j in 0..SLOTS {
@@ -791,17 +841,7 @@ impl State {
                 }
             }
             FIRE => {
-                // It burns where it went off, on what is under it.
-                let floor = (n.p.2 - R).max(0);
-                let k = (0..FIRES).min_by_key(|&k| self.fires[k].until).unwrap_or(0);
-                self.fires[k] = Fire {
-                    p: (n.p.0, n.p.1, floor),
-                    t0: now,
-                    until: now + FIRE_MS,
-                    by: n.by,
-                    team: n.team,
-                };
-                self.fire_at = self.fire_at.min(now + FIRE_BEAT);
+                self.kindle(n, FIRE_MS);
                 if self.may_fight() {
                     let by = usize::from(n.by);
                     for j in 0..SLOTS {
@@ -824,13 +864,65 @@ impl State {
                 let k = (0..CLOUDS)
                     .min_by_key(|&k| self.clouds[k].until)
                     .unwrap_or(0);
+                let gas = n.kind == GAS;
                 self.clouds[k] = Cloud {
                     p: (n.p.0, n.p.1, n.p.2 + CLOUD_UP),
                     t0: now,
-                    until: now + CLOUD_MS,
+                    until: now + if gas { GAS_MS } else { CLOUD_MS },
+                    gas,
+                    by: n.by,
+                    team: n.team,
                 };
+                if gas {
+                    self.fire_at = self.fire_at.min(now + FIRE_BEAT);
+                }
             }
         }
+    }
+
+    /// Grenade `n` lights a fire where it went off, on what is under it,
+    /// that burns for `ms`.
+    fn kindle(&mut self, n: &Nade, ms: i64) {
+        let now = self.t;
+        let floor = (n.p.2 - R).max(0);
+        let k = (0..FIRES).min_by_key(|&k| self.fires[k].until).unwrap_or(0);
+        self.fires[k] = Fire {
+            p: (n.p.0, n.p.1, floor),
+            t0: now,
+            until: now + ms,
+            by: n.by,
+            team: n.team,
+        };
+        self.fire_at = self.fire_at.min(now + FIRE_BEAT);
+    }
+
+    /// Figure `i`, a chemist, throws its gas the way it looks, as a bot
+    /// throws (Arena 23).
+    pub(crate) fn toss_gas(&mut self, i: usize) {
+        let now = self.t;
+        let Some(k) = self.nades.iter().position(|n| n.kind == FREE) else {
+            return;
+        };
+        let f = self.fig[i];
+        let eye = self.eye_at(i, now);
+        let d = trig::dir(f.yaw, f.pitch);
+        let p = (eye.0 as i32, eye.1 as i32, (eye.2 as i32).max(R));
+        let speed = throw_speed(BOT_FORCE);
+        self.nades[k] = Nade {
+            kind: GAS,
+            by: i as u8,
+            team: f.team,
+            id: self.nade_seq,
+            p,
+            v: (
+                d.0 * speed / ONE,
+                d.1 * speed / ONE,
+                d.2 * speed / ONE + LIFT,
+            ),
+            step_at: now + BEAT,
+            fuse: now + SMOKE_LATEST,
+        };
+        self.nade_seq = self.nade_seq.wrapping_add(1);
     }
 
     /// The fires harm those in them, and are looked at again in a beat
@@ -858,7 +950,26 @@ impl State {
             // Wood in it burns (Arena 22).
             self.burn_walls(fire.p);
         }
-        self.fire_at = if self.fires.iter().any(|f| f.until > now) {
+        // A chemist's gas harms those of the other team in it (Arena 23).
+        for k in 0..CLOUDS {
+            let c = self.clouds[k];
+            if !c.gas || c.until <= now || !fight {
+                continue;
+            }
+            let o = (i64::from(c.p.0), i64::from(c.p.1), i64::from(c.p.2));
+            for j in 0..SLOTS {
+                let g = self.fig[j];
+                if !g.present || !g.alive || g.team == c.team {
+                    continue;
+                }
+                let chest = shot::chest_of(&g.body(now));
+                if apart(o, chest) < i64::from(CLOUD_R) {
+                    self.burn(usize::from(c.by), c.team, j, GAS_HARM, chest);
+                }
+            }
+        }
+        let gas = self.clouds.iter().any(|c| c.gas && c.until > now);
+        self.fire_at = if gas || self.fires.iter().any(|f| f.until > now) {
             now + FIRE_BEAT
         } else {
             NEVER
@@ -870,12 +981,17 @@ impl State {
     /// bursting grenade's; through any vest.
     fn burn(&mut self, by: usize, team: u8, j: usize, harm: u8, at: V) {
         let g = self.fig[j];
+        // Fire does not burn a chemist (Arena 23).
+        if self.faction_of(j) == crate::faction::CHEMISTS {
+            return;
+        }
         let own = !self.alone() && g.team == team && j != by;
         let harm = if own {
             crate::team_harm(harm, crate::TEAM_HARM_NADE)
         } else {
             harm
         };
+        let harm = self.tough(j, harm);
         if harm == 0 {
             return;
         }

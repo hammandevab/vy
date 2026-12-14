@@ -45,6 +45,8 @@ pub mod act {
     /// Sprint (Arena 20): a press while going forward; two quick
     /// presses of forward do the same.
     pub const SPRINT: usize = 23;
+    /// The faction's ability (Arena 23).
+    pub const ABILITY: usize = 24;
 
     /// The act that takes grenade `kind` (`nade`): the three of the first
     /// rounds in order, and the napalm, which came last (Arena 14).
@@ -54,7 +56,7 @@ pub mod act {
             k => HE + usize::from(k),
         }
     }
-    pub const ACTS: usize = 24;
+    pub const ACTS: usize = 25;
 }
 
 /// What the menu calls each act.
@@ -83,6 +85,7 @@ pub const NAMES: [&str; act::ACTS] = [
     "Släpp vapnet",
     "Napalm",
     "Spurta",
+    "Förmåga",
 ];
 
 /// What each act is called where there is little room: on the tab of
@@ -112,6 +115,7 @@ pub const SHORT: [&str; act::ACTS] = [
     "Släpp",
     "Napalm",
     "Spurta",
+    "Förmåga",
 ];
 
 /// The mouse's buttons are set as this and their number: 1 the left, 2
@@ -150,6 +154,7 @@ const FIRST: [[i32; 2]; act::ACTS] = [
     [0x0A, NONE],      // G
     [0x24, NONE],      // 7
     [0x19, NONE],      // V
+    [0x1B, NONE],      // X
 ];
 
 /// Acts there were before the last two came, and the key that fired as

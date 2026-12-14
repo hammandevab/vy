@@ -398,6 +398,8 @@ impl Pace {
 /// How long what a hit took stays light on the health bar, and how
 /// fast it goes after that, in health a second.
 pub const TRAIL_HOLD_MS: i64 = 400;
+/// How loud an infiltrator's steps are, of anyone else's (Arena 23).
+pub const STEPS_SOFT: f32 = 0.3;
 pub const TRAIL_PER_S: i64 = 90;
 
 /// The page's picture of its room.
@@ -992,6 +994,7 @@ impl Client {
                 | Input::Setup { seq, .. }
                 | Input::Take { seq, .. }
                 | Input::Drop { seq }
+                | Input::Ability { seq }
                 | Input::Pick { seq, .. }
                 | Input::Restart { seq }
                 | Input::Build { seq, .. } => seq,
@@ -1746,12 +1749,13 @@ impl Client {
                     let kind = match h.b {
                         nade::HE | nade::SHELL => crate::sound::cue::BOOM,
                         nade::FLASH => crate::sound::cue::POP,
-                        nade::FIRE => crate::sound::cue::IGNITE,
+                        nade::FIRE | nade::FIREBALL => crate::sound::cue::IGNITE,
                         _ => crate::sound::cue::HISS,
                     };
                     self.cue(kind, Some(at), 1.0);
-                    // A launcher's round bursts as a grenade does.
-                    let bursts = h.b == nade::HE || h.b == nade::SHELL;
+                    // A launcher's round bursts as a grenade does, and a
+                    // fireball too, smaller (Arena 23).
+                    let bursts = h.b == nade::HE || h.b == nade::SHELL || h.b == nade::FIREBALL;
                     self.blasts.push(Blast {
                         at,
                         kind: if bursts { nade::HE } else { h.b },
@@ -2147,6 +2151,12 @@ impl Client {
             }
             let (riding, fig_yaw, fig_dir, fig_moving) =
                 (fig.riding(), fig.yaw, fig.dir, fig.has(flag::MOVING));
+            // An infiltrator's steps are hardly heard (Arena 23).
+            let soft = if self.faction_of_team(fig.team()) == arena_rules::faction::INFILTRATORS {
+                STEPS_SOFT
+            } else {
+                1.0
+            };
             let p = self.drawn(i, room);
             let (at, gain) = if i == me { (None, 0.5) } else { (Some(p), 1.0) };
             let b = &bodies[i];
@@ -2157,7 +2167,7 @@ impl Client {
                 fig.motion
             };
             if step.is_some() {
-                self.cue(crate::sound::cue::STEP + under, at, gain);
+                self.cue(crate::sound::cue::STEP + under, at, gain * soft);
             }
             // A bike: its tyres heard rolling, and squealing when it goes
             // sideways, as a car's that drifts; on grass and sand they
@@ -2727,6 +2737,47 @@ impl Client {
 
     /// Whether the room says the player may build a barricade where it
     /// stands, and it builds none now (Arena 22).
+    /// The faction of team `team` for the match, or none (Arena 23).
+    pub fn faction_of_team(&self, team: u8) -> u8 {
+        if self.live {
+            self.world.faction[usize::from(team) & 1]
+        } else {
+            arena_rules::faction::NONE
+        }
+    }
+
+    /// The player's own faction (Arena 23).
+    pub fn faction(&self) -> u8 {
+        self.me().map_or(arena_rules::faction::NONE, |f| {
+            self.faction_of_team(f.team())
+        })
+    }
+
+    /// How ready the player's ability is at the room's `room`, from 0 to
+    /// 1: 1 when it may be used; `None` with no faction (Arena 23).
+    pub fn ability_share(&self, room: i64) -> Option<f32> {
+        let fac = self.faction();
+        if fac == arena_rules::faction::NONE {
+            return None;
+        }
+        let ready = self.world.mine.ability_ready;
+        if room >= ready {
+            return Some(1.0);
+        }
+        let wait = arena_rules::faction::wait(fac) as f32;
+        Some((1.0 - (ready - room) as f32 / wait).clamp(0.0, 1.0))
+    }
+
+    /// The player uses its faction's ability: the room says whether it
+    /// may (Arena 23).
+    pub fn ability(&mut self, now: i64) {
+        let room = self.room_now(now);
+        if !self.alive() || self.ability_share(room) != Some(1.0) || self.riding() {
+            return;
+        }
+        self.push(|seq| Input::Ability { seq });
+    }
+
     pub fn may_build(&self) -> bool {
         self.world.mine.may_build != arena_rules::NO_BUILD && !self.building
     }

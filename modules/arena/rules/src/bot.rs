@@ -20,7 +20,7 @@ use crate::byn::Spot;
 use crate::geo::{dist2, isqrt, Body, Mode, M, P, STAND, STEP};
 use crate::shot::{self, V};
 use crate::weapons::{self, gear, NONE};
-use crate::{mode, nade, trig, Phase, State, NOBODY, SLOTS};
+use crate::{faction, mode, nade, trig, Phase, State, NOBODY, SLOTS};
 
 const NAMES: [&str; SLOTS] = [
     "Mutter", "Skruv", "Bricka", "Kugge", "Nit", "Bult", "Vev", "Lager", "Sprint", "Fjäder",
@@ -109,9 +109,62 @@ fn tune(level: u8, skill: u8) -> (i64, i32, i32, i32, u32) {
     }
 }
 
+/// Whether bot `i` at `eye` facing `yaw` sees figure `j` (Arena 23): one
+/// its team's scan shows it sees through walls; one in its shadow it
+/// sees only near; a chemist sees through smoke.
+fn sees_figure(s: &State, i: usize, eye: V, yaw: u16, j: usize) -> bool {
+    let now = s.t;
+    let b = s.fig[j].body(now);
+    if now < s.fig[j].scanned_until && s.foes(i, j) {
+        return true;
+    }
+    if s.shadowed(j) && dist2(b.p, (eye.0 as i32, eye.1 as i32)) > i64::from(SHADOW_SEEN).pow(2) {
+        return false;
+    }
+    sees(s, eye, yaw, &b, s.faction_of(i) != faction::CHEMISTS)
+}
+
+/// Bot `i` uses its faction's ability when it is ready and serves
+/// (Arena 23): the war cry, the fireball and the gas at a foe it sees
+/// and faces, within 25 m; the scan when it has seen nobody for a while
+/// into the round; the shadow sometimes on its way, with no foe in sight.
+fn use_ability(s: &mut State, i: usize, foe: Option<usize>) {
+    let now = s.t;
+    let me = s.fig[i];
+    let fac = s.faction_of(i);
+    // The easiest bots leave it be.
+    if fac == faction::NONE || now < me.ability_ready || s.setup.bots == 0 {
+        return;
+    }
+    let into = now - (s.round_t0 + crate::FREEZE);
+    let go = match (fac, foe) {
+        (faction::BARBARIANS | faction::MAGES | faction::CHEMISTS, Some(j)) => {
+            let at = s.fig[j].body(now).p;
+            let p = me.body(now).p;
+            let (vx, vy) = (
+                i64::from(at.0) - i64::from(p.0),
+                i64::from(at.1) - i64::from(p.1),
+            );
+            let aim = trig::yaw_of(vx, vy);
+            let off = i32::from(me.yaw.wrapping_sub(aim) as i16).abs();
+            vx * vx + vy * vy < i64::from(25 * M).pow(2) && off < 2_000
+        }
+        (faction::CYBORGS, None) => into > 8_000,
+        (faction::INFILTRATORS, None) => into > 5_000 && me.moving && s.below(6) == 0,
+        _ => false,
+    };
+    if go {
+        s.use_ability(i);
+    }
+}
+
+/// How near a bot sees one in its shadow (Arena 23).
+const SHADOW_SEEN: i32 = 4 * M;
+
 /// Whether a bot at `eye` facing `yaw` sees the figure that is the body
-/// `b`: nothing stands between, and it is in front, or very near.
-fn sees(s: &State, eye: V, yaw: u16, b: &Body) -> bool {
+/// `b`: nothing stands between, and it is in front, or very near; and
+/// no smoke between, where `smoke` hides.
+fn sees(s: &State, eye: V, yaw: u16, b: &Body, smoke: bool) -> bool {
     let p = b.p;
     let (vx, vy) = (i64::from(p.0) - eye.0, i64::from(p.1) - eye.1);
     let far = vx * vx + vy * vy;
@@ -138,8 +191,8 @@ fn sees(s: &State, eye: V, yaw: u16, b: &Body) -> bool {
     // As it is seen: on a ramp's slope (`shot::shown`).
     let b = &shot::shown(&ground, b);
     let (chest, head) = (shot::chest_of(b), shot::head_of(b));
-    (shot::clear(&ground, eye, chest) && !s.smoked(eye, chest))
-        || (shot::clear(&ground, eye, head) && !s.smoked(eye, head))
+    (shot::clear(&ground, eye, chest) && !(smoke && s.smoked(eye, chest)))
+        || (shot::clear(&ground, eye, head) && !(smoke && s.smoked(eye, head)))
 }
 
 /// The slot of the best weapon figure `f` has rounds for: the long one,
@@ -264,7 +317,7 @@ pub fn think(s: &mut State, i: usize) {
     let current = usize::from(me.mind.foe);
     if blind {
         // Nobody.
-    } else if is_foe(s, current) && sees(s, eye, me.yaw, &s.fig[current].body(now)) {
+    } else if is_foe(s, current) && sees_figure(s, i, eye, me.yaw, current) {
         foe = Some((0, current));
     } else {
         let mut looked = 0;
@@ -275,7 +328,7 @@ pub fn think(s: &mut State, i: usize) {
                 continue;
             }
             looked += 1;
-            if sees(s, eye, me.yaw, &s.fig[k].body(now)) {
+            if sees_figure(s, i, eye, me.yaw, k) {
                 foe = Some((0, k));
                 break;
             }
@@ -294,6 +347,10 @@ pub fn think(s: &mut State, i: usize) {
         if s.alone() && bare && dist2(p, s.fig[j].pos(now)) > i64::from(6 * M).pow(2) {
             foe = None;
         }
+    }
+    // Its faction's ability, when it serves (Arena 23).
+    if !blind {
+        use_ability(s, i, foe.map(|(_, j)| j));
     }
     let skill = me.mind.skill;
     if let Some((_, j)) = foe {

@@ -30,7 +30,7 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// 20. 18 since a slide is asked for with two quick presses of the duck,
 /// a flag of the move, Arena 21. 19 since an answer says what breaks and
 /// is gone, Arena 22.)
-pub const VERSION: u8 = 19;
+pub const VERSION: u8 = 20;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -62,6 +62,18 @@ pub mod ask {
     pub const PICK: u8 = 10;
     pub const RESTART: u8 = 11;
     pub const BUILD: u8 = 12;
+    pub const ABILITY: u8 = 13;
+}
+
+/// What a faction's ability does to a figure now (Arena 23): a bit
+/// each.
+pub mod fx {
+    /// An infiltrator in its shadow.
+    pub const SHADOW: u8 = 1;
+    /// Tougher for a war cry.
+    pub const TOUGH: u8 = 2;
+    /// Shown through walls to the other team by its scan.
+    pub const SCANNED: u8 = 4;
 }
 
 pub mod flag {
@@ -347,6 +359,10 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 w.u32(time32(t));
                 w.u8(u8::from(on));
             }
+            Input::Ability { seq } => {
+                w.u8(ask::ABILITY);
+                w.u16(seq);
+            }
             Input::Aim { .. } => continue,
         }
         if w.full {
@@ -442,6 +458,7 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
             },
             ask::DROP => Input::Drop { seq },
             ask::RESTART => Input::Restart { seq },
+            ask::ABILITY => Input::Ability { seq },
             ask::BUILD => match (r.u32(), r.u8()) {
                 (Some(t), Some(on)) => Input::Build {
                     seq,
@@ -498,6 +515,8 @@ pub struct FigureView {
     /// How it runs, and whether its player asks it to sprint (Arena 20).
     pub motion: Motion,
     pub sprint: bool,
+    /// What its faction's ability does to it now ([`fx`], Arena 23).
+    pub fx: u8,
 }
 
 impl FigureView {
@@ -527,6 +546,7 @@ impl FigureView {
         dir: 0,
         motion: Motion::REST,
         sprint: false,
+        fx: 0,
     };
 
     pub fn has(&self, f: u8) -> bool {
@@ -581,6 +601,8 @@ pub struct Mine {
     pub build: u8,
     pub build_t0: i64,
     pub may_build: u8,
+    /// When the player's faction's ability is ready (Arena 23).
+    pub ability_ready: i64,
 }
 
 impl Mine {
@@ -601,6 +623,7 @@ impl Mine {
         build: crate::NO_BUILD,
         build_t0: 0,
         may_build: crate::NO_BUILD,
+        ability_ready: i64::MAX,
     };
 }
 
@@ -651,6 +674,8 @@ pub struct World {
     /// and how worn each is, in 256ths of what it takes (Arena 22).
     pub gone: u64,
     pub wear: [u8; crate::geo::MOST_BREAKS],
+    /// Each team's faction for the match (Arena 23, `crate::faction`).
+    pub faction: [u8; 2],
 }
 
 impl Default for World {
@@ -705,6 +730,7 @@ impl World {
             woke: 0,
             gone: 0,
             wear: [0; crate::geo::MOST_BREAKS],
+            faction: [crate::faction::NONE; 2],
         }
     }
 
@@ -854,12 +880,14 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
                 .buildable(usize::from(you))
                 .map_or(crate::NO_BUILD, |(n, _)| n as u8);
             w.u8(may);
+            w.u32(time32(f.ability_ready));
         }
         None => {
             w.bytes(&[0; 37]);
             w.u8(crate::NO_BUILD);
             w.u32(0);
             w.u8(crate::NO_BUILD);
+            w.u32(time32(i64::MAX));
         }
     }
     let n = s.fig.iter().filter(|f| f.present).count();
@@ -928,6 +956,15 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.u8(u8::from(m.sprint) | u8::from(f.sprint) << 1);
         w.u32(time32(m.slide));
         w.u8(m.slide_dir);
+        // What its faction's ability does to it now (Arena 23).
+        let fx = if s.shadowed(i) { fx::SHADOW } else { 0 }
+            | if s.t < f.tough_until { fx::TOUGH } else { 0 }
+            | if s.t < f.scanned_until {
+                fx::SCANNED
+            } else {
+                0
+            };
+        w.u8(fx);
     }
     w.u8(s.nades.iter().filter(|n| n.kind != FREE).count() as u8);
     for n in s.nades.iter().filter(|n| n.kind != FREE) {
@@ -950,6 +987,7 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.i32(c.p.2);
         w.u32(time32(c.t0));
         w.u32(time32(c.until));
+        w.u8(u8::from(c.gas) | c.team << 1);
     }
     w.u8(s.fires.iter().filter(|f| f.until > s.t).count() as u8);
     for f in s.fires.iter().filter(|f| f.until > s.t) {
@@ -976,6 +1014,8 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     // What breaks: what is gone, and each one's wear (Arena 22).
     w.u32(s.gone as u32);
     w.u32((s.gone >> 32) as u32);
+    w.u8(s.faction[0]);
+    w.u8(s.faction[1]);
     let map = s.the_map();
     let n = map.break_ids().count();
     w.u8(n as u8);
@@ -1055,6 +1095,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         build: r.u8()?,
         build_t0: time64(r.u32()?),
         may_build: r.u8()?,
+        ability_ready: time64(r.u32()?),
     };
     let n = r.u8()?;
     for _ in 0..n {
@@ -1137,6 +1178,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
             slide_dir: r.u8()?,
         };
         f.sprint = bits & 2 != 0;
+        f.fx = r.u8()?;
         *world.fig.get_mut(i)? = f;
     }
     let n = usize::from(r.u8()?);
@@ -1169,7 +1211,11 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
             p: (r.i32()?, r.i32()?, r.i32()?),
             t0: time64(r.u32()?),
             until: time64(r.u32()?),
+            ..Cloud::NONE
         };
+        let bits = r.u8()?;
+        world.clouds[k].gas = bits & 1 != 0;
+        world.clouds[k].team = bits >> 1 & 1;
     }
     let n = usize::from(r.u8()?);
     if n > FIRES {
@@ -1201,6 +1247,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
     }
     world.n_drops = n;
     world.gone = u64::from(r.u32()?) | u64::from(r.u32()?) << 32;
+    world.faction = [r.u8()?, r.u8()?];
     let n = usize::from(r.u8()?);
     if n > crate::geo::MOST_BREAKS {
         return None;
