@@ -30,7 +30,7 @@ pub const REST_MS: i64 = 250;
 pub struct TabLoop<T: IpcTransport> {
     transport: T,
     rt: Option<Runtime>,
-    /// Set once the page is dead (trap, exit, hard limit).
+    /// Set once the page is dead (trap or exit).
     stopped: bool,
     /// After a forced suspend (SPEC-5.3.3) the page rests until this
     /// clock and then runs again (SPEC-11.3.10); what comes for it
@@ -142,22 +142,35 @@ impl<T: IpcTransport> TabLoop<T> {
     /// Handle one message; false when the loop should end.
     fn handle(&mut self, msg: ToTab) -> io::Result<bool> {
         // A page that rests after a forced suspend (SPEC-11.3.10): the
-        // shell's ticks are answered idle until its rest is over, and
-        // then it runs again with what came meanwhile. What a page has
-        // nothing to do with (the store, the clipboard, the end of a
-        // recording) and a new load or the end are taken at once.
+        // shell's ticks are answered `Again`, which keeps them coming,
+        // until its rest is over, and then it runs again with what came
+        // meanwhile. What a page has nothing to do with (the store, the
+        // clipboard, the end of a recording, how its last frame was
+        // drawn) and a new load or the end are taken at once; a tab
+        // hidden ends the rest, and is hidden at once (granskning 0093,
+        // fynd 2 och 6).
+        if self.resting.is_some() && matches!(msg, ToTab::Visibility { visible: false, .. }) {
+            self.wake()?;
+            if self.resting.is_some() {
+                // What came meanwhile sent it to rest again: it hears of
+                // the hiding when it runs again, and its store goes now.
+                self.held.push(msg);
+                self.send_storage()?;
+                return Ok(true);
+            }
+        }
         if let Some(until) = self.resting {
             match &msg {
                 ToTab::Tick { clock_ms } if *clock_ms < until => {
                     self.clock_ms = *clock_ms;
-                    self.send(&ToShell::Idle)?;
+                    self.send(&ToShell::Again)?;
                     return Ok(true);
                 }
                 ToTab::Tick { .. } => {
                     self.wake()?;
                     // (What came meanwhile may have sent it to rest again.)
                     if self.resting.is_some() {
-                        self.send(&ToShell::Idle)?;
+                        self.send(&ToShell::Again)?;
                         return Ok(true);
                     }
                 }
@@ -169,6 +182,7 @@ impl<T: IpcTransport> TabLoop<T> {
                 | ToTab::SaveStorage
                 | ToTab::Clipboard { .. }
                 | ToTab::StopRecording
+                | ToTab::Raster { .. }
                 | ToTab::CodeCache { .. } => {}
                 _ => {
                     self.held.push(msg);
@@ -479,10 +493,13 @@ impl<T: IpcTransport> TabLoop<T> {
                 self.send_new_images()?;
                 self.send_model_changes()?;
                 self.send_tree_and_links()?;
+                // A page sent to rest by this frame runs again after it,
+                // and is ticked on till then (SPEC-11.3.10).
+                let resting = self.rt.as_ref().is_some_and(Runtime::is_suspended);
                 self.send(&ToShell::Frame {
                     display_list,
                     styles,
-                    wants_more,
+                    wants_more: wants_more || resting,
                     over_budget: stats.over_budget,
                 })?;
                 // A frame may have suspended the module (SPEC-5.3.3): it
@@ -492,6 +509,16 @@ impl<T: IpcTransport> TabLoop<T> {
                 }
                 Ok(())
             }
+            // A frame cut short at the hard limit stops nothing: no frame
+            // this time, and the page rests if the budget suspended it or
+            // is called again for the next (SPEC-11.3.10).
+            Err(vy_runtime::Error::OverBudget { .. }) => {
+                self.after_call()?;
+                if self.rt.as_ref().is_some_and(Runtime::is_suspended) {
+                    self.rest();
+                }
+                self.send(&ToShell::Again)
+            }
             Err(e) => {
                 self.after_call()?;
                 self.stop(&e.to_string())
@@ -499,12 +526,13 @@ impl<T: IpcTransport> TabLoop<T> {
         }
     }
 
-    /// After a call into the module: a trap or exit stops the page;
-    /// otherwise everything the call produced goes to the shell.
+    /// After a call into the module: a trap or exit stops the page; a
+    /// call cut short at the hard limit does not (SPEC-11.3.10); and
+    /// everything the call produced goes to the shell.
     fn settle(&mut self, r: Result<(), vy_runtime::Error>) -> io::Result<()> {
         self.after_call()?;
         match r {
-            Ok(()) => {
+            Ok(()) | Err(vy_runtime::Error::OverBudget { .. }) => {
                 if self.rt.as_ref().is_some_and(Runtime::is_suspended) {
                     self.rest();
                 }
@@ -515,10 +543,10 @@ impl<T: IpcTransport> TabLoop<T> {
     }
 
     /// The page went over its frame budget twice in a row and was
-    /// suspended (SPEC-5.3.3): it rests [`REST_MS`] and then runs again,
-    /// as a tab that is shown again does (SPEC-11.3.10). It is never
-    /// stopped for that: a page that is always over its budget runs a
-    /// little now and then, and the user decides whether to close it.
+    /// suspended (SPEC-5.3.3): it rests [`REST_MS`] and then runs again
+    /// (SPEC-11.3.10). It is never stopped for that: a page that is always
+    /// over its budget runs a little now and then, and the user decides
+    /// whether to close it.
     fn rest(&mut self) {
         if self.resting.is_none() && !self.stopped {
             self.resting = Some(self.clock_ms + REST_MS);
@@ -848,15 +876,16 @@ mod tests {
     /// SPEC-11.3.10, SPEC-5.3.3: a page that goes over its frame budget
     /// twice in a row is suspended, rests [`REST_MS`] and runs again; it is
     /// never stopped for it. While it rests the shell's ticks are answered
-    /// idle and what comes for it is held, and it is given that when it
-    /// runs again, before its next frame.
+    /// `Again`, which keeps them coming, and what comes for it is held,
+    /// and it is given that when it runs again, before its next frame.
     #[test]
     fn spec_11_3_10_a_page_over_its_budget_rests_and_runs_again() {
         let (tx, rx, h) = start();
         tx.send(ToTab::Load(Box::new(load_request(always_over(), 0))).encode())
             .unwrap();
         recv_until(&rx, |m| matches!(m, ToShell::Loaded { ok: true, .. }));
-        let frame = |m: &ToShell| matches!(m, ToShell::Frame { .. } | ToShell::Idle);
+        let frame =
+            |m: &ToShell| matches!(m, ToShell::Frame { .. } | ToShell::Idle | ToShell::Again);
         let stopped = |msgs: &[ToShell]| msgs.iter().any(|m| matches!(m, ToShell::Stopped { .. }));
         let mut clock = 0;
         // Twice over in a row: the second frame suspends it, and it rests.
@@ -874,7 +903,8 @@ mod tests {
             assert!(!stopped(&msgs));
         }
         let rested_at = clock;
-        // While it rests: idle, and an event is held.
+        // While it rests: no frame, the ticks kept coming, and an event
+        // is held.
         clock += 16;
         tx.send(
             ToTab::Event {
@@ -890,7 +920,7 @@ mod tests {
         .unwrap();
         tx.send(ToTab::Tick { clock_ms: clock }.encode()).unwrap();
         let msgs = recv_until(&rx, frame);
-        assert_eq!(msgs.last(), Some(&ToShell::Idle), "{msgs:?}");
+        assert_eq!(msgs.last(), Some(&ToShell::Again), "{msgs:?}");
         assert!(!stopped(&msgs));
         // After the rest it runs again: the held event first, then a frame.
         clock = rested_at + REST_MS;

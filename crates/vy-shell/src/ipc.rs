@@ -612,6 +612,11 @@ pub enum ToShell {
     },
     /// The answer to a tick without a frame.
     Idle,
+    /// The answer to a tick without a frame after which the shell ticks
+    /// the tab again at its usual pace (SPEC-11.3.10): the page rests
+    /// after its frame budget and runs again when the rest is over, or
+    /// its frame was cut short at the hard limit and is called again.
+    Again,
     /// A resource the tab decoded for `IMAGE` (SPEC-6.5.1); sent once,
     /// before the first frame that draws it.
     Image {
@@ -775,6 +780,7 @@ const S_MODEL_DROP: u8 = 83;
 const S_POINTER_LOCK: u8 = 84;
 const S_SOUND: u8 = 85;
 const S_ID_REQUEST: u8 = 86;
+const S_AGAIN: u8 = 87;
 
 /// The most bytes of an assertion the main process hands a tab: a
 /// certificate with two names of at most 255 bytes, and its framing.
@@ -1168,6 +1174,7 @@ impl ToShell {
                 w.finish()
             }
             Self::Idle => Writer::new(S_IDLE).finish(),
+            Self::Again => Writer::new(S_AGAIN).finish(),
             Self::Image { id, image } => {
                 let mut w = Writer::new(S_IMAGE);
                 w.u16(*id);
@@ -1386,6 +1393,7 @@ impl ToShell {
                 }
             }
             S_IDLE => Self::Idle,
+            S_AGAIN => Self::Again,
             S_IMAGE => {
                 let id = r.u16()?;
                 let width = r.u32()?;
@@ -1670,6 +1678,7 @@ mod tests {
                 over_budget: false,
             },
             ToShell::Idle,
+            ToShell::Again,
             ToShell::Image {
                 id: 3,
                 image: RgbaImage {
@@ -1812,7 +1821,7 @@ mod tests {
             shell_tags.insert(body[0]);
         }
         assert_eq!(tab_tags.len(), 18, "every ToTab variant is covered");
-        assert_eq!(shell_tags.len(), 23, "every ToShell variant is covered");
+        assert_eq!(shell_tags.len(), 24, "every ToShell variant is covered");
         assert!(tab_tags.is_disjoint(&shell_tags));
         // Over a byte stream: lengths first, little-endian.
         let mut pipe = Vec::new();

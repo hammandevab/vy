@@ -66,7 +66,6 @@ fn suspended(wasm: &[u8]) -> Runtime {
 /// `vy_suspend` (Hopp, Block, Tassar) and has not drawn that yet. This
 /// test is green either way.
 #[test]
-#[ignore = "granskning 0093, fynd 4"]
 fn review_0093_waking_asks_for_no_frame_the_page_did_not_ask_for() {
     let spec = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SPEC.md"),
