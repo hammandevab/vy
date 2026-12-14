@@ -1,0 +1,2045 @@
+# Bygghandbok för Vy
+
+En fil med allt som behövs för att bygga en egen Vy-sida eller ett eget Vy-spel. Lägg den i ett
+Claude-projekt, eller ge den till en assistent i början av en chatt, och be om det du vill bygga.
+Den görs av `vy-dev handbook` ur dokumenten i Vy:s repo (github.com/hammandevab/vy), så den
+stämmer med den version av Vy som `vy-dev` kom med.
+
+## Till dig som hjälper någon att bygga (läs först)
+
+Du hjälper en människa att bygga en Vy-sida. Vy är inte webben. En sida är en WebAssembly-modul,
+skriven i Rust på `vy-sdk`, som ritar sig själv genom ett litet API hos värden (klienten). Det finns
+ingen HTML, ingen CSS och ingen JavaScript. Allt sidan gör utöver att räkna och rita är en
+*capability* som manifestet ber om och klienten ger: nätet till sin egen server, lagring,
+identitet med mera.
+
+**Så arbetar ni.** Du kan inte köra kommandon själv. Skriv hela filer, inte bitar. Säg exakt vilka
+kommandon människan ska köra, och be om utdata eller en skärmbild när något ska kontrolleras.
+Arbeta i små steg som var och en går att bygga och se:
+
+1. `vy-dev new <katalog>` gör projektet: en crate, ett manifestutkast och en `CLAUDE.md`.
+2. Skriv `src/lib.rs`. Börja med det som syns, och bygg sedan på steg för steg.
+3. `cargo build --release --target wasm32-unknown-unknown` bygger modulen.
+4. `vy-cli check-abi <modul.wasm>` kontrollerar att modulen bara använder värdens anrop.
+5. `vy-cli render <modul.wasm> --out preview.png --size 800x600` ritar första bilden. Be om den.
+6. `cargo test` kör sidans tester nativt, mot SDK:ts mock (del 2, avsnitt 10).
+7. `vy-dev build` gör ett signerat paket, och `vy-dev serve` visar sidan i klienten medan ni
+   bygger.
+
+**Reglerna som inte går att runda:**
+
+- Determinism. Samma modul, samma inmatning och samma fönster ska ge samma bild, byte för byte.
+  Använd ingen klocka eller slump utöver det värden ger. Tiden kommer som `dt_ms` till `frame`.
+- Budgeten. En bild får kosta ungefär 8 ms. Bygg tunga saker, som modeller, lite i taget över
+  flera bilder.
+- Minsta yta. Be bara om de capabilities sidan behöver. Layout och tillstånd lever i sidan.
+- Ingen `std` i modulen: SDK:ts mall har `#![cfg_attr(not(test), no_std)]` och `alloc`.
+- Inga egna importer. Bara de som står i ABI-listningarna (del 3–8). `check-abi` fäller allt annat.
+
+**Spel.** Ett spel i 3D bygger på 3D-lagret (ABI 1.1, del 4) med ljus och glas (ABI 1.5, del 8).
+Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). Flera spelare får
+*rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
+minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan sidans server veta
+genom Vy-ID (ABI 1.4, del 7 och 10). Fullständiga exempel finns i repots `modules/`: `hopp3d`
+(ett 3D-spel för en spelare), `tassar` (ett spel med rum) och `arena` (ett skjutspel i
+förstaperson med rum, bottar och Vy-ID).
+
+**Innan du säger att något är klart:**
+
+- Modulen bygger och klarar `check-abi`.
+- Bilden från `vy-cli render` är den ni väntade er.
+- Testerna är gröna.
+- Manifestet ber bara om det sidan använder.
+- Sidan fungerar med tangentbordet och har ett semantiskt träd (del 2, avsnitt 7).
+
+**Publicera.** En sida som andra ska öppna signeras med en egen nyckel och serveras av
+`vy-serve` på en värd. Nyckeln läggs i DNS (del 1, "Publicera"). Ett spel med rum lägger
+regelmodulen bredvid paketet som `<namn>.room.wasm`.
+
+## Delarna
+
+1. Arbetsgången: bygga, kontrollera, publicera
+2. SDK:t: skriva sidan
+3. Värdens anrop: ABI 1.0
+4. ABI 1.1: sprites och 3D-lagret
+5. ABI 1.2: muslåsningen
+6. ABI 1.3: ljud
+7. ABI 1.4: identitet
+8. ABI 1.5: ljus, glas och linjärt ljus
+9. Rum för flera spelare
+10. Vy-ID
+
+
+# Del 1: Arbetsgången: bygga, kontrollera, publicera
+
+## Bygga en Vy-sida
+
+En Vy-sida är en Rust-crate på `vy-sdk` som byggs till en WebAssembly-modul och beskrivs av ett
+manifestutkast. Det finns två sätt att bygga en: **för hand**, med loopen bygg → kontrollera →
+rendera → titta, och **med Studio**, där `vy-dev serve` kör Claude Code i projektet och sidan visas i
+Vy medan den byggs. Båda börjar med `vy-dev new`.
+
+### Förutsättningar
+
+- Rust via rustup, med målet för moduler: `rustup target add wasm32-unknown-unknown`.
+- `vy-dev`, `vy-cli` och klienten `vy-shell` ur releasezippen, i samma katalog (där ligger också
+  `studio.vyp`). Ur en checkout: `cargo build --release -p vy-dev -p vy-cli` och
+  `tools/build_studio.sh` (skriver `target/studio.vyp`, där `vy-dev` letar).
+- För Studio: Claude Code installerat och inloggat, så att `claude` finns på `PATH` (kör `claude`
+  en gång i en terminal och logga in).
+
+### För hand
+
+```sh
+vy-dev new min-sida                  # vy-sdk ur git på releasens tagg; --sdk <vy-checkout> tar den från disk
+cd min-sida
+cargo build --release --target wasm32-unknown-unknown
+vy-cli check-abi target/wasm32-unknown-unknown/release/min_sida.wasm
+vy-cli render target/wasm32-unknown-unknown/release/min_sida.wasm --out preview.png --size 800x600
+vy-dev build                         # utkastet mot modulen och ett signerat paket
+```
+
+`vy-dev new` pinnar `vy-sdk` på taggen för sin egen version (`tag = "v0.3.0"` för vy-dev 0.3.0),
+så att projektet bygger mot samma SDK som releasen det kom ur; med `--sdk` blir det en sökväg till
+`crates/vy-sdk` i en checkout i stället. Titta på `preview.png`, ändra `src/lib.rs`, börja om.
+Projektets `CLAUDE.md` har hela loopen, reglerna och ett sammandrag av SDK:t; den gäller för
+människor också. Hela guiden till SDK:t och dess komponenter (`vy_sdk::ui`) står i
+[`docs/SDK.md`](SDK.md).
+
+### Publicera
+
+`vy-dev build` signerar med utvecklarnyckeln och räcker på din egen dator. En sida som andra ska
+öppna signeras med en nyckel du själv förvarar och serveras av `vy-serve`:
+
+```sh
+vy-publish keygen --out min.key          # skriver också min.key.pub; förvara min.key som ett lösenord
+vy-dev build --key min.key --out sajt/min-sida.vyp
+vy-publish inspect sajt/min-sida.vyp --public-key min.key.pub   # innehållet, och att signaturen gäller
+vy-serve --dir sajt --port 8080 --public-key min.key.pub
+vy-shell vy://localhost:8080/min-sida
+```
+
+`vy-serve` serverar varje `<namn>.vyp` i katalogen som `vy://<värd>/<namn>`, och nyckeln på
+`/.well-known/vy-key`. Den lyssnar på alla nätverkskort, eftersom den är till för en värd på nätet;
+`--bind 127.0.0.1` håller den till den egna datorn. På `localhost` litar klienten på nyckeln vid
+första besöket. På en riktig värd ska nyckeln dessutom stå i DNS, som TXT-posten
+`_vy.<värd>` med värdet `v=vy1; k=<innehållet i min.key.pub>` (SPEC-7.4.5); utan den körs sidan i
+begränsat läge, utan capabilities. Det enda undantaget: saknas posten helt får en sida som bara
+begär `net` till sin egen server fråga användaren om det (SPEC-7.4.7), som på ett delat värdnamn
+där ingen post går att lägga.
+
+### Pröva inmatning och sparat tillstånd
+
+En bild utan fönster: `vy-shell --screenshot bild.png --size 800x600 vy://localhost:8080/min-sida`
+hämtar sidan som klienten gör och ritar den med adressfält och allt. Det är sidans första bild:
+kommandot tar ingen inmatning, och sidan startar med tom lagring.
+
+Inmatning och sparat tillstånd prövas utan fönster med konformansfall: en fil som säger vilka
+händelser sidan får (Tab, text, tangenter, pekare, en ny start med den gamla lagringen) och en
+bild och ett semantiskt träd att jämföra med. Hur filen ser ut och var den ska ligga står i
+[`docs/SDK.md`](SDK.md), avsnitt 10. Fallen kör modulen, inte det signerade paketet från servern;
+det finns ännu inget sätt att ge den riktiga klienten inmatning utan fönster. I fönstret sparas
+det sidan lagt i sin lagring inom ett par sekunder och när fliken göms, laddas om eller stängs.
+
+### Med en assistent i en chatt
+
+`vy-dev handbook --out BYGGHANDBOK.md` skriver hela bygghandboken i en fil: hur man arbetar,
+den här guiden, SDK:t, ABI-listningarna och rummen och Vy-ID. Lägg den i ett Claude-projekt, eller
+ge den till en assistent i början av en chatt, och be om sidan eller spelet. Assistenten skriver
+filerna och säger vilka kommandon du ska köra. Handboken för den senaste versionen ligger också i
+repot, i `docs/BYGGHANDBOK.md`.
+
+### Med Studio
+
+```sh
+cd min-sida
+vy-dev serve                         # bygger, bevakar filerna, serverar sidan och Studio
+```
+
+Öppna `vy://localhost:8081/` i Vy. Skriv ett uppdrag ("gör en sida som visar dagens väder"), tryck
+**Kör**. Agentens text och verktyg syns i Studio, byggloggen bredvid, och sidan under utveckling
+öppnas från länken (`vy://localhost:8080/min-sida`). `vy-dev` bygger om när en fil sparas och efter
+varje körning; **Kör** blir **Stoppa** medan agenten arbetar, **Bygg om** bygger direkt.
+
+### Portar och origins
+
+| Adress | Vad | Varför |
+| --- | --- | --- |
+| `vy://localhost:8080/<namn>` | sidan under utveckling (origin A) | egen origin: `net` beviljas bara mot den utan fråga (SPEC-8.2.3, SPEC-9.5.1) |
+| `vy://localhost:8081/` | Studio och dev-API:t (origin B) | API:t startar Claude Code med din inloggning och ska inte nås av sidan du bygger |
+
+`vy-dev serve` binder bara `127.0.0.1`. API:t kräver dessutom en nyckel som byts vid varje start och
+bara finns i Studio och på `api:`-raden i terminalen. Ber en sida under utveckling om nät mot
+`localhost:8081`: säg nej. Andra portar: `vy-dev serve --port 8090 --studio-port 8091`; Studio
+följer med. Utvecklarnyckeln skapas första gången `vy-dev build` eller `vy-dev serve` körs utan
+`--key`, i klientens datakatalog: `%APPDATA%\vy\dev.key` på Windows,
+`~/Library/Application Support/vy/dev.key` på macOS och `~/.config/vy/dev.key` på Linux
+(`$XDG_CONFIG_HOME/vy/` om den är satt). `--key <fil>` eller `VY_DEV_KEY` väljer en annan.
+
+### Felsökning
+
+- **"starting claude … is Claude Code installed and on PATH?"** – `claude` hittas inte. Installera
+  Claude Code, eller ange kommandot: `--agent-cmd "C:\sökväg\claude.cmd"` eller miljövariabeln
+  `VY_AGENT_CMD`. På Windows hittas `claude.cmd` och `claude.exe` via `PATHEXT`.
+- **Agentens logg säger "fel: API Error …" eller om inloggning** – logga in i Claude Code (`claude`
+  i en terminal) och kör igen.
+- **Status "fel"** – byggloggen visar varför; sidan från senaste lyckade bygge serveras vidare. Spara
+  en rättelse eller tryck **Bygg om**. "can't find crate for `core`" betyder att wasm-målet saknas:
+  `rustup target add wasm32-unknown-unknown`.
+- **"cannot listen on 127.0.0.1:8080"** – porten är upptagen, oftast av en annan `vy-dev serve`.
+  Stoppa den eller välj andra portar.
+- **"no studio.vyp next to this binary"** – lägg `studio.vyp` bredvid `vy-dev`, kör
+  `tools/build_studio.sh`, eller ange `--studio <fil>`. API:t svarar ändå.
+- **Studio säger 403** – sidan är öppnad från en tidigare körning; nyckeln byts vid varje start.
+  Ladda om `vy://localhost:8081/`.
+- **Sidan körs i begränsat läge** – klienten har pinnat en annan nyckel för `localhost:8080`
+  (SPEC-7.4.2), t.ex. efter en ny `dev.key`. Använd samma nyckel (`--key`) eller låt klienten glömma
+  origin.
+
+
+# Del 2: SDK:t: skriva sidan
+
+## Skriva en Vy-sida med vy-sdk
+
+En guide för den som ska bygga en sida – människa eller agent – och inte har sett Vy förut. Den
+förutsätter Rust men inget om Vy. API-referensen är rustdoc för `vy-sdk`: i ett sidprojekt bygger
+`cargo doc --no-deps -p vy-sdk` den på ett par sekunder (`target/doc/vy_sdk/index.html`), och i en
+checkout lägger `tools/build_docs.sh` den bredvid den här filen. Den normativa texten är `SPEC.md`,
+och id:n som `SPEC-10.3.1` pekar dit.
+
+### 1. Tankemodellen
+
+En Vy-sida är en WebAssembly-modul som ritar sig själv. Det finns ingen HTML, ingen CSS, ingen
+layoutmotor och ingen DOM: sidan är en `struct` som implementerar `App`, och värden anropar den.
+
+- **`layout()` räknar ut rektanglarna.** Varje sida har en funktion som ur fönstret (och sitt
+  tillstånd) räknar fram var allt ligger. Det är den enda layouten som finns (SPEC-2.1.3).
+- **`frame` ritar och registrerar trädet.** Värden anropar `App::frame` när den vill ha en bild.
+  Sidan ritar allt från början (rektanglar, text, bilder, kurvor) i en *display list* och
+  registrerar samtidigt det semantiska trädet – en nod med roll och text för varje synlig text och
+  kontroll (SPEC-6.1.2, SPEC-10.1.1).
+- **`event` ändrar tillstånd.** Värden levererar inmatning och systemhändelser till `App::event`.
+  Sidan ändrar sitt tillstånd och svarar `true` om den vill ritas om (SPEC-5.1.3). Den träfftestar
+  mot samma rektanglar som `frame` ritade, eftersom båda frågar `layout()`.
+
+Inget händer mellan händelserna: en stillastående sida kostar ingen CPU (SPEC-6.2.2). En animation
+ber om nästa frame med `request_frame()`.
+
+### 2. De sex exporterna
+
+Modulen exporterar exakt sex funktioner och sitt minne (SPEC-4.2.1). Du skriver dem aldrig själv:
+`vy_sdk::export!(Page);` sist i `src/lib.rs` genererar dem runt din typ.
+
+| Export | Anropas | `App`-metod |
+| --- | --- | --- |
+| `vy_init(abi_minor, w, h, scale)` | en gång efter laddning | `init(window, abi_minor) -> Result<Self, VyError>`; ett `Err` stoppar sidan |
+| `vy_frame(dt_ms)` | när värden vill ha en bild | `frame(&mut self, f: &mut Frame, dt_ms)` |
+| `vy_event(kind, a, b, c, d)` | vid inmatning och systemhändelser | `event(&mut self, event: Event) -> bool` |
+| `vy_resize(w, h, scale)` | fönstret ändrade storlek eller DPI | `resize(&mut self, window)` |
+| `vy_suspend()` | fliken göms | `suspend(&mut self) -> i32` (valfri; spara tillstånd här) |
+| `vy_alloc(size)` | värden ska skriva text till sidan | sköts av SDK:t |
+
+`Frame` finns bara under `frame`; det går inte att rita någon annanstans (SPEC-5.3.2). Texten i
+`Event::TextInput` lånas bara under det anrop som bär den (SPEC-5.1.6).
+
+### 3. Komponenterna (`vy_sdk::ui`)
+
+Textfält, knappar och listor behöver du inte skriva själv. `vy_sdk::ui` har färdiga komponenter som
+följer samma mönster som sidan: du räknar ut rektangeln i `layout()`, komponenten ritar sig och
+registrerar sin nod i `draw`, och hanterar sina händelser i `event` mot samma rektangel.
+
+| Komponent | Roll i trädet | Gör |
+| --- | --- | --- |
+| `TextBox::new(id)`, `TextBox::multiline(id)` | `text` (fältets namn) + `textbox` | markör, markering med Skift och pekaren, Ctrl+A/C/X, inklistring, IME, radbrytning |
+| `Button::new(id)`, `Button::secondary(id)` | `button` | aktiveras av tryck, Enter och mellanslag |
+| `Checkbox::new(id, checked)` | `checkbox` | växlar med tryck och mellanslag |
+| `RadioGroup::new(first_id, n, selected)` | `radio` × n | ett tryck eller mellanslag väljer |
+| `Slider::new(id, min, max, value)` | `slider` | dras med pekaren, pilar, Page Up/Down, Home/End; ritar sitt värde till höger om spåret, inte sitt namn |
+| `List::new(row_h)` | `list` + `listitem` × n | virtualiserad, en markerad rad, pilar och Enter |
+| `ScrollView::new()` | – | rullar innehåll med hjul, tangenter och list |
+| `Column`, `Row`, `split` | – | staplar rektanglar med mellanrum och marginal |
+
+Regler som gäller alla:
+
+- **Ett tema.** `let theme = Theme::new()?;` i `init` registrerar textstilarna. `Theme::custom(palett,
+  typsnitt, storlek)` för andra färger; `theme.words = Words::EN` för engelska tillståndsord;
+  `theme.radius = 0.0` för fyrkantiga knappar, fält och listor (hörnen är `RADIUS`, 6 px, annars).
+- **Samma form överallt.** `komponent.draw(f, rektangel, &theme, …)` i `frame` och
+  `komponent.event(&mut ui, rektangel, &theme, …)` i `event`, med samma rektangel.
+- **Händelser genom `Input`.** I `App::event`: `let mut ui = Input::new(event);`, ge `&mut ui` till
+  varje komponent (inre före yttre – en lista i en rullyta före rullytan), returnera `ui.redraw()`.
+  En komponent som använder en pekar-, tangent- eller texthändelse *tar* den, så komponenter efter
+  den ser den inte; en fokushändelse tas aldrig. Det ingen tog får sidan med `ui.unhandled()`.
+- **Svaret** från `event` är en `Response`: `.activated()` (knapp tryckt, Enter i ett enradsfält,
+  rad öppnad), `.changed()` (värdet ändrat), `.redraw()`.
+- **Fasta negativa nod-id** för allt som kan få fokus: `TextBox::new(-1)`, `Button::new(-2)`. Fokus
+  följer id:t mellan frames (SPEC-10.3.2), och Tab går i den ordning noderna registreras.
+- **Ett textfält har alltid ett namn.** En `textbox`-nods text är fältets värde, och platshållaren
+  ritas bara, så `TextBox::draw` tar fältets namn som en `Label` och registrerar det som en
+  `text`-nod precis före fältet: `Label::shown(rektangel, "Namn")` för en etikett som sidan själv
+  ritar i `rektangel` (med `f.text`, utan egen nod), `Label::hidden("Ny uppgift")` för ett namn som
+  inte ritas någonstans. Utan namn vet en skärmläsare inte vad ett tomt fält är till för.
+- **En lista eller rullyta har ingen fokuserbar roll** (SPEC-10.3.2). Den tar tangenter när den är
+  aktiv: efter ett tryck i den som inte gav någon nod fokus, eller när sidan sagt `set_active(true)`.
+- **Knappar aktiveras på `POINTER_DOWN`**, som i alla referenssidor.
+
+Sidan `modules/widgets` visar alla komponenter tillsammans.
+
+### 4. Capabilities och manifestet
+
+Allt utöver beräkning och ritning är en *capability* som manifestet begär och användaren eller
+policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) beskriver sidan:
+
+```json
+{
+  "abi": "1.0",
+  "name": "Att göra",
+  "summary": "En lista med uppgifter.",
+  "lang": "sv",
+  "memory_max": 32,
+  "published": "2026-11-06",
+  "capabilities": {"ime": {}},
+  "fallback": "# Att göra\n\nSidan kräver en Vy-klient."
+}
+```
+
+| Capability | Ger | Standardpolicy (SPEC-8.2.3) |
+| --- | --- | --- |
+| `ime` | `ime_begin`/`ime_end`; krävs av varje sida med ett textfält (SPEC-10.4.2) | beviljas |
+| `net` `{"origins": ["https://api.example"]}` | `fetch_begin` mot de listade origins (högst 16) | egen origin beviljas, annan efter fråga |
+| `storage` `{"quota_kb": 64}` | `state_put`/`state_get`/`state_delete` per origin | upp till 1 MB beviljas |
+| `clipboard` | `clipboard_read`, och `clipboard_write` utanför kopieringsgesten | efter fråga |
+| `hires_time` | 10 µs upplösning i `now_ms` | nekas |
+| `persist_frame` | frames medan fliken är gömd | efter fråga |
+
+- Ett anrop utan beviljad capability ger `Err(VyError::Denied)`; sidan ska fortsätta och visa det,
+  aldrig krascha (SPEC-5.3.1). `vy-cli render` beviljar bara det du ger med `--grant`.
+- **Kopiering behöver ingen capability:** `clipboard_write` medan sidan hanterar Ctrl+C eller Ctrl+X
+  lyckas ändå (SPEC-8.2.4) – `TextBox` gör det åt dig. Ctrl+V kommer som `Event::TextInput`.
+- **Bilder** är resurser: `"resources": [{"path": "bild.png", "mime": "image/png", "w": 320, "h": 200}]`.
+  `w` och `h` är obligatoriska och måste stämma med filen (SPEC-8.1.2). Resurs `i` i listan är
+  `ResourceId(i + 1)` (SPEC-4.5.1).
+- `memory_max` är i wasm-sidor à 64 KB och minst modulens initiala minne plus en (SPEC-8.1.3);
+  `vy-cli check-abi` säger modulens.
+- **En sida som talar med sin egen server** behöver sajtens origin, och en sida får inte veta var
+  den hämtades. Ge den ett block om 128 byte som börjar med `VY-SITE-ORIGIN ` följt av en origin
+  att falla tillbaka på (`http://localhost:8080`) och mellanslag, läs det med
+  `core::ptr::read_volatile` så att kompilatorn inte viker in det i koden, och skriv samma origin
+  i utkastets `net`. `vy-publish build --origin https://din.sajt` skriver sajtens origin över
+  blocket och gör den till manifestets enda `net`-origin, som beviljas utan fråga.
+  `modules/arena/src/lib.rs` (`ORIGIN`) är ett exempel. I begränsat läge (SPEC-7.4.3) beviljas
+  ingenting, inte heller det: sidan ska säga att den inte når sin server.
+- **Lagring** är nycklar och värden i byte, per origin. Läs i `init`, skriv när något ändrats:
+
+  ```rust
+  // i init: värdet från förra besöket, om det finns och går att läsa
+  let mut buf = [0u8; 64];
+  let saved = match state_get("val", &mut buf) {
+      Ok(n) if n <= buf.len() => Some(&buf[..n]),   // n är värdets hela längd, även över buf
+      _ => None,                                     // inget sparat, nekad lagring eller för långt
+  };
+  // efter en ändring
+  let saved_now = state_put("val", &bytes).is_ok(); // Err(Denied) utan `storage`: visa "sparas inte"
+  ```
+
+  Värden skriver det sparade till disk inom ett par sekunder, och när fliken göms, laddas om eller
+  stängs. Läs alltid tillbaka som indata (avsnitt 9, "Sparad data är indata").
+
+#### Sprites: en del av en bild (ABI 1.1)
+
+`Frame::image` ritar en hel bild i en rektangel. `Frame::sprite` ritar en **del** av en bild, så
+att en figurs alla rutor kan ligga i ett ark i stället för i en fil var:
+
+```rust
+const ARK: ResourceId = ResourceId(1);
+
+// Rutan i kolumn 2, rad 0 i ett ark med rutor om 16 × 16 pixlar, ritad 48 × 48 på sidan,
+// spegelvänd så att figuren tittar åt vänster.
+f.sprite(Rect::new(x, y, 48.0, 48.0), ARK, Source::cell(2, 0, 16, 16), Mirror::X)?;
+```
+
+- **Källan** (`Source`) räknas i bildens egna pixlar från övre vänstra hörnet. En rektangel som
+  sticker ut över bilden ger `VyError::Arg` och ritar ingenting.
+- **Ingen filtrering.** Varje pixel på sidan får färgen av exakt en pixel i källan. Pixelgrafik
+  förblir skarp i varje skala; ett foto som ska förminskas mjukt ska vara förminskat i filen.
+- **Spegling** är `Mirror::None`, `X`, `Y` eller `Both`. Det är det enda sättet: en rektangel med
+  negativ bredd ritar ingenting.
+- **Brickor kant i kant:** låt nästa brickas `x` vara föregåendes `x + w`, med samma `w`
+  (`x += w` i en slinga). Då är kanten mellan dem ett och samma tal i klienten, och det blir
+  varken glipa eller överlapp, i vilken skala som helst. Räknar du i stället ut varje `x` för
+  sig (`x0 + i as f32 * w`) kan två grannar hamna en sextondels pixel isär.
+- **Hela bilden** ritas med `Frame::image` och `Fit::Stretch`; `sprite` är för delarna.
+- **Ingen toning och ingen rotation.** En figur som ska blinka rött har en röd ruta i arket.
+- **Budget:** en sprite kostar 28 byte i listan och rasterbudget för sin yta på skärmen, som en
+  bild. I ett fönster om en megapixel eller mer ryms tre lager som täcker hela fönstret i en
+  frame, ett fjärde gör det inte; i ett mindre fönster ryms fler (fyra i 1280 × 800, åtta i
+  800 × 600).
+
+En sida som anropar `sprite` skriver `"abi": "1.1"` i manifestet. `vy-dev build` och
+`vy-publish build` vägrar annars och säger varför, och en klient som bara har ABI 1.0 visar
+manifestets `fallback` i stället för sidan. `vy-cli check-abi` skriver ut vilken version en
+modul kräver. I ett test säger du hur stort arket är, så prövar SDK:ts värd källrektanglarna som
+klienten gör: `mock::with(|h| { h.image_sizes.insert(1, (64, 48)); })`. `modules/sprites` är en
+hel sida som exempel.
+
+#### 3D-lagret: modeller, en scen och ritningar (ABI 1.1)
+
+`vy_sdk::m3` ritar ett 3D-lager under resten av listan (SPEC bilaga D.4–D.7). En modell laddas
+upp en gång med `m3::upload(&model.to_bytes())` och ritas sedan varje frame med `Frame::scene`
+först i listan och en `Frame::mesh` per ritning, med en matris som placerar den. Klienten har
+djupbuffert, fyra prover per pixel, ljus, solens skuggor och dimma; sidan sorterar ingenting.
+
+- **Uppladdningen kostar 4 bränsle per byte** av modellen i Vys klient, och en hörna är 36 byte. En stor värld
+  laddas därför upp **över flera frames**, inte i `vy_init`: där gäller bara gränsen per anrop
+  (64 miljoner bränsle), och en värld om 20 MB kostar 80 miljoner. Bygg och ladda upp en bit per
+  frame och rita världen när den är klar, som `modules/hopp3d` gör.
+- **Varje triangel kostar 8 bränsle** när den ritas, så en frame med 700 000 trianglar har ungefär
+  2 ms kvar för resten av sidan. Rita inte det ögat inte ser. Att uppladdning och trianglar
+  debiteras står i specen (SPEC-D.4.5); hur mycket är klientens eget mått och kan ändras. En lista har högst 4 096 `mesh`,
+  1 000 000 trianglar och 1 000 000 hörn; den som går över får `DlFull` (SPEC-D.4.3).
+- **Lagret räknas också mot bildens budget i pixlar** (SPEC-D.4.1; hur klienten räknar står i
+  SPEC-9.3.3). Det som inte ryms ritas inte,
+  och bilden räknas som för dyr.
+- **`m3::upload` tar modellens byte** som SPEC-D.5.1 lägger dem: `Model::to_bytes`, eller byte
+  som sidan skriver själv. Att skriva dem direkt sparar en kopia, vilket märks när en värld om
+  miljontals hörn byggs inom budget, som i `modules/hopp3d`.
+- **Det som rör sig får en ny matris**, inte en ny modell. Ladda upp en modell igen bara när dess
+  form ändras, och släpp den gamla med `m3::drop_model`.
+
+ABI 1.1 är fryst och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`). En sida som
+använder sprites eller 3D-lagret skriver `"abi": "1.1"` i sitt manifest; en äldre klient visar då
+sidans `fallback`, så skriv där vad sidan kräver.
+
+#### Muslåsning (ABI 1.2)
+
+`pointer_lock(true)` ber Vy att låsa musen åt sidan (SPEC bilaga E). Det kräver ingen capability,
+men ett tryck inom en sekund: anropa den när sidan hanterar ett `PointerDown` eller ett
+`KeyDown` som inte är en upprepning. Ett släpp räknas inte. `Ok` betyder att begäran är lämnad;
+svaret kommer som `Event::PointerLock { locked, why }`. Medan musen är låst kommer musens rörelse
+som `Event::PointerDelta { dx, dy, .. }`, summerad till en enda strax före nästa frame, och inga
+`PointerMove`. Klick kommer med sidans mitt som plats, och Tab kommer som en tangent. Escape
+släpper alltid låset och når aldrig sidan. `why` säger varför låset släpptes eller nekades
+(`vy_sdk::event::lock`): `UNAVAILABLE` betyder "inte nu" och sidan kan be igen vid nästa klick,
+`UNSUPPORTED` att klienten inte kan låsa musen alls. `pointer_lock(false)` släpper det. En sida som anropar `pointer_lock`
+kräver ABI 1.2, så dess manifest ska ange `"abi": "1.2"`. `modules/arena` är ett exempel.
+
+#### Ljud (ABI 1.3)
+
+En sida kan låta (SPEC bilaga F). Den gör sina ljud själv: räknar fram dem eller avkodar dem i
+modulen, lämnar vart och ett till Vy en gång och spelar det hur ofta som helst. Klienten har ingen
+avkodare för något ljudformat.
+
+```rust
+use vy_sdk::snd;
+
+// En kanal, 16 bitar, 8 000–48 000 prover i sekunden. Högst 4 MiB per ljud, 256 ljud och
+// 16 MiB tillsammans.
+let pip: Vec<i16> = (0..2_205).map(|i| if i / 25 % 2 == 0 { 9_000 } else { -9_000 }).collect();
+let id = snd::sample(&pip, 22_050)?;
+// Styrka till vänster och höger (0–1) och takt (0,25–4, 1 är ljudets egen).
+snd::play(id, 1.0, 0.4, 1.0)?;
+```
+
+Det kräver ingen capability, men: ingenting spelas innan användaren har tryckt en knapp eller en
+tangent i sidan (`VyError::Gesture` tills dess), och sidan hörs bara medan dess flik visas i ett
+fönster som har fokus. Högst 64 spelningar per frame (`VyError::Quota`) och 32 som ljuder
+samtidigt; en till tystar den äldsta. En spelning har inget handtag och ingen slinga: den tar slut
+när ljudet gör det. Styrkorna läggs ihop, och summan av allt sidan spelar kläms vid det en enda
+spelning på full styrka ger (klientens egen ljudstyrka, SPEC-11.3.6): ett spel där flera ljud hörs
+på en gång spelar därför inget av dem på full styrka. Sidan får aldrig veta om den hördes. En tystad flik (Ctrl+M eller märket i
+adressfältet), en flik utan fokus och en klient utan ljudenhet får samma svar som en som hörs.
+`snd_sample` kostar 4 bränsle per byte, så gör långa ljud i en egen frame, ett i taget.
+`modules/arena/src/sound.rs` räknar fram ett spels alla ljud och spelar dem där de händer.
+
+**Inspelat ljud.** Klienten avkodar inget, så en sida som har inspelat ljud bär det komprimerat och
+avkodar det själv. `vy_sdk::qoa` är avkodaren för QOA ("Quite OK Audio", en kanal): omkring 3,2
+bitar per prov, och `tools/ljud/qoa.py` skriver sådana filer från WAV.
+
+```rust
+use vy_sdk::{qoa, snd};
+
+static PLING: &[u8] = include_bytes!("../res/pling.qoa");
+
+// Ett kort ljud på en gång. Vilka byte som helst går att ge den: den tror inte på vad
+// filen säger om sin längd, och ber aldrig om mer minne än byten själva kan rymma.
+if let Some((pcm, rate)) = qoa::decode(PLING) {
+    let id = snd::sample(&pcm, rate)?;
+}
+// … och ett långt lite i taget: en frame om 5 120 prover per anrop.
+let mut q = qoa::Qoa::open(PLING).ok_or(VyError::Arg)?;
+let mut pcm = Vec::new();
+while q.frame(&mut pcm) { /* i verkligheten: några anrop per vy_frame */ }
+```
+
+Att avkoda kostar omkring 125 bränsle per prov (en frame QOA är 0,64 ms av frame-budgetens 8), och
+att lämna ljudet till klienten 4 per byte: en sekund vid 24 000 Hz är 3 ms att avkoda och 0,2 ms
+att lämna över. Musik längre än några sekunder delas därför i delar som var och en är ett eget
+ljud, med en svans som klingar ut över nästa del: en spelning har ingen slinga, och nästa del
+börjar en frame hit eller dit. `modules/arena/src/music.rs` spelar musik så, och
+`modules/arena/res/make_music.py` gör delarna.
+
+ABI 1.3 finns i klienten från v0.6.0, och manifestet ska ange `"abi": "1.3"`. Samma version ger
+sidan tangenterna med Ctrl medan musen är låst (SPEC-F.3.1): ett spel kan ha duck på Ctrl utan att
+Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft musen låst med Ctrl+W först
+vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
+spelaren märkte det inte stängs under fingrarna.
+
+#### Identitet (ABI 1.4)
+
+En sida kan be klienten intyga vem användaren är (SPEC bilaga G). Användaren har sin identitet i
+klienten; sidan får aldrig nyckeln eller lösenordet, bara ett intyg som gäller för just den sajten
+och just den fråga sidans server ställde.
+
+```rust
+use vy_sdk::id;
+
+// `question` är 1–1 024 byte från sidans server: nya slumpade byte varje gång, som servern
+// minns och tar emot en gång. Fråga när sidan startar: den som har sagt ja förut får sitt
+// intyg utan att trycka på något.
+match id::sign(&question) {
+    Ok(request) => { /* svaret kommer som Event::IdSigned med det numret */ }
+    // Klienten måste fråga användaren, och det gör den bara efter ett tryck i sidan:
+    // visa en knapp ("Logga in") och anropa id::sign igen i hanteraren för dess klick.
+    Err(VyError::Gesture) => { /* visa knappen */ }
+    // Användaren har sagt nej till sajten, eller manifestet begär inte identity.
+    Err(VyError::Denied) => { /* sidan utan inloggning */ }
+    Err(why) => return Err(why),
+}
+
+// Svaret kommer som en händelse, ett för varje begäran som fick ett nummer.
+fn event(&mut self, event: Event<'_>) -> bool {
+    match event {
+        Event::IdSigned { request, assertion: Ok(bytes) } => {
+            // Skicka `bytes` till servern nu, eller kopiera dem: de gäller bara här.
+            true
+        }
+        Event::IdSigned { request, assertion: Err(why) } => true, // Denied, Net eller Oom
+        _ => false,
+    }
+}
+```
+
+Manifestet begär `"capabilities": {"identity": {}}` och anger `"abi": "1.4"`. Klienten frågar
+användaren första gången sidan ber om ett intyg, och minns svaret för sajten. Felen kommer i den
+här ordningen:
+
+- `VyError::Denied`: manifestet begär inte `identity`, sidan körs i begränsat läge, eller
+  användaren har sagt nej.
+- `VyError::Arg`: frågan är tom eller längre än 1 024 byte.
+- `VyError::Rate`: en begäran väntar redan på sitt svar, eller sidan har fått 30 nummer på en
+  minut. Fråga inte igen medan du väntar: ett dubbelklick ska inte ge två frågor.
+- `VyError::Gesture`: klienten skulle behöva fråga användaren, och sidan har inget oanvänt
+  tryck från den senaste sekunden. **Ett tryck räcker till en fråga.** Tab räknas inte.
+
+`Event::Capability { cap: Capability::Identity, granted }` säger när användaren ger rätten och när
+den tas tillbaka. När den ges utan att sidan väntar på något (användaren ändrade sig i
+adressfältet) kan sidan fråga direkt; när den tas tillbaka ska sidan glömma det den visade.
+
+Ett svar `Denied` på en begäran betyder att användaren sade nej, eller att klienten inte fick
+fråga just då (en annan fråga väntade, eller fönstret hade inte fokus). `Net` betyder att
+användarens ID-tjänst inte gav något certifikat som gäller: försök igen senare. Det är aldrig
+användarens nej. Sidan kan inte se om
+användaren har ett Vy-ID förrän den får ett ja, och ska inte försöka.
+
+Intyget prövas av sidans server (`vy_id::verify_assertion`), aldrig av sidan. `id::said(bytes)`
+läser vad ett intyg säger – namn, kontonummer, tjänst – utan att pröva något: bra för att visa ett
+namn medan servern svarar, fel för att avgöra något. Ett intyg säger att användarens klient
+svarade på serverns fråga hos den här sajten. Det säger aldrig att användaren har sett eller
+godkänt det som står i frågan: använd det för att veta vem som är där, inte som en underskrift.
+`modules/intyg` är en hel sida som frågar och visar svaret, och i tester ställs teststödet in med
+`mock::with(|h| h.caps.identity = true)`.
+
+ABI 1.4 är fryst och finns i klienten från v0.7.0 (`docs/identitet/README.md`). Manifestet ska ha
+`"abi": "1.4"`. En klient före v0.7.0 känner inte capabilityn `identity` och avvisar manifestet
+som ogiltigt (SPEC-8.1.2) utan att visa sidans reserv, så en sida som begär den kräver v0.7.0.
+
+#### Ljus, glas och linjärt ljus (ABI 1.5)
+
+ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen efter
+`Frame::scene` och alla `Frame::mesh`: högst en `Frame::look`, högst 16 `Frame::light` och sedan
+`Frame::glass`. Står de i fel ordning ritas inget lager.
+
+- **`m3::Look` ritar lagret i linjärt ljus**: bildernas och hörnens färger läses som sRGB,
+  provens ljus får gå över vitt, och bilden får glöd (`bloom`, det som är ljusare än
+  `bloom_from`), dis mot solen (`haze`) och en tonkurva före 8 bitar. Färgerna i `Scene`, `tint`
+  och ljusen är då linjära: en färg som var `c` i en sida utan `LOOK` blir ungefär `c^2,2`. Ett
+  prov håller högst 65 504.
+- **`m3::Light` är ett punktljus** med färg 0–64 per kanal och en räckvidd; det lyser upp det som
+  står nära och kastar ingen skugga. Lägg de närmaste eller starkaste först om sidan har fler än
+  16.
+- **`m3::Glass` är en modell som ritas genomskinlig** (`opacity` gånger bildens alfa) eller
+  `additive`, som lägger sitt ljus på det bakom, som eld och mynningsflammor. Glas ritas efter
+  alla `MESH`, döljer inget bakom sig och skriver inget djup: rita det som är längst bort först.
+- **Det kostar.** En `LOOK` kostar två enheter per pixel i bildens budget, och varje ljus gör
+  upplysta pixlar dyrare (SPEC-9.3.3). Ett lager med `LOOK` ritas därför bara med grafikkort i ett
+  fönster; utan ett fylls ytan med `clear` och klienten säger att sidan behöver ett grafikkort.
+
+ABI 1.5 finns från v0.8.0. En sida som använder den skriver `"abi": "1.5"` i sitt manifest; en
+äldre klient avvisar sidan innan något körs och visar dess reservtext. Arena använder den.
+
+### 5. Determinism
+
+Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).
+Det är vad som gör pixeltesterna möjliga.
+
+- Tid bara via `now_ms()` och `dt_ms`, slump bara via `random()`; headless är båda deterministiska
+  (SPEC-5.2.11).
+- Inga egna klockor, inga globala räknare utanför sidans tillstånd, ingen iteration över en
+  `HashMap` (finns inte i `no_std` ändå; använd `BTreeMap` eller `Vec`).
+- Mät text med `text_measure` eller använd storleken `f.text` returnerar; gissa aldrig en bredd.
+
+### 6. Budgeten
+
+`vy_frame` har 8 ms logisk tid, och värdens arbete i importerna (textformning) räknas in
+(SPEC-5.3.3). Första överskridandet ger `Event::Budget`, andra i rad stoppar sidan tills vidare.
+Rasteriseringen av din display list har samma budget, räknad i pixlar: en helskärmsrektangel per
+rad kostar mer än du tror. `vy-dev build` mäter de första framen och varnar i byggloggen, och
+`vy-publish build` publicerar inte en sida som bryter budgeten utan `--allow-slow` (SPEC-13.4.1).
+
+- Rita bara det som syns: `List` ritar bara raderna i bild, och en `ScrollView` klipper.
+- Mät inte samma text många gånger per frame; räkna ut layouten en gång per frame (eller per
+  händelse) och återanvänd den.
+- Allokera inte obegränsat per frame: bygg inte strängar för tusentals rader, sätt tak på listor
+  och fält (`with_max_len`).
+
+### 7. Tillgänglighet
+
+- **Trädet är obligatoriskt i praktiken.** En sida utan träd märks *otillgänglig* (SPEC-10.4.1).
+  Registrera en nod för varje synlig text och kontroll, varje frame, även det som ligger utanför
+  fönstret (SPEC-10.1.1). Rubriker `Role::Heading`, brödtext `Role::Text`, grupper med
+  `f.group(Role::Main | Region | Nav, …)`.
+- **Etiketter är egna noder.** Ett textfälts nod bär värdet; rita etiketten ovanför med `f.text` och
+  registrera den som `Role::Text` före fältet, så hörs den först.
+- **Fokus ägs av värden** (SPEC-10.3.1): Tab når aldrig sidan. `Event::Focus { node, gained, .. }`
+  säger vart fokus gick; sidan ritar ringen själv (SPEC-10.3.3). Komponenterna gör båda. En sida
+  kan inte begära fokus.
+- **Tangentbordet räcker.** Allt som går med pekaren ska gå med Tab, Enter, mellanslag och pilar.
+  När Tab flyttar fokus till en kontroll utanför bild ska sidan rulla dit
+  (`ScrollView::reveal`).
+- **Tillstånd står i texten**, eftersom en nod bara har roll och text: "Nyheter (markerad)",
+  "Volym: 40". Komponenterna lägger till det.
+
+### 8. En hel sida från början
+
+`vy-dev new att-gora` skriver projektet; byt `src/lib.rs` och `manifest.json` mot det här. Sidan är
+en lista med uppgifter: skriv i fältet, Enter eller *Lägg till* lägger till, klicka på en rad och
+*Ta bort* tar bort den. Testet `sdk_guide_example_builds` i `vy-dev` bygger exakt den här koden till
+wasm och kör en frame, så den är aktuell.
+
+Manifestet är det i avsnitt 4. Hela `src/lib.rs`:
+
+<!-- exempel: src/lib.rs -->
+```rust
+//! Att göra: en lista med uppgifter. Skriv i fältet, Enter eller
+//! "Lägg till" lägger till; klicka på en rad och "Ta bort" tar bort den.
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use vy_sdk::prelude::*;
+use vy_sdk::ui::{self, Button, Column, Input, Label, List, Row, TextBox, Theme};
+
+const BG: Color = Color::rgb(0xF2, 0xF3, 0xF5);
+const CARD: Color = Color::rgb(0xFF, 0xFF, 0xFF);
+const MAX_TASKS: usize = 100;
+
+// Fasta, negativa nod-id för det som kan få fokus (Tab-ordning = ritordning).
+const ID_TASK: i32 = -1;
+const ID_ADD: i32 = -2;
+const ID_REMOVE: i32 = -3;
+
+/// Alla rektanglar, räknade ur fönstret. frame ritar dem, event träfftestar dem.
+struct Layout {
+    card: Rect,
+    title: Rect,
+    field: Rect,
+    add: Rect,
+    list: Rect,
+    remove: Rect,
+    count: Rect,
+}
+
+struct Page {
+    window: Window,
+    theme: Theme,
+    title: StyleId,
+    tasks: Vec<String>,
+    field: TextBox,
+    add: Button,
+    remove: Button,
+    list: List,
+}
+
+impl Page {
+    fn layout(&self) -> Layout {
+        let w = (self.window.width - 48.0).clamp(0.0, 560.0);
+        let area = Rect::new((self.window.width - w) / 2.0, 24.0, w, 0.0);
+        let mut c = Column::new(area, 20.0, 12.0);
+        let title = c.next(32.0);
+        let mut row = Row::new(c.next(ui::CONTROL_H), 0.0, 8.0);
+        let add = Rect::new(0.0, 0.0, 120.0, 0.0);
+        let field = row.next((row.rest().w - add.w - 8.0).max(0.0));
+        let add = row.next(add.w);
+        let list_h = (self.window.height - c.bottom() - 160.0).clamp(120.0, 400.0);
+        let list = c.next(list_h);
+        let mut row = Row::new(c.next(ui::CONTROL_H), 0.0, 12.0);
+        let remove = row.next(160.0);
+        let count = row.rest();
+        let card = Rect::new(area.x, area.y, area.w, c.height());
+        Layout { card, title, field, add, list, remove, count }
+    }
+
+    /// Lägg till fältets text som en uppgift; true om något ändrades.
+    fn add_task(&mut self) -> bool {
+        let text = self.field.text().trim();
+        if text.is_empty() || self.tasks.len() >= MAX_TASKS {
+            return false;
+        }
+        self.tasks.push(String::from(text));
+        self.field.set_text("");
+        true
+    }
+
+    fn remove_selected(&mut self, l: &Layout) -> bool {
+        let Some(i) = self.list.selected() else {
+            return false;
+        };
+        self.tasks.remove(i);
+        let next = i.min(self.tasks.len().saturating_sub(1));
+        let next = (!self.tasks.is_empty()).then_some(next);
+        self.list.select(next, l.list, self.tasks.len());
+        true
+    }
+}
+
+impl App for Page {
+    fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
+        let theme = Theme::new()?;
+        Ok(Self {
+            window,
+            title: text_style(Font::Sans, 26.0, 700, theme.palette.ink)?,
+            theme,
+            tasks: Vec::new(),
+            field: TextBox::new(ID_TASK).with_max_len(200),
+            add: Button::new(ID_ADD),
+            remove: Button::secondary(ID_REMOVE),
+            list: List::new(40.0),
+        })
+    }
+
+    fn frame(&mut self, f: &mut Frame, _dt_ms: i32) -> Result<(), VyError> {
+        let l = self.layout();
+        let t = self.theme;
+        f.rect(Rect::new(0.0, 0.0, self.window.width, self.window.height), 0.0, BG)?;
+        f.rect(l.card, 12.0, CARD)?;
+        f.group(Role::Main, l.card, "", |f| {
+            f.text(l.title.x, l.title.y, l.title.w, self.title, "Att göra")?;
+            f.sem.node(Role::Heading, l.title, "Att göra")?;
+            // The field's name in the tree; nothing is drawn for it.
+            let label = Label::hidden("Ny uppgift");
+            self.field.draw(f, l.field, &t, label, "Ny uppgift")?;
+            self.add.draw(f, l.add, &t, "Lägg till")?;
+            self.list.draw(f, l.list, &t, &self.tasks[..])?;
+            self.remove.draw(f, l.remove, &t, "Ta bort")?;
+            let count = format!("{} av högst {MAX_TASKS} uppgifter", self.tasks.len());
+            let y = l.count.y + (l.count.h - t.line_h) / 2.0;
+            f.text(l.count.x, y, 0.0, t.text, &count)?;
+            f.sem.node(Role::Text, l.count, &count)?;
+            Ok(())
+        })
+    }
+
+    fn event(&mut self, event: Event<'_>) -> bool {
+        let l = self.layout();
+        let t = self.theme;
+        let mut ui = Input::new(event);
+        let enter = self.field.event(&mut ui, l.field, &t).activated();
+        let add = self.add.event(&mut ui, l.add, &t).activated();
+        let remove = self.remove.event(&mut ui, l.remove, &t).activated();
+        self.list.event(&mut ui, l.list, &t, &self.tasks[..]);
+        let mut changed = false;
+        if enter || add {
+            changed |= self.add_task();
+        }
+        if remove {
+            changed |= self.remove_selected(&l);
+        }
+        ui.redraw() || changed
+    }
+
+    fn resize(&mut self, window: Window) {
+        self.window = window;
+    }
+}
+
+vy_sdk::export!(Page);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vy_sdk::event::key;
+    use vy_sdk::mock;
+
+    #[test]
+    fn add_and_remove() {
+        mock::reset();
+        let window = Window { width: 800.0, height: 600.0, scale: 1.0 };
+        let mut page = Page::init(window, 0).unwrap();
+        let focus = Event::Focus { node: NodeId(ID_TASK), gained: true, keyboard: true };
+        assert!(page.event(focus));
+        assert!(page.event(Event::TextInput { text: "Handla" }));
+        let enter = Event::KeyDown { code: key::ENTER, modifiers: Modifiers(0), repeat: false };
+        assert!(page.event(enter));
+        assert_eq!(page.tasks, ["Handla"]);
+        assert_eq!(page.field.text(), "");
+        assert!(mock::run_frame(&mut page, 0).unwrap() > 0);
+        mock::with(|h| assert!(h.sem.iter().any(|n| n.text == "Handla")));
+        let row = page.list.row_rect(page.layout().list, 0);
+        let press = Event::PointerDown { x: row.x + 5.0, y: row.y + 5.0, button: 1, modifiers: Modifiers(0) };
+        assert!(page.event(press));
+        let remove = page.layout().remove;
+        let press = Event::PointerDown { x: remove.x + 5.0, y: remove.y + 5.0, button: 1, modifiers: Modifiers(0) };
+        assert!(page.event(press));
+        assert!(page.tasks.is_empty());
+    }
+}
+```
+
+Bygg, kontrollera, titta och testa:
+
+```sh
+cargo build --release --target wasm32-unknown-unknown
+vy-cli check-abi target/wasm32-unknown-unknown/release/att_gora.wasm
+vy-cli render target/wasm32-unknown-unknown/release/att_gora.wasm --out preview.png --size 800x600 --grant ime --dump-semantic semantic.json
+cargo test
+vy-dev build
+```
+
+### 9. Vanliga misstag
+
+| Misstag | Följd | Rätt |
+| --- | --- | --- |
+| Textfält utan `"ime": {}` i manifestet | konformanssviten avvisar sidan (SPEC-10.4.2); `ime_begin` nekas | begär `ime` så fort sidan har en `textbox` |
+| Bild utan `w`/`h` i manifestet, eller fel storlek | manifestet valideras inte; värden avvisar bilden med `E_RESOURCE` (SPEC-8.1.2, SPEC-6.5.1) | ange bildens verkliga storlek i pixlar |
+| Glömd semantisk nod | texten finns inte för skärmläsare, sök eller markering; Tab hoppar över kontrollen | `f.sem.node(…)` för varje text, komponenterna för kontroller |
+| Textfält utan namn (bara en platshållare) | en skärmläsare möter ett tomt fält utan att veta vad det är | `Label::shown(…)` eller `Label::hidden(…)` i `TextBox::draw`; platshållaren når aldrig trädet |
+| Ny nod före en fokuserad kontroll med automatiskt id | id:n flyttas, fokus hamnar på fel nod | fasta negativa id för allt fokuserbart |
+| Obegränsad allokering per frame (en `format!` per rad i en lång lista, växande `Vec`) | minnet tar slut mot `memory_max`, budgeten spricker | tak på data, återanvänd buffertar, rita bara det som syns |
+| `event` returnerar `false` efter en ändring | ingen ny frame; skärmen visar det gamla | `ui.redraw() \|\| ändrat` |
+| `request_frame()` i varje frame utan animation | sidan bränner CPU i onödan (SPEC-6.2.2) | be om frames bara medan något rör sig |
+| Panik (`unwrap`, indexering utanför) | fliken stoppas | returnera `Err`, hantera `Err` |
+| Layout räknad på två ställen | träffytor och ritning glider isär | en `layout()` som både `frame` och `event` använder |
+| Glömd `resize` | sidan ritar för det gamla fönstret | spara `window` i `resize` (och klampa rullningen) |
+| `std`, trådar, WASI | modulen avvisas (SPEC-4.2.2, SPEC-4.2.3) | `#![cfg_attr(not(test), no_std)]` och `alloc` |
+
+**Sparad data är indata.** En sida får aldrig kunna stoppa sig själv med data den har sparat. Det
+`state_get` ger tillbaka är vad en tidigare version av sidan, eller ett fel i den, lade dit, och det
+läses i `init` vid varje besök: en sida som inte tål värdet går inte att öppna igen förrän någon
+rensar lagringen. Läs därför tillbaka som du läser indata utifrån. Kontrollera varje längd och
+varje antal mot värdets slut; avvisa ett värde som har mer än sidan själv tar emot (fler kort, fler
+punkter, mer bläck, en cell två gånger) i stället för att visa det; och gör det som kostar
+(tolkning, radbrytning, omräkning) i steg över flera frames när värdet är stort, inte i `init` och
+inte i en enda frame. Mät sedan värsta fallet och inte exemplet: ge sidan det största och det
+besvärligaste värde kvoten rymmer i ett fall i `conformance/cases.toml` (`state = [{key = "…",
+hex = "…"}]`) och läs den dyraste framen med `vy-cli conformance --stats` (bränsle och
+rasterisering mot budgeten, SPEC-5.3.3 och SPEC-12.2.4). Exempelsidornas prov av det
+slaget, 300 slumpade värden, avklippta värden och hela kvoten för var och en, står i
+`crates/vy-cli/src/budget_tests.rs`.
+
+### 10. Testa nativt
+
+SDK:t har en mock av värden (`vy_sdk::mock`), så `cargo test` kör sidans logik utan wasm-motor:
+`mock::reset()`, `mock::run_frame(&mut sida, 0)` för en frame, `mock::with(|h| h.sem …)` för
+trädet och `h.frame_ops()` för display listen, `h.caps.ime = true` för att bevilja capabilities och
+`mock::as_copy_gesture(|| …)` för en händelse under kopieringsgesten. Mockens text är fast: varje
+tecken är 0,6 × storleken brett och en rad 1,25 × storleken hög. Pixlar kommer bara från
+`vy-cli render`.
+
+Med `h.caps.net = true` håller mocken sidans anrop öppna i `h.fetches` (id, metod, adress och
+kropp) utan att göra något anrop. Testet svarar själv: `h.answer_fetch(id, bytes)` ger svaret som
+`fetch_read` sedan lämnar ut, och `sida.event(Event::FetchDone { request: id, status: 200, bytes })`
+säger till sidan att det har kommit. Så provas en sida mot en låtsasserver som är sen eller tappar
+svar (`modules/arena/src/tests.rs`).
+
+Mocken äger inget fokus. Flytta det som värden gör vid Tab: först
+`Event::Focus { node: gamla, gained: false, .. }`, sedan `gained: true` för den nya noden. Annars
+tar den förra kontrollen fortfarande tangenterna. Tangentkoder är `i32` (`vy_sdk::event::key`).
+
+#### Händelser utan fönster
+
+`vy-cli conformance` kör sidan som klienten gör, utan fönster: den spelar upp händelser, låter
+värden äga fokus (Tab går genom trädets fokuserbara noder), kan starta om sidan med den gamla
+lagringen och jämför slutbilden och det semantiska trädet med sparade facit. Den vill ha en rot
+med den här formen, som du lägger bredvid projektet:
+
+```
+prov/
+  conformance/cases.toml             fallen
+  conformance/manifests/min_sida.json   sidans manifest.json, under modulens namn
+  target/wasm/min_sida.wasm          modulen, kopierad ur target/wasm32-unknown-unknown/release/
+```
+
+Ett fall som skriver i ett fält, trycker på en knapp, startar om sidan och ser att värdet finns
+kvar:
+
+```toml
+[[case]]
+name = "min-sida-sparar"
+module = "min_sida"
+width = 800
+height = 600
+semantic = "min-sida-sparar"
+capabilities = ["ime", "storage"]
+events = [
+  {kind = "key_down", code = 43},                  # Tab: värdens fokus till första kontrollen
+  {kind = "text_input", text = "450"},
+  {kind = "key_down", code = 43},
+  {kind = "key_down", code = 40},                  # Enter på knappen
+  {kind = "pointer_down", x = 300, y = 250},
+  {kind = "pointer_move", x = 390, y = 250, buttons = 1},   # buttons = 1: knappen hålls nere (krävs för att dra)
+  {kind = "pointer_up", x = 390, y = 250},
+  {kind = "suspend"},
+  {kind = "reinit"},                               # ny instans med den gamla lagringen
+]
+```
+
+`vy-cli conformance --root prov --update` skriver `prov/conformance/golden/<name>.png` och
+`prov/conformance/semantic/<semantic>.json`: titta på bilden och läs trädet. Samma kommando utan
+`--update` jämför mot dem och fäller ett fall som ändrats eller som har en frame över budgeten;
+`--stats` visar vad varje frame kostade. Fallen kör modulen och manifestutkastet, inte det
+signerade paketet från servern, och roten är en kopia: kopiera modulen på nytt efter varje bygge.
+Tangentkoderna är USB HID (43 Tab, 40 Enter, 44 mellanslag, 79–82
+pilarna). Alla händelser och fält står i huvudet på `conformance/cases.toml` i repot.
+
+
+# Del 3: Värdens anrop: ABI 1.0
+
+## Vy ABI 1.0 – fryst förteckning
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump`; testet `spec_5_3_5_abi_listing_is_frozen` \
+i `vy-cli` fallerar när filen avviker från konstanterna. Varje signatur, nummer och kod här \
+ändras aldrig inom 1.x (SPEC-5.3.5, SPEC-A.1.1, SPEC-A.2.1, SPEC-A.3.1, SPEC-A.4.1, SPEC-A.5.1, \
+SPEC-C.1.1). Normativ text och motiveringar står i `SPEC.md`; detta är registret.
+
+- ABI-version: 1.0 (`abi_version()` returnerar 100).
+- Importnamnrymd: `vy` (SPEC-4.2.2). Exporterat minne: `memory` (SPEC-4.2.1).
+- Typer: wasm-primitiver `i32`, `i64`, `f32`. Strängar och buffertar är `(ptr: i32, len: i32)` i \
+modulens linjära minne, UTF-8 utan nollterminering. Statuskod: 0 = ok, negativ = fel enligt \
+tabellen nedan; en `i64` som packar två mått (× 100) är aldrig negativ, så ett negativt \
+värde är alltid en felkod (SPEC-5.2.5).
+
+### Exporter (6)
+
+| Funktion | Wasm-typ | Spec |
+| --- | --- | --- |
+| `vy_init(abi_minor: i32, width: i32, height: i32, scale: f32) -> i32` | `(i32, i32, i32, f32) -> i32` | SPEC-5.1.1 |
+| `vy_frame(dt_ms: i32) -> i32` | `(i32) -> i32` | SPEC-5.1.2 |
+| `vy_event(kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32` | `(i32, i32, i32, i32, i32) -> i32` | SPEC-5.1.3 |
+| `vy_resize(width: i32, height: i32, scale: f32)` | `(i32, i32, f32)` | SPEC-5.1.4 |
+| `vy_suspend() -> i32` | `() -> i32` | SPEC-5.1.5 |
+| `vy_alloc(size: i32) -> i32` | `(i32) -> i32` | SPEC-5.1.6 |
+
+### Importer (32)
+
+| Funktion | Wasm-typ | Grupp |
+| --- | --- | --- |
+| `abi_version() -> i32` | `() -> i32` | livscykel (SPEC-5.2.1) |
+| `log(level: i32, ptr: i32, len: i32) -> i32` | `(i32, i32, i32) -> i32` | livscykel (SPEC-5.2.1) |
+| `request_frame()` | `()` | livscykel (SPEC-5.2.1) |
+| `exit(code: i32)` | `(i32)` | livscykel (SPEC-5.2.1) |
+| `dl_begin() -> i32` | `() -> i32` | display list (SPEC-5.2.3) |
+| `dl_end() -> i32` | `() -> i32` | display list (SPEC-5.2.3) |
+| `dl_rect(x: f32, y: f32, w: f32, h: f32, radius: f32, color: i32) -> i32` | `(f32, f32, f32, f32, f32, i32) -> i32` | display list (SPEC-5.2.3) |
+| `dl_text(x: f32, y: f32, w: f32, style_id: i32, ptr: i32, len: i32) -> i64` | `(f32, f32, f32, i32, i32, i32) -> i64` | display list (SPEC-5.2.3) |
+| `dl_image(x: f32, y: f32, w: f32, h: f32, resource_id: i32, fit: i32) -> i32` | `(f32, f32, f32, f32, i32, i32) -> i32` | display list (SPEC-5.2.3) |
+| `dl_path(ptr: i32, len: i32, color: i32, stroke_w: f32) -> i32` | `(i32, i32, i32, f32) -> i32` | display list (SPEC-5.2.3) |
+| `dl_clip_push(x: f32, y: f32, w: f32, h: f32, radius: f32) -> i32` | `(f32, f32, f32, f32, f32) -> i32` | display list (SPEC-5.2.3) |
+| `dl_clip_pop() -> i32` | `() -> i32` | display list (SPEC-5.2.3) |
+| `text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32` | `(i32, f32, i32, i32) -> i32` | text (SPEC-5.2.5) |
+| `text_measure(style_id: i32, max_w: f32, ptr: i32, len: i32) -> i64` | `(i32, f32, i32, i32) -> i64` | text (SPEC-5.2.5) |
+| `text_caret(style_id: i32, ptr: i32, len: i32, byte_offset: i32) -> i64` | `(i32, i32, i32, i32) -> i64` | text (SPEC-5.2.5) |
+| `key_down(code: i32) -> i32` | `(i32) -> i32` | input (SPEC-5.2.6) |
+| `ime_begin(x: f32, y: f32, w: f32, h: f32) -> i32` | `(f32, f32, f32, f32) -> i32` | input (SPEC-5.2.6) |
+| `ime_end() -> i32` | `() -> i32` | input (SPEC-5.2.6) |
+| `fetch_begin(method: i32, url_ptr: i32, url_len: i32, body_ptr: i32, body_len: i32) -> i32` | `(i32, i32, i32, i32, i32) -> i32` | nätverk, capability `net` (SPEC-5.2.7) |
+| `fetch_poll(req_id: i32) -> i32` | `(i32) -> i32` | nätverk, capability `net` (SPEC-5.2.7) |
+| `fetch_read(req_id: i32, dst_ptr: i32, max: i32) -> i32` | `(i32, i32, i32) -> i32` | nätverk, capability `net` (SPEC-5.2.7) |
+| `fetch_cancel(req_id: i32) -> i32` | `(i32) -> i32` | nätverk, capability `net` (SPEC-5.2.7) |
+| `state_put(key_ptr: i32, key_len: i32, val_ptr: i32, val_len: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | lagring, capability `storage` (SPEC-5.2.9) |
+| `state_get(key_ptr: i32, key_len: i32, dst_ptr: i32, max: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | lagring, capability `storage` (SPEC-5.2.9) |
+| `state_delete(key_ptr: i32, key_len: i32) -> i32` | `(i32, i32) -> i32` | lagring, capability `storage` (SPEC-5.2.9) |
+| `navigate(url_ptr: i32, url_len: i32, replace: i32) -> i32` | `(i32, i32, i32) -> i32` | navigering (SPEC-5.2.10) |
+| `link_register(id: i32, x: f32, y: f32, w: f32, h: f32, url_ptr: i32, url_len: i32) -> i32` | `(i32, f32, f32, f32, f32, i32, i32) -> i32` | navigering (SPEC-5.2.10) |
+| `now_ms() -> i64` | `() -> i64` | tid och slump (SPEC-5.2.11) |
+| `random(dst_ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | tid och slump (SPEC-5.2.11) |
+| `clipboard_read(dst_ptr: i32, max: i32) -> i32` | `(i32, i32) -> i32` | urklipp, capability `clipboard` (SPEC-5.2.12) |
+| `clipboard_write(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | urklipp, capability `clipboard` (SPEC-5.2.12) |
+| `sem_node(id: i32, parent_id: i32, role: i32, x: f32, y: f32, w: f32, h: f32, ptr: i32, len: i32) -> i32` | `(i32, i32, i32, f32, f32, f32, f32, i32, i32) -> i32` | semantik (SPEC-5.2.13) |
+
+### Statuskoder
+
+| Kod | Namn |
+| --- | --- |
+| 0 | `OK` |
+| -1 | `E_DENIED` |
+| -2 | `E_ARG` |
+| -3 | `E_OOM` |
+| -4 | `E_QUOTA` |
+| -5 | `E_RATE` |
+| -10 | `E_DL_STATE` |
+| -11 | `E_DL_FULL` |
+| -12 | `E_DL_CLIP` |
+| -20 | `E_RESOURCE` |
+| -21 | `E_STYLE` |
+| -30 | `E_ORIGIN` |
+| -31 | `E_NET` |
+| -32 | `E_TOO_LARGE` |
+| -40 | `E_GESTURE` |
+
+### Argumentvärden
+
+`log.level` (`vy_abi::level`, SPEC-5.2.1); ett annat värde loggas som 3 (`error`):
+
+| Nivå | Namn |
+| --- | --- |
+| 0 | `debug` |
+| 1 | `info` |
+| 2 | `warn` |
+| 3 | `error` |
+
+`fetch_begin.method` (`vy_abi::method`, SPEC-5.2.7); ett annat värde ger `E_ARG` utan \
+nätverksanrop:
+
+| Värde | Metod |
+| --- | --- |
+| 0 | `GET` |
+| 1 | `POST` |
+| 2 | `PUT` |
+| 3 | `DELETE` |
+
+`text_style.font_resource_id` under 0 är en inbyggd typsnittsroll (`vy_abi::font`, \
+SPEC-6.4.2); 0 är modulen och ett positivt id en typsnittsresurs i paketet (SPEC-4.5.1):
+
+| Resurs-id | Roll |
+| --- | --- |
+| -1 | `sans` |
+| -2 | `serif` |
+| -3 | `mono` |
+| -4 | `ui` |
+| -5 | `emoji` |
+
+`text_style.weight` är 1–1000 som i CSS (400 normal, 700 fet; `vy_abi::weight`); ett värde \
+utanför klampas, och värden ritar med det snitt vars vikt ligger närmast, vid lika avstånd \
+det tyngre (SPEC-5.2.5).
+
+### Händelsetyper (`kind` i `vy_event`)
+
+| Kind | Namn | a | b | c | d |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `POINTER_MOVE` | x × 100 | y × 100 | knappar | modifierare |
+| 2 | `POINTER_DOWN` | x × 100 | y × 100 | knapp | modifierare |
+| 3 | `POINTER_UP` | x × 100 | y × 100 | knapp | modifierare |
+| 4 | `SCROLL` | dx × 100 | dy × 100 | 0 pixlar / 1 rader | modifierare |
+| 5 | `KEY_DOWN` | keycode (USB HID) | modifierare | repeat | - |
+| 6 | `KEY_UP` | keycode | modifierare | - | - |
+| 7 | `TEXT_INPUT` | ptr | len | - | - |
+| 8 | `IME_COMPOSE` | ptr | len | markör | - |
+| 9 | `POINTER_LEAVE` | - | - | - | - |
+| 10 | `FOCUS` | nod-id | 1 in / 0 ut | 0 mus / 1 tangentbord | - |
+| 20 | `FETCH_DONE` | req_id | HTTP-status eller negativ felkod | bytes | - |
+| 30 | `VISIBILITY` | 1 synlig / 0 gömd | - | - | - |
+| 31 | `BUDGET` | ms använt | ms tillåtet | 1 = sista varningen | - |
+| 32 | `CAPABILITY` | capability-id | 1 beviljad / 0 återkallad | - | - |
+
+Tangenter värden själv agerar på (USB HID, `vy_abi::key`): Tab 43 (0x2B; blir `FOCUS` och når \
+aldrig modulen, bakåt med Skift som modifierarbit 1; skifttangenterna är 225 vänster och 229 \
+höger), Enter 40 (0x28) och Escape 41 (0x29) (levereras som `KEY_DOWN`) (SPEC-10.3.1).
+
+### Pekarknappar (`c` i `POINTER_DOWN` och `POINTER_UP`; bitar i `POINTER_MOVE`)
+
+| Knapp | Namn | Bit i `POINTER_MOVE.c` |
+| --- | --- | --- |
+| 1 | primär | 1 |
+| 2 | sekundär | 2 |
+| 3 | mitten | 4 |
+| 4 | bakåt | 8 |
+| 5 | framåt | 16 |
+
+`POINTER_DOWN` och `POINTER_UP` bär knappen i `c`; `POINTER_MOVE` bär en mask där bit \
+`n − 1` är satt för varje nedtryckt knapp `n` (`vy_abi::button`, SPEC-A.2.2).
+
+### Semantiska roller
+
+| Roll | Namn | Fokuserbar |
+| --- | --- | --- |
+| 1 | `text` | nej |
+| 2 | `heading` | nej |
+| 3 | `link` | ja |
+| 4 | `button` | ja |
+| 5 | `textbox` | ja |
+| 6 | `checkbox` | ja |
+| 7 | `radio` | ja |
+| 8 | `list` | nej |
+| 9 | `listitem` | nej |
+| 10 | `image` | nej |
+| 11 | `table` | nej |
+| 12 | `row` | nej |
+| 13 | `cell` | nej |
+| 14 | `nav` | nej |
+| 15 | `main` | nej |
+| 16 | `region` | nej |
+| 17 | `dialog` | nej |
+| 18 | `menu` | nej |
+| 19 | `menuitem` | ja |
+| 20 | `tab` | ja |
+| 21 | `tabpanel` | nej |
+| 22 | `progress` | nej |
+| 23 | `slider` | ja |
+| 24 | `separator` | nej |
+
+### Capability-id (`a` i `CAPABILITY`)
+
+| Id | Capability |
+| --- | --- |
+| 1 | `net` |
+| 2 | `storage` |
+| 3 | `clipboard` |
+| 4 | `hires_time` |
+| 5 | `ime` |
+| 6 | `persist_frame` |
+
+### Modifierarbitar
+
+| Bit | Tangent |
+| --- | --- |
+| 1 | Skift |
+| 2 | Ctrl |
+| 4 | Alt / Option |
+| 8 | Meta (Cmd / Win) |
+
+### Display list-opkoder
+
+Varje post är en `u8`-opkod följd av fasta fält, little-endian; koordinater `f32` i logiska \
+pixlar, färger `u32` som `0xRRGGBBAA`; `fit` är 0 cover, 1 contain, 2 stretch; \
+path-kommandon är 9 byte (`u8` typ: 0 moveTo, 1 lineTo, 2 quadTo, 3 close; två `f32`) \
+(SPEC-C.1.1, SPEC-C.1.2).
+
+| Op | Namn | Fält | Byte |
+| --- | --- | --- | --- |
+| 0x01 | `RECT` | x, y, w, h, radius: f32; color: u32 | 25 |
+| 0x02 | `TEXT` | x, y, max_w: f32; style_id: u16; len: u16; utf8[len] | 17 + len |
+| 0x03 | `IMAGE` | x, y, w, h: f32; resource_id: u16; fit: u8 | 20 |
+| 0x04 | `PATH` | color: u32; stroke_w: f32; n: u16; n × (u8 typ + 2 × f32) | 11 + 9n |
+| 0x05 | `CLIP_PUSH` | x, y, w, h, radius: f32 | 21 |
+| 0x06 | `CLIP_POP` | - | 1 |
+| 0xFF | `END` | - | 1 |
+
+Reserverade och aldrig använda i 1.x: 0x07, 0x08.
+
+### Gränser (`vy_abi::limits`)
+
+| Konstant | Värde | Betydelse |
+| --- | --- | --- |
+| `MAX_OPS_PER_FRAME` | 65536 | opkoder per frame (SPEC-6.1.6) |
+| `MAX_CLIP_DEPTH` | 32 | klippstackens djup (SPEC-6.1.4) |
+| `FRAME_BUDGET_MS` | 8 | logisk tid per `vy_frame` (SPEC-5.3.3) |
+| `MAX_MEMORY_PAGES` | 4096 | största `memory_max` i wasm-sidor (SPEC-8.1.3) |
+| `MAX_IMAGE_SIDE_PX` | 8192 | bildsida i pixlar (SPEC-6.5.1) |
+| `MAX_LOG_BYTES` | 4096 | `log`-meddelande (SPEC-9.3.2) |
+| `MAX_TEXT_BYTES` | 65535 | `dl_text`, `text_measure`, `text_caret` (SPEC-9.3.2) |
+| `MAX_PATH_BYTES` | 589815 | `dl_path` (SPEC-9.3.2) |
+| `MAX_SEM_TEXT_BYTES` | 4096 | `sem_node`-text (SPEC-9.3.2) |
+| `MAX_URL_BYTES` | 2048 | `navigate`, `link_register`, `fetch_begin`-URL (SPEC-9.3.2) |
+| `MAX_FETCH_BODY_BYTES` | 1048576 | `fetch_begin`-kropp (SPEC-9.3.2) |
+| `MAX_FETCH_RESPONSE_BYTES` | 67108864 | buffrad svarskropp, annars `E_TOO_LARGE` (SPEC-5.2.7) |
+| `MAX_OPEN_FETCHES` | 64 | öppna nätverksanrop, därefter `E_RATE` (SPEC-5.2.7) |
+| `MAX_STATE_KEY_BYTES` | 256 | `state_*`-nyckel (SPEC-9.3.2) |
+| `MAX_STATE_VALUE_BYTES` | 1048576 | `state_put`-värde (SPEC-9.3.2) |
+| `MAX_CLIPBOARD_BYTES` | 1048576 | `clipboard_write` (SPEC-9.3.2) |
+| `MAX_SEM_NODES_PER_FRAME` | 65536 | semantiska noder per frame (SPEC-9.3.2) |
+| `MAX_FRAME_TEXT_BYTES` | 16777216 | text i träd och display list per frame (SPEC-9.3.2) |
+| `MAX_LINKS_PER_FRAME` | 4096 | länkar per frame (SPEC-9.3.2) |
+| `fit::MAX` | 2 | högsta `fit` (SPEC-5.2.3) |
+| `cap::MAX` | 6 | högsta capability-id (SPEC-A.4.1) |
+| `level::MAX` | 3 | högsta `log.level`; högre klampas hit (SPEC-5.2.1) |
+| `method::MAX` | 3 | högsta `fetch_begin.method` (SPEC-5.2.7) |
+| `button::MAX` | 5 | högsta pekarknapp (SPEC-A.2.2) |
+| `weight::MAX` | 1000 | tyngsta `text_style.weight`; `weight::MIN` är 1 (SPEC-5.2.5) |
+
+
+# Del 4: ABI 1.1: sprites och 3D-lagret
+
+## Vy ABI 1.1 – tillägg till 1.0
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.1`; testet \
+`spec_d_1_2_abi_1_1_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md` gäller oförändrat; det här är det 1.1 lägger till, \
+och varje signatur, nummer, fält, gräns och tal här ändras aldrig inom 1.x (SPEC-D.1.2). \
+Normativ text står i `SPEC.md` bilaga D; detta är registret.
+
+- ABI-version: 1.1 (`abi_version()` returnerar 101; `vy_init` får `abi_minor` 1).
+
+### Importer (5)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 33 | `dl_sprite(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, flags: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | display list (SPEC-D.2.1) |
+| 34 | `m3_model(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.1) |
+| 35 | `m3_drop(model: i32) -> i32` | `(i32) -> i32` | 3D-lagrets modeller (SPEC-D.5.2) |
+| 36 | `dl_scene(ptr: i32) -> i32` | `(i32) -> i32` | display list, 3D-lagret (SPEC-D.5.3) |
+| 37 | `dl_mesh(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | display list, 3D-lagret (SPEC-D.5.4) |
+
+### Display list-opkoder
+
+| Op | Namn | Fält | Byte |
+| --- | --- | --- | --- |
+| 0x09 | `SPRITE` | x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; flags: u8 | 28 |
+| 0x0A | `SCENE` | view[12], focal, cx, cy, near, far, sun_dir[3], sun[3], sky[3], ground[3], fog[3], fog_start, fog_full, fog_most, shadow_c[3], shadow_r, shadow_reach, clear[3]: f32 | 173 |
+| 0x0B | `MESH` | model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8 | 72 |
+
+### Argumentvärden
+
+| Argument | Värde | Betydelse |
+| --- | --- | --- |
+| `dl_sprite.flags` | 1 | spegla vågrätt (SPEC-D.3.3) |
+| `dl_sprite.flags` | 2 | spegla lodrätt (SPEC-D.3.3) |
+| `dl_mesh.flags` | 1 | `olyst`: utan ljus och skugga (SPEC-D.7.4) |
+| `dl_mesh.flags` | 2 | kastar skugga (SPEC-D.7.5) |
+| `dl_mesh.flags` | 4 | tar emot skugga (SPEC-D.7.5) |
+
+### Det sidan lägger i minnet
+
+| Läses av | Fält, little-endian | Byte |
+| --- | --- | --- |
+| `m3_model` (SPEC-D.5.1) | n: u32; k: u32; n × hörn; k × index: u16 | 8 + 36·n + 2·k |
+| ett hörn (SPEC-D.5.1) | x, y, z, nx, ny, nz, u, v: f32; r, g, b, 0: u8 | 36 |
+| `dl_scene` (SPEC-D.5.3) | fälten i `SCENE` efter opkoden | 172 |
+| `dl_mesh` (SPEC-D.5.4) | m[12]: f32; image: i32; tint[3], gloss: f32; flags: i32 | 72 |
+
+### Gränser (`vy_abi::m3`, `vy_abi::sprite`)
+
+| Konstant | Värde | Betydelse |
+| --- | --- | --- |
+| `MODEL_HEADER_BYTES` | 8 | en modells huvud: `n`, `k` (SPEC-D.5.1) |
+| `VERTEX_BYTES` | 36 | ett hörn (SPEC-D.5.1) |
+| `MAX_VERTICES` | 65536 | hörn i en modell (SPEC-D.5.1) |
+| `MAX_INDICES` | 3000000 | index i en modell (SPEC-D.5.1) |
+| `MAX_MODEL_BYTES` | 8359304 | största `len` till `m3_model` (SPEC-D.5.1) |
+| `MAX_MAGNITUDE` | 1048576 | största belopp av ett läge, en normal, en bildkoordinat, ett matristal eller ett scenvärde: 2^20 (SPEC-D.5.1, SPEC-D.5.4, SPEC-D.6.1) |
+| `LAST_MODEL_ID` | 2147483647 | det sista id `m3_model` ger: 2^31 − 1 (SPEC-D.5.1) |
+| `MAX_MODELS` | 4096 | levande modeller i en instans (SPEC-D.4.4) |
+| `MAX_MODELS_BYTES` | 67108864 | byte av levande modeller i en instans (SPEC-D.4.4) |
+| `MAX_MESHES` | 4096 | `MESH` i en lista (SPEC-D.4.3) |
+| `MAX_TRIANGLES` | 1000000 | trianglar i en listas modeller, räknade en gång för varje `MESH` (SPEC-D.4.3) |
+| `MAX_LIST_VERTICES` | 1000000 | hörn i en listas modeller, räknade en gång för varje `MESH` (SPEC-D.4.3) |
+| `SCENE_ARG_BYTES` | 172 | byte `dl_scene` läser (SPEC-D.5.3) |
+| `MESH_ARG_BYTES` | 72 | byte `dl_mesh` läser (SPEC-D.5.4) |
+| `MAX_IMAGE_SIDE` | 1024 | största sida av en bild på en `MESH` (SPEC-D.5.4) |
+| `MAX_COLOUR` | 2 | största kanal i `tint`, `sun`, `sky`, `ground` och `fog`; `clear`, `gloss` och `fog_most` är högst 1 (SPEC-D.5.4, SPEC-D.6.1) |
+| `MIN_NEAR, MIN_SHADOW_SIZE` | 9.536743e-7 | minsta `near`, `shadow_r` och `shadow_reach`: 2^-20 (SPEC-D.6.1) |
+| `sprite::MAX_MAGNITUDE` | 16777216 | största belopp av `x`, `y`, `w` och `h` i en `SPRITE` som ritas: 2^24 (SPEC-D.3.4) |
+| `sprite::MAX_EDGE` | 2147483648 | största belopp av en kant i fysiska pixlar i en `SPRITE` som ritas: 2^31 (SPEC-D.3.4) |
+
+### Ritreglernas tal (`vy_abi::m3`, SPEC-D.7)
+
+| Konstant | Värde | Betydelse |
+| --- | --- | --- |
+| `SAMPLES` | (6, 14), (14, 10), (2, 6), (10, 2) | en pixels fyra prover, i sextondels pixlar från övre vänstra hörnet (SPEC-D.7.2) |
+| `GLOSS_EXPONENT` | 8 + 120 · gloss | blänkets exponent (SPEC-D.7.4) |
+| `SHADOW_MAP_SIDE` | 2048 | skuggkartans sida i texlar (SPEC-D.7.5) |
+| `SHADOW_OFFSET` | 2.8 | punkten flyttas så många `shadow_r / SHADOW_MAP_SIDE` längs normalen (SPEC-D.7.5) |
+| `SHADOW_MARGIN_DIVISOR` | 1000 | en texel skuggar en punkt som ligger mer än `shadow_reach` delat med talet bakom den (SPEC-D.7.5) |
+| `SHADOW_TAPS` | 3 × 3 | texlarna kring punkten som skuggan är andelen av (SPEC-D.7.5) |
+
+
+# Del 5: ABI 1.2: muslåsningen
+
+## Vy ABI 1.2 – tillägg till 1.1
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.2`; testet \
+`spec_e_1_2_abi_1_2_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md` och `docs/ABI-1.1.md` gäller oförändrat; det här \
+är det 1.2 lägger till, och varje signatur, nummer och värde här ändras aldrig inom 1.x \
+(SPEC-E.1.2). Normativ text står i `SPEC.md` bilaga E; detta är registret.
+
+- ABI-version: 1.2 (`abi_version()` returnerar 102; `vy_init` får `abi_minor` 2).
+
+### Importer (1)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 38 | `pointer_lock(on: i32) -> i32` | `(i32) -> i32` | muslåsning (SPEC-E.2.1) |
+
+### Event-typer
+
+| Typ | Namn | a | b | c | d |
+| --- | --- | --- | --- | --- | --- |
+| 11 | `POINTER_LOCK` | 1 låst / 0 släppt | varför den släpptes | - | - |
+| 12 | `POINTER_DELTA` | dx × 100 | dy × 100 | knappar | modifierare |
+
+### Argumentvärden
+
+| Argument | Värde | Betydelse |
+| --- | --- | --- |
+| `pointer_lock.on` | 1 | be om lås (SPEC-E.2.1) |
+| `pointer_lock.on` | 0 | släpp låset (SPEC-E.2.2) |
+| `POINTER_LOCK.b` | 0 | sidan släppte låset, eller bad om det och släppte det igen innan det gavs (SPEC-E.2.2) |
+| `POINTER_LOCK.b` | 1 | användaren släppte det med Escape (SPEC-E.2.4) |
+| `POINTER_LOCK.b` | 2 | klienten tog tillbaka musen: fönstret tappade fokus, fliken doldes eller byttes, eller klienten frågar användaren om något (SPEC-E.2.4) |
+| `POINTER_LOCK.b` | 3 | låset kan inte ges nu (SPEC-E.2.2) |
+| `POINTER_LOCK.b` | 4 | låset kan inte ges i den här klienten (SPEC-E.2.2) |
+
+### Gränser
+
+| Konstant | Värde | Betydelse |
+| --- | --- | --- |
+| tryckets fönster | 1000 ms | ett `POINTER_DOWN`, eller ett `KEY_DOWN` som inte är en upprepning, så här nära ger lås (SPEC-E.2.1) |
+| `POINTER_DELTA` per frame | 1 | summan av rörelsen, omedelbart före nästa `vy_frame` (SPEC-E.2.3) |
+
+
+# Del 6: ABI 1.3: ljud
+
+## Vy ABI 1.3 – tillägg till 1.2
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.3`; testet \
+`spec_f_1_2_abi_1_3_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md`, `docs/ABI-1.1.md` och `docs/ABI-1.2.md` gäller \
+oförändrat; det här är det 1.3 lägger till. ABI 1.3 är fryst sedan v0.6.0 \
+(SPEC-F.1.2). Normativ text står i `SPEC.md` bilaga F; detta är registret.
+
+- ABI-version: 1.3 (`abi_version()` returnerar 103; `vy_init` får `abi_minor` 3).
+
+### Importer (3)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 39 | `snd_sample(ptr: i32, len: i32, rate: i32) -> i32` | `(i32, i32, i32) -> i32` | ljud (SPEC-F.2.1) |
+| 40 | `snd_drop(sound: i32) -> i32` | `(i32) -> i32` | ljud (SPEC-F.2.1) |
+| 41 | `snd_play(sound: i32, left: i32, right: i32, pitch: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | ljud (SPEC-F.2.1) |
+
+### Gränser
+
+| Gräns | Värde | Regel |
+| --- | --- | --- |
+| ett ljuds längd | 2–4194304 byte, jämnt antal | SPEC-F.2.2 |
+| ett ljuds takt | 8000–48000 prover/s | SPEC-F.2.2 |
+| levande ljud per instans | 256 | SPEC-F.2.2 |
+| ljudens längd tillsammans | 16777216 byte | SPEC-F.2.2 |
+| `snd_play.left`, `snd_play.right` | 0–1000 tusendelar | SPEC-F.2.4 |
+| `snd_play.pitch` | 250–4000 tusendelar | SPEC-F.2.4 |
+| spelningar per frame | 64 | SPEC-F.2.4 |
+| spelningar som ljuder samtidigt | 32 | SPEC-F.2.6 |
+
+
+# Del 7: ABI 1.4: identitet
+
+## Vy ABI 1.4 – tillägg till 1.3
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.4`; testet \
+`spec_g_1_2_abi_1_4_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.3.md` gäller oförändrat; det \
+här är det 1.4 lägger till. ABI 1.4 är fryst sedan v0.7.0 (SPEC-G.1.2). Normativ \
+text står i `SPEC.md` bilaga G; detta är registret.
+
+- ABI-version: 1.4 (`abi_version()` returnerar 104; `vy_init` får `abi_minor` 4).
+
+### Importer (1)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 42 | `id_sign(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | identitet, capability `identity` (SPEC-G.2.2) |
+
+### Event-typer
+
+| Typ | Namn | a | b | c | d |
+| --- | --- | --- | --- | --- | --- |
+| 21 | `ID_SIGNED` | begärans id | 0, eller en felkod | ptr | len |
+
+### Capability-id (`a` i `CAPABILITY`)
+
+| Id | Capability |
+| --- | --- |
+| 7 | `identity` |
+
+### Gränser
+
+| Gräns | Värde | Regel |
+| --- | --- | --- |
+| frågans längd (`id_sign.len`) | 1–1024 byte | SPEC-G.2.2 |
+| begäranden som väntar på svar | 1 | SPEC-G.2.2 |
+| begäranden per minut | 30 | SPEC-G.2.2 |
+| tryckets fönster när klienten behöver fråga | 1000 ms | SPEC-G.2.2 |
+| intygets fyra första byte | `VYA1` | SPEC-G.2.4 |
+
+
+# Del 8: ABI 1.5: ljus, glas och linjärt ljus
+
+## Vy ABI 1.5 – tillägg till 1.4
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.5`; testet \
+`spec_h_1_2_abi_1_5_listing_is_frozen` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.4.md` gäller oförändrat; det \
+här är det 1.5 lägger till. ABI 1.5 är fryst sedan v0.8.0 (SPEC-H.1.2). Normativ \
+text står i `SPEC.md` bilaga H; detta är registret.
+
+- ABI-version: 1.5 (`abi_version()` returnerar 105; `vy_init` får `abi_minor` 5).
+
+### Importer (3)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 43 | `dl_look(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret i linjärt ljus (SPEC-H.2.2) |
+| 44 | `dl_light(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, punktljus (SPEC-H.2.3) |
+| 45 | `dl_glass(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, glas (SPEC-H.2.4) |
+
+### Opkoder
+
+| Op | Namn | Fält | Byte |
+| --- | --- | --- | --- |
+| 0x0C | `LOOK` | exposure, bloom, bloom_from, haze: f32 | 17 |
+| 0x0D | `LIGHT` | at[3], color[3], reach: f32 | 29 |
+| 0x0E | `GLASS` | model: u32; m[12]: f32; image: u16; tint[3], gloss, opacity: f32; flags: u8 | 76 |
+
+### Gränser
+
+| Gräns | Värde | Regel |
+| --- | --- | --- |
+| `LIGHT` i en lista | högst 16 | SPEC-H.2.1 |
+| `MESH` och `GLASS` i en lista | högst 4096 tillsammans | SPEC-H.2.1 |
+| vad `dl_look`, `dl_light` och `dl_glass` läser | 16, 28 och 76 byte | SPEC-H.2.2–H.2.4 |
+| `dl_glass` läser | m[12]: f32; image: i32; tint[3], gloss, opacity: f32; flags: i32 | SPEC-H.2.4 |
+| `exposure` | 2^-20–64 | SPEC-H.2.2 |
+| `bloom`, `bloom_from`, `haze` | 0–1, 0–64, 0–4 | SPEC-H.2.2 |
+| ljusets `reach` | minst 2^-20 | SPEC-H.2.3 |
+| ljusets `color` och glasets `tint`, per kanal | 0–64 | SPEC-H.2.3, SPEC-H.2.4 |
+| `GLASS`:s `flags` | bit 0 olyst (1), bit 1 adderande (2), bit 2 tar emot skugga (4) | SPEC-H.2.5 |
+| glödens storlekar och vikter | 5, (1, 4, 6, 4, 1) / 16 | SPEC-H.3.4 |
+
+
+# Del 9: Rum för flera spelare
+
+## Multiplayer: rum och en motor utan tick
+
+**Status:** byggt som ett första steg, och rummen är inte normativa. Arena i förstaperson kräver
+muslåsningen (ABI 1.2, `SPEC.md` bilaga E, fryst sedan v0.5.0) och sedan den fick ljud ABI 1.3
+(bilaga F, fryst sedan v0.6.0); Vy 0.6.0 eller senare spelar den. Rummen finns i
+`crates/vy-room` och `vy-serve`, reglerna och sidan i `modules/arena`, hotanalysen i
+`docs/reviews/hotanalys-rum.md` och byggagentens noteringar i `docs/notes/multiplayer.md`. Vad som
+ska bli normativ text avgör ägaren när han har spelat (sist på sidan).
+
+Ägaren bad den 5 december 2026 om multiplayer först: all beräkning på servern, en motor utan tick,
+och ett arenaspel i 3D för 2–10 spelare på en server med flera rundor per match. Samma dag sa han
+ja till att ABI 1.2 byggs ("Men bygg abi 1.2 också då!").
+
+### Det viktigaste att veta först
+
+**Från den publika Railway-adressen frågar Vy först.** En sida får rättigheter när klienten litar
+på utgivarens nyckel, och vid första besöket ska nyckeln stå både på servern och i DNS
+(SPEC-7.4.2, SPEC-7.4.5). Under `railway.app` går det inte att lägga en DNS-post, så en sida
+därifrån körs i begränsat läge (SPEC-7.4.3). Ägaren valde den 6 december 2026 att behålla Railway
+("Kör på railway som innan") och att regeln ändras: en sida som bara DNS håller utanför, och vars
+nyckel servern själv publicerar, får fråga om `net` till sin egen server och inget annat
+(SPEC-7.4.7, hotanalysen `docs/reviews/hotanalys-obekraftad-nyckel.md`). Användaren ser frågan
+"Utgivaren av <värd> är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin
+server?" (kortare i ett smalt fönster), och svaret sparas för adressen och nyckeln.
+
+Det kräver en klient med regeln, v0.4.1 eller senare. Vy 0.4.0 frågar inte. Där kan
+Arena ändå spelas med ett klick på den grå knappen `net` i adressfältet, genom en brist som 0.4.0
+har (samma klick ger där vilken sida som helst vilken rättighet som helst; rättat i klienten med
+regeln, hotanalysen säger mer). Vägarna att spela är därför:
+
+- **På den egna datorn.** `localhost` har inget DNS och är undantaget. Provbygget för Windows har
+  Arena med en liten server (`Spela Arena.cmd`), och `docs/EXEMPEL.md` säger hur det körs ur
+  repot.
+- **Från den publika servern**, med v0.4.1 eller senare (eller `Spela Arena via servern.cmd` i
+  provbygget). Den som öppnar Arena därifrån samtidigt hamnar i samma rum. Svaret på frågan gäller
+  sajtens nyckel, och den är densamma mellan byggen bara om `VY_KEY` är satt hos Railway.
+- **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`.
+  Då litar varje klient på sidan utan fråga, också 0.4.0. Sajten ska då byggas för den
+  adressen: sätt `VY_SITE_ORIGIN=https://<värd>` som byggvariabel hos Railway (annars signeras
+  Arena för Railways eget värdnamn, och sidan når inte sin server från den nya adressen), och
+  `VY_HOST_NAME=<värd>` för länkarna. `GET /_vy/room/arena` på servern visar vilken adress sidan
+  är signerad att nå.
+
+**Den publika servern har rum.** Bygget av serverns bild lägger regelmodulen bredvid sidan för
+varje adress det får (`VY_SITE_ORIGIN`, annars `RAILWAY_PUBLIC_DOMAIN`), och lämnar den utanför
+bara när ingen adress är given (`Dockerfile`). Mellan den 5 och 6 december lämnades den utanför
+också under `up.railway.app`, eftersom ingen sida kunde nå den därifrån.
+
+### Läget före
+
+- En sidas modul körs hos spelaren, i flikens sandbox. Servern lämnade ut signerade paket och
+  räknade ingenting.
+- En sida når nätet bara genom `fetch_begin` (SPEC-5.2.7): en fråga och ett svar, och hela svaret
+  buffras innan sidan får det. Det finns ingen kanal där servern skickar själv.
+- Klienten v0.4.0 gör en fliks anrop ett i taget, i den ordning sidan ställde dem
+  (`crates/vy-shell/src/page.rs`, `spawn_request_worker`). En fråga som servern håller kvar
+  spärrar alltså nästa.
+- Det finns ingen muslåsning och ingen relativ musrörelse: pekaren kommer som en plats i fönstret.
+  Förstaperson med fri mus går inte.
+- En sida får inte veta sin egen adress, och `net` gäller de origins manifestet räknar upp
+  (SPEC-5.2.8).
+
+### Vad som är byggt
+
+1. **Rum.** `vy-serve` ger en sida rum när `<namn>.room.wasm` ligger bredvid `<namn>.vyp`.
+   Servern håller rummen i minnet och lämnar ut dem under `/_vy/room/<namn>/`.
+2. **Regelmodul.** Spelets regler är en egen WebAssembly-modul utan en enda import. Servern kör
+   den instängd, med bränsle och minnestak. Servern har inget spel inbyggt: nästa spel är en ny
+   regelmodul bredvid sitt paket, inte en ny server.
+3. **Utan tick.** Servern anropar regelmodulen bara när en spelare frågar, och skickar med vad
+   klockan är. Reglerna räknar då fram exakt vad som har hänt sedan sist. Ingen tråd, ingen
+   timer: ett rum som ingen frågar om kostar ingenting.
+4. **Fråga och svar.** Sidan skickar vad spelaren vill och får rummets läge i samma anrop, ett
+   anrop i taget, så ofta svaren hinner komma och som mest ett per frame. Det är vad v0.4.0 kan.
+   Läget beskriver rörelse, inte platser: "härifrån, så här fort, från den här tidpunkten". Sidan
+   ritar mellan svaren utan att gissa.
+5. **Sajtens origin i sidan.** `vy-publish build --origin` skriver sajtens origin i sidans modul
+   och gör den till manifestets enda `net`-origin, som en klient som litar på sidan beviljar utan
+   att fråga (SPEC-8.2.3).
+
+### Regelmodulen
+
+En regelmodul är WebAssembly core utan importer, med minnet exporterat som `memory` och de här
+funktionerna, och inga andra; den sista får saknas. `now` är millisekunder sedan rummet öppnades, och varje anrop har
+ett `now` som inte är mindre än det förra.
+
+| Export | Betydelse |
+| --- | --- |
+| `room_abi() -> i32` | kontraktets version, 1 |
+| `room_alloc(len: i32) -> i32` | en buffert i modulens minne som värden skriver en fråga i, eller 0 |
+| `room_open(seed: i64)` | rummet öppnas; `seed` är rummets enda slump, från serverns slumpkälla |
+| `room_join(now: i64, ptr: i32, len: i32) -> i32` | en spelare kommer in; svaret är spelarens plats (0–255) eller negativt när rummet är fullt |
+| `room_leave(now: i64, slot: i32)` | spelaren på platsen lämnar |
+| `room_sync(now: i64, slot: i32, ptr: i32, len: i32) -> i64` | spelarens fråga (dess byte är spelets egna); svaret är `ptr << 32 \| len` till det spelaren ska få |
+| `room_info(now: i64) -> i64` | får saknas: vad rummet är nu, i spelets egna byte, för listan av rum (`list`); svaret är `ptr << 32 \| len`, högst 32 byte (`vy_room::MAX_INFO`). Arena räknar inte rummet vidare för den, så en lista kostar nästan inget |
+
+Utan importer kan modulen inte nå klocka, slump, nät, disk eller någon annan sida. Allt den vet
+kommer genom anropen. Samma följd av anrop ger därför samma svar, byte för byte, på vilken server
+som helst (princip 5). Testet `the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes`
+håller Arenas modul, körd av värden, mot reglerna körda direkt.
+
+### Protokollet mellan sida och server
+
+Fem anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
+
+| Väg | Kropp | Svar |
+| --- | --- | --- |
+| `join` | rumskodens längd (med biten `0x80`, `vy_room::LISTED`, när rummet får räknas), rumskoden (0–8 bokstäver och siffror; ingen = fullaste öppna rum med plats, eller ett nytt) och det spelet vill veta om spelaren | biljett (16 byte), plats, rumskodens längd, rumskoden |
+| `sync` | biljett och spelets fråga | spelets svar |
+| `leave` | biljett | tomt |
+| `count` | antalet rumskoder (högst 32), och för varje dess längd och koden | en byte per kod: hur många spelare rummet har, 0 för en kod inget rum har |
+| `list` | tom | antalet rum (högst 64, `vy_room::MAX_LIST`), och för varje rumskodens längd och koden, hur många spelare det har, och längden och byten av det `room_info` säger om det (inget när modulen saknar den) |
+
+`count` räknar bara rum som får räknas, och `list` tar bara upp dem: ett rum vars första spelare satte biten `0x80` i kodens
+längd, och de rum servern ger den som ber om vilket som helst. En sida sätter biten för de rum den
+öppnar för vem som helst, och för ett eget rum bara när den som skapar det har bett om det (i Arena
+rutan "Visa rummet i listan", Arena 14). Ett annat eget rum bakom en kod får aldrig biten och syns
+inte, inte heller för den som nämner varje kod (granskning 0064, fynd 1); att en annan sätter biten
+när rummet redan finns ändrar ingenting.
+
+Biljetten är slump från servern och står i kroppen, aldrig i adressen. `404` är en sida utan rum,
+`400` en kropp som inte är en begäran eller är längre än spelet tar emot, `410` en biljett som inte
+gäller längre (sidan ber då om ett nytt rum), `503` fullt, `429` för många frågor och `500` ett
+rum vars modul föll. En kropp får vara högst 537 byte och ska ha sin längd uppgiven: en längre
+får `413`, en utan längd `411`, en som väntar på klartecken (`Expect`) `417` och en begäran med
+`Connection: upgrade` `400`. Servern läser aldrig en kropp som inte redan är mottagen i sin
+helhet (högst 1 024 byte); allt annat avvisas oläst. `GET /_vy/room/<namn>` säger i klartext hur många rum och spelare servern har, hur många
+begäranden den har svarat på och vilken adress sidan är signerad att nå, eller varför sidans
+regelmodul avvisades. En fråga som får svar skrivs inte i serverns logg.
+
+Gränserna står i hotanalysen: 64 rum, 16 spelare i ett rum, 120 frågor i sekunden per spelare,
+tio sekunders tystnad innan en spelare räknas som borta, 100 miljoner bränsle per anrop.
+
+En regelmodul läses när servern startar. Byts ett pakets regler ska servern startas om; annars
+kör den de gamla reglerna mot den nya sidan.
+
+### Utan tick: hur reglerna räknar
+
+Tiden är hela millisekunder. Reglerna är skrivna som om världen stegades en millisekund i taget:
+varje figur tar sitt steg, ringen ser vem som är utanför, varje skott tar sitt steg och träffar
+eller tar slut, den som inte har någon kraft kvar är ute, den som håller i avtryckaren skjuter,
+fasen går vidare och bottarna bestämmer sig. Det är definitionen (`State::tick`).
+
+Motorn stegar inte. Mellan två händelser rör sig allt rätlinjigt, så motorn räknar ut den första
+millisekund där något kan ändras: en figur når en vägg eller släpper den, ett skott når en figur,
+en vägg eller sitt längsta håll, en figur går över ringens kant, någons kraft tar slut, en fas är
+över. Dit hoppar den (`State::advance`), kör det enda ticket och räknar nästa. Allt är heltal
+(64 000 enheter på en meter, ett helt antal enheter per millisekund), så var något är efter `k`
+steg är `a + k · s` exakt, och "första steget där …" har ett enda svar.
+
+Sedan banorna fick höjd rör sig en figur inte längre rätlinjigt mellan två knapptryck: den går
+uppför en trappa ett steg i taget, hoppar, faller och duckar under saker. Definitionen är fortfarande
+ett steg per millisekund (`Ground::step`): figuren flyttas längs golvet, kliver upp på det som är
+högst 30 centimeter högre, och faller med en fart som ändras var femtionde millisekund, så att allt
+förblir heltal. Motorn letar i stället efter en sträcka av likadana steg (`Ground::run`): hur många
+millisekunder framåt samma förflyttning gäller innan något ändras (en kant, en vägg, ett tak, golvet
+under ett fall, nästa ändring av fallfarten). Ett egenskapstest håller sträckorna mot stegen bland
+slumpade lådor, trappor och tak, 1 500 omgångar i varje körning.
+
+Testerna som bär påståendet: motorn och definitionen får samma slumpade knapptryck och ska ha
+samma läge i varje jämförd millisekund, fält för fält, genom hela matcher med bottar
+(`the_engine_and_the_definition_agree_…`). Varje sökning framåt hålls dessutom mot att ta stegen
+ett i taget, också bland slumpade väggar som rör vid varandra. Granskaren av PR #47 skrev egna
+tester som gick längre för spelet som det var då, med skott som flög och en ring som krympte:
+varje millisekund som motorn hoppade över kördes med definitionen och skulle inte ändra något. De
+testerna lämnade repot när Arena blev ett spel i förstaperson (commit 4c50762); det de prövade
+som finns kvar, sökningen framåt mot stegen, bärs i dag av egenskapstestet ovan.
+
+Granskaren av PR #50 skrev en ny `review.rs` för världen med höjd
+(`docs/reviews/0050-arena-hojd.md`). Den håller sträckorna mot stegen på de tre banorna som de
+spelas och bland lådor vars höjder ligger precis på gränsen för vad en figur ryms under eller kliver
+upp på, och den håller ett helt rum mot en skugga av varje figur som bara tar ett steg per
+millisekund, också när en förflyttning når bakåt i tiden. Tre fel som granskaren planterade i
+rummets regler (ett hopp i frysfasen, ett hopp av en utslagen, en förflyttning som når förbi det
+rummet redan har avgjort) gick igenom författarens tester och fångas av dem. Det granskningen fann
+(en gård som syntes från ett hopp, en bot som gick fram och tillbaka vid en trappa, och ett minne
+som gick att tränga undan) är rättat, och proven som visade det är gröna.
+
+Vad det kostar: en sekund av ett rum med tio figurer mitt i en runda kostar omkring 1,6 miljoner
+bränsle, under en millisekund av en processorkärna (hela taket på 100 miljoner tog granskaren 19
+millisekunder). Ett rum där alla står still kostar en händelse var trettionde sekund.
+
+### Arena
+
+Sedan v0.5.0 är Arena ett spel i förstaperson, med inspiration från den sortens lagspel där man
+köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapnen).
+
+- Två lag om fem. Den som kommer in hamnar i laget med färst människor, i en bots ställe; bottar
+  fyller lagen så länge någon människa är kvar (om rummet har bottar). Går den sista blir rummet
+  tomt och vilar.
+- **Vad ett rum spelar** bestämmer den som kommer in först: spelet (utslagning eller zoner),
+  banan (en bestämd eller alla i tur och ordning) och bottarna (inga, lätta, medel, svåra). Sidan
+  säger det när den går in: efter rumskoden kommer en byte som säger att ett val följer (1 för ett
+  eget rum, 2 för ett öppet), fyra byte val och sedan namnet (`arena_rules::wire::write_join`).
+  En sida som bara skickar namnet, som före den här versionen, får ett rum som spelar som rum
+  alltid har gjort. I ett eget rum är den som varit där längst värd och kan byta valet; det
+  börjar en ny match. Ett öppet rum har ingen värd och ändras inte av någon som är i det, och
+  det spelar spelet som alla öppna rum spelar det: alla banor i tur och ordning, bottar på
+  medel. De öppna rummens koder är sidans egna (`UT1`, `ZON1` och uppåt); servern vet inte vad
+  ett öppet rum är. Regelmodulen håller isär dem ändå: den som ber om ett öppet rum släpps bara
+  in i ett rum som är öppet och spelar samma spel, och annars svarar servern att rummet är
+  fullt, så sidan tar nästa kod. Den som gör ett eget rum under ett öppet rums kod, eller öppnar
+  det med en ändrad sida, får alltså ingen som valde "Spela nu" (granskning 0052, fynd 5). Den
+  som skriver ett öppet rums kod för hand kommer in i det.
+- **Zonspelet.** Lagen anfaller varannan runda. Anfallarna börjar vid den ena änden, försvararna
+  vid den andra, där banans två zoner ligger. En zon räknas upp 100 ms i taget medan minst en
+  anfallare och ingen försvarare står i den, står stilla medan båda lagen gör det, och räknas ner
+  annars (50 ms per 100, eller 200 med en försvarare ensam i zonen). 25 sekunder vinner rundan
+  för anfallarna; tar de två minuterna slut vinner försvararna, om inte en zon tas just då
+  (rundan går då vidare, högst en halv minut), och ett lag som slås ut har förlorat. Faller de
+  sista i båda lagen på en gång är rundan ingens, också i utslagning.
+- **Granaterna** flyger i hela tal, 20 ms i taget, med tyngd och studs mot banans ytor, och går
+  av 1,6 sekunder efter kastet. Rummet räknar skadan (spränggranaten), hur länge var och en är
+  bländad efter avstånd och blickens håll (bländgranaten) och var molnet står (rökgranaten).
+  Rök skymmer sikten för bottarna som en vägg gör; för människor ritar sidan molnet, och rummet
+  kan inte hindra en ändrad sida från att låta bli. Detsamma gäller bländningen: en ändrad sida
+  ritar inget vitt, och kan dessutom säga att figuren ser bort när granaten går av och bli
+  bländad en tredjedel så länge. Det är samma gräns som för allt annat som bara ritas: rummet
+  skickar var figurerna är, också bakom en vägg. En granat som går av när rundan är avgjord
+  skadar ingen.
+- En runda börjar med sex sekunder då alla står still, vänder sig och handlar; butiken är öppen i
+  20 sekunder från rundans start och bara nära lagets startplats. Sedan går rundan i högst 105
+  sekunder. Det lag som slår ut det andra vinner; tar tiden slut vinner laget med flest kvar, och
+  med lika många ingen. Först till fem rundor vinner matchen, och nästa match spelas på nästa bana.
+- Pengar som i förebilden: 800 att börja med, 3 250 för en vunnen runda, 1 400 och 500 till per
+  förlust i rad (högst 3 400) för en förlorad, och en summa per utslagen motståndare som beror på
+  vapnet. Den som står kvar när rundan tar slut behåller sina vapen och sin väst.
+- Skotten träffar direkt: rummet följer varje skott från ögat till det första det möter, i hela
+  tal, och prövar det mot var figurerna var när spelaren sköt (högst 400 ms bakåt). Väggar och
+  tak stoppar skott; låga lådor och murar skyddar kroppen men inte huvudet. Ett skott i huvudet
+  tar fyra gånger så mycket.
+- Banorna har höjd: trappor, lådor, avsatser, tak och låga murar. En figur hoppar en meter,
+  duckar till 1,25 meter och kommer upp på det som är högst 1,3 meter. Den som duckar är ett mindre
+  mål med ögat lägre, och träffas där kroppen då är. Varje lag börjar bakom en mur med tre
+  utgångar, och testerna håller att ingen ser från den ena gården in i den andra.
+- Bottarna har tre nivåer (hur fort de reagerar, hur brett de siktar, hur fort siktet sätter sig
+  och om de siktar på huvudet); den svåraste är som bottarna var i v0.5.0.
+- Bottarna köper för sina pengar, går till platser på banan längs en väg som räknats ut för
+  banan (ett rutnät på en halv meter som känner trappor, avsatser och kanter), vänder sig mot den
+  de ser eller den som skjuter på dem, och skjuter efter en tid som beror på hur skickliga de är,
+  med ett sikte som blir bättre ju längre de tittar. De siktar på huvudet eller bröstet, duckar
+  när de skjuter på långt håll, hoppar när de har fastnat och väntar upp till två sekunder innan
+  de ger sig av när rundan börjar. Längs en väg bestämmer de sig på nytt när de är framme vid
+  rutan de skickades till, så att de inte går förbi en sväng, och de tar bara sikte längre fram än
+  nästa ruta över plan mark (granskning 0050, fynd 2).
+- Figurerna, banorna och vapnens namn är egna.
+
+Servern bestämmer allt. Sidan ritar läget, och fyra saker gör att det känns som ett spel vid
+musen och tangentbordet (`modules/arena/src/client.rs`):
+
+- Varje förflyttning och varje skott stämplas med rummets tid som sidan ser den. Rummet tar dem
+  från den tiden, så den egna figuren går direkt på skärmen och hamnar där rummet sedan har den, och
+  ett skott möter det spelaren såg.
+- Sidan går den egna figuren från rummets senaste bana för den genom alla förflyttningar som
+  rummet inte har fått än, med rummets egen gångregel.
+- En annans figur som visar sig ha svängt glider över på sin nya bana i stället för att hoppa.
+- Allt rummet inte har fått sägs igen i varje fråga, med sitt nummer; rummet tar varje nummer en
+  gång. En fråga som tappas kostar bara tid, och ett skott blir aldrig två.
+- Rummet minns 24 banor per figur och prövar skott mot var den var upp till 400 ms bakåt. En
+  förflyttning, ett vapenbyte, ett sikte eller ett köp som skulle tränga ut en så färsk bana ur
+  minnet tas inte: den som skickar sådant fortare än en hand gör det blir inte svårare att träffa
+  (granskning 0050, fynd 3). Sidan ser på rummets svar vad som inte togs: en förflyttning säger den
+  igen, och vapnet i handen är alltid rummets.
+
+En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 22 miljoner av
+100 miljoner, och testerna (`crates/vy-room/tests/arena.rs`) håller det under en tredjedel. Det
+dyraste är bottarnas syn: en siktlinje prövas bara mot de lådor som kan ligga i vägen, och en bot
+letar efter två motståndare åt gången.
+
+### ABI 1.2
+
+ABI 1.2 är muslåsningen (`SPEC.md` bilaga E, `docs/reviews/hotanalys-muslasning.md`): pekaren
+hålls kvar och sidan får musens rörelse, så att man kan se sig om. Den kräver ingen capability:
+ett tryck, Escape och klientens rad i adressfältet är vad som skyddar användaren. Den fungerar
+därför också i begränsat läge, som Arena på den publika servern. ABI 1.2 är fryst sedan v0.5.0,
+den första klient som har den.
+
+Kanalen där servern skickar själv (`docs/reviews/hotanalys-kanal.md`) kom inte med: spelet
+fungerar med frågor, och kanalen får vänta till en senare version.
+
+### Vad som är ägarens beslut
+
+- **Kanalen**, och när den ska byggas.
+- **Normativ text för rummen.** Om rummen ska in i `SPEC.md` som en egen del, och om regelmodulen
+  ska bindas till paketets signatur med ett fält i manifestet (v0.4.0 avvisar ett manifest med ett
+  fält den inte känner, SPEC-4.3.3). I dag är regelmodulen en fil bredvid paketet som operatören
+  har lagt där.
+
+Två förbättringar av klienten som var tänkta som 0.4.1 följer med i 0.5.0: att ett nyare manifest
+läses milt, och att en fliks anrop görs samtidigt i stället för i kö.
+
+
+# Del 10: Vy-ID
+
+## Vy-ID: vem som sitter vid klienten
+
+Du loggar in en gång, i Vy-klienten. Sedan kan varje Vy-sida du säger ja till få veta vem du är, och
+sidans server kan kontrollera det själv. Förebilden är en kryptoplånbok: klienten håller en hemlig
+nyckel åt dig, och en sida får aldrig se den.
+
+Det här dokumentet beskriver hela tanken och vad som är byggt. Hoten och testerna som håller dem
+borta står i `docs/reviews/hotanalys-identitet.md`.
+
+### Läget
+
+| Steg | Vad | Läge |
+| --- | --- | --- |
+| 1 | Konton, nycklar och ID-tjänsten på servern (`crates/vy-id`, `/_vy/id/` i `vy-serve`, `vy-cli id`) | **byggt** |
+| 2 | Att en sida får fråga vem du är (ABI 1.4, SPEC bilaga G): importen, SDK:t, manifestet, den huvudlösa klienten och referenssidan `modules/intyg` | **byggt, fryst** (släpps med v0.7.0) |
+| 2 | Inloggningen i klienten med fönster, och frågan till dig i klientens egen yta | **byggt** |
+| 2 | Att en sidas server prövar intyget och sparar något under kontot: `/_vy/keep/` i `vy-serve`, och Arenas inställningar och tangenter där | **byggt** |
+| 2 | Att rummen vet vem en spelare är | nästa |
+| 3 | Säkrare inloggning än lösenord, till exempel BankID, och att godkänna en åtgärd i klientens egen ruta | senare |
+
+Steg 1 ändrar ingenting i klienten eller ABI:t. Steg 2 gör det, och är delat i två: först det en
+sida ser (`id_sign`, byggt och prövat utan fönster), sedan det du ser (inloggningen och frågan).
+Ägaren sade ja till att frysa bilaga G den 10 december (`docs/notes/frysning-1.4.md`); den första
+klient som släpps med den är v0.7.0.
+
+### I klienten
+
+- **Knappen "Vy-ID"** står till höger om adressfältet. Den säger "logga in" eller vem som är
+  inloggad. Ett klick öppnar inloggningen överst i fönstret, där flikarna och adressen annars
+  står: ID-tjänst, namn, lösenord, "Logga in" och "Skapa konto"; eller vem du är och
+  "Logga ut".
+- **När en sida frågar vem du är** blir klientens egen rad, den där adressen står, gul och ställer
+  frågan. Där kan ingen sida rita, och där står allt Vy frågar dig: en fråga som står någon
+  annanstans är inte Vys. Frågan säger vilken sajt som frågar. Ett namn som är för långt visas med sitt slut, från en punkt i
+  namnet: `….annan.test`. Är du inloggad säger frågan vad sajten får veta: ditt namn, ditt
+  kontonummer och din ID-tjänst. Svaren är "Tillåt" och "Neka". Är du inte inloggad är svaren "Logga in" och
+  "Nej": du kan alltså säga nej utan att ha något Vy-ID, och sidan ser ingen skillnad. Loggar du
+  in får du sedan frågan om just den sidan. Att logga in är inte att säga ja.
+- **Ett tryck, en fråga.** Sidan får bara fråga direkt efter att du tryckt i den, och samma tryck
+  räcker inte till en fråga till. Ett ja räknas först när frågan har synts en stund (0,7 s). Om
+  frågan dyker upp rakt under pekaren måste du dessutom röra pekaren innan ett ja räknas: ett
+  klick som var på väg till något annat är inget ja.
+  Medan du skriver en adress är frågan undanställd, och den räknas som ny när den kommer
+  tillbaka.
+- **Ett ja eller nej sparas för sajten.** Ett ja gäller dessutom bara det konto du var inloggad
+  med. `identity` i adressfältet lyser när sidan har fått veta vem du är. Ett klick på den tar
+  tillbaka det, och sidan får då fråga igen. Har du sagt nej och ångrar dig: klicka på
+  `identity`, så ställer klienten frågan igen.
+- **Loggar du ut** tas `identity` tillbaka från varje sida, varje ja glöms, och filen med din
+  identitet skrivs över och tas bort.
+- **Identiteten** ligger i filen `identity` i klientens datakatalog, läsbar bara för dig. Det är
+  samma fil som `vy-cli id --file` skriver. **Den som har filen är du**: lösenordet behövs inte
+  för att använda den.
+- **Inloggningen öppnas bara från klientens rad:** från frågan där, eller från knappen
+  "Vy-ID". Den tar då hela klientens övre del, där flikarna och adressen annars står: ID-tjänst,
+  namn och lösenord i en rad, med knapparna ovanför. **Lösenordet skrivs bara där.** Ingen sida
+  kan rita där, så ett lösenordsfält nere i en sida är aldrig Vys.
+- **Lösenordet** sparas aldrig. Medan inloggningen är öppen får ingen sida några tangenter
+  eller klick: stäng den ("Avbryt" eller Esc) för att komma tillbaka till sidan.
+- **ID-tjänsten** som står ifylld är den du själv valde förra gången, aldrig sajten du råkar titta på.
+  Första gången är fältet tomt.
+
+### Tanken på en minut
+
+Tre parter:
+
+- **Klienten** håller din identitet: en nyckel som bara finns hos dig. Med den signerar klienten ett
+  intyg varje gång en sida du godkänt frågar vem du är.
+- **ID-tjänsten** håller ditt konto: ditt namn, och nyckeln inlåst under ditt lösenord, så att du kan
+  logga in från en annan dator. Tjänsten går också i god för att nyckeln hör till kontot, med ett
+  certifikat som den signerar. Tjänsten ser aldrig ditt lösenord och kan inte låsa upp nyckeln.
+- **Sidans server** vill veta vem du är. Den skickar en slumpad fråga, får tillbaka ett intyg och
+  kontrollerar två signaturer. Den behöver ingen hemlighet och ringer ingen.
+
+Ingen sida ser lösenordet eller nyckeln. Ett intyg gäller bara för den sajt och den fråga det
+gjordes för, så det går inte att ta med sig till en annan sajt eller använda en gång till.
+
+### Var räknas saker?
+
+I Vy ligger sanningen på servern. Sidan i klienten visar och tar emot tryck.
+
+- **Ett spel som Arena** räknar redan allt på servern (`docs/multiplayer/README.md`). Klienten
+  gissar bara lite i förväg för att det ska kännas snabbt, och servern har sista ordet.
+- **En bank** gör likadant utan gissningen: sidan skickar "för över 100 kr till X", servern avgör,
+  och sidan visar svaret.
+
+Servern behöver inte skicka färdiga bilder. Det räcker att den skickar *vad som ska visas*. Det
+viktiga är tre saker: servern litar aldrig på vad en sida påstår, förbindelsen är krypterad (alla
+`vy://`-sidor hämtas över HTTPS, SPEC-7.1.3), och servern vet vem den talar med. Det sista är vad
+Vy-ID ger. För en bank kommer steg 3 till: du godkänner själva åtgärden i klientens egen ruta, som
+sidan inte kan rita över, och klienten signerar just den texten.
+
+### Så går det till
+
+**Skapa konto** (i klienten):
+
+1. Du väljer namn och lösenord.
+2. Klienten gör en ny nyckel, din identitet.
+3. Klienten räknar fram två saker ur lösenordet med Argon2id, en långsam räkning som gör det dyrt
+   att gissa: en inloggningsnyckel och en låsnyckel. Hur tung räkningen ska vara säger tjänsten,
+   och den är lika tung för alla konton. Klienten går bara med på en räkning som varken är för
+   lätt (då vore lösenordet billigt att gissa) eller orimligt tung.
+4. Klienten låser identiteten med låsnyckeln och skickar till tjänsten: namnet, den *publika* halvan
+   av inloggningsnyckeln, den *publika* halvan av identiteten och den låsta identiteten.
+5. Tjänsten ger kontot ett nummer, som den själv slumpar, och svarar med ett certifikat: "kontot
+   heter så här, har det här numret och den här nyckeln", signerat.
+
+**Logga in från en annan dator:**
+
+1. Du skriver namn och lösenord. Klienten frågar tjänsten hur just ditt lösenord ska räknas om.
+2. Klienten räknar fram samma två nycklar och bevisar med inloggningsnyckeln att lösenordet var
+   rätt, utan att skicka det.
+3. Tjänsten lämnar ut den låsta identiteten. Klienten låser upp den med låsnyckeln.
+
+**En sida frågar vem du är** (steg 2):
+
+1. Sidans server hittar på en fråga: slumpade byte som den minns.
+2. Klienten frågar dig första gången: "Får sidan veta vem du är?".
+3. Klienten signerar sidans adress och frågan med din identitet och lägger till certifikatet. Det är
+   intyget.
+4. Sidans server kontrollerar att certifikatet är tjänstens, att det inte har gått ut, och att
+   identiteten har signerat just den här sajtens adress och just den frågan.
+
+### Vad tjänsten sparar
+
+Per konto: namnet, kontots nummer, hur lösenordet räknas om (ett salt och Argon2id:s tre tal), två
+publika nycklar och den låsta identiteten. Det ligger i `accounts.log` i tjänstens katalog, en rad
+per konto. Bredvid ligger `issuer.key`, tjänstens egen nyckel, som den signerar certifikat med, och
+`lock`, en tom fil som tjänsten håller låst så länge den kör: två tjänster på samma katalog skulle
+skriva över varandras konton, så den andra startar inte.
+
+Den som stjäl **kontofilen** kan inte logga in som någon. Den kan börja gissa lösenord, och varje
+gissning kostar då 64 MiB minne och tre varv Argon2id. Därför är ett långt lösenord viktigt: minst
+tio tecken krävs, och en fras är bäst.
+
+Den som stjäl **`issuer.key`** kan däremot skriva ett certifikat för vilket namn som helst, och en
+sidas server tror på det. Den filen är tjänstens hela trovärdighet. Den ska aldrig in i repot eller
+en logg, och den som misstänker att den läckt byter nyckel (det ingår i steg 2).
+
+**Glömt lösenord går inte att återställa i steg 1.** Identiteten är låst under lösenordet och ingen
+annan kan öppna den, som i en plånbok. I steg 3 kan ett konto som är knutet till BankID få en ny
+nyckel i stället: kontots nummer är detsamma, och det är numret som sidor känner dig på.
+
+### Regler
+
+- **Namn:** 3–20 tecken av `a`–`z`, `0`–`9` och `_`, det första en bokstav. Inga versaler och inga
+  tecken utanför dem, så att ett namn har en enda stavning. Tecken som liknar varandra finns kvar
+  (`l` och `1`, `o` och `0`, `rn` och `m`): två olika namn kan se lika ut.
+- **Lösenord:** minst 10 tecken, och inte samma som namnet. Det är klienten som kontrollerar det:
+  tjänsten får aldrig se lösenordet och kan inte veta hur långt det är.
+- **Certifikat:** gäller i sju dagar. Klienten förnyar det med identiteten, utan lösenord.
+- **Fel lösenord:** fyra försök är fria. Efter det femte måste namnet vänta 30 sekunder, och varje
+  nytt fel dubblar väntan, högst en timme. Felen räknas i kontot självt, så ingen kan få dem glömda
+  genom att gissa på andra namn. Den som redan är inloggad märker ingenting, för ett certifikat
+  förnyas med nyckeln.
+- **Ta bort konto:** allt utom namnet och kontots nummer försvinner från tjänsten. Båda förblir
+  upptagna, så att ingen annan kan bli du.
+- **Adresser:** högst 120 anrop i minuten och tio nya konton om dygnet från en adress. Ett helt
+  IPv6-nät (de första 64 bitarna) räknas som en adress.
+
+### För den som bygger en sidas server
+
+En server behöver en enda funktion och ID-tjänstens publika nyckel:
+
+```rust
+let who = vy_id::verify_assertion(
+    &assertion,                 // det sidan skickade
+    "vy://spel.example",        // serverns egen sajt, aldrig något ur begäran
+    &challenge,                 // frågan servern själv gjorde och nu tar en enda gång
+    now_in_seconds,
+    &[vy_id::Issuer { host: "id.example", key: issuer_key }],
+)?;
+// who.issuer och who.uid tillsammans är kontot: det servern sparar saker under.
+// who.name är namnet att visa.
+```
+
+Fyra saker är serverns ansvar: frågan ska vara färsk och slumpad, den ska användas en gång,
+adressen ska vara serverns egen och inte tas ur en begäran, och det som sparas om en person ska
+sparas under **tjänsten och numret tillsammans**. Numret är bara unikt hos den tjänst som gav det:
+en server som litar på två tjänster och sparar under numret ensamt låter ett konto hos den ena bli
+ett konto hos den andra.
+
+En tjänst som byter nyckel har två under en tid. Ge då `verify_assertion` båda, med samma värdnamn:
+ett certifikat från någon av dem duger.
+
+En sida utan egen server kan låta ID-tjänsten svara, när sidan ligger på samma sajt: `nonce` ger en
+fråga och `check` säger vem intyget är från.
+
+### Det en sida sparar
+
+En sajt som är en ID-tjänst sparar också lite åt sina sidor under varje konto, så att det följer
+kontot från klient till klient: Arena sparar inställningarna och tangenterna där. Klientens egen
+lagring (`state_put`) gäller per origin och dator, och en ny klient börjar med den tom.
+
+1. Sidan ber om en fråga: `POST /_vy/id/nonce` (tabellen nedan).
+2. Sidan ber klienten signera den (`id::sign`). Första gången på sajten frågar klienten användaren,
+   i sin egen rad, och bara direkt efter ett tryck i sidan; Arena ber om det först efter ett tryck i
+   sin meny med fri mus, aldrig med trycket som går in i ett rum eller mitt i spelet. Har användaren
+   sagt ja signerar klienten sedan utan att fråga, också vid nästa besök. Har användaren sagt nej
+   frågar sidan inte igen.
+3. `POST /_vy/keep/<sida>/open` med versionen 1, frågan och intyget. Servern prövar intyget med
+   sin egen `check` (frågan tas en gång, origin är sajtens egen) och svarar med versionen, en
+   biljett på 32 slumpade byte och det som är sparat, med längden i två byte först (little-endian).
+   Arena tar upp det servern har, utom det spelaren ändrat i klienten sedan sidan började: det
+   behåller sidan, inställning för inställning och tangent för tangent, och sparar det på servern.
+4. `POST /_vy/keep/<sida>/save` med versionen, biljetten och högst 991 byte sparar dem i stället
+   för det som fanns. Högst en gång i halvsekunden per biljett.
+
+Det sparade ligger i `keep/<sida>/<kontonummer>` i tjänstens katalog, på Railway alltså på
+volymen, en fil per konto och sida (ett block på disken, oftast 4 KiB). Bara sidor som sajten själv
+har får något sparat. Sidans namn är en plats, inte en vägg: sajtens sidor har samma origin, och ett
+intyg en av dem fått öppnar en annan sidas förvaring på samma sajt, som klientens egen lagring också
+gäller per origin. En biljett gäller tolv timmar och glöms när servern startar om; sidan öppnar då en
+ny, utan att fråga användaren. Ett konto har högst fyra biljetter per sida: en ny tar platsen av den
+som går ut först. Tas kontot bort försvinner det sparade och kontots biljetter med det.
+
+Vad som kan gå fel och vad som hindrar det:
+
+- **Någon annan läser eller skriver mitt.** Biljetten fås bara med ett intyg för just den här
+  sajten och en färsk fråga från den, och filen väljs av kontonumret i det prövade
+  certifikatet, aldrig av något i begäran. Biljetten är slumpad och visas aldrig i en logg.
+- **En annan sajt använder mitt intyg.** Intyget gäller sajtens origin och en fråga som bara den
+  här tjänsten har gjort, en gång (SPEC-G.2.4).
+- **Någon fyller disken.** En fil per konto och sida, högst ett kilobyte, och bara sidor som
+  finns. Konton kan bara skapas i den takt tjänsten tillåter (tio om dygnet från en adress).
+- **Ett konto tar alla biljetter.** Högst fyra per konto och sida; en ny tar platsen av kontots
+  äldsta (granskning 0083, fynd 4).
+- **Någon tar slut på minnet.** Högst 10 000 biljetter på en gång: är de så många glöms de som
+  gått ut, och finns ingen sådan den som går ut först.
+- **Ett borttaget konto finns kvar.** När tjänsten tagit bort ett konto tar servern bort det sidor
+  sparat under det och kontots biljetter (granskning 0083, fynd 3).
+
+### Tjänsten över HTTP
+
+En `vy-serve` som startas med en katalog för konton (`--id-dir`, `VY_ID_DIR`) är en ID-tjänst. Den
+signerar som det värdnamn sajten startades med (`--host-name`), aldrig som ett namn en begäran bar
+med sig. Dess publika nyckel står på `/.well-known/vy-id`.
+
+Varje anrop är en `POST` till `/_vy/id/<verb>` med en binär kropp på högst 1 024 byte, som börjar
+med versionen 1. Ett svar med annan status än 200 är några ord på engelska.
+
+| Verb | Kropp efter versionen | Svar efter versionen |
+| --- | --- | --- |
+| `nonce` | – | en fråga att signera över (88 byte som gäller i två minuter, en gång) och vad ett lösenord kostar att räkna om här (tre tal) |
+| `params` | namnet | hur lösenordet räknas om: tre tal och ett salt |
+| `register` | namn, omräkning (tjänstens egen, annars nekas den), salt, inloggningsnyckel, identitet, låst identitet, nonce, signatur | certifikatet, med numret tjänsten gav kontot |
+| `login` | namn, nonce, signatur med inloggningsnyckeln | den låsta identiteten och certifikatet |
+| `renew` | kontonummer, nonce, signatur | ett nytt certifikat |
+| `password` | kontonummer, omräkning (tjänstens egen), nytt salt, inloggningsnyckel, låst identitet, nonce, signatur | – |
+| `delete` | kontonummer, nonce, signatur | – |
+| `check` | nonce, intyg | nivå, kontonummer och namn |
+
+Signaturerna är Ed25519. Varje signerad sak börjar med en egen etikett (`vy_id::tag`), så att en
+signatur gjord för ett ändamål aldrig gäller för ett annat. Varje begäran till tjänsten har
+dessutom tjänstens värdnamn under signaturen, och ett certifikat har det i sig, så att det som
+gjorts för en tjänst inte gäller hos en annan.
+
+Bakom en proxy räknas den som frågar efter adressen i `X-Real-IP`. En begäran med två sådana huvuden
+har ett som någon annan än proxyn skrev: då tros ingen av dem, och den som frågar delar gräns med
+dem som saknar adress.
+Exakt vilka byte som står var finns i `crates/vy-id/src/service.rs` och `client.rs`.
+
+### Prova utan fönster
+
+```sh
+vy-serve --dir site --id-dir id-data &                 # en tjänst på localhost:8080
+vy-cli id register localhost:8080 ada --file ada.id    # lösenordet läses från tangentbordet
+vy-cli id who --file ada.id
+vy-cli id check --file ada.id                          # tjänsten säger vem filen är
+vy-cli id login localhost:8080 ada --file annan-dator.id
+```
+
+Filen som `--file` pekar ut **är** identiteten: den som läser den är kontot.
+
+### På Railway
+
+Bilden pekar ut `/data/id` för kontona. Utan en volym där skulle tjänsten börja om från noll vid
+varje ny version: kontona försvann, tjänsten fick en ny nyckel och alla namn blev lediga för vem som
+helst. Därför är sajten **ingen ID-tjänst på Railway förrän en volym är monterad** som rymmer
+katalogen: servern läser `RAILWAY_VOLUME_MOUNT_PATH`, som Railway sätter när en volym finns, och
+säger annars i loggen varför den inte är en ID-tjänst. Sidorna och rummen serveras som vanligt.
+
+Lägg till en volym i Railway med monteringsvägen `/data`. Sedan säger loggen vid start hur många
+konton tjänsten har och vilken nyckel den signerar med. Två saker att veta:
+
+- **Värdnamnet är permanent i praktiken.** Det står i varje certifikat och under varje signatur.
+  Byter sajten namn slutar alla sparade identiteter att gälla; kontona finns kvar och öppnas med
+  namn och lösenord under det nya namnet. Bestäm namnet innan folk skaffar konton.
+- **Ett kort avbrott vid varje ny version.** Med en volym kör Railway inte den gamla och den nya
+  versionen samtidigt, så sajten är borta några sekunder när en ny version tas i drift.
+
+Går katalogen inte att använda (nyckeln saknas medan kontona finns, en annan tjänst har den, den
+går inte att skriva i) startar sajten ändå, utan ID-tjänst, och loggen säger varför.
+
+### En sida frågar: så ser det ut i koden
+
+Sidans manifest begär `identity` och anger `"abi": "1.4"`. I sidan:
+
+```rust
+use vy_sdk::id;
+
+// I hanteraren för ett klick: frågan kom från sidans server.
+let request = id::sign(&question)?;
+
+// Senare, i App::event:
+Event::IdSigned { request, assertion: Ok(bytes) } => { /* skicka bytes till servern */ }
+Event::IdSigned { request, assertion: Err(why) } => { /* Denied, Net eller Oom */ }
+```
+
+På servern prövas intyget med `vy_id::verify_assertion` (avsnittet ovan). Sidan själv kan läsa
+vad intyget säger med `id::said`, för att visa ett namn medan servern svarar, men den kan inte
+pröva det och ska inte låta det avgöra något.
+
+Utan fönster går hela vägen att köra: ett konformansfall anger vem användaren är och vad den svarar
+(`identity = {…}` i `conformance/cases.toml`, SPEC-G.2.8), och `modules/intyg` är en sida som
+frågar och visar svaret. Hoten och vad som begränsar dem står i
+`docs/reviews/hotanalys-identitet-2.md`.
+
+### Det som inte är byggt än
+
+- Rummen (`/_vy/room/`) vet inte vem en spelare är.
+- Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
+  identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
+  är densamma (steg 2).
+- Återställning av ett glömt lösenord, och inloggning med något säkrare än lösenord (steg 3).
+- Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
+  bara på sig själv.
+- Arena sparar inställningar och tangenter under kontot, men ingen statistik än.

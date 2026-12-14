@@ -12,7 +12,8 @@ fn usage() -> ExitCode {
         "usage:\n  \
          vy-dev new <dir> [--name <page-name>] [--sdk <vy-checkout>]\n  \
          vy-dev build [<dir>] [--key <dev.key>] [--out <page.vyp>]\n  \
-         vy-dev serve [<dir>] [--port {DEFAULT_PORT}] [--studio-port {DEFAULT_STUDIO_PORT}] [--key <dev.key>] [--agent-cmd <cmd>] [--studio <studio.vyp>] [--quiet]"
+         vy-dev serve [<dir>] [--port {DEFAULT_PORT}] [--studio-port {DEFAULT_STUDIO_PORT}] [--key <dev.key>] [--agent-cmd <cmd>] [--studio <studio.vyp>] [--quiet]\n  \
+         vy-dev handbook [--out <file.md>]"
     );
     ExitCode::from(2)
 }
@@ -23,6 +24,7 @@ fn main() -> ExitCode {
         Some("new") => cmd_new(&args[1..]),
         Some("build") => cmd_build(&args[1..]),
         Some("serve") => cmd_serve(&args[1..]),
+        Some("handbook") => cmd_handbook(&args[1..]),
         _ => return usage(),
     };
     match result {
@@ -195,4 +197,15 @@ fn cmd_serve(args: &[String]) -> Result<ExitCode> {
     loop {
         std::thread::park();
     }
+}
+
+/// `vy-dev handbook`: the build handbook to standard out, or to a file.
+fn cmd_handbook(args: &[String]) -> Result<ExitCode> {
+    let text = vy_dev::handbook::handbook();
+    match args {
+        [] => print!("{text}"),
+        [flag, path] if flag == "--out" => std::fs::write(path, &text)?,
+        _ => bail!("usage: vy-dev handbook [--out <file.md>]"),
+    }
+    Ok(ExitCode::SUCCESS)
 }

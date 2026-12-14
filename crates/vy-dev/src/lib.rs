@@ -16,12 +16,16 @@
 //!   the mission from Studio and turns its `stream-json` output into the
 //!   log Studio shows. No Anthropic API client: the CLI is the connection.
 //!
+//! - [`handbook`] (`vy-dev handbook`): the build handbook, one Markdown
+//!   file for a person or an assistant who builds a page or a game.
+//!
 //! No async runtime: plain threads with a mutex and a condvar.
 #![deny(missing_docs)]
 
 pub mod agent;
 pub mod build;
 pub mod dev;
+pub mod handbook;
 pub mod log;
 pub mod paths;
 pub mod project;
