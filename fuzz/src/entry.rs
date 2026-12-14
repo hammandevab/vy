@@ -1,6 +1,6 @@
 //! The fuzzed entry points, one per target. Shared by the cargo-fuzz
 //! targets in `fuzz_targets/` (nightly, libFuzzer) and by the stable
-//! regression test `crates/vy-shell/tests/fuzz_regressions.rs`, which
+//! regression test `crates/vy-cli/tests/fuzz_regressions.rs`, which
 //! replays `fuzz/corpus/<target>/*` and `fuzz/artifacts/<target>/*`
 //! through the same functions, so a crash found once is a gate forever.
 //!

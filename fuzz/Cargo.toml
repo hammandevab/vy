@@ -1,7 +1,7 @@
 # Fuzz targets (cargo-fuzz, nightly). Not a member of the main workspace:
 # the table below makes this directory its own workspace, so stable
 # `cargo test --workspace` never builds libFuzzer. The same entry points
-# are replayed on stable by crates/vy-shell/tests/fuzz_regressions.rs.
+# are replayed on stable by crates/vy-cli/tests/fuzz_regressions.rs.
 [package]
 name = "vy-fuzz"
 version = "0.0.0"
