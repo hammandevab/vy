@@ -100,6 +100,11 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
             [0.94, 0.92, 0.88],
             0.07,
         ),
+        // What breaks (Arena 22): a door painted a dark red-brown, a
+        // thin wall of plaster, and planks of fresh pale wood.
+        look::DOOR => (image::WOOD, Lay::Each, [0.72, 0.46, 0.32], 0.1),
+        look::PANEL => (image::PLASTER, Lay::Each, [0.96, 0.94, 0.9], 0.04),
+        look::BARRICADE => (image::WOOD, Lay::Each, [1.05, 0.9, 0.7], 0.05),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }
@@ -1604,6 +1609,39 @@ impl Three {
                     }
                     put(f, id, &m)?;
                 }
+            }
+        }
+
+        // What breaks, while it stands (Arena 22): each by itself, as a
+        // box of its look, darker the more it has taken.
+        if let Some(id) = self.cube.id() {
+            for (b, k) in map.break_ids() {
+                if c.world.gone & 1 << b != 0 {
+                    continue;
+                }
+                let s = map.solids[k];
+                let lo = [
+                    models::metres(s.x0),
+                    models::metres(s.z0),
+                    models::metres(s.y0),
+                ];
+                let hi = [
+                    models::metres(s.x1),
+                    models::metres(s.z1),
+                    models::metres(s.y1),
+                ];
+                let mid = scale(add(lo, hi), 0.5);
+                let size = sub(hi, lo);
+                if !in_view(eye, mid, 0.5 * libm::sqrtf(dot(size, size))) {
+                    continue;
+                }
+                let (img, _, tint, gloss) = paint(s.look);
+                let worn = 1.0 - 0.45 * f32::from(c.world.wear[b]) / 255.0;
+                let mut m = Mesh::new(mul(&shift(mid), &sized(size)));
+                m.image = Some(ResourceId(img));
+                m.tint = scale(tint, worn);
+                m.gloss = gloss;
+                put(f, id, &m)?;
             }
         }
 

@@ -48,7 +48,24 @@ pub mod look {
     pub const RAMP_NX: u8 = 19;
     pub const RAMP_PY: u8 = 20;
     pub const RAMP_NY: u8 = 21;
-    pub const LOOKS: usize = 22;
+    /// What can break (Arena 22): a wooden door, a thin wall of plaster on
+    /// studs, and planks nailed over an opening, which is not there until
+    /// a defender builds it.
+    pub const DOOR: u8 = 22;
+    pub const PANEL: u8 = 23;
+    pub const BARRICADE: u8 = 24;
+    pub const LOOKS: usize = 25;
+
+    /// How much a solid of `look` takes before it breaks, in the units of
+    /// a weapon's harm; `None` for what does not break.
+    pub const fn breaks(look: u8) -> Option<u16> {
+        match look {
+            DOOR => Some(220),
+            PANEL => Some(320),
+            BARRICADE => Some(260),
+            _ => None,
+        }
+    }
 
     /// How much higher a step of a ramp is than the one before it, and
     /// how deep it is: a stair's step, a quarter of a metre up and half a
@@ -94,6 +111,9 @@ pub mod look {
             HOUSE_PLASTER | HOUSE_BRICK => Some((200, 4_000)),
             LEAVES => Some((20, 100)),
             HAY => Some((80, 800)),
+            DOOR => Some((60, 600)),
+            PANEL => Some((120, 1_500)),
+            BARRICADE => Some((80, 700)),
             _ => None,
         }
     }
@@ -177,9 +197,31 @@ pub struct Map {
     /// paint, and a figure that rides it has that in its hand
     /// (`weapons::BIKE_HAND`).
     pub bikes: &'static [(i32, i32, i32, u8)],
+    /// Each solid's number among those that can break, or
+    /// [`crate::geo::NOT_BREAK`]; empty on a map where nothing breaks
+    /// (Arena 22).
+    pub breaks: &'static [u8],
 }
 
 impl Map {
+    /// The solids that can break, by their number: the place of each in
+    /// the list (Arena 22).
+    pub fn break_ids(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.breaks
+            .iter()
+            .enumerate()
+            .filter(|&(_, &b)| b != crate::geo::NOT_BREAK)
+            .map(|(id, &b)| (usize::from(b), id))
+    }
+
+    /// The barricades of the map, which are not there until built: a bit
+    /// for each by its number.
+    pub fn unbuilt(&self) -> u64 {
+        self.break_ids()
+            .filter(|&(_, id)| self.solids[id].look == look::BARRICADE)
+            .fold(0, |m, (b, _)| m | 1 << b)
+    }
+
     /// Whether `game` is played on this map.
     pub const fn plays(&self, game: u8) -> bool {
         game < 8 && self.games & (1 << game) != 0
@@ -199,6 +241,8 @@ impl Map {
             fine: None,
             yard: (!self.plays(crate::mode::LAST)).then_some(self.buy),
             extra: &[],
+            breaks: self.breaks,
+            gone: self.unbuilt(),
         }
     }
 
@@ -554,6 +598,15 @@ const CANAL: Both = Side::new()
     // sluice in the middle of it to go through below.
     .b(-60, -6, -8, 6, 50, CONCRETE)
     .o(-8, -6, 0, 6, 44, 50, METAL)
+    // What breaks (Arena 22): a gate of boards where the culvert comes
+    // into the court, a thin wall of plaster across the alley between
+    // the two houses south of the street, and where a team may nail
+    // planks across: the town end of each bridge and of the lock gate.
+    .o(-232, -230, -230, -190, 0, 44, DOOR)
+    .o(-240, -112, -220, -110, 50, 100, PANEL)
+    .o(-62, 122, -60, 158, 50, 94, BARRICADE)
+    .o(-62, -158, -60, -122, 50, 94, BARRICADE)
+    .o(-60, -6, -58, 6, 50, 94, BARRICADE)
     // On the bed: a barge with its cabin, crates, a boat drawn up.
     .b(-44, 200, -6, 280, 24, WOOD)
     .o(-40, 250, -10, 276, 24, 56, WOOD)
@@ -569,6 +622,7 @@ const CANAL: Both = Side::new()
     .both();
 
 const CANAL_SOLIDS: [Solid; CANAL.n] = CANAL.exact();
+const CANAL_BREAKS: [u8; CANAL.n] = crate::geo::break_numbers(&CANAL_SOLIDS);
 crate::index_of!(CANAL_INDEX, &CANAL_SOLIDS, 400 * T, 300 * T);
 #[cfg(feature = "fine")]
 crate::fine_of!(CANAL_FINE, &CANAL_SOLIDS, 400 * T, 300 * T);
@@ -698,6 +752,7 @@ const YARD: Both = Side::new()
     .both();
 
 const YARD_SOLIDS: [Solid; YARD.n] = YARD.exact();
+const YARD_BREAKS: [u8; YARD.n] = crate::geo::break_numbers(&YARD_SOLIDS);
 crate::index_of!(YARD_INDEX, &YARD_SOLIDS, 480 * T, 400 * T);
 #[cfg(feature = "fine")]
 crate::fine_of!(YARD_FINE, &YARD_SOLIDS, 480 * T, 400 * T);
@@ -745,6 +800,7 @@ pub const MAPS: [Map; 3] = [
         loot: &[],
         props: &[],
         bikes: &[],
+        breaks: &CANAL_BREAKS,
     },
     Map {
         name: "Varvet",
@@ -772,6 +828,7 @@ pub const MAPS: [Map; 3] = [
         loot: &[],
         props: &[],
         bikes: &[],
+        breaks: &YARD_BREAKS,
     },
     Map {
         name: "Staden",
@@ -793,6 +850,7 @@ pub const MAPS: [Map; 3] = [
         loot: crate::staden::STADEN.loot(),
         props: crate::staden::STADEN.props(),
         bikes: &crate::staden::STADEN_BIKES,
+        breaks: &[],
     },
 ];
 

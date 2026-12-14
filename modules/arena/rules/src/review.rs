@@ -56,11 +56,11 @@ fn over(q: P, w: &Solid) -> bool {
 /// The solid a body shares room with, if any: every solid is asked. One
 /// whose top is no more than `slack` above the feet does not count.
 fn inside(ground: &Ground<'_>, b: &Body, slack: i32) -> Option<Solid> {
+    // (Of those that are there: a barricade not built is no solid,
+    // Arena 22.)
     ground
-        .solids
-        .iter()
+        .all()
         .find(|w| over(b.p, w) && w.z1 > b.z + slack && w.z0 < b.z + b.height())
-        .copied()
 }
 
 /// What a body may never be, whatever was asked of it: off the floor,

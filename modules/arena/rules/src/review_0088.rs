@@ -725,7 +725,9 @@ fn review_0088_the_fullest_answer_has_room_and_no_more_is_read() {
     // and the 81st follows. (A thing on the ground is 18 bytes since its
     // way and paint go over the wire, the rättning of fynd 1; 16 before.)
     const ONE: usize = 18;
-    let at = n - 4 - 1 - wire::VIEW_HAPS * 20 - ONE * DROPS - 1;
+    // (After the things on the ground, since Arena 22, what breaks: what
+    // is gone, 8 bytes, and how many, none on Staden.)
+    let at = n - 4 - 1 - wire::VIEW_HAPS * 20 - 9 - ONE * DROPS - 1;
     assert_eq!(usize::from(buf[at]), DROPS);
     let mut more = buf[..at].to_vec();
     more.push(DROPS as u8 + 1);

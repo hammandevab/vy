@@ -28,8 +28,9 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// 19: a page of 15 would draw another map than the room plays. 17 since
 /// a move may ask for a sprint and a figure carries its breath, Arena
 /// 20. 18 since a slide is asked for with two quick presses of the duck,
-/// a flag of the move, Arena 21.)
-pub const VERSION: u8 = 18;
+/// a flag of the move, Arena 21. 19 since an answer says what breaks and
+/// is gone, Arena 22.)
+pub const VERSION: u8 = 19;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -622,6 +623,10 @@ pub struct World {
     /// woke when the game began.
     pub storm: Storm,
     pub woke: u8,
+    /// What of the map that breaks is gone, a bit for each by its number,
+    /// and how worn each is, in 256ths of what it takes (Arena 22).
+    pub gone: u64,
+    pub wear: [u8; crate::geo::MOST_BREAKS],
 }
 
 impl Default for World {
@@ -674,6 +679,8 @@ impl World {
             n_drops: 0,
             storm: Storm::NONE,
             woke: 0,
+            gone: 0,
+            wear: [0; crate::geo::MOST_BREAKS],
         }
     }
 
@@ -931,6 +938,18 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.i32(d.p.1);
         w.i32(d.p.2);
     }
+    // What breaks: what is gone, and each one's wear (Arena 22).
+    w.u32(s.gone as u32);
+    w.u32((s.gone >> 32) as u32);
+    let map = s.the_map();
+    let n = map.break_ids().count();
+    w.u8(n as u8);
+    for (b, id) in map.break_ids() {
+        let most = crate::maps::look::breaks(map.solids[id].look)
+            .unwrap_or(1)
+            .max(1);
+        w.u8((u32::from(s.wear[b]) * 255 / u32::from(most)) as u8);
+    }
     let n = (s.hap_seq as usize).min(VIEW_HAPS).min(HAPS);
     w.u32(s.hap_seq);
     w.u8(n as u8);
@@ -1143,6 +1162,14 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         };
     }
     world.n_drops = n;
+    world.gone = u64::from(r.u32()?) | u64::from(r.u32()?) << 32;
+    let n = usize::from(r.u8()?);
+    if n > crate::geo::MOST_BREAKS {
+        return None;
+    }
+    for k in 0..n {
+        world.wear[k] = r.u8()?;
+    }
     world.hap_seq = r.u32()?;
     let n = usize::from(r.u8()?).min(VIEW_HAPS);
     for k in 0..n {

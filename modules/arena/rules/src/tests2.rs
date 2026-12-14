@@ -1147,8 +1147,8 @@ fn what_is_new_reads_back_as_it_was_written() {
     // its round; 14 with Staden, map 10, granskning 0087, fynd 6; 15
     // with the bikes; 16 with the three maps left, Arena 19; 17 with the
     // sprint, Arena 20; 18 with the slide asked for by two presses of the
-    // duck, Arena 21.)
-    assert_eq!(wire::VERSION, 18);
+    // duck, Arena 21; 19 with what breaks, Arena 22.)
+    assert_eq!(wire::VERSION, 19);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
