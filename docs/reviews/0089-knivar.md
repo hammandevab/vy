@@ -139,3 +139,21 @@ i koden. Ett hugg som rummet vägrar fick jag inte till.
 Slå ihop. Rätta gärna fynd 1 i samma vända och ta då bort `#[ignore]` från dess test. Fynd 2 och 3
 är några rader var. Fynd 4 behöver ägarens öron. Fynd 5 kräver inget nu, men ta hänsyn till
 marginalen när nästa ljud kommer.
+
+## Efter granskningen
+
+Rättat av författaren i grenen, och granskarens tester för fynd 1–3 är inte längre ignorerade:
+
+- **Fynd 1.** Står någon i svepet (som rummet räknar det, `KNIFE_CONE`, inom räckhåll och
+  med fri väg) gissar sidan ingen vägg bakom: ett hugg i en kropp framför en vägg hörs som kroppen,
+  när rummet säger det, och inte mot väggen (`Client::someone_in_swing`).
+- **Fynd 2.** Det tunga slaget hörs mot väggen 250 ms in, när kniven är framme; det snabba som
+  förut 90 ms in.
+- **Fynd 3.** Macheten granskas i tre trick (knyck, visa, rulla), så att ingen kniv granskas som
+  en annan.
+- **Fynd 4** (ägarens beslut, avgjort av författaren tills ägaren hört). Kniven i trä är nu en hård,
+  ihålig knackning med flisor och kniven i en kropp en dovare, blötare stöt utan något över 3 kHz:
+  trä är omkring 4,7 kHz ljust, kroppen 0,4–0,5. Granskarens test håller dem nu isär
+  (`review_0089_the_knife_on_wood_is_apart_from_the_knife_in_a_body`), och knackningen är
+  kortare, 193 ms, så testet av längden tillåter från 150 ms. Ägaren kan lyssna och säga till.
+- **Fynd 5.** Noteringen säger 473 frames för musiken. `REVIEW_0066_HELD_BYTES` är 12 486 402.

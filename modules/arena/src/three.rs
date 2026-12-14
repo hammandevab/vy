@@ -3357,7 +3357,9 @@ pub(crate) fn trick(wid: u8, make: u8, k: u8) -> Trick {
         3 => &[Trick::Ring(2), Trick::Ring(-3), Trick::Flick],
         4 => &[Trick::Roll, Trick::Flick],
         5 => &[Trick::Show, Trick::Flick],
-        6 => &[Trick::Show, Trick::Roll],
+        // (The machete looks over in three, the hunting knife's two in
+        // between: granskning 0089, fynd 3.)
+        6 => &[Trick::Flick, Trick::Show, Trick::Roll],
         7 => &[Trick::Flip(1), Trick::Flip(3), Trick::Show],
         _ => &[Trick::Roll, Trick::Show],
     };
