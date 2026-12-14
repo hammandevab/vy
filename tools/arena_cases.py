@@ -204,6 +204,8 @@ cases = [
          events=IN + turn(0, 100, 71)),
     case("arena-800x600@1-sisttabell", "sist kvar på Staden (frö 3, 60 s) i ett mindre fönster: Tab visar en lista för alla, de som står först", 800, 600, 113, 3, 60000, how=["map:2"],
          events=IN + ['{kind = "key_down", code = 43, after_frames = 53},  # Tab är sidans medan musen är låst']),
+    case("arena-1280x800@1-stadenvagg", "sist kvar på Staden (frö 3, 8 s): gaveln på en rad hus, där golvets kant i övervåningen låg i samma plan som väggen och blinkade; nu ritas bara väggen (ägaren, 14 december)", 1280, 800, 129, 3, 8000, how=["map:2", "at:-80,-123,49152"],
+         events=IN),
     case("arena-1280x800@1-staden", "sist kvar på Staden (frö 3, 8 s, Arena 18): spelaren i huvudgatans västra ände, blicken österut längs bilarna, träden och raderna mot gångbron och bussen, höjden till vänster", 1280, 800, 129, 3, 8000, how=["map:2", "at:-575,10,15500"],
          events=IN + turn(0, 150, 71)),
     case("arena-1280x800@1-hojden", "sist kvar på Staden (frö 3, 20 s): spelaren uppe på höjden vid torget, blicken mot nordväst över stånden och brunnen mot kyrkan och klocktornet", 1280, 800, 129, 3, 20000, how=["map:2", "at:120,200,54000,35"],
