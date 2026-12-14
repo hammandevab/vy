@@ -942,8 +942,9 @@ gård och en gångbro över huvudgatan; uppe på den ett torg med stånd och en 
 klocktornet och fler rader. På gatorna står bilar, en buss och en skåpbil, träd, planteringar och
 häckar, formade som figurerna i stället för lådor, och en liten marknad och ett hörn med
 containrar. Där står också åtta cyklar (Arena 19), i sex färger: E vid en cykel sätter spelaren på
-den, och den åker tre femtedelar fortare än den som springer med kniven, men skjuter inte, duckar
-inte och hörs inte; E igen, eller ett vapen i handen, och cykeln blir stående där. Den som slås ut
+den, och den åker tre femtedelar fortare än den som springer med kniven, men skjuter inte och
+duckar inte; den hörs när den rullar och tjuter när den sladdar åt sidan (Arena 21). E igen, eller
+ett vapen i handen, och cykeln blir stående där. Den som slås ut
 på en cykel lämnar den där den föll, och bottarna tar inga. Alla tio vaknar på var sitt ställe, minst tjugo meter från
 varandra, med kniven, full hälsa och inga pengar; ingen butik finns och ingen bot tas över. Det
 ligger något på 62 ställen när spelet börjar, de flesta inne i husen eller uppe i tornet: ett vapen

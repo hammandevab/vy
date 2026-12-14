@@ -156,6 +156,9 @@ pub mod bike {
     pub const MADE_AT: f32 = 0.6;
     /// How far a turn of the cranks takes the bike, in metres.
     pub const TURN: f32 = 4.4;
+    /// How high a rider's head is, in metres: what a drifting bike turns
+    /// and leans about (Arena 21, granskning 0094, fynd 5).
+    pub const HEAD_UP: f32 = 1.62;
 }
 
 /// The bike's shapes' frame in the frame of its rider ([`bike`]).

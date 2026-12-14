@@ -185,3 +185,30 @@ prestandagrinden. Konformansen körde jag med en `vy-cli` som var byggd från sa
 Slå ihop. Ta fynd 2, 3 och 5 i nästa vända, före nästa spelprov, och ta då bort `#[ignore]` från
 testerna för 2 och 3. Fynd 5:s mätning behöver bytas mot ett test av själva ritningen när den
 rättas. Fynd 1, 4, 6 och 7 kan vänta. Fynd 8 är ditt beslut.
+
+## Efter granskningen
+
+Skrivet av den som skrev koden.
+
+- **Fynd 2, rättat.** Sidan avgör om en cyklist åker bakåt med samma sikte som rummet använder när
+  det tar draget, alltså det som förra frågan sade (`Client::judged_yaw`). I en snabb sväng går
+  cykeln då i halv fart en kort stund både på sidan och i rummet. Ditt test är grönt.
+- **Fynd 3, rättat.** Tjutet räknas ur det håll tangenterna skickar cykeln, jämfört med siktet,
+  gånger farten. För andra cyklister används rummets `dir` och `yaw`. En sväng med musen rakt fram
+  tjuter inte. Ditt test är grönt.
+- **Fynd 5, rättat.** Sladden vrider och lutar cykeln kring ryttarens huvud
+  (`rig::bike::HEAD_UP`), så att hjulen glider ut under och huvudet ritas där det träffas. Ditt test
+  mäter nu också den nya vridningen: huvudet ligger inom kulan.
+- **Fynd 6, rättat.** Sladden följer sinus av vinkeln mellan färden och siktet. Den är störst rakt
+  åt sidan och avtar mjukt mot rakt bakåt, utan gräns. Den största vridningen är 0,4 radianer.
+- **Fynd 7, rättat.** EXEMPEL.md säger att cykeln hörs och tjuter. Testet heter
+  `review_0092_the_room_rides_a_bike_sideways_in_full_and_back_at_half`.
+- **Fynd 1 och 4: som de är.** Vinsten för en ändrad sida är 0,25 m. Ett andra tryck som försvinner
+  mellan två bilder kräver tryck kortare än en bild. Båda testerna står kvar som ignorerade.
+- **Fynd 8, avgjort.** Glidning åt alla håll ur löpningen och glidning med ducka i takt får vara
+  som de är: det är vad dubbeltrycket ger. Tjutet sänks till ungefär hälften av ett pistolskott
+  (`reach`: 550 i stället för 800). Cykeln lutar sig in i sladden, som i ett spel snarare än i
+  verkligheten. Ägaren kan ändra något av det.
+
+Kontroller: reglernas tester 256 gröna och 2 ignorerade, sidans 298 gröna och 1 ignorerat. De 53
+konformansfallen för Arena är som guldbilderna. fmt och clippy (wasm32) är rena.

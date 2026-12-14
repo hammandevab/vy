@@ -795,7 +795,7 @@ fn review_0092_a_late_move_that_begins_a_slide_goes_as_one_in_time() {
 /// the page both let it go sideways as fast as forward (4 m in half a
 /// second), and back at half the speed.
 #[test]
-fn review_0092_the_room_rides_a_bike_forward_and_back_only() {
+fn review_0092_the_room_rides_a_bike_sideways_in_full_and_back_at_half() {
     let (mut s, me) = alone();
     let p = open_run(&s, 128, 1_000);
     s.place_on(me, p, 0, 64 << 8);
