@@ -64,7 +64,8 @@ head = '''# arena: exempelsidan Arena (modules/arena) – ett spel i förstapers
 # är rummet med fröet efter så många ms, med en spelare som står still på sin startplats och nio bottar,
 # på bana k (0 Hamnen, 1 Kvarteret, 2 Ruinen, 3 Bangården, zonspelets 4 Lagret och 5 Borgen, 6 Byn och
 # 7 Bruket där den sista som står vinner, och från Arena 17 8 Kanalen och zonspelets 9 Varvet, och
-# från Arena 18 10 Staden där den sista som står vinner)
+# från Arena 18 10 Staden där den sista som står vinner; där står från Arena 19 åtta cyklar, och med ride
+# cyklar spelaren på den som stod närmast, med riders var och en i en crowd på sin)
 # (med buy har spelaren köpt karbin, väst och hjälm; med zones spelar rummet zonspelet; med nades har
 # spelaren en granat av varje sort; med smoke har spelaren kastat en rökgranat rakt fram när rundan
 # började, eller åt ett visst håll med smoke:<vinkel>; med scope har spelaren prickskyttegeväret med
@@ -209,6 +210,12 @@ cases = [
     case("arena-1280x800@1-stadentornet", "sist kvar på Staden (frö 3, 20 s): spelaren i tornets utsiktsplats nio meter upp i sydväst, blicken mot nordost över hela staden, den dyraste utsikten att rita där (granskning 0087, fynd 1)", 1280, 800, 129, 3, 20000, how=["map:10", "at:-420,-530,8192,90"],
          events=IN + turn(0, 150, 71)),
     case("arena-1280x800@1-stadentornettrangsel", "samma utsikt med tre andra tätt intill (crowd): förut 102 % av budgeten (granskning 0087, fynd 1)", 1280, 800, 129, 3, 20000, how=["map:10", "crowd", "at:-420,-530,8192,90"],
+         events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-stadencykel", "sist kvar på Staden (frö 3, 20 s, Arena 19): spelaren vid en cykel som står på huvudgatan, lutad och vänd längs gatan; nyckeln som tar den", 1280, 800, 129, 3, 20000, how=["map:10", "at:-300,-14,12500"],
+         events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-stadencyklar", "sist kvar på Staden (frö 3, 8 s): spelaren cyklar, styret och händerna på handtagen nederst, blicken österut längs huvudgatan", 1280, 800, 129, 3, 8000, how=["map:10", "at:-575,10,15500", "ride"],
+         events=IN + turn(0, 150, 71)),
+    case("arena-1280x800@1-stadencyklister", "sist kvar på Staden (frö 3, 20 s, crowd, riders): de andra tätt runt spelaren sitter på var sin cykel, händerna på styret och fötterna på pedalerna", 1280, 800, 140, 3, 20000, how=["map:10", "crowd", "riders", "at:-300,0,16384"],
          events=IN + turn(0, 150, 71)),
     case("arena-1280x800@1-granden", "sist kvar på Staden (frö 3, 20 s): spelaren i gränden mellan två rader hus, blicken österut", 1280, 800, 129, 3, 20000, how=["map:10", "at:-400,-177,16384"],
          events=IN + turn(0, 150, 71)),

@@ -72,6 +72,8 @@ mod tests14;
 #[cfg(test)]
 mod tests18;
 #[cfg(test)]
+mod tests19;
+#[cfg(test)]
 mod tests2;
 #[cfg(test)]
 mod tests3;
@@ -877,8 +879,14 @@ impl Figure {
         match self.hand {
             0 => self.primary,
             1 => self.secondary,
+            h if weapons::rides(h) => weapons::BIKE,
             _ => weapons::KNIFE,
         }
+    }
+
+    /// Whether it rides a bike (Arena 19).
+    pub fn riding(&self) -> bool {
+        weapons::rides(self.hand)
     }
 
     /// The slot it takes in hand when what it held is gone: the long
@@ -925,6 +933,14 @@ impl Figure {
 /// The speed of a figure with weapon `w` in hand, walking or running,
 /// with the scope up or not: the room's and the page's.
 pub fn speed_of(w: u8, walking: bool, scoped: bool) -> i32 {
+    // On a bike, walking is riding slowly.
+    if w == weapons::BIKE {
+        return if walking {
+            weapons::BIKE_SPEED / 2
+        } else {
+            weapons::BIKE_SPEED
+        };
+    }
     let mut s = weapons::get(w).speed;
     if walking {
         s = s * weapons::WALK_SPEED / 1000;
@@ -945,6 +961,8 @@ pub fn step_of(dir: u8, speed: i32) -> P {
 /// direction `dir` or standing, walking or running, the scope up or not,
 /// ducking or not. The room's and the page's.
 pub fn want_of(w: u8, dir: u8, moving: bool, walking: bool, scoped: bool, duck: bool) -> Want {
+    // Nobody ducks on a bike.
+    let duck = duck && w != weapons::BIKE;
     if !moving {
         return Want {
             d: [(0, 0); 2],
@@ -2019,6 +2037,25 @@ impl State {
                 p: c.at,
             };
         }
+        // And the bikes where they stand (Arena 19), after the weapons.
+        let from = map.loot.len().min(drops::DROPS);
+        // Each of its paints in turn (`weapons::BIKE_PAINTS`).
+        for (k, &(x, y, z, yaw)) in map.bikes.iter().enumerate() {
+            if from + k >= drops::DROPS {
+                break;
+            }
+            let z = self.ground().support((x, y), z);
+            self.drop_seq = self.drop_seq.wrapping_add(1).max(1);
+            self.drops[from + k] = drops::Drop {
+                id: self.drop_seq,
+                weapon: weapons::gear::BIKE,
+                mag: yaw,
+                spare: (k % usize::from(weapons::BIKE_PAINTS)) as u8,
+                by: NOBODY,
+                t: now,
+                p: (x, y, z),
+            };
+        }
     }
 
     /// The game where everyone is on their own is over: `winner` is the
@@ -2946,6 +2983,10 @@ impl State {
 
     fn take(&mut self, i: usize, slot: u8) {
         let now = self.t;
+        // Off a bike first: it stands where it was ridden.
+        if self.fig[i].riding() && self.fig[i].alive {
+            self.alight(i);
+        }
         let f = &mut self.fig[i];
         let has = match slot {
             0 => f.primary != NONE,
@@ -3153,7 +3194,8 @@ impl State {
     fn pulled(&mut self, i: usize, at: i64, yaw: u16, pitch: i16, force: u8) {
         let now = self.t;
         let f = &self.fig[i];
-        if !self.may_fight() || !f.alive {
+        // Hands on the bar: one who rides fires nothing.
+        if !self.may_fight() || !f.alive || f.riding() {
             return;
         }
         if f.nade_in_hand().is_some() {

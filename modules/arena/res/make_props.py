@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Arena's props: the trees, the cars, the bus, the van, the planters and
-the hedges of Staden (Arena 18), sculpted.
+the hedges of Staden (Arena 18), and its bikes (Arena 19), sculpted.
 
     python3 modules/arena/res/make_props.py
 
@@ -38,7 +38,7 @@ from pathlib import Path
 import numpy as np
 
 from figsdf import (F, Field, box, capsule, cone, cylinder, ellipsoid, fbm, finish, mesh,
-                    noise, plane, project, reduce, rot, smax, smin, sphere)
+                    noise, plane, project, reduce, rot, smax, smin, sphere, torus)
 
 OUT = Path(__file__).resolve().parent / 'ting.vyp'
 # The thinning stops where a corner would leave the field by more than
@@ -292,6 +292,198 @@ def hedge():
     return f, (-0.8, -0.05, -0.55), (0.8, 1.15, 0.55), 0.032, 320, 0.12
 
 
+# ---- the bike (Arena 19) -------------------------------------------------------------
+
+# Where its parts are, in its frame: x along it (the front wheel ahead),
+# z across it. The page seats a rider by the same numbers
+# (`rig::ride`): the saddle's top 0.935 m up, 0.19 m behind the cranks'
+# axle, the grips 0.99 m up and 0.21 m ahead of it, 0.29 m either side.
+BIKE_HUB_F, BIKE_HUB_R, BIKE_R = (0.53, 0.34, 0.0), (-0.52, 0.34, 0.0), 0.34
+BIKE_BB = (0.0, 0.30, 0.0)
+BIKE_SEAT = (-0.14, 0.74, 0.0)
+BIKE_CRANK = 0.17
+
+
+def bike_field(p):
+    """A town bike 1.75 m long, its wheels 0.68 m across, with a high bar
+    swept back to the rider: the frame its paint, the rest its bar,
+    saddle and chainring, and its wheels (`wheel`). The cranks and pedals
+    are a shape of their own (`cranks_field`) that the page turns as the
+    rider pedals."""
+    head_lo, head_hi = (0.43, 0.66, 0.0), (0.39, 0.84, 0.0)
+    seat, bb = BIKE_SEAT, BIKE_BB
+    out = Field(p, np.full(len(p), 1e3, F), PAINT)
+    tube = lambda a, b, rr: capsule(p, a, b, rr)
+    d = tube(head_lo, head_hi, 0.024)
+    d = smin(d, tube((0.41, 0.76, 0), seat, 0.019), 0.01)
+    d = smin(d, tube(head_lo, bb, 0.024), 0.01)
+    d = smin(d, tube(bb, (seat[0] - 0.01, seat[1] + 0.04, 0), 0.021), 0.01)
+    for s in (-1, 1):
+        d = smin(d, tube((bb[0], bb[1], 0.03 * s), (BIKE_HUB_R[0], BIKE_HUB_R[1], 0.055 * s), 0.012), 0.008)
+        d = smin(d, tube((seat[0], seat[1] - 0.02, 0.02 * s), (BIKE_HUB_R[0], BIKE_HUB_R[1], 0.055 * s), 0.011), 0.008)
+        d = smin(d, tube((head_lo[0] + 0.01, head_lo[1] - 0.02, 0.03 * s), (BIKE_HUB_F[0], BIKE_HUB_F[1], 0.05 * s), 0.014), 0.008)
+    out.add(d, PAINT, 0.004)
+    # (The wheels are not of the field: round and thin, a surface of it
+    # takes thousands of triangles. They are laid as polygons, `wheel`.)
+    # The stem, the bar swept back and its grips; the saddle on its post;
+    # the chainring.
+    out.add(tube(head_hi, (0.36, 0.98, 0), 0.017), CHROME, 0.004)
+    out.add(tube((0.34, 0.99, -0.21), (0.34, 0.99, 0.21), 0.013), CHROME, 0.004)
+    for s in (-1, 1):
+        out.add(tube((0.34, 0.99, 0.2 * s), (0.25, 0.99, 0.27 * s), 0.013), CHROME, 0.004)
+        out.add(tube((0.26, 0.99, 0.265 * s), (0.17, 0.99, 0.30 * s), 0.019), TRIM, 0.003)
+    out.add(tube((seat[0] - 0.01, seat[1] + 0.04, 0), (seat[0] - 0.03, seat[1] + 0.14, 0), 0.014), CHROME, 0.003)
+    out.add(ellipsoid(p, (seat[0] - 0.05, seat[1] + 0.165, 0), (0.13, 0.03, 0.08)), TRIM, 0.01)
+    out.add(torus(p, (bb[0], bb[1], 0.06), rot(rx=math.pi / 2), 0.09, 0.007), CHROME, 0.002)
+    out.add(cylinder(p, bb, (0, 0, 1), 0.03, 0.05, 0.006), RIM, 0.002)
+    return out
+
+
+# ---- polygons: what is round and thin -----------------------------------------------
+
+def ring(c, R, r, seg, sides, stuff, flat=1.0):
+    """A ring about the axis z through `c`, `R` to the middle of its tube,
+    the tube `r` thick (`flat` times that across the ring's plane):
+    corners, normals, stuffs, triangles."""
+    u = np.arange(seg) / seg * math.tau
+    v = np.arange(sides) / sides * math.tau
+    U, Vv = np.meshgrid(u, v, indexing='ij')
+    rad = R + r * np.cos(Vv)
+    P = np.stack([c[0] + rad * np.cos(U), c[1] + rad * np.sin(U), c[2] + r * flat * np.sin(Vv)], -1)
+    N = np.stack([np.cos(Vv) * np.cos(U) * flat, np.cos(Vv) * np.sin(U) * flat, np.sin(Vv)], -1)
+    N /= np.linalg.norm(N, axis=-1, keepdims=True)
+    i = np.arange(seg)[:, None]
+    j = np.arange(sides)[None, :]
+    a = i * sides + j
+    b = ((i + 1) % seg) * sides + j
+    c2 = ((i + 1) % seg) * sides + (j + 1) % sides
+    d = i * sides + (j + 1) % sides
+    T = np.concatenate([np.stack([a, b, c2], -1).reshape(-1, 3), np.stack([a, c2, d], -1).reshape(-1, 3)])
+    return P.reshape(-1, 3), N.reshape(-1, 3), np.full(seg * sides, stuff), T
+
+
+def rod(a, b, r, sides, stuff):
+    """A round bar from `a` to `b`, `r` thick, its ends open."""
+    a, b = np.array(a, float), np.array(b, float)
+    ax = (b - a) / np.linalg.norm(b - a)
+    side = np.cross(ax, [0.0, 0.0, 1.0] if abs(ax[2]) < 0.9 else [1.0, 0.0, 0.0])
+    side /= np.linalg.norm(side)
+    up = np.cross(ax, side)
+    t = np.arange(sides) / sides * math.tau
+    N = np.cos(t)[:, None] * side + np.sin(t)[:, None] * up
+    P = np.concatenate([a + r * N, b + r * N])
+    k = np.arange(sides)
+    k1 = (k + 1) % sides
+    T = np.concatenate([np.stack([k, k1, sides + k1], -1), np.stack([k, sides + k1, sides + k], -1)])
+    return P, np.concatenate([N, N]), np.full(2 * sides, stuff), T
+
+
+def plate(c, half, stuff):
+    """A box about `c`, `half` across, its faces flat."""
+    P, N, T = [], [], []
+    for axis in range(3):
+        for sgn in (-1.0, 1.0):
+            n = np.zeros(3)
+            n[axis] = sgn
+            u, w = [k for k in range(3) if k != axis]
+            base = len(P)
+            for du, dw in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                q = np.array(c, float)
+                q[axis] += sgn * half[axis]
+                q[u] += du * half[u]
+                q[w] += dw * half[w]
+                P.append(q)
+                N.append(n)
+            T += [[base, base + 1, base + 2], [base, base + 2, base + 3]]
+    return np.array(P), np.array(N), np.full(len(P), stuff), np.array(T)
+
+
+def joined(*parts):
+    """Polygons laid together as one, with what each corner's hollow lets
+    in: all of it."""
+    V, N, S, T, at = [], [], [], [], 0
+    for P, Nn, Ss, Tt in parts:
+        V.append(P)
+        N.append(Nn)
+        S.append(Ss)
+        T.append(Tt + at)
+        at += len(P)
+    V = np.concatenate(V).astype(F)
+    return V, np.concatenate(N).astype(F), np.concatenate(S).astype(np.int16), np.ones(len(V), F), np.concatenate(T)
+
+
+def wheel(c, near):
+    """A bike's wheel about `c`: its tyre, rim, hub and, near, spokes."""
+    if not near:
+        return [ring(c, BIKE_R - 0.025, 0.025, 14, 4, TYRE)]
+    out = [
+        ring(c, BIKE_R - 0.025, 0.025, 36, 7, TYRE),
+        ring(c, BIKE_R - 0.052, 0.011, 36, 4, RIM, 1.6),
+        rod((c[0], c[1], -0.055), (c[0], c[1], 0.055), 0.028, 10, RIM),
+    ]
+    for k in range(16):
+        a = k / 16 * math.tau
+        e = (c[0] + 0.29 * math.cos(a), c[1] + 0.29 * math.sin(a), 0.0)
+        out.append(rod((c[0], c[1], 0.035 if k % 2 else -0.035), e, 0.0032, 3, CHROME))
+    return out
+
+
+def bike_far():
+    """The bike as seen from far off: a few polygons for its frame, wheels,
+    bar and saddle. Its paint, and the rest."""
+    seat, bb = BIKE_SEAT, BIKE_BB
+    head_lo, head_hi = (0.43, 0.66, 0.0), (0.39, 0.84, 0.0)
+    paint = [
+        rod(head_lo, head_hi, 0.026, 4, PAINT),
+        rod((0.41, 0.76, 0), seat, 0.022, 4, PAINT),
+        rod(head_lo, bb, 0.026, 4, PAINT),
+        rod(bb, (seat[0] - 0.01, seat[1] + 0.04, 0), 0.024, 4, PAINT),
+        rod(bb, BIKE_HUB_R, 0.02, 4, PAINT),
+        rod(seat, BIKE_HUB_R, 0.018, 4, PAINT),
+        rod(head_lo, BIKE_HUB_F, 0.02, 4, PAINT),
+    ]
+    rest = wheel(BIKE_HUB_F, False) + wheel(BIKE_HUB_R, False) + [
+        rod(head_hi, (0.36, 0.98, 0), 0.018, 4, CHROME),
+        rod((0.34, 0.99, -0.21), (0.34, 0.99, 0.21), 0.016, 4, CHROME),
+        rod((0.34, 0.99, -0.2), (0.2, 0.99, -0.3), 0.02, 4, TRIM),
+        rod((0.34, 0.99, 0.2), (0.2, 0.99, 0.3), 0.02, 4, TRIM),
+        rod((seat[0] - 0.01, seat[1] + 0.04, 0), (seat[0] - 0.03, seat[1] + 0.14, 0), 0.015, 4, CHROME),
+        plate((seat[0] - 0.05, seat[1] + 0.165, 0), (0.12, 0.03, 0.07), TRIM),
+    ]
+    return joined(*paint), joined(*rest)
+
+
+def bike():
+    """The bike's shapes, near and far: the paint and the rest of it."""
+    f, cell = bike_field, 0.007
+    V, T = mesh(f, (-0.6, 0.18, -0.36), (0.6, 1.15, 0.36), cell)
+    V = project(f, V, cell * 0.25)
+    S = f(V).m
+    V, T, S = reduce(V, T, S, 900, cell * TOL)
+    V, N, S, ao = finish(f, V, T, cell * 0.25, 0.05)
+    painted = (S == PAINT)[T].sum(axis=1) >= 2
+    keep = T[~painted]
+    Wv, Wn, Ws, Wao, Wt = joined(*(wheel(BIKE_HUB_F, True) + wheel(BIKE_HUB_R, True)))
+    rest = (np.concatenate([V, Wv]), np.concatenate([N, Wn]), np.concatenate([S, Ws]),
+            np.concatenate([ao, Wao]), np.concatenate([keep, Wt + len(V)]))
+    near = [coloured('bike_paint', V, N, S, ao, T[painted]), coloured('bike_rest', *rest, rest=True)]
+    (pv, pn, ps, pao, pt), (rv, rn, rs, rao, rt) = bike_far()
+    far = [coloured('bike_paint_far', pv, pn, ps, pao, pt), coloured('bike_rest_far', rv, rn, rs, rao, rt, rest=True)]
+    return near, far
+
+
+def cranks_field(p):
+    """The cranks and their pedals, about the axle, as they stand when the
+    page has turned them by nothing: the right one ahead and up."""
+    bb = BIKE_BB
+    out = Field(p, np.full(len(p), 1e3, F), CHROME)
+    for s, a in ((1, 0.6), (-1, 0.6 + math.pi)):
+        e = (bb[0] + BIKE_CRANK * math.cos(a), bb[1] + BIKE_CRANK * math.sin(a), 0.08 * s)
+        out.add(capsule(p, (bb[0], bb[1], 0.07 * s), e, 0.011), CHROME, 0.003)
+        out.add(box(p, (e[0], e[1], 0.13 * s), (0.045, 0.011, 0.04), 0.005), TRIM, 0.003)
+    return out
+
+
 # ---- the file ------------------------------------------------------------------------
 
 def vehicle(field, lo, hi, cell, target):
@@ -311,6 +503,8 @@ JOBS = [
     (('van_paint', 'van_rest'), lambda: vehicle(van_field, (-2.9, -0.03, -1.15), (2.9, 2.75, 1.15), 0.032, 2600)),
     (('planter',), planter),
     (('hedge',), hedge),
+    (('bike_paint', 'bike_rest'), lambda: ('made', bike)),
+    (('bike_cranks',), lambda: (cranks_field, (-0.26, 0.04, -0.2), (0.26, 0.56, 0.2), 0.006, 260, 0.03)),
 ]
 
 
@@ -351,6 +545,10 @@ def build(k):
     """The shapes of job `k` as they are seen near, and as from far off."""
     names, make = JOBS[k]
     spec = make()
+    # (The bike is made of polygons as well as of its field: it makes its
+    # shapes itself.)
+    if spec[0] == 'made':
+        return spec[1]()
     f, lo, hi, cell, target, ao_reach = spec[:6]
     split = len(spec) > 6
     V, T = mesh(f, lo, hi, cell)

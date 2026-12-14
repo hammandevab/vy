@@ -2,7 +2,8 @@
 //! bus, the van, the planters and the hedges of Staden, sculpted as the
 //! figures are (`res/make_props.py`, which writes `res/ting.vyp`), and
 //! drawn over the solids they are made of in the rules in place of their
-//! boxes.
+//! boxes. And its bikes (Arena 19), which are no solids but lie as the
+//! weapons do, and are ridden (`three::Three::bike`).
 //!
 //! A shape's corners are kept as three short integers, a normal on an
 //! octahedron and a colour with its shade in it; it is read from the
@@ -26,10 +27,15 @@ pub mod shape {
     pub const VAN_REST: usize = 7;
     pub const PLANTER: usize = 8;
     pub const HEDGE: usize = 9;
+    /// A bike's frame, which is painted, the rest of it, and its cranks
+    /// with their pedals, which turn about its axle ([`AXLE`]).
+    pub const BIKE_PAINT: usize = 10;
+    pub const BIKE_REST: usize = 11;
+    pub const BIKE_CRANKS: usize = 12;
 }
 /// The near shapes, and after them the same shapes as seen from far off
 /// ([`FAR`]): `shape::X + NEAR_SHAPES` is shape X's far one.
-pub const NEAR_SHAPES: usize = 10;
+pub const NEAR_SHAPES: usize = 13;
 pub const SHAPES: usize = 2 * NEAR_SHAPES;
 /// How far off, in metres, a prop is drawn as its far shapes: thinned to
 /// a third or a fifth (`res/make_props.py`), for every triangle of a mesh
@@ -108,11 +114,33 @@ pub fn shapes_of(p: &Prop) -> &'static [(usize, bool)] {
     }
 }
 
-/// Whether map `map` has a prop drawn with shape `k`, near or far.
+/// Whether map `map` has a prop drawn with shape `k`, near or far: a
+/// bike's where it has bikes.
 pub fn uses(map: &Map, k: usize) -> bool {
+    if (shape::BIKE_PAINT..=shape::BIKE_CRANKS).contains(&(k % NEAR_SHAPES)) {
+        return !map.bikes.is_empty();
+    }
     map.props
         .iter()
         .any(|p| shapes_of(p).iter().any(|&(s, _)| s == k % NEAR_SHAPES))
+}
+
+/// Where a bike's cranks turn, in its shapes' frame (`res/make_props.py`:
+/// x along the bike, y up, z across it).
+pub const AXLE: [f32; 3] = [0.0, 0.30, 0.0];
+
+/// The paints a bike's frame is tinted, by its paint
+/// (`weapons::BIKE_PAINTS`): blue, red, green, yellow, white and black.
+pub fn bike_paint(k: u8) -> [f32; 3] {
+    const PAINTS: [[f32; 3]; 6] = [
+        [0.16, 0.3, 0.62],
+        [0.7, 0.12, 0.1],
+        [0.2, 0.44, 0.28],
+        [0.86, 0.68, 0.16],
+        [0.9, 0.9, 0.88],
+        [0.1, 0.1, 0.11],
+    ];
+    PAINTS[usize::from(k) % PAINTS.len()]
 }
 
 /// Whether the `i`th solid of a map with `props` is a prop's, drawn as

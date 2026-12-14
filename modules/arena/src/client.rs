@@ -474,6 +474,8 @@ pub struct Client {
     /// The weapon on the ground the page last asked to take by itself,
     /// and when.
     picked: (u16, i64),
+    /// When the player last got on a bike (Arena 19).
+    mounted_at: i64,
     /// While out: the figure of the team the eye follows, or `NOBODY`.
     pub follow: u8,
     /// The latest round's most valuable player, as the room said.
@@ -635,6 +637,7 @@ impl Client {
             inspect_chained: false,
             inspect_more: false,
             picked: (0, i64::MIN / 2),
+            mounted_at: i64::MIN / 2,
             swings: 0,
             follow: NOBODY,
             mvp: None,
@@ -740,8 +743,87 @@ impl Client {
         match self.hand {
             0 => f.primary,
             1 => f.secondary,
+            h if weapons::rides(h) => weapons::BIKE,
             _ => weapons::KNIFE,
         }
+    }
+
+    /// Whether the player rides a bike (Arena 19), as the page has it.
+    pub fn riding(&self) -> bool {
+        weapons::rides(self.hand) && self.alive()
+    }
+
+    /// The bike the figure stands at, if it stands at one and rides none:
+    /// the nearest, by its place in the room's list.
+    pub fn bike_near(&self, now: i64) -> Option<usize> {
+        let f = self.me()?;
+        if !f.alive()
+            || self.riding()
+            || !(self.world.phase == Phase::Freeze || self.world.may_fight())
+        {
+            return None;
+        }
+        let b = self.my_body(self.room_now(now));
+        let w = &self.world;
+        (0..w.n_drops)
+            .filter(|&k| {
+                let d = &w.drops[k];
+                d.weapon == weapons::gear::BIKE && arena_rules::drops::within(b.p, b.z, d)
+            })
+            .min_by_key(|&k| {
+                let d = &w.drops[k];
+                let (dx, dy) = (i64::from(d.p.0 - b.p.0), i64::from(d.p.1 - b.p.1));
+                dx * dx + dy * dy
+            })
+    }
+
+    /// Whether the player got on its bike in the last few seconds: the
+    /// key that gets off it is shown that long.
+    pub fn just_mounted(&self, now: i64) -> bool {
+        self.riding() && now - self.mounted_at < 4_000
+    }
+
+    /// Get on the bike `k` of the room's list: the figure has it in hand,
+    /// of its paint, as the room will have it.
+    fn mount(&mut self, now: i64, k: usize) {
+        let d = self.world.drops[k];
+        let id = d.id;
+        self.push(|seq| Input::Pick { seq, id });
+        self.picked = (id, now);
+        self.mounted_at = now;
+        self.hand = weapons::BIKE_HAND + d.spare.min(weapons::BIKE_PAINTS - 1);
+        self.scoped = false;
+        self.burst = 0;
+        self.inspect_at = None;
+        self.trigger = false;
+        self.charge_at = None;
+        self.reload_until = 0;
+        self.cue(crate::sound::cue::PICK, None, 1.0);
+        self.moving_again(now);
+    }
+
+    /// Get off the bike: it stands where it was ridden, and the figure
+    /// has its long weapon in hand, else its pistol, else its knife, as
+    /// the room will have it.
+    pub fn get_off(&mut self, now: i64) {
+        let Some(f) = self.me().copied() else {
+            return;
+        };
+        if !self.riding() {
+            return;
+        }
+        self.push(|seq| Input::Drop { seq });
+        self.hand = if f.primary != weapons::NONE {
+            0
+        } else if f.secondary != weapons::NONE {
+            1
+        } else {
+            2
+        };
+        let room = self.room_now(now);
+        self.ready = room + i64::from(weapons::get(self.weapon()).draw);
+        self.cue(crate::sound::cue::DROP, None, 1.0);
+        self.moving_again(now);
     }
 
     /// The grenade in the player's hand, if that is what is there.
@@ -1885,12 +1967,24 @@ impl Client {
                 p.air = air + (p.air - air) * libm::expf(-dt / 70.0);
                 let step = libm::sqrtf(d[0] * d[0] + d[2] * d[2]);
                 let before = p.stride;
-                p.stride = (p.stride + step * crate::rig::turn_per_metre(p.speed(), self.low[i]))
-                    % core::f32::consts::TAU;
+                // On a bike the stride is the turn of the cranks, and it is
+                // not heard (Arena 19).
+                let per_metre = if fig.riding() {
+                    core::f32::consts::TAU / crate::rig::bike::TURN
+                } else {
+                    crate::rig::turn_per_metre(p.speed(), self.low[i])
+                };
+                p.stride = (p.stride + step * per_metre) % core::f32::consts::TAU;
                 // A foot comes down twice a stride; a run is heard.
                 let half = core::f32::consts::PI;
                 let foot = (before / half) as i32 != (p.stride / half) as i32;
-                if foot && alive && !body.air && p.speed() > LOUD_STEPS && self.low[i] < 0.5 {
+                if foot
+                    && alive
+                    && !fig.riding()
+                    && !body.air
+                    && p.speed() > LOUD_STEPS
+                    && self.low[i] < 0.5
+                {
                     steps[i] = Some(if p.stride < half { 0 } else { 1 });
                 }
             }
@@ -2272,7 +2366,8 @@ impl Client {
     /// the shot at once, to where the line of the aim meets a solid.
     pub fn fire(&mut self, now: i64) -> bool {
         let room = self.room_now(now);
-        if !self.alive() || !self.may_fight(room) {
+        // Hands on the bar: one who rides fires nothing.
+        if !self.alive() || !self.may_fight(room) || self.riding() {
             self.pulled = false;
             return false;
         }
@@ -2641,7 +2736,11 @@ impl Client {
     /// it looks, the next follows on without the weapon being lowered
     /// (`three::trick`).
     pub fn inspect(&mut self, now: i64) {
-        if !self.alive() || self.nade_in_hand().is_some() || self.charge_at.is_some() {
+        if !self.alive()
+            || self.riding()
+            || self.nade_in_hand().is_some()
+            || self.charge_at.is_some()
+        {
             return;
         }
         let room = self.room_now(now);
@@ -2735,7 +2834,11 @@ impl Client {
     /// of its slot, so that it is taken without giving anything for it.
     pub fn drop_near(&self, now: i64) -> Option<(usize, bool)> {
         let f = self.me()?;
-        if !f.alive() || !(self.world.phase == Phase::Freeze || self.world.may_fight()) {
+        // One who rides takes up nothing (`State::pick`).
+        if !f.alive()
+            || self.riding()
+            || !(self.world.phase == Phase::Freeze || self.world.may_fight())
+        {
             return None;
         }
         let b = self.my_body(self.room_now(now));
@@ -2782,7 +2885,17 @@ impl Client {
     /// Take up the weapon the figure stands at: for the one it has of
     /// that slot, if it has one. What the player presses for.
     pub fn pick_up(&mut self, now: i64) -> bool {
+        // On a bike, the key gets off it; at one, it gets on it, when no
+        // weapon lies there to take (Arena 19).
+        if self.riding() {
+            self.get_off(now);
+            return true;
+        }
         let Some((k, _)) = self.drop_near(now) else {
+            if let Some(k) = self.bike_near(now) {
+                self.mount(now, k);
+                return true;
+            }
             return false;
         };
         let id = self.world.drops[k].id;

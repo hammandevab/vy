@@ -926,7 +926,10 @@ tre och en halv meter upp, med en bred trappa, två ramper, en tunnel in under d
 gård och en gångbro över huvudgatan; uppe på den ett torg med stånd och en brunn, kyrkan,
 klocktornet och fler rader. På gatorna står bilar, en buss och en skåpbil, träd, planteringar och
 häckar, formade som figurerna i stället för lådor, och en liten marknad och ett hörn med
-containrar. Alla tio vaknar på var sitt ställe, minst tjugo meter från
+containrar. Där står också åtta cyklar (Arena 19), i sex färger: E vid en cykel sätter spelaren på
+den, och den åker tre femtedelar fortare än den som springer med kniven, men skjuter inte, duckar
+inte och hörs inte; E igen, eller ett vapen i handen, och cykeln blir stående där. Den som slås ut
+på en cykel lämnar den där den föll, och bottarna tar inga. Alla tio vaknar på var sitt ställe, minst tjugo meter från
 varandra, med kniven, full hälsa och inga pengar; ingen butik finns och ingen bot tas över. På Byn
 ligger det något på 62 ställen när spelet börjar, på Bruket på 48 och på Staden på 62, de flesta inne i husen eller
 uppe i tornet: ett vapen med fullt magasin, en granat eller en väst med hjälm. Tolv av ställena på
@@ -1133,9 +1136,11 @@ ett rökmoln med en granat i handen, ett spelaren i kanten av sitt eget moln och
 Fem visar Sist kvar på Byn: torget, tornets utsiktsplats åt två håll (det ena med blicken ner,
 den dyraste utsikten att rita, i 1366 × 768), spelaren utanför ringen och ställningen när spelaren
 är ute; ett hur spelaren duckar och hoppar in genom ett fönster. Två visar Bruket: hallen och
-skorstenen från torget, och hallen inifrån. Sex visar Staden: huvudgatan, torget på höjden,
+skorstenen från torget, och hallen inifrån. Nio visar Staden: huvudgatan, torget på höjden,
 en gränd mellan två rader, tre andra tätt runt spelaren på huvudgatan, och utsikten från tornet
-över hela staden, utan och med tre andra intill (den dyraste av alla fall, 98 %). Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
+över hela staden, utan och med tre andra intill (den dyraste av alla fall, 99 %); en cykel som
+står på huvudgatan, spelaren på en cykel med styret och händerna nederst, och de andra tätt runt
+spelaren på var sin cykel. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln
 framför spelaren med ställningen uppe (79 % av vad en bild får kosta), sex moln, där luften blir
 tjock i stället för att bollarna ritas (65 %), samma sex moln i 1920 × 1080, där alla ritas
 (63 %), och den dyraste utsikten genom kikarsiktet (82 %, det dyraste av fallen). En granat som går av syns inte i något fall: det sidan ritar då kommer

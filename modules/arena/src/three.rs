@@ -549,9 +549,11 @@ enum Job {
 
 /// How many models the map `k` is drawn with of its own: all but its
 /// skirts, which it can be played without (they are shade on the floor),
-/// and which come once what every map needs is up.
+/// and which come once what every map needs is up; and but its bikes'
+/// shapes, which come after them (Arena 19).
 const OWN_JOBS: usize =
-    4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS + props::SHAPES;
+    4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS + props::SHAPES
+        - 2 * (props::NEAR_SHAPES - props::shape::BIKE_PAINT);
 const SHARED_JOBS: usize = 5 + 2 * (part::PARTS - 1) + FIRST_ARMS as usize;
 /// The weapons there were before Arena 5, whose models come with what
 /// every map needs; those that came then, and the knives of other makes,
@@ -599,6 +601,11 @@ fn far_parts() -> impl Iterator<Item = Job> {
         .map(|(a, p)| Job::FarPart(a, p))
 }
 
+/// Whether prop shape `s` is a bike's (`props::shape::BIKE_PAINT`).
+fn is_bike(s: usize) -> bool {
+    s % props::NEAR_SHAPES >= props::shape::BIKE_PAINT
+}
+
 /// All the jobs, the map `first` first.
 fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let maps = (0..MAPS.len()).map(move |k| (first + k) % MAPS.len());
@@ -637,10 +644,25 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
                 j % models::LOOK_PARTS as u8,
             )
         }))
-        .chain((0..props::SHAPES).map(move |s| Job::Prop(k, s)))
+        .chain(
+            (0..props::SHAPES)
+                .filter(|&s| !is_bike(s))
+                .map(move |s| Job::Prop(k, s)),
+        )
     };
     let skirts = |k: usize| (0..models::skirt_parts(&MAPS[k])).map(move |p| Job::Skirts(k, p));
-    let rest = maps.skip(1).flat_map(move |k| own(k).chain(skirts(k)));
+    // A bike's shapes after what the map needs to be played and what
+    // every map needs, before its skirts (Arena 19): what was built
+    // before them is built in the frames it was, and a game on Staden
+    // has its bikes a few seconds in.
+    let bikes = move |k: usize| {
+        (0..props::SHAPES)
+            .filter(move |&s| is_bike(s))
+            .map(move |s| Job::Prop(k, s))
+    };
+    let rest = maps
+        .skip(1)
+        .flat_map(move |k| own(k).chain(skirts(k)).chain(bikes(k)));
     // The first map's own, then what every map needs, then the first
     // map's skirts, then the others.
     // (The grenades, the new weapons and the knives of other makes come
@@ -652,6 +674,7 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     // as near.
     own(first)
         .chain(shared)
+        .chain(bikes(first))
         .chain(skirts(first))
         .chain(later)
         .chain(far_parts())
@@ -999,7 +1022,7 @@ impl Three {
                     | Job::Blade(_)
                     | Job::Butterfly(_)
                     | Job::FarPart(..)
-            )
+            ) || matches!(j, Job::Prop(_, s) if is_bike(*s))
         };
         let Some(job) = jobs(first).find(|j| {
             !self.done(*j)
@@ -2026,6 +2049,19 @@ impl Three {
                 models::metres(d.p.2),
                 models::metres(d.p.1),
             ];
+            // A bike stands on its own, leaning a little, the way it was
+            // left (Arena 19); and from far off as its far shapes.
+            if d.weapon == weapons::gear::BIKE {
+                let mid = [on[0], on[1] + 0.6, on[2]];
+                if away(v.eye.at, on) > DROPS_SEEN || !in_view(&v.eye, mid, 1.6) {
+                    continue;
+                }
+                let yaw = f32::from(d.mag) / 256.0 * TAU;
+                let base = mul(&shift(on), &mul(&turn_y(yaw), &turn_z(PARKED_LEAN)));
+                let far = away(v.eye.at, on) > props::FAR;
+                self.bike(f, &base, d.spare, 0.0, far, !far)?;
+                continue;
+            }
             if away(v.eye.at, on) > DROPS_SEEN || !in_view(&v.eye, on, 1.0) {
                 continue;
             }
@@ -2346,6 +2382,7 @@ impl Three {
         let base = mul(&shift(at), &turn_y(yaw));
         let flash = (v.now - pace.fired_at < 50).then_some(pace.fired_at);
         let arm = (wid, fig.blade);
+        let far = away(v.eye.at, at) > FIGURE_FAR;
         self.posed(
             f,
             &pose,
@@ -2354,8 +2391,15 @@ impl Three {
             arm,
             fig.has(flag::HELMET),
             flash,
-            away(v.eye.at, at) > FIGURE_FAR,
-        )
+            far,
+        )?;
+        // Its bike under it, the cranks turning with its feet.
+        if alive && fig.riding() {
+            let paint = fig.hand - weapons::BIKE_HAND;
+            let far = away(v.eye.at, at) > props::FAR;
+            self.bike(f, &base, paint, rig::crank(pace.stride), far, !far)?;
+        }
+        Ok(())
     }
 
     /// A figure in a pose, with its weapon; `far` off, as its parts seen
@@ -2475,6 +2519,9 @@ impl Three {
     /// bob of walking, the kick of a shot and the dip of a reload; and
     /// the arms that hold it.
     fn held(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        if c.riding() {
+            return self.ridden(f, c, v);
+        }
         let wid = c.weapon();
         if c.scoped && weapons::scoped(wid) {
             return Ok(());
@@ -2491,7 +2538,7 @@ impl Three {
         let (right, down, ahead) = match hold(wid) {
             Hold::Blade => BLADE_AT,
             Hold::Short => (0.14, -0.16, 0.42),
-            Hold::Long => (0.13, -0.16, 0.3),
+            Hold::Long | Hold::Bike => (0.13, -0.16, 0.3),
         };
         let local = mul(
             &shift([right + bob[0], down + bob[1] - dip, ahead - kick]),
@@ -2676,6 +2723,115 @@ impl Three {
         Ok(())
     }
 }
+
+impl Three {
+    /// A bike placed by `base`, the frame of its rider (`rig::bike`): of
+    /// `paint` (`props::bike_paint`), its cranks turned by `turned`
+    /// (`rig::crank`), as its far shapes when `far`, casting a shadow when
+    /// `casts`.
+    fn bike(
+        &self,
+        f: &mut Frame,
+        base: &M34,
+        paint: u8,
+        turned: f32,
+        far: bool,
+        casts: bool,
+    ) -> Result<(), VyError> {
+        let frame = mul(base, &rig::BIKE_FRAME);
+        let a = props::AXLE;
+        let cranks = mul(
+            &frame,
+            &mul(
+                &shift(a),
+                &mul(&turn_z(turned), &shift([-a[0], -a[1], -a[2]])),
+            ),
+        );
+        let shapes = [
+            (props::shape::BIKE_PAINT, frame, true),
+            (props::shape::BIKE_REST, frame, false),
+            (props::shape::BIKE_CRANKS, cranks, false),
+        ];
+        for (k, at, painted) in shapes {
+            let k = if far { k + props::NEAR_SHAPES } else { k };
+            let Some(id) = self.props[k].id() else {
+                continue;
+            };
+            let mut m = Mesh::new(at);
+            if painted {
+                m.tint = props::bike_paint(paint);
+                m.gloss = 0.5;
+            } else {
+                m.gloss = 0.3;
+            }
+            m.casts = casts;
+            put(f, id, &m)?;
+        }
+        Ok(())
+    }
+
+    /// The player on a bike, in the first person: its bar and grips at
+    /// the foot of the view, with the top of its frame, and the hands
+    /// closed round the grips, the arms from the shoulders to them. The
+    /// bar sways a little as the cranks turn.
+    fn ridden(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        let paint = c
+            .me()
+            .map_or(0, |f| f.hand.saturating_sub(weapons::BIKE_HAND));
+        let cranked = rig::crank(v.stride);
+        let sway = 0.012 * sin(cranked) * (1.0 - v.air);
+        let g = rig::bike::GRIP;
+        let world = v.eye.world();
+        let local = mul(
+            &shift([0.0, RIDDEN_GRIPS[0] - g[1], RIDDEN_GRIPS[1] - g[2]]),
+            &turn_z(sway),
+        );
+        let frame = mul(&world, &local);
+        self.bike(f, &frame, paint, cranked, false, false)?;
+        let you = agent(c, usize::from(c.you));
+        let front = turned(&world, [0.0, 0.0, 1.0]);
+        for (k, side) in [(0usize, -1.0f32), (1, 1.0)] {
+            // The thumb inwards along the grip, the palm down and ahead.
+            let (wrist, how) = closed(
+                [side * g[0], g[1], g[2]],
+                [-side, 0.0, 0.0],
+                [0.0, -0.86, 0.5],
+                side > 0.0,
+            );
+            let Some((to_knuckles, palm)) = how else {
+                continue;
+            };
+            let shoulder = at(&world, [side * 0.2, -0.3, -0.04]);
+            let pole = turned(&world, [side * 0.8, -1.0, -0.2]);
+            let wrist = at(&frame, wrist);
+            let (upper, fore) = rig::arm(shoulder, wrist, pole, front);
+            let hand = crate::math::limb(
+                wrist,
+                unit(turned(&frame, to_knuckles), [0.0, -1.0, 0.0]),
+                turned(&frame, palm),
+            );
+            let hand = if k == 1 {
+                mul(&hand, &sized([-1.0, 1.0, 1.0]))
+            } else {
+                hand
+            };
+            let parts = [
+                (part::UPPER_ARM, rig::sided(upper, side)),
+                (part::FOREARM, rig::sided(fore, side)),
+                (part::HAND_ON_FORE, hand),
+            ];
+            self.body(f, you, &Mesh::IDENTITY, &parts, false, false, false)?;
+        }
+        Ok(())
+    }
+}
+
+/// Where the middle of a bike's grips is drawn in the first person: how
+/// far under the eye and before it, in metres (`Three::ridden`).
+const RIDDEN_GRIPS: [f32; 2] = [-0.22, 0.5];
+
+/// How far a bike that stands on its own leans over, in radians.
+const PARKED_LEAN: f32 = 0.1;
 
 /// Which agent (`figures`) figure `i` of the world is: of its side, the
 /// one its place in the world's list says, so that it keeps its clothes
@@ -3350,6 +3506,7 @@ const BLADE_TILT: [f32; 3] = [0.95, -0.5, 0.3];
 fn hold(wid: u8) -> Hold {
     match wid {
         weapons::KNIFE => Hold::Blade,
+        weapons::BIKE => Hold::Bike,
         weapons::PISTOL | weapons::HEAVY_PISTOL | weapons::REVOLVER => Hold::Short,
         _ => Hold::Long,
     }
@@ -3423,6 +3580,8 @@ fn grips(wid: u8, make: u8) -> [Option<Grip>; 2] {
             };
             [None, Some(closed([0.0; 3], along, [-1.0, 0.0, 0.0], true))]
         }
+        // A bike's hands are on its grips (`Three::ridden`).
+        Hold::Bike => [None, None],
     }
 }
 
@@ -3628,6 +3787,8 @@ pub fn weapon_name(id: u8) -> &'static str {
         "Spränggranat"
     } else if id == weapons::STORM {
         "Ringen"
+    } else if id == weapons::BIKE {
+        "Cykel"
     } else {
         weapons::get(id).name
     }

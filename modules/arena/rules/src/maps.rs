@@ -167,6 +167,12 @@ pub struct Map {
     /// What the page draws as a shape of its own over the solids it is
     /// made of (a tree, a car), in place of their boxes (Arena 18).
     pub props: &'static [Prop],
+    /// Where a bike stands when the game where the last one standing
+    /// wins begins (Arena 19): over `(x, y)` on what is under `z`, which
+    /// way it stands, 256 to the turn. Lying, a bike's `spare` is its
+    /// paint, and a figure that rides it has that in its hand
+    /// (`weapons::BIKE_HAND`).
+    pub bikes: &'static [(i32, i32, i32, u8)],
 }
 
 impl Map {
@@ -1345,6 +1351,7 @@ pub const MAPS: [Map; 11] = [
         wake: &[],
         loot: &[],
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Kvarteret",
@@ -1371,6 +1378,7 @@ pub const MAPS: [Map; 11] = [
         wake: &[],
         loot: &[],
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Ruinen",
@@ -1397,6 +1405,7 @@ pub const MAPS: [Map; 11] = [
         wake: &[],
         loot: &[],
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Bangården",
@@ -1423,6 +1432,7 @@ pub const MAPS: [Map; 11] = [
         wake: &[],
         loot: &[],
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Lagret",
@@ -1449,6 +1459,7 @@ pub const MAPS: [Map; 11] = [
         wake: &[],
         loot: &[],
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Borgen",
@@ -1475,6 +1486,7 @@ pub const MAPS: [Map; 11] = [
         wake: &[],
         loot: &[],
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Byn",
@@ -1495,6 +1507,7 @@ pub const MAPS: [Map; 11] = [
         wake: &crate::byn::BYN_WAKE,
         loot: crate::byn::BYN.loot(),
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Bruket",
@@ -1515,6 +1528,7 @@ pub const MAPS: [Map; 11] = [
         wake: &crate::bruket::BRUKET_WAKE,
         loot: crate::bruket::BRUKET.loot(),
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Kanalen",
@@ -1541,6 +1555,7 @@ pub const MAPS: [Map; 11] = [
         wake: &[],
         loot: &[],
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Varvet",
@@ -1567,6 +1582,7 @@ pub const MAPS: [Map; 11] = [
         wake: &[],
         loot: &[],
         props: &[],
+        bikes: &[],
     },
     Map {
         name: "Staden",
@@ -1587,6 +1603,7 @@ pub const MAPS: [Map; 11] = [
         wake: &crate::staden::STADEN_WAKE,
         loot: crate::staden::STADEN.loot(),
         props: crate::staden::STADEN.props(),
+        bikes: &crate::staden::STADEN_BIKES,
     },
 ];
 
