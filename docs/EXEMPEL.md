@@ -812,6 +812,29 @@ går och lutar sig in, och däcken tjuter som en bils som sladdar, på gräs och
 glidning. Cykeln hörs också när den rullar: navets snabba tickande och däckens sus, en gång varje
 halvt varv av vevarna.
 
+**Det som går sönder, och barrikaderna** (Arena 22). Kanalen och Varvet har dörrar av bräder
+(DOOR), tunna väggar av gips på reglar (PANEL) och platser för barrikader (BARRICADE): tre nya sorter
+av solid, och de enda som går sönder. Kanalen har en port där varje kulvert mynnar i sin gård, en
+gipsvägg tvärs över en gränd i stan och tre platser för barrikader på var sida: vid stadsänden av
+varje bro och av slussporten. Varvet har en dörr i båthallens tredje dörröppning och platser i de
+två andra och i tunneln in till dockan. En dörr tål 220 i skada, en gipsvägg 320 och en barrikad 260.
+Ett skott tar sin skada av det det går igenom och av det det fastnar i, kniven tre gånger så mycket,
+en spränggranat 400 inom två meter och mindre ut till sju, och napalm bränner trä: en dörr eller
+barrikad i elden är borta på fem sekunder. Rummet håller vad som är borta som en bit för varje,
+och marken, skotten och sidans förutsägelse hoppar över det. När något går sönder eller byggs
+börjar alla figurer om från där de står. Det som går sönder ritas för sig, mörkare ju mer det har
+tagit, och det hörs när trä knäcks och gips rasar.
+
+En barrikad byggs med E nedhållen vid en plats för en: inom en och en halv meter, på sin egen halva
+och från köptiden till 20 sekunder in i rundan; i zonspelet bara av försvararna, och inte alls där
+var och en är för sig. Efter tre sekunder står den, om ingen står där den ska stå, och det hörs
+hammarslag. Släpper man, skjuter eller går för långt bort blir den inte byggd. Under tiden visar
+sidan en mätare, och vid en plats texten "E – håll för att barrikadera". Svaret säger vad spelaren
+bygger och kan bygga, och vad som är borta och hur slitet varje är (trådens version 19). Bottarnas
+vägar går där barrikader kan stå, och en bott som har en byggd barrikad i vägen skjuter ner den.
+Dörrar och gipsväggar står i deras vägar. Medan ingen barrikad är byggd använder marken ett index
+utan barrikaderna, så ett rums anrop kostar lika mycket som förut.
+
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
 tunga pistolen), tunga (hagelgeväret, k-pisten, den lätta kulsprutan med hundra skott i
 magasinet och granatkastaren), gevär (jaktgeväret med kikare, karbinen, automatkarbinen och

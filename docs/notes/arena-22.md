@@ -1,8 +1,8 @@
-# Arena 22: plan för väggar och dörrar som går sönder, och barrikader
+# Arena 22: väggar och dörrar som går sönder, och barrikader
 
 Ägarens punkt 5 (14 december): "Förstörbara väggar/dörrar (trä/gips)" och "Barrikader och
-förstärkningar: håll-tangent och förloppsmätare för försvararna vid rundstart". Det här är planen,
-skriven innan arbetet börjar, så att den håller också om arbetet tar flera vändor.
+förstärkningar: håll-tangent och förloppsmätare för försvararna vid rundstart". Planen nedan
+skrevs innan arbetet började; under den står vad som blev av den.
 
 ## Reglerna
 
@@ -56,3 +56,19 @@ skriven innan arbetet börjar, så att den håller också om arbetet tar flera v
 4. Banorna: platserna. Bilder som delresultat.
 5. Bottarna, ljuden och flisorna.
 6. Konformansfall, granskning och PR.
+
+## Vad som blev
+
+- Allt i planen utom tre saker. Staden har inget som går sönder än, och försvararnas bottar
+  bygger inga barrikader. Flisor och damm när något går sönder hörs men syns inte.
+- Explosionen tar allt inom två sjundedelar av granatens räckvidd, alltså 2 m, och mindre ut
+  till hela räckvidden, 7 m.
+- Den som bygger får göra det från köptiden till 20 sekunder in i rundan. I båda spelen med lag
+  sker det på den egna halvan. I zonspelet får bara försvararna bygga.
+- Marken frågar varje solid om den är borta, och det kostade ett rums anrop hälften till, eftersom
+  en barrikad som inte är byggd räknas som borta. Varje bana med barrikader har därför ett index
+  utan dem (`index_of!(…, without BARRICADE)`), som marken använder så länge ingen är byggd. Nu
+  kostar det dyraste anropet i `the_longest_a_page_can_stay_away_…` 49,4 miljoner, mot 48,4 förut
+  och gränsen 50.
+- Fall: `barrikad`, `port` och `bygger`. Bottarnas vägar går runt dörrar och gipsväggar, så sju
+  fall med bottar fick nya bilder.
