@@ -775,6 +775,10 @@ pub struct Figure {
     pub next_shot: i64,
     /// A reload ends then.
     pub reload_end: i64,
+    /// The barricade it is building, by its number, or [`NO_BUILD`]; and
+    /// when it began (Arena 22).
+    pub build: u8,
+    pub build_t0: i64,
     /// Shots in the burst it fires, and when the last of them was fired.
     pub burst: u8,
     pub last_shot: i64,
@@ -857,6 +861,8 @@ impl Figure {
         ready: 0,
         next_shot: 0,
         reload_end: NEVER,
+        build: NO_BUILD,
+        build_t0: NEVER,
         burst: 0,
         last_shot: i64::MIN / 2,
         shots: 0,
@@ -1028,12 +1034,25 @@ pub mod hap {
     /// What can break broke (Arena 22): number `a` of the map's
     /// (`Map::break_ids`), of look `c`, whose middle is `at`.
     pub const BROKE: u8 = 13;
+    /// Barricade number `a` was built by `b`, of look `c`, its middle at
+    /// `at` (Arena 22).
+    pub const BUILT: u8 = 14;
 }
 
 /// What a grenade bursting takes of what breaks near it, and a fire of
 /// napalm each beat of the wood in it (Arena 22).
 pub const WALL_BURST: u16 = 400;
 pub const WALL_FIRE: u16 = 12;
+
+/// A barricade (Arena 22): how long the key is held to build one, how
+/// near its box a figure's middle is to build it, how long into a round
+/// one may be begun, and how long a building waits for somebody to step
+/// out of where it is to stand. What a figure builds is nothing.
+pub const BUILD_MS: i64 = 3_000;
+pub const BUILD_REACH: i32 = 3 * M / 2;
+pub const BUILD_WINDOW: i64 = 20_000;
+pub const BUILD_WAIT: i64 = 250;
+pub const NO_BUILD: u8 = u8::MAX;
 
 /// How far a point is from the nearest of a solid's box, in units.
 fn box_apart(o: (i64, i64, i64), s: &Solid) -> i64 {
@@ -1205,6 +1224,13 @@ pub enum Input {
     Restart {
         seq: u16,
     },
+    /// From `t`, build the barricade nearest the figure, as the player
+    /// holds the key; or stop (Arena 22).
+    Build {
+        seq: u16,
+        t: i64,
+        on: bool,
+    },
 }
 
 /// The hardest pull: a grenade thrown as far as an arm throws it, the
@@ -1225,7 +1251,8 @@ impl Input {
             | Input::Take { seq, .. }
             | Input::Drop { seq }
             | Input::Pick { seq, .. }
-            | Input::Restart { seq } => Some(seq),
+            | Input::Restart { seq }
+            | Input::Build { seq, .. } => Some(seq),
         }
     }
 }
@@ -1771,6 +1798,12 @@ impl State {
         }
     }
 
+    /// [`State::rewalk`], for the tests.
+    #[cfg(test)]
+    pub(crate) fn rewalk_for_tests(&mut self, i: usize) {
+        self.rewalk(i);
+    }
+
     /// Start figure `i` afresh from where it is now, with what it wants;
     /// nothing it was asked before now may change it after.
     fn rewalk(&mut self, i: usize) {
@@ -2098,6 +2131,7 @@ impl State {
             f.nade_round = 0;
             f.kills_round = 0;
             f.zone_round = 0;
+            f.build = NO_BUILD;
             // A knife of another make is the figure's from when it is
             // bought: it is kept from round to round and match to match
             // (the owner: the knives went after a round).
@@ -2559,6 +2593,14 @@ impl State {
             }
         }
 
+        // Barricades built (Arena 22).
+        for i in 0..SLOTS {
+            let f = &self.fig[i];
+            if f.present && f.build != NO_BUILD && f.build_t0 + BUILD_MS <= now {
+                self.built(i);
+            }
+        }
+
         // Reloads.
         for f in self.fig.iter_mut() {
             if f.reload_end == now {
@@ -2731,6 +2773,9 @@ impl State {
             }
             if f.reload_end != NEVER {
                 next = next.min(soonest(f.reload_end));
+            }
+            if f.build != NO_BUILD {
+                next = next.min(soonest(f.build_t0 + BUILD_MS));
             }
             if f.alive {
                 let m = f.motion.next_change(t);
@@ -3472,6 +3517,9 @@ impl State {
         if !self.may_fight() || !f.alive || f.riding() {
             return;
         }
+        // A pull of the trigger ends a building (Arena 22).
+        self.fig[i].build = NO_BUILD;
+        let f = &self.fig[i];
         // A pull of the trigger ends a sprint (granskning 0092, fynd 1).
         if f.motion.sprints_at(now) {
             self.fig[i].motion = self.fig[i].motion.stopped(now);
@@ -3915,7 +3963,121 @@ impl State {
                     self.start_match(self.alone());
                 }
             }
+            Input::Build { t, on, .. } => self.build_at(i, t, on),
         }
+    }
+
+    /// The barricade figure `i` may build, by its number and its place in
+    /// the map's list: the nearest not built within [`BUILD_REACH`] of its
+    /// middle, on its own team's half, while barricades may be built
+    /// ([`State::may_build`]). None where everyone is on their own.
+    pub fn buildable(&self, i: usize) -> Option<(usize, usize)> {
+        let f = &self.fig[i];
+        if !self.may_build() || !f.alive || f.riding() {
+            return None;
+        }
+        let b = f.body(self.t);
+        let mid = (
+            i64::from(b.p.0),
+            i64::from(b.p.1),
+            i64::from(b.z) + i64::from(M),
+        );
+        let map = self.the_map();
+        let half = self.side(f.team);
+        map.break_ids()
+            .filter(|&(n, k)| {
+                let s = &map.solids[k];
+                // The first side's half is where x is less than nothing.
+                let ours = u8::from(s.x0 + s.x1 > 0) == half;
+                s.look == maps::look::BARRICADE && self.gone & 1 << n != 0 && ours
+            })
+            .map(|(n, k)| (box_apart(mid, &map.solids[k]), n, k))
+            .filter(|&(far, _, _)| far <= i64::from(BUILD_REACH))
+            .min()
+            .map(|(_, n, k)| (n, k))
+    }
+
+    /// Whether barricades may be built now: in a game of teams, from the
+    /// freeze before a round until [`BUILD_WINDOW`] into it (Arena 22).
+    pub fn may_build(&self) -> bool {
+        !self.alone()
+            && match self.phase {
+                Phase::Freeze => true,
+                Phase::Play => self.t < self.round_t0 + FREEZE + BUILD_WINDOW,
+                _ => false,
+            }
+    }
+
+    /// Figure `i`'s player holds the key that builds from `t`, or lets it
+    /// go: it begins on the barricade it may build, and is done
+    /// [`BUILD_MS`] later if it is still within reach and holds on.
+    fn build_at(&mut self, i: usize, t: i64, on: bool) {
+        if !on {
+            self.fig[i].build = NO_BUILD;
+            return;
+        }
+        if self.fig[i].build != NO_BUILD {
+            return;
+        }
+        let Some((n, _)) = self.buildable(i) else {
+            return;
+        };
+        let now = self.t;
+        let f = &mut self.fig[i];
+        f.build = n as u8;
+        f.build_t0 = t.clamp(now - LAG, now);
+    }
+
+    /// Figure `i`'s building is done, if it may be: the barricade stands
+    /// when it is still not built, the figure still within reach, and
+    /// nobody where it is to stand; with somebody there it waits
+    /// [`BUILD_WAIT`] and tries again.
+    fn built(&mut self, i: usize) {
+        let n = usize::from(self.fig[i].build);
+        let Some((b, k)) = self.buildable(i).filter(|&(b, _)| b == n).or_else(|| {
+            // (Past the time barricades may be begun, one begun in it is
+            // finished.)
+            let map = self.the_map();
+            let f = &self.fig[i];
+            let k = map.break_ids().find(|&(b, _)| b == n)?.1;
+            let body = f.body(self.t);
+            let mid = (
+                i64::from(body.p.0),
+                i64::from(body.p.1),
+                i64::from(body.z) + i64::from(M),
+            );
+            (f.alive
+                && self.gone & 1 << n != 0
+                && box_apart(mid, &map.solids[k]) <= i64::from(BUILD_REACH))
+            .then_some((n, k))
+        }) else {
+            self.fig[i].build = NO_BUILD;
+            return;
+        };
+        let now = self.t;
+        let s = self.the_map().solids[k];
+        let in_way = self.fig.iter().any(|g| {
+            if !g.present || !g.alive {
+                return false;
+            }
+            let p = g.body(now);
+            p.p.0 > s.x0 - geo::FIGURE
+                && p.p.0 < s.x1 + geo::FIGURE
+                && p.p.1 > s.y0 - geo::FIGURE
+                && p.p.1 < s.y1 + geo::FIGURE
+                && p.z < s.z1
+                && p.z + p.height() > s.z0
+        });
+        if in_way {
+            self.fig[i].build_t0 += BUILD_WAIT;
+            return;
+        }
+        self.fig[i].build = NO_BUILD;
+        self.gone &= !(1 << b);
+        self.wear[b] = 0;
+        let mid = ((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2);
+        self.happened(hap::BUILT, b as u8, i as u8, s.look, mid);
+        self.ground_changed();
     }
 
     /// The weapons in the game, for the page.

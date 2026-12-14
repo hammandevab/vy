@@ -1528,12 +1528,32 @@ impl Page {
             } else {
                 c.bike_near(now).map(|_| "cykla")
             };
-            if let Some(what) = bike {
+            // At a place for a barricade, the key that builds it; while it
+            // is built, how far (Arena 22).
+            let what = bike.or_else(|| {
+                (near.is_none() && c.may_build()).then_some("håll för att barrikadera")
+            });
+            if let Some(what) = what {
                 let text = format!("{} – {what}", self.menu.keys.first(act::USE));
                 let size = text_measure(self.s.read, 0.0, &text)?;
                 let r = Rect::new((ww - size.w) / 2.0 - 14.0, wh * 0.62, size.w + 28.0, 32.0);
                 f.rect(r, 8.0, PANEL)?;
                 f.text(r.x + 14.0, r.y + 7.0, 0.0, self.s.read, &text)?;
+            }
+            if let Some(done) = c.built_share(c.room_now(now)) {
+                let text = "Barrikaderar";
+                let size = text_measure(self.s.read, 0.0, text)?;
+                let (bw, bh) = (240.0, 10.0);
+                let r = Rect::new((ww - bw) / 2.0 - 14.0, wh * 0.62, bw + 28.0, 52.0);
+                f.rect(r, 8.0, PANEL)?;
+                f.text((ww - size.w) / 2.0, r.y + 6.0, 0.0, self.s.read, text)?;
+                let bar = Rect::new((ww - bw) / 2.0, r.y + 34.0, bw, bh);
+                f.rect(bar, 5.0, Color::rgba(0x20, 0x24, 0x2C, 0xF0))?;
+                f.rect(
+                    Rect::new(bar.x, bar.y, bw * done, bh),
+                    5.0,
+                    Color::rgba(0xE8, 0xB0, 0x48, 0xFF),
+                )?;
             }
             // What the player carries, over the weapon: each weapon a
             // picture with its key, the one in hand lit; the grenades in
@@ -2799,7 +2819,11 @@ impl Page {
             act::DROP if self.client.riding() => self.client.get_off(now),
             act::DROP => self.client.drop_held(now),
             act::USE => {
-                self.client.pick_up(now);
+                // With nothing to take up or ride, at a place for a
+                // barricade: held, the key builds it (Arena 22).
+                if !self.client.pick_up(now) {
+                    self.client.build(now, true);
+                }
             }
             act::SHOP => {
                 let open = !self.shop && self.client.alive();
@@ -2820,6 +2844,10 @@ impl Page {
     fn released(&mut self, a: usize) {
         if a == act::FIRE && !self.menu.keys.down(act::FIRE) {
             self.client.trigger(false);
+        }
+        if a == act::USE && !self.menu.keys.down(act::USE) {
+            let now = self.last_frame;
+            self.client.build(now, false);
         }
     }
 

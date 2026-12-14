@@ -409,6 +409,32 @@ pub fn think(s: &mut State, i: usize) {
         f.trigger = false;
         f.mind.foe = NOBODY;
     }
+    // A barricade built across its way: it stands and shoots it down,
+    // its best weapon in hand (Arena 22).
+    if let Some(mid) = barricade_ahead(s, i, &body) {
+        let want = best(&s.fig[i]);
+        if s.fig[i].hand != want {
+            s.take(i, want);
+        }
+        let f = s.fig[i];
+        let slot = usize::from(f.hand.min(1));
+        if f.hand < 2 && f.mag[slot] == 0 && f.reload_end == i64::MAX {
+            s.reload(i);
+        }
+        let (dx, dy) = (mid.0 - eye.0, mid.1 - eye.1);
+        let flat = isqrt(dx * dx + dy * dy);
+        let f = &mut s.fig[i];
+        f.yaw = trig::yaw_of(dx, dy);
+        f.pitch = trig::pitch_of(flat, mid.2 - eye.2);
+        f.trigger = true;
+        f.mind.burst = 3;
+        if f.moving {
+            let dir = f.dir;
+            s.moved(i, now, (dir, false, false, false), false, false);
+        }
+        s.fig[i].mind.think_at = now + 150;
+        return;
+    }
     if s.fig[i].scoped {
         s.scope(i, false);
     }
@@ -1062,4 +1088,31 @@ pub fn hurt(s: &mut State, i: usize, by: usize) {
         i64::from(q.1) - i64::from(p.1),
     );
     f.mind.think_at = f.mind.think_at.min(now + 120);
+}
+
+/// The middle of a barricade built across the way figure `i` goes, near
+/// before it, if there is one (Arena 22): the bots' ways go where
+/// barricades may stand, as none stands when a round begins.
+fn barricade_ahead(s: &State, i: usize, body: &Body) -> Option<V> {
+    let f = &s.fig[i];
+    let map = s.the_map();
+    let ahead = crate::step_of(f.dir, 16 * M / 10);
+    let at = (body.p.0 + ahead.0, body.p.1 + ahead.1);
+    map.break_ids()
+        .filter(|&(b, k)| {
+            map.solids[k].look == crate::maps::look::BARRICADE && s.gone & 1 << b == 0
+        })
+        .map(|(_, k)| map.solids[k])
+        .find(|w| {
+            let near =
+                |q: P, r: i32| q.0 > w.x0 - r && q.0 < w.x1 + r && q.1 > w.y0 - r && q.1 < w.y1 + r;
+            body.z < w.z1 && body.z + body.height() > w.z0 && (near(at, M) || near(body.p, M / 2))
+        })
+        .map(|w| {
+            (
+                i64::from((w.x0 + w.x1) / 2),
+                i64::from((w.y0 + w.y1) / 2),
+                i64::from((w.z0 + w.z1) / 2),
+            )
+        })
 }
