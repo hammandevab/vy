@@ -106,9 +106,13 @@ version är under arbete finns provbyggen att hämta som artefakter i Actions, m
 att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
 `vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och några sidor med var sin `.cmd` som
 öppnar sidan och säger om grafikkortet ritade den); annars heter de `vy-macos-app` och
-`vy-windows-prov`. Båda byggs för hand eller när paketeringen ändras,
-inte vid varje push, och artefakterna finns kvar i 14 dagar: de syns för den som är inloggad på
-GitHub, eftersom repot är publikt.
+`vy-windows-prov`. Det för macOS byggs för hand eller när paketeringen ändras, det för Windows
+vid varje ändring på main, och artefakterna finns kvar i 14 dagar: de syns för den som är inloggad
+på GitHub, eftersom repot är publikt. Windowsbygget från main läggs dessutom ut för vem som helst
+som förhandsversionen `provbygge` på release-sidan (`Vy-Windows-provbygge.zip`, jobbet `publicera`
+i `windows-prov.yml`, ägarens ja den 14 december 2026), så att vänner kan spela Arena från servern
+utan att logga in. Den görs om vid varje bygge, är märkt som förhandsversion och aldrig som den
+senaste, och rör varken `release.yml` eller taggarna `v*`.
 
 1. Sätt `version` under `[workspace.package]` i `Cargo.toml` till den nya versionen och kör grindarna
    (låsfilerna följer med: `Cargo.lock` och `modules/*/Cargo.lock`, som `build_modules.sh` läser

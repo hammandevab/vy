@@ -1187,11 +1187,16 @@ impl Fetcher {
                     .map_err(|e| Restriction::KeyFileUnavailable(e.to_string()))?;
                 let agreed = match self.confirmed_in_dns(address, published.clone()) {
                     Ok(agreed) => agreed,
-                    // No record at all: the origin's owner has said
-                    // nothing in DNS (SPEC-7.4.7). Nothing is pinned.
-                    // When that is not all that keeps the page from trust,
-                    // the graver reason is the one shown.
-                    Err(why @ Restriction::DnsNoRecord { .. }) => {
+                    // No record at all, or a lookup that failed: nothing
+                    // the origin's owner said in DNS is known (SPEC-7.4.7).
+                    // (A lookup that fails is no worse than one that says
+                    // nothing: whoever can make it fail can as well make
+                    // it answer that there is no record.) Nothing is
+                    // pinned. When that is not all that keeps the page
+                    // from trust, the graver reason is the one shown.
+                    Err(
+                        why @ (Restriction::DnsNoRecord { .. } | Restriction::DnsFailed { .. }),
+                    ) => {
                         return Err(
                             match self.unconfirmed(address, reach, manifest, published, requests) {
                                 Ok(unconfirmed) => Untrusted {

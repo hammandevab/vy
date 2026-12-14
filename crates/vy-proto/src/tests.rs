@@ -2036,12 +2036,14 @@ fn spec_7_4_7_an_unconfirmed_page_may_be_asked_who_the_user_is() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// SPEC-7.4.7: only a missing record lets a page ask. A record that names
-/// another key (the owner has said which key is right), a lookup that
-/// fails, a key the origin does not serve, a signature that does not
-/// verify, a key log that does not list the key, and an origin that has
-/// a pinned key (SPEC-7.4.4) leave the page restricted with nothing to
-/// ask, as before.
+/// SPEC-7.4.7: only a missing record, or a lookup that fails, lets a page
+/// ask. A record that names another key (the owner has said which key is
+/// right), a record that does not read, a key the origin does not serve, a
+/// signature that does not verify, a key log that does not list the key,
+/// and an origin that has a pinned key (SPEC-7.4.4) leave the page
+/// restricted with nothing to ask, as before. (A lookup that failed was
+/// among them until 14 December 2026: on a computer whose resolver fails
+/// the lookup of a Railway host, Arena could not be played.)
 #[test]
 fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
     let publisher = key(0);
@@ -2132,22 +2134,36 @@ fn spec_7_4_7_nothing_else_lets_a_restricted_page_ask() {
     );
     assert_eq!(page.grants()[0], ("net", Grant::Ask));
 
-    // A lookup that fails.
-    let dns = FakeResolver::default();
-    dns.set(&name, Err(DnsError::Timeout));
-    let (page, _s) = fresh(
-        "unconfirmed-failed",
-        &site_with(
-            asking_package(&publisher, &own),
-            std::slice::from_ref(&publisher),
-        ),
-        &dns,
-    );
-    assert!(matches!(
-        page.restriction(),
-        Some(Restriction::DnsFailed { .. })
-    ));
-    assert!(only_net(&page));
+    // A lookup that fails is no worse than one that says nothing (since
+    // 14 December 2026): whoever can make it fail can as well make it
+    // answer that there is no record. Whatever the failure, the page is
+    // restricted for it, and the question is there.
+    for error in [
+        DnsError::Timeout,
+        DnsError::ServerFailure(2),
+        DnsError::NoResolver,
+        DnsError::Io("DnsQuery_UTF8 failed with 123".into()),
+    ] {
+        let dns = FakeResolver::default();
+        dns.set(&name, Err(error.clone()));
+        let (page, _s) = fresh(
+            "unconfirmed-failed",
+            &site_with(
+                asking_package(&publisher, &own),
+                std::slice::from_ref(&publisher),
+            ),
+            &dns,
+        );
+        assert_eq!(
+            page.restriction(),
+            Some(&Restriction::DnsFailed {
+                name: name.clone(),
+                error: error.clone()
+            })
+        );
+        assert!(page.unconfirmed_key().is_some(), "{error}");
+        assert_eq!(page.grants()[0], ("net", Grant::Ask), "{error}");
+    }
 
     // A key the origin does not serve.
     let dns = FakeResolver::default();
