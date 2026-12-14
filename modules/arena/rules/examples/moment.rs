@@ -40,6 +40,10 @@
 //! On Staden (`map:2`), with `ride` the player rides the bike that
 //! stood nearest it, and with `riders` each of a crowd (`crowd`) rides
 //! one, where it stands (Arena 19).
+//! With `sprint` the player sprints the way it faces for the 400 ms up
+//! to the moment, which comes that much later; with `slide` it sprints
+//! for 200 ms and then slides, 200 ms into the slide at the moment; with
+//! `breath:<n>` its breath is that much when it begins (Arena 20).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -237,6 +241,35 @@ fn main() {
             }
         }
         room.advance(room.t + 300);
+    }
+    // A sprint, or a sprint that becomes a slide, the way the player
+    // faces, ending at the moment.
+    if has("sprint") || has("slide") {
+        if let Some(n) = args.iter().skip(2).find_map(|a| a.strip_prefix("breath:")) {
+            let n: i16 = n.parse().unwrap_or(arena_rules::motion::STAMINA as i16);
+            room.fig[slot].motion.stamina = n;
+            room.fig[slot].motion.since = room.t;
+        }
+        let dir = (room.fig[slot].yaw >> 8) as u8;
+        let go = |seq: u16, t: i64, duck: bool| Input::Move {
+            seq,
+            t,
+            dir,
+            moving: true,
+            walking: false,
+            duck,
+            jump: false,
+            sprint: true,
+        };
+        let t = room.t;
+        room.input(slot, go(210, t, false));
+        if has("slide") {
+            room.advance(t + 200);
+            room.input(slot, go(211, t + 200, true));
+            room.advance(t + 400);
+        } else {
+            room.advance(t + 400);
+        }
     }
     if has("scope") {
         room.input(slot, Input::Scope { seq: 200, on: true });

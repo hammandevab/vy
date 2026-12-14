@@ -42,6 +42,9 @@ pub mod act {
     pub const DROP: usize = 21;
     /// The napalm grenade (Arena 14); last, as the two before it.
     pub const NAPALM: usize = 22;
+    /// Sprint (Arena 20): a press while going forward; two quick
+    /// presses of forward do the same.
+    pub const SPRINT: usize = 23;
 
     /// The act that takes grenade `kind` (`nade`): the three of the first
     /// rounds in order, and the napalm, which came last (Arena 14).
@@ -51,7 +54,7 @@ pub mod act {
             k => HE + usize::from(k),
         }
     }
-    pub const ACTS: usize = 23;
+    pub const ACTS: usize = 24;
 }
 
 /// What the menu calls each act.
@@ -79,6 +82,7 @@ pub const NAMES: [&str; act::ACTS] = [
     "Granska vapnet",
     "Släpp vapnet",
     "Napalm",
+    "Spurta",
 ];
 
 /// What each act is called where there is little room: on the tab of
@@ -107,6 +111,7 @@ pub const SHORT: [&str; act::ACTS] = [
     "Granska",
     "Släpp",
     "Napalm",
+    "Spurta",
 ];
 
 /// The mouse's buttons are set as this and their number: 1 the left, 2
@@ -144,6 +149,7 @@ const FIRST: [[i32; 2]; act::ACTS] = [
     [0x09, NONE],      // F
     [0x0A, NONE],      // G
     [0x24, NONE],      // 7
+    [0x19, NONE],      // V
 ];
 
 /// Acts there were before the last two came, and the key that fired as

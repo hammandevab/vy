@@ -778,13 +778,30 @@ vapnet och hjulet bläddrar genom det spelaren bär (hjulet upp och ner kan ocks
 som "Hjul upp" och "Hjul ner") (det står i bild nere till höger, med en tangent för varje sak). B
 öppnar butiken, F granskar vapnet i handen (vrider det så att båda sidorna syns, eller leker med
 kniven, varje kniv på sina sätt), G släpper det, E tar upp ett vapen på marken i utbyte mot det man
-har eller tar över en bot, och Tab visar ställningen. Tangenter som sparats före F och G fanns läses
+har eller tar över en bot, Tab visar ställningen och V spurtar. Tangenter som sparats före F och G fanns läses
 som de var satta; F, som då var en andra knapp för att skjuta, granskar nu. Plus och minus ändrar
 musens känslighet som reglaget i menyn gör; med siktet uppe vrider samma handrörelse knappt en
 tredjedel så mycket. Piltangenterna vrider blicken, de som inte är inställda till något annat: från
 början går upp- och nedpilen framåt och bakåt, och vänster- och högerpilen vrider. Att Ctrl kan
 ducka kom med ABI 1.3: medan musen är låst är en tangent med Ctrl sidans och inte klientens
 (SPEC-F.3.1), så Ctrl+W går framåt hukande och stänger inte fliken.
+
+**Spurt, glidning och klättring** (Arena 20). V, eller två snabba tryck på framåt, är en spurt: 35 %
+fortare än att springa med det man har i handen, så länge andningen räcker. Andningen räcker fem
+sekunder och syns som ett tunt streck under hälsan medan den inte är hel; den kommer tillbaka 1,2
+sekunder efter spurten, hel på tio sekunder, och en ny spurt börjar först när det finns en halv
+sekund. Spurten slutar när framåt släpps, när man smyger, fäller upp siktet, skjuter eller sätter
+sig på en cykel, och när andningen tar slut (då hörs spelaren andas tungt). Duckar man i en spurt på
+marken glider man: lågt och fort åt det håll man sprang, långsammare och långsammare, i 0,8
+sekunder och omkring fem meter med kniven, vad tangenterna än säger under tiden; ett hopp avbryter
+glidningen. Hoppar man mot en kant mellan en och 1,9 meter över fötterna, med plats ovanpå,
+klättrar man upp på den: hoppet börjar så mycket fortare som behövs för att fötterna ska nå upp.
+Allt det är reglernas (`rules/src/motion.rs`, `geo::Ground::leap_speed`), så rummet och sidan räknar
+det lika, och sidan visar det genast utan att vänta på rummet. Bottarna spurtar inte och klättrar
+inte. I spurten bärs vapnet lågt och snett över kroppen och studsar mer; den som glider sitter lågt
+med det ena benet framför sig. Glidningen hörs mot det man glider på, och händerna och fötterna mot
+kanten man klättrar upp på. På en cykel går tangenterna bara framåt och bakåt, bakåt i halv fart
+(granskning 0088, fynd 8).
 
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
 tunga pistolen), tunga (hagelgeväret, k-pisten, den lätta kulsprutan med hundra skott i
@@ -1113,15 +1130,16 @@ den snabbaste), hur många svar som kommer i sekunden och hur många bilder sida
 
 **Konformansfallen** har ingen server. Sju visar startmenyn (över banan, i ett mindre fönster innan
 banan är byggd, listan över rummen, flikarna Eget rum, Inställningar och Tangenter, och musiken som
-avkodas), ett vad sidan säger när den inte når sin server, och fyrtiotre visar ögonblick ur
+avkodas), ett vad sidan säger när den inte når sin server, och fyrtiofem visar ögonblick ur
 matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200 map:0)` skriver ut ett,
 och `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
 Fallen går in med Enter i startmenyn, och musen låses vid det trycket (headless ges låset direkt,
-SPEC-E.2.8). Tjugoåtta är på Kanalen: butiken med sidans egen pekare, laget mitt i språnget ut från
+SPEC-E.2.8). Trettio är på Kanalen: butiken med sidans egen pekare, laget mitt i språnget ut från
 gården, ställningen med Tab under låset (SPEC-E.2.6), norra bron, vapnen och knivarna i handen,
-blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm, och
-pausmenyn. Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Tretton
+blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm,
+pausmenyn, och spelaren som spurtar med vapnet lågt och andningen under hälsan och som glider
+(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Tretton
 visar Sist kvar på Staden: huvudgatan, torget på höjden, en gränd mellan två rader, tre andra tätt
 runt spelaren, spelaren som duckar och hoppar in genom ett fönster, tornets utsiktsplats (i
 1366 × 768, och i 1280 × 800 utan och med tre andra intill, den dyraste av alla fall, 92 %),

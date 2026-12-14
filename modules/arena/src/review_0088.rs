@@ -256,7 +256,7 @@ fn review_0088_ctrl_on_a_bike_is_said_once() {
             for _ in 0..3 {
                 now += 16;
                 // Standing still, Ctrl held.
-                c.keys(now, (0, 0), false, true, false);
+                c.keys(now, (0, 0), false, true, false, false);
             }
             now = r.trip(&mut c, now);
         }
@@ -325,6 +325,8 @@ fn stance(hold: Hold, stride: f32, pitch: f32) -> Stance {
         reloading: false,
         out: -1.0,
         t: 0.0,
+        sprint: 0.0,
+        slide: 0.0,
     }
 }
 

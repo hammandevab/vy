@@ -104,7 +104,13 @@ pub mod cue {
     /// the knife's [`SHOT`].
     pub const BLADE: usize = HIT + 19;
     pub const FLESH: usize = BLADE + super::ground::COUNT;
-    pub const COUNT: usize = FLESH + 1;
+    /// A slide along the ground, by what it is ([`super::ground`]); the
+    /// player's own breath running out; and the hands and feet on an
+    /// edge a jump climbs (Arena 20).
+    pub const SKID: usize = FLESH + 1;
+    pub const BREATH: usize = SKID + super::ground::COUNT;
+    pub const CLIMB: usize = BREATH + 1;
+    pub const COUNT: usize = CLIMB + 1;
 }
 
 /// What a foot comes down on, or a shot ends in.
@@ -245,6 +251,9 @@ pub fn reach(k: usize) -> (f32, f32) {
         BURN => (650.0, 10.0),
         BLADE..FLESH => (650.0, 6.0),
         FLESH => (700.0, 7.0),
+        SKID..BREATH => (650.0, 7.0),
+        BREATH => (500.0, 1.0),
+        CLIMB => (550.0, 6.0),
         _ => (700.0, 1.0),
     }
 }

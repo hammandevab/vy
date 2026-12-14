@@ -27,6 +27,7 @@ pub mod byn;
 pub mod drops;
 pub mod geo;
 pub mod maps;
+pub mod motion;
 pub mod nade;
 pub mod nav;
 pub mod shot;
@@ -76,6 +77,8 @@ mod tests18;
 mod tests19;
 #[cfg(test)]
 mod tests2;
+#[cfg(test)]
+mod tests20;
 #[cfg(test)]
 mod tests3;
 #[cfg(test)]
@@ -734,6 +737,10 @@ pub struct Figure {
     pub moving: bool,
     pub walking: bool,
     pub duck: bool,
+    /// Its player asks it to sprint (Arena 20), and how it runs: its
+    /// breath, and whether it sprints or slides.
+    pub sprint: bool,
+    pub motion: motion::Motion,
     /// Its latest courses, the newest at `hist_at`.
     pub hist: [Course; HIST],
     pub hist_at: u8,
@@ -826,6 +833,8 @@ impl Figure {
         moving: false,
         walking: false,
         duck: false,
+        sprint: false,
+        motion: motion::Motion::REST,
         hist: [Course::EMPTY; HIST],
         hist_at: 0,
         hist_len: 0,
@@ -1097,7 +1106,10 @@ pub mod item {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     /// From `t`, move in direction `dir` (256 to the turn, 0 along +y),
-    /// or stand; walk instead of run; duck; and jump at `t`.
+    /// or stand; walk instead of run; duck; and jump at `t`; and sprint
+    /// while the breath lasts ([`motion`], Arena 20): ducking in a sprint
+    /// on the ground is a slide, and a jump against an edge climbs it
+    /// ([`geo::Ground::leap_speed`]).
     Move {
         seq: u16,
         t: i64,
@@ -1106,6 +1118,7 @@ pub enum Input {
         walking: bool,
         duck: bool,
         jump: bool,
+        sprint: bool,
     },
     /// Face this way.
     Aim {
@@ -1576,15 +1589,55 @@ impl State {
         f.hist_len = (f.hist_len + 1).min(HIST as u8);
     }
 
-    /// What figure `i` wants of the ground: its player's direction at
-    /// its speed, or to stand while it may not move.
-    fn wanted(&self, i: usize) -> Want {
+    /// What figure `i` wants of the ground at `t`: its player's
+    /// direction at its speed, or to stand while it may not move; faster
+    /// in a sprint, and its own way in a slide ([`motion::Motion::want`]).
+    fn wanted_at(&self, i: usize, t: i64) -> Want {
         let f = &self.fig[i];
         if !f.present || !f.alive {
             return Want::NOTHING;
         }
         let moving = f.moving && self.may_walk();
-        want_of(f.weapon(), f.dir, moving, f.walking, f.scoped, f.duck)
+        let keys = want_of(f.weapon(), f.dir, moving, f.walking, f.scoped, f.duck);
+        if !self.may_walk() {
+            return keys;
+        }
+        f.motion.want(t, f.weapon(), keys)
+    }
+
+    /// Whether figure `i` may sprint: it runs, alive, in a round, with no
+    /// scope up and no bike.
+    fn may_sprint(&self, i: usize) -> bool {
+        let f = &self.fig[i];
+        f.alive && f.moving && !f.walking && !f.scoped && !f.riding() && self.may_walk()
+    }
+
+    /// Figure `i`'s breath at `t` after what its player asks for now
+    /// ([`motion::Motion::take`]), its body `b` then.
+    fn take_motion(&mut self, i: usize, t: i64, b: &Body) {
+        let may = self.may_sprint(i);
+        let f = &mut self.fig[i];
+        f.motion = f.motion.take(t, f.sprint, may, !b.air, f.duck, f.dir);
+    }
+
+    /// Figure `i` takes its course afresh at each moment from `from` up
+    /// to now at which its breath or slide changed what it wants: a move
+    /// that reaches back may begin a slide whose first part is already
+    /// over.
+    fn motion_since(&mut self, i: usize, from: i64) {
+        let now = self.t;
+        let mut t = from;
+        loop {
+            let next = self.fig[i].motion.next_change(t);
+            if next > now {
+                break;
+            }
+            let b = self.body_at(i, next);
+            self.take_motion(i, next, &b);
+            self.set_course(i, next, b);
+            self.fig[i].settled = next;
+            t = next;
+        }
     }
 
     /// Start figure `i` afresh from where it is now, with what it wants;
@@ -1642,7 +1695,7 @@ impl State {
     /// [`State::set_course`], but nobody else's changes.
     fn course_from(&mut self, i: usize, from: i64, mut b: Body) {
         let now = self.t;
-        let w = self.wanted(i);
+        let w = self.wanted_at(i, from);
         let blocks = self.blocks_for(i, from, &mut b, &w);
         let c = Course {
             t: from,
@@ -1820,6 +1873,11 @@ impl State {
         f.t = now;
         f.run = ((0, 0), 0);
         f.duck = false;
+        f.sprint = false;
+        f.motion = motion::Motion {
+            since: now,
+            ..motion::Motion::REST
+        };
         f.hist_len = 0;
         f.yaw = yaw;
         f.pitch = 0;
@@ -2342,6 +2400,17 @@ impl State {
             }
         }
 
+        // Breath that runs out, and slides that go on to their next part
+        // or end: what is wanted changes, and the course with it.
+        for i in 0..SLOTS {
+            let f = &self.fig[i];
+            if f.present && f.alive && f.motion.next_change(was) <= now {
+                let b = f.body(now);
+                self.take_motion(i, now, &b);
+                self.rewalk(i);
+            }
+        }
+
         // Courses taken afresh for the others about them.
         for i in 0..SLOTS {
             let f = &self.fig[i];
@@ -2526,6 +2595,12 @@ impl State {
             }
             if f.reload_end != NEVER {
                 next = next.min(soonest(f.reload_end));
+            }
+            if f.alive {
+                let m = f.motion.next_change(t);
+                if m != NEVER {
+                    next = next.min(soonest(m));
+                }
             }
             if f.bot && self.phase != Phase::Lobby {
                 next = next.min(soonest(f.mind.think_at));
@@ -2932,6 +3007,8 @@ impl State {
             g.trigger = false;
             g.reload_end = NEVER;
             g.scoped = false;
+            g.sprint = false;
+            g.motion = g.motion.stopped(self.t);
         }
         self.rewalk(j);
         // A figure put out by its own grenade is nobody's; one put out by
@@ -3019,6 +3096,10 @@ impl State {
         let on = on && f.alive && weapons::scoped(f.weapon()) && f.reload_end == NEVER;
         if f.scoped != on {
             f.scoped = on;
+            // Nobody sprints with the scope up.
+            if on {
+                f.motion = f.motion.stopped(self.t);
+            }
             self.rewalk(i);
         }
     }
@@ -3167,7 +3248,7 @@ impl State {
         t
     }
 
-    fn moved(&mut self, i: usize, at: i64, go: (u8, bool, bool, bool), jump: bool) {
+    fn moved(&mut self, i: usize, at: i64, go: (u8, bool, bool, bool), jump: bool, sprint: bool) {
         let now = self.t;
         let from = self.around(i, at.clamp(self.fig[i].settled.max(now - LAG), now));
         // A move that the figure's memory has no room for is not taken;
@@ -3179,11 +3260,27 @@ impl State {
         let may = self.may_walk();
         let f = &mut self.fig[i];
         (f.dir, f.moving, f.walking, f.duck) = go;
+        // Bots do not sprint (Arena 20).
+        f.sprint = sprint && !f.bot;
         f.settled = from;
+        self.take_motion(i, from, &b);
+        let f = &self.fig[i];
         if jump && f.alive && may {
-            b.jump();
+            // A jump ends a slide, and a player's jump against an edge
+            // climbs it; a bot jumps as ever.
+            if f.motion.sliding_at(from) {
+                self.fig[i].motion = self.fig[i].motion.stopped(from);
+            }
+            if self.fig[i].bot {
+                b.jump();
+            } else {
+                let w = self.wanted_at(i, from);
+                let d = w.d[usize::from(b.ducked)];
+                self.ground().leap(&mut b, d);
+            }
         }
         self.set_course(i, from, b);
+        self.motion_since(i, from);
     }
 
     /// A pull of the trigger at `at` by figure `i`'s player. Its stamp
@@ -3565,8 +3662,9 @@ impl State {
                 walking,
                 duck,
                 jump,
+                sprint,
                 ..
-            } => self.moved(i, t, (dir, moving, walking, duck), jump),
+            } => self.moved(i, t, (dir, moving, walking, duck), jump, sprint),
             Input::Aim { yaw, pitch } => {
                 let f = &mut self.fig[i];
                 f.yaw = yaw;
