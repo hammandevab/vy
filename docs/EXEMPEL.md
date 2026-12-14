@@ -835,15 +835,16 @@ sekunder står den. Står någon där den ska stå väntar bygget en sekund, och
 och hållas igen. Släpper man, tar ett steg, skjuter eller dör blir den inte byggd. Under tiden
 visar sidan en mätare, och vid en plats texten "E – håll för att barrikadera"; den som bygger hör
 hammarslag varje sekund, och när den står hörs de av alla i närheten. Barrikaden ritas som plankor
-kant i kant från marken till toppen, så inget syns igenom den som ett skott inte går igenom. Svaret
+kant i kant från marken till toppen, korslagda på båda sidor, så inget syns igenom den som ett skott
+inte går igenom. Innan rummet har svarat ritar sidan inga barrikader och alla dörrar. Svaret
 säger vad spelaren bygger och kan bygga, och vad som är borta och hur slitet varje är (trådens
 version 19). Bottarnas vägar går där barrikader kan stå. En bott som har det andra lagets byggda
 barrikad i vägen skjuter ner den, när ingen i det egna laget står nära skottlinjen; en bott som
 möter sitt eget lags barrikad väljer en annan väg. Dörrar och gipsväggar står i deras vägar. Medan
 ingen barrikad är byggd använder marken ett index utan barrikaderna, och varje ruta i indexen vet
 vilka av det som går sönder som ligger nära den, så marken prövar bara det som är borta där något
-borta ligger nära. Ett rum där en barrikad är byggd hela matchen kostar 1,5 % mer än ett där ingen
-är det (13 % före granskning 0095).
+borta ligger nära. Ett rum där en barrikad är byggd hela matchen kostar knappt 2 % mer än ett där
+ingen är det (13 % före granskning 0095).
 
 **Vapnen och butiken.** Butiken säljer i sex grupper: pistoler (pistolen, revolvern och den
 tunga pistolen), tunga (hagelgeväret, k-pisten, den lätta kulsprutan med hundra skott i

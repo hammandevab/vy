@@ -949,16 +949,27 @@ pub fn fine(solids: &'static [Solid], hx: i32, hy: i32) -> &'static Index {
     }
     let mut start = vec![0u16];
     let mut ids = vec![];
+    let mut masks = vec![];
     for l in lists {
+        let mask = l
+            .iter()
+            .fold(0u64, |m, &k| match break_number(solids, usize::from(k)) {
+                NOT_BREAK => m,
+                b => m | 1 << b,
+            });
+        masks.push(mask);
         ids.extend(l);
         start.push(ids.len() as u16);
     }
-    Box::leak(Box::new(Index::fine_of(
-        hx,
-        hy,
-        Box::leak(start.into_boxed_slice()),
-        Box::leak(ids.into_boxed_slice()),
-    )))
+    Box::leak(Box::new(
+        Index::fine_of(
+            hx,
+            hy,
+            Box::leak(start.into_boxed_slice()),
+            Box::leak(ids.into_boxed_slice()),
+        )
+        .with_masks(Box::leak(masks.into_boxed_slice())),
+    ))
 }
 
 /// Words of the bits a set of solids is kept in ([`Ground::set_along`]):

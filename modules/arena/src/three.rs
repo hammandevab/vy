@@ -155,23 +155,26 @@ fn break_parts(l: u8, lo: V3, hi: V3) -> Vec<(M34, u8, f32)> {
                     if k % 2 == 0 { 1.0 } else { 0.9 },
                 ));
             }
-            // Crossed, nearer one face: turned about the thin axis.
+            // Crossed on either face, out of the boards: turned about the
+            // thin axis.
             let slant = libm::atan2f(h * 0.8, w);
             let long = libm::sqrtf(w * w + h * h * 0.64);
-            for sign in [1.0f32, -1.0] {
-                let turn = if thin == 0 {
-                    turn_x(sign * slant)
-                } else {
-                    turn_z(sign * slant)
-                };
-                out.push((
-                    mul(
-                        &mul(&shift(at(0.0, h * 0.5, d * 0.35)), &turn),
-                        &sized(box_of(long, 0.18, d * 0.4)),
-                    ),
-                    look::BARRICADE,
-                    0.9,
-                ));
+            for face in [1.0f32, -1.0] {
+                for sign in [1.0f32, -1.0] {
+                    let turn = if thin == 0 {
+                        turn_x(sign * slant)
+                    } else {
+                        turn_z(sign * slant)
+                    };
+                    out.push((
+                        mul(
+                            &mul(&shift(at(0.0, h * 0.5, face * d * 0.35)), &turn),
+                            &sized(box_of(long, 0.18, d * 0.4)),
+                        ),
+                        look::BARRICADE,
+                        0.8,
+                    ));
+                }
             }
         }
         look::DOOR => {
@@ -1698,8 +1701,9 @@ impl Three {
         // What breaks, while it stands (Arena 22): each by itself, of
         // boxes of its look, darker the more it has taken.
         if let Some(id) = self.cube.id() {
+            let gone = c.gone();
             for (b, k) in map.break_ids() {
-                if c.world.gone & 1 << b != 0 {
+                if gone & 1 << b != 0 {
                     continue;
                 }
                 let s = map.solids[k];
