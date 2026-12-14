@@ -76,8 +76,11 @@ const LEAST_FORCE: i64 = 80;
 /// How long the knife's quick slash and its heavy blow are seen to
 /// swing.
 pub const SLASH_MS: i64 = 260;
-/// How long into a swing the knife is heard meeting what it reaches.
+/// How long into a swing the knife is heard meeting what it reaches; the
+/// heavy blow is drawn back first, and is out a quarter of a second in
+/// (`three::knife_swing`; granskning 0089, fynd 2).
 const BLADE_MEETS_MS: i64 = 90;
+const HEAVY_MEETS_MS: i64 = 250;
 pub const BLOW_MS: i64 = 520;
 /// How long a look over the weapon in hand takes.
 pub const INSPECT_MS: i64 = 2_600;
@@ -1319,6 +1322,34 @@ impl Client {
         }
     }
 
+    /// Whether another figure stands in the swing of a knife from `eye`
+    /// along `d` reaching `reach`, as the room finds whom a blow lands on
+    /// (`arena_rules::KNIFE_CONE`): its chest or head within the reach,
+    /// not more than about 32 degrees off, with nothing between.
+    fn someone_in_swing(&self, room: i64, eye: shot::V, d: (i32, i32, i32), reach: i32) -> bool {
+        let ground = self.ground();
+        (0..SLOTS).any(|j| {
+            let f = &self.world.fig[j];
+            if j == usize::from(self.you) || !f.present || !f.alive() {
+                return false;
+            }
+            let b = self.body(j, room);
+            [shot::chest_of(&b), shot::head_of(&b)]
+                .into_iter()
+                .any(|to| {
+                    let v = (to.0 - eye.0, to.1 - eye.1, to.2 - eye.2);
+                    let far = arena_rules::geo::isqrt(v.0 * v.0 + v.1 * v.1 + v.2 * v.2);
+                    if far == 0 || far > i64::from(reach) + shot::BODY_R {
+                        return false;
+                    }
+                    let along =
+                        (v.0 * i64::from(d.0) + v.1 * i64::from(d.1) + v.2 * i64::from(d.2)) * 1000
+                            / (far * i64::from(trig::ONE));
+                    along >= arena_rules::KNIFE_CONE && shot::clear(&ground, eye, to)
+                })
+        })
+    }
+
     /// What a shot or the knife that ended at `end` met, to the ear
     /// ([`crate::sound::ground`]): none when it ended in the air.
     fn met(&self, end: (i64, i64, i64)) -> Option<usize> {
@@ -2505,13 +2536,20 @@ impl Client {
             .at(eye, d);
         let to = [m(end.0), m(end.2), m(end.1)];
         let from = self.muzzle(room);
-        // The knife is heard meeting what it reaches, a moment into the
-        // swing: the swish alone when it meets nothing (Arena 19). Whom
-        // it meets the room says (`hap::SHOT`).
-        if wid == weapons::KNIFE {
+        // The knife is heard meeting what it reaches, as the blow gets
+        // there: the swish alone when it meets nothing (Arena 19). Whom
+        // it meets the room says (`hap::SHOT`): with someone in the swing
+        // the page does not guess the wall behind (granskning 0089, fynd
+        // 1).
+        if wid == weapons::KNIFE && !self.someone_in_swing(room, eye, d, w.reach) {
             if let Some(g) = self.met(end) {
                 let me = usize::from(self.you).min(SLOTS - 1);
-                self.plan(me, now + BLADE_MEETS_MS, crate::sound::cue::BLADE + g, 0.9);
+                let ms = if force > 0 {
+                    HEAVY_MEETS_MS
+                } else {
+                    BLADE_MEETS_MS
+                };
+                self.plan(me, now + ms, crate::sound::cue::BLADE + g, 0.9);
             }
         }
         // (A launcher's round flies, and is drawn as it does.)

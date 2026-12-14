@@ -59,14 +59,18 @@ hugg ska höras olika i luften, mot en vägg och mot en fiende.
   framför ögat och upp igen; kniven ligger fast i näven i båda. Den böjda kniven snurrar som förut
   runt fingret i ringen, och fjärilsknivens handtag går som förut högst 6 cm ut längs näven när
   bladet slås runt. `no_knife_leaves_the_hand_when_looked_over` prövar varje trick för varje kniv
-  i varje hundradel. Handleden böjer som mest 104 grader, som förut (granskning 0079).
+  i varje hundradel. Macheten granskas i tre trick, så att ingen kniv granskas som en annan
+  (fynd 3). Handleden böjer som mest 104 grader, som förut (granskning 0079).
 - **Ljuden.** Sex nya ljud, två tagningar var (`res/make_sounds.py`, `blade/...`,
   `sound::cue::BLADE` och `FLESH`): kniven mot sten och betong (ett knäpp och ett skrap), metall
   (en klang och klingan som ringer), trä (en knackning), gräs och sand (en dov duns), och mot en
-  kropp (en dov, blöt stöt och tyg som rivs, utan klingans ring). Spelarens eget hugg hörs mot det
-  det når inom räckhåll 90 ms in i svepet; att det träffade en kropp hörs när rummet säger det. Ett
-  annats hugg hörs där det slutade, mot det det slutade i. Ljuden som lämnas till klienten är 12,5
-  MB av de 16 MiB en sida får ha (förut 12,2).
+  kropp (en dov, blöt stöt och tyg som rivs, utan klingans ring). Trä är en hård, ihålig knackning
+  med flisor och mycket ljusare än en kropp (granskning 0089, fynd 4). Spelarens eget hugg hörs mot
+  det det når inom räckhåll när slaget kommer fram, 90 ms in i ett snabbt hugg och 250 ms in i det
+  tunga (fynd 2); står någon i svepet gissar sidan ingen vägg bakom, och att hugget träffade en kropp
+  hörs när rummet säger det (fynd 1). Ett annats hugg hörs där det slutade, mot det det slutade i.
+  Ljuden som lämnas till klienten är 12,5 MB av de 16 MiB en sida får ha (förut 12,2). Musiken blir
+  klar efter 473 frames i menyn (464 före grenen; "460" i noteringen för Arena 18 var redan fel).
 
 ## Mått
 

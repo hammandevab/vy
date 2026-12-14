@@ -549,20 +549,26 @@ def blade(what, take):
         y += pad(tick, n, 0.0) * 1.2
         y += pad(ring, n, 0.0) * 0.45
     elif what == "wood":
-        f = k.u(240.0, 300.0)
-        knock = modes(int(0.16 * SR), [f, f * 2.1, f * 3.4], [0.06, 0.04, 0.03], [1.0, 0.5, 0.3], k.rng)
-        y += pad(knock, n, 0.0) * 0.9
-        y += pad(lowpass(tick, 5000.0), n, 0.0) * 1.0
-        y += pad(friction(k, 0.05, 900.0, 4000.0, rough=0.6), n, 0.01) * 0.4
-        y += pad(ring, n, 0.0) * 0.1
+        # A hard, hollow knock and the splinters of the bite: brighter
+        # than a body, which has neither (granskning 0089, fynd 4).
+        f = k.u(380.0, 460.0)
+        knock = modes(int(0.14 * SR), [f, f * 2.3, f * 3.9, f * 5.6], [0.05, 0.035, 0.025, 0.018],
+                      [1.0, 0.7, 0.5, 0.35], k.rng)
+        y += pad(knock, n, 0.0) * 0.8
+        y += pad(tick, n, 0.0) * 1.3
+        y += grains(n, 2200, decay(n, 0.06, attack=0.002), 2500.0, 8000.0, k.rng) * 2.0
+        y += pad(ring, n, 0.0) * 0.15
     elif what in ("grass", "sand"):
         y += pad(thud(k, 0.12, 420.0, 0.035), n, 0.0) * 0.8
         y += grains(n, 1800, decay(n, 0.09, attack=0.003), 1500.0, 6500.0, k.rng) * (2.0 if what == "sand" else 1.2)
     else:  # flesh
-        y += pad(thud(k, 0.14, k.u(260.0, 320.0), 0.05, attack=0.002), n, 0.0) * 1.0
-        wet = bandpass(k.noise(0.09), 250.0, 1400.0) * decay(int(0.09 * SR), 0.04, attack=0.003)
-        y += pad(wet, n, 0.006) * 0.7
-        y += pad(friction(k, 0.08, 700.0, 3200.0, rough=0.9), n, 0.01) * 0.5
+        # Dull and wet: a low thud and a soft squelch, and cloth giving,
+        # nothing over 3 kHz to speak of.
+        y += pad(thud(k, 0.16, k.u(200.0, 240.0), 0.06, attack=0.003), n, 0.0) * 1.0
+        wet = bandpass(k.noise(0.12), 150.0, 900.0) * decay(int(0.12 * SR), 0.06, attack=0.004)
+        y += pad(wet, n, 0.006) * 0.8
+        y += pad(friction(k, 0.08, 500.0, 2200.0, rough=0.9), n, 0.012) * 0.4
+        y = lowpass(y, 3000.0)
     return finish(room(y, NEAR, 0.2), peak=0.8, gate=-50.0)
 
 
