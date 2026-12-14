@@ -667,6 +667,16 @@ pub struct Mind {
     /// it got stuck making for, passed over until it is at a place.
     pub heading: u16,
     pub avoid: u16,
+    /// Where everyone is on their own: where it was a while ago and since
+    /// when it has gone about near there; and the place it gave up on,
+    /// until when. One that goes about near one place for a while, moving,
+    /// gives up on what it makes for (the owner, 14 December: bots ran
+    /// the same way back and forth, under a weapon on a floor they found
+    /// no way up to).
+    pub track: (i32, i32, i32),
+    pub track_t: i64,
+    pub gave_up: (i32, i32),
+    pub gave_up_until: i64,
 }
 
 impl Mind {
@@ -690,6 +700,10 @@ impl Mind {
         aim_place: u16::MAX,
         heading: u16::MAX,
         avoid: u16::MAX,
+        track: (0, 0, i32::MIN),
+        track_t: 0,
+        gave_up: (0, 0),
+        gave_up_until: 0,
     };
 }
 
