@@ -190,6 +190,9 @@ den. Ingenting lämnar datorn.
 Nytt i Arena den här veckan: cyklar på Staden (E sätter dig på en), knivar som
 stannar i handen när du granskar dem (F) och hörs olika mot väggar och
 kroppar, och bara de tre nya banorna kvar: Kanalen, Varvet och Staden.
+Och spurt, glidning och klättring: V (eller W två gånger) spurtar framåt med
+ett streck för andningen under hälsan, Ctrl när du springer glider, och ett
+hopp mot en kant upp till 1,9 meter tar dig upp på den.
 
 Det hörs först när du har klickat i sidan. Börja med låg volym, särskilt i
 hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.
