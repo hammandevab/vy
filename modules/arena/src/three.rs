@@ -20,7 +20,7 @@ use crate::props;
 use crate::rig::{self, Hold, Stance};
 use alloc::vec::Vec;
 use arena_rules::maps::{self, look, MAPS, ZONE_R};
-use arena_rules::wire::flag;
+use arena_rules::wire::{flag, fx};
 use arena_rules::{mode, nade, weapons, Phase, SLOTS};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use vy_sdk::m3::{self, Glass, Grade, Light, Look, Mesh, Model, ModelId, Relief, Scene, Shade};
@@ -1495,7 +1495,11 @@ impl Three {
         // Smoke about the eye itself, and the white of a blinding: all of
         // either, and nothing is seen from a hand's width on; with some,
         // what is near is seen first.
-        let inside = air.smoke.clamp(0.0, 1.0);
+        let inside = if c.faction() == arena_rules::faction::CHEMISTS {
+            0.0
+        } else {
+            air.smoke.clamp(0.0, 1.0)
+        };
         let blind = air.blind.clamp(0.0, 1.0);
         let smoke = inside.max(thick);
         let (grey, white) = (smoke * (1.0 - blind), blind);
@@ -2169,7 +2173,22 @@ impl Three {
             if away(v.eye.at, at) < NEAR_BY || !in_view(&v.eye, at, 0.5) {
                 continue;
             }
-            let Some(id) = self.nades[usize::from(n.kind).min(nade::KINDS)].id() else {
+            // A mage's fireball: a ball of fire, nothing else (Arena 23).
+            if n.kind == nade::FIREBALL {
+                let mut m = Mesh::new(mul(&shift(at), &sized([0.32, 0.32, 0.32])));
+                m.tint = [3.2, 1.5, 0.35];
+                m.unlit = true;
+                m.casts = false;
+                put(f, ball, &m)?;
+                continue;
+            }
+            // A chemist's gas is thrown in a smoke grenade's can.
+            let model = if n.kind == nade::GAS {
+                usize::from(nade::SMOKE)
+            } else {
+                usize::from(n.kind).min(nade::KINDS)
+            };
+            let Some(id) = self.nades[model].id() else {
                 continue;
             };
             let lying = c.nade_lies(k);
@@ -2287,7 +2306,7 @@ impl Three {
                 None => (ball, puff(cloud.mid, cloud.r)),
             };
             let mut m = Mesh::new(at);
-            m.tint = [0.5, 0.5, 0.515];
+            m.tint = cloud_tint(c, cloud.k, [0.5, 0.5, 0.515]);
             m.casts = false;
             put(f, id, &m)?;
         }
@@ -2336,7 +2355,7 @@ impl Three {
                 // See-through at their edges (ABI 1.5): the cloud's own
                 // heap under them stays whole, as the rules have it.
                 let mut g = Glass::new(mul(&shift(at), &sized([size, size * flat, size])), 0.7);
-                g.tint = lin([shade, shade, shade * 1.02]);
+                g.tint = lin(cloud_tint(c, cloud.k, [shade, shade, shade * 1.02]));
                 g.unlit = false;
                 g.receives = true;
                 self.lay(ball, &g, v.eye.at);
@@ -2460,8 +2479,10 @@ impl Three {
         if self.ball.id().is_none() {
             return all;
         }
+        // A chemist sees through smoke, though not through gas (Arena 23).
+        let chemist = c.faction() == arena_rules::faction::CHEMISTS;
         for (k, cloud) in c.world.clouds.iter().enumerate() {
-            if cloud.until <= v.room {
+            if cloud.until <= v.room || (chemist && !cloud.gas) {
                 continue;
             }
             let age = (v.room - cloud.t0) as f32;
@@ -2572,6 +2593,41 @@ impl Three {
                 &shift(scale(head, -1.0)),
             ),
         );
+        // An infiltrator in its shadow is a shimmer of the air, a little
+        // plainer to its own team; one a war cry makes tougher glows red
+        // (Arena 23).
+        if alive && fig.fx & fx::SHADOW != 0 {
+            if let Some(ball) = self.ball.id() {
+                let own = c.me().is_some_and(|me| me.team() == fig.team());
+                let mut g = Glass::new(
+                    mul(
+                        &shift([at[0], at[1] + 0.9, at[2]]),
+                        &sized([0.55, 1.85, 0.55]),
+                    ),
+                    if own { 0.3 } else { 0.1 },
+                );
+                g.tint = [0.75, 0.82, 0.95];
+                g.gloss = 0.8;
+                self.lay(ball, &g, v.eye.at);
+            }
+            return Ok(());
+        }
+        if alive && fig.fx & fx::TOUGH != 0 {
+            if let Some(ball) = self.ball.id() {
+                let pulse = 0.18 + 0.08 * sin(v.room as f32 / 120.0);
+                let mut g = Glass::new(
+                    mul(
+                        &shift([at[0], at[1] + 0.95, at[2]]),
+                        &sized([0.95, 2.1, 0.95]),
+                    ),
+                    pulse,
+                );
+                g.tint = [1.6, 0.25, 0.1];
+                g.additive = true;
+                g.unlit = true;
+                self.lay(ball, &g, v.eye.at);
+            }
+        }
         let flash = (v.now - pace.fired_at < 50).then_some(pace.fired_at);
         let arm = (wid, fig.blade);
         let far = away(v.eye.at, at) > FIGURE_FAR;
@@ -3329,6 +3385,16 @@ fn heap(mid: V3, r: f32) -> M34 {
 
 /// A cloud of smoke as it is drawn: its middle, its size now, what its
 /// ball costs to draw, in windows, and its place in the room's list.
+/// The colour of cloud `k`, grey as `grey` is: a chemist's gas sickly
+/// green instead (Arena 23).
+fn cloud_tint(c: &Client, k: usize, grey: V3) -> V3 {
+    if c.world.clouds.get(k).is_some_and(|w| w.gas) {
+        [grey[0] * 0.62, grey[1] * 0.92, grey[0] * 0.38]
+    } else {
+        grey
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Smoke {
     mid: V3,

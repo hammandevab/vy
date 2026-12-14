@@ -175,8 +175,10 @@ fn review_0064_a_restart_leaves_nothing_of_the_match_before() {
     assert!(s.nades.iter().all(|n| *n == nade::Nade::NONE));
     // (What the bots let fall as they buy at the start lies there.)
     assert!(s.drops.iter().all(|d| !d.lies() || d.t == t));
-    for f in s.fig.iter().filter(|f| f.present) {
-        assert!(f.alive && f.hp == FULL, "everyone stands");
+    for (i, f) in s.fig.iter().enumerate().filter(|(_, f)| f.present) {
+        // (A barbarian with more, Arena 23.)
+        let full = crate::faction::full(s.faction_of(i));
+        assert!(f.alive && f.hp == full, "everyone stands");
         assert_eq!((f.kills, f.deaths), (0, 0));
         // The bots have bought already, of the match's money.
         assert!(f.money == START_MONEY || f.bot && f.money < START_MONEY);

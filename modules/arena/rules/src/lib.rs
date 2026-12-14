@@ -25,6 +25,7 @@
 mod bot;
 pub mod byn;
 pub mod drops;
+pub mod faction;
 pub mod geo;
 pub mod maps;
 pub mod motion;
@@ -781,6 +782,14 @@ pub struct Figure {
     /// when it began (Arena 22).
     pub build: u8,
     pub build_t0: i64,
+    /// When its faction's ability is ready again, and when it was last
+    /// used (Arena 23).
+    pub ability_ready: i64,
+    pub ability_t: i64,
+    /// Until when a war cry makes it tougher, and until when the other
+    /// team's scan shows it through walls (Arena 23).
+    pub tough_until: i64,
+    pub scanned_until: i64,
     /// How many times its building has waited for somebody in the way
     /// (granskning 0095, fynd 1).
     pub build_waits: u8,
@@ -869,6 +878,10 @@ impl Figure {
         build: NO_BUILD,
         build_t0: NEVER,
         build_waits: 0,
+        ability_ready: NEVER,
+        ability_t: i64::MIN / 2,
+        tough_until: i64::MIN / 2,
+        scanned_until: i64::MIN / 2,
         burst: 0,
         last_shot: i64::MIN / 2,
         shots: 0,
@@ -1043,6 +1056,9 @@ pub mod hap {
     /// Barricade number `a` was built by `b`, of look `c`, its middle at
     /// `at` (Arena 22).
     pub const BUILT: u8 = 14;
+    /// A figure (`a`) used its faction's (`b`) ability, where it stood
+    /// (Arena 23).
+    pub const ABILITY: u8 = 15;
 }
 
 /// What a grenade bursting takes of what breaks near it, and a fire of
@@ -1257,6 +1273,10 @@ pub enum Input {
         t: i64,
         on: bool,
     },
+    /// Use the ability of the figure's faction (Arena 23).
+    Ability {
+        seq: u16,
+    },
 }
 
 /// The hardest pull: a grenade thrown as far as an arm throws it, the
@@ -1278,7 +1298,8 @@ impl Input {
             | Input::Drop { seq }
             | Input::Pick { seq, .. }
             | Input::Restart { seq }
-            | Input::Build { seq, .. } => Some(seq),
+            | Input::Build { seq, .. }
+            | Input::Ability { seq } => Some(seq),
         }
     }
 }
@@ -1365,6 +1386,9 @@ pub struct State {
     /// start of a round all stands and no barricade is built.
     pub gone: u64,
     pub wear: [u16; geo::MOST_BREAKS],
+    /// The faction of each team for the match (Arena 23, [`faction`]):
+    /// [`faction::NONE`] where everyone is on their own.
+    pub faction: [u8; 2],
 }
 
 impl Default for State {
@@ -1425,6 +1449,7 @@ impl State {
             pending: None,
             gone: 0,
             wear: [0; geo::MOST_BREAKS],
+            faction: [faction::NONE; 2],
         }
     }
 
@@ -1438,6 +1463,16 @@ impl State {
     /// where everyone is on their own.
     pub fn foes(&self, i: usize, j: usize) -> bool {
         i != j && (self.alone() || self.fig[i].team != self.fig[j].team)
+    }
+
+    /// The faction of figure `i`'s team (Arena 23): none where everyone
+    /// is on their own.
+    pub fn faction_of(&self, i: usize) -> u8 {
+        if self.alone() {
+            faction::NONE
+        } else {
+            self.faction[usize::from(self.fig[i].team) & 1]
+        }
     }
 
     /// Which end of the map `team` begins at: its own in a game where
@@ -2113,6 +2148,16 @@ impl State {
         self.score = [0; 2];
         self.losses = [0; 2];
         self.winner = NOBODY;
+        // The teams' factions (Arena 23): two that are not the same, not
+        // from the room's chance, which deals as it always did.
+        self.faction = if self.alone() {
+            [faction::NONE; 2]
+        } else {
+            let k = mix(self.seed ^ 0xFAC7_0000 ^ u64::from(self.matches) << 40);
+            let a = (k % u64::from(faction::COUNT)) as u8;
+            let b = (a + 1 + ((k >> 16) % u64::from(faction::COUNT - 1)) as u8) % faction::COUNT;
+            [a, b]
+        };
         // The bots' ways: the lattice of a map of two teams, the ways of
         // one where everyone is on their own, worked out as they go.
         if self.alone() {
@@ -2210,13 +2255,25 @@ impl State {
                 }
                 f.reload_end = NEVER;
                 f.alive = true;
-                f.hp = FULL;
                 f.blind = 0;
                 f.blind_t = 0;
                 f.blind_by = NOBODY;
                 if f.nade_in_hand().is_some() {
                     f.hand = f.armed_hand();
                 }
+                // What the team's faction gives every round, and its
+                // ability ready when the play begins (Arena 23).
+                let fac = self.faction_of(i);
+                let f = &mut self.fig[i];
+                f.hp = faction::full(fac);
+                if fac == faction::CYBORGS {
+                    f.armour = FULL;
+                    f.helmet = true;
+                }
+                f.ability_ready = now + FREEZE;
+                f.ability_t = i64::MIN / 2;
+                f.tough_until = i64::MIN / 2;
+                f.scanned_until = i64::MIN / 2;
                 let face = map.facing(side);
                 self.place(i, p, face);
                 if self.fig[i].bot {
@@ -3119,11 +3176,18 @@ impl State {
                 } else {
                     hp
                 };
+                // A barbarian's blade cuts deeper (Arena 23).
+                let hp = if w.magazine == 0 && self.faction_of(i) == faction::BARBARIANS {
+                    (u32::from(hp) * u32::from(faction::BARBARIAN_KNIFE) / 1000).min(255) as u8
+                } else {
+                    hp
+                };
                 let (hp, ar) = if self.foes(i, j) {
                     (hp, ar)
                 } else {
                     (team_harm(hp, TEAM_HARM), team_harm(ar, TEAM_HARM))
                 };
+                let hp = self.tough(j, hp);
                 struck[j] += u16::from(hp);
                 armour_off[j] += u16::from(ar);
                 if !reached[j] {
@@ -3565,8 +3629,12 @@ impl State {
         if !self.may_fight() || !f.alive || f.riding() {
             return;
         }
-        // A pull of the trigger ends a building (Arena 22).
+        // A pull of the trigger ends a building (Arena 22), and a shadow
+        // (Arena 23).
         self.fig[i].build = NO_BUILD;
+        if self.shadowed(i) {
+            self.fig[i].ability_t = now - faction::lasts(faction::INFILTRATORS);
+        }
         let f = &self.fig[i];
         // A pull of the trigger ends a sprint (granskning 0092, fynd 1).
         if f.motion.sprints_at(now) {
@@ -4019,6 +4087,7 @@ impl State {
                 }
             }
             Input::Build { t, on, .. } => self.build_at(i, t, on),
+            Input::Ability { .. } => self.use_ability(i),
         }
     }
 
@@ -4144,6 +4213,90 @@ impl State {
         let mid = ((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2);
         self.happened(hap::BUILT, b as u8, i as u8, s.look, mid);
         self.ground_changed(&s);
+    }
+
+    /// Figure `i` uses its faction's ability now, if it may: alive, in a
+    /// round's play, and ready again (Arena 23).
+    pub(crate) fn use_ability(&mut self, i: usize) {
+        let now = self.t;
+        let fac = self.faction_of(i);
+        let f = &self.fig[i];
+        if fac == faction::NONE
+            || !f.alive
+            || self.phase != Phase::Play
+            || now < f.ability_ready
+            || f.riding()
+        {
+            return;
+        }
+        let me = f.body(now);
+        let team = f.team;
+        let f = &mut self.fig[i];
+        f.ability_t = now;
+        f.ability_ready = now + faction::wait(fac);
+        match fac {
+            // A war cry: those of its team within its reach take less
+            // harm for a while.
+            faction::BARBARIANS => {
+                for g in self.fig.iter_mut() {
+                    if !g.present || !g.alive || g.team != team {
+                        continue;
+                    }
+                    let p = g.body(now).p;
+                    let (dx, dy) = (
+                        i64::from(p.0) - i64::from(me.p.0),
+                        i64::from(p.1) - i64::from(me.p.1),
+                    );
+                    if dx * dx + dy * dy <= i64::from(faction::CRY_REACH).pow(2) {
+                        g.tough_until = now + faction::lasts(fac);
+                    }
+                }
+            }
+            // A scan: those of the other team within its reach are shown
+            // through walls to its team for a while.
+            faction::CYBORGS => {
+                for g in self.fig.iter_mut() {
+                    if !g.present || !g.alive || g.team == team {
+                        continue;
+                    }
+                    let p = g.body(now);
+                    let (dx, dy, dz) = (
+                        i64::from(p.p.0) - i64::from(me.p.0),
+                        i64::from(p.p.1) - i64::from(me.p.1),
+                        i64::from(p.z) - i64::from(me.z),
+                    );
+                    if dx * dx + dy * dy + dz * dz <= i64::from(faction::SCAN_REACH).pow(2) {
+                        g.scanned_until = now + faction::lasts(fac);
+                    }
+                }
+            }
+            // A fireball the way it looks, and a cloud of gas thrown.
+            faction::MAGES => {
+                let (yaw, pitch) = (self.fig[i].yaw, self.fig[i].pitch);
+                self.launch_as(i, now, yaw, pitch, nade::FIREBALL);
+            }
+            faction::CHEMISTS => self.toss_gas(i),
+            _ => {}
+        }
+        let at = (me.p.0, me.p.1, me.z);
+        self.happened(hap::ABILITY, i as u8, fac, 0, at);
+    }
+
+    /// Whether figure `i` is in its shadow now: an infiltrator in the
+    /// seconds after it used its ability, until it fires (Arena 23).
+    pub fn shadowed(&self, i: usize) -> bool {
+        self.faction_of(i) == faction::INFILTRATORS
+            && self.t < self.fig[i].ability_t + faction::lasts(faction::INFILTRATORS)
+    }
+
+    /// The harm `harm` that reaches figure `j`: a third less while a war
+    /// cry holds (Arena 23).
+    pub(crate) fn tough(&self, j: usize, harm: u8) -> u8 {
+        if self.t < self.fig[j].tough_until {
+            (u16::from(harm) * 2 / 3) as u8
+        } else {
+            harm
+        }
     }
 
     /// The weapons in the game, for the page.

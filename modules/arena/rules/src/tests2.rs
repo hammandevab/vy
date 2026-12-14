@@ -958,6 +958,8 @@ fn smoke_hides_what_is_behind_it_while_it_lasts() {
     s.open(23);
     let me = s.join(b"Prov").unwrap();
     s.advance(FREEZE + 500);
+    // (A chemist sees through smoke, Arena 23: no factions here.)
+    s.faction = [crate::faction::NONE; 2];
     let (a, _hid, seen) = about_a_wall(&s);
     let foe = (0..SLOTS)
         .find(|&i| s.fig[i].team != s.fig[me].team)
@@ -982,6 +984,7 @@ fn smoke_hides_what_is_behind_it_while_it_lasts() {
         p: (mid.0, mid.1, nade::CLOUD_UP),
         t0: now,
         until: now + nade::CLOUD_MS,
+        ..Cloud::NONE
     };
     let eye = |p: (i32, i32)| (i64::from(p.0), i64::from(p.1), shot::EYE);
     assert!(s.smoked(eye(a), eye(seen)));
@@ -1046,11 +1049,13 @@ fn what_is_new_reads_back_as_it_was_written() {
         p: (5, -6, 7),
         t0: s.t - 50,
         until: s.t + 5_000,
+        ..Cloud::NONE
     };
     s.clouds[4] = Cloud {
         p: (1, 1, 1),
         t0: 0,
         until: s.t,
+        ..Cloud::NONE
     };
     let mut buf = [0u8; wire::MAX_VIEW];
     let n = wire::write_view(&s, att as u8, &mut buf);
@@ -1147,8 +1152,9 @@ fn what_is_new_reads_back_as_it_was_written() {
     // its round; 14 with Staden, map 10, granskning 0087, fynd 6; 15
     // with the bikes; 16 with the three maps left, Arena 19; 17 with the
     // sprint, Arena 20; 18 with the slide asked for by two presses of the
-    // duck, Arena 21; 19 with what breaks, Arena 22.)
-    assert_eq!(wire::VERSION, 19);
+    // duck, Arena 21; 19 with what breaks, Arena 22; 20 with the
+    // factions, Arena 23.)
+    assert_eq!(wire::VERSION, 20);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
