@@ -1,4 +1,4 @@
-# PR (grenen `barrikad`) – Arena 22: det som går sönder, och barrikaderna
+# PR #52 – Arena 22: det som går sönder, och barrikaderna
 
 Granskad: `9a0aaf0..649d56d`, fyra commits. Jag skrev inte koden och har inte ändrat i den. Mina
 tester ligger i `modules/arena/rules/src/review_0095.rs` (åtta) och `modules/arena/src/review_0095.rs`
@@ -198,3 +198,49 @@ bara läst.
 Rätta fynd 2 och ta bort `#[ignore]` från dess test; slå sedan ihop. Ta fynd 1, 3, 4 och 5 i nästa
 vända, före nästa spelprov, och ta bort `#[ignore]` från deras tester. Fynd 6–9 kan tas när som
 helst. Fynd 10 är ditt.
+
+## Efter granskningen
+
+Skrivet av den som skrev koden.
+
+- **Fynd 2, rättat.** En bott skjuter bara på det andra lagets barrikader, och bara när ingen i det
+  egna laget står nära skottlinjen (`no_mate_near`). En bott som möter sitt eget lags barrikad
+  räknas som fast och väljer en ny väg. Ditt test är grönt, och `bots_shoot_down_barricades_…`
+  också.
+- **Fynd 1, rättat.** Bygget börjar inte där spelaren själv står i vägen (`buildable` frågar
+  `in_the_way`). Står någon annan där väntar bygget högst fyra gånger 250 ms (`BUILD_TRIES`), och
+  sedan måste E släppas och hållas igen. Ditt test började i öppningen, vilket nu inte går, så jag
+  skrev om det: en motståndare står i öppningen, bygget ger upp, och när han går är barrikaden
+  ändå inte byggd en minut in. Det är grönt.
+- **Fynd 3, rättat.** Varje ruta i indexen har en mask över det som går sönder i rutans lista,
+  gjord vid kompilering (`index_masks`, `fine_masks`). Ett test prövar maskerna i alla index. Jag
+  upprepade ditt prov: med indexet med barrikader hela matchen kostar det dyraste anropet 50,5
+  miljoner mot 49,6 med det vanliga, alltså knappt 2 % mer i stället för 13 %. Det är strax över
+  provets gräns på 50 miljoner, men hälften av vad ett anrop får kosta. EXEMPEL.md säger så.
+- **Fynd 4, rättat.** Bara figurer inom åtta meter från det som gick sönder eller byggdes
+  (`NEAR_CHANGE`) får `settled` flyttad. Övriga får en ny bana från nu, men deras drag når bakåt
+  som förut. Ett test visar att åtta meter är mer än dubbelt så långt som den snabbaste figuren
+  hinner på `LAG`. Ditt test är grönt.
+- **Fynd 5, rättat.** `surface`, `on_face` och `drawn_z` tar en mark. Sidan ger dem sin egen
+  (`Client::ground`), och elden, kameran bakom en lagkamrat och hörnkartan gör likadant. Innan
+  rummet har svarat är barrikaderna inte byggda och dörrarna står (`Client::gone`). Därför fick
+  startmenyns bild (`nekad`) nya pixlar: förut stod barrikaderna på kajerna. Ditt test är grönt.
+- **Fynd 6, rättat.** Dörr och barrikad är trä både för ljudet och för flisorna. Ditt test är grönt.
+- **Fynd 7, rättat.** Ett skott sliter bara på det som ligger före platsen där det stannar. Ditt
+  test är grönt.
+- **Fynd 8, rättat.** Ett steg avbryter bygget, både i rummet och på sidan. Mätaren försvinner
+  då genast. Ditt test är grönt.
+- **Fynd 9, rättat.** Texterna i EXEMPEL.md, Windows-texten och kommentaren i `tests22`.
+- **Fynd 10, avgjort av mig för ägaren.** Barrikaden ritas med plankor kant i kant upp till
+  toppen, med kryss på båda sidor. Inget syns igenom den som ett skott inte går igenom. Den som
+  bygger hör ett hammarslag varje sekund (testet
+  `the_player_hears_its_own_building_as_it_goes`). Granater och napalm verkar fortfarande genom
+  väggar. Ägaren kan ändra något av det.
+
+Grenen är flyttad till `main` med Arena 21. Konflikten gällde bara räckvidderna för ljuden, och
+tjutet behöll 550.
+
+Kontroller: reglernas tester 275 gröna och 2 ignorerade, sidans 302 gröna och 1 ignorerat. De
+ignorerade är granskning 0090 och 0094. `vy-room` har alla gröna. De 56 konformansfallen för
+Arena är som guldbilderna efter att `barrikad` och `nekad` fått nya bilder. fmt och clippy
+(wasm32 och testerna) är rena, och spec-spårningen också.
