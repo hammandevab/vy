@@ -21,14 +21,37 @@ fraktion på måfå för matchen. I Sist kvar är alla lika.
 | | Egenskap | Förmåga | Vapen |
 | --- | --- | --- | --- |
 | Infiltratörerna | Stegen hörs på halva avståndet | Skugga: nästan osynlig i fyra sekunder, bryts av ett skott | Ljuddämpad pistol: inget spårljus, tyst |
-| Barbarerna | 125 i hälsa, kniven tar 1,5 gånger | Stridsrop: lagkamrater inom 10 m springer fortare och tar mindre skada i fem sekunder | Stridsyxa: längre hugg, tyngre |
-| Magikerna | Hälsan kommer tillbaka långsamt efter fem sekunder utan skada | Eldklot: ett klot som flyger rakt och tänder en liten eld där det slår ner | Stav: skjuter långsamma, lysande skott |
+| Barbarerna | 125 i hälsa, kniven tar 1,5 gånger | Stridsrop: laget inom 10 m tar en tredjedel mindre skada i fem sekunder | Stridsyxa: längre hugg, tyngre |
+| Magikerna | Ser den i det andra laget som skjuter genom väggar i två sekunder | Eldklot: ett klot som flyger rakt och tänder en liten eld där det slår ner | Stav: skjuter långsamma, lysande skott |
 | Kemisterna | Elden skadar dem inte, och röken bländar dem inte | Giftmoln: ett grönt moln som skadar motståndare i det | Granater till halva priset, två napalm |
-| Cyborgerna | Rustning och hjälm gratis varje runda, inget fallskador | Skanning: motståndare inom 30 m syns genom väggar i tre sekunder för hela laget | Rälsgevär: går igenom väggar |
+| Cyborgerna | Rustning och hjälm gratis varje runda | Skanning: motståndare inom 30 m syns genom väggar i tre sekunder för hela laget | Rälsgevär: går igenom väggar |
 
 ## Ordning
 
-1. Ramen: fraktion per lag, tråden, förmågans drag och laddning, sidans text. Egenskaperna.
-2. Förmågorna, en i taget, med ljud och bild.
-3. Vapnen, med modeller.
-4. Bottarna, konformansfall, granskning och PR. Kanske två PR: först 1–2, sedan 3–4.
+Ägaren förtydligade samma kväll: fraktionerna ska ha helt olika gubbar, vapen och förmågor, och
+inte spelas lika alls. Saker släpps till Windows en i taget, och Mac väntar i CI tills spelet är
+som han vill på Windows.
+
+1. Del 1 (den här grenen): fraktion per lag, tråden, förmågorna med ljud och bild, egenskaperna,
+   bottarna och sex konformansfall.
+2. Del 1b: egna gubbar för varje fraktion, två varianter var, gjorda i `res/make_figures.py`.
+   Sist kvar behåller dagens sex.
+3. Del 2: varje fraktions egen vapenuppsättning i butiken, med modeller.
+
+## Vad som blev i del 1
+
+- Stridsropet gör laget en tredjedel tåligare i fem sekunder, men inte snabbare. En högre fart
+  skulle kräva att alla berörda figurers banor börjar om när ropet tar slut, och det ger lite.
+- Magikernas egenskap blev att de ser den i det andra laget som skjuter, genom väggar, i två
+  sekunder. Hälsa som kommer tillbaka av sig själv vore en ny sorts händelse för varje magiker i
+  en motor utan tick, och fick stå tillbaka.
+- Cyborgernas skydd mot fallskada föll bort: det finns ingen fallskada i spelet.
+- De lättaste bottarna använder inte sina förmågor. Det gör att de gamla proven om lätta bottar
+  och granater håller.
+- Fraktionerna dras ur rummets frö och matchens nummer, inte ur rummets slump. Därför delar
+  rummet ut allt annat som förut.
+- Sidan ritar en infiltratör i sin skugga som skimrande luft. Den syns lite tydligare för det egna
+  laget. Ett stridsrop lyser rött på figurerna och i kanten av spelarens bild, och en skanning
+  ger röda märken med avstånd genom väggarna. Giftmolnet är grönt. En kemist ser inte röken, men
+  ser giftet.
+- Infiltratörernas steg hörs med 30 procent av ljudet.

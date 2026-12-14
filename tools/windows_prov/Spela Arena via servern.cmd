@@ -21,6 +21,7 @@ echo   Skjut:   vänster musknapp   Sikte: höger   Ladda: R
 echo   Vapen:   1 2 3   Granater: 4 5 6 7   Förra vapnet: Q
 echo   Granska vapnet: F   Släpp: G   Ta upp, cykla: E
 echo   Barrikad: håll E vid en plats i början av rundan
+echo   Fraktionens förmåga: X
 echo   Köp:     B                Ställning: Tab
 echo   Tangenter, mus, ljud och musik ställs in i menyn.
 echo   Ljud:    hörs när du har klickat i fönstret. Ctrl+M tystar.
