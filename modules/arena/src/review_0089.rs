@@ -420,7 +420,7 @@ struct Seen {
 #[test]
 fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
     mock::reset();
-    let map = map_named("Hamnen");
+    let map = map_named("Kanalen");
     let mut r = Room::new(map);
     let mut c = Client::new();
     let now = r.playing(&mut c);
@@ -648,7 +648,10 @@ fn review_0089_no_two_knives_are_looked_over_alike() {
 /// `sound::ground_of`): stone, concrete, brick and plaster hard; crates,
 /// wood and the boards of a floor wood; containers and metal metal;
 /// branches and hay grass; the floors of Ruinen and Borgen sand, of Byn
-/// and Bruket grass, of the rest hard.
+/// and Bruket grass, of the rest hard. (Since Arena 19 only the rest are
+/// left, and nothing green stands within a standing player's reach: a
+/// hedge or a shrub is a metre high at most and a crown begins two and
+/// a half metres up. So no branches are heard, and no grass or sand.)
 #[test]
 fn review_0089_the_player_s_knife_is_heard_on_every_stuff_of_every_map() {
     let mut looks_heard = [false; look::LOOKS];
@@ -802,9 +805,6 @@ fn review_0089_the_player_s_knife_is_heard_on_every_stuff_of_every_map() {
     ]
     .iter()
     .any(|&l| looks_heard[usize::from(l)]));
-    assert!([look::LEAVES, look::HAY]
-        .iter()
-        .any(|&l| looks_heard[usize::from(l)]));
 }
 
 /// The town's western wall (x = −60 m), and where the page stands
@@ -1154,7 +1154,9 @@ fn review_0089_the_knife_on_wood_is_apart_from_the_knife_in_a_body() {
 /// `a4751c2` made the game's sounds in 310 frames and the music in 464
 /// (already more than the 460 the notes of Arena 18 give); here 319 and
 /// 473, within the 480 `review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice`
-/// allows, seven frames from it.
+/// allows, seven frames from it. Since Arena 19 the menu stands over
+/// Kanalen, not Hamnen, and its world is built first: 483, within the
+/// 500 that test allows since.
 #[test]
 fn review_0089_the_music_is_made_nine_frames_later() {
     mock::reset();
@@ -1190,5 +1192,5 @@ fn review_0089_the_music_is_made_nine_frames_later() {
         sounds.is_some_and(|s| s < frames),
         "the game's sounds first"
     );
-    assert!((465..=480).contains(&frames), "{frames} frames");
+    assert!((465..=490).contains(&frames), "{frames} frames");
 }
