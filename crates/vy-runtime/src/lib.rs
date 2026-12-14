@@ -104,6 +104,16 @@ pub const FUEL_PER_TRIANGLE: u64 = 8;
 pub const FRAME_BUDGET_FUEL: u64 = limits::FRAME_BUDGET_MS as u64 * FUEL_PER_MS;
 /// Hard limit at which a call into the module is aborted: eight budgets.
 pub const CALL_HARD_LIMIT_FUEL: u64 = 8 * FRAME_BUDGET_FUEL;
+
+/// The outcome of a call the budget itself makes into the module: one
+/// cut short at the hard limit is only that (SPEC-11.3.10); a trap or an
+/// exit is the error.
+fn cut_short((e, _): (Error, u64)) -> Result<(), Error> {
+    match e {
+        Error::OverBudget { .. } => Ok(()),
+        e => Err(e),
+    }
+}
 /// Default `memory_max` in pages when no manifest is present (16 MB).
 pub const DEFAULT_MEMORY_MAX_PAGES: u32 = 256;
 /// Bytes per wasm page.
@@ -704,6 +714,11 @@ impl Runtime {
             Err((e, used)) => (Err(e), used),
         };
         let aborted = matches!(result, Err(Error::OverBudget { .. }));
+        // A frame cut short at the hard limit did not answer the request
+        // it was called for: the next is called for it (SPEC-11.3.10).
+        if aborted {
+            self.host_mut().wants_frame = true;
+        }
         let forced = std::mem::take(&mut self.force_breach);
         let over = aborted || used > FRAME_BUDGET_FUEL || forced;
         self.last_frame = FrameStats {
@@ -718,7 +733,11 @@ impl Runtime {
             } else {
                 used.div_ceil(FUEL_PER_MS) as i32
             };
-            self.breach(used_ms);
+            // A call the budget makes into the module that reaches the hard
+            // limit stops it, as the frame would (SPEC-11.3.10).
+            if let Err(e) = self.breach(used_ms) {
+                return Err(result.err().unwrap_or(e));
+            }
         }
         match result {
             Err(e) => Err(e),
@@ -746,29 +765,36 @@ impl Runtime {
 
     /// Count the current frame as a budget breach and tell the module
     /// (SPEC-5.3.3): `KIND_BUDGET` with `c = 0` the first time, `c = 1` and
-    /// a forced `vy_suspend` the second time in a row.
-    fn breach(&mut self, used_ms: i32) {
+    /// a forced `vy_suspend` the second time in a row. Either call that
+    /// traps or exits is the error the frame ends with; one cut short at
+    /// the hard limit is only cut short (SPEC-11.3.10).
+    fn breach(&mut self, used_ms: i32) -> Result<(), Error> {
         self.frame_over = true;
         self.last_frame.over_budget = true;
         self.budget_streak += 1;
         let last = self.budget_streak >= 2;
-        // Delivered on the host's own fuel; a module that misbehaves here is simply stopped.
         let ev = self.exports.event.clone();
-        let _ = self.call(
-            &ev,
-            (
-                event::BUDGET,
-                used_ms,
-                limits::FRAME_BUDGET_MS as i32,
-                i32::from(last),
-                0,
-            ),
-        );
+        let warned = self
+            .call(
+                &ev,
+                (
+                    event::BUDGET,
+                    used_ms,
+                    limits::FRAME_BUDGET_MS as i32,
+                    i32::from(last),
+                    0,
+                ),
+            )
+            .map(|_| ())
+            .or_else(cut_short);
         if last {
-            let suspend = self.exports.suspend.clone();
-            let _ = self.call(&suspend, ());
             self.suspended = true;
+            if warned.is_ok() {
+                let suspend = self.exports.suspend.clone();
+                return self.call(&suspend, ()).map(|_| ()).or_else(cut_short);
+            }
         }
+        warned
     }
 
     /// How rasterizing the last frame went (SPEC-5.3.3). A list the
@@ -803,8 +829,7 @@ impl Runtime {
         let used_ms = i32::try_from(share)
             .unwrap_or(i32::MAX)
             .max(limits::FRAME_BUDGET_MS as i32 + 1);
-        self.breach(used_ms);
-        Ok(())
+        self.breach(used_ms)
     }
 
     /// A focused node that the frame did not register has lost focus:
@@ -1350,10 +1375,12 @@ impl Runtime {
         self.suspended
     }
 
-    /// After a forced suspend (SPEC-5.3.3), let the module run again, as
-    /// a tab that is shown again does (SPEC-11.3.10): the budget's count
-    /// starts afresh and a frame is wanted. Nothing for a module that is
-    /// not suspended, has exited or was never initialized.
+    /// After a forced suspend (SPEC-5.3.3), let the module run again
+    /// (SPEC-11.3.10): the budget's count starts afresh. It is not told
+    /// with `VISIBILITY`, and it is given a frame only if it asked for one
+    /// (SPEC-6.2.1), whose `dt_ms` is the time since its last (SPEC-5.1.2).
+    /// Nothing for a module that is not suspended, has exited or was never
+    /// initialized.
     pub fn wake(&mut self) {
         if !self.suspended || !self.initialized || self.host().exited.is_some() {
             return;
@@ -1361,7 +1388,6 @@ impl Runtime {
         self.suspended = false;
         self.budget_streak = 0;
         self.frame_over = false;
-        self.host_mut().wants_frame = true;
         self.host_mut().log(
             LogSource::Host,
             level::WARN,

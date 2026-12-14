@@ -3578,9 +3578,10 @@ mod tests {
     /// the runtime said, with "Ladda om" and "Rensa sidans lagring", not
     /// the manifest's fallback as for a rejected module. "Ladda om" loads
     /// it again (and it stops again); "Rensa sidans lagring" asks, and
-    /// once answered the page runs. A frame that never returns gets the
-    /// same view; a local file is offered only "Ladda om"; a trap is
-    /// shown with its reason and no talk of time.
+    /// once answered the page runs. A frame that never returns is cut
+    /// short and called again after a rest, however often, and never
+    /// stopped (SPEC-11.3.10); a trap in a local file is shown with its
+    /// reason, no talk of time, and only "Ladda om".
     #[test]
     fn spec_5_3_3_a_page_stopped_at_the_hard_limit_says_so_and_offers_ways_out() {
         let sticks = page_stuck_on_its_storage();
@@ -3700,6 +3701,14 @@ mod tests {
             std::fs::write(&path, module(frame)).unwrap();
             let tab = shell.open_tab(Some(Source::File { path, draft: None }));
             settle(&mut shell, 2, TIMEOUT).unwrap();
+            if slow {
+                // Cut short twice, a rest, and cut short again: running.
+                settle(&mut shell, 24, TIMEOUT).unwrap();
+                assert_eq!(shell.tab_status(tab), "running", "{name}");
+                assert!(!has(&shown(&mut shell), "Sidan stannade"), "{name}");
+                assert!(shell.wants_tick(), "{name}: ticked on");
+                continue;
+            }
             assert!(stopped(&shell, tab), "{name}: {}", shell.tab_status(tab));
             let view = shown(&mut shell);
             assert!(

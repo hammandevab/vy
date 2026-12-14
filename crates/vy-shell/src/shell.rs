@@ -2169,6 +2169,14 @@ impl Shell {
                     tab.wants_more = false;
                 }
             }
+            // No frame now, and the page is ticked on: it rests after its
+            // frame budget, or its frame was cut short (SPEC-11.3.10).
+            ToShell::Again => {
+                if let Some(tab) = self.tab_mut(id) {
+                    tab.tick_pending = false;
+                    tab.wants_more = true;
+                }
+            }
             ToShell::Image { id: rid, image } => {
                 if let Some(tab) = self.tab_mut(id) {
                     tab.images.set_decoded(rid, image);
