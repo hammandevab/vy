@@ -119,7 +119,13 @@ pub mod cue {
     pub const SPLINTER: usize = SCREECH + 1;
     pub const CRUMBLE: usize = SPLINTER + 1;
     pub const HAMMER: usize = CRUMBLE + 1;
-    pub const COUNT: usize = HAMMER + 1;
+    /// The factions' abilities (Arena 23): a shadow drawn about one, a
+    /// war cry, a fireball let go and a scan.
+    pub const SHADOW: usize = HAMMER + 1;
+    pub const CRY: usize = SHADOW + 1;
+    pub const WHOOSH: usize = CRY + 1;
+    pub const SCAN: usize = WHOOSH + 1;
+    pub const COUNT: usize = SCAN + 1;
 }
 
 /// What a foot comes down on, or a shot ends in.
@@ -270,6 +276,10 @@ pub fn reach(k: usize) -> (f32, f32) {
         SPLINTER => (950.0, 22.0),
         CRUMBLE => (900.0, 18.0),
         HAMMER => (700.0, 10.0),
+        SHADOW => (400.0, 3.0),
+        CRY => (900.0, 18.0),
+        WHOOSH => (700.0, 10.0),
+        SCAN => (500.0, 4.0),
         _ => (700.0, 1.0),
     }
 }

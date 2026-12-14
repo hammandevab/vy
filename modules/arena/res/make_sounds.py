@@ -723,6 +723,75 @@ def hammer(take):
     return finish(room(y, NEAR, 0.2), peak=0.75)
 
 
+def shadow(take):
+    """An infiltrator going into its shadow (Arena 23): a breath of air
+    drawn in and away, falling, with a faint glassy shimmer on it."""
+    k = Take("shadow", take, 0.9)
+    n = k.n()
+    t = times(n)
+    lo = 3_000.0 * np.exp(-t / 0.35) + 500.0
+    y = np.zeros(n)
+    # The breath: noise through a band that falls.
+    noise = k.noise(0.9)
+    for a, b in [(0, n // 3), (n // 3, 2 * n // 3), (2 * n // 3, n)]:
+        mid = float(lo[(a + b) // 2])
+        y[a:b] += bandpass(noise, mid * 0.6, mid * 1.6)[a:b]
+    y = lowpass(y, 6_000.0) * 0.8
+    shimmer = sweep(n, k.u(2_400.0, 2_800.0), 900.0, 0.3, k.rng)
+    shimmer *= 0.5 + 0.5 * np.sin(2 * np.pi * k.u(16.0, 22.0) * t)
+    y += shimmer * 0.12
+    y *= swell(n, 0.15, 0.85)
+    return finish(room(y, NEAR, 0.3), peak=0.5)
+
+
+def cry(take):
+    """A barbarians' war cry (Arena 23): a horn of bone blown hard, a low
+    note that rises a little and swells, rough, and dies away."""
+    k = Take("cry", take, 1.4)
+    n = k.n()
+    t = times(n)
+    f0 = k.u(98.0, 118.0)
+    f = f0 * (1.0 + 0.12 * (1.0 - np.exp(-t / 0.25))) * (1.0 + 0.012 * np.sin(2 * np.pi * 5.5 * t))
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    y = sum((0.85 ** h) * np.sin(h * phase + 0.3 * h) for h in range(1, 14))
+    y = bandpass(y, 180.0, 2_400.0) * 0.5
+    y = drive(y, 1.8)
+    y += bandpass(k.noise(1.4), 600.0, 3_000.0) * 0.12
+    y *= swell(n, 0.12, 0.7)
+    return finish(room(y, VILLAGE, 0.35), peak=0.7)
+
+
+def whoosh(take):
+    """A mage's fireball let go (Arena 23): a roar of flame that rushes
+    off, crackling."""
+    k = Take("whoosh", take, 0.9)
+    n = k.n()
+    roar = lowpass(k.noise(0.9), 900.0) * 1.2
+    roar += bandpass(k.noise(0.9), 900.0, 3_500.0) * 0.35
+    crack = np.zeros(n)
+    for _ in range(18):
+        at = k.u(0.02, 0.7)
+        crack += pad(clack(k, k.u(2_000.0, 4_500.0), t60=0.008, bright=1.5, seconds=0.03), n, at) * k.u(0.2, 0.5)
+    y = (roar + crack) * swell(n, 0.06, 0.94)
+    return finish(room(y, NEAR, 0.25), peak=0.7)
+
+
+def scan(take):
+    """A cyborg's scan (Arena 23): two electronic sweeps upwards, a ping
+    after each."""
+    k = Take("scan", take, 0.9)
+    n = k.n()
+    y = np.zeros(n)
+    for b, at in enumerate([0.0, 0.32]):
+        m = int(0.22 * SR)
+        s = sweep(m, 500.0, 2_600.0 + 300.0 * b, 0.12, k.rng)
+        s = s * decay(m, 0.3, attack=0.01)
+        y += pad(s, n, at) * 0.45
+        ping = np.sin(2 * np.pi * k.u(3_100.0, 3_300.0) * times(int(0.25 * SR))) * decay(int(0.25 * SR), 0.15)
+        y += pad(ping, n, at + 0.2) * 0.3
+    return finish(room(y, NEAR, 0.25), peak=0.55)
+
+
 # --------------------------------------------------------------------------
 # Feet.
 
@@ -1231,6 +1300,11 @@ def catalogue():
     out.append(("splinter", [lambda t=t: splinter(t) for t in range(2)]))
     out.append(("crumble", [lambda t=t: crumble(t) for t in range(2)]))
     out.append(("hammer", [lambda t=t: hammer(t) for t in range(2)]))
+    # The factions' abilities (Arena 23).
+    out.append(("shadow", [lambda t=t: shadow(t) for t in range(2)]))
+    out.append(("cry", [lambda t=t: cry(t) for t in range(2)]))
+    out.append(("whoosh", [lambda t=t: whoosh(t) for t in range(2)]))
+    out.append(("scan", [lambda t=t: scan(t) for t in range(2)]))
     return out
 
 

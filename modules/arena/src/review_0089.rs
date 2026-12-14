@@ -1094,8 +1094,9 @@ fn review_0089_the_old_sounds_are_as_they_were_and_the_new_whole() {
     // (Seven more since Arena 20, after them: the slide on each ground,
     // the breath and the climb; and two since Arena 21, a bike rolling and
     // its squeal; and three since Arena 22, wood and plaster breaking and
-    // a barricade nailed up.)
-    assert_eq!(cue::COUNT, 88);
+    // a barricade nailed up; and four since Arena 23, the factions'
+    // abilities.)
+    assert_eq!(cue::COUNT, 92);
     assert_eq!(cue::SKID, 76);
     for k in cue::BLADE..=cue::FLESH {
         let takes = Bank::decoded(k);
