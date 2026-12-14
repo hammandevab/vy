@@ -448,6 +448,9 @@ pub struct Client {
     /// The duck was pressed a second time in quick succession: the move
     /// that presses it asks for a slide (Arena 21).
     slide_asked: bool,
+    /// The key that builds a barricade is held, as the page said it
+    /// (Arena 22).
+    building: bool,
     move_sent: i64,
     /// The bodies of all the figures at one moment of the room's clock,
     /// worked out once a frame, and how high each is drawn: a step up a
@@ -649,6 +652,7 @@ impl Client {
             sprint: false,
             sprint_sent: false,
             slide_asked: false,
+            building: false,
             move_sent: i64::MIN / 2,
             at: i64::MIN,
             bodies: [Body::REST; SLOTS],
@@ -972,7 +976,8 @@ impl Client {
                 | Input::Take { seq, .. }
                 | Input::Drop { seq }
                 | Input::Pick { seq, .. }
-                | Input::Restart { seq } => seq,
+                | Input::Restart { seq }
+                | Input::Build { seq, .. } => seq,
                 Input::Aim { .. } => return false,
             };
             newer(seq, ack)
@@ -2645,6 +2650,38 @@ impl Client {
             });
             self.at = i64::MIN;
         }
+    }
+
+    /// The key that builds is held (`on`) or let go (Arena 22): held at a
+    /// place for a barricade, as the room last said there is one, the room
+    /// builds it while it is held; let go, it stops.
+    pub fn build(&mut self, now: i64, on: bool) {
+        if on && (self.building || self.world.mine.may_build == arena_rules::NO_BUILD) {
+            return;
+        }
+        if !on && !self.building {
+            return;
+        }
+        self.building = on;
+        let t = self.room_now(now);
+        self.push(|seq| Input::Build { seq, t, on });
+    }
+
+    /// How far the player's barricade is built, from 0 to 1, at the room's
+    /// `room`; `None` while it builds none (Arena 22).
+    pub fn built_share(&self, room: i64) -> Option<f32> {
+        let m = &self.world.mine;
+        if m.build == arena_rules::NO_BUILD || !self.building {
+            return None;
+        }
+        let done = (room - m.build_t0) as f32 / arena_rules::BUILD_MS as f32;
+        Some(done.clamp(0.0, 1.0))
+    }
+
+    /// Whether the room says the player may build a barricade where it
+    /// stands, and it builds none now (Arena 22).
+    pub fn may_build(&self) -> bool {
+        self.world.mine.may_build != arena_rules::NO_BUILD && !self.building
     }
 
     /// The duck was pressed a second time in quick succession: a slide,

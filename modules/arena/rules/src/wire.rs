@@ -61,6 +61,7 @@ pub mod ask {
     pub const DROP: u8 = 9;
     pub const PICK: u8 = 10;
     pub const RESTART: u8 = 11;
+    pub const BUILD: u8 = 12;
 }
 
 pub mod flag {
@@ -340,6 +341,12 @@ pub fn write_ask(aim: (u16, i16), inputs: &[Input], out: &mut [u8]) -> usize {
                 w.u8(ask::RESTART);
                 w.u16(seq);
             }
+            Input::Build { seq, t, on } => {
+                w.u8(ask::BUILD);
+                w.u16(seq);
+                w.u32(time32(t));
+                w.u8(u8::from(on));
+            }
             Input::Aim { .. } => continue,
         }
         if w.full {
@@ -435,6 +442,14 @@ pub fn read_ask(buf: &[u8], mut apply: impl FnMut(Input)) -> bool {
             },
             ask::DROP => Input::Drop { seq },
             ask::RESTART => Input::Restart { seq },
+            ask::BUILD => match (r.u32(), r.u8()) {
+                (Some(t), Some(on)) => Input::Build {
+                    seq,
+                    t: time64(t),
+                    on: on != 0,
+                },
+                _ => return false,
+            },
             ask::PICK => match r.u16() {
                 Some(id) => Input::Pick { seq, id },
                 None => return false,
@@ -560,6 +575,12 @@ pub struct Mine {
     pub nades: [u8; KINDS],
     pub blind_t: i64,
     pub blind: i64,
+    /// The barricade the player is building and since when, and the one it
+    /// may build where it stands; each by its number, or
+    /// [`crate::NO_BUILD`] (Arena 22).
+    pub build: u8,
+    pub build_t0: i64,
+    pub may_build: u8,
 }
 
 impl Mine {
@@ -577,6 +598,9 @@ impl Mine {
         nades: [0; KINDS],
         blind_t: 0,
         blind: 0,
+        build: crate::NO_BUILD,
+        build_t0: 0,
+        may_build: crate::NO_BUILD,
     };
 }
 
@@ -824,8 +848,19 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
                 | f.nades[3].min(1) << 3);
             w.u32(time32(f.blind_t));
             w.u32(time32(f.blind));
+            w.u8(f.build);
+            w.u32(time32(f.build_t0));
+            let may = s
+                .buildable(usize::from(you))
+                .map_or(crate::NO_BUILD, |(n, _)| n as u8);
+            w.u8(may);
         }
-        None => w.bytes(&[0; 37]),
+        None => {
+            w.bytes(&[0; 37]);
+            w.u8(crate::NO_BUILD);
+            w.u32(0);
+            w.u8(crate::NO_BUILD);
+        }
     }
     let n = s.fig.iter().filter(|f| f.present).count();
     w.u8(n as u8);
@@ -1017,6 +1052,9 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         },
         blind_t: time64(r.u32()?),
         blind: time64(r.u32()?),
+        build: r.u8()?,
+        build_t0: time64(r.u32()?),
+        may_build: r.u8()?,
     };
     let n = r.u8()?;
     for _ in 0..n {

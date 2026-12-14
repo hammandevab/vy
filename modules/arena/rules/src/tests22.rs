@@ -232,3 +232,158 @@ fn the_answer_says_what_is_gone_and_a_round_mends_it() {
     assert_eq!(s.gone, s.the_map().unbuilt());
     assert!(s.wear.iter().all(|&w| w == 0));
 }
+
+fn build(seq: u16, t: i64, on: bool) -> Input {
+    Input::Build { seq, t, on }
+}
+
+/// The barricade at the town end of the north bridge on `s`'s map, by
+/// its number and place, and whether team 0 begins on its half.
+fn north_bridge(s: &State) -> (usize, usize) {
+    piece(s, look::BARRICADE, -62)
+}
+
+/// A player of the first team on the quay by the north bridge holds the
+/// key: three seconds later the barricade stands, the room tells of it,
+/// and it stops the player walking onto the bridge. Let go before then,
+/// it is not built.
+#[test]
+fn a_player_builds_a_barricade_by_holding_the_key() {
+    let (mut s, me) = room();
+    assert_eq!(s.side(s.fig[me].team), 0, "the first team, at the west end");
+    let (b, k) = north_bridge(&s);
+    let bar = s.the_map().solids[k];
+    s.place_on(me, at(-75, 140), 50 * M / 20, 16_384);
+    assert_eq!(s.buildable(me).map(|(n, _)| n), Some(b));
+    // Let go after a second: nothing.
+    let t = s.t;
+    s.input(me, build(1, t, true));
+    s.advance(t + 1_000);
+    s.input(me, build(2, s.t, false));
+    s.advance(t + 4_000);
+    assert!(s.gone & 1 << b != 0, "let go: not built");
+    // Held for three seconds: built.
+    let t = s.t;
+    s.input(me, build(3, t, true));
+    assert_eq!(s.fig[me].build, b as u8);
+    s.advance(t + crate::BUILD_MS - 1);
+    assert!(s.gone & 1 << b != 0, "not yet");
+    s.advance(t + crate::BUILD_MS);
+    assert!(s.gone & 1 << b == 0, "built");
+    assert!(s
+        .haps
+        .iter()
+        .any(|h| h.kind == hap::BUILT && h.a == b as u8 && h.b == me as u8));
+    assert_eq!(s.fig[me].build, crate::NO_BUILD);
+    // It stops the player going east onto the bridge.
+    let t = s.t;
+    s.input(
+        me,
+        Input::Move {
+            seq: 4,
+            t,
+            dir: 64,
+            moving: true,
+            walking: false,
+            duck: false,
+            jump: false,
+            sprint: false,
+            slide: false,
+        },
+    );
+    s.advance(t + 2_000);
+    let x = s.fig[me].body(s.t).p.0;
+    assert!(
+        x < bar.x0,
+        "stopped by the barricade: {x} against {}",
+        bar.x0
+    );
+}
+
+/// Barricades are the defenders' at the start of a round: the other
+/// team's half has none a player may build, none may be begun past
+/// [`crate::BUILD_WINDOW`] into the round, and a shot ends a building.
+#[test]
+fn barricades_are_built_on_one_s_own_half_at_the_start_of_a_round() {
+    let (mut s, me) = room();
+    // The other half: the same place turned.
+    s.place_on(me, at(75, -140), 50 * M / 20, 49_152);
+    assert_eq!(s.buildable(me), None, "the other team's half");
+    s.place_on(me, at(-75, 140), 50 * M / 20, 16_384);
+    assert!(s.buildable(me).is_some());
+    // A shot ends it.
+    let t = s.t;
+    s.input(me, build(1, t, true));
+    s.advance(t + 500);
+    s.input(
+        me,
+        Input::Shot {
+            seq: 2,
+            t: s.t,
+            yaw: 0,
+            pitch: 0,
+            force: 0,
+        },
+    );
+    assert_eq!(s.fig[me].build, crate::NO_BUILD);
+    // Too late in the round.
+    let late = s.round_t0 + FREEZE + crate::BUILD_WINDOW;
+    s.advance(late);
+    s.place_on(me, at(-75, 140), 50 * M / 20, 16_384);
+    assert!(!s.may_build());
+    assert_eq!(s.buildable(me), None);
+}
+
+/// Bots go where barricades may stand (none does when a round begins),
+/// and one built across a bot's way it shoots down and goes on: with
+/// every barricade of Kanalen built as each round's play begins, rounds
+/// of bots still end with a side put out, and barricades are broken.
+#[test]
+fn bots_shoot_down_barricades_across_their_way() {
+    let mut s = State::new();
+    s.open(7);
+    s.join_with(
+        b"Prov",
+        Some(Setup {
+            mode: mode::OUT,
+            map: kanalen(),
+            bots: 1,
+            fill: true,
+            takeover: false,
+        }),
+    )
+    .unwrap();
+    let me = s.fig.iter().position(|f| f.present && !f.bot).unwrap();
+    let (mut rounds, mut by_time, mut broken) = (0, 0, 0);
+    let mut seen = s.hap_seq;
+    let mut round = 0;
+    while rounds < 6 && s.t < 20 * 60_000 {
+        let t = s.t + 100;
+        s.advance(t);
+        // The player stands aside in its yard, out of the game.
+        s.fig[me].alive = false;
+        if s.round != round && s.phase == Phase::Play {
+            round = s.round;
+            s.gone = 0;
+            for i in 0..crate::SLOTS {
+                if s.fig[i].present && s.fig[i].alive {
+                    s.rewalk_for_tests(i);
+                }
+            }
+        }
+        while seen != s.hap_seq {
+            let h = s.haps[seen as usize % crate::HAPS];
+            if h.kind == hap::BROKE && h.c == look::BARRICADE {
+                broken += 1;
+            }
+            if h.kind == hap::ROUND {
+                rounds += 1;
+                by_time += u32::from(h.b == 1);
+            }
+            seen = seen.wrapping_add(1);
+        }
+    }
+    assert_eq!(rounds, 6, "rounds in 20 minutes");
+    assert!(broken >= 1, "{broken} barricades shot down");
+    assert!(by_time <= 3, "{by_time} of 6 rounds ran out of time");
+}
