@@ -145,7 +145,21 @@ fn use_ability(s: &mut State, i: usize, foe: Option<usize>) {
             );
             let aim = trig::yaw_of(vx, vy);
             let off = i32::from(me.yaw.wrapping_sub(aim) as i16).abs();
-            vx * vx + vy * vy < i64::from(25 * M).pow(2) && off < 2_000
+            // A fireball and gas burst where they land: not with one of
+            // its own team on the way or near the foe.
+            let clear = fac == faction::BARBARIANS || {
+                let eye = shot::eye_of(&me.body(now));
+                no_mate_near(s, i, j, eye, at)
+                    && !(0..SLOTS).any(|k| {
+                        let g = &s.fig[k];
+                        k != i
+                            && g.present
+                            && g.alive
+                            && g.team == me.team
+                            && dist2(g.body(now).p, at) < i64::from(4 * M).pow(2)
+                    })
+            };
+            vx * vx + vy * vy < i64::from(25 * M).pow(2) && off < 2_000 && clear
         }
         (faction::CYBORGS, None) => into > 8_000,
         (faction::INFILTRATORS, None) => into > 5_000 && me.moving && s.below(6) == 0,
@@ -177,6 +191,38 @@ fn known(s: &State, i: usize, p: P) -> Option<P> {
 /// How long a mage knows where one of the other team who fired stands:
 /// as the page shows it to a player (`MAGE_SEES_MS`).
 const MAGE_HEARS_MS: i64 = 2_000;
+
+/// How long a bot may go about within [`HEADWAY`] of where it was,
+/// moving, before it gives up on what it makes for, and how long it then
+/// leaves that place be.
+const NO_HEADWAY_MS: i64 = 6_000;
+const HEADWAY: i32 = 4 * M;
+const GIVE_UP_MS: i64 = 30_000;
+
+/// Whether bot `i` at `p` has gone about within a few metres for
+/// [`NO_HEADWAY_MS`], moving all the while: it is not getting to what it
+/// makes for, by whatever way it tries (seen: under a weapon on a floor,
+/// and between two weapons, one up and one down).
+fn no_headway(s: &mut State, i: usize, p: P) -> bool {
+    let now = s.t;
+    let moving = s.fig[i].moving;
+    let m = &mut s.fig[i].mind;
+    let home = (m.track.0, m.track.1);
+    if !moving || m.track.2 == i32::MIN || dist2(p, home) > i64::from(HEADWAY).pow(2) {
+        m.track = (p.0, p.1, 0);
+        m.track_t = now;
+        return false;
+    }
+    if now - m.track_t > NO_HEADWAY_MS {
+        m.track = (p.0, p.1, 0);
+        m.track_t = now;
+        return true;
+    }
+    false
+}
+
+/// How far off the next spot a bot goes to is, at least, when it can be.
+const SPOT_APART: i32 = 15 * M;
 
 /// How near a bot sees one in its shadow (Arena 23).
 const SHADOW_SEEN: i32 = 4 * M;
@@ -616,8 +662,19 @@ pub fn think(s: &mut State, i: usize) {
         let spot = map.spot(goal);
         // At its spot it looks about for a moment, and then goes on to
         // another.
+        // Not back to one near by: a bot that went to and fro between two
+        // spots a few metres apart was seen to run the same way back and
+        // forth (the owner, 14 December). A few draws for one
+        // [`SPOT_APART`] off, the last kept as it falls.
         if dist2(p, spot) < i64::from(2 * M).pow(2) && s.below(8) == 0 {
-            let next = s.below(spots.max(1) as u32) as u8;
+            let mut next = s.below(spots.max(1) as u32) as u8;
+            for _ in 0..3 {
+                let there = map.spot(usize::from(next) % spots.max(1));
+                if dist2(there, spot) >= i64::from(SPOT_APART).pow(2) {
+                    break;
+                }
+                next = s.below(spots.max(1) as u32) as u8;
+            }
             s.fig[i].mind.goal = next;
         }
         map.spot(usize::from(s.fig[i].mind.goal) % spots.max(1))
@@ -761,6 +818,24 @@ fn go_alone(s: &mut State, i: usize, body: Body, blind: bool) {
         }
         Some(ways.at[w])
     };
+    // What it makes for, it comes nearer to; or after a while it gives up
+    // on it and goes elsewhere.
+    let target = match target {
+        Some(t) if no_headway(s, i, p) => {
+            let m = &mut s.fig[i].mind;
+            (m.gave_up, m.gave_up_until) = ((t.0, t.1), now + GIVE_UP_MS);
+            m.avoid = m.heading;
+            m.lead_t = 0;
+            if !ways.is_empty() {
+                let w = s.below(ways.len() as u32) as u16;
+                s.fig[i].mind.way = w;
+                Some(ways.at[usize::from(w) % ways.len()])
+            } else {
+                None
+            }
+        }
+        t => t,
+    };
     let toward = target.and_then(|t| step_alone(s, i, p, z, t));
     let (moving, dir8, yaw) = match toward {
         Some(q) => {
@@ -883,6 +958,11 @@ fn wanted_drop(s: &State, i: usize, p: P, z: i32) -> Option<Spot> {
     for d in s.drops.iter().filter(|d| d.lies()) {
         let far = dist2(p, (d.p.0, d.p.1));
         if far > i64::from(40 * M).pow(2) || (d.p.2 - z).abs() > 4 * M {
+            continue;
+        }
+        // Not one it gave up on getting to.
+        if now < f.mind.gave_up_until && dist2((d.p.0, d.p.1), f.mind.gave_up) < i64::from(M).pow(2)
+        {
             continue;
         }
         if s.storm.outside(now + 5_000, (d.p.0, d.p.1)) {

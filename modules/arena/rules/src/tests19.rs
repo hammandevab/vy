@@ -268,3 +268,67 @@ fn nobody_ducks_on_a_bike() {
     );
     assert!(crate::speed_of(weapons::BIKE, false, false) > crate::speed_of(KNIFE, false, false));
 }
+
+/// Bots that are fighting nobody do not run the same way back and forth
+/// (the owner, 14 December): where everyone is on their own on Staden,
+/// of the spells of ten seconds in which a bot saw nobody and moved all
+/// the while, few have it walk over twenty metres and end within three of
+/// where it began (before: two in five, under a weapon on a floor they
+/// found no way up to, and between two weapons, one up and one down).
+#[test]
+fn bots_that_fight_nobody_do_not_run_back_and_forth() {
+    let mut spells = 0;
+    let mut to_and_fro = 0;
+    for seed in [7u64, 38] {
+        let mut s = State::new();
+        s.open(seed);
+        s.join_with(
+            b"Prov",
+            Some(Setup {
+                mode: crate::mode::LAST,
+                map: staden(),
+                bots: 1,
+                fill: true,
+                takeover: false,
+            }),
+        )
+        .unwrap();
+        let mut track: Vec<Vec<(i32, i32, bool)>> = vec![Vec::new(); crate::SLOTS];
+        let end = s.t + 200_000;
+        let mut t = s.t + crate::FREEZE;
+        while t < end {
+            t += 250;
+            s.advance(t);
+            for (i, tr) in track.iter_mut().enumerate() {
+                let f = &s.fig[i];
+                let calm = f.mind.foe == crate::NOBODY && t - f.mind.lead_t > 4_000 && !f.trigger;
+                if f.present && f.bot && f.alive && calm && s.phase == Phase::Play {
+                    let p = f.pos(t);
+                    tr.push((p.0, p.1, f.moving));
+                } else {
+                    tr.clear();
+                }
+                if tr.len() == 40 {
+                    let walked: f64 = tr
+                        .windows(2)
+                        .map(|w| f64::from(w[1].0 - w[0].0).hypot(f64::from(w[1].1 - w[0].1)))
+                        .sum::<f64>()
+                        / f64::from(M);
+                    let (a, b) = (tr[0], tr[39]);
+                    let came = f64::from(b.0 - a.0).hypot(f64::from(b.1 - a.1)) / f64::from(M);
+                    let moving = tr.iter().filter(|x| x.2).count();
+                    spells += 1;
+                    if walked > 20.0 && came < 3.0 && moving > 30 {
+                        to_and_fro += 1;
+                    }
+                    tr.clear();
+                }
+            }
+        }
+    }
+    assert!(spells >= 40, "{spells} spells");
+    assert!(
+        to_and_fro * 10 <= spells,
+        "{to_and_fro} of {spells} spells back and forth"
+    );
+}
