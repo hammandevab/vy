@@ -792,6 +792,21 @@ def scan(take):
     return finish(room(y, NEAR, 0.25), peak=0.55)
 
 
+def deaf(take):
+    """The ears ringing after a blast near by (the owner, 14 December): a
+    thin high tone that comes at once and dies away slowly, wavering a
+    little, with a dull hush under it."""
+    k = Take("deaf", take, 3.2)
+    n = k.n()
+    t = times(n)
+    f = k.u(3_600.0, 4_100.0) * (1.0 + 0.003 * np.sin(2 * np.pi * k.u(3.0, 5.0) * t))
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    y = np.sin(phase) + 0.08 * np.sin(2 * phase)
+    y *= decay(n, 2.6, attack=0.04) * 0.5
+    y += lowpass(k.noise(3.2), 400.0) * decay(n, 1.2, attack=0.01) * 0.25
+    return finish(y, peak=0.35)
+
+
 # --------------------------------------------------------------------------
 # Feet.
 
@@ -1305,6 +1320,8 @@ def catalogue():
     out.append(("cry", [lambda t=t: cry(t) for t in range(2)]))
     out.append(("whoosh", [lambda t=t: whoosh(t) for t in range(2)]))
     out.append(("scan", [lambda t=t: scan(t) for t in range(2)]))
+    # The ears ringing (the owner, 14 December).
+    out.append(("deaf", [lambda t=t: deaf(t) for t in range(1)]))
     return out
 
 

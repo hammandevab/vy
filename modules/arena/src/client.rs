@@ -401,6 +401,15 @@ impl Pace {
 /// How long what a hit took stays light on the health bar, and how
 /// fast it goes after that, in health a second.
 pub const TRAIL_HOLD_MS: i64 = 400;
+/// How long the ears ring at the hardest, in ms, and how many shots near
+/// the player within [`LOUD_MS`] ring them a little (within [`LOUD_M`]).
+pub const DEAF_MS: i64 = 3_000;
+pub const LOUD_SHOTS: usize = 12;
+pub const LOUD_MS: i64 = 2_000;
+pub const LOUD_M: f32 = 6.0;
+/// How long the eye follows whoever put the player out, before it goes
+/// to the player's own team.
+pub const KILLER_MS: i64 = 5_000;
 /// How loud an infiltrator's steps are, of anyone else's (Arena 23).
 pub const STEPS_SOFT: f32 = 0.3;
 pub const TRAIL_PER_S: i64 = 90;
@@ -526,6 +535,14 @@ pub struct Client {
     mounted_at: i64,
     /// While out: the figure of the team the eye follows, or `NOBODY`.
     pub follow: u8,
+    /// Who put the player out last, and until when (the room's time) the
+    /// eye follows it.
+    pub killer: (u8, i64),
+    /// When the player's ears began to ring and how hard, 0 to 1; and when
+    /// the last shots near it were fired, a fight's worth (the owner, 14
+    /// December).
+    deaf: (i64, f32),
+    loud: [i64; LOUD_SHOTS],
     /// The latest round's most valuable player, as the room said.
     pub mvp: Option<u8>,
     /// The bots taken over this round: they are not drawn where they
@@ -697,6 +714,9 @@ impl Client {
             mounted_at: i64::MIN / 2,
             swings: 0,
             follow: NOBODY,
+            killer: (NOBODY, 0),
+            deaf: (i64::MIN / 2, 0.0),
+            loud: [i64::MIN / 2; LOUD_SHOTS],
             mvp: None,
             taken: [false; SLOTS],
             last_fire: i64::MIN / 2,
@@ -1119,6 +1139,7 @@ impl Client {
             }
             self.charge_at = None;
             self.follow = NOBODY;
+            self.killer = (NOBODY, 0);
         }
         // A new round: the figure stands where the room put it and faces
         // the way the team faces at its end of the map. (Not the way the
@@ -1528,6 +1549,19 @@ impl Client {
                     if let Some(p) = self.pace.get_mut(usize::from(h.a)) {
                         p.fired_at = now;
                     }
+                    // A hard fight about the player rings its ears a little:
+                    // a dozen shots near it within two seconds, its own too.
+                    if usize::from(h.a) < SLOTS {
+                        let from = self.drawn(usize::from(h.a), room);
+                        if self.near(from, LOUD_M, room) > 0.0 {
+                            self.loud.rotate_left(1);
+                            self.loud[LOUD_SHOTS - 1] = now;
+                            if now - self.loud[0] < LOUD_MS {
+                                self.deafen(now, 0.45);
+                                self.loud = [i64::MIN / 2; LOUD_SHOTS];
+                            }
+                        }
+                    }
                     // (The knife's heavy blow is said with a bit of its
                     // own; it is heard as the knife.)
                     let wid = h.c & !weapons::HEAVY;
@@ -1621,6 +1655,11 @@ impl Client {
                     } else if h.b == self.you {
                         let by = name(h.a);
                         self.message = Some((format!("{by} slog ut dig"), now));
+                        // The eye goes to whoever put the player out, for a
+                        // while (the owner, 14 December).
+                        if usize::from(h.a) < SLOTS && h.a != self.you {
+                            self.killer = (h.a, h.t + KILLER_MS);
+                        }
                     } else if h.a == self.you {
                         // The player's own: said in the middle, a shot in
                         // the head by its name, and one through another
@@ -1768,6 +1807,14 @@ impl Client {
                         kind: if bursts { nade::HE } else { h.b },
                         since: now,
                     });
+                    // A blast near by rings the ears (the owner, 14
+                    // December).
+                    if bursts {
+                        let near = self.near(at, 9.0, room);
+                        if near > 0.15 {
+                            self.deafen(now, near.min(1.0));
+                        }
+                    }
                     // An explosion near by throws the view.
                     if bursts {
                         let near = self.near(at, 12.0, room);
@@ -2757,6 +2804,23 @@ impl Client {
         Some(done.clamp(0.0, 1.0))
     }
 
+    /// The player's ears ring at `now` as hard as `level` (0 to 1), when
+    /// that is more than they ring already: the ringing is heard.
+    fn deafen(&mut self, now: i64, level: f32) {
+        if level > self.deafness(now) + 0.1 {
+            self.deaf = (now, level);
+            self.cue(crate::sound::cue::DEAF, None, level);
+        }
+    }
+
+    /// How hard the player's ears ring at `now`, 0 to 1: other sounds are
+    /// heard that much less.
+    pub fn deafness(&self, now: i64) -> f32 {
+        let (at, level) = self.deaf;
+        let gone = (now - at) as f32 / (DEAF_MS as f32 * level.max(0.2));
+        (level * (1.0 - gone)).clamp(0.0, 1.0)
+    }
+
     /// The faction of team `team` for the match, or none (Arena 23).
     pub fn faction_of_team(&self, team: u8) -> u8 {
         if self.live {
@@ -3064,6 +3128,16 @@ impl Client {
         if me.alive() || !matches!(self.world.phase, Phase::Play | Phase::RoundEnd) {
             return None;
         }
+        // First, for a while, the one who put the player out, as long as it
+        // stands.
+        let (by, until) = self.killer;
+        let k = usize::from(by);
+        if k < SLOTS && self.world.now < until {
+            let f = &self.world.fig[k];
+            if f.present && f.alive() {
+                return Some(k);
+            }
+        }
         let team = me.team();
         // Where everyone is on their own, any who stands.
         let anyone = self.world.setup.mode == mode::LAST;
@@ -3107,6 +3181,8 @@ impl Client {
             .find(|&j| stands(j))
             .unwrap_or(at);
         self.follow = next as u8;
+        // The player chose: no more of the one who put it out.
+        self.killer = (NOBODY, 0);
     }
 
     /// Whether the player, out, may take over the figure followed: a bot
