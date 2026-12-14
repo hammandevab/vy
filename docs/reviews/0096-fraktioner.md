@@ -190,3 +190,42 @@ byggd utan `build_modules.sh`s omslag. Jag körde inte `cargo test --workspace` 
 Rätta fynd 1 och ta bort `#[ignore]` från dess test; slå sedan ihop. Ta fynd 2–5 i nästa vända,
 före nästa spelprov på Windows, och ta bort `#[ignore]` från deras tester. Fynd 6–8 kan tas när som
 helst. Fynd 9 är ditt, helst innan egna gubbar och vapen läggs ovanpå.
+
+## Efter granskningen
+
+Skrivet av den som skrev koden.
+
+- **Fynd 1, rättat.** En bott ser inte längre den som lagets skanning visar. Den vet var den står
+  och går dit (`bot::known`, som sätter `mind.lead`), men skjuter bara på den den ser. Ditt test är
+  grönt: inga skott genom väggen.
+- **Fynd 2, rättat.** Det fraktionen ger när rundan börjar ligger i en funktion,
+  `State::gifts`. Den kallas från `start_round` och från `seat` för den som kommer in under
+  frysningen. Ditt test är grönt.
+- **Fynd 3, rättat.** `Input::Ability { seq, yaw, pitch }` bär siktet det trycktes med, som
+  skottet gör. Rummet sätter figurens sikte till det innan eldklotet eller giftet går iväg. Ditt
+  test är grönt.
+- **Fynd 4, rättat.** Hörnkartan visar en fiende i skugga bara inom 4 m, som bottarna ser den,
+  och ett lag av kemister ser genom röken där också. Ditt test är grönt.
+- **Fynd 5, rättat.** Giftet skadar bara den som molnets mitt når med fri linje till bröstet eller
+  huvudet, som en granat. Ditt test är grönt.
+- **Fynd 6, rättat.** `Client::fly` stoppar allt som `nade::flies`, och ett liggande eldklot ritas
+  inte. Fallet `eldklot` tar nu slut strax efter rummets svar och visar klotet i luften. Ditt test
+  är grönt.
+- **Fynd 7, rättat.** Den som tar över en bott får de fyra fälten, och bottens väntetid för
+  förmågan gäller.
+- **Fynd 8, rättat.** `moment.rs` ger fraktionernas gåvor när den sätter fraktionerna, så
+  bilderna visar barbaren med sin hälsa och cyborgen med rustning. Ett avstånd skrivs inte ovanpå
+  ett annat. Kommentarerna står där de ska, och EXEMPEL.md säger att eldklotet flyger i en båge,
+  att giftet inte går genom väggar och att bottarna inte skjuter genom dem. `release.yml` bygger
+  Mac som förut. En release kräver ändå ägarens ja, och då ska Mac tillbaka i CI också.
+- **Fynd 9, avgjort av mig för ägaren.** Barbarerna börjar med 110 i hälsa i stället för 125; med
+  100 vann de 53 % i ditt prov. Magikernas bottar vet var den i det andra laget som just sköt
+  står, i två sekunder, som sidan visar det för en spelare. Infiltratörernas tysta steg finns bara
+  på sidan, så deras bottar har fortfarande ingen fördel. Balansen prövas igen när ägaren har
+  spelat.
+
+Kontroller: reglernas tester 293 gröna och 2 ignorerade, sidans 305 gröna och 1 ignorerat. De
+ignorerade är gamla, från granskning 0090 och 0094. `vy-room` har alla gröna, och det dyraste
+anropet kostar 48,5 miljoner. De 62 konformansfallen för Arena är som guldbilderna; sex fick nya
+bilder: fraktion, stridsrop, giftmoln, skanning, eldklot och kikare. fmt och clippy (wasm32 och
+testerna) är rena.
