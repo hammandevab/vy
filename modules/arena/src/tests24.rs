@@ -256,3 +256,34 @@ fn no_two_faces_are_drawn_in_one_place() {
         );
     }
 }
+
+/// A bike a rider lets go falls over onto its side in half a second and
+/// lies there; one the map laid stands on its stand; one that lay there
+/// when the page first heard of the room lies already (the owner, 14
+/// December).
+#[test]
+fn a_bike_let_go_falls_over_and_one_laid_by_the_map_stands() {
+    use crate::client::BIKE_FALL_MS;
+    use arena_rules::drops::Drop;
+    let mut c = Client::new();
+    let bike = |id: u16, by: u8| Drop {
+        id,
+        weapon: arena_rules::weapons::gear::BIKE,
+        by,
+        ..Drop::NONE
+    };
+    let laid = bike(1, arena_rules::NOBODY);
+    let early = bike(2, 3);
+    let late = bike(3, 4);
+    c.fell = vec![(1, 1_000), (2, i64::MIN / 2), (3, 5_000)];
+    assert!(
+        (c.bike_lean(&laid, 9_000) - 0.1).abs() < 1e-6,
+        "on its stand"
+    );
+    assert!(c.bike_lean(&early, 5_000) > 1.3, "already over");
+    let at = |ms: i64| c.bike_lean(&late, 5_000 + ms);
+    assert!((at(0) - 0.1).abs() < 1e-6, "upright as it is let go");
+    assert!(at(BIKE_FALL_MS / 2) < at(BIKE_FALL_MS * 3 / 4), "falling");
+    assert!(at(BIKE_FALL_MS / 2) < 0.6, "slowly at first");
+    assert!(at(BIKE_FALL_MS + 2_000) > 1.4, "over on its side");
+}

@@ -407,6 +407,8 @@ pub const DEAF_MS: i64 = 3_000;
 pub const LOUD_SHOTS: usize = 12;
 pub const LOUD_MS: i64 = 2_000;
 pub const LOUD_M: f32 = 6.0;
+/// How long a bike let go takes to fall onto its side.
+pub const BIKE_FALL_MS: i64 = 450;
 /// How long the eye follows whoever put the player out, before it goes
 /// to the player's own team.
 pub const KILLER_MS: i64 = 5_000;
@@ -538,6 +540,9 @@ pub struct Client {
     /// Who put the player out last, and until when (the room's time) the
     /// eye follows it.
     pub killer: (u8, i64),
+    /// When the page first saw each thing on the ground, by its number:
+    /// a bike let go falls over from then (the owner, 14 December).
+    pub fell: Vec<(u16, i64)>,
     /// When the player's ears began to ring and how hard, 0 to 1; and when
     /// the last shots near it were fired, a fight's worth (the owner, 14
     /// December).
@@ -715,6 +720,7 @@ impl Client {
             swings: 0,
             follow: NOBODY,
             killer: (NOBODY, 0),
+            fell: Vec::new(),
             deaf: (i64::MIN / 2, 0.0),
             loud: [i64::MIN / 2; LOUD_SHOTS],
             mvp: None,
@@ -959,6 +965,16 @@ impl Client {
             return false;
         };
         let rtt = (now - sent).max(0);
+        // What lies on the ground: what the page sees for the first time
+        // fell now, but what was there at the first answer.
+        let fresh = if self.live { now } else { i64::MIN / 2 };
+        self.fell
+            .retain(|&(id, _)| world.drops[..world.n_drops].iter().any(|d| d.id == id));
+        for d in &world.drops[..world.n_drops] {
+            if !self.fell.iter().any(|&(id, _)| id == d.id) {
+                self.fell.push((d.id, fresh));
+            }
+        }
         // The clock from the quickest of the latest answers: the room's
         // time then was half the way there. One that waited somewhere on
         // the way says the clocks are further apart than they are, by
@@ -2819,6 +2835,30 @@ impl Client {
         let (at, level) = self.deaf;
         let gone = (now - at) as f32 / (DEAF_MS as f32 * level.max(0.2));
         (level * (1.0 - gone)).clamp(0.0, 1.0)
+    }
+
+    /// How far over a bike lying on the ground leans, in radians, at the
+    /// page's `now`: one the map laid stands on its stand; one a rider let
+    /// go falls over onto its side in half a second, and bounces a little
+    /// (the owner, 14 December).
+    pub fn bike_lean(&self, d: &arena_rules::drops::Drop, now: i64) -> f32 {
+        const STAND: f32 = 0.1;
+        const LIES: f32 = 1.42;
+        if d.by == NOBODY {
+            return STAND;
+        }
+        let since = self
+            .fell
+            .iter()
+            .find(|&&(id, _)| id == d.id)
+            .map_or(i64::MAX / 4, |&(_, at)| now - at);
+        let t = since as f32 / BIKE_FALL_MS as f32;
+        if t >= 1.0 {
+            let after = (since - BIKE_FALL_MS) as f32 / 1000.0;
+            let bounce = 0.08 * libm::expf(-after * 9.0) * libm::sinf(after * 40.0).abs();
+            return LIES - bounce;
+        }
+        STAND + (LIES - STAND) * t.max(0.0) * t.max(0.0)
     }
 
     /// The faction of team `team` for the match, or none (Arena 23).

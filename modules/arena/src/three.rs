@@ -2246,7 +2246,14 @@ impl Three {
                     continue;
                 }
                 let yaw = f32::from(d.mag) / 256.0 * TAU;
-                let base = mul(&shift(on), &mul(&turn_y(yaw), &turn_z(PARKED_LEAN)));
+                // Over on its side, the bar and the pedal keep it a hand
+                // over the ground.
+                let lean = c.bike_lean(d, v.now);
+                let up = 0.2 * ((lean - 0.1) / 1.32).clamp(0.0, 1.0);
+                let base = mul(
+                    &shift([on[0], on[1] + up, on[2]]),
+                    &mul(&turn_y(yaw), &turn_z(lean)),
+                );
                 let far = away(v.eye.at, on) > props::FAR;
                 self.bike(f, &base, d.spare, 0.0, far, !far)?;
                 continue;
@@ -3107,9 +3114,6 @@ impl Three {
 /// Where the middle of a bike's grips is drawn in the first person: how
 /// far under the eye and before it, in metres (`Three::ridden`).
 const RIDDEN_GRIPS: [f32; 2] = [-0.22, 0.5];
-
-/// How far a bike that stands on its own leans over, in radians.
-const PARKED_LEAN: f32 = 0.1;
 
 /// Which agent (`figures`) figure `i` of the world is: of its side, the
 /// one its place in the world's list says, so that it keeps its clothes
