@@ -84,6 +84,8 @@ mod tests2;
 #[cfg(test)]
 mod tests20;
 #[cfg(test)]
+mod tests22;
+#[cfg(test)]
 mod tests3;
 #[cfg(test)]
 mod tests4;
@@ -1023,6 +1025,25 @@ pub mod hap {
     pub const TAKE: u8 = 11;
     /// `a`, the host, started the match afresh.
     pub const RESTART: u8 = 12;
+    /// What can break broke (Arena 22): number `a` of the map's
+    /// (`Map::break_ids`), of look `c`, whose middle is `at`.
+    pub const BROKE: u8 = 13;
+}
+
+/// What a grenade bursting takes of what breaks near it, and a fire of
+/// napalm each beat of the wood in it (Arena 22).
+pub const WALL_BURST: u16 = 400;
+pub const WALL_FIRE: u16 = 12;
+
+/// How far a point is from the nearest of a solid's box, in units.
+fn box_apart(o: (i64, i64, i64), s: &Solid) -> i64 {
+    let off = |v: i64, lo: i32, hi: i32| (i64::from(lo) - v).max(v - i64::from(hi)).max(0);
+    let (dx, dy, dz) = (
+        off(o.0, s.x0, s.x1),
+        off(o.1, s.y0, s.y1),
+        off(o.2, s.z0, s.z1),
+    );
+    geo::isqrt(dx * dx + dy * dy + dz * dz)
 }
 
 /// Something that happened at one moment, for the page to show.
@@ -1286,6 +1307,11 @@ pub struct State {
     /// waits for it ([`NEW_MATCH_EVERY`]).
     pub match_due: i64,
     pub pending: Option<(u8, Setup)>,
+    /// What of the map can break and is gone, a bit for each by its number
+    /// (`Map::break_ids`), and what each has taken (Arena 22): at the
+    /// start of a round all stands and no barricade is built.
+    pub gone: u64,
+    pub wear: [u16; geo::MOST_BREAKS],
 }
 
 impl Default for State {
@@ -1344,6 +1370,8 @@ impl State {
             woke: 0,
             match_due: i64::MIN / 4,
             pending: None,
+            gone: 0,
+            wear: [0; geo::MOST_BREAKS],
         }
     }
 
@@ -1479,7 +1507,83 @@ impl State {
 
     /// Its ground.
     pub fn ground(&self) -> Ground<'static> {
-        self.the_map().ground()
+        self.the_map().ground().without(self.gone)
+    }
+
+    /// Solid `id` of the map takes `harm` (Arena 22): one that can break
+    /// and is there breaks when it has taken what it can. Everyone takes
+    /// their way afresh from now, for the ground has changed.
+    fn wear_down(&mut self, id: usize, harm: u16) {
+        let map = self.the_map();
+        let Some(&b) = map.breaks.get(id) else {
+            return;
+        };
+        if b == geo::NOT_BREAK || self.gone & 1 << b != 0 || harm == 0 {
+            return;
+        }
+        let s = map.solids[id];
+        let most = maps::look::breaks(s.look).unwrap_or(u16::MAX);
+        let w = &mut self.wear[usize::from(b)];
+        *w = w.saturating_add(harm).min(most);
+        if *w < most {
+            return;
+        }
+        self.gone |= 1 << b;
+        let mid = ((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2);
+        self.happened(hap::BROKE, b, NOBODY, s.look, mid);
+        self.ground_changed();
+    }
+
+    /// A grenade bursting at `o`, harming within `reach`, wears down what
+    /// breaks about it: [`WALL_BURST`] within two sevenths of its reach,
+    /// and less and less out to all of it, through anything (Arena 22).
+    pub(crate) fn burst_walls(&mut self, o: (i64, i64, i64), reach: i32) {
+        let map = self.the_map();
+        let reach = i64::from(reach);
+        let full = reach * 2 / 7;
+        for (b, id) in map.break_ids() {
+            if self.gone & 1 << b != 0 {
+                continue;
+            }
+            let far = box_apart(o, &map.solids[id]);
+            if far >= reach {
+                continue;
+            }
+            let harm = if far <= full {
+                WALL_BURST
+            } else {
+                (i64::from(WALL_BURST) * (reach - far) / (reach - full)) as u16
+            };
+            self.wear_down(id, harm);
+        }
+    }
+
+    /// A fire of napalm on the floor at `p` burns the wood that breaks
+    /// within its reach a little each beat (`nade::FIRE_BEAT`): a door or
+    /// a barricade in it is gone in about five seconds (Arena 22).
+    pub(crate) fn burn_walls(&mut self, p: (i32, i32, i32)) {
+        let map = self.the_map();
+        let o = (i64::from(p.0), i64::from(p.1), i64::from(p.2));
+        for (b, id) in map.break_ids() {
+            let s = map.solids[id];
+            let wood = matches!(s.look, maps::look::DOOR | maps::look::BARRICADE);
+            if !wood || self.gone & 1 << b != 0 {
+                continue;
+            }
+            if box_apart(o, &s) < i64::from(nade::FIRE_R) {
+                self.wear_down(id, WALL_FIRE);
+            }
+        }
+    }
+
+    /// The ground changed now: everyone takes their way afresh from where
+    /// they are, and no move reaches back past this moment.
+    fn ground_changed(&mut self) {
+        for i in 0..SLOTS {
+            if self.fig[i].present && self.fig[i].alive {
+                self.rewalk(i);
+            }
+        }
     }
 
     fn happened(&mut self, kind: u8, a: u8, b: u8, c: u8, at: (i32, i32, i32)) {
@@ -1961,7 +2065,7 @@ impl State {
         self.start_round();
     }
 
-    fn start_round(&mut self) {
+    pub(crate) fn start_round(&mut self) {
         let now = self.t;
         self.round = self.round.saturating_add(1);
         self.phase = Phase::Freeze;
@@ -1985,6 +2089,10 @@ impl State {
         self.drops = [drops::Drop::NONE; drops::DROPS];
         self.harm = [[0; SLOTS]; SLOTS];
         self.storm_at = NEVER;
+        // Everything that breaks stands again, and no barricade is built
+        // (Arena 22).
+        self.gone = self.the_map().unbuilt();
+        self.wear = [0; geo::MOST_BREAKS];
         for f in self.fig.iter_mut() {
             f.dmg_round = 0;
             f.nade_round = 0;
@@ -2797,6 +2905,18 @@ impl State {
             // Through what it can go through, with less harm after it.
             let crossed = shot::crossings(&ground, eye, d, i64::from(w.reach));
             let (wall, kept, through) = shot::pierced(&crossed, w.pierce);
+            // What breaks takes the harm of the shot: what it went
+            // through, and what it stopped in (Arena 22).
+            let mut wears = [(0usize, 0u16); shot::CROSSINGS];
+            let mut n_wears = 0;
+            for k in 0..crossed.n {
+                let (a, _, look) = crossed.solid[k];
+                let stopped_in = k == through && a.le(wall) && wall.le(a);
+                if (k < through || stopped_in) && maps::look::breaks(look).is_some() {
+                    wears[n_wears] = (usize::from(crossed.id[k]), shot::wall_harm(&w, wid));
+                    n_wears += 1;
+                }
+            }
             // The figures in its way before the wall, nearest first: it
             // goes through each with less harm after it (`BODY_PIERCE`).
             let mut hits = [(Frac::ZERO, 0usize, Zone::Chest); SLOTS];
@@ -2946,6 +3066,9 @@ impl State {
                     shown,
                     (e.0 as i32, e.1 as i32, e.2 as i32),
                 );
+            }
+            for &(id, harm) in &wears[..n_wears] {
+                self.wear_down(id, harm);
             }
         }
         for &j in &order[..n_order] {

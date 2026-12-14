@@ -768,6 +768,8 @@ impl State {
                         }
                     }
                 }
+                // What breaks about it is worn down (Arena 22).
+                self.burst_walls(o, reach);
             }
             FLASH => {
                 for j in 0..SLOTS {
@@ -853,6 +855,8 @@ impl State {
                     self.burn(usize::from(fire.by), fire.team, j, FIRE_HARM, chest);
                 }
             }
+            // Wood in it burns (Arena 22).
+            self.burn_walls(fire.p);
         }
         self.fire_at = if self.fires.iter().any(|f| f.until > now) {
             now + FIRE_BEAT

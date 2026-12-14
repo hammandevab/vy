@@ -60,6 +60,10 @@ fn exact_ways(map: &Map, ceilings: bool) -> (usize, usize, Vec<u8>, Vec<Option<i
     let (hx, hy) = (i64::from(map.hx), i64::from(map.hy));
     for k in order {
         let s = &solids[k];
+        // (A barricade not built is no wall to the ways, Arena 22.)
+        if s.look == crate::maps::look::BARRICADE {
+            continue;
+        }
         let (z0, z1) = (i64::from(s.z0), i64::from(s.z1));
         let (i0, i1) = range(-hx, i64::from(s.x0) - f, i64::from(s.x1) + f, 2 * w as i64);
         let (j0, j1) = range(-hy, i64::from(s.y0) - f, i64::from(s.y1) + f, 2 * h as i64);

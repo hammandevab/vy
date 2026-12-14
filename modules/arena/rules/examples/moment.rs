@@ -43,6 +43,8 @@
 //! With `sprint` the player sprints the way it faces for the 400 ms up
 //! to the moment, which comes that much later; with `breath:<n>` its
 //! breath is that much when it begins (Arena 20).
+//! With `built` every barricade of the map is built, and with `worn`
+//! everything that breaks is half worn down (Arena 22).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -263,6 +265,18 @@ fn main() {
         };
         room.input(slot, go);
         room.advance(t + 400);
+    }
+    // Every barricade built, and with `worn` everything that breaks
+    // half worn down (Arena 22).
+    if has("built") {
+        room.gone = 0;
+    }
+    if has("worn") {
+        let map = room.the_map();
+        for (b, k) in map.break_ids() {
+            let most = arena_rules::maps::look::breaks(map.solids[k].look).unwrap_or(0);
+            room.wear[b] = most / 2;
+        }
     }
     if has("scope") {
         room.input(slot, Input::Scope { seq: 200, on: true });

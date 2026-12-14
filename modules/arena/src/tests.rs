@@ -978,7 +978,15 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
     let units = |v: f32| -> i32 { libm::roundf(v * (M as f32) / 100.0) as i32 * 100 };
     let (mut seen, mut hidden) = (0u64, 0u64);
     for map in MAPS.iter() {
-        let all = map.solids;
+        // (What breaks is drawn by itself, and hides nothing of the map,
+        // Arena 22.)
+        let kept: Vec<Solid> = map
+            .solids
+            .iter()
+            .filter(|s| !crate::models::breaks(s))
+            .copied()
+            .collect();
+        let all = &kept[..];
         // (A ramp's steps are half a twentieth off it: Arena 17.)
         let ramp = |s: &Solid| look::ramp(s.look).is_some();
         for s in all {
@@ -9944,7 +9952,10 @@ fn every_solid_that_touches_another_shares_a_square_with_it() {
         // (But a prop's solids, which are drawn as its shape and hide
         // nothing: they are in no square, Arena 18.)
         let grid = crate::models::Grid::of(map.solids, map.props);
-        let hidden = |j: usize| crate::props::hidden(map.props, j);
+        // (Nor what breaks, which is drawn by itself and hides nothing,
+        // Arena 22.)
+        let hidden =
+            |j: usize| crate::props::hidden(map.props, j) || crate::models::breaks(&map.solids[j]);
         for (i, s) in map.solids.iter().enumerate() {
             grid.about(s, &mut maybe);
             assert!(

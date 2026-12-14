@@ -231,6 +231,12 @@ impl Nav {
         };
         for &k in &order[..n] {
             let s = &map.solids[usize::from(k)];
+            // The ways are the map's as a round begins: a door and a wall
+            // of plaster stand, and no barricade is built. A bot whose way
+            // a barricade comes across breaks it (Arena 22).
+            if s.look == crate::maps::look::BARRICADE {
+                continue;
+            }
             let (z0, z1) = (s.z0 / FINE, s.z1 / FINE);
             let (i0, i1) = range(-hx, i64::from(s.x0) - f, i64::from(s.x1) + f, 2 * w as i64);
             let (j0, j1) = range(-hy, i64::from(s.y0) - f, i64::from(s.y1) + f, 2 * h as i64);

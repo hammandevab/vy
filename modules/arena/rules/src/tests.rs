@@ -82,7 +82,12 @@ fn the_maps_are_open_where_they_have_to_be() {
         let (w, h) = ((2 * map.hx / M) as usize, (2 * map.hy / M) as usize);
         assert!(w <= nav::SQUARES && h <= nav::SQUARES && w * h <= nav::CELLS);
         // The index leaves out nothing a figure can touch where it is.
-        let plain = Ground::plain(map.solids, map.hx, map.hy);
+        // (With what is gone as a round begins: no barricade, Arena 22.)
+        let plain = Ground {
+            breaks: map.breaks,
+            gone: map.unbuilt(),
+            ..Ground::plain(map.solids, map.hx, map.hy)
+        };
         for _ in 0..4_000 {
             let p = (
                 dice.between(-i64::from(map.hx), i64::from(map.hx)) as i32,

@@ -527,7 +527,7 @@ pub fn look_weights(
         .enumerate()
         .filter(|(_, s)| s.look == look)
         .map(|(i, s)| {
-            if crate::props::hidden(props, i) {
+            if crate::props::hidden(props, i) || breaks(s) {
                 0
             } else {
                 1 + grid.crowd(s)
@@ -613,7 +613,7 @@ pub fn solids_by(
         let at = before;
         before += weights[rank];
         rank += 1;
-        if at / each != usize::from(part) || crate::props::hidden(props, i) {
+        if at / each != usize::from(part) || crate::props::hidden(props, i) || breaks(s) {
             continue;
         }
         // Only what touches the solid can hide any of it; in the order
@@ -777,6 +777,13 @@ pub(crate) struct Grid {
     cells: alloc::vec::Vec<alloc::vec::Vec<u16>>,
 }
 
+/// Whether solid `s` is one that breaks (Arena 22): it is in no model of
+/// the map, and hides no face of another, for it may be gone; the page
+/// draws it by itself while it stands.
+pub(crate) fn breaks(s: &Solid) -> bool {
+    arena_rules::maps::look::breaks(s.look).is_some()
+}
+
 impl Grid {
     /// Eight metres square: a house or two.
     const CELL: i32 = 8 * M;
@@ -797,7 +804,7 @@ impl Grid {
             cells: alloc::vec![alloc::vec::Vec::new(); w * h],
         };
         for (j, t) in all.iter().enumerate() {
-            if crate::props::hidden(props, j) {
+            if crate::props::hidden(props, j) || breaks(t) {
                 continue;
             }
             let (a, b, c, d) = grid.span(t);

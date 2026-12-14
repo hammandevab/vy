@@ -756,7 +756,7 @@ impl Client {
     }
 
     fn ground(&self) -> Ground<'static> {
-        self.map().ground()
+        self.map().ground().without(self.world.gone)
     }
 
     /// Whether the room takes a shot at its time `room`, as far as the

@@ -840,23 +840,80 @@ pub struct Near<'a> {
     ids: Option<&'a [u16]>,
     k: usize,
     extra: &'a [Solid],
+    breaks: &'a [u8],
+    gone: u64,
 }
 
 impl<'a> Iterator for Near<'a> {
     type Item = &'a Solid;
 
     fn next(&mut self) -> Option<&'a Solid> {
-        let k = self.k;
-        self.k += 1;
-        let n = self.ids.map_or(self.solids.len(), <[u16]>::len);
-        if k >= n {
-            return self.extra.get(k - n);
+        // Where nothing is gone, as on most maps all the time, the list as
+        // it is: the walking of figures asks it more than anything else.
+        if self.gone == 0 {
+            let k = self.k;
+            self.k += 1;
+            let n = self.ids.map_or(self.solids.len(), <[u16]>::len);
+            if k >= n {
+                return self.extra.get(k - n);
+            }
+            return match self.ids {
+                Some(ids) => self.solids.get(usize::from(ids[k])),
+                None => self.solids.get(k),
+            };
         }
-        match self.ids {
-            Some(ids) => self.solids.get(usize::from(ids[k])),
-            None => self.solids.get(k),
+        loop {
+            let k = self.k;
+            self.k += 1;
+            let n = self.ids.map_or(self.solids.len(), <[u16]>::len);
+            if k >= n {
+                return self.extra.get(k - n);
+            }
+            let id = match self.ids {
+                Some(ids) => usize::from(ids[k]),
+                None => k,
+            };
+            if is_gone(self.breaks, self.gone, id) {
+                continue;
+            }
+            return self.solids.get(id);
         }
     }
+}
+
+/// What a solid that can break is not: one of the map's
+/// ([`Ground::breaks`]).
+pub const NOT_BREAK: u8 = u8::MAX;
+
+/// The most solids of a map that can break, both sides together: one bit
+/// each in [`Ground::gone`].
+pub const MOST_BREAKS: usize = 64;
+
+/// Whether solid `id` is gone: one that can break and has, or a
+/// barricade not built (Arena 22).
+#[inline]
+fn is_gone(breaks: &[u8], gone: u64, id: usize) -> bool {
+    gone != 0
+        && breaks
+            .get(id)
+            .is_some_and(|&b| b != NOT_BREAK && gone & (1 << b) != 0)
+}
+
+/// Each solid's number among those that can break, or [`NOT_BREAK`]: by
+/// its look ([`crate::maps::look::breaks`]), in the order of the list.
+pub const fn break_numbers<const N: usize>(solids: &[Solid; N]) -> [u8; N] {
+    let mut out = [NOT_BREAK; N];
+    let mut i = 0;
+    let mut n = 0;
+    while i < N {
+        if crate::maps::look::breaks(solids[i].look).is_some() {
+            assert!(n < MOST_BREAKS, "at most 64 solids that break");
+            out[i] = n as u8;
+            n += 1;
+        }
+        i += 1;
+    }
+    out
 }
 
 /// A floor of `2·hx` by `2·hy` about the origin with solids on it: a
@@ -880,6 +937,12 @@ pub struct Ground<'a> {
     /// figure's course has in its way (`Course::blocks`). Every question
     /// of where a figure can be asks them after the map's; no shot does.
     pub extra: &'a [Solid],
+    /// Each solid's number among those that can break, or [`NOT_BREAK`]
+    /// (empty where none can), and which of them are gone: a bit for each
+    /// by its number (Arena 22). A solid that is gone is in no answer of
+    /// the ground, though it stays in the index.
+    pub breaks: &'a [u8],
+    pub gone: u64,
 }
 
 impl<'a> Ground<'a> {
@@ -893,7 +956,19 @@ impl<'a> Ground<'a> {
             fine: None,
             yard: None,
             extra: &[],
+            breaks: &[],
+            gone: 0,
         }
+    }
+
+    /// The same ground with the solids of `gone` gone ([`Ground::gone`]).
+    pub fn without(self, gone: u64) -> Ground<'a> {
+        Ground { gone, ..self }
+    }
+
+    /// Whether solid `id` of the list is there: not one that is gone.
+    pub fn present(&self, id: usize) -> bool {
+        !is_gone(self.breaks, self.gone, id)
     }
 
     /// The same ground with `extra` in it as well ([`Ground::extra`]).
@@ -928,9 +1003,14 @@ impl<'a> Ground<'a> {
         near((x0, y0, x1, y1)) || near((-x1, -y1, -x0, -y0))
     }
 
-    /// Every solid of the ground.
-    pub fn all(&self) -> core::iter::Copied<core::slice::Iter<'a, Solid>> {
-        self.solids.iter().copied()
+    /// Every solid of the ground that is there.
+    pub fn all(&self) -> impl Iterator<Item = Solid> + 'a {
+        let (breaks, gone) = (self.breaks, self.gone);
+        self.solids
+            .iter()
+            .enumerate()
+            .filter(move |&(k, _)| !is_gone(breaks, gone, k))
+            .map(|(_, s)| *s)
     }
 
     /// The square of the index a place is in.
@@ -957,10 +1037,11 @@ impl<'a> Ground<'a> {
         mut keep: impl FnMut(&Solid) -> bool,
     ) -> bool {
         if self.index.is_none() {
-            return self.solids.iter().all(keep);
+            return self.all().all(|s| keep(&s));
         }
         self.lists_along(a, b, |list| {
-            list.iter().all(|&k| keep(&self.solids[usize::from(k)]))
+            list.iter()
+                .all(|&k| !self.present(usize::from(k)) || keep(&self.solids[usize::from(k)]))
         })
     }
 
@@ -976,7 +1057,9 @@ impl<'a> Ground<'a> {
         let mut set = [0u64; SET_WORDS];
         self.lists_along(a, b, |list| {
             for &k in list {
-                set[usize::from(k) / 64] |= 1 << (k % 64);
+                if self.present(usize::from(k)) {
+                    set[usize::from(k) / 64] |= 1 << (k % 64);
+                }
             }
             true
         });
@@ -1050,6 +1133,8 @@ impl<'a> Ground<'a> {
             ids: None,
             k: 0,
             extra: self.extra,
+            breaks: self.breaks,
+            gone: self.gone,
         };
         let Some(ix) = self.index else {
             return all;
@@ -1071,6 +1156,8 @@ impl<'a> Ground<'a> {
             ids: Some(ix.list((j * i32::from(ix.nx) + i) as usize)),
             k: 0,
             extra: self.extra,
+            breaks: self.breaks,
+            gone: self.gone,
         }
     }
 
@@ -1091,6 +1178,8 @@ impl<'a> Ground<'a> {
             ids: Some(fx.list(j * usize::from(fx.nx) + i)),
             k: 0,
             extra: self.extra,
+            breaks: self.breaks,
+            gone: self.gone,
         }
     }
 
@@ -1105,6 +1194,8 @@ impl<'a> Ground<'a> {
             ids,
             k: 0,
             extra: self.extra,
+            breaks: self.breaks,
+            gone: self.gone,
         }
     }
 
@@ -1426,6 +1517,8 @@ impl<'a> Ground<'a> {
                 ids: Some(ids),
                 k: 0,
                 extra: self.extra,
+                breaks: self.breaks,
+                gone: self.gone,
             },
             Few::Near(home) => self.near(home),
         }
@@ -1464,6 +1557,9 @@ impl<'a> Ground<'a> {
         let my = i64::from(FIGURE) + i64::from(d.1.abs()) + i64::from(s.1.abs()) + 2;
         let mut k = 0;
         for &id in list {
+            if !self.present(usize::from(id)) {
+                continue;
+            }
             let w = &self.solids[usize::from(id)];
             if i64::from(w.x1) + mx >= x0
                 && i64::from(w.x0) - mx <= x1

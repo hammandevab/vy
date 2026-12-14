@@ -314,6 +314,8 @@ pub const GUARD: u8 = 255;
 #[derive(Clone, Copy, Debug)]
 pub struct Crossings {
     pub solid: [(Frac, Frac, u8); CROSSINGS],
+    /// The place of each in the ground's list, for what breaks (Arena 22).
+    pub id: [u16; CROSSINGS],
     pub n: usize,
     /// More solids lay on the way than are listed: the shot stops at the
     /// first that is not.
@@ -322,6 +324,17 @@ pub struct Crossings {
     pub end: Frac,
     /// Where it comes into a yard where a team begins, from outside it.
     pub yard: Option<Frac>,
+}
+
+/// What a shot of weapon `wid`, which is `w`, takes of a solid that can
+/// break, each pellet that reaches it (Arena 22): its harm, and the
+/// knife's three times that, for a blade splits wood and plaster.
+pub fn wall_harm(w: &crate::weapons::Weapon, wid: u8) -> u16 {
+    if wid == crate::weapons::KNIFE {
+        w.damage.saturating_mul(3)
+    } else {
+        w.damage
+    }
 }
 
 /// What a ray from `o` along `d` meets within `reach` units.
@@ -336,6 +349,7 @@ pub fn crossings(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> C
     let r = span(o, far);
     let mut out = Crossings {
         solid: [(Frac::ZERO, Frac::ZERO, 0); CROSSINGS],
+        id: [0; CROSSINGS],
         n: 0,
         more: None,
         floor: None,
@@ -380,6 +394,10 @@ pub fn crossings(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> C
         Some(k)
     };
     while let Some(k) = next() {
+        if !ground.present(k) {
+            continue;
+        }
+        let id = k;
         let s = ground.solids[k];
         if !near(&s, &r) || beside(&s, o, far) {
             continue;
@@ -408,11 +426,13 @@ pub fn crossings(ground: &Ground<'_>, o: V, d: (i32, i32, i32), reach: i64) -> C
         let mut j = out.n - 1;
         while j > k {
             out.solid[j] = out.solid[j - 1];
+            out.id[j] = out.id[j - 1];
             j -= 1;
         }
         // What stands about a yard is as nothing goes through.
         let look = if ground.guards(&s) { GUARD } else { s.look };
         out.solid[k] = (a, b, look);
+        out.id[k] = id as u16;
     }
     if d.2 < 0 && o.2 > 0 {
         out.floor = Some(Frac::new(-i128::from(o.2), i128::from(d.2)));

@@ -248,6 +248,8 @@ fn what_a_shot_keeps_is_counted_solid_by_solid() {
             fine: None,
             yard: None,
             extra: &[],
+            breaks: &[],
+            gone: 0,
         };
         let c = shot::crossings(&ground, eye, along, 50 * i64::from(M));
         let (stop, kept, through) = shot::pierced(&c, weapons::get(weapons::RIFLE).pierce);
