@@ -294,8 +294,7 @@ fn wall(s: &State) -> (i32, i32, i32, i32) {
                 i64::from(flat) + i64::from(per_m) * i64::from(thick) / i64::from(M)
             });
             take.is_some_and(|t| t > i64::from(pistol) && t < 8_000)
-                && thick >= M / 3
-                && thick <= 7 * M
+                && (M / 3..=7 * M).contains(&thick)
                 && w.x1 - w.x0 >= 2 * M
                 && w.z1 - w.z0 >= 2 * M + M / 2
         })

@@ -835,8 +835,17 @@ skyddsdräkt med gasmask eller andningsskydd och tankar på ryggen, cyborgerna m
 metall och ett lysande öga eller ett visir. Spelaren ser sin fraktions armar framför sig. I Sist
 kvar bär alla de sex agenterna som förut. Sidan bygger fraktionernas delar efter granaterna, och
 matchens två fraktioner före ljuden; en agent vars delar inte är klara ritas som sin fraktions
-förste, eller som det blå lagets. Fallen `klader-*` visar varje fraktion. Fraktionernas egna vapen
-kommer i nästa steg (`docs/notes/arena-23.md`).
+förste, eller som det blå lagets. Fallen `klader-*` visar varje fraktion.
+
+Varje fraktion har sina egna vapen (Arena 25): butiken säljer sex eller sju, bland dem fraktionens
+eget, och vapen som ligger på marken tar vem som helst. Infiltratörerna börjar med en ljuddämpad
+pistol som knappt hörs och vars skott inte syns, och köper prickskyttegeväret; Barbarerna köper
+stridsyxan, som hugger som kniven men når 2,2 meter och går genom västen; Magikerna köper staven,
+vars lysande skott smäller lite där de träffar; Cyborgerna köper rälsgeväret, vars skott går genom
+de flesta väggar; Kemisterna köper granaterna för halva priset och bär två napalm. Bottarna köper
+det deras fraktion säljer. Vilka vapen varje fraktion har står i `docs/notes/arena-25.md`. Fallen
+`kopyxa` och `kopralsgevar` visar två fraktioners butiker, och `yxa`, `stav` och `ralsgevar` deras
+vapen i handen (trådens version 23).
 
 **Landminor** (Arena 24). Sist bland granaterna i butiken: tre minor för 3 000, och inga fler förrän
 de är lagda. Tangenten 8 tar en mina i handen, och avtryckaren lägger den på marken en halv meter

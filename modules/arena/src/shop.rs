@@ -258,8 +258,9 @@ pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
 impl Layout {
     /// The group and the place in it of what is under `(x, y)`.
     pub fn at(&self, x: f32, y: f32) -> Option<(usize, usize)> {
-        (0..GROUPS.len())
-            .find_map(|g| (0..most_in(g)).find_map(|k| self.rows[g][k].contains(x, y).then_some((g, k))))
+        (0..GROUPS.len()).find_map(|g| {
+            (0..most_in(g)).find_map(|k| self.rows[g][k].contains(x, y).then_some((g, k)))
+        })
     }
 }
 
@@ -350,7 +351,9 @@ pub fn words(item: u8) -> Vec<String> {
         }
         Some((weapons::STAFF, _)) => {
             let w = weapons::get(weapons::STAFF);
-            out.push(String::from("Lysande skott som smäller lite där de träffar."));
+            out.push(String::from(
+                "Lysande skott som smäller lite där de träffar.",
+            ));
             out.push(alloc::format!(
                 "Skada upp till {} · magasin {}",
                 arena_rules::nade::BOLT_MOST,
@@ -360,13 +363,21 @@ pub fn words(item: u8) -> Vec<String> {
         }
         Some((weapons::RAIL, _)) => {
             let w = weapons::get(weapons::RAIL);
-            out.push(alloc::format!("Skada {} · magasin {}", w.damage, w.magazine));
+            out.push(alloc::format!(
+                "Skada {} · magasin {}",
+                w.damage,
+                w.magazine
+            ));
             out.push(String::from("Skjuter genom de flesta väggar."));
             out.push(String::from("Cyborgernas egen."));
         }
         Some((weapons::SILENCED, _)) => {
             let w = weapons::get(weapons::SILENCED);
-            out.push(alloc::format!("Skada {} · magasin {}", w.damage, w.magazine));
+            out.push(alloc::format!(
+                "Skada {} · magasin {}",
+                w.damage,
+                w.magazine
+            ));
             out.push(String::from("Hörs knappt, och skottet syns inte."));
             out.push(String::from("Infiltratörernas egen."));
         }
