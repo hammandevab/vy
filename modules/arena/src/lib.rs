@@ -107,6 +107,8 @@ mod review_0103;
 #[cfg(test)]
 mod review_0104;
 #[cfg(test)]
+mod review_0106;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests14;
