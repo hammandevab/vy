@@ -50,6 +50,9 @@ fn scene(seed: u64) -> (State, usize, Scene) {
     let mut room = State::new();
     room.open(seed);
     let me = room.join(b"Prov").unwrap();
+    // The six of the sides, as before the factions: a team of a faction
+    // wears its own (Arena 24, `tests24`).
+    room.faction = [arena_rules::faction::NONE; 2];
     let mut three = Three::new();
     let map = usize::from(room.map);
     while three.build(map, false).unwrap() {}
@@ -164,7 +167,7 @@ fn review_0085_the_red_side_wears_three_heads() {
         room.fig[j].helmet = false;
     }
     let all = drawn(&room, me, &mut s);
-    for a in 3..AGENTS {
+    for a in 3..2 * figures::TO_A_SIDE {
         assert!(
             all.contains(&kept_as(a, part::HEAD)),
             "agent {a}'s head is drawn"

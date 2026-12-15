@@ -294,3 +294,37 @@ fn a_bike_let_go_falls_over_and_one_laid_by_the_map_stands() {
     assert!(at(BIKE_FALL_MS / 2) < 0.6, "slowly at first");
     assert!(at(BIKE_FALL_MS + 2_000) > 1.4, "over on its side");
 }
+
+/// A team of a faction wears its faction's agents (Arena 24): the two of
+/// the faction in turn by their places, the other team the other
+/// faction's; and where everyone is on their own, the six as before.
+#[test]
+fn a_team_of_a_faction_wears_the_faction_s_agents() {
+    use crate::figures::{self, TO_A_FACTION, TO_A_SIDE};
+    let mut r = Room::new();
+    let mut c = Client::new();
+    r.playing(&mut c);
+    let factions = c.world.faction;
+    assert_ne!(factions[0], factions[1], "{factions:?}");
+    let mut worn = [alloc::vec::Vec::new(), alloc::vec::Vec::new()];
+    for i in 0..SLOTS {
+        if !c.world.fig[i].present {
+            continue;
+        }
+        let team = usize::from(c.world.fig[i].team().min(1));
+        let a = crate::three::agent(&c, i);
+        let first = 2 * TO_A_SIDE + usize::from(factions[team]) * TO_A_FACTION;
+        assert!((first..first + TO_A_FACTION).contains(&a), "figure {i} of team {team}: agent {a}");
+        assert_eq!(figures::first_of(a), first);
+        worn[team].push(a);
+    }
+    assert!(worn.iter().all(|w| !w.is_empty()), "{worn:?}");
+    // Where everyone is on their own, the player of the blue side and
+    // the others of the red, as before the factions.
+    c.world.setup.mode = mode::LAST;
+    for i in 0..SLOTS {
+        let a = crate::three::agent(&c, i);
+        assert!(a < 2 * TO_A_SIDE, "{a}");
+        assert_eq!(a < TO_A_SIDE, i == usize::from(c.you), "figure {i}: agent {a}");
+    }
+}
