@@ -553,6 +553,22 @@ pub fn look_weights(
         .map(|(i, s)| {
             if crate::props::hidden(props, i) || breaks(s) {
                 0
+            } else if s.look == arena_rules::maps::look::RACK {
+                // A rack is uprights, shelves and goods (Arena 28).
+                let long = (s.x1 - s.x0).max(s.y1 - s.y0) / M;
+                1 + 160 * long.max(1) as usize
+            } else if s.look == arena_rules::maps::look::RAIL {
+                // A rail is many pieces, a post and two bars about every
+                // 1.2 m (Arena 28): it weighs as much, so that one frame
+                // builds a part of the rails.
+                let long = (s.x1 - s.x0).max(s.y1 - s.y0) / M;
+                1 + 50 * long.max(1) as usize
+            } else if s.look == arena_rules::maps::look::CLADDING {
+                // The factory's walls (Arena 28) stand against one another
+                // at every door and corner, and each is cut by all of them:
+                // three times the work, so that no one frame builds them
+                // all.
+                3 * (1 + grid.crowd(s))
             } else {
                 1 + grid.crowd(s)
             }
@@ -597,6 +613,117 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
     m
 }
 
+/// A rail along the longer side of `s` (Arena 28): a post about every
+/// 1.2 m and at each end, a bar along the top and one halfway down, in
+/// the page's axes.
+fn rail(m: &mut Model, s: &Solid, lay: Lay) {
+    let (x0, x1, z0, z1) = (metres(s.x0), metres(s.x1), metres(s.y0), metres(s.y1));
+    let (y0, y1) = (metres(s.z0), metres(s.z1));
+    let along_x = x1 - x0 >= z1 - z0;
+    let (a0, a1) = if along_x { (x0, x1) } else { (z0, z1) };
+    let mid = if along_x {
+        (z0 + z1) / 2.0
+    } else {
+        (x0 + x1) / 2.0
+    };
+    let piece = |m: &mut Model, b0: f32, b1: f32, w: f32, h0: f32, h1: f32| {
+        let (lo, hi) = if along_x {
+            ([b0, h0, mid - w], [b1, h1, mid + w])
+        } else {
+            ([mid - w, h0, b0], [mid + w, h1, b1])
+        };
+        cuboid(m, lo, hi, lay, WHITE, false);
+    };
+    // The bars between each two posts, not one long: the client charges
+    // the box about each triangle, and a long thin one seen along has a
+    // box as large as the window (SPEC-9.3.3).
+    let n = libm::ceilf((a1 - a0) / 1.2).max(1.0) as usize;
+    let half = (y0 + y1) / 2.0;
+    let post = |k: usize| a0 + 0.03 + (a1 - a0 - 0.06) * k as f32 / n as f32;
+    for k in 0..=n {
+        let a = post(k);
+        piece(m, a - 0.03, a + 0.03, 0.03, y0, y1 - 0.05);
+        if k < n {
+            let (b0, b1) = (
+                if k == 0 { a0 } else { a },
+                if k + 1 == n { a1 } else { post(k + 1) },
+            );
+            piece(m, b0, b1, 0.035, y1 - 0.06, y1);
+            piece(m, b0, b1, 0.02, half - 0.02, half + 0.02);
+        }
+    }
+}
+
+/// A rack of goods along the longer side of `s` (Arena 28), in the page's
+/// axes: orange uprights at its ends and every 2.7 m, a shelf of them at
+/// the floor and at each 1.5 m, and on each shelf goods, of the whole
+/// depth, between them: boxes and wrapped loads of their own heights and
+/// shades, as many as fill most of the bay, so that what stops a shot in
+/// the rules is seen to.
+fn rack(m: &mut Model, s: &Solid, lay: Lay) {
+    let (x0, x1, z0, z1) = (metres(s.x0), metres(s.x1), metres(s.y0), metres(s.y1));
+    let (y0, y1) = (metres(s.z0), metres(s.z1));
+    let along_x = x1 - x0 >= z1 - z0;
+    let (a0, a1) = if along_x { (x0, x1) } else { (z0, z1) };
+    let (b0, b1) = if along_x { (z0, z1) } else { (x0, x1) };
+    let piece = |m: &mut Model, lo: [f32; 3], hi: [f32; 3], c: Rgb| {
+        let (lo, hi) = if along_x {
+            (lo, hi)
+        } else {
+            ([lo[2], lo[1], lo[0]], [hi[2], hi[1], hi[0]])
+        };
+        cuboid(m, lo, hi, lay, c, false);
+    };
+    let orange: Rgb = [236, 120, 36];
+    let bays = libm::ceilf((a1 - a0) / 2.7).max(1.0) as usize;
+    let bay = (a1 - a0) / bays as f32;
+    let levels = libm::floorf((y1 - y0) / 1.5).max(1.0) as usize;
+    let upright = |k: usize| (a0 + bay * k as f32).clamp(a0 + 0.05, a1 - 0.05);
+    for k in 0..=bays {
+        let a = upright(k);
+        for b in [b0, b1 - 0.1] {
+            piece(m, [a - 0.05, y0, b], [a + 0.05, y1, b + 0.1], orange);
+        }
+    }
+    for l in 0..=levels {
+        let y = (y0 + 1.5 * l as f32).min(y1 - 0.1);
+        for k in 0..bays {
+            let c0 = a0 + bay * k as f32;
+            // (A little in from the uprights' faces, and from the middle
+            // of one upright to the next: two faces in one place, or an
+            // end in the plane of an upright's face, flicker.)
+            for b in [b0 + 0.02, b1 - 0.09] {
+                piece(
+                    m,
+                    [upright(k), y, b],
+                    [upright(k + 1), y + 0.1, b + 0.07],
+                    orange,
+                );
+            }
+            if l == levels {
+                continue;
+            }
+            // Goods on the shelf: two loads a bay, of heights and shades
+            // of their own by where they are.
+            for g in 0..2 {
+                let h = (k * 7 + l * 3 + g * 5) % 9;
+                let tall = 0.8 + 0.06 * h as f32;
+                let tone = 150 + (h as u8) * 10;
+                let (g0, g1) = (
+                    c0 + 0.12 + (bay - 0.24) * g as f32 / 2.0,
+                    c0 + 0.12 + (bay - 0.24) * (g + 1) as f32 / 2.0 - 0.06,
+                );
+                piece(
+                    m,
+                    [g0, y + 0.11, b0 + 0.08],
+                    [g1, (y + 0.1 + tall).min(y1), b1 - 0.08],
+                    [tone, tone - 20, tone - 50],
+                );
+            }
+        }
+    }
+}
+
 /// [`solids`], with the grid of `all` and the weights of the look's
 /// solids ([`look_weights`]) at hand: the page keeps them from one part
 /// to the next. In two models: the faces that look towards `sun` (the
@@ -638,6 +765,16 @@ pub fn solids_by(
         before += weights[rank];
         rank += 1;
         if at / each != usize::from(part) || crate::props::hidden(props, i) || breaks(s) {
+            continue;
+        }
+        // A rail is posts and bars, not the thin wall it is in the rules
+        // (Arena 28): all of it casts.
+        if s.look == arena_rules::maps::look::RAIL {
+            rail(&mut out[0], s, lay);
+            continue;
+        }
+        if s.look == arena_rules::maps::look::RACK {
+            rack(&mut out[0], s, lay);
             continue;
         }
         // Only what touches the solid can hide any of it; in the order

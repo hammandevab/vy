@@ -17,6 +17,7 @@
     {"id": -93, "parent_id": 5, "role": 7, "role_name": "radio", "x": 339, "y": 358, "w": 280, "h": 28, "text": "Flaggan"},
     {"id": -20, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 274, "w": 280, "h": 28, "text": "Alla i tur"},
     {"id": -21, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 302, "w": 280, "h": 28, "text": "Kanalen (vald)"},
+    {"id": -22, "parent_id": 5, "role": 7, "role_name": "radio", "x": 635, "y": 330, "w": 280, "h": 28, "text": "Fabriken"},
     {"id": -30, "parent_id": 5, "role": 7, "role_name": "radio", "x": 931, "y": 274, "w": 280, "h": 28, "text": "Inga"},
     {"id": -31, "parent_id": 5, "role": 7, "role_name": "radio", "x": 931, "y": 302, "w": 280, "h": 28, "text": "Lätta"},
     {"id": -32, "parent_id": 5, "role": 7, "role_name": "radio", "x": 931, "y": 330, "w": 280, "h": 28, "text": "Medel (vald)"},

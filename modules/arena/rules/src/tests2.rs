@@ -1156,8 +1156,9 @@ fn what_is_new_reads_back_as_it_was_written() {
     // duck, Arena 21; 19 with what breaks, Arena 22; 20 with the
     // factions, Arena 23; 21 with the mines, 22 with a bike rolling on by
     // itself, Arena 24; 23 with the factions' own weapons, Arena 25; 24
-    // with the flag, Arena 26; 25 with explosive, Arena 27.)
-    assert_eq!(wire::VERSION, 25);
+    // with the flag, Arena 26; 25 with explosive, Arena 27; 26 with
+    // Bruket, Arena 28.)
+    assert_eq!(wire::VERSION, 26);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:

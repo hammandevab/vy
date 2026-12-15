@@ -712,11 +712,11 @@ Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av
 början av varje runda, som i den sortens spel. Fyra spel finns. I **Utslagning** vinner det lag
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
-som slås ut har förlorat. Först till tio rundor vinner matchen, bäst av nitton (fem före Arena 26). Varje spel har sin bana.
-Utslagning spelas på Kanalen (80 × 60 meter: en torrlagd kanal mellan lagen och staden två och en
+som slås ut har förlorat. Först till tio rundor vinner matchen, bäst av nitton (fem före Arena 26). Varje spel har sin bana,
+Utslagning två som turas om match för match. Utslagning spelas på Kanalen (80 × 60 meter: en torrlagd kanal mellan lagen och staden två och en
 halv meter över dess botten, två broar och en gång på en slussport över den, en trappa och en
 slipramp ner i den från varje kaj, och en kulvert under staden till en gård och vidare ut i
-kanalen). Zoner spelas på Varvet (96 × 80 meter; zon A i en båthall med ett galleri längs ena
+kanalen) och på **Fabriken** (Arena 28, se nedan). Zoner spelas på Varvet (96 × 80 meter; zon A i en båthall med ett galleri längs ena
 väggen, zon B nere i en docka med kajer på tre sidor, en ramp upp och en tunnel ut, och mitt på ett
 fartyg på sina pallar: däcket fem meter upp nås av en trappa och en ramp, och under skrovet går man
 igenom). Sist kvar spelas på Staden (se nedan), och Flaggan på Gården (se nedan). Till och med Arena 18 hade spelen fler banor som
@@ -903,6 +903,22 @@ springer undan från den. En bot vid det andra lagets barrikad sätter sprängde
 går den en annan väg, eller skjuter ner den om vägen till zonen eller flaggan går där. Listan över
 vem som slog ut vem säger Sprängdeg, Mina och Eld. Fallen `sprangdeg` och `sprangdeglagd` visar
 den i handen och lagd vid barrikaden (trådens version 25; `docs/notes/arena-27.md`).
+
+**Fabriken** (Arena 28). En bana för Utslagning, 96 × 80 meter, inne i en enda fabrikshall under
+ett tak tolv meter upp, med takfönster där solen faller in i strimmor och lampor längs takbalkarna.
+Väggar sju meter höga, som ingen ser över, gör hallen till rum och korridorer, efter ägarens ord 15
+december: ingen stor öppen yta att skjuta över, vägar som i en labyrint med öppna ytor som
+komplement. Från varje lastkaj, där laget börjar, går tre vägar: lagret med hyllgångar, Linjen mot
+mitten med pressen och transportbandet, och verkstaden med pannrummet. Förrådet, verktygsrummet,
+kontoret och labbet mellan dem gör att man kan byta väg, och rörgångar längs ytterväggarna är
+flankerna. Mitten är den enda öppna ytan, med ugnen som skydd och en balkong tre och en halv meter
+upp, nådd av en trappa från kontoret. Två stålportar på varje halva är igensvetsade och öppnas bara
+med sprängdeg: från förrådet in i mitten och från pannrummet ut i rörgången (`look::WELDED`); en
+barrikad kan byggas i kontorets dörr mot lagret och i labbets mot verkstaden. Allt står på hela
+meter, så att bottarnas rutnät följer väggarna; planlösningen skrivs i `tools/fabriken.py`, som
+också ritar den uppifrån. Banan har egna material: korrugerad plåt, gallerdurk, gult och svart,
+räcken som stolpar och ledstänger, och hyllor med gods (trådens version 26;
+`docs/notes/arena-28.md`).
 
 En barrikad byggs med E nedhållen vid en plats för en, stilla: inom en och en halv meter, på sin
 egen halva, inte där man själv står i vägen för den, och från köptiden till 20 sekunder in i
@@ -1166,7 +1182,8 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   det som är målat på marken: zonernas bokstäver A och B på Varvet. Varvet står i en klar
   morgon och Kanalen och Staden i en varm eftermiddag; sidan har åtta ljus (också middagssol,
   kväll, en grå dag, skymning, en sommardag och en höstdag), och de sex andra och deras golv av sand
-  och gräs väntar sedan Arena 19 på nya banor. Händerna är handskar med fyra fingrar i tre leder och en tumme, granaterna har
+  och gräs väntar sedan Arena 19 på nya banor. Gården har sommardagen och Fabriken ett nionde,
+  hallens: solen i strimmor genom takfönstren och lampor i taket. Händerna är handskar med fyra fingrar i tre leder och en tumme, granaterna har
   sina former (en räfflad grön, en grå burk med hål, en högre mörk med vitt band) i handen och i
   luften, och pistolerna skiljs på färgen: pistolen har svart slide och sandfärgat grepp, den
   tunga pistolen är längre, med blank stålslide och trägrepp. På varje bana står också sådant som
@@ -1255,7 +1272,7 @@ den snabbaste), hur många svar som kommer i sekunden och hur många bilder sida
 
 **Konformansfallen** har ingen server. Sju visar startmenyn (över banan, i ett mindre fönster innan
 banan är byggd, listan över rummen, flikarna Eget rum, Inställningar och Tangenter, och musiken som
-avkodas), ett vad sidan säger när den inte når sin server, och sjuttiotre visar ögonblick ur
+avkodas), ett vad sidan säger när den inte når sin server, och sjuttiosex visar ögonblick ur
 matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200 map:0)` skriver ut ett,
 och `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
@@ -1264,7 +1281,7 @@ SPEC-E.2.8). Fyrtioåtta är på Kanalen (bland dem butikerna, fraktionerna, min
 gården, ställningen med Tab under låset (SPEC-E.2.6), norra bron, vapnen och knivarna i handen,
 blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm,
 pausmenyn, och spelaren som spurtar med vapnet lågt och andningen under hälsan och som glider
-(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fyra visar Flaggan på Gården (se ovan). Femton
+(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fyra visar Flaggan på Gården (se ovan). Tre visar Fabriken: Linjen med pressen, balkongen över mitten och en gång i lagret mellan hyllorna. Femton
 visar Sist kvar på Staden: huvudgatan, torget på höjden, en gränd mellan två rader, tre andra tätt
 runt spelaren, spelaren som duckar och hoppar in genom ett fönster, tornets utsiktsplats (i
 1366 × 768, och i 1280 × 800 utan och med tre andra intill, den dyraste av alla fall, 92 %),
