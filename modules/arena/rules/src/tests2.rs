@@ -355,6 +355,7 @@ fn a_grenade_is_bought_taken_in_hand_and_thrown() {
     let mut s = State::new();
     s.open(4);
     let me = s.join(b"Prov").unwrap();
+    s.without_factions();
     assert_eq!(s.phase, Phase::Freeze);
     let money = s.fig[me].money;
     let mut seq = 0;
@@ -1154,8 +1155,8 @@ fn what_is_new_reads_back_as_it_was_written() {
     // sprint, Arena 20; 18 with the slide asked for by two presses of the
     // duck, Arena 21; 19 with what breaks, Arena 22; 20 with the
     // factions, Arena 23; 21 with the mines, 22 with a bike rolling on by
-    // itself, Arena 24.)
-    assert_eq!(wire::VERSION, 22);
+    // itself, Arena 24; 23 with the factions' own weapons, Arena 25.)
+    assert_eq!(wire::VERSION, 23);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
@@ -2102,11 +2103,18 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                 f.money
             );
             let mut paid = 0;
+            // (What the team's faction buys and pays, Arena 25: a
+            // chemist two napalm, each grenade at half.)
+            let fac = s.faction_of(me);
             for k in 0..nade::KINDS {
-                assert!(f.nades[k] <= 1, "seed {seed}: {:?}", f.nades);
+                assert!(
+                    f.nades[k] <= faction::nades_bought(fac, k),
+                    "seed {seed}: {:?}",
+                    f.nades
+                );
                 if f.nades[k] > before.nades[k] {
                     assert!(may_buy && before.alive, "seed {seed} at {now}: {input:?}");
-                    paid += nade::PRICE[k];
+                    paid += faction::nade_price(fac, k);
                     bought += 1;
                 }
             }
@@ -2118,7 +2126,7 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                 1 => assert_ne!(f.secondary, weapons::NONE),
                 2 => {}
                 h if (3..3 + nade::KINDS as u8).contains(&h) => {
-                    assert_eq!(f.nades[usize::from(h - 3)], 1, "seed {seed}: in hand")
+                    assert!(f.nades[usize::from(h - 3)] >= 1, "seed {seed}: in hand")
                 }
                 h => panic!("seed {seed} at {now}: {h} in hand by {input:?}"),
             }
@@ -2127,8 +2135,9 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                 // in the seconds after it (Arena 11).
                 assert_eq!(s.nade_seq, nade_seq.wrapping_add(1));
                 let kind = before.nade_in_hand().expect("a grenade in hand");
-                assert_eq!(before.nades[usize::from(kind)], 1);
-                assert_eq!(f.nades[usize::from(kind)], 0);
+                let k = usize::from(kind);
+                assert!(before.nades[k] >= 1);
+                assert_eq!(f.nades[k], before.nades[k] - 1);
                 assert!(
                     before.alive && matches!(phase, Phase::Play | Phase::RoundEnd),
                     "seed {seed}: {phase:?}"

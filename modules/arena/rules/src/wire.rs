@@ -33,8 +33,9 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// abilities, Arena 23. 21 since the mines are the fifth grenade, and a
 /// view carries those its player may know of, Arena 24. 22 since a
 /// grenade may be a bike rolling on by itself, its paint in `v.2`: a page
-/// of 21 would draw it as a grenade.)
-pub const VERSION: u8 = 22;
+/// of 21 would draw it as a grenade. 23 since weapons 12 to 15 are the
+/// factions' own, and grenade kind 9 a staff's bolt, Arena 25.)
+pub const VERSION: u8 = 23;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -884,11 +885,13 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
             w.u32(time32(f.settled));
             w.u8(u8::from(s.may_buy(usize::from(you))));
             // One bit for each grenade, and two for how many mines.
+            // (Bit 6: a chemist's second napalm, Arena 25.)
             w.u8(f.nades[0].min(1)
                 | f.nades[1].min(1) << 1
                 | f.nades[2].min(1) << 2
                 | f.nades[3].min(1) << 3
-                | f.nades[usize::from(MINE)].min(3) << 4);
+                | f.nades[usize::from(MINE)].min(3) << 4
+                | u8::from(f.nades[3] >= 2) << 6);
             w.u32(time32(f.blind_t));
             w.u32(time32(f.blind));
             w.u8(f.build);
@@ -1127,7 +1130,13 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         may_buy: r.u8()? != 0,
         nades: {
             let b = r.u8()?;
-            [b & 1, b >> 1 & 1, b >> 2 & 1, b >> 3 & 1, b >> 4 & 3]
+            [
+                b & 1,
+                b >> 1 & 1,
+                b >> 2 & 1,
+                (b >> 3 & 1) + (b >> 6 & 1),
+                b >> 4 & 3,
+            ]
         },
         blind_t: time64(r.u32()?),
         blind: time64(r.u32()?),

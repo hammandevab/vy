@@ -723,7 +723,10 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let shared = [Job::Cube, Job::Flash, Job::Ball, Job::Ring, Job::Hole]
         .into_iter()
         .chain(first_parts())
-        .chain((0..FIRST_ARMS).map(Job::Arm));
+        .chain((0..FIRST_ARMS).map(Job::Arm))
+        // The factions' own weapons (Arena 25): the infiltrators begin
+        // with theirs, and the others are bought at once.
+        .chain((weapons::SILENCED..weapons::WEAPONS.len() as u8).map(Job::Arm));
     let later = [
         Job::Cloud,
         Job::Part(0, part::HEAD_BARE),
@@ -736,7 +739,7 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     .chain((0..=nade::KINDS as u8).map(Job::Nade))
     // The launcher after what was there before it (Arena 18), and its
     // round.
-    .chain((weapons::LAUNCHER..weapons::WEAPONS.len() as u8).map(Job::Arm))
+    .chain((weapons::LAUNCHER..weapons::SILENCED).map(Job::Arm))
     // The six's other agents after the grenades' fire and smoke, so
     // that a match's factions come before them (`Three::worn`, granskning
     // 0099, fynd 3).
@@ -2340,6 +2343,19 @@ impl Three {
             if away(v.eye.at, at) < NEAR_BY || !in_view(&v.eye, at, 0.5) {
                 continue;
             }
+            // A staff's bolt: a small violet light (Arena 25).
+            if n.kind == nade::BOLT {
+                if c.nade_lies(k) {
+                    continue;
+                }
+                let mut m = Mesh::new(mul(&shift(at), &sized([0.16, 0.16, 0.16])));
+                m.tint = [1.6, 1.1, 3.4];
+                m.unlit = true;
+                m.casts = false;
+                put(f, ball, &m)?;
+                self.shine(at, [1.2, 0.8, 3.0], 4.0, v.eye.at);
+                continue;
+            }
             // A mage's fireball: a ball of fire, nothing else (Arena 23).
             if n.kind == nade::FIREBALL {
                 // (Lying, it has burst: the room says so in its next word.)
@@ -2598,6 +2614,12 @@ impl Three {
                 nade::FLASH if age < 140.0 => {
                     let s = 0.4 + age / 140.0;
                     balls[0] = Some((b.at, [s, s, s], [3.0, 3.0, 2.8], false));
+                }
+                // A staff's bolt bursts small and violet (Arena 25).
+                nade::BOLT if age < 260.0 => {
+                    let t = age / 260.0;
+                    let s = 0.25 + 0.9 * t;
+                    balls[0] = Some((b.at, [s, s, s], [1.4 - t, 0.9 - 0.6 * t, 2.6 - t], false));
                 }
                 _ => {}
             }
@@ -3760,7 +3782,7 @@ pub fn drawn() -> u64 {
 /// and from the left in turn, or the heavy blow, drawn back and driven
 /// forward.
 fn knife_swing(c: &Client, now: i64) -> Option<M34> {
-    if c.weapon() != weapons::KNIFE || c.nade_in_hand().is_some() {
+    if !weapons::melee(c.weapon()) || c.nade_in_hand().is_some() {
         return None;
     }
     let len = if c.swing_heavy {
@@ -3998,9 +4020,11 @@ const BLADE_TILT: [f32; 3] = [0.95, -0.5, 0.3];
 /// How weapon `wid` is held.
 fn hold(wid: u8) -> Hold {
     match wid {
-        weapons::KNIFE => Hold::Blade,
+        weapons::KNIFE | weapons::AXE => Hold::Blade,
         weapons::BIKE => Hold::Bike,
-        weapons::PISTOL | weapons::HEAVY_PISTOL | weapons::REVOLVER => Hold::Short,
+        weapons::PISTOL | weapons::HEAVY_PISTOL | weapons::REVOLVER | weapons::SILENCED => {
+            Hold::Short
+        }
         _ => Hold::Long,
     }
 }
@@ -4084,12 +4108,16 @@ fn muzzle(wid: u8) -> f32 {
         weapons::PISTOL => 0.18,
         weapons::HEAVY_PISTOL => 0.23,
         weapons::REVOLVER => 0.23,
+        weapons::SILENCED => 0.37,
         weapons::SMG => 0.38,
         weapons::SNIPER => 0.92,
         weapons::AUTO_RIFLE => 0.68,
         weapons::LMG => 0.84,
         weapons::HUNTER => 0.84,
         weapons::LAUNCHER => 0.42,
+        weapons::STAFF => 0.8,
+        weapons::RAIL => 0.86,
+        weapons::AXE => 0.5,
         _ => 0.64,
     }
 }
@@ -4804,7 +4832,8 @@ pub(crate) mod tests {
     #[test]
     fn the_hands_close_round_the_grip_and_the_fore_end() {
         let hole = [0.0, models::FIST.0, models::FIST.1];
-        for wid in 1..weapons::WEAPONS.len() as u8 {
+        // (The guns: a blade is held as the knife, Arena 25.)
+        for wid in (1..weapons::WEAPONS.len() as u8).filter(|&w| !weapons::melee(w)) {
             let [other, trigger] = grips(wid, 0);
             let held = |g: Grip, mirrored: bool| -> V3 {
                 let (wrist, how) = g;
@@ -4904,7 +4933,8 @@ pub(crate) mod tests {
                 [0.0; 3],
             )
         };
-        for wid in 1..weapons::WEAPONS.len() as u8 {
+        // (The guns: a blade is held as the knife, Arena 25.)
+        for wid in (1..weapons::WEAPONS.len() as u8).filter(|&w| !weapons::melee(w)) {
             let [other, trigger] = grips(wid, 0);
             let rake = crate::arms::grip(wid).1;
             let up = crate::math::turned(&turn_x(rake), [0.0, 1.0, 0.0]);

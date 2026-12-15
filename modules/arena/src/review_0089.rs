@@ -1083,21 +1083,25 @@ fn fnv(bytes: impl Iterator<Item = u8>) -> u32 {
 #[test]
 fn review_0089_the_old_sounds_are_as_they_were_and_the_new_whole() {
     let mut sums = Vec::new();
-    for k in 0..cue::BLADE {
+    // (Not the factions' own weapons' shots, Arena 25: four more among
+    // the shots since.)
+    let own = cue::SHOT + usize::from(arena_rules::weapons::SILENCED)..cue::FAR;
+    for k in (0..cue::BLADE).filter(|k| !own.contains(k)) {
         for pcm in Bank::decoded(k) {
             sums.push(fnv(pcm.iter().flat_map(|s| s.to_le_bytes())));
         }
     }
     assert_eq!(sums.len(), 136);
     assert_eq!(fnv(sums.iter().flat_map(|s| s.to_le_bytes())), 0xE6A7_AD7C);
-    assert_eq!(cue::BLADE, 70);
+    assert_eq!(cue::BLADE, 74);
     // (Seven more since Arena 20, after them: the slide on each ground,
     // the breath and the climb; and two since Arena 21, a bike rolling and
     // its squeal; and three since Arena 22, wood and plaster breaking and
     // a barricade nailed up; and four since Arena 23, the factions'
-    // abilities; and the ears ringing since.)
-    assert_eq!(cue::COUNT, 93);
-    assert_eq!(cue::SKID, 76);
+    // abilities; and the ears ringing since; and the four shots of the
+    // factions' own weapons since Arena 25, among the shots.)
+    assert_eq!(cue::COUNT, 97);
+    assert_eq!(cue::SKID, 80);
     for k in cue::BLADE..=cue::FLESH {
         let takes = Bank::decoded(k);
         assert_eq!(takes.len(), 2, "sound {k}");

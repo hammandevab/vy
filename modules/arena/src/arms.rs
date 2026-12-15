@@ -361,6 +361,76 @@ pub fn weapon(id: u8) -> Vec<Piece> {
             bar(m, -0.022, 0.0, -0.36, -0.1, 0.008, BLACK);
             block(m, [0.0, -0.02, -0.37], [0.03, 0.12, 0.02], olive);
         }
+        // The infiltrators' silenced pistol (Arena 25): the pistol all
+        // black, a long can on its muzzle.
+        weapons::SILENCED => {
+            let matt: Rgb = [40, 42, 46];
+            block(m, [0.0, -0.055, -0.012], [0.03, 0.11, 0.05], matt);
+            block(m, [0.0, 0.0, 0.05], [0.03, 0.03, 0.17], matt);
+            block(m, [0.0, 0.026, 0.055], [0.034, 0.03, 0.2], BLACK);
+            guard(m, -0.014, 0.03, 0.07, 0.012, matt);
+            block(m, [0.0, 0.046, -0.03], [0.02, 0.01, 0.01], BLACK);
+            grooves(m, 0.034, 0.026, 0.022, -0.036, 0.0065, 5, matt);
+            block(m, [0.0, -0.113, -0.012], [0.033, 0.008, 0.054], BLACK);
+            // The can: a tube twice the slide's length, rings at its ends.
+            bar(m, 0.0, 0.026, 0.15, 0.36, 0.019, matt);
+            bar(m, 0.0, 0.026, 0.15, 0.17, 0.021, DARK);
+            bar(m, 0.0, 0.026, 0.34, 0.36, 0.021, DARK);
+        }
+        // The barbarians' battle axe (Arena 25): a haft of dark wood bound
+        // with leather, a broad bearded head with a bright edge, a spike
+        // behind it.
+        weapons::AXE => {
+            let haft: Rgb = [92, 62, 40];
+            let leather: Rgb = [70, 44, 30];
+            let iron: Rgb = [92, 96, 102];
+            block(m, [0.0, 0.0, 0.13], [0.03, 0.034, 0.5], haft);
+            block(m, [0.0, 0.0, 0.0], [0.034, 0.038, 0.12], leather);
+            block(m, [0.0, 0.0, -0.12], [0.038, 0.042, 0.024], iron);
+            // The head: its socket round the haft, the blade below, the
+            // bright edge at its foot, and the spike above.
+            block(m, [0.0, 0.0, 0.34], [0.04, 0.05, 0.06], iron);
+            block(m, [0.0, -0.075, 0.34], [0.014, 0.1, 0.07], iron);
+            block(m, [0.0, -0.125, 0.34], [0.016, 0.04, 0.13], iron);
+            block(m, [0.0, -0.15, 0.34], [0.008, 0.016, 0.15], BRIGHT);
+            point(m, [0.0, 0.06, 0.34], 0.03, 0.05, iron);
+        }
+        // The mages' staff (Arena 25): a long crooked staff of pale wood,
+        // wound with bronze, a crystal held in a claw at its head that
+        // glows.
+        weapons::STAFF => {
+            let ash: Rgb = [176, 150, 112];
+            let bronze: Rgb = [170, 120, 60];
+            let glow: Rgb = [150, 120, 255];
+            bar(m, 0.0, 0.0, -0.3, 0.42, 0.016, ash);
+            bar(m, 0.0, 0.0, -0.02, 0.02, 0.019, bronze);
+            bar(m, 0.0, 0.0, 0.2, 0.23, 0.019, bronze);
+            bar(m, 0.0, 0.0, 0.4, 0.43, 0.021, bronze);
+            block(m, [0.014, 0.0, 0.47], [0.006, 0.006, 0.08], bronze);
+            block(m, [-0.014, 0.0, 0.47], [0.006, 0.006, 0.08], bronze);
+            block(m, [0.0, 0.014, 0.47], [0.006, 0.006, 0.08], bronze);
+            block(m, [0.0, 0.0, 0.5], [0.03, 0.03, 0.05], glow);
+            point(m, [0.0, 0.0, 0.53], 0.03, 0.03, glow);
+        }
+        // The cyborgs' rail gun (Arena 25): a long white body, two rails
+        // along it with blue coils between, a battery under it, a grip
+        // and a short stock.
+        weapons::RAIL => {
+            let white: Rgb = [214, 218, 224];
+            let blue: Rgb = [70, 150, 240];
+            block(m, [0.0, 0.02, 0.06], [0.05, 0.07, 0.34], white);
+            block(m, [0.016, 0.03, 0.4], [0.012, 0.03, 0.42], DARK);
+            block(m, [-0.016, 0.03, 0.4], [0.012, 0.03, 0.42], DARK);
+            for k in 0..4 {
+                block(m, [0.0, 0.03, 0.3 + 0.08 * k as f32], [0.02, 0.022, 0.03], blue);
+            }
+            block(m, [0.0, -0.045, 0.08], [0.04, 0.05, 0.12], DARK);
+            block(m, [0.0, -0.04, 0.0], [0.02, 0.012, 0.03], blue);
+            tilted(m, [0.0, -0.06, -0.06], [0.03, 0.1, 0.04], -0.3, BLACK);
+            guard(m, -0.025, 0.03, -0.02, -0.08, BLACK);
+            block(m, [0.0, 0.09, 0.08], [0.02, 0.02, 0.12], BLACK);
+            block(m, [0.0, 0.0, -0.24], [0.04, 0.09, 0.2], white);
+        }
         _ => return knife(0),
     }
     core::mem::take(m)
@@ -379,7 +449,9 @@ pub fn grip(id: u8) -> ([f32; 3], f32) {
         weapons::AUTO_RIFLE => ([0.0, -0.054, -0.06], -0.3),
         weapons::LMG => ([0.0, -0.064, -0.08], -0.3),
         weapons::HUNTER => ([0.0, -0.046, -0.05], -0.35),
-        weapons::LAUNCHER => ([0.0, -0.058, -0.056], -0.3),
+        weapons::LAUNCHER | weapons::RAIL => ([0.0, -0.058, -0.056], -0.3),
+        weapons::SILENCED => ([0.0, -0.058, -0.012], 0.0),
+        weapons::STAFF => ([0.0, 0.0, -0.02], 0.0),
         _ => ([0.0, -0.054, -0.06], 0.0),
     }
 }
@@ -394,6 +466,8 @@ pub fn fore(id: u8) -> [f32; 3] {
         weapons::LMG => [0.0, 0.03, 0.26],
         weapons::HUNTER => [0.0, 0.008, 0.22],
         weapons::LAUNCHER => [0.0, 0.0, 0.26],
+        weapons::RAIL => [0.0, -0.01, 0.12],
+        weapons::STAFF => [0.0, 0.0, 0.22],
         _ => [0.0, 0.016, 0.26],
     }
 }
