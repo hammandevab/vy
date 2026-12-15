@@ -115,6 +115,8 @@ mod tests26;
 #[cfg(test)]
 mod tests27;
 #[cfg(test)]
+mod tests28;
+#[cfg(test)]
 mod tests3;
 #[cfg(test)]
 mod tests4;
@@ -1771,8 +1773,12 @@ impl State {
             } else {
                 (i64::from(WALL_BURST) * (reach - far) / (reach - full)) as u16
             };
-            // A barricade holds against a grenade but a part (Arena 27).
-            let harm = if map.solids[id].look == maps::look::BARRICADE {
+            // A barricade holds against a grenade but a part (Arena 27),
+            // and what is bricked up whole (Arena 28).
+            let look = map.solids[id].look;
+            let harm = if maps::look::blast_only(look) {
+                0
+            } else if look == maps::look::BARRICADE {
                 harm / BARRICADE_BURST
             } else {
                 harm
@@ -3465,8 +3471,11 @@ impl State {
             for &(id, harm, a) in &wears[..n_wears] {
                 if a.lt(stop) || stop == wall {
                     // A barricade holds against shots but a part
-                    // (Arena 27).
-                    let harm = if self.the_map().solids[id].look == maps::look::BARRICADE {
+                    // (Arena 27), and what is bricked up whole (Arena 28).
+                    let look = self.the_map().solids[id].look;
+                    let harm = if maps::look::blast_only(look) {
+                        0
+                    } else if look == maps::look::BARRICADE {
                         harm / BARRICADE_SHOT
                     } else {
                         harm

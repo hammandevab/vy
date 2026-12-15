@@ -54,7 +54,27 @@ pub mod look {
     pub const DOOR: u8 = 22;
     pub const PANEL: u8 = 23;
     pub const BARRICADE: u8 = 24;
-    pub const LOOKS: usize = 25;
+    /// A steel door welded shut (Arena 28): it holds against shots,
+    /// knives, grenades and fire, and only explosive takes it away
+    /// ([`blast_only`]).
+    pub const WELDED: u8 = 25;
+    /// The factory's (Arena 28): corrugated sheet on its walls, painted
+    /// steel, grating to walk on, machines, and steel painted yellow.
+    pub const CLADDING: u8 = 26;
+    pub const STEEL: u8 = 27;
+    pub const GRATING: u8 = 28;
+    pub const MACHINE: u8 = 29;
+    pub const HAZARD: u8 = 30;
+    /// A rail along an edge (Arena 28): in the rules a thin wall as high
+    /// as the rail, which the page draws as posts and bars.
+    pub const RAIL: u8 = 31;
+    /// A lamp (Arena 28): the page draws it lit, and the nearest light
+    /// what is about them.
+    pub const LAMP: u8 = 32;
+    /// A rack of goods on pallets (Arena 28): in the rules a block as
+    /// high, which the page draws as uprights, shelves and goods.
+    pub const RACK: u8 = 33;
+    pub const LOOKS: usize = 34;
 
     /// How much a solid of `look` takes before it breaks, in the units of
     /// a weapon's harm; `None` for what does not break.
@@ -63,8 +83,15 @@ pub mod look {
             DOOR => Some(220),
             PANEL => Some(320),
             BARRICADE => Some(260),
+            WELDED => Some(1_000),
             _ => None,
         }
+    }
+
+    /// Whether only explosive breaks a solid of `look`: what else would
+    /// wear it down leaves it whole (Arena 28).
+    pub const fn blast_only(look: u8) -> bool {
+        look == WELDED
     }
 
     /// How much higher a step of a ramp is than the one before it, and
@@ -114,6 +141,11 @@ pub mod look {
             DOOR => Some((60, 600)),
             PANEL => Some((120, 1_500)),
             BARRICADE => Some((80, 700)),
+            WELDED => Some((300, 2_500)),
+            CLADDING => Some((120, 1_500)),
+            STEEL | GRATING | HAZARD | RAIL | LAMP => Some((300, 2_500)),
+            MACHINE => Some((350, 3_000)),
+            RACK => Some((150, 1_200)),
             _ => None,
         }
     }
@@ -878,6 +910,291 @@ const GARDEN_SPOTS: [(i32, i32); 6] = [
 ];
 
 /// The games of the first maps, and of those of the zone game.
+/// The factory, 96 by 80 metres, of the game where one team puts out
+/// the other (Arena 28): inside one hall under a roof twelve metres up,
+/// with skylights along it, made into rooms and corridors by walls seven
+/// metres high (the owner, 15 December: no one large open place to snipe
+/// across; ways like a maze, with open places besides). Three ways from
+/// each start: Lagret with its racks, Linjen to the middle, and
+/// Verkstaden; rooms between them to go from one to another; the middle
+/// the one open place; pipe rooms along the outer walls. From the first
+/// team's end.
+const FACTORY: Both = Side::new()
+    // The walls about it all, outside the floor, and the roof on them
+    // in four bands with skylights between, all in lengths of ten or
+    // twelve metres: the client charges the box about each triangle, in
+    // the window and in the shadow map, and a long one's is large.
+    .b(-500, -420, -480, -300, 250, CLADDING)
+    .b(-500, -300, -480, -180, 250, CLADDING)
+    .b(-500, -180, -480, -60, 250, CLADDING)
+    .b(-500, -60, -480, 60, 250, CLADDING)
+    .b(-500, 60, -480, 180, 250, CLADDING)
+    .b(-500, 180, -480, 300, 250, CLADDING)
+    .b(-500, 300, -480, 420, 250, CLADDING)
+    .b(-500, 400, -400, 420, 250, CLADDING)
+    .b(-400, 400, -300, 420, 250, CLADDING)
+    .b(-300, 400, -200, 420, 250, CLADDING)
+    .b(-200, 400, -100, 420, 250, CLADDING)
+    .b(-100, 400, 0, 420, 250, CLADDING)
+    .b(-500, -420, -400, -400, 250, CLADDING)
+    .b(-400, -420, -300, -400, 250, CLADDING)
+    .b(-300, -420, -200, -400, 250, CLADDING)
+    .b(-200, -420, -100, -400, 250, CLADDING)
+    .b(-100, -420, 0, -400, 250, CLADDING)
+    .o(-480, -400, -384, -300, 240, 246, ROOF)
+    .o(-480, -300, -384, -200, 240, 246, ROOF)
+    .o(-480, -200, -384, -100, 240, 246, ROOF)
+    .o(-480, -100, -384, 0, 240, 246, ROOF)
+    .o(-480, 0, -384, 100, 240, 246, ROOF)
+    .o(-480, 100, -384, 200, 240, 246, ROOF)
+    .o(-480, 200, -384, 300, 240, 246, ROOF)
+    .o(-480, 300, -384, 400, 240, 246, ROOF)
+    .o(-352, -400, -256, -300, 240, 246, ROOF)
+    .o(-352, -300, -256, -200, 240, 246, ROOF)
+    .o(-352, -200, -256, -100, 240, 246, ROOF)
+    .o(-352, -100, -256, 0, 240, 246, ROOF)
+    .o(-352, 0, -256, 100, 240, 246, ROOF)
+    .o(-352, 100, -256, 200, 240, 246, ROOF)
+    .o(-352, 200, -256, 300, 240, 246, ROOF)
+    .o(-352, 300, -256, 400, 240, 246, ROOF)
+    .o(-232, -400, -136, -300, 240, 246, ROOF)
+    .o(-232, -300, -136, -200, 240, 246, ROOF)
+    .o(-232, -200, -136, -100, 240, 246, ROOF)
+    .o(-232, -100, -136, 0, 240, 246, ROOF)
+    .o(-232, 0, -136, 100, 240, 246, ROOF)
+    .o(-232, 100, -136, 200, 240, 246, ROOF)
+    .o(-232, 200, -136, 300, 240, 246, ROOF)
+    .o(-232, 300, -136, 400, 240, 246, ROOF)
+    .o(-112, -400, 0, -300, 240, 246, ROOF)
+    .o(-112, -300, 0, -200, 240, 246, ROOF)
+    .o(-112, -200, 0, -100, 240, 246, ROOF)
+    .o(-112, -100, 0, 0, 240, 246, ROOF)
+    .o(-112, 0, 0, 100, 240, 246, ROOF)
+    .o(-112, 100, 0, 200, 240, 246, ROOF)
+    .o(-112, 200, 0, 300, 240, 246, ROOF)
+    .o(-112, 300, 0, 400, 240, 246, ROOF)
+    // Beams across under the roof from wall to wall, in lengths of twelve
+    // metres (the client charges the box about each triangle, and a long
+    // thin one seen along has a box as large as the window), the other
+    // two the same turned, and lamps along their sides.
+    .o(-480, 76, -360, 84, 224, 240, STEEL)
+    .o(-360, 76, -240, 84, 224, 240, STEEL)
+    .o(-240, 76, -120, 84, 224, 240, STEEL)
+    .o(-120, 76, 0, 84, 224, 240, STEEL)
+    .o(0, 76, 120, 84, 224, 240, STEEL)
+    .o(120, 76, 240, 84, 224, 240, STEEL)
+    .o(240, 76, 360, 84, 224, 240, STEEL)
+    .o(360, 76, 480, 84, 224, 240, STEEL)
+    .o(-480, 236, -360, 244, 224, 240, STEEL)
+    .o(-360, 236, -240, 244, 224, 240, STEEL)
+    .o(-240, 236, -120, 244, 224, 240, STEEL)
+    .o(-120, 236, 0, 244, 224, 240, STEEL)
+    .o(0, 236, 120, 244, 224, 240, STEEL)
+    .o(120, 236, 240, 244, 224, 240, STEEL)
+    .o(240, 236, 360, 244, 224, 240, STEEL)
+    .o(360, 236, 480, 244, 224, 240, STEEL)
+    .o(-443, 84, -437, 88, 220, 228, LAMP)
+    .o(-443, 244, -437, 248, 220, 228, LAMP)
+    .o(-323, 84, -317, 88, 220, 228, LAMP)
+    .o(-323, 244, -317, 248, 220, 228, LAMP)
+    .o(-203, 84, -197, 88, 220, 228, LAMP)
+    .o(-203, 244, -197, 248, 220, 228, LAMP)
+    .o(-83, 84, -77, 88, 220, 228, LAMP)
+    .o(-83, 244, -77, 248, 220, 228, LAMP)
+    .o(77, 84, 83, 88, 220, 228, LAMP)
+    .o(77, 244, 83, 248, 220, 228, LAMP)
+    .o(197, 84, 203, 88, 220, 228, LAMP)
+    .o(197, 244, 203, 248, 220, 228, LAMP)
+    .o(317, 84, 323, 88, 220, 228, LAMP)
+    .o(317, 244, 323, 248, 220, 228, LAMP)
+    .o(437, 84, 443, 88, 220, 228, LAMP)
+    .o(437, 244, 443, 248, 220, 228, LAMP)
+    // A crane's girder across the hall nine metres up, from wall to wall
+    // in lengths of twelve metres, its cab at its side; the other the
+    // same turned.
+    .o(-480, -156, -360, -144, 180, 196, HAZARD)
+    .o(-360, -156, -240, -144, 180, 196, HAZARD)
+    .o(-240, -156, -120, -144, 180, 196, HAZARD)
+    .o(-120, -156, 0, -144, 180, 196, HAZARD)
+    .o(0, -156, 120, -144, 180, 196, HAZARD)
+    .o(120, -156, 240, -144, 180, 196, HAZARD)
+    .o(240, -156, 360, -144, 180, 196, HAZARD)
+    .o(360, -156, 480, -144, 180, 196, HAZARD)
+    .o(-200, -144, -180, -130, 170, 194, STEEL)
+    // A pipe along the north wall three metres up, in lengths of twelve.
+    .o(-480, 394, -360, 400, 60, 66, METAL)
+    .o(-360, 394, -240, 400, 60, 66, METAL)
+    .o(-240, 394, -120, 400, 60, 66, METAL)
+    .o(-120, 394, 0, 400, 60, 66, METAL)
+    // The rooms, walls seven metres high that nobody sees over, and
+    // what stands in them (made by `tools/fabriken.py`): the dock where
+    // the team begins and Lastgården before it; Linjen, the corridor to
+    // the middle, with Förrådet north of it and Verktygsrummet south;
+    // the middle, open, with the furnace and a balcony along its north
+    // side; Kontoret north of the middle, with the stair to the balcony,
+    // and Labbet south of it; Lagret, its racks in rows, in the north
+    // west; Verkstaden in the south west with the boiler room; and the
+    // pipe rooms along the north and south walls. Steel doors welded
+    // shut: from Förrådet into the middle, and from the boiler room into
+    // the south pipe room. Barricades: Kontoret's door to Lagret, and
+    // Labbet's to Verkstaden.
+    .b(-480, 90, -400, 100, 140, CLADDING)
+    .b(-480, -100, -400, -90, 140, CLADDING)
+    .b(-410, -90, -400, -80, 140, CLADDING)
+    .o(-410, -80, -400, -50, 50, 140, CLADDING)
+    .b(-410, -50, -400, 50, 140, CLADDING)
+    .o(-410, 50, -400, 80, 50, 140, CLADDING)
+    .b(-410, 80, -400, 90, 140, CLADDING)
+    .b(-480, 70, -460, 90, 24, PLASTER)
+    .b(-480, -90, -460, -70, 24, PLASTER)
+    .b(-460, -90, -440, -80, 44, HAZARD)
+    .b(-400, 100, -360, 110, 140, CLADDING)
+    .o(-360, 100, -320, 110, 50, 140, CLADDING)
+    .b(-320, 100, -290, 110, 140, CLADDING)
+    .b(-400, -110, -360, -100, 140, CLADDING)
+    .o(-360, -110, -320, -100, 50, 140, CLADDING)
+    .b(-320, -110, -290, -100, 140, CLADDING)
+    .b(-300, 30, -290, 100, 140, CLADDING)
+    .b(-300, -100, -290, -30, 140, CLADDING)
+    .b(-350, 40, -330, 60, 24, WOOD)
+    .b(-370, -60, -350, -40, 24, WOOD)
+    .b(-330, -20, -320, 20, 20, CONCRETE)
+    .b(-290, 30, -260, 40, 140, CLADDING)
+    .o(-260, 30, -230, 40, 50, 140, CLADDING)
+    .b(-230, 30, -130, 40, 140, CLADDING)
+    .b(-290, -40, -260, -30, 140, CLADDING)
+    .o(-260, -40, -230, -30, 50, 140, CLADDING)
+    .b(-230, -40, -130, -30, 140, CLADDING)
+    .b(-280, 0, -200, 10, 18, METAL)
+    .b(-200, -30, -170, 0, 80, MACHINE)
+    .b(-150, 10, -140, 30, 24, STEEL)
+    .b(-290, 100, -260, 110, 140, CLADDING)
+    .o(-260, 100, -230, 110, 50, 140, CLADDING)
+    .b(-230, 100, -200, 110, 140, CLADDING)
+    .b(-200, 100, -190, 130, 140, CLADDING)
+    .b(-290, 40, -270, 60, 24, WOOD)
+    .b(-170, 80, -150, 100, 24, PLASTER)
+    .b(-290, -110, -260, -100, 140, CLADDING)
+    .o(-260, -110, -230, -100, 50, 140, CLADDING)
+    .b(-230, -110, -200, -100, 140, CLADDING)
+    .b(-200, -130, -190, -100, 140, CLADDING)
+    .b(-290, -60, -270, -40, 24, STEEL)
+    .b(-170, -100, -150, -80, 40, MACHINE)
+    .b(-130, 30, -120, 70, 140, CLADDING)
+    .o(-130, 70, -120, 90, 50, 140, CLADDING)
+    .b(-130, 70, -120, 90, 50, WELDED)
+    .b(-130, 90, -120, 120, 140, CLADDING)
+    .b(-130, -120, -120, -30, 140, CLADDING)
+    .b(-130, 120, -110, 130, 140, CLADDING)
+    .b(-110, 120, -90, 130, 66, CLADDING)
+    .o(-110, 120, -90, 130, 116, 140, CLADDING)
+    .b(-90, 120, -80, 130, 140, CLADDING)
+    .o(-80, 120, -50, 130, 50, 140, CLADDING)
+    .b(-50, 120, 0, 130, 140, CLADDING)
+    .o(-110, 120, -90, 130, 66, 70, GRATING)
+    .b(-130, -130, -80, -120, 140, CLADDING)
+    .o(-80, -130, -50, -120, 50, 140, CLADDING)
+    .b(-50, -130, 0, -120, 140, CLADDING)
+    .b(-30, -30, 0, 30, 80, MACHINE)
+    .b(-90, -80, -70, -60, 24, METAL)
+    .b(-70, 50, -50, 70, 24, WOOD)
+    .o(-120, 90, 0, 120, 66, 70, GRATING)
+    .o(-120, 90, 0, 92, 70, 90, RAIL)
+    .o(-2, 92, 0, 120, 70, 90, RAIL)
+    .b(-200, 130, -190, 140, 140, CLADDING)
+    .o(-200, 140, -190, 170, 50, 140, CLADDING)
+    .b(-200, 140, -190, 170, 50, BARRICADE)
+    .b(-200, 170, -190, 250, 140, CLADDING)
+    .b(-190, 240, -150, 250, 140, CLADDING)
+    .o(-150, 240, -120, 250, 50, 140, CLADDING)
+    .b(-120, 240, 0, 250, 140, CLADDING)
+    .b(-10, 130, 0, 240, 140, CLADDING)
+    .b(-190, 180, -170, 190, 140, CLADDING)
+    .o(-170, 180, -150, 190, 50, 140, CLADDING)
+    .b(-150, 180, -110, 190, 140, CLADDING)
+    .b(-60, 200, -30, 210, 20, WOOD)
+    .b(-170, 140, -150, 150, 20, WOOD)
+    .stair(3, 130, -110, -90, 0, 14, GRATING)
+    .b(-200, -250, -190, -170, 140, CLADDING)
+    .o(-200, -170, -190, -140, 50, 140, CLADDING)
+    .b(-200, -170, -190, -140, 50, BARRICADE)
+    .b(-200, -140, -190, -130, 140, CLADDING)
+    .b(-190, -250, -150, -240, 140, CLADDING)
+    .o(-150, -250, -120, -240, 50, 140, CLADDING)
+    .b(-120, -250, 0, -240, 140, CLADDING)
+    .b(-10, -240, 0, -130, 140, CLADDING)
+    .b(-120, -190, -110, -170, 140, CLADDING)
+    .o(-120, -170, -110, -150, 50, 140, CLADDING)
+    .b(-120, -150, -110, -130, 140, CLADDING)
+    .b(-90, -170, -60, -160, 20, STEEL)
+    .b(-170, -220, -150, -200, 40, MACHINE)
+    .b(-200, 250, -190, 300, 140, CLADDING)
+    .o(-200, 300, -190, 330, 50, 140, CLADDING)
+    .b(-200, 330, -190, 400, 140, CLADDING)
+    .b(-460, 160, -350, 170, 90, RACK)
+    .b(-310, 160, -230, 170, 90, RACK)
+    .b(-440, 220, -270, 230, 90, RACK)
+    .b(-480, 280, -380, 290, 90, RACK)
+    .b(-340, 280, -230, 290, 90, RACK)
+    .b(-440, 340, -240, 350, 90, RACK)
+    .b(-200, -400, -190, -360, 140, CLADDING)
+    .o(-200, -360, -190, -340, 50, 140, CLADDING)
+    .b(-200, -360, -190, -340, 50, WELDED)
+    .b(-200, -340, -190, -290, 140, CLADDING)
+    .o(-200, -290, -190, -260, 50, 140, CLADDING)
+    .b(-200, -260, -190, -250, 140, CLADDING)
+    .b(-340, -250, -300, -240, 140, CLADDING)
+    .o(-300, -250, -270, -240, 50, 140, CLADDING)
+    .b(-270, -250, -200, -240, 140, CLADDING)
+    .b(-340, -400, -330, -250, 140, CLADDING)
+    .b(-300, -400, -240, -360, 48, MACHINE)
+    .b(-260, -320, -220, -290, 40, MACHINE)
+    .b(-480, -240, -440, -230, 140, CLADDING)
+    .o(-440, -240, -410, -230, 50, 140, CLADDING)
+    .b(-410, -240, -380, -230, 140, CLADDING)
+    .b(-460, -340, -420, -320, 24, MACHINE)
+    .b(-460, -290, -420, -270, 24, MACHINE)
+    .b(-380, -170, -350, -150, 40, MACHINE)
+    .b(-270, -190, -240, -170, 24, STEEL)
+    .b(-120, 310, -20, 320, 50, STEEL)
+    .b(-160, 350, -140, 370, 24, METAL)
+    .b(-70, 270, -50, 290, 24, WOOD)
+    .b(-140, -330, -60, -320, 50, STEEL)
+    .b(-40, -380, -20, -360, 24, METAL)
+    .b(-170, -290, -150, -270, 24, WOOD)
+    .both();
+
+const FACTORY_SOLIDS: [Solid; FACTORY.n] = FACTORY.exact();
+const FACTORY_BREAKS: [u8; FACTORY.n] = crate::geo::break_numbers(&FACTORY_SOLIDS);
+crate::index_of!(FACTORY_OPEN, &FACTORY_SOLIDS, 480 * T, 400 * T, without BARRICADE);
+#[cfg(feature = "fine")]
+crate::fine_of!(FACTORY_FINE_OPEN, &FACTORY_SOLIDS, 480 * T, 400 * T, without BARRICADE);
+const FACTORY_INDEXES: crate::geo::Indexes<'static> = crate::geo::Indexes {
+    all: &FACTORY_INDEX,
+    #[cfg(feature = "fine")]
+    fine_all: Some(&FACTORY_FINE),
+    #[cfg(not(feature = "fine"))]
+    fine_all: None,
+    open: &FACTORY_OPEN,
+    #[cfg(feature = "fine")]
+    fine_open: Some(&FACTORY_FINE_OPEN),
+    #[cfg(not(feature = "fine"))]
+    fine_open: None,
+    unbuilt: crate::geo::unbuilt_of(&FACTORY_SOLIDS),
+};
+crate::index_of!(FACTORY_INDEX, &FACTORY_SOLIDS, 480 * T, 400 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(FACTORY_FINE, &FACTORY_SOLIDS, 480 * T, 400 * T);
+
+const FACTORY_SPOTS: [(i32, i32); 6] = [
+    tp(-360, 0),
+    tp(-300, 255),
+    tp(-140, 215),
+    tp(-80, 0),
+    tp(-400, -185),
+    tp(-80, 355),
+];
+
 const OUT_ONLY: u8 = 1 << crate::mode::OUT;
 const ZONES_ONLY: u8 = 1 << crate::mode::ZONES;
 const LAST_ONLY: u8 = 1 << crate::mode::LAST;
@@ -885,7 +1202,7 @@ const FLAG_ONLY: u8 = 1 << crate::mode::FLAG;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 4] = [
+pub const MAPS: [Map; 5] = [
     Map {
         name: "Kanalen",
         hx: 400 * T,
@@ -1002,6 +1319,36 @@ pub const MAPS: [Map; 4] = [
         breaks: &[],
         unbuilt: 0,
         indexes: None,
+    },
+    Map {
+        name: "Fabriken",
+        hx: 480 * T,
+        hy: 400 * T,
+        solids: &FACTORY_SOLIDS,
+        index: &FACTORY_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &FACTORY_FINE,
+        spawns: [
+            tp(-450, -50),
+            tp(-435, -25),
+            tp(-455, 0),
+            tp(-435, 25),
+            tp(-450, 50),
+        ],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-480 * T, -90 * T, -410 * T, 90 * T),
+        spots: &FACTORY_SPOTS,
+        zones: [tp(90, -40), tp(40, 80)],
+        theme: 8,
+        games: OUT_ONLY,
+        wake: &[],
+        loot: &[],
+        props: &[],
+        bikes: &[],
+        breaks: &FACTORY_BREAKS,
+        unbuilt: crate::geo::unbuilt_of(&FACTORY_SOLIDS),
+        indexes: Some(&FACTORY_INDEXES),
     },
 ];
 

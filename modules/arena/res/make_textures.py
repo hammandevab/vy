@@ -475,6 +475,45 @@ def metal(u, v, x, y):
     return c
 
 
+def hazard(u, v, x, y):
+    """Yellow and black stripes painted on steel (Arena 28), worn at their
+    edges and scratched, the steel showing through."""
+    t = ((u + v) * 8) % 1.0
+    yellow = (226, 180, 32)
+    black = (34, 32, 30)
+    c = yellow if t < 0.5 else black
+    # The paint worn: where it is, the steel under it.
+    wear = fbm(u, v, 8, 4, 141)
+    edge = min(abs(t - 0.5), t, 1 - t) * 2
+    if wear + 0.25 * (1 - min(1, edge * 6)) > 0.74:
+        c = mix(c, mul((150, 150, 152), 0.8 + 0.3 * fbm(u, v, 32, 2, 143)), 0.7)
+    s = abs(fbm2(u, v, 3, 24, 3, 145) - 0.5) * 2
+    if s < 0.01:
+        c = mul(c, 1.25)
+    return mul(c, 0.86 + 0.2 * fbm(u, v, 16, 3, 147))
+
+
+def grating(u, v, x, y):
+    """A floor of steel bars on edge (Arena 28): sixteen bars across the
+    image, a cross bar every quarter, dark between them; the bars high,
+    the gaps low."""
+    def height(u, v):
+        a = (u * 16) % 1.0
+        b = (v * 4) % 1.0
+        bar = 1.0 if a < 0.22 else 0.0
+        cross = 1.0 if b < 0.06 else 0.0
+        return max(bar, 0.85 * cross)
+    h, light = relief(height, u, v, 0.8)
+    if h > 0.5:
+        c = mul((150, 152, 156), (0.8 + 0.3 * fbm2(u, v, 4, 32, 3, 151)) * light)
+    else:
+        c = mul((26, 26, 28), 0.8 + 0.3 * fbm(u, v, 16, 2, 153))
+    d = fbm(u, v, 4, 3, 155)
+    if d > 0.66:
+        c = mix(c, (92, 62, 40), (d - 0.66) * 1.2)
+    return c
+
+
 # ---- the sky, cloth -----------------------------------------------------------
 
 def sky(u, v, x, y):
@@ -754,6 +793,8 @@ IMAGES = [
     ("leaves.png", leaves),
     ("hay.png", hay),
     ("rock.png", rock),
+    ("hazard.png", hazard),
+    ("grating.png", grating),
 ]
 
 
@@ -775,6 +816,7 @@ HEIGHTS = {
     "wood.png",
     "paving.png",
     "rock.png",
+    "grating.png",
 }
 
 
