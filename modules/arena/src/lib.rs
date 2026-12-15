@@ -3051,7 +3051,12 @@ impl Page {
                 self.client.fire(now);
             }
             act::AIM => {
-                if self.client.weapon() == weapons::KNIFE && self.client.nade_in_hand().is_none() {
+                // Explosive in hand: the right button does nothing, as in
+                // the room (granskning 0104, fynd 6).
+                if self.client.hand == weapons::C4_HAND {
+                } else if self.client.weapon() == weapons::KNIFE
+                    && self.client.nade_in_hand().is_none()
+                {
                     self.client.heavy(now);
                 } else {
                     self.client.scope(now);

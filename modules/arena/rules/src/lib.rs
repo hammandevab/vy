@@ -1805,7 +1805,14 @@ impl State {
                 continue;
             }
             if box_apart(o, &s) < i64::from(nade::FIRE_R) {
-                self.wear_down(id, WALL_FIRE);
+                // A barricade holds against fire as against a grenade:
+                // one fire does not take it (granskning 0104, fynd 4).
+                let harm = if s.look == maps::look::BARRICADE {
+                    WALL_FIRE / BARRICADE_BURST
+                } else {
+                    WALL_FIRE
+                };
+                self.wear_down(id, harm);
             }
         }
     }
@@ -3567,7 +3574,10 @@ impl State {
             b.kills_round = b.kills_round.saturating_sub(1);
             b.money = b.money.saturating_sub(TEAM_KILL_COST);
         } else if by != j {
-            let reward = if weapon == nade::AS_WEAPON {
+            let reward = if matches!(
+                weapon,
+                nade::AS_WEAPON | weapons::BLAST | weapons::MINED | weapons::BURNT
+            ) {
                 nade::REWARD
             } else {
                 weapons::get(weapon).reward
@@ -3707,7 +3717,11 @@ impl State {
                 let k = usize::from(item - gear::NADE);
                 (f.nades[k] == 0).then_some(faction::nade_price(fac, k))
             }
-            gear::C4 => (f.c4 == 0).then_some(gear::C4_PRICE),
+            // Not where nothing breaks, as on Gården (granskning 0104,
+            // fynd 8).
+            gear::C4 => {
+                (f.c4 == 0 && self.the_map().break_ids().next().is_some()).then_some(gear::C4_PRICE)
+            }
             _ => None,
         }
     }
@@ -3998,6 +4012,8 @@ impl State {
         f.gap_of = b.gap_of;
         f.trigger = false;
         f.nades = b.nades;
+        // And its explosive (granskning 0104, fynd 3).
+        f.c4 = b.c4;
         f.blind = b.blind;
         f.blind_t = b.blind_t;
         f.blind_by = b.blind_by;
@@ -4027,6 +4043,7 @@ impl State {
         g.reload_end = NEVER;
         g.scoped = false;
         g.nades = [0; nade::KINDS];
+        g.c4 = 0;
         self.rewalk(i);
         self.rewalk(j);
         let p = self.fig[i].pos(now);
