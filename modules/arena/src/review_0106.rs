@@ -118,7 +118,6 @@ fn along_x(l: u8) -> Vec<Solid> {
 /// it: the figure behind is seen whole. Held: what is drawn covers nine
 /// tenths of the plate, as a kick plate or a solid parapet would.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0106_the_rail_drawn_covers_the_plate_the_rules_hold() {
     let k = fabriken();
     let models = drawn(k, look::RAIL);
@@ -141,7 +140,6 @@ fn review_0106_the_rail_drawn_covers_the_plate_the_rules_hold() {
 /// seen through it, and cannot be shot, nor sees the bots it sees. Held:
 /// what is drawn covers 98 % of the block's face up to 1.8 m.
 #[test]
-#[ignore = "fynd 4"]
 fn review_0106_a_rack_drawn_hides_what_its_block_stops() {
     let k = fabriken();
     let models = drawn(k, look::RACK);

@@ -4,7 +4,9 @@ things as rectangles; the other half is the same turned half a turn about
 the middle. Draws a plan of the whole map (both halves) as a PNG, and
 prints the Rust of the half for maps.rs.
 
-    python3 layout.py plan.png > half.rs
+    python3 tools/fabriken.py plan.png   a plan of the whole map
+    python3 tools/fabriken.py check      ways narrower than the rules allow
+    python3 tools/fabriken.py rust       the half as maps.rs writes it
 """
 import sys
 
@@ -64,29 +66,34 @@ box(-48, -9, -46, -7, 1.2, "PLASTER", note="pallet")
 box(-46, -9, -44, -8, 2.2, "HAZARD", note="forklift")
 
 # ---- Lastgården, before the dock: x -40..-29, y -10..10 -------------------
-wall(-40, 10, -29, 11, doors=[(-36, -32)])
-wall(-40, -11, -29, -10, doors=[(-36, -32)])
+wall(-40, 10, -29, 11, doors=[(-33, -30)])
+wall(-40, -11, -29, -10, doors=[(-33, -30)])
 wall(-30, 3, -29, 10)
 wall(-30, -10, -29, -3)
-box(-35, 4, -33, 6, 1.2, "WOOD", note="pallets")
-box(-37, -6, -35, -4, 1.2, "WOOD")
-box(-33, -2, -32, 2, 1.0, "CONCRETE", note="low wall")
+# Crates stacked against the walls between the dock's doors and those
+# out, so that nobody sees into the dock from beyond (granskning 0106,
+# fynd 2).
+box(-37, 7, -35, 10, 3.0, "WOOD", note="crates stacked")
+box(-37, -10, -35, -7, 3.0, "WOOD", note="crates stacked")
+box(-36, -5, -32, 5, 3.0, "PLASTER", note="pallets stacked, before Linjen")
 
 # ---- Linjen, the corridor to the middle: x -29..-13, y -3..3 -------------
-wall(-29, 3, -13, 4, doors=[(-26, -23)])
-wall(-29, -4, -13, -3, doors=[(-26, -23)])
+# (The doors either side of Linjen, and those of Förrådet and Verktygs-
+# rummet beyond, are not in a row: granskning 0106, fynd 2.)
+wall(-29, 3, -13, 4, doors=[(-18, -15)])
+wall(-29, -4, -13, -3, doors=[(-27, -24)])
 box(-28, 0, -20, 1, 0.9, "METAL", note="conveyor")
 box(-20, -3, -17, 0, 4.0, "MACHINE", note="press")
-box(-15, 1, -14, 3, 1.2, "STEEL", note="panel")
+box(-15, 0, -13, 3, 3.0, "MACHINE", note="before the middle")
 
 # ---- Förrådet: x -29..-13, y 4..12 ----------------------------------------
-wall(-29, 10, -20, 11, doors=[(-26, -23)])
+wall(-29, 10, -20, 11, doors=[(-28, -25)])
 wall(-20, 10, -19, 13)
 box(-29, 4, -27, 6, 1.2, "WOOD")
 box(-17, 8, -15, 10, 1.2, "PLASTER")
 
 # ---- Verktygsrummet: x -29..-13, y -12..-4 --------------------------------
-wall(-29, -11, -20, -10, doors=[(-26, -23)])
+wall(-29, -11, -20, -10, doors=[(-24, -21)])
 wall(-20, -13, -19, -10)
 box(-29, -6, -27, -4, 1.2, "STEEL")
 box(-17, -10, -15, -8, 2.0, "MACHINE")
@@ -94,34 +101,41 @@ box(-17, -10, -15, -8, 2.0, "MACHINE")
 # ---- The middle, open: x -12..12, y -12..12 (half of it here) -----------
 wall(-13, 3, -12, 12, doors=[(7, 9, "welded")])
 wall(-13, -12, -12, -3)
-wall(-13, 12, 0, 13, doors=[(-11, -9, "high"), (-8, -5)])
+wall(-13, 12, 0, 13, doors=[(-11, -9, "high"), (-4, -1)])
 box(-11, 12, -9, 13, 3.5, "GRATING", z0=3.3, note="landing")
-wall(-13, -13, 0, -12, doors=[(-8, -5)])
+wall(-13, -13, 0, -12, doors=[(-11, -8)])
+wall(-19, -13, -13, -12, doors=[(-16, -13)])
 box(-3, -3, 0, 3, 4.0, "MACHINE", note="furnace")
 box(-9, -8, -7, -6, 1.2, "METAL", note="coils")
+box(-7, -1, -5, 1, 2.5, "MACHINE", note="ladle")
 box(-7, 5, -5, 7, 1.2, "WOOD")
 # The balcony along its north side, 3.5 m up, its rail, and the opening
 # from the office's stair.
 box(-12, 9, 0, 12, 3.5, "GRATING", z0=3.3, note="balcony")
-box(-12, 9, 0, 9.2, 4.5, "RAIL", z0=3.5)
-box(-0.2, 9.2, 0, 12, 4.5, "RAIL", z0=3.5)
+# (In the rules only its top bar, which a shot and a look go under, as
+# the page draws it: granskning 0106, fynd 3.)
+box(-12, 9, 0, 9.2, 4.5, "RAIL", z0=4.35)
+box(-0.2, 9.2, 0, 12, 4.5, "RAIL", z0=4.35)
 
 # ---- Kontoret: x -19..0, y 13..24 -----------------------------------------
 wall(-20, 13, -19, 25, doors=[(14, 17, "barricade")])
 wall(-19, 24, 0, 25, doors=[(-15, -12)])
 wall(-1, 13, 0, 24)
-wall(-19, 18, -11, 19, doors=[(-17, -15)])
-box(-6, 20, -3, 21, 1.0, "WOOD", note="desk")
+wall(-19, 18, -1, 19, doors=[(-17, -15)])
+box(-6, 21, -3, 22, 1.0, "WOOD", note="desk")
 box(-17, 14, -15, 15, 1.0, "WOOD", note="desk")
-items.append((-11, 13, -9, 20, 0, 0, "STAIR3", "stair to the balcony"))
+box(-15, 15, -13, 18, 2.5, "STEEL", note="cabinets")
+items.append((-9, 13, -2, 15, 0, 0, "STAIR1", "stair to the balcony, rising west"))
+box(-11, 13, -9, 15, 3.5, "GRATING", z0=3.3, note="landing at its top")
 
 # ---- Labbet: x -19..0, y -24..-13 -----------------------------------------
 wall(-20, -25, -19, -13, doors=[(-17, -14, "barricade")])
 wall(-19, -25, 0, -24, doors=[(-15, -12)])
 wall(-1, -24, 0, -13)
-wall(-12, -19, -11, -13, doors=[(-17, -15)])
+wall(-12, -24, -11, -13, doors=[(-19, -17)])
 box(-9, -17, -6, -16, 1.0, "STEEL", note="bench")
 box(-17, -22, -15, -20, 2.0, "MACHINE")
+box(-16, -17, -14, -15, 2.5, "STEEL", note="cabinets")
 
 # ---- Lagret, the store of racks: x -48..-20, y 11..40 -------------------
 wall(-20, 25, -19, 40, doors=[(30, 33)])
@@ -133,25 +147,35 @@ for (y, spans) in [(16, [(-46, -35), (-31, -23)]),
         box(a, y, b, y + 1, 4.5, "RACK")
 
 # ---- Verkstaden, the workshop: x -48..-20, y -40..-11 -------------------
-wall(-20, -40, -19, -25, doors=[(-36, -34, "welded"), (-29, -26)])
+# (The boiler room's only way to the pipe room is its welded door:
+# granskning 0106, fynd 5.)
+wall(-20, -40, -19, -25, doors=[(-36, -34, "welded")])
 wall(-34, -25, -20, -24, doors=[(-30, -27)])
-wall(-34, -40, -33, -25)
+wall(-34, -40, -33, -25, doors=[(-32, -29)])
 box(-30, -40, -24, -36, 2.4, "MACHINE", note="boiler")
 box(-26, -32, -22, -29, 2.0, "MACHINE", note="boiler")
-wall(-48, -24, -38, -23, doors=[(-44, -41)])
+wall(-48, -25, -34, -24, doors=[(-47, -44)])
 box(-46, -34, -42, -32, 1.2, "MACHINE", note="lathe")
 box(-46, -29, -42, -27, 1.2, "MACHINE", note="lathe")
 box(-38, -17, -35, -15, 2.0, "MACHINE", note="mill")
 box(-27, -19, -24, -17, 1.2, "STEEL", note="bench")
+box(-31, -17, -29, -13, 2.5, "PLASTER", note="pallets stacked")
+box(-32, -22, -29, -20, 2.5, "MACHINE", note="press")
+box(-24, -15, -22, -13, 2.5, "STEEL", note="cabinets")
 
 # ---- The pipe rooms along the outer walls: x -19..0, y 25..40 and -40..-25
-for (y0, y1) in [(25, 40), (-40, -25)]:
-    pass
-box(-12, 31, -2, 32, 2.5, "STEEL", note="pipes")
+# Walls across each, open at one end and then at the other, so that the
+# way along it winds and nobody looks along it all (granskning 0106,
+# fynd 2); the same turned on the other half.
+wall(-12, 25, -11, 35)
+wall(-1, 30, 0, 40)
+wall(-12, -35, -11, -25)
+wall(-1, -40, 0, -30)
+box(-9, 31, -4, 32, 2.5, "STEEL", note="pipes")
 box(-16, 35, -14, 37, 1.2, "METAL")
 box(-7, 27, -5, 29, 1.2, "WOOD")
-box(-14, -33, -6, -32, 2.5, "STEEL", note="pipes")
-box(-4, -38, -2, -36, 1.2, "METAL")
+box(-9, -33, -4, -32, 2.5, "STEEL", note="pipes")
+box(-6, -38, -4, -36, 1.2, "METAL")
 box(-17, -29, -15, -27, 1.2, "WOOD")
 
 def narrow():
@@ -161,7 +185,7 @@ def narrow():
     in the gap; and the edge of the floor."""
     STAND, STEP, LOW = 1.8, 0.3, 1.25
     def inway(it):
-        return it[4] < STAND and it[5] > STEP and it[6] != "STAIR3"
+        return it[4] < STAND and it[5] > STEP and it[6] not in ("STAIR1", "STAIR3")
     allit = list(items) + [(-it[2], -it[3], -it[0], -it[1]) + tuple(it[4:]) for it in items]
     boxes = [it for it in allit if inway(it)]
     def apart(a0, a1, b0, b1):
@@ -213,11 +237,11 @@ if __name__ == "__main__" and not (len(sys.argv) > 1 and sys.argv[1] in ("check"
                "METAL": (140, 140, 150), "WOOD": (170, 130, 80), "PLASTER": (220, 220, 220),
                "STEEL": (90, 110, 150), "HAZARD": (220, 180, 30), "CONCRETE": (150, 150, 140),
                "GRATING": (120, 120, 200), "RAIL": (220, 180, 30), "WELDED": (220, 40, 40),
-               "BARRICADE": (200, 120, 200), "STAIR3": (100, 100, 220)}
+               "BARRICADE": (200, 120, 200), "STAIR3": (100, 100, 220), "STAIR1": (100, 100, 220)}
     def px(x, y):
         return ((x + 48) * S, (40 - y) * S)
     def draw(x0, y0, x1, y1, z0, z1, look):
-        if z1 - z0 <= 0 and look != "STAIR3":
+        if z1 - z0 <= 0 and look not in ("STAIR1", "STAIR3"):
             return
         if look in ("CLADDING",) and z0 > 0:
             return
@@ -249,6 +273,10 @@ def rust():
     for (x0, y0, x1, y1, z0, z1, look, note) in items:
         t = lambda v: int(round(v * 10))
         z = lambda v: int(round(v * 20))
+        if look == "STAIR1":
+            # Rising towards -x to its top edge at x0.
+            out.append(f"    .stair(1, {t(x0)}, {t(y0)}, {t(y1)}, 0, 14, GRATING)")
+            continue
         if look == "STAIR3":
             # Rising towards -y to its top edge at y1... the stair's top is
             # at y0, from the floor, a step a quarter of a metre.

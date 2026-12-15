@@ -493,6 +493,50 @@ def hazard(u, v, x, y):
     return mul(c, 0.86 + 0.2 * fbm(u, v, 16, 3, 147))
 
 
+def cladding(u, v, x, y):
+    """Steel sheet on a factory's wall (Arena 28): trapezoid ribs, sixteen
+    across, painted a pale grey-green; a seam between two sheets, a row of
+    bolts at it, grime gathered low and run down from the bolts."""
+    def height(u, v):
+        a = (u * 16) % 1.0
+        # A flat top, sloping sides, a flat valley.
+        if a < 0.3:
+            return 1.0
+        if a < 0.4:
+            return 1.0 - (a - 0.3) * 10
+        if a < 0.9:
+            return 0.0
+        return (a - 0.9) * 10
+    h, light = relief(height, u, v, 0.5)
+    c = mul((174, 186, 178), (0.8 + 0.16 * h) * light * (0.92 + 0.1 * fbm(u, v, 8, 4, 161)))
+    seam = abs(v - 0.5) < 0.006
+    if seam:
+        c = mul(c, 0.7)
+    if abs(v - 0.5) < 0.02 and (u * 16) % 1.0 < 0.3 and abs(((u * 32) % 1.0) - 0.3) < 0.05:
+        c = mul(c, 0.6)
+    grime = (1 - v) ** 3 * 0.5 + 0.25 * fbm2(u, v, 16, 2, 3, 163)
+    if grime > 0.3:
+        c = mix(c, (70, 66, 58), min(0.5, (grime - 0.3) * 1.2))
+    return c
+
+
+def goods(u, v, x, y):
+    """Goods on a rack (Arena 28): cardboard boxes, four across and four
+    down, each its own shade, a strip of tape across its top and a white
+    label on its side."""
+    i, j = int(u * 4), int(v * 4)
+    a, b = (u * 4) % 1.0, (v * 4) % 1.0
+    tone = 0.85 + 0.25 * rnd(i, j, 171)
+    c = mul((176, 132, 84), tone * (0.9 + 0.12 * fbm(u, v, 32, 3, 173)))
+    if a < 0.02 or a > 0.98 or b < 0.02 or b > 0.98:
+        c = mul(c, 0.55)
+    elif abs(b - 0.5) < 0.05:
+        c = mix(c, (196, 172, 120), 0.7)
+    elif 0.62 < b < 0.82 and 0.15 < a < 0.5 and rnd(i, j, 175) > 0.35:
+        c = (226, 224, 216) if abs(((b - 0.62) * 40) % 1.0 - 0.5) > 0.2 else (90, 90, 96)
+    return c
+
+
 def grating(u, v, x, y):
     """A floor of steel bars on edge (Arena 28): sixteen bars across the
     image, a cross bar every quarter, dark between them; the bars high,
@@ -795,6 +839,8 @@ IMAGES = [
     ("rock.png", rock),
     ("hazard.png", hazard),
     ("grating.png", grating),
+    ("cladding.png", cladding),
+    ("goods.png", goods),
 ]
 
 
@@ -817,6 +863,7 @@ HEIGHTS = {
     "paving.png",
     "rock.png",
     "grating.png",
+    "cladding.png",
 }
 
 

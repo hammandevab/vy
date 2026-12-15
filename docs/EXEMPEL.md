@@ -912,7 +912,8 @@ komplement. Från varje lastkaj, där laget börjar, går tre vägar: lagret med
 mitten med pressen och transportbandet, och verkstaden med pannrummet. Förrådet, verktygsrummet,
 kontoret och labbet mellan dem gör att man kan byta väg, och rörgångar längs ytterväggarna är
 flankerna. Mitten är den enda öppna ytan, med ugnen som skydd och en balkong tre och en halv meter
-upp, nådd av en trappa från kontoret. Två stålportar på varje halva är igensvetsade och öppnas bara
+upp, nådd av en trappa från kontoret. Dörrarna står inte i rad, så den längsta fria siktlinjen är
+under 40 meter, och ingen når in på en lastkaj. Två stålportar på varje halva är igensvetsade och öppnas bara
 med sprängdeg: från förrådet in i mitten och från pannrummet ut i rörgången (`look::WELDED`); en
 barrikad kan byggas i kontorets dörr mot lagret och i labbets mot verkstaden. Allt står på hela
 meter, så att bottarnas rutnät följer väggarna; planlösningen skrivs i `tools/fabriken.py`, som

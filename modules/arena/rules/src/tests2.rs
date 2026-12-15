@@ -1157,7 +1157,7 @@ fn what_is_new_reads_back_as_it_was_written() {
     // factions, Arena 23; 21 with the mines, 22 with a bike rolling on by
     // itself, Arena 24; 23 with the factions' own weapons, Arena 25; 24
     // with the flag, Arena 26; 25 with explosive, Arena 27; 26 with
-    // Bruket, Arena 28.)
+    // Fabriken, Arena 28.)
     assert_eq!(wire::VERSION, 26);
 }
 

@@ -190,3 +190,50 @@ ritade inga bilder i trädet.
 
 Rätta fynd 1, 2 och 3, ta bort `#[ignore]` från testerna för 2 och 3 och slå sedan ihop. Fynd 4 och
 8 kan vänta till nästa vända. Fynd 5–7 är ditt beslut.
+
+## Efter granskningen
+
+Byggaren rättade fynd 1–4, 7 och 8 och beslutade om fynd 5 och 6.
+
+- **1.** Bottarnas rutnät hoppar över det som börjar högre än en figur når (`nav::build`: tak,
+  balkar, travers, lampor). `cargo test -p vy-room` är grönt, alla 47.
+- **2.** Planlösningen är gjord om i `tools/fabriken.py`:
+  - Dörrarna in och ut ur Linjen, Förrådet, Verktygsrummet, Lastgården och Labbet står inte längre i
+    rad.
+  - Väggar tvärs över rörgångarna gör vägen där krokig.
+  - Labbet och kontoret är delade av en vägg med en dörr, och trappan till balkongen går längs
+    kontorets södra vägg.
+  - Lådtravar och maskiner står där en dörr såg in i nästa rum: i Lastgården framför lastkajens
+    dörrar, i verkstaden och i Linjen före mitten.
+  - Lamporna sitter på varannan balklängd, så att halvan ryms i 240 solider (nu 222 rader och en
+    trappa om 14 steg).
+  - Den längsta linjen är nu 39,6 m, Linjen till norra rörgången. 43 par av rum ser varandra över
+    30 m och inga över 40 m. Ingen linje på 20 m eller mer når in på en lastkaj.
+  - Testet håller 40 m och att ingen linje når kajen, granskningens mål. 30 m går inte så länge
+    mitten är öppen och 24 m bred: rummen på var sida om den ser varandra 37 m genom dess dörrar.
+  - Bottarnas plats i Lastgården flyttades två meter ut ur den större pallstapeln.
+- **3.** I reglerna är räcket bara överliggaren, 4,35–4,5 m (sikt och skott går under). Sidan ritar
+  överliggaren lika hög, och den täcker hela den skivan (1,0).
+- **4.** Godset fyller hyllan från stolpe till stolpe och upp till nästa hyllplan. Upp till 1,8 m
+  täcker det ritade 99,5–100 %.
+- **5.** Byggarens beslut: pannrummets vanliga dörr till södra rörgången är borta. Den igensvetsade
+  porten är pannrummets enda väg dit, och `each_steel_door_opens_a_way_that_was_not_there` är grönt.
+- **6.** Byggarens beslut: kvar, och skrivet under "Det som återstår" i `docs/notes/arena-28.md`. Ett
+  rutnät som byggs om när en port går sönder är ett eget arbete.
+- **7.** `look::CLADDING` har en egen bild av korrugerad plåt, `cladding.png`, och godset på
+  hyllorna har `goods.png`, båda ur `make_textures.py`.
+- **8.** "Bruket" är "Fabriken" i de tre kommentarerna, docstringen och den tomma slingan i
+  `fabriken.py` är rättade, och kommentaren om de första banornas spel står över sina konstanter.
+
+Två tester utanför granskningen ändrades:
+
+- `review_a_room_moves_every_figure_one_step_a_millisecond` (0063) godtar nu att en figur lyfts när
+  den som står under den reser sig i ett sent drag. På Fabriken stod en bot på en spelares huvud.
+- `review_0096` öppnar sitt rum på Kanalen, där dess platser ligger.
+
+`tests24` fann att räckets mellersta stång slutade i samma plan som ändstolpen. Den går nu från stolpe
+till stolpe.
+
+Alla tester i reglerna (414), på sidan (346) och i `vy-room` är gröna. Clippy, för maskinen och för
+wasm32, och rustfmt är rena. De tre fallen för Fabriken har nya bilder och kostar 70 % av budgeten.
+Dyraste fallet är som förut `stadentornettrangsel`, 99 %.

@@ -615,10 +615,13 @@ pub fn solids(all: &[Solid], look: u8, part: u8, lay: Lay, hx: i32, hy: i32) -> 
 
 /// A rail along the longer side of `s` (Arena 28): a post about every
 /// 1.2 m and at each end, a bar along the top and one halfway down, in
-/// the page's axes.
+/// the page's axes, a metre high to the top of `s`. (In the rules a rail
+/// is only its top bar, which a shot and a look go under, granskning
+/// 0106, fynd 3.)
 fn rail(m: &mut Model, s: &Solid, lay: Lay) {
     let (x0, x1, z0, z1) = (metres(s.x0), metres(s.x1), metres(s.y0), metres(s.y1));
-    let (y0, y1) = (metres(s.z0), metres(s.z1));
+    let y1 = metres(s.z1);
+    let y0 = y1 - 1.0;
     let along_x = x1 - x0 >= z1 - z0;
     let (a0, a1) = if along_x { (x0, x1) } else { (z0, z1) };
     let mid = if along_x {
@@ -637,19 +640,24 @@ fn rail(m: &mut Model, s: &Solid, lay: Lay) {
     // The bars between each two posts, not one long: the client charges
     // the box about each triangle, and a long thin one seen along has a
     // box as large as the window (SPEC-9.3.3).
+    // The top bar as high as the rules' rail, which is that bar alone
+    // (granskning 0106, fynd 3): what stops a shot is drawn whole.
+    let bar = metres(s.z0).clamp(y0 + 0.5, y1 - 0.06);
     let n = libm::ceilf((a1 - a0) / 1.2).max(1.0) as usize;
-    let half = (y0 + y1) / 2.0;
+    let half = (y0 + bar) / 2.0;
     let post = |k: usize| a0 + 0.03 + (a1 - a0 - 0.06) * k as f32 / n as f32;
     for k in 0..=n {
         let a = post(k);
-        piece(m, a - 0.03, a + 0.03, 0.03, y0, y1 - 0.05);
+        piece(m, a - 0.03, a + 0.03, 0.03, y0, bar);
         if k < n {
             let (b0, b1) = (
                 if k == 0 { a0 } else { a },
                 if k + 1 == n { a1 } else { post(k + 1) },
             );
-            piece(m, b0, b1, 0.035, y1 - 0.06, y1);
-            piece(m, b0, b1, 0.02, half - 0.02, half + 0.02);
+            piece(m, b0, b1, 0.035, bar, y1);
+            // (The middle bar from post to post: its end in the plane of
+            // the end post's face is two faces in one place.)
+            piece(m, a, post(k + 1), 0.02, half - 0.02, half + 0.02);
         }
     }
 }
@@ -688,7 +696,6 @@ fn rack(m: &mut Model, s: &Solid, lay: Lay) {
     for l in 0..=levels {
         let y = (y0 + 1.5 * l as f32).min(y1 - 0.1);
         for k in 0..bays {
-            let c0 = a0 + bay * k as f32;
             // (A little in from the uprights' faces, and from the middle
             // of one upright to the next: two faces in one place, or an
             // end in the plane of an upright's face, flicker.)
@@ -703,20 +710,25 @@ fn rack(m: &mut Model, s: &Solid, lay: Lay) {
             if l == levels {
                 continue;
             }
-            // Goods on the shelf: two loads a bay, of heights and shades
-            // of their own by where they are.
+            // Goods on the shelf: two loads a bay, of shades of their own
+            // by where they are, filling it from upright to upright and to
+            // under the next shelf, so that what stops a look in the rules
+            // is seen to (granskning 0106, fynd 4). Above the lowest, where
+            // a figure is not, they stand at heights of their own.
+            let top = (y0 + 1.5 * (l + 1) as f32).min(y1 - 0.1) - 0.003;
+            let (u0, u1) = (upright(k) + 0.053, upright(k + 1) - 0.053);
             for g in 0..2 {
                 let h = (k * 7 + l * 3 + g * 5) % 9;
-                let tall = 0.8 + 0.06 * h as f32;
                 let tone = 150 + (h as u8) * 10;
                 let (g0, g1) = (
-                    c0 + 0.12 + (bay - 0.24) * g as f32 / 2.0,
-                    c0 + 0.12 + (bay - 0.24) * (g + 1) as f32 / 2.0 - 0.06,
+                    u0 + (u1 - u0) * g as f32 / 2.0,
+                    u0 + (u1 - u0) * (g + 1) as f32 / 2.0,
                 );
+                let drop = if l == 0 { 0.0 } else { 0.03 * (h % 3) as f32 };
                 piece(
                     m,
-                    [g0, y + 0.11, b0 + 0.08],
-                    [g1, (y + 0.1 + tall).min(y1), b1 - 0.08],
+                    [g0, y + 0.103, b0 + 0.04],
+                    [g1, top - drop, b1 - 0.04],
                     [tone, tone - 20, tone - 50],
                 );
             }
