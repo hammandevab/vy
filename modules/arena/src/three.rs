@@ -699,11 +699,11 @@ fn agents_parts(agents: core::ops::Range<usize>) -> impl Iterator<Item = Job> {
         })
 }
 
-/// Every agent's parts as they are seen from far off: each that it wears,
-/// but a head under a helmet that is its head.
-fn far_parts() -> impl Iterator<Item = Job> {
-    (0..figures::AGENTS * part::PARTS)
-        .map(|k| (k / part::PARTS, k % part::PARTS))
+/// The parts of `agents` as they are seen from far off: each that it
+/// wears, but a head under a helmet that is its head.
+fn far_parts_of(agents: core::ops::Range<usize>) -> impl Iterator<Item = Job> {
+    agents
+        .flat_map(|a| (0..part::PARTS).map(move |p| (a, p)))
         .filter(|&(a, p)| figures::shape_of(a, p).is_some())
         .filter(|&(a, p)| {
             p != part::HEAD_BARE
@@ -737,9 +737,11 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     // The launcher after what was there before it (Arena 18), and its
     // round.
     .chain((weapons::LAUNCHER..weapons::WEAPONS.len() as u8).map(Job::Arm))
-    .chain(other_parts())
+    // The six's other agents after the grenades' fire and smoke, so
+    // that a match's factions come before them (`Three::worn`, granskning
+    // 0099, fynd 3).
     .chain([Job::Vest, Job::Flame, Job::Scorch])
-    .chain(faction_parts());
+    .chain(other_parts());
     let own = |k: usize| {
         [
             Job::Floor(k),
@@ -793,7 +795,13 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         .chain([Job::Wall])
         .chain(skirts(first))
         .chain(later)
-        .chain(far_parts())
+        // The factions' parts after the six's as they are seen far off:
+        // a match's two come first on their own (`Three::worn`), and
+        // where everyone is on their own nobody wears them (granskning
+        // 0099, fynd 3).
+        .chain(far_parts_of(0..2 * figures::TO_A_SIDE))
+        .chain(faction_parts())
+        .chain(far_parts_of(2 * figures::TO_A_SIDE..figures::AGENTS))
         .chain(rest)
 }
 
@@ -1105,15 +1113,40 @@ impl Three {
         self.nades.iter().all(|u| u.done()) && self.flame.done() && self.scorch.done()
     }
 
-    /// The parts of the agents of the factions [`Three::worn`].
-    fn worn_jobs(&self) -> impl Iterator<Item = Job> + use<> {
+    /// The agents of the factions [`Three::worn`].
+    fn worn_agents(&self) -> impl Iterator<Item = core::ops::Range<usize>> + use<> {
         let worn = self.worn;
         worn.into_iter()
             .filter(|&f| f < arena_rules::faction::COUNT)
-            .flat_map(|f| {
+            .map(|f| {
                 let first = 2 * figures::TO_A_SIDE + usize::from(f) * figures::TO_A_FACTION;
-                agents_parts(first..first + figures::TO_A_FACTION)
+                first..first + figures::TO_A_FACTION
             })
+    }
+
+    /// Their parts as they are seen near, then far off.
+    fn worn_jobs(&self) -> impl Iterator<Item = Job> + use<> {
+        self.worn_agents()
+            .flat_map(agents_parts)
+            .chain(self.worn_agents().flat_map(far_parts_of))
+    }
+
+    /// The agent figure `i` is drawn as (Arena 24): its own ([`agent`])
+    /// once all its parts are up; a faction's not yet up as the first of
+    /// its faction when that one is, else as the agent its side had
+    /// before the factions, so that the two teams are not drawn alike
+    /// while their clothes load (granskning 0099, fynd 2).
+    fn dressed(&self, c: &Client, i: usize) -> usize {
+        let a = agent(c, i);
+        if a < 2 * figures::TO_A_SIDE || self.agent_up(a) {
+            return a;
+        }
+        let first = figures::first_of(a);
+        if self.agent_up(first) {
+            return first;
+        }
+        let team = c.world.fig[i.min(SLOTS - 1)].team();
+        figures::agent_of(usize::from(team.min(1)), i)
     }
 
     /// Whether every part agent `a` wears is uploaded (as it is seen near).
@@ -1121,9 +1154,12 @@ impl Three {
         agents_parts(a..a + 1).all(|j| self.done(j))
     }
 
-    /// Whether the parts of the factions the match is of are uploaded.
+    /// Whether the parts of the factions the match is of are uploaded, as
+    /// they are seen near.
     pub fn worn_ready(&self) -> bool {
-        self.worn_jobs().all(|j| self.done(j))
+        self.worn_agents()
+            .flat_map(agents_parts)
+            .all(|j| self.done(j))
     }
 
     /// Whether everything the map `k` is drawn with is uploaded.
@@ -1162,11 +1198,16 @@ impl Three {
                     | Job::Butterfly(_)
                     | Job::FarPart(..)
             ) || (!self.ridden && matches!(j, Job::Prop(_, s) if is_bike(*s)))
+                // A faction's agent not worn in this match (Arena 24).
+                || matches!(j, Job::Part(a, _) if *a >= 2 * figures::TO_A_SIDE)
         };
         // (After what the map, the hands and the grenades need, before the
         // other factions' and the parts seen from far off.)
+        // (Once the grenades are up, before the six's other parts:
+        // granskning 0099, fynd 3. Far off only where there is room.)
         let worn = if self.nades_ready() {
-            self.worn_jobs().find(|j| !self.done(*j))
+            self.worn_jobs()
+                .find(|j| !self.done(*j) && !(self.hold && matches!(j, Job::FarPart(..))))
         } else {
             None
         };
@@ -2695,7 +2736,7 @@ impl Three {
             f,
             &pose,
             &base,
-            agent(c, i),
+            self.dressed(c, i),
             arm,
             fig.has(flag::HELMET),
             flash,
@@ -2938,7 +2979,7 @@ impl Three {
             None => (grip_frame, grips(wid, make)),
         };
         // The arms: from shoulders beside the eye to the weapon.
-        let you = agent(c, usize::from(c.you));
+        let you = self.dressed(c, usize::from(c.you));
         // How each hand holds, in the weapon's frame: where the wrist is,
         // and for a gun the way from it to the knuckles and the way the
         // palm faces (the fingers curl that way). The trigger hand is at
@@ -3138,7 +3179,7 @@ impl Three {
         );
         let frame = mul(&world, &local);
         self.bike(f, &frame, paint, cranked, false, false)?;
-        let you = agent(c, usize::from(c.you));
+        let you = self.dressed(c, usize::from(c.you));
         let front = turned(&world, [0.0, 0.0, 1.0]);
         for (k, side) in [(0usize, -1.0f32), (1, 1.0)] {
             // The thumb inwards along the grip, the palm down and ahead.

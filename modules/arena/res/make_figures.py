@@ -1374,18 +1374,28 @@ def pack(near, far, table):
     return bytes(out)
 
 
-def kept(table):
+# What each shape of the file is (its key in `jobs`), one to a line, in
+# the file's order: the file does not say, and `kept` needs to know.
+KEYS = OUT.with_suffix('.keys')
+
+
+def kept(shapes, table):
     """The shapes the file holds already, near and far, as it holds them,
-    when the agents it has are the first of those now and wear the same:
-    a new agent's shapes come after them, and they need not be built
-    again, which takes long. With `--again`, or another table, none: run
-    it so when a part's making has changed."""
-    if '--again' in sys.argv or not OUT.exists():
+    when its agents are the first of those now and wear the same, and
+    each of its shapes is the part it is now (`KEYS`): a new agent's
+    shapes come after them, and they need not be built again, which takes
+    long. With `--again`, none: run it so when the making of a part the
+    file holds has changed, which nothing here can see (granskning 0099,
+    fynd 4)."""
+    if '--again' in sys.argv or not OUT.exists() or not KEYS.exists():
         return [], []
     d = OUT.read_bytes()
     n, agents, parts = d[4], d[5], d[6]
     rows = [list(d[7 + a * parts:7 + (a + 1) * parts]) for a in range(agents)]
     if d[:4] != b'VYF2' or parts != PARTS or agents > len(AGENTS) or rows != table[:agents]:
+        return [], []
+    had = KEYS.read_text().splitlines()
+    if len(had) != n // 2 or had != [repr(k) for k, _ in shapes[:n // 2]]:
         return [], []
     o = 7 + agents * parts
     blobs = []
@@ -1399,7 +1409,7 @@ def kept(table):
 
 def main():
     shapes, table = jobs()
-    near, far = kept(table)
+    near, far = kept(shapes, table)
     todo = shapes[len(near):]
     with Pool() as pool:
         both = pool.map(build, todo)
@@ -1407,6 +1417,7 @@ def main():
     far = far + [shape_bytes(f) for _, f in both]
     data = pack(near, far, table)
     OUT.write_bytes(data)
+    KEYS.write_text(''.join(repr(k) + '\n' for k, _ in shapes))
     print(f'{OUT.name}: {len(near) + len(far)} shapes ({2 * len(todo)} built), {len(data)} bytes')
 
 

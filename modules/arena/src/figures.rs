@@ -667,13 +667,15 @@ pub fn agent_of(side: usize, i: usize) -> usize {
 
 /// Which agent the figure in place `i` is when its team is of `faction`
 /// (`arena_rules::faction`, Arena 24): one of the faction's two, by the
-/// place; of no faction, as [`agent_of`] has it for `side`.
+/// place among its team's (the rules seat a team every other place:
+/// `i % 2` would give a team one agent only, granskning 0099, fynd 1);
+/// of no faction, as [`agent_of`] has it for `side`.
 pub fn agent_of_faction(faction: u8, side: usize, i: usize) -> usize {
     let f = usize::from(faction);
     if f >= FACTIONS {
         return agent_of(side, i);
     }
-    2 * TO_A_SIDE + f * TO_A_FACTION + i % TO_A_FACTION
+    2 * TO_A_SIDE + f * TO_A_FACTION + (i / 2) % TO_A_FACTION
 }
 
 /// The agent drawn in `agent`'s place until its own parts are built: the
