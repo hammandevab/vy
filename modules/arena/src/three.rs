@@ -2283,11 +2283,14 @@ impl Three {
         pole.tint = [0.62, 0.62, 0.66];
         pole.gloss = 0.5;
         put(f, id, &pole)?;
-        let stir = 0.12 * sin(v.room as f32 / 420.0);
+        // Across the way the eye looks at it, so that it is never seen
+        // edge on, and stirring a little.
+        let across = libm::atan2f(foot[0] - v.eye.at[0], foot[2] - v.eye.at[2]);
+        let stir = 0.25 * sin(v.room as f32 / 420.0);
         let mut cloth = Mesh::new(mul(
             &shift([foot[0], foot[1] + 1.95, foot[2]]),
             &mul(
-                &turn_y(stir),
+                &turn_y(across + stir),
                 &mul(&shift([0.38, 0.0, 0.0]), &sized([0.72, 0.46, 0.03])),
             ),
         ));

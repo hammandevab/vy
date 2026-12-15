@@ -1686,7 +1686,9 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
         // the attacker of the two stands in, if it is such a round.
         let mut relay: Option<usize> = None;
         let mut now = s.t;
-        while s.matches < 4 && now < 3_600_000 {
+        // (Three matches until Arena 26; two since, each twice as long:
+        // first to ten.)
+        while s.matches < 3 && now < 7_200_000 {
             now += dice.between(20, 700);
             // Now and then right up to a beat or to the round's end.
             if dice.below(6) == 0 && beat != i64::MAX {
@@ -1902,7 +1904,7 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
                 }
             }
         }
-        assert!(s.matches >= 4, "seed {seed}: {} matches", s.matches);
+        assert!(s.matches >= 3, "seed {seed}: {} matches", s.matches);
     }
     println!(
         "by zone {by_zone}, by time {by_time}, by out {by_out}, over time {over_time}, both zones {both}, \

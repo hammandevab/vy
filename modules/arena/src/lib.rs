@@ -1896,7 +1896,10 @@ impl Page {
         // and what the player did. The whole table is a key away.)
         let table = ((self.locked || self.no_lock) && self.menu.keys.down(act::SCORES))
             || w.phase == Phase::MatchEnd
-            || (!alive && w.phase == Phase::Play && followed.is_none());
+            || (!alive
+                && w.phase == Phase::Play
+                && followed.is_none()
+                && w.setup.mode != mode::FLAG);
         if self.shop {
             self.shop_panel(f)?;
             if self.locked {
@@ -2612,8 +2615,13 @@ impl Page {
             Rect::new(panel.x, panel.y + 10.0, pw, 28.0),
             self.s.mid,
             &format!(
-                "{} – först till {WIN} rundor, runda {}",
+                "{} – först till {} rundor, runda {}",
                 three::map_name(c),
+                if w.setup.mode == mode::FLAG {
+                    arena_rules::flag::WIN
+                } else {
+                    WIN
+                },
                 w.round
             ),
         )?;
@@ -3410,7 +3418,7 @@ impl App for Page {
             f.sem.node(
                 Role::Image,
                 window,
-                "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till fem rundor vinner matchen.",
+                "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till tio rundor vinner matchen.",
             )?;
             self.hud(f, now, &eye)?;
             // A menu over it all: the start menu, or the pause menu.
