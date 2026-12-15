@@ -220,8 +220,11 @@ Byggaren rättade alla åtta fynd på grenen. Testerna ovan är inte längre ign
   säger att den föll (`flag_falls`), så sidan skriver det och spelar ljudet.
 - **4.** Gårdens skärmar, pelare, container och lådor står på hela meter, så att rutnätets kanter
   följer deras sidor, och de två starternas punkter flyttades fram. 1 416 försök mot de tolv höga
-  sakerna: ingen bot står kvar efter 5 s. Mot en människa som spelar stod botten som längst 4,6 s.
-  En bot långt (över 15 m) från den som bär flaggan möter den vid bärarens start (`MEET`).
+  sakerna: ingen bot står kvar efter 5 s. Vid den låga muren i mitten, vars sidor inte står på hela
+  meter, stod en bot i en ruta vars mitt rutnätet har på murens topp, och gick in i muren; nu går
+  den från den närmaste ruta man går i (`Nav::beside`). Mot en människa som spelar stod botten som
+  längst 2,0 s och vann en av fyra matcher. En bot långt (över 15 m) från den som bär flaggan möter
+  den vid bärarens start (`MEET`).
 - **5.** Raden "Tillbaka vid din start om N" står kvar under meddelandet om vem som slog ut en.
 - **6.** "Fem rundor" och "Tre spel" är rättade i sidans text, sidans beskrivning, rummens
   README och EXEMPEL.md.

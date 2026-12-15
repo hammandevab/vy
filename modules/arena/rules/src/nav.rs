@@ -490,7 +490,48 @@ impl Nav {
             self.point = c;
             self.flood(POINT, c);
         }
-        self.walk(POINT, p, ahead)
+        let from = self.beside(POINT, p)?;
+        self.walk_from(POINT, from, ahead)
+    }
+
+    /// The square one at `p` walks on by field `k`: the one it is in,
+    /// when the teams walk there and it has a way; else the nearest such
+    /// by its middle. By the face of a low wall a figure stands in a
+    /// square whose middle is on the wall's top (the lattice keeps a
+    /// figure off a wall by its width): the way from there went over the
+    /// wall, and the bot after the flag walked into it (granskning 0103,
+    /// fynd 4, by Gården's low wall in the middle).
+    fn beside(&self, k: usize, p: P) -> Option<usize> {
+        let field = &self.dist[k];
+        let c = self.cell(p)?;
+        if self.open[c] && field[c] != NONE {
+            return Some(c);
+        }
+        let (w, h) = (i32::from(self.w), i32::from(self.h));
+        let (x, y) = ((c as i32) % w, (c as i32) / w);
+        let mut best: Option<(i64, usize)> = None;
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= w || ny >= h {
+                    continue;
+                }
+                let n = (ny * w + nx) as usize;
+                if !self.open[n] || field[n] == NONE {
+                    continue;
+                }
+                let m = self.middle(n);
+                let d = (i64::from(m.0) - i64::from(p.0)).pow(2)
+                    + (i64::from(m.1) - i64::from(p.1)).pow(2);
+                if best.is_none_or(|(b, _)| d < b) {
+                    best = Some((d, n));
+                }
+            }
+        }
+        match best {
+            Some((_, n)) => Some(n),
+            None => self.nearest_open(p),
+        }
     }
 
     /// Where to head from `p` by field `k`.
@@ -498,10 +539,16 @@ impl Nav {
         let field = &self.dist[k];
         // The square it is in, when there is a way from it; else the
         // nearest the teams can walk to.
-        let mut c = match self.cell(p) {
+        let c = match self.cell(p) {
             Some(c) if field[c] != NONE => c,
             _ => self.nearest_open(p)?,
         };
+        self.walk_from(k, c, ahead)
+    }
+
+    /// Where to head from square `c` by field `k`.
+    fn walk_from(&self, k: usize, mut c: usize, ahead: usize) -> Option<P> {
+        let field = &self.dist[k];
         if field[c] == NONE {
             return None;
         }
