@@ -254,7 +254,7 @@ cases = [
          events=IN),
     case("arena-1280x800@1-flaggtagen", "flaggan på Gården (frö 3, 8 s, Arena 26): motståndaren bär flaggan på ryggen, stången över axeln, och springer mot sin start; raden säger vem som har den", 1280, 800, 129, 3, 8000, how=["map:3", "at:-60,0,16384", "theycarry:30,-10,16384"],
          events=IN),
-    case("arena-1280x800@1-flaggtillbaka", "flaggan på Gården (frö 3, 8 s, Arena 26): spelaren slogs ut för en sekund sedan och kommer tillbaka vid sin start om två; flaggan föll och ligger på gräset", 1280, 800, 129, 3, 8000, how=["map:3", "at:-80,40,16384", "flagat:-30,60", "back"],
+    case("arena-1280x800@1-flaggtillbaka", "flaggan på Gården (frö 3, 8 s, Arena 26): spelaren slogs ut och kommer tillbaka vid sin start om en sekund, som raden räknar ner; flaggan föll och står på gräset där den föll", 1280, 800, 129, 3, 8000, how=["map:3", "at:-80,40,16384", "flagat:-30,60", "back"],
          events=IN),
     case("arena-1280x800@1-paus", "pausmenyn (Kanalen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),

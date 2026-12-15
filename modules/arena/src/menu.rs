@@ -240,6 +240,10 @@ const PALETTE: Palette = Palette {
     rule: LINE,
 };
 
+/// How high each game's row is in the tab to play: four of them in the
+/// room three had (Arena 26), so that the list of rooms keeps its rows.
+const GAME_ROW: f32 = 21.0;
+
 /// The game's names, in the order of [`GAMES`].
 pub const GAME_NAMES: [&str; 4] = ["Utslagning", "Zoner", "Sist kvar", "Flaggan"];
 
@@ -753,16 +757,16 @@ impl Menu {
         match self.up(shown) {
             // Narrow, the game's description gives way.
             Tab::Play if w < 440.0 => {
-                p.mode = Rect::new(x, top + 22.0, w, GAMES.len() as f32 * radio);
-                p.play = Rect::new(x, top + 146.0, w.min(200.0), 44.0);
-                p.list = Rect::new(x, top + 264.0, w, (foot - 52.0 - top - 264.0).max(80.0));
+                p.mode = Rect::new(x, top + 22.0, w, GAMES.len() as f32 * GAME_ROW);
+                p.play = Rect::new(x, top + 118.0, w.min(200.0), 44.0);
+                p.list = Rect::new(x, top + 236.0, w, (foot - 52.0 - top - 236.0).max(80.0));
                 p.join = Rect::new(x, foot - 40.0, w.min(160.0), 40.0);
             }
             Tab::Play => {
-                p.mode = Rect::new(x, top + 22.0, 180.0, GAMES.len() as f32 * radio);
+                p.mode = Rect::new(x, top + 22.0, 180.0, GAMES.len() as f32 * GAME_ROW);
                 p.about = Rect::new(x + 200.0, top + 22.0, w - 200.0, 90.0);
-                p.play = Rect::new(x, top + 152.0, 200.0, 44.0);
-                p.list = Rect::new(x, top + 274.0, w, (foot - 52.0 - top - 274.0).max(80.0));
+                p.play = Rect::new(x, top + 124.0, 200.0, 44.0);
+                p.list = Rect::new(x, top + 246.0, w, (foot - 52.0 - top - 246.0).max(80.0));
                 p.join = Rect::new(x, foot - 40.0, 160.0, 40.0);
             }
             Tab::Own => {
@@ -1152,7 +1156,7 @@ impl Menu {
             1 => "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Egna, större banor.",
             3 => "En mot en på en liten bana. Flaggan står i mitten: ta den och bär hem den till din start. Den som dör kommer tillbaka vid sin start efter tre sekunder. Först till fyra rundor av sju vinner.",
             2 => "Var och en för sig på en stor bana. Du vaknar med en kniv, hittar vapen där de ligger och går in i husen. En ring drar ihop sig; den sista som står vinner.",
-            _ => "Två lag om fem. Laget som slår ut det andra vinner rundan, och först till fem rundor vinner matchen. Mellan rundorna köper du vapen.",
+            _ => "Två lag om fem. Laget som slår ut det andra vinner rundan, och först till tio rundor vinner matchen. Mellan rundorna köper du vapen.",
         };
         if p.about.w > 0.0 {
             f.text(p.about.x, p.about.y + 4.0, p.about.w, self.dim, about)?;

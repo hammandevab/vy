@@ -190,8 +190,9 @@ pub const ROUND_TIME: i64 = 105_000;
 pub const ROUND_END: i64 = 5_000;
 /// After a match.
 pub const MATCH_END: i64 = 10_000;
-/// Rounds a team needs to win the match.
-pub const WIN: u8 = 5;
+/// Rounds a team needs to win the match: the best of nineteen (the owner,
+/// 15 December; five before Arena 26).
+pub const WIN: u8 = 10;
 
 pub const START_MONEY: u16 = 800;
 pub const MAX_MONEY: u16 = 16_000;
