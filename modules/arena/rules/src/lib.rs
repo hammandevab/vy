@@ -31,6 +31,7 @@ pub mod maps;
 pub mod motion;
 pub mod nade;
 pub mod nav;
+pub mod ride;
 pub mod shot;
 pub mod staden;
 pub mod storm;
@@ -112,6 +113,8 @@ mod tests7;
 mod tests8;
 #[cfg(test)]
 mod tests9;
+#[cfg(test)]
+mod tests_ride;
 
 use geo::{Body, Ground, Solid, Want, M, P};
 use maps::Map;
@@ -814,6 +817,8 @@ pub struct Figure {
     /// team's scan shows it through walls (Arena 23).
     pub tough_until: i64,
     pub scanned_until: i64,
+    /// When a bike last ran into it (`ride::RAM_AGAIN`).
+    pub rammed: i64,
     /// How many times its building has waited for somebody in the way
     /// (granskning 0095, fynd 1).
     pub build_waits: u8,
@@ -906,6 +911,7 @@ impl Figure {
         ability_t: i64::MIN / 2,
         tough_until: i64::MIN / 2,
         scanned_until: i64::MIN / 2,
+        rammed: i64::MIN / 2,
         burst: 0,
         last_shot: i64::MIN / 2,
         shots: 0,
@@ -1406,6 +1412,9 @@ pub struct State {
     /// (`nade::MINE_BEAT`).
     pub mines: [nade::Landmine; nade::MINES],
     pub mine_at: i64,
+    /// When the riders are next looked at (`ride::RIDE_BEAT`), while
+    /// anyone rides.
+    pub ride_at: i64,
     pub paths: ways::Paths,
     /// How many woke when the game began.
     pub woke: u8,
@@ -1477,6 +1486,7 @@ impl State {
             fire_at: NEVER,
             mines: [nade::Landmine::NONE; nade::MINES],
             mine_at: NEVER,
+            ride_at: NEVER,
             paths: ways::Paths::new(),
             woke: 0,
             match_due: i64::MIN / 4,
@@ -2145,6 +2155,11 @@ impl State {
         } else {
             now + run.n + 1
         };
+        // A rider is looked at before it runs into anyone (Arena 24).
+        if f.riding() && f.alive {
+            let at = ride::look_at(now, f.run.0, f.run_end);
+            self.ride_at = self.ride_at.min(at);
+        }
     }
 
     /// Stand figure `i` at `p` facing `yaw`. No input does this: it is
@@ -2786,6 +2801,9 @@ impl State {
         if now >= self.mine_at {
             self.mine_beat();
         }
+        if now >= self.ride_at {
+            self.ride_beat();
+        }
 
         self.settle();
 
@@ -2887,6 +2905,9 @@ impl State {
         }
         if self.mine_at != NEVER {
             next = next.min(soonest(self.mine_at));
+        }
+        if self.ride_at != NEVER {
+            next = next.min(soonest(self.ride_at));
         }
         for n in self.nades.iter().filter(|n| n.kind != nade::FREE) {
             next = next.min(soonest(n.step_at.min(n.fuse)));

@@ -62,6 +62,10 @@ fn tally(s: &State) -> (usize, Vec<u8>) {
     for f in s.fig.iter().filter(|f| f.present && f.riding()) {
         paints.push(f.hand - weapons::BIKE_HAND);
     }
+    // And those rolling on by themselves (Arena 24).
+    for n in s.nades.iter().filter(|n| n.kind == crate::nade::BIKE_ROLL) {
+        paints.push(crate::ride::paint_of(n));
+    }
     paints.sort_unstable();
     (paints.len(), paints)
 }
@@ -134,7 +138,7 @@ fn review_0088_a_lying_bike_s_way_and_paint_go_over_the_wire() {
 /// hand, anything bought, things dropped, any id asked for, taking over),
 /// stood now and then at a bike or a weapon, now and then put out, over
 /// several games: the room has its eight bikes at every moment, in the
-/// paints they were laid in, lying or ridden, never two of one; one who
+/// paints they were laid in, lying, ridden or rolling, never two of one; one who
 /// rides stands and goes no faster than a bike, fires nothing and throws
 /// nothing; no hand is one there is not; nobody rides into a new game;
 /// and Staden's ground never holds more than its 62 weapons and eight
@@ -291,7 +295,7 @@ fn review_0088_no_inputs_lose_make_or_misuse_a_bike() {
                 refused += 1;
             }
         }
-        // At every moment: eight bikes, lying or ridden, in their paints.
+        // At every moment: eight bikes, lying, ridden or rolling, in their paints.
         let (n, paints) = tally(&s);
         assert_eq!(n, 8, "at {now}");
         assert_eq!(paints, laid, "at {now}");

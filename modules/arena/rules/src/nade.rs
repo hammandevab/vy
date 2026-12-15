@@ -104,6 +104,10 @@ pub const FIREBALL_FIRE_MS: i64 = 3_500;
 pub const GAS: u8 = 7;
 pub const GAS_MS: i64 = 7_000;
 pub const GAS_HARM: u8 = 4;
+/// A bike left at speed rolling on by itself (Arena 24, `crate::ride`):
+/// not a grenade, but it is looked at in a grenade's beats and goes to
+/// the page as one, its paint in `v.2`. It never goes off.
+pub const BIKE_ROLL: u8 = 8;
 
 /// Whether grenades of `kind` fly as a launcher's round: straight on to
 /// what they meet first, and burst there.
@@ -752,6 +756,12 @@ impl State {
     pub(crate) fn nade_tick(&mut self, k: usize) {
         let now = self.t;
         let mut n = self.nades[k];
+        if n.kind == BIKE_ROLL {
+            if now >= n.step_at {
+                self.roll(k);
+            }
+            return;
+        }
         if now >= n.fuse {
             self.nades[k] = Nade::NONE;
             self.goes_off(&n);

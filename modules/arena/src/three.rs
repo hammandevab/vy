@@ -2318,6 +2318,22 @@ impl Three {
                 continue;
             }
             let at = c.nade_drawn(k, v.room);
+            // A bike rolling on by itself: upright, the way it rolls
+            // (Arena 24); where it stops the room lays it, and it falls.
+            if n.kind == nade::BIKE_ROLL {
+                let mid = [at[0], at[1] + 0.6, at[2]];
+                if away(v.eye.at, at) > DROPS_SEEN || !in_view(&v.eye, mid, 1.6) {
+                    continue;
+                }
+                let yaw = arena_rules::trig::yaw_of(i64::from(n.v.0), i64::from(n.v.1));
+                let base = mul(
+                    &shift(at),
+                    &mul(&turn_y(f32::from(yaw) / 65_536.0 * TAU), &turn_z(0.1)),
+                );
+                let far = away(v.eye.at, at) > props::FAR;
+                self.bike(f, &base, arena_rules::ride::paint_of(n), 0.0, far, !far)?;
+                continue;
+            }
             if away(v.eye.at, at) < NEAR_BY || !in_view(&v.eye, at, 0.5) {
                 continue;
             }
