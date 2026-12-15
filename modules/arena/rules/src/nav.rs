@@ -245,6 +245,13 @@ impl Nav {
             if s.look == crate::maps::look::BARRICADE {
                 continue;
             }
+            // What is higher than the lattice's highest point and a figure
+            // on it is nothing to any way: the factory's roof, beams and
+            // lamps (granskning 0106, fynd 1: they made the lattice half as
+            // dear again to lay).
+            if s.z0 >= i32::from(OFF - 1) * FINE + STAND {
+                continue;
+            }
             let (z0, z1) = (s.z0 / FINE, s.z1 / FINE);
             let (i0, i1) = range(-hx, i64::from(s.x0) - f, i64::from(s.x1) + f, 2 * w as i64);
             let (j0, j1) = range(-hy, i64::from(s.y0) - f, i64::from(s.y1) + f, 2 * h as i64);

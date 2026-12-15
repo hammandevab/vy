@@ -3853,6 +3853,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 semantic = "arena"
 
@@ -3888,6 +3890,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/list", hex = "0503555431060a020000020402010a0407055349535431040a020202020100000a0609044b415454030a02000001020100030003045a4f4e31020a020101010100000a080a035554320a0a020000030704020a0006"},
@@ -3929,6 +3933,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 
 [[case]]
@@ -3962,6 +3968,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 semantic = "arena-nekad"
 events = [
@@ -4000,6 +4008,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 semantic = "arena-kop"
 fetch = [
@@ -4045,6 +4055,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4088,6 +4100,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4132,6 +4146,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4175,6 +4191,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4219,6 +4237,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4262,6 +4282,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4305,6 +4327,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4348,6 +4372,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4391,6 +4417,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4435,6 +4463,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4480,6 +4510,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4528,6 +4560,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4571,6 +4605,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4614,6 +4650,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4658,6 +4696,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4701,6 +4741,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4744,6 +4786,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4787,6 +4831,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4830,6 +4876,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4873,6 +4921,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4916,6 +4966,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4959,6 +5011,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5002,6 +5056,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5045,6 +5101,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5088,6 +5146,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5131,6 +5191,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5173,6 +5235,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 semantic = "arena-tangenter"
 events = [
@@ -5211,6 +5275,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 events = [
   {kind = "pointer_down", x = 100, y = 244, after_frames = 3},  # fliken Eget rum
@@ -5248,6 +5314,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 events = [
   {kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar
@@ -5285,6 +5353,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 events = [
   {kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)
@@ -5323,6 +5393,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5367,6 +5439,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5410,6 +5484,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5453,6 +5529,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5496,6 +5574,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5540,6 +5620,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5584,6 +5666,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5628,6 +5712,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5672,6 +5758,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5716,6 +5804,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5761,6 +5851,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5805,6 +5897,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5850,6 +5944,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5895,6 +5991,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5938,6 +6036,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5981,6 +6081,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6024,6 +6126,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6068,6 +6172,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6112,6 +6218,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6156,6 +6264,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6200,6 +6310,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6243,6 +6355,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6288,6 +6402,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6332,6 +6448,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6376,6 +6494,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6422,6 +6542,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6466,6 +6588,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6510,6 +6634,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6554,6 +6680,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6597,6 +6725,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6641,6 +6771,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6685,6 +6817,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6729,6 +6863,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6773,6 +6909,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6817,6 +6955,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6861,6 +7001,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6904,6 +7046,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6948,6 +7092,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6992,6 +7138,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7036,6 +7184,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7079,6 +7229,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7122,6 +7274,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7165,6 +7319,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7208,6 +7364,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7251,6 +7409,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7294,10 +7454,12 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
-  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1a00401f00000298b101000000000001040000ff010000040103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100050401f0000401f0000ffffffff00000000000000401f000000000000000000000000ffffffffffff701700000a0001064d657320383064002003000000000000000000000000ff0c0100400000401f000000a2e5ff0089feff0000000000000000000000000000000000008813401f000000ffffffff000001a705536b72757664642003000000000000000000000000ff0101e2970000ab1e0000bf4d290000ccfbff000000000000000055ff00ffb3ff8dff009888130000000000ffffffff0000028306427269636b6164649600000000000000000000000000ff0c0184450000a91e00008707d6ff5ad3faff00000000000000003301e2ff8900f2ff004488130000000000ffffffff000003a7054b7567676564642003000000000000000000000000ff010157c00000e51e0000a05b2700d65c05000000000000000000ccfe000076ff000001f4d527003a1e050044cb28003a9b0500000000000046050009c088130000000000ffffffff00000483034e69746400c800000000000000000000000000ff07010c6800001f1f0000a0f0d5ff90edfcff0000000000000000a4000aff4a0091ff006888130000000000ffffffff000005a70442756c7464642003000000000000000000000000ff010183d700004c1e000017a22500d1a6faff000000000000000000ffab008dff4d0000d888130000000000ffffffff000006830356657664649600000000000000000000000000ff0c01f41b0000fd1e0000a7a6d5ff602503000000000000000000c300ee0058006b00001c88130000000000ffffffff000007a7054c6167657264642003000000000000000000000000ff01010a7f0000b01e00005a5b2c006fc5010000000000000000000000ccfe000076ff008088130000000000ffffffff0000088306537072696e746400c800000000000000000000000000ff070151340000121f0000f390d7ff4230050000000000000000001b0156007f002700003488130000000000ffffffff000009a707466ac3a464657264642003000000000000000000000000ff01015cc00000e51e0000c48c2800ba5c05000000000000000000ccfe000076ff000001d0a42600561e0500209a2700569b05000000000000c2010003c088130000000000ffffffff0000000000000201000c1050040085d5ff008ffdff0000000002000c1050080085d5ff00710200000000003c00000000000000000400ca08000018fcff00000000ffffffffffffffffff08000000000000000001000000010000000005000000000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1a00401f00000298b101000000000001040000ff010000040103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100050401f0000401f0000ffffffff00000000000000401f000000000000000000000000ffffffffffff701700000a0001064d657320383064002003000000000000000000000000ff0c0100400000401f000000a2e5ff0089feff0000000000000000000000000000000000008813401f000000ffffffff000001a705536b72757664642003000000000000000000000000ff0101e29700002b1f00003ff82800004cfbff000000000000000055ff00ffb3ff8dff009888130000000000ffffffff0000028306427269636b6164649600000000000000000000000000ff0c0184450000a91e00008707d6ff5ad3faff00000000000000003301e2ff8900f2ff004488130000000000ffffffff000003a7054b7567676564642003000000000000000000000000ff0101a5bf0000ed1e00009c55270043a3faff0000000000000000ccfe000076ff000000c088130000000000ffffffff00000483034e69746400c800000000000000000000000000ff07010c6800001f1f0000a0f0d5ff90edfcff0000000000000000a4000aff4a0091ff006888130000000000ffffffff000005a70442756c7464642003000000000000000000000000ff0101fde40000181f0000f10d2b00be22020000000000000000003dffee00a8ff6b0001da1c2c007f910000da992c00cf860100000000000046050007e488130000000000ffffffff000006830356657664649600000000000000000000000000ff0c01f41b0000fd1e0000a7a6d5ff602503000000000000000000c300ee0058006b00001c88130000000000ffffffff000007a7054c6167657264642003000000000000000000000000ff01010a7f0000141f00005a5b2c001f4d010000000000000000000000ccfe000076ff01518f2a003ee001001d4f2b003ec102000000000000460500058088130000000000ffffffff0000088306537072696e746400c800000000000000000000000000ff070151340000121f0000f390d7ff4230050000000000000000001b0156007f002700003488130000000000ffffffff000009a707466ac3a464657264642003000000000000000000000000ff0101dbcc00003d1f0000c86328000c4905000000000000000000d9fe59007cff280000cc88130000000000ffffffff0000000000000201000c1050040085d5ff008ffdff0000000002000c1050080085d5ff00710200000000003c00000000000000000400ca08000018fcff00000000ffffffffffffffffff08000000000000000001000000010000000005000000000000000000000000000000"},
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
@@ -7337,10 +7499,12 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
-  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1a00401f00000298b101000000000001040000ff010000040103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100050401f0000401f0000ffffffff00000000000000401f000000000000000000000000ffffffffffff701700000a0001064d657320383064002003000000000000000000000000ff0c01c05d0000401f0000003cf6ff00410a00006b030000000000000000000000000000008813401f000000ffffffff000001a705536b72757664642003000000000000000000000000ff0101e2970000ab1e0000bf4d290000ccfbff000000000000000055ff00ffb3ff8dff009888130000000000ffffffff0000028306427269636b6164649600000000000000000000000000ff0c0184450000a91e00008707d6ff5ad3faff00000000000000003301e2ff8900f2ff004488130000000000ffffffff000003a7054b7567676564642003000000000000000000000000ff010157c00000e51e0000a05b2700d65c05000000000000000000ccfe000076ff000001f4d527003a1e050044cb28003a9b0500000000000046050009c088130000000000ffffffff00000483034e69746400c800000000000000000000000000ff07010c6800001f1f0000a0f0d5ff90edfcff0000000000000000a4000aff4a0091ff006888130000000000ffffffff000005a70442756c7464642003000000000000000000000000ff010183d700004c1e000017a22500d1a6faff000000000000000000ffab008dff4d0000d888130000000000ffffffff000006830356657664649600000000000000000000000000ff0c01f41b0000fd1e0000a7a6d5ff602503000000000000000000c300ee0058006b00001c88130000000000ffffffff000007a7054c6167657264642003000000000000000000000000ff01010a7f0000b01e00005a5b2c006fc5010000000000000000000000ccfe000076ff008088130000000000ffffffff0000088306537072696e746400c800000000000000000000000000ff070151340000121f0000f390d7ff4230050000000000000000001b0156007f002700003488130000000000ffffffff000009a707466ac3a464657264642003000000000000000000000000ff01015cc00000e51e0000c48c2800ba5c05000000000000000000ccfe000076ff000001d0a42600561e0500209a2700569b05000000000000c2010003c088130000000000ffffffff0000000000000201000c1050040085d5ff008ffdff0000000002000c1050080085d5ff00710200000000003c00000000000000000400ca08000018fcff00000000ffffffffffffffffff08000000000000000001000000010000000005000000000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1a00401f00000298b101000000000001040000ff010000040103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100050401f0000401f0000ffffffff00000000000000401f000000000000000000000000ffffffffffff701700000a0001064d657320383064002003000000000000000000000000ff0c01c05d0000401f0000003cf6ff00410a00006b030000000000000000000000000000008813401f000000ffffffff000001a705536b72757664642003000000000000000000000000ff0101e29700002b1f00003ff82800004cfbff000000000000000055ff00ffb3ff8dff009888130000000000ffffffff0000028306427269636b6164649600000000000000000000000000ff0c0184450000a91e00008707d6ff5ad3faff00000000000000003301e2ff8900f2ff004488130000000000ffffffff000003a7054b7567676564642003000000000000000000000000ff0101a5bf0000ed1e00009c55270043a3faff0000000000000000ccfe000076ff000000c088130000000000ffffffff00000483034e69746400c800000000000000000000000000ff07010c6800001f1f0000a0f0d5ff90edfcff0000000000000000a4000aff4a0091ff006888130000000000ffffffff000005a70442756c7464642003000000000000000000000000ff0101fde40000181f0000f10d2b00be22020000000000000000003dffee00a8ff6b0001da1c2c007f910000da992c00cf860100000000000046050007e488130000000000ffffffff000006830356657664649600000000000000000000000000ff0c01f41b0000fd1e0000a7a6d5ff602503000000000000000000c300ee0058006b00001c88130000000000ffffffff000007a7054c6167657264642003000000000000000000000000ff01010a7f0000141f00005a5b2c001f4d010000000000000000000000ccfe000076ff01518f2a003ee001001d4f2b003ec102000000000000460500058088130000000000ffffffff0000088306537072696e746400c800000000000000000000000000ff070151340000121f0000f390d7ff4230050000000000000000001b0156007f002700003488130000000000ffffffff000009a707466ac3a464657264642003000000000000000000000000ff0101dbcc00003d1f0000c86328000c4905000000000000000000d9fe59007cff280000cc88130000000000ffffffff0000000000000201000c1050040085d5ff008ffdff0000000002000c1050080085d5ff00710200000000003c00000000000000000400ca08000018fcff00000000ffffffffffffffffff08000000000000000001000000010000000005000000000000000000000000000000"},
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
@@ -7380,10 +7544,12 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
-  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1a00401f00000298b101000000000001040000ff010000040103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100050401f0000401f0000ffffffff00000000000000401f000000000000000000000000ffffffffffff701700000a0001064d657320383064002003000000000000000000000000ff0c0100400000401f00000008d5ff006a18000000000000000000000000000000000000008813401f000000ffffffff000001a705536b72757664642003000000000000000000000000ff0101e2970000ab1e0000bf4d290000ccfbff000000000000000055ff00ffb3ff8dff009888130000000000ffffffff0000028306427269636b6164649600000000000000000000000000ff0c0184450000a91e00008707d6ff5ad3faff00000000000000003301e2ff8900f2ff004488130000000000ffffffff000003a7054b7567676564642003000000000000000000000000ff010157c00000e51e0000a05b2700d65c05000000000000000000ccfe000076ff000001f4d527003a1e050044cb28003a9b0500000000000046050009c088130000000000ffffffff00000483034e69746400c800000000000000000000000000ff07010c6800001f1f0000a0f0d5ff90edfcff0000000000000000a4000aff4a0091ff006888130000000000ffffffff000005a70442756c7464642003000000000000000000000000ff010183d700004c1e000017a22500d1a6faff000000000000000000ffab008dff4d0000d888130000000000ffffffff000006830356657664649600000000000000000000000000ff0c01f41b0000fd1e0000a7a6d5ff602503000000000000000000c300ee0058006b00001c88130000000000ffffffff000007a7054c6167657264642003000000000000000000000000ff01010a7f0000b01e00005a5b2c006fc5010000000000000000000000ccfe000076ff008088130000000000ffffffff0000088306537072696e746400c800000000000000000000000000ff070151340000121f0000f390d7ff4230050000000000000000001b0156007f002700003488130000000000ffffffff000009a707466ac3a464657264642003000000000000000000000000ff01015cc00000e51e0000c48c2800ba5c05000000000000000000ccfe000076ff000001d0a42600561e0500209a2700569b05000000000000c2010003c088130000000000ffffffff0000000000000201000c1050040085d5ff008ffdff0000000002000c1050080085d5ff00710200000000003c00000000000000000400ca08000018fcff00000000ffffffffffffffffff08000000000000000001000000010000000005000000000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1a00401f00000298b101000000000001040000ff010000040103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100050401f0000401f0000ffffffff00000000000000401f000000000000000000000000ffffffffffff701700000a0001064d657320383064002003000000000000000000000000ff0c0100400000401f00000008d5ff006a18000000000000000000000000000000000000008813401f000000ffffffff000001a705536b72757664642003000000000000000000000000ff0101e29700002b1f00003ff82800004cfbff000000000000000055ff00ffb3ff8dff009888130000000000ffffffff0000028306427269636b6164649600000000000000000000000000ff0c0184450000a91e00008707d6ff5ad3faff00000000000000003301e2ff8900f2ff004488130000000000ffffffff000003a7054b7567676564642003000000000000000000000000ff0101a5bf0000ed1e00009c55270043a3faff0000000000000000ccfe000076ff000000c088130000000000ffffffff00000483034e69746400c800000000000000000000000000ff07010c6800001f1f0000a0f0d5ff90edfcff0000000000000000a4000aff4a0091ff006888130000000000ffffffff000005a70442756c7464642003000000000000000000000000ff0101fde40000181f0000f10d2b00be22020000000000000000003dffee00a8ff6b0001da1c2c007f910000da992c00cf860100000000000046050007e488130000000000ffffffff000006830356657664649600000000000000000000000000ff0c01f41b0000fd1e0000a7a6d5ff602503000000000000000000c300ee0058006b00001c88130000000000ffffffff000007a7054c6167657264642003000000000000000000000000ff01010a7f0000141f00005a5b2c001f4d010000000000000000000000ccfe000076ff01518f2a003ee001001d4f2b003ec102000000000000460500058088130000000000ffffffff0000088306537072696e746400c800000000000000000000000000ff070151340000121f0000f390d7ff4230050000000000000000001b0156007f002700003488130000000000ffffffff000009a707466ac3a464657264642003000000000000000000000000ff0101dbcc00003d1f0000c86328000c4905000000000000000000d9fe59007cff280000cc88130000000000ffffffff0000000000000201000c1050040085d5ff008ffdff0000000002000c1050080085d5ff00710200000000003c00000000000000000400ca08000018fcff00000000ffffffffffffffffff08000000000000000001000000010000000005000000000000000000000000000000"},
 ]
 events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
@@ -7423,6 +7589,8 @@ resources = [
   {path = "modules/arena/res/rock.png", w = 512, h = 512},
   {path = "modules/arena/res/hazard.png", w = 512, h = 512},
   {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
 ]
 semantic = "arena-paus"
 fetch = [

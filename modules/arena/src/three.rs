@@ -54,6 +54,10 @@ pub mod image {
     /// The factory's (Arena 28): yellow and black stripes, and grating.
     pub const HAZARD: u16 = 22;
     pub const GRATING: u16 = 23;
+    /// Its walls' steel sheet, and the goods on its racks (granskning
+    /// 0106, fynd 7: they were the container's and the crate's).
+    pub const CLADDING: u16 = 24;
+    pub const GOODS: u16 = 25;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -113,12 +117,7 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         // painted blue-grey; grating, dark; the machines' green-grey
         // paint; steel painted yellow.
         look::WELDED => (image::METAL, Lay::Each, [0.42, 0.44, 0.46], 0.45),
-        look::CLADDING => (
-            image::CONTAINER,
-            Lay::World { tile: 3.4 },
-            [0.74, 0.8, 0.78],
-            0.3,
-        ),
+        look::CLADDING => (image::CLADDING, Lay::World { tile: 3.0 }, [1.0; 3], 0.3),
         look::STEEL => (
             image::METAL,
             Lay::World { tile: 1.6 },
@@ -134,7 +133,7 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         ),
         look::HAZARD => (image::HAZARD, Lay::World { tile: 1.0 }, [1.0; 3], 0.35),
         look::LAMP => (image::METAL, Lay::Each, [4.2, 3.7, 2.8], 0.0),
-        look::RACK => (image::CRATE, Lay::World { tile: 1.2 }, [1.0; 3], 0.1),
+        look::RACK => (image::GOODS, Lay::World { tile: 2.4 }, [1.0; 3], 0.1),
         look::RAIL => (
             image::METAL,
             Lay::World { tile: 1.2 },
@@ -343,7 +342,7 @@ fn grade_of(theme: u8) -> Grade {
 
 /// The images with a height in their alpha, and how deep it is in metres
 /// (SPEC-I.3.6): mortar, joints, a stone's round, planks and corrugation.
-pub(crate) const RELIEFS: [(u16, f32); 17] = [
+pub(crate) const RELIEFS: [(u16, f32); 18] = [
     (image::ASPHALT, 0.012),
     (image::CONCRETE, 0.02),
     (image::GRASS, 0.006),
@@ -361,6 +360,7 @@ pub(crate) const RELIEFS: [(u16, f32); 17] = [
     (image::PAVING, 0.025),
     (image::ROCK, 0.1),
     (image::GRATING, 0.03),
+    (image::CLADDING, 0.03),
 ];
 
 fn weather(theme: u8) -> Weather {

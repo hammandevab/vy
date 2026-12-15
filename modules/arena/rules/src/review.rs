@@ -472,8 +472,14 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                     shadow[i] = b;
                 }
                 // A shot may have put someone out: it stops where it is.
+                // A move that has its figure stand up again under another
+                // lifts that one, as a step does (Arena 9; first seen on
+                // Fabriken, Arena 28, a bot on a player's head).
                 for j in 0..SLOTS {
                     let g = &slow.fig[j];
+                    if j != i && lifted(&shadow[j], &g.body(now)) {
+                        shadow[j] = g.body(now);
+                    }
                     assert_eq!(g.body(now), shadow[j], "{}: after {input:?}", the_map.name);
                     want[j] = g.want;
                 }

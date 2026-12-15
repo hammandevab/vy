@@ -20,6 +20,9 @@ impl Net {
     fn new(seed: u64) -> Net {
         let mut room = State::new();
         room.open(seed);
+        // On Kanalen, where the trials here were made: a room opens on it
+        // or on Fabriken by its seed (Arena 28).
+        room.map = arena_rules::maps::first_for(arena_rules::mode::OUT);
         let slot = room.join(b"Prov").unwrap();
         Net { room, slot }
     }
