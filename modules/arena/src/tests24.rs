@@ -150,14 +150,20 @@ fn a_hard_fight_about_the_player_rings_its_ears_a_little() {
     let mut c = Client::new();
     let mut now = net.playing(&mut c);
     let me = net.slot;
+    // One of the other team fires at it from 3 m: the player's own shots
+    // do not count (granskning 0097, fynd 5).
+    let other = (0..SLOTS)
+        .find(|&j| net.room.fig[j].present && net.room.fig[j].team != net.room.fig[me].team)
+        .unwrap();
+    let p = net.room.fig[me].pos(net.room.t);
+    net.room.place(other, (p.0 + 3 * M, p.1), 49_152);
     for _ in 0..LOUD_SHOTS {
-        let p = net.room.fig[me].pos(net.room.t);
         net.happen(
             hap::SHOT,
+            other as u8,
             me as u8,
-            arena_rules::NOBODY,
             arena_rules::weapons::RIFLE,
-            (p.0 + 10 * M, p.1, M),
+            (p.0, p.1, M),
         );
         now = net.trip(&mut c, now + 100);
     }
@@ -179,7 +185,8 @@ fn no_two_faces_are_drawn_in_one_place() {
     for map in MAPS.iter() {
         let grid = Grid::of(map.solids, map.props);
         // (axis, sign, plane in mm) to the squares covered, by (u, v).
-        let mut planes: HashMap<(usize, i32, i32), HashMap<(i32, i32), u32>> = HashMap::new();
+        type Squares = HashMap<(i32, i32), u32>;
+        let mut planes: HashMap<(usize, i32, i32), Squares> = HashMap::new();
         let mut doubled = 0u32;
         let mut first = None;
         for l in 0..look::LOOKS as u8 {

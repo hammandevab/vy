@@ -449,17 +449,22 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
     // dearest is 46.6 million, five and a half minutes on: under half, as
     // on Byn.)
     //
-    // One chance said too little (Arena 24): over 24 chances, from 0 by
-    // 1 000, the dearest call was already over half in 12 before the
-    // factions, median 50.9 million and at most 59.8; with them 13,
-    // median 52.3 and at most 69.7; and with bots that leave a place
-    // they get no nearer to, and go on to a spot further off, 21, median
-    // 55.2 and at most 74.0 (from 10 000, eight minutes on). The dearest
-    // calls are at the start of a round, when all leave their spawn at
-    // once and stand in each other's way, and in fights. Here the chance
-    // of before, the two dearest of the 24 and two more, under four
-    // fifths: a call over the whole closes a room, and a fifth is left.
+    // One chance said too little (Arena 24). Over 100 chances (granskning
+    // 0097, fynd 2) the dearest call was already over half in 51 before
+    // the bots that leave a place they get no nearer to and go on to a
+    // spot further off; with them in 74: median 50.2 million before and
+    // 52.9 after, the dearest 69.7 and 74.0. That branch made the
+    // dearest calls 6 % dearer on the mean, and the builder took it for
+    // bots that no longer run back and forth (the owner may say
+    // otherwise). The dearest calls are at the start of a round, when all
+    // leave their spawn at once and stand in each other's way, and in
+    // fights. Here the chance of before, the two dearest of 24 and two
+    // more: each under four fifths, for a call over the whole closes a
+    // room, and the five together no more than 5 % over what they are
+    // now, 294.6 million, so that a creep is seen before it is near the
+    // whole.
     let limits = Limits::default();
+    let mut all = 0;
     for start in [0, 2_000, 8_000, 10_000, 17_000] {
         let (spent, when) = caught_up_with(counting_from(start), limits.idle_ms, limits, 60, None);
         println!(
@@ -467,7 +472,10 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
             limits.idle_ms
         );
         assert!(spent < limits.fuel / 5 * 4, "{spent} of {}", limits.fuel);
+        all += spent;
     }
+    println!("the five together: {all}");
+    assert!(all < 294_600_000 / 100 * 105, "{all}");
 }
 
 /// The same on Staden (Arena 18), the town of many houses and two
