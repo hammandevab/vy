@@ -19,6 +19,19 @@ pub use crate::weapons::nade::*;
 /// The most grenades in the air or lying at once; a throw with no place
 /// for it is not made.
 pub const NADES: usize = 12;
+/// The most mines lying at once; one more is not laid.
+pub const MINES: usize = 12;
+/// A mine is armed this long after it is laid; armed, it is looked at
+/// every [`MINE_BEAT`], and bursts as a grenade does when one it is
+/// against stands within [`MINE_REACH`] of it along the floor and
+/// [`MINE_HIGH`] up or down.
+pub const MINE_ARM: i64 = 1_500;
+pub const MINE_BEAT: i64 = 100;
+pub const MINE_REACH: i32 = 7 * M / 10;
+pub const MINE_HIGH: i32 = 6 * M / 10;
+/// How far before the feet a mine is laid, and how soon the next.
+pub const MINE_AHEAD: i32 = M / 2;
+pub const MINE_AGAIN: i64 = 600;
 /// The most clouds of smoke at once; one more takes the oldest's place.
 pub const CLOUDS: usize = 6;
 /// The most fires at once; one more takes the place of the one that
@@ -61,7 +74,7 @@ pub const SMOKE_LATEST: i64 = 6_000;
 /// meets something or someone, within `SHELL_REACH`, at most
 /// `SHELL_MOST`; one that meets nothing bursts `SHELL_LIFE` after it was
 /// fired. For its first `SHELL_SAFE` it passes its own shooter.
-pub const SHELL: u8 = 4;
+pub const SHELL: u8 = 5;
 pub const SHELL_SPEED: i32 = 2_000;
 pub const SHELL_REACH: i32 = 5 * M;
 pub const SHELL_MOST: i64 = 115;
@@ -71,7 +84,7 @@ pub const SHELL_SAFE: i64 = 150;
 /// and where it meets something it bursts a little, within
 /// [`FIREBALL_REACH`] at most [`FIREBALL_MOST`], and leaves a fire that
 /// burns [`FIREBALL_FIRE_MS`].
-pub const FIREBALL: u8 = 5;
+pub const FIREBALL: u8 = 6;
 pub const FIREBALL_SPEED: i32 = 1_400;
 pub const FIREBALL_REACH: i32 = 5 * M / 2;
 pub const FIREBALL_MOST: i64 = 45;
@@ -80,7 +93,7 @@ pub const FIREBALL_FIRE_MS: i64 = 3_500;
 /// A chemist's gas (Arena 23): thrown as a smoke grenade, it is a cloud
 /// that hides as smoke does and for [`GAS_MS`] harms those of the other
 /// team in it by [`GAS_HARM`] a beat of the fires, through any vest.
-pub const GAS: u8 = 6;
+pub const GAS: u8 = 7;
 pub const GAS_MS: i64 = 7_000;
 pub const GAS_HARM: u8 = 4;
 
@@ -125,6 +138,32 @@ pub const FLASH_LEAST: i64 = 300;
 pub const CLOUD_R: i32 = 35 * M / 10;
 pub const CLOUD_MS: i64 = 14_000;
 pub const CLOUD_UP: i32 = 12 * M / 10;
+
+/// A mine lying on the floor (Arena 24, [`MINE`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Landmine {
+    /// Where it lies, on the floor.
+    pub p: (i32, i32, i32),
+    /// Who laid it, and for which team.
+    pub by: u8,
+    pub team: u8,
+    /// When it is armed; never where there is no mine.
+    pub armed: i64,
+}
+
+impl Landmine {
+    pub const NONE: Landmine = Landmine {
+        p: (0, 0, 0),
+        by: 0,
+        team: 0,
+        armed: NEVER,
+    };
+
+    /// Whether there is a mine here.
+    pub fn lies(&self) -> bool {
+        self.armed != NEVER
+    }
+}
 
 /// A grenade that has been thrown and has not gone off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -638,6 +677,10 @@ impl State {
         let Some(kind) = self.fig[i].nade_in_hand() else {
             return;
         };
+        if kind == MINE {
+            self.lay_mine(i, yaw);
+            return;
+        }
         let Some(k) = self.nades.iter().position(|n| n.kind == FREE) else {
             return;
         };
@@ -722,6 +765,105 @@ impl State {
                 n.fuse = n.fuse.min(now + SETTLE);
             }
             self.nades[k] = n;
+        }
+    }
+
+    /// Figure `i` lays a mine from its hand on the floor before its feet,
+    /// the way `yaw` says, or at its feet where the floor there is not
+    /// the one it stands on; and takes the next in hand, or its weapon
+    /// when it was the last. With no room for another mine in the room,
+    /// none is laid.
+    fn lay_mine(&mut self, i: usize, yaw: u16) {
+        let now = self.t;
+        let Some(k) = self.mines.iter().position(|m| !m.lies()) else {
+            return;
+        };
+        let b = self.fig[i].body(now);
+        let ground = self.ground();
+        let feet = ground.stand(b.p, b.z);
+        let d = trig::dir(yaw, 0);
+        let ahead = (
+            b.p.0 + d.0 * MINE_AHEAD / ONE,
+            b.p.1 + d.1 * MINE_AHEAD / ONE,
+        );
+        let there = ground.stand(ahead, b.z);
+        let on = if (there.z - feet.z).abs() < MINE_HIGH / 2 {
+            there
+        } else {
+            feet
+        };
+        let p = (on.p.0, on.p.1, on.z);
+        let f = &self.fig[i];
+        self.mines[k] = Landmine {
+            p,
+            by: i as u8,
+            team: f.team,
+            armed: now + MINE_ARM,
+        };
+        self.mine_at = self.mine_at.min(now + MINE_ARM);
+        self.happened(hap::MINE, i as u8, 0, 0, p);
+        let f = &mut self.fig[i];
+        let k = usize::from(MINE);
+        f.nades[k] = f.nades[k].saturating_sub(1);
+        f.yaw = yaw;
+        if f.nades[k] > 0 {
+            f.ready = now + MINE_AGAIN;
+        } else {
+            f.hand = f.armed_hand();
+            f.ready = now + i64::from(weapons::get(f.weapon()).draw);
+        }
+        f.burst = 0;
+        self.rewalk(i);
+    }
+
+    /// The mines looked at: one armed goes off under one it is against
+    /// who stands on it, as a grenade that bursts where it lies. Where
+    /// everyone is on their own, every other figure is one it is
+    /// against; else the other team.
+    pub(crate) fn mine_beat(&mut self) {
+        let now = self.t;
+        self.mine_at = NEVER;
+        for k in 0..MINES {
+            let m = self.mines[k];
+            if !m.lies() {
+                continue;
+            }
+            if m.armed > now {
+                self.mine_at = self.mine_at.min(m.armed);
+                continue;
+            }
+            let alone = self.alone();
+            let on = (0..SLOTS).any(|j| {
+                let g = &self.fig[j];
+                if !g.present
+                    || !g.alive
+                    || (alone && j == usize::from(m.by))
+                    || (!alone && g.team == m.team)
+                {
+                    return false;
+                }
+                let b = g.body(now);
+                let (dx, dy) = (i64::from(b.p.0 - m.p.0), i64::from(b.p.1 - m.p.1));
+                dx * dx + dy * dy <= i64::from(MINE_REACH).pow(2)
+                    && (b.z - m.p.2).abs() <= MINE_HIGH
+            });
+            if on {
+                self.mines[k] = Landmine::NONE;
+                let n = Nade {
+                    kind: HE,
+                    by: m.by,
+                    team: m.team,
+                    id: self.nade_seq,
+                    p: m.p,
+                    v: (0, 0, 0),
+                    step_at: NEVER,
+                    fuse: now,
+                };
+                self.nade_seq = self.nade_seq.wrapping_add(1);
+                self.goes_off(&n);
+            } else {
+                self.mine_at = self.mine_at.min(now + MINE_BEAT);
+            }
         }
     }
 

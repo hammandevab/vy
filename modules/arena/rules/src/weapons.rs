@@ -100,9 +100,10 @@ pub mod gear {
     pub const VEST_HELMET_PRICE: u16 = 1000;
     /// A helmet alone, with a vest already on.
     pub const HELMET_PRICE: u16 = 350;
-    /// The grenades (`nade::HE`, `FLASH`, `SMOKE` and `FIRE` from here).
+    /// The grenades (`nade::HE`, `FLASH`, `SMOKE`, `FIRE` and `MINE` from
+    /// here).
     pub const NADE: u8 = 110;
-    /// The last grenade's item: napalm (`nade::FIRE`).
+    /// The last grenade's item: the mines (`nade::MINE`).
     pub const LAST_NADE: u8 = NADE + super::nade::KINDS as u8 - 1;
 }
 
@@ -118,15 +119,21 @@ pub mod nade {
     /// It bursts into a fire that spreads on the floor and burns a while
     /// (`nade::Fire`, Arena 14).
     pub const FIRE: u8 = 3;
-    pub const KINDS: usize = 4;
-    pub const PRICE: [u16; KINDS] = [300, 200, 300, 800];
+    /// Mines (Arena 24): three at a time, each laid on the floor before
+    /// the feet, where it bursts as a grenade does when one of the other
+    /// team steps on it (`nade::Mine`).
+    pub const MINE: u8 = 4;
+    pub const KINDS: usize = 5;
+    pub const PRICE: [u16; KINDS] = [300, 200, 300, 800, 3000];
+    /// How many mines one buys, and the most a figure carries.
+    pub const MINES_BOUGHT: u8 = 3;
     /// What a figure gets for putting someone out with one.
     pub const REWARD: u16 = 300;
     /// The weapon a figure put out by a grenade is said to be put out
     /// with: one past the weapons.
     pub const AS_WEAPON: u8 = super::WEAPONS.len() as u8;
     /// A figure takes this long to get one in hand, and holds one in
-    /// each of these slots (`Figure::hand`): 3, 4, 5 and 6.
+    /// each of these slots (`Figure::hand`): 3, 4, 5, 6 and 7.
     pub const DRAW: u16 = 350;
     pub const SLOT: u8 = 3;
 }

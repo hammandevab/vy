@@ -154,6 +154,8 @@ cases = [
          events=IN),
     case("arena-800x600@1-klader-cyborger", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna i sina egna kläder: plåtar, armar av metall och ett lysande öga", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:4,2"],
          events=IN),
+    case("arena-1280x800@1-minor", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 24): spelaren håller en mina, två till i fickan, och två av lagets minor ligger på kajen framför; den närmaste blinkar rött, armerad", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "mines", "mine:-80,140", "mine:-70,138"],
+         events=IN),
     case("arena-1280x800@1-tangenter", "startmenyn: fliken Tangenter, varje sak man gör och dess två tangenter", 1280, 800, 6, semantic="arena-tangenter",
          events=['{kind = "pointer_down", x = 100, y = 332, after_frames = 3},  # fliken Tangenter', '{kind = "pointer_up", x = 100, y = 332},']),
     case("arena-1280x800@1-egetrum", "startmenyn: fliken Eget rum, en kod, spelet, banan, bottarna och om rummet syns i listan", 1280, 800, 6,

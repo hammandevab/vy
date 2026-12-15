@@ -2055,6 +2055,7 @@ impl Three {
         self.zones(f, c, v)?;
         self.storm(c, v)?;
         self.thrown(f, c, v, if hidden { &[] } else { &clouds }, &shares)?;
+        self.mines(f, c, v)?;
         self.fires(f, c, v)?;
 
         // The player's own weapon, last: in front of everything near;
@@ -2240,6 +2241,49 @@ impl Three {
         Ok(())
     }
 
+    /// The mines the player knows of (Arena 24): its own and its team's,
+    /// lying where they lie, their light red and blinking once armed.
+    fn mines(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        let Some(id) = self.nades[usize::from(nade::MINE)].id() else {
+            return Ok(());
+        };
+        let w = &c.world;
+        for (k, mine) in w.mines[..w.n_mines].iter().enumerate() {
+            let at = [
+                models::metres(mine.p.0),
+                models::metres(mine.p.2),
+                models::metres(mine.p.1),
+            ];
+            if away(v.eye.at, at) > DROPS_SEEN || !in_view(&v.eye, at, 0.5) {
+                continue;
+            }
+            let turn = (k as f32 * 1.3) % TAU;
+            let mut m = Mesh::new(mul(&shift(at), &turn_y(turn)));
+            m.image = Some(ResourceId(image::METAL));
+            m.gloss = 0.3;
+            m.casts = false;
+            put(f, id, &m)?;
+            // Armed, its light blinks.
+            if v.room >= mine.armed && (v.room / 500) % 2 == 0 {
+                if let Some(ball) = self.ball.id() {
+                    let light = mul(
+                        &turn_y(turn),
+                        &[
+                            1.0, 0.0, 0.0, 0.104, 0.0, 1.0, 0.0, 0.02, 0.0, 0.0, 1.0, 0.0,
+                        ],
+                    );
+                    let mut m =
+                        Mesh::new(mul(&shift(at), &mul(&light, &sized([0.02, 0.02, 0.02]))));
+                    m.tint = [3.0, 0.4, 0.3];
+                    m.unlit = true;
+                    m.casts = false;
+                    put(f, ball, &m)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Grenades in the air and on the ground, the smoke of those that
     /// smoke, and the burst of those that went off a moment ago.
     fn thrown(
@@ -2354,6 +2398,9 @@ impl Three {
             if arena_rules::drops::is_gear(d.weapon) {
                 let (up, lying) = if d.weapon == weapons::gear::VEST_HELMET {
                     (self.vest, true)
+                } else if d.weapon == weapons::gear::NADE + nade::MINE {
+                    // Mines lie flat (Arena 24).
+                    (self.nades[usize::from(nade::MINE)], true)
                 } else {
                     let k = usize::from(d.weapon - weapons::gear::NADE) % nade::KINDS;
                     (self.nades[k], false)
@@ -3036,7 +3083,20 @@ impl Three {
         }
         if let Some(kind) = nade {
             if let Some(id) = self.nades[usize::from(kind).min(nade::KINDS - 1)].id() {
-                let mut m = Mesh::new(nade_frame);
+                // A mine is held flat on the palm, smaller than it would
+                // look at the size of a grenade (Arena 24).
+                let frame = if kind == nade::MINE {
+                    mul(
+                        &nade_frame,
+                        &mul(
+                            &shift([0.0, 0.02, 0.05]),
+                            &mul(&turn_x(-0.35), &sized([0.55, 0.55, 0.55])),
+                        ),
+                    )
+                } else {
+                    nade_frame
+                };
+                let mut m = Mesh::new(frame);
                 m.image = Some(ResourceId(image::METAL));
                 m.gloss = 0.35;
                 m.casts = false;

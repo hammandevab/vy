@@ -926,6 +926,12 @@ impl Client {
         (usize::from(k) < nade::KINDS).then_some(k)
     }
 
+    /// How many mines the player carries, as the room last said (Arena
+    /// 24).
+    pub fn mines_carried(&self) -> u8 {
+        self.world.mine.nades[usize::from(nade::MINE)]
+    }
+
     /// Whether the player carries grenade `k`, as the room last said.
     pub fn has_nade(&self, k: u8) -> bool {
         self.world
@@ -1860,6 +1866,11 @@ impl Client {
                 }
                 // A faction's ability used (Arena 23): heard where it was,
                 // the player's own in its ears.
+                // A teammate laid a mine (Arena 24); the player's own was
+                // heard when it was laid.
+                hap::MINE if h.a != self.you => {
+                    self.cue(crate::sound::cue::DROP, Some(at), 0.8);
+                }
                 hap::ABILITY => {
                     use arena_rules::faction;
                     let kind = match h.b {
@@ -2954,6 +2965,33 @@ impl Client {
         if !self.alive() || !self.may_fight(room) || self.riding() {
             self.pulled = false;
             return false;
+        }
+        if self.nade_in_hand() == Some(nade::MINE) {
+            // A mine is laid at once, where the player faces (Arena 24);
+            // the next is in hand a moment after, or after the last the
+            // weapon.
+            if !(self.pulled && room >= self.ready) {
+                return false;
+            }
+            self.pulled = false;
+            let (yaw, pitch) = self.aim();
+            self.push(|seq| Input::Shot {
+                seq,
+                t: room,
+                yaw,
+                pitch,
+                force: 0,
+            });
+            self.cue(crate::sound::cue::DROP, None, 1.0);
+            self.ready = room + nade::MINE_AGAIN;
+            if self.mines_carried() <= 1 {
+                self.hand = match self.me() {
+                    Some(f) if f.primary != weapons::NONE => 0,
+                    Some(f) if f.secondary != weapons::NONE => 1,
+                    _ => 2,
+                };
+            }
+            return true;
         }
         if self.nade_in_hand().is_some() {
             // A grenade in hand is held back while the trigger is, once

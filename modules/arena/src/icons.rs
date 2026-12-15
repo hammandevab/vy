@@ -169,6 +169,28 @@ pub fn of_how(how: i32) -> impl Iterator<Item = Mark> {
 pub fn nade(f: &mut Frame, r: Rect, kind: u8) -> Result<(), VyError> {
     let (cx, w, h) = (r.x + r.w / 2.0, r.w.min(r.h * 0.7), r.h);
     let edge = Color::rgb(0x1A, 0x1C, 0x1E);
+    // A mine (Arena 24): a flat drum seen from the side, its plate on
+    // top and a light.
+    if kind == arena_rules::nade::MINE {
+        let w = r.w.min(r.h * 1.2);
+        let body = Rect::new(cx - w * 0.46, r.y + h * 0.42, w * 0.92, h * 0.36);
+        f.rect(body, 3.0, Color::rgb(0x4A, 0x52, 0x34))?;
+        f.rect(body, 3.0, Color::rgba(0, 0, 0, 0))?;
+        f.rect(
+            Rect::new(cx - w * 0.26, r.y + h * 0.3, w * 0.52, h * 0.14),
+            2.0,
+            Color::rgb(0x6A, 0x70, 0x5A),
+        )?;
+        f.rect(
+            Rect::new(cx + w * 0.3, r.y + h * 0.5, w * 0.08, h * 0.1),
+            1.0,
+            Color::rgb(0xE0, 0x3A, 0x2A),
+        )?;
+        let mut p = Path::new();
+        p.move_to(body.x, body.y + body.h)
+            .line_to(body.x + body.w, body.y + body.h);
+        return f.path(&p, edge, 1.0);
+    }
     // The cap and the lever, on top.
     let top = r.y + h * 0.18;
     f.rect(

@@ -335,3 +335,42 @@ fn a_team_of_a_faction_wears_the_faction_s_agents() {
         );
     }
 }
+
+/// Mines (Arena 24): the act takes one in hand, a pull of the trigger
+/// lays it at once, and the room's answer has it where the player faces
+/// with one fewer carried; after the last, the weapon is in hand again.
+/// The page draws its own mines, and the other team's page is told of
+/// none.
+#[test]
+fn a_mine_is_laid_with_a_pull_and_known_to_the_team() {
+    use arena_rules::nade::{MINE, MINES_BOUGHT, MINE_AGAIN};
+    let mut r = Room::new();
+    let mut c = Client::new();
+    let mut now = r.playing(&mut c);
+    let me = r.slot;
+    r.room.fig[me].nades[usize::from(MINE)] = MINES_BOUGHT;
+    now = r.trip(&mut c, now + 50);
+    assert_eq!(c.mines_carried(), MINES_BOUGHT);
+    for laid in 1..=usize::from(MINES_BOUGHT) {
+        c.take(now, arena_rules::weapons::nade::SLOT + MINE);
+        // (In hand once the room has said so, a round trip later.)
+        now = r.trip(&mut c, now + 700);
+        now = r.trip(&mut c, now + 700);
+        assert_eq!(c.nade_in_hand(), Some(MINE), "mine {laid} in hand");
+        c.trigger(true);
+        assert!(c.fire(now), "mine {laid} laid");
+        c.trigger(false);
+        now = r.trip(&mut c, now + 50);
+        now = r.trip(&mut c, now + MINE_AGAIN);
+        assert_eq!(c.world.n_mines, laid);
+        assert_eq!(c.mines_carried(), MINES_BOUGHT - laid as u8);
+    }
+    assert_eq!(c.nade_in_hand(), None, "the weapon again");
+    // The other team's answer tells of none.
+    let other = (0..SLOTS)
+        .find(|&j| r.room.fig[j].present && r.room.fig[j].team != r.room.fig[me].team)
+        .unwrap();
+    let mut view = [0u8; wire::MAX_VIEW];
+    let n = wire::write_view(&r.room, other as u8, &mut view);
+    assert_eq!(wire::read_view(&view[..n]).unwrap().n_mines, 0);
+}
