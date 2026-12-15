@@ -377,7 +377,6 @@ fn bot_buys(f: u8, money: u16, round: u8, seed: u64) -> (u8, u8) {
 /// chemists, has nothing in its place (`bot::instead`), so the bot goes
 /// into the round with its pistol.
 #[test]
-#[ignore = "fynd 5"]
 fn review_0102_a_rich_skilled_bot_buys_a_long_weapon_whatever_its_faction() {
     let mut without = Vec::new();
     for f in 0..faction::COUNT {
@@ -421,7 +420,6 @@ fn review_0102_a_skilled_cyborg_bot_buys_the_rail_gun_in_the_sniper_s_place() {
 /// (`bot::best`), and an axe has none. A bot with no long weapon that
 /// stands where one lies takes either (`State::drop_for`).
 #[test]
-#[ignore = "fynd 6"]
 fn review_0102_a_bot_takes_up_neither_a_staff_nor_an_axe() {
     let mut taken = Vec::new();
     for w in [weapons::LAUNCHER, STAFF, AXE] {
@@ -445,7 +443,6 @@ fn review_0102_a_bot_takes_up_neither_a_staff_nor_an_axe() {
 /// strikes with the knife. Nor does it buy a long weapon while it keeps
 /// the axe (`bot::buy` buys one only with none).
 #[test]
-#[ignore = "fynd 6"]
 fn review_0102_a_bot_with_an_axe_swings_it() {
     let (mut s, me, _, foes) = room_of(CYBORGS, BARBARIANS, 4);
     play(&mut s);
@@ -469,8 +466,12 @@ fn review_0102_a_bot_with_an_axe_swings_it() {
     }
     println!("the bot's blows: {swung:?}");
     assert!(swung.contains_key("Stridsyxa"), "{swung:?}");
-    // And it keeps the axe and buys no long weapon.
+    // And it keeps the axe and buys no long weapon: at its start, in the
+    // time to buy, where it may (the rättning: it buys one).
     s.fig[bot].money = 16_000;
+    let home = s.the_map().spawn(s.side(s.fig[bot].team), 0);
+    s.place(bot, home, 0);
+    s.round_t0 = s.t;
     crate::bot::buy(&mut s, bot);
     assert_ne!(s.fig[bot].primary, AXE, "it kept the axe");
 }
@@ -526,7 +527,6 @@ fn mage_bot_goes_for(first: u8, then: u8) -> bool {
 /// one took in hand after the shot, and not for one that fired the
 /// silenced pistol, whatever it took in hand after it.
 #[test]
-#[ignore = "fynd 7"]
 fn review_0102_a_mage_bot_hears_the_shot_and_not_the_hand() {
     // The two that hold on the branch: the same weapon before and after.
     assert!(mage_bot_goes_for(weapons::RIFLE, weapons::RIFLE));
@@ -630,9 +630,11 @@ fn review_0102_the_axe_reaches_as_the_shop_says_and_not_through_a_wall() {
         .unwrap();
     println!("an axe's swing lands from {},{} m", reach / 10, reach % 10);
     assert!(reach >= 22, "the shop says 2,2 m");
-    assert_eq!(cut(2 * M, false, false, true), 82, "through a vest");
+    // (A barbarian's blow puts out one at full health since the
+    // rättning of fynd 1: 105 of its 100.)
+    assert_eq!(cut(2 * M, false, false, true), FULL, "through a vest");
     assert_eq!(cut(2 * M, true, false, false), FULL, "from behind");
-    assert!(cut(2 * M, false, true, false) < 82 / 2, "a teammate");
+    assert!(cut(2 * M, false, true, false) < FULL / 2, "a teammate");
 
     // A thin wall between that does not break: nothing, with the axe or
     // the knife (on the first map of two teams that has one). One of
@@ -694,7 +696,6 @@ fn maps_alone(k: u8) -> bool {
 /// harm does (`shot::wall_harm`, Arena 22); the axe is no blade there,
 /// and takes 55 of a barricade where the knife takes 120.
 #[test]
-#[ignore = "fynd 8"]
 fn review_0102_the_axe_splits_wood_at_least_as_the_knife_does() {
     let knife = shot::wall_harm(weapons::get(weapons::KNIFE), weapons::KNIFE);
     let axe = shot::wall_harm(weapons::get(AXE), AXE);
@@ -773,7 +774,6 @@ fn review_0102_a_bolt_harms_as_said_and_not_through_a_thin_wall() {
 /// pitch of 1 200 the bolts meet something soon enough: at most 7 places
 /// are taken, and nothing is lost.)
 #[test]
-#[ignore = "fynd 4"]
 fn review_0102_bolts_leave_room_for_a_grenade_and_a_fireball() {
     // Without the bolts the grenade is thrown and the fireball flies.
     let (_, _, thrown, fireball) = volleys(false);
@@ -1000,7 +1000,6 @@ fn put_out_by(fac: u8, weapon: u8, d: i32, vest: bool) -> (u32, i64) {
 /// 1.8 s, and with a vest more than the magazine. The numbers of all
 /// four, and of the weapons they stand in for, are printed.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0102_each_faction_s_own_weapon_puts_out_one_faster_than_its_free_one() {
     let show = |fac: u8, w: u8, d: i32, vest: bool| {
         let (pulls, ms) = put_out_by(fac, w, d, vest);

@@ -242,7 +242,10 @@ fn the_axe_reaches_further_than_the_knife_and_cuts_deep() {
     s.advance(s.t + 1_000);
     shoot_at(&mut s, me, foes[0], 2);
     let cut = u32::from(weapons::get(AXE).damage) * u32::from(faction::BARBARIAN_KNIFE) / 1000;
-    assert_eq!(u32::from(FULL - s.fig[foes[0]].hp), cut);
+    // (Since granskning 0102, fynd 1, more than a full health: one blow.)
+    assert!(cut > u32::from(FULL));
+    assert_eq!(s.fig[foes[0]].hp, 0);
+    assert!(!s.fig[foes[0]].alive);
     assert_eq!(s.fig[foes[0]].armour, 100, "through the vest");
     // The knife from as far: nothing.
     let (mut s, me, _, foes) = room(BARBARIANS, CYBORGS);
