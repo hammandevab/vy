@@ -9,6 +9,7 @@
 //! opened.
 
 use crate::drops::{Drop, DROPS};
+use crate::flag::Flag;
 use crate::geo::{Body, Solid, Want};
 use crate::motion::Motion;
 use crate::nade::{Cloud, Fire, Landmine, Nade, CLOUDS, FIRES, FREE, KINDS, MINE, MINES, NADES};
@@ -34,8 +35,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// view carries those its player may know of, Arena 24. 22 since a
 /// grenade may be a bike rolling on by itself, its paint in `v.2`: a page
 /// of 21 would draw it as a grenade. 23 since weapons 12 to 15 are the
-/// factions' own, and grenade kind 9 a staff's bolt, Arena 25.)
-pub const VERSION: u8 = 23;
+/// factions' own, and grenade kind 9 a staff's bolt, Arena 25. 24 since
+/// a view says where the flag is and who carries it, and when its player
+/// comes back, Arena 26.)
+pub const VERSION: u8 = 24;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -690,6 +693,10 @@ pub struct World {
     pub wear: [u8; crate::geo::MOST_BREAKS],
     /// Each team's faction for the match (Arena 23, `crate::faction`).
     pub faction: [u8; 2],
+    /// The game of the flag (Arena 26): the flag, and when the player,
+    /// put out, comes back (never when it stands, or does not).
+    pub flag: Flag,
+    pub back_at: i64,
 }
 
 impl Default for World {
@@ -747,6 +754,8 @@ impl World {
             gone: 0,
             wear: [0; crate::geo::MOST_BREAKS],
             faction: [crate::faction::NONE; 2],
+            flag: Flag::NONE,
+            back_at: i64::MAX,
         }
     }
 
@@ -1058,6 +1067,13 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     w.u32((s.gone >> 32) as u32);
     w.u8(s.faction[0]);
     w.u8(s.faction[1]);
+    // The flag, and when the player comes back (Arena 26).
+    w.i32(s.flag.p.0);
+    w.i32(s.flag.p.1);
+    w.i32(s.flag.p.2);
+    w.u8(s.flag.by);
+    w.u32(time32(s.flag.since));
+    w.u32(time32(me.map_or(i64::MAX, |f| f.back_at)));
     let map = s.the_map();
     let n = map.break_ids().count();
     w.u8(n as u8);
@@ -1310,6 +1326,12 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
     world.n_drops = n;
     world.gone = u64::from(r.u32()?) | u64::from(r.u32()?) << 32;
     world.faction = [r.u8()?, r.u8()?];
+    world.flag = Flag {
+        p: (r.i32()?, r.i32()?, r.i32()?),
+        by: r.u8()?,
+        since: time64(r.u32()?),
+    };
+    world.back_at = time64(r.u32()?);
     let n = usize::from(r.u8()?);
     if n > crate::geo::MOST_BREAKS {
         return None;

@@ -26,6 +26,7 @@ mod bot;
 pub mod byn;
 pub mod drops;
 pub mod faction;
+pub mod flag;
 pub mod geo;
 pub mod maps;
 pub mod motion;
@@ -105,6 +106,8 @@ mod tests23;
 mod tests24;
 #[cfg(test)]
 mod tests25;
+#[cfg(test)]
+mod tests26;
 #[cfg(test)]
 mod tests3;
 #[cfg(test)]
@@ -238,6 +241,11 @@ pub mod mode {
     /// standing wins; a ring closes in on them and harms those outside it
     /// (`crate::storm`).
     pub const LAST: u8 = 2;
+    /// One against one (Arena 26): the flag stands in the middle of a
+    /// small map, and the one who takes it to its own start wins the
+    /// round; one put out comes back at its start a while after. Four
+    /// rounds of seven win.
+    pub const FLAG: u8 = 3;
 }
 
 /// A round of the zone game lasts this long, unless a zone is being
@@ -294,6 +302,8 @@ impl Setup {
             mode::OUT
         } else if m.plays(mode::ZONES) {
             mode::ZONES
+        } else if m.plays(mode::FLAG) {
+            mode::FLAG
         } else {
             mode::LAST
         };
@@ -306,7 +316,8 @@ impl Setup {
 
     /// The same with everything that is not a choice made one.
     pub fn clean(self) -> Setup {
-        let game = if self.mode == mode::ZONES || self.mode == mode::LAST {
+        let game = if self.mode == mode::ZONES || self.mode == mode::LAST || self.mode == mode::FLAG
+        {
             self.mode
         } else {
             mode::OUT
@@ -829,6 +840,10 @@ pub struct Figure {
     /// at (`ride::stopped`), else none.
     pub rammed: i64,
     pub ram_step: P,
+    /// The game of the flag (Arena 26): when a figure put out comes back,
+    /// and the weapons it comes back with (`flag`).
+    pub back_at: i64,
+    pub kit: [u8; 2],
     /// How many times its building has waited for somebody in the way
     /// (granskning 0095, fynd 1).
     pub build_waits: u8,
@@ -926,6 +941,8 @@ impl Figure {
         scanned_until: i64::MIN / 2,
         rammed: i64::MIN / 2,
         ram_step: (0, 0),
+        back_at: NEVER,
+        kit: [NONE, weapons::PISTOL],
         burst: 0,
         last_shot: i64::MIN / 2,
         quiet: false,
@@ -1104,6 +1121,10 @@ pub mod hap {
     /// A figure (`a`) used its faction's (`b`) ability, where it stood
     /// (Arena 23).
     pub const ABILITY: u8 = 15;
+    /// Something happened to the flag (Arena 26): `b` says what
+    /// (`flag::what`), `a` by whom, or [`NOBODY`] for the flag gone back
+    /// by itself; `at` is where.
+    pub const FLAG: u8 = 16;
 }
 
 /// What a grenade bursting takes of what breaks near it, and a fire of
@@ -1430,6 +1451,9 @@ pub struct State {
     /// When the riders stopped since are looked at (`ride::stopped`):
     /// now, once one is; else never.
     pub ride_at: i64,
+    /// The flag, and when it is next looked at (Arena 26, `flag::BEAT`).
+    pub flag: flag::Flag,
+    pub flag_at: i64,
     pub paths: ways::Paths,
     /// How many woke when the game began.
     pub woke: u8,
@@ -1502,6 +1526,8 @@ impl State {
             mines: [nade::Landmine::NONE; nade::MINES],
             mine_at: NEVER,
             ride_at: NEVER,
+            flag: flag::Flag::NONE,
+            flag_at: NEVER,
             paths: ways::Paths::new(),
             woke: 0,
             match_due: i64::MIN / 4,
@@ -1638,6 +1664,7 @@ impl State {
                 }
             }
         }
+        self.trim();
         self.fill();
         if self.people() > 0 {
             self.start_match(false);
@@ -2297,6 +2324,7 @@ impl State {
             }
             f.alive = false;
             Self::bare(f);
+            f.kit = [NONE, weapons::PISTOL];
         }
         self.start_round();
     }
@@ -2331,6 +2359,7 @@ impl State {
         // (Arena 22).
         self.gone = self.the_map().unbuilt();
         self.wear = [0; geo::MOST_BREAKS];
+        self.flag_round();
         for f in self.fig.iter_mut() {
             f.dmg_round = 0;
             f.nade_round = 0;
@@ -2361,8 +2390,14 @@ impl State {
                     continue;
                 }
                 let p = map.spawn(side, order[n % 5]);
+                // In the game of the flag one put out keeps what it had
+                // (Arena 26).
+                let flag = self.flag_game();
+                if flag && !self.fig[i].alive {
+                    self.with_kit(i);
+                }
                 let f = &mut self.fig[i];
-                if !f.alive {
+                if !f.alive && !flag {
                     Self::bare(f);
                 }
                 // A new round: every weapon it kept is loaded and full,
@@ -2383,6 +2418,9 @@ impl State {
                     f.hand = f.armed_hand();
                 }
                 self.gifts(i);
+                if flag {
+                    self.keep_kit(i);
+                }
                 let face = map.facing(side);
                 self.place(i, p, face);
                 if self.fig[i].bot {
@@ -2648,8 +2686,18 @@ impl State {
             Phase::Freeze if now >= self.phase_end => {
                 self.phase = Phase::Play;
                 let zones = self.setup.mode == mode::ZONES;
-                self.phase_end = now + if zones { ROUND_TIME_ZONES } else { ROUND_TIME };
+                self.phase_end = now
+                    + if zones {
+                        ROUND_TIME_ZONES
+                    } else if self.flag_game() {
+                        flag::ROUND_TIME
+                    } else {
+                        ROUND_TIME
+                    };
                 self.zone_at = if zones { now + ZONE_BEAT } else { NEVER };
+                if self.flag_game() {
+                    self.flag_play();
+                }
                 if self.alone() {
                     // No time is up: the ring ends it.
                     self.phase_end = NEVER;
@@ -2673,6 +2721,13 @@ impl State {
                     self.end_alone(NOBODY);
                 } else if first.is_none() || (!more && self.woke >= 2) {
                     self.end_alone(first.map_or(NOBODY, |i| i as u8));
+                }
+            }
+            Phase::Play if self.flag_game() => {
+                // Only the flag brought home ends a round before its time
+                // (`flag::State::flag_beat`); one put out comes back.
+                if now >= self.phase_end {
+                    self.end_round(NOBODY, 1);
                 }
             }
             Phase::Play if self.setup.mode == mode::ZONES => {
@@ -2714,7 +2769,8 @@ impl State {
                 self.end_match(self.winner);
             }
             Phase::RoundEnd if now >= self.phase_end => {
-                if let Some(t) = (0..2u8).find(|&t| self.score[usize::from(t)] >= WIN) {
+                let win = if self.flag_game() { flag::WIN } else { WIN };
+                if let Some(t) = (0..2u8).find(|&t| self.score[usize::from(t)] >= win) {
                     self.end_match(t);
                 } else {
                     self.start_round();
@@ -2855,6 +2911,13 @@ impl State {
         if now >= self.ride_at {
             self.ride_beat();
         }
+        // The flag, and those who come back (Arena 26).
+        if now >= self.flag_at {
+            self.flag_beat();
+        }
+        if now >= self.back_at() {
+            self.come_back();
+        }
 
         self.settle();
 
@@ -2960,6 +3023,13 @@ impl State {
         if self.ride_at != NEVER {
             next = next.min(soonest(self.ride_at));
         }
+        if self.flag_at != NEVER {
+            next = next.min(soonest(self.flag_at));
+        }
+        let back = self.back_at();
+        if back != NEVER {
+            next = next.min(soonest(back));
+        }
         for n in self.nades.iter().filter(|n| n.kind != nade::FREE) {
             next = next.min(soonest(n.step_at.min(n.fuse)));
         }
@@ -2978,7 +3048,10 @@ impl State {
             {
                 return t + 1;
             }
-        } else if play && (0..2u8).any(|team| self.standing(team) == 0 && self.members(team) > 0) {
+        } else if play
+            && !self.flag_game()
+            && (0..2u8).any(|team| self.standing(team) == 0 && self.members(team) > 0)
+        {
             return t + 1;
         }
         for (i, f) in self.fig.iter().enumerate().filter(|(_, f)| f.present) {
@@ -3467,6 +3540,7 @@ impl State {
             weapon,
             (p.0, p.1, out::word(how, assist, flash)),
         );
+        self.flag_out(j);
     }
 
     fn reload(&mut self, i: usize) {
@@ -3617,6 +3691,9 @@ impl State {
             }
             gear::BLADE..=gear::LAST_BLADE => f.blade = item - gear::BLADE,
             _ => self.give(i, item),
+        }
+        if self.flag_game() {
+            self.keep_kit(i);
         }
     }
 
@@ -3902,7 +3979,7 @@ impl State {
     }
 
     fn free_slot(&self, team: u8) -> Option<usize> {
-        (0..SLOTS).find(|&i| !self.fig[i].present && i % 2 == usize::from(team))
+        (0..2 * self.places()).find(|&i| !self.fig[i].present && i % 2 == usize::from(team))
     }
 
     fn seat(&mut self, i: usize, bot: bool, name: &[u8]) {
@@ -4016,14 +4093,26 @@ impl State {
         self.fig[i] = Figure::EMPTY;
     }
 
-    /// Fill both teams with bots to [`TEAM`] while there are people, in
-    /// a room that has bots.
+    /// No team with more than its places (`State::places`) while one of
+    /// them is a bot: the last bots go. The people stay, more than the
+    /// places or not.
+    fn trim(&mut self) {
+        for i in (0..SLOTS).rev() {
+            let f = &self.fig[i];
+            if f.present && f.bot && self.members(f.team) > self.places() {
+                self.unseat(i);
+            }
+        }
+    }
+
+    /// Fill both teams with bots to their places (`State::places`) while
+    /// there are people, in a room that has bots.
     fn fill(&mut self) {
         if self.people() == 0 || !self.setup.fill {
             return;
         }
         for i in 0..SLOTS {
-            if !self.fig[i].present {
+            if !self.fig[i].present && self.members((i % 2) as u8) < self.places() {
                 let name = bot::name(i);
                 self.seat(i, true, name);
                 self.fig[i].mind.skill = (self.below(3) + 1) as u8;
@@ -4088,10 +4177,13 @@ impl State {
             1
         };
         let mut order = [team, 1 - team];
-        if people(self, order[0]) >= TEAM {
+        if people(self, order[0]) >= self.places() {
             order.swap(0, 1);
         }
         for team in order {
+            if people(self, team) >= self.places() {
+                continue;
+            }
             let i = self.free_slot(team).or_else(|| {
                 (0..SLOTS).find(|&i| {
                     let f = &self.fig[i];
@@ -4108,6 +4200,7 @@ impl State {
                 self.unseat(i);
                 self.seat(i, false, name);
                 self.happened(hap::JOIN, i as u8, team, 0, (0, 0, 0));
+                self.trim();
                 self.fill();
                 if self.phase == Phase::Lobby {
                     self.settle();

@@ -338,6 +338,10 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
                 let fresh = (slow.round, slow.matches) != round;
                 for i in 0..SLOTS {
                     let f = &slow.fig[i];
+                    // (The game of the flag has two places, Arena 26.)
+                    if !f.present {
+                        continue;
+                    }
                     let got = f.body(t);
                     if fresh {
                         shadow[i] = got;
@@ -1466,7 +1470,12 @@ fn review_0054_any_setup_bytes_make_a_room_of_one_game_on_its_own_maps() {
         for map_b in 0..=255u8 {
             for (bots, flags) in [(0u8, 0u8), (1, 1), (2, 2), (3, 3), (255, 255), (7, 0xFC)] {
                 let s = wire::setup_of(&[mode_b, map_b, bots, flags]);
-                assert!(s.mode == mode::OUT || s.mode == mode::ZONES || s.mode == mode::LAST);
+                assert!(
+                    s.mode == mode::OUT
+                        || s.mode == mode::ZONES
+                        || s.mode == mode::LAST
+                        || s.mode == mode::FLAG
+                );
                 assert!(s.map == ANY_MAP || maps::get(s.map).plays(s.mode), "{s:?}");
                 assert!(s.bots <= 2);
                 assert_eq!(s.clean(), s);

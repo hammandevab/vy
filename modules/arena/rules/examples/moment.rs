@@ -60,6 +60,12 @@
 //! With `fire` the player fires what it holds once, the way it faces,
 //! 150 ms before the moment, which comes that much later (Arena 25: a
 //! staff's bolt in the air).
+//! On Gården (`map:3`) the room plays the game of the flag (Arena 26):
+//! with `carry` the player carries the flag; with `theycarry:<x>,<y>,<yaw>`
+//! the other player stands there facing that way, carrying it; with
+//! `flagat:<x>,<y>` it lies there, fallen two seconds before; and with
+//! `back` the player was put out a second before the moment, and comes
+//! back two seconds after it.
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -86,6 +92,8 @@ fn main() {
         Some(k) => Some(Setup {
             mode: if maps::get(k).plays(mode::LAST) {
                 mode::LAST
+            } else if maps::get(k).plays(mode::FLAG) {
+                mode::FLAG
             } else if has("zones") || !maps::get(k).plays(mode::OUT) {
                 mode::ZONES
             } else {
@@ -649,6 +657,46 @@ fn main() {
             },
         );
         room.advance(now + 200);
+    }
+    // The game of the flag (Arena 26).
+    if has("carry") {
+        room.flag.by = slot as u8;
+        room.flag.since = i64::MAX;
+        let b = room.fig[slot].body(now);
+        room.flag.p = (b.p.0, b.p.1, b.z);
+    }
+    if let Some(place) = args
+        .iter()
+        .skip(2)
+        .find_map(|a| a.strip_prefix("theycarry:"))
+    {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        let other =
+            (0..SLOTS).find(|&j| room.fig[j].present && room.fig[j].team != room.fig[slot].team);
+        if let (&[x, y, yaw], Some(j)) = (&n[..], other) {
+            room.fig[j].alive = true;
+            room.fig[j].hp = 100;
+            room.place_on(j, (x * 6_400, y * 6_400), 0, yaw as u16);
+            room.flag.by = j as u8;
+            room.flag.since = i64::MAX;
+            let b = room.fig[j].body(now);
+            room.flag.p = (b.p.0, b.p.1, b.z);
+        }
+    }
+    if let Some(place) = args.iter().skip(2).find_map(|a| a.strip_prefix("flagat:")) {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y] = n[..] {
+            let on = room.ground().stand((x * 6_400, y * 6_400), 0);
+            room.flag.by = NOBODY;
+            room.flag.since = now - 2_000;
+            room.flag.p = (on.p.0, on.p.1, on.z);
+        }
+    }
+    if has("back") {
+        let f = &mut room.fig[slot];
+        f.alive = false;
+        f.hp = 0;
+        f.back_at = now + 2_000;
     }
     // With `building` the player has been building the barricade it may
     // build where it stands for a second and a half (Arena 22).

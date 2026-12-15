@@ -173,6 +173,9 @@ const KEY_DOWN: i32 = 0x51;
 const KEY_UP: i32 = 0x52;
 
 const PANEL: Color = Color::rgba(0x0E, 0x12, 0x1C, 0xC8);
+/// The flag's cloth, on the small map and in the world (Arena 26): a
+/// yellow neither team wears.
+pub(crate) const FLAG_COLOUR: Color = Color::rgb(0xF2, 0xC2, 0x1E);
 /// How long the screen shows a hit, and the health at which its edges
 /// glow until the player is healed or out.
 const HURT_MS: i64 = 650;
@@ -295,7 +298,7 @@ fn a_name() -> String {
 
 /// The names of the grenades, by kind, and of the room's public rooms,
 /// by game.
-const PUBLIC: [&str; 3] = ["UT", "ZON", "SIST"];
+const PUBLIC: [&str; 4] = ["UT", "ZON", "SIST", "FLAGG"];
 /// How often the start menu asks the server for its list of the rooms.
 const LIST_EVERY_MS: i64 = 4_000;
 /// In the length of the code of a room the page opens for anyone, or one
@@ -1780,8 +1783,21 @@ impl Page {
             }
         }
         let followed = c.followed();
+        let flag_game = w.setup.mode == mode::FLAG;
         if let Some((text, _)) = &c.message {
             lines.push(text.clone());
+        } else if flag_game && w.phase == Phase::Play {
+            // The game of the flag (Arena 26): when the player comes back,
+            // and who has the flag.
+            let by = usize::from(w.flag.by);
+            if me.is_some_and(|f| !f.alive()) && w.back_at != i64::MAX {
+                let left = ((w.back_at - room).max(0) + 999) / 1000;
+                lines.push(format!("Tillbaka vid din start om {left}"));
+            } else if by == usize::from(c.you) {
+                lines.push(String::from("Du har flaggan – bär hem den till din start"));
+            } else if let Some(g) = w.fig.get(by).filter(|g| g.present) {
+                lines.push(format!("{} har flaggan", g.name()));
+            }
         } else if me.is_some_and(|f| !f.alive()) && w.phase == Phase::Play && followed.is_none() {
             lines.push(String::from("Du är ute tills nästa runda"));
         }
@@ -2033,11 +2049,17 @@ impl Page {
             self.s.team_big[1],
             &format!("{}", w.score[1]),
         )?;
-        f.text_centred(
-            Rect::new(x, 38.0, 100.0, 16.0),
-            self.s.dim,
-            &format!("{} kvar", standing(0)),
-        )?;
+        // In the game of the flag nobody is out for long: what wins the
+        // match instead (Arena 26).
+        let flag = w.setup.mode == mode::FLAG;
+        let under = |team: u8| {
+            if flag {
+                format!("av {}", arena_rules::flag::WIN)
+            } else {
+                format!("{} kvar", standing(team))
+            }
+        };
+        f.text_centred(Rect::new(x, 38.0, 100.0, 16.0), self.s.dim, &under(0))?;
         f.text_centred(
             Rect::new(x + 100.0, 38.0, 100.0, 16.0),
             self.s.dim,
@@ -2046,7 +2068,7 @@ impl Page {
         f.text_centred(
             Rect::new(x + 200.0, 38.0, 100.0, 16.0),
             self.s.dim,
-            &format!("{} kvar", standing(1)),
+            &under(1),
         )?;
         Ok(())
     }
@@ -2278,6 +2300,23 @@ impl Page {
                     if k == 0 { "A" } else { "B" },
                 )?;
             }
+        }
+        // The flag (Arena 26): where it stands or lies, or with the one
+        // who carries it.
+        if w.setup.mode == mode::FLAG {
+            let by = usize::from(w.flag.by);
+            let p = if w.fig.get(by).is_some_and(|g| g.present) {
+                c.course_body(by, room).p
+            } else {
+                (w.flag.p.0, w.flag.p.1)
+            };
+            let (x, y) = to(p.0, p.1);
+            f.rect(
+                Rect::new(x - 1.0, y - 9.0, 2.0, 12.0),
+                0.0,
+                Color::rgb(0x10, 0x10, 0x12),
+            )?;
+            f.rect(Rect::new(x + 1.0, y - 9.0, 8.0, 6.0), 1.0, FLAG_COLOUR)?;
         }
         // The team, and those of the other team it sees.
         let who = c.followed().unwrap_or(usize::from(c.you));
