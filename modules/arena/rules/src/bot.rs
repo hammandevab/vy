@@ -90,8 +90,15 @@ pub fn buy(s: &mut State, i: usize) {
             }
         }
     }
-    // Explosive now and then, for the other team's barricades (Arena 27).
+    // Explosive now and then, for the other team's barricades (Arena 27):
+    // only where the other team has a person, as only people build them
+    // (granskning 0104, fynd 8).
+    let builders = (0..SLOTS).any(|j| {
+        let g = &s.fig[j];
+        g.present && !g.bot && s.foes(i, j)
+    });
     if s.setup.bots > 0
+        && builders
         && f.mind.skill >= 2
         && s.fig[i].money >= gear::C4_PRICE + 1_000
         && s.below(3) == 0
@@ -428,6 +435,35 @@ pub fn think(s: &mut State, i: usize) {
     // Blinded, it sees nobody and stays where it is.
     let blind = now < me.blind;
 
+    // Explosive set within its reach and half a metre, its own team's or
+    // the other's: it runs straight away from it and does nothing else
+    // until it is out of it (granskning 0104, fynd 2: bots put out their
+    // own team with it).
+    let near_c4 = s
+        .nades
+        .iter()
+        .filter(|n| n.kind == nade::C4 && n.fuse > now)
+        .map(|n| (n.p.0, n.p.1))
+        .find(|&q| dist2(q, p) < i64::from(nade::C4_REACH + M / 2).pow(2));
+    if let Some(c) = near_c4 {
+        let (dx, dy) = (
+            i64::from(p.0) - i64::from(c.0),
+            i64::from(p.1) - i64::from(c.1),
+        );
+        let away = if dx == 0 && dy == 0 {
+            me.yaw.wrapping_add(32_768)
+        } else {
+            trig::yaw_of(dx, dy)
+        };
+        let dir = (away >> 8) as u8;
+        if !me.moving || turned(me.dir, dir, 3) || me.duck {
+            s.moved(i, now, (dir, true, false, false), false, false);
+        }
+        s.fig[i].trigger = false;
+        s.fig[i].mind.think_at = now + 150;
+        return;
+    }
+
     // The foe it fights, while it still sees it; else two others, in
     // turn, so that each is looked for a few times a second.
     let is_foe =
@@ -613,8 +649,10 @@ pub fn think(s: &mut State, i: usize) {
         s.fig[i].mind.stuck = s.fig[i].mind.stuck.max(6);
     }
     // One of the other team's: a shot barely wears it since Arena 27.
-    // With explosive the bot sets it there and goes on somewhere else;
-    // without, it goes somewhere else.
+    // With explosive the bot sets it there and gets away from it (the
+    // flight above); without, it shoots it down as before, which takes
+    // a while (granskning 0104, fynd 1: its way to a zone, or to the flag,
+    // goes through it again however often it goes somewhere else).
     if let Some((mid, false)) = ahead {
         let f = s.fig[i];
         if f.c4 > 0 {
@@ -632,7 +670,47 @@ pub fn think(s: &mut State, i: usize) {
             s.fig[i].mind.think_at = now + 150;
             return;
         }
-        s.fig[i].mind.stuck = s.fig[i].mind.stuck.max(6);
+        // Where it goes to a spot it goes somewhere else, which gets it
+        // past sooner: a shot barely wears a barricade.
+        if !zones && !s.flag_game() {
+            s.fig[i].mind.stuck = s.fig[i].mind.stuck.max(6);
+        } else if zones && s.fig[i].team == s.attack && s.fig[i].mind.zone & 0x80 == 0 {
+            // An attacker goes for the other zone, once a round (the
+            // high bit says it has): its way to this one goes through
+            // the barricade however often it goes somewhere else.
+            s.fig[i].mind.zone = (s.fig[i].mind.zone ^ 1) | 0x80;
+            s.fig[i].mind.stuck = s.fig[i].mind.stuck.max(6);
+        } else if !no_mate_near(s, i, NOBODY_SLOT, eye, (mid.0 as i32, mid.1 as i32)) {
+            let dir = s.fig[i].dir;
+            if s.fig[i].moving {
+                s.moved(i, now, (dir, false, false, false), false, false);
+            }
+            s.fig[i].mind.think_at = now + 200;
+            return;
+        } else {
+            let want = best(&s.fig[i]);
+            if s.fig[i].hand != want {
+                s.take(i, want);
+            }
+            let f = s.fig[i];
+            let slot = usize::from(f.hand.min(1));
+            if f.hand < 2 && f.mag[slot] == 0 && f.reload_end == i64::MAX {
+                s.reload(i);
+            }
+            let (dx, dy) = (mid.0 - eye.0, mid.1 - eye.1);
+            let flat = isqrt(dx * dx + dy * dy);
+            let f = &mut s.fig[i];
+            f.yaw = trig::yaw_of(dx, dy);
+            f.pitch = trig::pitch_of(flat, mid.2 - eye.2);
+            f.trigger = true;
+            f.mind.burst = 3;
+            if f.moving {
+                let dir = f.dir;
+                s.moved(i, now, (dir, false, false, false), false, false);
+            }
+            s.fig[i].mind.think_at = now + 150;
+            return;
+        }
     }
     if s.fig[i].scoped {
         s.scope(i, false);

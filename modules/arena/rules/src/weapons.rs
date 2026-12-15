@@ -173,6 +173,13 @@ pub mod blade {
 /// What a figure the ring put out is said to have been put out with:
 /// one past the grenade (`nade::AS_WEAPON`).
 pub const STORM: u8 = WEAPONS.len() as u8 + 1;
+/// What a figure put out by explosive, by a mine and by fire is said to
+/// have been put out with: past the ring (granskning 0104, fynd 7; they
+/// were all a grenade's).
+pub const BLAST: u8 = WEAPONS.len() as u8 + 2;
+pub const MINED: u8 = WEAPONS.len() as u8 + 3;
+pub const BURNT: u8 = WEAPONS.len() as u8 + 4;
+const _: () = assert!(BURNT < BIKE);
 
 /// Every weapon, by number. 0 is the knife, 1 the pistol each figure
 /// starts with.
@@ -630,13 +637,13 @@ pub const BIKE: u8 = 40;
 pub const BIKE_HAND: u8 = 9;
 pub const BIKE_PAINTS: u8 = 6;
 
-/// Whether `hand` is a bike's (`BIKE_HAND`).
 /// The hand that holds the explosive (Arena 27): between the grenades'
 /// and a bike's. It moves as the knife does.
 pub const C4_HAND: u8 = 8;
 const _: () = assert!(nade::SLOT as usize + nade::KINDS == C4_HAND as usize);
 const _: () = assert!(C4_HAND < BIKE_HAND);
 
+/// Whether `hand` is a bike's (`BIKE_HAND`).
 pub const fn rides(hand: u8) -> bool {
     hand >= BIKE_HAND && hand < BIKE_HAND + BIKE_PAINTS
 }

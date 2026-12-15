@@ -892,16 +892,17 @@ sönder ritas för sig, mörkare ju mer det har tagit, och det hörs när trä k
 Dörrar och barrikader låter som trä när ett skott eller en kniv träffar dem.
 
 **Sprängdeg, och barrikader som håller** (Arena 27). En barrikad tar bara en tiondel av ett skott
-och av kniven, och en fjärdedel av en spränggranats smäll: en karbins magasin rubbar den knappt,
-och det krävs tre granater. Sprängdeg köps för 1 500 under Utrustning, en åt gången, och tas i
-handen med 9. Avtryckaren lägger den en halv meter framför fötterna, eller vid fötterna mot en
-vägg, och fyra sekunder senare smäller den: allt som går sönder inom fyra meter är borta, och den
-skadar alla inom fem meter, mest 250 (den som står inom två meter slås ut). Den piper en gång i
-sekunden och fem gånger i sin sista, och lampan blinkar i samma takt. Alla ser den och hör den. En
-bot vid det andra lagets barrikad sätter sprängdeg om den har och går undan, annars går den en
-annan väg; en skicklig bot med pengar köper sprängdeg ibland. Fallen `sprangdeg` och
-`sprangdeglagd` visar den i handen och lagd vid barrikaden (trådens version 25;
-`docs/notes/arena-27.md`).
+och av kniven, en fjärdedel av en spränggranats smäll och av en eld: en karbins magasin rubbar den
+knappt, och det krävs tre granater. Sprängdeg köps för 1 500 under Utrustning, en åt gången, på
+banor där något går sönder, och tas i handen med 9. Avtryckaren lägger den en halv meter framför
+fötterna, eller vid fötterna mot en vägg, och fyra sekunder senare smäller den: allt som går
+sönder inom fyra meter är borta, och den skadar alla inom fem meter, också bakom det den sprängde,
+mest 330 (den som står inom två meter utan väst slås ut). Den piper en gång i sekunden och fem
+gånger i sin sista, och lampan blinkar i samma takt. Alla ser den och hör den, och bottarna
+springer undan från den. En bot vid det andra lagets barrikad sätter sprängdeg om den har; annars
+går den en annan väg, eller skjuter ner den om vägen till zonen eller flaggan går där. Listan över
+vem som slog ut vem säger Sprängdeg, Mina och Eld. Fallen `sprangdeg` och `sprangdeglagd` visar
+den i handen och lagd vid barrikaden (trådens version 25; `docs/notes/arena-27.md`).
 
 En barrikad byggs med E nedhållen vid en plats för en, stilla: inom en och en halv meter, på sin
 egen halva, inte där man själv står i vägen för den, och från köptiden till 20 sekunder in i

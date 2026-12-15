@@ -128,7 +128,7 @@ pub const BOLT_NEAR: i64 = M as i64 / 2;
 pub const C4: u8 = 10;
 pub const C4_FUSE: i64 = 4_000;
 pub const C4_REACH: i32 = 5 * M;
-pub const C4_MOST: i64 = 250;
+pub const C4_MOST: i64 = 330;
 pub const C4_BREAKS: i32 = 4 * M;
 /// A bike left at speed rolling on by itself (Arena 24, `crate::ride`):
 /// not a grenade, but it is looked at in a grenade's beats and goes to
@@ -990,7 +990,7 @@ impl State {
                     fuse: now,
                 };
                 self.nade_seq = self.nade_seq.wrapping_add(1);
-                self.goes_off(&n);
+                self.goes_off_as(&n, weapons::MINED);
             } else {
                 self.mine_at = self.mine_at.min(now + MINE_BEAT);
             }
@@ -999,6 +999,12 @@ impl State {
 
     /// What grenade `n` does where it is.
     fn goes_off(&mut self, n: &Nade) {
+        self.goes_off_as(n, AS_WEAPON);
+    }
+
+    /// The same, those it puts out said to be put out with `said` (a
+    /// mine's [`weapons::MINED`]) where it does not say its own.
+    fn goes_off_as(&mut self, n: &Nade, said: u8) {
         let now = self.t;
         let ground = self.ground();
         self.happened(hap::BANG, n.by, n.kind, 0, n.p);
@@ -1030,13 +1036,22 @@ impl State {
             HE | SHELL | FIREBALL | BOLT | C4 if !self.may_fight() => {}
             HE | SHELL | FIREBALL | BOLT | C4 => {
                 let (reach, most, weapon) = match n.kind {
-                    C4 => (C4_REACH, C4_MOST, AS_WEAPON),
+                    C4 => (C4_REACH, C4_MOST, weapons::BLAST),
                     SHELL => (SHELL_REACH, SHELL_MOST, weapons::LAUNCHER),
                     FIREBALL => (FIREBALL_REACH, FIREBALL_MOST, AS_WEAPON),
                     BOLT => (BOLT_REACH, BOLT_MOST, weapons::STAFF),
-                    _ => (HE_REACH, HE_MOST, AS_WEAPON),
+                    _ => (HE_REACH, HE_MOST, said),
                 };
                 let by = usize::from(n.by);
+                // Explosive takes away what breaks about it first, so that
+                // it harms those behind what it opened as well (granskning
+                // 0104, fynd 5).
+                let ground = if n.kind == C4 {
+                    self.blast_walls(o, C4_BREAKS);
+                    self.ground()
+                } else {
+                    ground
+                };
                 for j in 0..SLOTS {
                     let g = self.fig[j];
                     // It harms everyone in reach: the thrower's own team
@@ -1093,11 +1108,9 @@ impl State {
                         }
                     }
                 }
-                // What breaks about it is worn down (Arena 22), and
-                // explosive breaks it (Arena 27).
-                if n.kind == C4 {
-                    self.blast_walls(o, C4_BREAKS);
-                } else {
+                // What breaks about it is worn down (Arena 22); explosive
+                // took it away above (Arena 27).
+                if n.kind != C4 {
                     self.burst_walls(o, reach);
                 }
                 // A fireball leaves a fire where it burst (Arena 23).
@@ -1299,7 +1312,7 @@ impl State {
             (at.0 as i32, at.1 as i32, at.2 as i32),
         );
         if harm >= g.hp {
-            self.put_out(j, from, AS_WEAPON, 0);
+            self.put_out(j, from, weapons::BURNT, 0);
         } else {
             self.fig[j].hp = g.hp - harm;
             if !own && from != j {
