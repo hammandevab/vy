@@ -111,6 +111,8 @@ mod tests25;
 #[cfg(test)]
 mod tests26;
 #[cfg(test)]
+mod tests27;
+#[cfg(test)]
 mod tests3;
 #[cfg(test)]
 mod tests4;
@@ -847,6 +849,8 @@ pub struct Figure {
     /// and the weapons it comes back with (`flag`).
     pub back_at: i64,
     pub kit: [u8; 2],
+    /// Explosive carried (Arena 27): none or one.
+    pub c4: u8,
     /// How many times its building has waited for somebody in the way
     /// (granskning 0095, fynd 1).
     pub build_waits: u8,
@@ -946,6 +950,7 @@ impl Figure {
         ram_step: (0, 0),
         back_at: NEVER,
         kit: [NONE, weapons::PISTOL],
+        c4: 0,
         burst: 0,
         last_shot: i64::MIN / 2,
         quiet: false,
@@ -1134,6 +1139,11 @@ pub mod hap {
 /// napalm each beat of the wood in it (Arena 22).
 pub const WALL_BURST: u16 = 400;
 pub const WALL_FIRE: u16 = 12;
+/// What part of a shot's and of a grenade's harm a barricade takes: a
+/// tenth and a quarter (Arena 27; the owner, 15 December: "it only takes
+/// a couple of shots and you are past"). Explosive breaks it.
+pub const BARRICADE_SHOT: u16 = 10;
+pub const BARRICADE_BURST: u16 = 4;
 
 /// A barricade (Arena 22): how long the key is held to build one, how
 /// near its box a figure's middle is to build it, how long into a round
@@ -1759,7 +1769,24 @@ impl State {
             } else {
                 (i64::from(WALL_BURST) * (reach - far) / (reach - full)) as u16
             };
+            // A barricade holds against a grenade but a part (Arena 27).
+            let harm = if map.solids[id].look == maps::look::BARRICADE {
+                harm / BARRICADE_BURST
+            } else {
+                harm
+            };
             self.wear_down(id, harm);
+        }
+    }
+
+    /// Explosive going off at `o` (Arena 27): everything that breaks
+    /// within `reach` of it, through anything, is gone.
+    pub(crate) fn blast_walls(&mut self, o: (i64, i64, i64), reach: i32) {
+        let map = self.the_map();
+        for (b, id) in map.break_ids() {
+            if self.gone & 1 << b == 0 && box_apart(o, &map.solids[id]) < i64::from(reach) {
+                self.wear_down(id, u16::MAX);
+            }
         }
     }
 
@@ -2288,6 +2315,7 @@ impl State {
         f.armour = 0;
         f.helmet = false;
         f.nades = [0; nade::KINDS];
+        f.c4 = 0;
     }
 
     /// A new match, the wins of the last kept or not.
@@ -3427,6 +3455,13 @@ impl State {
             }
             for &(id, harm, a) in &wears[..n_wears] {
                 if a.lt(stop) || stop == wall {
+                    // A barricade holds against shots but a part
+                    // (Arena 27).
+                    let harm = if self.the_map().solids[id].look == maps::look::BARRICADE {
+                        harm / BARRICADE_SHOT
+                    } else {
+                        harm
+                    };
                     self.wear_down(id, harm);
                 }
             }
@@ -3585,6 +3620,7 @@ impl State {
             s if (nade::SLOT..nade::SLOT + nade::KINDS as u8).contains(&s) => {
                 f.nades[usize::from(s - nade::SLOT)] > 0
             }
+            weapons::C4_HAND => f.c4 > 0,
             _ => false,
         };
         if !f.alive || !has || f.hand == slot {
@@ -3669,6 +3705,7 @@ impl State {
                 let k = usize::from(item - gear::NADE);
                 (f.nades[k] == 0).then_some(faction::nade_price(fac, k))
             }
+            gear::C4 => (f.c4 == 0).then_some(gear::C4_PRICE),
             _ => None,
         }
     }
@@ -3697,6 +3734,7 @@ impl State {
                 f.nades[k] = faction::nades_bought(fac, k);
             }
             gear::BLADE..=gear::LAST_BLADE => f.blade = item - gear::BLADE,
+            gear::C4 => f.c4 = 1,
             _ => self.give(i, item),
         }
         if self.flag_game() {
@@ -3864,6 +3902,14 @@ impl State {
             self.rewalk(i);
         }
         let f = &self.fig[i];
+        // Explosive in hand: set on the floor (Arena 27).
+        if f.hand == weapons::C4_HAND {
+            let stamp = at.clamp(now - LAG, now);
+            if f.c4 > 0 && stamp >= f.ready - RATE_SLACK && self.remembers_after(i, now) {
+                self.set_c4(i, yaw);
+            }
+            return;
+        }
         if f.nade_in_hand().is_some() {
             let stamp = at.clamp(now - LAG, now);
             // A throw changes what is in hand, and so how fast the
@@ -4082,6 +4128,7 @@ impl State {
         f.armour = 0;
         f.helmet = false;
         f.nades = [0; nade::KINDS];
+        f.c4 = 0;
         f.money = 0;
     }
 

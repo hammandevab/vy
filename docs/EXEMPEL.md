@@ -891,6 +891,18 @@ taget bakåt förbi det ögonblicket; de längre bort kan det, som förut (grans
 sönder ritas för sig, mörkare ju mer det har tagit, och det hörs när trä knäcks och gips rasar.
 Dörrar och barrikader låter som trä när ett skott eller en kniv träffar dem.
 
+**Sprängdeg, och barrikader som håller** (Arena 27). En barrikad tar bara en tiondel av ett skott
+och av kniven, och en fjärdedel av en spränggranats smäll: en karbins magasin rubbar den knappt,
+och det krävs tre granater. Sprängdeg köps för 1 500 under Utrustning, en åt gången, och tas i
+handen med 9. Avtryckaren lägger den en halv meter framför fötterna, eller vid fötterna mot en
+vägg, och fyra sekunder senare smäller den: allt som går sönder inom fyra meter är borta, och den
+skadar alla inom fem meter, mest 250 (den som står inom två meter slås ut). Den piper en gång i
+sekunden och fem gånger i sin sista, och lampan blinkar i samma takt. Alla ser den och hör den. En
+bot vid det andra lagets barrikad sätter sprängdeg om den har och går undan, annars går den en
+annan väg; en skicklig bot med pengar köper sprängdeg ibland. Fallen `sprangdeg` och
+`sprangdeglagd` visar den i handen och lagd vid barrikaden (trådens version 25;
+`docs/notes/arena-27.md`).
+
 En barrikad byggs med E nedhållen vid en plats för en, stilla: inom en och en halv meter, på sin
 egen halva, inte där man själv står i vägen för den, och från köptiden till 20 sekunder in i
 rundan; i zonspelet bara av försvararna, och inte alls där var och en är för sig. Efter tre
@@ -1242,12 +1254,12 @@ den snabbaste), hur många svar som kommer i sekunden och hur många bilder sida
 
 **Konformansfallen** har ingen server. Sju visar startmenyn (över banan, i ett mindre fönster innan
 banan är byggd, listan över rummen, flikarna Eget rum, Inställningar och Tangenter, och musiken som
-avkodas), ett vad sidan säger när den inte når sin server, och sjuttioen visar ögonblick ur
+avkodas), ett vad sidan säger när den inte når sin server, och sjuttiotre visar ögonblick ur
 matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200 map:0)` skriver ut ett,
 och `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
 Fallen går in med Enter i startmenyn, och musen låses vid det trycket (headless ges låset direkt,
-SPEC-E.2.8). Fyrtiosex är på Kanalen (bland dem butikerna, fraktionerna, minorna och vapnen): butiken med sidans egen pekare, laget mitt i språnget ut från
+SPEC-E.2.8). Fyrtioåtta är på Kanalen (bland dem butikerna, fraktionerna, minorna, vapnen och sprängdegen): butiken med sidans egen pekare, laget mitt i språnget ut från
 gården, ställningen med Tab under låset (SPEC-E.2.6), norra bron, vapnen och knivarna i handen,
 blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm,
 pausmenyn, och spelaren som spurtar med vapnet lågt och andningen under hälsan och som glider

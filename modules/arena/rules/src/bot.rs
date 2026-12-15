@@ -90,6 +90,14 @@ pub fn buy(s: &mut State, i: usize) {
             }
         }
     }
+    // Explosive now and then, for the other team's barricades (Arena 27).
+    if s.setup.bots > 0
+        && f.mind.skill >= 2
+        && s.fig[i].money >= gear::C4_PRICE + 1_000
+        && s.below(3) == 0
+    {
+        s.buy(i, gear::C4);
+    }
     if s.fig[i].armour < 100 {
         let item = if s.fig[i].money >= gear::VEST_HELMET_PRICE {
             gear::VEST_HELMET
@@ -604,37 +612,27 @@ pub fn think(s: &mut State, i: usize) {
     if let Some((_, true)) = ahead {
         s.fig[i].mind.stuck = s.fig[i].mind.stuck.max(6);
     }
+    // One of the other team's: a shot barely wears it since Arena 27.
+    // With explosive the bot sets it there and goes on somewhere else;
+    // without, it goes somewhere else.
     if let Some((mid, false)) = ahead {
-        if !no_mate_near(s, i, NOBODY_SLOT, eye, (mid.0 as i32, mid.1 as i32)) {
-            let dir = s.fig[i].dir;
+        let f = s.fig[i];
+        if f.c4 > 0 {
+            if f.hand != weapons::C4_HAND {
+                s.take(i, weapons::C4_HAND);
+            } else if now >= f.ready {
+                let yaw = trig::yaw_of(mid.0 - eye.0, mid.1 - eye.1);
+                s.set_c4(i, yaw);
+                s.fig[i].mind.stuck = s.fig[i].mind.stuck.max(6);
+            }
             if s.fig[i].moving {
+                let dir = s.fig[i].dir;
                 s.moved(i, now, (dir, false, false, false), false, false);
             }
-            s.fig[i].mind.think_at = now + 200;
+            s.fig[i].mind.think_at = now + 150;
             return;
         }
-        let want = best(&s.fig[i]);
-        if s.fig[i].hand != want {
-            s.take(i, want);
-        }
-        let f = s.fig[i];
-        let slot = usize::from(f.hand.min(1));
-        if f.hand < 2 && f.mag[slot] == 0 && f.reload_end == i64::MAX {
-            s.reload(i);
-        }
-        let (dx, dy) = (mid.0 - eye.0, mid.1 - eye.1);
-        let flat = isqrt(dx * dx + dy * dy);
-        let f = &mut s.fig[i];
-        f.yaw = trig::yaw_of(dx, dy);
-        f.pitch = trig::pitch_of(flat, mid.2 - eye.2);
-        f.trigger = true;
-        f.mind.burst = 3;
-        if f.moving {
-            let dir = f.dir;
-            s.moved(i, now, (dir, false, false, false), false, false);
-        }
-        s.fig[i].mind.think_at = now + 150;
-        return;
+        s.fig[i].mind.stuck = s.fig[i].mind.stuck.max(6);
     }
     if s.fig[i].scoped {
         s.scope(i, false);

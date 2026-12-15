@@ -546,6 +546,9 @@ pub struct Client {
     /// When the tyres of each bike rolling on by itself were last heard,
     /// by its number (granskning 0101, fynd 6).
     bike_heard: Vec<(u16, i64)>,
+    /// Explosive set (Arena 27): by its id, the room's moment its last
+    /// beep was heard for.
+    c4_heard: Vec<(u16, i64)>,
     /// When the player's ears began to ring and how hard, 0 to 1; and when
     /// the last shots near it were fired, a fight's worth (the owner, 14
     /// December).
@@ -728,6 +731,7 @@ impl Client {
             killer: (NOBODY, 0),
             fell: Vec::new(),
             bike_heard: Vec::new(),
+            c4_heard: Vec::new(),
             deaf: (i64::MIN / 2, 0.0),
             loud: [i64::MIN / 2; LOUD_SHOTS],
             mvp: None,
@@ -1915,12 +1919,17 @@ impl Client {
                         self.message = Some((text, now));
                     }
                 }
+                // Explosive set is heard as something laid down (Arena
+                // 27).
+                hap::THROW if h.a != self.you && h.b == nade::C4 => {
+                    self.cue(crate::sound::cue::DROP, Some(at), 1.0);
+                }
                 hap::THROW if h.a != self.you => {
                     self.cue(crate::sound::cue::THROW, Some(at), 1.0);
                 }
                 hap::BANG => {
                     let kind = match h.b {
-                        nade::HE | nade::SHELL => crate::sound::cue::BOOM,
+                        nade::HE | nade::SHELL | nade::C4 => crate::sound::cue::BOOM,
                         nade::FLASH | nade::BOLT => crate::sound::cue::POP,
                         nade::FIRE | nade::FIREBALL => crate::sound::cue::IGNITE,
                         _ => crate::sound::cue::HISS,
@@ -1928,7 +1937,8 @@ impl Client {
                     self.cue(kind, Some(at), 1.0);
                     // A launcher's round bursts as a grenade does, and a
                     // fireball too, smaller (Arena 23).
-                    let bursts = h.b == nade::HE || h.b == nade::SHELL || h.b == nade::FIREBALL;
+                    // (And explosive, Arena 27.)
+                    let bursts = matches!(h.b, nade::HE | nade::SHELL | nade::FIREBALL | nade::C4);
                     self.blasts.push(Blast {
                         at,
                         kind: if bursts { nade::HE } else { h.b },
@@ -2124,6 +2134,35 @@ impl Client {
             let at = self.nade_drawn(k, room);
             let gain = (fast as f32 / arena_rules::weapons::BIKE_SPEED as f32).clamp(0.3, 1.0);
             self.cue(crate::sound::cue::RIDE, Some(at), gain);
+        }
+    }
+
+    /// Explosive set beeps: once a second, and five times a second in its
+    /// last (Arena 27). The beeps are the room's moments, so each is heard
+    /// once whatever the frames.
+    fn hear_c4(&mut self, room: i64) {
+        let w = &self.world;
+        let set: Vec<(usize, u16, i64)> = (0..w.n_nades.min(nade::NADES))
+            .filter(|&k| w.nades[k].kind == nade::C4)
+            .map(|k| (k, w.nades[k].id, w.nades[k].fuse))
+            .collect();
+        self.c4_heard
+            .retain(|&(id, _)| set.iter().any(|&(_, n, _)| n == id));
+        for (k, id, fuse) in set {
+            let left = fuse - room;
+            if left <= 0 {
+                continue;
+            }
+            let every = if left > 1_000 { 1_000 } else { 200 };
+            let beep = fuse - (left + every - 1) / every * every;
+            let last = self.c4_heard.iter().find(|h| h.0 == id).map(|h| h.1);
+            if last.is_some_and(|t| t >= beep) {
+                continue;
+            }
+            self.c4_heard.retain(|h| h.0 != id);
+            self.c4_heard.push((id, room));
+            let at = self.nade_drawn(k, room);
+            self.cue(crate::sound::cue::TICK, Some(at), 1.0);
         }
     }
 
@@ -2514,6 +2553,7 @@ impl Client {
             let room = self.room_now(now);
             self.fly(room);
             self.hear_rolling(now, room);
+            self.hear_c4(room);
         }
         self.tracers.retain(|t| now - t.since < TRACER_MS);
         self.marks
@@ -3108,6 +3148,31 @@ impl Client {
             self.pulled = false;
             return false;
         }
+        if self.hand == weapons::C4_HAND {
+            // Explosive is set at once, where the player faces (Arena
+            // 27), and the weapon is in hand again.
+            if !(self.pulled && room >= self.ready) {
+                return false;
+            }
+            self.pulled = false;
+            let (yaw, pitch) = self.aim();
+            self.push(|seq| Input::Shot {
+                seq,
+                t: room,
+                yaw,
+                pitch,
+                force: 0,
+            });
+            self.cue(crate::sound::cue::DROP, None, 1.0);
+            self.hand = match self.me() {
+                Some(f) if f.primary != weapons::NONE => 0,
+                Some(f) if f.secondary != weapons::NONE => 1,
+                _ => 2,
+            };
+            self.ready = room + i64::from(weapons::get(self.weapon()).draw);
+            self.moving_again(now);
+            return true;
+        }
         if self.nade_in_hand() == Some(nade::MINE) {
             // A mine is laid at once, where the player faces (Arena 24);
             // the next is in hand a moment after, or after the last the
@@ -3457,6 +3522,7 @@ impl Client {
             s if (nade::SLOT..nade::SLOT + nade::KINDS as u8).contains(&s) => {
                 self.has_nade(s - nade::SLOT)
             }
+            weapons::C4_HAND => self.world.mine.c4 > 0,
             _ => false,
         };
         if !has || slot == self.hand || !f.alive() {

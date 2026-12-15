@@ -101,6 +101,10 @@ pub mod gear {
     /// taken, it is ridden (`super::BIKE`). Lying, its `mag` is which way
     /// it stands, 256 to the turn.
     pub const BIKE: u8 = 130;
+    /// Explosive to break with (Arena 27, `crate::nade::C4`): one is
+    /// carried at most.
+    pub const C4: u8 = 140;
+    pub const C4_PRICE: u16 = 1_500;
     pub const VEST_PRICE: u16 = 650;
     pub const VEST_HELMET_PRICE: u16 = 1000;
     /// A helmet alone, with a vest already on.
@@ -627,6 +631,12 @@ pub const BIKE_HAND: u8 = 9;
 pub const BIKE_PAINTS: u8 = 6;
 
 /// Whether `hand` is a bike's (`BIKE_HAND`).
+/// The hand that holds the explosive (Arena 27): between the grenades'
+/// and a bike's. It moves as the knife does.
+pub const C4_HAND: u8 = 8;
+const _: () = assert!(nade::SLOT as usize + nade::KINDS == C4_HAND as usize);
+const _: () = assert!(C4_HAND < BIKE_HAND);
+
 pub const fn rides(hand: u8) -> bool {
     hand >= BIKE_HAND && hand < BIKE_HAND + BIKE_PAINTS
 }

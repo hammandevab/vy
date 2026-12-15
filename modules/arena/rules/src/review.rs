@@ -1882,12 +1882,11 @@ fn review_0055_a_knife_is_bought_only_by_one_who_may_buy() {
     // (Arena 18: the launcher is weapon 11, and 12 is nothing.)
     let past_nades = weapons::gear::LAST_NADE + 1;
     let past_weapons = weapons::WEAPONS.len() as u8;
-    for item in (weapons::gear::LAST_BLADE + 1..=255).chain([
-        weapons::gear::BLADE,
-        0,
-        past_weapons,
-        past_nades,
-    ]) {
+    // (Arena 27: explosive is 140, and is bought.)
+    for item in (weapons::gear::LAST_BLADE + 1..=255)
+        .filter(|&i| i != weapons::gear::C4)
+        .chain([weapons::gear::BLADE, 0, past_weapons, past_nades])
+    {
         assert_eq!(s.price(a, item), None, "{item}");
         review_0055_ask(&mut s, a, |seq| Input::Buy { seq, item });
     }

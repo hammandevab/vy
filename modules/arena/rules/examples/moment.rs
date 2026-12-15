@@ -66,6 +66,8 @@
 //! `flagat:<x>,<y>` it lies there, fallen two seconds before; and with
 //! `back` the player was put out a second before the moment, and comes
 //! back two seconds after it.
+//! With `c4` the player holds explosive, and with `c4at:<x>,<y>` explosive
+//! set by the player lies there, two seconds from going off (Arena 27).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -657,6 +659,30 @@ fn main() {
             },
         );
         room.advance(now + 200);
+    }
+    // Explosive (Arena 27).
+    if has("c4") {
+        room.fig[slot].c4 = 1;
+        room.fig[slot].hand = weapons::C4_HAND;
+    }
+    if let Some(place) = args.iter().skip(2).find_map(|a| a.strip_prefix("c4at:")) {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y] = n[..] {
+            let b = room.fig[slot].body(now);
+            let on = room.ground().stand((x * 6_400, y * 6_400), b.z);
+            if let Some(k) = room.nades.iter().position(|n| n.kind == nade::FREE) {
+                room.nades[k] = nade::Nade {
+                    kind: nade::C4,
+                    by: slot as u8,
+                    team: room.fig[slot].team,
+                    id: 242,
+                    p: (on.p.0, on.p.1, on.z),
+                    v: (0, 0, 0),
+                    step_at: i64::MAX,
+                    fuse: now + 2_000,
+                };
+            }
+        }
     }
     // The game of the flag (Arena 26).
     if has("carry") {
