@@ -240,8 +240,12 @@ const PALETTE: Palette = Palette {
     rule: LINE,
 };
 
+/// How high each game's row is in the tab to play: four of them in the
+/// room three had (Arena 26), so that the list of rooms keeps its rows.
+const GAME_ROW: f32 = 21.0;
+
 /// The game's names, in the order of [`GAMES`].
-pub const GAME_NAMES: [&str; 3] = ["Utslagning", "Zoner", "Sist kvar"];
+pub const GAME_NAMES: [&str; 4] = ["Utslagning", "Zoner", "Sist kvar", "Flaggan"];
 
 /// What is typed as a room's code: its letters and digits, in capitals,
 /// eight at most. (The server takes no other code.)
@@ -255,9 +259,10 @@ pub fn room_code(typed: &str) -> String {
 }
 
 /// The games to choose from, in order.
-pub const GAMES: [u8; 3] = [mode::OUT, mode::ZONES, mode::LAST];
+pub const GAMES: [u8; 4] = [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG];
 
-/// The game of choice `game` (0 out, 1 zones, 2 the last one standing).
+/// The game of choice `game` (0 out, 1 zones, 2 the last one standing, 3
+/// the flag).
 fn game_of(game: usize) -> u8 {
     GAMES[game.min(GAMES.len() - 1)]
 }
@@ -265,6 +270,13 @@ fn game_of(game: usize) -> u8 {
 /// The choice of game `mode`.
 pub fn choice_of(game: u8) -> usize {
     GAMES.iter().position(|&g| g == game).unwrap_or(0)
+}
+
+/// Whether one who is out may take over a bot in `game`: not where
+/// everyone is on their own, nor in the game of the flag, where one who
+/// is out comes back.
+fn takes_over(game: u8) -> bool {
+    game != mode::LAST && game != mode::FLAG
 }
 
 /// The maps of choice `game`, in order.
@@ -337,11 +349,14 @@ impl Menu {
             key_on: text_style(Font::Sans, 12.0, 800, PALETTE.on_accent)?,
             name: TextBox::new(-1).with_max_len(12).with_text(name),
             code: TextBox::new(-2).with_max_len(8),
-            mode: RadioGroup::new(-10, GAMES.len(), 0),
+            // (From -90: the games are four, and -13 is the button that
+            // starts the match afresh, shown with them.)
+            mode: RadioGroup::new(-90, GAMES.len(), 0),
             maps: [
                 RadioGroup::new(-20, 1 + maps_of(0).len(), 0),
                 RadioGroup::new(-60, 1 + maps_of(1).len(), 0),
                 RadioGroup::new(-70, 1 + maps_of(2).len(), 0),
+                RadioGroup::new(-75, 1 + maps_of(3).len(), 0),
             ],
             bots: RadioGroup::new(-30, 4, 2),
             takeover: Checkbox::new(-43, true),
@@ -742,13 +757,13 @@ impl Menu {
         match self.up(shown) {
             // Narrow, the game's description gives way.
             Tab::Play if w < 440.0 => {
-                p.mode = Rect::new(x, top + 22.0, w, GAMES.len() as f32 * radio);
+                p.mode = Rect::new(x, top + 22.0, w, GAMES.len() as f32 * GAME_ROW);
                 p.play = Rect::new(x, top + 118.0, w.min(200.0), 44.0);
                 p.list = Rect::new(x, top + 236.0, w, (foot - 52.0 - top - 236.0).max(80.0));
                 p.join = Rect::new(x, foot - 40.0, w.min(160.0), 40.0);
             }
             Tab::Play => {
-                p.mode = Rect::new(x, top + 22.0, 180.0, GAMES.len() as f32 * radio);
+                p.mode = Rect::new(x, top + 22.0, 180.0, GAMES.len() as f32 * GAME_ROW);
                 p.about = Rect::new(x + 200.0, top + 22.0, w - 200.0, 90.0);
                 p.play = Rect::new(x, top + 124.0, 200.0, 44.0);
                 p.list = Rect::new(x, top + 246.0, w, (foot - 52.0 - top - 246.0).max(80.0));
@@ -895,7 +910,7 @@ impl Menu {
                     self.mode.event(ui, p.mode, t);
                     self.maps[game].event(ui, p.map, t);
                     self.bots.event(ui, p.bots, t);
-                    if game_of(game) != mode::LAST {
+                    if takes_over(game_of(game)) {
                         self.takeover.event(ui, p.takeover, t);
                     }
                 }
@@ -1139,8 +1154,9 @@ impl Menu {
         self.mode.draw(f, p.mode, t, &GAME_NAMES)?;
         let about = match game {
             1 => "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Egna, större banor.",
+            3 => "En mot en på en liten bana. Flaggan står i mitten: ta den och bär hem den till din start. Den som dör kommer tillbaka vid sin start efter tre sekunder. Först till fyra rundor av sju vinner.",
             2 => "Var och en för sig på en stor bana. Du vaknar med en kniv, hittar vapen där de ligger och går in i husen. En ring drar ihop sig; den sista som står vinner.",
-            _ => "Två lag om fem. Laget som slår ut det andra vinner rundan, och först till fem rundor vinner matchen. Mellan rundorna köper du vapen.",
+            _ => "Två lag om fem. Laget som slår ut det andra vinner rundan, och först till tio rundor vinner matchen. Mellan rundorna köper du vapen.",
         };
         if p.about.w > 0.0 {
             f.text(p.about.x, p.about.y + 4.0, p.about.w, self.dim, about)?;
@@ -1248,7 +1264,7 @@ impl Menu {
             self.maps[game].draw(f, p.map, t, &maps)?;
             label(f, p.bots, "Bottar")?;
             self.bots.draw(f, p.bots, t, &bots)?;
-            if game_of(game) != mode::LAST {
+            if takes_over(game_of(game)) {
                 self.takeover.draw(f, p.takeover, t, take)?;
             }
         }
@@ -1292,7 +1308,7 @@ impl Menu {
                     ),
                     (
                         "Ta över bottar",
-                        String::from(if plays.takeover && plays.mode != mode::LAST {
+                        String::from(if plays.takeover && takes_over(plays.mode) {
                             "ja"
                         } else {
                             "nej"

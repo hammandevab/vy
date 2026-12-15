@@ -24,7 +24,7 @@ use vy_sdk::{App, Event, Frame, VyError, Window};
 /// The game a map is played in.
 fn game_of(map: u8) -> u8 {
     let m = &MAPS[usize::from(map)];
-    [mode::OUT, mode::ZONES, mode::LAST]
+    [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG]
         .into_iter()
         .find(|&g| m.plays(g))
         .unwrap()

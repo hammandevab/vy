@@ -563,6 +563,16 @@ pub fn think(s: &mut State, i: usize) {
         } else {
             ((walk_yaw >> 8) as u8, moving)
         };
+        // In the game of the flag it stands to fight only one near and in
+        // its reach, and nobody while it carries the flag: else it goes on
+        // for the flag or home, aiming and firing as it goes (Arena 26).
+        let carries = s.flag.by == i as u8;
+        let near = dist2(p, q) <= i64::from(FLAG_FIGHT).pow(2);
+        let (dir8, moving) = if s.flag_game() && (carries || !in_reach || !near) {
+            flag_walk(s, i, p).unwrap_or((dir8, moving))
+        } else {
+            (dir8, moving)
+        };
         if s.below(5) == 0 {
             s.fig[i].mind.side = -side;
         }
@@ -688,6 +698,10 @@ pub fn think(s: &mut State, i: usize) {
     // In the zone game it has a place to be, and does not leave its zone
     // to look for someone.
     let post = zones.then(|| zone_post(s, i, p, body.z));
+    // In the game of the flag it goes for the flag, home with it, or
+    // after the one who has it (Arena 26).
+    let flag = s.flag_game().then(|| s.flag_goal(i));
+    let carries = flag.is_some_and(|(_, c)| c);
     let chases = match post {
         Some((_, true)) => false,
         Some(_) => now - f.mind.lead_t < 2_000,
@@ -698,6 +712,9 @@ pub fn think(s: &mut State, i: usize) {
     // is there.
     let target = if blind {
         p
+    } else if let Some((goal, _)) = flag {
+        // (Not after one lost from sight: the flag is what it is about.)
+        goal
     } else if chases && f.mind.lead_t > 0 {
         f.mind.lead
     } else if let Some((post, _)) = post {
@@ -734,7 +751,13 @@ pub fn think(s: &mut State, i: usize) {
         }
     }
     let mut by_way = false;
-    let toward = if dist2(p, target) < i64::from(2 * M).pow(2) {
+    // (To the flag it goes all the way: it is taken within a metre.)
+    let there = if flag.is_some() && !carries {
+        M / 3
+    } else {
+        2 * M
+    };
+    let toward = if dist2(p, target) < i64::from(there).pow(2) {
         None
     } else if dist2(map.spot(best.1), target) < dist2(p, target) {
         by_way = true;
@@ -820,6 +843,32 @@ pub fn think(s: &mut State, i: usize) {
     }
     s.fig[i].mind.think_at = now + (180 + i64::from(s.below(100))).min(arrive);
     slide_past(s, i);
+}
+
+/// How near a foe a bot stands to fight it in the game of the flag.
+const FLAG_FIGHT: i32 = 12 * M;
+
+/// Which way bot `i` at `p` walks in the game of the flag, as it fights:
+/// to the flag, after the one who carries it, or home with it, by the
+/// ways where a spot is nearer there than it is; `None` there.
+fn flag_walk(s: &mut State, i: usize, p: P) -> Option<(u8, bool)> {
+    let (goal, carries) = s.flag_goal(i);
+    let there = if carries { 2 * M } else { M / 3 };
+    if dist2(p, goal) < i64::from(there).pow(2) {
+        return None;
+    }
+    let map = s.the_map();
+    let k = (0..s.nav.spots()).min_by_key(|&k| dist2(map.spot(k), goal))?;
+    let q = if dist2(map.spot(k), goal) < dist2(p, goal) {
+        s.nav.toward(p, k, 3)?
+    } else {
+        goal
+    };
+    let yaw = trig::yaw_of(
+        i64::from(q.0) - i64::from(p.0),
+        i64::from(q.1) - i64::from(p.1),
+    );
+    Some(((yaw >> 8) as u8, true))
 }
 
 /// Where everyone is on their own, the bot at `i` sees nobody: it goes

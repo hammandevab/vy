@@ -1,7 +1,7 @@
 {
   "nodes": [
     {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
-    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till fem rundor vinner matchen."},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till tio rundor vinner matchen."},
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 24, "y": 22, "w": 222, "h": 46, "text": "Arena"},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 24, "y": 118, "w": 0, "h": 0, "text": "Ditt namn"},
     {"id": -1, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 24, "y": 118, "w": 222, "h": 34, "text": "Mes 80"},
@@ -12,9 +12,10 @@
     {"id": -83, "parent_id": 5, "role": 20, "role_name": "tab", "x": 0, "y": 310, "w": 270, "h": 44, "text": "Tangenter"},
     {"id": 6, "parent_id": 1, "role": 21, "role_name": "tabpanel", "x": 315, "y": 70, "w": 920, "h": 660, "text": "Spela"},
     {"id": 7, "parent_id": 6, "role": 2, "role_name": "heading", "x": 339, "y": 92, "w": 872, "h": 28, "text": "Spela"},
-    {"id": -10, "parent_id": 6, "role": 7, "role_name": "radio", "x": 339, "y": 204, "w": 180, "h": 28, "text": "Utslagning (vald)"},
-    {"id": -11, "parent_id": 6, "role": 7, "role_name": "radio", "x": 339, "y": 232, "w": 180, "h": 28, "text": "Zoner"},
-    {"id": -12, "parent_id": 6, "role": 7, "role_name": "radio", "x": 339, "y": 260, "w": 180, "h": 28, "text": "Sist kvar"},
+    {"id": -90, "parent_id": 6, "role": 7, "role_name": "radio", "x": 339, "y": 204, "w": 180, "h": 21, "text": "Utslagning (vald)"},
+    {"id": -91, "parent_id": 6, "role": 7, "role_name": "radio", "x": 339, "y": 225, "w": 180, "h": 21, "text": "Zoner"},
+    {"id": -92, "parent_id": 6, "role": 7, "role_name": "radio", "x": 339, "y": 246, "w": 180, "h": 21, "text": "Sist kvar"},
+    {"id": -93, "parent_id": 6, "role": 7, "role_name": "radio", "x": 339, "y": 267, "w": 180, "h": 21, "text": "Flaggan"},
     {"id": -3, "parent_id": 6, "role": 4, "role_name": "button", "x": 339, "y": 306, "w": 200, "h": 44, "text": "Spela nu"},
     {"id": 8, "parent_id": 6, "role": 8, "role_name": "list", "x": 339, "y": 428, "w": 872, "h": 226, "text": ""},
     {"id": -14, "parent_id": 6, "role": 4, "role_name": "button", "x": 339, "y": 666, "w": 160, "h": 40, "text": "Gå med"}

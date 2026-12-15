@@ -1,7 +1,7 @@
 {
   "nodes": [
     {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
-    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till fem rundor vinner matchen."},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Arena: två lag om fem i ett rum på servern, sett genom spelarens egna ögon. Varje runda börjar med några sekunder att köpa vapen; det lag som slår ut det andra vinner rundan, och först till tio rundor vinner matchen."},
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 24, "y": 22, "w": 222, "h": 46, "text": "Arena"},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 24, "y": 118, "w": 0, "h": 0, "text": "Ditt namn"},
     {"id": -1, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 24, "y": 118, "w": 222, "h": 34, "text": "Mes 80"},
