@@ -1155,8 +1155,9 @@ fn what_is_new_reads_back_as_it_was_written() {
     // sprint, Arena 20; 18 with the slide asked for by two presses of the
     // duck, Arena 21; 19 with what breaks, Arena 22; 20 with the
     // factions, Arena 23; 21 with the mines, 22 with a bike rolling on by
-    // itself, Arena 24; 23 with the factions' own weapons, Arena 25.)
-    assert_eq!(wire::VERSION, 23);
+    // itself, Arena 24; 23 with the factions' own weapons, Arena 25; 24
+    // with the flag, Arena 26.)
+    assert_eq!(wire::VERSION, 24);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
@@ -1685,7 +1686,9 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
         // the attacker of the two stands in, if it is such a round.
         let mut relay: Option<usize> = None;
         let mut now = s.t;
-        while s.matches < 4 && now < 3_600_000 {
+        // (Three matches until Arena 26; two since, each twice as long:
+        // first to ten.)
+        while s.matches < 3 && now < 7_200_000 {
             now += dice.between(20, 700);
             // Now and then right up to a beat or to the round's end.
             if dice.below(6) == 0 && beat != i64::MAX {
@@ -1901,7 +1904,7 @@ fn review_0052_the_zone_game_goes_as_its_rule_says() {
                 }
             }
         }
-        assert!(s.matches >= 4, "seed {seed}: {} matches", s.matches);
+        assert!(s.matches >= 3, "seed {seed}: {} matches", s.matches);
     }
     println!(
         "by zone {by_zone}, by time {by_time}, by out {by_out}, over time {over_time}, both zones {both}, \

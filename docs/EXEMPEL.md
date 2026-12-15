@@ -712,14 +712,14 @@ Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av
 början av varje runda, som i den sortens spel. Tre spel finns. I **Utslagning** vinner det lag
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
-som slås ut har förlorat. Först till fem rundor vinner matchen. Varje spel har sin bana.
+som slås ut har förlorat. Först till tio rundor vinner matchen, bäst av nitton (fem före Arena 26). Varje spel har sin bana.
 Utslagning spelas på Kanalen (80 × 60 meter: en torrlagd kanal mellan lagen och staden två och en
 halv meter över dess botten, två broar och en gång på en slussport över den, en trappa och en
 slipramp ner i den från varje kaj, och en kulvert under staden till en gård och vidare ut i
 kanalen). Zoner spelas på Varvet (96 × 80 meter; zon A i en båthall med ett galleri längs ena
 väggen, zon B nere i en docka med kajer på tre sidor, en ramp upp och en tunnel ut, och mitt på ett
 fartyg på sina pallar: däcket fem meter upp nås av en trappa och en ramp, och under skrovet går man
-igenom). Sist kvar spelas på Staden (se nedan). Till och med Arena 18 hade spelen fler banor som
+igenom). Sist kvar spelas på Staden (se nedan), och Flaggan på Gården (se nedan). Till och med Arena 18 hade spelen fler banor som
 turades om: Hamnen, Kvarteret, Ruinen och Bangården i Utslagning, Lagret och Borgen i Zoner, Byn
 och Bruket i Sist kvar. De togs bort i Arena 19, för ägaren ville bara ha kvar banorna med höjd,
 trappor och ramper; nya banor av det slaget kommer i deras ställe. En ramp går man på som i en trappa, men sidan ritar den som en slät lutning och figurerna
@@ -860,6 +860,20 @@ har plats för trettio minor; en till tar platsen av läggarens äldsta. En mina
 gått är ingens. Minorna försvinner när nästa runda börjar. I Sist kvar ligger minor där vapnen
 ligger, två åt gången, och den som har färre än tre tar dem; bottarna lägger inga. Fallet `minor`
 visar en mina i handen och två armerade på kajen (trådens version 21).
+
+**Flaggan** (Arena 26). En mot en på en liten bana, Gården (52 × 34 meter, på gräs i sommarljus):
+flaggan står på sin stång mitt på en låg stenyta, och den som når den bär den. Den som bär hem
+flaggan till sin egen start, där den köper, vinner rundan, och först till fyra rundor av sju vinner
+matchen; går tiden ut (tre minuter) vinner ingen. Den som slås ut tappar flaggan där den föll och
+kommer tillbaka vid sin start tre sekunder senare, hel och med de vapen den köpt; inget faller av
+den. En flagga som ligger går tillbaka till mitten efter femton sekunder. Varje start ligger bakom
+tre höga tegelskärmar, förskjutna så att ingen start ser den andra, med en väg mellan dem; längs
+norr en balkong med en trappa upp och en container, längs söder lådor och en låg mur, och kring
+mitten två pelare, en låg mur och rabatter. Ett rum tar en människa i varje lag och fyller med en
+bot; botten springer efter flaggan, hem med den, eller efter den som bär den, och skjuter medan den
+springer. Raden i mitten säger vem som har flaggan och när spelaren kommer tillbaka, och den lilla
+kartan visar flaggan. Fallen `flaggan`, `flaggbar`, `flaggtagen` och `flaggtillbaka` visar den
+(trådens version 24; `docs/notes/arena-26.md`).
 
 **Det som går sönder, och barrikaderna** (Arena 22). Kanalen och Varvet har dörrar av bräder
 (DOOR), tunna väggar av gips på reglar (PANEL) och platser för barrikader (BARRICADE): tre nya sorter
@@ -1228,16 +1242,16 @@ den snabbaste), hur många svar som kommer i sekunden och hur många bilder sida
 
 **Konformansfallen** har ingen server. Sju visar startmenyn (över banan, i ett mindre fönster innan
 banan är byggd, listan över rummen, flikarna Eget rum, Inställningar och Tangenter, och musiken som
-avkodas), ett vad sidan säger när den inte når sin server, och fyrtiofem visar ögonblick ur
+avkodas), ett vad sidan säger när den inte når sin server, och sjuttioen visar ögonblick ur
 matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200 map:0)` skriver ut ett,
 och `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
 Fallen går in med Enter i startmenyn, och musen låses vid det trycket (headless ges låset direkt,
-SPEC-E.2.8). Trettio är på Kanalen: butiken med sidans egen pekare, laget mitt i språnget ut från
+SPEC-E.2.8). Fyrtiosex är på Kanalen (bland dem butikerna, fraktionerna, minorna och vapnen): butiken med sidans egen pekare, laget mitt i språnget ut från
 gården, ställningen med Tab under låset (SPEC-E.2.6), norra bron, vapnen och knivarna i handen,
 blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm,
 pausmenyn, och spelaren som spurtar med vapnet lågt och andningen under hälsan och som glider
-(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fjorton
+(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fyra visar Flaggan på Gården (se ovan). Femton
 visar Sist kvar på Staden: huvudgatan, torget på höjden, en gränd mellan två rader, tre andra tätt
 runt spelaren, spelaren som duckar och hoppar in genom ett fönster, tornets utsiktsplats (i
 1366 × 768, och i 1280 × 800 utan och med tre andra intill, den dyraste av alla fall, 92 %),

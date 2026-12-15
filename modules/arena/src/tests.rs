@@ -5342,17 +5342,26 @@ fn alone_in_town(w: f32, h: f32) -> Table {
     t
 }
 
-/// The menu has three games, the last one standing third, with Staden
+/// The menu has four games, the last one standing third, with Staden
 /// its map: no map of the other games is played alone. (Byn, Bruket and
-/// Staden until Arena 19.)
+/// Staden until Arena 19.) The flag fourth, on Gården only (Arena 26).
 #[test]
 fn the_menu_offers_the_last_one_standing_on_staden() {
-    assert_eq!(crate::menu::GAMES, [mode::OUT, mode::ZONES, mode::LAST]);
+    assert_eq!(
+        crate::menu::GAMES,
+        [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG]
+    );
     assert_eq!(crate::menu::choice_of(mode::LAST), 2);
     assert_eq!(crate::menu::maps_of(2), [staden()]);
-    for small in [0, 1] {
+    for small in [0, 1, 3] {
         assert!(!crate::menu::maps_of(small).contains(&staden()));
     }
+    let garden = arena_rules::maps::MAPS
+        .iter()
+        .position(|m| m.name == "Gården")
+        .unwrap() as u8;
+    assert_eq!(crate::menu::choice_of(mode::FLAG), 3);
+    assert_eq!(crate::menu::maps_of(3), [garden]);
 }
 
 /// In the game the page shows how many stand and the ring's time, the
@@ -8422,16 +8431,22 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     let heard = review_0066_play(&mut t, 1, |_| {});
     assert!(t.refused.is_empty(), "{:?}", t.refused);
     // What was asked for: a round lost or won and the pause after it,
-    // eight times; the ninth round, the match, the pause.
+    // up to the last round (the ninth before Arena 26, the nineteenth
+    // since), the match, the pause.
     let asked: Vec<Tune> = heard.asked.iter().map(|a| a.2).collect();
+    let last = 2 * u32::from(arena_rules::WIN) - 1;
     let mut due = Vec::new();
-    for round in 1..=9 {
+    for round in 1..=last {
         due.push(if round % 2 == 1 {
             Tune::Won
         } else {
             Tune::Lost
         });
-        due.push(if round < 9 { Tune::Buy } else { Tune::MatchWon });
+        due.push(if round < last {
+            Tune::Buy
+        } else {
+            Tune::MatchWon
+        });
     }
     due.push(Tune::Buy);
     assert_eq!(asked, due);
@@ -8459,7 +8474,12 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
         }
     }
     assert_eq!(plays.next(), None);
-    assert_eq!(heard.music.len(), 20);
+    // Each round's tune and pause, and the match's second part (20 when
+    // a match was nine rounds).
+    assert_eq!(
+        heard.music.len(),
+        2 * (2 * usize::from(arena_rules::WIN) - 1) + 2
+    );
     assert_eq!(heard.signals, []);
     // Nothing was silenced to make room for the next (each tune's music
     // is over when the next is due), so nothing had to be made again
@@ -8515,10 +8535,11 @@ fn review_0066_with_the_music_off_or_not_made_a_round_ends_with_the_game_s_own_s
         let heard = review_0066_play(&mut t, 1, warn);
         assert_eq!(t.page.music.made(Tune::Won), off);
         assert_eq!(heard.music, [], "music off: {off}");
-        // Nine rounds: nine signals, won and lost in turn, each in the
-        // frame after the game asked for the round's tune.
+        // A match of rounds won and lost in turn (nine before Arena 26,
+        // nineteen since): as many signals, each in the frame after the
+        // game asked for the round's tune.
         let kinds: Vec<usize> = heard.signals.iter().map(|s| s.1).collect();
-        let due: Vec<usize> = (1..=9)
+        let due: Vec<usize> = (1..=2 * u32::from(arena_rules::WIN) - 1)
             .map(|r| if r % 2 == 1 { cue::WON } else { cue::LOST })
             .collect();
         assert_eq!(kinds, due, "music off: {off}");
