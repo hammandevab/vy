@@ -58,6 +58,11 @@ pub mod image {
     /// 0106, fynd 7: they were the container's and the crate's).
     pub const CLADDING: u16 = 24;
     pub const GOODS: u16 = 25;
+    /// The jungle's (Arena 29): its thick of leaves, its floor of earth
+    /// and fallen leaves, and a stream's water.
+    pub const JUNGLE: u16 = 26;
+    pub const FOREST: u16 = 27;
+    pub const WATER: u16 = 28;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -140,6 +145,10 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
             [1.4, 1.05, 0.2],
             0.5,
         ),
+        // The jungle's (Arena 29): its leaves, a little glossy with the
+        // damp, and water that shines.
+        look::JUNGLE => (image::JUNGLE, Lay::World { tile: 4.0 }, [1.0; 3], 0.12),
+        look::WATER => (image::WATER, Lay::World { tile: 3.0 }, [1.0; 3], 0.85),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }
@@ -292,6 +301,9 @@ fn look_of(theme: u8) -> Look {
         4 => (1.0, 0.15),
         // Inside the hall: brought up, and the dust in the light shines.
         8 => (1.6, 0.55),
+        // The jungle: a little brought up under its leaves, the damp air
+        // shining towards the sun.
+        9 => (1.15, 0.45),
         _ => (0.95, 0.3),
     };
     Look {
@@ -309,6 +321,8 @@ fn shade_of(theme: u8) -> Shade {
     let shafts = match theme {
         3 | 5 | 7 => 0.7,
         8 => 1.0,
+        // Light through the leaves over the trails.
+        9 => 0.8,
         4 => 0.0,
         _ => 0.4,
     };
@@ -342,7 +356,7 @@ fn grade_of(theme: u8) -> Grade {
 
 /// The images with a height in their alpha, and how deep it is in metres
 /// (SPEC-I.3.6): mortar, joints, a stone's round, planks and corrugation.
-pub(crate) const RELIEFS: [(u16, f32); 18] = [
+pub(crate) const RELIEFS: [(u16, f32); 20] = [
     (image::ASPHALT, 0.012),
     (image::CONCRETE, 0.02),
     (image::GRASS, 0.006),
@@ -361,6 +375,8 @@ pub(crate) const RELIEFS: [(u16, f32); 18] = [
     (image::ROCK, 0.1),
     (image::GRATING, 0.03),
     (image::CLADDING, 0.03),
+    (image::JUNGLE, 0.08),
+    (image::FOREST, 0.02),
 ];
 
 fn weather(theme: u8) -> Weather {
@@ -486,6 +502,22 @@ fn weather(theme: u8) -> Weather {
             fog_full: 130.0,
             fog_most: 0.55,
             sky_tint: [1.0, 1.04, 1.1],
+        },
+        // The jungle (Arena 29): the sun high over its leaves in a hazy
+        // sky, the light warm and the shadows green with what it bounces
+        // off; the damp air thick not far off.
+        9 => Weather {
+            floor: image::FOREST,
+            floor_tint: [0.92, 0.94, 0.88],
+            sun_dir: [0.3, 0.86, 0.41],
+            sun: [1.22, 1.12, 0.9],
+            sky: [0.56, 0.64, 0.6],
+            ground: [0.24, 0.32, 0.2],
+            fog: [0.64, 0.72, 0.62],
+            fog_start: 14.0,
+            fog_full: 150.0,
+            fog_most: 0.72,
+            sky_tint: [1.14, 1.24, 1.16],
         },
         // The ruins: the sun high and hard.
         _ => Weather {
@@ -1362,12 +1394,17 @@ impl Three {
             Job::Horizon(k, p) => {
                 let map = &MAPS[k];
                 // The village and the works have hills and firs about
-                // them; nothing is seen out of the factory's hall.
+                // them, the jungle its tall trees; nothing is seen out of
+                // the factory's hall.
                 if map.theme == 8 {
                     Model::new()
                 } else {
                     models::horizon(
-                        if map.theme >= 6 { 3 } else { map.theme % 3 },
+                        match map.theme {
+                            9 => 4,
+                            6.. => 3,
+                            t => t % 3,
+                        },
                         models::metres(map.hx),
                         models::metres(map.hy),
                         p,
@@ -4519,7 +4556,8 @@ fn struck(on: u8) -> (V3, V3, bool) {
         | look::ROOF
         | look::WELDED..=look::LAMP => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),
         look::SANDSTONE => ([1.15, 1.0, 0.78], [0.74, 0.64, 0.48], false),
-        look::LEAVES | look::HAY => ([0.85, 0.8, 0.5], [0.5, 0.52, 0.32], false),
+        look::LEAVES | look::HAY | look::JUNGLE => ([0.85, 0.8, 0.5], [0.5, 0.52, 0.32], false),
+        look::WATER => ([0.8, 0.9, 0.9], [0.7, 0.8, 0.82], false),
         crate::client::GROUND => ([0.85, 0.82, 0.78], [0.36, 0.34, 0.31], false),
         _ => ([1.0, 0.98, 0.94], [0.56, 0.54, 0.51], false),
     }

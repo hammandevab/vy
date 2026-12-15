@@ -713,13 +713,13 @@ början av varje runda, som i den sortens spel. Fyra spel finns. I **Utslagning*
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
 som slås ut har förlorat. Först till tio rundor vinner matchen, bäst av nitton (fem före Arena 26). Varje spel har sin bana,
-Utslagning två som turas om match för match. Utslagning spelas på Kanalen (80 × 60 meter: en torrlagd kanal mellan lagen och staden två och en
+Utslagning och Zoner två var som turas om match för match. Utslagning spelas på Kanalen (80 × 60 meter: en torrlagd kanal mellan lagen och staden två och en
 halv meter över dess botten, två broar och en gång på en slussport över den, en trappa och en
 slipramp ner i den från varje kaj, och en kulvert under staden till en gård och vidare ut i
 kanalen) och på **Fabriken** (Arena 28, se nedan). Zoner spelas på Varvet (96 × 80 meter; zon A i en båthall med ett galleri längs ena
 väggen, zon B nere i en docka med kajer på tre sidor, en ramp upp och en tunnel ut, och mitt på ett
 fartyg på sina pallar: däcket fem meter upp nås av en trappa och en ramp, och under skrovet går man
-igenom). Sist kvar spelas på Staden (se nedan), och Flaggan på Gården (se nedan). Till och med Arena 18 hade spelen fler banor som
+igenom) och på **Djungeln** (Arena 29, se nedan). Sist kvar spelas på Staden (se nedan), och Flaggan på Gården (se nedan). Till och med Arena 18 hade spelen fler banor som
 turades om: Hamnen, Kvarteret, Ruinen och Bangården i Utslagning, Lagret och Borgen i Zoner, Byn
 och Bruket i Sist kvar. De togs bort i Arena 19, för ägaren ville bara ha kvar banorna med höjd,
 trappor och ramper; nya banor av det slaget kommer i deras ställe. En ramp går man på som i en trappa, men sidan ritar den som en slät lutning och figurerna
@@ -920,6 +920,19 @@ meter, så att bottarnas rutnät följer väggarna; planlösningen skrivs i `too
 också ritar den uppifrån. Banan har egna material: korrugerad plåt, gallerdurk, gult och svart,
 räcken som stolpar och ledstänger, och hyllor med gods (trådens version 26;
 `docs/notes/arena-28.md`).
+
+**Djungeln** (Arena 29). En bana för Zoner, 96 × 80 meter. Djungeln står tät och sex meter hög
+överallt utom där stigar och gläntor är huggna genom den, med trädkronor över stigarnas kanter. Från
+varje läger går stigar norrut till en by på pålar vid en lagun, söderut till ett tempel, en pyramid i
+tre avsatser, och österut till en ficka med en klippa framför mitten. Mitten är en glänta med en
+klippa i hjärtat och murar av en ruin. Norr om den rinner en bäck med en spång, och söder om den
+slingrar sig en ravin. Varje stig svänger innan den öppnar sig mot nästa plats, så den längsta fria
+siktlinjen är 31 meter, och ingen linje på 20 meter eller mer når in i ett läger. Zonerna ligger på
+försvararnas halva: A på gården framför templet, B i byn. Försvararna når båda på en tredjedel av
+anfallarnas väg, och för anfallarna är de lika långt bort. Hyddornas golv, gångarna mellan dem och
+templets avsatser går att stå på. Banan har eget ljus (sol högt i en fuktig dis) och egna bilder:
+djungelns blad, marken av jord och fallna löv, och bäckens vatten. Planlösningen skrivs i
+`tools/djungeln.py` (trådens version 27; `docs/notes/arena-29.md`).
 
 En barrikad byggs med E nedhållen vid en plats för en, stilla: inom en och en halv meter, på sin
 egen halva, inte där man själv står i vägen för den, och från köptiden till 20 sekunder in i
@@ -1273,7 +1286,7 @@ den snabbaste), hur många svar som kommer i sekunden och hur många bilder sida
 
 **Konformansfallen** har ingen server. Sju visar startmenyn (över banan, i ett mindre fönster innan
 banan är byggd, listan över rummen, flikarna Eget rum, Inställningar och Tangenter, och musiken som
-avkodas), ett vad sidan säger när den inte når sin server, och sjuttiosex visar ögonblick ur
+avkodas), ett vad sidan säger när den inte når sin server, och sjuttionio visar ögonblick ur
 matcher med serverns svar inspelade ur reglerna själva:
 `(cd modules/arena && cargo run -p arena-rules --example moment -- 3 7200 map:0)` skriver ut ett,
 och `python3 tools/arena_cases.py` skriver om alla fallen när trådformatet eller banorna ändras.
@@ -1282,7 +1295,7 @@ SPEC-E.2.8). Fyrtioåtta är på Kanalen (bland dem butikerna, fraktionerna, min
 gården, ställningen med Tab under låset (SPEC-E.2.6), norra bron, vapnen och knivarna i handen,
 blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm,
 pausmenyn, och spelaren som spurtar med vapnet lågt och andningen under hälsan och som glider
-(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fyra visar Flaggan på Gården (se ovan). Tre visar Fabriken: Linjen med pressen, balkongen över mitten och en gång i lagret mellan hyllorna. Femton
+(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fyra visar Flaggan på Gården (se ovan). Tre visar Fabriken: Linjen med pressen, balkongen över mitten och en gång i lagret mellan hyllorna. Tre visar Djungeln: stigen från lägret, templet vid zon A och byn på pålar vid zon B. Femton
 visar Sist kvar på Staden: huvudgatan, torget på höjden, en gränd mellan två rader, tre andra tätt
 runt spelaren, spelaren som duckar och hoppar in genom ett fönster, tornets utsiktsplats (i
 1366 × 768, och i 1280 × 800 utan och med tre andra intill, den dyraste av alla fall, 92 %),

@@ -4,7 +4,7 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
@@ -265,6 +265,12 @@ cases = [
     case("arena-1280x800@1-fabrikenbalkong", "Fabriken (frö 3, 8 s, Arena 28): spelaren uppe på balkongen över mitten, blicken sydost över ugnen", 1280, 800, 169, 3, 8000, how=["map:4", "at:-100,105,24000,35"],
          events=IN),
     case("arena-1280x800@1-fabrikenlagret", "Fabriken (frö 3, 8 s, Arena 28): spelaren i lagret, blicken österut längs en gång mellan hyllorna", 1280, 800, 169, 3, 8000, how=["map:4", "at:-440,250,16384"],
+         events=IN),
+    case("arena-1280x800@1-djungeln", "zonspelet på Djungeln (frö 3, 8 s, Arena 29): spelaren vid lägrets mynning, blicken österut längs stigen genom den täta djungeln mot fickan med klippan; trädkronorna över stigens kanter", 1280, 800, 169, 3, 8000, how=["map:5", "zones", "at:-370,0,16384"],
+         events=IN),
+    case("arena-1280x800@1-djungelntemplet", "zonspelet på Djungeln (frö 3, 8 s, Arena 29): spelaren på gården framför försvararnas tempel, blicken norrut mellan de rasade murarna mot pyramiden i tre avsatser; zon A", 1280, 800, 169, 3, 8000, how=["map:5", "zones", "at:360,215,0"],
+         events=IN),
+    case("arena-1280x800@1-djungelnbyn", "zonspelet på Djungeln (frö 3, 8 s, Arena 29): spelaren i försvararnas by, blicken västerut under hyddorna på pålar med trappan upp och gångarna mellan dem; zon B", 1280, 800, 169, 3, 8000, how=["map:5", "zones", "at:440,-290,49152"],
          events=IN),
     case("arena-1280x800@1-paus", "pausmenyn (Kanalen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),

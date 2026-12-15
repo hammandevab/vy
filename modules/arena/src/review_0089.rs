@@ -211,7 +211,8 @@ fn stuff_of(l: u8) -> usize {
         look::CONTAINER_BLUE | look::CONTAINER_RED | look::CONTAINER_GREEN | look::METAL => {
             ground::METAL
         }
-        look::LEAVES | look::HAY => ground::GRASS,
+        // (And the jungle's thick and water, Arena 29.)
+        look::LEAVES | look::HAY | look::JUNGLE | look::WATER => ground::GRASS,
         _ => ground::HARD,
     }
 }
@@ -222,7 +223,8 @@ fn stuff_of(l: u8) -> usize {
 fn floor_of(theme: u8) -> usize {
     match theme {
         2 | 5 => ground::SAND,
-        6 | 7 => ground::GRASS,
+        // (And the jungle's floor, Arena 29.)
+        6 | 7 | 9 => ground::GRASS,
         _ => ground::HARD,
     }
 }
