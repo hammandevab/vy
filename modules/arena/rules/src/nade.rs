@@ -121,6 +121,15 @@ pub const BOLT_LIFE: i64 = 1_200;
 /// bolt that meets one takes all of [`BOLT_MOST`] (granskning 0102,
 /// fynd 1: it took 21 of 48 in the chest).
 pub const BOLT_NEAR: i64 = M as i64 / 2;
+/// Explosive (Arena 27, `crate::weapons::gear::C4`): set on the floor as
+/// a mine is, it goes off [`C4_FUSE`] after. It breaks everything that
+/// breaks within [`C4_BREAKS`], and harms as a grenade does, more: at
+/// most [`C4_MOST`] within [`C4_REACH`].
+pub const C4: u8 = 10;
+pub const C4_FUSE: i64 = 4_000;
+pub const C4_REACH: i32 = 5 * M;
+pub const C4_MOST: i64 = 250;
+pub const C4_BREAKS: i32 = 4 * M;
 /// A bike left at speed rolling on by itself (Arena 24, `crate::ride`):
 /// not a grenade, but it is looked at in a grenade's beats and goes to
 /// the page as one, its paint in `v.2`. It never goes off.
@@ -818,27 +827,7 @@ impl State {
         let Some(k) = self.mine_place(i) else {
             return;
         };
-        let b = self.fig[i].body(now);
-        let ground = self.ground();
-        let feet = ground.stand(b.p, b.z);
-        let d = trig::dir(yaw, 0);
-        let ahead = (
-            b.p.0 + d.0 * MINE_AHEAD / ONE,
-            b.p.1 + d.1 * MINE_AHEAD / ONE,
-        );
-        let waist = i64::from(b.z + M / 2);
-        let from: V = (i64::from(b.p.0), i64::from(b.p.1), waist);
-        let to: V = (i64::from(ahead.0), i64::from(ahead.1), waist);
-        let there = ground.stand(ahead, b.z);
-        let on = if (there.z - feet.z).abs() < MINE_HIGH / 2
-            && ground.fits(ahead, there.z, M / 3)
-            && shot::clear(&ground, from, to)
-        {
-            there
-        } else {
-            feet
-        };
-        let p = (on.p.0, on.p.1, on.z);
+        let p = self.lay_spot(i, yaw);
         let f = &self.fig[i];
         self.mines[k] = Landmine {
             p,
@@ -862,6 +851,65 @@ impl State {
             f.ready = now + i64::from(weapons::get(f.weapon()).draw);
             self.rewalk(i);
         }
+    }
+
+    /// Figure `i` sets the explosive in its hand on the floor, where a
+    /// mine would be laid (Arena 27), and takes its weapon again. It is
+    /// seen by everyone, as a grenade lying is, and goes off
+    /// [`C4_FUSE`] after; with no place for it, it is not set.
+    pub(crate) fn set_c4(&mut self, i: usize, yaw: u16) {
+        let now = self.t;
+        let Some(k) = self.nades.iter().position(|n| n.kind == FREE) else {
+            return;
+        };
+        let p = self.lay_spot(i, yaw);
+        self.nades[k] = Nade {
+            kind: C4,
+            by: i as u8,
+            team: self.fig[i].team,
+            id: self.nade_seq,
+            p,
+            v: (0, 0, 0),
+            step_at: NEVER,
+            fuse: now + C4_FUSE,
+        };
+        self.nade_seq = self.nade_seq.wrapping_add(1);
+        self.happened(hap::THROW, i as u8, C4, 0, p);
+        let f = &mut self.fig[i];
+        f.c4 = 0;
+        f.yaw = yaw;
+        f.burst = 0;
+        f.hand = f.armed_hand();
+        f.ready = now + i64::from(weapons::get(f.weapon()).draw);
+        self.rewalk(i);
+    }
+
+    /// Where figure `i` facing `yaw` sets something on the floor: half a
+    /// metre before its feet where there is room and nothing between,
+    /// else at its feet (a mine, Arena 24; explosive, Arena 27).
+    fn lay_spot(&self, i: usize, yaw: u16) -> (i32, i32, i32) {
+        let now = self.t;
+        let b = self.fig[i].body(now);
+        let ground = self.ground();
+        let feet = ground.stand(b.p, b.z);
+        let d = trig::dir(yaw, 0);
+        let ahead = (
+            b.p.0 + d.0 * MINE_AHEAD / ONE,
+            b.p.1 + d.1 * MINE_AHEAD / ONE,
+        );
+        let waist = i64::from(b.z + M / 2);
+        let from: V = (i64::from(b.p.0), i64::from(b.p.1), waist);
+        let to: V = (i64::from(ahead.0), i64::from(ahead.1), waist);
+        let there = ground.stand(ahead, b.z);
+        let on = if (there.z - feet.z).abs() < MINE_HIGH / 2
+            && ground.fits(ahead, there.z, M / 3)
+            && shot::clear(&ground, from, to)
+        {
+            there
+        } else {
+            feet
+        };
+        (on.p.0, on.p.1, on.z)
     }
 
     /// The place for a mine figure `i` lays: a free one; else that of its
@@ -979,9 +1027,10 @@ impl State {
             // seconds after a round it harms as a shot then puts out
             // (Arena 11: the owner wanted to fight on after a round is
             // won; granskning 0072, fynd 4).
-            HE | SHELL | FIREBALL | BOLT if !self.may_fight() => {}
-            HE | SHELL | FIREBALL | BOLT => {
+            HE | SHELL | FIREBALL | BOLT | C4 if !self.may_fight() => {}
+            HE | SHELL | FIREBALL | BOLT | C4 => {
                 let (reach, most, weapon) = match n.kind {
+                    C4 => (C4_REACH, C4_MOST, AS_WEAPON),
                     SHELL => (SHELL_REACH, SHELL_MOST, weapons::LAUNCHER),
                     FIREBALL => (FIREBALL_REACH, FIREBALL_MOST, AS_WEAPON),
                     BOLT => (BOLT_REACH, BOLT_MOST, weapons::STAFF),
@@ -1044,8 +1093,13 @@ impl State {
                         }
                     }
                 }
-                // What breaks about it is worn down (Arena 22).
-                self.burst_walls(o, reach);
+                // What breaks about it is worn down (Arena 22), and
+                // explosive breaks it (Arena 27).
+                if n.kind == C4 {
+                    self.blast_walls(o, C4_BREAKS);
+                } else {
+                    self.burst_walls(o, reach);
+                }
                 // A fireball leaves a fire where it burst (Arena 23).
                 if n.kind == FIREBALL {
                     self.kindle(n, FIREBALL_FIRE_MS);

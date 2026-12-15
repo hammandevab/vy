@@ -37,8 +37,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// of 21 would draw it as a grenade. 23 since weapons 12 to 15 are the
 /// factions' own, and grenade kind 9 a staff's bolt, Arena 25. 24 since
 /// a view says where the flag is and who carries it, and when its player
-/// comes back, Arena 26.)
-pub const VERSION: u8 = 24;
+/// comes back, Arena 26. 25 since a player's own part says whether it
+/// carries explosive, its hand may hold it (8), and what lies may be
+/// explosive set (kind 10), Arena 27.)
+pub const VERSION: u8 = 25;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -606,6 +608,8 @@ pub struct Mine {
     /// The grenades carried, and from when until when the player is
     /// blinded.
     pub nades: [u8; KINDS],
+    /// The explosive carried (Arena 27).
+    pub c4: u8,
     pub blind_t: i64,
     pub blind: i64,
     /// The barricade the player is building and since when, and the one it
@@ -631,6 +635,7 @@ impl Mine {
         settled: 0,
         may_buy: false,
         nades: [0; KINDS],
+        c4: 0,
         blind_t: 0,
         blind: 0,
         build: crate::NO_BUILD,
@@ -900,7 +905,8 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
                 | f.nades[2].min(1) << 2
                 | f.nades[3].min(1) << 3
                 | f.nades[usize::from(MINE)].min(3) << 4
-                | u8::from(f.nades[3] >= 2) << 6);
+                | u8::from(f.nades[3] >= 2) << 6
+                | f.c4.min(1) << 7);
             w.u32(time32(f.blind_t));
             w.u32(time32(f.blind));
             w.u8(f.build);
@@ -1133,6 +1139,8 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
     }
     world.woke = r.u8()?;
     world.ack = r.u16()?;
+    // (The explosive carried is the grenades' byte's last bit, Arena 27.)
+    let c4;
     world.mine = Mine {
         mag: [r.u8()?, r.u8()?],
         spare: [r.u8()?, r.u8()?],
@@ -1146,6 +1154,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         may_buy: r.u8()? != 0,
         nades: {
             let b = r.u8()?;
+            c4 = b >> 7;
             [
                 b & 1,
                 b >> 1 & 1,
@@ -1154,6 +1163,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
                 b >> 4 & 3,
             ]
         },
+        c4,
         blind_t: time64(r.u32()?),
         blind: time64(r.u32()?),
         build: r.u8()?,

@@ -335,11 +335,13 @@ fn barricades_are_built_on_one_s_own_half_at_the_start_of_a_round() {
 }
 
 /// Bots go where barricades may stand (none does when a round begins),
-/// and one built across a bot's way it shoots down and goes on: with
-/// every barricade of Kanalen built as each round's play begins, rounds
-/// of bots still end with a side put out, and barricades are broken.
+/// and one of the other team's built across a bot's way it blows up with
+/// explosive and goes on, or goes another way (Arena 27: a shot barely
+/// wears one): with every barricade of Kanalen built as each round's play
+/// begins, and every bot with explosive, rounds of bots still end with a
+/// side put out, and barricades are broken.
 #[test]
-fn bots_shoot_down_barricades_across_their_way() {
+fn bots_blow_up_barricades_across_their_way() {
     let mut s = State::new();
     s.open(7);
     s.join_with(
@@ -368,6 +370,7 @@ fn bots_shoot_down_barricades_across_their_way() {
             for i in 0..crate::SLOTS {
                 if s.fig[i].present && s.fig[i].alive {
                     s.rewalk_for_tests(i);
+                    s.fig[i].c4 = u8::from(s.fig[i].bot);
                 }
             }
         }
@@ -384,7 +387,7 @@ fn bots_shoot_down_barricades_across_their_way() {
         }
     }
     assert_eq!(rounds, 6, "rounds in 20 minutes");
-    assert!(broken >= 1, "{broken} barricades shot down");
+    assert!(broken >= 1, "{broken} barricades blown up");
     assert!(by_time <= 3, "{by_time} of 6 rounds ran out of time");
 }
 
